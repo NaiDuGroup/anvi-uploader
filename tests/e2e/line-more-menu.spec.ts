@@ -149,7 +149,9 @@ test.describe("workshop board: «⋯» line menu", () => {
     const pill = page.getByTestId(`line-status-${waitingId}`);
     await expect(pill).toHaveAttribute("data-status", "NEEDS_LAYOUT", { timeout: 20_000 });
     await expect(pill).toHaveClass(/amber/);
-    await expect(page.getByTestId(`line-replace-layout-${waitingId}`)).toHaveClass(/border-gray-300/);
+    // Neutral app Button (outline variant), not the amber warning style.
+    await expect(page.getByTestId(`line-replace-layout-${waitingId}`)).toHaveClass(/border-gray-200/);
+    await expect(page.getByTestId(`line-replace-layout-${waitingId}`)).not.toHaveClass(/amber/);
     await expect(page.getByTestId(`line-layout-issue-${waitingId}`)).toContainText("72 dpi");
     await expect(page.getByTestId(`line-layout-issue-${waitingId}`)).toHaveClass(/amber/);
     await more.click();
