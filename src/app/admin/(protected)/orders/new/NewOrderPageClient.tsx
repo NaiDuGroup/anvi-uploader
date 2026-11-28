@@ -78,6 +78,7 @@ import { buildDesignFileName } from "@/lib/design/fileName";
 import { withoutMissingLayoutPhotos } from "./repeatOrder";
 import type { DesignListItemJson } from "@/lib/design/designJson";
 import type { MugProductOption } from "@/app/mug/_components/MugProductPicker";
+import { mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 import type { NotebookProductOption } from "@/app/notebook/_components/NotebookProductPicker";
 import type { PenProductOption } from "@/app/pen/_components/PenProductPicker";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
@@ -1109,12 +1110,22 @@ function catalogUnitMdl(
           : null;
   if (pick?.type !== "catalog") return null;
 
-  const catalog =
-    a.productType === "mug"
-      ? mugById
-      : a.productType === "notebook"
-        ? nbById
-        : penById;
+  if (a.productType === "mug") {
+    // Mugs: run-size tiers by the row quantity (dealer price when lower); no tiers: as below.
+    const mug = mugById.get(pick.productId) as
+      | (MugProductOption & { dealerPrice?: number | null })
+      | undefined;
+    if (!mug) return null;
+    const unit = mugUnitPriceMdl(
+      { sellPrice: mug.sellPrice ?? null, dealerPrice: mug.dealerPrice ?? null, priceTiers: mug.priceTiers },
+      Math.max(1, parseAdminCopiesInput(a.copiesStr) ?? 1),
+      a.lfCustomerType === "dealer" ? "dealer" : "retail",
+      { dealerFallback: "retail" },
+    );
+    return unit == null || !Number.isFinite(unit) ? null : round2(unit);
+  }
+
+  const catalog = a.productType === "notebook" ? nbById : penById;
   const product = catalog.get(pick.productId) as
     | { sellPrice?: number | null; dealerPrice?: number | null }
     | undefined;

@@ -4,6 +4,7 @@ import {
   resolveSingleVariantId,
 } from "@/lib/stock/unified/singleVariantProduct";
 import { parseMugAttributes, type MugAttributes } from "./mugVariantAttributes";
+import { mugPriceTiers } from "./mugUnitPrice";
 
 export {
   MUG_ATTRIBUTE_DEFAULTS,
@@ -121,6 +122,8 @@ export function mugVariantFields(v: MugVariantWithItem) {
     stockQuantity: Number(v.stockQuantity.toString()),
     sellPrice: decimalNumber(v.sellPrice),
     dealerPrice: decimalNumber(v.dealerPrice),
+    /** Run-size prices (`priceTiers`); [] = one price from 1 piece. */
+    priceTiers: mugPriceTiers(v.priceTiers),
     purchaseCost: decimalNumber(v.purchaseCost),
     avgCost: decimalNumber(v.avgCost),
     isActive: v.isActive && v.item.isActive,

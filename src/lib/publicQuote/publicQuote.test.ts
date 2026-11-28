@@ -378,6 +378,23 @@ describe("public quote equals what order creation charges a retail customer", ()
     expect(okLine(await one(FIXTURES.mug)).total).toBe(450);
   });
 
+  it("mug with run-size prices: the tier the quantity reaches (180 ml: 120 / 90 / 70)", async () => {
+    variants.loadMugVariant.mockResolvedValue({
+      id: MUG,
+      sellPrice: 120,
+      dealerPrice: 60,
+      priceTiers: [
+        { minQty: 1, priceMdl: 120 },
+        { minQty: 2, priceMdl: 90 },
+        { minQty: 10, priceMdl: 70 },
+      ],
+    });
+    const at = async (quantity: number) => okLine(await one({ kind: "mug", productId: MUG, quantity })).total;
+    expect(await at(1)).toBe(120);
+    expect(await at(3)).toBe(270);
+    expect(await at(10)).toBe(700);
+  });
+
   it("pen: UV run-size price with the main print included", async () => {
     const q = okLine(await one(FIXTURES.pen));
     expect(q.unitPrice).toBe(90);

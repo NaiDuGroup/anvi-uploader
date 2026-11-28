@@ -10,6 +10,7 @@ import type { UvCatalogJson } from "@/lib/uv/dto";
 import { loadUvCatalog } from "@/lib/uv/uvCatalog";
 import { buildUvLineData } from "@/lib/uv/buildUvLineData";
 import { loadMugVariant } from "@/lib/mug/mugVariant";
+import { mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 import { loadNotebookVariant } from "@/lib/notebook/notebookVariant";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
@@ -117,14 +118,20 @@ export async function dealerLineTotalsMdl(
       out.push(sellOrNull(pricing.totalSellPriceMdl, pricing.priceNotSet));
     } else if (pt === "mug" && r.mugExtras?.stockVariantId && qty > 0) {
       const v = await loadMugVariant(prisma, r.mugExtras.stockVariantId);
-      const unit = dealerUnit(
-        v
-          ? {
+      // Dealer price when lower than the run-size tier; no tiers: dealer ?? retail, as before.
+      const raw = v
+        ? mugUnitPriceMdl(
+            {
               sellPrice: v.sellPrice == null ? null : Number(v.sellPrice.toString()),
               dealerPrice: v.dealerPrice == null ? null : Number(v.dealerPrice.toString()),
-            }
-          : null,
-      );
+              priceTiers: v.priceTiers,
+            },
+            qty,
+            "dealer",
+            { dealerFallback: "retail" },
+          )
+        : null;
+      const unit = raw == null ? null : round2(raw);
       out.push(unit == null ? null : sellOrNull(round2(unit * qty)));
     } else if (pt === "notebook" && r.notebookExtras?.stockVariantId && qty > 0) {
       const variantId = r.notebookExtras.stockVariantId;

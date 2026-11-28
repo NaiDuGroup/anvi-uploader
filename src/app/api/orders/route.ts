@@ -38,6 +38,7 @@ import {
 import { penOrderStockQuantityFromFiles } from "@/lib/pen/penOrderStockQuantity";
 import { consumePenLineStock } from "@/lib/pen/penOrderStock";
 import { pickProductPrice } from "@/lib/pricing";
+import { mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 import {
   procurementMetaToJson,
   type OrderProcurementMetaItem,
@@ -390,16 +391,19 @@ export async function POST(request: NextRequest) {
           stockVariantId: p.id,
           mugProductSnapshot: mugVariantToSnapshot(p) as unknown as Prisma.InputJsonValue,
         };
-        const tier = pickProductPrice(
+        // Per piece; run-size tiers by the line quantity (× quantity below).
+        const unit = mugUnitPriceMdl(
           {
             sellPrice: p.sellPrice == null ? null : Number(p.sellPrice.toString()),
             dealerPrice:
               p.dealerPrice == null ? null : Number(p.dealerPrice.toString()),
+            priceTiers: p.priceTiers,
           },
-          isDealer,
+          mugOrderStockQuantityFromFiles(flatFiles),
+          isDealer ? "dealer" : "retail",
         );
-        if (tier.displayPrice != null) {
-          resolvedPrice = tier.displayPrice;
+        if (unit != null) {
+          resolvedPrice = unit;
         }
       }
     }
@@ -903,19 +907,22 @@ async function createCabinetMultiLineOrder(params: {
       if (line.productType === "mug" && !line.mugOther && r.mugExtras?.stockVariantId) {
         // Catalog prices of the mug variant the line was resolved to.
         const p = await loadMugVariant(prisma, r.mugExtras.stockVariantId);
-        const tier = p
-          ? pickProductPrice(
+        const qty = mugOrderStockQuantityFromFiles(line.files);
+        // Run-size tiers by the line quantity; without tiers sell / dealer price as before.
+        const unit = p
+          ? mugUnitPriceMdl(
               {
                 sellPrice: p.sellPrice == null ? null : Number(p.sellPrice.toString()),
                 dealerPrice:
                   p.dealerPrice == null ? null : Number(p.dealerPrice.toString()),
+                priceTiers: p.priceTiers,
               },
-              params.isDealer,
+              qty,
+              params.isDealer ? "dealer" : "retail",
             )
           : null;
-        const qty = mugOrderStockQuantityFromFiles(line.files);
-        if (tier?.displayPrice != null && qty > 0) {
-          priceSum += tier.displayPrice * qty;
+        if (unit != null && qty > 0) {
+          priceSum += unit * qty;
         } else {
           allLinesPriced = false;
         }

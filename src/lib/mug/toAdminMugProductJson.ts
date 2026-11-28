@@ -19,6 +19,8 @@ export function toAdminMugProductJson(v: MugVariantWithItem) {
     stockQuantity: f.stockQuantity,
     sellPrice: f.sellPrice,
     dealerPrice: f.dealerPrice,
+    /** Retail run-size prices; [] for a mug with one price. */
+    priceTiers: f.priceTiers,
     purchaseCost: f.purchaseCost,
     avgPurchaseCost: f.avgCost,
     imageUrl: f.imageUrl,

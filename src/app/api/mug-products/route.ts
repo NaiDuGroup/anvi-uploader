@@ -5,6 +5,7 @@ import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { listActiveMugVariants, mugVariantFields } from "@/lib/mug/mugVariant";
 import { getMaybeCustomerUser } from "@/lib/auth";
 import { pickProductPrice } from "@/lib/pricing";
+import { mugViewerPriceTiers } from "@/lib/mug/mugUnitPrice";
 
 /**
  * Active mug SKUs for public mug flow + studio order creation.
@@ -55,6 +56,14 @@ export async function GET() {
         /** Tier-correct price for the current viewer (retail or dealer). */
         displayPrice,
         priceTier,
+        /**
+         * Run-size prices as this viewer pays them (dealer steps capped by the
+         * dealer price); [] for a mug with one price.
+         */
+        priceTiers: mugViewerPriceTiers(
+          { sellPrice: r.sellPrice, dealerPrice: r.dealerPrice, priceTiers: r.priceTiers },
+          isDealer ? "dealer" : "retail",
+        ),
         /**
          * Back-compat: existing public flows read `sellPrice`. We mirror
          * `displayPrice` here so they don't have to be migrated in the same

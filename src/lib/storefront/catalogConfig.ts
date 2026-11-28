@@ -1039,6 +1039,10 @@ export function mapShopProduct(
         ...galleryFields(item, opt),
         price: firstTierPrice(v),
         ...(config.kind === "pen" || config.studioKind === "pen" ? { tiers: priceTierTable(v.priceTiers) } : {}),
+        // Mugs with run-size prices (180 ml: 120 / 90 / 70) show them like pens; one-price mugs stay as they were.
+        ...(config.kind === "mug" && priceTierTable(v.priceTiers).length
+          ? { tiers: priceTierTable(v.priceTiers) }
+          : {}),
         stock: stockOf(v.stockQuantity),
         ...(uvNorms ? { uvNorms } : {}),
         ...(uvZone ? { uvZone } : {}),

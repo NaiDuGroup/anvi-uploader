@@ -7,6 +7,7 @@ import { dtfVariantPriceTiers } from "@/lib/dtf/stockGarments";
 import { resolveDtfLine } from "@/lib/dtf/resolveDtfLine";
 import type { DtfLineData } from "@/lib/dtf/types";
 import { loadMugVariant } from "@/lib/mug/mugVariant";
+import { mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 import { loadNotebookVariant } from "@/lib/notebook/notebookVariant";
 import { loadPenVariant } from "@/lib/pen/penVariant";
 import { round2 } from "@/lib/money";
@@ -184,11 +185,18 @@ function decimalToNumber(v: { toString(): string } | number | null | undefined):
 
 // ─── Per-kind pricing ────────────────────────────────────────────────────────
 
-/** Mug: the variant's retail `sellPrice` × pieces (as the order wizard prices a catalog mug). */
+/**
+ * Mug: the retail price per piece × pieces (as the order wizard prices a
+ * catalog mug) — the run-size tier the quantity reaches, else `sellPrice`.
+ */
 async function quoteMug(line: Extract<PublicQuoteLineInput, { kind: "mug" }>, locale: PublicQuoteLocale) {
   const v = await loadMugVariant(prisma, line.productId, { activeOnly: true });
   if (!v) return fail("mug", "invalid", "mug_not_found");
-  const unit: number | null = decimalToNumber(v.sellPrice);
+  const unit: number | null = mugUnitPriceMdl(
+    { sellPrice: decimalToNumber(v.sellPrice), dealerPrice: null, priceTiers: v.priceTiers },
+    line.quantity,
+    "retail",
+  );
   if (unit == null) return fail("mug", "price_unavailable", "price_not_set");
   return priced("mug", line.quantity, round2(round2(unit) * line.quantity), locale);
 }

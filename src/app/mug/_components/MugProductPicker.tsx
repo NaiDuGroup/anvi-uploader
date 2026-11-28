@@ -8,7 +8,8 @@ import { useState } from "react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { mugProductDisplayName } from "@/lib/mug/mugProductLabels";
 import { cn } from "@/lib/utils";
-import { formatAmountMdl } from "@/lib/money";
+import type { GarmentPriceTier } from "@/lib/dtf/garmentPriceTiers";
+import { mugPickerPriceLabel, mugTierListLabel } from "@/lib/mug/mugUnitPrice";
 import { PublicImage } from "@/components/ui/PublicImage";
 import { OtherPickRow, ProductPickRow } from "@/components/catalog/ProductPickRow";
 import { ProductDetailSheet, productImageList } from "@/components/catalog/ProductDetailSheet";
@@ -46,6 +47,11 @@ export type MugProductOption = {
   has3dPreview: boolean;
   /** Retail price from catalog (MDL); omitted or null if not set */
   sellPrice?: number | null;
+  /**
+   * Run-size prices («тиражные цены», e.g. 1 → 120, 2 → 90, 10 → 70); absent
+   * or [] for a mug with one price. Pickers then show «от 70».
+   */
+  priceTiers?: GarmentPriceTier[];
 };
 
 export type MugProductSelection =
@@ -178,7 +184,7 @@ export function MugProductPicker({
                 onOpenDetails={() => setDetailId(p.id)}
                 detailsLabel={t.productWindow.details}
                 name={displayName}
-                price={p.sellPrice != null ? formatAmountMdl(p.sellPrice, t.admin.currency) : null}
+                price={mugPickerPriceLabel(p, t.admin.currency, locale)}
                 image={
                   p.imagePublicUrl ? (
                     <PublicImage
@@ -197,8 +203,12 @@ export function MugProductPicker({
               onClose={() => setDetailId(null)}
               images={productImageList(detail.imagePublicUrl, detail.galleryPublicUrls)}
               name={mugProductDisplayName(detail, locale)}
-              price={detail.sellPrice != null ? formatAmountMdl(detail.sellPrice, t.admin.currency) : null}
-              description={localizedDescription(detail.description, locale)}
+              price={mugPickerPriceLabel(detail, t.admin.currency, locale)}
+              description={
+                [mugTierListLabel(detail.priceTiers, t.admin.currency, locale), localizedDescription(detail.description, locale)]
+                  .filter(Boolean)
+                  .join("\n\n") || undefined
+              }
               selected={value?.type === "catalog" && value.productId === detail.id}
               onChoose={() => onChange({ type: "catalog", productId: detail.id })}
             />
@@ -280,7 +290,7 @@ export function MugProductPicker({
                 >
                   {displayName}
                 </p>
-                {p.sellPrice != null && (
+                {mugPickerPriceLabel(p, t.admin.currency, locale) != null && (
                   <p
                     className={cn(
                       "font-semibold text-gold tabular-nums leading-tight mt-0.5",
@@ -288,7 +298,7 @@ export function MugProductPicker({
                       (isAdmin || isModal) && "text-[11px] sm:text-sm",
                     )}
                   >
-                    {formatAmountMdl(p.sellPrice, t.admin.currency)}
+                    {mugPickerPriceLabel(p, t.admin.currency, locale)}
                   </p>
                 )}
               </div>

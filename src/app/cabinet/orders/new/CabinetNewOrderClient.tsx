@@ -1,5 +1,7 @@
 "use client";
 
+import type { GarmentPriceTier } from "@/lib/dtf/garmentPriceTiers";
+import { mugPickerPriceLabel, mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 import {
   useCallback,
   useEffect,
@@ -396,6 +398,8 @@ type CatalogItemLike = {
   printHeightCm: number;
   printDpi: number;
   sellPrice?: number | null;
+  /** Mugs: run-size prices as this viewer pays them (`/api/mug-products`). */
+  priceTiers?: GarmentPriceTier[];
 };
 
 function computeRowState(
@@ -432,10 +436,16 @@ function computeRowState(
     }
   }
 
-  const priceMdl =
-    valid && item?.sellPrice != null && copies !== null
-      ? item.sellPrice * copies
+  // Run-size tier by the row quantity when the item has tiers (mugs), else the one price.
+  const unit =
+    item && copies !== null
+      ? mugUnitPriceMdl(
+          { sellPrice: item.sellPrice ?? null, dealerPrice: null, priceTiers: item.priceTiers },
+          copies,
+          "retail",
+        )
       : null;
+  const priceMdl = valid && unit != null && copies !== null ? unit * copies : null;
   return { valid, priceMdl, sizeCheck };
 }
 
@@ -1223,11 +1233,10 @@ export default function CabinetNewOrderClient({
       ...mugProductItems.map((p) => ({
         value: p.id,
         label: mugProductDisplayName(p, locale),
-        description: skuOptionDescription(
-          p.sku,
-          p.sellPrice ?? null,
-          t.admin.currency,
-        ),
+        description: (() => {
+          const price = mugPickerPriceLabel(p, t.admin.currency, locale);
+          return price ? `${p.sku} · ${price}` : p.sku;
+        })(),
         leading: skuOptionThumb(p.imagePublicUrl, p.bodyColorHex),
       })),
       { value: OTHER_SKU, label: t.admin.mugProductOtherLabel },
