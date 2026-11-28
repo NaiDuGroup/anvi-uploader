@@ -7,6 +7,7 @@ import {
   flattenMugSectionTiles,
   mugLineStatusSnapshot,
   mugOrderIdsToPromote,
+  mugTilesOfPrintedLines,
   splitMugTilesIntoSheets,
   splitMugTilesIntoSheetsBySize,
   type MugBatchTileFromSection,
@@ -296,6 +297,26 @@ describe("mugOrderIdsToPromote", () => {
       tile("ord-2", 8231),
     ];
     expect(mugOrderIdsToPromote(tiles)).toEqual(["ord-2", "ord-1"]);
+  });
+});
+
+describe("mugTilesOfPrintedLines", () => {
+  const t = (orderId: string, orderLineId: string) => ({ ...tile(orderId, 1), orderLineId });
+
+  it("keeps every tile when nothing failed", () => {
+    const tiles = [t("o1", "l1"), t("o1", "l1"), t("o2", "l2")];
+    expect(mugTilesOfPrintedLines(tiles, new Set())).toEqual(tiles);
+  });
+
+  it("drops the whole line of a failed tile, other lines and orders stay", () => {
+    const tiles = [t("o1", "l1"), t("o1", "l1"), t("o1", "l3"), t("o2", "l2")];
+    const out = mugTilesOfPrintedLines(tiles, new Set([1]));
+    expect(out.map((x) => `${x.orderId}/${x.orderLineId}`)).toEqual(["o1/l3", "o2/l2"]);
+  });
+
+  it("keys legacy lines (empty line id) per order", () => {
+    const tiles = [t("o1", ""), t("o2", "")];
+    expect(mugTilesOfPrintedLines(tiles, new Set([0])).map((x) => x.orderId)).toEqual(["o2"]);
   });
 });
 

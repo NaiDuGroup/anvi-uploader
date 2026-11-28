@@ -30,7 +30,7 @@ import { downloadBlob } from "@/lib/notebook/composeNotebookBatchPng";
 import { uploadWorkshopBatch } from "@/lib/workshopBatches/uploadClient";
 import type { MugBatchTileFromSection } from "./mugBatchFromSection";
 import { markLinesPrinting } from "./lineStatusClient";
-import { mugOrderIdsToPromote } from "./mugBatchFromSection";
+import { mugOrderIdsToPromote, mugTilesOfPrintedLines } from "./mugBatchFromSection";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -110,6 +110,8 @@ export async function runMugSectionBatch(
   // about the raw storage key stored in `file.fileUrl`.
   onProgress({ stage: "fetching", current: 0, total: flat.length });
   const fetchedByTileIndex = new Map<number, File>();
+  /** Tiles that did not make it into the PDF (fetch or sheet failure). */
+  const failedTileIndexes = new Set<number>();
   for (let i = 0; i < flat.length; i += 1) {
     const tile = flat[i]!;
     try {
@@ -129,6 +131,7 @@ export async function runMugSectionBatch(
         error,
       );
       result.fetchFailures += 1;
+      failedTileIndexes.add(i);
     }
     onProgress({ stage: "fetching", current: i + 1, total: flat.length });
   }
@@ -145,6 +148,7 @@ export async function runMugSectionBatch(
     const sheet = tilesInSheets[s]!;
     const files: File[] = [];
     const orderNumbers: (number | null)[] = [];
+    const sheetStart = cursor;
     for (let j = 0; j < sheet.length; j += 1) {
       const tile = sheet[j]!;
       const fetched = fetchedByTileIndex.get(cursor + j);
@@ -162,6 +166,7 @@ export async function runMugSectionBatch(
       console.warn(
         `runMugSectionBatch: sheet ${s + 1} has no fetched files, skipping compose`,
       );
+      for (let j = 0; j < sheet.length; j += 1) failedTileIndexes.add(sheetStart + j);
       result.sheetsFailed += 1;
       continue;
     }
@@ -180,6 +185,7 @@ export async function runMugSectionBatch(
         `runMugSectionBatch: compose failed for sheet ${s + 1}:`,
         composeError,
       );
+      for (let j = 0; j < sheet.length; j += 1) failedTileIndexes.add(sheetStart + j);
       result.sheetsFailed += 1;
     }
   }
@@ -222,8 +228,10 @@ export async function runMugSectionBatch(
   // re-derives the order status from all of its lines.
   //
   // Only when at least one sheet actually landed on disk — otherwise we
-  // leave the statuses alone so the operator can retry.
-  const promoted = result.sheetsGenerated > 0 ? flat : [];
+  // leave the statuses alone so the operator can retry. A line with a tile
+  // that is not in the PDF (download or sheet failed) keeps waiting too.
+  const promoted =
+    result.sheetsGenerated > 0 ? mugTilesOfPrintedLines(flat, failedTileIndexes) : [];
   onProgress({
     stage: "updating-status",
     current: 0,

@@ -163,6 +163,24 @@ export function mugOrderIdsToPromote(
   return out;
 }
 
+/**
+ * Tiles whose line really went to print: every tile of the line made it into
+ * the PDF. A line with a tile that failed to download or whose sheet failed to
+ * compose stays out, so it keeps «Ждёт» and the next batch picks it up instead
+ * of it being marked «Печатается» without a print.
+ */
+export function mugTilesOfPrintedLines<T extends Pick<MugBatchTileFromSection, "orderId" | "orderLineId">>(
+  tiles: readonly T[],
+  failedTileIndexes: ReadonlySet<number>,
+): T[] {
+  const key = (t: T) => `${t.orderId}\u0000${t.orderLineId}`;
+  const failedLines = new Set<string>();
+  tiles.forEach((t, i) => {
+    if (failedTileIndexes.has(i)) failedLines.add(key(t));
+  });
+  return tiles.filter((t) => !failedLines.has(key(t)));
+}
+
 // ─── Sheet splitter ─────────────────────────────────────────────────────────
 
 /**
