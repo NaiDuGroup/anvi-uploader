@@ -808,6 +808,14 @@ export interface TranslationDictionary {
     mugCatalogColSellPrice: string;
     mugCatalogFieldPurchaseCost: string;
     mugCatalogColDealerPrice: string;
+    mugCatalogTiersTitle: string;
+    mugCatalogTiersHint: string;
+    mugCatalogTiersEmpty: string;
+    mugCatalogSellFromTiers: string;
+    mugCatalogTiersErrorInvalid: string;
+    mugCatalogTiersErrorDuplicate: string;
+    mugCatalogTiersErrorNeedSingle: string;
+    mugCatalogTiersErrorTooMany: string;
     mugCatalogOpenEdit: string;
     mugCatalogCopy: string;
     mugCatalogDelete: string;

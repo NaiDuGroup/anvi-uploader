@@ -8,7 +8,7 @@ import { getSessionUser } from "@/lib/auth";
 import { canManageMugCatalog } from "@/lib/roles";
 import { toAdminMugProductJson } from "@/lib/mug/toAdminMugProductJson";
 import { normalizeMugCatalogCreateBody } from "@/lib/mug/mugCatalogHexNormalize";
-import { createMugCatalogItem } from "@/lib/mug/mugCatalogWrite";
+import { createMugCatalogItem, mugPriceTiersPatchSchema } from "@/lib/mug/mugCatalogWrite";
 import { MUG_ATTRIBUTE_DEFAULTS, listMugVariants } from "@/lib/mug/mugVariant";
 import { DPI_PRESETS, PRINT_DIMENSION_LIMITS } from "@/lib/printDimensions";
 import { mdlPriceSchema } from "@/lib/validations";
@@ -82,6 +82,8 @@ const createBody = z.object({
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
   internalNotes: z.string().max(2000).nullable().optional(),
+  /** Run-size prices; [] / null = none. Their «от 1» price becomes «Розница». */
+  priceTiers: mugPriceTiersPatchSchema,
 });
 
 export async function GET() {
@@ -154,6 +156,7 @@ export async function POST(request: NextRequest) {
           isActive: body.isActive ?? true,
           sortOrder: body.sortOrder ?? 0,
           internalNotes: body.internalNotes ?? null,
+          priceTiers: body.priceTiers ?? null,
         },
         user.id,
       ),

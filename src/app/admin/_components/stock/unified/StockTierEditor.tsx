@@ -20,6 +20,7 @@ export function StockTierEditor({
   onFillDefaults,
   onApplyToAll,
   applyToAllLabel,
+  emptyText,
 }: {
   title: string;
   hex: string | undefined;
@@ -33,6 +34,8 @@ export function StockTierEditor({
   onApplyToAll?: () => void;
   /** Label of the «apply to all» action (default: «…ко всем цветам»). */
   applyToAllLabel?: string;
+  /** Text when there are no rows (default: «…берётся «Цена» варианта»). */
+  emptyText?: string;
 }) {
   function patch(index: number, p: Partial<TierDraft>): void {
     onChange(rows.map((r, i) => (i === index ? { ...r, ...p } : r)));
@@ -46,7 +49,7 @@ export function StockTierEditor({
       </p>
 
       {rows.length === 0 ? (
-        <p className="mt-2 text-[11px] text-gray-500">{s.tiersEmpty}</p>
+        <p className="mt-2 text-[11px] text-gray-500">{emptyText ?? s.tiersEmpty}</p>
       ) : (
         <ul className="mt-2 space-y-1.5">
           {rows.map((r, i) => (

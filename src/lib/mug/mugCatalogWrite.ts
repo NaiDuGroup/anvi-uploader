@@ -1,4 +1,10 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
+import {
+  garmentPriceTiersSchema,
+  parseGarmentPriceTiers,
+  sortTiers,
+  type GarmentPriceTier,
+} from "@/lib/dtf/garmentPriceTiers";
 import { parsePrintMethods, type PrintMethod } from "@/lib/stock/unified/printMethods";
 import { adjustToActual } from "@/lib/stock/unified/ledger";
 import { MUG_SURFACE_DEFAULTS, type MugFinish } from "./mugSurface";
@@ -55,9 +61,71 @@ export type MugCatalogFields = {
   internalNotes: string | null;
   /** Own print methods; [] = the category's (sublimation). */
   printMethods?: PrintMethod[];
+  /** Run-size prices; null / [] = one price (`sellPrice`) for any quantity. */
+  priceTiers?: GarmentPriceTier[] | null;
 };
 
 export type MugCatalogPatch = Partial<MugCatalogFields>;
+
+/**
+ * Run-size prices as the mug catalog API accepts them: unique «от» quantities,
+ * one of them 1, every price above zero. [] / null clears the tiers.
+ */
+export const mugPriceTiersInputSchema = garmentPriceTiersSchema.refine(
+  (tiers) => tiers.every((t) => t.priceMdl > 0),
+  { message: "mug_tiers_price_positive" },
+);
+
+export const mugPriceTiersPatchSchema = mugPriceTiersInputSchema.nullable().optional();
+
+export type MugPriceWrite = {
+  /** undefined = unchanged. */
+  sellPrice?: number | null;
+  /** undefined = unchanged; null = cleared. */
+  priceTiers?: GarmentPriceTier[] | null;
+};
+
+/**
+ * Keeps «Розница» (`sellPrice`) and the single-piece tier (minQty 1) equal,
+ * so editing either one changes the price the mug is actually sold at.
+ *
+ * - Tiers in the patch win: `sellPrice` becomes their «от 1» price.
+ *   An empty list clears the tiers and keeps the patch's `sellPrice`.
+ * - Only `sellPrice` in the patch: a saved «от 1» tier takes the new price.
+ */
+export function reconcileMugPrices(
+  current: { priceTiers: unknown },
+  patch: MugPriceWrite,
+): MugPriceWrite {
+  const out: MugPriceWrite = {};
+  if (patch.priceTiers !== undefined) {
+    const tiers: GarmentPriceTier[] = sortTiers(patch.priceTiers ?? []);
+    if (tiers.length === 0) {
+      out.priceTiers = null;
+      if (patch.sellPrice !== undefined) out.sellPrice = patch.sellPrice;
+      return out;
+    }
+    out.priceTiers = tiers;
+    const single: GarmentPriceTier | undefined = tiers.find((t) => t.minQty === 1);
+    if (single) out.sellPrice = single.priceMdl;
+    else if (patch.sellPrice !== undefined) out.sellPrice = patch.sellPrice;
+    return out;
+  }
+  if (patch.sellPrice === undefined) return out;
+  out.sellPrice = patch.sellPrice;
+  const saved: GarmentPriceTier[] = parseGarmentPriceTiers(current.priceTiers);
+  const first: GarmentPriceTier | undefined = saved[0];
+  if (patch.sellPrice != null && first?.minQty === 1 && first.priceMdl !== patch.sellPrice) {
+    out.priceTiers = [{ minQty: 1, priceMdl: patch.sellPrice }, ...saved.slice(1)];
+  }
+  return out;
+}
+
+function priceTiersJson(
+  tiers: readonly GarmentPriceTier[] | null,
+): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  return tiers && tiers.length > 0 ? (sortTiers(tiers) as Prisma.InputJsonValue) : Prisma.DbNull;
+}
 
 const STOCKTAKE_NOTE = "Остаток из каталога кружек";
 
@@ -113,6 +181,10 @@ export async function createMugCatalogItem(
 ): Promise<MugVariantWithItem> {
   const categoryId: string = await requireMugsCategoryId(tx);
   const sku: string = normalizedSku(f.sku);
+  const prices: MugPriceWrite = reconcileMugPrices(
+    { priceTiers: null },
+    { sellPrice: f.sellPrice, priceTiers: f.priceTiers ?? null },
+  );
   const item = await tx.stockItem.create({
     data: {
       categoryId,
@@ -131,7 +203,8 @@ export async function createMugCatalogItem(
         create: {
           sku,
           options: { colorHex: f.bodyColorHex },
-          sellPrice: priceDecimal(f.sellPrice),
+          sellPrice: priceDecimal(prices.sellPrice ?? null),
+          priceTiers: priceTiersJson(prices.priceTiers ?? null),
           dealerPrice: priceDecimal(f.dealerPrice),
           purchaseCost: priceDecimal(f.purchaseCost),
           isActive: f.isActive,
@@ -202,7 +275,12 @@ export async function updateMugCatalogItem(
     itemData.isActive = patch.isActive;
     variantData.isActive = patch.isActive;
   }
-  if (patch.sellPrice !== undefined) variantData.sellPrice = priceDecimal(patch.sellPrice);
+  const prices: MugPriceWrite = reconcileMugPrices(existing, {
+    sellPrice: patch.sellPrice,
+    priceTiers: patch.priceTiers,
+  });
+  if (prices.sellPrice !== undefined) variantData.sellPrice = priceDecimal(prices.sellPrice);
+  if (prices.priceTiers !== undefined) variantData.priceTiers = priceTiersJson(prices.priceTiers);
   if (patch.dealerPrice !== undefined) variantData.dealerPrice = priceDecimal(patch.dealerPrice);
   if (patch.purchaseCost !== undefined) variantData.purchaseCost = priceDecimal(patch.purchaseCost);
   if (patch.bodyColorHex !== undefined) {
@@ -253,6 +331,7 @@ export async function duplicateMugCatalogItem(
       sortOrder: source.item.sortOrder,
       internalNotes: source.item.internalNotes,
       printMethods: parsePrintMethods(source.item.printMethods),
+      priceTiers: parseGarmentPriceTiers(source.priceTiers),
     },
     createdById,
   );

@@ -72,6 +72,15 @@ import {
   sanitizeMoneyInput,
 } from "@/lib/money";
 import { useMugProducts } from "@/lib/swr";
+import type { GarmentPriceTier } from "@/lib/dtf/garmentPriceTiers";
+import {
+  draftsToTiers,
+  sameTiers,
+  tiersToDrafts,
+  type TierDraft,
+  type TierParseError,
+} from "@/lib/stock/unified/garmentTiers";
+import { StockTierEditor } from "@/app/admin/_components/stock/unified/StockTierEditor";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 type Row = {
@@ -83,6 +92,8 @@ type Row = {
   stockQuantity: number;
   sellPrice: number | null;
   dealerPrice: number | null;
+  /** Run-size prices; [] = one price («Розница») for any quantity. */
+  priceTiers?: GarmentPriceTier[];
   purchaseCost: number | null;
   avgPurchaseCost: number | null;
   imageUrl: string | null;
@@ -178,6 +189,14 @@ type AdminMugCatalogStrings = Pick<
   | "mugCatalogColSellPrice"
   | "mugCatalogFieldPurchaseCost"
   | "mugCatalogColDealerPrice"
+  | "mugCatalogTiersTitle"
+  | "mugCatalogTiersHint"
+  | "mugCatalogTiersEmpty"
+  | "mugCatalogSellFromTiers"
+  | "mugCatalogTiersErrorInvalid"
+  | "mugCatalogTiersErrorDuplicate"
+  | "mugCatalogTiersErrorNeedSingle"
+  | "mugCatalogTiersErrorTooMany"
   | "mugCatalogOpenEdit"
   | "mugCatalogCopy"
   | "mugCatalogDelete"
@@ -212,6 +231,22 @@ function toStockProduct(r: Row): CatalogStockProduct {
     avgPurchaseCost: r.avgPurchaseCost,
     purchaseCost: r.purchaseCost,
   };
+}
+
+/** List cell: «120 / от 2 — 90 / от 10 — 70» for a tiered mug, else «Розница». */
+function sellPriceCell(r: Row, fromWord: string): string {
+  const tiers: GarmentPriceTier[] = r.priceTiers ?? [];
+  if (tiers.length < 2) {
+    const single: number | null = tiers[0]?.priceMdl ?? r.sellPrice;
+    return single == null ? "—" : formatAmountInput(single);
+  }
+  return tiers
+    .map((tier) =>
+      tier.minQty === 1
+        ? formatAmountInput(tier.priceMdl)
+        : `${fromWord} ${tier.minQty} — ${formatAmountInput(tier.priceMdl)}`,
+    )
+    .join(" / ");
 }
 
 function rowMatchesSearch(r: Row, q: string): boolean {
@@ -520,9 +555,7 @@ export default function MugCatalogPageClient() {
                               </span>
                             </dt>
                             <dd className="text-gray-900">
-                              {r.sellPrice == null
-                                ? "—"
-                                : formatAmountInput(r.sellPrice)}
+                              {sellPriceCell(r, t.stock.tierFrom)}
                             </dd>
                           </div>
                           <div>
@@ -701,9 +734,7 @@ export default function MugCatalogPageClient() {
                           <CatalogUnitCost avgPurchaseCost={r.avgPurchaseCost} purchaseCost={r.purchaseCost} />
                         </td>
                         <td className="p-2 tabular-nums text-xs">
-                          {r.sellPrice == null
-                            ? "—"
-                            : formatAmountInput(r.sellPrice)}
+                          {sellPriceCell(r, t.stock.tierFrom)}
                         </td>
                         <td className="p-2 tabular-nums text-xs">
                           {r.dealerPrice == null
@@ -832,6 +863,7 @@ export default function MugCatalogPageClient() {
           mode={modal.mode}
           initialRow={modal.mode === "edit" ? modal.row : null}
           t={t.admin}
+          stockStrings={t.stock}
           busy={savingId !== null}
           uploadFile={uploadFile}
           onClose={() => !savingId && setModal(null)}
@@ -888,6 +920,7 @@ function MugCatalogEditModal({
   mode,
   initialRow,
   t,
+  stockStrings,
   busy,
   uploadFile,
   onClose,
@@ -896,6 +929,7 @@ function MugCatalogEditModal({
   mode: "add" | "edit";
   initialRow: Row | null;
   t: AdminMugCatalogStrings;
+  stockStrings: TranslationDictionary["stock"];
   busy: boolean;
   uploadFile: (f: File) => Promise<string>;
   onClose: () => void;
@@ -910,6 +944,30 @@ function MugCatalogEditModal({
   const [sellStr, setSellStr] = useState(
     formatAmountInput(initialRow?.sellPrice ?? null),
   );
+  // Run-size prices; while they exist «Розница» is their «от 1» row (read-only field).
+  const [tierRows, setTierRows] = useState<TierDraft[]>(() => tiersToDrafts(initialRow?.priceTiers));
+  const [tierError, setTierError] = useState<string | null>(null);
+  const hasTierRows: boolean = tierRows.some((r) => r.minQty.trim() !== "" || r.priceMdl.trim() !== "");
+  const tierSingleStr: string = tierRows.find((r) => r.minQty.trim() === "1")?.priceMdl ?? "";
+
+  function changeTierRows(next: TierDraft[]): void {
+    setTierError(null);
+    const nextHas: boolean = next.some((r) => r.minQty.trim() !== "" || r.priceMdl.trim() !== "");
+    if (!hasTierRows && next.length === 1 && next[0]!.minQty === "1" && next[0]!.priceMdl === "") {
+      // First step starts at the current retail price.
+      setTierRows([{ minQty: "1", priceMdl: sellStr }]);
+      return;
+    }
+    if (hasTierRows && !nextHas && tierSingleStr) setSellStr(tierSingleStr);
+    setTierRows(next);
+  }
+
+  const tierErrorText: Record<TierParseError, string> = {
+    invalid: t.mugCatalogTiersErrorInvalid,
+    duplicate_qty: t.mugCatalogTiersErrorDuplicate,
+    need_single_piece: t.mugCatalogTiersErrorNeedSingle,
+    too_many: t.mugCatalogTiersErrorTooMany,
+  };
   const [dealerStr, setDealerStr] = useState(
     formatAmountInput(initialRow?.dealerPrice ?? null),
   );
@@ -1079,6 +1137,16 @@ function MugCatalogEditModal({
 
   async function submit() {
     if (!sku.trim() || !nameRo.trim() || !nameRu.trim() || !nameEn.trim()) return;
+    const parsedTiers = draftsToTiers(tierRows);
+    if (!parsedTiers.ok) {
+      setTierError(tierErrorText[parsedTiers.error]);
+      return;
+    }
+    if (parsedTiers.tiers?.some((tier) => tier.priceMdl <= 0)) {
+      setTierError(t.mugCatalogTiersErrorInvalid);
+      return;
+    }
+    const tiers: GarmentPriceTier[] = parsedTiers.tiers ?? [];
     let newImageKey: string | undefined;
     if (pendingFile) {
       newImageKey = await uploadFile(pendingFile);
@@ -1089,7 +1157,7 @@ function MugCatalogEditModal({
       nameRu: nameRu.trim(),
       nameEn: nameEn.trim(),
       stockQuantity: stock,
-      sellPrice: parseOptionalPrice(sellStr),
+      sellPrice: tiers.find((tier) => tier.minQty === 1)?.priceMdl ?? parseOptionalPrice(sellStr),
       dealerPrice: parseOptionalPrice(dealerStr),
       purchaseCost: parseOptionalPrice(purchaseStr),
       bodyColorHex: body,
@@ -1110,6 +1178,10 @@ function MugCatalogEditModal({
     };
     if (newImageKey !== undefined) {
       payload.imageUrl = newImageKey;
+    }
+    // Sent only when changed: the server keeps «Розница» = «от 1» either way.
+    if (mode === "add" ? tiers.length > 0 : !sameTiers(initialRow?.priceTiers ?? [], tiers)) {
+      payload.priceTiers = tiers;
     }
     await onSave(payload);
   }
@@ -1221,7 +1293,7 @@ function MugCatalogEditModal({
                     {t.mugCatalogColSellPrice}
                   </label>
                   <Input
-                    value={sellStr}
+                    value={hasTierRows ? tierSingleStr : sellStr}
                     onChange={(e) =>
                       setSellStr(
                         sanitizeMoneyInput(e.target.value, {
@@ -1232,7 +1304,10 @@ function MugCatalogEditModal({
                     inputMode="decimal"
                     className="mt-1"
                     placeholder="—"
-                    disabled={busy}
+                    readOnly={hasTierRows}
+                    title={hasTierRows ? t.mugCatalogSellFromTiers : undefined}
+                    aria-describedby={hasTierRows ? "mug-sell-from-tiers" : undefined}
+                    disabled={busy || hasTierRows}
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -1255,6 +1330,30 @@ function MugCatalogEditModal({
                     disabled={busy}
                   />
                 </div>
+              </div>
+
+              {hasTierRows ? (
+                <p id="mug-sell-from-tiers" className="-mt-3 text-[11px] text-gray-500">
+                  {t.mugCatalogColSellPrice}: {t.mugCatalogSellFromTiers}
+                </p>
+              ) : null}
+
+              <div className="rounded-lg border border-amber-100 bg-amber-50/40 p-3">
+                <p className="mb-2 text-[11px] text-gray-500">{t.mugCatalogTiersHint}</p>
+                <StockTierEditor
+                  title={t.mugCatalogTiersTitle}
+                  hex={undefined}
+                  rows={tierRows}
+                  disabled={busy}
+                  strings={stockStrings}
+                  emptyText={t.mugCatalogTiersEmpty}
+                  onChange={changeTierRows}
+                />
+                {tierError ? (
+                  <p role="alert" className="mt-2 text-xs font-medium text-red-600">
+                    {tierError}
+                  </p>
+                ) : null}
               </div>
 
               <div>
@@ -1626,6 +1725,7 @@ function MugCatalogEditModal({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/90 px-5 py-3 sm:px-6">
+          {tierError ? <p className="mr-auto text-xs font-medium text-red-600">{tierError}</p> : null}
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             {t.mugCatalogCancel}
           </Button>

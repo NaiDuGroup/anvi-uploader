@@ -16,6 +16,7 @@ import { normalizeMugCatalogPatchBody } from "@/lib/mug/mugCatalogHexNormalize";
 import { DPI_PRESETS, PRINT_DIMENSION_LIMITS } from "@/lib/printDimensions";
 import {
   loadMugVariantForAdmin,
+  mugPriceTiersPatchSchema,
   updateMugCatalogItem,
 } from "@/lib/mug/mugCatalogWrite";
 import { resolveMugVariantId } from "@/lib/mug/mugVariant";
@@ -74,6 +75,8 @@ const patchBody = z.object({
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().optional(),
   internalNotes: z.string().max(2000).nullable().optional(),
+  /** Run-size prices; [] / null = none. Their «от 1» price becomes «Розница». */
+  priceTiers: mugPriceTiersPatchSchema,
 });
 
 export async function DELETE(
