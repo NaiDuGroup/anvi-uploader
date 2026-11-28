@@ -7,11 +7,13 @@
  * orderIds).
  *
  * Mirrors `notebookBatchFromSection.ts`, with one deliberate difference: an
- * A4 sheet has exactly two fixed slots, so a lone trailing tile cannot be
- * balanced by stealing from the previous sheet the way notebook batches do.
- * A tail sheet with a single mug is a normal outcome — see
- * `composeMugSheetPng.computeMugSheetLayout`, which puts that box on the
- * right-hand slot coordinates so the trim stays identical.
+ * A4 sheet has fixed slots (2 for the standard 21 x 9.6 cm mug, more for
+ * smaller print areas), so a lone trailing tile cannot be balanced by
+ * stealing from the previous sheet the way notebook batches do. A tail sheet
+ * with fewer mugs is a normal outcome — see
+ * `composeMugSheetPng.computeMugSheetLayout`, which puts those boxes on the
+ * last slot coordinates so the trim stays identical. Mugs of different print
+ * sizes go on separate sheets (`splitMugTilesIntoSheetsBySize`).
  *
  * No DOM, no network — easily unit-tested. The browser-side orchestrator
  * (`runMugSectionBatch.ts`) wires fetch/compose/PATCH on top.
@@ -25,6 +27,12 @@ import type {
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { isLineHeldForLayout } from "@/lib/layoutIssue";
 import { boardLineKey } from "./lineStatusClient";
+import {
+  mugPrintSizeKey,
+  mugSheetCapacity,
+  normalizeMugPrintSize,
+  type MugPrintSizeCm,
+} from "@/lib/mug/composeMugSheetPng";
 
 // ─── Public constants ───────────────────────────────────────────────────────
 
@@ -48,6 +56,11 @@ export interface MugBatchTileFromSection {
   orderLineId: string;
   /** The underlying board file (for `id`, `fileName`, `copies`). */
   file: WorkshopBoardFile;
+  /**
+   * The line's mug print area (from its product snapshot). Absent = the
+   * default 21 x 9.6 cm. Tiles of different sizes never share a sheet.
+   */
+  printSize?: MugPrintSizeCm;
 }
 
 // ─── Flatten section → ordered tile list ────────────────────────────────────
@@ -79,11 +92,16 @@ function buildTile(
   line: WorkshopBoardLine,
   file: WorkshopBoardFile,
 ): MugBatchTileFromSection {
+  const facts = line.facts.kind === "mug" ? line.facts.data : null;
   return {
     orderId: line.orderId,
     orderNumber: line.orderNumber,
     orderLineId: line.orderLineId,
     file,
+    printSize: normalizeMugPrintSize({
+      widthCm: facts?.printWidthCm,
+      heightCm: facts?.printHeightCm,
+    }),
   };
 }
 
@@ -169,4 +187,47 @@ export function splitMugTilesIntoSheets<T>(
     sheets.push(tiles.slice(i, i + slots));
   }
   return sheets;
+}
+
+/**
+ * Split tiles into A4 sheets by print size: mugs of different sizes never
+ * share a sheet, and each size uses its own slot count (`mugSheetCapacity`:
+ * 2 for 21 x 9.6 cm, 4 for 17 x 7 cm). Sheets come out in order-line order —
+ * sorted by the position of their first tile — so the operator reads the
+ * PDF in the same order as the board.
+ *
+ * Example: [A, A, B, A] with A = 21 x 9.6 and B = 17 x 7 → [[A, A], [B], [A]].
+ */
+export function splitMugTilesIntoSheetsBySize<
+  T extends { printSize?: MugPrintSizeCm | null },
+>(tiles: readonly T[]): T[][] {
+  const bySize = new Map<
+    string,
+    { size: MugPrintSizeCm; items: { tile: T; at: number }[] }
+  >();
+  tiles.forEach((tile, at) => {
+    const size = normalizeMugPrintSize(tile.printSize);
+    const key = mugPrintSizeKey(size);
+    let bucket = bySize.get(key);
+    if (!bucket) {
+      bucket = { size, items: [] };
+      bySize.set(key, bucket);
+    }
+    bucket.items.push({ tile, at });
+  });
+
+  const sheets: { at: number; tiles: T[] }[] = [];
+  for (const { size, items } of bySize.values()) {
+    const capacity = mugSheetCapacity(size);
+    if (capacity < 1) {
+      throw new Error(
+        `Mug print size ${mugPrintSizeKey(size)} cm does not fit an A4 sheet`,
+      );
+    }
+    for (const chunk of splitMugTilesIntoSheets(items, capacity)) {
+      sheets.push({ at: chunk[0]!.at, tiles: chunk.map((c) => c.tile) });
+    }
+  }
+  sheets.sort((a, b) => a.at - b.at);
+  return sheets.map((s) => s.tiles);
 }

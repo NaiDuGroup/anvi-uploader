@@ -2414,7 +2414,7 @@ export const en: TranslationDictionary = {
     sendMugSectionSheetStat: (sheets) =>
       `Will assemble: 1 PDF · ${sheets} A4 ${sheets === 1 ? "sheet" : "sheets"}`,
     sendMugSectionGeometryHint:
-      "A4 300 DPI · two 21×9.6 cm designs centred inside 24×9.8 cm cut boxes",
+      "A4 300 DPI · each design at its mug's print size + 1.5 cm allowance at the seam and 0.1 cm top/bottom, with a cut outline; mugs of different sizes go on separate sheets (21×9.6 — 2, 17×7 — 4 per sheet)",
     sendMugSectionStart: "Assemble & send",
     sendMugSectionCancel: "Cancel",
     sendMugSectionClose: "Close",
@@ -2438,7 +2438,7 @@ export const en: TranslationDictionary = {
       return `Warning: ${parts.join(", ")}`;
     },
     sendMugSectionResultAspectWarnings: (count) =>
-      `Check ${count} ${count === 1 ? "design" : "designs"}: aspect ratio differs from 21×9.6 cm, white margins will remain`,
+      `Check ${count} ${count === 1 ? "design" : "designs"}: aspect ratio differs from the mug's print area, white margins will remain`,
   },
   workshopBatches: {
     navLink: "Workshop batches",
@@ -2505,17 +2505,19 @@ export const en: TranslationDictionary = {
     mug: {
       title: "A4 mug sheet",
       subtitle:
-        "Drop 1–2 mug designs (21×9.6 cm) — they get rotated, centred inside 24×9.8 cm cut boxes and composed onto an A4 sheet at 300 DPI.",
+        "Set the mug's print size and drop the designs — they get centred inside cut boxes (design + 1.5 cm at the seam and 0.1 cm top/bottom) and composed onto an A4 sheet at 300 DPI. One sheet holds mugs of one size.",
       dropHint: "Drag designs here or click to pick",
       dropHintActive: "Drop them — I'll add these designs",
       limits: (min, max) => `${min} to ${max} files (PNG or JPG)`,
       fileCount: (n, max) => `${n} / ${max}`,
       orderExplain:
         "Left-to-right order = position on the sheet. Rearrange with the arrows.",
-      geometrySummary:
-        "A4 2480 × 3508 px (21 × 29.7 cm) · 24 × 9.8 cm cut boxes · 300 DPI",
-      aspectWarn: (widthPx, heightPx) =>
-        `Design ${widthPx}×${heightPx} px — aspect ratio differs from 21×9.6 cm. It will be fitted whole, leaving white margins.`,
+      printSize: "Mug print size, cm",
+      geometrySummary: (cutWidthCm, cutHeightCm, slots) =>
+        `A4 2480 × 3508 px (21 × 29.7 cm) · ${cutWidthCm} × ${cutHeightCm} cm cut boxes · ${slots} per sheet · 300 DPI`,
+      sizeTooBig: "This size does not fit an A4 sheet",
+      aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
+        `Design ${widthPx}×${heightPx} px — aspect ratio differs from ${printWidthCm}×${printHeightCm} cm. It will be fitted whole, leaving white margins.`,
       busy: "Assembling…",
       cta: "Download sheet",
       clear: "Clear",

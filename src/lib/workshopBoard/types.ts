@@ -50,6 +50,12 @@ export interface MugLineFacts {
   bodyColorHex: string | null;
   handleColorHex: string | null;
   quantity: number;
+  /**
+   * Print area frozen in the line's mug snapshot (cm, unrotated). Absent on
+   * old snapshots: the sheet layout then uses `MUG_DEFAULT_PRINT`.
+   */
+  printWidthCm?: number;
+  printHeightCm?: number;
 }
 
 export interface NotebookLineFacts {

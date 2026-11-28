@@ -20,6 +20,11 @@ import { libraryRu } from "./library/ru";
 import { announcementsRu } from "./announcements/ru";
 import { ProductPickerGroup } from "../productPickerGroup";
 
+/** Centimetres with a decimal comma: 9.6 → "9,6". */
+function ruCm(cm: number): string {
+  return String(cm).replace(".", ",");
+}
+
 function ruTiles(n: number): string {
   const m10 = n % 10;
   const m100 = n % 100;
@@ -2564,7 +2569,7 @@ export const ru: TranslationDictionary = {
       return `Будет собрано: 1 PDF · ${sheets} ${w} A4`;
     },
     sendMugSectionGeometryHint:
-      "A4 300 DPI · два макета 21×9,6 см по центру в рамках реза 24×9,8 см",
+      "A4 300 DPI · каждый макет по размеру печати своей кружки + припуск 1,5 см у шва и 0,1 см сверху/снизу, с рамкой реза; кружки разного размера — на разных листах (21×9,6 — по 2, 17×7 — по 4 на лист)",
     sendMugSectionStart: "Собрать и отправить",
     sendMugSectionCancel: "Отмена",
     sendMugSectionClose: "Закрыть",
@@ -2610,7 +2615,7 @@ export const ru: TranslationDictionary = {
           : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20)
             ? "макета"
             : "макетов";
-      return `Проверьте ${count} ${w}: пропорции отличаются от 21×9,6 см, по краям останется поле`;
+      return `Проверьте ${count} ${w}: пропорции отличаются от размера печати кружки, по краям останется поле`;
     },
   },
   workshopBatches: {
@@ -2696,17 +2701,19 @@ export const ru: TranslationDictionary = {
     mug: {
       title: "Лист кружек A4",
       subtitle:
-        "Кинь сюда 1–2 макета кружек (21×9,6 см) — программа повернёт их, отцентрирует в рамках реза 24×9,8 см и соберёт лист A4 на 300 DPI.",
+        "Укажи размер печати кружки и кинь сюда макеты — программа отцентрирует их в рамках реза (макет + 1,5 см у шва и 0,1 см сверху/снизу) и соберёт лист A4 на 300 DPI. На одном листе — кружки одного размера.",
       dropHint: "Перетащи макеты сюда или нажми, чтобы выбрать",
       dropHintActive: "Отпусти — я добавлю эти макеты",
       limits: (min, max) => `от ${min} до ${max} файлов (PNG или JPG)`,
       fileCount: (n, max) => `${n} / ${max}`,
       orderExplain:
         "Порядок слева направо = порядок на листе. Можно переставлять стрелками.",
-      geometrySummary:
-        "A4 2480 × 3508 px (21 × 29,7 см) · рамки реза 24 × 9,8 см · 300 DPI",
-      aspectWarn: (widthPx, heightPx) =>
-        `Макет ${widthPx}×${heightPx} px — пропорции отличаются от 21×9,6 см. Вставлю целиком, по краям останется белое поле.`,
+      printSize: "Размер печати кружки, см",
+      geometrySummary: (cutWidthCm, cutHeightCm, slots) =>
+        `A4 2480 × 3508 px (21 × 29,7 см) · рамки реза ${ruCm(cutWidthCm)} × ${ruCm(cutHeightCm)} см · ${slots} на лист · 300 DPI`,
+      sizeTooBig: "Такой размер не помещается на лист A4",
+      aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
+        `Макет ${widthPx}×${heightPx} px — пропорции отличаются от ${ruCm(printWidthCm)}×${ruCm(printHeightCm)} см. Вставлю целиком, по краям останется белое поле.`,
       busy: "Собираю…",
       cta: "Скачать лист",
       clear: "Очистить",

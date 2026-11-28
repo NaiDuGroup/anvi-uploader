@@ -20,6 +20,11 @@ import { libraryRo } from "./library/ro";
 import { announcementsRo } from "./announcements/ro";
 import { ProductPickerGroup } from "../productPickerGroup";
 
+/** Centimetres with a decimal comma: 9.6 → "9,6". */
+function roCm(cm: number): string {
+  return String(cm).replace(".", ",");
+}
+
 export const ro: TranslationDictionary = {
   common: {
     orderId: "ID Comandă",
@@ -2423,7 +2428,7 @@ export const ro: TranslationDictionary = {
     sendMugSectionSheetStat: (sheets) =>
       `Se vor asambla: 1 PDF · ${sheets} ${sheets === 1 ? "coală" : "coli"} A4`,
     sendMugSectionGeometryHint:
-      "A4 300 DPI · două machete 21×9,6 cm centrate în chenare de tăiere 24×9,8 cm",
+      "A4 300 DPI · fiecare machetă după zona de imprimare a cănii + adaos 1,5 cm la îmbinare și 0,1 cm sus/jos, cu chenar de tăiere; căni de mărimi diferite — pe coli separate (21×9,6 — câte 2, 17×7 — câte 4 pe coală)",
     sendMugSectionStart: "Asamblează și trimite",
     sendMugSectionCancel: "Anulează",
     sendMugSectionClose: "Închide",
@@ -2447,7 +2452,7 @@ export const ro: TranslationDictionary = {
       return `Atenție: ${parts.join(", ")}`;
     },
     sendMugSectionResultAspectWarnings: (count) =>
-      `Verifică ${count} ${count === 1 ? "machetă" : "machete"}: proporțiile diferă de 21×9,6 cm, va rămâne spațiu alb pe margini`,
+      `Verifică ${count} ${count === 1 ? "machetă" : "machete"}: proporțiile diferă de zona de imprimare a cănii, va rămâne spațiu alb pe margini`,
   },
   workshopBatches: {
     navLink: "Machete atelier",
@@ -2514,17 +2519,19 @@ export const ro: TranslationDictionary = {
     mug: {
       title: "Coală A4 pentru căni",
       subtitle:
-        "Trage aici 1–2 machete de cană (21×9,6 cm) — programul le rotește, le centrează în chenare de tăiere 24×9,8 cm și asamblează o coală A4 la 300 DPI.",
+        "Indică zona de imprimare a cănii și trage aici machetele — programul le centrează în chenare de tăiere (macheta + 1,5 cm la îmbinare și 0,1 cm sus/jos) și asamblează o coală A4 la 300 DPI. Pe o coală — căni de aceeași mărime.",
       dropHint: "Trage machetele aici sau apasă pentru a alege",
       dropHintActive: "Dă-i drumul — adaug machetele",
       limits: (min, max) => `între ${min} și ${max} fișiere (PNG sau JPG)`,
       fileCount: (n, max) => `${n} / ${max}`,
       orderExplain:
         "Ordinea de la stânga la dreapta = ordinea pe coală. Poți rearanja cu săgețile.",
-      geometrySummary:
-        "A4 2480 × 3508 px (21 × 29,7 cm) · chenare de tăiere 24 × 9,8 cm · 300 DPI",
-      aspectWarn: (widthPx, heightPx) =>
-        `Macheta ${widthPx}×${heightPx} px — proporțiile diferă de 21×9,6 cm. O încadrez întreagă, cu spațiu alb pe margini.`,
+      printSize: "Zona de imprimare a cănii, cm",
+      geometrySummary: (cutWidthCm, cutHeightCm, slots) =>
+        `A4 2480 × 3508 px (21 × 29,7 cm) · chenare de tăiere ${roCm(cutWidthCm)} × ${roCm(cutHeightCm)} cm · ${slots} pe coală · 300 DPI`,
+      sizeTooBig: "Această mărime nu încape pe o coală A4",
+      aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
+        `Macheta ${widthPx}×${heightPx} px — proporțiile diferă de ${roCm(printWidthCm)}×${roCm(printHeightCm)} cm. O încadrez întreagă, cu spațiu alb pe margini.`,
       busy: "Se asamblează…",
       cta: "Descarcă coala",
       clear: "Golește",

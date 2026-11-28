@@ -4,7 +4,10 @@ import {
   MUG_SHEET_DPI,
   buildMugSheetFileName,
   computeMugSheetLayout,
+  mugCutBoxCm,
+  mugDesignAspect,
   mugDesignPx,
+  mugSheetCapacity,
 } from "./composeMugSheetPng";
 
 /**
@@ -100,6 +103,93 @@ describe("computeMugSheetLayout", () => {
     expect(layout.sheetHeightPx).toBe(7016);
     expect(layout.gapPx).toBe(47);
     expect(layout.slots[0]!.cutWidthPx).toBe(2315);
+  });
+});
+
+/** The small 180 ml mug: print area 17 x 7 cm. */
+const SMALL = { widthCm: 17, heightCm: 7 };
+
+describe("computeMugSheetLayout — per-mug print size", () => {
+  it("gives the default layout for an explicit 21 x 9.6 cm size", () => {
+    expect(
+      computeMugSheetLayout({ count: 2, designSize: { widthCm: 21, heightCm: 9.6 } }),
+    ).toEqual(computeMugSheetLayout({ count: 2 }));
+    const layout = computeMugSheetLayout({ count: 2 });
+    expect(layout.rotated).toBe(true);
+    expect(layout.capacity).toBe(2);
+    expect(layout.cutBoxCm).toEqual({ widthCm: 24, heightCm: 9.8 });
+  });
+
+  it("falls back to 21 x 9.6 cm for a missing or broken size", () => {
+    const def = computeMugSheetLayout({ count: 2 });
+    expect(computeMugSheetLayout({ count: 2, designSize: null })).toEqual(def);
+    expect(
+      computeMugSheetLayout({ count: 2, designSize: { widthCm: 0, heightCm: 7 } }),
+    ).toEqual(def);
+  });
+
+  it("adds the same allowance to 17 x 7 cm: a 20 x 7.2 cm cut box", () => {
+    expect(mugCutBoxCm(SMALL)).toEqual({ widthCm: 20, heightCm: 7.2 });
+    const layout = computeMugSheetLayout({ count: 4, designSize: SMALL });
+    expect(layout.cutBoxCm).toEqual({ widthCm: 20, heightCm: 7.2 });
+    for (const slot of layout.slots) {
+      expect(slot.cutWidthPx).toBe(2362);
+      expect(slot.cutHeightPx).toBe(850);
+      expect(pxToCm(slot.cutWidthPx, 300)).toBeCloseTo(20, 1);
+      expect(pxToCm(slot.cutHeightPx, 300)).toBeCloseTo(7.2, 1);
+      expect(slot.designWidthPx).toBe(2008);
+      expect(slot.designHeightPx).toBe(827);
+      expect(slot.designXPx - slot.cutXPx).toBe(177);
+      expect(slot.designYPx - slot.cutYPx).toBe(11);
+    }
+  });
+
+  it("stacks four 17 x 7 cm mugs upright on one A4, 0.2 cm apart, centred", () => {
+    expect(mugSheetCapacity(SMALL)).toBe(4);
+    const layout = computeMugSheetLayout({ count: 4, designSize: SMALL });
+    expect(layout.rotated).toBe(false);
+    expect(layout.columns).toBe(1);
+    expect(layout.rows).toBe(4);
+    expect(layout.capacity).toBe(4);
+    expect(layout.slots.map((s) => s.index)).toEqual([0, 1, 2, 3]);
+    expect(layout.slots.map((s) => s.cutXPx)).toEqual([59, 59, 59, 59]);
+    expect(layout.slots.map((s) => s.cutYPx)).toEqual([18, 892, 1766, 2640]);
+    for (let i = 1; i < 4; i += 1) {
+      const prev = layout.slots[i - 1]!;
+      expect(layout.slots[i]!.cutYPx - (prev.cutYPx + prev.cutHeightPx)).toBe(24);
+    }
+    const last = layout.slots[3]!;
+    expect(layout.sheetWidthPx - (last.cutXPx + last.cutWidthPx)).toBe(59);
+    expect(layout.sheetHeightPx - (last.cutYPx + last.cutHeightPx)).toBe(18);
+  });
+
+  it("puts a 17 x 7 cm tail sheet on the last slots", () => {
+    const full = computeMugSheetLayout({ count: 4, designSize: SMALL });
+    const tail = computeMugSheetLayout({ count: 1, designSize: SMALL });
+    expect(tail.slots).toEqual([full.slots[3]]);
+    expect(computeMugSheetLayout({ count: 3, designSize: SMALL }).slots).toEqual(
+      full.slots.slice(1),
+    );
+  });
+
+  it("caps the count at the size's capacity", () => {
+    expect(() => computeMugSheetLayout({ count: 5, designSize: SMALL })).toThrow(
+      /between 1 and 4/,
+    );
+    expect(mugSheetCapacity()).toBe(2);
+  });
+
+  it("rejects a print size that does not fit A4", () => {
+    expect(mugSheetCapacity({ widthCm: 30, heightCm: 10 })).toBe(0);
+    expect(() =>
+      computeMugSheetLayout({ count: 1, designSize: { widthCm: 30, heightCm: 10 } }),
+    ).toThrow(/does not fit/);
+  });
+
+  it("checks the aspect ratio against the mug's own size", () => {
+    expect(mugDesignAspect(undefined)).toBeCloseTo(21 / 9.6, 6);
+    expect(mugDesignAspect(SMALL)).toBeCloseTo(17 / 7, 6);
+    expect(mugDesignPx(300, SMALL)).toEqual({ width: 2008, height: 827 });
   });
 });
 

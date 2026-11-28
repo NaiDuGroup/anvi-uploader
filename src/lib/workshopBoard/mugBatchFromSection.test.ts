@@ -8,6 +8,7 @@ import {
   mugLineStatusSnapshot,
   mugOrderIdsToPromote,
   splitMugTilesIntoSheets,
+  splitMugTilesIntoSheetsBySize,
   type MugBatchTileFromSection,
 } from "./mugBatchFromSection";
 import type {
@@ -40,6 +41,8 @@ function line(partial: {
   /** The line's own status; default: what the order status maps to (step 1). */
   lineStatus?: string;
   files: WorkshopBoardFile[];
+  /** Mug print area from the snapshot; omitted = old snapshot. */
+  print?: { widthCm: number; heightCm: number };
 }): WorkshopBoardLine {
   return {
     uid: `${partial.orderId}::${partial.orderLineId ?? "line-1"}`,
@@ -66,6 +69,12 @@ function line(partial: {
         bodyColorHex: null,
         handleColorHex: null,
         quantity: 1,
+        ...(partial.print
+          ? {
+              printWidthCm: partial.print.widthCm,
+              printHeightCm: partial.print.heightCm,
+            }
+          : {}),
       },
     },
     files: partial.files,
@@ -313,5 +322,59 @@ describe("splitMugTilesIntoSheets", () => {
   it("rejects a nonsensical slot count", () => {
     expect(() => splitMugTilesIntoSheets([1], 0)).toThrow(/integer >= 1/);
     expect(() => splitMugTilesIntoSheets([1], 1.5)).toThrow(/integer >= 1/);
+  });
+});
+
+describe("splitMugTilesIntoSheetsBySize", () => {
+  const BIG = { widthCm: 21, heightCm: 9.6 };
+  const SMALL = { widthCm: 17, heightCm: 7 };
+  const t = (id: string, printSize?: { widthCm: number; heightCm: number }) => ({
+    id,
+    printSize,
+  });
+
+  it("takes each line's print size from its snapshot, default 21 x 9.6", () => {
+    const sec = section([
+      group("CANA-ALB", [
+        line({ orderId: "o1", orderNumber: 1, files: [file({ id: "f1" })] }),
+        line({
+          orderId: "o2",
+          orderLineId: "small",
+          orderNumber: 2,
+          print: SMALL,
+          files: [file({ id: "f2" })],
+        }),
+      ]),
+    ]);
+    expect(flattenMugSectionTiles(sec).map((x) => x.printSize)).toEqual([BIG, SMALL]);
+  });
+
+  it("never mixes sizes on one sheet and fills each size to its capacity", () => {
+    const tiles = [
+      t("b1"),
+      t("s1", SMALL),
+      t("b2", BIG),
+      t("s2", SMALL),
+      t("s3", SMALL),
+      t("b3"),
+      t("s4", SMALL),
+      t("s5", SMALL),
+    ];
+    const sheets = splitMugTilesIntoSheetsBySize(tiles).map((sh) => sh.map((x) => x.id));
+    // 21 x 9.6: 2 per sheet; 17 x 7: 4 per sheet; sheets in order of their first tile.
+    expect(sheets).toEqual([
+      ["b1", "b2"],
+      ["s1", "s2", "s3", "s4"],
+      ["b3"],
+      ["s5"],
+    ]);
+  });
+
+  it("keeps the old 2-up split for default-size mugs", () => {
+    const ids = splitMugTilesIntoSheetsBySize([t("a"), t("b"), t("c")]).map((sh) =>
+      sh.map((x) => x.id),
+    );
+    expect(ids).toEqual([["a", "b"], ["c"]]);
+    expect(splitMugTilesIntoSheetsBySize([])).toEqual([]);
   });
 });

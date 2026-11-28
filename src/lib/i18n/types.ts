@@ -2708,7 +2708,7 @@ export interface TranslationDictionary {
       statuses: number,
       uploads: number,
     ) => string;
-    /** Warning bullet when a design's aspect ratio drifted from 21 × 9.6 cm. */
+    /** Warning bullet when a design's aspect ratio drifted from its mug's print area. */
     sendMugSectionResultAspectWarnings: (count: number) => string;
   };
     /** Standalone workshop tools page (`/admin/workshop-batches`). */
@@ -2811,10 +2811,19 @@ export interface TranslationDictionary {
       fileCount: (n: number, max: number) => string;
       /** Explainer under the tile list. */
       orderExplain: string;
-      /** Static sheet geometry summary shown in the preview footer. */
-      geometrySummary: string;
-      /** Soft amber warning when a design's aspect ratio drifts from 21 × 9.6. */
-      aspectWarn: (widthPx: number, heightPx: number) => string;
+      /** Label of the mug print-size inputs (width × height, cm). */
+      printSize: string;
+      /** Sheet geometry for the chosen print size: cut box (cm) and slots per A4. */
+      geometrySummary: (cutWidthCm: number, cutHeightCm: number, slots: number) => string;
+      /** Print size that does not fit an A4 sheet. */
+      sizeTooBig: string;
+      /** Soft amber warning when a design's aspect ratio drifts from the print size. */
+      aspectWarn: (
+        widthPx: number,
+        heightPx: number,
+        printWidthCm: number,
+        printHeightCm: number,
+      ) => string;
       /** Spinner label on the compose button. */
       busy: string;
       /** Primary CTA. */

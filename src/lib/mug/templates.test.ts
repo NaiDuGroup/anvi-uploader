@@ -72,6 +72,7 @@ describe.each([
   { name: "catalog 21×9.6 cm @ 600 DPI", W: cmToPx(21, 600), H: cmToPx(9.6, 600) },
   { name: "square mug 1500×1500 px", W: 1500, H: 1500 },
   { name: "mini wrap 1800×900 px", W: 1800, H: 900 },
+  { name: "small 180 ml mug 17×7 cm @ 300 DPI", W: 2008, H: 827 },
 ])("template geometry stays inside the catalog canvas — $name", ({ W, H }) => {
   const templates = buildMugTemplates(W, H);
 
@@ -156,6 +157,11 @@ describe("catalog → canvas: a selected MugProduct drives every template's pixe
       label: "wide travel mug (24 × 11 cm @ 300 DPI)",
       product: { printWidthCm: 24, printHeightCm: 11, printDpi: 300 },
       expected: { width: cmToPx(24, 300), height: cmToPx(11, 300) },
+    },
+    {
+      label: "small 180 ml mug (17 × 7 cm @ 300 DPI → 2008 × 827 px)",
+      product: { printWidthCm: 17, printHeightCm: 7, printDpi: 300 },
+      expected: { width: 2008, height: 827 },
     },
     {
       label: "Prisma Decimal-shaped strings tolerated by pxFromProduct",

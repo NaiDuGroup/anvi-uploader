@@ -1,8 +1,10 @@
 "use client";
 
 /**
- * Manual counterpart to the workshop-board mug auto-batcher: drop 1-2 mug
- * designs and download the composed A4 sublimation sheet. Lives on
+ * Manual counterpart to the workshop-board mug auto-batcher: pick the mug's
+ * print size (default 21 × 9.6 cm), drop as many designs as one A4 sheet
+ * holds for that size (2 for 21 × 9.6, 4 for 17 × 7) and download the
+ * composed sublimation sheet. Lives on
  * `/admin/workshop-batches` next to the notebook / pen / freepack tools.
  *
  * Compose is entirely client-side; the only server interaction is the
@@ -11,7 +13,7 @@
  * files, not from the queue.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -30,19 +32,25 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { downloadBlob } from "@/lib/notebook/composeNotebookBatchPng";
 import {
+  MUG_ASPECT_TOLERANCE,
   MUG_DESIGN_HEIGHT_CM,
   MUG_DESIGN_WIDTH_CM,
   MUG_SHEET_ACCEPT_MIME,
-  MUG_SHEET_MAX_FILES,
   MUG_SHEET_MIN_FILES,
   buildMugSheetFileName,
   composeMugSheetPng,
+  mugCutBoxCm,
+  mugDesignAspect,
+  mugSheetCapacity,
+  normalizeMugPrintSize,
 } from "@/lib/mug/composeMugSheetPng";
 import { uploadWorkshopBatch } from "@/lib/workshopBatches/uploadClient";
 
-/** Matches `ASPECT_TOLERANCE` in the composer so the UI flags the same tiles. */
-const ASPECT_TOLERANCE = 0.02;
-const TARGET_ASPECT = MUG_DESIGN_WIDTH_CM / MUG_DESIGN_HEIGHT_CM;
+/** "17", "9,6" → number; anything else → undefined (falls back to the default size). */
+function parseCm(raw: string): number | undefined {
+  const n = Number(raw.trim().replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
 
 interface DroppedTile {
   /** Stable id so React keys survive reorder / removal. */
@@ -84,10 +92,11 @@ function releaseTile(tile: DroppedTile): void {
   URL.revokeObjectURL(tile.previewUrl);
 }
 
-function hasAspectDrift(tile: DroppedTile): boolean {
+/** Same rule as the composer, so the UI flags the same tiles. */
+function hasAspectDrift(tile: DroppedTile, targetAspect: number): boolean {
   if (tile.heightPx === 0) return false;
   const aspect = tile.widthPx / tile.heightPx;
-  return Math.abs(aspect - TARGET_ASPECT) / TARGET_ASPECT > ASPECT_TOLERANCE;
+  return Math.abs(aspect - targetAspect) / targetAspect > MUG_ASPECT_TOLERANCE;
 }
 
 interface Props {
@@ -106,12 +115,27 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [uploadWarning, setUploadWarning] = useState<string | null>(null);
+  const [widthCmRaw, setWidthCmRaw] = useState(String(MUG_DESIGN_WIDTH_CM));
+  const [heightCmRaw, setHeightCmRaw] = useState(String(MUG_DESIGN_HEIGHT_CM));
+
+  const designSize = useMemo(
+    () =>
+      normalizeMugPrintSize({
+        widthCm: parseCm(widthCmRaw),
+        heightCm: parseCm(heightCmRaw),
+      }),
+    [widthCmRaw, heightCmRaw],
+  );
+  const maxFiles = mugSheetCapacity(designSize);
+  const cutBox = mugCutBoxCm(designSize);
+  const targetAspect = mugDesignAspect(designSize);
 
   const acceptAttr = MUG_SHEET_ACCEPT_MIME.join(",");
   const canCompose =
     !busy &&
+    maxFiles > 0 &&
     tiles.length >= MUG_SHEET_MIN_FILES &&
-    tiles.length <= MUG_SHEET_MAX_FILES;
+    tiles.length <= maxFiles;
 
   // Revoke every outstanding object URL when the tool unmounts. Read through
   // a ref so the cleanup sees the final list without re-running on each drop.
@@ -135,7 +159,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
       return;
     }
     setTiles((prev) => {
-      const room = MUG_SHEET_MAX_FILES - prev.length;
+      const room = maxFiles - prev.length;
       if (room <= 0) {
         for (const tile of built) releaseTile(tile);
         return prev;
@@ -144,7 +168,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
       for (const tile of built.slice(room)) releaseTile(tile);
       return [...prev, ...built.slice(0, room)];
     });
-  }, [s.error]);
+  }, [s.error, maxFiles]);
 
   const removeTile = useCallback((key: string) => {
     setErrorMessage(null);
@@ -183,7 +207,10 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
     setErrorMessage(null);
     setUploadWarning(null);
     try {
-      const result = await composeMugSheetPng(tiles.map((tile) => tile.file));
+      const result = await composeMugSheetPng(
+        tiles.map((tile) => tile.file),
+        { designSize },
+      );
       // Loose files carry no order number — fall back to slot positions.
       const fileName = buildMugSheetFileName(tiles.map(() => null));
       // 1. Give the operator the file immediately — history is a bonus, not a gate.
@@ -207,7 +234,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
     } finally {
       setBusy(false);
     }
-  }, [canCompose, tiles, onSaved, s.error, t.workshopBatches.historyUploadWarn]);
+  }, [canCompose, tiles, designSize, onSaved, s.error, t.workshopBatches.historyUploadWarn]);
 
   return (
     <section className="mb-5 rounded-2xl border border-amber-200 bg-amber-50/40 shadow-sm">
@@ -219,7 +246,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
           </h2>
           {tiles.length > 0 && (
             <span className="rounded-full border border-amber-300 bg-white/70 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums leading-none">
-              {s.fileCount(tiles.length, MUG_SHEET_MAX_FILES)}
+              {s.fileCount(tiles.length, maxFiles)}
             </span>
           )}
         </div>
@@ -247,7 +274,36 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
         <div className="border-t border-amber-200 px-4 py-3 space-y-3">
           <p className="text-xs text-amber-900/80">{s.subtitle}</p>
 
-          {tiles.length < MUG_SHEET_MAX_FILES && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-amber-900">
+            <span className="font-medium">{s.printSize}</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={widthCmRaw}
+              onChange={(e) => setWidthCmRaw(e.target.value)}
+              disabled={busy}
+              aria-label={`${s.printSize} — W`}
+              className="h-7 w-16 rounded border border-amber-300 bg-white px-2 text-right tabular-nums"
+            />
+            <span aria-hidden>×</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={heightCmRaw}
+              onChange={(e) => setHeightCmRaw(e.target.value)}
+              disabled={busy}
+              aria-label={`${s.printSize} — H`}
+              className="h-7 w-16 rounded border border-amber-300 bg-white px-2 text-right tabular-nums"
+            />
+            {maxFiles === 0 && (
+              <span className="inline-flex items-center gap-1 font-medium text-red-700">
+                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
+                {s.sizeTooBig}
+              </span>
+            )}
+          </div>
+
+          {tiles.length < maxFiles && (
             <FileDropzone
               accept={acceptAttr}
               multiple
@@ -272,9 +328,9 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
                     {dragActive ? s.dropHintActive : s.dropHint}
                   </span>
                   <span className="text-[11px] text-amber-800/70">
-                    {s.limits(MUG_SHEET_MIN_FILES, MUG_SHEET_MAX_FILES)}
+                    {s.limits(MUG_SHEET_MIN_FILES, maxFiles)}
                     {tiles.length > 0 &&
-                      ` · ${s.fileCount(tiles.length, MUG_SHEET_MAX_FILES)}`}
+                      ` · ${s.fileCount(tiles.length, maxFiles)}`}
                   </span>
                 </>
               )}
@@ -284,7 +340,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
           {tiles.length > 0 && (
             <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {tiles.map((tile, index) => {
-                const drifted = hasAspectDrift(tile);
+                const drifted = hasAspectDrift(tile, targetAspect);
                 return (
                   <li
                     key={tile.key}
@@ -316,7 +372,12 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
                               className="mt-0.5 h-3 w-3 shrink-0"
                               aria-hidden
                             />
-                            {s.aspectWarn(tile.widthPx, tile.heightPx)}
+                            {s.aspectWarn(
+                              tile.widthPx,
+                              tile.heightPx,
+                              designSize.widthCm,
+                              designSize.heightCm,
+                            )}
                           </p>
                         )}
                       </div>
@@ -377,7 +438,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-[11px] font-medium text-amber-900/80 tabular-nums">
-              {s.geometrySummary}
+              {s.geometrySummary(cutBox.widthCm, cutBox.heightCm, maxFiles)}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {tiles.length > 0 && (

@@ -4,8 +4,8 @@
  * Browser-side orchestrator for the "assemble & send to workshop" button on
  * the mug section of `/admin/workshop-board`.
  *
- *   1. For each sheet (≤ 2 tiles): fetch original designs and run
- *      `composeMugSheetPng`. All sheets are then packed into ONE multi-page
+ *   1. For each sheet (one print size, up to that size's slot count): fetch
+ *      original designs and run `composeMugSheetPng` with the sheet's size. All sheets are then packed into ONE multi-page
  *      A4 PDF, handed to the operator via `downloadBlob`, and best-effort
  *      POSTed into the 7-day history — one print job instead of N files.
  *   2. After all sheets: `PATCH /api/orders/:id/lines/status` → the batched lines PRINTING, per
@@ -58,7 +58,7 @@ export interface MugBatchRunResult {
   totalTiles: number;
   /** Tiles skipped because their fetch failed. */
   fetchFailures: number;
-  /** Tiles whose aspect ratio drifted from 21 × 9.6 cm and were letterboxed. */
+  /** Tiles whose aspect ratio drifted from their mug's print area and were letterboxed. */
   aspectWarnings: number;
   /** Orders whose batched lines were marked PRINTING. */
   statusesUpdated: number;
@@ -69,7 +69,10 @@ export interface MugBatchRunResult {
 }
 
 export interface RunMugSectionBatchArgs {
-  /** Already filtered + pre-split by the caller via `splitMugTilesIntoSheets`. */
+  /**
+   * Already filtered + pre-split by the caller via
+   * `splitMugTilesIntoSheetsBySize`: every sheet holds one print size.
+   */
   readonly tilesInSheets: readonly (readonly MugBatchTileFromSection[])[];
   /** Progress callback — pure UI concern, called synchronously in-between
    *  async steps so modal animations stay responsive. */
@@ -164,7 +167,10 @@ export async function runMugSectionBatch(
     }
 
     try {
-      const composed = await composeMugSheetPng(files);
+      // One print size per sheet (the splitter guarantees it).
+      const composed = await composeMugSheetPng(files, {
+        designSize: sheet[0]?.printSize,
+      });
       result.aspectWarnings += composed.warnings.length;
       pagePngs.push(new Uint8Array(await composed.blob.arrayBuffer()));
       pdfOrderNumbers.push(...orderNumbers);

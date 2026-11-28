@@ -247,6 +247,9 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         bodyColorHex: snap.bodyColorHex ?? null,
         handleColorHex: snap.handleColorHex ?? null,
         quantity: qty,
+        ...(snap.printWidthCm != null && snap.printHeightCm != null
+          ? { printWidthCm: snap.printWidthCm, printHeightCm: snap.printHeightCm }
+          : {}),
       },
     };
   }

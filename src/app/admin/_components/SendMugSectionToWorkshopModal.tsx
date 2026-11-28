@@ -5,7 +5,8 @@
  * section of `/admin/workshop-board`.
  *
  * Lifecycle:
- *   open   → take snapshot of the section, split tiles into 2-slot A4 sheets,
+ *   open   → take snapshot of the section, split tiles into A4 sheets by
+ *            print size (2 slots for 21×9.6, 4 for 17×7),
  *            show stats + Start/Cancel buttons
  *   start  → run `runMugSectionBatch`, forward progress to a live bar
  *   done   → render success summary, Close button triggers a parent-side
@@ -21,13 +22,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { Send, X, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
-import { MUG_SHEET_SLOTS } from "@/lib/mug/composeMugSheetPng";
 import type { WorkshopBoardSection } from "@/lib/workshopBoard/types";
 import {
   flattenMugSectionTiles,
   filterMugTilesReadyForBatch,
   mugLineStatusSnapshot,
-  splitMugTilesIntoSheets,
+  splitMugTilesIntoSheetsBySize,
   type MugBatchTileFromSection,
 } from "@/lib/workshopBoard/mugBatchFromSection";
 import {
@@ -67,7 +67,7 @@ function buildSnapshot(section: WorkshopBoardSection): Snapshot {
   const fresh = filterMugTilesReadyForBatch(allTiles, statusByLineKey);
   const freshIds = new Set(fresh.map((t) => t.orderLineId));
   const stale = allTiles.filter((t) => !freshIds.has(t.orderLineId));
-  const sheets = splitMugTilesIntoSheets(fresh, MUG_SHEET_SLOTS);
+  const sheets = splitMugTilesIntoSheetsBySize(fresh);
   const freshOrderCount = new Set(fresh.map((t) => t.orderId)).size;
   return { freshTiles: fresh, staleTiles: stale, sheets, freshOrderCount };
 }
