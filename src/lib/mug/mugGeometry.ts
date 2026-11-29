@@ -191,10 +191,10 @@ const CLASSIC_HANDLE: HandleSpec = {
   ],
   refHeightCm: 7,
   thick: 0.66,
-  thickJoint: 0.92,
+  thickJoint: 0.8,
   wide: 1.05,
-  wideJoint: 1.22,
-  flare: 1.1,
+  wideJoint: 1.15,
+  flare: 0.9,
   reach: 1,
   baseFade: null,
 };
@@ -231,9 +231,9 @@ const HEART_HANDLE: HandleSpec = {
   ],
   refHeightCm: 9.6,
   thick: 0.66,
-  thickJoint: 0.86,
+  thickJoint: 0.78,
   wide: 1.05,
-  wideJoint: 1.15,
+  wideJoint: 1.12,
   flare: 0.6,
   reach: 1.12,
   baseFade: [0.22, 0.42],
@@ -269,7 +269,7 @@ function handleThickScale(k: number): number {
 }
 
 /** Radius (cm, before kt) of the rounded fillet where the strap meets the wall. */
-const HANDLE_FILLET_CM = 0.2;
+const HANDLE_FILLET_CM = 0.12;
 
 function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -302,6 +302,12 @@ function handleMesh(shape: MugShape): THREE.Mesh | null {
   const SUPER = 2 / 2.25; // superellipse n = 2.25: flatter faces, rounded edges
   const outFromWall = (p: THREE.Vector3) => -p.z - radiusAt(shape, p.y);
   const side = new THREE.Vector3(1, 0, 0);
+  // Up along the wall in the handle plane (x = 0, handle on −Z): the wall leans out by dr/dy.
+  const drdy = (shape.topDiameterCm - shape.bottomDiameterCm) / 2 / shape.bodyHeightCm;
+  const wallDir = new THREE.Vector3(0, 1, -drdy).normalize();
+  const wallDirNeg = wallDir.clone().negate();
+  /** Distance from the wall over which the section turns flat to it (cm). */
+  const rootCm = 0.8 * kr;
   const pos = new Float32Array((NS + 1) * NR * 3);
   const blend = new Float32Array((NS + 1) * NR);
   const P = new THREE.Vector3();
@@ -314,10 +320,21 @@ function handleMesh(shape: MugShape): THREE.Mesh | null {
     curve.getTangentAt(u, T).normalize();
     N.crossVectors(side, T).normalize(); // in the handle plane, across the strap
     const d = outFromWall(P);
-    // Joint: the strap widens smoothly towards the wall (S-curve, no neck), and a small
+    // Root: near the wall the section turns to lie flat along the wall, so the strap meets it
+    // squarely (a swept section tilted with the curve would fold into a hook / spur there).
+    const toWall = 1 - smoothstep(0, rootCm, Math.max(0, d));
+    if (toWall > 0) {
+      if (wallDir.dot(N) < 0) N.lerp(wallDirNeg, toWall);
+      else N.lerp(wallDir, toWall);
+      N.normalize();
+    }
+    // Joint: the strap widens smoothly towards the wall, and a small
     // quarter-circle fillet right at the wall lets it grow out of the glaze instead of looking stuck on.
-    const f = 1 - smoothstep(0, spec.flare * kr, Math.max(0, d));
-    const fd = Math.min(fillet, Math.max(0, d));
+    // Steepest at the wall, easing out: a concave flare with no shoulder or neck.
+    const fl = 1 - Math.min(1, Math.max(0, d) / (spec.flare * kr));
+    const f = fl * fl;
+    // Measured from just inside the glaze, so the fillet's flat start (a disc edge) stays hidden.
+    const fd = Math.min(fillet, Math.max(0, d + 0.04 * kt));
     const grow = fillet - Math.sqrt(Math.max(0, fillet * fillet - (fillet - fd) * (fillet - fd)));
     const t = (spec.thick + (spec.thickJoint - spec.thick) * f) * kt + 2 * grow;
     const w = (spec.wide + (spec.wideJoint - spec.wide) * f) * kt + 2 * grow;
