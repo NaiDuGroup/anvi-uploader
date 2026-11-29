@@ -385,6 +385,54 @@ function ensureOutwardNormals(geom: THREE.BufferGeometry, curve: THREE.Curve<THR
   geom.computeVertexNormals();
 }
 
+/** How far the print band floats above the glaze (cm). */
+const LABEL_LIFT_CM = 0.05;
+
+/** Outer surface radius at a height, including the rounded foot edge and the lip. */
+function outerSurfaceRadiusAt(shape: MugShape, yCm: number): number {
+  const yLip = shape.bodyHeightCm - LIP_CM;
+  if (yCm < BASE_EDGE_CM) {
+    const dy = BASE_EDGE_CM - Math.max(0, yCm);
+    return radiusAt(shape, 0) - BASE_EDGE_CM + Math.sqrt(Math.max(0, BASE_EDGE_CM * BASE_EDGE_CM - dy * dy));
+  }
+  if (yCm > yLip) {
+    const dy = Math.min(LIP_CM, yCm - yLip);
+    return radiusAt(shape, yLip) - LIP_CM + Math.sqrt(Math.max(0, LIP_CM * LIP_CM - dy * dy));
+  }
+  return radiusAt(shape, yCm);
+}
+
+/**
+ * Print band mesh (centred on its own origin; place it at `label.centerY`).
+ * The UVs are the plain cylinder's, so the design maps exactly as before; only
+ * where the band reaches the rounded foot edge or the lip is it pulled in to
+ * hug the glaze instead of sticking out past it.
+ */
+export function mugLabelGeometry(shape: MugShape, label: MugLabelPlacement): THREE.BufferGeometry {
+  const heightSegments = Math.max(8, Math.ceil(label.height / MUG_UNIT_PER_CM / 0.1));
+  const geom = new THREE.CylinderGeometry(
+    label.radiusTop,
+    label.radiusBottom,
+    label.height,
+    128,
+    heightSegments,
+    true,
+    label.thetaStart,
+    label.thetaLength,
+  );
+  const pos = geom.getAttribute("position") as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const yCm = (pos.getY(i) + label.centerY) / MUG_UNIT_PER_CM;
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    const want = (outerSurfaceRadiusAt(shape, yCm) + LABEL_LIFT_CM) * MUG_UNIT_PER_CM;
+    if (r > 1e-9 && want < r) pos.setXYZ(i, (x * want) / r, pos.getY(i), (z * want) / r);
+  }
+  geom.computeVertexNormals();
+  return geom;
+}
+
 /** Where the design wraps: physical print size on the body, centred on the front. */
 export function mugLabelPlacement(shape: MugShape, print?: MugPrintArea | null): MugLabelPlacement {
   const H = shape.bodyHeightCm;
@@ -398,10 +446,9 @@ export function mugLabelPlacement(shape: MugShape, print?: MugPrintArea | null):
     ? Math.min(print.widthCm / (Math.PI * avgDiameter), MAX_PRINT_ARC)
     : LEGACY_ARC_DEG / 360;
   const thetaLength = share * Math.PI * 2;
-  const lift = 0.05;
   return {
-    radiusTop: (radiusAt(shape, yTop) + lift) * MUG_UNIT_PER_CM,
-    radiusBottom: (radiusAt(shape, yBottom) + lift) * MUG_UNIT_PER_CM,
+    radiusTop: (radiusAt(shape, yTop) + LABEL_LIFT_CM) * MUG_UNIT_PER_CM,
+    radiusBottom: (radiusAt(shape, yBottom) + LABEL_LIFT_CM) * MUG_UNIT_PER_CM,
     height: heightCm * MUG_UNIT_PER_CM,
     centerY: centerCm * MUG_UNIT_PER_CM,
     // Centred on +Z (θ = 0 faces the camera); the gap sits around the handle.

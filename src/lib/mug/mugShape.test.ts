@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { MUG_SHAPE_DEFAULTS, MUG_SHAPE_PRESETS, parseMugShape } from "./mugShape";
-import { buildMug, handleReachCm, mugFrameHalfExtents, mugLabelPlacement, MUG_UNIT_PER_CM } from "./mugGeometry";
+import { buildMug, handleReachCm, mugFrameHalfExtents, mugLabelGeometry, mugLabelPlacement, MUG_UNIT_PER_CM } from "./mugGeometry";
 import { MUG_AO_ATTR, MUG_HANDLE_BLEND_ATTR } from "./mug3dMaterials";
 import { mugAttributesJson, parseMugAttributes } from "./mugVariantAttributes";
 
@@ -149,6 +149,26 @@ describe("mugLabelPlacement", () => {
 
   it("keeps the legacy 300° wrap without a print size", () => {
     expect((mugLabelPlacement(MUG_SHAPE_DEFAULTS).thetaLength * 180) / Math.PI).toBeCloseTo(300, 3);
+  });
+});
+
+describe("mugLabelGeometry", () => {
+  it("maps the print exactly like a plain cylinder and hugs the rounded foot edge", () => {
+    const l = mugLabelPlacement(MUG_SHAPE_DEFAULTS, { widthCm: 21, heightCm: 9.6 });
+    const g = mugLabelGeometry(MUG_SHAPE_DEFAULTS, l);
+    const segs = (g as THREE.CylinderGeometry).parameters.heightSegments;
+    const plain = new THREE.CylinderGeometry(l.radiusTop, l.radiusBottom, l.height, 128, segs, true, l.thetaStart, l.thetaLength);
+    expect(Array.from(g.getAttribute("uv").array)).toEqual(Array.from(plain.getAttribute("uv").array));
+    const pos = g.getAttribute("position");
+    let minR = Infinity;
+    let maxR = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const r = Math.hypot(pos.getX(i), pos.getZ(i)) / MUG_UNIT_PER_CM;
+      minR = Math.min(minR, r);
+      maxR = Math.max(maxR, r);
+    }
+    expect(maxR).toBeCloseTo(4.15, 4); // middle: unchanged, 0.05 cm over the 4.1 cm wall
+    expect(minR).toBeLessThan(4.12); // bottom edge pulled in over the rounded foot
   });
 });
 

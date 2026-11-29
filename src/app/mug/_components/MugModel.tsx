@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import { applyMugCeramicMaterials } from "@/lib/mug/mug3dMaterials";
-import { buildMug, type MugPrintArea } from "@/lib/mug/mugGeometry";
+import { buildMug, mugLabelGeometry, type MugPrintArea } from "@/lib/mug/mugGeometry";
 import { MUG_SHAPE_DEFAULTS, parseMugShape, type MugShape } from "@/lib/mug/mugShape";
 import type { MugSurface } from "@/lib/mug/mugSurface";
 
@@ -60,11 +60,9 @@ export function MugModel({
   );
 
   const l = mug.label;
-  const labelGeom = useMemo(
-    () =>
-      new THREE.CylinderGeometry(l.radiusTop, l.radiusBottom, l.height, 128, 1, true, l.thetaStart, l.thetaLength),
-    [l.radiusTop, l.radiusBottom, l.height, l.thetaStart, l.thetaLength],
-  );
+  // Band hugs the rounded foot edge and lip at its very ends; UVs (print mapping) are the plain cylinder's.
+  const labelGeom = useMemo(() => mugLabelGeometry(s, l), [s, l]);
+  useEffect(() => () => labelGeom.dispose(), [labelGeom]);
 
   const labelMat = useMemo(
     () =>
