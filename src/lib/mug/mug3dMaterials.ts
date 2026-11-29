@@ -9,6 +9,8 @@ export const MUG_MESH_BODY = "Mug_Body";
 export const MUG_MESH_HANDLE = "Mug_Handle";
 export const MUG_MESH_INSIDE = "Mug_Inside";
 export const MUG_MESH_FRINGE = "Mug_Fringe";
+/** Handle vertex attribute (0 = body colour, 1 = handle colour); see `mugGeometry.ts`. */
+export const MUG_HANDLE_BLEND_ATTR = "handleBlend";
 
 export const MUG_BODY_COLOR_HEX = "#f5f5f0";
 
@@ -237,6 +239,20 @@ export function applyMugCeramicMaterials(
 
     const { minY, maxY } = heightRange(child, meshToRoot);
     const finish: MugFinish = isInside ? "glossy" : surface.finish;
+    // Handle with a body-coloured base at the wall: bake the fade into vertex colours.
+    const blend = child.name === MUG_MESH_HANDLE ? child.geometry.getAttribute(MUG_HANDLE_BLEND_ATTR) : undefined;
+    if (blend) {
+      const rgb = new Float32Array(blend.count * 3);
+      const c = new THREE.Color();
+      for (let i = 0; i < blend.count; i++) {
+        c.copy(bodyColor).lerp(handleColor, blend.getX(i));
+        rgb[i * 3] = c.r;
+        rgb[i * 3 + 1] = c.g;
+        rgb[i * 3 + 2] = c.b;
+      }
+      child.geometry.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+      color = new THREE.Color(1, 1, 1);
+    }
     child.material = createSurfaceMaterial(color, finish, {
       uMeshToRoot: { value: meshToRoot },
       uMinY: { value: minY },
@@ -248,5 +264,6 @@ export function applyMugCeramicMaterials(
       uMarbleOn: { value: FINISH_PARAMS[finish].marble ? 1 : 0 },
       uGrainOn: { value: FINISH_PARAMS[finish].grain ? 1 : 0 },
     });
+    if (blend) (child.material as THREE.MeshPhysicalMaterial).vertexColors = true;
   });
 }

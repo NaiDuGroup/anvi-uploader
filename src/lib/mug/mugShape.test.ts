@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { MUG_SHAPE_DEFAULTS, MUG_SHAPE_PRESETS, parseMugShape } from "./mugShape";
 import { buildMug, mugFrameHalfExtents, mugLabelPlacement, MUG_UNIT_PER_CM } from "./mugGeometry";
+import { MUG_HANDLE_BLEND_ATTR } from "./mug3dMaterials";
 import { mugAttributesJson, parseMugAttributes } from "./mugVariantAttributes";
 
 describe("parseMugShape", () => {
@@ -31,16 +32,62 @@ describe("buildMug", () => {
     expect(names).toEqual(["Mug_Body", "Mug_Fringe", "Mug_Handle", "Mug_Inside"]);
   });
 
-  it("heart handle: coloured band with two white joints at the wall", () => {
-    const names = buildMug({ ...MUG_SHAPE_DEFAULTS, handleStyle: "heart" }).group.children.map((c) => c.name);
+  it("heart handle: one strap that fades from the body colour at the wall", () => {
+    const { group } = buildMug({ ...MUG_SHAPE_DEFAULTS, handleStyle: "heart" });
+    const names = group.children.map((c) => c.name);
     expect(names.filter((n) => n === "Mug_Handle")).toHaveLength(1);
-    expect(names.filter((n) => n === "Mug_HandleJoint")).toHaveLength(2);
+    expect(names).not.toContain("Mug_HandleJoint");
+    const blend = (group.getObjectByName("Mug_Handle") as THREE.Mesh).geometry.getAttribute(MUG_HANDLE_BLEND_ATTR);
+    const values = Array.from(blend.array as Float32Array);
+    expect(Math.min(...values)).toBe(0);
+    expect(Math.max(...values)).toBe(1);
   });
 
-  it("heart handle reaches about 4.6 cm out like the real mug", () => {
+  it("classic handle is the handle colour right up to the wall", () => {
+    const { group } = buildMug(MUG_SHAPE_DEFAULTS);
+    const blend = (group.getObjectByName("Mug_Handle") as THREE.Mesh).geometry.getAttribute(MUG_HANDLE_BLEND_ATTR);
+    expect(Math.min(...Array.from(blend.array as Float32Array))).toBe(1);
+  });
+
+  it("heart handle reaches about 4.8 cm out like the real mug", () => {
     const h = mugFrameHalfExtents({ ...MUG_SHAPE_DEFAULTS, handleStyle: "heart" });
-    // radius 4.1 + reach (4.2 + 0.42 tube) + 0.6 air
-    expect(h.halfWidth / MUG_UNIT_PER_CM).toBeCloseTo(4.1 + 4.62 + 0.6, 1);
+    // radius 4.1 + reach (4.0 × 1.12 + 0.33 half strap) + 0.6 air
+    expect(h.halfWidth / MUG_UNIT_PER_CM).toBeCloseTo(4.1 + 4.81 + 0.6, 1);
+  });
+
+  it.each(["classic", "heart"] as const)("%s handle ends stay inside the wall, never through the inner wall", (handleStyle) => {
+    for (const shape of [
+      { ...MUG_SHAPE_DEFAULTS, handleStyle },
+      { bodyHeightCm: 7, topDiameterCm: 7, bottomDiameterCm: 7, handleStyle },
+      { bodyHeightCm: 11.5, topDiameterCm: 9, bottomDiameterCm: 6.5, handleStyle },
+    ]) {
+      const { group } = buildMug(shape);
+      const pos = (group.getObjectByName("Mug_Handle") as THREE.Mesh).geometry.getAttribute("position");
+      const rb = shape.bottomDiameterCm / 2;
+      const rt = shape.topDiameterCm / 2;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i) / MUG_UNIT_PER_CM;
+        const r = Math.hypot(pos.getX(i), pos.getZ(i)) / MUG_UNIT_PER_CM;
+        const outer = rb + ((rt - rb) * y) / shape.bodyHeightCm;
+        // Thickest wall is 0.45 cm at the foot.
+        expect(r).toBeGreaterThan(outer - 0.45);
+      }
+    }
+  });
+
+  it("lip meets the outer and inner wall on the same vertices (no crack)", () => {
+    const { group } = buildMug(MUG_SHAPE_DEFAULTS);
+    const ring = (name: string) => {
+      const pos = (group.getObjectByName(name) as THREE.Mesh).geometry.getAttribute("position");
+      const pts = new Set<string>();
+      for (let i = 0; i < pos.count; i++) pts.add(`${pos.getX(i).toFixed(7)},${pos.getY(i).toFixed(7)},${pos.getZ(i).toFixed(7)}`);
+      return pts;
+    };
+    const rim = ring("Mug_Fringe");
+    const shared = (name: string) => [...ring(name)].filter((p) => rim.has(p)).length;
+    // One full ring of lathe vertices on each side.
+    expect(shared("Mug_Body")).toBeGreaterThanOrEqual(160);
+    expect(shared("Mug_Inside")).toBeGreaterThanOrEqual(160);
   });
 
   it("leaves the handle out for a tumbler", () => {
@@ -67,6 +114,14 @@ describe("mugLabelPlacement", () => {
   it("never covers the handle side", () => {
     const l = mugLabelPlacement(MUG_SHAPE_DEFAULTS, { widthCm: 40, heightCm: 9.6 });
     expect((l.thetaLength * 180) / Math.PI).toBeCloseTo(330, 3);
+  });
+
+  it("print band sits on the outer wall: radius, height and centre from the print size", () => {
+    const l = mugLabelPlacement(MUG_SHAPE_DEFAULTS, { widthCm: 20, heightCm: 9 });
+    expect(l.height / MUG_UNIT_PER_CM).toBeCloseTo(9, 5);
+    expect(l.centerY / MUG_UNIT_PER_CM).toBeCloseTo(4.8, 5);
+    expect(l.radiusTop / MUG_UNIT_PER_CM).toBeCloseTo(4.15, 5);
+    expect(l.radiusBottom / MUG_UNIT_PER_CM).toBeCloseTo(4.15, 5);
   });
 
   it("keeps the legacy 300° wrap without a print size", () => {
