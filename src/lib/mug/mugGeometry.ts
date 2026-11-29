@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MUG_HANDLE_BLEND_ATTR, MUG_MESH_BODY, MUG_MESH_FRINGE, MUG_MESH_HANDLE, MUG_MESH_INSIDE } from "./mug3dMaterials";
+import { MUG_AO_ATTR, MUG_HANDLE_BLEND_ATTR, MUG_MESH_BODY, MUG_MESH_FRINGE, MUG_MESH_HANDLE, MUG_MESH_INSIDE } from "./mug3dMaterials";
 import type { MugShape } from "./mugShape";
 
 /**
@@ -124,7 +124,34 @@ function bodyMeshes(shape: MugShape): THREE.Mesh[] {
   inside.push(...arc(rFloor - INNER_FILLET_CM, yFillet, INNER_FILLET_CM, 0, -Math.PI / 2, 8).slice(1));
   inside.push(new THREE.Vector2(0, FLOOR_CM));
 
-  return [lathe(outside, MUG_MESH_BODY), lathe(rim, MUG_MESH_FRINGE), lathe(inside, MUG_MESH_INSIDE)];
+  const insideMesh = lathe(inside, MUG_MESH_INSIDE);
+  setProfileAttribute(insideMesh, MUG_AO_ATTR, insideOcclusion(shape, inside, yLip));
+  return [lathe(outside, MUG_MESH_BODY), lathe(rim, MUG_MESH_FRINGE), insideMesh];
+}
+
+/**
+ * Ambient occlusion down the inside of the cup (1 = open, lower = darker):
+ * the opening is the only "sky", so it gets darker with depth relative to
+ * the width. Kept gentle so coloured insides stay their colour.
+ */
+function insideOcclusion(shape: MugShape, profile: THREE.Vector2[], yLip: number): number[] {
+  const width = 2 * innerRadiusAt(shape, shape.bodyHeightCm / 2);
+  return profile.map((p) => {
+    const k = (yLip - p.y) / width;
+    const open = 1 / (1 + 1.6 * k * k + 0.9 * k);
+    return 1 - MUG_INSIDE_AO_STRENGTH * (1 - open);
+  });
+}
+
+/** Share of full occlusion applied inside the cup. */
+const MUG_INSIDE_AO_STRENGTH = 0.42;
+
+/** One value per profile point, repeated around a lathe (vertex i ↔ point i % n). */
+function setProfileAttribute(mesh: THREE.Mesh, name: string, perPoint: number[]): void {
+  const count = mesh.geometry.getAttribute("position").count;
+  const arr = new Float32Array(count);
+  for (let i = 0; i < count; i++) arr[i] = perPoint[i % perPoint.length]!;
+  mesh.geometry.setAttribute(name, new THREE.BufferAttribute(arr, 1));
 }
 
 type HandleSpec = {
@@ -164,10 +191,10 @@ const CLASSIC_HANDLE: HandleSpec = {
   ],
   refHeightCm: 7,
   thick: 0.66,
-  thickJoint: 1.05,
+  thickJoint: 0.92,
   wide: 1.05,
-  wideJoint: 1.25,
-  flare: 0.75,
+  wideJoint: 1.22,
+  flare: 1.1,
   reach: 1,
   baseFade: null,
 };
@@ -204,10 +231,10 @@ const HEART_HANDLE: HandleSpec = {
   ],
   refHeightCm: 9.6,
   thick: 0.66,
-  thickJoint: 0.92,
+  thickJoint: 0.86,
   wide: 1.05,
   wideJoint: 1.15,
-  flare: 0.45,
+  flare: 0.6,
   reach: 1.12,
   baseFade: [0.22, 0.42],
 };
@@ -217,15 +244,32 @@ function handleSpec(shape: MugShape): HandleSpec | null {
   return shape.handleStyle === "heart" ? HEART_HANDLE : CLASSIC_HANDLE;
 }
 
-/** Path scale for this mug: the handle grows with the body height. */
+/** Height scale for this mug: the handle spans the same share of the body height. */
 function handleScale(shape: MugShape, spec: HandleSpec): number {
   return shape.bodyHeightCm / spec.refHeightCm;
 }
 
-/** Strap thickness doesn't grow as fast as the path on tall mugs. */
+/** Diameter of the reference mugs the handle paths were traced from (cm). */
+const HANDLE_REF_DIAMETER_CM = 7.2;
+
+/**
+ * Size scale for the handle's reach and strap: follows the height on usual
+ * mugs, but a low wide cup still gets a handle sized to its width, and tall
+ * mugs (450 ml, 12 cm+) grow slowly past 1.4× instead of getting a huge ear.
+ */
+function handleSizeScale(shape: MugShape, k: number): number {
+  const byWidth = (0.85 * Math.max(shape.topDiameterCm, shape.bottomDiameterCm)) / HANDLE_REF_DIAMETER_CM;
+  const s = Math.max(k, byWidth);
+  return s <= 1.4 ? s : 1.4 + (s - 1.4) * 0.4;
+}
+
+/** Strap thickness doesn't grow as fast as the path on tall mugs, nor shrink to a wire on small ones. */
 function handleThickScale(k: number): number {
   return Math.min(Math.max(k, 0.8), 1.4);
 }
+
+/** Radius (cm, before kt) of the rounded fillet where the strap meets the wall. */
+const HANDLE_FILLET_CM = 0.2;
 
 function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -241,11 +285,13 @@ function handleMesh(shape: MugShape): THREE.Mesh | null {
   const spec = handleSpec(shape);
   if (!spec) return null;
   const k = handleScale(shape, spec);
-  const kt = handleThickScale(k);
+  const kr = handleSizeScale(shape, k);
+  const kt = handleThickScale(kr);
+  const fillet = HANDLE_FILLET_CM * kt;
   const curve = new THREE.CatmullRomCurve3(
     spec.path.map(([d, h]) => {
       const y = h * k;
-      return new THREE.Vector3(0, y, -(radiusAt(shape, y) + d * k * spec.reach));
+      return new THREE.Vector3(0, y, -(radiusAt(shape, y) + d * kr * spec.reach));
     }),
     false,
     "centripetal",
@@ -268,10 +314,14 @@ function handleMesh(shape: MugShape): THREE.Mesh | null {
     curve.getTangentAt(u, T).normalize();
     N.crossVectors(side, T).normalize(); // in the handle plane, across the strap
     const d = outFromWall(P);
-    const f = 1 - smoothstep(0, spec.flare * k, Math.max(0, d));
-    const t = (spec.thick + (spec.thickJoint - spec.thick) * f * f) * kt;
-    const w = (spec.wide + (spec.wideJoint - spec.wide) * f) * kt;
-    const mix = spec.baseFade ? smoothstep(spec.baseFade[0] * k, spec.baseFade[1] * k, d) : 1;
+    // Joint: the strap widens smoothly towards the wall (S-curve, no neck), and a small
+    // quarter-circle fillet right at the wall lets it grow out of the glaze instead of looking stuck on.
+    const f = 1 - smoothstep(0, spec.flare * kr, Math.max(0, d));
+    const fd = Math.min(fillet, Math.max(0, d));
+    const grow = fillet - Math.sqrt(Math.max(0, fillet * fillet - (fillet - fd) * (fillet - fd)));
+    const t = (spec.thick + (spec.thickJoint - spec.thick) * f) * kt + 2 * grow;
+    const w = (spec.wide + (spec.wideJoint - spec.wide) * f) * kt + 2 * grow;
+    const mix = spec.baseFade ? smoothstep(spec.baseFade[0] * kr, spec.baseFade[1] * kr, d) : 1;
     for (let j = 0; j < NR; j++) {
       const a = (j / NR) * Math.PI * 2;
       const ca = Math.cos(a);
@@ -378,7 +428,22 @@ export function handleReachCm(shape: MugShape): number {
   if (!spec) return 0;
   const k = handleScale(shape, spec);
   const maxOut = Math.max(...spec.path.map(([d]) => d));
-  return maxOut * k * spec.reach + (spec.thick * handleThickScale(k)) / 2;
+  const kr = handleSizeScale(shape, k);
+  return maxOut * kr * spec.reach + (spec.thick * handleThickScale(kr)) / 2;
+}
+
+/** Air around the mug in the frame (cm). */
+const FRAME_AIR_CM = 0.6;
+
+/**
+ * Handle room the camera keeps beside the body (cm). Stable per handle style
+ * (the values the viewer has always used), so a mug with a shorter handle
+ * isn't zoomed in; only a handle longer than that (plus most of the air) widens it.
+ */
+function frameHandleAllowanceCm(shape: MugShape): number {
+  if (shape.handleStyle === "none") return 0;
+  const legacy = shape.handleStyle === "heart" ? 4.2 * (shape.bodyHeightCm / 9.6) + 0.42 : 3.85;
+  return Math.max(legacy, handleReachCm(shape) - FRAME_AIR_CM * 0.7);
 }
 
 /**
@@ -390,7 +455,7 @@ export function mugFrameHalfExtents(shape: MugShape): { halfHeight: number; half
   const r = Math.max(shape.topDiameterCm, shape.bottomDiameterCm) / 2;
   return {
     halfHeight: (shape.bodyHeightCm / 2 + 1.5) * MUG_UNIT_PER_CM,
-    halfWidth: (r + handleReachCm(shape) + 0.6) * MUG_UNIT_PER_CM,
+    halfWidth: (r + frameHandleAllowanceCm(shape) + FRAME_AIR_CM) * MUG_UNIT_PER_CM,
   };
 }
 
@@ -399,7 +464,7 @@ export function mugStage(shape: MugShape): { floorY: number; shadowScale: number
   const r = Math.max(shape.topDiameterCm, shape.bottomDiameterCm) / 2;
   return {
     floorY: (-shape.bodyHeightCm / 2) * MUG_UNIT_PER_CM,
-    shadowScale: (r + handleReachCm(shape)) * 2 * 1.8 * MUG_UNIT_PER_CM,
+    shadowScale: (r + frameHandleAllowanceCm(shape)) * 2 * 1.8 * MUG_UNIT_PER_CM,
     shadowFar: shape.bodyHeightCm * MUG_UNIT_PER_CM,
   };
 }

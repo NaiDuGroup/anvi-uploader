@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { MUG_SHAPE_DEFAULTS, MUG_SHAPE_PRESETS, parseMugShape } from "./mugShape";
-import { buildMug, mugFrameHalfExtents, mugLabelPlacement, MUG_UNIT_PER_CM } from "./mugGeometry";
-import { MUG_HANDLE_BLEND_ATTR } from "./mug3dMaterials";
+import { buildMug, handleReachCm, mugFrameHalfExtents, mugLabelPlacement, MUG_UNIT_PER_CM } from "./mugGeometry";
+import { MUG_AO_ATTR, MUG_HANDLE_BLEND_ATTR } from "./mug3dMaterials";
 import { mugAttributesJson, parseMugAttributes } from "./mugVariantAttributes";
 
 describe("parseMugShape", () => {
@@ -50,9 +50,15 @@ describe("buildMug", () => {
   });
 
   it("heart handle reaches about 4.8 cm out like the real mug", () => {
-    const h = mugFrameHalfExtents({ ...MUG_SHAPE_DEFAULTS, handleStyle: "heart" });
-    // radius 4.1 + reach (4.0 × 1.12 + 0.33 half strap) + 0.6 air
-    expect(h.halfWidth / MUG_UNIT_PER_CM).toBeCloseTo(4.1 + 4.81 + 0.6, 1);
+    // 4.0 × 1.12 + 0.33 half strap
+    expect(handleReachCm({ ...MUG_SHAPE_DEFAULTS, handleStyle: "heart" })).toBeCloseTo(4.81, 1);
+  });
+
+  it("a tall mug's handle doesn't grow as fast as its height", () => {
+    const std = handleReachCm(MUG_SHAPE_DEFAULTS);
+    const tall = handleReachCm({ ...MUG_SHAPE_DEFAULTS, bodyHeightCm: 12, topDiameterCm: 8.7, bottomDiameterCm: 8.7 });
+    expect(tall / std).toBeLessThan(1.15);
+    expect(tall).toBeGreaterThan(std);
   });
 
   it.each(["classic", "heart"] as const)("%s handle ends stay inside the wall, never through the inner wall", (handleStyle) => {
@@ -73,6 +79,23 @@ describe("buildMug", () => {
         expect(r).toBeGreaterThan(outer - 0.45);
       }
     }
+  });
+
+  it("inside gets darker towards the floor, the outside has no occlusion", () => {
+    const { group } = buildMug(MUG_SHAPE_DEFAULTS);
+    const inside = (group.getObjectByName("Mug_Inside") as THREE.Mesh).geometry;
+    const ao = inside.getAttribute(MUG_AO_ATTR);
+    const pos = inside.getAttribute("position");
+    let top = 0;
+    let bottom = 0;
+    for (let i = 0; i < ao.count; i++) {
+      if (pos.getY(i) > pos.getY(top)) top = i;
+      if (pos.getY(i) < pos.getY(bottom)) bottom = i;
+    }
+    expect(ao.getX(top)).toBeCloseTo(1, 5);
+    expect(ao.getX(bottom)).toBeLessThan(0.7);
+    expect(ao.getX(bottom)).toBeGreaterThan(0.4);
+    expect((group.getObjectByName("Mug_Body") as THREE.Mesh).geometry.getAttribute(MUG_AO_ATTR)).toBeUndefined();
   });
 
   it("lip meets the outer and inner wall on the same vertices (no crack)", () => {
@@ -130,6 +153,32 @@ describe("mugLabelPlacement", () => {
 });
 
 describe("mugFrameHalfExtents", () => {
+  it("keeps the viewer's scale: same frame as before for the catalogue mugs", () => {
+    const w = (shape: Partial<typeof MUG_SHAPE_DEFAULTS>) =>
+      mugFrameHalfExtents({ ...MUG_SHAPE_DEFAULTS, ...shape }).halfWidth / MUG_UNIT_PER_CM;
+    // Values the live viewer used: radius + old handle reach (classic 3.85, heart 4.2·k + 0.42) + 0.6.
+    expect(w({})).toBeCloseTo(4.1 + 3.85 + 0.6, 5);
+    expect(w({ handleStyle: "heart" })).toBeCloseTo(4.1 + 4.62 + 0.6, 5);
+    expect(w({ bodyHeightCm: 7, topDiameterCm: 7.2, bottomDiameterCm: 7.2 })).toBeCloseTo(3.6 + 3.85 + 0.6, 5);
+    expect(w({ bodyHeightCm: 12, topDiameterCm: 8.7, bottomDiameterCm: 8.7 })).toBeCloseTo(4.35 + 3.85 + 0.6, 5);
+  });
+
+  it.each(["classic", "heart"] as const)("always fits the %s handle while the mug turns", (handleStyle) => {
+    for (const [h, top, bottom] of [
+      [7, 7.2, 7.2],
+      [8, 8.5, 8.5],
+      [9.6, 8.2, 8.2],
+      [12, 8.7, 8.7],
+      [11.5, 9, 6.5],
+      [17, 7.5, 6.8],
+      [4, 9, 9],
+    ] as const) {
+      const shape = { bodyHeightCm: h, topDiameterCm: top, bottomDiameterCm: bottom, handleStyle };
+      const half = mugFrameHalfExtents(shape).halfWidth / MUG_UNIT_PER_CM;
+      expect(Math.max(top, bottom) / 2 + handleReachCm(shape)).toBeLessThan(half);
+    }
+  });
+
   it("fits the handle on either side and grows for a tall tumbler", () => {
     const std = mugFrameHalfExtents(MUG_SHAPE_DEFAULTS);
     // 4.1 cm radius + handle reach must both fit in the half-width.

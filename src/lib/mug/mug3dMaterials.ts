@@ -11,6 +11,8 @@ export const MUG_MESH_INSIDE = "Mug_Inside";
 export const MUG_MESH_FRINGE = "Mug_Fringe";
 /** Handle vertex attribute (0 = body colour, 1 = handle colour); see `mugGeometry.ts`. */
 export const MUG_HANDLE_BLEND_ATTR = "handleBlend";
+/** Inside vertex attribute: ambient occlusion (1 = open, lower = darker down the cup). */
+export const MUG_AO_ATTR = "mugAo";
 
 export const MUG_BODY_COLOR_HEX = "#f5f5f0";
 
@@ -66,11 +68,14 @@ type SurfaceUniforms = {
   uGlitterOn: { value: number };
   uMarbleOn: { value: number };
   uGrainOn: { value: number };
+  uAoOn: { value: number };
 };
 
 const VERTEX_DECL = /* glsl */ `
 uniform mat4 uMeshToRoot;
+attribute float ${MUG_AO_ATTR};
 varying vec3 vMugPos;
+varying float vMugAo;
 `;
 
 const FRAGMENT_DECL = /* glsl */ `
@@ -82,7 +87,9 @@ uniform float uGradEnd;
 uniform float uGlitterOn;
 uniform float uMarbleOn;
 uniform float uGrainOn;
+uniform float uAoOn;
 varying vec3 vMugPos;
+varying float vMugAo;
 vec3 mugHash33(vec3 p) {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
@@ -151,6 +158,23 @@ if (uGrainOn > 0.5) {
 }
 `;
 
+/** Inside of the cup: darken the light (not the glaze colour) with depth. */
+const FRAGMENT_AO = /* glsl */ `
+if (uAoOn > 0.5) {
+  float mugAo = clamp(vMugAo, 0.0, 1.0);
+  float mugAoDirect = mix(1.0, mugAo, 0.5);
+  float mugAoSpec = mix(1.0, mugAo, 0.6);
+  reflectedLight.indirectDiffuse *= mugAo;
+  reflectedLight.indirectSpecular *= mugAoSpec;
+  reflectedLight.directDiffuse *= mugAoDirect;
+  reflectedLight.directSpecular *= mugAoDirect;
+  #if defined( USE_CLEARCOAT )
+    clearcoatSpecularIndirect *= mugAoSpec;
+    clearcoatSpecularDirect *= mugAoDirect;
+  #endif
+}
+`;
+
 /**
  * Physical material with an optional colour band fading up from the bottom
  * and optional glitter flakes. Height comes from the mesh position in the
@@ -175,7 +199,7 @@ function createSurfaceMaterial(
       .replace("#include <common>", `#include <common>\n${VERTEX_DECL}`)
       .replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvMugPos = (uMeshToRoot * vec4(position, 1.0)).xyz;",
+        `#include <begin_vertex>\nvMugPos = (uMeshToRoot * vec4(position, 1.0)).xyz;\nvMugAo = ${MUG_AO_ATTR};`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n${FRAGMENT_DECL}`)
@@ -183,9 +207,10 @@ function createSurfaceMaterial(
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`,
-      );
+      )
+      .replace("#include <aomap_fragment>", `#include <aomap_fragment>\n${FRAGMENT_AO}`);
   };
-  mat.customProgramCacheKey = () => "mug-surface-v2";
+  mat.customProgramCacheKey = () => "mug-surface-v3";
   return mat;
 }
 
@@ -224,6 +249,20 @@ export function applyMugCeramicMaterials(
   // matrixWorld is "mesh → displayed model" (Y up), which is what height needs.
   root.updateMatrixWorld(true);
 
+  // Body height range: the gradient runs over it, and a handle's body-coloured base follows it.
+  const bodyMesh = root.getObjectByName(MUG_MESH_BODY);
+  const bodyRange = bodyMesh instanceof THREE.Mesh ? heightRange(bodyMesh, bodyMesh.matrixWorld) : null;
+  const bodyColorAt = (y: number, target: THREE.Color): THREE.Color => {
+    target.copy(bodyColor);
+    if (gradientColor && bodyRange) {
+      // Same as FRAGMENT_COLOR, so the handle base matches the wall next to it.
+      const h = THREE.MathUtils.clamp((y - bodyRange.minY) / Math.max(bodyRange.maxY - bodyRange.minY, 1e-5), 0, 1);
+      const end = surface.gradientHeightPct / 100;
+      target.lerp(gradientColor, 1 - THREE.MathUtils.smoothstep(h, end * 0.2, end));
+    }
+    return target;
+  };
+
   root.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
 
@@ -244,8 +283,11 @@ export function applyMugCeramicMaterials(
     if (blend) {
       const rgb = new Float32Array(blend.count * 3);
       const c = new THREE.Color();
+      const pos = child.geometry.getAttribute("position");
+      const v = new THREE.Vector3();
       for (let i = 0; i < blend.count; i++) {
-        c.copy(bodyColor).lerp(handleColor, blend.getX(i));
+        v.fromBufferAttribute(pos, i).applyMatrix4(meshToRoot);
+        bodyColorAt(v.y, c).lerp(handleColor, blend.getX(i));
         rgb[i * 3] = c.r;
         rgb[i * 3 + 1] = c.g;
         rgb[i * 3 + 2] = c.b;
@@ -263,6 +305,7 @@ export function applyMugCeramicMaterials(
       uGlitterOn: { value: FINISH_PARAMS[finish].glitter ? 1 : 0 },
       uMarbleOn: { value: FINISH_PARAMS[finish].marble ? 1 : 0 },
       uGrainOn: { value: FINISH_PARAMS[finish].grain ? 1 : 0 },
+      uAoOn: { value: child.geometry.getAttribute(MUG_AO_ATTR) ? 1 : 0 },
     });
     if (blend) (child.material as THREE.MeshPhysicalMaterial).vertexColors = true;
   });
