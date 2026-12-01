@@ -404,7 +404,8 @@ function chooseBlock(run: Run, n: number, sky: Skyline, usableW: number, usableH
 /** Length of a frame holding `contentH` mm of pieces when it is the last one. */
 export function shortCutFrameLengthMm(contentHeightMm: number, nominalLengthMm: number, keepOutMm: number = LF_CUT_KEEP_OUT_MM): number {
   const step = LF_CUT_FRAME_LENGTH_STEP_MM;
-  const fit = Math.ceil((contentHeightMm + 2 * keepOutMm - EPS) / step) * step;
+  // + the order box padding, so the grey box never lands on a sticker edge.
+  const fit = Math.ceil((contentHeightMm + 2 * keepOutMm + 2 * LF_CUT_GROUP_BOX_PAD_MM - EPS) / step) * step;
   const len = Math.min(nominalLengthMm, Math.max(LF_CUT_MIN_FRAME_LENGTH_MM, fit));
   return nominalLengthMm - len < LF_CUT_SHORTEN_MIN_SAVING_MM ? nominalLengthMm : len;
 }
@@ -423,8 +424,8 @@ export function shortCutFrameLengthMm(contentHeightMm: number, nominalLengthMm: 
  * - Each run keeps its best full-frame orientation (10898: 100×35 standing,
  *   3 × 25 = 75) unless turning it saves more than one row.
  * - Frames are centred; the LAST frame is cut short: content + 20 mm keep-out
- *   at both ends, rounded up to 10 mm (min 150 mm; full length kept when it
- *   would save under 50 mm).
+ *   (+ 2 mm box padding) at both ends, rounded up to 10 mm (min 150 mm; full
+ *   length kept when it would save under 50 mm).
  *
  * The result never depends on the input order of the tiles.
  */

@@ -57,11 +57,13 @@ describe("planCutFrames — 10898 reference (100×35 on 370×1000)", () => {
     expect(plan.frames).toHaveLength(14);
     expect(plan.frames.slice(0, 13).every((f) => f.placements.length === 75)).toBe(true);
     expect(plan.frames[13]!.placements).toHaveLength(25);
-    // Last frame cut short: 9 rows = 9 × 35 + 8 × 3 = 339 mm + 2 × 20 keep-out → 380 mm, same x.
+    // Last frame cut short: 9 rows = 9 × 35 + 8 × 3 = 339 mm + 2 × (20 keep-out + 2 box) = 383 → 390 mm, same x.
     expect(plan.frames.slice(0, 13).every((f) => f.lengthMm === 1000)).toBe(true);
-    expect(plan.frames[13]!.lengthMm).toBe(380);
+    expect(plan.frames[13]!.lengthMm).toBe(390);
     expect(plan.frames[13]!.placements[0]!.xMm).toBeCloseTo(32, 6);
-    expect(plan.frames[13]!.placements[0]!.yMm).toBeCloseTo(20.5, 6);
+    expect(plan.frames[13]!.placements[0]!.yMm).toBeCloseTo(25.5, 6);
+    // Its order box keeps the 2 mm padding inside the keep-out.
+    expect(plan.frames[13]!.groups[0]!.yMm).toBeCloseTo(23.5, 6);
     expect(cutFramesForUniformPieces(100, 35, 1000)).toBe(14);
     expect(cutFramesForUniformPieces(100, 35, 75)).toBe(1);
     expect(cutFramesForUniformPieces(100, 35, 76)).toBe(2);
@@ -200,8 +202,8 @@ describe("planCutFrames — pooled stream", () => {
     const plan = planCutFrames([...stickers(500, 10898, 100, 35, "line-a"), ...stickers(500, 10898, 100, 35, "line-b").map((t) => ({ ...t, lineIndex: 2, fileId: `b-${t.fileId}` }))]);
     expect(plan.frames).toHaveLength(14);
     expect(plan.frames.map((f) => f.placements.length)).toEqual([...Array(13).fill(75), 25]);
-    // 9 rows: 9 × 38 − 3 + 40 = 379 → 380 mm.
-    expect(plan.frames.map((f) => f.lengthMm)).toEqual([...Array(13).fill(1000), 380]);
+    // 9 rows: 9 × 38 − 3 + 2 × 22 = 383 → 390 mm.
+    expect(plan.frames.map((f) => f.lengthMm)).toEqual([...Array(13).fill(1000), 390]);
     // Line a first, natural order; line b continues on frame 7 right after it.
     expect(plan.frames[6]!.placements[49]!.orderLineId).toBe("line-a");
     expect(plan.frames[6]!.placements[50]!.orderLineId).toBe("line-b");
@@ -217,16 +219,16 @@ describe("planCutFrames — pooled stream", () => {
     // 50 = 17 rows (643 mm) + 8 mm → 309 mm left = 8 rows of the next order.
     expect(f7.placements.filter((p) => p.orderNumber === 20001)).toHaveLength(24);
     expect(plan.frames[13]!.placements).toHaveLength(26);
-    expect(plan.frames[13]!.lengthMm).toBe(380);
+    expect(plan.frames[13]!.lengthMm).toBe(390);
     expect(cutFrameNumberLabel(plan, 13)).toBe("20001-14");
     expectValidPlan(plan, 1000);
   });
 
-  it("80 + 40 of two orders → 75 + 45 on 2 frames, the second 650 mm", () => {
+  it("80 + 40 of two orders → 75 + 45 on 2 frames, the second 660 mm", () => {
     const plan = planCutFrames([...stickers(80, 30001, 100, 35, "a"), ...stickers(40, 30002, 100, 35, "b")]);
     expect(plan.frames.map((f) => f.placements.length)).toEqual([75, 45]);
-    // 5 left of A = 2 rows (73 mm), 8 mm, B = 14 rows (529 mm): 610 + 40 = 650.
-    expect(plan.frames.map((f) => f.lengthMm)).toEqual([1000, 650]);
+    // 5 left of A = 2 rows (73 mm), 8 mm, B = 14 rows (529 mm): 610 + 44 = 654 → 660.
+    expect(plan.frames.map((f) => f.lengthMm)).toEqual([1000, 660]);
     expect(plan.frames[1]!.groups.map((g) => g.orderNumber)).toEqual([30001, 30002]);
     expect(plan.frames[1]!.placements.every((p) => !p.rotated)).toBe(true);
     expectValidPlan(plan, 120);
@@ -264,13 +266,13 @@ describe("planCutFrames — pooled stream", () => {
     expectValidPlan(plan, 5);
   });
 
-  it("short frame: content + 40 mm keep-out rounded to 10 mm, min 150, full length when it saves < 50 mm", () => {
-    expect(shortCutFrameLengthMm(339, 1000)).toBe(380);
+  it("short frame: content + 2 × (20 keep-out + 2 box) rounded up to 10 mm, min 150, full length when it saves < 50 mm", () => {
+    expect(shortCutFrameLengthMm(339, 1000)).toBe(390);
     expect(shortCutFrameLengthMm(35, 1000)).toBe(150);
     expect(shortCutFrameLengthMm(947, 1000)).toBe(1000);
-    expect(shortCutFrameLengthMm(900, 1000)).toBe(940);
+    expect(shortCutFrameLengthMm(900, 1000)).toBe(950);
     expect(shortCutFrameLengthMm(230, 300)).toBe(300);
-    expect(shortCutFrameLengthMm(200, 300)).toBe(240);
+    expect(shortCutFrameLengthMm(200, 300)).toBe(250);
     const one = planCutFrames(stickers(75));
     expect(one.frames[0]!.lengthMm).toBe(1000);
     const few = planCutFrames(stickers(2));

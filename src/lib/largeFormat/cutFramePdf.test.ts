@@ -158,7 +158,7 @@ describe("cut frame PDFs", () => {
 });
 
 describe("short last frame + roll PDF", () => {
-  // 100 pieces: 75 on frame 1, 25 (9 rows) on a 380 mm frame 2.
+  // 100 pieces: 75 on frame 1, 25 (9 rows) on a 390 mm frame 2.
   const plan = planCutFrames(tiles(100));
   const common = (frameIndex: number) => ({
     plan,
@@ -168,8 +168,8 @@ describe("short last frame + roll PDF", () => {
     cutPath: () => analyticContourPath(100, 35, cut, "cut"),
   });
 
-  it("PRINT and CUT of the short frame share its own MediaBox (370 × 380 mm); marks at its real corners", async () => {
-    expect(plan.frames.map((f) => f.lengthMm)).toEqual([1000, 380]);
+  it("PRINT and CUT of the short frame share its own MediaBox (370 × 390 mm); marks at its real corners", async () => {
+    expect(plan.frames.map((f) => f.lengthMm)).toEqual([1000, 390]);
     const png = await stickerPng();
     const art = await prepareCutArtwork(png, "1.png", { widthMm: 100, heightMm: 35 }, cut, { needArtwork: true });
     const printBytes = await buildCutFramePrintPdf({ ...common(1), getArtwork: async () => art.artwork });
@@ -177,14 +177,14 @@ describe("short last frame + roll PDF", () => {
     expect(mediaBox(printBytes)).toBe(mediaBox(cutBytes));
     const [, , w, h] = mediaBox(printBytes).split(/\s+/).map(Number);
     expect(w).toBeCloseTo(370 * MM_TO_PT, 2);
-    expect(h).toBeCloseTo(380 * MM_TO_PT, 2);
+    expect(h).toBeCloseTo(390 * MM_TO_PT, 2);
     const text = pdfText(printBytes);
     const nums = [...text.matchAll(/([\d.]+) ([\d.]+) m\n/g)].map((m) => [Number(m[1]), Number(m[2])]);
-    // Top-right circle centre (360, 10) mm from the top → right point (362.5, 370) from the bottom.
-    expect(nums.some(([x, y]) => Math.abs(x! - 362.5 * MM_TO_PT) < 1e-6 && Math.abs(y! - 370 * MM_TO_PT) < 1e-6)).toBe(true);
+    // Top-right circle centre (360, 10) mm from the top → right point (362.5, 380) from the bottom.
+    expect(nums.some(([x, y]) => Math.abs(x! - 362.5 * MM_TO_PT) < 1e-6 && Math.abs(y! - 380 * MM_TO_PT) < 1e-6)).toBe(true);
     // Every cut path inside the short page.
     const cutNums = [...pdfText(cutBytes).matchAll(/([\d.]+) ([\d.]+) [ml]\n/g)].map((m) => Number(m[2]));
-    expect(Math.max(...cutNums)).toBeLessThanOrEqual((380 - 20) * MM_TO_PT + 1e-6);
+    expect(Math.max(...cutNums)).toBeLessThanOrEqual((390 - 20) * MM_TO_PT + 1e-6);
   });
 
   it("ROLL: frames embedded (not re-rastered), turned 90°, stacked with 10 mm gaps and grey guide lines", async () => {
