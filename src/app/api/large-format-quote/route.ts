@@ -8,17 +8,20 @@ import {
 import { LF_ROLL_PACK_MAX_QUANTITY } from "@/lib/largeFormat/largeFormatRollConstants";
 import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
 import { lfSheetFormatLabel } from "@/lib/largeFormat/lfSheet";
-import { lfContourCutInputSchema } from "@/lib/largeFormat/lfContourCut";
+import { LF_CONTOUR_CUT_MAX_QUANTITY, lfContourCutInputSchema } from "@/lib/largeFormat/lfContourCut";
 
 const quoteSchema = z.object({
   largeFormatMaterialId: z.string().uuid().optional(),
   materialFamilyKey: z.string().min(1).optional(),
   printWidthCm: z.number().positive(),
   printHeightCm: z.number().positive(),
-  quantity: z.number().int().min(1).max(LF_ROLL_PACK_MAX_QUANTITY),
+  quantity: z.number().int().min(1).max(LF_CONTOUR_CUT_MAX_QUANTITY),
   lfSizePresetId: z.string().uuid().nullable().optional(),
   /** «Резка по контуру» (ORACAL MATT / GLOSS): frames + cut fee on top of the print. */
-  lfContourCut: lfContourCutInputSchema.nullable().optional(),
+  contourCut: lfContourCutInputSchema.nullable().optional(),
+}).refine((data) => data.quantity <= LF_ROLL_PACK_MAX_QUANTITY || data.contourCut != null, {
+  // Cut lines are priced by frames, not the roll pack: up to LF_CONTOUR_CUT_MAX_QUANTITY pieces.
+  message: "quantity_too_large",
 }).refine((data) => data.largeFormatMaterialId || data.materialFamilyKey, {
   message: "Either largeFormatMaterialId or materialFamilyKey must be provided",
 }).refine((data) => !(data.largeFormatMaterialId && data.materialFamilyKey), {
@@ -57,7 +60,7 @@ export async function POST(request: NextRequest) {
       quantity: parsed.quantity,
       customerType,
       lfSizePresetId: parsed.lfSizePresetId ?? null,
-      contourCut: parsed.lfContourCut ?? null,
+      contourCut: parsed.contourCut ?? null,
     });
     return NextResponse.json({
       ok: true,

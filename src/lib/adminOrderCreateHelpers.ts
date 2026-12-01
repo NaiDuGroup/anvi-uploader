@@ -54,6 +54,7 @@ import { largeFormatMaterialToSnapshot } from "@/lib/largeFormat/toLargeFormatSn
 import { applyLfLineExtras, hasLfLineExtras } from "@/lib/largeFormat/lfLineExtras";
 import {
   isLfContourCutFamily,
+  LF_CONTOUR_CUT_MAX_QUANTITY,
   lineLfContourCut,
   quoteLfContourCut,
   withLfContourCutFee,
@@ -862,6 +863,13 @@ export async function resolveLargeFormatLine(input: {
     throw new AdminOrderResolveError("Cannot provide both materialId and familyKey");
   }
 
+  // Cut lines are priced by 370 mm frames, not the roll pack: the pack below only
+  // checks the piece fits the roll (one piece), so the 500-piece pack cap does not apply.
+  if (input.contourCut && input.quantity > LF_CONTOUR_CUT_MAX_QUANTITY) {
+    throw new AdminOrderResolveError("lf_contour_cut_quantity_too_large");
+  }
+  const packQuantity: number = input.contourCut ? 1 : input.quantity;
+
   let m: LfPricingMaterial | null;
   let useFamilyBilling = false;
   let familyKey: string | undefined;
@@ -887,7 +895,7 @@ export async function resolveLargeFormatLine(input: {
 
     const tilesForPick: import("./largeFormat/groupTilePack").GroupTilePackTile[] =
       [];
-    for (let i = 1; i <= input.quantity; i++) {
+    for (let i = 1; i <= packQuantity; i++) {
       tilesForPick.push({
         id: `T${i}`,
         label: `Copy ${i}`,
@@ -946,7 +954,7 @@ export async function resolveLargeFormatLine(input: {
     nominalRollWidthMeters: Number(m.rollWidthMeters),
     printWidthCm: effPrintWidthCm,
     printHeightCm: effPrintHeightCm,
-    quantity: input.quantity,
+    quantity: packQuantity,
   });
   if (!pack.ok) {
     throw new AdminOrderResolveError(

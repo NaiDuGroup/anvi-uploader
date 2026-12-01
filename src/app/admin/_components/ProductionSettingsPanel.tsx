@@ -12,7 +12,50 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { PrintMethodCode, printMethodPagePath } from "@/lib/printMethods/methods";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { ProductionCostsConfig } from "@/lib/accounting/types";
+import { LF_CONTOUR_CUT_SETTING_DEFAULTS, type ProductionCostsConfig } from "@/lib/accounting/types";
+
+type LfContourCutSettingKey = keyof typeof LF_CONTOUR_CUT_SETTING_DEFAULTS;
+
+/** Decimal MDL / mm field of the contour-cut settings: typed freely, committed on blur. */
+function ContourCutSettingInput({
+  label,
+  value,
+  integer,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  integer?: boolean;
+  onCommit: (v: number) => void;
+}) {
+  const [draft, setDraft] = useState<string>(String(value));
+  // A new value from the server (load / save) replaces the draft.
+  const [shown, setShown] = useState<number>(value);
+  if (shown !== value) {
+    setShown(value);
+    setDraft(String(value));
+  }
+  return (
+    <label className="block text-xs text-gray-600">
+      {label}
+      <Input
+        className="mt-1"
+        type="text"
+        inputMode={integer ? "numeric" : "decimal"}
+        lang="en"
+        autoComplete="off"
+        value={draft}
+        onChange={(ev) => setDraft(sanitizeLfMarkupMultiplierInput(ev.target.value))}
+        onBlur={() => {
+          const n = parseLfMarkupMultiplierInput(draft);
+          const v = Number.isFinite(n) && n >= 0 ? (integer ? Math.round(n) : n) : value;
+          onCommit(v);
+          setDraft(String(v));
+        }}
+      />
+    </label>
+  );
+}
 
 function sanitizeLfMarkupMultiplierInput(raw: string): string {
   const s = raw
@@ -90,6 +133,8 @@ export const ProductionSettingsPanel = forwardRef<
   const { t } = useLanguageStore();
   const ts = t.settings;
   const ac = t.accounting;
+  const contourCut = (k: LfContourCutSettingKey): number => production[k] ?? LF_CONTOUR_CUT_SETTING_DEFAULTS[k];
+  const setContourCut = (k: LfContourCutSettingKey, v: number) => setProduction((p) => ({ ...p, [k]: v }));
 
   const [production, setProduction] = useState<ProductionCostsConfig>(emptyProduction);
   const [loadError, setLoadError] = useState(false);
@@ -404,6 +449,43 @@ export const ProductionSettingsPanel = forwardRef<
                     }
                   />
                 </label>
+                <div className="mt-2 border-t border-gray-100 pt-3" data-testid="lf-contour-cut-settings">
+                  <h4 className="text-xs font-semibold text-gray-900">{ac.productionLfContourCutTitle}</h4>
+                  <p className="mt-1 text-[11px] leading-snug text-gray-600">{ac.productionLfContourCutHint}</p>
+                  <div className="mt-2 grid gap-3">
+                    <ContourCutSettingInput
+                      label={ac.productionLfContourCutFrameLengthMm}
+                      integer
+                      value={contourCut("lfContourCutFrameLengthMm")}
+                      onCommit={(v) => setContourCut("lfContourCutFrameLengthMm", Math.min(5000, Math.max(200, v)))}
+                    />
+                    {(
+                      [
+                        ["Retail", ac.productionLfContourCutRetail],
+                        ["Dealer", ac.productionLfContourCutDealer],
+                      ] as const
+                    ).map(([who, title]) => (
+                      <div key={who} className="grid grid-cols-3 gap-2">
+                        <p className="col-span-3 text-[11px] font-medium text-gray-700">{title}</p>
+                        <ContourCutSettingInput
+                          label={ac.productionLfContourCutMinMdl}
+                          value={contourCut(`lfContourCut${who}MinMdl`)}
+                          onCommit={(v) => setContourCut(`lfContourCut${who}MinMdl`, v)}
+                        />
+                        <ContourCutSettingInput
+                          label={ac.productionLfContourCutPerFrameMdl}
+                          value={contourCut(`lfContourCut${who}PerFrameMdl`)}
+                          onCommit={(v) => setContourCut(`lfContourCut${who}PerFrameMdl`, v)}
+                        />
+                        <ContourCutSettingInput
+                          label={ac.productionLfContourCutPerMeterMdl}
+                          value={contourCut(`lfContourCut${who}PerMeterMdl`)}
+                          onCommit={(v) => setContourCut(`lfContourCut${who}PerMeterMdl`, v)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
 

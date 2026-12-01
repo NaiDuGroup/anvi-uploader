@@ -246,8 +246,8 @@ export function buildAdminOrderUpdateLineInputs(
       lfKit: pl.lfKit !== undefined ? pl.lfKit : (prevLf?.kit?.id ?? null),
       // «Резка по контуру»: the payload's option when sent (`null` clears), else the stored one.
       ...{
-        lfContourCut:
-          (pl as { lfContourCut?: unknown }).lfContourCut !== undefined
+        contourCut:
+          (pl as { contourCut?: unknown }).contourCut !== undefined
             ? lineLfContourCut(pl)
             : storedLfContourCutInput(prevLf?.contourCut),
       },

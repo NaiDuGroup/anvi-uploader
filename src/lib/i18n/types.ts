@@ -2388,6 +2388,14 @@ export interface TranslationDictionary {
     productionLfInkMarkupMultiplierHint: string;
     /** Min sell total applied per large-format order line, retail only (0 = none). */
     productionLfMinimumLineTotalMdl: string;
+    productionLfContourCutTitle: string;
+    productionLfContourCutHint: string;
+    productionLfContourCutFrameLengthMm: string;
+    productionLfContourCutRetail: string;
+    productionLfContourCutDealer: string;
+    productionLfContourCutMinMdl: string;
+    productionLfContourCutPerFrameMdl: string;
+    productionLfContourCutPerMeterMdl: string;
     saveProduction: string;
     savingProduction: string;
     savedProduction: string;

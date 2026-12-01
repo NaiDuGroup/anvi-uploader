@@ -26,6 +26,12 @@ export const LF_CONTOUR_CUT_DEFAULT_INSET_MM = 0.3;
 export const LF_CONTOUR_CUT_DEFAULT_RADIUS_MM = 3;
 export const LF_CONTOUR_CUT_MAX_RADIUS_MM = 50;
 export const LF_CONTOUR_CUT_MAX_INSET_MM = 5;
+/**
+ * Pieces on one cut line (bulk «Пакет файлов»: one file per sticker). Cut
+ * lines skip the roll-pack cap (LF_ROLL_PACK_MAX_QUANTITY = 500): they are
+ * priced by frames, never packed on the roll.
+ */
+export const LF_CONTOUR_CUT_MAX_QUANTITY = 2000;
 
 /** Zod schema of the line option (admin / cabinet order lines, quote API). */
 export const lfContourCutInputSchema = z.object({
@@ -53,10 +59,10 @@ export function parseLfContourCutInput(raw: unknown): LfContourCutInput | null {
   return r.success ? r.data : null;
 }
 
-/** The line option of an order-line input (`lfContourCut`), whatever its static type. */
+/** The line option of an order-line input (`contourCut`), whatever its static type. */
 export function lineLfContourCut(line: object | null | undefined): LfContourCutInput | null {
   if (!line) return null;
-  return parseLfContourCutInput((line as { lfContourCut?: unknown }).lfContourCut);
+  return parseLfContourCutInput((line as { contourCut?: unknown }).contourCut);
 }
 
 /** The option stored on a line (`LargeFormatLineData.contourCut`) as resolver input; null without it. */
