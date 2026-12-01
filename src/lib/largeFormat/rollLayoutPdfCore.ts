@@ -4,6 +4,9 @@
 
 import { PDFDocument, degrees, drawImage as drawImageOperators, rgb, type PDFRef } from "pdf-lib";
 import type { GroupTilePackPlacement } from "./groupTilePack";
+import { splitRollLayoutParts, type LayoutPdfPage } from "./rollLayoutParts";
+
+export { ROLL_LAYOUT_MAX_PAGE_CM, splitRollLayoutParts, type LayoutPdfPage } from "./rollLayoutParts";
 
 const CM_PER_INCH = 2.54;
 const PT_PER_INCH = 72;
@@ -192,67 +195,20 @@ function drawRotatedContent(
   }
 }
 
-/** A roll layout page is at most this long (cm): PDF pages stop at 200 in = 508 cm. */
-export const ROLL_LAYOUT_MAX_PAGE_CM = 500;
-
-/**
- * Roll layout pages of at most `maxPageCm` each. A page takes the pieces that
- * end within it; a piece crossing the page end starts the next page (its top
- * minus half a gap), so no piece is ever cut — the roll just gets a little
- * longer at a cut that is not between clean rows. A piece longer than a page
- * gets a page of its own length. Placements come back in page coordinates.
- */
-export function splitRollLayoutPages(
-  placements: readonly GroupTilePackPlacement[],
-  widthCm: number,
-  totalAlongCm: number,
-  maxPageCm: number = ROLL_LAYOUT_MAX_PAGE_CM,
-  gapCm: number = 1,
-): LayoutPdfPage[] {
-  const EPS = 1e-6;
-  if (totalAlongCm <= maxPageCm + EPS || placements.length === 0) {
-    return [{ widthCm, heightCm: totalAlongCm, placements }];
-  }
-  let rest = [...placements].sort((a, b) => a.yCm - b.yCm || a.xCm - b.xCm);
-  const pages: LayoutPdfPage[] = [];
-  let start = 0;
-  while (rest.length > 0) {
-    const restEnd = Math.max(...rest.map((p) => p.yCm + p.heightCm));
-    const last = totalAlongCm - start <= maxPageCm + EPS && restEnd <= totalAlongCm + EPS;
-    let mine = last ? rest : rest.filter((p) => p.yCm + p.heightCm <= start + maxPageCm + EPS);
-    // A piece longer than a page: alone on a page of its own length.
-    if (mine.length === 0) mine = [rest[0]!];
-    const end = last ? totalAlongCm : Math.min(start + maxPageCm, Math.max(...mine.map((p) => p.yCm + p.heightCm)) + gapCm / 2);
-    const pageEnd = Math.max(end, ...mine.map((p) => p.yCm + p.heightCm));
-    pages.push({
-      widthCm,
-      heightCm: pageEnd - start,
-      placements: mine.map((p) => ({ ...p, yCm: p.yCm - start })),
-    });
-    const taken = new Set(mine);
-    rest = rest.filter((p) => !taken.has(p));
-    if (rest.length === 0) break;
-    start = Math.max(0, Math.min(...rest.map((p) => p.yCm)) - gapCm / 2);
-  }
-  return pages;
-}
+/** @deprecated name — the parts as pages of one PDF; see {@link splitRollLayoutParts}. */
+export const splitRollLayoutPages = splitRollLayoutParts;
 
 export async function buildRollLayoutPdfBuffer(
   input: RollLayoutPdfBuildInput,
 ): Promise<Uint8Array> {
-  // Longer than a PDF page allows: several pages, cut between rows.
+  // The board downloads a long layout as separate part files, each ≤ 500 cm
+  // (one page). Anything longer reaching here still gets balanced pages.
   return buildLayoutPdfPages({
     ...input,
-    pages: splitRollLayoutPages(input.placements, input.printableWidthCm, input.totalAlongCm),
+    pages: splitRollLayoutParts(input.placements, input.printableWidthCm, input.totalAlongCm),
   });
 }
 
-/** One page of a layout PDF: its size and the pieces on it (top-left cm coordinates). */
-export interface LayoutPdfPage {
-  widthCm: number;
-  heightCm: number;
-  placements: readonly GroupTilePackPlacement[];
-}
 
 export type SheetLayoutPdfBuildInput = Omit<
   RollLayoutPdfBuildInput,

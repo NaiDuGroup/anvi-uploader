@@ -64,6 +64,11 @@ const rollBodySchema = z.object({
   // Plain prints; may be empty when the layout holds cut frames only.
   tiles: z.array(z.object({ tileId: z.string().min(1), fileId: z.string().min(1) })),
   cutFrames: cutFramesSchema.optional(),
+  /** One part of a layout longer than a PDF page: named `…-part1of2.pdf`. */
+  part: z
+    .object({ index: z.number().int().min(0), count: z.number().int().min(1).max(100) })
+    .refine((p) => p.index < p.count)
+    .optional(),
 });
 
 /**
@@ -114,6 +119,7 @@ export async function POST(request: NextRequest) {
     placements,
     tiles,
     cutFrames,
+    part,
   } = parsed.data;
   if (tiles.length === 0 && !cutFrames) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
@@ -235,7 +241,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const fileName = buildRollLayoutPdfFileName(materialLabel, orderNumbers ?? []);
+    const fileName = buildRollLayoutPdfFileName(materialLabel, orderNumbers ?? [], new Date(), part);
 
     // Vercel caps function response bodies (~4.5 MB); wide-format PDFs are much larger.
     const stored = await storeRollLayoutPdf(pdfBytes, fileName);

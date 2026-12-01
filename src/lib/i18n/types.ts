@@ -2529,6 +2529,11 @@ export interface TranslationDictionary {
     /** Shown for canvas: a mirrored gallery-wrap margin is added on every side. */
     layoutGalleryWrap: (cm: number) => string;
     layoutDownloadPdf: string;
+    /** Layout longer than one PDF page (5 m): downloaded as N separate files. */
+    layoutPartsNotice: (count: number) => string;
+    /** One part button: «Часть 1 из 2 (2,70 м)». */
+    layoutPartDownload: (index: number, count: number, lengthM: number) => string;
+    layoutPartsDownloadAll: string;
     layoutGeneratingPdf: string;
     layoutPdfError: string;
     layoutPdfUnplacedBlocked: string;

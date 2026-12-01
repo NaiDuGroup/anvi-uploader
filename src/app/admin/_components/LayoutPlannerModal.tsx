@@ -29,6 +29,7 @@ import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { defaultPickedLineIds, heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
 import { buildRollLayoutPdfFileName } from "@/lib/largeFormat/rollLayoutPdfFileName";
+import { ROLL_LAYOUT_MAX_PAGE_CM, splitRollLayoutParts } from "@/lib/largeFormat/rollLayoutParts";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import {
   CUT_FRAME_TILE_PREFIX,
@@ -756,107 +757,150 @@ export function LayoutPlannerModal({
     tileFileEntries.length + cutFrames.tiles.length === tiles.length;
   const [pdfProgress, setPdfProgress] = useState<string | null>(null);
 
-  const handleDownloadPdf = useCallback(async () => {
+  // Longer than one PDF page (5 m): separate files, slices of this one plan.
+  const layoutParts = useMemo(
+    () =>
+      splitRollLayoutParts(
+        result.placements,
+        printableWidthCm,
+        result.totalAlongCm,
+        ROLL_LAYOUT_MAX_PAGE_CM,
+        GROUP_TILE_PACK_DEFAULT_GAP_CM,
+      ),
+    [result.placements, printableWidthCm, result.totalAlongCm],
+  );
+  const partCount = layoutParts.length;
+  const [busyPart, setBusyPart] = useState<number | "all" | null>(null);
+
+  /** Downloads the given parts (all of them for a ≤ 5 m layout: one file). */
+  const downloadParts = useCallback(async (partIndexes: readonly number[]) => {
     if (!canDownloadPdf) return;
     setPdfError(null);
     setPdfLoading(true);
     try {
       const cutPlan = cutFrames.plan;
-      if (usesGalleryWrap || cutPlan) {
-        // Canvas needs real mirrored pixels (sharp), cut frames their PRINT
-        // pdfs — assemble on the server, which stores the PDF and returns a
-        // download URL. Every frame's PRINT is built first, one call each
-        // (cached), so the layout call only embeds them.
-        if (cutPlan) {
-          for (let i = 0; i < cutPlan.frames.length; i++) {
-            setPdfProgress(wb.cutLayout.framesPreparing(i + 1, cutPlan.frames.length));
-            await postCutFrame({
-              kind: "print",
-              orderLineIds: cutFrames.cutLineIds,
-              frameLengthMm: cutPlan.frameLengthMm,
-              frameIndex: cutPlan.frames[i]!.index,
-            });
-          }
-          setPdfProgress(null);
+      const count = layoutParts.length;
+      const orderNumbers = filteredLines.map((l) => l.orderNumber);
+      const inParts = new Set(partIndexes.flatMap((i) => layoutParts[i]!.placements.map((p) => p.tileId)));
+      if (cutPlan) {
+        // Every frame's PRINT is built first, one call each (cached), so the
+        // layout call only embeds them.
+        const frames = cutPlan.frames.filter((f) => inParts.has(`${CUT_FRAME_TILE_PREFIX}${f.index}`));
+        for (let i = 0; i < frames.length; i++) {
+          setPdfProgress(wb.cutLayout.framesPreparing(i + 1, frames.length));
+          await postCutFrame({
+            kind: "print",
+            orderLineIds: cutFrames.cutLineIds,
+            frameLengthMm: cutPlan.frameLengthMm,
+            frameIndex: frames[i]!.index,
+          });
         }
-        const res = await fetch("/api/workshop-board/layout-pdf", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            materialLabel: rollLabel,
-            orderNumbers: filteredLines.map((l) => l.orderNumber),
-            printableWidthCm,
-            totalAlongCm: result.totalAlongCm,
-            placements: result.placements,
-            tiles: tileFileEntries,
-            ...(cutPlan
-              ? {
-                  cutFrames: {
-                    orderLineIds: cutFrames.cutLineIds,
-                    frameLengthMm: cutPlan.frameLengthMm,
-                    frames: cutPlan.frames.map((f) => ({ tileId: `${CUT_FRAME_TILE_PREFIX}${f.index}`, frameIndex: f.index })),
-                  },
-                }
-              : {}),
-          }),
-        });
-        if (!res.ok) {
-          const data = (await res.json().catch(() => null)) as
-            | { error?: string }
-            | null;
-          throw new Error(
-            data?.error === "cut_frames_not_ready" ? wb.cutLayout.errFramesNotReady : (data?.error ?? wb.layoutPdfError),
-          );
-        }
-        const { downloadUrl } = (await res.json()) as { downloadUrl: string };
-        clickDownload(downloadUrl);
-        return;
+        setPdfProgress(null);
       }
+      for (let n = 0; n < partIndexes.length; n++) {
+        const index = partIndexes[n]!;
+        const part = layoutParts[index]!;
+        const partInfo = count > 1 ? { index, count } : null;
+        const mine = new Set(part.placements.map((p) => p.tileId));
+        const partTiles = tileFileEntries.filter((t) => mine.has(t.tileId));
+        const partFrames = cutPlan
+          ? cutPlan.frames.filter((f) => mine.has(`${CUT_FRAME_TILE_PREFIX}${f.index}`))
+          : [];
+        if (count > 1) setPdfProgress(wb.layoutPartDownload(index + 1, count, part.heightCm / 100));
+        if (n > 0) await new Promise((r) => setTimeout(r, 600));
+        if (usesGalleryWrap || cutPlan) {
+          // Canvas needs real mirrored pixels (sharp), cut frames their PRINT
+          // pdfs — assemble on the server, which stores the PDF and returns a
+          // download URL.
+          const res = await fetch("/api/workshop-board/layout-pdf", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              materialLabel: rollLabel,
+              orderNumbers,
+              printableWidthCm,
+              totalAlongCm: part.heightCm,
+              placements: part.placements,
+              tiles: partTiles,
+              ...(partInfo ? { part: partInfo } : {}),
+              ...(cutPlan && partFrames.length > 0
+                ? {
+                    cutFrames: {
+                      orderLineIds: cutFrames.cutLineIds,
+                      frameLengthMm: cutPlan.frameLengthMm,
+                      frames: partFrames.map((f) => ({ tileId: `${CUT_FRAME_TILE_PREFIX}${f.index}`, frameIndex: f.index })),
+                    },
+                  }
+                : {}),
+            }),
+          });
+          if (!res.ok) {
+            const data = (await res.json().catch(() => null)) as
+              | { error?: string }
+              | null;
+            throw new Error(
+              data?.error === "cut_frames_not_ready" ? wb.cutLayout.errFramesNotReady : (data?.error ?? wb.layoutPdfError),
+            );
+          }
+          const { downloadUrl } = (await res.json()) as { downloadUrl: string };
+          clickDownload(downloadUrl);
+          continue;
+        }
 
-      const { buildRollLayoutPdfInBrowser } = await import(
-        "@/lib/largeFormat/buildRollLayoutPdfClient"
-      );
-      const pdfBytes = await buildRollLayoutPdfInBrowser({
-        printableWidthCm,
-        totalAlongCm: result.totalAlongCm,
-        placements: result.placements,
-        tiles: tileFileEntries,
-        fileNamesById,
-        borderCmByTileId,
-      });
-      const fileName = buildRollLayoutPdfFileName(
-        rollLabel,
-        filteredLines.map((l) => l.orderNumber),
-      );
-      const blob = new Blob([Uint8Array.from(pdfBytes)], { type: "application/pdf" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = fileName;
-      anchor.click();
-      URL.revokeObjectURL(url);
+        const { buildRollLayoutPdfInBrowser } = await import(
+          "@/lib/largeFormat/buildRollLayoutPdfClient"
+        );
+        const pdfBytes = await buildRollLayoutPdfInBrowser({
+          printableWidthCm,
+          totalAlongCm: part.heightCm,
+          placements: part.placements,
+          tiles: partTiles,
+          fileNamesById,
+          borderCmByTileId,
+        });
+        const fileName = buildRollLayoutPdfFileName(rollLabel, orderNumbers, new Date(), partInfo);
+        const blob = new Blob([Uint8Array.from(pdfBytes)], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = fileName;
+        anchor.click();
+        URL.revokeObjectURL(url);
+      }
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : wb.layoutPdfError);
     } finally {
       setPdfLoading(false);
       setPdfProgress(null);
+      setBusyPart(null);
     }
   }, [
     canDownloadPdf,
     cutFrames.plan,
     cutFrames.cutLineIds,
+    layoutParts,
     usesGalleryWrap,
     rollLabel,
     filteredLines,
     printableWidthCm,
-    result.totalAlongCm,
-    result.placements,
     tileFileEntries,
     fileNamesById,
     borderCmByTileId,
-    wb.layoutPdfError,
-    wb.cutLayout,
+    wb,
   ]);
+
+  const handleDownloadPdf = useCallback(() => {
+    setBusyPart("all");
+    void downloadParts(layoutParts.map((_, i) => i));
+  }, [downloadParts, layoutParts]);
+
+  const handleDownloadPart = useCallback(
+    (index: number) => {
+      setBusyPart(index);
+      void downloadParts([index]);
+    },
+    [downloadParts],
+  );
 
   // ── Confirm print: move stock attribution onto the actually used roll ─────
   const canConfirmRoll =
@@ -1132,6 +1176,12 @@ export function LayoutPlannerModal({
               {pdfError}
             </p>
           )}
+          {partCount > 1 && (
+            <p className="text-[12px] font-medium text-amber-700" data-testid="lf-layout-parts-notice">
+              {wb.layoutPartsNotice(partCount)}
+              {pdfProgress && busyPart !== "all" ? ` · ${pdfProgress}` : ""}
+            </p>
+          )}
           {confirmError && (
             <p className="text-[12px] text-red-600" role="alert">
               {confirmError}
@@ -1162,8 +1212,24 @@ export function LayoutPlannerModal({
                 {confirmBusy ? wb.layoutConfirmRollBusy : wb.layoutConfirmRollCta}
               </Button>
             )}
+{partCount > 1 &&
+              layoutParts.map((part, i) => (
+                <Button
+                  key={i}
+                  type="button"
+                  variant="outline"
+                  data-testid={`lf-layout-part-${i + 1}`}
+                  onClick={() => handleDownloadPart(i)}
+                  className="disabled:pointer-events-auto disabled:cursor-not-allowed"
+                  disabled={!canDownloadPdf || pdfLoading}
+                >
+                  <Download className="h-4 w-4" aria-hidden />
+                  {wb.layoutPartDownload(i + 1, partCount, part.heightCm / 100)}
+                </Button>
+              ))}
             <Button
               type="button"
+              data-testid="lf-layout-download"
               onClick={handleDownloadPdf}
               className="disabled:pointer-events-auto disabled:cursor-not-allowed"
               disabled={!canDownloadPdf || pdfLoading}
@@ -1176,7 +1242,13 @@ export function LayoutPlannerModal({
               }
             >
               <Download className="h-4 w-4" aria-hidden />
-              {pdfProgress ?? (pdfLoading ? wb.layoutGeneratingPdf : wb.layoutDownloadPdf)}
+              {busyPart === "all" && pdfProgress
+                ? pdfProgress
+                : pdfLoading && busyPart === "all"
+                  ? wb.layoutGeneratingPdf
+                  : partCount > 1
+                    ? wb.layoutPartsDownloadAll
+                    : wb.layoutDownloadPdf}
             </Button>
             <Button
               type="button"
