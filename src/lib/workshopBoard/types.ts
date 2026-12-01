@@ -31,6 +31,18 @@ export interface LfLineFacts {
   linearMeters: number;
   /** Banner finishing / roll-up set to do besides the print (Russian); omitted without extras. */
   extrasRu?: string;
+  /**
+   * «Резка по контуру» (ORACAL MATT / GLOSS stickers, Purcell): cut options
+   * and planned frames; such lines get their own board card and the
+   * «Раскладка резки» modal instead of the roll layout.
+   */
+  contourCut?: {
+    shape: "rect" | "rounded" | "traced";
+    radiusMm?: number;
+    insetMm?: number;
+    outline: boolean;
+    frames?: number;
+  };
   /** Sheet material (VATMAN A1): sheets used, e.g. «3 листа A1»; omitted for rolls. */
   sheets?: {
     count: number;
@@ -330,6 +342,8 @@ export interface WorkshopBoardGroupMeta {
   dtfFilm?: DtfFilmSpec;
   /** LF: the group is a sheet material (whole sheets, no roll layout). */
   lfSheet?: boolean;
+  /** LF: «Резка по контуру» lines (cut frames, «Раскладка резки»). */
+  lfContourCut?: boolean;
 }
 
 export interface WorkshopBoardGroup {

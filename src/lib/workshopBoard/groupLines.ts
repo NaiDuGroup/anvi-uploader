@@ -168,6 +168,17 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         quantity: data.quantity,
         linearMeters: data.calculatedLinearMeters,
         ...(lfLineExtrasRu(data) ? { extrasRu: lfLineExtrasRu(data)! } : {}),
+        ...(data.contourCut?.enabled === true && !sheetLayout
+          ? {
+              contourCut: {
+                shape: data.contourCut.shape,
+                ...(data.contourCut.radiusMm != null ? { radiusMm: data.contourCut.radiusMm } : {}),
+                ...(data.contourCut.insetMm != null ? { insetMm: data.contourCut.insetMm } : {}),
+                outline: data.contourCut.outline === true,
+                ...(data.contourCut.frames != null ? { frames: data.contourCut.frames } : {}),
+              },
+            }
+          : {}),
         ...(sheetLayout
           ? {
               sheets: {
@@ -434,6 +445,8 @@ function groupKey(facts: LineFacts): string {
     case "lf":
       // Sheet materials (VATMAN A1) print sheet by sheet: never on a roll card.
       if (facts.data.sheets) return `lfsheet::${facts.data.materialName}`;
+      // Cut stickers (Purcell) are laid out on cut frames: their own card per family.
+      if (facts.data.contourCut) return `lfcut::${lfMaterialFamilyKey(facts.data.materialName)}`;
       return `lf::${lfMaterialFamilyKey(facts.data.materialName)}`;
     // Same paper and the same number of passes print together.
     case "sheet_product": return `sheet::${facts.data.paperName}::${facts.data.sides}`;
@@ -789,6 +802,10 @@ export function groupLines(
           meta.lfSheet = true;
           meta.rollWidthMeters = null;
           meta.printableWidthMeters = null;
+        }
+        if (firstFacts.data.contourCut) {
+          meta.lfContourCut = true;
+          resolvedLabel = `${resolvedLabel} · резка по контуру`;
         }
       } else if (firstFacts.kind === "mug") {
         meta.bodyColorHex = firstFacts.data.bodyColorHex;

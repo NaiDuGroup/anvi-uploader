@@ -49,7 +49,31 @@ export const productionCostsConfigSchema = z.object({
   lfInkDealerMarkupMultiplier: z.number().min(0).default(0),
   /** Each business-card line's sell total is bumped to at least this (MDL, 0 = off). */
   bcMinimumLineTotalMdl: z.number().int().min(0).default(0),
+  /**
+   * «Резка по контуру» (ORACAL MATT / GLOSS stickers cut on the Purcell): cut
+   * frame length (mm) along the cutter; the frame is 370 mm wide. Fee per line =
+   * max(min, frames × perFrame + contour metres × perMetre) (`lfContourCut.ts`).
+   * Optional: absent = {@link LF_CONTOUR_CUT_SETTING_DEFAULTS}.
+   */
+  lfContourCutFrameLengthMm: z.number().int().min(200).max(5000).optional(),
+  lfContourCutRetailMinMdl: z.number().min(0).optional(),
+  lfContourCutRetailPerFrameMdl: z.number().min(0).optional(),
+  lfContourCutRetailPerMeterMdl: z.number().min(0).optional(),
+  lfContourCutDealerMinMdl: z.number().min(0).optional(),
+  lfContourCutDealerPerFrameMdl: z.number().min(0).optional(),
+  lfContourCutDealerPerMeterMdl: z.number().min(0).optional(),
 });
+
+/** Defaults of the contour-cut settings (used when the stored JSON has none). */
+export const LF_CONTOUR_CUT_SETTING_DEFAULTS = {
+  lfContourCutFrameLengthMm: 1000,
+  lfContourCutRetailMinMdl: 20,
+  lfContourCutRetailPerFrameMdl: 50,
+  lfContourCutRetailPerMeterMdl: 1.5,
+  lfContourCutDealerMinMdl: 13,
+  lfContourCutDealerPerFrameMdl: 35,
+  lfContourCutDealerPerMeterMdl: 1,
+} as const;
 
 export type ProductionCostsConfig = z.infer<typeof productionCostsConfigSchema>;
 
@@ -106,6 +130,23 @@ export function parseProductionCostsJson(raw: unknown): ProductionCostsConfig {
       0,
       Math.round(nonnegNum(base.bcMinimumLineTotalMdl) ?? 0),
     ),
+    lfContourCutFrameLengthMm: Math.min(
+      5000,
+      Math.max(
+        200,
+        Math.round(nonnegNum(base.lfContourCutFrameLengthMm) ?? LF_CONTOUR_CUT_SETTING_DEFAULTS.lfContourCutFrameLengthMm),
+      ),
+    ),
+    lfContourCutRetailMinMdl: nonnegNum(base.lfContourCutRetailMinMdl) ?? LF_CONTOUR_CUT_SETTING_DEFAULTS.lfContourCutRetailMinMdl,
+    lfContourCutRetailPerFrameMdl:
+      nonnegNum(base.lfContourCutRetailPerFrameMdl) ?? LF_CONTOUR_CUT_SETTING_DEFAULTS.lfContourCutRetailPerFrameMdl,
+    lfContourCutRetailPerMeterMdl:
+      nonnegNum(base.lfContourCutRetailPerMeterMdl) ?? LF_CONTOUR_CUT_SETTING_DEFAULTS.lfContourCutRetailPerMeterMdl,
+    lfContourCutDealerMinMdl: nonnegNum(base.lfContourCutDealerMinMdl) ?? LF_CONTOUR_CUT_SETTING_DEFAULTS.lfContourCutDealerMinMdl,
+    lfContourCutDealerPerFrameMdl:
+      nonnegNum(base.lfContourCutDealerPerFrameMdl) ?? LF_CONTOUR_CUT_SETTING_DEFAULTS.lfContourCutDealerPerFrameMdl,
+    lfContourCutDealerPerMeterMdl:
+      nonnegNum(base.lfContourCutDealerPerMeterMdl) ?? LF_CONTOUR_CUT_SETTING_DEFAULTS.lfContourCutDealerPerMeterMdl,
   });
 }
 

@@ -51,7 +51,14 @@ import { computeLargeFormatRollLayout } from "@/lib/largeFormat/largeFormatRollP
 import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
 import { resolveEffectivePrintableWidthMeters } from "@/lib/largeFormat/largeFormatRollConstants";
 import { largeFormatMaterialToSnapshot } from "@/lib/largeFormat/toLargeFormatSnapshot";
-import { applyLfLineExtras } from "@/lib/largeFormat/lfLineExtras";
+import { applyLfLineExtras, hasLfLineExtras } from "@/lib/largeFormat/lfLineExtras";
+import {
+  isLfContourCutFamily,
+  lineLfContourCut,
+  quoteLfContourCut,
+  withLfContourCutFee,
+} from "@/lib/largeFormat/lfContourCut";
+import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import { takeLfStandStock } from "@/lib/largeFormat/lfStandStock";
 import type {
   LargeFormatCustomerType,
@@ -376,6 +383,7 @@ export async function resolveAdminOrderLineProducts(
       lfSizePresetId: line.lfSizePresetId ?? null,
       // Staff «ручная цена» prices a sheet material that has no price per sheet.
       allowUnpriced: line.manualLineTotalMdl != null,
+      contourCut: lineLfContourCut(line),
     });
     largeFormatExtras = {
       largeFormatMaterialId: res.largeFormatMaterialId,
@@ -835,6 +843,11 @@ export async function resolveLargeFormatLine(input: {
    * a manual line total). Otherwise it fails with `lf_sheet_no_price`.
    */
   allowUnpriced?: boolean;
+  /**
+   * «Резка по контуру» (ORACAL MATT / GLOSS only): roll metres become
+   * frames × 0.37 and the cut fee is added on top (`lfContourCut.ts`).
+   */
+  contourCut?: LfContourCutInput | null;
 }): Promise<{
   largeFormatMaterialId: string;
   largeFormatLineData: LargeFormatLineData;
@@ -906,6 +919,12 @@ export async function resolveLargeFormatLine(input: {
       throw new AdminOrderResolveError("Invalid large format material");
     }
   }
+  const contourCut: LfContourCutInput | null = input.contourCut ?? null;
+  if (contourCut) {
+    if (!isLfContourCutFamily(familyKey ?? m.name)) throw new AdminOrderResolveError("lf_contour_cut_material");
+    if (m.materialForm === "sheet") throw new AdminOrderResolveError("lf_contour_cut_sheet");
+    if (input.lfSizePresetId) throw new AdminOrderResolveError("lf_contour_cut_with_preset");
+  }
   // Sheet material (VATMAN A1): whole sheets, price per sheet, no roll layout.
   if (m.materialForm === "sheet") {
     return resolveLargeFormatSheetLine(m, input);
@@ -938,6 +957,19 @@ export async function resolveLargeFormatLine(input: {
   }
   const acct = await getOrCreateAccountingSettings();
   const prod = parseProductionCostsJson(acct.productionCosts);
+  // Cut lines: stickers on 370 mm frames printed across the roll — metres = frames × 0.37.
+  const cutQuote = contourCut
+    ? quoteLfContourCut({
+        printWidthCm: input.printWidthCm,
+        printHeightCm: input.printHeightCm,
+        quantity: input.quantity,
+        customerType: input.customerType,
+        input: contourCut,
+        prod,
+      })
+    : null;
+  if (contourCut && !cutQuote) throw new AdminOrderResolveError("lf_contour_cut_does_not_fit");
+  const lineLinearMeters: number = cutQuote ? cutQuote.linearMeters : pack.layout.calculatedLinearMeters;
   const effLm = effectiveLfMaterialCostPerLinearMeterMdl(m);
   const resolvedSell = resolveLfSellRatesPerLinearMeterMdl({
     effectiveMaterialCostPerLinearMeterMdl: effLm,
@@ -946,7 +978,7 @@ export async function resolveLargeFormatLine(input: {
   });
   const snap = largeFormatMaterialToSnapshot(m, resolvedSell);
   const pricingMat = computeLargeFormatLinePricing({
-    calculatedLinearMeters: pack.layout.calculatedLinearMeters,
+    calculatedLinearMeters: lineLinearMeters,
     customerType: input.customerType,
     material: {
       costPerLinearMeter: effLm,
@@ -965,7 +997,7 @@ export async function resolveLargeFormatLine(input: {
     printWidthCm: effPrintWidthCm,
     printHeightCm: effPrintHeightCm,
     quantity: input.quantity,
-    calculatedLinearMeters: pack.layout.calculatedLinearMeters,
+    calculatedLinearMeters: lineLinearMeters,
     rollWidthMeters: rollW,
     effectiveMaterialCostPerLinearMeterMdl: effLm,
     inkMlPerSqm: prod.inkMlPerSqmLargeFormatRoll,
@@ -1022,7 +1054,7 @@ export async function resolveLargeFormatLine(input: {
   const inkSellPerSqmMdl =
     econCosts.usefulAreaSqm > 1e-9 ? roundMoneyMdl(inkSellMdl / econCosts.usefulAreaSqm) : 0;
 
-  const lineData: LargeFormatLineData = {
+  const printLineData: LargeFormatLineData = {
     materialSnapshot: snap,
     ...(presetSnapshot ? { sizePresetSnapshot: presetSnapshot } : {}),
     ...(useFamilyBilling && familyKey
@@ -1075,12 +1107,15 @@ export async function resolveLargeFormatLine(input: {
       })),
     },
   };
+  // Cut fee on top of the print (after the retail minimum).
+  const lineData: LargeFormatLineData =
+    contourCut && cutQuote ? withLfContourCutFee(printLineData, contourCut, cutQuote) : printLineData;
 
   return {
     largeFormatMaterialId: m.id,
     largeFormatLineData: lineData,
-    totalSellPriceMdl: pricingFinal.totalSellPrice,
-    calculatedLinearMeters: pack.layout.calculatedLinearMeters,
+    totalSellPriceMdl: lineData.totalSellPrice,
+    calculatedLinearMeters: lineLinearMeters,
   };
 }
 
@@ -1204,7 +1239,10 @@ export function withLfLineExtras(
   data: LargeFormatLineData,
   line: Pick<AdminOrderLineInput, "lfFinishing" | "lfKit">,
 ): LargeFormatLineData {
-  const res = applyLfLineExtras(data, { finishing: line.lfFinishing ?? null, kit: line.lfKit ?? null });
+  const extras = { finishing: line.lfFinishing ?? null, kit: line.lfKit ?? null };
+  // Cut stickers take no banner finishing / stand set.
+  if (data.contourCut && hasLfLineExtras(extras)) throw new AdminOrderResolveError("lf_contour_cut_with_extras");
+  const res = applyLfLineExtras(data, extras);
   if (!res.ok) throw new AdminOrderResolveError(res.code);
   return res.data;
 }

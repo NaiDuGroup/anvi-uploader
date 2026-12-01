@@ -169,6 +169,44 @@ describe("groupLines", () => {
     expect(group.aggregate.totalLinearMeters).toBeCloseTo(3.0);
   });
 
+  it("puts «Резка по контуру» lines on their own card (lfcut::family) with the cut facts", () => {
+    const files = Array.from({ length: 1000 }, (_, i) => file(`c${i}`, "cut-1", 1, { fileName: `${i + 1}.png`, paperType: "large_format" }));
+    const plainFile = file("p1", "plain-1", 1, { paperType: "large_format" });
+    const order = makeOrder({
+      id: "order-cut",
+      orderNumber: 10898,
+      productType: "large_format_print",
+      orderLines: [
+        makeLine({
+          id: "cut-1",
+          productType: "large_format_print",
+          largeFormatLineData: {
+            ...lfLineData("ORACAL MATT 1.27*50m", 10, 3.5, 1000, 5.18),
+            contourCut: { enabled: true, shape: "rounded", radiusMm: 3, outline: false, frames: 14, contourMeters: 260, feeMdl: 1090 },
+          },
+          files,
+        }),
+        makeLine({
+          id: "plain-1",
+          productType: "large_format_print",
+          largeFormatLineData: lfLineData("ORACAL MATT 1.62*50m", 100, 50, 1, 0.5),
+          files: [plainFile],
+        }),
+      ],
+      files: [...files, plainFile],
+    });
+    const groups = groupLines([order])[0]!.groups;
+    expect(groups).toHaveLength(2);
+    const cutGroup = groups.find((g) => g.meta.lfContourCut)!;
+    expect(cutGroup.key).toBe("lfcut::ORACAL MATT");
+    expect(cutGroup.label).toBe("ORACAL MATT 1.27*50m · резка по контуру");
+    expect(cutGroup.lines[0]!.files).toHaveLength(1000);
+    const f = cutGroup.lines[0]!.facts;
+    expect(f.kind === "lf" && f.data.contourCut).toEqual({ shape: "rounded", radiusMm: 3, outline: false, frames: 14 });
+    expect(f.kind === "lf" && f.data.extrasRu).toBe("резка по контуру (скругл. R3 мм, 14 рамок)");
+    expect(groups.find((g) => !g.meta.lfContourCut)!.key).toBe("lf::ORACAL MATT");
+  });
+
   it("puts a line priced as a roll on a material that is a sheet now on the sheet card (no roll widths)", () => {
     // Prod #10425: VATMAN 260G priced while it was a «roll» 61 m / printable 55 m.
     const f = file("f1", "line-1", 1, { paperType: "large_format" });

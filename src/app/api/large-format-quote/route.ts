@@ -8,6 +8,7 @@ import {
 import { LF_ROLL_PACK_MAX_QUANTITY } from "@/lib/largeFormat/largeFormatRollConstants";
 import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
 import { lfSheetFormatLabel } from "@/lib/largeFormat/lfSheet";
+import { lfContourCutInputSchema } from "@/lib/largeFormat/lfContourCut";
 
 const quoteSchema = z.object({
   largeFormatMaterialId: z.string().uuid().optional(),
@@ -16,6 +17,8 @@ const quoteSchema = z.object({
   printHeightCm: z.number().positive(),
   quantity: z.number().int().min(1).max(LF_ROLL_PACK_MAX_QUANTITY),
   lfSizePresetId: z.string().uuid().nullable().optional(),
+  /** «Резка по контуру» (ORACAL MATT / GLOSS): frames + cut fee on top of the print. */
+  lfContourCut: lfContourCutInputSchema.nullable().optional(),
 }).refine((data) => data.largeFormatMaterialId || data.materialFamilyKey, {
   message: "Either largeFormatMaterialId or materialFamilyKey must be provided",
 }).refine((data) => !(data.largeFormatMaterialId && data.materialFamilyKey), {
@@ -54,6 +57,7 @@ export async function POST(request: NextRequest) {
       quantity: parsed.quantity,
       customerType,
       lfSizePresetId: parsed.lfSizePresetId ?? null,
+      contourCut: parsed.lfContourCut ?? null,
     });
     return NextResponse.json({
       ok: true,
@@ -64,6 +68,15 @@ export async function POST(request: NextRequest) {
         ? {
             sheetsCount: res.largeFormatLineData.sheetLayout.sheetsCount,
             sheetFormat: lfSheetFormatLabel(res.largeFormatLineData.sheetLayout),
+          }
+        : {}),
+      ...(res.largeFormatLineData.contourCut
+        ? {
+            contourCut: {
+              frames: res.largeFormatLineData.contourCut.frames ?? 0,
+              contourMeters: res.largeFormatLineData.contourCut.contourMeters ?? 0,
+              feeMdl: res.largeFormatLineData.contourCut.feeMdl ?? 0,
+            },
           }
         : {}),
       customerType,

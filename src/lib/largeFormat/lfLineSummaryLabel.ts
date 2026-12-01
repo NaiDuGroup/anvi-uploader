@@ -1,3 +1,4 @@
+import { lfContourCutSummaryRu } from "./lfContourCut";
 import { lfFinishingSummaryRu } from "./lfFinishing";
 import { lfKitTitleRu } from "./lfKits";
 import { parseLargeFormatLineData } from "./parseLargeFormatLineData";
@@ -39,7 +40,11 @@ export function lfLineSummaryPartsFromRaw(raw: unknown): LfLineSummaryParts | nu
 }
 
 /** «Roll-up 80×200 со стойкой» / «люверсы шаг ≤50 см по периметру (12 шт.), проклейка …»; null without extras. */
-export function lfLineExtrasRu(data: { kit?: LargeFormatLineData["kit"]; finishing?: LargeFormatLineData["finishing"] }): string | null {
+export function lfLineExtrasRu(data: {
+  kit?: LargeFormatLineData["kit"];
+  finishing?: LargeFormatLineData["finishing"];
+  contourCut?: LargeFormatLineData["contourCut"];
+}): string | null {
   const parts: string[] = [];
   if (data.kit) {
     parts.push(lfKitTitleRu(data.kit));
@@ -47,5 +52,8 @@ export function lfLineExtrasRu(data: { kit?: LargeFormatLineData["kit"]; finishi
   }
   const finishing: string = lfFinishingSummaryRu(data.finishing);
   if (finishing) parts.push(finishing);
+  // «Резка по контуру» (Purcell): shape and frames.
+  const cut = lfContourCutSummaryRu(data.contourCut);
+  if (cut) parts.push(cut);
   return parts.length ? parts.join(", ") : null;
 }

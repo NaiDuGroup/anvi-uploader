@@ -1,3 +1,4 @@
+import type { LfContourCutInput } from "./lfContourCutTypes";
 import type { LfFinishingData } from "./lfFinishing";
 import type { LfKitSnapshot } from "./lfKits";
 import type { LfSheetLayoutPersisted } from "./lfSheet";
@@ -167,4 +168,10 @@ export interface LargeFormatLineData {
    * `totalSellPrice` (`lfLineExtras.ts`). Omitted for plain prints.
    */
   kit?: LfKitSnapshot;
+  /**
+   * «Резка по контуру» (ORACAL MATT / GLOSS stickers, Purcell): shape options,
+   * frames (370 mm wide), cut length and the cut fee already included in
+   * `totalSellPrice`; `calculatedLinearMeters` = frames × 0.37 (`lfContourCut.ts`).
+   */
+  contourCut?: LfContourCutInput & { frames?: number; contourMeters?: number; feeMdl?: number };
 }

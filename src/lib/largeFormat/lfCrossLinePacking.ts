@@ -21,6 +21,7 @@ import type { AdminOrderLineInput } from "../validations";
 import { prisma } from "../prisma";
 import { resolveEffectivePrintableWidthMeters } from "./largeFormatRollConstants";
 import { AdminOrderResolveError, resolveLargeFormatLine, withLfLineExtras } from "../adminOrderCreateHelpers";
+import { lineLfContourCut } from "./lfContourCut";
 import { getOrCreateAccountingSettings } from "../accounting/accountingSettings";
 import { parseProductionCostsJson } from "../accounting/types";
 import { PrinterCode } from "../stock/unified/printerMath";
@@ -229,6 +230,8 @@ export function groupLinesForPacking(
     let key: string;
     // Roll-up / X-banner sets have a fixed price: priced on their own, like preset lines.
     if (line.lfKit) continue;
+    // «Резка по контуру»: priced by its own cut frames, never pooled with other lines.
+    if (lineLfContourCut(line)) continue;
     if (line.materialFamilyKey) {
       key = familyGroupKey(line.materialFamilyKey, line.customerType);
     } else if (line.largeFormatMaterialId && !line.lfSizePresetId) {

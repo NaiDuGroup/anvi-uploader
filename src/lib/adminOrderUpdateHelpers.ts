@@ -1,5 +1,6 @@
 import type { File as DbFile, Order, OrderLine } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
+import { lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { Prisma as PrismaNs } from "@prisma/client";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
 import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
@@ -243,6 +244,13 @@ export function buildAdminOrderUpdateLineInputs(
       // Finishing / roll-up set the wizard does not edit: kept from the line (`undefined` keeps, `null` clears).
       lfFinishing: pl.lfFinishing !== undefined ? pl.lfFinishing : (prevLf?.finishing?.input ?? null),
       lfKit: pl.lfKit !== undefined ? pl.lfKit : (prevLf?.kit?.id ?? null),
+      // «Резка по контуру»: the payload's option when sent (`null` clears), else the stored one.
+      ...{
+        lfContourCut:
+          (pl as { lfContourCut?: unknown }).lfContourCut !== undefined
+            ? lineLfContourCut(pl)
+            : storedLfContourCutInput(prevLf?.contourCut),
+      },
       dtf:
         pl.productType === "dtf_apparel"
           ? (pl.dtf ?? dtfInputFromLineData(parseDtfLineData(dbLine?.dtfLineData)))
