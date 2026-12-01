@@ -33,6 +33,14 @@ function ruTiles(n: number): string {
   return "плиток";
 }
 
+function ruFrames(n: number): string {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return "рамка";
+  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return "рамки";
+  return "рамок";
+}
+
 function ruSheets(n: number): string {
   const m10 = n % 10;
   const m100 = n % 100;
@@ -2393,6 +2401,37 @@ export const ru: TranslationDictionary = {
     layoutNoLinesSelected: "Выберите хотя бы одну строку",
     layoutIncludeBorder: (cm: number) => `Белое поле ${cm} см с каждой стороны`,
     sheetLayoutCta: "Раскладка",
+    cutLayout: {
+      cta: "Раскладка резки",
+      title: "Раскладка резки",
+      summary: (frames, widthMm, lengthMm, pieces, printMeters) =>
+        `${frames} ${ruFrames(frames)} ${widthMm}×${lengthMm} мм · ${pieces} шт. · печать ${printMeters} м`,
+      linesCount: (n) => `${n} поз.`,
+      hint: "Поля 20 мм, зазор 3 мм. Файл «Печать» — на принтер, «Рез» — в Illustrator (CameraCut режет по красному контуру).",
+      heldLines: (n) => `Ждут макет: ${n} поз. — не в раскладке.`,
+      close: "Закрыть",
+      frameLength: "Длина рамки, мм",
+      recalc: "Пересчитать",
+      downloadAll: "Скачать все",
+      downloading: (done, total) => `Скачиваю ${done}/${total}`,
+      lengthRange: (min, max) => `Длина от ${min} до ${max} мм.`,
+      recalcToDownload: "Нажмите «Пересчитать», чтобы скачать с новой длиной.",
+      unplaced: (n) => `Не помещаются в рамку: ${n} шт.`,
+      tracedNote: "Контур «по форме» строится по прозрачности файла при скачивании «Рез»; на превью — прямоугольник.",
+      noLines: "Нет позиций для резки.",
+      computing: "Считаю раскладку…",
+      pieces: (n) => `${n} шт.`,
+      print: "Печать",
+      cut: "Рез",
+      frameAria: (label) => `Рамка ${label}`,
+      errLineNeedsLayout: "Одна из позиций ждёт новый макет — уберите её из раскладки.",
+      errNotContourCut: "В раскладке резки только позиции с резкой по контуру.",
+      errLineNotFound: "Позиция не найдена — обновите доску.",
+      errFrameNotFound: "Рамка не найдена — пересчитайте раскладку.",
+      errBuild: "Не удалось собрать файл.",
+      errBuildCode: (code) => `Не удалось собрать файл: ${code}`,
+      errPlan: "Не удалось рассчитать раскладку.",
+    },
     layoutSheetInfo: (sizeLabel: string, marginMm: number, sheets: number) =>
       `Лист ${sizeLabel} см · поле ${String(marginMm).replace(".", ",")} мм · ${sheets} ${ruSheets(sheets)}`,
     layoutSheetCaption: (n: number) => `Лист ${n}`,

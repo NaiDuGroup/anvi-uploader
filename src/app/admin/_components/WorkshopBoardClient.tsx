@@ -631,7 +631,7 @@ function BoardGroupCard({
               className="h-7 px-2 text-xs"
             >
               <Scissors className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              Раскладка резки
+              {t.workshopBoard.cutLayout.cta}
             </Button>
           )}
           {cutLayoutOpen && <CutLayoutModal group={group} onClose={() => setCutLayoutOpen(false)} />}

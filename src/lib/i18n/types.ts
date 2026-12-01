@@ -2542,6 +2542,38 @@ export interface TranslationDictionary {
     /** Hint under the SVG: click a tile to rotate or undo. */
     /** Sheet materials (VATMAN A1): layout of the group's pieces on whole sheets. */
     sheetLayoutCta: string;
+    /** «Раскладка резки» (ORACAL contour-cut frames for the Purcell / CameraCut). */
+    cutLayout: {
+      cta: string;
+      title: string;
+      /** «7 рамок 370×1000 мм · 500 шт. · печать 2.59 м». */
+      summary: (frames: number, widthMm: number, lengthMm: number, pieces: number, printMeters: number) => string;
+      linesCount: (n: number) => string;
+      hint: string;
+      heldLines: (n: number) => string;
+      close: string;
+      frameLength: string;
+      recalc: string;
+      downloadAll: string;
+      downloading: (done: number, total: number) => string;
+      lengthRange: (min: number, max: number) => string;
+      recalcToDownload: string;
+      unplaced: (n: number) => string;
+      tracedNote: string;
+      noLines: string;
+      computing: string;
+      pieces: (n: number) => string;
+      print: string;
+      cut: string;
+      frameAria: (label: string) => string;
+      errLineNeedsLayout: string;
+      errNotContourCut: string;
+      errLineNotFound: string;
+      errFrameNotFound: string;
+      errBuild: string;
+      errBuildCode: (code: string) => string;
+      errPlan: string;
+    };
     /** «Лист 61×86 см · поле 5 мм · 2 листа». */
     layoutSheetInfo: (sizeLabel: string, marginMm: number, sheets: number) => string;
     /** Caption above one sheet of the preview: «Лист 1». */

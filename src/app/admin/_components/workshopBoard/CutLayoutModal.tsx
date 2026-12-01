@@ -5,10 +5,13 @@ import { Download, Loader2, RefreshCw, Scissors, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { analyticContourPath, pathToSvgD, placePath } from "@/lib/largeFormat/contourGeometry";
-import { framesWordRu } from "@/lib/largeFormat/lfContourCut";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import { heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
 import type { WorkshopBoardGroup } from "@/lib/workshopBoard/types";
+import { useLanguageStore } from "@/stores/useLanguageStore";
+import type { TranslationDictionary } from "@/lib/i18n/types";
+
+type CutT = TranslationDictionary["workshopBoard"]["cutLayout"];
 
 const CUT_FRAME_URL = "/api/workshop-board/cut-frame-pdf";
 const FRAME_LENGTH_MIN_MM = 200;
@@ -38,7 +41,7 @@ interface CutPlan {
   frames: PlanFrame[];
 }
 
-async function postCutFrame<T>(body: Record<string, unknown>): Promise<T> {
+async function postCutFrame<T>(body: Record<string, unknown>, c: CutT): Promise<T> {
   const res = await fetch(CUT_FRAME_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -46,22 +49,22 @@ async function postCutFrame<T>(body: Record<string, unknown>): Promise<T> {
     body: JSON.stringify(body),
   });
   const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !data) throw new Error(cutErrorRu(data?.error));
+  if (!res.ok || !data) throw new Error(cutErrorText(data?.error, c));
   return data;
 }
 
-function cutErrorRu(code: string | undefined): string {
+function cutErrorText(code: string | undefined, c: CutT): string {
   switch (code) {
     case "line_needs_layout":
-      return "Одна из позиций ждёт новый макет — уберите её из раскладки.";
+      return c.errLineNeedsLayout;
     case "line_not_contour_cut":
-      return "В раскладке резки только позиции с резкой по контуру.";
+      return c.errNotContourCut;
     case "line_not_found":
-      return "Позиция не найдена — обновите доску.";
+      return c.errLineNotFound;
     case "frame_not_found":
-      return "Рамка не найдена — пересчитайте раскладку.";
+      return c.errFrameNotFound;
     default:
-      return code && code.length < 200 ? `Не удалось собрать файл: ${code}` : "Не удалось собрать файл.";
+      return code && code.length < 200 ? c.errBuildCode(code) : c.errBuild;
   }
 }
 
@@ -75,7 +78,7 @@ function clickDownload(url: string): void {
 }
 
 /** SVG preview of one frame: keep-out, marks, order boxes and the cut contours. */
-function FramePreview({ plan, frame, lines }: { plan: CutPlan; frame: PlanFrame; lines: Map<string, PlanLine> }) {
+function FramePreview({ plan, frame, lines, c }: { plan: CutPlan; frame: PlanFrame; lines: Map<string, PlanLine>; c: CutT }) {
   const W = plan.frameWidthMm;
   const H = plan.frameLengthMm;
   const k = plan.keepOutMm;
@@ -90,7 +93,7 @@ function FramePreview({ plan, frame, lines }: { plan: CutPlan; frame: PlanFrame;
     return parts.join("");
   }, [frame, lines]);
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label={`Рамка ${frame.label}`}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label={c.frameAria(frame.label)}>
       <rect x={0} y={0} width={W} height={H} fill="#fff" stroke="#9ca3af" strokeWidth={1} />
       <rect x={k} y={k} width={W - 2 * k} height={H - 2 * k} fill="none" stroke="#e5e7eb" strokeWidth={1} strokeDasharray="6 4" />
       {[
@@ -127,6 +130,7 @@ function FramePreview({ plan, frame, lines }: { plan: CutPlan; frame: PlanFrame;
  */
 export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; onClose: () => void }) {
   useBodyScrollLock(true);
+  const c = useLanguageStore().t.workshopBoard.cutLayout;
   const lines = useMemo(() => lfPlannerLines(group.lines).filter((l) => l.facts.kind === "lf" && l.facts.data.contourCut), [group.lines]);
   const held = heldForLayoutCount(group.lines);
   const lineIds = useMemo(() => lines.map((l) => l.orderLineId), [lines]);
@@ -149,16 +153,16 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
       setLoading(true);
       setError(null);
       try {
-        const p = await postCutFrame<CutPlan>({ kind: "plan", orderLineIds: lineIds, ...(frameLengthMm ? { frameLengthMm } : {}) });
+        const p = await postCutFrame<CutPlan>({ kind: "plan", orderLineIds: lineIds, ...(frameLengthMm ? { frameLengthMm } : {}) }, c);
         setPlan(p);
         setLengthText(String(p.frameLengthMm));
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Не удалось рассчитать раскладку.");
+        setError(e instanceof Error ? e.message : c.errPlan);
       } finally {
         setLoading(false);
       }
     },
-    [lineIds],
+    [lineIds, c],
   );
 
   useEffect(() => {
@@ -170,12 +174,10 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
 
   async function downloadOne(frameIndex: number, kind: "print" | "cut"): Promise<void> {
     if (!plan) return;
-    const { downloadUrl } = await postCutFrame<{ downloadUrl: string }>({
-      kind,
-      orderLineIds: lineIds,
-      frameLengthMm: plan.frameLengthMm,
-      frameIndex,
-    });
+    const { downloadUrl } = await postCutFrame<{ downloadUrl: string }>(
+      { kind, orderLineIds: lineIds, frameLengthMm: plan.frameLengthMm, frameIndex },
+      c,
+    );
     clickDownload(downloadUrl);
   }
 
@@ -185,7 +187,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
     try {
       await downloadOne(frameIndex, kind);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось собрать файл.");
+      setError(e instanceof Error ? e.message : c.errBuild);
     } finally {
       setBusy(null);
     }
@@ -209,14 +211,14 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
         await new Promise((r) => setTimeout(r, 400));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось собрать файл.");
+      setError(e instanceof Error ? e.message : c.errBuild);
     } finally {
       setBusy(null);
       setProgress(null);
     }
   }
 
-  const title = "Раскладка резки";
+  const title = c.title;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4" onClick={onClose}>
       <div
@@ -235,20 +237,24 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
             </h2>
             <p className="mt-0.5 text-[11px] text-gray-500">
               {plan
-                ? `${plan.frames.length} ${framesWordRu(plan.frames.length)} ${plan.frameWidthMm}×${plan.frameLengthMm} мм · ${pieces} шт. · печать ${
-                    Math.round(plan.frames.length * plan.frameWidthMm) / 1000
-                  } м`
-                : `${lines.length} поз.`}
+                ? c.summary(
+                    plan.frames.length,
+                    plan.frameWidthMm,
+                    plan.frameLengthMm,
+                    pieces,
+                    Math.round(plan.frames.length * plan.frameWidthMm) / 1000,
+                  )
+                : c.linesCount(lines.length)}
             </p>
             <p className="mt-0.5 text-[11px] text-gray-500">
-              Поля 20 мм, зазор 3 мм. Файл «Печать» — на принтер, «Рез» — в Illustrator (CameraCut режет по красному контуру).
+              {c.hint}
             </p>
-            {held > 0 && <p className="mt-0.5 text-[11px] text-gray-500">Ждут макет: {held} поз. — не в раскладке.</p>}
+            {held > 0 && <p className="mt-0.5 text-[11px] text-gray-500">{c.heldLines(held)}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={c.close}
             className="shrink-0 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
           >
             <X className="h-5 w-5" aria-hidden />
@@ -257,7 +263,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
 
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1 text-[11px] font-medium text-gray-700">
-            Длина рамки, мм
+            {c.frameLength}
             <input
               type="number"
               inputMode="numeric"
@@ -277,7 +283,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
           </label>
           <Button variant="outline" type="button" disabled={!dirty || loading || busy !== null} onClick={() => void loadPlan(lengthMm)}>
             <RefreshCw className="h-4 w-4" aria-hidden />
-            Пересчитать
+            {c.recalc}
           </Button>
           <div className="ml-auto">
             <Button
@@ -287,32 +293,32 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
               data-testid="cut-layout-download-all"
             >
               {busy === "all" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Download className="h-4 w-4" aria-hidden />}
-              {progress ? `Скачиваю ${progress.done}/${progress.total}` : "Скачать все"}
+              {progress ? c.downloading(progress.done, progress.total) : c.downloadAll}
             </Button>
           </div>
         </div>
         {lengthInvalid && (
           <p className="mb-2 text-[11px] text-red-600">
-            Длина от {FRAME_LENGTH_MIN_MM} до {FRAME_LENGTH_MAX_MM} мм.
+            {c.lengthRange(FRAME_LENGTH_MIN_MM, FRAME_LENGTH_MAX_MM)}
           </p>
         )}
-        {dirty && <p className="mb-2 text-[11px] text-sky-700">Нажмите «Пересчитать», чтобы скачать с новой длиной.</p>}
+        {dirty && <p className="mb-2 text-[11px] text-sky-700">{c.recalcToDownload}</p>}
         {plan && plan.unplacedCount > 0 && (
-          <p className="mb-2 text-[11px] text-red-600">Не помещаются в рамку: {plan.unplacedCount} шт.</p>
+          <p className="mb-2 text-[11px] text-red-600">{c.unplaced(plan.unplacedCount)}</p>
         )}
         {plan?.lines.some((l) => l.cut.shape === "traced") && (
           <p className="mb-2 text-[11px] text-gray-500">
-            Контур «по форме» строится по прозрачности файла при скачивании «Рез»; на превью — прямоугольник.
+            {c.tracedNote}
           </p>
         )}
         {error && <p className="mb-2 text-[11px] text-red-600">{error}</p>}
 
         {lines.length === 0 ? (
-          <p className="text-xs text-gray-500">Нет позиций для резки.</p>
+          <p className="text-xs text-gray-500">{c.noLines}</p>
         ) : loading && !plan ? (
           <p className="flex items-center gap-2 py-8 text-xs text-gray-500">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            Считаю раскладку…
+            {c.computing}
           </p>
         ) : plan ? (
           <div className={dirty || loading ? "grid grid-cols-2 gap-3 opacity-50 sm:grid-cols-4" : "grid grid-cols-2 gap-3 sm:grid-cols-4"}>
@@ -320,9 +326,9 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
               <div key={f.index} className="rounded-lg border border-gray-200 bg-gray-50 p-2" data-testid="cut-layout-frame">
                 <div className="mb-1 flex items-center justify-between text-[11px] text-gray-600">
                   <span className="font-semibold text-gray-900">{f.label}</span>
-                  <span>{f.placements.length} шт.</span>
+                  <span>{c.pieces(f.placements.length)}</span>
                 </div>
-                <FramePreview plan={plan} frame={f} lines={lineMap} />
+                <FramePreview plan={plan} frame={f} lines={lineMap} c={c} />
                 <div className="mt-2 grid grid-cols-2 gap-1.5">
                   <Button
                     variant="outline"
@@ -333,7 +339,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
                     onClick={() => void onDownload(f.index, "print")}
                   >
                     {busy === `${f.index}:print` ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
-                    Печать
+                    {c.print}
                   </Button>
                   <Button
                     variant="outline"
@@ -344,7 +350,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
                     onClick={() => void onDownload(f.index, "cut")}
                   >
                     {busy === `${f.index}:cut` ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
-                    Рез
+                    {c.cut}
                   </Button>
                 </div>
               </div>
