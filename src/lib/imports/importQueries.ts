@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { missingImportDocuments } from "./constants";
 import { computeImportCosting } from "./landedCost";
 import { gorFactoryImageUrl } from "./gorFactory";
+import { importDocumentsExist } from "./importStorage";
 import type { ImportDetailJson, ImportListItemJson } from "./dto";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -64,6 +65,7 @@ export const IMPORT_DETAIL_INCLUDE = {
 export async function loadImportDetail(db: Db, id: string): Promise<ImportDetailJson | null> {
   const r = await db.importShipment.findUnique({ where: { id }, include: IMPORT_DETAIL_INCLUDE });
   if (!r) return null;
+  const exists = await importDocumentsExist(r.documents.map((d) => d.fileKey));
   const lines = r.lines.map((l) => ({ id: l.id, quantity: num(l.quantity), amount: num(l.amount) }));
   const costs = r.costs.map((c) => ({
     id: c.id,
@@ -97,6 +99,7 @@ export async function loadImportDetail(db: Db, id: string): Promise<ImportDetail
       sizeBytes: d.sizeBytes,
       note: d.note,
       createdAt: d.createdAt.toISOString(),
+      fileMissing: exists.get(d.fileKey) === false,
     })),
     costs,
     lines: r.lines.map((l) => ({
@@ -118,6 +121,9 @@ export async function loadImportDetail(db: Db, id: string): Promise<ImportDetail
             imageUrl: l.variant.item.imageUrl,
             stockQuantity: num(l.variant.stockQuantity),
             unitCostMdl: numOrNull(l.variant.avgCost) ?? numOrNull(l.variant.purchaseCost),
+            sellPrice: numOrNull(l.variant.sellPrice),
+            dealerPrice: numOrNull(l.variant.dealerPrice),
+            hasPriceTiers: l.variant.priceTiers != null,
           }
         : null,
       receiptId: l.receiptId,

@@ -134,6 +134,7 @@ import {
   buildStockMenuEntries,
   rowMenuState,
   stockCategoryName,
+  stockEntryLineId,
   stockMenuCategories,
   UV_DTF_STICKERS_SERVICE,
   type RowMenuState,
@@ -4386,7 +4387,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     const m: StockMethod = method && entry.methods.includes(method) ? method : entry.methods[0]!;
     if (m === "dtf_apparel") {
       const base: DtfDraft = row.productType === "dtf_apparel" && row.dtf ? row.dtf : emptyDtfDraft(dtfCatalog);
-      updateSlot(slotId, { productType: "dtf_apparel", dtf: withDtfGarment(base, dtfCatalog, "stock", entry.id) });
+      updateSlot(slotId, { productType: "dtf_apparel", dtf: withDtfGarment(base, dtfCatalog, "stock", stockEntryLineId(entry, m)) });
       return;
     }
     // Leave paper / large-format / DTF rows the way the product menu does, then pick the item.

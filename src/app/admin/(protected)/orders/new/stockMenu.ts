@@ -24,6 +24,16 @@ export const STOCK_METHODS: readonly StockMethod[] = ["uv_print", "sublimation_p
 /** One pickable stock item with every print method it can be printed with (first = default). */
 export interface StockMenuEntry extends StockPickerItem {
   methods: StockMethod[];
+  /**
+   * DTF garment id (`<stockItemId>:<colour>`) when a one-size garment was merged
+   * into its UV / sublimation entry (id = variant id); the DTF line uses this id.
+   */
+  dtfGarmentId?: string;
+}
+
+/** Id the row's print-method line stores for this entry and method. */
+export function stockEntryLineId(entry: StockMenuEntry, method: StockMethod): string {
+  return method === "dtf_apparel" ? (entry.dtfGarmentId ?? entry.id) : entry.id;
 }
 
 export interface StockMenuCategory {
@@ -91,7 +101,8 @@ function itemEntry(item: UvStockItemJson, method: StockMethod): StockMenuEntry {
 /**
  * Every stock item of the three print methods, in category order (sublimation,
  * UV, then DTF within the catalogs' own order). A variant printable with both
- * UV and sublimation appears once, with both methods.
+ * UV and sublimation appears once, with both methods; so does a one-size DTF
+ * garment whose variant is also a UV / sublimation item (a purse, a bag).
  */
 export function buildStockMenuEntries(catalogs: {
   uv: readonly UvStockItemJson[];
@@ -111,7 +122,15 @@ export function buildStockMenuEntries(catalogs: {
   };
   for (const item of catalogs.sublimation) add(itemEntry(item, "sublimation_print"));
   for (const item of catalogs.uv) add(itemEntry(item, "uv_print"));
-  for (const g of catalogs.dtf) add(garmentEntry(g));
+  for (const g of catalogs.dtf) {
+    const only = g.variants.length === 1 ? byId.get(g.variants[0]!.id) : undefined;
+    if (only && !only.dtfGarmentId) {
+      if (!only.methods.includes("dtf_apparel")) only.methods.push("dtf_apparel");
+      only.dtfGarmentId = g.id;
+      continue;
+    }
+    add(garmentEntry(g));
+  }
   // Keep one category together even when its items come from several catalogs (UV mugs in «Кружки»).
   const categoryRank = new Map<string, number>();
   order.forEach((e) => {
@@ -167,7 +186,7 @@ const DESIGNER_METHOD: Readonly<Record<string, StockMethod>> = {
 
 export function rowMenuState(a: RowMenuInput, entries: readonly StockMenuEntry[]): RowMenuState {
   const find = (id: string | null | undefined): StockMenuEntry | undefined =>
-    id ? entries.find((e) => e.id === id) : undefined;
+    id ? entries.find((e) => e.id === id || e.dtfGarmentId === id) : undefined;
   const stock = (id: string | null | undefined, method: StockMethod): RowMenuState => {
     const entry = find(id);
     return entry ? { kind: "stock", entry, method } : { kind: "other" };

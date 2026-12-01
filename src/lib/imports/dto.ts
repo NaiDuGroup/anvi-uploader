@@ -29,6 +29,8 @@ export interface ImportDocumentJson {
   sizeBytes: number | null;
   note: string | null;
   createdAt: string;
+  /** The file is gone from storage (old documents wiped by the former 7-day rule). */
+  fileMissing: boolean;
 }
 
 export interface ImportCostJson {
@@ -58,6 +60,11 @@ export interface ImportLineJson {
     imageUrl: string | null;
     stockQuantity: number;
     unitCostMdl: number | null;
+    /** Current retail / dealer price (MDL); null = not set. */
+    sellPrice: number | null;
+    dealerPrice: number | null;
+    /** Retail lives in run-size tiers (printed apparel): only the dealer price is suggested. */
+    hasPriceTiers: boolean;
   } | null;
   receiptId: string | null;
   postedUnitCostMdl: number | null;

@@ -63,6 +63,8 @@ export interface ImportsDictionary {
     missingTitle: string;
     readLines: string;
     tooLarge: string;
+    /** The file is gone from storage: re-upload it. */
+    fileMissing: string;
   };
   costs: {
     title: string;
@@ -96,8 +98,17 @@ export interface ImportsDictionary {
     purchaseUnit: string;
     landedUnit: string;
     landedTotal: string;
-    x2: string;
-    x25: string;
+    /** Current retail / dealer price column. */
+    priceNow: string;
+    /** Suggested price column (cost × retail / × dealer multiplier). */
+    priceSuggested: (retailX: string, dealerX: string) => string;
+    priceRetail: string;
+    priceDealer: string;
+    priceTiers: string;
+    priceSetOnPost: string;
+    priceLowHint: string;
+    updatePrice: string;
+    updateAllLow: (n: number) => string;
     link: string;
     change: string;
     unlink: string;

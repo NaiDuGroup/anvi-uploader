@@ -3,7 +3,7 @@ import type { DtfGarmentJson } from "@/lib/dtf/dtfDto";
 import { PEN, uuid } from "@/lib/uv/uvTestFixtures";
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import { stockPickerPrice } from "@/app/admin/_components/uv/StockItemPickerModal";
-import { buildStockMenuEntries, rowMenuState, stockMenuCategories } from "./stockMenu";
+import { buildStockMenuEntries, rowMenuState, stockEntryLineId, stockMenuCategories } from "./stockMenu";
 
 const names = (ru: string) => ({ ro: ru, ru, en: ru });
 
@@ -63,6 +63,31 @@ describe("stock menu", () => {
     const both = buildStockMenuEntries({ uv: [UV_MUG], sublimation: [UV_MUG], dtf: [] });
     expect(both).toHaveLength(1);
     expect(both[0]!.methods).toEqual(["sublimation_print", "uv_print"]);
+  });
+
+  it("merges a one-size DTF garment into its UV entry (a purse printable with DTF and UV)", () => {
+    const PURSE: UvStockItemJson = { ...UV_MUG, id: uuid(60), itemId: uuid(61), categoryCode: "misc", categoryNames: names("Разное") };
+    const purseGarment: DtfGarmentJson = {
+      ...TEE,
+      id: `${uuid(61)}:silver`,
+      stockItemId: uuid(61),
+      categoryCode: "misc",
+      variants: [{ id: uuid(60), size: "", sortOrder: 0, stockQuantity: 5, unitCostMdl: 20, priceTiers: [] }],
+    };
+    const merged = buildStockMenuEntries({ uv: [PURSE], sublimation: [], dtf: [purseGarment, TEE] });
+    expect(merged.map((e) => e.id)).toEqual([PURSE.id, TEE.id]);
+    const purse = merged[0]!;
+    expect(purse.methods).toEqual(["uv_print", "dtf_apparel"]);
+    expect(stockEntryLineId(purse, "uv_print")).toBe(PURSE.id);
+    expect(stockEntryLineId(purse, "dtf_apparel")).toBe(purseGarment.id);
+    expect(rowMenuState({ productType: "uv_print", uv: { source: "stock", variantId: PURSE.id } }, merged)).toMatchObject({
+      kind: "stock",
+      method: "uv_print",
+      entry: { id: PURSE.id },
+    });
+    expect(
+      rowMenuState({ productType: "dtf_apparel", dtf: { garmentSource: "stock", garmentProductId: purseGarment.id } }, merged),
+    ).toMatchObject({ kind: "stock", method: "dtf_apparel", entry: { id: PURSE.id } });
   });
 
   it("reads a row as a stock item, a client service or something else", () => {

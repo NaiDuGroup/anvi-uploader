@@ -27,6 +27,14 @@ import type {
   ImportProposalsJson,
 } from "@/lib/imports/dto";
 import { parsePrintMethods, PRINT_METHODS, PrintMethod } from "@/lib/stock/unified/printMethods";
+import {
+  averageCostAfterImport,
+  IMPORT_DEALER_MULTIPLIER,
+  IMPORT_RETAIL_MULTIPLIER,
+  priceBelowSuggested,
+  suggestSalePrices,
+  type SuggestedSalePrices,
+} from "@/lib/imports/salePrice";
 import { errorText, formatMdl, importFetch, importSwrFetcher } from "@/app/admin/_components/imports/importsApi";
 import { ImportStatusBadge, MissingDocumentsBadge } from "@/app/admin/_components/imports/ImportBadges";
 import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
@@ -412,10 +420,17 @@ function DocumentsCard({
             const supplierDoc: boolean = d.kind === "proforma" || d.kind === "invoice";
             return (
               <li key={d.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
-                <FileText className="h-4 w-4 shrink-0 text-gray-400" />
-                <a href={fileUrl} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-gray-900 hover:underline" title={d.fileName}>
-                  {d.fileName}
-                </a>
+                <FileText className={cn("h-4 w-4 shrink-0", d.fileMissing ? "text-red-400" : "text-gray-400")} />
+                {d.fileMissing ? (
+                  <span className="min-w-0 flex-1 truncate" title={d.fileName}>
+                    <span className="text-gray-500 line-through">{d.fileName}</span>
+                    <span className="ml-2 text-xs font-medium text-red-600">{ti.docs.fileMissing}</span>
+                  </span>
+                ) : (
+                  <a href={fileUrl} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-gray-900 hover:underline" title={d.fileName}>
+                    {d.fileName}
+                  </a>
+                )}
                 <select
                   aria-label={ti.docs.kind}
                   className={selectClass}
@@ -435,15 +450,17 @@ function DocumentsCard({
                     </option>
                   ))}
                 </select>
-                {supplierDoc && isPdf && !posted && (
+                {supplierDoc && isPdf && !posted && !d.fileMissing && (
                   <Button size="sm" variant="outline" disabled={busy === "read"} onClick={() => void onRead(d.id)}>
                     {busy === "read" && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
                     {ti.docs.readLines}
                   </Button>
                 )}
-                <a href={`${fileUrl}?download=1`} className="text-xs text-gray-500 hover:text-gray-800">
-                  {ti.docs.download}
-                </a>
+                {!d.fileMissing && (
+                  <a href={`${fileUrl}?download=1`} className="text-xs text-gray-500 hover:text-gray-800">
+                    {ti.docs.download}
+                  </a>
+                )}
                 <button
                   type="button"
                   aria-label={ti.docs.remove}
@@ -608,12 +625,41 @@ function LinesCard({ data, busy, act, readResult }: { data: ImportDetailJson; bu
     { qty: 0, amount: 0, landed: 0 },
   );
   const money = (n: number, d = 2) => formatMdl(n, locale, d);
+  const priceRows = useMemo(() => linePriceRows(data), [data]);
+  const lowRows: LinePriceRow[] = useMemo(() => {
+    // One update per variant (two lines of one item share it).
+    const seen = new Set<string>();
+    return [...priceRows.values()].filter((p) => p.low && p.variantId != null && !seen.has(p.variantId) && seen.add(p.variantId));
+  }, [priceRows]);
+
+  async function updatePrices(rows: LinePriceRow[]): Promise<void> {
+    // Only raise: a price already above the suggestion stays.
+    const raise = (current: number | null, suggested: number): number | undefined =>
+      current == null || current < suggested ? suggested : undefined;
+    const updates = rows
+      .map((p) => ({
+        variantId: p.variantId!,
+        sellPrice: p.hasPriceTiers ? undefined : raise(p.sellPrice, p.suggested.retail),
+        dealerPrice: raise(p.dealerPrice, p.suggested.dealer),
+      }))
+      .filter((u) => u.sellPrice !== undefined || u.dealerPrice !== undefined);
+    if (updates.length === 0) return;
+    await act("prices", () =>
+      importFetch<ImportDetailJson>(`/api/admin/imports/${data.id}/prices`, { method: "POST", body: JSON.stringify({ updates }) }),
+    );
+  }
 
   return (
     <section className={cn(card, "mt-4")}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-gray-900">{ti.lines.title}</h2>
         <div className="flex flex-wrap items-center gap-2">
+          {lowRows.length > 0 && (
+            <Button size="sm" variant="outline" title={ti.lines.priceLowHint} onClick={() => void updatePrices(lowRows)} disabled={busy != null}>
+              {busy === "prices" && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+              {ti.lines.updateAllLow(lowRows.length)}
+            </Button>
+          )}
           {notLinked > 0 && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">{ti.lines.notLinked(notLinked)}</span>}
           {notLinked > 0 && !posted && !modelsOpen && (
             <Button size="sm" onClick={() => setModelsOpen(true)} disabled={busy != null}>
@@ -658,16 +704,20 @@ function LinesCard({ data, busy, act, readResult }: { data: ImportDetailJson; bu
                 <th className="px-2 py-2 text-right">{ti.lines.purchaseUnit}</th>
                 <th className="px-2 py-2 text-right">{ti.lines.landedUnit}</th>
                 <th className="px-2 py-2 text-right">{ti.lines.landedTotal}</th>
-                <th className="px-2 py-2 text-right">{ti.lines.x2}</th>
-                <th className="px-2 py-2 text-right">{ti.lines.x25}</th>
+                <th className="px-2 py-2 text-right">{ti.lines.priceNow}</th>
+                <th className="px-2 py-2 text-right">
+                  {ti.lines.priceSuggested(IMPORT_RETAIL_MULTIPLIER.toLocaleString(locale), IMPORT_DEALER_MULTIPLIER.toLocaleString(locale))}
+                </th>
+                <th className="px-2 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {data.lines.map((l) => {
                 const c = costing.get(l.id);
                 const open = openLine?.id === l.id ? openLine.mode : null;
+                const p = priceRows.get(l.id);
                 return (
-                  <tr key={l.id} className={cn("align-top", l.skip && "bg-gray-50 text-gray-500")}>
+                  <tr key={l.id} className={cn("align-top", l.skip && "bg-gray-50 text-gray-500", p?.low && "bg-amber-50")}>
                     <td className="px-2 py-1.5">
                       <LinePhoto line={l} />
                     </td>
@@ -690,8 +740,50 @@ function LinesCard({ data, busy, act, readResult }: { data: ImportDetailJson; bu
                     <td className="px-2 py-1.5 text-right tabular-nums">{c ? money(c.purchaseUnitMdl) : "—"}</td>
                     <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-gray-900">{c ? money(c.landedUnitMdl) : "—"}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{c ? money(c.landedTotalMdl) : "—"}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-600">{c ? money(c.landedUnitMdl * 2) : "—"}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums text-gray-600">{c ? money(c.landedUnitMdl * 2.5) : "—"}</td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-gray-700">
+                      {l.variant && !l.skip ? (
+                        <>
+                          <div>
+                            <span className="text-gray-400">{ti.lines.priceRetail} </span>
+                            {l.variant.hasPriceTiers ? ti.lines.priceTiers : l.variant.sellPrice != null ? money(l.variant.sellPrice, 0) : "—"}
+                          </div>
+                          <div>
+                            <span className="text-gray-400">{ti.lines.priceDealer} </span>
+                            {l.variant.dealerPrice != null ? money(l.variant.dealerPrice, 0) : "—"}
+                          </div>
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-gray-600">
+                      {p?.suggested && !l.skip ? (
+                        <>
+                          <div className={cn(p.low && "font-semibold text-amber-800")}>
+                            {l.variant?.hasPriceTiers ? "—" : money(p.suggested.retail, 0)}
+                          </div>
+                          <div className={cn(p.low && "font-semibold text-amber-800")}>{money(p.suggested.dealer, 0)}</div>
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      {p?.low ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title={ti.lines.priceLowHint}
+                          disabled={busy != null}
+                          onClick={() => void updatePrices([p])}
+                        >
+                          {busy === "prices" && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
+                          {ti.lines.updatePrice}
+                        </Button>
+                      ) : p?.missing && !posted ? (
+                        <span className="text-[11px] text-gray-500">{ti.lines.priceSetOnPost}</span>
+                      ) : null}
+                    </td>
                   </tr>
                 );
               })}
@@ -706,7 +798,7 @@ function LinesCard({ data, busy, act, readResult }: { data: ImportDetailJson; bu
                 <td className="px-2 py-2 text-right tabular-nums">{money(totals.amount)}</td>
                 <td colSpan={3} />
                 <td className="px-2 py-2 text-right tabular-nums">{money(totals.landed)}</td>
-                <td colSpan={2} />
+                <td colSpan={3} />
               </tr>
             </tfoot>
           </table>
@@ -714,6 +806,56 @@ function LinesCard({ data, busy, act, readResult }: { data: ImportDetailJson; bu
       )}
     </section>
   );
+}
+
+interface LinePriceRow {
+  /** Null on a line not linked to a stock item (suggestion from its landed cost only). */
+  variantId: string | null;
+  hasPriceTiers: boolean;
+  sellPrice: number | null;
+  dealerPrice: number | null;
+  suggested: SuggestedSalePrices;
+  /** A set price is below the suggestion (row highlighted, «Обновить цену»). */
+  low: boolean;
+  /** No price yet: posting fills it in. */
+  missing: boolean;
+}
+
+/**
+ * Suggested sale prices per line from the variant's average cost after this
+ * import (projected before posting); lines without a variant: the landed cost.
+ */
+function linePriceRows(data: ImportDetailJson): Map<string, LinePriceRow> {
+  const posted: boolean = data.postedMode != null;
+  const landed = new Map(data.costing.lines.map((c) => [c.id, c.landedUnitMdl]));
+  const out = new Map<string, LinePriceRow>();
+  for (const l of data.lines) {
+    if (l.skip) continue;
+    const landedUnit: number | null = landed.get(l.id) ?? null;
+    const v = l.variant;
+    // A posted line already counts in the variant's average cost.
+    const cost: number | null = v
+      ? averageCostAfterImport({
+          posted: posted || l.receiptId != null,
+          stockQuantity: v.stockQuantity,
+          currentUnitCostMdl: v.unitCostMdl,
+          importQuantity: l.quantity,
+          importUnitCostMdl: landedUnit,
+        })
+      : landedUnit;
+    const suggested: SuggestedSalePrices | null = suggestSalePrices(cost);
+    if (!suggested) continue;
+    out.set(l.id, {
+      variantId: v?.id ?? null,
+      hasPriceTiers: v?.hasPriceTiers ?? false,
+      sellPrice: v?.sellPrice ?? null,
+      dealerPrice: v?.dealerPrice ?? null,
+      suggested,
+      low: v != null && priceBelowSuggested(v, suggested),
+      missing: v != null && (v.dealerPrice == null || (v.sellPrice == null && !v.hasPriceTiers)),
+    });
+  }
+  return out;
 }
 
 /** Stock item photo, else (or when it fails to load) the supplier photo. */

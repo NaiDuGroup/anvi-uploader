@@ -3,6 +3,7 @@ import { correctReceiptCost, receive, reverseReceipt, revalueAverageCost } from 
 import { computeImportCosting, weightedUnitCost } from "./landedCost";
 import { importLabel } from "./importQueries";
 import type { ImportPostingMode } from "./constants";
+import { suggestSalePrices } from "./salePrice";
 
 type Tx = Prisma.TransactionClient;
 
@@ -109,10 +110,45 @@ export async function postImport(
     }
   }
 
+  const landedByVariant = new Map<string, number>();
+  for (const line of s.lines) {
+    if (!line.skip && line.variantId) landedByVariant.set(line.variantId, byLine.get(line.id)!.landedUnitMdl);
+  }
+  await fillMissingSalePrices(tx, landedByVariant);
+
   await tx.importShipment.update({
     where: { id: s.id },
     data: { status: "posted", postedMode: params.mode, postedAt: new Date(), postedById: params.userId },
   });
+}
+
+/**
+ * Variants without a retail / dealer price get the suggested ones (cost × 4 /
+ * × 2.5, see `salePrice.ts`) from their average cost after posting — so a new
+ * item never shows «—» in the order picker. A price that is set is never
+ * changed here (the import page offers «Обновить цену» for that); run-size
+ * tiers count as a retail price.
+ */
+export async function fillMissingSalePrices(tx: Tx, landedByVariant: ReadonlyMap<string, number>): Promise<number> {
+  if (landedByVariant.size === 0) return 0;
+  const variants = await tx.stockVariant.findMany({
+    where: { id: { in: [...landedByVariant.keys()] }, OR: [{ sellPrice: null }, { dealerPrice: null }] },
+    select: { id: true, avgCost: true, purchaseCost: true, sellPrice: true, dealerPrice: true, priceTiers: true },
+  });
+  let filled = 0;
+  for (const v of variants) {
+    const cost: number | null =
+      v.avgCost != null ? num(v.avgCost) : v.purchaseCost != null ? num(v.purchaseCost) : (landedByVariant.get(v.id) ?? null);
+    const suggested = suggestSalePrices(cost);
+    if (!suggested) continue;
+    const data: { sellPrice?: number; dealerPrice?: number } = {};
+    if (v.sellPrice == null && v.priceTiers == null) data.sellPrice = suggested.retail;
+    if (v.dealerPrice == null) data.dealerPrice = suggested.dealer;
+    if (Object.keys(data).length === 0) continue;
+    await tx.stockVariant.update({ where: { id: v.id }, data });
+    filled++;
+  }
+  return filled;
 }
 
 /**

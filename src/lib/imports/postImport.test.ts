@@ -25,8 +25,15 @@ type Line = {
 
 function fakeTx(
   lines: Line[],
-  opts: { postedMode?: string | null; otherHistorical?: { quantity: number; postedUnitCostMdl: number }[]; receiptsFor?: string[] } = {},
+  opts: {
+    postedMode?: string | null;
+    otherHistorical?: { quantity: number; postedUnitCostMdl: number }[];
+    receiptsFor?: string[];
+    variants?: VariantRow[];
+  } = {},
 ) {
+  const variants: VariantRow[] = opts.variants ?? [];
+  const variantUpdates: Record<string, unknown>[] = [];
   const shipment = {
     id: "imp1",
     supplierName: "GOR FACTORY",
@@ -63,12 +70,29 @@ function fakeTx(
         ...(opts.otherHistorical ?? []),
       ]),
     },
+    stockVariant: {
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        variants.filter((v) => where.id.in.includes(v.id) && (v.sellPrice == null || v.dealerPrice == null)),
+      ),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        variantUpdates.push({ id: where.id, ...data });
+      }),
+    },
     stockReceipt: {
       count: vi.fn(async ({ where }: { where: { variantId: string } }) => ((opts.receiptsFor ?? []).includes(where.variantId) ? 1 : 0)),
     },
   } as unknown as Prisma.TransactionClient;
-  return { tx, shipment, updates };
+  return { tx, shipment, updates, variantUpdates };
 }
+
+type VariantRow = {
+  id: string;
+  avgCost: number | null;
+  purchaseCost: number | null;
+  sellPrice: number | null;
+  dealerPrice: number | null;
+  priceTiers: unknown;
+};
 
 const line = (over: Partial<Line>): Line => ({
   id: "l1",
@@ -120,6 +144,28 @@ describe("postImport — normal", () => {
       "import_mode_locked",
     );
     expect(await code(postImport(fakeTx([]).tx, { importId: "imp1", mode: "normal", userId: null, costsIncludeVat: true }))).toBe("import_no_lines");
+  });
+});
+
+describe("postImport — sale prices", () => {
+  it("fills only missing prices (cost × 4 / × 2.5, whole lei up), never overwrites a set price", async () => {
+    const lines = [line({}), line({ id: "l2", variantId: "v2" }), line({ id: "l3", variantId: "v3" }), line({ id: "l4", variantId: "v4" })];
+    const { tx, variantUpdates } = fakeTx(lines, {
+      variants: [
+        { id: "v1", avgCost: 8.33, purchaseCost: null, sellPrice: null, dealerPrice: null, priceTiers: null },
+        { id: "v2", avgCost: 10, purchaseCost: null, sellPrice: 99, dealerPrice: null, priceTiers: null },
+        { id: "v3", avgCost: 10, purchaseCost: null, sellPrice: 50, dealerPrice: 30, priceTiers: null },
+        // Printed apparel: retail lives in the tiers.
+        { id: "v4", avgCost: null, purchaseCost: null, sellPrice: null, dealerPrice: null, priceTiers: [{ minQty: 1, priceMdl: 100 }] },
+      ],
+    });
+    await postImport(tx, { importId: "imp1", mode: "normal", userId: "u1", costsIncludeVat: true });
+    expect(variantUpdates).toEqual([
+      { id: "v1", sellPrice: 34, dealerPrice: 21 },
+      { id: "v2", dealerPrice: 25 },
+      // No average cost yet: the landed unit cost of the line (1500 MDL / 40 pcs = 37.5).
+      { id: "v4", dealerPrice: 94 },
+    ]);
   });
 });
 
