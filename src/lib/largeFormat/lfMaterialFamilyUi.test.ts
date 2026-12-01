@@ -115,9 +115,22 @@ describe("resolveFamilyPreviewMaterial", () => {
 });
 
 describe("usesFamilyBilling", () => {
-  it("is true only for ORACAL MATT", () => {
+  it("is true only for ORACAL MATT and ORACAL GLOSS", () => {
     expect(usesFamilyBilling("ORACAL MATT")).toBe(true);
+    expect(usesFamilyBilling("ORACAL GLOSS")).toBe(true);
     expect(usesFamilyBilling("BANNER MATT")).toBe(false);
+  });
+
+  it("groups ORACAL GLOSS 1.05*50m with 1.27*50m into one family option", () => {
+    const g105 = { id: "g105", name: "ORACAL GLOSS 1.05*50m", rollWidthMeters: "1.05", printableWidthMeters: "1.01", sortOrder: 0 };
+    const g127 = { id: "g127", name: "ORACAL GLOSS 1.27*50m", rollWidthMeters: "1.27", printableWidthMeters: "1.22", sortOrder: 0 };
+    const out = groupMaterialsForUi([g127, g105]);
+    expect(out).toHaveLength(1);
+    expect(out[0].type).toBe("family");
+    if (out[0].type === "family") {
+      expect(out[0].familyKey).toBe("ORACAL GLOSS");
+      expect(out[0].members.map((m) => m.id)).toEqual(["g105", "g127"]);
+    }
   });
 });
 

@@ -45,7 +45,7 @@ export interface MaterialForFamilyGrouping {
  * Material families that use min-sufficient billing: client selects the family,
  * not the specific roll. Extend this list as more families adopt the policy.
  */
-const FAMILY_BILLING_FAMILIES = new Set(["ORACAL MATT"]);
+const FAMILY_BILLING_FAMILIES = new Set(["ORACAL MATT", "ORACAL GLOSS"]);
 
 /**
  * Checks if a family key should use family-based billing (single UI option).
