@@ -107,6 +107,7 @@ describe("line data", () => {
     expect(out.estimatedProfit).toBe(100 + q.feeMdl - 30);
     expect(out.contourCut).toMatchObject({ shape: "rounded", radiusMm: 3, frames: 1, feeMdl: q.feeMdl });
     expect(lfContourCutSummaryRu(out.contourCut)).toBe("резка по контуру (скругл. R3 мм, 1 рамка)");
+    expect(lfContourCutSummaryRu({ ...out.contourCut!, radiusMm: 3.83 })).toBe("резка по контуру (скругл. R3,83 мм, 1 рамка)");
     expect(storedLfContourCutInput(out.contourCut)).toEqual(rounded);
     // Extras logic untouched for a cut line without extras.
     expect(applyLfLineExtras(out, null)).toEqual({ ok: true, data: out });

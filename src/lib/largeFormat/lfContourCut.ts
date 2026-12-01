@@ -233,7 +233,7 @@ export function lfContourCutSummaryRu(cut: LfContourCutData | null | undefined):
 }
 
 function formatMm(n: number): string {
-  return String(Math.round(n * 10) / 10).replace(".", ",");
+  return String(Math.round(n * 100) / 100).replace(".", ",");
 }
 
 export function framesWordRu(n: number): string {
