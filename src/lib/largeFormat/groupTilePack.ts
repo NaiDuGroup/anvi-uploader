@@ -47,6 +47,12 @@ export interface GroupTilePackTile {
   heightCm: number;
   /** Whether the packer may swap width ↔ height. */
   allowRotate: boolean;
+  /**
+   * Tiles that must lie on the roll in a fixed order (cut frames 1…N): the
+   * tiles sharing `key` end up in `index` order top to bottom (left to right
+   * within one row), see {@link orderSequenceTiles}.
+   */
+  sequence?: { key: string; index: number };
 }
 
 export interface GroupTilePackPlacement {
@@ -253,6 +259,8 @@ function bestPlacementFor(
   gapCm: number,
   printableWidthCm: number,
   policy: OrientationPolicy,
+  /** Ordered tiles: never before this slot (top, then left) of the previous one. */
+  notBefore?: { x: number; y: number },
 ): PlacementChoice | null {
   const cands = filterCandidatesByPolicy(
     orientationCandidates(tile, gapCm, printableWidthCm),
@@ -266,6 +274,9 @@ function bestPlacementFor(
       const x = anchor.xStart;
       if (x + cand.iw > printableWidthCm + EPS) continue;
       const y = rangeMaxHeight(skyline, x, x + cand.iw);
+      if (notBefore && (y < notBefore.y - EPS || (Math.abs(y - notBefore.y) <= EPS && x < notBefore.x + EPS))) {
+        continue;
+      }
       const waste = rangeWaste(skyline, x, x + cand.iw, y);
       const finalY = y + cand.ih;
 
@@ -292,6 +303,8 @@ function packOnce(
   printableWidthCm: number,
   gapCm: number,
   policy: OrientationPolicy,
+  /** Place tiles with a `sequence` in their order (each after the previous one). */
+  keepSequence = false,
 ): GroupTilePackResult {
   const skyline: SkylineNode[] = [
     { xStart: 0, xEnd: printableWidthCm, height: 0 },
@@ -300,8 +313,12 @@ function packOnce(
   const unplacedTileIds: string[] = [];
   let totalAlongCm = 0;
 
+  const lastBySequence = new Map<string, { x: number; y: number }>();
   for (const tile of tiles) {
-    const best = bestPlacementFor(tile, skyline, gapCm, printableWidthCm, policy);
+    const seqKey = keepSequence ? tile.sequence?.key : undefined;
+    const notBefore = seqKey !== undefined ? lastBySequence.get(seqKey) : undefined;
+    const best = bestPlacementFor(tile, skyline, gapCm, printableWidthCm, policy, notBefore);
+    if (seqKey !== undefined && best) lastBySequence.set(seqKey, { x: best.x, y: best.y });
     if (!best) {
       unplacedTileIds.push(tile.id);
       continue;
@@ -658,7 +675,109 @@ export function packGroupTiles(
     best = homogeneous;
   }
 
-  return best!;
+  if (!tiles.some((t) => t.sequence)) return best!;
+
+  // Ordered tiles (cut frames): same-size slots swap tiles for free, which
+  // fixes the order without touching the layout. When a differently sized
+  // tile (the short last frame) still lands out of order, pack the sequence
+  // first, each tile after the previous one, and the other tiles after it.
+  const ordered = orderSequenceTiles(best!, tiles);
+  if (ordered.inOrder) return ordered.result;
+
+  const seqFirst = (a: GroupTilePackTile, b: GroupTilePackTile): number => {
+    if (a.sequence && b.sequence) {
+      if (a.sequence.key !== b.sequence.key) return a.sequence.key.localeCompare(b.sequence.key);
+      return a.sequence.index - b.sequence.index;
+    }
+    if (a.sequence) return -1;
+    if (b.sequence) return 1;
+    return 0;
+  };
+  let bestOrdered: GroupTilePackResult | null = null;
+  for (const strat of SORT_STRATEGIES) {
+    const sorted = [...tiles].sort((a, b) => {
+      const seq = seqFirst(a, b);
+      if (seq !== 0 || a.sequence) return seq;
+      const diff = strat.key(b) - strat.key(a);
+      if (Math.abs(diff) > EPS) return diff;
+      return a.id.localeCompare(b.id);
+    });
+    for (const policy of ORIENTATION_POLICIES) {
+      const r = orderSequenceTiles(packOnce(sorted, printableWidthCm, gapCm, policy, true), tiles);
+      if (r.inOrder && (bestOrdered == null || isStrictlyBetter(r.result, bestOrdered))) {
+        bestOrdered = r.result;
+      }
+    }
+  }
+  return bestOrdered ?? ordered.result;
+}
+
+function sameCm(a: number, b: number): boolean {
+  return Math.abs(a - b) < EPS;
+}
+
+/**
+ * Re-assign the ordered tiles (`sequence`) of a packed layout to its slots so
+ * that, per sequence key, tile N+1 never lies before tile N (slots read top to
+ * bottom, then left to right). Only slots of the same size swap, so the
+ * layout and its length stay as they are. `inOrder` is false when a tile of
+ * another size still sits out of order.
+ */
+export function orderSequenceTiles(
+  result: GroupTilePackResult,
+  tiles: readonly GroupTilePackTile[],
+): { result: GroupTilePackResult; inOrder: boolean } {
+  const byId = new Map(tiles.map((t) => [t.id, t]));
+  const keys = new Set<string>();
+  for (const t of tiles) if (t.sequence) keys.add(t.sequence.key);
+  if (keys.size === 0) return { result, inOrder: true };
+
+  const placements = [...result.placements];
+  let inOrder = true;
+  for (const key of keys) {
+    const slotIdx = placements
+      .map((p, i) => ({ p, i }))
+      .filter(({ p }) => byId.get(p.tileId)?.sequence?.key === key)
+      .sort((a, b) => (sameCm(a.p.yCm, b.p.yCm) ? a.p.xCm - b.p.xCm : a.p.yCm - b.p.yCm))
+      .map(({ i }) => i);
+    const seqTiles = slotIdx
+      .map((i) => byId.get(placements[i]!.tileId)!)
+      .sort((a, b) => a.sequence!.index - b.sequence!.index);
+    const slots = slotIdx.map((i) => placements[i]!);
+    const used = new Set<number>();
+    const assigned: Array<{ tile: GroupTilePackTile; slot: number }> = [];
+    for (const tile of seqTiles) {
+      // Earliest free slot this tile fits exactly (as is, or turned when allowed).
+      let pick = -1;
+      for (let s = 0; s < slots.length; s++) {
+        if (used.has(s)) continue;
+        const slot = slots[s]!;
+        const natural = sameCm(slot.widthCm, tile.widthCm) && sameCm(slot.heightCm, tile.heightCm);
+        const turned = tile.allowRotate && sameCm(slot.widthCm, tile.heightCm) && sameCm(slot.heightCm, tile.widthCm);
+        if (natural || turned) {
+          pick = s;
+          break;
+        }
+      }
+      if (pick < 0) return { result, inOrder: false };
+      used.add(pick);
+      assigned.push({ tile, slot: pick });
+    }
+    let lastSlot = -1;
+    for (const { tile, slot: s } of assigned) {
+      if (s < lastSlot) inOrder = false;
+      lastSlot = s;
+      const slot = slots[s]!;
+      const natural = sameCm(slot.widthCm, tile.widthCm) && sameCm(slot.heightCm, tile.heightCm);
+      placements[slotIdx[s]!] = {
+        ...slot,
+        tileId: tile.id,
+        label: tile.label,
+        rotated: natural ? slot.rotated && tile.allowRotate && sameCm(tile.widthCm, tile.heightCm) : true,
+      };
+    }
+  }
+  return { result: { ...result, placements }, inOrder };
 }
 
 /** Default gap between tiles on the roll (cm). */

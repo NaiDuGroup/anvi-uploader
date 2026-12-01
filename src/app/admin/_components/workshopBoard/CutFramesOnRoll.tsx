@@ -114,6 +114,8 @@ export function useCutFrameTiles(
             widthCm: current.frameWidthMm / 10,
             heightCm: f.lengthMm / 10,
             allowRotate: true,
+            // Frames lie on the roll in their number order (1…N).
+            sequence: { key: CUT_FRAME_TILE_PREFIX, index: f.index },
             colorIdx: orderColorMap.get(f.orderNumber) ?? 0,
             borderCm: 0,
             galleryWrapCm: 0,

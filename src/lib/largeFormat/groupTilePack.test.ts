@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   packGroupTiles,
+  orderSequenceTiles,
   type GroupTilePackTile,
   GROUP_TILE_PACK_DEFAULT_GAP_CM,
 } from "./groupTilePack";
@@ -226,3 +227,94 @@ describe("packGroupTiles — piece as wide as the printable width", () => {
   });
 });
 
+
+describe("packGroupTiles — cut frames keep their number order", () => {
+  const frame = (i: number, lengthCm: number, seq = true): GroupTilePackTile => ({
+    id: `cutframe::${i}`,
+    label: `${i}`,
+    widthCm: 37,
+    heightCm: lengthCm,
+    allowRotate: true,
+    ...(seq ? { sequence: { key: "cutframe::", index: i } } : {}),
+  });
+  const readOrder = (r: ReturnType<typeof packGroupTiles>): string[] =>
+    r.placements
+      .filter((p) => p.tileId.startsWith("cutframe::"))
+      .sort((a, b) => (Math.abs(a.yCm - b.yCm) < 1e-6 ? a.xCm - b.xCm : a.yCm - b.yCm))
+      .map((p) => p.tileId.slice("cutframe::".length));
+  // Order 10898: 13 × 370×1000 + 1 × 370×390 on GLOSS 1.05 (printable 101 cm).
+  const order10898 = (seq: boolean) =>
+    Array.from({ length: 14 }, (_, i) => frame(i + 1, i === 13 ? 39 : 100, seq));
+  const all14 = Array.from({ length: 14 }, (_, i) => `${i + 1}`);
+
+  it("10898: frames 1…14 top to bottom, same roll length as before", () => {
+    const before = packGroupTiles(order10898(false), 101, 1);
+    const after = packGroupTiles(order10898(true), 101, 1);
+    expect(readOrder(after)).toEqual(all14);
+    expect(after.totalAlongCm).toBeCloseTo(before.totalAlongCm, 6);
+  });
+
+  it("10898 with posters on the same roll: frames still in order", () => {
+    const posters: GroupTilePackTile[] = [
+      { id: "p::1", label: "p1", widthCm: 50, heightCm: 70, allowRotate: true },
+      { id: "p::2", label: "p2", widthCm: 30, heightCm: 40, allowRotate: true },
+      { id: "p::3", label: "p3", widthCm: 60, heightCm: 20, allowRotate: true },
+    ];
+    const before = packGroupTiles([...posters, ...order10898(false)], 101, 1);
+    const after = packGroupTiles([...posters, ...order10898(true)], 101, 1);
+    expect(readOrder(after)).toEqual(all14);
+    expect(after.totalAlongCm).toBeLessThanOrEqual(before.totalAlongCm * 1.02 + 1e-6);
+    expect(after.unplacedTileIds).toEqual([]);
+  });
+
+  it("a short last frame that the packer would tuck in early goes last", () => {
+    // 40 cm wide frames stand two per row on a 100 cm roll (too long to
+    // turn); the short frame 4 fits turned in the 18 cm hole of the first row.
+    const f = (i: number, len: number, seq: boolean): GroupTilePackTile => ({ ...frame(i, len, seq), widthCm: 40 });
+    const plain = packGroupTiles([f(1, 101, false), f(2, 101, false), f(3, 101, false), f(4, 15, false)], 100, 1);
+    expect(readOrder(plain)).not.toEqual(["1", "2", "3", "4"]);
+
+    const r = packGroupTiles([f(1, 101, true), f(2, 101, true), f(3, 101, true), f(4, 15, true)], 100, 1);
+    expect(readOrder(r)).toEqual(["1", "2", "3", "4"]);
+    expect(r.unplacedTileIds).toEqual([]);
+    expect(r.totalAlongCm).toBeLessThanOrEqual(plain.totalAlongCm * 1.02 + 1e-6);
+  });
+
+  it("orderSequenceTiles swaps same-size slots, turning each tile as its slot lies", () => {
+    const tiles = [frame(1, 100), frame(2, 100), frame(3, 100)];
+    const packed = {
+      placements: [
+        { tileId: "cutframe::2", label: "2", xCm: 0.5, yCm: 0.5, widthCm: 100, heightCm: 37, rotated: true },
+        { tileId: "cutframe::3", label: "3", xCm: 0.5, yCm: 38.5, widthCm: 37, heightCm: 100, rotated: false },
+        { tileId: "cutframe::1", label: "1", xCm: 38.5, yCm: 38.5, widthCm: 37, heightCm: 100, rotated: false },
+      ],
+      totalAlongCm: 139,
+      printableWidthCm: 101,
+      gapCm: 1,
+      unplacedTileIds: [],
+    };
+    const { result, inOrder } = orderSequenceTiles(packed, tiles);
+    expect(result.placements.map((p) => p.tileId)).toEqual(["cutframe::1", "cutframe::2", "cutframe::3"]);
+    expect(result.placements.map((p) => p.label)).toEqual(["1", "2", "3"]);
+    expect(result.placements.map((p) => p.rotated)).toEqual([true, false, false]);
+    expect(result.totalAlongCm).toBe(139);
+    expect(inOrder).toBe(true);
+  });
+
+  it("orderSequenceTiles never turns a pinned frame; reports the order it cannot fix", () => {
+    const tiles = [{ ...frame(1, 100), allowRotate: false }, frame(2, 100)];
+    const packed = {
+      placements: [
+        { tileId: "cutframe::2", label: "2", xCm: 0.5, yCm: 0.5, widthCm: 100, heightCm: 37, rotated: true },
+        { tileId: "cutframe::1", label: "1", xCm: 0.5, yCm: 38.5, widthCm: 37, heightCm: 100, rotated: false },
+      ],
+      totalAlongCm: 139,
+      printableWidthCm: 101,
+      gapCm: 1,
+      unplacedTileIds: [],
+    };
+    const { result, inOrder } = orderSequenceTiles(packed, tiles);
+    expect(result.placements.map((p) => p.tileId)).toEqual(["cutframe::2", "cutframe::1"]);
+    expect(inOrder).toBe(false);
+  });
+});
