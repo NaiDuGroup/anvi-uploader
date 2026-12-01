@@ -18,12 +18,12 @@ const prod = parseProductionCostsJson({});
 const rounded = { enabled: true as const, shape: "rounded" as const, radiusMm: 3, outline: false };
 
 describe("contour cut settings", () => {
-  it("defaults: retail 20 min / 50 per frame / 1.5 per m; dealer 13 / 35 / 1; frame 1000 mm", () => {
+  it("defaults: retail 20 per frame / 1.5 per m / min 50; dealer 13 / 1 / min 35; frame 1000 mm", () => {
     expect(prod.lfContourCutFrameLengthMm).toBe(1000);
-    expect(lfContourCutFeeRates(prod, "retail")).toEqual({ minMdl: 20, perFrameMdl: 50, perMeterMdl: 1.5 });
-    expect(lfContourCutFeeRates(prod, "dealer")).toEqual({ minMdl: 13, perFrameMdl: 35, perMeterMdl: 1 });
+    expect(lfContourCutFeeRates(prod, "retail")).toEqual({ minMdl: 50, perFrameMdl: 20, perMeterMdl: 1.5 });
+    expect(lfContourCutFeeRates(prod, "dealer")).toEqual({ minMdl: 35, perFrameMdl: 13, perMeterMdl: 1 });
     // Missing keys on a hand-built config fall back to the defaults too.
-    expect(lfContourCutFeeRates({}, "dealer").perFrameMdl).toBe(35);
+    expect(lfContourCutFeeRates({}, "dealer").perFrameMdl).toBe(13);
   });
 
   it("stored values win, 0 included", () => {
@@ -35,8 +35,8 @@ describe("contour cut settings", () => {
 
 describe("fee", () => {
   it("max(min, frames × perFrame + metres × perMetre)", () => {
-    expect(lfContourCutFeeMdl(0, 2, { minMdl: 20, perFrameMdl: 50, perMeterMdl: 1.5 })).toBe(20);
-    expect(lfContourCutFeeMdl(7, 134.4, { minMdl: 20, perFrameMdl: 50, perMeterMdl: 1.5 })).toBe(552);
+    expect(lfContourCutFeeMdl(0, 2, { minMdl: 50, perFrameMdl: 20, perMeterMdl: 1.5 })).toBe(50);
+    expect(lfContourCutFeeMdl(7, 134.4, { minMdl: 50, perFrameMdl: 20, perMeterMdl: 1.5 })).toBe(342);
   });
 
   it("perimeter: rect inset 0.3, rounded R3 → arc radius 2.7", () => {
@@ -52,17 +52,31 @@ describe("fee", () => {
     expect(q.linearMeters).toBeCloseTo(2.59, 6);
     const perPiece = lfContourCutPiecePerimeterMm(100, 35, rounded);
     expect(q.contourMeters).toBeCloseTo((perPiece * 500) / 1000, 3);
-    expect(q.feeMdl).toBe(Math.round(7 * 50 + q.contourMeters * 1.5));
+    expect(q.feeMdl).toBe(Math.round(7 * 20 + q.contourMeters * 1.5));
     const d = quoteLfContourCut({ printWidthCm: 10, printHeightCm: 3.5, quantity: 500, customerType: "dealer", input: rounded, prod })!;
-    expect(d.feeMdl).toBe(Math.round(7 * 35 + d.contourMeters * 1));
+    expect(d.feeMdl).toBe(Math.round(7 * 13 + d.contourMeters * 1));
+  });
+
+  it("500 stickers 100×35 rounded R3.83 inset 0.3: 7 frames, ~131 m of cut, retail ≈ 140 + 196 lei", () => {
+    const cut = { enabled: true as const, shape: "rounded" as const, radiusMm: 3.83, insetMm: 0.3, outline: false };
+    const q = quoteLfContourCut({ printWidthCm: 10, printHeightCm: 3.5, quantity: 500, customerType: "retail", input: cut, prod })!;
+    expect(q.frames).toBe(7);
+    // Per piece: 2 × (99.4 + 34.4) − 8 × 3.53 + 2π × 3.53 ≈ 261.5 mm.
+    expect(q.contourMeters).toBeGreaterThan(128);
+    expect(q.contourMeters).toBeLessThan(137);
+    expect(q.feeMdl).toBe(Math.round(7 * 20 + q.contourMeters * 1.5));
+    expect(q.feeMdl).toBeGreaterThan(330);
+    expect(q.feeMdl).toBeLessThan(350);
+    const d = quoteLfContourCut({ printWidthCm: 10, printHeightCm: 3.5, quantity: 500, customerType: "dealer", input: cut, prod })!;
+    expect(d.feeMdl).toBe(Math.round(7 * 13 + d.contourMeters * 1));
   });
 
   it("minimum applies when perFrame / perMetre are small", () => {
     const p = parseProductionCostsJson({ lfContourCutRetailPerFrameMdl: 1, lfContourCutDealerPerFrameMdl: 1 });
     const q = quoteLfContourCut({ printWidthCm: 5, printHeightCm: 5, quantity: 1, customerType: "retail", input: rounded, prod: p })!;
-    expect(q.feeMdl).toBe(20);
+    expect(q.feeMdl).toBe(50);
     const d = quoteLfContourCut({ printWidthCm: 5, printHeightCm: 5, quantity: 1, customerType: "dealer", input: rounded, prod: p })!;
-    expect(d.feeMdl).toBe(13);
+    expect(d.feeMdl).toBe(35);
   });
 
   it("piece larger than the frame → null", () => {

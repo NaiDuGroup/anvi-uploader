@@ -79,7 +79,7 @@ export function storedLfContourCutInput(stored: LfContourCutData | null | undefi
 
 /** Only ORACAL MATT / ORACAL GLOSS rolls are cut on the Purcell. */
 export function isLfContourCutFamily(materialNameOrFamily: string): boolean {
-  const key = lfMaterialFamilyKey(materialNameOrFamily);
+  const key = lfMaterialFamilyKey(materialNameOrFamily).toUpperCase();
   return (LF_CONTOUR_CUT_FAMILIES as readonly string[]).includes(key);
 }
 

@@ -245,12 +245,8 @@ export function buildAdminOrderUpdateLineInputs(
       lfFinishing: pl.lfFinishing !== undefined ? pl.lfFinishing : (prevLf?.finishing?.input ?? null),
       lfKit: pl.lfKit !== undefined ? pl.lfKit : (prevLf?.kit?.id ?? null),
       // «Резка по контуру»: the payload's option when sent (`null` clears), else the stored one.
-      ...{
-        contourCut:
-          (pl as { contourCut?: unknown }).contourCut !== undefined
-            ? lineLfContourCut(pl)
-            : storedLfContourCutInput(prevLf?.contourCut),
-      },
+      contourCut: pl.contourCut !== undefined ? lineLfContourCut(pl) : storedLfContourCutInput(prevLf?.contourCut),
+      lfFileBatch: pl.lfFileBatch,
       dtf:
         pl.productType === "dtf_apparel"
           ? (pl.dtf ?? dtfInputFromLineData(parseDtfLineData(dbLine?.dtfLineData)))

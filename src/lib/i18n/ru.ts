@@ -571,6 +571,43 @@ export const ru: TranslationDictionary = {
       lfPackPreviewTitle: "Раскладка на рулоне (схема)",
       lfPackDoesNotFit:
         "Размер не помещается в полезную ширину материала (попробуйте другую ориентацию или рулон).",
+      lfBulk: {
+        pickButton: "Пакет файлов (широкоформат)",
+        pickBusy: "Распаковка…",
+        pickTitle: "Много файлов на одной позиции широкоформатной печати: каждый файл — 1 шт.",
+        pickHint: "PNG, JPG, PDF или .zip — одна позиция, каждый файл 1 шт.",
+        lfOnly: "«Пакет файлов» — только для широкоформатной печати",
+        quantityTitle: "Пакет файлов: количество = число файлов",
+        eachFileNote: "Каждый файл — 1 шт., один размер на всю позицию.",
+        missing: (count) => `Нет в хранилище: ${count} — загрузите пакет заново.`,
+        progress: (done, total) => `Загружено ${done} / ${total}`,
+        rowLabel: (count) => {
+          const n10 = count % 10;
+          const n100 = count % 100;
+          const word =
+            n10 === 1 && n100 !== 11 ? "файл" : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? "файла" : "файлов";
+          return `Пакет: ${count} ${word}`;
+        },
+        errorSevenZip: "Архив .7z не поддерживается — загрузите .zip или выберите файлы",
+        errorBadZip: "Не удалось распаковать архив .zip",
+        errorEmpty: "В выбранном нет файлов PNG, JPG или PDF",
+        errorTooMany: (max) => `Слишком много файлов: не больше ${max} в одной позиции`,
+      },
+      lfContourCut: {
+        checkbox: "Резка по контуру",
+        shapeRect: "Прямоугольник",
+        shapeRounded: "Скруглённый",
+        shapeTraced: "По контуру картинки",
+        radiusSuffix: "(радиус мм)",
+        radiusAria: "Радиус скругления, мм",
+        inset: "Отступ",
+        insetAria: "Отступ линии реза внутрь, мм",
+        mm: "мм",
+        outline: "Чёрная обводка",
+        hint: "Раскладка в кадры 37 см для резки, файлы печати и реза скачиваются на доске цеха",
+        summary: (shape, outline) => `Резка по контуру: ${shape}${outline ? " · чёрная обводка" : ""}`,
+        roundedShort: (radiusMm) => `скруглённый R${radiusMm} мм`,
+      },
       lfPackQuantityTooLarge: (max) =>
         `Слишком много копий для расчёта раскладки (максимум ${max}).`,
       lfLinearMetersCalc: (meters) => `Погонные метры (расчёт): ${meters.toFixed(3)} м`,

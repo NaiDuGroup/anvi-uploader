@@ -67,11 +67,12 @@ export const productionCostsConfigSchema = z.object({
 /** Defaults of the contour-cut settings (used when the stored JSON has none). */
 export const LF_CONTOUR_CUT_SETTING_DEFAULTS = {
   lfContourCutFrameLengthMm: 1000,
-  lfContourCutRetailMinMdl: 20,
-  lfContourCutRetailPerFrameMdl: 50,
+  // fee = max(min, frames × perFrame + contour metres × perMetre), lei incl. VAT.
+  lfContourCutRetailMinMdl: 50,
+  lfContourCutRetailPerFrameMdl: 20,
   lfContourCutRetailPerMeterMdl: 1.5,
-  lfContourCutDealerMinMdl: 13,
-  lfContourCutDealerPerFrameMdl: 35,
+  lfContourCutDealerMinMdl: 35,
+  lfContourCutDealerPerFrameMdl: 13,
   lfContourCutDealerPerMeterMdl: 1,
 } as const;
 

@@ -635,6 +635,40 @@ export interface TranslationDictionary {
       lfEffectivePrintableWidthCm: (cm: number) => string;
       lfPackPreviewTitle: string;
       lfPackDoesNotFit: string;
+      /** «Пакет файлов» (large format): many artworks on one line, one print each. */
+      lfBulk: {
+        pickButton: string;
+        pickBusy: string;
+        pickTitle: string;
+        pickHint: string;
+        lfOnly: string;
+        quantityTitle: string;
+        eachFileNote: string;
+        missing: (count: number) => string;
+        progress: (done: number, total: number) => string;
+        rowLabel: (count: number) => string;
+        errorSevenZip: string;
+        errorBadZip: string;
+        errorEmpty: string;
+        errorTooMany: (max: number) => string;
+      };
+      /** «Резка по контуру» of a large-format row (ORACAL MATT / GLOSS). */
+      lfContourCut: {
+        checkbox: string;
+        shapeRect: string;
+        shapeRounded: string;
+        shapeTraced: string;
+        radiusSuffix: string;
+        radiusAria: string;
+        inset: string;
+        insetAria: string;
+        mm: string;
+        outline: string;
+        hint: string;
+        /** Row / confirm label: «Резка по контуру: скруглённый R3 мм · чёрная обводка». */
+        summary: (shape: string, outline: boolean) => string;
+        roundedShort: (radiusMm: number) => string;
+      };
       lfPackQuantityTooLarge: (max: number) => string;
       lfLinearMetersCalc: (meters: number) => string;
       /** LF compact breakdown: useful printed area (layout × qty). */

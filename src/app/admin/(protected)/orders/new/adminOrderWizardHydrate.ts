@@ -7,6 +7,7 @@ import { dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
 import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
+import { naturalCompare } from "./lfBulkFiles";
 
 /**
  * Zones whose files ride on one wizard row when a stored line comes back
@@ -37,14 +38,21 @@ export function wizardLineZoneIds(line: {
  *   (`zoneFiles`) instead of each becoming an item of its own. The row file is
  *   the one tagged to the first zone (else the first file). Extra files of a
  *   zone that already has one — or untagged files once every zone has a file —
- *   stay separate rows.
+ *   stay separate rows;
+ * - a large-format «Пакет файлов» line (several files, one print each — new
+ *   orders never store a multi-file large-format line otherwise): one row
+ *   holding every file (`lfBatchFiles`, natural name order).
  */
 export function wizardRowFilesForLine<
-  T extends { id: string; paperType: string | null },
+  T extends { id: string; paperType: string | null; fileName?: string },
 >(
   productType: string,
   files: readonly T[],
-  opts: { zoneIds?: readonly string[] } = {},
+  opts: {
+    zoneIds?: readonly string[];
+    /** Large format: the line is a «Пакет файлов» (all files one row); see {@link isLfFileBatchLine}. */
+    lfFileBatch?: boolean;
+  } = {},
 ): {
   rowFiles: T[];
   businessCardBack: T | null;
@@ -52,12 +60,18 @@ export function wizardRowFilesForLine<
   zoneFiles?: { zoneId: string; file: T }[];
   /** DTF / UV: zone the row's own file prints in. */
   rowZoneId?: string | null;
+  /** Large-format «Пакет файлов»: every file of the line (the row file is the first). */
+  lfBatchFiles?: T[];
 } {
   const zoneIds: readonly string[] = opts.zoneIds ?? [];
   const zoneIdOf =
     productType === "dtf_apparel" ? dtfZoneIdFromPaperType : productType === "uv_print" ? uvZoneIdFromPaperType : null;
   if (zoneIdOf && zoneIds.length > 0 && files.length > 0) {
     return zoneRowFiles(files, zoneIds, zoneIdOf);
+  }
+  if (productType === "large_format_print" && opts.lfFileBatch && files.length > 1) {
+    const sorted = [...files].sort((a, b) => naturalCompare(a.fileName ?? "", b.fileName ?? ""));
+    return { rowFiles: [sorted[0]!], businessCardBack: null, lfBatchFiles: sorted };
   }
   if (!isSheetProductType(productType)) {
     return { rowFiles: [...files], businessCardBack: null };
@@ -134,4 +148,22 @@ export function paperPrintFromStoredFile(f: {
     customHeight: "",
     pageCount: f.pageCount ?? undefined,
   };
+}
+
+/**
+ * A stored large-format line is a «Пакет файлов»: several files, each printed
+ * once, quantity = number of files. (Older orders could hold a multi-file
+ * large-format line with other copies; those keep one row per file.)
+ */
+export function isLfFileBatchLine(
+  productType: string,
+  quantity: number | null | undefined,
+  files: readonly { copies: number }[],
+): boolean {
+  return (
+    productType === "large_format_print" &&
+    files.length > 1 &&
+    quantity === files.length &&
+    files.every((f) => f.copies === 1)
+  );
 }
