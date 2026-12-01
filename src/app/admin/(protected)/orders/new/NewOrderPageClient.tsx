@@ -97,6 +97,7 @@ import { getPdfPageCount } from "@/app/admin/_lib/pdfPageCount";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import {
   paperPrintFromStoredFile,
+  isLfFileBatchLine,
   wizardLineZoneIds,
   wizardRowFilesForLine,
 } from "./adminOrderWizardHydrate";
@@ -279,6 +280,17 @@ import {
   type MaterialOrFamily,
 } from "@/lib/largeFormat/lfMaterialFamilyUi";
 import { lfMaterialFamilyKey } from "@/lib/largeFormat/lfMaterialFamily";
+import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
+import { lfContourCutLabelRu, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
+import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
+import {
+  expandLfBulkSelection,
+  LF_BULK_ERROR_RU,
+  LF_BULK_INPUT_ACCEPT,
+  lfBulkProgressLabel,
+  lfBulkRowLabel,
+  runUploadPool,
+} from "./lfBulkFiles";
 import type { AdminSheetPaperJson } from "@/lib/businessCard/toAdminSheetPaperJson";
 import {
   BUSINESS_CARD_BACK_PAPER_TYPE,
@@ -571,6 +583,61 @@ export interface AdminWizardSlot {
   missingFileName?: string;
   /** «Повторить заказ»: layout photos dropped because they are gone from storage. */
   expiredPhotoCount?: number;
+  /**
+   * Large-format «Пакет файлов»: every artwork of the row (new uploads),
+   * printed once each on ONE order line. `file` is the first of them (size
+   * prefill, preview). The row counts as one of the {@link MAX_WIZARD_SLOTS}.
+   */
+  bulkFiles?: File[];
+  /** Edit: stored files of a «Пакет файлов» line (`existingFile` = the first). */
+  bulkExisting?: { id: string; fileName: string }[];
+  /** «Повторить заказ»: stored files of a «Пакет файлов» line still in storage (`reuse` = the first). */
+  bulkReuse?: WizardReusedFile[];
+  /** «Повторить заказ»: files of the «Пакет файлов» line that are gone from storage. */
+  bulkMissingCount?: number;
+}
+
+/** Files of a «Пакет файлов» row (0 for a normal row). */
+function slotBulkCount(s: AdminWizardSlot): number {
+  return s.bulkFiles?.length ?? s.bulkExisting?.length ?? s.bulkReuse?.length ?? 0;
+}
+
+function isBulkSlot(s: AdminWizardSlot): boolean {
+  return slotBulkCount(s) > 0;
+}
+
+/**
+ * Files of a «Пакет файлов» row on a line (one print each): new ones are
+ * uploaded in parallel (pool of 6, retried), stored / reused ones are sent as is.
+ */
+async function bulkSlotLineFiles(
+  s: AdminWizardSlot,
+  uploadArtwork: (file: File) => Promise<UploadResult>,
+  onProgress?: (done: number, total: number) => void,
+): Promise<({ fileName: string; fileUrl: string } | { fileId: string })[]> {
+  if (s.bulkFiles && s.bulkFiles.length > 0) {
+    onProgress?.(0, s.bulkFiles.length);
+    return runUploadPool(s.bulkFiles, (f) => uploadArtwork(f), { onDone: onProgress });
+  }
+  if (s.bulkExisting && s.bulkExisting.length > 0) return s.bulkExisting.map((f) => ({ fileId: f.id }));
+  if (s.bulkReuse && s.bulkReuse.length > 0) {
+    return s.bulkReuse.map((r) => ({ fileName: r.fileName, fileUrl: r.fileUrl }));
+  }
+  throw new Error("Missing file");
+}
+
+const LF_BULK_LF_ONLY_RU = "«Пакет файлов» — только для широкоформатной печати";
+
+/**
+ * Large-format line fields of «Резка по контуру» and «Пакет файлов»: the cut
+ * (null clears a stored one) and, for a bulk row, `lfFileBatch` so the server
+ * keeps every file on this one line.
+ */
+function lfContourCutLineFields(
+  a: SlotAssign,
+  bulkCount: number,
+): { contourCut: LfContourCutInput | null; lfFileBatch?: true } {
+  return { contourCut: a.lfContourCut ?? null, ...(bulkCount > 0 ? { lfFileBatch: true as const } : {}) };
 }
 
 /** Text the «подсказка типа» reads for a row: the order comment and the row's file name / link. */
@@ -624,6 +691,7 @@ function slotHasArtwork(s: AdminWizardSlot): boolean {
 
 /** Name shown for a row's artwork, or null when it has none. */
 function slotArtworkName(s: AdminWizardSlot): string | null {
+  if (isBulkSlot(s)) return lfBulkRowLabel(slotBulkCount(s));
   return s.file?.name ?? s.existingFile?.fileName ?? s.reuse?.fileName ?? s.linkUrl ?? null;
 }
 
@@ -662,6 +730,8 @@ interface SlotAssign {
   lfCustomerType: LargeFormatCustomerType;
   /** When non-null and material has presets, locks size + line total to this preset. */
   lfSizePresetId: string | null;
+  /** Large format «Резка по контуру» (ORACAL MATT / GLOSS only); null / absent = off. */
+  lfContourCut?: LfContourCutInput | null;
   /**
    * Banner finishing / roll-up set of a loaded line (storefront orders): not
    * edited here, kept by the server on save; counted in the line price.
@@ -2195,6 +2265,8 @@ async function buildAdminOrderUpdateLines(
   readySetStoredType: ReadonlyMap<string, string> = new Map(),
   /** «Набор»: stored box line id by set group (the box line keeps its id). */
   setBoxLineIds: ReadonlyMap<string, string> = new Map(),
+  /** «Пакет файлов»: files uploaded so far of a bulk row. */
+  onBulkProgress?: (slotId: string, done: number, total: number) => void,
 ): Promise<AdminOrderUpdateLineInput[]> {
   const out: AdminOrderUpdateLineInput[] = [];
   let i = 0;
@@ -2245,6 +2317,26 @@ async function buildAdminOrderUpdateLines(
     for (const slot of group) {
       const a = assignBySlot[slot.id];
       if (!a) throw new Error("Missing row config");
+
+      if (isBulkSlot(slot)) {
+        // «Пакет файлов»: all artworks on this one line, one print each.
+        if (a.productType !== "large_format_print") throw new Error(LF_BULK_LF_ONLY_RU);
+        if (slot.bulkFiles) onFileStatus?.(slot.id, "uploading");
+        const bulk = await bulkSlotLineFiles(
+          slot,
+          uploadArtwork,
+          onBulkProgress ? (done, total) => onBulkProgress(slot.id, done, total) : undefined,
+        );
+        if (slot.bulkFiles) onFileStatus?.(slot.id, "done");
+        for (const f of bulk) {
+          files.push(
+            "fileId" in f
+              ? { fileId: f.fileId, copies: 1, color: "color", paperType: "large_format" }
+              : { fileName: f.fileName, fileUrl: f.fileUrl, copies: 1, color: "color", paperType: "large_format" },
+          );
+        }
+        continue;
+      }
 
       if (isSheetProductType(a.productType)) {
         // A double-sided run is one line carrying both faces: they are imposed
@@ -2464,10 +2556,12 @@ async function buildAdminOrderUpdateLines(
       throw new Error("Invalid business card line");
     }
 
+    const bulkCount: number = slotBulkCount(group[0]!);
     out.push({
       orderLineId,
       productType: baseAssign.productType,
       ...designerUpdateLineFields(baseAssign),
+      ...(baseAssign.productType === "large_format_print" ? lfContourCutLineFields(baseAssign, bulkCount) : {}),
       largeFormatMaterialId:
         baseAssign.productType === "large_format_print"
           ? baseAssign.lfMaterialId ?? undefined
@@ -2482,7 +2576,9 @@ async function buildAdminOrderUpdateLines(
           : undefined,
       quantity:
         baseAssign.productType === "large_format_print"
-          ? (parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
+          ? bulkCount > 0
+            ? bulkCount
+            : (parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
           : isSheetProductType(baseAssign.productType)
             ? // Send the run the row has been pricing: rounded up to whole
               // sheets, or the server rejects it as a partial sheet.
@@ -2858,6 +2954,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const [uploadStatuses, setUploadStatuses] = useState<
     Record<string, "pending" | "uploading" | "done" | "error">
   >({});
+  /** «Пакет файлов» rows while saving: files uploaded so far («Загружено 312 / 1000»). */
+  const [bulkProgress, setBulkProgress] = useState<Record<string, { done: number; total: number }>>({});
+  const onBulkProgress = useCallback((slotId: string, done: number, total: number): void => {
+    setBulkProgress((prev) => ({ ...prev, [slotId]: { done, total } }));
+  }, []);
+  /** «Пакет файлов» picker: unpacking a zip, or why the pick was refused. */
+  const [bulkPickState, setBulkPickState] = useState<{ busy: boolean; error: string }>({ busy: false, error: "" });
   const [editLoading, setEditLoading] = useState(Boolean(sourceOrderId));
   const [editLoadError, setEditLoadError] = useState("");
   /** The edited order does not exist (or was deleted): show «Заказ не найден» instead of an empty form. */
@@ -3073,15 +3176,28 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             const k = z ? (lineSet?.zoneIds ?? []).indexOf(z) : -1;
             return k === -1 ? 99 : k;
           };
-          const { rowFiles, businessCardBack, zoneFiles: storedZoneFiles, rowZoneId: storedRowZoneId } =
-            wizardRowFilesForLine(
-              line.productType,
-              [...line.files].sort((a, b) =>
-                lineSet?.kind === "ready" ? zoneRank(a) - zoneRank(b) : a.fileName.localeCompare(b.fileName),
+          const {
+            rowFiles,
+            businessCardBack,
+            zoneFiles: storedZoneFiles,
+            rowZoneId: storedRowZoneId,
+            lfBatchFiles,
+          } = wizardRowFilesForLine(
+            line.productType,
+            [...line.files].sort((a, b) =>
+              lineSet?.kind === "ready" ? zoneRank(a) - zoneRank(b) : a.fileName.localeCompare(b.fileName),
+            ),
+            // DTF / UV: one item with a print per zone comes back as one row («Набор» lines excluded).
+            // Large format «Пакет файлов»: every file on one row.
+            {
+              zoneIds: wizardLineZoneIds(line),
+              lfFileBatch: isLfFileBatchLine(
+                line.productType,
+                parseLargeFormatLineData(line.largeFormatLineData)?.quantity,
+                line.files,
               ),
-              // DTF / UV: one item with a print per zone comes back as one row («Набор» lines excluded).
-              { zoneIds: wizardLineZoneIds(line) },
-            );
+            },
+          );
           /** The other zones' files on the line's first row (a repeat reuses what is still stored). */
           const storedZoneFileEntries = (): WizardZoneFiles => {
             const zoneFiles: WizardZoneFiles = {};
@@ -3103,6 +3219,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               // A new order: reuse what is still stored, flag the rest. A
               // multi-file line becomes one row per file, as the server stores
               // new orders (`expandToOneFilePerLine`).
+              if (lfBatchFiles) {
+                // «Пакет файлов»: one row with the files still stored.
+                const stored = repeatFiles;
+                const kept: WizardReusedFile[] = lfBatchFiles.flatMap((bf) => (stored[bf.id] ? [stored[bf.id]!] : []));
+                nextSlots.push({
+                  id: sid,
+                  reuse: kept[0],
+                  bulkReuse: kept.length > 0 ? kept : undefined,
+                  bulkMissingCount: lfBatchFiles.length - kept.length || undefined,
+                  missingFileName: kept.length > 0 ? undefined : lfBulkRowLabel(lfBatchFiles.length),
+                  sourceOrderLineId: null,
+                });
+              } else {
               const reused: WizardReusedFile | null = repeatFiles[f.id] ?? null;
               nextSlots.push({
                 id: sid,
@@ -3110,9 +3239,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 missingFileName: reused ? undefined : f.fileName,
                 sourceOrderLineId: null,
               });
+              }
             } else {
               nextSlots.push({
                 id: sid,
+                ...(lfBatchFiles ? { bulkExisting: lfBatchFiles.map((bf) => ({ id: bf.id, fileName: bf.fileName })) } : {}),
                 existingFile: {
                   id: f.id,
                   fileName: f.fileName,
@@ -3227,7 +3358,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.lfSizePresetId = lfd.sizePresetSnapshot?.presetId ?? null;
                 base.lfExtras =
                   lfd.finishing || lfd.kit ? { finishing: lfd.finishing?.input ?? null, kit: lfd.kit?.id ?? null } : null;
+                base.lfContourCut = lfd.contourCut ?? null;
               }
+              // «Пакет файлов»: one print per file still on the row (a repeat may have lost some).
+              const bulkRow = nextSlots[nextSlots.length - 1];
+              if (lfBatchFiles && bulkRow && isBulkSlot(bulkRow)) base.copiesStr = String(slotBulkCount(bulkRow));
             }
             if (isSheetProductType(pt)) {
               const bcd = parseBusinessCardLineData(line.businessCardLineData);
@@ -5398,6 +5533,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   async function buildCreateLines(
     uploadArtwork: (file: File) => Promise<UploadResult>,
     onSlot?: (slotId: string, status: "uploading" | "done") => void,
+    /** «Пакет файлов»: files uploaded so far of a bulk row. */
+    onBulkProgress?: (slotId: string, done: number, total: number) => void,
   ): Promise<AdminOrderLineInput[]> {
     const lines: AdminOrderLineInput[] = [];
     for (const slot of slots) {
@@ -5407,6 +5544,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const linkUrl: string | undefined = slot.linkUrl;
       const reuse: WizardReusedFile | undefined = slot.reuse;
       if (!localFile && !linkUrl && !reuse) throw new Error("Missing file");
+      if (isBulkSlot(slot) && a.productType !== "large_format_print") throw new Error(LF_BULK_LF_ONLY_RU);
       onSlot?.(slot.id, "uploading");
       // A pasted link is stored as is (name = address), like on the home page;
       // a reused library / stored key too — nothing is uploaded or copied.
@@ -5458,7 +5596,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         const uploaded = await upload(localFile);
         lines.push(designerCreateLine(a, uploaded, designerCopies));
       } else if (a.productType === "large_format_print") {
-        const qty = parseAdminCopiesInput(a.copiesStr);
+        const bulkCount: number = slotBulkCount(slot);
+        const qty = bulkCount > 0 ? bulkCount : parseAdminCopiesInput(a.copiesStr);
         if (qty === null) throw new Error("Invalid copies");
         const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
         const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
@@ -5466,8 +5605,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           throw new Error("Invalid dimensions");
         }
         if (!a.lfMaterialId && !a.lfSelectionValue) throw new Error("Material required");
-        const { fileName, fileUrl } = await upload(localFile);
-        
+        // «Пакет файлов»: every artwork once (copies 1); a normal row: its one file × quantity.
+        const lfFiles: { fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string }[] =
+          bulkCount > 0
+            ? (
+                await bulkSlotLineFiles(
+                  slot,
+                  uploadArtwork,
+                  onBulkProgress ? (done, total) => onBulkProgress(slot.id, done, total) : undefined,
+                )
+              ).map((f) => {
+                if ("fileId" in f) throw new Error("Missing file");
+                return { fileName: f.fileName, fileUrl: f.fileUrl, copies: 1, color: "color", paperType: "large_format" };
+              })
+            : [{ ...(await upload(localFile)), copies: qty, color: "color", paperType: "large_format" }];
+
         // Parse selection: either material:id or family:key.
         const sel = parseSelectionValue(a.lfSelectionValue ?? `material:${a.lfMaterialId}`);
         if (!sel.id || (sel.type !== "material" && sel.type !== "family")) {
@@ -5488,15 +5640,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           customerType: a.lfCustomerType,
           lfSizePresetId: a.lfSizePresetId ?? null,
           ...(hasLfLineExtras(a.lfExtras) ? { lfFinishing: a.lfExtras!.finishing ?? null, lfKit: a.lfExtras!.kit ?? null } : {}),
-          files: [
-            {
-              fileName,
-              fileUrl,
-              copies: qty,
-              color: "color",
-              paperType: "large_format",
-            },
-          ],
+          ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
+          ...(bulkCount > 0 ? { lfFileBatch: true } : {}),
+          files: lfFiles,
         });
       } else if (isSheetProductType(a.productType)) {
         if (!a.bcSheetPaperId) throw new Error("Paper required");
@@ -5685,6 +5831,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           giftSetTemplates,
           storedLineTypesRef.current,
           setBoxLineIdsRef.current,
+          onBulkProgress,
         );
         setUploadPhase("creating");
         const trimmedPrice = customer.priceStr.trim();
@@ -5741,8 +5888,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         >,
       );
 
-      const lines: AdminOrderLineInput[] = await buildCreateLines(uploadFile, (slotId, status) =>
-        setUploadStatuses((prev) => ({ ...prev, [slotId]: status })),
+      const lines: AdminOrderLineInput[] = await buildCreateLines(
+        uploadFile,
+        (slotId, status) => setUploadStatuses((prev) => ({ ...prev, [slotId]: status })),
+        onBulkProgress,
       );
 
       setUploadPhase("creating");
@@ -5849,6 +5998,50 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       return [{ id: newSlotId(), linkUrl: url, sourceOrderLineId: null }, ...prev];
     });
     setLinkInput("");
+  }
+
+  /**
+   * «Пакет файлов»: the picked artworks (a .zip unpacked) become ONE
+   * large-format row, quantity = number of files, one print each. The row is
+   * on top; vinyl ORACAL MATT is preselected when the catalog has it.
+   */
+  async function onBulkFilesPick(list: FileList | File[]): Promise<void> {
+    const picked: File[] = Array.from(list);
+    if (picked.length === 0) return;
+    if (slots.length >= MAX_WIZARD_SLOTS) {
+      setBulkPickState({ busy: false, error: t.admin.newOrderPage.fileUploadHint(MAX_WIZARD_SLOTS) });
+      return;
+    }
+    setBulkPickState({ busy: true, error: "" });
+    const res = await expandLfBulkSelection(picked);
+    if (!res.ok) {
+      setBulkPickState({ busy: false, error: LF_BULK_ERROR_RU[res.code] });
+      return;
+    }
+    setBulkPickState({ busy: false, error: "" });
+    const sid: string = newSlotId();
+    const base: SlotAssign = defaultAssign(
+      mugProductItems,
+      notebookProductItems,
+      penProductItems,
+      lfMaterialItems[0]?.id ?? null,
+      customer.customerType,
+      bcDefaultSheetPaperId,
+    );
+    const matte = lfMaterialOptions.find((o) => o.value === "family:ORACAL MATT");
+    const assign: SlotAssign = {
+      ...base,
+      productType: "large_format_print",
+      paperPrint: null,
+      copiesStr: String(res.files.length),
+      ...(matte ? { lfSelectionValue: matte.value, lfMaterialId: matte.materialId } : {}),
+    };
+    setAssignBySlot((prev) => ({ ...prev, [sid]: assign }));
+    setSlots((prev) =>
+      prev.length >= MAX_WIZARD_SLOTS
+        ? prev
+        : [{ id: sid, file: res.files[0], bulkFiles: res.files, sourceOrderLineId: null }, ...prev],
+    );
   }
 
   function onFilesPick(list: FileList | File[]): void {
@@ -5996,6 +6189,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           lfSheet?.lf.ok && lfSheet.lf.sheet
             ? `${t.admin.productTypeLargeFormat} · ${lfSheet.lf.sheet.label}`
             : t.admin.productTypeLargeFormat;
+        if (a.lfContourCut) product = `${product} · ${lfContourCutLabelRu(a.lfContourCut)}`;
+        if (isBulkSlot(s)) cop = String(slotBulkCount(s));
       } else if (a?.productType === "business_card")
         product = t.admin.productTypeBusinessCard;
       else if (a?.productType === "flyer") product = t.admin.productTypeFlyer;
@@ -6264,6 +6459,38 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     {t.upload.addLink}
                   </Button>
                 </div>
+              </div>
+            )}
+            {!dealerMode && (
+              <div className="space-y-1" data-testid="lf-bulk-pick">
+                <label
+                  className={cn(
+                    "flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50",
+                    (bulkPickState.busy || slots.length >= MAX_WIZARD_SLOTS) && "pointer-events-none opacity-60",
+                  )}
+                  title="Много файлов на одной позиции широкоформатной печати: каждый файл — 1 шт."
+                >
+                  <input
+                    type="file"
+                    multiple
+                    accept={LF_BULK_INPUT_ACCEPT}
+                    className="hidden"
+                    disabled={bulkPickState.busy || slots.length >= MAX_WIZARD_SLOTS}
+                    onChange={(ev) => {
+                      const list = ev.target.files ? Array.from(ev.target.files) : [];
+                      ev.target.value = "";
+                      void onBulkFilesPick(list);
+                    }}
+                  />
+                  {bulkPickState.busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                  <span>{bulkPickState.busy ? "Распаковка…" : "Пакет файлов (широкоформат)"}</span>
+                </label>
+                <p className="text-center text-[11px] text-gray-500">PNG, JPG, PDF или .zip — одна позиция, каждый файл 1 шт.</p>
+                {bulkPickState.error ? (
+                  <p className="text-center text-xs font-medium text-red-600" role="alert">
+                    {bulkPickState.error}
+                  </p>
+                ) : null}
               </div>
             )}
             {!dealerMode && (
@@ -6591,6 +6818,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     {wizardFileShownName}
                                   </span>
                                 </div>
+                                {isBulkSlot(s) ? (
+                                  <LfBulkSlotNote
+                                    names={
+                                      s.bulkFiles?.map((f) => f.name) ??
+                                      s.bulkExisting?.map((f) => f.fileName) ??
+                                      s.bulkReuse?.map((f) => f.fileName) ??
+                                      []
+                                    }
+                                    missingCount={s.bulkMissingCount ?? 0}
+                                    notLargeFormat={a.productType !== "large_format_print"}
+                                  />
+                                ) : null}
                                 {(s.file || s.existingFile) && (
                                   <ArtworkSizeCheckLine
                                     className="ml-7"
@@ -7088,10 +7327,23 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                   lfMaterialId: matId,
                                                   lfSelectionValue: selectionValue,
                                                   lfSizePresetId: null,
+                                                  // Contour cut is for ORACAL MATT / GLOSS only.
+                                                  ...(a.lfContourCut &&
+                                                  !lfSelectionAllowsContourCut(selectionValue, matId, lfMaterialItems)
+                                                    ? { lfContourCut: null }
+                                                    : {}),
                                                 });
                                               }}
                                             />
                                           </div>
+                                          {!dealerMode &&
+                                          (a.lfContourCut ||
+                                            lfSelectionAllowsContourCut(a.lfSelectionValue, a.lfMaterialId, lfMaterialItems)) ? (
+                                            <LfContourCutFields
+                                              value={a.lfContourCut ?? null}
+                                              onChange={(lfContourCut) => updateSlot(s.id, { lfContourCut })}
+                                            />
+                                          ) : null}
                                           {hasLfLineExtras(a.lfExtras) ? (
                                             // Finishing / roll-up set from the storefront: kept on save, priced on top.
                                             <p className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900">
@@ -7890,16 +8142,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 readOnly={
                                   a.productType === "dtf_apparel" ||
                                   a.productType === "uv_print" ||
-                                  a.productType === "sublimation_print"
+                                  a.productType === "sublimation_print" ||
+                                  isBulkSlot(s)
                                 }
+                                title={isBulkSlot(s) ? "Пакет файлов: количество = число файлов" : undefined}
                                 className={cn(
                                   "mx-auto block w-full min-w-[3.75rem] max-w-[4.5rem] rounded-md border border-gray-300 px-2 py-1 text-center text-sm tabular-nums",
                                   (a.productType === "dtf_apparel" ||
                                     a.productType === "uv_print" ||
-                                    a.productType === "sublimation_print") &&
+                                    a.productType === "sublimation_print" ||
+                                    isBulkSlot(s)) &&
                                     "bg-gray-50 text-gray-500",
                                 )}
-                                value={a.copiesStr}
+                                value={isBulkSlot(s) ? String(slotBulkCount(s)) : a.copiesStr}
                                 onChange={(e) =>
                                   updateSlot(s.id, {
                                     // Digits only: letters made the row drop out of the total.
@@ -8069,6 +8324,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         >
                           {slotArtworkName(s) ?? "—"}
                         </span>
+                        {bulkProgress[s.id] ? (
+                          <span className="ml-auto shrink-0 text-xs tabular-nums text-gray-500" data-testid="lf-bulk-progress">
+                            {lfBulkProgressLabel(bulkProgress[s.id]!.done, bulkProgress[s.id]!.total)}
+                          </span>
+                        ) : null}
                       </li>
                     );
                   })}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { wizardLineZoneIds, wizardRowFilesForLine } from "./adminOrderWizardHydrate";
+import { isLfFileBatchLine, wizardLineZoneIds, wizardRowFilesForLine } from "./adminOrderWizardHydrate";
 import { UV_LINE_DATA_VERSION } from "@/lib/uv/types";
 
 const front = { id: "bbbb", paperType: "business_card_front" } as const;
@@ -151,5 +151,26 @@ describe("wizardLineZoneIds", () => {
   it("is empty for other products and unreadable data", () => {
     expect(wizardLineZoneIds({ productType: "paper_print" })).toEqual([]);
     expect(wizardLineZoneIds({ productType: "uv_print", uvLineData: null })).toEqual([]);
+  });
+});
+
+describe("large-format «Пакет файлов» lines", () => {
+  const lf = (name: string, copies = 1) => ({ id: name, fileName: name, paperType: "large_format", copies });
+
+  it("detects a file batch: several files, one print each, quantity = files", () => {
+    expect(isLfFileBatchLine("large_format_print", 3, [lf("a"), lf("b"), lf("c")])).toBe(true);
+    expect(isLfFileBatchLine("large_format_print", 4, [lf("a"), lf("b"), lf("c")])).toBe(false);
+    expect(isLfFileBatchLine("large_format_print", 3, [lf("a"), lf("b", 2)])).toBe(false);
+    expect(isLfFileBatchLine("large_format_print", 1, [lf("a")])).toBe(false);
+    expect(isLfFileBatchLine("paper_print", 2, [lf("a"), lf("b")])).toBe(false);
+  });
+
+  it("keeps every file on one row in natural order", () => {
+    const files = [lf("s10.png"), lf("s2.png"), lf("s1.png")];
+    const out = wizardRowFilesForLine("large_format_print", files, { lfFileBatch: true });
+    expect(out.rowFiles.map((f) => f.id)).toEqual(["s1.png"]);
+    expect(out.lfBatchFiles?.map((f) => f.id)).toEqual(["s1.png", "s2.png", "s10.png"]);
+    // Without the flag: one row per file, as before.
+    expect(wizardRowFilesForLine("large_format_print", files).rowFiles).toHaveLength(3);
   });
 });

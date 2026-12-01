@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import {
+  defaultLfContourCut,
+  lfContourCutLabelRu,
+  lfSelectionAllowsContourCut,
+  lfSelectionFamilyKey,
+  withLfContourCutShape,
+} from "./lfContourCutWizard";
+
+const mats = [
+  { id: "m1", name: "ORACAL MATT 1.27*50m" },
+  { id: "m2", name: "ORACAL GLOSS 1.05*50m" },
+  { id: "m3", name: "BANNER FRONTLIT 3.2*50m" },
+];
+
+describe("contour cut availability", () => {
+  it("allows ORACAL MATT / GLOSS by family or by material", () => {
+    expect(lfSelectionAllowsContourCut("family:ORACAL MATT", null, mats)).toBe(true);
+    expect(lfSelectionAllowsContourCut("material:m2", null, mats)).toBe(true);
+    expect(lfSelectionAllowsContourCut(null, "m1", mats)).toBe(true);
+    expect(lfSelectionAllowsContourCut("material:m3", null, mats)).toBe(false);
+    expect(lfSelectionAllowsContourCut("family:BANNER FRONTLIT", null, mats)).toBe(false);
+    expect(lfSelectionAllowsContourCut(null, null, mats)).toBe(false);
+    expect(lfSelectionFamilyKey("material:m1", null, mats)).toBe("ORACAL MATT");
+  });
+});
+
+describe("contour cut draft", () => {
+  it("starts as a rectangle without outline and keeps a radius only for rounded", () => {
+    const d = defaultLfContourCut();
+    expect(d).toEqual({ enabled: true, shape: "rect", outline: false });
+    const r = withLfContourCutShape({ ...d, outline: true }, "rounded");
+    expect(r).toEqual({ enabled: true, shape: "rounded", radiusMm: 3, outline: true });
+    expect(withLfContourCutShape(r, "traced")).toEqual({ enabled: true, shape: "traced", outline: true });
+  });
+
+  it("labels the cut", () => {
+    expect(lfContourCutLabelRu({ enabled: true, shape: "rounded", radiusMm: 2, outline: true })).toBe(
+      "Резка по контуру: скруглённый R2 мм · чёрная обводка",
+    );
+    expect(lfContourCutLabelRu({ enabled: true, shape: "traced", outline: false })).toBe(
+      "Резка по контуру: по контуру картинки",
+    );
+  });
+});
