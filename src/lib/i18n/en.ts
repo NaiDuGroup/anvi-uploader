@@ -574,6 +574,8 @@ export const en: TranslationDictionary = {
         outline: "Black outline",
         hint: "Laid out on 37 cm cut frames; print and cut files are downloaded on the workshop board",
         summary: (shape, outline) => `Contour cut: ${shape}${outline ? " · black outline" : ""}`,
+        priceLine: (frames, contourMeters, feeMdl) =>
+          `Cut: ${frames} ${frames === 1 ? "frame" : "frames"} × 0.37 m · ${contourMeters.toFixed(1)} m of cut · ${feeMdl} MDL`,
         roundedShort: (radiusMm) => `rounded R${radiusMm} mm`,
       },
       lfPackQuantityTooLarge: (max) => `Too many copies for layout calculation (max ${max}).`,

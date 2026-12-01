@@ -606,6 +606,8 @@ export const ru: TranslationDictionary = {
         outline: "Чёрная обводка",
         hint: "Раскладка в кадры 37 см для резки, файлы печати и реза скачиваются на доске цеха",
         summary: (shape, outline) => `Резка по контуру: ${shape}${outline ? " · чёрная обводка" : ""}`,
+        priceLine: (frames, contourMeters, feeMdl) =>
+          `Резка: ${frames} ${frames % 10 === 1 && frames % 100 !== 11 ? "рамка" : frames % 10 >= 2 && frames % 10 <= 4 && (frames % 100 < 12 || frames % 100 > 14) ? "рамки" : "рамок"} × 0,37 м · ${contourMeters.toFixed(1).replace(".", ",")} м реза · ${feeMdl} MDL`,
         roundedShort: (radiusMm) => `скруглённый R${radiusMm} мм`,
       },
       lfPackQuantityTooLarge: (max) =>

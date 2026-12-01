@@ -667,6 +667,7 @@ export interface TranslationDictionary {
         hint: string;
         /** Row / confirm label: «Резка по контуру: скруглённый R3 мм · чёрная обводка». */
         summary: (shape: string, outline: boolean) => string;
+        priceLine: (frames: number, contourMeters: number, feeMdl: number) => string;
         roundedShort: (radiusMm: number) => string;
       };
       lfPackQuantityTooLarge: (max: number) => string;

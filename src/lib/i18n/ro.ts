@@ -580,6 +580,8 @@ export const ro: TranslationDictionary = {
         outline: "Contur negru",
         hint: "Aranjare în cadre de 37 cm pentru tăiere; fișierele de print și de tăiere se descarcă din panoul atelierului",
         summary: (shape, outline) => `Tăiere pe contur: ${shape}${outline ? " · contur negru" : ""}`,
+        priceLine: (frames, contourMeters, feeMdl) =>
+          `Tăiere: ${frames} ${frames === 1 ? "cadru" : "cadre"} × 0,37 m · ${contourMeters.toFixed(1).replace(".", ",")} m de tăiere · ${feeMdl} MDL`,
         roundedShort: (radiusMm) => `rotunjit R${radiusMm} mm`,
       },
       lfPackQuantityTooLarge: (max) => `Prea multe copii pentru calculul aranjamentului (max ${max}).`,

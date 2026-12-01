@@ -281,6 +281,7 @@ import {
 } from "@/lib/largeFormat/lfMaterialFamilyUi";
 import { lfMaterialFamilyKey } from "@/lib/largeFormat/lfMaterialFamily";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
+import { quoteLfContourCut, type LfContourCutQuote, type LfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
 import { lfContourCutLabel, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
 import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
 import {
@@ -415,13 +416,14 @@ function lfAdminPreviewMaterial(
     | "lfPrintHeightCmStr"
     | "copiesStr"
     | "lfCustomerType"
-  >,
+  > & { lfContourCut?: LfContourCutInput | null },
   items: AdminLargeFormatMaterialJson[],
 ): AdminLargeFormatMaterialJson | null {
   if (items.length === 0) return null;
   const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
   const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
-  const q = parseAdminCopiesInput(a.copiesStr);
+  // Cut lines: the roll is picked for one piece (frames are printed across it), as on the server.
+  const q = a.lfContourCut ? 1 : parseAdminCopiesInput(a.copiesStr);
   const selectionValue =
     a.lfSelectionValue ??
     (a.lfMaterialId ? `material:${a.lfMaterialId}` : null);
@@ -1370,9 +1372,18 @@ function lfPricingFromSlotInputs(opts: {
     avgInkCostPerMlMdl: number;
     lfInkRetailMarkupMultiplier: number;
     lfInkDealerMarkupMultiplier: number;
+    /** «Резка по контуру» settings (frame length, fee rates). */
+    lfContourCut?: LfContourCutSettings;
   };
   /** Production setting: bump line total to at least this (MDL, 0 = off). From print-economics / accounting. */
   lfMinimumLineTotalMdl: number;
+  /**
+   * «Резка по контуру»: metres = frames × 0.37 and the cut fee on top (after the
+   * retail minimum), as `resolveLargeFormatLine` on the server.
+   */
+  contourCut?: LfContourCutInput | null;
+  /** Cut settings (frame length, fee rates); absent = defaults. */
+  contourCutSettings?: LfContourCutSettings | null;
 }):
   | {
       ok: true;
@@ -1385,6 +1396,8 @@ function lfPricingFromSlotInputs(opts: {
       lfMinimumLineFloorMdl: number | null;
       /** Sheet material (VATMAN A1): sheets used, price per sheet; `layout` is the first sheet. */
       sheet?: { layout: LfSheetLayoutPersisted; pricePerSheetMdl: number; label: string };
+      /** «Резка по контуру»: frames, cut metres and the fee included in `pricing.totalSellPrice`. */
+      contourCut?: LfContourCutQuote;
     }
   | { ok: false; code: "does_not_fit" | "quantity_too_large" } {
   if (opts.mat.materialForm === "sheet") {
@@ -1442,20 +1455,33 @@ function lfPricingFromSlotInputs(opts: {
   const galleryWrapCm = resolveGalleryWrapCm(opts.mat.name);
   const effPrintWidthCm = opts.printWidthCm + 2 * galleryWrapCm;
   const effPrintHeightCm = opts.printHeightCm + 2 * galleryWrapCm;
+  // Cut lines: stickers on 370 mm frames across the roll — the pack only checks one piece fits.
+  const cutQuote = opts.contourCut
+    ? quoteLfContourCut({
+        printWidthCm: opts.printWidthCm,
+        printHeightCm: opts.printHeightCm,
+        quantity: opts.quantity,
+        customerType: opts.customerType,
+        input: opts.contourCut,
+        prod: opts.contourCutSettings ?? {},
+      })
+    : null;
+  if (opts.contourCut && !cutQuote) return { ok: false, code: "does_not_fit" };
   const pack = computeLargeFormatRollLayout({
     printableWidthCm,
     nominalRollWidthMeters: Number(opts.mat.rollWidthMeters),
     printWidthCm: effPrintWidthCm,
     printHeightCm: effPrintHeightCm,
-    quantity: opts.quantity,
+    quantity: cutQuote ? 1 : opts.quantity,
   });
   if (!pack.ok) return { ok: false, code: pack.code };
+  const lineLinearMeters = cutQuote ? cutQuote.linearMeters : pack.layout.calculatedLinearMeters;
   const effCostLm = effectiveLfMaterialCostPerLinearMeterMdl({
     catalogCostPerLm: opts.mat.costPerLinearMeter,
     avgCostPerLm: opts.mat.avgPurchaseCostPerLinearMeter,
   });
   const pricingMat = computeLargeFormatLinePricing({
-    calculatedLinearMeters: pack.layout.calculatedLinearMeters,
+    calculatedLinearMeters: lineLinearMeters,
     customerType: opts.customerType,
     material: {
       costPerLinearMeter: effCostLm,
@@ -1488,7 +1514,7 @@ function lfPricingFromSlotInputs(opts: {
       printWidthCm: effPrintWidthCm,
       printHeightCm: effPrintHeightCm,
       quantity: opts.quantity,
-      calculatedLinearMeters: pack.layout.calculatedLinearMeters,
+      calculatedLinearMeters: lineLinearMeters,
       rollWidthMeters: Number(opts.mat.rollWidthMeters),
       effectiveMaterialCostPerLinearMeterMdl: effCostLm,
       inkMlPerSqm: pe.inkMlPerSqmLargeFormatRoll,
@@ -1549,6 +1575,8 @@ function lfPricingFromSlotInputs(opts: {
     minimumLineUpliftMdl = upliftMdl;
     lfMinimumLineFloorMdl = upliftMdl > 0 && minFloor > 0 ? minFloor : null;
   }
+  // Cut fee on top of the print (after the retail minimum), as the server.
+  if (cutQuote) pricing = { ...pricing, totalSellPrice: pricing.totalSellPrice + cutQuote.feeMdl };
 
   if (econCostsAfterInk !== null) {
     rollEconomics = lfRollEconomicsWithRevenueMargin(
@@ -1566,6 +1594,7 @@ function lfPricingFromSlotInputs(opts: {
     inkSellPerSqmMdl,
     minimumLineUpliftMdl,
     lfMinimumLineFloorMdl,
+    ...(cutQuote ? { contourCut: cutQuote } : {}),
   };
 }
 
@@ -1621,6 +1650,8 @@ function lfSlotPricing(
     sizePreset: preset ? { unitPriceMdl: preset.unitPriceMdl } : null,
     printEconomics: lfPrintEconomics,
     lfMinimumLineTotalMdl,
+    contourCut: a.lfContourCut ?? null,
+    contourCutSettings: lfPrintEconomics?.lfContourCut ?? null,
   });
   return { lf, w, h, q };
 }
@@ -3767,6 +3798,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       avgInkCostPerMlMdl: printEconomics.avgInkCostPerMlMdl,
       lfInkRetailMarkupMultiplier: printEconomics.lfInkRetailMarkupMultiplier,
       lfInkDealerMarkupMultiplier: printEconomics.lfInkDealerMarkupMultiplier,
+      lfContourCut: printEconomics.lfContourCut,
     };
   }, [printEconomics]);
 
@@ -3843,6 +3875,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (!concrete && sel.type !== "family") continue;
       // Size presets lock the line price — never pooled.
       if (concrete && a.lfSizePresetId) continue;
+      // «Резка по контуру»: priced by its own cut frames (server `groupLinesForPacking`).
+      if (a.lfContourCut) continue;
 
       const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
       const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
@@ -5167,7 +5201,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         materials: lfMaterialItems,
         printWidthCm: w,
         printHeightCm: h,
-        quantity: cop,
+        quantity: a.lfContourCut ? 1 : cop,
         customerType: a.lfCustomerType,
       });
       if (!mat) return np.blockLfDoesNotFit;
@@ -5192,6 +5226,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         sizePreset: presetForCheck ? { unitPriceMdl: presetForCheck.unitPriceMdl } : null,
         printEconomics: lfPrintEconomicsPayload,
         lfMinimumLineTotalMdl: lfMinimumLineTotalMdlEffective,
+        contourCut: a.lfContourCut ?? null,
+        contourCutSettings: lfPrintEconomicsPayload?.lfContourCut ?? null,
       });
       if (!lfCheck.ok) return np.blockLfPrice;
       // Sheet material without a price per sheet: never «0 MDL» — staff type the line price.
@@ -7223,8 +7259,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               materials: lfMaterialItems,
                                               printWidthCm: wp,
                                               printHeightCm: hp,
-                                              quantity:
-                                                parseAdminCopiesInput(a.copiesStr) ?? 1,
+                                              quantity: a.lfContourCut
+                                                ? 1
+                                                : (parseAdminCopiesInput(a.copiesStr) ?? 1),
                                               customerType: a.lfCustomerType,
                                             })
                                           : matCurrent;
@@ -7285,6 +7322,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           printEconomics: lfPrintEconomicsPayload,
                                           lfMinimumLineTotalMdl:
                                             lfMinimumLineTotalMdlEffective,
+                                          contourCut: a.lfContourCut ?? null,
+                                          contourCutSettings: lfPrintEconomicsPayload?.lfContourCut ?? null,
                                         });
                                       }
                                       // «Line total» = print + storefront finishing / roll-up set (same as the line price).
@@ -7566,6 +7605,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                     )}
                                                   </p>
                                                   )}
+                                                  {lfResult.contourCut ? (
+                                                    <p
+                                                      className="text-[11px] font-medium text-gray-800"
+                                                      data-testid="lf-contour-cut-price"
+                                                    >
+                                                      {t.admin.newOrderPage.lfContourCut.priceLine(
+                                                        lfResult.contourCut.frames,
+                                                        lfResult.contourCut.contourMeters,
+                                                        lfResult.contourCut.feeMdl,
+                                                      )}
+                                                    </p>
+                                                  ) : null}
                                                   <div className="pr-1">
                                                     <div className="grid grid-cols-2 gap-x-2 gap-y-0.5">
                                                       {lfBreakdownFullDetail ? (

@@ -112,7 +112,7 @@ export function lfContourCutPiecePerimeterMm(
   return 2 * (w + h) - 8 * r + 2 * Math.PI * r;
 }
 
-type LfContourCutSettings = Partial<
+export type LfContourCutSettings = Partial<
   Pick<
     ProductionCostsConfig,
     | "lfContourCutFrameLengthMm"
@@ -125,7 +125,7 @@ type LfContourCutSettings = Partial<
   >
 >;
 
-/** Production settings of the cut with defaults (retail 20 / 50 per frame / 1.5 per m, dealer 13 / 35 / 1). */
+/** Production settings of the cut with defaults (retail 20 / frame + 1.5 / m, min 50; dealer 13 + 1, min 35). */
 export function lfContourCutSettings(prod: LfContourCutSettings): Required<LfContourCutSettings> {
   const d = LF_CONTOUR_CUT_SETTING_DEFAULTS;
   return {

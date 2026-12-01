@@ -1,4 +1,5 @@
 import "server-only";
+import { lfContourCutSettings, type LfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
 import { parseGiftSetTemplates, type GiftSetTemplate } from "@/lib/giftSet/giftSet";
 import { prisma } from "./prisma";
 import { toAdminMugProductJson } from "./mug/toAdminMugProductJson";
@@ -76,6 +77,8 @@ export interface WizardBootstrapData {
     bcMinimumLineTotalMdl: number;
     /** Purchase-cost basis; when false, profit hints compare sell without VAT. */
     purchaseCostsIncludeVat: boolean;
+    /** «Резка по контуру»: frame length + fee rates (defaults applied). Absent = defaults. */
+    lfContourCut?: LfContourCutSettings;
   };
   /** «Наклейки на листе»: tiers, margin, gap (`productionCosts.stickerSheet`, defaults in code). */
   stickerSheetSettings: StickerSheetSettings;
@@ -180,6 +183,7 @@ export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
         Math.round(production.bcMinimumLineTotalMdl),
       ),
       purchaseCostsIncludeVat: acct.purchaseCostsIncludeVat,
+      lfContourCut: lfContourCutSettings(production),
     },
     stickerSheetSettings: parseStickerSheetSettings(
       (acct.productionCosts as Record<string, unknown> | null)?.stickerSheet,
