@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canDownloadSheetLayout, heldForLayoutCount, lfPlannerLines } from "./productionPick";
+import { canDownloadSheetLayout, defaultPickedLineIds, heldForLayoutCount, isLineAlreadyPrinted, lfPlannerLines } from "./productionPick";
 import type { WorkshopBoardLine } from "./types";
 
 /** Only the fields the pickers read. */
@@ -54,5 +54,28 @@ describe("canDownloadSheetLayout (business cards / flyers)", () => {
     ["NEEDS_LAYOUT", false],
   ])("%s → %s", (status, expected) => {
     expect(canDownloadSheetLayout(line("x", "paper", status))).toBe(expected);
+  });
+});
+
+describe("defaultPickedLineIds (layouts tick what is not printed yet)", () => {
+  const st = (id: string, status: string, lineStatus: string) =>
+    ({ orderLineId: id, status, lineStatus }) as unknown as WorkshopBoardLine;
+
+  it("leaves printing / done lines unticked in the workshop phase", () => {
+    const lines = [
+      st("wait", "WORKSHOP_PRINTING", "WAITING"),
+      st("printing", "WORKSHOP_PRINTING", "PRINTING"),
+      st("done", "WORKSHOP_PRINTING", "DONE"),
+    ];
+    expect([...defaultPickedLineIds(lines)]).toEqual(["wait"]);
+    expect(isLineAlreadyPrinted(lines[2]!)).toBe(true);
+  });
+
+  it("orders back in the studio or delivered are not ticked", () => {
+    expect([...defaultPickedLineIds([st("ret", "RETURNED_TO_STUDIO", "DONE"), st("del", "DELIVERED", "DONE")])]).toEqual([]);
+  });
+
+  it("an empty group ticks nothing", () => {
+    expect(defaultPickedLineIds([]).size).toBe(0);
   });
 });

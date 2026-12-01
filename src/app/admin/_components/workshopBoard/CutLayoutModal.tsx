@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { analyticContourPath, pathToSvgD, placePath } from "@/lib/largeFormat/contourGeometry";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
-import { heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
+import { defaultPickedLineIds, heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
 import { LineSelectionPanel } from "../LayoutPlannerModal";
 import type { WorkshopBoardGroup } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -139,8 +139,8 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
   const c = useLanguageStore().t.workshopBoard.cutLayout;
   const lines = useMemo(() => lfPlannerLines(group.lines).filter((l) => l.facts.kind === "lf" && l.facts.data.contourCut), [group.lines]);
   const held = heldForLayoutCount(group.lines);
-  // Ticked lines (default: all of the group), kept in board order.
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set(lines.map((l) => l.orderLineId)));
+  // Ticked lines (default: those not printing / printed yet), kept in board order.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultPickedLineIds(lines));
   const lineIds = useMemo(() => lines.map((l) => l.orderLineId).filter((id) => selectedIds.has(id)), [lines, selectedIds]);
   const orderColorMap = useMemo(() => {
     const m = new Map<number, number>();

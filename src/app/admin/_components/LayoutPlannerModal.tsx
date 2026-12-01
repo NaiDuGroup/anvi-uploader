@@ -27,7 +27,7 @@ import {
 import type { WorkshopBoardGroup, WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
-import { heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
+import { defaultPickedLineIds, heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
 import { buildRollLayoutPdfFileName } from "@/lib/largeFormat/rollLayoutPdfFileName";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import {
@@ -534,8 +534,9 @@ export function LayoutPlannerModal({
   // lines are checked / unchecked.
   const orderColorMap = useMemo(() => buildOrderColorMap(lfLines), [lfLines]);
 
+  // Lines already printing / printed stay visible but unticked (as on the DTF film).
   const [selectedLineIds, setSelectedLineIds] = useState<ReadonlySet<string>>(
-    () => new Set(lfLines.map((l) => l.orderLineId)),
+    () => defaultPickedLineIds(lfLines),
   );
 
   const toggleLine = useCallback((orderLineId: string) => {

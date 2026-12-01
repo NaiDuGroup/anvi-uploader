@@ -1,4 +1,5 @@
 import { isLineHeldForLayout } from "@/lib/layoutIssue";
+import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import type { WorkshopBoardLine } from "./types";
 
 /**
@@ -23,4 +24,29 @@ export function heldForLayoutCount(lines: readonly Pick<WorkshopBoardLine, "line
 /** Business-card / flyer «Скачать макет» is allowed (the line is not waiting for a new file). */
 export function canDownloadSheetLayout(line: Pick<WorkshopBoardLine, "lineStatus">): boolean {
   return !isLineHeldForLayout(line);
+}
+
+/**
+ * Line statuses (in order-status words, `boardLineStatus`) whose print is
+ * already done (or under way): the board's layouts — DTF / UV-DTF film, LF
+ * roll («Собрать макет»), «Раскладка резки» — show such lines but leave them
+ * unticked when they open.
+ */
+const ALREADY_PRINTED_STATUSES: ReadonlySet<string> = new Set([
+  "WORKSHOP_PRINTING",
+  "WORKSHOP_READY",
+  "RETURNED_TO_STUDIO",
+  "DELIVERED",
+]);
+
+/** The line is printing or printed already (not ticked into a layout by default). */
+export function isLineAlreadyPrinted(line: Pick<WorkshopBoardLine, "status" | "lineStatus">): boolean {
+  return ALREADY_PRINTED_STATUSES.has(boardLineStatus(line.status, line.lineStatus));
+}
+
+/** Lines a layout modal ticks when it opens: those not printed yet. */
+export function defaultPickedLineIds(
+  lines: readonly Pick<WorkshopBoardLine, "orderLineId" | "status" | "lineStatus">[],
+): Set<string> {
+  return new Set(lines.filter((l) => !isLineAlreadyPrinted(l)).map((l) => l.orderLineId));
 }

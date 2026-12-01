@@ -1,6 +1,7 @@
 import type { WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { isLineHeldForLayout } from "@/lib/layoutIssue";
+import { isLineAlreadyPrinted } from "@/lib/workshopBoard/productionPick";
 
 /** One transfer to print: a zone of one garment, with its artwork. */
 export interface DtfFilmTransfer {
@@ -87,17 +88,6 @@ export function hasUvDtfLines(lines: readonly WorkshopBoardLine[]): boolean {
   return lines.some((l) => l.facts.kind === "uv" && l.facts.data.transfer === true);
 }
 
-/**
- * Line statuses (in order-status words, `boardLineStatus`) whose film is
- * already printed (or past it): not laid out again by default.
- */
-const ALREADY_PRINTED_STATUSES: ReadonlySet<string> = new Set([
-  "WORKSHOP_PRINTING",
-  "WORKSHOP_READY",
-  "RETURNED_TO_STUDIO",
-  "DELIVERED",
-]);
-
 /** One board line the operator can tick into the film layout. */
 export interface FilmLineChoice {
   orderLineId: string;
@@ -145,7 +135,7 @@ export function filmLineChoices(
       status: boardLineStatus(line.status, line.lineStatus),
       sizes,
       quantity,
-      defaultSelected: !ALREADY_PRINTED_STATUSES.has(boardLineStatus(line.status, line.lineStatus)),
+      defaultSelected: !isLineAlreadyPrinted(line),
     });
   }
   return out;
