@@ -9,6 +9,15 @@ import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { storeRollLayoutPdf } from "@/lib/largeFormat/storeRollLayoutPdf";
 import { buildRollLayoutPdfFileName } from "@/lib/largeFormat/rollLayoutPdfFileName";
+import { getOrCreateAccountingSettings } from "@/lib/accounting/accountingSettings";
+import { parseProductionCostsJson } from "@/lib/accounting/types";
+import { loadCutFramePlan } from "@/lib/largeFormat/cutFramePlanServer";
+import { ensureCutFramePrint, readCachedCutFramePrint } from "@/lib/largeFormat/cutFramePrintServer";
+import { lfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
+import { cutFrameNumberLabel } from "@/lib/largeFormat/lfCutFrames";
+
+/** A layout call builds at most this many missing cut frames itself; the board pre-builds them one call each. */
+const LAYOUT_MAX_INLINE_CUT_FRAMES = 2;
 
 export const runtime = "nodejs";
 /** Large 300 DPI banners can take minutes to assemble on the server. */
@@ -33,6 +42,17 @@ const tilesSchema = z
   )
   .min(1);
 
+/**
+ * «Резка по контуру» frames placed as tiles of the roll layout: the plan of
+ * these cut lines is recomputed here; each frame tile is that frame's PRINT
+ * pdf (cached by the board before this call), embedded as is.
+ */
+const cutFramesSchema = z.object({
+  orderLineIds: z.array(z.string().min(1)).min(1).max(200),
+  frameLengthMm: z.number().int().min(200).max(5000).optional(),
+  frames: z.array(z.object({ tileId: z.string().min(1), frameIndex: z.number().int().min(0) })).min(1).max(500),
+});
+
 const rollBodySchema = z.object({
   materialLabel: z.string().min(1).max(200),
   /** Listed in the downloaded file name. Optional for older clients. */
@@ -41,7 +61,9 @@ const rollBodySchema = z.object({
   printableWidthCm: z.number().finite().positive().max(LF_ROLL_WIDTH_MAX_METERS * 100),
   totalAlongCm: z.number().finite().positive(),
   placements: z.array(placementSchema).min(1),
-  tiles: tilesSchema,
+  // Plain prints; may be empty when the layout holds cut frames only.
+  tiles: z.array(z.object({ tileId: z.string().min(1), fileId: z.string().min(1) })),
+  cutFrames: cutFramesSchema.optional(),
 });
 
 /**
@@ -91,10 +113,14 @@ export async function POST(request: NextRequest) {
     totalAlongCm,
     placements,
     tiles,
+    cutFrames,
   } = parsed.data;
+  if (tiles.length === 0 && !cutFrames) {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  }
 
   const placementIds = new Set(placements.map((p) => p.tileId));
-  const uniqueTileIds = [...new Set(tiles.map((t) => t.tileId))];
+  const uniqueTileIds = [...new Set([...tiles.map((t) => t.tileId), ...(cutFrames?.frames.map((f) => f.tileId) ?? [])])];
   for (const tileId of uniqueTileIds) {
     if (!placementIds.has(tileId)) {
       return NextResponse.json(
@@ -130,6 +156,42 @@ export async function POST(request: NextRequest) {
   const tileToFileId = new Map(tiles.map((t) => [t.tileId, t.fileId]));
   const bufferByFileId = new Map<string, Buffer>();
 
+  // Cut frames: PRINT pdf per frame tile, from the cache (built inline only for a few).
+  const frameAssets = new Map<string, { fileName: string; buffer: Uint8Array }>();
+  if (cutFrames) {
+    const acct = await getOrCreateAccountingSettings();
+    const frameLengthMm =
+      cutFrames.frameLengthMm ?? lfContourCutSettings(parseProductionCostsJson(acct.productionCosts)).lfContourCutFrameLengthMm;
+    const loaded = await loadCutFramePlan(prisma, cutFrames.orderLineIds, frameLengthMm);
+    if (!loaded.ok) return NextResponse.json({ error: loaded.error }, { status: loaded.status });
+    const { plan, lines } = loaded;
+    const placementById = new Map(placements.map((p) => [p.tileId, p]));
+    const cached: Array<Uint8Array | null> = [];
+    for (const f of cutFrames.frames) {
+      const frame = plan.frames[f.frameIndex];
+      const pl = placementById.get(f.tileId);
+      if (!frame || !pl) return NextResponse.json({ error: "frame_not_found" }, { status: 404 });
+      // The tile must be the frame: 37 cm × its length, either way round.
+      const w = plan.frameWidthMm / 10;
+      const l = frame.lengthMm / 10;
+      const fits = (a: number, b: number) => Math.abs(pl.widthCm - a) < 0.05 && Math.abs(pl.heightCm - b) < 0.05;
+      if (!fits(w, l) && !fits(l, w)) return NextResponse.json({ error: "frame_size_mismatch" }, { status: 409 });
+      cached.push(await readCachedCutFramePrint(plan, lines, f.frameIndex));
+    }
+    const missing = cutFrames.frames.filter((_, i) => !cached[i]).map((f) => f.frameIndex);
+    if (missing.length > LAYOUT_MAX_INLINE_CUT_FRAMES) {
+      return NextResponse.json({ error: "cut_frames_not_ready", missingFrameIndexes: missing }, { status: 409 });
+    }
+    for (let i = 0; i < cutFrames.frames.length; i++) {
+      const f = cutFrames.frames[i]!;
+      let buffer = cached[i];
+      if (!buffer) buffer = (await ensureCutFramePrint(plan, lines, f.frameIndex)).bytes;
+      if (!buffer) buffer = await readCachedCutFramePrint(plan, lines, f.frameIndex);
+      if (!buffer) return NextResponse.json({ error: "cut_frames_not_ready" }, { status: 409 });
+      frameAssets.set(f.tileId, { fileName: `${cutFrameNumberLabel(plan, f.frameIndex)}-PRINT.pdf`, buffer });
+    }
+  }
+
   // Canvas ("Panza din bumbac") mirrors a gallery-wrap margin onto every side;
   // the placement footprint already includes it, so every tile of this group
   // gets the same wrap. Other materials get an empty map (no wrap).
@@ -146,6 +208,8 @@ export async function POST(request: NextRequest) {
       placements,
       galleryWrapCmByTileId,
       getAsset: async (tileId) => {
+        const frame = frameAssets.get(tileId);
+        if (frame) return { tileId, fileName: frame.fileName, buffer: frame.buffer };
         const fileId = tileToFileId.get(tileId);
         if (!fileId) {
           throw new Error(`No file mapped for tile ${tileId}`);
@@ -165,7 +229,10 @@ export async function POST(request: NextRequest) {
         }
         return { tileId, fileName: file.fileName, buffer };
       },
-      releaseAssets: () => bufferByFileId.clear(),
+      releaseAssets: () => {
+        bufferByFileId.clear();
+        frameAssets.clear();
+      },
     });
 
     const fileName = buildRollLayoutPdfFileName(materialLabel, orderNumbers ?? []);

@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Coffee, CreditCard, FileText, Pencil, ScanLine, Sticker } from "lucide-react";
+import { BookOpen, Coffee, CreditCard, FileText, Pencil, ScanLine, Scissors, Sticker } from "lucide-react";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
 import { isGiftSetSku } from "@/lib/giftSet/giftSet";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
@@ -15,7 +15,7 @@ export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
   const { t } = useLanguageStore();
   switch (line.facts.kind) {
     case "lf": {
-      const { materialName, widthCm, heightCm, quantity, extrasRu, sheets } = line.facts.data;
+      const { materialName, widthCm, heightCm, quantity, extrasRu, sheets, contourCut } = line.facts.data;
       return (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
           <ScanLine className="h-3 w-3 shrink-0 text-sky-600" aria-hidden />
@@ -28,6 +28,16 @@ export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
           <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 leading-none">
             {t.admin.lfFilePrintCopiesBadge(quantity)}
           </span>
+          {contourCut ? (
+            // Cut stickers share the family card: mark them.
+            <span
+              className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-rose-800"
+              data-testid="lf-line-contour-cut-badge"
+            >
+              <Scissors className="h-3 w-3" aria-hidden />
+              {t.workshopBoard.cutLayout.lineBadge}
+            </span>
+          ) : null}
           {sheets ? (
             // Sheet material (VATMAN A1): how many sheets to print.
             <span className="shrink-0 rounded-md border border-sky-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-sky-900 leading-none">

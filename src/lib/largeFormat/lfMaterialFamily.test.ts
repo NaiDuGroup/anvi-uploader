@@ -34,6 +34,13 @@ describe("lfMaterialFamilyKey", () => {
     expect(new Set(families).size).toBe(families.length);
   });
 
+  it("legacy snapshot names with the width only join their family (ORACAL GLOSS 1.05 == 1.05*50m)", () => {
+    expect(lfMaterialFamilyKey("ORACAL GLOSS 1.05")).toBe(lfMaterialFamilyKey("ORACAL GLOSS 1.05*50m"));
+    expect(lfMaterialFamilyKey("ORACAL GLOSS 1,27 m")).toBe("ORACAL GLOSS");
+    // Not a roll width: kept.
+    expect(lfMaterialFamilyKey("PHOTO PAPER 200")).toBe("PHOTO PAPER 200");
+  });
+
   it("tolerates comma decimals and spaces around the asterisk", () => {
     expect(lfMaterialFamilyKey("ORACAL MATT 1,62 * 50 m")).toBe("ORACAL MATT");
   });

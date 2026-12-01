@@ -342,7 +342,7 @@ export interface WorkshopBoardGroupMeta {
   dtfFilm?: DtfFilmSpec;
   /** LF: the group is a sheet material (whole sheets, no roll layout). */
   lfSheet?: boolean;
-  /** LF: «Резка по контуру» lines (cut frames, «Раскладка резки»). */
+  /** LF: the card has «Резка по контуру» lines (cut frames: «Раскладка резки», frames on the roll layout). */
   lfContourCut?: boolean;
 }
 

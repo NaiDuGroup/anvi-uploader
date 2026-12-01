@@ -35,10 +35,7 @@ export const LF_CUT_MIN_FRAME_LENGTH_MM = 150;
 export const LF_CUT_SHORTEN_MIN_SAVING_MM = 50;
 /** Short frame lengths are whole 10 mm. */
 export const LF_CUT_FRAME_LENGTH_STEP_MM = 10;
-/** «Печать на рулон одним файлом»: frames turned 90° and stacked with this gap (mm). */
-export const LF_CUT_ROLL_GAP_MM = 10;
-/** Longest roll PDF (mm); PDF pages stop at 200 in = 5080 mm. */
-export const LF_CUT_ROLL_MAX_LENGTH_MM = 5000;
+
 
 const EPS = 1e-6;
 
@@ -640,54 +637,4 @@ export function cutFrameNumberLabel(plan: CutFramePlan, frameIndex: number): str
   const frame = plan.frames[frameIndex];
   const first = frame?.placements[0]?.orderNumber ?? plan.frames[0]?.placements[0]?.orderNumber ?? 0;
   return `${first}-${frameIndex + 1}`;
-}
-
-export interface CutRollPart {
-  /** 0-based. */
-  index: number;
-  frameIndexes: number[];
-  /** Page width = longest frame of the part (frames lie across the roll). */
-  widthMm: number;
-  /** Page length down the roll: frames × 370 + gaps. */
-  lengthMm: number;
-}
-
-/**
- * Roll PDFs of a plan: frames turned 90° and stacked down the page, at most
- * {@link LF_CUT_ROLL_MAX_LENGTH_MM} per file, the frames spread evenly over
- * the files (14 frames → 7 + 7, not 13 + 1).
- */
-export function cutFrameRollParts(
-  plan: Pick<CutFramePlan, "frameWidthMm" | "frames">,
-  maxLengthMm: number = LF_CUT_ROLL_MAX_LENGTH_MM,
-  gapMm: number = LF_CUT_ROLL_GAP_MM,
-): CutRollPart[] {
-  const n = plan.frames.length;
-  if (n === 0) return [];
-  const perRoll = Math.max(1, Math.floor((maxLengthMm + gapMm + EPS) / (plan.frameWidthMm + gapMm)));
-  const count = Math.ceil(n / perRoll);
-  const base = Math.floor(n / count);
-  const extra = n % count;
-  const parts: CutRollPart[] = [];
-  let next = 0;
-  for (let i = 0; i < count; i++) {
-    const size = base + (i < extra ? 1 : 0);
-    const frames = plan.frames.slice(next, next + size);
-    next += size;
-    parts.push({
-      index: i,
-      frameIndexes: frames.map((f) => f.index),
-      widthMm: Math.max(...frames.map((f) => f.lengthMm)),
-      lengthMm: size * plan.frameWidthMm + (size - 1) * gapMm,
-    });
-  }
-  return parts;
-}
-
-/** «10898-ROLL-1-frames1-7» (ASCII, file name of a roll PDF). */
-export function cutRollFileLabel(plan: CutFramePlan, part: CutRollPart): string {
-  const first = part.frameIndexes[0] ?? 0;
-  const last = part.frameIndexes[part.frameIndexes.length - 1] ?? first;
-  const order = cutFrameNumberLabel(plan, first).replace(/-\d+$/, "");
-  return `${order}-ROLL-${part.index + 1}-frames${first + 1}-${last + 1}`;
 }

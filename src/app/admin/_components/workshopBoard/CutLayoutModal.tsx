@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Loader2, RefreshCw, Rows3, Scissors, X } from "lucide-react";
+import { Download, Loader2, RefreshCw, Scissors, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { analyticContourPath, pathToSvgD, placePath } from "@/lib/largeFormat/contourGeometry";
@@ -42,8 +42,6 @@ interface CutPlan {
   unplacedCount: number;
   lines: PlanLine[];
   frames: PlanFrame[];
-  /** Roll files («Печать на рулон одним файлом»), ≤ 5000 mm each. */
-  rolls: Array<{ index: number; frameIndexes: number[]; widthMm: number; lengthMm: number; label: string }>;
 }
 
 async function postCutFrame<T>(body: Record<string, unknown>, c: CutT): Promise<T> {
@@ -68,8 +66,6 @@ function cutErrorText(code: string | undefined, c: CutT): string {
       return c.errLineNotFound;
     case "frame_not_found":
       return c.errFrameNotFound;
-    case "roll_frames_not_ready":
-      return c.errRollNotReady;
     default:
       return code && code.length < 200 ? c.errBuildCode(code) : c.errBuild;
   }
@@ -135,8 +131,8 @@ function FramePreview({ plan, frame, lines, c }: { plan: CutPlan; frame: PlanFra
  * frames for the Purcell (CameraCut). The ticked lines of all orders of the
  * group are planned together (one stream, the last frame cut short); the
  * plan comes from the server (the same one the PDFs use). Every frame gives
- * a PRINT and a CUT pdf; «Печать на рулон одним файлом» puts the PRINT
- * frames turned 90° on one page (≤ 5 m per file).
+ * a PRINT and a CUT pdf. On the roll the frames are tiles of the family
+ * roll layout («Собрать макет»).
  */
 export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; onClose: () => void }) {
   useBodyScrollLock(true);
@@ -166,7 +162,6 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const [rollProgress, setRollProgress] = useState<string | null>(null);
 
   const lengthMm = Number.parseInt(lengthText, 10);
   const lengthInvalid =
@@ -227,42 +222,6 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
       setError(e instanceof Error ? e.message : c.errBuild);
     } finally {
       setBusy(null);
-    }
-  }
-
-  /**
-   * Roll files: every frame's PRINT is built (or found cached) one request
-   * each — a request stays well inside the 300 s limit — then one more call
-   * stacks the stored frames into the roll PDF without re-rastering.
-   */
-  async function onDownloadRoll(): Promise<void> {
-    if (!plan) return;
-    setBusy("roll");
-    setError(null);
-    try {
-      const rolls = plan.rolls;
-      for (let r = 0; r < rolls.length; r++) {
-        const roll = rolls[r]!;
-        for (let k = 0; k < roll.frameIndexes.length; k++) {
-          setRollProgress(c.rollProgress(r + 1, rolls.length, k + 1, roll.frameIndexes.length));
-          await postCutFrame<{ downloadUrl: string }>(
-            { kind: "print", orderLineIds: lineIds, frameLengthMm: plan.frameLengthMm, frameIndex: roll.frameIndexes[k] },
-            c,
-          );
-        }
-        setRollProgress(c.rollMerging(r + 1, rolls.length));
-        const { downloadUrl } = await postCutFrame<{ downloadUrl: string }>(
-          { kind: "roll", orderLineIds: lineIds, frameLengthMm: plan.frameLengthMm, rollIndex: roll.index },
-          c,
-        );
-        clickDownload(downloadUrl);
-        await new Promise((res) => setTimeout(res, 400));
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : c.errBuild);
-    } finally {
-      setBusy(null);
-      setRollProgress(null);
     }
   }
 
@@ -374,16 +333,6 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
           </Button>
           <div className="ml-auto flex flex-wrap justify-end gap-2">
             <Button
-              variant="outline"
-              type="button"
-              disabled={!plan || plan.frames.length === 0 || dirty || loading || busy !== null}
-              onClick={() => void onDownloadRoll()}
-              data-testid="cut-layout-download-roll"
-            >
-              {busy === "roll" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Rows3 className="h-4 w-4" aria-hidden />}
-              {rollProgress ?? c.rollCta}
-            </Button>
-            <Button
               type="button"
               disabled={!plan || plan.frames.length === 0 || dirty || loading || busy !== null}
               onClick={() => void onDownloadAll()}
@@ -394,7 +343,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
             </Button>
           </div>
         </div>
-        {plan && plan.rolls.length > 0 && <p className="-mt-1 mb-2 text-right text-[11px] text-gray-500">{c.rollHint(plan.rolls.length)}</p>}
+        {plan && plan.frames.length > 0 && <p className="-mt-1 mb-2 text-right text-[11px] text-gray-500">{c.rollViaLayoutHint}</p>}
         {lengthInvalid && (
           <p className="mb-2 text-[11px] text-red-600">
             {c.lengthRange(FRAME_LENGTH_MIN_MM, FRAME_LENGTH_MAX_MM)}

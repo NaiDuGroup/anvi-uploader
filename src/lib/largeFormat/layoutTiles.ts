@@ -31,6 +31,9 @@ export function prepareTiles(
 
   for (const line of lines) {
     if (line.facts.kind !== "lf") continue;
+    // «Резка по контуру»: the stickers go on the roll inside their cut frames
+    // (one tile per frame, added by the layout modal), never one by one.
+    if (line.facts.data.contourCut) continue;
     const { widthCm, heightCm, quantity, materialName } = line.facts.data;
     const { orderNumber, orderLineId, lineIndex, totalLines } = line;
     const colorIdx = orderColorMap.get(orderNumber) ?? 0;

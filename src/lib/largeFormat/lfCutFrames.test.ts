@@ -3,8 +3,6 @@ import {
   LF_CUT_GAP_MM,
   LF_CUT_KEEP_OUT_MM,
   cutFrameNumberLabel,
-  cutFrameRollParts,
-  cutRollFileLabel,
   shortCutFrameLengthMm,
   cutFrameTilesFromLines,
   cutFramesForUniformPieces,
@@ -278,46 +276,5 @@ describe("planCutFrames — pooled stream", () => {
     const few = planCutFrames(stickers(2));
     expect(few.frames[0]!.lengthMm).toBe(150);
     expect(few.frames[0]!.placements[0]!.yMm).toBeCloseTo(20 + (110 - 35) / 2, 6);
-  });
-});
-
-describe("cutFrameRollParts", () => {
-  const planOf = (n: number, lastLength = 380): CutFramePlan => ({
-    frameWidthMm: 370,
-    frameLengthMm: 1000,
-    keepOutMm: 20,
-    gapMm: 3,
-    unplacedTileIds: [],
-    frames: Array.from({ length: n }, (_, i) => ({
-      index: i,
-      lengthMm: i === n - 1 ? lastLength : 1000,
-      placements: [{ tileId: `t${i}`, fileId: "f", orderLineId: "l", orderNumber: 10898, xMm: 30, yMm: 30, widthMm: 10, heightMm: 10, rotated: false }],
-      groups: [],
-      fileIds: ["f"],
-    })),
-  });
-
-  it("13 frames fit one 4930 mm roll file; 14 split evenly 7 + 7; every file ≤ 5000 mm", () => {
-    expect(cutFrameRollParts(planOf(13)).map((p) => [p.frameIndexes.length, p.lengthMm])).toEqual([[13, 4930]]);
-    const p14 = cutFrameRollParts(planOf(14));
-    expect(p14.map((p) => p.frameIndexes)).toEqual([
-      [0, 1, 2, 3, 4, 5, 6],
-      [7, 8, 9, 10, 11, 12, 13],
-    ]);
-    expect(p14.map((p) => p.lengthMm)).toEqual([2650, 2650]);
-    for (const n of [1, 27, 40, 100]) {
-      const parts = cutFrameRollParts(planOf(n));
-      expect(parts.flatMap((p) => p.frameIndexes)).toEqual(Array.from({ length: n }, (_, i) => i));
-      expect(parts.every((p) => p.lengthMm <= 5000)).toBe(true);
-    }
-    expect(cutFrameRollParts(planOf(27)).map((p) => p.frameIndexes.length)).toEqual([9, 9, 9]);
-  });
-
-  it("page width = longest frame of the file; names «10898-ROLL-k-framesA-B»", () => {
-    const plan = planOf(14);
-    const parts = cutFrameRollParts(plan);
-    expect(parts.map((p) => p.widthMm)).toEqual([1000, 1000]);
-    expect(cutFrameRollParts(planOf(1, 420))[0]!.widthMm).toBe(420);
-    expect(cutRollFileLabel(plan, parts[1]!)).toBe("10898-ROLL-2-frames8-14");
   });
 });

@@ -486,7 +486,7 @@ function BoardGroupCard({
   const isLf = productType === "large_format_print";
   /** Sheet material (VATMAN A1): printed sheet by sheet, no roll layout. */
   const isLfSheet = isLf && meta.lfSheet === true;
-  /** «Резка по контуру» card: cut frames for the Purcell, no roll layout. */
+  /** The card has «Резка по контуру» lines: cut frames preview + CUT files; their frames also go on the roll layout. */
   const isLfCut = isLf && meta.lfContourCut === true;
   const [cutLayoutOpen, setCutLayoutOpen] = useState(false);
   const borderColor = PRODUCT_TYPE_UI[sectionKey].groupBorderClass;
@@ -494,7 +494,7 @@ function BoardGroupCard({
   // Cheapest-roll hint: when the family has ≥2 catalog rolls, pack the whole
   // group on each and surface the winner with its savings vs the alternative.
   const rollHint = useMemo(() => {
-    if (!isLf || isLfSheet || isLfCut || !meta.familyKey) return null;
+    if (!isLf || isLfSheet || !meta.familyKey) return null;
     const candidates = lfRollCandidates.filter(
       (c) => c.familyKey === meta.familyKey,
     );
@@ -512,7 +512,7 @@ function BoardGroupCard({
     const savingsMdl = runnerUp.costMdl - best.costMdl;
     if (savingsMdl <= 0) return null;
     return { name: best.option.name, savingsMdl };
-  }, [isLf, isLfSheet, isLfCut, meta.familyKey, lfRollCandidates, group.lines]);
+  }, [isLf, isLfSheet, meta.familyKey, lfRollCandidates, group.lines]);
 
   return (
     <div className={cn("rounded-xl border border-gray-200 border-l-4 bg-white shadow-sm", borderColor)}>
@@ -635,7 +635,7 @@ function BoardGroupCard({
             </Button>
           )}
           {cutLayoutOpen && <CutLayoutModal group={group} onClose={() => setCutLayoutOpen(false)} />}
-          {isLf && !isLfSheet && !isLfCut && (
+          {isLf && !isLfSheet && (
             <Button
               variant="outline"
               size="sm"

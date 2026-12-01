@@ -2325,14 +2325,16 @@ export const ro: TranslationDictionary = {
       summary: (frames, widthMm, lengthMm, lastLengthMm, pieces, printMeters) =>
         `${frames} ${frames === 1 ? "cadru" : "cadre"} ${widthMm}×${lengthMm} mm${lastLengthMm !== lengthMm ? ` (ultimul ${widthMm}×${lastLengthMm})` : ""} · ${pieces} buc. · tipar ${printMeters} m`,
       frameSize: (widthMm, lengthMm) => `${widthMm}×${lengthMm} mm`,
-      rollCta: "Tipar pe rolă într-un singur fișier",
-      rollHint: (files) =>
-        files === 1
-          ? "Toate cadrele pe o pagină, rotite cu 90°, la 10 mm."
-          : `Cadre rotite cu 90°, la 10 mm; până la 5 m pe fișier — ${files} fișiere.`,
-      rollProgress: (roll, rolls, done, total) => `Rola ${roll}/${rolls}: cadrul ${done}/${total}`,
-      rollMerging: (roll, rolls) => `Rola ${roll}/${rolls}: asamblez fișierul…`,
-      errRollNotReady: "Nu toate cadrele rolei sunt gata — încercați din nou.",
+      rollViaLayoutHint: "Pe rolă cadrele se pun în «Asamblează machet» — lângă celelalte tipăriri ale acestui material.",
+      lineBadge: "tăiere pe contur",
+      frameTileLabel: (label, widthMm, lengthMm) => `Cadru ${label} · ${widthMm}×${lengthMm} mm`,
+      cutFilesTitle: (n) => `Fișiere de tăiere (${n})`,
+      cutFileTurned: "rotit pe rolă — înainte de tăiere rotiți cu 90° în sensul acelor de ceasornic",
+      cutFileAsIs: "pe rolă ca în fișierul de tăiere",
+      downloadAllCut: "Toate tăierile",
+      framesLoading: "Calculez cadrele de tăiere…",
+      framesPreparing: (done, total) => `Pregătesc cadrele ${done}/${total}`,
+      errFramesNotReady: "Nu toate cadrele de tăiere sunt gata — încercați din nou.",
       noneSelected: "Bifați pozițiile pentru așezare.",
       linesCount: (n) => `${n} poz.`,
       hint: "Margini 20 mm, spațiu 3 mm. Fișierul «Tipar» — la imprimantă, «Tăiere» — în Illustrator (CameraCut taie pe conturul roșu).",

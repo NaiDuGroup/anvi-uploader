@@ -445,8 +445,8 @@ function groupKey(facts: LineFacts): string {
     case "lf":
       // Sheet materials (VATMAN A1) print sheet by sheet: never on a roll card.
       if (facts.data.sheets) return `lfsheet::${facts.data.materialName}`;
-      // Cut stickers (Purcell) are laid out on cut frames: their own card per family.
-      if (facts.data.contourCut) return `lfcut::${lfMaterialFamilyKey(facts.data.materialName)}`;
+      // Cut stickers (Purcell) share the family card: their cut frames go on
+      // the same roll layout as the plain prints («Собрать макет»).
       return `lf::${lfMaterialFamilyKey(facts.data.materialName)}`;
     // Same paper and the same number of passes print together.
     case "sheet_product": return `sheet::${facts.data.paperName}::${facts.data.sides}`;
@@ -803,9 +803,8 @@ export function groupLines(
           meta.rollWidthMeters = null;
           meta.printableWidthMeters = null;
         }
-        if (firstFacts.data.contourCut) {
+        if (sorted.some((l) => l.facts.kind === "lf" && l.facts.data.contourCut)) {
           meta.lfContourCut = true;
-          resolvedLabel = `${resolvedLabel} · резка по контуру`;
         }
       } else if (firstFacts.kind === "mug") {
         meta.bodyColorHex = firstFacts.data.bodyColorHex;

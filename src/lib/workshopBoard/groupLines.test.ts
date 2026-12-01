@@ -169,7 +169,7 @@ describe("groupLines", () => {
     expect(group.aggregate.totalLinearMeters).toBeCloseTo(3.0);
   });
 
-  it("puts «Резка по контуру» lines on their own card (lfcut::family) with the cut facts", () => {
+  it("keeps «Резка по контуру» lines on the family card with the plain prints, with the cut facts", () => {
     const files = Array.from({ length: 1000 }, (_, i) => file(`c${i}`, "cut-1", 1, { fileName: `${i + 1}.png`, paperType: "large_format" }));
     const plainFile = file("p1", "plain-1", 1, { paperType: "large_format" });
     const order = makeOrder({
@@ -196,15 +196,33 @@ describe("groupLines", () => {
       files: [...files, plainFile],
     });
     const groups = groupLines([order])[0]!.groups;
-    expect(groups).toHaveLength(2);
-    const cutGroup = groups.find((g) => g.meta.lfContourCut)!;
-    expect(cutGroup.key).toBe("lfcut::ORACAL MATT");
-    expect(cutGroup.label).toBe("ORACAL MATT 1.27*50m · резка по контуру");
-    expect(cutGroup.lines[0]!.files).toHaveLength(1000);
-    const f = cutGroup.lines[0]!.facts;
+    expect(groups).toHaveLength(1);
+    const cutGroup = groups[0]!;
+    expect(cutGroup.meta.lfContourCut).toBe(true);
+    expect(cutGroup.key).toBe("lf::ORACAL MATT");
+    expect(cutGroup.label).toBe("ORACAL MATT");
+    const cutLine = cutGroup.lines.find((l) => l.orderLineId === "cut-1")!;
+    expect(cutLine.files).toHaveLength(1000);
+    const f = cutLine.facts;
     expect(f.kind === "lf" && f.data.contourCut).toEqual({ shape: "rounded", radiusMm: 3, outline: false, frames: 14 });
     expect(f.kind === "lf" && f.data.extrasRu).toBe("резка по контуру (скругл. R3 мм, 14 рамок)");
-    expect(groups.find((g) => !g.meta.lfContourCut)!.key).toBe("lf::ORACAL MATT");
+  });
+
+  it("a legacy snapshot «ORACAL GLOSS 1.05» joins the «ORACAL GLOSS 1.05*50m» card", () => {
+    const f1 = file("g1", "old-1", 1, { paperType: "large_format" });
+    const f2 = file("g2", "new-1", 1, { paperType: "large_format" });
+    const order = makeOrder({
+      id: "order-legacy",
+      orderNumber: 9000,
+      productType: "large_format_print",
+      orderLines: [
+        makeLine({ id: "old-1", productType: "large_format_print", largeFormatLineData: lfLineData("ORACAL GLOSS 1.05", 60, 90, 1, 1), files: [f1] }),
+        makeLine({ id: "new-1", productType: "large_format_print", largeFormatLineData: lfLineData("ORACAL GLOSS 1.05*50m", 50, 50, 1, 0.5), files: [f2] }),
+      ],
+      files: [f1, f2],
+    });
+    const groups = groupLines([order])[0]!.groups;
+    expect(groups.map((g) => g.key)).toEqual(["lf::ORACAL GLOSS"]);
   });
 
   it("puts a line priced as a roll on a material that is a sheet now on the sheet card (no roll widths)", () => {

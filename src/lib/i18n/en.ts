@@ -2311,14 +2311,16 @@ export const en: TranslationDictionary = {
       summary: (frames, widthMm, lengthMm, lastLengthMm, pieces, printMeters) =>
         `${frames} frame${frames === 1 ? "" : "s"} ${widthMm}×${lengthMm} mm${lastLengthMm !== lengthMm ? ` (last ${widthMm}×${lastLengthMm})` : ""} · ${pieces} pcs · print ${printMeters} m`,
       frameSize: (widthMm, lengthMm) => `${widthMm}×${lengthMm} mm`,
-      rollCta: "Print to roll as one file",
-      rollHint: (files) =>
-        files === 1
-          ? "All frames on one page, turned 90°, 10 mm apart."
-          : `Frames turned 90°, 10 mm apart; up to 5 m per file — ${files} files.`,
-      rollProgress: (roll, rolls, done, total) => `Roll ${roll}/${rolls}: frame ${done}/${total}`,
-      rollMerging: (roll, rolls) => `Roll ${roll}/${rolls}: building the file…`,
-      errRollNotReady: "Not all frames of the roll are ready — try again.",
+      rollViaLayoutHint: "Frames go on the roll in «Assemble layout» — next to the other prints of this material.",
+      lineBadge: "contour cut",
+      frameTileLabel: (label, widthMm, lengthMm) => `Frame ${label} · ${widthMm}×${lengthMm} mm`,
+      cutFilesTitle: (n) => `Cut files (${n})`,
+      cutFileTurned: "turned on the roll — rotate 90° clockwise before cutting",
+      cutFileAsIs: "on the roll as in the cut file",
+      downloadAllCut: "All cut files",
+      framesLoading: "Computing cut frames…",
+      framesPreparing: (done, total) => `Preparing frames ${done}/${total}`,
+      errFramesNotReady: "Not all cut frames are ready — try again.",
       noneSelected: "Tick the lines to lay out.",
       linesCount: (n) => `${n} lines`,
       hint: "Margins 20 mm, gap 3 mm. «Print» file goes to the printer, «Cut» to Illustrator (CameraCut cuts along the red contour).",

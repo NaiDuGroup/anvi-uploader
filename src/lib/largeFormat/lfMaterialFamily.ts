@@ -10,6 +10,12 @@
 
 /** Trailing roll-size token, e.g. " 1.27*50m", " 1,62 * 50 m", " 1.05*50". */
 const ROLL_SIZE_SUFFIX_PATTERN = /\s+\d+(?:[.,]\d+)?\s*\*\s*\d+(?:[.,]\d+)?(?:\s*m)?$/i;
+/**
+ * Legacy snapshot names carry the roll width only: "ORACAL GLOSS 1.05" (old
+ * orders) is the same roll as "ORACAL GLOSS 1.05*50m". A decimal width in
+ * metres (one digit, then 1–2 decimals, optional «m») is stripped too.
+ */
+const LEGACY_WIDTH_SUFFIX_PATTERN = /\s+\d[.,]\d{1,2}(?:\s*m)?$/i;
 
 /**
  * Family key derived from a material display name: the name with the trailing
@@ -18,6 +24,6 @@ const ROLL_SIZE_SUFFIX_PATTERN = /\s+\d+(?:[.,]\d+)?\s*\*\s*\d+(?:[.,]\d+)?(?:\s
  * such materials always form single-member families.
  */
 export function lfMaterialFamilyKey(name: string): string {
-  const stripped = name.trim().replace(ROLL_SIZE_SUFFIX_PATTERN, "");
+  const stripped = name.trim().replace(ROLL_SIZE_SUFFIX_PATTERN, "").replace(LEGACY_WIDTH_SUFFIX_PATTERN, "");
   return stripped.replace(/\s+/g, " ").trim();
 }

@@ -30,6 +30,13 @@ import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
 import { buildRollLayoutPdfFileName } from "@/lib/largeFormat/rollLayoutPdfFileName";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import {
+  CUT_FRAME_TILE_PREFIX,
+  CutFilesPanel,
+  clickDownload,
+  postCutFrame,
+  useCutFrameTiles,
+} from "./workshopBoard/CutFramesOnRoll";
 
 // ─── Colour palette for tiles (cycled by order number) ────────────────────────
 
@@ -573,9 +580,11 @@ export function LayoutPlannerModal({
     ReadonlyMap<string, OrientationPin>
   >(() => new Map());
 
+  // «Резка по контуру» lines go on the roll as their cut frames (one tile each).
+  const cutFrames = useCutFrameTiles(filteredLines, orderColorMap, wb.cutLayout);
   const tiles = useMemo(
-    () => prepareTiles(filteredLines, orderColorMap, includeBorder),
-    [filteredLines, orderColorMap, includeBorder],
+    () => [...prepareTiles(filteredLines, orderColorMap, includeBorder), ...cutFrames.tiles],
+    [filteredLines, orderColorMap, includeBorder, cutFrames.tiles],
   );
 
   // Drop pins for tiles that are no longer in the selection / qty set.
@@ -741,17 +750,34 @@ export function LayoutPlannerModal({
 
   const canDownloadPdf =
     tiles.length > 0 &&
+    cutFrames.ready &&
     result.unplacedTileIds.length === 0 &&
-    tileFileEntries.length === tiles.length;
+    tileFileEntries.length + cutFrames.tiles.length === tiles.length;
+  const [pdfProgress, setPdfProgress] = useState<string | null>(null);
 
   const handleDownloadPdf = useCallback(async () => {
     if (!canDownloadPdf) return;
     setPdfError(null);
     setPdfLoading(true);
     try {
-      if (usesGalleryWrap) {
-        // Canvas needs real mirrored pixels (sharp) — assemble on the server,
-        // which stores the PDF and returns a download URL.
+      const cutPlan = cutFrames.plan;
+      if (usesGalleryWrap || cutPlan) {
+        // Canvas needs real mirrored pixels (sharp), cut frames their PRINT
+        // pdfs — assemble on the server, which stores the PDF and returns a
+        // download URL. Every frame's PRINT is built first, one call each
+        // (cached), so the layout call only embeds them.
+        if (cutPlan) {
+          for (let i = 0; i < cutPlan.frames.length; i++) {
+            setPdfProgress(wb.cutLayout.framesPreparing(i + 1, cutPlan.frames.length));
+            await postCutFrame({
+              kind: "print",
+              orderLineIds: cutFrames.cutLineIds,
+              frameLengthMm: cutPlan.frameLengthMm,
+              frameIndex: cutPlan.frames[i]!.index,
+            });
+          }
+          setPdfProgress(null);
+        }
         const res = await fetch("/api/workshop-board/layout-pdf", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -762,21 +788,27 @@ export function LayoutPlannerModal({
             totalAlongCm: result.totalAlongCm,
             placements: result.placements,
             tiles: tileFileEntries,
+            ...(cutPlan
+              ? {
+                  cutFrames: {
+                    orderLineIds: cutFrames.cutLineIds,
+                    frameLengthMm: cutPlan.frameLengthMm,
+                    frames: cutPlan.frames.map((f) => ({ tileId: `${CUT_FRAME_TILE_PREFIX}${f.index}`, frameIndex: f.index })),
+                  },
+                }
+              : {}),
           }),
         });
         if (!res.ok) {
           const data = (await res.json().catch(() => null)) as
             | { error?: string }
             | null;
-          throw new Error(data?.error ?? wb.layoutPdfError);
+          throw new Error(
+            data?.error === "cut_frames_not_ready" ? wb.cutLayout.errFramesNotReady : (data?.error ?? wb.layoutPdfError),
+          );
         }
         const { downloadUrl } = (await res.json()) as { downloadUrl: string };
-        const anchor = document.createElement("a");
-        anchor.href = downloadUrl;
-        anchor.rel = "noopener";
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
+        clickDownload(downloadUrl);
         return;
       }
 
@@ -806,9 +838,12 @@ export function LayoutPlannerModal({
       setPdfError(err instanceof Error ? err.message : wb.layoutPdfError);
     } finally {
       setPdfLoading(false);
+      setPdfProgress(null);
     }
   }, [
     canDownloadPdf,
+    cutFrames.plan,
+    cutFrames.cutLineIds,
     usesGalleryWrap,
     rollLabel,
     filteredLines,
@@ -819,6 +854,7 @@ export function LayoutPlannerModal({
     fileNamesById,
     borderCmByTileId,
     wb.layoutPdfError,
+    wb.cutLayout,
   ]);
 
   // ── Confirm print: move stock attribution onto the actually used roll ─────
@@ -914,6 +950,10 @@ export function LayoutPlannerModal({
                   {wb.layoutGalleryWrap(layoutGalleryWrapCm)}
                 </span>
               )}
+              {cutFrames.cutLineIds.length > 0 && !cutFrames.ready && !cutFrames.error && (
+                <span className="font-medium text-sky-600">{wb.cutLayout.framesLoading}</span>
+              )}
+              {cutFrames.error && <span className="font-medium text-red-600">{cutFrames.error}</span>}
               {heldCount > 0 && (
                 <span data-testid="lf-planner-held-for-layout">{t.layoutIssue.heldInLayout(heldCount)}</span>
               )}
@@ -961,6 +1001,14 @@ export function LayoutPlannerModal({
                 onToggle={toggleLine}
                 onSelectAll={selectAllLines}
                 onDeselectAll={deselectAllLines}
+              />
+            )}
+            {cutFrames.plan && cutFrames.plan.frames.length > 0 && (
+              <CutFilesPanel
+                plan={cutFrames.plan}
+                cutLineIds={cutFrames.cutLineIds}
+                placements={result.placements}
+                c={wb.cutLayout}
               />
             )}
             {rollChoice && (
@@ -1127,7 +1175,7 @@ export function LayoutPlannerModal({
               }
             >
               <Download className="h-4 w-4" aria-hidden />
-              {pdfLoading ? wb.layoutGeneratingPdf : wb.layoutDownloadPdf}
+              {pdfProgress ?? (pdfLoading ? wb.layoutGeneratingPdf : wb.layoutDownloadPdf)}
             </Button>
             <Button
               type="button"

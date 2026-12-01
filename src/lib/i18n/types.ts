@@ -2550,15 +2550,23 @@ export interface TranslationDictionary {
       summary: (frames: number, widthMm: number, lengthMm: number, lastLengthMm: number, pieces: number, printMeters: number) => string;
       /** Size of one frame: «370×420 мм». */
       frameSize: (widthMm: number, lengthMm: number) => string;
-      /** «Печать на рулон одним файлом». */
-      rollCta: string;
-      /** Under the roll button: how many roll files. */
-      rollHint: (files: number) => string;
-      /** «Рулон 1/2: рамка 3/7». */
-      rollProgress: (roll: number, rolls: number, done: number, total: number) => string;
-      /** «Рулон 1/2: собираю файл…». */
-      rollMerging: (roll: number, rolls: number) => string;
-      errRollNotReady: string;
+      /** Under the frames: they go on the roll in «Собрать макет». */
+      rollViaLayoutHint: string;
+      /** Small badge of a cut line on the family card. */
+      lineBadge: string;
+      /** Roll layout: tile caption of a frame, «Рамка 9826-2 · 370×660 мм». */
+      frameTileLabel: (label: string, widthMm: number, lengthMm: number) => string;
+      /** Roll layout: «Файлы реза (2)». */
+      cutFilesTitle: (n: number) => string;
+      /** Roll layout: the frame lies turned on the roll. */
+      cutFileTurned: string;
+      /** Roll layout: the frame lies as in its CUT file. */
+      cutFileAsIs: string;
+      downloadAllCut: string;
+      framesLoading: string;
+      /** «Готовлю рамки 3/7». */
+      framesPreparing: (done: number, total: number) => string;
+      errFramesNotReady: string;
       noneSelected: string;
       linesCount: (n: number) => string;
       hint: string;
