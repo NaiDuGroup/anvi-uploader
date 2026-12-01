@@ -2404,8 +2404,18 @@ export const ru: TranslationDictionary = {
     cutLayout: {
       cta: "Раскладка резки",
       title: "Раскладка резки",
-      summary: (frames, widthMm, lengthMm, pieces, printMeters) =>
-        `${frames} ${ruFrames(frames)} ${widthMm}×${lengthMm} мм · ${pieces} шт. · печать ${printMeters} м`,
+      summary: (frames, widthMm, lengthMm, lastLengthMm, pieces, printMeters) =>
+        `${frames} ${ruFrames(frames)} ${widthMm}×${lengthMm} мм${lastLengthMm !== lengthMm ? ` (последняя ${widthMm}×${lastLengthMm})` : ""} · ${pieces} шт. · печать ${printMeters} м`,
+      frameSize: (widthMm, lengthMm) => `${widthMm}×${lengthMm} мм`,
+      rollCta: "Печать на рулон одним файлом",
+      rollHint: (files) =>
+        files === 1
+          ? "Все рамки на одной странице, повёрнуты на 90°, через 10 мм."
+          : `Рамки повёрнуты на 90°, через 10 мм; до 5 м в файле — ${files} ${files < 5 ? "файла" : "файлов"}.`,
+      rollProgress: (roll, rolls, done, total) => `Рулон ${roll}/${rolls}: рамка ${done}/${total}`,
+      rollMerging: (roll, rolls) => `Рулон ${roll}/${rolls}: собираю файл…`,
+      errRollNotReady: "Не все рамки рулона готовы — попробуйте ещё раз.",
+      noneSelected: "Отметьте позиции для раскладки.",
       linesCount: (n) => `${n} поз.`,
       hint: "Поля 20 мм, зазор 3 мм. Файл «Печать» — на принтер, «Рез» — в Illustrator (CameraCut режет по красному контуру).",
       heldLines: (n) => `Ждут макет: ${n} поз. — не в раскладке.`,

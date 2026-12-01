@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { analyticContourPath, polygonPath } from "./contourGeometry";
 import { traceAlphaContours } from "./contourTrace";
 import { prepareCutArtwork } from "./cutFrameArtwork";
-import { MM_TO_PT, buildCutFrameCutPdf, buildCutFramePrintPdf, cutFrameMarkCentresMm } from "./cutFramePdf";
+import { MM_TO_PT, buildCutFrameCutPdf, buildCutFramePrintPdf, buildCutRollPdf, cutFrameMarkCentresMm } from "./cutFramePdf";
 import { planCutFrames, type CutFrameTile } from "./lfCutFrames";
 
 const cut = { shape: "rounded" as const, radiusMm: 3 };
@@ -154,6 +154,59 @@ describe("cut frame PDFs", () => {
     expect(nums.some(([x, y]) => Math.abs(x! - 5.5 * MM_TO_PT) < 1e-6 && Math.abs(y! - 14.5 * MM_TO_PT) < 1e-6)).toBe(true);
     // Top-right circle: centre (360, 10) mm → right point (362.5, 990 from the bottom).
     expect(nums.some(([x, y]) => Math.abs(x! - 362.5 * MM_TO_PT) < 1e-6 && Math.abs(y! - 990 * MM_TO_PT) < 1e-6)).toBe(true);
+  });
+});
+
+describe("short last frame + roll PDF", () => {
+  // 100 pieces: 75 on frame 1, 25 (9 rows) on a 380 mm frame 2.
+  const plan = planCutFrames(tiles(100));
+  const common = (frameIndex: number) => ({
+    plan,
+    frameIndex,
+    frameLabel: `10898-${frameIndex + 1}`,
+    artworkSizeMm,
+    cutPath: () => analyticContourPath(100, 35, cut, "cut"),
+  });
+
+  it("PRINT and CUT of the short frame share its own MediaBox (370 × 380 mm); marks at its real corners", async () => {
+    expect(plan.frames.map((f) => f.lengthMm)).toEqual([1000, 380]);
+    const png = await stickerPng();
+    const art = await prepareCutArtwork(png, "1.png", { widthMm: 100, heightMm: 35 }, cut, { needArtwork: true });
+    const printBytes = await buildCutFramePrintPdf({ ...common(1), getArtwork: async () => art.artwork });
+    const cutBytes = await buildCutFrameCutPdf(common(1));
+    expect(mediaBox(printBytes)).toBe(mediaBox(cutBytes));
+    const [, , w, h] = mediaBox(printBytes).split(/\s+/).map(Number);
+    expect(w).toBeCloseTo(370 * MM_TO_PT, 2);
+    expect(h).toBeCloseTo(380 * MM_TO_PT, 2);
+    const text = pdfText(printBytes);
+    const nums = [...text.matchAll(/([\d.]+) ([\d.]+) m\n/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    // Top-right circle centre (360, 10) mm from the top → right point (362.5, 370) from the bottom.
+    expect(nums.some(([x, y]) => Math.abs(x! - 362.5 * MM_TO_PT) < 1e-6 && Math.abs(y! - 370 * MM_TO_PT) < 1e-6)).toBe(true);
+    // Every cut path inside the short page.
+    const cutNums = [...pdfText(cutBytes).matchAll(/([\d.]+) ([\d.]+) [ml]\n/g)].map((m) => Number(m[2]));
+    expect(Math.max(...cutNums)).toBeLessThanOrEqual((380 - 20) * MM_TO_PT + 1e-6);
+  });
+
+  it("ROLL: frames embedded (not re-rastered), turned 90°, stacked with 10 mm gaps and grey guide lines", async () => {
+    const png = await stickerPng();
+    const art = await prepareCutArtwork(png, "1.png", { widthMm: 100, heightMm: 35 }, cut, { needArtwork: true });
+    const frames = [];
+    for (const i of [0, 1]) frames.push({ bytes: await buildCutFramePrintPdf({ ...common(i), getArtwork: async () => art.artwork }) });
+    const roll = await buildCutRollPdf(frames);
+    const [, , w, h] = mediaBox(roll).split(/\s+/).map(Number);
+    // Width = longest frame (1000), length = 2 × 370 + 10.
+    expect(w).toBeCloseTo(1000 * MM_TO_PT, 2);
+    expect(h).toBeCloseTo(750 * MM_TO_PT, 2);
+    const text = pdfText(roll);
+    // Same 3 images as each frame PDF, once per frame — no new raster.
+    expect((text.match(/\/Subtype\s*\/Image/g) ?? []).length).toBe(6);
+    expect((text.match(/\/Subtype\s*\/Form/g) ?? []).length).toBe(2);
+    // Guide line: grey 0.25 pt.
+    expect(text).toContain("0.6 0.6 0.6 RG");
+    expect(text).toContain("0.25 w");
+    // 90° CCW: cos ≈ 0, sin = 1.
+    expect(text).toMatch(/[\d.e-]+ 1 -1 [\d.e-]+ 0 0 cm/);
+    await expect(buildCutRollPdf([])).rejects.toThrow();
   });
 });
 

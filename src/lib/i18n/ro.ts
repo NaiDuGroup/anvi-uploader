@@ -2322,8 +2322,18 @@ export const ro: TranslationDictionary = {
     cutLayout: {
       cta: "Așezare tăiere",
       title: "Așezare tăiere",
-      summary: (frames, widthMm, lengthMm, pieces, printMeters) =>
-        `${frames} ${frames === 1 ? "cadru" : "cadre"} ${widthMm}×${lengthMm} mm · ${pieces} buc. · tipar ${printMeters} m`,
+      summary: (frames, widthMm, lengthMm, lastLengthMm, pieces, printMeters) =>
+        `${frames} ${frames === 1 ? "cadru" : "cadre"} ${widthMm}×${lengthMm} mm${lastLengthMm !== lengthMm ? ` (ultimul ${widthMm}×${lastLengthMm})` : ""} · ${pieces} buc. · tipar ${printMeters} m`,
+      frameSize: (widthMm, lengthMm) => `${widthMm}×${lengthMm} mm`,
+      rollCta: "Tipar pe rolă într-un singur fișier",
+      rollHint: (files) =>
+        files === 1
+          ? "Toate cadrele pe o pagină, rotite cu 90°, la 10 mm."
+          : `Cadre rotite cu 90°, la 10 mm; până la 5 m pe fișier — ${files} fișiere.`,
+      rollProgress: (roll, rolls, done, total) => `Rola ${roll}/${rolls}: cadrul ${done}/${total}`,
+      rollMerging: (roll, rolls) => `Rola ${roll}/${rolls}: asamblez fișierul…`,
+      errRollNotReady: "Nu toate cadrele rolei sunt gata — încercați din nou.",
+      noneSelected: "Bifați pozițiile pentru așezare.",
       linesCount: (n) => `${n} poz.`,
       hint: "Margini 20 mm, spațiu 3 mm. Fișierul «Tipar» — la imprimantă, «Tăiere» — în Illustrator (CameraCut taie pe conturul roșu).",
       heldLines: (n) => `Așteaptă macheta: ${n} poz. — nu sunt în așezare.`,

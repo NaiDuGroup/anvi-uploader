@@ -9,6 +9,12 @@
  * around every order's block with «#order» above its top-left corner, and
  * optionally a 0.25 pt black outline on the sticker edge. No red anywhere.
  *
+ * ROLL — «Печать на рулон одним файлом»: the PRINT pages of several frames
+ * turned 90° counter-clockwise (frame length across the roll, frame number
+ * at the right edge) and stacked down one page, 10 mm apart, a thin grey
+ * guide line across every gap. The operator turns each cut-off piece 90°
+ * clockwise to feed it — then it matches its portrait CUT file.
+ *
  * CUT — what Illustrator + CameraCut cut: the same page with ONLY closed
  * red (#E30613) 1 pt stroked paths — no fill, no image, no text, no marks
  * (anything else would be cut too).
@@ -16,6 +22,7 @@
 import {
   PDFDocument,
   StandardFonts,
+  degrees,
   appendBezierCurve,
   closePath,
   concatTransformationMatrix,
@@ -35,7 +42,7 @@ import {
   type PDFPage,
 } from "pdf-lib";
 import { BEZIER_K, type PathOp } from "./contourGeometry";
-import type { CutFramePlacement, CutFramePlan } from "./lfCutFrames";
+import { LF_CUT_ROLL_GAP_MM, type CutFrame, type CutFramePlacement, type CutFramePlan } from "./lfCutFrames";
 
 export const MM_TO_PT = 72 / 25.4;
 /** CameraCut cut colour #E30613. */
@@ -85,8 +92,9 @@ export interface CutFramePrintPdfInput extends CutFramePdfInput {
   getArtwork: (fileId: string) => Promise<CutFrameArtwork>;
 }
 
-function pageOf(doc: PDFDocument, plan: CutFramePlan): PDFPage {
-  return doc.addPage([plan.frameWidthMm * MM_TO_PT, plan.frameLengthMm * MM_TO_PT]);
+/** Frame page: 370 mm × this frame's own length (the last frame may be short). */
+function pageOf(doc: PDFDocument, plan: CutFramePlan, frame: CutFrame): PDFPage {
+  return doc.addPage([plan.frameWidthMm * MM_TO_PT, frame.lengthMm * MM_TO_PT]);
 }
 
 /** Page-space operators of a page-mm path (y down) on a page `pageHeightMm` tall. */
@@ -141,9 +149,9 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
   const { plan } = input;
   const frame = plan.frames[input.frameIndex];
   if (!frame) throw new Error(`cut frame ${input.frameIndex} not in plan`);
-  const H = plan.frameLengthMm;
+  const H = frame.lengthMm;
   const doc = await PDFDocument.create();
-  const page = pageOf(doc, plan);
+  const page = pageOf(doc, plan, frame);
 
   // Artwork: one XObject per file, drawn for every copy.
   type Embedded = { name: PDFName; formSize?: { w: number; h: number }; swapped?: boolean };
@@ -257,9 +265,9 @@ export async function buildCutFrameCutPdf(input: CutFramePdfInput): Promise<Uint
   const { plan } = input;
   const frame = plan.frames[input.frameIndex];
   if (!frame) throw new Error(`cut frame ${input.frameIndex} not in plan`);
-  const H = plan.frameLengthMm;
+  const H = frame.lengthMm;
   const doc = await PDFDocument.create();
-  const page = pageOf(doc, plan);
+  const page = pageOf(doc, plan, frame);
   const ops: PDFOperator[] = [
     pushGraphicsState(),
     setStrokingRgbColor(CUT_RED.r, CUT_RED.g, CUT_RED.b),
@@ -286,4 +294,49 @@ function circlePath(cx: number, cy: number, r: number): PathOp[] {
     { op: "C", x1: cx + k, y1: cy - r, x2: cx + r, y2: cy - k, x: cx + r, y: cy },
     { op: "Z" },
   ];
+}
+
+/** Grey 0.25 pt guide line across the gap between two frames of a roll PDF. */
+export const ROLL_GUIDE_GREY = 0.6;
+
+export interface CutRollPdfFrame {
+  /** PRINT pdf of the frame (one page, 370 mm × frame length). */
+  bytes: Uint8Array;
+}
+
+/**
+ * ROLL pdf: the frames' PRINT pages embedded as they are (no re-raster),
+ * frame 1 at the top. Page = longest frame × (frames × 370 + gaps).
+ */
+export async function buildCutRollPdf(frames: readonly CutRollPdfFrame[], gapMm: number = LF_CUT_ROLL_GAP_MM): Promise<Uint8Array> {
+  if (frames.length === 0) throw new Error("roll without frames");
+  const doc = await PDFDocument.create();
+  const embedded = [];
+  for (const f of frames) {
+    const [ep] = await doc.embedPdf(f.bytes, [0]);
+    if (!ep) throw new Error("empty frame PDF");
+    embedded.push(ep);
+  }
+  const gap = gapMm * MM_TO_PT;
+  // Turned 90°: the frame's length runs across the page, its width down it.
+  const pageW = Math.max(...embedded.map((e) => e.height));
+  const pageH = embedded.reduce((s, e) => s + e.width, 0) + gap * (embedded.length - 1);
+  const page = doc.addPage([pageW, pageH]);
+  let top = pageH;
+  embedded.forEach((e, i) => {
+    const bottom = top - e.width;
+    // 90° CCW about (x, y): the frame occupies [x − h, x] × [y, y + w].
+    page.drawPage(e, { x: e.height, y: bottom, rotate: degrees(90) });
+    if (i < embedded.length - 1) {
+      const yLine = bottom - gap / 2;
+      page.drawLine({
+        start: { x: 0, y: yLine },
+        end: { x: pageW, y: yLine },
+        thickness: 0.25,
+        color: rgb(ROLL_GUIDE_GREY, ROLL_GUIDE_GREY, ROLL_GUIDE_GREY),
+      });
+    }
+    top = bottom - gap;
+  });
+  return doc.save({ useObjectStreams: false });
 }

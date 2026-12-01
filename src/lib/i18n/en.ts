@@ -2308,8 +2308,18 @@ export const en: TranslationDictionary = {
     cutLayout: {
       cta: "Cut layout",
       title: "Cut layout",
-      summary: (frames, widthMm, lengthMm, pieces, printMeters) =>
-        `${frames} frame${frames === 1 ? "" : "s"} ${widthMm}×${lengthMm} mm · ${pieces} pcs · print ${printMeters} m`,
+      summary: (frames, widthMm, lengthMm, lastLengthMm, pieces, printMeters) =>
+        `${frames} frame${frames === 1 ? "" : "s"} ${widthMm}×${lengthMm} mm${lastLengthMm !== lengthMm ? ` (last ${widthMm}×${lastLengthMm})` : ""} · ${pieces} pcs · print ${printMeters} m`,
+      frameSize: (widthMm, lengthMm) => `${widthMm}×${lengthMm} mm`,
+      rollCta: "Print to roll as one file",
+      rollHint: (files) =>
+        files === 1
+          ? "All frames on one page, turned 90°, 10 mm apart."
+          : `Frames turned 90°, 10 mm apart; up to 5 m per file — ${files} files.`,
+      rollProgress: (roll, rolls, done, total) => `Roll ${roll}/${rolls}: frame ${done}/${total}`,
+      rollMerging: (roll, rolls) => `Roll ${roll}/${rolls}: building the file…`,
+      errRollNotReady: "Not all frames of the roll are ready — try again.",
+      noneSelected: "Tick the lines to lay out.",
       linesCount: (n) => `${n} lines`,
       hint: "Margins 20 mm, gap 3 mm. «Print» file goes to the printer, «Cut» to Illustrator (CameraCut cuts along the red contour).",
       heldLines: (n) => `Waiting for artwork: ${n} lines — not in the layout.`,

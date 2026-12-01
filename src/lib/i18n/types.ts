@@ -2546,8 +2546,20 @@ export interface TranslationDictionary {
     cutLayout: {
       cta: string;
       title: string;
-      /** «7 рамок 370×1000 мм · 500 шт. · печать 2.59 м». */
-      summary: (frames: number, widthMm: number, lengthMm: number, pieces: number, printMeters: number) => string;
+      /** «7 рамок 370×1000 мм (последняя 370×380) · 500 шт. · печать 2.59 м»; `lastLengthMm` = `lengthMm` when not short. */
+      summary: (frames: number, widthMm: number, lengthMm: number, lastLengthMm: number, pieces: number, printMeters: number) => string;
+      /** Size of one frame: «370×420 мм». */
+      frameSize: (widthMm: number, lengthMm: number) => string;
+      /** «Печать на рулон одним файлом». */
+      rollCta: string;
+      /** Under the roll button: how many roll files. */
+      rollHint: (files: number) => string;
+      /** «Рулон 1/2: рамка 3/7». */
+      rollProgress: (roll: number, rolls: number, done: number, total: number) => string;
+      /** «Рулон 1/2: собираю файл…». */
+      rollMerging: (roll: number, rolls: number) => string;
+      errRollNotReady: string;
+      noneSelected: string;
       linesCount: (n: number) => string;
       hint: string;
       heldLines: (n: number) => string;

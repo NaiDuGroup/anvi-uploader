@@ -4,19 +4,17 @@
  * preview), the PDF route and the line pricing all call it with the same
  * pieces and get the same frames.
  *
- * Frame page = 370 mm wide × frame length (default 1000 mm). Nothing may sit
- * within 20 mm of any edge (registration marks + cutter keep-out); pieces are
- * 3 mm apart. Pieces are grouped per order: an order's pieces form one block
- * (a grid when they all share one size, else MaxRects); blocks are stacked
- * from the top of the frame, an order continues on the next frame when it
- * does not fit. Inside an order: line order, then file name (natural sort).
+ * Frame page = 370 mm wide × frame length (default 1000 mm, the last frame
+ * shorter — see {@link planCutFrames}). Nothing may sit within 20 mm of any
+ * edge (registration marks + cutter keep-out); pieces are 3 mm apart. All
+ * selected lines of all orders are planned as ONE stream: orders follow each
+ * other on a frame and continue on the next one; inside an order: line order,
+ * then file name (natural sort). Every block gets a grey box + «#order».
  *
  * Coordinates are millimetres, origin at the top-left corner of the frame
  * page, y down. Reference: order 10898, 100×35 → 3 columns × 25 rows = 75
  * per frame, the grid centred (proven on the real cutter).
  */
-import { packTilesOnSheets } from "./lfSheetLayoutPack";
-import type { GroupTilePackTile } from "./groupTilePack";
 import { LF_CUT_FRAME_DEFAULT_LENGTH_MM, LF_CUT_FRAME_WIDTH_MM } from "./lfContourCutTypes";
 
 export const LF_CUT_KEEP_OUT_MM = 20;
@@ -25,8 +23,22 @@ export const LF_CUT_GAP_MM = 3;
 export const LF_CUT_GROUP_BOX_PAD_MM = 2;
 /** Vertical space between two order blocks on one frame (box + label + box). */
 export const LF_CUT_GROUP_SPACING_MM = 8;
+/** Horizontal space between the pieces of two blocks side by side (box 2 mm + 2 mm + box 2 mm). */
+export const LF_CUT_BLOCK_SIDE_SPACING_MM = 6;
+/** A grid + turned strip replaces a plain grid only when it holds this much more (10 %). */
+export const LF_CUT_MIXED_MIN_GAIN = 0.1;
 /** Frames per plan (safety cap). */
 export const LF_CUT_MAX_FRAMES = 500;
+/** Shortest (last) frame, mm. */
+export const LF_CUT_MIN_FRAME_LENGTH_MM = 150;
+/** The last frame keeps the full length unless cutting it short saves at least this much (mm). */
+export const LF_CUT_SHORTEN_MIN_SAVING_MM = 50;
+/** Short frame lengths are whole 10 mm. */
+export const LF_CUT_FRAME_LENGTH_STEP_MM = 10;
+/** «Печать на рулон одним файлом»: frames turned 90° and stacked with this gap (mm). */
+export const LF_CUT_ROLL_GAP_MM = 10;
+/** Longest roll PDF (mm); PDF pages stop at 200 in = 5080 mm. */
+export const LF_CUT_ROLL_MAX_LENGTH_MM = 5000;
 
 const EPS = 1e-6;
 
@@ -70,6 +82,8 @@ export interface CutFrameGroupBox {
 export interface CutFrame {
   /** 0-based. */
   index: number;
+  /** Page length of this frame (mm): the plan's length, the last frame shorter. */
+  lengthMm: number;
   placements: CutFramePlacement[];
   groups: CutFrameGroupBox[];
   /** Distinct file ids on this frame (first-seen order). */
@@ -78,6 +92,7 @@ export interface CutFrame {
 
 export interface CutFramePlan {
   frameWidthMm: number;
+  /** Nominal frame length (every frame but the last). */
   frameLengthMm: number;
   keepOutMm: number;
   gapMm: number;
@@ -134,15 +149,284 @@ function chooseGrid(w: number, h: number, usableW: number, usableH: number, gap:
   return best;
 }
 
-interface OpenFrame {
-  frame: CutFrame;
-  /** Next free y (mm, page coords) — bottom of the last block, before spacing. */
-  cursorY: number | null;
+/** A run of the stream: consecutive pieces of one order with one size (a line, or same-size lines). */
+interface Run {
+  orderNumber: number;
+  tiles: CutFrameTile[];
+  w: number;
+  h: number;
+  /** Orientation with the most pieces per full frame (the 10898 grid). */
+  preferRotated: boolean;
+}
+
+interface SkySeg {
+  x0: number;
+  x1: number;
+  h: number;
+}
+
+/** Bottom-left skyline over the usable width (usable-area coordinates, y down). */
+class Skyline {
+  segs: SkySeg[];
+  constructor(readonly width: number) {
+    this.segs = [{ x0: 0, x1: width, h: 0 }];
+  }
+  heightOver(x: number, w: number): number {
+    let h = 0;
+    for (const s of this.segs) if (s.x1 > x + EPS && s.x0 < x + w - EPS) h = Math.max(h, s.h);
+    return h;
+  }
+  raise(x0: number, x1: number, h: number): void {
+    const out: SkySeg[] = [];
+    for (const s of this.segs) {
+      if (s.x1 <= x0 + EPS || s.x0 >= x1 - EPS) {
+        out.push(s);
+        continue;
+      }
+      if (s.x0 < x0 - EPS) out.push({ x0: s.x0, x1: x0, h: s.h });
+      out.push({ x0: Math.max(s.x0, x0), x1: Math.min(s.x1, x1), h: Math.max(s.h, h) });
+      if (s.x1 > x1 + EPS) out.push({ x0: x1, x1: s.x1, h: s.h });
+    }
+    // Merge equal neighbours so candidate positions stay few.
+    const merged: SkySeg[] = [];
+    for (const s of out) {
+      const last = merged[merged.length - 1];
+      if (last && Math.abs(last.h - s.h) < EPS && Math.abs(last.x1 - s.x0) < EPS) last.x1 = s.x1;
+      else merged.push({ ...s });
+    }
+    this.segs = merged;
+  }
+}
+
+/** One grid of a block: `count` pieces row-major, `cols` per row, offset from the block corner. */
+interface BlockPart {
+  dx: number;
+  dy: number;
+  cols: number;
+  count: number;
+  pw: number;
+  ph: number;
+  rotated: boolean;
+}
+
+interface BlockChoice {
+  x: number;
+  y: number;
+  parts: BlockPart[];
+  count: number;
+  blockW: number;
+  blockH: number;
+  complete: boolean;
+  /** Pieces in both orientations (grid + a strip of turned pieces). */
+  mixed: boolean;
+  rotated: boolean;
+  score: number;
+}
+
+/** Block of one run on a frame, usable-area coordinates. */
+interface PlacedBlock extends BlockChoice {
+  orderNumber: number;
+  tiles: CutFrameTile[];
+}
+
+function partSize(p: BlockPart, gap: number): { w: number; h: number } {
+  if (p.count <= 0) return { w: 0, h: 0 };
+  const cols = Math.min(p.cols, p.count);
+  const rows = Math.ceil(p.count / p.cols);
+  return { w: p.dx + cols * p.pw + (cols - 1) * gap, h: p.dy + rows * p.ph + (rows - 1) * gap };
+}
+
+/** Width from `x` on which the skyline is at most `y`. */
+function freeWidthAt(sky: Skyline, x: number, y: number): number {
+  let end = x;
+  for (const s of sky.segs) {
+    if (s.x1 <= x + EPS) continue;
+    if (s.h > y + EPS) break;
+    end = s.x1;
+  }
+  return end - x;
 }
 
 /**
- * Lay the pieces out on cut frames. Order blocks keep order-number order;
- * the result never depends on the input order of the tiles.
+ * Best block for the next `n` pieces of a run on the open frame: the whole
+ * rest when it fits somewhere (lowest bottom, then narrowest — leaves room
+ * beside it for the next run), else as many pieces as fit. Plain grids
+ * first; a grid plus a strip of turned pieces (as the sheet packer does,
+ * e.g. 250×60: 15 lying + 3 standing beside) only when it holds more.
+ */
+function chooseBlock(run: Run, n: number, sky: Skyline, usableW: number, usableH: number, gap: number): BlockChoice | null {
+  const orientations: Array<[number, number, boolean]> = [[run.w, run.h, false]];
+  if (Math.abs(run.w - run.h) > EPS) orientations.push([run.h, run.w, true]);
+  // Turning against the preferred grid must save more than one of its rows.
+  const penalty = (run.preferRotated ? run.w : run.h) + gap;
+  let best: BlockChoice | null = null;
+  const better = (a: BlockChoice, b: BlockChoice | null): boolean => {
+    if (!b) return true;
+    if (a.complete !== b.complete) return a.complete;
+    if (a.complete) {
+      if (Math.abs(a.score - b.score) > EPS) return a.score < b.score;
+      if (Math.abs(a.blockW - b.blockW) > EPS) return a.blockW < b.blockW;
+    } else {
+      if (a.mixed !== b.mixed) {
+        // Turned strips only for a real gain: 100×35 stays the proven 3 × 25 = 75
+        // (a strip would give 79), 250×60 gets 15 + 3 = 18 instead of 15.
+        const [m, g] = a.mixed ? [a, b] : [b, a];
+        const mixedWins = m.count >= Math.max(g.count + 2, Math.ceil(g.count * (1 + LF_CUT_MIXED_MIN_GAIN) - EPS));
+        if (mixedWins || m.count <= g.count) return a.mixed === mixedWins;
+        return !a.mixed;
+      }
+      if (a.count !== b.count) return a.count > b.count;
+      const ap = a.rotated === run.preferRotated;
+      const bp = b.rotated === run.preferRotated;
+      if (ap !== bp) return ap;
+    }
+    if (Math.abs(a.y - b.y) > EPS) return a.y < b.y;
+    if (Math.abs(a.x - b.x) > EPS) return a.x < b.x;
+    return !a.rotated && b.rotated;
+  };
+  const consider = (x: number, y: number, parts: BlockPart[], cap: number, rotated: boolean, mixed: boolean) => {
+    const count = Math.min(n, cap);
+    if (count < 1) return;
+    // Fill the parts in order.
+    let left = count;
+    const used = parts.map((p) => {
+      const c = Math.min(left, p.count);
+      left -= c;
+      return { ...p, count: c };
+    }).filter((p) => p.count > 0);
+    if (mixed && used.length < 2) return; // same as a plain grid
+    let blockW = 0;
+    let blockH = 0;
+    for (const p of used) {
+      const sz = partSize(p, gap);
+      blockW = Math.max(blockW, sz.w);
+      blockH = Math.max(blockH, sz.h);
+    }
+    const complete = cap >= n;
+    const c: BlockChoice = {
+      x,
+      y,
+      parts: used,
+      count,
+      blockW,
+      blockH,
+      complete,
+      mixed,
+      rotated,
+      score: y + blockH + (rotated !== run.preferRotated || mixed ? penalty : 0),
+    };
+    if (better(c, best)) best = c;
+  };
+
+  for (const seg of sky.segs) {
+    const x = seg.x0;
+    // Plain grids, `cols` wide, wherever the skyline lets them sit.
+    for (const [pw, ph, rotated] of orientations) {
+      const maxCols = Math.min(n, fitCount(usableW - x, pw, gap));
+      for (let cols = 1; cols <= maxCols; cols++) {
+        const blockW = cols * pw + (cols - 1) * gap;
+        const y = sky.heightOver(x, blockW);
+        const rowsFit = fitCount(usableH - y, ph, gap);
+        if (rowsFit < 1) continue;
+        consider(x, y, [{ dx: 0, dy: 0, cols, count: rowsFit * cols, pw, ph, rotated }], rowsFit * cols, rotated, false);
+      }
+    }
+    // Grid + strip of turned pieces in the free rectangle at this corner.
+    if (orientations.length < 2) continue;
+    const y = seg.h;
+    const W = freeWidthAt(sky, x, y);
+    const H = usableH - y;
+    for (const [aw, ah, aRot] of orientations) {
+      const [bw, bh] = [ah, aw];
+      const colsA = fitCount(W, aw, gap);
+      const rowsA = fitCount(H, ah, gap);
+      if (colsA < 1 || rowsA < 1) continue;
+      // k columns of A on the left, B in the rest of the width.
+      for (let k = 1; k < colsA; k++) {
+        const usedW = k * (aw + gap);
+        const colsB = fitCount(W - usedW, bw, gap);
+        const rowsB = fitCount(H, bh, gap);
+        if (colsB < 1 || rowsB < 1) continue;
+        consider(
+          x,
+          y,
+          [
+            { dx: 0, dy: 0, cols: k, count: k * rowsA, pw: aw, ph: ah, rotated: aRot },
+            { dx: usedW, dy: 0, cols: colsB, count: colsB * rowsB, pw: bw, ph: bh, rotated: !aRot },
+          ],
+          k * rowsA + colsB * rowsB,
+          aRot,
+          true,
+        );
+      }
+      // All columns of A + B beside them (the strip left over at the right).
+      {
+        const usedW = colsA * (aw + gap);
+        const colsB = fitCount(W - usedW, bw, gap);
+        const rowsB = fitCount(H, bh, gap);
+        if (colsB >= 1 && rowsB >= 1) {
+          consider(
+            x,
+            y,
+            [
+              { dx: 0, dy: 0, cols: colsA, count: colsA * rowsA, pw: aw, ph: ah, rotated: aRot },
+              { dx: usedW, dy: 0, cols: colsB, count: colsB * rowsB, pw: bw, ph: bh, rotated: !aRot },
+            ],
+            colsA * rowsA + colsB * rowsB,
+            aRot,
+            true,
+          );
+        }
+      }
+      // k rows of A on top, B rows below.
+      for (let k = 1; k <= rowsA; k++) {
+        const usedH = k * (ah + gap);
+        const rowsB = fitCount(H - usedH, bh, gap);
+        const colsB = fitCount(W, bw, gap);
+        if (colsB < 1 || rowsB < 1) continue;
+        consider(
+          x,
+          y,
+          [
+            { dx: 0, dy: 0, cols: colsA, count: colsA * k, pw: aw, ph: ah, rotated: aRot },
+            { dx: 0, dy: usedH, cols: colsB, count: colsB * rowsB, pw: bw, ph: bh, rotated: !aRot },
+          ],
+          colsA * k + colsB * rowsB,
+          aRot,
+          true,
+        );
+      }
+    }
+  }
+  return best;
+}
+
+/** Length of a frame holding `contentH` mm of pieces when it is the last one. */
+export function shortCutFrameLengthMm(contentHeightMm: number, nominalLengthMm: number, keepOutMm: number = LF_CUT_KEEP_OUT_MM): number {
+  const step = LF_CUT_FRAME_LENGTH_STEP_MM;
+  const fit = Math.ceil((contentHeightMm + 2 * keepOutMm - EPS) / step) * step;
+  const len = Math.min(nominalLengthMm, Math.max(LF_CUT_MIN_FRAME_LENGTH_MM, fit));
+  return nominalLengthMm - len < LF_CUT_SHORTEN_MIN_SAVING_MM ? nominalLengthMm : len;
+}
+
+/**
+ * Lay the pieces out on cut frames — ALL given lines and orders as one
+ * stream, so a frame is filled with whatever comes next:
+ *
+ * - Stream order: order number, line, natural file name. Consecutive pieces
+ *   of one order with one size form a run; a run is laid out as a grid block
+ *   (row-major, so file order reads left→right, top→bottom).
+ * - Blocks go on the frame bottom-left (skyline): below the previous block
+ *   (8 mm, room for the «#order» label) or BESIDE it when the rest of the
+ *   run fits there (6 mm). A run that does not fit continues on the next
+ *   frame, so orders never leave a frame half-empty while more pieces wait.
+ * - Each run keeps its best full-frame orientation (10898: 100×35 standing,
+ *   3 × 25 = 75) unless turning it saves more than one row.
+ * - Frames are centred; the LAST frame is cut short: content + 20 mm keep-out
+ *   at both ends, rounded up to 10 mm (min 150 mm; full length kept when it
+ *   would save under 50 mm).
+ *
+ * The result never depends on the input order of the tiles.
  */
 export function planCutFrames(tiles: readonly CutFrameTile[], opts: PlanCutFramesOptions = {}): CutFramePlan {
   const frameWidthMm = opts.frameWidthMm ?? LF_CUT_FRAME_WIDTH_MM;
@@ -151,8 +435,6 @@ export function planCutFrames(tiles: readonly CutFrameTile[], opts: PlanCutFrame
   const gapMm = opts.gapMm ?? LF_CUT_GAP_MM;
   const usableW = frameWidthMm - 2 * keepOutMm;
   const usableH = frameLengthMm - 2 * keepOutMm;
-  const top = keepOutMm;
-  const bottom = frameLengthMm - keepOutMm;
 
   const plan: CutFramePlan = { frameWidthMm, frameLengthMm, keepOutMm, gapMm, frames: [], unplacedTileIds: [] };
   if (usableW <= 0 || usableH <= 0) {
@@ -160,168 +442,135 @@ export function planCutFrames(tiles: readonly CutFrameTile[], opts: PlanCutFrame
     return plan;
   }
 
-  // Orders ascending; inside: line, natural file name, piece id.
-  const byOrder = new Map<number, CutFrameTile[]>();
+  const stream: CutFrameTile[] = [];
   for (const t of tiles) {
     const fits =
       (t.widthMm <= usableW + EPS && t.heightMm <= usableH + EPS) ||
       (t.heightMm <= usableW + EPS && t.widthMm <= usableH + EPS);
-    if (!(t.widthMm > 0 && t.heightMm > 0) || !fits) {
-      plan.unplacedTileIds.push(t.id);
+    if (!(t.widthMm > 0 && t.heightMm > 0) || !fits) plan.unplacedTileIds.push(t.id);
+    else stream.push(t);
+  }
+  stream.sort(
+    (a, b) =>
+      a.orderNumber - b.orderNumber ||
+      a.lineIndex - b.lineIndex ||
+      (a.orderLineId < b.orderLineId ? -1 : a.orderLineId > b.orderLineId ? 1 : 0) ||
+      naturalCompare(a.fileName, b.fileName) ||
+      naturalCompare(a.id, b.id),
+  );
+
+  const runs: Run[] = [];
+  for (const t of stream) {
+    const last = runs[runs.length - 1];
+    if (last && last.orderNumber === t.orderNumber && Math.abs(last.w - t.widthMm) < 1e-3 && Math.abs(last.h - t.heightMm) < 1e-3) {
+      last.tiles.push(t);
       continue;
     }
-    const arr = byOrder.get(t.orderNumber) ?? [];
-    arr.push(t);
-    byOrder.set(t.orderNumber, arr);
+    const grid = chooseGrid(t.widthMm, t.heightMm, usableW, usableH, gapMm);
+    runs.push({ orderNumber: t.orderNumber, tiles: [t], w: t.widthMm, h: t.heightMm, preferRotated: grid?.rotated ?? false });
   }
-  const orderNumbers = [...byOrder.keys()].sort((a, b) => a - b);
 
-  let cur: OpenFrame | null = null;
-  const newFrame = (): OpenFrame => {
-    if (plan.frames.length >= LF_CUT_MAX_FRAMES) throw new Error("cut_frames_too_many");
-    const frame: CutFrame = { index: plan.frames.length, placements: [], groups: [], fileIds: [] };
-    plan.frames.push(frame);
-    return { frame, cursorY: null };
-  };
-  /** y where the next block starts on the open frame, or null when the frame is empty. */
-  const nextBlockY = (f: OpenFrame): number | null => (f.cursorY == null ? null : f.cursorY + LF_CUT_GROUP_SPACING_MM);
-
-  const addBlock = (f: OpenFrame, orderNumber: number, placed: CutFramePlacement[]) => {
-    if (placed.length === 0) return;
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
-    for (const p of placed) {
-      f.frame.placements.push(p);
-      if (!f.frame.fileIds.includes(p.fileId)) f.frame.fileIds.push(p.fileId);
-      x0 = Math.min(x0, p.xMm);
-      y0 = Math.min(y0, p.yMm);
-      x1 = Math.max(x1, p.xMm + p.widthMm);
-      y1 = Math.max(y1, p.yMm + p.heightMm);
+  // 1. Fill frames with blocks (usable-area coordinates).
+  const rawFrames: PlacedBlock[][] = [];
+  let runIdx = 0;
+  let offset = 0;
+  while (runIdx < runs.length) {
+    if (rawFrames.length >= LF_CUT_MAX_FRAMES) throw new Error("cut_frames_too_many");
+    const sky = new Skyline(usableW);
+    const blocks: PlacedBlock[] = [];
+    while (runIdx < runs.length) {
+      const run = runs[runIdx]!;
+      const n = run.tiles.length - offset;
+      const choice = chooseBlock(run, n, sky, usableW, usableH, gapMm);
+      if (!choice) break;
+      blocks.push({ ...choice, orderNumber: run.orderNumber, tiles: run.tiles.slice(offset, offset + choice.count) });
+      sky.raise(choice.x, Math.min(usableW, choice.x + choice.blockW + LF_CUT_BLOCK_SIDE_SPACING_MM), choice.y + choice.blockH + LF_CUT_GROUP_SPACING_MM);
+      offset += choice.count;
+      if (offset >= run.tiles.length) {
+        runIdx++;
+        offset = 0;
+      }
+      // The run goes on to the next frame: nothing after it may jump ahead.
+      if (!choice.complete) break;
     }
-    // Box 2 mm around the block, clamped to the keep-out.
-    const bx0 = Math.max(keepOutMm, x0 - LF_CUT_GROUP_BOX_PAD_MM);
-    const by0 = Math.max(keepOutMm, y0 - LF_CUT_GROUP_BOX_PAD_MM);
-    const bx1 = Math.min(frameWidthMm - keepOutMm, x1 + LF_CUT_GROUP_BOX_PAD_MM);
-    const by1 = Math.min(frameLengthMm - keepOutMm, y1 + LF_CUT_GROUP_BOX_PAD_MM);
-    f.frame.groups.push({ orderNumber, xMm: bx0, yMm: by0, widthMm: bx1 - bx0, heightMm: by1 - by0 });
-    f.cursorY = y1;
-  };
+    if (blocks.length === 0) {
+      // Cannot happen after the size check; never loop forever.
+      for (const t of runs[runIdx]!.tiles.slice(offset)) plan.unplacedTileIds.push(t.id);
+      runIdx++;
+      offset = 0;
+      continue;
+    }
+    rawFrames.push(blocks);
+  }
 
-  for (const orderNumber of orderNumbers) {
-    const list = byOrder.get(orderNumber)!;
-    list.sort(
-      (a, b) =>
-        a.lineIndex - b.lineIndex ||
-        (a.orderLineId < b.orderLineId ? -1 : a.orderLineId > b.orderLineId ? 1 : 0) ||
-        naturalCompare(a.fileName, b.fileName) ||
-        naturalCompare(a.id, b.id),
-    );
-    const w0 = list[0]!.widthMm;
-    const h0 = list[0]!.heightMm;
-    const uniform = list.every((t) => Math.abs(t.widthMm - w0) < 1e-3 && Math.abs(t.heightMm - h0) < 1e-3);
-    const grid = uniform ? chooseGrid(w0, h0, usableW, usableH, gapMm) : null;
-
-    if (grid) {
-      const pitch = grid.h + gapMm;
-      const fullRows = fitCount(usableH, grid.h, gapMm);
-      const gridW = grid.cols * grid.w + (grid.cols - 1) * gapMm;
-      const x0 = keepOutMm + (usableW - gridW) / 2;
-      // Row quantisation slack, split above / below (10898: 6.5 mm).
-      const slackTop = (usableH - (fullRows * grid.h + (fullRows - 1) * gapMm)) / 2;
-      let i = 0;
-      while (i < list.length) {
-        if (!cur) cur = newFrame();
-        const startY = nextBlockY(cur) ?? top + slackTop;
-        const rowsFit = fitCount(bottom - startY, grid.h, gapMm);
-        if (rowsFit < 1) {
-          cur = newFrame();
-          continue;
-        }
-        const take = Math.min(list.length - i, rowsFit * grid.cols);
-        const placed: CutFramePlacement[] = [];
-        for (let k = 0; k < take; k++) {
-          const t = list[i + k]!;
-          const row = Math.floor(k / grid.cols);
-          const col = k % grid.cols;
+  // 2. Page coordinates: centred, last frame short.
+  rawFrames.forEach((blocks, index) => {
+    let contentW = 0;
+    let contentH = 0;
+    for (const b of blocks) {
+      contentW = Math.max(contentW, b.x + b.blockW);
+      contentH = Math.max(contentH, b.y + b.blockH);
+    }
+    const isLast = index === rawFrames.length - 1;
+    const lengthMm = isLast ? shortCutFrameLengthMm(contentH, frameLengthMm, keepOutMm) : frameLengthMm;
+    const dx = keepOutMm + (usableW - contentW) / 2;
+    const dy = keepOutMm + (lengthMm - 2 * keepOutMm - contentH) / 2;
+    const frame: CutFrame = { index, lengthMm, placements: [], groups: [], fileIds: [] };
+    for (const b of blocks) {
+      const placed: CutFramePlacement[] = [];
+      let k = 0;
+      for (const part of b.parts) {
+        for (let i = 0; i < part.count; i++) {
+          const t = b.tiles[k++]!;
           placed.push({
             tileId: t.id,
             fileId: t.fileId,
             orderLineId: t.orderLineId,
             orderNumber: t.orderNumber,
-            xMm: x0 + col * (grid.w + gapMm),
-            yMm: startY + row * pitch,
-            widthMm: grid.w,
-            heightMm: grid.h,
-            rotated: grid.rotated,
+            xMm: dx + b.x + part.dx + (i % part.cols) * (part.pw + gapMm),
+            yMm: dy + b.y + part.dy + Math.floor(i / part.cols) * (part.ph + gapMm),
+            widthMm: part.pw,
+            heightMm: part.ph,
+            rotated: part.rotated,
           });
         }
-        addBlock(cur, orderNumber, placed);
-        i += take;
-        if (i < list.length) cur = newFrame();
       }
-      continue;
-    }
-
-    // Mixed sizes: MaxRects on the free part of the frame, then whole frames.
-    let rest: CutFrameTile[] = list;
-    while (rest.length > 0) {
-      if (!cur) cur = newFrame();
-      const startY = nextBlockY(cur) ?? top;
-      const freeH = bottom - startY;
-      const byId = new Map(rest.map((t) => [t.id, t]));
-      const packTiles: GroupTilePackTile[] = rest.map((t) => ({
-        id: t.id,
-        label: t.fileName,
-        widthCm: t.widthMm / 10,
-        heightCm: t.heightMm / 10,
-        allowRotate: true,
-      }));
-      const packed =
-        freeH > EPS
-          ? packTilesOnSheets(packTiles, { sheetWidthCm: usableW / 10, sheetHeightCm: freeH / 10, marginMm: 0 }, gapMm / 10)
-          : null;
-      const first = packed?.sheets[0];
-      if (!first || first.placements.length === 0) {
-        if (cur.frame.placements.length === 0) {
-          // Does not fit even an empty frame (cannot happen after the size check).
-          for (const t of rest) plan.unplacedTileIds.push(t.id);
-          break;
-        }
-        cur = newFrame();
-        continue;
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (const p of placed) {
+        frame.placements.push(p);
+        if (!frame.fileIds.includes(p.fileId)) frame.fileIds.push(p.fileId);
+        x0 = Math.min(x0, p.xMm);
+        y0 = Math.min(y0, p.yMm);
+        x1 = Math.max(x1, p.xMm + p.widthMm);
+        y1 = Math.max(y1, p.yMm + p.heightMm);
       }
-      let maxX = 0;
-      for (const p of first.placements) maxX = Math.max(maxX, (p.xCm + p.widthCm) * 10);
-      const dx = keepOutMm + (usableW - maxX) / 2;
-      const placed: CutFramePlacement[] = first.placements
-        .map((p) => {
-          const t = byId.get(p.tileId)!;
-          return {
-            tileId: t.id,
-            fileId: t.fileId,
-            orderLineId: t.orderLineId,
-            orderNumber: t.orderNumber,
-            xMm: dx + p.xCm * 10,
-            yMm: startY + p.yCm * 10,
-            widthMm: p.widthCm * 10,
-            heightMm: p.heightCm * 10,
-            rotated: p.rotated,
-          };
-        })
-        .sort((a, b) => a.yMm - b.yMm || a.xMm - b.xMm);
-      addBlock(cur, orderNumber, placed);
-      const done = new Set(placed.map((p) => p.tileId));
-      rest = rest.filter((t) => !done.has(t.id));
-      if (rest.length > 0) cur = newFrame();
+      // Box 2 mm around the block, clamped to the keep-out.
+      const bx0 = Math.max(keepOutMm, x0 - LF_CUT_GROUP_BOX_PAD_MM);
+      const by0 = Math.max(keepOutMm, y0 - LF_CUT_GROUP_BOX_PAD_MM);
+      const bx1 = Math.min(frameWidthMm - keepOutMm, x1 + LF_CUT_GROUP_BOX_PAD_MM);
+      const by1 = Math.min(lengthMm - keepOutMm, y1 + LF_CUT_GROUP_BOX_PAD_MM);
+      frame.groups.push({ orderNumber: b.orderNumber, xMm: bx0, yMm: by0, widthMm: bx1 - bx0, heightMm: by1 - by0 });
     }
-  }
+    plan.frames.push(frame);
+  });
 
   return plan;
 }
 
-/** Frames needed for `quantity` identical pieces of one line (pricing). */
+/**
+ * Frames needed for `quantity` identical pieces of one line (pricing).
+ *
+ * Pricing stays per line, standalone, as at order time: the frames this line
+ * would take alone (= what {@link planCutFrames} gives for that line alone).
+ * Pooling on the board only saves the workshop roll — a line's price never
+ * depends on what other orders happen to be cut with it. A short last frame
+ * still takes 0.37 m of roll (frames lie ACROSS the roll, their length is
+ * the roll width used), so print metres stay frames × 0.37 m and the fee
+ * formula is unchanged.
+ */
 export function cutFramesForUniformPieces(
   widthMm: number,
   heightMm: number,
@@ -390,4 +639,54 @@ export function cutFrameNumberLabel(plan: CutFramePlan, frameIndex: number): str
   const frame = plan.frames[frameIndex];
   const first = frame?.placements[0]?.orderNumber ?? plan.frames[0]?.placements[0]?.orderNumber ?? 0;
   return `${first}-${frameIndex + 1}`;
+}
+
+export interface CutRollPart {
+  /** 0-based. */
+  index: number;
+  frameIndexes: number[];
+  /** Page width = longest frame of the part (frames lie across the roll). */
+  widthMm: number;
+  /** Page length down the roll: frames × 370 + gaps. */
+  lengthMm: number;
+}
+
+/**
+ * Roll PDFs of a plan: frames turned 90° and stacked down the page, at most
+ * {@link LF_CUT_ROLL_MAX_LENGTH_MM} per file, the frames spread evenly over
+ * the files (14 frames → 7 + 7, not 13 + 1).
+ */
+export function cutFrameRollParts(
+  plan: Pick<CutFramePlan, "frameWidthMm" | "frames">,
+  maxLengthMm: number = LF_CUT_ROLL_MAX_LENGTH_MM,
+  gapMm: number = LF_CUT_ROLL_GAP_MM,
+): CutRollPart[] {
+  const n = plan.frames.length;
+  if (n === 0) return [];
+  const perRoll = Math.max(1, Math.floor((maxLengthMm + gapMm + EPS) / (plan.frameWidthMm + gapMm)));
+  const count = Math.ceil(n / perRoll);
+  const base = Math.floor(n / count);
+  const extra = n % count;
+  const parts: CutRollPart[] = [];
+  let next = 0;
+  for (let i = 0; i < count; i++) {
+    const size = base + (i < extra ? 1 : 0);
+    const frames = plan.frames.slice(next, next + size);
+    next += size;
+    parts.push({
+      index: i,
+      frameIndexes: frames.map((f) => f.index),
+      widthMm: Math.max(...frames.map((f) => f.lengthMm)),
+      lengthMm: size * plan.frameWidthMm + (size - 1) * gapMm,
+    });
+  }
+  return parts;
+}
+
+/** «10898-ROLL-1-frames1-7» (ASCII, file name of a roll PDF). */
+export function cutRollFileLabel(plan: CutFramePlan, part: CutRollPart): string {
+  const first = part.frameIndexes[0] ?? 0;
+  const last = part.frameIndexes[part.frameIndexes.length - 1] ?? first;
+  const order = cutFrameNumberLabel(plan, first).replace(/-\d+$/, "");
+  return `${order}-ROLL-${part.index + 1}-frames${first + 1}-${last + 1}`;
 }

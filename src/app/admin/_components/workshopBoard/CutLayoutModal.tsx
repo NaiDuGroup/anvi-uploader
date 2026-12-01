@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Loader2, RefreshCw, Scissors, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Download, Loader2, RefreshCw, Rows3, Scissors, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { analyticContourPath, pathToSvgD, placePath } from "@/lib/largeFormat/contourGeometry";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import { heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
+import { LineSelectionPanel } from "../LayoutPlannerModal";
 import type { WorkshopBoardGroup } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import type { TranslationDictionary } from "@/lib/i18n/types";
@@ -28,6 +29,8 @@ interface PlanLine {
 interface PlanFrame {
   index: number;
   label: string;
+  /** This frame's page length (the last frame is cut short). */
+  lengthMm: number;
   groups: Array<{ orderNumber: number; xMm: number; yMm: number; widthMm: number; heightMm: number }>;
   placements: Array<{ orderLineId: string; xMm: number; yMm: number; widthMm: number; heightMm: number; rotated: boolean }>;
 }
@@ -39,6 +42,8 @@ interface CutPlan {
   unplacedCount: number;
   lines: PlanLine[];
   frames: PlanFrame[];
+  /** Roll files («Печать на рулон одним файлом»), ≤ 5000 mm each. */
+  rolls: Array<{ index: number; frameIndexes: number[]; widthMm: number; lengthMm: number; label: string }>;
 }
 
 async function postCutFrame<T>(body: Record<string, unknown>, c: CutT): Promise<T> {
@@ -63,6 +68,8 @@ function cutErrorText(code: string | undefined, c: CutT): string {
       return c.errLineNotFound;
     case "frame_not_found":
       return c.errFrameNotFound;
+    case "roll_frames_not_ready":
+      return c.errRollNotReady;
     default:
       return code && code.length < 200 ? c.errBuildCode(code) : c.errBuild;
   }
@@ -80,7 +87,7 @@ function clickDownload(url: string): void {
 /** SVG preview of one frame: keep-out, marks, order boxes and the cut contours. */
 function FramePreview({ plan, frame, lines, c }: { plan: CutPlan; frame: PlanFrame; lines: Map<string, PlanLine>; c: CutT }) {
   const W = plan.frameWidthMm;
-  const H = plan.frameLengthMm;
+  const H = frame.lengthMm;
   const k = plan.keepOutMm;
   const d = useMemo(() => {
     const parts: string[] = [];
@@ -125,15 +132,33 @@ function FramePreview({ plan, frame, lines, c }: { plan: CutPlan; frame: PlanFra
 
 /**
  * «Раскладка резки»: ORACAL MATT / GLOSS stickers with contour cut on 370 mm
- * frames for the Purcell (CameraCut). The plan comes from the server (the
- * same one the PDFs use); every frame gives a PRINT and a CUT pdf.
+ * frames for the Purcell (CameraCut). The ticked lines of all orders of the
+ * group are planned together (one stream, the last frame cut short); the
+ * plan comes from the server (the same one the PDFs use). Every frame gives
+ * a PRINT and a CUT pdf; «Печать на рулон одним файлом» puts the PRINT
+ * frames turned 90° on one page (≤ 5 m per file).
  */
 export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; onClose: () => void }) {
   useBodyScrollLock(true);
   const c = useLanguageStore().t.workshopBoard.cutLayout;
   const lines = useMemo(() => lfPlannerLines(group.lines).filter((l) => l.facts.kind === "lf" && l.facts.data.contourCut), [group.lines]);
   const held = heldForLayoutCount(group.lines);
-  const lineIds = useMemo(() => lines.map((l) => l.orderLineId), [lines]);
+  // Ticked lines (default: all of the group), kept in board order.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set(lines.map((l) => l.orderLineId)));
+  const lineIds = useMemo(() => lines.map((l) => l.orderLineId).filter((id) => selectedIds.has(id)), [lines, selectedIds]);
+  const orderColorMap = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const l of lines) if (!m.has(l.orderNumber)) m.set(l.orderNumber, m.size);
+    return m;
+  }, [lines]);
+  const toggleLine = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const [plan, setPlan] = useState<CutPlan | null>(null);
   const [lengthText, setLengthText] = useState<string>("");
@@ -141,32 +166,44 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [rollProgress, setRollProgress] = useState<string | null>(null);
 
   const lengthMm = Number.parseInt(lengthText, 10);
   const lengthInvalid =
     lengthText.trim() !== "" && (!Number.isFinite(lengthMm) || lengthMm < FRAME_LENGTH_MIN_MM || lengthMm > FRAME_LENGTH_MAX_MM);
   const dirty = plan !== null && lengthText.trim() !== "" && !lengthInvalid && lengthMm !== plan.frameLengthMm;
 
+  // Frame length of the shown plan (kept when the ticked lines change); last request wins.
+  const appliedLengthRef = useRef<number | undefined>(undefined);
+  const requestSeq = useRef(0);
   const loadPlan = useCallback(
     async (frameLengthMm?: number) => {
-      if (lineIds.length === 0) return;
+      const seq = ++requestSeq.current;
+      if (lineIds.length === 0) {
+        setPlan(null);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setError(null);
       try {
         const p = await postCutFrame<CutPlan>({ kind: "plan", orderLineIds: lineIds, ...(frameLengthMm ? { frameLengthMm } : {}) }, c);
+        if (seq !== requestSeq.current) return;
+        appliedLengthRef.current = p.frameLengthMm;
         setPlan(p);
         setLengthText(String(p.frameLengthMm));
       } catch (e) {
-        setError(e instanceof Error ? e.message : c.errPlan);
+        if (seq === requestSeq.current) setError(e instanceof Error ? e.message : c.errPlan);
       } finally {
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
     },
     [lineIds, c],
   );
 
+  // First load, and again whenever the ticked lines change (same frame length).
   useEffect(() => {
-    void loadPlan();
+    void loadPlan(appliedLengthRef.current);
   }, [loadPlan]);
 
   const lineMap = useMemo(() => new Map((plan?.lines ?? []).map((l) => [l.id, l])), [plan]);
@@ -190,6 +227,42 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
       setError(e instanceof Error ? e.message : c.errBuild);
     } finally {
       setBusy(null);
+    }
+  }
+
+  /**
+   * Roll files: every frame's PRINT is built (or found cached) one request
+   * each — a request stays well inside the 300 s limit — then one more call
+   * stacks the stored frames into the roll PDF without re-rastering.
+   */
+  async function onDownloadRoll(): Promise<void> {
+    if (!plan) return;
+    setBusy("roll");
+    setError(null);
+    try {
+      const rolls = plan.rolls;
+      for (let r = 0; r < rolls.length; r++) {
+        const roll = rolls[r]!;
+        for (let k = 0; k < roll.frameIndexes.length; k++) {
+          setRollProgress(c.rollProgress(r + 1, rolls.length, k + 1, roll.frameIndexes.length));
+          await postCutFrame<{ downloadUrl: string }>(
+            { kind: "print", orderLineIds: lineIds, frameLengthMm: plan.frameLengthMm, frameIndex: roll.frameIndexes[k] },
+            c,
+          );
+        }
+        setRollProgress(c.rollMerging(r + 1, rolls.length));
+        const { downloadUrl } = await postCutFrame<{ downloadUrl: string }>(
+          { kind: "roll", orderLineIds: lineIds, frameLengthMm: plan.frameLengthMm, rollIndex: roll.index },
+          c,
+        );
+        clickDownload(downloadUrl);
+        await new Promise((res) => setTimeout(res, 400));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : c.errBuild);
+    } finally {
+      setBusy(null);
+      setRollProgress(null);
     }
   }
 
@@ -241,10 +314,11 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
                     plan.frames.length,
                     plan.frameWidthMm,
                     plan.frameLengthMm,
+                    plan.frames[plan.frames.length - 1]?.lengthMm ?? plan.frameLengthMm,
                     pieces,
                     Math.round(plan.frames.length * plan.frameWidthMm) / 1000,
                   )
-                : c.linesCount(lines.length)}
+                : c.linesCount(lineIds.length)}
             </p>
             <p className="mt-0.5 text-[11px] text-gray-500">
               {c.hint}
@@ -260,6 +334,19 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
+
+        {lines.length > 1 && (
+          <div className="mb-3">
+            <LineSelectionPanel
+              lines={lines}
+              selectedLineIds={selectedIds}
+              orderColorMap={orderColorMap}
+              onToggle={toggleLine}
+              onSelectAll={() => setSelectedIds(new Set(lines.map((l) => l.orderLineId)))}
+              onDeselectAll={() => setSelectedIds(new Set())}
+            />
+          </div>
+        )}
 
         <div className="mb-3 flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1 text-[11px] font-medium text-gray-700">
@@ -285,10 +372,20 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
             <RefreshCw className="h-4 w-4" aria-hidden />
             {c.recalc}
           </Button>
-          <div className="ml-auto">
+          <div className="ml-auto flex flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              type="button"
+              disabled={!plan || plan.frames.length === 0 || dirty || loading || busy !== null}
+              onClick={() => void onDownloadRoll()}
+              data-testid="cut-layout-download-roll"
+            >
+              {busy === "roll" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Rows3 className="h-4 w-4" aria-hidden />}
+              {rollProgress ?? c.rollCta}
+            </Button>
             <Button
               type="button"
-              disabled={!plan || plan.frames.length === 0 || dirty || busy !== null}
+              disabled={!plan || plan.frames.length === 0 || dirty || loading || busy !== null}
               onClick={() => void onDownloadAll()}
               data-testid="cut-layout-download-all"
             >
@@ -297,6 +394,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
             </Button>
           </div>
         </div>
+        {plan && plan.rolls.length > 0 && <p className="-mt-1 mb-2 text-right text-[11px] text-gray-500">{c.rollHint(plan.rolls.length)}</p>}
         {lengthInvalid && (
           <p className="mb-2 text-[11px] text-red-600">
             {c.lengthRange(FRAME_LENGTH_MIN_MM, FRAME_LENGTH_MAX_MM)}
@@ -315,17 +413,22 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
 
         {lines.length === 0 ? (
           <p className="text-xs text-gray-500">{c.noLines}</p>
+        ) : lineIds.length === 0 ? (
+          <p className="text-xs text-gray-500">{c.noneSelected}</p>
         ) : loading && !plan ? (
           <p className="flex items-center gap-2 py-8 text-xs text-gray-500">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
             {c.computing}
           </p>
         ) : plan ? (
-          <div className={dirty || loading ? "grid grid-cols-2 gap-3 opacity-50 sm:grid-cols-4" : "grid grid-cols-2 gap-3 sm:grid-cols-4"}>
+          <div className={dirty || loading ? "grid grid-cols-2 items-start gap-3 opacity-50 sm:grid-cols-4" : "grid grid-cols-2 items-start gap-3 sm:grid-cols-4"}>
             {plan.frames.map((f) => (
               <div key={f.index} className="rounded-lg border border-gray-200 bg-gray-50 p-2" data-testid="cut-layout-frame">
-                <div className="mb-1 flex items-center justify-between text-[11px] text-gray-600">
+                <div className="mb-1 flex items-center justify-between gap-1 text-[11px] text-gray-600">
                   <span className="font-semibold text-gray-900">{f.label}</span>
+                  <span className="tabular-nums" data-testid="cut-layout-frame-size">
+                    {c.frameSize(plan.frameWidthMm, f.lengthMm)}
+                  </span>
                   <span>{c.pieces(f.placements.length)}</span>
                 </div>
                 <FramePreview plan={plan} frame={f} lines={lineMap} c={c} />

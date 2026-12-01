@@ -8,6 +8,12 @@
  *
  * The print part of a cut line is priced as any roll line, but its running
  * metres are the frames printed across the roll: frames × 0.37 m.
+ *
+ * Decision (2026-12, pooled board layout): the price is computed per line,
+ * standalone, at order time — the frames this line takes alone. The board
+ * pools all lines into shared frames and cuts the last frame short, but a
+ * short frame still uses a full 0.37 m of roll (its length runs across the
+ * roll), so roll metres = frames × 0.37 m whatever the frame length.
  */
 import { z } from "zod";
 import { LF_CONTOUR_CUT_SETTING_DEFAULTS, type ProductionCostsConfig } from "@/lib/accounting/types";
@@ -161,7 +167,7 @@ export function lfContourCutFeeMdl(
 
 export interface LfContourCutQuote {
   frames: number;
-  /** Running metres of roll = frames × 0.37. */
+  /** Running metres of roll = frames × 0.37 (a short last frame too: it lies across the roll). */
   linearMeters: number;
   contourMeters: number;
   feeMdl: number;

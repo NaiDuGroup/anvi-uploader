@@ -3,11 +3,16 @@ import {
   LF_CUT_GAP_MM,
   LF_CUT_KEEP_OUT_MM,
   cutFrameNumberLabel,
+  cutFrameRollParts,
+  cutRollFileLabel,
+  shortCutFrameLengthMm,
   cutFrameTilesFromLines,
   cutFramesForUniformPieces,
   planCutFrames,
+  type CutFramePlan,
   type CutFrameTile,
 } from "./lfCutFrames";
+import { packTilesOnSheets } from "./lfSheetLayoutPack";
 
 function stickers(n: number, order = 10898, w = 100, h = 35, line = "line-a"): CutFrameTile[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -52,8 +57,11 @@ describe("planCutFrames — 10898 reference (100×35 on 370×1000)", () => {
     expect(plan.frames).toHaveLength(14);
     expect(plan.frames.slice(0, 13).every((f) => f.placements.length === 75)).toBe(true);
     expect(plan.frames[13]!.placements).toHaveLength(25);
-    // Partial frame keeps the full-frame grid position (top rows, same x).
-    expect(plan.frames[13]!.placements[0]!.yMm).toBeCloseTo(26.5, 6);
+    // Last frame cut short: 9 rows = 9 × 35 + 8 × 3 = 339 mm + 2 × 20 keep-out → 380 mm, same x.
+    expect(plan.frames.slice(0, 13).every((f) => f.lengthMm === 1000)).toBe(true);
+    expect(plan.frames[13]!.lengthMm).toBe(380);
+    expect(plan.frames[13]!.placements[0]!.xMm).toBeCloseTo(32, 6);
+    expect(plan.frames[13]!.placements[0]!.yMm).toBeCloseTo(20.5, 6);
     expect(cutFramesForUniformPieces(100, 35, 1000)).toBe(14);
     expect(cutFramesForUniformPieces(100, 35, 75)).toBe(1);
     expect(cutFramesForUniformPieces(100, 35, 76)).toBe(2);
@@ -150,5 +158,164 @@ describe("planCutFrames — 10898 reference (100×35 on 370×1000)", () => {
     expect(tiles).toHaveLength(12);
     expect(new Set(tiles.map((t) => t.fileId))).toEqual(new Set(["only"]));
     expect(planCutFrames(tiles).frames[0]!.fileIds).toEqual(["only"]);
+  });
+});
+
+/** Every piece once, inside its frame's keep-out, ≥ 3 mm from every other piece. */
+function expectValidPlan(plan: CutFramePlan, pieces: number): void {
+  const ids = plan.frames.flatMap((f) => f.placements.map((p) => p.tileId));
+  expect(ids).toHaveLength(pieces);
+  expect(new Set(ids).size).toBe(pieces);
+  for (const f of plan.frames) {
+    for (const p of f.placements) {
+      expect(p.xMm).toBeGreaterThanOrEqual(LF_CUT_KEEP_OUT_MM - 1e-9);
+      expect(p.yMm).toBeGreaterThanOrEqual(LF_CUT_KEEP_OUT_MM - 1e-9);
+      expect(p.xMm + p.widthMm).toBeLessThanOrEqual(plan.frameWidthMm - LF_CUT_KEEP_OUT_MM + 1e-9);
+      expect(p.yMm + p.heightMm).toBeLessThanOrEqual(f.lengthMm - LF_CUT_KEEP_OUT_MM + 1e-9);
+    }
+    for (let i = 0; i < f.placements.length; i++) {
+      for (let j = i + 1; j < f.placements.length; j++) {
+        const a = f.placements[i]!;
+        const b = f.placements[j]!;
+        const sepX = Math.max(b.xMm - (a.xMm + a.widthMm), a.xMm - (b.xMm + b.widthMm));
+        const sepY = Math.max(b.yMm - (a.yMm + a.heightMm), a.yMm - (b.yMm + b.heightMm));
+        expect(Math.max(sepX, sepY)).toBeGreaterThanOrEqual(LF_CUT_GAP_MM - 1e-6);
+      }
+    }
+    // Order boxes of one frame never overlap.
+    for (let i = 0; i < f.groups.length; i++) {
+      for (let j = i + 1; j < f.groups.length; j++) {
+        const a = f.groups[i]!;
+        const b = f.groups[j]!;
+        const overlap =
+          a.xMm < b.xMm + b.widthMm - 1e-6 && b.xMm < a.xMm + a.widthMm - 1e-6 && a.yMm < b.yMm + b.heightMm - 1e-6 && b.yMm < a.yMm + a.heightMm - 1e-6;
+        expect(overlap).toBe(false);
+      }
+    }
+  }
+}
+
+describe("planCutFrames — pooled stream", () => {
+  it("two lines 500 + 500 of one order (same size) → 13 full frames + one short frame of 25", () => {
+    const plan = planCutFrames([...stickers(500, 10898, 100, 35, "line-a"), ...stickers(500, 10898, 100, 35, "line-b").map((t) => ({ ...t, lineIndex: 2, fileId: `b-${t.fileId}` }))]);
+    expect(plan.frames).toHaveLength(14);
+    expect(plan.frames.map((f) => f.placements.length)).toEqual([...Array(13).fill(75), 25]);
+    // 9 rows: 9 × 38 − 3 + 40 = 379 → 380 mm.
+    expect(plan.frames.map((f) => f.lengthMm)).toEqual([...Array(13).fill(1000), 380]);
+    // Line a first, natural order; line b continues on frame 7 right after it.
+    expect(plan.frames[6]!.placements[49]!.orderLineId).toBe("line-a");
+    expect(plan.frames[6]!.placements[50]!.orderLineId).toBe("line-b");
+    expectValidPlan(plan, 1000);
+  });
+
+  it("two orders 500 + 500 share frame 7; still 14 frames, the last one short", () => {
+    const plan = planCutFrames([...stickers(500, 20001, 100, 35, "b"), ...stickers(500, 20000, 100, 35, "a")]);
+    expect(plan.frames).toHaveLength(14);
+    const f7 = plan.frames[6]!;
+    expect(f7.groups.map((g) => g.orderNumber)).toEqual([20000, 20001]);
+    expect(f7.placements.filter((p) => p.orderNumber === 20000)).toHaveLength(50);
+    // 50 = 17 rows (643 mm) + 8 mm → 309 mm left = 8 rows of the next order.
+    expect(f7.placements.filter((p) => p.orderNumber === 20001)).toHaveLength(24);
+    expect(plan.frames[13]!.placements).toHaveLength(26);
+    expect(plan.frames[13]!.lengthMm).toBe(380);
+    expect(cutFrameNumberLabel(plan, 13)).toBe("20001-14");
+    expectValidPlan(plan, 1000);
+  });
+
+  it("80 + 40 of two orders → 75 + 45 on 2 frames, the second 650 mm", () => {
+    const plan = planCutFrames([...stickers(80, 30001, 100, 35, "a"), ...stickers(40, 30002, 100, 35, "b")]);
+    expect(plan.frames.map((f) => f.placements.length)).toEqual([75, 45]);
+    // 5 left of A = 2 rows (73 mm), 8 mm, B = 14 rows (529 mm): 610 + 40 = 650.
+    expect(plan.frames.map((f) => f.lengthMm)).toEqual([1000, 650]);
+    expect(plan.frames[1]!.groups.map((g) => g.orderNumber)).toEqual([30001, 30002]);
+    expect(plan.frames[1]!.placements.every((p) => !p.rotated)).toBe(true);
+    expectValidPlan(plan, 120);
+  });
+
+  it("mixed sizes of several orders: every piece once, no box overlaps, about as few frames as free MaxRects", () => {
+    const tiles = [
+      ...stickers(3, 1, 200, 150, "big"),
+      ...stickers(50, 2, 40, 40, "small"),
+      ...stickers(7, 3, 120, 80, "mid"),
+      ...stickers(120, 4, 60, 25, "label"),
+      ...stickers(30, 5, 90, 90, "sq"),
+      ...stickers(11, 6, 250, 60, "long"),
+    ].map((t) => ({ ...t, fileId: `${t.orderNumber}-${t.fileId}` }));
+    const plan = planCutFrames(tiles);
+    expectValidPlan(plan, tiles.length);
+    // Free MaxRects (orders mixed at will) is a lower-bound-ish reference.
+    const free = packTilesOnSheets(
+      tiles.map((t) => ({ id: t.id, label: t.fileName, widthCm: t.widthMm / 10, heightCm: t.heightMm / 10, allowRotate: true })),
+      { sheetWidthCm: 37, sheetHeightCm: 100, marginMm: 20 },
+      0.3,
+    ).sheets.length;
+    expect(plan.frames.length).toBeLessThanOrEqual(free + 1);
+    // Orders stay contiguous: along the stream the order number never goes back.
+    const seq = plan.frames.flatMap((f) => f.placements.map((p) => p.orderNumber));
+    expect(seq).toEqual([...seq].sort((a, b) => a - b));
+  });
+
+  it("a small run sits beside a narrow tall block instead of under it", () => {
+    const plan = planCutFrames([...stickers(1, 1, 160, 400, "tall"), ...stickers(4, 2, 60, 40, "small")]);
+    expect(plan.frames).toHaveLength(1);
+    const [a, b] = plan.frames[0]!.groups;
+    expect(b!.orderNumber).toBe(2);
+    expect(b!.yMm).toBeLessThan(a!.yMm + a!.heightMm);
+    expectValidPlan(plan, 5);
+  });
+
+  it("short frame: content + 40 mm keep-out rounded to 10 mm, min 150, full length when it saves < 50 mm", () => {
+    expect(shortCutFrameLengthMm(339, 1000)).toBe(380);
+    expect(shortCutFrameLengthMm(35, 1000)).toBe(150);
+    expect(shortCutFrameLengthMm(947, 1000)).toBe(1000);
+    expect(shortCutFrameLengthMm(900, 1000)).toBe(940);
+    expect(shortCutFrameLengthMm(230, 300)).toBe(300);
+    expect(shortCutFrameLengthMm(200, 300)).toBe(240);
+    const one = planCutFrames(stickers(75));
+    expect(one.frames[0]!.lengthMm).toBe(1000);
+    const few = planCutFrames(stickers(2));
+    expect(few.frames[0]!.lengthMm).toBe(150);
+    expect(few.frames[0]!.placements[0]!.yMm).toBeCloseTo(20 + (110 - 35) / 2, 6);
+  });
+});
+
+describe("cutFrameRollParts", () => {
+  const planOf = (n: number, lastLength = 380): CutFramePlan => ({
+    frameWidthMm: 370,
+    frameLengthMm: 1000,
+    keepOutMm: 20,
+    gapMm: 3,
+    unplacedTileIds: [],
+    frames: Array.from({ length: n }, (_, i) => ({
+      index: i,
+      lengthMm: i === n - 1 ? lastLength : 1000,
+      placements: [{ tileId: `t${i}`, fileId: "f", orderLineId: "l", orderNumber: 10898, xMm: 30, yMm: 30, widthMm: 10, heightMm: 10, rotated: false }],
+      groups: [],
+      fileIds: ["f"],
+    })),
+  });
+
+  it("13 frames fit one 4930 mm roll file; 14 split evenly 7 + 7; every file ≤ 5000 mm", () => {
+    expect(cutFrameRollParts(planOf(13)).map((p) => [p.frameIndexes.length, p.lengthMm])).toEqual([[13, 4930]]);
+    const p14 = cutFrameRollParts(planOf(14));
+    expect(p14.map((p) => p.frameIndexes)).toEqual([
+      [0, 1, 2, 3, 4, 5, 6],
+      [7, 8, 9, 10, 11, 12, 13],
+    ]);
+    expect(p14.map((p) => p.lengthMm)).toEqual([2650, 2650]);
+    for (const n of [1, 27, 40, 100]) {
+      const parts = cutFrameRollParts(planOf(n));
+      expect(parts.flatMap((p) => p.frameIndexes)).toEqual(Array.from({ length: n }, (_, i) => i));
+      expect(parts.every((p) => p.lengthMm <= 5000)).toBe(true);
+    }
+    expect(cutFrameRollParts(planOf(27)).map((p) => p.frameIndexes.length)).toEqual([9, 9, 9]);
+  });
+
+  it("page width = longest frame of the file; names «10898-ROLL-k-framesA-B»", () => {
+    const plan = planOf(14);
+    const parts = cutFrameRollParts(plan);
+    expect(parts.map((p) => p.widthMm)).toEqual([1000, 1000]);
+    expect(cutFrameRollParts(planOf(1, 420))[0]!.widthMm).toBe(420);
+    expect(cutRollFileLabel(plan, parts[1]!)).toBe("10898-ROLL-2-frames8-14");
   });
 });
