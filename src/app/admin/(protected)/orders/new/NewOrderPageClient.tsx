@@ -6019,7 +6019,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       return;
     }
     setBulkPickState({ busy: false, error: "" });
-    const sid: string = newSlotId();
+    // Into the first empty row (as normal picks), else a new row on top.
+    const emptyRow = slots.find((s) => !slotHasArtwork(s) && !s.missingFileName && s.sourceOrderLineId == null);
+    const sid: string = emptyRow?.id ?? newSlotId();
     const base: SlotAssign = defaultAssign(
       mugProductItems,
       notebookProductItems,
@@ -6037,10 +6039,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       ...(matte ? { lfSelectionValue: matte.value, lfMaterialId: matte.materialId } : {}),
     };
     setAssignBySlot((prev) => ({ ...prev, [sid]: assign }));
+    const bulkRow: AdminWizardSlot = { id: sid, file: res.files[0], bulkFiles: res.files, sourceOrderLineId: null };
     setSlots((prev) =>
-      prev.length >= MAX_WIZARD_SLOTS
-        ? prev
-        : [{ id: sid, file: res.files[0], bulkFiles: res.files, sourceOrderLineId: null }, ...prev],
+      prev.some((s) => s.id === sid)
+        ? prev.map((s) => (s.id === sid ? bulkRow : s))
+        : prev.length >= MAX_WIZARD_SLOTS
+          ? prev
+          : [bulkRow, ...prev],
     );
   }
 
