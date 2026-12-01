@@ -81,6 +81,18 @@ const lfFile = {
 };
 
 describe("expandToOneFilePerLine", () => {
+  it("keeps a large-format «Пакет файлов» line whole (one print per file)", () => {
+    const files = Array.from({ length: 120 }, (_, i) => ({ ...lfFile, fileName: `${i}.png`, copies: 1 }));
+    const line = {
+      productType: "large_format_print" as const,
+      quantity: 120,
+      lfFileBatch: true,
+      files,
+    };
+    const out = expandToOneFilePerLine([line]);
+    expect(out).toEqual([line]);
+  });
+
   it("leaves a single-file line untouched", () => {
     const line = {
       productType: "large_format_print" as const,

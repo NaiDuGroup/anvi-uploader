@@ -243,6 +243,9 @@ export function buildAdminOrderUpdateLineInputs(
       // Finishing / roll-up set the wizard does not edit: kept from the line (`undefined` keeps, `null` clears).
       lfFinishing: pl.lfFinishing !== undefined ? pl.lfFinishing : (prevLf?.finishing?.input ?? null),
       lfKit: pl.lfKit !== undefined ? pl.lfKit : (prevLf?.kit?.id ?? null),
+      // «Резка по контуру»: `undefined` keeps the stored one, `null` clears it.
+      contourCut: pl.contourCut !== undefined ? pl.contourCut : (prevLf?.contourCut ?? null),
+      lfFileBatch: pl.lfFileBatch,
       dtf:
         pl.productType === "dtf_apparel"
           ? (pl.dtf ?? dtfInputFromLineData(parseDtfLineData(dbLine?.dtfLineData)))

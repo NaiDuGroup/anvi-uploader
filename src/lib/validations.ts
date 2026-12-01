@@ -5,6 +5,8 @@ import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
 import { DEALER_CANCEL_REASON_MAX, DEALER_CANCEL_REASON_MIN } from "@/lib/dealerOrderModify";
 import { LF_ROLL_PACK_MAX_QUANTITY } from "@/lib/largeFormat/largeFormatRollConstants";
 import { lfFinishingInputSchema } from "@/lib/largeFormat/lfFinishing";
+import { LF_CONTOUR_CUT_FAMILIES, type LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
+import { lfMaterialFamilyKey } from "@/lib/largeFormat/lfMaterialFamily";
 import { LF_KIT_IDS } from "@/lib/largeFormat/lfKits";
 import {
   BUSINESS_CARD_MAX_QUANTITY,
@@ -759,6 +761,79 @@ function refineLineFilesAtPath(
   }
 }
 
+/**
+ * «Резка по контуру» of a large-format line (vinyl ORACAL MATT / GLOSS only):
+ * cut shape, radius of a rounded cut, inset and a black outline on the print.
+ */
+export const lfContourCutInputSchema = z
+  .object({
+    enabled: z.literal(true),
+    shape: z.enum(["rect", "rounded", "traced"]),
+    radiusMm: z.number().positive().max(100).optional(),
+    insetMm: z.number().min(-20).max(20).optional(),
+    outline: z.boolean(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.shape === "rounded" && v.radiusMm == null) {
+      ctx.addIssue({ code: "custom", message: "lf_contour_cut_radius_required", path: ["radiusMm"] });
+    }
+  }) satisfies z.ZodType<LfContourCutInput>;
+
+/** Material family (or material name) that may be contour-cut: ORACAL MATT / ORACAL GLOSS. */
+export function isLfContourCutFamily(familyKeyOrMaterialName: string): boolean {
+  const key = lfMaterialFamilyKey(familyKeyOrMaterialName).toUpperCase();
+  return (LF_CONTOUR_CUT_FAMILIES as readonly string[]).includes(key);
+}
+
+/** «Пакет файлов»: max artworks on one large-format line (each printed once). */
+export const LF_FILE_BATCH_MAX_FILES = 2000;
+
+/**
+ * Large-format «Резка по контуру» and «Пакет файлов» on a line.
+ * - `contourCut`: large format only; with a family key it must be ORACAL MATT /
+ *   GLOSS (a concrete material is checked on resolve, `adminOrderCreateHelpers`).
+ * - `lfFileBatch`: large format only; one print per file (`copies` 1) and, when
+ *   the line states a quantity, quantity = number of files.
+ */
+function refineLfContourAndBatchAtPath(
+  data: {
+    productType: string;
+    materialFamilyKey?: string;
+    quantity?: number;
+    contourCut?: LfContourCutInput | null;
+    lfFileBatch?: boolean;
+    files: readonly unknown[];
+  },
+  ctx: z.RefinementCtx,
+  pathPrefix: (string | number)[],
+) {
+  const isLf = data.productType === "large_format_print";
+  if (data.contourCut != null) {
+    if (!isLf) {
+      ctx.addIssue({ code: "custom", message: "lf_contour_cut_lf_only", path: [...pathPrefix, "contourCut"] });
+    } else if (data.materialFamilyKey && !isLfContourCutFamily(data.materialFamilyKey)) {
+      ctx.addIssue({ code: "custom", message: "lf_contour_cut_family", path: [...pathPrefix, "contourCut"] });
+    }
+  }
+  if (!data.lfFileBatch) return;
+  if (!isLf) {
+    ctx.addIssue({ code: "custom", message: "lf_file_batch_lf_only", path: [...pathPrefix, "lfFileBatch"] });
+    return;
+  }
+  if (data.files.length > LF_FILE_BATCH_MAX_FILES) {
+    ctx.addIssue({ code: "custom", message: "lf_file_batch_too_many", path: [...pathPrefix, "files"] });
+  }
+  if (data.quantity != null && data.quantity !== data.files.length) {
+    ctx.addIssue({ code: "custom", message: "lf_file_batch_quantity", path: [...pathPrefix, "quantity"] });
+  }
+  data.files.forEach((f, j) => {
+    const copies = (f as { copies?: unknown }).copies;
+    if (copies !== undefined && copies !== 1) {
+      ctx.addIssue({ code: "custom", message: "lf_file_batch_copies", path: [...pathPrefix, "files", j, "copies"] });
+    }
+  });
+}
+
 /** Staff manual line total / price per piece (rounded to bani on the server). */
 const manualLineTotalMdlSchema = z.number().nonnegative().max(99_999_999.99).nullable().optional();
 
@@ -802,6 +877,10 @@ export const adminOrderLineSchema = z.object({
   lfFinishing: lfFinishingInputSchema.nullable().optional(),
   /** Roll-up / X-banner set with its stand: fixed set price (`lfKits.ts`). */
   lfKit: z.enum(LF_KIT_IDS).nullable().optional(),
+  /** «Резка по контуру» (ORACAL MATT / GLOSS, staff only); null/absent = no contour cut. */
+  contourCut: lfContourCutInputSchema.nullable().optional(),
+  /** «Пакет файлов»: every file of this large-format line is one print (not split into lines; staff only). */
+  lfFileBatch: z.boolean().optional(),
   sheetPaperId: z.string().uuid().optional(),
   cardSides: z.enum(BUSINESS_CARD_SIDES).optional(),
   cardPresetId: z.enum(SHEET_PRODUCT_PRESET_IDS).optional(),
@@ -929,6 +1008,7 @@ export const createAdminOrderSchema = z
       );
       refineLineFilesAtPath(line, ctx, ["lines", i]);
       refineLargeFormatLineAtPath(line, ctx, ["lines", i]);
+      refineLfContourAndBatchAtPath(line, ctx, ["lines", i]);
       refineSheetProductLineAtPath(line, ctx, ["lines", i]);
       refineDtfLineAtPath(line, ctx, ["lines", i], true);
       refineUvLineAtPath(line, ctx, ["lines", i], true);
@@ -951,7 +1031,7 @@ export const dealerWizardOrderSchema = z
     /** «Срочно»: the server checks the dealer's card and adds its fee (a client amount is never read). */
     urgent: z.boolean().optional(),
     lines: z
-      .array(adminOrderLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true }))
+      .array(adminOrderLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, contourCut: true, lfFileBatch: true }))
       .min(1)
       .max(50),
   })
@@ -1004,6 +1084,10 @@ export const adminOrderUpdateLineSchema = z.object({
   lfFinishing: lfFinishingInputSchema.nullable().optional(),
   /** Roll-up / X-banner set with its stand: fixed set price (`lfKits.ts`). */
   lfKit: z.enum(LF_KIT_IDS).nullable().optional(),
+  /** «Резка по контуру» (ORACAL MATT / GLOSS, staff only); null/absent = no contour cut. */
+  contourCut: lfContourCutInputSchema.nullable().optional(),
+  /** «Пакет файлов»: every file of this large-format line is one print (not split into lines; staff only). */
+  lfFileBatch: z.boolean().optional(),
   sheetPaperId: z.string().uuid().optional(),
   cardSides: z.enum(BUSINESS_CARD_SIDES).optional(),
   cardPresetId: z.enum(SHEET_PRODUCT_PRESET_IDS).optional(),
@@ -1055,6 +1139,7 @@ export const updateAdminOrderSchema = z
         ["lines", i],
       );
       refineLineFilesAtPath(line, ctx, ["lines", i]);
+      refineLfContourAndBatchAtPath(line, ctx, ["lines", i]);
       refineSheetProductLineAtPath(line, ctx, ["lines", i]);
       refineDtfLineAtPath(line, ctx, ["lines", i], true);
       refineUvLineAtPath(line, ctx, ["lines", i], true);
@@ -1079,7 +1164,7 @@ export const dealerOrderUpdateSchema = z
     /** «Срочно» on / off; omitted = unchanged. Staff urgency is never removed by the dealer. */
     urgent: z.boolean().optional(),
     lines: z
-      .array(adminOrderUpdateLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true }))
+      .array(adminOrderUpdateLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, contourCut: true, lfFileBatch: true }))
       .min(1)
       .max(50),
   })

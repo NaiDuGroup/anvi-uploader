@@ -654,3 +654,87 @@ describe("guest order checks", () => {
     expect(zodIssuePaths(r.error)).toEqual(["files.0.copies", "files.0.color"]);
   });
 });
+
+describe("large format «Резка по контуру» and «Пакет файлов»", () => {
+  const MAT = "11111111-1111-4111-8111-111111111111";
+  const lfLine = (over: Record<string, unknown> = {}) => ({
+    productType: "large_format_print",
+    materialFamilyKey: "ORACAL MATT",
+    printWidthCm: 10,
+    printHeightCm: 3.5,
+    quantity: 1,
+    customerType: "retail",
+    files: [{ fileName: "a.png", fileUrl: "uploads/a.png", copies: 1, color: "color", paperType: "large_format" }],
+    ...over,
+  });
+  const order = (line: Record<string, unknown>) => ({ phone: "+37379123456", lines: [line] });
+  const cut = { enabled: true, shape: "rounded", radiusMm: 3, outline: false } as const;
+  const batchFiles = (n: number, copies = 1) =>
+    Array.from({ length: n }, (_, i) => ({
+      fileName: `${i + 1}.png`,
+      fileUrl: `uploads/${i + 1}.png`,
+      copies,
+      color: "color",
+      paperType: "large_format",
+    }));
+
+  it("accepts a contour cut on ORACAL MATT / GLOSS families", () => {
+    expect(createAdminOrderSchema.safeParse(order(lfLine({ contourCut: cut }))).success).toBe(true);
+    expect(
+      createAdminOrderSchema.safeParse(
+        order(lfLine({ materialFamilyKey: "ORACAL GLOSS", contourCut: { enabled: true, shape: "traced", outline: true } })),
+      ).success,
+    ).toBe(true);
+    expect(
+      createAdminOrderSchema.safeParse(order(lfLine({ materialFamilyKey: undefined, largeFormatMaterialId: MAT, contourCut: cut })))
+        .success,
+    ).toBe(true);
+  });
+
+  it("rejects a contour cut on another family or product", () => {
+    const r = createAdminOrderSchema.safeParse(order(lfLine({ materialFamilyKey: "BANNER FRONTLIT", contourCut: cut })));
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(r.error?.issues)).toContain("lf_contour_cut_family");
+    const paper = createAdminOrderSchema.safeParse(
+      order({ productType: "paper_print", contourCut: cut, files: [validFile] }),
+    );
+    expect(JSON.stringify(paper.error?.issues)).toContain("lf_contour_cut_lf_only");
+  });
+
+  it("requires a radius for a rounded cut and a valid shape", () => {
+    expect(
+      createAdminOrderSchema.safeParse(order(lfLine({ contourCut: { enabled: true, shape: "rounded", outline: false } }))).success,
+    ).toBe(false);
+    expect(
+      createAdminOrderSchema.safeParse(order(lfLine({ contourCut: { enabled: true, shape: "star", outline: false } }))).success,
+    ).toBe(false);
+    expect(
+      createAdminOrderSchema.safeParse(order(lfLine({ contourCut: { enabled: false, shape: "rect", outline: false } }))).success,
+    ).toBe(false);
+  });
+
+  it("accepts a file batch: quantity = files, one copy each", () => {
+    expect(
+      createAdminOrderSchema.safeParse(order(lfLine({ lfFileBatch: true, quantity: 300, files: batchFiles(300) }))).success,
+    ).toBe(true);
+  });
+
+  it("rejects a batch with a wrong quantity, copies > 1, non-LF or too many files", () => {
+    const wrongQty = createAdminOrderSchema.safeParse(order(lfLine({ lfFileBatch: true, quantity: 5, files: batchFiles(4) })));
+    expect(JSON.stringify(wrongQty.error?.issues)).toContain("lf_file_batch_quantity");
+    const copies = createAdminOrderSchema.safeParse(order(lfLine({ lfFileBatch: true, quantity: 2, files: batchFiles(2, 2) })));
+    expect(JSON.stringify(copies.error?.issues)).toContain("lf_file_batch_copies");
+    const paper = createAdminOrderSchema.safeParse(order({ productType: "paper_print", lfFileBatch: true, files: [validFile] }));
+    expect(JSON.stringify(paper.error?.issues)).toContain("lf_file_batch_lf_only");
+    const tooMany = createAdminOrderSchema.safeParse(order(lfLine({ lfFileBatch: true, quantity: 2001, files: batchFiles(2001) })));
+    expect(JSON.stringify(tooMany.error?.issues)).toContain("lf_file_batch_too_many");
+  });
+
+  it("checks contour cut on update lines too", () => {
+    const r = updateAdminOrderSchema.safeParse({
+      phone: "+37379123456",
+      lines: [{ productType: "paper_print", contourCut: cut, files: [validFile] }],
+    });
+    expect(JSON.stringify(r.error?.issues)).toContain("lf_contour_cut_lf_only");
+  });
+});

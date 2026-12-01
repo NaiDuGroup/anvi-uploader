@@ -1,3 +1,4 @@
+import type { LfContourCutInput } from "./lfContourCutTypes";
 import type { LfFinishingData } from "./lfFinishing";
 import type { LfKitSnapshot } from "./lfKits";
 import type { LfSheetLayoutPersisted } from "./lfSheet";
@@ -167,4 +168,6 @@ export interface LargeFormatLineData {
    * `totalSellPrice` (`lfLineExtras.ts`). Omitted for plain prints.
    */
   kit?: LfKitSnapshot;
+  /** «Резка по контуру» (ORACAL MATT / GLOSS): cut shape + outline; omitted = no contour cut. */
+  contourCut?: LfContourCutInput;
 }

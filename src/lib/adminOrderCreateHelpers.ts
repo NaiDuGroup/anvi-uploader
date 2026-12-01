@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { Prisma as PrismaNs } from "@prisma/client";
 import type { AdminOrderLineInput, CreateAdminOrderInput, PostcardLineInput, ProductType, StickerLineInput } from "@/lib/validations";
+import { isLfContourCutFamily } from "@/lib/validations";
+import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 import { buildPostcardLineData, parsePostcardSettings, type PostcardPresetId } from "@/lib/postcard/postcard";
 import {
@@ -137,6 +139,8 @@ export class OrderLineLimitError extends Error {
 type OneFileLine<F> = {
   productType: string;
   quantity?: number;
+  /** Large-format «Пакет файлов»: all files stay on this one line (one print each). */
+  lfFileBatch?: boolean;
   files: F[];
 };
 
@@ -155,7 +159,9 @@ function fileCopies(file: object): number | undefined {
  * Sheet products (business cards, flyers) are exempt: a double-sided run
  * carries front and back in the same line and splitting them would bill (and
  * impose) two separate runs. DTF, UV and sublimation lines are exempt too:
- * their files are the print zones / transfers of one run.
+ * their files are the print zones / transfers of one run. A large-format
+ * «Пакет файлов» line (`lfFileBatch`) is exempt as well: its files are the
+ * unique artworks of one run (e.g. 1000 stickers, one print each).
  */
 export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
   lines: readonly T[],
@@ -167,7 +173,8 @@ export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
       (isSheetProductType(line.productType) && line.productType !== "sticker_sheet") ||
       line.productType === "dtf_apparel" ||
       line.productType === "uv_print" ||
-      line.productType === "sublimation_print"
+      line.productType === "sublimation_print" ||
+      (line.productType === "large_format_print" && line.lfFileBatch === true)
     ) {
       out.push(line);
       continue;
@@ -1202,11 +1209,31 @@ async function resolveLargeFormatSheetLine(
  */
 export function withLfLineExtras(
   data: LargeFormatLineData,
-  line: Pick<AdminOrderLineInput, "lfFinishing" | "lfKit">,
+  line: Pick<AdminOrderLineInput, "lfFinishing" | "lfKit" | "contourCut">,
 ): LargeFormatLineData {
   const res = applyLfLineExtras(data, { finishing: line.lfFinishing ?? null, kit: line.lfKit ?? null });
   if (!res.ok) throw new AdminOrderResolveError(res.code);
-  return res.data;
+  return withLfContourCut(res.data, line.contourCut ?? null);
+}
+
+/**
+ * «Резка по контуру» stored on the line data (`contourCut`). Only vinyl of the
+ * ORACAL MATT / GLOSS families can be contour-cut: the resolved material's
+ * family is checked here (the schema only sees a family key, not a material id).
+ */
+export function withLfContourCut(
+  data: LargeFormatLineData,
+  contourCut: LfContourCutInput | null,
+): LargeFormatLineData {
+  if (contourCut == null) {
+    if (data.contourCut == null) return data;
+    const { contourCut: _drop, ...rest } = data;
+    void _drop;
+    return rest;
+  }
+  const familySource = data.materialFamilyKey ?? data.materialSnapshot.name;
+  if (!isLfContourCutFamily(familySource)) throw new AdminOrderResolveError("lf_contour_cut_family");
+  return { ...data, contourCut };
 }
 
 export class AdminOrderResolveError extends Error {
