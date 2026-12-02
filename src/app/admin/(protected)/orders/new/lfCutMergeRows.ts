@@ -8,6 +8,7 @@
  * on the same frames anyway. Non-cut large-format rows stay one line per file.
  */
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
+import { lfContourCutGeometry } from "@/lib/largeFormat/lfContourCut";
 
 /** The row fields the merge looks at (a subset of the wizard's `SlotAssign`). */
 export interface LfCutMergeAssign {
@@ -28,6 +29,12 @@ export interface LfCutMergeAssign {
 
 export interface LfCutMergeRow {
   id: string;
+  /**
+   * Edit: the stored line the row was loaded from (null / absent = a new row).
+   * Rows of DIFFERENT stored lines never merge — an unchanged edit keeps the
+   * order's lines as they are.
+   */
+  sourceOrderLineId?: string | null;
   /** «Пакет файлов» row: already one line of its own, never merged. */
   bulk: boolean;
   assign: LfCutMergeAssign | undefined;
@@ -45,10 +52,14 @@ function cmOf(s: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-/** Same JSON for the same cut whatever the key order. */
+/**
+ * The cut as chosen (shape, radius, inset, outline) — never the derived numbers
+ * a hydrated stored blob may carry (frames, metres, fee), so merging does not
+ * depend on prices. Defaults applied, so «radius 3» and «radius omitted (3)» match.
+ */
 function stableCutKey(cut: LfContourCutInput): string {
-  const rec = cut as unknown as Record<string, unknown>;
-  return JSON.stringify(Object.keys(rec).sort().map((k) => [k, rec[k] ?? null]));
+  const g = lfContourCutGeometry(cut);
+  return JSON.stringify([g.shape, g.radiusMm, g.insetMm, cut.outline === true]);
 }
 
 /**
@@ -71,19 +82,43 @@ export function lfCutMergeKey(row: LfCutMergeRow): string | null {
 /**
  * Rows that are one cut line: row id → ids of every row of its line, in row
  * order (the first is the line's «leader»). Only lines of 2+ rows are listed.
+ *
+ * - rows of one stored line with the same settings stay one line;
+ * - rows of DIFFERENT stored lines never merge (an unchanged edit keeps the lines);
+ * - a new row joins the first stored line with the same settings (add file D to
+ *   a cut line), else new rows with the same settings form one new line.
  */
 export function lfCutMergeGroups(rows: readonly LfCutMergeRow[]): Map<string, string[]> {
-  const byKey = new Map<string, string[]>();
+  /** `stored:<lineId>|key` or `new|key` → row ids. */
+  const byGroup = new Map<string, string[]>();
+  /** Settings key → the first stored group with these settings. */
+  const firstStoredByKey = new Map<string, string>();
+  const newRows: { id: string; key: string }[] = [];
   for (const r of rows) {
     const key = lfCutMergeKey(r);
     if (key == null) continue;
-    const ids = byKey.get(key);
+    const lineId = r.sourceOrderLineId ?? null;
+    if (lineId == null) {
+      newRows.push({ id: r.id, key });
+      continue;
+    }
+    const gk = `stored:${lineId}|${key}`;
+    const ids = byGroup.get(gk);
     if (ids) ids.push(r.id);
-    else byKey.set(key, [r.id]);
+    else byGroup.set(gk, [r.id]);
+    if (!firstStoredByKey.has(key)) firstStoredByKey.set(key, gk);
   }
+  for (const n of newRows) {
+    const gk = firstStoredByKey.get(n.key) ?? `new|${n.key}`;
+    const ids = byGroup.get(gk);
+    if (ids) ids.push(n.id);
+    else byGroup.set(gk, [n.id]);
+  }
+  const order = new Map(rows.map((r, i) => [r.id, i]));
   const out = new Map<string, string[]>();
-  for (const ids of byKey.values()) {
+  for (const ids of byGroup.values()) {
     if (ids.length < 2) continue;
+    ids.sort((a, b) => order.get(a)! - order.get(b)!);
     for (const id of ids) out.set(id, ids);
   }
   return out;

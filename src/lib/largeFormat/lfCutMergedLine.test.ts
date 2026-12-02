@@ -20,11 +20,13 @@ vi.mock("@/lib/stock/unified/printers", async (importOriginal) => ({
 }));
 
 import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
-import { resolveLinesForAdminOrderUpdate } from "@/lib/adminOrderUpdateHelpers";
+import { buildAdminOrderUpdateLineInputs, resolveLinesForAdminOrderUpdate } from "@/lib/adminOrderUpdateHelpers";
+import { dealerEditStructureLines } from "@/lib/orderCreate/dealerOrderModify";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { parseProductionCostsJson } from "@/lib/accounting/types";
 import {
   createAdminOrderSchema,
+  dealerOrderUpdateSchema,
   updateAdminOrderSchema,
   type AdminOrderLineInput,
   type UpdateAdminOrderInput,
@@ -99,6 +101,46 @@ describe("validation of a multi-file cut line", () => {
     });
     expect(res.success).toBe(false);
     expect(res.error!.issues.map((i) => i.message)).toContain("lf_cut_files_copies");
+  });
+});
+
+describe("validation: the same stored file twice on a multi-file LF line", () => {
+  const base = { phone: "+37369123456", customerName: "Test" };
+  const fid = "00000000-0000-4000-8000-0000000000aa";
+  it("staff update rejects [{A,60},{A,40}] (would drop B)", () => {
+    const res = updateAdminOrderSchema.safeParse({
+      ...base,
+      lines: [
+        {
+          orderLineId: "00000000-0000-4000-8000-000000000001",
+          ...line({ files: [{ fileId: fid, copies: 60 }, { fileId: fid, copies: 40 }] }),
+        },
+      ],
+    });
+    expect(res.success).toBe(false);
+    expect(res.error!.issues.map((i) => i.message)).toContain("lf_files_duplicate");
+  });
+
+  it("dealer update rejects it too; distinct ids pass", () => {
+    const mk = (ids: string[]) =>
+      dealerOrderUpdateSchema.safeParse({
+        lines: [
+          {
+            orderLineId: "00000000-0000-4000-8000-000000000001",
+            productType: "large_format_print",
+            materialFamilyKey: "ORACAL MATT",
+            printWidthCm: 10,
+            printHeightCm: 3.5,
+            quantity: 100,
+            files: ids.map((fileId, k) => ({ fileId, copies: k === 0 ? 60 : 40 })),
+          },
+        ],
+      });
+    const bad = mk([fid, fid]);
+    expect(bad.success).toBe(false);
+    expect(bad.error!.issues.map((i) => i.message)).toContain("lf_files_duplicate");
+    const ok = mk([fid, "00000000-0000-4000-8000-0000000000bb"]);
+    expect(ok.success, JSON.stringify(ok.error?.issues)).toBe(true);
   });
 });
 
@@ -190,6 +232,96 @@ describe("price: the cut fee / minimum is charged once", () => {
     expect(kept).toHaveLength(1);
     expect(dataOf(kept[0]!).totalSellPrice).toBe(data.totalSellPrice);
     expect(dataOf(kept[0]!).contourCut?.feeMdl).toBe(79);
+  });
+});
+
+describe("dealer edit: resizing one artwork of a merged cut line", () => {
+  it("→ 2 lines, both with the stored cut, dealer rates, files with their copies", async () => {
+    const { resolved } = await resolveOrderLines(expandToOneFilePerLine([line({ customerType: "dealer" })]));
+    const data = dataOf(resolved[0]!);
+    const dbFile = (id: string, f: typeof fileA) => ({
+      id,
+      orderId: "o-1",
+      orderLineId: "l-1",
+      fileName: f.fileName,
+      fileUrl: f.fileUrl,
+      copies: f.copies,
+      color: "color",
+      paperType: "large_format",
+      pageCount: null,
+    });
+    const files = [dbFile("a", fileA), dbFile("b", fileB)];
+    const order = {
+      id: "o-1",
+      files: [],
+      orderLines: [
+        {
+          id: "l-1",
+          productType: "large_format_print",
+          largeFormatMaterialId: resolved[0]!.largeFormatExtras!.largeFormatMaterialId,
+          largeFormatLineData: data,
+          files,
+        },
+      ],
+    } as never;
+    // Dealer payload (no cut, no tier): A stays on the stored line, B resized → a new line.
+    const dealerLines = [
+      {
+        orderLineId: "l-1",
+        productType: "large_format_print",
+        materialFamilyKey: "ORACAL MATT",
+        printWidthCm: 10,
+        printHeightCm: 3.5,
+        quantity: 60,
+        files: [{ fileId: "a", copies: 60 }],
+      },
+      {
+        productType: "large_format_print",
+        materialFamilyKey: "ORACAL MATT",
+        printWidthCm: 12,
+        printHeightCm: 3.5,
+        quantity: 40,
+        files: [{ fileId: "b", copies: 40 }],
+      },
+    ] as never;
+    const structure = dealerEditStructureLines(order, dealerLines);
+    expect(structure).toHaveLength(2);
+    expect(structure.every((l) => l.customerType === "dealer")).toBe(true);
+    expect(structure[1]!.contourCut).toEqual(cut);
+    const inputs = buildAdminOrderUpdateLineInputs(order, { lines: structure });
+    const out = await resolveOrderLines(inputs);
+    expect(out.resolved).toHaveLength(2);
+    const d = out.resolved.map(dataOf);
+    expect(d.map((x) => x.customerType)).toEqual(["dealer", "dealer"]);
+    expect(d.map((x) => x.quantity)).toEqual([60, 40]);
+    expect(d.map((x) => x.printWidthCm)).toEqual([10, 12]);
+    expect(d.every((x) => x.contourCut != null && x.contourCut.shape === "rounded")).toBe(true);
+    // Dealer cut rates: minimum 35 per line.
+    expect(d.map((x) => x.contourCut!.feeMdl)).toEqual([35, 35]);
+    expect(inputs.map((l) => l.files.map((f) => [f.fileName, f.copies]))).toEqual([
+      [["A.png", 60]],
+      [["B.png", 40]],
+    ]);
+  });
+
+  it("a NEW line from files of a non-cut line never gets a cut", () => {
+    const order = {
+      id: "o-1",
+      files: [],
+      orderLines: [
+        {
+          id: "l-2",
+          productType: "large_format_print",
+          largeFormatLineData: { quantity: 1 },
+          files: [{ id: "z", orderLineId: "l-2" }],
+        },
+      ],
+    } as never;
+    const out = dealerEditStructureLines(order, [
+      { productType: "large_format_print", quantity: 1, files: [{ fileId: "z", copies: 1 }] },
+    ] as never);
+    expect(out[0]!.contourCut).toBeUndefined();
+    expect(out[0]!.customerType).toBe("dealer");
   });
 });
 

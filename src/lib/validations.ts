@@ -778,6 +778,28 @@ export { isLfContourCutFamily, lfContourCutInputSchema } from "@/lib/largeFormat
 export const LF_FILE_BATCH_MAX_FILES = 2000;
 
 /**
+ * A multi-file large-format line (cut run / «Пакет файлов») lists stored files
+ * by id: the same stored file twice would collapse into one on save and lose
+ * the other's copies — rejected.
+ */
+function refineLfDuplicateFilesAtPath(
+  data: { productType: string; files: readonly unknown[] },
+  ctx: z.RefinementCtx,
+  pathPrefix: (string | number)[],
+) {
+  if (data.productType !== "large_format_print" || data.files.length < 2) return;
+  const seen = new Set<string>();
+  data.files.forEach((f, j) => {
+    const id = (f as { fileId?: unknown }).fileId;
+    if (typeof id !== "string") return;
+    if (seen.has(id)) {
+      ctx.addIssue({ code: "custom", message: "lf_files_duplicate", path: [...pathPrefix, "files", j, "fileId"] });
+    }
+    seen.add(id);
+  });
+}
+
+/**
  * Large-format «Резка по контуру» and «Пакет файлов» on a line.
  * - `contourCut`: large format only; with a family key it must be ORACAL MATT /
  *   GLOSS (a concrete material is checked on resolve, `adminOrderCreateHelpers`).
@@ -828,6 +850,7 @@ function refineLfContourAndBatchAtPath(
       ctx.addIssue({ code: "custom", message: "lf_cut_files_quantity", path: [...pathPrefix, "quantity"] });
     }
   }
+  refineLfDuplicateFilesAtPath(data, ctx, pathPrefix);
   if (!data.lfFileBatch) return;
   if (!isLf) {
     ctx.addIssue({ code: "custom", message: "lf_file_batch_lf_only", path: [...pathPrefix, "lfFileBatch"] });
@@ -1191,6 +1214,7 @@ export const dealerOrderUpdateSchema = z
       const withTier = { ...line, customerType: "dealer" as const };
       refineProductSelectionAtPath(withTier, ctx, ["lines", i]);
       refineLineFilesAtPath(withTier, ctx, ["lines", i]);
+      refineLfDuplicateFilesAtPath(withTier, ctx, ["lines", i]);
       refineSheetProductLineAtPath(withTier, ctx, ["lines", i]);
       refineDtfLineAtPath(withTier, ctx, ["lines", i], true);
       refineUvLineAtPath(withTier, ctx, ["lines", i], true);

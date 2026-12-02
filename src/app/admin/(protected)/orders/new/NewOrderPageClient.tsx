@@ -293,6 +293,7 @@ import {
   LF_CONTOUR_CUT_MIN_SIDE_MM,
   lfContourCutMaxPieceMm,
   quoteLfContourCut,
+  storedLfContourCutInput,
   type LfContourCutQuote,
   type LfContourCutSettings,
 } from "@/lib/largeFormat/lfContourCut";
@@ -626,7 +627,14 @@ function wizardLfCutMergeGroups(
   slots: readonly AdminWizardSlot[],
   assignBySlot: Record<string, SlotAssign>,
 ): Map<string, string[]> {
-  return lfCutMergeGroups(slots.map((x) => ({ id: x.id, bulk: isBulkSlot(x), assign: assignBySlot[x.id] })));
+  return lfCutMergeGroups(
+    slots.map((x) => ({
+      id: x.id,
+      bulk: isBulkSlot(x),
+      sourceOrderLineId: x.sourceOrderLineId,
+      assign: assignBySlot[x.id],
+    })),
+  );
 }
 
 /**
@@ -3451,7 +3459,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.lfSizePresetId = lfd.sizePresetSnapshot?.presetId ?? null;
                 base.lfExtras =
                   lfd.finishing || lfd.kit ? { finishing: lfd.finishing?.input ?? null, kit: lfd.kit?.id ?? null } : null;
-                base.lfContourCut = lfd.contourCut ?? null;
+                // The cut as chosen only (no stored frames / metres / fee).
+                base.lfContourCut = storedLfContourCutInput(lfd.contourCut);
               }
               // «Пакет файлов»: one print per file still on the row (a repeat may have lost some).
               const bulkRow = nextSlots[nextSlots.length - 1];

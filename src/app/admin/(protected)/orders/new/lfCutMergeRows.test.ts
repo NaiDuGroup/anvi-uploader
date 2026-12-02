@@ -122,3 +122,61 @@ describe("edit hydrate of a merged cut line", () => {
     expect(lfHydratedRowCopies({ quantity: 7 }, 3, 2)).toBe(7);
   });
 });
+
+describe("edit: stored lines are never merged with each other", () => {
+  const r = (id: string, sourceOrderLineId: string | null, over: Partial<LfCutMergeAssign> = {}) => ({
+    id,
+    bulk: false,
+    sourceOrderLineId,
+    assign: row(over),
+  });
+
+  it("A50 + B50 stored as two lines → unchanged (no group)", () => {
+    const groups = lfCutMergeGroups([r("a", "L1", { copiesStr: "50" }), r("b", "L2", { copiesStr: "50" })]);
+    expect(groups.size).toBe(0);
+  });
+
+  it("A60 + B40 stored as two lines → unchanged (no group)", () => {
+    const groups = lfCutMergeGroups([r("a", "L1", { copiesStr: "60" }), r("b", "L2", { copiesStr: "40" })]);
+    expect(groups.size).toBe(0);
+  });
+
+  it("rows of one stored merged line stay one group", () => {
+    const groups = lfCutMergeGroups([r("a", "L1"), r("b", "L1", { copiesStr: "40" })]);
+    expect(groups.get("a")).toEqual(["a", "b"]);
+  });
+
+  it("a new row with the same settings joins the first matching stored line", () => {
+    const groups = lfCutMergeGroups([
+      r("a", "L1"),
+      r("b", "L1", { copiesStr: "40" }),
+      r("c", "L2", { copiesStr: "40" }),
+      r("d", null, { copiesStr: "10" }),
+    ]);
+    expect(groups.get("d")).toEqual(["a", "b", "d"]);
+    expect(groups.has("c")).toBe(false);
+  });
+
+  it("two new rows with the same settings merge (no stored match)", () => {
+    const groups = lfCutMergeGroups([
+      r("x", "L1", { lfPrintWidthCmStr: "20" }),
+      r("n1", null),
+      r("n2", null, { copiesStr: "40" }),
+    ]);
+    expect(groups.get("n1")).toEqual(["n1", "n2"]);
+    expect(groups.has("x")).toBe(false);
+  });
+
+  it("a stored row whose settings changed leaves its line's group", () => {
+    const groups = lfCutMergeGroups([r("a", "L1"), r("b", "L1", { lfPrintWidthCmStr: "12" })]);
+    expect(groups.size).toBe(0);
+  });
+
+  it("a hydrated stored blob with derived numbers does not change the key", () => {
+    const blob = { ...cut, frames: 2, feeMdl: 79, contourMeters: 26, perFrameMdl: 20 } as unknown as LfCutMergeAssign["lfContourCut"];
+    const plain = lfCutMergeKey({ id: "a", bulk: false, assign: row() });
+    expect(lfCutMergeKey({ id: "b", bulk: false, assign: row({ lfContourCut: blob }) })).toBe(plain);
+    const blob2 = { ...cut, frames: 1, feeMdl: 50, contourMeters: 13 } as unknown as LfCutMergeAssign["lfContourCut"];
+    expect(lfCutMergeKey({ id: "c", bulk: false, assign: row({ lfContourCut: blob2 }) })).toBe(plain);
+  });
+});

@@ -12,13 +12,14 @@ import {
 } from "@/lib/adminOrderUpdateHelpers";
 import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
+import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
 import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl } from "@/lib/orderCreate/dealerLinePrices";
 import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
-import type { AdminOrderLineInput, DealerOrderUpdateInput } from "@/lib/validations";
+import type { AdminOrderLineInput, DealerOrderUpdateInput, UpdateAdminOrderInput } from "@/lib/validations";
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
 import { returnNotebookStockForOrder } from "@/lib/notebook/notebookOrderStock";
 import { returnPenStockForOrder } from "@/lib/pen/penOrderStock";
@@ -194,6 +195,45 @@ export interface DealerEditResult {
  * lines goes back and the new lines take theirs (`syncAdminOrderStructureInTx`);
  * files the edit drops are copied to `OrderFileArchive` first.
  */
+/**
+ * The dealer payload as update lines: every line priced «dealer» (set before the
+ * stored lines are merged in, so a NEW large-format line is complete), and
+ * «Резка по контуру» kept server-side — the dealer payload carries no cut:
+ * - a stored cut line stays one line with all its files;
+ * - a NEW large-format line made of files of a stored cut line (the dealer
+ *   resized one artwork of a merged cut line, so it split off) keeps that
+ *   line's cut (the input only: shape, radius, inset, outline). A line built
+ *   from other files never gets a cut — the dealer cannot add one.
+ */
+export function dealerEditStructureLines(
+  preOrder: Pick<OrderWithLinesAndFiles, "orderLines">,
+  lines: DealerOrderUpdateInput["lines"],
+): UpdateAdminOrderInput["lines"] {
+  const cutByLineId = new Map<string, LfContourCutInput>();
+  for (const l of preOrder.orderLines) {
+    const cutInput = storedLfContourCutInput(parseLargeFormatLineData(l.largeFormatLineData)?.contourCut);
+    if (cutInput) cutByLineId.set(l.id, cutInput);
+  }
+  const cutByFileId = new Map<string, LfContourCutInput>();
+  for (const l of preOrder.orderLines) {
+    const cutInput = cutByLineId.get(l.id);
+    if (!cutInput) continue;
+    for (const f of l.files) cutByFileId.set(f.id, cutInput);
+  }
+  const withTier: UpdateAdminOrderInput["lines"] = lines.map((l) => {
+    const line = { ...l, customerType: "dealer" as const };
+    if (l.productType !== "large_format_print" || l.orderLineId != null) return line;
+    const fromCut = l.files
+      .map((f) => ("fileId" in f ? cutByFileId.get(f.fileId) : undefined))
+      .find((x): x is LfContourCutInput => x != null);
+    return fromCut ? { ...line, contourCut: fromCut } : line;
+  });
+  return expandToOneFilePerLine(
+    withTier,
+    (l) => l.productType === "large_format_print" && l.orderLineId != null && cutByLineId.has(l.orderLineId),
+  );
+}
+
 export async function dealerEditOrder(params: {
   orderId: string;
   actor: DealerActor;
@@ -203,19 +243,7 @@ export async function dealerEditOrder(params: {
   const { orderId, actor, input } = params;
   const preOrder = await loadOwnModifiableOrder(prisma, orderId, actor);
 
-  // A stored «Резка по контуру» line stays one line with all its files (the
-  // dealer payload carries no cut; the server keeps the stored one).
-  const storedCutLineIds = new Set(
-    preOrder.orderLines
-      .filter((l) => storedLfContourCutInput(parseLargeFormatLineData(l.largeFormatLineData)?.contourCut) != null)
-      .map((l) => l.id),
-  );
-  const structure = {
-    lines: expandToOneFilePerLine(
-      input.lines,
-      (l) => l.productType === "large_format_print" && l.orderLineId != null && storedCutLineIds.has(l.orderLineId),
-    ),
-  };
+  const structure = { lines: dealerEditStructureLines(preOrder, input.lines) };
   const lineInputs: AdminOrderLineInput[] = buildAdminOrderUpdateLineInputs(preOrder, structure).map(
     (line) => ({ ...line, customerType: "dealer" as const, designId: undefined }),
   );
