@@ -295,8 +295,8 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
           body: JSON.stringify({ layout: "sheet", materialLabel: group.label, orderNumbers, sheets, tiles: tileFileEntries }),
         });
         if (!res.ok) {
-          const data = (await res.json().catch(() => null)) as { error?: string } | null;
-          throw new Error(data?.error ?? wb.layoutPdfError);
+          const data = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+          throw new Error(data?.message ?? data?.error ?? wb.layoutPdfError);
         }
         const { downloadUrl } = (await res.json()) as { downloadUrl: string };
         const anchor = document.createElement("a");

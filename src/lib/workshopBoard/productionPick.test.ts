@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { canDownloadSheetLayout, defaultPickedLineIds, heldForLayoutCount, isLineAlreadyPrinted, lfPlannerLines } from "./productionPick";
+import {
+  canDownloadSheetLayout,
+  defaultPickedLineIds,
+  heldForLayoutCount,
+  isLineAlreadyPrinted,
+  lfPlannerLines,
+  lineIdsFromKey,
+  pickedLineIdsKey,
+} from "./productionPick";
 import type { WorkshopBoardLine } from "./types";
 
 /** Only the fields the pickers read. */
@@ -77,5 +85,27 @@ describe("defaultPickedLineIds (layouts tick what is not printed yet)", () => {
 
   it("an empty group ticks nothing", () => {
     expect(defaultPickedLineIds([]).size).toBe(0);
+  });
+});
+
+describe("pickedLineIdsKey (cut layout: no re-plan on board polls)", () => {
+  it("is the same string for a poll that rebuilds the same lines in another order", () => {
+    const sel = new Set(["b", "a"]);
+    const first = pickedLineIdsKey([{ orderLineId: "a" }, { orderLineId: "b" }, { orderLineId: "c" }], sel);
+    const poll = pickedLineIdsKey([{ orderLineId: "c" }, { orderLineId: "b" }, { orderLineId: "a" }], sel);
+    expect(poll).toBe(first);
+    expect(lineIdsFromKey(first)).toEqual(["a", "b"]);
+  });
+
+  it("changes when a ticked line leaves or joins the group", () => {
+    const sel = new Set(["a", "b", "c"]);
+    const before = pickedLineIdsKey([{ orderLineId: "a" }, { orderLineId: "b" }], sel);
+    expect(pickedLineIdsKey([{ orderLineId: "a" }], sel)).not.toBe(before);
+    expect(pickedLineIdsKey([{ orderLineId: "a" }, { orderLineId: "b" }, { orderLineId: "c" }], sel)).not.toBe(before);
+  });
+
+  it("is empty for nothing ticked", () => {
+    expect(pickedLineIdsKey([{ orderLineId: "a" }], new Set())).toBe("");
+    expect(lineIdsFromKey("")).toEqual([]);
   });
 });

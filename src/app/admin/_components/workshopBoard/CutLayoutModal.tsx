@@ -6,7 +6,13 @@ import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { analyticContourPath, pathToSvgD, placePath } from "@/lib/largeFormat/contourGeometry";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
-import { defaultPickedLineIds, heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
+import {
+  defaultPickedLineIds,
+  heldForLayoutCount,
+  lfPlannerLines,
+  lineIdsFromKey,
+  pickedLineIdsKey,
+} from "@/lib/workshopBoard/productionPick";
 import { LineSelectionPanel } from "../LayoutPlannerModal";
 import type { WorkshopBoardGroup } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -144,7 +150,11 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
   // frame numbers depend on the ticked lines, so they match the printed roll.
   const defaultIds = useMemo(() => defaultPickedLineIds(lines), [lines]);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultIds);
-  const lineIds = useMemo(() => lines.map((l) => l.orderLineId).filter((id) => selectedIds.has(id)), [lines, selectedIds]);
+  // Stable across board polls (new line objects every few seconds): the memo keys
+  // on the sorted id string, so the plan is re-requested (and an error cleared)
+  // only when the ticked set really changes — not on every poll.
+  const lineIdsKey = pickedLineIdsKey(lines, selectedIds);
+  const lineIds = useMemo(() => lineIdsFromKey(lineIdsKey), [lineIdsKey]);
   const orderColorMap = useMemo(() => {
     const m = new Map<number, number>();
     for (const l of lines) if (!m.has(l.orderNumber)) m.set(l.orderNumber, m.size);
@@ -170,6 +180,8 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
   const lengthInvalid =
     lengthText.trim() !== "" && (!Number.isFinite(lengthMm) || lengthMm < FRAME_LENGTH_MIN_MM || lengthMm > FRAME_LENGTH_MAX_MM);
   const dirty = plan !== null && lengthText.trim() !== "" && !lengthInvalid && lengthMm !== plan.frameLengthMm;
+  // After a failed plan request nothing is shown: «Пересчитать» retries it.
+  const canRetry = plan === null && error !== null && !lengthInvalid;
 
   // Frame length of the shown plan (kept when the ticked lines change); last request wins.
   const appliedLengthRef = useRef<number | undefined>(undefined);
@@ -194,7 +206,10 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
         setPlan(p);
         setLengthText(String(p.frameLengthMm));
       } catch (e) {
-        if (seq === requestSeq.current) setError(e instanceof Error ? e.message : c.errPlan);
+        if (seq !== requestSeq.current) return;
+        // Never show the previous plan's frames (and their Печать / Рез) under an error.
+        setPlan(null);
+        setError(e instanceof Error ? e.message : c.errPlan);
       } finally {
         if (seq === requestSeq.current) setLoading(false);
       }
@@ -220,6 +235,9 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
       void loadPlan(defaultLengthMm);
     }
   }, [defaultIds, defaultLengthMm, loadPlan]);
+
+  const recalcLengthMm = (): number | undefined =>
+    lengthText.trim() !== "" && Number.isFinite(lengthMm) ? lengthMm : appliedLengthRef.current;
 
   const lineMap = useMemo(() => new Map((plan?.lines ?? []).map((l) => [l.id, l])), [plan]);
   const pieces = plan?.frames.reduce((s, f) => s + f.placements.length, 0) ?? 0;
@@ -338,7 +356,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
               step={10}
               value={lengthText}
               onChange={(e) => setLengthText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && dirty && void loadPlan(lengthMm)}
+              onKeyDown={(e) => e.key === "Enter" && (dirty || canRetry) && void loadPlan(recalcLengthMm())}
               aria-invalid={lengthInvalid}
               className={
                 lengthInvalid
@@ -347,7 +365,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
               }
             />
           </label>
-          <Button variant="outline" type="button" disabled={!dirty || loading || busy !== null} onClick={() => void loadPlan(lengthMm)}>
+          <Button variant="outline" type="button" disabled={!(dirty || canRetry) || loading || busy !== null} onClick={() => void loadPlan(recalcLengthMm())}>
             <RefreshCw className="h-4 w-4" aria-hidden />
             {c.recalc}
           </Button>

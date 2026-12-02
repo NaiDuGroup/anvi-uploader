@@ -50,7 +50,12 @@ export function customerTypeFromClient(
 
 export interface AdminCustomerFormProps {
   value: CustomerFormValue;
-  onChange: (next: CustomerFormValue) => void;
+  /**
+   * Receives an updater (like a React state setter): patches merge into the
+   * LATEST value, not the one of this render, so they never undo a write the
+   * parent made in between (e.g. the effect that fills «Цена (MDL)»).
+   */
+  onChange: (update: (prev: CustomerFormValue) => CustomerFormValue) => void;
   t: TranslationDictionary;
   /** When true, the picker is hidden (e.g. during layout edits). */
   hideClientPicker?: boolean;
@@ -74,8 +79,8 @@ export function AdminCustomerForm({
 }: AdminCustomerFormProps) {
   const registryClientLocked = value.selectedClient != null;
 
-  function patch(patch: Partial<CustomerFormValue>): void {
-    onChange({ ...value, ...patch });
+  function patch(patch: Partial<CustomerFormValue> | ((prev: CustomerFormValue) => Partial<CustomerFormValue>)): void {
+    onChange((prev) => ({ ...prev, ...(typeof patch === "function" ? patch(prev) : patch) }));
   }
 
   function handlePickClient(c: ClientPickerValue | null): void {
@@ -87,24 +92,24 @@ export function AdminCustomerForm({
     }
     const derivedTier = customerTypeFromClient(c);
     if (c.kind === "INDIVIDUAL") {
-      patch({
+      patch((prev) => ({
         selectedClient: c,
-        phone: c.phone ?? value.phone,
-        clientName: c.personName ?? value.clientName,
+        phone: c.phone ?? prev.phone,
+        clientName: c.personName ?? prev.clientName,
         customerType: derivedTier,
-      });
+      }));
       return;
     }
     const nm =
       c.companyName && c.personName
         ? `${c.companyName} — ${c.personName}`
         : c.companyName || c.personName || "";
-    patch({
+    patch((prev) => ({
       selectedClient: c,
-      phone: c.phone ?? value.phone,
+      phone: c.phone ?? prev.phone,
       clientName: nm,
       customerType: derivedTier,
-    });
+    }));
   }
 
   return (

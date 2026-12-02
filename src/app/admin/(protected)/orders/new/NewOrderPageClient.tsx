@@ -295,7 +295,7 @@ import {
   type LfContourCutQuote,
   type LfContourCutSettings,
 } from "@/lib/largeFormat/lfContourCut";
-import { lfContourCutLabel, lfContourCutPieceMessage, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
+import { lfContourCutLabel, lfContourCutPieceMessage, lfRollPickQuantity, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
 import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
 import {
   expandLfBulkSelection,
@@ -436,7 +436,7 @@ function lfAdminPreviewMaterial(
   const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
   const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
   // Cut lines: the roll is picked for one piece (frames are printed across it), as on the server.
-  const q = a.lfContourCut ? 1 : parseAdminCopiesInput(a.copiesStr);
+  const q = lfRollPickQuantity(a.lfContourCut, parseAdminCopiesInput(a.copiesStr));
   const selectionValue =
     a.lfSelectionValue ??
     (a.lfMaterialId ? `material:${a.lfMaterialId}` : null);
@@ -2941,7 +2941,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
         const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
         // Cut lines: the roll is picked for one piece (frames go across it), as on the server.
-        const q = a.lfContourCut ? 1 : parseAdminCopiesInput(a.copiesStr);
+        const q = lfRollPickQuantity(a.lfContourCut, parseAdminCopiesInput(a.copiesStr));
         if (
           !Number.isFinite(w) ||
           w <= 0 ||
@@ -6806,7 +6806,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                           if (autoLf > 0 && a.lfSelectionValue) {
                             const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
                             const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
-                            const q = parseAdminCopiesInput(a.copiesStr);
+                            // Cut lines: the same one-piece roll the price is billed on.
+                            const q = lfRollPickQuantity(a.lfContourCut, parseAdminCopiesInput(a.copiesStr));
                             if (Number.isFinite(w) && Number.isFinite(h) && q !== null && q > 0) {
                               const sel = parseSelectionValue(a.lfSelectionValue);
                               if (sel.type === "family") {

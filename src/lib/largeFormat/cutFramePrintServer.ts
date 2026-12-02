@@ -82,7 +82,10 @@ export async function buildCutFramePdfBytes(
       const line = lineOfFile.get(fileId)!;
       const file = line.files.get(fileId);
       if (!file) throw new LayoutFileLoadError(fileId, line.orderNumber);
-      const buffer = await readOrderFileBuffer(file.fileUrl).catch(() => null);
+      const buffer = await readOrderFileBuffer(file.fileUrl).catch((err: unknown) => {
+        console.error("[cut-frame-pdf] file read failed", { orderNumber: line.orderNumber, fileName: file.fileName, error: err });
+        return null;
+      });
       if (!buffer || buffer.byteLength === 0) throw new LayoutFileLoadError(file.fileName, line.orderNumber);
       prepared.set(fileId, await prepareCutArtwork(buffer, file.fileName, line, line.cut, { needArtwork: kind === "print" }));
     });

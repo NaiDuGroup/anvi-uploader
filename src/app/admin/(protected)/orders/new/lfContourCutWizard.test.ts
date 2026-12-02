@@ -4,6 +4,7 @@ import { ru } from "@/lib/i18n/ru";
 import {
   defaultLfContourCut,
   lfContourCutLabel,
+  lfRollPickQuantity,
   lfSelectionAllowsContourCut,
   lfSelectionFamilyKey,
   withLfContourCutShape,
@@ -46,5 +47,14 @@ describe("contour cut draft", () => {
     expect(lfContourCutLabel({ enabled: true, shape: "rect", outline: true }, en.admin.newOrderPage.lfContourCut)).toBe(
       "Contour cut: rectangle · black outline",
     );
+  });
+});
+
+describe("lfRollPickQuantity", () => {
+  it("picks the roll for one piece on cut lines (as billed), all copies otherwise", () => {
+    expect(lfRollPickQuantity(defaultLfContourCut(), 500)).toBe(1);
+    expect(lfRollPickQuantity(defaultLfContourCut(), null)).toBe(1);
+    expect(lfRollPickQuantity(null, 500)).toBe(500);
+    expect(lfRollPickQuantity(undefined, null)).toBeNull();
   });
 });

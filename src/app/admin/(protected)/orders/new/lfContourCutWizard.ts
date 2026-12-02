@@ -18,6 +18,15 @@ import {
 } from "@/lib/largeFormat/lfContourCut";
 import { LF_CUT_FRAME_WIDTH_MM } from "@/lib/largeFormat/lfContourCutTypes";
 
+/**
+ * Copies the roll is picked for: a cut line is billed per piece (its frames go
+ * across the roll), so the roll is chosen for ONE piece, as on the server.
+ * Use it wherever the wizard resolves the billing roll (price, hint, preview).
+ */
+export function lfRollPickQuantity(contourCut: LfContourCutInput | null | undefined, copies: number | null): number | null {
+  return contourCut ? 1 : copies;
+}
+
 /** Radius of a new «Скруглённый» cut (mm). */
 export const LF_CONTOUR_CUT_DEFAULT_RADIUS_MM = 3;
 

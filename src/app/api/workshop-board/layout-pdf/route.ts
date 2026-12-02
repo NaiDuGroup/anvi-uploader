@@ -245,7 +245,14 @@ export async function POST(request: NextRequest) {
         }
         let buffer = bufferByFileId.get(fileId);
         if (!buffer) {
-          const loaded = await readOrderFileBuffer(file.fileUrl).catch(() => null);
+          const loaded = await readOrderFileBuffer(file.fileUrl).catch((err: unknown) => {
+            console.error("[layout-pdf] file read failed", {
+              orderNumber: file.orderLine.order?.orderNumber ?? null,
+              fileName: file.fileName,
+              error: err,
+            });
+            return null;
+          });
           if (!loaded || loaded.byteLength === 0) {
             throw new LayoutFileLoadError(file.fileName, file.orderLine.order?.orderNumber ?? null);
           }
@@ -351,7 +358,14 @@ async function postSheetLayout(body: unknown) {
         if (!file) throw new Error(`File not found: ${fileId}`);
         let buffer = bufferByFileId.get(fileId);
         if (!buffer) {
-          const loaded = await readOrderFileBuffer(file.fileUrl).catch(() => null);
+          const loaded = await readOrderFileBuffer(file.fileUrl).catch((err: unknown) => {
+            console.error("[layout-pdf] file read failed", {
+              orderNumber: file.orderLine.order?.orderNumber ?? null,
+              fileName: file.fileName,
+              error: err,
+            });
+            return null;
+          });
           if (!loaded || loaded.byteLength === 0) {
             throw new LayoutFileLoadError(file.fileName, file.orderLine.order?.orderNumber ?? null);
           }

@@ -50,3 +50,20 @@ export function defaultPickedLineIds(
 ): Set<string> {
   return new Set(lines.filter((l) => !isLineAlreadyPrinted(l)).map((l) => l.orderLineId));
 }
+
+/**
+ * Order-free key of the ticked line ids. Board polls rebuild the line objects
+ * every few seconds; a modal that memoises on this string (not on the arrays)
+ * re-requests its plan only when the ticked set really changes.
+ */
+export function pickedLineIdsKey(
+  lines: readonly Pick<WorkshopBoardLine, "orderLineId">[],
+  selectedIds: ReadonlySet<string>,
+): string {
+  return [...new Set(lines.map((l) => l.orderLineId).filter((id) => selectedIds.has(id)))].sort().join("\n");
+}
+
+/** Ids back from {@link pickedLineIdsKey}. */
+export function lineIdsFromKey(key: string): string[] {
+  return key === "" ? [] : key.split("\n");
+}
