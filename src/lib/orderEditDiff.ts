@@ -107,7 +107,10 @@ function lineFilesChange(
     else removed.push(f.name);
   }
   const copies: { name: string; from: number; to: number }[] = [];
-  if (a.files.length > 1 || b.files.length > 1) {
+  // Zone files (DTF/UV front/back) each print the line qty: their copies just
+  // follow `line_qty`, so only list copies when the files differ from each other.
+  const differs = (list: { copies: number }[]) => list.some((f) => f.copies !== list[0]?.copies);
+  if ((a.files.length > 1 || b.files.length > 1) && (differs(a.files) || differs(b.files))) {
     const beforeByKey = new Map(b.files.map((f) => [f.key, f]));
     for (const f of a.files) {
       const prev = beforeByKey.get(f.key);

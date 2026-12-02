@@ -22,7 +22,14 @@ function isExternalUrl(url: string): boolean {
   return url.startsWith("http://") || url.startsWith("https://");
 }
 
-export function FileThumbnailStrip({ files }: { files: WorkshopBoardFile[] }) {
+export function FileThumbnailStrip({
+  files,
+  showCopies = false,
+}: {
+  files: WorkshopBoardFile[];
+  /** Per-file copies («A ×70 · B ×40») — wide-format lines only (DTF/UV zones print the line qty each). */
+  showCopies?: boolean;
+}) {
   const openFile = useContext(OpenFileContext);
   const shown = files.slice(0, THUMBNAILS_SHOWN);
   const firstHidden = files[THUMBNAILS_SHOWN];
@@ -33,7 +40,7 @@ export function FileThumbnailStrip({ files }: { files: WorkshopBoardFile[] }) {
   };
   const stored = shown.filter((f) => !isExternalUrl(f.fileUrl));
   // A run with several artworks (cut line): how many of each file to print.
-  const copies = lineFileCopiesSummary(files);
+  const copies = showCopies ? lineFileCopiesSummary(files) : null;
   return (
     <div className="space-y-1">
       {copies && (

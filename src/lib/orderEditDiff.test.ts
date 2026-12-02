@@ -99,6 +99,15 @@ describe("diffOrderEdit", () => {
     expect(diffOrderEdit(before, before)).toEqual([]);
   });
 
+  it("zone files (DTF front/back) follow the line qty: no per-file copies entry", () => {
+    const f = (key: string, name: string, copies: number) => ({ key, name, copies });
+    const before = snap({ lines: [line({ qty: 10, filesKey: "a|b", files: [f("a", "front.png", 10), f("b", "back.png", 10)] })] });
+    const after = snap({ lines: [line({ qty: 20, filesKey: "a|b", files: [f("a", "front.png", 20), f("b", "back.png", 20)] })] });
+    const kinds = diffOrderEdit(before, after).map((c) => c.kind);
+    expect(kinds).toContain("line_qty");
+    expect(kinds).not.toContain("line_files");
+  });
+
   it("client, phone, notes", () => {
     const after = snap({ clientId: "c1", clientName: "SRL Alfa", phone: "+37369999999", notes: "urgent" });
     expect(diffOrderEdit(snap(), after)).toEqual([

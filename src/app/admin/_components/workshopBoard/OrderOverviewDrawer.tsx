@@ -399,7 +399,7 @@ function OverviewLine({
         </div>
       ) : null}
       {line.files.length > 0 ? (
-        <FileThumbnailStrip files={line.files} />
+        <FileThumbnailStrip files={line.files} showCopies={line.productType === "large_format_print"} />
       ) : (
         <p className="text-[11px] text-gray-400">{p.noFiles}</p>
       )}
