@@ -583,6 +583,10 @@ export const ro: TranslationDictionary = {
         priceLine: (frames, contourMeters, feeMdl) =>
           `Tăiere: ${frames} ${frames === 1 ? "cadru" : "cadre"} × 0,37 m · ${contourMeters.toFixed(1).replace(".", ",")} m de tăiere · ${feeMdl} MDL`,
         roundedShort: (radiusMm) => `rotunjit R${radiusMm} mm`,
+        tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
+          `Pentru tăiere pe contur autocolantul este de cel mult ${maxWcm}×${maxHcm} cm (cadru ${frameWcm}×${frameLcm} cm, margini 2 cm). Micșorați dimensiunea sau dezactivați «Tăiere pe contur».`,
+        tooSmall: (minMm) => `Pentru tăiere pe contur fiecare latură trebuie să fie de cel puțin ${minMm} mm.`,
+        insetTooLarge: (maxInsetMm) => `Retragerea este prea mare pentru această dimensiune — cel mult ${String(maxInsetMm).replace(".", ",")} mm.`,
       },
       lfPackQuantityTooLarge: (max) => `Prea multe copii pentru calculul aranjamentului (max ${max}).`,
       lfLinearMetersCalc: (meters) => `Metri liniari (calculați): ${meters.toFixed(3)} m`,
@@ -2364,6 +2368,10 @@ export const ro: TranslationDictionary = {
       errBuild: "Nu s-a putut genera fișierul.",
       errBuildCode: (code) => `Nu s-a putut genera fișierul: ${code}`,
       errPlan: "Nu s-a putut calcula așezarea.",
+      frameOrders: (orders) => `Comenzi: ${orders}`,
+      customPickWarning:
+        "Bifele sau lungimea cadrului diferă de «Asamblează macheta» — numerele și conținutul cadrelor de aici nu vor corespunde rolei tipărite. Luați fișierele CUT de acolo de unde ați luat PRINT.",
+      resetToRollDefaults: "Ca în «Asamblează macheta»",
     },
     layoutSheetInfo: (sizeLabel: string, marginMm: number, sheets: number) =>
       `Coală ${sizeLabel} cm · margine ${String(marginMm).replace(".", ",")} mm · ${sheets} ${sheets === 1 ? "coală" : "coli"}`,

@@ -10,6 +10,7 @@ import {
   isLfContourCutFamily,
   LF_CONTOUR_CUT_MAX_QUANTITY,
   lfContourCutInputSchema,
+  lfContourCutPieceIssue,
 } from "@/lib/largeFormat/lfContourCut";
 import { LF_KIT_IDS } from "@/lib/largeFormat/lfKits";
 import {
@@ -787,6 +788,8 @@ function refineLfContourAndBatchAtPath(
   data: {
     productType: string;
     materialFamilyKey?: string;
+    printWidthCm?: number;
+    printHeightCm?: number;
     quantity?: number;
     contourCut?: LfContourCutInput | null;
     lfFileBatch?: boolean;
@@ -801,6 +804,11 @@ function refineLfContourAndBatchAtPath(
       ctx.addIssue({ code: "custom", message: "lf_contour_cut_lf_only", path: [...pathPrefix, "contourCut"] });
     } else if (data.materialFamilyKey && !isLfContourCutFamily(data.materialFamilyKey)) {
       ctx.addIssue({ code: "custom", message: "lf_contour_cut_family", path: [...pathPrefix, "contourCut"] });
+    } else if (data.printWidthCm != null && data.printHeightCm != null) {
+      // Size vs the cut: ≥ 5 mm a side, the inset leaves a cut shape, the piece fits
+      // the 370 mm frame width (its length is a production setting: checked on resolve).
+      const issue = lfContourCutPieceIssue(data.printWidthCm * 10, data.printHeightCm * 10, data.contourCut, Infinity);
+      if (issue) ctx.addIssue({ code: "custom", message: issue, path: [...pathPrefix, "contourCut"] });
     }
   }
   if (!data.lfFileBatch) return;
@@ -1062,6 +1070,8 @@ export const adminOrderUpdateLineSchema = z.object({
   penProductId: z.string().uuid().optional(),
   penOther: z.boolean().optional(),
   largeFormatMaterialId: z.string().uuid().optional(),
+  /** Material family (e.g. «ORACAL MATT»), billed on the min-sufficient roll as on create; absent with no roll id = kept as stored. */
+  materialFamilyKey: z.string().min(1).max(200).optional(),
   printWidthCm: z.number().optional(),
   printHeightCm: z.number().optional(),
   quantity: z.number().int().min(1).max(999_999).optional(),
@@ -1127,6 +1137,9 @@ export const updateAdminOrderSchema = z
         ["lines", i],
       );
       refineLineFilesAtPath(line, ctx, ["lines", i]);
+      if (line.largeFormatMaterialId && line.materialFamilyKey) {
+        ctx.addIssue({ code: "custom", message: "lf_material_and_family_conflict", path: ["lines", i, "materialFamilyKey"] });
+      }
       refineLfContourAndBatchAtPath(line, ctx, ["lines", i]);
       refineSheetProductLineAtPath(line, ctx, ["lines", i]);
       refineDtfLineAtPath(line, ctx, ["lines", i], true);

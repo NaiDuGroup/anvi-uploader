@@ -27,6 +27,8 @@ export interface CutFrameOnRoll {
   label: string;
   lengthMm: number;
   orderNumber: number;
+  /** Every order on the frame, in frame order. */
+  orderNumbers: number[];
 }
 
 export interface CutFramesPlanState {
@@ -48,8 +50,9 @@ export async function postCutFrame<T>(body: Record<string, unknown>): Promise<T>
     credentials: "same-origin",
     body: JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !data) throw new Error(data?.error ?? `HTTP ${res.status}`);
+  const data = (await res.json().catch(() => null)) as (T & { error?: string; message?: string }) | null;
+  // `message`: the server's Russian text (missing file, too many frames).
+  if (!res.ok || !data) throw new Error(data?.message ?? data?.error ?? `HTTP ${res.status}`);
   return data;
 }
 
@@ -93,7 +96,13 @@ export function useCutFrameTiles(
           key,
           frameWidthMm: p.frameWidthMm,
           frameLengthMm: p.frameLengthMm,
-          frames: p.frames.map((f) => ({ index: f.index, label: f.label, lengthMm: f.lengthMm, orderNumber: f.groups[0]?.orderNumber ?? 0 })),
+          frames: p.frames.map((f) => ({
+            index: f.index,
+            label: f.label,
+            lengthMm: f.lengthMm,
+            orderNumber: f.groups[0]?.orderNumber ?? 0,
+            orderNumbers: [...new Set(f.groups.map((g) => g.orderNumber))],
+          })),
         });
       })
       .catch((e: unknown) => {
@@ -200,6 +209,11 @@ export function CutFilesPanel({
                 <p className="text-[11px] font-semibold text-gray-800">
                   {f.label} <span className="font-normal tabular-nums text-gray-500">{c.frameSize(plan.frameWidthMm, f.lengthMm)}</span>
                 </p>
+                {f.orderNumbers.length > 0 && (
+                  <p className="text-[10px] text-gray-600" data-testid="lf-layout-cut-frame-orders">
+                    {c.frameOrders(f.orderNumbers.map((n) => `#${n}`).join(", "))}
+                  </p>
+                )}
                 <p className={turned ? "text-[10px] font-medium text-amber-700" : "text-[10px] text-gray-500"}>
                   {turned ? c.cutFileTurned : c.cutFileAsIs}
                 </p>

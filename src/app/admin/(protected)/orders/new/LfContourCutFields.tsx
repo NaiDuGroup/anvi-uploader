@@ -1,18 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import type { LfContourCutInput, LfContourCutShape } from "@/lib/largeFormat/lfContourCutTypes";
 import { LF_CONTOUR_CUT_DEFAULT_INSET_MM, LF_CONTOUR_CUT_MAX_INSET_MM } from "@/lib/largeFormat/lfContourCut";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
-  defaultLfContourCut,
   LF_CONTOUR_CUT_DEFAULT_RADIUS_MM,
+  reTickedLfContourCut,
   lfContourCutShapeLabel,
   withLfContourCutShape,
 } from "./lfContourCutWizard";
 
 const SHAPES: readonly LfContourCutShape[] = ["rect", "rounded", "traced"];
+
+/** Last cut settings used in this browser session (any row): a re-ticked box starts from them. */
+let sessionLastCut: LfContourCutInput | null = null;
 
 /**
  * «Резка по контуру» of a large-format row (ORACAL MATT / GLOSS): the
@@ -28,6 +31,14 @@ export function LfContourCutFields({
   const c = useLanguageStore((s) => s.t.admin.newOrderPage.lfContourCut);
   const [radiusStr, setRadiusStr] = useState<string>(String(value?.radiusMm ?? LF_CONTOUR_CUT_DEFAULT_RADIUS_MM));
   const [insetStr, setInsetStr] = useState<string>(String(value?.insetMm ?? LF_CONTOUR_CUT_DEFAULT_INSET_MM));
+  // Unticking keeps the shape / radius / inset / outline: ticking again restores them.
+  const rowLastRef = useRef<LfContourCutInput | null>(value);
+  useEffect(() => {
+    if (value) {
+      rowLastRef.current = value;
+      sessionLastCut = value;
+    }
+  }, [value]);
   return (
     <div className="space-y-1.5 rounded-md border border-gray-200 bg-gray-50/60 px-2 py-1.5" data-testid="lf-contour-cut">
       <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-800">
@@ -35,7 +46,16 @@ export function LfContourCutFields({
           type="checkbox"
           className="size-4 accent-gold"
           checked={value != null}
-          onChange={(e) => onChange(e.target.checked ? defaultLfContourCut() : null)}
+          onChange={(e) => {
+            if (!e.target.checked) {
+              onChange(null);
+              return;
+            }
+            const next = reTickedLfContourCut(rowLastRef.current, sessionLastCut);
+            setRadiusStr(String(next.radiusMm ?? LF_CONTOUR_CUT_DEFAULT_RADIUS_MM));
+            setInsetStr(String(next.insetMm ?? LF_CONTOUR_CUT_DEFAULT_INSET_MM));
+            onChange(next);
+          }}
         />
         {c.checkbox}
       </label>

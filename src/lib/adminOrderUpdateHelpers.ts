@@ -103,6 +103,31 @@ function parseJsonLayout<T>(raw: unknown): T | undefined {
 }
 
 /**
+ * Large-format material of an edited line, mirroring create: a `materialFamilyKey`
+ * (min-sufficient billing roll, e.g. «ORACAL MATT») or a concrete roll id.
+ * - payload family key → family;
+ * - payload roll id → that roll;
+ * - neither → as stored: the family when the line was priced by family
+ *   (`pricingPolicy: "min_sufficient_width"`), else the stored roll.
+ * Without this an edit turned every family line into its billing roll and re-priced it.
+ */
+export function lfMaterialOrFamilyForUpdate(
+  pl: { productType: string; largeFormatMaterialId?: string; materialFamilyKey?: string },
+  dbMaterialId: string | null,
+  prevLf: { pricingPolicy?: string; materialFamilyKey?: string } | null,
+): { largeFormatMaterialId?: string; materialFamilyKey?: string } {
+  if (pl.productType !== "large_format_print") {
+    return pl.largeFormatMaterialId ? { largeFormatMaterialId: pl.largeFormatMaterialId } : {};
+  }
+  if (pl.materialFamilyKey) return { materialFamilyKey: pl.materialFamilyKey };
+  if (pl.largeFormatMaterialId) return { largeFormatMaterialId: pl.largeFormatMaterialId };
+  if (prevLf?.pricingPolicy === "min_sufficient_width" && prevLf.materialFamilyKey) {
+    return { materialFamilyKey: prevLf.materialFamilyKey };
+  }
+  return dbMaterialId ? { largeFormatMaterialId: dbMaterialId } : {};
+}
+
+/**
  * Resolver input of every line of an update payload: existing files merged
  * with their stored rows, layouts and line settings the payload leaves out
  * taken from the stored line.
@@ -192,8 +217,8 @@ export function buildAdminOrderUpdateLineInputs(
           : undefined,
       penProductId: pl.penProductId,
       penOther: pl.penOther,
-      largeFormatMaterialId:
-        pl.largeFormatMaterialId ?? dbLine?.largeFormatMaterialId ?? undefined,
+      // Concrete roll or family (as on create): the payload's choice when sent, else the stored one.
+      ...lfMaterialOrFamilyForUpdate(pl, dbLine?.largeFormatMaterialId ?? null, prevLf),
       printWidthCm: pl.printWidthCm ?? prevLf?.printWidthCm,
       printHeightCm: pl.printHeightCm ?? prevLf?.printHeightCm,
       quantity: pl.quantity ?? prevLf?.quantity ?? prevBc?.quantity,
@@ -267,7 +292,7 @@ export function buildAdminOrderUpdateLineInputs(
 
     if (lineInput.productType === "large_format_print") {
       if (
-        lineInput.largeFormatMaterialId == null ||
+        (lineInput.largeFormatMaterialId == null && lineInput.materialFamilyKey == null) ||
         lineInput.printWidthCm == null ||
         !Number.isFinite(lineInput.printWidthCm) ||
         lineInput.printHeightCm == null ||

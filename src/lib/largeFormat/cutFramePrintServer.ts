@@ -12,6 +12,7 @@ import { buildCutFrameCutPdf, buildCutFramePrintPdf } from "./cutFramePdf";
 import type { CutFrameServerLine } from "./cutFramePlanServer";
 import { cutFrameNumberLabel, type CutFramePlacement, type CutFramePlan } from "./lfCutFrames";
 import { readOrderFileBuffer } from "./readOrderFileBuffer";
+import { LayoutFileLoadError } from "./layoutRouteErrors";
 import { readStoredLayoutFile, storeLayoutFile, storedLayoutFileExists } from "./storeRollLayoutPdf";
 
 /** Files of one frame read from storage at once. */
@@ -80,9 +81,9 @@ export async function buildCutFramePdfBytes(
     await mapLimit(fileIds, FILE_READ_CONCURRENCY, async (fileId) => {
       const line = lineOfFile.get(fileId)!;
       const file = line.files.get(fileId);
-      if (!file) throw new Error(`File not found: ${fileId}`);
-      const buffer = await readOrderFileBuffer(file.fileUrl);
-      if (!buffer || buffer.byteLength === 0) throw new Error(`Could not load file: ${file.fileName}`);
+      if (!file) throw new LayoutFileLoadError(fileId, line.orderNumber);
+      const buffer = await readOrderFileBuffer(file.fileUrl).catch(() => null);
+      if (!buffer || buffer.byteLength === 0) throw new LayoutFileLoadError(file.fileName, line.orderNumber);
       prepared.set(fileId, await prepareCutArtwork(buffer, file.fileName, line, line.cut, { needArtwork: kind === "print" }));
     });
   }

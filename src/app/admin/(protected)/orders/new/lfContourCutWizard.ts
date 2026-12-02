@@ -7,7 +7,16 @@ import type { LfContourCutInput, LfContourCutShape } from "@/lib/largeFormat/lfC
 import { lfMaterialFamilyKey } from "@/lib/largeFormat/lfMaterialFamily";
 import { parseSelectionValue } from "@/lib/largeFormat/lfMaterialFamilyUi";
 import type { TranslationDictionary } from "@/lib/i18n/types";
-import { isLfContourCutFamily } from "@/lib/largeFormat/lfContourCut";
+import {
+  isLfContourCutFamily,
+  LF_CONTOUR_CUT_MIN_SIDE_MM,
+  lfContourCutMaxInsetMm,
+  lfContourCutMaxPieceMm,
+  lfContourCutPieceIssue,
+  lfContourCutSettings,
+  type LfContourCutSettings,
+} from "@/lib/largeFormat/lfContourCut";
+import { LF_CUT_FRAME_WIDTH_MM } from "@/lib/largeFormat/lfContourCutTypes";
 
 /** Radius of a new «Скруглённый» cut (mm). */
 export const LF_CONTOUR_CUT_DEFAULT_RADIUS_MM = 3;
@@ -50,6 +59,17 @@ export function defaultLfContourCut(): LfContourCutInput {
   return { enabled: true, shape: "rect", outline: false };
 }
 
+/**
+ * Cut settings to restore when «Резка по контуру» is ticked again: the row's
+ * own last settings, else the last ones used in this session, else the default.
+ */
+export function reTickedLfContourCut(
+  rowLast: LfContourCutInput | null,
+  sessionLast: LfContourCutInput | null,
+): LfContourCutInput {
+  return { ...(rowLast ?? sessionLast ?? defaultLfContourCut()), enabled: true };
+}
+
 /** Shape change keeps the outline; a rounded cut gets a radius when it has none. */
 export function withLfContourCutShape(cut: LfContourCutInput, shape: LfContourCutShape): LfContourCutInput {
   if (shape === "rounded") {
@@ -67,4 +87,31 @@ export function lfContourCutLabel(cut: LfContourCutInput, copy: LfContourCutCopy
       ? copy.roundedShort(cut.radiusMm ?? LF_CONTOUR_CUT_DEFAULT_RADIUS_MM)
       : lfContourCutShapeLabel(cut.shape, copy).toLowerCase();
   return copy.summary(shape, cut.outline);
+}
+
+/**
+ * Cut-specific problem of a row's size (cm), in the admin language: too big
+ * for a cut frame («не больше 33×96 см, рамка 37×100 см»), a side under
+ * 5 mm, or an inset that leaves no cut line. Null when the size is fine.
+ * Shown instead of the roll-width / price messages, which do not apply.
+ */
+export function lfContourCutPieceMessage(
+  widthCm: number,
+  heightCm: number,
+  cut: LfContourCutInput,
+  copy: Pick<LfContourCutCopy, "tooBig" | "tooSmall" | "insetTooLarge">,
+  settings?: LfContourCutSettings | null,
+): string | null {
+  if (!Number.isFinite(widthCm) || !Number.isFinite(heightCm) || widthCm <= 0 || heightCm <= 0) return null;
+  const frameLengthMm = lfContourCutSettings(settings ?? {}).lfContourCutFrameLengthMm;
+  const issue = lfContourCutPieceIssue(widthCm * 10, heightCm * 10, cut, frameLengthMm);
+  if (issue === "lf_contour_cut_too_small") return copy.tooSmall(LF_CONTOUR_CUT_MIN_SIDE_MM);
+  if (issue === "lf_contour_cut_inset_too_large") {
+    return copy.insetTooLarge(Math.floor(lfContourCutMaxInsetMm(widthCm * 10, heightCm * 10) * 10) / 10);
+  }
+  if (issue === "lf_contour_cut_does_not_fit") {
+    const max = lfContourCutMaxPieceMm(frameLengthMm);
+    return copy.tooBig(max.widthMm / 10, max.heightMm / 10, LF_CUT_FRAME_WIDTH_MM / 10, frameLengthMm / 10);
+  }
+  return null;
 }

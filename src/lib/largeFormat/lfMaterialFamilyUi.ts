@@ -194,6 +194,21 @@ export function parseSelectionValue(value: string | null): {
   return { type: "material", id: value };
 }
 
+/**
+ * Order-line material of a wizard row (create and edit alike): a family
+ * selection sends `materialFamilyKey` (the server bills the min-sufficient roll),
+ * otherwise the concrete roll id. Sending a family row's current billing roll
+ * instead would turn the line into that roll and re-price it.
+ */
+export function lfSelectionMaterialFields(
+  selectionValue: string | null | undefined,
+  materialId: string | null | undefined,
+): { largeFormatMaterialId?: string; materialFamilyKey?: string } {
+  const sel = parseSelectionValue(selectionValue ?? (materialId ? `material:${materialId}` : null));
+  if (sel.type === "family" && sel.id) return { materialFamilyKey: sel.id };
+  return materialId ? { largeFormatMaterialId: materialId } : {};
+}
+
 export interface ResolveFamilyPreviewMaterialInput<T extends MaterialForFamilyGrouping> {
   /** `family:<key>` or `material:<id>` (or bare material id). */
   selectionValue: string | null;

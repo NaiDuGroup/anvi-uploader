@@ -51,8 +51,9 @@ async function postCutFrame<T>(body: Record<string, unknown>, c: CutT): Promise<
     credentials: "same-origin",
     body: JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok || !data) throw new Error(cutErrorText(data?.error, c));
+  const data = (await res.json().catch(() => null)) as (T & { error?: string; message?: string }) | null;
+  // `message`: the server's Russian text (missing file, too many frames).
+  if (!res.ok || !data) throw new Error(data?.message ?? cutErrorText(data?.error, c));
   return data;
 }
 
@@ -139,8 +140,10 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
   const c = useLanguageStore().t.workshopBoard.cutLayout;
   const lines = useMemo(() => lfPlannerLines(group.lines).filter((l) => l.facts.kind === "lf" && l.facts.data.contourCut), [group.lines]);
   const held = heldForLayoutCount(group.lines);
-  // Ticked lines (default: those not printing / printed yet), kept in board order.
-  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultPickedLineIds(lines));
+  // Ticked lines: the same default as «Собрать макет» (not printing / printed yet) —
+  // frame numbers depend on the ticked lines, so they match the printed roll.
+  const defaultIds = useMemo(() => defaultPickedLineIds(lines), [lines]);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => defaultIds);
   const lineIds = useMemo(() => lines.map((l) => l.orderLineId).filter((id) => selectedIds.has(id)), [lines, selectedIds]);
   const orderColorMap = useMemo(() => {
     const m = new Map<number, number>();
@@ -170,6 +173,8 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
 
   // Frame length of the shown plan (kept when the ticked lines change); last request wins.
   const appliedLengthRef = useRef<number | undefined>(undefined);
+  // Frame length the roll layout uses (production setting): the first plan's length.
+  const [defaultLengthMm, setDefaultLengthMm] = useState<number | null>(null);
   const requestSeq = useRef(0);
   const loadPlan = useCallback(
     async (frameLengthMm?: number) => {
@@ -185,6 +190,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
         const p = await postCutFrame<CutPlan>({ kind: "plan", orderLineIds: lineIds, ...(frameLengthMm ? { frameLengthMm } : {}) }, c);
         if (seq !== requestSeq.current) return;
         appliedLengthRef.current = p.frameLengthMm;
+        if (!frameLengthMm) setDefaultLengthMm((d) => d ?? p.frameLengthMm);
         setPlan(p);
         setLengthText(String(p.frameLengthMm));
       } catch (e) {
@@ -200,6 +206,20 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
   useEffect(() => {
     void loadPlan(appliedLengthRef.current);
   }, [loadPlan]);
+
+  // Not the roll layout's frames: other ticks or another frame length renumber them.
+  const differsFromRoll =
+    selectedIds.size !== defaultIds.size ||
+    [...selectedIds].some((id) => !defaultIds.has(id)) ||
+    (plan !== null && defaultLengthMm !== null && plan.frameLengthMm !== defaultLengthMm);
+  const resetToRollDefaults = useCallback(() => {
+    setSelectedIds(defaultIds);
+    if (defaultLengthMm !== null && appliedLengthRef.current !== defaultLengthMm) {
+      appliedLengthRef.current = defaultLengthMm;
+      setLengthText(String(defaultLengthMm));
+      void loadPlan(defaultLengthMm);
+    }
+  }, [defaultIds, defaultLengthMm, loadPlan]);
 
   const lineMap = useMemo(() => new Map((plan?.lines ?? []).map((l) => [l.id, l])), [plan]);
   const pieces = plan?.frames.reduce((s, f) => s + f.placements.length, 0) ?? 0;
@@ -357,6 +377,22 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
           <p className="mb-2 text-[11px] text-gray-500">
             {c.tracedNote}
           </p>
+        )}
+        {differsFromRoll && (
+          <div
+            className="mb-2 flex flex-wrap items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800"
+            data-testid="cut-layout-custom-warning"
+          >
+            <span className="min-w-0 flex-1">{c.customPickWarning}</span>
+            <button
+              type="button"
+              disabled={loading || busy !== null}
+              onClick={resetToRollDefaults}
+              className="shrink-0 rounded px-1.5 py-0.5 font-medium text-amber-900 underline hover:bg-amber-100 disabled:opacity-40"
+            >
+              {c.resetToRollDefaults}
+            </button>
+          </div>
         )}
         {error && <p className="mb-2 text-[11px] text-red-600">{error}</p>}
 

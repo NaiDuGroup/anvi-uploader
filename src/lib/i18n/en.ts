@@ -577,6 +577,10 @@ export const en: TranslationDictionary = {
         priceLine: (frames, contourMeters, feeMdl) =>
           `Cut: ${frames} ${frames === 1 ? "frame" : "frames"} × 0.37 m · ${contourMeters.toFixed(1)} m of cut · ${feeMdl} MDL`,
         roundedShort: (radiusMm) => `rounded R${radiusMm} mm`,
+        tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
+          `For contour cut a sticker is at most ${maxWcm}×${maxHcm} cm (frame ${frameWcm}×${frameLcm} cm, 2 cm margins). Make it smaller or turn off «Contour cut».`,
+        tooSmall: (minMm) => `For contour cut every sticker side must be at least ${minMm} mm.`,
+        insetTooLarge: (maxInsetMm) => `The inset is too large for this size — at most ${maxInsetMm} mm.`,
       },
       lfPackQuantityTooLarge: (max) => `Too many copies for layout calculation (max ${max}).`,
       lfLinearMetersCalc: (meters) => `Linear meters (calculated): ${meters.toFixed(3)} m`,
@@ -2350,6 +2354,10 @@ export const en: TranslationDictionary = {
       errBuild: "Could not build the file.",
       errBuildCode: (code) => `Could not build the file: ${code}`,
       errPlan: "Could not calculate the layout.",
+      frameOrders: (orders) => `Orders: ${orders}`,
+      customPickWarning:
+        "Ticks or frame length differ from «Build layout» — frame numbers and contents here will not match the printed roll. Take the CUT files from the same place you took the PRINT.",
+      resetToRollDefaults: "As in «Build layout»",
     },
     layoutSheetInfo: (sizeLabel: string, marginMm: number, sheets: number) =>
       `Sheet ${sizeLabel} cm · margin ${marginMm} mm · ${sheets} sheet${sheets === 1 ? "" : "s"}`,

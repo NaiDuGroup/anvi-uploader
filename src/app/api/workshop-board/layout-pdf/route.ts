@@ -15,6 +15,7 @@ import { loadCutFramePlan } from "@/lib/largeFormat/cutFramePlanServer";
 import { ensureCutFramePrint, readCachedCutFramePrint } from "@/lib/largeFormat/cutFramePrintServer";
 import { lfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
 import { cutFrameNumberLabel } from "@/lib/largeFormat/lfCutFrames";
+import { LayoutFileLoadError, layoutRouteErrorBody } from "@/lib/largeFormat/layoutRouteErrors";
 
 /** A layout call builds at most this many missing cut frames itself; the board pre-builds them one call each. */
 const LAYOUT_MAX_INLINE_CUT_FRAMES = 2;
@@ -144,7 +145,11 @@ export async function POST(request: NextRequest) {
       fileName: true,
       fileUrl: true,
       orderLine: {
-        select: { productionStatus: true, largeFormatMaterial: { select: { materialForm: true } } },
+        select: {
+          productionStatus: true,
+          largeFormatMaterial: { select: { materialForm: true } },
+          order: { select: { orderNumber: true } },
+        },
       },
     },
   });
@@ -169,7 +174,12 @@ export async function POST(request: NextRequest) {
     const frameLengthMm =
       cutFrames.frameLengthMm ?? lfContourCutSettings(parseProductionCostsJson(acct.productionCosts)).lfContourCutFrameLengthMm;
     const loaded = await loadCutFramePlan(prisma, cutFrames.orderLineIds, frameLengthMm);
-    if (!loaded.ok) return NextResponse.json({ error: loaded.error }, { status: loaded.status });
+    if (!loaded.ok) {
+      return NextResponse.json(
+        { error: loaded.error, ...(loaded.message ? { message: loaded.message } : {}) },
+        { status: loaded.status },
+      );
+    }
     const { plan, lines } = loaded;
     const placementById = new Map(placements.map((p) => [p.tileId, p]));
     const cached: Array<Uint8Array | null> = [];
@@ -191,7 +201,16 @@ export async function POST(request: NextRequest) {
     for (let i = 0; i < cutFrames.frames.length; i++) {
       const f = cutFrames.frames[i]!;
       let buffer = cached[i];
-      if (!buffer) buffer = (await ensureCutFramePrint(plan, lines, f.frameIndex)).bytes;
+      if (!buffer) {
+        try {
+          buffer = (await ensureCutFramePrint(plan, lines, f.frameIndex)).bytes;
+        } catch (error) {
+          // A frame's sticker file is missing: name it instead of a bare 500.
+          const known = layoutRouteErrorBody(error);
+          if (known) return NextResponse.json(known.body, { status: known.status });
+          throw error;
+        }
+      }
       if (!buffer) buffer = await readCachedCutFramePrint(plan, lines, f.frameIndex);
       if (!buffer) return NextResponse.json({ error: "cut_frames_not_ready" }, { status: 409 });
       frameAssets.set(f.tileId, { fileName: `${cutFrameNumberLabel(plan, f.frameIndex)}-PRINT.pdf`, buffer });
@@ -226,9 +245,9 @@ export async function POST(request: NextRequest) {
         }
         let buffer = bufferByFileId.get(fileId);
         if (!buffer) {
-          const loaded = await readOrderFileBuffer(file.fileUrl);
+          const loaded = await readOrderFileBuffer(file.fileUrl).catch(() => null);
           if (!loaded || loaded.byteLength === 0) {
-            throw new Error(`Could not load file: ${file.fileName}`);
+            throw new LayoutFileLoadError(file.fileName, file.orderLine.order?.orderNumber ?? null);
           }
           buffer = loaded;
           bufferByFileId.set(fileId, buffer);
@@ -247,6 +266,8 @@ export async function POST(request: NextRequest) {
     const stored = await storeRollLayoutPdf(pdfBytes, fileName);
     return NextResponse.json(stored);
   } catch (error) {
+    const known = layoutRouteErrorBody(error);
+    if (known) return NextResponse.json(known.body, { status: known.status });
     console.error("POST /api/workshop-board/layout-pdf:", error);
     const message =
       error instanceof Error ? error.message : "Failed to build layout PDF";
@@ -280,7 +301,7 @@ async function postSheetLayout(body: unknown) {
       fileName: true,
       fileUrl: true,
       orderLine: {
-        select: { productionStatus: true, largeFormatMaterialId: true },
+        select: { productionStatus: true, largeFormatMaterialId: true, order: { select: { orderNumber: true } } },
       },
     },
   });
@@ -330,9 +351,9 @@ async function postSheetLayout(body: unknown) {
         if (!file) throw new Error(`File not found: ${fileId}`);
         let buffer = bufferByFileId.get(fileId);
         if (!buffer) {
-          const loaded = await readOrderFileBuffer(file.fileUrl);
+          const loaded = await readOrderFileBuffer(file.fileUrl).catch(() => null);
           if (!loaded || loaded.byteLength === 0) {
-            throw new Error(`Could not load file: ${file.fileName}`);
+            throw new LayoutFileLoadError(file.fileName, file.orderLine.order?.orderNumber ?? null);
           }
           buffer = loaded;
           bufferByFileId.set(fileId, buffer);
@@ -345,6 +366,8 @@ async function postSheetLayout(body: unknown) {
     const stored = await storeRollLayoutPdf(pdfBytes, fileName);
     return NextResponse.json(stored);
   } catch (error) {
+    const known = layoutRouteErrorBody(error);
+    if (known) return NextResponse.json(known.body, { status: known.status });
     console.error("POST /api/workshop-board/layout-pdf (sheet):", error);
     const message = error instanceof Error ? error.message : "Failed to build layout PDF";
     return NextResponse.json({ error: message }, { status: 500 });

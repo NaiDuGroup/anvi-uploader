@@ -836,10 +836,12 @@ export function LayoutPlannerModal({
           });
           if (!res.ok) {
             const data = (await res.json().catch(() => null)) as
-              | { error?: string }
+              | { error?: string; message?: string }
               | null;
             throw new Error(
-              data?.error === "cut_frames_not_ready" ? wb.cutLayout.errFramesNotReady : (data?.error ?? wb.layoutPdfError),
+              data?.error === "cut_frames_not_ready"
+                ? wb.cutLayout.errFramesNotReady
+                : (data?.message ?? data?.error ?? wb.layoutPdfError),
             );
           }
           const { downloadUrl } = (await res.json()) as { downloadUrl: string };

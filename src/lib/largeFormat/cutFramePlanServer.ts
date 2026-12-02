@@ -12,6 +12,8 @@ import {
   type CutFramePlan,
 } from "./lfCutFrames";
 import { parseLargeFormatLineData } from "./parseLargeFormatLineData";
+import { layoutRouteErrorBody } from "./layoutRouteErrors";
+import { lfMaterialFamilyKey } from "./lfMaterialFamily";
 
 export interface CutFrameServerLine {
   id: string;
@@ -24,7 +26,7 @@ export interface CutFrameServerLine {
 
 export type LoadCutFramePlanResult =
   | { ok: true; plan: CutFramePlan; lines: Map<string, CutFrameServerLine> }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; message?: string };
 
 export async function loadCutFramePlan(
   db: Pick<PrismaClient, "orderLine">,
@@ -47,12 +49,14 @@ export async function loadCutFramePlan(
 
   const lines = new Map<string, CutFrameServerLine>();
   const inputs: CutFrameLineInput[] = [];
+  const families = new Set<string>();
   for (const r of rows) {
     if (r.productType !== "large_format_print") return { ok: false, status: 409, error: "line_not_large_format" };
     if (r.productionStatus === "NEEDS_LAYOUT") return { ok: false, status: 409, error: "line_needs_layout" };
     const data = parseLargeFormatLineData(r.largeFormatLineData);
     const cut = storedLfContourCutInput(data?.contourCut);
     if (!data || !cut) return { ok: false, status: 409, error: "line_not_contour_cut" };
+    families.add(cutLineFamilyKey(data));
     const widthMm = data.printWidthCm * 10;
     const heightMm = data.printHeightCm * 10;
     lines.set(r.id, {
@@ -73,6 +77,26 @@ export async function loadCutFramePlan(
       files: r.files.map((f) => ({ id: f.id, fileName: f.fileName, copies: f.copies })),
     });
   }
-  const plan = planCutFrames(cutFrameTilesFromLines(inputs), { frameLengthMm });
+  // One frame is printed on one vinyl: never pool ORACAL MATT with GLOSS.
+  if (families.size > 1) {
+    return { ok: false, status: 409, error: "cut_lines_mixed_families", message: CUT_LINES_MIXED_FAMILIES_MESSAGE_RU([...families]) };
+  }
+  let plan: CutFramePlan;
+  try {
+    plan = planCutFrames(cutFrameTilesFromLines(inputs), { frameLengthMm });
+  } catch (error) {
+    // More than LF_CUT_MAX_FRAMES frames: a clear 422, not an empty 500.
+    const known = layoutRouteErrorBody(error);
+    if (known) return { ok: false, status: known.status, error: known.body.error, message: known.body.message };
+    throw error;
+  }
   return { ok: true, plan, lines };
 }
+
+/** Material family of a stored cut line: the priced family, else the family of its roll. */
+export function cutLineFamilyKey(data: { materialFamilyKey?: string; materialSnapshot: { name: string } }): string {
+  return lfMaterialFamilyKey(data.materialFamilyKey ?? data.materialSnapshot.name).toUpperCase();
+}
+
+export const CUT_LINES_MIXED_FAMILIES_MESSAGE_RU = (families: readonly string[]): string =>
+  `Выбраны позиции на разных плёнках (${families.join(", ")}) — рамки резки собираются отдельно для каждой плёнки`;

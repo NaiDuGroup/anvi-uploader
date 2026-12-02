@@ -617,6 +617,11 @@ export const ru: TranslationDictionary = {
         priceLine: (frames, contourMeters, feeMdl) =>
           `Резка: ${frames} ${frames % 10 === 1 && frames % 100 !== 11 ? "рамка" : frames % 10 >= 2 && frames % 10 <= 4 && (frames % 100 < 12 || frames % 100 > 14) ? "рамки" : "рамок"} × 0,37 м · ${contourMeters.toFixed(1).replace(".", ",")} м реза · ${feeMdl} MDL`,
         roundedShort: (radiusMm) => `скруглённый R${radiusMm} мм`,
+        tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
+          `Для резки по контуру наклейка не больше ${maxWcm}×${maxHcm} см (рамка ${frameWcm}×${frameLcm} см, поля 2 см). Уменьшите размер или снимите «Резка по контуру».`,
+        tooSmall: (minMm) => `Для резки по контуру каждая сторона наклейки — не меньше ${minMm} мм.`,
+        insetTooLarge: (maxInsetMm) =>
+          `Отступ слишком большой для этого размера — не больше ${String(maxInsetMm).replace(".", ",")} мм.`,
       },
       lfPackQuantityTooLarge: (max) =>
         `Слишком много копий для расчёта раскладки (максимум ${max}).`,
@@ -2446,6 +2451,10 @@ export const ru: TranslationDictionary = {
       errBuild: "Не удалось собрать файл.",
       errBuildCode: (code) => `Не удалось собрать файл: ${code}`,
       errPlan: "Не удалось рассчитать раскладку.",
+      frameOrders: (orders) => `Заказы: ${orders}`,
+      customPickWarning:
+        "Отметки или длина рамки отличаются от «Собрать макет» — номера и состав рамок здесь не совпадут с напечатанным рулоном. Файлы «Рез» берите там же, откуда брали «Печать».",
+      resetToRollDefaults: "Как в «Собрать макет»",
     },
     layoutSheetInfo: (sizeLabel: string, marginMm: number, sheets: number) =>
       `Лист ${sizeLabel} см · поле ${String(marginMm).replace(".", ",")} мм · ${sheets} ${ruSheets(sheets)}`,

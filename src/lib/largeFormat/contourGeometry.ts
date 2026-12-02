@@ -4,7 +4,7 @@
  * preview. Analytic rectangle / rounded rectangle here; the alpha tracer
  * (sharp) lives in `contourTrace.ts`.
  */
-import { lfContourCutGeometry } from "./lfContourCut";
+import { lfContourCutGeometry, lfContourCutMaxInsetMm } from "./lfContourCut";
 import type { LfContourCutInput } from "./lfContourCutTypes";
 
 export type PathOp =
@@ -56,7 +56,10 @@ export function analyticContourPath(
   level: "edge" | "cut",
 ): PathOp[] {
   const g = lfContourCutGeometry(input);
-  const d = level === "cut" ? g.insetMm : 0;
+  // Never inverted: the inset is capped so the cut shape keeps ≥ 1 mm (lines are
+  // validated on save; this guards old lines). The radius is clamped to half the
+  // inset shape in `roundedRectPath`.
+  const d = level === "cut" ? Math.min(g.insetMm, lfContourCutMaxInsetMm(widthMm, heightMm)) : 0;
   const radius = g.shape === "rounded" ? Math.max(0, g.radiusMm - d) : 0;
   return roundedRectPath(d, d, widthMm - d, heightMm - d, radius);
 }

@@ -750,4 +750,27 @@ describe("large format «Резка по контуру» and «Пакет фа�
     });
     expect(JSON.stringify(r.error?.issues)).toContain("lf_contour_cut_lf_only");
   });
+
+  it("rejects an inset that leaves no cut line and stickers under 5 mm a side", () => {
+    // 10 × 3.5 cm with inset 5 mm is fine; 0.8 cm wide with inset 4 mm leaves nothing.
+    const inset = createAdminOrderSchema.safeParse(order(lfLine({ printWidthCm: 0.8, contourCut: { ...cut, insetMm: 4 } })));
+    expect(JSON.stringify(inset.error?.issues)).toContain("lf_contour_cut_inset_too_large");
+    const small = createAdminOrderSchema.safeParse(order(lfLine({ printWidthCm: 0.4, contourCut: cut })));
+    expect(JSON.stringify(small.error?.issues)).toContain("lf_contour_cut_too_small");
+    // A plain line of that size is not a cut problem.
+    expect(createAdminOrderSchema.safeParse(order(lfLine({ printWidthCm: 0.4 }))).success).toBe(true);
+    const upd = updateAdminOrderSchema.safeParse({
+      phone: "+37379123456",
+      lines: [{ ...lfLine({ printWidthCm: 0.8, contourCut: { ...cut, insetMm: 4 } }) }],
+    });
+    expect(JSON.stringify(upd.error?.issues)).toContain("lf_contour_cut_inset_too_large");
+  });
+
+  it("update lines take a material family key (as create), not both with a roll", () => {
+    const fam = updateAdminOrderSchema.safeParse({ phone: "+37379123456", lines: [lfLine({ contourCut: cut })] });
+    expect(fam.success).toBe(true);
+    expect(fam.data?.lines[0]?.materialFamilyKey).toBe("ORACAL MATT");
+    const both = updateAdminOrderSchema.safeParse({ phone: "+37379123456", lines: [lfLine({ largeFormatMaterialId: MAT })] });
+    expect(JSON.stringify(both.error?.issues)).toContain("lf_material_and_family_conflict");
+  });
 });

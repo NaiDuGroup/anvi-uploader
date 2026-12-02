@@ -669,6 +669,12 @@ export interface TranslationDictionary {
         summary: (shape: string, outline: boolean) => string;
         priceLine: (frames: number, contourMeters: number, feeMdl: number) => string;
         roundedShort: (radiusMm: number) => string;
+        /** Piece bigger than a cut frame: max usable piece (cm) and the frame (cm). */
+        tooBig: (maxWcm: number, maxHcm: number, frameWcm: number, frameLcm: number) => string;
+        /** Piece side below the cut minimum (mm). */
+        tooSmall: (minMm: number) => string;
+        /** The inset leaves no cut shape: largest inset for this size (mm). */
+        insetTooLarge: (maxInsetMm: number) => string;
       };
       lfPackQuantityTooLarge: (max: number) => string;
       lfLinearMetersCalc: (meters: number) => string;
@@ -2598,6 +2604,12 @@ export interface TranslationDictionary {
       errBuild: string;
       errBuildCode: (code: string) => string;
       errPlan: string;
+      /** Planner «Файлы реза»: orders on the frame, «#9846, #9847». */
+      frameOrders: (orders: string) => string;
+      /** Ticks / frame length differ from the roll layout defaults: numbers differ from the printed frames. */
+      customPickWarning: string;
+      /** Back to the roll layout's ticks and frame length. */
+      resetToRollDefaults: string;
     };
     /** «Лист 61×86 см · поле 5 мм · 2 листа». */
     layoutSheetInfo: (sizeLabel: string, marginMm: number, sheets: number) => string;

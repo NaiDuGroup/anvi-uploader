@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import { parseProductionCostsJson } from "@/lib/accounting/types";
 import {
   isLfContourCutFamily,
+  LF_CONTOUR_CUT_MIN_SIDE_MM,
+  lfContourCutMaxPieceMm,
+  lfContourCutPieceIssue,
   lfContourCutFeeMdl,
   lfContourCutFeeRates,
   lfContourCutPiecePerimeterMm,
@@ -12,6 +15,7 @@ import {
   withLfContourCutFee,
 } from "./lfContourCut";
 import { applyLfLineExtras } from "./lfLineExtras";
+import { analyticContourPath } from "./contourGeometry";
 import type { LargeFormatLineData } from "./types";
 
 const prod = parseProductionCostsJson({});
@@ -133,5 +137,34 @@ describe("input", () => {
     expect(isLfContourCutFamily("ORACAL GLOSS 1.05*50m")).toBe(true);
     expect(isLfContourCutFamily("BANNER MATT 1.37*50m")).toBe(false);
     expect(isLfContourCutFamily("PHOTO PAPER 200G 1.07*75m")).toBe(false);
+  });
+});
+
+describe("cut piece size checks (QA bug 3 / C)", () => {
+  it("max piece = frame − 2 × 20 mm keep-out: 330 × 960 for 370 × 1000", () => {
+    expect(lfContourCutMaxPieceMm()).toEqual({ widthMm: 330, heightMm: 960 });
+    expect(lfContourCutMaxPieceMm(1200)).toEqual({ widthMm: 330, heightMm: 1160 });
+  });
+
+  it("flags too small, inset too large and too big (either way round)", () => {
+    expect(LF_CONTOUR_CUT_MIN_SIDE_MM).toBe(5);
+    expect(lfContourCutPieceIssue(100, 35, {})).toBeNull();
+    expect(lfContourCutPieceIssue(4.9, 35, {})).toBe("lf_contour_cut_too_small");
+    expect(lfContourCutPieceIssue(10, 35, { insetMm: 4.6 })).toBe("lf_contour_cut_inset_too_large");
+    expect(lfContourCutPieceIssue(10, 35, { insetMm: 4 })).toBeNull();
+    expect(lfContourCutPieceIssue(960, 330, {})).toBeNull();
+    expect(lfContourCutPieceIssue(2000, 1000, {})).toBe("lf_contour_cut_does_not_fit");
+    expect(lfContourCutPieceIssue(331, 961, {})).toBe("lf_contour_cut_does_not_fit");
+  });
+
+  it("perimeter and contour never invert when the inset is too large (old lines)", () => {
+    const p = lfContourCutPiecePerimeterMm(6, 6, { shape: "rounded", radiusMm: 50, insetMm: 5 });
+    expect(p).toBeGreaterThan(0);
+    expect(p).toBeLessThan(2 * Math.PI * 0.6);
+    const ops = analyticContourPath(6, 6, { shape: "rect", insetMm: 5 }, "cut");
+    const xs = ops.flatMap((o) => (o.op === "Z" ? [] : [o.x]));
+    expect(Math.min(...xs)).toBeLessThan(Math.max(...xs));
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(6);
   });
 });

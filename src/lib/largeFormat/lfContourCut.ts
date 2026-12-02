@@ -17,9 +17,10 @@
  */
 import { z } from "zod";
 import { LF_CONTOUR_CUT_SETTING_DEFAULTS, type ProductionCostsConfig } from "@/lib/accounting/types";
-import { cutFramesForUniformPieces } from "./lfCutFrames";
+import { cutFramesForUniformPieces, LF_CUT_KEEP_OUT_MM } from "./lfCutFrames";
 import {
   LF_CONTOUR_CUT_FAMILIES,
+  LF_CUT_FRAME_DEFAULT_LENGTH_MM,
   LF_CUT_FRAME_WIDTH_MM,
   type LfContourCutInput,
   type LfContourCutShape,
@@ -39,6 +40,55 @@ export const LF_CONTOUR_CUT_MAX_INSET_MM = 5;
  */
 export const LF_CONTOUR_CUT_MAX_QUANTITY = 2000;
 
+/**
+ * Smallest sticker side on a cut line (mm). Below ~5 mm the Purcell cannot
+ * cut a clean contour (blade turn + camera registration tolerance ≈ 1 mm),
+ * and a 0-mm typo would otherwise «fit» thousands of pieces per frame.
+ */
+export const LF_CONTOUR_CUT_MIN_SIDE_MM = 5;
+/** The cut line (piece − 2 × inset) must keep at least this much on each side (mm). */
+export const LF_CONTOUR_CUT_MIN_CUT_SHAPE_MM = 1;
+
+export type LfContourCutPieceIssue =
+  | "lf_contour_cut_too_small"
+  | "lf_contour_cut_inset_too_large"
+  | "lf_contour_cut_does_not_fit";
+
+/** Largest piece on a cut frame (mm): the frame minus the keep-out on every side — 330 × 960 for 370 × 1000. */
+export function lfContourCutMaxPieceMm(frameLengthMm: number = LF_CUT_FRAME_DEFAULT_LENGTH_MM): {
+  widthMm: number;
+  heightMm: number;
+} {
+  return { widthMm: LF_CUT_FRAME_WIDTH_MM - 2 * LF_CUT_KEEP_OUT_MM, heightMm: frameLengthMm - 2 * LF_CUT_KEEP_OUT_MM };
+}
+
+/**
+ * What is wrong with a piece size for «Резка по контуру»: too small to cut,
+ * an inset that leaves no (or an inverted) cut shape, or too big for a frame
+ * (either way round). Null = fine.
+ */
+export function lfContourCutPieceIssue(
+  widthMm: number,
+  heightMm: number,
+  input: Pick<LfContourCutInput, "insetMm">,
+  frameLengthMm: number = LF_CUT_FRAME_DEFAULT_LENGTH_MM,
+): LfContourCutPieceIssue | null {
+  if (!(widthMm >= LF_CONTOUR_CUT_MIN_SIDE_MM) || !(heightMm >= LF_CONTOUR_CUT_MIN_SIDE_MM)) {
+    return "lf_contour_cut_too_small";
+  }
+  const inset = Math.max(0, input.insetMm ?? LF_CONTOUR_CUT_DEFAULT_INSET_MM);
+  if (Math.min(widthMm, heightMm) - 2 * inset < LF_CONTOUR_CUT_MIN_CUT_SHAPE_MM) return "lf_contour_cut_inset_too_large";
+  const max = lfContourCutMaxPieceMm(frameLengthMm);
+  const fits = (w: number, h: number) => w <= max.widthMm + 1e-6 && h <= max.heightMm + 1e-6;
+  if (!fits(widthMm, heightMm) && !fits(heightMm, widthMm)) return "lf_contour_cut_does_not_fit";
+  return null;
+}
+
+/** Largest inset (mm) that still leaves a cut shape on a `widthMm × heightMm` piece. */
+export function lfContourCutMaxInsetMm(widthMm: number, heightMm: number): number {
+  return Math.max(0, (Math.min(widthMm, heightMm) - LF_CONTOUR_CUT_MIN_CUT_SHAPE_MM) / 2);
+}
+
 /** Zod schema of the line option (admin / cabinet order lines, quote API). */
 export const lfContourCutInputSchema = z.object({
   enabled: z.literal(true),
@@ -52,6 +102,7 @@ export const lfContourCutInputSchema = z.object({
 export type LfContourCutData = LfContourCutInput & { frames?: number; contourMeters?: number; feeMdl?: number };
 
 export type LfContourCutErrorCode =
+  | LfContourCutPieceIssue
   | "lf_contour_cut_material"
   | "lf_contour_cut_sheet"
   | "lf_contour_cut_with_preset"
@@ -111,10 +162,11 @@ export function lfContourCutPiecePerimeterMm(
   input: Pick<LfContourCutInput, "shape" | "radiusMm" | "insetMm">,
 ): number {
   const g = lfContourCutGeometry(input);
-  const w = Math.max(0, widthMm - 2 * g.insetMm);
-  const h = Math.max(0, heightMm - 2 * g.insetMm);
+  const inset = Math.min(g.insetMm, lfContourCutMaxInsetMm(widthMm, heightMm));
+  const w = Math.max(0, widthMm - 2 * inset);
+  const h = Math.max(0, heightMm - 2 * inset);
   if (g.shape !== "rounded") return 2 * (w + h);
-  const r = Math.min(Math.max(0, g.radiusMm - g.insetMm), w / 2, h / 2);
+  const r = Math.min(Math.max(0, g.radiusMm - inset), w / 2, h / 2);
   return 2 * (w + h) - 8 * r + 2 * Math.PI * r;
 }
 

@@ -15,7 +15,7 @@ vi.mock("@/lib/stock/unified/printers", async (importOriginal) => ({
 }));
 
 import { AdminOrderResolveError, resolveLargeFormatLine } from "@/lib/adminOrderCreateHelpers";
-import { resolveLinesForAdminOrderUpdate } from "@/lib/adminOrderUpdateHelpers";
+import { lfMaterialOrFamilyForUpdate, resolveLinesForAdminOrderUpdate } from "@/lib/adminOrderUpdateHelpers";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import type { AdminOrderLineInput, UpdateAdminOrderInput } from "@/lib/validations";
 import { groupLinesForPacking } from "./lfCrossLinePacking";
@@ -107,5 +107,79 @@ describe("cut lines skip the 500-piece roll-pack cap", () => {
     await expect(
       resolveLargeFormatLine({ largeFormatMaterialId: MATT, printWidthCm: 10, printHeightCm: 3.5, quantity: 1000, customerType: "retail" }),
     ).rejects.toThrow("lf_pack_quantity_too_large");
+  });
+});
+
+describe("staff edit of a family line keeps family, price and cut (QA bug 1)", () => {
+  const MATT_162 = LF_TEST_ROLL_ID["ORACAL MATT 1.62*50m"]!;
+  async function familyOrder(over: Record<string, unknown>) {
+    const input = line({ largeFormatMaterialId: undefined, materialFamilyKey: "ORACAL MATT", ...over });
+    const { resolved } = await resolveOrderLines([input]);
+    const r = resolved[0]!.largeFormatExtras!;
+    const data = r.largeFormatLineData as unknown as LargeFormatLineData;
+    const order = {
+      id: "o-2",
+      files: [],
+      orderLines: [{ id: "l-2", productType: "large_format_print", largeFormatMaterialId: r.largeFormatMaterialId, largeFormatLineData: data, files: [] }],
+    } as never;
+    return { order, data };
+  }
+  const patch = (over: Record<string, unknown>) =>
+    ({ phone: "+37369123456", lines: [{ orderLineId: "l-2", productType: "large_format_print", files: [], ...over }] }) as unknown as UpdateAdminOrderInput;
+  const lineData = (r: Awaited<ReturnType<typeof resolveLinesForAdminOrderUpdate>>) =>
+    r[0]!.largeFormatExtras!.largeFormatLineData as unknown as LargeFormatLineData;
+
+  it("cut line 100×35 ×150: unchanged edit (family key sent, or nothing) keeps the total", async () => {
+    const { order, data } = await familyOrder({ contourCut: cut, quantity: 150 });
+    expect(data.materialFamilyKey).toBe("ORACAL MATT");
+    const sent = lineData(
+      await resolveLinesForAdminOrderUpdate(order, patch({ materialFamilyKey: "ORACAL MATT", printWidthCm: 10, printHeightCm: 3.5, quantity: 150, customerType: "retail", contourCut: cut })),
+    );
+    expect(sent.totalSellPrice).toBe(data.totalSellPrice);
+    expect(sent.materialFamilyKey).toBe("ORACAL MATT");
+    expect(sent.pricingPolicy).toBe("min_sufficient_width");
+    expect(sent.contourCut?.frames).toBe(data.contourCut?.frames);
+    const omitted = lineData(await resolveLinesForAdminOrderUpdate(order, patch({})));
+    expect(omitted.totalSellPrice).toBe(data.totalSellPrice);
+    expect(omitted.materialFamilyKey).toBe("ORACAL MATT");
+  });
+
+  it("the old payload (a concrete 1.62 m roll id) is what re-priced it — an explicit roll still wins", async () => {
+    const { order, data } = await familyOrder({ contourCut: cut, quantity: 150 });
+    const roll = lineData(await resolveLinesForAdminOrderUpdate(order, patch({ largeFormatMaterialId: MATT_162 })));
+    expect(roll.materialFamilyKey).toBeUndefined();
+    expect(roll.totalSellPrice).toBeGreaterThan(data.totalSellPrice);
+  });
+
+  it("non-cut family line keeps its family on edit too", async () => {
+    const { order, data } = await familyOrder({ printWidthCm: 50, printHeightCm: 40, quantity: 3 });
+    const kept = lineData(await resolveLinesForAdminOrderUpdate(order, patch({ materialFamilyKey: "ORACAL MATT" })));
+    expect(kept.materialFamilyKey).toBe("ORACAL MATT");
+    expect(kept.totalSellPrice).toBe(data.totalSellPrice);
+  });
+
+  it("lfMaterialOrFamilyForUpdate: payload family > payload roll > stored family > stored roll", () => {
+    const fam = { pricingPolicy: "min_sufficient_width", materialFamilyKey: "ORACAL MATT" };
+    const pt = "large_format_print";
+    expect(lfMaterialOrFamilyForUpdate({ productType: pt, materialFamilyKey: "ORACAL GLOSS" }, MATT, fam)).toEqual({ materialFamilyKey: "ORACAL GLOSS" });
+    expect(lfMaterialOrFamilyForUpdate({ productType: pt, largeFormatMaterialId: MATT_162 }, MATT, fam)).toEqual({ largeFormatMaterialId: MATT_162 });
+    expect(lfMaterialOrFamilyForUpdate({ productType: pt }, MATT, fam)).toEqual({ materialFamilyKey: "ORACAL MATT" });
+    expect(lfMaterialOrFamilyForUpdate({ productType: pt }, MATT, null)).toEqual({ largeFormatMaterialId: MATT });
+  });
+});
+
+describe("cut piece size (QA bug 3 / C)", () => {
+  const base = { largeFormatMaterialId: MATT, quantity: 10, customerType: "retail" as const };
+  it("rejects a side under 5 mm, an inset that eats the piece, and a piece bigger than a frame", async () => {
+    await expect(resolveLargeFormatLine({ ...base, printWidthCm: 0.4, printHeightCm: 3, contourCut: cut })).rejects.toThrow("lf_contour_cut_too_small");
+    await expect(
+      resolveLargeFormatLine({ ...base, printWidthCm: 0.8, printHeightCm: 3, contourCut: { ...cut, insetMm: 4 } }),
+    ).rejects.toThrow("lf_contour_cut_inset_too_large");
+    await expect(
+      resolveLargeFormatLine({ materialFamilyKey: "ORACAL MATT", quantity: 1, customerType: "retail", printWidthCm: 200, printHeightCm: 100, contourCut: cut }),
+    ).rejects.toThrow("lf_contour_cut_does_not_fit");
+    // 33 × 96 cm is the largest piece of a 37 × 100 cm frame.
+    const ok = await resolveLargeFormatLine({ ...base, quantity: 1, printWidthCm: 33, printHeightCm: 96, contourCut: cut });
+    expect(ok.largeFormatLineData.contourCut?.frames).toBe(1);
   });
 });

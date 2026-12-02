@@ -9,6 +9,7 @@ import { buildCutFramePdfBytes, ensureCutFramePrint } from "@/lib/largeFormat/cu
 import { lfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
 import { cutFrameNumberLabel } from "@/lib/largeFormat/lfCutFrames";
 import { storeLayoutFile, storedLayoutFileUrl } from "@/lib/largeFormat/storeRollLayoutPdf";
+import { layoutRouteErrorBody } from "@/lib/largeFormat/layoutRouteErrors";
 
 export const runtime = "nodejs";
 /** Up to ~75 stickers at 300 ppi per frame, read from R2 and re-encoded. */
@@ -55,7 +56,12 @@ export async function POST(request: NextRequest) {
   const frameLengthMm = body.frameLengthMm ?? settings.lfContourCutFrameLengthMm;
 
   const loaded = await loadCutFramePlan(prisma, body.orderLineIds, frameLengthMm);
-  if (!loaded.ok) return NextResponse.json({ error: loaded.error }, { status: loaded.status });
+  if (!loaded.ok) {
+    return NextResponse.json(
+      { error: loaded.error, ...(loaded.message ? { message: loaded.message } : {}) },
+      { status: loaded.status },
+    );
+  }
   const { plan, lines } = loaded;
 
   if (body.kind === "plan") {
@@ -112,6 +118,8 @@ export async function POST(request: NextRequest) {
       tracedFallbackFiles: built.tracedFallbackFiles,
     });
   } catch (error) {
+    const known = layoutRouteErrorBody(error);
+    if (known) return NextResponse.json(known.body, { status: known.status });
     console.error("POST /api/workshop-board/cut-frame-pdf:", error);
     const message = error instanceof Error ? error.message : "Failed to build cut frame PDF";
     return NextResponse.json({ error: message }, { status: 500 });

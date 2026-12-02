@@ -54,6 +54,8 @@ import { largeFormatMaterialToSnapshot } from "@/lib/largeFormat/toLargeFormatSn
 import { applyLfLineExtras, hasLfLineExtras } from "@/lib/largeFormat/lfLineExtras";
 import {
   isLfContourCutFamily,
+  lfContourCutPieceIssue,
+  lfContourCutSettings,
   LF_CONTOUR_CUT_MAX_QUANTITY,
   lineLfContourCut,
   quoteLfContourCut,
@@ -874,6 +876,18 @@ export async function resolveLargeFormatLine(input: {
     throw new AdminOrderResolveError("lf_contour_cut_quantity_too_large");
   }
   const packQuantity: number = input.contourCut ? 1 : input.quantity;
+  if (input.contourCut) {
+    // Too small to cut / an inset that eats the piece / bigger than a cut frame —
+    // checked before the roll pick so the message is about the cut, not the roll.
+    const prodCut = parseProductionCostsJson((await getOrCreateAccountingSettings()).productionCosts);
+    const issue = lfContourCutPieceIssue(
+      input.printWidthCm * 10,
+      input.printHeightCm * 10,
+      input.contourCut,
+      lfContourCutSettings(prodCut).lfContourCutFrameLengthMm,
+    );
+    if (issue) throw new AdminOrderResolveError(issue);
+  }
 
   let m: LfPricingMaterial | null;
   let useFamilyBilling = false;

@@ -272,18 +272,30 @@ import {
   type LfSheetLayoutPersisted,
 } from "@/lib/largeFormat/lfSheet";
 import { isSuperAdmin } from "@/lib/roles";
+import type { TranslationDictionary } from "@/lib/i18n/types";
 import { PageSkeleton } from "@/app/admin/_components/PageSkeleton";
 import {
   parseSelectionValue,
+  lfSelectionMaterialFields,
   resolveFamilyPreviewMaterial,
   groupMaterialsForUi,
   selectionValueFromMaterialOrFamily,
   type MaterialOrFamily,
 } from "@/lib/largeFormat/lfMaterialFamilyUi";
 import { lfMaterialFamilyKey } from "@/lib/largeFormat/lfMaterialFamily";
-import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
-import { quoteLfContourCut, type LfContourCutQuote, type LfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
-import { lfContourCutLabel, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
+import {
+  LF_CUT_FRAME_DEFAULT_LENGTH_MM,
+  LF_CUT_FRAME_WIDTH_MM,
+  type LfContourCutInput,
+} from "@/lib/largeFormat/lfContourCutTypes";
+import {
+  LF_CONTOUR_CUT_MIN_SIDE_MM,
+  lfContourCutMaxPieceMm,
+  quoteLfContourCut,
+  type LfContourCutQuote,
+  type LfContourCutSettings,
+} from "@/lib/largeFormat/lfContourCut";
+import { lfContourCutLabel, lfContourCutPieceMessage, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
 import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
 import {
   expandLfBulkSelection,
@@ -1340,6 +1352,10 @@ async function putDealerOrderEdit(
 type LfWizardErrCopy = {
   lfPackDoesNotFit: string;
   lfPackQuantityTooLarge: (max: number) => string;
+  lfContourCut: Pick<
+    TranslationDictionary["admin"]["newOrderPage"]["lfContourCut"],
+    "tooBig" | "tooSmall"
+  >;
 };
 
 function formatLfAdminOrderSaveError(
@@ -1354,6 +1370,11 @@ function formatLfAdminOrderSaveError(
   if (isUvErrorCode(msg)) return uvErrors[msg];
   if (isSublimationErrorCode(msg)) return sublimationErrors[msg];
   if (msg === "lf_pack_does_not_fit") return copy.lfPackDoesNotFit;
+  if (msg === "lf_contour_cut_does_not_fit") {
+    const max = lfContourCutMaxPieceMm();
+    return copy.lfContourCut.tooBig(max.widthMm / 10, max.heightMm / 10, LF_CUT_FRAME_WIDTH_MM / 10, LF_CUT_FRAME_DEFAULT_LENGTH_MM / 10);
+  }
+  if (msg === "lf_contour_cut_too_small") return copy.lfContourCut.tooSmall(LF_CONTOUR_CUT_MIN_SIDE_MM);
   if (msg === "lf_pack_quantity_too_large")
     return copy.lfPackQuantityTooLarge(LF_ROLL_PACK_MAX_QUANTITY);
   return msg || "Failed to save order";
@@ -2595,10 +2616,9 @@ async function buildAdminOrderUpdateLines(
       productType: baseAssign.productType,
       ...designerUpdateLineFields(baseAssign),
       ...(baseAssign.productType === "large_format_print" ? lfContourCutLineFields(baseAssign, bulkCount) : {}),
-      largeFormatMaterialId:
-        baseAssign.productType === "large_format_print"
-          ? baseAssign.lfMaterialId ?? undefined
-          : undefined,
+      // Family selection → family key (billed on the min-sufficient roll, as on create);
+      // sending its current billing roll instead would re-price the line on a concrete roll.
+      ...(baseAssign.productType === "large_format_print" ? lfSelectionMaterialFields(baseAssign.lfSelectionValue, baseAssign.lfMaterialId) : {}),
       printWidthCm:
         baseAssign.productType === "large_format_print"
           ? parseFloat(baseAssign.lfPrintWidthCmStr.replace(",", "."))
@@ -2902,7 +2922,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       .filter(([, a]) => a.productType === "large_format_print")
       .map(
         ([id, a]) =>
-          `${id}|${a.lfSelectionValue ?? ""}|${a.lfPrintWidthCmStr}|${a.lfPrintHeightCmStr}|${a.copiesStr}|${a.lfMaterialId ?? ""}`,
+          `${id}|${a.lfSelectionValue ?? ""}|${a.lfPrintWidthCmStr}|${a.lfPrintHeightCmStr}|${a.copiesStr}|${a.lfMaterialId ?? ""}|${a.lfContourCut ? "cut" : ""}`,
       )
       .join(";");
   }, [assignBySlot]);
@@ -2920,7 +2940,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (sel.type !== "family") continue;
         const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
         const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
-        const q = parseAdminCopiesInput(a.copiesStr);
+        // Cut lines: the roll is picked for one piece (frames go across it), as on the server.
+        const q = a.lfContourCut ? 1 : parseAdminCopiesInput(a.copiesStr);
         if (
           !Number.isFinite(w) ||
           w <= 0 ||
@@ -5195,6 +5216,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
       if (!Number.isFinite(w) || w <= 0 || !Number.isFinite(h) || h <= 0)
         return np.blockLfSize;
+      // Cut lines: the frame (37 × 100 cm), the minimum side and the inset decide, not the roll.
+      if (a.lfContourCut) {
+        const cutMsg = lfContourCutPieceMessage(w, h, a.lfContourCut, np.lfContourCut, lfPrintEconomicsPayload?.lfContourCut);
+        if (cutMsg) return cutMsg;
+      }
       const mat = resolveFamilyPreviewMaterial({
         selectionValue:
           a.lfSelectionValue ??
@@ -7304,6 +7330,17 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         billingResolved != null &&
                                         lfMatFitsPiece(matForLayout, wp, hp);
                                       const qCop = parseAdminCopiesInput(a.copiesStr);
+                                      // «Резка по контуру»: a size problem of the cut replaces the roll / price messages.
+                                      const cutPieceMsg =
+                                        dimsOk && a.lfContourCut
+                                          ? lfContourCutPieceMessage(
+                                              wp,
+                                              hp,
+                                              a.lfContourCut,
+                                              t.admin.newOrderPage.lfContourCut,
+                                              lfPrintEconomicsPayload?.lfContourCut,
+                                            )
+                                          : null;
                                       let lfResult: ReturnType<typeof lfPricingFromSlotInputs> | null =
                                         null;
                                       const presetForPreview = lfActivePresetForSlot(
@@ -7554,7 +7591,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                   {t.admin.newOrderPage.lfLfPreviewEnterDimensions}
                                                 </p>
                                               ) : null}
-                                              {dimsOk && !fitsCross ? (
+                                              {cutPieceMsg ? (
+                                                <p
+                                                  className="text-[11px] font-medium text-red-600"
+                                                  data-testid="lf-contour-cut-size-error"
+                                                >
+                                                  {cutPieceMsg}
+                                                </p>
+                                              ) : null}
+                                              {dimsOk && !cutPieceMsg && !fitsCross ? (
                                                 <p className="text-[11px] font-medium text-red-600">
                                                   {isSheetMat
                                                     ? t.admin.lfSheet.doesNotFit(sheetSizeLabel)
@@ -7571,6 +7616,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                 </p>
                                               ) : null}
                                               {dimsOk &&
+                                              !cutPieceMsg &&
                                               fitsCross &&
                                               qCop !== null &&
                                               lfResult &&
