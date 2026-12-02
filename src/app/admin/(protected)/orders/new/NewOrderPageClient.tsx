@@ -4253,7 +4253,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (!a || a.productType !== "large_format_print") continue;
       const group = cutGroups.get(s.id);
       if (group && group[0] !== s.id) continue;
-      if (!group && (lfFamilyGroupData.get(s.id)?.groupSize ?? 1) > 1) continue;
+      // Family / pooled rows are billed by the order's roll grouping, which the
+      // one-line quote does not do: they keep the local price (server on confirm).
+      if (!group && lfFamilyGroupData.has(s.id)) continue;
       const req = dealerLfQuoteRequest(a, group ? lfCutGroupQuantity(group, assignBySlot) : undefined);
       if (req) keys.add(JSON.stringify(req));
     }
@@ -4330,8 +4332,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const cutGroup = lfCutGroupData.get(slotId);
       if (cutGroup) return cutGroup.slotTotalPriceMdl;
       const groupData = lfFamilyGroupData.get(slotId);
-      // Dealer: the server's price of a line priced alone, once loaded.
-      if ((groupData?.groupSize ?? 1) <= 1) {
+      // Dealer: the server's price of a line priced alone (not roll-grouped), once loaded.
+      if (!groupData) {
         const serverTotal = dealerLfServerTotal(a);
         if (serverTotal !== undefined) return serverTotal;
       }
@@ -7043,7 +7045,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         }
                         if (a.productType === "large_format_print") {
                           const dealerServerLf =
-                            !cutGroupSlot && (familyGroupSlot?.groupSize ?? 1) <= 1
+                            !cutGroupSlot && !familyGroupSlot
                               ? dealerLfServerTotal(a)
                               : undefined;
                           const autoLf = cutGroupSlot
@@ -7631,10 +7633,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         });
                                       }
                                       // «Line total» = print + storefront finishing / roll-up set (same as the line price).
+                                      // Dealer: the server's line price once loaded (local ink rounding can be 1 lei off).
+                                      const dealerBreakdownTotal: number | undefined = !dealerMode
+                                        ? undefined
+                                        : cutGroupSlot
+                                          ? cutGroupSlot.lineTotalMdl
+                                          : !familyGroupSlot
+                                            ? dealerLfServerTotal(a)
+                                            : // Roll-grouped row: its share, as the row price.
+                                              familyGroupSlot.slotTotalPriceMdl;
                                       const lfTotals =
                                         lfResult && lfResult.ok && qCop !== null
                                           ? lfWizardLineTotalBreakdownMdl(
-                                              lfResult.pricing.totalSellPrice,
+                                              dealerBreakdownTotal ?? lfResult.pricing.totalSellPrice,
                                               { widthCm: wp, heightCm: hp, quantity: qCop },
                                               a.lfExtras,
                                             )
@@ -8166,7 +8177,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                                   </span>
                                                                   <span className="text-right tabular-nums">
                                                                     {roundMoneyMdl(
-                                                                      lfResult.pricing.totalSellPrice /
+                                                                      (dealerBreakdownTotal ?? lfResult.pricing.totalSellPrice) /
                                                                         lfResult.rollEconomics
                                                                           .usefulAreaSqm,
                                                                     )}{" "}
