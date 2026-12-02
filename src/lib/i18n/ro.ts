@@ -582,6 +582,8 @@ export const ro: TranslationDictionary = {
         summary: (shape, outline) => `Tăiere pe contur: ${shape}${outline ? " · contur negru" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Tăiere: ${frames} ${frames === 1 ? "cadru" : "cadre"} × 0,37 m · ${contourMeters.toFixed(1).replace(".", ",")} m de tăiere · ${feeMdl} MDL`,
+        mergedLine: (rows, quantity, lineTotalMdl, rowShareMdl) =>
+          `O poziție cu ${rows} fișiere (aceeași tăiere): ${quantity} buc în total · ${lineTotalMdl} MDL pe poziție, ${rowShareMdl} MDL pentru acest fișier`,
         roundedShort: (radiusMm) => `rotunjit R${radiusMm} mm`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Pentru tăiere pe contur autocolantul este de cel mult ${maxWcm}×${maxHcm} cm (cadru ${frameWcm}×${frameLcm} cm, margini 2 cm). Micșorați dimensiunea sau dezactivați «Tăiere pe contur».`,

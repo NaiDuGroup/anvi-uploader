@@ -167,3 +167,17 @@ export function isLfFileBatchLine(
     files.every((f) => f.copies === 1)
   );
 }
+
+/**
+ * Copies of a large-format row loaded from a stored line: the line quantity —
+ * except a «Резка по контуру» line with several artworks (one sticker run,
+ * one row per file): each row takes its file's own copies (A 60, B 40 of a
+ * 100-piece line), and the wizard sends the rows as one line again.
+ */
+export function lfHydratedRowCopies(
+  line: { quantity: number; contourCut?: unknown },
+  fileCopies: number,
+  rowCount: number,
+): number {
+  return line.contourCut != null && rowCount > 1 ? fileCopies : line.quantity;
+}

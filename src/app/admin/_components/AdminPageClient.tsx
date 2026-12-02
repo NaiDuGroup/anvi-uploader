@@ -1393,6 +1393,11 @@ const AdminOrderLineGroupFrame = memo(function AdminOrderLineGroupFrame({
   );
 });
 
+/** The stored large-format line has «Резка по контуру». */
+function lfLineHasContourCut(raw: unknown): boolean {
+  return raw != null && typeof raw === "object" && (raw as { contourCut?: unknown }).contourCut != null;
+}
+
 const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
   order,
   t,
@@ -1664,7 +1669,9 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   {(line.files ?? []).map((f) =>
                     renderFileRow(
                       f,
-                      line.productType === "large_format_print"
+                      // A cut line with several artworks: each file prints its own copies (A 60, B 40).
+                      line.productType === "large_format_print" &&
+                        !((line.files?.length ?? 0) > 1 && lfLineHasContourCut(line.largeFormatLineData))
                         ? (lfLineSummaryPartsFromRaw(line.largeFormatLineData)?.quantity)
                         : undefined,
                     ),

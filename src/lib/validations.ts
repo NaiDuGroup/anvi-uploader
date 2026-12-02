@@ -811,6 +811,23 @@ function refineLfContourAndBatchAtPath(
       if (issue) ctx.addIssue({ code: "custom", message: issue, path: [...pathPrefix, "contourCut"] });
     }
   }
+  // A cut line with several artworks (not «Пакет файлов») is one sticker run:
+  // every file states its copies and the line quantity is their sum.
+  if (isLf && data.contourCut != null && !data.lfFileBatch && data.files.length > 1) {
+    let sum = 0;
+    let allCopies = true;
+    data.files.forEach((f, j) => {
+      const copies = (f as { copies?: unknown }).copies;
+      if (typeof copies === "number" && Number.isInteger(copies) && copies >= 1) sum += copies;
+      else {
+        allCopies = false;
+        ctx.addIssue({ code: "custom", message: "lf_cut_files_copies", path: [...pathPrefix, "files", j, "copies"] });
+      }
+    });
+    if (allCopies && data.quantity != null && data.quantity !== sum) {
+      ctx.addIssue({ code: "custom", message: "lf_cut_files_quantity", path: [...pathPrefix, "quantity"] });
+    }
+  }
   if (!data.lfFileBatch) return;
   if (!isLf) {
     ctx.addIssue({ code: "custom", message: "lf_file_batch_lf_only", path: [...pathPrefix, "lfFileBatch"] });

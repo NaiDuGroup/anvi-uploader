@@ -668,6 +668,8 @@ export interface TranslationDictionary {
         /** Row / confirm label: «Резка по контуру: скруглённый R3 мм · чёрная обводка». */
         summary: (shape: string, outline: boolean) => string;
         priceLine: (frames: number, contourMeters: number, feeMdl: number) => string;
+        /** Rows with the same cut settings are one line: its files, pieces, line total and this row's share. */
+        mergedLine: (rows: number, quantity: number, lineTotalMdl: number, rowShareMdl: number) => string;
         roundedShort: (radiusMm: number) => string;
         /** Piece bigger than a cut frame: max usable piece (cm) and the frame (cm). */
         tooBig: (maxWcm: number, maxHcm: number, frameWcm: number, frameLcm: number) => string;

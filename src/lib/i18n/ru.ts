@@ -616,6 +616,8 @@ export const ru: TranslationDictionary = {
         summary: (shape, outline) => `Резка по контуру: ${shape}${outline ? " · чёрная обводка" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Резка: ${frames} ${frames % 10 === 1 && frames % 100 !== 11 ? "рамка" : frames % 10 >= 2 && frames % 10 <= 4 && (frames % 100 < 12 || frames % 100 > 14) ? "рамки" : "рамок"} × 0,37 м · ${contourMeters.toFixed(1).replace(".", ",")} м реза · ${feeMdl} MDL`,
+        mergedLine: (rows, quantity, lineTotalMdl, rowShareMdl) =>
+          `Одна позиция с ${rows} файлами (одинаковая резка): всего ${quantity} шт · ${lineTotalMdl} MDL за позицию, на этот файл ${rowShareMdl} MDL`,
         roundedShort: (radiusMm) => `скруглённый R${radiusMm} мм`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Для резки по контуру наклейка не больше ${maxWcm}×${maxHcm} см (рамка ${frameWcm}×${frameLcm} см, поля 2 см). Уменьшите размер или снимите «Резка по контуру».`,

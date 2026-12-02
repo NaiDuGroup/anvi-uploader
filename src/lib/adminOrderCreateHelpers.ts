@@ -149,6 +149,8 @@ type OneFileLine<F> = {
   quantity?: number;
   /** Large-format «Пакет файлов»: all files stay on this one line (one print each). */
   lfFileBatch?: boolean;
+  /** Large-format «Резка по контуру»: all files stay on this one line (each with its own copies). */
+  contourCut?: unknown;
   files: F[];
 };
 
@@ -169,10 +171,14 @@ function fileCopies(file: object): number | undefined {
  * impose) two separate runs. DTF, UV and sublimation lines are exempt too:
  * their files are the print zones / transfers of one run. A large-format
  * «Пакет файлов» line (`lfFileBatch`) is exempt as well: its files are the
- * unique artworks of one run (e.g. 1000 stickers, one print each).
+ * unique artworks of one run (e.g. 1000 stickers, one print each). So is a
+ * large-format «Резка по контуру» line: its files are the artworks of one
+ * sticker run (A × 60 + B × 40 = 100 pieces, the cut fee charged once).
  */
 export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
   lines: readonly T[],
+  /** Extra lines to keep whole (dealer edit: a stored cut line, whose cut the dealer payload does not carry). */
+  keepWhole?: (line: T) => boolean,
 ): T[] {
   const out: T[] = [];
   for (const line of lines) {
@@ -182,7 +188,8 @@ export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
       line.productType === "dtf_apparel" ||
       line.productType === "uv_print" ||
       line.productType === "sublimation_print" ||
-      (line.productType === "large_format_print" && line.lfFileBatch === true)
+      (line.productType === "large_format_print" && (line.lfFileBatch === true || line.contourCut != null)) ||
+      keepWhole?.(line) === true
     ) {
       out.push(line);
       continue;

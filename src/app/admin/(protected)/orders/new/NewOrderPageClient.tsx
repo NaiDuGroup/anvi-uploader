@@ -98,6 +98,7 @@ import { MenuSelect } from "@/components/ui/MenuSelect";
 import {
   paperPrintFromStoredFile,
   isLfFileBatchLine,
+  lfHydratedRowCopies,
   wizardLineZoneIds,
   wizardRowFilesForLine,
 } from "./adminOrderWizardHydrate";
@@ -297,6 +298,7 @@ import {
 } from "@/lib/largeFormat/lfContourCut";
 import { lfContourCutLabel, lfContourCutPieceMessage, lfRollPickQuantity, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
 import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
+import { allocateLineTotalByQuantity, lfCutGroupQuantity, lfCutMergeGroups, lfCutRowCopies } from "./lfCutMergeRows";
 import {
   expandLfBulkSelection,
   LF_BULK_INPUT_ACCEPT,
@@ -617,6 +619,14 @@ function slotBulkCount(s: AdminWizardSlot): number {
 
 function isBulkSlot(s: AdminWizardSlot): boolean {
   return slotBulkCount(s) > 0;
+}
+
+/** «Резка по контуру»: rows sent as one line (row id → its line's row ids, first = the line's row). */
+function wizardLfCutMergeGroups(
+  slots: readonly AdminWizardSlot[],
+  assignBySlot: Record<string, SlotAssign>,
+): Map<string, string[]> {
+  return lfCutMergeGroups(slots.map((x) => ({ id: x.id, bulk: isBulkSlot(x), assign: assignBySlot[x.id] })));
 }
 
 /**
@@ -2323,24 +2333,48 @@ async function buildAdminOrderUpdateLines(
   onBulkProgress?: (slotId: string, done: number, total: number) => void,
 ): Promise<AdminOrderUpdateLineInput[]> {
   const out: AdminOrderUpdateLineInput[] = [];
+  // «Резка по контуру»: rows with the same cut line settings are one line (`lfCutMergeRows.ts`).
+  const cutGroups = wizardLfCutMergeGroups(slots, assignBySlot);
+  const slotById = new Map(slots.map((x) => [x.id, x]));
+  /** Rows already sent as part of an earlier (cut) line. */
+  const sent = new Set<string>();
+  /** Stored line ids already kept by a line (a stored cut line may split into several lines). */
+  const lineIdsTaken = new Set<string>();
+  const isCutSlot = (x: AdminWizardSlot): boolean => {
+    const xa = assignBySlot[x.id];
+    return xa?.productType === "large_format_print" && Boolean(xa.lfContourCut) && !isBulkSlot(x);
+  };
   let i = 0;
   while (i < slots.length) {
     const s0 = slots[i]!;
-    const group: AdminWizardSlot[] = [s0];
-    const lid = s0.sourceOrderLineId;
+    if (sent.has(s0.id)) {
+      i++;
+      continue;
+    }
+    let group: AdminWizardSlot[] = [s0];
+    let lid = s0.sourceOrderLineId;
     const readySet: GiftSetRowAssign | null =
       assignBySlot[s0.id]?.giftSet?.role === "ready" ? assignBySlot[s0.id]!.giftSet! : null;
     i++;
-    if (readySet == null && lid != null) {
+    const isCutRow = isCutSlot(s0);
+    if (isCutRow) {
+      // A cut line is its merge group (or the row alone) — never the stored line's
+      // other rows by position: a row whose settings changed becomes its own line.
+      group = (cutGroups.get(s0.id) ?? [s0.id]).map((id) => slotById.get(id)!).filter((x) => !sent.has(x.id));
+      lid = group.map((g) => g.sourceOrderLineId).find((x): x is string => x != null && !lineIdsTaken.has(x)) ?? null;
+    } else if (readySet == null && lid != null) {
       while (
         i < slots.length &&
         slots[i]!.sourceOrderLineId === lid &&
-        assignBySlot[slots[i]!.id]?.giftSet?.role !== "ready"
+        assignBySlot[slots[i]!.id]?.giftSet?.role !== "ready" &&
+        !isCutSlot(slots[i]!) &&
+        !sent.has(slots[i]!.id)
       ) {
         group.push(slots[i]!);
         i++;
       }
     }
+    for (const g of group) sent.add(g.id);
 
     const baseAssign = assignBySlot[group[0]!.id];
     if (!baseAssign) throw new Error("Missing row config");
@@ -2597,10 +2631,12 @@ async function buildAdminOrderUpdateLines(
       }
     }
 
-    const orderLineId =
-      lid != null && group.every((g) => g.sourceOrderLineId === lid)
+    const orderLineId = isCutRow
+      ? (lid ?? undefined)
+      : lid != null && !lineIdsTaken.has(lid) && group.every((g) => g.sourceOrderLineId === lid)
         ? lid
         : undefined;
+    if (orderLineId) lineIdsTaken.add(orderLineId);
 
     const bcGeometry =
       isSheetProductType(baseAssign.productType)
@@ -2631,7 +2667,9 @@ async function buildAdminOrderUpdateLines(
         baseAssign.productType === "large_format_print"
           ? bulkCount > 0
             ? bulkCount
-            : (parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
+            : isCutRow && group.length > 1
+              ? lfCutGroupQuantity(group.map((g) => g.id), assignBySlot)
+              : (parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
           : isSheetProductType(baseAssign.productType)
             ? // Send the run the row has been pricing: rounded up to whole
               // sheets, or the server rejects it as a partial sheet.
@@ -3405,7 +3443,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.lfSelectionValue = null;
               }
               if (lfd) {
-                base.copiesStr = String(lfd.quantity);
+                // A cut line with several artworks: each row its file's copies.
+                base.copiesStr = String(lfHydratedRowCopies(lfd, f.copies, rowFiles.length));
                 base.lfPrintWidthCmStr = String(lfd.printWidthCm);
                 base.lfPrintHeightCmStr = String(lfd.printHeightCm);
                 base.lfCustomerType = lfd.customerType;
@@ -4103,6 +4142,42 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     lfMinimumLineTotalMdlEffective,
   ]);
 
+  /**
+   * «Резка по контуру»: rows sent as ONE line (same cut settings) — priced once
+   * on the total pieces (cut fee / minimum once), each row showing its share by
+   * pieces (the shares add up to the line total the server stores).
+   */
+  const lfCutGroupData = useMemo((): Map<
+    string,
+    { rowCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number }
+  > => {
+    const result = new Map<string, { rowCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number }>();
+    const groups = wizardLfCutMergeGroups(slots, assignBySlot);
+    const done = new Set<string>();
+    for (const ids of groups.values()) {
+      if (done.has(ids[0]!)) continue;
+      ids.forEach((id) => done.add(id));
+      const lead = assignBySlot[ids[0]!];
+      if (!lead) continue;
+      const quantity = lfCutGroupQuantity(ids, assignBySlot);
+      const lineTotalMdl = lfComputedLineTotalMdl(
+        { ...lead, copiesStr: String(quantity) },
+        lfById,
+        lfMaterialItems,
+        lfPrintEconomicsPayload,
+        lfMinimumLineTotalMdlEffective,
+      );
+      const shares = allocateLineTotalByQuantity(
+        lineTotalMdl,
+        ids.map((id) => lfCutRowCopies(assignBySlot[id]?.copiesStr ?? "") ?? 0),
+      );
+      ids.forEach((id, k) =>
+        result.set(id, { rowCount: ids.length, quantity, lineTotalMdl, slotTotalPriceMdl: shares[k]! }),
+      );
+    }
+    return result;
+  }, [slots, assignBySlot, lfById, lfMaterialItems, lfPrintEconomicsPayload, lfMinimumLineTotalMdlEffective]);
+
   const editPageBlocking =
     Boolean(editOrderId) && !editLoadError && editLoading;
 
@@ -4139,6 +4214,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (!a) return 0;
       const setTotal: number | undefined = giftSetTotals.get(slotId);
       if (setTotal !== undefined) return setTotal;
+      const cutGroup = lfCutGroupData.get(slotId);
+      if (cutGroup) return cutGroup.slotTotalPriceMdl;
       const groupData = lfFamilyGroupData.get(slotId);
       if (
         groupData &&
@@ -4176,6 +4253,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       lfPrintEconomicsPayload,
       lfMinimumLineTotalMdlEffective,
       lfFamilyGroupData,
+      lfCutGroupData,
       bcPaperById,
       bcMinimumLineTotalMdlEffective,
       giftSetTotals,
@@ -5601,7 +5679,33 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     onBulkProgress?: (slotId: string, done: number, total: number) => void,
   ): Promise<AdminOrderLineInput[]> {
     const lines: AdminOrderLineInput[] = [];
+    // «Резка по контуру»: rows with the same cut settings are one line, sent with its first row.
+    const cutGroups = wizardLfCutMergeGroups(slots, assignBySlot);
+    const slotById = new Map(slots.map((x) => [x.id, x]));
+    /** Files of a merged cut line: each row's artwork with its own copies. */
+    const cutGroupLineFiles = async (
+      ids: readonly string[],
+    ): Promise<{ fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string }[]> => {
+      const out: { fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string }[] = [];
+      for (const id of ids) {
+        const m = slotById.get(id);
+        const copies = lfCutRowCopies(assignBySlot[id]?.copiesStr ?? "");
+        if (!m || copies == null) throw new Error("Invalid copies");
+        if (!m.file && !m.linkUrl && !m.reuse) throw new Error("Missing file");
+        onSlot?.(m.id, "uploading");
+        const { fileName, fileUrl } = m.file
+          ? await uploadArtwork(m.file)
+          : m.reuse
+            ? { fileName: m.reuse.fileName, fileUrl: m.reuse.fileUrl }
+            : { fileName: m.linkUrl!, fileUrl: m.linkUrl! };
+        onSlot?.(m.id, "done");
+        out.push({ fileName, fileUrl, copies, color: "color", paperType: "large_format" });
+      }
+      return out;
+    };
     for (const slot of slots) {
+      const cutGroup: string[] | undefined = cutGroups.get(slot.id);
+      if (cutGroup && cutGroup[0] !== slot.id) continue;
       const a = assignBySlot[slot.id];
       if (!a) throw new Error("Missing row config");
       const localFile: File | undefined = slot.file;
@@ -5661,7 +5765,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         lines.push(designerCreateLine(a, uploaded, designerCopies));
       } else if (a.productType === "large_format_print") {
         const bulkCount: number = slotBulkCount(slot);
-        const qty = bulkCount > 0 ? bulkCount : parseAdminCopiesInput(a.copiesStr);
+        const qty =
+          bulkCount > 0
+            ? bulkCount
+            : cutGroup
+              ? lfCutGroupQuantity(cutGroup, assignBySlot)
+              : parseAdminCopiesInput(a.copiesStr);
         if (qty === null) throw new Error("Invalid copies");
         const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
         const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
@@ -5682,7 +5791,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 if ("fileId" in f) throw new Error("Missing file");
                 return { fileName: f.fileName, fileUrl: f.fileUrl, copies: 1, color: "color", paperType: "large_format" };
               })
-            : [{ ...(await upload(localFile)), copies: qty, color: "color", paperType: "large_format" }];
+            : cutGroup
+              ? await cutGroupLineFiles(cutGroup)
+              : [{ ...(await upload(localFile)), copies: qty, color: "color", paperType: "large_format" }];
 
         // Parse selection: either material:id or family:key.
         const sel = parseSelectionValue(a.lfSelectionValue ?? `material:${a.lfMaterialId}`);
@@ -6767,6 +6878,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         let lfBillingDimsW: number | null = null;
                         let lfBillingDimsH: number | null = null;
                         const familyGroupSlot = lfFamilyGroupData.get(s.id);
+                        const cutGroupSlot = lfCutGroupData.get(s.id);
                         if (a.productType === "dtf_apparel") {
                           const dtfQuote = dtfSlotQuote(a, dtfCatalog);
                           pricePlaceholder = dtfQuote?.ok
@@ -6786,7 +6898,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                             : "";
                         }
                         if (a.productType === "large_format_print") {
-                          const autoLf = familyGroupSlot
+                          const autoLf = cutGroupSlot
+                            ? cutGroupSlot.slotTotalPriceMdl
+                            : familyGroupSlot
                             ? familyGroupSlot.slotTotalPriceMdl
                             : lfComputedLineTotalMdl(
                                 a,
@@ -7353,7 +7467,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           mat: matForLayout,
                                           printWidthCm: wp,
                                           printHeightCm: hp,
-                                          quantity: qCop,
+                                          // A merged cut line is priced (and shown) on all its pieces.
+                                          quantity: cutGroupSlot ? cutGroupSlot.quantity : qCop,
                                           customerType: a.lfCustomerType,
                                           sizePreset: presetForPreview
                                             ? { unitPriceMdl: presetForPreview.unitPriceMdl }
@@ -7662,6 +7777,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                         lfResult.contourCut.frames,
                                                         lfResult.contourCut.contourMeters,
                                                         lfResult.contourCut.feeMdl,
+                                                      )}
+                                                    </p>
+                                                  ) : null}
+                                                  {cutGroupSlot ? (
+                                                    <p
+                                                      className="text-[11px] text-gray-700"
+                                                      data-testid="lf-contour-cut-merged"
+                                                    >
+                                                      {t.admin.newOrderPage.lfContourCut.mergedLine(
+                                                        cutGroupSlot.rowCount,
+                                                        cutGroupSlot.quantity,
+                                                        cutGroupSlot.lineTotalMdl,
+                                                        cutGroupSlot.slotTotalPriceMdl,
                                                       )}
                                                     </p>
                                                   ) : null}

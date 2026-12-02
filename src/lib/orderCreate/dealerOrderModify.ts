@@ -11,6 +11,8 @@ import {
   type OrderWithLinesAndFiles,
 } from "@/lib/adminOrderUpdateHelpers";
 import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
+import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
+import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
@@ -201,7 +203,19 @@ export async function dealerEditOrder(params: {
   const { orderId, actor, input } = params;
   const preOrder = await loadOwnModifiableOrder(prisma, orderId, actor);
 
-  const structure = { lines: expandToOneFilePerLine(input.lines) };
+  // A stored «Резка по контуру» line stays one line with all its files (the
+  // dealer payload carries no cut; the server keeps the stored one).
+  const storedCutLineIds = new Set(
+    preOrder.orderLines
+      .filter((l) => storedLfContourCutInput(parseLargeFormatLineData(l.largeFormatLineData)?.contourCut) != null)
+      .map((l) => l.id),
+  );
+  const structure = {
+    lines: expandToOneFilePerLine(
+      input.lines,
+      (l) => l.productType === "large_format_print" && l.orderLineId != null && storedCutLineIds.has(l.orderLineId),
+    ),
+  };
   const lineInputs: AdminOrderLineInput[] = buildAdminOrderUpdateLineInputs(preOrder, structure).map(
     (line) => ({ ...line, customerType: "dealer" as const, designId: undefined }),
   );

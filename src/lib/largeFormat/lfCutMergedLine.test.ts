@@ -1,0 +1,222 @@
+/**
+ * «Резка по контуру» with several artworks on ONE line (owner decision 2026-12):
+ * A × 60 + B × 40 of a 10×3.5 cm sticker is one 100-piece line — the cut fee /
+ * minimum once, the files keep their copies, the board plans 60 A + 40 B.
+ */
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/prisma", async () => {
+  const { lfTestDb } = await import("./lfTestFixtures");
+  return { prisma: lfTestDb(), HEAVY_TX_OPTIONS: {} };
+});
+vi.mock("@/lib/accounting/accountingSettings", async () => {
+  const { LF_TEST_PRODUCTION_COSTS } = await import("./lfTestFixtures");
+  return { getOrCreateAccountingSettings: vi.fn(async () => ({ productionCosts: LF_TEST_PRODUCTION_COSTS })) };
+});
+vi.mock("@/lib/stock/unified/printers", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/stock/unified/printers")>()),
+  printerInkCostPerMl: vi.fn(async () => 0.617),
+}));
+
+import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
+import { resolveLinesForAdminOrderUpdate } from "@/lib/adminOrderUpdateHelpers";
+import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
+import { parseProductionCostsJson } from "@/lib/accounting/types";
+import {
+  createAdminOrderSchema,
+  updateAdminOrderSchema,
+  type AdminOrderLineInput,
+  type UpdateAdminOrderInput,
+} from "@/lib/validations";
+import { lfContourCutPiecePerimeterMm, quoteLfContourCut } from "./lfContourCut";
+import { cutFrameTilesFromLines, cutFramesForLine, planCutFrames } from "./lfCutFrames";
+import type { LargeFormatLineData } from "./types";
+
+const cut = { enabled: true as const, shape: "rounded" as const, radiusMm: 3, outline: false };
+const fileA = { fileName: "A.png", fileUrl: "x/A.png", copies: 60, color: "color" as const, paperType: "large_format" };
+const fileB = { fileName: "B.png", fileUrl: "x/B.png", copies: 40, color: "color" as const, paperType: "large_format" };
+
+function line(over: Record<string, unknown>): AdminOrderLineInput {
+  return {
+    productType: "large_format_print",
+    materialFamilyKey: "ORACAL MATT",
+    printWidthCm: 10,
+    printHeightCm: 3.5,
+    quantity: 100,
+    customerType: "retail",
+    lfSizePresetId: null,
+    contourCut: cut,
+    files: [fileA, fileB],
+    ...over,
+  } as AdminOrderLineInput;
+}
+
+const dataOf = (r: { largeFormatExtras?: { largeFormatLineData: unknown } }) =>
+  r.largeFormatExtras!.largeFormatLineData as unknown as LargeFormatLineData;
+
+describe("expandToOneFilePerLine: a cut line keeps all its files", () => {
+  it("A60 + B40 with a cut → one line, quantity 100, files keep their copies", () => {
+    const out = expandToOneFilePerLine([line({})]);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.quantity).toBe(100);
+    expect(out[0]!.files.map((f) => f.copies)).toEqual([60, 40]);
+  });
+
+  it("without a cut (or cut cleared with null) the row still splits per file (quantity = copies)", () => {
+    for (const over of [{ contourCut: undefined }, { contourCut: null }]) {
+      const out = expandToOneFilePerLine([line({ ...over, quantity: 60 })]);
+      expect(out.map((l) => l.quantity)).toEqual([60, 40]);
+      expect(out.map((l) => l.files.length)).toEqual([1, 1]);
+    }
+  });
+
+  it("keepWhole (dealer edit of a stored cut line) keeps a line without a cut field whole", () => {
+    const l = line({ contourCut: undefined });
+    expect(expandToOneFilePerLine([l], () => true)).toHaveLength(1);
+  });
+});
+
+describe("validation of a multi-file cut line", () => {
+  const base = { phone: "+37369123456", customerName: "Test" };
+  it("quantity must be the sum of the files' copies", () => {
+    const ok = createAdminOrderSchema.safeParse({ ...base, lines: [line({})] });
+    expect(ok.success, JSON.stringify(ok.error?.issues)).toBe(true);
+    const bad = createAdminOrderSchema.safeParse({ ...base, lines: [line({ quantity: 60 })] });
+    expect(bad.success).toBe(false);
+    expect(bad.error!.issues.map((i) => i.message)).toContain("lf_cut_files_quantity");
+  });
+
+  it("update: every file states its copies", () => {
+    const res = updateAdminOrderSchema.safeParse({
+      ...base,
+      lines: [
+        {
+          orderLineId: "00000000-0000-4000-8000-000000000001",
+          ...line({ files: [{ fileId: "00000000-0000-4000-8000-0000000000aa", copies: 60 }, { fileId: "00000000-0000-4000-8000-0000000000bb" }] }),
+        },
+      ],
+    });
+    expect(res.success).toBe(false);
+    expect(res.error!.issues.map((i) => i.message)).toContain("lf_cut_files_copies");
+  });
+});
+
+describe("price: the cut fee / minimum is charged once", () => {
+  const prod = parseProductionCostsJson({});
+  const perPieceM = lfContourCutPiecePerimeterMm(100, 35, cut) / 1000;
+
+  it("retail: one line of 100 = 2 frames, fee max(50, 2×20 + 100×perimeter×1.5); two lines (60 + 40) paid 50 + 50", async () => {
+    expect(cutFramesForLine(100, 35, 100)).toBe(2);
+    const expectedFee = Math.max(50, Math.round(2 * 20 + 100 * perPieceM * 1.5));
+    expect(expectedFee).toBe(79); // 2 × 20 + 26.0 m × 1.5
+    const q = quoteLfContourCut({ printWidthCm: 10, printHeightCm: 3.5, quantity: 100, customerType: "retail", input: cut, prod })!;
+    expect(q.feeMdl).toBe(expectedFee);
+
+    const merged = await resolveOrderLines(expandToOneFilePerLine([line({})]));
+    expect(merged.resolved).toHaveLength(1);
+    const m = dataOf(merged.resolved[0]!);
+    expect(m.quantity).toBe(100);
+    expect(m.contourCut).toMatchObject({ frames: 2, feeMdl: 79 });
+
+    const split = await resolveOrderLines([line({ quantity: 60, files: [fileA] }), line({ quantity: 40, files: [fileB] })]);
+    const fees = split.resolved.map((r) => dataOf(r).contourCut!.feeMdl);
+    expect(fees).toEqual([50, 50]);
+    const splitTotal = split.resolved.reduce((s, r) => s + dataOf(r).totalSellPrice, 0);
+    expect(m.totalSellPrice).toBeLessThan(splitTotal);
+    console.info(`[cut merge] retail merged ${m.totalSellPrice} (fee ${m.contourCut!.feeMdl}) vs split ${splitTotal} (fees ${fees.join("+")})`);
+  });
+
+  it("dealer: fee max(35, 2×13 + 100×perimeter×1) once", async () => {
+    const expectedFee = Math.max(35, Math.round(2 * 13 + 100 * perPieceM * 1));
+    const merged = await resolveOrderLines(expandToOneFilePerLine([line({ customerType: "dealer" })]));
+    const m = dataOf(merged.resolved[0]!);
+    expect(m.contourCut?.feeMdl).toBe(expectedFee);
+    const split = await resolveOrderLines([
+      line({ customerType: "dealer", quantity: 60, files: [fileA] }),
+      line({ customerType: "dealer", quantity: 40, files: [fileB] }),
+    ]);
+    expect(split.resolved.map((r) => dataOf(r).contourCut!.feeMdl)).toEqual([35, 35]);
+    console.info(`[cut merge] dealer merged fee ${m.contourCut!.feeMdl} total ${m.totalSellPrice}`);
+  });
+
+  it("unchanged edit (files by id with their copies, quantity 100) keeps the total", async () => {
+    const { resolved } = await resolveOrderLines(expandToOneFilePerLine([line({})]));
+    const data = dataOf(resolved[0]!);
+    const dbFile = (id: string, f: typeof fileA) => ({
+      id,
+      orderId: "o-1",
+      orderLineId: "l-1",
+      fileName: f.fileName,
+      fileUrl: f.fileUrl,
+      copies: f.copies,
+      color: "color",
+      paperType: "large_format",
+      pageCount: null,
+    });
+    const order = {
+      id: "o-1",
+      files: [dbFile("a", fileA), dbFile("b", fileB)],
+      orderLines: [
+        {
+          id: "l-1",
+          productType: "large_format_print",
+          largeFormatMaterialId: resolved[0]!.largeFormatExtras!.largeFormatMaterialId,
+          largeFormatLineData: data,
+          files: [],
+        },
+      ],
+    } as never;
+    const patch = {
+      phone: "+37369123456",
+      lines: [
+        {
+          orderLineId: "l-1",
+          productType: "large_format_print",
+          materialFamilyKey: "ORACAL MATT",
+          printWidthCm: 10,
+          printHeightCm: 3.5,
+          quantity: 100,
+          customerType: "retail",
+          contourCut: cut,
+          files: [
+            { fileId: "a", copies: 60 },
+            { fileId: "b", copies: 40 },
+          ],
+        },
+      ],
+    } as unknown as UpdateAdminOrderInput;
+    const kept = await resolveLinesForAdminOrderUpdate(order, { ...patch, lines: expandToOneFilePerLine(patch.lines) });
+    expect(kept).toHaveLength(1);
+    expect(dataOf(kept[0]!).totalSellPrice).toBe(data.totalSellPrice);
+    expect(dataOf(kept[0]!).contourCut?.feeMdl).toBe(79);
+  });
+});
+
+describe("board planner: the line's files by their copies", () => {
+  it("A60 + B40 (quantity 100) → 60 A tiles + 40 B tiles on 2 frames", () => {
+    const tiles = cutFrameTilesFromLines([
+      {
+        orderLineId: "l-1",
+        orderNumber: 1,
+        lineIndex: 0,
+        widthMm: 100,
+        heightMm: 35,
+        quantity: 100,
+        files: [
+          { id: "fa", fileName: "A.png", copies: 60 },
+          { id: "fb", fileName: "B.png", copies: 40 },
+        ],
+      },
+    ]);
+    expect(tiles.filter((t) => t.fileId === "fa")).toHaveLength(60);
+    expect(tiles.filter((t) => t.fileId === "fb")).toHaveLength(40);
+    const plan = planCutFrames(tiles);
+    expect(plan.frames).toHaveLength(2);
+    const placed = plan.frames.flatMap((f) => f.placements);
+    expect(placed).toHaveLength(100);
+    expect(placed.filter((p) => p.fileId === "fa")).toHaveLength(60);
+    expect(placed.filter((p) => p.fileId === "fb")).toHaveLength(40);
+    expect(plan.unplacedTileIds).toEqual([]);
+  });
+});

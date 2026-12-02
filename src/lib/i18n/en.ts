@@ -576,6 +576,8 @@ export const en: TranslationDictionary = {
         summary: (shape, outline) => `Contour cut: ${shape}${outline ? " · black outline" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Cut: ${frames} ${frames === 1 ? "frame" : "frames"} × 0.37 m · ${contourMeters.toFixed(1)} m of cut · ${feeMdl} MDL`,
+        mergedLine: (rows, quantity, lineTotalMdl, rowShareMdl) =>
+          `One line with ${rows} files (same cut): ${quantity} pcs in total · ${lineTotalMdl} MDL for the line, ${rowShareMdl} MDL for this file`,
         roundedShort: (radiusMm) => `rounded R${radiusMm} mm`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `For contour cut a sticker is at most ${maxWcm}×${maxHcm} cm (frame ${frameWcm}×${frameLcm} cm, 2 cm margins). Make it smaller or turn off «Contour cut».`,

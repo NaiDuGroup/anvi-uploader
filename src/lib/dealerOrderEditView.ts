@@ -1,5 +1,6 @@
 import { toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
+import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 
 /**
  * What the dealer wizard needs to reopen an own order in edit mode, and
@@ -86,12 +87,17 @@ export function dealerEditLargeFormatLineData(raw: unknown): Json | null {
   const preset = obj(d.sizePresetSnapshot);
   const finishing = obj(d.finishing);
   const kit = obj(d.kit);
+  // «Резка по контуру»: the cut as chosen (shape, radius, inset, outline) — no
+  // frames, metres or fee. The wizard needs it to load a cut line with several
+  // artworks as rows with their own copies (`lfHydratedRowCopies`).
+  const cut = storedLfContourCutInput(obj(d.contourCut) as Parameters<typeof storedLfContourCutInput>[0]);
   return {
     ...pick(d, ["printWidthCm", "printHeightCm", "quantity", "customerType", "materialFamilyKey", "pricingPolicy"]),
     materialSnapshot: material ? pick(material, ["id"]) : {},
     ...(preset ? { sizePresetSnapshot: pick(preset, ["presetId"]) } : {}),
     ...(finishing ? { finishing: pick(finishing, ["input"]) } : {}),
     ...(kit ? { kit: pick(kit, ["id"]) } : {}),
+    ...(cut ? { contourCut: cut } : {}),
   };
 }
 

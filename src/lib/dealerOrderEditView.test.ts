@@ -201,6 +201,18 @@ describe("toDealerEditLine: cost-free prefill", () => {
     expect(lf.materialFamilyKey).toBe("banner");
   });
 
+  it("large format «Резка по контуру»: the cut as chosen, never its frames / metres / fee", () => {
+    const withCut = {
+      ...lfFull,
+      contourCut: { enabled: true, shape: "rounded", radiusMm: 3, outline: false, frames: 2, contourMeters: 26.3, feeMdl: 79 },
+    };
+    const out = toDealerEditLine(source({ productType: "large_format_print", largeFormatLineData: withCut, largeFormatMaterialId: "m-1" }));
+    const cut = (out.largeFormatLineData as { contourCut?: Record<string, unknown> }).contourCut;
+    expect(cut).toEqual({ enabled: true, shape: "rounded", radiusMm: 3, outline: false });
+    expect(leakedPaths(out)).toEqual([]);
+    expect(JSON.stringify(out)).not.toMatch(/feeMdl|contourMeters|frames/);
+  });
+
   it("keeps the stock variant, files and the public product name", () => {
     const mug = lines[5]!;
     expect(mug.stockVariantId).toBe("v-mug");
