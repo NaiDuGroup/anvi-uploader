@@ -15,6 +15,7 @@ import {
   withLfContourCutFee,
 } from "./lfContourCut";
 import { applyLfLineExtras } from "./lfLineExtras";
+import { cutFrameTilesFromLines, cutFramesForLine, planCutFrames } from "./lfCutFrames";
 import { analyticContourPath } from "./contourGeometry";
 import type { LargeFormatLineData } from "./types";
 
@@ -85,6 +86,75 @@ describe("fee", () => {
 
   it("piece larger than the frame → null", () => {
     expect(quoteLfContourCut({ printWidthCm: 40, printHeightCm: 40, quantity: 1, customerType: "retail", input: rounded, prod })).toBeNull();
+  });
+});
+
+describe("frames = the board planner on this line alone (owner decision 2026-12)", () => {
+  const rect = { enabled: true as const, shape: "rect" as const, outline: false };
+  const q = (w: number, h: number, n: number, input: Parameters<typeof quoteLfContourCut>[0]["input"], customerType: "retail" | "dealer" = "retail") =>
+    quoteLfContourCut({ printWidthCm: w, printHeightCm: h, quantity: n, customerType, input, prod })!;
+  /** What the workshop board plans for this one line (cut-frame-pdf kind plan). */
+  const boardFrames = (wMm: number, hMm: number, n: number) =>
+    planCutFrames(
+      cutFrameTilesFromLines([
+        { orderLineId: "L", orderNumber: 1, lineIndex: 0, widthMm: wMm, heightMm: hMm, quantity: n, files: [{ id: "f", fileName: "a.pdf", copies: n }] },
+      ]),
+      { frameLengthMm: 1000 },
+    ).frames.length;
+
+  it("12×4 cm × 150 rounded R4: 3 frames (was 4 with the single-orientation grid)", () => {
+    const r4 = { ...rounded, radiusMm: 4 };
+    const r = q(12, 4, 150, r4);
+    expect(r.frames).toBe(3);
+    expect(boardFrames(120, 40, 150)).toBe(3);
+    expect(r.linearMeters).toBeCloseTo(1.11, 6);
+    expect(r.feeMdl).toBe(Math.round(3 * 20 + r.contourMeters * 1.5));
+    // Old price: 4 frames → 20 lei more.
+    expect(Math.round(4 * 20 + r.contourMeters * 1.5) - r.feeMdl).toBe(20);
+    const d = q(12, 4, 150, r4, "dealer");
+    expect(d.frames).toBe(3);
+    expect(d.feeMdl).toBe(Math.round(Math.max(35, 3 * 13 + d.contourMeters * 1)));
+  });
+
+  it("order 10898: 500 × 10×3.5 (R3.83 and R2.35, inset 0.3) keep 7 frames and their fees", () => {
+    const survey = q(10, 3.5, 500, { enabled: true, shape: "rounded", radiusMm: 3.83, insetMm: 0.3, outline: false });
+    const install = q(10, 3.5, 500, { enabled: true, shape: "rounded", radiusMm: 2.35, insetMm: 0.3, outline: false });
+    expect(survey.frames).toBe(7);
+    expect(install.frames).toBe(7);
+    expect(boardFrames(100, 35, 500)).toBe(7);
+    expect(survey.feeMdl).toBe(Math.round(7 * 20 + survey.contourMeters * 1.5));
+    expect(install.feeMdl).toBe(Math.round(7 * 20 + install.contourMeters * 1.5));
+  });
+
+  it("5×5 × 100 → 1 frame; 30×30 R15 × 300 → 100 frames; 34×10 × 10 → 2 frames", () => {
+    expect(q(5, 5, 100, rect).frames).toBe(1);
+    expect(q(30, 30, 300, { ...rounded, radiusMm: 15 }).frames).toBe(100);
+    expect(boardFrames(300, 300, 300)).toBe(100);
+    expect(q(34, 10, 10, rect).frames).toBe(2);
+    expect(boardFrames(340, 100, 10)).toBe(2);
+  });
+
+  it("pricing helper == board planner for one line, across sizes", () => {
+    for (const [w, h, n] of [
+      [120, 40, 150], [100, 35, 76], [100, 35, 1000], [50, 50, 2000], [250, 60, 40], [47, 61, 160], [10, 10, 2000], [330, 960, 3],
+    ] as const) {
+      expect(cutFramesForLine(w, h, n), `${w}×${h}×${n}`).toBe(boardFrames(w, h, n));
+    }
+  });
+
+  it("no frame for a piece too big, or more than 500 frames → null (lf_contour_cut_does_not_fit)", () => {
+    expect(cutFramesForLine(400, 400, 1)).toBeNull();
+    expect(cutFramesForLine(330, 960, 501)).toBeNull();
+    expect(cutFramesForLine(330, 960, 500)).toBe(500);
+  });
+
+  it("2000 small pieces plan fast; repeated calls hit the memo", () => {
+    const t0 = performance.now();
+    expect(cutFramesForLine(11, 9, 1999)).toBeGreaterThan(0);
+    expect(performance.now() - t0).toBeLessThan(500);
+    const t1 = performance.now();
+    for (let i = 0; i < 100; i++) cutFramesForLine(11, 9, 1999);
+    expect(performance.now() - t1).toBeLessThan(20);
   });
 });
 

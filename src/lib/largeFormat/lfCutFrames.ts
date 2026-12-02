@@ -561,26 +561,68 @@ export function planCutFrames(tiles: readonly CutFrameTile[], opts: PlanCutFrame
 /**
  * Frames needed for `quantity` identical pieces of one line (pricing).
  *
- * Pricing stays per line, standalone, as at order time: the frames this line
- * would take alone (= what {@link planCutFrames} gives for that line alone).
- * Pooling on the board only saves the workshop roll — a line's price never
- * depends on what other orders happen to be cut with it. A short last frame
- * still takes 0.37 m of roll (frames lie ACROSS the roll, their length is
- * the roll width used), so print metres stay frames × 0.37 m and the fee
- * formula is unchanged.
+ * Owner decision (2026-12): a cut line is priced by the workshop's REAL
+ * layout of that line ALONE — {@link planCutFrames} on just its pieces with
+ * the board's frame length (mixed orientation, turned strips, short last
+ * frame), never pooled with other lines / orders: pooling savings stay shop
+ * profit (as with roll-width pricing). A short last frame still takes 0.37 m
+ * of roll (frames lie ACROSS the roll, their length is the roll width used),
+ * so print metres stay frames × 0.37 m and the fee formula is unchanged.
+ *
+ * Only the piece size matters to the planner (shape / radius / inset / outline
+ * do not move pieces). Null when a piece does not fit a frame or the line
+ * needs more than {@link LF_CUT_MAX_FRAMES} frames. Memoised — the wizard
+ * calls it on every keystroke; the server and the wizard get the same number.
  */
-export function cutFramesForUniformPieces(
+export function cutFramesForLine(
   widthMm: number,
   heightMm: number,
   quantity: number,
   frameLengthMm: number = LF_CUT_FRAME_DEFAULT_LENGTH_MM,
 ): number | null {
-  const usableW = LF_CUT_FRAME_WIDTH_MM - 2 * LF_CUT_KEEP_OUT_MM;
-  const usableH = frameLengthMm - 2 * LF_CUT_KEEP_OUT_MM;
-  const grid = chooseGrid(widthMm, heightMm, usableW, usableH, LF_CUT_GAP_MM);
-  if (!grid) return null;
-  const perFrame = grid.cols * fitCount(usableH, grid.h, LF_CUT_GAP_MM);
-  return Math.max(1, Math.ceil(Math.max(1, quantity) / perFrame));
+  const qty = Math.max(1, Math.round(quantity));
+  if (!(widthMm > 0 && heightMm > 0) || !Number.isFinite(qty)) return null;
+  const key = `${widthMm}|${heightMm}|${qty}|${frameLengthMm}`;
+  if (cutFramesForLineCache.has(key)) {
+    const v = cutFramesForLineCache.get(key)!;
+    // LRU: move to the end.
+    cutFramesForLineCache.delete(key);
+    cutFramesForLineCache.set(key, v);
+    return v;
+  }
+  const v = computeCutFramesForLine(widthMm, heightMm, qty, frameLengthMm);
+  cutFramesForLineCache.set(key, v);
+  if (cutFramesForLineCache.size > CUT_FRAMES_FOR_LINE_CACHE_SIZE) {
+    cutFramesForLineCache.delete(cutFramesForLineCache.keys().next().value!);
+  }
+  return v;
+}
+
+const CUT_FRAMES_FOR_LINE_CACHE_SIZE = 200;
+const cutFramesForLineCache = new Map<string, number | null>();
+
+function computeCutFramesForLine(widthMm: number, heightMm: number, qty: number, frameLengthMm: number): number | null {
+  const tiles: CutFrameTile[] = [];
+  for (let i = 1; i <= qty; i++) {
+    tiles.push({
+      id: `p${i}`,
+      fileId: "line",
+      fileName: "line",
+      orderLineId: "line",
+      orderNumber: 0,
+      lineIndex: 0,
+      widthMm,
+      heightMm,
+    });
+  }
+  let plan: CutFramePlan;
+  try {
+    plan = planCutFrames(tiles, { frameLengthMm });
+  } catch {
+    return null; // more than LF_CUT_MAX_FRAMES frames
+  }
+  if (plan.unplacedTileIds.length > 0 || plan.frames.length === 0) return null;
+  return plan.frames.length;
 }
 
 /** One board / DB line of a cut order, for {@link cutFrameTilesFromLines}. */

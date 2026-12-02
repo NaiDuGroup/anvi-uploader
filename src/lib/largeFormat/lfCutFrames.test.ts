@@ -5,7 +5,7 @@ import {
   cutFrameNumberLabel,
   shortCutFrameLengthMm,
   cutFrameTilesFromLines,
-  cutFramesForUniformPieces,
+  cutFramesForLine,
   planCutFrames,
   type CutFramePlan,
   type CutFrameTile,
@@ -62,9 +62,10 @@ describe("planCutFrames — 10898 reference (100×35 on 370×1000)", () => {
     expect(plan.frames[13]!.placements[0]!.yMm).toBeCloseTo(25.5, 6);
     // Its order box keeps the 2 mm padding inside the keep-out.
     expect(plan.frames[13]!.groups[0]!.yMm).toBeCloseTo(23.5, 6);
-    expect(cutFramesForUniformPieces(100, 35, 1000)).toBe(14);
-    expect(cutFramesForUniformPieces(100, 35, 75)).toBe(1);
-    expect(cutFramesForUniformPieces(100, 35, 76)).toBe(2);
+    expect(cutFramesForLine(100, 35, 1000)).toBe(14);
+    expect(cutFramesForLine(100, 35, 75)).toBe(1);
+    // The planner fits 76 on one frame (75-grid + turned pieces); the old single-grid count said 2.
+    expect(cutFramesForLine(100, 35, 76)).toBe(1);
   });
 
   it("every piece exactly once, inside the keep-out, ≥ 3 mm apart", () => {

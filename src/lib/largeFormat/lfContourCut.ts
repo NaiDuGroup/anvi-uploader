@@ -10,14 +10,15 @@
  * metres are the frames printed across the roll: frames × 0.37 m.
  *
  * Decision (2026-12, pooled board layout): the price is computed per line,
- * standalone, at order time — the frames this line takes alone. The board
+ * standalone, at order time — the frames this line takes alone, as the
+ * board's planner lays out that line by itself (`cutFramesForLine`). The board
  * pools all lines into shared frames and cuts the last frame short, but a
  * short frame still uses a full 0.37 m of roll (its length runs across the
  * roll), so roll metres = frames × 0.37 m whatever the frame length.
  */
 import { z } from "zod";
 import { LF_CONTOUR_CUT_SETTING_DEFAULTS, type ProductionCostsConfig } from "@/lib/accounting/types";
-import { cutFramesForUniformPieces, LF_CUT_KEEP_OUT_MM } from "./lfCutFrames";
+import { cutFramesForLine, LF_CUT_KEEP_OUT_MM } from "./lfCutFrames";
 import {
   LF_CONTOUR_CUT_FAMILIES,
   LF_CUT_FRAME_DEFAULT_LENGTH_MM,
@@ -237,7 +238,7 @@ export function quoteLfContourCut(params: {
   const wMm = params.printWidthCm * 10;
   const hMm = params.printHeightCm * 10;
   const frameLengthMm = lfContourCutSettings(params.prod).lfContourCutFrameLengthMm;
-  const frames = cutFramesForUniformPieces(wMm, hMm, params.quantity, frameLengthMm);
+  const frames = cutFramesForLine(wMm, hMm, params.quantity, frameLengthMm);
   if (frames == null) return null;
   const contourMeters =
     Math.round(((lfContourCutPiecePerimeterMm(wMm, hMm, params.input) * Math.max(1, params.quantity)) / 1000) * 1000) / 1000;
