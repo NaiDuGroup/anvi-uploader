@@ -429,6 +429,8 @@ export interface TranslationDictionary {
     lfFilePrintCopiesBadge: (n: number) => string;
     /** Admin order list: badge showing number of different LF designs on a line, e.g. "2 дизайна" */
     lfOrderLineDesignsCount: (n: number) => string;
+    /** Pieces of a line with several designs («125 шт»), next to «3 дизайна». */
+    lfOrderLineDesignsPieces: (qty: number) => string;
     /** Per-file download action in orders list Files column tooltip / aria-label. */
     downloadFile: string;
     downloadAll: string;
@@ -669,7 +671,10 @@ export interface TranslationDictionary {
         summary: (shape: string, outline: boolean) => string;
         priceLine: (frames: number, contourMeters: number, feeMdl: number) => string;
         /** Rows with the same cut settings are one line: its files, pieces, line total and this row's share. */
-        mergedLine: (rows: number, quantity: number, lineTotalMdl: number, rowShareMdl: number) => string;
+        /** First row of a merged cut line: the line once («Одна позиция: 3 файла, 125 шт · 212 MDL за позицию»). */
+        mergedHead: (rows: number, quantity: number, lineTotalMdl: number | null) => string;
+        /** Every row of a merged cut line: its share («этот файл: 60 шт, 127,2 MDL из позиции»). */
+        mergedShare: (copies: number, rowShareMdl: number | null) => string;
         roundedShort: (radiusMm: number) => string;
         /** Piece bigger than a cut frame: max usable piece (cm) and the frame (cm). */
         tooBig: (maxWcm: number, maxHcm: number, frameWcm: number, frameLcm: number) => string;

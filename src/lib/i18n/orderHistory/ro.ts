@@ -67,7 +67,15 @@ export const orderHistoryRo: OrderHistoryDictionary = {
     lineRemoved: (name, qty) => `− ${name}${qty ? `, ${qty}` : ""}`,
     lineQty: (name, from, to) => `${name}: ${from} → ${to}`,
     lineProduct: (from, to) => `${from} → ${to}`,
-    lineFiles: (name) => `${name}: fișier nou`,
+    lineFiles: (name) => `${name}: fișiere modificate`,
+    lineFilesDetail: (name, d) =>
+      `${name}: ${[
+        d.added.length ? `${d.added.length > 1 ? "fișiere adăugate" : "fișier adăugat"} ${d.added.join(", ")}` : null,
+        d.removed.length ? `${d.removed.length > 1 ? "fișiere șterse" : "fișier șters"} ${d.removed.join(", ")}` : null,
+        ...d.copies.map((c) => `${c.name} ${c.from} → ${c.to}`),
+      ]
+        .filter(Boolean)
+        .join(", ")}`,
     lineOptions: (name) => `${name}: alte opțiuni`,
     price: (from, to) => `Preț: ${from} → ${to}`,
     client: (from, to) => `Client: ${from} → ${to}`,

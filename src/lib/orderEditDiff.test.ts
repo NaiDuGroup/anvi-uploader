@@ -70,6 +70,35 @@ describe("diffOrderEdit", () => {
     ]);
   });
 
+  it("files with names: added / removed / copies of a multi-file line", () => {
+    const f = (key: string, name: string, copies: number) => ({ key, name, copies });
+    const before = snap({ lines: [line({ filesKey: "a|b", files: [f("a", "A.png", 60), f("b", "B.png", 40)] })] });
+    const removedB = snap({ lines: [line({ filesKey: "a", files: [f("a", "A.png", 60)] })] });
+    expect(diffOrderEdit(before, removedB)).toEqual([
+      { kind: "line_files", name: "Cană albă 330 ml", type: "mug", removed: ["B.png"] },
+    ]);
+    const addedD = snap({
+      lines: [line({ filesKey: "a|b|d", files: [f("a", "A.png", 70), f("b", "B.png", 40), f("d", "D.png", 10)] })],
+    });
+    expect(diffOrderEdit(before, addedD)).toEqual([
+      {
+        kind: "line_files",
+        name: "Cană albă 330 ml",
+        type: "mug",
+        added: ["D.png"],
+        copies: [{ name: "A.png", from: 60, to: 70 }],
+      },
+    ]);
+    // Copies moved between files, same files: still reported.
+    const moved = snap({ lines: [line({ filesKey: "a|b", files: [f("a", "A.png", 50), f("b", "B.png", 50)] })] });
+    expect(diffOrderEdit(before, moved)[0]).toMatchObject({ kind: "line_files", copies: [
+      { name: "A.png", from: 60, to: 50 },
+      { name: "B.png", from: 40, to: 50 },
+    ] });
+    // Unchanged → nothing.
+    expect(diffOrderEdit(before, before)).toEqual([]);
+  });
+
   it("client, phone, notes", () => {
     const after = snap({ clientId: "c1", clientName: "SRL Alfa", phone: "+37369999999", notes: "urgent" });
     expect(diffOrderEdit(snap(), after)).toEqual([

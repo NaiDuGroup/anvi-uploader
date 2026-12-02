@@ -414,6 +414,7 @@ export const ru: TranslationDictionary = {
     lfOrderLineQtyLabel: (n) => `Количество: ${n}`,
     lfFilePrintCopiesBadge: (n) => `К печати: ${n}`,
     lfOrderLineDesignsCount: (n) => `${n} ${n === 1 ? "дизайн" : n < 5 ? "дизайна" : "дизайнов"}`,
+    lfOrderLineDesignsPieces: (qty) => `${qty} шт`,
     downloadFile: "Скачать",
     downloadAll: "Скачать всё",
     filesShowList: (count: number) => `Показать все файлы (${count})`,
@@ -501,7 +502,7 @@ export const ru: TranslationDictionary = {
       confirmTableHeaderQty: "Кол-во",
       fileUploadTitle: "Загрузите файлы",
       fileUploadHint: (max) =>
-        `Добавьте от 1 до ${max} файлов. Каждый файл — отдельная позиция в заказе.`,
+        `Добавьте от 1 до ${max} файлов. Каждый файл — отдельная позиция в заказе; файлы с «Резка по контуру» и одинаковыми настройками — одна позиция.`,
       fileUploadDrop: "Перетащите файлы сюда или нажмите для выбора",
       bulkSelectAll: "Выбрать все",
       bulkSetProduct: "Тип для выбранных",
@@ -616,8 +617,10 @@ export const ru: TranslationDictionary = {
         summary: (shape, outline) => `Резка по контуру: ${shape}${outline ? " · чёрная обводка" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Резка: ${frames} ${frames % 10 === 1 && frames % 100 !== 11 ? "рамка" : frames % 10 >= 2 && frames % 10 <= 4 && (frames % 100 < 12 || frames % 100 > 14) ? "рамки" : "рамок"} × 0,37 м · ${contourMeters.toFixed(1).replace(".", ",")} м реза · ${feeMdl} MDL`,
-        mergedLine: (rows, quantity, lineTotalMdl, rowShareMdl) =>
-          `Одна позиция с ${rows} файлами (одинаковая резка): всего ${quantity} шт · ${lineTotalMdl} MDL за позицию, на этот файл ${rowShareMdl} MDL`,
+        mergedHead: (rows, quantity, lineTotalMdl) =>
+          `Одна позиция: ${rows} ${rows % 10 === 1 && rows % 100 !== 11 ? "файл" : rows % 10 >= 2 && rows % 10 <= 4 && (rows % 100 < 12 || rows % 100 > 14) ? "файла" : "файлов"}, ${quantity} шт (одинаковая резка, одна плата за резку)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL за позицию` : ""}`,
+        mergedShare: (copies, rowShareMdl) =>
+          `Этот файл: ${copies} шт${rowShareMdl != null ? ` · ${rowShareMdl} MDL из суммы позиции` : ""}`,
         roundedShort: (radiusMm) => `скруглённый R${radiusMm} мм`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Для резки по контуру наклейка не больше ${maxWcm}×${maxHcm} см (рамка ${frameWcm}×${frameLcm} см, поля 2 см). Уменьшите размер или снимите «Резка по контуру».`,

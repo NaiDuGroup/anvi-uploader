@@ -67,7 +67,15 @@ export const orderHistoryRu: OrderHistoryDictionary = {
     lineRemoved: (name, qty) => `− ${name}${qty ? `, ${qty}` : ""}`,
     lineQty: (name, from, to) => `${name}: ${from} → ${to}`,
     lineProduct: (from, to) => `${from} → ${to}`,
-    lineFiles: (name) => `${name}: новый файл`,
+    lineFiles: (name) => `${name}: файлы изменены`,
+    lineFilesDetail: (name, d) =>
+      `${name}: ${[
+        d.added.length ? `${d.added.length > 1 ? "добавлены файлы" : "добавлен файл"} ${d.added.join(", ")}` : null,
+        d.removed.length ? `${d.removed.length > 1 ? "удалены файлы" : "удалён файл"} ${d.removed.join(", ")}` : null,
+        ...d.copies.map((c) => `${c.name} ${c.from} → ${c.to}`),
+      ]
+        .filter(Boolean)
+        .join(", ")}`,
     lineOptions: (name) => `${name}: другие параметры`,
     price: (from, to) => `Цена: ${from} → ${to}`,
     client: (from, to) => `Клиент: ${from} → ${to}`,

@@ -72,7 +72,13 @@ export interface OrderHistoryDictionary {
     lineRemoved: (name: string, qty: string | null) => string;
     lineQty: (name: string, from: string, to: string) => string;
     lineProduct: (from: string, to: string) => string;
+    /** Files changed, no details (entries saved before 2026-12). */
     lineFiles: (name: string) => string;
+    /** «Наклейки: + D.png, − B.png, A.png 60 → 70 шт». */
+    lineFilesDetail: (
+      name: string,
+      d: { added: string[]; removed: string[]; copies: { name: string; from: string; to: string }[] },
+    ) => string;
     lineOptions: (name: string) => string;
     price: (from: string, to: string) => string;
     client: (from: string, to: string) => string;

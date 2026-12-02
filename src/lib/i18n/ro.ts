@@ -390,6 +390,7 @@ export const ro: TranslationDictionary = {
     lfOrderLineQtyLabel: (n) => `Cantitate: ${n}`,
     lfFilePrintCopiesBadge: (n) => `De tipărit: ${n}`,
     lfOrderLineDesignsCount: (n) => `${n} design${n === 1 ? "" : "uri"}`,
+    lfOrderLineDesignsPieces: (qty) => `${qty} buc`,
     downloadFile: "Descarcă",
     downloadAll: "Descarcă tot",
     filesShowList: (count: number) => `Afișează toate (${count})`,
@@ -473,7 +474,7 @@ export const ro: TranslationDictionary = {
       confirmTableHeaderQty: "Cant.",
       fileUploadTitle: "Încarcă fișiere",
       fileUploadHint: (max) =>
-        `Adaugă 1–${max} fișiere. Fiecare fișier devine o poziție separată în comandă.`,
+        `Adaugă 1–${max} fișiere. Fiecare fișier devine o poziție separată în comandă; fișierele cu «Tăiere pe contur» și aceleași setări — o singură poziție.`,
       fileUploadDrop: "Trage fișierele aici sau fă clic pentru a selecta",
       bulkSelectAll: "Selectează tot",
       bulkSetProduct: "Setează produs pentru selectate",
@@ -582,8 +583,10 @@ export const ro: TranslationDictionary = {
         summary: (shape, outline) => `Tăiere pe contur: ${shape}${outline ? " · contur negru" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Tăiere: ${frames} ${frames === 1 ? "cadru" : "cadre"} × 0,37 m · ${contourMeters.toFixed(1).replace(".", ",")} m de tăiere · ${feeMdl} MDL`,
-        mergedLine: (rows, quantity, lineTotalMdl, rowShareMdl) =>
-          `O poziție cu ${rows} fișiere (aceeași tăiere): ${quantity} buc în total · ${lineTotalMdl} MDL pe poziție, ${rowShareMdl} MDL pentru acest fișier`,
+        mergedHead: (rows, quantity, lineTotalMdl) =>
+          `O singură poziție: ${rows} fișiere, ${quantity} buc (aceeași tăiere, taxa de tăiere o dată)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL pe poziție` : ""}`,
+        mergedShare: (copies, rowShareMdl) =>
+          `Acest fișier: ${copies} buc${rowShareMdl != null ? ` · ${rowShareMdl} MDL din suma poziției` : ""}`,
         roundedShort: (radiusMm) => `rotunjit R${radiusMm} mm`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Pentru tăiere pe contur autocolantul este de cel mult ${maxWcm}×${maxHcm} cm (cadru ${frameWcm}×${frameLcm} cm, margini 2 cm). Micșorați dimensiunea sau dezactivați «Tăiere pe contur».`,

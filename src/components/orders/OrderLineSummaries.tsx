@@ -395,6 +395,12 @@ export const LfLineSummaryView = memo(function LfLineSummaryView({
           >
             {t.admin.lfOrderLineDesignsCount(fileCount)}
           </span>
+          {/* A run of several designs (cut line A × 60 + B × 40): the pieces in all. */}
+          {!showQuantity && parts.quantity > fileCount ? (
+            <span className="shrink-0 font-semibold tabular-nums text-sky-900" data-testid="lf-designs-pieces">
+              {t.admin.lfOrderLineDesignsPieces(parts.quantity)}
+            </span>
+          ) : null}
         </>
       )}
     </div>

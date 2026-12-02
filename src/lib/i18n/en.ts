@@ -385,6 +385,7 @@ export const en: TranslationDictionary = {
     lfOrderLineQtyLabel: (n) => `Quantity: ${n}`,
     lfFilePrintCopiesBadge: (n) => `Print: ${n}`,
     lfOrderLineDesignsCount: (n) => `${n} design${n === 1 ? "" : "s"}`,
+    lfOrderLineDesignsPieces: (qty) => `${qty} pcs`,
     downloadFile: "Download",
     downloadAll: "Download all",
     filesShowList: (count: number) => `Show all ${count} files`,
@@ -468,7 +469,7 @@ export const en: TranslationDictionary = {
       confirmTableHeaderQty: "Qty",
       fileUploadTitle: "Upload files",
       fileUploadHint: (max) =>
-        `Add 1–${max} files. Each file becomes one line in the order.`,
+        `Add 1–${max} files. Each file becomes one line in the order; files with «Contour cut» and the same settings share one line.`,
       fileUploadDrop: "Drop files here or click to browse",
       bulkSelectAll: "Select all",
       bulkSetProduct: "Set product for selected",
@@ -576,8 +577,10 @@ export const en: TranslationDictionary = {
         summary: (shape, outline) => `Contour cut: ${shape}${outline ? " · black outline" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Cut: ${frames} ${frames === 1 ? "frame" : "frames"} × 0.37 m · ${contourMeters.toFixed(1)} m of cut · ${feeMdl} MDL`,
-        mergedLine: (rows, quantity, lineTotalMdl, rowShareMdl) =>
-          `One line with ${rows} files (same cut): ${quantity} pcs in total · ${lineTotalMdl} MDL for the line, ${rowShareMdl} MDL for this file`,
+        mergedHead: (rows, quantity, lineTotalMdl) =>
+          `One line: ${rows} files, ${quantity} pcs (same cut, one cut fee)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL for the line` : ""}`,
+        mergedShare: (copies, rowShareMdl) =>
+          `This file: ${copies} pcs${rowShareMdl != null ? ` · ${rowShareMdl} MDL of the line total` : ""}`,
         roundedShort: (radiusMm) => `rounded R${radiusMm} mm`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `For contour cut a sticker is at most ${maxWcm}×${maxHcm} cm (frame ${frameWcm}×${frameLcm} cm, 2 cm margins). Make it smaller or turn off «Contour cut».`,

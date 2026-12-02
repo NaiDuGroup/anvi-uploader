@@ -4,6 +4,7 @@ import { createContext, useContext } from "react";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import type { WorkshopBoardFile } from "@/lib/workshopBoard/types";
+import { lineFileCopiesSummary } from "@/lib/workshopBoard/fileCopiesSummary";
 
 export interface LightboxFile {
   id: string;
@@ -31,8 +32,20 @@ export function FileThumbnailStrip({ files }: { files: WorkshopBoardFile[] }) {
     else openFile({ id: f.id, name: f.fileName });
   };
   const stored = shown.filter((f) => !isExternalUrl(f.fileUrl));
+  // A run with several artworks (cut line): how many of each file to print.
+  const copies = lineFileCopiesSummary(files);
   return (
     <div className="space-y-1">
+      {copies && (
+        <p className="text-[11px] font-medium leading-snug text-gray-800" data-testid="board-file-copies">
+          {copies.map((f, i) => (
+            <span key={i} className="whitespace-nowrap">
+              {i > 0 ? " · " : ""}
+              <span className="inline-block max-w-[9rem] truncate align-bottom">{f.fileName}</span> ×{f.copies}
+            </span>
+          ))}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-1">
         {shown.map((f) => (
           <div key={f.id} title={f.fileName}>

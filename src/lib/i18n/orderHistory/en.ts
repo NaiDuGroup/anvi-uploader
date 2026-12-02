@@ -67,7 +67,15 @@ export const orderHistoryEn: OrderHistoryDictionary = {
     lineRemoved: (name, qty) => `− ${name}${qty ? `, ${qty}` : ""}`,
     lineQty: (name, from, to) => `${name}: ${from} → ${to}`,
     lineProduct: (from, to) => `${from} → ${to}`,
-    lineFiles: (name) => `${name}: new file`,
+    lineFiles: (name) => `${name}: files changed`,
+    lineFilesDetail: (name, d) =>
+      `${name}: ${[
+        d.added.length ? `${d.added.length > 1 ? "files added" : "file added"} ${d.added.join(", ")}` : null,
+        d.removed.length ? `${d.removed.length > 1 ? "files removed" : "file removed"} ${d.removed.join(", ")}` : null,
+        ...d.copies.map((c) => `${c.name} ${c.from} → ${c.to}`),
+      ]
+        .filter(Boolean)
+        .join(", ")}`,
     lineOptions: (name) => `${name}: other options`,
     price: (from, to) => `Price: ${from} → ${to}`,
     client: (from, to) => `Client: ${from} → ${to}`,

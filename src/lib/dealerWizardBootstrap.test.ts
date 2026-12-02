@@ -104,6 +104,25 @@ describe("dealer wizard bundle", () => {
     expect(pe.lfInkDealerMarkupMultiplier).toBe(1);
   });
 
+  it("passes the dealer cut sell rates (not the retail ones) so the preview prices the cut", () => {
+    const src = bundle();
+    src.printEconomics.lfContourCut = {
+      lfContourCutFrameLengthMm: 500,
+      lfContourCutRetailMinMdl: 50,
+      lfContourCutRetailPerFrameMdl: 20,
+      lfContourCutRetailPerMeterMdl: 1.5,
+      lfContourCutDealerMinMdl: 40,
+      lfContourCutDealerPerFrameMdl: 14,
+      lfContourCutDealerPerMeterMdl: 1.1,
+    };
+    expect(toDealerWizardBootstrap(src).printEconomics.lfContourCut).toEqual({
+      lfContourCutFrameLengthMm: 500,
+      lfContourCutDealerMinMdl: 40,
+      lfContourCutDealerPerFrameMdl: 14,
+      lfContourCutDealerPerMeterMdl: 1.1,
+    });
+  });
+
   it("keeps the dealer quotes of DTF, UV and sublimation lines", () => {
     const src = bundle();
     const d = toDealerWizardBootstrap(src);

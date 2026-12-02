@@ -223,8 +223,24 @@ describe("summary + status labels", () => {
       ro,
     );
     expect(s).toBe(
-      "+ Pix, 50 buc · − Cană · Cană albă → Cană neagră · Banner: fișier nou · Banner: alte opțiuni · Client: — → SRL Alfa · Telefon: 1 → 2 · notițe modificate",
+      "+ Pix, 50 buc · − Cană · Cană albă → Cană neagră · Banner: fișiere modificate · Banner: alte opțiuni · Client: — → SRL Alfa · Telefon: 1 → 2 · notițe modificate",
     );
+  });
+  it("file changes name the files (removal is not «new file»)", () => {
+    const s = summarizeOrderChanges(
+      [
+        { kind: "line_files", name: "Наклейки", type: "large_format_print", removed: ["B.png"] },
+        {
+          kind: "line_files",
+          name: "Наклейки",
+          type: "large_format_print",
+          added: ["D.png", "E.png"],
+          copies: [{ name: "A.png", from: 60, to: 70 }],
+        },
+      ],
+      ru,
+    );
+    expect(s).toBe("Наклейки: удалён файл B.png · Наклейки: добавлены файлы D.png, E.png, A.png 60 → 70 шт");
   });
   it("Russian board names: product type in ro, kept in ru; Latin names stay", () => {
     const changes = [

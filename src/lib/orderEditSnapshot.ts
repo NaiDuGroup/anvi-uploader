@@ -15,16 +15,15 @@ interface DbLineLike {
 
 export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnapshot {
   const summary = lineHistorySummary(line as unknown as RawOrderLine);
-  const filesKey = line.files
-    .map((f) => `${f.fileUrl}·${f.color}·${f.paperType ?? ""}`)
-    .sort()
-    .join("|");
+  const fileKey = (f: DbLineLike["files"][number]) => `${f.fileUrl}·${f.color}·${f.paperType ?? ""}`;
+  const filesKey = line.files.map(fileKey).sort().join("|");
   return {
     id: line.id,
     productType: line.productType,
     name: summary?.name ?? null,
     qty: summary?.qty ?? null,
     filesKey,
+    files: line.files.map((f) => ({ key: fileKey(f), name: f.fileName, copies: f.copies })),
     optionsKey: summary?.optionsKey ?? null,
   };
 }

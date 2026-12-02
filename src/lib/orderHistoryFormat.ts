@@ -141,7 +141,13 @@ export function summarizeOrderChanges(changes: readonly OrderEditChange[], t: T)
       case "line_product":
         return h.change.lineProduct(c.fromName ?? h.empty, lineName(c, t));
       case "line_files":
-        return h.change.lineFiles(lineName(c, t));
+        return c.added?.length || c.removed?.length || c.copies?.length
+          ? h.change.lineFilesDetail(lineName(c, t), {
+              added: c.added ?? [],
+              removed: c.removed ?? [],
+              copies: (c.copies ?? []).map((x) => ({ name: x.name, from: String(x.from), to: h.pcs(x.to) })),
+            })
+          : h.change.lineFiles(lineName(c, t));
       case "line_options":
         return h.change.lineOptions(lineName(c, t));
       case "price":

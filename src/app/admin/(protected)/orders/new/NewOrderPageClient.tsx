@@ -1696,6 +1696,31 @@ function lfSlotPricing(
   return { lf, w, h, q };
 }
 
+/**
+ * Dealer mode: the `/api/large-format-quote` request that prices this row (or a
+ * merged cut line on `quantity` pieces) — the server price, so the preview
+ * matches what is stored without the bundle carrying ink costs. Null when the
+ * row is incomplete, has a manual price or storefront extras (priced locally).
+ */
+function dealerLfQuoteRequest(a: SlotAssign, quantity?: number): Record<string, unknown> | null {
+  if (a.productType !== "large_format_print") return null;
+  if (a.linePriceStr.trim() !== "" || hasLfLineExtras(a.lfExtras)) return null;
+  const sel = parseSelectionValue(a.lfSelectionValue ?? (a.lfMaterialId ? `material:${a.lfMaterialId}` : null));
+  if (!sel.id || (sel.type !== "material" && sel.type !== "family")) return null;
+  const q = quantity ?? parseAdminCopiesInput(a.copiesStr);
+  const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
+  const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
+  if (q == null || q < 1 || !Number.isFinite(w) || w <= 0 || !Number.isFinite(h) || h <= 0) return null;
+  return {
+    ...(sel.type === "family" ? { materialFamilyKey: sel.id } : { largeFormatMaterialId: sel.id }),
+    printWidthCm: w,
+    printHeightCm: h,
+    quantity: q,
+    lfSizePresetId: a.lfSizePresetId ?? null,
+    ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
+  };
+}
+
 function lfComputedLineTotalMdl(
   a: SlotAssign,
   lfById: Map<string, AdminLargeFormatMaterialJson>,
@@ -4152,15 +4177,39 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   ]);
 
   /**
+   * Dealer mode: server prices of LF lines (`/api/large-format-quote`, request
+   * JSON → total; null = failed). The dealer bundle has the ink SELL rate only,
+   * and the server rounds ink cost to whole lei before the markup, so a local
+   * total can be 1 lei off; the preview shows the server's figure once loaded.
+   */
+  const [dealerLfQuotes, setDealerLfQuotes] = useState<Record<string, number | null>>({});
+  const dealerLfQuotesRef = useRef(dealerLfQuotes);
+  dealerLfQuotesRef.current = dealerLfQuotes;
+  /** Dealer mode: the server total of this row / merged cut line, when loaded. */
+  const dealerLfServerTotal = useCallback(
+    (a: SlotAssign, quantity?: number): number | undefined => {
+      if (!dealerMode) return undefined;
+      const req = dealerLfQuoteRequest(a, quantity);
+      if (!req) return undefined;
+      const v = dealerLfQuotes[JSON.stringify(req)];
+      return typeof v === "number" ? v : undefined;
+    },
+    [dealerMode, dealerLfQuotes],
+  );
+
+  /**
    * «Резка по контуру»: rows sent as ONE line (same cut settings) — priced once
    * on the total pieces (cut fee / minimum once), each row showing its share by
    * pieces (the shares add up to the line total the server stores).
    */
   const lfCutGroupData = useMemo((): Map<
     string,
-    { rowCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number }
+    { rowCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number; leader: boolean; rowCopies: number }
   > => {
-    const result = new Map<string, { rowCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number }>();
+    const result = new Map<
+      string,
+      { rowCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number; leader: boolean; rowCopies: number }
+    >();
     const groups = wizardLfCutMergeGroups(slots, assignBySlot);
     const done = new Set<string>();
     for (const ids of groups.values()) {
@@ -4169,23 +4218,78 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const lead = assignBySlot[ids[0]!];
       if (!lead) continue;
       const quantity = lfCutGroupQuantity(ids, assignBySlot);
-      const lineTotalMdl = lfComputedLineTotalMdl(
-        { ...lead, copiesStr: String(quantity) },
-        lfById,
-        lfMaterialItems,
-        lfPrintEconomicsPayload,
-        lfMinimumLineTotalMdlEffective,
-      );
-      const shares = allocateLineTotalByQuantity(
-        lineTotalMdl,
-        ids.map((id) => lfCutRowCopies(assignBySlot[id]?.copiesStr ?? "") ?? 0),
-      );
+      const lineTotalMdl =
+        dealerLfServerTotal(lead, quantity) ??
+        lfComputedLineTotalMdl(
+          { ...lead, copiesStr: String(quantity) },
+          lfById,
+          lfMaterialItems,
+          lfPrintEconomicsPayload,
+          lfMinimumLineTotalMdlEffective,
+        );
+      const copies = ids.map((id) => lfCutRowCopies(assignBySlot[id]?.copiesStr ?? "") ?? 0);
+      const shares = allocateLineTotalByQuantity(lineTotalMdl, copies);
       ids.forEach((id, k) =>
-        result.set(id, { rowCount: ids.length, quantity, lineTotalMdl, slotTotalPriceMdl: shares[k]! }),
+        result.set(id, {
+          rowCount: ids.length,
+          quantity,
+          lineTotalMdl,
+          slotTotalPriceMdl: shares[k]!,
+          leader: k === 0,
+          rowCopies: copies[k]!,
+        }),
       );
     }
     return result;
-  }, [slots, assignBySlot, lfById, lfMaterialItems, lfPrintEconomicsPayload, lfMinimumLineTotalMdlEffective]);
+  }, [slots, assignBySlot, lfById, lfMaterialItems, lfPrintEconomicsPayload, lfMinimumLineTotalMdlEffective, dealerLfServerTotal]);
+
+  /** Dealer mode: the quote requests of the LF lines priced alone (not a pooled family group). */
+  const dealerLfQuoteKeys = useMemo((): string[] => {
+    if (!dealerMode) return [];
+    const keys = new Set<string>();
+    const cutGroups = wizardLfCutMergeGroups(slots, assignBySlot);
+    for (const s of slots) {
+      const a = assignBySlot[s.id];
+      if (!a || a.productType !== "large_format_print") continue;
+      const group = cutGroups.get(s.id);
+      if (group && group[0] !== s.id) continue;
+      if (!group && (lfFamilyGroupData.get(s.id)?.groupSize ?? 1) > 1) continue;
+      const req = dealerLfQuoteRequest(a, group ? lfCutGroupQuantity(group, assignBySlot) : undefined);
+      if (req) keys.add(JSON.stringify(req));
+    }
+    return [...keys];
+  }, [dealerMode, slots, assignBySlot, lfFamilyGroupData]);
+
+  useEffect(() => {
+    const missing = dealerLfQuoteKeys.filter((k) => !(k in dealerLfQuotesRef.current));
+    if (missing.length === 0) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const key of missing) {
+          if (cancelled) return;
+          let total: number | null = null;
+          try {
+            const res = await fetch("/api/large-format-quote", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: key,
+            });
+            const json = (await res.json().catch(() => null)) as { ok?: boolean; totalSellPriceMdl?: unknown } | null;
+            if (res.ok && json?.ok && typeof json.totalSellPriceMdl === "number") total = json.totalSellPriceMdl;
+          } catch {
+            total = null;
+          }
+          if (cancelled) return;
+          setDealerLfQuotes((prev) => ({ ...prev, [key]: total }));
+        }
+      })();
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [dealerLfQuoteKeys]);
 
   const editPageBlocking =
     Boolean(editOrderId) && !editLoadError && editLoading;
@@ -4226,6 +4330,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const cutGroup = lfCutGroupData.get(slotId);
       if (cutGroup) return cutGroup.slotTotalPriceMdl;
       const groupData = lfFamilyGroupData.get(slotId);
+      // Dealer: the server's price of a line priced alone, once loaded.
+      if ((groupData?.groupSize ?? 1) <= 1) {
+        const serverTotal = dealerLfServerTotal(a);
+        if (serverTotal !== undefined) return serverTotal;
+      }
       if (
         groupData &&
         a.productType === "large_format_print" &&
@@ -4263,6 +4372,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       lfMinimumLineTotalMdlEffective,
       lfFamilyGroupData,
       lfCutGroupData,
+      dealerLfServerTotal,
       bcPaperById,
       bcMinimumLineTotalMdlEffective,
       giftSetTotals,
@@ -6332,6 +6442,31 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   ];
 
   function lineSummaries(): ConfirmLine[] {
+    const rows = lineSummaryRows();
+    // «Резка по контуру»: rows of one merged line together, under one header.
+    const cutGroups = wizardLfCutMergeGroups(slots, assignBySlot);
+    if (cutGroups.size === 0) return rows;
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    const out: ConfirmLine[] = [];
+    const done = new Set<string>();
+    for (const r of rows) {
+      if (done.has(r.id)) continue;
+      const ids = cutGroups.get(r.id);
+      if (!ids) {
+        out.push(r);
+        continue;
+      }
+      const label = t.admin.newOrderPage.lfContourCut.mergedHead(ids.length, lfCutGroupQuantity(ids, assignBySlot), null);
+      ids.forEach((id, k) => {
+        const m = byId.get(id);
+        done.add(id);
+        if (m) out.push({ ...m, cutGroup: { first: k === 0, label } });
+      });
+    }
+    return out;
+  }
+
+  function lineSummaryRows(): ConfirmLine[] {
     const seenSetGroups = new Set<string>();
     return slots.flatMap((s): ConfirmLine[] => {
       const a = assignBySlot[s.id];
@@ -6907,8 +7042,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                             : "";
                         }
                         if (a.productType === "large_format_print") {
+                          const dealerServerLf =
+                            !cutGroupSlot && (familyGroupSlot?.groupSize ?? 1) <= 1
+                              ? dealerLfServerTotal(a)
+                              : undefined;
                           const autoLf = cutGroupSlot
                             ? cutGroupSlot.slotTotalPriceMdl
+                            : dealerServerLf !== undefined
+                            ? dealerServerLf
                             : familyGroupSlot
                             ? familyGroupSlot.slotTotalPriceMdl
                             : lfComputedLineTotalMdl(
@@ -7756,11 +7897,33 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                       : t.admin.newOrderPage.lfPackDoesNotFit}
                                                 </p>
                                               ) : null}
+                                              {cutGroupSlot ? (
+                                                // «Резка по контуру» merged line: the line once (on its
+                                                // first row, with the breakdown below), each row its share.
+                                                <div data-testid="lf-contour-cut-merged">
+                                                  {cutGroupSlot.leader ? (
+                                                    <p className="mt-1 text-[11px] font-semibold text-gray-900" data-testid="lf-contour-cut-merged-head">
+                                                      {t.admin.newOrderPage.lfContourCut.mergedHead(
+                                                        cutGroupSlot.rowCount,
+                                                        cutGroupSlot.quantity,
+                                                        cutGroupSlot.lineTotalMdl > 0 ? cutGroupSlot.lineTotalMdl : null,
+                                                      )}
+                                                    </p>
+                                                  ) : null}
+                                                  <p className="text-[11px] text-gray-700" data-testid="lf-contour-cut-merged-share">
+                                                    {t.admin.newOrderPage.lfContourCut.mergedShare(
+                                                      cutGroupSlot.rowCopies,
+                                                      cutGroupSlot.lineTotalMdl > 0 ? cutGroupSlot.slotTotalPriceMdl : null,
+                                                    )}
+                                                  </p>
+                                                </div>
+                                              ) : null}
                                               {dimsOk &&
                                               fitsCross &&
                                               qCop !== null &&
                                               lfResult &&
-                                              lfResult.ok ? (
+                                              lfResult.ok &&
+                                              !(cutGroupSlot && !cutGroupSlot.leader) ? (
                                                 <>
                                                   {lfResult.sheet ? (
                                                     <p className="mt-1 text-[11px] font-medium text-gray-800">
@@ -7786,19 +7949,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                         lfResult.contourCut.frames,
                                                         lfResult.contourCut.contourMeters,
                                                         lfResult.contourCut.feeMdl,
-                                                      )}
-                                                    </p>
-                                                  ) : null}
-                                                  {cutGroupSlot ? (
-                                                    <p
-                                                      className="text-[11px] text-gray-700"
-                                                      data-testid="lf-contour-cut-merged"
-                                                    >
-                                                      {t.admin.newOrderPage.lfContourCut.mergedLine(
-                                                        cutGroupSlot.rowCount,
-                                                        cutGroupSlot.quantity,
-                                                        cutGroupSlot.lineTotalMdl,
-                                                        cutGroupSlot.slotTotalPriceMdl,
                                                       )}
                                                     </p>
                                                   ) : null}
@@ -8809,6 +8959,8 @@ interface ConfirmLine {
   product: string;
   copies: string;
   set?: ConfirmSetInfo;
+  /** «Резка по контуру» merged line: rows listed together under one header. */
+  cutGroup?: { first: boolean; label: string };
 }
 
 function MultiConfirmStep({
@@ -8864,6 +9016,13 @@ function MultiConfirmStep({
           <tbody>
             {lines.map((row) => (
               <Fragment key={row.id}>
+                {row.cutGroup?.first ? (
+                  <tr className="border-b border-sky-100 bg-sky-50/70" data-testid="confirm-cut-group-header">
+                    <td colSpan={3} className="border-l-4 border-l-sky-400 px-3 py-1.5 text-xs font-semibold text-sky-900">
+                      {row.cutGroup.label}
+                    </td>
+                  </tr>
+                ) : null}
                 {row.set?.first ? (
                   // «Набор»: one header row per set, its items (and box) in one tinted group under it.
                   <tr className="border-b border-fuchsia-100 bg-fuchsia-50/70" data-testid="confirm-set-header">
@@ -8873,7 +9032,7 @@ function MultiConfirmStep({
                   </tr>
                 ) : null}
                 <tr className={cn("border-b border-gray-100", row.set && "bg-fuchsia-50/30")} data-testid={row.set?.box ? "confirm-set-box" : undefined}>
-                  <td className={cn("max-w-xs truncate px-3 py-2", row.set && "border-l-4 border-l-fuchsia-300 pl-4", row.set?.box && "text-gray-500")}>
+                  <td className={cn("max-w-xs truncate px-3 py-2", row.set && "border-l-4 border-l-fuchsia-300 pl-4", row.cutGroup && "border-l-4 border-l-sky-300 pl-4", row.set?.box && "text-gray-500")}>
                     {row.name}
                   </td>
                   <td className="px-3 py-2">

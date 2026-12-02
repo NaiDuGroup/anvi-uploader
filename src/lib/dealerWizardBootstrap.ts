@@ -78,6 +78,18 @@ export function toDealerWizardBootstrap(data: WizardBootstrapData): WizardBootst
       lfMinimumLineTotalMdl: pe.lfMinimumLineTotalMdl,
       bcMinimumLineTotalMdl: pe.bcMinimumLineTotalMdl,
       purchaseCostsIncludeVat: pe.purchaseCostsIncludeVat,
+      // «Резка по контуру»: frame length + the DEALER cut sell rates (fees, not costs),
+      // so the preview prices the cut like the server; retail rates are not sent.
+      ...(pe.lfContourCut
+        ? {
+            lfContourCut: {
+              lfContourCutFrameLengthMm: pe.lfContourCut.lfContourCutFrameLengthMm,
+              lfContourCutDealerMinMdl: pe.lfContourCut.lfContourCutDealerMinMdl,
+              lfContourCutDealerPerFrameMdl: pe.lfContourCut.lfContourCutDealerPerFrameMdl,
+              lfContourCutDealerPerMeterMdl: pe.lfContourCut.lfContourCutDealerPerMeterMdl,
+            },
+          }
+        : {}),
     },
     stickerSheetSettings: data.stickerSheetSettings,
     postcardSettings: data.postcardSettings,
