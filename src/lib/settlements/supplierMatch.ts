@@ -57,8 +57,10 @@ export interface SmInvoice {
   number: string;
   total: number;
   issueDate: Date | null;
-  /** B/f receipt not absorbed by a card payment: paid on the spot. */
+  /** B/f receipt not absorbed by a card payment, or a cash mark: paid on the spot. */
   paidOnSpot: boolean;
+  /** Marked «Оплачено наличными» (implies `paidOnSpot`). */
+  paidInCash?: boolean;
 }
 
 export interface SmAllocation {
@@ -406,20 +408,22 @@ export function suggestSupplierMatches(input: {
   return out;
 }
 
-export type InvoicePaymentStatus = "paid" | "partial" | "unpaid" | "receipt" | "credit";
+export type InvoicePaymentStatus = "paid" | "partial" | "unpaid" | "receipt" | "cash" | "credit";
 
 /**
- * Per-invoice status from confirmed links + credit-note offset (B/f on the
- * spot wins). A negative invoice is a credit note: neutral «Сторно».
+ * Per-invoice status from confirmed links + credit-note offset (cash mark /
+ * B/f on the spot wins). A negative invoice is a credit note: neutral «Сторно».
  */
 export function invoicePaymentStatus(
   total: number,
   confirmedPaid: number,
   paidOnSpot: boolean,
   creditOffset = 0,
+  paidInCash = false,
 ): InvoicePaymentStatus {
   const t = cents(total);
   if (t < 0) return "credit";
+  if (paidInCash) return "cash";
   if (paidOnSpot) return "receipt";
   const p = cents(confirmedPaid) + cents(creditOffset);
   if (t === 0 || p >= t) return "paid";

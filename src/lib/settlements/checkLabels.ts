@@ -124,6 +124,9 @@ interface DetailsDict {
   /** Prefix of a payment order number (п/п). */
   pp: string;
   asOf: (date: string) => string;
+  /** «Оплачено наличными»: till / owner / unknown. */
+  cashSources: Record<string, string>;
+  cashPaidOn: (date: string) => string;
   startedBy: (name: string) => string;
   supplierRun: (processed: unknown, confirmed: unknown, suggested: unknown, remaining: unknown) => string;
   paymentsRun: (scanned: unknown, applied: unknown, created: unknown) => string;
@@ -146,6 +149,12 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       parts.push(d.reset ? w.cardReset : d.idno ? `→ IDNO ${d.idno}` : w.notSupplier);
     }
     if (action === "opening_balance_set" && str(d.asOfDate)) parts.push(w.asOf(String(d.asOfDate)));
+    if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
+      const src = str(d.source);
+      if (src) parts.push(w.cashSources[src] ?? src);
+      const paidAt = str(d.paidAt);
+      if (paidAt) parts.push(w.cashPaidOn(paidAt.slice(0, 10)));
+    }
     if (typeof d.confidence === "number") parts.push(`${d.confidence}%`);
     const reason = str(d.reason);
     if (reason) parts.push(reason);
@@ -284,6 +293,7 @@ const RU: SettlementExtraLabels = {
       partial: "Частично",
       unpaid: "Не оплачена",
       receipt: "Оплачена на месте (B/f)",
+      cash: "Наличными",
       credit: "Сторно",
     },
     staleTitle: "Связь устарела",
@@ -355,6 +365,8 @@ const RU: SettlementExtraLabels = {
       opening_balance_removed: "Удалил начальное сальдо",
       check_dismissed: "Проверено",
       check_restored: "Вернул подсказку",
+      cash_paid_marked: "Оплачено наличными",
+      cash_paid_unmarked: "Снял «наличными»",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -373,6 +385,8 @@ const RU: SettlementExtraLabels = {
       notSupplier: "не поставщик",
       pp: "п/п",
       asOf: (d) => `на ${d}`,
+      cashSources: { till: "из кассы", owner: "лично владелец", unknown: "источник не известен" },
+      cashPaidOn: (d) => `оплачено ${d}`,
       startedBy: (name) => `запустил ${name}`,
       supplierRun: (p, c, s, r) =>
         `поставщиков: ${p}, подтверждено: ${c}, подсказок: ${s}${Number(r) > 0 ? `, осталось: ${r}` : ""}`,
@@ -499,6 +513,7 @@ const RO: SettlementExtraLabels = {
       partial: "Parțial",
       unpaid: "Neachitată",
       receipt: "Achitată pe loc (B/f)",
+      cash: "În numerar",
       credit: "Stornare",
     },
     staleTitle: "Legătură învechită",
@@ -570,6 +585,8 @@ const RO: SettlementExtraLabels = {
       opening_balance_removed: "A șters soldul inițial",
       check_dismissed: "Verificat",
       check_restored: "A restabilit indiciul",
+      cash_paid_marked: "Achitat în numerar",
+      cash_paid_unmarked: "A anulat «în numerar»",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -588,6 +605,8 @@ const RO: SettlementExtraLabels = {
       notSupplier: "nu e furnizor",
       pp: "OP",
       asOf: (d) => `la ${d}`,
+      cashSources: { till: "din casă", owner: "personal proprietarul", unknown: "sursă necunoscută" },
+      cashPaidOn: (d) => `achitat ${d}`,
       startedBy: (name) => `pornit de ${name}`,
       supplierRun: (p, c, s, r) =>
         `furnizori: ${p}, confirmate: ${c}, sugestii: ${s}${Number(r) > 0 ? `, rămase: ${r}` : ""}`,
@@ -714,6 +733,7 @@ const EN: SettlementExtraLabels = {
       partial: "Partly",
       unpaid: "Unpaid",
       receipt: "Paid on the spot (B/f)",
+      cash: "In cash",
       credit: "Credit note",
     },
     staleTitle: "Stale link",
@@ -785,6 +805,8 @@ const EN: SettlementExtraLabels = {
       opening_balance_removed: "Deleted opening balance",
       check_dismissed: "Checked",
       check_restored: "Restored a hint",
+      cash_paid_marked: "Paid in cash",
+      cash_paid_unmarked: "Removed «in cash»",
     },
     colAt: "When",
     colUser: "Who",
@@ -803,6 +825,8 @@ const EN: SettlementExtraLabels = {
       notSupplier: "not a supplier",
       pp: "PO",
       asOf: (d) => `as of ${d}`,
+      cashSources: { till: "from the till", owner: "owner personally", unknown: "source unknown" },
+      cashPaidOn: (d) => `paid ${d}`,
       startedBy: (name) => `started by ${name}`,
       supplierRun: (p, c, s, r) =>
         `suppliers: ${p}, confirmed: ${c}, suggestions: ${s}${Number(r) > 0 ? `, left: ${r}` : ""}`,

@@ -3,26 +3,33 @@
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { Check, ChevronDown, CreditCard, Landmark, Link2, Loader2, RotateCcw, Sparkles, X as XIcon } from "lucide-react";
+import { Banknote, Check, ChevronDown, CreditCard, Landmark, Link2, Loader2, RotateCcw, Sparkles, X as XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { fetcher } from "@/lib/swr/fetcher";
 import { formatShortDate } from "@/lib/reconciliation/labels";
+import { dayKeyOf } from "@/lib/shop/report/period";
+import { asCashSource } from "@/lib/settlements/cashPaid";
+import { getCashPaidLabels } from "@/lib/settlements/cashPaidLabels";
+import { useLanguageStore } from "@/stores/useLanguageStore";
 import type { SettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import type { InvoicePaymentStatus } from "@/lib/settlements/supplierMatch";
 import type {
+  SupplierInvoiceDto,
   SupplierLinkDto,
   SupplierMatchCardResponse,
   SupplierPaymentDto,
 } from "@/lib/settlements/supplierMatchLoad";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
+import { CASH_BADGE, CashPaidDialog } from "./SettlementsCashPaid";
 
 const STATUS_PILL: Record<InvoicePaymentStatus, string> = {
   paid: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   partial: "bg-amber-50 text-amber-800 ring-amber-200",
   unpaid: "bg-rose-50 text-rose-800 ring-rose-200",
   receipt: "bg-sky-50 text-sky-800 ring-sky-200",
+  cash: "bg-teal-50 text-teal-800 ring-teal-200",
   credit: "bg-gray-100 text-gray-700 ring-gray-200",
 };
 
@@ -56,6 +63,11 @@ function confidenceTone(n: number): string {
   return "bg-gray-100 text-gray-700 ring-gray-200";
 }
 
+/** Can be marked «Оплачено наличными» here: unpaid, no links, no credit-note offset. */
+export function isCashMarkable(i: Pick<SupplierInvoiceDto, "status" | "paid" | "total" | "creditOffset">): boolean {
+  return i.status === "unpaid" && i.paid <= 0 && i.creditOffset <= 0 && i.total > 0;
+}
+
 async function post(url: string, body: unknown, method = "POST"): Promise<{ done?: number; skipped?: number; suggested?: number; confirmed?: number }> {
   const res = await fetch(url, {
     method,
@@ -71,13 +83,18 @@ export default function SupplierMatchPanel({
   X,
   money,
   onChanged,
+  readOnly = false,
 }: {
   idno: string;
   X: SettlementExtraLabels;
   money: (n: number) => string;
   onChanged?: () => void;
+  /** Accountant: sees the statuses, no actions. */
+  readOnly?: boolean;
 }) {
   const M = X.match;
+  const locale = useLanguageStore((s) => s.locale);
+  const C = getCashPaidLabels(locale);
   const url = `/api/admin/settlements/supplier-match?idno=${encodeURIComponent(idno)}`;
   const { data, isLoading, mutate } = useSWR<SupplierMatchCardResponse>(url, fetcher, {
     revalidateOnFocus: false,
@@ -88,6 +105,10 @@ export default function SupplierMatchPanel({
   const [showAllInvoices, setShowAllInvoices] = useState(false);
   const [showAllPayments, setShowAllPayments] = useState(false);
   const [showRejected, setShowRejected] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [cashOpen, setCashOpen] = useState(false);
+  const [untilDay, setUntilDay] = useState("");
+  const [undoCash, setUndoCash] = useState<SupplierInvoiceDto | null>(null);
 
   async function run(
     key: string,
@@ -123,6 +144,75 @@ export default function SupplierMatchPanel({
     () => (data?.suggestions ?? []).filter((s) => s.confidence >= 80).map((s) => s.allocationId),
     [data],
   );
+
+  const markable = useMemo(() => (data?.invoices ?? []).filter(isCashMarkable), [data]);
+  // Drop picks that are no longer markable (marked / linked meanwhile).
+  const pickedList = markable.filter((i) => picked.has(i.id));
+  const pickedSum = Math.round(pickedList.reduce((s, i) => s + i.total, 0) * 100) / 100;
+
+  async function saveCash(v: { source: string; paidAt: string | null; note: string | null }) {
+    const ids = pickedList.map((i) => i.id);
+    setBusy("cash");
+    try {
+      const res = await fetch("/api/admin/settlements/cash-paid", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids, source: v.source, paidAt: v.paidAt, note: v.note }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const r = (await res.json()) as { done: number; skipped: number; sum: number };
+      await mutate();
+      setCashOpen(false);
+      setPicked(new Set());
+      onChanged?.();
+      toast.success(C.done(r.done, money(r.sum)));
+      if (r.skipped > 0) toast.message(C.skipped(r.skipped));
+    } catch {
+      toast.error(C.error);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeCash(inv: SupplierInvoiceDto) {
+    setBusy("uncash");
+    try {
+      const res = await fetch("/api/admin/settlements/cash-paid", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: [inv.id] }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      await mutate();
+      setUndoCash(null);
+      onChanged?.();
+      toast.success(C.undone);
+    } catch {
+      toast.error(C.error);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function pickUntil() {
+    if (!untilDay) return;
+    const ids = markable.filter((i) => i.issueDate && dayKeyOf(new Date(i.issueDate)) <= untilDay).map((i) => i.id);
+    if (ids.length === 0) {
+      toast.message(C.untilNone);
+      return;
+    }
+    setPicked(new Set(ids));
+    setCashOpen(true);
+  }
+
+  function togglePick(id: string) {
+    setPicked((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   if (isLoading && !data) {
     return (
@@ -344,19 +434,99 @@ export default function SupplierMatchPanel({
           <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-gray-500">
             {M.invoices} · {data.invoices.length}
           </div>
+          {!readOnly && markable.length > 0 ? (
+            <div className="mb-2 space-y-2 rounded-lg border border-teal-200 bg-teal-50/40 p-2 text-xs">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-none">
+                  <span className="text-[11px] text-gray-500">{C.untilLabel}</span>
+                  <Input
+                    type="date"
+                    value={untilDay}
+                    onChange={(e) => setUntilDay(e.target.value)}
+                    className="h-10 w-full text-xs sm:w-[10rem] md:h-8"
+                    aria-label={C.untilLabel}
+                  />
+                </label>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-10 gap-1 text-xs md:h-8"
+                  disabled={!untilDay || busy !== null}
+                  onClick={pickUntil}
+                >
+                  <Banknote className="h-3.5 w-3.5" />
+                  {C.untilButton}
+                </Button>
+                <button
+                  type="button"
+                  className="min-h-10 text-[11px] text-teal-800 underline md:min-h-0"
+                  onClick={() => setPicked(pickedList.length === markable.length ? new Set() : new Set(markable.map((i) => i.id)))}
+                >
+                  {pickedList.length === markable.length ? C.clearSelection : C.selectAll}
+                </button>
+              </div>
+              {pickedList.length > 0 ? (
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="font-medium tabular-nums text-gray-800">{C.selected(pickedList.length, money(pickedSum))}</span>
+                  <Button
+                    size="sm"
+                    className="h-10 w-full gap-1.5 text-xs sm:w-auto md:h-8"
+                    disabled={busy !== null}
+                    onClick={() => setCashOpen(true)}
+                  >
+                    <Banknote className="h-3.5 w-3.5" />
+                    {C.markButton}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {data.invoices.length === 0 ? (
             <p className="text-xs text-gray-500">{M.noInvoices}</p>
           ) : (
             <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200">
               {invoices.map((inv) => {
                 const confirmed = inv.links.filter((l) => l.status === "confirmed");
+                const canPick = !readOnly && isCashMarkable(inv);
                 return (
-                  <li key={inv.id} className="px-2.5 py-2 text-xs">
+                  <li key={inv.id} className={cn("px-2.5 py-2 text-xs", canPick && picked.has(inv.id) && "bg-teal-50/50")}>
                     <div className="flex flex-wrap items-center justify-between gap-1.5">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        {canPick ? (
+                          <label className="-my-2 -ml-1 flex h-10 w-8 shrink-0 cursor-pointer items-center justify-center md:my-0 md:h-auto md:w-auto">
+                            <input
+                              type="checkbox"
+                              className="h-4 w-4 accent-teal-600"
+                              checked={picked.has(inv.id)}
+                              onChange={() => togglePick(inv.id)}
+                              aria-label={`${C.markButton} ${inv.document}`}
+                            />
+                          </label>
+                        ) : null}
                         <span className="font-medium text-gray-900">{inv.document}</span>
                         <span className="text-gray-500">{formatShortDate(inv.issueDate)}</span>
-                        <PaymentStatusPill status={inv.status} labels={M.status} />
+                        {inv.status === "cash" ? (
+                          <span
+                            className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1", CASH_BADGE)}
+                            title={C.badgeTitle(formatShortDate(inv.cashPaidAt), inv.cashNote)}
+                          >
+                            <Banknote className="h-3 w-3" aria-hidden />
+                            {C.badge(C.sourceShort[asCashSource(inv.cashSource)])}
+                          </span>
+                        ) : (
+                          <PaymentStatusPill status={inv.status} labels={M.status} />
+                        )}
+                        {inv.status === "cash" && !readOnly ? (
+                          <button
+                            type="button"
+                            className="inline-flex h-10 items-center gap-0.5 rounded px-1.5 text-[11px] text-gray-500 underline hover:text-rose-700 md:h-auto"
+                            onClick={() => setUndoCash(inv)}
+                            disabled={busy !== null}
+                          >
+                            <RotateCcw className="h-3 w-3" aria-hidden />
+                            {C.undo}
+                          </button>
+                        ) : null}
                       </div>
                       <span className="tabular-nums text-gray-700">
                         {inv.status === "partial" ? M.paidOf(money(inv.paid), money(inv.total)) : money(inv.total)}
@@ -364,6 +534,9 @@ export default function SupplierMatchPanel({
                     </div>
                     {inv.status === "receipt" && inv.receiptRef ? (
                       <div className="mt-0.5 text-gray-400">{inv.receiptRef}</div>
+                    ) : null}
+                    {inv.status === "cash" && inv.cashNote ? (
+                      <div className="mt-0.5 break-words text-gray-400">{inv.cashNote}</div>
                     ) : null}
                     {inv.creditOffset > 0 ? (
                       <div className="mt-0.5 text-gray-500">{M.creditOffset(money(inv.creditOffset))}</div>
@@ -486,6 +659,29 @@ export default function SupplierMatchPanel({
           ) : null}
         </div>
       </div>
+
+      <CashPaidDialog
+        open={cashOpen}
+        count={pickedList.length}
+        sum={money(pickedSum)}
+        C={C}
+        busy={busy === "cash"}
+        onSave={(v) => void saveCash(v)}
+        onClose={() => setCashOpen(false)}
+      />
+
+      <AdminConfirmDialog
+        open={undoCash !== null}
+        title={C.undoTitle}
+        description={undoCash ? `${undoCash.document} · ${money(undoCash.total)} — ${C.undoConfirm}` : ""}
+        confirmLabel={C.undo}
+        cancelLabel={C.cancel}
+        busy={busy === "uncash"}
+        onConfirm={() => {
+          if (undoCash) void removeCash(undoCash);
+        }}
+        onClose={() => setUndoCash(null)}
+      />
 
       <AdminConfirmDialog
         open={undoLink !== null}

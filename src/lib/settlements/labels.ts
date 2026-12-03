@@ -77,6 +77,9 @@ export interface SettlementLabels {
   age: AgeLabels;
   paidByCard: (money: string) => string;
   paidByReceipt: (money: string) => string;
+  paidByCash: (money: string) => string;
+  /** cash_out ledger note: «наличными (касса) · note». */
+  cashOutText: (source: string | null, note: string | null) => string;
   receiptOutText: (ref: string | null, method: string | null) => string;
   cardSourceShort: Record<"alias" | "name" | "amount", string>;
   card: {
@@ -275,6 +278,7 @@ const RU: SettlementLabels = {
     payment_out: "Наш платёж",
     card_payment_out: "Оплата картой",
     receipt_out: "Оплачено на месте",
+    cash_out: "Оплачено наличными",
   },
   colDate: "Дата",
   colDocument: "Документ",
@@ -311,6 +315,11 @@ const RU: SettlementLabels = {
   },
   paidByCard: (m) => `в т.ч. картой ${m}`,
   paidByReceipt: (m) => `в т.ч. на месте (B/f) ${m}`,
+  paidByCash: (m) => `в т.ч. наличными ${m}`,
+  cashOutText: (source, note) =>
+    [`наличными (${source === "till" ? "из кассы" : source === "owner" ? "лично владелец" : "источник не известен"})`, typeof note === "string" ? note.trim() : null]
+      .filter(Boolean)
+      .join(" · "),
   receiptOutText: (ref, method) =>
     `оплачено на месте: ${ref?.trim() || "B/f"}${method === "card" ? " (карта)" : method === "cash" ? " (наличные)" : ""}`,
   cardSourceShort: { alias: "вручную", name: "по названию", amount: "по сумме" },
@@ -488,6 +497,7 @@ const RO: SettlementLabels = {
     payment_out: "Plata noastră",
     card_payment_out: "Plată cu cardul",
     receipt_out: "Achitat pe loc",
+    cash_out: "Achitat în numerar",
   },
   colDate: "Data",
   colDocument: "Document",
@@ -524,6 +534,11 @@ const RO: SettlementLabels = {
   },
   paidByCard: (m) => `inclusiv cu cardul ${m}`,
   paidByReceipt: (m) => `inclusiv pe loc (B/f) ${m}`,
+  paidByCash: (m) => `inclusiv în numerar ${m}`,
+  cashOutText: (source, note) =>
+    [`în numerar (${source === "till" ? "din casă" : source === "owner" ? "personal proprietarul" : "sursă necunoscută"})`, typeof note === "string" ? note.trim() : null]
+      .filter(Boolean)
+      .join(" · "),
   receiptOutText: (ref, method) =>
     `achitat pe loc: ${ref?.trim() || "B/f"}${method === "card" ? " (card)" : method === "cash" ? " (numerar)" : ""}`,
   cardSourceShort: { alias: "manual", name: "după denumire", amount: "după sumă" },
@@ -701,6 +716,7 @@ const EN: SettlementLabels = {
     payment_out: "Our payment",
     card_payment_out: "Card payment",
     receipt_out: "Paid on the spot",
+    cash_out: "Paid in cash",
   },
   colDate: "Date",
   colDocument: "Document",
@@ -737,6 +753,11 @@ const EN: SettlementLabels = {
   },
   paidByCard: (m) => `incl. by card ${m}`,
   paidByReceipt: (m) => `incl. on the spot (B/f) ${m}`,
+  paidByCash: (m) => `incl. in cash ${m}`,
+  cashOutText: (source, note) =>
+    [`in cash (${source === "till" ? "from the till" : source === "owner" ? "owner personally" : "source unknown"})`, typeof note === "string" ? note.trim() : null]
+      .filter(Boolean)
+      .join(" · "),
   receiptOutText: (ref, method) =>
     `paid on the spot: ${ref?.trim() || "B/f"}${method === "card" ? " (card)" : method === "cash" ? " (cash)" : ""}`,
   cardSourceShort: { alias: "manual", name: "by name", amount: "by amount" },

@@ -106,6 +106,8 @@ const RU: SimpleLabels = {
           return `Нам выставили ${amt(p.amount)}`;
         case "we_paid":
           return `Мы заплатили ${amt(p.amount)}`;
+        case "we_paid_cash":
+          return `наличными ${amt(p.amount)}`;
       }
     },
     result: {
@@ -256,6 +258,8 @@ const RO: SimpleLabels = {
           return `Ne-au facturat ${amt(p.amount)}`;
         case "we_paid":
           return `Am plătit ${amt(p.amount)}`;
+        case "we_paid_cash":
+          return `în numerar ${amt(p.amount)}`;
       }
     },
     result: {
@@ -406,6 +410,8 @@ const EN: SimpleLabels = {
           return `They invoiced us ${amt(p.amount)}`;
         case "we_paid":
           return `We paid ${amt(p.amount)}`;
+        case "we_paid_cash":
+          return `in cash ${amt(p.amount)}`;
       }
     },
     result: {

@@ -15,6 +15,7 @@ import { dayKeyOf } from "@/lib/shop/report/period";
 import { actFileName } from "@/lib/settlements/http";
 import { getSettlementLabels, type PeriodPreset, type SettlementLabels } from "@/lib/settlements/labels";
 import type { OpeningBalanceDto, SettlementLedgerResponse } from "@/lib/settlements/types";
+import { isAccountant } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import SupplierMatchPanel from "./SupplierMatchPanel";
@@ -331,6 +332,7 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
                   sub={[
                     t.paidByCard ? L.paidByCard(money(t.paidByCard)) : null,
                     t.paidByReceipt ? L.paidByReceipt(money(t.paidByReceipt)) : null,
+                    t.paidByCash ? L.paidByCash(money(t.paidByCash)) : null,
                   ]}
                 />
               </div>
@@ -340,7 +342,17 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
 
           <LedgerTable data={data} L={L} S={S} money={money} hasPeriod={hasPeriod} />
 
-          <SupplierMatchPanel idno={idno} X={X} money={money} onChanged={() => setJournalKey((k) => k + 1)} />
+          <SupplierMatchPanel
+            idno={idno}
+            X={X}
+            money={money}
+            readOnly={isAccountant(role)}
+            onChanged={() => {
+              setJournalKey((k) => k + 1);
+              // Cash marks change the ledger and the totals too.
+              void mutate();
+            }}
+          />
 
           <SettlementsJournal X={X} money={money} idno={idno} refreshKey={journalKey} />
         </>

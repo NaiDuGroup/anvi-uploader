@@ -1,3 +1,5 @@
+import type { CashPaidSummary } from "./cashPaid";
+
 /**
  * «Взаиморасчёты» DTOs shared by the API and the admin screen (no Prisma).
  * Amounts are MDL numbers rounded to cents. Sign convention everywhere:
@@ -77,12 +79,14 @@ export interface SettlementRow {
   receivedFromThem: number;
   /** Their (supplier) invoices to us. */
   purchasesInvoiced: number;
-  /** Our transfers to them (TD=1, refunds excluded) + card purchases + B/f receipts. */
+  /** Our transfers to them (TD=1, refunds excluded) + card purchases + B/f receipts + cash marks. */
   paidToThem: number;
   /** Part of paidToThem paid by company card (attributed card purchases). */
   paidByCard: number;
   /** Part of paidToThem: their invoices paid on the spot by fiscal receipt (B/f). */
   paidByReceipt: number;
+  /** Part of paidToThem: their invoices marked «Оплачено наличными» (till / owner). */
+  paidByCash: number;
   /** salesInvoiced − receivedFromThem; > 0 they owe, < 0 they overpaid. */
   salesNet: number;
   /** purchasesInvoiced − paidToThem; > 0 we owe, < 0 we overpaid. */
@@ -136,6 +140,8 @@ export interface SettlementSummary {
   theyOweAging: AgingBucket[];
   /** «Мы должны» by debt age. */
   weOweAging: AgingBucket[];
+  /** Supplier invoices marked «Оплачено наличными» (live, not B/f), all parties. */
+  cashPaid: CashPaidSummary;
 }
 
 export type CardMerchantSource = "alias" | "ignored" | "name" | "amount" | "mixed" | null;
@@ -246,7 +252,9 @@ export type LedgerEntryKind =
   /** Company-card purchase attributed to this supplier. */
   | "card_payment_out"
   /** Their invoice paid on the spot by fiscal receipt (B/f). */
-  | "receipt_out";
+  | "receipt_out"
+  /** Their invoice marked «Оплачено наличными» (till / owner's pocket). */
+  | "cash_out";
 
 export interface LedgerEntry {
   kind: LedgerEntryKind;
@@ -261,6 +269,8 @@ export interface LedgerEntry {
   payerName?: string | null;
   /** receipt_out: "card" | "cash" | null. */
   receiptMethod?: string | null;
+  /** cash_out: "till" | "owner" | "unknown". */
+  cashSource?: string | null;
   /** card_payment_out: how it was attributed. */
   cardSource?: "alias" | "name" | "amount" | null;
 }
@@ -291,10 +301,11 @@ export interface SettlementPeriodTotals {
   received: number;
   /** Their invoices to us. */
   purchasesInvoiced: number;
-  /** Our payments to them: bank + card + B/f. */
+  /** Our payments to them: bank + card + B/f + cash marks. */
   paid: number;
   paidByCard: number;
   paidByReceipt: number;
+  paidByCash: number;
 }
 
 export interface SettlementLedgerResponse {

@@ -22,6 +22,9 @@ import {
 import { whoSentence, type SimpleLabels } from "@/lib/settlements/simpleLabels";
 import type { AgingBucket, SettlementRow, SettlementSummary } from "@/lib/settlements/types";
 import { cn } from "@/lib/utils";
+import { useLanguageStore } from "@/stores/useLanguageStore";
+import { getCashPaidLabels } from "@/lib/settlements/cashPaidLabels";
+import { CashPaidSummaryLine } from "./SettlementsCashPaid";
 
 const STEP = 20;
 
@@ -126,6 +129,8 @@ export default function SettlementsWho({
   const debounced = useDebounce(query, 200);
   const totals = useMemo(() => buildWhoBlocks(rows), [rows]);
   const blocks = useMemo(() => buildWhoBlocks(rows, debounced), [rows, debounced]);
+  const locale = useLanguageStore((s) => s.locale);
+  const C = getCashPaidLabels(locale);
 
   return (
     <div className="space-y-4">
@@ -147,6 +152,8 @@ export default function SettlementsWho({
           />
         </div>
       </div>
+
+      <CashPaidSummaryLine summary={summary.cashPaid} C={C} money={money} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <WhoBlockCard block={blocks.they_owe} aging={summary.theyOweAging} questionIdnos={questionIdnos} S={S} L={L} money={money} amt={amt} />

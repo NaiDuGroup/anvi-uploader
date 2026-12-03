@@ -5,6 +5,10 @@
  *   purchaseNet = purchasesInvoiced − paidToThem       (> 0 we owe them)
  *   balance     = opening + salesNet − purchaseNet     (> 0 they owe us)
  *
+ * Paid to them = bank transfers + attributed card purchases + B/f receipts +
+ * invoices marked «Оплачено наличными» (cash mark: the whole invoice, never
+ * together with a B/f receipt — the receipt wins).
+ *
  * `opening` is the carried-over balance from 1C (counterparty_opening_balances):
  * a positive one adds to the sales side, a negative one to the purchase side.
  *
@@ -15,6 +19,7 @@ import type { Prisma } from "@prisma/client";
 import type { SalesBalance } from "@/lib/reconciliation/report";
 import { resolveCategory } from "./categories";
 import { receiptsNotCoveredByCard } from "./cardPurchases";
+import { summarizeCash, type CashSource } from "./cashPaid";
 import { agingBucketOf, chisinauDaysSince, emptyAging, fifoDebtAge, type DebtItem } from "./debtAge";
 import type {
   CounterpartyCategoryCode,
@@ -53,6 +58,8 @@ export interface SettlementPurchase {
   document: string;
   /** Paid on the spot by fiscal receipt (B/f) — counts as paid in full. */
   receipt?: { ref: string | null; method: string | null; date: Date | null } | null;
+  /** Marked «Оплачено наличными» — counts as paid in full (ignored when `receipt` is set). */
+  cash?: { date: Date | null; source: CashSource | string | null } | null;
 }
 
 /** Company-card purchase attributed to a supplier (see cardPurchases.ts). */
@@ -125,6 +132,7 @@ interface Acc {
   paid: number;
   paidCard: number;
   paidReceipt: number;
+  paidCash: number;
   opening: number;
   salesInvoiceCount: number;
   purchaseInvoiceCount: number;
@@ -252,6 +260,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
         paid: 0,
         paidCard: 0,
         paidReceipt: 0,
+        paidCash: 0,
         opening: 0,
         salesInvoiceCount: 0,
         purchaseInvoiceCount: 0,
@@ -342,6 +351,22 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     if (i >= 0) acc.purchaseItems.splice(i, 1);
   }
 
+  // Cash-marked invoices: paid in full on the spot (a B/f receipt on the same invoice wins).
+  const cashItems: Array<{ amount: number; source: string | null }> = [];
+  for (const p of input.purchases) {
+    if (!p.cash || p.receipt) continue;
+    const amount = cents(p.totalAmount);
+    if (amount === 0) continue;
+    const acc = get(p.supplierIdno, p.supplierName);
+    acc.paid += amount;
+    acc.paidCash += amount;
+    cashItems.push({ amount: mdl(amount), source: p.cash.source ?? null });
+    touch(acc, p.cash.date);
+    // Never part of the open debt: out of the age FIFO, like a B/f receipt.
+    const i = acc.purchaseItems.findIndex((it) => it.document === p.document && it.amount === amount);
+    if (i >= 0) acc.purchaseItems.splice(i, 1);
+  }
+
   for (const [idno, amount] of input.openingBalances ?? []) {
     const c = cents(amount);
     if (c === 0) continue;
@@ -398,6 +423,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     purchasesWithoutTotals: input.purchasesWithoutTotals ?? 0,
     theyOweAging: emptyAging(),
     weOweAging: emptyAging(),
+    cashPaid: summarizeCash(cashItems),
   };
   const now = input.now ?? new Date();
   const agingCents = { theyOwe: [0, 0, 0, 0, 0], weOwe: [0, 0, 0, 0, 0] };
@@ -524,6 +550,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       paidToThem: mdl(acc.paid),
       paidByCard: mdl(acc.paidCard),
       paidByReceipt: mdl(acc.paidReceipt),
+      paidByCash: mdl(acc.paidCash),
       salesNet: mdl(salesNet),
       purchaseNet: mdl(purchaseNet),
       openingBalance: mdl(acc.opening),

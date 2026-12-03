@@ -98,6 +98,9 @@ const PURCHASE_SELECT = {
   receiptRef: true,
   receiptMethod: true,
   receiptSettledAt: true,
+  cashPaidAt: true,
+  cashSource: true,
+  cashNote: true,
   totalExVat: true,
   vatAmount: true,
 } satisfies Prisma.PurchaseInvoiceSelect;
@@ -114,6 +117,7 @@ export function toSettlementPurchase(p: PurchaseRow): SettlementPurchase {
     receipt: p.receiptSettledAt
       ? { ref: p.receiptRef, method: p.receiptMethod, date: p.receiptSettledAt }
       : null,
+    cash: p.cashPaidAt ? { date: p.cashPaidAt, source: p.cashSource } : null,
   };
 }
 
@@ -227,9 +231,9 @@ export async function loadCardPurchases(
       supplierIdno: p.supplierIdno,
       totalAmount: p.totalAmount,
       issueDate: p.issueDate,
-      // Already paid by B/f or a confirmed bank transfer: a card amount match
+      // Already paid by B/f, cash or a confirmed bank transfer: a card amount match
       // takes these only when no open invoice fits.
-      settled: !!p.receipt || settledByBank.has(`${p.supplierIdno}|${p.document}`),
+      settled: !!p.receipt || !!p.cash || settledByBank.has(`${p.supplierIdno}|${p.document}`),
     })),
     excludedIdnos: excluded,
   });
@@ -666,6 +670,23 @@ export async function loadSettlementLedger(
       description: r.ref?.trim() || null,
       amount: r.amount,
       receiptMethod: r.method,
+      sort: sortOf(date) + 1,
+    });
+  }
+
+  // «Оплачено наличными» (a B/f receipt on the same invoice wins).
+  for (const p of purchases) {
+    if (!p.cashPaidAt || p.receiptSettledAt) continue;
+    const amount = num(p.totalAmount);
+    if (amount === 0) continue;
+    const date = p.cashPaidAt.toISOString();
+    raw.push({
+      kind: "cash_out",
+      date,
+      document: `${p.seria}${p.number}`,
+      description: p.cashNote?.trim() || null,
+      amount,
+      cashSource: p.cashSource,
       sort: sortOf(date) + 1,
     });
   }

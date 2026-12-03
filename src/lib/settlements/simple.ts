@@ -94,7 +94,10 @@ export type WhoPartKind =
   | "we_invoiced"
   | "they_paid"
   | "they_invoiced"
-  | "we_paid";
+  /** Bank + card + B/f (cash marks left out: see `we_paid_cash`). */
+  | "we_paid"
+  /** Their invoices marked «Оплачено наличными». */
+  | "we_paid_cash";
 
 export interface WhoPart {
   kind: WhoPartKind;
@@ -112,12 +115,14 @@ export function whoParts(row: SettlementRow): WhoPart[] {
     { kind: "we_invoiced", amount: row.salesInvoiced },
     { kind: "they_paid", amount: row.receivedFromThem },
   ];
+  const cash = row.paidByCash ?? 0;
   const purchases: WhoPart[] = [
     { kind: "they_invoiced", amount: row.purchasesInvoiced },
-    { kind: "we_paid", amount: row.paidToThem },
+    { kind: "we_paid", amount: round2(row.paidToThem - cash) },
+    { kind: "we_paid_cash", amount: cash },
   ];
   // Overpaid: the payment is the point, so it goes first.
-  if (row.state === "we_overpaid") purchases.reverse();
+  if (row.state === "we_overpaid") purchases.push(purchases.shift()!);
   if (row.state === "they_overpaid") sales.reverse();
   const opening: WhoPart[] = [{ kind: "opening", amount: row.openingBalance }];
   return [...opening, ...(client ? [...sales, ...purchases] : [...purchases, ...sales])].filter(

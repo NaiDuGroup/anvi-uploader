@@ -57,7 +57,10 @@ export interface CheckInvoice {
   document: string;
   total: number;
   issueDate: Date | null;
+  /** B/f receipt (not absorbed by a card) or «Оплачено наличными». */
   paidOnSpot: boolean;
+  /** «Оплачено наличными» (no B/f): not a receipt for signal 10. */
+  paidInCash?: boolean;
   receiptDate?: Date | null;
 }
 
@@ -236,7 +239,7 @@ export function computeChecks(input: ChecksInput): CheckSignal[] {
     const linked = new Map<string, number>();
     const paidByInvoice = new Map<string, number>();
     const bankLinkedToSpot: CheckAllocation[] = [];
-    const spot = new Set(s.invoices.filter((i) => i.paidOnSpot).map((i) => i.id));
+    const spot = new Set(s.invoices.filter((i) => i.paidOnSpot && !i.paidInCash).map((i) => i.id));
     const kindOf = new Map(s.payments.map((p) => [p.id, p.kind]));
     /** Invoices each payment is confirmed against. */
     const linkedElsewhere = new Map<string, string[]>();
@@ -368,7 +371,7 @@ export function computeChecks(input: ChecksInput): CheckSignal[] {
     // 10. Invoice paid on the spot (B/f) and by a bank transfer of the same amount.
     const seen = new Set<string>();
     for (const inv of s.invoices) {
-      if (!inv.paidOnSpot) continue;
+      if (!inv.paidOnSpot || inv.paidInCash) continue;
       const at = (inv.receiptDate ?? inv.issueDate)?.getTime();
       const direct = bankLinkedToSpot.filter((a) => a.invoiceId === inv.id).map((a) => a.paymentId);
       const sameAmount =
