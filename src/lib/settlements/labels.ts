@@ -120,6 +120,9 @@ export interface CardPageLabels {
   notFound: string;
   balanceText: (n: number, money: (n: number) => string) => string;
   balanceToday: string;
+  /** Card header for service categories (no debt is computed). */
+  serviceNoDebt: string;
+  serviceMoved: (paid: string, received: string) => string;
   totSalesInvoiced: string;
   totReceived: string;
   totPurchasesInvoiced: string;
@@ -315,6 +318,8 @@ const RU: SettlementLabels = {
     balanceText: (n, money) =>
       n > 0 ? `Нам должны ${money(n)}` : n < 0 ? `Мы должны ${money(-n)}` : "Расчёты закрыты",
     balanceToday: "Сальдо на сегодня",
+    serviceNoDebt: "Долг не считается",
+    serviceMoved: (paid, received) => [paid && `Заплатили ${paid}`, received && `Получили ${received}`].filter(Boolean).join(" · ") || "Движений нет",
     totSalesInvoiced: "Выставлено нами",
     totReceived: "Получено от них",
     totPurchasesInvoiced: "Получено от них фактур",
@@ -511,6 +516,8 @@ const RO: SettlementLabels = {
     balanceText: (n, money) =>
       n > 0 ? `Ni se datorează ${money(n)}` : n < 0 ? `Datorăm ${money(-n)}` : "Decontări închise",
     balanceToday: "Soldul la zi",
+    serviceNoDebt: "Datoria nu se calculează",
+    serviceMoved: (paid, received) => [paid && `Am plătit ${paid}`, received && `Am primit ${received}`].filter(Boolean).join(" · ") || "Fără mișcări",
     totSalesInvoiced: "Facturat de noi",
     totReceived: "Primit de la ei",
     totPurchasesInvoiced: "Facturat de ei",
@@ -707,6 +714,8 @@ const EN: SettlementLabels = {
     balanceText: (n, money) =>
       n > 0 ? `They owe us ${money(n)}` : n < 0 ? `We owe ${money(-n)}` : "Settled",
     balanceToday: "Balance today",
+    serviceNoDebt: "No debt is computed",
+    serviceMoved: (paid, received) => [paid && `Paid ${paid}`, received && `Received ${received}`].filter(Boolean).join(" · ") || "No movements",
     totSalesInvoiced: "Invoiced by us",
     totReceived: "Received from them",
     totPurchasesInvoiced: "Invoiced by them",

@@ -20,6 +20,7 @@ import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import SupplierMatchPanel from "./SupplierMatchPanel";
 import SettlementsJournal from "./SettlementsJournal";
 import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
+import { SERVICE_CATEGORIES } from "@/lib/settlements/categories";
 import { balanceClass, CategorySelect, ledgerNote, type CategoryTarget } from "./SettlementsPageClient";
 
 const PRESETS: PeriodPreset[] = ["all", "this_year", "last_year", "custom"];
@@ -141,10 +142,24 @@ export default function SettlementCardClient({ idno }: { idno: string }) {
               </div>
             </div>
             <div className="sm:text-right">
-              <div className="text-xs text-gray-500">{C.balanceToday}</div>
-              <div className={cn("text-xl font-semibold tabular-nums sm:text-2xl", balanceClass(data.balance))}>
-                {C.balanceText(data.balance, money)}
-              </div>
+              {data.category && SERVICE_CATEGORIES.has(data.category) ? (
+                <>
+                  <div className="text-xs text-gray-500">{C.serviceNoDebt}</div>
+                  <div className="text-lg font-semibold tabular-nums text-gray-700 sm:text-xl">
+                    {C.serviceMoved(
+                      data.totals.paid ? money(data.totals.paid) : "",
+                      data.totals.received ? money(data.totals.received) : "",
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="text-xs text-gray-500">{C.balanceToday}</div>
+                  <div className={cn("text-xl font-semibold tabular-nums sm:text-2xl", balanceClass(data.balance))}>
+                    {C.balanceText(data.balance, money)}
+                  </div>
+                </>
+              )}
             </div>
           </div>
 
