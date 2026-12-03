@@ -25,7 +25,7 @@ function row(idno: string, extra: Partial<SettlementRow> = {}): SettlementRow {
     purchasesInvoiced: 0,
     paidToThem: 0,
     paidByCard: 0,
-    paidByReceipt: 0,
+    paidByReceipt: 0, paidByCash: 0,
     salesNet: 0,
     purchaseNet: 0,
     openingBalance: 0,

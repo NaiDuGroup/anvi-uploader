@@ -68,6 +68,9 @@ export interface SupplierInvoiceRow extends SmInvoice {
   receiptRef: string | null;
   receiptMethod: string | null;
   receiptDate: Date | null;
+  cashPaidAt?: Date | null;
+  cashSource?: string | null;
+  cashNote?: string | null;
 }
 
 export interface SupplierAllocationRow {
@@ -359,6 +362,8 @@ export function buildSupplierContexts(
   for (const p of src.purchases) {
     if (!p.supplierIdno || skip(p.supplierIdno)) continue;
     const ctx = get(p.supplierIdno, p.supplierName);
+    // A B/f receipt wins over a cash mark (the mark is refused on such invoices anyway).
+    const paidInCash = Boolean(p.cashPaidAt) && !p.receiptSettledAt;
     ctx.invoices.push({
       id: p.id,
       seria: p.seria,
@@ -366,11 +371,15 @@ export function buildSupplierContexts(
       document: `${p.seria}${p.number}`,
       total: num(p.totalAmount),
       issueDate: p.issueDate,
-      paidOnSpot: keptReceipts.has(p.id),
+      paidOnSpot: keptReceipts.has(p.id) || paidInCash,
+      paidInCash,
       supplierName: p.supplierName,
       receiptRef: p.receiptRef,
       receiptMethod: p.receiptMethod,
       receiptDate: p.receiptSettledAt,
+      cashPaidAt: paidInCash ? p.cashPaidAt : null,
+      cashSource: paidInCash ? p.cashSource : null,
+      cashNote: paidInCash ? p.cashNote : null,
     });
   }
 
@@ -700,6 +709,10 @@ export interface SupplierInvoiceDto {
   status: InvoicePaymentStatus;
   receiptRef: string | null;
   receiptMethod: string | null;
+  /** «Оплачено наличными»: ISO date / till | owner | unknown / note; null when not marked. */
+  cashPaidAt: string | null;
+  cashSource: string | null;
+  cashNote: string | null;
   links: SupplierLinkDto[];
 }
 
@@ -728,7 +741,7 @@ export interface SupplierMatchCardResponse {
 }
 
 export function toSupplierCard(ctx: SupplierContext | undefined, idno: string): SupplierMatchCardResponse {
-  const counts: Record<InvoicePaymentStatus, number> = { paid: 0, partial: 0, unpaid: 0, receipt: 0, credit: 0 };
+  const counts: Record<InvoicePaymentStatus, number> = { paid: 0, partial: 0, unpaid: 0, receipt: 0, cash: 0, credit: 0 };
   if (!ctx) return { idno, invoices: [], payments: [], suggestions: [], stale: [], rejected: [], counts };
   const payById = new Map(ctx.payments.map((p) => [p.id, p]));
   const invById = new Map(ctx.invoices.map((i) => [i.id, i]));
@@ -764,7 +777,7 @@ export function toSupplierCard(ctx: SupplierContext | undefined, idno: string): 
       const cap = Math.max(cents(i.total), 0);
       const paid = Math.min(linked, cap) / 100;
       const creditOffset = offsets.get(i.id) ?? 0;
-      const status = invoicePaymentStatus(i.total, paid, i.paidOnSpot, creditOffset);
+      const status = invoicePaymentStatus(i.total, paid, i.paidOnSpot, creditOffset, i.paidInCash ?? false);
       counts[status] += 1;
       return {
         id: i.id,
@@ -777,6 +790,9 @@ export function toSupplierCard(ctx: SupplierContext | undefined, idno: string): 
         status,
         receiptRef: i.receiptRef,
         receiptMethod: i.receiptMethod,
+        cashPaidAt: i.cashPaidAt?.toISOString() ?? null,
+        cashSource: i.cashSource ?? null,
+        cashNote: i.cashNote ?? null,
         links,
       };
     });
@@ -956,7 +972,9 @@ export async function confirmSupplierAllocations(ids: string[], actor: AuditActo
     const rows = await db.supplierPaymentAllocation.findMany({
       where: { id: { in: ids }, status: "suggested" },
       include: {
-        purchaseInvoice: { select: { totalAmount: true, supplierIdno: true, seria: true, number: true } },
+        purchaseInvoice: {
+          select: { totalAmount: true, supplierIdno: true, seria: true, number: true, cashPaidAt: true },
+        },
         bankTransaction: { select: { id: true, amount: true, counterpartyIdno: true } },
       },
       orderBy: { createdAt: "asc" },
@@ -974,6 +992,12 @@ export async function confirmSupplierAllocations(ids: string[], actor: AuditActo
       if (stale) {
         skipped += 1;
         skippedReasons[r.id] = stale;
+        continue;
+      }
+      // Marked «Оплачено наличными» meanwhile: a bank / card link would count it twice.
+      if (r.purchaseInvoice.cashPaidAt) {
+        skipped += 1;
+        skippedReasons[r.id] = "paid_in_cash";
         continue;
       }
       const amount = capAllocation({
@@ -1125,11 +1149,13 @@ export async function manualSupplierAllocate(
         ? "invoice_not_found"
         : !live || inv.supplierIdno !== ctx.idno
           ? "other_supplier_or_not_live"
-          : live.paidOnSpot
-            ? "paid_on_spot"
-            : num(inv.totalAmount) <= 0
-              ? "not_positive"
-              : null;
+          : live.paidInCash
+            ? "paid_in_cash"
+            : live.paidOnSpot
+              ? "paid_on_spot"
+              : num(inv.totalAmount) <= 0
+                ? "not_positive"
+                : null;
       if (why || !inv) {
         skipped += 1;
         skippedReasons[a.purchaseInvoiceId] = why ?? "invoice_not_found";

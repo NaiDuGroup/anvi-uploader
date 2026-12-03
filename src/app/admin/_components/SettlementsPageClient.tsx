@@ -725,11 +725,12 @@ function PaidParts({
   L: SettlementLabels;
   money: (n: number) => string;
 }) {
-  if (!row.paidByCard && !row.paidByReceipt) return null;
+  if (!row.paidByCard && !row.paidByReceipt && !row.paidByCash) return null;
   return (
     <span className="block text-[11px] font-normal text-gray-400">
       {row.paidByCard ? <span className="block">{L.paidByCard(money(row.paidByCard))}</span> : null}
       {row.paidByReceipt ? <span className="block">{L.paidByReceipt(money(row.paidByReceipt))}</span> : null}
+      {row.paidByCash ? <span className="block">{L.paidByCash(money(row.paidByCash))}</span> : null}
     </span>
   );
 }
@@ -737,6 +738,7 @@ function PaidParts({
 export function ledgerNote(e: LedgerEntry, L: SettlementLabels): string | null {
   if (e.payerName) return `${L.payerVia}: ${e.payerName}`;
   if (e.kind === "receipt_out") return L.receiptOutText(e.description, e.receiptMethod ?? null);
+  if (e.kind === "cash_out") return L.cashOutText(e.cashSource ?? null, e.description);
   if (e.kind === "card_payment_out" && e.cardSource) {
     return `${L.cardSourceShort[e.cardSource]} · ${e.description ?? ""}`;
   }

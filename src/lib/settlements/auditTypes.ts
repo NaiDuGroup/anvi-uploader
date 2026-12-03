@@ -16,6 +16,9 @@ export const AUDIT_ACTIONS = [
   "opening_balance_removed",
   "check_dismissed",
   "check_restored",
+  /** «Оплачено наличными» set / removed on a supplier invoice. */
+  "cash_paid_marked",
+  "cash_paid_unmarked",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

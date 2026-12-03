@@ -138,7 +138,7 @@ export async function listPurchaseInvoices(
     prisma.purchaseInvoice.aggregate({ _max: { lastSyncedAt: true } }),
   ]);
 
-  // Payment pill: confirmed supplier links (not stale) + B/f receipts + credit
+  // Payment pill: confirmed supplier links (not stale) + B/f receipts + cash marks + credit
   // notes netted per supplier, as on the settlements card (best-effort).
   const paidById = new Map<string, number>();
   const offsetById = new Map<string, number>();
@@ -163,7 +163,14 @@ export async function listPurchaseInvoices(
             eFacturaStatus: { in: [...ISSUED_EFACTURA_STATUSES] },
             totalAmount: { not: null },
           },
-          select: { id: true, supplierIdno: true, totalAmount: true, issueDate: true, receiptSettledAt: true },
+          select: {
+            id: true,
+            supplierIdno: true,
+            totalAmount: true,
+            issueDate: true,
+            receiptSettledAt: true,
+            cashPaidAt: true,
+          },
         })
       : [];
     const ids = [...new Set([...invoices.map((i) => i.id), ...siblings.map((i) => i.id)])];
@@ -181,7 +188,7 @@ export async function listPurchaseInvoices(
           id: i.id,
           total: Number(i.totalAmount),
           issueDate: i.issueDate,
-          paidOnSpot: Boolean(i.receiptSettledAt),
+          paidOnSpot: Boolean(i.receiptSettledAt || i.cashPaidAt),
         })),
         paidById,
       );
@@ -200,8 +207,9 @@ export async function listPurchaseInvoices(
           : invoicePaymentStatus(
               Number(inv.totalAmount),
               paidById.get(inv.id) ?? 0,
-              Boolean(inv.receiptSettledAt),
+              Boolean(inv.receiptSettledAt || inv.cashPaidAt),
               offsetById.get(inv.id) ?? 0,
+              Boolean(inv.cashPaidAt) && !inv.receiptSettledAt,
             ),
     })),
     openInvoiceCount,

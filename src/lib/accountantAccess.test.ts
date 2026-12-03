@@ -36,6 +36,8 @@ const EXPECTED_ALLOWED = [
   "GET /api/admin/settlements",
   "GET /api/admin/settlements/[idno]",
   "GET /api/admin/settlements/[idno]/act",
+  // «Оплачено наличными» list (read-only; POST / DELETE stay super admin).
+  "GET /api/admin/settlements/cash-paid",
   "GET /api/admin/settlements/journal",
   "GET /api/admin/settlements/supplier-match",
   "GET /api/admin/supplier-mappings",

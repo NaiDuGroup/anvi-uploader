@@ -21,7 +21,7 @@ const mdl = (c: number): number => c / 100;
 
 const SALES_INVOICE_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["sale_invoice", "historical_invoice"]);
 const RECEIVED_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["payment_in", "receipt"]);
-const PAID_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["payment_out", "card_payment_out", "receipt_out"]);
+const PAID_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["payment_out", "card_payment_out", "receipt_out", "cash_out"]);
 
 /** Validates `from` / `to` query values; swaps them when given in reverse. */
 export function parseSettlementPeriod(from: unknown, to: unknown): SettlementPeriod {
@@ -57,6 +57,7 @@ export function emptyTotals(): SettlementPeriodTotals {
     paid: 0,
     paidByCard: 0,
     paidByReceipt: 0,
+    paidByCash: 0,
   };
 }
 
@@ -71,6 +72,7 @@ export function ledgerTotals(entries: readonly LedgerEntry[]): SettlementPeriodT
     paid: 0,
     paidByCard: 0,
     paidByReceipt: 0,
+    paidByCash: 0,
   };
   for (const e of entries) {
     if (e.kind === "opening_balance") continue;
@@ -85,6 +87,7 @@ export function ledgerTotals(entries: readonly LedgerEntry[]): SettlementPeriodT
       c.paid += a;
       if (e.kind === "card_payment_out") c.paidByCard += a;
       if (e.kind === "receipt_out") c.paidByReceipt += a;
+      if (e.kind === "cash_out") c.paidByCash += a;
     }
   }
   return {
@@ -96,6 +99,7 @@ export function ledgerTotals(entries: readonly LedgerEntry[]): SettlementPeriodT
     paid: mdl(c.paid),
     paidByCard: mdl(c.paidByCard),
     paidByReceipt: mdl(c.paidByReceipt),
+    paidByCash: mdl(c.paidByCash),
   };
 }
 

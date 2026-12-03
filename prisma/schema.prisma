@@ -1775,6 +1775,15 @@ model PurchaseInvoice {
   receiptSettledAt DateTime? @map("receipt_settled_at")
   /// When the stored XML was last checked for a receipt reference.
   receiptCheckedAt DateTime? @map("receipt_checked_at")
+  /// «Оплачено наличными» (set by hand): paid in cash at the supplier — from the till or the
+  /// owner's pocket. Counts as fully paid everywhere in «Взаиморасчёты»; null = not marked.
+  cashPaidAt       DateTime? @map("cash_paid_at")
+  /// till | owner | unknown (the accountant clarifies).
+  cashSource       String?   @map("cash_source")
+  cashNote         String?   @map("cash_note")
+  cashMarkedById   String?   @map("cash_marked_by_id")
+  cashMarkedByName String?   @map("cash_marked_by_name")
+  cashMarkedAt     DateTime? @map("cash_marked_at")
   lastSyncedAt     DateTime  @default(now()) @map("last_synced_at")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
@@ -1788,6 +1797,7 @@ model PurchaseInvoice {
   @@index([supplierIdno])
   @@index([issueDate])
   @@index([historical, detailsFetchedAt])
+  @@index([cashPaidAt])
   @@map("purchase_invoices")
 }
 
