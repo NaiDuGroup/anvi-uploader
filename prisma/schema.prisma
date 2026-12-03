@@ -1625,13 +1625,13 @@ model ReconciliationExclusion {
 }
 
 /// «Взаиморасчёты»: what kind of party a fiscal code (IDNO/IDNP) is. Service
-/// categories (tax, own, bank, staff, courier) stay out of supplier payments
+/// categories (tax, own, bank, staff, courier, no_efactura) stay out of supplier payments
 /// and balances. Built-in defaults live in `src/lib/settlements/categories.ts`;
 /// a row here overrides them.
 model CounterpartyCategory {
   id          String   @id @default(uuid())
   idno        String   @unique
-  /// supplier | customer | tax | own | bank | staff | courier | other
+  /// supplier | customer | tax | own | bank | staff | courier | no_efactura | other
   category    String
   name        String?
   note        String?

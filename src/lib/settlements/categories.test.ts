@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resolveCategory } from "./categories";
+import { resolveCategory, SERVICE_CATEGORIES } from "./categories";
+import { isCounterpartyCategory } from "./types";
 
 const base = { idno: "1004600069507", manual: null, operational: false };
 
@@ -57,5 +58,21 @@ describe("resolveCategory", () => {
       category: null,
       autoCategory: null,
     });
+  });
+});
+
+describe("no_efactura category", () => {
+  it("is a service category, also with purchase invoices on file", () => {
+    expect(SERVICE_CATEGORIES.has("no_efactura")).toBe(true);
+    expect(isCounterpartyCategory("no_efactura")).toBe(true);
+    expect(
+      resolveCategory({
+        idno: "2003600000001",
+        manual: "no_efactura",
+        hasPurchaseInvoices: true,
+        hasSalesInvoices: false,
+        operational: false,
+      }),
+    ).toMatchObject({ category: "no_efactura", source: "manual", service: true, autoCategory: "supplier" });
   });
 });

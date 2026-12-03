@@ -2,7 +2,7 @@ import type { Locale } from "@/lib/i18n/types";
 import { countEn, countRo, countRu, pluralRo, pluralRu } from "./plural";
 import type { AuditAction } from "./auditTypes";
 import type { InvoicePaymentStatus } from "./supplierMatch";
-import type { CheckSignal, CheckType, VatAnomalyReason } from "./types";
+import type { CheckSignal, CheckType, CounterpartyCategoryCode, VatAnomalyReason } from "./types";
 
 export type SettlementsView = "balances" | "checks" | "journal";
 
@@ -177,7 +177,7 @@ const VAT_RU: Record<VatAnomalyReason, string> = {
   lines_mismatch: "НДС по строкам не совпадает с НДС фактуры",
 };
 
-const CATEGORY_RU: Record<string, string> = {
+const CATEGORY_RU: Record<CounterpartyCategoryCode, string> = {
   supplier: "Поставщик",
   customer: "Клиент",
   tax: "Налоги",
@@ -185,6 +185,7 @@ const CATEGORY_RU: Record<string, string> = {
   bank: "Банк",
   staff: "Сотрудник / директор",
   courier: "Курьер",
+  no_efactura: "Без e-Factura (аренда, акты, бумажные фактуры)",
   other: "Прочее",
 };
 
@@ -391,7 +392,7 @@ const VAT_RO: Record<VatAnomalyReason, string> = {
   lines_mismatch: "TVA pe rânduri nu coincide cu TVA facturii",
 };
 
-const CATEGORY_RO: Record<string, string> = {
+const CATEGORY_RO: Record<CounterpartyCategoryCode, string> = {
   supplier: "Furnizor",
   customer: "Client",
   tax: "Impozite",
@@ -399,6 +400,7 @@ const CATEGORY_RO: Record<string, string> = {
   bank: "Bancă",
   staff: "Angajat / director",
   courier: "Curier",
+  no_efactura: "Fără e-Factura (chirie, acte, facturi pe hârtie)",
   other: "Altele",
 };
 
@@ -605,7 +607,7 @@ const VAT_EN: Record<VatAnomalyReason, string> = {
   lines_mismatch: "line VAT does not match the invoice VAT",
 };
 
-const CATEGORY_EN: Record<string, string> = {
+const CATEGORY_EN: Record<CounterpartyCategoryCode, string> = {
   supplier: "Supplier",
   customer: "Client",
   tax: "Taxes",
@@ -613,6 +615,7 @@ const CATEGORY_EN: Record<string, string> = {
   bank: "Bank",
   staff: "Staff / director",
   courier: "Courier",
+  no_efactura: "No e-Factura (rent, acts, paper invoices)",
   other: "Other",
 };
 

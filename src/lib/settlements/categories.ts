@@ -12,13 +12,18 @@ export const DEFAULT_COUNTERPARTY_CATEGORIES: Readonly<Record<string, Counterpar
   "1022600043213": "courier", // EVS EXPRESS — courier / cash on delivery
 };
 
-/** Not trading parties: their payments are neither supplier payments nor debts. */
+/**
+ * Not trading parties: their payments are neither supplier payments nor debts.
+ * `no_efactura` — parties we pay without e-Factura (rent by act, contracts,
+ * paper invoices): without invoices a balance would be a false «переплата».
+ */
 export const SERVICE_CATEGORIES: ReadonlySet<CounterpartyCategoryCode> = new Set([
   "tax",
   "own",
   "bank",
   "staff",
   "courier",
+  "no_efactura",
 ]);
 
 export interface ResolvedCategory {

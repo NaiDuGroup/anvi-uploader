@@ -544,11 +544,12 @@ export function CategorySelect({
         onChange={(e) => onChange(row, e.target.value)}
         className="h-9 w-full min-w-0 rounded-md md:h-8 md:min-w-[9rem] border border-gray-200 bg-white px-2 text-xs text-gray-800 focus:border-gray-400 focus:outline-none md:w-auto"
         aria-label={L.colCategory}
+        title={row.category ? L.categoryHints[row.category] : undefined}
       >
         {/* Empty = drop the manual row: the party goes back to its automatic category. */}
         <option value="">{row.autoCategory ? L.autoCategory(L.categories[row.autoCategory]) : L.noCategory}</option>
         {COUNTERPARTY_CATEGORIES.map((c) => (
-          <option key={c} value={c}>
+          <option key={c} value={c} title={L.categoryHints[c]}>
             {L.categories[c]}
           </option>
         ))}

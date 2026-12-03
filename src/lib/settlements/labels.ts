@@ -51,6 +51,8 @@ export interface SettlementLabels {
   colCategory: string;
   states: Record<SettlementState, string>;
   categories: Record<CounterpartyCategoryCode, string>;
+  /** Longer explanation of a short category name (tooltip in the picker). */
+  categoryHints: Partial<Record<CounterpartyCategoryCode, string>>;
   noCategory: string;
   /** Empty option of the category picker when the party has an automatic category. */
   autoCategory: (name: string) => string;
@@ -212,7 +214,11 @@ const RU: SettlementLabels = {
     bank: "Банк",
     staff: "Сотрудник / директор",
     courier: "Курьер",
+    no_efactura: "Без e-Factura",
     other: "Прочее",
+  },
+  categoryHints: {
+    no_efactura: "Без e-Factura (аренда, акты, бумажные фактуры): платим без электронных фактур — долг не считается.",
   },
   noCategory: "Не размечено",
   autoCategory: (name) => `Авто: ${name}`,
@@ -404,7 +410,11 @@ const RO: SettlementLabels = {
     bank: "Bancă",
     staff: "Angajat / director",
     courier: "Curier",
+    no_efactura: "Fără e-Factura",
     other: "Altele",
+  },
+  categoryHints: {
+    no_efactura: "Fără e-Factura (chirie, acte, facturi pe hârtie): plătim fără facturi electronice — datoria nu se calculează.",
   },
   noCategory: "Neclasificat",
   autoCategory: (name) => `Auto: ${name}`,
@@ -596,7 +606,11 @@ const EN: SettlementLabels = {
     bank: "Bank",
     staff: "Staff / director",
     courier: "Courier",
+    no_efactura: "No e-Factura",
     other: "Other",
+  },
+  categoryHints: {
+    no_efactura: "No e-Factura (rent, acts, paper invoices): we pay without electronic invoices — no debt is computed.",
   },
   noCategory: "Unclassified",
   autoCategory: (name) => `Auto: ${name}`,

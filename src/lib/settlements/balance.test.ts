@@ -346,6 +346,36 @@ describe("computeSettlements", () => {
     expect(asSupplier.row(PERSON)).toMatchObject({ state: "we_overpaid", balance: 2500 });
   });
 
+  it("«Без e-Factura» party: payments without invoices are service, not «Мы переплатили»", () => {
+    const LANDLORD = "2003600000001";
+    const base = {
+      debits: [
+        { id: "r1", to: LANDLORD, amount: 8000, date: "2026-05-01" },
+        { id: "r2", to: LANDLORD, amount: 8000, date: "2026-06-01" },
+        { id: "r3", to: LANDLORD, amount: 8000, date: "2026-06-03" },
+      ],
+    };
+    const asSupplier = scenario({ ...base, categories: { [LANDLORD]: "supplier" } });
+    expect(asSupplier.row(LANDLORD)).toMatchObject({ state: "we_overpaid" });
+
+    const { row, result } = scenario({ ...base, categories: { [LANDLORD]: "no_efactura" } });
+    expect(row(LANDLORD)).toMatchObject({
+      state: "service",
+      category: "no_efactura",
+      categorySource: "manual",
+      paidToThem: 24000,
+      flags: [],
+    });
+    expect(result.summary).toMatchObject({
+      weOverpaid: 0,
+      weOverpaidCount: 0,
+      weOwe: 0,
+      unclassifiedCount: 0,
+      checkCount: 0,
+      serviceCount: 1,
+    });
+  });
+
   it("flags two equal sales invoices within 90 days paid only once", () => {
     const DUNCAS = "1018600000777";
     const { row } = scenario({

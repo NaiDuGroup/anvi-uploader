@@ -12,6 +12,8 @@ export const COUNTERPARTY_CATEGORIES = [
   "bank",
   "staff",
   "courier",
+  /** Paid without e-Factura (rent, acts, paper invoices): no debt computed. */
+  "no_efactura",
   "other",
 ] as const;
 
@@ -39,7 +41,7 @@ export type SettlementState =
   | "settled"
   /** No invoices either way and no category — the owner should classify. */
   | "unclassified"
-  /** Taxes, own accounts, bank, staff, courier — not a trading party. */
+  /** Taxes, own accounts, bank, staff, courier, no e-Factura — not a trading party. */
   | "service";
 
 export type SettlementFlagKind =
