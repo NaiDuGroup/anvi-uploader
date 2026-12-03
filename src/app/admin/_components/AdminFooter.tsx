@@ -86,12 +86,15 @@ export default function AdminFooter({
   const mounted = useMounted();
   if (hidden) return null;
 
-  const counters: { key: FooterStatusGroup; label: string }[] = [
-    { key: "new", label: f.adminNew },
-    { key: "inWork", label: f.adminInWork },
-    { key: "ready", label: f.adminReady },
-    { key: "issue", label: f.adminIssue },
-  ];
+  // Order counters are staff-only (the accountant sees no orders).
+  const counters: { key: FooterStatusGroup; label: string }[] = isAdmin(user.role)
+    ? [
+        { key: "new", label: f.adminNew },
+        { key: "inWork", label: f.adminInWork },
+        { key: "ready", label: f.adminReady },
+        { key: "issue", label: f.adminIssue },
+      ]
+    : [];
 
   const openOrders = (key: FooterStatusGroup) => {
     setStatusFilter([...FOOTER_STATUS_GROUPS[key]] as OrderStatus[]);

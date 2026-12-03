@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getSessionUser, SESSION_COOKIE } from "@/lib/auth";
+import { getBookkeepingSessionUser, SESSION_COOKIE } from "@/lib/auth";
 
 export async function GET() {
-  const user = await getSessionUser();
+  // Identity only (incl. the accountant role): must not drop an accountant's cookie.
+  const user = await getBookkeepingSessionUser();
 
   if (!user) {
     const cookieStore = await cookies();

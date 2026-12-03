@@ -26,7 +26,8 @@ import { Badge } from "@/components/ui/badge";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
-import { canManageMugCatalog, isSuperAdmin } from "@/lib/roles";
+import { canManageMugCatalog, isAccountant, isSuperAdmin } from "@/lib/roles";
+import { ACCOUNTANT_HOME } from "@/lib/accountantAccess";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { useOrdersStore } from "@/stores/useOrdersStore";
 import { getInitials } from "@/lib/initials";
@@ -73,7 +74,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/design-studio", labelKey: "navDesignStudio", Icon: Palette },
   { href: "/admin/workshop-board", labelKey: "navWorkshopBoard", Icon: LayoutGrid, roles: ["workshop", "superadmin"] },
   { href: "/admin/invoices", labelKey: "navInvoices", Icon: FileText, roles: ["admin", "superadmin", "workshop"] },
-  { href: "/admin/bookkeeping", labelKey: "navBookkeeping", Icon: Landmark, roles: ["superadmin"] },
+  { href: "/admin/bookkeeping", labelKey: "navBookkeeping", Icon: Landmark, roles: ["superadmin", "accountant"] },
   { href: "/admin/clients", labelKey: "navClients", Icon: Users, roles: ["admin", "superadmin", "workshop"] },
   { href: "/admin/library", labelKey: "navLibrary", Icon: BookMarked, roles: ["admin", "superadmin", "workshop"] },
   { href: "/admin/trash", labelKey: "navTrash", Icon: Trash2, roles: ["admin", "superadmin", "workshop"] },
@@ -103,11 +104,14 @@ export default function AdminAppShell({
   const [isPending, startTransition] = useTransition();
   const headerRef = useRef<HTMLElement>(null);
   const isWorkshop = user.role === "workshop";
+  const accountant = isAccountant(user.role);
   const roleName = isWorkshop
     ? t.admin.roleWorkshop
     : isSuperAdmin(user.role)
       ? t.admin.roleSuperAdmin
-      : t.admin.roleAdmin;
+      : accountant
+        ? t.admin.roleAccountant
+        : t.admin.roleAdmin;
 
   // Expose sticky header height so page subheaders (e.g. bookkeeping) can pin below it.
   useEffect(() => {
@@ -194,6 +198,8 @@ export default function AdminAppShell({
 
   const visibleNav = NAV_ITEMS.filter((item) => {
     if (item.labelKey === "navDesignStudio" && !SHOW_DESIGN_STUDIO_NAV) return false;
+    // The accountant sees «Бухгалтерия» only (items without `roles` are staff-wide, not theirs).
+    if (accountant) return Boolean(item.roles?.includes(user.role));
     return !item.roles || item.roles.includes(user.role);
   });
 
@@ -266,7 +272,7 @@ export default function AdminAppShell({
         {/* Row 1: full-bleed bar; content capped to align with main */}
         <div className="mx-auto flex w-full max-w-[1600px] min-h-[3.25rem] items-center justify-between gap-3 px-4 py-2.5 sm:min-h-[3.5rem] sm:px-5 sm:py-3">
           <Link
-            href="/admin/orders"
+            href={accountant ? ACCOUNTANT_HOME : "/admin/orders"}
             className="flex min-w-0 shrink-0 items-center gap-2.5 rounded-xl outline-none ring-offset-2 transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-amber-500/50"
           >
             {companyLogoSrc ? (
@@ -427,11 +433,15 @@ export default function AdminAppShell({
         tabs={mobileTabs}
         menuItems={mobileMenuItems}
         // Workshop has studio-admin parity and sees «Новый заказ» on the orders page too.
-        newOrder={{
-          href: "/admin/orders/new",
-          label: t.admin.newOrder,
-          active: pathname === "/admin/orders/new",
-        }}
+        newOrder={
+          accountant
+            ? null
+            : {
+                href: "/admin/orders/new",
+                label: t.admin.newOrder,
+                active: pathname === "/admin/orders/new",
+              }
+        }
         showBar={!isFullScreenPage(pathname) && !hasFixedBottomBar(pathname)}
         ordersUnread={ordersUnread}
         ordersLayoutIssues={ordersLayoutIssues}

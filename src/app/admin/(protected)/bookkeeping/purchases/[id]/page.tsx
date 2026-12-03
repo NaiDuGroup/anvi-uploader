@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import IncomingInvoiceDetailClient from "./IncomingInvoiceDetailClient";
 
 export default async function IncomingInvoiceDetailPage({
@@ -8,9 +8,9 @@ export default async function IncomingInvoiceDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) redirect("/admin/login");
-  if (!isSuperAdmin(user.role)) redirect("/admin/orders");
+  if (!canViewBookkeeping(user.role)) redirect("/admin/orders");
   const { id } = await params;
   return <IncomingInvoiceDetailClient invoiceId={id} />;
 }

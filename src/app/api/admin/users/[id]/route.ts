@@ -4,7 +4,7 @@ import { getSessionUser, hashPassword } from "@/lib/auth";
 import { isSuperAdmin } from "@/lib/roles";
 import { z } from "zod";
 
-const ALLOWED_ROLES = ["admin", "workshop", "superadmin", "customer"] as const;
+const ALLOWED_ROLES = ["admin", "workshop", "superadmin", "customer", "accountant"] as const;
 
 const updateUserSchema = z.object({
   displayName: z.string().min(1).max(255).optional(),
@@ -60,6 +60,10 @@ export async function PATCH(
         role: true,
       },
     });
+    // Sessions carry the role (accountant tokens are prefixed): a new role means a new login.
+    if (data.role !== undefined && data.role !== target.role) {
+      await prisma.session.deleteMany({ where: { userId: id } });
+    }
 
     return NextResponse.json(updated);
   } catch (error) {

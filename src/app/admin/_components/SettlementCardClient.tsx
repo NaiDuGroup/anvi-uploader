@@ -22,6 +22,7 @@ import SettlementsJournal from "./SettlementsJournal";
 import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import { SERVICE_CATEGORIES } from "@/lib/settlements/categories";
 import { balanceClass, CategorySelect, ledgerNote, type CategoryTarget } from "./SettlementsPageClient";
+import CounterpartyQuestionsPanel from "./accountantQuestions/CounterpartyQuestionsPanel";
 
 const PRESETS: PeriodPreset[] = ["all", "this_year", "last_year", "custom"];
 
@@ -34,7 +35,7 @@ function presetRange(preset: PeriodPreset, today: string): { from: string; to: s
 
 const ymd = (day: string) => formatShortDate(`${day}T12:00:00Z`);
 
-export default function SettlementCardClient({ idno }: { idno: string }) {
+export default function SettlementCardClient({ idno, role }: { idno: string; role: string }) {
   const locale = useLanguageStore((s) => s.locale);
   const L = getSettlementLabels(locale);
   const C = L.cardPage;
@@ -166,6 +167,9 @@ export default function SettlementCardClient({ idno }: { idno: string }) {
           {!hasPeriod && data.entries.length === 0 && !data.openingBalance ? (
             <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">{C.notFound}</p>
           ) : null}
+
+          {/* «Вопросы бухгалтеру»: this counterparty's open questions + «Спросить бухгалтера». */}
+          <CounterpartyQuestionsPanel idno={data.idno} name={data.name === "—" ? null : data.name} role={role} />
 
           <OpeningBalancePanel
             idno={idno}

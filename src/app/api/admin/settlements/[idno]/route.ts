@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import { parseIdno } from "@/lib/settlements/guard";
 import { loadSettlementLedger } from "@/lib/settlements/load";
 import { parseSettlementPeriod } from "@/lib/settlements/period";
@@ -15,9 +15,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ idno: string }> },
 ) {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isSuperAdmin(user.role)) {
+  if (!canViewBookkeeping(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const idno = parseIdno((await params).idno);

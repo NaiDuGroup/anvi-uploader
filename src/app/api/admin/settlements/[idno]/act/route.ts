@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import { buildSettlementAct } from "@/lib/settlements/act";
 import { parseIdno } from "@/lib/settlements/guard";
 import { actFileName, pdfContentDisposition } from "@/lib/settlements/http";
@@ -11,9 +11,9 @@ export const runtime = "nodejs";
 
 /** «Акт сверки взаиморасчётов» PDF, both sides: `?from=&to=&locale=ru|ro`. */
 export async function GET(request: Request, { params }: { params: Promise<{ idno: string }> }) {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isSuperAdmin(user.role)) {
+  if (!canViewBookkeeping(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const idno = parseIdno((await params).idno);

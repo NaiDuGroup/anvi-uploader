@@ -487,6 +487,7 @@ export interface TranslationDictionary {
     roleAdmin: string;
     roleSuperAdmin: string;
     roleWorkshop: string;
+    roleAccountant: string;
     newOrder: string;
     createOrder: string;
     /** Wizard page strings (`/admin/orders/new`) */
@@ -1375,6 +1376,7 @@ export interface TranslationDictionary {
     /** Bookkeeping segment: outgoing payments / purchases (buyer). */
     bookkeepingTabPurchases: string;
     bookkeepingTabSettlements: string;
+    bookkeepingTabQuestions: string;
     /** @deprecated Prefer bookkeepingTabSales */
     bookkeepingTabFiscal: string;
     /** Legacy label (kept for i18n reuse). */

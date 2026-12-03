@@ -5,13 +5,13 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Pencil, Trash2, X, Shield, ShieldCheck, Wrench } from "lucide-react";
+import { Plus, Pencil, Trash2, X, Shield, ShieldCheck, Wrench, Calculator } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useUsers, type UserRow } from "@/lib/swr";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
-const ROLE_OPTIONS = ["admin", "workshop", "superadmin"] as const;
+const ROLE_OPTIONS = ["admin", "workshop", "superadmin", "accountant"] as const;
 
 function RoleBadge({ role, t }: { role: string; t: TranslationDictionary }) {
   const label =
@@ -19,8 +19,11 @@ function RoleBadge({ role, t }: { role: string; t: TranslationDictionary }) {
       ? t.admin.roleSuperAdmin
       : role === "workshop"
         ? t.admin.roleWorkshop
-        : t.admin.roleAdmin;
-  const Icon = role === "superadmin" ? ShieldCheck : role === "workshop" ? Wrench : Shield;
+        : role === "accountant"
+          ? t.admin.roleAccountant
+          : t.admin.roleAdmin;
+  const Icon =
+    role === "superadmin" ? ShieldCheck : role === "workshop" ? Wrench : role === "accountant" ? Calculator : Shield;
   const variant = role === "superadmin" ? "default" : role === "workshop" ? "warning" : "secondary";
   return (
     <Badge variant={variant as "default" | "secondary" | "warning"} className="gap-1 text-[11px]">
@@ -142,7 +145,9 @@ export default function UsersPageClient({ currentUserId }: { currentUserId: stri
       ? t.admin.roleSuperAdmin
       : role === "workshop"
         ? t.admin.roleWorkshop
-        : t.admin.roleAdmin;
+        : role === "accountant"
+          ? t.admin.roleAccountant
+          : t.admin.roleAdmin;
 
   return (
     <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-5 sm:py-8">

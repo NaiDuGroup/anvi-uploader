@@ -445,6 +445,7 @@ export const ro: TranslationDictionary = {
     roleAdmin: "Admin Studio",
     roleSuperAdmin: "Super Admin",
     roleWorkshop: "Atelier",
+    roleAccountant: "Contabil",
     newOrder: "Comandă nouă",
     createOrder: "Crează comandă",
     newOrderPage: {
@@ -1244,6 +1245,7 @@ export const ro: TranslationDictionary = {
     bookkeepingTabSales: "Vânzări",
     bookkeepingTabPurchases: "Achiziții",
     bookkeepingTabSettlements: "Decontări",
+    bookkeepingTabQuestions: "Întrebări contabilului",
     bookkeepingTabFiscal: "Vânzări",
     navReconciliation: "Reconciliere",
     navFiscalInvoices: "Facturi fiscale",

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser, getSessionUser } from "@/lib/auth";
+import { canViewBookkeeping, isSuperAdmin } from "@/lib/roles";
 import {
   BANK_STATEMENT_INCLUDE,
   BANK_TRANSACTION_INCLUDE,
@@ -10,6 +10,13 @@ import {
 } from "@/lib/reconciliation/serialize";
 
 export const runtime = "nodejs";
+
+/** GET (read-only): super admin + accountant. */
+function requireReader(user: Awaited<ReturnType<typeof getBookkeepingSessionUser>>) {
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!canViewBookkeeping(user.role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  return null;
+}
 
 function requireStaff(user: Awaited<ReturnType<typeof getSessionUser>>) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -26,8 +33,8 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
-  const user = await getSessionUser();
-  const denied = requireStaff(user);
+  const user = await getBookkeepingSessionUser();
+  const denied = requireReader(user);
   if (denied) return denied;
 
   const { id } = await params;

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser, getSessionUser } from "@/lib/auth";
+import { canViewBookkeeping, isSuperAdmin } from "@/lib/roles";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { parseStatement, type StatementFormat } from "@/lib/bankStatement";
 import { putObjectBuffer, isLocalObjectStorage } from "@/lib/r2";
@@ -17,6 +17,13 @@ import {
 } from "@/lib/reconciliation/operational";
 
 export const runtime = "nodejs";
+
+/** GET (read-only): super admin + accountant. */
+function requireReader(user: Awaited<ReturnType<typeof getBookkeepingSessionUser>>) {
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!canViewBookkeeping(user.role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  return null;
+}
 
 function requireStaff(user: Awaited<ReturnType<typeof getSessionUser>>) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -40,8 +47,8 @@ function decodeText(buffer: Buffer): string {
 }
 
 export async function GET() {
-  const user = await getSessionUser();
-  const denied = requireStaff(user);
+  const user = await getBookkeepingSessionUser();
+  const denied = requireReader(user);
   if (denied) return denied;
 
   try {

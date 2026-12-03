@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import SupplierMappingsPageClient from "./SupplierMappingsPageClient";
 
 export default async function SupplierMappingsPage() {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) redirect("/admin/login");
-  if (!isSuperAdmin(user.role)) redirect("/admin/orders");
+  if (!canViewBookkeeping(user.role)) redirect("/admin/orders");
   return <SupplierMappingsPageClient />;
 }

@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import ReconciliationPageClient from "../../../_components/ReconciliationPageClient";
 
 export default async function AdminBookkeepingReconciliationPage() {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) redirect("/admin/login");
-  if (!isSuperAdmin(user.role)) redirect("/admin/orders");
+  if (!canViewBookkeeping(user.role)) redirect("/admin/orders");
   return <ReconciliationPageClient />;
 }

@@ -62,3 +62,28 @@ export function canManageLibrary(role: string): boolean {
 export function isCustomer(role: string): boolean {
   return role === "customer";
 }
+
+/**
+ * Outsourced accountant: signs in to /admin, sees only «Бухгалтерия» (read-only) and answers
+ * «Вопросы бухгалтеру». Never staff: `isAdmin` / `getSessionUser` exclude it. See `src/lib/accountantAccess.ts`.
+ */
+export const ACCOUNTANT_ROLE = "accountant";
+
+export function isAccountant(role: string): boolean {
+  return role === ACCOUNTANT_ROLE;
+}
+
+/** «Бухгалтерия» pages and their read-only GET APIs: super admin + accountant. */
+export function canViewBookkeeping(role: string): boolean {
+  return isSuperAdmin(role) || isAccountant(role);
+}
+
+/** «Вопросы бухгалтеру»: create / edit / close questions (the owner side): studio admin + super admin. */
+export function canManageAccountantQuestions(role: string): boolean {
+  return role === "admin" || isSuperAdmin(role);
+}
+
+/** «Вопросы бухгалтеру»: read the list / a question and post to its thread. */
+export function canReadAccountantQuestions(role: string): boolean {
+  return canManageAccountantQuestions(role) || isAccountant(role);
+}

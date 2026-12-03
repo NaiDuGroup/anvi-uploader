@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { isAccountant, isAdmin } from "@/lib/roles";
 import { readLocalFile } from "@/lib/local-storage";
 import { getPresignedDownloadUrl } from "@/lib/r2";
 import { applySafeFileHeaders } from "@/lib/files/safeFileHeaders";
@@ -14,14 +14,18 @@ const isLocalDev = process.env.R2_ACCOUNT_ID === "local-dev";
  * Used when re-editing a mug layout to load the original source photos.
  */
 export async function GET(request: NextRequest) {
-  const user = await getSessionUser();
-  if (!user || !isAdmin(user.role)) {
+  const user = await getBookkeepingSessionUser();
+  if (!user || !(isAdmin(user.role) || isAccountant(user.role))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const key = request.nextUrl.searchParams.get("key");
   if (!key || hasDotSegment(key)) {
     return NextResponse.json({ error: "Invalid key" }, { status: 400 });
+  }
+  // The accountant sees bookkeeping files only: POS receipt photos (`receipts/<idno>/…`).
+  if (isAccountant(user.role) && !key.startsWith("receipts/")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const headers = new Headers({

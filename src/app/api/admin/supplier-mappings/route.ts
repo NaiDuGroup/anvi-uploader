@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
-import { canManagePurchases } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import { listSupplierMappings } from "@/lib/purchasing/purchaseQueries";
 
 /** Remembered «supplier line name → stock item» rules (+ picker options). */
 export async function GET() {
-  const user = await getSessionUser();
-  if (!user || !canManagePurchases(user.role)) {
+  const user = await getBookkeepingSessionUser();
+  if (!user || !canViewBookkeeping(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   try {

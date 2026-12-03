@@ -1140,50 +1140,54 @@ model OrderFileArchive {
 }
 
 model User {
-  id                              String                    @id @default(uuid())
+  id                              String                      @id @default(uuid())
   name                            String
-  displayName                     String?                   @map("display_name")
-  role                            String                    @default("admin")
+  displayName                     String?                     @map("display_name")
+  role                            String                      @default("admin")
   password                        String
   // Customer-portal users (role = "customer") link 1:1 to a StudioCustomer.
   // Staff (admin/superadmin/workshop) leave this null.
-  studioCustomerId                String?                   @unique @map("studio_customer_id")
+  studioCustomerId                String?                     @unique @map("studio_customer_id")
   // Denormalized normalized phone for fast customer login lookups without a join.
-  phoneNormalized                 String?                   @unique @map("phone_normalized")
+  phoneNormalized                 String?                     @unique @map("phone_normalized")
   /// «Что нового»: announcement ids (src/lib/announcements.ts) and hint keys (`<id>:<hint>`) this user has seen.
-  seenAnnouncements               String[]                  @default([]) @map("seen_announcements")
+  seenAnnouncements               String[]                    @default([]) @map("seen_announcements")
   sessions                        Session[]
   comments                        Comment[]
   clientMessages                  ClientMessage[]
-  createdOrders                   Order[]                   @relation("createdOrders")
-  sentToWorkshopOrders            Order[]                   @relation("sentToWorkshopOrders")
-  mugProductsCreated              MugProduct[]              @relation("mugProductsCreated")
-  mugStockMovementsCreated        MugStockMovement[]        @relation("mugStockCreatedBy")
-  notebookProductsCreated         NotebookProduct[]         @relation("notebookProductsCreated")
-  notebookStockMovementsCreated   NotebookStockMovement[]   @relation("notebookStockCreatedBy")
-  penProductsCreated              PenProduct[]              @relation("penProductsCreated")
-  penStockMovementsCreated        PenStockMovement[]        @relation("penStockCreatedBy")
-  mugReceiptsCreated              MugStockReceipt[]         @relation("mugReceiptsCreated")
-  notebookReceiptsCreated         NotebookStockReceipt[]    @relation("notebookReceiptsCreated")
-  penReceiptsCreated              PenStockReceipt[]         @relation("penReceiptsCreated")
-  purchaseLinesPosted             PurchaseInvoiceLine[]     @relation("purchaseLinesPosted")
-  invoicesCreated                 Invoice[]                 @relation("invoicesCreated")
-  lfRollReceiptsCreated           LfRollStockReceipt[]      @relation("lfRollReceiptsCreated")
-  inkReceiptsCreated              InkStockReceipt[]         @relation("inkReceiptsCreated")
-  inkStockMovementsCreated        InkStockMovement[]        @relation("inkStockMovementsCreated")
-  lfRollStockMovementsCreated     LfRollStockMovement[]     @relation("lfRollStockMovementsCreated")
-  sheetPaperReceiptsCreated       SheetPaperStockReceipt[]  @relation("sheetPaperReceiptsCreated")
-  sheetPaperStockMovementsCreated SheetPaperStockMovement[] @relation("sheetPaperStockMovementsCreated")
-  garmentReceiptsCreated          GarmentStockReceipt[]     @relation("garmentReceiptsCreated")
-  garmentStockMovementsCreated    GarmentStockMovement[]    @relation("garmentStockMovementsCreated")
-  dtfConsumableReceiptsCreated    DtfConsumableReceipt[]    @relation("dtfConsumableReceiptsCreated")
-  dtfConsumableMovementsCreated   DtfConsumableMovement[]   @relation("dtfConsumableMovementsCreated")
-  bankStatementsUploaded          BankStatement[]           @relation("bankStatementsUploaded")
-  paymentAllocationsMatched       PaymentAllocation[]       @relation("paymentAllocationsMatched")
-  workshopBatchesCreated          WorkshopBatchLayout[]     @relation("workshopBatchesCreated")
-  studioCustomer                  StudioCustomer?           @relation(fields: [studioCustomerId], references: [id], onDelete: SetNull)
-  stockReceiptsCreated            StockReceipt[]            @relation("stockReceiptsCreated")
-  stockMovementsCreated           StockMovement[]           @relation("stockMovementsCreated")
+  createdOrders                   Order[]                     @relation("createdOrders")
+  sentToWorkshopOrders            Order[]                     @relation("sentToWorkshopOrders")
+  mugProductsCreated              MugProduct[]                @relation("mugProductsCreated")
+  mugStockMovementsCreated        MugStockMovement[]          @relation("mugStockCreatedBy")
+  notebookProductsCreated         NotebookProduct[]           @relation("notebookProductsCreated")
+  notebookStockMovementsCreated   NotebookStockMovement[]     @relation("notebookStockCreatedBy")
+  penProductsCreated              PenProduct[]                @relation("penProductsCreated")
+  penStockMovementsCreated        PenStockMovement[]          @relation("penStockCreatedBy")
+  mugReceiptsCreated              MugStockReceipt[]           @relation("mugReceiptsCreated")
+  notebookReceiptsCreated         NotebookStockReceipt[]      @relation("notebookReceiptsCreated")
+  penReceiptsCreated              PenStockReceipt[]           @relation("penReceiptsCreated")
+  purchaseLinesPosted             PurchaseInvoiceLine[]       @relation("purchaseLinesPosted")
+  invoicesCreated                 Invoice[]                   @relation("invoicesCreated")
+  lfRollReceiptsCreated           LfRollStockReceipt[]        @relation("lfRollReceiptsCreated")
+  inkReceiptsCreated              InkStockReceipt[]           @relation("inkReceiptsCreated")
+  inkStockMovementsCreated        InkStockMovement[]          @relation("inkStockMovementsCreated")
+  lfRollStockMovementsCreated     LfRollStockMovement[]       @relation("lfRollStockMovementsCreated")
+  sheetPaperReceiptsCreated       SheetPaperStockReceipt[]    @relation("sheetPaperReceiptsCreated")
+  sheetPaperStockMovementsCreated SheetPaperStockMovement[]   @relation("sheetPaperStockMovementsCreated")
+  garmentReceiptsCreated          GarmentStockReceipt[]       @relation("garmentReceiptsCreated")
+  garmentStockMovementsCreated    GarmentStockMovement[]      @relation("garmentStockMovementsCreated")
+  dtfConsumableReceiptsCreated    DtfConsumableReceipt[]      @relation("dtfConsumableReceiptsCreated")
+  dtfConsumableMovementsCreated   DtfConsumableMovement[]     @relation("dtfConsumableMovementsCreated")
+  bankStatementsUploaded          BankStatement[]             @relation("bankStatementsUploaded")
+  paymentAllocationsMatched       PaymentAllocation[]         @relation("paymentAllocationsMatched")
+  workshopBatchesCreated          WorkshopBatchLayout[]       @relation("workshopBatchesCreated")
+  studioCustomer                  StudioCustomer?             @relation(fields: [studioCustomerId], references: [id], onDelete: SetNull)
+  stockReceiptsCreated            StockReceipt[]              @relation("stockReceiptsCreated")
+  stockMovementsCreated           StockMovement[]             @relation("stockMovementsCreated")
+  accountantQuestionsCreated      AccountantQuestion[]        @relation("accountantQuestionsCreated")
+  accountantQuestionsAnswered     AccountantQuestion[]        @relation("accountantQuestionsAnswered")
+  accountantQuestionsResolved     AccountantQuestion[]        @relation("accountantQuestionsResolved")
+  accountantQuestionMessages      AccountantQuestionMessage[]
 
   @@map("users")
 }
@@ -1510,6 +1514,7 @@ model BankTransaction {
   statement           BankStatement               @relation(fields: [statementId], references: [id], onDelete: Cascade)
   allocations         PaymentAllocation[]
   supplierAllocations SupplierPaymentAllocation[]
+  accountantQuestions AccountantQuestion[]
 
   @@index([statementId])
   @@index([matchStatus])
@@ -1593,9 +1598,10 @@ model FiscalInvoice {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  invoice     Invoice?            @relation("invoiceFiscalDocs", fields: [invoiceId], references: [id], onDelete: SetNull)
-  client      StudioCustomer?     @relation("clientFiscalInvoices", fields: [clientId], references: [id], onDelete: SetNull)
-  allocations PaymentAllocation[]
+  invoice             Invoice?             @relation("invoiceFiscalDocs", fields: [invoiceId], references: [id], onDelete: SetNull)
+  client              StudioCustomer?      @relation("clientFiscalInvoices", fields: [clientId], references: [id], onDelete: SetNull)
+  allocations         PaymentAllocation[]
+  accountantQuestions AccountantQuestion[]
 
   @@unique([seria, number])
   @@index([eFacturaStatus])
@@ -1771,8 +1777,9 @@ model PurchaseInvoice {
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
-  lines              PurchaseInvoiceLine[]
-  paymentAllocations SupplierPaymentAllocation[]
+  lines               PurchaseInvoiceLine[]
+  paymentAllocations  SupplierPaymentAllocation[]
+  accountantQuestions AccountantQuestion[]
 
   @@unique([seria, number])
   @@index([status])
@@ -2407,4 +2414,67 @@ model ShopEvent {
   @@index([type, createdAt])
   @@index([sessionId])
   @@map("shop_events")
+}
+
+/// «Вопросы бухгалтеру»: a bookkeeping case the outsourced accountant must decide (payment from another
+/// company's IDNO, supplier paid without an invoice, FX difference…). Owner asks → accountant picks an
+/// option (status answered) → owner closes it (done) or cancels it. See src/lib/accountantQuestions.
+model AccountantQuestion {
+  id                String    @id @default(uuid())
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  /// null = the author was deleted.
+  createdById       String?   @map("created_by_id")
+  /// open | answered | done | cancelled
+  status            String    @default("open")
+  counterpartyIdno  String?   @map("counterparty_idno")
+  counterpartyName  String?   @map("counterparty_name")
+  amount            Decimal?  @db.Decimal(14, 2)
+  currency          String    @default("MDL")
+  /// Short title.
+  title             String
+  /// What we see (facts).
+  situation         String
+  /// What we ask.
+  question          String
+  /// Suggested answer choices (string[]; may be empty → accountant answers «other» + a message).
+  options           Json      @default("[]")
+  bankTransactionId String?   @map("bank_transaction_id")
+  fiscalInvoiceId   String?   @map("fiscal_invoice_id")
+  purchaseInvoiceId String?   @map("purchase_invoice_id")
+  /// One of `options`, or "other".
+  answerOption      String?   @map("answer_option")
+  answeredById      String?   @map("answered_by_id")
+  answeredAt        DateTime? @map("answered_at")
+  resolutionNote    String?   @map("resolution_note")
+  resolvedById      String?   @map("resolved_by_id")
+  resolvedAt        DateTime? @map("resolved_at")
+
+  createdBy       User?                       @relation("accountantQuestionsCreated", fields: [createdById], references: [id], onDelete: SetNull)
+  answeredBy      User?                       @relation("accountantQuestionsAnswered", fields: [answeredById], references: [id], onDelete: SetNull)
+  resolvedBy      User?                       @relation("accountantQuestionsResolved", fields: [resolvedById], references: [id], onDelete: SetNull)
+  bankTransaction BankTransaction?            @relation(fields: [bankTransactionId], references: [id], onDelete: SetNull)
+  fiscalInvoice   FiscalInvoice?              @relation(fields: [fiscalInvoiceId], references: [id], onDelete: SetNull)
+  purchaseInvoice PurchaseInvoice?            @relation(fields: [purchaseInvoiceId], references: [id], onDelete: SetNull)
+  messages        AccountantQuestionMessage[]
+
+  @@index([status, createdAt])
+  @@index([counterpartyIdno])
+  @@map("accountant_questions")
+}
+
+/// «Вопросы бухгалтеру»: back-and-forth thread under a question.
+model AccountantQuestionMessage {
+  id         String   @id @default(uuid())
+  questionId String   @map("question_id")
+  /// null = the author was deleted.
+  authorId   String?  @map("author_id")
+  text       String
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  question AccountantQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  author   User?              @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([questionId, createdAt])
+  @@map("accountant_question_messages")
 }

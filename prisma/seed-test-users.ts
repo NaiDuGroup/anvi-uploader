@@ -13,6 +13,7 @@ const TEST_USERS = [
   { name: "e2e-admin@anvi.test", role: "admin" as const },
   { name: "e2e-workshop@anvi.test", role: "workshop" as const },
   { name: "e2e-superadmin@anvi.test", role: "superadmin" as const },
+  { name: "e2e-accountant@anvi.test", role: "accountant" as const },
 ];
 
 const TEST_PASSWORD = "testpass123";

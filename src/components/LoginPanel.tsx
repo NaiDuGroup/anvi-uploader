@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { ACCOUNTANT_HOME } from "@/lib/accountantAccess";
+import { ACCOUNTANT_ROLE } from "@/lib/roles";
 
 type LoginMode = "client" | "staff";
 
@@ -100,7 +102,8 @@ export default function LoginPanel({
         setLoading(false);
         return;
       }
-      router.push("/admin/orders");
+      const me = (await res.json().catch(() => null)) as { role?: string } | null;
+      router.push(me?.role === ACCOUNTANT_ROLE ? ACCOUNTANT_HOME : "/admin/orders");
     } catch {
       setError(t.login.errorServer);
       setLoading(false);

@@ -1,0 +1,99 @@
+/**
+ * Role «accountant» (outsourced accountant): what an accountant session may open.
+ *
+ * Enforced in three layers:
+ * 1. `src/middleware.ts` — accountant sessions carry a token prefixed {@link ACCOUNTANT_SESSION_PREFIX}
+ *    (set at login, see `createSession`). For such a cookie the middleware answers 403 to every API call
+ *    outside {@link isAccountantApiAllowed} and redirects every /admin page outside
+ *    {@link isAccountantPageAllowed} to {@link ACCOUNTANT_HOME}. The prefix cannot be forged: the token
+ *    must still match a stored session.
+ * 2. `getSessionUser()` never returns an accountant (so every staff route that only checks
+ *    «signed in» refuses them); bookkeeping pages + read-only GET routes use
+ *    `getBookkeepingSessionUser()` + `canViewBookkeeping()`.
+ * 3. «Вопросы бухгалтеру» routes check the PATCH permission matrix (`src/lib/accountantQuestions`).
+ *
+ * Edge-safe: no Prisma / Node imports (the middleware imports this file).
+ */
+
+export const ACCOUNTANT_SESSION_PREFIX = "acct_";
+
+/** Where an accountant lands (login, any page they may not open). */
+export const ACCOUNTANT_HOME = "/admin/bookkeeping/questions";
+
+export function isAccountantSessionToken(token: string | undefined | null): boolean {
+  return typeof token === "string" && token.startsWith(ACCOUNTANT_SESSION_PREFIX);
+}
+
+const SEG = "[^/]+";
+
+/** Read-only endpoints the «Бухгалтерия» pages load (GET / HEAD). Exact paths, no prefixes. */
+const READ_PATTERNS: readonly RegExp[] = [
+  // Сверка
+  /^\/api\/admin\/bank-statements$/,
+  new RegExp(`^/api/admin/bank-statements/${SEG}$`),
+  /^\/api\/admin\/bank-transactions$/,
+  /^\/api\/admin\/reconciliation$/,
+  /^\/api\/admin\/reconciliation\/clients$/,
+  /^\/api\/admin\/reconciliation\/queue$/,
+  new RegExp(`^/api/admin/reconciliation/act/${SEG}$`),
+  new RegExp(`^/api/admin/reconciliation/act/${SEG}/pdf$`),
+  new RegExp(`^/api/admin/reconciliation/debtors/${SEG}/open-invoices$`),
+  // Продажи (e-Factura)
+  /^\/api\/admin\/fiscal-invoices$/,
+  /^\/api\/admin\/fiscal-invoices\/enrich-details$/,
+  new RegExp(`^/api/admin/fiscal-invoices/${SEG}$`),
+  // Взаиморасчёты
+  /^\/api\/admin\/settlements$/,
+  /^\/api\/admin\/settlements\/journal$/,
+  /^\/api\/admin\/settlements\/supplier-match$/,
+  new RegExp(`^/api/admin/settlements/${SEG}$`),
+  new RegExp(`^/api/admin/settlements/${SEG}/act$`),
+  // Покупки
+  /^\/api\/admin\/suppliers$/,
+  /^\/api\/admin\/suppliers\/payments$/,
+  /^\/api\/admin\/purchase-invoices$/,
+  new RegExp(`^/api/admin/purchase-invoices/${SEG}$`),
+  /^\/api\/admin\/supplier-mappings$/,
+  // POS receipt photos (route itself limits the accountant to `receipts/` keys)
+  /^\/api\/admin\/file-by-key$/,
+  // Вопросы бухгалтеру
+  /^\/api\/admin\/accountant-questions$/,
+  new RegExp(`^/api/admin/accountant-questions/${SEG}$`),
+  // Session
+  /^\/api\/auth\/me$/,
+];
+
+/** The only writes an accountant may send. */
+const WRITE_PATTERNS: Readonly<Record<string, readonly RegExp[]>> = {
+  POST: [
+    new RegExp(`^/api/admin/accountant-questions/${SEG}/messages$`),
+    /^\/api\/auth\/login$/,
+    /^\/api\/auth\/logout$/,
+  ],
+  PATCH: [new RegExp(`^/api/admin/accountant-questions/${SEG}$`)],
+};
+
+function normalizePath(pathname: string): string {
+  // Next serves `/x/` as `/x`; never let a trailing slash dodge an exact pattern.
+  return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+}
+
+/** May an accountant session call `method pathname`? Anything not listed → false (fail closed). */
+export function isAccountantApiAllowed(method: string, pathname: string): boolean {
+  const path = normalizePath(pathname);
+  if (path.includes("..") || path.includes("//")) return false;
+  const m = method.toUpperCase();
+  if (m === "GET" || m === "HEAD") return READ_PATTERNS.some((re) => re.test(path));
+  return (WRITE_PATTERNS[m] ?? []).some((re) => re.test(path));
+}
+
+function isUnder(pathname: string, section: string): boolean {
+  return pathname === section || pathname.startsWith(`${section}/`);
+}
+
+/** /admin pages an accountant may open: «Бухгалтерия» (all tabs) + the login page. */
+export function isAccountantPageAllowed(pathname: string): boolean {
+  const path = normalizePath(pathname);
+  if (path.includes("..")) return false;
+  return path === "/admin/login" || isUnder(path, "/admin/bookkeeping");
+}

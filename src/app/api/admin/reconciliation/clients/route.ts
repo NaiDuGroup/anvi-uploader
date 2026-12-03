@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import { STATEMENT_EFACTURA_STATUSES } from "@/lib/reconciliation/autoMatch";
 
 export const runtime = "nodejs";
@@ -13,9 +13,9 @@ export const runtime = "nodejs";
  * otherwise archived-only clients like ROTAN never appear in the dropdown.
  */
 export async function GET() {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isSuperAdmin(user.role)) {
+  if (!canViewBookkeeping(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

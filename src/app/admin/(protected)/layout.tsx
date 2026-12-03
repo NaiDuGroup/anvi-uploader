@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { getSessionUser } from "@/lib/auth";
+import { getBookkeepingSessionUser } from "@/lib/auth";
 import { resolveCompanyLogoImgSrc } from "@/lib/companyLogoShared";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { resolveStudioInfo } from "@/lib/studioInfo/studioInfo";
@@ -14,7 +14,8 @@ export default async function AdminProtectedLayout({
   children: ReactNode;
 }) {
   const [user, profile] = await Promise.all([
-    getSessionUser(),
+    // Accountant included: the middleware keeps them inside «Бухгалтерия»; staff pages use getSessionUser().
+    getBookkeepingSessionUser(),
     getOrCreateCompanyProfile(),
   ]);
   if (!user) {

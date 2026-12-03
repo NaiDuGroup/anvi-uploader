@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import { isEFacturaLive } from "@/lib/efactura";
 import {
   FISCAL_STATUS_BUCKET_CODES,
@@ -33,9 +33,9 @@ function parsePaymentFilter(raw: string | null): PaymentFilter | null {
 }
 
 export async function GET(request: NextRequest) {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isSuperAdmin(user.role)) {
+  if (!canViewBookkeeping(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

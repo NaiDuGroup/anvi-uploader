@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
-import { canManagePurchases } from "@/lib/roles";
+import { getBookkeepingSessionUser, getSessionUser } from "@/lib/auth";
+import { canViewBookkeeping, canManagePurchases } from "@/lib/roles";
 import { InvoiceListFilter, listPurchaseInvoices } from "@/lib/purchasing/purchaseQueries";
 import { syncPurchaseInvoices } from "@/lib/purchasing/syncPurchaseInvoices";
 import { PurchaseSyncFailure, type PurchaseSyncErrorResponse } from "@/lib/purchasing/dto";
@@ -11,8 +11,8 @@ export const maxDuration = 300;
 
 /** Incoming supplier invoices (open by default; `?filter=all` for history). */
 export async function GET(request: NextRequest) {
-  const user = await getSessionUser();
-  if (!user || !canManagePurchases(user.role)) {
+  const user = await getBookkeepingSessionUser();
+  if (!user || !canViewBookkeeping(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   const filter: InvoiceListFilter =

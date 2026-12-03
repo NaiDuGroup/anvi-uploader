@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser, getSessionUser } from "@/lib/auth";
+import { canViewBookkeeping, isSuperAdmin } from "@/lib/roles";
 import { isEFacturaLive } from "@/lib/efactura";
 import {
   countReprocessableReceipts,
@@ -19,9 +19,9 @@ export const maxDuration = 300;
  * GET: progress only — how many invoices still need detail enrichment.
  */
 export async function GET() {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isSuperAdmin(user.role)) {
+  if (!canViewBookkeeping(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

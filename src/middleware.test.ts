@@ -117,7 +117,7 @@ describe("middleware — print.anvi.md (unchanged)", () => {
   });
 
   it("matcher skips the API and Next build assets", () => {
-    const re = new RegExp(`^${config.matcher[0]!.replace("/((?!", "/(?!").replace(").*)", ").*")}$`);
+    const re = new RegExp(`^${(config.matcher[0] as string).replace("/((?!", "/(?!").replace(").*)", ").*")}$`);
     expect(re.test("/api/shop/checkout")).toBe(false);
     expect(re.test("/_next/static/chunk.js")).toBe(false);
     expect(re.test("/admin/orders")).toBe(true);
@@ -125,3 +125,70 @@ describe("middleware — print.anvi.md (unchanged)", () => {
     expect(re.test("/")).toBe(true);
   });
 });
+
+describe("middleware — accountant sessions", () => {
+  const acct = { admin_session: "acct_0123abcd" };
+
+  function callApi(method: string, url: string, cookies: Record<string, string>) {
+    const u = new URL(url);
+    const headers = new Headers({ host: u.host, cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ") });
+    return middleware(new NextRequest(u, { method, headers }));
+  }
+
+  it("the API matcher only fires for an accountant cookie", () => {
+    const api = config.matcher[1] as { source: string; has: Array<{ type: string; key: string; value: string }> };
+    expect(api.source).toBe("/api/:path*");
+    expect(api.has).toEqual([{ type: "cookie", key: "admin_session", value: "acct_.*" }]);
+    const value = new RegExp(`^${api.has[0]!.value}$`);
+    expect(value.test("acct_0123")).toBe(true);
+    expect(value.test("0123abcd")).toBe(false);
+  });
+
+  it("refuses bookkeeping writes and every other admin API with 403", async () => {
+    for (const [method, path] of [
+      ["PUT", "/api/admin/settlements/category"],
+      ["POST", "/api/admin/fiscal-invoices/sync"],
+      ["POST", "/api/admin/bank-transactions/x/match"],
+      ["POST", "/api/admin/accountant-questions"],
+      ["GET", "/api/admin/users"],
+      ["GET", "/api/orders"],
+      ["POST", "/api/upload-url"],
+    ] as const) {
+      const res = callApi(method, `https://print.anvi.md${path}`, acct);
+      expect(res.status, `${method} ${path}`).toBe(403);
+      expect(await res.json()).toEqual({ error: "Forbidden: accountant (read-only)" });
+    }
+  });
+
+  it("lets bookkeeping reads and the question answers through", () => {
+    for (const [method, path] of [
+      ["GET", "/api/admin/settlements"],
+      ["GET", "/api/admin/reconciliation/queue"],
+      ["PATCH", "/api/admin/accountant-questions/abc"],
+      ["POST", "/api/admin/accountant-questions/abc/messages"],
+      ["POST", "/api/auth/logout"],
+    ] as const) {
+      const res = callApi(method, `https://print.anvi.md${path}`, acct);
+      expect(res.headers.get("x-middleware-next"), `${method} ${path}`).toBe("1");
+    }
+  });
+
+  it("does nothing to other sessions' API calls", () => {
+    const res = callApi("PUT", "https://print.anvi.md/api/admin/settlements/category", { admin_session: "0123abcd" });
+    expect(res.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("keeps the accountant inside «Бухгалтерия»", () => {
+    const orders = call("https://print.anvi.md/admin/orders", acct);
+    expect(orders.status).toBe(307);
+    expect(orders.headers.get("location")).toBe("https://print.anvi.md/admin/bookkeeping/questions");
+    expect(call("https://print.anvi.md/admin", acct).headers.get("location")).toBe(
+      "https://print.anvi.md/admin/bookkeeping/questions",
+    );
+    expect(call("https://print.anvi.md/admin/bookkeeping/settlements/1", acct).headers.get("x-middleware-next")).toBe("1");
+    expect(call("https://print.anvi.md/admin/login", acct).headers.get("x-middleware-next")).toBe("1");
+    // Staff unchanged.
+    expect(call("https://print.anvi.md/admin/orders", { admin_session: "t" }).headers.get("x-middleware-next")).toBe("1");
+  });
+});
+

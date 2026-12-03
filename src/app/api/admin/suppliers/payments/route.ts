@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { isAccountant, isAdmin } from "@/lib/roles";
 import { normalizeCounterparty } from "@/lib/bankStatement/counterparty";
 
 export const runtime = "nodejs";
@@ -17,9 +17,9 @@ function kindFilter(kind: Kind): Prisma.BankTransactionWhereInput {
 
 /** Lists individual outgoing payments for one supplier (by IDNO, or by name). */
 export async function GET(request: NextRequest) {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isAdmin(user.role)) {
+  if (!isAdmin(user.role) && !isAccountant(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

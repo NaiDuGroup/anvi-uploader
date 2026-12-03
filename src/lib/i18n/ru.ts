@@ -473,6 +473,7 @@ export const ru: TranslationDictionary = {
     roleAdmin: "Админ студии",
     roleSuperAdmin: "Супер Админ",
     roleWorkshop: "Цех",
+    roleAccountant: "Бухгалтер",
     newOrder: "Новый заказ",
     createOrder: "Создать заказ",
     newOrderPage: {
@@ -1281,6 +1282,7 @@ export const ru: TranslationDictionary = {
     bookkeepingTabSales: "Продажи",
     bookkeepingTabPurchases: "Закупки",
     bookkeepingTabSettlements: "Взаиморасчёты",
+    bookkeepingTabQuestions: "Вопросы бухгалтеру",
     bookkeepingTabFiscal: "Продажи",
     navReconciliation: "Сверка",
     navFiscalInvoices: "Фактуры",

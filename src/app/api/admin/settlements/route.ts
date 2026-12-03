@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireSuperAdmin } from "@/lib/settlements/guard";
+import { requireBookkeepingReader } from "@/lib/settlements/guard";
 import { loadSettlementsWithChecks } from "@/lib/settlements/checksLoad";
 
 export const runtime = "nodejs";
@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 /** «Взаиморасчёты»: signed balance per fiscal code across sales and purchases + «Проверить» signals. */
 export async function GET() {
-  const g = await requireSuperAdmin();
+  const g = await requireBookkeepingReader();
   if ("response" in g) return g.response;
   try {
     return NextResponse.json(await loadSettlementsWithChecks());

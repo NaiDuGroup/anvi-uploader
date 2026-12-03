@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireSuperAdmin } from "@/lib/settlements/guard";
+import { requireBookkeepingReader } from "@/lib/settlements/guard";
 import { isAuditAction, listAudit } from "@/lib/settlements/audit";
 
 export const runtime = "nodejs";
 
 /** «Журнал»: newest first; `?idno=&action=&user=(name|auto)&page=&pageSize=`. */
 export async function GET(request: NextRequest) {
-  const g = await requireSuperAdmin();
+  const g = await requireBookkeepingReader();
   if ("response" in g) return g.response;
   const q = request.nextUrl.searchParams;
   const idno = q.get("idno")?.trim().slice(0, 64) || null;

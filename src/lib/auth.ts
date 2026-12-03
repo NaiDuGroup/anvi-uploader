@@ -3,6 +3,8 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import type { Prisma, StudioCustomer, User } from "@prisma/client";
 import { prisma } from "./prisma";
+import { ACCOUNTANT_SESSION_PREFIX, isAccountantSessionToken } from "./accountantAccess";
+import { isAccountant } from "./roles";
 
 export const ADMIN_SESSION_COOKIE = "admin_session";
 export const CUSTOMER_SESSION_COOKIE = "customer_session";
@@ -29,8 +31,13 @@ export function verifyPassword(password: string, stored: string): boolean {
   return timingSafeEqual(hashBuf, suppliedBuf);
 }
 
-export async function createSession(userId: string): Promise<string> {
-  const token = randomBytes(32).toString("hex");
+/**
+ * `role` = the user's role at login: accountant sessions get the {@link ACCOUNTANT_SESSION_PREFIX}
+ * token prefix so the middleware can fence them off without a DB lookup.
+ */
+export async function createSession(userId: string, role?: string): Promise<string> {
+  const raw = randomBytes(32).toString("hex");
+  const token = role && isAccountant(role) ? `${ACCOUNTANT_SESSION_PREFIX}${raw}` : raw;
   await prisma.session.create({
     data: {
       userId,
@@ -63,6 +70,9 @@ async function readSessionUser<T extends Prisma.UserInclude | undefined>(
     }
     return null;
   }
+  // Accountant ⇔ prefixed token. A role change after login (either way) ends the session:
+  // the middleware fences accountants by the prefix, so the two must never disagree.
+  if (isAccountant(session.user.role) !== isAccountantSessionToken(token)) return null;
 
   return session.user as
     | (T extends Prisma.UserInclude ? Prisma.UserGetPayload<{ include: T }> : User)
@@ -79,6 +89,19 @@ async function readSessionUser<T extends Prisma.UserInclude | undefined>(
  * In non-RSC contexts (API route handlers) `cache()` is a no-op pass-through.
  */
 export const getSessionUser = cache(async (): Promise<User | null> => {
+  const user = await getBookkeepingSessionUser();
+  if (!user) return null;
+  // The accountant is not staff: every route guarded by «signed in» alone refuses them.
+  if (isAccountant(user.role)) return null;
+  return user;
+});
+
+/**
+ * Admin-cookie session including the «accountant» role. Only for «Бухгалтерия» pages, their
+ * read-only GET routes and «Вопросы бухгалтеру» — pair it with `canViewBookkeeping()` /
+ * an explicit role check. Everything else uses {@link getSessionUser}.
+ */
+export const getBookkeepingSessionUser = cache(async (): Promise<User | null> => {
   const user = await readSessionUser(ADMIN_SESSION_COOKIE);
   if (!user) return null;
   if (user.role === "customer") return null;

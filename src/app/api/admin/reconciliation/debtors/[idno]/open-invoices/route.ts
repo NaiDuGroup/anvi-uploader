@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import { STATEMENT_EFACTURA_STATUSES } from "@/lib/reconciliation/autoMatch";
 import { excludeNonDeliveryWhere } from "@/lib/reconciliation/fiscalFlags";
 
@@ -15,9 +15,9 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ idno: string }> },
 ) {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isSuperAdmin(user.role)) {
+  if (!canViewBookkeeping(user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

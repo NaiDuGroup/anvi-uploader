@@ -9,6 +9,12 @@ import {
   shopRelPath,
   shopRobotsTxt,
 } from "@/lib/storefront/shopHost";
+import {
+  ACCOUNTANT_HOME,
+  isAccountantApiAllowed,
+  isAccountantPageAllowed,
+  isAccountantSessionToken,
+} from "@/lib/accountantAccess";
 
 /** `?lang=ru` on a storefront link (e-mails): the page renders in it and the choice sticks. */
 function shopLangParam(request: NextRequest): "ro" | "ru" | "en" | null {
@@ -77,7 +83,20 @@ function shopHostMiddleware(request: NextRequest): NextResponse {
   return res;
 }
 
+/**
+ * API calls reach the middleware only with an accountant session cookie (see `config.matcher`):
+ * everything outside the accountant allowlist is refused here (403), before any route code runs.
+ */
+function accountantApiGuard(request: NextRequest): NextResponse {
+  const token = request.cookies.get("admin_session")?.value;
+  if (isAccountantSessionToken(token) && !isAccountantApiAllowed(request.method, request.nextUrl.pathname)) {
+    return NextResponse.json({ error: "Forbidden: accountant (read-only)" }, { status: 403 });
+  }
+  return NextResponse.next();
+}
+
 export function middleware(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/api/")) return accountantApiGuard(request);
   if (isShopHost(request.headers.get("host"))) return shopHostMiddleware(request);
 
   const { pathname } = request.nextUrl;
@@ -112,6 +131,10 @@ export function middleware(request: NextRequest) {
 
   if (pathname.startsWith("/admin")) {
     if (adminToken) {
+      // Accountant: «Бухгалтерия» only; any other admin page → «Вопросы бухгалтеру».
+      if (isAccountantSessionToken(adminToken) && !isAccountantPageAllowed(pathname)) {
+        return NextResponse.redirect(new URL(ACCOUNTANT_HOME, request.url));
+      }
       return NextResponse.next();
     }
     // Logged-in customer accidentally inside the admin area -> back to cabinet.
@@ -149,7 +172,12 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  // Every path but the API and Next build assets: shop hosts route all pages
-  // (and /robots.txt); other hosts only act on /admin and /cabinet above.
-  matcher: ["/((?!api/|_next/static/|_next/image).*)"],
+  matcher: [
+    // Every path but the API and Next build assets: shop hosts route all pages
+    // (and /robots.txt); other hosts only act on /admin and /cabinet above.
+    "/((?!api/|_next/static/|_next/image).*)",
+    // The API only for accountant sessions (token prefix `ACCOUNTANT_SESSION_PREFIX`, `acct_`):
+    // everyone else's API calls (and large uploads) never pass through the middleware.
+    { source: "/api/:path*", has: [{ type: "cookie", key: "admin_session", value: "acct_.*" }] },
+  ],
 };

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { getSessionUser } from "@/lib/auth";
-import { isSuperAdmin } from "@/lib/roles";
+import { getBookkeepingSessionUser } from "@/lib/auth";
+import { canViewBookkeeping } from "@/lib/roles";
 import BookkeepingLayoutClient from "../../_components/BookkeepingLayoutClient";
 
 export default async function BookkeepingLayout({
@@ -9,9 +9,9 @@ export default async function BookkeepingLayout({
 }: {
   children: ReactNode;
 }) {
-  const user = await getSessionUser();
+  const user = await getBookkeepingSessionUser();
   if (!user) redirect("/admin/login");
-  if (!isSuperAdmin(user.role)) redirect("/admin/orders");
+  if (!canViewBookkeeping(user.role)) redirect("/admin/orders");
 
-  return <BookkeepingLayoutClient>{children}</BookkeepingLayoutClient>;
+  return <BookkeepingLayoutClient role={user.role}>{children}</BookkeepingLayoutClient>;
 }

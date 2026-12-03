@@ -440,6 +440,7 @@ export const en: TranslationDictionary = {
     roleAdmin: "Studio Admin",
     roleSuperAdmin: "Super Admin",
     roleWorkshop: "Workshop",
+    roleAccountant: "Accountant",
     newOrder: "New Order",
     createOrder: "Create Order",
     newOrderPage: {
@@ -1238,6 +1239,7 @@ export const en: TranslationDictionary = {
     bookkeepingTabSales: "Sales",
     bookkeepingTabPurchases: "Purchases",
     bookkeepingTabSettlements: "Settlements",
+    bookkeepingTabQuestions: "Questions for accountant",
     bookkeepingTabFiscal: "Sales",
     navReconciliation: "Reconciliation",
     navFiscalInvoices: "Fiscal invoices",
