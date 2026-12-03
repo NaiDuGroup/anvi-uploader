@@ -57,6 +57,8 @@ model Order {
   paymentProvider          String?                   @map("payment_provider")
   /// Provider's payment / transaction id.
   paymentRef               String?                   @map("payment_ref")
+  /// Provider state of the latest online payment attempt (Paynet: `{ provider, order, paymentId, link, expiresAt, amountBani, startedAt, error? }`, see `PaynetPaymentMeta`). The full signed link is only answered by Paynet's POST, so it is kept here to send the customer back to an open payment.
+  paymentMeta              Json?                     @map("payment_meta")
   /// Storefront customer (no registration): name and optional e-mail; the phone stays in `phone`.
   customerName             String?                   @map("customer_name")
   customerEmail            String?                   @map("customer_email")

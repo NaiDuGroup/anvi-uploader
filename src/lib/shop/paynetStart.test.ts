@@ -2,8 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { PaymentAlreadyPaidError, paynetReturnUrl, startPaynetPayment, type StartPaymentInput } from "./payment";
-import { paynetConfig, type PaynetConfig, type PaynetPayment } from "./paynet";
+import {
+  PaymentAlreadyPaidError,
+  PaymentCheckFailedError,
+  PaymentPendingError,
+  paynetReturnUrl,
+  startPaynetPayment,
+  type StartPaymentInput,
+} from "./payment";
+import { PaynetError, paynetConfig, type PaynetConfig, type PaynetPayment, type PaynetPaymentMeta } from "./paynet";
 
 const CFG = paynetConfig({
   PAYNET_API_URL: "https://paynet.example",
@@ -40,15 +47,36 @@ const pay = (order: number, over: Partial<PaynetPayment> = {}): PaynetPayment =>
 });
 
 function deps(existing: Record<number, PaynetPayment>) {
-  const get = vi.fn(async (_c: PaynetConfig, n: number) => existing[n] ?? null);
-  const create = vi.fn(async (_c: PaynetConfig, i: { paynetOrder: number; amountBani: number }) => existing[i.paynetOrder] ?? pay(i.paynetOrder, { amount: { requestAmount: i.amountBani, paidAmount: null } }));
+  const get = vi.fn(async (_c: PaynetConfig, n: number): Promise<PaynetPayment | null> => existing[n] ?? null);
+  const create = vi.fn(async (_c: PaynetConfig, i: { paynetOrder: number; amountBani: number }) =>
+    pay(i.paynetOrder, { amount: { requestAmount: i.amountBani, paidAmount: null } }),
+  );
   return { get, create, now: () => NOW };
 }
 
+/** What `persist` saved, in order. */
+function saver() {
+  const saved: { paymentMeta: PaynetPaymentMeta; paymentRef?: string }[] = [];
+  return { saved, persist: vi.fn(async (d: { paymentMeta: PaynetPaymentMeta; paymentRef?: string }) => void saved.push(d)) };
+}
+
+/** A stored attempt as `paymentMeta` (link from the POST, expiry we sent: 20:00 Chisinau = 18:00Z). */
+const stored = (order: number, over: Partial<PaynetPaymentMeta> = {}): PaynetPaymentMeta => ({
+  provider: "paynet",
+  order,
+  startedAt: "2026-11-06T15:00:00.000Z",
+  paymentId: 500 + (order % 100),
+  link: `https://pay/${order}?s=stored`,
+  expiresAt: "2026-11-06T18:00:00.000Z",
+  amountBani: 32500,
+  ...over,
+});
+
 describe("startPaynetPayment", () => {
-  it("first attempt: Order = orderNumber × 100, bani, localized title, return links, prefilled customer", async () => {
+  it("first attempt: Order = orderNumber × 100, bani, localized title, return links, prefilled customer; saved before and after the POST", async () => {
     const d = deps({});
-    const r = await startPaynetPayment(CFG, input(), ENV, d);
+    const s = saver();
+    const r = await startPaynetPayment(CFG, input({ persist: s.persist }), ENV, d);
     expect(r).toEqual({ provider: "paynet", redirectUrl: "https://pay/123400?s=sig", paymentRef: "paynet:123400:500" });
     expect(d.create).toHaveBeenCalledTimes(1);
     expect(d.create.mock.calls[0][1]).toEqual({
@@ -60,39 +88,117 @@ describe("startPaynetPayment", () => {
       cancelUrl: "https://anvi.md/comanda/tok?pay=cancel",
       customer: { code: "1234", firstName: "Ana", lastName: "Maria Pop", email: "a@x.md", phone: "+37360000000" },
       now: NOW,
+      expiresAt: new Date("2026-11-06T18:00:00Z"),
     });
+    expect(s.saved).toEqual([
+      { paymentMeta: { provider: "paynet", order: 123400, startedAt: NOW.toISOString() } },
+      {
+        paymentMeta: {
+          provider: "paynet",
+          order: 123400,
+          startedAt: NOW.toISOString(),
+          paymentId: 500,
+          link: "https://pay/123400?s=sig",
+          expiresAt: "2026-11-06T18:00:00.000Z",
+          amountBani: 32500,
+        },
+        paymentRef: "paynet:123400:500",
+      },
+    ]);
   });
 
-  it("pay again with the same amount re-uses the open payment (same Order → same link)", async () => {
-    const d = deps({ 123401: pay(123401) });
-    const r = await startPaynetPayment(CFG, input({ previousRef: "paynet:123401:501" }), ENV, d);
+  it("status 1 with our stored link still valid → that link, no POST", async () => {
+    const d = deps({ 123401: pay(123401, { paymentLink: "https://short/123401" }) });
+    const s = saver();
+    const r = await startPaynetPayment(CFG, input({ previousRef: "paynet:123401:501", previousMeta: stored(123401), persist: s.persist }), ENV, d);
+    expect(r).toEqual({ provider: "paynet", redirectUrl: "https://pay/123401?s=stored", paymentRef: "paynet:123401:501" });
+    expect(d.create).not.toHaveBeenCalled();
+    expect(s.persist).not.toHaveBeenCalled();
+  });
+
+  it("status 1 but our expiry passed (or within 5 min), or another amount → a new Order number", async () => {
+    const late = new Date("2026-11-06T17:56:00Z").getTime(); // 4 min left
+    const d1 = { ...deps({ 123400: pay(123400) }), now: () => new Date(late) };
+    expect((await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500", previousMeta: stored(123400) }), ENV, d1)).paymentRef).toBe(
+      "paynet:123401:501",
+    );
+    expect(d1.create.mock.calls[0][1].paynetOrder).toBe(123401);
+    const d2 = deps({ 123400: pay(123400) });
+    const r = await startPaynetPayment(CFG, input({ amountMdl: 330, previousRef: "paynet:123400:500", previousMeta: stored(123400) }), ENV, d2);
     expect(r.paymentRef).toBe("paynet:123401:501");
-    expect(r.redirectUrl).toBe("https://pay/123401?s=sig");
-    expect(d.create.mock.calls[0][1].paynetOrder).toBe(123401);
+    expect(d2.create).toHaveBeenCalledTimes(1);
   });
 
-  it("expired / expiring soon or another amount → the next attempt number", async () => {
-    const expired = deps({ 123400: pay(123400, { expiryDate: "2026-11-06 17:30:00" }) });
-    expect((await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500" }), ENV, expired)).paymentRef).toBe("paynet:123401:501");
-    const soon = deps({ 123400: pay(123400, { expiryDate: "2026-11-06 18:05:00" }) });
-    expect((await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500" }), ENV, soon)).paymentRef).toBe("paynet:123401:501");
-    const repriced = deps({ 123400: pay(123400), 123401: pay(123401, { amount: { requestAmount: 1, paidAmount: null } }) });
-    const r = await startPaynetPayment(CFG, input({ amountMdl: 330, previousRef: "paynet:123400:500" }), ENV, repriced);
+  it("an older ref without a stored link (legacy) → a new Order number, never the same one again", async () => {
+    const d = deps({ 123400: pay(123400) });
+    expect((await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500" }), ENV, d)).paymentRef).toBe("paynet:123401:501");
+    expect(d.create.mock.calls.map((c) => c[1].paynetOrder)).toEqual([123401]);
+  });
+
+  it("declined / refunded (5) → a new Order number", async () => {
+    const d = deps({ 123400: pay(123400, { status: 5, paidDate: "2026-11-06 17:00:00", amount: { requestAmount: 32500, paidAmount: 32500 } }) });
+    const r = await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500", previousMeta: stored(123400) }), ENV, d);
+    expect(r.paymentRef).toBe("paynet:123401:501");
+  });
+
+  it("status 3 (at the bank) → PaymentPendingError, no POST", async () => {
+    const d = deps({ 123400: pay(123400, { status: 3 }) });
+    const err = await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500", previousMeta: stored(123400) }), ENV, d).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PaymentPendingError);
+    expect((err as PaymentPendingError).paymentRef).toBe("paynet:123400:500");
+    expect(d.create).not.toHaveBeenCalled();
+    // An older ref at the bank blocks too, even when a newer attempt failed.
+    const d2 = deps({ 123400: pay(123400, { status: 3 }) });
+    const meta = { provider: "paynet" as const, order: 123401, startedAt: "x", error: "timeout" };
+    await expect(startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500", previousMeta: meta }), ENV, d2)).rejects.toBeInstanceOf(PaymentPendingError);
+    expect(d2.create).not.toHaveBeenCalled();
+  });
+
+  it("status 6 (paid, partly refunded) and 4 → PaymentAlreadyPaidError, no new payment", async () => {
+    for (const status of [4, 6]) {
+      const d = deps({ 123400: pay(123400, { status, paidDate: "2026-11-06 17:59:00", amount: { requestAmount: 32500, paidAmount: 32500 } }) });
+      const err = await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500" }), ENV, d).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(PaymentAlreadyPaidError);
+      expect((err as PaymentAlreadyPaidError).paymentRef).toBe("paynet:123400:500");
+      expect(d.create).not.toHaveBeenCalled();
+    }
+  });
+
+  it("the status check fails → PaymentCheckFailedError, no POST", async () => {
+    const d = deps({});
+    d.get.mockRejectedValueOnce(new PaynetError("paynet_timeout", 0, "TIMEOUT"));
+    await expect(startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500", previousMeta: stored(123400) }), ENV, d)).rejects.toBeInstanceOf(
+      PaymentCheckFailedError,
+    );
+    expect(d.create).not.toHaveBeenCalled();
+  });
+
+  it("a POST that fails (e.g. timeout at checkout) spends its number: the retry uses the next Order", async () => {
+    const d = deps({});
+    const s = saver();
+    d.create.mockRejectedValueOnce(new PaynetError("paynet_timeout /api/order", 0, "TIMEOUT"));
+    await expect(startPaynetPayment(CFG, input({ persist: s.persist }), ENV, d)).rejects.toBeInstanceOf(PaynetError);
+    expect(s.saved.map((x) => x.paymentMeta)).toEqual([
+      { provider: "paynet", order: 123400, startedAt: NOW.toISOString() },
+      { provider: "paynet", order: 123400, startedAt: NOW.toISOString(), error: "paynet_timeout /api/order" },
+    ]);
+    // Paynet may have registered it after all (status 1, link unknown to us): never POST 123400 again.
+    d.get.mockImplementation(async (_c, n) => (n === 123400 ? pay(123400) : null));
+    const r = await startPaynetPayment(CFG, input({ previousMeta: s.saved[1].paymentMeta, persist: s.persist }), ENV, d);
+    expect(r.paymentRef).toBe("paynet:123401:501");
+    expect(d.create.mock.calls.map((c) => c[1].paynetOrder)).toEqual([123400, 123401]);
+  });
+
+  it("a number Paynet already holds is skipped, not POSTed again", async () => {
+    const d = deps({ 123401: pay(123401, { status: 5 }) });
+    const r = await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500" }), ENV, { ...d, get: vi.fn(async (_c: PaynetConfig, n: number) => (n === 123400 ? pay(123400, { status: 5 }) : n === 123401 ? pay(123401, { status: 1 }) : null)) });
     expect(r.paymentRef).toBe("paynet:123402:502");
-    expect(repriced.create).toHaveBeenCalledTimes(1);
+    expect(d.create.mock.calls.map((c) => c[1].paynetOrder)).toEqual([123402]);
   });
 
   it("a ref of another order is ignored (attempt 0)", async () => {
     const d = deps({});
     expect((await startPaynetPayment(CFG, input({ previousRef: "paynet:999907:1" }), ENV, d)).paymentRef).toBe("paynet:123400:500");
-  });
-
-  it("already paid on Paynet → PaymentAlreadyPaidError with its ref, no new payment", async () => {
-    const d = deps({ 123400: pay(123400, { status: 4, paidDate: "2026-11-06 17:59:00", amount: { requestAmount: 32500, paidAmount: 32500 } }) });
-    const err = await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500" }), ENV, d).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(PaymentAlreadyPaidError);
-    expect((err as PaymentAlreadyPaidError).paymentRef).toBe("paynet:123400:500");
-    expect(d.create).not.toHaveBeenCalled();
   });
 
   it("a sandbox base keeps our numbers apart", async () => {

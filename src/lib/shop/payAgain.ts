@@ -1,6 +1,14 @@
 import "server-only";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { PaymentAlreadyPaidError, PaymentNotConfiguredError, resolvePaymentProvider, type StartPaymentResult } from "./payment";
+import {
+  PaymentAlreadyPaidError,
+  PaymentCheckFailedError,
+  PaymentNotConfiguredError,
+  PaymentPendingError,
+  resolvePaymentProvider,
+  type StartPaymentResult,
+} from "./payment";
 import { syncPaynetOrderByToken } from "./paynetSettle";
 import { parseShopLang, type ShopLang } from "@/lib/storefront/i18n";
 import { SHOP_LEGAL_VERSION } from "@/lib/storefront/legalTexts.generated";
@@ -41,11 +49,15 @@ export function parsePayAgainBody(raw: unknown): { locale: ShopLang; acceptTerms
  * - 400 `terms_required` — the checkbox was not ticked;
  * - 404 — unknown, studio or trashed order;
  * - 409 `already_paid`;
+ * - 409 `payment_pending` — the bank is still processing a payment of this
+ *   order (Paynet status 3): no new payment, the page says to wait;
  * - 409 `pay_on_delivery` — «Оплата только при получении» is on, or the order
  *   is a pay-on-delivery one: nothing to pay online;
  * - 503 `payment_unavailable` — this caller cannot pay now (no provider, or a
  *   test order outside the test provider / a real order inside it);
- * - 503 `payment_not_configured` — the provider is not set up yet («în curând»).
+ * - 503 `payment_not_configured` — the provider is not set up yet («în curând»);
+ * - 503 `payment_check_failed` — Paynet could not say how the previous payment
+ *   ended: nothing new is opened, the customer tries again in a moment.
  */
 export async function restartShopPayment(
   token: string,
@@ -69,6 +81,7 @@ export async function restartShopPayment(
       isPaid: true,
       paymentProvider: true,
       paymentRef: true,
+      paymentMeta: true,
       price: true,
       phone: true,
       customerName: true,
@@ -98,6 +111,13 @@ export async function restartShopPayment(
       locale,
       description: `ANVI #${o.orderNumber}`,
       previousRef: o.paymentRef,
+      previousMeta: o.paymentMeta,
+      persist: async ({ paymentMeta, paymentRef }) => {
+        await prisma.order.update({
+          where: { id: o.id },
+          data: { paymentMeta: paymentMeta as unknown as Prisma.InputJsonValue, ...(paymentRef ? { paymentRef } : {}) },
+        });
+      },
     }, env);
   } catch (e) {
     if (e instanceof PaymentAlreadyPaidError) {
@@ -105,6 +125,15 @@ export async function restartShopPayment(
       await prisma.order.update({ where: { id: o.id }, data: { paymentRef: e.paymentRef } });
       await syncPaynetOrderByToken(o.publicToken);
       return { status: 409, body: { error: "already_paid" } };
+    }
+    if (e instanceof PaymentPendingError) {
+      // Keep checking that payment (order page, cron) until the bank answers.
+      if (e.paymentRef !== o.paymentRef) await prisma.order.update({ where: { id: o.id }, data: { paymentRef: e.paymentRef } });
+      return { status: 409, body: { error: "payment_pending" } };
+    }
+    if (e instanceof PaymentCheckFailedError) {
+      console.error(`[shop-pay-again] order ${o.orderNumber}: ${e.message}`);
+      return { status: 503, body: { error: "payment_check_failed" } };
     }
     if (e instanceof PaymentNotConfiguredError) {
       return { status: 503, body: { error: "payment_not_configured", orderNumber: o.orderNumber, publicToken: o.publicToken } };

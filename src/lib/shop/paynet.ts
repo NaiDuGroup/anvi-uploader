@@ -16,11 +16,18 @@ import { createHash, timingSafeEqual } from "node:crypto";
  * - amounts are in bani (1500 → «15.00 MDL»);
  * - `ExpiryDate` is Europe/Chisinau local time without an offset; it must be
  *   more than 5 minutes ahead (5 → 400 INVALID_PARAMETER, 6 → ok);
- * - the same `Order` + the same amount again → the SAME payment (same id and
- *   signed link); the same `Order` + another amount, or an order already
- *   paid → 500 TECHNICAL_ERROR; so every new attempt needs a new Order;
- * - registered → `status: 1`, paid → `status: 4` with `paidDate` and
- *   `amount.paidAmount` set;
+ * - the same `Order` + the SAME request body again → the SAME payment (same id
+ *   and signed link); the same `Order` with ANY other data (amount, a
+ *   recomputed `ExpiryDate`, another language / customer) or an order already
+ *   paid → 500 TECHNICAL_ERROR. So we never POST an `Order` twice: an open
+ *   payment is re-used through the full `paymentLink` we stored from the
+ *   first POST (`paymentMeta`, see `payment.ts`), and every new attempt gets
+ *   a new Order number;
+ * - statuses (docs «errors-and-statuses»): 1 registered / unpaid (an expired
+ *   one stays 1), 3 pending at the bank (up to ~1 day — never open a new
+ *   payment meanwhile), 4 paid, 5 declined or fully refunded (final), 6 paid
+ *   then partly refunded. Paid = 4 or 6; `paidDate` stays set after a refund,
+ *   so it is NOT a paid flag;
  * - `Customer.NameFirst/NameLast/Email/PhoneNumber` prefill the (required)
  *   billing fields of the payment page.
  *
@@ -81,6 +88,8 @@ export class PaynetError extends Error {
     readonly httpStatus: number,
     /** Paynet's `code` (e.g. TECHNICAL_ERROR, NOT_FOUND_RECORD, INVALID_PARAMETER). */
     readonly code: string | null = null,
+    /** Paynet's `traceId` (give it to Paynet support). */
+    readonly traceId: string | null = null,
   ) {
     super(message);
     this.name = "PaynetError";
@@ -122,6 +131,45 @@ export function formatPaynetRef(paynetOrder: number, paymentId: number | string)
 export function parsePaynetRef(ref: string | null | undefined): { paynetOrder: number; paymentId: string } | null {
   const m = /^paynet:(\d{1,15}):(\d{1,20})$/.exec(ref ?? "");
   return m ? { paynetOrder: Number(m[1]), paymentId: m[2] } : null;
+}
+
+/**
+ * `Order.paymentMeta` of a Paynet order: the latest attempt. Written BEFORE
+ * its `POST /api/order` (only `order` + `startedAt`: the number is used, the
+ * next attempt takes the next one even if the POST timed out) and again
+ * after it with the full signed `link` and the `expiresAt` we sent — the
+ * only way to send the customer back to that payment (Paynet's GET answers
+ * a shortened link, and a second POST with a new expiry → 500).
+ */
+export interface PaynetPaymentMeta {
+  provider: "paynet";
+  /** Paynet `Order` of the latest attempt. */
+  order: number;
+  startedAt: string;
+  paymentId?: number;
+  /** Full signed payment link from the POST answer. */
+  link?: string;
+  /** ISO instant of the `ExpiryDate` we sent. */
+  expiresAt?: string;
+  amountBani?: number;
+  /** The POST failed (message incl. Paynet's traceId); the attempt number is spent. */
+  error?: string;
+}
+
+export function parsePaynetMeta(v: unknown): PaynetPaymentMeta | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const r = v as Record<string, unknown>;
+  if (r.provider !== "paynet" || typeof r.order !== "number" || !Number.isSafeInteger(r.order)) return null;
+  return {
+    provider: "paynet",
+    order: r.order,
+    startedAt: typeof r.startedAt === "string" ? r.startedAt : "",
+    ...(typeof r.paymentId === "number" ? { paymentId: r.paymentId } : {}),
+    ...(typeof r.link === "string" && /^https:\/\//.test(r.link) ? { link: r.link } : {}),
+    ...(typeof r.expiresAt === "string" ? { expiresAt: r.expiresAt } : {}),
+    ...(typeof r.amountBani === "number" ? { amountBani: r.amountBani } : {}),
+    ...(typeof r.error === "string" ? { error: r.error } : {}),
+  };
 }
 
 // ─── Europe/Chisinau local time ────────────────────────────────────────────
@@ -180,23 +228,24 @@ export interface PaynetPayment {
   paidDate: string | null;
 }
 
+/** Registered, not paid (also when expired). */
 export const PAYNET_STATUS_REGISTERED = 1;
+/** Being processed by the bank (up to ~1 day): wait, do not open a new payment. */
+export const PAYNET_STATUS_PENDING = 3;
 export const PAYNET_STATUS_PAID = 4;
+/** Declined, or paid and fully refunded: final, a new attempt needs a new Order. */
+export const PAYNET_STATUS_DECLINED = 5;
+/** Paid, then partly refunded (`paidAmount` may be lower than the order total). */
+export const PAYNET_STATUS_PARTLY_REFUNDED = 6;
 
-/** Paid: Paynet set `paidDate` (status 4 on the sandbox) and a paid amount. */
-export function isPaynetPaid(p: Pick<PaynetPayment, "status" | "paidDate" | "amount">): boolean {
-  return (p.paidDate != null || p.status === PAYNET_STATUS_PAID) && (p.amount?.paidAmount ?? 0) > 0;
+/** Paid = status 4 or 6 (`paidDate` stays set after a refund to status 5, so it is not looked at). */
+export function isPaynetPaid(p: Pick<PaynetPayment, "status">): boolean {
+  return p.status === PAYNET_STATUS_PAID || p.status === PAYNET_STATUS_PARTLY_REFUNDED;
 }
 
-/**
- * A registered, unpaid payment the customer can still use for `amountBani`
- * for at least `marginMs` (the hosted page needs a few minutes).
- */
-export function isPaynetReusable(p: PaynetPayment, amountBani: number, now: Date, marginMs = 10 * 60_000): boolean {
-  if (p.status !== PAYNET_STATUS_REGISTERED || isPaynetPaid(p)) return false;
-  if (p.amount?.requestAmount !== amountBani) return false;
-  const exp = parseChisinauTime(p.expiryDate);
-  return exp != null && exp.getTime() - now.getTime() >= marginMs;
+/** The bank is still processing the payment (status 3). */
+export function isPaynetPending(p: Pick<PaynetPayment, "status">): boolean {
+  return p.status === PAYNET_STATUS_PENDING;
 }
 
 function asPayment(v: unknown): PaynetPayment | null {
@@ -221,6 +270,11 @@ function asPayment(v: unknown): PaynetPayment | null {
 
 const TIMEOUT_MS = 15_000;
 
+export interface PaynetCallOpts {
+  /** Per-request timeout, ms (default 15 s). */
+  timeoutMs?: number;
+}
+
 let tokenCache: { key: string; token: string; expiresAt: number } | null = null;
 
 /** For tests. */
@@ -228,13 +282,18 @@ export function clearPaynetTokenCache(): void {
   tokenCache = null;
 }
 
-async function paynetFetch(cfg: PaynetConfig, path: string, init: RequestInit): Promise<{ status: number; body: unknown }> {
+async function paynetFetch(
+  cfg: PaynetConfig,
+  path: string,
+  init: RequestInit,
+  opts: PaynetCallOpts = {},
+): Promise<{ status: number; body: unknown }> {
   let res: Response;
   try {
     res = await fetch(`${cfg.apiUrl}${path}`, {
       ...init,
       headers: { "Content-Type": "application/json", Accept: "application/json", ...(init.headers ?? {}) },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? TIMEOUT_MS),
       cache: "no-store",
     });
   } catch (e) {
@@ -251,20 +310,48 @@ async function paynetFetch(cfg: PaynetConfig, path: string, init: RequestInit): 
   return { status: res.status, body };
 }
 
-function errorOf(path: string, status: number, body: unknown): PaynetError {
-  const b = (body && typeof body === "object" ? body : {}) as { code?: unknown; details?: unknown };
-  const code = typeof b.code === "string" ? b.code : null;
-  const details = typeof b.details === "string" ? `: ${b.details.slice(0, 200)}` : "";
-  return new PaynetError(`paynet ${path} → ${status}${code ? ` ${code}` : ""}${details}`, status, code);
+const strOrNull = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/**
+ * A Paynet error answer, in either documented format: the usual
+ * `{ status, message, code, traceId, details }` (keys capitalised on a token
+ * 401: `Message`, `Code`, `TraceId`), or a 400 `{ errorInfo: { title,
+ * ppResponseCodeEnum, errors, traceId, … } }` for an unreadable body.
+ */
+export function errorOf(path: string, status: number, body: unknown): PaynetError {
+  const b = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
+  const info = b.errorInfo && typeof b.errorInfo === "object" ? (b.errorInfo as Record<string, unknown>) : null;
+  let code: string | null;
+  let traceId: string | null;
+  let text: string | null;
+  if (info) {
+    code = strOrNull(info.ppResponseCodeEnum) ?? strOrNull(info.ppResponseCodeText);
+    traceId = strOrNull(info.traceId);
+    const errors = info.errors && typeof info.errors === "object" ? JSON.stringify(info.errors) : null;
+    text = [strOrNull(info.title), strOrNull(info.detail), errors].filter(Boolean).join(" ") || null;
+  } else {
+    code = strOrNull(pick(b, "code"));
+    traceId = strOrNull(pick(b, "traceId"));
+    const details = pick(b, "details");
+    text = strOrNull(details) ?? (details && typeof details === "object" ? JSON.stringify(details) : null) ?? strOrNull(pick(b, "message"));
+  }
+  const msg =
+    `paynet ${path} → ${status}${code ? ` ${code}` : ""}${text ? `: ${text.slice(0, 200)}` : ""}` + (traceId ? ` (traceId ${traceId.slice(0, 80)})` : "");
+  return new PaynetError(msg, status, code, traceId);
 }
 
-async function getToken(cfg: PaynetConfig): Promise<string> {
+async function getToken(cfg: PaynetConfig, opts: PaynetCallOpts = {}): Promise<string> {
   const key = `${cfg.apiUrl}|${cfg.username}`;
   if (tokenCache && tokenCache.key === key && tokenCache.expiresAt > Date.now() + 60_000) return tokenCache.token;
-  const { status, body } = await paynetFetch(cfg, "/auth", {
-    method: "POST",
-    body: JSON.stringify({ grantType: "password", username: cfg.username, password: cfg.password }),
-  });
+  const { status, body } = await paynetFetch(
+    cfg,
+    "/auth",
+    {
+      method: "POST",
+      body: JSON.stringify({ grantType: "password", username: cfg.username, password: cfg.password }),
+    },
+    opts,
+  );
   const b = (body ?? {}) as { access_token?: unknown; expires_in?: unknown };
   if (status !== 200 || typeof b.access_token !== "string" || !b.access_token) throw errorOf("/auth", status, body);
   const ttl = typeof b.expires_in === "number" && b.expires_in > 0 ? b.expires_in * 1000 : 3_600_000;
@@ -273,10 +360,15 @@ async function getToken(cfg: PaynetConfig): Promise<string> {
 }
 
 /** Authorized call; on 401 the token is fetched again and the call retried once. */
-async function authed(cfg: PaynetConfig, path: string, init: RequestInit): Promise<{ status: number; body: unknown }> {
+async function authed(
+  cfg: PaynetConfig,
+  path: string,
+  init: RequestInit,
+  opts: PaynetCallOpts = {},
+): Promise<{ status: number; body: unknown }> {
   for (let i = 0; ; i++) {
-    const token = await getToken(cfg);
-    const r = await paynetFetch(cfg, path, { ...init, headers: { Authorization: `Bearer ${token}` } });
+    const token = await getToken(cfg, opts);
+    const r = await paynetFetch(cfg, path, { ...init, headers: { Authorization: `Bearer ${token}` } }, opts);
     if (r.status !== 401 || i > 0) return r;
     tokenCache = null;
   }
@@ -294,14 +386,24 @@ export interface PaynetCreateInput {
   cancelUrl: string;
   customer: { code: string; firstName?: string; lastName?: string; email?: string | null; phone?: string | null };
   now?: Date;
+  /** `ExpiryDate` to send (default now + `cfg.expiryMinutes`); the caller stores it with the link. */
+  expiresAt?: Date;
+}
+
+/** When a payment registered at `now` expires (whole seconds: `ExpiryDate` has no milliseconds). */
+export function paynetExpiryFor(cfg: PaynetConfig, now: Date): Date {
+  return new Date(Math.floor((now.getTime() + cfg.expiryMinutes * 60_000) / 1000) * 1000);
 }
 
 /**
- * `POST /api/order`. Same `Order` + same amount → Paynet answers the existing
- * payment (with its signed link). Throws {@link PaynetError} otherwise.
+ * `POST /api/order`, once per Paynet `Order`: the same Order with any other
+ * data → 500 TECHNICAL_ERROR (see the header). Answers the payment with its
+ * full signed `paymentLink` — store it to send the customer there again.
+ * Throws {@link PaynetError} otherwise.
  */
 export async function createPaynetOrder(cfg: PaynetConfig, input: PaynetCreateInput): Promise<PaynetPayment> {
   const now = input.now ?? new Date();
+  const expiresAt = input.expiresAt ?? paynetExpiryFor(cfg, now);
   const c = input.customer;
   const body = {
     Order: input.paynetOrder,
@@ -309,7 +411,7 @@ export async function createPaynetOrder(cfg: PaynetConfig, input: PaynetCreateIn
     LinkUrlSuccess: input.successUrl,
     LinkUrlCancel: input.cancelUrl,
     Currency: 498,
-    ExpiryDate: formatChisinauTime(new Date(now.getTime() + cfg.expiryMinutes * 60_000)),
+    ExpiryDate: formatChisinauTime(expiresAt),
     MoneyType: "All",
     Lang: input.lang,
     Customer: {
@@ -328,9 +430,9 @@ export async function createPaynetOrder(cfg: PaynetConfig, input: PaynetCreateIn
 }
 
 /** `GET /api/order/merchant/{Order}`; null when Paynet has no such order (404). */
-export async function getPaynetOrder(cfg: PaynetConfig, paynetOrder: number): Promise<PaynetPayment | null> {
+export async function getPaynetOrder(cfg: PaynetConfig, paynetOrder: number, opts: PaynetCallOpts = {}): Promise<PaynetPayment | null> {
   const path = `/api/order/merchant/${encodeURIComponent(String(paynetOrder))}`;
-  const { status, body } = await authed(cfg, path, { method: "GET" });
+  const { status, body } = await authed(cfg, path, { method: "GET" }, opts);
   if (status === 404) return null;
   const p = status === 200 ? asPayment(body) : null;
   if (!p) throw errorOf(path, status, body);

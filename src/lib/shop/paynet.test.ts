@@ -5,11 +5,13 @@ vi.mock("server-only", () => ({}));
 import {
   clearPaynetTokenCache,
   createPaynetOrder,
+  errorOf,
   formatChisinauTime,
   formatPaynetRef,
   getPaynetOrder,
   isPaynetPaid,
-  isPaynetReusable,
+  isPaynetPending,
+  parsePaynetMeta,
   normalizePaynetNotification,
   parseChisinauTime,
   parsePaynetOrderNumber,
@@ -217,19 +219,57 @@ const payment = (over: Partial<PaynetPayment> = {}): PaynetPayment => ({
 });
 
 describe("payment state", () => {
-  it("paid = paidDate (status 4 on the sandbox) with a paid amount", () => {
+  it("paid = status 4 or 6 only; paidDate does not count (it stays set after a refund)", () => {
     expect(isPaynetPaid(payment())).toBe(false);
     expect(isPaynetPaid(payment({ status: 4, paidDate: "2026-11-06 18:01:40", amount: { requestAmount: 1500, paidAmount: 1500 } }))).toBe(true);
-    expect(isPaynetPaid(payment({ status: 4, amount: { requestAmount: 1500, paidAmount: 1500 } }))).toBe(true);
+    expect(isPaynetPaid(payment({ status: 6, paidDate: "2026-11-06 18:01:40", amount: { requestAmount: 1500, paidAmount: 1000 } }))).toBe(true);
+    expect(isPaynetPaid(payment({ status: 5, paidDate: "2026-11-06 18:01:40", amount: { requestAmount: 1500, paidAmount: 1500 } }))).toBe(false);
+    expect(isPaynetPaid(payment({ status: 3 }))).toBe(false);
     expect(isPaynetPaid(payment({ paidDate: "2026-11-06 18:01:40" }))).toBe(false);
   });
-  it("reusable: registered, same amount, ≥ 10 min left", () => {
-    const now = new Date("2026-11-06T16:00:00Z"); // 18:00 in Chisinau
-    expect(isPaynetReusable(payment(), 32500, now)).toBe(true);
-    expect(isPaynetReusable(payment(), 32600, now)).toBe(false);
-    expect(isPaynetReusable(payment({ expiryDate: "2026-11-06 18:09:00" }), 32500, now)).toBe(false);
-    expect(isPaynetReusable(payment({ expiryDate: "2026-11-06 17:00:00" }), 32500, now)).toBe(false);
-    expect(isPaynetReusable(payment({ status: 4 }), 32500, now)).toBe(false);
+  it("pending at the bank = status 3", () => {
+    expect(isPaynetPending(payment({ status: 3 }))).toBe(true);
+    expect(isPaynetPending(payment({ status: 1 }))).toBe(false);
+  });
+  it("paymentMeta: only a Paynet meta with a numeric order; only an https link", () => {
+    expect(parsePaynetMeta(null)).toBeNull();
+    expect(parsePaynetMeta({ provider: "test", order: 1 })).toBeNull();
+    expect(parsePaynetMeta({ provider: "paynet", order: "1" })).toBeNull();
+    expect(parsePaynetMeta({ provider: "paynet", order: 123400, startedAt: "x", link: "javascript:alert(1)" })).toEqual({
+      provider: "paynet",
+      order: 123400,
+      startedAt: "x",
+    });
+  });
+});
+
+describe("Paynet error formats", () => {
+  it("usual body: code, details, traceId", () => {
+    const e = errorOf("/api/order", 500, { status: 500, message: "One or more errors occurred.", code: "TECHNICAL_ERROR", traceId: "c546f06c", details: "x" });
+    expect(e).toMatchObject({ httpStatus: 500, code: "TECHNICAL_ERROR", traceId: "c546f06c" });
+    expect(e.message).toBe("paynet /api/order → 500 TECHNICAL_ERROR: x (traceId c546f06c)");
+  });
+  it("capitalised keys on a token 401", () => {
+    const e = errorOf("/api/order", 401, { Message: "Access denied.", Code: "UNAUTHORIZED", TraceId: "b448" });
+    expect(e).toMatchObject({ httpStatus: 401, code: "UNAUTHORIZED", traceId: "b448" });
+    expect(e.message).toContain("Access denied.");
+  });
+  it("400 errorInfo (unreadable body)", () => {
+    const e = errorOf("/api/order", 400, {
+      errorInfo: {
+        title: "One or more validation errors occurred.",
+        status: 400,
+        ppResponseCodeEnum: "TECHNICAL_ERROR",
+        errors: { $: ["missing required properties"] },
+        traceId: "00-7c20-00",
+      },
+    });
+    expect(e).toMatchObject({ httpStatus: 400, code: "TECHNICAL_ERROR", traceId: "00-7c20-00" });
+    expect(e.message).toContain("missing required properties");
+    expect(e.message).toContain("traceId 00-7c20-00");
+  });
+  it("no body", () => {
+    expect(errorOf("/auth", 502, null)).toMatchObject({ httpStatus: 502, code: null, traceId: null, message: "paynet /auth → 502" });
   });
 });
 

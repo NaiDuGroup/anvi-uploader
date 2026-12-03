@@ -2,19 +2,23 @@ import type { ShopPaymentProvider } from "./constants";
 import { isRealPaymentConfigured, isTestPaymentAllowed, type ShopPaymentOpts } from "./paymentMode";
 import {
   PAYNET_ATTEMPTS,
+  PAYNET_STATUS_REGISTERED,
   createPaynetOrder,
   formatPaynetRef,
   getPaynetOrder,
   isPaynetPaid,
-  isPaynetReusable,
+  isPaynetPending,
+  parsePaynetMeta,
   parsePaynetOrderNumber,
   parsePaynetRef,
   paynetConfig,
+  paynetExpiryFor,
   paynetOrderNumber,
   toBani,
   type PaynetConfig,
   type PaynetLang,
   type PaynetPayment,
+  type PaynetPaymentMeta,
 } from "./paynet";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { shopOrigin } from "@/lib/storefront/shopHost";
@@ -54,8 +58,16 @@ export interface StartPaymentInput {
   locale: ShopLang;
   /** Short description for the payment page. */
   description: string;
-  /** `Order.paymentRef` of the previous attempt («Plătește acum»): Paynet re-uses or replaces it. */
+  /** `Order.paymentRef` of the previous attempt («Plătește acum»). */
   previousRef?: string | null;
+  /** `Order.paymentMeta` of the previous attempt (Paynet: stored link + expiry, see `PaynetPaymentMeta`). */
+  previousMeta?: unknown;
+  /**
+   * Saves the provider state on the order (`paymentMeta`, and `paymentRef` once
+   * known). Paynet calls it before registering a payment (the attempt number is
+   * then spent even if the call times out) and after it, before the redirect.
+   */
+  persist?: (data: { paymentMeta: PaynetPaymentMeta; paymentRef?: string }) => Promise<void>;
 }
 
 export interface StartPaymentResult {
@@ -90,6 +102,24 @@ export class PaymentAlreadyPaidError extends Error {
   }
 }
 
+/** The bank is still processing a payment of this order (Paynet status 3): no new payment until it ends. */
+export class PaymentPendingError extends Error {
+  readonly code = "payment_pending" as const;
+  constructor(readonly paymentRef: string) {
+    super("payment_pending");
+    this.name = "PaymentPendingError";
+  }
+}
+
+/** Paynet could not tell the state of the previous payment: do not open a new one blindly, try again later. */
+export class PaymentCheckFailedError extends Error {
+  readonly code = "payment_check_failed" as const;
+  constructor(readonly reason: unknown) {
+    super(`payment_check_failed: ${reason instanceof Error ? reason.message : String(reason)}`);
+    this.name = "PaymentCheckFailedError";
+  }
+}
+
 const PAYNET_LANG: Record<ShopLang, PaynetLang> = { ro: "RO", ru: "RU", en: "EN" };
 const PAYNET_TITLE: Record<ShopLang, string> = { ro: "Comanda ANVI", ru: "Заказ ANVI", en: "ANVI order" };
 
@@ -116,17 +146,26 @@ export interface PaynetDeps {
   now?: () => Date;
 }
 
+/** A stored link is re-used only while at least this much of it is left (the customer still has to type the card). */
+export const PAYNET_REUSE_MARGIN_MS = 5 * 60_000;
+
 /**
- * Registers (or re-uses) the Paynet payment of an order.
+ * Registers (or re-uses) the Paynet payment of an order, following Paynet's
+ * rule that an `Order` is POSTed once (same Order + other data → 500).
  *
- * Paynet order numbers are `base + orderNumber × 100 + attempt`. The attempt
- * starts at the previous one (`previousRef`) and moves on while Paynet holds
- * a payment for that number that cannot be used any more — expiring within
- * 10 minutes, expired, or for another amount (Paynet answers 500 for a
- * known Order with another amount). A still-valid payment for the same
- * amount is re-used (Paynet returns the same payment and signed link), so
- * the customer never has two open payments for the same order. A paid one
- * throws {@link PaymentAlreadyPaidError}.
+ * Paynet order numbers are `base + orderNumber × 100 + attempt`. The latest
+ * attempt (from `previousMeta` / `previousRef`) is checked with `GET`:
+ * - paid (4 / 6) → {@link PaymentAlreadyPaidError} (settle, do not charge);
+ * - at the bank (3) → {@link PaymentPendingError} (no new payment meanwhile);
+ * - registered (1), our stored link for the same amount and its expiry more
+ *   than {@link PAYNET_REUSE_MARGIN_MS} away → that link, without any POST;
+ * - otherwise (expired, declined / refunded 5, no stored link because the
+ *   POST failed or timed out, another amount, unknown) → the next attempt.
+ * A failed GET → {@link PaymentCheckFailedError} (retry later), never a new payment.
+ *
+ * A new attempt: its number is checked too (a payment Paynet already holds
+ * for it is never POSTed again), saved through `input.persist` BEFORE the
+ * POST, and the answer (full link, expiry we sent, ref) saved after it.
  */
 export async function startPaynetPayment(
   cfg: PaynetConfig,
@@ -137,35 +176,104 @@ export async function startPaynetPayment(
   const create = deps.create ?? createPaynetOrder;
   const get = deps.get ?? getPaynetOrder;
   const now = deps.now?.() ?? new Date();
+  const persist = input.persist ?? (async () => {});
   const amountBani = toBani(input.amountMdl);
   if (!(amountBani > 0)) throw new Error("paynet_invalid_amount");
 
-  const prev = parsePaynetRef(input.previousRef);
-  const prevNo = prev ? parsePaynetOrderNumber(prev.paynetOrder, cfg.orderBase) : null;
-  let attempt = prevNo && prevNo.orderNumber === input.orderNumber ? prevNo.attempt : 0;
+  const attemptOf = (n: number | undefined | null): number | null => {
+    if (n == null) return null;
+    const p = parsePaynetOrderNumber(n, cfg.orderBase);
+    return p && p.orderNumber === input.orderNumber ? p.attempt : null;
+  };
+  const check = async (n: number): Promise<PaynetPayment | null> => {
+    try {
+      return await get(cfg, n);
+    } catch (e) {
+      throw new PaymentCheckFailedError(e);
+    }
+  };
+  /** Paid / at the bank → throws; otherwise the payment (or null when Paynet has none). */
+  const guard = async (n: number): Promise<PaynetPayment | null> => {
+    const p = await check(n);
+    if (p && isPaynetPaid(p)) throw new PaymentAlreadyPaidError(formatPaynetRef(n, p.paymentId));
+    if (p && isPaynetPending(p)) throw new PaymentPendingError(formatPaynetRef(n, p.paymentId));
+    return p;
+  };
+
+  const meta = parsePaynetMeta(input.previousMeta);
+  const metaAttempt = attemptOf(meta?.order);
+  const refOrder = parsePaynetRef(input.previousRef)?.paynetOrder ?? null;
+  const refAttempt = attemptOf(refOrder);
+
+  let attempt = 0;
+  if (metaAttempt != null || refAttempt != null) {
+    const latest = Math.max(metaAttempt ?? -1, refAttempt ?? -1);
+    // The stored ref may be an older attempt than a failed newer one: neither may be paid or at the bank.
+    if (refAttempt != null && refAttempt !== latest) await guard(refOrder!);
+    const latestOrder = paynetOrderNumber(input.orderNumber, latest, cfg.orderBase);
+    const p = await guard(latestOrder);
+    const expires = meta?.expiresAt ? Date.parse(meta.expiresAt) : NaN;
+    if (
+      p &&
+      p.status === PAYNET_STATUS_REGISTERED &&
+      metaAttempt === latest &&
+      meta?.link &&
+      meta.amountBani === amountBani &&
+      Number.isFinite(expires) &&
+      expires - now.getTime() >= PAYNET_REUSE_MARGIN_MS
+    ) {
+      return { provider: "paynet", redirectUrl: meta.link, paymentRef: formatPaynetRef(latestOrder, p.paymentId) };
+    }
+    attempt = latest + 1;
+  }
 
   for (let tries = 0; tries < 10 && attempt < PAYNET_ATTEMPTS; tries++, attempt++) {
     const paynetOrder = paynetOrderNumber(input.orderNumber, attempt, cfg.orderBase);
-    const existing: PaynetPayment | null = await get(cfg, paynetOrder);
-    if (existing && isPaynetPaid(existing)) throw new PaymentAlreadyPaidError(formatPaynetRef(paynetOrder, existing.paymentId));
-    if (existing && !isPaynetReusable(existing, amountBani, now)) continue;
+    // Paynet already holds this number (an older flow, a lost answer): never POST it again.
+    if (await guard(paynetOrder)) continue;
+    const startedAt = now.toISOString();
+    await persist({ paymentMeta: { provider: "paynet", order: paynetOrder, startedAt } });
+    const expiresAt = paynetExpiryFor(cfg, now);
     const title = `${PAYNET_TITLE[input.locale] ?? PAYNET_TITLE.ro} #${input.orderNumber}`;
-    const p = await create(cfg, {
-      paynetOrder,
-      amountBani,
-      title,
-      lang: PAYNET_LANG[input.locale] ?? "RO",
-      successUrl: paynetReturnUrl(input.publicToken, "ok", env),
-      cancelUrl: paynetReturnUrl(input.publicToken, "cancel", env),
-      customer: {
-        code: String(input.orderNumber),
-        ...splitName(input.customer.name),
-        email: input.customer.email ?? null,
-        phone: input.customer.phone || null,
+    let p: PaynetPayment;
+    try {
+      p = await create(cfg, {
+        paynetOrder,
+        amountBani,
+        title,
+        lang: PAYNET_LANG[input.locale] ?? "RO",
+        successUrl: paynetReturnUrl(input.publicToken, "ok", env),
+        cancelUrl: paynetReturnUrl(input.publicToken, "cancel", env),
+        customer: {
+          code: String(input.orderNumber),
+          ...splitName(input.customer.name),
+          email: input.customer.email ?? null,
+          phone: input.customer.phone || null,
+        },
+        now,
+        expiresAt,
+      });
+    } catch (e) {
+      const error = (e instanceof Error ? e.message : String(e)).slice(0, 500);
+      await persist({ paymentMeta: { provider: "paynet", order: paynetOrder, startedAt, error } }).catch((pe: unknown) =>
+        console.error(`[paynet] order ${input.orderNumber}: could not save the failed attempt ${paynetOrder}:`, pe),
+      );
+      throw e;
+    }
+    const paymentRef = formatPaynetRef(paynetOrder, p.paymentId);
+    await persist({
+      paymentMeta: {
+        provider: "paynet",
+        order: paynetOrder,
+        startedAt,
+        paymentId: p.paymentId,
+        link: p.paymentLink,
+        expiresAt: expiresAt.toISOString(),
+        amountBani,
       },
-      now,
+      paymentRef,
     });
-    return { provider: "paynet", redirectUrl: p.paymentLink, paymentRef: formatPaynetRef(paynetOrder, p.paymentId) };
+    return { provider: "paynet", redirectUrl: p.paymentLink, paymentRef };
   }
   throw new Error("paynet_no_free_order_number");
 }

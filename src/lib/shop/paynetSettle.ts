@@ -26,7 +26,7 @@ import {
 export type PaynetSyncResult =
   | "paid" // settled now («Comanda achitată» e-mail + staff alert queued)
   | "already_paid"
-  | "pending" // not paid (yet)
+  | "pending" // not paid (yet), incl. status 3 (at the bank)
   | "mismatch" // paid on Paynet, but not the order total: NOT settled, staff note written
   | "not_found"; // not a pending Paynet storefront order / unknown Paynet order
 
@@ -75,9 +75,11 @@ export interface PaynetSyncDeps {
 
 /**
  * Settles one order from Paynet's answer for `paynetOrder` (default: the
- * Paynet order of `paymentRef`). Paid with exactly the order total →
- * `markShopOrderPaid` (idempotent) + notifications once; another amount →
- * not settled, one history note for staff per Paynet payment.
+ * Paynet order of `paymentRef`). Paid (status 4, or 6 = partly refunded)
+ * with exactly the order total → `markShopOrderPaid` (idempotent) +
+ * notifications once; another paid amount (incl. a status 6 whose
+ * `paidAmount` went down) → not settled, one history note for staff per
+ * Paynet payment. Declined / refunded (5) is never paid, whatever `paidDate` says.
  */
 async function syncRow(o: OrderRow, paynetOrder: number | null, deps: PaynetSyncDeps): Promise<PaynetSyncResult> {
   if (o.source !== "shop" || o.deletedAt || o.paymentProvider !== "paynet") return "not_found";
@@ -149,14 +151,15 @@ export async function syncPaynetOrderById(id: string, deps: PaynetSyncDeps = {})
 export async function syncPaynetOrderByPaynetOrder(
   paynetOrder: number,
   deps: PaynetSyncDeps = {},
-): Promise<{ result: PaynetSyncResult; publicToken: string | null; orderId: string | null }> {
+): Promise<{ result: PaynetSyncResult; publicToken: string | null; orderId: string | null; latest: boolean }> {
   const cfg = deps.config === undefined ? paynetConfig() : deps.config;
   const parsed = cfg ? parsePaynetOrderNumber(paynetOrder, cfg.orderBase) : null;
-  if (!cfg || !parsed) return { result: "not_found", publicToken: null, orderId: null };
+  if (!cfg || !parsed) return { result: "not_found", publicToken: null, orderId: null, latest: false };
   const o = await prisma.order.findUnique({ where: { orderNumber: parsed.orderNumber }, select: ORDER_SELECT });
-  if (!o) return { result: "not_found", publicToken: null, orderId: null };
+  if (!o) return { result: "not_found", publicToken: null, orderId: null, latest: false };
   const result = await syncRow(o, paynetOrder, { ...deps, config: cfg });
-  return { result, publicToken: o.publicToken, orderId: o.id };
+  // `latest`: the payment the order currently waits for (a FAIL of an older attempt must not mark the order failed).
+  return { result, publicToken: o.publicToken, orderId: o.id, latest: parsePaynetRef(o.paymentRef)?.paynetOrder === paynetOrder };
 }
 
 /** Paynet said FAIL: `failed` unless paid (the customer can still pay again from the order page). */
@@ -168,7 +171,12 @@ export async function markPaynetOrderFailed(orderId: string): Promise<boolean> {
   return r.count === 1;
 }
 
-/** Pending Paynet storefront orders created since `since` (reconcile cron). */
+/**
+ * Pending Paynet storefront orders created since `since` (reconcile cron).
+ * Includes the ones whose latest payment is at the bank (status 3, up to ~1
+ * day): their `paymentRef` points at it, and they stay `pending` until Paynet
+ * answers 4/6 (settled) or 5.
+ */
 export async function pendingPaynetOrderIds(since: Date, limit = 200): Promise<string[]> {
   const rows = await prisma.order.findMany({
     where: {

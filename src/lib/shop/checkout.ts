@@ -1124,6 +1124,13 @@ export async function runShopCheckout(
       customer: { name: req.customer.name, phone: req.customer.phone, email: req.customer.email },
       locale: req.locale,
       description: `ANVI #${order.orderNumber}`,
+      // Paynet: the attempt number before the call, the full link + ref after it (before the redirect).
+      persist: async ({ paymentMeta, paymentRef }) => {
+        await prisma.order.update({
+          where: { id: order.id },
+          data: { paymentMeta: paymentMeta as unknown as Prisma.InputJsonValue, ...(paymentRef ? { paymentRef } : {}) },
+        });
+      },
     }, env);
   } catch (e) {
     if (e instanceof PaymentNotConfiguredError) {

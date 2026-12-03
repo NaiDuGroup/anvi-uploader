@@ -23,6 +23,7 @@ type PayState =
   | { status: "idle" }
   | { status: "busy" }
   | { status: "soon" }
+  | { status: "pending" }
   | { status: "unavailable" }
   | { status: "failed" };
 
@@ -111,6 +112,7 @@ export function OrderStatusClient({
         window.location.href = url.startsWith("/") ? href(url) : url;
         return;
       }
+      if (res.status === 409 && body?.error === "payment_pending") return setPay({ status: "pending" });
       if (res.status === 409) {
         setPay({ status: "idle" });
         setReload((n) => n + 1);
@@ -217,6 +219,11 @@ export function OrderStatusClient({
             {pay.status === "unavailable" ? (
               <p role="status" className="m-0 text-sm text-(--ink)">
                 <b>{t("paymentUnavailableTitle")}.</b> {t("paymentUnavailableText")}
+              </p>
+            ) : null}
+            {pay.status === "pending" ? (
+              <p role="status" className="m-0 text-sm text-(--ink)">
+                {t("payPending")}
               </p>
             ) : null}
             {pay.status === "failed" ? (

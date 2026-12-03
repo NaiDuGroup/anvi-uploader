@@ -9,6 +9,9 @@ const LOOKBACK_DAYS = 3;
  * Reconcile Paynet payments: every pending / failed Paynet storefront order
  * of the last 3 days is re-checked with Paynet and settled when paid (covers
  * a lost notification and a customer who closed the tab before returning).
+ * A payment still at the bank (Paynet status 3, up to ~1 day) keeps its order
+ * `pending` with `paymentRef` on it, so the next runs check it again until
+ * Paynet answers paid (4 / 6) or declined (5).
  */
 export async function POST(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
