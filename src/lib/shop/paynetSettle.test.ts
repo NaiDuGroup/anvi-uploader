@@ -18,12 +18,17 @@ vi.mock("@/lib/email/shopNotify", () => notify);
 const alerts = vi.hoisted(() => ({ alertShopOrderPaid: vi.fn(async () => {}) }));
 vi.mock("@/lib/notify/staffAlerts", () => alerts);
 vi.mock("./promo/promoServer", () => ({ countPromoUseOnPaid: vi.fn(async () => {}) }));
+vi.mock("@/lib/auth", () => ({ getSessionUser: vi.fn(async () => ({ id: "staff" })) }));
+const view = vi.hoisted(() => ({ loadShopOrderView: vi.fn() }));
+vi.mock("./orders", async (importOriginal) => ({ ...(await importOriginal<typeof import("./orders")>()), loadShopOrderView: view.loadShopOrderView }));
+vi.mock("@/lib/shop/payOnDelivery", () => ({ isShopPayOnDelivery: vi.fn(async () => false) }));
 const api = vi.hoisted(() => ({ getPaynetOrder: vi.fn() }));
 vi.mock("./paynet", async (importOriginal) => ({ ...(await importOriginal<typeof import("./paynet")>()), getPaynetOrder: api.getPaynetOrder }));
 
 import { paynetNotificationHash, normalizePaynetNotification, type PaynetPayment } from "./paynet";
-import { syncPaynetOrderByPaynetOrder, syncPaynetOrderByToken } from "./paynetSettle";
+import { syncPaynetOrderById, syncPaynetOrderByPaynetOrder, syncPaynetOrderByToken } from "./paynetSettle";
 import { POST as notificationPOST } from "@/app/api/shop/pay/paynet/notification/route";
+import { GET as orderGET } from "@/app/api/shop/order/[token]/route";
 import { clearPaynetNotificationMemory } from "./paynetNotification";
 
 const ENV = {
@@ -142,11 +147,71 @@ describe("syncPaynetOrderByToken", () => {
     expect(db.tx.order.updateMany).not.toHaveBeenCalled();
   });
 
+  it("an OLDER attempt paid in a tab left open (newer attempt open) → settled, paymentRef = the paid attempt", async () => {
+    db.order.findUnique.mockResolvedValue({
+      ...order,
+      paymentRef: "paynet:123401:778",
+      paymentMeta: { provider: "paynet", order: 123402, startedAt: "x", error: "timeout" },
+    });
+    api.getPaynetOrder.mockImplementation(async (_c: unknown, n: number) =>
+      n === 123400 ? paid() : n === 123401 ? paid({ paymentId: 778, order: 123401, status: 1, paidDate: null, amount: { requestAmount: 32500, paidAmount: null } }) : null,
+    );
+    expect(await syncPaynetOrderByToken("tok")).toBe("paid");
+    expect(api.getPaynetOrder.mock.calls.map((c) => c[1]).sort()).toEqual([123400, 123401, 123402]);
+    expect(db.tx.order.updateMany).toHaveBeenCalledWith({
+      where: { id: "o1", paymentStatus: { not: "paid" } },
+      data: expect.objectContaining({ paymentStatus: "paid", paymentRef: "paynet:123400:777" }),
+    });
+  });
+
+  it("a failed GET of one attempt does not hide another paid one; with nothing paid it throws", async () => {
+    db.order.findUnique.mockResolvedValue({ ...order, paymentRef: "paynet:123401:778" });
+    api.getPaynetOrder.mockImplementation(async (_c: unknown, n: number) => {
+      if (n === 123400) throw new Error("timeout");
+      return paid({ paymentId: 778, order: 123401 });
+    });
+    expect(await syncPaynetOrderByToken("tok")).toBe("paid");
+    vi.clearAllMocks();
+    api.getPaynetOrder.mockImplementation(async (_c: unknown, n: number) => {
+      if (n === 123400) throw new Error("timeout");
+      return paid({ paymentId: 778, order: 123401, status: 5 });
+    });
+    await expect(syncPaynetOrderByToken("tok")).rejects.toThrow("timeout");
+  });
+
+  it("an attempt at the bank (3) → bank_pending, one staff note per attempt; the cron adds «needs manual check» after 24 h", async () => {
+    api.getPaynetOrder.mockResolvedValue(paid({ status: 3, paidDate: null, amount: { requestAmount: 32500, paidAmount: null } }));
+    expect(await syncPaynetOrderByToken("tok")).toBe("bank_pending");
+    expect(db.orderLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ orderId: "o1", action: "payment_bank_pending", newValue: "paynet:123400:777" }),
+    });
+    expect(db.tx.order.updateMany).not.toHaveBeenCalled();
+    // Seen 2 h ago: no new note, the order page is not the cron.
+    db.orderLog.findFirst.mockImplementation(async (q: { where: { action: string } }) =>
+      q.where.action === "payment_bank_pending" ? { id: "l1", createdAt: new Date(Date.now() - 2 * 3_600_000) } : null,
+    );
+    expect(await syncPaynetOrderById("o1")).toBe("bank_pending");
+    expect(db.orderLog.create).toHaveBeenCalledTimes(1);
+    // 25 h: the cron writes «needs a manual check with Paynet», once.
+    db.orderLog.findFirst.mockImplementation(async (q: { where: { action: string } }) =>
+      q.where.action === "payment_bank_pending" ? { id: "l1", createdAt: new Date(Date.now() - 25 * 3_600_000) } : null,
+    );
+    expect(await syncPaynetOrderByToken("tok")).toBe("bank_pending");
+    expect(db.orderLog.create).toHaveBeenCalledTimes(1);
+    expect(await syncPaynetOrderById("o1")).toBe("bank_pending");
+    expect(db.orderLog.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({ orderId: "o1", action: "payment_needs_check", newValue: "paynet:123400:777" }),
+    });
+    db.orderLog.findFirst.mockResolvedValue({ id: "l2", createdAt: new Date(0) });
+    await syncPaynetOrderById("o1");
+    expect(db.orderLog.create).toHaveBeenCalledTimes(2);
+  });
+
   it("by Paynet order number: an earlier attempt paid late is still settled", async () => {
     db.order.findUnique.mockResolvedValue({ ...order, paymentRef: "paynet:123401:778" });
     api.getPaynetOrder.mockResolvedValue(paid());
     const r = await syncPaynetOrderByPaynetOrder(123400);
-    expect(r).toEqual({ result: "paid", publicToken: "tok", orderId: "o1", latest: false });
+    expect(r).toEqual({ result: "paid", publicToken: "tok", orderId: "o1", latest: false, paymentRef: "paynet:123401:778" });
     expect(db.order.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { orderNumber: 1234 } }));
     expect(api.getPaynetOrder).toHaveBeenCalledWith(expect.anything(), 123400);
   });
@@ -228,7 +293,7 @@ describe("POST /api/shop/pay/paynet/notification", () => {
     expect(res.status).toBe(200);
     await vi.waitFor(() =>
       expect(db.order.updateMany).toHaveBeenCalledWith({
-        where: expect.objectContaining({ id: "o1", isPaid: false, paymentStatus: { in: ["pending", "unpaid"] } }),
+        where: expect.objectContaining({ id: "o1", isPaid: false, paymentStatus: { in: ["pending", "unpaid"] }, paymentRef: "paynet:123400:777" }),
         data: { paymentStatus: "failed" },
       }),
     );
@@ -238,9 +303,47 @@ describe("POST /api/shop/pay/paynet/notification", () => {
     db.order.findUnique.mockResolvedValue({ ...order, paymentRef: "paynet:123401:778" });
     api.getPaynetOrder.mockResolvedValue(paid({ status: 5, paidDate: null, amount: { requestAmount: 32500, paidAmount: null } }));
     expect((await notificationPOST(signed({ ...NOTE, EventType: "FAIL" }))).status).toBe(200);
-    await vi.waitFor(() => expect(api.getPaynetOrder).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(api.getPaynetOrder).toHaveBeenCalledTimes(2));
     await new Promise((r) => setTimeout(r, 10));
     expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a late FAIL of the previous attempt (a newer one already started) is ignored", async () => {
+    // paymentMeta: attempt 123401 registered after the FAIL'd 123400; paymentRef not updated yet.
+    db.order.findUnique.mockResolvedValue({ ...order, paymentMeta: { provider: "paynet", order: 123401, startedAt: "x" } });
+    api.getPaynetOrder.mockImplementation(async (_c: unknown, n: number) =>
+      n === 123400 ? paid({ status: 5, paidDate: null, amount: { requestAmount: 32500, paidAmount: null } }) : null,
+    );
+    expect((await notificationPOST(signed({ ...NOTE, EventType: "FAIL" }))).status).toBe(200);
+    await vi.waitFor(() => expect(api.getPaynetOrder).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a FAIL while a payment is at the bank (3) does not mark the order failed", async () => {
+    api.getPaynetOrder.mockResolvedValue(paid({ status: 3, paidDate: null, amount: { requestAmount: 32500, paidAmount: null } }));
+    expect((await notificationPOST(signed({ ...NOTE, EventType: "FAIL" }))).status).toBe(200);
+    await vi.waitFor(() => expect(db.orderLog.create).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a repeat is skipped only once the order ended up paid: an unsettled first try is processed again", async () => {
+    api.getPaynetOrder.mockRejectedValueOnce(new Error("timeout"));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await (await notificationPOST(signed(NOTE))).json()).toEqual({ ok: true });
+    await vi.waitFor(() => expect(log).toHaveBeenCalled());
+    log.mockRestore();
+    api.getPaynetOrder.mockResolvedValueOnce(paid({ status: 1, paidDate: null, amount: { requestAmount: 32500, paidAmount: null } }));
+    expect(await (await notificationPOST(signed(NOTE))).json()).toEqual({ ok: true });
+    await vi.waitFor(() => expect(api.getPaynetOrder).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 10));
+    // Third time Paynet says paid → settled, and only now is the key remembered.
+    expect(await (await notificationPOST(signed(NOTE))).json()).toEqual({ ok: true });
+    await vi.waitFor(() => expect(db.tx.order.updateMany).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(await (await notificationPOST(signed(NOTE))).json()).toEqual({ ok: true, duplicate: true });
+    expect(api.getPaynetOrder).toHaveBeenCalledTimes(3);
   });
 
   it("Paynet unreachable → still 200 (the order page check / cron settle later), error logged", async () => {
@@ -250,5 +353,33 @@ describe("POST /api/shop/pay/paynet/notification", () => {
     expect(res.status).toBe(200);
     await vi.waitFor(() => expect(log).toHaveBeenCalledWith(expect.stringContaining("processing failed"), expect.anything()));
     log.mockRestore();
+  });
+});
+
+describe("GET /api/shop/order/[token]?check=1", () => {
+  const req = (token: string) => new NextRequest(`http://localhost/api/shop/order/${token}?check=1`);
+  const baseView = { orderNumber: 1234, status: "pending_payment", canPay: true };
+
+  it("a payment at the bank (status 3, any attempt) → paymentPending on load (the page hides «Plătește», offers «check again»)", async () => {
+    view.loadShopOrderView.mockResolvedValue(baseView);
+    db.order.findUnique.mockResolvedValue({ ...order, publicToken: "tok-a", paymentRef: "paynet:123401:778" });
+    api.getPaynetOrder.mockImplementation(async (_c: unknown, n: number) =>
+      n === 123400 ? paid({ status: 3, paidDate: null, amount: { requestAmount: 32500, paidAmount: null } }) : paid({ paymentId: 778, order: 123401, status: 5 }),
+    );
+    const res = await orderGET(req("tok-a"), { params: Promise.resolve({ token: "tok-a" }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ...baseView, paymentPending: true });
+    // Within the check gap the stored answer is reused (no new Paynet calls).
+    const calls = api.getPaynetOrder.mock.calls.length;
+    expect(await (await orderGET(req("tok-a"), { params: Promise.resolve({ token: "tok-a" }) })).json()).toEqual({ ...baseView, paymentPending: true });
+    expect(api.getPaynetOrder).toHaveBeenCalledTimes(calls);
+  });
+
+  it("nothing at the bank → no paymentPending", async () => {
+    view.loadShopOrderView.mockResolvedValue(baseView);
+    db.order.findUnique.mockResolvedValue({ ...order, publicToken: "tok-b" });
+    api.getPaynetOrder.mockResolvedValue(paid({ status: 1, paidDate: null, amount: { requestAmount: 32500, paidAmount: null } }));
+    const res = await orderGET(req("tok-b"), { params: Promise.resolve({ token: "tok-b" }) });
+    expect(await res.json()).toEqual(baseView);
   });
 });

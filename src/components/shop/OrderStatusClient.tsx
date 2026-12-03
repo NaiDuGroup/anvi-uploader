@@ -24,6 +24,7 @@ type PayState =
   | { status: "busy" }
   | { status: "soon" }
   | { status: "pending" }
+  | { status: "exhausted" }
   | { status: "unavailable" }
   | { status: "failed" };
 
@@ -45,11 +46,14 @@ export function OrderStatusClient({
   viberHref,
   telegramHref = null,
   pickup = null,
+  phone = null,
 }: {
   token: string;
   viberHref: string | null;
   telegramHref?: string | null;
   pickup?: ShopPickupInfo | null;
+  /** Studio phone (Settings → studio info) for «call us» next to payment problems. */
+  phone?: string | null;
 }) {
   const { t, lang, href } = useShopLang();
   const [state, setState] = useState<State>({ status: "loading" });
@@ -113,6 +117,7 @@ export function OrderStatusClient({
         return;
       }
       if (res.status === 409 && body?.error === "payment_pending") return setPay({ status: "pending" });
+      if (res.status === 409 && body?.error === "payment_attempts_exhausted") return setPay({ status: "exhausted" });
       if (res.status === 409) {
         setPay({ status: "idle" });
         setReload((n) => n + 1);
@@ -158,6 +163,19 @@ export function OrderStatusClient({
   const deliveryLabel: string =
     o.delivery.method === "pickup" ? t("pickup") : o.delivery.method === "courier_chisinau" ? t("courierCity") : t("courierCountry");
   const firstName: string = o.customerName.trim().split(/\s+/)[0] ?? "";
+  /** A payment of this order is at the bank (Paynet status 3): no new payment, «check again» instead. */
+  const bankPending: boolean = o.paymentPending === true || pay.status === "pending";
+  const canStartPay: boolean = o.canPay === true && !bankPending && pay.status !== "exhausted";
+  const telHref: string | null = phone ? `tel:${phone.replace(/[^\d+]/g, "")}` : null;
+  const callUs =
+    phone && telHref ? (
+      <p className="m-0 text-sm text-(--ink)">
+        {t("payContactCall")}{" "}
+        <a href={telHref} className="font-bold whitespace-nowrap">
+          {phone}
+        </a>
+      </p>
+    ) : null;
 
   return (
     <div className="flex max-w-[860px] flex-col gap-7">
@@ -198,10 +216,10 @@ export function OrderStatusClient({
                 {t("payStartError")}
               </p>
             ) : null}
-            {o.canPay ? (
+            {canStartPay ? (
               <TermsConsent id="pay-terms" checked={acceptTerms} onChange={setAcceptTerms} />
             ) : null}
-            {o.canPay ? (
+            {canStartPay ? (
               <button
                 type="button"
                 onClick={() => void payNow()}
@@ -221,10 +239,31 @@ export function OrderStatusClient({
                 <b>{t("paymentUnavailableTitle")}.</b> {t("paymentUnavailableText")}
               </p>
             ) : null}
-            {pay.status === "pending" ? (
-              <p role="status" className="m-0 text-sm text-(--ink)">
-                {t("payPending")}
-              </p>
+            {bankPending ? (
+              <>
+                <p role="status" className="m-0 text-sm text-(--ink)">
+                  {t("payPending")}
+                </p>
+                {callUs}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPay({ status: "idle" });
+                    setReload((n) => n + 1);
+                  }}
+                  className="min-h-12 self-start rounded-xl bg-(--soft) px-6 text-base font-bold"
+                >
+                  {t("payCheckAgain")}
+                </button>
+              </>
+            ) : null}
+            {pay.status === "exhausted" ? (
+              <>
+                <p role="alert" className="m-0 text-sm font-semibold text-(--err)">
+                  {t("payAttemptsExhausted")}
+                </p>
+                {callUs}
+              </>
             ) : null}
             {pay.status === "failed" ? (
               <p role="alert" className="m-0 text-sm font-semibold text-(--err)">

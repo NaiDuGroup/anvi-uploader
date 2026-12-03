@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 
 import {
   PaymentAlreadyPaidError,
+  PaymentAttemptsExhaustedError,
   PaymentCheckFailedError,
   PaymentPendingError,
   paynetReturnUrl,
@@ -173,7 +174,7 @@ describe("startPaynetPayment", () => {
     expect(d.create).not.toHaveBeenCalled();
   });
 
-  it("a POST that fails (e.g. timeout at checkout) spends its number: the retry uses the next Order", async () => {
+  it("a POST that fails (e.g. timeout at checkout) but reached Paynet: the retry uses the next Order", async () => {
     const d = deps({});
     const s = saver();
     d.create.mockRejectedValueOnce(new PaynetError("paynet_timeout /api/order", 0, "TIMEOUT"));
@@ -187,6 +188,59 @@ describe("startPaynetPayment", () => {
     const r = await startPaynetPayment(CFG, input({ previousMeta: s.saved[1].paymentMeta, persist: s.persist }), ENV, d);
     expect(r.paymentRef).toBe("paynet:123401:501");
     expect(d.create.mock.calls.map((c) => c[1].paynetOrder)).toEqual([123400, 123401]);
+  });
+
+  it("Paynet never registered the latest number (404, no stored link) → that SAME number is POSTed, no attempt wasted", async () => {
+    const d = deps({ 123400: pay(123400, { status: 5 }) });
+    const s = saver();
+    const meta = { provider: "paynet" as const, order: 123401, startedAt: "x", error: "paynet_network /api/order" };
+    const r = await startPaynetPayment(CFG, input({ previousRef: "paynet:123400:500", previousMeta: meta, persist: s.persist }), ENV, d);
+    expect(r.paymentRef).toBe("paynet:123401:501");
+    expect(d.create.mock.calls.map((c) => c[1].paynetOrder)).toEqual([123401]);
+    // A 404 latest WITH a stored link (we did get an answer) is never re-POSTed.
+    const d2 = deps({});
+    const r2 = await startPaynetPayment(CFG, input({ previousMeta: stored(123400) }), ENV, d2);
+    expect(r2.paymentRef).toBe("paynet:123401:501");
+  });
+
+  it("an OLDER attempt paid in a tab left open (newer one open) → PaymentAlreadyPaidError with the older ref", async () => {
+    const d = deps({
+      123400: pay(123400, { status: 4, paidDate: "2026-11-06 17:59:00", amount: { requestAmount: 32500, paidAmount: 32500 } }),
+      123401: pay(123401),
+    });
+    const err = await startPaynetPayment(CFG, input({ previousRef: "paynet:123401:501", previousMeta: stored(123401) }), ENV, d).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PaymentAlreadyPaidError);
+    expect((err as PaymentAlreadyPaidError).paymentRef).toBe("paynet:123400:500");
+    expect(d.get.mock.calls.map((c) => c[1]).sort()).toEqual([123400, 123401]);
+    expect(d.create).not.toHaveBeenCalled();
+  });
+
+  it("an OLDER attempt at the bank (3) → PaymentPendingError, even when the latest is declined", async () => {
+    const d = deps({ 123400: pay(123400, { status: 3 }), 123401: pay(123401, { status: 5 }), 123402: pay(123402, { status: 5 }) });
+    const err = await startPaynetPayment(CFG, input({ previousRef: "paynet:123402:502", previousMeta: stored(123402) }), ENV, d).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PaymentPendingError);
+    expect((err as PaymentPendingError).paymentRef).toBe("paynet:123400:500");
+    expect(d.create).not.toHaveBeenCalled();
+  });
+
+  it("persist answers false (paid meanwhile) → PaymentAlreadyPaidError, nothing POSTed", async () => {
+    const d = deps({});
+    const persist = vi.fn(async () => false);
+    const err = await startPaynetPayment(CFG, input({ persist }), ENV, d).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PaymentAlreadyPaidError);
+    expect((err as PaymentAlreadyPaidError).paymentRef).toBeNull();
+    expect(d.create).not.toHaveBeenCalled();
+    // Paid between the POST and saving its link: the link is never handed out.
+    const after = vi.fn(async (x: { paymentRef?: string }) => !x.paymentRef);
+    await expect(startPaynetPayment(CFG, input({ persist: after }), ENV, deps({}))).rejects.toBeInstanceOf(PaymentAlreadyPaidError);
+  });
+
+  it("all 100 Order numbers used → PaymentAttemptsExhaustedError, nothing POSTed", async () => {
+    const d = deps({ 123499: pay(123499, { status: 5 }) });
+    const err = await startPaynetPayment(CFG, input({ previousRef: "paynet:123499:599", previousMeta: stored(123499) }), ENV, d).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PaymentAttemptsExhaustedError);
+    expect(d.get).toHaveBeenCalledTimes(100);
+    expect(d.create).not.toHaveBeenCalled();
   });
 
   it("a number Paynet already holds is skipped, not POSTed again", async () => {

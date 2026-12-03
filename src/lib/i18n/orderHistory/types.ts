@@ -52,6 +52,9 @@ export interface OrderHistoryDictionary {
   deleted: string;
   restored: string;
   paymentMismatch: (paid: string, total: string) => string;
+  paymentBankPending: string;
+  paymentNeedsCheck: string;
+  paymentAttemptsExhausted: string;
   dealerEdited: string;
   dealerCancelled: string;
   urgencyDealerOn: (fee: string) => string;

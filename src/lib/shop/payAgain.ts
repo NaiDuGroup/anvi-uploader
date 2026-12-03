@@ -3,13 +3,15 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   PaymentAlreadyPaidError,
+  PaymentAttemptsExhaustedError,
   PaymentCheckFailedError,
   PaymentNotConfiguredError,
   PaymentPendingError,
   resolvePaymentProvider,
+  unpaidOrderWhere,
   type StartPaymentResult,
 } from "./payment";
-import { syncPaynetOrderByToken } from "./paynetSettle";
+import { notePaynetAttemptsExhausted, notePaynetBankPending, syncPaynetOrderByToken } from "./paynetSettle";
 import { parseShopLang, type ShopLang } from "@/lib/storefront/i18n";
 import { SHOP_LEGAL_VERSION } from "@/lib/storefront/legalTexts.generated";
 
@@ -50,7 +52,10 @@ export function parsePayAgainBody(raw: unknown): { locale: ShopLang; acceptTerms
  * - 404 — unknown, studio or trashed order;
  * - 409 `already_paid`;
  * - 409 `payment_pending` — the bank is still processing a payment of this
- *   order (Paynet status 3): no new payment, the page says to wait;
+ *   order (Paynet status 3, any attempt): no new payment, the page says to
+ *   wait / try later / contact the studio; one staff note per attempt;
+ * - 409 `payment_attempts_exhausted` — every Paynet Order number of this order
+ *   is used: the page says to contact the studio; one staff note;
  * - 409 `pay_on_delivery` — «Оплата только при получении» is on, or the order
  *   is a pay-on-delivery one: nothing to pay online;
  * - 503 `payment_unavailable` — this caller cannot pay now (no provider, or a
@@ -112,24 +117,30 @@ export async function restartShopPayment(
       description: `ANVI #${o.orderNumber}`,
       previousRef: o.paymentRef,
       previousMeta: o.paymentMeta,
+      // Never over a payment settled meanwhile (notification / order page): false → already paid.
       persist: async ({ paymentMeta, paymentRef }) => {
-        await prisma.order.update({
-          where: { id: o.id },
+        const r = await prisma.order.updateMany({
+          where: unpaidOrderWhere(o.id),
           data: { paymentMeta: paymentMeta as unknown as Prisma.InputJsonValue, ...(paymentRef ? { paymentRef } : {}) },
         });
+        return r.count === 1;
       },
     }, env);
   } catch (e) {
     if (e instanceof PaymentAlreadyPaidError) {
-      // Paid meanwhile (another tab, a late notification): settle it instead of charging again.
-      await prisma.order.update({ where: { id: o.id }, data: { paymentRef: e.paymentRef } });
-      await syncPaynetOrderByToken(o.publicToken);
+      // Paid meanwhile (another tab, an older attempt, a late notification): settle it
+      // (every attempt is checked) instead of charging again.
+      await syncPaynetOrderByToken(o.publicToken).catch((se: unknown) => console.error(`[shop-pay-again] order ${o.orderNumber}: settle failed:`, se));
       return { status: 409, body: { error: "already_paid" } };
     }
     if (e instanceof PaymentPendingError) {
-      // Keep checking that payment (order page, cron) until the bank answers.
-      if (e.paymentRef !== o.paymentRef) await prisma.order.update({ where: { id: o.id }, data: { paymentRef: e.paymentRef } });
+      // The order page and the cron keep checking every attempt until the bank answers.
+      await notePaynetBankPending(o, e.paymentRef);
       return { status: 409, body: { error: "payment_pending" } };
+    }
+    if (e instanceof PaymentAttemptsExhaustedError) {
+      await notePaynetAttemptsExhausted(o);
+      return { status: 409, body: { error: "payment_attempts_exhausted" } };
     }
     if (e instanceof PaymentCheckFailedError) {
       console.error(`[shop-pay-again] order ${o.orderNumber}: ${e.message}`);
@@ -140,15 +151,17 @@ export async function restartShopPayment(
     }
     throw e;
   }
-  await prisma.order.update({
-    where: { id: o.id },
+  // Only while unpaid: a settle that raced this request keeps its own (paid) ref.
+  const updated = await prisma.order.updateMany({
+    where: unpaidOrderWhere(o.id),
     data: {
       consentAt: new Date(),
       consentVersion: SHOP_LEGAL_VERSION,
       ...(started.paymentRef ? { paymentRef: started.paymentRef } : {}),
-      // A new attempt after Paynet's FAIL waits for its result again.
-      ...(o.paymentStatus === "failed" ? { paymentStatus: "pending" } : {}),
+      // A new attempt (or one after Paynet's FAIL) waits for its result again — also over a late FAIL of the previous one.
+      ...(o.paymentStatus === "failed" || (started.paymentRef && started.paymentRef !== o.paymentRef) ? { paymentStatus: "pending" } : {}),
     },
   });
+  if (updated.count === 0) return { status: 409, body: { error: "already_paid" } };
   return { status: 200, body: { payment: { provider: started.provider, redirectUrl: started.redirectUrl } } };
 }

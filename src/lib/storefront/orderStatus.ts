@@ -24,6 +24,8 @@ export interface ShopOrderView {
   customerName: string;
   /** Not paid yet: the page offers «Plătește acum» (absent on older answers). */
   canPay?: boolean;
+  /** `?check=1` saw a payment of it at the bank (Paynet status 3): no «Plătește acum», a «check again» button instead. */
+  paymentPending?: boolean;
   /** Not paid yet, paid at hand-over (cash / card): no online payment (absent on older answers). */
   payOnDelivery?: boolean;
   /** Files may still be added to DTF lines (absent on older answers). */

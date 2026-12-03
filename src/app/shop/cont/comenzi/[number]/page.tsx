@@ -52,6 +52,7 @@ export default async function ShopAccountOrderPage({ params }: Props) {
         viberHref={viber ? viberHref(viber.phone) : null}
         telegramHref={telegram ? telegramHref(telegram.phone) : null}
         pickup={pickup}
+        phone={contacts.mainPhone || null}
       />
       {order.files.length ? (
         <section aria-labelledby="acc-order-files" className="flex max-w-[860px] flex-col gap-2">

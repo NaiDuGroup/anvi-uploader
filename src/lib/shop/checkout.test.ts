@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 const db = vi.hoisted(() => ({
-  order: { update: vi.fn() },
+  order: { update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
   stockVariant: { findMany: vi.fn() },
   stockItem: { findMany: vi.fn(async () => [] as unknown[]) },
   printPricePreset: { findMany: vi.fn(async () => [] as unknown[]) },
@@ -434,7 +434,11 @@ describe("runShopCheckout — order", () => {
     pay.override = () => realProvider;
     const res = await runShopCheckout(body(), PROD);
     expect(res.status).toBe(201);
-    expect(db.order.update).toHaveBeenCalledWith({ where: { id: "order-1" }, data: { paymentRef: "P-1" } });
+    // Only while unpaid: never over a payment settled meanwhile.
+    expect(db.order.updateMany).toHaveBeenCalledWith({
+      where: { id: "order-1", isPaid: false, paymentStatus: { notIn: ["paid", "refunded"] } },
+      data: { paymentRef: "P-1" },
+    });
     const args = create.createOrderWithResolvedLines.mock.calls[0]![0];
     expect(args.skipStock).toBe(false);
     expect(args.order.notes.startsWith("Сайт · ")).toBe(true);

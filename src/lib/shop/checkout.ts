@@ -66,7 +66,13 @@ import { resolveShopLfLine, ShopLfLineError } from "./largeFormatShop";
 import { shopLfStaffSummaryRu, type ShopLfQuote } from "@/lib/storefront/largeFormat";
 import { shopDeliveryPriceMdl } from "./delivery";
 import { SHOP_TEST_ORDER_NOTE_PREFIX } from "./orderFlags";
-import { PaymentNotConfiguredError, resolvePaymentProvider, type StartPaymentResult } from "./payment";
+import {
+  PaymentAlreadyPaidError,
+  PaymentNotConfiguredError,
+  resolvePaymentProvider,
+  unpaidOrderWhere,
+  type StartPaymentResult,
+} from "./payment";
 import { findOrCreateShopCustomer } from "./account/customers";
 import { ownsReusableShopFile } from "./account/data";
 import { copyUploadToShopOrders, readShopFileIfSmall } from "./shopFiles";
@@ -1125,16 +1131,22 @@ export async function runShopCheckout(
       locale: req.locale,
       description: `ANVI #${order.orderNumber}`,
       // Paynet: the attempt number before the call, the full link + ref after it (before the redirect).
+      // Only while unpaid (never over a settled payment): false → already paid.
       persist: async ({ paymentMeta, paymentRef }) => {
-        await prisma.order.update({
-          where: { id: order.id },
+        const r = await prisma.order.updateMany({
+          where: unpaidOrderWhere(order.id),
           data: { paymentMeta: paymentMeta as unknown as Prisma.InputJsonValue, ...(paymentRef ? { paymentRef } : {}) },
         });
+        return r.count === 1;
       },
     }, env);
   } catch (e) {
     if (e instanceof PaymentNotConfiguredError) {
       return { status: 503, body: { error: "payment_not_configured", ...summary } };
+    }
+    if (e instanceof PaymentAlreadyPaidError) {
+      // Settled meanwhile: no payment page, the order page shows it paid.
+      return { status: 201, body: { ...summary, payment: { provider: provider.name, redirectUrl: `/shop/comanda/${encodeURIComponent(order.publicToken)}` } } };
     }
     if (provider.name !== "paynet") throw e;
     // Paynet down / refused: the order exists (pending), so the customer goes to its page and pays from there.
@@ -1148,7 +1160,7 @@ export async function runShopCheckout(
     };
   }
   if (started.paymentRef) {
-    await prisma.order.update({ where: { id: order.id }, data: { paymentRef: started.paymentRef } });
+    await prisma.order.updateMany({ where: unpaidOrderWhere(order.id), data: { paymentRef: started.paymentRef } });
   }
 
   return {

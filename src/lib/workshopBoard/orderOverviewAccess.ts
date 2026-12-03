@@ -28,7 +28,13 @@ export function canEditOrderFromOverview(role: string, source: string): boolean 
 }
 
 const MONEY_FIELDS = new Set(["price", "isPaid", "paidAt", "paymentStatus", "deliveryPriceMdl", "promoDiscountMdl"]);
-const MONEY_ACTIONS = new Set(["payment_mismatch", "urgency_fee_waived"]);
+const MONEY_ACTIONS = new Set([
+  "payment_mismatch",
+  "payment_bank_pending",
+  "payment_needs_check",
+  "payment_attempts_exhausted",
+  "urgency_fee_waived",
+]);
 /** Metadata keys that carry amounts (urgency `feeMdl` stays: the board shows the urgency fee badge too). */
 const MONEY_META_KEY = /price|paid|payment|total|cost|profit|amount|debt|discount|sum/i;
 

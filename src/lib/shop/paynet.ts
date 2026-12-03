@@ -449,6 +449,66 @@ export async function getPaynetPayment(cfg: PaynetConfig, paymentId: number | st
   return p;
 }
 
+// ─── All attempts of an order ──────────────────────────────────────────────
+
+/**
+ * The latest attempt of our order `orderNumber` known from its `paymentMeta`
+ * (written before every POST) and `paymentRef` (after it); null when none.
+ */
+export function latestPaynetAttempt(cfg: PaynetConfig, orderNumber: number, meta: unknown, ref: string | null | undefined): number | null {
+  const attemptOf = (n: number | undefined | null): number => {
+    if (n == null) return -1;
+    const p = parsePaynetOrderNumber(n, cfg.orderBase);
+    return p && p.orderNumber === orderNumber ? p.attempt : -1;
+  };
+  const latest = Math.max(attemptOf(parsePaynetMeta(meta)?.order), attemptOf(parsePaynetRef(ref)?.paynetOrder));
+  return latest >= 0 ? latest : null;
+}
+
+/** One attempt as Paynet sees it: `payment` null = Paynet has no such Order (404); `error` = the GET failed. */
+export interface PaynetAttemptState {
+  attempt: number;
+  order: number;
+  payment: PaynetPayment | null;
+  error?: unknown;
+}
+
+/** Paynet GETs at a time while scanning the attempts of one order. */
+const SCAN_BATCH = 5;
+
+/**
+ * `GET` of every attempt 0…`lastAttempt` of one order (cheap; a 404 is just
+ * `payment: null`). An older attempt may still be paid from a tab left open,
+ * or be at the bank (3), after a newer one was opened — every caller looks
+ * at all of them. A failed GET is reported in `error`, never thrown.
+ */
+export async function scanPaynetAttempts(
+  cfg: PaynetConfig,
+  orderNumber: number,
+  lastAttempt: number,
+  get: (cfg: PaynetConfig, paynetOrder: number) => Promise<PaynetPayment | null>,
+): Promise<PaynetAttemptState[]> {
+  const out: PaynetAttemptState[] = [];
+  const last = Math.min(lastAttempt, PAYNET_ATTEMPTS - 1);
+  for (let from = 0; from <= last; from += SCAN_BATCH) {
+    const batch: number[] = [];
+    for (let a = from; a <= last && a < from + SCAN_BATCH; a++) batch.push(a);
+    out.push(
+      ...(await Promise.all(
+        batch.map(async (attempt): Promise<PaynetAttemptState> => {
+          const order = paynetOrderNumber(orderNumber, attempt, cfg.orderBase);
+          try {
+            return { attempt, order, payment: await get(cfg, order) };
+          } catch (error) {
+            return { attempt, order, payment: null, error: error ?? new Error("paynet_get_failed") };
+          }
+        }),
+      )),
+    );
+  }
+  return out;
+}
+
 // ─── Notification ──────────────────────────────────────────────────────────
 
 /** A notification with every field as the string that goes into the hash. */

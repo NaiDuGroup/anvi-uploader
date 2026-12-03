@@ -29,6 +29,7 @@ export default async function ShopOrderPage({ params }: Props) {
         viberHref={viber ? viberHref(viber.phone) : null}
         telegramHref={telegram ? telegramHref(telegram.phone) : null}
         pickup={pickup}
+        phone={contacts.mainPhone || null}
       />
     </main>
   );

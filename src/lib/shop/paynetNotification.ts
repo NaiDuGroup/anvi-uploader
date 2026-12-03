@@ -2,7 +2,7 @@ import "server-only";
 import { PaynetError, normalizePaynetNotification, verifyPaynetNotificationHash, type PaynetConfig } from "./paynet";
 import { markPaynetOrderFailed, syncPaynetOrderByPaynetOrder } from "./paynetSettle";
 
-/** Payment ids + events handled recently (per server instance): a repeated notification is acknowledged without new API calls. */
+/** Payment ids + events that left their order paid (per server instance): a repeat is acknowledged without new API calls. */
 const DONE_TTL_MS = 60 * 60_000;
 const done = new Map<string, number>();
 
@@ -26,10 +26,12 @@ export async function processPaynetNotification(paynetOrder: number, event: stri
   try {
     // Always ask Paynet itself: a PAID is settled from its answer, and a FAIL
     // that raced a later successful retry still ends up paid.
-    const { result, orderId, latest } = await syncPaynetOrderByPaynetOrder(paynetOrder);
+    const { result, orderId, latest, paymentRef } = await syncPaynetOrderByPaynetOrder(paynetOrder);
     let failed = false;
-    if (event === "FAIL" && orderId && latest && result === "pending") failed = await markPaynetOrderFailed(orderId);
-    remember(key);
+    // FAIL: only for the attempt the order waits for now, and never over a paid / at-the-bank order.
+    if (event === "FAIL" && orderId && latest && result === "pending") failed = await markPaynetOrderFailed(orderId, paymentRef);
+    // Skip repeats only once the order is settled: until then a repeat is processed again.
+    if (result === "paid" || result === "already_paid") remember(key);
     console.info(`[paynet-notification] ${event} order ${paynetOrder} event ${eventId.slice(0, 32)} → ${result}${failed ? " (failed)" : ""}`);
   } catch (error) {
     // Paynet already has its 200: the order page check (?check=1) and the reconcile cron settle it later.

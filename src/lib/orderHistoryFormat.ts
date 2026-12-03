@@ -276,6 +276,12 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
         "payment_problem",
         h.paymentMismatch(money(entry.metadata?.paidMdl, t), money(entry.metadata?.totalMdl ?? entry.oldValue, t)),
       );
+    case "payment_bank_pending":
+      return plain("payment_problem", h.paymentBankPending);
+    case "payment_needs_check":
+      return plain("payment_problem", h.paymentNeedsCheck);
+    case "payment_attempts_exhausted":
+      return plain("payment_problem", h.paymentAttemptsExhausted);
     case "dealer_edited": {
       const changes = parseOrderEditChanges(entry.metadata);
       if (changes.length > 0) return plain("edit", h.dealerEdited, [summarizeOrderChanges(changes, t)]);
