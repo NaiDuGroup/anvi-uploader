@@ -4,7 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { toast } from "sonner";
 import Link from "next/link";
-import { AlertTriangle, ArrowRight, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -19,6 +19,7 @@ import {
 } from "@/lib/settlements/labels";
 import {
   COUNTERPARTY_CATEGORIES,
+  type AgingBucket,
   type CounterpartyCategoryCode,
   type LedgerEntry,
   type SettlementLedgerResponse,
@@ -68,6 +69,33 @@ export function matchesFilter(
   }
 }
 
+export type AgeFilter = "all" | "gt30" | "gt60" | "gt180";
+const AGE_FILTERS: AgeFilter[] = ["all", "gt30", "gt60", "gt180"];
+const AGE_MIN: Record<AgeFilter, number> = { all: -1, gt30: 30, gt60: 60, gt180: 180 };
+/** Buckets (by index in AGING_BUCKETS) a «> N дней» chip covers. */
+const AGE_FROM_BUCKET: Record<Exclude<AgeFilter, "all">, number> = { gt30: 1, gt60: 2, gt180: 4 };
+
+export function matchesAge(row: SettlementRow, f: AgeFilter): boolean {
+  if (f === "all") return true;
+  return row.debtDays !== null && row.debtDays > AGE_MIN[f];
+}
+
+/** Days desc (or asc), undated rows last, then the bigger balance. */
+export function compareDebtDays(a: SettlementRow, b: SettlementRow, dir: "asc" | "desc"): number {
+  if (a.debtDays === null || b.debtDays === null) {
+    if (a.debtDays !== b.debtDays) return a.debtDays === null ? 1 : -1;
+  } else if (a.debtDays !== b.debtDays) {
+    return dir === "desc" ? b.debtDays - a.debtDays : a.debtDays - b.debtDays;
+  }
+  return Math.abs(b.balance) - Math.abs(a.balance);
+}
+
+export function debtDaysClass(days: number): string {
+  if (days > 60) return "text-rose-700";
+  if (days > 30) return "text-amber-700";
+  return "text-gray-700";
+}
+
 export function balanceClass(n: number): string {
   if (n > 0) return "text-amber-700";
   if (n < 0) return "text-rose-700";
@@ -97,7 +125,17 @@ export default function SettlementsPageClient() {
     window.history.replaceState(null, "", url.toString());
   }
 
-  const [filter, setFilter] = useState<SettlementFilter>("all");
+  const [filter, setFilterState] = useState<SettlementFilter>("all");
+  const [ageFilter, setAgeFilter] = useState<AgeFilter>("all");
+  /** «Дней долга» sort; null = default (days desc on a debt tile, else balance). */
+  const [daysSort, setDaysSort] = useState<"asc" | "desc" | null>(null);
+  function setFilter(f: SettlementFilter) {
+    setFilterState(f);
+    setAgeFilter("all");
+    setDaysSort(null);
+  }
+  const debtTile = filter === "they_owe" || filter === "we_owe";
+  const effectiveSort: "asc" | "desc" | null = daysSort ?? (debtTile ? "desc" : null);
   const [query, setQuery] = useState("");
   const debounced = useDebounce(query, 200);
   const [limit, setLimitState] = useState(PAGE);
@@ -138,10 +176,12 @@ export default function SettlementsPageClient() {
   }, [data, debounced]);
   const searching = debounced.trim() !== "";
 
-  const filtered = useMemo(
-    () => searched.filter((r) => matchesFilter(r, filter, checkIdnos, searching)),
-    [searched, filter, checkIdnos, searching],
-  );
+  const filtered = useMemo(() => {
+    const rows = searched.filter(
+      (r) => matchesFilter(r, filter, checkIdnos, searching) && (!debtTile || matchesAge(r, ageFilter)),
+    );
+    return effectiveSort ? [...rows].sort((a, b) => compareDebtDays(a, b, effectiveSort)) : rows;
+  }, [searched, filter, checkIdnos, searching, debtTile, ageFilter, effectiveSort]);
 
   const counts = useMemo(() => {
     const out = {} as Record<SettlementFilter, number>;
@@ -257,6 +297,22 @@ export default function SettlementsPageClient() {
             ))}
           </div>
 
+          {debtTile ? (
+            <DebtAgePanel
+              buckets={filter === "they_owe" ? summary.theyOweAging : summary.weOweAging}
+              total={filter === "they_owe" ? summary.theyOwe : summary.weOwe}
+              totalCount={filter === "they_owe" ? summary.theyOweCount : summary.weOweCount}
+              tone={filter === "they_owe" ? "text-amber-700" : "text-rose-700"}
+              value={ageFilter}
+              onChange={(f) => {
+                setAgeFilter(f);
+                setLimit(PAGE);
+              }}
+              L={L}
+              money={money}
+            />
+          ) : null}
+
           {summary.purchasesWithoutTotals > 0 ? (
             <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -330,12 +386,18 @@ export default function SettlementsPageClient() {
                         <div className="break-words font-medium text-gray-900">{row.name}</div>
                         <div className="text-xs text-gray-500">{row.idno}</div>
                       </div>
-                      <div className={cn("shrink-0 whitespace-nowrap text-right font-semibold tabular-nums", balanceClass(row.balance))}>
-                        {money(row.balance)}
+                      <div className="shrink-0 whitespace-nowrap text-right">
+                        <div className={cn("font-semibold tabular-nums", balanceClass(row.balance))}>{money(row.balance)}</div>
+                        {row.debtDays !== null ? (
+                          <div className={cn("text-xs font-medium tabular-nums", debtDaysClass(row.debtDays))}>
+                            {L.age.daysShort(row.debtDays)}
+                          </div>
+                        ) : null}
                       </div>
                     </button>
                     <div className="mt-2 flex flex-wrap items-center gap-1">
                       <StatePill row={row} L={L} flagged={checkIdnos ? checkIdnos.has(row.idno) : row.flags.length > 0} />
+                      <AmountBadges row={row} L={L} />
                     </div>
                     <PhoneAmounts row={row} L={L} money={money} />
                     <div className="mt-2">
@@ -361,6 +423,23 @@ export default function SettlementsPageClient() {
                       <th className={cn(TH, "text-right")}>{L.colPurchasesInvoiced}</th>
                       <th className={cn(TH, "text-right")}>{L.colPaid}</th>
                       <th className={cn(TH, "text-right")}>{L.colBalance}</th>
+                      <th className={cn(TH, "text-right")} aria-sort={effectiveSort === "asc" ? "ascending" : effectiveSort === "desc" ? "descending" : "none"}>
+                        <button
+                          type="button"
+                          title={L.age.colHint}
+                          onClick={() => setDaysSort(effectiveSort === "desc" ? "asc" : "desc")}
+                          className="inline-flex items-center gap-1 whitespace-nowrap uppercase tracking-wider hover:text-gray-900"
+                        >
+                          {L.age.col}
+                          {effectiveSort === "desc" ? (
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          ) : effectiveSort === "asc" ? (
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ArrowUpDown className="h-3.5 w-3.5 opacity-50" />
+                          )}
+                        </button>
+                      </th>
                       <th className={TH}>{L.colState}</th>
                       <th className={TH}>{L.colCategory}</th>
                     </tr>
@@ -396,7 +475,13 @@ export default function SettlementsPageClient() {
                               <PaidParts row={row} L={L} money={money} />
                             </td>
                             <td className={cn(TD, "text-right font-semibold tabular-nums", balanceClass(row.balance))}>
-                              {money(row.balance)}
+                              <span className="whitespace-nowrap">{money(row.balance)}</span>
+                              <span className="mt-0.5 flex flex-wrap justify-end gap-1 font-normal">
+                                <AmountBadges row={row} L={L} />
+                              </span>
+                            </td>
+                            <td className={cn(TD, "text-right")}>
+                              <DebtDaysCell row={row} L={L} />
                             </td>
                             <td className={TD}>
                               <StatePill row={row} L={L} flagged={checkIdnos ? checkIdnos.has(row.idno) : row.flags.length > 0} />
@@ -407,7 +492,7 @@ export default function SettlementsPageClient() {
                           </tr>
                           {open ? (
                             <tr>
-                              <td colSpan={8} className="bg-gray-50/60 px-4 pb-4 pt-1">
+                              <td colSpan={9} className="bg-gray-50/60 px-4 pb-4 pt-1">
                                 <RowDetails row={row} L={L} X={X} money={money} signals={signalsByIdno ? signalsByIdno.get(row.idno) ?? [] : null} />
                               </td>
                             </tr>
@@ -439,6 +524,115 @@ export default function SettlementsPageClient() {
       ) : null}
       </>
       ) : null}
+    </div>
+  );
+}
+
+function DebtDaysCell({ row, L }: { row: SettlementRow; L: SettlementLabels }) {
+  if (row.debtDays === null) return <span className="text-gray-300">—</span>;
+  return (
+    <span className="block whitespace-nowrap" title={L.age.openInvoices(row.openInvoiceCount)}>
+      <span className={cn("block font-semibold tabular-nums", debtDaysClass(row.debtDays))}>{row.debtDays}</span>
+      <span className="block text-[11px] text-gray-400">{L.age.since(formatShortDate(row.debtSince))}</span>
+    </span>
+  );
+}
+
+/** «возможен дубль» / «взаимозачёт»: the amount may be overstated / is netted. */
+function AmountBadges({ row, L }: { row: SettlementRow; L: SettlementLabels }) {
+  const duplicate = row.flags.some((f) => f.kind === "duplicate_sale");
+  const mutual = row.mutual && row.state !== "service" && row.state !== "settled";
+  if (!duplicate && !mutual) return null;
+  const pill = "inline-flex whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-medium ring-1";
+  return (
+    <>
+      {duplicate ? (
+        <span className={cn(pill, "bg-orange-50 text-orange-800 ring-orange-200")} title={L.age.badgeDuplicateHint}>
+          {L.age.badgeDuplicate}
+        </span>
+      ) : null}
+      {mutual ? (
+        <span className={cn(pill, "bg-slate-50 text-slate-700 ring-slate-200")} title={L.age.badgeMutualHint}>
+          {L.age.badgeMutual}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** Under an active debt tile: aging strip + «> N дней» quick filters. */
+function DebtAgePanel({
+  buckets,
+  total,
+  totalCount,
+  tone,
+  value,
+  onChange,
+  L,
+  money,
+}: {
+  buckets: AgingBucket[];
+  total: number;
+  totalCount: number;
+  tone: string;
+  value: AgeFilter;
+  onChange: (f: AgeFilter) => void;
+  L: SettlementLabels;
+  money: (n: number) => string;
+}) {
+  const chip = (f: AgeFilter): { count: number; sum: number } => {
+    if (f === "all") return { count: totalCount, sum: total };
+    const tail = buckets.slice(AGE_FROM_BUCKET[f]);
+    return {
+      count: tail.reduce((s, b) => s + b.count, 0),
+      sum: Math.round(tail.reduce((s, b) => s + b.sum, 0) * 100) / 100,
+    };
+  };
+  const dated = buckets.reduce((s, b) => s + b.count, 0);
+  return (
+    <div className="mb-4 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <div className="text-xs font-semibold uppercase tracking-wider text-gray-500">{L.age.stripTitle}</div>
+        {totalCount > dated ? <div className="text-[11px] text-gray-400">{L.age.undated(totalCount - dated)}</div> : null}
+      </div>
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+        {buckets.map((b, i) => (
+          <div
+            key={b.key}
+            className={cn(
+              "min-w-0 rounded-lg px-2.5 py-1.5",
+              i === 0 ? "bg-gray-50" : i === 1 ? "bg-amber-50" : "bg-rose-50",
+            )}
+          >
+            <div className="text-[11px] text-gray-500">
+              {L.age.buckets[b.key]} · {b.count}
+            </div>
+            <div className={cn("truncate text-sm font-semibold tabular-nums", i === 0 ? "text-gray-800" : i === 1 ? "text-amber-800" : "text-rose-800")}>
+              {money(b.sum)}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {AGE_FILTERS.map((f) => {
+          const { count, sum } = chip(f);
+          return (
+            <button
+              key={f}
+              type="button"
+              onClick={() => onChange(f)}
+              className={cn(
+                "inline-flex min-h-10 items-center gap-1 rounded-full px-3 py-1 text-xs font-medium ring-1 transition md:min-h-0",
+                value === f ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-700 ring-gray-200 hover:text-gray-900",
+              )}
+            >
+              {L.age.chips[f]}
+              <span className="opacity-60">{count}</span>
+              <span className={cn("tabular-nums", value === f ? "text-white/80" : tone)}>{money(sum)}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

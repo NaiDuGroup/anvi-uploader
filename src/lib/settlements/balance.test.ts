@@ -51,6 +51,8 @@ function scenario(opts: {
   categories?: Record<string, CounterpartyCategoryCode>;
   operational?: string[];
   opening?: Record<string, number>;
+  openingDates?: Record<string, string>;
+  now?: string;
 }) {
   const invoices: SalesBalanceInvoice[] = (opts.invoices ?? []).map((i) => ({
     totalAmount: d(i.total),
@@ -160,6 +162,8 @@ function scenario(opts: {
       Object.entries(opts.categories ?? {}).map(([idno, category]) => [idno, { category, name: null }]),
     ),
     openingBalances: new Map(Object.entries(opts.opening ?? {})),
+    openingDates: new Map(Object.entries(opts.openingDates ?? {}).map(([k, v]) => [k, day(v)])),
+    now: day(opts.now ?? "2026-12-03"),
   };
   const result = computeSettlements(input);
   const row = (idno: string): SettlementRow | undefined => result.rows.find((r) => r.idno === idno);
@@ -605,5 +609,151 @@ describe("computeSettlements: opening balance (1C)", () => {
       invoices: [{ buyer: CLIENT, total: 100, date: "2026-03-01", doc: "EAA1" }],
     });
     expect(row(CLIENT)!.openingBalance).toBe(0);
+  });
+});
+
+describe("computeSettlements: debt age", () => {
+  const NOW = "2026-12-03";
+
+  it("FIFO: payments cover the oldest invoices, age from the first open one", () => {
+    const { row } = scenario({
+      now: NOW,
+      invoices: [
+        { buyer: CLIENT, total: 1000, date: "2026-08-01", doc: "EAA1" },
+        { buyer: CLIENT, total: 500, date: "2026-09-01", doc: "EAA2" },
+        { buyer: CLIENT, total: 300, date: "2026-11-01", doc: "EAA3" },
+      ],
+      // Paid «for» the newest invoice, still FIFO-applied to the oldest.
+      credits: [{ id: "c1", payer: CLIENT, amount: 1000, date: "2026-11-05" }],
+    });
+    expect(row(CLIENT)).toMatchObject({
+      balance: 800,
+      state: "they_owe",
+      debtSince: day("2026-09-01").toISOString(),
+      debtDays: 93,
+      openInvoiceCount: 2,
+    });
+  });
+
+  it("partial payment keeps the partly covered invoice open", () => {
+    const { row } = scenario({
+      now: NOW,
+      invoices: [
+        { buyer: CLIENT, total: 1000, date: "2026-10-01", doc: "EAA1" },
+        { buyer: CLIENT, total: 500, date: "2026-11-20", doc: "EAA2" },
+      ],
+      credits: [{ id: "c1", payer: CLIENT, amount: 400, date: "2026-10-10" }],
+    });
+    expect(row(CLIENT)).toMatchObject({
+      balance: 1100,
+      debtSince: day("2026-10-01").toISOString(),
+      debtDays: 63,
+      openInvoiceCount: 2,
+    });
+  });
+
+  it("opening balance dates the old debt and is not counted as an invoice", () => {
+    const { row } = scenario({
+      now: NOW,
+      opening: { [CLIENT]: 2000 },
+      openingDates: { [CLIENT]: "2026-01-01" },
+      invoices: [{ buyer: CLIENT, total: 1000, date: "2026-11-01", doc: "EAA1" }],
+      credits: [{ id: "c1", payer: CLIENT, amount: 1500, date: "2026-11-10" }],
+    });
+    // 3000 owed in all, 1500 paid: the opening still has 500 open.
+    expect(row(CLIENT)).toMatchObject({
+      balance: 1500,
+      debtSince: day("2026-01-01").toISOString(),
+      debtDays: 336,
+      openInvoiceCount: 1,
+    });
+  });
+
+  it("opening fully paid: age moves to the invoices", () => {
+    const { row } = scenario({
+      now: NOW,
+      opening: { [CLIENT]: 2000 },
+      openingDates: { [CLIENT]: "2026-01-01" },
+      invoices: [{ buyer: CLIENT, total: 1000, date: "2026-11-01", doc: "EAA1" }],
+      credits: [{ id: "c1", payer: CLIENT, amount: 2000, date: "2026-02-10" }],
+    });
+    expect(row(CLIENT)).toMatchObject({ balance: 1000, debtDays: 32, openInvoiceCount: 1 });
+  });
+
+  it("overpaid, settled and service rows get no age", () => {
+    const { row } = scenario({
+      now: NOW,
+      invoices: [
+        { buyer: CLIENT, total: 1000, date: "2026-08-01", doc: "EAA1" },
+        { buyer: PAYER, total: 500, date: "2026-08-01", doc: "EAA2" },
+      ],
+      credits: [
+        { id: "c1", payer: CLIENT, amount: 1200, date: "2026-08-05" },
+        { id: "c2", payer: PAYER, amount: 500, date: "2026-08-05" },
+      ],
+    });
+    expect(row(CLIENT)).toMatchObject({ state: "they_overpaid", debtSince: null, debtDays: null, openInvoiceCount: 0 });
+    expect(row(PAYER)).toMatchObject({ state: "settled", debtSince: null, debtDays: null });
+  });
+
+  it("we owe: purchase invoices FIFO, card + B/f count as paid", () => {
+    const { row, result } = scenario({
+      now: NOW,
+      purchases: [
+        { supplier: SUPPLIER, total: 3000, date: "2026-05-01", doc: "SUP1" },
+        { supplier: SUPPLIER, total: 2000, date: "2026-06-01", doc: "SUP2" },
+        { supplier: SUPPLIER, total: 100, date: "2026-06-15", doc: "SUP3", receipt: { date: "2026-06-15" } },
+        { supplier: SUPPLIER, total: 1000, date: "2026-11-25", doc: "SUP4" },
+      ],
+      debits: [{ id: "d1", to: SUPPLIER, amount: 3500, date: "2026-07-01" }],
+    });
+    expect(row(SUPPLIER)).toMatchObject({
+      balance: -2500,
+      state: "we_owe",
+      debtSince: day("2026-06-01").toISOString(),
+      // SUP2 (1500 left) + SUP4; the B/f invoice SUP3 was paid on the spot.
+      openInvoiceCount: 2,
+    });
+    const bucket = result.summary.weOweAging.find((b) => b.key === "180_plus")!;
+    expect(bucket).toEqual({ key: "180_plus", count: 1, sum: 2500 });
+  });
+
+  it("mutual party: the other side nets the balance, open remainders = balance", () => {
+    const { row } = scenario({
+      now: NOW,
+      invoices: [
+        { buyer: SUPPLIER, total: 1000, date: "2026-07-01", doc: "EAA1" },
+        { buyer: SUPPLIER, total: 1000, date: "2026-10-01", doc: "EAA2" },
+      ],
+      purchases: [{ supplier: SUPPLIER, total: 1500, date: "2026-09-01", doc: "SUP1" }],
+    });
+    // 2000 − 1500 = 500 left: only the newest invoice is open.
+    expect(row(SUPPLIER)).toMatchObject({
+      balance: 500,
+      state: "they_owe",
+      mutual: true,
+      debtSince: day("2026-10-01").toISOString(),
+      openInvoiceCount: 1,
+    });
+  });
+
+  it("summary buckets add up to the dated debtors", () => {
+    const { result } = scenario({
+      now: NOW,
+      invoices: [
+        { buyer: CLIENT, total: 100, date: "2026-11-20", doc: "A1" },
+        { buyer: PAYER, total: 200, date: "2026-09-20", doc: "B1" },
+        { buyer: "1000000000009", total: 300, date: "2025-01-10", doc: "C1" },
+      ],
+    });
+    expect(result.summary.theyOweAging).toEqual([
+      { key: "0_30", count: 1, sum: 100 },
+      { key: "31_60", count: 0, sum: 0 },
+      { key: "61_90", count: 1, sum: 200 },
+      { key: "91_180", count: 0, sum: 0 },
+      { key: "180_plus", count: 1, sum: 300 },
+    ]);
+    const total = result.summary.theyOweAging.reduce((s, b) => s + b.sum, 0);
+    expect(total).toBe(result.summary.theyOwe);
   });
 });

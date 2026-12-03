@@ -3,6 +3,7 @@ import { countEn, countRo, countRu, pluralRu } from "./plural";
 import type {
   CardMerchantSource,
   CategorySource,
+  AgingBucketKey,
   CounterpartyCategoryCode,
   LedgerEntryKind,
   SettlementFlag,
@@ -73,6 +74,7 @@ export interface SettlementLabels {
   payerVia: string;
   flagText: (f: SettlementFlag, money: (n: number) => string, date: (iso: string) => string) => string;
   checkPill: string;
+  age: AgeLabels;
   paidByCard: (money: string) => string;
   paidByReceipt: (money: string) => string;
   receiptOutText: (ref: string | null, method: string | null) => string;
@@ -110,6 +112,28 @@ export interface SettlementLabels {
     saveError: string;
   };
   cardPage: CardPageLabels;
+}
+
+/** «Дней долга»: column, chips, aging strip, row badges. */
+export interface AgeLabels {
+  col: string;
+  /** Column header tooltip. */
+  colHint: string;
+  /** Phone card: «N дн.». */
+  daysShort: (n: number) => string;
+  /** Under the day count: date of the oldest open invoice. */
+  since: (date: string) => string;
+  openInvoices: (n: number) => string;
+  /** Strip title, e.g. «Возраст долга». */
+  stripTitle: string;
+  buckets: Record<AgingBucketKey, string>;
+  chips: Record<"all" | "gt30" | "gt60" | "gt180", string>;
+  /** Strip: rows without a dated invoice. */
+  undated: (n: number) => string;
+  badgeDuplicate: string;
+  badgeDuplicateHint: string;
+  badgeMutual: string;
+  badgeMutualHint: string;
 }
 
 export type PeriodPreset = "all" | "this_year" | "last_year" | "custom";
@@ -270,6 +294,21 @@ const RU: SettlementLabels = {
     return `Одинаковая сумма ${money(f.amount)} оплачена дважды (${f.dates.map(date).join(" и ")}), а фактура на неё одна.`;
   },
   checkPill: "Проверить",
+  age: {
+    col: "Дней долга",
+    colHint: "Сколько дней не оплачена самая старая фактура (оплаты закрывают фактуры по порядку, от старых к новым)",
+    daysShort: (n) => `${n} дн.`,
+    since: (date) => `с ${date}`,
+    openInvoices: (n) => `открыто: ${countRu(n, "фактура", "фактуры", "фактур")}`,
+    stripTitle: "Возраст долга",
+    buckets: { "0_30": "0–30 дн.", "31_60": "31–60 дн.", "61_90": "61–90 дн.", "91_180": "91–180 дн.", "180_plus": "180+ дн." },
+    chips: { all: "Все", gt30: "> 30 дней", gt60: "> 60 дней", gt180: "> 180 дней" },
+    undated: (n) => `без даты: ${n}`,
+    badgeDuplicate: "возможен дубль",
+    badgeDuplicateHint: "Две одинаковые фактуры и одна оплата — сумма долга может быть завышена",
+    badgeMutual: "взаимозачёт",
+    badgeMutualHint: "Это и клиент, и поставщик: сальдо считается за вычетом встречных фактур",
+  },
   paidByCard: (m) => `в т.ч. картой ${m}`,
   paidByReceipt: (m) => `в т.ч. на месте (B/f) ${m}`,
   receiptOutText: (ref, method) =>
@@ -468,6 +507,21 @@ const RO: SettlementLabels = {
     return `Aceeași sumă ${money(f.amount)} a fost plătită de două ori (${f.dates.map(date).join(" și ")}), dar factura e una singură.`;
   },
   checkPill: "De verificat",
+  age: {
+    col: "Zile datorie",
+    colHint: "De câte zile nu e achitată cea mai veche factură (plățile închid facturile în ordine, de la cele vechi)",
+    daysShort: (n) => `${n} zile`,
+    since: (date) => `din ${date}`,
+    openInvoices: (n) => `deschise: ${countRo(n, "factură", "facturi")}`,
+    stripTitle: "Vechimea datoriei",
+    buckets: { "0_30": "0–30 zile", "31_60": "31–60 zile", "61_90": "61–90 zile", "91_180": "91–180 zile", "180_plus": "180+ zile" },
+    chips: { all: "Toate", gt30: "> 30 zile", gt60: "> 60 zile", gt180: "> 180 zile" },
+    undated: (n) => `fără dată: ${n}`,
+    badgeDuplicate: "posibil dublură",
+    badgeDuplicateHint: "Două facturi egale și o singură plată: suma datoriei poate fi supraevaluată",
+    badgeMutual: "compensare",
+    badgeMutualHint: "Este și client, și furnizor: soldul se calculează după compensarea facturilor reciproce",
+  },
   paidByCard: (m) => `inclusiv cu cardul ${m}`,
   paidByReceipt: (m) => `inclusiv pe loc (B/f) ${m}`,
   receiptOutText: (ref, method) =>
@@ -666,6 +720,21 @@ const EN: SettlementLabels = {
     return `Same amount ${money(f.amount)} paid twice (${f.dates.map(date).join(" and ")}) with one invoice.`;
   },
   checkPill: "To check",
+  age: {
+    col: "Days owed",
+    colHint: "Days since the oldest unpaid invoice (payments close invoices oldest first)",
+    daysShort: (n) => `${n} d`,
+    since: (date) => `since ${date}`,
+    openInvoices: (n) => `open: ${countEn(n, "invoice", "invoices")}`,
+    stripTitle: "Debt age",
+    buckets: { "0_30": "0–30 d", "31_60": "31–60 d", "61_90": "61–90 d", "91_180": "91–180 d", "180_plus": "180+ d" },
+    chips: { all: "All", gt30: "> 30 days", gt60: "> 60 days", gt180: "> 180 days" },
+    undated: (n) => `undated: ${n}`,
+    badgeDuplicate: "possible duplicate",
+    badgeDuplicateHint: "Two equal invoices and one payment: the debt may be overstated",
+    badgeMutual: "mutual offset",
+    badgeMutualHint: "Both a client and a supplier: the balance nets the invoices of both sides",
+  },
   paidByCard: (m) => `incl. by card ${m}`,
   paidByReceipt: (m) => `incl. on the spot (B/f) ${m}`,
   receiptOutText: (ref, method) =>

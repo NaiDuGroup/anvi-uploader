@@ -61,15 +61,18 @@ export async function loadManualCategories(): Promise<SettlementInput["categorie
 }
 
 /** Carried-over balances (1C) by IDNO; empty when the table is not migrated yet. */
-async function loadOpeningBalances(): Promise<Map<string, number>> {
+async function loadOpeningBalances(): Promise<{ amounts: Map<string, number>; dates: Map<string, Date> }> {
   try {
     const rows = await prisma.counterpartyOpeningBalance.findMany({
-      select: { idno: true, amount: true },
+      select: { idno: true, amount: true, asOfDate: true },
     });
-    return new Map(rows.map((r) => [r.idno, Number(r.amount)]));
+    return {
+      amounts: new Map(rows.map((r) => [r.idno, Number(r.amount)])),
+      dates: new Map(rows.map((r) => [r.idno, r.asOfDate])),
+    };
   } catch (error) {
     console.error("settlements: opening balances not loaded:", error);
-    return new Map();
+    return { amounts: new Map(), dates: new Map() };
   }
 }
 
@@ -500,7 +503,8 @@ export async function computeSettlementsReportFull(): Promise<{
     categories,
     names,
     purchasesWithoutTotals,
-    openingBalances,
+    openingBalances: openingBalances.amounts,
+    openingDates: openingBalances.dates,
   });
 
   const rowName = new Map(result.rows.map((r) => [r.idno, r.name]));

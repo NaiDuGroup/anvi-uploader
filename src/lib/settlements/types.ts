@@ -96,6 +96,26 @@ export interface SettlementRow {
   salesInvoiceCount: number;
   purchaseInvoiceCount: number;
   lastActivity: string | null;
+  /**
+   * they_owe / we_owe: issue date (ISO) of the oldest invoice still not fully
+   * covered (FIFO, see debtAge.ts); null for other states or when undated.
+   */
+  debtSince: string | null;
+  /** Chișinău calendar days since `debtSince`; null with it. */
+  debtDays: number | null;
+  /** Invoices still (partly) open on the owing side; 0 when none. */
+  openInvoiceCount: number;
+  /** Both our sales and their purchase invoices: the balance nets the two sides. */
+  mutual: boolean;
+}
+
+export type AgingBucketKey = "0_30" | "31_60" | "61_90" | "91_180" | "180_plus";
+
+/** One aging bucket by `debtDays`: rows and their balance (positive MDL). */
+export interface AgingBucket {
+  key: AgingBucketKey;
+  count: number;
+  sum: number;
 }
 
 export interface SettlementSummary {
@@ -112,6 +132,10 @@ export interface SettlementSummary {
   serviceCount: number;
   /** Purchase invoices still waiting for totals (backfill in progress). */
   purchasesWithoutTotals: number;
+  /** «Нам должны» by debt age (rows without a dated invoice are left out). */
+  theyOweAging: AgingBucket[];
+  /** «Мы должны» by debt age. */
+  weOweAging: AgingBucket[];
 }
 
 export type CardMerchantSource = "alias" | "ignored" | "name" | "amount" | "mixed" | null;

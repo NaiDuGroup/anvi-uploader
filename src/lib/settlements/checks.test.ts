@@ -35,6 +35,10 @@ function row(idno: string, extra: Partial<SettlementRow> = {}): SettlementRow {
     salesInvoiceCount: 0,
     purchaseInvoiceCount: 0,
     lastActivity: null,
+    debtSince: null,
+    debtDays: null,
+    openInvoiceCount: 0,
+    mutual: false,
     ...extra,
   };
 }

@@ -15,6 +15,7 @@ import type { Prisma } from "@prisma/client";
 import type { SalesBalance } from "@/lib/reconciliation/report";
 import { resolveCategory } from "./categories";
 import { receiptsNotCoveredByCard } from "./cardPurchases";
+import { agingBucketOf, chisinauDaysSince, emptyAging, fifoDebtAge, type DebtItem } from "./debtAge";
 import type {
   CounterpartyCategoryCode,
   SettlementFlag,
@@ -97,6 +98,10 @@ export interface SettlementInput {
   purchasesWithoutTotals?: number;
   /** Carried-over balances by IDNO, + they owe us. */
   openingBalances?: ReadonlyMap<string, number>;
+  /** As-of dates of the opening balances (they date the 1C debt for «Дней долга»). */
+  openingDates?: ReadonlyMap<string, Date>;
+  /** «Today» for debt ages (tests); defaults to now. */
+  now?: Date;
 }
 
 export interface SettlementResult {
@@ -125,6 +130,9 @@ interface Acc {
   purchaseInvoiceCount: number;
   last: number;
   paidOut: Array<{ amount: number; date: Date; document: string }>;
+  /** Dated documents per side, for the debt age (cents). */
+  salesItems: DebtItem[];
+  purchaseItems: DebtItem[];
 }
 
 function touch(acc: Acc, d: Date | null): void {
@@ -249,6 +257,8 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
         purchaseInvoiceCount: 0,
         last: 0,
         paidOut: [],
+        salesItems: [],
+        purchaseItems: [],
       };
       accs.set(idno, acc);
     }
@@ -261,7 +271,10 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     acc.salesInvoiced += cents(s.debits);
     acc.received += cents(s.paid);
     acc.salesInvoiceCount += s.invoiceCount;
-    for (const d of s.invoiceDates) touch(acc, d.date);
+    for (const d of s.invoiceDates) {
+      touch(acc, d.date);
+      acc.salesItems.push({ date: d.date, amount: cents(d.amount) });
+    }
   }
 
   const purchasesByIdno = new Map<string, SettlementPurchase[]>();
@@ -270,6 +283,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     acc.purchases += cents(p.totalAmount);
     acc.purchaseInvoiceCount += 1;
     touch(acc, p.issueDate);
+    if (p.issueDate) acc.purchaseItems.push({ date: p.issueDate, amount: cents(p.totalAmount), document: p.document });
     const list = purchasesByIdno.get(p.supplierIdno) ?? [];
     list.push(p);
     purchasesByIdno.set(p.supplierIdno, list);
@@ -322,11 +336,21 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     acc.paid += amount;
     acc.paidReceipt += amount;
     if (amount > 0) acc.paidOut.push({ amount, date: r.date, document: r.document });
+    // Paid on the spot: never part of the open debt, so drop it from the age
+    // FIFO together with its receipt (the pool is total − owed, so it stays equal).
+    const i = acc.purchaseItems.findIndex((it) => it.document === r.document && it.amount === amount);
+    if (i >= 0) acc.purchaseItems.splice(i, 1);
   }
 
   for (const [idno, amount] of input.openingBalances ?? []) {
     const c = cents(amount);
-    if (c !== 0) get(idno, null).opening += c;
+    if (c === 0) continue;
+    const acc = get(idno, null);
+    acc.opening += c;
+    const date = input.openingDates?.get(idno);
+    if (date) {
+      (c > 0 ? acc.salesItems : acc.purchaseItems).push({ date, amount: Math.abs(c), opening: true });
+    }
   }
 
   // Payments per owner (for flags a/b) and sales invoices per buyer.
@@ -343,7 +367,12 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       paymentsByOwner.set(owner, list);
     }
     if (c.counterpartyIdno && accs.has(c.counterpartyIdno)) {
-      touch(accs.get(c.counterpartyIdno)!, c.bookingDate);
+      const acc = accs.get(c.counterpartyIdno)!;
+      touch(acc, c.bookingDate);
+      // Pre-e-Factura settlements are booked as a synthetic invoice on the payment date.
+      if (c.matchStatus === "HISTORICAL" && c.allocatedBuyerIdnos.length === 0 && cents(c.amount) > 0) {
+        acc.salesItems.push({ date: c.bookingDate, amount: cents(c.amount) });
+      }
     }
   }
   const salesByBuyer = new Map<string, SettlementSalesInvoice[]>();
@@ -367,7 +396,11 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     unclassifiedCount: 0,
     serviceCount: 0,
     purchasesWithoutTotals: input.purchasesWithoutTotals ?? 0,
+    theyOweAging: emptyAging(),
+    weOweAging: emptyAging(),
   };
+  const now = input.now ?? new Date();
+  const agingCents = { theyOwe: [0, 0, 0, 0, 0], weOwe: [0, 0, 0, 0, 0] };
   const sumCents = { theyOwe: 0, weOwe: 0, weOverpaid: 0, theyOverpaid: 0 };
 
   for (const acc of accs.values()) {
@@ -462,6 +495,22 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     }
     if (flags.length > 0) summary.checkCount += 1;
 
+    // Debt age: the owing side's documents, FIFO-covered down to the balance.
+    const age =
+      state === "they_owe"
+        ? fifoDebtAge(acc.salesItems, balance)
+        : state === "we_owe"
+          ? fifoDebtAge(acc.purchaseItems, -balance)
+          : null;
+    const debtDays = age ? chisinauDaysSince(age.since, now) : null;
+    if (age && debtDays !== null) {
+      const side = state === "they_owe" ? "theyOwe" : "weOwe";
+      const buckets = side === "theyOwe" ? summary.theyOweAging : summary.weOweAging;
+      const i = buckets.findIndex((b) => b.key === agingBucketOf(debtDays));
+      buckets[i]!.count += 1;
+      agingCents[side][i]! += Math.abs(balance);
+    }
+
     rows.push({
       idno: acc.idno,
       name: manual?.name?.trim() || acc.name || input.names?.get(acc.idno) || "—",
@@ -484,6 +533,10 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       salesInvoiceCount: acc.salesInvoiceCount,
       purchaseInvoiceCount: acc.purchaseInvoiceCount,
       lastActivity: acc.last > 0 ? new Date(acc.last).toISOString() : null,
+      debtSince: age ? age.since.toISOString() : null,
+      debtDays,
+      openInvoiceCount: age?.openCount ?? 0,
+      mutual: acc.salesInvoiceCount > 0 && acc.purchaseInvoiceCount > 0,
     });
   }
 
@@ -491,6 +544,8 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   summary.weOwe = mdl(sumCents.weOwe);
   summary.weOverpaid = mdl(sumCents.weOverpaid);
   summary.theyOverpaid = mdl(sumCents.theyOverpaid);
+  summary.theyOweAging.forEach((b, i) => (b.sum = mdl(agingCents.theyOwe[i]!)));
+  summary.weOweAging.forEach((b, i) => (b.sum = mdl(agingCents.weOwe[i]!)));
 
   rows.sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance) || a.name.localeCompare(b.name));
   return { rows, summary };
