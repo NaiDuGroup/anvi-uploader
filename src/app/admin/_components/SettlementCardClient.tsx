@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { ArrowLeft, Download, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, Download, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -23,6 +23,9 @@ import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import { SERVICE_CATEGORIES } from "@/lib/settlements/categories";
 import { balanceClass, CategorySelect, ledgerNote, type CategoryTarget } from "./SettlementsPageClient";
 import CounterpartyQuestionsPanel from "./accountantQuestions/CounterpartyQuestionsPanel";
+import { chisinauDaysSince } from "@/lib/settlements/debtAge";
+import { entryColumn, ledgerState, ledgerVerdict, statementCsvRows, toCsv } from "@/lib/settlements/simple";
+import { getSimpleLabels, type SimpleLabels } from "@/lib/settlements/simpleLabels";
 
 const PRESETS: PeriodPreset[] = ["all", "this_year", "last_year", "custom"];
 
@@ -40,6 +43,7 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
   const L = getSettlementLabels(locale);
   const C = L.cardPage;
   const X = getSettlementExtraLabels(locale);
+  const S = getSimpleLabels(locale);
   const [journalKey, setJournalKey] = useState(0);
   const money = (n: number) => formatMoney(n.toFixed(2), "MDL", locale);
   const today = useMemo(() => dayKeyOf(new Date()), []);
@@ -104,6 +108,53 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
   const hasPeriod = Boolean(range.from || range.to);
   const t = data?.totals;
 
+  // «С какого числа»: only from the full ledger (a period cuts the old invoices off).
+  const verdict = useMemo(
+    () =>
+      data && !hasPeriod
+        ? ledgerVerdict(data.entries, data.balance, data.openingBalance ? { amount: data.openingBalance.amount, asOfDate: data.openingBalance.asOfDate } : null)
+        : null,
+    [data, hasPeriod],
+  );
+
+  // Hash links (#ledger, #questions) from «Кто кому должен» / «Проверить»: the content appears after loading.
+  const scrolled = useRef(false);
+  useEffect(() => {
+    if (!data || scrolled.current) return;
+    scrolled.current = true;
+    const hash = window.location.hash.slice(1);
+    if (hash !== "ledger" && hash !== "questions") return;
+    window.setTimeout(() => document.getElementById(hash)?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+  }, [data]);
+
+  const cardState = data
+    ? hasPeriod
+      ? data.balance > 0.005
+        ? "they_owe"
+        : data.balance < -0.005
+          ? "we_owe"
+          : "settled"
+      : ledgerState(data.totals, data.opening, data.balance)
+    : "settled";
+
+  function downloadCsv() {
+    if (!data) return;
+    const openingDate = data.period.from ?? data.openingBalance?.asOfDate ?? null;
+    const rows = statementCsvRows(
+      { entries: data.entries, opening: data.opening, openingDate },
+      { header: S.card.csvHeader, kinds: L.ledgerKinds, openingRow: hasPeriod ? C.openingRow : S.card.csvOpening },
+    );
+    const blob = new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${actFileName("act-sverki", data.name === "—" ? null : data.name, idno).ascii}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   return (
     <div className="space-y-4">
       <Link
@@ -157,8 +208,13 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
                 <>
                   <div className="text-xs text-gray-500">{C.balanceToday}</div>
                   <div className={cn("text-xl font-semibold tabular-nums sm:text-2xl", balanceClass(data.balance))}>
-                    {C.balanceText(data.balance, money)}
+                    {S.card.verdict(cardState, money(Math.abs(data.balance)))}
                   </div>
+                  {verdict?.since && (cardState === "they_owe" || cardState === "we_owe") ? (
+                    <div className="text-sm text-gray-500">
+                      {S.card.since(formatShortDate(verdict.since), chisinauDaysSince(new Date(verdict.since), new Date()))}
+                    </div>
+                  ) : null}
                 </>
               )}
             </div>
@@ -254,6 +310,11 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
                 {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 {C.act.download}
               </Button>
+              <Button size="sm" variant="outline" onClick={downloadCsv} className="h-10 flex-1 gap-1.5 md:h-9 md:flex-none" title={S.card.csv}>
+                <FileSpreadsheet className="h-4 w-4" />
+                <span className="hidden sm:inline">{S.card.csv}</span>
+                <span className="sm:hidden">CSV</span>
+              </Button>
             </div>
           </div>
 
@@ -277,7 +338,7 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
             </div>
           ) : null}
 
-          <LedgerTable data={data} L={L} money={money} hasPeriod={hasPeriod} />
+          <LedgerTable data={data} L={L} S={S} money={money} hasPeriod={hasPeriod} />
 
           <SupplierMatchPanel idno={idno} X={X} money={money} onChanged={() => setJournalKey((k) => k + 1)} />
 
@@ -305,16 +366,17 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: Array
 function LedgerTable({
   data,
   L,
+  S,
   money,
   hasPeriod,
 }: {
   data: SettlementLedgerResponse;
   L: SettlementLabels;
+  S: SimpleLabels;
   money: (n: number) => string;
   hasPeriod: boolean;
 }) {
   const C = L.cardPage;
-  const cell = (n: number) => (n === 0 ? "" : money(n));
   const showOpening = hasPeriod || data.opening !== 0;
   const openingLabel = hasPeriod
     ? C.openingRow
@@ -326,9 +388,28 @@ function LedgerTable({
       ? ymd(data.openingBalance.asOfDate)
       : "";
   const closingDate = data.period.to ? ymd(data.period.to) : "";
+  /** Plain «Фактура» / «Оплата» cell: unsigned amount + whose it is. */
+  const plain = (e: SettlementLedgerResponse["entries"][number], column: "invoice" | "payment") => {
+    const c = entryColumn(e);
+    if (c.column !== column) return null;
+    const who =
+      column === "invoice"
+        ? c.side === "ours"
+          ? S.card.invoiceOurs
+          : S.card.invoiceTheirs
+        : c.side === "theirs"
+          ? S.card.paymentTheirs
+          : S.card.paymentOurs;
+    return (
+      <>
+        <span className={cn("tabular-nums", e.amount > 0 ? "text-amber-700" : "text-rose-700")}>{money(Math.abs(e.amount))}</span>
+        <span className="block text-[10px] text-gray-400">{who}</span>
+      </>
+    );
+  };
 
   return (
-    <div>
+    <div id="ledger" className="scroll-mt-4">
       {/* Phone */}
       <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white shadow-sm md:hidden">
         {showOpening ? (
@@ -344,14 +425,23 @@ function LedgerTable({
         ) : (
           data.entries.map((e, i) => {
             const note = ledgerNote(e, L);
+            const c = entryColumn(e);
+            const who =
+              c.column === "invoice"
+                ? c.side === "ours"
+                  ? S.card.invoiceOurs
+                  : S.card.invoiceTheirs
+                : c.side === "theirs"
+                  ? S.card.paymentTheirs
+                  : S.card.paymentOurs;
             return (
               <li key={i} className="px-3 py-2 text-xs">
                 <div className="flex justify-between gap-2">
                   <span className="text-gray-500">
                     {formatShortDate(e.date)} · {L.ledgerKinds[e.kind]}
                   </span>
-                  <span className={cn("tabular-nums", balanceClass(e.amount))}>
-                    {e.amount > 0 ? `+${money(e.amount)}` : money(e.amount)}
+                  <span className={cn("shrink-0 tabular-nums", balanceClass(e.amount))}>
+                    {money(Math.abs(e.amount))} <span className="text-gray-400">{who}</span>
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
@@ -373,7 +463,7 @@ function LedgerTable({
         ) : null}
       </ul>
 
-      {/* Tablet / desktop */}
+      {/* Tablet / desktop: Дата | Документ | Вид | Описание | Фактура | Оплата | Остаток */}
       <div className="hidden overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
         <table className="w-full text-sm">
           <thead className="border-b border-gray-100 bg-gray-50/80 text-xs font-semibold text-gray-500">
@@ -382,29 +472,26 @@ function LedgerTable({
               <th className="px-3 py-2.5 text-left">{L.colDocument}</th>
               <th className="px-3 py-2.5 text-left">{C.colKind}</th>
               <th className="px-3 py-2.5 text-left">{C.colDescription}</th>
-              <th className="px-3 py-2.5 text-right" title={C.debitHint}>
-                {C.colDebit}
-                <span className="block text-[10px] font-normal text-gray-400">{C.debitHint}</span>
+              <th className="px-3 py-2.5 text-right">
+                {S.card.colInvoice}
+                <span className="block text-[10px] font-normal text-gray-400">{S.card.colInvoiceHint}</span>
               </th>
-              <th className="px-3 py-2.5 text-right" title={C.creditHint}>
-                {C.colCredit}
-                <span className="block text-[10px] font-normal text-gray-400">{C.creditHint}</span>
+              <th className="px-3 py-2.5 text-right">
+                {S.card.colPayment}
+                <span className="block text-[10px] font-normal text-gray-400">{S.card.colPaymentHint}</span>
               </th>
-              <th className="px-3 py-2.5 text-right">{L.colRunning}</th>
+              <th className="px-3 py-2.5 text-right">
+                {L.colRunning}
+                <span className="block text-[10px] font-normal text-gray-400">{S.card.colBalanceHint}</span>
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {showOpening ? (
               <tr className="bg-gray-50/70 font-medium text-gray-800">
                 <td className="whitespace-nowrap px-3 py-2 text-gray-500">{openingDate}</td>
-                <td className="px-3 py-2" colSpan={3}>
+                <td className="px-3 py-2" colSpan={5}>
                   {openingLabel}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                  {data.opening > 0 ? money(data.opening) : ""}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                  {data.opening < 0 ? money(-data.opening) : ""}
                 </td>
                 <td className={cn("whitespace-nowrap px-3 py-2 text-right tabular-nums", balanceClass(data.opening))}>
                   {money(data.opening)}
@@ -430,13 +517,9 @@ function LedgerTable({
                     <td className="max-w-[24rem] truncate px-3 py-1.5 text-xs text-gray-500" title={note ?? undefined}>
                       {note}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-amber-700">
-                      {cell(e.amount > 0 ? e.amount : 0)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-rose-700">
-                      {cell(e.amount < 0 ? -e.amount : 0)}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-gray-700">
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right">{plain(e, "invoice")}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-right">{plain(e, "payment")}</td>
+                    <td className={cn("whitespace-nowrap px-3 py-1.5 text-right tabular-nums", balanceClass(e.balance))}>
                       {money(e.balance)}
                     </td>
                   </tr>
@@ -447,21 +530,19 @@ function LedgerTable({
               <td className="px-3 py-2" colSpan={4}>
                 {C.turnoverRow}
               </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{money(data.totals.debit)}</td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{money(data.totals.credit)}</td>
+              <td className="px-3 py-2 text-right tabular-nums">
+                {S.card.turnoverInvoices(money(data.totals.salesInvoiced), money(data.totals.purchasesInvoiced))}
+              </td>
+              <td className="px-3 py-2 text-right tabular-nums">
+                {S.card.turnoverPayments(money(data.totals.received), money(data.totals.paid))}
+              </td>
               <td />
             </tr>
             {hasPeriod ? (
               <tr className="bg-gray-50/70 font-medium text-gray-800">
                 <td className="whitespace-nowrap px-3 py-2 text-gray-500">{closingDate}</td>
-                <td className="px-3 py-2" colSpan={3}>
+                <td className="px-3 py-2" colSpan={5}>
                   {C.closingRow}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                  {data.closing > 0 ? money(data.closing) : ""}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                  {data.closing < 0 ? money(-data.closing) : ""}
                 </td>
                 <td className={cn("whitespace-nowrap px-3 py-2 text-right tabular-nums", balanceClass(data.closing))}>
                   {money(data.closing)}

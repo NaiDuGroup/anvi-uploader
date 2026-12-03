@@ -31,7 +31,7 @@ export default function CounterpartyQuestionsPanel({
   if (!canManage && questions.length === 0) return null;
 
   return (
-    <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
+    <section id="questions" className="scroll-mt-4 space-y-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h3 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
           <MessageCircleQuestion className="h-4 w-4 text-amber-700" />

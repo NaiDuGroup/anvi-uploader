@@ -31,6 +31,11 @@ import { cn } from "@/lib/utils";
 import SettlementsCardPayments from "./SettlementsCardPayments";
 import SettlementsChecks from "./SettlementsChecks";
 import SettlementsJournal from "./SettlementsJournal";
+import SettlementsWho, { DebtSortToggle, useDebtSort } from "./SettlementsWho";
+import { useAccountantQuestions } from "./accountantQuestions/questionsApi";
+import { compareByAmount, openQuestionIdnos } from "@/lib/settlements/simple";
+import { getSimpleLabels } from "@/lib/settlements/simpleLabels";
+import { canManageAccountantQuestions, isAccountant } from "@/lib/roles";
 import { getSettlementExtraLabels, type SettlementExtraLabels, type SettlementsView } from "@/lib/settlements/checkLabels";
 import type { CheckSignal } from "@/lib/settlements/types";
 
@@ -50,7 +55,7 @@ const STATE_PILL: Record<SettlementState, string> = {
   service: "bg-gray-50 text-gray-500 ring-gray-200",
 };
 
-const VIEWS: SettlementsView[] = ["balances", "checks", "journal"];
+const VIEWS: SettlementsView[] = ["who", "balances", "checks", "journal"];
 
 /** `searching`: a search query is set — «Все» then includes service rows (bank, taxes…). */
 export function matchesFilter(
@@ -102,32 +107,38 @@ export function balanceClass(n: number): string {
   return "text-gray-400";
 }
 
-export default function SettlementsPageClient() {
+export default function SettlementsPageClient({ role }: { role: string }) {
   const locale = useLanguageStore((s) => s.locale);
   const L = getSettlementLabels(locale);
   const X = getSettlementExtraLabels(locale);
+  const S = getSimpleLabels(locale);
   const money = (n: number) => formatMoney(n.toFixed(2), "MDL", locale);
+  const numTag = locale === "ru" ? "ru-RU" : locale === "en" ? "en-US" : "ro-RO";
+  const amt = (n: number) => n.toLocaleString(numTag, { maximumFractionDigits: 0 });
+  /** The accountant only reads: no «Проверено», matching runs or new questions. */
+  const readOnly = isAccountant(role);
+  const canAsk = canManageAccountantQuestions(role);
 
-  const [view, setViewState] = useState<SettlementsView>("balances");
+  const [view, setViewState] = useState<SettlementsView>("who");
   const [journalIdno, setJournalIdno] = useState<string>("");
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const v = q.get("view");
-    if (v === "checks" || v === "journal") setViewState(v);
+    if (v === "balances" || v === "checks" || v === "journal") setViewState(v);
     const idno = q.get("idno");
     if (idno) setJournalIdno(idno);
   }, []);
   function setView(v: SettlementsView) {
     setViewState(v);
     const url = new URL(window.location.href);
-    if (v === "balances") url.searchParams.delete("view");
+    if (v === "who") url.searchParams.delete("view");
     else url.searchParams.set("view", v);
     window.history.replaceState(null, "", url.toString());
   }
 
   const [filter, setFilterState] = useState<SettlementFilter>("all");
   const [ageFilter, setAgeFilter] = useState<AgeFilter>("all");
-  /** «Дней долга» sort; null = default (days desc on a debt tile, else balance). */
+  /** «Дней долга» column sort; null = default (the «По сумме | По сроку» toggle on a debt tile, else server order). */
   const [daysSort, setDaysSort] = useState<"asc" | "desc" | null>(null);
   function setFilter(f: SettlementFilter) {
     setFilterState(f);
@@ -135,7 +146,8 @@ export default function SettlementsPageClient() {
     setDaysSort(null);
   }
   const debtTile = filter === "they_owe" || filter === "we_owe";
-  const effectiveSort: "asc" | "desc" | null = daysSort ?? (debtTile ? "desc" : null);
+  const [debtSort, setDebtSort] = useDebtSort(debtTile ? filter : null);
+  const effectiveSort: "asc" | "desc" | null = daysSort ?? (debtTile && debtSort === "age" ? "desc" : null);
   const [query, setQuery] = useState("");
   const debounced = useDebounce(query, 200);
   const [limit, setLimitState] = useState(PAGE);
@@ -180,8 +192,12 @@ export default function SettlementsPageClient() {
     const rows = searched.filter(
       (r) => matchesFilter(r, filter, checkIdnos, searching) && (!debtTile || matchesAge(r, ageFilter)),
     );
-    return effectiveSort ? [...rows].sort((a, b) => compareDebtDays(a, b, effectiveSort)) : rows;
+    if (effectiveSort) return [...rows].sort((a, b) => compareDebtDays(a, b, effectiveSort));
+    return debtTile ? [...rows].sort(compareByAmount) : rows;
   }, [searched, filter, checkIdnos, searching, debtTile, ageFilter, effectiveSort]);
+
+  const { data: questionsData } = useAccountantQuestions("active");
+  const questionIdnos = useMemo(() => openQuestionIdnos(questionsData?.questions ?? []), [questionsData]);
 
   const counts = useMemo(() => {
     const out = {} as Record<SettlementFilter, number>;
@@ -228,14 +244,14 @@ export default function SettlementsPageClient() {
 
   return (
     <div>
-      <div className="mb-4 flex w-full rounded-lg bg-gray-100 p-1 md:inline-flex md:w-auto">
+      <div className="mb-4 grid w-full grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 md:inline-flex md:w-auto md:gap-0">
         {VIEWS.map((v) => (
           <button
             key={v}
             type="button"
             onClick={() => setView(v)}
             className={cn(
-              "inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium md:min-h-0 md:flex-none md:px-3",
+              "inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium md:min-h-0 md:flex-none md:px-3",
               view === v ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900",
             )}
           >
@@ -251,11 +267,27 @@ export default function SettlementsPageClient() {
         <SettlementsJournal X={X} money={money} initialIdno={journalIdno} names={names} />
       ) : null}
 
+      {view === "who" ? (
+        error ? (
+          <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{L.loadError}</p>
+        ) : data ? (
+          <SettlementsWho rows={data.rows} summary={data.summary} questionIdnos={questionIdnos} S={S} L={L} money={money} amt={amt} />
+        ) : (
+          <div className="flex justify-center py-16">
+            <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
+          </div>
+        )
+      ) : null}
+
       {view === "checks" && data ? (
         <SettlementsChecks
           checks={data.checks}
           X={X}
+          S={S}
           money={money}
+          questions={questionsData?.questions ?? null}
+          readOnly={readOnly}
+          canAsk={canAsk}
           onChanged={() => mutate()}
           onOpenCardPayments={() => {
             setView("balances");
@@ -296,6 +328,21 @@ export default function SettlementsPageClient() {
               </button>
             ))}
           </div>
+
+          {debtTile ? (
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-gray-500">{S.who.sortTitle}:</span>
+              <DebtSortToggle
+                value={debtSort}
+                onChange={(s) => {
+                  setDebtSort(s);
+                  setDaysSort(null);
+                  setLimit(PAGE);
+                }}
+                S={S}
+              />
+            </div>
+          ) : null}
 
           {debtTile ? (
             <DebtAgePanel

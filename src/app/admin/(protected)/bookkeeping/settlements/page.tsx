@@ -9,7 +9,7 @@ export default async function AdminBookkeepingSettlementsPage() {
   if (!canViewBookkeeping(user.role)) redirect("/admin/orders");
   return (
     <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-5 sm:py-6">
-      <SettlementsPageClient />
+      <SettlementsPageClient role={user.role} />
     </main>
   );
 }

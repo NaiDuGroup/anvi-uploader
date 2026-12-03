@@ -4,7 +4,7 @@ import type { AuditAction } from "./auditTypes";
 import type { InvoicePaymentStatus } from "./supplierMatch";
 import type { CheckSignal, CheckType, CounterpartyCategoryCode, VatAnomalyReason } from "./types";
 
-export type SettlementsView = "balances" | "checks" | "journal";
+export type SettlementsView = "who" | "balances" | "checks" | "journal";
 
 type Money = (n: number) => string;
 type DateFmt = (iso: string | null) => string;
@@ -190,7 +190,7 @@ const CATEGORY_RU: Record<CounterpartyCategoryCode, string> = {
 };
 
 const RU: SettlementExtraLabels = {
-  views: { balances: "Сальдо", checks: "Проверить", journal: "Журнал" },
+  views: { who: "Кто кому должен", balances: "Сальдо", checks: "Проверить", journal: "Журнал" },
   checks: {
     hint: "Автоматические подсказки, где в расчётах может быть ошибка. «Проверено» скрывает подсказку, пока документы за ней не изменятся.",
     allTypes: "Все",
@@ -405,7 +405,7 @@ const CATEGORY_RO: Record<CounterpartyCategoryCode, string> = {
 };
 
 const RO: SettlementExtraLabels = {
-  views: { balances: "Sold", checks: "De verificat", journal: "Jurnal" },
+  views: { who: "Cine cui datorează", balances: "Sold", checks: "De verificat", journal: "Jurnal" },
   checks: {
     hint: "Indicii automate despre locurile unde decontările pot conține o greșeală. «Verificat» ascunde indiciul până când documentele din spatele lui se schimbă.",
     allTypes: "Toate",
@@ -620,7 +620,7 @@ const CATEGORY_EN: Record<CounterpartyCategoryCode, string> = {
 };
 
 const EN: SettlementExtraLabels = {
-  views: { balances: "Balances", checks: "To check", journal: "Journal" },
+  views: { who: "Who owes whom", balances: "Balances", checks: "To check", journal: "Journal" },
   checks: {
     hint: "Automatic hints where the settlements may contain an error. «Checked» hides a hint until the documents behind it change.",
     allTypes: "All",

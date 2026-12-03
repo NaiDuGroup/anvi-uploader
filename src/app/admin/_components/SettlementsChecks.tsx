@@ -3,13 +3,19 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowRight, Check, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, ChevronDown, HelpCircle, Loader2, MessageCircleQuestion, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useLanguageStore } from "@/stores/useLanguageStore";
 import { formatShortDate } from "@/lib/reconciliation/labels";
+import { getAccountantQuestionLabels } from "@/lib/accountantQuestions/labels";
+import type { AccountantQuestionDto } from "@/lib/accountantQuestions/types";
 import type { SettlementExtraLabels } from "@/lib/settlements/checkLabels";
+import { groupChecksByFirm, openQuestionIdnos, type FirmCheckGroup } from "@/lib/settlements/simple";
+import { questionDraft, type SimpleLabels } from "@/lib/settlements/simpleLabels";
 import { CHECK_TYPES, type CheckSignal, type CheckType, type SettlementChecks } from "@/lib/settlements/types";
 import { cn } from "@/lib/utils";
+import { QuestionFormDialog, type QuestionPrefill } from "./accountantQuestions/QuestionDialogs";
 
 const TYPE_TONE: Record<CheckType, string> = {
   duplicate_sale: "bg-orange-50 text-orange-800 ring-orange-200",
@@ -26,48 +32,74 @@ const TYPE_TONE: Record<CheckType, string> = {
   stale_link: "bg-amber-50 text-amber-800 ring-amber-200",
 };
 
-function actionHref(s: CheckSignal): string | null {
+/** Firm cards per page («Показать ещё»). */
+const STEP = 30;
+
+/** Where the primary button of a signal leads (null = card payments button or nothing). */
+export function primaryHref(s: CheckSignal): string | null {
   if (s.type === "card_unattributed") return null;
   if (s.type === "low_confidence_sales") {
-    // «Акт сверки» of that client: its invoices with the matched payments.
+    // «Акт сверки» of that client in «Сверка»: its invoices with the matched payments, confirm there.
     return s.idno
       ? `/admin/bookkeeping/reconciliation?tab=act&idno=${encodeURIComponent(s.idno)}`
       : "/admin/bookkeeping/reconciliation";
   }
   if (!s.idno) return null;
   const base = `/admin/bookkeeping/settlements/${encodeURIComponent(s.idno)}`;
-  return s.type === "supplier_unpaid" ||
-    s.type === "payment_unmatched" ||
-    s.type === "receipt_and_bank" ||
-    s.type === "over_allocated" ||
-    s.type === "stale_link"
-    ? `${base}#supplier-match`
-    : base;
+  switch (s.type) {
+    case "supplier_unpaid":
+    case "payment_unmatched":
+    case "duplicate_payment":
+    case "receipt_and_bank":
+    case "over_allocated":
+    case "stale_link":
+      return `${base}#supplier-match`;
+    default:
+      return `${base}#ledger`;
+  }
 }
+
+const BTN =
+  "inline-flex h-10 items-center justify-center gap-1 rounded-md px-3 text-xs font-medium md:h-8";
 
 export default function SettlementsChecks({
   checks,
   X,
+  S,
   money,
+  questions,
+  readOnly,
+  canAsk,
   onChanged,
   onOpenCardPayments,
 }: {
   checks: SettlementChecks | null | undefined;
   X: SettlementExtraLabels;
+  S: SimpleLabels;
   money: (n: number) => string;
+  /** Open + answered accountant questions (null while loading). */
+  questions: AccountantQuestionDto[] | null;
+  /** Accountant: read-only, no write buttons. */
+  readOnly: boolean;
+  canAsk: boolean;
   onChanged: () => Promise<unknown> | void;
   onOpenCardPayments: () => void;
 }) {
   const C = X.checks;
+  const locale = useLanguageStore((s) => s.locale);
+  const QL = getAccountantQuestionLabels(locale);
   const [type, setType] = useState<CheckType | "all">("all");
   const [showDismissed, setShowDismissed] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [limit, setLimit] = useState(STEP);
+  const [asking, setAsking] = useState<QuestionPrefill | null>(null);
 
   const signals = useMemo(() => checks?.signals ?? [], [checks]);
-  const active = signals.filter((s) => !s.dismissal);
+  const active = useMemo(() => signals.filter((s) => !s.dismissal), [signals]);
   const dismissedCount = signals.length - active.length;
   const pool = showDismissed ? signals : active;
   const counts = useMemo(() => {
@@ -75,7 +107,10 @@ export default function SettlementsChecks({
     for (const s of pool) out.set(s.type, (out.get(s.type) ?? 0) + 1);
     return out;
   }, [pool]);
-  const visible = pool.filter((s) => type === "all" || s.type === type);
+  const visible = useMemo(() => pool.filter((s) => type === "all" || s.type === type), [pool, type]);
+  const asked = useMemo(() => openQuestionIdnos(questions ?? []), [questions]);
+  const groups = useMemo(() => groupChecksByFirm(visible, asked), [visible, asked]);
+  const firmCount = groups.active.length + groups.withAccountant.length;
 
   async function send(method: "POST" | "DELETE", s: CheckSignal, withNote?: string) {
     setBusy(s.key);
@@ -133,18 +168,66 @@ export default function SettlementsChecks({
     }
   }
 
+  function ask(g: FirmCheckGroup) {
+    const draft = questionDraft(
+      g,
+      S,
+      (t) => C.types[t],
+      (s) => C.text(s, money, formatShortDate),
+    );
+    setAsking({
+      counterpartyIdno: g.idno,
+      counterpartyName: g.name,
+      amount: g.atStake || null,
+      ...draft,
+    });
+  }
+
   if (!checks) {
     return <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{C.unavailable}</p>;
   }
 
+  const cardProps = {
+    C,
+    S,
+    money,
+    readOnly,
+    canAsk,
+    busy,
+    editing,
+    note,
+    setNote,
+    setEditing,
+    send,
+    onAsk: ask,
+    onOpenCardPayments,
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <p className="max-w-3xl text-sm text-gray-500">{C.hint}</p>
-        <Button size="sm" variant="outline" className="h-10 w-full gap-1.5 self-start sm:w-auto md:h-9" onClick={runMatching} disabled={busy !== null}>
-          {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-          {progress ? C.running(progress.done, progress.total) : C.runMatching}
-        </Button>
+        <div className="min-w-0 space-y-1">
+          <p className="text-base font-semibold text-gray-900">{S.checks.firmsAndIssues(firmCount, visible.length)}</p>
+          <button
+            type="button"
+            onClick={() => setHelpOpen(!helpOpen)}
+            aria-expanded={helpOpen}
+            className="inline-flex min-h-10 items-center gap-1 text-sm text-gray-600 hover:text-gray-900 md:min-h-0"
+          >
+            <HelpCircle className="h-4 w-4" />
+            {S.checks.helpTitle}
+            <ChevronDown className={cn("h-4 w-4 transition", helpOpen && "rotate-180")} />
+          </button>
+          {helpOpen ? (
+            <p className="max-w-3xl rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700">{S.checks.help}</p>
+          ) : null}
+        </div>
+        {!readOnly ? (
+          <Button size="sm" variant="outline" className="h-10 w-full gap-1.5 self-start sm:w-auto md:h-9" onClick={runMatching} disabled={busy !== null}>
+            {busy === "run" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {progress ? C.running(progress.done, progress.total) : C.runMatching}
+          </Button>
+        ) : null}
       </div>
 
       {!checks.matchingRan ? (
@@ -162,13 +245,17 @@ export default function SettlementsChecks({
             <button
               key={t}
               type="button"
-              onClick={() => setType(t)}
+              title={t === "all" ? undefined : S.checks.meaning[t]}
+              onClick={() => {
+                setType(t);
+                setLimit(STEP);
+              }}
               className={cn(
-                "mx-0.5 shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-xs font-medium ring-1 transition md:py-1",
+                "mx-0.5 min-h-10 shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-xs font-medium ring-1 transition md:min-h-0 md:py-1",
                 type === t ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-600 ring-gray-200 hover:text-gray-900",
               )}
             >
-              {t === "all" ? C.allTypes : C.types[t]} <span className="opacity-60">{n}</span>
+              {t === "all" ? C.allTypes : S.checks.chips[t]} <span className="opacity-60">{n}</span>
             </button>
           );
         })}
@@ -177,123 +264,33 @@ export default function SettlementsChecks({
       {visible.length === 0 ? (
         <p className="py-10 text-center text-sm text-gray-500">{signals.length === 0 ? C.emptyAll : C.empty}</p>
       ) : (
-        <ul className="space-y-2">
-          {visible.map((s) => {
-            const href = actionHref(s);
-            const isEditing = editing === s.key;
-            return (
-              <li
-                key={s.key}
-                className={cn(
-                  "rounded-xl border bg-white p-3 shadow-sm",
-                  s.dismissal ? "border-gray-200 opacity-70" : "border-gray-200",
-                )}
-              >
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium ring-1", TYPE_TONE[s.type])}>
-                        {C.types[s.type]}
-                      </span>
-                      {s.idno ? (
-                        <Link
-                          href={`/admin/bookkeeping/settlements/${encodeURIComponent(s.idno)}`}
-                          className="break-words text-sm font-medium text-gray-900 hover:underline"
-                        >
-                          {s.name ?? s.idno}
-                        </Link>
-                      ) : null}
-                      {s.idno && s.name ? <span className="text-xs text-gray-400">{s.idno}</span> : null}
-                    </div>
-                    <p className="text-sm text-gray-700">{C.text(s, money, formatShortDate)}</p>
-                    {s.dismissal ? (
-                      <p className="text-xs text-gray-500">
-                        {C.dismissedBy(s.dismissal.by, formatShortDate(s.dismissal.at), s.dismissal.note)}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="flex shrink-0 flex-col items-stretch gap-1.5 sm:items-end">
-                    <div className="flex items-baseline justify-between gap-2 sm:block sm:text-right">
-                      <div className="text-sm font-semibold tabular-nums text-gray-900">{money(s.amount)}</div>
-                      {s.date ? <div className="text-xs text-gray-500">{formatShortDate(s.date)}</div> : null}
-                    </div>
-                    <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap">
-                      {href ? (
-                        <Link
-                          href={href}
-                          className="inline-flex h-10 items-center justify-center gap-1 rounded-md md:h-7 border border-gray-200 bg-white px-2 text-xs font-medium text-gray-800 hover:border-gray-300"
-                        >
-                          {C.action[s.type]}
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </Link>
-                      ) : s.type === "card_unattributed" ? (
-                        <button
-                          type="button"
-                          onClick={onOpenCardPayments}
-                          className="inline-flex h-10 items-center justify-center gap-1 rounded-md md:h-7 border border-gray-200 bg-white px-2 text-xs font-medium text-gray-800 hover:border-gray-300"
-                        >
-                          {C.action[s.type]}
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
-                      ) : null}
-                      {s.dismissal ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-10 gap-1 text-xs md:h-7"
-                          disabled={busy !== null}
-                          onClick={() => send("DELETE", s)}
-                        >
-                          {busy === s.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-                          {C.restore}
-                        </Button>
-                      ) : !isEditing ? (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-10 gap-1 text-xs md:h-7"
-                          title={C.dismissTitle}
-                          onClick={() => {
-                            setEditing(s.key);
-                            setNote("");
-                          }}
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          {C.dismiss}
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-                {isEditing ? (
-                  <div className="mt-2 flex flex-col gap-2 border-t border-gray-100 pt-2 sm:flex-row sm:items-center">
-                    <Input
-                      autoFocus
-                      value={note}
-                      maxLength={500}
-                      onChange={(e) => setNote(e.target.value)}
-                      placeholder={C.notePlaceholder}
-                      aria-label={C.note}
-                      className="h-10 text-xs sm:flex-1 md:h-8"
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void send("POST", s, note);
-                      }}
-                    />
-                    <div className="flex gap-1.5">
-                      <Button size="sm" className="h-10 flex-1 text-xs md:h-8 md:flex-none" disabled={busy !== null} onClick={() => send("POST", s, note)}>
-                        {busy === s.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                        {C.dismiss}
-                      </Button>
-                      <Button size="sm" variant="outline" className="h-10 flex-1 text-xs md:h-8 md:flex-none" onClick={() => setEditing(null)}>
-                        {C.cancel}
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <ul className="space-y-3">
+            {groups.active.slice(0, limit).map((g) => (
+              <FirmCard key={g.idno ?? "_"} g={g} asked={false} {...cardProps} />
+            ))}
+          </ul>
+          {groups.active.length > limit ? (
+            <Button variant="outline" className="h-10 w-full md:w-auto" onClick={() => setLimit(limit + STEP)}>
+              {S.who.showMore(Math.min(STEP, groups.active.length - limit))}
+            </Button>
+          ) : null}
+
+          {groups.withAccountant.length > 0 ? (
+            <details className="group rounded-xl border border-gray-200 bg-gray-50/60">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 px-3 text-sm font-medium text-gray-700">
+                <ChevronDown className="h-4 w-4 transition group-open:rotate-180" />
+                <MessageCircleQuestion className="h-4 w-4 text-amber-700" />
+                {S.checks.withAccountant(groups.withAccountant.length)}
+              </summary>
+              <ul className="space-y-3 px-2 pb-2 sm:px-3 sm:pb-3">
+                {groups.withAccountant.map((g) => (
+                  <FirmCard key={g.idno ?? "_"} g={g} asked {...cardProps} />
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </>
       )}
 
       {dismissedCount > 0 ? (
@@ -307,6 +304,222 @@ export default function SettlementsChecks({
           </button>
         </div>
       ) : null}
+
+      <QuestionFormDialog open={asking !== null} L={QL} prefill={asking ?? undefined} onClose={() => setAsking(null)} />
     </div>
+  );
+}
+
+function FirmCard({
+  g,
+  asked,
+  C,
+  S,
+  money,
+  readOnly,
+  canAsk,
+  busy,
+  editing,
+  note,
+  setNote,
+  setEditing,
+  send,
+  onAsk,
+  onOpenCardPayments,
+}: {
+  g: FirmCheckGroup;
+  asked: boolean;
+  C: SettlementExtraLabels["checks"];
+  S: SimpleLabels;
+  money: (n: number) => string;
+  readOnly: boolean;
+  canAsk: boolean;
+  busy: string | null;
+  editing: string | null;
+  note: string;
+  setNote: (v: string) => void;
+  setEditing: (k: string | null) => void;
+  send: (method: "POST" | "DELETE", s: CheckSignal, note?: string) => Promise<void>;
+  onAsk: (g: FirmCheckGroup) => void;
+  onOpenCardPayments: () => void;
+}) {
+  const cardHref = g.idno ? `/admin/bookkeeping/settlements/${encodeURIComponent(g.idno)}` : null;
+  /** «Что это значит / Что сделать» once per type in a card. */
+  const explained = new Set<CheckType>();
+  return (
+    <li className="rounded-xl border border-gray-200 bg-white shadow-sm">
+      <div className="flex flex-col gap-2 border-b border-gray-100 px-3 py-2.5 sm:flex-row sm:items-start sm:justify-between sm:px-4">
+        <div className="min-w-0">
+          {cardHref ? (
+            <Link href={cardHref} className="inline-flex min-h-10 items-center break-words text-sm font-semibold text-gray-900 hover:underline md:min-h-0">
+              {g.name ?? g.idno}
+            </Link>
+          ) : (
+            <span className="text-sm font-semibold text-gray-900">{S.checks.noFirm}</span>
+          )}
+          <div className="text-xs text-gray-500">
+            {g.idno && g.name ? `${g.idno} · ` : ""}
+            {S.checks.issues(g.signals.length)} · {S.checks.atStake(money(g.atStake))}
+          </div>
+        </div>
+        {asked && cardHref ? (
+          <Link href={`${cardHref}#questions`} className={cn(BTN, "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100")}>
+            <MessageCircleQuestion className="h-3.5 w-3.5" />
+            {S.checks.openQuestion}
+          </Link>
+        ) : canAsk && !readOnly ? (
+          <Button variant="outline" size="sm" className="h-10 gap-1 text-xs md:h-8" onClick={() => onAsk(g)}>
+            <MessageCircleQuestion className="h-3.5 w-3.5" />
+            {S.checks.ask}
+          </Button>
+        ) : null}
+      </div>
+      <ul className="divide-y divide-gray-100">
+        {g.signals.map((s) => {
+          const first = !explained.has(s.type);
+          explained.add(s.type);
+          return (
+            <IssueRow
+              key={s.key}
+              s={s}
+              explain={first}
+              C={C}
+              S={S}
+              money={money}
+              readOnly={readOnly}
+              busy={busy}
+              isEditing={editing === s.key}
+              note={note}
+              setNote={setNote}
+              setEditing={setEditing}
+              send={send}
+              onOpenCardPayments={onOpenCardPayments}
+            />
+          );
+        })}
+      </ul>
+    </li>
+  );
+}
+
+function IssueRow({
+  s,
+  explain,
+  C,
+  S,
+  money,
+  readOnly,
+  busy,
+  isEditing,
+  note,
+  setNote,
+  setEditing,
+  send,
+  onOpenCardPayments,
+}: {
+  s: CheckSignal;
+  explain: boolean;
+  C: SettlementExtraLabels["checks"];
+  S: SimpleLabels;
+  money: (n: number) => string;
+  readOnly: boolean;
+  busy: string | null;
+  isEditing: boolean;
+  note: string;
+  setNote: (v: string) => void;
+  setEditing: (k: string | null) => void;
+  send: (method: "POST" | "DELETE", s: CheckSignal, note?: string) => Promise<void>;
+  onOpenCardPayments: () => void;
+}) {
+  const href = primaryHref(s);
+  const primaryCls = cn(BTN, "bg-sky-600 text-white hover:bg-sky-700");
+  return (
+    <li className={cn("space-y-2 px-3 py-3 sm:px-4", s.dismissal && "opacity-70")}>
+      <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+        <div className="min-w-0 space-y-1">
+          <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1", TYPE_TONE[s.type])}>
+            {S.checks.chips[s.type]}
+          </span>
+          <p className="text-sm text-gray-800">{C.text(s, money, formatShortDate)}</p>
+        </div>
+        <div className="flex shrink-0 items-baseline justify-between gap-2 sm:block sm:text-right">
+          <div className="text-sm font-semibold tabular-nums text-gray-900">{money(s.amount)}</div>
+          {s.date ? <div className="text-xs text-gray-500">{formatShortDate(s.date)}</div> : null}
+        </div>
+      </div>
+
+      {explain ? (
+        <dl className="grid grid-cols-1 gap-1 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700 sm:grid-cols-[auto_1fr] sm:gap-x-3">
+          <dt className="font-medium text-gray-500">{S.checks.meaningLabel}</dt>
+          <dd>{S.checks.meaning[s.type]}</dd>
+          <dt className="font-medium text-gray-500">{S.checks.todoLabel}</dt>
+          <dd>{S.checks.todo[s.type]}</dd>
+        </dl>
+      ) : null}
+
+      {s.dismissal ? (
+        <p className="text-xs text-gray-500">{C.dismissedBy(s.dismissal.by, formatShortDate(s.dismissal.at), s.dismissal.note)}</p>
+      ) : null}
+
+      <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center">
+        {href ? (
+          <Link href={href} className={primaryCls}>
+            {S.checks.primary[s.type]}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        ) : s.type === "card_unattributed" ? (
+          <button type="button" onClick={onOpenCardPayments} className={primaryCls}>
+            {S.checks.primary[s.type]}
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        ) : null}
+        {readOnly ? null : s.dismissal ? (
+          <Button size="sm" variant="ghost" className="h-10 gap-1 text-xs text-gray-600 md:h-8" disabled={busy !== null} onClick={() => send("DELETE", s)}>
+            {busy === s.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+            {C.restore}
+          </Button>
+        ) : !isEditing ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-10 gap-1 text-xs text-gray-600 md:h-8"
+            title={C.dismissTitle}
+            onClick={() => {
+              setEditing(s.key);
+              setNote("");
+            }}
+          >
+            <Check className="h-3.5 w-3.5" />
+            {C.dismiss}
+          </Button>
+        ) : null}
+      </div>
+
+      {isEditing && !readOnly ? (
+        <div className="flex flex-col gap-2 border-t border-gray-100 pt-2 sm:flex-row sm:items-center">
+          <Input
+            autoFocus
+            value={note}
+            maxLength={500}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={C.notePlaceholder}
+            aria-label={C.note}
+            className="h-10 text-xs sm:flex-1 md:h-8"
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void send("POST", s, note);
+            }}
+          />
+          <div className="flex gap-1.5">
+            <Button size="sm" className="h-10 flex-1 text-xs md:h-8 md:flex-none" disabled={busy !== null} onClick={() => send("POST", s, note)}>
+              {busy === s.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              {C.dismiss}
+            </Button>
+            <Button size="sm" variant="outline" className="h-10 flex-1 text-xs md:h-8 md:flex-none" onClick={() => setEditing(null)}>
+              {C.cancel}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </li>
   );
 }

@@ -90,6 +90,10 @@ export interface QuestionPrefill {
   bankTransactionId?: string | null;
   fiscalInvoiceId?: string | null;
   purchaseInvoiceId?: string | null;
+  /** Drafted texts (e.g. from «Взаиморасчёты → Проверить»); the owner edits them before sending. */
+  title?: string | null;
+  situation?: string | null;
+  question?: string | null;
 }
 
 /** Create (with `prefill`) or edit (`question`) a question — owner side. Mounted only while open. */
@@ -120,9 +124,9 @@ function QuestionForm({
   const F = L.form;
   const src = question ?? null;
   const initialAmount = src ? src.amount : (prefill?.amount ?? null);
-  const [title, setTitle] = useState(src?.title ?? "");
-  const [situation, setSituation] = useState(src?.situation ?? "");
-  const [questionText, setQuestionText] = useState(src?.question ?? "");
+  const [title, setTitle] = useState(src?.title ?? prefill?.title ?? "");
+  const [situation, setSituation] = useState(src?.situation ?? prefill?.situation ?? "");
+  const [questionText, setQuestionText] = useState(src?.question ?? prefill?.question ?? "");
   const [options, setOptions] = useState((src?.options ?? []).join("\n"));
   const [amount, setAmount] = useState(initialAmount == null ? "" : String(initialAmount));
   const [currency, setCurrency] = useState(src?.currency ?? "MDL");
