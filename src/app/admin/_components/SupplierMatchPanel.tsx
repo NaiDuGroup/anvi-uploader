@@ -31,6 +31,7 @@ const STATUS_PILL: Record<InvoicePaymentStatus, string> = {
   receipt: "bg-sky-50 text-sky-800 ring-sky-200",
   cash: "bg-teal-50 text-teal-800 ring-teal-200",
   credit: "bg-gray-100 text-gray-700 ring-gray-200",
+  before_start: "bg-gray-50 text-gray-500 ring-gray-200",
 };
 
 const LIST_LIMIT = 25;

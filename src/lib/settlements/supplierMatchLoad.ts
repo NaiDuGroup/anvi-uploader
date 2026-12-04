@@ -47,6 +47,8 @@ import {
 } from "./supplierMatch";
 import { writeAudit, type AuditActor, type AuditEntry } from "./audit";
 import type { CounterpartyCategoryCode } from "./types";
+import { isBeforeStart, type Cutover } from "./cutover";
+import { loadCutover } from "./cutoverLoad";
 
 const num = (d: Prisma.Decimal | number | null | undefined): number => (d == null ? 0 : Number(d));
 const cents = (n: number): number => Math.round(n * 100);
@@ -740,8 +742,24 @@ export interface SupplierMatchCardResponse {
   counts: Record<InvoicePaymentStatus, number>;
 }
 
-export function toSupplierCard(ctx: SupplierContext | undefined, idno: string): SupplierMatchCardResponse {
-  const counts: Record<InvoicePaymentStatus, number> = { paid: 0, partial: 0, unpaid: 0, receipt: 0, cash: 0, credit: 0 };
+/**
+ * `cutover`: invoices dated before the party's start that are not fully paid
+ * show «До начала учёта» instead of «Не оплачена» / «Частично».
+ */
+export function toSupplierCard(
+  ctx: SupplierContext | undefined,
+  idno: string,
+  cutover?: Cutover | null,
+): SupplierMatchCardResponse {
+  const counts: Record<InvoicePaymentStatus, number> = {
+    paid: 0,
+    partial: 0,
+    unpaid: 0,
+    receipt: 0,
+    cash: 0,
+    credit: 0,
+    before_start: 0,
+  };
   if (!ctx) return { idno, invoices: [], payments: [], suggestions: [], stale: [], rejected: [], counts };
   const payById = new Map(ctx.payments.map((p) => [p.id, p]));
   const invById = new Map(ctx.invoices.map((i) => [i.id, i]));
@@ -777,7 +795,10 @@ export function toSupplierCard(ctx: SupplierContext | undefined, idno: string): 
       const cap = Math.max(cents(i.total), 0);
       const paid = Math.min(linked, cap) / 100;
       const creditOffset = offsets.get(i.id) ?? 0;
-      const status = invoicePaymentStatus(i.total, paid, i.paidOnSpot, creditOffset, i.paidInCash ?? false);
+      let status: InvoicePaymentStatus = invoicePaymentStatus(i.total, paid, i.paidOnSpot, creditOffset, i.paidInCash ?? false);
+      if ((status === "unpaid" || status === "partial") && isBeforeStart(cutover, idno, i.issueDate)) {
+        status = "before_start";
+      }
       counts[status] += 1;
       return {
         id: i.id,
@@ -832,10 +853,14 @@ export function toSupplierCard(ctx: SupplierContext | undefined, idno: string): 
 }
 
 export async function loadSupplierCard(idno: string): Promise<SupplierMatchCardResponse> {
-  const [sources, loaded] = await Promise.all([loadSupplierSources({ refundsFor: idno }), loadSupplierAllocations()]);
+  const [sources, loaded, cutover] = await Promise.all([
+    loadSupplierSources({ refundsFor: idno }),
+    loadSupplierAllocations(),
+    loadCutover(),
+  ]);
   const { allocations } = await syncStaleSupplierAllocations(sources, loaded);
   const ctxs = buildSupplierContexts(sources, allocations, new Set([idno]));
-  return toSupplierCard(ctxs.get(idno), idno);
+  return toSupplierCard(ctxs.get(idno), idno, cutover);
 }
 
 /* ------------------------------------------------------------------ */

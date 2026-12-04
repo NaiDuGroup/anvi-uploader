@@ -66,6 +66,8 @@ export interface CashPaidSummary {
   count: number;
   sum: number;
   bySource: Record<CashSource, CashSourceTotals>;
+  /** Part of the above on invoices dated before «Дата начала учёта» (not in the balances). */
+  beforeStart: CashSourceTotals;
 }
 
 export function emptyCashSummary(): CashPaidSummary {
@@ -73,13 +75,16 @@ export function emptyCashSummary(): CashPaidSummary {
     count: 0,
     sum: 0,
     bySource: { till: { count: 0, sum: 0 }, owner: { count: 0, sum: 0 }, unknown: { count: 0, sum: 0 } },
+    beforeStart: { count: 0, sum: 0 },
   };
 }
 
-/** Counts / sums by source; amounts summed in cents. */
-export function summarizeCash(items: ReadonlyArray<{ amount: number; source: string | null }>): CashPaidSummary {
+/** Counts / sums by source; amounts summed in cents. Every mark counts, pre-start ones also in `beforeStart`. */
+export function summarizeCash(
+  items: ReadonlyArray<{ amount: number; source: string | null; beforeStart?: boolean }>,
+): CashPaidSummary {
   const out = emptyCashSummary();
-  const c = { all: 0, till: 0, owner: 0, unknown: 0 };
+  const c = { all: 0, till: 0, owner: 0, unknown: 0, before: 0 };
   for (const it of items) {
     const cents = Math.round(it.amount * 100);
     const s = asCashSource(it.source);
@@ -87,9 +92,14 @@ export function summarizeCash(items: ReadonlyArray<{ amount: number; source: str
     out.bySource[s].count += 1;
     c.all += cents;
     c[s] += cents;
+    if (it.beforeStart) {
+      out.beforeStart.count += 1;
+      c.before += cents;
+    }
   }
   out.sum = c.all / 100;
   for (const s of CASH_SOURCES) out.bySource[s].sum = c[s] / 100;
+  out.beforeStart.sum = c.before / 100;
   return out;
 }
 
@@ -104,6 +114,8 @@ export interface CashPaidInvoiceDto {
   note: string | null;
   markedBy: string | null;
   markedAt: string | null;
+  /** Invoice dated before «Дата начала учёта»: listed, not in the balances. */
+  beforeStart?: boolean;
 }
 
 export interface CashPaidGroupDto {
@@ -137,7 +149,7 @@ export function groupCashPaid(
     g.invoices.push(inv);
   }
   const groups: CashPaidGroupDto[] = [...byIdno].map(([idno, g]) => {
-    const s = summarizeCash(g.invoices.map((i) => ({ amount: i.total, source: i.source })));
+    const s = summarizeCash(g.invoices.map((i) => ({ amount: i.total, source: i.source, beforeStart: i.beforeStart })));
     return {
       idno,
       name: g.name ?? "—",
@@ -151,7 +163,7 @@ export function groupCashPaid(
   });
   groups.sort((a, b) => b.sum - a.sum || a.name.localeCompare(b.name));
   return {
-    summary: summarizeCash(rows.map((r) => ({ amount: r.total, source: r.source }))),
+    summary: summarizeCash(rows.map((r) => ({ amount: r.total, source: r.source, beforeStart: r.beforeStart }))),
     groups,
   };
 }

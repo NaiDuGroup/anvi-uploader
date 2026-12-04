@@ -124,6 +124,7 @@ interface DetailsDict {
   /** Prefix of a payment order number (п/п). */
   pp: string;
   asOf: (date: string) => string;
+  cutover: (startDate: string, carryMonths: unknown) => string;
   /** «Оплачено наличными»: till / owner / unknown. */
   cashSources: Record<string, string>;
   cashPaidOn: (date: string) => string;
@@ -149,6 +150,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       parts.push(d.reset ? w.cardReset : d.idno ? `→ IDNO ${d.idno}` : w.notSupplier);
     }
     if (action === "opening_balance_set" && str(d.asOfDate)) parts.push(w.asOf(String(d.asOfDate)));
+    if (action === "cutover_set" && str(d.startDate)) parts.push(w.cutover(String(d.startDate), d.carryMonths));
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
@@ -295,6 +297,7 @@ const RU: SettlementExtraLabels = {
       receipt: "Оплачена на месте (B/f)",
       cash: "Наличными",
       credit: "Сторно",
+      before_start: "До начала учёта",
     },
     staleTitle: "Связь устарела",
     staleHint: "Платёж теперь отнесён к другому поставщику или фактура отменена — эти связи не учитываются.",
@@ -367,6 +370,7 @@ const RU: SettlementExtraLabels = {
       check_restored: "Вернул подсказку",
       cash_paid_marked: "Оплачено наличными",
       cash_paid_unmarked: "Снял «наличными»",
+      cutover_set: "Изменил дату начала учёта",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -385,6 +389,7 @@ const RU: SettlementExtraLabels = {
       notSupplier: "не поставщик",
       pp: "п/п",
       asOf: (d) => `на ${d}`,
+      cutover: (d, n) => `с ${d} · перенос ${n} мес.`,
       cashSources: { till: "из кассы", owner: "лично владелец", unknown: "источник не известен" },
       cashPaidOn: (d) => `оплачено ${d}`,
       startedBy: (name) => `запустил ${name}`,
@@ -515,6 +520,7 @@ const RO: SettlementExtraLabels = {
       receipt: "Achitată pe loc (B/f)",
       cash: "În numerar",
       credit: "Stornare",
+      before_start: "Înainte de începutul evidenței",
     },
     staleTitle: "Legătură învechită",
     staleHint: "Plata este acum atribuită altui furnizor sau factura a fost anulată — aceste legături nu se iau în calcul.",
@@ -587,6 +593,7 @@ const RO: SettlementExtraLabels = {
       check_restored: "A restabilit indiciul",
       cash_paid_marked: "Achitat în numerar",
       cash_paid_unmarked: "A anulat «în numerar»",
+      cutover_set: "A schimbat data începutului evidenței",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -605,6 +612,7 @@ const RO: SettlementExtraLabels = {
       notSupplier: "nu e furnizor",
       pp: "OP",
       asOf: (d) => `la ${d}`,
+      cutover: (d, n) => `de la ${d} · transfer ${n} luni`,
       cashSources: { till: "din casă", owner: "personal proprietarul", unknown: "sursă necunoscută" },
       cashPaidOn: (d) => `achitat ${d}`,
       startedBy: (name) => `pornit de ${name}`,
@@ -735,6 +743,7 @@ const EN: SettlementExtraLabels = {
       receipt: "Paid on the spot (B/f)",
       cash: "In cash",
       credit: "Credit note",
+      before_start: "Before accounting start",
     },
     staleTitle: "Stale link",
     staleHint: "The payment now belongs to another supplier or the invoice was cancelled — these links are ignored.",
@@ -807,6 +816,7 @@ const EN: SettlementExtraLabels = {
       check_restored: "Restored a hint",
       cash_paid_marked: "Paid in cash",
       cash_paid_unmarked: "Removed «in cash»",
+      cutover_set: "Changed the accounting start date",
     },
     colAt: "When",
     colUser: "Who",
@@ -825,6 +835,7 @@ const EN: SettlementExtraLabels = {
       notSupplier: "not a supplier",
       pp: "PO",
       asOf: (d) => `as of ${d}`,
+      cutover: (d, n) => `from ${d} · carry-over ${n} mo.`,
       cashSources: { till: "from the till", owner: "owner personally", unknown: "source unknown" },
       cashPaidOn: (d) => `paid ${d}`,
       startedBy: (name) => `started by ${name}`,

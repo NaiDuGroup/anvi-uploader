@@ -230,10 +230,14 @@ export function ledgerState(
   totals: { salesInvoiced: number; received: number; purchasesInvoiced: number; paid: number },
   opening: number,
   balance: number,
+  /** Automatic opening per side (+ they owe us): a carried advance stays on its own side. */
+  split?: { sales: number; purchases: number } | null,
 ): WhoBlockKey | "settled" {
   if (Math.abs(balance) < ZERO) return "settled";
-  const openSales = totals.salesInvoiced - totals.received + Math.max(opening, 0);
-  const openPurchases = totals.purchasesInvoiced - totals.paid + Math.max(-opening, 0);
+  const carrySales = split ? split.sales : Math.max(opening, 0);
+  const carryPurchases = split ? -split.purchases : Math.max(-opening, 0);
+  const openSales = totals.salesInvoiced - totals.received + carrySales;
+  const openPurchases = totals.purchasesInvoiced - totals.paid + carryPurchases;
   if (balance > 0) return Math.max(openSales, 0) >= Math.max(-openPurchases, 0) ? "they_owe" : "we_overpaid";
   return Math.max(openPurchases, 0) >= Math.max(-openSales, 0) ? "we_owe" : "they_overpaid";
 }

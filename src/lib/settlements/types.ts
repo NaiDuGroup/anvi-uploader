@@ -1,4 +1,5 @@
 import type { CashPaidSummary } from "./cashPaid";
+import type { CutoverDto } from "./cutover";
 
 /**
  * «Взаиморасчёты» DTOs shared by the API and the admin screen (no Prisma).
@@ -91,8 +92,14 @@ export interface SettlementRow {
   salesNet: number;
   /** purchasesInvoiced − paidToThem; > 0 we owe, < 0 we overpaid. */
   purchaseNet: number;
-  /** Carried-over balance from before (1C), + they owe us; 0 when none. */
+  /**
+   * Opening balance at the party's start, + they owe us; 0 when none: the
+   * manual one («Задать», dated on/after the start) or the automatic one
+   * (net of the carry-over window documents).
+   */
   openingBalance: number;
+  /** Where the opening comes from; null without a cutover and opening. */
+  openingSource?: "auto" | "manual" | null;
   /** openingBalance + salesNet − purchaseNet. */
   balance: number;
   state: SettlementState;
@@ -236,6 +243,8 @@ export interface SettlementsResponse {
   cardPayments: CardPaymentsSummary;
   /** «Проверить» signals; null when they could not be built. */
   checks?: SettlementChecks | null;
+  /** «Дата начала учёта» the report was built with. */
+  cutover?: CutoverDto | null;
   generatedAt: string;
 }
 
@@ -271,6 +280,8 @@ export interface LedgerEntry {
   receiptMethod?: string | null;
   /** cash_out: "till" | "owner" | "unknown". */
   cashSource?: string | null;
+  /** opening_balance: computed from the carry-over window («авто») or set by hand. */
+  openingSource?: "auto" | "manual" | null;
   /** card_payment_out: how it was attributed. */
   cardSource?: "alias" | "name" | "amount" | null;
 }
@@ -329,4 +340,26 @@ export interface SettlementLedgerResponse {
   openingBalance: OpeningBalanceDto | null;
   /** First document date (ISO), to warn when the opening date is after it. */
   firstDocumentDate: string | null;
+  /** «Дата начала учёта» for this party; null = everything counts. */
+  cutover?: LedgerCutover | null;
+}
+
+/** An entry dated before the party's start: shown in «Архив», not counted. */
+export type ArchivedLedgerEntry = Omit<LedgerEntry, "balance"> & {
+  /** Inside the carry-over window: part of the automatic opening. */
+  carried: boolean;
+};
+
+export interface LedgerCutover extends CutoverDto {
+  /** This party's start day (its manual opening day, else the start date). */
+  partyStart: string;
+  openingSource: "auto" | "manual";
+  /** Opening at `partyStart`, + they owe us. */
+  openingAmount: number;
+  /** Automatic opening per side (sales / purchases), + they owe us; null for a manual one. */
+  openingSplit: { sales: number; purchases: number } | null;
+  /** A manual opening dated before the start: ignored. */
+  manualIgnored: boolean;
+  /** Documents before `partyStart`, chronological. */
+  archive: ArchivedLedgerEntry[];
 }

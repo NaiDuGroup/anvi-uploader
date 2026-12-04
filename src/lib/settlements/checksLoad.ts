@@ -6,6 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { loadOperationalIdnos } from "@/lib/reconciliation/operational";
+import { isBeforeStart } from "./cutover";
 import { computeChecks, LOW_CONFIDENCE, LOW_CONFIDENCE_MONTHS, type LowConfidenceSale } from "./checks";
 import { computeSettlementsReportFull } from "./load";
 import { buildSupplierContexts, loadSupplierAllocations } from "./supplierMatchLoad";
@@ -82,14 +83,19 @@ async function buildChecks(
     ];
   });
 
+  const cut = internals.cutover;
+  // Card purchases before the start raise no «не привязаны» signal.
+  const openCards = internals.cards.filter((c) => !c.idno && !c.ignored && !isBeforeStart(cut, null, c.purchaseDate));
   const signals: CheckSignal[] = computeChecks({
+    cutover: cut,
     now: new Date(),
     rows: report.rows,
     suppliers: ctxs,
     matchingRan: allocations.length > 0,
     cards: {
-      ...report.cardPayments,
-      merchantKeys: internals.cards.filter((c) => !c.idno && !c.ignored).map((c) => c.merchantKey),
+      unattributedCount: openCards.length,
+      unattributedSum: openCards.reduce((t, c) => t + Math.round(c.amount * 100), 0) / 100,
+      merchantKeys: openCards.map((c) => c.merchantKey),
     },
     lowConfidenceSales,
     vatSales: internals.salesInvoices.map((i) => ({

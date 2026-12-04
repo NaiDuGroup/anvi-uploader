@@ -127,7 +127,7 @@ describe("row sentences", () => {
     const r = row({ idno: "1", state: "we_overpaid", balance: 200, purchasesInvoiced: 800, paidToThem: 1000 });
     expect(whoSentence(whoParts(r), S, amt)).toBe("Мы заплатили 1000 · Нам выставили 800");
     const c = row({ idno: "2", state: "they_overpaid", balance: -50, salesInvoiced: 100, receivedFromThem: 150, openingBalance: -10 });
-    expect(whoSentence(whoParts(c), S, amt)).toBe("Наш старый долг (1С) 10 · Они заплатили 150 · Мы выставили 100");
+    expect(whoSentence(whoParts(c), S, amt)).toBe("Входящее сальдо: наш долг 10 · Они заплатили 150 · Мы выставили 100");
   });
 });
 

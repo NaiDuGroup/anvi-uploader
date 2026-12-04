@@ -35,7 +35,8 @@ import SettlementsWho, { DebtSortToggle, useDebtSort } from "./SettlementsWho";
 import { useAccountantQuestions } from "./accountantQuestions/questionsApi";
 import { compareByAmount, openQuestionIdnos } from "@/lib/settlements/simple";
 import { getSimpleLabels } from "@/lib/settlements/simpleLabels";
-import { canManageAccountantQuestions, isAccountant } from "@/lib/roles";
+import { canManageAccountantQuestions, isAccountant, isSuperAdmin } from "@/lib/roles";
+import SettlementsCutoverHeader from "./SettlementsCutover";
 import { getSettlementExtraLabels, type SettlementExtraLabels, type SettlementsView } from "@/lib/settlements/checkLabels";
 import type { CheckSignal } from "@/lib/settlements/types";
 
@@ -244,6 +245,13 @@ export default function SettlementsPageClient({ role }: { role: string }) {
 
   return (
     <div>
+      <SettlementsCutoverHeader
+        cutover={data?.cutover}
+        T={L.cutover}
+        locale={locale}
+        canEdit={isSuperAdmin(role)}
+        onSaved={() => mutate()}
+      />
       <div className="mb-4 grid w-full grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 md:inline-flex md:w-auto md:gap-0">
         {VIEWS.map((v) => (
           <button
@@ -735,6 +743,23 @@ function PaidParts({
   );
 }
 
+/**
+ * Opening line of a ledger: «Входящее сальдо на 01.01.2026» (+ note of a manual one),
+ * or the old «Начальное сальдо (1С)» without a cutover. Day: the party's start.
+ */
+export function ledgerOpening(
+  data: Pick<SettlementLedgerResponse, "cutover" | "openingBalance">,
+  L: SettlementLabels,
+): { label: string; day: string | null } {
+  const c = data.cutover;
+  if (!c) {
+    const note = data.openingBalance?.note ? ` · ${data.openingBalance.note}` : "";
+    return { label: `${L.ledgerKinds.opening_balance}${note}`, day: data.openingBalance?.asOfDate ?? null };
+  }
+  const note = c.openingSource === "manual" && data.openingBalance?.note ? ` · ${data.openingBalance.note}` : "";
+  return { label: `${L.cutover.openingLine(formatShortDate(`${c.partyStart}T12:00:00Z`))}${note}`, day: c.partyStart };
+}
+
 export function ledgerNote(e: LedgerEntry, L: SettlementLabels): string | null {
   if (e.payerName) return `${L.payerVia}: ${e.payerName}`;
   if (e.kind === "receipt_out") return L.receiptOutText(e.description, e.receiptMethod ?? null);
@@ -876,7 +901,7 @@ function RowDetails({
           <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white md:hidden">
             {data.opening !== 0 ? (
               <li className="flex justify-between gap-2 px-3 py-2 text-xs">
-                <span className="text-gray-500">{L.ledgerKinds.opening_balance}</span>
+                <span className="text-gray-500">{ledgerOpening(data, L).label}</span>
                 <span className="tabular-nums font-medium text-gray-700">{money(data.opening)}</span>
               </li>
             ) : null}
@@ -911,11 +936,10 @@ function RowDetails({
                 {data.opening !== 0 ? (
                   <tr>
                     <td className="whitespace-nowrap px-3 py-1.5 text-gray-500">
-                      {formatShortDate(data.openingBalance ? `${data.openingBalance.asOfDate}T12:00:00Z` : null)}
+                      {formatShortDate(ledgerOpening(data, L).day ? `${ledgerOpening(data, L).day}T12:00:00Z` : null)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-gray-500" colSpan={2}>
-                      {L.ledgerKinds.opening_balance}
-                      {data.openingBalance?.note ? ` · ${data.openingBalance.note}` : ""}
+                      {ledgerOpening(data, L).label}
                     </td>
                     <td className={cn("whitespace-nowrap px-3 py-1.5 text-right tabular-nums", balanceClass(data.opening))}>
                       {money(data.opening)}

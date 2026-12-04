@@ -17,6 +17,16 @@ import {
 import { DEFAULT_COUNTERPARTY_CATEGORIES, resolveCategory, SERVICE_CATEGORIES } from "./categories";
 import { sliceLedger, withRunningBalance } from "./period";
 import {
+  buildCutover,
+  cutoverDto,
+  dayToDate,
+  salesCutover,
+  splitLedgerEntries,
+  startOf,
+  type Cutover,
+} from "./cutover";
+import { loadCutoverSettings } from "./cutoverLoad";
+import {
   attributeCardPurchases,
   receiptsNotCoveredByCard,
   type CardPurchase,
@@ -28,6 +38,7 @@ import {
   type CounterpartyCategoryCode,
   type LedgerEntry,
   type LedgerEntryKind,
+  type ArchivedLedgerEntry,
   type OpeningBalanceDto,
   type SettlementLedgerResponse,
   type SettlementPeriod,
@@ -265,6 +276,35 @@ async function loadBankSettledInvoiceKeys(cardDebitIds: ReadonlySet<string>): Pr
   }
 }
 
+/**
+ * Issue dates of the purchase invoices each bank transaction (transfer or card
+ * debit) is confirmed against — the cutover's payment → invoice links.
+ * Empty when the table is missing.
+ */
+export async function loadSupplierLinkDates(
+  where: { bankTransactionIds?: readonly string[] } = {},
+): Promise<Map<string, Date[]>> {
+  try {
+    const rows = await prisma.supplierPaymentAllocation.findMany({
+      where: {
+        status: "confirmed",
+        ...(where.bankTransactionIds ? { bankTransactionId: { in: [...where.bankTransactionIds] } } : {}),
+      },
+      select: { bankTransactionId: true, purchaseInvoice: { select: { issueDate: true } } },
+    });
+    const map = new Map<string, Date[]>();
+    for (const r of rows) {
+      if (!r.purchaseInvoice.issueDate) continue;
+      const list = map.get(r.bankTransactionId) ?? [];
+      list.push(r.purchaseInvoice.issueDate);
+      map.set(r.bankTransactionId, list);
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
 /** Counts / sums for «Оплаты картой» and merchants grouped by key. */
 export function summarizeCardPurchases(
   cards: readonly CardPurchase[],
@@ -386,6 +426,8 @@ export interface SettlementsInternals {
     issueDate: Date | null;
   }>;
   names: Map<string, string>;
+  /** «Дата начала учёта» the report was built with. */
+  cutover: Cutover;
 }
 
 /** Bulk-loads both sides (a handful of queries, no per-party lookups). */
@@ -406,6 +448,8 @@ export async function computeSettlementsReportFull(): Promise<{
     debits,
     categories,
     openingBalances,
+    cutoverSettings,
+    linkDates,
   ] = await Promise.all([
       loadSalesBalanceData(),
       prisma.fiscalInvoice.findMany({
@@ -420,9 +464,11 @@ export async function computeSettlementsReportFull(): Promise<{
           seria: true,
           number: true,
           buyerIdno: true,
+          buyerName: true,
           totalAmount: true,
           vatAmount: true,
           issueDate: true,
+          receiptSettledAt: true,
         },
       }),
       prisma.bankTransaction.findMany({
@@ -436,7 +482,7 @@ export async function computeSettlementsReportFull(): Promise<{
           documentNumber: true,
           allocations: {
             where: { fiscalInvoiceId: { not: null } },
-            select: { fiscalInvoice: { select: { buyerIdno: true } } },
+            select: { amount: true, fiscalInvoice: { select: { buyerIdno: true, issueDate: true } } },
           },
         },
       }),
@@ -460,7 +506,10 @@ export async function computeSettlementsReportFull(): Promise<{
       }),
       loadManualCategories(),
       loadOpeningBalances(),
+      loadCutoverSettings(),
+      loadSupplierLinkDates(),
     ]);
+  const cutover = buildCutover(cutoverSettings, openingBalances.dates);
 
   const names = new Map(salesData.nameByIdno);
   for (const d of debits) {
@@ -473,7 +522,39 @@ export async function computeSettlementsReportFull(): Promise<{
   const { cards, names: cardNames } = await loadCardPurchases(settlementPurchases, categories);
   for (const [idno, name] of cardNames) if (!names.has(idno)) names.set(idno, name);
   const refunded = refundedByTx(salesData.attribution.refunds);
-  const debitRows = debits.map((d) => ({ ...d, amount: num(d.amount) }));
+  const debitRows = debits.map((d) => ({ ...d, amount: num(d.amount), linkedDates: linkDates.get(d.id) }));
+
+  const salesSides = salesCutover({
+    cutover,
+    invoices: salesInvoices.map((i) => ({
+      buyerIdno: i.buyerIdno!,
+      buyerName: i.buyerName,
+      totalAmount: num(i.totalAmount),
+      issueDate: i.issueDate,
+      receiptSettledAt: i.receiptSettledAt,
+    })),
+    credits: credits.map((c) => ({
+      id: c.id,
+      amount: num(c.amount),
+      bookingDate: c.bookingDate,
+      counterpartyIdno: c.counterpartyIdno,
+      matchStatus: c.matchStatus,
+      allocations: c.allocations.map((a) => ({
+        amount: num(a.amount),
+        buyerIdno: a.fiscalInvoice?.buyerIdno ?? null,
+        invoiceDate: a.fiscalInvoice?.issueDate ?? null,
+      })),
+    })),
+    refunds: salesData.attribution.refunds.map((r) => ({
+      ownerIdno: r.ownerIdno,
+      amount: num(r.amount),
+      date: r.transaction.bookingDate,
+    })),
+  });
+  // Names of buyers known only from the payer side.
+  for (const side of salesSides.values()) {
+    if (!side.clientName) side.clientName = salesData.balances.get(side.buyerIdno)?.clientName ?? names.get(side.buyerIdno) ?? null;
+  }
 
   const result = computeSettlements({
     ownIdno: salesData.ownIdno,
@@ -500,7 +581,16 @@ export async function computeSettlementsReportFull(): Promise<{
     debits: debitRows,
     cardPayments: cards.flatMap((c) =>
       c.idno
-        ? [{ debitId: c.debitId, idno: c.idno, amount: c.amount, date: c.purchaseDate, merchant: c.merchantRaw }]
+        ? [
+            {
+              debitId: c.debitId,
+              idno: c.idno,
+              amount: c.amount,
+              date: c.purchaseDate,
+              merchant: c.merchantRaw,
+              linkedDates: linkDates.get(c.debitId),
+            },
+          ]
         : [],
     ),
     refundedByTx: refunded,
@@ -509,6 +599,8 @@ export async function computeSettlementsReportFull(): Promise<{
     purchasesWithoutTotals,
     openingBalances: openingBalances.amounts,
     openingDates: openingBalances.dates,
+    cutover,
+    salesSides,
   });
 
   const rowName = new Map(result.rows.map((r) => [r.idno, r.name]));
@@ -518,7 +610,7 @@ export async function computeSettlementsReportFull(): Promise<{
   );
 
   return {
-    report: { ...result, cardPayments, generatedAt: new Date().toISOString() },
+    report: { ...result, cardPayments, cutover: cutoverDto(cutover), generatedAt: new Date().toISOString() },
     internals: {
       purchases,
       debits: debitRows,
@@ -527,6 +619,7 @@ export async function computeSettlementsReportFull(): Promise<{
       categories,
       salesInvoices,
       names,
+      cutover,
     },
   };
 }
@@ -541,6 +634,26 @@ const STATEMENT_KIND: Record<string, LedgerEntryKind | null> = {
   paper_invoice: null,
 };
 
+const SALES_LEDGER_KINDS: ReadonlySet<LedgerEntryKind> = new Set([
+  "sale_invoice",
+  "payment_in",
+  "receipt",
+  "historical_invoice",
+  "refund",
+]);
+
+/** Automatic opening per side: the carried (window) archive entries, + they owe us. */
+export function openingSplitOf(archive: readonly ArchivedLedgerEntry[]): { sales: number; purchases: number } {
+  let sales = 0;
+  let purchases = 0;
+  for (const e of archive) {
+    if (!e.carried) continue;
+    if (SALES_LEDGER_KINDS.has(e.kind)) sales += Math.round(e.amount * 100);
+    else purchases += Math.round(e.amount * 100);
+  }
+  return { sales: sales / 100, purchases: purchases / 100 };
+}
+
 /**
  * One party's movements on both sides in date order with a running balance
  * (+ they owe us). Sales entries come from the reconciliation act.
@@ -549,7 +662,7 @@ export async function loadSettlementLedger(
   idno: string,
   period: SettlementPeriod = { from: null, to: null },
 ): Promise<SettlementLedgerResponse> {
-  const [statement, allPurchases, categories, debits, refunds, openingBalance, operational] = await Promise.all([
+  const [statement, allPurchases, categories, debits, refunds, openingBalance, operational, cutoverSettings] = await Promise.all([
     computeClientStatement(idno),
     // All live purchases: the card amount match looks across suppliers.
     loadLivePurchases(),
@@ -571,7 +684,12 @@ export async function loadSettlementLedger(
     loadRefunds(prisma, idno),
     loadOpeningBalance(idno).catch(() => null),
     loadOperationalIdnos(),
+    loadCutoverSettings(),
   ]);
+  const cutover = buildCutover(
+    cutoverSettings,
+    openingBalance ? new Map([[idno, openingBalance.asOfDate]]) : new Map<string, string>(),
+  );
 
   const purchases = allPurchases.filter((p) => p.supplierIdno === idno);
   const { cards: allCards } = await loadCardPurchases(
@@ -583,8 +701,12 @@ export async function loadSettlementLedger(
   // list does the same in computeSettlements), so skip every attributed one —
   // not just this party's — or the bank ledger counts it twice.
   const cardIds = new Set(allCards.flatMap((c) => (c.idno ? [c.debitId] : [])));
+  const linkDates = await loadSupplierLinkDates({
+    bankTransactionIds: [...debits.map((d) => d.id), ...cards.map((c) => c.debitId)],
+  });
+  const linkIso = (id: string) => linkDates.get(id)?.map((d) => d.toISOString());
 
-  type Raw = Omit<LedgerEntry, "balance"> & { sort: number };
+  type Raw = Omit<LedgerEntry, "balance"> & { sort: number; linkedDates?: Array<string | null> };
   const raw: Raw[] = [];
   const sortOf = (iso: string | null): number => (iso ? new Date(iso).getTime() : Number.MAX_SAFE_INTEGER);
 
@@ -598,6 +720,7 @@ export async function loadSettlementLedger(
       description: e.description,
       amount: Number(e.debit) - Number(e.credit),
       payerName: e.payerName ?? null,
+      linkedDates: e.linkedDates,
       sort: sortOf(e.date) + (Number(e.credit) > 0 ? 1 : 0),
     });
   }
@@ -627,6 +750,7 @@ export async function loadSettlementLedger(
       document: d.documentNumber?.trim() || "—",
       description: d.purpose?.trim() || null,
       amount: counted / 100,
+      linkedDates: linkIso(d.id),
       sort: sortOf(date) + 1,
     });
   }
@@ -640,6 +764,7 @@ export async function loadSettlementLedger(
       description: c.purpose?.trim() || null,
       amount: Math.round(c.amount * 100) / 100,
       cardSource: c.source,
+      linkedDates: linkIso(c.debitId),
       sort: sortOf(date) + 1,
     });
   }
@@ -655,6 +780,7 @@ export async function loadSettlementLedger(
               date: p.receiptSettledAt,
               ref: p.receiptRef,
               method: p.receiptMethod,
+              issueDate: p.issueDate,
             },
           ]
         : [],
@@ -670,6 +796,7 @@ export async function loadSettlementLedger(
       description: r.ref?.trim() || null,
       amount: r.amount,
       receiptMethod: r.method,
+      linkedDates: [r.issueDate?.toISOString() ?? null],
       sort: sortOf(date) + 1,
     });
   }
@@ -687,34 +814,48 @@ export async function loadSettlementLedger(
       description: p.cashNote?.trim() || null,
       amount,
       cashSource: p.cashSource,
+      linkedDates: [p.issueDate?.toISOString() ?? null],
       sort: sortOf(date) + 1,
     });
   }
 
-  const firstDocumentSort = raw.reduce((m, r) => Math.min(m, r.sort), Number.MAX_SAFE_INTEGER);
-  if (openingBalance) {
-    const date = new Date(`${openingBalance.asOfDate}T12:00:00.000Z`).toISOString();
-    raw.push({
-      kind: "opening_balance",
-      date,
-      document: "",
-      description: openingBalance.note,
-      amount: openingBalance.amount,
-      // Before any same-day document.
-      sort: sortOf(`${openingBalance.asOfDate}T00:00:00.000Z`) - 1,
-    });
-  }
+  // «Дата начала учёта»: documents before this party's start go to the archive;
+  // the opening is the manual one (on/after the start) or the window net.
+  const { live, archive, windowNet } = splitLedgerEntries(cutover, idno, raw);
+  const partyStart = startOf(cutover, idno);
+  const manualCounts = !!openingBalance && cutover.manualStarts.has(idno);
+  const openingAmount = manualCounts ? openingBalance!.amount : windowNet;
+  const firstDocumentSort = live.reduce((m, r) => Math.min(m, r.sort), Number.MAX_SAFE_INTEGER);
+  const counted: Raw[] = [...live];
+  counted.push({
+    kind: "opening_balance",
+    date: new Date(`${partyStart}T12:00:00.000Z`).toISOString(),
+    document: "",
+    description: manualCounts ? openingBalance!.note : null,
+    amount: openingAmount,
+    openingSource: manualCounts ? "manual" : "auto",
+    // Before any same-day document.
+    sort: dayToDate(partyStart).getTime() - 1,
+  });
 
-  raw.sort((a, b) => a.sort - b.sort);
+  counted.sort((a, b) => a.sort - b.sort);
 
   const all: LedgerEntry[] = withRunningBalance(
-    raw.map(({ sort, ...r }) => {
+    counted.map(({ sort, linkedDates, ...r }) => {
       void sort;
+      void linkedDates;
       return r;
     }),
   );
   const balance = all.length > 0 ? all[all.length - 1]!.balance : 0;
   const slice = sliceLedger(all, period);
+  const archived: ArchivedLedgerEntry[] = archive
+    .sort((a, b) => a.sort - b.sort)
+    .map(({ sort, linkedDates, ...r }) => {
+      void sort;
+      void linkedDates;
+      return r;
+    });
 
   const name =
     (statement && statement.buyer.name !== "—" ? statement.buyer.name : null) ||
@@ -725,15 +866,17 @@ export async function loadSettlementLedger(
   const manual = categories.get(idno);
   let salesInvoicedTotal = 0;
   let purchasesInvoicedTotal = 0;
-  for (const e of all) {
+  // Who the party is: from every document, archived ones included (same as the list).
+  const categoryEntries = [...all, ...archived];
+  for (const e of categoryEntries) {
     if (e.kind === "sale_invoice" || e.kind === "historical_invoice") salesInvoicedTotal += e.amount;
     else if (e.kind === "purchase_invoice") purchasesInvoicedTotal -= e.amount;
   }
   const resolved = resolveCategory({
     idno,
     manual: manual?.category,
-    hasPurchaseInvoices: purchases.length > 0,
-    hasSalesInvoices: (statement?.entries ?? []).some((e) => e.kind === "invoice"),
+    hasPurchaseInvoices: categoryEntries.some((e) => e.kind === "purchase_invoice"),
+    hasSalesInvoices: categoryEntries.some((e) => e.kind === "sale_invoice"),
     operational: operational.has(idno),
     salesInvoiced: salesInvoicedTotal,
     purchasesInvoiced: purchasesInvoicedTotal,
@@ -755,5 +898,14 @@ export async function loadSettlementLedger(
     openingBalance,
     firstDocumentDate:
       firstDocumentSort < Number.MAX_SAFE_INTEGER ? new Date(firstDocumentSort).toISOString() : null,
+    cutover: {
+      ...cutoverDto(cutover),
+      partyStart,
+      openingSource: manualCounts ? "manual" : "auto",
+      openingAmount,
+      openingSplit: manualCounts ? null : openingSplitOf(archived),
+      manualIgnored: !!openingBalance && !manualCounts,
+      archive: archived,
+    },
   };
 }

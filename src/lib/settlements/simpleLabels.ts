@@ -97,7 +97,7 @@ const RU: SimpleLabels = {
     part: (p, amt) => {
       switch (p.kind) {
         case "opening":
-          return p.amount > 0 ? `Старый долг (1С) ${amt(p.amount)}` : `Наш старый долг (1С) ${amt(-p.amount)}`;
+          return p.amount > 0 ? `Входящее сальдо: долг нам ${amt(p.amount)}` : `Входящее сальдо: наш долг ${amt(-p.amount)}`;
         case "we_invoiced":
           return `Мы выставили ${amt(p.amount)}`;
         case "they_paid":
@@ -249,7 +249,7 @@ const RO: SimpleLabels = {
     part: (p, amt) => {
       switch (p.kind) {
         case "opening":
-          return p.amount > 0 ? `Datorie veche (1C) ${amt(p.amount)}` : `Datoria noastră veche (1C) ${amt(-p.amount)}`;
+          return p.amount > 0 ? `Sold de intrare: ni se datorează ${amt(p.amount)}` : `Sold de intrare: datorăm ${amt(-p.amount)}`;
         case "we_invoiced":
           return `Am facturat ${amt(p.amount)}`;
         case "they_paid":
@@ -401,7 +401,7 @@ const EN: SimpleLabels = {
     part: (p, amt) => {
       switch (p.kind) {
         case "opening":
-          return p.amount > 0 ? `Old debt (1C) ${amt(p.amount)}` : `Our old debt (1C) ${amt(-p.amount)}`;
+          return p.amount > 0 ? `Opening balance: owed to us ${amt(p.amount)}` : `Opening balance: we owe ${amt(-p.amount)}`;
         case "we_invoiced":
           return `We invoiced ${amt(p.amount)}`;
         case "they_paid":

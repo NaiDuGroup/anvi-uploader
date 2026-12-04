@@ -19,6 +19,8 @@ export const AUDIT_ACTIONS = [
   /** «Оплачено наличными» set / removed on a supplier invoice. */
   "cash_paid_marked",
   "cash_paid_unmarked",
+  /** «Дата начала учёта» / carry-over months changed (super admin). */
+  "cutover_set",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

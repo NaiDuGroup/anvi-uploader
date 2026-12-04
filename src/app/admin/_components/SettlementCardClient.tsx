@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { ArrowLeft, Download, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, ChevronDown, Download, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -13,8 +13,8 @@ import { formatMoney, formatShortDate } from "@/lib/reconciliation/labels";
 import { downloadPdf } from "@/lib/reconciliation/downloadActPdf";
 import { dayKeyOf } from "@/lib/shop/report/period";
 import { actFileName } from "@/lib/settlements/http";
-import { getSettlementLabels, type PeriodPreset, type SettlementLabels } from "@/lib/settlements/labels";
-import type { OpeningBalanceDto, SettlementLedgerResponse } from "@/lib/settlements/types";
+import { formatCutoverWindow, getSettlementLabels, type PeriodPreset, type SettlementLabels } from "@/lib/settlements/labels";
+import type { LedgerCutover, OpeningBalanceDto, SettlementLedgerResponse } from "@/lib/settlements/types";
 import { isAccountant } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
@@ -22,7 +22,7 @@ import SupplierMatchPanel from "./SupplierMatchPanel";
 import SettlementsJournal from "./SettlementsJournal";
 import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import { SERVICE_CATEGORIES } from "@/lib/settlements/categories";
-import { balanceClass, CategorySelect, ledgerNote, type CategoryTarget } from "./SettlementsPageClient";
+import { balanceClass, CategorySelect, ledgerNote, ledgerOpening, type CategoryTarget } from "./SettlementsPageClient";
 import CounterpartyQuestionsPanel from "./accountantQuestions/CounterpartyQuestionsPanel";
 import { chisinauDaysSince } from "@/lib/settlements/debtAge";
 import { entryColumn, ledgerState, ledgerVerdict, statementCsvRows, toCsv } from "@/lib/settlements/simple";
@@ -113,7 +113,15 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
   const verdict = useMemo(
     () =>
       data && !hasPeriod
-        ? ledgerVerdict(data.entries, data.balance, data.openingBalance ? { amount: data.openingBalance.amount, asOfDate: data.openingBalance.asOfDate } : null)
+        ? ledgerVerdict(
+            data.entries,
+            data.balance,
+            data.cutover
+              ? { amount: data.cutover.openingAmount, asOfDate: data.cutover.partyStart }
+              : data.openingBalance
+                ? { amount: data.openingBalance.amount, asOfDate: data.openingBalance.asOfDate }
+                : null,
+          )
         : null,
     [data, hasPeriod],
   );
@@ -135,15 +143,20 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
         : data.balance < -0.005
           ? "we_owe"
           : "settled"
-      : ledgerState(data.totals, data.opening, data.balance)
+      : ledgerState(data.totals, data.opening, data.balance, data.cutover?.openingSplit)
     : "settled";
 
   function downloadCsv() {
     if (!data) return;
-    const openingDate = data.period.from ?? data.openingBalance?.asOfDate ?? null;
+    const opening = ledgerOpening(data, L);
+    const openingDate = data.period.from ?? opening.day;
     const rows = statementCsvRows(
       { entries: data.entries, opening: data.opening, openingDate },
-      { header: S.card.csvHeader, kinds: L.ledgerKinds, openingRow: hasPeriod ? C.openingRow : S.card.csvOpening },
+      {
+        header: S.card.csvHeader,
+        kinds: L.ledgerKinds,
+        openingRow: hasPeriod ? C.openingRow : data.cutover ? opening.label : S.card.csvOpening,
+      },
     );
     const blob = new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -185,6 +198,7 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
             <div className="min-w-0 space-y-1.5">
               <h2 className="break-words text-lg font-bold tracking-tight text-gray-900 sm:text-xl">{data.name}</h2>
               <div className="text-sm text-gray-500">IDNO {data.idno}</div>
+              {data.cutover ? <CutoverLine c={data.cutover} L={L} money={money} locale={locale} /> : null}
               <div className="max-w-xs">
                 <CategorySelect
                   row={{ idno: data.idno, category: data.category, categorySource: data.categorySource, autoCategory: data.autoCategory }}
@@ -221,7 +235,11 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
             </div>
           </div>
 
-          {!hasPeriod && data.entries.length === 0 && !data.openingBalance ? (
+          {!hasPeriod &&
+          data.entries.length === 0 &&
+          !data.openingBalance &&
+          !data.cutover?.openingAmount &&
+          !data.cutover?.archive.length ? (
             <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">{C.notFound}</p>
           ) : null}
 
@@ -232,6 +250,7 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
             idno={idno}
             value={data.openingBalance}
             firstDocumentDate={data.firstDocumentDate}
+            cutover={data.cutover ?? null}
             L={L}
             money={money}
             onSaved={async (openingBalance) => {
@@ -342,6 +361,10 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
 
           <LedgerTable data={data} L={L} S={S} money={money} hasPeriod={hasPeriod} />
 
+          {data.cutover && data.cutover.archive.length > 0 ? (
+            <ArchiveSection c={data.cutover} L={L} S={S} money={money} />
+          ) : null}
+
           <SupplierMatchPanel
             idno={idno}
             X={X}
@@ -389,16 +412,11 @@ function LedgerTable({
   hasPeriod: boolean;
 }) {
   const C = L.cardPage;
-  const showOpening = hasPeriod || data.opening !== 0;
-  const openingLabel = hasPeriod
-    ? C.openingRow
-    : `${L.ledgerKinds.opening_balance}${data.openingBalance?.note ? ` · ${data.openingBalance.note}` : ""}`;
+  const showOpening = hasPeriod || data.opening !== 0 || !!data.cutover;
+  const opening = ledgerOpening(data, L);
+  const openingLabel = hasPeriod ? C.openingRow : opening.label;
   // The server's period: already normalized (reversed dates swapped).
-  const openingDate = data.period.from
-    ? ymd(data.period.from)
-    : data.openingBalance
-      ? ymd(data.openingBalance.asOfDate)
-      : "";
+  const openingDate = data.period.from ? ymd(data.period.from) : opening.day ? ymd(opening.day) : "";
   const closingDate = data.period.to ? ymd(data.period.to) : "";
   /** Plain «Фактура» / «Оплата» cell: unsigned amount + whose it is. */
   const plain = (e: SettlementLedgerResponse["entries"][number], column: "invoice" | "payment") => {
@@ -572,6 +590,7 @@ function OpeningBalancePanel({
   idno,
   value,
   firstDocumentDate,
+  cutover,
   L,
   money,
   onSaved,
@@ -579,6 +598,7 @@ function OpeningBalancePanel({
   idno: string;
   value: OpeningBalanceDto | null;
   firstDocumentDate: string | null;
+  cutover: LedgerCutover | null;
   L: SettlementLabels;
   money: (n: number) => string;
   /** Resolves once the card shows the saved state (editor stays busy until then). */
@@ -595,7 +615,8 @@ function OpeningBalancePanel({
   const url = `/api/admin/settlements/${encodeURIComponent(idno)}/opening-balance`;
 
   function startEdit() {
-    setDate(value?.asOfDate ?? "2022-12-31");
+    // With a cutover the accountant's balance is «на дату начала учёта» (earlier dates are ignored).
+    setDate(value?.asOfDate ?? cutover?.startDate ?? "2022-12-31");
     setAmount(value ? String(Math.abs(value.amount)) : "");
     setSide(value && value.amount < 0 ? "we" : "they");
     setNote(value?.note ?? "");
@@ -645,7 +666,9 @@ function OpeningBalancePanel({
 
   const firstDay = firstDocumentDate ? dayKeyOf(new Date(firstDocumentDate)) : null;
   const warnDate = editing ? date : value?.asOfDate;
-  const warn = firstDay && warnDate && warnDate >= firstDay;
+  // With a cutover documents before the manual date go to the archive: nothing is counted twice.
+  const warn = !cutover && firstDay && warnDate && warnDate >= firstDay;
+  const ignored = cutover && warnDate && warnDate < cutover.startDate;
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
@@ -734,6 +757,11 @@ function OpeningBalancePanel({
           {O.afterFirstDoc(ymd(firstDay))}
         </p>
       ) : null}
+      {ignored ? (
+        <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+          {L.cutover.manualIgnored(ymd(warnDate), ymd(cutover.startDate))}
+        </p>
+      ) : null}
 
       <AdminConfirmDialog
         open={confirmOpen}
@@ -746,5 +774,97 @@ function OpeningBalancePanel({
         onClose={() => setConfirmOpen(false)}
       />
     </div>
+  );
+}
+
+/** «Учёт с 01.01.2026: входящее сальдо X (авто, по документам окт–дек 2025)» / «(вручную)». */
+function CutoverLine({
+  c,
+  L,
+  money,
+  locale,
+}: {
+  c: LedgerCutover;
+  L: SettlementLabels;
+  money: (n: number) => string;
+  locale: Parameters<typeof formatCutoverWindow>[2];
+}) {
+  const T = L.cutover;
+  const source =
+    c.openingSource === "manual" ? T.sourceManual : T.sourceAuto(formatCutoverWindow(c.windowStart, c.startDate, locale));
+  return (
+    <div className="text-sm text-gray-600">
+      {T.cardHeader(ymd(c.partyStart), L.cardPage.balanceText(c.openingAmount, money))}{" "}
+      <span className="text-gray-400">{source}</span>
+    </div>
+  );
+}
+
+/** «Архив до 01.01.2026»: documents before the party's start — visible, not counted (collapsed, grey). */
+function ArchiveSection({
+  c,
+  L,
+  S,
+  money,
+}: {
+  c: LedgerCutover;
+  L: SettlementLabels;
+  S: SimpleLabels;
+  money: (n: number) => string;
+}) {
+  const T = L.cutover;
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="rounded-xl border border-gray-200 bg-gray-50/70 text-gray-500 shadow-sm">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm sm:px-4"
+      >
+        <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", open ? "" : "-rotate-90")} aria-hidden />
+        <span className="font-medium">{T.archiveTitle(ymd(c.partyStart), c.archive.length)}</span>
+      </button>
+      {open ? (
+        <div className="border-t border-gray-200 px-3 pb-3 pt-2 sm:px-4">
+          <p className="mb-2 text-xs text-gray-400">{T.archiveHint}</p>
+          <ul className="divide-y divide-gray-200/70 text-xs">
+            {c.archive.map((e, i) => {
+              const col = entryColumn(e);
+              const who =
+                col.column === "invoice"
+                  ? col.side === "ours"
+                    ? S.card.invoiceOurs
+                    : S.card.invoiceTheirs
+                  : col.side === "theirs"
+                    ? S.card.paymentTheirs
+                    : S.card.paymentOurs;
+              const note = ledgerNote({ ...e, balance: 0 }, L);
+              return (
+                <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5">
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                    <span className="whitespace-nowrap">{formatShortDate(e.date)}</span>
+                    <span>· {L.ledgerKinds[e.kind]}</span>
+                    <span className="break-words text-gray-600">{e.document}</span>
+                    {e.carried ? (
+                      <span
+                        className="rounded-full bg-white px-1.5 py-0.5 text-[10px] text-gray-500 ring-1 ring-gray-200"
+                        title={T.carriedHint}
+                      >
+                        {T.carried}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap tabular-nums">
+                    {money(Math.abs(e.amount))} <span className="text-gray-400">{who}</span>
+                  </span>
+                  {note ? <span className="w-full break-words text-gray-400">{note}</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+    </section>
   );
 }

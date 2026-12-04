@@ -14,6 +14,8 @@ import {
   type CashPaidListResponse,
   type CashSource,
 } from "./cashPaid";
+import { isBeforeStart } from "./cutover";
+import { loadCutover } from "./cutoverLoad";
 import { PURCHASE_BALANCE_STATUSES } from "./load";
 
 const num = (d: Prisma.Decimal | null | undefined): number | null => (d == null ? null : Number(d));
@@ -229,10 +231,13 @@ export async function listCashPaid(idno?: string | null): Promise<CashPaidListRe
     },
     orderBy: [{ supplierIdno: "asc" }, { issueDate: "asc" }],
   });
-  const names = await prisma.counterpartyCategory.findMany({
-    where: { idno: { in: [...new Set(rows.map((r) => r.supplierIdno!))] }, name: { not: null } },
-    select: { idno: true, name: true },
-  });
+  const [names, cutover] = await Promise.all([
+    prisma.counterpartyCategory.findMany({
+      where: { idno: { in: [...new Set(rows.map((r) => r.supplierIdno!))] }, name: { not: null } },
+      select: { idno: true, name: true },
+    }),
+    loadCutover(),
+  ]);
   const manualName = new Map(names.map((n) => [n.idno, n.name]));
   return groupCashPaid(
     rows.map((r) => ({
@@ -247,6 +252,7 @@ export async function listCashPaid(idno?: string | null): Promise<CashPaidListRe
       note: r.cashNote,
       markedBy: r.cashMarkedByName,
       markedAt: r.cashMarkedAt?.toISOString() ?? null,
+      beforeStart: isBeforeStart(cutover, r.supplierIdno!, r.issueDate),
     })),
   );
 }

@@ -12,6 +12,10 @@
  * `opening` is the carried-over balance from 1C (counterparty_opening_balances):
  * a positive one adds to the sales side, a negative one to the purchase side.
  *
+ * With a cutover («Дата начала учёта», see cutover.ts) only documents from the
+ * start count; the opening is the manual one (dated on/after the start) or the
+ * net of the carry-over window documents, dated on the start day.
+ *
  * The sales side is taken as-is from `computeSalesBalances` (the «Должники»
  * figure). Pure: everything arrives as plain data, amounts are summed in cents.
  */
@@ -21,6 +25,7 @@ import { resolveCategory } from "./categories";
 import { receiptsNotCoveredByCard } from "./cardPurchases";
 import { summarizeCash, type CashSource } from "./cashPaid";
 import { agingBucketOf, chisinauDaysSince, emptyAging, fifoDebtAge, type DebtItem } from "./debtAge";
+import { dayToDate, isBeforeStart, phaseOf, type Cutover, type CutoverPhase, type CutoverSalesSide } from "./cutover";
 import type {
   CounterpartyCategoryCode,
   SettlementFlag,
@@ -62,6 +67,9 @@ export interface SettlementPurchase {
   cash?: { date: Date | null; source: CashSource | string | null } | null;
 }
 
+/** Dates of the invoices a payment is confirmed against (cutover links). */
+export type LinkedDates = ReadonlyArray<Date | null>;
+
 /** Company-card purchase attributed to a supplier (see cardPurchases.ts). */
 export interface SettlementCardPayment {
   /** Bank transaction id — removed from the bank bucket. */
@@ -71,6 +79,7 @@ export interface SettlementCardPayment {
   /** Card date from the purpose. */
   date: Date;
   merchant: string;
+  linkedDates?: LinkedDates;
 }
 
 export interface SettlementDebit {
@@ -81,6 +90,7 @@ export interface SettlementDebit {
   counterpartyName: string | null;
   txTypeCode: string | null;
   documentNumber: string | null;
+  linkedDates?: LinkedDates;
 }
 
 export interface SettlementInput {
@@ -109,6 +119,13 @@ export interface SettlementInput {
   openingDates?: ReadonlyMap<string, Date>;
   /** «Today» for debt ages (tests); defaults to now. */
   now?: Date;
+  /**
+   * «Дата начала учёта»: documents before a party's start are left out and the
+   * opening is computed (manual openings on/after the start win; earlier ones are ignored).
+   */
+  cutover?: Cutover | null;
+  /** Sales side cut at the start (salesCutover); replaces `sales` when given. */
+  salesSides?: ReadonlyMap<string, CutoverSalesSide>;
 }
 
 export interface SettlementResult {
@@ -134,6 +151,15 @@ interface Acc {
   paidReceipt: number;
   paidCash: number;
   opening: number;
+  /** Net of the carry-over window documents per side (cents), + they owe us. */
+  windowSales: number;
+  windowPurchase: number;
+  /** Category hints from every invoice, whatever its date (a party may have none after the start). */
+  allSalesInvoices: number;
+  allSalesInvoiced: number;
+  allPurchaseInvoices: number;
+  allPurchasesInvoiced: number;
+  openingSource: "auto" | "manual" | null;
   salesInvoiceCount: number;
   purchaseInvoiceCount: number;
   last: number;
@@ -262,6 +288,13 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
         paidReceipt: 0,
         paidCash: 0,
         opening: 0,
+        windowSales: 0,
+        windowPurchase: 0,
+        allSalesInvoices: 0,
+        allSalesInvoiced: 0,
+        allPurchaseInvoices: 0,
+        allPurchasesInvoiced: 0,
+        openingSource: null,
         salesInvoiceCount: 0,
         purchaseInvoiceCount: 0,
         last: 0,
@@ -275,9 +308,31 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     return acc;
   };
 
-  for (const s of input.sales.values()) {
+  const cut = input.cutover ?? null;
+  const phase = (idno: string, date: Date | null, linked?: LinkedDates | null): CutoverPhase =>
+    phaseOf(cut, idno, date, linked);
+
+  if (input.salesSides) {
+    for (const s of input.salesSides.values()) {
+      const acc = get(s.buyerIdno, s.clientName);
+      acc.salesInvoiced += s.debits;
+      acc.received += s.paid;
+      acc.salesInvoiceCount += s.invoiceCount;
+      acc.windowSales += s.windowNet;
+      acc.allSalesInvoices += s.allInvoiceCount;
+      acc.allSalesInvoiced += s.allInvoiced;
+      for (const d of s.invoiceDates) {
+        touch(acc, d.date);
+        acc.salesItems.push({ date: d.date, amount: d.amount });
+      }
+      for (const d of s.historicalDates) acc.salesItems.push({ date: d.date, amount: d.amount });
+    }
+  }
+  for (const s of input.salesSides ? [] : input.sales.values()) {
     const acc = get(s.buyerIdno, s.clientName);
     acc.salesInvoiced += cents(s.debits);
+    acc.allSalesInvoices += s.invoiceCount;
+    acc.allSalesInvoiced += cents(s.debits);
     acc.received += cents(s.paid);
     acc.salesInvoiceCount += s.invoiceCount;
     for (const d of s.invoiceDates) {
@@ -289,6 +344,13 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   const purchasesByIdno = new Map<string, SettlementPurchase[]>();
   for (const p of input.purchases) {
     const acc = get(p.supplierIdno, p.supplierName);
+    acc.allPurchaseInvoices += 1;
+    acc.allPurchasesInvoiced += cents(p.totalAmount);
+    const ph = phase(p.supplierIdno, p.issueDate);
+    if (ph !== "live") {
+      if (ph === "window") acc.windowPurchase -= cents(p.totalAmount);
+      continue;
+    }
     acc.purchases += cents(p.totalAmount);
     acc.purchaseInvoiceCount += 1;
     touch(acc, p.issueDate);
@@ -304,7 +366,13 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     if (!d.counterpartyIdno || cardDebitIds.has(d.id)) continue;
     const amount = supplierPaymentCents(d, input.refundedByTx);
     if (amount === 0) continue;
+    const ph = phase(d.counterpartyIdno, d.bookingDate, d.linkedDates);
+    if (ph === "archive") continue;
     const acc = get(d.counterpartyIdno, d.counterpartyName);
+    if (ph === "window") {
+      acc.windowPurchase += amount;
+      continue;
+    }
     acc.paid += amount;
     acc.paidOut.push({ amount, date: d.bookingDate, document: d.documentNumber?.trim() || "—" });
     touch(acc, d.bookingDate);
@@ -313,7 +381,13 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   for (const c of cardPayments) {
     const amount = cents(c.amount);
     if (amount <= 0) continue;
+    const ph = phase(c.idno, c.date, c.linkedDates);
+    if (ph === "archive") continue;
     const acc = get(c.idno, null);
+    if (ph === "window") {
+      acc.windowPurchase += amount;
+      continue;
+    }
     acc.paid += amount;
     acc.paidCard += amount;
     acc.paidOut.push({ amount, date: c.date, document: c.merchant });
@@ -330,6 +404,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
               supplierIdno: p.supplierIdno,
               amount: p.totalAmount,
               date: p.receipt.date ?? p.issueDate ?? new Date(0),
+              issueDate: p.issueDate,
             },
           ]
         : [],
@@ -341,7 +416,13 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     if (amount === 0) continue;
     // A B/f storno (negative total) nets against its invoice exactly like the
     // ledger's receipt_out does — skipping it would leave a phantom balance.
+    const ph = phase(r.supplierIdno, r.date, [r.issueDate]);
+    if (ph === "archive") continue;
     const acc = get(r.supplierIdno, null);
+    if (ph === "window") {
+      acc.windowPurchase += amount;
+      continue;
+    }
     acc.paid += amount;
     acc.paidReceipt += amount;
     if (amount > 0) acc.paidOut.push({ amount, date: r.date, document: r.document });
@@ -352,15 +433,26 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   }
 
   // Cash-marked invoices: paid in full on the spot (a B/f receipt on the same invoice wins).
-  const cashItems: Array<{ amount: number; source: string | null }> = [];
+  const cashItems: Array<{ amount: number; source: string | null; beforeStart: boolean }> = [];
   for (const p of input.purchases) {
     if (!p.cash || p.receipt) continue;
     const amount = cents(p.totalAmount);
     if (amount === 0) continue;
+    // The summary counts every mark (pre-start ones flagged); the balance only counted ones.
+    cashItems.push({
+      amount: mdl(amount),
+      source: p.cash.source ?? null,
+      beforeStart: isBeforeStart(cut, p.supplierIdno, p.issueDate),
+    });
+    const ph = phase(p.supplierIdno, p.cash.date ?? p.issueDate, [p.issueDate]);
+    if (ph === "archive") continue;
     const acc = get(p.supplierIdno, p.supplierName);
+    if (ph === "window") {
+      acc.windowPurchase += amount;
+      continue;
+    }
     acc.paid += amount;
     acc.paidCash += amount;
-    cashItems.push({ amount: mdl(amount), source: p.cash.source ?? null });
     touch(acc, p.cash.date);
     // Never part of the open debt: out of the age FIFO, like a B/f receipt.
     const i = acc.purchaseItems.findIndex((it) => it.document === p.document && it.amount === amount);
@@ -370,17 +462,37 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   for (const [idno, amount] of input.openingBalances ?? []) {
     const c = cents(amount);
     if (c === 0) continue;
+    // With a cutover a manual opening counts only from the start on (cutover.manualStarts).
+    if (cut && !cut.manualStarts.has(idno)) continue;
     const acc = get(idno, null);
     acc.opening += c;
+    acc.openingSource = "manual";
     const date = input.openingDates?.get(idno);
     if (date) {
       (c > 0 ? acc.salesItems : acc.purchaseItems).push({ date, amount: Math.abs(c), opening: true });
+    }
+  }
+  if (cut) {
+    // Automatic opening: the window net, dated on the start day (a document for «Дней долга»).
+    for (const acc of accs.values()) {
+      if (cut.manualStarts.has(acc.idno)) {
+        acc.openingSource = "manual";
+        continue;
+      }
+      acc.openingSource = "auto";
+      acc.opening += acc.windowSales + acc.windowPurchase;
+      // Each side's carried net is a document dated on the start day (a negative one = an advance).
+      const date = dayToDate(cut.start);
+      if (acc.windowSales !== 0) acc.salesItems.push({ date, amount: acc.windowSales, opening: true });
+      if (acc.windowPurchase !== 0) acc.purchaseItems.push({ date, amount: -acc.windowPurchase, opening: true });
     }
   }
 
   // Payments per owner (for flags a/b) and sales invoices per buyer.
   const paymentsByOwner = new Map<string, Array<SettlementCredit & { date: Date }>>();
   for (const c of input.credits) {
+    // Only payments from the payer's start count for the flags.
+    if (c.counterpartyIdno && phase(c.counterpartyIdno, c.bookingDate) !== "live") continue;
     const owners = c.allocatedBuyerIdnos.length > 0
       ? c.allocatedBuyerIdnos
       : c.counterpartyIdno
@@ -395,13 +507,14 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       const acc = accs.get(c.counterpartyIdno)!;
       touch(acc, c.bookingDate);
       // Pre-e-Factura settlements are booked as a synthetic invoice on the payment date.
-      if (c.matchStatus === "HISTORICAL" && c.allocatedBuyerIdnos.length === 0 && cents(c.amount) > 0) {
+      if (!input.salesSides && c.matchStatus === "HISTORICAL" && c.allocatedBuyerIdnos.length === 0 && cents(c.amount) > 0) {
         acc.salesItems.push({ date: c.bookingDate, amount: cents(c.amount) });
       }
     }
   }
   const salesByBuyer = new Map<string, SettlementSalesInvoice[]>();
   for (const inv of input.salesInvoices) {
+    if (phase(inv.buyerIdno, inv.issueDate) !== "live") continue;
     const list = salesByBuyer.get(inv.buyerIdno) ?? [];
     list.push(inv);
     salesByBuyer.set(inv.buyerIdno, list);
@@ -444,18 +557,23 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     const resolved = resolveCategory({
       idno: acc.idno,
       manual: manual?.category,
-      hasPurchaseInvoices: acc.purchaseInvoiceCount > 0,
-      hasSalesInvoices: acc.salesInvoiceCount > 0,
+      // Who the party is comes from all its invoices (its opening may be all it has now).
+      hasPurchaseInvoices: acc.allPurchaseInvoices > 0,
+      hasSalesInvoices: acc.allSalesInvoices > 0,
       operational: input.operationalIdnos.has(acc.idno),
-      salesInvoiced: acc.salesInvoiced,
-      purchasesInvoiced: acc.purchases,
+      salesInvoiced: acc.allSalesInvoiced,
+      purchasesInvoiced: acc.allPurchasesInvoiced,
     });
 
     const salesNet = acc.salesInvoiced - acc.received;
     const purchaseNet = acc.purchases - acc.paid;
     // Opening balance joins the side it belongs to: + old sales debt, − old purchase debt.
-    const openSales = salesNet + Math.max(acc.opening, 0);
-    const openPurchases = purchaseNet + Math.max(-acc.opening, 0);
+    // The automatic one is known per side (a carried advance stays on its own side).
+    const auto = acc.openingSource === "auto";
+    const carrySales = auto ? acc.windowSales : Math.max(acc.opening, 0);
+    const carryPurchases = auto ? -acc.windowPurchase : Math.max(-acc.opening, 0);
+    const openSales = salesNet + carrySales;
+    const openPurchases = purchaseNet + carryPurchases;
     let state: SettlementState;
     if (resolved.service) state = "service";
     else if (resolved.category === null) state = "unclassified";
@@ -486,7 +604,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
           });
         }
       }
-      const owedToThem = acc.purchases + Math.max(-acc.opening, 0);
+      const owedToThem = acc.purchases + carryPurchases;
       if (
         acc.paid > owedToThem &&
         (acc.purchaseInvoiceCount > 0 || resolved.category === "supplier")
@@ -554,6 +672,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       salesNet: mdl(salesNet),
       purchaseNet: mdl(purchaseNet),
       openingBalance: mdl(acc.opening),
+      openingSource: acc.opening !== 0 || cut ? acc.openingSource : null,
       balance: mdl(balance),
       state,
       flags,

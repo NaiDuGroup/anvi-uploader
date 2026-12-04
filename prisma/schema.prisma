@@ -1429,6 +1429,11 @@ model AccountingSettings {
   dtfSettings             Json      @default("{}") @map("dtf_settings")
   /// «Шаблоны наборов» (gift set templates); null = defaults in code (`src/lib/giftSet/giftSet.ts`).
   giftSetTemplates        Json?     @map("gift_set_templates")
+  /// «Взаиморасчёты → Дата начала учёта»: documents before it count only through the computed
+  /// opening balance (carry-over window, see `src/lib/settlements/cutover.ts`).
+  settlementsStartDate    DateTime  @default(dbgenerated("'2026-01-01'::date")) @map("settlements_start_date") @db.Date
+  /// «Перенос, месяцев»: months before the start date whose documents make the automatic opening.
+  settlementsCarryMonths  Int       @default(3) @map("settlements_carry_months")
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 

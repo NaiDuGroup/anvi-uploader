@@ -408,7 +408,9 @@ export function suggestSupplierMatches(input: {
   return out;
 }
 
-export type InvoicePaymentStatus = "paid" | "partial" | "unpaid" | "receipt" | "cash" | "credit";
+export type InvoicePaymentBaseStatus = "paid" | "partial" | "unpaid" | "receipt" | "cash" | "credit";
+/** + «До начала учёта»: not (fully) paid but dated before the start — history, not a debt (supplier card). */
+export type InvoicePaymentStatus = InvoicePaymentBaseStatus | "before_start";
 
 /**
  * Per-invoice status from confirmed links + credit-note offset (cash mark /
@@ -420,7 +422,7 @@ export function invoicePaymentStatus(
   paidOnSpot: boolean,
   creditOffset = 0,
   paidInCash = false,
-): InvoicePaymentStatus {
+): InvoicePaymentBaseStatus {
   const t = cents(total);
   if (t < 0) return "credit";
   if (paidInCash) return "cash";

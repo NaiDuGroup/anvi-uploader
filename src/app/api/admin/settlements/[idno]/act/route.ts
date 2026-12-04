@@ -27,7 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ idno
   try {
     const ledger = await loadSettlementLedger(idno, period);
     const act = buildSettlementAct(ledger);
-    const firstDay = actPeriodStart(period, ledger.entries, ledger.openingBalance?.asOfDate ?? null);
+    const firstDay = actPeriodStart(period, ledger.entries, ledger.cutover?.partyStart ?? ledger.openingBalance?.asOfDate ?? null);
 
     const { renderSettlementActPdf } = await import("@/lib/settlements/actPdf");
     const buffer = await renderSettlementActPdf({

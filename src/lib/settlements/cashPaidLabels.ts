@@ -39,6 +39,10 @@ export interface CashPaidLabels {
   /** Summary for the accountant. */
   summaryLine: (count: number, sum: string) => string;
   summaryBySource: (till: string, owner: string, unknown: string) => string;
+  /** Part of the summary on invoices before «Дата начала учёта» (not in the balances). */
+  summaryBeforeStart: (count: number, sum: string) => string;
+  beforeStartBadge: string;
+  beforeStartHint: string;
   summaryOpen: string;
   summaryClose: string;
   listTitle: string;
@@ -100,6 +104,9 @@ const RU: CashPaidLabels = {
   },
   summaryLine: (count, sum) => `Оплачено наличными: ${countRu(count, "фактура", "фактуры", "фактур")} на ${sum}`,
   summaryBySource: (a, b, c) => `касса ${a}, владелец ${b}, неизвестно ${c}`,
+  summaryBeforeStart: (count, sum) => `из них до начала учёта: ${countRu(count, "фактура", "фактуры", "фактур")} на ${sum} — в сальдо не входят`,
+  beforeStartBadge: "до начала учёта",
+  beforeStartHint: "Фактура раньше даты начала учёта: в списке видна, в сальдо не входит.",
   summaryOpen: "Показать список",
   summaryClose: "Скрыть список",
   listTitle: "Фактуры, оплаченные наличными",
@@ -164,6 +171,10 @@ const RO: CashPaidLabels = {
   },
   summaryLine: (count, sum) => `Achitat în numerar: ${countRo(count, "factură", "facturi")} pe ${sum}`,
   summaryBySource: (a, b, c) => `casa ${a}, proprietar ${b}, necunoscut ${c}`,
+  summaryBeforeStart: (count, sum) =>
+    `dintre ele înainte de începutul evidenței: ${countRo(count, "factură", "facturi")} pe ${sum} — nu intră în sold`,
+  beforeStartBadge: "înainte de începutul evidenței",
+  beforeStartHint: "Factură anterioară datei de început a evidenței: apare în listă, nu intră în sold.",
   summaryOpen: "Arată lista",
   summaryClose: "Ascunde lista",
   listTitle: "Facturi achitate în numerar",
@@ -228,6 +239,10 @@ const EN: CashPaidLabels = {
   },
   summaryLine: (count, sum) => `Paid in cash: ${countEn(count, "invoice", "invoices")} for ${sum}`,
   summaryBySource: (a, b, c) => `till ${a}, owner ${b}, unknown ${c}`,
+  summaryBeforeStart: (count, sum) =>
+    `of them before the accounting start: ${countEn(count, "invoice", "invoices")} for ${sum} — not in the balances`,
+  beforeStartBadge: "before accounting start",
+  beforeStartHint: "Invoice dated before the accounting start: listed, not in the balances.",
   summaryOpen: "Show list",
   summaryClose: "Hide list",
   listTitle: "Invoices paid in cash",

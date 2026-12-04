@@ -47,6 +47,7 @@ const READ_PATTERNS: readonly RegExp[] = [
   /^\/api\/admin\/settlements\/journal$/,
   /^\/api\/admin\/settlements\/supplier-match$/,
   /^\/api\/admin\/settlements\/cash-paid$/,
+  /^\/api\/admin\/settlements\/cutover$/,
   new RegExp(`^/api/admin/settlements/${SEG}$`),
   new RegExp(`^/api/admin/settlements/${SEG}/act$`),
   // Покупки

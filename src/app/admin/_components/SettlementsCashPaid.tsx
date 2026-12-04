@@ -194,6 +194,11 @@ export function CashPaidSummaryLine({
           <span className="text-gray-500">
             ({C.summaryBySource(money(b.till.sum), money(b.owner.sum), money(b.unknown.sum))})
           </span>
+          {summary.beforeStart?.count ? (
+            <span className="block text-xs text-gray-400">
+              {C.summaryBeforeStart(summary.beforeStart.count, money(summary.beforeStart.sum))}
+            </span>
+          ) : null}
         </span>
         <span className="flex shrink-0 items-center gap-1 text-xs text-teal-800">
           <span className="hidden sm:inline">{open ? C.summaryClose : C.summaryOpen}</span>
@@ -253,6 +258,14 @@ export function CashPaidSummaryLine({
                           <span className={cn("rounded-full px-1.5 py-0.5 text-[11px] ring-1", CASH_BADGE)}>
                             {C.badge(C.sourceShort[i.source])}
                           </span>
+                          {i.beforeStart ? (
+                            <span
+                              className="rounded-full bg-gray-50 px-1.5 py-0.5 text-[11px] text-gray-500 ring-1 ring-gray-200"
+                              title={C.beforeStartHint}
+                            >
+                              {C.beforeStartBadge}
+                            </span>
+                          ) : null}
                           {i.paidAt.slice(0, 10) !== (i.issueDate ?? "").slice(0, 10) ? (
                             <span className="text-gray-400">
                               {C.colPaid.toLowerCase()} {formatShortDate(i.paidAt)}

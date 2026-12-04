@@ -560,6 +560,12 @@ export interface StatementEntry {
   payerName?: string | null;
   /** Fiscal code of that third-party payer. */
   payerIdno?: string | null;
+  /**
+   * Issue dates (ISO) of this buyer's invoices the movement is tied to: a
+   * payment's allocations, a B/f receipt's invoice. «Дата начала учёта» writes a
+   * payment off together with an old invoice it pays.
+   */
+  linkedDates?: Array<string | null>;
 }
 
 export interface ClientStatement {
@@ -627,7 +633,7 @@ export async function computeClientStatement(
         allocations: {
           select: {
             amount: true,
-            fiscalInvoice: { select: { buyerIdno: true } },
+            fiscalInvoice: { select: { buyerIdno: true, issueDate: true } },
           },
         },
       },
@@ -648,6 +654,7 @@ export async function computeClientStatement(
       select: {
         amount: true,
         note: true,
+        fiscalInvoice: { select: { issueDate: true } },
         bankTransaction: {
           select: {
             id: true,
@@ -735,6 +742,11 @@ export async function computeClientStatement(
     );
     const amount = p.amount.minus(lentOut);
     if (amount.lessThanOrEqualTo(ZERO)) continue;
+    const linkedDates = p.allocations.flatMap((a) =>
+      a.fiscalInvoice && a.fiscalInvoice.buyerIdno === buyerIdno
+        ? [a.fiscalInvoice.issueDate?.toISOString() ?? null]
+        : [],
+    );
 
     const refs = extractInvoiceRefs(p.purpose);
     const paperRefs = refs.paperTokens;
@@ -755,6 +767,7 @@ export async function computeClientStatement(
           credit: "0.00",
           paid: true,
           sourceId: `historical:${p.id}`,
+          linkedDates,
         },
       });
     }
@@ -771,6 +784,7 @@ export async function computeClientStatement(
         sourceId: p.id,
         paperFiscal: paperRefs.length > 0,
         paperRefs: paperRefs.length > 0 ? paperRefs : undefined,
+        linkedDates,
       },
     });
     // Skip auto paper-FF synth when the payment was explicitly settled as
@@ -792,22 +806,26 @@ export async function computeClientStatement(
       amount: Prisma.Decimal;
       note: string | null;
       tx: (typeof foreignAllocations)[number]["bankTransaction"];
+      linkedDates: Array<string | null>;
     }
   >();
   for (const a of foreignAllocations) {
     const existing = byForeignTx.get(a.bankTransaction.id);
+    const linked = a.fiscalInvoice?.issueDate?.toISOString() ?? null;
     if (existing) {
       existing.amount = existing.amount.plus(a.amount);
       existing.note = existing.note ?? a.note;
+      existing.linkedDates.push(linked);
     } else {
       byForeignTx.set(a.bankTransaction.id, {
         amount: a.amount,
         note: a.note,
         tx: a.bankTransaction,
+        linkedDates: [linked],
       });
     }
   }
-  for (const { amount, note, tx } of byForeignTx.values()) {
+  for (const { amount, note, tx, linkedDates } of byForeignTx.values()) {
     movements.push({
       sort: sortKey(tx.bookingDate) + 1,
       entry: {
@@ -821,6 +839,7 @@ export async function computeClientStatement(
         sourceId: tx.id,
         payerName: tx.counterpartyName?.trim() || "—",
         payerIdno: tx.counterpartyIdno,
+        linkedDates,
       },
     });
   }
@@ -917,6 +936,7 @@ export async function computeClientStatement(
           paid: true,
           sourceId: `receipt:${invoice.id}`,
           receiptPhotoKey: invoice.receiptPhotoKey,
+          linkedDates: [invoice.issueDate?.toISOString() ?? null],
         },
       });
     }
