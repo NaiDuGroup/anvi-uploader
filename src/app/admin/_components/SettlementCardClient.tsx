@@ -777,7 +777,10 @@ function OpeningBalancePanel({
   );
 }
 
-/** «Учёт с 01.01.2026: входящее сальдо X (авто, по документам окт–дек 2025)» / «(вручную)». */
+/**
+ * «Учёт с 01.01.2026. Входящее сальдо X: аванс/переплата прошлых лет Y +
+ * неоплачено за окт–дек 2025 Z; списано старых неоплаченных W» / «… (вручную)».
+ */
 function CutoverLine({
   c,
   L,
@@ -790,12 +793,21 @@ function CutoverLine({
   locale: Parameters<typeof formatCutoverWindow>[2];
 }) {
   const T = L.cutover;
-  const source =
-    c.openingSource === "manual" ? T.sourceManual : T.sourceAuto(formatCutoverWindow(c.windowStart, c.startDate, locale));
+  const amount = L.cardPage.balanceText(c.openingAmount, money);
+  const b = c.breakdown;
+  const text =
+    c.openingSource === "manual" || !b
+      ? T.openingManual(amount, ymd(c.partyStart))
+      : `${T.openingAuto({
+          amount,
+          advance: money(Math.abs(b.advance)),
+          window: formatCutoverWindow(c.windowStart, c.startDate, locale),
+          unpaid: money(Math.abs(b.unpaidWindow)),
+          writtenOff: money(b.writtenOffAbs),
+        })}${b.linkedOld ? T.openingLinked(money(Math.abs(b.linkedOld)), ymd(c.startDate)) : ""}`;
   return (
     <div className="text-sm text-gray-600">
-      {T.cardHeader(ymd(c.partyStart), L.cardPage.balanceText(c.openingAmount, money))}{" "}
-      <span className="text-gray-400">{source}</span>
+      <span className="font-medium text-gray-800">{T.since(ymd(c.partyStart))}.</span> {text}
     </div>
   );
 }

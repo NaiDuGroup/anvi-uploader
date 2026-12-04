@@ -1,20 +1,22 @@
 /**
  * «Дата начала учёта» (S): «Взаиморасчёты» count documents from S only.
  *
- * The history before S is closed. Each counterparty starts at S with an
- * «входящее сальдо», computed from our own documents dated in the carry-over
- * window [S − N months, S) — the net of those documents, i.e. the part still
- * open at S (a December invoice paid in January is an opening debt that the
- * January payment closes; a window payment with no window invoice is an
- * advance carried over). Documents before the window are written off.
+ * Owner's rule: bank money is a fact; old unpaid invoices are presumed paid in
+ * cash. Each counterparty starts at S with an «входящее сальдо» = its
+ * full-history balance at S minus a write-off, per side (sales / purchases):
  *
- * Links: a payment tied to an invoice (B/f receipt, cash mark, confirmed
- * allocation) follows that invoice when the invoice is before the window —
- * paying an old, written-off invoice after S must not look like an advance.
+ *  - FIFO over every document before S: payments cover the oldest invoices first;
+ *  - the uncovered rest of invoices dated before the window start
+ *    (S − carryMonths) is written off;
+ *  - …except the part of an old invoice paid by a payment dated ≥ S through a
+ *    confirmed link (allocation, B/f receipt, cash mark): that payment pays it;
+ *  - net advances / overpayments at S carry over in full, whatever their age;
+ *  - unpaid window invoices carry over.
  *
- * A manual opening balance («Задать») dated on/after S wins for that
- * counterparty: its date becomes that party's start and nothing before it
- * counts. One dated before S is ignored.
+ * Documents before S are archived (counted only through the opening); every
+ * document dated ≥ S — payments included — is in the period, whatever it is
+ * linked to. A manual opening («Задать») dated on/after S wins for that party:
+ * its date becomes the party's start. One dated before S is ignored.
  *
  * Days are Chișinău calendar days (`YYYY-MM-DD`). Pure.
  */
@@ -31,13 +33,10 @@ export interface CutoverSettings {
   carryMonths: number;
 }
 
-/** Where a document falls: written off, carried into the opening, or counted. */
-export type CutoverPhase = "archive" | "window" | "live";
-
 export interface Cutover {
   /** S, YYYY-MM-DD. */
   start: string;
-  /** S − carryMonths, YYYY-MM-DD (== start when carryMonths is 0). */
+  /** S − carryMonths, YYYY-MM-DD (== start when carryMonths is 0): older unpaid invoices are written off. */
   windowStart: string;
   carryMonths: number;
   /** Counterparties with a manual opening dated on/after S: their own start day. */
@@ -96,31 +95,11 @@ const dayOf = (d: Date | string | null | undefined): string | null => {
   return Number.isNaN(date.getTime()) ? null : dayKeyOf(date);
 };
 
-/** Phase of a day for a counterparty (no links). Undated documents count. */
-export function phaseOfDay(c: Cutover, idno: string | null, day: string | null): CutoverPhase {
-  if (day === null) return "live";
-  const manual = idno ? c.manualStarts.get(idno) : undefined;
-  if (manual) return day < manual ? "archive" : "live";
-  if (day >= c.start) return "live";
-  return day >= c.windowStart ? "window" : "archive";
-}
-
-/**
- * Phase of a document. `linked`: dates of the invoices a payment is tied to —
- * when every one of them is written off (archive), so is the payment.
- */
-export function phaseOf(
-  c: Cutover | null | undefined,
-  idno: string | null,
-  date: Date | string | null | undefined,
-  linked?: ReadonlyArray<Date | string | null> | null,
-): CutoverPhase {
-  if (!c) return "live";
-  if (linked && linked.length > 0) {
-    const dated = linked.map(dayOf).filter((d): d is string => d !== null);
-    if (dated.length === linked.length && dated.every((d) => phaseOfDay(c, idno, d) === "archive")) return "archive";
-  }
-  return phaseOfDay(c, idno, dayOf(date));
+/** True when a document counts in the period (dated on/after the party's start; undated ones count). */
+export function isLive(c: Cutover | null | undefined, idno: string | null, date: Date | string | null | undefined): boolean {
+  if (!c) return true;
+  const day = dayOf(date);
+  return day === null || day >= startOf(c, idno);
 }
 
 /** The day a counterparty's settlements start (its manual opening day, else S). */
@@ -140,6 +119,12 @@ export function isBeforeStart(c: Cutover | null | undefined, idno: string | null
   return day !== null && day < startOf(c, idno);
 }
 
+/** Before the window start: an unpaid rest of such an invoice is written off. */
+export function isOld(c: Cutover, date: Date | string | null | undefined): boolean {
+  const day = dayOf(date);
+  return day !== null && day < c.windowStart;
+}
+
 /** DTO for the screens. */
 export interface CutoverDto {
   startDate: string;
@@ -152,10 +137,107 @@ export function cutoverDto(c: Cutover): CutoverDto {
 }
 
 /* ------------------------------------------------------------------ */
+/* Opening at the start                                                 */
+/* ------------------------------------------------------------------ */
+
+export type CutoverSide = "sales" | "purchase";
+
+/** A document dated before the party's start (cents, + they owe us). */
+export interface PreStartItem {
+  side: CutoverSide;
+  date: Date | string | null;
+  amount: number;
+  /** Invoice id / key: lets a confirmed link from a payment ≥ S protect it. */
+  invoiceKey?: string | null;
+}
+
+/** Opening per side and its parts; cents, + they owe us (writtenOff: + = a debt to us written off). */
+export interface OpeningSideBreakdown {
+  opening: number;
+  /** Net advance / overpayment carried over (sales: ≤ 0, purchases: ≥ 0). */
+  advance: number;
+  /** Unpaid window invoices (Oct–Dec), carried. */
+  unpaidWindow: number;
+  /** Old invoices paid after the start through a confirmed link: kept as debt. */
+  linkedOld: number;
+  /** Uncovered rest of old invoices, removed. */
+  writtenOff: number;
+}
+
+export interface OpeningBreakdown {
+  opening: number;
+  sales: OpeningSideBreakdown;
+  purchases: OpeningSideBreakdown;
+}
+
+const emptySide = (): OpeningSideBreakdown => ({ opening: 0, advance: 0, unpaidWindow: 0, linkedOld: 0, writtenOff: 0 });
+
+/**
+ * Opening at the start from the documents before it. `protectedByKey`: cents of
+ * each pre-start invoice paid by payments dated ≥ S through confirmed links.
+ */
+export function computeOpening(
+  c: Cutover,
+  items: readonly PreStartItem[],
+  protectedByKey: ReadonlyMap<string, number> = new Map(),
+): OpeningBreakdown {
+  const out: OpeningBreakdown = { opening: 0, sales: emptySide(), purchases: emptySide() };
+  for (const side of ["sales", "purchase"] as const) {
+    // Debt-positive orientation: sales + they owe us; purchases + we owe them.
+    const o = side === "sales" ? 1 : -1;
+    const list = items.filter((i) => i.side === side);
+    let pool = 0;
+    const debts: Array<{ date: Date | string | null; amount: number; key: string | null }> = [];
+    for (const i of list) {
+      const a = i.amount * o;
+      if (a > 0) debts.push({ date: i.date, amount: a, key: i.invoiceKey ?? null });
+      else pool -= a;
+    }
+    debts.sort((x, y) => {
+      const dx = x.date ? new Date(x.date).getTime() : Number.MAX_SAFE_INTEGER;
+      const dy = y.date ? new Date(y.date).getTime() : Number.MAX_SAFE_INTEGER;
+      return dx - dy;
+    });
+    const used = new Map<string, number>();
+    let unpaidWindow = 0;
+    let linkedOld = 0;
+    let writtenOff = 0;
+    for (const d of debts) {
+      const left = d.key ? (protectedByKey.get(d.key) ?? 0) - (used.get(d.key) ?? 0) : 0;
+      const prot = Math.max(0, Math.min(d.amount, left));
+      if (d.key && prot > 0) used.set(d.key, (used.get(d.key) ?? 0) + prot);
+      const free = d.amount - prot;
+      const cover = Math.min(pool, free);
+      pool -= cover;
+      const rest = free - cover;
+      if (isOld(c, d.date)) {
+        writtenOff += rest;
+        linkedOld += prot;
+      } else {
+        unpaidWindow += rest + prot;
+      }
+    }
+    const z = (n: number) => (n === 0 ? 0 : n); // no −0
+    const b: OpeningSideBreakdown = {
+      opening: z((unpaidWindow + linkedOld - pool) * o),
+      advance: z(-pool * o),
+      unpaidWindow: z(unpaidWindow * o),
+      linkedOld: z(linkedOld * o),
+      writtenOff: z(writtenOff * o),
+    };
+    if (side === "sales") out.sales = b;
+    else out.purchases = b;
+  }
+  out.opening = out.sales.opening + out.purchases.opening;
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
 /* Sales side: dated movements per buyer                                */
 /* ------------------------------------------------------------------ */
 
 export interface CutoverSalesInvoice {
+  id?: string;
   buyerIdno: string;
   buyerName: string | null;
   totalAmount: number;
@@ -170,7 +252,7 @@ export interface CutoverSalesCredit {
   counterpartyIdno: string | null;
   matchStatus: string;
   /** Allocations to fiscal invoices (whose buyer the money settles). */
-  allocations: ReadonlyArray<{ amount: number; buyerIdno: string | null; invoiceDate: Date | null }>;
+  allocations: ReadonlyArray<{ amount: number; buyerIdno: string | null; invoiceId?: string | null; invoiceDate?: Date | null }>;
 }
 
 export interface CutoverSalesRefund {
@@ -191,8 +273,10 @@ export interface CutoverSalesSide {
   invoiceDates: Array<{ date: Date; amount: number }>;
   /** Historical synthetic debits counted live (dated, for the debt age). */
   historicalDates: Array<{ date: Date; amount: number }>;
-  /** Net of the carry-over window documents, + they owe us. */
-  windowNet: number;
+  /** Documents before the start (for the opening). */
+  pre: PreStartItem[];
+  /** Pre-start invoices paid by live payments through confirmed links (cents by invoice key). */
+  protectedByKey: Map<string, number>;
   /** All sales invoices whatever their date: category hint (who the party is). */
   allInvoiceCount: number;
   allInvoiced: number;
@@ -227,7 +311,8 @@ export function salesCutover(input: {
         invoiceCount: 0,
         invoiceDates: [],
         historicalDates: [],
-        windowNet: 0,
+        pre: [],
+        protectedByKey: new Map(),
         allInvoiceCount: 0,
         allInvoiced: 0,
       };
@@ -245,7 +330,12 @@ export function salesCutover(input: {
     }
     return a;
   };
-  const receipts = new Map<string, Array<{ total: number; settledAt: Date; issueDate: Date | null }>>();
+  const receipts = new Map<string, Array<{ key: string | null; total: number; settledAt: Date; issueDate: Date | null }>>();
+  const protect = (idno: string, key: string | null | undefined, amount: number) => {
+    if (!key || amount <= 0) return;
+    const p = side(idno).protectedByKey;
+    p.set(key, (p.get(key) ?? 0) + amount);
+  };
 
   for (const inv of input.invoices) {
     const total = cents(inv.totalAmount);
@@ -256,13 +346,11 @@ export function salesCutover(input: {
     s.allInvoiced += total;
     if (inv.receiptSettledAt) {
       const list = receipts.get(inv.buyerIdno) ?? [];
-      list.push({ total, settledAt: inv.receiptSettledAt, issueDate: inv.issueDate });
+      list.push({ key: inv.id ?? null, total, settledAt: inv.receiptSettledAt, issueDate: inv.issueDate });
       receipts.set(inv.buyerIdno, list);
     }
-    const phase = phaseOf(c, inv.buyerIdno, inv.issueDate);
-    if (phase === "archive") continue;
-    if (phase === "window") {
-      s.windowNet += total;
+    if (!isLive(c, inv.buyerIdno, inv.issueDate)) {
+      s.pre.push({ side: "sales", date: inv.issueDate, amount: total, invoiceKey: inv.id ?? null });
       continue;
     }
     s.debits += total;
@@ -270,11 +358,11 @@ export function salesCutover(input: {
     if (inv.issueDate) s.invoiceDates.push({ date: inv.issueDate, amount: total });
   }
 
-  const book = (idno: string, phase: CutoverPhase, signed: number, date: Date, historical = false) => {
-    if (signed === 0 || phase === "archive") return;
+  const book = (idno: string, date: Date, signed: number, historical = false) => {
+    if (signed === 0) return;
     const s = side(idno);
-    if (phase === "window") {
-      s.windowNet += signed;
+    if (!isLive(c, idno, date)) {
+      s.pre.push({ side: "sales", date, amount: signed });
       return;
     }
     if (signed > 0) {
@@ -287,33 +375,30 @@ export function salesCutover(input: {
 
   for (const cr of input.credits) {
     const amount = cents(cr.amount);
-    // Per receiving buyer: the share of this payment and the invoices it is tied to.
-    const portions = new Map<string, { amount: number; linked: Array<Date | null> }>();
+    const portions = new Map<string, number>();
     let allocated = 0;
     for (const a of cr.allocations) {
       const amt = cents(a.amount);
       allocated += amt;
       if (!a.buyerIdno) continue;
-      const p = portions.get(a.buyerIdno) ?? { amount: 0, linked: [] };
-      p.amount += amt;
-      p.linked.push(a.invoiceDate);
-      portions.set(a.buyerIdno, p);
+      portions.set(a.buyerIdno, (portions.get(a.buyerIdno) ?? 0) + amt);
+      // A payment ≥ S linked to an invoice before the start pays that invoice.
+      if (isLive(c, a.buyerIdno, cr.bookingDate) && !isLive(c, a.buyerIdno, a.invoiceDate ?? null)) {
+        protect(a.buyerIdno, a.invoiceId, amt);
+      }
     }
     const rest = amount - allocated;
     let historicalRest = 0;
     if (cr.counterpartyIdno && rest > 0) {
-      const p = portions.get(cr.counterpartyIdno) ?? { amount: 0, linked: [] };
-      p.amount += rest;
-      portions.set(cr.counterpartyIdno, p);
+      portions.set(cr.counterpartyIdno, (portions.get(cr.counterpartyIdno) ?? 0) + rest);
       if (cr.matchStatus === "HISTORICAL") historicalRest = rest;
     }
-    for (const [owner, p] of portions) {
-      at(owner).bankPaid += p.amount;
-      const phase = phaseOf(c, owner, cr.bookingDate, p.linked);
-      book(owner, phase, -p.amount, cr.bookingDate);
+    for (const [owner, amt] of portions) {
+      at(owner).bankPaid += amt;
+      book(owner, cr.bookingDate, -amt);
       if (owner === cr.counterpartyIdno && historicalRest > 0) {
         at(owner).debits += historicalRest;
-        book(owner, phase, historicalRest, cr.bookingDate, true);
+        book(owner, cr.bookingDate, historicalRest, true);
       }
     }
   }
@@ -321,7 +406,7 @@ export function salesCutover(input: {
   for (const r of input.refunds) {
     const amt = cents(r.amount);
     at(r.ownerIdno).bankPaid -= amt;
-    book(r.ownerIdno, phaseOf(c, r.ownerIdno, r.date), amt, r.date);
+    book(r.ownerIdno, r.date, amt);
   }
 
   for (const [idno, list] of receipts) {
@@ -333,7 +418,8 @@ export function salesCutover(input: {
       if (allowance <= 0) break;
       const credit = Math.min(r.total, allowance);
       allowance -= credit;
-      book(idno, phaseOf(c, idno, r.settledAt, [r.issueDate]), -credit, r.settledAt);
+      book(idno, r.settledAt, -credit);
+      if (isLive(c, idno, r.settledAt) && !isLive(c, idno, r.issueDate)) protect(idno, r.key, credit);
     }
   }
 
@@ -344,26 +430,48 @@ export function salesCutover(input: {
 /* Ledger (counterparty card)                                           */
 /* ------------------------------------------------------------------ */
 
+/** A ledger entry as the split needs it (MDL, + they owe us). */
+export interface SplittableEntry {
+  date: string | null;
+  amount: number;
+  side: CutoverSide;
+  /** Invoice entries: their invoice key. */
+  invoiceKey?: string | null;
+  /** Payment entries: invoices they are confirmed against (key + MDL). */
+  links?: ReadonlyArray<{ key: string; amount: number }>;
+}
+
 /**
- * Splits a counterparty's dated entries at its start: counted entries, the
- * archive (everything before the start, window ones marked `carried`) and the
- * automatic opening (net of the window entries, MDL).
+ * Splits a counterparty's entries at its start: counted entries, the archive
+ * (everything before the start; `carried` = inside the window) and the opening
+ * computed by the same rule as the list.
  */
-export function splitLedgerEntries<T extends { date: string | null; amount: number; linkedDates?: ReadonlyArray<string | null> }>(
+export function splitLedgerEntries<T extends SplittableEntry>(
   c: Cutover,
   idno: string,
   entries: readonly T[],
-): { live: T[]; archive: Array<T & { carried: boolean }>; windowNet: number } {
+): { live: T[]; archive: Array<T & { carried: boolean }>; opening: OpeningBreakdown } {
   const live: T[] = [];
   const archive: Array<T & { carried: boolean }> = [];
-  let windowNet = 0;
+  const preKeys = new Set<string>();
   for (const e of entries) {
-    const phase = phaseOf(c, idno, e.date, e.linkedDates ?? null);
-    if (phase === "live") live.push(e);
+    if (isLive(c, idno, e.date)) live.push(e);
     else {
-      archive.push({ ...e, carried: phase === "window" });
-      if (phase === "window") windowNet += cents(e.amount);
+      archive.push({ ...e, carried: !isOld(c, e.date) });
+      if (e.invoiceKey) preKeys.add(e.invoiceKey);
     }
   }
-  return { live, archive, windowNet: windowNet / 100 };
+  const protectedByKey = new Map<string, number>();
+  for (const e of live) {
+    for (const l of e.links ?? []) {
+      if (!preKeys.has(l.key)) continue;
+      protectedByKey.set(l.key, (protectedByKey.get(l.key) ?? 0) + cents(l.amount));
+    }
+  }
+  const opening = computeOpening(
+    c,
+    archive.map((e) => ({ side: e.side, date: e.date, amount: cents(e.amount), invoiceKey: e.invoiceKey ?? null })),
+    protectedByKey,
+  );
+  return { live, archive, opening };
 }

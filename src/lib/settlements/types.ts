@@ -346,9 +346,23 @@ export interface SettlementLedgerResponse {
 
 /** An entry dated before the party's start: shown in «Архив», not counted. */
 export type ArchivedLedgerEntry = Omit<LedgerEntry, "balance"> & {
-  /** Inside the carry-over window: part of the automatic opening. */
+  /** Inside the carry-over window (not old: an unpaid rest of it carries over). */
   carried: boolean;
 };
+
+/** Parts of the automatic opening, MDL, + they owe us. */
+export interface LedgerOpeningBreakdown {
+  /** Net advances / overpayments of past years, carried in full. */
+  advance: number;
+  /** Unpaid window invoices (Oct–Dec), carried. */
+  unpaidWindow: number;
+  /** Old invoices paid after the start through a confirmed link (kept). */
+  linkedOld: number;
+  /** Uncovered rest of old invoices removed (signed: + a debt to us written off). */
+  writtenOff: number;
+  /** Both sides' write-offs as a positive amount. */
+  writtenOffAbs: number;
+}
 
 export interface LedgerCutover extends CutoverDto {
   /** This party's start day (its manual opening day, else the start date). */
@@ -358,6 +372,8 @@ export interface LedgerCutover extends CutoverDto {
   openingAmount: number;
   /** Automatic opening per side (sales / purchases), + they owe us; null for a manual one. */
   openingSplit: { sales: number; purchases: number } | null;
+  /** Parts of the automatic opening; null for a manual one. */
+  breakdown: LedgerOpeningBreakdown | null;
   /** A manual opening dated before the start: ignored. */
   manualIgnored: boolean;
   /** Documents before `partyStart`, chronological. */

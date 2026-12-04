@@ -14,7 +14,8 @@
  *
  * With a cutover («Дата начала учёта», see cutover.ts) only documents from the
  * start count; the opening is the manual one (dated on/after the start) or the
- * net of the carry-over window documents, dated on the start day.
+ * history balance at the start minus the written-off old unpaid invoices,
+ * dated on the start day.
  *
  * The sales side is taken as-is from `computeSalesBalances` (the «Должники»
  * figure). Pure: everything arrives as plain data, amounts are summed in cents.
@@ -25,7 +26,16 @@ import { resolveCategory } from "./categories";
 import { receiptsNotCoveredByCard } from "./cardPurchases";
 import { summarizeCash, type CashSource } from "./cashPaid";
 import { agingBucketOf, chisinauDaysSince, emptyAging, fifoDebtAge, type DebtItem } from "./debtAge";
-import { dayToDate, isBeforeStart, phaseOf, type Cutover, type CutoverPhase, type CutoverSalesSide } from "./cutover";
+import {
+  computeOpening,
+  dayToDate,
+  isBeforeStart,
+  isLive,
+  type Cutover,
+  type CutoverSalesSide,
+  type OpeningBreakdown,
+  type PreStartItem,
+} from "./cutover";
 import type {
   CounterpartyCategoryCode,
   SettlementFlag,
@@ -56,6 +66,8 @@ export interface SettlementCredit {
 }
 
 export interface SettlementPurchase {
+  /** Purchase invoice id (links of payments ≥ S to it); falls back to `document`. */
+  id?: string;
   supplierIdno: string;
   supplierName: string | null;
   totalAmount: number;
@@ -67,8 +79,8 @@ export interface SettlementPurchase {
   cash?: { date: Date | null; source: CashSource | string | null } | null;
 }
 
-/** Dates of the invoices a payment is confirmed against (cutover links). */
-export type LinkedDates = ReadonlyArray<Date | null>;
+/** Purchase invoices a payment is confirmed against (cutover: protects old invoices it pays). */
+export type PaymentLinks = ReadonlyArray<{ invoiceId: string; amount: number }>;
 
 /** Company-card purchase attributed to a supplier (see cardPurchases.ts). */
 export interface SettlementCardPayment {
@@ -79,7 +91,7 @@ export interface SettlementCardPayment {
   /** Card date from the purpose. */
   date: Date;
   merchant: string;
-  linkedDates?: LinkedDates;
+  links?: PaymentLinks;
 }
 
 export interface SettlementDebit {
@@ -90,7 +102,7 @@ export interface SettlementDebit {
   counterpartyName: string | null;
   txTypeCode: string | null;
   documentNumber: string | null;
-  linkedDates?: LinkedDates;
+  links?: PaymentLinks;
 }
 
 export interface SettlementInput {
@@ -151,9 +163,10 @@ interface Acc {
   paidReceipt: number;
   paidCash: number;
   opening: number;
-  /** Net of the carry-over window documents per side (cents), + they owe us. */
-  windowSales: number;
-  windowPurchase: number;
+  /** Documents before the start (cents, + they owe us) and the old invoices paid after it. */
+  pre: PreStartItem[];
+  protectedByKey: Map<string, number>;
+  openingBreakdown: OpeningBreakdown | null;
   /** Category hints from every invoice, whatever its date (a party may have none after the start). */
   allSalesInvoices: number;
   allSalesInvoiced: number;
@@ -288,8 +301,9 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
         paidReceipt: 0,
         paidCash: 0,
         opening: 0,
-        windowSales: 0,
-        windowPurchase: 0,
+        pre: [],
+        protectedByKey: new Map(),
+        openingBreakdown: null,
         allSalesInvoices: 0,
         allSalesInvoiced: 0,
         allPurchaseInvoices: 0,
@@ -309,8 +323,11 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   };
 
   const cut = input.cutover ?? null;
-  const phase = (idno: string, date: Date | null, linked?: LinkedDates | null): CutoverPhase =>
-    phaseOf(cut, idno, date, linked);
+  const live = (idno: string, date: Date | null): boolean => isLive(cut, idno, date);
+  const protect = (acc: Acc, key: string, amount: number) => {
+    if (amount <= 0) return;
+    acc.protectedByKey.set(key, (acc.protectedByKey.get(key) ?? 0) + amount);
+  };
 
   if (input.salesSides) {
     for (const s of input.salesSides.values()) {
@@ -318,7 +335,8 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       acc.salesInvoiced += s.debits;
       acc.received += s.paid;
       acc.salesInvoiceCount += s.invoiceCount;
-      acc.windowSales += s.windowNet;
+      acc.pre.push(...s.pre);
+      for (const [k, v] of s.protectedByKey) protect(acc, k, v);
       acc.allSalesInvoices += s.allInvoiceCount;
       acc.allSalesInvoiced += s.allInvoiced;
       for (const d of s.invoiceDates) {
@@ -342,13 +360,19 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   }
 
   const purchasesByIdno = new Map<string, SettlementPurchase[]>();
+  /** Pre-start purchase invoice keys per supplier (links of payments ≥ S protect them). */
+  const prePurchaseKeys = new Set<string>();
+  const keyOf = (p: SettlementPurchase) => p.id ?? p.document;
+  const protectLinks = (acc: Acc, links: PaymentLinks | undefined) => {
+    for (const l of links ?? []) if (prePurchaseKeys.has(l.invoiceId)) protect(acc, l.invoiceId, cents(l.amount));
+  };
   for (const p of input.purchases) {
     const acc = get(p.supplierIdno, p.supplierName);
     acc.allPurchaseInvoices += 1;
     acc.allPurchasesInvoiced += cents(p.totalAmount);
-    const ph = phase(p.supplierIdno, p.issueDate);
-    if (ph !== "live") {
-      if (ph === "window") acc.windowPurchase -= cents(p.totalAmount);
+    if (!live(p.supplierIdno, p.issueDate)) {
+      acc.pre.push({ side: "purchase", date: p.issueDate, amount: -cents(p.totalAmount), invoiceKey: keyOf(p) });
+      prePurchaseKeys.add(keyOf(p));
       continue;
     }
     acc.purchases += cents(p.totalAmount);
@@ -366,13 +390,12 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     if (!d.counterpartyIdno || cardDebitIds.has(d.id)) continue;
     const amount = supplierPaymentCents(d, input.refundedByTx);
     if (amount === 0) continue;
-    const ph = phase(d.counterpartyIdno, d.bookingDate, d.linkedDates);
-    if (ph === "archive") continue;
     const acc = get(d.counterpartyIdno, d.counterpartyName);
-    if (ph === "window") {
-      acc.windowPurchase += amount;
+    if (!live(d.counterpartyIdno, d.bookingDate)) {
+      acc.pre.push({ side: "purchase", date: d.bookingDate, amount });
       continue;
     }
+    protectLinks(acc, d.links);
     acc.paid += amount;
     acc.paidOut.push({ amount, date: d.bookingDate, document: d.documentNumber?.trim() || "—" });
     touch(acc, d.bookingDate);
@@ -381,13 +404,12 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   for (const c of cardPayments) {
     const amount = cents(c.amount);
     if (amount <= 0) continue;
-    const ph = phase(c.idno, c.date, c.linkedDates);
-    if (ph === "archive") continue;
     const acc = get(c.idno, null);
-    if (ph === "window") {
-      acc.windowPurchase += amount;
+    if (!live(c.idno, c.date)) {
+      acc.pre.push({ side: "purchase", date: c.date, amount });
       continue;
     }
+    protectLinks(acc, c.links);
     acc.paid += amount;
     acc.paidCard += amount;
     acc.paidOut.push({ amount, date: c.date, document: c.merchant });
@@ -404,7 +426,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
               supplierIdno: p.supplierIdno,
               amount: p.totalAmount,
               date: p.receipt.date ?? p.issueDate ?? new Date(0),
-              issueDate: p.issueDate,
+              key: keyOf(p),
             },
           ]
         : [],
@@ -416,13 +438,13 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     if (amount === 0) continue;
     // A B/f storno (negative total) nets against its invoice exactly like the
     // ledger's receipt_out does — skipping it would leave a phantom balance.
-    const ph = phase(r.supplierIdno, r.date, [r.issueDate]);
-    if (ph === "archive") continue;
     const acc = get(r.supplierIdno, null);
-    if (ph === "window") {
-      acc.windowPurchase += amount;
+    if (!live(r.supplierIdno, r.date)) {
+      acc.pre.push({ side: "purchase", date: r.date, amount });
       continue;
     }
+    // Dated by its own date; on an invoice before the start it pays that invoice.
+    if (prePurchaseKeys.has(r.key)) protect(acc, r.key, amount);
     acc.paid += amount;
     acc.paidReceipt += amount;
     if (amount > 0) acc.paidOut.push({ amount, date: r.date, document: r.document });
@@ -444,13 +466,13 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       source: p.cash.source ?? null,
       beforeStart: isBeforeStart(cut, p.supplierIdno, p.issueDate),
     });
-    const ph = phase(p.supplierIdno, p.cash.date ?? p.issueDate, [p.issueDate]);
-    if (ph === "archive") continue;
     const acc = get(p.supplierIdno, p.supplierName);
-    if (ph === "window") {
-      acc.windowPurchase += amount;
+    const paidOn = p.cash.date ?? p.issueDate;
+    if (!live(p.supplierIdno, paidOn)) {
+      acc.pre.push({ side: "purchase", date: paidOn, amount });
       continue;
     }
+    if (prePurchaseKeys.has(keyOf(p))) protect(acc, keyOf(p), amount);
     acc.paid += amount;
     acc.paidCash += amount;
     touch(acc, p.cash.date);
@@ -473,18 +495,20 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     }
   }
   if (cut) {
-    // Automatic opening: the window net, dated on the start day (a document for «Дней долга»).
+    // Automatic opening: history balance minus the written-off old invoices, dated on the start day.
     for (const acc of accs.values()) {
       if (cut.manualStarts.has(acc.idno)) {
         acc.openingSource = "manual";
         continue;
       }
       acc.openingSource = "auto";
-      acc.opening += acc.windowSales + acc.windowPurchase;
+      const b = computeOpening(cut, acc.pre, acc.protectedByKey);
+      acc.openingBreakdown = b;
+      acc.opening += b.opening;
       // Each side's carried net is a document dated on the start day (a negative one = an advance).
       const date = dayToDate(cut.start);
-      if (acc.windowSales !== 0) acc.salesItems.push({ date, amount: acc.windowSales, opening: true });
-      if (acc.windowPurchase !== 0) acc.purchaseItems.push({ date, amount: -acc.windowPurchase, opening: true });
+      if (b.sales.opening !== 0) acc.salesItems.push({ date, amount: b.sales.opening, opening: true });
+      if (b.purchases.opening !== 0) acc.purchaseItems.push({ date, amount: -b.purchases.opening, opening: true });
     }
   }
 
@@ -492,7 +516,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   const paymentsByOwner = new Map<string, Array<SettlementCredit & { date: Date }>>();
   for (const c of input.credits) {
     // Only payments from the payer's start count for the flags.
-    if (c.counterpartyIdno && phase(c.counterpartyIdno, c.bookingDate) !== "live") continue;
+    if (c.counterpartyIdno && !live(c.counterpartyIdno, c.bookingDate)) continue;
     const owners = c.allocatedBuyerIdnos.length > 0
       ? c.allocatedBuyerIdnos
       : c.counterpartyIdno
@@ -514,7 +538,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   }
   const salesByBuyer = new Map<string, SettlementSalesInvoice[]>();
   for (const inv of input.salesInvoices) {
-    if (phase(inv.buyerIdno, inv.issueDate) !== "live") continue;
+    if (!live(inv.buyerIdno, inv.issueDate)) continue;
     const list = salesByBuyer.get(inv.buyerIdno) ?? [];
     list.push(inv);
     salesByBuyer.set(inv.buyerIdno, list);
@@ -569,9 +593,9 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     const purchaseNet = acc.purchases - acc.paid;
     // Opening balance joins the side it belongs to: + old sales debt, − old purchase debt.
     // The automatic one is known per side (a carried advance stays on its own side).
-    const auto = acc.openingSource === "auto";
-    const carrySales = auto ? acc.windowSales : Math.max(acc.opening, 0);
-    const carryPurchases = auto ? -acc.windowPurchase : Math.max(-acc.opening, 0);
+    const ob = acc.openingBreakdown;
+    const carrySales = ob ? ob.sales.opening : Math.max(acc.opening, 0);
+    const carryPurchases = ob ? -ob.purchases.opening : Math.max(-acc.opening, 0);
     const openSales = salesNet + carrySales;
     const openPurchases = purchaseNet + carryPurchases;
     let state: SettlementState;

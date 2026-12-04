@@ -14,12 +14,13 @@ const day = (s: string) => new Date(`${s}T10:00:00.000Z`);
 const bank = [
   // Pays the December supplier invoice in January.
   { id: "d1", direction: "DEBIT", currency: "MDL", amount: D(400), bookingDate: day("2026-01-10"), counterpartyIdno: SUP, counterpartyName: "SUP SRL", txTypeCode: "1", documentNumber: "11", purpose: "plata EA1", allocations: [] },
-  // Old transfer, before the window: written off.
+  // Old transfer, before the window: pays the old invoice EA0.
   { id: "d0", direction: "DEBIT", currency: "MDL", amount: D(999), bookingDate: day("2025-03-10"), counterpartyIdno: SUP, counterpartyName: "SUP SRL", txTypeCode: "1", documentNumber: "10", purpose: "plata", allocations: [] },
   // Client pays the December sale in January.
   { id: "c1", direction: "CREDIT", currency: "MDL", amount: D(1000), bookingDate: day("2026-01-15"), counterpartyIdno: CLIENT, counterpartyName: "CLIENT SRL", matchStatus: "UNMATCHED", documentNumber: "77", purpose: "plata", allocations: [] },
 ];
 const purchases = [
+  { id: "p0", seria: "EA", number: "0", supplierIdno: SUP, supplierName: "SUP SRL", totalAmount: D(999), issueDate: day("2025-03-01"), receiptRef: null, receiptMethod: null, receiptSettledAt: null, cashPaidAt: null, cashSource: null, cashNote: null, totalExVat: D(832.5), vatAmount: D(166.5) },
   { id: "p1", seria: "EA", number: "1", supplierIdno: SUP, supplierName: "SUP SRL", totalAmount: D(400), issueDate: day("2025-12-20"), receiptRef: null, receiptMethod: null, receiptSettledAt: null, cashPaidAt: null, cashSource: null, cashNote: null, totalExVat: D(333.33), vatAmount: D(66.67) },
   { id: "p2", seria: "EA", number: "2", supplierIdno: SUP, supplierName: "SUP SRL", totalAmount: D(150), issueDate: day("2026-02-01"), receiptRef: null, receiptMethod: null, receiptSettledAt: null, cashPaidAt: null, cashSource: null, cashNote: null, totalExVat: D(125), vatAmount: D(25) },
 ];
@@ -124,9 +125,11 @@ describe("cutover: list vs ledger", () => {
     expect(ledger.cutover!.openingAmount).toBe(-400);
     expect(ledger.cutover!.openingSource).toBe("auto");
     expect(ledger.cutover!.archive.map((e) => [e.document, e.carried])).toEqual([
+      ["EA0", false],
       ["10", false],
       ["EA1", true],
     ]);
+    expect(ledger.cutover!.breakdown).toEqual({ advance: 0, unpaidWindow: -400, linkedOld: 0, writtenOff: 0, writtenOffAbs: 0 });
     // «Входящее сальдо» is the opening of the full ledger, not turnover.
     expect(ledger.opening).toBe(-400);
     expect(ledger.entries.map((e) => e.document)).toEqual(["11", "EA2"]);
@@ -144,5 +147,6 @@ describe("cutover: list vs ledger", () => {
     expect(ledger.balance).toBe(0);
     expect(ledger.cutover!.openingSplit).toEqual({ sales: 1000, purchases: 0 });
     expect(ledger.cutover!.archive).toHaveLength(2);
+    expect(ledger.cutover!.breakdown!.writtenOffAbs).toBe(5000);
   });
 });

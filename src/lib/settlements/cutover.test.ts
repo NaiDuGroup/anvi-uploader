@@ -7,8 +7,9 @@ import { summarizeCash } from "./cashPaid";
 import { computeChecks, type CheckSupplier, type ChecksInput } from "./checks";
 import {
   buildCutover,
+  computeOpening,
+  isLive,
   normalizeCutoverSettings,
-  phaseOf,
   salesCutover,
   shiftMonths,
   splitLedgerEntries,
@@ -27,10 +28,12 @@ const SUPPLIER = "1004600016671";
 
 const S2026 = buildCutover({ startDate: "2026-01-01", carryMonths: 3 });
 
-type Sale = { total: number; date: string; receipt?: string };
+type Sale = { id?: string; total: number; date: string; receipt?: string };
+/** `allocatedTo`: sale id (confirmed allocation). */
 type Pay = { id: string; amount: number; date: string; allocatedTo?: string };
-type Purchase = { total: number; date: string; doc: string; cash?: string; receipt?: string };
-type Out = { id: string; amount: number; date: string; linked?: string[] };
+type Purchase = { id?: string; total: number; date: string; doc: string; cash?: string; receipt?: string };
+/** `links`: purchase ids the transfer is confirmed against (amount = the transfer). */
+type Out = { id: string; amount: number; date: string; links?: string[] };
 
 function run(opts: {
   cutover: Cutover | null;
@@ -41,7 +44,9 @@ function run(opts: {
   opening?: { amount: number; date: string };
   now?: string;
 }): { rows: SettlementRow[]; byIdno: (idno: string) => SettlementRow | undefined } {
-  const invoices: CutoverSalesInvoice[] = (opts.sales ?? []).map((s) => ({
+  const saleById = new Map((opts.sales ?? []).map((s, n) => [s.id ?? `s${n}`, s]));
+  const invoices: CutoverSalesInvoice[] = (opts.sales ?? []).map((s, n) => ({
+    id: s.id ?? `s${n}`,
     buyerIdno: CLIENT,
     buyerName: "Client SRL",
     totalAmount: s.total,
@@ -54,9 +59,12 @@ function run(opts: {
     bookingDate: day(p.date),
     counterpartyIdno: CLIENT,
     matchStatus: p.allocatedTo ? "MANUAL" : "UNMATCHED",
-    allocations: p.allocatedTo ? [{ amount: p.amount, buyerIdno: CLIENT, invoiceDate: day(p.allocatedTo) }] : [],
+    allocations: p.allocatedTo
+      ? [{ amount: p.amount, buyerIdno: CLIENT, invoiceId: p.allocatedTo, invoiceDate: day(saleById.get(p.allocatedTo)!.date) }]
+      : [],
   }));
   const purchases: SettlementPurchase[] = (opts.purchases ?? []).map((p) => ({
+    id: p.id ?? p.doc,
     supplierIdno: SUPPLIER,
     supplierName: "Supplier SRL",
     totalAmount: p.total,
@@ -73,7 +81,7 @@ function run(opts: {
     counterpartyName: "Supplier SRL",
     txTypeCode: "1",
     documentNumber: d.id,
-    linkedDates: d.linked?.map(day),
+    links: d.links?.map((invoiceId) => ({ invoiceId, amount: d.amount })),
   }));
   const cut = opts.cutover && opts.opening
     ? buildCutover(
@@ -131,15 +139,12 @@ describe("cutover settings", () => {
     expect(shiftMonths("2026-01-15", 13)).toBe("2024-12-15");
   });
 
-  it("phases: archive / window / live by Chișinău day; links follow a written-off invoice", () => {
-    expect(phaseOf(S2026, CLIENT, day("2025-09-30"))).toBe("archive");
-    expect(phaseOf(S2026, CLIENT, day("2025-10-01"))).toBe("window");
-    expect(phaseOf(S2026, CLIENT, day("2025-12-31"))).toBe("window");
+  it("live = dated on/after the party's start by Chișinău day", () => {
+    expect(isLive(S2026, CLIENT, day("2025-12-31"))).toBe(false);
     // 31.12 23:30 UTC is already 01.01 in Chișinău.
-    expect(phaseOf(S2026, CLIENT, new Date("2025-12-31T23:30:00Z"))).toBe("live");
-    expect(phaseOf(S2026, CLIENT, day("2026-01-05"), [day("2025-08-01")])).toBe("archive");
-    expect(phaseOf(S2026, CLIENT, day("2026-01-05"), [day("2025-12-01")])).toBe("live");
-    expect(phaseOf(null, CLIENT, day("2020-01-01"))).toBe("live");
+    expect(isLive(S2026, CLIENT, new Date("2025-12-31T23:30:00Z"))).toBe(true);
+    expect(isLive(S2026, CLIENT, null)).toBe(true);
+    expect(isLive(null, CLIENT, day("2020-01-01"))).toBe(true);
   });
 
   it("window label: окт–дек 2025 / Oct–Dec 2025, across years, none without carry-over", () => {
@@ -151,7 +156,7 @@ describe("cutover settings", () => {
   });
 });
 
-describe("opening from the carry-over window", () => {
+describe("opening at the start: history minus written-off old invoices", () => {
   it("December invoice paid in January: opening debt, closed by the payment — no debt, no overpayment", () => {
     const { byIdno } = run({
       cutover: S2026,
@@ -181,18 +186,51 @@ describe("opening from the carry-over window", () => {
     expect(row.flags.some((f) => f.kind === "supplier_overpaid")).toBe(false);
   });
 
-  it("a window payment with no window invoice is an advance carried over", () => {
+  it("NIKOR: advances paid since 2023 carry over in full — the May invoice closes them → 0", () => {
     const { byIdno } = run({
       cutover: S2026,
-      sales: [{ total: 300, date: "2026-02-01" }],
-      payments: [{ id: "p1", amount: 300, date: "2025-11-15" }],
+      payments: [
+        { id: "a1", amount: 2000, date: "2023-11-10" },
+        { id: "a2", amount: 4000, date: "2024-03-05" },
+        { id: "a3", amount: 3000, date: "2024-09-12" },
+        { id: "a4", amount: 2500, date: "2025-02-20" },
+        { id: "a5", amount: 2500, date: "2025-09-15" },
+        { id: "a6", amount: 1100, date: "2026-04-03" },
+      ],
+      sales: [{ total: 15100, date: "2026-05-04" }],
+      now: "2026-06-01",
     });
     const row = byIdno(CLIENT)!;
-    expect(row.openingBalance).toBe(-300);
+    expect(row.openingBalance).toBe(-14000);
+    expect(row.receivedFromThem).toBe(1100);
+    expect(row.salesInvoiced).toBe(15100);
     expect(row.balance).toBe(0);
+    expect(row.state).toBe("settled");
   });
 
-  it("an unpaid invoice older than the window is written off (no row at all)", () => {
+  it("PRUT: payments after the start count in the period even when linked to old invoices", () => {
+    const { byIdno } = run({
+      cutover: S2026,
+      sales: [
+        { id: "old1", total: 10000, date: "2024-03-01" },
+        { id: "old2", total: 9383.7, date: "2025-05-01" },
+      ],
+      payments: [
+        { id: "p1", amount: 5000, date: "2026-06-11", allocatedTo: "old2" },
+        { id: "p2", amount: 2000, date: "2026-07-20", allocatedTo: "old2" },
+        { id: "p3", amount: 2383.7, date: "2026-09-04", allocatedTo: "old2" },
+      ],
+      now: "2026-10-01",
+    });
+    const row = byIdno(CLIENT)!;
+    expect(row.receivedFromThem).toBe(9383.7);
+    // old2 is paid by those payments (kept), old1 is written off.
+    expect(row.openingBalance).toBe(9383.7);
+    expect(row.balance).toBe(0);
+    expect(row.state).toBe("settled");
+  });
+
+  it("an old unpaid invoice is written off (no row at all)", () => {
     const { byIdno } = run({
       cutover: S2026,
       sales: [{ total: 5000, date: "2025-06-01" }],
@@ -202,16 +240,59 @@ describe("opening from the carry-over window", () => {
     expect(byIdno(SUPPLIER)).toBeUndefined();
   });
 
-  it("a payment after the start for an invoice before the window is written off with it", () => {
+  it("old payments cover the oldest invoices first; only the old uncovered rest is written off", () => {
+    const b = computeOpening(S2026, [
+      { side: "sales", date: day("2025-03-01"), amount: 50000 },
+      { side: "sales", date: day("2025-11-01"), amount: 30000 },
+      { side: "sales", date: day("2025-06-01"), amount: -60000 },
+    ]);
+    expect(b.sales.writtenOff).toBe(0);
+    expect(b.sales.unpaidWindow).toBe(20000);
+    expect(b.sales.opening).toBe(20000);
+    const c = computeOpening(S2026, [
+      { side: "sales", date: day("2025-03-01"), amount: 50000 },
+      { side: "sales", date: day("2025-11-01"), amount: 30000 },
+      { side: "sales", date: day("2025-06-01"), amount: -20000 },
+    ]);
+    expect(c.sales.writtenOff).toBe(30000);
+    expect(c.sales.opening).toBe(30000);
+  });
+
+  it("a January payment confirmed-linked to an old invoice: not written off, no advance → 0", () => {
+    const sale = run({
+      cutover: S2026,
+      sales: [{ id: "old", total: 800, date: "2025-08-01" }],
+      payments: [{ id: "p1", amount: 800, date: "2026-01-20", allocatedTo: "old" }],
+    }).byIdno(CLIENT)!;
+    expect(sale.openingBalance).toBe(800);
+    expect(sale.receivedFromThem).toBe(800);
+    expect(sale.balance).toBe(0);
+    expect(sale.state).toBe("settled");
+
+    const sup = run({
+      cutover: S2026,
+      purchases: [
+        { id: "EA9", total: 250, date: "2025-07-01", doc: "EA9", cash: "2026-01-12" },
+        { id: "EA8", total: 90, date: "2025-05-05", doc: "EA8" },
+      ],
+      debits: [{ id: "d9", amount: 90, date: "2026-02-02", links: ["EA8"] }],
+    }).byIdno(SUPPLIER)!;
+    expect(sup.openingBalance).toBe(-340);
+    expect(sup.paidToThem).toBe(340);
+    expect(sup.balance).toBe(0);
+    expect(sup.state).toBe("settled");
+  });
+
+  it("an old supplier overpayment carries over as we_overpaid", () => {
     const { byIdno } = run({
       cutover: S2026,
-      sales: [{ total: 800, date: "2025-08-01" }],
-      payments: [{ id: "p1", amount: 800, date: "2026-01-20", allocatedTo: "2025-08-01" }],
-      purchases: [{ total: 250, date: "2025-07-01", doc: "EA9", cash: "2026-01-12" }],
-      debits: [{ id: "d9", amount: 90, date: "2026-02-02", linked: ["2025-05-05"] }],
+      purchases: [{ total: 1000, date: "2024-05-01", doc: "EA1" }],
+      debits: [{ id: "d1", amount: 1500, date: "2024-05-10" }],
     });
-    expect(byIdno(CLIENT)).toBeUndefined();
-    expect(byIdno(SUPPLIER)).toBeUndefined();
+    const row = byIdno(SUPPLIER)!;
+    expect(row.openingBalance).toBe(500);
+    expect(row.balance).toBe(500);
+    expect(row.state).toBe("we_overpaid");
   });
 
   it("B/f receipt after the start on a window invoice closes the opening debt", () => {
@@ -250,26 +331,21 @@ describe("opening from the carry-over window", () => {
 
   it("changing the start date recomputes", () => {
     const data = {
-      sales: [{ total: 1000, date: "2025-12-10" }],
+      sales: [{ total: 1000, date: "2025-12-10" }, { total: 300, date: "2025-11-01" }],
       payments: [{ id: "p1", amount: 1000, date: "2026-01-15" }],
     };
-    // Start 01.02.2026, 1 month carry-over: the December invoice is written off, the
-    // January payment becomes a carried-over advance.
-    const feb = run({ ...data, cutover: buildCutover({ startDate: "2026-02-01", carryMonths: 1 }) }).byIdno(CLIENT)!;
-    expect(feb.openingBalance).toBe(-1000);
-    expect(feb.state).toBe("they_overpaid");
-    // …unless the payment is linked to that invoice: then both are history.
-    const linked = run({
-      sales: data.sales,
-      payments: [{ id: "p1", amount: 1000, date: "2026-01-15", allocatedTo: "2025-12-10" }],
-      cutover: buildCutover({ startDate: "2026-02-01", carryMonths: 1 }),
-    });
-    expect(linked.byIdno(CLIENT)).toBeUndefined();
-    // Start 01.12.2025: both documents count, nothing carried.
+    const jan = run({ ...data, cutover: S2026 }).byIdno(CLIENT)!;
+    expect(jan.openingBalance).toBe(1300);
+    expect(jan.balance).toBe(300);
+    // Start 01.02.2026, 1 month carry-over: both invoices are old; the January payment
+    // (before the start) covers the oldest first, the rest of December is written off.
+    const feb = run({ ...data, cutover: buildCutover({ startDate: "2026-02-01", carryMonths: 1 }) }).byIdno(CLIENT);
+    expect(feb).toBeUndefined();
+    // Start 01.12.2025: the December invoice and the payment count, November is in the window.
     const dec = run({ ...data, cutover: buildCutover({ startDate: "2025-12-01", carryMonths: 3 }) }).byIdno(CLIENT)!;
-    expect(dec.openingBalance).toBe(0);
+    expect(dec.openingBalance).toBe(300);
     expect(dec.salesInvoiced).toBe(1000);
-    expect(dec.balance).toBe(0);
+    expect(dec.balance).toBe(300);
   });
 
   it("debt age starts at the start date for a carried-over debt", () => {
@@ -349,29 +425,34 @@ describe("salesCutover with everything live equals «Должники»", () => 
     for (const idno of [CLIENT, SUPPLIER]) {
       expect(sides.get(idno)!.debits / 100).toBe(Number(old.get(idno)!.debits));
       expect(sides.get(idno)!.paid / 100).toBe(Number(old.get(idno)!.paid));
-      expect(sides.get(idno)!.windowNet).toBe(0);
+      expect(sides.get(idno)!.pre).toEqual([]);
     }
   });
 });
 
 describe("ledger split agrees with the list", () => {
-  it("window net of the entries = the list's automatic opening", () => {
+  it("live payments stay live; the opening follows the same rule", () => {
     const entries = [
-      { date: day("2025-09-01").toISOString(), amount: 999 },
-      { date: day("2025-12-10").toISOString(), amount: 1000 },
-      { date: day("2025-11-02").toISOString(), amount: -200 },
-      { date: day("2026-01-15").toISOString(), amount: -800, linkedDates: [day("2025-12-10").toISOString()] },
-      { date: day("2026-01-20").toISOString(), amount: -50, linkedDates: [day("2025-08-01").toISOString()] },
+      { date: day("2025-03-01").toISOString(), amount: 999, side: "sales" as const, invoiceKey: "OLD" },
+      { date: day("2025-04-01").toISOString(), amount: 500, side: "sales" as const, invoiceKey: "OLD2" },
+      { date: day("2025-12-10").toISOString(), amount: 1000, side: "sales" as const, invoiceKey: "DEC" },
+      { date: day("2025-11-02").toISOString(), amount: -200, side: "sales" as const },
+      { date: day("2026-01-15").toISOString(), amount: -800, side: "sales" as const, links: [{ key: "DEC", amount: 800 }] },
+      { date: day("2026-01-20").toISOString(), amount: -500, side: "sales" as const, links: [{ key: "OLD2", amount: 500 }] },
     ];
-    const { live, archive, windowNet } = splitLedgerEntries(S2026, CLIENT, entries);
-    expect(windowNet).toBe(800);
-    expect(live.map((e) => e.amount)).toEqual([-800]);
+    const { live, archive, opening } = splitLedgerEntries(S2026, CLIENT, entries);
+    expect(live.map((e) => e.amount)).toEqual([-800, -500]);
     expect(archive.map((e) => [e.amount, e.carried])).toEqual([
       [999, false],
+      [500, false],
       [1000, true],
       [-200, true],
-      [-50, false],
     ]);
+    // 200 covers OLD first; OLD's rest 799 written off, OLD2 kept (paid later), DEC carried.
+    expect(opening.sales.writtenOff).toBe(79900);
+    expect(opening.sales.linkedOld).toBe(50000);
+    expect(opening.sales.unpaidWindow).toBe(100000);
+    expect(opening.opening).toBe(150000);
   });
 });
 
@@ -395,7 +476,7 @@ describe("checks before the start vanish", () => {
       payments: [
         { id: "old", amount: 100, date: day("2025-11-01"), kind: "bank", document: "1" },
         { id: "new", amount: 60, date: day("2026-01-10"), kind: "bank", document: "2" },
-        // After the start, but confirmed against a written-off invoice only.
+        // After the start, confirmed against an old invoice: stays (and is linked).
         { id: "linked", amount: 30, date: day("2026-01-12"), kind: "bank", document: "3" },
       ],
       invoices: [{ id: "inv-old", document: "OLD", total: 30, issueDate: day("2025-07-01"), paidOnSpot: false }],

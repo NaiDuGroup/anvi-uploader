@@ -48,11 +48,15 @@ export interface CutoverLabels {
   saved: string;
   error: string;
   invalid: string;
-  /** Card header: «Учёт с 01.01.2026: входящее сальдо X». */
-  cardHeader: (start: string, amount: string) => string;
-  /** «(авто, по документам окт–дек 2025)». */
-  sourceAuto: (window: string | null) => string;
-  sourceManual: string;
+  /**
+   * Card header (auto): «Входящее сальдо X: аванс/переплата прошлых лет Y +
+   * неоплачено за окт–дек 2025 Z; списано старых неоплаченных W». Amounts formatted.
+   */
+  openingAuto: (p: { amount: string; advance: string; window: string | null; unpaid: string; writtenOff: string }) => string;
+  /** Appended when old invoices are paid after the start: «; старые, оплаченные после 01.01.2026, V». */
+  openingLinked: (amount: string, start: string) => string;
+  /** «Входящее сальдо X на 01.02.2026 (вручную)». */
+  openingManual: (amount: string, date: string) => string;
   /** Ledger first line: «Входящее сальдо на 01.01.2026». */
   openingLine: (date: string) => string;
   archiveTitle: (date: string, count: number) => string;
@@ -237,11 +241,11 @@ const RU: SettlementLabels = {
     change: "изменить",
     note: (d, w) =>
       w
-        ? `Учёт ведётся с ${d}. Документы раньше считаются закрытыми (кроме переноса за ${w}).`
+        ? `Учёт ведётся с ${d}. Документы раньше считаются закрытыми (кроме авансов/переплат и неоплаченного за ${w}).`
         : `Учёт ведётся с ${d}. Документы раньше считаются закрытыми.`,
     dialogTitle: "Дата начала учёта",
     dialogHint:
-      "Сальдо считается только по документам с этой даты. Входящее сальдо на неё — по документам переноса (что осталось открытым). Всё, что раньше, — в архиве и не считается. Начальное сальдо, заданное вручную на эту дату или позже, заменяет автоматическое.",
+      "Сальдо считается только по документам с этой даты; платежи с неё — всегда. Входящее сальдо на неё — весь итог истории минус списание: неоплаченные фактуры старше периода переноса считаются оплаченными наличными и списываются (кроме оплаченных позже по подтверждённой связи). Авансы и переплаты переносятся полностью, неоплаченное за период переноса — тоже. Документы раньше даты — в архиве. Сальдо, заданное вручную на эту дату или позже, заменяет автоматическое.",
     startDate: "Учёт с",
     carryMonths: "Перенос, месяцев",
     carryHint: (w) => (w ? `Перенос: документы за ${w}.` : "Без переноса: входящее сальдо 0, кроме заданного вручную."),
@@ -250,14 +254,15 @@ const RU: SettlementLabels = {
     saved: "Дата начала учёта сохранена",
     error: "Не удалось сохранить дату начала учёта.",
     invalid: "Укажите дату и число месяцев от 0 до 24.",
-    cardHeader: (d, a) => `Учёт с ${d}: входящее сальдо ${a}`,
-    sourceAuto: (w) => (w ? `(авто, по документам ${w})` : "(авто)"),
-    sourceManual: "(вручную)",
+    openingAuto: ({ amount, advance, window, unpaid, writtenOff }) =>
+      `Входящее сальдо ${amount}: аванс/переплата прошлых лет ${advance} + неоплачено${window ? ` за ${window}` : ""} ${unpaid}; списано старых неоплаченных ${writtenOff}`,
+    openingLinked: (a, d) => `; старые фактуры, оплаченные после ${d}: ${a}`,
+    openingManual: (a, d) => `Входящее сальдо ${a} на ${d} (вручную)`,
     openingLine: (d) => `Входящее сальдо на ${d}`,
     archiveTitle: (d, n) => `Архив до ${d} · ${countRu(n, "документ", "документа", "документов")}`,
-    archiveHint: "Видно, но в сальдо не считается. Документы за перенос вошли во входящее сальдо.",
+    archiveHint: "Видно, но в сальдо не считается — только через входящее сальдо.",
     carried: "перенос",
-    carriedHint: "Документ за период переноса: вошёл во входящее сальдо.",
+    carriedHint: "Документ за период переноса: неоплаченное по нему переносится, а не списывается.",
     manualIgnored: (asOf, d) => `Начальное сальдо на ${asOf} раньше начала учёта (${d}) — не учитывается. Поставьте дату ${d} или позже.`,
   },
   title: "Взаиморасчёты",
@@ -485,11 +490,11 @@ const RO: SettlementLabels = {
     change: "modifică",
     note: (d, w) =>
       w
-        ? `Evidența se ține de la ${d}. Documentele anterioare se consideră închise (cu excepția transferului pe ${w}).`
+        ? `Evidența se ține de la ${d}. Documentele anterioare se consideră închise (cu excepția avansurilor/plăților în plus și a neachitatului pe ${w}).`
         : `Evidența se ține de la ${d}. Documentele anterioare se consideră închise.`,
     dialogTitle: "Data începutului evidenței",
     dialogHint:
-      "Soldul se calculează doar din documentele de la această dată. Soldul de intrare la ea — din documentele perioadei de transfer (ce a rămas deschis). Tot ce e mai vechi stă în arhivă și nu se calculează. Soldul inițial introdus manual la această dată sau mai târziu îl înlocuiește pe cel automat.",
+      "Soldul se calculează doar din documentele de la această dată; plățile de la ea — întotdeauna. Soldul de intrare — tot istoricul minus anularea: facturile neachitate mai vechi decât perioada de transfer se consideră achitate în numerar și se anulează (cu excepția celor achitate ulterior printr-o legătură confirmată). Avansurile și plățile în plus se transferă integral, la fel și neachitatul din perioada de transfer. Documentele anterioare stau în arhivă. Soldul introdus manual la această dată sau mai târziu îl înlocuiește pe cel automat.",
     startDate: "Evidența de la",
     carryMonths: "Transfer, luni",
     carryHint: (w) => (w ? `Transfer: documentele pe ${w}.` : "Fără transfer: sold de intrare 0, în afară de cel introdus manual."),
@@ -498,14 +503,15 @@ const RO: SettlementLabels = {
     saved: "Data începutului evidenței a fost salvată",
     error: "Nu s-a putut salva data începutului evidenței.",
     invalid: "Indicați data și numărul de luni de la 0 la 24.",
-    cardHeader: (d, a) => `Evidența de la ${d}: sold de intrare ${a}`,
-    sourceAuto: (w) => (w ? `(automat, din documentele pe ${w})` : "(automat)"),
-    sourceManual: "(manual)",
+    openingAuto: ({ amount, advance, window, unpaid, writtenOff }) =>
+      `Sold de intrare ${amount}: avans/plată în plus din anii trecuți ${advance} + neachitat${window ? ` pe ${window}` : ""} ${unpaid}; facturi vechi neachitate anulate ${writtenOff}`,
+    openingLinked: (a, d) => `; facturi vechi achitate după ${d}: ${a}`,
+    openingManual: (a, d) => `Sold de intrare ${a} la ${d} (manual)`,
     openingLine: (d) => `Sold de intrare la ${d}`,
     archiveTitle: (d, n) => `Arhivă până la ${d} · ${countRo(n, "document", "documente")}`,
-    archiveHint: "Vizibil, dar nu intră în sold. Documentele perioadei de transfer au intrat în soldul de intrare.",
+    archiveHint: "Vizibil, dar nu intră în sold — doar prin soldul de intrare.",
     carried: "transfer",
-    carriedHint: "Document din perioada de transfer: a intrat în soldul de intrare.",
+    carriedHint: "Document din perioada de transfer: neachitatul se transferă, nu se anulează.",
     manualIgnored: (asOf, d) =>
       `Soldul inițial la ${asOf} e anterior începutului evidenței (${d}) — nu se ia în calcul. Puneți data ${d} sau mai târziu.`,
   },
@@ -733,11 +739,11 @@ const EN: SettlementLabels = {
     change: "change",
     note: (d, w) =>
       w
-        ? `Settlements are kept from ${d}. Earlier documents count as closed (except the carry-over for ${w}).`
+        ? `Settlements are kept from ${d}. Earlier documents count as closed (except advances/overpayments and what is unpaid for ${w}).`
         : `Settlements are kept from ${d}. Earlier documents count as closed.`,
     dialogTitle: "Accounting start date",
     dialogHint:
-      "Balances count only documents from this date. The opening balance on it comes from the carry-over documents (what was still open). Everything earlier is archived and not counted. An opening balance set by hand on this date or later replaces the automatic one.",
+      "Balances count only documents from this date; payments from it always count. The opening balance is the whole history minus a write-off: unpaid invoices older than the carry-over period are presumed paid in cash and written off (unless paid later through a confirmed link). Advances and overpayments carry over in full, as do unpaid carry-over invoices. Earlier documents are archived. A balance set by hand on this date or later replaces the automatic one.",
     startDate: "Accounting from",
     carryMonths: "Carry-over, months",
     carryHint: (w) => (w ? `Carry-over: documents for ${w}.` : "No carry-over: opening balance 0 unless set by hand."),
@@ -746,14 +752,15 @@ const EN: SettlementLabels = {
     saved: "Accounting start date saved",
     error: "Could not save the accounting start date.",
     invalid: "Enter a date and 0 to 24 months.",
-    cardHeader: (d, a) => `Accounting from ${d}: opening balance ${a}`,
-    sourceAuto: (w) => (w ? `(auto, from the documents for ${w})` : "(auto)"),
-    sourceManual: "(set by hand)",
+    openingAuto: ({ amount, advance, window, unpaid, writtenOff }) =>
+      `Opening balance ${amount}: past years' advance/overpayment ${advance} + unpaid${window ? ` for ${window}` : ""} ${unpaid}; old unpaid written off ${writtenOff}`,
+    openingLinked: (a, d) => `; old invoices paid after ${d}: ${a}`,
+    openingManual: (a, d) => `Opening balance ${a} on ${d} (set by hand)`,
     openingLine: (d) => `Opening balance on ${d}`,
     archiveTitle: (d, n) => `Archive before ${d} · ${countEn(n, "document", "documents")}`,
-    archiveHint: "Visible, not counted in the balance. Carry-over documents went into the opening balance.",
+    archiveHint: "Visible, not counted in the balance — only through the opening balance.",
     carried: "carry-over",
-    carriedHint: "Document from the carry-over period: part of the opening balance.",
+    carriedHint: "Document from the carry-over period: its unpaid rest carries over, not written off.",
     manualIgnored: (asOf, d) => `The opening balance as of ${asOf} is before the accounting start (${d}) — ignored. Use ${d} or later.`,
   },
   title: "Settlements",

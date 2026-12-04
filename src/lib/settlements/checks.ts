@@ -128,27 +128,19 @@ export interface ChecksInput {
 }
 
 /**
- * Drops what is before each party's start: invoices, payments, links to them,
- * and payments whose confirmed links all go to such invoices (they are written
- * off with them in the balance).
+ * Drops what is before each party's start: invoices and payments. Payments
+ * dated on/after the start always stay, whatever they are linked to; links
+ * from dropped payments go with them.
  */
 export function cutSupplierForChecks(s: CheckSupplier, cut: Cutover | null | undefined): CheckSupplier {
   if (!cut) return s;
   const goneInvoices = new Set(s.invoices.filter((i) => isBeforeStart(cut, s.idno, i.issueDate)).map((i) => i.id));
   const gonePayments = new Set(s.payments.filter((p) => isBeforeStart(cut, s.idno, p.date)).map((p) => p.id));
-  const confirmedTo = new Map<string, string[]>();
-  for (const a of s.allocations) {
-    if (a.status !== "confirmed" || a.staleReason) continue;
-    confirmedTo.set(a.paymentId, [...(confirmedTo.get(a.paymentId) ?? []), a.invoiceId]);
-  }
-  for (const [paymentId, invoiceIds] of confirmedTo) {
-    if (invoiceIds.every((id) => goneInvoices.has(id))) gonePayments.add(paymentId);
-  }
   return {
     idno: s.idno,
     invoices: s.invoices.filter((i) => !goneInvoices.has(i.id)),
     payments: s.payments.filter((p) => !gonePayments.has(p.id)),
-    allocations: s.allocations.filter((a) => !goneInvoices.has(a.invoiceId) && !gonePayments.has(a.paymentId)),
+    allocations: s.allocations.filter((a) => !gonePayments.has(a.paymentId)),
   };
 }
 

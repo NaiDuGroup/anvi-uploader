@@ -561,11 +561,11 @@ export interface StatementEntry {
   /** Fiscal code of that third-party payer. */
   payerIdno?: string | null;
   /**
-   * Issue dates (ISO) of this buyer's invoices the movement is tied to: a
-   * payment's allocations, a B/f receipt's invoice. «Дата начала учёта» writes a
-   * payment off together with an old invoice it pays.
+   * This buyer's fiscal invoices the movement pays (allocations, a B/f receipt's
+   * invoice): id + amount. «Дата начала учёта»: a payment ≥ S linked to an
+   * invoice before the start pays it instead of writing it off.
    */
-  linkedDates?: Array<string | null>;
+  links?: Array<{ invoiceId: string; amount: number }>;
 }
 
 export interface ClientStatement {
@@ -633,7 +633,7 @@ export async function computeClientStatement(
         allocations: {
           select: {
             amount: true,
-            fiscalInvoice: { select: { buyerIdno: true, issueDate: true } },
+            fiscalInvoice: { select: { id: true, buyerIdno: true } },
           },
         },
       },
@@ -654,7 +654,7 @@ export async function computeClientStatement(
       select: {
         amount: true,
         note: true,
-        fiscalInvoice: { select: { issueDate: true } },
+        fiscalInvoice: { select: { id: true } },
         bankTransaction: {
           select: {
             id: true,
@@ -742,9 +742,9 @@ export async function computeClientStatement(
     );
     const amount = p.amount.minus(lentOut);
     if (amount.lessThanOrEqualTo(ZERO)) continue;
-    const linkedDates = p.allocations.flatMap((a) =>
+    const links = p.allocations.flatMap((a) =>
       a.fiscalInvoice && a.fiscalInvoice.buyerIdno === buyerIdno
-        ? [a.fiscalInvoice.issueDate?.toISOString() ?? null]
+        ? [{ invoiceId: a.fiscalInvoice.id, amount: Number(a.amount) }]
         : [],
     );
 
@@ -767,7 +767,6 @@ export async function computeClientStatement(
           credit: "0.00",
           paid: true,
           sourceId: `historical:${p.id}`,
-          linkedDates,
         },
       });
     }
@@ -784,7 +783,7 @@ export async function computeClientStatement(
         sourceId: p.id,
         paperFiscal: paperRefs.length > 0,
         paperRefs: paperRefs.length > 0 ? paperRefs : undefined,
-        linkedDates,
+        links,
       },
     });
     // Skip auto paper-FF synth when the payment was explicitly settled as
@@ -806,26 +805,26 @@ export async function computeClientStatement(
       amount: Prisma.Decimal;
       note: string | null;
       tx: (typeof foreignAllocations)[number]["bankTransaction"];
-      linkedDates: Array<string | null>;
+      links: Array<{ invoiceId: string; amount: number }>;
     }
   >();
   for (const a of foreignAllocations) {
     const existing = byForeignTx.get(a.bankTransaction.id);
-    const linked = a.fiscalInvoice?.issueDate?.toISOString() ?? null;
+    const linked = a.fiscalInvoice ? [{ invoiceId: a.fiscalInvoice.id, amount: Number(a.amount) }] : [];
     if (existing) {
       existing.amount = existing.amount.plus(a.amount);
       existing.note = existing.note ?? a.note;
-      existing.linkedDates.push(linked);
+      existing.links.push(...linked);
     } else {
       byForeignTx.set(a.bankTransaction.id, {
         amount: a.amount,
         note: a.note,
         tx: a.bankTransaction,
-        linkedDates: [linked],
+        links: linked,
       });
     }
   }
-  for (const { amount, note, tx, linkedDates } of byForeignTx.values()) {
+  for (const { amount, note, tx, links } of byForeignTx.values()) {
     movements.push({
       sort: sortKey(tx.bookingDate) + 1,
       entry: {
@@ -839,7 +838,7 @@ export async function computeClientStatement(
         sourceId: tx.id,
         payerName: tx.counterpartyName?.trim() || "—",
         payerIdno: tx.counterpartyIdno,
-        linkedDates,
+        links,
       },
     });
   }
@@ -936,7 +935,7 @@ export async function computeClientStatement(
           paid: true,
           sourceId: `receipt:${invoice.id}`,
           receiptPhotoKey: invoice.receiptPhotoKey,
-          linkedDates: [invoice.issueDate?.toISOString() ?? null],
+          links: [{ invoiceId: invoice.id, amount: Number(credit) }],
         },
       });
     }

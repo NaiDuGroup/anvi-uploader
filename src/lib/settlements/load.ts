@@ -24,6 +24,8 @@ import {
   splitLedgerEntries,
   startOf,
   type Cutover,
+  type CutoverSide,
+  type OpeningBreakdown,
 } from "./cutover";
 import { loadCutoverSettings } from "./cutoverLoad";
 import {
@@ -39,6 +41,7 @@ import {
   type LedgerEntry,
   type LedgerEntryKind,
   type ArchivedLedgerEntry,
+  type LedgerOpeningBreakdown,
   type OpeningBalanceDto,
   type SettlementLedgerResponse,
   type SettlementPeriod,
@@ -120,6 +123,7 @@ export type PurchaseRow = Prisma.PurchaseInvoiceGetPayload<{ select: typeof PURC
 
 export function toSettlementPurchase(p: PurchaseRow): SettlementPurchase {
   return {
+    id: p.id,
     supplierIdno: p.supplierIdno!,
     supplierName: p.supplierName,
     totalAmount: num(p.totalAmount),
@@ -277,26 +281,26 @@ async function loadBankSettledInvoiceKeys(cardDebitIds: ReadonlySet<string>): Pr
 }
 
 /**
- * Issue dates of the purchase invoices each bank transaction (transfer or card
- * debit) is confirmed against — the cutover's payment → invoice links.
- * Empty when the table is missing.
+ * Purchase invoices each bank transaction (transfer or card debit) is
+ * confirmed against, with the linked amount — a payment ≥ S linked to an
+ * invoice before the start pays it (cutover). Empty when the table is missing.
  */
-export async function loadSupplierLinkDates(
+export async function loadSupplierLinks(
   where: { bankTransactionIds?: readonly string[] } = {},
-): Promise<Map<string, Date[]>> {
+): Promise<Map<string, Array<{ invoiceId: string; amount: number }>>> {
   try {
     const rows = await prisma.supplierPaymentAllocation.findMany({
       where: {
         status: "confirmed",
+        staleReason: null,
         ...(where.bankTransactionIds ? { bankTransactionId: { in: [...where.bankTransactionIds] } } : {}),
       },
-      select: { bankTransactionId: true, purchaseInvoice: { select: { issueDate: true } } },
+      select: { bankTransactionId: true, purchaseInvoiceId: true, amount: true },
     });
-    const map = new Map<string, Date[]>();
+    const map = new Map<string, Array<{ invoiceId: string; amount: number }>>();
     for (const r of rows) {
-      if (!r.purchaseInvoice.issueDate) continue;
       const list = map.get(r.bankTransactionId) ?? [];
-      list.push(r.purchaseInvoice.issueDate);
+      list.push({ invoiceId: r.purchaseInvoiceId, amount: Number(r.amount) });
       map.set(r.bankTransactionId, list);
     }
     return map;
@@ -449,7 +453,7 @@ export async function computeSettlementsReportFull(): Promise<{
     categories,
     openingBalances,
     cutoverSettings,
-    linkDates,
+    supplierLinks,
   ] = await Promise.all([
       loadSalesBalanceData(),
       prisma.fiscalInvoice.findMany({
@@ -482,7 +486,7 @@ export async function computeSettlementsReportFull(): Promise<{
           documentNumber: true,
           allocations: {
             where: { fiscalInvoiceId: { not: null } },
-            select: { amount: true, fiscalInvoice: { select: { buyerIdno: true, issueDate: true } } },
+            select: { amount: true, fiscalInvoice: { select: { id: true, buyerIdno: true, issueDate: true } } },
           },
         },
       }),
@@ -507,7 +511,7 @@ export async function computeSettlementsReportFull(): Promise<{
       loadManualCategories(),
       loadOpeningBalances(),
       loadCutoverSettings(),
-      loadSupplierLinkDates(),
+      loadSupplierLinks(),
     ]);
   const cutover = buildCutover(cutoverSettings, openingBalances.dates);
 
@@ -522,11 +526,12 @@ export async function computeSettlementsReportFull(): Promise<{
   const { cards, names: cardNames } = await loadCardPurchases(settlementPurchases, categories);
   for (const [idno, name] of cardNames) if (!names.has(idno)) names.set(idno, name);
   const refunded = refundedByTx(salesData.attribution.refunds);
-  const debitRows = debits.map((d) => ({ ...d, amount: num(d.amount), linkedDates: linkDates.get(d.id) }));
+  const debitRows = debits.map((d) => ({ ...d, amount: num(d.amount), links: supplierLinks.get(d.id) }));
 
   const salesSides = salesCutover({
     cutover,
     invoices: salesInvoices.map((i) => ({
+      id: i.id,
       buyerIdno: i.buyerIdno!,
       buyerName: i.buyerName,
       totalAmount: num(i.totalAmount),
@@ -542,6 +547,7 @@ export async function computeSettlementsReportFull(): Promise<{
       allocations: c.allocations.map((a) => ({
         amount: num(a.amount),
         buyerIdno: a.fiscalInvoice?.buyerIdno ?? null,
+        invoiceId: a.fiscalInvoice?.id ?? null,
         invoiceDate: a.fiscalInvoice?.issueDate ?? null,
       })),
     })),
@@ -588,7 +594,7 @@ export async function computeSettlementsReportFull(): Promise<{
               amount: c.amount,
               date: c.purchaseDate,
               merchant: c.merchantRaw,
-              linkedDates: linkDates.get(c.debitId),
+              links: supplierLinks.get(c.debitId),
             },
           ]
         : [],
@@ -634,24 +640,16 @@ const STATEMENT_KIND: Record<string, LedgerEntryKind | null> = {
   paper_invoice: null,
 };
 
-const SALES_LEDGER_KINDS: ReadonlySet<LedgerEntryKind> = new Set([
-  "sale_invoice",
-  "payment_in",
-  "receipt",
-  "historical_invoice",
-  "refund",
-]);
-
-/** Automatic opening per side: the carried (window) archive entries, + they owe us. */
-export function openingSplitOf(archive: readonly ArchivedLedgerEntry[]): { sales: number; purchases: number } {
-  let sales = 0;
-  let purchases = 0;
-  for (const e of archive) {
-    if (!e.carried) continue;
-    if (SALES_LEDGER_KINDS.has(e.kind)) sales += Math.round(e.amount * 100);
-    else purchases += Math.round(e.amount * 100);
-  }
-  return { sales: sales / 100, purchases: purchases / 100 };
+/** Opening parts for the card header, MDL, + they owe us (writtenOff: amount removed, + = a debt to us). */
+export function openingBreakdownDto(b: OpeningBreakdown): LedgerOpeningBreakdown {
+  const m = (c: number) => c / 100;
+  return {
+    advance: m(b.sales.advance + b.purchases.advance),
+    unpaidWindow: m(b.sales.unpaidWindow + b.purchases.unpaidWindow),
+    linkedOld: m(b.sales.linkedOld + b.purchases.linkedOld),
+    writtenOff: m(b.sales.writtenOff + b.purchases.writtenOff),
+    writtenOffAbs: m(Math.abs(b.sales.writtenOff) + Math.abs(b.purchases.writtenOff)),
+  };
 }
 
 /**
@@ -701,12 +699,17 @@ export async function loadSettlementLedger(
   // list does the same in computeSettlements), so skip every attributed one —
   // not just this party's — or the bank ledger counts it twice.
   const cardIds = new Set(allCards.flatMap((c) => (c.idno ? [c.debitId] : [])));
-  const linkDates = await loadSupplierLinkDates({
+  const supplierLinks = await loadSupplierLinks({
     bankTransactionIds: [...debits.map((d) => d.id), ...cards.map((c) => c.debitId)],
   });
-  const linkIso = (id: string) => linkDates.get(id)?.map((d) => d.toISOString());
+  const linksOf = (id: string) => supplierLinks.get(id)?.map((l) => ({ key: l.invoiceId, amount: l.amount }));
 
-  type Raw = Omit<LedgerEntry, "balance"> & { sort: number; linkedDates?: Array<string | null> };
+  type Raw = Omit<LedgerEntry, "balance"> & {
+    sort: number;
+    side: CutoverSide;
+    invoiceKey?: string | null;
+    links?: Array<{ key: string; amount: number }>;
+  };
   const raw: Raw[] = [];
   const sortOf = (iso: string | null): number => (iso ? new Date(iso).getTime() : Number.MAX_SAFE_INTEGER);
 
@@ -720,7 +723,9 @@ export async function loadSettlementLedger(
       description: e.description,
       amount: Number(e.debit) - Number(e.credit),
       payerName: e.payerName ?? null,
-      linkedDates: e.linkedDates,
+      side: "sales",
+      invoiceKey: e.kind === "invoice" ? e.sourceId : null,
+      links: e.links?.map((l) => ({ key: l.invoiceId, amount: l.amount })),
       sort: sortOf(e.date) + (Number(e.credit) > 0 ? 1 : 0),
     });
   }
@@ -733,6 +738,8 @@ export async function loadSettlementLedger(
       document: `${p.seria}${p.number}`,
       description: null,
       amount: -num(p.totalAmount),
+      side: "purchase",
+      invoiceKey: p.id,
       sort: sortOf(date),
     });
   }
@@ -750,7 +757,8 @@ export async function loadSettlementLedger(
       document: d.documentNumber?.trim() || "—",
       description: d.purpose?.trim() || null,
       amount: counted / 100,
-      linkedDates: linkIso(d.id),
+      side: "purchase",
+      links: linksOf(d.id),
       sort: sortOf(date) + 1,
     });
   }
@@ -764,7 +772,8 @@ export async function loadSettlementLedger(
       description: c.purpose?.trim() || null,
       amount: Math.round(c.amount * 100) / 100,
       cardSource: c.source,
-      linkedDates: linkIso(c.debitId),
+      side: "purchase",
+      links: linksOf(c.debitId),
       sort: sortOf(date) + 1,
     });
   }
@@ -780,7 +789,7 @@ export async function loadSettlementLedger(
               date: p.receiptSettledAt,
               ref: p.receiptRef,
               method: p.receiptMethod,
-              issueDate: p.issueDate,
+              invoiceId: p.id,
             },
           ]
         : [],
@@ -796,7 +805,8 @@ export async function loadSettlementLedger(
       description: r.ref?.trim() || null,
       amount: r.amount,
       receiptMethod: r.method,
-      linkedDates: [r.issueDate?.toISOString() ?? null],
+      side: "purchase",
+      links: [{ key: r.invoiceId, amount: r.amount }],
       sort: sortOf(date) + 1,
     });
   }
@@ -814,17 +824,18 @@ export async function loadSettlementLedger(
       description: p.cashNote?.trim() || null,
       amount,
       cashSource: p.cashSource,
-      linkedDates: [p.issueDate?.toISOString() ?? null],
+      side: "purchase",
+      links: [{ key: p.id, amount }],
       sort: sortOf(date) + 1,
     });
   }
 
   // «Дата начала учёта»: documents before this party's start go to the archive;
-  // the opening is the manual one (on/after the start) or the window net.
-  const { live, archive, windowNet } = splitLedgerEntries(cutover, idno, raw);
+  // the opening is the manual one (on/after the start) or history − written-off old invoices.
+  const { live, archive, opening: auto } = splitLedgerEntries(cutover, idno, raw);
   const partyStart = startOf(cutover, idno);
   const manualCounts = !!openingBalance && cutover.manualStarts.has(idno);
-  const openingAmount = manualCounts ? openingBalance!.amount : windowNet;
+  const openingAmount = manualCounts ? openingBalance!.amount : auto.opening / 100;
   const firstDocumentSort = live.reduce((m, r) => Math.min(m, r.sort), Number.MAX_SAFE_INTEGER);
   const counted: Raw[] = [...live];
   counted.push({
@@ -834,6 +845,7 @@ export async function loadSettlementLedger(
     description: manualCounts ? openingBalance!.note : null,
     amount: openingAmount,
     openingSource: manualCounts ? "manual" : "auto",
+    side: "sales",
     // Before any same-day document.
     sort: dayToDate(partyStart).getTime() - 1,
   });
@@ -841,9 +853,11 @@ export async function loadSettlementLedger(
   counted.sort((a, b) => a.sort - b.sort);
 
   const all: LedgerEntry[] = withRunningBalance(
-    counted.map(({ sort, linkedDates, ...r }) => {
+    counted.map(({ sort, side, invoiceKey, links, ...r }) => {
       void sort;
-      void linkedDates;
+      void side;
+      void invoiceKey;
+      void links;
       return r;
     }),
   );
@@ -851,9 +865,11 @@ export async function loadSettlementLedger(
   const slice = sliceLedger(all, period);
   const archived: ArchivedLedgerEntry[] = archive
     .sort((a, b) => a.sort - b.sort)
-    .map(({ sort, linkedDates, ...r }) => {
+    .map(({ sort, side, invoiceKey, links, ...r }) => {
       void sort;
-      void linkedDates;
+      void side;
+      void invoiceKey;
+      void links;
       return r;
     });
 
@@ -903,7 +919,10 @@ export async function loadSettlementLedger(
       partyStart,
       openingSource: manualCounts ? "manual" : "auto",
       openingAmount,
-      openingSplit: manualCounts ? null : openingSplitOf(archived),
+      openingSplit: manualCounts
+        ? null
+        : { sales: auto.sales.opening / 100, purchases: auto.purchases.opening / 100 },
+      breakdown: manualCounts ? null : openingBreakdownDto(auto),
       manualIgnored: !!openingBalance && !manualCounts,
       archive: archived,
     },
