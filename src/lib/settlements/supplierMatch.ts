@@ -9,7 +9,9 @@
  * covered already and never get a link.
  *
  * Passes, in order (each only uses what the previous ones left open):
- *  1. invoice number / series cited in the payment purpose;
+ *  1. invoice number / series cited in the payment purpose, incl. numbers
+ *     truncated by the bank («EBD 0003528» → EBD000352804, unique prefix);
+ *  1b. number endings («Nr.0294 3651») whose invoices add up to the payment;
  *  2. exact amount equal to one open invoice in the date window;
  *  3. a sum of 2–5 open invoices equal to the payment (oldest first, bounded);
  *  4. FIFO remainder onto the oldest open invoices (weak fallback).
@@ -164,6 +166,160 @@ export function isInvoiceCited(inv: Pick<SmInvoice, "seria" | "number">, refs: C
   return stripped.length >= 2 && refs.keywordNumbers.has(stripped);
 }
 
+/* ------------------------------------------------------------------ */
+/* Mangled bank purposes (MAIB cuts the purpose into ~20-char chunks)  */
+/* ------------------------------------------------------------------ */
+
+/** A series + digits reference that may be truncated («EBD 0003528» for EBD000352804). */
+export interface SeriesRef {
+  series: string;
+  digits: string;
+}
+
+export interface PurposeDate {
+  day: number;
+  month: number;
+  /** Null for «din 25-06». */
+  year: number | null;
+}
+
+export interface InvoiceRefs {
+  /** SERIES + ≥ 6 digits, from the purpose with chunk spaces removed and as written. */
+  seriesRefs: SeriesRef[];
+  /** 3–5 digit groups after «Nr» / «factura» up to «din»: invoice number endings. */
+  groups: string[];
+  /** Dates after «din». */
+  dates: PurposeDate[];
+}
+
+/** Keyword that opens the number list («Nr.0294 3651», «e-factura 255 538 022»). */
+const GROUP_KEYWORD_RE = /(?<![A-Z])(?:NR|NUMARUL|E-?FACTUR[A-Z]*|FACTUR[A-Z]*|F-RA|F\/RA|INVOICE|INV|№)(?![A-Z])\.?/;
+/** «din 28-11-2025», «din 28.11.2025», «din 25-06» (year may be chunk-split: «20 25»). */
+const DIN_DATE_RE =
+  /(?<![A-Z])DIN\s*(\d{1,2})\s*[./-]\s*(\d{1,2})(?:\s*[./-]\s*(\d{2}\s?\d{2}|\d{2}))?(?!\d)/g;
+
+/** Mangled references in a payment purpose (truncated numbers, number endings, «din» date). */
+export function extractInvoiceRefs(purpose: string | null | undefined): InvoiceRefs {
+  const raw = fold(purpose ?? "");
+  const dates: PurposeDate[] = [];
+  for (const m of raw.matchAll(DIN_DATE_RE)) {
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    let year: number | null = m[3] ? Number(m[3].replace(/\s+/g, "")) : null;
+    if (year !== null && year < 100) year += 2000;
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) dates.push({ day, month, year });
+  }
+
+  const text = purposeText(purpose);
+  const seen = new Set<string>();
+  const seriesRefs: SeriesRef[] = [];
+  const add = (series: string, digits: string) => {
+    const key = `${series}|${digits}`;
+    if (digits.length < 6 || seen.has(key)) return;
+    seen.add(key);
+    seriesRefs.push({ series, digits });
+  };
+  // As written: series, optional space, then digit tokens joined while they
+  // still fit 9 digits («EBE 000299 22» → 000299, 00029922; a following
+  // «5000» would overflow and is not glued).
+  for (const m of text.matchAll(/(?<![A-Z])([A-Z]{3})\s?(\d+(?:\s+\d+)*)(?!\d)/g)) {
+    let digits = "";
+    for (const tok of m[2]!.split(/\s+/)) {
+      if (digits && digits.length + tok.length > 9) break;
+      digits += tok;
+      add(m[1]!, digits);
+    }
+  }
+  // Chunk split inside the series («EB D0003528»): all spaces removed, only
+  // when the digit run is not longer than a full number.
+  const compact = text.replace(/\s+/g, "");
+  for (const m of compact.matchAll(/([A-Z]{3})(\d+)/g)) if (m[2]!.length <= 9) add(m[1]!, m[2]!);
+
+  const groups: string[] = [];
+  const kw = GROUP_KEYWORD_RE.exec(text);
+  if (kw) {
+    let seg = text.slice(kw.index + kw[0].length);
+    const stop = seg.search(/(?<![A-Z])DIN(?![A-Z])|~|(?<![A-Z])(?:SUMA|TVA|LEI|MDL)(?![A-Z])/);
+    if (stop >= 0) seg = seg.slice(0, stop);
+    // Groups must be the whole segment's digits: a letter-glued series is a seriesRef, not a group.
+    if (!/[A-Z]{3}\s?\d/.test(seg)) {
+      for (const m of seg.matchAll(/(?<!\d)\d{3,5}(?!\d)/g)) if (!groups.includes(m[0])) groups.push(m[0]);
+    }
+  }
+  return { seriesRefs, groups, dates };
+}
+
+const digitsOf = (inv: Pick<SmInvoice, "number">): string => inv.number.replace(/\s+/g, "");
+const seriesOf = (inv: Pick<SmInvoice, "seria">): string => fold(inv.seria).replace(/[^A-Z0-9]/g, "");
+
+export interface SeriesHit {
+  ref: SeriesRef;
+  /** Invoices (of this supplier) the reference fits. */
+  invoices: SmInvoice[];
+  /** Fewer digits than the invoice number. */
+  truncated: boolean;
+}
+
+/**
+ * Per cited series, the longest reference that fits at least one invoice
+ * (full number or prefix). `invoices` should be all the supplier's invoices so
+ * that uniqueness is judged against everything, not only open ones.
+ */
+export function matchSeriesRefs(refs: InvoiceRefs, invoices: readonly SmInvoice[]): SeriesHit[] {
+  const out: SeriesHit[] = [];
+  const bySeries = new Map<string, SeriesRef[]>();
+  for (const r of refs.seriesRefs) bySeries.set(r.series, [...(bySeries.get(r.series) ?? []), r]);
+  for (const [series, list] of bySeries) {
+    const own = invoices.filter((inv) => seriesOf(inv) === series && digitsOf(inv).length > 0);
+    if (own.length === 0) continue;
+    const sorted = [...list].sort((a, b) => b.digits.length - a.digits.length);
+    for (const ref of sorted) {
+      const hits = own.filter((inv) => digitsOf(inv).startsWith(ref.digits));
+      if (hits.length === 0) continue;
+      const truncated = hits.some((inv) => digitsOf(inv).length > ref.digits.length);
+      out.push({ ref, invoices: hits, truncated });
+      break;
+    }
+  }
+  return out;
+}
+
+/** Invoices whose number ends with the group (more digits than the group). */
+export function matchGroup(group: string, invoices: readonly SmInvoice[]): SmInvoice[] {
+  return invoices.filter((inv) => {
+    const d = digitsOf(inv);
+    return d.length > group.length && d.endsWith(group);
+  });
+}
+
+/** Chisinau calendar day of an issue date (stored at UTC or local midnight). */
+function issueDay(d: Date): { day: number; month: number; year: number } {
+  const t = new Date(d.getTime() + 3 * 3_600_000);
+  return { day: t.getUTCDate(), month: t.getUTCMonth() + 1, year: t.getUTCFullYear() };
+}
+
+/** «din» date vs the cited invoices: match if any equals, contradict if none does. */
+export function dinDateRelation(
+  dates: readonly PurposeDate[],
+  invoices: ReadonlyArray<Pick<SmInvoice, "issueDate">>,
+): "match" | "contradict" | null {
+  const days = invoices.filter((i) => i.issueDate).map((i) => issueDay(i.issueDate!));
+  if (dates.length === 0 || days.length === 0) return null;
+  const hit = dates.some((d) =>
+    days.some((x) => x.day === d.day && x.month === d.month && (d.year === null || d.year === x.year)),
+  );
+  return hit ? "match" : "contradict";
+}
+
+const DATE_BONUS = 3;
+const DATE_PENALTY = 10;
+
+function dateNote(rel: "match" | "contradict" | null): string {
+  if (rel === "match") return "; дата «din» совпадает с датой фактуры";
+  if (rel === "contradict") return "; дата «din» не совпадает с датой фактуры";
+  return "";
+}
+
 function inWindow(inv: SmInvoice, pay: SmPayment, afterDays: number): boolean {
   if (!inv.issueDate) return true;
   const t = inv.issueDate.getTime();
@@ -299,28 +455,129 @@ export function suggestSupplierMatches(input: {
     out.push({ paymentId: p.id, invoiceId: inv.id, amount: mdl(amount), ...s });
   };
 
-  // 1. Cited numbers.
+  // 1. Cited numbers: full (old rule) or truncated series + number
+  //    («EBD 0003528» → EBD000352804) that fits exactly one invoice of the supplier.
+  const positive = invoices.filter((inv) => cents(inv.total) > 0);
   for (const p of payments) {
     if ((payLeft.get(p.id) ?? 0) <= 0) continue;
     const refs = extractCitedRefs(p.purpose);
     if (refs.compact.length === 0) continue;
-    const cited = invoices.filter(
-      (inv) => open(inv, p) && inWindow(inv, p, CITED_AFTER_DAYS) && isInvoiceCited(inv, refs),
-    );
-    if (cited.length === 0) continue;
-    const sumOpen = cited.reduce((s, inv) => s + invLeft.get(inv.id)!, 0);
+    const mangled = extractInvoiceRefs(p.purpose);
+    const usable = (inv: SmInvoice) => open(inv, p) && inWindow(inv, p, CITED_AFTER_DAYS);
+    const cited = invoices.filter((inv) => usable(inv) && isInvoiceCited(inv, refs));
+    /** Invoice id → truncated reference that points at it uniquely. */
+    const viaPrefix = new Map<string, SeriesHit>();
+    const ambiguous: SeriesHit[] = [];
+    for (const hit of matchSeriesRefs(mangled, positive)) {
+      if (hit.invoices.length > 1) {
+        ambiguous.push(hit);
+        continue;
+      }
+      const inv = hit.invoices[0]!;
+      if (!hit.truncated || cited.includes(inv) || !usable(inv)) continue;
+      viaPrefix.set(inv.id, hit);
+    }
+    const set = invoices.filter((inv) => cited.includes(inv) || viaPrefix.has(inv.id));
+
+    if (set.length === 0) {
+      // Truncated number shared by several invoices: pick one only if the
+      // amount (or the «din» date) leaves exactly one; never auto-confirm.
+      const want = payLeft.get(p.id)!;
+      for (const hit of ambiguous) {
+        const cands = hit.invoices.filter(usable);
+        let pick = cands.filter((inv) => invLeft.get(inv.id) === want);
+        const byAmount = pick.length === 1;
+        if (!byAmount) pick = cands.filter((inv) => dinDateRelation(mangled.dates, [inv]) === "match");
+        if (pick.length !== 1) continue;
+        const inv = pick[0]!;
+        const amount = Math.min(payLeft.get(p.id)!, invLeft.get(inv.id)!);
+        push(p, inv, amount, {
+          confidence: 70,
+          signal: "cited",
+          reason: `Номер ${hit.ref.series}${hit.ref.digits}… (обрезан) подходит к ${hit.invoices.length} фактурам; выбрана ${invoiceDocument(inv)} по ${byAmount ? "сумме" : "дате «din»"}`,
+          autoConfirm: false,
+        });
+        break;
+      }
+      continue;
+    }
+
+    const sumOpen = set.reduce((s, inv) => s + invLeft.get(inv.id)!, 0);
     const exact = sumOpen === payLeft.get(p.id);
-    for (const inv of cited) {
+    // «din» date only weighs on truncated references (full numbers keep the old rule).
+    const rel = viaPrefix.size > 0 ? dinDateRelation(mangled.dates, set) : null;
+    // Auto-confirm a truncated number only with ≥ 7 digits and no contradicting date.
+    const strong = [...viaPrefix.values()].every((h) => h.ref.digits.length >= 7) && rel !== "contradict";
+    for (const inv of set) {
       const left = payLeft.get(p.id)!;
       if (left <= 0) break;
       const need = invLeft.get(inv.id)!;
       const amount = Math.min(left, need);
-      const confidence = exact ? (cited.length === 1 ? 100 : 95) : amount === need ? 80 : 70;
+      const hit = viaPrefix.get(inv.id);
+      let confidence = exact ? (set.length === 1 && !hit ? 100 : 95) : amount === need ? 80 : 70;
+      if (rel === "match") confidence = Math.min(100, confidence + DATE_BONUS);
+      if (rel === "contradict") confidence -= DATE_PENALTY;
+      const what = hit
+        ? `Номер ${hit.ref.series}${hit.ref.digits}… (обрезан) указан в назначении → ${invoiceDocument(inv)}`
+        : `Номер ${invoiceDocument(inv)} указан в назначении платежа`;
       push(p, inv, amount, {
         confidence,
         signal: "cited",
-        reason: `Номер ${invoiceDocument(inv)} указан в назначении платежа${exact ? "; сумма совпадает" : ""}`,
-        autoConfirm: exact,
+        reason: `${what}${exact ? (set.length > 1 ? "; сумма фактур совпадает с платежом" : "; сумма совпадает") : ""}${dateNote(rel)}`,
+        autoConfirm: exact && strong && confidence >= 95,
+      });
+    }
+  }
+
+  // 1b. Number endings («Nr.0294 3651» → EBO000390294 + EBO000883651): the
+  //     cited invoices must add up to the payment. Never auto-confirmed.
+  for (const p of payments) {
+    if (!untouched(p)) continue;
+    const mangled = extractInvoiceRefs(p.purpose);
+    if (mangled.groups.length === 0) continue;
+    const want = payLeft.get(p.id)!;
+    const usable = (inv: SmInvoice) => open(inv, p) && inWindow(inv, p, CITED_AFTER_DAYS);
+    const all = mangled.groups.map((g) => matchGroup(g, positive));
+    if (all.some((h) => h.length === 0)) continue;
+    const unique = all.every((h) => h.length === 1) && new Set(all.map((h) => h[0]!.id)).size === all.length;
+    let set: SmInvoice[] | null = null;
+    if (unique) {
+      const list = all.map((h) => h[0]!);
+      if (list.every(usable) && list.reduce((s, inv) => s + invLeft.get(inv.id)!, 0) === want) set = list;
+    } else {
+      // Several invoices per ending: first combination (oldest first) that adds up.
+      const opts = all.map((h) => h.filter(usable));
+      if (opts.every((o) => o.length > 0) && opts.reduce((n, o) => n * o.length, 1) <= 512) {
+        const pick: SmInvoice[] = [];
+        const dfs = (k: number, sum: number): boolean => {
+          if (k === opts.length) return sum === want;
+          for (const inv of opts[k]!) {
+            if (pick.includes(inv)) continue;
+            pick.push(inv);
+            if (dfs(k + 1, sum + invLeft.get(inv.id)!)) return true;
+            pick.pop();
+          }
+          return false;
+        };
+        if (dfs(0, 0)) set = [...pick];
+      }
+    }
+    if (!set) continue;
+    const rel = dinDateRelation(mangled.dates, set);
+    let confidence = unique ? 85 : 70;
+    if (rel === "match") confidence += DATE_BONUS;
+    if (rel === "contradict") confidence -= DATE_PENALTY;
+    const docs = set.map((inv) => invoiceDocument(inv));
+    const base =
+      set.length > 1
+        ? `Платёж = ${docs.join(" + ")} (последние цифры в назначении)`
+        : `Последние цифры ${mangled.groups[0]} в назначении → ${docs[0]}; сумма совпадает`;
+    for (const inv of set) {
+      push(p, inv, invLeft.get(inv.id)!, {
+        confidence,
+        signal: "cited",
+        reason: `${base}${unique ? "" : "; окончание подходит к нескольким фактурам — подобрано по сумме"}${dateNote(rel)}`,
+        autoConfirm: false,
       });
     }
   }

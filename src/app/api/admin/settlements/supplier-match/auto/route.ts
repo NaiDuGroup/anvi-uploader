@@ -9,8 +9,11 @@ export const maxDuration = 60;
 /**
  * Supplier auto-match. `{ idno }` = one supplier; without it all suppliers in
  * IDNO order from `cursor`, stopping after ~40 s. Repeat with `nextCursor`
- * while `remaining > 0`. Creates `suggested` links; auto-confirms only cited
- * number + exact amount or a unique exact amount in the window.
+ * while `remaining > 0`. Replaces every `suggested` link of the processed
+ * suppliers with fresh ones (so a re-run upgrades old weak suggestions);
+ * confirmed / rejected links stay. Auto-confirms only a cited number (full,
+ * or bank-truncated with ≥ 7 digits and a unique prefix) + exact amount, or a
+ * unique exact amount in the window.
  */
 export async function POST(request: NextRequest) {
   const g = await requireSuperAdmin();
