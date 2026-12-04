@@ -363,6 +363,8 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   /** Pre-start purchase invoice keys per supplier (links of payments ≥ S protect them). */
   const prePurchaseKeys = new Set<string>();
   const keyOf = (p: SettlementPurchase) => p.id ?? p.document;
+  const linkCents = (links: PaymentLinks | undefined) =>
+    links && links.length > 0 ? links.map((l) => ({ key: l.invoiceId, amount: cents(l.amount) })) : null;
   const protectLinks = (acc: Acc, links: PaymentLinks | undefined) => {
     for (const l of links ?? []) if (prePurchaseKeys.has(l.invoiceId)) protect(acc, l.invoiceId, cents(l.amount));
   };
@@ -392,7 +394,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     if (amount === 0) continue;
     const acc = get(d.counterpartyIdno, d.counterpartyName);
     if (!live(d.counterpartyIdno, d.bookingDate)) {
-      acc.pre.push({ side: "purchase", date: d.bookingDate, amount });
+      acc.pre.push({ side: "purchase", date: d.bookingDate, amount, links: linkCents(d.links) });
       continue;
     }
     protectLinks(acc, d.links);
@@ -406,7 +408,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     if (amount <= 0) continue;
     const acc = get(c.idno, null);
     if (!live(c.idno, c.date)) {
-      acc.pre.push({ side: "purchase", date: c.date, amount });
+      acc.pre.push({ side: "purchase", date: c.date, amount, links: linkCents(c.links) });
       continue;
     }
     protectLinks(acc, c.links);
@@ -440,7 +442,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     // ledger's receipt_out does — skipping it would leave a phantom balance.
     const acc = get(r.supplierIdno, null);
     if (!live(r.supplierIdno, r.date)) {
-      acc.pre.push({ side: "purchase", date: r.date, amount });
+      acc.pre.push({ side: "purchase", date: r.date, amount, links: [{ key: r.key, amount }] });
       continue;
     }
     // Dated by its own date; on an invoice before the start it pays that invoice.
@@ -469,7 +471,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     const acc = get(p.supplierIdno, p.supplierName);
     const paidOn = p.cash.date ?? p.issueDate;
     if (!live(p.supplierIdno, paidOn)) {
-      acc.pre.push({ side: "purchase", date: paidOn, amount });
+      acc.pre.push({ side: "purchase", date: paidOn, amount, links: [{ key: keyOf(p), amount }] });
       continue;
     }
     if (prePurchaseKeys.has(keyOf(p))) protect(acc, keyOf(p), amount);

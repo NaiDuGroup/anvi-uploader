@@ -230,6 +230,47 @@ describe("opening at the start: history minus written-off old invoices", () => {
     expect(row.state).toBe("settled");
   });
 
+  it("VALRIDI: confirmed links apply before FIFO — the 2023 hole is written off, not pushed onto the window", () => {
+    const old2023 = [2000, 2500, 1545, 3000, 2000].map((total, n) => ({
+      id: `V23-${n}`,
+      total,
+      date: `2023-0${n + 3}-10`,
+      doc: `V23-${n}`,
+    }));
+    const paid = [
+      { id: "V24-1", total: 1800, date: "2024-06-01", doc: "V24-1" },
+      { id: "V25-1", total: 2600, date: "2025-04-01", doc: "V25-1" },
+      { id: "V25-W1", total: 3100, date: "2025-10-15", doc: "V25-W1" },
+      { id: "V25-W2", total: 2200, date: "2025-11-20", doc: "V25-W2" },
+      { id: "V25-W3", total: 1500, date: "2025-12-18", doc: "V25-W3" },
+    ];
+    const debits = [
+      { id: "t1", amount: 1800, date: "2024-06-05", links: ["V24-1"] },
+      { id: "t2", amount: 2600, date: "2025-04-03", links: ["V25-1"] },
+      { id: "t3", amount: 3100, date: "2025-10-20", links: ["V25-W1"] },
+      { id: "t4", amount: 2200, date: "2025-11-25", links: ["V25-W2"] },
+      // December invoice paid in January, linked.
+      { id: "t5", amount: 1500, date: "2026-01-08", links: ["V25-W3"] },
+    ];
+    const purchases = [...old2023, ...paid, { id: "V26-12", total: 4725, date: "2026-12-03", doc: "V26-12" }];
+    const row = run({ cutover: S2026, purchases, debits, now: "2026-12-04" }).byIdno(SUPPLIER)!;
+    expect(row.openingBalance).toBe(-1500); // only the December invoice, paid in January
+    expect(row.paidToThem).toBe(1500);
+    expect(row.balance).toBe(-4725);
+    expect(row.state).toBe("we_owe");
+    expect(row.debtSince!.slice(0, 10)).toBe("2026-12-03");
+
+    // Without the links, pure FIFO would push the 11 045 hole onto the window invoices.
+    const unlinked = run({
+      cutover: S2026,
+      purchases,
+      debits: debits.map(({ links, ...d }) => (void links, d)),
+      now: "2026-12-04",
+    }).byIdno(SUPPLIER)!;
+    // (window 6 800 carried, January 1 500 paid: −6 800 + 1 500 − 4 725).
+    expect(unlinked.balance).toBe(-10025);
+  });
+
   it("an old unpaid invoice is written off (no row at all)", () => {
     const { byIdno } = run({
       cutover: S2026,
@@ -453,6 +494,19 @@ describe("ledger split agrees with the list", () => {
     expect(opening.sales.linkedOld).toBe(50000);
     expect(opening.sales.unpaidWindow).toBe(100000);
     expect(opening.opening).toBe(150000);
+  });
+});
+
+describe("ledger split applies confirmed links before FIFO (same as the list)", () => {
+  it("an old unlinked hole is written off; the linked window invoice is paid", () => {
+    const entries = [
+      { date: day("2023-05-01").toISOString(), amount: -1000, side: "purchase" as const, invoiceKey: "OLD" },
+      { date: day("2025-11-01").toISOString(), amount: -700, side: "purchase" as const, invoiceKey: "NOV" },
+      { date: day("2025-11-05").toISOString(), amount: 700, side: "purchase" as const, links: [{ key: "NOV", amount: 700 }] },
+    ];
+    const { opening } = splitLedgerEntries(S2026, SUPPLIER, entries);
+    expect(opening.purchases.writtenOff).toBe(-100000);
+    expect(opening.opening).toBe(0);
   });
 });
 
