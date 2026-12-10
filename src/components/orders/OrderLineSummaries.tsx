@@ -11,7 +11,8 @@
 
 import { psProduct } from "@/lib/storefront/printShop/config";
 import { parseShopLang } from "@/lib/storefront/i18n";
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
+import { StockItemPhotoButton } from "./StockPhotoLightbox";
 import { PRODUCT_TYPE_ICONS, type LineTypeKey } from "@/lib/productTypeIcons";
 import {
   AlignJustify,
@@ -144,6 +145,113 @@ export function AdminNotebookPaperKindBadge({
   );
 }
 
+type StockPlateKind = "mug" | "notebook" | "pen";
+
+const STOCK_PLATE_STYLES: Record<
+  StockPlateKind,
+  { plate: string; img: string; empty: string; icon: string; Icon: typeof MugIcon }
+> = {
+  mug: {
+    plate: "border-amber-100 bg-amber-50/60",
+    img: "border-amber-100/80 object-cover",
+    empty: "border-amber-200",
+    icon: "text-amber-600/80",
+    Icon: MugIcon,
+  },
+  notebook: {
+    plate: "border-emerald-100 bg-emerald-50/60",
+    img: "border-emerald-100/80 object-cover",
+    empty: "border-emerald-200",
+    icon: "text-emerald-600/80",
+    Icon: NotebookIcon,
+  },
+  pen: {
+    plate: "border-pink-100 bg-pink-50/60",
+    // `contain`: a pen is long and thin, so a square crop leaves a sliver.
+    img: "border-pink-100/80 bg-white object-contain p-0.5",
+    empty: "border-pink-200",
+    icon: "text-pink-500/80",
+    Icon: PenIcon,
+  },
+};
+
+/**
+ * Tinted plate of a stock item on an order line: photo (click = big view with
+ * the item's gallery), name, SKU. Used by the orders list, the customer
+ * cabinet, the workshop board card and its «Весь заказ» panel.
+ */
+export function StockItemPlate({
+  kind,
+  name,
+  sku,
+  imageUrl,
+  paperKind,
+  trailing,
+  className,
+}: {
+  kind: StockPlateKind;
+  name: string;
+  /** Shown SKU; null = hidden (customer views, «Other», gift-set grouping SKU). */
+  sku: string | null;
+  /** Browser URL (already resolved from the storage key). */
+  imageUrl: string | null;
+  /** Notebook paper layout: badge on the photo and under the name. */
+  paperKind?: unknown;
+  /** Extra chips after the SKU (e.g. the board's ×N pieces badge). */
+  trailing?: ReactNode;
+  className?: string;
+}) {
+  const t = useLanguageStore((s) => s.t);
+  const st = STOCK_PLATE_STYLES[kind];
+  const Icon = st.Icon;
+  const hasPaperKind = kind === "notebook" && paperKind != null;
+
+  const thumb = imageUrl ? (
+    <StockItemPhotoButton imageUrl={imageUrl} name={name} sku={sku} gallerySku={sku}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- R2 / public URL from snapshot */}
+      <img src={imageUrl} alt="" className={cn("h-11 w-11 rounded-md border", st.img)} />
+    </StockItemPhotoButton>
+  ) : (
+    <div className={cn("flex h-11 w-11 items-center justify-center rounded-md border border-dashed bg-white", st.empty)}>
+      <Icon className={cn("h-5 w-5", st.icon)} aria-hidden />
+    </div>
+  );
+
+  return (
+    <div
+      className={cn("flex min-w-0 items-center gap-2 rounded-lg border px-2 py-1.5", st.plate, className)}
+      data-testid={`stock-item-plate-${kind}`}
+    >
+      <div className="relative shrink-0">
+        {thumb}
+        {hasPaperKind ? (
+          <AdminNotebookPaperKindBadge
+            kind={paperKind}
+            t={t}
+            size="xs"
+            iconOnly
+            className="pointer-events-none absolute -bottom-1 -right-1 shadow-sm ring-2 ring-white"
+          />
+        ) : null}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium leading-snug text-gray-900 line-clamp-2">{name}</p>
+        {hasPaperKind || sku || trailing ? (
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5">
+            {hasPaperKind ? <AdminNotebookPaperKindBadge kind={paperKind} t={t} size="xs" /> : null}
+            {sku ? (
+              <span className="min-w-0 truncate font-mono text-[10px] text-gray-500" title={sku}>
+                {sku}
+              </span>
+            ) : null}
+            {trailing}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export const AdminNotebookProductSnapshotRow = memo(function AdminNotebookProductSnapshotRow({
   snapshotRaw,
   hideSku = false,
@@ -155,61 +263,19 @@ export const AdminNotebookProductSnapshotRow = memo(function AdminNotebookProduc
   className?: string;
 }) {
   const locale = useLanguageStore((s) => s.locale);
-  const t = useLanguageStore((s) => s.t);
   const snap = parseNotebookProductSnapshot(snapshotRaw);
   if (!snap) return null;
 
-  const name = notebookProductDisplayNameFromSnapshot(snap, locale);
-  const imgUrl = publicAssetUrlFromStorageKey(snap.imageUrl);
   const showSku = !hideSku && Boolean(snap.sku && snap.sku !== "OTHER" && !isGiftSetSku(snap.sku));
-
   return (
-    <div
-      className={cn(
-        "flex items-center gap-2 rounded-lg border border-emerald-100 bg-emerald-50/60 px-2 py-1.5",
-        className,
-      )}
-    >
-      <div className="relative shrink-0">
-        {imgUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element -- R2 / public URL from snapshot
-          <img
-            src={imgUrl}
-            alt=""
-            className="h-11 w-11 rounded-md border border-emerald-100/80 object-cover"
-          />
-        ) : (
-          <div className="flex h-11 w-11 items-center justify-center rounded-md border border-dashed border-emerald-200 bg-white">
-            <NotebookIcon className="h-5 w-5 text-emerald-600/80" aria-hidden />
-          </div>
-        )}
-        <AdminNotebookPaperKindBadge
-          kind={snap.paperKind}
-          t={t}
-          size="xs"
-          iconOnly
-          className="pointer-events-none absolute -bottom-1 -right-1 shadow-sm ring-2 ring-white"
-        />
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5">
-          <p className="min-w-0 flex-1 text-sm font-medium leading-snug text-gray-900 line-clamp-2">
-            {name}
-          </p>
-        </div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-          <AdminNotebookPaperKindBadge kind={snap.paperKind} t={t} size="xs" />
-          {showSku ? (
-            <span
-              className="truncate font-mono text-[10px] text-gray-500"
-              title={snap.sku}
-            >
-              {snap.sku}
-            </span>
-          ) : null}
-        </div>
-      </div>
-    </div>
+    <StockItemPlate
+      kind="notebook"
+      name={notebookProductDisplayNameFromSnapshot(snap, locale)}
+      sku={showSku ? (snap.sku ?? null) : null}
+      imageUrl={publicAssetUrlFromStorageKey(snap.imageUrl)}
+      paperKind={snap.paperKind}
+      className={className}
+    />
   );
 });
 
@@ -227,38 +293,15 @@ export const AdminMugProductSnapshotRow = memo(function AdminMugProductSnapshotR
   const snap = parseMugProductSnapshot(snapshotRaw);
   if (!snap) return null;
 
-  const name = mugProductDisplayNameFromSnapshot(snap, locale);
-  const imgUrl = publicAssetUrlFromStorageKey(snap.imageUrl);
   const showSku = !hideSku && Boolean(snap.sku && snap.sku !== "OTHER");
-
   return (
-    <div
-      className={cn(
-        "flex items-center gap-2 rounded-lg border border-amber-100 bg-amber-50/60 px-2 py-1.5",
-        className,
-      )}
-    >
-      {imgUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element -- R2 / public URL from snapshot
-        <img
-          src={imgUrl}
-          alt=""
-          className="h-11 w-11 shrink-0 rounded-md border border-amber-100/80 object-cover"
-        />
-      ) : (
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-dashed border-amber-200 bg-white">
-          <MugIcon className="h-5 w-5 text-amber-600/80" aria-hidden />
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium leading-snug text-gray-900 line-clamp-2">{name}</p>
-        {showSku ? (
-          <p className="mt-0.5 truncate font-mono text-[10px] text-gray-500" title={snap.sku}>
-            {snap.sku}
-          </p>
-        ) : null}
-      </div>
-    </div>
+    <StockItemPlate
+      kind="mug"
+      name={mugProductDisplayNameFromSnapshot(snap, locale)}
+      sku={showSku ? (snap.sku ?? null) : null}
+      imageUrl={publicAssetUrlFromStorageKey(snap.imageUrl)}
+      className={className}
+    />
   );
 });
 
@@ -276,39 +319,15 @@ export const AdminPenProductSnapshotRow = memo(function AdminPenProductSnapshotR
   const snap = parsePenProductSnapshot(snapshotRaw);
   if (!snap) return null;
 
-  const name = penProductDisplayNameFromSnapshot(snap, locale);
-  const imgUrl = publicAssetUrlFromStorageKey(snap.imageUrl);
   const showSku = !hideSku && Boolean(snap.sku && snap.sku !== "OTHER" && snap.sku !== "—" && !isGiftSetSku(snap.sku));
-
   return (
-    <div
-      className={cn(
-        "flex items-center gap-2 rounded-lg border border-pink-100 bg-pink-50/60 px-2 py-1.5",
-        className,
-      )}
-    >
-      {imgUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element -- R2 / public URL from snapshot
-        <img
-          src={imgUrl}
-          alt=""
-          // `contain`: a pen is long and thin, so a square crop leaves a sliver.
-          className="h-11 w-11 shrink-0 rounded-md border border-pink-100/80 bg-white object-contain p-0.5"
-        />
-      ) : (
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-dashed border-pink-200 bg-white">
-          <PenIcon className="h-5 w-5 text-pink-500/80" aria-hidden />
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium leading-snug text-gray-900 line-clamp-2">{name}</p>
-        {showSku ? (
-          <p className="mt-0.5 truncate font-mono text-[10px] text-gray-500" title={snap.sku}>
-            {snap.sku}
-          </p>
-        ) : null}
-      </div>
-    </div>
+    <StockItemPlate
+      kind="pen"
+      name={penProductDisplayNameFromSnapshot(snap, locale)}
+      sku={showSku ? snap.sku : null}
+      imageUrl={publicAssetUrlFromStorageKey(snap.imageUrl)}
+      className={className}
+    />
   );
 });
 

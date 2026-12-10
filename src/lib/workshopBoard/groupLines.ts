@@ -291,6 +291,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
       data: {
         sku: snap.sku,
         displayName: penProductDisplayNameFromSnapshot(snap, "ru"),
+        imageUrl: snap.imageUrl ?? null,
         bodyColorHex: snap.bodyColorHex,
         clipColorHex: snap.clipColorHex,
         quantity: qty,

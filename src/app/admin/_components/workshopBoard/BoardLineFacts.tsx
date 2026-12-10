@@ -1,6 +1,8 @@
 "use client";
 
-import { BookOpen, Coffee, CreditCard, FileText, Pencil, ScanLine, Scissors, Sticker } from "lucide-react";
+import { CreditCard, FileText, ScanLine, Scissors, Sticker } from "lucide-react";
+import { StockItemPlate } from "@/components/orders/OrderLineSummaries";
+import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
 import { isGiftSetSku } from "@/lib/giftSet/giftSet";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
@@ -168,69 +170,53 @@ export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
       );
     }
     case "mug": {
-      const { displayName, quantity } = line.facts.data;
+      const { displayName, sku, imageUrl, quantity } = line.facts.data;
       return (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
-          <Coffee className="h-3 w-3 shrink-0 text-amber-600" aria-hidden />
-          <span className="font-medium text-gray-800 truncate max-w-[14rem]" title={displayName}>
-            {displayName}
-          </span>
-          <span className="text-gray-300" aria-hidden>·</span>
-          <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 leading-none">
-            {t.admin.orderSkuPiecesBadge(quantity)}
-          </span>
-        </div>
+        <StockItemPlate
+          kind="mug"
+          name={displayName}
+          sku={sku && sku !== "—" && sku !== "OTHER" ? sku : null}
+          imageUrl={publicAssetUrlFromStorageKey(imageUrl)}
+          trailing={
+            <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 leading-none">
+              {t.admin.orderSkuPiecesBadge(quantity)}
+            </span>
+          }
+        />
       );
     }
     case "notebook": {
-      const { displayName, quantity, paperKind } = line.facts.data;
+      const { displayName, sku, imageUrl, quantity, paperKind } = line.facts.data;
       return (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
-          <BookOpen className="h-3 w-3 shrink-0 text-emerald-600" aria-hidden />
-          <span className="font-medium text-gray-800 truncate max-w-[14rem]" title={displayName}>
-            {displayName}
-          </span>
-          {paperKind && (
-            <>
-              <span className="text-gray-300" aria-hidden>·</span>
-              <span className="text-gray-500">
-                {paperKind === "squared"
-                  ? t.admin.notebookPaperKindSquared
-                  : paperKind === "dated"
-                    ? t.admin.notebookPaperKindDated
-                    : paperKind === "ruled"
-                      ? t.admin.notebookPaperKindRuled
-                      : paperKind}
-              </span>
-            </>
-          )}
-          <span className="text-gray-300" aria-hidden>·</span>
-          <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 leading-none">
-            {t.admin.orderSkuPiecesBadge(quantity)}
-          </span>
-        </div>
+        <StockItemPlate
+          kind="notebook"
+          name={displayName}
+          sku={sku && sku !== "—" && sku !== "OTHER" && !isGiftSetSku(sku) ? sku : null}
+          imageUrl={publicAssetUrlFromStorageKey(imageUrl)}
+          paperKind={paperKind ?? undefined}
+          trailing={
+            <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 leading-none">
+              {t.admin.orderSkuPiecesBadge(quantity)}
+            </span>
+          }
+        />
       );
     }
     case "pen": {
-      const { displayName, sku, quantity } = line.facts.data;
+      const { displayName, sku, imageUrl, quantity } = line.facts.data;
       return (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
-          <Pencil className="h-3 w-3 shrink-0 text-pink-600" aria-hidden />
-          <span className="font-medium text-gray-800 truncate max-w-[14rem]" title={displayName}>
-            {displayName}
-          </span>
-          {/* A ready set's pen carries the set's SKU (grouping only): «Ручка из набора · чёрный» says it all. */}
-          {!isGiftSetSku(sku) && (
-            <>
-              <span className="text-gray-300" aria-hidden>·</span>
-              <span className="font-mono text-gray-500">{sku}</span>
-            </>
-          )}
-          <span className="text-gray-300" aria-hidden>·</span>
-          <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-pink-200 bg-pink-50 px-1.5 py-0.5 text-[11px] font-semibold text-pink-800 leading-none">
-            {t.admin.orderSkuPiecesBadge(quantity)}
-          </span>
-        </div>
+        <StockItemPlate
+          kind="pen"
+          name={displayName}
+          // A ready set's pen carries the set's SKU (grouping only): «Ручка из набора · чёрный» says it all.
+          sku={sku && sku !== "—" && sku !== "OTHER" && !isGiftSetSku(sku) ? sku : null}
+          imageUrl={publicAssetUrlFromStorageKey(imageUrl)}
+          trailing={
+            <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-pink-200 bg-pink-50 px-1.5 py-0.5 text-[11px] font-semibold text-pink-800 leading-none">
+              {t.admin.orderSkuPiecesBadge(quantity)}
+            </span>
+          }
+        />
       );
     }
     case "dtf":

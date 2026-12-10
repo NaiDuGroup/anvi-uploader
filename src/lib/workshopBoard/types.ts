@@ -82,6 +82,8 @@ export interface NotebookLineFacts {
 export interface PenLineFacts {
   sku: string;
   displayName: string;
+  /** Storage key of the pen photo frozen in the snapshot (no prices on the board). */
+  imageUrl: string | null;
   bodyColorHex: string | null;
   clipColorHex: string | null;
   quantity: number;

@@ -508,6 +508,30 @@ describe("groupLines", () => {
     expect(group.meta.clipColorHex).toBe("#c0c0c0");
   });
 
+  it("pen line facts carry the snapshot photo key but never its prices", () => {
+    const penFile = file("p9-f", "p9-line", 3, { fileName: "pen.png" });
+    const order = makeOrder({
+      id: "p9",
+      orderNumber: 9,
+      productType: "pen",
+      orderLines: [
+        makeLine({
+          id: "p9-line",
+          productType: "pen",
+          penProductSnapshot: { ...penSnap("ARDENES_BLACK"), imageUrl: "catalog/stock/pen.jpg", purchaseCost: 12 },
+          files: [penFile],
+        }),
+      ],
+      files: [penFile],
+    });
+    const line = groupLines([order]).find((s) => s.productType === "pen")!.groups[0].lines[0];
+    expect(line.facts.kind).toBe("pen");
+    if (line.facts.kind !== "pen") return;
+    expect(line.facts.data.imageUrl).toBe("catalog/stock/pen.jpg");
+    expect(line.facts.data.sku).toBe("ARDENES_BLACK");
+    expect(JSON.stringify(line.facts)).not.toMatch(/sellPrice|dealerPrice|purchaseCost/);
+  });
+
   it("sections are in canonical order: LF → mug → notebook → pen → paper", () => {
     const mkLf = (): RawOrder =>
       makeOrder({
