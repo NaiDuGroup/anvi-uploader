@@ -4,6 +4,7 @@ import {
   activeAnnouncementIds,
   announcementsForRole,
   hintKey,
+  isAnnouncementActive,
   isHintVisible,
   isKnownSeenKey,
   pendingAnnouncementIds,
@@ -105,6 +106,60 @@ describe("announcements registry", () => {
     expect(pendingAnnouncementIds("admin", [], new Date("2026-12-02T00:00:00Z"))).not.toContain("library-2026-11");
     expect(isKnownSeenKey("library-2026-11:save-hint")).toBe(true);
   });
+
+  describe("file-retention-2026-12", () => {
+    const ID = "file-retention-2026-12";
+    const fr = ANNOUNCEMENTS.find((a) => a.id === ID)!;
+
+    it("is for all staff, active 10–25 Dec 2026 (Chisinau time)", () => {
+      expect(fr.roles).toEqual(["admin", "superadmin", "workshop"]);
+      expect(isAnnouncementActive(fr, new Date("2026-12-09T21:59:59Z"))).toBe(false);
+      expect(isAnnouncementActive(fr, new Date("2026-12-09T22:00:00Z"))).toBe(true);
+      expect(isAnnouncementActive(fr, new Date("2026-12-24T21:59:59Z"))).toBe(true);
+      expect(isAnnouncementActive(fr, new Date("2026-12-24T22:00:00Z"))).toBe(false);
+    });
+
+    it("is pending for every staff role until seen, never for clients", () => {
+      const at = new Date("2026-12-10T12:00:00Z");
+      for (const role of ["admin", "superadmin", "workshop"]) {
+        expect(pendingAnnouncementIds(role, [], at)).toEqual([ID]);
+        // The expired library note doesn't come back.
+        expect(pendingAnnouncementIds(role, [], at)).not.toContain("library-2026-11");
+        expect(pendingAnnouncementIds(role, [ID], at)).toEqual([]);
+        // Seen the old one only — the new one is still pending.
+        expect(pendingAnnouncementIds(role, ["library-2026-11"], at)).toEqual([ID]);
+      }
+      expect(pendingAnnouncementIds("client", [], at)).toEqual([]);
+      expect(pendingAnnouncementIds("dealer", [], at)).toEqual([]);
+      expect(pendingAnnouncementIds("admin", [], new Date("2026-12-26T00:00:00Z"))).toEqual([]);
+      expect(isKnownSeenKey(ID)).toBe(true);
+    });
+
+    it("lists newest first, the expired library announcement still in «Что нового»", () => {
+      const at = new Date("2026-12-10T12:00:00Z");
+      expect(announcementsForRole("workshop", at).map((a) => a.id)).toEqual([ID, "library-2026-11"]);
+      expect(announcementsForRole("admin", new Date("2027-03-01T00:00:00Z")).map((a) => a.id)).toEqual([
+        ID,
+        "library-2026-11",
+      ]);
+      // Before it starts only the library one is in the list.
+      expect(announcementsForRole("admin", new Date("2026-12-09T12:00:00Z")).map((a) => a.id)).toEqual([
+        "library-2026-11",
+      ]);
+    });
+
+    it("shows all five steps to every staff role", () => {
+      for (const role of ["admin", "superadmin", "workshop"]) {
+        expect(stepsForRole(fr, role).map((s) => s.key)).toEqual(["orders", "clients", "library", "layouts", "board"]);
+      }
+    });
+
+    it("says 6 months in every language", () => {
+      expect(announcementsRu.items[ID].title).toContain("6 месяцев");
+      expect(announcementsRo.items[ID].title).toContain("6 luni");
+      expect(announcementsEn.items[ID].title).toContain("6 months");
+    });
+  });
 });
 
 describe("announcement texts", () => {
@@ -114,7 +169,10 @@ describe("announcement texts", () => {
         const text = dict.items[a.id];
         expect(text.title).toBeTruthy();
         expect(text.listTitle).toBeTruthy();
-        expect(text.title).toContain(text.listTitle);
+        expect(text.title.length).toBeGreaterThan(text.listTitle.length);
+        expect(text.intro).toBeTruthy();
+        expect(text.note).toBeTruthy();
+        if (a.href) expect(text.action).toBeTruthy();
         for (const step of a.steps) expect(text.steps[step.key]).toBeTruthy();
       }
     }

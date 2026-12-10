@@ -22,5 +22,22 @@ export const announcementsEn: AnnouncementsDictionary = {
       note: "Order files are deleted after 6 months; files in the library are kept for good.",
       action: "Open library",
     },
+    "file-retention-2026-12": {
+      title: "New: order files are kept for 6 months",
+      listTitle: "Files are kept for 6 months",
+      intro: "Order files used to be deleted after 7 days. Now they are kept for 6 months (180 days).",
+      steps: {
+        orders:
+          "Client files in orders (admin, cabinet, anvi.md website) are kept for 6 months after upload. You can open an order up to half a year old and download its files.",
+        clients: "Clients see this too: the order form and the privacy policy now say «6 months».",
+        library:
+          "Need it longer — press «To library»: designs there are kept for good. Photos in the Design studio are now kept for good too.",
+        layouts:
+          "Print layouts (sheet PDFs) are still deleted after 30 days — the «Download layout» button builds them again.",
+        board: "The workshop board pauses updates if nobody touches the mouse for 20 minutes — move the mouse and it updates right away.",
+      },
+      note: "Files deleted before 10 December can't be restored.",
+      action: "Open library",
+    },
   },
 };

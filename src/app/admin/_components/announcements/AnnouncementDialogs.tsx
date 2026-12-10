@@ -1,7 +1,19 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { BookMarked, BookmarkCheck, BookmarkPlus, Repeat2, Sparkles, type LucideIcon } from "lucide-react";
+import {
+  BookMarked,
+  BookmarkCheck,
+  BookmarkPlus,
+  CircleAlert,
+  FileClock,
+  FileDown,
+  MousePointer2,
+  Repeat2,
+  ShieldCheck,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
 import {
   announcementsForRole,
   findAnnouncement,
@@ -19,6 +31,10 @@ const ICONS: Record<AnnouncementIcon, LucideIcon> = {
   bookmarkPlus: BookmarkPlus,
   bookMarked: BookMarked,
   repeat: Repeat2,
+  fileClock: FileClock,
+  shieldCheck: ShieldCheck,
+  fileDown: FileDown,
+  mousePointer: MousePointer2,
 };
 
 function useAnnouncementText(id: string): AnnouncementText | undefined {
@@ -47,10 +63,17 @@ function AnnouncementBody({ a, role, text }: { a: Announcement; role: string; te
           );
         })}
       </ol>
-      <p className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs leading-snug text-emerald-800 ring-1 ring-emerald-100">
-        <BookmarkCheck className="mt-px h-4 w-4 shrink-0" aria-hidden />
-        <span>{text.note}</span>
-      </p>
+      {a.noteTone === "warning" ? (
+        <p className="flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-900 ring-1 ring-amber-200">
+          <CircleAlert className="mt-px h-4 w-4 shrink-0" aria-hidden />
+          <span>{text.note}</span>
+        </p>
+      ) : (
+        <p className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs leading-snug text-emerald-800 ring-1 ring-emerald-100">
+          <BookmarkCheck className="mt-px h-4 w-4 shrink-0" aria-hidden />
+          <span>{text.note}</span>
+        </p>
+      )}
     </div>
   );
 }

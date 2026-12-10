@@ -16,7 +16,14 @@ export const STAFF_ROLES = ["admin", "superadmin", "workshop"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
 /** Icon names the client maps to lucide icons (same icons as the real buttons). */
-export type AnnouncementIcon = "bookmarkPlus" | "bookMarked" | "repeat";
+export type AnnouncementIcon =
+  | "bookmarkPlus"
+  | "bookMarked"
+  | "repeat"
+  | "fileClock"
+  | "shieldCheck"
+  | "fileDown"
+  | "mousePointer";
 
 export type AnnouncementStep = {
   /** Key into the dictionary's `items[id].steps`. */
@@ -38,6 +45,8 @@ export type Announcement = {
   href?: string;
   /** Contextual hint names; each is «seen» under `<id>:<hint>`. */
   hints?: readonly string[];
+  /** Look of the note under the steps: green tip (default) or amber warning. */
+  noteTone?: "tip" | "warning";
 };
 
 export const ANNOUNCEMENTS = [
@@ -54,6 +63,24 @@ export const ANNOUNCEMENTS = [
       { key: "repeat", icon: "repeat", roles: ["admin", "superadmin"] },
     ],
     hints: ["save-hint", "pick-hint"],
+  },
+  {
+    // Order files kept 6 months instead of 7 days (+ board pauses polling when idle).
+    // Two weeks so staff who log in rarely still get the popup.
+    id: "file-retention-2026-12",
+    startsAt: "2026-12-10T00:00:00+02:00",
+    until: "2026-12-25T00:00:00+02:00",
+    roles: STAFF_ROLES,
+    href: "/admin/library",
+    steps: [
+      { key: "orders", icon: "fileClock" },
+      { key: "clients", icon: "shieldCheck" },
+      { key: "library", icon: "bookmarkPlus" },
+      // Layout PDFs are made by staff who print (not shown to clients).
+      { key: "layouts", icon: "fileDown", roles: ["admin", "superadmin", "workshop"] },
+      { key: "board", icon: "mousePointer" },
+    ],
+    noteTone: "warning",
   },
 ] as const satisfies readonly Announcement[];
 
