@@ -24,10 +24,14 @@ export function deliveredAutoMarksPaid(order: {
   return order.source !== "shop";
 }
 
-/** Days a finished storefront order keeps its files, counted from the order's creation. */
-export const SHOP_ORDER_FILE_MIN_RETENTION_DAYS = 14;
-/** An unpaid storefront order is abandoned after this many days: its files may go. */
-export const SHOP_ORDER_ABANDONED_DAYS = 30;
+/**
+ * Days a finished storefront order keeps its files, counted from the order's
+ * creation (= upload): 6 months, like studio order files (`ORDER_FILE_LIFECYCLE_DAYS`).
+ * Was 14 until 2026-12.
+ */
+export const SHOP_ORDER_FILE_MIN_RETENTION_DAYS = 180;
+/** An unpaid storefront order is abandoned after this many days: its files may go. 6 months too (was 30). */
+export const SHOP_ORDER_ABANDONED_DAYS = 180;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -54,7 +58,7 @@ export interface ShopOrderRetentionInput {
  *
  * Account orders (`shopCustomerId` set) keep their files after delivery —
  * «Fișierele mele» / «Repetă comanda»; the customer deletes them there. Only
- * an account order never paid is released, after the same 30 days.
+ * an account order never paid is released, after the same 180 days.
  */
 export function shopOrderFilesReleasable(order: ShopOrderRetentionInput, now: Date = new Date()): boolean {
   if (order.source !== "shop") return false;

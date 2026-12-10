@@ -71,8 +71,8 @@ Nu vindem datele dvs. și nu le transmitem în scop de publicitate. Putem transm
 
 | Date | Termen |
 |---|---|
-| Fișierele comenzilor **neachitate** | se șterg automat după **30 de zile** |
-| Fișierele comenzilor fără cont (comandă fără e-mail) | se șterg automat la **14 zile** după livrare sau anulare |
+| Fișierele comenzilor **neachitate** | se șterg automat după **6 luni** |
+| Fișierele comenzilor fără cont (comandă fără e-mail) | se șterg automat la **6 luni** de la plasarea comenzii, după ce comanda a fost livrată sau anulată |
 | Fișierele comenzilor achitate | în contul dvs., pentru comenzi repetate, până le ștergeți sau până închideți contul [DE CONFIRMAT: termen maxim, de ex. 3 ani de la ultima comandă] |
 | Contul de client | până cereți ștergerea lui [DE CONFIRMAT: sau ștergere după X ani de inactivitate] |
 | Comenzile și documentele contabile (facturi, plăți) | termenul cerut de legislația contabilă și fiscală [DE CONFIRMAT: de ex. 5 ani conform Legii contabilității nr. 287/2017] |
@@ -216,8 +216,8 @@ E-mail: [ПОДТВЕРДИТЬ: e-mail по вопросам данных, на
 
 | Данные | Срок |
 |---|---|
-| Файлы **неоплаченных** заказов | автоматически удаляются через **30 дней** |
-| Файлы заказов без кабинета (заказ без e-mail) | удаляются автоматически через **14 дней** после доставки или отмены |
+| Файлы **неоплаченных** заказов | автоматически удаляются через **6 месяцев** |
+| Файлы заказов без кабинета (заказ без e-mail) | удаляются автоматически через **6 месяцев** после оформления заказа, когда заказ доставлен или отменён |
 | Файлы оплаченных заказов | хранятся в вашем кабинете для повторных заказов, пока вы их не удалите или не закроете кабинет [ПОДТВЕРДИТЬ: максимальный срок, например 3 года после последнего заказа] |
 | Личный кабинет | пока вы не попросите его удалить [ПОДТВЕРДИТЬ: или удаление через X лет неактивности] |
 | Заказы и бухгалтерские документы (счета, платежи) | срок по бухгалтерскому и налоговому законодательству [ПОДТВЕРДИТЬ: например 5 лет по Закону о бухгалтерском учёте № 287/2017] |
@@ -355,8 +355,8 @@ We do not sell your data or share it for advertising. We may share data with the
 
 | Data | Period |
 |---|---|
-| Files of **unpaid** orders | deleted automatically after **30 days** |
-| Files of orders without an account (no email given) | deleted automatically **14 days** after delivery or cancellation |
+| Files of **unpaid** orders | deleted automatically after **6 months** |
+| Files of orders without an account (no email given) | deleted automatically **6 months** after the order was placed, once it has been delivered or cancelled |
 | Files of paid orders | in your account, for repeat orders, until you delete them or close your account [TO CONFIRM: maximum period, e.g. 3 years from the last order] |
 | Customer account | until you ask us to delete it [TO CONFIRM: or deletion after X years of inactivity] |
 | Orders and accounting documents (invoices, payments) | the period required by accounting and tax law [TO CONFIRM: e.g. 5 years under Accounting Law no. 287/2017] |
