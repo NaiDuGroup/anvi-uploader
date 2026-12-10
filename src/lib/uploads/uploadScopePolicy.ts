@@ -19,7 +19,7 @@ import { CORPORATE_FILE_MAX_BYTES, checkCorporateFile } from "@/lib/corporate/fi
  *                       «Pentru companii» logo / brief types (`corporate/fileTypes.ts`).
  * - `designRender`    → main bucket, `designs/...` (staff only): Design Studio
  *                       print renders + previews (`Design.renderKey/thumbKey`).
- *                       Outside the 7-day `uploads/` lifecycle rule, so a saved
+ *                       Outside the 180-day `uploads/` lifecycle rule, so a saved
  *                       design keeps its render. Older designs keep their
  *                       `uploads/...` keys (read as before; those may be gone).
  */
@@ -152,7 +152,7 @@ export function decideUploadRequest(input: UploadRequestInput, caller: UploadCal
 
   // Only an omitted scope means an order file. An unrecognised one is a
   // caller bug: falling back to `order` would put long-lived catalog images
-  // under the `uploads/` prefix, which the R2 lifecycle rule deletes after 7 days.
+  // under the `uploads/` prefix, which the R2 lifecycle rule deletes after 180 days.
   if (scopeInput !== undefined && !isUploadScope(scopeInput)) {
     return { ok: false, status: 400, error: "Unknown upload scope" };
   }

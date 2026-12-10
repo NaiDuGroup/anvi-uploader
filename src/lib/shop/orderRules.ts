@@ -46,7 +46,7 @@ export interface ShopOrderRetentionInput {
 
 /**
  * Whether a storefront order's files (copied under `shop-orders/`, outside the
- * 7-day `uploads/` lifecycle) may be deleted now. They stay until the order is
+ * 180-day `uploads/` lifecycle) may be deleted now. They stay until the order is
  * DELIVERED or cancelled (moved to trash) — and at least
  * {@link SHOP_ORDER_FILE_MIN_RETENTION_DAYS} days after creation. An order
  * never paid is released after {@link SHOP_ORDER_ABANDONED_DAYS} days.

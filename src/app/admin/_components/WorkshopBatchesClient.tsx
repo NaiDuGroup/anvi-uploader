@@ -5,7 +5,7 @@
  * tools (notebook + pen) inside separate tabs so the workshop operator only
  * sees one workflow at a time. Both tabs are kept mounted (toggled via
  * `hidden` rather than unmounted) so that any files a user has already
- * dropped into one tool survive a tab switch. Each tab has its own 7-day
+ * dropped into one tool survive a tab switch. Each tab has its own 6-month
  * shared history rail; a per-kind refresh key is bumped on every successful
  * upload so the history rail re-fetches without a full page reload.
  */

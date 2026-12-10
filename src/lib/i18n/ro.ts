@@ -109,12 +109,12 @@ export const ro: TranslationDictionary = {
     copiesLabel: "Copii",
     copiesQuickPresetsAria: "Număr rapid de copii",
     gdprTitle: "Înainte de trimitere",
-    gdprBody: "Verificați că ați încărcat fișierele potrivite — le imprimăm exact așa cum sunt. Fișierele se păstrează 7 zile de la încărcare, apoi se șterg automat. Telefonul și datele comenzii rămân în istoricul comenzilor: pentru a vă contacta, pentru comenzi repetate și pentru evidența contabilă.",
+    gdprBody: "Verificați că ați încărcat fișierele potrivite — le imprimăm exact așa cum sunt. Fișierele se păstrează 6 luni de la încărcare, apoi se șterg automat. Telefonul și datele comenzii rămân în istoricul comenzilor: pentru a vă contacta, pentru comenzi repetate și pentru evidența contabilă.",
     gdprConsentBefore: "Am verificat fișierele (dimensiunea, culorile, textul, cantitatea), am dreptul să le folosesc pentru imprimare și sunt de acord cu prelucrarea datelor mele pentru executarea comenzii, conform ",
     gdprConsentLink: "Politicii de confidențialitate",
     gdprConsentAfter: ".",
     gdprSubmit: "Trimite comanda",
-    dataNotice: "Avem grijă de datele dvs.: fișierele comenzii se șterg automat la 7 zile de la încărcare.",
+    dataNotice: "Avem grijă de datele dvs.: fișierele comenzii se șterg automat la 6 luni de la încărcare.",
     errorRateLimited: "Prea multe încercări într-un timp scurt. Așteaptă câteva minute și încearcă din nou.",
     errorFileTooLarge: "Fișierul este prea mare (maxim 2 GB). Trimite-l printr-un link sau adu-l la studio.",
     errorSubmitFailed: "Comanda nu a putut fi trimisă. Verifică conexiunea și încearcă din nou.",
@@ -126,16 +126,16 @@ export const ro: TranslationDictionary = {
     invalidLink: "Nu pare un link. Lipiți o adresă de tipul https://drive.google.com/…",
   },
   privacy: {
-    bannerText: "Fișierele comenzii se șterg automat la 7 zile de la încărcare.",
+    bannerText: "Fișierele comenzii se șterg automat la 6 luni de la încărcare.",
     learnMore: "Aflați mai mult",
     modalTitle: "Protecția datelor personale",
-    modalBody: "Telefonul, nota și fișierele le folosim doar pentru executarea comenzii dvs. Fișierele se șterg automat din spațiul de stocare la 7 zile de la încărcare. Telefonul și datele comenzii se păstrează în istoricul comenzilor — pentru a vă contacta, pentru comenzi repetate și pentru evidența contabilă. Nu vindem datele dvs. și nu le transmitem în scop de publicitate; stocarea tehnică o asigură furnizorii noștri (Cloudflare, Vercel, Neon). Ne puteți cere să vă arătăm, să corectăm sau să ștergem datele dvs. — contactați-ne.",
+    modalBody: "Telefonul, nota și fișierele le folosim doar pentru executarea comenzii dvs. Fișierele se șterg automat din spațiul de stocare la 6 luni de la încărcare. Telefonul și datele comenzii se păstrează în istoricul comenzilor — pentru a vă contacta, pentru comenzi repetate și pentru evidența contabilă. Nu vindem datele dvs. și nu le transmitem în scop de publicitate; stocarea tehnică o asigură furnizorii noștri (Cloudflare, Vercel, Neon). Ne puteți cere să vă arătăm, să corectăm sau să ștergem datele dvs. — contactați-ne.",
     moreBefore: "Detalii — în ",
     moreLink: "Politica de confidențialitate",
     moreAfter: ".",
-    retentionBadge: "Fișierele se șterg după 7 zile",
+    retentionBadge: "Fișierele se șterg după 6 luni",
     modalClose: "Am înțeles",
-    successReminder: "Fișierele dvs. vor fi șterse automat după 7 zile.",
+    successReminder: "Fișierele dvs. vor fi șterse automat după 6 luni.",
   },
   success: {
     title: "Comanda trimisă!",
@@ -2276,7 +2276,9 @@ export const ro: TranslationDictionary = {
     expiresToday: "expiră astăzi",
     daysLeft: (days) => {
       if (days === 1) return "încă o zi";
-      if (days >= 2 && days <= 19) return `încă ${days} zile`;
+      // «de» only when the last two digits are 0 or 20–99: «105 zile», «180 de zile».
+      const mod100 = days % 100;
+      if (mod100 >= 1 && mod100 <= 19) return `încă ${days} zile`;
       return `încă ${days} de zile`;
     },
   },
@@ -2568,7 +2570,7 @@ export const ro: TranslationDictionary = {
     navLink: "Machete atelier",
     pageTitle: "Asamblează macheta comună",
     pageSubtitle:
-      "Instrumente pentru asamblarea machetelor comune de agende, pixuri și căni. Fișierele generate se păstrează 7 zile în istoricul comun.",
+      "Instrumente pentru asamblarea machetelor comune de agende, pixuri și căni. Fișierele generate se păstrează 6 luni în istoricul comun.",
     tabNotebook: "Agende",
     tabPen: "Pixuri",
     tabFreepack: "Împachetare liberă",
@@ -2580,16 +2582,19 @@ export const ro: TranslationDictionary = {
       return "Istoric machete libere";
     },
     historyEmpty:
-      "Încă nu există machete salvate. Asamblează una — apare aici și rămâne disponibilă 7 zile pentru toată echipa.",
-    historyExpiresIn: (days) =>
-      days === 1 ? `ștergere peste ${days} zi` : `ștergere peste ${days} zile`,
+      "Încă nu există machete salvate. Asamblează una — apare aici și rămâne disponibilă 6 luni pentru toată echipa.",
+    historyExpiresIn: (days) => {
+      if (days === 1) return "ștergere peste 1 zi";
+      const mod100 = days % 100;
+      return mod100 >= 1 && mod100 <= 19 ? `ștergere peste ${days} zile` : `ștergere peste ${days} de zile`;
+    },
     historyExpiresToday: "ștergere azi",
     historyExpired: "expirat",
     historyCreatedBy: (name) => `autor: ${name}`,
     historyDownload: "Descarcă",
     historyDelete: "Șterge",
     historyDeleteConfirm:
-      "Macheta dispare din istoric. Fișierul se șterge oricum automat la 7 zile după creare.",
+      "Macheta dispare din istoric. Fișierul se șterge oricum automat la 6 luni după creare.",
     historyDeleteTitle: "Elimini din istoric?",
     historyDeleteError: "Nu s-a putut șterge. Încercați din nou.",
     historyLoadError: "Nu s-a putut încărca istoricul",

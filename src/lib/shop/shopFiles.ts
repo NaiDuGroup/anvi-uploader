@@ -5,7 +5,7 @@ import { isShopOrderFileKey, shopOrderFileKey } from "./orderRules";
 
 /**
  * Storefront order files: copied from `uploads/` (deleted by the R2 lifecycle
- * rule after 7 days) to `shop-orders/` (no lifecycle rule) at checkout, so a
+ * rule after 180 days) to `shop-orders/` (no lifecycle rule) at checkout, so a
  * paid order that waits for production or courier keeps its artwork.
  * Released by `GET /api/cron/shop-order-files` (see `shopOrderFilesReleasable`).
  *

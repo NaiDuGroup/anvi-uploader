@@ -20,6 +20,7 @@ import {
 } from "@/lib/r2";
 import { isWorkshopBatchKey } from "@/lib/workshopBatches/storageKey";
 import { workshopBatchExpiryAt } from "@/lib/workshopBatches/lifecycle";
+import { oldestLiveUploadAt } from "@/lib/orderFileLifecycle";
 
 export const runtime = "nodejs";
 /** Batch PNGs top out around 5 MB (12 pens @ 300 DPI ≈ 4939 x 5 rows). */
@@ -191,9 +192,9 @@ export async function GET(request: NextRequest) {
   const kindFilter = parsed.data.kind;
   const limit = parsed.data.limit ?? HISTORY_LIMIT;
 
-  // Only show rows still within the 7-day window so we do not link to
-  // objects the R2 lifecycle rule has already reaped.
-  const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  // Only show rows whose object the R2 `uploads/` lifecycle rule has not
+  // reaped yet (180 days; 7 for layouts made under the former rule).
+  const cutoff = oldestLiveUploadAt();
 
   const rows = await prisma.workshopBatchLayout.findMany({
     where: {

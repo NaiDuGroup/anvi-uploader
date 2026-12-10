@@ -26,7 +26,7 @@ type Notice = { text: string; tone: "info" | "error"; undo?: () => Promise<void>
 
 /**
  * «Библиотека макетов»: artwork staff saved on purpose from orders. Copies
- * live under `library/` (not deleted after 7 days like `uploads/`) and new
+ * live under `library/` (not deleted after 6 months like `uploads/`) and new
  * orders reuse them from the wizard («Из библиотеки»).
  */
 export default function LibraryPageClient({

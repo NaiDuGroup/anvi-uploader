@@ -104,12 +104,12 @@ export const en: TranslationDictionary = {
     copiesLabel: "Copies",
     copiesQuickPresetsAria: "Quick copy count",
     gdprTitle: "Before you submit",
-    gdprBody: "Please check that you uploaded the right files — we print them exactly as they are. Files are kept for 7 days after upload and then deleted automatically. Your phone number and order details stay in our order history: to contact you, for repeat orders and for accounting.",
+    gdprBody: "Please check that you uploaded the right files — we print them exactly as they are. Files are kept for 6 months after upload and then deleted automatically. Your phone number and order details stay in our order history: to contact you, for repeat orders and for accounting.",
     gdprConsentBefore: "I have checked the files (size, colours, text, quantity), I have the right to have them printed, and I agree to the processing of my data to fulfil the order, in accordance with the ",
     gdprConsentLink: "Privacy Policy",
     gdprConsentAfter: ".",
     gdprSubmit: "Submit Order",
-    dataNotice: "We take care of your data: order files are deleted automatically 7 days after upload.",
+    dataNotice: "We take care of your data: order files are deleted automatically 6 months after upload.",
     errorRateLimited: "Too many attempts in a short time. Please wait a few minutes and try again.",
     errorFileTooLarge: "The file is too large (2 GB max). Send it as a link or bring it to the studio.",
     errorSubmitFailed: "The order could not be sent. Check your connection and try again.",
@@ -121,16 +121,16 @@ export const en: TranslationDictionary = {
     invalidLink: "This does not look like a link. Paste an address like https://drive.google.com/…",
   },
   privacy: {
-    bannerText: "Order files are deleted automatically 7 days after upload.",
+    bannerText: "Order files are deleted automatically 6 months after upload.",
     learnMore: "Learn more",
     modalTitle: "Data Privacy Notice",
-    modalBody: "We use your phone number, note and files only to fulfil your order. Files are deleted from storage automatically 7 days after upload. Your phone number and order details are kept in our order history — to contact you, for repeat orders and for accounting. We do not sell your data or share it for advertising; technical storage is provided by our service providers (Cloudflare, Vercel, Neon). You can ask us to show, correct or delete your data — just contact us.",
+    modalBody: "We use your phone number, note and files only to fulfil your order. Files are deleted from storage automatically 6 months after upload. Your phone number and order details are kept in our order history — to contact you, for repeat orders and for accounting. We do not sell your data or share it for advertising; technical storage is provided by our service providers (Cloudflare, Vercel, Neon). You can ask us to show, correct or delete your data — just contact us.",
     moreBefore: "More details in our ",
     moreLink: "Privacy Policy",
     moreAfter: ".",
-    retentionBadge: "Files are deleted after 7 days",
+    retentionBadge: "Files are deleted after 6 months",
     modalClose: "Got it",
-    successReminder: "Your files will be deleted automatically after 7 days.",
+    successReminder: "Your files will be deleted automatically after 6 months.",
   },
   success: {
     title: "Order Submitted!",
@@ -2554,7 +2554,7 @@ export const en: TranslationDictionary = {
     navLink: "Workshop batches",
     pageTitle: "Assemble a batch layout",
     pageSubtitle:
-      "Combine notebook covers, pen artworks or mug designs into a single printer sheet. Every generated layout is also kept in a shared 7-day history.",
+      "Combine notebook covers, pen artworks or mug designs into a single printer sheet. Every generated layout is also kept in a shared history for 6 months.",
     tabNotebook: "Notebooks",
     tabPen: "Pens",
     tabFreepack: "Free-pack",
@@ -2566,7 +2566,7 @@ export const en: TranslationDictionary = {
       return "Free-pack history";
     },
     historyEmpty:
-      "No saved batches yet. Assemble one — it will show up here and stay available for the whole workshop for 7 days.",
+      "No saved batches yet. Assemble one — it will show up here and stay available for the whole workshop for 6 months.",
     historyExpiresIn: (days) =>
       days === 1 ? `deleted in ${days} day` : `deleted in ${days} days`,
     historyExpiresToday: "deleted today",
@@ -2575,7 +2575,7 @@ export const en: TranslationDictionary = {
     historyDownload: "Download",
     historyDelete: "Delete",
     historyDeleteConfirm:
-      "The layout disappears from history. The file auto-deletes 7 days after it was created anyway.",
+      "The layout disappears from history. The file auto-deletes 6 months after it was created anyway.",
     historyDeleteTitle: "Remove from history?",
     historyDeleteError: "Could not delete. Please try again.",
     historyLoadError: "Could not load history",

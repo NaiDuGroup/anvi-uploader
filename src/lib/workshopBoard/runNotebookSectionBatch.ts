@@ -6,7 +6,7 @@
  *
  *   1. For each batch (≤ 8 tiles): fetch original PNGs, run
  *      `composeNotebookBatchPng`, hand the operator a `downloadBlob`, and
- *      best-effort POST into the 7-day history.
+ *      best-effort POST into the 6-month history.
  *   2. After all batches: `PATCH /api/orders/:id/lines/status` → the batched lines PRINTING, per
  *      each unique `orderId` in the snapshot.
  *

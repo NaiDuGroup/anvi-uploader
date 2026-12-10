@@ -29,7 +29,7 @@ export type SubmitResult =
   | { kind: "spam" }
   | { kind: "invalid"; errors: CorporateFieldErrors };
 
-/** Copy an order-scope upload (expires after 7 days) to `corporate-requests/`; null when the upload is missing. */
+/** Copy an order-scope upload (expires after 180 days) to `corporate-requests/`; null when the upload is missing. */
 export async function keepUpload(uploadKey: string): Promise<string | null> {
   const dest = corporateFileKey(uploadKey);
   if (isLocalObjectStorage()) {

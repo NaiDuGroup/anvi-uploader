@@ -161,7 +161,7 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
       const fileName = buildNotebookBatchFileName(parsed);
       // 1. Give the operator the file immediately — history is a bonus, not a gate.
       downloadBlob(result.blob, fileName);
-      // 2. Best-effort persist into the shared 7-day history.
+      // 2. Best-effort persist into the shared 6-month history.
       try {
         await uploadWorkshopBatch({
           kind: "notebook",

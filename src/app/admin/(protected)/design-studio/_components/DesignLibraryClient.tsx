@@ -61,7 +61,7 @@ export default function DesignLibraryClient() {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  /** Designs whose preview no longer loads (old renders under `uploads/` expire after 7 days). */
+  /** Designs whose preview no longer loads (old renders under `uploads/` expire after 6 months). */
   const [brokenThumbs, setBrokenThumbs] = useState<Set<string>>(new Set());
   const [createOpen, setCreateOpen] = useState(false);
   /** Ids queued for deletion; non-empty opens the confirm dialog. */

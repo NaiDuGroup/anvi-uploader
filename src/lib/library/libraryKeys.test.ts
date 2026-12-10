@@ -23,7 +23,7 @@ describe("buildLibraryKey", () => {
     expect(buildLibraryKey(null, "logo.pdf", "abcDEF1234")).toBe("library/common/abcDEF1234-logo.pdf");
   });
 
-  it("never lands under uploads/ (the 7-day lifecycle prefix)", () => {
+  it("never lands under uploads/ (the expiring lifecycle prefix)", () => {
     const key = buildLibraryKey(null, "x.png", "abcDEF1234");
     expect(key.startsWith(LIBRARY_PREFIX)).toBe(true);
     expect(key.startsWith("uploads/")).toBe(false);

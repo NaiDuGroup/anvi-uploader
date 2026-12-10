@@ -10,7 +10,7 @@ type LayoutWithPhotos = { photoUrls: string[]; photoSettings: unknown[] };
 
 /**
  * Mug / notebook / pen layout without the photos that are gone from storage
- * (`uploads/` expires after 7 days): the editor would otherwise point at dead
+ * (`uploads/` expires after 6 months): the editor would otherwise point at dead
  * keys. Photo settings are index-aligned with the URLs, so both are filtered.
  */
 export function withoutMissingLayoutPhotos<T extends LayoutWithPhotos>(

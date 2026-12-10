@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
   // Local dev routes PUT back through `/api/upload-url?key=...` which writes
   // to `.local-uploads/`. In production we hand the browser a real R2
   // presigned URL (bucket defaults to `uploads`, same as regular order files
-  // so the 7-day lifecycle rule reaps workshop batches automatically).
+  // so the 180-day lifecycle rule reaps workshop batches automatically).
   if (isLocalObjectStorage()) {
     const host = request.headers.get("host") ?? "localhost:3000";
     const protocol = request.headers.get("x-forwarded-proto") ?? "http";

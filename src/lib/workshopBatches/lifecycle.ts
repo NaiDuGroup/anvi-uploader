@@ -1,23 +1,21 @@
 /**
- * Server + client helper: derive the 7-day expiry timestamp for a workshop
- * batch layout based on its `createdAt`. Mirrors {@link ORDER_FILE_LIFECYCLE_DAYS}
+ * Server + client helper: derive the expiry timestamp for a workshop batch
+ * layout based on its `createdAt`. Same rule as order files
+ * ({@link orderFileExpiryFromUpload}: 180 days, 7 for files whose 7 days ran
+ * out before the R2 rule was extended)
  * but keys off the DB row rather than the object key (our storage keys have
  * a nested `uploads/workshop-batches/` prefix, so {@link parseOrderFileUploadedAt}
  * cannot parse the timestamp — see plan for rationale).
  */
 import {
-  ORDER_FILE_LIFECYCLE_DAYS,
   computeLifecycleStatus,
+  orderFileExpiryFromUpload,
   type LifecycleStatus,
 } from "@/lib/orderFileLifecycle";
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
-/** `createdAt + 7 days` — the moment the R2 lifecycle rule will delete the object. */
+/** The moment the R2 `uploads/` lifecycle rule will delete the object (`createdAt + 180 days`). */
 export function workshopBatchExpiryAt(createdAt: Date): Date {
-  return new Date(
-    createdAt.getTime() + ORDER_FILE_LIFECYCLE_DAYS * ONE_DAY_MS,
-  );
+  return orderFileExpiryFromUpload(createdAt);
 }
 
 export function workshopBatchLifecycleStatus(

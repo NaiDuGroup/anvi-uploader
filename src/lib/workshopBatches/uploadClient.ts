@@ -1,5 +1,5 @@
 /**
- * Client helper: persist a generated batch PNG into the 7-day workshop
+ * Client helper: persist a generated batch PNG into the 6-month workshop
  * history. Shared by the four callers (notebook / pen / freepack manual
  * composers and the workshop-board auto-batcher).
  *

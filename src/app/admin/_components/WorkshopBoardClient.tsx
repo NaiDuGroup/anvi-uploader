@@ -115,7 +115,7 @@ const FileLightbox = dynamic(
 );
 // Notebook and pen batch composer tools have moved to their own page at
 // `/admin/workshop-batches` (see WorkshopBatchesClient). Keeping the workshop
-// board focused on orders — the batch tools now also persist a 7-day history
+// board focused on orders — the batch tools now also persist a 6-month history
 // which would clutter this dense layout.
 
 // ─── Types ────────────────────────────────────────────────────────────────────

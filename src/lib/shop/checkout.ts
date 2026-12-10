@@ -890,7 +890,7 @@ export async function runShopCheckout(
   if (!priced.ok) return priced.response;
   const { req, lines, subtotal, deliveryPrice, total, promo } = priced;
 
-  // Copy every upload out of the 7-day `uploads/` lifecycle.
+  // Copy every upload out of the 180-day `uploads/` lifecycle.
   const lineInputs: AdminOrderLineInput[] = [];
   const shopLineData: Prisma.InputJsonValue[] = [];
   /** Business-card packs, resolved here (shop price, default paper) instead of by the order pipeline. */

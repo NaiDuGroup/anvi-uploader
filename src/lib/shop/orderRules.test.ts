@@ -46,7 +46,7 @@ describe("storefront order files", () => {
     ...over,
   });
 
-  it("copies uploads/ keys to shop-orders/, which the 7-day lifecycle badge ignores", () => {
+  it("copies uploads/ keys to shop-orders/, which the lifecycle badge ignores", () => {
     const key = shopOrderFileKey("uploads/1701234567890-abc-logo.png");
     expect(key).toBe("shop-orders/1701234567890-abc-logo.png");
     expect(isShopOrderFileKey(key)).toBe(true);

@@ -1,5 +1,5 @@
 /**
- * Design Studio renders live under `designs/…`, outside the 7-day `uploads/`
+ * Design Studio renders live under `designs/…`, outside the 180-day `uploads/`
  * lifecycle rule, so a re-save must delete the render / thumb it replaces —
  * otherwise every «Сохранить» / «В заказ» leaves two objects forever.
  * Pure (client-safe, unit-tested); the deletion itself is in `renderCleanupServer.ts`.

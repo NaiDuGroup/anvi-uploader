@@ -7,7 +7,7 @@
  *   1. For each sheet (one print size, up to that size's slot count): fetch
  *      original designs and run `composeMugSheetPng` with the sheet's size. All sheets are then packed into ONE multi-page
  *      A4 PDF, handed to the operator via `downloadBlob`, and best-effort
- *      POSTed into the 7-day history — one print job instead of N files.
+ *      POSTed into the 6-month history — one print job instead of N files.
  *   2. After all sheets: `PATCH /api/orders/:id/lines/status` → the batched lines PRINTING, per
  *      each unique `orderId` in the snapshot, so the same mugs can't be sent
  *      to print twice.

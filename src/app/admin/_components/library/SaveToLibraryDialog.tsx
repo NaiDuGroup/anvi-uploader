@@ -21,7 +21,7 @@ type Skipped = { fileId: string; fileName: string; code?: string; reason: string
 /**
  * «В библиотеку» (one file) / «Сохранить все файлы заказа»: title (one file
  * only), owner (the order's client preselected, or «Общий»), tags. The server
- * copies the file out of the 7-day `uploads/` area into `library/`.
+ * copies the file out of the expiring (180-day) `uploads/` area into `library/`.
  */
 export function SaveToLibraryDialog({ target, onClose }: { target: SaveToLibraryTarget; onClose: () => void }) {
   const d = useLanguageStore((s) => s.t.library);

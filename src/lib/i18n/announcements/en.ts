@@ -19,7 +19,7 @@ export const announcementsEn: AnnouncementsDictionary = {
         insert: "In a new order, press «Add from library» and pick the saved design.",
         repeat: "«Repeat order» fills in the client, items and files for you.",
       },
-      note: "Order files are deleted after 7 days; files in the library are kept for good.",
+      note: "Order files are deleted after 6 months; files in the library are kept for good.",
       action: "Open library",
     },
   },

@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Shared 7-day history rail for the workshop batch tools. Rendered under each
+ * Shared 6-month history rail for the workshop batch tools. Rendered under each
  * tool on `/admin/workshop-batches`, one instance per `kind`.
  *
  * The list is not real-time — the parent bumps `refreshKey` after a successful
  * upload to force a re-fetch. Individual entries can be soft-deleted
  * (`DELETE /api/workshop-batches/[id]`); the underlying R2 object is left
  * alone and will be swept by the `uploads/` lifecycle rule at
- * `createdAt + 7 days`. See `src/lib/workshopBatches/lifecycle.ts`.
+ * `createdAt + 180 days`. See `src/lib/workshopBatches/lifecycle.ts`.
  */
 
 import { useCallback, useEffect, useState } from "react";

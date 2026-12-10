@@ -34,7 +34,7 @@ export interface UploadResult {
 
 /**
  * `scope` picks the storage prefix (`uploadScopePolicy.ts`); omitted = an order
- * file under `uploads/` (deleted by the R2 lifecycle rule after 7 days).
+ * file under `uploads/` (deleted by the R2 lifecycle rule after 180 days).
  */
 export async function uploadFile(file: File, scope?: "designRender"): Promise<UploadResult> {
   const res = await fetch("/api/upload-url", {
