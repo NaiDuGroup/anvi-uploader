@@ -80,6 +80,16 @@ describe("orderFileExpiryFromUpload", () => {
     expect(ORDER_FILE_LIFECYCLE_DAYS).toBe(180);
   });
 
+  it("the R2 rule was extended on 2026-12-10 (~17:50 UTC, taken as 17:00)", () => {
+    expect(ORDER_FILE_LIFECYCLE_EXTENDED_AT.toISOString()).toBe("2026-12-10T17:00:00.000Z");
+    // Its 7 days ended that morning: already gone.
+    const gone = new Date("2026-12-03T12:00:00Z");
+    expect(orderFileExpiryFromUpload(gone)).toEqual(new Date("2026-12-10T12:00:00Z"));
+    // Still there at the change: 180 days.
+    const kept = new Date("2026-12-04T12:00:00Z");
+    expect(orderFileExpiryFromUpload(kept)).toEqual(new Date(kept.getTime() + 180 * ONE_DAY_MS));
+  });
+
   const ext = ORDER_FILE_LIFECYCLE_EXTENDED_AT.getTime();
 
   it("a file whose 7 days ran out before the extension expired after 7 days", () => {

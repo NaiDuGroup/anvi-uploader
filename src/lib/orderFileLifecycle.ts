@@ -29,10 +29,10 @@ export const ORDER_FILE_LEGACY_LIFECYCLE_DAYS = 7;
 /**
  * When the R2 rule went from 7 to 180 days. A file whose 7 days had run out
  * before this moment is already gone (the longer rule cannot bring it back);
- * a younger one gets the 180 days. Set to the day the owner changed the rule
- * in the Cloudflare dashboard (00:00 Chișinău time).
+ * a younger one gets the 180 days. The owner changed the rule in the
+ * Cloudflare dashboard on 2026-12-10 around 17:50 UTC (rounded down to the hour).
  */
-export const ORDER_FILE_LIFECYCLE_EXTENDED_AT = new Date("2026-12-10T22:00:00Z");
+export const ORDER_FILE_LIFECYCLE_EXTENDED_AT = new Date("2026-12-10T17:00:00Z");
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
