@@ -98,9 +98,10 @@ export function AnnouncementModal({
   return (
     <LibrarySheet
       title={text.title}
-      icon={<Sparkles className="h-5 w-5 shrink-0 text-amber-600" aria-hidden />}
+      icon={<Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" aria-hidden />}
       onClose={() => onClose()}
       testId="announcement-modal"
+      wrapTitle
       footer={
         <>
           <button type="button" className={sheetCancelClass} onClick={() => onClose()} data-testid="announcement-dismiss">

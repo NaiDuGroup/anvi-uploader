@@ -23,6 +23,7 @@ export function LibrarySheet({
   children,
   footer,
   testId,
+  wrapTitle = false,
 }: {
   title: string;
   icon?: ReactNode;
@@ -32,6 +33,8 @@ export function LibrarySheet({
   children: ReactNode;
   footer?: ReactNode;
   testId?: string;
+  /** Long titles wrap instead of being cut with «…» (announcements). */
+  wrapTitle?: boolean;
 }) {
   useBodyScrollLock();
   const closeLabel = useLanguageStore((s) => s.t.library.close);
@@ -64,9 +67,14 @@ export function LibrarySheet({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-5">
-          <h2 className="flex min-w-0 items-center gap-2 text-base font-bold sm:text-lg">
+          <h2
+            className={cn(
+              "flex min-w-0 gap-2 text-base font-bold sm:text-lg",
+              wrapTitle ? "items-start leading-snug" : "items-center",
+            )}
+          >
             {icon}
-            <span className="truncate">{title}</span>
+            <span className={wrapTitle ? "min-w-0" : "truncate"}>{title}</span>
           </h2>
           <button
             type="button"
