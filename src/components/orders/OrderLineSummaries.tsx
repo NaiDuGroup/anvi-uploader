@@ -11,7 +11,7 @@
 
 import { psProduct } from "@/lib/storefront/printShop/config";
 import { parseShopLang } from "@/lib/storefront/i18n";
-import { memo, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { StockItemPhotoButton } from "./StockPhotoLightbox";
 import { PRODUCT_TYPE_ICONS, type LineTypeKey } from "@/lib/productTypeIcons";
 import {
@@ -205,11 +205,20 @@ export function StockItemPlate({
   const st = STOCK_PLATE_STYLES[kind];
   const Icon = st.Icon;
   const hasPaperKind = kind === "notebook" && paperKind != null;
+  // A photo that fails to load (expired `uploads/` key, deleted catalog file)
+  // falls back to the placeholder: no broken icon, no big view of nothing.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const photoUrl = imageUrl && imageUrl !== failedUrl ? imageUrl : null;
 
-  const thumb = imageUrl ? (
-    <StockItemPhotoButton imageUrl={imageUrl} name={name} sku={sku} gallerySku={sku}>
+  const thumb = photoUrl ? (
+    <StockItemPhotoButton imageUrl={photoUrl} name={name} sku={sku} gallerySku={sku}>
       {/* eslint-disable-next-line @next/next/no-img-element -- R2 / public URL from snapshot */}
-      <img src={imageUrl} alt="" className={cn("h-11 w-11 rounded-md border", st.img)} />
+      <img
+        src={photoUrl}
+        alt=""
+        onError={() => setFailedUrl(photoUrl)}
+        className={cn("h-11 w-11 rounded-md border", st.img)}
+      />
     </StockItemPhotoButton>
   ) : (
     <div className={cn("flex h-11 w-11 items-center justify-center rounded-md border border-dashed bg-white", st.empty)}>
