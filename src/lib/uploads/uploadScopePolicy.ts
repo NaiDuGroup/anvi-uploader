@@ -22,6 +22,9 @@ import { CORPORATE_FILE_MAX_BYTES, checkCorporateFile } from "@/lib/corporate/fi
  *                       Outside the 180-day `uploads/` lifecycle rule, so a saved
  *                       design keeps its render. Older designs keep their
  *                       `uploads/...` keys (read as before; those may be gone).
+ * - `designPhoto`     → main bucket, `designs/photos/...` (staff only): photos
+ *                       placed in a Design Studio design / template
+ *                       (`srcKind: "upload"`). Kept for good, like the design.
  */
 export type UploadScope =
   | "order"
@@ -31,7 +34,8 @@ export type UploadScope =
   | "penCatalog"
   | "designAsset"
   | "stockCatalog"
-  | "designRender";
+  | "designRender"
+  | "designPhoto";
 
 /** `public`: anyone, no session. `staff`: admin/superadmin/workshop session. */
 export type UploadAuth = "public" | "staff";
@@ -74,6 +78,7 @@ export const UPLOAD_SCOPES: Record<UploadScope, UploadScopeConfig> = {
   designAsset: { prefix: "catalog/design-assets", bucket: "catalog", auth: "staff", maxBytes: CATALOG_IMAGE_MAX_BYTES, imagesOnly: true },
   stockCatalog: { prefix: "catalog/stock", bucket: "catalog", auth: "staff", maxBytes: CATALOG_IMAGE_MAX_BYTES, imagesOnly: true },
   designRender: { prefix: "designs", bucket: "uploads", auth: "staff", maxBytes: ORDER_FILE_MAX_BYTES, imagesOnly: true },
+  designPhoto: { prefix: "designs/photos", bucket: "uploads", auth: "staff", maxBytes: ORDER_FILE_MAX_BYTES, imagesOnly: true },
 };
 
 export function isUploadScope(value: unknown): value is UploadScope {

@@ -252,3 +252,19 @@ describe("designRender scope (Design Studio renders)", () => {
     expect(decideUploadRequest({ ...base, scope: "designRender" }, staff)).toMatchObject({ ok: false, status: 415 });
   });
 });
+
+describe("designPhoto scope (photos placed in a Design Studio design)", () => {
+  it("is staff only and lands under designs/photos/, outside uploads/ and layouts/", () => {
+    expect(decideUploadRequest({ ...base, contentType: "image/jpeg", scope: "designPhoto" }, anon)).toMatchObject({ ok: false, status: 401 });
+    const d = decideUploadRequest({ ...base, fileName: "photo.jpg", contentType: "image/jpeg", scope: "designPhoto" }, staff);
+    if (!d.ok) throw new Error("expected ok");
+    expect(d.config.bucket).toBe("uploads");
+    const key = buildUploadKey(d.config.prefix, d.fileName, 123, "abcdefgh");
+    expect(key).toBe("designs/photos/123-abcdefgh-photo.jpg");
+    expect(key.startsWith("uploads/") || key.startsWith("layouts/")).toBe(false);
+  });
+
+  it("accepts images only", () => {
+    expect(decideUploadRequest({ ...base, scope: "designPhoto" }, staff)).toMatchObject({ ok: false, status: 415 });
+  });
+});

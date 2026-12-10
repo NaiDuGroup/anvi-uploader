@@ -10,6 +10,7 @@ import {
 } from "@/lib/design/designJson";
 import { withDesignProduct } from "@/lib/design/designProduct";
 import { supersededDesignRenderKeys } from "@/lib/design/renderCleanup";
+import { persistDesignPhotos } from "@/lib/design/designPhotosServer";
 import { deleteUnusedDesignRenders } from "@/lib/design/renderCleanupServer";
 
 export async function GET(
@@ -68,13 +69,16 @@ export async function PATCH(
         }
       : {};
 
+    // Photos still under the expiring `uploads/` (older designs): keep a permanent copy.
+    const doc = body.doc !== undefined ? (await persistDesignPhotos(body.doc)).doc : undefined;
+
     const updated = await prisma.design.update({
       where: { id },
       data: {
         ...(body.title !== undefined ? { title: body.title.trim() } : {}),
         ...(body.status !== undefined ? { status: body.status } : {}),
-        ...(body.doc !== undefined
-          ? { doc: body.doc as unknown as Prisma.InputJsonValue }
+        ...(doc !== undefined
+          ? { doc: doc as unknown as Prisma.InputJsonValue }
           : {}),
         ...(body.isTemplate !== undefined ? { isTemplate: body.isTemplate } : {}),
         ...(body.tags !== undefined

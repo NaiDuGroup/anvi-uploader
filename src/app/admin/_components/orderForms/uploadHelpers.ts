@@ -36,7 +36,7 @@ export interface UploadResult {
  * `scope` picks the storage prefix (`uploadScopePolicy.ts`); omitted = an order
  * file under `uploads/` (deleted by the R2 lifecycle rule after 180 days).
  */
-export async function uploadFile(file: File, scope?: "designRender"): Promise<UploadResult> {
+export async function uploadFile(file: File, scope?: "designRender" | "designPhoto"): Promise<UploadResult> {
   const res = await fetch("/api/upload-url", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

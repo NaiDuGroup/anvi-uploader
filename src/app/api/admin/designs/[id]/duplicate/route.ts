@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
 import { toDesignDetailJson } from "@/lib/design/designJson";
+import { persistDesignPhotos } from "@/lib/design/designPhotosServer";
+import type { DesignDoc } from "@/lib/design/doc";
 import { withDesignProduct } from "@/lib/design/designProduct";
 
 /**
@@ -29,6 +31,9 @@ export async function POST(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
+    // Photos still under the expiring `uploads/` (older designs): keep a permanent copy.
+    const doc = (await persistDesignPhotos(source.doc as unknown as DesignDoc)).doc;
+
     const created = await prisma.design.create({
       data: {
         title: `${source.title} (копия)`,
@@ -40,7 +45,7 @@ export async function POST(
         dpi: source.dpi,
         canvasWidthPx: source.canvasWidthPx,
         canvasHeightPx: source.canvasHeightPx,
-        doc: source.doc as Prisma.InputJsonValue,
+        doc: doc as unknown as Prisma.InputJsonValue,
         docVersion: source.docVersion,
         tags: source.tags,
         isTemplate: false,
