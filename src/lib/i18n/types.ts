@@ -2518,6 +2518,7 @@ export interface TranslationDictionary {
     rollWidth: (m: string) => string;
     /** Filter: show RETURNED + DELIVERED in addition to active pipeline */
     includeDelivered: string;
+    pollingPaused: string;
     /** Overview tiles above the sections. */
     overviewAll: string;
     overviewMultiSelectHint: string;

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCabinetOrderDetail, FetchError } from "@/lib/swr";
+import { useIdlePolling } from "@/hooks/useIdlePolling";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -1126,11 +1127,10 @@ function OrderMessagesSection({
 
   useEffect(() => {
     fetchMessages();
-    const interval = setInterval(() => {
-      if (!document.hidden) fetchMessages();
-    }, 15000);
-    return () => clearInterval(interval);
   }, [fetchMessages]);
+
+  // Pauses in a hidden/idle tab so the database can sleep.
+  useIdlePolling(fetchMessages, 15000);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });

@@ -2,6 +2,7 @@
 
 import useSWR from "swr";
 import { fetcher } from "./fetcher";
+import { usePollingAllowed, useRefreshOnResume } from "@/hooks/useIdlePolling";
 
 /** A live order of the customer with a «Нужен макет» line (oldest flag first). */
 export interface CabinetLayoutIssueOrder {
@@ -28,15 +29,18 @@ const NO_LAYOUT_ISSUES: CabinetLayoutIssueOrder[] = [];
  * and the «Нужен макет» banner / menu badge.
  */
 export function useCabinetUnread() {
+  // No polling in a hidden/idle tab so the database can sleep.
+  const pollingAllowed = usePollingAllowed();
   const { data, mutate } = useSWR<CabinetUnreadResponse>(
     CABINET_UNREAD_KEY,
     fetcher,
     {
-      refreshInterval: 30_000,
+      refreshInterval: pollingAllowed ? 30_000 : 0,
       revalidateOnFocus: true,
       dedupingInterval: 5000,
     },
   );
+  useRefreshOnResume(pollingAllowed, () => void mutate());
 
   return {
     totalUnread: data?.totalUnread ?? 0,

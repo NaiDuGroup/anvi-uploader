@@ -19,6 +19,7 @@ import { DtfNoFileBadge } from "@/app/admin/_components/dtf/DtfNoFileBadge";
 import { UvLineSummary } from "@/app/admin/_components/uv/UvLineSummary";
 import { SublimationLineSummary } from "@/app/admin/_components/sublimation/SublimationLineSummary";
 import { useOrdersStore, FetchOrdersError } from "@/stores/useOrdersStore";
+import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { Button } from "@/components/ui/button";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
@@ -385,74 +386,30 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     }
   }, [fetchOrders, router]);
 
-  useEffect(() => {
-    if (pathname !== "/admin/orders") return;
-    const pausePolling = Boolean(
-      commentOrderId || clientChatOrderId || historyOrderId || issueOrderId,
-    );
-    if (pausePolling) return;
-    const tick = () => {
-      if (document.hidden) return;
-      if (pollingInFlightRef.current) return;
-      pollingInFlightRef.current = true;
-      fetchOrders(true)
-        .catch((err: unknown) => {
-          if (err instanceof FetchOrdersError && err.isUnauthorized) {
-            router.push("/admin/login");
-          }
-        })
-        .finally(() => {
-          pollingInFlightRef.current = false;
-        });
-    };
-    const interval = setInterval(() => {
-      tick();
-    }, 10000);
-    const onVisibilityChange = () => {
-      if (!document.hidden) tick();
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [
-    fetchOrders,
-    pathname,
-    commentOrderId,
-    clientChatOrderId,
-    historyOrderId,
-    issueOrderId,
-  ]);
-
-  useEffect(() => {
-    if (pathname !== "/admin/orders") return;
-    const pausePolling = Boolean(
-      commentOrderId || clientChatOrderId || historyOrderId || issueOrderId,
-    );
-    if (pausePolling) return;
-    const tick = () => {
-      if (document.hidden) return;
-      fetchWorkshopSidebar().catch(() => {});
-    };
-    const interval = setInterval(tick, 30000);
-    const onVisibilityChange = () => {
-      if (!document.hidden) tick();
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [
-    fetchWorkshopSidebar,
-    pathname,
-    currentUser,
-    commentOrderId,
-    clientChatOrderId,
-    historyOrderId,
-    issueOrderId,
-  ]);
+  // Polling (orders 10 s, workshop sidebar 30 s) runs only while the tab is
+  // visible and the user was active in the last 20 min, so an idle tab lets
+  // the database sleep. Resuming refreshes once right away.
+  const ordersPollingEnabled =
+    pathname === "/admin/orders" &&
+    !(commentOrderId || clientChatOrderId || historyOrderId || issueOrderId);
+  const pollOrders = useCallback(() => {
+    if (pollingInFlightRef.current) return;
+    pollingInFlightRef.current = true;
+    fetchOrders(true)
+      .catch((err: unknown) => {
+        if (err instanceof FetchOrdersError && err.isUnauthorized) {
+          router.push("/admin/login");
+        }
+      })
+      .finally(() => {
+        pollingInFlightRef.current = false;
+      });
+  }, [fetchOrders, router]);
+  useIdlePolling(pollOrders, 10000, { enabled: ordersPollingEnabled });
+  const pollWorkshopSidebar = useCallback(() => {
+    fetchWorkshopSidebar().catch(() => {});
+  }, [fetchWorkshopSidebar]);
+  useIdlePolling(pollWorkshopSidebar, 30000, { enabled: ordersPollingEnabled });
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchHadFocusRef = useRef(false);

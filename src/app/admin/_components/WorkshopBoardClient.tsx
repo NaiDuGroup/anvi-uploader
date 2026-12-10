@@ -34,6 +34,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useWorkshopBoardStore } from "@/stores/useWorkshopBoardStore";
+import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { cn } from "@/lib/utils";
 import { StatusDropdown } from "@/app/admin/_components/StatusDropdown";
 import type {
@@ -947,7 +948,6 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
 
   const [searchInput, setSearchInput] = useState(filters.search);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const pollingRef = useRef<ReturnType<typeof setInterval>>(undefined);
 
   const [saving, setSaving] = useState<SavingState>(null);
   const [savingLineKey, setSavingLineKey] = useState<string | null>(null);
@@ -973,17 +973,15 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
     fetchBoard().catch(() => {});
   }, [fetchBoard]);
 
-  // Polling every 10s
-  useEffect(() => {
-    pollingRef.current = setInterval(() => {
-      startTransition(() => {
-        fetchBoard(true).catch(() => {});
-      });
-    }, 10_000);
-    return () => {
-      if (pollingRef.current) clearInterval(pollingRef.current);
-    };
+  // Polling every 10s — only while the tab is visible and someone touched the
+  // page in the last 20 min (a wall monitor nobody touches lets the DB sleep).
+  // Any mouse move / key / touch resumes and refreshes at once.
+  const pollBoard = useCallback(() => {
+    startTransition(() => {
+      fetchBoard(true).catch(() => {});
+    });
   }, [fetchBoard]);
+  const { paused: pollingPaused } = useIdlePolling(pollBoard, 10_000);
 
   // Debounced search
   useEffect(() => {
@@ -1374,6 +1372,11 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
             {t.workshopBoard.title}
           </h1>
           <div className="flex flex-wrap items-center gap-2">
+            {pollingPaused && (
+              <span className="text-xs text-gray-400" role="status">
+                {t.workshopBoard.pollingPaused}
+              </span>
+            )}
             <Button variant="outline" size="sm" asChild>
               <Link href="/admin/workshop-batches">
                 <Layers className="h-4 w-4" />

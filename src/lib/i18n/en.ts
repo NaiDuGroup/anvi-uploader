@@ -2287,6 +2287,7 @@ export const en: TranslationDictionary = {
     groupTotalLm: (m) => `≈${m.toFixed(2)} lm`,
     rollWidth: (m) => `Roll ${m} m`,
     includeDelivered: "Show completed",
+    pollingPaused: "Updates paused — move the mouse",
     overviewAll: "All types",
     overviewMultiSelectHint: "Ctrl/⌘ + click to pick several types",
     volumeSheets: (n) => `${n} ${n === 1 ? "sheet" : "sheets"}`,

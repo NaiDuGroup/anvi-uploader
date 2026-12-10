@@ -2301,6 +2301,7 @@ export const ro: TranslationDictionary = {
     groupTotalLm: (m) => `≈${m.toFixed(2)} m lin.`,
     rollWidth: (m) => `Rolă ${m} m`,
     includeDelivered: "Arată finalizate",
+    pollingPaused: "Actualizarea e în pauză — mișcați mouse-ul",
     overviewAll: "Toate tipurile",
     overviewMultiSelectHint: "Ctrl/⌘ + clic — alege mai multe tipuri",
     volumeSheets: (n) => `${n} ${n === 1 ? "coală" : "coli"}`,

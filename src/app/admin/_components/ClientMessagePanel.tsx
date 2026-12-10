@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { MessageCircle, X, Send } from "lucide-react";
 import type { ClientMessageDTO } from "@/lib/clientMessages";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { useIdlePolling } from "@/hooks/useIdlePolling";
 
 /** Slide-over for the client-facing message channel (separate from internal comments). */
 type ClientMessage = Omit<ClientMessageDTO, "createdAt" | "editedAt"> & {
@@ -50,9 +51,10 @@ export default function ClientMessagePanel({
 
   useEffect(() => {
     fetchMessages();
-    const interval = setInterval(fetchMessages, 5000);
-    return () => clearInterval(interval);
   }, [fetchMessages]);
+
+  // Pauses in a hidden/idle tab so the database can sleep.
+  useIdlePolling(fetchMessages, 5000);
 
   useEffect(() => {
     if (messages.length > prevCountRef.current) {

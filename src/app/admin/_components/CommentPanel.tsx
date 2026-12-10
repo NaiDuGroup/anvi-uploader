@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MessageCircle, X, Send, Pencil, Trash2, Check } from "lucide-react";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { useIdlePolling } from "@/hooks/useIdlePolling";
 
 interface CommentMessage {
   id: string;
@@ -108,14 +109,11 @@ export default function CommentPanel({
     fetchComments();
   }, [fetchComments]);
 
-  useEffect(() => {
-    // Pause refresh while the user is mid-edit so we don't clobber their
-    // unsaved draft with a server snapshot. Same goes for the destructive
-    // confirm prompt — the row is about to disappear either way.
-    if (editingId || confirmDeleteId) return;
-    const interval = setInterval(fetchComments, 5000);
-    return () => clearInterval(interval);
-  }, [fetchComments, editingId, confirmDeleteId]);
+  // Pause refresh while the user is mid-edit so we don't clobber their
+  // unsaved draft with a server snapshot. Same goes for the destructive
+  // confirm prompt — the row is about to disappear either way. Also paused
+  // in a hidden/idle tab so the database can sleep.
+  useIdlePolling(fetchComments, 5000, { enabled: !editingId && !confirmDeleteId });
 
   useEffect(() => {
     if (messages.length > prevCountRef.current) {

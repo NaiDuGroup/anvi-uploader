@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef, use } from "react";
+import { useEffect, useState, useCallback, use } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { cabinetStatusHint } from "@/lib/cabinetStatusHint";
@@ -8,6 +8,7 @@ import type { ClientVisibleStatus } from "@/lib/validations";
 import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { useIdlePolling } from "@/hooks/useIdlePolling";
 import Link from "next/link";
 import {
   Loader2,
@@ -62,7 +63,6 @@ export default function TrackPage({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchStatus = useCallback(
     async (isManual = false) => {
@@ -89,16 +89,14 @@ export default function TrackPage({
 
   useEffect(() => {
     fetchStatus();
-    intervalRef.current = setInterval(() => fetchStatus(), POLL_INTERVAL_MS);
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
   }, [fetchStatus]);
 
+  // Pauses in a hidden/idle tab so the database can sleep.
+  const pollStatus = useCallback(() => void fetchStatus(), [fetchStatus]);
+  useIdlePolling(pollStatus, POLL_INTERVAL_MS);
+
   const handleRefresh = () => {
-    if (intervalRef.current) clearInterval(intervalRef.current);
     fetchStatus(true);
-    intervalRef.current = setInterval(() => fetchStatus(), POLL_INTERVAL_MS);
   };
 
   if (loading) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState, useTransition } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -31,6 +31,7 @@ import { ACCOUNTANT_HOME } from "@/lib/accountantAccess";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { useOrdersStore } from "@/stores/useOrdersStore";
 import { getInitials } from "@/lib/initials";
+import { useIdlePolling } from "@/hooks/useIdlePolling";
 import AdminFooter, { hasFixedBottomBar, isFullScreenPage } from "./AdminFooter";
 import { AdminMobileNav, type AdminMobileNavEntry } from "./AdminMobileNav";
 import { CORPORATE_COUNT_CHANGED_EVENT } from "../(protected)/shop/corporate-requests/corporateUi";
@@ -163,37 +164,29 @@ export default function AdminAppShell({
     pathname.startsWith("/admin/sheet-papers/");
 
   // «Заявки компаний» badge (on the «Сайт» tab): new storefront requests, refreshed on navigation, after a status
-  // change (window event from the requests pages), on window focus and every minute while visible.
+  // change (window event from the requests pages), on window focus and every minute while the tab is
+  // visible and the user active (an idle tab stops polling so the database can sleep; resuming refreshes).
   const canSeeCorporate = isSuperAdmin(user.role);
   const [corporateNew, setCorporateNew] = useState(0);
+  const loadCorporateNew = useCallback(() => {
+    void fetch("/api/admin/corporate-requests/count", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ new?: number }>) : null))
+      .then((d) => {
+        if (d) setCorporateNew(Number(d.new) || 0);
+      })
+      .catch(() => {});
+  }, []);
   useEffect(() => {
     if (!canSeeCorporate) return;
-    let alive = true;
-    const load = () =>
-      fetch("/api/admin/corporate-requests/count", { cache: "no-store" })
-        .then((r) => (r.ok ? (r.json() as Promise<{ new?: number }>) : null))
-        .then((d) => {
-          if (alive && d) setCorporateNew(Number(d.new) || 0);
-        })
-        .catch(() => {});
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void load();
-    };
-    void load();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, 60_000);
-    window.addEventListener(CORPORATE_COUNT_CHANGED_EVENT, load);
-    window.addEventListener("focus", load);
-    document.addEventListener("visibilitychange", onVisible);
+    loadCorporateNew();
+    window.addEventListener(CORPORATE_COUNT_CHANGED_EVENT, loadCorporateNew);
+    window.addEventListener("focus", loadCorporateNew);
     return () => {
-      alive = false;
-      clearInterval(timer);
-      window.removeEventListener(CORPORATE_COUNT_CHANGED_EVENT, load);
-      window.removeEventListener("focus", load);
-      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(CORPORATE_COUNT_CHANGED_EVENT, loadCorporateNew);
+      window.removeEventListener("focus", loadCorporateNew);
     };
-  }, [canSeeCorporate, pathname]);
+  }, [canSeeCorporate, pathname, loadCorporateNew]);
+  useIdlePolling(loadCorporateNew, 60_000, { enabled: canSeeCorporate });
   const navBadge = (href: string) => (href === "/admin/shop" ? corporateNew : 0);
 
   const visibleNav = NAV_ITEMS.filter((item) => {

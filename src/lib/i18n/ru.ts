@@ -2377,6 +2377,7 @@ export const ru: TranslationDictionary = {
     groupTotalLm: (m) => `≈${m.toFixed(2)} пог.м`,
     rollWidth: (m) => `Рулон ${m} м`,
     includeDelivered: "Показать завершённые",
+    pollingPaused: "Обновление на паузе — пошевелите мышью",
     overviewAll: "Все типы",
     overviewMultiSelectHint: "Ctrl/⌘ + клик — выбрать несколько типов",
     volumeSheets: (n) => {

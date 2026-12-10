@@ -2,6 +2,7 @@
 
 import useSWR from "swr";
 import { fetcher } from "./fetcher";
+import { usePollingAllowed, useRefreshOnResume } from "@/hooks/useIdlePolling";
 
 export interface CabinetOrdersSummary {
   /** All of the customer's orders, ignoring filters. */
@@ -59,6 +60,7 @@ function cabinetOrdersKey(q: CabinetOrdersQuery): string {
 
 /** One page of the customer's orders (server-side search / sort / pagination). */
 export function useCabinetOrders(query: CabinetOrdersQuery) {
+  const pollingAllowed = usePollingAllowed();
   const { data, error, isLoading, isValidating, mutate } = useSWR<CabinetOrdersResponse>(
     cabinetOrdersKey(query),
     fetcher,
@@ -67,12 +69,13 @@ export function useCabinetOrders(query: CabinetOrdersQuery) {
       // Refresh on tab focus so switching back from another app shows the
       // latest unread badges immediately, not after the next poll tick.
       revalidateOnFocus: true,
-      // Poll in the background (SWR pauses polling while the tab is hidden).
-      refreshInterval: CABINET_LIST_POLL_INTERVAL_MS,
+      // Poll in the background; none in a hidden/idle tab (DB can sleep).
+      refreshInterval: pollingAllowed ? CABINET_LIST_POLL_INTERVAL_MS : 0,
       // Keep the current page on screen while the next page / sort loads.
       keepPreviousData: true,
     },
   );
+  useRefreshOnResume(pollingAllowed, () => void mutate());
 
   return {
     data: data ?? null,
@@ -84,15 +87,17 @@ export function useCabinetOrders(query: CabinetOrdersQuery) {
 }
 
 export function useCabinetOrderDetail(orderId: string | null) {
+  const pollingAllowed = usePollingAllowed();
   const { data, error, isLoading, mutate } = useSWR(
     orderId ? `/api/cabinet/orders/${orderId}` : null,
     fetcher,
     {
       dedupingInterval: 5000,
       revalidateOnFocus: false,
-      refreshInterval: CABINET_DETAIL_POLL_INTERVAL_MS,
+      refreshInterval: pollingAllowed ? CABINET_DETAIL_POLL_INTERVAL_MS : 0,
     },
   );
+  useRefreshOnResume(pollingAllowed, () => void mutate(), orderId !== null);
 
   return {
     order: data ?? null,
