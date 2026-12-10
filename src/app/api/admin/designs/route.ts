@@ -18,6 +18,7 @@ import {
   withDesignProducts,
   type DesignProductColumns,
 } from "@/lib/design/designProduct";
+import { persistDesignPhotos } from "@/lib/design/designPhotosServer";
 import { loadMugVariant, mugVariantFields } from "@/lib/mug/mugVariant";
 import { loadNotebookVariant, notebookVariantFields } from "@/lib/notebook/notebookVariant";
 
@@ -119,6 +120,8 @@ export async function POST(request: NextRequest) {
     }
 
     const geometry = resolveDesignGeometry({ widthCm, heightCm, dpi });
+    // Photos still under the expiring `uploads/` (older designs): keep a permanent copy.
+    doc = (await persistDesignPhotos(doc)).doc;
 
     const created = await prisma.design.create({
       data: {

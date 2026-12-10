@@ -60,7 +60,7 @@ export async function uploadDesignRender(input: {
   fileName: string;
 }): Promise<DesignRenderKeys> {
   const printBlob = await exportCanvasAsBlob(input.exportCanvas, input.dpi);
-  // `designRender` scope → `designs/…`: not under the 7-day `uploads/` lifecycle rule.
+  // `designRender` scope → `designs/…`: not under the 180-day `uploads/` lifecycle rule.
   const printUpload = await uploadFile(blobToFile(printBlob, input.fileName), "designRender");
 
   const thumbBlob = await buildThumbnailBlob(input.exportCanvas);

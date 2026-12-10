@@ -3,7 +3,7 @@
  * Pure (no DB, no storage) — client-safe and unit-tested.
  *
  * Order uploads live under `uploads/…`, which an R2 lifecycle rule deletes
- * after 7 days (`ORDER_FILE_LIFECYCLE_DAYS`). Saving a file to the library
+ * after 180 days (`ORDER_FILE_LIFECYCLE_DAYS`). Saving a file to the library
  * copies it server-side to `library/<clientId|common>/<id>-<name>` in the same
  * bucket: no lifecycle rule covers that prefix, so the copy stays until staff
  * delete it. Nothing in the code deletes `library/` keys except the library's

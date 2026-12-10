@@ -25,7 +25,7 @@ import { hasDotSegment } from "@/lib/uploads/keyPath";
  * into every template and product. Template texts are bound by key
  * (`bind: "name"`), so switching template keeps the text. Pure.
  *
- * Logo: an upload key (`uploads/…`) lives only 7 days, so the account keeps
+ * Logo: an upload key (`uploads/…`) lives only 180 days, so the account keeps
  * the logo only when its key is durable (`shop-orders/…`, a file of a placed
  * order); otherwise the account stores no logo and the picture stays in this
  * browser (`localId`, IndexedDB) — see `accountStudioFields`.
@@ -103,7 +103,7 @@ export function cleanFields(f: StudioFields): StudioFields {
   return out;
 }
 
-/** What the account may keep: the logo only with a durable key (uploads expire in 7 days). */
+/** What the account may keep: the logo only with a durable key (uploads expire after 180 days). */
 export function accountStudioFields(f: StudioFields): StudioFields {
   const out: StudioFields = cleanFields(f);
   if (out.logo && !out.logo.key?.startsWith("shop-orders/")) delete out.logo;

@@ -45,7 +45,7 @@ Produse personalizate, imprimate după fișierul trimis de Client: carnete A5 ș
 2. Nu acceptăm plata la livrare (ramburs).
 3. Datele cardului sunt introduse pe pagina Paynet. Noi nu vedem și nu păstrăm datele cardului dvs.
 4. Producția începe numai după confirmarea plății.
-5. Comenzile neachitate nu se produc. Ele și fișierele lor se șterg automat după 30 de zile.
+5. Comenzile neachitate nu se produc. Fișierele lor se șterg automat după 6 luni.
 
 ### Restituirea banilor
 
@@ -84,7 +84,7 @@ Aveți dreptul să returnați sau să reclamați produsele în condițiile [Poli
 2. Clientul răspunde pentru încălcarea drepturilor terților prin fișierele sale și ne despăgubește pentru pretențiile terților cauzate de aceste fișiere.
 3. Putem refuza imprimarea unui conținut ilegal, ofensator, discriminatoriu, care incită la ură sau violență, pornografic, care încalcă drepturi ale terților sau care este contrar legii. În acest caz restituim banii pentru produsul respectiv.
 4. Folosim fișierele doar pentru executarea comenzii, comenzi repetate și rezolvarea reclamațiilor. Nu le publicăm și nu le transmitem altor persoane, cu excepția furnizorilor tehnici (vezi Politica de confidențialitate). Pentru a arăta lucrarea dvs. ca exemplu (portofoliu) cerem acordul separat al dvs.
-5. Fișierele se păstrează în contul dvs. pentru comenzi repetate. Le puteți șterge oricând din cont. Fișierele comenzilor neachitate se șterg după 30 de zile.
+5. Fișierele se păstrează în contul dvs. pentru comenzi repetate. Le puteți șterge oricând din cont. Fișierele comenzilor neachitate se șterg după 6 luni.
 6. **Calitatea fișierului.** Imprimăm fișierul așa cum este trimis. Dacă fișierul are rezoluție mică, este neclar, are proporții greșite sau conține greșeli (text, culori, elemente tăiate) și **site-ul sau echipa noastră v-a avertizat** despre aceasta, iar dvs. ați confirmat comanda, rezultatul nu este un defect și nu dă dreptul la refacere gratuită sau la restituire.
 
 ## 10. Limitarea răspunderii
@@ -155,7 +155,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 2. Оплату при получении (наложенный платёж) мы не принимаем.
 3. Данные карты вводятся на странице Paynet. Мы их не видим и не храним.
 4. Производство начинается только после подтверждения оплаты.
-5. Неоплаченные заказы не выполняются. Через 30 дней они автоматически удаляются вместе с файлами.
+5. Неоплаченные заказы не выполняются. Их файлы автоматически удаляются через 6 месяцев.
 
 ### Возврат денег
 
@@ -201,7 +201,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
    В этом случае мы вернём деньги за этот товар.
 4. Мы используем файлы только для выполнения заказа, повторных заказов и разбора претензий. Мы не публикуем файлы и не передаём их другим людям. Исключение — технические подрядчики (см. Политику конфиденциальности). Показать вашу работу как пример (в портфолио) мы можем только с вашего отдельного согласия.
-5. Файлы хранятся в вашем кабинете для повторных заказов. Вы можете удалить их в кабинете в любой момент. Файлы неоплаченных заказов удаляются через 30 дней.
+5. Файлы хранятся в вашем кабинете для повторных заказов. Вы можете удалить их в кабинете в любой момент. Файлы неоплаченных заказов удаляются через 6 месяцев.
 6. **Качество файла.** Мы печатаем файл в том виде, в каком его прислали. Проблемы файла — это, например, низкое разрешение, нечёткость, неверные пропорции или ошибки в тексте, цветах и обрезанных элементах. Если **сайт или наши сотрудники предупредили вас** о такой проблеме, а вы подтвердили заказ, результат не считается дефектом. Бесплатная перепечатка или возврат денег в этом случае не положены.
 
 ## 10. Ограничение ответственности
@@ -272,7 +272,7 @@ Personalised products printed from the file the Customer sends: A5 notebooks and
 2. We do not accept cash on delivery.
 3. Card details are entered on the Paynet page. We do not see or store your card details.
 4. Production starts only after the payment is confirmed.
-5. Unpaid orders are not produced. They and their files are deleted automatically after 30 days.
+5. Unpaid orders are not produced. Their files are deleted automatically after 6 months.
 
 ### Refunds
 
@@ -311,7 +311,7 @@ You may return or claim products under the [Returns and complaints policy](https
 2. The Customer is liable for any infringement of third-party rights through their files and indemnifies us against third-party claims caused by these files.
 3. We may refuse to print content that is illegal, offensive, discriminatory, incites hatred or violence, is pornographic, infringes the rights of third parties or is otherwise contrary to law. In that case we refund the money for that product.
 4. We use the files only to fulfil the order, for repeat orders and to handle complaints. We do not publish them or pass them on to anyone else, except technical providers (see the Privacy policy). To show your work as an example (portfolio), we ask for your separate consent.
-5. Files are kept in your account for repeat orders. You can delete them from your account at any time. Files of unpaid orders are deleted after 30 days.
+5. Files are kept in your account for repeat orders. You can delete them from your account at any time. Files of unpaid orders are deleted after 6 months.
 6. **File quality.** We print the file as it is sent. If the file has low resolution, is blurry, has wrong proportions or contains mistakes (text, colours, cut-off elements) and **the site or our team warned you** about it, and you confirmed the order, the result is not a defect and does not entitle you to a free reprint or a refund.
 
 ## 10. Limitation of liability

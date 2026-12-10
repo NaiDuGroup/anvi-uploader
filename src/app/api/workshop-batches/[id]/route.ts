@@ -1,7 +1,7 @@
 /**
  * Soft-delete a workshop batch history entry. The underlying R2 object is
  * left in place — the standard `uploads/` lifecycle rule will delete it at
- * `createdAt + 7 days`. This keeps the endpoint free of side effects on the
+ * `createdAt + 180 days`. This keeps the endpoint free of side effects on the
  * object storage happy path (no permission or timing coupling).
  */
 

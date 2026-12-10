@@ -5,7 +5,7 @@ const s = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many
 export const libraryEn: LibraryDictionary = {
   pageTitle: "Design library",
   pageIntro:
-    "Recurring client designs and common ones. Unlike order files, they are not deleted after 7 days. Save a file with «To library» next to it in an order; use it with «From library» in a new order.",
+    "Recurring client designs and common ones. Unlike order files, they are not deleted after 6 months. Save a file with «To library» next to it in an order; use it with «From library» in a new order.",
   archiveToggle: "Archive",
   searchPlaceholder: "Title, tag, client or phone",
   searchAria: "Search the library",
@@ -67,14 +67,14 @@ export const libraryEn: LibraryDictionary = {
   saveAllTitle: (num) => `All files of order #${num} to the library`,
   fileLabel: (name) => `File: ${name}`,
   orderFilesInfo: (n) => `Files in the order: ${n}. Titles come from file names; links and deleted files are skipped.`,
-  savedOne: "The design is saved to the library. It will not be deleted after 7 days.",
-  savedMany: (n) => `Saved to the library: ${n}. These files will not be deleted after 7 days.`,
+  savedOne: "The design is saved to the library. It will not be deleted after 6 months.",
+  savedMany: (n) => `Saved to the library: ${n}. These files will not be deleted after 6 months.`,
   skipped: (n) => `Skipped: ${n}`,
   openLibrary: "Open library",
   done: "Done",
 
   inLibraryBadge: "In library",
-  inLibraryTitle: "The design is kept in the library and will not be deleted after 7 days",
+  inLibraryTitle: "The design is kept in the library and will not be deleted after 6 months",
   saveToLibrary: "To library",
   saveToLibraryTitle: "To library — keep the design for good",
   saveAllLink: "All to library",
@@ -98,7 +98,7 @@ export const libraryEn: LibraryDictionary = {
   addFromLibrary: "Add from library",
   reuseLibrary: "From library",
   reuseLink: "Link from the previous order",
-  reuseStorage: "File from the previous order (kept 7 days after upload)",
+  reuseStorage: "File from the previous order (kept 6 months after upload)",
   removeFile: "Remove file",
   missingFile: "Upload the file again:",
   missingFileGone: "(deleted from storage)",
@@ -113,7 +113,7 @@ export const libraryEn: LibraryDictionary = {
 
   hintTitle: "Save the designs to the library?",
   hintText: (num, n) =>
-    `Order #${num} has ${s(n, "file", "files")} not in the library — they are deleted 7 days after upload.`,
+    `Order #${num} has ${s(n, "file", "files")} not in the library — they are deleted 6 months after upload.`,
   hintAction: "All to library",
   hintDismiss: "Not now",
 

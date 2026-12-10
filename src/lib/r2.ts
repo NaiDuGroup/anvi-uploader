@@ -12,7 +12,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 /**
  * Logical bucket selector.
  *
- * - `uploads`: private order files, lifecycle-expired after a short period (e.g. 7 days).
+ * - `uploads`: private order files, lifecycle-expired under `uploads/` (180 days) and `layouts/` (30 days).
  * - `catalog`: public, long-lived assets — catalog product photos, company logo.
  */
 export type BucketKind = "uploads" | "catalog";

@@ -2755,7 +2755,7 @@ export interface TranslationDictionary {
     /**
      * Auto-batcher CTA on the notebook section header + modal copy.
      * Flow: collect SENT_TO_WORKSHOP notebook files → split into ≤ 8-slot
-     * PNGs → download + save to 7-day history → flip orders to
+     * PNGs → download + save to 6-month history → flip orders to
      * WORKSHOP_PRINTING. See `SendNotebookSectionToWorkshopModal.tsx`.
      */
     /** Button on the section header: "Собрать · N блокнотов". `fresh` is the
@@ -2860,7 +2860,7 @@ export interface TranslationDictionary {
     historyEmpty: string;
     /** Badge for a live entry with more than 24h left. */
     historyExpiresIn: (days: number) => string;
-    /** Badge for the last day of the 7-day window. */
+    /** Badge for the last day of the lifecycle window. */
     historyExpiresToday: string;
     /** Badge shown when the R2 lifecycle rule has already deleted the object. */
     historyExpired: string;

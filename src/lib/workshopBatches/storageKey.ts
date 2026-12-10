@@ -2,7 +2,7 @@
  * Build an object-storage key for a saved workshop-batch layout.
  *
  * Key shape mirrors the existing order-file convention (`uploads/<ts>-<nano>-<name>`)
- * so that the same R2 7-day lifecycle rule (prefix `uploads/`) sweeps the
+ * so that the same R2 180-day lifecycle rule (prefix `uploads/`) sweeps the
  * objects. We nest under `uploads/workshop-batches/` for humans browsing the
  * bucket, but the timestamp prefix guarantees uniqueness even without the sub-
  * prefix.

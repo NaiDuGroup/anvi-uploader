@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Standalone tools page for workshop operators: the notebook and pen batch
- * layout composers plus a shared 7-day history. Deliberately gated the same
+ * layout composers plus a shared 6-month history. Deliberately gated the same
  * way as `/admin/workshop-board` — studio `admin` accounts must not see
  * production floor tooling.
  */

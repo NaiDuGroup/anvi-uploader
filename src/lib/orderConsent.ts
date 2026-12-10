@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/i18n/types";
  * change in substance: the order keeps the version the
  * guest agreed to (`orders.consent_version`).
  */
-export const ORDER_CONSENT_VERSION = "2026-11-05";
+export const ORDER_CONSENT_VERSION = "2026-12-10";
 
 /** Privacy policy on the storefront (anvi.md). Language via `?lang=` (sets `shop_lang`). */
 export const PRIVACY_POLICY_URL = "https://anvi.md/confidentialitate";

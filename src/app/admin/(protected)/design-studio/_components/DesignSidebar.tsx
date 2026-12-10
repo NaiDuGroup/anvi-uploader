@@ -247,7 +247,8 @@ function PhotoPanel({ canvas }: { canvas: { width: number; height: number } }) {
       try {
         for (const file of files) {
           const dimensions = await getImageDimensions(file);
-          const { fileUrl } = await uploadFile(file);
+          // `designs/photos/…`: kept with the design (not the expiring `uploads/`).
+          const { fileUrl } = await uploadFile(file, "designPhoto");
           await preloadDesignImage(fileUrl);
           addElementRelative(createImageElement(canvas, fileUrl, "upload", dimensions), canvas);
         }

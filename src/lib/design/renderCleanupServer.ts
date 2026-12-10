@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { deleteLocalFile } from "@/lib/local-storage";
 import { deleteObjects, isLocalObjectStorage } from "@/lib/r2";
-import { DESIGN_RENDER_PREFIX } from "./renderCleanup";
+import { isDesignRenderKey } from "./renderCleanup";
 
 /**
  * Delete superseded `designs/` render objects that no design and no order
@@ -10,7 +10,7 @@ import { DESIGN_RENDER_PREFIX } from "./renderCleanup";
  */
 export async function deleteUnusedDesignRenders(keys: readonly string[]): Promise<void> {
   for (const key of keys) {
-    if (!key.startsWith(DESIGN_RENDER_PREFIX)) continue;
+    if (!isDesignRenderKey(key)) continue;
     try {
       const [designs, files] = await Promise.all([
         prisma.design.count({ where: { OR: [{ renderKey: key }, { thumbKey: key }] } }),

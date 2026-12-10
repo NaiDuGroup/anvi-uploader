@@ -10,7 +10,7 @@ function plural(n: number, one: string, few: string): string {
 export const libraryRo: LibraryDictionary = {
   pageTitle: "Bibliotecă machete",
   pageIntro:
-    "Machetele repetate ale clienților și cele comune. Nu se șterg după 7 zile, ca fișierele comenzilor. Salvare — butonul «În bibliotecă» la fișierul din comandă; folosire — «Din bibliotecă» într-o comandă nouă.",
+    "Machetele repetate ale clienților și cele comune. Nu se șterg după 6 luni, ca fișierele comenzilor. Salvare — butonul «În bibliotecă» la fișierul din comandă; folosire — «Din bibliotecă» într-o comandă nouă.",
   archiveToggle: "Arhivă",
   searchPlaceholder: "Denumire, etichetă, client sau telefon",
   searchAria: "Căutare în bibliotecă",
@@ -73,14 +73,14 @@ export const libraryRo: LibraryDictionary = {
   fileLabel: (name) => `Fișier: ${name}`,
   orderFilesInfo: (n) =>
     `Fișiere în comandă: ${n}. Denumirile — după numele fișierelor; linkurile și fișierele deja șterse vor fi omise.`,
-  savedOne: "Macheta a fost salvată în bibliotecă. Nu se va șterge după 7 zile.",
-  savedMany: (n) => `Salvate în bibliotecă: ${n}. Aceste fișiere nu se vor șterge după 7 zile.`,
+  savedOne: "Macheta a fost salvată în bibliotecă. Nu se va șterge după 6 luni.",
+  savedMany: (n) => `Salvate în bibliotecă: ${n}. Aceste fișiere nu se vor șterge după 6 luni.`,
   skipped: (n) => `Omise: ${n}`,
   openLibrary: "Deschide biblioteca",
   done: "Gata",
 
   inLibraryBadge: "În bibliotecă",
-  inLibraryTitle: "Macheta e păstrată în bibliotecă și nu se va șterge după 7 zile",
+  inLibraryTitle: "Macheta e păstrată în bibliotecă și nu se va șterge după 6 luni",
   saveToLibrary: "În bibliotecă",
   saveToLibraryTitle: "În bibliotecă — păstrează macheta definitiv",
   saveAllLink: "Toate în bibliotecă",
@@ -104,7 +104,7 @@ export const libraryRo: LibraryDictionary = {
   addFromLibrary: "Adaugă din bibliotecă",
   reuseLibrary: "Din bibliotecă",
   reuseLink: "Link din comanda anterioară",
-  reuseStorage: "Fișier din comanda anterioară (păstrat 7 zile de la încărcare)",
+  reuseStorage: "Fișier din comanda anterioară (păstrat 6 luni de la încărcare)",
   removeFile: "Elimină fișierul",
   missingFile: "Fișierul trebuie încărcat din nou:",
   missingFileGone: "(șters din stocare)",
@@ -119,7 +119,7 @@ export const libraryRo: LibraryDictionary = {
 
   hintTitle: "Salvați machetele în bibliotecă?",
   hintText: (num, n) =>
-    `În comanda #${num} ${plural(n, "fișier nu este", "fișiere nu sunt")} în bibliotecă — se vor șterge la 7 zile după încărcare.`,
+    `În comanda #${num} ${plural(n, "fișier nu este", "fișiere nu sunt")} în bibliotecă — se vor șterge la 6 luni după încărcare.`,
   hintAction: "Toate în bibliotecă",
   hintDismiss: "Nu acum",
 

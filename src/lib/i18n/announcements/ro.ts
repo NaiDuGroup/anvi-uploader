@@ -19,7 +19,7 @@ export const announcementsRo: AnnouncementsDictionary = {
         insert: "Într-o comandă nouă apăsați «Adaugă din bibliotecă» și alegeți macheta salvată.",
         repeat: "«Repetă comanda» completează singur clientul, pozițiile și fișierele.",
       },
-      note: "Fișierele comenzilor se șterg după 7 zile, iar în bibliotecă se păstrează mereu.",
+      note: "Fișierele comenzilor se șterg după 6 luni, iar în bibliotecă se păstrează mereu.",
       action: "Deschide biblioteca",
     },
   },

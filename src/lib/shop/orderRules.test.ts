@@ -41,12 +41,12 @@ describe("storefront order files", () => {
     status: "NEW",
     paymentStatus: "paid",
     isPaid: true,
-    createdAt: new Date(now.getTime() - 60 * DAY),
+    createdAt: new Date(now.getTime() - 200 * DAY),
     deletedAt: null,
     ...over,
   });
 
-  it("copies uploads/ keys to shop-orders/, which the 7-day lifecycle badge ignores", () => {
+  it("copies uploads/ keys to shop-orders/, which the lifecycle badge ignores", () => {
     const key = shopOrderFileKey("uploads/1701234567890-abc-logo.png");
     expect(key).toBe("shop-orders/1701234567890-abc-logo.png");
     expect(isShopOrderFileKey(key)).toBe(true);
@@ -59,7 +59,7 @@ describe("storefront order files", () => {
     }
   });
 
-  it("releases files once DELIVERED or cancelled (trash), but not before 14 days from creation", () => {
+  it("releases files once DELIVERED or cancelled (trash), but not before 180 days (6 months) from creation", () => {
     expect(shopOrderFilesReleasable(order({ status: "DELIVERED" }), now)).toBe(true);
     expect(shopOrderFilesReleasable(order({ deletedAt: now }), now)).toBe(true);
     // A pay-on-delivery order is worked on unpaid: its files are never «abandoned».
@@ -68,12 +68,16 @@ describe("storefront order files", () => {
     expect(shopOrderFilesReleasable(order({ ...pod, shopCustomerId: "c1" }), now)).toBe(false);
     expect(shopOrderFilesReleasable(order({ ...pod, paymentProvider: "paynet" }), now)).toBe(true);
     expect(shopOrderFilesReleasable(order({ status: "DELIVERED", createdAt: new Date(now.getTime() - 3 * DAY) }), now)).toBe(false);
+    // The former 14 days are not enough any more.
+    expect(shopOrderFilesReleasable(order({ status: "DELIVERED", createdAt: new Date(now.getTime() - 15 * DAY) }), now)).toBe(false);
+    expect(shopOrderFilesReleasable(order({ status: "DELIVERED", createdAt: new Date(now.getTime() - 179 * DAY) }), now)).toBe(false);
+    expect(shopOrderFilesReleasable(order({ status: "DELIVERED", createdAt: new Date(now.getTime() - 180 * DAY) }), now)).toBe(true);
   });
 
-  it("releases files of an order never paid after 30 days", () => {
+  it("releases files of an order never paid after 180 days", () => {
     const unpaid = { paymentStatus: "pending", isPaid: false };
-    expect(shopOrderFilesReleasable(order({ ...unpaid, createdAt: new Date(now.getTime() - 31 * DAY) }), now)).toBe(true);
-    expect(shopOrderFilesReleasable(order({ ...unpaid, createdAt: new Date(now.getTime() - 20 * DAY) }), now)).toBe(false);
+    expect(shopOrderFilesReleasable(order({ ...unpaid, createdAt: new Date(now.getTime() - 181 * DAY) }), now)).toBe(true);
+    expect(shopOrderFilesReleasable(order({ ...unpaid, createdAt: new Date(now.getTime() - 31 * DAY) }), now)).toBe(false);
   });
 
   it("never selects studio orders", () => {
@@ -87,10 +91,10 @@ describe("storefront order files", () => {
     expect(shopOrderFilesReleasable(order({ shopCustomerId: null, status: "DELIVERED" }), now)).toBe(true);
   });
 
-  it("account orders never paid are released after 30 days", () => {
+  it("account orders never paid are released after 180 days", () => {
     const acc = { shopCustomerId: "cust-1", paymentStatus: "pending", isPaid: false };
-    expect(shopOrderFilesReleasable(order({ ...acc, createdAt: new Date(now.getTime() - 31 * DAY) }), now)).toBe(true);
-    expect(shopOrderFilesReleasable(order({ ...acc, createdAt: new Date(now.getTime() - 29 * DAY) }), now)).toBe(false);
+    expect(shopOrderFilesReleasable(order({ ...acc, createdAt: new Date(now.getTime() - 181 * DAY) }), now)).toBe(true);
+    expect(shopOrderFilesReleasable(order({ ...acc, createdAt: new Date(now.getTime() - 31 * DAY) }), now)).toBe(false);
   });
 
   it("an object still used by a kept order (repeated order, same key) is not deleted", () => {

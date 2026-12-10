@@ -8,7 +8,7 @@
  * `/admin/workshop-batches` next to the notebook / pen / freepack tools.
  *
  * Compose is entirely client-side; the only server interaction is the
- * best-effort save into the shared 7-day history. Unlike the board flow this
+ * best-effort save into the shared 6-month history. Unlike the board flow this
  * tool never touches order statuses — the operator is working from loose
  * files, not from the queue.
  */
@@ -215,7 +215,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
       const fileName = buildMugSheetFileName(tiles.map(() => null));
       // 1. Give the operator the file immediately — history is a bonus, not a gate.
       downloadBlob(result.blob, fileName);
-      // 2. Best-effort persist into the shared 7-day history.
+      // 2. Best-effort persist into the shared 6-month history.
       try {
         await uploadWorkshopBatch({
           kind: "mug",

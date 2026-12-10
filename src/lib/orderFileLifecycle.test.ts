@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  ORDER_FILE_LEGACY_LIFECYCLE_DAYS,
   ORDER_FILE_LIFECYCLE_DAYS,
+  ORDER_FILE_LIFECYCLE_EXTENDED_AT,
   computeLifecycleStatus,
+  oldestLiveUploadAt,
+  orderFileExpiryFromUpload,
   parseOrderFileExpiryAt,
   parseOrderFileUploadedAt,
 } from "./orderFileLifecycle";
@@ -54,13 +58,88 @@ describe("parseOrderFileExpiryAt", () => {
   });
 
   it("returns uploadedAt + ORDER_FILE_LIFECYCLE_DAYS for a valid key", () => {
-    const uploadedAtMs = 1701234567890;
+    const uploadedAtMs = Date.parse("2027-01-15T09:30:00Z");
     const result = parseOrderFileExpiryAt(
       `uploads/${uploadedAtMs}-abc12345-document.pdf`,
     );
     expect(result).toEqual(
       new Date(uploadedAtMs + ORDER_FILE_LIFECYCLE_DAYS * ONE_DAY_MS),
     );
+  });
+
+  it("keeps the old 7 days for a file already gone before the rule was extended", () => {
+    const uploadedAtMs = 1701234567890; // 2023
+    expect(parseOrderFileExpiryAt(`uploads/${uploadedAtMs}-abc12345-document.pdf`)).toEqual(
+      new Date(uploadedAtMs + ORDER_FILE_LEGACY_LIFECYCLE_DAYS * ONE_DAY_MS),
+    );
+  });
+});
+
+describe("orderFileExpiryFromUpload", () => {
+  it("files are kept 6 months (180 days)", () => {
+    expect(ORDER_FILE_LIFECYCLE_DAYS).toBe(180);
+  });
+
+  it("the R2 rule was extended on 2026-12-10 (~17:50 UTC, taken as 17:00)", () => {
+    expect(ORDER_FILE_LIFECYCLE_EXTENDED_AT.toISOString()).toBe("2026-12-10T17:00:00.000Z");
+    // Its 7 days ended that morning: already gone.
+    const gone = new Date("2026-12-03T12:00:00Z");
+    expect(orderFileExpiryFromUpload(gone)).toEqual(new Date("2026-12-10T12:00:00Z"));
+    // Still there at the change: 180 days.
+    const kept = new Date("2026-12-04T12:00:00Z");
+    expect(orderFileExpiryFromUpload(kept)).toEqual(new Date(kept.getTime() + 180 * ONE_DAY_MS));
+  });
+
+  const ext = ORDER_FILE_LIFECYCLE_EXTENDED_AT.getTime();
+
+  it("a file whose 7 days ran out before the extension expired after 7 days", () => {
+    const uploaded = new Date(ext - 7 * ONE_DAY_MS - 1);
+    expect(orderFileExpiryFromUpload(uploaded)).toEqual(new Date(uploaded.getTime() + 7 * ONE_DAY_MS));
+    expect(computeLifecycleStatus(orderFileExpiryFromUpload(uploaded), new Date(ext + ONE_DAY_MS))).toEqual({ kind: "expired" });
+  });
+
+  it("a file still alive when the rule was extended gets 180 days", () => {
+    const uploaded = new Date(ext - 3 * ONE_DAY_MS);
+    expect(orderFileExpiryFromUpload(uploaded)).toEqual(new Date(uploaded.getTime() + 180 * ONE_DAY_MS));
+  });
+
+  it("a file uploaded after the extension gets 180 days", () => {
+    const uploaded = new Date(ext + 10 * ONE_DAY_MS);
+    const expiry = orderFileExpiryFromUpload(uploaded);
+    expect(expiry).toEqual(new Date(uploaded.getTime() + 180 * ONE_DAY_MS));
+    expect(computeLifecycleStatus(expiry, new Date(uploaded.getTime() + 179 * ONE_DAY_MS + ONE_HOUR_MS))).toEqual({
+      kind: "expiresToday",
+    });
+    expect(computeLifecycleStatus(expiry, new Date(uploaded.getTime() + 30 * ONE_DAY_MS))).toEqual({
+      kind: "daysLeft",
+      days: 150,
+    });
+  });
+});
+
+describe("oldestLiveUploadAt", () => {
+  const ext = ORDER_FILE_LIFECYCLE_EXTENDED_AT.getTime();
+
+  it("before the extension: the last 7 days", () => {
+    const now = new Date(ext - 30 * ONE_DAY_MS);
+    expect(oldestLiveUploadAt(now)).toEqual(new Date(now.getTime() - 7 * ONE_DAY_MS));
+  });
+
+  it("soon after the extension: back to 7 days before it, not 180 days", () => {
+    const now = new Date(ext + 20 * ONE_DAY_MS);
+    expect(oldestLiveUploadAt(now)).toEqual(new Date(ext - 7 * ONE_DAY_MS));
+  });
+
+  it("half a year later: the last 180 days", () => {
+    const now = new Date(ext + 400 * ONE_DAY_MS);
+    expect(oldestLiveUploadAt(now)).toEqual(new Date(now.getTime() - 180 * ONE_DAY_MS));
+  });
+
+  it("matches orderFileExpiryFromUpload at the boundary", () => {
+    const now = new Date(ext + 20 * ONE_DAY_MS);
+    const oldest = oldestLiveUploadAt(now);
+    expect(orderFileExpiryFromUpload(oldest).getTime()).toBeGreaterThan(now.getTime());
+    expect(orderFileExpiryFromUpload(new Date(oldest.getTime() - 1)).getTime()).toBeLessThanOrEqual(now.getTime());
   });
 });
 

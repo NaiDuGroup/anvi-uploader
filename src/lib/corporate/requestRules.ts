@@ -154,7 +154,7 @@ export function isHoneypotFilled(raw: unknown): boolean {
   return typeof v === "string" ? v.trim() !== "" : v != null && v !== false;
 }
 
-/** Stored copy of a request file: no expiry prefix (`uploads/` is deleted after 7 days). */
+/** Stored copy of a request file: no expiry prefix (`uploads/` is deleted after 180 days). */
 export const CORPORATE_FILE_PREFIX = "corporate-requests/";
 
 export function corporateFileKey(uploadKey: string): string {

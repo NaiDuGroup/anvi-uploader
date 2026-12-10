@@ -17,7 +17,8 @@ const NOT_PURGED = { OR: [{ metaStatus: null }, { metaStatus: { not: "missing" }
 /**
  * Daily: delete the `shop-orders/` copies of storefront order files once the
  * order is done (DELIVERED / in trash) or abandoned unpaid — see
- * `shopOrderFilesReleasable` (account orders: only unpaid after 30 days; their
+ * `shopOrderFilesReleasable`: 6 months after creation (account orders: only
+ * unpaid after 6 months; their
  * delivered orders keep the files for «Repetă comanda»). The File rows stay,
  * marked `metaStatus='missing'`; an object another kept order still uses
  * (a repeated order reuses the key) is not deleted.
@@ -75,13 +76,27 @@ export async function POST(request: NextRequest) {
       select: { id: true, fileUrl: true },
     });
     const keys = [...new Set(files.map((f) => f.fileUrl))];
-    const others = keys.length
-      ? await prisma.file.findMany({
-          where: { fileUrl: { in: keys }, orderId: { notIn: releasable }, ...NOT_PURGED },
-          select: { fileUrl: true },
-        })
-      : [];
-    const deletable = shopKeysSafeToDelete(keys, new Set(others.map((f) => f.fileUrl)));
+    // Still needed elsewhere: a File row of any order that keeps its files (a
+    // staff «Повторить заказ» reuses `shop-orders/…` keys as they are), an
+    // archived previous version of a replaced file, or an account's studio logo.
+    const [others, archived, logos] = keys.length
+      ? await Promise.all([
+          prisma.file.findMany({
+            where: { fileUrl: { in: keys }, orderId: { notIn: releasable }, ...NOT_PURGED },
+            select: { fileUrl: true },
+          }),
+          prisma.orderFileArchive.findMany({ where: { fileUrl: { in: keys } }, select: { fileUrl: true } }),
+          prisma.$queryRaw<{ key: string }[]>`
+            SELECT studio_fields->'logo'->>'key' AS key FROM shop_customers
+            WHERE studio_fields->'logo'->>'key' = ANY(${keys})`,
+        ])
+      : [[], [], []];
+    const stillUsed = new Set<string>([
+      ...others.map((f) => f.fileUrl),
+      ...archived.map((f) => f.fileUrl),
+      ...logos.map((l) => l.key),
+    ]);
+    const deletable = shopKeysSafeToDelete(keys, stillUsed);
     await deleteShopOrderFiles(deletable);
     await prisma.file.updateMany({
       where: { id: { in: files.map((f) => f.id) } },
