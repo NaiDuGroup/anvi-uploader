@@ -585,6 +585,7 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({
   const hideDelivered = useOrdersStore((s) => s.hideDelivered);
   const needsProcurementOnly = useOrdersStore((s) => s.needsProcurementOnly);
   const needsLayoutOnly = useOrdersStore((s) => s.needsLayoutOnly);
+  const noPriceOnly = useOrdersStore((s) => s.noPriceOnly);
   const setStatusFilter = useOrdersStore((s) => s.setStatusFilter);
   const setDateFilter = useOrdersStore((s) => s.setDateFilter);
   const setCreatedByFilter = useOrdersStore((s) => s.setCreatedByFilter);
@@ -640,10 +641,13 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({
     if (needsLayoutOnly) {
       out.push({ key: "needsLayout", label: t.layoutIssue.adminFilter, onRemove: () => setFilter("needsLayoutOnly", false) });
     }
+    if (noPriceOnly) {
+      out.push({ key: "noPrice", label: t.pricePending.noPriceFilter, onRemove: () => setFilter("noPriceOnly", false) });
+    }
     return out;
   }, [
     statuses, dateFrom, dateTo, createdBy, createdByName, client, clientLabel, clientLabelMissing, hideDelivered,
-    needsProcurementOnly, needsLayoutOnly, t, setStatusFilter, setDateFilter, setCreatedByFilter,
+    needsProcurementOnly, needsLayoutOnly, noPriceOnly, t, setStatusFilter, setDateFilter, setCreatedByFilter,
     setClientFilter, setFilter,
   ]);
 

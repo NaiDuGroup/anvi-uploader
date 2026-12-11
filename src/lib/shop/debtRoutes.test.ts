@@ -102,6 +102,38 @@ describe("bulk «client paid»", () => {
   });
 });
 
+describe("bulk «client paid» — dealer orders without a price («Ждёт цены»)", () => {
+  it("settling all debt leaves a dealer's unpriced order unpaid and says how many", async () => {
+    db.studioCustomer.findUnique.mockResolvedValue({ id: "client-1", isDealer: true });
+    db.order.findMany.mockResolvedValue([order({ id: "a" }), order({ id: "n", price: null })]);
+    const res = await markPaid(new NextRequest("http://x/api", { method: "POST", body: "{}" }), params("client-1"));
+    expect(await res.json()).toEqual({ paidCount: 1, paidTotalMdl: 100, skippedNoPriceCount: 1 });
+    expect(db.order.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["a"] }, isPaid: false },
+      data: { isPaid: true, paidAt: expect.any(Date) },
+    });
+  });
+
+  it("an unpriced dealer order picked explicitly is refused (409, nothing written)", async () => {
+    db.studioCustomer.findUnique.mockResolvedValue({ id: "client-1", isDealer: true });
+    db.order.findMany.mockResolvedValue([order({ id: "n", price: null })]);
+    const res = await markPaid(
+      new NextRequest("http://x/api", { method: "POST", body: JSON.stringify({ orderIds: ["n"] }) }),
+      params("client-1"),
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "price_required", error: "Сначала назначьте цену заказа" });
+    expect(db.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a retail client's order without a price is still marked paid", async () => {
+    db.studioCustomer.findUnique.mockResolvedValue({ id: "client-1", isDealer: false });
+    db.order.findMany.mockResolvedValue([order({ id: "n", price: null })]);
+    const res = await markPaid(new NextRequest("http://x/api", { method: "POST", body: "{}" }), params("client-1"));
+    expect(await res.json()).toEqual({ paidCount: 1, paidTotalMdl: 0 });
+  });
+});
+
 describe("dealer cabinet", () => {
   it("list + «De plată» skip unpaid storefront orders", async () => {
     db.order.findMany.mockResolvedValue([]);

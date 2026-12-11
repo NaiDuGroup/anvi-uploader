@@ -103,6 +103,7 @@ export async function GET(request: NextRequest) {
       hideDelivered: searchParams.get("hideDelivered") === "true",
       needsProcurementOnly: searchParams.get("needsProcurement") === "true",
       needsLayoutOnly: searchParams.get("needsLayout") === "true",
+      noPriceOnly: searchParams.get("noPrice") === "true",
       statuses: statusesParam ? statusesParam.split(",") as OrderStatus[] : [],
       dateFrom: searchParams.get("dateFrom") ?? "",
       dateTo: searchParams.get("dateTo") ?? "",

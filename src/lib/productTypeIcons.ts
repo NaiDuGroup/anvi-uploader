@@ -9,6 +9,7 @@ import {
   Maximize,
   Newspaper,
   Notebook,
+  PackageOpen,
   Package,
   PenLine,
   Shirt,
@@ -49,6 +50,7 @@ export const PRODUCT_TYPE_ICONS: Record<LineTypeKey, LucideIcon> = {
   sublimation_print: Flame,
   gift_set: Gift,
   set_box: Package,
+  custom_item: PackageOpen,
 };
 
 /** Orders made of several product types (cabinet order header). */
@@ -88,5 +90,6 @@ export function lineTypeLabel(key: LineTypeKey, t: TranslationDictionary): strin
     case "sublimation_print": return t.sublimation.productType;
     case "gift_set": return t.giftSet.typeLabel;
     case "set_box": return t.giftSet.boxTypeLabel;
+    case "custom_item": return t.pricePending.customTypeLabel;
   }
 }

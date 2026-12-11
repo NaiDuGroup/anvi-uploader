@@ -18,6 +18,7 @@ import { DtfLineSummary } from "@/app/admin/_components/dtf/DtfLineSummary";
 import { DtfNoFileBadge } from "@/app/admin/_components/dtf/DtfNoFileBadge";
 import { UvLineSummary } from "@/app/admin/_components/uv/UvLineSummary";
 import { SublimationLineSummary } from "@/app/admin/_components/sublimation/SublimationLineSummary";
+import { CustomItemLineSummary } from "@/components/orders/CustomItemLineSummary";
 import { useOrdersStore, FetchOrdersError } from "@/stores/useOrdersStore";
 import { ordersFiltersFromUrl, ordersFiltersToQuery } from "@/lib/ordersFilterUrl";
 import { ActiveFilterChips, ClientFilter, CreatedByFilter } from "./OrderOwnerFilters";
@@ -127,7 +128,7 @@ import type { StaffReplaceTarget } from "./StaffReplaceLayoutFileDialog";
 import { clearLineLayoutIssue, flagLineLayoutIssue } from "@/lib/layoutIssueClient";
 import type { LayoutIssueReason } from "@/lib/layoutIssue";
 import { DealerEditedBadge } from "./DealerEditedBadge";
-import { DealerOrderBadge } from "./DealerOrderBadge";
+import { DealerOrderBadge, NoPriceOrderBadge } from "./DealerOrderBadge";
 import { DealerUrgencyBadge, DealerUrgencyWaiveContext } from "./DealerUrgencyBadge";
 import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
 import type { IssueReasonKey } from "../_lib/constants";
@@ -297,6 +298,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const needsProcurementOnly = useOrdersStore((s) => s.needsProcurementOnly);
   const procurementTodayCount = useOrdersStore((s) => s.procurementTodayCount);
   const needsLayoutOnly = useOrdersStore((s) => s.needsLayoutOnly);
+  const noPriceOnly = useOrdersStore((s) => s.noPriceOnly);
   const layoutIssueOrders = useOrdersStore((s) => s.layoutIssueOrders);
   const selectedStatuses = useOrdersStore((s) => s.statuses);
   const dateFrom = useOrdersStore((s) => s.dateFrom);
@@ -389,6 +391,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
       hideDelivered: store.hideDelivered,
       needsProcurementOnly: store.needsProcurementOnly,
       needsLayoutOnly: store.needsLayoutOnly,
+      noPriceOnly: store.noPriceOnly,
     } : null);
     const urlChanged = wanted
       ? store.applyUrlFilters({ ...wanted, createdBy: createdByForUser(wanted.createdBy, currentUser.id) })
@@ -522,6 +525,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
         hideDelivered: st.hideDelivered,
         needsProcurementOnly: st.needsProcurementOnly,
         needsLayoutOnly: st.needsLayoutOnly,
+        noPriceOnly: st.noPriceOnly,
       },
       window.location.search,
     );
@@ -541,6 +545,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     hideDelivered,
     needsProcurementOnly,
     needsLayoutOnly,
+    noPriceOnly,
   ]);
 
   const prevUnreadRef = useRef<number | null>(null);
@@ -960,6 +965,18 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   />
                   <span className="text-xs text-gray-500">{t.layoutIssue.adminFilter}</span>
                 </label>
+                <label className="flex items-center gap-2 cursor-pointer select-none max-sm:min-h-10">
+                  <input
+                    type="checkbox"
+                    data-testid="admin-filter-no-price"
+                    checked={noPriceOnly}
+                    onChange={(e) => setFilter("noPriceOnly", e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300 cursor-pointer accent-amber-600"
+                  />
+                  <span className="text-xs text-gray-500" title={t.pricePending.noPriceChipTitle}>
+                    {t.pricePending.noPriceFilter}
+                  </span>
+                </label>
               </div>
             </div>
             <OrderTable
@@ -1047,6 +1064,18 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                     className="h-4 w-4 rounded border-gray-300 cursor-pointer accent-amber-600"
                   />
                   <span className="text-xs text-gray-500">{t.layoutIssue.adminFilter}</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer select-none max-sm:min-h-10">
+                  <input
+                    type="checkbox"
+                    data-testid="admin-filter-no-price"
+                    checked={noPriceOnly}
+                    onChange={(e) => setFilter("noPriceOnly", e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300 cursor-pointer accent-amber-600"
+                  />
+                  <span className="text-xs text-gray-500" title={t.pricePending.noPriceChipTitle}>
+                    {t.pricePending.noPriceFilter}
+                  </span>
                 </label>
               </div>
               <ActiveFilterChips t={t} currentUserId={currentUser.id} />
@@ -1684,6 +1713,9 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                 {line.productType === "paper_print" && line.shopLineData != null && (
                   <ShopPrintLineSummary dataRaw={line.shopLineData} className="mb-2" />
                 )}
+                {line.productType === "custom_item" && (
+                  <CustomItemLineSummary dataRaw={line.customItemData} t={t} className="mb-2" />
+                )}
                 <OrderFileSpecs
                   files={line.files}
                   t={t}
@@ -2135,6 +2167,7 @@ function AdminOrderCard({
             #{String(order.orderNumber).padStart(4, "0")}
           </span>
           {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
+          {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
           <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
           <ShopOrderBadge order={order} />
         </div>
@@ -2583,6 +2616,7 @@ const OrderTable = memo(function OrderTable({
                       #{String(order.orderNumber).padStart(4, "0")}
                     </span>
                     {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
+                    {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
                     <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
                     <ShopOrderBadge order={order} />
                     <button
@@ -2947,6 +2981,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                 #{String(order.orderNumber).padStart(4, "0")}
               </span>
               {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
+              {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
               {(order.productType === "mixed" || hasMultipleLineKinds) && (
                 <span
                   className="inline-flex items-center justify-center rounded-md bg-violet-100 text-violet-900 p-1"
@@ -3181,6 +3216,9 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               )}
               {line.productType === "paper_print" && line.shopLineData != null && (
                 <ShopPrintLineSummary dataRaw={line.shopLineData} className="mb-2" />
+              )}
+              {line.productType === "custom_item" && (
+                <CustomItemLineSummary dataRaw={line.customItemData} t={t} className="mb-2" />
               )}
             </AdminOrderLineGroupFrame>
             );

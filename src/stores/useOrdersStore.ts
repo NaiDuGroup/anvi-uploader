@@ -141,6 +141,8 @@ interface Order {
     largeFormatLineData?: unknown;
     businessCardLineData?: unknown;
     shopLineData?: unknown;
+    /** «Другое изделие» (`OrderLine.customItemData`). */
+    customItemData?: unknown;
     /** `OrderLine.productionStatus` (WAITING / NEEDS_LAYOUT / PRINTING / DONE). */
     productionStatus?: string;
     /** «Нужен макет» details (only while `productionStatus` is NEEDS_LAYOUT). */
@@ -169,6 +171,7 @@ const FILTER_STORAGE_KEYS = {
   hideDelivered: "admin-filter-in-progress",
   needsProcurementOnly: "admin-filter-procurement",
   needsLayoutOnly: "admin-filter-needs-layout",
+  noPriceOnly: "admin-filter-no-price",
 } as const;
 
 export type OrdersBoolFilter = keyof typeof FILTER_STORAGE_KEYS;
@@ -236,6 +239,8 @@ interface OrdersState {
   needsProcurementOnly: boolean;
   /** Only orders with a «Нужен макет» line (`needsLayout=true`). */
   needsLayoutOnly: boolean;
+  /** «Без цены»: only dealer orders the studio has not priced yet (`noPrice=true`). */
+  noPriceOnly: boolean;
   statuses: OrderStatus[];
   dateFrom: string;
   dateTo: string;
@@ -305,6 +310,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     hideDelivered: boolean;
     needsProcurementOnly: boolean;
     needsLayoutOnly: boolean;
+    noPriceOnly: boolean;
     statuses: OrderStatus[];
     dateFrom: string;
     dateTo: string;
@@ -319,6 +325,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       params.hideDelivered ? 1 : 0,
       params.needsProcurementOnly ? 1 : 0,
       params.needsLayoutOnly ? 1 : 0,
+      params.noPriceOnly ? 1 : 0,
       params.statuses.join(","),
       params.dateFrom,
       params.dateTo,
@@ -387,6 +394,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     hideDelivered: initBool("admin-filter-in-progress"),
     needsProcurementOnly: initBool(FILTER_STORAGE_KEYS.needsProcurementOnly),
     needsLayoutOnly: initBool(FILTER_STORAGE_KEYS.needsLayoutOnly),
+    noPriceOnly: initBool(FILTER_STORAGE_KEYS.noPriceOnly),
     statuses: initStatusesFilter(),
     dateFrom: initString("admin-filter-date-from"),
     dateTo: initString("admin-filter-date-to"),
@@ -422,6 +430,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         hideDelivered,
         needsProcurementOnly,
         needsLayoutOnly,
+        noPriceOnly,
         statuses,
         dateFrom,
         dateTo,
@@ -436,6 +445,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         hideDelivered,
         needsProcurementOnly,
         needsLayoutOnly,
+        noPriceOnly,
         statuses,
         dateFrom,
         dateTo,
@@ -485,6 +495,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
           if (hideDelivered) params.set("hideDelivered", "true");
           if (needsProcurementOnly) params.set("needsProcurement", "true");
           if (needsLayoutOnly) params.set("needsLayout", "true");
+          if (noPriceOnly) params.set("noPrice", "true");
           if (statuses.length > 0) params.set("statuses", statuses.join(","));
           if (dateFrom) params.set("dateFrom", dateFrom);
           if (dateTo) params.set("dateTo", dateTo);
@@ -702,6 +713,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         hideDelivered: false,
         needsProcurementOnly: false,
         needsLayoutOnly: false,
+        noPriceOnly: false,
       });
       set({ page: 1 });
       get().fetchOrders(false, { replaceList: true });
@@ -717,7 +729,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         cur.client !== f.client ||
         cur.hideDelivered !== f.hideDelivered ||
         cur.needsProcurementOnly !== f.needsProcurementOnly ||
-        cur.needsLayoutOnly !== f.needsLayoutOnly;
+        cur.needsLayoutOnly !== f.needsLayoutOnly ||
+        cur.noPriceOnly !== f.noPriceOnly;
       if (!changed) return false;
       const clientLabel = f.client && f.client === cur.client ? cur.clientLabel : "";
       const clientLabelMissing = f.client === cur.client && cur.clientLabelMissing;

@@ -16,9 +16,42 @@ import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { round2 } from "@/lib/money";
+import { CUSTOM_ITEM_PRODUCT_TYPE } from "@/lib/customItem";
+import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLines/manualLinePrice";
+import { findSheetPapersPricing } from "@/lib/businessCard/sheetPaperStock";
+import {
+  paperPrintDealerLineTotalMdl,
+  pickPaperPrintDealerPaper,
+  type PaperPrintPricePaper,
+} from "@/lib/paperPrint/paperPrintDealerPrice";
 
 function lineCopies(r: ResolvedAdminOrderLine): number {
+  // «Другое изделие»: files are optional, the pieces are on the line.
+  if (r.customItemExtras) return r.customItemExtras.customItemData.quantity;
   return r.input.files.reduce((sum, f) => sum + (Number.isFinite(f.copies) ? f.copies : 0), 0);
+}
+
+/**
+ * The staff «ручная цена» of a line (an edit of a dealer order in the staff
+ * wizard), as the line total; undefined when the line has none (priced by the
+ * calculator). Dealers never send manual prices.
+ */
+function manualLineTotal(r: ResolvedAdminOrderLine, qty: number): number | null | undefined {
+  const pt = r.input.productType;
+  if (isManualUnitPriceType(pt)) {
+    const unit = r.manualUnitPriceMdl;
+    if (unit == null) return undefined;
+    if (pt === "pen") return sellOrNull(penLineTotalMdl(unit, qty));
+    return sellOrNull(round2(unit * qty));
+  }
+  const snapshot =
+    r.largeFormatExtras?.largeFormatLineData ??
+    r.dtfExtras?.dtfLineData ??
+    r.uvExtras?.uvLineData ??
+    r.sublimationExtras?.sublimationLineData ??
+    r.businessCardExtras?.businessCardLineData;
+  const manual = storedManualLineTotalMdl(snapshot);
+  return manual == null ? undefined : sellOrNull(manual);
 }
 
 /** Dealer price per piece: the dealer price when set, else the retail one (as the wizard shows). */
@@ -74,9 +107,11 @@ function designerUvUnit(
 /**
  * Dealer sell total of every resolved order line, computed on the server the
  * same way the order wizard quotes it. Null for a line without a price
- * (paper print, «other» item, item without a price, sheet paper without a
- * price per sheet, UV / sublimation print without a rate) — the studio prices
- * it. A computed 0 is never a price: it would make the line free.
+ * («Другое изделие», paper print the price list does not cover, «other» item,
+ * item without a price, sheet paper without a price per sheet, UV /
+ * sublimation print without a rate) — the studio prices it. A computed 0 is
+ * never a price: it would make the line free. A staff «ручная цена» (staff
+ * edit of a dealer order) wins over the calculated price.
  */
 export async function dealerLineTotalsMdl(
   resolved: ResolvedAdminOrderLine[],
@@ -84,6 +119,14 @@ export async function dealerLineTotalsMdl(
 ): Promise<(number | null)[]> {
   let uvCatalog: UvCatalogJson | null = null;
   const uv = async (): Promise<UvCatalogJson> => (uvCatalog ??= await loadUvCatalog());
+  let paperPrintPaper: PaperPrintPricePaper | null | undefined;
+  const plainPaper = async (): Promise<PaperPrintPricePaper | null> => {
+    if (paperPrintPaper === undefined) {
+      const papers = await findSheetPapersPricing(prisma, { isActive: true });
+      paperPrintPaper = pickPaperPrintDealerPaper(papers);
+    }
+    return paperPrintPaper;
+  };
 
   const out: (number | null)[] = [];
   for (let i = 0; i < resolved.length; i++) {
@@ -97,6 +140,16 @@ export async function dealerLineTotalsMdl(
     } else if (r.giftSetExtras) {
       // «Набор»: the line's share of the set price (dealer price of the template).
       out.push(sellOrNull(r.giftSetExtras.setData.lineTotalMdl));
+    } else if (manualLineTotal(r, qty) !== undefined) {
+      out.push(manualLineTotal(r, qty) ?? null);
+    } else if (pt === CUSTOM_ITEM_PRODUCT_TYPE) {
+      // «Другое изделие»: no price until the studio sets one.
+      out.push(null);
+    } else if (pt === "paper_print") {
+      // From the paper price list (colour A4 / A5 / A6); anything else: the studio prices it.
+      // The paper is read only for a line the price list can cover at all.
+      const coverable = paperPrintDealerLineTotalMdl(r.input.files, { dealerPricePerSheet: 1 }) != null;
+      out.push(coverable ? sellOrNull(paperPrintDealerLineTotalMdl(r.input.files, await plainPaper())) : null);
     } else if (pt === "large_format_print") {
       // Grouped lines carry the group share; a line resolved on its own (one
       // roll, size preset) has its total in the line snapshot.

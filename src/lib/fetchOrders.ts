@@ -112,6 +112,8 @@ const ORDER_LINE_LIST_SELECT = {
   sublimationLineData: true,
   /** Storefront cart-line snapshot (photo / document print options per file). */
   shopLineData: true,
+  /** «Другое изделие»: name, comment, quantity. */
+  customItemData: true,
   /** «Набор»: badge «Набор: … ×N» on the line card. */
   setData: true,
   /** Per-line production status: badge next to the line code, «готово 1 из 3» in the list. */
@@ -152,6 +154,8 @@ interface FetchOrdersParams {
   needsProcurementOnly?: boolean;
   /** Only orders with a «Нужен макет» line. */
   needsLayoutOnly?: boolean;
+  /** «Без цены»: dealer orders the studio has not priced yet (not cancelled by the dealer). */
+  noPriceOnly?: boolean;
   statuses?: OrderStatus[];
   dateFrom?: string;
   dateTo?: string;
@@ -189,6 +193,7 @@ export async function fetchOrdersData(
   const hideDelivered = params.hideDelivered ?? false;
   const needsProcurementOnly = params.needsProcurementOnly ?? false;
   const needsLayoutOnly = params.needsLayoutOnly ?? false;
+  const noPriceOnly = params.noPriceOnly ?? false;
   const dateFrom = params.dateFrom?.trim() ?? "";
   const dateTo = params.dateTo?.trim() ?? "";
   const offset = (page - 1) * limit;
@@ -228,6 +233,10 @@ export async function fetchOrdersData(
     ? Prisma.sql`AND EXISTS (SELECT 1 FROM order_lines ol WHERE ol.order_id = orders.id AND ol.production_status = 'NEEDS_LAYOUT')`
     : Prisma.sql``;
 
+  const noPriceFilter = noPriceOnly
+    ? Prisma.sql`AND price IS NULL AND cancelled_at IS NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.id = orders.client_id AND c.is_dealer = true)`
+    : Prisma.sql``;
+
   const whereSql = Prisma.sql`
     WHERE deleted_at IS NULL
       ${workshopFilter}
@@ -239,6 +248,7 @@ export async function fetchOrdersData(
       ${dateToFilter}
       ${needsProcurementFilter}
       ${needsLayoutFilter}
+      ${noPriceFilter}
   `;
 
   const timings: Record<string, number> = {};

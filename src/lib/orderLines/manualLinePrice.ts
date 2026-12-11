@@ -35,7 +35,8 @@ export const MANUAL_TOTAL_SNAPSHOT_TYPES = [
   "sublimation_print",
 ] as const;
 /** Product types whose manual price is a price per piece (`OrderLine.manualUnitPriceMdl`). */
-export const MANUAL_UNIT_PRICE_TYPES = ["paper_print", "mug", "notebook", "pen"] as const;
+/** «Другое изделие» (`custom_item`) too: the studio's price per piece × the line quantity. */
+export const MANUAL_UNIT_PRICE_TYPES = ["paper_print", "mug", "notebook", "pen", "custom_item"] as const;
 
 export function isManualTotalSnapshotType(pt: string): boolean {
   return (MANUAL_TOTAL_SNAPSHOT_TYPES as readonly string[]).includes(pt);

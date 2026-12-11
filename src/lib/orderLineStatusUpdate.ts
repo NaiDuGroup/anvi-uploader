@@ -9,6 +9,12 @@ import {
   isWorkshopPhaseStatus,
   type SettableLineStatus,
 } from "@/lib/orderStatusFromLines";
+import {
+  isUnpricedDealerOrder,
+  lineStatusRequiresPrice,
+  priceGuardViolation,
+  PriceRequiredError,
+} from "@/lib/orderPriceGuard";
 
 /**
  * Server side of the per-line production status, step 2: set the status of
@@ -29,7 +35,9 @@ export type LineStatusErrorCode =
   | "wrong_phase"
   | "no_lines"
   /** The line waits for a new layout: lift the flag or replace the file first (`orderLineLayoutIssue.ts`). */
-  | "line_needs_layout";
+  | "line_needs_layout"
+  /** A dealer order without a price cannot print or be done (`orderPriceGuard.ts`). */
+  | "price_required";
 
 export class LineStatusError extends Error {
   constructor(
@@ -64,7 +72,14 @@ export interface LockedOrder {
   orderNumber: number;
   status: string;
   deletedAt: Date | null;
+  /** «Ждёт цены» guard (`orderPriceGuard.ts`); absent in old test doubles = not a dealer order. */
+  price?: { toString(): string } | number | null;
+  studioClient?: { isDealer: boolean } | null;
   orderLines: { id: string; sortOrder: number; productionStatus: string; productType?: string; setGroupId?: string | null }[];
+}
+
+function lockedIsUnpricedDealerOrder(order: LockedOrder, price: LockedOrder["price"] = order.price): boolean {
+  return isUnpricedDealerOrder({ price, isDealerClient: order.studioClient?.isDealer === true });
 }
 
 /** Lock the orders (row lock, ordered by id against deadlocks) and load their lines. */
@@ -78,6 +93,8 @@ export async function lockOrders(tx: Tx, orderIds: readonly string[]): Promise<M
       orderNumber: true,
       status: true,
       deletedAt: true,
+      price: true,
+      studioClient: { select: { isDealer: true } },
       orderLines: {
         orderBy: { sortOrder: "asc" },
         select: { id: true, sortOrder: true, productionStatus: true, productType: true, setGroupId: true },
@@ -180,6 +197,10 @@ export async function setOrderLineStatuses(
           throw new LineStatusError("line_needs_layout", 409, orderId);
         }
       }
+      // «Ждёт цены»: a dealer order without a price does not go to print.
+      if (lineStatusRequiresPrice(status) && lockedIsUnpricedDealerOrder(order)) {
+        throw new LineStatusError("price_required", 409, orderId);
+      }
     }
 
     const results: OrderLineStatusResult[] = [];
@@ -280,15 +301,29 @@ export interface PreparedOrderStatusWrite {
  * Lock the order and plan an order-level status write against its current
  * lines, inside the caller's transaction (the write itself must follow in the
  * same transaction, with `orderLinesStatusSyncWrite(status)`). Throws
- * {@link LinesNeedLayoutError} when refused. Null when the order is gone.
+ * {@link LinesNeedLayoutError} when refused, {@link PriceRequiredError} for an
+ * unpriced dealer order moving to print or later. Null when the order is gone.
  */
 export async function prepareOrderStatusWriteInTx(
   tx: Tx,
   orderId: string,
   requestedStatus: string,
+  /** The price the same write stores (a price typed in the same save); absent = the stored one. */
+  opts?: { nextPrice?: number | null },
 ): Promise<PreparedOrderStatusWrite | null> {
   const order = (await lockOrders(tx, [orderId])).get(orderId);
   if (!order) return null;
+  // «Ждёт цены»: a dealer order without a price is not moved to print / ready / handed over.
+  if (
+    priceGuardViolation({
+      isDealerClient: order.studioClient?.isDealer === true,
+      price: opts && "nextPrice" in opts ? opts.nextPrice : order.price,
+      currentStatus: order.status,
+      nextStatus: requestedStatus,
+    })
+  ) {
+    throw new PriceRequiredError([orderId]);
+  }
   const plan = planOrderStatusWrite(requestedStatus, order.orderLines);
   const total = order.orderLines.length;
   const codeOf = (lineId: string) =>

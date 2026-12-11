@@ -13,6 +13,7 @@ import {
   type SheetLinePublicSummary,
 } from "@/lib/businessCard/sheetLinePublicSummary";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData, type CustomItemLineData } from "@/lib/customItem";
 
 /**
  * Keys of a frozen mug / notebook / pen snapshot the customer list may see:
@@ -64,6 +65,10 @@ export type CabinetOrderLineView = {
   sublimationSummary: SublimationPublicSummary | null;
   largeFormatSummary: LfLineSummaryParts | null;
   sheetSummary: SheetLinePublicSummary | null;
+  /** «Другое изделие»: the customer's own name, comment and pieces. */
+  customItem?: CustomItemLineData | null;
+  /** «Другое изделие» the studio has not priced yet: «Цену назначит студия». */
+  pricePending?: boolean;
 };
 
 export type CabinetOrderLineSource = {
@@ -79,6 +84,9 @@ export type CabinetOrderLineSource = {
   sublimationLineData: unknown;
   /** «Набор»: a ready set's zone line names the set's item, not a client item. */
   setData?: unknown;
+  /** «Другое изделие» (`OrderLine.customItemData`) and the studio's price per piece. */
+  customItemData?: unknown;
+  manualUnitPriceMdl?: number | null;
 };
 
 /**
@@ -110,5 +118,11 @@ export function toCabinetOrderLineView(
             production: opts.sheetImposition === true,
           })
         : null,
+    ...(k === CUSTOM_ITEM_PRODUCT_TYPE
+      ? {
+          customItem: parseCustomItemLineData(line.customItemData),
+          pricePending: !(typeof line.manualUnitPriceMdl === "number" && line.manualUnitPriceMdl > 0),
+        }
+      : {}),
   };
 }

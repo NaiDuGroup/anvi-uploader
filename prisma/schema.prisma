@@ -929,6 +929,8 @@ model OrderLine {
   sublimationLineData      Json?                     @map("sublimation_line_data")
   /// Set when the line's layout came from a Design Studio design.
   designId                 String?                   @map("design_id")
+  /// «Другое изделие (цену назначит студия)» (`productType = custom_item`): { name, comment?, quantity }; `src/lib/customItem.ts`.
+  customItemData           Json?                     @map("custom_item_data")
   /// Storefront cart line as the customer saw it: { kind, title, optionsText?, note?, quantity, unitPrice, total, quote }.
   shopLineData             Json?                     @map("shop_line_data")
   /// Staff «ручная цена» per piece of a paper_print / mug / notebook / pen line (MDL; null = catalog price).

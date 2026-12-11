@@ -51,6 +51,7 @@ import { paperLineLabelRu } from "./paperLineLabel";
 import { lineStatusForOrderStatus } from "@/lib/orderLineProductionStatus";
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { layoutAttentionRank } from "@/lib/layoutIssue";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 
 // ─── Raw input shape (from server enriched orders) ────────────────────────────
 
@@ -77,6 +78,8 @@ export interface RawOrderLine {
   sublimationLineData?: unknown;
   /** Storefront cart line (`OrderLine.shopLineData`): names a print-shop paper product. */
   shopLineData?: unknown;
+  /** «Другое изделие» (`OrderLine.customItemData`): name, comment, pieces. */
+  customItemData?: unknown;
   /** «Набор» (`OrderLine.setData`): badge on the card. */
   setData?: unknown;
   /** «Набор»: pack note + «Закупка» of the line's set (`giftSet/giftSetBoard.ts`). */
@@ -104,6 +107,8 @@ export interface RawOrder {
   dealerEditedAt?: string | null;
   /** The order's client is a dealer (`StudioCustomer.isDealer`). */
   isDealerOrder?: boolean;
+  /** «Без цены»: a dealer order the studio has not priced yet (cannot go to print). */
+  noPrice?: boolean;
   /** Dealer urgency request (fee + waived), if any. */
   dealerUrgency?: { feeMdl: number; waived: boolean } | null;
   unreadCommentCount: number;
@@ -353,6 +358,19 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     };
   }
 
+  if (pt === CUSTOM_ITEM_PRODUCT_TYPE) {
+    const data = parseCustomItemLineData(line.customItemData);
+    return {
+      kind: "custom",
+      data: {
+        name: data?.name ?? "—",
+        comment: data?.comment ?? null,
+        quantity: data?.quantity ?? line.files.reduce((s, f) => s + f.copies, 0),
+        fileCount: line.files.length,
+      },
+    };
+  }
+
   return null;
 }
 
@@ -471,6 +489,8 @@ function groupKey(facts: LineFacts): string {
     case "sublimation": return facts.data.variantId ? `subl::${facts.data.variantId}` : SUBLIMATION_CLIENT_GROUP_KEY;
     // A storefront product (desk calendar) does not share a card with plain prints of its format.
     case "paper": return `paper::${facts.data.label}::${facts.data.color}`;
+    // One card per item name («Подушка», «Пазл»).
+    case "custom": return `custom::${facts.data.name.trim().toLowerCase()}`;
   }
 }
 
@@ -492,6 +512,7 @@ function groupLabel(facts: LineFacts): string {
     case "sublimation":
       return facts.data.variantId ? `Сублимация · ${facts.data.itemName}` : SUBLIMATION_CLIENT_GROUP_LABEL;
     case "paper": return `${facts.data.label} · ${facts.data.color}`;
+    case "custom": return facts.data.name;
   }
 }
 
@@ -506,6 +527,7 @@ function factsQty(facts: LineFacts): number {
     case "uv": return facts.data.quantity;
     case "sublimation": return facts.data.quantity;
     case "paper": return facts.data.quantity;
+    case "custom": return facts.data.quantity;
   }
 }
 
@@ -769,6 +791,7 @@ export function groupLines(
         isPrio: order.isPrio,
         dealerEditedAt: order.dealerEditedAt ?? null,
         isDealerOrder: order.isDealerOrder === true,
+        noPrice: order.noPrice === true,
         dealerUrgency: order.dealerUrgency ?? null,
         unreadCommentCount: order.unreadCommentCount,
         commentCount: order.commentCount,

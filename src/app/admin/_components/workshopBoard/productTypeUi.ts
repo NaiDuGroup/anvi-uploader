@@ -125,4 +125,12 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     accentTextClass: "text-violet-600 bg-violet-50",
     activeRingClass: "ring-violet-400 border-violet-300",
   },
+  custom_item: {
+    icon: PRODUCT_TYPE_ICONS.custom_item,
+    label: (t) => t.pricePending.customBoardSection,
+    sectionClass: "border-stone-200 bg-stone-50 text-stone-900",
+    groupBorderClass: "border-l-stone-400",
+    accentTextClass: "text-stone-600 bg-stone-50",
+    activeRingClass: "ring-stone-400 border-stone-300",
+  },
 };

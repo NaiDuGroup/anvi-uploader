@@ -3,6 +3,22 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
+const sheetPapers = vi.hoisted(() => ({
+  rows: [] as {
+    id: string;
+    name: string;
+    gsm: number | null;
+    sheetWidthCm: number;
+    sheetHeightCm: number;
+    dealerPricePerSheet: number;
+    isActive: boolean;
+    sortOrder: number;
+  }[],
+}));
+vi.mock("@/lib/businessCard/sheetPaperStock", () => ({
+  findSheetPapersPricing: vi.fn(async () => sheetPapers.rows),
+}));
+
 import type { ResolvedAdminOrderLine } from "@/lib/adminOrderCreateHelpers";
 import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl } from "./dealerLinePrices";
 
@@ -97,5 +113,90 @@ describe("«Набор» box line (dealer)", () => {
     expect(totals).toEqual([466, 284, 150, 0]);
     expect(dealerFreeLines(resolved)).toEqual([false, false, false, true]);
     expect(dealerOrderTotalMdl(totals, dealerFreeLines(resolved))).toBe(900);
+  });
+});
+
+describe("dealerLineTotalsMdl — paper print from the paper price list", () => {
+  const paperLine = (files: { copies: number; color: string; paperType?: string; pageCount?: number }[]) =>
+    ({ input: { productType: "paper_print", files: files.map((f) => ({ fileName: "a.pdf", fileUrl: "u", ...f })) } }) as unknown as ResolvedAdminOrderLine;
+  const paper = (name: string, gsm: number | null, dealer: number, extra: Partial<(typeof sheetPapers.rows)[number]> = {}) => ({
+    id: name,
+    name,
+    gsm,
+    sheetWidthCm: 22.5,
+    sheetHeightCm: 32,
+    dealerPricePerSheet: dealer,
+    isActive: true,
+    sortOrder: 0,
+    ...extra,
+  });
+
+  it("colour A4 / A5 / A6 on the lightest paper with a dealer price (per printed side, pieces share a sheet)", async () => {
+    sheetPapers.rows = [
+      paper("A4+ 300gr", null, 8),
+      paper("A4+ 105gr", null, 7),
+      paper("A3+ самоклейка Fedrigoni", null, 24, { sheetWidthCm: 32, sheetHeightCm: 45 }),
+      paper("Tintoretto 300g", 300, 36, { sheetWidthCm: 32, sheetHeightCm: 45 }),
+    ];
+    const totals = await dealerLineTotalsMdl(
+      [
+        paperLine([{ copies: 3, color: "color", paperType: "A4" }]),
+        paperLine([{ copies: 5, color: "color", paperType: "A5" }]),
+        paperLine([{ copies: 4, color: "color", paperType: "A6", pageCount: 2 }]),
+      ],
+      new Map(),
+    );
+    // A4: 3 sides × 7; A5: ceil(5/2)=3 × 7; A6: ceil(8/4)=2 × 7.
+    expect(totals).toEqual([21, 21, 14]);
+  });
+
+  it("black & white, A3 and larger, custom sizes stay unpriced (the studio prices them)", async () => {
+    sheetPapers.rows = [paper("A4+ 105gr", 105, 7)];
+    const totals = await dealerLineTotalsMdl(
+      [
+        paperLine([{ copies: 1, color: "bw", paperType: "A4" }]),
+        paperLine([{ copies: 1, color: "color", paperType: "A1" }]),
+        paperLine([{ copies: 1, color: "color", paperType: "A3" }]),
+        paperLine([{ copies: 1, color: "color", paperType: "other:30x40" }]),
+      ],
+      new Map(),
+    );
+    expect(totals).toEqual([null, null, null, null]);
+  });
+
+  it("no regular paper with a dealer price: unpriced, never 0", async () => {
+    sheetPapers.rows = [paper("A4+ 105gr", 105, 0), paper("A4+ 150gr", 150, 7, { isActive: false })];
+    expect(await dealerLineTotalsMdl([paperLine([{ copies: 2, color: "color", paperType: "A4" }])], new Map())).toEqual([null]);
+  });
+});
+
+describe("dealerLineTotalsMdl — «Другое изделие» and staff prices", () => {
+  const custom = (quantity: number, manualUnitPriceMdl?: number | null) =>
+    ({
+      input: { productType: "custom_item", quantity, customItem: { name: "Подушка" }, files: [] },
+      customItemExtras: { customItemData: { name: "Подушка", quantity } },
+      ...(manualUnitPriceMdl !== undefined ? { manualUnitPriceMdl } : {}),
+    }) as unknown as ResolvedAdminOrderLine;
+
+  it("an unpriced «Другое изделие» is null, so the order total is null", async () => {
+    const totals = await dealerLineTotalsMdl([custom(5), uv(120)], new Map());
+    expect(totals).toEqual([null, 120]);
+    expect(dealerOrderTotalMdl(totals)).toBeNull();
+  });
+
+  it("the studio's price per piece × the line quantity prices it", async () => {
+    const totals = await dealerLineTotalsMdl([custom(5, 80), uv(120)], new Map());
+    expect(totals).toEqual([400, 120]);
+    expect(dealerOrderTotalMdl(totals)).toBe(520);
+  });
+
+  it("a staff manual price wins on paper print and on a UV line without a rate", async () => {
+    const paper = { ...line("paper_print"), manualUnitPriceMdl: 12 } as ResolvedAdminOrderLine;
+    const uvManual = line("uv_print", {
+      uvExtras: {
+        uvLineData: { pricing: { totalSellPriceMdl: 300, priceNotSet: true }, manualTotalSellPriceMdl: 300 },
+      } as unknown as ResolvedAdminOrderLine["uvExtras"],
+    });
+    expect(await dealerLineTotalsMdl([paper, uvManual], new Map())).toEqual([12, 300]);
   });
 });

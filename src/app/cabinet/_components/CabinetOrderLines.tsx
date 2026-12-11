@@ -79,6 +79,7 @@ export function cabinetProductLabel(kind: string, t: TranslationDictionary): str
     postcard: t.admin.productTypePostcard,
     // «Набор»: the set's box (no print, inside the set price).
     set_box: t.giftSet.boxTypeLabel,
+    custom_item: t.pricePending.customTypeLabel,
     mixed: t.cabinet.orderProductMixed,
   };
   return byKind[kind] ?? t.cabinet.orderProductPaper;
@@ -177,6 +178,22 @@ export function CabinetLineDigest({
     case "sticker_sheet":
     case "postcard":
       return line.sheetSummary ? <SheetLineSummaryView data={line.sheetSummary} productType={line.productType} className="mb-0" /> : null;
+    case "custom_item":
+      return line.customItem ? (
+        <div data-testid="cabinet-custom-item" className="text-xs leading-snug text-gray-700">
+          <p>
+            <span className="font-medium text-gray-900">{line.customItem.name}</span>
+            <span className="text-gray-400"> · </span>
+            <span className="tabular-nums">{t.pricePending.pieces(line.customItem.quantity)}</span>
+          </p>
+          {line.customItem.comment ? (
+            <p className="mt-0.5 whitespace-pre-line text-gray-600">{line.customItem.comment}</p>
+          ) : null}
+          {line.pricePending ? (
+            <p className="mt-0.5 text-[11px] font-medium text-amber-700">{t.pricePending.studioPrices}</p>
+          ) : null}
+        </div>
+      ) : null;
     default:
       // Paper print: colour / B&W · format · copies, once per distinct setting.
       return files.length > 0 ? <OrderFileSpecs files={files} t={t} compact /> : null;

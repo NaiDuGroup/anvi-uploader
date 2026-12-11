@@ -236,6 +236,8 @@ export async function GET(request: NextRequest) {
               uvLineData: true,
               setData: true,
               sublimationLineData: true,
+              customItemData: true,
+              manualUnitPriceMdl: true,
               productionStatus: true,
               layoutIssueReason: true,
               layoutIssueNote: true,

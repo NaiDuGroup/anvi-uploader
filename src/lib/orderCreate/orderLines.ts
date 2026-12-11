@@ -173,6 +173,9 @@ export async function createOrderWithResolvedLines(params: {
             li.productType === "sublimation_print" && r.sublimationExtras
               ? (r.sublimationExtras.sublimationLineData as unknown as Prisma.InputJsonValue)
               : undefined,
+          customItemData: r.customItemExtras
+            ? (r.customItemExtras.customItemData as unknown as Prisma.InputJsonValue)
+            : undefined,
           designId: li.designId ?? undefined,
           manualUnitPriceMdl: r.manualUnitPriceMdl ?? undefined,
           setGroupId: r.giftSetExtras?.setGroupId ?? undefined,

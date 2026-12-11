@@ -1057,7 +1057,13 @@ function OrderRowDesktop({
           </div>
         ) : (
           <div className="flex flex-col items-end">
-            <span className="text-xs text-gray-300">—</span>
+            {order.cancelledAt ? (
+              <span className="text-xs text-gray-300">—</span>
+            ) : (
+              <span data-testid="cabinet-list-price-pending" className="max-w-[9rem] text-right text-xs font-medium leading-tight text-amber-700">
+                {t.pricePending.studioPrices}
+              </span>
+            )}
             {order.urgencyFeeMdl != null ? (
               <span data-testid="cabinet-list-urgency-fee-pending" className="max-w-[9rem] text-right text-[11px] leading-tight text-gray-600">
                 {t.dealerUrgency.pendingFee(t.dealerUrgency.feeShort(order.urgencyFeeMdl))}
@@ -1234,7 +1240,11 @@ function OrderCard({
             </p>
           ) : (
             <p className="text-xs text-gray-400">
-              —
+              {order.cancelledAt ? "—" : (
+                <span data-testid="cabinet-card-price-pending" className="font-medium text-amber-700">
+                  {t.pricePending.studioPrices}
+                </span>
+              )}
               {order.urgencyFeeMdl != null ? (
                 <span className="block text-[11px] text-gray-600">
                   {t.dealerUrgency.pendingFee(t.dealerUrgency.feeShort(order.urgencyFeeMdl))}

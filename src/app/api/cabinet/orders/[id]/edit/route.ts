@@ -68,6 +68,7 @@ export async function GET(
           setGroupId: true,
           setData: true,
           productionStatus: true,
+          customItemData: true,
           files: {
             select: { id: true, fileName: true, copies: true, color: true, paperType: true, pageCount: true },
           },

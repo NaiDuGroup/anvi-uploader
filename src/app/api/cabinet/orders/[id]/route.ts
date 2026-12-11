@@ -103,6 +103,8 @@ export async function GET(
           uvLineData: true,
           setData: true,
           sublimationLineData: true,
+          customItemData: true,
+          manualUnitPriceMdl: true,
           // «Нужен макет»: shown to the owner (reason, workshop comment, since when);
           // also locks edit / cancel once any line prints.
           productionStatus: true,

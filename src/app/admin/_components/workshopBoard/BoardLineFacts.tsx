@@ -245,5 +245,22 @@ export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
         </div>
       );
     }
+    case "custom": {
+      const { name, comment, quantity } = line.facts.data;
+      const Icon = PRODUCT_TYPE_ICONS.custom_item;
+      return (
+        <div className="flex flex-col gap-0.5 text-[11px] text-gray-600">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Icon className="h-3 w-3 shrink-0 text-stone-600" aria-hidden />
+            <span className="font-medium text-gray-800">{name}</span>
+            <span className="text-gray-300" aria-hidden>·</span>
+            <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-stone-200 bg-stone-50 px-1.5 py-0.5 text-[11px] font-semibold text-stone-800 leading-none">
+              ×{quantity}
+            </span>
+          </div>
+          {comment ? <p className="whitespace-pre-line text-gray-600">{comment}</p> : null}
+        </div>
+      );
+    }
   }
 }

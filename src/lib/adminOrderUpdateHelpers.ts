@@ -53,6 +53,7 @@ import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrderStock";
 import { sublimationInputFromLineData } from "@/lib/sublimation/sublimationInputFromLineData";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 
 export type OrderWithLinesAndFiles = Order & {
   orderLines: (OrderLine & { files: DbFile[] })[];
@@ -201,6 +202,8 @@ export function buildAdminOrderUpdateLineInputs(
         : null;
     /** Pre-preset rows only stored the footprint, so derive the finished size. */
     const prevBcTrim = prevBc ? businessCardTrimSize(prevBc) : null;
+    const prevCustom =
+      pl.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(dbLine?.customItemData) : null;
 
     const lineInput: AdminOrderLineInput = {
       productType: pl.productType,
@@ -221,7 +224,7 @@ export function buildAdminOrderUpdateLineInputs(
       ...lfMaterialOrFamilyForUpdate(pl, dbLine?.largeFormatMaterialId ?? null, prevLf),
       printWidthCm: pl.printWidthCm ?? prevLf?.printWidthCm,
       printHeightCm: pl.printHeightCm ?? prevLf?.printHeightCm,
-      quantity: pl.quantity ?? prevLf?.quantity ?? prevBc?.quantity,
+      quantity: pl.quantity ?? prevLf?.quantity ?? prevBc?.quantity ?? prevCustom?.quantity,
       customerType:
         pl.customerType ?? prevLf?.customerType ?? prevBc?.customerType,
       sheetPaperId:
@@ -287,6 +290,11 @@ export function buildAdminOrderUpdateLineInputs(
           : undefined,
       // «Набор»: sent with every line of a set; absent = the line is not (or no longer) in a set.
       set: pl.set,
+      // «Другое изделие»: the payload's name / comment, else the stored ones.
+      customItem:
+        pl.productType === CUSTOM_ITEM_PRODUCT_TYPE
+          ? (pl.customItem ?? (prevCustom ? { name: prevCustom.name, comment: prevCustom.comment } : undefined))
+          : undefined,
       files: mergedFiles,
     };
 
@@ -467,6 +475,9 @@ function orderLinePersistFields(
         ? (r.sublimationExtras.sublimationLineData as unknown as Prisma.InputJsonValue)
         : PrismaNs.JsonNull,
     manualUnitPriceMdl: r.manualUnitPriceMdl ?? null,
+    customItemData: r.customItemExtras
+      ? (r.customItemExtras.customItemData as unknown as Prisma.InputJsonValue)
+      : PrismaNs.JsonNull,
     setGroupId: r.giftSetExtras?.setGroupId ?? null,
     setData: r.giftSetExtras
       ? (r.giftSetExtras.setData as unknown as Prisma.InputJsonValue)

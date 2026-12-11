@@ -89,6 +89,7 @@ const ORDER_LINE_LIST_SELECT = {
   uvLineData: true,
   sublimationLineData: true,
   shopLineData: true,
+  customItemData: true,
   setData: true,
   productionStatus: true,
   ...LAYOUT_ISSUE_LINE_SELECT,

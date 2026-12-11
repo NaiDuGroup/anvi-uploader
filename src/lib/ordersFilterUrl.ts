@@ -17,6 +17,8 @@ export interface OrdersUrlFilters {
   hideDelivered: boolean;
   needsProcurementOnly: boolean;
   needsLayoutOnly: boolean;
+  /** «Без цены»: dealer orders not priced yet. */
+  noPriceOnly: boolean;
 }
 
 export const DEFAULT_ORDERS_URL_FILTERS: OrdersUrlFilters = {
@@ -29,6 +31,7 @@ export const DEFAULT_ORDERS_URL_FILTERS: OrdersUrlFilters = {
   hideDelivered: false,
   needsProcurementOnly: false,
   needsLayoutOnly: false,
+  noPriceOnly: false,
 };
 
 /** Query keys owned by the filters (everything else in the URL is left alone). */
@@ -42,6 +45,7 @@ const KEYS = {
   hideDelivered: "hideDelivered",
   needsProcurementOnly: "procurement",
   needsLayoutOnly: "needsLayout",
+  noPriceOnly: "noPrice",
 } as const satisfies Record<keyof OrdersUrlFilters, string>;
 
 /** Old links: `?search=10389` (invoice page) is the same as `?q=10389`. */
@@ -92,6 +96,7 @@ export function ordersFiltersFromUrl(params: URLSearchParams): {
       hideDelivered: flag(KEYS.hideDelivered),
       needsProcurementOnly: flag(KEYS.needsProcurementOnly),
       needsLayoutOnly: flag(KEYS.needsLayoutOnly),
+      noPriceOnly: flag(KEYS.noPriceOnly),
     },
   };
 }
@@ -114,6 +119,7 @@ export function ordersFiltersToQuery(filters: OrdersUrlFilters, current: string)
   if (filters.hideDelivered) params.set(KEYS.hideDelivered, "1");
   if (filters.needsProcurementOnly) params.set(KEYS.needsProcurementOnly, "1");
   if (filters.needsLayoutOnly) params.set(KEYS.needsLayoutOnly, "1");
+  if (filters.noPriceOnly) params.set(KEYS.noPriceOnly, "1");
   // Commas in `status=NEW,IN_PROGRESS` read better unescaped.
   return params.toString().replace(/%2C/gi, ",");
 }

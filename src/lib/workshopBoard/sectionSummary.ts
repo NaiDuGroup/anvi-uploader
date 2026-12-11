@@ -21,6 +21,7 @@ export const VOLUME_UNIT_BY_TYPE: Record<BoardSectionKey, VolumeUnit> = {
   uv_dtf: "linear_meters",
   sublimation_print: "pieces",
   paper_print: "pieces",
+  custom_item: "pieces",
 };
 
 /** Board statuses in pipeline order, as shown in the overview status bar. */

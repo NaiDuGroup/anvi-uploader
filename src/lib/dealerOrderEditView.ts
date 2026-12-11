@@ -1,3 +1,4 @@
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 import { toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
@@ -155,6 +156,8 @@ export interface DealerEditLineSource {
   /** «Набор»: set group id + set data (optional: older callers do not select them). */
   setGroupId?: string | null;
   setData?: unknown;
+  /** «Другое изделие»: the dealer's own name / comment / pieces (optional: older callers do not select it). */
+  customItemData?: unknown;
   files: {
     id: string;
     fileName: string;
@@ -188,6 +191,7 @@ export function toDealerEditLine(line: DealerEditLineSource) {
     sublimationLineData: dealerEditSublimationLineData(line.sublimationLineData),
     setGroupId: line.setGroupId ?? null,
     setData: line.setGroupId ? dealerEditSetData(line.setData) : null,
+    customItemData: line.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(line.customItemData) : null,
     files: line.files.map((f) => ({
       id: f.id,
       fileName: f.fileName,
