@@ -246,7 +246,10 @@ function drawImage(ctx: Ctx, layer: StudioImageLayer, k: number, assets: StudioR
     }
     ctx.restore();
   }
-  if (layer.frame && layer.frame.widthMm > 0) {
+  // The frame belongs to the photo: an empty slot in the print file / 3D
+  // texture stays blank (no empty frame); the editor still outlines it.
+  const hasPhoto: boolean = !!(layer.src && raw);
+  if (layer.frame && layer.frame.widthMm > 0 && (hasPhoto || opts.placeholders)) {
     ctx.save();
     ctx.clip(path);
     ctx.strokeStyle = layer.frame.color;

@@ -266,9 +266,14 @@ export interface PlaceholderFontOptions {
 }
 
 /**
- * Placeholder rectangle drawn when a photo slot has no uploaded image yet.
- * Honours the slot's mask + rotation + border so thumbnails and the live
- * editor preview convey the template's true shape (heart, circle, polaroid…).
+ * Grey "Photo N" box for an empty photo slot. Honours the slot's mask +
+ * rotation + border so the template-picker thumbnails convey the template's
+ * true shape (heart, circle, polaroid…).
+ *
+ * Only for template-picker thumbnails (`showPhotoPlaceholders: true`). The
+ * live 2D preview, the 3D texture and the print file leave an empty slot
+ * blank — a client who skipped the photo gets the layout without it, never a
+ * fake grey photo (order #11437).
  */
 export function drawPhotoPlaceholder(
   ctx: CanvasRenderingContext2D,
@@ -332,6 +337,47 @@ export function drawPhotoPlaceholder(
   }
 
   ctx.restore();
+}
+
+/**
+ * True when a template has photo slots and none of them has a photo: the
+ * renderers then centre the caption instead of leaving it where the template
+ * put it next to the (now blank) photos.
+ */
+export function allPhotoSlotsEmpty(
+  slotCount: number,
+  photos: ArrayLike<unknown>,
+): boolean {
+  if (slotCount <= 0) return false;
+  for (let i = 0; i < slotCount; i++) {
+    if (photos[i]) return false;
+  }
+  return true;
+}
+
+interface CenterableTextSlot {
+  x: number;
+  y: number;
+  align: CanvasTextAlign;
+  baseline: CanvasTextBaseline;
+}
+
+/**
+ * The same text slot (width, height, font logic untouched) moved to the
+ * middle of a `W × H` canvas: `vertical` puts the block's centre at `H / 2`,
+ * `horizontal` centres it at `W / 2` (centre-aligned).
+ */
+export function centerTextSlot<T extends CenterableTextSlot>(
+  slot: T,
+  W: number,
+  H: number,
+  axes: { horizontal: boolean; vertical: boolean },
+): T {
+  return {
+    ...slot,
+    ...(axes.horizontal ? { x: W / 2, align: "center" as CanvasTextAlign } : {}),
+    ...(axes.vertical ? { y: H / 2, baseline: "middle" as CanvasTextBaseline } : {}),
+  };
 }
 
 /** Greedy word wrap against `ctx.measureText`. Never returns an empty array. */

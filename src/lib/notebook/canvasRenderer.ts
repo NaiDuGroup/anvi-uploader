@@ -5,8 +5,10 @@ import {
   DEFAULT_PHOTO_SETTINGS,
 } from "./templates";
 import {
+  allPhotoSlotsEmpty,
   buildLocalMaskPath,
   buildRoundedRectPath,
+  centerTextSlot,
   computeAutoFontSize,
   drawPhotoIntoSlot,
   drawPhotoPlaceholder,
@@ -21,6 +23,12 @@ export interface RenderOptions {
   fontFamily: string;
   textColor: string;
   backgroundColor: string;
+  /**
+   * Draw the grey "Photo N" box in empty slots. Only the template-picker
+   * thumbnails set this; the preview, the 3D texture and the print file
+   * leave an empty slot blank (owner, order #11437).
+   */
+  showPhotoPlaceholders?: boolean;
 }
 
 /** Notebook auto-fit starts at 140px (the mug renderer starts at 120px). */
@@ -92,19 +100,33 @@ export function renderNotebookLayout(
   // regardless of what the caller passes.
   const text = template.noText ? "" : options.text;
 
+  // No photo in any slot: the caption moves to the vertical middle of the
+  // cover (same width / font / alignment), instead of hanging next to blank
+  // photo areas. All notebook captions are already horizontally centred.
+  const noPhotos =
+    !options.showPhotoPlaceholders && allPhotoSlotsEmpty(template.photoSlots.length, photos);
+
   template.photoSlots.forEach((slot, i) => {
     if (photos[i]) {
       drawPhotoIntoSlot(ctx, photos[i], slot, photoSettings?.[i] ?? DEFAULT_PHOTO_SETTINGS);
-    } else {
+    } else if (options.showPhotoPlaceholders) {
       drawPhotoPlaceholder(ctx, slot, i, PLACEHOLDER_FONTS);
     }
+    // else: empty slot stays blank (no box, no frame, no shadow).
   });
 
   // Decorations sit between photos and text so the caption always wins z-order.
-  template.decorations?.forEach((decoration) => drawDecoration(ctx, decoration));
+  // The dark band only exists to keep the caption readable over a photo, so
+  // it is dropped when there is no photo at all.
+  template.decorations?.forEach((decoration) => {
+    if (noPhotos && decoration.kind === "darkBand") return;
+    drawDecoration(ctx, decoration);
+  });
 
   if (text.trim()) {
-    const ts = template.textSlot;
+    const ts = noPhotos
+      ? centerTextSlot(template.textSlot, W, H, { horizontal: false, vertical: true })
+      : template.textSlot;
     const fontSize = computeAutoFontSize(
       ctx,
       text,
@@ -148,5 +170,6 @@ export function renderNotebookThumbnail(
     fontFamily: "sans-serif",
     textColor: "#374151",
     backgroundColor: "#ffffff",
+    showPhotoPlaceholders: true,
   });
 }

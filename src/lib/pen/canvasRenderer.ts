@@ -6,6 +6,8 @@ import {
   DEFAULT_PHOTO_SETTINGS,
 } from "./templates";
 import {
+  allPhotoSlotsEmpty,
+  centerTextSlot,
   computeAutoFontSize,
   type DrawablePhoto,
   drawPhotoIntoSlot,
@@ -21,11 +23,17 @@ export interface RenderOptions {
   fontFamily: string;
   textColor: string;
   backgroundColor: string;
+  /**
+   * Draw the grey "Photo N" box in empty slots. Only the template-picker
+   * thumbnails set this; the preview, the 3D texture and the print file
+   * leave an empty slot blank (owner, order #11437).
+   */
+  showPhotoPlaceholders?: boolean;
 }
 
 const AUTO_FONT_START_PX = 60;
 
-/** Width of the "Photo N" placeholder label, as a multiple of its font size. */
+/** Width of the "Photo N" placeholder label (template-picker thumbnails only), as a multiple of its font size. */
 const PLACEHOLDER_LABEL_RATIO = 4.3;
 
 /**
@@ -182,13 +190,21 @@ export function renderPenLayout(
   template.photoSlots.forEach((slot, i) => {
     if (photos[i]) {
       drawPhotoIntoSlot(ctx, photos[i], slot, photoSettings?.[i] ?? DEFAULT_PHOTO_SETTINGS);
-    } else {
+    } else if (options.showPhotoPlaceholders) {
       drawPhotoPlaceholder(ctx, slot, i, placeholderFonts(slot));
     }
+    // else: empty slot stays blank.
   });
 
   if (text.trim() && template.textSlot) {
-    drawTextSlot(ctx, template.textSlot, text, fontFamily, textColor, minFont);
+    // No logo uploaded: the caption sits in the middle of the strip (same
+    // width / font logic) instead of beside an empty logo square.
+    const noPhotos =
+      !options.showPhotoPlaceholders && allPhotoSlotsEmpty(template.photoSlots.length, photos);
+    const slot = noPhotos
+      ? centerTextSlot(template.textSlot, W, H, { horizontal: true, vertical: true })
+      : template.textSlot;
+    drawTextSlot(ctx, slot, text, fontFamily, textColor, minFont);
   }
 }
 
@@ -203,5 +219,6 @@ export function renderThumbnail(
     fontFamily: "sans-serif",
     textColor: "#374151",
     backgroundColor: "#ffffff",
+    showPhotoPlaceholders: true,
   });
 }
