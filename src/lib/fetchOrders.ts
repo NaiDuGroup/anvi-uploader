@@ -6,6 +6,8 @@ import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { prisma } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
 import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
+import { orderExtraFilterSql } from "./orderExtraFilterSql";
+import { EMPTY_ORDER_EXTRA_FILTERS, type OrderExtraFilters } from "./orderExtraFilterParams";
 import {
   DEFAULT_ORDER_PAGE_SIZE,
   normalizeOrderPageLimit,
@@ -155,6 +157,8 @@ interface FetchOrdersParams {
   statuses?: OrderStatus[];
   dateFrom?: string;
   dateTo?: string;
+  /** «Ещё фильтры»: type / urgency / payment / delivery / «Передал в цех» (already validated). */
+  extra?: OrderExtraFilters;
   includeWorkshop?: boolean;
 }
 
@@ -193,6 +197,7 @@ export async function fetchOrdersData(
   const dateTo = params.dateTo?.trim() ?? "";
   const offset = (page - 1) * limit;
   const includeWorkshop = params.includeWorkshop ?? true;
+  const extra = params.extra ?? EMPTY_ORDER_EXTRA_FILTERS;
 
   const validStatuses = new Set<string>(ORDER_STATUSES as readonly string[]);
   const selectedStatuses: OrderStatus[] = (params.statuses ?? []).filter(
@@ -227,6 +232,7 @@ export async function fetchOrdersData(
   const needsLayoutFilter = needsLayoutOnly
     ? Prisma.sql`AND EXISTS (SELECT 1 FROM order_lines ol WHERE ol.order_id = orders.id AND ol.production_status = 'NEEDS_LAYOUT')`
     : Prisma.sql``;
+  const extraFilter = orderExtraFilterSql(user.id, extra);
 
   const whereSql = Prisma.sql`
     WHERE deleted_at IS NULL
@@ -238,7 +244,7 @@ export async function fetchOrdersData(
       ${dateFromFilter}
       ${dateToFilter}
       ${needsProcurementFilter}
-      ${needsLayoutFilter}
+      ${needsLayoutFilter}${extraFilter}
   `;
 
   const timings: Record<string, number> = {};
@@ -398,6 +404,7 @@ export async function fetchOrdersData(
               statuses: selectedStatuses,
               dateFrom,
               dateTo,
+              extra,
             }),
           )
         : Promise.resolve(null as { workshopOrders: Record<string, unknown>[] } | null),

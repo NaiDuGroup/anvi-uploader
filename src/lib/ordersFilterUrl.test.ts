@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EMPTY_ORDER_EXTRA_FILTERS } from "./orderExtraFilterParams";
 import {
   DEFAULT_ORDERS_URL_FILTERS,
   ordersFiltersFromUrl,
@@ -28,6 +29,21 @@ describe("ordersFiltersFromUrl", () => {
       hideDelivered: false,
       needsProcurementOnly: false,
       needsLayoutOnly: true,
+      extra: EMPTY_ORDER_EXTRA_FILTERS,
+    });
+  });
+
+  it("«Ещё фильтры» alone define the filters; junk values are dropped", () => {
+    const r = ordersFiltersFromUrl(
+      new URLSearchParams(`types=uv_dtf,bogus,mug,mug&urgent=1&paid=maybe&delivery=courier_moldova&sentBy=${UID.toUpperCase()}`),
+    );
+    expect(r.filters?.statuses).toEqual([]);
+    expect(r.filters?.extra).toEqual({
+      types: ["mug", "uv_dtf"],
+      urgent: true,
+      paid: "",
+      delivery: "courier_moldova",
+      sentBy: UID,
     });
   });
 
@@ -53,9 +69,11 @@ describe("ordersFiltersToQuery", () => {
       client: UID,
       hideDelivered: true,
       needsProcurementOnly: true,
+      extra: { types: ["paper_print" as const, "uv_print" as const], urgent: true, paid: "unpaid" as const, delivery: "pickup" as const, sentBy: "mine" },
     };
     const q = ordersFiltersToQuery(filters, "");
     expect(q).toContain("status=NEW,IN_PROGRESS");
+    expect(q).toContain("types=paper_print,uv_print&urgent=1&paid=unpaid&delivery=pickup&sentBy=mine");
     const back = ordersFiltersFromUrl(new URLSearchParams(q));
     expect({ search: back.search, ...back.filters }).toEqual(filters);
   });

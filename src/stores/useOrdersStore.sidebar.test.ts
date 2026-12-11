@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useOrdersStore, workshopSidebarQuery } from "./useOrdersStore";
+import { EMPTY_ORDER_EXTRA_FILTERS } from "@/lib/orderExtraFilterParams";
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -32,8 +33,24 @@ describe("fetchWorkshopSidebar", () => {
         statuses: ["NEW"],
         dateFrom: "",
         dateTo: "",
+        extra: EMPTY_ORDER_EXTRA_FILTERS,
       }),
     ).toBe("createdBy=dealers&statuses=NEW");
+  });
+
+  it("puts «Ещё фильтры» into the sidebar query", () => {
+    expect(
+      workshopSidebarQuery({
+        search: "",
+        createdBy: "",
+        client: "",
+        needsProcurementOnly: false,
+        statuses: [],
+        dateFrom: "",
+        dateTo: "",
+        extra: { types: ["mug", "uv_dtf"], urgent: true, paid: "unpaid", delivery: "pickup", sentBy: "mine" },
+      }),
+    ).toBe("types=mug%2Cuv_dtf&urgent=1&paid=unpaid&delivery=pickup&sentBy=mine");
   });
 
   it("drops an older answer that arrives after the filters changed", async () => {

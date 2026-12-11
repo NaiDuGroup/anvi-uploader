@@ -1,4 +1,11 @@
 import { normalizeClientParam, normalizeCreatedByParam } from "./orderOwnerFilterParams";
+import {
+  EMPTY_ORDER_EXTRA_FILTERS,
+  ORDER_EXTRA_FILTER_KEYS,
+  orderExtraFiltersFromParams,
+  setOrderExtraFilterParams,
+  type OrderExtraFilters,
+} from "./orderExtraFilterParams";
 import { ORDER_STATUSES, type OrderStatus } from "./validations";
 
 /**
@@ -17,6 +24,8 @@ export interface OrdersUrlFilters {
   hideDelivered: boolean;
   needsProcurementOnly: boolean;
   needsLayoutOnly: boolean;
+  /** «Ещё фильтры» (`types`, `urgent`, `paid`, `delivery`, `sentBy`). */
+  extra: OrderExtraFilters;
 }
 
 export const DEFAULT_ORDERS_URL_FILTERS: OrdersUrlFilters = {
@@ -29,6 +38,7 @@ export const DEFAULT_ORDERS_URL_FILTERS: OrdersUrlFilters = {
   hideDelivered: false,
   needsProcurementOnly: false,
   needsLayoutOnly: false,
+  extra: EMPTY_ORDER_EXTRA_FILTERS,
 };
 
 /** Query keys owned by the filters (everything else in the URL is left alone). */
@@ -42,7 +52,9 @@ const KEYS = {
   hideDelivered: "hideDelivered",
   needsProcurementOnly: "procurement",
   needsLayoutOnly: "needsLayout",
-} as const satisfies Record<keyof OrdersUrlFilters, string>;
+} as const satisfies Record<Exclude<keyof OrdersUrlFilters, "extra">, string>;
+
+const EXTRA_KEYS: readonly string[] = Object.values(ORDER_EXTRA_FILTER_KEYS);
 
 /** Old links: `?search=10389` (invoice page) is the same as `?q=10389`. */
 const SEARCH_ALIAS = "search";
@@ -51,9 +63,12 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUS_SET = new Set<string>(ORDER_STATUSES);
 
 /** Filter keys other than the search (`q`): when any is present the URL defines all filters. */
-const NON_SEARCH_KEYS = Object.entries(KEYS)
-  .filter(([k]) => k !== "search")
-  .map(([, v]) => v);
+const NON_SEARCH_KEYS = [
+  ...Object.entries(KEYS)
+    .filter(([k]) => k !== "search")
+    .map(([, v]) => v),
+  ...EXTRA_KEYS,
+];
 
 /**
  * Filters named in the URL. `null` when the URL names none besides the search:
@@ -92,6 +107,7 @@ export function ordersFiltersFromUrl(params: URLSearchParams): {
       hideDelivered: flag(KEYS.hideDelivered),
       needsProcurementOnly: flag(KEYS.needsProcurementOnly),
       needsLayoutOnly: flag(KEYS.needsLayoutOnly),
+      extra: orderExtraFiltersFromParams(params),
     },
   };
 }
@@ -102,7 +118,7 @@ export function ordersFiltersFromUrl(params: URLSearchParams): {
  */
 export function ordersFiltersToQuery(filters: OrdersUrlFilters, current: string): string {
   const params = new URLSearchParams(current);
-  for (const key of Object.values(KEYS)) params.delete(key);
+  for (const key of [...Object.values(KEYS), ...EXTRA_KEYS]) params.delete(key);
   params.delete(SEARCH_ALIAS);
   const search = filters.search.trim();
   if (search) params.set(KEYS.search, search);
@@ -114,6 +130,7 @@ export function ordersFiltersToQuery(filters: OrdersUrlFilters, current: string)
   if (filters.hideDelivered) params.set(KEYS.hideDelivered, "1");
   if (filters.needsProcurementOnly) params.set(KEYS.needsProcurementOnly, "1");
   if (filters.needsLayoutOnly) params.set(KEYS.needsLayoutOnly, "1");
+  setOrderExtraFilterParams(params, filters.extra);
   // Commas in `status=NEW,IN_PROGRESS` read better unescaped.
   return params.toString().replace(/%2C/gi, ",");
 }
