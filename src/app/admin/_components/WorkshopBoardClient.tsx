@@ -58,6 +58,7 @@ import { lfSheetSizeCmLabel } from "@/lib/largeFormat/lfSheet";
 import { GROUP_TILE_PACK_DEFAULT_GAP_CM } from "@/lib/largeFormat/groupTilePack";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import type { OrderStatus } from "@/lib/validations";
+import { DealerOrderBadge } from "./DealerOrderBadge";
 import { DealerEditedBadge } from "./DealerEditedBadge";
 import { DealerUrgencyBadge } from "./DealerUrgencyBadge";
 import { boardLineStatus, type SettableLineStatus } from "@/lib/orderStatusFromLines";
@@ -193,6 +194,7 @@ function BoardLineCard({
           >
             {ref}
           </button>
+          {line.isDealerOrder ? <DealerOrderBadge name={line.clientName} t={t} /> : null}
           {line.isPrio && (
             <span className="inline-flex items-center gap-0.5 rounded-md border border-red-200 bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-700 leading-none">
               <Flame className="h-2.5 w-2.5" aria-hidden />

@@ -3379,6 +3379,7 @@ export const ru: TranslationDictionary = {
     editedAt: (when) => `Вы изменили заказ ${when}`,
     editTitle: (n) => `Изменение заказа #${n}`,
     adminEditedBadgePrefix: "Дилер изменил",
+    adminDealerOrderChip: "Дилер",
     adminCancelled: (who, when) => `Отменён дилером${who ? ` ${who}` : ""} ${when}`,
     adminCancelReason: "Причина отмены",
     adminArchivedFiles: (count) => `Заменённые дилером файлы (${count})`,

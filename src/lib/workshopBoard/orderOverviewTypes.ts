@@ -24,6 +24,8 @@ export interface WorkshopOrderOverview {
     sentToWorkshopByName: string | null;
     dealerUrgency: { feeMdl: number; waived: boolean } | null;
     dealerEditedAt: string | null;
+    /** The order's client is a dealer (`StudioCustomer.isDealer`): «Дилер» chip. */
+    isDealerOrder: boolean;
     issueReason: string | null;
     commentCount: number;
     /** The edit wizard may open this order for this user (staff, not a storefront order). */

@@ -63,6 +63,8 @@ const ORDER_LIST_SELECT = {
   needsProcurement: true,
   procurementMeta: true,
   dealerEditedAt: true,
+  /** «Дилер» chip in the list: the selected client is a dealer. */
+  studioClient: { select: { isDealer: true } },
   urgencyFee: true,
   urgencyByDealerAt: true,
   urgencyFeeWaivedAt: true,
@@ -449,10 +451,13 @@ export async function fetchOrdersData(
       urgencyFee,
       urgencyByDealerAt,
       urgencyFeeWaivedAt,
+      studioClient,
       ...rest
     } = o;
     return {
       ...rest,
+      /** «Дилер» chip: the order's client is a dealer (same flag as dealer pricing). */
+      isDealerOrder: studioClient?.isDealer === true,
       /** «срочно по заявке дилера · +50 лей» (null = no dealer request). */
       dealerUrgency: adminDealerUrgencyView({ urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt }),
       deliveryPriceMdl: deliveryPriceMdl == null ? null : Number(deliveryPriceMdl.toString()),

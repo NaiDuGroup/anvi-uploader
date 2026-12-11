@@ -3185,6 +3185,7 @@ export const ro: TranslationDictionary = {
     editedAt: (when) => `Ați modificat comanda ${when}`,
     editTitle: (n) => `Modificarea comenzii #${n}`,
     adminEditedBadgePrefix: "Dealerul a modificat",
+    adminDealerOrderChip: "Dealer",
     adminCancelled: (who, when) => `Anulată de dealer${who ? ` ${who}` : ""} ${when}`,
     adminCancelReason: "Motivul anulării",
     adminArchivedFiles: (count) => `Fișiere înlocuite de dealer (${count})`,

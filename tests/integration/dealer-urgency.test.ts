@@ -54,6 +54,7 @@ import { GET as clientOrders } from "@/app/api/admin/clients/[id]/orders/route";
 import { dealerEditOrder, DealerOrderModifyError } from "@/lib/orderCreate/dealerOrderModify";
 import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
 import { fetchOrdersData } from "@/lib/fetchOrders";
+import { fetchOrderOverview } from "@/lib/workshopBoard/fetchOrderOverview";
 import { orderToInvoiceLines } from "@/lib/invoice/orderInvoiceLines";
 import { cleanupTestMugs, createTestMug } from "./mugSeed";
 
@@ -707,6 +708,33 @@ describe.skipIf(!isLocalDb)("integration: dealer «Срочно» surcharge", ()
       const row = (list.orders as Record<string, unknown>[]).find((o) => o.id === order.id);
       expect(row?.dealerUrgency).toEqual({ feeMdl: 50, waived: false });
       expect(row).not.toHaveProperty("urgencyFee");
+    });
+
+    it("«Дилер» chip flag: true when the order's client is a dealer, false for a regular client", async () => {
+      const staffUser = { id: admin.id, name: "a", role: "admin" };
+      const dealerOrder = await createOk(dealer, {});
+      // Same creator (the dealer's cabinet), but the selected client is a regular one → no chip.
+      const retailOrder = await createOk(dealer, {});
+      await prisma.order.update({ where: { id: retailOrder.id }, data: { clientId: retail.customerId } });
+
+      for (const [order, expected] of [
+        [dealerOrder, true],
+        [retailOrder, false],
+      ] as const) {
+        const list = await fetchOrdersData(staffUser, { search: String(order.orderNumber) });
+        const row = (list.orders as Record<string, unknown>[]).find((o) => o.id === order.id);
+        expect(row?.isDealerOrder).toBe(expected);
+        expect(row).not.toHaveProperty("studioClient");
+
+        const phone = (await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).phone;
+        const board = await fetchWorkshopBoardData(staffUser, { search: phone });
+        const lines = findByOrderId(board, order.id);
+        expect(lines.length).toBeGreaterThan(0);
+        for (const l of lines) expect(l.isDealerOrder).toBe(expected);
+
+        const overview = await fetchOrderOverview(order.id, { id: superadmin.id, role: "superadmin" });
+        expect(overview?.order.isDealerOrder).toBe(expected);
+      }
     });
   });
 

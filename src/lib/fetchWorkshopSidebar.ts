@@ -55,6 +55,8 @@ const ORDER_LIST_SELECT = {
   urgencyFee: true,
   urgencyByDealerAt: true,
   urgencyFeeWaivedAt: true,
+  /** «Дилер» chip in the list: the selected client is a dealer. */
+  studioClient: { select: { isDealer: true } },
   // Mirror the main /api/orders include so the workshop sidebar can also
   // render the "Cont N" badge without a separate /api/orders/invoice-info
   // round-trip. Filter to issued invoices only (DRAFTs have null `number`).
@@ -248,9 +250,10 @@ export async function fetchWorkshopSidebarData(
   const enriched = orders.map((o) => {
     // Same `invoiceLinks` reshape as in `fetchOrdersData` so the public
     // payload contract is identical for the main list and the sidebar.
-    const { invoiceLineItems, price, urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt, ...rest } = o;
+    const { invoiceLineItems, price, urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt, studioClient, ...rest } = o;
     return {
       ...rest,
+      isDealerOrder: studioClient?.isDealer === true,
       dealerUrgency: adminDealerUrgencyView({ urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt }),
       // Mirror `fetchOrdersData`: serialise `Order.price` (Prisma.Decimal)
       // as a plain number for the client list payload.

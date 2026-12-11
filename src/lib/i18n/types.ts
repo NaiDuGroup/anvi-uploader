@@ -3461,6 +3461,8 @@ export interface TranslationDictionary {
     editTitle: (orderNumber: string) => string;
     /** «Дилер изменил» — the date «11.12 12:57» follows in its own unbreakable span. */
     adminEditedBadgePrefix: string;
+    /** «Дилер» chip next to the order number: the order's client is a dealer. */
+    adminDealerOrderChip: string;
     adminCancelled: (who: string, when: string) => string;
     adminCancelReason: string;
     adminArchivedFiles: (count: number) => string;

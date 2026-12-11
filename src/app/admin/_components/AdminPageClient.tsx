@@ -124,6 +124,7 @@ import type { StaffReplaceTarget } from "./StaffReplaceLayoutFileDialog";
 import { clearLineLayoutIssue, flagLineLayoutIssue } from "@/lib/layoutIssueClient";
 import type { LayoutIssueReason } from "@/lib/layoutIssue";
 import { DealerEditedBadge } from "./DealerEditedBadge";
+import { DealerOrderBadge } from "./DealerOrderBadge";
 import { DealerUrgencyBadge, DealerUrgencyWaiveContext } from "./DealerUrgencyBadge";
 import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
 import type { IssueReasonKey } from "../_lib/constants";
@@ -2060,6 +2061,7 @@ function AdminOrderCard({
           <span className="font-mono text-base font-semibold">
             #{String(order.orderNumber).padStart(4, "0")}
           </span>
+          {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
           <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
           <ShopOrderBadge order={order} />
         </div>
@@ -2507,6 +2509,7 @@ const OrderTable = memo(function OrderTable({
                     <span className="font-mono text-sm font-semibold">
                       #{String(order.orderNumber).padStart(4, "0")}
                     </span>
+                    {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
                     <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
                     <ShopOrderBadge order={order} />
                     <button
@@ -2870,6 +2873,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               <span className="font-mono text-sm font-semibold">
                 #{String(order.orderNumber).padStart(4, "0")}
               </span>
+              {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
               {(order.productType === "mixed" || hasMultipleLineKinds) && (
                 <span
                   className="inline-flex items-center justify-center rounded-md bg-violet-100 text-violet-900 p-1"

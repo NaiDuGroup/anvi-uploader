@@ -102,6 +102,8 @@ export interface RawOrder {
   isPrio: boolean;
   /** Last dealer edit from the cabinet (ISO), if any. */
   dealerEditedAt?: string | null;
+  /** The order's client is a dealer (`StudioCustomer.isDealer`). */
+  isDealerOrder?: boolean;
   /** Dealer urgency request (fee + waived), if any. */
   dealerUrgency?: { feeMdl: number; waived: boolean } | null;
   unreadCommentCount: number;
@@ -766,6 +768,7 @@ export function groupLines(
         ownerReplacedRole: rawLine.ownerReplacedRole ?? null,
         isPrio: order.isPrio,
         dealerEditedAt: order.dealerEditedAt ?? null,
+        isDealerOrder: order.isDealerOrder === true,
         dealerUrgency: order.dealerUrgency ?? null,
         unreadCommentCount: order.unreadCommentCount,
         commentCount: order.commentCount,
