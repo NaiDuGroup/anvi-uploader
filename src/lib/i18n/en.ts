@@ -1166,6 +1166,8 @@ export const en: TranslationDictionary = {
     filterClientDealerBadge: "dealer",
     filterCreatedByNotFound: "Staff member not found",
     filterClientNotFound: "Client not found",
+    filterCreatedByDealerUser: (name) => `Dealer: ${name}`,
+    filterCreatedByCabinetUser: (name) => `${name} (cabinet)`,
     filterClientSearch: "Name, phone, company…",
     filterClientTypeHint: "Start typing to find a client",
     filterActiveLabel: "Active filters",

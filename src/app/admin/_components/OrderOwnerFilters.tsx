@@ -9,12 +9,14 @@ import {
   createdByForUser,
   idLabelOrFallback,
   isMenuNavKey,
+  lookedUpAuthorLabel,
   nextActiveIndex,
   staffWithoutSelf,
+  tidyMenuRows,
 } from "@/lib/filterMenuNav";
 import { isUuid } from "@/lib/orderOwnerFilterParams";
 import { clientPickerLabel } from "@/lib/studioClient";
-import { useOrderAuthors } from "@/lib/swr/useOrderAuthors";
+import { useOrderAuthorLookup, useOrderAuthors } from "@/lib/swr/useOrderAuthors";
 import { cn } from "@/lib/utils";
 import type { useLanguageStore } from "@/stores/useLanguageStore";
 import { useOrdersStore } from "@/stores/useOrdersStore";
@@ -82,12 +84,25 @@ function FilterMenu({
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const baseId = useId();
   const listId = `${baseId}-list`;
-  const searchRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  /** Set when a menu opens on desktop: the search box focuses itself as soon as it mounts. */
+  const focusOnMountRef = useRef(false);
+  const searchInputRef = useCallback((el: HTMLInputElement | null) => {
+    searchRef.current = el;
+    if (el && focusOnMountRef.current) {
+      focusOnMountRef.current = false;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, []);
 
+  // Separators / group headers only around rows the search left visible.
+  const visibleRows = useMemo(() => tidyMenuRows(rows), [rows]);
   const options = useMemo(
-    () => rows.filter((r): r is Extract<MenuRow, { type: "option" }> => r.type === "option"),
-    [rows],
+    () => visibleRows.filter((r): r is Extract<MenuRow, { type: "option" }> => r.type === "option"),
+    [visibleRows],
   );
+  const optionIndexByKey = useMemo(() => new Map(options.map((o, i) => [o.key, i])), [options]);
   const keyIdx = activeKey === null ? -1 : options.findIndex((o) => o.key === activeKey);
   // Highlight gone (e.g. filtered out by the search): fall back to the first option.
   const activeIdx = keyIdx >= 0 ? keyIdx : options.length > 0 ? 0 : -1;
@@ -114,17 +129,9 @@ function FilterMenu({
   const openMenu = () => {
     const selected = options.findIndex((o) => o.value === value);
     setActiveKey(options[selected >= 0 ? selected : 0]?.key ?? null);
+    focusOnMountRef.current = shouldAutofocusSearch();
     setOpen(true);
   };
-
-  // Desktop only: focus the search box once the popover is placed.
-  useEffect(() => {
-    if (!open || !popoverStyle || !shouldAutofocusSearch()) return;
-    const raf = window.requestAnimationFrame(() => searchRef.current?.focus());
-    return () => window.cancelAnimationFrame(raf);
-    // focus once per opening, not on every reposition
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, popoverStyle !== null]);
 
   // Keep the highlighted row visible.
   useEffect(() => {
@@ -147,6 +154,15 @@ function FilterMenu({
       return;
     }
     const inSearch = e.currentTarget === searchRef.current;
+    // Typed while the trigger still had focus (menu just opened, page busy): goes into the search.
+    if (!inSearch && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      onQueryChange(query + e.key);
+      setActiveKey(null);
+      if (searchRef.current) searchRef.current.focus();
+      else focusOnMountRef.current = true;
+      return;
+    }
     if (isMenuNavKey(e.key)) {
       // Home / End keep moving the caret while something is typed in the search box.
       if ((e.key === "Home" || e.key === "End") && inSearch && query) return;
@@ -176,7 +192,6 @@ function FilterMenu({
   };
 
   const activeId = open && activeIdx >= 0 && options[activeIdx] ? `${baseId}-opt-${activeIdx}` : undefined;
-  let optionIndex = -1;
 
   return (
     <div ref={containerRef} className="relative max-sm:min-w-0">
@@ -211,7 +226,7 @@ function FilterMenu({
                     aria-hidden
                   />
                   <input
-                    ref={searchRef}
+                    ref={searchInputRef}
                     type="text"
                     role="combobox"
                     aria-expanded
@@ -237,7 +252,7 @@ function FilterMenu({
                 data-popover-scroll=""
                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1"
               >
-                {rows.map((r) => {
+                {visibleRows.map((r) => {
                   if (r.type === "header") {
                     return (
                       <li
@@ -259,8 +274,7 @@ function FilterMenu({
                       </li>
                     );
                   }
-                  optionIndex += 1;
-                  const idx = optionIndex;
+                  const idx = optionIndexByKey.get(r.key) ?? -1;
                   const selected = r.value === value;
                   const highlighted = idx === activeIdx;
                   return (
@@ -329,11 +343,28 @@ export function createdByLabel(
   }
 }
 
-/** Staff list for a staff-id label: loaded while a staff user is the filter or the menu is open. */
-function useAuthorsLookup(enabled: boolean) {
-  const { authors, isLoading, error } = useOrderAuthors(enabled);
-  const lookup: "loading" | "done" | "failed" = error ? "failed" : isLoading ? "loading" : "done";
-  return { authors, isLoading, lookup };
+/**
+ * Label of the active «Кто создал» value. A staff id comes from the staff
+ * list; an id not in it (a cabinet / dealer user from a link) is looked up by
+ * id once; «Сотрудник не найден» only when that finds nobody or fails.
+ * `menuOpen` also loads the staff list for the menu.
+ */
+function useCreatedByLabel(shown: string, menuOpen: boolean, t: T) {
+  const isId = isUuid(shown);
+  const { authors, isLoading, error } = useOrderAuthors(menuOpen || isId);
+  const inList = isId && authors.some((a) => a.id === shown);
+  const needLookup = isId && !inList && (!isLoading || Boolean(error));
+  const lookup = useOrderAuthorLookup(needLookup ? shown : null);
+  let label: string | null;
+  if (!isId || inList) label = createdByLabel(shown, t, authors);
+  else if (isLoading && !error) label = null;
+  else if (lookup.user) {
+    label = lookedUpAuthorLabel(lookup.user, {
+      dealer: t.admin.filterCreatedByDealerUser,
+      cabinet: t.admin.filterCreatedByCabinetUser,
+    });
+  } else label = idLabelOrFallback(null, lookup.error ? "failed" : lookup.isLoading ? "loading" : "done", t.admin.filterCreatedByNotFound);
+  return { authors, isLoading, label };
 }
 
 /** «Кто создал»: Все · Мои · Сотрудники (by name, without me) · Дилеры (кабинет) · Сайт · Гости. */
@@ -353,7 +384,7 @@ export const CreatedByFilter = memo(function CreatedByFilter({
   const [query, setQuery] = useState("");
   const shown = createdByForUser(value, currentUserId);
   // Staff list: only once the menu opens, or to name the picked staff user.
-  const { authors, isLoading, lookup } = useAuthorsLookup(open || isUuid(shown));
+  const { authors, isLoading, label: shownLabel } = useCreatedByLabel(shown, open, t);
 
   const rows = useMemo<MenuRow[]>(() => {
     const q = query.trim().toLowerCase();
@@ -378,7 +409,7 @@ export const CreatedByFilter = memo(function CreatedByFilter({
     return out;
   }, [query, t, authors, currentUserId, isLoading]);
 
-  const label = createdByLabel(shown, t, authors, lookup) ?? "…";
+  const label = shownLabel ?? "…";
 
   return (
     <FilterMenu
@@ -561,7 +592,7 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({
   const setFilter = useOrdersStore((s) => s.setFilter);
   const resetFilters = useOrdersStore((s) => s.resetFilters);
   const shownCreatedBy = createdByForUser(createdBy, currentUserId);
-  const { authors, lookup } = useAuthorsLookup(isUuid(shownCreatedBy));
+  const { label: createdByName } = useCreatedByLabel(shownCreatedBy, false, t);
 
   const chips = useMemo(() => {
     const out: Chip[] = [];
@@ -584,7 +615,7 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({
     if (createdBy) {
       out.push({
         key: "createdBy",
-        label: `${t.admin.filterCreatedBy}: ${createdByLabel(shownCreatedBy, t, authors, lookup) ?? "…"}`,
+        label: `${t.admin.filterCreatedBy}: ${createdByName ?? "…"}`,
         onRemove: () => setCreatedByFilter(""),
       });
     }
@@ -611,8 +642,8 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({
     }
     return out;
   }, [
-    statuses, dateFrom, dateTo, createdBy, shownCreatedBy, client, clientLabel, clientLabelMissing, hideDelivered,
-    needsProcurementOnly, needsLayoutOnly, authors, lookup, t, setStatusFilter, setDateFilter, setCreatedByFilter,
+    statuses, dateFrom, dateTo, createdBy, createdByName, client, clientLabel, clientLabelMissing, hideDelivered,
+    needsProcurementOnly, needsLayoutOnly, t, setStatusFilter, setDateFilter, setCreatedByFilter,
     setClientFilter, setFilter,
   ]);
 

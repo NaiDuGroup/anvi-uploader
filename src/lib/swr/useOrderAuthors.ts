@@ -3,10 +3,17 @@
 import useSWR from "swr";
 import { fetcher } from "./fetcher";
 import type { OrderAuthor } from "@/lib/orderAuthorsCache";
+import type { OrderAuthorLookup } from "@/app/api/admin/order-authors/route";
 
 interface AuthorsResponse {
   authors: OrderAuthor[];
 }
+
+const SWR_OPTIONS = {
+  dedupingInterval: 5 * 60_000,
+  revalidateOnFocus: false,
+  revalidateIfStale: false,
+} as const;
 
 /**
  * Staff who created orders («Кто создал → Сотрудники»). Pass `enabled = false`
@@ -17,11 +24,17 @@ export function useOrderAuthors(enabled: boolean) {
   const { data, error, isLoading } = useSWR<AuthorsResponse>(
     enabled ? "/api/admin/order-authors" : null,
     fetcher,
-    {
-      dedupingInterval: 5 * 60_000,
-      revalidateOnFocus: false,
-      revalidateIfStale: false,
-    },
+    SWR_OPTIONS,
   );
   return { authors: data?.authors ?? [], error, isLoading };
+}
+
+/** One author by id (a cabinet / dealer user from a link); `null` key = no request. */
+export function useOrderAuthorLookup(id: string | null) {
+  const { data, error, isLoading } = useSWR<{ user: OrderAuthorLookup | null }>(
+    id ? `/api/admin/order-authors?id=${encodeURIComponent(id)}` : null,
+    fetcher,
+    SWR_OPTIONS,
+  );
+  return { user: data?.user ?? null, error, isLoading };
 }

@@ -1308,6 +1308,8 @@ export interface TranslationDictionary {
     filterClientDealerBadge: string;
     filterCreatedByNotFound: string;
     filterClientNotFound: string;
+    filterCreatedByDealerUser: (name: string) => string;
+    filterCreatedByCabinetUser: (name: string) => string;
     filterClientSearch: string;
     filterClientTypeHint: string;
     filterActiveLabel: string;

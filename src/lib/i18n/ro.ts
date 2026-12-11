@@ -1172,6 +1172,8 @@ export const ro: TranslationDictionary = {
     filterClientDealerBadge: "dealer",
     filterCreatedByNotFound: "Angajat negăsit",
     filterClientNotFound: "Client negăsit",
+    filterCreatedByDealerUser: (name) => `Dealer: ${name}`,
+    filterCreatedByCabinetUser: (name) => `${name} (cabinet)`,
     filterClientSearch: "Nume, telefon, companie…",
     filterClientTypeHint: "Începeți să scrieți pentru a găsi clientul",
     filterActiveLabel: "Filtre active",

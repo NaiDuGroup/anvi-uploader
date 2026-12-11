@@ -3,8 +3,10 @@ import {
   createdByForUser,
   idLabelOrFallback,
   isMenuNavKey,
+  lookedUpAuthorLabel,
   nextActiveIndex,
   staffWithoutSelf,
+  tidyMenuRows,
 } from "./filterMenuNav";
 
 const ME = "03c5febd-e391-4fa7-a4d1-779e8e7359aa";
@@ -67,5 +69,42 @@ describe("idLabelOrFallback", () => {
     expect(idLabelOrFallback(null, "loading", "nf")).toBeNull();
     expect(idLabelOrFallback(undefined, "done", "nf")).toBe("nf");
     expect(idLabelOrFallback("", "failed", "nf")).toBe("nf");
+  });
+});
+
+describe("tidyMenuRows", () => {
+  type R = { type: "option" | "header" | "separator" | "note"; key: string };
+  const o = (key: string): R => ({ type: "option", key });
+  const h = (key: string): R => ({ type: "header", key });
+  const sep = (key: string): R => ({ type: "separator", key });
+  const keys = (rows: R[]) => tidyMenuRows(rows).map((r) => r.key);
+
+  it("full menu stays as is", () => {
+    expect(keys([o("all"), o("mine"), h("staff"), o("a"), sep("s"), o("dealers")])).toEqual([
+      "all", "mine", "staff", "a", "s", "dealers",
+    ]);
+  });
+
+  it("search hid the top and the staff: no leading separator, no empty header («Viz»)", () => {
+    expect(keys([h("staff"), sep("s"), o("guests")])).toEqual(["guests"]);
+  });
+
+  it("search hid the bottom: no trailing separator", () => {
+    expect(keys([o("mine"), h("staff"), o("vera"), sep("s")])).toEqual(["mine", "staff", "vera"]);
+  });
+
+  it("header with only a loading note stays; two separators never touch", () => {
+    expect(keys([o("all"), h("staff"), { type: "note", key: "…" }, sep("s1"), sep("s2"), o("x")])).toEqual([
+      "all", "staff", "…", "s1", "x",
+    ]);
+  });
+});
+
+describe("lookedUpAuthorLabel", () => {
+  const labels = { dealer: (n: string) => `Дилер: ${n}`, cabinet: (n: string) => `${n} (кабинет)` };
+  it("staff by name, cabinet users marked", () => {
+    expect(lookedUpAuthorLabel({ name: "Vera", kind: "staff", isDealer: false }, labels)).toBe("Vera");
+    expect(lookedUpAuthorLabel({ name: "Kreatiff", kind: "customer", isDealer: true }, labels)).toBe("Дилер: Kreatiff");
+    expect(lookedUpAuthorLabel({ name: "Ion", kind: "customer", isDealer: false }, labels)).toBe("Ion (кабинет)");
   });
 });
