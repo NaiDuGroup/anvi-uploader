@@ -2490,8 +2490,8 @@ const OrderTable = memo(function OrderTable({
                           : "hover:bg-gray-50"
                 }`}
               >
-                <td className="px-3 py-3 align-middle">
-                  <div className="flex items-center gap-1.5 flex-wrap">
+                <td className="px-3 py-3 align-middle min-w-0 overflow-hidden">
+                  <div className="flex min-w-0 max-w-full items-center gap-1.5 flex-wrap">
                     {order.isPrio && (
                       <span className="inline-flex items-center gap-0.5 rounded-md bg-red-100 text-red-700 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">
                         <Flame className="w-3 h-3" />
@@ -2566,9 +2566,9 @@ const OrderTable = memo(function OrderTable({
                     <span className="break-all">{order.phone}</span>
                   )}
                   {order.clientName && (
-                    <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1">
-                      <User className="w-3 h-3" />
-                      {order.clientName}
+                    <p className="text-xs text-gray-500 mt-0.5 flex items-start gap-1">
+                      <User className="w-3 h-3 shrink-0 mt-0.5" />
+                      <span className="min-w-0 break-words">{order.clientName}</span>
                     </p>
                   )}
                   {order.clientId && (

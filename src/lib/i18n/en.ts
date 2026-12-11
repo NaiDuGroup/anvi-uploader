@@ -3161,7 +3161,7 @@ export const en: TranslationDictionary = {
     cancelledReason: "Reason",
     editedAt: (when) => `You changed the order ${when}`,
     editTitle: (n) => `Editing order #${n}`,
-    adminEditedBadge: (when) => `Changed by dealer ${when}`,
+    adminEditedBadgePrefix: "Edited by dealer",
     adminCancelled: (who, when) => `Cancelled by dealer${who ? ` ${who}` : ""} ${when}`,
     adminCancelReason: "Cancellation reason",
     adminArchivedFiles: (count) => `Files replaced by the dealer (${count})`,

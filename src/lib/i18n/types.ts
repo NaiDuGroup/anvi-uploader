@@ -3459,7 +3459,8 @@ export interface TranslationDictionary {
     cancelledReason: string;
     editedAt: (when: string) => string;
     editTitle: (orderNumber: string) => string;
-    adminEditedBadge: (when: string) => string;
+    /** «Дилер изменил» — the date «11.12 12:57» follows in its own unbreakable span. */
+    adminEditedBadgePrefix: string;
     adminCancelled: (who: string, when: string) => string;
     adminCancelReason: string;
     adminArchivedFiles: (count: number) => string;

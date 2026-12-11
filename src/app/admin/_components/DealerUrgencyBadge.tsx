@@ -65,21 +65,26 @@ export function DealerUrgencyBadge({
     <>
       <span
         data-testid="dealer-urgency-badge"
-        className="inline-flex max-w-full flex-wrap items-center gap-x-1 rounded-md bg-red-50 px-1.5 py-0.5 text-left text-[10px] font-semibold leading-tight text-red-800 ring-1 ring-inset ring-red-200"
+        className="inline-flex max-w-full items-start gap-1 rounded-md bg-red-50 px-1.5 py-0.5 text-left text-[10px] font-semibold leading-tight text-red-800 ring-1 ring-inset ring-red-200"
         title={label}
       >
-        <Flame className="h-3 w-3 shrink-0" aria-hidden />
-        <span className="min-w-0">{label}</span>
-        {waivable ? (
-          <button
-            type="button"
-            data-testid="dealer-urgency-waive"
-            onClick={() => setOpen(true)}
-            className="whitespace-nowrap rounded px-0.5 text-[10px] font-semibold text-red-700 underline decoration-dotted underline-offset-2 hover:bg-red-100"
-          >
-            {du.waiveButton}
-          </button>
-        ) : null}
+        <Flame className="mt-px h-3 w-3 shrink-0" aria-hidden />
+        <span className="min-w-0 break-words">
+          {label}
+          {waivable ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                data-testid="dealer-urgency-waive"
+                onClick={() => setOpen(true)}
+                className="inline max-w-full rounded px-0.5 text-left text-[10px] font-semibold text-red-700 underline decoration-dotted underline-offset-2 hover:bg-red-100"
+              >
+                {du.waiveButton}
+              </button>
+            </>
+          ) : null}
+        </span>
       </span>
       <AdminConfirmDialog
         open={open}
