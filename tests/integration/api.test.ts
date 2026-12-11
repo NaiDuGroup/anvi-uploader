@@ -989,6 +989,8 @@ describe.skipIf(!shouldRun)("integration: HTTP API", () => {
         expiresAt: new Date(Date.now() + 86_400_000),
         status: "READY_IN_STUDIO",
         isPaid: false,
+        // A dealer order needs a price before it is handed over («Ждёт цены» guard).
+        price: 150,
       },
       [{ fileName: "dlv.pdf", fileUrl: testUploadKey(`dlv-${stamp}`), copies: 1, color: "bw" }],
     );

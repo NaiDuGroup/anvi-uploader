@@ -152,6 +152,8 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     const res = await createAdminOrder(
       req("/api/admin/orders", "POST", {
         phone,
+        // A dealer order needs a price before it prints («Ждёт цены» guard).
+        price: 500,
         lines: [
           {
             productType: "mug",
@@ -468,6 +470,8 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     expect(res.status, JSON.stringify(created)).toBe(201);
     cookieJar.customer = null;
     const id = created.id;
+    // The test notebook has no dealer price: the studio prices the order («Ждёт цены» guard).
+    await prisma.order.update({ where: { id }, data: { price: 100 } });
     const ls = await lines(id);
 
     const tryEdit = async (notes: string) => {
@@ -492,6 +496,8 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
         ctx(id),
       );
       cookieJar.customer = null;
+      // The test notebook has no dealer price: the studio prices the order («Ждёт цены» guard).
+      if (put.status === 200) await prisma.order.update({ where: { id }, data: { price: 100 } });
       return put;
     };
 

@@ -526,6 +526,8 @@ describe.skipIf(!isLocalDb)("integration: per-line production status stays in sy
     const body = (await res.json()) as { id: string };
     expect(res.status, JSON.stringify(body)).toBe(201);
     cookieJar.customer = null;
+    // A dealer order needs a price before it prints («Ждёт цены» guard).
+    await prisma.order.update({ where: { id: body.id }, data: { price: 100 } });
     return body.id;
   }
 

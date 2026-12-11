@@ -160,6 +160,8 @@ describe.skipIf(!isLocalDb)("integration: staff «Заменить файл» on
     const res = await createAdminOrder(
       req("/api/admin/orders", "POST", {
         phone,
+        // A dealer order needs a price before it prints («Ждёт цены» guard).
+        price: 500,
         lines: [
           { productType: "mug", mugProductId: mugId, mugLayoutData: layout, files: [{ fileName: "mug-a.png", fileUrl: `uploads/it-lls/mug-a-${n}.png`, copies: 1, color: "color" }] },
           { productType: "mug", mugProductId: mugId, mugLayoutData: layout, files: [{ fileName: "mug-b.png", fileUrl: `uploads/it-lls/mug-b-${n}.png`, copies: 2, color: "color" }] },
