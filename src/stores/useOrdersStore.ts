@@ -294,6 +294,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         promise: Promise<{ id: string; name: string; role: string } | null>;
       }
     | null = null;
+  /** ЦЕХ request on its way: the same query asked again meanwhile shares it. */
+  let sidebarInFlight: { query: string; promise: Promise<boolean> } | null = null;
   const buildFetchKey = (params: {
     page: number;
     pageSize: number;
@@ -584,26 +586,38 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     fetchWorkshopSidebar: async () => {
       if (!get().includeWorkshopOrders) return true;
       const query = workshopSidebarQuery(get());
-      try {
-        const res = await fetch(`/api/orders/workshop-sidebar?${query}`);
-        if (!res.ok) return false;
-        const data = (await res.json()) as { workshopOrders: Order[] };
-        if (!Array.isArray(data.workshopOrders)) return false;
-        // Filters changed while this request was in flight (fast switching): an older,
-        // slower answer must not overwrite the panel the newer request already filled.
-        if (!get().includeWorkshopOrders || workshopSidebarQuery(get()) !== query) return true;
+      // A page opened with filters in the URL asks twice in one tick (before and
+      // after they are applied): one request, not two identical ones.
+      if (sidebarInFlight?.query === query) return sidebarInFlight.promise;
+      const promise = (async () => {
+        try {
+          const res = await fetch(`/api/orders/workshop-sidebar?${query}`);
+          if (!res.ok) return false;
+          const data = (await res.json()) as { workshopOrders: Order[] };
+          if (!Array.isArray(data.workshopOrders)) return false;
+          // Filters changed while this request was in flight (fast switching): an older,
+          // slower answer must not overwrite the panel the newer request already filled.
+          if (!get().includeWorkshopOrders || workshopSidebarQuery(get()) !== query) return true;
 
-        const prev = get();
-        if (
-          prev.workshopOrders.length !== data.workshopOrders.length ||
-          orderPollFingerprint(prev.workshopOrders) !== orderPollFingerprint(data.workshopOrders)
-        ) {
-          startTransition(() => set({ workshopOrders: data.workshopOrders }));
+          const prev = get();
+          if (
+            prev.workshopOrders.length !== data.workshopOrders.length ||
+            orderPollFingerprint(prev.workshopOrders) !== orderPollFingerprint(data.workshopOrders)
+          ) {
+            startTransition(() => set({ workshopOrders: data.workshopOrders }));
+          }
+          return true;
+        } catch {
+          // sidebar is best-effort; polling callers ignore the result
+          return false;
         }
-        return true;
-      } catch {
-        // sidebar is best-effort; polling callers ignore the result
-        return false;
+      })();
+      const entry = { query, promise };
+      sidebarInFlight = entry;
+      try {
+        return await promise;
+      } finally {
+        if (sidebarInFlight === entry) sidebarInFlight = null;
       }
     },
 

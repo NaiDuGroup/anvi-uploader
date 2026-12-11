@@ -57,4 +57,25 @@ describe("fetchWorkshopSidebar", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(useOrdersStore.getState().workshopOrders.map((o) => o.id)).toEqual(["d1"]);
   });
+
+  it("shares one request when the same filters ask again while it is in flight", async () => {
+    const answer = deferred<Response>();
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(() => answer.promise);
+    vi.stubGlobal("fetch", fetchMock);
+
+    useOrdersStore.setState({ createdBy: "dealers", includeWorkshopOrders: true, workshopOrders: [] });
+    const first = useOrdersStore.getState().fetchWorkshopSidebar();
+    const second = useOrdersStore.getState().fetchWorkshopSidebar();
+    answer.resolve(sidebarResponse(["d1"]));
+    expect(await first).toBe(true);
+    expect(await second).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(useOrdersStore.getState().workshopOrders.map((o) => o.id)).toEqual(["d1"]);
+
+    // Done → the next call (30 s poll) asks the server again.
+    fetchMock.mockImplementation(() => Promise.resolve(sidebarResponse(["d1", "d2"])));
+    await useOrdersStore.getState().fetchWorkshopSidebar();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(useOrdersStore.getState().workshopOrders.map((o) => o.id)).toEqual(["d1", "d2"]);
+  });
 });
