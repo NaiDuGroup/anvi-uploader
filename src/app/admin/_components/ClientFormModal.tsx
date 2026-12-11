@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -65,6 +65,15 @@ export function ClientFormModal({
   const [companyName, setCompanyName] = useState(initial?.companyName ?? "");
   const [companyIdno, setCompanyIdno] = useState(initial?.companyIdno ?? "");
   const [saving, setSaving] = useState(false);
+  // Esc closes the form (not while saving).
+  useEffect(() => {
+    if (saving) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [saving, onClose]);
   const [error, setError] = useState("");
   const [duplicate, setDuplicate] = useState<{
     field: DuplicateClientField;
@@ -133,7 +142,7 @@ export function ClientFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
       <div className="relative max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 text-gray-900 shadow-xl">
         <button

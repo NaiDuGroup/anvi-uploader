@@ -109,6 +109,11 @@ export function clientsFiltersActive(state: ClientsListState): boolean {
   return Boolean(state.search.trim() || state.debtors || state.dealers || state.kind || state.portal);
 }
 
+/** `StudioCustomer.kind` is LEGAL / INDIVIDUAL, but a few old rows are lower case. */
+export function isLegalKind(kind: string | null | undefined): boolean {
+  return kind?.toUpperCase() === "LEGAL";
+}
+
 /** Days without an order after which a client is shown as «спит». */
 export const CLIENT_SLEEPING_DAYS = 90;
 
@@ -137,14 +142,15 @@ export function lastOrderRelative(
   locale: string,
 ): { label: string; days: number; sleeping: boolean } {
   const days = Math.max(0, chisinauDaysBetween(new Date(iso), now));
-  // Days spelled out («3 дня назад»), months / years short («2 мес. назад»).
+  // Days up to two weeks, then weeks up to 44 days («6 нед. назад»), then months rounded to the
+  // nearest (51 days → «2 мес. назад»), from a year on years. Days spelled out, the rest short.
   const long = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style: "long" });
-  // Months / years always as a number («1 мес. назад», not «в прошлом месяце»).
   const short = new Intl.RelativeTimeFormat(locale, { numeric: "always", style: "short" });
   let label: string;
-  if (days < 30) label = long.format(-days, "day");
-  else if (days < 365) label = short.format(-Math.floor(days / 30), "month");
-  else label = short.format(-Math.floor(days / 365), "year");
+  if (days < 14) label = long.format(-days, "day");
+  else if (days <= 44) label = short.format(-Math.round(days / 7), "week");
+  else if (days < 365) label = short.format(-Math.min(12, Math.max(2, Math.round(days / 30.44))), "month");
+  else label = short.format(-Math.max(1, Math.round(days / 365.25)), "year");
   return { label, days, sleeping: days > CLIENT_SLEEPING_DAYS };
 }
 

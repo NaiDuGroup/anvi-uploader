@@ -32,6 +32,7 @@ import {
   ArrowUpDown,
   Moon,
   SearchX,
+  Store,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ClientFormModal } from "./ClientFormModal";
@@ -48,12 +49,14 @@ import {
   CLIENTS_LIST_QUERY_STORAGE_KEY,
   clientsFiltersActive,
   clientsListQuery,
+  isLegalKind,
   lastOrderRelative,
   nextClientsSort,
   parseClientsListParams,
   type ClientsKindFilter,
   type ClientsListState,
   type ClientsSort,
+  type ClientsSortDir,
 } from "@/lib/clientsListParams";
 
 type Row = ClientRow;
@@ -68,9 +71,14 @@ function ordersHref(clientId: string): string {
   return `/admin/orders?client=${encodeURIComponent(clientId)}`;
 }
 
+/** Card link from the list: `from=list` lets the card's «back» return to this exact list. */
+function cardHref(clientId: string): string {
+  return `/admin/clients/${clientId}?from=list`;
+}
+
 /** Main name of the row: the company for a legal entity, the person for an individual. */
 function mainName(r: Row): string {
-  const main = r.kind === "LEGAL" ? r.companyName?.trim() : r.personName?.trim();
+  const main = isLegalKind(r.kind) ? r.companyName?.trim() : r.personName?.trim();
   return main || r.companyName?.trim() || r.personName?.trim() || r.phone?.trim() || "?";
 }
 
@@ -83,6 +91,17 @@ function isRowBackgroundClick(e: ReactMouseEvent): boolean {
   if (sel && sel.toString().length > 0) return false;
   return true;
 }
+
+/** Sort presets of the phone / tablet select (the table sorts by its headers). */
+const SORT_PRESETS: { sort: ClientsSort; dir: ClientsSortDir; label: (t: T) => string }[] = [
+  { sort: "updated", dir: "desc", label: (t) => t.admin.clientsSortUpdated },
+  { sort: "name", dir: "asc", label: (t) => t.admin.clientsSortNameAsc },
+  { sort: "name", dir: "desc", label: (t) => t.admin.clientsSortNameDesc },
+  { sort: "orders", dir: "desc", label: (t) => t.admin.clientsSortOrders },
+  { sort: "debt", dir: "desc", label: (t) => t.admin.clientsSortDebt },
+  { sort: "lastOrder", dir: "desc", label: (t) => t.admin.clientsSortLastOrder },
+  { sort: "lastOrder", dir: "asc", label: (t) => t.admin.clientsSortLastOrderOld },
+];
 
 export default function ClientsPageClient({
   currentUserRole,
@@ -97,8 +116,8 @@ export default function ClientsPageClient({
 
   // The address bar is the starting point (coming back from a client card restores the list).
   const [initial] = useState(() => parseClientsListParams(new URLSearchParams(searchParams?.toString() ?? "")));
-  const [search, setSearch] = useState(initial.search);
-  const [filters, setFilters] = useState<ClientsFilters>(() => ({
+  const [search, setSearchRaw] = useState(initial.search);
+  const [filters, setFiltersRaw] = useState<ClientsFilters>(() => ({
     debtors: initial.debtors,
     dealers: initial.dealers,
     kind: initial.kind,
@@ -107,6 +126,7 @@ export default function ClientsPageClient({
     dir: initial.dir,
     limit: initial.limit,
   }));
+  const [page, setPageRaw] = useState(initial.page);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Row | null>(null);
@@ -116,26 +136,24 @@ export default function ClientsPageClient({
   /** Dealer switch asks first: nothing changes until confirmed. */
   const [dealerConfirm, setDealerConfirm] = useState<{ row: Row; next: boolean } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listTopRef = useRef<HTMLDivElement>(null);
+
+  // Any change of search / filters / sort / page size starts again from page 1.
+  const setSearch = (v: string) => {
+    setSearchRaw(v);
+    setPageRaw(1);
+  };
+  const setFilters = (fn: (f: ClientsFilters) => ClientsFilters) => {
+    setFiltersRaw(fn);
+    setPageRaw(1);
+  };
+  // Page buttons: also bring the top of the list into view.
+  const goToPage = (p: number) => {
+    setPageRaw(p);
+    listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   const debouncedSearch = useDebounce(search.trim(), 300);
-  // A new search / filter / sort / page size starts again from page 1.
-  const filterKey = JSON.stringify({ ...filters, search: debouncedSearch });
-  const [pageState, setPageState] = useState(() => ({
-    key: JSON.stringify({
-      debtors: initial.debtors,
-      dealers: initial.dealers,
-      kind: initial.kind,
-      portal: initial.portal,
-      sort: initial.sort,
-      dir: initial.dir,
-      limit: initial.limit,
-      search: initial.search,
-    }),
-    page: initial.page,
-  }));
-  const page = pageState.key === filterKey ? pageState.page : 1;
-  const setPage = (p: number) => setPageState({ key: filterKey, page: p });
-
   const listState: ClientsListState = useMemo(
     () => ({ ...filters, search: debouncedSearch, page }),
     [filters, debouncedSearch, page],
@@ -153,6 +171,13 @@ export default function ClientsPageClient({
   } = useClients(listState);
   const listError = listErrorObj ? (listErrorObj instanceof Error ? listErrorObj.message : "Failed to load") : null;
 
+  // A page past the end (old link, rows deleted meanwhile): jump to the last page.
+  // Render-phase update (no effect): the condition is false again once the page changed.
+  const lastPage = pageCount(total, filters.limit);
+  if (loaded && !isValidating && total > 0 && rows.length === 0 && page > lastPage) {
+    setPageRaw(lastPage);
+  }
+
   // Mirror the list state into the address bar (replaceState: no navigation) and remember it for the card's «back».
   useEffect(() => {
     const current = window.location.search.replace(/^\?/, "");
@@ -167,13 +192,13 @@ export default function ClientsPageClient({
     }
   }, [listQuery]);
 
-  // «/» focuses the search (not while typing somewhere).
+  // «/» focuses the search (not while typing somewhere, not under a modal or an open menu).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
-      if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return;
+      if (document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]')) return;
       e.preventDefault();
       searchRef.current?.focus();
       searchRef.current?.select();
@@ -196,8 +221,8 @@ export default function ClientsPageClient({
 
   const openCard = (e: ReactMouseEvent, id: string) => {
     if (!isRowBackgroundClick(e)) return;
-    if (e.metaKey || e.ctrlKey) window.open(`/admin/clients/${id}`, "_blank", "noopener");
-    else router.push(`/admin/clients/${id}`);
+    if (e.metaKey || e.ctrlKey) window.open(cardHref(id), "_blank", "noopener");
+    else router.push(cardHref(id));
   };
 
   const toggleDealer = useCallback(
@@ -229,24 +254,32 @@ export default function ClientsPageClient({
     [canMutate, mutate, locale],
   );
 
-  const menuFor = (r: Row) => (
+  const askDealer = (r: Row) => {
+    setDealerToggleError(null);
+    setDealerConfirm({ row: r, next: !r.isDealer });
+  };
+
+  const menuFor = (r: Row, variant: "table" | "card") => (
     <RowActionsMenu
       t={t}
       row={r}
       canMutate={canMutate}
+      variant={variant}
       onInvite={() => setInviteTarget(r)}
       onEdit={() => {
         setEditing(r);
         setFormOpen(true);
       }}
       onDelete={() => setDeleteTarget(r)}
+      onDealer={() => askDealer(r)}
     />
   );
 
   const showSkeleton = !loaded && !listError;
-  const showEmpty = loaded && rows.length === 0 && !listError;
+  const showEmpty = loaded && rows.length === 0 && !listError && !(total > 0 && page > lastPage);
   // `now` for the relative dates: fixed per render batch, not per row.
   const now = useMemo(() => new Date(), [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sortPresetValue = `${filters.sort}:${filters.dir}`;
 
   return (
     <main className="mx-auto max-w-[1600px] px-4 py-6">
@@ -347,52 +380,77 @@ export default function ClientsPageClient({
         ) : null}
       </div>
 
-      {/* Phones: cards */}
-      <div className="md:hidden">
+      {/* Anchor for «scroll to the top of the list» on page change (below the sticky admin header). */}
+      <div ref={listTopRef} className="scroll-mt-[calc(var(--admin-header-h,0px)+12px)]" />
+
+      {/* Phones and tablets (< lg): cards */}
+      <div className="lg:hidden">
+        <label className="mb-3 flex items-center gap-2 text-sm text-gray-600">
+          <ArrowUpDown className="h-4 w-4 text-gray-400" aria-hidden />
+          <span className="whitespace-nowrap">{t.admin.clientsSortLabel}</span>
+          <select
+            value={SORT_PRESETS.some((p) => `${p.sort}:${p.dir}` === sortPresetValue) ? sortPresetValue : ""}
+            onChange={(e) => {
+              const [sort, dir] = e.target.value.split(":") as [ClientsSort, ClientsSortDir];
+              if (sort) setFilters((f) => ({ ...f, sort, dir }));
+            }}
+            className="h-9 min-w-0 flex-1 rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-900 shadow-sm sm:max-w-xs"
+          >
+            {SORT_PRESETS.some((p) => `${p.sort}:${p.dir}` === sortPresetValue) ? null : <option value="">—</option>}
+            {SORT_PRESETS.map((p) => (
+              <option key={`${p.sort}:${p.dir}`} value={`${p.sort}:${p.dir}`}>
+                {p.label(t)}
+              </option>
+            ))}
+          </select>
+        </label>
         {showSkeleton ? (
-          <ul className="space-y-3" aria-busy="true">
-            {Array.from({ length: 5 }, (_, i) => (
-              <li key={i} className="h-32 animate-pulse rounded-xl border border-gray-200 bg-white" />
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-busy="true">
+            {Array.from({ length: 6 }, (_, i) => (
+              <li key={i} className="h-40 animate-pulse rounded-xl border border-gray-200 bg-white" />
             ))}
           </ul>
         ) : showEmpty ? (
           <EmptyState t={t} filtersOn={filtersOn} onReset={resetFilters} />
         ) : (
-          <ul className={cn("space-y-3", isValidating && "opacity-70 transition-opacity")}>
+          <ul className={cn("grid grid-cols-1 gap-3 md:grid-cols-2", isValidating && "opacity-70 transition-opacity")}>
             {rows.map((r) => (
               <li
                 key={r.id}
-                className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm"
+                className="flex flex-col rounded-xl border border-gray-200 bg-white p-3.5 shadow-sm"
                 onClick={(e) => openCard(e, r.id)}
               >
                 <div className="flex items-start justify-between gap-2">
                   <ClientNameCell t={t} row={r} />
-                  {menuFor(r)}
+                  {menuFor(r, "card")}
                 </div>
-                <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
+                <div className="mb-3 mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
                   <div className="min-w-0">
                     <PhoneCell t={t} phone={r.phone} />
                   </div>
                   <div className="text-right">
                     <DebtCell t={t} row={r} />
                   </div>
-                  <div className="col-span-2 flex items-center justify-between gap-2 border-t border-gray-100 pt-2.5">
-                    <div className="min-w-0 text-xs text-gray-500">
-                      <span className="mr-1">{t.admin.clientsLastOrderColumn}:</span>
-                      <LastOrderCell t={t} iso={r.lastOrderAt} locale={locale} now={now} inline />
-                    </div>
-                    <NavLinkButton
-                      href={newOrderHref(r.id)}
-                      prefetch={false}
-                      variant="outline"
-                      size="sm"
-                      className="h-8 shrink-0 gap-1 px-2.5 text-xs"
-                      title={t.admin.clientsNewOrderHint}
-                      leadingIcon={<Plus className="h-3.5 w-3.5" />}
-                    >
-                      {t.admin.clientsNewOrderShort}
-                    </NavLinkButton>
+                  <div className="min-w-0 text-xs text-gray-500">
+                    <span className="mr-1">{t.admin.clientsOrdersColumn}:</span>
+                    <OrdersCountCell t={t} row={r} inline />
                   </div>
+                  <div className="min-w-0 text-right text-xs text-gray-500">
+                    <LastOrderCell t={t} iso={r.lastOrderAt} locale={locale} now={now} inline />
+                  </div>
+                </div>
+                <div className="mt-auto flex justify-end gap-1.5 border-t border-gray-100 pt-2.5">
+                  <NavLinkButton
+                    href={newOrderHref(r.id)}
+                    prefetch={false}
+                    variant="outline"
+                    size="sm"
+                    className="h-8 shrink-0 gap-1 px-2.5 text-xs"
+                    title={t.admin.clientsNewOrderHint}
+                    leadingIcon={<Plus className="h-3.5 w-3.5" />}
+                  >
+                    {t.admin.clientsNewOrderShort}
+                  </NavLinkButton>
                 </div>
               </li>
             ))}
@@ -400,15 +458,24 @@ export default function ClientsPageClient({
         )}
       </div>
 
-      {/* Tablets and desktop: table */}
-      <div className="hidden rounded-xl border border-gray-200 bg-white shadow-sm md:block max-lg:overflow-x-auto lg:overflow-clip">
-        <table className="w-full text-left text-sm">
+      {/* Desktop (lg+): table with fixed column widths; the phone moves into the name cell below xl. */}
+      <div className="hidden overflow-clip rounded-xl border border-gray-200 bg-white shadow-sm lg:block">
+        <table className="w-full table-fixed text-left text-sm">
+          <colgroup>
+            <col />
+            <col className="hidden w-[170px] xl:table-column" />
+            <col className="w-[120px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+            <col className="w-[76px]" />
+            <col className="w-[160px] xl:w-[262px]" />
+          </colgroup>
           <thead className="text-xs font-semibold uppercase tracking-wide text-gray-500">
             <tr>
               <SortTh col="name" filters={filters} onSort={onSort}>
                 {t.admin.clientsTitle}
               </SortTh>
-              <Th>{t.admin.clientsPhone}</Th>
+              <Th className="hidden xl:table-cell">{t.admin.clientsPhone}</Th>
               <SortTh col="orders" filters={filters} onSort={onSort}>
                 {t.admin.clientsOrdersColumn}
               </SortTh>
@@ -418,8 +485,8 @@ export default function ClientsPageClient({
               <SortTh col="lastOrder" filters={filters} onSort={onSort} title={t.admin.clientsLastOrderColumn}>
                 {t.admin.clientsLastOrderShort}
               </SortTh>
-              <Th className="w-16 text-center">{t.admin.clientsDealerColumn}</Th>
-              <Th className="w-48" />
+              <Th className="text-center">{t.admin.clientsDealerColumn}</Th>
+              <Th />
             </tr>
           </thead>
           <tbody className={cn("divide-y divide-gray-100", isValidating && loaded && "opacity-70 transition-opacity")}>
@@ -435,56 +502,39 @@ export default function ClientsPageClient({
               rows.map((r) => (
                 <tr
                   key={r.id}
-                  className="group cursor-pointer align-top transition-colors hover:bg-amber-50/40"
+                  className="group/row cursor-pointer align-top transition-colors hover:bg-amber-50/40"
                   onClick={(e) => openCard(e, r.id)}
                 >
-                  <td className="px-4 py-3">
-                    <ClientNameCell t={t} row={r} />
+                  <td className="px-3 py-3">
+                    <ClientNameCell t={t} row={r} phoneBelowXl />
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
+                  <td className="hidden px-3 py-3 whitespace-nowrap xl:table-cell">
                     <PhoneCell t={t} phone={r.phone} />
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <Link
-                      href={ordersHref(r.id)}
-                      prefetch={false}
-                      title={t.admin.clientsOpenOrders}
-                      className="font-medium tabular-nums text-gray-900 hover:text-amber-700 hover:underline"
-                    >
-                      {r.ordersCount}
-                    </Link>
-                    {r.turnoverMdl > 0 ? (
-                      <div className="text-[11px] tabular-nums text-gray-400" title={t.admin.clientsTurnoverHint}>
-                        {formatAmountMdl(r.turnoverMdl, t.admin.currency)}
-                      </div>
-                    ) : null}
+                  <td className="px-3 py-3 whitespace-nowrap">
+                    <OrdersCountCell t={t} row={r} />
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
+                  <td className="px-3 py-3 whitespace-nowrap">
                     <DebtCell t={t} row={r} />
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
+                  <td className="px-3 py-3 whitespace-nowrap">
                     <LastOrderCell t={t} iso={r.lastOrderAt} locale={locale} now={now} />
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td className="px-3 py-3 text-center">
                     {canMutate ? (
-                      <>
-                        <DealerSwitch
-                          t={t}
-                          on={r.isDealer}
-                          pending={pendingDealerToggle === r.id}
-                          onToggle={() => {
-                            setDealerToggleError(null);
-                            setDealerConfirm({ row: r, next: !r.isDealer });
-                          }}
-                        />
-                      </>
+                      <DealerSwitch
+                        t={t}
+                        on={r.isDealer}
+                        pending={pendingDealerToggle === r.id}
+                        onToggle={() => askDealer(r)}
+                      />
                     ) : r.isDealer ? (
                       <Check className="mx-auto h-4 w-4 text-emerald-600" aria-label={t.admin.clientsDealerYes} />
                     ) : (
                       <span className="text-xs text-gray-300" aria-label={t.admin.clientsDealerNo}>—</span>
                     )}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-3 py-2.5">
                     <div className="flex items-center justify-end gap-1">
                       <NavLinkButton
                         href={newOrderHref(r.id)}
@@ -497,6 +547,7 @@ export default function ClientsPageClient({
                       >
                         {t.admin.clientsNewOrderShort}
                       </NavLinkButton>
+                      {/* «Новый счёт»: icon only below xl, the label in the tooltip. */}
                       <NavLinkButton
                         href={`/admin/invoices/new?clientId=${r.id}`}
                         prefetch={false}
@@ -504,11 +555,12 @@ export default function ClientsPageClient({
                         size="sm"
                         className="h-8 gap-1 px-2 text-xs"
                         title={t.invoices.clientHistoryNew}
+                        aria-label={t.invoices.clientHistoryNew}
                         leadingIcon={<FileText className="h-3.5 w-3.5" />}
                       >
-                        {t.invoices.clientHistoryNew}
+                        <span className="hidden xl:inline">{t.invoices.clientHistoryNew}</span>
                       </NavLinkButton>
-                      {menuFor(r)}
+                      {menuFor(r, "table")}
                     </div>
                   </td>
                 </tr>
@@ -521,11 +573,11 @@ export default function ClientsPageClient({
       <OrdersPaginationBar
         page={page}
         pageSize={filters.limit as OrderPageSize}
-        totalPages={pageCount(total, filters.limit)}
+        totalPages={lastPage}
         totalCount={total}
         loading={!loaded || isValidating}
         t={t}
-        setPage={setPage}
+        setPage={goToPage}
         setPageSize={(limit) => setFilters((f) => ({ ...f, limit }))}
       />
 
@@ -606,7 +658,7 @@ export default function ClientsPageClient({
 /* ───────────────────────── list pieces ───────────────────────── */
 
 const TH_CLASS =
-  "sticky top-[var(--admin-header-h,0px)] z-10 whitespace-nowrap border-b border-gray-200 bg-gray-50 px-4 py-3 first:rounded-tl-xl last:rounded-tr-xl";
+  "sticky top-[var(--admin-header-h,0px)] z-10 whitespace-nowrap border-b border-gray-200 bg-gray-50 px-3 py-3 first:rounded-tl-xl last:rounded-tr-xl";
 
 function Th({ className, children }: { className?: string; children?: ReactNode }) {
   return <th className={cn(TH_CLASS, className)}>{children}</th>;
@@ -620,10 +672,10 @@ function SortTh({
   children,
 }: {
   col: ClientsSort;
-  /** Tooltip (full label when the header text is shortened). */
-  title?: string;
   filters: { sort: ClientsSort; dir: "asc" | "desc" };
   onSort: (col: ClientsSort) => void;
+  /** Tooltip (full label when the header text is shortened). */
+  title?: string;
   children: ReactNode;
 }) {
   const active = filters.sort === col;
@@ -655,17 +707,20 @@ function SortTh({
 function SkeletonRow() {
   return (
     <tr aria-hidden>
-      <td className="px-4 py-3.5">
-        <div className="h-4 w-48 animate-pulse rounded bg-gray-100" />
-        <div className="mt-1.5 h-3 w-32 animate-pulse rounded bg-gray-100" />
+      <td className="px-3 py-3.5">
+        <div className="h-4 w-48 max-w-full animate-pulse rounded bg-gray-100" />
+        <div className="mt-1.5 h-3 w-32 max-w-full animate-pulse rounded bg-gray-100" />
       </td>
-      {[24, 10, 16, 20, 9].map((w, i) => (
-        <td key={i} className="px-4 py-3.5">
-          <div className="h-4 animate-pulse rounded bg-gray-100" style={{ width: `${w * 4}px` }} />
+      <td className="hidden px-3 py-3.5 xl:table-cell">
+        <div className="h-4 w-24 animate-pulse rounded bg-gray-100" />
+      </td>
+      {[10, 16, 20, 9].map((w, i) => (
+        <td key={i} className="px-3 py-3.5">
+          <div className="h-4 max-w-full animate-pulse rounded bg-gray-100" style={{ width: `${w * 4}px` }} />
         </td>
       ))}
-      <td className="px-4 py-3.5">
-        <div className="ml-auto h-7 w-40 animate-pulse rounded bg-gray-100" />
+      <td className="px-3 py-3.5">
+        <div className="ml-auto h-7 w-28 max-w-full animate-pulse rounded bg-gray-100" />
       </td>
     </tr>
   );
@@ -843,87 +898,111 @@ function KindSegmented({
   );
 }
 
-function CopyButton({ text, label, copiedLabel }: { text: string; label: string; copiedLabel: string }) {
-  const [copied, setCopied] = useState(false);
+/**
+ * Copy icon (shows on row / cell hover). The «Скопировано» / «Не удалось скопировать»
+ * feedback floats above the button, so it never pushes the column wider.
+ */
+function CopyButton({ t, text, label }: { t: T; text: string; label: string }) {
+  const [state, setState] = useState<"idle" | "ok" | "fail">("idle");
   useEffect(() => {
-    if (!copied) return;
-    const id = window.setTimeout(() => setCopied(false), 1500);
+    if (state === "idle") return;
+    const id = window.setTimeout(() => setState("idle"), state === "ok" ? 1500 : 2500);
     return () => window.clearTimeout(id);
-  }, [copied]);
+  }, [state]);
   return (
-    <button
-      type="button"
-      onClick={async (e) => {
-        e.stopPropagation();
-        try {
-          await navigator.clipboard.writeText(text);
-          setCopied(true);
-        } catch {
-          /* clipboard blocked */
-        }
-      }}
-      title={copied ? copiedLabel : label}
-      aria-label={label}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded px-1 text-[11px] font-medium transition-opacity focus-visible:opacity-100",
-        copied
-          ? "text-emerald-700 opacity-100"
-          : "text-gray-400 opacity-0 hover:text-gray-700 group-hover:opacity-100 max-md:opacity-100",
-      )}
-    >
-      {copied ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
-      {copied ? <span>{copiedLabel}</span> : null}
-    </button>
+    <span className="relative inline-flex shrink-0">
+      <button
+        type="button"
+        onClick={async (e) => {
+          e.stopPropagation();
+          try {
+            if (!navigator.clipboard?.writeText) throw new Error("no clipboard");
+            await navigator.clipboard.writeText(text);
+            setState("ok");
+          } catch {
+            setState("fail");
+          }
+        }}
+        title={label}
+        aria-label={label}
+        className={cn(
+          "inline-flex items-center rounded p-0.5 transition-opacity focus-visible:opacity-100",
+          state === "ok"
+            ? "text-emerald-600 opacity-100"
+            : state === "fail"
+              ? "text-red-500 opacity-100"
+              : "text-gray-400 opacity-0 hover:text-gray-700 group-hover:opacity-100 group-hover/row:opacity-100 max-lg:opacity-100",
+        )}
+      >
+        {state === "ok" ? <Check className="h-3 w-3" aria-hidden /> : <Copy className="h-3 w-3" aria-hidden />}
+      </button>
+      {state !== "idle" ? (
+        <span
+          role="status"
+          className={cn(
+            "pointer-events-none absolute bottom-full left-1/2 z-20 mb-1 -translate-x-1/2 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium text-white shadow",
+            state === "ok" ? "bg-gray-900" : "bg-red-600",
+          )}
+        >
+          {state === "ok" ? t.admin.clientsPortalCopied : t.admin.clientsCopyFailed}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
-function ClientNameCell({ t, row: r }: { t: T; row: Row }) {
-  const legal = r.kind === "LEGAL";
+function ClientNameCell({ t, row: r, phoneBelowXl = false }: { t: T; row: Row; phoneBelowXl?: boolean }) {
+  const legal = isLegalKind(r.kind);
   const KindIcon = legal ? Building2 : User;
   const contact = legal ? r.personName?.trim() : null;
+  const kindLabel = legal ? t.admin.clientsKindLegal : t.admin.clientsKindIndividual;
   return (
-    <div className="group min-w-0">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span title={legal ? t.admin.clientsKindLegal : t.admin.clientsKindIndividual} className="shrink-0">
-          <KindIcon
-            className={cn("h-4 w-4", legal ? "text-violet-500" : "text-amber-500")}
-            aria-label={legal ? t.admin.clientsKindLegal : t.admin.clientsKindIndividual}
-          />
-        </span>
-        <Link
-          href={`/admin/clients/${r.id}`}
-          prefetch={false}
-          className="min-w-0 font-semibold text-gray-900 hover:text-amber-700 hover:underline"
-        >
-          {mainName(r)}
-        </Link>
-        {r.isDealer ? (
-          <span className="rounded-full bg-emerald-50 px-1.5 py-px text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200/80">
-            {t.admin.clientsDealerYes}
-          </span>
-        ) : null}
-        {r.userAccount ? (
-          <span
-            title={t.admin.clientsPortalCreated}
-            className="inline-flex items-center gap-0.5 rounded-full bg-sky-50 px-1.5 py-px text-[10px] font-semibold text-sky-700 ring-1 ring-sky-200/80"
+    <div className="flex min-w-0 items-start gap-1.5">
+      <span title={kindLabel} className="mt-0.5 shrink-0">
+        <KindIcon className={cn("h-4 w-4", legal ? "text-violet-500" : "text-amber-500")} aria-label={kindLabel} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="break-words leading-5">
+          <Link
+            href={cardHref(r.id)}
+            prefetch={false}
+            className="mr-1.5 font-semibold text-gray-900 hover:text-amber-700 hover:underline"
           >
-            <BadgeCheck className="h-3 w-3" aria-hidden />
-            {t.admin.clientsPortalColumn}
-          </span>
-        ) : null}
-      </div>
-      {contact || r.companyIdno ? (
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-1 pl-[22px] text-xs text-gray-500">
-          {contact ? <span>{contact}</span> : null}
-          {contact && r.companyIdno ? <span aria-hidden>·</span> : null}
-          {r.companyIdno ? (
-            <>
-              <span className="tabular-nums">IDNO {r.companyIdno}</span>
-              <CopyButton text={r.companyIdno} label={t.admin.clientsCopyIdno} copiedLabel={t.admin.clientsPortalCopied} />
-            </>
+            {mainName(r)}
+          </Link>
+          {r.isDealer ? (
+            <span className="mr-1 inline-flex translate-y-[-1px] items-center rounded-full bg-emerald-50 px-1.5 py-px align-middle text-[10px] font-semibold leading-4 text-emerald-700 ring-1 ring-emerald-200/80">
+              {t.admin.clientsDealerYes}
+            </span>
+          ) : null}
+          {r.userAccount ? (
+            <span
+              title={t.admin.clientsPortalCreated}
+              className="inline-flex translate-y-[-1px] items-center gap-0.5 rounded-full bg-sky-50 px-1.5 py-px align-middle text-[10px] font-semibold leading-4 text-sky-700 ring-1 ring-sky-200/80"
+            >
+              <BadgeCheck className="h-3 w-3" aria-hidden />
+              {t.admin.clientsPortalColumn}
+            </span>
           ) : null}
         </div>
-      ) : null}
+        {contact || r.companyIdno ? (
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1 text-xs text-gray-500">
+            {contact ? <span className="min-w-0 break-words">{contact}</span> : null}
+            {contact && r.companyIdno ? <span aria-hidden>·</span> : null}
+            {r.companyIdno ? (
+              <span className="group inline-flex items-center gap-0.5 whitespace-nowrap">
+                <span className="tabular-nums">IDNO {r.companyIdno}</span>
+                <CopyButton t={t} text={r.companyIdno} label={t.admin.clientsCopyIdno} />
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {phoneBelowXl && r.phone?.trim() ? (
+          <div className="mt-0.5 text-xs xl:hidden">
+            <PhoneCell t={t} phone={r.phone} />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -936,24 +1015,55 @@ function PhoneCell({ t, phone }: { t: T; phone: string | null }) {
       <a href={`tel:${p.replace(/[^\d+]/g, "")}`} className="text-gray-700 tabular-nums hover:text-amber-700 hover:underline">
         {p}
       </a>
-      <CopyButton text={p} label={t.admin.clientsCopyPhone} copiedLabel={t.admin.clientsPortalCopied} />
+      <CopyButton t={t} text={p} label={t.admin.clientsCopyPhone} />
+    </span>
+  );
+}
+
+function OrdersCountCell({ t, row: r, inline = false }: { t: T; row: Row; inline?: boolean }) {
+  return (
+    <span className={inline ? "inline" : "block"}>
+      <Link
+        href={ordersHref(r.id)}
+        prefetch={false}
+        title={t.admin.clientsOpenOrders}
+        className="font-medium tabular-nums text-gray-900 hover:text-amber-700 hover:underline"
+      >
+        {r.ordersCount}
+      </Link>
+      {r.turnoverMdl > 0 ? (
+        <span
+          className={cn("text-[11px] tabular-nums text-gray-400", inline ? "ml-1.5" : "block")}
+          title={t.admin.clientsTurnoverHint}
+        >
+          {formatAmountMdl(r.turnoverMdl, t.admin.currency)}
+        </span>
+      ) : null}
     </span>
   );
 }
 
 function DebtCell({ t, row: r }: { t: T; row: Row }) {
   if (r.unpaidTotalMdl > 0 || r.unpaidCount > 0) {
+    // Unpaid orders without a price: no money owed yet, but the orders need a price — amber, not red 0,00.
+    const noAmount = r.unpaidTotalMdl <= 0;
     return (
       <Link
         href={ordersHref(r.id)}
         prefetch={false}
         title={t.admin.clientsOpenOrders}
-        className="inline-flex flex-col rounded hover:underline decoration-red-300"
+        className={cn("inline-flex flex-col rounded hover:underline", noAmount ? "decoration-amber-300" : "decoration-red-300")}
       >
-        <span className="font-semibold tabular-nums text-red-600">
-          {formatAmountMdl(r.unpaidTotalMdl, t.admin.currency)}
+        {noAmount ? (
+          <span className="font-medium text-amber-700">{t.admin.clientsDebtNoAmount}</span>
+        ) : (
+          <span className="font-semibold tabular-nums text-red-600">
+            {formatAmountMdl(r.unpaidTotalMdl, t.admin.currency)}
+          </span>
+        )}
+        <span className={cn("text-[11px]", noAmount ? "text-amber-600/80" : "text-red-500/80")}>
+          {t.admin.clientsUnpaidOrdersBadge(r.unpaidCount)}
         </span>
-        <span className="text-[11px] text-red-500/80">{t.admin.clientsUnpaidOrdersBadge(r.unpaidCount)}</span>
       </Link>
     );
   }
@@ -1041,16 +1151,21 @@ function RowActionsMenu({
   t,
   row,
   canMutate,
+  variant,
   onInvite,
   onEdit,
   onDelete,
+  onDealer,
 }: {
   t: T;
   row: Row;
   canMutate: boolean;
+  /** `card` (phones / tablets) also offers «Новый счёт» and the dealer switch, which have no room on the card. */
+  variant: "table" | "card";
   onInvite: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  onDealer: () => void;
 }) {
   return (
     <DropdownMenu.Root>
@@ -1069,7 +1184,7 @@ function RowActionsMenu({
           className="z-50 min-w-[210px] rounded-xl border border-gray-200 bg-white py-1 shadow-lg"
         >
           <DropdownMenu.Item asChild className={MENU_ITEM}>
-            <Link href={`/admin/clients/${row.id}`} prefetch={false}>
+            <Link href={cardHref(row.id)} prefetch={false}>
               <ExternalLink className="h-4 w-4 text-gray-400" aria-hidden />
               {t.admin.clientsOpenCard}
             </Link>
@@ -1080,6 +1195,20 @@ function RowActionsMenu({
               {t.admin.clientsOpenOrders}
             </Link>
           </DropdownMenu.Item>
+          {variant === "card" ? (
+            <DropdownMenu.Item asChild className={MENU_ITEM}>
+              <Link href={`/admin/invoices/new?clientId=${row.id}`} prefetch={false}>
+                <FileText className="h-4 w-4 text-gray-400" aria-hidden />
+                {t.invoices.clientHistoryNew}
+              </Link>
+            </DropdownMenu.Item>
+          ) : null}
+          {variant === "card" && canMutate ? (
+            <DropdownMenu.Item className={MENU_ITEM} onSelect={onDealer}>
+              <Store className={cn("h-4 w-4", row.isDealer ? "text-emerald-600" : "text-gray-400")} aria-hidden />
+              {row.isDealer ? t.admin.clientsMenuRemoveDealer : t.admin.clientsDealerConfirmOn}
+            </DropdownMenu.Item>
+          ) : null}
           {canMutate && !row.userAccount ? (
             <DropdownMenu.Item className={MENU_ITEM} onSelect={onInvite}>
               <KeyRound className="h-4 w-4 text-gray-400" aria-hidden />
@@ -1106,6 +1235,18 @@ function RowActionsMenu({
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   );
+}
+
+/** Esc closes the modal (`null` = not now, e.g. while a request runs). */
+function useEscapeToClose(onClose: (() => void) | null) {
+  useEffect(() => {
+    if (!onClose) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 }
 
 function generatePortalPassword(): string {
@@ -1170,8 +1311,10 @@ function InvitePortalModal({
     }
   };
 
+  useEscapeToClose(onClose);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="invite-portal-title">
       <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
       <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
         <button
@@ -1181,7 +1324,7 @@ function InvitePortalModal({
         >
           <X className="h-5 w-5" />
         </button>
-        <h2 className="mb-1 text-lg font-bold">{t.admin.clientsPortalModalTitle}</h2>
+        <h2 id="invite-portal-title" className="mb-1 text-lg font-bold">{t.admin.clientsPortalModalTitle}</h2>
         <p className="mb-4 text-sm text-gray-600">{clientPickerLabel(row)}</p>
 
         {createdPassword ? (
@@ -1270,11 +1413,12 @@ function DeleteClientModal({
   // Shown in the dialog (it stays open) — e.g. 403 «only the main administrator».
   const [error, setError] = useState<string | null>(null);
   const locale = useLanguageStore((s) => s.locale);
+  useEscapeToClose(busy ? null : onClose);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-client-title">
       <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
       <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-        <h2 className="text-lg font-bold">{t.admin.clientsConfirmDeleteTitle}</h2>
+        <h2 id="delete-client-title" className="text-lg font-bold">{t.admin.clientsConfirmDeleteTitle}</h2>
         <p className="mt-2 text-sm text-gray-600">{t.admin.clientsConfirmDeleteBody}</p>
         <p className="mt-2 text-sm font-medium text-gray-900">{clientPickerLabel(row)}</p>
         {error ? (

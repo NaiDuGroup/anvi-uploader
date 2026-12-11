@@ -15,6 +15,12 @@ import type { ClientsSort, ClientsSortDir } from "@/lib/clientsListParams";
  */
 export const UNPAID_SHOP_ORDER_SQL = Prisma.sql`(o.source = 'shop' AND o.payment_status <> 'paid' AND (o.payment_provider IS NULL OR o.payment_provider <> ${SHOP_ON_DELIVERY_PROVIDER}))`;
 
+/** Leading quotes, punctuation and spaces ignored by the name sort (POSIX regex for REGEXP_REPLACE). */
+export const NAME_LEADING_PUNCT_RE = "^[[:space:]\"'«»„“”‟‘’‚`.,;:()\\[\\]–—-]+";
+/** Romanian letters folded for the name sort (TRANSLATE: same length). */
+export const RO_LETTERS_FROM = "ĂăÂâÎîȘșŞşȚțŢţ";
+export const RO_LETTERS_TO = "AaAaIiSsSsTtTt";
+
 /** Sort expression per column (the joined aggregate is `agg`, the client `c`). */
 function sortExpression(sort: Exclude<ClientsSort, "updated">): Prisma.Sql {
   switch (sort) {
@@ -24,13 +30,17 @@ function sortExpression(sort: Exclude<ClientsSort, "updated">): Prisma.Sql {
       return Prisma.sql`COALESCE(agg.debt, 0)`;
     case "lastOrder":
       return Prisma.sql`agg.last_order_at`;
-    case "name":
-      // Main name: company for a legal entity, person for an individual; empty names go last.
-      return Prisma.sql`LOWER(COALESCE(
-        NULLIF(BTRIM(CASE WHEN c.kind = 'LEGAL' THEN c.company_name ELSE c.person_name END), ''),
+    case "name": {
+      // Main name: company for a legal entity, person for an individual (kind in any case); empty names go last.
+      const raw = Prisma.sql`COALESCE(
+        NULLIF(BTRIM(CASE WHEN UPPER(c.kind) = 'LEGAL' THEN c.company_name ELSE c.person_name END), ''),
         NULLIF(BTRIM(c.company_name), ''),
         NULLIF(BTRIM(c.person_name), '')
-      ))`;
+      )`;
+      // «"PROSPECT-UZ" S.R.L.» sorts under P, «Î.I. STRUC» under I: leading quotes / punctuation dropped,
+      // Romanian letters folded to their base letter, case ignored.
+      return Prisma.sql`NULLIF(LOWER(TRANSLATE(REGEXP_REPLACE(${raw}, ${NAME_LEADING_PUNCT_RE}, ''), ${RO_LETTERS_FROM}, ${RO_LETTERS_TO})), '')`;
+    }
   }
 }
 

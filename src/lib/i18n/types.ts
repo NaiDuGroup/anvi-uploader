@@ -318,6 +318,17 @@ export interface TranslationDictionary {
     clientsDealerConfirmOffBody: string;
     clientsDealerConfirmOn: string;
     clientsDealerConfirmOff: string;
+    clientsDebtNoAmount: string;
+    clientsCopyFailed: string;
+    clientsSortLabel: string;
+    clientsSortUpdated: string;
+    clientsSortNameAsc: string;
+    clientsSortNameDesc: string;
+    clientsSortOrders: string;
+    clientsSortDebt: string;
+    clientsSortLastOrder: string;
+    clientsSortLastOrderOld: string;
+    clientsMenuRemoveDealer: string;
     clientsNoDebt: string;
     /** Badge next to the debt amount: number of unpaid orders. */
     clientsUnpaidOrdersBadge: (n: number) => string;

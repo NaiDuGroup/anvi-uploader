@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { CLIENTS_LIST_QUERY_STORAGE_KEY } from "@/lib/clientsListParams";
 import useSWR from "swr";
 import {
@@ -615,25 +615,31 @@ function InlinePriceCell({
   );
 }
 
+const subscribeNoop = () => () => {};
+
+/**
+ * «К списку клиентов»: when the card was opened from the clients list (`?from=list`),
+ * go back to that exact list (search, filters, sort, page — kept in sessionStorage by the
+ * list). The href itself carries it, so Cmd-click / middle-click work too.
+ */
 function BackLink({ label }: { label: string }) {
-  const router = useRouter();
+  const fromList = useSearchParams()?.get("from") === "list";
+  const storedQuery = useSyncExternalStore(
+    subscribeNoop,
+    () => {
+      try {
+        return window.sessionStorage.getItem(CLIENTS_LIST_QUERY_STORAGE_KEY);
+      } catch {
+        return null;
+      }
+    },
+    () => null,
+  );
+  const href = fromList && storedQuery ? `/admin/clients?${storedQuery}` : "/admin/clients";
   return (
     <Link
-      href="/admin/clients"
+      href={href}
       prefetch={false}
-      onClick={(e) => {
-        // Back to the same list (search, filters, sort, page) the card was opened from.
-        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-        let query: string | null = null;
-        try {
-          query = window.sessionStorage.getItem(CLIENTS_LIST_QUERY_STORAGE_KEY);
-        } catch {
-          /* private mode */
-        }
-        if (!query) return;
-        e.preventDefault();
-        router.push(`/admin/clients?${query}`);
-      }}
       className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800"
     >
       <ArrowLeft className="h-4 w-4" />

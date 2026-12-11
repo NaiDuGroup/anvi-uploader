@@ -23,7 +23,8 @@ describe("clientsOrderedPageSql", () => {
 
   it("sorts names by the main name of the kind", () => {
     const sql = clientsOrderedPageSql({ ids: ["a"], sort: "name", dir: "asc", take: 10, skip: 0 }).sql;
-    expect(sql).toContain("CASE WHEN c.kind = 'LEGAL' THEN c.company_name ELSE c.person_name END");
+    expect(sql).toContain("CASE WHEN UPPER(c.kind) = 'LEGAL' THEN c.company_name ELSE c.person_name END");
+    expect(sql).toContain("LOWER(TRANSLATE(REGEXP_REPLACE(");
   });
 });
 

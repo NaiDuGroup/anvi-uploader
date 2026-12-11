@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CLIENTS_LIST_STATE,
+  isLegalKind,
   chisinauDaysBetween,
   clientsFiltersActive,
   clientsListQuery,
@@ -115,8 +116,24 @@ describe("lastOrderRelative", () => {
   });
 });
 
-describe("lastOrderRelative months", () => {
-  it("writes one month as a number", () => {
-    expect(lastOrderRelative("2026-11-08T08:00:00Z", new Date("2026-12-12T10:00:00Z"), "ru").label).toBe("1 мес. назад");
+describe("lastOrderRelative weeks and months", () => {
+  const now = new Date("2026-12-12T10:00:00Z");
+  const ago = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+  it("days under two weeks, weeks up to 44 days, then months rounded to the nearest", () => {
+    expect(lastOrderRelative(ago(13), now, "ru").label).toBe("13 дней назад");
+    expect(lastOrderRelative(ago(14), now, "ru").label).toBe("2 нед. назад");
+    expect(lastOrderRelative(ago(42), now, "ru").label).toBe("6 нед. назад");
+    expect(lastOrderRelative(ago(51), now, "ru").label).toBe("2 мес. назад");
+    expect(lastOrderRelative(ago(80), now, "ru").label).toBe("3 мес. назад");
+    expect(lastOrderRelative(ago(400), now, "ru").label).toBe("1 г. назад");
+  });
+});
+
+describe("isLegalKind", () => {
+  it("ignores case", () => {
+    expect(isLegalKind("LEGAL")).toBe(true);
+    expect(isLegalKind("legal")).toBe(true);
+    expect(isLegalKind("INDIVIDUAL")).toBe(false);
+    expect(isLegalKind(null)).toBe(false);
   });
 });
