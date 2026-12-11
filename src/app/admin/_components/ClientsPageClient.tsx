@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ClientFormModal } from "./ClientFormModal";
+import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import { isSuperAdmin } from "@/lib/roles";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { useClients, type ClientRow, type ClientsSummary } from "@/lib/swr";
@@ -112,6 +113,8 @@ export default function ClientsPageClient({
   const [inviteTarget, setInviteTarget] = useState<Row | null>(null);
   const [pendingDealerToggle, setPendingDealerToggle] = useState<string | null>(null);
   const [dealerToggleError, setDealerToggleError] = useState<{ id: string; text: string } | null>(null);
+  /** Dealer switch asks first: nothing changes until confirmed. */
+  const [dealerConfirm, setDealerConfirm] = useState<{ row: Row; next: boolean } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const debouncedSearch = useDebounce(search.trim(), 300);
@@ -170,7 +173,7 @@ export default function ClientsPageClient({
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (document.querySelector('[role="dialog"],[role="alertdialog"]')) return;
       e.preventDefault();
       searchRef.current?.focus();
       searchRef.current?.select();
@@ -198,8 +201,8 @@ export default function ClientsPageClient({
   };
 
   const toggleDealer = useCallback(
-    async (row: Row, next: boolean) => {
-      if (!canMutate) return;
+    async (row: Row, next: boolean): Promise<boolean> => {
+      if (!canMutate) return false;
       setPendingDealerToggle(row.id);
       setDealerToggleError(null);
       try {
@@ -211,12 +214,14 @@ export default function ClientsPageClient({
         });
         if (res.ok) {
           mutate();
-        } else {
-          // The switch shows the server value, so it stays as it was; say why.
-          setDealerToggleError({ id: row.id, text: await friendlyErrorText(res, locale) });
+          return true;
         }
+        // The switch shows the server value, so it stays as it was; say why (in the open dialog).
+        setDealerToggleError({ id: row.id, text: await friendlyErrorText(res, locale) });
+        return false;
       } catch {
         setDealerToggleError({ id: row.id, text: await friendlyErrorText(null, locale) });
+        return false;
       } finally {
         setPendingDealerToggle(null);
       }
@@ -410,8 +415,8 @@ export default function ClientsPageClient({
               <SortTh col="debt" filters={filters} onSort={onSort}>
                 {t.admin.clientsDebtColumn}
               </SortTh>
-              <SortTh col="lastOrder" filters={filters} onSort={onSort}>
-                {t.admin.clientsLastOrderColumn}
+              <SortTh col="lastOrder" filters={filters} onSort={onSort} title={t.admin.clientsLastOrderColumn}>
+                {t.admin.clientsLastOrderShort}
               </SortTh>
               <Th className="w-16 text-center">{t.admin.clientsDealerColumn}</Th>
               <Th className="w-48" />
@@ -467,13 +472,11 @@ export default function ClientsPageClient({
                           t={t}
                           on={r.isDealer}
                           pending={pendingDealerToggle === r.id}
-                          onToggle={() => toggleDealer(r, !r.isDealer)}
+                          onToggle={() => {
+                            setDealerToggleError(null);
+                            setDealerConfirm({ row: r, next: !r.isDealer });
+                          }}
                         />
-                        {dealerToggleError?.id === r.id ? (
-                          <p role="alert" className="mt-1 max-w-[12rem] text-left text-xs normal-case text-red-600">
-                            {dealerToggleError.text}
-                          </p>
-                        ) : null}
                       </>
                     ) : r.isDealer ? (
                       <Check className="mx-auto h-4 w-4 text-emerald-600" aria-label={t.admin.clientsDealerYes} />
@@ -526,6 +529,34 @@ export default function ClientsPageClient({
         setPageSize={(limit) => setFilters((f) => ({ ...f, limit }))}
       />
 
+      <AdminConfirmDialog
+        open={dealerConfirm !== null}
+        title={
+          dealerConfirm
+            ? dealerConfirm.next
+              ? t.admin.clientsDealerConfirmOnTitle(mainName(dealerConfirm.row))
+              : t.admin.clientsDealerConfirmOffTitle(mainName(dealerConfirm.row))
+            : ""
+        }
+        description={
+          dealerConfirm?.next ? t.admin.clientsDealerConfirmOnBody : t.admin.clientsDealerConfirmOffBody
+        }
+        confirmLabel={dealerConfirm?.next ? t.admin.clientsDealerConfirmOn : t.admin.clientsDealerConfirmOff}
+        cancelLabel={t.admin.cancel}
+        confirmVariant={dealerConfirm?.next ? "default" : "destructive"}
+        busy={dealerConfirm !== null && pendingDealerToggle === dealerConfirm.row.id}
+        error={dealerConfirm && dealerToggleError?.id === dealerConfirm.row.id ? dealerToggleError.text : null}
+        onClose={() => {
+          setDealerConfirm(null);
+          setDealerToggleError(null);
+        }}
+        onConfirm={async () => {
+          if (!dealerConfirm) return;
+          const ok = await toggleDealer(dealerConfirm.row, dealerConfirm.next);
+          if (ok) setDealerConfirm(null);
+        }}
+      />
+
       {formOpen && (
         <ClientFormModal
           t={t}
@@ -575,7 +606,7 @@ export default function ClientsPageClient({
 /* ───────────────────────── list pieces ───────────────────────── */
 
 const TH_CLASS =
-  "sticky top-[var(--admin-header-h,0px)] z-10 border-b border-gray-200 bg-gray-50 px-4 py-3 first:rounded-tl-xl last:rounded-tr-xl";
+  "sticky top-[var(--admin-header-h,0px)] z-10 whitespace-nowrap border-b border-gray-200 bg-gray-50 px-4 py-3 first:rounded-tl-xl last:rounded-tr-xl";
 
 function Th({ className, children }: { className?: string; children?: ReactNode }) {
   return <th className={cn(TH_CLASS, className)}>{children}</th>;
@@ -585,9 +616,12 @@ function SortTh({
   col,
   filters,
   onSort,
+  title,
   children,
 }: {
   col: ClientsSort;
+  /** Tooltip (full label when the header text is shortened). */
+  title?: string;
   filters: { sort: ClientsSort; dir: "asc" | "desc" };
   onSort: (col: ClientsSort) => void;
   children: ReactNode;
@@ -601,8 +635,9 @@ function SortTh({
       <button
         type="button"
         onClick={() => onSort(col)}
+        title={title}
         className={cn(
-          "inline-flex items-center gap-1 uppercase tracking-wide transition-colors hover:text-gray-800",
+          "inline-flex items-center gap-1 whitespace-nowrap uppercase tracking-wide transition-colors hover:text-gray-800",
           active && "text-gray-800",
         )}
       >

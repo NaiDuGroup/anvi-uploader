@@ -278,6 +278,13 @@ export const en: TranslationDictionary = {
     clientsNewOrderHint: "New order for the client",
     clientsCopyPhone: "Copy phone",
     clientsCopyIdno: "Copy IDNO",
+    clientsLastOrderShort: "Last order",
+    clientsDealerConfirmOnTitle: (name: string) => `Make “${name}” a dealer?`,
+    clientsDealerConfirmOnBody: "Their prices will switch to dealer prices.",
+    clientsDealerConfirmOffTitle: (name: string) => `Remove dealer status from “${name}”?`,
+    clientsDealerConfirmOffBody: "Their prices will switch to retail.",
+    clientsDealerConfirmOn: "Make dealer",
+    clientsDealerConfirmOff: "Remove status",
     clientsNoDebt: "No debt",
     clientsUnpaidOrdersBadge: (n: number) =>
       n === 1 ? "1 unpaid" : `${n} unpaid`,

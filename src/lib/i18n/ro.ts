@@ -283,6 +283,13 @@ export const ro: TranslationDictionary = {
     clientsNewOrderHint: "Comandă nouă pentru client",
     clientsCopyPhone: "Copiază telefonul",
     clientsCopyIdno: "Copiază IDNO",
+    clientsLastOrderShort: "Ultima com.",
+    clientsDealerConfirmOnTitle: (name: string) => `Faceți „${name}” dealer?`,
+    clientsDealerConfirmOnBody: "Prețurile pentru el vor deveni de dealer.",
+    clientsDealerConfirmOffTitle: (name: string) => `Scoateți statutul de dealer pentru „${name}”?`,
+    clientsDealerConfirmOffBody: "Prețurile vor deveni cu amănuntul.",
+    clientsDealerConfirmOn: "Faceți dealer",
+    clientsDealerConfirmOff: "Scoateți statutul",
     clientsNoDebt: "Fără datorie",
     clientsUnpaidOrdersBadge: (n: number) =>
       n === 1 ? "1 neachitată" : `${n} neachitate`,

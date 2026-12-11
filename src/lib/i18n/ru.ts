@@ -307,6 +307,13 @@ export const ru: TranslationDictionary = {
     clientsNewOrderHint: "Новый заказ для клиента",
     clientsCopyPhone: "Скопировать телефон",
     clientsCopyIdno: "Скопировать IDNO",
+    clientsLastOrderShort: "Посл. заказ",
+    clientsDealerConfirmOnTitle: (name: string) => `Сделать «${name}» дилером?`,
+    clientsDealerConfirmOnBody: "Цены для него станут дилерскими.",
+    clientsDealerConfirmOffTitle: (name: string) => `Убрать у «${name}» статус дилера?`,
+    clientsDealerConfirmOffBody: "Цены станут розничными.",
+    clientsDealerConfirmOn: "Сделать дилером",
+    clientsDealerConfirmOff: "Убрать статус",
     clientsNoDebt: "Нет долга",
     clientsUnpaidOrdersBadge: (n: number) =>
       n === 1 ? "1 неоплаченный" : `${n} неоплаченных`,

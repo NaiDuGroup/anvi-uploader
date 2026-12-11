@@ -311,6 +311,13 @@ export interface TranslationDictionary {
     clientsNewOrderHint: string;
     clientsCopyPhone: string;
     clientsCopyIdno: string;
+    clientsLastOrderShort: string;
+    clientsDealerConfirmOnTitle: (name: string) => string;
+    clientsDealerConfirmOnBody: string;
+    clientsDealerConfirmOffTitle: (name: string) => string;
+    clientsDealerConfirmOffBody: string;
+    clientsDealerConfirmOn: string;
+    clientsDealerConfirmOff: string;
     clientsNoDebt: string;
     /** Badge next to the debt amount: number of unpaid orders. */
     clientsUnpaidOrdersBadge: (n: number) => string;
