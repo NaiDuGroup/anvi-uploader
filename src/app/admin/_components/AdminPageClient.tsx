@@ -2438,18 +2438,18 @@ const OrderTable = memo(function OrderTable({
           <colgroup>
             {isWorkshop ? (
               <>
-                <col className="w-[13%] @max-[56rem]/orders:w-[15%]" />
+                <col className="w-[13%] @max-[56rem]/orders:w-[19%]" />
                 <col className="w-[17%] @max-[56rem]/orders:w-[19%]" />
-                <col className="w-[27%] @max-[56rem]/orders:w-[33%]" />
+                <col className="w-[27%] @max-[56rem]/orders:w-[29%]" />
                 <col className="w-[16%] @max-[56rem]/orders:w-0" />
                 <col className="w-[19%] @max-[56rem]/orders:w-[24%]" />
                 <col className="w-[8%] @max-[56rem]/orders:w-[9%]" />
               </>
             ) : (
               <>
-                <col className="w-[13%] @max-[56rem]/orders:w-[14%]" />
+                <col className="w-[13%] @max-[56rem]/orders:w-[18%]" />
                 <col className="w-[15%] @max-[56rem]/orders:w-[20%]" />
-                <col className="w-[27%] @max-[56rem]/orders:w-[32%]" />
+                <col className="w-[27%] @max-[56rem]/orders:w-[28%]" />
                 <col className="w-[13%] @max-[56rem]/orders:w-0" />
                 <col className="w-[17%] @max-[56rem]/orders:w-[21%]" />
                 <col className="w-[15%] @max-[56rem]/orders:w-[13%]" />
