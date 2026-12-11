@@ -30,6 +30,7 @@ import {
   type PhotoSettings,
 } from "@/lib/mug/templates";
 import { MUG_DEFAULT_PRINT, cmToPx } from "@/lib/printDimensions";
+import { layoutHasContent } from "@/lib/design/layoutHasContent";
 import { TemplateSelector } from "./_components/TemplateSelector";
 import { MugEditor, FONT_OPTIONS } from "./_components/MugEditor";
 import { MugCanvasPreview, type MugCanvasPreviewHandle } from "./_components/MugCanvasPreview";
@@ -217,8 +218,12 @@ export default function MugPageClient({
     if (selectedTemplate) setStep(2);
   };
 
+  // Empty layout (no photo, no text) can't move on or be ordered.
+  const hasLayoutContent = layoutHasContent(selectedTemplate, photoUrls, text);
+
   /** Customize → 3D preview */
   const goTo3DStep = () => {
+    if (!hasLayoutContent) return;
     setStep(4);
   };
 
@@ -245,6 +250,10 @@ export default function MugPageClient({
 
   const handleSubmit = useCallback(async () => {
     if (!gdprAccepted || !selectedTemplate || !mugSelection) return;
+    if (!layoutHasContent(selectedTemplate, photoUrls, text)) {
+      setStep(3);
+      return;
+    }
     if (mugSelection.type === "catalog" && !mugSelection.productId) return;
     const copiesParsed = parseAdminCopiesInput(copiesStr);
     if (copiesParsed === null) return;
@@ -547,10 +556,20 @@ export default function MugPageClient({
               <Button variant="outline" onClick={() => setStep(2)} className="flex-1" size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
-              <Button onClick={goTo3DStep} className="flex-1" size="lg">
+              <Button
+                onClick={goTo3DStep}
+                className="flex-1"
+                size="lg"
+                disabled={!hasLayoutContent}
+              >
                 {t.upload.next} <ChevronRight className="w-4 h-4" />
               </Button>
             </div>
+            {!hasLayoutContent && (
+              <p className="text-sm text-gray-500 text-center" data-testid="layout-empty-hint">
+                {t.upload.layoutEmptyHint}
+              </p>
+            )}
           </div>
         )}
 

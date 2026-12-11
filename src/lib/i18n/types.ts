@@ -103,6 +103,8 @@ export interface TranslationDictionary {
     stepDetails: string;
     stepConfirm: string;
     next: string;
+    /** Design step: «Next» is disabled until the layout has a photo or text. */
+    layoutEmptyHint: string;
     back: string;
     paperSize: string;
     paperA0: string;

@@ -30,6 +30,7 @@ import {
   type PhotoSettings,
 } from "@/lib/pen/templates";
 import { PEN_DEFAULT_PRINT, cmToPx } from "@/lib/printDimensions";
+import { layoutHasContent } from "@/lib/design/layoutHasContent";
 import { PenTemplateSelector } from "./_components/PenTemplateSelector";
 import { PenEditor, FONT_OPTIONS } from "./_components/PenEditor";
 import {
@@ -207,7 +208,11 @@ export default function PenPageClient({
     setStep(3);
   };
 
+  // Empty layout (no photo, no text) can't move on or be ordered.
+  const hasLayoutContent = layoutHasContent(selectedTemplate, photoUrls, text);
+
   const goToPreviewStep = () => {
+    if (!hasLayoutContent) return;
     setStep(4);
   };
 
@@ -232,6 +237,10 @@ export default function PenPageClient({
 
   const handleSubmit = useCallback(async () => {
     if (!gdprAccepted || !selectedTemplate || !penSelection) return;
+    if (!layoutHasContent(selectedTemplate, photoUrls, text)) {
+      setStep(3);
+      return;
+    }
     if (penSelection.type === "catalog" && !penSelection.productId) return;
     const copiesParsed = parseAdminCopiesInput(copiesStr);
     if (copiesParsed === null) return;
@@ -537,10 +546,20 @@ export default function PenPageClient({
               <Button variant="outline" onClick={() => setStep(2)} className="flex-1" size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
-              <Button onClick={goToPreviewStep} className="flex-1" size="lg">
+              <Button
+                onClick={goToPreviewStep}
+                className="flex-1"
+                size="lg"
+                disabled={!hasLayoutContent}
+              >
                 {t.upload.next} <ChevronRight className="w-4 h-4" />
               </Button>
             </div>
+            {!hasLayoutContent && (
+              <p className="text-sm text-gray-500 text-center" data-testid="layout-empty-hint">
+                {t.upload.layoutEmptyHint}
+              </p>
+            )}
           </div>
         )}
 

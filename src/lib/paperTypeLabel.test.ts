@@ -6,7 +6,7 @@ const fakeUpload: TranslationDictionary["upload"] = {
   title: "", subtitle: "", dragDrop: "", browseFiles: "", addMore: "",
   phoneLabel: "", phonePlaceholder: "", phoneError: "", submitOrder: "",
   colorOption: "Color", bwOption: "B&W", colorModeLabel: "",
-  stepFiles: "", stepDetails: "", stepConfirm: "", next: "", back: "",
+  stepFiles: "", stepDetails: "", stepConfirm: "", next: "", layoutEmptyHint: "", back: "",
   paperSize: "",
   paperA0: "A0", paperA1: "A1", paperA2: "A2", paperA3: "A3",
   paperA4: "A4", paperA5: "A5", paperA6: "A6", paperOther: "Other",
