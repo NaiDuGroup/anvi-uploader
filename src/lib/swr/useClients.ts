@@ -29,12 +29,13 @@ interface ClientsResponse {
 
 export function useClients(
   search: string,
-  opts: { page?: number; pageSize?: number; debtorsOnly?: boolean } = {},
+  opts: { page?: number; pageSize?: number; debtorsOnly?: boolean; dealersOnly?: boolean } = {},
 ) {
   const params = new URLSearchParams();
   params.set("limit", String(opts.pageSize ?? 100));
   if (opts.page && opts.page > 1) params.set("page", String(opts.page));
   if (opts.debtorsOnly) params.set("debtors", "1");
+  if (opts.dealersOnly) params.set("dealers", "1");
   if (search) params.set("search", search);
 
   const { data, error, isLoading, mutate } = useSWR<ClientsResponse>(

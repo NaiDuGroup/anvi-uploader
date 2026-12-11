@@ -260,6 +260,7 @@ export const ro: TranslationDictionary = {
     clientsDebtColumn: "Datorie",
     clientsOrdersColumn: "Comenzi",
     clientsDebtorsOnly: "Doar datornici",
+    clientsDealersOnly: "Doar dealeri",
     clientsNoDebt: "Fără datorie",
     clientsUnpaidOrdersBadge: (n: number) =>
       n === 1 ? "1 neachitată" : `${n} neachitate`,

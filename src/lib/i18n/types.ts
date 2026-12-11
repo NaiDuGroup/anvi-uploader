@@ -287,6 +287,7 @@ export interface TranslationDictionary {
     clientsOrdersColumn: string;
     /** Clients list: filter toggle showing only clients with debt. */
     clientsDebtorsOnly: string;
+    clientsDealersOnly: string;
     clientsNoDebt: string;
     /** Badge next to the debt amount: number of unpaid orders. */
     clientsUnpaidOrdersBadge: (n: number) => string;

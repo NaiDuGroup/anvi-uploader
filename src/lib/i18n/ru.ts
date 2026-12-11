@@ -284,6 +284,7 @@ export const ru: TranslationDictionary = {
     clientsDebtColumn: "Долг",
     clientsOrdersColumn: "Заказы",
     clientsDebtorsOnly: "Только должники",
+    clientsDealersOnly: "Только дилеры",
     clientsNoDebt: "Нет долга",
     clientsUnpaidOrdersBadge: (n: number) =>
       n === 1 ? "1 неоплаченный" : `${n} неоплаченных`,

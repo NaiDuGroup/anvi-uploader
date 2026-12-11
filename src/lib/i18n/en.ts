@@ -255,6 +255,7 @@ export const en: TranslationDictionary = {
     clientsDebtColumn: "Debt",
     clientsOrdersColumn: "Orders",
     clientsDebtorsOnly: "Debtors only",
+    clientsDealersOnly: "Dealers only",
     clientsNoDebt: "No debt",
     clientsUnpaidOrdersBadge: (n: number) =>
       n === 1 ? "1 unpaid" : `${n} unpaid`,

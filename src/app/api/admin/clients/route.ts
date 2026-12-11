@@ -39,6 +39,8 @@ export async function GET(request: NextRequest) {
     const { page, take, skip } = parseListPage(searchParams, { defaultLimit: 50, maxLimit: 100 });
     // «Только должники»: same rule as `unpaidCount` below (unpaid, not an unpaid storefront order).
     const debtorsOnly = searchParams.get("debtors") === "1";
+    // «Только дилеры»: clients with the dealer switch on.
+    const dealersOnly = searchParams.get("dealers") === "1";
 
     const and: Prisma.StudioCustomerWhereInput[] = [];
     if (search.length > 0) {
@@ -55,6 +57,9 @@ export async function GET(request: NextRequest) {
     }
     if (debtorsOnly) {
       and.push({ orders: { some: { deletedAt: null, isPaid: false, NOT: UNPAID_SHOP_ORDER_WHERE } } });
+    }
+    if (dealersOnly) {
+      and.push({ isDealer: true });
     }
     const where: Prisma.StudioCustomerWhereInput = and.length ? { AND: and } : {};
 

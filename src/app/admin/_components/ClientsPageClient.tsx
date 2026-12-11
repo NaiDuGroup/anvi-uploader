@@ -38,11 +38,12 @@ export default function ClientsPageClient({
   const [pendingDealerToggle, setPendingDealerToggle] = useState<string | null>(null);
   const [dealerToggleError, setDealerToggleError] = useState<{ id: string; text: string } | null>(null);
   const [debtorsOnly, setDebtorsOnly] = useState(false);
+  const [dealersOnly, setDealersOnly] = useState(false);
 
   const debouncedSearch = useDebounce(search.trim(), 300);
   const [pageSize, setPageSize] = useState<OrderPageSize>(50);
   // A new search / filter / page size starts again from page 1.
-  const filterKey = `${debouncedSearch}\u0000${debtorsOnly}\u0000${pageSize}`;
+  const filterKey = `${debouncedSearch}\u0000${debtorsOnly}\u0000${dealersOnly}\u0000${pageSize}`;
   const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
   const page = pageState.key === filterKey ? pageState.page : 1;
   const setPage = (p: number) => setPageState({ key: filterKey, page: p });
@@ -52,7 +53,7 @@ export default function ClientsPageClient({
     error: listErrorObj,
     isLoading: loading,
     mutate,
-  } = useClients(debouncedSearch, { page, pageSize, debtorsOnly });
+  } = useClients(debouncedSearch, { page, pageSize, debtorsOnly, dealersOnly });
   const listError = listErrorObj ? (listErrorObj instanceof Error ? listErrorObj.message : "Failed to load") : null;
 
   const load = useCallback(() => { mutate(); }, [mutate]);
@@ -135,6 +136,19 @@ export default function ClientsPageClient({
           )}
         >
           {t.admin.clientsDebtorsOnly}
+        </button>
+        <button
+          type="button"
+          onClick={() => setDealersOnly((v) => !v)}
+          aria-pressed={dealersOnly}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+            dealersOnly
+              ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+              : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50",
+          )}
+        >
+          {t.admin.clientsDealersOnly}
         </button>
       </div>
 
