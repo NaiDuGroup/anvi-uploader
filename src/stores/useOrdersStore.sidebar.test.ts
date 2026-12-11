@@ -1,0 +1,60 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useOrdersStore, workshopSidebarQuery } from "./useOrdersStore";
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+function sidebarResponse(ids: string[]): Response {
+  return new Response(JSON.stringify({ workshopOrders: ids.map((id) => ({ id, status: "SENT_TO_WORKSHOP" })) }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+describe("fetchWorkshopSidebar", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useOrdersStore.setState({ createdBy: "", workshopOrders: [], includeWorkshopOrders: true });
+  });
+
+  it("builds the sidebar query from the filters", () => {
+    expect(
+      workshopSidebarQuery({
+        search: "",
+        createdBy: "dealers",
+        client: "",
+        needsProcurementOnly: false,
+        statuses: ["NEW"],
+        dateFrom: "",
+        dateTo: "",
+      }),
+    ).toBe("createdBy=dealers&statuses=NEW");
+  });
+
+  it("drops an older answer that arrives after the filters changed", async () => {
+    const slow = deferred<Response>();
+    const fast = deferred<Response>();
+    const fetchMock = vi.fn((url: string) => (url.includes("createdBy=dealers") ? fast.promise : slow.promise));
+    vi.stubGlobal("fetch", fetchMock);
+
+    useOrdersStore.setState({ createdBy: "", includeWorkshopOrders: true, workshopOrders: [] });
+    const first = useOrdersStore.getState().fetchWorkshopSidebar(); // «Все» — slow
+    useOrdersStore.setState({ createdBy: "dealers" });
+    const second = useOrdersStore.getState().fetchWorkshopSidebar(); // «Дилеры» — fast
+
+    fast.resolve(sidebarResponse(["d1"]));
+    await second;
+    slow.resolve(sidebarResponse(["a1", "a2", "a3"]));
+    await first;
+    // startTransition outside React applies synchronously; give microtasks a tick anyway.
+    await Promise.resolve();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(useOrdersStore.getState().workshopOrders.map((o) => o.id)).toEqual(["d1"]);
+  });
+});

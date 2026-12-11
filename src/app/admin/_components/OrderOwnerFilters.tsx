@@ -272,7 +272,11 @@ export const ClientFilter = memo(function ClientFilter({
       try {
         const params = new URLSearchParams({ search: trimmed, limit: "20" });
         const res = await fetch(`/api/admin/clients?${params}`, { signal: controller.signal });
-        if (!res.ok) return;
+        if (!res.ok) {
+          // Show «nothing found» instead of «Загрузка…» forever (403 / 500).
+          setResults({ query: trimmed, rows: [] });
+          return;
+        }
         const data = (await res.json()) as { clients: ClientSearchRow[] };
         setResults({ query: trimmed, rows: data.clients ?? [] });
       } catch {

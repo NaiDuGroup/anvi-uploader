@@ -12,7 +12,7 @@ import React, {
   useSyncExternalStore,
   useTransition,
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { DtfLineSummary } from "@/app/admin/_components/dtf/DtfLineSummary";
 import { DtfNoFileBadge } from "@/app/admin/_components/dtf/DtfNoFileBadge";
@@ -314,6 +314,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const { t, locale } = useLanguageStore();
   const router = useRouter();
   const pathname = usePathname();
+  /** Changes on an in-app link to a bare `/admin/orders` (nav tab): the filters are written back. */
+  const routeQuery = useSearchParams()?.toString() ?? "";
   const [searchInput, setSearchInput] = useState(
     () => useOrdersStore.getState().search,
   );
@@ -510,6 +512,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     window.history.replaceState(window.history.state, "", url);
   }, [
     pathname,
+    routeQuery,
     search,
     selectedStatuses,
     dateFrom,

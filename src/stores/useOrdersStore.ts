@@ -185,6 +185,27 @@ function persistString(key: string, value: string): void {
   else localStorage.removeItem(key);
 }
 
+/** Query string of `GET /api/orders/workshop-sidebar` for the current filters. */
+export function workshopSidebarQuery(s: {
+  search: string;
+  createdBy: string;
+  client: string;
+  needsProcurementOnly: boolean;
+  statuses: readonly string[];
+  dateFrom: string;
+  dateTo: string;
+}): string {
+  const params = new URLSearchParams();
+  if (s.search) params.set("search", s.search);
+  if (s.createdBy) params.set("createdBy", s.createdBy);
+  if (s.client) params.set("client", s.client);
+  if (s.needsProcurementOnly) params.set("needsProcurement", "true");
+  if (s.statuses.length > 0) params.set("statuses", s.statuses.join(","));
+  if (s.dateFrom) params.set("dateFrom", s.dateFrom);
+  if (s.dateTo) params.set("dateTo", s.dateTo);
+  return params.toString();
+}
+
 function layoutIssueOrdersKey(list: readonly LayoutIssueOrderSummary[]): string {
   return list.map((o) => `${o.id}:${o.lineCount}:${o.since ?? ""}`).join("|");
 }
@@ -556,30 +577,16 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     },
 
     fetchWorkshopSidebar: async () => {
-      const {
-        search,
-        createdBy,
-        client,
-        needsProcurementOnly,
-        statuses,
-        dateFrom,
-        dateTo,
-        includeWorkshopOrders,
-      } = get();
-      if (!includeWorkshopOrders) return true;
-      const params = new URLSearchParams();
-      if (search) params.set("search", search);
-      if (createdBy) params.set("createdBy", createdBy);
-      if (client) params.set("client", client);
-      if (needsProcurementOnly) params.set("needsProcurement", "true");
-      if (statuses.length > 0) params.set("statuses", statuses.join(","));
-      if (dateFrom) params.set("dateFrom", dateFrom);
-      if (dateTo) params.set("dateTo", dateTo);
+      if (!get().includeWorkshopOrders) return true;
+      const query = workshopSidebarQuery(get());
       try {
-        const res = await fetch(`/api/orders/workshop-sidebar?${params}`);
+        const res = await fetch(`/api/orders/workshop-sidebar?${query}`);
         if (!res.ok) return false;
         const data = (await res.json()) as { workshopOrders: Order[] };
         if (!Array.isArray(data.workshopOrders)) return false;
+        // Filters changed while this request was in flight (fast switching): an older,
+        // slower answer must not overwrite the panel the newer request already filled.
+        if (!get().includeWorkshopOrders || workshopSidebarQuery(get()) !== query) return true;
 
         const prev = get();
         if (
