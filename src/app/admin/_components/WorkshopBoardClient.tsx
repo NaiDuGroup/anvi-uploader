@@ -282,7 +282,7 @@ function BoardLineCard({
           {line.phone}
         </a>
         {line.clientName && (
-          <span className="ml-1 text-gray-400">· {line.clientName}</span>
+          <span className="ml-1 text-gray-400 [overflow-wrap:anywhere]">· {line.clientName}</span>
         )}
       </p>
 

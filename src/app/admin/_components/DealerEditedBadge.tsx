@@ -17,9 +17,9 @@ function formatEditedWhen(at: string): { date: string; time: string } {
  * order from the cabinet (`Order.dealerEditedAt`). Shown on the staff orders
  * list and the workshop board. There is no tracking of staff downloads, so
  * this marker is the only hint that an already downloaded file may be stale.
- * Wraps inside narrow cells (orders table first column). «11.12 12:57» stays on
- * one line whenever it fits; only a cell narrower than that puts the time on the
- * next line (never splits «11.12» or «12:57» themselves).
+ * Wraps inside narrow cells (orders table first column): only the prefix wraps;
+ * «11.12 12:57» is one nowrap unit, so it is never split into date / time
+ * (~52px wide, fits the narrowest first column: ~88px text area at 1024).
  */
 export function DealerEditedBadge({ at, t }: { at: string; t: TranslationDictionary }) {
   const { date, time } = formatEditedWhen(at);
@@ -34,7 +34,9 @@ export function DealerEditedBadge({ at, t }: { at: string; t: TranslationDiction
       <Pencil className="mt-px h-3 w-3 shrink-0" aria-hidden />
       <span className="min-w-0 break-words">
         {prefix}{" "}
-        <span className="whitespace-nowrap">{date}</span> <span className="whitespace-nowrap">{time}</span>
+        <span className="whitespace-nowrap">
+          {date} {time}
+        </span>
       </span>
     </span>
   );

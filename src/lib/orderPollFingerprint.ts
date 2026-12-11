@@ -19,6 +19,12 @@ export interface PollFingerprintOrder {
   price?: number | string | null;
   isPaid?: boolean | null;
   clientId?: string | null;
+  /** «Дилер» chip: flips when the client's isDealer flag changes. */
+  isDealerOrder?: boolean | null;
+  /** «Дилер изменил …» badge. */
+  dealerEditedAt?: string | null;
+  /** «Срочно» chip: fee and staff waive. */
+  dealerUrgency?: { feeMdl: number; waived: boolean } | null;
   orderLines?: Array<{
     id: string;
     productionStatus?: string | null;
@@ -37,11 +43,16 @@ function linesPart(order: PollFingerprintOrder): string {
     .join(",");
 }
 
+function dealerPart(order: PollFingerprintOrder): string {
+  const u = order.dealerUrgency;
+  return `${order.isDealerOrder ? 1 : 0}/${order.dealerEditedAt ?? ""}/${u ? `${u.feeMdl}${u.waived ? "w" : ""}` : ""}`;
+}
+
 export function orderPollFingerprint(list: readonly PollFingerprintOrder[]): string {
   return list
     .map(
       (o) =>
-        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${linesPart(o)}`,
+        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}`,
     )
     .join("|");
 }

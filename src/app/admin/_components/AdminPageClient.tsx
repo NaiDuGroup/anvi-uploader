@@ -2158,9 +2158,9 @@ function AdminOrderCard({
             {order.phone}
           </a>
           {order.clientName && (
-            <span className="flex items-center gap-1 text-xs text-gray-500">
-              <User className="w-3 h-3" />
-              {order.clientName}
+            <span className="flex min-w-0 items-center gap-1 text-xs text-gray-500">
+              <User className="h-3 w-3 shrink-0" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{order.clientName}</span>
             </span>
           )}
           {order.clientId && (

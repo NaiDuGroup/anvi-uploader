@@ -92,4 +92,19 @@ describe("orderPollFingerprint", () => {
     const replaced = { ...base([]), orderLines: [{ id: "l1", productionStatus: "WAITING", ownerReplacedAt: at }] };
     expect(orderPollFingerprint([fixed])).not.toBe(orderPollFingerprint([replaced]));
   });
+
+  it("changes on dealer chip, «Дилер изменил» and urgency fee/waive changes", () => {
+    const a = base([["l1", "WAITING"]]);
+    const fp = (o: PollFingerprintOrder) => orderPollFingerprint([o]);
+    expect(fp({ ...a, isDealerOrder: true })).not.toBe(fp(a));
+    expect(fp({ ...a, dealerEditedAt: "2026-12-11T10:57:00.000Z" })).not.toBe(fp(a));
+    expect(fp({ ...a, dealerEditedAt: "2026-12-11T11:00:00.000Z" })).not.toBe(
+      fp({ ...a, dealerEditedAt: "2026-12-11T10:57:00.000Z" }),
+    );
+    const urgent = { ...a, dealerUrgency: { feeMdl: 100, waived: false } };
+    expect(fp(urgent)).not.toBe(fp(a));
+    expect(fp({ ...a, dealerUrgency: { feeMdl: 150, waived: false } })).not.toBe(fp(urgent));
+    expect(fp({ ...a, dealerUrgency: { feeMdl: 100, waived: true } })).not.toBe(fp(urgent));
+    expect(fp({ ...urgent, dealerUrgency: { feeMdl: 100, waived: false } })).toBe(fp(urgent));
+  });
 });

@@ -302,7 +302,7 @@ function OrderHeaderFacts({ data }: { data: WorkshopOrderOverview }) {
         <a href={`tel:${o.phone}`} className="font-medium text-gray-700 hover:underline">
           {o.phone}
         </a>
-        {o.clientName ? <span className="ml-1 text-gray-500">· {o.clientName}</span> : null}
+        {o.clientName ? <span className="ml-1 text-gray-500 [overflow-wrap:anywhere]">· {o.clientName}</span> : null}
       </p>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-gray-400">
         <span className="inline-flex items-center gap-1" title={p.createdBy}>
