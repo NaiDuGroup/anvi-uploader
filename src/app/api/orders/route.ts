@@ -98,6 +98,8 @@ export async function GET(request: NextRequest) {
       ),
       search: searchParams.get("search") ?? "",
       onlyMine: searchParams.get("onlyMine") === "true",
+      createdBy: searchParams.get("createdBy") ?? "",
+      client: searchParams.get("client") ?? "",
       hideDelivered: searchParams.get("hideDelivered") === "true",
       needsProcurementOnly: searchParams.get("needsProcurement") === "true",
       needsLayoutOnly: searchParams.get("needsLayout") === "true",

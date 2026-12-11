@@ -5,6 +5,7 @@ import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { prisma } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
+import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
 import {
   DEFAULT_ORDER_PAGE_SIZE,
   normalizeOrderPageLimit,
@@ -141,7 +142,12 @@ interface FetchOrdersParams {
   page?: number;
   limit?: number;
   search?: string;
+  /** Legacy «Мои заказы» checkbox (= `createdBy: "mine"` when `createdBy` is empty). */
   onlyMine?: boolean;
+  /** «Кто создал»: raw `createdBy` param (`mine|dealers|shop|guests|<userId>`). */
+  createdBy?: string;
+  /** «Клиент / дилер»: raw `client` param (`dealers|<clientId>`). */
+  client?: string;
   hideDelivered?: boolean;
   needsProcurementOnly?: boolean;
   /** Only orders with a «Нужен макет» line. */
@@ -178,6 +184,8 @@ export async function fetchOrdersData(
   const limit = normalizeOrderPageLimit(params.limit ?? DEFAULT_ORDER_PAGE_SIZE);
   const search = params.search?.trim() ?? "";
   const onlyMine = params.onlyMine ?? false;
+  const createdBy = params.createdBy?.trim() ?? "";
+  const client = params.client?.trim() ?? "";
   const hideDelivered = params.hideDelivered ?? false;
   const needsProcurementOnly = params.needsProcurementOnly ?? false;
   const needsLayoutOnly = params.needsLayoutOnly ?? false;
@@ -194,9 +202,8 @@ export async function fetchOrdersData(
   // Workshop has studio-admin parity — no is_workshop-only list filter.
   const workshopFilter = Prisma.sql``;
   const searchFilter = orderSearchSql(search);
-  const onlyMineFilter = onlyMine
-    ? Prisma.sql`AND created_by = ${user.id}`
-    : Prisma.sql``;
+  // «Кто создал» + «Клиент / дилер» (legacy `onlyMine` = «Мои»).
+  const ownerFilter = await orderOwnerFilterSql(user.id, { createdBy, client, onlyMine });
   const hideDeliveredFilter = hideDelivered
     ? Prisma.sql`AND status != 'DELIVERED'`
     : Prisma.sql``;
@@ -225,7 +232,7 @@ export async function fetchOrdersData(
     WHERE deleted_at IS NULL
       ${workshopFilter}
       ${searchFilter}
-      ${onlyMineFilter}
+      ${ownerFilter}
       ${hideDeliveredFilter}
       ${statusFilter}
       ${dateFromFilter}
@@ -385,6 +392,8 @@ export async function fetchOrdersData(
             fetchWorkshopSidebarData(user, {
               search,
               onlyMine,
+              createdBy,
+              client,
               needsProcurementOnly,
               statuses: selectedStatuses,
               dateFrom,

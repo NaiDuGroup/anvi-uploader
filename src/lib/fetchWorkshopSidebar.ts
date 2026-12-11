@@ -4,6 +4,7 @@ import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { prisma } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
+import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
 import { getStaffUsersMap } from "./staffUsersCache";
 import { LAYOUT_ISSUE_LINE_SELECT } from "./layoutIssue";
 import { buildActorNameResolver } from "./resolveActorNames";
@@ -120,6 +121,10 @@ export interface WorkshopSidebarUser {
 export interface WorkshopSidebarParams {
   search?: string;
   onlyMine?: boolean;
+  /** Raw `createdBy` param — same «Кто создал» filter as the main list. */
+  createdBy?: string;
+  /** Raw `client` param — same «Клиент / дилер» filter as the main list. */
+  client?: string;
   needsProcurementOnly?: boolean;
   statuses?: OrderStatus[];
   dateFrom?: string;
@@ -156,9 +161,11 @@ export async function fetchWorkshopSidebarData(
   }
 
   const searchFilter = orderSearchSql(search);
-  const onlyMineFilter = onlyMine
-    ? Prisma.sql`AND created_by = ${user.id}`
-    : Prisma.sql``;
+  const ownerFilter = await orderOwnerFilterSql(user.id, {
+    createdBy: params.createdBy,
+    client: params.client,
+    onlyMine,
+  });
   // Days are Chișinău calendar days, not UTC ones.
   const dateFromStart = chisinauDayStart(dateFrom);
   const dateToEnd = chisinauDayEndExclusive(dateTo);
@@ -180,7 +187,7 @@ export async function fetchWorkshopSidebarData(
         AND is_workshop = true
         AND status = ANY(${wsStatusList})
         ${searchFilter}
-        ${onlyMineFilter}
+        ${ownerFilter}
         ${dateFromFilter}
         ${dateToFilter}
         ${needsProcurementFilter}

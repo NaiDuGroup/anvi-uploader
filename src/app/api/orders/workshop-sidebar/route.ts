@@ -27,6 +27,8 @@ export async function GET(request: NextRequest) {
   const result = await fetchWorkshopSidebarData(user, {
     search: searchParams.get("search") ?? "",
     onlyMine: searchParams.get("onlyMine") === "true",
+    createdBy: searchParams.get("createdBy") ?? "",
+    client: searchParams.get("client") ?? "",
     needsProcurementOnly: searchParams.get("needsProcurement") === "true",
     statuses: statusesParam ? (statusesParam.split(",") as OrderStatus[]) : [],
     dateFrom: searchParams.get("dateFrom") ?? "",

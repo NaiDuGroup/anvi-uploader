@@ -3,6 +3,8 @@
 import { startTransition } from "react";
 import { create } from "zustand";
 import { orderPollFingerprint } from "@/lib/orderPollFingerprint";
+import { normalizeClientParam, normalizeCreatedByParam } from "@/lib/orderOwnerFilterParams";
+import type { OrdersUrlFilters } from "@/lib/ordersFilterUrl";
 import { showRefetchFailedToast } from "@/stores/refetchFailedToast";
 import { readOrderStatusWriteResponse, type OrderStatusWriteOutcome } from "@/lib/orderStatusWriteClient";
 import {
@@ -164,13 +166,24 @@ export interface LayoutIssueOrderSummary {
 
 /** Store key of a boolean list filter → its localStorage key. */
 const FILTER_STORAGE_KEYS = {
-  onlyMine: "admin-filter-mine",
   hideDelivered: "admin-filter-in-progress",
   needsProcurementOnly: "admin-filter-procurement",
   needsLayoutOnly: "admin-filter-needs-layout",
 } as const;
 
 export type OrdersBoolFilter = keyof typeof FILTER_STORAGE_KEYS;
+
+/** «Кто создал» (`createdBy` param) and «Клиент / дилер» (`client` param + its label). */
+const CREATED_BY_STORAGE_KEY = "admin-filter-created-by";
+const CLIENT_STORAGE_KEY = "admin-filter-client";
+const CLIENT_LABEL_STORAGE_KEY = "admin-filter-client-label";
+/** Old «Мои заказы» checkbox: migrated once to `createdBy = "mine"`. */
+const LEGACY_ONLY_MINE_STORAGE_KEY = "admin-filter-mine";
+
+function persistString(key: string, value: string): void {
+  if (value) localStorage.setItem(key, value);
+  else localStorage.removeItem(key);
+}
 
 function layoutIssueOrdersKey(list: readonly LayoutIssueOrderSummary[]): string {
   return list.map((o) => `${o.id}:${o.lineCount}:${o.since ?? ""}`).join("|");
@@ -190,7 +203,12 @@ interface OrdersState {
   totalCount: number;
 
   search: string;
-  onlyMine: boolean;
+  /** «Кто создал»: "" (все) | mine | dealers | shop | guests | <staff user id>. */
+  createdBy: string;
+  /** «Клиент / дилер»: "" (все) | dealers | <client id>. */
+  client: string;
+  /** Display label of a specific `client` (chips / trigger), "" when unknown. */
+  clientLabel: string;
   hideDelivered: boolean;
   needsProcurementOnly: boolean;
   /** Only orders with a «Нужен макет» line (`needsLayout=true`). */
@@ -225,6 +243,15 @@ interface OrdersState {
   setFilter: (key: OrdersBoolFilter, value: boolean) => void;
   setStatusFilter: (statuses: OrderStatus[]) => void;
   setDateFilter: (dateFrom: string, dateTo: string) => void;
+  setCreatedByFilter: (createdBy: string) => void;
+  setClientFilter: (client: string, label?: string) => void;
+  /** Every filter back to its default (the search box keeps its text), one refetch. */
+  resetFilters: () => void;
+  /**
+   * Filters read from the page URL (they win over localStorage). Persists them
+   * and does NOT fetch — the caller decides. Returns whether anything changed.
+   */
+  applyUrlFilters: (filters: Omit<OrdersUrlFilters, "search">) => boolean;
   setIncludeWorkshopOrders: (value: boolean) => void;
   /** With `status`: the outcome for the «Нужен макет» notice (`orderStatusWriteNotice`); null on a network error. */
   updateOrder: (id: string, data: UpdateOrderInput) => Promise<OrderStatusWriteOutcome | null>;
@@ -246,7 +273,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     page: number;
     pageSize: number;
     search: string;
-    onlyMine: boolean;
+    createdBy: string;
+    client: string;
     hideDelivered: boolean;
     needsProcurementOnly: boolean;
     needsLayoutOnly: boolean;
@@ -259,7 +287,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       params.page,
       params.pageSize,
       params.search,
-      params.onlyMine ? 1 : 0,
+      params.createdBy,
+      params.client,
       params.hideDelivered ? 1 : 0,
       params.needsProcurementOnly ? 1 : 0,
       params.needsLayoutOnly ? 1 : 0,
@@ -290,6 +319,23 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
 
   const validStatusSet = new Set<string>(ORDER_STATUSES);
 
+  /** Saved «Кто создал»; the old «Мои заказы» checkbox becomes «Мои» once. */
+  const initCreatedBy = (): string => {
+    if (typeof window === "undefined") return "";
+    const saved = normalizeCreatedByParam(localStorage.getItem(CREATED_BY_STORAGE_KEY));
+    if (saved) return saved;
+    if (localStorage.getItem(LEGACY_ONLY_MINE_STORAGE_KEY) === "true") {
+      localStorage.setItem(CREATED_BY_STORAGE_KEY, "mine");
+      localStorage.removeItem(LEGACY_ONLY_MINE_STORAGE_KEY);
+      return "mine";
+    }
+    return "";
+  };
+  const initClient = (): string =>
+    typeof window !== "undefined"
+      ? normalizeClientParam(localStorage.getItem(CLIENT_STORAGE_KEY))
+      : "";
+
   const initStatusesFilter = (): OrderStatus[] => {
     const parsed = initJson<OrderStatus[]>("admin-filter-statuses", []);
     if (!Array.isArray(parsed)) return [];
@@ -307,7 +353,9 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     totalPages: 1,
     totalCount: 0,
     search: "",
-    onlyMine: initBool("admin-filter-mine"),
+    createdBy: initCreatedBy(),
+    client: initClient(),
+    clientLabel: initString(CLIENT_LABEL_STORAGE_KEY),
     hideDelivered: initBool("admin-filter-in-progress"),
     needsProcurementOnly: initBool(FILTER_STORAGE_KEYS.needsProcurementOnly),
     needsLayoutOnly: initBool(FILTER_STORAGE_KEYS.needsLayoutOnly),
@@ -341,7 +389,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         page,
         pageSize,
         search,
-        onlyMine,
+        createdBy,
+        client,
         hideDelivered,
         needsProcurementOnly,
         needsLayoutOnly,
@@ -354,7 +403,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         page,
         pageSize,
         search,
-        onlyMine,
+        createdBy,
+        client,
         hideDelivered,
         needsProcurementOnly,
         needsLayoutOnly,
@@ -402,7 +452,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
           params.set("page", String(page));
           params.set("limit", String(pageSize));
           if (search) params.set("search", search);
-          if (onlyMine) params.set("onlyMine", "true");
+          if (createdBy) params.set("createdBy", createdBy);
+          if (client) params.set("client", client);
           if (hideDelivered) params.set("hideDelivered", "true");
           if (needsProcurementOnly) params.set("needsProcurement", "true");
           if (needsLayoutOnly) params.set("needsLayout", "true");
@@ -507,7 +558,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     fetchWorkshopSidebar: async () => {
       const {
         search,
-        onlyMine,
+        createdBy,
+        client,
         needsProcurementOnly,
         statuses,
         dateFrom,
@@ -517,7 +569,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       if (!includeWorkshopOrders) return true;
       const params = new URLSearchParams();
       if (search) params.set("search", search);
-      if (onlyMine) params.set("onlyMine", "true");
+      if (createdBy) params.set("createdBy", createdBy);
+      if (client) params.set("client", client);
       if (needsProcurementOnly) params.set("needsProcurement", "true");
       if (statuses.length > 0) params.set("statuses", statuses.join(","));
       if (dateFrom) params.set("dateFrom", dateFrom);
@@ -583,6 +636,71 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       if (dateTo) localStorage.setItem("admin-filter-date-to", dateTo);
       else localStorage.removeItem("admin-filter-date-to");
       get().fetchOrders(false, { replaceList: true });
+    },
+
+    setCreatedByFilter: (raw: string) => {
+      const createdBy = normalizeCreatedByParam(raw);
+      if (get().createdBy === createdBy) return;
+      set({ createdBy, page: 1 });
+      persistString(CREATED_BY_STORAGE_KEY, createdBy);
+      get().fetchOrders(false, { replaceList: true });
+    },
+
+    setClientFilter: (raw: string, label = "") => {
+      const client = normalizeClientParam(raw);
+      const clientLabel = client && client !== "dealers" ? label : "";
+      if (get().client === client) {
+        if (clientLabel && get().clientLabel !== clientLabel) {
+          set({ clientLabel });
+          persistString(CLIENT_LABEL_STORAGE_KEY, clientLabel);
+        }
+        return;
+      }
+      set({ client, clientLabel, page: 1 });
+      persistString(CLIENT_STORAGE_KEY, client);
+      persistString(CLIENT_LABEL_STORAGE_KEY, clientLabel);
+      get().fetchOrders(false, { replaceList: true });
+    },
+
+    resetFilters: () => {
+      get().applyUrlFilters({
+        statuses: [],
+        dateFrom: "",
+        dateTo: "",
+        createdBy: "",
+        client: "",
+        hideDelivered: false,
+        needsProcurementOnly: false,
+        needsLayoutOnly: false,
+      });
+      set({ page: 1 });
+      get().fetchOrders(false, { replaceList: true });
+    },
+
+    applyUrlFilters: (f) => {
+      const cur = get();
+      const changed =
+        cur.statuses.join(",") !== f.statuses.join(",") ||
+        cur.dateFrom !== f.dateFrom ||
+        cur.dateTo !== f.dateTo ||
+        cur.createdBy !== f.createdBy ||
+        cur.client !== f.client ||
+        cur.hideDelivered !== f.hideDelivered ||
+        cur.needsProcurementOnly !== f.needsProcurementOnly ||
+        cur.needsLayoutOnly !== f.needsLayoutOnly;
+      if (!changed) return false;
+      const clientLabel = f.client && f.client === cur.client ? cur.clientLabel : "";
+      set({ ...f, clientLabel, page: 1 });
+      localStorage.setItem("admin-filter-statuses", JSON.stringify(f.statuses));
+      persistString("admin-filter-date-from", f.dateFrom);
+      persistString("admin-filter-date-to", f.dateTo);
+      persistString(CREATED_BY_STORAGE_KEY, f.createdBy);
+      persistString(CLIENT_STORAGE_KEY, f.client);
+      persistString(CLIENT_LABEL_STORAGE_KEY, clientLabel);
+      for (const key of Object.keys(FILTER_STORAGE_KEYS) as OrdersBoolFilter[]) {
+        localStorage.setItem(FILTER_STORAGE_KEYS[key], String(f[key]));
+      }
+      return true;
     },
 
     setIncludeWorkshopOrders: (value: boolean) => {

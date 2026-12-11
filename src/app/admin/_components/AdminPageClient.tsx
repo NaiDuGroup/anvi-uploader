@@ -19,6 +19,8 @@ import { DtfNoFileBadge } from "@/app/admin/_components/dtf/DtfNoFileBadge";
 import { UvLineSummary } from "@/app/admin/_components/uv/UvLineSummary";
 import { SublimationLineSummary } from "@/app/admin/_components/sublimation/SublimationLineSummary";
 import { useOrdersStore, FetchOrdersError } from "@/stores/useOrdersStore";
+import { ordersFiltersFromUrl, ordersFiltersToQuery } from "@/lib/ordersFilterUrl";
+import { ActiveFilterChips, ClientFilter, CreatedByFilter } from "./OrderOwnerFilters";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { Button } from "@/components/ui/button";
@@ -283,7 +285,9 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const search = useOrdersStore((s) => s.search);
   const totalPages = useOrdersStore((s) => s.totalPages);
   const totalCount = useOrdersStore((s) => s.totalCount);
-  const onlyMine = useOrdersStore((s) => s.onlyMine);
+  const createdBy = useOrdersStore((s) => s.createdBy);
+  const clientFilter = useOrdersStore((s) => s.client);
+  const clientFilterLabel = useOrdersStore((s) => s.clientLabel);
   const hideDelivered = useOrdersStore((s) => s.hideDelivered);
   const needsProcurementOnly = useOrdersStore((s) => s.needsProcurementOnly);
   const procurementTodayCount = useOrdersStore((s) => s.procurementTodayCount);
@@ -302,6 +306,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const setFilter = useOrdersStore((s) => s.setFilter);
   const setStatusFilter = useOrdersStore((s) => s.setStatusFilter);
   const setDateFilter = useOrdersStore((s) => s.setDateFilter);
+  const setCreatedByFilter = useOrdersStore((s) => s.setCreatedByFilter);
+  const setClientFilter = useOrdersStore((s) => s.setClientFilter);
   const setIncludeWorkshopOrders = useOrdersStore((s) => s.setIncludeWorkshopOrders);
   const markAllCommentsRead = useOrdersStore((s) => s.markAllCommentsRead);
 
@@ -358,11 +364,17 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
    * background refresh from the 10 s polling effect below.
    */
   const hydratedRef = useRef(false);
+  /** The URL is written only after it was read (otherwise the saved filters would overwrite it). */
+  const urlFiltersReadRef = useRef(false);
   useEffect(() => {
     if (hydratedRef.current) return;
     hydratedRef.current = true;
+    // Filters in the URL win over the saved ones (a shared link / reload shows the same list).
+    const fromUrl = ordersFiltersFromUrl(new URLSearchParams(window.location.search)).filters;
+    const urlChanged = fromUrl ? useOrdersStore.getState().applyUrlFilters(fromUrl) : false;
+    urlFiltersReadRef.current = true;
     const currentOrders = useOrdersStore.getState().orders;
-    const isFirstLoad = currentOrders.length === 0;
+    const isFirstLoad = currentOrders.length === 0 || urlChanged;
 
     const attemptFetch = (isPolling: boolean, opts?: { replaceList?: boolean }) =>
       fetchOrders(isPolling, opts).catch(async (err: unknown) => {
@@ -435,9 +447,9 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     applySearch(searchInput);
   }, [applySearch, searchInput]);
 
-  // `?q=10389` (the workshop board's «Открыть в списке заказов»): prefill the search once.
+  // `?q=10389` (the workshop board's «Открыть в списке заказов»; `?search=` from invoices): prefill the search once.
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("q")?.trim();
+    const q = ordersFiltersFromUrl(new URLSearchParams(window.location.search)).search;
     if (!q) return;
     setSearchInput(q);
     setSearch(q);
@@ -466,11 +478,47 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     fetchWorkshopSidebar,
     currentUser,
     search,
-    onlyMine,
+    createdBy,
+    clientFilter,
     needsProcurementOnly,
     selectedStatuses,
     dateFrom,
     dateTo,
+  ]);
+
+  // Mirror the filters into the address bar (replaceState: no navigation, no refetch).
+  useEffect(() => {
+    if (!urlFiltersReadRef.current || pathname !== "/admin/orders") return;
+    const st = useOrdersStore.getState();
+    const query = ordersFiltersToQuery(
+      {
+        search: st.search,
+        statuses: st.statuses,
+        dateFrom: st.dateFrom,
+        dateTo: st.dateTo,
+        createdBy: st.createdBy,
+        client: st.client,
+        hideDelivered: st.hideDelivered,
+        needsProcurementOnly: st.needsProcurementOnly,
+        needsLayoutOnly: st.needsLayoutOnly,
+      },
+      window.location.search,
+    );
+    const current = window.location.search.replace(/^\?/, "");
+    if (query === current) return;
+    const url = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+    window.history.replaceState(window.history.state, "", url);
+  }, [
+    pathname,
+    search,
+    selectedStatuses,
+    dateFrom,
+    dateTo,
+    createdBy,
+    clientFilter,
+    hideDelivered,
+    needsProcurementOnly,
+    needsLayoutOnly,
   ]);
 
   const prevUnreadRef = useRef<number | null>(null);
@@ -936,18 +984,11 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                 <div className="grid w-full grid-cols-2 gap-2 sm:contents">
                   <StatusMultiSelect selected={selectedStatuses} onChange={setStatusFilter} isWorkshop={false} t={t} />
                   <DateRangeFilter dateFrom={dateFrom} dateTo={dateTo} onChange={setDateFilter} locale={locale} t={t} phoneFill />
+                  <CreatedByFilter value={createdBy} onChange={setCreatedByFilter} t={t} />
+                  <ClientFilter value={clientFilter} label={clientFilterLabel} onChange={setClientFilter} t={t} />
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <label className="flex items-center gap-2 cursor-pointer select-none max-sm:min-h-10">
-                  <input
-                    type="checkbox"
-                    checked={onlyMine}
-                    onChange={(e) => setFilter("onlyMine", e.target.checked)}
-                    className="h-4 w-4 rounded border-gray-300 cursor-pointer accent-amber-500"
-                  />
-                  <span className="text-xs text-gray-500">{t.admin.filterMine}</span>
-                </label>
                 <label className="flex items-center gap-2 cursor-pointer select-none max-sm:min-h-10">
                   <input
                     type="checkbox"
@@ -977,6 +1018,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   <span className="text-xs text-gray-500">{t.layoutIssue.adminFilter}</span>
                 </label>
               </div>
+              <ActiveFilterChips t={t} />
             </div>
 
             {/* Below lg: segmented «Все заказы / Цех» instead of the side panel. */}
