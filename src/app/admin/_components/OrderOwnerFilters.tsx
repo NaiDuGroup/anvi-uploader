@@ -1,10 +1,17 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Building2, Check, ChevronDown, Search, UserRound, X } from "lucide-react";
 import { useAnchoredPopover } from "@/components/ui/useAnchoredPopover";
+import {
+  createdByForUser,
+  idLabelOrFallback,
+  isMenuNavKey,
+  nextActiveIndex,
+  staffWithoutSelf,
+} from "@/lib/filterMenuNav";
 import { isUuid } from "@/lib/orderOwnerFilterParams";
 import { clientPickerLabel } from "@/lib/studioClient";
 import { useOrderAuthors } from "@/lib/swr/useOrderAuthors";
@@ -23,29 +30,173 @@ function triggerClass(active: boolean): string {
   );
 }
 
-function FilterPopover({
-  open,
-  onClose,
-  trigger,
-  children,
-  contentKey,
+/**
+ * Search box gets focus on open only on desktop: on a phone / touch screen the
+ * on-screen keyboard would cover the list.
+ */
+function shouldAutofocusSearch(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return true;
+  return window.matchMedia("(min-width: 768px)").matches && !window.matchMedia("(pointer: coarse)").matches;
+}
+
+/** Rows of a filter menu: only `option` rows can be highlighted / picked. */
+type MenuRow =
+  | { type: "option"; key: string; value: string; label: string; hint?: string }
+  | { type: "header"; key: string; label: string }
+  | { type: "separator"; key: string }
+  | { type: "note"; key: string; label: string };
+
+/**
+ * Trigger + portal popover with a search box and a keyboard-navigable listbox
+ * (↑/↓/Home/End move, Enter picks, Esc closes and returns focus, Tab closes).
+ */
+function FilterMenu({
+  testId,
+  icon,
+  triggerLabel,
+  ariaLabel,
+  active,
+  value,
+  rows,
+  query,
+  onQueryChange,
+  searchPlaceholder,
+  onPick,
+  onOpenChange,
 }: {
-  open: boolean;
-  onClose: () => void;
-  trigger: (refs: { triggerRef: React.RefObject<HTMLButtonElement | null> }) => ReactNode;
-  children: ReactNode;
-  contentKey?: string | number;
+  testId: string;
+  icon: ReactNode;
+  triggerLabel: string;
+  ariaLabel: string;
+  active: boolean;
+  value: string;
+  rows: MenuRow[];
+  query: string;
+  onQueryChange: (q: string) => void;
+  searchPlaceholder: string;
+  onPick: (value: string, label: string) => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
+  const [open, setOpenState] = useState(false);
+  /** Highlighted option by key, so it stays put when rows load / change around it. */
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const baseId = useId();
+  const listId = `${baseId}-list`;
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const options = useMemo(
+    () => rows.filter((r): r is Extract<MenuRow, { type: "option" }> => r.type === "option"),
+    [rows],
+  );
+  const keyIdx = activeKey === null ? -1 : options.findIndex((o) => o.key === activeKey);
+  // Highlight gone (e.g. filtered out by the search): fall back to the first option.
+  const activeIdx = keyIdx >= 0 ? keyIdx : options.length > 0 ? 0 : -1;
+  const setActiveIdx = (idx: number) => setActiveKey(options[idx]?.key ?? null);
+
+  const setOpen = useCallback(
+    (next: boolean) => {
+      setOpenState(next);
+      onOpenChange?.(next);
+      if (!next) onQueryChange("");
+    },
+    [onOpenChange, onQueryChange],
+  );
+  const close = useCallback(() => setOpen(false), [setOpen]);
+
   const { containerRef, triggerRef, popoverRef, popoverStyle, mounted } = useAnchoredPopover({
     open,
-    onClose,
+    onClose: close,
     minWidthPx: 260,
     maxHeightPx: 380,
-    contentKey,
+    contentKey: `${rows.length}:${query}`,
   });
+
+  const openMenu = () => {
+    const selected = options.findIndex((o) => o.value === value);
+    setActiveKey(options[selected >= 0 ? selected : 0]?.key ?? null);
+    setOpen(true);
+  };
+
+  // Desktop only: focus the search box once the popover is placed.
+  useEffect(() => {
+    if (!open || !popoverStyle || !shouldAutofocusSearch()) return;
+    const raf = window.requestAnimationFrame(() => searchRef.current?.focus());
+    return () => window.cancelAnimationFrame(raf);
+    // focus once per opening, not on every reposition
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, popoverStyle !== null]);
+
+  // Keep the highlighted row visible.
+  useEffect(() => {
+    if (!open || activeIdx < 0) return;
+    document.getElementById(`${baseId}-opt-${activeIdx}`)?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIdx, baseId]);
+
+  const pick = (opt: Extract<MenuRow, { type: "option" }>) => {
+    onPick(opt.value, opt.label);
+    close();
+    triggerRef.current?.focus();
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        openMenu();
+      }
+      return;
+    }
+    const inSearch = e.currentTarget === searchRef.current;
+    if (isMenuNavKey(e.key)) {
+      // Home / End keep moving the caret while something is typed in the search box.
+      if ((e.key === "Home" || e.key === "End") && inSearch && query) return;
+      e.preventDefault();
+      setActiveIdx(nextActiveIndex(options.length, activeIdx, e.key as Parameters<typeof nextActiveIndex>[2]));
+      return;
+    }
+    if (e.key === "Enter") {
+      const opt = options[activeIdx];
+      if (!opt) return;
+      e.preventDefault();
+      pick(opt);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      triggerRef.current?.focus();
+      return;
+    }
+    if (e.key === "Tab") {
+      // Close and let the browser move on from the trigger (the popover lives at the end of <body>).
+      close();
+      triggerRef.current?.focus();
+    }
+  };
+
+  const activeId = open && activeIdx >= 0 && options[activeIdx] ? `${baseId}-opt-${activeIdx}` : undefined;
+  let optionIndex = -1;
+
   return (
     <div ref={containerRef} className="relative max-sm:min-w-0">
-      {trigger({ triggerRef })}
+      <button
+        ref={triggerRef}
+        type="button"
+        data-testid={testId}
+        onClick={() => (open ? close() : openMenu())}
+        onKeyDown={onKeyDown}
+        className={triggerClass(active)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-label={`${ariaLabel}: ${triggerLabel}`}
+        title={`${ariaLabel}: ${triggerLabel}`}
+      >
+        {icon}
+        <span className="flex-1 truncate text-left">{triggerLabel}</span>
+        <ChevronDown className={cn("h-3 w-3 shrink-0 opacity-50 transition-transform", open && "rotate-180")} />
+      </button>
       {mounted && open && popoverStyle
         ? createPortal(
             <div
@@ -53,7 +204,93 @@ function FilterPopover({
               className="fixed z-[130] flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white text-gray-950 shadow-lg"
               style={popoverStyle}
             >
-              {children}
+              <div className="shrink-0 border-b border-gray-100 p-2">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+                    aria-hidden
+                  />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    role="combobox"
+                    aria-expanded
+                    aria-controls={listId}
+                    aria-autocomplete="list"
+                    aria-activedescendant={activeId}
+                    aria-label={searchPlaceholder}
+                    value={query}
+                    onChange={(e) => {
+                      onQueryChange(e.target.value);
+                      setActiveKey(null);
+                    }}
+                    onKeyDown={onKeyDown}
+                    placeholder={searchPlaceholder}
+                    className="w-full rounded-md border border-gray-200 bg-white py-1.5 pl-8 pr-2 text-sm text-gray-950 outline-none transition-colors focus:border-gray-300"
+                  />
+                </div>
+              </div>
+              <ul
+                id={listId}
+                role="listbox"
+                aria-label={ariaLabel}
+                data-popover-scroll=""
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1"
+              >
+                {rows.map((r) => {
+                  if (r.type === "header") {
+                    return (
+                      <li
+                        key={r.key}
+                        role="presentation"
+                        className="mt-1 border-t border-gray-100 px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400"
+                      >
+                        {r.label}
+                      </li>
+                    );
+                  }
+                  if (r.type === "separator") {
+                    return <li key={r.key} role="presentation" className="my-1 border-t border-gray-100" />;
+                  }
+                  if (r.type === "note") {
+                    return (
+                      <li key={r.key} role="presentation" className="px-3 py-2 text-[11px] text-gray-400">
+                        {r.label}
+                      </li>
+                    );
+                  }
+                  optionIndex += 1;
+                  const idx = optionIndex;
+                  const selected = r.value === value;
+                  const highlighted = idx === activeIdx;
+                  return (
+                    <li
+                      key={r.key}
+                      id={`${baseId}-opt-${idx}`}
+                      role="option"
+                      aria-selected={selected}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onMouseEnter={() => setActiveIdx(idx)}
+                      onClick={() => pick(r)}
+                      className={cn(
+                        "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs transition-colors max-sm:min-h-10",
+                        selected ? "text-amber-900" : "text-gray-700",
+                        highlighted
+                          ? cn("outline outline-1 -outline-offset-1", selected ? "bg-amber-100 outline-amber-300" : "bg-gray-100 outline-gray-300")
+                          : selected
+                            ? "bg-amber-50"
+                            : "",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{r.label}</span>
+                      {r.hint ? (
+                        <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-400">{r.hint}</span>
+                      ) : null}
+                      {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden /> : null}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>,
             document.body,
           )
@@ -62,71 +299,15 @@ function FilterPopover({
   );
 }
 
-function SearchBox({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const raf = window.requestAnimationFrame(() => ref.current?.focus());
-    return () => window.cancelAnimationFrame(raf);
-  }, []);
-  return (
-    <div className="shrink-0 border-b border-gray-100 p-2">
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
-        <input
-          ref={ref}
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          className="w-full rounded-md border border-gray-200 bg-white py-1.5 pl-8 pr-2 text-sm text-gray-950 outline-none transition-colors focus:border-gray-300"
-        />
-      </div>
-    </div>
-  );
-}
-
-function OptionRow({
-  label,
-  selected,
-  onSelect,
-  hint,
-}: {
-  label: string;
-  selected: boolean;
-  onSelect: () => void;
-  hint?: string;
-}) {
-  return (
-    <li role="option" aria-selected={selected}>
-      <button
-        type="button"
-        onClick={onSelect}
-        className={cn(
-          "flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors max-sm:min-h-10",
-          selected ? "bg-amber-50 text-amber-900" : "text-gray-700 hover:bg-gray-50",
-        )}
-      >
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {hint ? <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-400">{hint}</span> : null}
-        {selected ? <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden /> : null}
-      </button>
-    </li>
-  );
-}
-
-/** Label of a «Кто создал» value; `null` while a staff name is still loading. */
+/**
+ * Label of a «Кто создал» value. A staff id: its name, «Сотрудник не найден»
+ * once the list is loaded (or failed) without it, `null` while loading.
+ */
 export function createdByLabel(
   value: string,
   t: T,
   authors: ReadonlyArray<{ id: string; name: string }>,
+  lookup: "loading" | "done" | "failed" = "done",
 ): string | null {
   switch (value) {
     case "":
@@ -140,95 +321,80 @@ export function createdByLabel(
     case "guests":
       return t.admin.filterCreatedByGuests;
     default:
-      return authors.find((a) => a.id === value)?.name ?? null;
+      return idLabelOrFallback(
+        authors.find((a) => a.id === value)?.name,
+        lookup,
+        t.admin.filterCreatedByNotFound,
+      );
   }
 }
 
-/** «Кто создал»: Все · Мои · Сотрудники (by name) · Дилеры (кабинет) · Сайт · Гости. */
+/** Staff list for a staff-id label: loaded while a staff user is the filter or the menu is open. */
+function useAuthorsLookup(enabled: boolean) {
+  const { authors, isLoading, error } = useOrderAuthors(enabled);
+  const lookup: "loading" | "done" | "failed" = error ? "failed" : isLoading ? "loading" : "done";
+  return { authors, isLoading, lookup };
+}
+
+/** «Кто создал»: Все · Мои · Сотрудники (by name, without me) · Дилеры (кабинет) · Сайт · Гости. */
 export const CreatedByFilter = memo(function CreatedByFilter({
   value,
   onChange,
+  currentUserId,
   t,
 }: {
   value: string;
   onChange: (next: string) => void;
+  /** Signed-in user: left out of «Сотрудники» (that's «Мои»). */
+  currentUserId: string;
   t: T;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const close = useCallback(() => {
-    setOpen(false);
-    setQuery("");
-  }, []);
+  const shown = createdByForUser(value, currentUserId);
   // Staff list: only once the menu opens, or to name the picked staff user.
-  const { authors, isLoading } = useOrderAuthors(open || isUuid(value));
+  const { authors, isLoading, lookup } = useAuthorsLookup(open || isUuid(shown));
 
-  const q = query.trim().toLowerCase();
-  const match = (label: string) => !q || label.toLowerCase().includes(q);
-  const pick = (next: string) => {
-    onChange(next);
-    close();
-  };
+  const rows = useMemo<MenuRow[]>(() => {
+    const q = query.trim().toLowerCase();
+    const match = (label: string) => !q || label.toLowerCase().includes(q);
+    const opt = (v: string, label: string): MenuRow => ({ type: "option", key: v || "all", value: v, label });
+    const top = [opt("", t.admin.filterCreatedByAll), opt("mine", t.admin.filterMine)].filter(
+      (o) => o.type === "option" && match(o.label),
+    );
+    const staff = staffWithoutSelf(authors, currentUserId).filter((a) => match(a.name));
+    const bottom = [
+      opt("dealers", t.admin.filterCreatedByDealers),
+      opt("shop", t.admin.filterCreatedByShop),
+      opt("guests", t.admin.filterCreatedByGuests),
+    ].filter((o) => o.type === "option" && match(o.label));
+    const out: MenuRow[] = [...top];
+    if (staff.length > 0 || (isLoading && !q)) {
+      out.push({ type: "header", key: "h-staff", label: t.admin.filterCreatedByStaff });
+    }
+    if (isLoading && authors.length === 0 && !q) out.push({ type: "note", key: "n-loading", label: "…" });
+    for (const a of staff) out.push({ type: "option", key: a.id, value: a.id, label: a.name });
+    if (bottom.length > 0) out.push({ type: "separator", key: "s-bottom" }, ...bottom);
+    return out;
+  }, [query, t, authors, currentUserId, isLoading]);
 
-  const fixedTop = [
-    { value: "", label: t.admin.filterCreatedByAll },
-    { value: "mine", label: t.admin.filterMine },
-  ].filter((o) => match(o.label));
-  const fixedBottom = [
-    { value: "dealers", label: t.admin.filterCreatedByDealers },
-    { value: "shop", label: t.admin.filterCreatedByShop },
-    { value: "guests", label: t.admin.filterCreatedByGuests },
-  ].filter((o) => match(o.label));
-  const staff = authors.filter((a) => match(a.name));
-
-  const label = createdByLabel(value, t, authors) ?? "…";
-  const active = value !== "";
+  const label = createdByLabel(shown, t, authors, lookup) ?? "…";
 
   return (
-    <FilterPopover
-      open={open}
-      onClose={close}
-      contentKey={`${staff.length}:${q}`}
-      trigger={({ triggerRef }) => (
-        <button
-          ref={triggerRef}
-          type="button"
-          data-testid="admin-filter-created-by"
-          onClick={() => (open ? close() : setOpen(true))}
-          className={triggerClass(active)}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          title={`${t.admin.filterCreatedBy}: ${label}`}
-        >
-          <UserRound className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="flex-1 truncate text-left">{label}</span>
-          <ChevronDown className={cn("h-3 w-3 shrink-0 opacity-50 transition-transform", open && "rotate-180")} />
-        </button>
-      )}
-    >
-      <SearchBox value={query} onChange={setQuery} placeholder={t.admin.filterCreatedBySearch} />
-      <ul role="listbox" aria-label={t.admin.filterCreatedBy} data-popover-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
-        {fixedTop.map((o) => (
-          <OptionRow key={o.value || "all"} label={o.label} selected={value === o.value} onSelect={() => pick(o.value)} />
-        ))}
-        {(staff.length > 0 || (isLoading && !q)) && (
-          <li role="presentation" className="mt-1 border-t border-gray-100 px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
-            {t.admin.filterCreatedByStaff}
-          </li>
-        )}
-        {isLoading && authors.length === 0 && !q ? (
-          <li className="px-3 py-1.5 text-xs text-gray-400">…</li>
-        ) : (
-          staff.map((a) => (
-            <OptionRow key={a.id} label={a.name} selected={value === a.id} onSelect={() => pick(a.id)} />
-          ))
-        )}
-        {fixedBottom.length > 0 && <li role="presentation" className="my-1 border-t border-gray-100" />}
-        {fixedBottom.map((o) => (
-          <OptionRow key={o.value} label={o.label} selected={value === o.value} onSelect={() => pick(o.value)} />
-        ))}
-      </ul>
-    </FilterPopover>
+    <FilterMenu
+      testId="admin-filter-created-by"
+      icon={<UserRound className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+      triggerLabel={label}
+      ariaLabel={t.admin.filterCreatedBy}
+      active={value !== ""}
+      value={shown}
+      rows={rows}
+      query={query}
+      onQueryChange={setQuery}
+      searchPlaceholder={t.admin.filterCreatedBySearch}
+      onPick={(v) => onChange(v)}
+      onOpenChange={setOpen}
+    />
   );
 });
 
@@ -245,23 +411,23 @@ interface ClientSearchRow {
 export const ClientFilter = memo(function ClientFilter({
   value,
   label,
+  labelMissing,
   onChange,
+  onLabelMissing,
   t,
 }: {
   value: string;
   /** Saved label of a specific client ("" → looked up once). */
   label: string;
+  /** The lookup failed (deleted client / no access). */
+  labelMissing: boolean;
   onChange: (next: string, label?: string) => void;
+  onLabelMissing: (client: string) => void;
   t: T;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ query: string; rows: ClientSearchRow[] } | null>(null);
-  const close = useCallback(() => {
-    setOpen(false);
-    setQuery("");
-    setResults(null);
-  }, []);
 
   // Typeahead against the existing clients search (debounced, latest wins).
   const trimmed = query.trim();
@@ -292,82 +458,70 @@ export const ClientFilter = memo(function ClientFilter({
   // A client picked via URL (or before labels were saved): fetch its name once.
   const isClientId = isUuid(value);
   useEffect(() => {
-    if (!isClientId || label) return;
+    if (!isClientId || label || labelMissing) return;
     const controller = new AbortController();
     void (async () => {
       try {
         const res = await fetch(`/api/admin/clients/${value}`, { signal: controller.signal });
-        if (!res.ok) return;
+        if (!res.ok) {
+          onLabelMissing(value);
+          return;
+        }
         const c = (await res.json()) as ClientSearchRow;
         onChange(value, clientPickerLabel(c));
-      } catch {
-        // keep the placeholder label
+      } catch (err) {
+        if (!(err instanceof Error && err.name === "AbortError")) onLabelMissing(value);
       }
     })();
     return () => controller.abort();
-  }, [isClientId, label, value, onChange]);
+  }, [isClientId, label, labelMissing, value, onChange, onLabelMissing]);
 
-  const pick = (next: string, nextLabel?: string) => {
-    onChange(next, nextLabel);
-    close();
-  };
-
+  const specificLabel = idLabelOrFallback(label, labelMissing ? "failed" : "loading", t.admin.filterClientNotFound);
   const triggerLabel =
-    value === "" ? t.admin.filterClientAll : value === "dealers" ? t.admin.filterClientDealers : label || "…";
-  const rows = results && results.query === trimmed ? results.rows : null;
-  const searching = trimmed.length >= 2 && rows === null;
+    value === "" ? t.admin.filterClientAll : value === "dealers" ? t.admin.filterClientDealers : specificLabel ?? "…";
+  const found = results && results.query === trimmed ? results.rows : null;
+
+  const rows = useMemo<MenuRow[]>(() => {
+    if (trimmed.length < 2) {
+      const out: MenuRow[] = [
+        { type: "option", key: "all", value: "", label: t.admin.filterClientAll },
+        { type: "option", key: "dealers", value: "dealers", label: t.admin.filterClientDealers },
+      ];
+      if (isClientId && specificLabel) out.push({ type: "option", key: value, value, label: specificLabel });
+      out.push({ type: "note", key: "hint", label: t.admin.filterClientTypeHint });
+      return out;
+    }
+    if (found === null) return [{ type: "note", key: "loading", label: t.admin.clientPickerLoading }];
+    if (found.length === 0) return [{ type: "note", key: "empty", label: t.admin.clientPickerEmpty }];
+    return found.map((c) => ({
+      type: "option" as const,
+      key: c.id,
+      value: c.id,
+      label: clientPickerLabel(c),
+      hint: c.isDealer ? t.admin.filterClientDealerBadge : undefined,
+    }));
+  }, [trimmed, found, t, isClientId, specificLabel, value]);
 
   return (
-    <FilterPopover
-      open={open}
-      onClose={close}
-      contentKey={`${rows?.length ?? -1}:${trimmed}`}
-      trigger={({ triggerRef }) => (
-        <button
-          ref={triggerRef}
-          type="button"
-          data-testid="admin-filter-client"
-          onClick={() => (open ? close() : setOpen(true))}
-          className={triggerClass(value !== "")}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          title={`${t.admin.filterClient}: ${triggerLabel}`}
-        >
-          <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="flex-1 truncate text-left">{triggerLabel}</span>
-          <ChevronDown className={cn("h-3 w-3 shrink-0 opacity-50 transition-transform", open && "rotate-180")} />
-        </button>
-      )}
-    >
-      <SearchBox value={query} onChange={setQuery} placeholder={t.admin.filterClientSearch} />
-      <ul role="listbox" aria-label={t.admin.filterClient} data-popover-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
-        {trimmed.length < 2 ? (
-          <>
-            <OptionRow label={t.admin.filterClientAll} selected={value === ""} onSelect={() => pick("")} />
-            <OptionRow label={t.admin.filterClientDealers} selected={value === "dealers"} onSelect={() => pick("dealers")} />
-            {isClientId && label ? <OptionRow label={label} selected onSelect={close} /> : null}
-            <li className="border-t border-gray-100 px-3 pb-1 pt-2 text-[11px] text-gray-400">{t.admin.filterClientTypeHint}</li>
-          </>
-        ) : searching ? (
-          <li className="px-3 py-2 text-xs text-gray-400">{t.admin.clientPickerLoading}</li>
-        ) : rows && rows.length === 0 ? (
-          <li className="px-3 py-2 text-xs text-gray-400">{t.admin.clientPickerEmpty}</li>
-        ) : (
-          rows?.map((c) => {
-            const l = clientPickerLabel(c);
-            return (
-              <OptionRow
-                key={c.id}
-                label={l}
-                hint={c.isDealer ? t.admin.filterClientDealerBadge : undefined}
-                selected={value === c.id}
-                onSelect={() => pick(c.id, l)}
-              />
-            );
-          })
-        )}
-      </ul>
-    </FilterPopover>
+    <FilterMenu
+      testId="admin-filter-client"
+      icon={<Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+      triggerLabel={triggerLabel}
+      ariaLabel={t.admin.filterClient}
+      active={value !== ""}
+      value={value}
+      rows={rows}
+      query={query}
+      onQueryChange={(q) => {
+        setQuery(q);
+        if (!q) setResults(null);
+      }}
+      searchPlaceholder={t.admin.filterClientSearch}
+      onPick={(v, l) => {
+        if (v !== value) onChange(v, isUuid(v) ? l : undefined);
+      }}
+      onOpenChange={setOpen}
+    />
   );
 });
 
@@ -383,13 +537,20 @@ interface Chip {
 }
 
 /** One chip per active filter (✕ removes it) + «Сбросить всё». Hidden when nothing is filtered. */
-export const ActiveFilterChips = memo(function ActiveFilterChips({ t }: { t: T }) {
+export const ActiveFilterChips = memo(function ActiveFilterChips({
+  t,
+  currentUserId,
+}: {
+  t: T;
+  currentUserId: string;
+}) {
   const statuses = useOrdersStore((s) => s.statuses);
   const dateFrom = useOrdersStore((s) => s.dateFrom);
   const dateTo = useOrdersStore((s) => s.dateTo);
   const createdBy = useOrdersStore((s) => s.createdBy);
   const client = useOrdersStore((s) => s.client);
   const clientLabel = useOrdersStore((s) => s.clientLabel);
+  const clientLabelMissing = useOrdersStore((s) => s.clientLabelMissing);
   const hideDelivered = useOrdersStore((s) => s.hideDelivered);
   const needsProcurementOnly = useOrdersStore((s) => s.needsProcurementOnly);
   const needsLayoutOnly = useOrdersStore((s) => s.needsLayoutOnly);
@@ -399,7 +560,8 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({ t }: { t: T }
   const setClientFilter = useOrdersStore((s) => s.setClientFilter);
   const setFilter = useOrdersStore((s) => s.setFilter);
   const resetFilters = useOrdersStore((s) => s.resetFilters);
-  const { authors } = useOrderAuthors(isUuid(createdBy));
+  const shownCreatedBy = createdByForUser(createdBy, currentUserId);
+  const { authors, lookup } = useAuthorsLookup(isUuid(shownCreatedBy));
 
   const chips = useMemo(() => {
     const out: Chip[] = [];
@@ -422,16 +584,17 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({ t }: { t: T }
     if (createdBy) {
       out.push({
         key: "createdBy",
-        label: `${t.admin.filterCreatedBy}: ${createdByLabel(createdBy, t, authors) ?? "…"}`,
+        label: `${t.admin.filterCreatedBy}: ${createdByLabel(shownCreatedBy, t, authors, lookup) ?? "…"}`,
         onRemove: () => setCreatedByFilter(""),
       });
     }
     if (client) {
-      out.push({
-        key: "client",
-        label: `${t.admin.filterClient}: ${client === "dealers" ? t.admin.filterClientDealers : clientLabel || "…"}`,
-        onRemove: () => setClientFilter(""),
-      });
+      const name =
+        client === "dealers"
+          ? t.admin.filterClientDealers
+          : (idLabelOrFallback(clientLabel, clientLabelMissing ? "failed" : "loading", t.admin.filterClientNotFound) ??
+            "…");
+      out.push({ key: "client", label: `${t.admin.filterClient}: ${name}`, onRemove: () => setClientFilter("") });
     }
     if (hideDelivered) {
       out.push({ key: "hideDelivered", label: t.admin.filterInProgress, onRemove: () => setFilter("hideDelivered", false) });
@@ -448,8 +611,9 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({ t }: { t: T }
     }
     return out;
   }, [
-    statuses, dateFrom, dateTo, createdBy, client, clientLabel, hideDelivered, needsProcurementOnly,
-    needsLayoutOnly, authors, t, setStatusFilter, setDateFilter, setCreatedByFilter, setClientFilter, setFilter,
+    statuses, dateFrom, dateTo, createdBy, shownCreatedBy, client, clientLabel, clientLabelMissing, hideDelivered,
+    needsProcurementOnly, needsLayoutOnly, authors, lookup, t, setStatusFilter, setDateFilter, setCreatedByFilter,
+    setClientFilter, setFilter,
   ]);
 
   if (chips.length === 0) return null;

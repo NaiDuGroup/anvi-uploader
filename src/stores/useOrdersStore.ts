@@ -230,6 +230,8 @@ interface OrdersState {
   client: string;
   /** Display label of a specific `client` (chips / trigger), "" when unknown. */
   clientLabel: string;
+  /** The picked client could not be loaded (deleted / no access): show «Клиент не найден». */
+  clientLabelMissing: boolean;
   hideDelivered: boolean;
   needsProcurementOnly: boolean;
   /** Only orders with a «Нужен макет» line (`needsLayout=true`). */
@@ -266,6 +268,8 @@ interface OrdersState {
   setDateFilter: (dateFrom: string, dateTo: string) => void;
   setCreatedByFilter: (createdBy: string) => void;
   setClientFilter: (client: string, label?: string) => void;
+  /** Label lookup for the active `client` failed: show the «not found» fallback. */
+  markClientLabelMissing: (client: string) => void;
   /** Every filter back to its default (the search box keeps its text), one refetch. */
   resetFilters: () => void;
   /**
@@ -377,6 +381,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     createdBy: initCreatedBy(),
     client: initClient(),
     clientLabel: initString(CLIENT_LABEL_STORAGE_KEY),
+    clientLabelMissing: false,
     hideDelivered: initBool("admin-filter-in-progress"),
     needsProcurementOnly: initBool(FILTER_STORAGE_KEYS.needsProcurementOnly),
     needsLayoutOnly: initBool(FILTER_STORAGE_KEYS.needsLayoutOnly),
@@ -658,15 +663,19 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       const clientLabel = client && client !== "dealers" ? label : "";
       if (get().client === client) {
         if (clientLabel && get().clientLabel !== clientLabel) {
-          set({ clientLabel });
+          set({ clientLabel, clientLabelMissing: false });
           persistString(CLIENT_LABEL_STORAGE_KEY, clientLabel);
         }
         return;
       }
-      set({ client, clientLabel, page: 1 });
+      set({ client, clientLabel, clientLabelMissing: false, page: 1 });
       persistString(CLIENT_STORAGE_KEY, client);
       persistString(CLIENT_LABEL_STORAGE_KEY, clientLabel);
       get().fetchOrders(false, { replaceList: true });
+    },
+
+    markClientLabelMissing: (client: string) => {
+      if (get().client === client && !get().clientLabel) set({ clientLabelMissing: true });
     },
 
     resetFilters: () => {
@@ -697,7 +706,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         cur.needsLayoutOnly !== f.needsLayoutOnly;
       if (!changed) return false;
       const clientLabel = f.client && f.client === cur.client ? cur.clientLabel : "";
-      set({ ...f, clientLabel, page: 1 });
+      const clientLabelMissing = f.client === cur.client && cur.clientLabelMissing;
+      set({ ...f, clientLabel, clientLabelMissing, page: 1 });
       localStorage.setItem("admin-filter-statuses", JSON.stringify(f.statuses));
       persistString("admin-filter-date-from", f.dateFrom);
       persistString("admin-filter-date-to", f.dateTo);

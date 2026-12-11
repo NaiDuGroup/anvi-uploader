@@ -1170,6 +1170,8 @@ export const ro: TranslationDictionary = {
     filterClientAll: "Client: toți",
     filterClientDealers: "Toți dealerii",
     filterClientDealerBadge: "dealer",
+    filterCreatedByNotFound: "Angajat negăsit",
+    filterClientNotFound: "Client negăsit",
     filterClientSearch: "Nume, telefon, companie…",
     filterClientTypeHint: "Începeți să scrieți pentru a găsi clientul",
     filterActiveLabel: "Filtre active",

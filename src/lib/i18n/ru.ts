@@ -1207,6 +1207,8 @@ export const ru: TranslationDictionary = {
     filterClientAll: "Клиент: все",
     filterClientDealers: "Все дилеры",
     filterClientDealerBadge: "дилер",
+    filterCreatedByNotFound: "Сотрудник не найден",
+    filterClientNotFound: "Клиент не найден",
     filterClientSearch: "Имя, телефон, компания…",
     filterClientTypeHint: "Начните вводить, чтобы найти клиента",
     filterActiveLabel: "Активные фильтры",

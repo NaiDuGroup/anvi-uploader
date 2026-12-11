@@ -1306,6 +1306,8 @@ export interface TranslationDictionary {
     filterClientAll: string;
     filterClientDealers: string;
     filterClientDealerBadge: string;
+    filterCreatedByNotFound: string;
+    filterClientNotFound: string;
     filterClientSearch: string;
     filterClientTypeHint: string;
     filterActiveLabel: string;

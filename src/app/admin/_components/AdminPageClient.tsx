@@ -21,6 +21,7 @@ import { SublimationLineSummary } from "@/app/admin/_components/sublimation/Subl
 import { useOrdersStore, FetchOrdersError } from "@/stores/useOrdersStore";
 import { ordersFiltersFromUrl, ordersFiltersToQuery } from "@/lib/ordersFilterUrl";
 import { ActiveFilterChips, ClientFilter, CreatedByFilter } from "./OrderOwnerFilters";
+import { createdByForUser } from "@/lib/filterMenuNav";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { Button } from "@/components/ui/button";
@@ -279,6 +280,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const orders = useOrdersStore((s) => s.orders);
   const workshopOrders = useOrdersStore((s) => s.workshopOrders);
   const loading = useOrdersStore((s) => s.loading);
+  /** Some list answer already arrived (the full-page skeleton is for the first load only). */
+  const hasFetchedOnce = useOrdersStore((s) => s.lastFetchedAt > 0);
   const searching = useOrdersStore((s) => s.searching);
   const page = useOrdersStore((s) => s.page);
   const pageSize = useOrdersStore((s) => s.pageSize);
@@ -288,6 +291,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const createdBy = useOrdersStore((s) => s.createdBy);
   const clientFilter = useOrdersStore((s) => s.client);
   const clientFilterLabel = useOrdersStore((s) => s.clientLabel);
+  const clientFilterLabelMissing = useOrdersStore((s) => s.clientLabelMissing);
+  const markClientLabelMissing = useOrdersStore((s) => s.markClientLabelMissing);
   const hideDelivered = useOrdersStore((s) => s.hideDelivered);
   const needsProcurementOnly = useOrdersStore((s) => s.needsProcurementOnly);
   const procurementTodayCount = useOrdersStore((s) => s.procurementTodayCount);
@@ -372,8 +377,22 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     if (hydratedRef.current) return;
     hydratedRef.current = true;
     // Filters in the URL win over the saved ones (a shared link / reload shows the same list).
+    const store = useOrdersStore.getState();
     const fromUrl = ordersFiltersFromUrl(new URLSearchParams(window.location.search)).filters;
-    const urlChanged = fromUrl ? useOrdersStore.getState().applyUrlFilters(fromUrl) : false;
+    // `createdBy=<my id>` (a colleague's link) is «Мои»: one value, one URL.
+    const wanted = fromUrl ?? (createdByForUser(store.createdBy, currentUser.id) !== store.createdBy ? {
+      statuses: store.statuses,
+      dateFrom: store.dateFrom,
+      dateTo: store.dateTo,
+      createdBy: store.createdBy,
+      client: store.client,
+      hideDelivered: store.hideDelivered,
+      needsProcurementOnly: store.needsProcurementOnly,
+      needsLayoutOnly: store.needsLayoutOnly,
+    } : null);
+    const urlChanged = wanted
+      ? store.applyUrlFilters({ ...wanted, createdBy: createdByForUser(wanted.createdBy, currentUser.id) })
+      : false;
     urlFiltersReadRef.current = true;
     const currentOrders = useOrdersStore.getState().orders;
     const isFirstLoad = currentOrders.length === 0 || urlChanged;
@@ -399,7 +418,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     } else {
       attemptFetch(true);
     }
-  }, [fetchOrders, router]);
+  }, [fetchOrders, router, currentUser.id]);
 
   // Polling (orders 10 s, workshop sidebar 30 s) runs only while the tab is
   // visible and the user was active in the last 20 min, so an idle tab lets
@@ -805,7 +824,9 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   // flight. Show a table skeleton to avoid flashing an empty admin shell.
   // Subsequent mounts reuse cached `orders` and skip this branch even while a
   // background refresh sets `loading: true`.
-  if (loading && orders.length === 0) {
+  // Only before the first answer: later filter changes keep the filter bar and
+  // show the loading state inside the list (an empty result used to blank the page).
+  if (loading && orders.length === 0 && !hasFetchedOnce) {
     return <PageSkeleton variant="table" />;
   }
 
@@ -987,8 +1008,15 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                 <div className="grid w-full grid-cols-2 gap-2 sm:contents">
                   <StatusMultiSelect selected={selectedStatuses} onChange={setStatusFilter} isWorkshop={false} t={t} />
                   <DateRangeFilter dateFrom={dateFrom} dateTo={dateTo} onChange={setDateFilter} locale={locale} t={t} phoneFill />
-                  <CreatedByFilter value={createdBy} onChange={setCreatedByFilter} t={t} />
-                  <ClientFilter value={clientFilter} label={clientFilterLabel} onChange={setClientFilter} t={t} />
+                  <CreatedByFilter value={createdBy} onChange={setCreatedByFilter} currentUserId={currentUser.id} t={t} />
+                  <ClientFilter
+                    value={clientFilter}
+                    label={clientFilterLabel}
+                    labelMissing={clientFilterLabelMissing}
+                    onChange={setClientFilter}
+                    onLabelMissing={markClientLabelMissing}
+                    t={t}
+                  />
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -1021,7 +1049,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   <span className="text-xs text-gray-500">{t.layoutIssue.adminFilter}</span>
                 </label>
               </div>
-              <ActiveFilterChips t={t} />
+              <ActiveFilterChips t={t} currentUserId={currentUser.id} />
             </div>
 
             {/* Below lg: segmented «Все заказы / Цех» instead of the side panel. */}
