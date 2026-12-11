@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth";
 import { cabinetRegisterSchema } from "@/lib/validations";
 import { normalizedPhoneForDb } from "@/lib/studioClient";
+import { findRegisterClient, findUserByPhone } from "@/lib/clientDuplicatesServer";
 
 export async function POST(request: NextRequest) {
   try {
@@ -24,30 +25,38 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 1. If a User with this phone already exists, registration is blocked —
-    //    the account is already on file. We never reuse passwords silently.
-    const existingUser = await prisma.user.findUnique({
-      where: { phoneNormalized: phoneNorm },
-    });
-    if (existingUser) {
+    const personName = data.personName?.trim() || null;
+    const companyName = data.companyName?.trim() || null;
+    const companyIdno = data.companyIdno?.trim() || null;
+    const email = data.email?.trim() || null;
+
+    // 1. If a User with this phone already exists (any format: «+37361199436» =
+    //    «061199436»), registration is blocked — the account is already on file.
+    //    We never reuse passwords silently.
+    if (await findUserByPhone(phoneNorm)) {
       return NextResponse.json(
         { error: "An account with this phone already exists" },
         { status: 409 },
       );
     }
 
-    // 2. Try to attach to an existing StudioCustomer with the same normalized
-    //    phone — this is how returning customers (already in our CRM)
-    //    self-onboard onto the portal without losing their order history.
+    // 2. Attach to an existing StudioCustomer — same keys as the admin duplicate
+    //    check (IDNO, phone local part) — so returning customers and dealers
+    //    self-onboard onto the portal without a duplicate card. The phone proves
+    //    ownership: a card found by IDNO alone is refused (the studio links it).
     //    Fall back to creating a fresh StudioCustomer otherwise.
-    const studioCustomer = await prisma.studioCustomer.findFirst({
-      where: { phoneNormalized: phoneNorm },
+    const decision = await findRegisterClient({
+      kind: data.kind,
+      phoneNormalized: phoneNorm,
+      companyIdno,
     });
-
-    const personName = data.personName?.trim() || null;
-    const companyName = data.companyName?.trim() || null;
-    const companyIdno = data.companyIdno?.trim() || null;
-    const email = data.email?.trim() || null;
+    if (decision.action === "idno_conflict") {
+      return NextResponse.json(
+        { error: "client_exists_contact_studio" },
+        { status: 409 },
+      );
+    }
+    const studioCustomer = decision.action === "link" ? decision.client : null;
 
     const result = await prisma.$transaction(async (tx) => {
       let scId: string;
@@ -60,20 +69,18 @@ export async function POST(request: NextRequest) {
         ) {
           throw new Error("PORTAL_ACCOUNT_EXISTS");
         }
-        const updated = await tx.studioCustomer.update({
-          where: { id: studioCustomer.id },
-          data: {
-            kind: data.kind,
-            phone: data.phone,
-            phoneNormalized: phoneNorm,
-            // Only fill empty fields — never overwrite info the studio already curated.
-            personName: studioCustomer.personName ?? personName,
-            companyName: studioCustomer.companyName ?? companyName,
-            companyIdno: studioCustomer.companyIdno ?? companyIdno,
-            email: studioCustomer.email ?? email,
-          },
-        });
-        scId = updated.id;
+        // The studio's card stays as curated (kind, names, IDNO, dealer flag):
+        // only an empty phone / e-mail is filled in.
+        if (!studioCustomer.phoneNormalized || (!studioCustomer.email && email)) {
+          await tx.studioCustomer.update({
+            where: { id: studioCustomer.id },
+            data: {
+              ...(studioCustomer.phoneNormalized ? {} : { phone: data.phone, phoneNormalized: phoneNorm }),
+              ...(!studioCustomer.email && email ? { email } : {}),
+            },
+          });
+        }
+        scId = studioCustomer.id;
       } else {
         const created = await tx.studioCustomer.create({
           data: {

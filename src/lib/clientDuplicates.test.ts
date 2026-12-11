@@ -4,6 +4,7 @@ import {
   normalizeIdno,
   phoneMatchKey,
   pickDuplicateClient,
+  pickRegisterClient,
   type DuplicateCandidate,
 } from "./clientDuplicates";
 
@@ -138,5 +139,48 @@ describe("findDuplicateClient", () => {
       { phoneNormalized: { endsWith: "69123456" } },
     ]);
     expect(arg.where.NOT).toEqual({ id: "c-new" });
+  });
+});
+
+describe("pickRegisterClient (cabinet self-registration)", () => {
+  const dealer = { id: "d", kind: "LEGAL", phoneNormalized: "061199436", companyIdno: "1018600041520" };
+  const person = { id: "p", kind: "INDIVIDUAL", phoneNormalized: "37369123456", companyIdno: null };
+  const pool = [dealer, person];
+
+  it("links by phone in another format (+373 vs 0) within the same kind", () => {
+    expect(pickRegisterClient(pool, { kind: "LEGAL", phoneNormalized: "37361199436" })).toEqual({ action: "link", client: dealer });
+    expect(pickRegisterClient(pool, { kind: "INDIVIDUAL", phoneNormalized: "069123456" })).toEqual({ action: "link", client: person });
+  });
+
+  it("links by IDNO + phone, IDNO typed with spaces", () => {
+    expect(
+      pickRegisterClient(pool, { kind: "LEGAL", phoneNormalized: "+37361199436".replace(/\D/g, ""), companyIdno: "1018 600 041 520" }),
+    ).toEqual({ action: "link", client: dealer });
+  });
+
+  it("IDNO alone (other phone) never links: conflict", () => {
+    expect(pickRegisterClient(pool, { kind: "LEGAL", phoneNormalized: "060000111", companyIdno: "1018600041520" })).toEqual({
+      action: "idno_conflict",
+      client: dealer,
+    });
+  });
+
+  it("a dealer company card registered as a person still links by phone", () => {
+    expect(pickRegisterClient(pool, { kind: "INDIVIDUAL", phoneNormalized: "37361199436" })).toEqual({ action: "link", client: dealer });
+  });
+
+  it("other-kind phone match with a different IDNO creates a new card", () => {
+    expect(pickRegisterClient(pool, { kind: "INDIVIDUAL", phoneNormalized: "061199436", companyIdno: "1003600000001" })).toEqual({
+      action: "create",
+    });
+  });
+
+  it("prefers the same kind and the oldest card; nothing matching → create", () => {
+    const older = { ...person, id: "p-old" };
+    expect(pickRegisterClient([dealer, older, person], { kind: "INDIVIDUAL", phoneNormalized: "69123456" })).toEqual({
+      action: "link",
+      client: older,
+    });
+    expect(pickRegisterClient(pool, { kind: "INDIVIDUAL", phoneNormalized: "060999888" })).toEqual({ action: "create" });
   });
 });

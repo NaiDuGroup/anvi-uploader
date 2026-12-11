@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { MessageCircle, X, Send, Pencil, Trash2, Check } from "lucide-react";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
+import { roleLabel as roleLabelFor } from "@/lib/roleLabel";
 
 interface CommentMessage {
   id: string;
@@ -222,12 +223,7 @@ export default function CommentPanel({
     }
   };
 
-  const roleLabel = (role: string) =>
-    role === "workshop"
-      ? t.admin.roleWorkshop
-      : role === "superadmin"
-        ? t.admin.roleSuperAdmin
-        : t.admin.roleAdmin;
+  const roleLabel = (role: string) => roleLabelFor(role, t);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">

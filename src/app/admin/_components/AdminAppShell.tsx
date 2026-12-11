@@ -28,6 +28,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { canManageMugCatalog, isAccountant, isSuperAdmin } from "@/lib/roles";
 import { ACCOUNTANT_HOME } from "@/lib/accountantAccess";
+import { roleLabel } from "@/lib/roleLabel";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { useOrdersStore } from "@/stores/useOrdersStore";
 import { getInitials } from "@/lib/initials";
@@ -106,13 +107,7 @@ export default function AdminAppShell({
   const headerRef = useRef<HTMLElement>(null);
   const isWorkshop = user.role === "workshop";
   const accountant = isAccountant(user.role);
-  const roleName = isWorkshop
-    ? t.admin.roleWorkshop
-    : isSuperAdmin(user.role)
-      ? t.admin.roleSuperAdmin
-      : accountant
-        ? t.admin.roleAccountant
-        : t.admin.roleAdmin;
+  const roleName = roleLabel(user.role, t);
 
   // Expose sticky header height so page subheaders (e.g. bookkeeping) can pin below it.
   useEffect(() => {

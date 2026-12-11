@@ -447,6 +447,8 @@ export const ro: TranslationDictionary = {
     roleSuperAdmin: "Super Admin",
     roleWorkshop: "Atelier",
     roleAccountant: "Contabil",
+    roleCustomer: "Client / dealer",
+    usersRoleLockedHint: "Cont de cabinet al clientului: rolul nu se schimbă aici. Cabinetul se creează și se dezactivează în «Clienți».",
     newOrder: "Comandă nouă",
     createOrder: "Crează comandă",
     newOrderPage: {
@@ -1948,6 +1950,7 @@ export const ro: TranslationDictionary = {
     registerSubmitting: "Se creează...",
     registerError: "Crearea cabinetului a eșuat.",
     registerDuplicate: "Există deja un cabinet cu acest telefon. Încercați să vă autentificați.",
+    registerCompanyExists: "O companie cu acest IDNO există deja la noi, dar cu alt telefon. Contactați studioul — vom conecta cabinetul la fișa dvs.",
     haveAccount: "Aveți deja un cabinet?",
     goToLogin: "Intră",
     publicCtaButton: "Intră în cabinet",

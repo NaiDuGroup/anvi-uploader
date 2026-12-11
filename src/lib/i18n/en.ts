@@ -442,6 +442,8 @@ export const en: TranslationDictionary = {
     roleSuperAdmin: "Super Admin",
     roleWorkshop: "Workshop",
     roleAccountant: "Accountant",
+    roleCustomer: "Client / dealer",
+    usersRoleLockedHint: "Client cabinet login: the role can't be changed here. Cabinets are created and removed in «Clients».",
     newOrder: "New Order",
     createOrder: "Create Order",
     newOrderPage: {
@@ -1939,6 +1941,7 @@ export const en: TranslationDictionary = {
     registerSubmitting: "Creating...",
     registerError: "Could not create the account.",
     registerDuplicate: "An account with this phone already exists. Try signing in instead.",
+    registerCompanyExists: "A company with this IDNO is already on file with a different phone. Contact the studio and we will link the account to your card.",
     haveAccount: "Already have an account?",
     goToLogin: "Sign in",
     publicCtaButton: "Sign in to your portal",

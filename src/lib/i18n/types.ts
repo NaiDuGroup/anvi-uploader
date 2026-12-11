@@ -490,6 +490,8 @@ export interface TranslationDictionary {
     roleSuperAdmin: string;
     roleWorkshop: string;
     roleAccountant: string;
+    roleCustomer: string;
+    usersRoleLockedHint: string;
     newOrder: string;
     createOrder: string;
     /** Wizard page strings (`/admin/orders/new`) */
@@ -2159,6 +2161,7 @@ export interface TranslationDictionary {
     registerSubmitting: string;
     registerError: string;
     registerDuplicate: string;
+    registerCompanyExists: string;
     haveAccount: string;
     goToLogin: string;
     /** Button label of the standalone CTA at the bottom of public landing pages. */

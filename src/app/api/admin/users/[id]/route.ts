@@ -38,6 +38,23 @@ export async function PATCH(
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
+    // Cabinet logins (role «customer») belong to a client card («Клиенты»): turning
+    // one into staff — or staff into a cabinet login without a client — is refused.
+    if (
+      data.role !== undefined &&
+      data.role !== target.role &&
+      (data.role === "customer" || target.role === "customer")
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Cannot change the role of a client cabinet login (or make staff a client): cabinet accounts are managed in Clients",
+          code: "customer_role_locked",
+        },
+        { status: 400 },
+      );
+    }
+
     if (id === user!.id && data.role && data.role !== user!.role) {
       return NextResponse.json(
         { error: "Cannot change your own role" },

@@ -475,6 +475,8 @@ export const ru: TranslationDictionary = {
     roleSuperAdmin: "Супер Админ",
     roleWorkshop: "Цех",
     roleAccountant: "Бухгалтер",
+    roleCustomer: "Клиент / дилер",
+    usersRoleLockedHint: "Вход в кабинет клиента: роль не меняется здесь. Кабинет создаётся и отключается в «Клиенты».",
     newOrder: "Новый заказ",
     createOrder: "Создать заказ",
     newOrderPage: {
@@ -2000,6 +2002,7 @@ export const ru: TranslationDictionary = {
     registerSubmitting: "Создаём...",
     registerError: "Не удалось создать кабинет.",
     registerDuplicate: "Кабинет с этим телефоном уже существует. Попробуйте войти.",
+    registerCompanyExists: "Компания с этим IDNO уже есть у нас, но с другим телефоном. Свяжитесь со студией — мы подключим кабинет к вашей карточке.",
     haveAccount: "Уже есть кабинет?",
     goToLogin: "Войти",
     publicCtaButton: "Войти в личный кабинет",
