@@ -288,6 +288,29 @@ export interface TranslationDictionary {
     /** Clients list: filter toggle showing only clients with debt. */
     clientsDebtorsOnly: string;
     clientsDealersOnly: string;
+    /** Clients list: summary tiles, kind / cabinet filters, last order column, row actions. */
+    clientsSummaryTotal: string;
+    clientsSummaryDealers: string;
+    clientsSummaryDebtors: string;
+    clientsSummaryDebtTotal: string;
+    clientsKindAll: string;
+    clientsKindLegalPlural: string;
+    clientsKindIndividualPlural: string;
+    clientsWithPortal: string;
+    clientsResetFilters: string;
+    clientsResetAllFilters: string;
+    clientsNoMatch: string;
+    clientsSearchShortcut: string;
+    clientsLastOrderColumn: string;
+    clientsSleeping: string;
+    clientsSleepingHint: string;
+    clientsTurnoverHint: string;
+    clientsOpenOrders: string;
+    clientsOpenCard: string;
+    clientsNewOrderShort: string;
+    clientsNewOrderHint: string;
+    clientsCopyPhone: string;
+    clientsCopyIdno: string;
     clientsNoDebt: string;
     /** Badge next to the debt amount: number of unpaid orders. */
     clientsUnpaidOrdersBadge: (n: number) => string;

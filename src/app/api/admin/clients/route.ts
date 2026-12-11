@@ -10,9 +10,14 @@ import { duplicateClientResponseBody, findDuplicateClient } from "@/lib/clientDu
 import { phoneSearchDigitVariants } from "@/lib/phoneNormalize";
 import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
 import {
+  EMPTY_CLIENT_ACTIVITY,
   EMPTY_CLIENT_DEBT,
+  mergeClientOrderActivity,
   mergeClientOrderAggregates,
 } from "@/lib/clientDebt";
+import { parseClientsListParams } from "@/lib/clientsListParams";
+import { clientsOrderedPageSql, orderRowsByIds } from "@/lib/clientsListSql";
+import { round2 } from "@/lib/money";
 import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
 import { parseListPage } from "@/lib/listPagination";
 
@@ -35,16 +40,14 @@ export async function GET(request: NextRequest) {
     if (denied) return denied;
 
     const { searchParams } = new URL(request.url);
-    const search = searchParams.get("search")?.trim() ?? "";
     const { page, take, skip } = parseListPage(searchParams, { defaultLimit: 50, maxLimit: 100 });
-    // «Только должники»: same rule as `unpaidCount` below (unpaid, not an unpaid storefront order).
-    const debtorsOnly = searchParams.get("debtors") === "1";
-    // «Только дилеры»: clients with the dealer switch on.
-    const dealersOnly = searchParams.get("dealers") === "1";
+    const params = parseClientsListParams(searchParams);
+    const { search } = params;
 
-    const and: Prisma.StudioCustomerWhereInput[] = [];
+    // Base filters (search, kind, cabinet): the summary tiles count over these.
+    const base: Prisma.StudioCustomerWhereInput[] = [];
     if (search.length > 0) {
-      and.push({
+      base.push({
         OR: [
           { personName: { contains: search, mode: "insensitive" } },
           { companyName: { contains: search, mode: "insensitive" } },
@@ -55,40 +58,91 @@ export async function GET(request: NextRequest) {
         ],
       });
     }
-    if (debtorsOnly) {
-      and.push({ orders: { some: { deletedAt: null, isPaid: false, NOT: UNPAID_SHOP_ORDER_WHERE } } });
-    }
-    if (dealersOnly) {
-      and.push({ isDealer: true });
-    }
+    // Case-insensitive: a few old rows carry `individual` in lower case.
+    if (params.kind) base.push({ kind: { equals: params.kind, mode: "insensitive" } });
+    if (params.portal) base.push({ userAccount: { isNot: null } });
+    const baseWhere: Prisma.StudioCustomerWhereInput = base.length ? { AND: base } : {};
+
+    // «Только должники»: same rule as `unpaidCount` below (unpaid, not an unpaid storefront order).
+    const debtorWhere: Prisma.StudioCustomerWhereInput = {
+      orders: { some: { deletedAt: null, isPaid: false, NOT: UNPAID_SHOP_ORDER_WHERE } },
+    };
+    const and = [...base];
+    if (params.debtors) and.push(debtorWhere);
+    // «Только дилеры»: clients with the dealer switch on.
+    if (params.dealers) and.push({ isDealer: true });
     const where: Prisma.StudioCustomerWhereInput = and.length ? { AND: and } : {};
 
-    const [clients, total] = await Promise.all([prisma.studioCustomer.findMany({
-      where,
-      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-      skip,
-      take,
-      select: {
-        id: true,
-        kind: true,
-        phone: true,
-        personName: true,
-        companyName: true,
-        companyIdno: true,
-        email: true,
-        isDealer: true,
-        createdAt: true,
-        updatedAt: true,
-        userAccount: { select: { id: true, name: true } },
-      },
-    }), prisma.studioCustomer.count({ where })]);
+    const select = {
+      id: true,
+      kind: true,
+      phone: true,
+      personName: true,
+      companyName: true,
+      companyIdno: true,
+      email: true,
+      isDealer: true,
+      createdAt: true,
+      updatedAt: true,
+      userAccount: { select: { id: true, name: true } },
+    } satisfies Prisma.StudioCustomerSelect;
+
+    const summaryPromise = Promise.all([
+      prisma.studioCustomer.count({ where: baseWhere }),
+      prisma.studioCustomer.count({ where: { AND: [...base, { isDealer: true }] } }),
+      prisma.studioCustomer.count({ where: { AND: [...base, debtorWhere] } }),
+      prisma.order.aggregate({
+        where: {
+          deletedAt: null,
+          isPaid: false,
+          NOT: UNPAID_SHOP_ORDER_WHERE,
+          ...(base.length ? { studioClient: { is: baseWhere } } : { clientId: { not: null } }),
+        },
+        _sum: { price: true },
+      }),
+    ]);
+    // Awaited after the list; a failure there must not surface as an unhandled rejection.
+    summaryPromise.catch(() => {});
+
+    let clients: Prisma.StudioCustomerGetPayload<{ select: typeof select }>[];
+    let total: number;
+    if (params.sort === "updated") {
+      [clients, total] = await Promise.all([
+        prisma.studioCustomer.findMany({
+          where,
+          orderBy: params.dir === "asc" ? [{ updatedAt: "asc" }, { id: "asc" }] : [{ updatedAt: "desc" }, { id: "asc" }],
+          skip,
+          take,
+          select,
+        }),
+        prisma.studioCustomer.count({ where }),
+      ]);
+    } else {
+      // Sort by an order aggregate / the display name: filter with Prisma, order the id set in SQL.
+      const idRows = await prisma.studioCustomer.findMany({ where, select: { id: true } });
+      const ids = idRows.map((r) => r.id);
+      total = ids.length;
+      const pageIds =
+        ids.length === 0
+          ? []
+          : (
+              await prisma.$queryRaw<{ id: string }[]>(
+                clientsOrderedPageSql({ ids, sort: params.sort, dir: params.dir, take, skip }),
+              )
+            ).map((r) => r.id);
+      const rows = pageIds.length
+        ? await prisma.studioCustomer.findMany({ where: { id: { in: pageIds } }, select })
+        : [];
+      clients = orderRowsByIds(pageIds, rows);
+    }
 
     const clientIds = clients.map((c) => c.id);
-    const [totalsRows, unpaidRows] = await Promise.all([
+    const [totalsRows, unpaidRows, turnoverRows] = await Promise.all([
       prisma.order.groupBy({
         by: ["clientId"],
         where: { clientId: { in: clientIds }, deletedAt: null },
         _count: { _all: true },
+        _max: { createdAt: true },
       }),
       prisma.order.groupBy({
         by: ["clientId"],
@@ -102,6 +156,12 @@ export async function GET(request: NextRequest) {
         _count: { _all: true },
         _sum: { price: true },
       }),
+      prisma.order.groupBy({
+        by: ["clientId"],
+        // Turnover: what the client has ordered; storefront orders whose online payment never went through do not count.
+        where: { clientId: { in: clientIds }, deletedAt: null, NOT: UNPAID_SHOP_ORDER_WHERE },
+        _sum: { price: true },
+      }),
     ]);
 
     const debtByClient = mergeClientOrderAggregates(
@@ -112,15 +172,28 @@ export async function GET(request: NextRequest) {
         sumMdl: serializeOrderPrice(r._sum.price),
       })),
     );
+    const activityByClient = mergeClientOrderActivity(
+      totalsRows.map((r) => ({ clientId: r.clientId, lastOrderAt: r._max.createdAt })),
+      turnoverRows.map((r) => ({ clientId: r.clientId, sumMdl: serializeOrderPrice(r._sum.price) })),
+    );
+
+    const [summaryTotal, summaryDealers, summaryDebtors, debtAgg] = await summaryPromise;
 
     return NextResponse.json({
       clients: clients.map((c) => ({
         ...c,
         ...(debtByClient.get(c.id) ?? EMPTY_CLIENT_DEBT),
+        ...(activityByClient.get(c.id) ?? EMPTY_CLIENT_ACTIVITY),
       })),
       total,
       page,
       pageSize: take,
+      summary: {
+        total: summaryTotal,
+        dealers: summaryDealers,
+        debtors: summaryDebtors,
+        debtTotalMdl: round2(serializeOrderPrice(debtAgg._sum.price) ?? 0),
+      },
     });
   } catch (error) {
     console.error("GET /api/admin/clients:", error);

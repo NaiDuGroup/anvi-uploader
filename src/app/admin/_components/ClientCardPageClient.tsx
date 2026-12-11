@@ -2,6 +2,8 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CLIENTS_LIST_QUERY_STORAGE_KEY } from "@/lib/clientsListParams";
 import useSWR from "swr";
 import {
   ArrowLeft,
@@ -614,10 +616,24 @@ function InlinePriceCell({
 }
 
 function BackLink({ label }: { label: string }) {
+  const router = useRouter();
   return (
     <Link
       href="/admin/clients"
       prefetch={false}
+      onClick={(e) => {
+        // Back to the same list (search, filters, sort, page) the card was opened from.
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        let query: string | null = null;
+        try {
+          query = window.sessionStorage.getItem(CLIENTS_LIST_QUERY_STORAGE_KEY);
+        } catch {
+          /* private mode */
+        }
+        if (!query) return;
+        e.preventDefault();
+        router.push(`/admin/clients?${query}`);
+      }}
       className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800"
     >
       <ArrowLeft className="h-4 w-4" />
