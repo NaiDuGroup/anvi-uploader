@@ -4,6 +4,7 @@
  *
  * - Transparent margins of a PNG are cut off and its real outline is nested,
  *   so canvases may overlap as long as the ink keeps `layoutGapMm` apart.
+ * - Artwork keeps its proportions inside the ordered size (`dtfPrintSize`).
  * - No cut lines: the film is cut by hand around each picture.
  * - White underbase: the same white in every spot colour of
  *   `DTF_WHITE_SPOT_NAMES` at 100 % under every pixel at least half opaque, shrunk by `whiteChokeMm`. Colour
@@ -41,6 +42,7 @@ import {
   type NestRotation,
   type NestShape,
 } from "./dtfFilmNest";
+import { dtfPrintSize, type SizeCm } from "./dtfPrintSize";
 
 /**
  * White spot channels of the print file, as in the workshop's own Photoshop
@@ -129,68 +131,90 @@ async function readUprightRgba(buffer: Buffer): Promise<{ data: Buffer; width: n
   return { data, width: info.width, height: info.height, hasAlpha: meta.hasAlpha === true };
 }
 
-async function analyzeRaster(
-  key: string,
-  fileId: string,
-  buffer: Buffer,
-  widthCm: number,
-  heightCm: number,
-): Promise<ArtShape | "empty"> {
-  const gridW = Math.max(1, Math.round(widthCm / NEST_CELL_CM));
-  const gridH = Math.max(1, Math.round(heightCm / NEST_CELL_CM));
-  const meta = await sharp(buffer, SHARP_OPTS).metadata();
-  if (meta.hasAlpha !== true) {
-    return { key, fileId, kind: "raster", shape: solidShape(gridW, gridH), crop: null, widthCm, heightCm };
-  }
+/** Longest side of the reduced alpha picture the inked area is measured on. */
+const INK_BOX_MAX_PX = 3000;
 
+/** Inked area of an upright transparent raster (source pixels); null = nothing to print. */
+async function findInkBox(buffer: Buffer, srcW: number, srcH: number): Promise<CropPx | null> {
+  const scale = Math.min(1, INK_BOX_MAX_PX / Math.max(srcW, srcH));
+  const w = Math.max(1, Math.round(srcW * scale));
+  const h = Math.max(1, Math.round(srcH * scale));
   const { data, info } = await sharp(buffer, SHARP_OPTS)
     .rotate()
     .ensureAlpha()
-    .resize(gridW, gridH, { fit: "fill", kernel: "linear" })
+    .resize(w, h, { fit: "fill", kernel: "linear" })
     .raw()
     .toBuffer({ resolveWithObject: true });
   const ch = info.channels;
-  let x0 = gridW;
-  let y0 = gridH;
+  let x0 = w;
+  let y0 = h;
   let x1 = -1;
   let y1 = -1;
-  const grid = new Uint8Array(gridW * gridH);
-  for (let y = 0; y < gridH; y++) {
-    for (let x = 0; x < gridW; x++) {
-      if (data[(y * gridW + x) * ch + ch - 1] < INK_ALPHA_MIN) continue;
-      grid[y * gridW + x] = 1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * ch + ch - 1] < INK_ALPHA_MIN) continue;
       if (x < x0) x0 = x;
       if (x > x1) x1 = x;
       if (y < y0) y0 = y;
       if (y > y1) y1 = y;
     }
   }
-  if (x1 < 0) return "empty";
+  if (x1 < 0) return null;
+  const left = Math.floor((x0 / w) * srcW);
+  const top = Math.floor((y0 / h) * srcH);
+  const right = Math.min(srcW, Math.ceil(((x1 + 1) / w) * srcW));
+  const bottom = Math.min(srcH, Math.ceil(((y1 + 1) / h) * srcH));
+  return { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
+}
 
-  const w = x1 - x0 + 1;
-  const h = y1 - y0 + 1;
-  const cells = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) cells.set(grid.subarray((y0 + y) * gridW + x0, (y0 + y) * gridW + x0 + w), y * w);
+const toCells = (cm: number): number => Math.max(1, Math.round(cm / NEST_CELL_CM));
 
+/** Inked area, printed size (`dtfPrintSize`, never stretched) and outline of a raster. */
+async function analyzeRaster(
+  key: string,
+  fileId: string,
+  buffer: Buffer,
+  zone: SizeCm,
+): Promise<ArtShape | "empty"> {
+  const meta = await sharp(buffer, SHARP_OPTS).metadata();
   // Upright pixel size (EXIF orientations 5–8 swap the axes).
   const swap = (meta.orientation ?? 1) >= 5;
   const srcW = (swap ? meta.height : meta.width) ?? 1;
   const srcH = (swap ? meta.width : meta.height) ?? 1;
-  const left = Math.floor((x0 / gridW) * srcW);
-  const top = Math.floor((y0 / gridH) * srcH);
-  const right = Math.min(srcW, Math.ceil(((x1 + 1) / gridW) * srcW));
-  const bottom = Math.min(srcH, Math.ceil(((y1 + 1) / gridH) * srcH));
-  const crop: CropPx = { left, top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
+  const canvas = { width: srcW, height: srcH };
+  const unitsPerCm = meta.density ? meta.density / 2.54 : null;
 
-  return {
-    key,
-    fileId,
-    kind: "raster",
-    shape: { widthCells: w, heightCells: h, cells },
-    crop,
-    widthCm: (crop.width / srcW) * widthCm,
-    heightCm: (crop.height / srcH) * heightCm,
-  };
+  if (meta.hasAlpha !== true) {
+    const size = dtfPrintSize({ zone, canvas, ink: canvas, unitsPerCm });
+    const shape = solidShape(toCells(size.widthCm), toCells(size.heightCm));
+    return { key, fileId, kind: "raster", shape, crop: null, ...size };
+  }
+
+  const crop = await findInkBox(buffer, srcW, srcH);
+  if (!crop) return "empty";
+  const size = dtfPrintSize({ zone, canvas, ink: crop, unitsPerCm });
+  const w = toCells(size.widthCm);
+  const h = toCells(size.heightCm);
+  const { data, info } = await sharp(buffer, SHARP_OPTS)
+    .rotate()
+    .extract(crop)
+    .ensureAlpha()
+    .resize(w, h, { fit: "fill", kernel: "linear" })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const ch = info.channels;
+  const cells = new Uint8Array(w * h);
+  for (let i = 0; i < cells.length; i++) cells[i] = data[i * ch + ch - 1] >= INK_ALPHA_MIN ? 1 : 0;
+
+  return { key, fileId, kind: "raster", shape: { widthCells: w, heightCells: h, cells }, crop, ...size };
+}
+
+/** First page of a vector PDF, fitted into the zone in its own proportions. */
+async function analyzePdf(key: string, fileId: string, buffer: Buffer, zone: SizeCm): Promise<ArtShape> {
+  const page = (await PDFDocument.load(buffer)).getPage(0).getSize();
+  const size = dtfPrintSize({ zone, canvas: page, ink: page, unitsPerCm: cmToPt(1) });
+  const shape = solidShape(toCells(size.widthCm), toCells(size.heightCm));
+  return { key, fileId, kind: "pdf", shape, crop: null, ...size };
 }
 
 /** Load the artworks, find their outlines and nest every transfer on the film. */
@@ -217,21 +241,12 @@ export async function planDtfFilm(params: {
       }
       if (!file) {
         badKeys.set(key, "unreadable");
-      } else if (isPdf(file)) {
-        const gw = Math.max(1, Math.round(t.widthCm / NEST_CELL_CM));
-        const gh = Math.max(1, Math.round(t.heightCm / NEST_CELL_CM));
-        shapes.set(key, {
-          key,
-          fileId: t.fileId,
-          kind: "pdf",
-          shape: solidShape(gw, gh),
-          crop: null,
-          widthCm: t.widthCm,
-          heightCm: t.heightCm,
-        });
       } else {
+        const zone: SizeCm = { widthCm: t.widthCm, heightCm: t.heightCm };
         try {
-          const art = await analyzeRaster(key, t.fileId, file.buffer, t.widthCm, t.heightCm);
+          const art = isPdf(file)
+            ? await analyzePdf(key, t.fileId, file.buffer, zone)
+            : await analyzeRaster(key, t.fileId, file.buffer, zone);
           if (art === "empty") badKeys.set(key, "empty");
           else shapes.set(key, art);
         } catch {
