@@ -265,5 +265,14 @@ test.describe("admin orders filters", () => {
     await page.reload();
     await expect(page).toHaveURL(/types=uv_dtf/);
     await expectCounts(page, 0, 0);
+
+    // The link opened the «Ещё фильтры» row; once closed, a reload of the same URL keeps it closed.
+    await expect(page.getByTestId("admin-filter-more-panel")).toBeVisible();
+    await page.getByTestId("admin-filter-more").click();
+    await expect(page.getByTestId("admin-filter-more-panel")).toHaveCount(0);
+    await page.reload();
+    await expectCounts(page, 0, 0);
+    await expect(page.getByTestId("admin-filter-more")).toContainText("2");
+    await expect(page.getByTestId("admin-filter-more-panel")).toHaveCount(0);
   });
 });

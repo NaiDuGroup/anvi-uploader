@@ -422,8 +422,9 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
           extra: { ...wanted.extra, sentBy: createdByForUser(wanted.extra.sentBy, currentUser.id) },
         })
       : false;
-    // A link with «Ещё фильтры» opens that row so the filters are visible.
-    if (fromUrl && countOrderExtraFilters(fromUrl.extra) > 0) setMoreFiltersOpen(true);
+    // A link with new «Ещё фильтры» opens that row so the filters are visible.
+    // Not on a reload of the page's own URL (same filters as saved): the user may have closed the row.
+    if (fromUrl && urlChanged && countOrderExtraFilters(fromUrl.extra) > 0) setMoreFiltersOpen(true);
     urlFiltersReadRef.current = true;
     const currentOrders = useOrdersStore.getState().orders;
     const isFirstLoad = currentOrders.length === 0 || urlChanged;
