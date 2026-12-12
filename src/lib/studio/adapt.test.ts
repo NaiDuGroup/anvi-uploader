@@ -29,6 +29,11 @@ describe("adaptStudioDoc", () => {
           expect(out.templateId).toBe(src.templateId);
           const ids = out.surfaces[0]!.layers.map((l) => l.id);
           expect(new Set(ids).size).toBe(ids.length);
+          // A logo-only design (thermos band) without a logo has nothing for a pen: blank, the cross-sell card offers a new design instead.
+          if (to === "pen" && !src.surfaces[0]!.layers.some((l) => l.kind === "text")) {
+            expect(isBlankDesign(out), `${tpl.id} ${from}→${to}`).toBe(true);
+            continue;
+          }
           for (const code of reds(out)) expect(before.has(code), `${tpl.id} ${from}→${to}: new red ${code}`).toBe(true);
         }
       }

@@ -73,10 +73,10 @@ export function StudioPersonalise({
   useEffect(() => {
     root.current?.scrollIntoView({ block: "start" });
   }, []);
-  const radiusMm: number = look.mug ? ((look.mug.shape.topDiameterCm + look.mug.shape.bottomDiameterCm) / 4) * 10 : 0;
-  const centers = look.mug ? mugViewCenters(api.spec.widthMm, radiusMm) : null;
+  const radiusMm: number = look.wrapRadiusMm ?? 0;
+  const centers = radiusMm ? mugViewCenters(api.spec.widthMm, radiusMm) : null;
   // Opens turned like the template thumbnail (towards the photos); the buttons turn it a quarter at a time.
-  const [auto] = useState<number>(() => (look.mug ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
+  const [auto] = useState<number>(() => (radiusMm ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
   const [view, setView] = useState<0 | 1 | 2 | null>(null);
   const colorChoices = useMemo(() => studioColorChoices(api.product.variants), [api.product.variants]);
   const tpl = studioTemplateById(api.doc.templateId);
@@ -122,7 +122,7 @@ export function StudioPersonalise({
           />
         </div>
         {centers ? (
-          <div role="group" aria-label={ts("viewLabel")} className="flex gap-1 self-center rounded-[11px] bg-(--soft) p-1">
+          <div role="group" aria-label={ts(api.kind === "thermos" ? "viewLabelThermos" : "viewLabel")} className="flex gap-1 self-center rounded-[11px] bg-(--soft) p-1">
             {(["viewLeft", "viewFront", "viewRight"] as const).map((k, i) => (
               <button
                 key={k}

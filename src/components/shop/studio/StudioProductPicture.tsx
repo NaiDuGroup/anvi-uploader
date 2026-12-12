@@ -5,6 +5,8 @@ import type { StudioDoc, StudioKind } from "@/lib/studio/document";
 import { renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { studioMugLook, mugLookKey, type StudioMugLook } from "@/lib/studio/mugLook";
 import { bestMugViewCenter, drawMugMockup, drawPenMockup } from "@/lib/studio/productMockup";
+import { THERMOS_PICTURE_ASPECT, drawThermosMockup } from "@/lib/studio/thermosMockup";
+import { THERMOS_RADIUS_CM, thermosLook, type ThermosLook } from "@/lib/thermos/thermosShape";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioPenShape } from "@/lib/studio/penZone";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
@@ -27,6 +29,7 @@ export const PICTURE_ASPECT: Record<StudioKind, number> = {
   flyer: 0.75,
   // Apparel: a print zone (A4 ≈ 0.7); the garment mockup has its own picture (ApparelMockup).
   apparel: 0.8,
+  thermos: THERMOS_PICTURE_ASPECT,
 };
 
 /**
@@ -61,6 +64,9 @@ export const PICTURE_BG = "#f3f1ee";
 export interface StudioProductLook {
   kind: StudioKind;
   mug: StudioMugLook | null;
+  thermos?: ThermosLook;
+  /** Round products: radius of the printed wall (mm), for turning the picture. */
+  wrapRadiusMm?: number;
   /** Pen body / notebook cover colour. */
   color: string;
   /** Pen products: a pen, a pencil (PARTAS) or a set printed on its case (KIOTO). */
@@ -75,11 +81,15 @@ export function useStudioProductLook(api: Pick<StudioEditorApi, "kind" | "item" 
   return useMemo(() => {
     const color: string = productColor ?? "#ffffff";
     if (kind === "pen") return { kind, mug: null, color, penShape, key: `pen:${penShape}:${color}` };
+    if (kind === "thermos") {
+      const thermos: ThermosLook = thermosLook(item, productColor);
+      return { kind, mug: null, thermos, wrapRadiusMm: THERMOS_RADIUS_CM * 10, color, key: `thermos:${thermos.bodyHex}:${thermos.metallic}` };
+    }
     if (kind !== "mug") return { kind, mug: null, color, key: `${kind}:${color}` };
     const mug: StudioMugLook = studioMugLook(item, {
       variantHex: variant?.hex ?? null,
     });
-    return { kind, mug, color, key: `mug:${mugLookKey(mug)}` };
+    return { kind, mug, wrapRadiusMm: ((mug.shape.topDiameterCm + mug.shape.bottomDiameterCm) / 4) * 10, color, key: `mug:${mugLookKey(mug)}` };
   }, [kind, item, variant?.hex, productColor, penShape]);
 }
 
@@ -129,6 +139,11 @@ export function drawProductPicture(
     drawMugMockup(ctx, w, h, design, print, look.mug, background, centerMm);
     return;
   }
+  if (look.thermos) {
+    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1600, Math.ceil(w * 1.6)), scratch);
+    drawThermosMockup(ctx, w, h, design, print, look.thermos, background, centerMm);
+    return;
+  }
   if (look.kind === "pen") {
     const design = renderPreviewCanvas(doc, spec, assets, Math.min(1400, Math.ceil(w * 0.7)), scratch);
     drawPenMockup(ctx, w, h, design, print, look.color, background, look.penShape ?? "pen");
@@ -160,7 +175,7 @@ export function drawProductPicture(
 }
 
 /**
- * Cart thumbnail as a small JPEG data URL: a mug with the print on it, a pen's
+ * Cart thumbnail as a small JPEG data URL: a mug or thermos with the print on it, a pen's
  * print area on the barrel colour; null for other products (the caller keeps
  * the flat print). The bare print of a pen in white ink was invisible on the
  * cart's light background.
@@ -195,8 +210,13 @@ export function productThumbnail(
       c.height = Math.round(width / PICTURE_ASPECT.mug);
       const ctx = c.getContext("2d");
       if (!ctx) return null;
-      const radiusMm: number = ((look.mug.shape.topDiameterCm + look.mug.shape.bottomDiameterCm) / 4) * 10;
-      drawMugMockup(ctx, c.width, c.height, design, print, look.mug, "#ffffff", bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, radiusMm));
+      drawMugMockup(ctx, c.width, c.height, design, print, look.mug, "#ffffff", bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, look.wrapRadiusMm ?? 0));
+    } else if (look.thermos) {
+      c.width = width;
+      c.height = Math.round(width / PICTURE_ASPECT.thermos);
+      const ctx = c.getContext("2d");
+      if (!ctx) return null;
+      drawThermosMockup(ctx, c.width, c.height, design, print, look.thermos, PICTURE_BG, bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, look.wrapRadiusMm ?? 0));
     } else {
       // A whole pen is too thin to read in a cart thumbnail: the print area on the barrel colour, like the magnified view.
       const pad: number = Math.round(width * 0.06);
@@ -281,11 +301,9 @@ export function queuePicture(
     if (opts.isCancelled()) return null;
     const out = document.createElement("canvas");
     scratchCanvas ??= document.createElement("canvas");
-    const m = opts.look.mug;
+    const radiusMm: number | undefined = opts.look.wrapRadiusMm;
     const center: number | undefined =
-      m && opts.turnToContent
-        ? bestMugViewCenter(doc.surfaces[0]?.layers ?? [], opts.spec.widthMm, ((m.shape.topDiameterCm + m.shape.bottomDiameterCm) / 4) * 10)
-        : undefined;
+      radiusMm && opts.turnToContent ? bestMugViewCenter(doc.surfaces[0]?.layers ?? [], opts.spec.widthMm, radiusMm) : undefined;
     drawProductPicture(out, opts.w, opts.h, doc, opts.spec, opts.assets, opts.look, scratchCanvas, PICTURE_BG, center, opts.cardFill);
     const url: string = out.toDataURL("image/jpeg", 0.86);
     if (photosReady(doc, opts.assets) && (opts.cacheable?.() ?? true)) remember(key, url);

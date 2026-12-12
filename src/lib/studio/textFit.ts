@@ -92,9 +92,35 @@ export function textBandWidth(l: StudioTextLayer, surface: Pick<StudioSurface, "
   return half > 1 ? half * 2 : null;
 }
 
+/** Air kept between a band text and the figure or logo next to it (mm). */
+const BESIDE_GAP_MM = 1.5;
+
+/**
+ * Thermos band: message, figures and logo share one 25 mm line, so a longer
+ * name must stop before the hearts or the logo beside it, not run over them.
+ * Room around the text's anchor (mm of width), or null when nothing is beside it.
+ */
+function roomBeside(l: StudioTextLayer, surface: StudioSurface): number | null {
+  const b: Rect = layerBounds(l);
+  const anchor: number = l.align === "left" ? b.x : l.align === "right" ? b.x + b.w : b.x + b.w / 2;
+  let left = Infinity;
+  let right = Infinity;
+  for (const o of surface.layers) {
+    if (o.hidden || (o.kind !== "shape" && o.kind !== "image")) continue;
+    const r: Rect = layerBounds(o);
+    if (r.y >= b.y + b.h - 0.3 || r.y + r.h <= b.y + 0.3) continue;
+    if (r.x >= anchor) right = Math.min(right, r.x - BESIDE_GAP_MM - anchor);
+    else if (r.x + r.w <= anchor) left = Math.min(left, anchor - (r.x + r.w) - BESIDE_GAP_MM);
+  }
+  const room: number = l.align === "left" ? right : l.align === "right" ? left : Math.min(left, right) * 2;
+  return Number.isFinite(room) && room > 5 ? room : null;
+}
+
 function bandFor(l: StudioTextLayer, mode: TextBandMode, surface: StudioSurface, kind: StudioDoc["kind"]): number | null {
   if (mode === "none" || (mode === "bound" && l.bind == null && l.placeholder !== true)) return null;
-  return textBandWidth(l, surface, kind);
+  const band: number | null = textBandWidth(l, surface, kind);
+  if (kind !== "thermos" || band == null) return band;
+  return Math.min(band, roomBeside(l, surface) ?? band);
 }
 
 /** Every text box of the document re-measured; same object when nothing changed. */

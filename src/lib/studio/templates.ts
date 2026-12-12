@@ -22,6 +22,8 @@ import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 import { CARD_TEMPLATES } from "./cardTemplates";
 import { CARD_SAMPLES as FLOW_SAMPLES, cardHasData, expandStack, logoOrFallback, type TplStack } from "./cardTemplates/stack";
 import { FLYER_TEMPLATES } from "./flyerTemplates";
+import { BAND_TEMPLATES } from "./bandTemplates";
+import { inkSurface } from "./productInk";
 import { flowName, flowText, hasField, type TplFlow } from "./flow";
 import { isTallFlyer } from "./flyer";
 
@@ -46,8 +48,9 @@ import { isTallFlyer } from "./flyer";
  * - `flyer` — flyer file A6 / A5 / A4 (portrait, √2, with 2 mm bleed, `flyerTemplates/`): the
  *   same shares on every ISO size; `flyerDl` — the tall DL file (99 × 210), else `flyer` stretched.
  */
-export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl";
-export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait" };
+/** - `band` — thermos band (170 × 25 mm, `bandTemplates.ts`): shares of the area, sizes of its height. */
+export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl" | "band";
+export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait", thermos: "band" };
 
 /** Flyer gallery: what the flyer is for (Moldova). */
 export const FLYER_PURPOSES = [
@@ -808,8 +811,8 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
   },
 ];
 
-/** Every template: the occasion / industry ones and the business-card families (`cardTemplates/`). */
-export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES];
+/** Every template: the occasion / industry ones, the business-card families (`cardTemplates/`), flyers and the thermos band. */
+export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES, ...BAND_TEMPLATES];
 
 // ─── Instantiation ────────────────────────────────────────────────────────
 
@@ -818,7 +821,7 @@ const TEXT_PAD = 0.08;
 export const TEMPLATE_MIN_PT = 7;
 
 export function templateKinds(tpl: StudioTemplate): StudioKind[] {
-  return (["mug", "notebook", "pen", "card", "flyer"] as const).filter((k) => tpl.layouts[KIND_ORIENTATION[k]] != null);
+  return (["mug", "notebook", "pen", "card", "flyer", "thermos"] as const).filter((k) => tpl.layouts[KIND_ORIENTATION[k]] != null);
 }
 
 export interface StudioTemplateFilter {
@@ -963,6 +966,8 @@ export function instantiateStudioTemplate(
     updatedAt: 0,
   };
   const filled: StudioDoc = applyStudioFields(doc, fields);
+  // Thermos: readable on any body colour, and the template's own colours come back with a white one.
+  if (kind === "thermos") return { ...filled, surfaces: filled.surfaces.map((s) => inkSurface(s, productColorHex ?? "#ffffff")) };
   if (kind !== "pen" && !isColouredMug(kind, productColorHex)) return filled;
   // On a pen / a coloured mug the body colour shows: texts that would vanish on it take white / navy.
   return { ...filled, surfaces: filled.surfaces.map((s) => recolorForProduct(s, productColorHex ?? "#ffffff")) };

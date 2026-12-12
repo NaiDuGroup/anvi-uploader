@@ -45,6 +45,8 @@ export const studioStartT = defineStudioStrings({
     viewFront: "Față",
     viewRight: "Dreapta",
     viewLabel: "Rotește cana",
+    viewLabelThermos: "Rotește termosul",
+    yoursLeadThermos: "Scrie numele sau încarcă o fotografie: le vezi imediat pe fiecare șablon, pe termos.",
   },
   ru: {
     yoursTitle: "Сделайте своим",
@@ -89,6 +91,8 @@ export const studioStartT = defineStudioStrings({
     viewFront: "Спереди",
     viewRight: "Справа",
     viewLabel: "Повернуть кружку",
+    viewLabelThermos: "Повернуть термос",
+    yoursLeadThermos: "Напишите имя или загрузите фото — сразу увидите их в каждом шаблоне, на термосе.",
   },
   en: {
     yoursTitle: "Make it yours",
@@ -133,6 +137,8 @@ export const studioStartT = defineStudioStrings({
     viewFront: "Front",
     viewRight: "Right",
     viewLabel: "Turn the mug",
+    viewLabelThermos: "Turn the thermos",
+    yoursLeadThermos: "Type a name or upload a photo: you see them right away in every template, on the thermos.",
   },
 });
 

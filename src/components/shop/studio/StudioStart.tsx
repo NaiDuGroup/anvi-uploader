@@ -276,6 +276,7 @@ export function StudioStartScreen({
   const nameNow: string = starter.name.trim();
   const pickFields: StudioFields = nameNow ? { ...fields, name: nameNow } : fields;
   const mug: boolean = api.kind === "mug";
+  const thermos: boolean = api.kind === "thermos";
   // Photos as the customer adjusted them in the design (turn, colours, filter): thumbnails show the same.
   const photos: StudioImageSrc[] = useMemo(() => {
     const edited = new Map<string, StudioImageSrc>();
@@ -332,7 +333,7 @@ export function StudioStartScreen({
           <h2 id="studio-yours" className="m-0 text-lg font-extrabold">
             {ts("yoursTitle")}
           </h2>
-          <p className="m-0 text-[13px] text-[#5c4c10]">{mug ? ts("yoursLead") : ts("yoursLeadOther")}</p>
+          <p className="m-0 text-[13px] text-[#5c4c10]">{mug ? ts("yoursLead") : thermos ? ts("yoursLeadThermos") : ts("yoursLeadOther")}</p>
           <div className="flex flex-wrap items-center gap-2">
             {photos.map((p, i) => (
               <span key={p.localId ?? i} className="relative h-14 w-14 flex-none overflow-hidden rounded-xl border-2 border-white bg-white shadow-sm">
@@ -426,7 +427,8 @@ export function StudioStartScreen({
       />
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{t("startTemplates")}</h2>
-        <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />
+        {/* Eight thermos templates: nothing to filter. */}
+        {thermos ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
         <TemplateGrid
           api={api}
           fields={thumbFields}
@@ -436,7 +438,7 @@ export function StudioStartScreen({
           onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")}
           onPick={(tpl) => void pick(tpl)}
           last={
-            mug ? <StudioDesignerCard kind="mug" slug={api.product.slug} variant={api.variant?.label ?? null} productName={api.product.name} className="h-full w-full" /> : undefined
+            mug || thermos ? <StudioDesignerCard kind={thermos ? "thermos" : "mug"} slug={api.product.slug} variant={api.variant?.label ?? null} productName={api.product.name} className="h-full w-full" /> : undefined
           }
         />
       </section>
@@ -493,7 +495,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
     <div className="flex min-w-0 flex-col gap-3">
       <h2 className="m-0 text-base font-extrabold">{t("templatesPanel")}</h2>
       <p className="m-0 text-xs text-(--muted)">{t("templatesKeep")}</p>
-      {api.kind === "card" ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
+      {api.kind === "card" || api.kind === "thermos" ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
       {note ? (
         <p role="status" className="m-0 rounded-lg bg-[#e7f5ec] px-2 py-1.5 text-xs font-bold text-[#1f6b3c]">
           {t("templateApplied")}

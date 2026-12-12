@@ -16,7 +16,11 @@ import type { ShopLang } from "@/lib/storefront/i18n";
  * Settings (empty = «we'll tell you the price»).
  */
 
-export const DESIGN_REQUEST_KINDS = ["mug", "pen"] as const;
+export const DESIGN_REQUEST_KINDS = ["mug", "pen", "thermos"] as const;
+/** Staff-facing name of a kind (Studio gallery requests without a product). */
+const KIND_RU: Record<DesignRequestKind, string> = { mug: "кружка", pen: "ручка", thermos: "термос" };
+/** Product group of the stored request; the corporate form has none for thermoses («other», the topic names them). */
+const KIND_PRODUCTS: Record<DesignRequestKind, string[]> = { mug: ["mugs", "other"], pen: ["pens", "other"], thermos: ["other"] };
 export type DesignRequestKind = (typeof DESIGN_REQUEST_KINDS)[number];
 
 /** Shown as the «company» of the stored request: the staff list says what it is at a glance. */
@@ -92,7 +96,7 @@ export { isHoneypotFilled as isDesignRequestSpam, CORPORATE_HONEYPOT_FIELD as DE
 
 /** `productsOther` of the stored request: «Помощь дизайнера · cana-x · Alb». */
 export function designRequestTopic(d: Pick<DesignRequestInput, "kind" | "slug" | "variant" | "source">): string {
-  const where = d.slug || (d.source === "studio" ? `Studio (${d.kind === "mug" ? "кружка" : "ручка"})` : d.kind);
+  const where = d.slug || (d.source === "studio" ? `Studio (${KIND_RU[d.kind]})` : d.kind);
   return [DESIGN_REQUEST_MARKER, where, d.variant].filter(Boolean).join(" · ").slice(0, 300);
 }
 
@@ -113,7 +117,7 @@ export function designRequestToCorporate(d: DesignRequestInput, now: Date = new 
     contactName: d.name,
     phone: d.phone,
     email: d.email,
-    products: [d.kind === "mug" ? "mugs" : "pens", "other"],
+    products: KIND_PRODUCTS[d.kind],
     productsOther: topic,
     quantity: "lt50",
     deadline: parseDateOnly(chisinauToday(now))!,
@@ -144,9 +148,10 @@ export function designerHelpLabel(lang: ShopLang, priceLei: number | null | unde
   return price == null ? l.none : l.from.replace("{price}", formatPrice(price, lang));
 }
 
-/** Product category → design request kind (mugs, pens), null for others. */
+/** Product category → design request kind (mugs, pens, thermoses), null for others. */
 export function designRequestKindOf(product: { category: string; simpleKind?: string | null }): DesignRequestKind | null {
   if (product.category === "cani") return "mug";
   if (product.category === "pixuri") return "pen";
+  if (product.category === "termosuri") return "thermos";
   return null;
 }

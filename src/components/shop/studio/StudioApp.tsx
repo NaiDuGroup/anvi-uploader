@@ -24,7 +24,8 @@ import {
 } from "@/lib/studio/document";
 import type { CanvasReserve } from "@/lib/studio/canvasFit";
 import { fitAllTextBoxes, loadTextFonts, onStudioFontsLoaded, textFontsReady } from "@/lib/studio/fonts";
-import { commit as commitHistory, initHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
+import { inkForProduct } from "@/lib/studio/productInk";
+import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
 import { studioEditorT, type StudioEditorKey } from "@/lib/studio/i18n.editor";
 import type { StudioT } from "@/lib/studio/i18n";
 import { newImageLayer, placeFree } from "@/lib/studio/layerFactory";
@@ -37,7 +38,7 @@ import { docSurfaceBases, initialSurfaceBases, isSheetKind, printOfItem, studioS
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioViewsT } from "@/lib/studio/i18n.views";
-import { isMagicMug } from "@/lib/studio/mugViews";
+import { hasMugViews, isMagicMug } from "@/lib/studio/mugViews";
 import type { StudioCanvasBackdrop, StudioCanvasLabels } from "./StudioCanvas";
 import {
   BackgroundToolPanel,
@@ -296,7 +297,8 @@ export function StudioApp({
   useEffect(() => {
     let cancelled = false;
     // Business cards / flyers are not catalog items: their print size is fixed (or the page's format). Apparel: the page's zones.
-    if (isSheetKind(kind) || kind === "apparel") {
+    // Thermoses: size and colour come with the product (`studioUvItem`).
+    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos") {
       setItems([]);
       return;
     }
@@ -330,6 +332,7 @@ export function StudioApp({
   // ─── Document + history ────────────────────────────────────────────────
   const [hist, setHist] = useState<History<StudioDoc> | null>(null);
   const doc: StudioDoc | null = hist?.present ?? null;
+  const loaded: boolean = hist != null;
   const docRef = useRef<StudioDoc | null>(null);
   useEffect(() => {
     docRef.current = doc;
@@ -371,6 +374,13 @@ export function StudioApp({
       return replacePresent(h, fitDocToSurfaces(h.present, docSurfaceBases(h.present, specs)));
     });
   }, [firstSpec, specs]);
+
+  // Thermos: printed straight on the coloured body — another colour must not swallow the texts. The whole history
+  // follows, so undo never brings back white letters on a white body.
+  useEffect(() => {
+    if (kind !== "thermos" || !productColor) return;
+    setHist((h) => (h ? mapHistory(h, (d) => inkForProduct(d, productColor)) : h));
+  }, [kind, productColor, loaded]);
 
   // ─── Edited surface (business cards: front / back) ─────────────────────
   const [surfaceKey, setSurfaceKey] = useState<string | null>(null);
@@ -637,7 +647,7 @@ export function StudioApp({
     seam: t("seam"),
     center: t("center"),
     photoPlaceholder: t("photoPlaceholder"),
-    ...(kind === "mug" ? { zones: [viewsT("zoneLeft"), viewsT("zoneCentre"), viewsT("zoneRight")] as const } : {}),
+    ...(hasMugViews(kind) ? { zones: [viewsT("zoneLeft"), viewsT("zoneCentre"), viewsT("zoneRight")] as const } : {}),
   };
 
   const toolPanel = (tl: StudioToolId): ReactNode => {

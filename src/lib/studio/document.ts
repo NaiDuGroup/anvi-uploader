@@ -19,7 +19,7 @@ export const STUDIO_DOC_VERSION = 1 as const;
  * `flyer`: flyers (A6 / A5 / DL / A4), front + optional back, own gate (`isStudioFlyerEnabled`).
  * `apparel`: DTF T-shirts / polos / caps, one transparent surface per print zone, own gate (`isStudioApparelEnabled`).
  */
-export const STUDIO_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel"] as const;
+export const STUDIO_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos"] as const;
 export type StudioKind = (typeof STUDIO_KINDS)[number];
 
 export const MM_PER_PT = 25.4 / 72;
@@ -62,6 +62,12 @@ const num = (min: number, max: number) => z.number().finite().min(min).max(max);
 const mm = num(-STUDIO_LIMITS.surfaceMm, STUDIO_LIMITS.surfaceMm);
 const sizeMm = num(0.1, STUDIO_LIMITS.surfaceMm);
 
+/**
+ * Automatic ink (`productInk.ts`): `shown` was put there to stay readable on the
+ * product colour, `base` is the colour it stands in for.
+ */
+const autoInk = z.object({ base: hex, shown: hex }).optional();
+
 const layerBase = {
   id: z.string().min(1).max(40),
   x: mm,
@@ -97,6 +103,7 @@ export const studioTextLayerSchema = z.object({
   placeholder: z.boolean().optional(),
   /** Brand colour this text takes («Datele mele», business-card templates). */
   bindColor: z.enum(["brandColor1", "brandColor2", "brandColor3"]).optional(),
+  autoInk,
 });
 
 export const studioImageSrcSchema = z.object({
@@ -155,6 +162,7 @@ export const studioShapeLayerSchema = z.object({
   dashMm: num(0.2, 50).optional(),
   /** Brand colour this shape takes («Datele mele»). */
   bindColor: z.enum(["brandColor1", "brandColor2", "brandColor3"]).optional(),
+  autoInk,
 });
 
 export const QR_TYPES = ["url", "tel", "wifi", "vcard"] as const;

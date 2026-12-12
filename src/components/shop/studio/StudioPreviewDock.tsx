@@ -165,6 +165,7 @@ function PreviewModal({ api, mode, setMode, onClose }: { api: StudioEditorApi; m
             interactive
             viewRequest={views.viewRequest}
             magic={views.magic}
+            closeUp={views.closeUp}
             className="h-full w-full"
             style={{ position: "absolute", inset: 0 }}
           />
@@ -214,8 +215,10 @@ export function StudioPreviewDock({ api }: { api: StudioEditorApi }) {
   const mount3d: boolean = useVisibleAndIdle(card);
   const show3d: boolean = can3d && mode === "3d";
   const magic: boolean = useIsMagicMug(api);
+  // The thermos is three and a half times as tall as it is wide.
+  const tall: boolean = api.kind === "thermos";
   const w: number = api.isPhone ? 120 : 196;
-  const h: number = api.isPhone ? 84 : 132;
+  const h: number = tall ? (api.isPhone ? 150 : 230) : api.isPhone ? 84 : 132;
 
   return (
     <>
@@ -227,7 +230,7 @@ export function StudioPreviewDock({ api }: { api: StudioEditorApi }) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label={`${t("enlarge")}: ${show3d ? (api.kind === "mug" ? t("mugAlt") : t("notebookAlt")) : t("flatAlt")}`}
+          aria-label={`${t("enlarge")}: ${show3d ? (api.kind === "mug" ? t("mugAlt") : api.kind === "thermos" ? t("thermosAlt") : t("notebookAlt")) : t("flatAlt")}`}
           className="relative flex items-center justify-center overflow-hidden rounded-[10px] p-0"
           style={{ height: h, background: "radial-gradient(ellipse at 50% 40%, #ffffff 0%, #eef1f5 100%)" }}
         >

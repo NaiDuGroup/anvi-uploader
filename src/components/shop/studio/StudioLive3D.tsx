@@ -26,7 +26,10 @@ import { MAGIC_COLD_HEX, mugOpeningU, mugThetaOfU } from "@/lib/studio/mugViews"
 import { browserPreviewMaxSide } from "@/lib/studio/previewSize";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { thermosFrameHalfExtents, thermosLabelPlacement, thermosStage } from "@/lib/thermos/thermosGeometry";
+import { thermosLook } from "@/lib/thermos/thermosShape";
 import type { StudioCatalogItem } from "./StudioApp";
+import { ThermosModel } from "./ThermosModel";
 
 /**
  * Live 3D preview of the Studio design on the real product model (the
@@ -55,6 +58,8 @@ export interface StudioLive3DProps {
   viewRequest?: { u: number; n: number } | null;
   /** Magic mug: black when cold, the print when hot (null: an ordinary mug). */
   magic?: "cold" | "hot" | null;
+  /** Thermos: the camera close to the printed band instead of the whole thermos. */
+  closeUp?: boolean;
 }
 
 /** Texture canvas size for the print area at this long side. */
@@ -233,6 +238,41 @@ function MugScene({
   );
 }
 
+/** A little flatter than the mugs: the lid display shows, the tall body keeps its height. */
+const THERMOS_CAMERA_DIRECTION: [number, number, number] = [0, Math.sin(THREE.MathUtils.degToRad(17)), Math.cos(THREE.MathUtils.degToRad(17))];
+
+function ThermosScene({
+  item,
+  spec,
+  texture,
+  focusTheta,
+  view,
+  opening,
+  closeUp,
+}: {
+  item: StudioCatalogItem | null;
+  spec: StudioSurfaceSpec;
+  texture: THREE.CanvasTexture;
+  focusTheta: number | null;
+  view: { theta: number; n: number } | null;
+  opening: number | null;
+  closeUp: boolean;
+}) {
+  const look = thermosLook(item);
+  const print = { widthCm: spec.widthMm / 10, heightCm: spec.heightMm / 10 };
+  const frame = thermosFrameHalfExtents(closeUp, print);
+  const stage = thermosStage();
+  return (
+    <>
+      <ProductStudio floorY={stage.floorY} shadowScale={stage.shadowScale} shadowFar={stage.shadowFar} />
+      <MugCameraFit direction={THERMOS_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={MUG_CAMERA_FOV} />
+      <FocusSpin target={focusTheta} view={view} opening={opening}>
+        <ThermosModel texture={texture} bodyHex={look.bodyHex} metallic={look.metallic} print={print} />
+      </FocusSpin>
+    </>
+  );
+}
+
 function NotebookScene({ item, texture }: { item: StudioCatalogItem | null; texture: THREE.CanvasTexture }) {
   const c = colorsFromNotebookProduct((item ?? undefined) as NotebookProductOption | undefined);
   const look = useNotebookLook(c.look);
@@ -333,7 +373,10 @@ export function StudioLive3D({
   onReady,
   viewRequest = null,
   magic = null,
+  closeUp = false,
 }: StudioLive3DProps) {
+  const thermos: boolean = kind === "thermos";
+  const round: boolean = kind === "mug" || thermos;
   const has3d: boolean = kind !== "pen" && item?.has3dPreview !== false;
   const [maxSide] = useState<number>(() => browserPreviewMaxSide());
   const size = textureSize(spec, maxSide);
@@ -377,13 +420,17 @@ export function StudioLive3D({
 
   // Print placement on the 3D mug (θ of the wrap's left edge and its arc).
   const placement = useMemo(() => {
+    if (kind === "thermos") {
+      // No handle to bring into view: the views face the print straight on.
+      return { ...thermosLabelPlacement({ widthCm: spec.widthMm / 10, heightCm: spec.heightMm / 10 }), handlePeek: 0 };
+    }
     if (kind !== "mug") return null;
     const c = colorsFromProduct((item ?? undefined) as MugProductOption | undefined);
     const shape = parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(c.shape ?? {}) });
     const radiusCm: number = Math.max(shape.topDiameterCm, shape.bottomDiameterCm) / 2;
     // The «Față» view and the opening turn just enough for the handle to show beside the body.
     return { ...mugLabelPlacement(shape, c.print), handlePeek: mugHandlePeekAngle(radiusCm, handleReachCm(shape)) };
-  }, [kind, item]);
+  }, [kind, item, spec.widthMm, spec.heightMm]);
 
   // Where the mug should turn: the focused layer's centre on the wrap.
   const focusTheta: number | null = useMemo(() => {
@@ -439,12 +486,14 @@ export function StudioLive3D({
       <Canvas
         frameloop="demand"
         dpr={[1, 1.5]}
-        camera={{ position: kind === "mug" ? MUG_CAMERA_DIRECTION : NOTEBOOK_CAMERA_DIRECTION, fov: kind === "mug" ? MUG_CAMERA_FOV : NOTEBOOK_CAMERA_FOV }}
+        camera={{ position: thermos ? THERMOS_CAMERA_DIRECTION : kind === "mug" ? MUG_CAMERA_DIRECTION : NOTEBOOK_CAMERA_DIRECTION, fov: round ? MUG_CAMERA_FOV : NOTEBOOK_CAMERA_FOV }}
         gl={{ antialias: true, alpha: true, powerPreference: "low-power" }}
         style={{ touchAction: interactive ? "none" : "auto", pointerEvents: interactive ? "auto" : "none", position: "absolute", inset: 0 }}
       >
         <TextureSync canvas={canvas} texture={texture} doc={doc} spec={spec} renderAssets={renderAssets} version={version} maxSide={maxSide} onReady={onReady} cold={magic === "cold"} />
-        {kind === "mug" ? (
+        {thermos ? (
+          <ThermosScene item={item} spec={spec} texture={texture} focusTheta={focusTheta} view={view} opening={opening} closeUp={closeUp} />
+        ) : kind === "mug" ? (
           <MugScene item={item} texture={texture} focusTheta={focusTheta} view={view} opening={opening} magic={magic} />
         ) : (
           <NotebookScene item={item} texture={texture} />
@@ -454,8 +503,8 @@ export function StudioLive3D({
           enabled={interactive}
           enableZoom={false}
           enablePan={false}
-          minPolarAngle={kind === "mug" ? MUG_ORBIT_MIN_POLAR : Math.PI / 12}
-          maxPolarAngle={kind === "mug" ? MUG_ORBIT_MAX_POLAR : Math.PI - Math.PI / 12}
+          minPolarAngle={round ? MUG_ORBIT_MIN_POLAR : Math.PI / 12}
+          maxPolarAngle={round ? MUG_ORBIT_MAX_POLAR : Math.PI - Math.PI / 12}
           autoRotate={autoRotate}
           autoRotateSpeed={1.5}
           enableDamping

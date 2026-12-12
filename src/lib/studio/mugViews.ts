@@ -1,4 +1,4 @@
-import type { StudioDoc, StudioImageLayer } from "./document";
+import type { StudioDoc, StudioImageLayer, StudioKind } from "./document";
 import type { StudioSurfaceSpec } from "./surfaces";
 import { isMagicMugText } from "./magicMug";
 
@@ -10,6 +10,11 @@ import { isMagicMugText } from "./magicMug";
  * label in the editor and a button in the preview always mean the same part
  * of the print. Pure.
  */
+
+/** Round products turned with the Left / Front / Right views: mugs and the thermos (no handle strips: thirds of the band). */
+export function hasMugViews(kind: StudioKind): boolean {
+  return kind === "mug" || kind === "thermos";
+}
 
 export const MUG_VIEWS = ["left", "front", "right"] as const;
 export type MugView = (typeof MUG_VIEWS)[number];

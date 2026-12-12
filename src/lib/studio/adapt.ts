@@ -14,6 +14,7 @@ import {
   type StudioTextLayer,
 } from "./document";
 import { INK_LIGHT, isHardToRead, isNearWhite, readableInk } from "./contrast";
+import { withoutAutoInk } from "./productInk";
 import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 
 /**
@@ -26,6 +27,7 @@ import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
  *   as one group to fit inside the safe zone (and away from the mug handle)
  *   and centred; full-area backgrounds and full-width bands stretch to the
  *   new area instead.
+ * - The thermos band (6.8 : 1) ↔ any of these: the same group fit.
  * - Onto the pen (a 40×15 mm strip): only the most important one or two texts
  *   (bound name / company / site first, else the largest) and a bound logo,
  *   in one or two lines; photos, QR codes (unreadable that small) and
@@ -35,10 +37,12 @@ import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 /** Smallest text the adapter writes (quality: below 5 pt is red). */
 export const ADAPT_MIN_PT = 5.5;
 
-type Orientation = "landscape" | "portrait" | "strip";
+/** `band`: the long low thermos print; its content is scaled as a group, never stretched. */
+type Orientation = "landscape" | "portrait" | "strip" | "band";
 
 function orientation(kind: StudioKind, w: number, h: number): Orientation {
   if (kind === "pen") return "strip";
+  if (kind === "thermos") return "band";
   return w >= h ? "landscape" : "portrait";
 }
 
@@ -266,7 +270,8 @@ export function adaptStudioDoc(
   toSpecs: readonly StudioSurfaceSpec[],
   opts: AdaptOptions = {},
 ): StudioDoc {
-  const src: StudioSurface = doc.surfaces[0]!;
+  // Automatic ink belongs to the body it was picked for (white on the red thermos): start from the design's own colours.
+  const src: StudioSurface = withoutAutoInk(doc.surfaces[0]!);
   const spec: StudioSurfaceSpec = toSpecs[0]!;
   const from: Orientation = orientation(doc.kind, src.widthMm, src.heightMm);
   const to: Orientation = orientation(toKind, spec.widthMm, spec.heightMm);

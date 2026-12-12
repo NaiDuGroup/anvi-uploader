@@ -80,6 +80,7 @@ import { applyShopDesign, shopDesignApprovalProblem } from "./designLine";
 import { shopStockCheckEnabled } from "./stockSwitch";
 import { dtfGarmentStockItemId, shopDtfItemLimitError, type ShopDtfItemRow } from "./dtfItemLimits";
 import { shopUvItemZoneError } from "./uvItemZones";
+import type { ShopEditorKind } from "@/lib/storefront/design";
 import {
   dtfStockItemIds,
   findStockShortage,
@@ -129,7 +130,7 @@ export interface ShopLineData {
   /** The validated quote input the line was priced from. */
   quote: PublicQuoteLineInput;
   /** Made in the storefront's editor (the layout is on the order line). */
-  editor?: "mug" | "notebook" | "pen" | "card" | "flyer" | "apparel";
+  editor?: ShopEditorKind;
   /** Made in ANVI Studio: the customer's approval and the approved preview (small JPEG data URL). */
   studio?: { approvedAt: string; checks: string[]; docId: string; preview?: string; templateId?: string };
   /** Photo / document printing: each file with its price, in the quote items' order. */
@@ -807,7 +808,7 @@ async function checkShopDtfItemLimits(
   return null;
 }
 
-/** UV items without a print area on their card: the first line not sent with its product's fallback zone, or null. */
+/** UV items whose print size comes from the line: the first one not sent at the size the shop sells (`shopUvItemZoneError`), or null. */
 async function checkShopUvItemZones(
   inputs: readonly PublicQuoteLineInput[],
 ): Promise<{ index: number; code: string } | null> {

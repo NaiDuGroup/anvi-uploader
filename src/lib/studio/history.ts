@@ -32,6 +32,15 @@ export function replacePresent<T>(h: History<T>, next: T): History<T> {
   return { ...h, present: next };
 }
 
+/** Every step rewritten by `fn` (another product colour); the same object when nothing changes. */
+export function mapHistory<T>(h: History<T>, fn: (state: T) => T): History<T> {
+  const past: T[] = h.past.map(fn);
+  const present: T = fn(h.present);
+  const future: T[] = h.future.map(fn);
+  const same: boolean = Object.is(present, h.present) && past.every((s, i) => Object.is(s, h.past[i])) && future.every((s, i) => Object.is(s, h.future[i]));
+  return same ? h : { ...h, past, present, future };
+}
+
 export function undo<T>(h: History<T>): History<T> {
   if (h.past.length === 0) return h;
   const prev: T = h.past[h.past.length - 1]!;

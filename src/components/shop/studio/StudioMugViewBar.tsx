@@ -2,15 +2,16 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { studioViewsT } from "@/lib/studio/i18n.views";
-import { MUG_VIEWS, isMagicMug, mugOpeningU, mugViewOfU, mugViewU, type MugView } from "@/lib/studio/mugViews";
+import { MUG_VIEWS, hasMugViews, isMagicMug, mugOpeningU, mugViewOfU, mugViewU, type MugView } from "@/lib/studio/mugViews";
 import type { StudioEditorApi } from "./StudioApp";
 
 /**
- * Fixed views of the 3D mug (Stânga / Față / Dreapta; dragging still turns
- * it) and, on a magic mug, the Rece / Fierbinte toggle. The hook keeps the
+ * Fixed views of the 3D mug or thermos (Stânga / Față / Dreapta; dragging still
+ * turns it) and, on a magic mug, the Rece / Fierbinte toggle. The thermos adds
+ * «De aproape»: its band is a ninth of its height. The hook keeps the
  * state; the 3D preview gets `viewRequest` and `magic`, the bar goes over or
  * under it. Automation: `data-studio-view="left|front|right"`,
- * `data-studio-magic="cold|hot"`.
+ * `data-studio-magic="cold|hot"`, `data-studio-closeup`.
  */
 
 const VIEW_KEY = {
@@ -44,6 +45,8 @@ export function useMugViewControls(
 ): {
   viewRequest: { u: number; n: number } | null;
   magic: "cold" | "hot" | null;
+  /** Thermos: the camera close to the printed band. */
+  closeUp: boolean;
   bar: ReactNode;
 } {
   const t = studioViewsT(api.lang);
@@ -51,9 +54,10 @@ export function useMugViewControls(
   const [req, setReq] = useState<{ view: MugView; n: number } | null>(null);
   const [opening] = useState<MugView>(() => mugViewOfU(api.spec, mugOpeningU(api.doc, api.spec)));
   const [magic, setMagic] = useState<"cold" | "hot">("hot");
+  const [closeUp, setCloseUp] = useState(false);
   const active: MugView = req?.view ?? opening;
   const viewRequest = useMemo(() => (req ? { u: mugViewU(api.spec, req.view), n: req.n } : null), [req, api.spec]);
-  if (api.kind !== "mug") return { viewRequest: null, magic: null, bar: null };
+  if (!hasMugViews(api.kind)) return { viewRequest: null, magic: null, closeUp: false, bar: null };
   const h: string = opts.size === "sm" ? "min-h-9 px-2 text-xs" : "min-h-11 px-3 text-sm";
   const seg = (on: boolean) => `${h} rounded-[8px] font-bold ${on ? "bg-(--ink) text-white" : "text-(--ink)"}`;
   // Without a 3D model (flat preview) the view buttons have nothing to turn.
@@ -78,6 +82,22 @@ export function useMugViewControls(
           ))}
         </div>
       ) : null}
+      {api.kind === "thermos" ? (
+        <div className="flex rounded-[10px] bg-white/95 p-0.5 shadow-[0_2px_8px_rgba(20,33,61,0.12)]">
+          <button
+            type="button"
+            data-studio-closeup
+            aria-pressed={closeUp}
+            onClick={(e) => {
+              e.stopPropagation();
+              setCloseUp((v) => !v);
+            }}
+            className={seg(closeUp)}
+          >
+            {t("closeUp")}
+          </button>
+        </div>
+      ) : null}
       {magicMug ? (
         <div role="group" aria-label={t("magic")} className="flex rounded-[10px] bg-white/95 p-0.5 shadow-[0_2px_8px_rgba(20,33,61,0.12)]">
           {(["cold", "hot"] as const).map((m) => (
@@ -100,5 +120,5 @@ export function useMugViewControls(
       ) : null}
     </div>
   );
-  return { viewRequest, magic: magicMug ? magic : null, bar };
+  return { viewRequest, magic: magicMug ? magic : null, closeUp, bar };
 }

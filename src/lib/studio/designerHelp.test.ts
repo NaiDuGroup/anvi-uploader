@@ -28,6 +28,14 @@ describe("parseDesignRequest", () => {
     expect(parseDesignRequest({ ...base, phone: "", email: "A@B.md" }).ok).toBe(true);
   });
 
+  it("takes thermos requests: named in the topic, «other» in the corporate products", () => {
+    expect(designRequestKindOf({ category: "termosuri" })).toBe("thermos");
+    const r = parseDesignRequest({ ...base, kind: "thermos", slug: "", source: "studio", variant: "Roșu" });
+    if (!r.ok) throw new Error("parse");
+    expect(designRequestTopic(r.data)).toBe("Помощь дизайнера · Studio (термос) · Roșu");
+    expect(designRequestToCorporate(r.data).products).toEqual(["other"]);
+  });
+
   it("needs a phone or an e-mail", () => {
     const r = parseDesignRequest({ ...base, phone: "" });
     expect(r).toEqual({ ok: false, errors: { phone: "contact" } });

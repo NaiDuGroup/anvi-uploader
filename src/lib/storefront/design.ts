@@ -19,13 +19,14 @@ import type { ShopProduct, ShopQuoteLine } from "./types";
  * Studio only too): the print-shop flyer line (`sheetShop`, product `flyers`)
  * with one PNG per printed side as `front` / `back` files. `apparel` (DTF
  * T-shirts / polos / caps, Studio only): the ordinary `dtf` line with one
- * transparent PNG per print zone (`front` / `back` zone files).
+ * transparent PNG per print zone (`front` / `back` zone files). `thermos`
+ * (Studio only): the UV stock line of the thermos with one band PNG.
  */
-export const SHOP_EDITOR_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel"] as const;
+export const SHOP_EDITOR_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos"] as const;
 export type ShopEditorKind = (typeof SHOP_EDITOR_KINDS)[number];
 
 export function isShopEditorKind(v: unknown): v is ShopEditorKind {
-  return v === "mug" || v === "notebook" || v === "pen" || v === "card" || v === "flyer" || v === "apparel";
+  return (SHOP_EDITOR_KINDS as readonly unknown[]).includes(v);
 }
 
 /** The old shop-mode editor (`/editor/<kind>`): mugs, notebooks and pens only. */
@@ -142,7 +143,7 @@ export function productEditorKind(product: Pick<ShopProduct, "editorHref" | "sim
 
 /**
  * ANVI Studio kind of a storefront product: its old editor's kind, else its
- * `studioKind` (UV mugs / pens — `uvItem` lines — and mugs / pens without the
+ * `studioKind` (UV mugs / pens / thermoses — `uvItem` lines — and mugs / pens without the
  * old editor). Only for viewers with the Studio flag: the old editor stays on
  * `productEditorKind`.
  */

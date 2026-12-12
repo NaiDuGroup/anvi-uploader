@@ -21,7 +21,7 @@ import { toLegacyLayout } from "@/lib/studio/legacy";
 import { saveDoc } from "@/lib/studio/storage";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioViewsT } from "@/lib/studio/i18n.views";
-import { MAGIC_COLD_HEX, mugViewZones } from "@/lib/studio/mugViews";
+import { MAGIC_COLD_HEX, hasMugViews, mugViewZones } from "@/lib/studio/mugViews";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { studioQualityMessage } from "@/lib/studio/quality";
 import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
@@ -95,7 +95,8 @@ export async function exportStudioForCart(
   }
   // The approval preview goes to the order as before; the cart image is small (it lives in `localStorage`) and,
   // without a product look (notebooks), is that very preview (stored once, `storedCartLine`).
-  const preview: string | null = studioThumbnail(canvas, 240);
+  // Thermos: white letters of a red or black one would vanish on a plain white thumbnail — the product picture instead.
+  const preview: string | null = (look?.thermos ? productThumbnail(canvas, api.spec, look, doc, 480, [0.8, 0.65, 0.5]) : null) ?? studioThumbnail(canvas, 240);
   const thumb: string | null =
     (look ? productThumbnail(canvas, api.spec, look, doc, CART_THUMB_PX, CART_THUMB_QUALITIES) : null) ??
     (preview && preview.length <= 60_000 ? preview : studioThumbnail(canvas, CART_THUMB_PX, "#ffffff", CART_THUMB_QUALITIES));
@@ -231,7 +232,7 @@ function FlatPreview({ api, magic }: { api: StudioEditorApi; magic: "cold" | "ho
           </span>
         ))}
       </div>
-      {api.kind === "mug" ? (
+      {hasMugViews(api.kind) ? (
         <div className="relative h-4 w-full text-[11px] text-(--muted2)" aria-hidden="true">
           {mugViewZones(spec).map((z, i) => (
             <span key={z.view} className="absolute top-0 text-center" style={{ left: `${(z.x / spec.widthMm) * 100}%`, width: `${(z.w / spec.widthMm) * 100}%` }}>
@@ -398,11 +399,12 @@ export function StudioVerifyScreen({
               interactive
               viewRequest={views.viewRequest}
               magic={views.magic}
+              closeUp={views.closeUp}
               className="h-full w-full"
             />
             {views.bar ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
-            {kind === "mug" && api.item?.has3dPreview !== false ? (
-              <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt("viewsHint")}</span>
+            {hasMugViews(kind) && api.item?.has3dPreview !== false ? (
+              <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt(kind === "thermos" ? "viewsHintThermos" : "viewsHint")}</span>
             ) : null}
           </div>
         ) : kind === "pen" ? (

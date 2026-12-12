@@ -7,8 +7,8 @@ import { STUDIO_DEFAULT_PRINT } from "./surfaces";
 
 /**
  * What an ANVI Studio design is sold as. Most Studio products are the
- * editor's own kind (a `mug` / `pen` line, priced by `productId`); UV mugs and
- * pens (`uvItem`) are a public `uv` stock line (`simpleQuoteLine`) whose main
+ * editor's own kind (a `mug` / `pen` line, priced by `productId`); UV mugs,
+ * pens and thermoses (`uvItem`) are a public `uv` stock line (`simpleQuoteLine`) whose main
  * print is exactly the zone the checkout accepts — the item card's print
  * area, else the product's fallback zone (`shopUvItemZoneError`). The Studio
  * canvas is drawn at that size. Pure (client-safe, unit-tested).
@@ -31,7 +31,7 @@ export function studioQuoteLine(
   if (kind === "card") return { kind: "businessCard", pricing: "shopPack", sides: "one", quantity: SHOP_BC_DEFAULT_PACK };
   // Flyers: the default A5 line, front only (the flyer verify step builds the real one, `flyer.ts`).
   if (kind === "flyer") return flyerQuoteLine({ surfaces: [] }, flyerDefaultOptions());
-  if (isStudioUvProduct(product)) return simpleQuoteLine("uvItem", variant, q);
+  if (kind === "thermos" || isStudioUvProduct(product)) return simpleQuoteLine("uvItem", variant, q);
   // Apparel builds its DTF line from the picked colour, sizes and zones (`apparelQuoteLine`); never priced from here.
   if (kind === "apparel") return { kind: "dtf", garmentId: variant.id, sizes: [{ size: "—", quantity: q }], zones: [] };
   return { kind, productId: variant.id, quantity: q };
@@ -83,14 +83,15 @@ export interface StudioItemLike {
  * (UV pens are in `/api/pen-products`) or a stand-in (UV mugs are not in
  * `/api/mug-products`), always with the print size the UV line is priced at —
  * a listed pen card without print parameters is served as 4×1.5, which the
- * checkout would refuse. Mugs: the option colour paints the body, or only the
+ * checkout would refuse. Thermoses: always a stand-in in the option colour
+ * (`metallic` for the gold paint). Mugs: the option colour paints the body, or only the
  * inside when `studioColorInside` (RADEK / AKEBIA: white outside). Other
  * products: the listed item unchanged.
  */
 export function studioUvItem(
   kind: ShopEditorKind,
   product: Pick<ShopProduct, "simpleKind" | "printAreaCm" | "studioColorInside" | "name" | "slug">,
-  variant: Pick<ShopVariant, "id" | "hex" | "uvPrintCm" | "uvZone" | "studioPrintCm"> | undefined,
+  variant: Pick<ShopVariant, "id" | "hex" | "metallic" | "uvPrintCm" | "uvZone" | "studioPrintCm"> | undefined,
   listed: StudioItemLike | null,
 ): StudioItemLike | null {
   const print = studioUvPrintCm(product, variant);
@@ -103,6 +104,7 @@ export function studioUvItem(
     printDpi: dpi,
     name: product.name,
     slug: product.slug,
+    ...(kind === "thermos" ? { bodyColorHex: variant.hex, metallic: variant.metallic === true } : {}),
     ...(kind === "mug"
       ? product.studioColorInside
         ? { bodyColorHex: "#ffffff", handleColorHex: "#ffffff", rimColorHex: "#ffffff", innerColorHex: variant.hex }
