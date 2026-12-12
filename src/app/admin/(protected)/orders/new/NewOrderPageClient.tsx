@@ -133,11 +133,13 @@ import {
 } from "./designerLines";
 import {
   buildStockMenuEntries,
+  bulkPickTargetIds,
   rowMenuState,
   stockCategoryName,
   stockEntryLineId,
   stockMenuCategories,
   UV_DTF_STICKERS_SERVICE,
+  type BulkMenuPick,
   type RowMenuState,
   type StockMenuEntry,
   type StockMethod,
@@ -2813,8 +2815,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const [assignBySlot, setAssignBySlot] = useState<Record<string, SlotAssign>>({});
   const [selectedSlots, setSelectedSlots] = useState<Set<string>>(new Set());
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
-  /** Row whose stock item picker (photos, every category and print method) is open, and the tab it opens on. */
-  const [stockPicker, setStockPicker] = useState<{ slotId: string; category: string | null } | null>(null);
+  /**
+   * Row whose stock item picker (photos, every category and print method) is
+   * open, and the tab it opens on. `slotId: null`: opened from «Тип для
+   * выбранных» — the item goes to every selected row.
+   */
+  const [stockPicker, setStockPicker] = useState<{ slotId: string | null; category: string | null } | null>(null);
   /** «Убрать набор» waiting for the in-app confirm: the row clicked, all rows of its set, the set name. */
   const [giftSetRemove, setGiftSetRemove] = useState<{ ids: string[]; name: string } | null>(null);
   /**
@@ -2835,6 +2841,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       selectedSlots.size < slots.length;
   }, [slots.length, selectedSlots.size]);
   const [bulkProduct, setBulkProduct] = useState<ProductType>("paper_print");
+  /** «Тип для выбранных» set to a stock item / client service (null: `bulkProduct`); «Применить» applies it. */
+  const [bulkPick, setBulkPick] = useState<BulkMenuPick | null>(null);
   const [fileDragActive, setFileDragActive] = useState(false);
 
   useEffect(() => {
@@ -5215,7 +5223,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   /** Drops these rows (a single row, or every row of a set). */
   function removeSlotIds(ids: string[]): void {
-    if (stockPicker && ids.includes(stockPicker.slotId)) {
+    if (stockPicker?.slotId != null && ids.includes(stockPicker.slotId)) {
       setStockPicker(null);
     }
     setSlots((prev) => prev.filter((x) => !ids.includes(x.id)));
@@ -6370,6 +6378,49 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     });
   }
 
+  /** Selected rows a bulk stock item / client service goes to (set rows keep their type). */
+  function bulkTargetIds(): string[] {
+    return bulkPickTargetIds(
+      slots.map((x) => x.id),
+      selectedSlots,
+      assignBySlot,
+    );
+  }
+
+  /**
+   * Stock item / client service picked in «Тип для выбранных»: it becomes what
+   * «Применить» applies and goes to the selected rows right away. Each row is
+   * updated through functional state updates, so many rows in one go are safe.
+   */
+  function applyBulkPick(pick: BulkMenuPick): void {
+    setBulkPick(pick);
+    for (const id of bulkTargetIds()) {
+      if (pick.kind === "stock") pickSlotStockItem(id, pick.entryId);
+      else pickSlotClientService(id, pick.service);
+    }
+  }
+
+  /** «Применить»: the stock item / client service last picked in the bulk menu, else the product type. */
+  function applyBulkSelection(): void {
+    if (bulkPick) applyBulkPick(bulkPick);
+    else applyBulkProduct();
+  }
+
+  /** «Тип для выбранных» in menu terms (selected tile + what the trigger shows). */
+  function bulkMenuState(): RowMenuState {
+    if (bulkPick?.kind === "stock") {
+      const entry = stockEntries.find((e) => e.id === bulkPick.entryId);
+      if (entry) return { kind: "stock", entry, method: entry.methods[0]! };
+    }
+    if (bulkPick?.kind === "client") {
+      const method = clientServiceTiles.find((c) => (c.id ?? c.type) === bulkPick.service)?.type;
+      if (method === "uv_print" || method === "sublimation_print" || method === "dtf_apparel") {
+        return { kind: "client", method, service: bulkPick.service === method ? undefined : bulkPick.service };
+      }
+    }
+    return { kind: "other" };
+  }
+
   function applyBulkProduct(): void {
     if (selectedSlots.size === 0) return;
     setAssignBySlot((prev) => {
@@ -6898,18 +6949,39 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     <span className="shrink-0 whitespace-nowrap text-xs leading-none text-gray-500">
                       {t.admin.newOrderPage.bulkSetProduct}
                     </span>
-                    <ProductTypeMenu
-                      className="min-w-[10rem] max-w-md flex-1 sm:min-w-[11rem]"
-                      value={bulkProduct}
-                      options={ADMIN_LINE_PRODUCT_TYPES}
-                      onChange={(v) => setBulkProduct(v)}
-                      buttonClassName="text-sm"
-                    />
+                    {(() => {
+                      const bulkState: RowMenuState = bulkMenuState();
+                      return (
+                        <ProductTypeMenu
+                          className="min-w-[10rem] max-w-md flex-1 sm:min-w-[11rem]"
+                          value={bulkProduct}
+                          options={ADMIN_LINE_PRODUCT_TYPES}
+                          onChange={(v) => {
+                            setBulkProduct(v);
+                            setBulkPick(null);
+                          }}
+                          buttonClassName="text-sm"
+                          stockCategories={stockMenuTiles}
+                          stockGroupLabel={t.productPicker.stockGroup}
+                          selectedStockCategory={bulkState.kind === "stock" ? bulkState.entry.categoryCode : null}
+                          onPickStockCategory={(code) => setStockPicker({ slotId: null, category: code })}
+                          clientServices={clientServiceTiles}
+                          clientGroupLabel={t.productPicker.clientGroup}
+                          selectedClientService={
+                            bulkState.kind === "client" ? (bulkState.service ?? bulkState.method) : null
+                          }
+                          onPickClientService={(service) => applyBulkPick({ kind: "client", service })}
+                          current={slotMenuCurrent(bulkState)}
+                        />
+                      );
+                    })()}
                     <Button
                       type="button"
                       size="sm"
                       className="shrink-0"
-                      onClick={applyBulkProduct}
+                      disabled={selectedSlots.size === 0}
+                      title={selectedSlots.size === 0 ? t.admin.newOrderPage.bulkSelectRowsHint : undefined}
+                      onClick={applyBulkSelection}
                     >
                       {t.admin.newOrderPage.bulkApply}
                     </Button>
@@ -8835,6 +8907,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         items={stockEntries}
         initialCategory={stockPicker?.category ?? null}
         value={(() => {
+          if (stockPicker?.slotId === null) return bulkPick?.kind === "stock" ? bulkPick.entryId : null;
           const row = stockPicker ? assignBySlot[stockPicker.slotId] : undefined;
           const st: RowMenuState | null = row ? slotMenuState(row) : null;
           return st?.kind === "stock" ? st.entry.id : null;
@@ -8842,6 +8915,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         onPick={(id) => {
           if (!stockPicker) return;
           const slotId = stockPicker.slotId;
+          if (slotId === null) {
+            applyBulkPick({ kind: "stock", entryId: id });
+            return;
+          }
           guardSetRowChange(slotId, { productType: stockEntryDesigner(id), stockItem: true }, () => pickSlotStockItem(slotId, id));
         }}
         customerType={customer.customerType}
