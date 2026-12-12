@@ -8,6 +8,7 @@ import {
   cartReducer,
   cartRefuses,
   leanCart,
+  lineQuantity,
   parseCart,
   serializeCart,
   type CartAction,
@@ -112,14 +113,36 @@ export function dispatchCart(action: CartAction): boolean {
     showCartNotice("storage");
     return false;
   }
-  if (action.type === "add") trackShopEvent("add_to_cart", {
+  if (action.type === "add") {
+    trackShopEvent("add_to_cart", {
       product: action.line.slug,
+      quantity: safeLineQuantity(action.line),
       ...(typeof action.line.lastTotal === "number" ? { value: action.line.lastTotal } : {}),
     });
+  }
   // Removing / editing quantities on a full storage: the change holds for this page view.
   lines = saved.lines;
   emit();
   return true;
+}
+
+function safeLineQuantity(l: CartLine): number {
+  try {
+    return lineQuantity(l.quote);
+  } catch {
+    return 1;
+  }
+}
+
+/**
+ * The cart as GA4 / Pixel see it on the cart and checkout pages: lines
+ * (slug, pieces, line total) and the total when every line's total is known.
+ */
+export function cartAnalyticsData(): { value?: number; items: { product: string; quantity: number; total: number | null }[] } {
+  const ls: CartLine[] = typeof window === "undefined" ? [] : snapshot();
+  const items = ls.map((l) => ({ product: l.slug, quantity: safeLineQuantity(l), total: typeof l.lastTotal === "number" ? l.lastTotal : null }));
+  const known = items.every((i) => i.total != null);
+  return { items, ...(items.length && known ? { value: items.reduce((s, i) => s + (i.total ?? 0), 0) } : {}) };
 }
 
 /**

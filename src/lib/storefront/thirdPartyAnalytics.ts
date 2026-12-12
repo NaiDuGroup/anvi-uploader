@@ -13,7 +13,9 @@ import {
   cleanOrderNumber,
   consentState,
   mapShopEvent,
+  pixelAllowedUrl,
   pixelBlockedPath,
+  pixelSafeReferrer,
   purchaseCalls,
   safePageLocation,
   serializeConsent,
@@ -29,14 +31,24 @@ import {
 export const THIRD_PARTY = thirdPartyConfig({
   NEXT_PUBLIC_GA4_ID: process.env.NEXT_PUBLIC_GA4_ID,
   NEXT_PUBLIC_META_PIXEL_ID: process.env.NEXT_PUBLIC_META_PIXEL_ID,
+  NEXT_PUBLIC_META_MDL_PER_EUR: process.env.NEXT_PUBLIC_META_MDL_PER_EUR,
 });
+const PIXEL_OPTS = { metaMdlPerEur: THIRD_PARTY.metaMdlPerEur };
 export const THIRD_PARTY_ON: boolean = thirdPartyEnabled(THIRD_PARTY);
 
 type Fn = (...args: unknown[]) => void;
 interface TpWindow {
   dataLayer?: unknown[];
   gtag?: Fn;
-  fbq?: Fn & { queue?: unknown[]; callMethod?: Fn; push?: Fn; loaded?: boolean; version?: string };
+  fbq?: Fn & {
+    queue?: unknown[];
+    callMethod?: Fn;
+    push?: Fn;
+    loaded?: boolean;
+    version?: string;
+    disablePushState?: boolean;
+    allowDuplicatePageViews?: boolean;
+  };
   _fbq?: unknown;
 }
 
@@ -177,6 +189,12 @@ export function initThirdParty(): boolean {
       n.loaded = true;
       n.version = "2.0";
       n.queue = [];
+      // fbevents.js fires its own PageView on history changes (client navigation) with the raw
+      // address — that would bypass `pixelAllowedHere`. Off: page views are sent by hand below.
+      n.disablePushState = true;
+      // Without its history tracking fbevents takes every later PageView of this document for a
+      // duplicate and drops it; `ShopAnalytics` already sends exactly one per navigation.
+      n.allowDuplicatePageViews = true;
       win.fbq = n;
       win._fbq = n;
       // No automatic events (button clicks, page metadata): only what is mapped here.
@@ -202,6 +220,22 @@ function safeReferrer(): string {
   }
 }
 
+/**
+ * The Pixel may fire on the current page: path, raw address (`dl`) and
+ * `document.referrer` (`rl`, also on client navigation) hold nothing secret.
+ */
+function pixelAllowedHere(pathname: string): boolean {
+  try {
+    return (
+      !pixelBlockedPath(pathname) &&
+      pixelAllowedUrl(window.location.href) &&
+      pixelSafeReferrer(document.referrer, window.location.origin)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function send(calls: ThirdPartyCalls, opts: { path?: string; onSent?: () => void } = {}): void {
   const win = w();
   if (!win || !initThirdParty()) return;
@@ -220,7 +254,7 @@ function send(calls: ThirdPartyCalls, opts: { path?: string; onSent?: () => void
         });
       }
     }
-    if (THIRD_PARTY.metaPixelId && win.fbq && !pixelBlockedPath(pathname)) {
+    if (THIRD_PARTY.metaPixelId && win.fbq && calls.pixel.length && pixelAllowedHere(pathname)) {
       for (const c of calls.pixel) {
         if (c.eventID) win.fbq("track", c.name, c.params, { eventID: c.eventID });
         else win.fbq("track", c.name, c.params);
@@ -235,7 +269,7 @@ function send(calls: ThirdPartyCalls, opts: { path?: string; onSent?: () => void
 export function forwardShopEvent(type: ShopEventType, data: ShopEventData = {}): void {
   if (!THIRD_PARTY_ON || typeof window === "undefined") return;
   const path = data.path ?? window.location.pathname;
-  send(mapShopEvent(type, { ...data, path }), { path });
+  send(mapShopEvent(type, { ...data, path }, PIXEL_OPTS), { path });
 }
 
 /** Re-send the current page view (consent just given on this page). */
@@ -260,7 +294,7 @@ export function trackPurchase(orderNumber: unknown, valueMdl: number | null | un
       resolve();
     };
     const timer = window.setTimeout(finish, maxWaitMs);
-    send(purchaseCalls(n, valueMdl), {
+    send(purchaseCalls(n, valueMdl, PIXEL_OPTS), {
       onSent: () => {
         window.clearTimeout(timer);
         // A moment more for the Pixel image request.

@@ -16,6 +16,7 @@ import {
   type ShopEventType,
   SHOP_EVENTS_MAX_BATCH,
 } from "@/lib/shop/analytics/events";
+import type { ShopEventData } from "@/lib/shop/analytics/thirdParty";
 import { forwardShopEvent } from "./thirdPartyAnalytics";
 
 const ENDPOINT = "/api/shop/e";
@@ -164,7 +165,7 @@ function listen(): void {
 /** Record one funnel event (batched). */
 export function trackShopEvent(
   type: ShopEventType,
-  data: { category?: string; product?: string; path?: string; value?: number } = {},
+  data: ShopEventData = {},
 ): void {
   if (typeof window === "undefined") return;
   // GA4 / Meta Pixel mirror (only after cookie consent; DNT / GPC = declined).

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { shopPageOf } from "@/lib/shop/analytics/events";
 import { trackShopEvent } from "@/lib/storefront/analytics";
+import { cartAnalyticsData } from "@/lib/storefront/cartStore";
 
 /**
  * Storefront page views for the first-party funnel (`src/lib/storefront/analytics.ts`):
@@ -20,7 +21,8 @@ export function ShopAnalytics() {
     last.current = path;
     const page = shopPageOf(path);
     trackShopEvent("page_view", { path, category: page.category, product: page.product });
-    if (page.step) trackShopEvent(page.step, { path });
+    // Cart total + lines for GA4 / Pixel (the first-party funnel ignores them).
+    if (page.step) trackShopEvent(page.step, { path, ...cartAnalyticsData() });
   }, [pathname]);
   return null;
 }
