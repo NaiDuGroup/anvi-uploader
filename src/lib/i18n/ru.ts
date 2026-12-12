@@ -3555,6 +3555,7 @@ export const ru: TranslationDictionary = {
     noPriceChipTitle: "Заказ дилера без цены: пока цена не назначена, его нельзя взять в печать, выдать или отметить оплаченным",
     noPriceFilter: "Без цены",
     guardHint: "Сначала назначьте цену заказа",
+    willSkipNoPrice: (n) => `Без цены: ${n} — будут пропущены`,
     skippedNoPrice: (n) => `Без цены пропущено: ${n} (сначала назначьте цену)`,
     waitingPrice: (n) => `Ждут цены: ${n}`,
     lineInOrderTotal: "в сумме заказа",

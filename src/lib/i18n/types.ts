@@ -3654,6 +3654,7 @@ export interface TranslationDictionary {
     noPriceChipTitle: string;
     noPriceFilter: string;
     guardHint: string;
+    willSkipNoPrice: (n: number) => string;
     skippedNoPrice: (n: number) => string;
     waitingPrice: (n: number) => string;
     lineInOrderTotal: string;

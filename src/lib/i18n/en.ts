@@ -3338,6 +3338,7 @@ export const en: TranslationDictionary = {
     noPriceChipTitle: "Dealer order without a price: until it is priced it cannot go to print, be handed over or marked paid",
     noPriceFilter: "No price",
     guardHint: "Set the order price first",
+    willSkipNoPrice: (n) => `Without a price: ${n} — will be skipped`,
     skippedNoPrice: (n) => `Skipped without a price: ${n} (set the price first)`,
     waitingPrice: (n) => `Waiting for a price: ${n}`,
     lineInOrderTotal: "in the order total",

@@ -401,7 +401,11 @@ import {
   parseCustomItemLineData,
 } from "@/lib/customItem";
 import { editPriceFill } from "./editPriceFill";
-import { paperPrintDealerLineTotalMdl, pickPaperPrintDealerPaper } from "@/lib/paperPrint/paperPrintDealerPrice";
+import {
+  paperPrintDealerLineTotalMdl,
+  paperPrintDealerPooledLineTotalsMdl,
+  pickPaperPrintDealerPaper,
+} from "@/lib/paperPrint/paperPrintDealerPrice";
 import {
   AdminBusinessCardRowFields,
   type BusinessCardArtworkVerdict,
@@ -4023,9 +4027,35 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     [bootstrap.sheetPapers],
   );
   const dealerTier: boolean = dealerMode || customer.customerType === "dealer";
+  /** Dealer tier: each paper row's price-list total, pooled across the order (same format shares sheets). */
+  const paperPrintDealerTotals = useMemo((): Map<string, number | null> => {
+    const out = new Map<string, number | null>();
+    if (!dealerTier) return out;
+    const lines = slots.map((sl) => {
+      const a = assignBySlot[sl.id];
+      if (!a || a.giftSet || a.productType !== "paper_print" || !a.paperPrint) return null;
+      if (parsedLinePriceMdl(a.linePriceStr) !== null) return null;
+      const copies = parseAdminCopiesInput(a.copiesStr);
+      if (copies === null) return null;
+      return [
+        {
+          copies,
+          color: a.paperPrint.color,
+          paperType: resolvedPaperStorageValue(a.paperPrint),
+          pageCount: a.paperPrint.pageCount ?? null,
+        },
+      ];
+    });
+    const totals = paperPrintDealerPooledLineTotalsMdl(lines, paperPrintDealerPaper);
+    slots.forEach((sl, i) => {
+      if (lines[i]) out.set(sl.id, totals[i] ?? null);
+    });
+    return out;
+  }, [dealerTier, slots, assignBySlot, paperPrintDealerPaper]);
   const paperPrintDealerSlotTotal = useCallback(
-    (a: SlotAssign): number | null => {
+    (a: SlotAssign, slotId?: string): number | null => {
       if (!dealerTier || a.productType !== "paper_print" || !a.paperPrint) return null;
+      if (slotId && paperPrintDealerTotals.has(slotId)) return paperPrintDealerTotals.get(slotId) ?? null;
       const copies = parseAdminCopiesInput(a.copiesStr);
       if (copies === null) return null;
       return paperPrintDealerLineTotalMdl(
@@ -4040,7 +4070,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         paperPrintDealerPaper,
       );
     },
-    [dealerTier, paperPrintDealerPaper],
+    [dealerTier, paperPrintDealerPaper, paperPrintDealerTotals],
   );
 
   // ── Cross-line packing preview ─────────────────────────────────────────
@@ -4464,7 +4494,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const a = assignBySlot[slotId];
       if (!a) return 0;
       if (a.productType === "paper_print" && !a.giftSet && parsedLinePriceMdl(a.linePriceStr) === null) {
-        const paperTotal = paperPrintDealerSlotTotal(a);
+        const paperTotal = paperPrintDealerSlotTotal(a, slotId);
         if (paperTotal != null) return paperTotal;
       }
       const setTotal: number | undefined = giftSetTotals.get(slotId);
@@ -4538,7 +4568,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const a = assignBySlot[slotId];
       if (!a || a.giftSet || parsedLinePriceMdl(a.linePriceStr) !== null) return false;
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) return true;
-      if (a.productType === "paper_print") return paperPrintDealerSlotTotal(a) == null;
+      if (a.productType === "paper_print") return paperPrintDealerSlotTotal(a, slotId) == null;
       if (isSheetProductType(a.productType)) {
         const pricing = bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdlEffective);
         return pricing != null && !(pricing.pricePerSheetMdl > 0);
@@ -4693,7 +4723,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const productTypeChanged =
         patch.productType !== undefined &&
         prevRow?.productType !== patch.productType;
-      const linePriceStr = productTypeChanged ? "" : merged.linePriceStr;
+      // Dealer edit: the studio's price shown on a row applies to what the studio
+      // priced — a spec change drops it (per piece: a new quantity is fine; a line
+      // total: any change), as the server does (`storedLinePriceStillApplies`).
+      const dealerSpecChanged =
+        dealerMode &&
+        Boolean(prevRow?.linePriceStr) &&
+        Object.keys(patch).some((k) => {
+          if (k === "linePriceStr") return false;
+          if (k === "copiesStr") return !isManualUnitPriceType(merged.productType);
+          if (k === "customItem") {
+            return (patch.customItem?.name.trim().toLocaleLowerCase() ?? "") !== (prevRow?.customItem?.name.trim().toLocaleLowerCase() ?? "");
+          }
+          return (patch as Record<string, unknown>)[k] !== (prevRow as unknown as Record<string, unknown>)[k];
+        });
+      const linePriceStr = productTypeChanged || dealerSpecChanged ? "" : merged.linePriceStr;
       const mergedWithPrice: SlotAssign = { ...merged, linePriceStr };
       const pt = mergedWithPrice.productType;
       let paperPrint = mergedWithPrice.paperPrint;
@@ -7241,7 +7285,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         }
                         if (a.productType === "paper_print") {
                           // Dealer tier: the paper price list (per piece, as the field means it).
-                          const paperTotal = paperPrintDealerSlotTotal(a);
+                          const paperTotal = paperPrintDealerSlotTotal(a, s.id);
                           const paperCopies = parseAdminCopiesInput(a.copiesStr);
                           if (paperTotal != null && paperCopies) pricePlaceholder = String(round2(paperTotal / paperCopies));
                         }

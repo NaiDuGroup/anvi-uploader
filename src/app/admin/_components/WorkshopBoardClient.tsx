@@ -1042,7 +1042,10 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
       try {
         await patchOrderLineStatus(line.orderId, [line.orderLineId], status);
       } catch (error) {
-        console.error("line status change failed:", error);
+        // A refusal (4xx: «Сначала назначьте цену заказа», «ждёт макет»…) is expected: toast only.
+        if (!(error instanceof LineStatusRequestError && error.status >= 400 && error.status < 500)) {
+          console.error("line status change failed:", error);
+        }
         // The server's reason («Сначала назначьте цену заказа», «ждёт макет»…) as the API error toasts word it.
         const msg =
           error instanceof LineStatusRequestError

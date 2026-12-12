@@ -1,3 +1,5 @@
+import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
+import { isManualUnitPriceType } from "@/lib/orderLines/manualLinePrice";
 import type { File as DbFile, Order, OrderLine } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
@@ -333,6 +335,32 @@ export function buildAdminOrderUpdateLineInputs(
   return lineInputs;
 }
 
+function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
+  return {
+    productType: r.input.productType,
+    files: r.input.files,
+    stockVariantId: resolvedLineStockVariantId(r),
+    customItemData: r.customItemExtras?.customItemData,
+    largeFormatLineData: r.largeFormatExtras?.largeFormatLineData,
+    dtfLineData: r.dtfExtras?.dtfLineData,
+    uvLineData: r.uvExtras?.uvLineData,
+    sublimationLineData: r.sublimationExtras?.sublimationLineData,
+  };
+}
+
+function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): LineSpecSource {
+  return {
+    productType: l.productType,
+    files: l.files,
+    stockVariantId: l.stockVariantId,
+    customItemData: l.customItemData,
+    largeFormatLineData: l.largeFormatLineData,
+    dtfLineData: l.dtfLineData,
+    uvLineData: l.uvLineData,
+    sublimationLineData: l.sublimationLineData,
+  };
+}
+
 /** Build resolver input from PATCH payload + DB row fallback for layouts. */
 export async function resolveLinesForAdminOrderUpdate(
   order: OrderWithLinesAndFiles,
@@ -388,6 +416,14 @@ export function applyStoredLinePricesToResolved(
   order: Pick<OrderWithLinesAndFiles, "orderLines">,
   lines: readonly { orderLineId?: string; manualLineTotalMdl?: number | null; manualUnitPriceMdl?: number | null }[],
   resolved: ResolvedAdminOrderLine[],
+  /**
+   * Dealer edit: a studio price stays only while the line is what the studio
+   * priced (`storedLinePriceStillApplies`): per piece — same spec (a new
+   * quantity multiplies it); line total — same spec and quantity. Otherwise it
+   * is dropped and the line waits for the studio again. Staff edits keep / set
+   * prices as sent.
+   */
+  opts?: { dealerEdit?: boolean },
 ): void {
   const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
   lines.forEach((pl, i) => {
@@ -412,6 +448,13 @@ export function applyStoredLinePricesToResolved(
     const r = resolved[i];
     if (!r || r.giftSetExtras || isSheetProductType(r.input.productType)) return;
     const dbLine = pl.orderLineId ? lineById.get(pl.orderLineId) : undefined;
+    if (opts?.dealerEdit && dbLine) {
+      const kind = isManualUnitPriceType(r.input.productType) ? "unit" : "lineTotal";
+      if (!storedLinePriceStillApplies(resolvedLineSpecSource(r), dbLineSpecSource(dbLine), kind)) {
+        applyManualLinePriceToResolved(r, { manualLineTotalMdl: null, manualUnitPriceMdl: null }, dbLine);
+        return;
+      }
+    }
     applyManualLinePriceToResolved(r, pl, dbLine ?? null);
   });
 }

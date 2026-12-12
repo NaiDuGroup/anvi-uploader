@@ -65,6 +65,8 @@ interface ClientOrdersResponse {
     unpaidCount: number;
     unpaidTotalMdl: number;
     paidTotalMdl: number;
+    /** Unpaid dealer orders without a price (skipped by «всё оплачено»). */
+    noPriceCount?: number;
   };
 }
 
@@ -120,6 +122,8 @@ export default function ClientCardPageClient({
           return t.sublimation.productType;
         case "custom_item":
           return t.pricePending.customTypeLabel;
+        case "mixed":
+          return t.cabinet.orderProductMixed;
         default:
           return t.cabinet.orderProductPaper;
       }
@@ -461,10 +465,15 @@ export default function ClientCardPageClient({
             </h2>
             <p className="mt-2 text-sm text-gray-600">
               {t.admin.clientCardMarkAllPaidConfirmBody(
-                summary.unpaidCount,
+                summary.unpaidCount - (summary.noPriceCount ?? 0),
                 formatAmountMdl(summary.unpaidTotalMdl, t.admin.currency),
               )}
             </p>
+            {(summary.noPriceCount ?? 0) > 0 ? (
+              <p data-testid="client-card-no-price-skip" className="mt-2 text-sm text-amber-700">
+                {t.pricePending.willSkipNoPrice(summary.noPriceCount ?? 0)}
+              </p>
+            ) : null}
             <div className="mt-6 flex gap-2">
               <Button
                 variant="outline"

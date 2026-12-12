@@ -22,6 +22,7 @@ import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLine
 import { findSheetPapersPricing } from "@/lib/businessCard/sheetPaperStock";
 import {
   paperPrintDealerLineTotalMdl,
+  paperPrintDealerPooledLineTotalsMdl,
   pickPaperPrintDealerPaper,
   type PaperPrintPricePaper,
 } from "@/lib/paperPrint/paperPrintDealerPrice";
@@ -129,6 +130,19 @@ export async function dealerLineTotalsMdl(
     return paperPrintPaper;
   };
 
+  // «Печать на бумаге» from the price list, pooled across the order's lines (same format shares sheets).
+  const paperLines = resolved.map((r) =>
+    r.input.productType === "paper_print" && !r.giftSetExtras && manualLineTotal(r, lineCopies(r)) === undefined
+      ? r.input.files
+      : null,
+  );
+  const anyCoverable = paperLines.some(
+    (files) => files != null && paperPrintDealerLineTotalMdl(files, { dealerPricePerSheet: 1 }) != null,
+  );
+  const paperTotals = anyCoverable
+    ? paperPrintDealerPooledLineTotalsMdl(paperLines, await plainPaper())
+    : paperLines.map(() => null);
+
   const out: (number | null)[] = [];
   for (let i = 0; i < resolved.length; i++) {
     const r = resolved[i]!;
@@ -148,9 +162,7 @@ export async function dealerLineTotalsMdl(
       out.push(null);
     } else if (pt === "paper_print") {
       // From the paper price list (colour A4 / A5 / A6); anything else: the studio prices it.
-      // The paper is read only for a line the price list can cover at all.
-      const coverable = paperPrintDealerLineTotalMdl(r.input.files, { dealerPricePerSheet: 1 }) != null;
-      out.push(coverable ? sellOrNull(paperPrintDealerLineTotalMdl(r.input.files, await plainPaper())) : null);
+      out.push(sellOrNull(paperTotals[i]));
     } else if (pt === "large_format_print") {
       // Grouped lines carry the group share; a line resolved on its own (one
       // roll, size preset) has its total in the line snapshot.

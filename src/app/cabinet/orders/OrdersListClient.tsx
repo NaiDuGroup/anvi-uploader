@@ -538,14 +538,17 @@ function AmountDueSummary({
           </p>
           <p className="truncate text-xs text-gray-500 sm:text-sm">
             {hasDue
-              ? [
-                  unpaidCount > 0 ? t.cabinet.amountDueUnpaidCount(unpaidCount) : null,
-                  waitingPriceCount > 0 ? t.pricePending.waitingPrice(waitingPriceCount) : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
+              ? unpaidCount > 0
+                ? t.cabinet.amountDueUnpaidCount(unpaidCount)
+                : null
               : t.cabinet.amountDuePaidAll}
           </p>
+          {waitingPriceCount > 0 ? (
+            // Own line, wrapping: never cut off next to the unpaid count.
+            <p data-testid="cabinet-waiting-price-count" className="text-xs leading-snug text-amber-700 [overflow-wrap:anywhere] sm:text-sm">
+              {t.pricePending.waitingPrice(waitingPriceCount)}
+            </p>
+          ) : null}
         </div>
       </div>
 

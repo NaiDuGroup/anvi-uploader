@@ -93,3 +93,52 @@ export function paperPrintDealerLineTotalMdl(
   }
   return total > 0 ? Math.round(total * 100) / 100 : null;
 }
+
+/**
+ * Dealer totals of the `paper_print` lines of ONE order, pooled: lines of the
+ * same format share sheets (the server stores one file per line, so two A6
+ * files ×1 are two lines — together one printed side). Each pool is billed
+ * `ceil(pieces / per sheet)` sides; its total is split across its lines in
+ * proportion to their pieces (bani, the remainder on the last line), so the
+ * line totals add up to the pooled total. A line the price list does not
+ * cover is null; a line with several formats is priced on its own.
+ * `lines[i]` = the files of line i, or null for a line that is not pooled
+ * (not paper, a staff price, a set line).
+ */
+export function paperPrintDealerPooledLineTotalsMdl(
+  lines: readonly (readonly PaperPrintPriceFile[] | null)[],
+  paper: Pick<PaperPrintPricePaper, "dealerPricePerSheet"> | null,
+): (number | null)[] {
+  const out: (number | null)[] = lines.map(() => null);
+  const pools = new Map<string, { index: number; pieces: number }[]>();
+  lines.forEach((files, i) => {
+    if (!files) return;
+    const single = paperPrintDealerLineTotalMdl(files, paper);
+    if (single == null) return;
+    const formats = new Set(files.map((f) => f.paperType ?? ""));
+    if (formats.size !== 1) {
+      out[i] = single;
+      return;
+    }
+    const format = [...formats][0]!;
+    const pieces = files.reduce(
+      (sum, f) => sum + Math.max(0, Math.floor(f.copies)) * (f.pageCount != null && f.pageCount > 0 ? Math.floor(f.pageCount) : 1),
+      0,
+    );
+    const pool = pools.get(format) ?? [];
+    pool.push({ index: i, pieces });
+    pools.set(format, pool);
+  });
+  for (const [format, pool] of pools) {
+    const totalPieces = pool.reduce((s, p) => s + p.pieces, 0);
+    const total = Math.ceil(totalPieces / PAPER_PRINT_PIECES_PER_SHEET[format]!) * paper!.dealerPricePerSheet;
+    let given = 0;
+    pool.forEach((p, k) => {
+      const share =
+        k === pool.length - 1 ? Math.round((total - given) * 100) / 100 : Math.round(((total * p.pieces) / totalPieces) * 100) / 100;
+      given += share;
+      out[p.index] = share > 0 ? share : null;
+    });
+  }
+  return out;
+}

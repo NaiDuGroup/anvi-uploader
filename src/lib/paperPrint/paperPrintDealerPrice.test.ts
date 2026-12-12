@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paperPrintDealerLineTotalMdl, pickPaperPrintDealerPaper } from "./paperPrintDealerPrice";
+import { paperPrintDealerLineTotalMdl, paperPrintDealerPooledLineTotalsMdl, pickPaperPrintDealerPaper } from "./paperPrintDealerPrice";
 
 const paper = { dealerPricePerSheet: 7 };
 const f = (copies: number, paperType: string, color = "color", pageCount?: number) => ({ copies, paperType, color, pageCount });
@@ -33,5 +33,24 @@ describe("pickPaperPrintDealerPaper", () => {
   it("the lightest active regular paper with a dealer price", () => {
     expect(pickPaperPrintDealerPaper([p("A4+ 300gr", null, 8), p("A4+ 105gr", null, 7), p("A4+ 90gr", 90, 0)])?.name).toBe("A4+ 105gr");
     expect(pickPaperPrintDealerPaper([p("Tintoretto 300g", 300, 36, 32, 45), p("A3+ самоклейка", null, 24, 32, 45)])).toBeNull();
+  });
+});
+
+describe("paperPrintDealerPooledLineTotalsMdl (order level: one file per line)", () => {
+  it("two A6 lines ×1 share one printed side: 7 split 3.5 + 3.5, not 7 + 7", () => {
+    expect(paperPrintDealerPooledLineTotalsMdl([[f(1, "A6")], [f(1, "A6")]], paper)).toEqual([3.5, 3.5]);
+  });
+
+  it("splits by pieces, bani, the remainder on the last line; totals add up", () => {
+    // A6: 1 + 2 = 3 pieces → 1 side = 7 → 2.33 + 4.67.
+    const t = paperPrintDealerPooledLineTotalsMdl([[f(1, "A6")], [f(2, "A6")]], paper);
+    expect(t).toEqual([2.33, 4.67]);
+    expect((t[0] ?? 0) + (t[1] ?? 0)).toBeCloseTo(7, 5);
+  });
+
+  it("formats pool apart; uncovered and non-pooled lines stay null", () => {
+    expect(
+      paperPrintDealerPooledLineTotalsMdl([[f(1, "A6")], [f(1, "A5")], [f(1, "A6", "bw")], null, [f(1, "A6")]], paper),
+    ).toEqual([3.5, 7, null, null, 3.5]);
   });
 });

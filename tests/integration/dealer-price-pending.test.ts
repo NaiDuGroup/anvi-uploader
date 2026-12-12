@@ -181,4 +181,50 @@ describe.skipIf(!isLocalDb)("integration: dealer order without a price («Ждё
     const print = await patchOrder(req(`/api/orders/${body.id}`, "PATCH", { status: "WORKSHOP_PRINTING" }), ctx(body.id));
     expect(print.status).toBe(200);
   });
+
+  it("a dealer's spec change drops the studio price: the order waits for a price again", async () => {
+    cookieJar.customer = dealerToken;
+    const created = await createCabinetOrder(
+      req("/api/cabinet/orders", "POST", {
+        lines: [{ productType: "custom_item", quantity: 5, customItem: { name: "Подушка 40×40" }, files: [] }],
+      }),
+    );
+    const body = (await created.json()) as { id: string };
+    expect(created.status).toBe(201);
+    const line = await prisma.orderLine.findFirstOrThrow({ where: { orderId: body.id } });
+    cookieJar.customer = null;
+
+    cookieJar.admin = staffToken;
+    const edit = await patchAdminOrder(
+      req(`/api/admin/orders/${body.id}`, "PATCH", {
+        phone: `+3739${stamp}2`,
+        price: null,
+        lines: [
+          { orderLineId: line.id, productType: "custom_item", quantity: 5, customItem: { name: "Подушка 40×40" }, manualUnitPriceMdl: 80, files: [] },
+        ],
+      }),
+      ctx(body.id),
+    );
+    expect(edit.status).toBe(200);
+    expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: body.id } })).price)).toBe(400);
+    cookieJar.admin = null;
+
+    // Another item and quantity: the studio's 80 / pc does not apply any more.
+    cookieJar.customer = dealerToken;
+    const put = await putCabinetOrder(
+      req(`/api/cabinet/orders/${body.id}`, "PUT", {
+        lines: [{ orderLineId: line.id, productType: "custom_item", quantity: 10, customItem: { name: "Пуф большой" }, files: [] }],
+      }),
+      ctx(body.id),
+    );
+    expect(put.status, await put.clone().text()).toBe(200);
+    const after = await prisma.orderLine.findFirstOrThrow({ where: { orderId: body.id } });
+    expect(after.manualUnitPriceMdl).toBeNull();
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: body.id } })).price).toBeNull();
+    const detail = (await (await getCabinetOrder(req(`/api/cabinet/orders/${body.id}`, "GET"), ctx(body.id))).json()) as {
+      orderLines: { pricePending?: boolean; linePriceMdl?: number | null }[];
+    };
+    expect(detail.orderLines[0]).toMatchObject({ pricePending: true, linePriceMdl: null });
+    cookieJar.customer = null;
+  });
 });

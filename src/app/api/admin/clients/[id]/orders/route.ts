@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUnpricedDealerOrder } from "@/lib/orderPriceGuard";
 import { chargedUrgencyFeeMdl } from "@/lib/dealerUrgency";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
@@ -27,7 +28,7 @@ export async function GET(
   const { id } = await params;
   const client = await prisma.studioCustomer.findUnique({
     where: { id },
-    select: { id: true },
+    select: { id: true, isDealer: true },
   });
   if (!client) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -58,6 +59,8 @@ export async function GET(
   let unpaidTotalMdl = 0;
   let unpaidCount = 0;
   let paidTotalMdl = 0;
+  // «Ждёт цены»: a dealer's unpriced orders are skipped by «всё оплачено» (`mark-paid`).
+  let noPriceCount = 0;
   for (const o of orders) {
     const price = serializeOrderPrice(o.price);
     if (o.isPaid) {
@@ -65,6 +68,7 @@ export async function GET(
     } else if (countsTowardClientDebt(o)) {
       unpaidCount += 1;
       if (price !== null) unpaidTotalMdl += price;
+      if (isUnpricedDealerOrder({ price: o.price, isDealerClient: client.isDealer })) noPriceCount += 1;
     }
   }
 
@@ -89,6 +93,8 @@ export async function GET(
       unpaidCount,
       unpaidTotalMdl: round2(unpaidTotalMdl),
       paidTotalMdl: round2(paidTotalMdl),
+      /** Unpaid dealer orders without a price: «всё оплачено» skips them. */
+      noPriceCount,
     },
   });
 }

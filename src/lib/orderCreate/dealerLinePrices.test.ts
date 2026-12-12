@@ -150,6 +150,16 @@ describe("dealerLineTotalsMdl — paper print from the paper price list", () => 
     expect(totals).toEqual([21, 21, 14]);
   });
 
+  it("lines of one format pool across the order (one file per line on the server)", async () => {
+    sheetPapers.rows = [paper("A4+ 105gr", 105, 7)];
+    const totals = await dealerLineTotalsMdl(
+      [paperLine([{ copies: 1, color: "color", paperType: "A6" }]), paperLine([{ copies: 1, color: "color", paperType: "A6" }])],
+      new Map(),
+    );
+    expect(totals).toEqual([3.5, 3.5]);
+    expect(dealerOrderTotalMdl(totals)).toBe(7);
+  });
+
   it("black & white, A3 and larger, custom sizes stay unpriced (the studio prices them)", async () => {
     sheetPapers.rows = [paper("A4+ 105gr", 105, 7)];
     const totals = await dealerLineTotalsMdl(
