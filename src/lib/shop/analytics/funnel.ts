@@ -190,6 +190,12 @@ export interface ShopFunnelReport {
   to: string;
   events: number;
   steps: FunnelStepRow[];
+  /**
+   * Storefront orders placed in the period, from the orders table (not deleted,
+   * without test orders): pay-on-delivery orders never reach `payment_start` /
+   * `paid`. Orders, not sessions, so no rates are computed from it.
+   */
+  orders: number;
   products: ProductFunnelRow[];
   sources: SourceRow[];
   devices: DeviceRow[];

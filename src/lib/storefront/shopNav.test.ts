@@ -8,8 +8,8 @@ const grouped: ShopNavKey[] = SHOP_NAV_GROUPS.flatMap((g) => [...g.links]);
 
 describe("shop nav config", () => {
   it("has the three approved groups in order", () => {
-    expect(SHOP_NAV_GROUPS.map((g) => g.id)).toEqual(["photo-gifts", "print", "merch"]);
-    expect(SHOP_NAV_GROUPS.map((g) => g.title.ro)).toEqual(["Cadouri cu poza ta", "Tipar", "Merch pentru companii"]);
+    expect(SHOP_NAV_GROUPS.map((g) => g.id)).toEqual(["print", "photo-gifts", "merch"]);
+    expect(SHOP_NAV_GROUPS.map((g) => g.title.ro)).toEqual(["Tipar", "Cadouri cu poza ta", "Merch pentru companii"]);
   });
 
   it("puts every stock category in exactly one group or the seasonal entry", () => {
@@ -22,7 +22,7 @@ describe("shop nav config", () => {
   });
 
   it("lists the service pages under «Tipar»", () => {
-    expect(SHOP_NAV_GROUPS.find((g) => g.id === "print")!.links).toEqual(["tipografie", "print-mare-format", "printare"]);
+    expect(SHOP_NAV_GROUPS.find((g) => g.id === "print")!.links).toEqual(["tipografie", "printare", "print-mare-format"]);
   });
 
   it("has one seasonal entry: Crăciun, not inside a group", () => {
@@ -71,13 +71,13 @@ describe("buildShopNav", () => {
     expect(nav.bar[1]!.name).toBe("Футболки и кепки");
     expect(nav.seasonal).toMatchObject({ key: "craciun", name: "Новый год", count: 6, icon: "snowflake" });
     const print = nav.groups.find((g) => g.id === "print")!;
-    expect(print.links.map((l) => l.name)).toEqual(["Полиграфия", "Широкоформатная печать", "Фото и документы"]);
-    expect(print.links[2]!.image).toBe("/photo-print.svg");
+    expect(print.links.map((l) => l.name)).toEqual(["Полиграфия", "Фото и документы", "Широкоформатная печать"]);
+    expect(print.links[1]!.image).toBe("/photo-print.svg");
   });
 
   it("drops a group whose categories are all empty, and an empty seasonal entry", () => {
     const nav = buildShopNav("ro", { pixuri: { count: 0 }, genti: { count: 0 }, sticle: { count: 0 }, jocuri: { count: 0 }, craciun: { count: 0 } });
-    expect(nav.groups.map((g) => g.id)).toEqual(["photo-gifts", "print"]);
+    expect(nav.groups.map((g) => g.id)).toEqual(["print", "photo-gifts"]);
     expect(nav.seasonal).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { studioEditorPath } from "@/lib/storefront/design";
 import type { ShopProduct } from "@/lib/storefront/types";
 import { studioApparelT } from "@/lib/studio/i18n.apparel";
 import { BusinessCardChoice } from "./BusinessCardChoice";
+import { productIntro } from "./ProductCard";
 import { ProductView, type ProductViewExtras } from "./ProductView";
 import { useShopLang } from "./ShopLangProvider";
 
@@ -20,6 +21,7 @@ export function ApparelChoice({ product, editId, extras, badge }: { product: Sho
   return (
     <BusinessCardChoice
       kind="apparel"
+      intro={productIntro(product, lang)}
       text={{
         tabCreate: t("tabCreate"),
         tabCreateSub: t("tabCreateSub"),

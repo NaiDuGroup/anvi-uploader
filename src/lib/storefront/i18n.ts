@@ -99,16 +99,17 @@ const ro = {
 
   // Home
   heroBadge: "Producție proprie în Chișinău",
-  heroTitle: "Carnete, căni și tricouri cu designul tău",
+  heroTitle: "Tipar, cadouri și merch cu designul tău",
   heroText:
-    "Alege produsul, încarcă imaginea sau creează macheta în editor — prețul se vede imediat. Plată online, livrare în toată Moldova.",
+    "Cărți de vizită, flyere, fotografii și bannere. Căni, carnete, tricouri. Prețul se vede imediat, plată online, livrare în toată Moldova.",
   heroTextOnDelivery:
-    "Alege produsul, încarcă imaginea sau creează macheta în editor — prețul se vede imediat. Plata la primire, livrare în toată Moldova.",
-  heroCta: "Alege produsul",
+    "Cărți de vizită, flyere, fotografii și bannere. Căni, carnete, tricouri. Prețul se vede imediat, plata la primire, livrare în toată Moldova.",
+  heroCta: "Vezi categoriile",
   heroCompanyCta: "Comandă pentru companie",
   categories: "Categorii",
-  popular: "Cele mai comandate",
+  popular: "Alege un produs",
   allCatalog: "Tot catalogul",
+  allCatalogMore: "Restul produselor: {n}",
   howItWorks: "Cum funcționează",
   step1Title: "Alege produsul",
   step1Text: "Culoare, mărime și cantitate — prețul se recalculează imediat.",
@@ -693,16 +694,17 @@ const ru: Record<ShopStringKey, string> = {
   skipToContent: "К содержимому",
 
   heroBadge: "Своё производство в Кишинёве",
-  heroTitle: "Блокноты, кружки и футболки с вашим дизайном",
+  heroTitle: "Печать, подарки и мерч с вашим дизайном",
   heroText:
-    "Выберите товар, загрузите картинку или соберите макет в редакторе — цену видно сразу. Оплата онлайн, доставка по всей Молдове.",
+    "Визитки, листовки, фото и баннеры. Кружки, блокноты, футболки. Цену видно сразу, оплата онлайн, доставка по всей Молдове.",
   heroTextOnDelivery:
-    "Выберите товар, загрузите картинку или соберите макет в редакторе — цену видно сразу. Оплата при получении, доставка по всей Молдове.",
-  heroCta: "Выбрать товар",
+    "Визитки, листовки, фото и баннеры. Кружки, блокноты, футболки. Цену видно сразу, оплата при получении, доставка по всей Молдове.",
+  heroCta: "Смотреть категории",
   heroCompanyCta: "Заказ для компании",
   categories: "Категории",
-  popular: "Чаще всего заказывают",
+  popular: "Выберите товар",
   allCatalog: "Весь каталог",
+  allCatalogMore: "Остальные товары: {n}",
   howItWorks: "Как это работает",
   step1Title: "Выберите товар",
   step1Text: "Цвет, размер и количество — цена пересчитывается сразу.",
@@ -1273,16 +1275,17 @@ const en: Record<ShopStringKey, string> = {
   skipToContent: "Skip to content",
 
   heroBadge: "Made in our own workshop in Chișinău",
-  heroTitle: "Notebooks, mugs and T-shirts with your design",
+  heroTitle: "Printing, gifts and merch with your design",
   heroText:
-    "Pick a product, upload your image or make a layout in the editor — you see the price right away. Pay online, delivery anywhere in Moldova.",
+    "Business cards, flyers, photos and banners. Mugs, notebooks, T-shirts. You see the price right away. Pay online, delivery anywhere in Moldova.",
   heroTextOnDelivery:
-    "Pick a product, upload your image or make a layout in the editor — you see the price right away. Pay on delivery, delivery anywhere in Moldova.",
-  heroCta: "Choose a product",
+    "Business cards, flyers, photos and banners. Mugs, notebooks, T-shirts. You see the price right away. Pay on delivery, delivery anywhere in Moldova.",
+  heroCta: "See the categories",
   heroCompanyCta: "Order for a company",
   categories: "Categories",
-  popular: "Most ordered",
+  popular: "Choose a product",
   allCatalog: "Full catalogue",
+  allCatalogMore: "More products: {n}",
   howItWorks: "How it works",
   step1Title: "Choose a product",
   step1Text: "Colour, size and quantity — the price updates instantly.",
