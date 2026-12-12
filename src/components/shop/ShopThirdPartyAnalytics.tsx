@@ -250,7 +250,7 @@ function CategorySwitch({
         aria-describedby={textId}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="relative m-0 h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full border border-(--muted2) bg-(--muted2) transition-colors before:absolute before:top-0.5 before:left-0.5 before:h-[18px] before:w-[18px] before:rounded-full before:bg-white before:transition-transform before:content-[''] checked:border-(--ink) checked:bg-(--ink) checked:before:translate-x-5 focus-visible:outline-2 focus-visible:outline-offset-2 forced-colors:appearance-auto"
+        className="relative m-0 h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full border-2 border-(--muted2) bg-white transition-colors before:absolute before:top-[3px] before:left-[3px] before:h-3.5 before:w-3.5 before:rounded-full before:bg-(--muted2) before:transition-[transform,background-color] before:content-[''] checked:border-(--ink) checked:bg-(--ink) checked:before:translate-x-5 checked:before:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 forced-colors:appearance-auto"
       />
     </label>
   );
