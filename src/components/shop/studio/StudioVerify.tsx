@@ -409,10 +409,11 @@ export function StudioVerifyScreen({
               className="h-full w-full"
             />
             {views.bar && kind !== "thermos" ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
-            {hasMugViews(kind) && api.item?.has3dPreview !== false ? (
-              <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt(kind === "thermos" ? "viewsHintThermos" : "viewsHint")}</span>
+            {kind === "mug" && api.item?.has3dPreview !== false ? (
+              <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt("viewsHint")}</span>
             ) : null}
           </div>
+          {kind === "thermos" ? <span className="text-right text-[11px] font-semibold text-(--muted2)">{vt("viewsHintThermos")}</span> : null}
           </>
         ) : kind === "pen" ? (
           // The drawn pen with the design on the barrel (a case print: flat on the case colour).
