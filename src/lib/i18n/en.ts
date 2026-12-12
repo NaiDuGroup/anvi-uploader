@@ -75,6 +75,8 @@ export const en: TranslationDictionary = {
     stepConfirm: "Confirm",
     next: "Next",
     layoutEmptyHint: "Add a photo or some text",
+    layoutEmptyHintPhoto: "Add a photo",
+    layoutEmptyHintLogo: "Add a logo",
     back: "Back",
     paperSize: "Size",
     paperA0: "A0",

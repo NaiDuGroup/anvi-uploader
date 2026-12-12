@@ -6,6 +6,7 @@ import { ensureTurnstilePass } from "@/lib/turnstile/client";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { WIZARD_NAV_BUTTON_CLASS } from "@/components/ui/wizardNavButton";
 import { Input } from "@/components/ui/input";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
@@ -30,7 +31,7 @@ import {
   type PhotoSettings,
 } from "@/lib/mug/templates";
 import { MUG_DEFAULT_PRINT, cmToPx } from "@/lib/printDimensions";
-import { layoutHasContent } from "@/lib/design/layoutHasContent";
+import { layoutEmptyHintKind, layoutHasContent } from "@/lib/design/layoutHasContent";
 import { TemplateSelector } from "./_components/TemplateSelector";
 import { MugEditor, FONT_OPTIONS } from "./_components/MugEditor";
 import { MugCanvasPreview, type MugCanvasPreviewHandle } from "./_components/MugCanvasPreview";
@@ -504,12 +505,12 @@ export default function MugPageClient({
               />
             </div>
             <div className="sticky bottom-0 z-10 -mx-1 flex gap-3 bg-white/95 px-1 py-3 backdrop-blur-sm">
-              <Button variant="outline" onClick={() => setStep(1)} className="flex-1" size="lg">
+              <Button variant="outline" onClick={() => setStep(1)} className={WIZARD_NAV_BUTTON_CLASS} size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
               <Button
                 onClick={() => setStep(3)}
-                className="flex-1"
+                className={WIZARD_NAV_BUTTON_CLASS}
                 size="lg"
                 disabled={!mugSelection}
               >
@@ -553,12 +554,12 @@ export default function MugPageClient({
             </div>
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(2)} className="flex-1" size="lg">
+              <Button variant="outline" onClick={() => setStep(2)} className={WIZARD_NAV_BUTTON_CLASS} size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
               <Button
                 onClick={goTo3DStep}
-                className="flex-1"
+                className={WIZARD_NAV_BUTTON_CLASS}
                 size="lg"
                 disabled={!hasLayoutContent}
               >
@@ -567,7 +568,13 @@ export default function MugPageClient({
             </div>
             {!hasLayoutContent && (
               <p className="text-sm text-gray-500 text-center" data-testid="layout-empty-hint">
-                {t.upload.layoutEmptyHint}
+                {
+                  {
+                    photoOrText: t.upload.layoutEmptyHint,
+                    photo: t.upload.layoutEmptyHintPhoto,
+                    logo: t.upload.layoutEmptyHintLogo,
+                  }[layoutEmptyHintKind(selectedTemplate)]
+                }
               </p>
             )}
           </div>
@@ -602,10 +609,10 @@ export default function MugPageClient({
             )}
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(3)} className="flex-1" size="lg">
+              <Button variant="outline" onClick={() => setStep(3)} className={WIZARD_NAV_BUTTON_CLASS} size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
-              <Button onClick={goToPhoneStep} className="flex-1" size="lg">
+              <Button onClick={goToPhoneStep} className={WIZARD_NAV_BUTTON_CLASS} size="lg">
                 {t.mug.confirmLayout} <ChevronRight className="w-4 h-4" />
               </Button>
             </div>
@@ -682,12 +689,12 @@ export default function MugPageClient({
             </div>
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(4)} className="flex-1" size="lg">
+              <Button variant="outline" onClick={() => setStep(4)} className={WIZARD_NAV_BUTTON_CLASS} size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
               <Button
                 onClick={goToConfirmStep}
-                className="flex-1"
+                className={WIZARD_NAV_BUTTON_CLASS}
                 size="lg"
                 disabled={!copiesValid}
               >
@@ -729,12 +736,12 @@ export default function MugPageClient({
             )}
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(5)} className="flex-1" size="lg" disabled={submitting}>
+              <Button variant="outline" onClick={() => setStep(5)} className={WIZARD_NAV_BUTTON_CLASS} size="lg" disabled={submitting}>
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
               <Button
                 onClick={handleSubmit}
-                className="flex-1"
+                className={WIZARD_NAV_BUTTON_CLASS}
                 size="lg"
                 disabled={
                   !gdprAccepted ||

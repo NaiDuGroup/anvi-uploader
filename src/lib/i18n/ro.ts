@@ -80,6 +80,8 @@ export const ro: TranslationDictionary = {
     stepConfirm: "Confirmare",
     next: "Înainte",
     layoutEmptyHint: "Adăugați o fotografie sau un text",
+    layoutEmptyHintPhoto: "Adăugați o fotografie",
+    layoutEmptyHintLogo: "Adăugați un logo",
     back: "Înapoi",
     paperSize: "Format",
     paperA0: "A0",

@@ -104,6 +104,8 @@ export const ru: TranslationDictionary = {
     stepConfirm: "Подтверждение",
     next: "Далее",
     layoutEmptyHint: "Добавьте фото или текст",
+    layoutEmptyHintPhoto: "Добавьте фото",
+    layoutEmptyHintLogo: "Добавьте логотип",
     back: "Назад",
     paperSize: "Размер",
     paperA0: "A0",

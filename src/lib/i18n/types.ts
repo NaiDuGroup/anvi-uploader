@@ -105,6 +105,10 @@ export interface TranslationDictionary {
     next: string;
     /** Design step: «Next» is disabled until the layout has a photo or text. */
     layoutEmptyHint: string;
+    /** Same hint on templates without text (panorama_no_text, pen photo_only). */
+    layoutEmptyHintPhoto: string;
+    /** Same hint on the pen «Doar logo» template. */
+    layoutEmptyHintLogo: string;
     back: string;
     paperSize: string;
     paperA0: string;
