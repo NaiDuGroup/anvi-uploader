@@ -179,6 +179,26 @@ describe("thermos print size: the card's, nothing else", () => {
     expect(shopUvItemZoneError({ source: "stock", zones: [zone(17, 2.5)] }, { sku: "NEXT-THERMOS", attributes: attrs })).toBeNull();
   });
 
+  it("prints the way the card says: other white, varnish, primer or film is refused, for every UV item of the shop", () => {
+    const line = (extra: object, technique?: "direct" | "transfer") => ({ source: "stock" as const, ...(technique ? { technique } : {}), zones: [{ id: "main", placement: "front" as const, widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false, ...extra }] });
+    expect(shopUvItemZoneError(line({}), item)).toBeNull();
+    expect(shopUvItemZoneError(line({}, "direct"), item)).toBeNull();
+    for (const extra of [{ whiteLayers: 5 }, { whiteLayers: 0 }, { varnish: true }, { primer: true }]) expect(shopUvItemZoneError(line(extra), item)).toBe("uv_print_norms_mismatch");
+    expect(shopUvItemZoneError(line({}, "transfer"), item)).toBe("uv_print_norms_mismatch");
+    // What the shop itself sends passes for every UV product, whatever its card says.
+    for (const lang of ["ro"] as const) {
+      const all = mapShopCatalog(rows(), [], lang).products.filter((x) => x.simpleKind === "uvItem");
+      expect(all.length).toBeGreaterThan(20);
+      for (const x of all) for (const v of x.variants) {
+        const prod = PROD_STOCK_ITEMS.find((i) => i.variants.some((y) => y.id === v.id))!;
+        expect(shopUvItemZoneError(uvLine(simpleQuoteLine("uvItem", v, 1)), { sku: prod.sku, attributes: prod.attributes }), prod.sku).toBeNull();
+      }
+    }
+    const film = { sku: "LP-TERMOS-500", attributes: { ...SIZE, uvDtf: true } };
+    expect(shopUvItemZoneError(line({ whiteLayers: 2 }, "transfer"), film)).toBeNull();
+    expect(shopUvItemZoneError(line({}), film)).toBe("uv_print_norms_mismatch");
+  });
+
   it("gives the Studio the colour, the gold paint and the size", () => {
     expect(p.variants.map((v) => studioUvItem("thermos", p, v, null))).toMatchObject([
       { bodyColorHex: "#ffffff", metallic: false, printWidthCm: 17, printHeightCm: 2.5, printDpi: 300 },

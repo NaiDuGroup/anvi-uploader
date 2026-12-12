@@ -648,7 +648,7 @@ export async function priceShopCheckout(
       return { ok: false, response: { status: 422, body: { error: "line_unavailable", index: i, reason: "not_orderable" } } };
     }
     // ANVI Studio lines: the customer must have approved the design («Verifică designul»).
-    const approval = shopDesignApprovalProblem(req.lines[i]!.design);
+    const approval = shopDesignApprovalProblem(req.lines[i]!.design, p.line as ShopQuoteLine);
     if (approval) {
       return { ok: false, response: { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: approval } } };
     }

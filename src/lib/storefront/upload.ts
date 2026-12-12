@@ -1,5 +1,6 @@
 "use client";
 
+import { hasWhiteBackground } from "./artworkCheck";
 import { effectiveDpi, SHOP_LOW_DPI } from "./dtfPrint";
 import type { ShopFileRef } from "./types";
 
@@ -69,6 +70,29 @@ export function readImageSize(file: File): Promise<{ width: number; height: numb
     };
     img.src = url;
   });
+}
+
+/** Whether an image file stands on an opaque white background (`artworkCheck.ts`); false for PDFs and unreadable files. */
+export async function readWhiteBackground(file: File): Promise<boolean> {
+  if (!file.type.startsWith("image/") || file.type === "image/svg+xml") return false;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k: number = Math.min(1, 160 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(2, Math.round(img.naturalWidth * k));
+    c.height = Math.max(2, Math.round(img.naturalHeight * k));
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return hasWhiteBackground(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+  } catch {
+    return false;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 export interface ArtworkQuality {

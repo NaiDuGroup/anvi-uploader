@@ -29,7 +29,7 @@ type Search = {
   edit?: string | string[];
   from?: string | string[];
   new?: string | string[];
-  /** With `from`: open the adapted copy in the editor (`edit`) instead of «Verifică designul». */
+  /** With `from`: open the adapted copy in the editor (`edit`) instead of «Verifică designul». With `edit`: `verify` goes straight to the approval. */
   step?: string | string[];
 };
 type Props = { params: Promise<{ kind: string }>; searchParams: Promise<Search> };
@@ -181,6 +181,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
         fromId={one(sp.from, 60)}
         forceNew={one(sp.new, 5) != null}
         fromEdit={one(sp.step, 10) === "edit"}
+        toVerify={one(sp.step, 10) === "verify"}
         crossSell={crossSellProducts(catalog.products, kind)}
       />
     </main>

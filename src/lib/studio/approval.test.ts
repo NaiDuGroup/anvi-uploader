@@ -4,11 +4,15 @@ import { checkoutLine, parseCart, serializeCart } from "@/lib/storefront/cart";
 import {
   checkoutDesign,
   designCartLine,
+  designVariantMismatch,
   parseLineDesign,
   studioEditorPath,
   type ShopDesignLayout,
   type ShopLineStudio,
 } from "@/lib/storefront/design";
+import { lineUnavailableText } from "@/lib/storefront/checkout";
+import { shopT } from "@/lib/storefront/i18n";
+import type { ShopUvZoneLine } from "@/lib/storefront/types";
 
 const LAYOUT: ShopDesignLayout = {
   templateId: "studio:xmas-snow",
@@ -86,6 +90,41 @@ describe("server: a Studio line needs the approval", () => {
     expect(shopDesignApprovalProblem(parse({ editor: "mug", layout: LAYOUT, studio: STUDIO }))).toBeNull();
     expect(shopDesignApprovalProblem(parse({ editor: "mug", layout: { ...LAYOUT, templateId: "photo_text" } }))).toBeNull();
     expect(shopDesignApprovalProblem(undefined)).toBeNull();
+  });
+  it("refuses a design approved on another colour than the line orders — every Studio product with variants", () => {
+    const quotes = (id: string) => [
+      ["mug", { kind: "mug" as const, productId: id, quantity: 1 }],
+      ["notebook", { kind: "notebook" as const, productId: id, quantity: 1 }],
+      ["pen", { kind: "pen" as const, productId: id, quantity: 1 }],
+      ...(["mug", "pen", "thermos"] as const).map((e) => [e, { kind: "uv" as const, source: "stock" as const, variantId: id, quantity: 2, zones: [{ id: "main" as const, placement: "front" as const, whiteLayers: 1, varnish: false, primer: false }] as [ShopUvZoneLine] }] as const),
+    ] as const;
+    for (const [editor, quote] of quotes("red")) {
+      const design = parse({ editor, layout: LAYOUT, studio: { ...STUDIO, variantId: "red" } });
+      expect(shopDesignApprovalProblem(design, quote), editor).toBeNull();
+      const black = "productId" in quote ? { ...quote, productId: "black" } : { ...quote, variantId: "black" };
+      expect(shopDesignApprovalProblem(design, black), editor).toBe("studio_other_variant");
+      // Another quantity is fine.
+      expect(shopDesignApprovalProblem(design, { ...quote, quantity: 7 }), editor).toBeNull();
+      // Carts from before the release do not say which variant: taken as they are.
+      expect(shopDesignApprovalProblem(parse({ editor, layout: LAYOUT, studio: STUDIO }), black), editor).toBeNull();
+    }
+  });
+  it("keeps the approved variant through the cart's storage, drops a malformed one", () => {
+    const quote = { kind: "mug" as const, productId: "v1", quantity: 1 };
+    const d = parseLineDesign({ editor: "mug", layout: LAYOUT, studio: { ...STUDIO, variantId: "v1" } }, quote)!;
+    expect(d.studio!.variantId).toBe("v1");
+    expect(checkoutDesign(d).studio!.variantId).toBe("v1");
+    expect(designVariantMismatch(d.studio, quote)).toBe(false);
+    expect(designVariantMismatch(d.studio, { ...quote, productId: "v2" })).toBe(true);
+    expect(parseLineDesign({ editor: "mug", layout: LAYOUT, studio: { ...STUDIO, variantId: 5 } }, quote)!.studio!.variantId).toBeUndefined();
+  });
+  it("tells the customer what to do, in three languages", () => {
+    for (const l of ["ro", "ru", "en"] as const) {
+      const text = lineUnavailableText({ kind: "line_unavailable", index: 0, reason: "invalid", code: "studio_other_variant" } as never, "X", shopT(l));
+      expect(text).toContain("X");
+      expect(text).toContain(shopT(l)("designOtherVariantFix"));
+    }
+    expect(studioEditorPath("thermos", { slug: "t", variant: "v2", edit: "l1", step: "verify" })).toBe("/shop/studio/thermos?slug=t&variant=v2&edit=l1&step=verify");
   });
   it("bounds the approval payload", () => {
     const ok = (s: unknown) => shopLineDesignSchema.safeParse({ editor: "mug", layout: LAYOUT, studio: s }).success;

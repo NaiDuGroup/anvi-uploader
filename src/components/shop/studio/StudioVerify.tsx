@@ -31,6 +31,7 @@ import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
+import { useStudioApproval } from "./useStudioApproval";
 import { useMugViewControls } from "./StudioMugViewBar";
 import { StudioLivePicture, productThumbnail, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import type { StudioQualityState } from "./StudioQuality";
@@ -288,7 +289,7 @@ export function StudioVerifyScreen({
   const views = useMugViewControls(api);
   const choiceKind = useMemo(() => studioVariantChoiceKind(product.variants), [product.variants]);
   const notes = useMemo(() => studioVerifyNotes(api.doc), [api.doc]);
-  const [approved, setApproved] = useState(false);
+  const [approved, setApproved] = useStudioApproval([variant?.id, api.doc]);
   // The step opens at its top (title and preview), not where the form above was scrolled to.
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -324,6 +325,7 @@ export function StudioVerifyScreen({
         // One approval covers the whole read-only checklist (old lines keep their ticked subset).
         checks: studioApprovalChecks(),
         ...(out.preview ? { preview: out.preview } : {}),
+        variantId: variant.id,
         ...(out.doc.templateId && !out.doc.templateId.startsWith("legacy:") ? { templateId: out.doc.templateId } : {}),
       };
       // In the cart now: not offered as «Continui designul început?» on the next visit (the order may be placed by then).

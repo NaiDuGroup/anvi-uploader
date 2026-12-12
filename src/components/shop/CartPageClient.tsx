@@ -5,7 +5,7 @@ import { printQtyText } from "@/lib/shop/printLine";
 import { CART_MAX_LINES, canStepQuantity, cartCount, cartOverLimit, lineQuantity, type CartLine } from "@/lib/storefront/cart";
 import { dispatchCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { dtfZonesWithoutFile, lineMissingFile, shopZoneName as zoneName } from "@/lib/storefront/fileRules";
-import { designLineVariantId, isStudioQuoteKind, shopEditorPath, studioEditorPath } from "@/lib/storefront/design";
+import { designLineVariantId, designVariantMismatch, isStudioQuoteKind, shopEditorPath, studioEditorPath } from "@/lib/storefront/design";
 import { formatPrice } from "@/lib/storefront/format";
 import { itemsLabel, type ShopLang, type ShopT } from "@/lib/storefront/i18n";
 import { psSheetsText } from "@/lib/storefront/printShop/text";
@@ -157,16 +157,17 @@ function CartRow({
   const text = cartLineText(line, labels, t);
   const editHref: string = href(`/shop/p/${text.slug}?edit=${encodeURIComponent(line.id)}`);
   /** Made in the shop-mode editor: «Editează designul» reopens it and saves back into this line. */
+  const editorOpts = { slug: line.slug, variant: designLineVariantId(line.quote), edit: line.id };
+  const otherVariant: boolean = designVariantMismatch(line.design?.studio, line.quote);
   const designHref: string | null =
     // (a UV mug / pen line carries a design only when the Studio made it — `parseLineDesign`)
     line.design && isStudioQuoteKind(line.design.editor, line.quote)
       ? href(
           // ANVI Studio lines reopen the Studio document; old editor lines the old editor.
-          (line.design.studio ? studioEditorPath : shopEditorPath)(line.design.editor, {
-            slug: line.slug,
-            variant: designLineVariantId(line.quote),
-            edit: line.id,
-          }),
+          line.design.studio
+            ? // Straight to the approval when the colour changed without the design.
+              studioEditorPath(line.design.editor, { ...editorOpts, step: otherVariant ? "verify" : null })
+            : shopEditorPath(line.design.editor, editorOpts),
         )
       : null;
   const limit: number | null = lineStockLimit(line.quote, labels);
@@ -224,6 +225,14 @@ function CartRow({
                 : t("filesAttached", { n: line.files.length })}
           </span>
         )}
+        {otherVariant && designHref ? (
+          <span role="alert" className="flex flex-wrap items-center gap-x-2 rounded-lg bg-(--err-soft) px-3 py-2 text-sm font-semibold text-(--err)" data-cart-design-variant>
+            {t("designOtherVariant")}
+            <Link href={designHref} className="underline">
+              {t("designOtherVariantFix")}
+            </Link>
+          </span>
+        ) : null}
         {result && !result.ok ? (
           <span role="alert" className="text-sm text-(--err)">
             {result.reason === "price_unavailable" ? t("priceUnavailable") : t("lineUnavailable")}

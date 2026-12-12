@@ -22,6 +22,11 @@ export function studioApprovalChecks(): string[] {
   return [...STUDIO_APPROVAL_CHECKS];
 }
 
+/** Anything the approved picture is made of differs from what was approved (`useStudioApproval`). */
+export function pictureChanged(approved: readonly unknown[], now: readonly unknown[]): boolean {
+  return approved.length !== now.length || approved.some((v, i) => !Object.is(v, now[i]));
+}
+
 /** What the variant choice of a product is about: colour, volume (320 / 450 ml) or another variant. */
 export type StudioVariantChoiceKind = "color" | "volume" | "variant";
 

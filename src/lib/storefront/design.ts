@@ -72,6 +72,12 @@ export interface ShopLineStudio {
   /** Small JPEG data URL of the approved print layout (≤ `SHOP_STUDIO_PREVIEW_MAX`). */
   preview?: string;
   templateId?: string;
+  /**
+   * Stock variant the design was approved on (its colour / size). The line may
+   * be ordered only on this one: the print was drawn and checked for it. Absent
+   * on lines made before 2026-12 — those are taken as they are.
+   */
+  variantId?: string;
 }
 
 export interface ShopLineDesign {
@@ -101,6 +107,7 @@ export function parseLineStudio(v: unknown): ShopLineStudio | null {
       ? v.preview
       : undefined;
   const templateId = typeof v.templateId === "string" && v.templateId.length <= 80 ? v.templateId : undefined;
+  const variantId = typeof v.variantId === "string" && v.variantId.length > 0 && v.variantId.length <= 64 ? v.variantId : undefined;
   return {
     v: 1,
     docId: v.docId,
@@ -108,13 +115,24 @@ export function parseLineStudio(v: unknown): ShopLineStudio | null {
     checks: v.checks as string[],
     ...(preview ? { preview } : {}),
     ...(templateId ? { templateId } : {}),
+    ...(variantId ? { variantId } : {}),
   };
+}
+
+/**
+ * The approved Studio design belongs to another variant than the line orders
+ * (the colour was changed without the design). Unknown — no Studio design, no
+ * stored variant (older carts), a line without one variant — is no mismatch.
+ */
+export function designVariantMismatch(studio: Pick<ShopLineStudio, "variantId"> | null | undefined, quote: ShopQuoteLine): boolean {
+  const ordered: string | null = designLineVariantId(quote);
+  return !!studio?.variantId && ordered != null && studio.variantId !== ordered;
 }
 
 /** ANVI Studio link (written the `/shop/...` way; pass it through `href()`). */
 export function studioEditorPath(
   kind: ShopEditorKind,
-  opts: { slug?: string | null; variant?: string | null; edit?: string | null; from?: string | null; step?: "edit" | null; fresh?: boolean } = {},
+  opts: { slug?: string | null; variant?: string | null; edit?: string | null; from?: string | null; step?: "edit" | "verify" | null; fresh?: boolean } = {},
 ): string {
   const q = new URLSearchParams();
   if (opts.slug) q.set("slug", opts.slug);

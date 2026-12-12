@@ -74,6 +74,7 @@ import { ApparelRotateButton } from "./ApparelRotate";
 import { StudioAdded } from "./StudioAdded";
 import { StudioApp, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
 import { StudioQualityChip, StudioQualityDialog, StudioQualityList, type StudioQualityState } from "./StudioQuality";
+import { useStudioApproval } from "./useStudioApproval";
 import { Icon, STUDIO_ICONS } from "./StudioUi";
 import { StudioCartProgressLine, StudioPhotosMissing, uploadStudioPhotos } from "./StudioVerify";
 
@@ -1289,7 +1290,7 @@ function ApparelVerify({
   const quote = useLiveQuote(line, api.lang);
   const serverTotal: number | null = quote.status === "done" && quote.line.ok ? quote.line.total : null;
   const quoteFailed: boolean = quote.status === "error" || (quote.status === "done" && !quote.line.ok);
-  const [approved, setApproved] = useState(false);
+  const [approved, setApproved] = useStudioApproval([product.slug, colorHex, api.doc]);
   const [saving, setSaving] = useState<StudioCartProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const svgs = useRef<Partial<Record<ApparelView, SVGSVGElement | null>>>({});

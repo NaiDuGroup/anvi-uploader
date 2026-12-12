@@ -7,7 +7,8 @@ import { useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { studioEditorPath } from "@/lib/storefront/design";
 import { formatPrice } from "@/lib/storefront/format";
 import { useLiveQuote } from "@/lib/storefront/quoteClient";
-import type { ShopProduct } from "@/lib/storefront/types";
+import type { ShopProduct, ShopVariant } from "@/lib/storefront/types";
+import { inkForProduct } from "@/lib/studio/productInk";
 import { adaptStudioDoc } from "@/lib/studio/adapt";
 import { emptyStudioDoc, studioId, type StudioDoc, type StudioKind } from "@/lib/studio/document";
 import { loadStudioFields } from "@/lib/studio/fieldsStore";
@@ -74,6 +75,8 @@ export function StudioShop(props: {
   fromId: string | null;
   forceNew: boolean;
   fromEdit?: boolean;
+  /** A cart line opened to be approved on another colour (product page / cart): straight to «Verifică designul». */
+  toVerify?: boolean;
   crossSell: StudioCrossSellProduct[];
   /** Business cards / flyers: the other one, offered on the «added» screen. */
   also?: StudioAlsoProduct | null;
@@ -131,6 +134,7 @@ export function StudioShop(props: {
       fromId={fromId}
       forceNew={live ? live.edit == null : props.forceNew}
       fromEdit={live ? false : props.fromEdit}
+      toVerify={live ? false : props.toVerify}
       editLine={editLine}
       cartDocIds={lines.map((l) => l.design?.studio?.docId).filter((x): x is string => !!x)}
       onStartOver={startOver}
@@ -145,6 +149,7 @@ function StudioShopBody({
   fromId,
   forceNew,
   fromEdit = false,
+  toVerify = false,
   crossSell,
   editLine,
   cartDocIds,
@@ -157,6 +162,7 @@ function StudioShopBody({
   fromId: string | null;
   forceNew: boolean;
   fromEdit?: boolean;
+  toVerify?: boolean;
   crossSell: StudioCrossSellProduct[];
   editLine: CartLine | null;
   cartDocIds: string[];
@@ -339,7 +345,11 @@ function StudioShopBody({
     if (editLine?.design?.studio) {
       const stored = await loadDoc(editLine.design.studio.docId);
       if (stored) {
-        if (stored.variantId) setVariant(stored.variantId);
+        // The variant asked for in the link (another colour picked on the product page) wins over the one the
+        // design was made on: the design moves to it, and is approved again.
+        const asked: ShopVariant | undefined = variantId && variantId !== stored.variantId ? product.variants.find((v) => v.id === variantId) : undefined;
+        if (asked) setVariant(asked.id);
+        else if (stored.variantId) setVariant(stored.variantId);
         // A card made in the short edit opens there again (its picks were saved with it).
         const short: CardShortState | null = isSheet && stored.step === "cardShort" ? parseCardShortState(stored.cardShort) : null;
         if (short) {
@@ -348,8 +358,8 @@ function StudioShopBody({
           setPhase("cardShort");
           return stored.doc;
         }
-        setPhase(isPen && isPenFormDoc(stored.doc) ? "form" : "edit");
-        return stored.doc;
+        setPhase(toVerify ? "verify" : isPen && isPenFormDoc(stored.doc) ? "form" : "edit");
+        return asked && kind === "thermos" ? inkForProduct(stored.doc, asked.hex) : stored.doc;
       }
       setNote(t("photosMissing"));
       setPhase(startPhase);
@@ -456,6 +466,8 @@ function StudioShopBody({
                 className="min-h-12 rounded-xl border-[1.5px] border-(--line2) font-bold"
                 onClick={() => {
                   api.replaceDoc(emptyStudioDoc(kind, initialSurfaceBases(api.specs)), { resetHistory: true });
+                  // The draft brought its own colour: a new design starts on the one picked on the product page.
+                  if (variantId && product.variants.some((v) => v.id === variantId)) api.setVariant(variantId);
                   resumeShort.current = null;
                   setCardShort(null);
                   setPhase(startPhase);

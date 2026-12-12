@@ -53,6 +53,7 @@ import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { POST as createCabinetOrder } from "@/app/api/cabinet/orders/route";
 import { GET as getCabinetOrder } from "@/app/api/cabinet/orders/[id]/route";
 import { POST as createAdminOrder } from "@/app/api/admin/orders/route";
+import { PATCH as editAdminOrder } from "@/app/api/admin/orders/[id]/route";
 import { DELETE as trashOrder } from "@/app/api/orders/[id]/route";
 
 function req(url: string, method: string, body?: unknown): NextRequest {
@@ -240,6 +241,58 @@ describe.skipIf(!isLocalDb)("integration: stock thermos order", () => {
     expect(await stock()).toBe(before);
   });
 
+  it("staff and dealers: no print side over 21 cm, real sizes pass", async () => {
+    const before = await stock();
+    const orders = await prisma.order.count();
+    const staffPost = (w: number, h: number) => createAdminOrder(req("/api/admin/orders", "POST", { phone: `+3736${stamp}7`, lines: [thermosLine(1, w, h)] }));
+    const dealerPost = (w: number, h: number) => createCabinetOrder(req("/api/cabinet/orders", "POST", { lines: [thermosLine(1, w, h)] }));
+    for (const [who, post] of [["staff", staffPost], ["dealer", dealerPost]] as const) {
+      cookieJar.admin = who === "staff" ? staffToken : null;
+      cookieJar.customer = who === "dealer" ? dealerToken : null;
+      for (const [w, h] of [[200, 200], [21.5, 2.5], [2.5, 30]] as const) {
+        const res = await post(w, h);
+        expect(res.status, `${who} ${w}×${h}`).toBeGreaterThanOrEqual(400);
+        expect(res.status).toBeLessThan(500);
+        expect(await res.text(), `${who} ${w}×${h}`).toContain("uv_print_too_large_for_item");
+      }
+    }
+    expect(await prisma.order.count()).toBe(orders);
+    expect(await stock()).toBe(before);
+    cookieJar.customer = null;
+    cookieJar.admin = staffToken;
+    for (const [w, h] of [[18.5, 2.5], [3.5, 12], [20, 18]] as const) expect((await staffPost(w, h)).status, `${w}×${h}`).toBe(201);
+  });
+
+  it("a saved order over the limit still saves with its size untouched, not with another big one", async () => {
+    cookieJar.admin = staffToken;
+    const res = await createAdminOrder(req("/api/admin/orders", "POST", { phone: `+3736${stamp}8`, lines: [thermosLine(1, 20, 18)] }));
+    const { id } = (await res.json()) as { id: string };
+    const line = await prisma.orderLine.findFirstOrThrow({ where: { orderId: id }, include: { files: true } });
+    // As an order from before the limit has it.
+    const data = line.uvLineData as { zones: { widthCm: number; heightCm: number }[] };
+    data.zones[0]!.widthCm = 30;
+    data.zones[0]!.heightCm = 25;
+    await prisma.orderLine.update({ where: { id: line.id }, data: { uvLineData: data as unknown as Prisma.InputJsonValue } });
+    const edit = (w: number, h: number, quantity: number) =>
+      editAdminOrder(
+        req(`/api/admin/orders/${id}`, "PATCH", {
+          phone: `+3736${stamp}8`,
+          lines: [{ ...thermosLine(quantity, w, h), orderLineId: line.id, files: line.files.map((f) => ({ fileId: f.id, copies: quantity, color: "color" })) }],
+        }),
+        ctx(id),
+      );
+    const kept = await edit(30, 25, 2);
+    expect(kept.status, await kept.clone().text()).toBe(200);
+    const after = parseUvLineData((await prisma.orderLine.findFirstOrThrow({ where: { orderId: id } })).uvLineData)!;
+    expect([after.quantity, after.zones[0]!.widthCm, after.zones[0]!.heightCm]).toEqual([2, 30, 25]);
+    const lineNow = await prisma.orderLine.findFirstOrThrow({ where: { orderId: id }, include: { files: true } });
+    line.id = lineNow.id;
+    line.files = lineNow.files;
+    const bigger = await edit(31, 25, 2);
+    expect(bigger.status).toBeGreaterThanOrEqual(400);
+    expect(await bigger.text()).toContain("uv_print_too_large_for_item");
+  });
+
   it("dealers get the tile without costs, the print size still theirs to change", async () => {
     const data = await loadWizardBootstrap();
     const item = toDealerWizardBootstrap(data).uvCatalog.items.find((i) => i.id === variantId)!;
@@ -349,6 +402,34 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
     expect(uv.pricing.totalSellPriceMdl).toBe(440);
     expect(line.files.map((f) => f.fileName)).toEqual(["thermos-layout.png"]);
     expect(line.shopLineData).toMatchObject({ editor: "thermos", kind: "uv", quantity: 2, total: 440 });
+  });
+
+  it("refuses a design approved on another colour; older carts without that mark go through", async () => {
+    const gold = await variantOf(COLOURS.gold);
+    const black = await variantOf(COLOURS.black);
+    const start = await balances();
+    const cart = (approvedOn?: string) => {
+      const b = shopBody(black.id, 1, { widthCm: 17, heightCm: 2.5 });
+      if (approvedOn) Object.assign(b.lines[0]!.design.studio, { variantId: approvedOn });
+      return b;
+    };
+    const run = (raw: unknown) => runShopCheckout(raw, SHOP_ENV, { payOnDelivery: true });
+    expect(await run(cart(gold.id))).toMatchObject({ status: 422, body: { error: "line_unavailable", index: 0, code: "studio_other_variant" } });
+    expect(await balances()).toEqual(start);
+    for (const ok of [cart(black.id), cart()]) {
+      const res = await run(ok);
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      orderIds.push((res.body as { orderId: string }).orderId);
+    }
+  });
+
+  it("refuses another way of printing than the card's", async () => {
+    const red = await variantOf(COLOURS.red);
+    for (const extra of [{ whiteLayers: 5 }, { varnish: true }, { primer: true }]) {
+      const b = shopBody(red.id, 1, { widthCm: 17, heightCm: 2.5 });
+      Object.assign(b.lines[0]!.quote.zones[0]!, extra);
+      expect(await runShopCheckout(b, SHOP_ENV, { payOnDelivery: true }), JSON.stringify(extra)).toMatchObject({ status: 422, body: { code: "uv_print_norms_mismatch" } });
+    }
   });
 
   it("refuses a bigger print, a second zone and the hidden variant; nothing is created or written off", async () => {

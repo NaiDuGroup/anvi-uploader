@@ -5,8 +5,10 @@ import {
   SHOP_EDITOR_KINDS,
   SHOP_STUDIO_PREVIEW_MAX,
   STUDIO_APPROVAL_CHECKS,
+  designVariantMismatch,
   type ShopEditorKind,
 } from "@/lib/storefront/design";
+import type { ShopQuoteLine } from "@/lib/storefront/types";
 import type { AdminOrderLineInput, FileInput } from "@/lib/validations";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
 
@@ -60,6 +62,7 @@ export const shopLineStudioSchema = z.object({
     .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/)
     .optional(),
   templateId: z.string().max(80).optional(),
+  variantId: z.string().trim().min(1).max(64).optional(),
 });
 
 export const shopLineDesignSchema = z.object({
@@ -76,10 +79,17 @@ function isStudioTemplateId(id: string): boolean {
 /**
  * A Studio design line must carry the customer's approval («Am verificat
  * designul»): without it the checkout refuses the line (`studio_not_approved`).
- * Lines of the old editor need none.
+ * Lines of the old editor need none. An approval made for another variant than
+ * the line orders is refused too (`studio_other_variant`); approvals without a
+ * variant (carts older than 2026-12) are taken as they are.
  */
-export function shopDesignApprovalProblem(design: ShopCheckoutDesign | undefined): "studio_not_approved" | null {
-  if (!design || !isStudioTemplateId(design.layout.templateId)) return null;
+export type ShopDesignProblem = "studio_not_approved" | "studio_other_variant";
+
+export function shopDesignApprovalProblem(design: ShopCheckoutDesign | undefined, quote?: ShopQuoteLine): ShopDesignProblem | null {
+  if (!design) return null;
+  // Drawn and approved for another colour / size than ordered: the workshop would print it on the wrong one.
+  if (quote && designVariantMismatch(design.studio, quote)) return "studio_other_variant";
+  if (!isStudioTemplateId(design.layout.templateId)) return null;
   return design.studio?.approvedAt ? null : "studio_not_approved";
 }
 

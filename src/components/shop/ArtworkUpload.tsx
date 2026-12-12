@@ -1,14 +1,15 @@
 "use client";
 
 import { useId, useRef } from "react";
-import { artworkQuality, readImageSize, ShopUploadError, uploadArtwork, type ArtworkQuality } from "@/lib/storefront/upload";
+import { artworkQuality, readImageSize, readWhiteBackground, ShopUploadError, uploadArtwork, type ArtworkQuality } from "@/lib/storefront/upload";
+import { shapeFarFrom, whiteBoxShows } from "@/lib/storefront/artworkCheck";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { UploadIcon } from "./ShopIcons";
 import { useShopLang } from "./ShopLangProvider";
 
 export type ArtworkState =
   | { status: "uploading"; name: string; pct: number }
-  | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null }
+  | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null; whiteBg?: boolean }
   | { status: "error"; name: string; message: string };
 
 export const SHOP_ARTWORK_ACCEPT = "image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf,.tif,.tiff,.svg";
@@ -23,12 +24,18 @@ export function ArtworkUpload({
   onChange,
   printCm,
   printLabel,
+  bodyHex = null,
+  checkShape = false,
 }: {
   label: string;
   value: ArtworkState | null;
   onChange: (next: ArtworkState | null) => void;
   printCm: { widthCm: number; heightCm: number } | null;
   printLabel: string;
+  /** Printed straight on a body of this colour: a white background of the file is pointed out on a coloured one. */
+  bodyHex?: string | null;
+  /** A print area of unusual shape (the thermos band): far other proportions are pointed out. */
+  checkShape?: boolean;
 }) {
   const { t } = useShopLang();
   const inputId = useId();
@@ -40,14 +47,15 @@ export function ArtworkUpload({
     const my = ++token.current;
     onChange({ status: "uploading", name: file.name, pct: 0 });
     const pxPromise = readImageSize(file);
+    const whitePromise = bodyHex ? readWhiteBackground(file) : Promise.resolve(false);
     try {
       const ref = await uploadArtwork(file, (pct) => {
         if (token.current === my) onChange({ status: "uploading", name: file.name, pct });
       });
-      const px = await pxPromise;
+      const [px, whiteBg] = await Promise.all([pxPromise, whitePromise]);
       if (token.current !== my) return;
       const q = artworkQuality(px, printCm);
-      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}) }, px });
+      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}) }, px, ...(whiteBg ? { whiteBg } : {}) });
     } catch (e) {
       if (token.current !== my) return;
       onChange({
@@ -88,6 +96,16 @@ export function ArtworkUpload({
           {quality ? (
             <span className={`text-sm ${quality.low ? "text-(--warn)" : "text-(--muted)"}`}>
               {t(quality.low ? "fileLowRes" : "fileGoodRes", { size: printLabel, dpi: quality.dpi })}
+            </span>
+          ) : null}
+          {value?.status === "done" && whiteBoxShows(value.whiteBg, bodyHex) ? (
+            <span role="status" className="text-sm text-(--warn)" data-artwork-warning="white">
+              {t("fileWhiteBackground")}
+            </span>
+          ) : null}
+          {value?.status === "done" && checkShape && shapeFarFrom(value.px, printCm) ? (
+            <span role="status" className="text-sm text-(--warn)" data-artwork-warning="shape">
+              {t("fileOtherShape", { size: printLabel })}
             </span>
           ) : null}
         </div>
