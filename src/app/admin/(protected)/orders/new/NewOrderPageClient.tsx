@@ -400,8 +400,8 @@ import {
   CUSTOM_ITEM_COMMENT_MAX,
   CUSTOM_ITEM_NAME_MAX,
   CUSTOM_ITEM_PRODUCT_TYPE,
-  customItemNameFromFile,
   parseCustomItemLineData,
+  prefillCustomItem,
 } from "@/lib/customItem";
 import { editPriceFill } from "./editPriceFill";
 import { paperRowHint } from "./paperRowHint";
@@ -739,6 +739,11 @@ function slotHasArtwork(s: AdminWizardSlot): boolean {
 function slotArtworkName(s: AdminWizardSlot): string | null {
   if (isBulkSlot(s)) return lfBulkCopy().rowLabel(slotBulkCount(s));
   return s.file?.name ?? s.existingFile?.fileName ?? s.reuse?.fileName ?? s.linkUrl ?? null;
+}
+
+/** File name a «Другое изделие» name is prefilled from (a «Пакет файлов» row has only a counter, not a name). */
+function slotItemFileName(s: AdminWizardSlot | undefined): string | null {
+  return !s || isBulkSlot(s) ? null : slotArtworkName(s);
 }
 
 type CatalogPick = { type: "catalog"; productId: string } | { type: "other" } | null;
@@ -6648,6 +6653,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           customer.customerType,
           bcDefaultSheetPaperId,
         );
+        // «Другое изделие»: an empty name comes from the row's file (also on rows that already have the type).
+        if (bulkProduct === CUSTOM_ITEM_PRODUCT_TYPE && cur.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
+          next[id] = { ...cur, customItem: prefillCustomItem(cur.customItem, slotItemFileName(slots.find((x) => x.id === id))) };
+          continue;
+        }
         // A pen / notebook / mug row already is «UV-печать» / «Сублимация».
         if (next[id] && adminProductMenuValue(cur.productType) === bulkProduct) continue;
         // Rows of a «Набор» keep their type (change the set instead).
@@ -6663,6 +6673,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               bulkProduct === "paper_print"
                 ? (cur.paperPrint ?? defaultPaperPrint())
                 : null,
+            ...(bulkProduct === CUSTOM_ITEM_PRODUCT_TYPE
+              ? { customItem: prefillCustomItem(cur.customItem, slotItemFileName(slots.find((x) => x.id === id))) }
+              : {}),
           }),
           stickerPaperId,
           bcDefaultSheetPaperId,
@@ -7660,7 +7673,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                             onClick={() =>
                                               updateSlot(s.id, {
                                                 productType: CUSTOM_ITEM_PRODUCT_TYPE,
-                                                customItem: { name: customItemNameFromFile(slotArtworkName(s)), comment: "" },
+                                                customItem: prefillCustomItem(a.customItem, slotItemFileName(s)),
                                               })
                                             }
                                           >

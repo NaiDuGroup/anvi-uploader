@@ -72,3 +72,18 @@ export function customItemNameFromFile(fileName: string | null | undefined): str
   base = base.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[_]+/g, " ").trim();
   return base.slice(0, CUSTOM_ITEM_NAME_MAX);
 }
+
+/**
+ * Name + comment of a wizard row that becomes «Другое изделие» (the hint button,
+ * «Тип для выбранных»): an empty name comes from the row's file, a typed name
+ * and the comment are never replaced, no file → still empty.
+ */
+export function prefillCustomItem(
+  current: { name: string; comment: string } | null | undefined,
+  fileName: string | null | undefined,
+): { name: string; comment: string } {
+  return {
+    name: current?.name.trim() ? current.name : customItemNameFromFile(fileName),
+    comment: current?.comment ?? "",
+  };
+}
