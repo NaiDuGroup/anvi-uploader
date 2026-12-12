@@ -1,3 +1,5 @@
+import { isManualUnitPriceType, storedManualLineTotalMdl, storedManualUnitPriceMdl } from "@/lib/orderLines/manualLinePrice";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 import { toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
@@ -155,6 +157,10 @@ export interface DealerEditLineSource {
   /** «Набор»: set group id + set data (optional: older callers do not select them). */
   setGroupId?: string | null;
   setData?: unknown;
+  /** «Другое изделие»: the dealer's own name / comment / pieces (optional: older callers do not select it). */
+  customItemData?: unknown;
+  /** Studio «ручная цена» per piece (the dealer's price, shown read-only in the edit wizard). */
+  manualUnitPriceMdl?: number | string | { toString(): string } | null;
   files: {
     id: string;
     fileName: string;
@@ -163,6 +169,23 @@ export interface DealerEditLineSource {
     paperType: string | null;
     pageCount: number | null;
   }[];
+}
+
+/** Studio «ручная цена» of a line: per piece or the line total; null when the calculator prices it. */
+function dealerEditStudioPrice(line: DealerEditLineSource): { unitMdl: number | null; lineTotalMdl: number | null } | null {
+  const unitMdl = isManualUnitPriceType(line.productType) ? storedManualUnitPriceMdl(line.manualUnitPriceMdl == null ? null : Number(line.manualUnitPriceMdl.toString())) : null;
+  const raw =
+    line.productType === "large_format_print"
+      ? line.largeFormatLineData
+      : line.productType === "dtf_apparel"
+        ? line.dtfLineData
+        : line.productType === "uv_print"
+          ? line.uvLineData
+          : line.productType === "sublimation_print"
+            ? line.sublimationLineData
+            : line.businessCardLineData;
+  const lineTotalMdl = isManualUnitPriceType(line.productType) ? null : storedManualLineTotalMdl(raw);
+  return unitMdl == null && lineTotalMdl == null ? null : { unitMdl, lineTotalMdl };
 }
 
 /** One line for the dealer wizard's edit hydration (same shape as the admin GET, cost-free). */
@@ -188,6 +211,10 @@ export function toDealerEditLine(line: DealerEditLineSource) {
     sublimationLineData: dealerEditSublimationLineData(line.sublimationLineData),
     setGroupId: line.setGroupId ?? null,
     setData: line.setGroupId ? dealerEditSetData(line.setData) : null,
+    customItemData: line.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(line.customItemData) : null,
+    // The studio's prices of this line (what the dealer pays), so the edit wizard shows them
+    // instead of «Цену назначит студия»; the server keeps them on save (`applyStoredLinePricesToResolved`).
+    studioPrice: dealerEditStudioPrice(line),
     files: line.files.map((f) => ({
       id: f.id,
       fileName: f.fileName,

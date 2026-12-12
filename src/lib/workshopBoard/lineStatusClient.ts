@@ -45,7 +45,29 @@ export function groupLinesByOrder(
   };
 }
 
-/** `PATCH /api/orders/[id]/lines/status` for one order; throws on a non-2xx answer. */
+/** A refused / failed line status write: HTTP status + the server's text (`error`), if any. */
+export class LineStatusRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly serverMessage: string | null,
+  ) {
+    super(serverMessage ?? `HTTP ${status}`);
+    this.name = "LineStatusRequestError";
+  }
+}
+
+async function throwLineStatusError(res: Response): Promise<never> {
+  let serverMessage: string | null = null;
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    serverMessage = typeof body?.error === "string" ? body.error : null;
+  } catch {
+    serverMessage = null;
+  }
+  throw new LineStatusRequestError(res.status, serverMessage);
+}
+
+/** `PATCH /api/orders/[id]/lines/status` for one order; throws {@link LineStatusRequestError} on a non-2xx answer. */
 export async function patchOrderLineStatus(
   orderId: string,
   lineIds: readonly string[],
@@ -56,7 +78,7 @@ export async function patchOrderLineStatus(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lineIds, status }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) await throwLineStatusError(res);
 }
 
 /** `PATCH /api/workshop-board/line-status`: several orders in one transaction; throws on a non-2xx answer. */
@@ -69,7 +91,7 @@ export async function patchBoardLineStatus(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ items, status }),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) await throwLineStatusError(res);
 }
 
 /**

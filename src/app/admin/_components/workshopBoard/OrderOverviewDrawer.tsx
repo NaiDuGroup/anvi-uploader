@@ -30,7 +30,7 @@ import type { WorkshopOrderOverview, WorkshopOrderOverviewLine } from "@/lib/wor
 import { LINE_STATUS_BADGE_CLASS } from "../OrderLineStatusBadges";
 import { HistoryRow } from "../HistoryPanel";
 import { DealerUrgencyBadge } from "../DealerUrgencyBadge";
-import { DealerOrderBadge } from "../DealerOrderBadge";
+import { DealerOrderBadge, NoPriceOrderBadge } from "../DealerOrderBadge";
 import { BoardLineFacts } from "./BoardLineFacts";
 import { FileThumbnailStrip } from "./BoardFiles";
 
@@ -128,6 +128,7 @@ export function OrderOverviewDrawer({
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-gray-900">{p.title(orderNo)}</h2>
                 {loaded?.order.isDealerOrder ? <DealerOrderBadge name={loaded.order.clientName} t={t} /> : null}
+                {loaded?.order.noPrice ? <NoPriceOrderBadge t={t} /> : null}
                 {loaded ? (
                   <span
                     className={cn(

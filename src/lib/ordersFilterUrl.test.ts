@@ -29,6 +29,7 @@ describe("ordersFiltersFromUrl", () => {
       hideDelivered: false,
       needsProcurementOnly: false,
       needsLayoutOnly: true,
+      noPriceOnly: false,
       extra: EMPTY_ORDER_EXTRA_FILTERS,
     });
   });
@@ -45,6 +46,11 @@ describe("ordersFiltersFromUrl", () => {
       delivery: "courier_moldova",
       sentBy: UID,
     });
+  });
+
+  it("«Без цены» round-trips as noPrice=1", () => {
+    expect(ordersFiltersFromUrl(new URLSearchParams("noPrice=1")).filters?.noPriceOnly).toBe(true);
+    expect(ordersFiltersToQuery({ ...DEFAULT_ORDERS_URL_FILTERS, noPriceOnly: true }, "")).toBe("noPrice=1");
   });
 
   it("drops invalid createdBy / client values", () => {

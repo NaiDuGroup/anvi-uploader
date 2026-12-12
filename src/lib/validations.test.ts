@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   createOrderSchema,
+  dealerWizardOrderSchema,
   createAdminOrderSchema,
   updateAdminOrderSchema,
   updateOrderSchema,
@@ -772,5 +773,34 @@ describe("large format «Резка по контуру» and «Пакет фа�
     expect(fam.data?.lines[0]?.materialFamilyKey).toBe("ORACAL MATT");
     const both = updateAdminOrderSchema.safeParse({ phone: "+37379123456", lines: [lfLine({ largeFormatMaterialId: MAT })] });
     expect(JSON.stringify(both.error?.issues)).toContain("lf_material_and_family_conflict");
+  });
+});
+
+describe("«Другое изделие» (custom_item) lines", () => {
+  const dealerLine = (over: Record<string, unknown> = {}) => ({
+    productType: "custom_item",
+    quantity: 5,
+    customItem: { name: "Подушка 40×40", comment: "белая" },
+    files: [],
+    ...over,
+  });
+
+  it("dealer wizard: name + quantity, no file needed", () => {
+    expect(dealerWizardOrderSchema.safeParse({ lines: [dealerLine()] }).success).toBe(true);
+  });
+
+  it("needs a name and a quantity, and is never part of a set", () => {
+    expect(dealerWizardOrderSchema.safeParse({ lines: [dealerLine({ customItem: undefined })] }).success).toBe(false);
+    expect(dealerWizardOrderSchema.safeParse({ lines: [dealerLine({ customItem: { name: "  " } })] }).success).toBe(false);
+    expect(dealerWizardOrderSchema.safeParse({ lines: [dealerLine({ quantity: undefined })] }).success).toBe(false);
+  });
+
+  it("guest uploads and the retail cabinet cannot send it", () => {
+    expect(
+      createOrderSchema.safeParse({
+        productType: "custom_item",
+        files: [{ fileName: "a.pdf", fileUrl: "uploads/a.pdf", copies: 1, color: "color" }],
+      }).success,
+    ).toBe(false);
   });
 });

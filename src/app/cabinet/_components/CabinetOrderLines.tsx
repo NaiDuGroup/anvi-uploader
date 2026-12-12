@@ -19,6 +19,7 @@ import { MIXED_PRODUCT_ICON, PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import type { TranslationDictionary } from "@/lib/i18n";
 import type { CabinetOrderLineView } from "@/lib/cabinetOrderLineView";
 import { cn } from "@/lib/utils";
+import { formatAmountMdl } from "@/lib/money";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import { OrderFileLifecycleBadge } from "@/components/OrderFileLifecycleBadge";
@@ -79,6 +80,7 @@ export function cabinetProductLabel(kind: string, t: TranslationDictionary): str
     postcard: t.admin.productTypePostcard,
     // «Набор»: the set's box (no print, inside the set price).
     set_box: t.giftSet.boxTypeLabel,
+    custom_item: t.pricePending.customTypeLabel,
     mixed: t.cabinet.orderProductMixed,
   };
   return byKind[kind] ?? t.cabinet.orderProductPaper;
@@ -142,8 +144,37 @@ export function cabinetProductLinesOf<F extends CabinetOrderFile>(order: {
   return grouped;
 }
 
-/** Item, colour, sizes, print zones, material… of one position (no studio internals). */
-export function CabinetLineDigest({
+/**
+ * Item, colour, sizes, print zones, material… of one position (no studio
+ * internals), plus «Цену назначит студия» while the studio has not priced it.
+ */
+export function CabinetLineDigest(props: CabinetProductLine & { t: TranslationDictionary }) {
+  const { line, t } = props;
+  const body = <CabinetLineDigestBody {...props} />;
+  // «Другое изделие» says its price state itself.
+  if (line.productType === "custom_item") return body;
+  if (line.linePriceMdl != null) {
+    return (
+      <>
+        {body}
+        <p data-testid="cabinet-line-price" className="mt-0.5 text-[11px] font-medium tabular-nums text-gray-900">
+          {formatAmountMdl(line.linePriceMdl, t.admin.currency)}
+        </p>
+      </>
+    );
+  }
+  if (!line.pricePending) return body;
+  return (
+    <>
+      {body}
+      <p data-testid="cabinet-line-price-pending" className="mt-0.5 text-[11px] font-medium text-amber-700">
+        {t.pricePending.studioPrices}
+      </p>
+    </>
+  );
+}
+
+function CabinetLineDigestBody({
   line,
   files,
   t,
@@ -177,6 +208,30 @@ export function CabinetLineDigest({
     case "sticker_sheet":
     case "postcard":
       return line.sheetSummary ? <SheetLineSummaryView data={line.sheetSummary} productType={line.productType} className="mb-0" /> : null;
+    case "custom_item":
+      return line.customItem ? (
+        <div data-testid="cabinet-custom-item" className="text-xs leading-snug text-gray-700">
+          <p>
+            <span className="font-medium text-gray-900">{line.customItem.name}</span>
+            <span className="text-gray-400"> · </span>
+            <span className="tabular-nums">{t.pricePending.pieces(line.customItem.quantity)}</span>
+          </p>
+          {line.customItem.comment ? (
+            <p className="mt-0.5 whitespace-pre-line text-gray-600">{line.customItem.comment}</p>
+          ) : null}
+          {line.linePriceMdl != null ? (
+            <p className="mt-0.5 text-[11px] font-medium tabular-nums text-gray-900">
+              {formatAmountMdl(line.linePriceMdl, t.admin.currency)}
+            </p>
+          ) : line.pricePending ? (
+            <p data-testid="cabinet-line-price-pending" className="mt-0.5 text-[11px] font-medium text-amber-700">
+              {t.pricePending.studioPrices}
+            </p>
+          ) : line.inOrderTotal ? (
+            <p className="mt-0.5 text-[11px] text-gray-500">{t.pricePending.lineInOrderTotal}</p>
+          ) : null}
+        </div>
+      ) : null;
     default:
       // Paper print: colour / B&W · format · copies, once per distinct setting.
       return files.length > 0 ? <OrderFileSpecs files={files} t={t} compact /> : null;

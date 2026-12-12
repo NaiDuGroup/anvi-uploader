@@ -9,6 +9,7 @@ import {
   type LineStatusChangeRequest,
 } from "@/lib/orderLineStatusUpdate";
 import { SETTABLE_LINE_STATUSES } from "@/lib/orderStatusFromLines";
+import { PRICE_REQUIRED_CODE, priceRequiredBody } from "@/lib/orderPriceGuard";
 
 /**
  * Shared handler of the line status endpoints:
@@ -55,6 +56,9 @@ export async function handleLineStatusPatch(
     return NextResponse.json({ orders: results });
   } catch (error) {
     if (error instanceof LineStatusError) {
+      if (error.code === PRICE_REQUIRED_CODE) {
+        return NextResponse.json({ ...priceRequiredBody(error.orderId ? [error.orderId] : []), orderId: error.orderId }, { status: 409 });
+      }
       return NextResponse.json({ error: error.code, orderId: error.orderId }, { status: error.httpStatus });
     }
     console.error("Failed to set line status:", error);

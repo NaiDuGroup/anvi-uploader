@@ -118,6 +118,8 @@ const ORDER_LINE_LIST_SELECT = {
   sublimationLineData: true,
   /** Storefront cart-line snapshot (photo / document print options per file). */
   shopLineData: true,
+  /** «Другое изделие»: name, comment, quantity. */
+  customItemData: true,
   /** «Набор»: badge «Набор: … ×N» on the line card. */
   setData: true,
   /** Per-line production status: badge next to the line code, «готово 1 из 3» in the list. */
@@ -158,6 +160,8 @@ interface FetchOrdersParams {
   needsProcurementOnly?: boolean;
   /** Only orders with a «Нужен макет» line. */
   needsLayoutOnly?: boolean;
+  /** «Без цены»: dealer orders the studio has not priced yet (not cancelled by the dealer). */
+  noPriceOnly?: boolean;
   statuses?: OrderStatus[];
   dateFrom?: string;
   dateTo?: string;
@@ -223,6 +227,7 @@ export async function fetchOrdersData(
     dateToFilter,
     needsProcurementFilter,
     needsLayoutFilter,
+    noPriceFilter,
     extraFilter,
   } = await orderListFilterSql(user.id, params);
 
@@ -237,6 +242,7 @@ export async function fetchOrdersData(
       ${dateToFilter}
       ${needsProcurementFilter}
       ${needsLayoutFilter}${extraFilter}
+      ${noPriceFilter}
   `;
 
   const timings: Record<string, number> = {};

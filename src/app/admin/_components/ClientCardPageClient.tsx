@@ -69,6 +69,8 @@ interface ClientOrdersResponse {
     unpaidCount: number;
     unpaidTotalMdl: number;
     paidTotalMdl: number;
+    /** Unpaid dealer orders without a price (skipped by «всё оплачено»). */
+    noPriceCount?: number;
   };
 }
 
@@ -122,6 +124,10 @@ export default function ClientCardPageClient({
           return t.uv.productType;
         case "sublimation_print":
           return t.sublimation.productType;
+        case "custom_item":
+          return t.pricePending.customTypeLabel;
+        case "mixed":
+          return t.cabinet.orderProductMixed;
         default:
           return t.cabinet.orderProductPaper;
       }
@@ -150,7 +156,10 @@ export default function ClientCardPageClient({
           credentials: "same-origin",
           body: JSON.stringify({ isPaid: !order.isPaid }),
         });
-        if (!res.ok) throw new Error(t.admin.clientCardMarkPaidFailed);
+        if (!res.ok) {
+          const body = (await res.json().catch(() => null)) as { code?: string } | null;
+          throw new Error(body?.code === "price_required" ? t.pricePending.guardHint : t.admin.clientCardMarkPaidFailed);
+        }
         await mutateOrders();
       } catch (err) {
         setBulkError(
@@ -175,8 +184,13 @@ export default function ClientCardPageClient({
         body: JSON.stringify({}),
       });
       if (!res.ok) throw new Error(t.admin.clientCardMarkPaidFailed);
-      const data = (await res.json()) as { paidCount: number };
-      setBulkMessage(t.admin.clientCardMarkPaidDone(data.paidCount));
+      const data = (await res.json()) as { paidCount: number; skippedNoPriceCount?: number };
+      const skipped = data.skippedNoPriceCount ?? 0;
+      setBulkMessage(
+        skipped > 0
+          ? `${t.admin.clientCardMarkPaidDone(data.paidCount)} · ${t.pricePending.skippedNoPrice(skipped)}`
+          : t.admin.clientCardMarkPaidDone(data.paidCount),
+      );
       setConfirmAllOpen(false);
       await mutateOrders();
     } catch (err) {
@@ -304,7 +318,11 @@ export default function ClientCardPageClient({
         />
         <SummaryCard
           label={t.admin.clientCardSummaryUnpaidOrders}
-          value={String(summary?.unpaidCount ?? 0)}
+          value={
+            (summary?.noPriceCount ?? 0) > 0
+              ? t.pricePending.unpaidSplit(summary?.unpaidCount ?? 0, summary?.noPriceCount ?? 0)
+              : String(summary?.unpaidCount ?? 0)
+          }
           tone={hasDebt ? "red" : "neutral"}
         />
         <SummaryCard
@@ -461,10 +479,15 @@ export default function ClientCardPageClient({
             </h2>
             <p className="mt-2 text-sm text-gray-600">
               {t.admin.clientCardMarkAllPaidConfirmBody(
-                summary.unpaidCount,
+                summary.unpaidCount - (summary.noPriceCount ?? 0),
                 formatAmountMdl(summary.unpaidTotalMdl, t.admin.currency),
               )}
             </p>
+            {(summary.noPriceCount ?? 0) > 0 ? (
+              <p data-testid="client-card-no-price-skip" className="mt-2 text-sm text-amber-700">
+                {t.pricePending.willSkipNoPrice(summary.noPriceCount ?? 0)}
+              </p>
+            ) : null}
             <div className="mt-6 flex gap-2">
               <Button
                 variant="outline"

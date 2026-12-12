@@ -21,7 +21,7 @@ import { ActiveFilterChips, FilterMenu, type FilterChip, type MenuRow } from "./
 type T = ReturnType<typeof useLanguageStore.getState>["t"];
 
 /** «Тип продукции» menu order: the common studio products first, UV next to UV-DTF. */
-const TYPE_MENU_ORDER: readonly OrderTypeFilterValue[] = [
+export const TYPE_MENU_ORDER: readonly OrderTypeFilterValue[] = [
   "paper_print",
   "large_format_print",
   "notebook",
@@ -35,6 +35,7 @@ const TYPE_MENU_ORDER: readonly OrderTypeFilterValue[] = [
   "uv_print",
   "uv_dtf",
   "sublimation_print",
+  "custom_item",
   "set_box",
 ];
 

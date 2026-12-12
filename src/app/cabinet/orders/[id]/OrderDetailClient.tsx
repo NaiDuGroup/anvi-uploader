@@ -453,7 +453,13 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="text-gray-300">—</span>
+                {isCancelled ? (
+                  <span className="text-gray-300">—</span>
+                ) : (
+                  <span data-testid="cabinet-order-price-pending" className="text-sm font-medium text-amber-700">
+                    {t.pricePending.studioPrices}
+                  </span>
+                )}
                 {order.urgency?.urgent && !isCancelled ? (
                   <span
                     data-testid="cabinet-order-urgent"

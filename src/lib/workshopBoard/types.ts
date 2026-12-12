@@ -237,7 +237,16 @@ export type LineFacts =
   | { kind: "dtf"; data: DtfLineFacts }
   | { kind: "uv"; data: UvLineFacts }
   | { kind: "sublimation"; data: SublimationLineFacts }
-  | { kind: "paper"; data: PaperLineFacts };
+  | { kind: "paper"; data: PaperLineFacts }
+  | { kind: "custom"; data: CustomItemLineFacts };
+
+/** «Другое изделие (цену назначит студия)»: free name, comment, pieces; no layout. */
+export interface CustomItemLineFacts {
+  name: string;
+  comment: string | null;
+  quantity: number;
+  fileCount: number;
+}
 
 // ─── Board line item ───────────────────────────────────────────────────────────
 
@@ -278,6 +287,8 @@ export interface WorkshopBoardLine {
   dealerEditedAt?: string | null;
   /** The order's client is a dealer (`StudioCustomer.isDealer`): «Дилер» chip. */
   isDealerOrder?: boolean;
+  /** «Без цены»: dealer order not priced yet — it cannot go to print (`orderPriceGuard.ts`). */
+  noPrice?: boolean;
   /** «срочно по заявке дилера · +50 лей» (null = no dealer request). */
   dealerUrgency?: { feeMdl: number; waived: boolean } | null;
   unreadCommentCount: number;
@@ -413,6 +424,7 @@ export const SECTION_ORDER: readonly BoardSectionKey[] = [
   "uv_dtf",
   "sublimation_print",
   "paper_print",
+  "custom_item",
 ];
 
 export function isBoardSectionKey(value: string): value is BoardSectionKey {

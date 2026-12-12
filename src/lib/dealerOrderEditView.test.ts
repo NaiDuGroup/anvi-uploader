@@ -24,6 +24,8 @@ function leakedPaths(value: unknown, path = ""): string[] {
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     const p = path ? `${path}.${k}` : k;
     const emptyObject = v != null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0;
+    // `studioPrice` (top level): the studio's «ручная цена» — what the dealer pays, shown read-only.
+    if (p === "studioPrice") continue;
     if (SECRET_KEY.test(k) && !emptyObject) out.push(p);
     out.push(...leakedPaths(v, p));
   }
@@ -256,5 +258,15 @@ describe("toDealerEditLine: «Набор» set lines", () => {
     const plain = toDealerEditLine(source({ productType: "mug" }));
     expect(plain.setGroupId).toBeNull();
     expect(plain.setData).toBeNull();
+  });
+});
+
+describe("toDealerEditLine: the studio's price of a line", () => {
+  it("carries the studio's per-piece price of a «Другое изделие», nothing for a calculated line", () => {
+    const priced = toDealerEditLine(
+      source({ productType: "custom_item", customItemData: { name: "Пазл", quantity: 3 }, manualUnitPriceMdl: 80 }),
+    );
+    expect(priced.studioPrice).toEqual({ unitMdl: 80, lineTotalMdl: null });
+    expect(toDealerEditLine(source({ productType: "custom_item", customItemData: { name: "Пазл", quantity: 3 } })).studioPrice).toBeNull();
   });
 });

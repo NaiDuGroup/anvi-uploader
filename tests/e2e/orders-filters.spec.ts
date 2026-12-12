@@ -280,6 +280,26 @@ test.describe("admin orders filters", () => {
     await expect(page.getByTestId("admin-filter-more-panel")).toHaveCount(0);
   });
 
+  test("«Без цены» works by link together with «Ещё фильтры»; its chip and checkbox", async ({ page }) => {
+    await loginAs(page, ADMIN);
+    // Dealer orders without a price: #1 #3 #5; unpaid of them: #1 #5. The ЦЕХ panel
+    // follows «Оплата» only (#4 #5), as with the other checkbox filters.
+    await page.goto(`/admin/orders?q=${run}&noPrice=1&paid=unpaid`);
+    await expect(chip(page, "Без цены")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByTestId("admin-filter-no-price")).toBeChecked();
+    await expect(page.getByTestId("admin-filter-more")).toContainText("1");
+    await expectCounts(page, 2, 2);
+
+    await chip(page, "Оплата").getByRole("button").click();
+    await expect(page).toHaveURL(/noPrice=1/);
+    await expectCounts(page, 3, 2);
+
+    await page.getByTestId("admin-filter-reset-all").click();
+    await expect(page).not.toHaveURL(/noPrice=/);
+    await expect(page.getByTestId("admin-filter-no-price")).not.toBeChecked();
+    await expectCounts(page, 5, 2);
+  });
+
   test("board / invoice link with saved filters shows the order; «скрыты фильтрами — показать»", async ({ page }) => {
     await loginAs(page, ADMIN);
     // Saved filters: created by superadmin + paid → #3 only; the hint counts the other 4.

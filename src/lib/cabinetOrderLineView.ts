@@ -13,6 +13,7 @@ import {
   type SheetLinePublicSummary,
 } from "@/lib/businessCard/sheetLinePublicSummary";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData, type CustomItemLineData } from "@/lib/customItem";
 
 /**
  * Keys of a frozen mug / notebook / pen snapshot the customer list may see:
@@ -64,6 +65,14 @@ export type CabinetOrderLineView = {
   sublimationSummary: SublimationPublicSummary | null;
   largeFormatSummary: LfLineSummaryParts | null;
   sheetSummary: SheetLinePublicSummary | null;
+  /** «Другое изделие»: the customer's own name, comment and pieces. */
+  customItem?: CustomItemLineData | null;
+  /** A line of an order without a price that the studio has not priced yet: «Цену назначит студия». */
+  pricePending?: boolean;
+  /** «Другое изделие» / paper print with the studio's price: the line total (price per piece × pieces). Sell price only. */
+  linePriceMdl?: number | null;
+  /** «Другое изделие» without its own price on a priced order: «в сумме заказа». */
+  inOrderTotal?: boolean;
 };
 
 export type CabinetOrderLineSource = {
@@ -79,6 +88,9 @@ export type CabinetOrderLineSource = {
   sublimationLineData: unknown;
   /** «Набор»: a ready set's zone line names the set's item, not a client item. */
   setData?: unknown;
+  /** «Другое изделие» (`OrderLine.customItemData`) and the studio's price per piece. */
+  customItemData?: unknown;
+  manualUnitPriceMdl?: number | null;
 };
 
 /**
@@ -88,9 +100,22 @@ export type CabinetOrderLineSource = {
  */
 export function toCabinetOrderLineView(
   line: CabinetOrderLineSource,
-  opts: { sheetImposition?: boolean } = {},
+  opts: {
+    sheetImposition?: boolean;
+    /** The order has a price (then no line says «Цену назначит студия»). */
+    orderPriced?: boolean;
+    /** Dealer price of this stored line (`dealerStoredLineTotalsMdl`); null = unpriced; undefined = not computed. */
+    lineTotalMdl?: number | null;
+    /** Copies on the line's files (the pieces a paper print line is billed for). */
+    fileCopies?: number;
+  } = {},
 ): CabinetOrderLineView {
+  const custom = line.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(line.customItemData) : null;
+  const unit = typeof line.manualUnitPriceMdl === "number" && line.manualUnitPriceMdl > 0 ? line.manualUnitPriceMdl : null;
+  const pricePending = opts.orderPriced === false && opts.lineTotalMdl === null;
   const k = line.productType;
+  const pieces = custom ? custom.quantity : k === "paper_print" ? (opts.fileCopies ?? 0) : 0;
+  const linePriceMdl = unit != null && pieces > 0 ? Math.round(unit * pieces * 100) / 100 : null;
   return {
     id: line.id,
     productType: k,
@@ -110,5 +135,20 @@ export function toCabinetOrderLineView(
             production: opts.sheetImposition === true,
           })
         : null,
+    ...(k === CUSTOM_ITEM_PRODUCT_TYPE
+      ? {
+          customItem: custom,
+          linePriceMdl,
+          inOrderTotal: unit == null && opts.orderPriced === true,
+        }
+      : linePriceMdl != null
+        ? { linePriceMdl }
+        : {}),
+    ...(pricePending ? { pricePending: true } : {}),
   };
+}
+
+/** Copies of one line's files, out of the order's files. */
+export function lineFileCopies(files: readonly { orderLineId: string | null; copies: number }[], lineId: string): number {
+  return files.reduce((sum, f) => (f.orderLineId === lineId ? sum + f.copies : sum), 0);
 }

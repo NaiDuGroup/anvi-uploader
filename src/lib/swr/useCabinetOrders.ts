@@ -9,6 +9,8 @@ export interface CabinetOrdersSummary {
   allCount: number;
   totalDue: number;
   unpaidCount: number;
+  /** Live unpaid orders without a price yet («Ждут цены»). */
+  waitingPriceCount?: number;
   /** Client-visible statuses that occur in the customer's orders. */
   statuses: string[];
   /** Orders waiting for the customer's new layout (all pages). */

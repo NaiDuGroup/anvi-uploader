@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import type { OrderStatus } from "@/lib/validations";
+import { orderStatusRequiresPrice } from "@/lib/orderPriceGuard";
 import {
   ADMIN_STATUSES,
   WORKSHOP_STATUSES,
@@ -22,7 +23,8 @@ export const StatusDropdown = memo(function StatusDropdown({
   statusTriggerTestScope,
   isSaving = false,
 }: {
-  order: { id: string; status: string };
+  /** `noPrice`: «Ждёт цены» — print and later statuses are disabled until the order is priced. */
+  order: { id: string; status: string; noPrice?: boolean };
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   isWorkshop: boolean;
   onStatusChange: (id: string, status: string) => Promise<void>;
@@ -109,11 +111,14 @@ export const StatusDropdown = memo(function StatusDropdown({
         >
           {statuses.map((s) => {
             const isActive = s === order.status;
+            const needsPrice = !isActive && order.noPrice === true && orderStatusRequiresPrice(s);
             return (
               <button
                 key={s}
                 type="button"
                 data-testid={`status-option-${s}`}
+                disabled={needsPrice}
+                title={needsPrice ? t.pricePending.guardHint : undefined}
                 onClick={() => {
                   setOpen(false);
                   if (s !== order.status) onStatusChange(order.id, s);
@@ -121,7 +126,9 @@ export const StatusDropdown = memo(function StatusDropdown({
                 className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors ${
                   isActive
                     ? "bg-gray-50 font-medium text-gray-900"
-                    : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                    : needsPrice
+                      ? "cursor-not-allowed text-gray-300"
+                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
                 }`}
               >
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 ${STATUS_DOT_COLORS[s] ?? "bg-gray-400"}`} />

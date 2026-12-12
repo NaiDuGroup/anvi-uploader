@@ -131,6 +131,7 @@ import { SublimationLineError } from "@/lib/sublimation/sublimationLineCalc";
 import { consumeMugPrintStock, deductSublimationLineStock } from "@/lib/sublimation/sublimationOrderStock";
 import { resolveSublimationLine } from "@/lib/sublimation/resolveSublimationLine";
 import type { SublimationLineData } from "@/lib/sublimation/types";
+import { buildCustomItemLineData, CUSTOM_ITEM_PRODUCT_TYPE, type CustomItemLineData } from "@/lib/customItem";
 
 /** Hard cap on positions after each file is split onto its own line. */
 export const MAX_ORDER_LINES = 50;
@@ -188,6 +189,7 @@ export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
       line.productType === "dtf_apparel" ||
       line.productType === "uv_print" ||
       line.productType === "sublimation_print" ||
+      line.productType === CUSTOM_ITEM_PRODUCT_TYPE ||
       (line.productType === "large_format_print" && (line.lfFileBatch === true || line.contourCut != null)) ||
       keepWhole?.(line) === true
     ) {
@@ -261,6 +263,10 @@ export type ResolvedAdminOrderLine = {
   /** «Набор»: stock line of a set — the A/B box / C set item variant (null when the SKU is not a stock item). */
   setBoxExtras?: {
     stockVariantId: string | null;
+  };
+  /** «Другое изделие» (`custom_item`): name, comment, pieces (`OrderLine.customItemData`). */
+  customItemExtras?: {
+    customItemData: CustomItemLineData;
   };
 };
 
@@ -515,6 +521,14 @@ export async function resolveAdminOrderLineProducts(
     }
   }
 
+  let customItemExtras: ResolvedAdminOrderLine["customItemExtras"];
+  if (line.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
+    if (!line.customItem || line.quantity == null) {
+      throw new AdminOrderResolveError("custom_item_details_required");
+    }
+    customItemExtras = { customItemData: buildCustomItemLineData(line.customItem, line.quantity) };
+  }
+
   return {
     input: line,
     mugExtras,
@@ -525,6 +539,7 @@ export async function resolveAdminOrderLineProducts(
     dtfExtras,
     uvExtras,
     sublimationExtras,
+    customItemExtras,
   };
 }
 

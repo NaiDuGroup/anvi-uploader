@@ -24,6 +24,8 @@ export interface OrdersUrlFilters {
   hideDelivered: boolean;
   needsProcurementOnly: boolean;
   needsLayoutOnly: boolean;
+  /** «Без цены»: dealer orders not priced yet. */
+  noPriceOnly: boolean;
   /** «Ещё фильтры» (`types`, `urgent`, `paid`, `delivery`, `sentBy`). */
   extra: OrderExtraFilters;
 }
@@ -38,6 +40,7 @@ export const DEFAULT_ORDERS_URL_FILTERS: OrdersUrlFilters = {
   hideDelivered: false,
   needsProcurementOnly: false,
   needsLayoutOnly: false,
+  noPriceOnly: false,
   extra: EMPTY_ORDER_EXTRA_FILTERS,
 };
 
@@ -52,6 +55,7 @@ const KEYS = {
   hideDelivered: "hideDelivered",
   needsProcurementOnly: "procurement",
   needsLayoutOnly: "needsLayout",
+  noPriceOnly: "noPrice",
 } as const satisfies Record<Exclude<keyof OrdersUrlFilters, "extra">, string>;
 
 const EXTRA_KEYS: readonly string[] = Object.values(ORDER_EXTRA_FILTER_KEYS);
@@ -107,6 +111,7 @@ export function ordersFiltersFromUrl(params: URLSearchParams): {
       hideDelivered: flag(KEYS.hideDelivered),
       needsProcurementOnly: flag(KEYS.needsProcurementOnly),
       needsLayoutOnly: flag(KEYS.needsLayoutOnly),
+      noPriceOnly: flag(KEYS.noPriceOnly),
       extra: orderExtraFiltersFromParams(params),
     },
   };
@@ -130,6 +135,7 @@ export function ordersFiltersToQuery(filters: OrdersUrlFilters, current: string)
   if (filters.hideDelivered) params.set(KEYS.hideDelivered, "1");
   if (filters.needsProcurementOnly) params.set(KEYS.needsProcurementOnly, "1");
   if (filters.needsLayoutOnly) params.set(KEYS.needsLayoutOnly, "1");
+  if (filters.noPriceOnly) params.set(KEYS.noPriceOnly, "1");
   setOrderExtraFilterParams(params, filters.extra);
   // Commas in `status=NEW,IN_PROGRESS` read better unescaped.
   return params.toString().replace(/%2C/gi, ",");

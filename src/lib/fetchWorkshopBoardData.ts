@@ -1,4 +1,5 @@
 import { giftSetBoardFlags, giftSetBoardSkus, procurementVariantIds, type GiftSetBoardFlags } from "@/lib/giftSet/giftSetBoard";
+import { isUnpricedDealerOrder } from "@/lib/orderPriceGuard";
 import { Prisma } from "@prisma/client";
 import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
@@ -59,6 +60,7 @@ export const ORDER_LINE_SELECT = {
   uvLineData: true,
   sublimationLineData: true,
   shopLineData: true,
+  customItemData: true,
   setGroupId: true,
   setData: true,
   productionStatus: true,
@@ -230,6 +232,7 @@ export async function fetchWorkshopBoardData(
         isPrio: true,
         dealerEditedAt: true,
         studioClient: { select: { isDealer: true } },
+        price: true,
         urgencyFee: true,
         urgencyByDealerAt: true,
         urgencyFeeWaivedAt: true,
@@ -309,6 +312,7 @@ export async function fetchWorkshopBoardData(
     isPrio: o.isPrio,
     dealerEditedAt: o.dealerEditedAt ? o.dealerEditedAt.toISOString() : null,
     isDealerOrder: o.studioClient?.isDealer === true,
+    noPrice: isUnpricedDealerOrder({ price: o.price, isDealerClient: o.studioClient?.isDealer === true }),
     dealerUrgency: adminDealerUrgencyView(o),
     unreadCommentCount: unreadCounts.get(o.id) ?? 0,
     commentCount: totalMap.get(o.id) ?? 0,
@@ -345,6 +349,7 @@ export async function fetchWorkshopBoardData(
       uvLineData: line.uvLineData,
       sublimationLineData: line.sublimationLineData,
       shopLineData: line.shopLineData,
+      customItemData: line.customItemData,
       setData: line.setData,
       giftSetFlags: setFlagsByLine.get(line.id) ?? null,
       productionStatus: line.productionStatus,

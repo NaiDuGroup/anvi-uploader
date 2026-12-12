@@ -3,6 +3,8 @@ import { uvErrorCodeFromZodIssues } from "@/lib/uv/uvErrors";
 import { giftSetStockHeldForOrder } from "@/lib/giftSet/giftSetStock";
 import { isStaffOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKeys";
 import { chargedUrgencyFeeMdl, staffPriceToStored } from "@/lib/dealerUrgency";
+import { fillDealerOrderPrice } from "@/lib/orderCreate/dealerPriceFill";
+import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { SHOP_ORDER_EDIT_BLOCKED_MESSAGE } from "@/lib/shop/orderFlags";
 import {
@@ -226,19 +228,29 @@ export async function PATCH(
       clientNameForOrder,
       nextClientId,
     );
+    const isDealerClient = nextClientId
+      ? (await prisma.studioCustomer.findUnique({ where: { id: nextClientId }, select: { isDealer: true } }))
+          ?.isDealer === true
+      : false;
+    // «Ждёт цены»: a dealer order saved without a price gets the line sum once every line is priced.
+    scalarPatch.price = await fillDealerOrderPrice({
+      price: scalarPatch.price,
+      isDealerClient,
+      resolved,
+      chargedUrgencyFeeMdl: chargedUrgencyFeeMdl(oldOrder),
+    });
 
-    await prisma.$transaction(
-      (tx) =>
-        syncAdminOrderStructureInTx(
-          tx,
-          oldOrder,
-          structure,
-          resolved,
-          user.id,
-          scalarPatch,
-        ),
-      HEAVY_TX_OPTIONS,
-    );
+    await prisma.$transaction(async (tx) => {
+      await syncAdminOrderStructureInTx(tx, oldOrder, structure, resolved, user.id, scalarPatch);
+      // The dealer learns the price in the order chat.
+      await notifyDealerPriceSetInTx(tx, {
+        orderId: id,
+        userId: user.id,
+        isDealerClient,
+        oldPrice: oldOrder.price,
+        newPrice: scalarPatch.price,
+      });
+    }, HEAVY_TX_OPTIONS);
 
     const out = await prisma.order.findUniqueOrThrow({
       where: { id },

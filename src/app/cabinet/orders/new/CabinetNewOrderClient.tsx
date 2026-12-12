@@ -1335,6 +1335,7 @@ export default function CabinetNewOrderClient({
             dtf_apparel: 0,
             uv_print: 0,
             sublimation_print: 0,
+            custom_item: 0,
           }}
         />
 

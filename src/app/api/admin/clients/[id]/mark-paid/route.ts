@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isUnpricedDealerOrder, priceRequiredBody } from "@/lib/orderPriceGuard";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
@@ -54,13 +55,13 @@ export async function POST(
   const { id } = await params;
   const client = await prisma.studioCustomer.findUnique({
     where: { id },
-    select: { id: true },
+    select: { id: true, isDealer: true },
   });
   if (!client) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const targets = await prisma.order.findMany({
+  let targets = await prisma.order.findMany({
     where: {
       clientId: id,
       deletedAt: null,
@@ -72,8 +73,20 @@ export async function POST(
     select: { id: true, price: true, source: true, paymentStatus: true },
   });
 
+  // «Ждёт цены»: a dealer's order without a price is never marked paid. Named
+  // orders → refused; «all unpaid» → those are left out (and counted).
+  const unpriced = targets.filter((o) => isUnpricedDealerOrder({ price: o.price, isDealerClient: client.isDealer }));
+  if (unpriced.length > 0 && parsed.data.orderIds) {
+    return NextResponse.json(priceRequiredBody(unpriced.map((o) => o.id)), { status: 409 });
+  }
+  const skippedNoPriceCount = unpriced.length;
+  if (skippedNoPriceCount > 0) {
+    const skip = new Set(unpriced.map((o) => o.id));
+    targets = targets.filter((o) => !skip.has(o.id));
+  }
+
   if (targets.length === 0) {
-    return NextResponse.json({ paidCount: 0, paidTotalMdl: 0 });
+    return NextResponse.json({ paidCount: 0, paidTotalMdl: 0, ...(skippedNoPriceCount > 0 ? { skippedNoPriceCount } : {}) });
   }
 
   const paidAt = new Date();
@@ -110,5 +123,9 @@ export async function POST(
     targets.reduce((sum, o) => sum + (serializeOrderPrice(o.price) ?? 0), 0),
   );
 
-  return NextResponse.json({ paidCount: targets.length, paidTotalMdl });
+  return NextResponse.json({
+    paidCount: targets.length,
+    paidTotalMdl,
+    ...(skippedNoPriceCount > 0 ? { skippedNoPriceCount } : {}),
+  });
 }

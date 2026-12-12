@@ -3714,4 +3714,33 @@ export interface TranslationDictionary {
     boxNotInStock: (sku: string) => string;
     roleNames: { pen: string; notebook: string; mug: string };
   };
+  /** Dealer orders without a price («Ждёт цены») and «Другое изделие». */
+  pricePending: {
+    chooseType: string;
+    notPaperHint: string;
+    notPaperAction: string;
+    customTypeLabel: string;
+    customTypeHint: string;
+    quantityLabel: string;
+    customBoardSection: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    commentLabel: string;
+    commentPlaceholder: string;
+    blockName: string;
+    fileOptional: string;
+    pieces: (n: number) => string;
+    studioPrices: string;
+    noPriceChip: string;
+    noPriceChipTitle: string;
+    noPriceFilter: string;
+    guardHint: string;
+    willSkipNoPrice: (n: number) => string;
+    unpaidSplit: (n: number, noPrice: number) => string;
+    skippedNoPrice: (n: number) => string;
+    waitingPrice: (n: number) => string;
+    lineInOrderTotal: string;
+    staffCustomHint: string;
+    partialTotal: string;
+  };
 }

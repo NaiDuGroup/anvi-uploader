@@ -27,6 +27,8 @@ export type AdminOrderLineGroup = {
   shopLineData?: unknown;
   /** «Набор» (`OrderLine.setData`). */
   setData?: unknown;
+  /** «Другое изделие» (`OrderLine.customItemData`): name, comment, pieces. */
+  customItemData?: unknown;
   /** `OrderLine.productionStatus`; absent on the synthetic legacy line. */
   productionStatus?: string;
   /** «Нужен макет» details (only while `productionStatus` is NEEDS_LAYOUT). */

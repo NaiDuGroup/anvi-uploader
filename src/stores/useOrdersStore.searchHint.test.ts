@@ -13,6 +13,7 @@ const NONE = {
   hideDelivered: false,
   needsProcurementOnly: false,
   needsLayoutOnly: false,
+  noPriceOnly: false,
   statuses: [] as OrderStatus[],
   dateFrom: "",
   dateTo: "",
@@ -50,6 +51,7 @@ describe("searchHiddenCountQuery", () => {
 
   it("one boolean filter is enough", () => {
     expect(searchHiddenCountQuery({ ...NONE, search: "a", needsLayoutOnly: true })).toBe("search=a&needsLayout=true");
+    expect(searchHiddenCountQuery({ ...NONE, search: "a", noPriceOnly: true })).toBe("search=a&noPrice=true");
   });
 });
 

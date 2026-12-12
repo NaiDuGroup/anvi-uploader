@@ -16,9 +16,37 @@ import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { round2 } from "@/lib/money";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
+import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
+import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLines/manualLinePrice";
 
 function lineCopies(r: ResolvedAdminOrderLine): number {
+  // «Другое изделие»: files are optional, the pieces are on the line.
+  if (r.customItemExtras) return r.customItemExtras.customItemData.quantity;
   return r.input.files.reduce((sum, f) => sum + (Number.isFinite(f.copies) ? f.copies : 0), 0);
+}
+
+/**
+ * The staff «ручная цена» of a line (an edit of a dealer order in the staff
+ * wizard), as the line total; undefined when the line has none (priced by the
+ * calculator). Dealers never send manual prices.
+ */
+function manualLineTotal(r: ResolvedAdminOrderLine, qty: number): number | null | undefined {
+  const pt = r.input.productType;
+  if (isManualUnitPriceType(pt)) {
+    const unit = r.manualUnitPriceMdl;
+    if (unit == null) return undefined;
+    if (pt === "pen") return sellOrNull(penLineTotalMdl(unit, qty));
+    return sellOrNull(round2(unit * qty));
+  }
+  const snapshot =
+    r.largeFormatExtras?.largeFormatLineData ??
+    r.dtfExtras?.dtfLineData ??
+    r.uvExtras?.uvLineData ??
+    r.sublimationExtras?.sublimationLineData ??
+    r.businessCardExtras?.businessCardLineData;
+  const manual = storedManualLineTotalMdl(snapshot);
+  return manual == null ? undefined : sellOrNull(manual);
 }
 
 /** Dealer price per piece: the dealer price when set, else the retail one (as the wizard shows). */
@@ -74,9 +102,11 @@ function designerUvUnit(
 /**
  * Dealer sell total of every resolved order line, computed on the server the
  * same way the order wizard quotes it. Null for a line without a price
- * (paper print, «other» item, item without a price, sheet paper without a
- * price per sheet, UV / sublimation print without a rate) — the studio prices
- * it. A computed 0 is never a price: it would make the line free.
+ * («Другое изделие», paper print, «other» item,
+ * item without a price, sheet paper without a price per sheet, UV /
+ * sublimation print without a rate) — the studio prices it. A computed 0 is
+ * never a price: it would make the line free. A staff «ручная цена» (staff
+ * edit of a dealer order) wins over the calculated price.
  */
 export async function dealerLineTotalsMdl(
   resolved: ResolvedAdminOrderLine[],
@@ -97,6 +127,15 @@ export async function dealerLineTotalsMdl(
     } else if (r.giftSetExtras) {
       // «Набор»: the line's share of the set price (dealer price of the template).
       out.push(sellOrNull(r.giftSetExtras.setData.lineTotalMdl));
+    } else if (manualLineTotal(r, qty) !== undefined) {
+      out.push(manualLineTotal(r, qty) ?? null);
+    } else if (pt === CUSTOM_ITEM_PRODUCT_TYPE) {
+      // «Другое изделие»: no price until the studio sets one.
+      out.push(null);
+    } else if (pt === "paper_print") {
+      // «Печать на бумаге» from a dealer is almost never paper (an item photo on the default
+      // type): no list price — the studio prices it (owner 2026-12-12).
+      out.push(null);
     } else if (pt === "large_format_print") {
       // Grouped lines carry the group share; a line resolved on its own (one
       // roll, size preset) has its total in the line snapshot.
@@ -181,4 +220,72 @@ export function dealerOrderTotalMdl(
   if (lineTotals.length === 0 || lineTotals.some((t) => t == null || !(t > 0))) return null;
   const sum = lineTotals.reduce<number>((s, t) => s + (t ?? 0), 0);
   return sum > 0 ? round2(sum) : null;
+}
+
+/** A stored order line as {@link dealerStoredLineTotalsMdl} reads it. */
+export interface StoredDealerPriceLine {
+  productType: string;
+  stockVariantId?: string | null;
+  penProductSnapshot?: unknown;
+  largeFormatLineData?: unknown;
+  businessCardLineData?: unknown;
+  dtfLineData?: unknown;
+  uvLineData?: unknown;
+  sublimationLineData?: unknown;
+  setGroupId?: string | null;
+  setData?: unknown;
+  customItemData?: unknown;
+  manualUnitPriceMdl?: number | string | { toString(): string } | null;
+  files: { copies: number; color: string; paperType: string | null; pageCount: number | null }[];
+}
+
+/**
+ * Dealer price of every STORED line of an order, the way the order was priced
+ * (stored snapshots, staff prices; paper and stock items at today's list) —
+ * which lines still wait for the studio («Цену назначит студия» per line in
+ * the cabinet). Null = not priced. A set's box counts as priced (0).
+ */
+export async function dealerStoredLineTotalsMdl(lines: readonly StoredDealerPriceLine[]): Promise<(number | null)[]> {
+  const resolved = lines.map((l): ResolvedAdminOrderLine => {
+    const setData = l.setGroupId ? parseOrderLineSetData(l.setData) : null;
+    const custom = l.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(l.customItemData) : null;
+    const manual = l.manualUnitPriceMdl == null ? null : Number(l.manualUnitPriceMdl.toString());
+    return {
+      input: {
+        productType: l.productType,
+        files: l.files.map((f) => ({
+          fileName: "",
+          fileUrl: "",
+          copies: f.copies,
+          color: f.color === "bw" ? "bw" : "color",
+          ...(f.paperType != null ? { paperType: f.paperType } : {}),
+          ...(f.pageCount != null ? { pageCount: f.pageCount } : {}),
+        })),
+      } as ResolvedAdminOrderLine["input"],
+      ...(setData && l.setGroupId ? { giftSetExtras: { setGroupId: l.setGroupId, setData } } : {}),
+      ...(l.largeFormatLineData != null
+        ? { largeFormatExtras: { largeFormatMaterialId: "", largeFormatLineData: l.largeFormatLineData as never } }
+        : {}),
+      ...(l.businessCardLineData != null
+        ? { businessCardExtras: { sheetPaperId: "", businessCardLineData: l.businessCardLineData as never, sheetsUsed: 0 } }
+        : {}),
+      ...(l.dtfLineData != null ? { dtfExtras: { dtfLineData: l.dtfLineData as DtfLineData } } : {}),
+      ...(l.uvLineData != null ? { uvExtras: { uvLineData: l.uvLineData as UvLineData } } : {}),
+      ...(l.sublimationLineData != null
+        ? { sublimationExtras: { sublimationLineData: l.sublimationLineData as SublimationLineData } }
+        : {}),
+      ...(l.productType === "mug" ? { mugExtras: { stockVariantId: l.stockVariantId ?? null, mugProductSnapshot: {} } } : {}),
+      ...(l.productType === "notebook"
+        ? { notebookExtras: { stockVariantId: l.stockVariantId ?? null, notebookProductSnapshot: {} } }
+        : {}),
+      ...(l.productType === "pen"
+        ? { penExtras: { stockVariantId: l.stockVariantId ?? null, penProductSnapshot: (l.penProductSnapshot ?? {}) as never } }
+        : {}),
+      ...(custom ? { customItemExtras: { customItemData: custom } } : {}),
+      ...(manual != null && Number.isFinite(manual) ? { manualUnitPriceMdl: manual } : {}),
+    };
+  });
+  const totals = await dealerLineTotalsMdl(resolved, new Map());
+  const free = dealerFreeLines(resolved);
+  return totals.map((t, i) => (free[i] ? 0 : t));
 }

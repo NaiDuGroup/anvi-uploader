@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ISSUE_REASON_CODES } from "@/lib/issueReasonCode";
 import { GIFT_SET_MAX_QUANTITY } from "@/lib/giftSet/giftSet";
 import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
+import { CUSTOM_ITEM_PRODUCT_TYPE, customItemLineInputSchema } from "@/lib/customItem";
 import { DEALER_CANCEL_REASON_MAX, DEALER_CANCEL_REASON_MIN } from "@/lib/dealerOrderModify";
 import { LF_ROLL_PACK_MAX_QUANTITY } from "@/lib/largeFormat/largeFormatRollConstants";
 import { lfFinishingInputSchema } from "@/lib/largeFormat/lfFinishing";
@@ -109,7 +110,11 @@ export const fileSchema = z.object({
   pageCount: z.number().int().min(1).max(100_000).optional(),
 });
 
-export const PRODUCT_TYPES = [
+/**
+ * Product types a guest upload / retail cabinet order may have: every
+ * {@link PRODUCT_TYPES} but the staff / dealer-wizard «Другое изделие».
+ */
+export const PUBLIC_PRODUCT_TYPES = [
   "paper_print",
   "mug",
   "notebook",
@@ -122,6 +127,12 @@ export const PRODUCT_TYPES = [
   "dtf_apparel",
   "uv_print",
   "sublimation_print",
+] as const;
+
+export const PRODUCT_TYPES = [
+  ...PUBLIC_PRODUCT_TYPES,
+  // «Другое изделие (цену назначит студия)»: staff / dealer wizard only (`src/lib/customItem.ts`).
+  CUSTOM_ITEM_PRODUCT_TYPE,
 ] as const;
 export type ProductType = (typeof PRODUCT_TYPES)[number];
 
@@ -590,7 +601,7 @@ function refineSublimationLineAtPath(
  * pricing cannot be tampered with.
  */
 export const cabinetOrderLineSchema = z.object({
-  productType: z.enum(PRODUCT_TYPES),
+  productType: z.enum(PUBLIC_PRODUCT_TYPES),
   mugLayoutData: mugLayoutDataSchema.optional(),
   mugProductId: z.string().uuid().optional(),
   mugOther: z.boolean().optional(),
@@ -632,7 +643,7 @@ export const createOrderSchema = z
     // replaced by the session one); guests get `isValidOrderPhone` in the route.
     phone: z.string().trim().min(8, "Phone number must be at least 8 characters").max(200).optional(),
     notes: z.string().max(500).optional(),
-    productType: z.enum(PRODUCT_TYPES).default("paper_print"),
+    productType: z.enum(PUBLIC_PRODUCT_TYPES).default("paper_print"),
     mugLayoutData: mugLayoutDataSchema.optional(),
     mugProductId: z.string().uuid().optional(),
     mugOther: z.boolean().optional(),
@@ -764,6 +775,20 @@ function refineLineFilesAtPath(
   }
   if (data.set?.role === "box") {
     ctx.addIssue({ code: "custom", message: "set_box_role_requires_box_line", path: [...pathPrefix, "set"] });
+  }
+  // «Другое изделие»: files are optional; the name and the quantity are not.
+  if (data.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
+    const d = data as { customItem?: unknown; quantity?: unknown; set?: unknown };
+    if (d.customItem == null) {
+      ctx.addIssue({ code: "custom", message: "custom_item_name_required", path: [...pathPrefix, "customItem"] });
+    }
+    if (typeof d.quantity !== "number") {
+      ctx.addIssue({ code: "custom", message: "custom_item_quantity_required", path: [...pathPrefix, "quantity"] });
+    }
+    if (d.set != null) {
+      ctx.addIssue({ code: "custom", message: "custom_item_not_in_set", path: [...pathPrefix, "set"] });
+    }
+    return;
   }
   if (data.files.length < 1) {
     ctx.addIssue({ code: "too_small", minimum: 1, inclusive: true, origin: "array", message: "At least one file is required", path: [...pathPrefix, "files"] });
@@ -943,7 +968,9 @@ export const adminOrderLineSchema = z.object({
   designId: z.string().uuid().optional(),
   /** «Набор»: the set this line belongs to. */
   set: giftSetLineInputSchema.optional(),
-  /** At least one file, except a set box line (none; `refineLineFilesAtPath`). */
+  /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `quantity`. */
+  customItem: customItemLineInputSchema.optional(),
+  /** At least one file, except a set box line (none) and «Другое изделие» (optional; `refineLineFilesAtPath`). */
   files: z.array(fileSchema),
 });
 
@@ -1148,7 +1175,9 @@ export const adminOrderUpdateLineSchema = z.object({
   designId: z.string().uuid().optional(),
   /** «Набор»: the set this line belongs to (absent = not in a set). */
   set: giftSetLineInputSchema.optional(),
-  /** At least one file, except a set box line (none; `refineLineFilesAtPath`). */
+  /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `quantity`. */
+  customItem: customItemLineInputSchema.optional(),
+  /** At least one file, except a set box line (none) and «Другое изделие» (optional; `refineLineFilesAtPath`). */
   files: z.array(z.union([existingAdminOrderFilePatchSchema, fileSchema])),
 });
 

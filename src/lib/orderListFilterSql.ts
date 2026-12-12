@@ -22,6 +22,8 @@ export interface OrderListFilterParams {
   needsProcurementOnly?: boolean;
   /** Only orders with a «Нужен макет» line. */
   needsLayoutOnly?: boolean;
+  /** «Без цены»: only dealer orders the studio has not priced yet. */
+  noPriceOnly?: boolean;
   statuses?: OrderStatus[];
   dateFrom?: string;
   dateTo?: string;
@@ -41,6 +43,7 @@ export async function orderListFilterSql(userId: string, params: OrderListFilter
   const hideDelivered = params.hideDelivered ?? false;
   const needsProcurementOnly = params.needsProcurementOnly ?? false;
   const needsLayoutOnly = params.needsLayoutOnly ?? false;
+  const noPriceOnly = params.noPriceOnly ?? false;
   const dateFrom = params.dateFrom?.trim() ?? "";
   const dateTo = params.dateTo?.trim() ?? "";
   const extra = params.extra ?? EMPTY_ORDER_EXTRA_FILTERS;
@@ -75,6 +78,9 @@ export async function orderListFilterSql(userId: string, params: OrderListFilter
   const needsLayoutFilter = needsLayoutOnly
     ? Prisma.sql`AND EXISTS (SELECT 1 FROM order_lines ol WHERE ol.order_id = orders.id AND ol.production_status = 'NEEDS_LAYOUT')`
     : Prisma.sql``;
+  const noPriceFilter = noPriceOnly
+    ? Prisma.sql`AND price IS NULL AND cancelled_at IS NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.id = orders.client_id AND c.is_dealer = true)`
+    : Prisma.sql``;
   const extraFilter = orderExtraFilterSql(userId, extra);
 
   return {
@@ -86,6 +92,7 @@ export async function orderListFilterSql(userId: string, params: OrderListFilter
     dateToFilter,
     needsProcurementFilter,
     needsLayoutFilter,
+    noPriceFilter,
     extraFilter,
     /** Every fragment above, in WHERE order. */
     all: [
@@ -96,6 +103,7 @@ export async function orderListFilterSql(userId: string, params: OrderListFilter
       dateToFilter,
       needsProcurementFilter,
       needsLayoutFilter,
+      noPriceFilter,
       extraFilter,
     ],
   };
@@ -111,6 +119,7 @@ export function orderListFilterParamsFromSearch(searchParams: URLSearchParams): 
     hideDelivered: searchParams.get("hideDelivered") === "true",
     needsProcurementOnly: searchParams.get("needsProcurement") === "true",
     needsLayoutOnly: searchParams.get("needsLayout") === "true",
+    noPriceOnly: searchParams.get("noPrice") === "true",
     statuses: statusesParam ? (statusesParam.split(",") as OrderStatus[]) : [],
     dateFrom: searchParams.get("dateFrom") ?? "",
     dateTo: searchParams.get("dateTo") ?? "",

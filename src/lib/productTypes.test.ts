@@ -20,6 +20,7 @@ describe("buildProductPickerSections", () => {
       "pen",
       "uv_print",
       "sublimation_print",
+      "custom_item",
     ]);
   });
 

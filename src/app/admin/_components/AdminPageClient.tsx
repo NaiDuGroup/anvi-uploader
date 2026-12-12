@@ -19,6 +19,7 @@ import { DtfLineSummary } from "@/app/admin/_components/dtf/DtfLineSummary";
 import { DtfNoFileBadge } from "@/app/admin/_components/dtf/DtfNoFileBadge";
 import { UvLineSummary } from "@/app/admin/_components/uv/UvLineSummary";
 import { SublimationLineSummary } from "@/app/admin/_components/sublimation/SublimationLineSummary";
+import { CustomItemLineSummary } from "@/components/orders/CustomItemLineSummary";
 import { useOrdersStore, FetchOrdersError } from "@/stores/useOrdersStore";
 import { ordersFiltersFromUrl, ordersFiltersToQuery } from "@/lib/ordersFilterUrl";
 import { ClientFilter, CreatedByFilter } from "./OrderOwnerFilters";
@@ -136,7 +137,8 @@ import type { StaffReplaceTarget } from "./StaffReplaceLayoutFileDialog";
 import { clearLineLayoutIssue, flagLineLayoutIssue } from "@/lib/layoutIssueClient";
 import type { LayoutIssueReason } from "@/lib/layoutIssue";
 import { DealerEditedBadge } from "./DealerEditedBadge";
-import { DealerOrderBadge } from "./DealerOrderBadge";
+import { DealerOrderBadge, NoPriceOrderBadge } from "./DealerOrderBadge";
+import { orderStatusRequiresPrice } from "@/lib/orderPriceGuard";
 import { DealerUrgencyBadge, DealerUrgencyWaiveContext } from "./DealerUrgencyBadge";
 import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
 import type { IssueReasonKey } from "../_lib/constants";
@@ -307,6 +309,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const needsProcurementOnly = useOrdersStore((s) => s.needsProcurementOnly);
   const procurementTodayCount = useOrdersStore((s) => s.procurementTodayCount);
   const needsLayoutOnly = useOrdersStore((s) => s.needsLayoutOnly);
+  const noPriceOnly = useOrdersStore((s) => s.noPriceOnly);
   const layoutIssueOrders = useOrdersStore((s) => s.layoutIssueOrders);
   const selectedStatuses = useOrdersStore((s) => s.statuses);
   const dateFrom = useOrdersStore((s) => s.dateFrom);
@@ -418,6 +421,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
             hideDelivered: store.hideDelivered,
             needsProcurementOnly: store.needsProcurementOnly,
             needsLayoutOnly: store.needsLayoutOnly,
+            noPriceOnly: store.noPriceOnly,
             extra: store.extra,
           }
         : null
@@ -562,6 +566,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
         hideDelivered: st.hideDelivered,
         needsProcurementOnly: st.needsProcurementOnly,
         needsLayoutOnly: st.needsLayoutOnly,
+        noPriceOnly: st.noPriceOnly,
         extra: st.extra,
       },
       window.location.search,
@@ -582,6 +587,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     hideDelivered,
     needsProcurementOnly,
     needsLayoutOnly,
+    noPriceOnly,
     extraFilters,
   ]);
 
@@ -1012,6 +1018,18 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   />
                   <span className="text-xs text-gray-500">{t.layoutIssue.adminFilter}</span>
                 </label>
+                <label className="flex items-center gap-2 cursor-pointer select-none max-sm:min-h-10">
+                  <input
+                    type="checkbox"
+                    data-testid="admin-filter-no-price"
+                    checked={noPriceOnly}
+                    onChange={(e) => setFilter("noPriceOnly", e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300 cursor-pointer accent-amber-600"
+                  />
+                  <span className="text-xs text-gray-500" title={t.pricePending.noPriceChipTitle}>
+                    {t.pricePending.noPriceFilter}
+                  </span>
+                </label>
               </div>
               <OrderFilterChips t={t} currentUserId={currentUser.id} />
             </div>
@@ -1112,6 +1130,18 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                     className="h-4 w-4 rounded border-gray-300 cursor-pointer accent-amber-600"
                   />
                   <span className="text-xs text-gray-500">{t.layoutIssue.adminFilter}</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer select-none max-sm:min-h-10">
+                  <input
+                    type="checkbox"
+                    data-testid="admin-filter-no-price"
+                    checked={noPriceOnly}
+                    onChange={(e) => setFilter("noPriceOnly", e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-300 cursor-pointer accent-amber-600"
+                  />
+                  <span className="text-xs text-gray-500" title={t.pricePending.noPriceChipTitle}>
+                    {t.pricePending.noPriceFilter}
+                  </span>
                 </label>
               </div>
               <OrderFilterChips t={t} currentUserId={currentUser.id} />
@@ -1754,6 +1784,9 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                 {line.productType === "paper_print" && line.shopLineData != null && (
                   <ShopPrintLineSummary dataRaw={line.shopLineData} className="mb-2" />
                 )}
+                {line.productType === "custom_item" && (
+                  <CustomItemLineSummary dataRaw={line.customItemData} t={t} className="mb-2" />
+                )}
                 <OrderFileSpecs
                   files={line.files}
                   t={t}
@@ -1929,16 +1962,24 @@ function OrderPaidToggle({
     <button
       type="button"
       onClick={() => onToggle(order.id, order.isPaid)}
-      disabled={saving}
+      // «Ждёт цены»: an unpriced dealer order is not marked paid (the server refuses it too).
+      disabled={saving || (!order.isPaid && order.isDealerOrder === true && order.price == null)}
       className={cn(
-        "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors disabled:opacity-60 disabled:cursor-wait",
+        "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors disabled:opacity-60",
+        saving ? "disabled:cursor-wait" : "disabled:cursor-not-allowed",
         order.price == null && "uppercase tracking-wide",
         order.isPaid
           ? "bg-green-100 text-green-700 hover:bg-green-200"
           : "bg-red-100 text-red-600 hover:bg-red-200",
         className,
       )}
-      title={order.isPaid ? t.admin.markUnpaid : t.admin.markPaid}
+      title={
+        !order.isPaid && order.isDealerOrder === true && order.price == null
+          ? t.pricePending.guardHint
+          : order.isPaid
+            ? t.admin.markUnpaid
+            : t.admin.markPaid
+      }
     >
       {saving ? (
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -2208,6 +2249,7 @@ function AdminOrderCard({
             #{String(order.orderNumber).padStart(4, "0")}
           </span>
           {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
+          {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
           <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
           <ShopOrderBadge order={order} />
         </div>
@@ -2656,6 +2698,7 @@ const OrderTable = memo(function OrderTable({
                       #{String(order.orderNumber).padStart(4, "0")}
                     </span>
                     {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
+                    {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
                     <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
                     <ShopOrderBadge order={order} />
                     <button
@@ -3020,6 +3063,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                 #{String(order.orderNumber).padStart(4, "0")}
               </span>
               {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
+              {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
               {(order.productType === "mixed" || hasMultipleLineKinds) && (
                 <span
                   className="inline-flex items-center justify-center rounded-md bg-violet-100 text-violet-900 p-1"
@@ -3255,6 +3299,9 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               {line.productType === "paper_print" && line.shopLineData != null && (
                 <ShopPrintLineSummary dataRaw={line.shopLineData} className="mb-2" />
               )}
+              {line.productType === "custom_item" && (
+                <CustomItemLineSummary dataRaw={line.customItemData} t={t} className="mb-2" />
+              )}
             </AdminOrderLineGroupFrame>
             );
           })}
@@ -3476,7 +3523,8 @@ const StatusDropdown = memo(function StatusDropdown({
   statusTriggerTestScope,
   isSaving = false,
 }: {
-  order: { id: string; status: string };
+  /** `price` + `isDealerOrder`: «Ждёт цены» — print and later statuses are disabled until priced. */
+  order: { id: string; status: string; price?: number | null; isDealerOrder?: boolean };
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   isWorkshop: boolean;
   onStatusChange: (id: string, status: string) => Promise<void>;
@@ -3563,11 +3611,15 @@ const StatusDropdown = memo(function StatusDropdown({
         >
           {statuses.map((s) => {
             const isActive = s === order.status;
+            const needsPrice =
+              !isActive && order.isDealerOrder === true && order.price == null && orderStatusRequiresPrice(s);
             return (
               <button
                 key={s}
                 type="button"
                 data-testid={`status-option-${s}`}
+                disabled={needsPrice}
+                title={needsPrice ? t.pricePending.guardHint : undefined}
                 onClick={() => {
                   setOpen(false);
                   if (s !== order.status) onStatusChange(order.id, s);
@@ -3575,7 +3627,9 @@ const StatusDropdown = memo(function StatusDropdown({
                 className={`w-full flex items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors ${
                   isActive
                     ? "bg-gray-50 font-medium text-gray-900"
-                    : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                    : needsPrice
+                      ? "cursor-not-allowed text-gray-300"
+                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
                 }`}
               >
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 ${STATUS_DOT_COLORS[s] ?? "bg-gray-400"}`} />

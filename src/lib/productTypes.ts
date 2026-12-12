@@ -250,6 +250,19 @@ export const PRODUCT_TYPE_CONFIGS: readonly ProductTypeConfig[] = [
     isCustomized: false,
     modes: [],
   },
+  {
+    // «Другое изделие»: anything the catalog has no type for; the studio prices it.
+    id: "custom_item",
+    dbProductType: "custom_item",
+    icon: PRODUCT_TYPE_ICONS.custom_item,
+    accent: GOLD_ACCENT,
+    getTitle: (t) => t.pricePending.customTypeLabel,
+    getHint: (t) => t.pricePending.customTypeHint,
+    categories: ["souvenirs"],
+    pickerGroup: ProductPickerGroup.Souvenir,
+    isCustomized: false,
+    modes: [],
+  },
 ];
 
 export function getProductTypeConfig(id: string): ProductTypeConfig | undefined {

@@ -338,6 +338,7 @@ export default function OrdersListClient({
             <AmountDueSummary
               totalDue={summary?.totalDue ?? 0}
               unpaidCount={summary?.unpaidCount ?? 0}
+              waitingPriceCount={summary?.waitingPriceCount ?? 0}
               t={t}
             />
           </div>
@@ -493,13 +494,16 @@ export default function OrdersListClient({
 function AmountDueSummary({
   totalDue,
   unpaidCount,
+  waitingPriceCount = 0,
   t,
 }: {
   totalDue: number;
   unpaidCount: number;
+  /** Unpaid orders the studio has not priced yet: never «all paid». */
+  waitingPriceCount?: number;
   t: TranslationDictionary;
 }) {
-  const hasDue = unpaidCount > 0 && totalDue > 0;
+  const hasDue = (unpaidCount > 0 && totalDue > 0) || waitingPriceCount > 0;
 
   return (
     <div
@@ -534,9 +538,17 @@ function AmountDueSummary({
           </p>
           <p className="truncate text-xs text-gray-500 sm:text-sm">
             {hasDue
-              ? t.cabinet.amountDueUnpaidCount(unpaidCount)
+              ? unpaidCount > 0
+                ? t.cabinet.amountDueUnpaidCount(unpaidCount)
+                : null
               : t.cabinet.amountDuePaidAll}
           </p>
+          {waitingPriceCount > 0 ? (
+            // Own line, wrapping: never cut off next to the unpaid count.
+            <p data-testid="cabinet-waiting-price-count" className="text-xs leading-snug text-amber-700 [overflow-wrap:anywhere] sm:text-sm">
+              {t.pricePending.waitingPrice(waitingPriceCount)}
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -1057,7 +1069,13 @@ function OrderRowDesktop({
           </div>
         ) : (
           <div className="flex flex-col items-end">
-            <span className="text-xs text-gray-300">—</span>
+            {order.cancelledAt ? (
+              <span className="text-xs text-gray-300">—</span>
+            ) : (
+              <span data-testid="cabinet-list-price-pending" className="max-w-[9rem] text-right text-xs font-medium leading-tight text-amber-700">
+                {t.pricePending.studioPrices}
+              </span>
+            )}
             {order.urgencyFeeMdl != null ? (
               <span data-testid="cabinet-list-urgency-fee-pending" className="max-w-[9rem] text-right text-[11px] leading-tight text-gray-600">
                 {t.dealerUrgency.pendingFee(t.dealerUrgency.feeShort(order.urgencyFeeMdl))}
@@ -1234,7 +1252,11 @@ function OrderCard({
             </p>
           ) : (
             <p className="text-xs text-gray-400">
-              —
+              {order.cancelledAt ? "—" : (
+                <span data-testid="cabinet-card-price-pending" className="font-medium text-amber-700">
+                  {t.pricePending.studioPrices}
+                </span>
+              )}
               {order.urgencyFeeMdl != null ? (
                 <span className="block text-[11px] text-gray-600">
                   {t.dealerUrgency.pendingFee(t.dealerUrgency.feeShort(order.urgencyFeeMdl))}

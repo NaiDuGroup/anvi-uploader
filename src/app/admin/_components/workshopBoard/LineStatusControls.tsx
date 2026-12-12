@@ -119,10 +119,13 @@ export function LineStatusControls({ line }: { line: WorkshopBoardLine }) {
   const id = line.orderLineId;
   const lineCode = formatOrderLineItemRef(line.orderNumber, line.lineIndex, line.totalLines);
   const actionHint = t.lineStatus.lineActionHint(lineCode);
+  // «Ждёт цены»: an unpriced dealer order does not print (the server refuses it too).
+  const noPrice = line.noPrice === true;
+  const forwardHint = noPrice ? t.pricePending.guardHint : actionHint;
 
   // Solid action buttons, ≥32px tall for touch; the pill stays a small outlined label.
   const btn =
-    "inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold shadow-sm transition-colors disabled:cursor-wait disabled:opacity-60";
+    "inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold shadow-sm transition-colors disabled:opacity-60";
 
   const undoTo: SettableLineStatus | null = status === "DONE" ? "PRINTING" : status === "PRINTING" ? "WAITING" : null;
   const undoLabel = undoTo ? t.lineStatus.undoTo(t.lineStatus[undoTo]) : "";
@@ -161,11 +164,11 @@ export function LineStatusControls({ line }: { line: WorkshopBoardLine }) {
           {status === "WAITING" && (
             <button
               type="button"
-              disabled={busy}
-              title={actionHint}
+              disabled={busy || noPrice}
+              title={forwardHint}
               data-testid={`line-mark-printing-${id}`}
               onClick={() => void setLineStatus(line, "PRINTING")}
-              className={cn(btn, "bg-orange-500 text-white hover:bg-orange-600")}
+              className={cn(btn, busy ? "cursor-wait" : noPrice && "cursor-not-allowed", "bg-orange-500 text-white hover:bg-orange-600")}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Play className="h-3.5 w-3.5" aria-hidden />}
               {t.lineStatus.markPrinting}
@@ -174,11 +177,11 @@ export function LineStatusControls({ line }: { line: WorkshopBoardLine }) {
           {status !== "DONE" && status !== "NEEDS_LAYOUT" && (
             <button
               type="button"
-              disabled={busy}
-              title={actionHint}
+              disabled={busy || noPrice}
+              title={forwardHint}
               data-testid={`line-mark-done-${id}`}
               onClick={() => void setLineStatus(line, "DONE")}
-              className={cn(btn, "bg-emerald-600 text-white hover:bg-emerald-700")}
+              className={cn(btn, busy ? "cursor-wait" : noPrice && "cursor-not-allowed", "bg-emerald-600 text-white hover:bg-emerald-700")}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
               {t.lineStatus.markDone}

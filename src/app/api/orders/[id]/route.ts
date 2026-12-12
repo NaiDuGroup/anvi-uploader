@@ -25,6 +25,8 @@ import {
 import { deliveredAutoMarksPaid } from "@/lib/shop/orderRules";
 import { lockChargedUrgencyFeeInTx, planStaffUrgencyOffInTx } from "@/lib/dealerUrgencyStaff";
 import { staffPriceToStored } from "@/lib/dealerUrgency";
+import { priceGuardViolation, PriceRequiredError, priceRequiredBody } from "@/lib/orderPriceGuard";
+import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 
 class NoProductLinesError extends Error {}
 
@@ -171,6 +173,35 @@ export async function PATCH(
       data.clientName = oc.clientName;
     }
 
+    // «Ждёт цены»: the client this save leaves on the order (a re-link counts) decides
+    // whether the price guard applies. Read only when the save could trip it.
+    const clientChanged = data.clientId !== undefined && data.clientId !== oldOrder.clientId;
+    const needGuardClient =
+      (validated.isPaid === true && !oldOrder.isPaid) || (clientChanged && typeof data.status === "string");
+    const nextIsDealer: boolean | undefined =
+      needGuardClient && nextClientId
+        ? (
+            await measure("findClient", () =>
+              prisma.studioCustomer.findUnique({ where: { id: nextClientId }, select: { isDealer: true } }),
+            )
+          )?.isDealer === true
+        : needGuardClient
+          ? false
+          : undefined;
+    // A dealer order without a price is not marked paid (status moves: `prepareOrderStatusWriteInTx`).
+    if (validated.isPaid === true && !oldOrder.isPaid && nextClientId) {
+      if (
+        priceGuardViolation({
+          isDealerClient: nextIsDealer === true,
+          price: validated.price !== undefined ? validated.price : oldOrder.price,
+          wasPaid: oldOrder.isPaid,
+          nextPaid: true,
+        })
+      ) {
+        return NextResponse.json(priceRequiredBody([id]), { status: 409 });
+      }
+    }
+
     const forLog: UpdateOrderInput = { ...validated };
     if (
       isAdmin(user.role) &&
@@ -276,7 +307,15 @@ export async function PATCH(
       const linesSync = orderLinesStatusSyncWrite(data.status);
       if (typeof data.status === "string") {
         const prepared = await measure("lockOrder", () =>
-          prepareOrderStatusWriteInTx(tx, id, data.status as string),
+          prepareOrderStatusWriteInTx(
+            tx,
+            id,
+            data.status as string,
+            {
+              ...(validated.price !== undefined ? { nextPrice: validated.price } : {}),
+              ...(clientChanged && nextIsDealer !== undefined ? { isDealerClient: nextIsDealer } : {}),
+            },
+          ),
         );
         if (prepared) {
           data.status = prepared.status;
@@ -423,6 +462,17 @@ export async function PATCH(
           tx.orderLog.createMany({ data: logEntries }),
         );
       }
+      // «Ждёт цены» → priced: the dealer learns it in the order chat.
+      if (validated.price !== undefined && oldOrder.price == null && order.price != null && order.clientId) {
+        const owner = await tx.studioCustomer.findUnique({ where: { id: order.clientId }, select: { isDealer: true } });
+        await notifyDealerPriceSetInTx(tx, {
+          orderId: id,
+          userId: user.id,
+          isDealerClient: owner?.isDealer === true,
+          oldPrice: oldOrder.price,
+          newPrice: order.price,
+        });
+      }
       return { order, keptLineCodes };
     });
 
@@ -451,6 +501,9 @@ export async function PATCH(
   } catch (error) {
     if (error instanceof LinesNeedLayoutError) {
       return NextResponse.json({ error: "lines_need_layout", lines: error.lineCodes }, { status: 409 });
+    }
+    if (error instanceof PriceRequiredError) {
+      return NextResponse.json(priceRequiredBody(error.orderIds), { status: 409 });
     }
     if (error instanceof NoProductLinesError) {
       return NextResponse.json(

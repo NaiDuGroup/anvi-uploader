@@ -1,3 +1,5 @@
+import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
+import { isManualUnitPriceType } from "@/lib/orderLines/manualLinePrice";
 import type { File as DbFile, Order, OrderLine } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
@@ -53,6 +55,7 @@ import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrderStock";
 import { sublimationInputFromLineData } from "@/lib/sublimation/sublimationInputFromLineData";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 
 export type OrderWithLinesAndFiles = Order & {
   orderLines: (OrderLine & { files: DbFile[] })[];
@@ -201,6 +204,8 @@ export function buildAdminOrderUpdateLineInputs(
         : null;
     /** Pre-preset rows only stored the footprint, so derive the finished size. */
     const prevBcTrim = prevBc ? businessCardTrimSize(prevBc) : null;
+    const prevCustom =
+      pl.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(dbLine?.customItemData) : null;
 
     const lineInput: AdminOrderLineInput = {
       productType: pl.productType,
@@ -221,7 +226,7 @@ export function buildAdminOrderUpdateLineInputs(
       ...lfMaterialOrFamilyForUpdate(pl, dbLine?.largeFormatMaterialId ?? null, prevLf),
       printWidthCm: pl.printWidthCm ?? prevLf?.printWidthCm,
       printHeightCm: pl.printHeightCm ?? prevLf?.printHeightCm,
-      quantity: pl.quantity ?? prevLf?.quantity ?? prevBc?.quantity,
+      quantity: pl.quantity ?? prevLf?.quantity ?? prevBc?.quantity ?? prevCustom?.quantity,
       customerType:
         pl.customerType ?? prevLf?.customerType ?? prevBc?.customerType,
       sheetPaperId:
@@ -287,6 +292,11 @@ export function buildAdminOrderUpdateLineInputs(
           : undefined,
       // «Набор»: sent with every line of a set; absent = the line is not (or no longer) in a set.
       set: pl.set,
+      // «Другое изделие»: the payload's name / comment, else the stored ones.
+      customItem:
+        pl.productType === CUSTOM_ITEM_PRODUCT_TYPE
+          ? (pl.customItem ?? (prevCustom ? { name: prevCustom.name, comment: prevCustom.comment } : undefined))
+          : undefined,
       files: mergedFiles,
     };
 
@@ -325,6 +335,32 @@ export function buildAdminOrderUpdateLineInputs(
   return lineInputs;
 }
 
+function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
+  return {
+    productType: r.input.productType,
+    files: r.input.files,
+    stockVariantId: resolvedLineStockVariantId(r),
+    customItemData: r.customItemExtras?.customItemData,
+    largeFormatLineData: r.largeFormatExtras?.largeFormatLineData,
+    dtfLineData: r.dtfExtras?.dtfLineData,
+    uvLineData: r.uvExtras?.uvLineData,
+    sublimationLineData: r.sublimationExtras?.sublimationLineData,
+  };
+}
+
+function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): LineSpecSource {
+  return {
+    productType: l.productType,
+    files: l.files,
+    stockVariantId: l.stockVariantId,
+    customItemData: l.customItemData,
+    largeFormatLineData: l.largeFormatLineData,
+    dtfLineData: l.dtfLineData,
+    uvLineData: l.uvLineData,
+    sublimationLineData: l.sublimationLineData,
+  };
+}
+
 /** Build resolver input from PATCH payload + DB row fallback for layouts. */
 export async function resolveLinesForAdminOrderUpdate(
   order: OrderWithLinesAndFiles,
@@ -358,12 +394,39 @@ export async function resolveLinesForAdminOrderUpdate(
     resolved[i] = await resolveAdminOrderLineProducts(lineInputs[i]!, dtfRuns[i]);
   }
 
-  // A stored sheet-product line whose run did not change keeps its sold price:
-  // an unrelated edit must not re-price it at today's rate. Staff «ручная цена»:
-  // a number sets it, null clears it, absent (dealer edits) keeps the stored one
-  // while the run is unchanged (`manualSheetLinePrice.ts`).
+  applyStoredLinePricesToResolved(order, validated.lines, resolved);
+
+  // «Набор»: the set price wins over a line's manual price (staff may set the price of one set).
+  // A saved set keeps its stored price when the template price changed since (season prices).
+  await applyGiftSetsToResolved(resolved, { allowManualPrice: true, storedPrices: storedGiftSetPrices(order.orderLines) });
+
+  return resolved;
+}
+
+/**
+ * Prices an edit keeps from the stored lines (matched by `orderLineId`):
+ * - a stored sheet-product line whose run did not change keeps its sold price
+ *   (an unrelated edit must not re-price it at today's rate);
+ * - staff «ручная цена» (sheet line total, snapshot line total, price per piece):
+ *   a number sets it, null clears it, absent keeps the stored one — dealer
+ *   edits never send it, so the studio's prices survive them (`manualLinePrice.ts`).
+ * «Набор» lines are left to `applyGiftSetsToResolved`.
+ */
+export function applyStoredLinePricesToResolved(
+  order: Pick<OrderWithLinesAndFiles, "orderLines">,
+  lines: readonly { orderLineId?: string; manualLineTotalMdl?: number | null; manualUnitPriceMdl?: number | null }[],
+  resolved: ResolvedAdminOrderLine[],
+  /**
+   * Dealer edit: a studio price stays only while the line is what the studio
+   * priced (`storedLinePriceStillApplies`): per piece — same spec (a new
+   * quantity multiplies it); line total — same spec and quantity. Otherwise it
+   * is dropped and the line waits for the studio again. Staff edits keep / set
+   * prices as sent.
+   */
+  opts?: { dealerEdit?: boolean },
+): void {
   const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
-  validated.lines.forEach((pl, i) => {
+  lines.forEach((pl, i) => {
     const r = resolved[i];
     if (!r?.businessCardExtras) return;
     const next = parseBusinessCardLineData(r.businessCardExtras.businessCardLineData);
@@ -381,18 +444,19 @@ export async function resolveLinesForAdminOrderUpdate(
 
   // Other lines: the manual line total in the snapshot / price per piece on the
   // line (`orderLines/manualLinePrice.ts`); absent keeps the stored one.
-  validated.lines.forEach((pl, i) => {
+  lines.forEach((pl, i) => {
     const r = resolved[i];
-    if (!r || isSheetProductType(r.input.productType)) return;
+    if (!r || r.giftSetExtras || isSheetProductType(r.input.productType)) return;
     const dbLine = pl.orderLineId ? lineById.get(pl.orderLineId) : undefined;
+    if (opts?.dealerEdit && dbLine) {
+      const kind = isManualUnitPriceType(r.input.productType) ? "unit" : "lineTotal";
+      if (!storedLinePriceStillApplies(resolvedLineSpecSource(r), dbLineSpecSource(dbLine), kind)) {
+        applyManualLinePriceToResolved(r, { manualLineTotalMdl: null, manualUnitPriceMdl: null }, dbLine);
+        return;
+      }
+    }
     applyManualLinePriceToResolved(r, pl, dbLine ?? null);
   });
-
-  // «Набор»: the set price wins over a line's manual price (staff may set the price of one set).
-  // A saved set keeps its stored price when the template price changed since (season prices).
-  await applyGiftSetsToResolved(resolved, { allowManualPrice: true, storedPrices: storedGiftSetPrices(order.orderLines) });
-
-  return resolved;
 }
 
 export class AdminOrderUpdateError extends Error {
@@ -467,6 +531,9 @@ function orderLinePersistFields(
         ? (r.sublimationExtras.sublimationLineData as unknown as Prisma.InputJsonValue)
         : PrismaNs.JsonNull,
     manualUnitPriceMdl: r.manualUnitPriceMdl ?? null,
+    customItemData: r.customItemExtras
+      ? (r.customItemExtras.customItemData as unknown as Prisma.InputJsonValue)
+      : PrismaNs.JsonNull,
     setGroupId: r.giftSetExtras?.setGroupId ?? null,
     setData: r.giftSetExtras
       ? (r.giftSetExtras.setData as unknown as Prisma.InputJsonValue)
