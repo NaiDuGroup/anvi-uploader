@@ -35,7 +35,7 @@ export default function CorporateRequestDetailClient({
 
   const patch = async (body: Record<string, unknown>) => {
     setFlash(null);
-    const res = await fetch(`/api/admin/shop/corporate-requests/${r.id}`, {
+    const res = await fetch(`/api/admin/corporate-requests/${r.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -157,7 +157,7 @@ export default function CorporateRequestDetailClient({
                 {r.files.map((f, i) => (
                   <li key={`${f.name}-${i}`}>
                     <a
-                      href={`/api/admin/shop/corporate-requests/${r.id}/files/${i}`}
+                      href={`/api/admin/corporate-requests/${r.id}/files/${i}`}
                       className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm hover:bg-gray-50"
                     >
                       <Download className="h-4 w-4 text-gray-500" />

@@ -54,7 +54,7 @@ export default function CorporateRequestsPageClient({
 
   const changeStatus = async (id: string, status: string) => {
     setRowError(null);
-    const res = await fetch(`/api/admin/shop/corporate-requests/${id}`, {
+    const res = await fetch(`/api/admin/corporate-requests/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
