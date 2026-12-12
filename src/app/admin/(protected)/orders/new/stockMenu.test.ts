@@ -3,7 +3,7 @@ import type { DtfGarmentJson } from "@/lib/dtf/dtfDto";
 import { PEN, uuid } from "@/lib/uv/uvTestFixtures";
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import { stockPickerPrice } from "@/app/admin/_components/uv/StockItemPickerModal";
-import { buildStockMenuEntries, rowMenuState, stockEntryLineId, stockMenuCategories } from "./stockMenu";
+import { buildStockMenuEntries, bulkPickTargetIds, rowMenuState, stockEntryLineId, stockMenuCategories } from "./stockMenu";
 
 const names = (ru: string) => ({ ro: ru, ru, en: ru });
 
@@ -139,5 +139,15 @@ describe("stock menu", () => {
     const tee = entries.find((e) => e.id === TEE.id)!;
     expect(stockPickerPrice(tee, "dealer")).toEqual({ minMdl: 150, maxMdl: 160, bulk: null });
     expect(tee.includedPrint).toBeNull();
+  });
+});
+
+describe("bulkPickTargetIds", () => {
+  it("keeps selected rows in table order, skips set rows and rows without settings", () => {
+    const assign = { a: {}, b: { giftSet: { groupId: "g" } }, c: {}, d: { giftSet: null } };
+    expect(bulkPickTargetIds(["d", "a", "b", "c", "e"], new Set(["a", "b", "d", "e"]), assign)).toEqual(["d", "a"]);
+  });
+  it("returns nothing when no row is selected", () => {
+    expect(bulkPickTargetIds(["a"], new Set(), { a: {} })).toEqual([]);
   });
 });

@@ -209,3 +209,21 @@ export function rowMenuState(a: RowMenuInput, entries: readonly StockMenuEntry[]
     }
   }
 }
+
+/** What «Тип для выбранных» applies besides a printing product type: a stock item or a client service. */
+export type BulkMenuPick =
+  | { kind: "stock"; entryId: string }
+  | { kind: "client"; service: string };
+
+/**
+ * Rows a bulk stock item / client service goes to: the selected rows in table
+ * order that have their settings; rows of a «Набор» keep their type (change
+ * the set instead), as with the bulk product type.
+ */
+export function bulkPickTargetIds(
+  slotIds: readonly string[],
+  selected: ReadonlySet<string>,
+  assignBySlot: Readonly<Record<string, { giftSet?: unknown } | undefined>>,
+): string[] {
+  return slotIds.filter((id) => selected.has(id) && assignBySlot[id] != null && !assignBySlot[id]!.giftSet);
+}

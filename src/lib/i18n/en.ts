@@ -534,6 +534,7 @@ export const en: TranslationDictionary = {
       bulkSelectAll: "Select all",
       bulkSetProduct: "Set product for selected",
       bulkApply: "Apply",
+      bulkSelectRowsHint: "Tick the rows first",
       addOrderPosition: "Add row",
       attachFileRowAriaLabel: "Attach file for this line",
       attachFileRow: "Attach file",
