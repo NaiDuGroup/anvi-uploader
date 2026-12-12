@@ -5,8 +5,8 @@
  * - Transparent margins of a PNG are cut off and its real outline is nested,
  *   so canvases may overlap as long as the ink keeps `layoutGapMm` apart.
  * - No cut lines: the film is cut by hand around each picture.
- * - White underbase: a separate spot colour (`DTF_WHITE_SPOT_NAME`) at 100 %
- *   under every pixel at least half opaque, shrunk by `whiteChokeMm`. Colour
+ * - White underbase: the same white in every spot colour of
+ *   `DTF_WHITE_SPOT_NAMES` at 100 % under every pixel at least half opaque, shrunk by `whiteChokeMm`. Colour
  *   is drawn on top with overprint so it does not knock the white out.
  * - Photos without transparency and vector PDFs are nested as rectangles with
  *   white under the whole rectangle.
@@ -42,8 +42,11 @@ import {
   type NestShape,
 } from "./dtfFilmNest";
 
-/** Name of the white spot channel: RIIN reads W1, W2… as white ink (exact, case-sensitive). */
-export const DTF_WHITE_SPOT_NAME = "W1";
+/**
+ * White spot channels of the print file, as in the workshop's own Photoshop
+ * files for RIIN: two identical channels named «1» and «2».
+ */
+export const DTF_WHITE_SPOT_NAMES: readonly string[] = ["1", "2"];
 
 const SHARP_OPTS = { limitInputPixels: false, failOn: "none" as const };
 const MAX_DPI = 300;
@@ -372,25 +375,33 @@ function pdfY(pageHeightPt: number, yCm: number, heightCm: number): number {
   return pageHeightPt - cmToPt(yCm + heightCm);
 }
 
-function addWhiteColorSpace(doc: PDFDocument, page: PDFPage, spotName: string): PDFName {
+/** One Separation colour space per white channel; returns their resource names. */
+function addWhiteColorSpaces(doc: PDFDocument, page: PDFPage, spotNames: readonly string[]): PDFName[] {
   const ctx = doc.context;
-  const tint = ctx.register(ctx.obj({ FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 0, 0, 0], N: 1 }));
-  const cs = ctx.register(ctx.obj([PDFName.of("Separation"), PDFName.of(spotName), PDFName.of("DeviceCMYK"), tint]));
+  // Red on screen, like the Photoshop files: viewers without spot support still show the white.
+  const tint = ctx.register(ctx.obj({ FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [0, 1, 1, 0], N: 1 }));
+  const spaces = ctx.obj({});
+  const names = spotNames.map((spotName, i) => {
+    const name = PDFName.of(`CsWhite${i + 1}`);
+    spaces.set(
+      name,
+      ctx.register(ctx.obj([PDFName.of("Separation"), PDFName.of(spotName), PDFName.of("DeviceCMYK"), tint])),
+    );
+    return name;
+  });
   page.node.normalize();
-  const resources = page.node.Resources()!;
-  const name = PDFName.of("CsWhite");
-  resources.set(PDFName.of("ColorSpace"), ctx.obj({ CsWhite: cs }));
-  return name;
+  page.node.Resources()!.set(PDFName.of("ColorSpace"), spaces);
+  return names;
 }
 
-/** Print PDF: film-wide page, white spot channel under every artwork, colour overprinted. */
-export async function buildDtfFilmPdf(job: DtfFilmJob, spotName: string = DTF_WHITE_SPOT_NAME): Promise<Uint8Array> {
+/** Print PDF: film-wide page, white spot channels under every artwork, colour overprinted. */
+export async function buildDtfFilmPdf(job: DtfFilmJob, spotNames: readonly string[] = DTF_WHITE_SPOT_NAMES): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const pageW = cmToPt(job.filmWidthCm);
   const pageH = cmToPt(Math.max(job.lengthCm, 0.1));
   const page = doc.addPage([pageW, pageH]);
   const ctx = doc.context;
-  const csWhite = addWhiteColorSpace(doc, page, spotName);
+  const whiteSpaces = addWhiteColorSpaces(doc, page, spotNames);
   const overprint = page.node.newExtGState(
     "GsOverprint",
     ctx.obj({ Type: "ExtGState", OP: true, op: true, OPM: 1 }),
@@ -400,10 +411,20 @@ export async function buildDtfFilmPdf(job: DtfFilmJob, spotName: string = DTF_WH
   const rasterCache = new Map<string, { image: PDFImage; stencil: PDFName }>();
   const pdfPages = new Map<string, PDFEmbeddedPage>();
 
-  const setWhite = [
-    PDFOperator.of(PDFOperatorNames.NonStrokingColorspace, [csWhite]),
-    PDFOperator.of(PDFOperatorNames.NonStrokingColorN, [PDFNumber.of(1)]),
-  ];
+  /** Paint the same shape at 100 % into every white channel. */
+  const paintWhite = (shape: PDFOperator[]): void => {
+    for (const space of whiteSpaces) {
+      page.pushOperators(
+        pushGraphicsState(),
+        // Overprint: the next channel must not knock out the previous one.
+        setGraphicsState(overprint),
+        PDFOperator.of(PDFOperatorNames.NonStrokingColorspace, [space]),
+        PDFOperator.of(PDFOperatorNames.NonStrokingColorN, [PDFNumber.of(1)]),
+        ...shape,
+        popGraphicsState(),
+      );
+    }
+  };
 
   // Pass 1 — white under everything (first, so colour can overprint it).
   for (const p of job.placements) {
@@ -420,13 +441,10 @@ export async function buildDtfFilmPdf(job: DtfFilmJob, spotName: string = DTF_WH
         pdfPages.set(art.key, embedded);
       }
       const choke = cmToPt(job.whiteChokeMm / 10);
-      page.pushOperators(
-        pushGraphicsState(),
-        ...setWhite,
+      paintWhite([
         rectangle(x + choke, y + choke, Math.max(0, w - 2 * choke), Math.max(0, h - 2 * choke)),
         fill(),
-        popGraphicsState(),
-      );
+      ]);
       continue;
     }
 
@@ -456,13 +474,7 @@ export async function buildDtfFilmPdf(job: DtfFilmJob, spotName: string = DTF_WH
       cached = { image, stencil };
       rasterCache.set(cacheKey, cached);
     }
-    page.pushOperators(
-      pushGraphicsState(),
-      ...setWhite,
-      concatTransformationMatrix(w, 0, 0, h, x, y),
-      drawObject(cached.stencil),
-      popGraphicsState(),
-    );
+    paintWhite([concatTransformationMatrix(w, 0, 0, h, x, y), drawObject(cached.stencil)]);
   }
 
   // Pass 2 — colour, overprinting the white.

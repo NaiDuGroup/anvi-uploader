@@ -39,7 +39,8 @@ describe("planDtfFilm", () => {
     expect(job.placements.find((p) => p.tileId === "p")).toMatchObject({ widthCm: 6, heightCm: 4 });
 
     const pdf = Buffer.from(await buildDtfFilmPdf(job)).toString("latin1");
-    expect(pdf).toContain("/Separation /W1");
+    expect(pdf).toContain("/Separation /1 ");
+    expect(pdf).toContain("/Separation /2 ");
     expect(pdf).toContain("/ImageMask true");
     expect(pdf).toMatch(/\/OP true/);
   }, 30_000);
