@@ -48,6 +48,14 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
+/**
+ * Category name for a narrow tile. Safari's automatic hyphens cut words that fit
+ * («docu-mente»), so only the words wider than a phone tile get a break point.
+ */
+function tileLabel(name: string): string {
+  return name.replace("Широкоформатная", "Широко\u00ADформатная").replace("Полиграфия", "Поли\u00ADграфия");
+}
+
 export default async function ShopHomePage() {
   const lang = await getShopLang();
   const t = shopT(lang);
@@ -125,7 +133,7 @@ export default async function ShopHomePage() {
                 {tiles.map((c) => (
                   <Link key={c.key} href={href(c.path)} className="flex flex-col items-center gap-2.5 text-center no-underline">
                     <ShopImg src={c.image} alt="" className="aspect-square w-full rounded-full" />
-                    <span className={`w-full text-sm font-bold hyphens-auto break-words ${nav.seasonal?.key === c.key ? "text-[#1f5d99]" : ""}`}>{c.name}</span>
+                    <span className={`w-full text-sm font-bold hyphens-manual break-words ${nav.seasonal?.key === c.key ? "text-[#1f5d99]" : ""}`}>{tileLabel(c.name)}</span>
                   </Link>
                 ))}
               </div>
