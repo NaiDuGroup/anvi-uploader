@@ -58,7 +58,7 @@ export const DEFAULT_DTF_SETTINGS: DtfSettings = {
   printableWidthCm: 32,
   gapCm: 1,
   layoutGapMm: 3,
-  whiteChokeMm: 0.2,
+  whiteChokeMm: 0,
   inkMlPerLinearMeter: 15,
   powderGramsPerLinearMeter: 10,
   runDiscount1MinQty: 2,
