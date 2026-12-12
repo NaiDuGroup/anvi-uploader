@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import {
   type DuplicateClientInfo,
 } from "@/lib/clientDuplicates";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 
 /** Minimal record returned by `POST /api/admin/clients` and `PATCH /api/admin/clients/[id]`. */
 export interface ClientFormSavedClient {
@@ -48,6 +49,7 @@ export function ClientFormModal({
    * form picks the existing record instead of creating a second one.
    */
   onUseExisting,
+  returnFocusRef,
 }: {
   t: T;
   initial: ClientFormInitial;
@@ -55,8 +57,14 @@ export function ClientFormModal({
   onSaved: (saved: ClientFormSavedClient) => void;
   renderHeaderExtras?: (initial: ClientFormSavedClient) => React.ReactNode;
   onUseExisting?: (existing: DuplicateClientInfo) => void;
+  /** Focus goes back here on close (e.g. the «⋯» trigger when opened from a menu). */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   useBodyScrollLock();
+  const titleId = `client-form-title-${useId()}`;
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Focus the first field on open, keep Tab inside, give focus back to the trigger on close.
+  useDialogFocus(cardRef, { initialFocus: "input:not([type=hidden]):not([disabled])" }, returnFocusRef);
   const [kind, setKind] = useState<ClientKind>(
     (initial?.kind as ClientKind) ?? "INDIVIDUAL",
   );
@@ -142,17 +150,18 @@ export function ClientFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
-      <div className="relative max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 text-gray-900 shadow-xl">
+      <div ref={cardRef} className="relative max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 text-gray-900 shadow-xl">
         <button
           type="button"
           onClick={onClose}
+          aria-label={t.admin.cancel}
           className="absolute right-4 top-4 text-gray-400 hover:text-gray-600"
         >
           <X className="h-5 w-5" />
         </button>
-        <h2 className="mb-4 text-lg font-bold">
+        <h2 id={titleId} className="mb-4 text-lg font-bold">
           {initial ? t.admin.clientsEdit : t.admin.clientsAdd}
         </h2>
 

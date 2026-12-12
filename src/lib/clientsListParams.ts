@@ -58,8 +58,19 @@ export function parseClientsSort(raw: string | null | undefined): ClientsSort {
   return (CLIENTS_SORTS as readonly string[]).includes(raw ?? "") ? (raw as ClientsSort) : "updated";
 }
 
+/** `kind=` param in any case (`legal`, `Individual`…) → LEGAL / INDIVIDUAL; anything else = no filter. */
 export function parseClientsKind(raw: string | null | undefined): ClientsKindFilter {
-  return raw === "LEGAL" || raw === "INDIVIDUAL" ? raw : "";
+  const v = raw?.trim().toUpperCase();
+  return v === "LEGAL" || v === "INDIVIDUAL" ? v : "";
+}
+
+/**
+ * Prisma `contains` / `startsWith` put the value into a LIKE pattern as is on Postgres, so «%» and
+ * «_» typed by the user act as wildcards («%» alone matched every client). Escape them and the
+ * escape character itself (Postgres LIKE escapes with a backslash by default).
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
 /** Address bar / API query → state. Unknown or broken values fall back to the defaults. */

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CLIENTS_LIST_STATE,
+  escapeLikePattern,
   isLegalKind,
   chisinauDaysBetween,
   clientsFiltersActive,
@@ -135,5 +136,22 @@ describe("isLegalKind", () => {
     expect(isLegalKind("legal")).toBe(true);
     expect(isLegalKind("INDIVIDUAL")).toBe(false);
     expect(isLegalKind(null)).toBe(false);
+  });
+});
+
+describe("escapeLikePattern", () => {
+  it("escapes LIKE wildcards and the backslash, leaves the rest", () => {
+    expect(escapeLikePattern("%")).toBe("\\%");
+    expect(escapeLikePattern("a_b")).toBe("a\\_b");
+    expect(escapeLikePattern("50%_off\\x")).toBe("50\\%\\_off\\\\x");
+    expect(escapeLikePattern("S.R.L. «Ion»")).toBe("S.R.L. «Ion»");
+  });
+});
+
+describe("kind param", () => {
+  it("accepts any case", () => {
+    expect(parseClientsListParams(new URLSearchParams("kind=legal")).kind).toBe("LEGAL");
+    expect(parseClientsListParams(new URLSearchParams("kind=Individual")).kind).toBe("INDIVIDUAL");
+    expect(parseClientsListParams(new URLSearchParams("kind=person")).kind).toBe("");
   });
 });

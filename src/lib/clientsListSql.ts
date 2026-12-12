@@ -45,6 +45,18 @@ function sortExpression(sort: Exclude<ClientsSort, "updated">): Prisma.Sql {
 }
 
 /**
+ * Debt sort, second key: among equal amounts, clients with unpaid orders («Без суммы» —
+ * unpaid orders without a price) are told apart from clients without any. It follows the main
+ * direction, so asc is the exact reverse of desc:
+ *   desc: amount high → low, then «has unpaid» before «no unpaid» (Без суммы right above Нет долга);
+ *   asc:  «no unpaid» (Нет долга) first, then «Без суммы», then amounts low → high.
+ */
+function secondaryKey(sort: Exclude<ClientsSort, "updated">, dir: Prisma.Sql): Prisma.Sql {
+  if (sort !== "debt") return Prisma.empty;
+  return Prisma.sql` (COALESCE(agg.unpaid_count, 0) > 0) ${dir},`;
+}
+
+/**
  * One page of `ids`, ordered by `sort`. Ties (and equal figures) break on
  * `c.id` so pages never repeat or skip a row. NULLs (no orders for
  * «Последний заказ», no name) always go last.
@@ -65,13 +77,14 @@ export function clientsOrderedPageSql(opts: {
       SELECT o.client_id,
              COUNT(*)::int AS orders_count,
              MAX(o.created_at) AS last_order_at,
-             SUM(o.price) FILTER (WHERE o.is_paid = false AND NOT ${UNPAID_SHOP_ORDER_SQL}) AS debt
+             SUM(o.price) FILTER (WHERE o.is_paid = false AND NOT ${UNPAID_SHOP_ORDER_SQL}) AS debt,
+             COUNT(*) FILTER (WHERE o.is_paid = false AND NOT ${UNPAID_SHOP_ORDER_SQL})::int AS unpaid_count
       FROM orders o
       WHERE o.deleted_at IS NULL AND o.client_id = ANY(${ids}::text[])
       GROUP BY o.client_id
     ) agg ON agg.client_id = c.id
     WHERE c.id = ANY(${ids}::text[])
-    ORDER BY ${sortExpression(opts.sort)} ${dir} NULLS LAST, c.id ASC
+    ORDER BY ${sortExpression(opts.sort)} ${dir} NULLS LAST,${secondaryKey(opts.sort, dir)} c.id ASC
     LIMIT ${opts.take} OFFSET ${opts.skip}
   `;
 }

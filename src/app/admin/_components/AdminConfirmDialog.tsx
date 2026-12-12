@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useCallback } from "react";
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { useEffect, useCallback, useId, useRef, type ReactNode, type RefObject } from "react";
+import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { cn } from "@/lib/utils";
 
 export type AdminConfirmDialogProps = {
   open: boolean;
@@ -24,6 +26,15 @@ export type AdminConfirmDialogProps = {
    * `friendlyErrorText(res, locale)`), so a failed delete never closes silently.
    */
   error?: string | null;
+  /**
+   * Icon badge tone. Default `warning` (red triangle, as before). `positive` — a green check for
+   * confirmations that add something (e.g. «Сделать дилером»); `neutral` — gray.
+   */
+  tone?: "warning" | "positive" | "neutral";
+  /** Custom icon inside the badge (keeps the tone's colours). */
+  icon?: ReactNode;
+  /** Focus goes back here on close (e.g. the «⋯» trigger when the opener was a menu item). */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 };
 
 /**
@@ -41,7 +52,19 @@ export function AdminConfirmDialog({
   onClose,
   role = "alertdialog",
   error = null,
+  tone = "warning",
+  icon,
+  returnFocusRef,
 }: AdminConfirmDialogProps) {
+  const ids = useId();
+  const titleId = `admin-confirm-title-${ids}`;
+  const descId = `admin-confirm-desc-${ids}`;
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Focus lands on the safe button of a destructive confirm, on the action otherwise; Tab stays inside.
+  useDialogFocus(cardRef, {
+    open,
+    initialFocus: confirmVariant === "destructive" ? "[data-confirm-cancel]" : "[data-confirm-ok]",
+  }, returnFocusRef);
   const handleEscape = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === "Escape" && open && !busy) onClose();
@@ -63,11 +86,12 @@ export function AdminConfirmDialog({
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
       role={role}
       aria-modal
-      aria-labelledby="admin-confirm-title"
-      aria-describedby="admin-confirm-desc"
+      aria-labelledby={titleId}
+      aria-describedby={descId}
     >
       <button
         type="button"
+        tabIndex={-1}
         className="absolute inset-0 z-0 cursor-default"
         aria-label={cancelLabel}
         onClick={() => {
@@ -75,18 +99,33 @@ export function AdminConfirmDialog({
         }}
       />
       <div
+        ref={cardRef}
         className="relative z-10 w-full max-w-md rounded-2xl border border-gray-200 bg-white p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex gap-4">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-red-50 ring-1 ring-red-100">
-            <AlertTriangle className="h-5 w-5 text-red-600" aria-hidden />
+          <div
+            className={cn(
+              "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ring-1",
+              tone === "positive"
+                ? "bg-emerald-50 text-emerald-600 ring-emerald-100"
+                : tone === "neutral"
+                  ? "bg-gray-50 text-gray-500 ring-gray-200"
+                  : "bg-red-50 text-red-600 ring-red-100",
+            )}
+          >
+            {icon ??
+              (tone === "positive" ? (
+                <CheckCircle2 className="h-5 w-5" aria-hidden />
+              ) : (
+                <AlertTriangle className="h-5 w-5" aria-hidden />
+              ))}
           </div>
           <div className="min-w-0 flex-1 pt-0.5">
-            <h2 id="admin-confirm-title" className="text-lg font-semibold leading-snug text-gray-900">
+            <h2 id={titleId} className="text-lg font-semibold leading-snug text-gray-900">
               {title}
             </h2>
-            <p id="admin-confirm-desc" className="mt-2 text-sm leading-relaxed text-gray-600">
+            <p id={descId} className="mt-2 text-sm leading-relaxed text-gray-600">
               {description}
             </p>
           </div>
@@ -97,7 +136,7 @@ export function AdminConfirmDialog({
           </p>
         ) : null}
         <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-5">
-          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={busy}>
+          <Button type="button" variant="outline" size="sm" onClick={onClose} disabled={busy} data-confirm-cancel="">
             {cancelLabel}
           </Button>
           <Button
@@ -106,6 +145,7 @@ export function AdminConfirmDialog({
             size="sm"
             onClick={onConfirm}
             disabled={busy}
+            data-confirm-ok=""
             className={confirmVariant === "default" ? "gap-2" : "min-w-[7rem] gap-2"}
           >
             {busy ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden /> : null}

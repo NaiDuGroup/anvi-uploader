@@ -15,7 +15,7 @@ import {
   mergeClientOrderActivity,
   mergeClientOrderAggregates,
 } from "@/lib/clientDebt";
-import { parseClientsListParams } from "@/lib/clientsListParams";
+import { escapeLikePattern, parseClientsListParams } from "@/lib/clientsListParams";
 import { clientsOrderedPageSql, orderRowsByIds } from "@/lib/clientsListSql";
 import { round2 } from "@/lib/money";
 import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
@@ -47,12 +47,15 @@ export async function GET(request: NextRequest) {
     // Base filters (search, kind, cabinet): the summary tiles count over these.
     const base: Prisma.StudioCustomerWhereInput[] = [];
     if (search.length > 0) {
+      // «%» / «_» are literal characters for the user, not LIKE wildcards.
+      const like = escapeLikePattern(search);
       base.push({
         OR: [
-          { personName: { contains: search, mode: "insensitive" } },
-          { companyName: { contains: search, mode: "insensitive" } },
-          { phone: { contains: search, mode: "insensitive" } },
-          { companyIdno: { contains: search, mode: "insensitive" } },
+          { personName: { contains: like, mode: "insensitive" } },
+          { companyName: { contains: like, mode: "insensitive" } },
+          { phone: { contains: like, mode: "insensitive" } },
+          { companyIdno: { contains: like, mode: "insensitive" } },
+          { email: { contains: like, mode: "insensitive" } },
           // Phones are stored as typed («+37369…» / «069…»): match the digits with or without the 373 / 0 prefix.
           ...phoneSearchDigitVariants(search).map((d) => ({ phoneNormalized: { contains: d } })),
         ],

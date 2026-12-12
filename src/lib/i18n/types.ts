@@ -329,6 +329,17 @@ export interface TranslationDictionary {
     clientsSortLastOrder: string;
     clientsSortLastOrderOld: string;
     clientsMenuRemoveDealer: string;
+    clientsPortalNeedsPhone: string;
+    clientsPortalErrNeedPhone: string;
+    clientsPortalErrExists: string;
+    clientsPortalErrPhoneTaken: string;
+    clientsPortalErrPassword: string;
+    clientsPortalErrForbidden: string;
+    clientsPortalErrNotFound: string;
+    clientsKindFilterLabel: string;
+    clientsOrdersCountAria: (n: number) => string;
+    clientsSummaryTotalShort: string;
+    clientsSummaryDebtShort: string;
     clientsNoDebt: string;
     /** Badge next to the debt amount: number of unpaid orders. */
     clientsUnpaidOrdersBadge: (n: number) => string;

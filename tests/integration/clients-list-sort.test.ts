@@ -12,12 +12,13 @@ import { baseUrl, login, TEST_ADMIN } from "./helpers";
 
 const shouldRun = Boolean(process.env.TEST_BASE_URL ?? process.env.PLAYWRIGHT_BASE_URL);
 
-type Key = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I";
+type Key = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J";
 
 interface Spec {
   /** Stored as is: «legal» checks the case-insensitive kind handling. */
   kind: "LEGAL" | "INDIVIDUAL" | "legal";
   /** Display name around the token (default `<token> <key>`). */
+  email?: (token: string) => string;
   name?: (token: string) => string;
   isDealer?: boolean;
   /** Days ago + price + paid flag per order. */
@@ -40,7 +41,7 @@ const SPECS: Record<Key, Spec> = {
   D: { kind: "LEGAL", isDealer: true, orders: [{ daysAgo: 5, price: 300, isPaid: false }] },
   // No orders at all.
   E: { kind: "LEGAL", orders: [] },
-  F: { kind: "INDIVIDUAL", orders: [] },
+  F: { kind: "INDIVIDUAL", email: (tk) => `mail-${tk.toLowerCase()}@qa3.test`, orders: [] },
   // An unpaid storefront order (not debt, not turnover) + a deleted unpaid order (ignored everywhere).
   G: {
     kind: "INDIVIDUAL",
@@ -53,6 +54,8 @@ const SPECS: Record<Key, Spec> = {
   H: { kind: "legal", name: (tk) => `"${tk} H" S.R.L.`, orders: [] },
   // Guillemets + Romanian Ș: sorts as «<token> s».
   I: { kind: "INDIVIDUAL", name: (tk) => `«${tk} Ș»`, orders: [{ daysAgo: 7, price: 10, isPaid: true }] },
+  // «Без суммы»: an unpaid order without a price — debt 0 but a debtor; sorts next to the zero-debt clients.
+  J: { kind: "INDIVIDUAL", orders: [{ daysAgo: 3, price: null, isPaid: false }] },
 };
 
 const isLegal = (k: Key) => SPECS[k].kind.toUpperCase() === "LEGAL";
@@ -151,6 +154,7 @@ describe.skipIf(!shouldRun)("integration: admin clients list sort", () => {
           isDealer: spec.isDealer ?? false,
           companyName: isLegal(key) ? name : null,
           personName: isLegal(key) ? `Contact ${key}` : name,
+          email: spec.email ? spec.email(token) : null,
         },
       });
       ids[key] = client.id;
@@ -183,7 +187,7 @@ describe.skipIf(!shouldRun)("integration: admin clients list sort", () => {
 
   it("returns per-row figures (deleted and unpaid storefront orders left out)", async () => {
     const body = await get("limit=100");
-    expect(body.total).toBe(9);
+    expect(body.total).toBe(10);
     for (const row of body.clients) {
       const key = keyById.get(row.id)!;
       const e = expected(key);
@@ -200,8 +204,13 @@ describe.skipIf(!shouldRun)("integration: admin clients list sort", () => {
       );
     });
 
-    it(`sorts by debt ${dir}`, async () => {
-      expect(keys(await get(`limit=100&sort=debt&dir=${dir}`))).toEqual(reference((k) => expected(k).debt, dir));
+    it(`sorts by debt ${dir}; equal amounts: clients with unpaid orders on the debt side`, async () => {
+      // Second key follows the direction: +0.5 puts «has unpaid» between 0 and the smallest real amount.
+      const got = keys(await get(`limit=100&sort=debt&dir=${dir}`));
+      expect(got).toEqual(reference((k) => expected(k).debt + (expected(k).unpaid > 0 ? 0.5 : 0), dir));
+      const zeroDebt = got.filter((k) => k && expected(k).debt === 0);
+      // J («Без суммы») is the zero-debt client nearest to the real debts.
+      expect(dir === "desc" ? zeroDebt[0] : zeroDebt[zeroDebt.length - 1]).toBe("J");
     });
 
     it(`sorts by last order ${dir}, clients without orders last`, async () => {
@@ -213,9 +222,9 @@ describe.skipIf(!shouldRun)("integration: admin clients list sort", () => {
     it(`sorts by name ${dir}: leading quotes ignored, Romanian letters folded, kind in any case`, async () => {
       const got = keys(await get(`limit=100&sort=name&dir=${dir}`));
       expect(got).toEqual(reference((k) => nameKey(names[k]), dir));
-      // «"<token> H" S.R.L.» right after G, «<token> Ș» after it (not first / last by the quote).
-      const tail = dir === "asc" ? got.slice(-3) : got.slice(0, 3).reverse();
-      expect(tail).toEqual(["G", "H", "I"]);
+      // «"<token> H" S.R.L.» right after G (not first / last by the quote), «<token> Ș» as «s» after J.
+      const tail = dir === "asc" ? got.slice(-4) : got.slice(0, 4).reverse();
+      expect(tail).toEqual(["G", "H", "J", "I"]);
     });
   }
 
@@ -225,31 +234,50 @@ describe.skipIf(!shouldRun)("integration: admin clients list sort", () => {
       const paged: (Key | undefined)[] = [];
       for (let page = 1; page <= 5; page++) {
         const body = await get(`limit=2&page=${page}&sort=${sort}`);
-        expect(body.total).toBe(9);
+        expect(body.total).toBe(10);
         paged.push(...keys(body));
       }
       expect(paged).toEqual(full);
-      expect(new Set(paged).size).toBe(9);
+      expect(new Set(paged).size).toBe(10);
     }
   });
 
   it("combines sorting with filters", async () => {
-    expect(keys(await get("limit=100&debtors=1&sort=lastOrder"))).toEqual(["A", "D"]);
-    expect(keys(await get("limit=100&debtors=1&sort=debt"))).toEqual(["D", "A"]);
+    expect(keys(await get("limit=100&debtors=1&sort=lastOrder"))).toEqual(["A", "J", "D"]);
+    expect(keys(await get("limit=100&debtors=1&sort=debt"))).toEqual(["D", "A", "J"]);
     expect(keys(await get("limit=100&dealers=1&sort=orders"))).toEqual(["D"]);
     expect(keys(await get("limit=100&kind=LEGAL&sort=lastOrder&dir=desc"))).toEqual(
       reference(lastOrderValue, "desc", ["C", "D", "E", "H"]),
     );
     expect(keys(await get("limit=100&kind=INDIVIDUAL&sort=orders&dir=asc"))).toEqual(
-      reference((k) => expected(k).orders, "asc", ["A", "B", "F", "G", "I"]),
+      reference((k) => expected(k).orders, "asc", ["A", "B", "F", "G", "I", "J"]),
     );
+    // kind in lower case is accepted too
+    expect(keys(await get("limit=100&kind=legal&sort=name")).sort()).toEqual(["C", "D", "E", "H"]);
   });
 
   it("counts the summary over the search, not the dealer / debtor chips", async () => {
     const all = await get("limit=1&debtors=1");
-    expect(all.summary).toEqual({ total: 9, dealers: 1, debtors: 2, debtTotalMdl: 400 });
+    expect(all.summary).toEqual({ total: 10, dealers: 1, debtors: 3, debtTotalMdl: 400 });
     // kind=LEGAL also finds the row stored as «legal».
     const legal = await get("limit=1&kind=LEGAL");
     expect(legal.summary).toEqual({ total: 4, dealers: 1, debtors: 1, debtTotalMdl: 300 });
+  });
+
+  it("search: «%» and «_» are literal, e-mail is searched", async () => {
+    const res = await fetch(`${baseUrl()}/api/admin/clients?limit=100&search=${encodeURIComponent(`${token}%`)}`, {
+      headers: { Cookie: cookie },
+    });
+    expect(((await res.json()) as ApiBody).total).toBe(0);
+    const pct = await fetch(`${baseUrl()}/api/admin/clients?limit=1&search=%25`, { headers: { Cookie: cookie } });
+    const pctBody = (await pct.json()) as ApiBody;
+    const all = await fetch(`${baseUrl()}/api/admin/clients?limit=1`, { headers: { Cookie: cookie } });
+    // «%» alone no longer matches every client.
+    expect(pctBody.total).toBeLessThan(((await all.json()) as ApiBody).total);
+    const byMail = await fetch(
+      `${baseUrl()}/api/admin/clients?limit=100&search=${encodeURIComponent(`mail-${token.toLowerCase()}@qa3`)}`,
+      { headers: { Cookie: cookie } },
+    );
+    expect(keys((await byMail.json()) as ApiBody)).toEqual(["F"]);
   });
 });

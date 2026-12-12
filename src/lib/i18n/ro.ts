@@ -301,6 +301,17 @@ export const ro: TranslationDictionary = {
     clientsSortLastOrder: "Au comandat recent",
     clientsSortLastOrderOld: "Nu au comandat demult",
     clientsMenuRemoveDealer: "Scoateți statutul de dealer",
+    clientsPortalNeedsPhone: "Este nevoie de telefon",
+    clientsPortalErrNeedPhone: "Clientul nu are un telefon valid — cabinetul se accesează cu telefonul.",
+    clientsPortalErrExists: "Clientul are deja un cabinet.",
+    clientsPortalErrPhoneTaken: "Acest telefon este deja folosit de alt cont.",
+    clientsPortalErrPassword: "Parola nu este potrivită: minimum 8 caractere.",
+    clientsPortalErrForbidden: "Doar administratorul principal poate crea cabinete.",
+    clientsPortalErrNotFound: "Clientul nu a fost găsit — reîncărcați pagina.",
+    clientsKindFilterLabel: "Tipul clientului",
+    clientsOrdersCountAria: (n: number) => `Comenzile clientului: ${n}`,
+    clientsSummaryTotalShort: "Total",
+    clientsSummaryDebtShort: "Datorie",
     clientsNoDebt: "Fără datorie",
     // Romanian: «de» from 20 on («21 de neachitate»), not for 1–19 or 101–119.
     clientsUnpaidOrdersBadge: (n: number) =>

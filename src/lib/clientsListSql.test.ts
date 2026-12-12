@@ -17,7 +17,12 @@ describe("clientsOrderedPageSql", () => {
     const sql = q.sql.replace(/\s+/g, " ");
     expect(sql).toContain("FILTER (WHERE o.is_paid = false AND NOT (o.source = 'shop'");
     expect(sql).toContain("o.deleted_at IS NULL");
-    expect(sql).toContain("ORDER BY COALESCE(agg.debt, 0) ASC NULLS LAST");
+    expect(sql).toContain("ORDER BY COALESCE(agg.debt, 0) ASC NULLS LAST, (COALESCE(agg.unpaid_count, 0) > 0) ASC, c.id ASC");
+    const desc = clientsOrderedPageSql({ ids: ["a"], sort: "debt", dir: "desc", take: 10, skip: 0 }).sql.replace(/\s+/g, " ");
+    expect(desc).toContain("COALESCE(agg.debt, 0) DESC NULLS LAST, (COALESCE(agg.unpaid_count, 0) > 0) DESC, c.id ASC");
+    // other sorts: no second key
+    const orders = clientsOrderedPageSql({ ids: ["a"], sort: "orders", dir: "desc", take: 10, skip: 0 }).sql.replace(/\s+/g, " ");
+    expect(orders).toContain("COALESCE(agg.orders_count, 0) DESC NULLS LAST, c.id ASC");
     expect(q.values).toContain("on_delivery");
   });
 

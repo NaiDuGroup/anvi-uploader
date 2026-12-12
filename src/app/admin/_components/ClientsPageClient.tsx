@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
-import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
@@ -9,7 +9,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
-import { clientPickerLabel } from "@/lib/studioClient";
+import { clientPickerLabel, normalizedPhoneForDb } from "@/lib/studioClient";
 import { formatAmountMdl } from "@/lib/money";
 import {
   Plus,
@@ -45,6 +45,8 @@ import { OrdersPaginationBar } from "@/components/orders/OrdersListControls";
 import type { OrderPageSize } from "@/lib/orderPagination";
 import { pageCount } from "@/lib/listPagination";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { portalCreateErrorText } from "@/lib/clientPortalErrors";
 import {
   CLIENTS_LIST_QUERY_STORAGE_KEY,
   clientsFiltersActive,
@@ -103,19 +105,42 @@ const SORT_PRESETS: { sort: ClientsSort; dir: ClientsSortDir; label: (t: T) => s
   { sort: "lastOrder", dir: "asc", label: (t) => t.admin.clientsSortLastOrderOld },
 ];
 
-export default function ClientsPageClient({
+/**
+ * The query this page last wrote into the address bar itself (replaceState). Module-level, not a
+ * ref: the wrapper below reads it while rendering to tell our own URL updates from outside ones.
+ */
+let lastOwnListQuery: string | null = null;
+
+/**
+ * The list keeps its state locally and mirrors it into the URL. When the URL changes from outside
+ * (nav «Клиенты», back / forward, a link with other filters), the list is remounted from the new
+ * URL; changes that came from our own replaceState are ignored.
+ */
+export default function ClientsPageClient({ currentUserRole }: { currentUserRole: string }) {
+  const searchParams = useSearchParams();
+  const query = searchParams?.toString() ?? "";
+  const [mounted, setMounted] = useState({ query, epoch: 0 });
+  if (query !== mounted.query) {
+    // Render-phase update: settles in the same render pass, no effect needed.
+    setMounted({ query, epoch: query === lastOwnListQuery ? mounted.epoch : mounted.epoch + 1 });
+  }
+  return <ClientsList key={mounted.epoch} initialQuery={query} currentUserRole={currentUserRole} />;
+}
+
+function ClientsList({
   currentUserRole,
+  initialQuery,
 }: {
   currentUserRole: string;
+  /** Address bar query the list starts from (coming back from a client card restores the list). */
+  initialQuery: string;
 }) {
   const { t } = useLanguageStore();
   const locale = useLanguageStore((s) => s.locale);
   const router = useRouter();
-  const searchParams = useSearchParams();
   const canMutate = isSuperAdmin(currentUserRole);
 
-  // The address bar is the starting point (coming back from a client card restores the list).
-  const [initial] = useState(() => parseClientsListParams(new URLSearchParams(searchParams?.toString() ?? "")));
+  const [initial] = useState(() => parseClientsListParams(new URLSearchParams(initialQuery)));
   const [search, setSearchRaw] = useState(initial.search);
   const [filters, setFiltersRaw] = useState<ClientsFilters>(() => ({
     debtors: initial.debtors,
@@ -136,6 +161,10 @@ export default function ClientsPageClient({
   /** Dealer switch asks first: nothing changes until confirmed. */
   const [dealerConfirm, setDealerConfirm] = useState<{ row: Row; next: boolean } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // Two clicks on «Сделать дилером» in one tick must not send two PATCHes.
+  const dealerInFlight = useRef(false);
+  /** The «⋯» trigger a dialog was opened from (its menu item is gone by the time the dialog closes). */
+  const dialogReturnRef = useRef<HTMLElement | null>(null);
   const listTopRef = useRef<HTMLDivElement>(null);
 
   // Any change of search / filters / sort / page size starts again from page 1.
@@ -181,6 +210,7 @@ export default function ClientsPageClient({
   // Mirror the list state into the address bar (replaceState: no navigation) and remember it for the card's «back».
   useEffect(() => {
     const current = window.location.search.replace(/^\?/, "");
+    lastOwnListQuery = listQuery;
     if (current !== listQuery) {
       const url = `${window.location.pathname}${listQuery ? `?${listQuery}` : ""}${window.location.hash}`;
       window.history.replaceState(window.history.state, "", url);
@@ -254,7 +284,8 @@ export default function ClientsPageClient({
     [canMutate, mutate, locale],
   );
 
-  const askDealer = (r: Row) => {
+  const askDealer = (r: Row, fromMenu = false) => {
+    if (!fromMenu) dialogReturnRef.current = null;
     setDealerToggleError(null);
     setDealerConfirm({ row: r, next: !r.isDealer });
   };
@@ -265,13 +296,16 @@ export default function ClientsPageClient({
       row={r}
       canMutate={canMutate}
       variant={variant}
+      onDialogFromTrigger={(trigger) => {
+        dialogReturnRef.current = trigger;
+      }}
       onInvite={() => setInviteTarget(r)}
       onEdit={() => {
         setEditing(r);
         setFormOpen(true);
       }}
       onDelete={() => setDeleteTarget(r)}
-      onDealer={() => askDealer(r)}
+      onDealer={() => askDealer(r, true)}
     />
   );
 
@@ -283,14 +317,16 @@ export default function ClientsPageClient({
 
   return (
     <main className="mx-auto max-w-[1600px] px-4 py-6">
-      <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+      <div className="mb-4 flex items-center justify-between gap-3 sm:mb-5 sm:items-end">
+        <div className="min-w-0">
           <h1 className="text-xl font-bold tracking-tight text-gray-900">{t.admin.clientsTitle}</h1>
-          <p className="mt-1 text-sm text-gray-500">{t.admin.clientsSubtitle}</p>
+          <p className="mt-1 hidden text-sm text-gray-500 sm:block">{t.admin.clientsSubtitle}</p>
         </div>
         <Button
           size="sm"
+          className="shrink-0"
           onClick={() => {
+            dialogReturnRef.current = null;
             setEditing(null);
             setFormOpen(true);
           }}
@@ -341,6 +377,8 @@ export default function ClientsPageClient({
             /
           </kbd>
         </div>
+        {/* Phones: one horizontally scrolling row; from sm the items join the wrapping row. */}
+        <div className="-mx-4 flex w-[calc(100%+2rem)] flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:contents">
         <KindSegmented
           t={t}
           value={filters.kind}
@@ -372,12 +410,13 @@ export default function ClientsPageClient({
           <button
             type="button"
             onClick={resetFilters}
-            className="inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium text-amber-700 hover:text-amber-800 hover:underline"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap px-1.5 py-1 text-xs font-medium text-amber-700 hover:text-amber-800 hover:underline"
           >
             <X className="h-3.5 w-3.5" aria-hidden />
             {t.admin.clientsResetFilters}
           </button>
         ) : null}
+        </div>
       </div>
 
       {/* Anchor for «scroll to the top of the list» on page change (below the sticky admin header). */}
@@ -387,7 +426,7 @@ export default function ClientsPageClient({
       <div className="lg:hidden">
         <label className="mb-3 flex items-center gap-2 text-sm text-gray-600">
           <ArrowUpDown className="h-4 w-4 text-gray-400" aria-hidden />
-          <span className="whitespace-nowrap">{t.admin.clientsSortLabel}</span>
+          <span className="sr-only whitespace-nowrap sm:not-sr-only">{t.admin.clientsSortLabel}</span>
           <select
             value={SORT_PRESETS.some((p) => `${p.sort}:${p.dir}` === sortPresetValue) ? sortPresetValue : ""}
             onChange={(e) => {
@@ -602,10 +641,18 @@ export default function ClientsPageClient({
           setDealerConfirm(null);
           setDealerToggleError(null);
         }}
+        tone={dealerConfirm?.next ? "positive" : "warning"}
+        returnFocusRef={dialogReturnRef}
+        icon={dealerConfirm?.next ? <Store className="h-5 w-5" aria-hidden /> : undefined}
         onConfirm={async () => {
-          if (!dealerConfirm) return;
-          const ok = await toggleDealer(dealerConfirm.row, dealerConfirm.next);
-          if (ok) setDealerConfirm(null);
+          if (!dealerConfirm || dealerInFlight.current) return;
+          dealerInFlight.current = true;
+          try {
+            const ok = await toggleDealer(dealerConfirm.row, dealerConfirm.next);
+            if (ok) setDealerConfirm(null);
+          } finally {
+            dealerInFlight.current = false;
+          }
         }}
       />
 
@@ -625,6 +672,7 @@ export default function ClientsPageClient({
           renderHeaderExtras={(client) => (
             <ClientInvoicesSection clientId={client.id} t={t} />
           )}
+          returnFocusRef={dialogReturnRef}
         />
       )}
 
@@ -632,6 +680,7 @@ export default function ClientsPageClient({
         <DeleteClientModal
           t={t}
           row={deleteTarget}
+          returnFocusRef={dialogReturnRef}
           onClose={() => setDeleteTarget(null)}
           onDeleted={() => {
             setDeleteTarget(null);
@@ -644,6 +693,7 @@ export default function ClientsPageClient({
         <InvitePortalModal
           t={t}
           row={inviteTarget}
+          returnFocusRef={dialogReturnRef}
           onClose={() => setInviteTarget(null)}
           onCreated={() => {
             setInviteTarget(null);
@@ -776,16 +826,19 @@ function SummaryTiles({
   const tiles: {
     key: string;
     label: string;
+    /** Phones: short label in the one-row strip. */
+    short: string;
     value: string;
     active: boolean;
     onClick: () => void;
     tone: "gray" | "emerald" | "red";
   }[] = [
-    { key: "total", label: t.admin.clientsSummaryTotal, value: v(summary?.total), active: !dealersOn && !debtorsOn, onClick: onAll, tone: "gray" },
-    { key: "dealers", label: t.admin.clientsSummaryDealers, value: v(summary?.dealers), active: dealersOn, onClick: onDealers, tone: "emerald" },
-    { key: "debtors", label: t.admin.clientsSummaryDebtors, value: v(summary?.debtors), active: debtorsOn, onClick: onDebtors, tone: "red" },
+    { key: "total", short: t.admin.clientsSummaryTotalShort, label: t.admin.clientsSummaryTotal, value: v(summary?.total), active: !dealersOn && !debtorsOn, onClick: onAll, tone: "gray" },
+    { key: "dealers", short: t.admin.clientsSummaryDealers, label: t.admin.clientsSummaryDealers, value: v(summary?.dealers), active: dealersOn, onClick: onDealers, tone: "emerald" },
+    { key: "debtors", short: t.admin.clientsSummaryDebtors, label: t.admin.clientsSummaryDebtors, value: v(summary?.debtors), active: debtorsOn, onClick: onDebtors, tone: "red" },
     {
       key: "debt",
+      short: t.admin.clientsSummaryDebtShort,
       label: t.admin.clientsSummaryDebtTotal,
       value: summary ? formatAmountMdl(summary.debtTotalMdl, t.admin.currency) : "…",
       active: debtorsOn,
@@ -794,7 +847,7 @@ function SummaryTiles({
     },
   ];
   return (
-    <div className="mb-4 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+    <div className="-mx-4 mb-3 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:mb-4 sm:grid sm:grid-cols-2 sm:gap-2.5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
       {tiles.map((tile) => (
         <button
           key={tile.key}
@@ -802,7 +855,7 @@ function SummaryTiles({
           onClick={tile.onClick}
           aria-pressed={tile.active}
           className={cn(
-            "rounded-xl border bg-white px-3 py-2 text-left shadow-sm transition-colors sm:px-3.5 sm:py-2.5",
+            "flex shrink-0 items-baseline gap-1.5 whitespace-nowrap rounded-lg border bg-white px-2.5 py-1.5 text-left shadow-sm transition-colors sm:block sm:rounded-xl sm:px-3.5 sm:py-2.5",
             tile.active
               ? tile.tone === "emerald"
                 ? "border-emerald-300 ring-1 ring-emerald-200"
@@ -812,10 +865,13 @@ function SummaryTiles({
               : "border-gray-200 hover:border-gray-300 hover:bg-gray-50/60",
           )}
         >
-          <div className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{tile.label}</div>
+          <div className="text-[11px] font-medium text-gray-500 sm:uppercase sm:tracking-wide">
+            <span className="sm:hidden">{tile.short}</span>
+            <span className="hidden sm:inline">{tile.label}</span>
+          </div>
           <div
             className={cn(
-              "mt-0.5 text-base font-bold tabular-nums sm:text-lg",
+              "text-sm font-bold tabular-nums sm:mt-0.5 sm:text-lg",
               tile.key === "debt" && summary && summary.debtTotalMdl > 0
                 ? "text-red-600"
                 : tile.key === "dealers"
@@ -848,7 +904,7 @@ function FilterChip({
       onClick={onClick}
       aria-pressed={on}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
         on
           ? tone === "red"
             ? "border-red-300 bg-red-50 text-red-700"
@@ -877,17 +933,39 @@ function KindSegmented({
     { v: "LEGAL", label: t.admin.clientsKindLegalPlural },
     { v: "INDIVIDUAL", label: t.admin.clientsKindIndividualPlural },
   ];
+  const groupRef = useRef<HTMLDivElement>(null);
+  // Radio group: one Tab stop (the checked option), arrows / Home / End move the selection.
+  const move = (to: number) => {
+    const i = (to + opts.length) % opts.length;
+    onChange(opts[i]!.v);
+    groupRef.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[i]?.focus();
+  };
+  const current = Math.max(0, opts.findIndex((o) => o.v === value));
   return (
-    <div role="radiogroup" className="inline-flex rounded-full border border-gray-200 bg-white p-0.5">
+    <div
+      ref={groupRef}
+      role="radiogroup"
+      aria-label={t.admin.clientsKindFilterLabel}
+      className="inline-flex shrink-0 rounded-full border border-gray-200 bg-white p-0.5"
+      onKeyDown={(e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowDown") move(current + 1);
+        else if (e.key === "ArrowLeft" || e.key === "ArrowUp") move(current - 1);
+        else if (e.key === "Home") move(0);
+        else if (e.key === "End") move(opts.length - 1);
+        else return;
+        e.preventDefault();
+      }}
+    >
       {opts.map((o) => (
         <button
           key={o.v || "all"}
           type="button"
           role="radio"
           aria-checked={value === o.v}
+          tabIndex={value === o.v ? 0 : -1}
           onClick={() => onChange(o.v)}
           className={cn(
-            "rounded-full px-3 py-1 text-xs font-medium transition-colors",
+            "whitespace-nowrap rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400",
             value === o.v ? "bg-amber-100 text-amber-900" : "text-gray-600 hover:bg-gray-50",
           )}
         >
@@ -997,6 +1075,13 @@ function ClientNameCell({ t, row: r, phoneBelowXl = false }: { t: T; row: Row; p
             ) : null}
           </div>
         ) : null}
+        {!contact && !r.phone?.trim() && r.email?.trim() ? (
+          <div className="mt-0.5 truncate text-xs text-gray-500" title={r.email.trim()}>
+            <a href={`mailto:${r.email.trim()}`} className="hover:text-amber-700 hover:underline">
+              {r.email.trim()}
+            </a>
+          </div>
+        ) : null}
         {phoneBelowXl && r.phone?.trim() ? (
           <div className="mt-0.5 text-xs xl:hidden">
             <PhoneCell t={t} phone={r.phone} />
@@ -1027,6 +1112,7 @@ function OrdersCountCell({ t, row: r, inline = false }: { t: T; row: Row; inline
         href={ordersHref(r.id)}
         prefetch={false}
         title={t.admin.clientsOpenOrders}
+        aria-label={t.admin.clientsOrdersCountAria(r.ordersCount)}
         className="font-medium tabular-nums text-gray-900 hover:text-amber-700 hover:underline"
       >
         {r.ordersCount}
@@ -1156,10 +1242,13 @@ function RowActionsMenu({
   onEdit,
   onDelete,
   onDealer,
+  onDialogFromTrigger,
 }: {
   t: T;
   row: Row;
   canMutate: boolean;
+  /** An item opens a dialog: gives the page the «⋯» trigger so focus can return to it. */
+  onDialogFromTrigger: (trigger: HTMLElement | null) => void;
   /** `card` (phones / tablets) also offers «Новый счёт» and the dealer switch, which have no room on the card. */
   variant: "table" | "card";
   onInvite: () => void;
@@ -1167,9 +1256,18 @@ function RowActionsMenu({
   onDelete: () => void;
   onDealer: () => void;
 }) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  // Set when an item opens a dialog: the menu must not pull focus back to «⋯» over the dialog.
+  const dialogOpening = useRef(false);
+  const viaDialog = (fn: () => void) => () => {
+    dialogOpening.current = true;
+    onDialogFromTrigger(triggerRef.current);
+    fn();
+  };
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
+        ref={triggerRef}
         className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 data-[state=open]:bg-gray-100"
         aria-label={t.admin.orderMoreActions}
         title={t.admin.orderMoreActions}
@@ -1181,6 +1279,12 @@ function RowActionsMenu({
           align="end"
           sideOffset={4}
           collisionPadding={8}
+          onCloseAutoFocus={(e) => {
+            if (dialogOpening.current) {
+              e.preventDefault();
+              dialogOpening.current = false;
+            }
+          }}
           className="z-50 min-w-[210px] rounded-xl border border-gray-200 bg-white py-1 shadow-lg"
         >
           <DropdownMenu.Item asChild className={MENU_ITEM}>
@@ -1204,27 +1308,42 @@ function RowActionsMenu({
             </DropdownMenu.Item>
           ) : null}
           {variant === "card" && canMutate ? (
-            <DropdownMenu.Item className={MENU_ITEM} onSelect={onDealer}>
+            <DropdownMenu.Item className={MENU_ITEM} onSelect={viaDialog(onDealer)}>
               <Store className={cn("h-4 w-4", row.isDealer ? "text-emerald-600" : "text-gray-400")} aria-hidden />
               {row.isDealer ? t.admin.clientsMenuRemoveDealer : t.admin.clientsDealerConfirmOn}
             </DropdownMenu.Item>
           ) : null}
           {canMutate && !row.userAccount ? (
-            <DropdownMenu.Item className={MENU_ITEM} onSelect={onInvite}>
-              <KeyRound className="h-4 w-4 text-gray-400" aria-hidden />
-              {t.admin.clientsCreatePortalAccount}
-            </DropdownMenu.Item>
+            // The cabinet logs in by phone: without a valid one the server refuses, so say it up front.
+            normalizedPhoneForDb(row.phone) ? (
+              <DropdownMenu.Item className={MENU_ITEM} onSelect={viaDialog(onInvite)}>
+                <KeyRound className="h-4 w-4 text-gray-400" aria-hidden />
+                {t.admin.clientsCreatePortalAccount}
+              </DropdownMenu.Item>
+            ) : (
+              <DropdownMenu.Item
+                disabled
+                title={t.admin.clientsPortalNeedsPhone}
+                className={cn(MENU_ITEM, "cursor-not-allowed text-gray-400 data-[disabled]:opacity-100")}
+              >
+                <KeyRound className="h-4 w-4 text-gray-300" aria-hidden />
+                <span className="flex flex-col py-1.5 leading-tight">
+                  {t.admin.clientsCreatePortalAccount}
+                  <span className="text-[11px] text-gray-400">{t.admin.clientsPortalNeedsPhone}</span>
+                </span>
+              </DropdownMenu.Item>
+            )
           ) : null}
           {canMutate ? (
             <>
-              <DropdownMenu.Item className={MENU_ITEM} onSelect={onEdit}>
+              <DropdownMenu.Item className={MENU_ITEM} onSelect={viaDialog(onEdit)}>
                 <Pencil className="h-4 w-4 text-gray-400" aria-hidden />
                 {t.admin.clientsEdit}
               </DropdownMenu.Item>
               <DropdownMenu.Separator className="my-1 h-px bg-gray-100" />
               <DropdownMenu.Item
                 className={cn(MENU_ITEM, "text-red-600 data-[highlighted]:bg-red-50")}
-                onSelect={onDelete}
+                onSelect={viaDialog(onDelete)}
               >
                 <Trash2 className="h-4 w-4" aria-hidden />
                 {t.admin.clientsDelete}
@@ -1263,9 +1382,11 @@ function InvitePortalModal({
   row,
   onClose,
   onCreated,
+  returnFocusRef,
 }: {
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   row: Row;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -1275,8 +1396,14 @@ function InvitePortalModal({
   const [error, setError] = useState("");
   const [createdPassword, setCreatedPassword] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // Two clicks in one tick must not send two POSTs.
+  const inFlight = useRef(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(cardRef, { initialFocus: "input" }, returnFocusRef);
 
   const submit = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError("");
     try {
@@ -1291,11 +1418,14 @@ function InvitePortalModal({
         password?: string;
       };
       if (!res.ok) {
-        setError(body.error || t.admin.clientsPortalCreateFailed);
+        setError(portalCreateErrorText(t, res.status, body.error));
         return;
       }
       setCreatedPassword(body.password ?? password);
+    } catch {
+      setError(t.admin.clientsPortalCreateFailed);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -1316,10 +1446,11 @@ function InvitePortalModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="invite-portal-title">
       <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+      <div ref={cardRef} className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
         <button
           type="button"
           onClick={onClose}
+          aria-label={t.admin.cancel}
           className="absolute right-4 top-4 text-gray-400 hover:text-gray-600"
         >
           <X className="h-5 w-5" />
@@ -1402,9 +1533,11 @@ function DeleteClientModal({
   row,
   onClose,
   onDeleted,
+  returnFocusRef,
 }: {
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   row: Row;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onDeleted: () => void;
 }) {
@@ -1414,10 +1547,15 @@ function DeleteClientModal({
   const [error, setError] = useState<string | null>(null);
   const locale = useLanguageStore((s) => s.locale);
   useEscapeToClose(busy ? null : onClose);
+  // Two clicks in one tick must not send two DELETEs.
+  const inFlight = useRef(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Destructive: focus starts on «Отмена».
+  useDialogFocus(cardRef, { initialFocus: "[data-delete-cancel]" }, returnFocusRef);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-client-title">
       <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
-      <div className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
+      <div ref={cardRef} className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
         <h2 id="delete-client-title" className="text-lg font-bold">{t.admin.clientsConfirmDeleteTitle}</h2>
         <p className="mt-2 text-sm text-gray-600">{t.admin.clientsConfirmDeleteBody}</p>
         <p className="mt-2 text-sm font-medium text-gray-900">{clientPickerLabel(row)}</p>
@@ -1427,13 +1565,15 @@ function DeleteClientModal({
           </p>
         ) : null}
         <div className="mt-6 flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={onClose}>
+          <Button variant="outline" className="flex-1" onClick={onClose} data-delete-cancel="">
             {t.admin.cancel}
           </Button>
           <Button
             className="flex-1 bg-red-600 hover:bg-red-700"
             disabled={busy}
             onClick={async () => {
+              if (inFlight.current) return;
+              inFlight.current = true;
               setBusy(true);
               setError(null);
               try {
@@ -1453,6 +1593,7 @@ function DeleteClientModal({
               } catch {
                 setError(await friendlyErrorText(null, locale));
               } finally {
+                inFlight.current = false;
                 setBusy(false);
               }
             }}
