@@ -163,6 +163,7 @@ function PreviewModal({ api, mode, setMode, onClose }: { api: StudioEditorApi; m
             focusLayerId={api.selectedId}
             autoRotate={autoRotate}
             interactive
+            pageScrolls={false}
             viewRequest={views.viewRequest}
             magic={views.magic}
             closeUp={views.closeUp}

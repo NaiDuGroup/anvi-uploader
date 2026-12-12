@@ -10,6 +10,7 @@ import {
   studioQualityMessage,
   type StudioQualityItem,
 } from "@/lib/studio/quality";
+import { studioLogoSampler } from "@/lib/studio/logoSampler";
 import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import type { StudioEditorApi } from "./StudioApp";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -32,7 +33,8 @@ export function useStudioQuality(api: Pick<StudioEditorApi, "doc" | "specs" | "p
   const { doc, specs, productColor, renderAssets, version } = api;
   return useMemo(() => {
     const photoColorAt = renderAssets ? studioPhotoSampler(doc, specs, renderAssets) : null;
-    const items = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}) });
+    const imageLostShare = renderAssets ? studioLogoSampler(renderAssets) : null;
+    const items = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
     const c = studioQualityCounts(items);
     // Reds first, then yellows, each in layer order.
     items.sort((a, b) => (a.level === b.level ? 0 : a.level === "red" ? -1 : 1));

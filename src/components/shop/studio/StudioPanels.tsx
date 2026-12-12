@@ -442,7 +442,7 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
       </div>
       <div className="flex flex-col gap-1.5">
         <FieldLabel>{t("color")}</FieldLabel>
-        <Swatches colors={colors} value={l.color} onChange={(c) => c && patch({ color: c }, "color")} otherLabel={t("otherColor")} />
+        <Swatches colors={colors} value={l.color} onChange={(c) => c && patch({ color: c, autoInk: undefined }, "color")} otherLabel={t("otherColor")} />
       </div>
       <div className="flex flex-col gap-2 border-t border-(--line) pt-2">
         <Slider label={t("arc")} value={l.arcDeg ?? 0} min={-180} max={180} step={5} onChange={(v) => patch({ arcDeg: v === 0 ? undefined : v }, "arc")} format={(v) => `${v}°`} />
@@ -575,7 +575,7 @@ function ShapeProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioShapeLayer }) {
   return (
     <div className="flex flex-col gap-3">
       <FieldLabel>{t("fill")}</FieldLabel>
-      <Swatches colors={palette} value={l.fill} onChange={(c) => set({ fill: c }, "fill")} otherLabel={t("otherColor")} allowNone noneLabel={t("noFill")} />
+      <Swatches colors={palette} value={l.fill} onChange={(c) => set({ fill: c, autoInk: undefined }, "fill")} otherLabel={t("otherColor")} allowNone noneLabel={t("noFill")} />
       <Toggle checked={!!l.stroke && (l.strokeMm ?? 0) > 0} onChange={(v) => set(v ? { stroke: "#14213d", strokeMm: 0.6 } : { stroke: null, strokeMm: 0 }, "stroke")} label={t("stroke")} />
       {l.stroke && (l.strokeMm ?? 0) > 0 ? (
         <>

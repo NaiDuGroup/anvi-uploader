@@ -1,18 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { adaptStudioDoc } from "./adapt";
+import { logoLostShare, logoPixels } from "./logoSampler";
 import { BAND_TEMPLATES } from "./bandTemplates";
 import { nodeMeasure } from "./cardTestKit";
 import { contrastRatio } from "./contrast";
-import { addLayer, emptyStudioDoc, layerBounds, parseStudioDoc, updateLayer, type Rect, type StudioDoc, type StudioShapeLayer, type StudioTextLayer } from "./document";
+import { addLayer, emptyStudioDoc, imageDrawRect, layerBounds, parseStudioDoc, updateLayer, type Rect, type StudioDoc, type StudioImageLayer, type StudioShapeLayer, type StudioTextLayer } from "./document";
 import { studioExportPlan } from "./exportPlan";
 import { commit, initHistory, mapHistory, undo } from "./history";
 import { newTextLayer, placeFree } from "./layerFactory";
 import { hasMugViews, mugOpeningU, mugViewU, mugViewZones } from "./mugViews";
 import { inkForProduct } from "./productInk";
-import { evaluateStudioQuality } from "./quality";
-import { setSlotText } from "./personalise";
+import { evaluateStudioQuality, studioQualityMessage } from "./quality";
+import { fillStarterPhotos, setSlotText } from "./personalise";
 import { studioSurfaces, surfaceBase } from "./surfaces";
-import { instantiateStudioTemplate, studioTemplatesFor } from "./templates";
+import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
 import { fitDocTexts } from "./textFit";
 import { thermosPictureLayout } from "./thermosMockup";
 
@@ -101,7 +102,7 @@ describe("thermos templates", () => {
               expect(over, `${at} «${t.text}» over ${o.kind}`).toBe(false);
             }
           }
-          for (const s of shapes(d)) expect(contrastRatio(s.fill!, hex)!, `${at} ${s.shape}`).toBeGreaterThanOrEqual(2.1);
+          for (const s of shapes(d)) expect(contrastRatio(s.fill!, hex)!, `${at} ${s.shape}`).toBeGreaterThanOrEqual(3);
         }
       }
     });
@@ -115,6 +116,92 @@ describe("thermos templates", () => {
     expect(t.sizePt).toBeLessThan(name.sizePt);
     expect(t.sizePt).toBeGreaterThanOrEqual(7);
     for (const h of shapes(d)) expect(t.x + t.w <= h.x || t.x >= h.x + h.w || h.y > t.y + t.h || h.y + h.h < t.y).toBe(true);
+  });
+});
+
+describe("logo spots", () => {
+  const wide = { localId: "wide", naturalW: 1500, naturalH: 500 };
+  it("show a 3 : 1 logo whole, at a useful size; photo spots still fill their box", () => {
+    for (const [id, minWidth] of [["band-logo", 58], ["band-logo-text", 35]] as const) {
+      const d = open(id, "ro", COLOURS.white);
+      const l = d.surfaces[0]!.layers.find((x): x is StudioImageLayer => x.kind === "image")!;
+      expect(l).toMatchObject({ bind: "logo", fit: "contain" });
+      const r = imageDrawRect(l, wide.naturalW, wide.naturalH);
+      expect(r.x).toBeGreaterThanOrEqual(-1e-9);
+      expect(r.y).toBeGreaterThanOrEqual(-1e-9);
+      expect(r.x + r.w).toBeLessThanOrEqual(l.w + 1e-9);
+      expect(r.y + r.h).toBeLessThanOrEqual(l.h + 1e-9);
+      expect(r.w, id).toBeGreaterThan(minWidth);
+      // A wide logo on the start screen lands in the same spot: whole as well.
+      const filled = fillStarterPhotos(d, [wide]).surfaces[0]!.layers.find((x): x is StudioImageLayer => x.kind === "image")!;
+      expect(filled).toMatchObject({ src: wide, fit: "contain" });
+    }
+    const photo = open("band-photo-text", "ro", COLOURS.white).surfaces[0]!.layers.find((x): x is StudioImageLayer => x.kind === "image")!;
+    expect(photo.fit).toBeUndefined();
+    const cover = imageDrawRect(photo, wide.naturalW, wide.naturalH);
+    expect(cover.w).toBeGreaterThan(photo.w * 2);
+    expect(cover.h).toBeCloseTo(photo.h, 6);
+  });
+
+  it("zoom from the whole logo inwards; only a side past the edge can be panned", () => {
+    const box = { w: 40, h: 20, fit: "contain" as const, crop: { zoom: 1, ox: 0.5, oy: 0 } };
+    expect(imageDrawRect(box, 1500, 500)).toEqual({ x: 0, y: (20 - 40 / 3) / 2, w: 40, h: 40 / 3 });
+    const zoomed = imageDrawRect({ ...box, crop: { zoom: 2, ox: 1, oy: 1 } }, 1500, 500);
+    expect(zoomed.w).toBe(80);
+    expect(zoomed.x).toBe(0);
+  });
+
+  it("mugs, notebooks and pens show logos whole too; cards and flyers keep their own fitting", () => {
+    for (const [tpl, kind] of [["corp-logo-band", "mug"], ["corp-logo-band", "notebook"], ["corp-logo-band", "pen"]] as const) {
+      const d = instantiateStudioTemplate(studioTemplateById(tpl)!, kind, studioSurfaces(kind), "ro");
+      expect(d.surfaces[0]!.layers.find((l) => l.kind === "image"), kind).toMatchObject({ bind: "logo", fit: "contain" });
+    }
+    const card = studioTemplatesFor("card").map((t) => instantiateStudioTemplate(t, "card", studioSurfaces("card"), "ro").surfaces[0]!.layers).flat();
+    expect(card.some((l) => l.kind === "image" && l.bind === "logo")).toBe(true);
+    expect(card.filter((l) => l.kind === "image" && l.fit)).toEqual([]);
+  });
+});
+
+describe("a logo in the colour of the thermos", () => {
+  /** `n` clear pixels, then runs of colours. */
+  const pixels = (clear: number, ...runs: [string, number][]): number[] => [
+    ...Array.from({ length: clear }, () => [0, 0, 0, 0]).flat(),
+    ...runs.flatMap(([hex, n]) => Array.from({ length: n }, () => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16), 255]).flat()),
+  ];
+  const lost = (data: number[], under: string) => logoLostShare(logoPixels(data)!, under);
+
+  it("dark on black and white on white are lost, the other way round they show", () => {
+    expect(lost(pixels(50, ["#101014", 50]), COLOURS.black)).toBe(1);
+    expect(lost(pixels(50, ["#ffffff", 50]), COLOURS.white)).toBe(1);
+    expect(lost(pixels(50, ["#101014", 50]), COLOURS.white)).toBe(0);
+    expect(lost(pixels(50, ["#ffffff", 50]), COLOURS.red)).toBe(0);
+  });
+
+  it("a multicolour logo with dark parts and an opaque picture are not reported", () => {
+    const d = fillStarterPhotos(open("band-logo", "ro", COLOURS.black), [{ localId: "l", naturalW: 900, naturalH: 900 }]);
+    const codes = (share: number | null) => evaluateStudioQuality(d, specs, { productColorHex: COLOURS.black, imageLostShare: () => share }).filter((i) => i.code === "logoContrast").map((i) => i.level);
+    expect(codes(lost(pixels(50, ["#101014", 50], ["#1b7f5c", 30], ["#ffffff", 20]), COLOURS.black))).toEqual([]);
+    expect(codes(lost(pixels(50, ["#101014", 95], ["#ff0000", 5]), COLOURS.black))).toEqual(["yellow"]);
+    expect(logoPixels(pixels(1, ["#101014", 99]))).toBeNull();
+    expect(codes(null)).toEqual([]);
+    for (const lang of LANGS) expect(studioQualityMessage({ code: "logoContrast" }, lang).fix.length).toBeGreaterThan(30);
+  });
+});
+
+describe("very long lines", () => {
+  it("60–75 characters shrink to fit and get the small-text advice", () => {
+    for (const n of [60, 75]) {
+      const d0 = open("band-hearts", "ro", COLOURS.white);
+      const d = fitDocTexts(setSlotText(d0, texts(d0)[0]!.id, "Pentru cel mai bun coleg din lume cu mult drag de la toata echipa noastra".padEnd(n, "a").slice(0, n)), nodeMeasure, "all");
+      const item = evaluateStudioQuality(d, specs, { productColorHex: COLOURS.white }).find((i) => i.code === "textTiny")!;
+      expect(texts(d)[0]!.sizePt).toBeLessThan(9);
+      expect(item, String(n)).toMatchObject({ level: "yellow", vars: { min: 9 } });
+      for (const lang of LANGS) expect(studioQualityMessage(item, lang).fix).toContain("9 pt");
+    }
+    // Other products keep the 7 pt limit.
+    const mug = studioSurfaces("mug");
+    const t = { ...newTextLayer(mug[0]!, "body", "Ana"), sizePt: 8 };
+    expect(evaluateStudioQuality(addLayer(emptyStudioDoc("mug", mug.map(surfaceBase)), "wrap", t), mug).filter((i) => i.code === "textTiny")).toEqual([]);
   });
 });
 
@@ -134,14 +221,50 @@ describe("ink follows the thermos colour", () => {
     }
   });
 
-  it("keeps a colour the customer picked while it reads, and brings it back later", () => {
-    let d = open("band-name", "ro", COLOURS.black);
-    const id = texts(d)[0]!.id;
-    d = updateLayer(d, id, { color: "#ffd400" });
-    expect(texts(inkForProduct(d, COLOURS.red))[0]!.color).toBe("#ffd400");
-    const onWhite = inkForProduct(d, COLOURS.white);
-    expect(texts(onWhite)[0]!.color).toBe("#14213d");
-    expect(texts(inkForProduct(onWhite, COLOURS.black))[0]!.color).toBe("#ffd400");
+  it("never changes a colour the customer picked, and warns when it is hard to read", () => {
+    let d = open("band-hearts", "ro", COLOURS.black);
+    const name = texts(d)[0]!;
+    const star = shapes(d)[0]!;
+    // As the colour panels write it: the colour, and the automatic mark gone.
+    d = updateLayer(updateLayer(d, name.id, { color: "#ffd400", autoInk: undefined }), star.id, { fill: "#2f6fed", autoInk: undefined });
+    for (const hex of [COLOURS.white, COLOURS.red, COLOURS.gold, COLOURS.white, COLOURS.black]) {
+      d = inkForProduct(d, hex);
+      expect(texts(d)[0]!.color, hex).toBe("#ffd400");
+      expect(shapes(d)[0]!.fill, hex).toBe("#2f6fed");
+    }
+    const warned = (doc: StudioDoc, hex: string) => evaluateStudioQuality(doc, specs, { productColorHex: hex }).filter((i) => i.code === "lowContrast" && i.layerId === name.id).map((i) => i.level);
+    expect(warned(d, COLOURS.white).length).toBe(1);
+    expect(warned(d, COLOURS.black)).toEqual([]);
+    // Navy picked by hand on the red body: 2.4 : 1, hard to read, said so — and left alone.
+    const navy = updateLayer(d, name.id, { color: "#14213d", autoInk: undefined });
+    expect(inkForProduct(navy, COLOURS.red).surfaces[0]!.layers.find((l) => l.id === name.id)).toMatchObject({ color: "#14213d" });
+    expect(warned(navy, COLOURS.red)).toEqual(["yellow"]);
+  });
+
+  it("a colour picked by hand that equals the automatic one is still the customer's", () => {
+    const d0 = open("band-name", "ro", COLOURS.black);
+    const id = texts(d0)[0]!.id;
+    expect(texts(d0)[0]!.color).toBe("#ffffff");
+    const d = updateLayer(d0, id, { color: "#ffffff", autoInk: undefined });
+    expect(inkForProduct(d, COLOURS.white)).toBe(d);
+  });
+
+  it("designs without marks (older drafts and cart lines) are never recoloured", () => {
+    const d0 = open("band-birthday", "ro", COLOURS.white);
+    const old: StudioDoc = { ...d0, surfaces: d0.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => { const c = { ...l } as { autoInk?: unknown }; delete c.autoInk; return c as typeof l; }) })) };
+    for (const hex of Object.values(COLOURS)) expect(inkForProduct(old, hex)).toBe(old);
+  });
+
+  it("marks survive saving, so colours still follow after a reload", () => {
+    const saved = parseStudioDoc(JSON.parse(JSON.stringify(open("band-hearts", "ro", COLOURS.red))))!;
+    expect(shapes(inkForProduct(saved, COLOURS.white))[0]!.fill).toBe("#c62839");
+  });
+
+  it("gold stays gold on red, in a lighter tone that shows", () => {
+    const star = shapes(open("band-birthday", "ro", COLOURS.red))[0]!;
+    expect(star.fill).toBe("#ffd25e");
+    expect(contrastRatio(star.fill!, COLOURS.red)!).toBeGreaterThan(4);
+    expect(shapes(open("band-birthday", "ro", COLOURS.white))[0]!.fill).toBe("#b98a14");
   });
 
   it("leaves texts on a photo, on a figure and on a background alone", () => {
@@ -151,13 +274,6 @@ describe("ink follows the thermos colour", () => {
     expect(inkForProduct(d, COLOURS.white)).toBe(d);
     const bg = { ...d, surfaces: [{ ...d.surfaces[0]!, background: "#14213d", layers: [{ ...newTextLayer(spec, "subtitle", "Ana"), color: "#ffffff" }] }] };
     expect(inkForProduct(bg, COLOURS.white)).toBe(bg);
-  });
-
-  it("gives a QR code its white field on dark bodies", () => {
-    const qr = { id: "q", kind: "qr" as const, x: 2, y: 2, w: 21, h: 21, rotation: 0, qr: { type: "url" as const, data: { url: "anvi.md" } }, color: "#000000", background: null };
-    const d = addLayer(emptyStudioDoc("thermos", specs.map(surfaceBase)), "band", qr);
-    for (const hex of [COLOURS.red, COLOURS.black]) expect(inkForProduct(d, hex).surfaces[0]!.layers[0]).toMatchObject({ background: "#ffffff" });
-    expect(inkForProduct(d, COLOURS.white)).toBe(d);
   });
 
   it("rewrites the undo history too: undo after a colour change stays readable", () => {

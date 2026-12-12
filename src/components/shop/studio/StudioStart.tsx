@@ -331,7 +331,7 @@ export function StudioStartScreen({
       <section aria-labelledby="studio-yours" data-studio-yours className="flex flex-col gap-3 rounded-2xl bg-[#faf3dc] p-3 md:flex-row md:items-end md:gap-4 md:p-4">
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <h2 id="studio-yours" className="m-0 text-lg font-extrabold">
-            {ts("yoursTitle")}
+            {ts(thermos ? "yoursTitleThermos" : "yoursTitle")}
           </h2>
           <p className="m-0 text-[13px] text-[#5c4c10]">{mug ? ts("yoursLead") : thermos ? ts("yoursLeadThermos") : ts("yoursLeadOther")}</p>
           <div className="flex flex-wrap items-center gap-2">

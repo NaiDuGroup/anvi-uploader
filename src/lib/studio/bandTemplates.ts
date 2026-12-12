@@ -10,6 +10,8 @@ import type { StudioTemplate, TplLayer, TplShape } from "./templates";
  * black ones `inkForProduct` gives whatever would be lost the white or navy ink,
  * and puts the colours back when the customer returns to white.
  *
+ * Logo spots take a 3 : 1 logo at 60 × 20 mm alone, 36 × 12 mm beside the name.
+ *
  * Sizes are shares of the height (25 mm): 0.2 ≈ 14 pt, nothing under 0.17 (12 pt).
  */
 
@@ -65,9 +67,9 @@ export const BAND_TEMPLATES: readonly StudioTemplate[] = [
     background: null,
     layouts: {
       band: [
-        { k: "shape", shape: "rect", box: [0.03, 0.48, 0.29, 0.04], fill: GOLD },
-        { k: "photo", box: [0.36, 0.1, 0.28, 0.8], mask: "rect", logo: true },
-        { k: "shape", shape: "rect", box: [0.68, 0.48, 0.29, 0.04], fill: GOLD },
+        { k: "shape", shape: "rect", box: [0.03, 0.48, 0.25, 0.04], fill: GOLD },
+        { k: "photo", box: [0.32, 0.1, 0.36, 0.8], mask: "rect", logo: true },
+        { k: "shape", shape: "rect", box: [0.72, 0.48, 0.25, 0.04], fill: GOLD },
       ],
     },
   },
@@ -78,9 +80,9 @@ export const BAND_TEMPLATES: readonly StudioTemplate[] = [
     background: null,
     layouts: {
       band: [
-        { k: "photo", sq: [0.36, 0.5, 0.8], mask: "rect", logo: true },
-        { k: "text", cx: 0.585, cy: 0.37, w: 0.3, size: 0.23, font: "Montserrat", color: NAVY, bind: "company", text: S_COMPANY, align: "left" },
-        { k: "text", cx: 0.585, cy: 0.68, w: 0.3, size: 0.17, font: "Open Sans", color: NAVY, bind: "site", text: L("site-ul-tau.md", "vash-sait.md", "your-site.md"), align: "left", bold: false },
+        { k: "photo", box: [0.265, 0.1, 0.215, 0.8], mask: "rect", logo: true },
+        { k: "text", cx: 0.645, cy: 0.37, w: 0.3, size: 0.215, font: "Montserrat", color: NAVY, bind: "company", text: S_COMPANY, align: "left" },
+        { k: "text", cx: 0.645, cy: 0.68, w: 0.3, size: 0.17, font: "Open Sans", color: NAVY, bind: "site", text: L("site-ul-tau.md", "vash-sait.md", "your-site.md"), align: "left", bold: false },
       ],
     },
   },

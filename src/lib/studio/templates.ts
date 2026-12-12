@@ -18,12 +18,12 @@ import { recolorForProduct } from "./adapt";
 import { isNearWhite } from "./contrast";
 import type { StudioLocalized } from "./i18n";
 import { applyStudioFields, printedFields, type StudioColorFieldKey, type StudioFields } from "./smartFields";
-import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
+import { isSheetKind, surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 import { CARD_TEMPLATES } from "./cardTemplates";
 import { CARD_SAMPLES as FLOW_SAMPLES, cardHasData, expandStack, logoOrFallback, type TplStack } from "./cardTemplates/stack";
 import { FLYER_TEMPLATES } from "./flyerTemplates";
 import { BAND_TEMPLATES } from "./bandTemplates";
-import { inkSurface } from "./productInk";
+import { startInkSurface } from "./productInk";
 import { flowName, flowText, hasField, type TplFlow } from "./flow";
 import { isTallFlyer } from "./flyer";
 
@@ -967,7 +967,7 @@ export function instantiateStudioTemplate(
   };
   const filled: StudioDoc = applyStudioFields(doc, fields);
   // Thermos: readable on any body colour, and the template's own colours come back with a white one.
-  if (kind === "thermos") return { ...filled, surfaces: filled.surfaces.map((s) => inkSurface(s, productColorHex ?? "#ffffff")) };
+  if (kind === "thermos") return { ...filled, surfaces: filled.surfaces.map((s) => startInkSurface(s, productColorHex ?? "#ffffff")) };
   if (kind !== "pen" && !isColouredMug(kind, productColorHex)) return filled;
   // On a pen / a coloured mug the body colour shows: texts that would vanish on it take white / navy.
   return { ...filled, surfaces: filled.surfaces.map((s) => recolorForProduct(s, productColorHex ?? "#ffffff")) };
@@ -1003,6 +1003,8 @@ export function templateSurface(
     .filter(shown);
   let flowNo = 0;
   const layers: StudioLayer[] = flat.flatMap((l) => (l.k === "flow" ? expandFlow(l, `f${flowNo++}`, fields, W, H, lang) : [buildLayer(l, W, H, lang)])).map((built) => {
+    // A logo is shown whole, wide or tall (business cards and flyers fit theirs in `cardBuild.ts`).
+    if (built.kind === "image" && built.bind === "logo" && !isSheetKind(kind)) return { ...built, fit: "contain" as const };
     return built.kind === "qr" && site && !built.bind ? { ...built, qr: { type: "url", data: { url: site } } } : built;
   });
   return { ...surfaceBase(spec), background: templateBackground(kind, tpl.background, productColorHex), layers };

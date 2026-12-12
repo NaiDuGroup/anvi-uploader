@@ -63,8 +63,9 @@ const mm = num(-STUDIO_LIMITS.surfaceMm, STUDIO_LIMITS.surfaceMm);
 const sizeMm = num(0.1, STUDIO_LIMITS.surfaceMm);
 
 /**
- * Automatic ink (`productInk.ts`): `shown` was put there to stay readable on the
- * product colour, `base` is the colour it stands in for.
+ * Automatic ink (`productInk.ts`): the Studio chose this colour, not the customer.
+ * `shown` is the one put there for the current product colour, `base` the one the
+ * layer was designed in. A colour picked by hand drops the mark.
  */
 const autoInk = z.object({ base: hex, shown: hex }).optional();
 
@@ -126,6 +127,8 @@ export const studioImageLayerSchema = z.object({
   mask: z.enum(["rect", "rounded", "circle", "heart"]).default("rect"),
   /** Zoom over «cover» (≥ 1) and centre offset as a share of the overflow (−1…1). */
   crop: z.object({ zoom: num(1, 10), ox: num(-1, 1), oy: num(-1, 1) }).default({ zoom: 1, ox: 0, oy: 0 }),
+  /** `contain`: the whole picture inside the box (logo spots); absent = `cover`, the box filled (photos, older designs). */
+  fit: z.literal("contain").optional(),
   frame: z.object({ color: hex, widthMm: num(0.1, 20) }).optional(),
   bind: z.literal("logo").optional(),
 });
@@ -295,15 +298,18 @@ export function rectsIntersect(a: Rect, b: Rect): boolean {
 
 /**
  * Where an image is drawn inside its box (mm, box-local): «cover» scaled by
- * `zoom`, moved by the crop offset, always covering the box.
+ * `zoom`, moved by the crop offset, always covering the box; a `contain` one
+ * starts whole, centred in the box, and zooms in from there.
  */
-export function imageDrawRect(layer: Pick<StudioImageLayer, "w" | "h" | "crop">, naturalW: number, naturalH: number): Rect {
-  const cover: number = Math.max(layer.w / naturalW, layer.h / naturalH);
-  const s: number = cover * Math.max(1, layer.crop.zoom);
+export function imageDrawRect(layer: Pick<StudioImageLayer, "w" | "h" | "crop" | "fit">, naturalW: number, naturalH: number): Rect {
+  const contain: boolean = layer.fit === "contain";
+  const base: number = (contain ? Math.min : Math.max)(layer.w / naturalW, layer.h / naturalH);
+  const s: number = base * Math.max(1, layer.crop.zoom);
   const dw: number = naturalW * s;
   const dh: number = naturalH * s;
-  const overX: number = (dw - layer.w) / 2;
-  const overY: number = (dh - layer.h) / 2;
+  // A side that does not reach the edge stays centred: there is nothing to pan.
+  const overX: number = Math.max(0, (dw - layer.w) / 2);
+  const overY: number = Math.max(0, (dh - layer.h) / 2);
   return {
     x: (layer.w - dw) / 2 + layer.crop.ox * overX,
     y: (layer.h - dh) / 2 + layer.crop.oy * overY,
@@ -313,7 +319,7 @@ export function imageDrawRect(layer: Pick<StudioImageLayer, "w" | "h" | "crop">,
 }
 
 /** Effective print resolution of an image layer (pixels per inch of the drawn photo). */
-export function imageEffectiveDpi(layer: Pick<StudioImageLayer, "w" | "h" | "crop" | "src">): number | null {
+export function imageEffectiveDpi(layer: Pick<StudioImageLayer, "w" | "h" | "crop" | "src" | "fit">): number | null {
   if (!layer.src) return null;
   const n = orientedSize(layer.src);
   const r: Rect = imageDrawRect(layer, n.w, n.h);
@@ -322,7 +328,7 @@ export function imageEffectiveDpi(layer: Pick<StudioImageLayer, "w" | "h" | "cro
 
 /** Crop offsets that keep the image covering the box after a drag of (dxMm, dyMm). */
 export function panCrop(
-  layer: Pick<StudioImageLayer, "w" | "h" | "crop">,
+  layer: Pick<StudioImageLayer, "w" | "h" | "crop" | "fit">,
   naturalW: number,
   naturalH: number,
   dxMm: number,

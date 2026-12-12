@@ -113,7 +113,8 @@ export function orderTemplatesForPhotos(list: readonly StudioTemplate[], kind: S
 /**
  * The customer's photos into the empty photo slots in order (crop reset).
  * Without a plain photo slot the first logo spot takes a photo when the
- * customer has no logo (it becomes a photo slot: not saved as the logo).
+ * customer has no logo (it becomes a photo slot: not saved as the logo, but
+ * still shown whole — it is often a logo all the same).
  */
 export function fillStarterPhotos(doc: StudioDoc, photos: readonly StudioImageSrc[], opts: { hasLogo?: boolean } = {}): StudioDoc {
   if (photos.length === 0) return doc;

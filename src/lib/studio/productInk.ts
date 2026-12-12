@@ -1,25 +1,32 @@
 import { PALETTE_MIN_DISTANCE, colorDistance } from "@/lib/editor/editorPalette";
-import { INK_LIGHT, isHardToRead, readableInk } from "./contrast";
+import { isHardToRead, readableInk } from "./contrast";
 import { layerBounds, type Rect, type StudioDoc, type StudioLayer, type StudioSurface } from "./document";
 
 /**
- * Ink of a design printed straight on a coloured body (thermos: white, red,
- * gold, black), kept readable when the customer changes the body colour.
+ * Automatic ink of a design printed straight on a coloured body (thermos:
+ * white, red, gold, black), readable when the customer picks another body.
  *
- * A text or figure that would be lost on the body takes white or navy; the
- * colour it replaced is remembered on the layer (`autoInk`), so the red hearts
- * that went white on the red thermos are red again on the white one. A colour
- * the customer picks afterwards is the new starting point. The result depends
- * only on the layer and the body colour, so it is safe to apply again and to
- * every step of the undo history. Pure.
+ * Only what the Studio coloured itself follows the body: a template's texts and
+ * figures, and the ink given to a text just added. Those layers carry `autoInk`
+ * (`base` = the colour they were designed in, `shown` = the one put there for
+ * the current body), so the hearts that went white on the red thermos are red
+ * again on the white one. A colour the customer picks by hand is theirs: the
+ * panels drop the mark (and a colour other than `shown` counts as picked), it
+ * never changes by itself, and the quality check says when it is hard to read.
+ * Layers without the mark — older drafts and cart designs — are never touched.
+ *
+ * Runs where the colour changes (`StudioApp.setVariant`), never on load. The
+ * result depends only on the layer and the new body colour. Pure.
  */
 
 type Inked = Extract<StudioLayer, { kind: "text" | "shape" }>;
 
-/** The colour the layer was given (by the template or the customer), before any automatic ink. */
-function baseColor(shown: string, auto: Inked["autoInk"]): string {
-  return auto && auto.shown.toLowerCase() === shown.toLowerCase() ? auto.base : shown;
+/** The layer still wears the colour the Studio gave it. */
+function isAuto(l: Inked, shown: string): boolean {
+  return !!l.autoInk && l.autoInk.shown.toLowerCase() === shown.toLowerCase();
 }
+
+const shownColor = (l: Inked): string | null => (l.kind === "text" ? l.color : (l.fill ?? l.stroke ?? null));
 
 function covers(b: Rect, x: number, y: number): boolean {
   return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
@@ -38,38 +45,56 @@ function onBody(surface: StudioSurface, index: number): boolean {
 }
 
 /**
- * Contrast a colour needs on the body (WCAG ratio). Texts: 4.5, stricter than
- * the 3 of the other products — the letters are small, on a satin, curved wall
- * (dark red on black would pass 3). Figures are decoration: they only have to show.
+ * Contrast an automatic colour needs on the body (WCAG ratio). Texts: 4.5 —
+ * small letters on a satin, curved wall. Figures: 3, so a dull star never
+ * passes for decoration.
  */
 const TEXT_MIN = 4.5;
-const FIGURE_MIN = 2.1;
+const FIGURE_MIN = 3;
 
-/** True when `color` would be lost on the body: same colour family, or (texts) too little contrast. */
+/** Lighter twin of a template colour for the bodies that swallow it: gold stays gold on red. */
+const LIGHT_TWIN: Readonly<Record<string, string>> = { "#b98a14": "#ffd25e" };
+
+/** True when `color` would be lost on the body: same colour family, or too little contrast. */
 function lost(color: string, body: string, kind: Inked["kind"]): boolean {
   return colorDistance(color, body) < PALETTE_MIN_DISTANCE || isHardToRead(color, body, kind === "text" ? TEXT_MIN : FIGURE_MIN);
 }
 
-function inkLayer(l: StudioLayer, body: string): StudioLayer {
-  if (l.kind === "qr") {
-    // Phones read dark modules on light: on a dark or gold body the code brings its own white.
-    return !l.background && (readableInk(body) === INK_LIGHT || isHardToRead(l.color, body, 4.5)) ? { ...l, background: INK_LIGHT } : l;
-  }
-  if (l.kind !== "text" && l.kind !== "shape") return l;
-  const shown: string | null | undefined = l.kind === "text" ? l.color : (l.fill ?? l.stroke);
-  if (!shown) return l;
-  const base: string = baseColor(shown, l.autoInk);
-  const want: string = lost(base, body, l.kind) ? readableInk(body) : base;
-  const autoInk: Inked["autoInk"] = want === base ? undefined : { base, shown: want };
-  if (want === shown && autoInk?.base === l.autoInk?.base && autoInk?.shown === l.autoInk?.shown) return l;
-  const { autoInk: _old, ...rest } = l;
-  void _old;
-  const kept = { ...rest, ...(autoInk ? { autoInk } : {}) } as Inked;
-  if (kept.kind === "text") return { ...kept, color: want };
-  return kept.fill ? { ...kept, fill: want } : { ...kept, stroke: want };
+/** The colour `base` takes on this body: itself, its lighter twin, else white or navy. */
+function inkOn(base: string, body: string, kind: Inked["kind"]): string {
+  if (!lost(base, body, kind)) return base;
+  const twin: string | undefined = LIGHT_TWIN[base.toLowerCase()];
+  return twin && !lost(twin, body, kind) ? twin : readableInk(body);
 }
 
-/** A surface with readable ink on this body colour; the same object when nothing changes. */
+function inkLayer(l: StudioLayer, body: string): StudioLayer {
+  if (l.kind !== "text" && l.kind !== "shape") return l;
+  const shown: string | null = shownColor(l);
+  if (!shown || !isAuto(l, shown)) return l;
+  const base: string = l.autoInk!.base;
+  const want: string = inkOn(base, body, l.kind);
+  return want === shown ? l : withInk(l, base, want);
+}
+
+function withInk(l: Inked, base: string, shown: string): Inked {
+  const autoInk = { base, shown };
+  if (l.kind === "text") return { ...l, color: shown, autoInk };
+  return l.fill ? { ...l, fill: shown, autoInk } : { ...l, stroke: shown, autoInk };
+}
+
+/** A layer the Studio colours itself (template, text just added): marked, in the ink of this body. */
+export function startInk<L extends StudioLayer>(l: L, body: string): L {
+  if (l.kind !== "text" && l.kind !== "shape") return l;
+  const base: string | null = shownColor(l);
+  return base ? (withInk(l, base, inkOn(base, body, l.kind)) as L) : l;
+}
+
+/** A template's surface on this body: every text and figure on the bare body gets its automatic ink. */
+export function startInkSurface(surface: StudioSurface, bodyHex: string): StudioSurface {
+  return { ...surface, layers: surface.layers.map((l, i) => (onBody(surface, i) ? startInk(l, bodyHex) : l)) };
+}
+
+/** A surface moved to this body colour: its automatic inks follow; the same object when nothing changes. */
 export function inkSurface(surface: StudioSurface, bodyHex: string | null | undefined): StudioSurface {
   if (!bodyHex) return surface;
   let changed = false;
@@ -82,7 +107,7 @@ export function inkSurface(surface: StudioSurface, bodyHex: string | null | unde
   return changed ? { ...surface, layers } : surface;
 }
 
-/** The whole design with readable ink on this body colour; the same object when nothing changes. */
+/** The whole design moved to this body colour; the same object when nothing changes. */
 export function inkForProduct(doc: StudioDoc, bodyHex: string | null | undefined): StudioDoc {
   const surfaces: StudioSurface[] = doc.surfaces.map((s) => inkSurface(s, bodyHex));
   return surfaces.some((s, i) => s !== doc.surfaces[i]) ? { ...doc, surfaces } : doc;
@@ -94,10 +119,12 @@ export function withoutAutoInk(surface: StudioSurface): StudioSurface {
     ...surface,
     layers: surface.layers.map((l) => {
       if ((l.kind !== "text" && l.kind !== "shape") || !l.autoInk) return l;
+      const shown: string | null = shownColor(l);
       const { autoInk, ...rest } = l;
       const own = rest as Inked;
-      if (own.kind === "text") return { ...own, color: baseColor(own.color, autoInk) };
-      return own.fill ? { ...own, fill: baseColor(own.fill, autoInk) } : { ...own, stroke: own.stroke ? baseColor(own.stroke, autoInk) : own.stroke };
+      if (!shown || shown.toLowerCase() !== autoInk.shown.toLowerCase()) return own;
+      if (own.kind === "text") return { ...own, color: autoInk.base };
+      return own.fill ? { ...own, fill: autoInk.base } : { ...own, stroke: autoInk.base };
     }),
   };
 }

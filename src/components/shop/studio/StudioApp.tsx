@@ -332,7 +332,6 @@ export function StudioApp({
   // ─── Document + history ────────────────────────────────────────────────
   const [hist, setHist] = useState<History<StudioDoc> | null>(null);
   const doc: StudioDoc | null = hist?.present ?? null;
-  const loaded: boolean = hist != null;
   const docRef = useRef<StudioDoc | null>(null);
   useEffect(() => {
     docRef.current = doc;
@@ -375,12 +374,17 @@ export function StudioApp({
     });
   }, [firstSpec, specs]);
 
-  // Thermos: printed straight on the coloured body — another colour must not swallow the texts. The whole history
-  // follows, so undo never brings back white letters on a white body.
-  useEffect(() => {
-    if (kind !== "thermos" || !productColor) return;
-    setHist((h) => (h ? mapHistory(h, (d) => inkForProduct(d, productColor)) : h));
-  }, [kind, productColor, loaded]);
+  // The customer picks another colour. Thermos: printed straight on the coloured body, so the automatic inks follow
+  // it — in every undo step too, or undo would bring back white letters on a white body. Only here: a design that is
+  // loaded (draft, cart line) opens exactly as it was saved.
+  const changeVariant = useCallback(
+    (id: string) => {
+      setVariantKey(id);
+      const hex: string | undefined = product.variants.find((v) => v.id === id)?.hex;
+      if (kind === "thermos" && hex) setHist((h) => (h ? mapHistory(h, (d) => inkForProduct(d, hex)) : h));
+    },
+    [kind, product.variants],
+  );
 
   // ─── Edited surface (business cards: front / back) ─────────────────────
   const [surfaceKey, setSurfaceKey] = useState<string | null>(null);
@@ -576,7 +580,7 @@ export function StudioApp({
     t,
     product,
     variant,
-    setVariant: setVariantKey,
+    setVariant: changeVariant,
     item,
     specs,
     spec,
@@ -616,7 +620,11 @@ export function StudioApp({
     addLayer: (raw, opts) => {
       let l = placeFree(raw, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface);
       // A new text takes the ink that reads on what is under it (white on a dark template).
-      if (opts?.autoInk && l.kind === "text") l = { ...l, color: studioInkFor(surface, layerBounds(l), productColor) };
+      if (opts?.autoInk && l.kind === "text") {
+        const ink: string = studioInkFor(surface, layerBounds(l), productColor);
+        // Thermos: the ink follows the body colour from here on, until the customer picks one.
+        l = { ...l, color: ink, ...(kind === "thermos" ? { autoInk: { base: l.color, shown: ink } } : {}) };
+      }
       setDoc(addLayerTo(doc, surface.id, l));
       setSelectedId(l.id);
       if (isPhone) setSheet(null);
@@ -762,7 +770,7 @@ export function StudioApp({
               title={c.label}
               aria-pressed={c.key === variant?.id}
               disabled={c.disabled}
-              onClick={() => setVariantKey(c.key)}
+              onClick={() => changeVariant(c.key)}
               className={
                 choiceKind === "color"
                   ? `h-6 w-6 rounded-full border-[1.5px] disabled:opacity-30 lg:h-7 lg:w-7 ${c.key === variant?.id ? "border-(--ink) ring-2 ring-(--ink) ring-offset-1" : "border-(--line2)"}`

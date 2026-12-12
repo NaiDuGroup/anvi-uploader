@@ -4,6 +4,7 @@ import { defineStudioStrings } from "./i18n";
 export const studioStartT = defineStudioStrings({
   ro: {
     yoursTitle: "Fă-o a ta",
+    yoursTitleThermos: "Fă-l al tău",
     yoursLead: "Încarcă o fotografie și scrie numele: le vezi imediat pe fiecare șablon, pe cană.",
     yoursLeadOther: "Încarcă o fotografie și scrie numele: le vezi imediat pe fiecare șablon.",
     photosAdd: "Încarcă fotografia",
@@ -50,6 +51,7 @@ export const studioStartT = defineStudioStrings({
   },
   ru: {
     yoursTitle: "Сделайте своим",
+    yoursTitleThermos: "Сделайте своим",
     yoursLead: "Загрузите фото и напишите имя — сразу увидите их в каждом шаблоне, на кружке.",
     yoursLeadOther: "Загрузите фото и напишите имя — сразу увидите их в каждом шаблоне.",
     photosAdd: "Загрузить фото",
@@ -96,6 +98,7 @@ export const studioStartT = defineStudioStrings({
   },
   en: {
     yoursTitle: "Make it yours",
+    yoursTitleThermos: "Make it yours",
     yoursLead: "Upload a photo and type the name: you see them right away in every template, on the mug.",
     yoursLeadOther: "Upload a photo and type the name: you see them right away in every template.",
     photosAdd: "Upload your photo",

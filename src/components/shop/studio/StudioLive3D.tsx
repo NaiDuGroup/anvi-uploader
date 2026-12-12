@@ -58,6 +58,11 @@ export interface StudioLive3DProps {
   viewRequest?: { u: number; n: number } | null;
   /** Magic mug: black when cold, the print when hot (null: an ordinary mug). */
   magic?: "cold" | "hot" | null;
+  /**
+   * Phones: a vertical swipe over the 3D scrolls the page and a horizontal one turns the product. `false` where
+   * nothing scrolls (the full-screen preview): there a vertical swipe tilts it.
+   */
+  pageScrolls?: boolean;
   /** Thermos: the camera close to the printed band instead of the whole thermos. */
   closeUp?: boolean;
 }
@@ -247,6 +252,20 @@ const THERMOS_CAMERA_DIRECTION: [number, number, number] = [
   Math.cos(THREE.MathUtils.degToRad(THERMOS_CAMERA_ELEVATION_DEG)),
 ];
 
+/**
+ * A light that stays with the viewer, a little up and to the left: the side one
+ * looks at is lit the same after any turn (a fixed lamp left a white body grey on one side).
+ */
+function CameraLight({ intensity }: { intensity: number }) {
+  const ref = useRef<THREE.DirectionalLight>(null);
+  useFrame(({ camera }) => {
+    const l = ref.current;
+    if (!l) return;
+    l.position.set(-0.18, 0.25, 0).multiplyScalar(camera.position.length()).applyQuaternion(camera.quaternion).add(camera.position);
+  });
+  return <directionalLight ref={ref} intensity={intensity} />;
+}
+
 function ThermosScene({
   item,
   spec,
@@ -273,7 +292,8 @@ function ThermosScene({
   return (
     <>
       {/* The studio has little light from the front: a straight wall this tall would stay dull, gold brown. */}
-      <directionalLight position={[-0.8, 1.2, 4]} intensity={look.metallic ? 1.9 : 1.1} />
+      <CameraLight intensity={look.metallic ? 1.9 : 1.15} />
+      <ambientLight intensity={0.22} />
       <ProductStudio floorY={stage.floorY + lift} shadowScale={stage.shadowScale} shadowFar={stage.shadowFar} />
       <MugCameraFit direction={THERMOS_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={THERMOS_CAMERA_FOV} />
       <FocusSpin target={focusTheta} view={view} opening={opening}>
@@ -386,6 +406,7 @@ export function StudioLive3D({
   viewRequest = null,
   magic = null,
   closeUp = false,
+  pageScrolls = true,
 }: StudioLive3DProps) {
   const thermos: boolean = kind === "thermos";
   const round: boolean = kind === "mug" || thermos;
@@ -492,7 +513,9 @@ export function StudioLive3D({
 
   return (
     <div
-      className={`relative overflow-hidden ${className ?? ""}`}
+      // OrbitControls writes `touch-action: none` on its element, which would trap the page's scroll: the rule wins over it.
+      className={`relative overflow-hidden ${interactive && pageScrolls ? "touch-pan-y! [&_*]:touch-pan-y!" : ""} ${className ?? ""}`}
+      data-studio-3d-scroll={interactive && pageScrolls ? "page" : undefined}
       style={{ minHeight: 120, background: "radial-gradient(ellipse at 50% 40%, #ffffff 0%, #eef1f5 100%)", ...style }}
     >
       <Canvas
