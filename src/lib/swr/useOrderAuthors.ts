@@ -29,6 +29,16 @@ export function useOrderAuthors(enabled: boolean) {
   return { authors: data?.authors ?? [], error, isLoading };
 }
 
+/** Staff who sent orders to the workshop («Передал в цех»); same lazy loading as {@link useOrderAuthors}. */
+export function useOrderSenders(enabled: boolean) {
+  const { data, error, isLoading } = useSWR<AuthorsResponse>(
+    enabled ? "/api/admin/order-authors?kind=senders" : null,
+    fetcher,
+    SWR_OPTIONS,
+  );
+  return { senders: data?.authors ?? [], error, isLoading };
+}
+
 /** One author by id (a cabinet / dealer user from a link); `null` key = no request. */
 export function useOrderAuthorLookup(id: string | null) {
   const { data, error, isLoading } = useSWR<{ user: OrderAuthorLookup | null }>(

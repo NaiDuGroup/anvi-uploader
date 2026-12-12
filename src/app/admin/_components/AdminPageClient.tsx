@@ -10,6 +10,7 @@ import React, {
   memo,
   useMemo,
   useSyncExternalStore,
+  useId,
   useTransition,
 } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -21,7 +22,9 @@ import { SublimationLineSummary } from "@/app/admin/_components/sublimation/Subl
 import { CustomItemLineSummary } from "@/components/orders/CustomItemLineSummary";
 import { useOrdersStore, FetchOrdersError } from "@/stores/useOrdersStore";
 import { ordersFiltersFromUrl, ordersFiltersToQuery } from "@/lib/ordersFilterUrl";
-import { ActiveFilterChips, ClientFilter, CreatedByFilter } from "./OrderOwnerFilters";
+import { ClientFilter, CreatedByFilter } from "./OrderOwnerFilters";
+import { MoreFiltersPanel, MoreFiltersToggle, OrderFilterChips } from "./OrderMoreFilters";
+import { countOrderExtraFilters } from "@/lib/orderExtraFilterParams";
 import { createdByForUser } from "@/lib/filterMenuNav";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -84,7 +87,12 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { OrderStatus } from "@/lib/validations";
 import { ORDER_STATUSES } from "@/lib/validations";
 import type { TranslationDictionary } from "@/lib/i18n/types";
-import { OrdersPaginationBar, SortableTh, type SortDir } from "@/components/orders/OrdersListControls";
+import {
+  formatOrdersCount,
+  OrdersPaginationBar,
+  SortableTh,
+  type SortDir,
+} from "@/components/orders/OrdersListControls";
 import { formatPaperTypeLabel } from "@/lib/paperTypeLabel";
 import { ShopPrintLineSummary } from "./ShopPrintLineSummary";
 import { OrderLineTypeHeading } from "@/components/orders/OrderLineTypeHeading";
@@ -290,6 +298,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const search = useOrdersStore((s) => s.search);
   const totalPages = useOrdersStore((s) => s.totalPages);
   const totalCount = useOrdersStore((s) => s.totalCount);
+  const totalCountCapped = useOrdersStore((s) => s.totalCountCapped);
   const createdBy = useOrdersStore((s) => s.createdBy);
   const clientFilter = useOrdersStore((s) => s.client);
   const clientFilterLabel = useOrdersStore((s) => s.clientLabel);
@@ -304,6 +313,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const selectedStatuses = useOrdersStore((s) => s.statuses);
   const dateFrom = useOrdersStore((s) => s.dateFrom);
   const dateTo = useOrdersStore((s) => s.dateTo);
+  const extraFilters = useOrdersStore((s) => s.extra);
   const fetchOrders = useOrdersStore((s) => s.fetchOrders);
   const fetchWorkshopSidebar = useOrdersStore((s) => s.fetchWorkshopSidebar);
   const updateOrder = useOrdersStore((s) => s.updateOrder);
@@ -350,6 +360,21 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const [workshopOverride, setWorkshopOverride] = useState<boolean | null>(null);
   const workshopOpen: boolean = workshopOverride ?? !storedWorkshopClosed;
 
+  // «Ещё фильтры» row: collapsed by default, remembered; read after hydration like the ЦЕХ panel.
+  const storedMoreFiltersOpen = useSyncExternalStore(
+    noopSubscribe,
+    () => localStorage.getItem(MORE_FILTERS_STORAGE_KEY) === "open",
+    () => false,
+  );
+  const [moreFiltersOverride, setMoreFiltersOverride] = useState<boolean | null>(null);
+  const moreFiltersOpen: boolean = moreFiltersOverride ?? storedMoreFiltersOpen;
+  const setMoreFiltersOpen = useCallback((next: boolean) => {
+    localStorage.setItem(MORE_FILTERS_STORAGE_KEY, next ? "open" : "closed");
+    setMoreFiltersOverride(next);
+  }, []);
+  const toggleMoreFilters = useCallback(() => setMoreFiltersOpen(!moreFiltersOpen), [moreFiltersOpen, setMoreFiltersOpen]);
+  const moreFiltersPanelId = useId();
+
   const toggleWorkshopPanel = useCallback(() => {
     const next = !workshopOpen;
     localStorage.setItem("admin-workshop-panel", next ? "open" : "closed");
@@ -382,21 +407,34 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     // Filters in the URL win over the saved ones (a shared link / reload shows the same list).
     const store = useOrdersStore.getState();
     const fromUrl = ordersFiltersFromUrl(new URLSearchParams(window.location.search)).filters;
-    // `createdBy=<my id>` (a colleague's link) is «Мои»: one value, one URL.
-    const wanted = fromUrl ?? (createdByForUser(store.createdBy, currentUser.id) !== store.createdBy ? {
-      statuses: store.statuses,
-      dateFrom: store.dateFrom,
-      dateTo: store.dateTo,
-      createdBy: store.createdBy,
-      client: store.client,
-      hideDelivered: store.hideDelivered,
-      needsProcurementOnly: store.needsProcurementOnly,
-      needsLayoutOnly: store.needsLayoutOnly,
-      noPriceOnly: store.noPriceOnly,
-    } : null);
+    // `createdBy=<my id>` / `sentBy=<my id>` (a colleague's link) is «Мои»: one value, one URL.
+    const wanted = fromUrl ?? (
+      createdByForUser(store.createdBy, currentUser.id) !== store.createdBy ||
+      createdByForUser(store.extra.sentBy, currentUser.id) !== store.extra.sentBy
+        ? {
+            statuses: store.statuses,
+            dateFrom: store.dateFrom,
+            dateTo: store.dateTo,
+            createdBy: store.createdBy,
+            client: store.client,
+            hideDelivered: store.hideDelivered,
+            needsProcurementOnly: store.needsProcurementOnly,
+            needsLayoutOnly: store.needsLayoutOnly,
+            noPriceOnly: store.noPriceOnly,
+            extra: store.extra,
+          }
+        : null
+    );
     const urlChanged = wanted
-      ? store.applyUrlFilters({ ...wanted, createdBy: createdByForUser(wanted.createdBy, currentUser.id) })
+      ? store.applyUrlFilters({
+          ...wanted,
+          createdBy: createdByForUser(wanted.createdBy, currentUser.id),
+          extra: { ...wanted.extra, sentBy: createdByForUser(wanted.extra.sentBy, currentUser.id) },
+        })
       : false;
+    // A link with new «Ещё фильтры» opens that row so the filters are visible.
+    // Not on a reload of the page's own URL (same filters as saved): the user may have closed the row.
+    if (fromUrl && urlChanged && countOrderExtraFilters(fromUrl.extra) > 0) setMoreFiltersOpen(true);
     urlFiltersReadRef.current = true;
     const currentOrders = useOrdersStore.getState().orders;
     const isFirstLoad = currentOrders.length === 0 || urlChanged;
@@ -422,7 +460,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     } else {
       attemptFetch(true);
     }
-  }, [fetchOrders, router, currentUser.id]);
+  }, [fetchOrders, router, currentUser.id, setMoreFiltersOpen]);
 
   // Polling (orders 10 s, workshop sidebar 30 s) runs only while the tab is
   // visible and the user was active in the last 20 min, so an idle tab lets
@@ -509,6 +547,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     selectedStatuses,
     dateFrom,
     dateTo,
+    extraFilters,
   ]);
 
   // Mirror the filters into the address bar (replaceState: no navigation, no refetch).
@@ -527,6 +566,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
         needsProcurementOnly: st.needsProcurementOnly,
         needsLayoutOnly: st.needsLayoutOnly,
         noPriceOnly: st.noPriceOnly,
+        extra: st.extra,
       },
       window.location.search,
     );
@@ -547,6 +587,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     needsProcurementOnly,
     needsLayoutOnly,
     noPriceOnly,
+    extraFilters,
   ]);
 
   const prevUnreadRef = useRef<number | null>(null);
@@ -935,8 +976,18 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                 <div className="grid w-full grid-cols-2 gap-2 sm:contents">
                   <StatusMultiSelect selected={selectedStatuses} onChange={setStatusFilter} isWorkshop t={t} />
                   <DateRangeFilter dateFrom={dateFrom} dateTo={dateTo} onChange={setDateFilter} locale={locale} t={t} phoneFill />
+                  <MoreFiltersToggle
+                    open={moreFiltersOpen}
+                    onToggle={toggleMoreFilters}
+                    panelId={moreFiltersPanelId}
+                    t={t}
+                    className="max-sm:col-span-2"
+                  />
                 </div>
               </div>
+              {moreFiltersOpen ? (
+                <MoreFiltersPanel id={moreFiltersPanelId} currentUserId={currentUser.id} t={t} />
+              ) : null}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <label className="flex items-center gap-2 cursor-pointer select-none max-sm:min-h-10">
                   <input
@@ -979,6 +1030,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   </span>
                 </label>
               </div>
+              <OrderFilterChips t={t} currentUserId={currentUser.id} />
             </div>
             <OrderTable
               orders={orders}
@@ -1002,6 +1054,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
               pageSize={pageSize}
               totalPages={totalPages}
               totalCount={totalCount}
+              countCapped={totalCountCapped}
               loading={loading}
               t={t}
               setPage={setPage}
@@ -1035,8 +1088,18 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                     onLabelMissing={markClientLabelMissing}
                     t={t}
                   />
+                  <MoreFiltersToggle
+                    open={moreFiltersOpen}
+                    onToggle={toggleMoreFilters}
+                    panelId={moreFiltersPanelId}
+                    t={t}
+                    className="max-sm:col-span-2"
+                  />
                 </div>
               </div>
+              {moreFiltersOpen ? (
+                <MoreFiltersPanel id={moreFiltersPanelId} currentUserId={currentUser.id} t={t} />
+              ) : null}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <label className="flex items-center gap-2 cursor-pointer select-none max-sm:min-h-10">
                   <input
@@ -1079,7 +1142,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   </span>
                 </label>
               </div>
-              <ActiveFilterChips t={t} currentUserId={currentUser.id} />
+              <OrderFilterChips t={t} currentUserId={currentUser.id} />
             </div>
 
             {/* Below lg: segmented «Все заказы / Цех» instead of the side panel. */}
@@ -1090,7 +1153,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
             >
               {(
                 [
-                  ["all", t.admin.filterAll, totalCount] as const,
+                  ["all", t.admin.filterAll, formatOrdersCount(totalCount, totalCountCapped)] as const,
                   ["workshop", t.admin.filterWorkshop, includeWorkshop ? workshopOrders.length : null] as const,
                 ]
               ).map(([key, label, count]) => {
@@ -1126,8 +1189,11 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                 <div className="hidden items-center justify-between mb-2 lg:flex">
                   <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">
                     {t.admin.filterAll}
-                    <span className="ml-1.5 text-gray-400 normal-case tracking-normal font-normal">
-                      ({totalCount})
+                    <span
+                      className="ml-1.5 text-gray-400 normal-case tracking-normal font-normal"
+                      title={totalCountCapped ? t.admin.ordersCountCappedHint(totalCount) : undefined}
+                    >
+                      ({formatOrdersCount(totalCount, totalCountCapped)})
                     </span>
                   </h2>
                   <button
@@ -1173,6 +1239,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   pageSize={pageSize}
                   totalPages={totalPages}
                   totalCount={totalCount}
+                  countCapped={totalCountCapped}
                   loading={loading}
                   t={t}
                   setPage={setPage}
@@ -1749,6 +1816,9 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
     </div>
   );
 });
+
+/** «Ещё фильтры» row open / closed ("open" | "closed"; missing = closed). */
+const MORE_FILTERS_STORAGE_KEY = "admin-orders-more-filters";
 
 function noopSubscribe(): () => void {
   return () => {};

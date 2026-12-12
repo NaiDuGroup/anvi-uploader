@@ -105,6 +105,10 @@ export interface TranslationDictionary {
     next: string;
     /** Design step: «Next» is disabled until the layout has a photo or text. */
     layoutEmptyHint: string;
+    /** Same hint on templates without text (panorama_no_text, pen photo_only). */
+    layoutEmptyHintPhoto: string;
+    /** Same hint on the pen «Doar logo» template. */
+    layoutEmptyHintLogo: string;
     back: string;
     paperSize: string;
     paperA0: string;
@@ -241,6 +245,9 @@ export interface TranslationDictionary {
     clientsPersonName: string;
     clientsCompanyName: string;
     clientsCompanyIdno: string;
+    /** «Доп. контакты» on the client card (admin only). */
+    clientsExtraContacts: string;
+    clientsExtraContactsPlaceholder: string;
     clientsEdit: string;
     clientsDelete: string;
     clientsDeleteHasInvoices: string;
@@ -287,6 +294,59 @@ export interface TranslationDictionary {
     clientsOrdersColumn: string;
     /** Clients list: filter toggle showing only clients with debt. */
     clientsDebtorsOnly: string;
+    clientsDealersOnly: string;
+    /** Clients list: summary tiles, kind / cabinet filters, last order column, row actions. */
+    clientsSummaryTotal: string;
+    clientsSummaryDealers: string;
+    clientsSummaryDebtors: string;
+    clientsSummaryDebtTotal: string;
+    clientsKindAll: string;
+    clientsKindLegalPlural: string;
+    clientsKindIndividualPlural: string;
+    clientsWithPortal: string;
+    clientsResetFilters: string;
+    clientsResetAllFilters: string;
+    clientsNoMatch: string;
+    clientsSearchShortcut: string;
+    clientsLastOrderColumn: string;
+    clientsSleeping: string;
+    clientsSleepingHint: string;
+    clientsTurnoverHint: string;
+    clientsOpenOrders: string;
+    clientsOpenCard: string;
+    clientsNewOrderShort: string;
+    clientsNewOrderHint: string;
+    clientsCopyPhone: string;
+    clientsCopyIdno: string;
+    clientsLastOrderShort: string;
+    clientsDealerConfirmOnTitle: (name: string) => string;
+    clientsDealerConfirmOnBody: string;
+    clientsDealerConfirmOffTitle: (name: string) => string;
+    clientsDealerConfirmOffBody: string;
+    clientsDealerConfirmOn: string;
+    clientsDealerConfirmOff: string;
+    clientsDebtNoAmount: string;
+    clientsCopyFailed: string;
+    clientsSortLabel: string;
+    clientsSortUpdated: string;
+    clientsSortNameAsc: string;
+    clientsSortNameDesc: string;
+    clientsSortOrders: string;
+    clientsSortDebt: string;
+    clientsSortLastOrder: string;
+    clientsSortLastOrderOld: string;
+    clientsMenuRemoveDealer: string;
+    clientsPortalNeedsPhone: string;
+    clientsPortalErrNeedPhone: string;
+    clientsPortalErrExists: string;
+    clientsPortalErrPhoneTaken: string;
+    clientsPortalErrPassword: string;
+    clientsPortalErrForbidden: string;
+    clientsPortalErrNotFound: string;
+    clientsKindFilterLabel: string;
+    clientsOrdersCountAria: (n: number) => string;
+    clientsSummaryTotalShort: string;
+    clientsSummaryDebtShort: string;
     clientsNoDebt: string;
     /** Badge next to the debt amount: number of unpaid orders. */
     clientsUnpaidOrdersBadge: (n: number) => string;
@@ -490,6 +550,8 @@ export interface TranslationDictionary {
     roleSuperAdmin: string;
     roleWorkshop: string;
     roleAccountant: string;
+    roleCustomer: string;
+    usersRoleLockedHint: string;
     newOrder: string;
     createOrder: string;
     /** Wizard page strings (`/admin/orders/new`) */
@@ -1294,6 +1356,8 @@ export interface TranslationDictionary {
     copiesInputPlaceholder: string;
     filterAll: string;
     rowsPerPage: string;
+    /** Tooltip on a capped orders count («1000+»): more than `n` orders match. */
+    ordersCountCappedHint: (n: number) => string;
     filterMine: string;
     filterCreatedBy: string;
     filterCreatedByAll: string;
@@ -1315,6 +1379,29 @@ export interface TranslationDictionary {
     filterActiveLabel: string;
     filterChipRemove: string;
     filterResetAll: string;
+    /** «Ещё фильтры» (stage 2) of the admin orders list. */
+    filterMore: string;
+    filterMoreActive: (count: number) => string;
+    filterType: string;
+    filterTypeAll: string;
+    filterTypeCount: (count: number) => string;
+    filterTypeSearch: string;
+    filterTypeClear: string;
+    filterUrgentOnly: string;
+    filterUrgentChip: string;
+    filterPaid: string;
+    filterPaidAll: string;
+    filterPaidYes: string;
+    filterPaidNo: string;
+    filterDelivery: string;
+    filterDeliveryAll: string;
+    filterDeliveryPickup: string;
+    filterDeliveryCourierChisinau: string;
+    filterDeliveryCourierMoldova: string;
+    filterSentBy: string;
+    filterSentByAll: string;
+    filterSentBySearch: string;
+    filterSentByEmpty: string;
     filterInProgress: string;
     filterProcurementOnly: string;
     procurementTodayBanner: (count: number) => string;
@@ -2142,23 +2229,7 @@ export interface TranslationDictionary {
     loginSubmit: string;
     loginSubmitting: string;
     loginError: string;
-    noAccount: string;
-    goToRegister: string;
-    registerTitle: string;
-    registerSubtitle: string;
-    registerKindIndividual: string;
-    registerKindLegal: string;
-    registerPhoneLabel: string;
-    registerPasswordLabel: string;
-    registerPasswordHint: string;
-    registerNameLabel: string;
-    registerCompanyLabel: string;
-    registerIdnoLabel: string;
-    registerEmailLabel: string;
-    registerSubmit: string;
-    registerSubmitting: string;
-    registerError: string;
-    registerDuplicate: string;
+    noAccessContactStudio: string;
     haveAccount: string;
     goToLogin: string;
     /** Button label of the standalone CTA at the bottom of public landing pages. */

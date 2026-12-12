@@ -61,3 +61,37 @@ export function mergeClientOrderAggregates(
   }
   return out;
 }
+
+/** Extra per-client figures of the admin clients list (not part of the debt). */
+export interface ClientOrderActivity {
+  /** Sum of `Order.price` over non-deleted orders, MDL (unpaid storefront orders left out, like the debt). */
+  turnoverMdl: number;
+  /** Newest non-deleted order, ISO; null = no orders. */
+  lastOrderAt: string | null;
+}
+
+export const EMPTY_CLIENT_ACTIVITY: ClientOrderActivity = { turnoverMdl: 0, lastOrderAt: null };
+
+/**
+ * Merge `groupBy(clientId)` rows (MAX(createdAt) over all non-deleted orders,
+ * SUM(price) over the turnover orders) into a per-client map. Null clientIds are ignored.
+ */
+export function mergeClientOrderActivity(
+  last: readonly { clientId: string | null; lastOrderAt: Date | null }[],
+  turnover: readonly { clientId: string | null; sumMdl: number | null }[],
+): Map<string, ClientOrderActivity> {
+  const out = new Map<string, ClientOrderActivity>();
+  for (const row of last) {
+    if (row.clientId === null) continue;
+    out.set(row.clientId, {
+      ...EMPTY_CLIENT_ACTIVITY,
+      lastOrderAt: row.lastOrderAt ? row.lastOrderAt.toISOString() : null,
+    });
+  }
+  for (const row of turnover) {
+    if (row.clientId === null) continue;
+    const base = out.get(row.clientId) ?? { ...EMPTY_CLIENT_ACTIVITY };
+    out.set(row.clientId, { ...base, turnoverMdl: round2(row.sumMdl ?? 0) });
+  }
+  return out;
+}

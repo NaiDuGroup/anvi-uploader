@@ -1398,6 +1398,9 @@ export const FINISHED_ORDER_STATUSES = ["RETURNED_TO_STUDIO", "DELIVERED"] as co
 export const CLIENT_KINDS = ["INDIVIDUAL", "LEGAL"] as const;
 export type ClientKind = (typeof CLIENT_KINDS)[number];
 
+/** Max length of «Доп. контакты» on the client card. */
+export const CLIENT_EXTRA_CONTACTS_MAX = 1000;
+
 export const createClientBodySchema = z
   .object({
     kind: z.enum(CLIENT_KINDS),
@@ -1405,6 +1408,8 @@ export const createClientBodySchema = z
     personName: z.string().max(200).optional(),
     companyName: z.string().max(200).optional(),
     companyIdno: z.string().max(80).optional(),
+    /** «Доп. контакты»: other contact persons / phones, free text (admin only). */
+    extraContacts: z.string().trim().max(CLIENT_EXTRA_CONTACTS_MAX).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.kind === "INDIVIDUAL") {
@@ -1527,33 +1532,6 @@ export const cabinetLoginSchema = z.object({
 });
 
 export type CabinetLoginInput = z.infer<typeof cabinetLoginSchema>;
-
-export const cabinetRegisterSchema = z
-  .object({
-    phone: cabinetPhoneSchema,
-    password: cabinetPasswordSchema,
-    kind: z.enum(CLIENT_KINDS).default("INDIVIDUAL"),
-    personName: z.string().max(200).optional(),
-    companyName: z.string().max(200).optional(),
-    companyIdno: z.string().max(80).optional(),
-    email: z.string().email().max(200).optional().or(z.literal("")),
-  })
-  .superRefine((data, ctx) => {
-    if (data.kind === "LEGAL") {
-      if (!data.companyName?.trim()) {
-        ctx.addIssue({ code: "custom", message: "legal_company", path: ["companyName"] });
-      }
-      if (!data.companyIdno?.trim()) {
-        ctx.addIssue({ code: "custom", message: "legal_idno", path: ["companyIdno"] });
-      }
-    } else {
-      if (!data.personName?.trim()) {
-        ctx.addIssue({ code: "custom", message: "individual_name", path: ["personName"] });
-      }
-    }
-  });
-
-export type CabinetRegisterInput = z.infer<typeof cabinetRegisterSchema>;
 
 /** Body for POST /api/admin/clients/[id]/portal-account (superadmin invite). */
 export const clientPortalAccountSchema = z.object({

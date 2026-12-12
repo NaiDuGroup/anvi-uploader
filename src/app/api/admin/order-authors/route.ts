@@ -25,6 +25,9 @@ export interface OrderAuthorLookup {
  *
  * `?id=<userId>`: instead, name one author who is not in that list (a
  * cabinet / dealer user from a shared link): `{ user: OrderAuthorLookup | null }`.
+ *
+ * `?kind=senders`: staff who sent at least one order to the workshop
+ * («Передал в цех» filter), same shape `{ authors }`.
  */
 export async function GET(request: NextRequest) {
   const user = await getSessionUser();
@@ -32,7 +35,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {
-    const id = new URL(request.url).searchParams.get("id")?.trim() ?? "";
+    const searchParams = new URL(request.url).searchParams;
+    const id = searchParams.get("id")?.trim() ?? "";
     if (id) {
       if (!isUuid(id)) return NextResponse.json({ user: null });
       const u = await prisma.user.findUnique({
@@ -60,7 +64,7 @@ export async function GET(request: NextRequest) {
       };
       return NextResponse.json({ user: found });
     }
-    const authors = await getOrderAuthors();
+    const authors = await getOrderAuthors(searchParams.get("kind") === "senders" ? "senders" : "creators");
     return NextResponse.json({ authors });
   } catch (error) {
     console.error("GET /api/admin/order-authors:", error);

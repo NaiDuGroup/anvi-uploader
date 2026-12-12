@@ -149,6 +149,14 @@ model Order {
   @@index([source, createdAt(sort: Desc)])
   @@index([shopCustomerId, createdAt(sort: Desc)])
   @@index([promoCodeId])
+  /// Search box: plain `phone LIKE '%q%'` (pg_trgm, migration 20261212120000_orders_list_perf).
+  @@index([phone(ops: raw("gin_trgm_ops"))], type: Gin, map: "orders_phone_trgm_idx")
+  // Not expressible in Prisma (partial / expression indexes), created by the
+  // migration 20261212120000_orders_list_perf — keep them when editing indexes:
+  //   orders_list_status_prio_created_idx (status, is_prio, created_at DESC, id DESC) WHERE deleted_at IS NULL
+  //   orders_live_created_idx (created_at DESC) WHERE deleted_at IS NULL AND status <> 'DELIVERED'
+  //   orders_phone_digits_trgm_idx GIN (regexp_replace(phone, '[^0-9]', '', 'g') gin_trgm_ops)
+  //   orders_delivery_method_idx (delivery_method) WHERE delivery_method IS NOT NULL
   @@map("orders")
 }
 
@@ -886,6 +894,8 @@ model StudioCustomer {
   urgencyFeeMdl   Decimal?        @map("urgency_fee_mdl") @db.Decimal(12, 2)
   /// «Срочность недоступна»: the dealer does not see the urgency checkbox.
   urgencyDisabled Boolean         @default(false) @map("urgency_disabled")
+  /// «Доп. контакты»: free text, other contact persons / phones (admin only).
+  extraContacts   String?         @map("extra_contacts")
   createdAt       DateTime        @default(now()) @map("created_at")
   updatedAt       DateTime        @updatedAt @map("updated_at")
   orders          Order[]
@@ -976,6 +986,11 @@ model OrderLine {
   dtfConsumableMovements   DtfConsumableMovement[]
 
   @@index([orderId, sortOrder])
+  /// «Тип продукции» filter: EXISTS per order / orders by a rare type.
+  @@index([orderId, productType])
+  @@index([productType, orderId])
+  // Partial index (not expressible in Prisma), migration 20261212120000_orders_list_perf:
+  //   order_lines_needs_layout_order_idx (order_id) WHERE production_status = 'NEEDS_LAYOUT'
   @@index([mugProductId])
   @@index([notebookProductId])
   @@index([penProductId])

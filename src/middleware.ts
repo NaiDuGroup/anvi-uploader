@@ -35,7 +35,7 @@ function setShopLangCookie(res: NextResponse, lang: "ro" | "ru" | "en" | null): 
   if (lang) res.cookies.set(SHOP_LANG_COOKIE, lang, { path: "/", maxAge: 31_536_000, sameSite: "lax" });
 }
 
-const CABINET_PUBLIC_PATHS = new Set(["/cabinet/login", "/cabinet/register"]);
+const CABINET_PUBLIC_PATHS = new Set(["/cabinet/login", "/cabinet/register"]); // register only redirects to login
 
 function isUnderSection(pathname: string, section: string): boolean {
   return pathname === section || pathname.startsWith(`${section}/`);

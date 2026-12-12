@@ -25,7 +25,7 @@ import type { OrderStatus } from "@/lib/validations";
 type T = ReturnType<typeof useLanguageStore.getState>["t"];
 
 /** Same look as the status filter trigger (amber when a value is picked). */
-function triggerClass(active: boolean): string {
+export function triggerClass(active: boolean): string {
   return cn(
     "inline-flex w-[170px] items-center gap-1.5 rounded-lg border px-2.5 py-[7px] text-xs font-medium transition-colors cursor-pointer hover:bg-gray-50 max-sm:min-h-10 max-sm:w-full",
     active ? "border-amber-300 bg-amber-50 text-amber-800" : "border-gray-300 bg-white text-gray-600",
@@ -42,8 +42,8 @@ function shouldAutofocusSearch(): boolean {
 }
 
 /** Rows of a filter menu: only `option` rows can be highlighted / picked. */
-type MenuRow =
-  | { type: "option"; key: string; value: string; label: string; hint?: string }
+export type MenuRow =
+  | { type: "option"; key: string; value: string; label: string; hint?: string; icon?: ReactNode }
   | { type: "header"; key: string; label: string }
   | { type: "separator"; key: string }
   | { type: "note"; key: string; label: string };
@@ -51,8 +51,13 @@ type MenuRow =
 /**
  * Trigger + portal popover with a search box and a keyboard-navigable listbox
  * (↑/↓/Home/End move, Enter picks, Esc closes and returns focus, Tab closes).
+ *
+ * `multiple`: a checkmark list — picking toggles a value and keeps the menu
+ * open (`selectedValues` are the checked ones; `value` is ignored).
+ * `searchable = false`: no search box (short fixed lists); the listbox itself
+ * takes the keyboard focus.
  */
-function FilterMenu({
+export function FilterMenu({
   testId,
   icon,
   triggerLabel,
@@ -65,6 +70,10 @@ function FilterMenu({
   searchPlaceholder,
   onPick,
   onOpenChange,
+  multiple = false,
+  selectedValues,
+  searchable = true,
+  widthClass,
 }: {
   testId: string;
   icon: ReactNode;
@@ -78,8 +87,15 @@ function FilterMenu({
   searchPlaceholder: string;
   onPick: (value: string, label: string) => void;
   onOpenChange?: (open: boolean) => void;
+  multiple?: boolean;
+  selectedValues?: readonly string[];
+  searchable?: boolean;
+  /** Trigger width override (default: the 170px of the stage-1 menus). */
+  widthClass?: string;
 }) {
   const [open, setOpenState] = useState(false);
+  const isSelected = (v: string) => (multiple ? (selectedValues ?? []).includes(v) : v === value);
+
   /** Highlighted option by key, so it stays put when rows load / change around it. */
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const baseId = useId();
@@ -127,9 +143,9 @@ function FilterMenu({
   });
 
   const openMenu = () => {
-    const selected = options.findIndex((o) => o.value === value);
+    const selected = options.findIndex((o) => isSelected(o.value));
     setActiveKey(options[selected >= 0 ? selected : 0]?.key ?? null);
-    focusOnMountRef.current = shouldAutofocusSearch();
+    focusOnMountRef.current = searchable && shouldAutofocusSearch();
     setOpen(true);
   };
 
@@ -141,6 +157,10 @@ function FilterMenu({
 
   const pick = (opt: Extract<MenuRow, { type: "option" }>) => {
     onPick(opt.value, opt.label);
+    if (multiple) {
+      setActiveKey(opt.key);
+      return;
+    }
     close();
     triggerRef.current?.focus();
   };
@@ -154,8 +174,17 @@ function FilterMenu({
       return;
     }
     const inSearch = e.currentTarget === searchRef.current;
+    // Space picks / toggles the highlighted row when the focus is not in a search box.
+    if (e.key === " " && !inSearch && (multiple || !searchable)) {
+      const opt = options[activeIdx];
+      if (opt) {
+        e.preventDefault();
+        pick(opt);
+      }
+      return;
+    }
     // Typed while the trigger still had focus (menu just opened, page busy): goes into the search.
-    if (!inSearch && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (searchable && !inSearch && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       onQueryChange(query + e.key);
       setActiveKey(null);
@@ -201,10 +230,13 @@ function FilterMenu({
         data-testid={testId}
         onClick={() => (open ? close() : openMenu())}
         onKeyDown={onKeyDown}
-        className={triggerClass(active)}
+        className={cn(triggerClass(active), widthClass)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
+        // No search box: the trigger keeps the focus (select-only combobox) and names the highlighted row.
+        role={searchable ? undefined : "combobox"}
+        aria-activedescendant={searchable ? undefined : activeId}
         aria-label={`${ariaLabel}: ${triggerLabel}`}
         title={`${ariaLabel}: ${triggerLabel}`}
       >
@@ -219,6 +251,7 @@ function FilterMenu({
               className="fixed z-[130] flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white text-gray-950 shadow-lg"
               style={popoverStyle}
             >
+              {searchable ? (
               <div className="shrink-0 border-b border-gray-100 p-2">
                 <div className="relative">
                   <Search
@@ -245,10 +278,12 @@ function FilterMenu({
                   />
                 </div>
               </div>
+              ) : null}
               <ul
                 id={listId}
                 role="listbox"
                 aria-label={ariaLabel}
+                aria-multiselectable={multiple || undefined}
                 data-popover-scroll=""
                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1"
               >
@@ -275,7 +310,7 @@ function FilterMenu({
                     );
                   }
                   const idx = optionIndexByKey.get(r.key) ?? -1;
-                  const selected = r.value === value;
+                  const selected = isSelected(r.value);
                   const highlighted = idx === activeIdx;
                   return (
                     <li
@@ -296,6 +331,7 @@ function FilterMenu({
                             : "",
                       )}
                     >
+                      {r.icon ?? null}
                       <span className="min-w-0 flex-1 truncate">{r.label}</span>
                       {r.hint ? (
                         <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-400">{r.hint}</span>
@@ -561,7 +597,7 @@ function formatDay(iso: string): string {
   return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
 }
 
-interface Chip {
+export interface FilterChip {
   key: string;
   label: string;
   onRemove: () => void;
@@ -571,9 +607,12 @@ interface Chip {
 export const ActiveFilterChips = memo(function ActiveFilterChips({
   t,
   currentUserId,
+  extraChips,
 }: {
   t: T;
   currentUserId: string;
+  /** «Ещё фильтры» chips (built in `OrderMoreFilters.tsx`), shown after these. */
+  extraChips?: readonly FilterChip[];
 }) {
   const statuses = useOrdersStore((s) => s.statuses);
   const dateFrom = useOrdersStore((s) => s.dateFrom);
@@ -596,7 +635,7 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({
   const { label: createdByName } = useCreatedByLabel(shownCreatedBy, false, t);
 
   const chips = useMemo(() => {
-    const out: Chip[] = [];
+    const out: FilterChip[] = [];
     for (const s of statuses) {
       out.push({
         key: `status:${s}`,
@@ -644,8 +683,10 @@ export const ActiveFilterChips = memo(function ActiveFilterChips({
     if (noPriceOnly) {
       out.push({ key: "noPrice", label: t.pricePending.noPriceFilter, onRemove: () => setFilter("noPriceOnly", false) });
     }
+    if (extraChips) out.push(...extraChips);
     return out;
   }, [
+    extraChips,
     statuses, dateFrom, dateTo, createdBy, createdByName, client, clientLabel, clientLabelMissing, hideDelivered,
     needsProcurementOnly, needsLayoutOnly, noPriceOnly, t, setStatusFilter, setDateFilter, setCreatedByFilter,
     setClientFilter, setFilter,

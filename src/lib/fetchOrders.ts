@@ -3,9 +3,11 @@ import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
-import { prisma } from "./prisma";
+import { prisma, prismaCachesPreparedStatements } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
 import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
+import { orderExtraFilterSql } from "./orderExtraFilterSql";
+import { EMPTY_ORDER_EXTRA_FILTERS, type OrderExtraFilters } from "./orderExtraFilterParams";
 import {
   DEFAULT_ORDER_PAGE_SIZE,
   normalizeOrderPageLimit,
@@ -13,6 +15,7 @@ import {
 import { getStaffUsersMap } from "./staffUsersCache";
 import { getProcurementTodayCount } from "./procurementTodayCache";
 import { fetchWorkshopSidebarData } from "./fetchWorkshopSidebar";
+import { orderCountCap, orderListPagePlan } from "./orderListPagePlan";
 import { ORDER_STATUSES } from "./validations";
 import type { OrderStatus } from "./validations";
 import { LAYOUT_ISSUE_LINE_SELECT } from "./layoutIssue";
@@ -159,6 +162,8 @@ interface FetchOrdersParams {
   statuses?: OrderStatus[];
   dateFrom?: string;
   dateTo?: string;
+  /** «Ещё фильтры»: type / urgency / payment / delivery / «Передал в цех» (already validated). */
+  extra?: OrderExtraFilters;
   includeWorkshop?: boolean;
 }
 
@@ -166,7 +171,10 @@ export interface FetchOrdersResult {
   orders: Record<string, unknown>[];
   page: number;
   totalPages: number;
+  /** Exact, or a lower bound when `totalCountCapped` (the list shows «1000+»). */
   totalCount: number;
+  /** More orders than `totalCount` match: show «N+», keep «next page» enabled. */
+  totalCountCapped: boolean;
   workshopOrders?: Record<string, unknown>[];
   currentUser: { id: string; name: string; role: string };
   procurementTodayCount?: number;
@@ -196,8 +204,8 @@ export async function fetchOrdersData(
   const noPriceOnly = params.noPriceOnly ?? false;
   const dateFrom = params.dateFrom?.trim() ?? "";
   const dateTo = params.dateTo?.trim() ?? "";
-  const offset = (page - 1) * limit;
   const includeWorkshop = params.includeWorkshop ?? true;
+  const extra = params.extra ?? EMPTY_ORDER_EXTRA_FILTERS;
 
   const validStatuses = new Set<string>(ORDER_STATUSES as readonly string[]);
   const selectedStatuses: OrderStatus[] = (params.statuses ?? []).filter(
@@ -232,6 +240,7 @@ export async function fetchOrdersData(
   const needsLayoutFilter = needsLayoutOnly
     ? Prisma.sql`AND EXISTS (SELECT 1 FROM order_lines ol WHERE ol.order_id = orders.id AND ol.production_status = 'NEEDS_LAYOUT')`
     : Prisma.sql``;
+  const extraFilter = orderExtraFilterSql(user.id, extra);
 
   const noPriceFilter = noPriceOnly
     ? Prisma.sql`AND price IS NULL AND cancelled_at IS NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.id = orders.client_id AND c.is_dealer = true)`
@@ -247,7 +256,7 @@ export async function fetchOrdersData(
       ${dateFromFilter}
       ${dateToFilter}
       ${needsProcurementFilter}
-      ${needsLayoutFilter}
+      ${needsLayoutFilter}${extraFilter}
       ${noPriceFilter}
   `;
 
@@ -262,48 +271,120 @@ export async function fetchOrdersData(
   };
 
   const layoutIssuesPromise = measure("layoutIssueOrders", () => staffLayoutIssueOrders());
-  const pageRows = await measure("countAndListIds", () =>
-    prisma.$queryRaw<Array<{ id: string | null; total_count: bigint }>>`
-      WITH filtered_orders AS (
-        SELECT id, is_prio, status, created_at
-        FROM orders
-        ${whereSql}
+
+  // Page = live orders ∪ the newest DELIVERED orders per 🔥 group, sorted with
+  // the full list key (see `orderListPagePlan` for why that is exact).
+  // DELIVERED orders are read in one of two ways, each scanning them at most
+  // once:
+  // - `delivered_any`: up to `countCap + 1` filtered DELIVERED orders in any
+  //   order (the cheapest plan: hash join, seq scan, any index). It is the
+  //   count, and when it holds `countCap` or fewer rows it is every match, so
+  //   it is also the candidate set;
+  // - only when there are more (`countCap` ≥ offset + limit): `delivered_top`,
+  //   the newest offset + limit per 🔥 group, read newest-first from the index;
+  //   the filter then matches > countCap orders, so that walk stops early.
+  //   The list says «1000+» then (an exact count of the whole archive grows
+  //   with it, ~45 ms at 30× today's data).
+  const plan = orderListPagePlan({ page, limit, statuses: selectedStatuses, hideDelivered });
+  const countCap = orderCountCap(plan);
+  const NONE = Prisma.sql`SELECT NULL::text AS id, NULL::boolean AS is_prio, NULL::text AS status, NULL::timestamp AS created_at WHERE false`;
+  const liveSelect = plan.live
+    ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql} AND status <> 'DELIVERED'`
+    : NONE;
+  // `is_prio`, the limits and the cap are inlined (a boolean and computed
+  // integers), not bind parameters: a cached generic plan (a prepared statement
+  // after 5 runs on a direct connection) guesses 10% of the rows for a
+  // parameter LIMIT.
+  const topLimit = Prisma.raw(String(Math.trunc(plan.topK)));
+  const capSql = Prisma.raw(String(Math.trunc(countCap)));
+  const deliveredAny = plan.delivered
+    ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql}
+        AND status = 'DELIVERED' LIMIT ${capSql} + 1`
+    : NONE;
+  const deliveredNewest = (prio: boolean) =>
+    plan.delivered
+      ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql}
+          AND status = 'DELIVERED' AND is_prio = ${Prisma.raw(prio ? "true" : "false")}
+          ORDER BY created_at DESC, id DESC LIMIT ${topLimit}`
+      : NONE;
+
+  type PageRow = { id: string | null; live: bigint; delivered: bigint };
+  const pageSql = Prisma.sql`
+      WITH live_orders AS MATERIALIZED (
+        ${liveSelect}
       ),
-      total AS (
-        SELECT COUNT(*)::bigint AS total_count FROM filtered_orders
+      delivered_any AS MATERIALIZED (
+        ${deliveredAny}
+      ),
+      delivered_count AS (
+        SELECT COUNT(*)::bigint AS n FROM delivered_any
+      ),
+      delivered_top AS MATERIALIZED (
+        (${deliveredNewest(true)})
+        UNION ALL
+        (${deliveredNewest(false)})
+      ),
+      delivered_orders AS (
+        SELECT * FROM delivered_any WHERE (SELECT n FROM delivered_count) <= ${capSql}
+        UNION ALL
+        SELECT * FROM delivered_top WHERE (SELECT n FROM delivered_count) > ${capSql}
       ),
       unread_orders AS (
         SELECT DISTINCT c.order_id
         FROM comments c
-        JOIN filtered_orders fo ON fo.id = c.order_id
+        JOIN live_orders lo ON lo.id = c.order_id
         LEFT JOIN comment_reads cr
           ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-        WHERE fo.status != 'DELIVERED'
-          AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
+        WHERE cr.read_at IS NULL OR c.created_at > cr.read_at
       ),
       page_ids AS (
-        SELECT fo.id
-        FROM filtered_orders fo
+        SELECT fo.id,
+               row_number() OVER (
+                 ORDER BY fo.is_prio DESC,
+                          (u.order_id IS NOT NULL) DESC,
+                          CASE
+                            WHEN fo.status = 'NEW' THEN 0
+                            WHEN fo.status = 'IN_PROGRESS' THEN 0
+                            WHEN fo.status = 'DELIVERED' THEN 2
+                            ELSE 1
+                          END ASC,
+                          fo.created_at DESC,
+                          fo.id DESC
+               ) AS rn
+        FROM (SELECT * FROM live_orders UNION ALL SELECT * FROM delivered_orders) fo
         LEFT JOIN unread_orders u ON u.order_id = fo.id
-        ORDER BY fo.is_prio DESC,
-                 (u.order_id IS NOT NULL) DESC,
-                 CASE
-                   WHEN fo.status = 'NEW' THEN 0
-                   WHEN fo.status = 'IN_PROGRESS' THEN 0
-                   WHEN fo.status = 'DELIVERED' THEN 2
-                   ELSE 1
-                 END ASC,
-                 fo.created_at DESC
-        LIMIT ${limit} OFFSET ${offset}
+      ),
+      counts AS (
+        SELECT (SELECT COUNT(*) FROM live_orders)::bigint AS live,
+               (SELECT n FROM delivered_count) AS delivered
       )
-      SELECT page_ids.id, total.total_count
-      FROM total
-      LEFT JOIN page_ids ON true
-    `,
+      SELECT p.id, counts.live, counts.delivered
+      FROM counts
+      LEFT JOIN page_ids p ON p.rn > ${plan.offset} AND p.rn <= ${plan.offset + limit}
+      ORDER BY p.rn
+    `;
+  // A generic plan guesses filter selectivity, and a wrong guess makes the
+  // newest-first LIMIT walk the whole archive (a 1-letter search: 20 → 230 ms
+  // at 30×). On a direct connection the statement is cached and polled, so ask
+  // for a plan with the actual values; through the pooler that is always so.
+  const pageRows = await measure("countAndListIds", () =>
+    prismaCachesPreparedStatements()
+      ? prisma
+          .$transaction([
+            prisma.$executeRaw`SET LOCAL plan_cache_mode = force_custom_plan`,
+            prisma.$queryRaw<PageRow[]>(pageSql),
+          ])
+          .then(([, rows]) => rows)
+      : prisma.$queryRaw<PageRow[]>(pageSql),
   );
 
-  const totalCount =
-    pageRows.length > 0 ? Number(pageRows[0]!.total_count ?? BigInt(0)) : 0;
+  const liveCount = Number(pageRows[0]?.live ?? 0);
+  const deliveredCount = Number(pageRows[0]?.delivered ?? 0);
+  // More than `countCap` DELIVERED → «countCap+»: `totalCount` is then a lower
+  // bound, and there is always a next page (countCap ≥ offset + limit). At or
+  // below it `delivered_any` held every match, so the count is exact.
+  const totalCountCapped = deliveredCount > countCap;
+  const totalCount = totalCountCapped ? countCap : liveCount + deliveredCount;
   const totalPages = totalCount > 0 ? Math.ceil(totalCount / limit) : 0;
   const orderedIds = pageRows
     .map((r) => r.id)
@@ -318,6 +399,7 @@ export async function fetchOrdersData(
       page,
       totalPages: totalCount > 0 ? totalPages : 0,
       totalCount,
+      totalCountCapped,
       layoutIssueOrders,
       currentUser,
       _timings: timings,
@@ -408,6 +490,7 @@ export async function fetchOrdersData(
               statuses: selectedStatuses,
               dateFrom,
               dateTo,
+              extra,
             }),
           )
         : Promise.resolve(null as { workshopOrders: Record<string, unknown>[] } | null),
@@ -509,6 +592,7 @@ export async function fetchOrdersData(
     page,
     totalPages,
     totalCount,
+    totalCountCapped,
     procurementTodayCount,
     layoutIssueOrders,
     ...(wantWorkshopSidebar && sidebarResult !== null && {

@@ -93,6 +93,8 @@ export function DealerUrgencyBadge({
         confirmLabel={du.waiveConfirm}
         cancelLabel={du.waiveCancel}
         confirmVariant="default"
+        // Waiving a fee is not undone with one click: Enter should not confirm it by accident.
+        initialFocus="cancel"
         busy={busy}
         onConfirm={() => void waive()}
         onClose={() => setOpen(false)}

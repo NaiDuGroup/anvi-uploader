@@ -5,28 +5,31 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Pencil, Trash2, X, Shield, ShieldCheck, Wrench, Calculator } from "lucide-react";
+import { Plus, Pencil, Trash2, X, Shield, ShieldCheck, Wrench, Calculator, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useUsers, type UserRow } from "@/lib/swr";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { roleLabel as roleLabelFor } from "@/lib/roleLabel";
 
 const ROLE_OPTIONS = ["admin", "workshop", "superadmin", "accountant"] as const;
+const STAFF_ROLES: ReadonlySet<string> = new Set(ROLE_OPTIONS);
 
 function RoleBadge({ role, t }: { role: string; t: TranslationDictionary }) {
-  const label =
-    role === "superadmin"
-      ? t.admin.roleSuperAdmin
-      : role === "workshop"
-        ? t.admin.roleWorkshop
-        : role === "accountant"
-          ? t.admin.roleAccountant
-          : t.admin.roleAdmin;
+  const label = roleLabelFor(role, t);
   const Icon =
-    role === "superadmin" ? ShieldCheck : role === "workshop" ? Wrench : role === "accountant" ? Calculator : Shield;
-  const variant = role === "superadmin" ? "default" : role === "workshop" ? "warning" : "secondary";
+    role === "superadmin"
+      ? ShieldCheck
+      : role === "workshop"
+        ? Wrench
+        : role === "accountant"
+          ? Calculator
+          : role === "customer"
+            ? UserRound
+            : Shield;
+  const variant = role === "superadmin" ? "default" : role === "workshop" ? "warning" : role === "customer" ? "outline" : "secondary";
   return (
-    <Badge variant={variant as "default" | "secondary" | "warning"} className="gap-1 text-[11px]">
+    <Badge variant={variant as "default" | "secondary" | "warning" | "outline"} className="gap-1 text-[11px]">
       <Icon className="h-3 w-3" />
       {label}
     </Badge>
@@ -86,7 +89,7 @@ export default function UsersPageClient({ currentUserId }: { currentUserId: stri
       if (editing) {
         const body: Record<string, string> = {};
         if (fDisplayName.trim()) body.displayName = fDisplayName.trim();
-        if (fRole !== editing.role) body.role = fRole;
+        if (STAFF_ROLES.has(editing.role) && fRole !== editing.role) body.role = fRole;
         if (fPassword) body.password = fPassword;
         const res = await fetch(`/api/admin/users/${editing.id}`, {
           method: "PATCH",
@@ -140,14 +143,9 @@ export default function UsersPageClient({ currentUserId }: { currentUserId: stri
     }
   };
 
-  const roleLabel = (role: string) =>
-    role === "superadmin"
-      ? t.admin.roleSuperAdmin
-      : role === "workshop"
-        ? t.admin.roleWorkshop
-        : role === "accountant"
-          ? t.admin.roleAccountant
-          : t.admin.roleAdmin;
+  const roleLabel = (role: string) => roleLabelFor(role, t);
+  /** Cabinet logins (role «customer») come from «Клиенты»: their role is not editable here. */
+  const roleLocked = editing !== null && !STAFF_ROLES.has(editing.role);
 
   return (
     <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-5 sm:py-8">
@@ -296,17 +294,24 @@ export default function UsersPageClient({ currentUserId }: { currentUserId: stri
                 <label className="mb-1.5 block text-sm font-medium text-gray-700">
                   {t.admin.usersRole}
                 </label>
-                <select
-                  value={fRole}
-                  onChange={(e) => setFRole(e.target.value)}
-                  className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm shadow-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/20"
-                >
-                  {ROLE_OPTIONS.map((r) => (
-                    <option key={r} value={r}>
-                      {roleLabel(r)}
-                    </option>
-                  ))}
-                </select>
+                {roleLocked && editing ? (
+                  <div>
+                    <RoleBadge role={editing.role} t={t} />
+                    <p className="mt-1 text-xs text-gray-400">{t.admin.usersRoleLockedHint}</p>
+                  </div>
+                ) : (
+                  <select
+                    value={fRole}
+                    onChange={(e) => setFRole(e.target.value)}
+                    className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm shadow-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/20"
+                  >
+                    {ROLE_OPTIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {roleLabel(r)}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               {/* Password */}

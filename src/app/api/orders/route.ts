@@ -14,6 +14,7 @@ import {
   rateLimitResponseInit,
 } from "@/lib/rateLimit";
 import { fetchOrdersData } from "@/lib/fetchOrders";
+import { orderExtraFiltersFromParams } from "@/lib/orderExtraFilterParams";
 import { normalizeOrderPageLimit } from "@/lib/orderPagination";
 import { nanoid } from "nanoid";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
@@ -107,6 +108,7 @@ export async function GET(request: NextRequest) {
       statuses: statusesParam ? statusesParam.split(",") as OrderStatus[] : [],
       dateFrom: searchParams.get("dateFrom") ?? "",
       dateTo: searchParams.get("dateTo") ?? "",
+      extra: orderExtraFiltersFromParams(searchParams),
       includeWorkshop: searchParams.get("includeWorkshop") !== "false",
     });
     const fetchMs = Date.now() - fetchStartedAt;
