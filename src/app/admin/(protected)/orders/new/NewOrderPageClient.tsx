@@ -6929,7 +6929,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             {slots.length > 0 && (
               <div className="mt-6 space-y-4 border-t border-gray-100 pt-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto pl-3">
+                  <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-3 pl-3 sm:basis-auto">
                     <input
                       ref={selectAllCheckboxRef}
                       type="checkbox"
