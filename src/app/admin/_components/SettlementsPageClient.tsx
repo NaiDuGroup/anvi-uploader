@@ -7,6 +7,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useDebounce } from "@/hooks/useDebounce";
 import { fetcher } from "@/lib/swr/fetcher";
@@ -806,22 +807,22 @@ export function CategorySelect({
 }) {
   return (
     <div className="flex items-center gap-1.5">
-      <select
+      <MenuSelect<string>
+        className="md:w-auto md:min-w-[9rem]"
+        buttonClassName="rounded-md px-2 text-xs text-gray-800 shadow-none md:h-8 md:min-h-8"
+        ariaLabel={L.colCategory}
+        title={row.category ? L.categoryHints[row.category] : undefined}
         value={row.category ?? ""}
         disabled={saving}
-        onChange={(e) => onChange(row, e.target.value)}
-        className="h-9 w-full min-w-0 rounded-md md:h-8 md:min-w-[9rem] border border-gray-200 bg-white px-2 text-xs text-gray-800 focus:border-gray-400 focus:outline-none md:w-auto"
-        aria-label={L.colCategory}
-        title={row.category ? L.categoryHints[row.category] : undefined}
-      >
-        {/* Empty = drop the manual row: the party goes back to its automatic category. */}
-        <option value="">{row.autoCategory ? L.autoCategory(L.categories[row.autoCategory]) : L.noCategory}</option>
-        {COUNTERPARTY_CATEGORIES.map((c) => (
-          <option key={c} value={c} title={L.categoryHints[c]}>
-            {L.categories[c]}
-          </option>
-        ))}
-      </select>
+        ignoreReselect
+        fitOptions
+        onChange={(next) => onChange(row, next)}
+        options={[
+          // Empty = drop the manual row: the party goes back to its automatic category.
+          { value: "", label: row.autoCategory ? L.autoCategory(L.categories[row.autoCategory]) : L.noCategory },
+          ...COUNTERPARTY_CATEGORIES.map((c) => ({ value: c, label: L.categories[c], title: L.categoryHints[c] })),
+        ]}
+      />
       {saving ? (
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-gray-400" />
       ) : row.categorySource && row.categorySource !== "manual" ? (

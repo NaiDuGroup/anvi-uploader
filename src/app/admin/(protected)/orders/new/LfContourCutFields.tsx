@@ -63,6 +63,7 @@ export function LfContourCutFields({
         <>
           <div className="flex flex-wrap items-center gap-2">
             <MenuSelect<LfContourCutShape>
+              ariaLabel={c.checkbox}
               className="min-w-[11rem] flex-1"
               value={value.shape}
               options={SHAPES.map((shape) => ({

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Copy, Download, Mail, Phone, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { CORPORATE_STATUSES, type CorporateInterest } from "@/lib/corporate/requestRules";
@@ -34,7 +35,7 @@ export default function CorporateRequestDetailClient({
 
   const patch = async (body: Record<string, unknown>) => {
     setFlash(null);
-    const res = await fetch(`/api/admin/shop/corporate-requests/${r.id}`, {
+    const res = await fetch(`/api/admin/corporate-requests/${r.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -156,7 +157,7 @@ export default function CorporateRequestDetailClient({
                 {r.files.map((f, i) => (
                   <li key={`${f.name}-${i}`}>
                     <a
-                      href={`/api/admin/shop/corporate-requests/${r.id}/files/${i}`}
+                      href={`/api/admin/corporate-requests/${r.id}/files/${i}`}
                       className="inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm hover:bg-gray-50"
                     >
                       <Download className="h-4 w-4 text-gray-500" />
@@ -175,17 +176,14 @@ export default function CorporateRequestDetailClient({
             <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500">{c.workTitle}</h2>
             <label className="mb-3 flex flex-col gap-1.5 text-sm font-medium text-gray-700">
               {c.status}
-              <select
+              <MenuSelect<string>
+                buttonClassName="rounded-md text-sm font-normal"
+                ariaLabel={c.status}
                 value={r.status}
-                onChange={(e) => void patch({ status: e.target.value })}
-                className="h-9 rounded-md border border-gray-200 bg-white px-2 text-sm"
-              >
-                {CORPORATE_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {c.statuses[s]}
-                  </option>
-                ))}
-              </select>
+                ignoreReselect
+                onChange={(status) => void patch({ status })}
+                options={CORPORATE_STATUSES.map((s) => ({ value: s, label: c.statuses[s] }))}
+              />
             </label>
             {r.statusChangedAt ? (
               <p className="-mt-1 mb-3 text-xs text-gray-500">
@@ -194,18 +192,18 @@ export default function CorporateRequestDetailClient({
             ) : null}
             <label className="mb-3 flex flex-col gap-1.5 text-sm font-medium text-gray-700">
               {c.assignee}
-              <select
+              <MenuSelect<string>
+                buttonClassName="rounded-md text-sm font-normal"
+                ariaLabel={c.assignee}
                 value={r.assigneeId ?? ""}
-                onChange={(e) => void patch({ assigneeId: e.target.value || null })}
-                className="h-9 rounded-md border border-gray-200 bg-white px-2 text-sm"
-              >
-                <option value="">{c.assigneeNone}</option>
-                {assignees.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
+                placeholder={c.assigneeNone}
+                ignoreReselect
+                onChange={(assigneeId) => void patch({ assigneeId: assigneeId || null })}
+                options={[
+                  { value: "", label: c.assigneeNone },
+                  ...assignees.map((a) => ({ value: a.id, label: a.name })),
+                ]}
+              />
             </label>
             <label className="flex flex-col gap-1.5 text-sm font-medium text-gray-700">
               {c.notes}

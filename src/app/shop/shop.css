@@ -31,3 +31,11 @@
 .shop-root .shop-btn-gold { color: var(--ink); }
 .shop-no-scrollbar { scrollbar-width: none; }
 .shop-no-scrollbar::-webkit-scrollbar { display: none; }
+/* ShopSelect's list: a short drop from its control (or up, when it opens above). */
+@media (prefers-reduced-motion: no-preference) {
+  .shop-select-panel { animation: shop-select-in 130ms ease-out; }
+  .shop-select-panel[data-placement="above"] { --shop-select-from: 6px; }
+}
+@keyframes shop-select-in {
+  from { opacity: 0; transform: translateY(var(--shop-select-from, -6px)); }
+}

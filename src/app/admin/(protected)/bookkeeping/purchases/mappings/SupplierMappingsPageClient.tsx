@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -119,36 +120,36 @@ function MappingRow({
 
   const card: boolean = layout === "card";
 
+  const selectButton: string = cn("rounded-md border-gray-300 px-2 text-sm shadow-none", card ? "h-10" : "h-8 min-h-8");
+
   const targetSelects = (
     <div className="flex flex-col gap-1">
-      <select
-        aria-label={card ? p.mappingTarget : undefined}
-        className={cn("rounded-md border border-gray-300 bg-white px-2 text-sm", card ? "h-10 w-full" : "h-8")}
+      <MenuSelect<string>
+        ariaLabel={p.mappingTarget}
+        className={card ? undefined : "w-56"}
+        buttonClassName={selectButton}
         value={draft.choice}
-        onChange={(e) => {
-          if (parseChoice(e.target.value)) setDraft({ ...draft, choice: e.target.value, targetId: "" });
+        options={choiceEntries}
+        ignoreReselect
+        onChange={(choice) => {
+          if (parseChoice(choice)) setDraft({ ...draft, choice, targetId: "" });
         }}
-      >
-        {choiceEntries.map((c) => (
-          <option key={c.value} value={c.value}>
-            {c.label}
-          </option>
-        ))}
-      </select>
+      />
       {postable && (
-        <select
-          aria-label={card ? p.itemPlaceholder : undefined}
-          className={cn("rounded-md border border-gray-300 bg-white px-2 text-sm", card ? "h-10 w-full" : "h-8")}
+        <MenuSelect<string>
+          ariaLabel={p.itemPlaceholder}
+          className={card ? undefined : "w-56"}
+          buttonClassName={selectButton}
           value={draft.targetId}
-          onChange={(e) => setDraft({ ...draft, targetId: e.target.value })}
-        >
-          <option value="">{p.itemPlaceholder}</option>
-          {itemOptions.map((o) => (
-            <option key={o.id} value={o.id}>
-              {optionLabel(o, t, locale)}
-            </option>
-          ))}
-        </select>
+          placeholder={p.itemPlaceholder}
+          searchable
+          searchPlaceholder={t.productPicker.searchPlaceholder}
+          options={[
+            { value: "", label: p.itemPlaceholder },
+            ...itemOptions.map((o) => ({ value: o.id, label: optionLabel(o, t, locale) })),
+          ]}
+          onChange={(targetId) => setDraft({ ...draft, targetId })}
+        />
       )}
     </div>
   );

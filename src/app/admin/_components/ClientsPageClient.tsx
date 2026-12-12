@@ -8,6 +8,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
 import { clientPickerLabel, normalizedPhoneForDb } from "@/lib/studioClient";
 import { formatAmountMdl } from "@/lib/money";
@@ -424,25 +425,23 @@ function ClientsList({
 
       {/* Phones and tablets (< lg): cards */}
       <div className="lg:hidden">
-        <label className="mb-3 flex items-center gap-2 text-sm text-gray-600">
+        <div className="mb-3 flex items-center gap-2 text-sm text-gray-600">
           <ArrowUpDown className="h-4 w-4 text-gray-400" aria-hidden />
           <span className="sr-only whitespace-nowrap sm:not-sr-only">{t.admin.clientsSortLabel}</span>
-          <select
-            value={SORT_PRESETS.some((p) => `${p.sort}:${p.dir}` === sortPresetValue) ? sortPresetValue : ""}
-            onChange={(e) => {
-              const [sort, dir] = e.target.value.split(":") as [ClientsSort, ClientsSortDir];
-              if (sort) setFilters((f) => ({ ...f, sort, dir }));
+          <MenuSelect<string>
+            className="flex-1 sm:max-w-xs"
+            buttonClassName="rounded-md px-2 text-sm"
+            ariaLabel={t.admin.clientsSortLabel}
+            value={sortPresetValue}
+            placeholder="—"
+            ignoreReselect
+            onChange={(preset) => {
+              const [sort, dir] = preset.split(":") as [ClientsSort, ClientsSortDir];
+              setFilters((f) => ({ ...f, sort, dir }));
             }}
-            className="h-9 min-w-0 flex-1 rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-900 shadow-sm sm:max-w-xs"
-          >
-            {SORT_PRESETS.some((p) => `${p.sort}:${p.dir}` === sortPresetValue) ? null : <option value="">—</option>}
-            {SORT_PRESETS.map((p) => (
-              <option key={`${p.sort}:${p.dir}`} value={`${p.sort}:${p.dir}`}>
-                {p.label(t)}
-              </option>
-            ))}
-          </select>
-        </label>
+            options={SORT_PRESETS.map((p) => ({ value: `${p.sort}:${p.dir}`, label: p.label(t) }))}
+          />
+        </div>
         {showSkeleton ? (
           <ul className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-busy="true">
             {Array.from({ length: 6 }, (_, i) => (

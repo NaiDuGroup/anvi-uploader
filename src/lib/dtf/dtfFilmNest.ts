@@ -91,6 +91,12 @@ interface Variant {
   grownRuns: Int32Array;
   /** Longest inked run per row: a cheap test that a film row can take the row at all. */
   rowLongestRun: Int32Array;
+  /**
+   * First position (row, then column) not yet ruled out. The film only fills up,
+   * so a place that was once too tight never has to be tried again.
+   */
+  nextY: number;
+  nextX: number;
 }
 
 function discOffsets(radius: number): [number, number][] {
@@ -151,7 +157,7 @@ function buildVariant(shape: NestShape, rotation: NestRotation, gap: number): Va
     rowLongestRun[y] = best;
   }
 
-  return { rotation, w, h, cells, grownRuns: Int32Array.from(runs), rowLongestRun };
+  return { rotation, w, h, cells, grownRuns: Int32Array.from(runs), rowLongestRun, nextY: 0, nextX: 0 };
 }
 
 /** Film occupancy: one row of cells per 1 mm of film, with prefix sums for O(1) range tests. */
@@ -273,13 +279,20 @@ export function nestShapes(
       // A gap below the last used row the film is empty, so x = 0 always fits there.
       const maxY = Math.min(film.rows + gap, bestBottom - v.h);
       let found: { x: number; y: number } | null = null;
-      for (let y = 0; y <= maxY && !found; y++) {
-        for (let x = 0; x + v.w <= filmWidthCells; x++) {
+      for (let y = v.nextY; y <= maxY && !found; y++) {
+        for (let x = y === v.nextY ? v.nextX : 0; x + v.w <= filmWidthCells; x++) {
           if (film.fits(v, x, y)) {
             found = { x, y };
             break;
           }
         }
+      }
+      if (found) {
+        v.nextY = found.y;
+        v.nextX = found.x;
+      } else if (maxY >= v.nextY) {
+        v.nextY = maxY + 1;
+        v.nextX = 0;
       }
       if (!found) continue;
       const bottom = found.y + v.h;

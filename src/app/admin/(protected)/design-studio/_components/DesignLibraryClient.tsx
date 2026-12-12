@@ -467,6 +467,7 @@ function CreateDesignDialog({
           </div>
           {targetType === "mug" && mugSelectOptions.length > 0 && (
             <MenuSelect
+              ariaLabel={ds.targetMug}
               value={mugId || mugSelectOptions[0].value}
               onChange={setMugId}
               options={mugSelectOptions}
@@ -476,6 +477,7 @@ function CreateDesignDialog({
           )}
           {targetType === "notebook" && notebookSelectOptions.length > 0 && (
             <MenuSelect
+              ariaLabel={ds.targetNotebook}
               value={nbId || notebookSelectOptions[0].value}
               onChange={setNbId}
               options={notebookSelectOptions}

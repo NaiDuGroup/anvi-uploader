@@ -46,6 +46,7 @@ import { AddedToast } from "./AddedToast";
 import { QtyStepper, StickyCtaLabel } from "./ProductBits";
 import { UploadIcon } from "./ShopIcons";
 import { useShopLang } from "./ShopLangProvider";
+import { ShopSelect } from "./ShopSelect";
 
 /** Uploads running at once. */
 const UPLOAD_CONCURRENCY = 3;
@@ -563,10 +564,12 @@ const SELECT =
 
 function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
   return (
-    <label htmlFor={id} className="flex min-w-0 flex-col gap-1 text-sm">
-      <span className="text-(--muted)">{label}</span>
+    <div className="flex min-w-0 flex-col gap-1 text-sm">
+      <label htmlFor={id} className="text-(--muted)">
+        {label}
+      </label>
       {children}
-    </label>
+    </div>
   );
 }
 
@@ -584,40 +587,37 @@ function DocOptionFields({
   return (
     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       <Field id={`${idPrefix}-format`} label={t("printFormat")}>
-        <select
+        <ShopSelect<DocOptions["format"]>
           id={`${idPrefix}-format`}
           className={SELECT}
           value={value.format}
-          onChange={(e) => onChange({ format: e.target.value as DocOptions["format"] })}
-        >
-          {SHOP_DOC_FORMATS.map((f) => (
-            <option key={f} value={f}>
-              {f}
-            </option>
-          ))}
-        </select>
+          onChange={(format) => onChange({ format })}
+          options={SHOP_DOC_FORMATS.map((f) => ({ value: f, label: f }))}
+        />
       </Field>
       <Field id={`${idPrefix}-color`} label={t("printColor")}>
-        <select
+        <ShopSelect<DocOptions["color"]>
           id={`${idPrefix}-color`}
           className={SELECT}
           value={value.color}
-          onChange={(e) => onChange({ color: e.target.value as DocOptions["color"] })}
-        >
-          <option value="bw">{t("printBw")}</option>
-          <option value="color">{t("printColorOpt")}</option>
-        </select>
+          onChange={(color) => onChange({ color })}
+          options={[
+            { value: "bw", label: t("printBw") },
+            { value: "color", label: t("printColorOpt") },
+          ]}
+        />
       </Field>
       <Field id={`${idPrefix}-sides`} label={t("printSides")}>
-        <select
+        <ShopSelect<DocOptions["sides"]>
           id={`${idPrefix}-sides`}
           className={SELECT}
           value={value.sides}
-          onChange={(e) => onChange({ sides: e.target.value as DocOptions["sides"] })}
-        >
-          <option value="one">{t("printOneSided")}</option>
-          <option value="two">{t("printDuplex")}</option>
-        </select>
+          onChange={(sides) => onChange({ sides })}
+          options={[
+            { value: "one", label: t("printOneSided") },
+            { value: "two", label: t("printDuplex") },
+          ]}
+        />
       </Field>
       <div className="flex min-w-0 flex-col gap-1 text-sm">
         <span className="text-(--muted)">{t("printCopies")}</span>
@@ -647,28 +647,28 @@ function PhotoOptionFields({
   return (
     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
       <Field id={`${idPrefix}-size`} label={t("printPhotoSize")}>
-        <select id={`${idPrefix}-size`} className={SELECT} value={value.size} onChange={(e) => onChange({ size: e.target.value })}>
-          {SHOP_PHOTO_SIZES.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.id === "polaroid" ? `Polaroid (${photoSizeText(s)})` : photoSizeText(s)}
-            </option>
-          ))}
-        </select>
+        <ShopSelect<string>
+          id={`${idPrefix}-size`}
+          className={SELECT}
+          value={value.size}
+          onChange={(size) => onChange({ size })}
+          options={SHOP_PHOTO_SIZES.map((s) => ({
+            value: s.id,
+            label: s.id === "polaroid" ? `Polaroid (${photoSizeText(s)})` : photoSizeText(s),
+          }))}
+        />
       </Field>
       <Field id={`${idPrefix}-finish`} label={t("printFinish")}>
-        <select
+        <ShopSelect<PhotoOptions["finish"]>
           id={`${idPrefix}-finish`}
           className={SELECT}
           value={value.finish}
-          onChange={(e) => onChange({ finish: e.target.value as PhotoOptions["finish"] })}
-        >
-          {SHOP_PHOTO_FINISHES.map((f) => (
-            <option key={f} value={f}>
-              {f === "matte" ? t("printMatte") : t("printGlossy")}
-              {f === SHOP_PHOTO_DEFAULT_FINISH ? ` (${t("printDefault")})` : ""}
-            </option>
-          ))}
-        </select>
+          onChange={(finish) => onChange({ finish })}
+          options={SHOP_PHOTO_FINISHES.map((f) => ({
+            value: f,
+            label: `${f === "matte" ? t("printMatte") : t("printGlossy")}${f === SHOP_PHOTO_DEFAULT_FINISH ? ` (${t("printDefault")})` : ""}`,
+          }))}
+        />
       </Field>
       <div className="col-span-2 flex min-w-0 flex-col gap-1 text-sm sm:col-span-1">
         <span className="text-(--muted)">{t("printCopies")}</span>

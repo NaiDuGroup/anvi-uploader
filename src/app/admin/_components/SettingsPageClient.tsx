@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import type { SerializedCompanyProfile } from "@/lib/invoice/companyProfile";
 import { formatInvoiceNumber } from "@/lib/invoice/companyProfile";
@@ -438,17 +439,13 @@ function SettingsForm({
               />
             </Field>
             <Field label={t.settings.fieldDefaultLocale}>
-              <select
-                className="flex h-9 w-full rounded-md border border-gray-200 bg-white px-3 py-1 text-base text-gray-900 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950"
+              <MenuSelect<string>
+                buttonClassName="rounded-md text-base"
+                ariaLabel={t.settings.fieldDefaultLocale}
                 value={profile.defaultLocale}
-                onChange={(e) => update("defaultLocale", e.target.value)}
-              >
-                {LOCALES.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {LOCALE_LABELS[loc]}
-                  </option>
-                ))}
-              </select>
+                onChange={(loc) => update("defaultLocale", loc)}
+                options={LOCALES.map((loc) => ({ value: loc, label: LOCALE_LABELS[loc] }))}
+              />
             </Field>
             <Field label={t.settings.fieldCurrency}>
               <Input

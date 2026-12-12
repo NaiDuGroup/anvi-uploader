@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n";
@@ -27,7 +28,7 @@ const inputCls =
 
 function Label({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <label className="flex flex-col gap-1 text-sm">
+    <label className="flex min-w-0 flex-col gap-1 text-sm">
       <span className="font-medium text-gray-700">{label}</span>
       {children}
       {hint ? <span className="text-xs text-gray-400">{hint}</span> : null}
@@ -175,17 +176,13 @@ export default function StudioInfoSettingsSection({
               <Input value={c.phone} onChange={(e) => updateContact(i, { phone: e.target.value })} inputMode="tel" />
             </Label>
             <Label label={s.contactPurpose}>
-              <select
-                className={cn(inputCls, "h-9")}
+              <MenuSelect<ContactPurpose>
+                buttonClassName="rounded-md text-sm"
+                ariaLabel={s.contactPurpose}
                 value={c.purpose}
-                onChange={(e) => updateContact(i, { purpose: e.target.value as ContactPurpose })}
-              >
-                {CONTACT_PURPOSES.map((p) => (
-                  <option key={p} value={p}>
-                    {purposeLabel[p]}
-                  </option>
-                ))}
-              </select>
+                onChange={(purpose) => updateContact(i, { purpose })}
+                options={CONTACT_PURPOSES.map((p) => ({ value: p, label: purposeLabel[p] }))}
+              />
             </Label>
             <div className="flex h-9 items-center gap-3 text-xs text-gray-700">
               {(["viber", "whatsapp", "telegram"] as const).map((k) => (

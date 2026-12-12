@@ -5,6 +5,7 @@ import { SHOP_LANGS, type ShopLang } from "@/lib/storefront/i18n";
 import { SHOP_LANG_NAMES } from "@/lib/storefront/langSuggest";
 import { useShopLang } from "../ShopLangProvider";
 import { useShopLangSwitch } from "../ShopLangSwitch";
+import { ShopSelect } from "../ShopSelect";
 
 /** Small building blocks of the Studio panels (Manrope, navy / gold, 44–48 px targets). */
 
@@ -259,26 +260,22 @@ export function StudioLangSwitch({ className = "" }: { className?: string }) {
   const { t } = useShopLang();
   const { lang, pick, pending } = useShopLangSwitch();
   return (
-    <label className={`relative flex items-center ${className}`} aria-busy={pending}>
-      <span className="sr-only">{t("langLabel")}</span>
-      {/* Explicit name too (Limba / Язык / Language): not every checker follows a wrapping label. */}
-      <select
-        aria-label={t("langLabel")}
+    <div className={className} aria-busy={pending}>
+      <ShopSelect<ShopLang>
+        ariaLabel={t("langLabel")}
         title={t("langLabel")}
         value={lang}
-        onChange={(e) => pick(e.target.value as ShopLang)}
-        className="h-10 cursor-pointer appearance-none rounded-[10px] bg-(--soft) pr-6 pl-2.5 text-sm font-bold uppercase"
-      >
-        {SHOP_LANGS.map((l) => (
-          <option key={l} value={l} lang={l} title={SHOP_LANG_NAMES[l]}>
-            {l.toUpperCase()}
-          </option>
-        ))}
-      </select>
-      <span aria-hidden="true" className="pointer-events-none absolute right-2 text-[10px]">
-        ▾
-      </span>
-    </label>
+        onChange={pick}
+        className="h-10 gap-1! rounded-[10px] bg-(--soft) pr-1.5 pl-2.5 text-sm font-bold"
+        options={SHOP_LANGS.map((l) => ({
+          value: l,
+          label: SHOP_LANG_NAMES[l],
+          short: l.toUpperCase(),
+          hint: l.toUpperCase(),
+          lang: l,
+        }))}
+      />
+    </div>
   );
 }
 

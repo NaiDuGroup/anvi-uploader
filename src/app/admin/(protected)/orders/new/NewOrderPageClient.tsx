@@ -8042,6 +8042,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               {t.admin.newOrderPage.lfMaterialLabel}
                                             </label>
                                             <MenuSelect<string>
+                                              ariaLabel={t.admin.newOrderPage.lfMaterialLabel}
                                               className="w-full"
                                               value={a.lfSelectionValue ?? `material:${resolvedMatId}`}
                                               options={lfMaterialOptions}
@@ -8104,6 +8105,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                 {t.admin.newOrderPage.lfSizePresetLabel}
                                               </label>
                                               <MenuSelect<string>
+                                                ariaLabel={t.admin.newOrderPage.lfSizePresetLabel}
                                                 className="w-full"
                                                 value={a.lfSizePresetId ?? PRESET_CUSTOM_VALUE}
                                                 options={[

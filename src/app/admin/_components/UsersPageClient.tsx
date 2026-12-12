@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Plus, Pencil, Trash2, X, Shield, ShieldCheck, Wrench, Calculator, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { cn } from "@/lib/utils";
 import { useUsers, type UserRow } from "@/lib/swr";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -300,17 +301,13 @@ export default function UsersPageClient({ currentUserId }: { currentUserId: stri
                     <p className="mt-1 text-xs text-gray-400">{t.admin.usersRoleLockedHint}</p>
                   </div>
                 ) : (
-                  <select
+                  <MenuSelect<string>
+                    buttonClassName="text-sm"
+                    ariaLabel={t.admin.usersRole}
                     value={fRole}
-                    onChange={(e) => setFRole(e.target.value)}
-                    className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm shadow-sm focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/20"
-                  >
-                    {ROLE_OPTIONS.map((r) => (
-                      <option key={r} value={r}>
-                        {roleLabel(r)}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setFRole}
+                    options={ROLE_OPTIONS.map((r) => ({ value: r, label: roleLabel(r) }))}
+                  />
                 )}
               </div>
 
