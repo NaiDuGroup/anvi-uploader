@@ -536,9 +536,20 @@ describe.skipIf(!shouldRun)("integration: HTTP API", () => {
     }
     const get = async (path: string) => {
       const res = await fetch(`${baseUrl()}${path}`, { headers: { Cookie: adminCookie } });
-      expect(res.status).toBe(200);
+      expect(res.status, path).toBe(200);
       return res.json();
     };
+    /** A digit run no other order's phone holds (so counts over it are exact). */
+    async function freeDigits(): Promise<string> {
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const d = `8${Math.floor(100000 + Math.random() * 900000)}`;
+        const [{ cnt }] = await prisma.$queryRaw<Array<{ cnt: bigint }>>`
+          SELECT COUNT(*)::bigint AS cnt FROM orders
+          WHERE regexp_replace(phone, '[^0-9]', '', 'g') LIKE ${`%${d}%`} OR order_number = ${Number(d)}`;
+        if (cnt === BigInt(0)) return d;
+      }
+      throw new Error("No free digit run");
+    }
 
     it("a delivered workshop-less guest order is found by number under owner + extra + status filters, first", async () => {
       // A guest order (no creator), delivered, unpaid: hidden by «Мои», «Оплачен», «В работе».
@@ -569,16 +580,7 @@ describe.skipIf(!shouldRun)("integration: HTTP API", () => {
     });
 
     it("phone matches respect the filters; the hidden ones are counted apart", async () => {
-      // A digit run no other order's phone holds (the counts below are exact).
-      let digits = "";
-      for (let attempt = 0; attempt < 20 && !digits; attempt++) {
-        const d = `8${Math.floor(100000 + Math.random() * 900000)}`;
-        const [{ cnt }] = await prisma.$queryRaw<Array<{ cnt: bigint }>>`
-          SELECT COUNT(*)::bigint AS cnt FROM orders
-          WHERE regexp_replace(phone, '[^0-9]', '', 'g') LIKE ${`%${d}%`} OR order_number = ${Number(d)}`;
-        if (cnt === BigInt(0)) digits = d;
-      }
-      expect(digits).not.toBe("");
+      const digits = await freeDigits();
       const mine = await seed({ phone: `+37369${digits}1`, createdBy: adminUserId });
       const guest1 = await seed({ phone: `+37369${digits}2` });
       const guest2 = await seed({ phone: `+37369${digits}3`, status: "DELIVERED" });
@@ -614,6 +616,49 @@ describe.skipIf(!shouldRun)("integration: HTTP API", () => {
         WHERE deleted_at IS NULL AND status = 'DELIVERED' AND id <> ${order.id}
           AND (phone LIKE ${n} OR regexp_replace(phone, '[^0-9]', '', 'g') LIKE ${n})`;
       expect(body.hiddenByFilters).toBe(Number(cnt));
+    });
+
+    it("«Нужна закупка» together with each «Ещё фильтры» option: ЦЕХ panel, list and hidden count", async () => {
+      const digits = await freeDigits();
+      const inWorkshop = { status: "SENT_TO_WORKSHOP", isWorkshop: true } as const;
+      const picked = {
+        ...inWorkshop,
+        productType: "mug",
+        isPrio: true,
+        isPaid: true,
+        deliveryMethod: "courier_moldova",
+        sentToWorkshopBy: adminUserId,
+      };
+      const match = await seed({ phone: `+37369${digits}1`, needsProcurement: true, ...picked });
+      const other = await seed({ phone: `+37369${digits}2`, needsProcurement: true, ...inWorkshop });
+      // Passes every extra filter, but needs no procurement: never shown.
+      await seed({ phone: `+37369${digits}3`, needsProcurement: false, ...picked });
+
+      const cases: Array<[extra: string, expected: string]> = [
+        ["types=mug", match.id],
+        ["types=mug,uv_print", match.id],
+        ["types=paper_print", other.id],
+        ["urgent=1", match.id],
+        ["paid=paid", match.id],
+        ["paid=unpaid", other.id],
+        ["delivery=courier_moldova", match.id],
+        ["delivery=pickup", other.id],
+        ["sentBy=mine", match.id],
+        [`sentBy=${adminUserId}`, match.id],
+        ["types=mug&urgent=1&paid=paid&delivery=courier_moldova&sentBy=mine", match.id],
+      ];
+      const ids = (rows: Array<{ id: string }>) => rows.map((o) => o.id);
+      for (const [extra, expected] of cases) {
+        const q = `search=${digits}&needsProcurement=true&${extra}`;
+        const list = await get(`/api/orders?${q}&includeWorkshop=false`);
+        expect(ids(list.orders), `list ${extra}`).toEqual([expected]);
+        expect(await get(`/api/orders/search-hidden-count?${q}`), `hidden ${extra}`).toEqual({ hiddenByFilters: 2 });
+        const panel = await get(`/api/orders/workshop-sidebar?${q}`);
+        expect(ids(panel.workshopOrders), `ЦЕХ ${extra}`).toEqual([expected]);
+        // Without a search too (the usual way to use the filters).
+        const noSearch = await get(`/api/orders/workshop-sidebar?needsProcurement=true&${extra}`);
+        expect(ids(noSearch.workshopOrders), `ЦЕХ, no search ${extra}`).toContain(expected);
+      }
     });
 
     it("search-hidden-count needs a staff session", async () => {
