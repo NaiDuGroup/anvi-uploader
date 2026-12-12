@@ -403,6 +403,7 @@ import {
   parseCustomItemLineData,
   prefillCustomItem,
 } from "@/lib/customItem";
+import { customItemPrefills } from "./customItemPrefill";
 import { editPriceFill } from "./editPriceFill";
 import { paperRowHint } from "./paperRowHint";
 import {
@@ -3841,6 +3842,31 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     customer.customerType,
     bcDefaultSheetPaperId,
   ]);
+
+  // «Другое изделие»: an empty name comes from the row's file, when the type is
+  // picked or a file is attached later (`customItemPrefills`).
+  const customItemSeenFilesRef = useRef<ReadonlyMap<string, string | null>>(new Map());
+  useEffect(() => {
+    const { fill, seen } = customItemPrefills(
+      slots.map((x) => ({
+        id: x.id,
+        custom: assignBySlot[x.id]?.productType === CUSTOM_ITEM_PRODUCT_TYPE,
+        fileName: slotItemFileName(x),
+        customItem: assignBySlot[x.id]?.customItem,
+      })),
+      customItemSeenFilesRef.current,
+    );
+    customItemSeenFilesRef.current = seen;
+    if (fill.size === 0) return;
+    setAssignBySlot((prev) => {
+      const next = { ...prev };
+      for (const [id, item] of fill) {
+        const cur = next[id];
+        if (cur && !cur.customItem?.name.trim()) next[id] = { ...cur, customItem: item };
+      }
+      return next;
+    });
+  }, [slots, assignBySlot]);
 
   // Dealer wizard: a row that appears without an assign (added, or a dropped file —
   // hydrated rows come with theirs) starts without a type. Runs before the
