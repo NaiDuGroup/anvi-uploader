@@ -54,3 +54,21 @@ export function parseCustomItemLineData(raw: unknown): CustomItemLineData | null
 export function customItemSummary(data: CustomItemLineData, piecesLabel: (n: number) => string): string {
   return `${data.name} · ${piecesLabel(data.quantity)}`;
 }
+
+/**
+ * «Это не бумага?»: a «Другое изделие» name from the row's file — the file name
+ * without its extension (a link: its last path part), editable afterwards.
+ */
+export function customItemNameFromFile(fileName: string | null | undefined): string {
+  if (!fileName) return "";
+  let base = fileName.trim();
+  if (/^https?:\/\//i.test(base)) {
+    try {
+      base = decodeURIComponent(new URL(base).pathname.split("/").filter(Boolean).pop() ?? "");
+    } catch {
+      base = "";
+    }
+  }
+  base = base.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[_]+/g, " ").trim();
+  return base.slice(0, CUSTOM_ITEM_NAME_MAX);
+}

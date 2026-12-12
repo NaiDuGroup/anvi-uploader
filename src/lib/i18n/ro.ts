@@ -3345,6 +3345,9 @@ export const ro: TranslationDictionary = {
     roleNames: { pen: "Pix", notebook: "Agendă", mug: "Cană" },
   },
   pricePending: {
+    chooseType: "Alegeți tipul poziției",
+    notPaperHint: "Nu e hârtie? Alegeți «Alt produs» și scrieți ce este (termos, puzzle, pernă…)",
+    notPaperAction: "Fă «Alt produs»",
     customTypeLabel: "Alt produs",
     customTypeHint: "Pernă, puzzle și altele — prețul îl stabilește studioul",
     quantityLabel: "Cant.",

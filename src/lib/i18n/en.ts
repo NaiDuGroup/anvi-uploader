@@ -3322,6 +3322,9 @@ export const en: TranslationDictionary = {
     roleNames: { pen: "Pen", notebook: "Notebook", mug: "Mug" },
   },
   pricePending: {
+    chooseType: "Choose the position type",
+    notPaperHint: "Not paper? Choose «Other item» and write what it is (thermos, puzzle, pillow…)",
+    notPaperAction: "Make it «Other item»",
     customTypeLabel: "Other item",
     customTypeHint: "Pillow, puzzle and more — the studio sets the price",
     quantityLabel: "Qty",

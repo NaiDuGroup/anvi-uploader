@@ -19,13 +19,6 @@ import { round2 } from "@/lib/money";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLines/manualLinePrice";
-import { findSheetPapersPricing } from "@/lib/businessCard/sheetPaperStock";
-import {
-  paperPrintDealerLineTotalMdl,
-  paperPrintDealerPooledLineTotalsMdl,
-  pickPaperPrintDealerPaper,
-  type PaperPrintPricePaper,
-} from "@/lib/paperPrint/paperPrintDealerPrice";
 
 function lineCopies(r: ResolvedAdminOrderLine): number {
   // «Другое изделие»: files are optional, the pieces are on the line.
@@ -109,7 +102,7 @@ function designerUvUnit(
 /**
  * Dealer sell total of every resolved order line, computed on the server the
  * same way the order wizard quotes it. Null for a line without a price
- * («Другое изделие», paper print the price list does not cover, «other» item,
+ * («Другое изделие», paper print, «other» item,
  * item without a price, sheet paper without a price per sheet, UV /
  * sublimation print without a rate) — the studio prices it. A computed 0 is
  * never a price: it would make the line free. A staff «ручная цена» (staff
@@ -121,27 +114,6 @@ export async function dealerLineTotalsMdl(
 ): Promise<(number | null)[]> {
   let uvCatalog: UvCatalogJson | null = null;
   const uv = async (): Promise<UvCatalogJson> => (uvCatalog ??= await loadUvCatalog());
-  let paperPrintPaper: PaperPrintPricePaper | null | undefined;
-  const plainPaper = async (): Promise<PaperPrintPricePaper | null> => {
-    if (paperPrintPaper === undefined) {
-      const papers = await findSheetPapersPricing(prisma, { isActive: true });
-      paperPrintPaper = pickPaperPrintDealerPaper(papers);
-    }
-    return paperPrintPaper;
-  };
-
-  // «Печать на бумаге» from the price list, pooled across the order's lines (same format shares sheets).
-  const paperLines = resolved.map((r) =>
-    r.input.productType === "paper_print" && !r.giftSetExtras && manualLineTotal(r, lineCopies(r)) === undefined
-      ? r.input.files
-      : null,
-  );
-  const anyCoverable = paperLines.some(
-    (files) => files != null && paperPrintDealerLineTotalMdl(files, { dealerPricePerSheet: 1 }) != null,
-  );
-  const paperTotals = anyCoverable
-    ? paperPrintDealerPooledLineTotalsMdl(paperLines, await plainPaper())
-    : paperLines.map(() => null);
 
   const out: (number | null)[] = [];
   for (let i = 0; i < resolved.length; i++) {
@@ -161,8 +133,9 @@ export async function dealerLineTotalsMdl(
       // «Другое изделие»: no price until the studio sets one.
       out.push(null);
     } else if (pt === "paper_print") {
-      // From the paper price list (colour A4 / A5 / A6); anything else: the studio prices it.
-      out.push(sellOrNull(paperTotals[i]));
+      // «Печать на бумаге» from a dealer is almost never paper (an item photo on the default
+      // type): no list price — the studio prices it (owner 2026-12-12).
+      out.push(null);
     } else if (pt === "large_format_print") {
       // Grouped lines carry the group share; a line resolved on its own (one
       // roll, size preset) has its total in the line snapshot.

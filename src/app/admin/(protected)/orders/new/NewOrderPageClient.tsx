@@ -398,14 +398,10 @@ import {
   CUSTOM_ITEM_COMMENT_MAX,
   CUSTOM_ITEM_NAME_MAX,
   CUSTOM_ITEM_PRODUCT_TYPE,
+  customItemNameFromFile,
   parseCustomItemLineData,
 } from "@/lib/customItem";
 import { editPriceFill } from "./editPriceFill";
-import {
-  paperPrintDealerLineTotalMdl,
-  paperPrintDealerPooledLineTotalsMdl,
-  pickPaperPrintDealerPaper,
-} from "@/lib/paperPrint/paperPrintDealerPrice";
 import {
   AdminBusinessCardRowFields,
   type BusinessCardArtworkVerdict,
@@ -2855,6 +2851,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     sourceOrderId ? [] : [{ id: newSlotId(), sourceOrderLineId: null }],
   );
   const [assignBySlot, setAssignBySlot] = useState<Record<string, SlotAssign>>({});
+  /**
+   * Dealer wizard: new rows have no type yet — the dealer picks one (the old
+   * default «Печать на бумаге» was left on thermoses, mugs, pillows…). Staff and
+   * hydrated rows are typed.
+   */
+  const [untypedSlotIds, setUntypedSlotIds] = useState<ReadonlySet<string>>(() => new Set());
+  const markSlotTyped = useCallback((slotId: string): void => {
+    setUntypedSlotIds((prev) => {
+      if (!prev.has(slotId)) return prev;
+      const next = new Set(prev);
+      next.delete(slotId);
+      return next;
+    });
+  }, []);
   const [selectedSlots, setSelectedSlots] = useState<Set<string>>(new Set());
   const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   /** Row whose stock item picker (photos, every category and print method) is open, and the tab it opens on. */
@@ -3818,6 +3828,23 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     bcDefaultSheetPaperId,
   ]);
 
+  // Dealer wizard: a row that appears without an assign (added, or a dropped file —
+  // hydrated rows come with theirs) starts without a type. Runs before the
+  // default assign of `syncAssignForSlots` lands, so it sees the new rows.
+  useEffect(() => {
+    if (!dealerMode) return;
+    const fresh = slots.filter((x) => !assignBySlot[x.id]).map((x) => x.id);
+    const gone = [...untypedSlotIds].filter((id) => !slots.some((x) => x.id === id));
+    if (fresh.length === 0 && gone.length === 0) return;
+    setUntypedSlotIds((prev) => {
+      if (fresh.every((id) => prev.has(id)) && gone.every((id) => !prev.has(id))) return prev;
+      const next = new Set(prev);
+      for (const id of fresh) next.add(id);
+      for (const id of gone) next.delete(id);
+      return next;
+    });
+  }, [dealerMode, slots, assignBySlot, untypedSlotIds]);
+
   useEffect(() => {
     syncAssignForSlots();
   }, [syncAssignForSlots]);
@@ -4018,60 +4045,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const bcMinimumLineTotalMdlEffective =
     printEconomics?.bcMinimumLineTotalMdl ?? 0;
 
-  /**
-   * Dealer tier: «Печать на бумаге» priced from the paper price list, as the
-   * server prices dealer lines (`paperPrintDealerPrice.ts`); null = the studio prices it.
-   */
-  const paperPrintDealerPaper = useMemo(
-    () => pickPaperPrintDealerPaper(bootstrap.sheetPapers),
-    [bootstrap.sheetPapers],
-  );
   const dealerTier: boolean = dealerMode || customer.customerType === "dealer";
-  /** Dealer tier: each paper row's price-list total, pooled across the order (same format shares sheets). */
-  const paperPrintDealerTotals = useMemo((): Map<string, number | null> => {
-    const out = new Map<string, number | null>();
-    if (!dealerTier) return out;
-    const lines = slots.map((sl) => {
-      const a = assignBySlot[sl.id];
-      if (!a || a.giftSet || a.productType !== "paper_print" || !a.paperPrint) return null;
-      if (parsedLinePriceMdl(a.linePriceStr) !== null) return null;
-      const copies = parseAdminCopiesInput(a.copiesStr);
-      if (copies === null) return null;
-      return [
-        {
-          copies,
-          color: a.paperPrint.color,
-          paperType: resolvedPaperStorageValue(a.paperPrint),
-          pageCount: a.paperPrint.pageCount ?? null,
-        },
-      ];
-    });
-    const totals = paperPrintDealerPooledLineTotalsMdl(lines, paperPrintDealerPaper);
-    slots.forEach((sl, i) => {
-      if (lines[i]) out.set(sl.id, totals[i] ?? null);
-    });
-    return out;
-  }, [dealerTier, slots, assignBySlot, paperPrintDealerPaper]);
-  const paperPrintDealerSlotTotal = useCallback(
-    (a: SlotAssign, slotId?: string): number | null => {
-      if (!dealerTier || a.productType !== "paper_print" || !a.paperPrint) return null;
-      if (slotId && paperPrintDealerTotals.has(slotId)) return paperPrintDealerTotals.get(slotId) ?? null;
-      const copies = parseAdminCopiesInput(a.copiesStr);
-      if (copies === null) return null;
-      return paperPrintDealerLineTotalMdl(
-        [
-          {
-            copies,
-            color: a.paperPrint.color,
-            paperType: resolvedPaperStorageValue(a.paperPrint),
-            pageCount: a.paperPrint.pageCount ?? null,
-          },
-        ],
-        paperPrintDealerPaper,
-      );
-    },
-    [dealerTier, paperPrintDealerPaper, paperPrintDealerTotals],
-  );
 
   // ── Cross-line packing preview ─────────────────────────────────────────
   // Groups same-family (or, for concrete rolls, same-material — two or more
@@ -4493,10 +4467,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     (slotId: string): number => {
       const a = assignBySlot[slotId];
       if (!a) return 0;
-      if (a.productType === "paper_print" && !a.giftSet && parsedLinePriceMdl(a.linePriceStr) === null) {
-        const paperTotal = paperPrintDealerSlotTotal(a, slotId);
-        if (paperTotal != null) return paperTotal;
-      }
       const setTotal: number | undefined = giftSetTotals.get(slotId);
       if (setTotal !== undefined) return setTotal;
       const cutGroup = lfCutGroupData.get(slotId);
@@ -4548,7 +4518,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       bcPaperById,
       bcMinimumLineTotalMdlEffective,
       giftSetTotals,
-      paperPrintDealerSlotTotal,
     ],
   );
 
@@ -4568,7 +4537,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const a = assignBySlot[slotId];
       if (!a || a.giftSet || parsedLinePriceMdl(a.linePriceStr) !== null) return false;
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) return true;
-      if (a.productType === "paper_print") return paperPrintDealerSlotTotal(a, slotId) == null;
+      if (a.productType === "paper_print") return true;
       if (isSheetProductType(a.productType)) {
         const pricing = bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdlEffective);
         return pricing != null && !(pricing.pricePerSheetMdl > 0);
@@ -4598,7 +4567,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       mugById,
       nbById,
       penById,
-      paperPrintDealerSlotTotal,
     ],
   );
   const anySlotHasNoPrice: boolean = slots.some((s) => slotHasNoPrice(s.id));
@@ -4706,6 +4674,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   }
 
   function updateSlot(id: string, patch: Partial<SlotAssign>): void {
+    if (patch.productType !== undefined) markSlotTyped(id);
     setAssignBySlot((prev) => {
       const prevRow = prev[id];
       const merged: SlotAssign = {
@@ -4798,6 +4767,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
    * `method` picks one of several print methods of the item (default: the first).
    */
   function pickSlotStockItem(slotId: string, entryId: string, method?: StockMethod): void {
+    markSlotTyped(slotId);
     const entry: StockMenuEntry | undefined = stockEntries.find((e) => e.id === entryId);
     const row = assignBySlot[slotId];
     if (!entry || !row) return;
@@ -4825,6 +4795,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   /** «Печать на изделии клиента» picked for a row: the print-method line with the client's own item. */
   function pickSlotClientService(slotId: string, type: string): void {
+    markSlotTyped(slotId);
     const row = assignBySlot[slotId];
     if (!row) return;
     if (type === UV_DTF_STICKERS_SERVICE) {
@@ -5449,6 +5420,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
    * rows of the same item / place; new rows are added under the first one.
    */
   function applyGiftSet(slotId: string, template: GiftSetTemplate, choice: GiftSetChoice): void {
+    markSlotTyped(slotId);
     const rows = giftSetRows();
     const oldIds: string[] = giftSetGroupSlotIds(slotId, rows);
     const groupId: string = assignBySlot[slotId]?.giftSet?.groupId ?? newSlotId();
@@ -5571,6 +5543,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   /** First reason one row blocks «Далее», or null. */
   function slotAdvanceBlocker(s: AdminWizardSlot): string | null {
     const np = t.admin.newOrderPage;
+    if (untypedSlotIds.has(s.id)) return t.pricePending.chooseType;
     const custom = assignBySlot[s.id];
     if (custom?.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
       // «Другое изделие»: a name and the pieces; the file is optional.
@@ -6605,6 +6578,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   function applyBulkProduct(): void {
     if (selectedSlots.size === 0) return;
+    for (const id of selectedSlots) markSlotTyped(id);
     setAssignBySlot((prev) => {
       const next = { ...prev };
       for (const id of selectedSlots) {
@@ -7283,12 +7257,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                             ? String(sublQuote.data.pricing.totalSellPriceMdl)
                             : "";
                         }
-                        if (a.productType === "paper_print") {
-                          // Dealer tier: the paper price list (per piece, as the field means it).
-                          const paperTotal = paperPrintDealerSlotTotal(a, s.id);
-                          const paperCopies = parseAdminCopiesInput(a.copiesStr);
-                          if (paperTotal != null && paperCopies) pricePlaceholder = String(round2(paperTotal / paperCopies));
-                        }
                         if (a.productType === "large_format_print") {
                           const dealerServerLf =
                             !cutGroupSlot && !familyGroupSlot
@@ -7543,6 +7511,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                       value={adminProductMenuValue(a.productType)}
                                       options={ADMIN_LINE_PRODUCT_TYPES}
                                       onChange={(pt) => {
+                                        // A dealer row without a type: picking the default type counts too.
+                                        markSlotTyped(s.id);
                                         // Pen / notebook / mug rows are shown as their print method.
                                         if (pt === adminProductMenuValue(a.productType)) return;
                                         // Another type takes a set row out of its set (confirm, the set dissolves).
@@ -7561,7 +7531,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                       onPickClientService={(type) =>
                                         guardSetRowChange(s.id, null, () => pickSlotClientService(s.id, type))
                                       }
-                                      current={slotMenuCurrent(menuState)}
+                                      current={
+                                        untypedSlotIds.has(s.id)
+                                          ? { title: t.pricePending.chooseType }
+                                          : slotMenuCurrent(menuState)
+                                      }
                                       giftSetEntry={
                                         !a.giftSet && giftSetTemplates.some((x) => x.active)
                                           ? {
@@ -7572,7 +7546,26 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           : null
                                       }
                                     />
-                                    {a.productType === "paper_print" && !dismissedTypeHints.has(s.id) && (
+                                    {dealerMode && a.productType === "paper_print" && !a.giftSet && !untypedSlotIds.has(s.id) && (
+                                      // Dealers leave «Печать на бумаге» on thermoses, pillows, puzzles…: one click to «Другое изделие».
+                                      <div data-testid="not-paper-hint" className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-900">
+                                        <p>{t.pricePending.notPaperHint}</p>
+                                        <button
+                                          type="button"
+                                          data-testid="not-paper-switch"
+                                          className="mt-1 font-semibold text-amber-800 underline underline-offset-2 hover:text-amber-950"
+                                          onClick={() =>
+                                            updateSlot(s.id, {
+                                              productType: CUSTOM_ITEM_PRODUCT_TYPE,
+                                              customItem: { name: customItemNameFromFile(slotArtworkName(s)), comment: "" },
+                                            })
+                                          }
+                                        >
+                                          {t.pricePending.notPaperAction}
+                                        </button>
+                                      </div>
+                                    )}
+                                    {a.productType === "paper_print" && !untypedSlotIds.has(s.id) && !dismissedTypeHints.has(s.id) && (
                                       <LineTypeHint
                                         hints={suggestLineTypes(typeHintInputForSlot(s, customer.notes))}
                                         t={t}

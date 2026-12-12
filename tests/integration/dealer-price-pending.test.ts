@@ -227,4 +227,26 @@ describe.skipIf(!isLocalDb)("integration: dealer order without a price («Ждё
     expect(detail.orderLines[0]).toMatchObject({ pricePending: true, linePriceMdl: null });
     cookieJar.customer = null;
   });
+
+  it("a dealer's paper print is never list-priced: the order waits for the studio", async () => {
+    cookieJar.customer = dealerToken;
+    const created = await createCabinetOrder(
+      req("/api/cabinet/orders", "POST", {
+        lines: [
+          {
+            productType: "paper_print",
+            files: [{ fileName: "termos.jpg", fileUrl: "uploads/1700000000000-itTestK0-dpp-termos", copies: 2, color: "color", paperType: "A4" }],
+          },
+        ],
+      }),
+    );
+    const body = (await created.json()) as { id: string; price: number | null };
+    expect(created.status, JSON.stringify(body)).toBe(201);
+    expect(body.price).toBeNull();
+    const detail = (await (await getCabinetOrder(req(`/api/cabinet/orders/${body.id}`, "GET"), ctx(body.id))).json()) as {
+      orderLines: { pricePending?: boolean }[];
+    };
+    expect(detail.orderLines[0]).toMatchObject({ pricePending: true });
+    cookieJar.customer = null;
+  });
 });

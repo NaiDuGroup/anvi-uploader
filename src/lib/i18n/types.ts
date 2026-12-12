@@ -3638,6 +3638,9 @@ export interface TranslationDictionary {
   };
   /** Dealer orders without a price («Ждёт цены») and «Другое изделие». */
   pricePending: {
+    chooseType: string;
+    notPaperHint: string;
+    notPaperAction: string;
     customTypeLabel: string;
     customTypeHint: string;
     quantityLabel: string;

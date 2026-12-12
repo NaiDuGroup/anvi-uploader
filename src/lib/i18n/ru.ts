@@ -3539,6 +3539,9 @@ export const ru: TranslationDictionary = {
     roleNames: { pen: "Ручка", notebook: "Блокнот", mug: "Кружка" },
   },
   pricePending: {
+    chooseType: "Выберите тип позиции",
+    notPaperHint: "Это не бумага? Выберите «Другое изделие» и напишите, что это (термос, пазл, подушка…)",
+    notPaperAction: "Сделать «Другим изделием»",
     customTypeLabel: "Другое изделие",
     customTypeHint: "Подушка, пазл и другое — цену назначит студия",
     quantityLabel: "Кол-во",
