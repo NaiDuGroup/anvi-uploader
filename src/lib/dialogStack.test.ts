@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { claimEscape, isUnclaimedEscape, parentDialogFor } from "./dialogStack";
+import { busyTransition, claimEscape, isUnclaimedEscape, parentDialogFor } from "./dialogStack";
 
 /** A KeyboardEvent stand-in with the real preventDefault / stopImmediatePropagation semantics we rely on. */
 function keyEvent(key: string) {
@@ -107,5 +107,50 @@ describe("parentDialogFor", () => {
     const confirm = new El("confirm");
     expect(parentDialogFor([confirm], confirm)).toBeNull();
     expect(parentDialogFor([], null)).toBeNull();
+  });
+});
+
+describe("busyTransition", () => {
+  /** Runs the hook's effect over a sequence of renders, collecting when it refocuses. */
+  function run(renders: { busy: boolean; open: boolean }[]) {
+    let was = false;
+    const refocus: boolean[] = [];
+    for (const r of renders) {
+      const next = busyTransition(was, r.busy, r.open);
+      was = next.wasBusy;
+      refocus.push(next.refocus);
+    }
+    return { was, refocus };
+  }
+
+  it("refocuses when a request ends with the dialog still open (failure)", () => {
+    const { was, refocus } = run([
+      { busy: false, open: true },
+      { busy: true, open: true },
+      { busy: false, open: true },
+    ]);
+    expect(refocus).toEqual([false, false, true]);
+    expect(was).toBe(false);
+  });
+
+  it("clears the flag when the dialog closed before busy ended (success)", () => {
+    const { was, refocus } = run([
+      { busy: true, open: true },
+      { busy: true, open: false },
+      { busy: false, open: false },
+      // Next open: no early refocus, so the opener is still recorded for return focus.
+      { busy: false, open: true },
+    ]);
+    expect(refocus).toEqual([false, false, false, false]);
+    expect(was).toBe(false);
+  });
+
+  it("clears the flag when close and busy-off land in one render", () => {
+    const { refocus } = run([
+      { busy: true, open: true },
+      { busy: false, open: false },
+      { busy: false, open: true },
+    ]);
+    expect(refocus).toEqual([false, false, false]);
   });
 });

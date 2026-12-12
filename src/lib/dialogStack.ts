@@ -53,3 +53,16 @@ export function parentDialogFor<E extends DialogElementLike>(dialogs: readonly E
 
 /** Selector of the open modal dialogs the parent fallback looks at. */
 export const MODAL_DIALOG_SELECTOR = '[role="dialog"],[role="alertdialog"]';
+
+/**
+ * Busy (request running) → idle bookkeeping of a dialog. Returns the new «was busy» flag and
+ * whether focus should go back into the dialog (the request ended with the dialog still open,
+ * i.e. it failed). The flag is cleared even when the dialog already closed (a success closes it
+ * first and clears busy after): a stale flag would refocus the dialog on its next open before the
+ * opener is recorded, and focus would no longer return to the opener.
+ */
+export function busyTransition(wasBusy: boolean, busy: boolean, open: boolean): { wasBusy: boolean; refocus: boolean } {
+  if (busy) return { wasBusy: true, refocus: false };
+  if (!wasBusy) return { wasBusy: false, refocus: false };
+  return { wasBusy: false, refocus: open };
+}

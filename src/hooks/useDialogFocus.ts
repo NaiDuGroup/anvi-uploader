@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import { claimEscape, isUnclaimedEscape, MODAL_DIALOG_SELECTOR, parentDialogFor } from "@/lib/dialogStack";
+import {
+  busyTransition,
+  claimEscape,
+  isUnclaimedEscape,
+  MODAL_DIALOG_SELECTOR,
+  parentDialogFor,
+} from "@/lib/dialogStack";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -128,12 +134,9 @@ export function useDialogFocus(
   // Busy → idle with the dialog still open (e.g. the request failed): focus back into the dialog.
   const wasBusy = useRef(false);
   useEffect(() => {
-    if (busy) {
-      wasBusy.current = true;
-      return;
-    }
-    if (!wasBusy.current || !open) return;
-    wasBusy.current = false;
+    const next = busyTransition(wasBusy.current, busy, open);
+    wasBusy.current = next.wasBusy;
+    if (!next.refocus) return;
     const root = ref.current;
     if (root && !root.contains(document.activeElement)) initialTarget(root, initialFocus).focus({ preventScroll: true });
   }, [busy, open, initialFocus, ref]);
