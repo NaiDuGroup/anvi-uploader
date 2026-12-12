@@ -26,6 +26,16 @@ describe("middleware — shop host (anvi.md)", () => {
     expect(cat.headers.get("x-middleware-request-x-shop-path")).toBe("/cani");
   });
 
+  it("storefront pages send Referrer-Policy: strict-origin (order / login links never leave as a referrer)", () => {
+    for (const url of ["https://anvi.md/", "https://anvi.md/comanda/SECRET", "https://anvi.md/cont/verifica?token=T", "https://anvi.md/shop/pay/test"]) {
+      expect(call(url).headers.get("referrer-policy"), url).toBe("strict-origin");
+    }
+    expect(call("https://print.anvi.md/shop/comanda/SECRET").headers.get("referrer-policy")).toBe("strict-origin");
+    expect(call("https://print.anvi.md/shop").headers.get("referrer-policy")).toBe("strict-origin");
+    // The uploader / admin keep the site-wide default from next.config.ts.
+    expect(call("https://print.anvi.md/").headers.get("referrer-policy")).toBeNull();
+  });
+
   it("keeps /shop/... without a rewrite", () => {
     const res = call("https://anvi.md/shop/cos");
     expect(res.headers.get("x-middleware-rewrite")).toBeNull();

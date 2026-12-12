@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import localFont from "next/font/local";
 import { ShopAnalytics } from "@/components/shop/ShopAnalytics";
+import { CookieBannerSpacer, ShopThirdPartyAnalytics } from "@/components/shop/ShopThirdPartyAnalytics";
+import { THIRD_PARTY_ON } from "@/lib/storefront/thirdPartyAnalytics";
 import { ShopBottomNav } from "@/components/shop/ShopBottomNav";
 import { CartFullToast } from "@/components/shop/CartFullToast";
 import { ApiErrorToasts } from "@/components/ApiErrorToasts";
@@ -60,6 +62,9 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
         {t("skipToContent")}
       </a>
       <ShopLangProvider lang={lang} base={base} paymentLive={paymentState === "real"} payOnDelivery={paymentState === "on_delivery"} signedIn={signedIn}>
+        {/* GA4 / Meta Pixel + cookie banner: storefront only, off without NEXT_PUBLIC_GA4_ID / NEXT_PUBLIC_META_PIXEL_ID.
+            First in the DOM so the banner comes early in the keyboard order (it is position: fixed). */}
+        {THIRD_PARTY_ON ? <ShopThirdPartyAnalytics /> : null}
         {bannerKeys.length ? (
           <p
             role="note"
@@ -75,6 +80,7 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
             {children}
           </div>
           <ShopFooter lang={lang} contacts={contacts} base={base} />
+          {THIRD_PARTY_ON ? <CookieBannerSpacer /> : null}
           <ShopBottomNav />
         </ShopNavProvider>
         <CartFullToast />

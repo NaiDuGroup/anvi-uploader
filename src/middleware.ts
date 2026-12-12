@@ -35,6 +35,16 @@ function setShopLangCookie(res: NextResponse, lang: "ro" | "ru" | "en" | null): 
   if (lang) res.cookies.set(SHOP_LANG_COOKIE, lang, { path: "/", maxAge: 31_536_000, sameSite: "lax" });
 }
 
+/**
+ * Storefront documents: other pages (ours included) see only our origin as
+ * the referrer. Order links (`/comanda/<token>`), login links and account
+ * pages hold secrets in the address; with the default policy the next page's
+ * `document.referrer` — and so Meta Pixel's `rl` — would carry them. Set on
+ * every shop page, not only the sensitive ones: client-side navigation keeps
+ * the policy of the document that was loaded first.
+ */
+const SHOP_REFERRER_POLICY = "strict-origin";
+
 const CABINET_PUBLIC_PATHS = new Set(["/cabinet/login", "/cabinet/register"]); // register only redirects to login
 
 function isUnderSection(pathname: string, section: string): boolean {
@@ -80,6 +90,7 @@ function shopHostMiddleware(request: NextRequest): NextResponse {
     }
   }
   if (!isShopLaunched()) res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  res.headers.set("Referrer-Policy", SHOP_REFERRER_POLICY);
   return res;
 }
 
@@ -110,6 +121,7 @@ export function middleware(request: NextRequest) {
     setShopLangCookie(res, lang);
     // The storefront is indexed on anvi.md only: print.anvi.md/shop/… stays out of search, launched or not.
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
+    res.headers.set("Referrer-Policy", SHOP_REFERRER_POLICY);
     return res;
   }
   // Other hosts keep the original scope (the old matcher: /admin/:path*, /cabinet/:path*).
