@@ -1499,33 +1499,6 @@ export const cabinetLoginSchema = z.object({
 
 export type CabinetLoginInput = z.infer<typeof cabinetLoginSchema>;
 
-export const cabinetRegisterSchema = z
-  .object({
-    phone: cabinetPhoneSchema,
-    password: cabinetPasswordSchema,
-    kind: z.enum(CLIENT_KINDS).default("INDIVIDUAL"),
-    personName: z.string().max(200).optional(),
-    companyName: z.string().max(200).optional(),
-    companyIdno: z.string().max(80).optional(),
-    email: z.string().email().max(200).optional().or(z.literal("")),
-  })
-  .superRefine((data, ctx) => {
-    if (data.kind === "LEGAL") {
-      if (!data.companyName?.trim()) {
-        ctx.addIssue({ code: "custom", message: "legal_company", path: ["companyName"] });
-      }
-      if (!data.companyIdno?.trim()) {
-        ctx.addIssue({ code: "custom", message: "legal_idno", path: ["companyIdno"] });
-      }
-    } else {
-      if (!data.personName?.trim()) {
-        ctx.addIssue({ code: "custom", message: "individual_name", path: ["personName"] });
-      }
-    }
-  });
-
-export type CabinetRegisterInput = z.infer<typeof cabinetRegisterSchema>;
-
 /** Body for POST /api/admin/clients/[id]/portal-account (superadmin invite). */
 export const clientPortalAccountSchema = z.object({
   password: cabinetPasswordSchema,
