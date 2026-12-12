@@ -23,6 +23,7 @@ import {
   SHOP_PRODUCTS,
   type CatalogItemRow,
   type CatalogPresetRow,
+  type ShopOptionConfig,
 } from "./catalogConfig";
 import { SHOP_STOCK_PRODUCTS } from "./catalogStock";
 import { PROD_STOCK_ITEMS, PROD_STOCK_LIVE_TOTALS, type ProdStockItem } from "./catalogStockProd.fixture";
@@ -106,7 +107,9 @@ function shopRows(): CatalogItemRow[] {
     attributes: i.attributes,
     variants: i.variants.map((v) => ({
       id: v.id,
-      isActive: true,
+      sku: v.sku,
+      imageUrl: v.image ?? null,
+      isActive: v.isActive ?? true,
       options: v.options,
       sellPrice: v.sellPrice,
       priceTiers: null,
@@ -132,11 +135,11 @@ function wizardRow(i: ProdStockItem): UvStockItemRow {
     category: { code: i.category, nameRo: i.category, nameRu: i.category, nameEn: i.category, sortOrder: 0, isActive: true, printMethods: i.printMethods },
     variants: i.variants.map((v) => ({
       id: v.id,
-      sku: v.id,
+      sku: v.sku ?? v.id,
       label: v.label,
       options: v.options,
       sortOrder: v.sortOrder,
-      isActive: true,
+      isActive: v.isActive ?? true,
       stockQuantity: v.stock,
       avgCost: null,
       purchaseCost: null,
@@ -145,6 +148,12 @@ function wizardRow(i: ProdStockItem): UvStockItemRow {
       priceTiers: null,
     })),
   };
+}
+
+/** The production variants an option sells: the named one, else all of its item's. */
+function soldVariants(o: ShopOptionConfig): ProdStockItem["variants"] {
+  const all = BY_SKU.get(o.sku)!.variants;
+  return o.variantSku ? all.filter((v) => v.sku === o.variantSku) : all;
 }
 
 function products(lang: ShopLang = "ro"): ShopProduct[] {
@@ -157,15 +166,18 @@ describe("whole stock on the shop: catalog", () => {
       for (const o of p.options) {
         const i = BY_SKU.get(o.sku);
         expect(i, `${p.slug} ${o.sku}`).toBeDefined();
-        expect(i!.variants.length, o.sku).toBeGreaterThan(0);
-        for (const v of i!.variants) expect(v.sellPrice, o.sku).toBeGreaterThan(0);
+        expect(soldVariants(o).length, o.variantSku ?? o.sku).toBeGreaterThan(0);
+        for (const v of soldVariants(o)) {
+          expect(v.sellPrice, o.sku).toBeGreaterThan(0);
+          expect(v.isActive ?? true, o.variantSku ?? o.sku).toBe(true);
+        }
       }
     }
   });
 
-  it("adds 39 cards in the planned categories", () => {
+  it("adds 40 cards in the planned categories", () => {
     const count = (cat: string) => SHOP_STOCK_PRODUCTS.filter((p) => p.category === cat).length;
-    expect(SHOP_STOCK_PRODUCTS).toHaveLength(39);
+    expect(SHOP_STOCK_PRODUCTS).toHaveLength(40);
     expect({
       cani: count("cani"),
       caiete: count("caiete"),
@@ -174,10 +186,11 @@ describe("whole stock on the shop: catalog", () => {
       genti: count("genti"),
       jucarii: count("jucarii"),
       sticle: count("sticle"),
+      termosuri: count("termosuri"),
       jocuri: count("jocuri"),
       craciun: count("craciun"),
       cadouri: count("cadouri"),
-    }).toEqual({ cani: 1, caiete: 1, pixuri: 5, tricouri: 2, genti: 6, jucarii: 1, sticle: 4, jocuri: 5, craciun: 6, cadouri: 8 });
+    }).toEqual({ cani: 1, caiete: 1, pixuri: 5, tricouri: 2, genti: 6, jucarii: 1, sticle: 4, termosuri: 1, jocuri: 5, craciun: 6, cadouri: 8 });
   });
 
   it("keeps off what the owner held back, duplicates and items without photos or a print method", () => {
@@ -208,14 +221,14 @@ describe("whole stock on the shop: catalog", () => {
         expect(p!.name && p!.subtitle && p!.description, c.slug).toBeTruthy();
         expect(p!.image, c.slug).toBeTruthy();
         if (p!.mode === "simple") {
-          expect(p!.variants.map((v) => v.price)).toEqual(c.options.map((o) => BY_SKU.get(o.sku)!.variants[0]!.sellPrice));
+          expect(p!.variants.map((v) => v.price)).toEqual(c.options.map((o) => soldVariants(o)[0]!.sellPrice));
         }
       }
     }
   });
 
-  it("names the four new categories in every language and fills each of them", () => {
-    const fresh = ["sticle", "jocuri", "craciun", "cadouri"];
+  it("names the five new categories in every language and fills each of them", () => {
+    const fresh = ["sticle", "termosuri", "jocuri", "craciun", "cadouri"];
     for (const slug of fresh) {
       const c = SHOP_CATEGORIES.find((x) => x.slug === slug);
       expect(c, slug).toBeDefined();
@@ -241,7 +254,7 @@ describe("made to order (balance 0)", () => {
     const ps = products();
     for (const c of SHOP_STOCK_PRODUCTS) {
       const p = ps.find((x) => x.slug === c.slug)!;
-      const zero = c.options.map((o) => BY_SKU.get(o.sku)!.variants.every((v) => Math.floor(v.stock) === 0));
+      const zero = c.options.map((o) => soldVariants(o).every((v) => Math.floor(v.stock) === 0));
       if (p.mode === "simple") {
         expect(p.variants.map((v) => v.madeToOrder === true), c.slug).toEqual(zero);
         // Switch off: still orderable.
@@ -312,7 +325,11 @@ describe("UV items: fallback print zones", () => {
         const v = p.variants[k]!;
         const line = simpleQuoteLine("uvItem", v, 1);
         if (line.kind !== "uv" || line.source !== "stock") throw new Error("not a stock UV line");
-        if (card) {
+        if (card && BY_SKU.get(o.sku)!.attributes.printSizeEditable === true) {
+          // The order may change the size (thermoses): the engine reads it from the line, so the card's size is sent.
+          expect(v.uvZone, o.sku).toEqual(card);
+          expect([line.zones[0].widthCm, line.zones[0].heightCm], o.sku).toEqual([card.widthCm, card.heightCm]);
+        } else if (card) {
           // The card's own area wins (LOIS / PARTAS 4×1.5, BUKS, the diary, NIKA).
           expect(v.uvZone, o.sku).toBeUndefined();
           expect(line.zones[0].widthCm, o.sku).toBeUndefined();
@@ -401,7 +418,8 @@ describe("whole stock on the shop: prices", () => {
       const p = ps.find((x) => x.slug === c.slug)!;
       for (const [k, o] of c.options.entries()) {
         const prod = BY_SKU.get(o.sku)!;
-        const item = uvStockItemsFromStockItem(wizardRow(prod))[0]!;
+        const sold = soldVariants(o)[0]!;
+        const item = uvStockItemsFromStockItem(wizardRow(prod)).find((i) => i.id === sold.id)!;
         for (const qty of [1, 5]) {
           const line = simpleQuoteLine("uvItem", p.variants[k]!, qty);
           const parsed = parsePublicQuoteLine(line);
@@ -409,10 +427,12 @@ describe("whole stock on the shop: prices", () => {
           if (line.kind !== "uv" || line.source !== "stock") throw new Error("not a stock UV line");
           const input = uvLineInputSchema.parse({ source: line.source, technique: line.technique, variantId: line.variantId, quantity: qty, zones: line.zones });
           const data = buildUvLineData(input, "retail", { item, settings: PROD_UV_SETTINGS, inkCosts: ZERO_UV_INK_COSTS });
-          const expected = prod.variants[0]!.sellPrice * qty;
+          expect(line.variantId, o.variantSku ?? o.sku).toBe(sold.id);
+          const expected = sold.sellPrice * qty;
           expect(data.pricing.totalSellPriceMdl, `${o.sku} ×${qty}`).toBe(expected);
           expect(data.pricing.minimumLineUpliftMdl).toBe(0);
-          // The live endpoint still ran the line minimum on 2026-11-05.
+          // The live endpoint still ran the line minimum on 2026-11-05; the thermoses came after that snapshot.
+          if (c.slug === "termos-afisaj-temperatura") continue;
           expect(live(o.sku, qty), `${o.sku} ×${qty} live`).toBe(Math.max(100, expected));
           checked++;
         }

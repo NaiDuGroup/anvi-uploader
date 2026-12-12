@@ -37,6 +37,7 @@ export const SHOP_EVENT_CATEGORIES: readonly string[] = [
   "genti",
   "jucarii",
   "sticle",
+  "termosuri",
   "jocuri",
   "craciun",
   "cadouri",

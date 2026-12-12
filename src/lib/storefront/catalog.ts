@@ -54,6 +54,8 @@ export const loadShopCatalog = cache(async (lang: ShopLang): Promise<ShopCatalog
         variants: {
           select: {
             id: true,
+            sku: true,
+            imageUrl: true,
             isActive: true,
             options: true,
             sellPrice: true,
@@ -85,6 +87,8 @@ export const loadShopCatalog = cache(async (lang: ShopLang): Promise<ShopCatalog
     attributes: i.attributes,
     variants: i.variants.map((v) => ({
       id: v.id,
+      sku: v.sku,
+      imageUrl: v.imageUrl,
       isActive: v.isActive,
       options: v.options,
       sellPrice: num(v.sellPrice),

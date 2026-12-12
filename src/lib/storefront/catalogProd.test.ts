@@ -200,8 +200,16 @@ describe("storefront catalog config vs production", () => {
   });
 
   it("has no duplicate slugs or SKUs", () => {
-    const skus = SHOP_PRODUCTS.flatMap((p) => p.options.map((o) => o.sku));
+    // An option is an item, or one named variant of it (thermoses): no two options may sell the same thing.
+    const skus = SHOP_PRODUCTS.flatMap((p) => p.options.map((o) => o.variantSku ?? o.sku));
     expect(skus.filter((s, i) => skus.indexOf(s) !== i)).toEqual([]);
+    // An item split into named variants is never also sold whole, and only by one product.
+    const split = new Set(SHOP_PRODUCTS.flatMap((p) => p.options.filter((o) => o.variantSku).map((o) => o.sku)));
+    for (const sku of split) {
+      const sellers = SHOP_PRODUCTS.filter((p) => p.options.some((o) => o.sku === sku));
+      expect(sellers.map((p) => p.slug), sku).toHaveLength(1);
+      expect(sellers[0]!.options.filter((o) => o.sku === sku).every((o) => o.variantSku), sku).toBe(true);
+    }
     const slugs = SHOP_PRODUCTS.map((p) => p.slug);
     expect(slugs.filter((s, i) => slugs.indexOf(s) !== i)).toEqual([]);
   });

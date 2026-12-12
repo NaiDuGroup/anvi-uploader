@@ -27,6 +27,7 @@ export const SHOP_REPORT_CATEGORIES: readonly { slug: ShopReportCategory; ru: st
   { slug: "genti", ru: "Сумки", ro: "Genți", en: "Bags" },
   { slug: "jucarii", ru: "Игрушки", ro: "Jucării", en: "Toys" },
   { slug: "sticle", ru: "Бутылки", ro: "Sticle", en: "Bottles" },
+  { slug: "termosuri", ru: "Термосы", ro: "Termosuri", en: "Thermoses" },
   { slug: "jocuri", ru: "Игры", ro: "Jocuri", en: "Games" },
   { slug: "craciun", ru: "Новый год", ro: "Crăciun", en: "Christmas" },
   { slug: "cadouri", ru: "Подарки", ro: "Cadouri", en: "Gifts" },

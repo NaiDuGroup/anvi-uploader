@@ -41,6 +41,12 @@ function frontZone(label: Localized, note: string): DtfItemZoneConfig[] {
  */
 const BOTTLE_SIDE = { widthCm: 5, heightCm: 15 };
 
+/**
+ * Thermoses: a band almost all the way round (17 of ~20.4 cm), so NOT the bottles' one-side note.
+ * The item cards carry this size; the fallback only keeps the product on sale if a card loses it.
+ */
+const THERMOS_BAND = { widthCm: 17, heightCm: 2.5 };
+
 const C = {
   white: { ro: "Alb", ru: "Белый", en: "White" },
   black: { ro: "Negru", ru: "Чёрный", en: "Black" },
@@ -505,6 +511,31 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
       en: "500 ml borosilicate glass jar, made for sublimation. Your print is included in the price.",
     },
     options: [{ sku: "JR3986S100", label: { ro: "Transparent", ru: "Прозрачная", en: "Clear" }, hex: "#e6eef2" }],
+  },
+
+  // ─── termosuri ───────────────────────────────────────────────────────────
+  {
+    // One product, four colours: the white one is an item of its own, the others are variants of a second item.
+    slug: "termos-afisaj-temperatura",
+    category: "termosuri",
+    mode: "simple",
+    kind: "uvItem",
+    studioKind: "thermos",
+    fallbackPrintAreaCm: THERMOS_BAND,
+    name: { ro: "Termos cu afișaj de temperatură", ru: "Термос с дисплеем температуры", en: "Thermos with temperature display" },
+    subtitle: { ro: "500 ml · 4 culori · imprimare UV", ru: "500 мл · 4 цвета · УФ-печать", en: "500 ml · 4 colours · UV print" },
+    description: {
+      ro: "Termos de 500 ml cu afișaj pe capac care arată temperatura. Îl personalizăm cu imprimare UV: o bandă de 17 × 2,5 cm care înconjoară aproape tot corpul, cu numele, logoul sau mesajul tău. Imprimarea e inclusă în preț.",
+      ru: "Термос на 500 мл с дисплеем на крышке, который показывает температуру. Наносим ваш дизайн УФ-печатью: полоса 17 × 2,5 см почти по всей окружности корпуса — имя, логотип или пожелание. Печать уже включена в цену.",
+      en: "500 ml thermos with a display on the lid that shows the temperature. We personalise it with UV printing: a 17 × 2.5 cm band that runs almost all the way round, with your name, logo or message. The print is included in the price.",
+    },
+    badge: { ro: "Nou", ru: "Новинка", en: "New" },
+    options: [
+      { sku: "VR-TERMOS-TEMP", variantSku: "VR-TERMOS-TEMP-WHITE", label: C.white, hex: HEX.white },
+      { sku: "LP-TERMOS-500", variantSku: "LP-TERMOS-500-RED", label: C.red, hex: "#b3161b" },
+      { sku: "LP-TERMOS-500", variantSku: "LP-TERMOS-500-GOLD", label: { ro: "Auriu", ru: "Золотой", en: "Gold" }, hex: "#b8985a", metallic: true },
+      { sku: "LP-TERMOS-500", variantSku: "LP-TERMOS-500-BLACK", label: C.black, hex: "#1b1b1f" },
+    ],
   },
 
   // ─── jocuri ──────────────────────────────────────────────────────────────

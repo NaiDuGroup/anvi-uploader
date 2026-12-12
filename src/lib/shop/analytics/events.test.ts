@@ -66,6 +66,7 @@ describe("event validation", () => {
 
   it("keeps a category page's category", () => {
     expect(parseShopEvent({ type: "page_view", sid: SID, category: "cani" }, known)?.category).toBe("cani");
+    expect(parseShopEvent({ type: "page_view", sid: SID, category: "termosuri" }, known)?.category).toBe("termosuri");
   });
 
   it("rejects bad types and session ids", () => {
