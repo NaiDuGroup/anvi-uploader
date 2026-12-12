@@ -388,7 +388,13 @@ export function StudioVerifyScreen({
         {view === "3d" && drawnMug ? (
           <DrawnMugView api={api} magic={views.magic} bar={views.bar} />
         ) : view === "3d" && has3d ? (
-          <div className="relative h-[340px] w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] md:h-[460px]" data-studio-verify-3d>
+          <>
+          {/* A tall thermos fills the frame: its buttons go above it, not over the lid. */}
+          {kind === "thermos" ? views.bar : null}
+          <div
+            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${kind === "thermos" ? "h-[440px] md:h-[540px]" : "h-[340px] md:h-[460px]"}`}
+            data-studio-verify-3d
+          >
             <StudioLive3DLazy
               kind={kind}
               item={api.item}
@@ -402,11 +408,12 @@ export function StudioVerifyScreen({
               closeUp={views.closeUp}
               className="h-full w-full"
             />
-            {views.bar ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
+            {views.bar && kind !== "thermos" ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
             {hasMugViews(kind) && api.item?.has3dPreview !== false ? (
               <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt(kind === "thermos" ? "viewsHintThermos" : "viewsHint")}</span>
             ) : null}
           </div>
+          </>
         ) : kind === "pen" ? (
           // The drawn pen with the design on the barrel (a case print: flat on the case colour).
           <div className="flex flex-col gap-2 rounded-xl border border-(--line) p-3 md:p-4" data-studio-verify-pen>

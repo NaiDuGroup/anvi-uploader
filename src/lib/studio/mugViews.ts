@@ -1,6 +1,8 @@
 import type { StudioDoc, StudioImageLayer, StudioKind } from "./document";
 import type { StudioSurfaceSpec } from "./surfaces";
+import { THERMOS_RADIUS_CM } from "@/lib/thermos/thermosShape";
 import { isMagicMugText } from "./magicMug";
+import { bestMugViewCenter } from "./productMockup";
 
 /**
  * Fixed views of the mug (Left / Front / Right) and where the 3D preview
@@ -81,6 +83,10 @@ export function mugMainPhoto(doc: StudioDoc, surfaceId?: string): StudioImageLay
  * the front (the middle zone). 0 = left edge … 1 = right edge.
  */
 export function mugOpeningU(doc: StudioDoc, spec: Pick<StudioSurfaceSpec, "widthMm" | "zones">): number {
+  // Thermos: photo and message sit side by side on one line — open where most of both shows, not on the photo alone.
+  if (doc.kind === "thermos" && spec.widthMm > 0) {
+    return bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, THERMOS_RADIUS_CM * 10) / spec.widthMm;
+  }
   const photo: StudioImageLayer | null = mugMainPhoto(doc);
   if (!photo || spec.widthMm <= 0) return mugViewU(spec, "front");
   const W: number = spec.widthMm;

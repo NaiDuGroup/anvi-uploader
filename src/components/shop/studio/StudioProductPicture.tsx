@@ -140,7 +140,7 @@ export function drawProductPicture(
     return;
   }
   if (look.thermos) {
-    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1600, Math.ceil(w * 1.6)), scratch);
+    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1600, Math.ceil(w * 1.6)), scratch, false, true);
     drawThermosMockup(ctx, w, h, design, print, look.thermos, background, centerMm);
     return;
   }

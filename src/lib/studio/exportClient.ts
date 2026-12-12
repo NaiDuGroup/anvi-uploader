@@ -37,10 +37,12 @@ export function renderPreviewCanvas(
   into?: HTMLCanvasElement | null,
   /** Exactly what is printed (business cards: without untouched sample texts), not the template look. */
   asPrinted = false,
+  /** Mark the empty photo / logo spots (template pictures of the thermos: a logo template is nothing but its spot). */
+  placeholders = false,
 ): HTMLCanvasElement {
   const canvas: HTMLCanvasElement = into ?? document.createElement("canvas");
   const k: number = maxSidePx / Math.max(spec.widthMm, spec.heightMm);
-  paint(canvas, doc, spec, assets, Math.max(1, Math.round(spec.widthMm * k)), Math.max(1, Math.round(spec.heightMm * k)), false, asPrinted);
+  paint(canvas, doc, spec, assets, Math.max(1, Math.round(spec.widthMm * k)), Math.max(1, Math.round(spec.heightMm * k)), placeholders, asPrinted);
   return canvas;
 }
 

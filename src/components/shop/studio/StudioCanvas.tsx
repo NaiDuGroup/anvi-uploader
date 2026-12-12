@@ -578,7 +578,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
               {spec.seams.length ? (
                 <Text text={labels.seam} x={0} y={H + px(12)} fontSize={px(11)} fontStyle="700" fill="#14213d" />
               ) : null}
-              {labels.zones && spec.zones.length
+              {labels.zones
                 ? mugViewZones(spec).map((z, i) => {
                     // Faint, outside the print: ticks between the zones and the names under them (never printed).
                     const seamW: number = spec.seams.length ? px(11) * 0.62 * labels.seam.length + px(8) : 0;
@@ -622,8 +622,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
               <Text
                 text={labels.safeZone}
                 x={surface.safeMm + px(4)}
-                // A low strip (pen): the label under the area instead of over the design.
-                y={(H - surface.safeMm * 2) * scale < 48 ? H + px(4) : H - surface.safeMm - px(16)}
+                // A low strip (pen, thermos on a phone): the label under the area (and its left / centre / right names) instead of over the design.
+                y={(H - surface.safeMm * 2) * scale < 48 ? H + px(labels.zones ? 26 : 4) : H - surface.safeMm - px(16)}
                 fontSize={px(11)}
                 fontStyle="700"
                 fill="#1d4fbf"

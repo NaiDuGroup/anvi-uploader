@@ -525,7 +525,7 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
     name: { ro: "Termos cu afișaj de temperatură", ru: "Термос с дисплеем температуры", en: "Thermos with temperature display" },
     subtitle: { ro: "500 ml · 4 culori · imprimare UV", ru: "500 мл · 4 цвета · УФ-печать", en: "500 ml · 4 colours · UV print" },
     description: {
-      ro: "Termos de 500 ml cu afișaj pe capac care arată temperatura. Îl personalizăm cu imprimare UV: o bandă de 17 × 2,5 cm care înconjoară aproape tot corpul, cu numele, logoul sau mesajul tău. Imprimarea e inclusă în preț.",
+      ro: "Termos de 500 ml cu afișaj pe capac care arată temperatura. Îl personalizăm cu imprimare UV: o bandă de 17 × 2,5 cm, aproape de jur împrejur, cu numele, logoul sau mesajul tău. Imprimarea e inclusă în preț.",
       ru: "Термос на 500 мл с дисплеем на крышке, который показывает температуру. Наносим ваш дизайн УФ-печатью: полоса 17 × 2,5 см почти по всей окружности корпуса — имя, логотип или пожелание. Печать уже включена в цену.",
       en: "500 ml thermos with a display on the lid that shows the temperature. We personalise it with UV printing: a 17 × 2.5 cm band that runs almost all the way round, with your name, logo or message. The print is included in the price.",
     },

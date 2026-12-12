@@ -6,8 +6,8 @@ import { contrastRatio } from "./contrast";
 import { addLayer, emptyStudioDoc, layerBounds, parseStudioDoc, updateLayer, type Rect, type StudioDoc, type StudioShapeLayer, type StudioTextLayer } from "./document";
 import { studioExportPlan } from "./exportPlan";
 import { commit, initHistory, mapHistory, undo } from "./history";
-import { newTextLayer } from "./layerFactory";
-import { hasMugViews, mugViewU, mugViewZones } from "./mugViews";
+import { newTextLayer, placeFree } from "./layerFactory";
+import { hasMugViews, mugOpeningU, mugViewU, mugViewZones } from "./mugViews";
 import { inkForProduct } from "./productInk";
 import { evaluateStudioQuality } from "./quality";
 import { setSlotText } from "./personalise";
@@ -41,11 +41,31 @@ describe("thermos surface", () => {
     expect(mugViewU(spec, "left")).toBeCloseTo(1 / 6, 9);
   });
 
+  it("opens where photo and message both show", () => {
+    const photo = open("band-photo-text", "ro", COLOURS.white);
+    const filled = { ...photo, surfaces: [{ ...photo.surfaces[0]!, layers: photo.surfaces[0]!.layers.map((l) => (l.kind === "image" ? { ...l, src: { key: "uploads/1730000000000-a.jpg", naturalW: 900, naturalH: 900 } } : l)) }] };
+    // The photo's own middle is at 0.36: the text would be round the corner.
+    expect(mugOpeningU(filled, spec)).toBeGreaterThan(0.4);
+    expect(mugOpeningU(filled, spec)).toBeLessThan(0.55);
+    expect(mugOpeningU(open("band-name", "ro", COLOURS.white), spec)).toBeCloseTo(0.5, 2);
+  });
+
   it("adds texts big enough to print", () => {
     for (const preset of ["title", "subtitle", "body", "arc"] as const) expect(newTextLayer(spec, preset, "Text").sizePt, preset).toBeGreaterThanOrEqual(10);
     // Other products keep their sizes (a 12 × 3 cm pen case, a pen barrel).
     expect(newTextLayer({ widthMm: 120, heightMm: 30 }, "title", "T").sizePt).toBe(18.5);
     expect(newTextLayer({ widthMm: 50, heightMm: 6 }, "body", "T").sizePt).toBe(5);
+  });
+});
+
+describe("a text added in the editor", () => {
+  it("lands beside the template's message, not on it", () => {
+    const d = open("band-photo-text", "ro", COLOURS.white);
+    const others = d.surfaces[0]!.layers.map((l) => layerBounds(l));
+    const t = placeFree({ ...newTextLayer(spec, "subtitle", "Subtitlu") }, others, spec);
+    expect(others.some((o) => t.x < o.x + o.w && t.x + t.w > o.x && t.y < o.y + o.h && t.y + t.h > o.y)).toBe(false);
+    expect(t.x).toBeGreaterThanOrEqual(0);
+    expect(t.x + t.w).toBeLessThanOrEqual(170);
   });
 });
 

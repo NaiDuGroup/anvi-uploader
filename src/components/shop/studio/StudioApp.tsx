@@ -635,14 +635,12 @@ export function StudioApp({
     renderAssets,
   };
 
+  // Apparel: the zone edge is the transfer's edge (no safe band). Thermos: the ink ends there, nothing is cut. Both name the zone and its size.
+  const sizeText: string = `${String(surface.widthMm / 10).replace(".", lang === "en" ? "." : ",")}×${String(surface.heightMm / 10).replace(".", lang === "en" ? "." : ",")}`;
   const labels: StudioCanvasLabels = {
-    bleed: t("bleed", { mm: String(surface.bleedMm).replace(".", lang === "en" ? "." : ",") }),
-    cutLine: t("cutLine"),
-    // Apparel: the zone edge is the transfer's edge (no safe band): name the zone and its size instead.
-    safeZone:
-      kind === "apparel"
-        ? t("printZone", { size: `${String(surface.widthMm / 10).replace(".", lang === "en" ? "." : ",")}×${String(surface.heightMm / 10).replace(".", lang === "en" ? "." : ",")}` })
-        : t("safeZone"),
+    bleed: kind === "thermos" ? t("printZone", { size: sizeText }) : t("bleed", { mm: String(surface.bleedMm).replace(".", lang === "en" ? "." : ",") }),
+    ...(kind === "thermos" ? {} : { cutLine: t("cutLine") }),
+    safeZone: kind === "apparel" ? t("printZone", { size: sizeText }) : t("safeZone"),
     handle: t("handle"),
     seam: t("seam"),
     center: t("center"),

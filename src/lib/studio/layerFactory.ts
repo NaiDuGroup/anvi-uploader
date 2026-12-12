@@ -19,12 +19,17 @@ import {
 
 type Area = Pick<StudioSurface, "widthMm" | "heightMm">;
 
+/** A long low band (the thermos, 170 × 25 mm); pens and their cases are lower or less long. */
+function isBand(area: Area): boolean {
+  return area.heightMm >= 16 && area.widthMm / area.heightMm >= 5;
+}
+
 export type TextPreset = "title" | "subtitle" | "body" | "arc";
 
 /** Text size for a preset: a share of the area's height, in pt (title 22 %, subtitle 12 %, body 7 %). */
 export function presetSizePt(area: Area, preset: TextPreset): number {
-  // A long low band (the thermos, 170 × 25 mm): shares of its height alone would give 5 pt letters.
-  if (area.heightMm >= 16 && area.widthMm / area.heightMm >= 5) {
+  // Shares of the height alone would give 5 pt letters on the band.
+  if (isBand(area)) {
     const band: number = preset === "title" ? 0.36 : preset === "arc" ? 0.22 : preset === "subtitle" ? 0.24 : 0.17;
     return Math.round(mmToPt(area.heightMm * band) * 2) / 2;
   }
@@ -140,6 +145,10 @@ export function placeFree<L extends Pick<StudioSurface["layers"][number], "x" | 
     [-(layer.w + gap), 0],
     [layer.w + gap, 0],
   ];
+  // The thermos band has no room above or below its message: beside it, left or right.
+  if (isBand(area)) {
+    for (const cx of [0.16, 0.84, 0.25, 0.75, 0.1, 0.9]) cands.push([area.widthMm * cx - (layer.x + layer.w / 2), 0]);
+  }
   for (const [dx, dy] of cands) {
     const x = layer.x + dx;
     const y = layer.y + dy;

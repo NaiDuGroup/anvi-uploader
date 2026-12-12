@@ -99,8 +99,8 @@ export function thermosPaint(look: ThermosLook): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(look.bodyHex),
     // Not a full metal: under the soft studio light a pure one reads dark grey (as the metallic mugs).
-    roughness: look.metallic ? 0.36 : 0.42,
-    metalness: look.metallic ? 0.62 : 0,
+    roughness: look.metallic ? 0.4 : 0.42,
+    metalness: look.metallic ? 0.5 : 0,
     clearcoat: look.metallic ? 0.15 : 0.22,
     clearcoatRoughness: 0.4,
   });
@@ -138,7 +138,7 @@ export function buildThermos(look: ThermosLook): THREE.Group {
   const group = new THREE.Group();
 
   const black = new THREE.MeshPhysicalMaterial({ color: THERMOS_BLACK_HEX, roughness: 0.6 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: "#08080a", roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: "#08080a", roughness: 0.3, specularIntensity: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.08, envMapIntensity: 0.45 });
   const led = new THREE.MeshBasicMaterial({ color: THERMOS_LED_HEX, side: THREE.DoubleSide, toneMapped: false });
   const green = new THREE.MeshBasicMaterial({ color: THERMOS_DOT_HEX, side: THREE.DoubleSide, toneMapped: false });
   const paint = thermosPaint(look);
@@ -192,6 +192,11 @@ export function buildThermos(look: ThermosLook): THREE.Group {
 export function thermosFrameHalfExtents(closeUp = false, print: ThermosPrint | null = null): { halfHeight: number; halfWidth: number } {
   const halfHeightCm: number = closeUp ? (print?.heightCm ?? 2.5) / 2 + 2.2 : THERMOS.heightCm / 2 + 0.7;
   return { halfHeight: halfHeightCm * MUG_UNIT_PER_CM, halfWidth: (THERMOS_RADIUS_CM + 0.5) * MUG_UNIT_PER_CM };
+}
+
+/** How far up the centred thermos must move for the middle of its band to sit at the origin (scene units). */
+export function thermosBandOffset(print: ThermosPrint): number {
+  return (THERMOS.heightCm / 2) * MUG_UNIT_PER_CM - thermosLabelPlacement(print).centerY;
 }
 
 /** Floor and contact shadow of the studio (the thermos stands centred on Y). */

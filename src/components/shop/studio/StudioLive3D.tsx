@@ -17,7 +17,7 @@ import { ProductStudio } from "@/app/mug/_components/ProductStudio";
 import { NOTEBOOK_CAMERA_DIRECTION, NOTEBOOK_CAMERA_FOV } from "@/app/notebook/_components/Notebook3DPreview";
 import { NotebookModel, notebookFrameExtents, useNotebookLook } from "@/app/notebook/_components/NotebookModel";
 import { colorsFromNotebookProduct, type NotebookProductOption } from "@/app/notebook/_components/NotebookProductPicker";
-import { handleReachCm, mugFrameHalfExtents, mugLabelPlacement, mugStage } from "@/lib/mug/mugGeometry";
+import { MUG_UNIT_PER_CM, handleReachCm, mugFrameHalfExtents, mugLabelPlacement, mugStage } from "@/lib/mug/mugGeometry";
 import { MUG_SHAPE_DEFAULTS, parseMugShape } from "@/lib/mug/mugShape";
 import { findLayer, type StudioDoc, type StudioKind } from "@/lib/studio/document";
 import { renderPreviewCanvas } from "@/lib/studio/exportClient";
@@ -26,8 +26,8 @@ import { MAGIC_COLD_HEX, mugOpeningU, mugThetaOfU } from "@/lib/studio/mugViews"
 import { browserPreviewMaxSide } from "@/lib/studio/previewSize";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
-import { thermosFrameHalfExtents, thermosLabelPlacement, thermosStage } from "@/lib/thermos/thermosGeometry";
-import { thermosLook } from "@/lib/thermos/thermosShape";
+import { thermosBandOffset, thermosFrameHalfExtents, thermosLabelPlacement, thermosStage } from "@/lib/thermos/thermosGeometry";
+import { THERMOS_RADIUS_CM, thermosLook } from "@/lib/thermos/thermosShape";
 import type { StudioCatalogItem } from "./StudioApp";
 import { ThermosModel } from "./ThermosModel";
 
@@ -238,8 +238,14 @@ function MugScene({
   );
 }
 
-/** A little flatter than the mugs: the lid display shows, the tall body keeps its height. */
-const THERMOS_CAMERA_DIRECTION: [number, number, number] = [0, Math.sin(THREE.MathUtils.degToRad(17)), Math.cos(THREE.MathUtils.degToRad(17))];
+/** From above enough to read the lid display; a longer lens than the mugs', or the tall body would look tapered. */
+const THERMOS_CAMERA_ELEVATION_DEG = 21;
+const THERMOS_CAMERA_FOV = 16;
+const THERMOS_CAMERA_DIRECTION: [number, number, number] = [
+  0,
+  Math.sin(THREE.MathUtils.degToRad(THERMOS_CAMERA_ELEVATION_DEG)),
+  Math.cos(THREE.MathUtils.degToRad(THERMOS_CAMERA_ELEVATION_DEG)),
+];
 
 function ThermosScene({
   item,
@@ -262,12 +268,18 @@ function ThermosScene({
   const print = { widthCm: spec.widthMm / 10, heightCm: spec.heightMm / 10 };
   const frame = thermosFrameHalfExtents(closeUp, print);
   const stage = thermosStage();
+  // Close up: the front of the band, not the middle of the thermos, sits in the middle of the view (seen from above).
+  const lift: number = closeUp ? thermosBandOffset(print) + THERMOS_RADIUS_CM * MUG_UNIT_PER_CM * Math.tan(THREE.MathUtils.degToRad(THERMOS_CAMERA_ELEVATION_DEG)) : 0;
   return (
     <>
-      <ProductStudio floorY={stage.floorY} shadowScale={stage.shadowScale} shadowFar={stage.shadowFar} />
-      <MugCameraFit direction={THERMOS_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={MUG_CAMERA_FOV} />
+      {/* The studio has little light from the front: a straight wall this tall would stay dull, gold brown. */}
+      <directionalLight position={[-0.8, 1.2, 4]} intensity={look.metallic ? 1.9 : 1.1} />
+      <ProductStudio floorY={stage.floorY + lift} shadowScale={stage.shadowScale} shadowFar={stage.shadowFar} />
+      <MugCameraFit direction={THERMOS_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={THERMOS_CAMERA_FOV} />
       <FocusSpin target={focusTheta} view={view} opening={opening}>
-        <ThermosModel texture={texture} bodyHex={look.bodyHex} metallic={look.metallic} print={print} />
+        <group position={[0, lift, 0]}>
+          <ThermosModel texture={texture} bodyHex={look.bodyHex} metallic={look.metallic} print={print} />
+        </group>
       </FocusSpin>
     </>
   );
@@ -486,7 +498,7 @@ export function StudioLive3D({
       <Canvas
         frameloop="demand"
         dpr={[1, 1.5]}
-        camera={{ position: thermos ? THERMOS_CAMERA_DIRECTION : kind === "mug" ? MUG_CAMERA_DIRECTION : NOTEBOOK_CAMERA_DIRECTION, fov: round ? MUG_CAMERA_FOV : NOTEBOOK_CAMERA_FOV }}
+        camera={{ position: thermos ? THERMOS_CAMERA_DIRECTION : kind === "mug" ? MUG_CAMERA_DIRECTION : NOTEBOOK_CAMERA_DIRECTION, fov: thermos ? THERMOS_CAMERA_FOV : round ? MUG_CAMERA_FOV : NOTEBOOK_CAMERA_FOV }}
         gl={{ antialias: true, alpha: true, powerPreference: "low-power" }}
         style={{ touchAction: interactive ? "none" : "auto", pointerEvents: interactive ? "auto" : "none", position: "absolute", inset: 0 }}
       >
