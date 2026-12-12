@@ -13,6 +13,8 @@ export interface ClientRow {
   companyIdno: string | null;
   email: string | null;
   isDealer: boolean;
+  /** «Доп. контакты»: other contact persons / phones, free text. */
+  extraContacts: string | null;
   userAccount: { id: string; name: string } | null;
   /** Non-deleted orders of the client. */
   ordersCount: number;

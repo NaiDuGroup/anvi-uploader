@@ -40,6 +40,8 @@ interface ClientInfo {
   companyIdno: string | null;
   email: string | null;
   isDealer: boolean;
+  /** «Доп. контакты»: free text, line breaks kept. */
+  extraContacts: string | null;
   createdAt: string;
   userAccount: { id: string; name: string } | null;
   /** «Срочно» override (dealers). */
@@ -253,6 +255,12 @@ export default function ClientCardPageClient({
             {client.email ? ` · ${client.email}` : ""}
             {client.companyIdno ? ` · IDNO ${client.companyIdno}` : ""}
           </p>
+          {client.extraContacts?.trim() ? (
+            <div className="mt-1.5 text-sm">
+              <span className="text-xs font-medium text-gray-500">{t.admin.clientsExtraContacts}</span>
+              <p className="whitespace-pre-line break-words text-gray-700">{client.extraContacts.trim()}</p>
+            </div>
+          ) : null}
         </div>
         <div className="flex gap-2">
           <NavLinkButton

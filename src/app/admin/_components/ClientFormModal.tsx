@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
-import type { ClientKind } from "@/lib/validations";
+import { CLIENT_EXTRA_CONTACTS_MAX, type ClientKind } from "@/lib/validations";
 import { cn } from "@/lib/utils";
 import {
   duplicateClientLabel,
@@ -26,6 +26,8 @@ export interface ClientFormSavedClient {
   companyIdno: string | null;
   email?: string | null;
   isDealer?: boolean;
+  /** «Доп. контакты»; omitted when the caller did not load it (then the form leaves it untouched). */
+  extraContacts?: string | null;
   userAccount?: { id: string; name: string } | null;
 }
 
@@ -72,6 +74,8 @@ export function ClientFormModal({
   const [personName, setPersonName] = useState(initial?.personName ?? "");
   const [companyName, setCompanyName] = useState(initial?.companyName ?? "");
   const [companyIdno, setCompanyIdno] = useState(initial?.companyIdno ?? "");
+  const [extraContacts, setExtraContacts] = useState(initial?.extraContacts ?? "");
+  const extraContactsId = useId();
   const [saving, setSaving] = useState(false);
   // Esc closes the form (not while saving, not when a dialog on top took the key).
   useEscapeToClose(onClose, { disabled: saving });
@@ -91,6 +95,11 @@ export function ClientFormModal({
       personName: personName.trim() || undefined,
       companyName: companyName.trim() || undefined,
       companyIdno: companyIdno.trim() || undefined,
+      // PATCH keeps the stored value when the field is absent: send it (empty = clear)
+      // only when the form was opened with the value loaded, or on create.
+      ...(!initial || initial.extraContacts !== undefined
+        ? { extraContacts: extraContacts.trim() }
+        : {}),
     };
     try {
       const url = initial
@@ -247,6 +256,21 @@ export function ClientFormModal({
               </div>
             </>
           )}
+
+          <div>
+            <label htmlFor={extraContactsId} className="mb-1.5 block text-sm font-medium">
+              {t.admin.clientsExtraContacts}
+            </label>
+            <textarea
+              id={extraContactsId}
+              value={extraContacts}
+              onChange={(e) => setExtraContacts(e.target.value)}
+              placeholder={t.admin.clientsExtraContactsPlaceholder}
+              maxLength={CLIENT_EXTRA_CONTACTS_MAX}
+              rows={3}
+              className="w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+          </div>
 
           {error ? <p className="text-sm text-red-600">{error}</p> : null}
 

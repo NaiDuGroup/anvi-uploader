@@ -241,6 +241,8 @@ export const ru: TranslationDictionary = {
     clientsPersonName: "Имя / ответственное лицо",
     clientsCompanyName: "Название компании",
     clientsCompanyIdno: "IDNO компании",
+    clientsExtraContacts: "Доп. контакты",
+    clientsExtraContactsPlaceholder: "Другие контактные лица и телефоны",
     clientsEdit: "Изменить",
     clientsDelete: "Удалить",
     clientsDeleteHasInvoices: "У клиента есть счета ({n}). Откройте карточку и перенесите их на нужного клиента или удалите, потом удалите клиента.",

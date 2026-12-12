@@ -97,6 +97,10 @@ export async function PATCH(
         body.companyName !== undefined ? body.companyName : existing.companyName ?? undefined,
       companyIdno:
         body.companyIdno !== undefined ? body.companyIdno : existing.companyIdno ?? undefined,
+      extraContacts:
+        body.extraContacts !== undefined
+          ? body.extraContacts ?? undefined
+          : existing.extraContacts ?? undefined,
     };
     const validated = createClientBodySchema.parse(merged);
 
@@ -135,6 +139,7 @@ export async function PATCH(
         personName: validated.personName?.trim() || null,
         companyName: validated.companyName?.trim() || null,
         companyIdno: validated.companyIdno?.trim() || null,
+        extraContacts: validated.extraContacts?.trim() || null,
         ...(isDealerUpdate !== undefined ? { isDealer: isDealerUpdate } : {}),
         ...(emailUpdate !== undefined
           ? { email: typeof emailUpdate === "string" ? emailUpdate.trim() || null : null }

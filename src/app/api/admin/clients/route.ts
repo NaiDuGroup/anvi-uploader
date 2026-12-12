@@ -16,7 +16,7 @@ import {
   mergeClientOrderAggregates,
 } from "@/lib/clientDebt";
 import { escapeLikePattern, parseClientsListParams } from "@/lib/clientsListParams";
-import { clientsOrderedPageSql, orderRowsByIds } from "@/lib/clientsListSql";
+import { clientIdsByExtraContactsDigitsSql, clientsOrderedPageSql, orderRowsByIds } from "@/lib/clientsListSql";
 import { round2 } from "@/lib/money";
 import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
 import { parseListPage } from "@/lib/listPagination";
@@ -49,6 +49,13 @@ export async function GET(request: NextRequest) {
     if (search.length > 0) {
       // «%» / «_» are literal characters for the user, not LIKE wildcards.
       const like = escapeLikePattern(search);
+      const digitVariants = phoneSearchDigitVariants(search);
+      // «Доп. контакты» phones: separators ignored in SQL (Prisma has no regexp_replace).
+      const extraContactIds = digitVariants.length
+        ? (
+            await prisma.$queryRaw<{ id: string }[]>(clientIdsByExtraContactsDigitsSql(digitVariants))
+          ).map((r) => r.id)
+        : [];
       base.push({
         OR: [
           { personName: { contains: like, mode: "insensitive" } },
@@ -56,8 +63,10 @@ export async function GET(request: NextRequest) {
           { phone: { contains: like, mode: "insensitive" } },
           { companyIdno: { contains: like, mode: "insensitive" } },
           { email: { contains: like, mode: "insensitive" } },
+          { extraContacts: { contains: like, mode: "insensitive" } },
           // Phones are stored as typed («+37369…» / «069…»): match the digits with or without the 373 / 0 prefix.
-          ...phoneSearchDigitVariants(search).map((d) => ({ phoneNormalized: { contains: d } })),
+          ...digitVariants.map((d) => ({ phoneNormalized: { contains: d } })),
+          ...(extraContactIds.length ? [{ id: { in: extraContactIds } }] : []),
         ],
       });
     }
@@ -85,6 +94,7 @@ export async function GET(request: NextRequest) {
       companyIdno: true,
       email: true,
       isDealer: true,
+      extraContacts: true,
       createdAt: true,
       updatedAt: true,
       userAccount: { select: { id: true, name: true } },
@@ -246,6 +256,7 @@ export async function POST(request: NextRequest) {
     const client = await prisma.studioCustomer.create({
       data: {
         kind: validated.kind,
+        extraContacts: validated.extraContacts?.trim() || null,
         phone: validated.phone?.trim() || null,
         phoneNormalized: phoneNorm,
         personName: validated.personName?.trim() || null,

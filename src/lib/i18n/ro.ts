@@ -217,6 +217,8 @@ export const ro: TranslationDictionary = {
     clientsPersonName: "Nume",
     clientsCompanyName: "Denumire companie",
     clientsCompanyIdno: "IDNO",
+    clientsExtraContacts: "Contacte suplimentare",
+    clientsExtraContactsPlaceholder: "Alte persoane de contact și telefoane",
     clientsEdit: "Editează",
     clientsDelete: "Șterge",
     clientsDeleteHasInvoices: "Clientul are facturi ({n}). Deschideți fișa și mutați-le la clientul corect sau ștergeți-le, apoi ștergeți clientul.",

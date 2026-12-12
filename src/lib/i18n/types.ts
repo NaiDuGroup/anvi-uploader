@@ -245,6 +245,9 @@ export interface TranslationDictionary {
     clientsPersonName: string;
     clientsCompanyName: string;
     clientsCompanyIdno: string;
+    /** «Доп. контакты» on the client card (admin only). */
+    clientsExtraContacts: string;
+    clientsExtraContactsPlaceholder: string;
     clientsEdit: string;
     clientsDelete: string;
     clientsDeleteHasInvoices: string;

@@ -97,3 +97,29 @@ export function orderRowsByIds<T extends { id: string }>(ids: readonly string[],
     return row ? [row] : [];
   });
 }
+
+/**
+ * Phone separators dropped from «Доп. контакты» before a digit search (POSIX
+ * class for REGEXP_REPLACE): spaces, `+`, `(`, `)`, `.`, `-`. Commas, letters
+ * and line breaks stay, so two phones in one text do not run together.
+ * Mirrors {@link extraContactsSearchText}.
+ */
+export const EXTRA_CONTACTS_PHONE_SEPARATORS_RE = "[[:space:]+().-]";
+
+/** JS twin of the SQL normalization in {@link clientIdsByExtraContactsDigitsSql}. */
+export function extraContactsSearchText(text: string): string {
+  return text.replace(/[\s+().-]/g, "");
+}
+
+/**
+ * Client ids whose «Доп. контакты» contain one of the digit forms of a
+ * phone-like query (`phoneSearchDigitVariants`), separators ignored:
+ * «022755786» and «22755786» both find «Arsenii L., 022 755 786».
+ */
+export function clientIdsByExtraContactsDigitsSql(variants: string[]): Prisma.Sql {
+  const matches = variants.map(
+    (d) =>
+      Prisma.sql`STRPOS(REGEXP_REPLACE(c.extra_contacts, ${EXTRA_CONTACTS_PHONE_SEPARATORS_RE}, '', 'g'), ${d}) > 0`,
+  );
+  return Prisma.sql`SELECT c.id FROM clients c WHERE c.extra_contacts IS NOT NULL AND (${Prisma.join(matches, " OR ")})`;
+}

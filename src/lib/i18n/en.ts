@@ -212,6 +212,8 @@ export const en: TranslationDictionary = {
     clientsPersonName: "Name",
     clientsCompanyName: "Company name",
     clientsCompanyIdno: "Company ID (IDNO)",
+    clientsExtraContacts: "Extra contacts",
+    clientsExtraContactsPlaceholder: "Other contact persons and phones",
     clientsEdit: "Edit",
     clientsDelete: "Delete",
     clientsDeleteHasInvoices: "This client has invoices ({n}). Open the client card and move them to the right client or delete them, then delete the client.",

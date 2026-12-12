@@ -894,6 +894,8 @@ model StudioCustomer {
   urgencyFeeMdl   Decimal?        @map("urgency_fee_mdl") @db.Decimal(12, 2)
   /// «Срочность недоступна»: the dealer does not see the urgency checkbox.
   urgencyDisabled Boolean         @default(false) @map("urgency_disabled")
+  /// «Доп. контакты»: free text, other contact persons / phones (admin only).
+  extraContacts   String?         @map("extra_contacts")
   createdAt       DateTime        @default(now()) @map("created_at")
   updatedAt       DateTime        @updatedAt @map("updated_at")
   orders          Order[]

@@ -1369,6 +1369,9 @@ export const FINISHED_ORDER_STATUSES = ["RETURNED_TO_STUDIO", "DELIVERED"] as co
 export const CLIENT_KINDS = ["INDIVIDUAL", "LEGAL"] as const;
 export type ClientKind = (typeof CLIENT_KINDS)[number];
 
+/** Max length of «Доп. контакты» on the client card. */
+export const CLIENT_EXTRA_CONTACTS_MAX = 1000;
+
 export const createClientBodySchema = z
   .object({
     kind: z.enum(CLIENT_KINDS),
@@ -1376,6 +1379,8 @@ export const createClientBodySchema = z
     personName: z.string().max(200).optional(),
     companyName: z.string().max(200).optional(),
     companyIdno: z.string().max(80).optional(),
+    /** «Доп. контакты»: other contact persons / phones, free text (admin only). */
+    extraContacts: z.string().trim().max(CLIENT_EXTRA_CONTACTS_MAX).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.kind === "INDIVIDUAL") {

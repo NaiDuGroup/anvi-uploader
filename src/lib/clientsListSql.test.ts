@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { clientsOrderedPageSql, orderRowsByIds } from "./clientsListSql";
+import {
+  EXTRA_CONTACTS_PHONE_SEPARATORS_RE,
+  clientIdsByExtraContactsDigitsSql,
+  clientsOrderedPageSql,
+  orderRowsByIds,
+} from "./clientsListSql";
 
 describe("clientsOrderedPageSql", () => {
   it("orders the given ids with NULLS LAST and an id tie-break, page via LIMIT/OFFSET", () => {
@@ -37,5 +42,15 @@ describe("orderRowsByIds", () => {
   it("keeps the id order and drops unknown ids", () => {
     const rows = [{ id: "b" }, { id: "a" }, { id: "c" }];
     expect(orderRowsByIds(["c", "x", "a", "b"], rows).map((r) => r.id)).toEqual(["c", "a", "b"]);
+  });
+});
+
+describe("clientIdsByExtraContactsDigitsSql", () => {
+  it("matches each digit variant against the text with phone separators removed", () => {
+    const q = clientIdsByExtraContactsDigitsSql(["022755786", "22755786"]);
+    const sql = q.sql.replace(/\s+/g, " ");
+    expect(sql).toContain("FROM clients c WHERE c.extra_contacts IS NOT NULL");
+    expect(sql).toContain("STRPOS(REGEXP_REPLACE(c.extra_contacts, ?, '', 'g'), ?) > 0 OR STRPOS(");
+    expect(q.values).toEqual([EXTRA_CONTACTS_PHONE_SEPARATORS_RE, "022755786", EXTRA_CONTACTS_PHONE_SEPARATORS_RE, "22755786"]);
   });
 });
