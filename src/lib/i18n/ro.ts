@@ -3365,6 +3365,7 @@ export const ro: TranslationDictionary = {
     noPriceFilter: "Fără preț",
     guardHint: "Mai întâi stabiliți prețul comenzii",
     willSkipNoPrice: (n) => `Fără preț: ${n} — vor fi sărite`,
+    unpaidSplit: (n, noPrice) => `${n}, dintre care fără preț: ${noPrice}`,
     skippedNoPrice: (n) => `Fără preț, sărite: ${n} (mai întâi stabiliți prețul)`,
     waitingPrice: (n) => `Așteaptă preț: ${n}`,
     lineInOrderTotal: "în suma comenzii",

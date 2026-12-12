@@ -21,7 +21,7 @@ import {
 import { getUnreadClientMessageCountMap } from "@/lib/clientMessagesUnread";
 import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
 import { CABINET_VISIBLE_ORDER_WHERE } from "@/lib/cabinetOrderScope";
-import { toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
+import { lineFileCopies, toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { cabinetUnpricedLineTotals } from "@/lib/cabinetLinePrices";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { toLayoutIssueView } from "@/lib/layoutIssue";
@@ -276,6 +276,7 @@ export async function GET(request: NextRequest) {
           ...toCabinetOrderLineView(line, {
             orderPriced: o.price != null,
             lineTotalMdl: lineTotals.get(o.id)?.get(line.id),
+            fileCopies: lineFileCopies(o.files, line.id),
           }),
           layoutIssue: o.cancelledAt ? null : toLayoutIssueView(line),
         })),

@@ -402,6 +402,7 @@ import {
   parseCustomItemLineData,
 } from "@/lib/customItem";
 import { editPriceFill } from "./editPriceFill";
+import { paperRowHint } from "./paperRowHint";
 import {
   AdminBusinessCardRowFields,
   type BusinessCardArtworkVerdict,
@@ -4536,6 +4537,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     (slotId: string): boolean => {
       const a = assignBySlot[slotId];
       if (!a || a.giftSet || parsedLinePriceMdl(a.linePriceStr) !== null) return false;
+      // A dealer row without a type is not filled in yet.
+      if (untypedSlotIds.has(slotId)) return false;
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) return true;
       if (a.productType === "paper_print") return true;
       if (isSheetProductType(a.productType)) {
@@ -4567,9 +4570,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       mugById,
       nbById,
       penById,
+      untypedSlotIds,
     ],
   );
   const anySlotHasNoPrice: boolean = slots.some((s) => slotHasNoPrice(s.id));
+  /** The line sum leaves unpriced lines out: say so (staff: dealer clients and edits only). */
+  const partialLineSum: boolean = anySlotHasNoPrice && (dealerTier || Boolean(editOrderId));
 
   useEffect(() => {
     // Edit-режим: цена была сохранена админом ранее — не перетираем её
@@ -7083,7 +7089,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     onChange={setCustomer}
                     t={t}
                     urgencyFeeMdl={staffUrgencyFeeMdl}
-                    partialPrice={anySlotHasNoPrice && (dealerTier || Boolean(editOrderId))}
+                    partialPrice={partialLineSum}
                   />
                 )}
               </div>
@@ -7546,35 +7552,51 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           : null
                                       }
                                     />
-                                    {dealerMode && a.productType === "paper_print" && !a.giftSet && !untypedSlotIds.has(s.id) && (
+                                    {(() => {
+                                      const hints =
+                                        a.productType === "paper_print"
+                                          ? suggestLineTypes(typeHintInputForSlot(s, customer.notes))
+                                          : [];
+                                      const hint = paperRowHint({
+                                        productType: a.productType,
+                                        dealerMode,
+                                        untyped: untypedSlotIds.has(s.id),
+                                        inGiftSet: Boolean(a.giftSet),
+                                        priced: parsedLinePriceMdl(a.linePriceStr) !== null,
+                                        hasSuggestion: hints.length > 0,
+                                        suggestionDismissed: dismissedTypeHints.has(s.id),
+                                      });
+                                      if (hint === "type") {
+                                        return (
+                                          <LineTypeHint
+                                            hints={hints}
+                                            t={t}
+                                            onSwitch={(target) => applyTypeHint(s.id, target)}
+                                            onDismiss={() => setDismissedTypeHints((prev) => new Set(prev).add(s.id))}
+                                          />
+                                        );
+                                      }
+                                      if (hint !== "notPaper") return null;
                                       // Dealers leave «Печать на бумаге» on thermoses, pillows, puzzles…: one click to «Другое изделие».
-                                      <div data-testid="not-paper-hint" className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-900">
-                                        <p>{t.pricePending.notPaperHint}</p>
-                                        <button
-                                          type="button"
-                                          data-testid="not-paper-switch"
-                                          className="mt-1 font-semibold text-amber-800 underline underline-offset-2 hover:text-amber-950"
-                                          onClick={() =>
-                                            updateSlot(s.id, {
-                                              productType: CUSTOM_ITEM_PRODUCT_TYPE,
-                                              customItem: { name: customItemNameFromFile(slotArtworkName(s)), comment: "" },
-                                            })
-                                          }
-                                        >
-                                          {t.pricePending.notPaperAction}
-                                        </button>
-                                      </div>
-                                    )}
-                                    {a.productType === "paper_print" && !untypedSlotIds.has(s.id) && !dismissedTypeHints.has(s.id) && (
-                                      <LineTypeHint
-                                        hints={suggestLineTypes(typeHintInputForSlot(s, customer.notes))}
-                                        t={t}
-                                        onSwitch={(target) => applyTypeHint(s.id, target)}
-                                        onDismiss={() =>
-                                          setDismissedTypeHints((prev) => new Set(prev).add(s.id))
-                                        }
-                                      />
-                                    )}
+                                      return (
+                                        <div data-testid="not-paper-hint" className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-900">
+                                          <p>{t.pricePending.notPaperHint}</p>
+                                          <button
+                                            type="button"
+                                            data-testid="not-paper-switch"
+                                            className="mt-1 font-semibold text-amber-800 underline underline-offset-2 hover:text-amber-950"
+                                            onClick={() =>
+                                              updateSlot(s.id, {
+                                                productType: CUSTOM_ITEM_PRODUCT_TYPE,
+                                                customItem: { name: customItemNameFromFile(slotArtworkName(s)), comment: "" },
+                                              })
+                                            }
+                                          >
+                                            {t.pricePending.notPaperAction}
+                                          </button>
+                                        </div>
+                                      );
+                                    })()}
                                     {menuState.kind === "stock" && menuState.entry.methods.length > 1 && (
                                       <div
                                         className="mt-1.5 inline-flex rounded-lg bg-gray-100 p-0.5"
@@ -8692,6 +8714,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 />
                               )}
                               {a.productType === "paper_print" &&
+                                !untypedSlotIds.has(s.id) &&
                                 a.paperPrint && (
                                   <AdminPaperRowFields
                                     value={a.paperPrint}
@@ -8913,14 +8936,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 ? `${formatAmountMdl(
                                     orderLinesSubtotalMdl,
                                     t.admin.currency,
-                                  )}${dealerMode && anySlotHasNoPrice ? " +" : ""}`
+                                  )}${partialLineSum ? " +" : ""}`
                                 : "—"}
                             </p>
-                            {dealerMode && anySlotHasNoPrice && (
-                              <p className="mt-1 max-w-[14rem] text-[11px] font-normal leading-tight text-gray-500">
-                                {orderLinesSubtotalMdl > 0
-                                  ? t.cabinet.newOrder.wizardTotalPartial
-                                  : t.cabinet.newOrder.studioPricesLine}
+                            {partialLineSum && (
+                              <p data-testid="wizard-partial-sum" className="mt-1 max-w-[14rem] text-[11px] font-normal leading-tight text-gray-500">
+                                {!dealerMode
+                                  ? t.pricePending.partialTotal
+                                  : orderLinesSubtotalMdl > 0
+                                    ? t.cabinet.newOrder.wizardTotalPartial
+                                    : t.cabinet.newOrder.studioPricesLine}
                               </p>
                             )}
                           </div>

@@ -69,7 +69,7 @@ export type CabinetOrderLineView = {
   customItem?: CustomItemLineData | null;
   /** A line of an order without a price that the studio has not priced yet: «Цену назначит студия». */
   pricePending?: boolean;
-  /** «Другое изделие» with the studio's price: the line total (price per piece × pieces). */
+  /** «Другое изделие» / paper print with the studio's price: the line total (price per piece × pieces). Sell price only. */
   linePriceMdl?: number | null;
   /** «Другое изделие» without its own price on a priced order: «в сумме заказа». */
   inOrderTotal?: boolean;
@@ -106,12 +106,16 @@ export function toCabinetOrderLineView(
     orderPriced?: boolean;
     /** Dealer price of this stored line (`dealerStoredLineTotalsMdl`); null = unpriced; undefined = not computed. */
     lineTotalMdl?: number | null;
+    /** Copies on the line's files (the pieces a paper print line is billed for). */
+    fileCopies?: number;
   } = {},
 ): CabinetOrderLineView {
   const custom = line.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(line.customItemData) : null;
   const unit = typeof line.manualUnitPriceMdl === "number" && line.manualUnitPriceMdl > 0 ? line.manualUnitPriceMdl : null;
   const pricePending = opts.orderPriced === false && opts.lineTotalMdl === null;
   const k = line.productType;
+  const pieces = custom ? custom.quantity : k === "paper_print" ? (opts.fileCopies ?? 0) : 0;
+  const linePriceMdl = unit != null && pieces > 0 ? Math.round(unit * pieces * 100) / 100 : null;
   return {
     id: line.id,
     productType: k,
@@ -134,10 +138,17 @@ export function toCabinetOrderLineView(
     ...(k === CUSTOM_ITEM_PRODUCT_TYPE
       ? {
           customItem: custom,
-          linePriceMdl: unit != null && custom ? Math.round(unit * custom.quantity * 100) / 100 : null,
+          linePriceMdl,
           inOrderTotal: unit == null && opts.orderPriced === true,
         }
-      : {}),
+      : linePriceMdl != null
+        ? { linePriceMdl }
+        : {}),
     ...(pricePending ? { pricePending: true } : {}),
   };
+}
+
+/** Copies of one line's files, out of the order's files. */
+export function lineFileCopies(files: readonly { orderLineId: string | null; copies: number }[], lineId: string): number {
+  return files.reduce((sum, f) => (f.orderLineId === lineId ? sum + f.copies : sum), 0);
 }

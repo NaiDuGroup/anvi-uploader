@@ -3342,6 +3342,7 @@ export const en: TranslationDictionary = {
     noPriceFilter: "No price",
     guardHint: "Set the order price first",
     willSkipNoPrice: (n) => `Without a price: ${n} — will be skipped`,
+    unpaidSplit: (n, noPrice) => `${n}, without a price: ${noPrice}`,
     skippedNoPrice: (n) => `Skipped without a price: ${n} (set the price first)`,
     waitingPrice: (n) => `Waiting for a price: ${n}`,
     lineInOrderTotal: "in the order total",

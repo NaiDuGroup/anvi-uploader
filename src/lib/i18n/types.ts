@@ -3658,6 +3658,7 @@ export interface TranslationDictionary {
     noPriceFilter: string;
     guardHint: string;
     willSkipNoPrice: (n: number) => string;
+    unpaidSplit: (n: number, noPrice: number) => string;
     skippedNoPrice: (n: number) => string;
     waitingPrice: (n: number) => string;
     lineInOrderTotal: string;

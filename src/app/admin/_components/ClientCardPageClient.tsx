@@ -308,7 +308,11 @@ export default function ClientCardPageClient({
         />
         <SummaryCard
           label={t.admin.clientCardSummaryUnpaidOrders}
-          value={String(summary?.unpaidCount ?? 0)}
+          value={
+            (summary?.noPriceCount ?? 0) > 0
+              ? t.pricePending.unpaidSplit(summary?.unpaidCount ?? 0, summary?.noPriceCount ?? 0)
+              : String(summary?.unpaidCount ?? 0)
+          }
           tone={hasDebt ? "red" : "neutral"}
         />
         <SummaryCard

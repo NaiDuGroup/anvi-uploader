@@ -5,7 +5,7 @@ import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
 import { getCustomerSessionUser } from "@/lib/auth";
 import { serializeOrderWithPrice } from "@/lib/orderPriceDecimal";
 import { getUnreadClientMessageCountMap } from "@/lib/clientMessagesUnread";
-import { toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
+import { lineFileCopies, toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { cabinetUnpricedLineTotals } from "@/lib/cabinetLinePrices";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { toCabinetStatusTimeline } from "@/lib/cabinetOrderTimeline";
@@ -174,6 +174,7 @@ export async function GET(
           sheetImposition: true,
           orderPriced: order.price != null,
           lineTotalMdl: lineTotals.get(order.id)?.get(line.id),
+          fileCopies: lineFileCopies(order.files, line.id),
         }),
         // Null unless the line waits for the owner's new file.
         layoutIssue: order.cancelledAt ? null : toLayoutIssueView(line),

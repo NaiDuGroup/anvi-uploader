@@ -3559,6 +3559,7 @@ export const ru: TranslationDictionary = {
     noPriceFilter: "Без цены",
     guardHint: "Сначала назначьте цену заказа",
     willSkipNoPrice: (n) => `Без цены: ${n} — будут пропущены`,
+    unpaidSplit: (n, noPrice) => `${n}, из них без цены: ${noPrice}`,
     skippedNoPrice: (n) => `Без цены пропущено: ${n} (сначала назначьте цену)`,
     waitingPrice: (n) => `Ждут цены: ${n}`,
     lineInOrderTotal: "в сумме заказа",

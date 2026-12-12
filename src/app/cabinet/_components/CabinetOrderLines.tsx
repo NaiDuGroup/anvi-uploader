@@ -152,7 +152,18 @@ export function CabinetLineDigest(props: CabinetProductLine & { t: TranslationDi
   const { line, t } = props;
   const body = <CabinetLineDigestBody {...props} />;
   // «Другое изделие» says its price state itself.
-  if (!line.pricePending || line.productType === "custom_item") return body;
+  if (line.productType === "custom_item") return body;
+  if (line.linePriceMdl != null) {
+    return (
+      <>
+        {body}
+        <p data-testid="cabinet-line-price" className="mt-0.5 text-[11px] font-medium tabular-nums text-gray-900">
+          {formatAmountMdl(line.linePriceMdl, t.admin.currency)}
+        </p>
+      </>
+    );
+  }
+  if (!line.pricePending) return body;
   return (
     <>
       {body}
