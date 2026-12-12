@@ -349,6 +349,14 @@ export const ro: TranslationDictionary = {
     searchPlaceholder: "Căutare după număr de telefon sau comandă...",
     clearSearch: "Șterge căutarea",
     noOrders: "Nu s-au găsit comenzi",
+    searchPinnedNote: (n) => `Comanda #${n} a fost găsită după număr — filtrele nu i se aplică`,
+    searchHiddenByFilters: (n) => {
+      if (n === 1) return "Încă 1 comandă pentru această căutare este ascunsă de filtre";
+      const m100 = n % 100;
+      const count = m100 >= 1 && m100 <= 19 ? `${n}` : `${n} de`;
+      return `Încă ${count} comenzi pentru această căutare sunt ascunse de filtre`;
+    },
+    searchHiddenShow: "arată",
     loadingOrders: "Se încarcă comenzile...",
     order: "Comandă",
     take: "Preia",

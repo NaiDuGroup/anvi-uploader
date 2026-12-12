@@ -6,6 +6,8 @@
  * whose phones share a unique digit run; every page is opened with that run in
  * the search box (`?q=`), so the list and the ЦЕХ panel only ever show the
  * fixtures and the expected counts do not depend on the rest of the data.
+ * The last test covers the order-number pin (board / invoice links with saved
+ * filters) and the «скрыты фильтрами — показать» hint.
  * Removes the fixtures afterwards. Needs the e2e users (`prisma/seed-test-users.ts`).
  *
  *   #  creator      client   line              paid  workshop (ЦЕХ)
@@ -77,6 +79,7 @@ test.describe("admin orders filters", () => {
 
   const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
   const orderIds: string[] = [];
+  const orderNumbers: number[] = [];
   let createdDealerId = "";
   let superadminId = "";
   /** Unique digit run in every fixture phone, typed into the search. */
@@ -155,6 +158,7 @@ test.describe("admin orders filters", () => {
         },
       });
       orderIds.push(order.id);
+      orderNumbers.push(order.orderNumber);
       await prisma.orderLine.create({
         data: { orderId: order.id, sortOrder: 0, productType: r.productType, uvLineData: r.uvLineData },
       });
@@ -294,5 +298,47 @@ test.describe("admin orders filters", () => {
     await expect(page).not.toHaveURL(/noPrice=/);
     await expect(page.getByTestId("admin-filter-no-price")).not.toBeChecked();
     await expectCounts(page, 5, 2);
+  });
+
+  test("board / invoice link with saved filters shows the order; «скрыты фильтрами — показать»", async ({ page }) => {
+    await loginAs(page, ADMIN);
+    // Saved filters: created by superadmin + paid → #3 only; the hint counts the other 4.
+    await page.goto(`/admin/orders?q=${run}&createdBy=${superadminId}&paid=paid`);
+    await expectCounts(page, 1, 0);
+    await expect(page.getByTestId("orders-search-hidden-hint")).toContainText(
+      "Ещё 4 заказа по этому поиску скрыты фильтрами",
+      { timeout: 30_000 },
+    );
+
+    // The workshop board's «Открыть в списке заказов» (?q=<number>) for #5 (admin, unpaid, in ЦЕХ):
+    // the saved filters stay, the order is still shown — first, with the quiet note — and in the ЦЕХ panel.
+    await page.goto(`/admin/orders?q=${orderNumbers[4]}`);
+    await expect(chip(page, SUPERADMIN_NAME)).toBeVisible({ timeout: 60_000 });
+    await expectCounts(page, 1, 1);
+    await expect(page.getByTestId("orders-search-pinned-note")).toContainText(
+      `Заказ #${orderNumbers[4]} найден по номеру — фильтры к нему не применяются`,
+    );
+    await expect(page.getByText(`E2E фильтры ${run}-5`).locator("visible=true").first()).toBeVisible();
+
+    // An invoice line link (?search=<number>) for #2 (admin, notebook, paid).
+    await page.goto(`/admin/orders?search=${orderNumbers[1]}`);
+    await expectCounts(page, 1, 0);
+    await expect(page.getByText(`E2E фильтры ${run}-2`).locator("visible=true").first()).toBeVisible();
+    await expect(page.getByTestId("orders-search-pinned-note")).toContainText(`#${orderNumbers[1]}`);
+
+    // Back to the phone search: «показать» clears the filters (chips + URL), keeps the search.
+    await page.goto(`/admin/orders?q=${run}`);
+    await expectCounts(page, 1, 0);
+    await page.getByTestId("orders-search-hidden-show").click();
+    await expect(page.getByTestId("admin-filter-chips")).toHaveCount(0);
+    await expect(page).not.toHaveURL(/createdBy=|paid=/);
+    await expect(page).toHaveURL(new RegExp(`q=${run}`));
+    await expectCounts(page, 5, 2);
+    await expect(page.getByTestId("orders-search-hidden-hint")).toHaveCount(0);
+
+    // A reload keeps the cleared filters.
+    await page.reload();
+    await expectCounts(page, 5, 2);
+    await expect(page.getByTestId("admin-filter-chips")).toHaveCount(0);
   });
 });

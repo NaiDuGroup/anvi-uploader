@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { fetchOrderSearchHiddenCount } from "@/lib/fetchOrderSearchHiddenCount";
 import { fetchOrdersData } from "@/lib/fetchOrders";
 import { EMPTY_ORDER_EXTRA_FILTERS } from "@/lib/orderExtraFilterParams";
 import { ORDER_COUNT_CAP } from "@/lib/orderListPagePlan";
@@ -92,6 +93,12 @@ describe.skipIf(!isLocalDb)("integration: orders list «Без цены» with t
   it("combines with «Ещё фильтры»", async () => {
     expect((await list({ extra: { ...EMPTY_ORDER_EXTRA_FILTERS, paid: "unpaid" } })).totalCount).toBe(2);
     expect((await list({ extra: { ...EMPTY_ORDER_EXTRA_FILTERS, urgent: true } })).totalCount).toBe(1);
+  });
+
+  it("the search hint counts the orders «Без цены» hides", async () => {
+    const search = `+3738${stamp}`;
+    expect((await list({ search, dateFrom: "", dateTo: "" })).totalCount).toBe(3);
+    expect(await fetchOrderSearchHiddenCount(user, { search, noPriceOnly: true })).toBe(6);
   });
 
   it("more than 1000 delivered: the newest-first read is filtered too, the count is capped", async () => {
