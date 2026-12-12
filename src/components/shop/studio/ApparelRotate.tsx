@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { studioApparelT } from "@/lib/studio/i18n.apparel";
 import type { ApparelPhotoViews } from "./useApparelPhotos";
+import { RotateIcon } from "../ShopIcons";
 import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
 
 // three.js only when the customer opens the 3D view.
@@ -34,7 +35,7 @@ export function ApparelRotateButton({ front, back, views, label, lang }: { front
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border-[1.5px] border-(--line2) bg-white px-3 text-sm font-bold" data-apparel-rotate>
-        <span aria-hidden="true">⟳</span>
+        <RotateIcon size={16} />
         {label}
       </button>
       {open

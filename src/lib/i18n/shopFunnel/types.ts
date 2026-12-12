@@ -13,6 +13,9 @@ export type ShopFunnelDictionary = {
   stepsHeading: string;
   stepsNote: string;
   steps: Record<FunnelStep, string>;
+  /** The orders row between «checkout» and «payment»: orders from the orders table, not sessions. */
+  ordersStep: string;
+  ordersStepNote: string;
   colStep: string;
   colSessions: string;
   colFromPrev: string;

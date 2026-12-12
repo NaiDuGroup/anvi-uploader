@@ -9,12 +9,12 @@ import { dispatchCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopT } from "@/lib/storefront/i18n";
 import {
-  countPdfPages,
   formatFileSize,
   isBigPrintFile,
   printDocThumbUrl,
   printFileKind,
   PRINT_ACCEPT,
+  readPdfInfo,
   type PrintFileKind,
 } from "@/lib/storefront/printFiles";
 import {
@@ -38,6 +38,17 @@ import {
   type ShopPrintQuote,
 } from "@/lib/storefront/printPrices";
 import { SHOP_PHOTO_PRINT_IMAGE } from "@/lib/storefront/links";
+import {
+  betterPhotoSize,
+  CROP_NOTE_PCT,
+  CROP_WARN_PCT,
+  DOC_IMAGE_LOW_DPI,
+  docFit,
+  docImageDpi,
+  pageMmText,
+  photoCrop,
+  type PhotoCrop,
+} from "@/lib/storefront/printFit";
 import { clampPrintPagesInput, printProblem } from "@/lib/storefront/printForm";
 import { PRINT_ORIGIN } from "@/lib/storefront/shopHost";
 import type { ShopFileRef } from "@/lib/storefront/types";
@@ -72,6 +83,11 @@ interface Entry {
   pages: number | null;
   pagesState: "counting" | "auto" | "manual";
   px: { width: number; height: number } | null;
+  /** The browser could not open the picture (HEIC outside Safari, TIFF): nothing is checked, and the page says so. */
+  pxFailed?: boolean;
+  /** PDF page size, mm. */
+  pageMm?: { width: number; height: number };
+  pagesMixed?: boolean;
   thumb?: string;
   doc: DocOptions;
   photo: PhotoOptions;
@@ -141,6 +157,8 @@ function initialLists(editLine: CartLine | null): { mode: ShopPrintMode; lists: 
       // Pages read from the PDF (or an image) stay read-only; only typed counts are editable again.
       pagesState: kind === "image" || ref?.pagesCounted ? "auto" : "manual",
       px,
+      ...(ref?.pageMm ? { pageMm: ref.pageMm } : {}),
+      ...(ref?.pagesMixed ? { pagesMixed: true } : {}),
       ...(ref?.thumb ? { thumb: ref.thumb } : {}),
       doc: q.mode === "doc" ? { ...DOC_DEFAULTS, ...(item as ShopDocItem) } : DOC_DEFAULTS,
       photo: q.mode === "photo" ? { ...(item as ShopPhotoItem) } : PHOTO_DEFAULTS,
@@ -270,13 +288,21 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       if (e.pagesState === "counting") {
         void file
           .arrayBuffer()
-          .then(countPdfPages)
+          .then(readPdfInfo)
           .catch(() => null)
-          .then((pages) => patch(m, e.id, pages ? { pages, pagesState: "auto" } : { pagesState: "manual" }));
+          .then((info) =>
+            patch(
+              m,
+              e.id,
+              info
+                ? { pages: info.pages, pagesState: "auto", ...(info.pageMm ? { pageMm: info.pageMm, pagesMixed: info.mixed } : {}) }
+                : { pagesState: "manual" },
+            ),
+          );
       }
       if (e.kind === "image") {
         void Promise.all([readImageSize(file), makeThumb(file)]).then(([px, thumb]) =>
-          patch(m, e.id, { px, ...(thumb ? { thumb } : {}) }),
+          patch(m, e.id, { px, pxFailed: !px, ...(thumb ? { thumb } : {}) }),
         );
       }
     }
@@ -333,6 +359,8 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       ...(e.px ? { pixelWidth: e.px.width, pixelHeight: e.px.height } : {}),
       ...(mode === "doc" && e.pages ? { pages: e.pages } : {}),
       ...(mode === "doc" && e.pagesState === "auto" ? { pagesCounted: true } : {}),
+      ...(mode === "doc" && e.pageMm ? { pageMm: e.pageMm } : {}),
+      ...(mode === "doc" && e.pagesMixed ? { pagesMixed: true } : {}),
       ...(mode === "photo" && photoLowRes(e.px, e.photo.size) ? { lowRes: true } : {}),
     }));
     const docLabel: string = entries[0]!.kind === "word" ? "DOC" : entries[0]!.kind === "image" ? "IMG" : "PDF";
@@ -706,6 +734,14 @@ function FileRow({
   const dpi: number | null = mode === "photo" ? photoDpi(e.px, e.photo.size) : null;
   const low: boolean = mode === "photo" && photoLowRes(e.px, e.photo.size);
   const sizeLabel: string = size ? photoSizeText(size) : e.photo.size;
+  const crop: PhotoCrop | null = mode === "photo" ? photoCrop(e.px, e.photo.size) : null;
+  const cropShown: boolean = !!crop && crop.pct >= CROP_NOTE_PCT;
+  // The polaroid's square window always cuts: told, never as a warning.
+  const cropWarn: boolean = cropShown && crop!.pct >= CROP_WARN_PCT && !size?.imageCm;
+  const better = mode === "photo" ? shopPhotoSize(betterPhotoSize(e.px, e.photo.size) ?? "") : null;
+  const fit = mode === "doc" ? docFit(e.pageMm, !!e.pagesMixed, e.doc.format) : null;
+  const fitFormat = fit?.kind === "other" ? fit.suggest : null;
+  const docDpi: number | null = mode === "doc" && e.kind === "image" ? docImageDpi(e.px, e.doc.format) : null;
   const badge: string = e.kind === "word" ? "DOC" : e.kind === "image" ? "IMG" : "PDF";
 
   return (
@@ -790,10 +826,41 @@ function FileRow({
             </label>
           ) : null}
           <DocOptionFields value={e.doc} onChange={(p) => onPatch({ doc: { ...e.doc, ...p } })} t={t} idPrefix={e.id} />
+          {fit?.kind === "mixed" ? (
+            <span role="alert" className="text-sm font-semibold text-(--warn)">
+              {t("printPagesMixed", { format: e.doc.format })}
+            </span>
+          ) : null}
+          {fit?.kind === "other" ? (
+            <span role="alert" className="text-sm font-semibold text-(--warn)">
+              {t("printPageOther", { page: pageMmText(e.pageMm!), format: e.doc.format })}{" "}
+              {fitFormat ? <SwitchButton label={t("printChoose", { size: fitFormat })} onClick={() => onPatch({ doc: { ...e.doc, format: fitFormat } })} /> : null}
+            </span>
+          ) : null}
+          {docDpi != null && docDpi < DOC_IMAGE_LOW_DPI ? (
+            <span role="alert" className="text-sm font-semibold text-(--warn)">
+              {t("printDocLowRes", { size: e.doc.format, dpi: docDpi })}
+            </span>
+          ) : null}
         </>
       ) : (
         <>
           <PhotoOptionFields value={e.photo} onChange={(p) => onPatch({ photo: { ...e.photo, ...p } })} t={t} idPrefix={e.id} />
+          {cropShown ? (
+            <div className="flex items-center gap-3">
+              {e.thumb ? <CropPreview src={e.thumb} keep={crop!.keep} /> : null}
+              <span role={cropWarn ? "alert" : undefined} className={`text-sm ${cropWarn ? "font-semibold text-(--warn)" : "text-(--muted)"}`}>
+                {t(e.thumb ? "printCropFrame" : "printCrop", { size: sizeLabel, pct: crop!.pct })}{" "}
+                {better ? (
+                  <SwitchButton
+                    label={t("printChoose", { size: photoSizeText(better) })}
+                    onClick={() => onPatch({ photo: { ...e.photo, size: better.id } })}
+                  />
+                ) : null}
+              </span>
+            </div>
+          ) : null}
+          {e.pxFailed ? <span className="text-sm text-(--muted)">{t("printNotChecked")}</span> : null}
           {dpi != null ? (
             <span role={low ? "alert" : undefined} className={`text-sm ${low ? "font-semibold text-(--warn)" : "text-(--muted2)"}`}>
               {low ? t("printLowRes", { size: sizeLabel, dpi }) : t("printResOk", { size: sizeLabel, dpi })}
@@ -802,6 +869,33 @@ function FileRow({
         </>
       )}
     </li>
+  );
+}
+
+function SwitchButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="min-h-10 px-1 font-semibold text-(--ink) underline">
+      {label}
+    </button>
+  );
+}
+
+/** The whole photo with the printed part framed; what is cut is dimmed. */
+function CropPreview({ src, keep }: { src: string; keep: PhotoCrop["keep"] }) {
+  return (
+    <span className="relative block shrink-0 overflow-hidden rounded-md" aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element -- local thumbnail data URL */}
+      <img src={src} alt="" className="block max-h-24 max-w-24" />
+      <span
+        className="absolute border-2 border-white shadow-[0_0_0_200px_rgba(20,33,61,0.65)]"
+        style={{
+          left: `${(1 - keep.width) * 50}%`,
+          top: `${(1 - keep.height) * 50}%`,
+          width: `${keep.width * 100}%`,
+          height: `${keep.height * 100}%`,
+        }}
+      />
+    </span>
   );
 }
 

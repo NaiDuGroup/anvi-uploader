@@ -214,7 +214,7 @@ export const PS_PRODUCTS: readonly PsProduct[] = [
     id: "invitations",
     slug: "invitatii",
     name: L("Invitații", "Приглашения", "Invitations"),
-    subtitle: L("4 formate · hârtie Clasic Mat · 10 lei / buc.", "4 формата · бумага Clasic Mat · 10 лей / шт.", "4 sizes · Clasic Mat paper · 10 lei / pc"),
+    subtitle: L("4 formate · hârtie Clasic Mat", "4 формата · бумага Clasic Mat", "4 sizes · Clasic Mat paper"),
     description: L(
       "Invitații pentru nuntă, botez sau aniversare, pe hârtie mată densă (Clasic Mat, 300 g/m²). Încarcă macheta gata; elaborarea machetei de la zero se achită aparte.",
       "Приглашения на свадьбу, крестины или юбилей на плотной матовой бумаге (Clasic Mat, 300 г/м²). Загрузите готовый макет; разработка макета с нуля оплачивается отдельно.",
@@ -247,7 +247,7 @@ export const PS_PRODUCTS: readonly PsProduct[] = [
     id: "menus",
     slug: "meniuri",
     name: L("Meniuri", "Меню", "Menus"),
-    subtitle: L("3 formate · hârtie Clasic Mat · 10 lei / buc.", "3 формата · бумага Clasic Mat · 10 лей / шт.", "3 sizes · Clasic Mat paper · 10 lei / pc"),
+    subtitle: L("3 formate · hârtie Clasic Mat", "3 формата · бумага Clasic Mat", "3 sizes · Clasic Mat paper"),
     description: L(
       "Meniuri pentru restaurant, cafenea sau eveniment pe hârtie mată densă (Clasic Mat, 300 g/m²), pe o față sau pe ambele. Le putem lamina, ca să reziste mai mult.",
       "Меню для ресторана, кафе или события на плотной матовой бумаге (Clasic Mat, 300 г/м²), одна или две стороны. Можно заламинировать, чтобы служили дольше.",
@@ -301,7 +301,7 @@ export const PS_PRODUCTS: readonly PsProduct[] = [
     id: "calendarPoster",
     slug: "calendare-poster",
     name: L("Calendare-poster A4", "Календари-постеры A4", "Poster calendars A4"),
-    subtitle: L("A4 · 200–350 g/m² · 12 lei / buc.", "A4 · 200–350 г/м² · 12 лей / шт.", "A4 · 200–350 g/m² · 12 lei / pc"),
+    subtitle: L("A4 · 200–350 g/m²", "A4 · 200–350 г/м²", "A4 · 200–350 g/m²"),
     description: L(
       "Calendar-poster A4 (210×297 mm) cu tot anul pe o foaie: color, pe hârtie de 200–350 g/m². Încarcă macheta ta cu calendarul 2027.",
       "Календарь-постер A4 (210×297 мм): весь год на одном листе, цвет, бумага 200–350 г/м². Загрузите свой макет с календарём на 2027 год.",

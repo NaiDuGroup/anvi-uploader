@@ -309,4 +309,8 @@ export interface ShopFileRef {
   pages?: number;
   /** `pages` was read from the PDF (browser or server), not typed by the customer: not editable. */
   pagesCounted?: boolean;
+  /** Print documents: the PDF's page size (mm) read in the browser, for the size check when the line is edited. */
+  pageMm?: { width: number; height: number };
+  /** Print documents: the PDF has pages of different sizes. */
+  pagesMixed?: boolean;
 }

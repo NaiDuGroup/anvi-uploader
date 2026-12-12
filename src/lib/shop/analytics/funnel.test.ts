@@ -71,12 +71,15 @@ describe("funnel math", () => {
       to: "2026-11-05",
       events: 3,
       steps: buildFunnel({ visit: 2, paid: 1 }),
+      orders: 18,
       products: [],
       sources: sourceTable([{ referrer: null, utmSource: "=cmd", utmMedium: null, utmCampaign: null, sessions: 2, adds: 0, checkouts: 0, paid: 1 }]),
       devices: deviceSplit([{ device: "mobile", sessions: 2, paid: 1 }]),
     });
     expect(csv.startsWith("﻿")).toBe(true);
-    expect(csv).toContain("Оплатили;1");
+    expect(csv).toContain("Оплатили онлайн;1");
+    // Orders come from the orders table: no rates, right before the online payment steps.
+    expect(csv).toMatch(/Начали оформление;0[^\n]*\n"?Заказы на сайте \(число заказов, не сессий\)"?;18;;;\r?\n"?Перешли к онлайн-оплате/);
     expect(csv).toContain("'=cmd"); // formula injection neutralised
     expect(csv).toContain("Телефон;2");
   });

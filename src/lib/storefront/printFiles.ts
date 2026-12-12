@@ -38,11 +38,48 @@ export function isBigPrintFile(sizeBytes: number | null | undefined): boolean {
  * usually still open (`ignoreEncryption`: only the content is encrypted).
  */
 export async function countPdfPages(data: ArrayBuffer | Uint8Array): Promise<number | null> {
+  return (await readPdfInfo(data))?.pages ?? null;
+}
+
+export interface PdfInfo {
+  pages: number;
+  /** The visible size of the first page, mm; null when the file does not say. */
+  pageMm: { width: number; height: number } | null;
+  /** Pages of different sizes (a turned page counts as the same). */
+  mixed: boolean;
+}
+
+/** The page count (see `countPdfPages`) and the page size; null when the file cannot be read. */
+export async function readPdfInfo(data: ArrayBuffer | Uint8Array): Promise<PdfInfo | null> {
   try {
     const { PDFDocument } = await import("pdf-lib");
     const doc = await PDFDocument.load(data, { ignoreEncryption: true, updateMetadata: false });
     const n: number = doc.getPageCount();
-    return Number.isInteger(n) && n > 0 ? n : null;
+    if (!Number.isInteger(n) || n <= 0) return null;
+    let pageMm: PdfInfo["pageMm"] = null;
+    let mixed = false;
+    try {
+      for (const page of doc.getPages()) {
+        const box = page.getCropBox();
+        const turned: boolean = Math.abs(page.getRotation().angle) % 180 === 90;
+        const w: number = (Math.abs(box.width) * 25.4) / 72;
+        const h: number = (Math.abs(box.height) * 25.4) / 72;
+        const mm = turned ? { width: h, height: w } : { width: w, height: h };
+        if (!pageMm) pageMm = mm;
+        else if (
+          Math.abs(Math.min(mm.width, mm.height) - Math.min(pageMm.width, pageMm.height)) > 5 ||
+          Math.abs(Math.max(mm.width, mm.height) - Math.max(pageMm.width, pageMm.height)) > 5
+        ) {
+          mixed = true;
+          break;
+        }
+      }
+    } catch {
+      // No readable page box: the count is still good.
+      pageMm = null;
+      mixed = false;
+    }
+    return { pages: n, pageMm, mixed };
   } catch {
     return null;
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ShopFunnelReport } from "@/lib/shop/analytics/funnel";
@@ -109,18 +109,27 @@ export default function ShopFunnelPanel({ from, to }: { from: string; to: string
                   {state.report.steps.map((s, i) => {
                     const width = i === 0 ? 100 : Math.min(100, s.fromStart ?? 0);
                     return (
-                      <tr key={s.step}>
-                        <Td strong>{f.steps[s.step]}</Td>
-                        <Td right strong>{s.sessions}</Td>
-                        <td className="w-[30%] px-2 py-1.5">
-                          <div className="h-2.5 w-full rounded-full bg-gray-100">
-                            <div className="h-2.5 rounded-full bg-amber-500" style={{ width: `${Math.max(width, s.sessions > 0 ? 1 : 0)}%` }} />
-                          </div>
-                        </td>
-                        <Td right>{fmtPct(s.fromPrev)}</Td>
-                        <Td right>{fmtPct(s.fromStart)}</Td>
-                        <Td right>{i === 0 ? "—" : s.dropped}</Td>
-                      </tr>
+                      <Fragment key={s.step}>
+                        {s.step === "payment_start" ? (
+                          <tr data-funnel-orders className="bg-amber-50/60">
+                            <Td strong>{f.ordersStep}</Td>
+                            <Td right strong>{state.report.orders}</Td>
+                            <td colSpan={4} className="px-2 py-1.5 text-xs text-gray-500">{f.ordersStepNote}</td>
+                          </tr>
+                        ) : null}
+                        <tr>
+                          <Td strong>{f.steps[s.step]}</Td>
+                          <Td right strong>{s.sessions}</Td>
+                          <td className="w-[30%] px-2 py-1.5">
+                            <div className="h-2.5 w-full rounded-full bg-gray-100">
+                              <div className="h-2.5 rounded-full bg-amber-500" style={{ width: `${Math.max(width, s.sessions > 0 ? 1 : 0)}%` }} />
+                            </div>
+                          </td>
+                          <Td right>{fmtPct(s.fromPrev)}</Td>
+                          <Td right>{fmtPct(s.fromStart)}</Td>
+                          <Td right>{i === 0 ? "—" : s.dropped}</Td>
+                        </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>

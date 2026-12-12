@@ -26,6 +26,13 @@ export const CartIcon = (p: P) => (
     <circle cx="17" cy="19.5" r="1.5" />
   </Svg>
 );
+/** Circular arrow (a drawn icon: the «⟳» character has no glyph on some iPhones). */
+export const RotateIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+    <path d="M20 3v5h-5" />
+  </Svg>
+);
 export const HomeIcon = (p: P) => (
   <Svg {...p}>
     <path d="M3 11 12 4l9 7v9H3z" />

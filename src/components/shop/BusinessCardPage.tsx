@@ -1,5 +1,6 @@
 import { isStudioCardEnabled } from "@/lib/studio/flag";
 import Link from "next/link";
+import { shopBusinessCardProduct } from "@/lib/storefront/businessCardProduct";
 import { shopT, type ShopLang } from "@/lib/storefront/i18n";
 import { shopHref } from "@/lib/storefront/shopHost";
 import { PS_CATEGORY_NAME, PS_CATEGORY_SLUG } from "@/lib/storefront/printShop/config";
@@ -7,6 +8,7 @@ import { studioEditorPath } from "@/lib/storefront/design";
 import { studioCardT } from "@/lib/studio/i18n.card";
 import { BusinessCardChoice } from "./BusinessCardChoice";
 import { BusinessCardView } from "./BusinessCardView";
+import { productIntro } from "./ProductCard";
 
 /**
  * «Cărți de vizită» page body (served at `/carti-de-vizita` and `/p/carti-de-vizita`).
@@ -29,6 +31,7 @@ export function BusinessCardPage({ lang, base, editId, cardStudio = false }: { l
       </nav>
       {cardStudio ? (
         <BusinessCardChoice
+          intro={productIntro(shopBusinessCardProduct(lang), lang)}
           text={{
             tabCreate: ct("tabCreate"),
             tabCreateSub: ct("tabCreateSub"),

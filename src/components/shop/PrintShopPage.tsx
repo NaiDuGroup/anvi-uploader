@@ -3,13 +3,16 @@ import { shopT, type ShopLang } from "@/lib/storefront/i18n";
 import { shopHref } from "@/lib/storefront/shopHost";
 import { PS_CATEGORY_NAME, PS_CATEGORY_SLUG, type PsProductId } from "@/lib/storefront/printShop/config";
 import { psProduct } from "@/lib/storefront/printShop/config";
+import { psListingProduct } from "@/lib/storefront/printShop/listing";
 import { psT } from "@/lib/storefront/printShop/text";
 import { printShopPageJsonLd } from "@/lib/storefront/printShop/seo";
 import { studioEditorPath } from "@/lib/storefront/design";
 import { isStudioFlyerEnabled } from "@/lib/studio/flag";
+import { flyerProduct } from "@/lib/studio/flyer";
 import { studioSheetT } from "@/lib/studio/i18n.flyer";
 import { BusinessCardChoice } from "./BusinessCardChoice";
 import { JsonLd } from "./JsonLd";
+import { productIntro } from "./ProductCard";
 import { PrintShopView } from "./PrintShopView";
 import { UvStickersView } from "./UvStickersView";
 
@@ -65,6 +68,7 @@ function FlyerChoice({ lang, href, editId }: { lang: ShopLang; href: (p: string)
   return (
     <BusinessCardChoice
       kind="flyer"
+      intro={productIntro(psListingProduct(flyerProduct(), lang), lang)}
       text={{
         tabCreate: ft("tabCreate"),
         tabCreateSub: ft("tabCreateSub"),

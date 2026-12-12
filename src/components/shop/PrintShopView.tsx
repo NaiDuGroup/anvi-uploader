@@ -353,7 +353,7 @@ function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: 
                   className={choiceClass(format.id === f.id)}
                 >
                   <span className="font-bold">{f.name ?? `${f.trimMm.width}×${f.trimMm.height}`}</span>
-                  {f.name ? <span className="text-xs opacity-80">{`${f.trimMm.width}×${f.trimMm.height} mm`}</span> : null}
+                  {f.name ? <span className="text-xs opacity-80">{`${f.trimMm.width}×${f.trimMm.height} ${lang === "ru" ? "мм" : "mm"}`}</span> : null}
                 </button>
               ))}
             </div>

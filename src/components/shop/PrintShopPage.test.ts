@@ -25,6 +25,11 @@ describe("flyer page gate", () => {
     expect(html).toContain('data-bc-choice="flyer"');
     expect(html).toContain('data-bc-tab="create"');
     expect(html).toContain('data-bc-tab="upload"');
+    // Picture, name and price come before the two choices.
+    const intro = html.slice(html.indexOf("data-bc-intro"), html.indexOf('role="tablist"'));
+    expect(intro).toContain("Flyere și pliante</h1>");
+    expect(intro).toMatch(/<img src="[^"]+"/);
+    expect(intro).toMatch(/de la [\d,]+/);
     expect(html).toContain("Creează online");
     expect(html).toContain("Încarcă fișierul tău");
     expect(html).toMatch(/href="[^"]*studio\/flyer\?new=1"[^>]*data-studio-flyer-cta|data-studio-flyer-cta[^>]*href="[^"]*studio\/flyer/);
