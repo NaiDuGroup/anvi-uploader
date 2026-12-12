@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SuggestInput } from "@/components/ui/SuggestInput";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import ProvisionalPriceToggle, {
   provisionalTotalInput,
@@ -643,20 +644,15 @@ function SheetPaperModal({
         </label>
         <label className="block text-xs font-medium text-gray-600 sm:col-span-2">
           {lf.sheetPaperCatalogGsm}
-          <Input
+          <SuggestInput
             className="mt-1 h-9"
             inputMode="numeric"
-            list="sheet-paper-gsm-options"
             placeholder="—"
             value={gsmStr}
-            onChange={(e) => setGsmStr(e.target.value.replace(/\D/g, ""))}
+            onValueChange={(next) => setGsmStr(next.replace(/\D/g, ""))}
+            suggestions={SHEET_PAPER_GSM_OPTIONS.map(String)}
             disabled={saving}
           />
-          <datalist id="sheet-paper-gsm-options">
-            {SHEET_PAPER_GSM_OPTIONS.map((g) => (
-              <option key={g} value={g} />
-            ))}
-          </datalist>
           <span className="mt-1 block text-[11px] font-normal text-gray-500">
             {lf.sheetPaperCatalogGsmHint}
           </span>

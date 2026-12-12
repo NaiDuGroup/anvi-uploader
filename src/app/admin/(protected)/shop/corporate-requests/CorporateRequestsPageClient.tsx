@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Paperclip, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { CORPORATE_STATUSES, type CorporateInterest } from "@/lib/corporate/requestRules";
@@ -108,20 +109,20 @@ export default function CorporateRequestsPageClient({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={c.searchPlaceholder} className="pl-10" />
         </div>
-        <select
+        <MenuSelect<string>
+          className="w-auto max-w-full"
+          buttonClassName="rounded-md text-sm"
+          ariaLabel={c.colAssignee}
           value={filters.assignee}
-          onChange={(e) => go({ assignee: e.target.value })}
-          className="h-9 rounded-md border border-gray-200 bg-white px-2 text-sm"
-          aria-label={c.colAssignee}
-        >
-          <option value="">{c.assigneeAll}</option>
-          <option value="none">{c.assigneeNone}</option>
-          {assignees.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </select>
+          ignoreReselect
+          fitOptions
+          onChange={(assignee) => go({ assignee })}
+          options={[
+            { value: "", label: c.assigneeAll },
+            { value: "none", label: c.assigneeNone },
+            ...assignees.map((a) => ({ value: a.id, label: a.name })),
+          ]}
+        />
         {data ? <span className="text-sm text-gray-500">{c.totalCount(data.total)}</span> : null}
       </div>
 
@@ -183,18 +184,16 @@ export default function CorporateRequestsPageClient({
                     <td className="whitespace-nowrap px-4 py-3">{shortDate(r.deadline)}</td>
                     <td className="px-4 py-3 text-gray-700">{r.assigneeId ? (assigneeName.get(r.assigneeId) ?? "—") : "—"}</td>
                     <td className="px-4 py-3">
-                      <select
+                      <MenuSelect<string>
+                        className="w-fit"
+                        buttonClassName={cn("h-auto min-h-0 rounded-full px-2 py-1 text-xs leading-4 font-medium tracking-normal shadow-none", statusClass(r.status))}
+                        ariaLabel={c.colStatus}
                         value={r.status}
-                        onChange={(e) => void changeStatus(r.id, e.target.value)}
-                        className={cn("rounded-full border px-2 py-1 text-xs font-medium", statusClass(r.status))}
-                        aria-label={c.colStatus}
-                      >
-                        {CORPORATE_STATUSES.map((s) => (
-                          <option key={s} value={s}>
-                            {c.statuses[s]}
-                          </option>
-                        ))}
-                      </select>
+                        ignoreReselect
+                        fitOptions
+                        onChange={(status) => void changeStatus(r.id, status)}
+                        options={CORPORATE_STATUSES.map((s) => ({ value: s, label: c.statuses[s] }))}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -216,18 +215,16 @@ export default function CorporateRequestsPageClient({
                       {r.contactName} · {r.phone}
                     </div>
                   </Link>
-                  <select
+                  <MenuSelect<string>
+                    className="shrink-0 w-fit"
+                    buttonClassName={cn("h-auto min-h-0 rounded-full px-2 py-1 text-xs leading-4 font-medium tracking-normal shadow-none", statusClass(r.status))}
+                    ariaLabel={c.colStatus}
                     value={r.status}
-                    onChange={(e) => void changeStatus(r.id, e.target.value)}
-                    className={cn("shrink-0 rounded-full border px-2 py-1 text-xs font-medium", statusClass(r.status))}
-                    aria-label={c.colStatus}
-                  >
-                    {CORPORATE_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {c.statuses[s]}
-                      </option>
-                    ))}
-                  </select>
+                    ignoreReselect
+                    fitOptions
+                    onChange={(status) => void changeStatus(r.id, status)}
+                    options={CORPORATE_STATUSES.map((s) => ({ value: s, label: c.statuses[s] }))}
+                  />
                 </div>
                 <div className="mt-2 text-sm text-gray-700">{productsText(r.products)}</div>
                 <div className="mt-1 text-xs text-gray-500">

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import localFont from "next/font/local";
 import { ShopAnalytics } from "@/components/shop/ShopAnalytics";
 import { CookieBannerSpacer, ShopThirdPartyAnalytics } from "@/components/shop/ShopThirdPartyAnalytics";
 import { THIRD_PARTY_ON } from "@/lib/storefront/thirdPartyAnalytics";
@@ -12,6 +11,7 @@ import { ShopHeader } from "@/components/shop/ShopHeader";
 import { ShopNavProvider } from "@/components/shop/ShopCatalogNav";
 import { ShopLangProvider } from "@/components/shop/ShopLangProvider";
 import { LangSuggestBanner } from "@/components/shop/ShopLangSwitch";
+import { manrope } from "@/components/shop/shopFont";
 import { loadShopContacts } from "@/lib/storefront/contacts";
 import { shopT } from "@/lib/storefront/i18n";
 import { loadShopNav } from "@/lib/storefront/shopNavServer";
@@ -24,14 +24,6 @@ import { hasShopTesterAccess } from "@/lib/shop/testerAccess";
 import { isShopPayOnDelivery } from "@/lib/shop/payOnDelivery";
 import { getShopCustomer } from "@/lib/shop/account/session";
 import "./shop.css";
-
-// Variable Manrope 400–800, latin + latin-ext + cyrillic (src/fonts/manrope).
-const manrope = localFont({
-  src: "../../fonts/manrope/Manrope-wght.woff2",
-  weight: "400 800",
-  variable: "--font-manrope",
-  display: "swap",
-});
 
 export const dynamic = "force-dynamic";
 

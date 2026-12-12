@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { ArrowRight, Loader2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { fetcher } from "@/lib/swr/fetcher";
 import { useDebounce } from "@/hooks/useDebounce";
 import { AUDIT_ACTIONS, type AuditLogResponse } from "@/lib/settlements/auditTypes";
@@ -69,8 +70,7 @@ export default function SettlementsJournal({
   );
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
-  const selectCls =
-    "h-10 w-full rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-800 focus:border-gray-400 focus:outline-none sm:w-auto md:h-9";
+  const selectButton = "h-10 rounded-md px-2 text-xs text-gray-800 shadow-none md:h-9";
 
   const partyCell = (v: string | null) =>
     v ? (
@@ -99,39 +99,36 @@ export default function SettlementsJournal({
         <>
           <p className="max-w-3xl text-sm text-gray-500">{J.hint}</p>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <select
+            <MenuSelect<string>
+              className="sm:w-auto"
+              buttonClassName={selectButton}
+              ariaLabel={J.colAction}
               value={action}
-              onChange={(e) => {
-                setAction(e.target.value);
+              ignoreReselect
+              fitOptions
+              onChange={(next) => {
+                setAction(next);
                 setPage(1);
               }}
-              className={selectCls}
-              aria-label={J.colAction}
-            >
-              <option value="">{J.allActions}</option>
-              {AUDIT_ACTIONS.map((a) => (
-                <option key={a} value={a}>
-                  {J.actions[a]}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[{ value: "", label: J.allActions }, ...AUDIT_ACTIONS.map((a) => ({ value: a, label: J.actions[a] }))]}
+            />
+            <MenuSelect<string>
+              className="sm:w-auto"
+              buttonClassName={selectButton}
+              ariaLabel={J.colUser}
               value={user}
-              onChange={(e) => {
-                setUser(e.target.value);
+              ignoreReselect
+              fitOptions
+              onChange={(next) => {
+                setUser(next);
                 setPage(1);
               }}
-              className={selectCls}
-              aria-label={J.colUser}
-            >
-              <option value="">{J.allUsers}</option>
-              <option value="auto">{J.autoUser}</option>
-              {(data?.users ?? []).map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: J.allUsers },
+                { value: "auto", label: J.autoUser },
+                ...(data?.users ?? []).map((u) => ({ value: u, label: u })),
+              ]}
+            />
             <div className="relative sm:w-56">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <Input

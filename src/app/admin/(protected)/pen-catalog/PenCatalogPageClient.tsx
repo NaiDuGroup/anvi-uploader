@@ -969,6 +969,7 @@ function PenCatalogEditModal({
                       {t.printDimensions.printDpi}
                     </label>
                     <MenuSelect
+                      ariaLabel={t.printDimensions.printDpi}
                       value={dpi}
                       onChange={setDpi}
                       options={DPI_PRESETS.map((d) => ({ value: d, label: String(d) }))}

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, Check, Loader2, Sparkles, Undo2, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
@@ -290,34 +291,35 @@ export default function PurchaseLineRow({
           <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,12rem)]">
             <label className="text-xs text-gray-600">
               {p.kindLabel}
-              <select
-                className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900"
+              <MenuSelect<string>
+                className="mt-1"
+                buttonClassName="rounded-md border-gray-300 px-2 text-sm text-gray-900 shadow-none"
+                ariaLabel={p.kindLabel}
                 value={draft.choice}
-                onChange={(e) => setChoice(e.target.value)}
-              >
-                {choices.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                ignoreReselect
+                onChange={setChoice}
+                options={choices}
+              />
             </label>
             {postable && (
               <>
                 <label className="text-xs text-gray-600">
                   {p.itemLabel}
-                  <select
-                    className="mt-1 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm text-gray-900"
+                  <MenuSelect<string>
+                    className="mt-1"
+                    buttonClassName="rounded-md border-gray-300 px-2 text-sm text-gray-900 shadow-none"
+                    ariaLabel={p.itemLabel}
                     value={draft.targetId}
-                    onChange={(e) => setTarget(e.target.value)}
-                  >
-                    <option value="">{p.itemPlaceholder}</option>
-                    {kindTargets.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {optionLabel(o, t, locale)}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder={p.itemPlaceholder}
+                    ignoreReselect
+                    searchable
+                    searchPlaceholder={t.productPicker.searchPlaceholder}
+                    onChange={setTarget}
+                    options={[
+                      { value: "", label: p.itemPlaceholder },
+                      ...kindTargets.map((o) => ({ value: o.id, label: optionLabel(o, t, locale) })),
+                    ]}
+                  />
                 </label>
                 <label className="text-xs text-gray-600">
                   {p.factorLabel(unit, isKilogramUnit(line.unit) ? p.kilogramUnit : (line.unit ?? ""))}

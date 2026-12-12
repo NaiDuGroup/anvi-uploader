@@ -7,6 +7,7 @@ import useSWR from "swr";
 import { AlertTriangle, ArrowLeft, ExternalLink, FileText, Link2, Loader2, Plus, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
@@ -41,8 +42,8 @@ import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
 
 const card = "rounded-xl border border-gray-200 bg-white p-4 shadow-sm";
 const h2 = "mb-3 text-sm font-semibold text-gray-900";
-const selectClass =
-  "h-8 rounded-md border border-gray-200 bg-white px-2 text-xs shadow-sm focus:border-gray-300 focus:outline-none disabled:opacity-60";
+/** Compact `MenuSelect` trigger (32 px, small text) of the import tables. */
+const selectButton = "h-8 min-h-8 rounded-md px-2 text-xs";
 
 type HeaderForm = {
   supplierName: string;
@@ -267,8 +268,8 @@ function HeaderCard({
   const ti = useLanguageStore((s) => s.t.imports);
   const [form, setForm] = useState<HeaderForm>(() => formOf(data));
   const posted: boolean = data.postedMode != null;
-  const set = (k: keyof HeaderForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
-    setForm((f) => ({ ...f, [k]: e.target.value }));
+  const setField = (k: keyof HeaderForm) => (value: string) => setForm((f) => ({ ...f, [k]: value }));
+  const set = (k: keyof HeaderForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setField(k)(e.target.value);
   const field = (k: keyof HeaderForm, label: string, type = "text") => (
     <label className="text-xs text-gray-600">
       {label}
@@ -293,13 +294,15 @@ function HeaderCard({
         </label>
         <label className="text-xs text-gray-600">
           {ti.header.status}
-          <select className={cn(selectClass, "mt-1 block h-8 w-full text-sm")} value={form.status} onChange={set("status")} disabled={posted}>
-            {IMPORT_STATUSES.filter((s) => s !== "posted" || posted).map((s) => (
-              <option key={s} value={s}>
-                {ti.statuses[s]}
-              </option>
-            ))}
-          </select>
+          <MenuSelect<string>
+            className="mt-1"
+            buttonClassName={cn(selectButton, "text-sm")}
+            ariaLabel={ti.header.status}
+            value={form.status}
+            onChange={setField("status")}
+            disabled={posted}
+            options={IMPORT_STATUSES.filter((s) => s !== "posted" || posted).map((s) => ({ value: s, label: ti.statuses[s] }))}
+          />
         </label>
       </div>
       <div className="mt-4 grid gap-3">
@@ -314,16 +317,23 @@ function HeaderCard({
         </label>
         <label className="text-xs text-gray-600">
           {ti.notes.related}
-          <select className={cn(selectClass, "mt-1 block h-8 w-full text-sm")} value={form.relatedImportId} onChange={set("relatedImportId")}>
-            <option value="">{ti.notes.relatedNone}</option>
-            {imports
-              .filter((i) => i.id !== data.id)
-              .map((i) => (
-                <option key={i.id} value={i.id}>
-                  {[i.orderedAt, i.supplierOrderNo ?? i.proformaNo, i.supplierName].filter(Boolean).join(" · ")}
-                </option>
-              ))}
-          </select>
+          <MenuSelect<string>
+            className="mt-1"
+            buttonClassName={cn(selectButton, "text-sm")}
+            ariaLabel={ti.notes.related}
+            value={form.relatedImportId}
+            placeholder={ti.notes.relatedNone}
+            onChange={setField("relatedImportId")}
+            options={[
+              { value: "", label: ti.notes.relatedNone },
+              ...imports
+                .filter((i) => i.id !== data.id)
+                .map((i) => ({
+                  value: i.id,
+                  label: [i.orderedAt, i.supplierOrderNo ?? i.proformaNo, i.supplierName].filter(Boolean).join(" · "),
+                })),
+            ]}
+          />
         </label>
         {data.relatedImport && (
           <Link href={`/admin/stock/imports/${data.relatedImport.id}`} className="inline-flex items-center gap-1 text-xs text-sky-700 hover:underline">
@@ -431,25 +441,23 @@ function DocumentsCard({
                     {d.fileName}
                   </a>
                 )}
-                <select
-                  aria-label={ti.docs.kind}
-                  className={selectClass}
+                <MenuSelect<string>
+                  ariaLabel={ti.docs.kind}
+                  className="w-auto max-w-full"
+                  buttonClassName={selectButton}
                   value={d.kind}
-                  onChange={(e) =>
+                  ignoreReselect
+                  fitOptions
+                  onChange={(next) =>
                     void act("doc", () =>
                       importFetch<ImportDetailJson>(`${base}/documents/${d.id}`, {
                         method: "PATCH",
-                        body: JSON.stringify({ kind: e.target.value }),
+                        body: JSON.stringify({ kind: next }),
                       }),
                     )
                   }
-                >
-                  {IMPORT_DOCUMENT_KINDS.map((k) => (
-                    <option key={k} value={k}>
-                      {ti.docKinds[k]}
-                    </option>
-                  ))}
-                </select>
+                  options={IMPORT_DOCUMENT_KINDS.map((k) => ({ value: k, label: ti.docKinds[k] }))}
+                />
                 {supplierDoc && isPdf && !posted && !d.fileMissing && (
                   <Button size="sm" variant="outline" disabled={busy === "read"} onClick={() => void onRead(d.id)}>
                     {busy === "read" && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />}
@@ -475,13 +483,15 @@ function DocumentsCard({
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label={ti.docs.kind} className={selectClass} value={kind} onChange={(e) => setKind(e.target.value as ImportDocumentKind)}>
-          {IMPORT_DOCUMENT_KINDS.map((k) => (
-            <option key={k} value={k}>
-              {ti.docKinds[k]}
-            </option>
-          ))}
-        </select>
+        <MenuSelect<ImportDocumentKind>
+          ariaLabel={ti.docs.kind}
+          className="w-auto max-w-full"
+          buttonClassName={selectButton}
+          value={kind}
+          fitOptions
+          onChange={setKind}
+          options={IMPORT_DOCUMENT_KINDS.map((k) => ({ value: k, label: ti.docKinds[k] }))}
+        />
         <input ref={fileRef} type="file" multiple className="hidden" onChange={(e) => void upload(e.target.files)} />
         <Button size="sm" variant="outline" disabled={busy === "upload"} onClick={() => fileRef.current?.click()}>
           {busy === "upload" ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />}
@@ -530,13 +540,14 @@ function CostsCard({ data, busy, act }: { data: ImportDetailJson; busy: string |
         <div className="mb-3 space-y-2">
           {data.costs.map((c) => (
             <div key={c.id} className={cn("grid gap-2 rounded-lg border border-gray-100 p-2 sm:grid-cols-[1.2fr_1fr_auto]", c.excluded && "opacity-70")}>
-              <select className={cn(selectClass, "h-8 w-full text-sm")} value={c.kind} onChange={(e) => patch(c.id, { kind: e.target.value })}>
-                {IMPORT_COST_KINDS.map((k) => (
-                  <option key={k} value={k}>
-                    {ti.costKinds[k]}
-                  </option>
-                ))}
-              </select>
+              <MenuSelect<string>
+                ariaLabel={ti.costs.title}
+                buttonClassName={cn(selectButton, "text-sm")}
+                value={c.kind}
+                ignoreReselect
+                onChange={(kind) => patch(c.id, { kind })}
+                options={IMPORT_COST_KINDS.map((k) => ({ value: k, label: ti.costKinds[k] }))}
+              />
               <Input
                 key={`${c.id}:${c.amountMdl}`}
                 aria-label={ti.costs.amount}
@@ -1032,14 +1043,16 @@ function CreateItemForm({
   const [withPhoto, setWithPhoto] = useState(line.supplierImageUrl != null);
   return (
     <div className="space-y-1.5 rounded-md border border-emerald-200 bg-emerald-50/40 p-2">
-      <select className={cn(selectClass, "h-7 w-full")} value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label={ti.lines.category}>
-        <option value="">{ti.lines.category}…</option>
-        {(data?.categories ?? []).map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.nameRu}
-          </option>
-        ))}
-      </select>
+      <MenuSelect<string>
+        ariaLabel={ti.lines.category}
+        buttonClassName={cn(selectButton, "h-7 min-h-7")}
+        value={categoryId}
+        onChange={setCategoryId}
+        options={[
+          { value: "", label: `${ti.lines.category}…` },
+          ...(data?.categories ?? []).map((c) => ({ value: c.id, label: c.nameRu })),
+        ]}
+      />
       <Input className="h-7 text-xs" aria-label={ti.lines.name} value={name} onChange={(e) => setName(e.target.value)} />
       {line.supplierImageUrl && (
         <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-700">
@@ -1351,25 +1364,26 @@ function ModelsPanel({ importId, busy, act, onClose }: { importId: string; busy:
                         </div>
                       </td>
                       <td className="px-2 py-2 align-top">
-                        <select
-                          className={cn(selectClass, "w-44", !d.categoryId && "border-amber-400")}
+                        <MenuSelect<string>
+                          ariaLabel={tm.chooseCategory}
+                          className="w-44"
+                          buttonClassName={cn(selectButton, !d.categoryId && "border-amber-400")}
                           value={d.categoryId}
-                          onChange={(e) =>
+                          placeholder={tm.chooseCategory}
+                          ignoreReselect
+                          onChange={(categoryId) =>
                             patch(p, {
-                              categoryId: e.target.value,
-                              checked: d.checked || e.target.value !== "",
-                              methods: parsePrintMethods(categoryMethods.get(e.target.value) ?? []),
+                              categoryId,
+                              checked: d.checked || categoryId !== "",
+                              methods: parsePrintMethods(categoryMethods.get(categoryId) ?? []),
                             })
                           }
                           disabled={creating}
-                        >
-                          <option value="">{tm.chooseCategory}</option>
-                          {data.categories.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.nameRu}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: "", label: tm.chooseCategory },
+                            ...data.categories.map((c) => ({ value: c.id, label: c.nameRu })),
+                          ]}
+                        />
                       </td>
                       <td className="px-2 py-2 align-top">
                         <Input

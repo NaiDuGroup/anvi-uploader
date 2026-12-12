@@ -187,6 +187,7 @@ function TextControls({
 
       <Section title={ds.font}>
         <MenuSelect
+          ariaLabel={ds.font}
           value={element.fontId}
           onChange={(fontId) => onChange({ fontId })}
           options={FONT_OPTIONS.map((font) => ({
@@ -292,6 +293,7 @@ function ImageControls({
 
       <Section title={ds.mask}>
         <MenuSelect
+          ariaLabel={ds.mask}
           value={element.mask}
           onChange={(mask) => onChange({ mask: mask as ImageMask })}
           options={[

@@ -26,6 +26,7 @@ import { TURNSTILE_ERROR } from "@/lib/turnstile/config";
 import { turnstileText } from "@/lib/turnstile/texts";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { useShopLang } from "./ShopLangProvider";
+import { ShopSelect } from "./ShopSelect";
 
 const inputCls = "w-full rounded-[10px] border-[1.5px] border-(--line2) bg-(--soft) px-3.5 py-3 text-base font-medium";
 const errCls = "text-[13px] font-semibold text-(--err)";
@@ -372,24 +373,21 @@ export function CompanyRequestForm({ contacts }: { contacts: CompanyContactLink[
       <div className="grid gap-4 sm:grid-cols-2">
         <div data-corp-field className="flex flex-col gap-1.5 text-sm font-semibold">
           <label htmlFor={fid("quantity")}>{c("quantity")}</label>
-          <select
+          <ShopSelect<string>
             id={fid("quantity")}
             className={inputCls}
             value={quantity}
-            onChange={(e) => {
-              setQuantity(e.target.value);
+            onChange={(q) => {
+              setQuantity(q);
               clearErr("quantity");
             }}
-            aria-invalid={qtyErr ? true : undefined}
-            aria-describedby={qtyErr ? eid("quantity") : undefined}
-          >
-            <option value="">{c("quantityPick")}</option>
-            {CORPORATE_QUANTITIES.map((q) => (
-              <option key={q} value={q}>
-                {corpQuantityLabel(q, lang)}
-              </option>
-            ))}
-          </select>
+            invalid={Boolean(qtyErr)}
+            ariaDescribedBy={qtyErr ? eid("quantity") : undefined}
+            options={[
+              { value: "", label: c("quantityPick") },
+              ...CORPORATE_QUANTITIES.map((q) => ({ value: q, label: corpQuantityLabel(q, lang) })),
+            ]}
+          />
           {qtyErr ? (
             <span id={eid("quantity")} className={errCls}>
               {qtyErr}
