@@ -33,6 +33,7 @@ import { cartLeadTime, leadTimeText } from "@/lib/storefront/leadTime";
 import { cartLineText, qtySuffix, type ShopLineLabels } from "@/lib/storefront/lineLabels";
 import { useCartQuote } from "@/lib/storefront/useCartQuote";
 import { trackPaymentStart } from "@/lib/storefront/analytics";
+import { trackPurchase } from "@/lib/storefront/thirdPartyAnalytics";
 import { CheckoutPromoField, CheckoutPromoLine, useCheckoutPromo } from "./CheckoutPromo";
 import { PaymentLogos } from "./PaymentLogos";
 import { CardIcon, ReceiptIcon } from "./ShopIcons";
@@ -262,10 +263,13 @@ export function CheckoutClient({
           placeOrderFromCart({ token: out.created.publicToken, number: out.created.orderNumber, lineIds: sentIds });
           // Pay on delivery: the order page, not a payment page.
           if (!out.onDelivery) trackPaymentStart(out.created.publicToken);
+          // The placed order is the ad conversion (pay on delivery or online): GA / Pixel `purchase`, once per number.
+          await trackPurchase(out.created.orderNumber, out.created.total);
           window.location.assign(href(out.url));
           return;
         case "payment_soon":
           placeOrderFromCart({ token: out.token, number: out.orderNumber, lineIds: sentIds });
+          void trackPurchase(out.orderNumber, total);
           setSoon({ orderNumber: out.orderNumber, token: out.token });
           return;
         case "payment_unavailable":

@@ -6,6 +6,7 @@ import { shopHref } from "@/lib/storefront/shopHost";
 import { formatPhone, telHref } from "@/lib/studioInfo/studioInfo";
 import { PaymentLogos } from "./PaymentLogos";
 import { FooterLangLinks } from "./ShopLangSwitch";
+import { CookieSettingsButton } from "./ShopThirdPartyAnalytics";
 
 const linkCls = "inline-flex min-h-10 items-center";
 
@@ -70,6 +71,7 @@ export function ShopFooter({
             <Link href={href("/shop/confidentialitate")} className={linkCls}>
               {t("footerPrivacy")}
             </Link>
+            <CookieSettingsButton className={linkCls} />
           </nav>
           <FooterLangLinks />
           <PaymentLogos />

@@ -16,6 +16,7 @@ import {
   type ShopEventType,
   SHOP_EVENTS_MAX_BATCH,
 } from "@/lib/shop/analytics/events";
+import { forwardShopEvent } from "./thirdPartyAnalytics";
 
 const ENDPOINT = "/api/shop/e";
 const SID_KEY = "anvi_sid";
@@ -163,9 +164,12 @@ function listen(): void {
 /** Record one funnel event (batched). */
 export function trackShopEvent(
   type: ShopEventType,
-  data: { category?: string; product?: string; path?: string } = {},
+  data: { category?: string; product?: string; path?: string; value?: number } = {},
 ): void {
-  if (typeof window === "undefined" || !enabled()) return;
+  if (typeof window === "undefined") return;
+  // GA4 / Meta Pixel mirror (only after cookie consent; DNT / GPC = declined).
+  forwardShopEvent(type, data);
+  if (!enabled()) return;
   try {
     const lang = document.documentElement.lang || undefined;
     queue.push({

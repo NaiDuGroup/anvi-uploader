@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import localFont from "next/font/local";
 import { ShopAnalytics } from "@/components/shop/ShopAnalytics";
+import { ShopThirdPartyAnalytics } from "@/components/shop/ShopThirdPartyAnalytics";
+import { THIRD_PARTY_ON } from "@/lib/storefront/thirdPartyAnalytics";
 import { ShopBottomNav } from "@/components/shop/ShopBottomNav";
 import { CartFullToast } from "@/components/shop/CartFullToast";
 import { ApiErrorToasts } from "@/components/ApiErrorToasts";
@@ -80,6 +82,8 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
         <CartFullToast />
         <ApiErrorToasts shopLang={lang} audience="customer" />
         <ShopAnalytics />
+        {/* GA4 / Meta Pixel + cookie banner: storefront only, off without NEXT_PUBLIC_GA4_ID / NEXT_PUBLIC_META_PIXEL_ID. */}
+        {THIRD_PARTY_ON ? <ShopThirdPartyAnalytics /> : null}
       </ShopLangProvider>
     </div>
   );

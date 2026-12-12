@@ -112,7 +112,10 @@ export function dispatchCart(action: CartAction): boolean {
     showCartNotice("storage");
     return false;
   }
-  if (action.type === "add") trackShopEvent("add_to_cart", { product: action.line.slug });
+  if (action.type === "add") trackShopEvent("add_to_cart", {
+      product: action.line.slug,
+      ...(typeof action.line.lastTotal === "number" ? { value: action.line.lastTotal } : {}),
+    });
   // Removing / editing quantities on a full storage: the change holds for this page view.
   lines = saved.lines;
   emit();
