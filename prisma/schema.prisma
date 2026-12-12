@@ -2448,6 +2448,30 @@ model ShopEvent {
   @@map("shop_events")
 }
 
+/// Proof log of cookie consent on the storefront: one row per consent given, changed or withdrawn
+/// (append-only; a first refusal is not logged). No IP, user agent, account or order. Deleted after
+/// 36 months (`/api/cron/shop-events-retention`).
+model ShopCookieConsent {
+  /// Random id of the change, made by the browser: a retried send stores one row.
+  id          String   @id
+  /// Random id of the browser's consent record; links the changes of one visitor.
+  consentId   String   @map("consent_id")
+  /// Statistics (Google Analytics 4).
+  analytics   Boolean
+  /// Advertising (Meta Pixel, Google ad signals).
+  marketing   Boolean
+  /// `COOKIE_TEXT_VERSION` the visitor saw (`-ads`: only advertising was offered).
+  textVersion String   @map("text_version")
+  lang        String
+  /// accept_all | custom | withdraw
+  action      String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([consentId])
+  @@index([createdAt])
+  @@map("shop_cookie_consents")
+}
+
 /// «Вопросы бухгалтеру»: a bookkeeping case the outsourced accountant must decide (payment from another
 /// company's IDNO, supplier paid without an invoice, FX difference…). Owner asks → accountant picks an
 /// option (status answered) → owner closes it (done) or cancels it. See src/lib/accountantQuestions.

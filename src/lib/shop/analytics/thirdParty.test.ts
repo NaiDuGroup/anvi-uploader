@@ -1,16 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  CONSENT_DAYS,
-  CONSENT_KEY,
   PURCHASES_KEY,
   claimPurchase,
   cleanGa4Id,
   cleanMdlPerEur,
   cleanMetaPixelId,
   cleanOrderNumber,
-  consentState,
   mapShopEvent,
-  parseConsent,
   pixelAllowedQuery,
   pixelAllowedUrl,
   pixelBlockedPath,
@@ -18,13 +14,9 @@ import {
   pixelValue,
   purchaseCalls,
   safePageLocation,
-  serializeConsent,
   thirdPartyConfig,
   thirdPartyEnabled,
 } from "./thirdParty";
-
-const DAY = 86_400_000;
-const NOW = Date.UTC(2026, 11, 12);
 
 describe("config", () => {
   it("is off without ids and with malformed ids", () => {
@@ -48,28 +40,6 @@ describe("config", () => {
     expect(cleanMdlPerEur("-19")).toBeNull();
     expect(cleanMdlPerEur("1e3")).toBeNull();
     expect(cleanMdlPerEur("abc")).toBeNull();
-  });
-});
-
-describe("consent", () => {
-  it("round-trips a choice", () => {
-    expect(parseConsent(serializeConsent("granted", NOW), NOW + DAY)).toBe("granted");
-    expect(parseConsent(serializeConsent("denied", NOW), NOW)).toBe("denied");
-  });
-  it("expires after the consent period and ignores junk", () => {
-    expect(parseConsent(serializeConsent("granted", NOW), NOW + (CONSENT_DAYS + 1) * DAY)).toBeNull();
-    expect(parseConsent("{", NOW)).toBeNull();
-    expect(parseConsent(JSON.stringify({ v: 1, choice: "yes", at: NOW }), NOW)).toBeNull();
-    expect(parseConsent(JSON.stringify({ v: 1, choice: "granted", at: NOW + 10 * DAY }), NOW)).toBeNull();
-    expect(parseConsent(null, NOW)).toBeNull();
-  });
-  it("defaults to unknown (no scripts) and DNT / GPC wins over a stored accept", () => {
-    expect(consentState(null, false, NOW)).toBe("unknown");
-    expect(consentState(serializeConsent("granted", NOW), true, NOW)).toBe("optout");
-    expect(consentState(serializeConsent("granted", NOW), false, NOW)).toBe("granted");
-  });
-  it("uses its own storage key", () => {
-    expect(CONSENT_KEY).toBe("anvi_cookie_consent");
   });
 });
 

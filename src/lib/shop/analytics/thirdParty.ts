@@ -1,10 +1,10 @@
 /**
- * Google Analytics 4 + Meta Pixel on the storefront: configuration, the
- * cookie-consent record and the mapping of first-party funnel events
- * (`events.ts`) to GA4 / Pixel events. Pure (client-safe, no DOM).
+ * Google Analytics 4 + Meta Pixel on the storefront: configuration and the
+ * mapping of first-party funnel events (`events.ts`) to GA4 / Pixel events.
+ * Pure (client-safe, no DOM). The cookie consent is in `cookieConsent.ts`.
  *
  * Off unless `NEXT_PUBLIC_GA4_ID` / `NEXT_PUBLIC_META_PIXEL_ID` is set; even
- * then nothing third-party loads before the visitor clicks «Accept».
+ * then nothing third-party loads before the visitor allows its category.
  * Events carry product slugs, categories, MDL amounts and order numbers
  * only — never names, phones, e-mails or addresses.
  */
@@ -61,40 +61,6 @@ export function thirdPartyConfig(env: {
 /** At least one id set: the banner and the «Cookie settings» link exist. */
 export function thirdPartyEnabled(c: ThirdPartyConfig): boolean {
   return c.ga4Id != null || c.metaPixelId != null;
-}
-
-// ─── Consent record (localStorage) ──────────────────────────────────────────
-
-export const CONSENT_KEY = "anvi_cookie_consent";
-/** A choice is asked again after this many days. */
-export const CONSENT_DAYS = 180;
-const DAY_MS = 86_400_000;
-
-export type ConsentChoice = "granted" | "denied";
-/** `unknown`: not asked yet (or expired) → banner; `optout`: DNT / GPC → treated as declined, no banner. */
-export type ConsentState = ConsentChoice | "unknown" | "optout";
-
-export function serializeConsent(choice: ConsentChoice, now: number): string {
-  return JSON.stringify({ v: 1, choice, at: now });
-}
-
-/** The stored choice, or null when absent / unreadable / older than {@link CONSENT_DAYS}. */
-export function parseConsent(raw: string | null | undefined, now: number): ConsentChoice | null {
-  if (!raw) return null;
-  try {
-    const o = JSON.parse(raw) as { v?: unknown; choice?: unknown; at?: unknown };
-    if (o?.v !== 1 || (o.choice !== "granted" && o.choice !== "denied") || typeof o.at !== "number") return null;
-    if (o.at > now + DAY_MS || now - o.at > CONSENT_DAYS * DAY_MS) return null;
-    return o.choice;
-  } catch {
-    return null;
-  }
-}
-
-/** What the page does: the browser's DNT / GPC wins over everything. */
-export function consentState(raw: string | null | undefined, optsOut: boolean, now: number): ConsentState {
-  if (optsOut) return "optout";
-  return parseConsent(raw, now) ?? "unknown";
 }
 
 // ─── Page location (no secrets) ─────────────────────────────────────────────

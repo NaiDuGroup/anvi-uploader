@@ -3,18 +3,30 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CONSENT_KEY, PURCHASES_KEY, serializeConsent } from "@/lib/shop/analytics/thirdParty";
+import { CONSENT_KEY, COOKIE_TEXT_VERSION, type ConsentLogEntry, type ConsentRecord } from "@/lib/shop/analytics/cookieConsent";
+import { PURCHASES_KEY } from "@/lib/shop/analytics/thirdParty";
+
+type Consent = "granted" | "denied" | "stats" | "ads";
+const CHOICE = {
+  granted: { analytics: true, marketing: true },
+  denied: { analytics: false, marketing: false },
+  stats: { analytics: true, marketing: false },
+  ads: { analytics: false, marketing: true },
+} as const;
 
 type Fake = {
   win: Record<string, unknown> & { dataLayer?: unknown[]; fbq?: { queue: unknown[][] } };
   store: Map<string, string>;
+  jar: Set<string>;
 };
 
 function fakeBrowser(
-  opts: { consent?: "granted" | "denied"; dnt?: boolean; path?: string; search?: string; referrer?: string } = {},
+  opts: { consent?: Consent; cookies?: string[]; dnt?: boolean; path?: string; search?: string; referrer?: string } = {},
 ): Fake {
   const store = new Map<string, string>();
-  if (opts.consent) store.set(CONSENT_KEY, serializeConsent(opts.consent, Date.now()));
+  if (opts.consent) {
+    store.set(CONSENT_KEY, JSON.stringify({ v: 2, ...CHOICE[opts.consent], at: Date.now(), textVersion: COOKIE_TEXT_VERSION, ...(opts.consent === "denied" ? {} : { id: "c".repeat(32) }) }));
+  }
   const pathname = opts.path ?? "/shop/p/cana";
   const search = opts.search ?? "?utm_source=fb&phone=069";
   const win: Fake["win"] = {
@@ -35,8 +47,18 @@ function fakeBrowser(
   };
   vi.stubGlobal("window", win);
   vi.stubGlobal("navigator", { doNotTrack: opts.dnt ? "1" : null, userAgent: "Mozilla/5.0" });
-  vi.stubGlobal("document", { referrer: opts.referrer ?? "https://anvi.md/comanda/SECRET", cookie: "" });
-  return { win, store };
+  const jar = new Set(opts.cookies ?? []);
+  vi.stubGlobal("document", {
+    referrer: opts.referrer ?? "https://anvi.md/comanda/SECRET",
+    get cookie() {
+      return [...jar].map((n) => `${n}=1`).join("; ");
+    },
+    set cookie(v: string) {
+      if (/expires=Thu, 01 Jan 1970/.test(v)) jar.delete(v.split("=")[0]!);
+    },
+  });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+  return { win, store, jar };
 }
 
 async function load(env: { ga?: string; meta?: string; rate?: string } = { ga: "G-TEST123", meta: "1234567890" }) {
@@ -81,7 +103,7 @@ describe("adapter", () => {
     m = await load();
     m.forwardShopEvent("checkout_start");
     expect(f.win.dataLayer).toBeUndefined();
-    expect(m.readConsent()).toBe("optout");
+    expect(m.readConsent().status).toBe("optout");
   });
 
   it("no ids: nothing at all", async () => {
@@ -209,15 +231,201 @@ describe("adapter", () => {
     expect(store.has(PURCHASES_KEY)).toBe(false);
   });
 
-  it("setConsent stores the choice for the banner", async () => {
-    const { store } = fakeBrowser();
+});
+
+function layerOf(win: Fake["win"]): unknown[][] {
+  return (win.dataLayer ?? []).map((a) => Array.from(a as ArrayLike<unknown>));
+}
+const record = (f: Fake) => JSON.parse(f.store.get(CONSENT_KEY) ?? "null") as ConsentRecord;
+const sentEntries = () =>
+  (fetch as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls.map((c) => JSON.parse(c[1].body as string) as ConsentLogEntry);
+const settle = () => new Promise((r) => setTimeout(r, 0));
+const PAGE = { path: "/shop/p/cana", search: "", referrer: "" };
+const DENIED_ADS = { ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied" };
+
+describe("categories", () => {
+  it("statistics only: GA with ad signals denied, no Pixel", async () => {
+    const { win } = fakeBrowser({ ...PAGE, consent: "stats" });
     const m = await load();
-    expect(m.readConsent()).toBe("unknown");
-    m.setConsent("denied");
-    expect(m.readConsent()).toBe("denied");
-    expect(store.has(CONSENT_KEY)).toBe(true);
-    m.setConsent("granted");
-    expect(m.consentGranted()).toBe(true);
+    expect(m.allowedTrackers()).toEqual({ ga: true, pixel: false });
+    m.forwardShopEvent("page_view");
+    await m.trackPurchase("1", 100, 20);
+    expect(win.fbq).toBeUndefined();
+    expect(layerOf(win)[1]).toEqual(["consent", "update", { analytics_storage: "granted", ...DENIED_ADS }]);
+    expect(gaEvents(win).map((e) => e[1])).toEqual(["page_view", "view_item", "purchase"]);
+  });
+
+  it("advertising only: the Pixel, no GA at all", async () => {
+    const { win } = fakeBrowser({ ...PAGE, consent: "ads" });
+    const m = await load();
+    expect(m.allowedTrackers()).toEqual({ ga: false, pixel: true });
+    m.forwardShopEvent("page_view");
+    await m.trackPurchase("1", 100, 20);
+    expect(win.dataLayer).toBeUndefined();
+    expect(win.gtag).toBeUndefined();
+    expect(pixelTracks(win).map((a) => a[1])).toEqual(["PageView", "ViewContent", "Purchase"]);
+  });
+
+  it("one id configured: its tracker only; advertising alone with GA4 alone runs nothing and claims no purchase", async () => {
+    fakeBrowser({ ...PAGE, consent: "granted" });
+    let m = await load({ ga: "G-TEST123" });
+    expect([m.STATS_OFFERED, m.allowedTrackers()]).toEqual([true, { ga: true, pixel: false }]);
+    const f = fakeBrowser({ ...PAGE, consent: "ads" });
+    m = await load({ ga: "G-TEST123" });
+    expect(m.allowedTrackers()).toEqual({ ga: false, pixel: false });
+    await m.trackPurchase("1", 100, 20);
+    expect(f.store.has(PURCHASES_KEY)).toBe(false);
+    expect(f.win.dataLayer).toBeUndefined();
+
+    fakeBrowser(PAGE);
+    m = await load({ meta: "1234567890" });
+    expect(m.STATS_OFFERED).toBe(false);
+    m.saveConsent({ analytics: false, marketing: true }, "accept_all", "ro");
+    expect(m.allowedTrackers()).toEqual({ ga: false, pixel: true });
+    expect(sentEntries()[0]!.textVersion).toBe(`${COOKIE_TEXT_VERSION}-ads`);
+  });
+
+  it("statistics → both on one page: the Pixel catches up, GA gets no second page view, the purchase is not repeated", async () => {
+    const f = fakeBrowser({ ...PAGE, consent: "stats" });
+    const m = await load();
+    m.forwardShopEvent("page_view");
+    await m.trackPurchase("77", 100, 20);
+    m.saveConsent(CHOICE.granted, "save", "ro");
+    m.replayPageView();
+    m.replayPageView();
+    await m.trackPurchase("77", 100, 20);
+    expect(f.win.location).toMatchObject({ reload: expect.any(Function) });
+    expect((f.win.location as unknown as { reload: unknown }).reload).not.toHaveBeenCalled();
+    expect(gaEvents(f.win).map((e) => e[1])).toEqual(["page_view", "view_item", "purchase"]);
+    expect(pixelTracks(f.win).map((a) => a[1])).toEqual(["PageView", "ViewContent"]);
+    const updates = layerOf(f.win).filter((a) => a[0] === "consent" && a[1] === "update");
+    expect(updates).toHaveLength(2);
+    expect(updates[1]![2]).toEqual({ analytics_storage: "granted", ad_storage: "granted", ad_user_data: "granted", ad_personalization: "granted" });
+  });
+
+  it("advertising → both: GA catches up, no second PageView", async () => {
+    const { win } = fakeBrowser({ ...PAGE, consent: "ads" });
+    const m = await load();
+    m.forwardShopEvent("page_view");
+    m.saveConsent(CHOICE.granted, "accept_all", "ro");
+    m.replayPageView();
+    expect(gaEvents(win).map((e) => e[1])).toEqual(["page_view", "view_item"]);
+    expect(pixelTracks(win).map((a) => a[1])).toEqual(["PageView", "ViewContent"]);
+  });
+});
+
+describe("withdrawal", () => {
+  const COOKIES = ["_ga", "_ga_TEST123", "_gid", "_gat_x", "_fbp", "_fbc", "_gcl_au", "shop_lang"];
+  const reloads = (f: Fake) => (f.win.location as unknown as { reload: { mock: { calls: unknown[] } } }).reload.mock.calls.length;
+
+  it("deletes the cookies of the category taken back, stops its script and reloads", async () => {
+    for (const [choice, left] of [
+      ["stats", ["_ga", "_ga_TEST123", "_gid", "_gat_x", "shop_lang"]],
+      ["ads", ["_fbp", "_fbc", "_gcl_au", "shop_lang"]],
+      ["denied", ["shop_lang"]],
+    ] as const) {
+      const f = fakeBrowser({ ...PAGE, consent: "granted", cookies: COOKIES });
+      const m = await load();
+      m.forwardShopEvent("page_view");
+      m.saveConsent(CHOICE[choice], choice === "denied" ? "decline" : "save", "ro");
+      expect([...f.jar], choice).toEqual(left);
+      expect(reloads(f), choice).toBe(1);
+      expect(f.win["ga-disable-G-TEST123"], choice).toBe(choice !== "stats");
+      const revoked = (f.win.fbq!.queue as unknown[][]).some((a) => a[0] === "consent" && a[1] === "revoke");
+      expect(revoked, choice).toBe(choice !== "ads");
+    }
+  });
+
+  it("GA4 alone: taking back advertising only updates the signals, no reload", async () => {
+    const f = fakeBrowser({ ...PAGE, consent: "granted", cookies: COOKIES });
+    const m = await load({ ga: "G-TEST123" });
+    m.forwardShopEvent("page_view");
+    m.saveConsent(CHOICE.stats, "save", "ro");
+    expect(reloads(f)).toBe(0);
+    expect(layerOf(f.win).at(-1)).toEqual(["consent", "update", { analytics_storage: "granted", ...DENIED_ADS }]);
+    expect(f.jar.has("_gcl_au")).toBe(false);
+  });
+
+  it("page load after a refusal clears what a closing page wrote back; before any choice nothing is touched", async () => {
+    const f = fakeBrowser({ ...PAGE, consent: "stats", cookies: COOKIES });
+    (await load()).clearRefusedCookies();
+    expect([...f.jar]).toEqual(["_ga", "_ga_TEST123", "_gid", "_gat_x", "shop_lang"]);
+    const u = fakeBrowser({ ...PAGE, cookies: COOKIES });
+    (await load()).clearRefusedCookies();
+    expect(u.jar.size).toBe(COOKIES.length);
+  });
+
+  it("storage full: the earlier consent does not survive", async () => {
+    const f = fakeBrowser({ ...PAGE, consent: "granted" });
+    const m = await load();
+    Object.assign(f.win.localStorage as object, {
+      setItem: () => {
+        throw new Error("quota");
+      },
+      removeItem: (k: string) => void f.store.delete(k),
+    });
+    m.saveConsent(CHOICE.denied, "decline", "ro");
+    expect(m.readConsent()).toEqual({ status: "chosen", ...CHOICE.denied });
+    expect(f.store.has(CONSENT_KEY)).toBe(false);
+  });
+});
+
+describe("consent log", () => {
+  it("a first refusal sends nothing and gets no id", async () => {
+    const f = fakeBrowser(PAGE);
+    const m = await load();
+    m.saveConsent(CHOICE.denied, "decline", "ro");
+    m.flushConsentLog();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(record(f).id).toBeUndefined();
+    expect(m.readConsent().status).toBe("chosen");
+  });
+
+  it("given, changed, withdrawn: one request each, the same consent id, confirmed entries leave the queue", async () => {
+    const f = fakeBrowser(PAGE);
+    const m = await load();
+    for (const [c, via] of [["granted", "accept_all"], ["stats", "save"], ["stats", "save"], ["denied", "decline"]] as const) {
+      m.saveConsent(CHOICE[c], via, "ru");
+      await settle();
+      expect(record(f).pending).toBeUndefined();
+    }
+    const sent = sentEntries();
+    expect(sent.map((e) => e.action)).toEqual(["accept_all", "custom", "withdraw"]);
+    expect(new Set(sent.map((e) => e.consentId))).toEqual(new Set([record(f).id]));
+    expect(sent[0]).toMatchObject({ lang: "ru", textVersion: COOKIE_TEXT_VERSION });
+    expect((fetch as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]![1].keepalive).toBe(true);
+  });
+
+  it("server down: the choice holds, the same entry goes again on the next page view, never twice at once", async () => {
+    const f = fakeBrowser(PAGE);
+    const m = await load();
+    (fetch as unknown as { mockRejectedValueOnce(e: Error): void }).mockRejectedValueOnce(new Error("offline"));
+    m.saveConsent(CHOICE.granted, "accept_all", "ro");
+    m.flushConsentLog();
+    await settle();
+    expect(m.allowedTrackers()).toEqual({ ga: true, pixel: true });
+    expect(record(f).pending).toHaveLength(1);
+    (fetch as unknown as { mockResolvedValueOnce(r: Response): void }).mockResolvedValueOnce(new Response(null, { status: 500 }));
+    m.flushConsentLog();
+    await settle();
+    expect(record(f).pending).toHaveLength(1);
+    m.flushConsentLog();
+    await settle();
+    expect(record(f).pending).toBeUndefined();
+    expect(record(f)).toMatchObject(CHOICE.granted);
+    const ids = sentEntries().map((e) => e.id);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(1);
+  });
+
+  it("no ids or DNT: never sends", async () => {
+    const pending = [{ id: "a".repeat(32), consentId: "c".repeat(32), ...CHOICE.granted, textVersion: COOKIE_TEXT_VERSION, lang: "ro", action: "accept_all" }];
+    for (const [env, dnt] of [[{}, false], [undefined, true]] as const) {
+      const f = fakeBrowser({ ...PAGE, consent: "granted", dnt });
+      f.store.set(CONSENT_KEY, JSON.stringify({ ...record(f), pending }));
+      (await load(env)).flushConsentLog();
+      expect(fetch).not.toHaveBeenCalled();
+    }
   });
 });
 

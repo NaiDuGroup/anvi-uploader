@@ -131,6 +131,7 @@ export function shouldWatchUrl(url: string, origin: string): boolean {
   if (/\/(login|logout|register|otp|verify|reset-password|turnstile)(\/|$)/.test(p)) return false;
   if (p.startsWith("/api/auth/") || p.startsWith("/api/cabinet/auth/")) return false;
   if (p === "/api/shop/e") return false; // storefront funnel beacon
+  if (p === "/api/shop/consent") return false; // cookie consent log: retried silently
   return true;
 }
 

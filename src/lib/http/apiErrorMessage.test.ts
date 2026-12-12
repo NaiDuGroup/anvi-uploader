@@ -96,6 +96,7 @@ describe("shouldWatchUrl", () => {
     expect(shouldWatchUrl("/api/cabinet/auth/logout", o)).toBe(false);
     expect(shouldWatchUrl("/api/shop/account/login", o)).toBe(false);
     expect(shouldWatchUrl("/api/shop/e", o)).toBe(false);
+    expect(shouldWatchUrl("/api/shop/consent", o)).toBe(false);
   });
 });
 
