@@ -16,6 +16,18 @@ export function productPriceLabel(p: ShopProduct, lang: ShopLang): string {
   return varies ? shopT(lang)("fromPrice", { price }) : price;
 }
 
+/** Picture, name and «from» price shown above the two choices of an editor product (`BusinessCardChoice`). */
+export interface ProductIntro {
+  image: string | null;
+  name: string;
+  subtitle: string;
+  price: string;
+}
+
+export function productIntro(p: ShopProduct, lang: ShopLang): ProductIntro {
+  return { image: p.image, name: p.name, subtitle: p.subtitle, price: productPriceLabel(p, lang) };
+}
+
 export function ProductCard({
   product,
   lang,

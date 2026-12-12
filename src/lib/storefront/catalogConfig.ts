@@ -845,7 +845,7 @@ export const SHOP_PRODUCTS: ShopProductConfig[] = [
 // The rest of the studio stock (2026-11-05): bottles, games, Christmas, gifts, pens, bags… (`catalogStock.ts`).
 SHOP_PRODUCTS.push(...SHOP_STOCK_PRODUCTS);
 
-/** Products shown under «Cele mai comandate» on the home page, in order. */
+/** Products shown under «Alege un produs» on the home page, in order (hand-picked, not a sales ranking). */
 export const SHOP_POPULAR_SLUGS: string[] = [
   "carnet-a5",
   "cana-interior-colorat",

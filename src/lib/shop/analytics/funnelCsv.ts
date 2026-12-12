@@ -8,8 +8,8 @@ export const FUNNEL_STEP_RU: Record<FunnelStep, string> = {
   add_to_cart: "Добавили в корзину",
   cart_view: "Открыли корзину",
   checkout_start: "Начали оформление",
-  payment_start: "Перешли к оплате",
-  paid: "Оплатили",
+  payment_start: "Перешли к онлайн-оплате",
+  paid: "Оплатили онлайн",
 };
 
 const DEVICE_RU: Record<string, string> = { mobile: "Телефон", desktop: "Компьютер" };
@@ -19,7 +19,10 @@ export function shopFunnelCsv(r: ShopFunnelReport): string {
   const rows: (string | number | null)[][] = [];
   rows.push(["Воронка сайта", `${r.from} — ${r.to}`], []);
   rows.push(["Шаг", "Сессий", "% от предыдущего", "% от визитов", "Потеряно"]);
-  for (const s of r.steps) rows.push([FUNNEL_STEP_RU[s.step], s.sessions, s.fromPrev, s.fromStart, s.dropped]);
+  for (const s of r.steps) {
+    if (s.step === "payment_start") rows.push(["Заказы на сайте (число заказов, не сессий)", r.orders, null, null, null]);
+    rows.push([FUNNEL_STEP_RU[s.step], s.sessions, s.fromPrev, s.fromStart, s.dropped]);
+  }
   rows.push([]);
   rows.push(["Товар", "Slug", "Категория", "Просмотры", "В корзину", "Оформление", "Оплачено", "% в корзину", "Не добавили", "Добавили, но не оплатили"]);
   for (const p of r.products) {

@@ -5,6 +5,7 @@ import { SHOP_PRINT_SLUG } from "@/lib/storefront/printPrices";
 import { PS_PRODUCTS } from "@/lib/storefront/printShop/config";
 import { SHOP_UV_STICKERS_SLUG } from "@/lib/storefront/printShop/uvStickers";
 import { loadShopProductNamesRu } from "@/lib/shop/lineProductServer";
+import { SHOP_TEST_ORDER_NOTE_PREFIX } from "@/lib/shop/orderFlags";
 import type { ShopReportPeriod } from "@/lib/shop/report/period";
 import {
   buildFunnel,
@@ -38,10 +39,25 @@ async function productNamesRu(): Promise<Record<string, string>> {
   return names;
 }
 
+/** Orders placed on the site in the period: as the orders report counts them by default (`isReportableShopOrder`). */
+function countShopOrders(period: ShopReportPeriod): Promise<number> {
+  return prisma.order.count({
+    where: {
+      source: "shop",
+      deletedAt: null,
+      createdAt: { gte: period.start, lt: period.end },
+      AND: [
+        { OR: [{ paymentProvider: null }, { paymentProvider: { not: "test" } }] },
+        { OR: [{ notes: null }, { NOT: { notes: { startsWith: SHOP_TEST_ORDER_NOTE_PREFIX } } }] },
+      ],
+    },
+  });
+}
+
 /** The funnel section of the report for a period (SQL aggregates + the pure math in `funnel.ts`). */
 export async function loadShopFunnelReport(period: ShopReportPeriod): Promise<ShopFunnelReport> {
   const { start, end } = period;
-  const [stepRows, productRows, sourceRows, deviceRows, names] = await Promise.all([
+  const [stepRows, productRows, sourceRows, deviceRows, names, orders] = await Promise.all([
     prisma.$queryRaw<Array<FunnelStepCounts & { events: number }>>`
       SELECT
         COUNT(*)::int AS "events",
@@ -120,6 +136,7 @@ export async function loadShopFunnelReport(period: ShopReportPeriod): Promise<Sh
       FROM firsts f JOIN flags g USING (session_id)
       GROUP BY 1`,
     productNamesRu(),
+    countShopOrders(period),
   ]);
   const counts = stepRows[0];
   return {
@@ -127,6 +144,7 @@ export async function loadShopFunnelReport(period: ShopReportPeriod): Promise<Sh
     to: period.to,
     events: counts?.events ?? 0,
     steps: buildFunnel(counts ?? {}),
+    orders,
     products: productDropOff(productRows, names),
     sources: sourceTable(sourceRows),
     devices: deviceSplit(deviceRows),

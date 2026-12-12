@@ -25,17 +25,17 @@ export interface ShopNavGroupConfig {
   links: readonly ShopNavKey[];
 }
 
-/** The «Catalog» groups, in menu order. */
+/** The «Catalog» groups, in menu order: print first (most opened from the home page, 2026-12). */
 export const SHOP_NAV_GROUPS: readonly ShopNavGroupConfig[] = [
+  {
+    id: "print",
+    title: { ro: "Tipar", ru: "Печать", en: "Printing" },
+    links: [PS_CATEGORY_SLUG, "printare", SHOP_LF_CATEGORY_SLUG],
+  },
   {
     id: "photo-gifts",
     title: { ro: "Cadouri cu poza ta", ru: "Подарки с вашим фото", en: "Gifts with your photo" },
     links: ["cani", "caiete", "tricouri", "jucarii", "cadouri"],
-  },
-  {
-    id: "print",
-    title: { ro: "Tipar", ru: "Печать", en: "Printing" },
-    links: [PS_CATEGORY_SLUG, SHOP_LF_CATEGORY_SLUG, "printare"],
   },
   {
     id: "merch",
