@@ -79,7 +79,7 @@ describe("layoutEmptyHintKind", () => {
     }
     const pen = (id: string) => PEN_TEMPLATES.find((t) => t.id === id)!;
     expect(layoutEmptyHintKind(pen("logo_only"))).toBe("logo");
-    expect(layoutEmptyHintKind(pen("photo_only"))).toBe("photo");
+    expect(layoutEmptyHintKind(pen("photo_only"))).toBe("logo");
     expect(layoutEmptyHintKind(pen("text_only"))).toBe("photoOrText");
     expect(layoutEmptyHintKind(pen("text_logo"))).toBe("photoOrText");
   });

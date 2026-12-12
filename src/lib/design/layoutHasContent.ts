@@ -30,14 +30,17 @@ export function layoutRendersText(template: LayoutContentTemplate): boolean {
   return !template.noText && template.textSlot !== null;
 }
 
-/** Pen templates whose only upload is a logo (the editor calls it «Logo»). */
-const LOGO_TEMPLATE_IDS = new Set(["logo_only"]);
+/**
+ * Pen templates without text. The pen editor labels its upload «Добавить лого»
+ * on both, so the hint says «логотип» too.
+ */
+const LOGO_TEMPLATE_IDS = new Set(["logo_only", "photo_only"]);
 
 /**
  * Which hint to show under the disabled «Next» of an empty layout:
  * - `photoOrText` — the template renders a caption, so either one helps;
- * - `photo` — no text on this template (panorama_no_text, pen photo_only);
- * - `logo` — pen logo_only, where the upload is the client's logo.
+ * - `photo` — no text on this template (panorama_no_text);
+ * - `logo` — pen logo_only / photo_only, where the upload is labelled «лого».
  */
 export type LayoutEmptyHintKind = "photoOrText" | "photo" | "logo";
 
