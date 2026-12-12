@@ -382,6 +382,12 @@ export interface TranslationDictionary {
     searchPlaceholder: string;
     clearSearch: string;
     noOrders: string;
+    /** Above the list: the order the search named by number is shown whatever the filters. */
+    searchPinnedNote: (orderNumber: number) => string;
+    /** «Ещё 3 заказа по этому поиску скрыты фильтрами» (the «показать» link follows). */
+    searchHiddenByFilters: (count: number) => string;
+    /** Link after `searchHiddenByFilters`: clears the filters, keeps the search. */
+    searchHiddenShow: string;
     loadingOrders: string;
     order: string;
     take: string;

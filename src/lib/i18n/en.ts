@@ -343,6 +343,12 @@ export const en: TranslationDictionary = {
     searchPlaceholder: "Search by phone or order number...",
     clearSearch: "Clear search",
     noOrders: "No orders found",
+    searchPinnedNote: (n) => `Order #${n} found by number — filters do not apply to it`,
+    searchHiddenByFilters: (n) =>
+      n === 1
+        ? "1 more order for this search is hidden by filters"
+        : `${n} more orders for this search are hidden by filters`,
+    searchHiddenShow: "show",
     loadingOrders: "Loading orders...",
     order: "Order",
     take: "Take",

@@ -372,6 +372,15 @@ export const ru: TranslationDictionary = {
     searchPlaceholder: "Поиск по телефону или номеру заказа...",
     clearSearch: "Очистить поиск",
     noOrders: "Заказы не найдены",
+    searchPinnedNote: (n) => `Заказ #${n} найден по номеру — фильтры к нему не применяются`,
+    searchHiddenByFilters: (n) => {
+      const m10 = n % 10;
+      const m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return `Ещё ${n} заказ по этому поиску скрыт фильтрами`;
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return `Ещё ${n} заказа по этому поиску скрыты фильтрами`;
+      return `Ещё ${n} заказов по этому поиску скрыты фильтрами`;
+    },
+    searchHiddenShow: "показать",
     loadingOrders: "Загрузка заказов...",
     order: "Заказ",
     take: "Взять",

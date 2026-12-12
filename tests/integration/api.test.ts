@@ -10,6 +10,7 @@ import {
   guestOrderRow,
 } from "./helpers";
 import { seedOrderWithFiles } from "./orderSeed";
+import type { Prisma } from "@prisma/client";
 
 const shouldRun = Boolean(
   process.env.TEST_BASE_URL ?? process.env.PLAYWRIGHT_BASE_URL,
@@ -509,6 +510,115 @@ describe.skipIf(!shouldRun)("integration: HTTP API", () => {
       expect(ids).toContain(order.id);
 
       await prisma.order.delete({ where: { id: order.id } });
+    });
+  });
+
+  // ── Order number beats the filters; search matches hidden by filters ──
+
+  describe("GET /api/orders — order-number search ignores the filters; hidden-by-filters count", () => {
+    const seeded: string[] = [];
+    afterAll(async () => {
+      await prisma.order.deleteMany({ where: { id: { in: seeded } } });
+    });
+
+    async function seed(data: Partial<Prisma.OrderUncheckedCreateInput> & { phone: string }) {
+      const o = await seedOrderWithFiles(
+        {
+          publicToken: nanoid(21),
+          expiresAt: new Date(Date.now() + 86_400_000),
+          status: "NEW",
+          ...data,
+        },
+        [{ fileName: "pin.pdf", fileUrl: testUploadKey("pin-key"), copies: 1, color: "bw" }],
+      );
+      seeded.push(o.id);
+      return o;
+    }
+    const get = async (path: string) => {
+      const res = await fetch(`${baseUrl()}${path}`, { headers: { Cookie: adminCookie } });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    it("a delivered workshop-less guest order is found by number under owner + extra + status filters, first", async () => {
+      // A guest order (no creator), delivered, unpaid: hidden by «Мои», «Оплачен», «В работе».
+      const order = await seed({ phone: `+3736${Date.now().toString().slice(-7)}`, status: "DELIVERED", isPaid: false });
+      const filters = "createdBy=mine&paid=paid&hideDelivered=true&statuses=NEW";
+      for (const q of [`${order.orderNumber}`, `%23${order.orderNumber}`, `%20${order.orderNumber}%20`]) {
+        const body = await get(`/api/orders?search=${q}&${filters}`);
+        expect(body.orders[0]?.id).toBe(order.id);
+        expect(body.pinnedOrderId).toBe(order.id);
+        expect(body.totalCount).toBeGreaterThanOrEqual(1);
+      }
+      // Without the number the filters apply as usual.
+      const plain = await get(`/api/orders?search=${encodeURIComponent(order.phone)}&${filters}`);
+      expect(plain.orders.map((o: { id: string }) => o.id)).not.toContain(order.id);
+      expect(plain.pinnedOrderId).toBeUndefined();
+    });
+
+    it("a workshop order found by number is in the ЦЕХ panel whatever the filters", async () => {
+      const order = await seed({
+        phone: `+3736${Date.now().toString().slice(-7)}`,
+        status: "SENT_TO_WORKSHOP",
+        isWorkshop: true,
+      });
+      const body = await get(`/api/orders/workshop-sidebar?search=${order.orderNumber}&createdBy=mine&statuses=NEW`);
+      expect(body.workshopOrders.map((o: { id: string }) => o.id)).toEqual([order.id]);
+      const list = await get(`/api/orders?search=${order.orderNumber}&createdBy=mine&includeWorkshop=false`);
+      expect(list.orders[0]?.id).toBe(order.id);
+    });
+
+    it("phone matches respect the filters; the hidden ones are counted apart", async () => {
+      // A digit run no other order's phone holds (the counts below are exact).
+      let digits = "";
+      for (let attempt = 0; attempt < 20 && !digits; attempt++) {
+        const d = `8${Math.floor(100000 + Math.random() * 900000)}`;
+        const [{ cnt }] = await prisma.$queryRaw<Array<{ cnt: bigint }>>`
+          SELECT COUNT(*)::bigint AS cnt FROM orders
+          WHERE regexp_replace(phone, '[^0-9]', '', 'g') LIKE ${`%${d}%`} OR order_number = ${Number(d)}`;
+        if (cnt === BigInt(0)) digits = d;
+      }
+      expect(digits).not.toBe("");
+      const mine = await seed({ phone: `+37369${digits}1`, createdBy: adminUserId });
+      const guest1 = await seed({ phone: `+37369${digits}2` });
+      const guest2 = await seed({ phone: `+37369${digits}3`, status: "DELIVERED" });
+
+      const list = await get(`/api/orders?search=${digits}&createdBy=mine`);
+      const ids = list.orders.map((o: { id: string }) => o.id);
+      expect(ids).toEqual([mine.id]);
+      expect(ids).not.toContain(guest1.id);
+      expect(list.pinnedOrderId).toBeUndefined();
+      // The list answer itself never carries the hidden count.
+      expect(list.hiddenByFilters).toBeUndefined();
+
+      expect(await get(`/api/orders/search-hidden-count?search=${digits}&createdBy=mine`)).toEqual({ hiddenByFilters: 2 });
+      expect(await get(`/api/orders/search-hidden-count?search=${digits}&createdBy=mine&hideDelivered=true`)).toEqual({
+        hiddenByFilters: 2,
+      });
+      expect(await get(`/api/orders/search-hidden-count?search=${digits}&hideDelivered=true`)).toEqual({
+        hiddenByFilters: 1,
+      });
+      // No filter or no search → 0.
+      expect(await get(`/api/orders/search-hidden-count?search=${digits}`)).toEqual({ hiddenByFilters: 0 });
+      expect(await get(`/api/orders/search-hidden-count?createdBy=mine`)).toEqual({ hiddenByFilters: 0 });
+      void guest2;
+    });
+
+    it("the order pinned by number is not counted as hidden", async () => {
+      const order = await seed({ phone: `+3736${Date.now().toString().slice(-7)}`, status: "DELIVERED" });
+      const body = await get(`/api/orders/search-hidden-count?search=${order.orderNumber}&hideDelivered=true`);
+      // Only other delivered orders whose phone holds those digits are hidden — never the pinned one.
+      const n = `%${order.orderNumber}%`;
+      const [{ cnt }] = await prisma.$queryRaw<Array<{ cnt: bigint }>>`
+        SELECT COUNT(*)::bigint AS cnt FROM orders
+        WHERE deleted_at IS NULL AND status = 'DELIVERED' AND id <> ${order.id}
+          AND (phone LIKE ${n} OR regexp_replace(phone, '[^0-9]', '', 'g') LIKE ${n})`;
+      expect(body.hiddenByFilters).toBe(Number(cnt));
+    });
+
+    it("search-hidden-count needs a staff session", async () => {
+      const res = await fetch(`${baseUrl()}/api/orders/search-hidden-count?search=1&createdBy=mine`);
+      expect(res.status).toBe(401);
     });
   });
 

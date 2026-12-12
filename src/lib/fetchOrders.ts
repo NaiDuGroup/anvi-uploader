@@ -1,12 +1,16 @@
 import { Prisma } from "@prisma/client";
-import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { prisma, prismaCachesPreparedStatements } from "./prisma";
-import { orderSearchSql } from "./orderSearchSql";
-import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
-import { orderExtraFilterSql } from "./orderExtraFilterSql";
+import { orderListFilterSql } from "./orderListFilterSql";
+import {
+  mergePinnedPage,
+  orderNumberPinFromSearch,
+  orderListSearchSql,
+  orderPinLookupSql,
+  pinnedPageWindow,
+} from "./orderSearchScope";
 import { EMPTY_ORDER_EXTRA_FILTERS, type OrderExtraFilters } from "./orderExtraFilterParams";
 import {
   DEFAULT_ORDER_PAGE_SIZE,
@@ -16,7 +20,6 @@ import { getStaffUsersMap } from "./staffUsersCache";
 import { getProcurementTodayCount } from "./procurementTodayCache";
 import { fetchWorkshopSidebarData } from "./fetchWorkshopSidebar";
 import { orderCountCap, orderListPagePlan } from "./orderListPagePlan";
-import { ORDER_STATUSES } from "./validations";
 import type { OrderStatus } from "./validations";
 import { LAYOUT_ISSUE_LINE_SELECT } from "./layoutIssue";
 import { staffLayoutIssueOrders, type LayoutIssueOrderRef } from "./layoutIssueQueries";
@@ -171,6 +174,11 @@ export interface FetchOrdersResult {
   totalCount: number;
   /** More orders than `totalCount` match: show «N+», keep «next page» enabled. */
   totalCountCapped: boolean;
+  /**
+   * The search named this order's number: it is first on page 1 and ignores
+   * every list filter (see `orderSearchScope`). Absent otherwise.
+   */
+  pinnedOrderId?: string;
   workshopOrders?: Record<string, unknown>[];
   currentUser: { id: string; name: string; role: string };
   procurementTodayCount?: number;
@@ -196,46 +204,27 @@ export async function fetchOrdersData(
   const client = params.client?.trim() ?? "";
   const hideDelivered = params.hideDelivered ?? false;
   const needsProcurementOnly = params.needsProcurementOnly ?? false;
-  const needsLayoutOnly = params.needsLayoutOnly ?? false;
   const dateFrom = params.dateFrom?.trim() ?? "";
   const dateTo = params.dateTo?.trim() ?? "";
   const includeWorkshop = params.includeWorkshop ?? true;
   const extra = params.extra ?? EMPTY_ORDER_EXTRA_FILTERS;
 
-  const validStatuses = new Set<string>(ORDER_STATUSES as readonly string[]);
-  const selectedStatuses: OrderStatus[] = (params.statuses ?? []).filter(
-    (s) => validStatuses.has(s),
-  ) as OrderStatus[];
-
   // Workshop has studio-admin parity — no is_workshop-only list filter.
   const workshopFilter = Prisma.sql``;
-  const searchFilter = orderSearchSql(search);
-  // «Кто создал» + «Клиент / дилер» (legacy `onlyMine` = «Мои»).
-  const ownerFilter = await orderOwnerFilterSql(user.id, { createdBy, client, onlyMine });
-  const hideDeliveredFilter = hideDelivered
-    ? Prisma.sql`AND status != 'DELIVERED'`
-    : Prisma.sql``;
-  const statusFilter =
-    selectedStatuses.length > 0
-      ? Prisma.sql`AND status = ANY(${selectedStatuses})`
-      : Prisma.sql``;
-  // Days are Chișinău calendar days, not UTC ones.
-  const dateFromStart = chisinauDayStart(dateFrom);
-  const dateToEnd = chisinauDayEndExclusive(dateTo);
-  const dateFromFilter = dateFromStart
-    ? Prisma.sql`AND created_at >= ${dateFromStart}`
-    : Prisma.sql``;
-  const dateToFilter = dateToEnd
-    ? Prisma.sql`AND created_at < ${dateToEnd}`
-    : Prisma.sql``;
-  const needsProcurementFilter = needsProcurementOnly
-    ? Prisma.sql`AND needs_procurement = true`
-    : Prisma.sql``;
-
-  const needsLayoutFilter = needsLayoutOnly
-    ? Prisma.sql`AND EXISTS (SELECT 1 FROM order_lines ol WHERE ol.order_id = orders.id AND ol.production_status = 'NEEDS_LAYOUT')`
-    : Prisma.sql``;
-  const extraFilter = orderExtraFilterSql(user.id, extra);
+  // An order-number search pins that order: read apart, shown first, no filters.
+  const pin = orderNumberPinFromSearch(search);
+  const searchFilter = orderListSearchSql(search, pin);
+  const {
+    selectedStatuses,
+    ownerFilter,
+    hideDeliveredFilter,
+    statusFilter,
+    dateFromFilter,
+    dateToFilter,
+    needsProcurementFilter,
+    needsLayoutFilter,
+    extraFilter,
+  } = await orderListFilterSql(user.id, params);
 
   const whereSql = Prisma.sql`
     WHERE deleted_at IS NULL
@@ -277,6 +266,9 @@ export async function fetchOrdersData(
   //   with it, ~45 ms at 30× today's data).
   const plan = orderListPagePlan({ page, limit, statuses: selectedStatuses, hideDelivered });
   const countCap = orderCountCap(plan);
+  // Order-number pin: rows `pageOffset`… of the filtered list (pinned order
+  // excluded) make the page; `topK` (offset + limit) still covers them.
+  const { pinnedIdPromise, pageOffset, pageLimit } = orderNumberPinQuery(pin, plan.offset, limit, measure);
   const NONE = Prisma.sql`SELECT NULL::text AS id, NULL::boolean AS is_prio, NULL::text AS status, NULL::timestamp AS created_at WHERE false`;
   const liveSelect = plan.live
     ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql} AND status <> 'DELIVERED'`
@@ -350,7 +342,7 @@ export async function fetchOrdersData(
       )
       SELECT p.id, counts.live, counts.delivered
       FROM counts
-      LEFT JOIN page_ids p ON p.rn > ${plan.offset} AND p.rn <= ${plan.offset + limit}
+      LEFT JOIN page_ids p ON p.rn > ${pageOffset} AND p.rn <= ${pageOffset + pageLimit}
       ORDER BY p.rn
     `;
   // A generic plan guesses filter selectivity, and a wrong guess makes the
@@ -374,11 +366,14 @@ export async function fetchOrdersData(
   // bound, and there is always a next page (countCap ≥ offset + limit). At or
   // below it `delivered_any` held every match, so the count is exact.
   const totalCountCapped = deliveredCount > countCap;
-  const totalCount = totalCountCapped ? countCap : liveCount + deliveredCount;
+  const pinnedOrderId = await pinnedIdPromise;
+  // The pinned order is one more row; a capped count stays «countCap+».
+  const totalCount = totalCountCapped ? countCap : liveCount + deliveredCount + (pinnedOrderId ? 1 : 0);
   const totalPages = totalCount > 0 ? Math.ceil(totalCount / limit) : 0;
-  const orderedIds = pageRows
+  const filteredIds = pageRows
     .map((r) => r.id)
     .filter((id): id is string => id !== null);
+  const orderedIds = pin == null ? filteredIds : mergePinnedPage(filteredIds, pinnedOrderId, plan.offset, limit);
   const currentUser = { id: user.id, name: user.name, role: user.role };
 
   const layoutIssueOrders = await layoutIssuesPromise;
@@ -390,6 +385,7 @@ export async function fetchOrdersData(
       totalPages: totalCount > 0 ? totalPages : 0,
       totalCount,
       totalCountCapped,
+      ...(pinnedOrderId && { pinnedOrderId }),
       layoutIssueOrders,
       currentUser,
       _timings: timings,
@@ -583,6 +579,7 @@ export async function fetchOrdersData(
     totalPages,
     totalCount,
     totalCountCapped,
+    ...(pinnedOrderId && { pinnedOrderId }),
     procurementTodayCount,
     layoutIssueOrders,
     ...(wantWorkshopSidebar && sidebarResult !== null && {
@@ -591,4 +588,25 @@ export async function fetchOrdersData(
     currentUser,
     _timings: timings,
   };
+}
+
+/**
+ * Order-number pin (`orderSearchScope`): the lookup runs beside the page query,
+ * which then reads the window `mergePinnedPage` needs. No pin: same window as
+ * before, nothing extra runs.
+ */
+function orderNumberPinQuery(
+  pin: number | null,
+  offset: number,
+  limit: number,
+  measure: <T>(label: string, run: () => Promise<T>) => Promise<T>,
+): { pinnedIdPromise: Promise<string | null>; pageOffset: number; pageLimit: number } {
+  if (pin == null) return { pinnedIdPromise: Promise.resolve(null), pageOffset: offset, pageLimit: limit };
+  const pinnedIdPromise = measure("pinnedOrder", () =>
+    prisma.$queryRaw<Array<{ id: string }>>(orderPinLookupSql(pin)),
+  ).then((rows) => rows[0]?.id ?? null);
+  // Awaited after the page query: a failure there must not leave this one unhandled.
+  pinnedIdPromise.catch(() => {});
+  const window = pinnedPageWindow(offset, limit);
+  return { pinnedIdPromise, pageOffset: window.offset, pageLimit: window.limit };
 }
