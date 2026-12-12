@@ -2173,24 +2173,7 @@ export interface TranslationDictionary {
     loginSubmit: string;
     loginSubmitting: string;
     loginError: string;
-    noAccount: string;
-    goToRegister: string;
-    registerTitle: string;
-    registerSubtitle: string;
-    registerKindIndividual: string;
-    registerKindLegal: string;
-    registerPhoneLabel: string;
-    registerPasswordLabel: string;
-    registerPasswordHint: string;
-    registerNameLabel: string;
-    registerCompanyLabel: string;
-    registerIdnoLabel: string;
-    registerEmailLabel: string;
-    registerSubmit: string;
-    registerSubmitting: string;
-    registerError: string;
-    registerDuplicate: string;
-    registerCompanyExists: string;
+    noAccessContactStudio: string;
     haveAccount: string;
     goToLogin: string;
     /** Button label of the standalone CTA at the bottom of public landing pages. */
