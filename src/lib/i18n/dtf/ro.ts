@@ -142,7 +142,7 @@ export const dtfRo: DtfDictionary = {
     close: "Închide",
     nesting: "Aranjăm după contur…",
     previewFailed: "Nu s-a putut aranja filmul",
-    layoutNote: (gapMm) => `fără contur · distanță ${gapMm} mm după contur · canal alb «White»`,
+    layoutNote: (gapMm) => `fără contur · distanță ${gapMm} mm după contur · canal alb «W1»`,
     unplaced: (count) => `nearanjate: ${count} transferuri (mai late decât filmul, fișier gol sau ilizibil)`,
     vectorPdfNote: (count) => `machete PDF: ${count} — albul e sub tot dreptunghiul; pentru contur exact încărcați PNG transparent`,
     pickTitle: "Ce așezăm pe film",

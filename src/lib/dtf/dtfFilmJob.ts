@@ -42,8 +42,8 @@ import {
   type NestShape,
 } from "./dtfFilmNest";
 
-/** Name of the white spot channel the RIP reads as white ink. */
-export const DTF_WHITE_SPOT_NAME = "White";
+/** Name of the white spot channel: RIIN reads W1, W2… as white ink (exact, case-sensitive). */
+export const DTF_WHITE_SPOT_NAME = "W1";
 
 const SHARP_OPTS = { limitInputPixels: false, failOn: "none" as const };
 const MAX_DPI = 300;

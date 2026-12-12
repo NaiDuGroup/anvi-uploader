@@ -64,7 +64,7 @@ export const printMethodsRu: PrintMethodsDictionary = {
       printableWidthCm: { label: "Печатная ширина" },
       gapCm: { label: "Отступ между макетами" },
       layoutGapMm: { label: "Зазор на плёнке в цехе", hint: "Раскладка в доске цеха: расстояние между реальными контурами рисунков. Прозрачные поля файла не учитываются." },
-      whiteChokeMm: { label: "Поджатие белой плашки", hint: "Белый канал «White» чуть меньше рисунка, чтобы не вылезал по краю." },
+      whiteChokeMm: { label: "Поджатие белой плашки", hint: "Белый канал «W1» чуть меньше рисунка, чтобы не вылезал по краю." },
       inkMlPerLinearMeter: { label: "Чернила на погонный метр" },
       powderGramsPerLinearMeter: { label: "Порошок на погонный метр" },
       runDiscount1MinQty: {

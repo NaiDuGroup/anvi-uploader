@@ -64,7 +64,7 @@ export const printMethodsEn: PrintMethodsDictionary = {
       printableWidthCm: { label: "Printable width" },
       gapCm: { label: "Gap between artworks" },
       layoutGapMm: { label: "Workshop film gap", hint: "Workshop board layout: distance between the real outlines of the artworks. Transparent file margins are ignored." },
-      whiteChokeMm: { label: "White underbase choke", hint: "The «White» spot channel is shrunk inside the artwork edge so it does not show." },
+      whiteChokeMm: { label: "White underbase choke", hint: "The «W1» spot channel is shrunk inside the artwork edge so it does not show." },
       inkMlPerLinearMeter: { label: "Ink per linear metre" },
       powderGramsPerLinearMeter: { label: "Powder per linear metre" },
       runDiscount1MinQty: {
