@@ -154,6 +154,7 @@ export function UvLineEditor({
   }
 
   const data = quote.ok ? quote.data : null;
+  const printTooLarge: boolean = !quote.ok && quote.code === "uv_print_too_large_for_item";
 
   // «Без переноса» only for film; stickers list it first.
   const placementOptions: MenuSelectOption<UvPlacement>[] = ([
@@ -341,7 +342,8 @@ export function UvLineEditor({
                     aria-label={e.widthCm}
                     placeholder={e.widthCm}
                     inputMode="decimal"
-                    className={cn(numberClass, !z.widthStr.trim() && "border-amber-300")}
+                    className={cn(numberClass, !z.widthStr.trim() && "border-amber-300", i === 0 && printTooLarge && "border-red-500")}
+                    aria-invalid={i === 0 && printTooLarge}
                     value={z.widthStr}
                     onChange={(ev) => setZone(i, { widthStr: ev.target.value })}
                   />
@@ -350,7 +352,8 @@ export function UvLineEditor({
                     aria-label={e.heightCm}
                     placeholder={e.heightCm}
                     inputMode="decimal"
-                    className={cn(numberClass, !z.heightStr.trim() && "border-amber-300")}
+                    className={cn(numberClass, !z.heightStr.trim() && "border-amber-300", i === 0 && printTooLarge && "border-red-500")}
+                    aria-invalid={i === 0 && printTooLarge}
                     value={z.heightStr}
                     onChange={(ev) => setZone(i, { heightStr: ev.target.value })}
                   />

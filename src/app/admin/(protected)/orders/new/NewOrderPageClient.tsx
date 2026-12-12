@@ -229,6 +229,7 @@ import { uvZoneFilePaperType, uvZoneIdFromPaperType } from "@/lib/uv/uvConstants
 import {
   emptyUvStickersDraft,
   quoteUvDraft,
+  uvConfirmItemText,
   uvDraftFromLineData,
   uvDraftItemSize,
   uvDraftQuantity,
@@ -6833,7 +6834,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         product = `${t.admin.productTypePostcard}${a.postcard ? ` · ${t.admin.postcard.purposes[a.postcard.purpose]}` : ""}`;
       else if (a?.productType === "dtf_apparel") product = t.dtf.productType;
       else if (a?.productType === "uv_print")
-        product = a.uv?.source === "stickers" ? t.productPicker.uvDtfStickers : t.uv.productType;
+        product =
+          a.uv?.source === "stickers"
+            ? t.productPicker.uvDtfStickers
+            : [t.uv.productType, gs ? "" : uvConfirmItemText(a.uv, uvCatalog, locale, t.uv.editor.cm)].filter(Boolean).join(" · ");
       else if (a?.productType === "sublimation_print") product = t.sublimation.productType;
       else if (a?.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
         const name = a.customItem?.name.trim();

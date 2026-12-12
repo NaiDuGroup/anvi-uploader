@@ -34,6 +34,7 @@ export const uvRo: UvDictionary = {
     uv_item_photo_required: "Adăugați o poză a articolului sau materialului — atelierul trebuie să vadă pe ce imprimă",
     uv_item_photo_invalid: "Poza articolului nu s-a încărcat — adăugați-o din nou",
     uv_item_size_required: "Indicați mărimea articolului (lățime × înălțime, cm)",
+    uv_print_too_large_for_item: "Imprimarea e mai mare decât încape pe articol — cel mult 21 cm pe fiecare latură",
     uv_print_larger_than_item: "Mărimea imprimării e mai mare decât articolul — verificați mărimile",
   },
   editor: {

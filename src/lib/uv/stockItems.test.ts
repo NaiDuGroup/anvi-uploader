@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { emptyUvDraft, quoteUvDraft, withUvItem } from "./uvDraft";
+import { emptyUvDraft, quoteUvDraft, withUvItem, uvConfirmItemText, uvDraftFromLineData } from "./uvDraft";
 import { INK_COSTS, SETTINGS, uuid } from "./uvTestFixtures";
+import { uvEn } from "@/lib/i18n/uv/en";
+import { uvRo } from "@/lib/i18n/uv/ro";
+import { uvRu } from "@/lib/i18n/uv/ru";
+import { uvInputFromLineData, withSavedMainZone } from "./uvInputFromLineData";
+import { uvLineInputSchema } from "./uvLineInput";
 import { stockVariantImageKey, uvItemDisplayName, uvStockItemsFromStockItems, uvVariantLabel, type UvStockItemRow } from "./stockItems";
 
 const category = (code: string, printMethods: string[], sortOrder = 0) => ({
@@ -137,6 +142,40 @@ describe("print size changed per order (thermoses)", () => {
     }
     // Picking the same thermos again keeps the typed size.
     expect(withUvItem(resized(t, "10", "3.5"), catalog(t), "stock", t.id).zones[0]).toMatchObject({ widthStr: "10", heightStr: "3.5" });
+  });
+
+  it("no side over 21 cm: refused for staff and dealers, real sizes pass", () => {
+    const t = { ...thermos({ ...SIZE, printSizeEditable: true }), id: uuid(1) };
+    for (const [w, h] of [["17", "2.5"], ["10", "3.5"], ["12", "2.5"], ["18.5", "2.5"], ["3.5", "12"], ["20", "18"], ["21", "21"]] as const) {
+      for (const customer of ["retail", "dealer"] as const) expect(quoteUvDraft(resized(t, w, h), customer, catalog(t)).ok, `${w}×${h}`).toBe(true);
+    }
+    for (const [w, h] of [["200", "200"], ["21.1", "2.5"], ["2.5", "21.1"], ["170", "25"]] as const) {
+      for (const customer of ["retail", "dealer"] as const) expect(quoteUvDraft(resized(t, w, h), customer, catalog(t)), `${w}×${h}`).toEqual({ ok: false, code: "uv_print_too_large_for_item" });
+    }
+    for (const dict of [uvRo, uvRu, uvEn]) expect(dict.errors.uv_print_too_large_for_item).toContain("21");
+  });
+
+  it("an old saved order over the limit opens and saves unchanged; another big size does not", () => {
+    const t = { ...thermos({ ...SIZE, printSizeEditable: true }), id: uuid(1) };
+    const q = quoteUvDraft(resized(t, "20", "18"), "retail", catalog(t));
+    if (!q.ok) throw new Error(q.code);
+    const stored = { ...q.data, zones: [{ ...q.data.zones[0]!, widthCm: 25, heightCm: 10 }] };
+    const draft = uvDraftFromLineData(stored);
+    const again = quoteUvDraft(draft, "retail", catalog(t));
+    expect(again.ok && [again.data.zones[0]!.widthCm, again.data.zones[0]!.heightCm]).toEqual([25, 10]);
+    const changed = { ...draft, zones: [{ ...draft.zones[0]!, widthStr: "26" }] };
+    expect(quoteUvDraft(changed, "retail", catalog(t))).toEqual({ ok: false, code: "uv_print_too_large_for_item" });
+    // The server takes the stored size from the order, never from the request.
+    const input = uvInputFromLineData(stored)!;
+    expect(withSavedMainZone(input, stored)).toMatchObject({ savedMainZone: { widthCm: 25, heightCm: 10 } });
+    expect(withSavedMainZone({ ...input, variantId: uuid(2) }, stored)!.savedMainZone).toBeUndefined();
+    expect(uvLineInputSchema.parse({ ...input, savedMainZone: { widthCm: 200, heightCm: 200 } })).not.toHaveProperty("savedMainZone");
+  });
+
+  it("the confirm step names the item, its colour and the print size", () => {
+    const t = { ...thermos({ ...SIZE, printSizeEditable: true }), id: uuid(1), variantLabel: "красный" };
+    expect(uvConfirmItemText(resized(t, "10", "3.5"), catalog(t), "ru", "см")).toBe(`${t.itemNames.ru} · красный · 10×3,5 см`);
+    expect(uvConfirmItemText(null, catalog(t), "ru", "см")).toBe("");
   });
 
   it("without the flag the card's size is fixed, as for pens", () => {

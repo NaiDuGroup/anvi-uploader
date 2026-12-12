@@ -1,5 +1,6 @@
 import { buildUvLineData } from "@/lib/uv/buildUvLineData";
 import {
+  UV_EDITABLE_PRINT_MAX_CM,
   UV_AS_IS_PLACEMENT,
   UV_DEFAULT_WHITE_LAYERS,
   UV_DTF_WHITE_LAYERS,
@@ -8,6 +9,8 @@ import {
   type UvTechnique,
 } from "@/lib/uv/uvConstants";
 import type { UvCatalogJson } from "@/lib/uv/dto";
+import { uvItemDisplayName } from "@/lib/uv/stockItems";
+import { uvSizeCmLabel } from "@/lib/uv/uvSizeLabel";
 import { isUvErrorCode, type UvErrorCode } from "@/lib/uv/uvErrors";
 import { UvLineError } from "@/lib/uv/uvLineCalc";
 import { uvLineInputSchema, uvZoneLargerThanItem, type UvLineInput } from "@/lib/uv/uvLineInput";
@@ -43,6 +46,8 @@ export interface UvDraft {
   itemHeightStr?: string;
   /** Client item: uploaded photo of the item / material (`previewUrl`: local blob for the wizard only). */
   photo?: UvDraftPhoto | null;
+  /** Saved line: the main print size it has in the order (`UvLineInput.savedMainZone`), for this variant. */
+  saved?: { variantId: string; widthCm: number; heightCm: number };
 }
 
 export interface UvDraftPhoto {
@@ -183,6 +188,18 @@ function parseCm(value: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/** Confirm step: what is printed — «Термос Smart · красный · 10 × 3,5 см» (item, colour, main print size). */
+export function uvConfirmItemText(draft: UvDraft | null | undefined, catalog: Pick<UvCatalogJson, "items">, locale: string, cm: string): string {
+  if (!draft) return "";
+  const item = draft.source === "stock" ? catalog.items.find((i) => i.id === draft.variantId) : undefined;
+  const name: string = item ? uvItemDisplayName({ name: item.name, names: item.itemNames, variantLabel: item.variantLabel }, locale) : draft.source === "client" ? draft.description.trim() : "";
+  const z = draft.zones[0];
+  const w = parseCm(z?.widthStr ?? "");
+  const h = parseCm(z?.heightStr ?? "");
+  const num = (n: number): string => (locale === "en" ? String(n) : String(n).replace(".", ","));
+  return [name, w && h ? uvSizeCmLabel(w, h, cm, num) : ""].filter(Boolean).join(" · ");
+}
+
 /** Item size typed for a client item (cm), or null while incomplete. */
 export function uvDraftItemSize(draft: UvDraft): { widthCm: number; heightCm: number } | null {
   if (draft.source !== "client") return null;
@@ -244,7 +261,9 @@ export function uvDraftToInput(draft: UvDraft): UvLineInput | null {
     })),
   };
   const parsed = uvLineInputSchema.safeParse(candidate);
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const saved = draft.saved?.variantId === parsed.data.variantId ? draft.saved : undefined;
+  return saved ? { ...parsed.data, savedMainZone: { widthCm: saved.widthCm, heightCm: saved.heightCm } } : parsed.data;
 }
 
 /**
@@ -291,6 +310,10 @@ export function uvDraftFromLineData(data: UvLineData): UvDraft {
             ? { fileUrl: data.clientItem.photo.fileUrl, fileName: data.clientItem.photo.fileName }
             : null,
         }
+      : {}),
+    // Only a size over today's limit needs to be remembered as the order's own.
+    ...(data.source === "stock" && data.item && data.zones[0] && Math.max(data.zones[0].widthCm, data.zones[0].heightCm) > UV_EDITABLE_PRINT_MAX_CM
+      ? { saved: { variantId: data.item.variantId, widthCm: data.zones[0].widthCm, heightCm: data.zones[0].heightCm } }
       : {}),
     quantityStr: String(data.quantity),
     zones: data.zones.map((z) => ({

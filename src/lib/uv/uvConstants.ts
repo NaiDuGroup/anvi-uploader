@@ -25,6 +25,11 @@ export const UV_PRINT_HEIGHT_KEY = "printHeightCm";
  * stays included in the item price whatever its size.
  */
 export const UV_PRINT_SIZE_EDITABLE_KEY = "printSizeEditable";
+/**
+ * Longest side (cm) of that print, included in the item price: what fits round
+ * or along the body. Longer is a typing slip (200 instead of 20.0).
+ */
+export const UV_EDITABLE_PRINT_MAX_CM = 21;
 
 /** Stock variants of the UV-DTF films, taken per linear metre (not loaded in a printer slot). */
 export const UV_DTF_FILM_A_SKU = "UV-DTF-FILM-A";
