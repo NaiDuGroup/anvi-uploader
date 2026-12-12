@@ -37,6 +37,24 @@ function buildRuntimeDatabaseUrl(): string | undefined {
 }
 
 /**
+ * True on a direct connection (local Postgres, any non-pooled host): Prisma then
+ * keeps named prepared statements, and Postgres may switch a statement run more
+ * than 5 times (list polling) to a generic plan that ignores the actual filter
+ * values. Through the Neon pooler (`pgbouncer=true`) statements are not cached,
+ * so every run is planned with its values anyway.
+ */
+export function prismaCachesPreparedStatements(): boolean {
+  const raw = buildRuntimeDatabaseUrl();
+  if (!raw) return true;
+  try {
+    const url = new URL(raw);
+    return url.searchParams.get("pgbouncer") !== "true" && url.searchParams.get("statement_cache_size") !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Options for `prisma.$transaction(cb, HEAVY_TX_OPTIONS)` on the order-create
  * and order-update paths.
  *

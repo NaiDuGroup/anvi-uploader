@@ -3,7 +3,7 @@ import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
-import { prisma } from "./prisma";
+import { prisma, prismaCachesPreparedStatements } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
 import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
 import { orderExtraFilterSql } from "./orderExtraFilterSql";
@@ -262,81 +262,100 @@ export async function fetchOrdersData(
 
   const layoutIssuesPromise = measure("layoutIssueOrders", () => staffLayoutIssueOrders());
 
-  // Page = live orders ∪ newest `offset + limit` DELIVERED per 🔥 group, sorted
-  // with the full list key (see `orderListPagePlan` for why that is exact).
+  // Page = live orders ∪ the newest DELIVERED orders per 🔥 group, sorted with
+  // the full list key (see `orderListPagePlan` for why that is exact). The same
+  // DELIVERED rows also give the count: they are read up to `countCap + 1` per
+  // group (countCap ≥ offset + limit), so one scan answers both — past the cap
+  // the list says «1000+» (an exact count of the whole archive grows with it,
+  // ~45 ms at 30× today's data).
   const plan = orderListPagePlan({ page, limit, statuses: selectedStatuses, hideDelivered });
   const countCap = orderCountCap(plan);
-  const liveWhere = plan.live ? Prisma.sql`${whereSql} AND status <> 'DELIVERED'` : null;
-  const deliveredWhere = plan.delivered ? Prisma.sql`${whereSql} AND status = 'DELIVERED'` : null;
   const NONE = Prisma.sql`SELECT NULL::text AS id, NULL::boolean AS is_prio, NULL::text AS status, NULL::timestamp AS created_at WHERE false`;
-  const liveSelect = liveWhere
-    ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${liveWhere}`
+  const liveSelect = plan.live
+    ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql} AND status <> 'DELIVERED'`
     : NONE;
-  const deliveredTop = (prio: boolean) =>
-    deliveredWhere
-      ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${deliveredWhere} AND is_prio = ${prio}
-          ORDER BY created_at DESC, id DESC LIMIT ${plan.topK}`
+  // `is_prio` and the LIMIT are inlined (a boolean and a computed integer), not
+  // bind parameters: with a parameter LIMIT a cached generic plan (a prepared
+  // statement after 5 runs on a direct connection) guesses 10% of the rows and
+  // may walk the whole archive for a rare filter.
+  const deliveredLimit = Prisma.raw(String(Math.trunc(countCap) + 1));
+  const deliveredNewest = (prio: boolean) =>
+    plan.delivered
+      ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql}
+          AND status = 'DELIVERED' AND is_prio = ${Prisma.raw(prio ? "true" : "false")}
+          ORDER BY created_at DESC, id DESC LIMIT ${deliveredLimit}`
       : NONE;
 
-  const [pageRows, countRows] = await Promise.all([
-    measure("listIds", () =>
-      prisma.$queryRaw<Array<{ id: string }>>`
-        WITH live_orders AS MATERIALIZED (
-          ${liveSelect}
-        ),
-        unread_orders AS (
-          SELECT DISTINCT c.order_id
-          FROM comments c
-          JOIN live_orders lo ON lo.id = c.order_id
-          LEFT JOIN comment_reads cr
-            ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-          WHERE cr.read_at IS NULL OR c.created_at > cr.read_at
-        ),
-        candidates AS (
-          SELECT * FROM live_orders
-          UNION ALL
-          (${deliveredTop(true)})
-          UNION ALL
-          (${deliveredTop(false)})
-        )
-        SELECT fo.id
-        FROM candidates fo
+  type PageRow = { id: string | null; live: bigint; delivered: bigint };
+  const pageSql = Prisma.sql`
+      WITH live_orders AS MATERIALIZED (
+        ${liveSelect}
+      ),
+      delivered_orders AS MATERIALIZED (
+        (${deliveredNewest(true)})
+        UNION ALL
+        (${deliveredNewest(false)})
+      ),
+      unread_orders AS (
+        SELECT DISTINCT c.order_id
+        FROM comments c
+        JOIN live_orders lo ON lo.id = c.order_id
+        LEFT JOIN comment_reads cr
+          ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
+        WHERE cr.read_at IS NULL OR c.created_at > cr.read_at
+      ),
+      page_ids AS (
+        SELECT fo.id,
+               row_number() OVER (
+                 ORDER BY fo.is_prio DESC,
+                          (u.order_id IS NOT NULL) DESC,
+                          CASE
+                            WHEN fo.status = 'NEW' THEN 0
+                            WHEN fo.status = 'IN_PROGRESS' THEN 0
+                            WHEN fo.status = 'DELIVERED' THEN 2
+                            ELSE 1
+                          END ASC,
+                          fo.created_at DESC,
+                          fo.id DESC
+               ) AS rn
+        FROM (SELECT * FROM live_orders UNION ALL SELECT * FROM delivered_orders) fo
         LEFT JOIN unread_orders u ON u.order_id = fo.id
-        ORDER BY fo.is_prio DESC,
-                 (u.order_id IS NOT NULL) DESC,
-                 CASE
-                   WHEN fo.status = 'NEW' THEN 0
-                   WHEN fo.status = 'IN_PROGRESS' THEN 0
-                   WHEN fo.status = 'DELIVERED' THEN 2
-                   ELSE 1
-                 END ASC,
-                 fo.created_at DESC,
-                 fo.id DESC
-        LIMIT ${limit} OFFSET ${plan.offset}
-      `,
-    ),
-    // Live orders are counted exactly (a few hundred, partial index). DELIVERED
-    // ones only up to `countCap + 1`: past that the list says «1000+» — an exact
-    // count of every DELIVERED order grows with the archive (~45 ms at 30×).
-    measure("count", () =>
-      prisma.$queryRaw<Array<{ live: bigint; delivered: bigint }>>`
-        SELECT
-          ${liveWhere ? Prisma.sql`(SELECT COUNT(*) FROM orders ${liveWhere})` : Prisma.sql`0`}::bigint AS live,
-          ${deliveredWhere
-            ? Prisma.sql`(SELECT COUNT(*) FROM (SELECT 1 FROM orders ${deliveredWhere} LIMIT ${countCap + 1}) d)`
-            : Prisma.sql`0`}::bigint AS delivered
-      `,
-    ),
-  ]);
+      ),
+      counts AS (
+        SELECT (SELECT COUNT(*) FROM live_orders)::bigint AS live,
+               (SELECT COUNT(*) FROM delivered_orders)::bigint AS delivered
+      )
+      SELECT p.id, counts.live, counts.delivered
+      FROM counts
+      LEFT JOIN page_ids p ON p.rn > ${plan.offset} AND p.rn <= ${plan.offset + limit}
+      ORDER BY p.rn
+    `;
+  // A generic plan guesses filter selectivity, and a wrong guess makes the
+  // newest-first LIMIT walk the whole archive (a 1-letter search: 20 → 230 ms
+  // at 30×). On a direct connection the statement is cached and polled, so ask
+  // for a plan with the actual values; through the pooler that is always so.
+  const pageRows = await measure("countAndListIds", () =>
+    prismaCachesPreparedStatements()
+      ? prisma
+          .$transaction([
+            prisma.$executeRaw`SET LOCAL plan_cache_mode = force_custom_plan`,
+            prisma.$queryRaw<PageRow[]>(pageSql),
+          ])
+          .then(([, rows]) => rows)
+      : prisma.$queryRaw<PageRow[]>(pageSql),
+  );
 
-  const liveCount = Number(countRows[0]?.live ?? 0);
-  const deliveredCount = Number(countRows[0]?.delivered ?? 0);
+  const liveCount = Number(pageRows[0]?.live ?? 0);
+  const deliveredCount = Number(pageRows[0]?.delivered ?? 0);
   // More than `countCap` DELIVERED → «countCap+»: `totalCount` is then a lower
-  // bound, and there is always a next page (countCap ≥ offset + limit).
+  // bound, and there is always a next page (countCap ≥ offset + limit). At or
+  // below it neither 🔥 group was cut, so the count is exact.
   const totalCountCapped = deliveredCount > countCap;
   const totalCount = totalCountCapped ? countCap : liveCount + deliveredCount;
   const totalPages = totalCount > 0 ? Math.ceil(totalCount / limit) : 0;
-  const orderedIds = pageRows.map((r) => r.id);
+  const orderedIds = pageRows
+    .map((r) => r.id)
+    .filter((id): id is string => id !== null);
   const currentUser = { id: user.id, name: user.name, role: user.role };
 
   const layoutIssueOrders = await layoutIssuesPromise;

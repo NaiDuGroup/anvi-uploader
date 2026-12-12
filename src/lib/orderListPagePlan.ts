@@ -10,13 +10,15 @@ import type { OrderStatus } from "./validations";
  * «🔥 first, then newest». That lets the page come from a small candidate set:
  *
  * - every filtered live (non-DELIVERED) order — a few hundred at most;
- * - the newest `offset + limit` filtered DELIVERED orders with 🔥;
- * - the newest `offset + limit` filtered DELIVERED orders without 🔥;
+ * - the newest filtered DELIVERED orders with 🔥, at least `offset + limit`;
+ * - the newest filtered DELIVERED orders without 🔥, at least `offset + limit`;
  *
- * sorted with the full key and cut with LIMIT / OFFSET. Any DELIVERED order
+ * sorted with the full key and cut at `offset` / `limit`. Any DELIVERED order
  * on the page is within the first `offset + limit` of its own (🔥 or not)
  * group, so the result is the same as sorting every filtered order, while the
  * DELIVERED part is read newest-first from an index and stops early.
+ * `fetchOrdersData` reads `orderCountCap + 1` per group, so the same rows also
+ * give the (capped) count.
  */
 export interface OrderListPagePlan {
   /** Read non-DELIVERED orders (false when the status filter is only DELIVERED). */
