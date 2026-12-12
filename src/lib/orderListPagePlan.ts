@@ -17,8 +17,9 @@ import type { OrderStatus } from "./validations";
  * on the page is within the first `offset + limit` of its own (🔥 or not)
  * group, so the result is the same as sorting every filtered order, while the
  * DELIVERED part is read newest-first from an index and stops early.
- * `fetchOrdersData` reads `orderCountCap + 1` per group, so the same rows also
- * give the (capped) count.
+ * When the filter matches at most `orderCountCap` DELIVERED orders,
+ * `fetchOrdersData` takes all of them instead (read once, in any order — that
+ * read is also the capped count).
  */
 export interface OrderListPagePlan {
   /** Read non-DELIVERED orders (false when the status filter is only DELIVERED). */

@@ -30,17 +30,26 @@ function oldPage(rows: Row[], page: number, limit: number): string[] {
   return [...rows].sort(compare).slice(offset, offset + limit).map((r) => r.id);
 }
 
-/** New query: live ∪ top-K DELIVERED per 🔥 group, then the same sort. */
-function newPage(rows: Row[], page: number, limit: number): string[] {
+/**
+ * New query (`fetchOrdersData`): live ∪ DELIVERED candidates, then the same
+ * sort. DELIVERED candidates = every match when there are at most `cap` of them
+ * (read in any order), else the newest offset + limit per 🔥 group.
+ */
+function newPage(rows: Row[], page: number, limit: number, cap: number): { ids: string[]; delivered: number } {
   const plan = orderListPagePlan({ page, limit, statuses: [], hideDelivered: false });
+  expect(cap).toBeGreaterThanOrEqual(plan.topK);
   const newest = (a: Row, b: Row) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
   const live = rows.filter((r) => r.status !== "DELIVERED");
+  // «any order»: shuffle, then LIMIT cap + 1.
+  const any = rows.filter((r) => r.status === "DELIVERED").sort((a, b) => (a.id < b.id ? -1 : 1)).reverse().slice(0, cap + 1);
   const top = (prio: boolean) =>
     rows.filter((r) => r.status === "DELIVERED" && r.isPrio === prio).sort(newest).slice(0, plan.topK);
-  return [...live, ...top(true), ...top(false)]
+  const delivered = any.length <= cap ? any : [...top(true), ...top(false)];
+  const ids = [...live, ...delivered]
     .sort(compare)
     .slice(plan.offset, plan.offset + limit)
     .map((r) => r.id);
+  return { ids, delivered: any.length };
 }
 
 function rng(seed: number) {
@@ -95,10 +104,20 @@ describe("orderListPagePlan", () => {
           unread: r() < 0.2,
         });
       }
+      const deliveredTotal = rows.filter((r) => r.status === "DELIVERED").length;
       for (const limit of [15, 100]) {
         const lastPage = Math.max(1, Math.ceil(n / limit));
         for (const page of [1, 2, 5, lastPage, lastPage + 1]) {
-          expect(newPage(rows, page, limit), `seed ${seed} page ${page} limit ${limit}`).toEqual(oldPage(rows, page, limit));
+          const topK = page * limit;
+          // Caps below and above the number of DELIVERED orders: both branches.
+          for (const cap of [topK, topK + 7, Math.max(topK, deliveredTotal), Math.max(topK, deliveredTotal) + 50]) {
+            const res = newPage(rows, page, limit, cap);
+            const tag = `seed ${seed} page ${page} limit ${limit} cap ${cap}`;
+            expect(res.ids, tag).toEqual(oldPage(rows, page, limit));
+            // Count: exact up to the cap, else «more than cap».
+            if (res.delivered <= cap) expect(res.delivered, tag).toBe(deliveredTotal);
+            else expect(deliveredTotal, tag).toBeGreaterThan(cap);
+          }
         }
       }
     }

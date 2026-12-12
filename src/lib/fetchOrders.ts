@@ -263,27 +263,39 @@ export async function fetchOrdersData(
   const layoutIssuesPromise = measure("layoutIssueOrders", () => staffLayoutIssueOrders());
 
   // Page = live orders ∪ the newest DELIVERED orders per 🔥 group, sorted with
-  // the full list key (see `orderListPagePlan` for why that is exact). The same
-  // DELIVERED rows also give the count: they are read up to `countCap + 1` per
-  // group (countCap ≥ offset + limit), so one scan answers both — past the cap
-  // the list says «1000+» (an exact count of the whole archive grows with it,
-  // ~45 ms at 30× today's data).
+  // the full list key (see `orderListPagePlan` for why that is exact).
+  // DELIVERED orders are read in one of two ways, each scanning them at most
+  // once:
+  // - `delivered_any`: up to `countCap + 1` filtered DELIVERED orders in any
+  //   order (the cheapest plan: hash join, seq scan, any index). It is the
+  //   count, and when it holds `countCap` or fewer rows it is every match, so
+  //   it is also the candidate set;
+  // - only when there are more (`countCap` ≥ offset + limit): `delivered_top`,
+  //   the newest offset + limit per 🔥 group, read newest-first from the index;
+  //   the filter then matches > countCap orders, so that walk stops early.
+  //   The list says «1000+» then (an exact count of the whole archive grows
+  //   with it, ~45 ms at 30× today's data).
   const plan = orderListPagePlan({ page, limit, statuses: selectedStatuses, hideDelivered });
   const countCap = orderCountCap(plan);
   const NONE = Prisma.sql`SELECT NULL::text AS id, NULL::boolean AS is_prio, NULL::text AS status, NULL::timestamp AS created_at WHERE false`;
   const liveSelect = plan.live
     ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql} AND status <> 'DELIVERED'`
     : NONE;
-  // `is_prio` and the LIMIT are inlined (a boolean and a computed integer), not
-  // bind parameters: with a parameter LIMIT a cached generic plan (a prepared
-  // statement after 5 runs on a direct connection) guesses 10% of the rows and
-  // may walk the whole archive for a rare filter.
-  const deliveredLimit = Prisma.raw(String(Math.trunc(countCap) + 1));
+  // `is_prio`, the limits and the cap are inlined (a boolean and computed
+  // integers), not bind parameters: a cached generic plan (a prepared statement
+  // after 5 runs on a direct connection) guesses 10% of the rows for a
+  // parameter LIMIT.
+  const topLimit = Prisma.raw(String(Math.trunc(plan.topK)));
+  const capSql = Prisma.raw(String(Math.trunc(countCap)));
+  const deliveredAny = plan.delivered
+    ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql}
+        AND status = 'DELIVERED' LIMIT ${capSql} + 1`
+    : NONE;
   const deliveredNewest = (prio: boolean) =>
     plan.delivered
       ? Prisma.sql`SELECT id, is_prio, status, created_at FROM orders ${whereSql}
           AND status = 'DELIVERED' AND is_prio = ${Prisma.raw(prio ? "true" : "false")}
-          ORDER BY created_at DESC, id DESC LIMIT ${deliveredLimit}`
+          ORDER BY created_at DESC, id DESC LIMIT ${topLimit}`
       : NONE;
 
   type PageRow = { id: string | null; live: bigint; delivered: bigint };
@@ -291,10 +303,21 @@ export async function fetchOrdersData(
       WITH live_orders AS MATERIALIZED (
         ${liveSelect}
       ),
-      delivered_orders AS MATERIALIZED (
+      delivered_any AS MATERIALIZED (
+        ${deliveredAny}
+      ),
+      delivered_count AS (
+        SELECT COUNT(*)::bigint AS n FROM delivered_any
+      ),
+      delivered_top AS MATERIALIZED (
         (${deliveredNewest(true)})
         UNION ALL
         (${deliveredNewest(false)})
+      ),
+      delivered_orders AS (
+        SELECT * FROM delivered_any WHERE (SELECT n FROM delivered_count) <= ${capSql}
+        UNION ALL
+        SELECT * FROM delivered_top WHERE (SELECT n FROM delivered_count) > ${capSql}
       ),
       unread_orders AS (
         SELECT DISTINCT c.order_id
@@ -323,7 +346,7 @@ export async function fetchOrdersData(
       ),
       counts AS (
         SELECT (SELECT COUNT(*) FROM live_orders)::bigint AS live,
-               (SELECT COUNT(*) FROM delivered_orders)::bigint AS delivered
+               (SELECT n FROM delivered_count) AS delivered
       )
       SELECT p.id, counts.live, counts.delivered
       FROM counts
@@ -349,7 +372,7 @@ export async function fetchOrdersData(
   const deliveredCount = Number(pageRows[0]?.delivered ?? 0);
   // More than `countCap` DELIVERED → «countCap+»: `totalCount` is then a lower
   // bound, and there is always a next page (countCap ≥ offset + limit). At or
-  // below it neither 🔥 group was cut, so the count is exact.
+  // below it `delivered_any` held every match, so the count is exact.
   const totalCountCapped = deliveredCount > countCap;
   const totalCount = totalCountCapped ? countCap : liveCount + deliveredCount;
   const totalPages = totalCount > 0 ? Math.ceil(totalCount / limit) : 0;
