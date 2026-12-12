@@ -68,6 +68,17 @@ export default async function ShopPrintShopCategoryPage() {
         ))}
       </div>
 
+      <Link
+        href={href("/shop/printare")}
+        className="flex items-center justify-between gap-3 rounded-2xl bg-(--soft) p-5 no-underline"
+      >
+        <span className="flex flex-col gap-0.5">
+          <b className="text-lg">{t("photoTileTitle")}</b>
+          <span className="text-sm text-(--muted)">{t("photoTileText")}</span>
+        </span>
+        <span aria-hidden="true" className="text-xl">→</span>
+      </Link>
+
       <section aria-labelledby="ps-on-request" className="mt-4 flex flex-col gap-3 rounded-2xl border-[1.5px] border-(--line) p-5 sm:p-6">
         <h2 id="ps-on-request" className="m-0 text-xl font-extrabold sm:text-2xl">
           {pt("onRequestTitle")}
