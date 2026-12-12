@@ -622,8 +622,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
               <Text
                 text={labels.safeZone}
                 x={surface.safeMm + px(4)}
-                // A low strip (pen, thermos on a phone): the label under the area (and its left / centre / right names) instead of over the design.
-                y={(H - surface.safeMm * 2) * scale < 48 ? H + px(labels.zones ? 26 : 4) : H - surface.safeMm - px(16)}
+                // A low strip (pen, thermos band): the label under the area (and its left / centre / right names) instead of over the design.
+                y={(H - surface.safeMm * 2) * scale < 48 || (labels.zones && !spec.zones.length) ? H + px(labels.zones ? 26 : 4) : H - surface.safeMm - px(16)}
                 fontSize={px(11)}
                 fontStyle="700"
                 fill="#1d4fbf"
