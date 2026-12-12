@@ -36,6 +36,7 @@ function databaseUrl(): string {
 }
 const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl());
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
 import { toDealerWizardBootstrap } from "@/lib/dealerWizardBootstrap";
@@ -66,6 +67,8 @@ describe.skipIf(!isLocalDb)("integration: stock thermos order", () => {
   let categoryCreated = false;
   let itemId: string;
   let variantId: string;
+  /** UV settings before the test: a fresh database has no price per m² for a client's item. */
+  let uvSettingsBefore: Prisma.InputJsonValue | null = null;
 
   const stock = async (): Promise<number> =>
     Number((await prisma.stockVariant.findUniqueOrThrow({ where: { id: variantId } })).stockQuantity);
@@ -82,6 +85,12 @@ describe.skipIf(!isLocalDb)("integration: stock thermos order", () => {
   });
 
   beforeAll(async () => {
+    const uv = await prisma.printMethod.findUniqueOrThrow({ where: { code: "uv" } });
+    uvSettingsBefore = (uv.settings ?? {}) as Prisma.InputJsonValue;
+    await prisma.printMethod.update({
+      where: { code: "uv" },
+      data: { settings: { ...(uvSettingsBefore as object), retailPricePerSqmMdl: 600, minimumZonePriceRetailMdl: 15 } },
+    });
     let category = await prisma.stockCategory.findUnique({ where: { code: "thermoses" } });
     if (!category) {
       categoryCreated = true;
@@ -119,6 +128,7 @@ describe.skipIf(!isLocalDb)("integration: stock thermos order", () => {
   });
 
   afterAll(async () => {
+    if (uvSettingsBefore) await prisma.printMethod.update({ where: { code: "uv" }, data: { settings: uvSettingsBefore } });
     await prisma.order.deleteMany({ where: { OR: [{ clientId }, { createdBy: { in: userIds } }] } });
     await prisma.stockMovement.deleteMany({ where: { variantId } });
     await prisma.stockItem.deleteMany({ where: { id: itemId } });
