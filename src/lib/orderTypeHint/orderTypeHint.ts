@@ -27,6 +27,8 @@ export type TypeHintTarget =
   | "mug"
   | "notebook"
   | "pen"
+  /** Stock thermos (category «Термосы»); only suggested with `thermosTile`. */
+  | "thermos"
   | "set";
 
 export interface TypeHint {
@@ -42,7 +44,12 @@ export interface TypeHintInput {
   notes?: string | null;
   /** File name(s) / link of this row. */
   fileNames?: readonly (string | null | undefined)[];
+  /** The product menu has the «Термосы» tile; without it thermos words give no hint. */
+  thermosTile?: boolean;
 }
+
+/** `StockCategory.code` of thermoses. */
+export const THERMOS_CATEGORY_CODE = "thermoses";
 
 export type PostcardHintPurpose = "postcard" | "invitation" | "diploma" | "certificate" | "voucher" | "card" | "bookmark";
 
@@ -100,7 +107,7 @@ const APPAREL = new RegExp(`${B}(${APPAREL_WORDS})`);
  * Keyword sets per target. Stems are matched from a word start; `E` closes
  * short Latin words that would otherwise hit longer ones (pix → pixel).
  */
-const RULES: readonly { target: Exclude<TypeHintTarget, "set">; re: RegExp }[] = [
+const RULES: readonly { target: Exclude<TypeHintTarget, "set" | "thermos">; re: RegExp }[] = [
   { target: "uv_dtf", re: UV_DTF },
   {
     target: "dtf_apparel",
@@ -134,6 +141,31 @@ const RULES: readonly { target: Exclude<TypeHintTarget, "set">; re: RegExp }[] =
   { target: "pen", re: new RegExp(`${B}(ручк|pi+x+${E}|pixuri|pixul|pixurile)`) },
 ];
 
+// Digits may follow a word («termos2.png»), letters may not: термоспрей, thermostat.
+const THERMOS_END = "(?![a-zа-я])";
+/**
+ * A thermos by its full word forms only, so термопресс, термоплёнка,
+ * термостакан, termotransfer, termosensibil stay out. A bare «termo» (how staff
+ * shorten it) counts unless it describes a press, film, label or paper roll.
+ */
+const THERMOS = new RegExp(
+  `${B}(термос(?:а|у|ом|е|ы|ов|ам|ами|ах|ик|ики|иков)?|termos(?:ul|ului|uri|urile|urilor|e|y|i|ov)?|thermos(?:es)?)${THERMOS_END}`,
+);
+const THERMOS_SHORT = new RegExp(`${B}termo${THERMOS_END}(?! ?-? ?(?:pres|transf|print|film|foli|pelic|plen|pl[io]n|etich|adez|hart|band|sensib|col|lip|vinil|label|paper))`);
+const THERMOS_SHORT_OTHER = new RegExp(`${B}(hartie|etichet|banda|bande|rola|role|pelicul|foli[ea]|film|aparat|vinil|adeziv)`);
+/** The client brings the thermos: UV on the client's item, nothing leaves our stock. */
+const CLIENT_OWN = new RegExp(
+  `${B}(aduc${THERMOS_END}|aduce|aducem|aduse?${THERMOS_END}|clientului|clientul aduce|мо[йи]${E}|сво[йиею]|принес|принос|клиента${E}|moi${E}|svoi)`,
+);
+/** The thermos of a ready gift set. */
+const GIFT_SET = new RegExp(`${B}(set${E}|setul|seturi|набор|комплект|complect)`);
+const NOT_GIFT_SET = /(nu (?:este|e) (?:din )?set|не (?:из )?набор[а-я]*)/g;
+
+function namesThermos(text: string): boolean {
+  if (!text || DOC_WORDS.test(text)) return false;
+  return THERMOS.test(text) || (THERMOS_SHORT.test(text) && !THERMOS_SHORT_OTHER.test(text));
+}
+
 /** Words of plain document printing / binding: the line really is paper print. */
 const DOC_WORDS = new RegExp(
   `${B}(документ|паспорт|ксерокс|ксерокоп|скан|договор|contract|buletin|pasaport|xerox|copie|scan|курсов|дипломн|реферат|teza|teze|licenta|lucrare de|proiect de diploma|diploma de|certificat de|переплет|spiral|пружин|copertare|referat|календар|calendar)`,
@@ -150,8 +182,8 @@ const CONTOUR_CUT = new RegExp(
 /** A mug's «ручка» is its handle: with a mug in the text, ручк is not a pen. */
 const RUCHKA = new RegExp(`${B}ручк`);
 
-function matchTargets(text: string): Set<Exclude<TypeHintTarget, "set">> {
-  const out = new Set<Exclude<TypeHintTarget, "set">>();
+function matchTargets(text: string): Set<Exclude<TypeHintTarget, "set" | "thermos">> {
+  const out = new Set<Exclude<TypeHintTarget, "set" | "thermos">>();
   if (!text || DOC_WORDS.test(text)) return out;
   const hasUvDtf = new RegExp(UV_DTF.source).test(text);
   // «UV-DTF наклейки» is UV-DTF; take it out before looking for DTF / stickers.
@@ -194,8 +226,36 @@ const PRIORITY: readonly TypeHintTarget[] = [
   "pen",
   "notebook",
   "mug",
+  "thermos",
   "set",
 ];
+
+type ThermosTarget = "thermos" | "uv_print" | "set";
+const NO_THERMOS: { file: ThermosTarget | null; notes: ThermosTarget | null } = { file: null, notes: null };
+
+/**
+ * What «термос» in the file name / order comment means: our thermos, the
+ * client's own (UV on the client's item) or one from a gift set. Null when the
+ * text names another product too («UV-DTF наклейка на термос», «cana termos»,
+ * «pix din set cu termos»).
+ */
+function thermosTargets(
+  fileText: string,
+  notesText: string,
+  fromFile: ReadonlySet<TypeHintTarget>,
+  fromNotes: ReadonlySet<TypeHintTarget>,
+): { file: ThermosTarget | null; notes: ThermosTarget | null } {
+  const own: boolean = CLIENT_OWN.test(`${notesText} ; ${fileText}`);
+  const read = (text: string, others: ReadonlySet<TypeHintTarget>): ThermosTarget | null => {
+    if (others.size > 0 || !namesThermos(text)) return null;
+    if (GIFT_SET.test(text.replace(NOT_GIFT_SET, " "))) return "set";
+    return own ? "uv_print" : "thermos";
+  };
+  // «set pix + agenda + termos» with «termos_auriu.png»: the set's thermos; «UV-DTF» in the comment: a sticker.
+  const others: number = DESIGNER.filter((t) => fromNotes.has(t)).length;
+  if (others >= 2 || fromNotes.has("uv_dtf")) return NO_THERMOS;
+  return { file: read(fileText, fromFile), notes: read(notesText, fromNotes) };
+}
 
 /**
  * Best type suggestions for a `paper_print` row, best first (at most two).
@@ -220,7 +280,8 @@ export function suggestLineTypes(input: TypeHintInput): TypeHint[] {
     fromFile.delete("dtf_apparel");
     fromNotes.delete("dtf_apparel");
   }
-  if (fromFile.size === 0 && fromNotes.size === 0) {
+  const thermos = input.thermosTile ? thermosTargets(fileText, notesText, fromFile, fromNotes) : NO_THERMOS;
+  if (fromFile.size === 0 && fromNotes.size === 0 && !thermos.file && !thermos.notes) {
     if (DOC_WORDS.test(notesText)) return [];
     for (const [text, source] of [[notesText, "notes"], [fileText, "file"]] as const) {
       if (!heavyCutPaper(text)) continue;
@@ -243,9 +304,12 @@ export function suggestLineTypes(input: TypeHintInput): TypeHint[] {
   for (const t of fromFile) add(t, 3, "file");
   for (const t of fromNotes) add(t, 2, "notes");
 
+  if (thermos.file) add(thermos.file, 3, "file");
+  if (thermos.notes) add(thermos.notes, 2, "notes");
+
   // A gift set: the comment names two of pen / notebook / mug and the file does not pick one.
-  const designerInNotes = DESIGNER.filter((t) => fromNotes.has(t as Exclude<TypeHintTarget, "set">));
-  const designerInFile = DESIGNER.filter((t) => fromFile.has(t as Exclude<TypeHintTarget, "set">));
+  const designerInNotes = DESIGNER.filter((t) => fromNotes.has(t as Exclude<TypeHintTarget, "set" | "thermos">));
+  const designerInFile = DESIGNER.filter((t) => fromFile.has(t as Exclude<TypeHintTarget, "set" | "thermos">));
   if (designerInNotes.length >= 2 && designerInFile.length !== 1) {
     for (const t of designerInNotes) scores.delete(t);
     add("set", 2, "notes");

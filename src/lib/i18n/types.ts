@@ -617,6 +617,8 @@ export interface TranslationDictionary {
         pickItem: string;
         dismiss: string;
         also: string;
+        /** «Термос» (stock item tile). */
+        thermos: string;
         set: string;
         setHint: string;
         /** Button of the gift set hint: opens the «Набор» dialog. */
@@ -3294,6 +3296,8 @@ export interface TranslationDictionary {
     dtfIncludedPrintHint: string;
     uvIncludedPrint: string;
     uvDtfMethod: string;
+    /** The print size is a starting value, changed per order at the same price. */
+    uvSizeEditable: string;
     uvIncludedPrintHint: string;
     sellableHint: string;
     variantsSection: string;
@@ -3718,6 +3722,8 @@ export interface TranslationDictionary {
   pricePending: {
     chooseType: string;
     notPaperHint: string;
+    /** Same, while the product menu has the «Термосы» tile. */
+    notPaperHintWithThermosTile: string;
     notPaperAction: string;
     customTypeLabel: string;
     customTypeHint: string;

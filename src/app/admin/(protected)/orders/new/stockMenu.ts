@@ -93,7 +93,7 @@ function itemEntry(item: UvStockItemJson, method: StockMethod): StockMenuEntry {
     stockQuantity: item.stockQuantity,
     priceTiers: item.priceTiers,
     dealerPriceMdl: item.dealerPriceMdl,
-    printArea: method === "uv_print" ? item.printArea : null,
+    printArea: method === "uv_print" ? (item.printArea ?? (item.printSizeEditable ? (item.fallbackPrintArea ?? null) : null)) : null,
     methods: [method],
   };
 }

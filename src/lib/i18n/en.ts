@@ -550,6 +550,7 @@ export const en: TranslationDictionary = {
         pickItem: "Pick the item",
         dismiss: "No, it is printing",
         also: "also:",
+        thermos: "Thermos",
         set: "set",
         setHint: "Looks like a gift set (pen, notebook, mug / thermos).",
         makeSet: "Make it a gift set",
@@ -2988,6 +2989,7 @@ export const en: TranslationDictionary = {
     dtfIncludedPrintHint: "A print of this size is already in the item price. Blank = the usual: a logo up to 5×9 on caps, 10×10 on socks; other items carry no print and it is priced from the list. Another size in the order adds or takes off the list difference. 0 = no print in the price.",
     uvIncludedPrint: "UV print in the item price",
     uvDtfMethod: "UV-DTF (sticker)",
+    uvSizeEditable: "Size can be changed in the order (same price)",
     uvIncludedPrintHint: "Print size included in the item price (like sublimation mugs — price with print). UV-DTF — the item is printed with a sticker on film (mugs without sublimation).",
     itemPrintMethodsOwn: "Own print method — differs from the category.",
     sellableHint: "The item will appear on the future customer storefront",
@@ -3397,6 +3399,7 @@ export const en: TranslationDictionary = {
   pricePending: {
     chooseType: "Choose the position type",
     notPaperHint: "Not paper? Choose «Other item» and write what it is (thermos, puzzle, pillow…)",
+    notPaperHintWithThermosTile: "Not paper? Choose «Other item» and write what it is (puzzle, pillow…). Thermoses are among the stock items",
     notPaperAction: "Make it «Other item»",
     customTypeLabel: "Other item",
     customTypeHint: "Pillow, puzzle and more — the studio sets the price",

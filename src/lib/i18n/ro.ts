@@ -558,6 +558,7 @@ export const ro: TranslationDictionary = {
         pickItem: "Alege produsul",
         dismiss: "Nu, e tipar",
         also: "sau:",
+        thermos: "Termos",
         set: "set",
         setHint: "Pare a fi un set cadou (pix, carnet, cană / termos).",
         makeSet: "Fă-l set cadou",
@@ -3014,6 +3015,7 @@ export const ro: TranslationDictionary = {
     dtfIncludedPrintHint: "O imprimare de această mărime e deja inclusă în prețul articolului. Gol — ca de obicei: șepci logo până la 5×9, ciorapi 10×10, la celelalte articole imprimarea nu e inclusă și se ia după listă. Altă mărime în comandă — plus sau minus diferența din listă. 0 — fără imprimare în preț.",
     uvIncludedPrint: "Imprimare UV inclusă în preț",
     uvDtfMethod: "UV-DTF (autocolant)",
+    uvSizeEditable: "Mărimea se poate schimba în comandă (același preț)",
     uvIncludedPrintHint: "Mărimea imprimării inclusă în prețul articolului (ca la cănile de sublimare — preț cu imprimare). Bifa UV-DTF — articolul se printează cu autocolant pe film (căni fără sublimare).",
     itemPrintMethodsOwn: "Metodă proprie — diferă de categorie.",
     sellableHint: "Poziția va apărea în viitoarea vitrină pentru clienți",
@@ -3423,6 +3425,7 @@ export const ro: TranslationDictionary = {
   pricePending: {
     chooseType: "Alegeți tipul poziției",
     notPaperHint: "Nu e hârtie? Alegeți «Alt produs» și scrieți ce este (termos, puzzle, pernă…)",
+    notPaperHintWithThermosTile: "Nu e hârtie? Alegeți «Alt produs» și scrieți ce este (puzzle, pernă…). Termosurile sunt la produsele din stoc",
     notPaperAction: "Fă «Alt produs»",
     customTypeLabel: "Alt produs",
     customTypeHint: "Pernă, puzzle și altele — prețul îl stabilește studioul",

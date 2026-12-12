@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { emptyUvDraft, quoteUvDraft, withUvItem } from "./uvDraft";
+import { INK_COSTS, SETTINGS, uuid } from "./uvTestFixtures";
 import { stockVariantImageKey, uvItemDisplayName, uvStockItemsFromStockItems, uvVariantLabel, type UvStockItemRow } from "./stockItems";
 
 const category = (code: string, printMethods: string[], sortOrder = 0) => ({
@@ -107,5 +109,41 @@ describe("variant photos", () => {
     expect(stockVariantImageKey({ imageUrl: "catalog/stock/v.jpg" }, { imageUrl: "catalog/stock/i.jpg" })).toBe("catalog/stock/v.jpg");
     expect(stockVariantImageKey({ imageUrl: null }, { imageUrl: "catalog/stock/i.jpg" })).toBe("catalog/stock/i.jpg");
     expect(stockVariantImageKey({}, {})).toBeNull();
+  });
+});
+
+describe("print size changed per order (thermoses)", () => {
+  const thermos = (attributes: Record<string, unknown>) =>
+    uvStockItemsFromStockItems([
+      item("t", category("thermoses", ["uv"]), [variant("v", { sellPrice: "220", dealerPrice: "170" })], { attributes }),
+    ])[0]!;
+  const catalog = (t: ReturnType<typeof thermos>) => ({ items: [t], settings: SETTINGS, inkCosts: INK_COSTS });
+  const row = (t: ReturnType<typeof thermos>) => withUvItem(emptyUvDraft(catalog(t)), catalog(t), "stock", t.id);
+  const resized = (t: ReturnType<typeof thermos>, widthStr: string, heightStr: string) => {
+    const d = row(t);
+    return { ...d, quantityStr: "2", zones: [{ ...d.zones[0]!, widthStr, heightStr }] };
+  };
+  const SIZE = { printWidthCm: 17, printHeightCm: 2.5 };
+
+  it("starts with the card's size and keeps a typed one at the same price", () => {
+    const t = { ...thermos({ ...SIZE, printSizeEditable: true }), id: uuid(1) };
+    expect(t).toMatchObject({ printArea: null, fallbackPrintArea: { widthCm: 17, heightCm: 2.5 }, printSizeEditable: true });
+    expect(row(t).zones[0]).toMatchObject({ widthStr: "17", heightStr: "2.5", whiteLayers: 1, varnish: false, primer: false });
+    for (const [w, h] of [["17", "2.5"], ["10", "3.5"], ["12", "2.5"]] as const) {
+      for (const [customer, total] of [["retail", 440], ["dealer", 340]] as const) {
+        const q = quoteUvDraft(resized(t, w, h), customer, catalog(t));
+        expect(q.ok && [q.data.zones[0]!.widthCm, q.data.zones[0]!.heightCm, q.data.pricing.totalSellPriceMdl]).toEqual([Number(w), Number(h), total]);
+      }
+    }
+    // Picking the same thermos again keeps the typed size.
+    expect(withUvItem(resized(t, "10", "3.5"), catalog(t), "stock", t.id).zones[0]).toMatchObject({ widthStr: "10", heightStr: "3.5" });
+  });
+
+  it("without the flag the card's size is fixed, as for pens", () => {
+    const t = { ...thermos(SIZE), id: uuid(1) };
+    expect(t.printArea).toEqual({ widthCm: 17, heightCm: 2.5 });
+    expect(t.printSizeEditable).toBeUndefined();
+    const q = quoteUvDraft(resized(t, "10", "3.5"), "retail", catalog(t));
+    expect(q.ok && q.data.zones[0]!.widthCm).toBe(17);
   });
 });

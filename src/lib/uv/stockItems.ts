@@ -3,7 +3,7 @@ import { DEFAULT_LOCALE } from "@/lib/i18n/types";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { itemPrintsWith } from "@/lib/stock/unified/printMethods";
 import { shopFallbackPrintAreaCm } from "@/lib/storefront/catalogStock";
-import { UV_PRINT_HEIGHT_KEY, UV_PRINT_METHOD, UV_PRINT_WIDTH_KEY } from "@/lib/uv/uvConstants";
+import { UV_PRINT_HEIGHT_KEY, UV_PRINT_METHOD, UV_PRINT_SIZE_EDITABLE_KEY, UV_PRINT_WIDTH_KEY } from "@/lib/uv/uvConstants";
 import type { UvLocalizedNames, UvStockItemJson } from "@/lib/uv/dto";
 import type { UvItemSnapshot } from "@/lib/uv/types";
 import type { UvPrintArea } from "@/lib/uv/uvLineCalc";
@@ -87,6 +87,12 @@ export function stockItemPrintArea(attributes: unknown): UvPrintArea | null {
   return widthCm != null && heightCm != null ? { widthCm, heightCm } : null;
 }
 
+/** The card's print size is a starting value the order may change (`attributes.printSizeEditable`). */
+export function stockItemPrintSizeEditable(attributes: unknown): boolean {
+  if (attributes == null || typeof attributes !== "object" || Array.isArray(attributes)) return false;
+  return (attributes as Record<string, unknown>)[UV_PRINT_SIZE_EDITABLE_KEY] === true;
+}
+
 function namesOf(row: { nameRo: string; nameRu: string; nameEn: string }): UvLocalizedNames {
   return { ro: row.nameRo, ru: row.nameRu, en: row.nameEn };
 }
@@ -128,8 +134,10 @@ export function printableStockItemsFromStockItem(item: UvStockItemRow, method: s
   if (!itemPrintsWith(item, method)) return [];
   const itemNames: UvLocalizedNames = namesOf(item);
   const categoryNames: UvLocalizedNames = namesOf(item.category);
-  const printArea: UvPrintArea | null = stockItemPrintArea(item.attributes);
-  const fallback = printArea ? null : shopFallbackPrintAreaCm(item.sku);
+  const cardArea: UvPrintArea | null = stockItemPrintArea(item.attributes);
+  const sizeEditable: boolean = cardArea != null && stockItemPrintSizeEditable(item.attributes);
+  const printArea: UvPrintArea | null = sizeEditable ? null : cardArea;
+  const fallback = sizeEditable ? cardArea : printArea ? null : shopFallbackPrintAreaCm(item.sku);
   const printNorms: UvPrintNorms = parseUvPrintNorms(item.attributes);
   return item.variants
     .filter((v) => v.isActive)
@@ -154,6 +162,7 @@ export function printableStockItemsFromStockItem(item: UvStockItemRow, method: s
         dealerPriceMdl: dealer != null && dealer >= 0 ? dealer : null,
         printArea,
         ...(fallback ? { fallbackPrintArea: fallback } : {}),
+        ...(sizeEditable ? { printSizeEditable: true } : {}),
         printNorms,
       };
     });

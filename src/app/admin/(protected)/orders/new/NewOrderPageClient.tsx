@@ -360,6 +360,7 @@ import {
   normalizeHintText,
   parseHintPrefill,
   suggestLineTypes,
+  THERMOS_CATEGORY_CODE,
   type TypeHintInput,
   type TypeHintTarget,
 } from "@/lib/orderTypeHint/orderTypeHint";
@@ -688,18 +689,20 @@ function lfContourCutLineFields(
 }
 
 /** Text the «подсказка типа» reads for a row: the order comment and the row's file name / link. */
-function typeHintInputForSlot(slot: AdminWizardSlot | undefined, notes: string): TypeHintInput {
+function typeHintInputForSlot(slot: AdminWizardSlot | undefined, notes: string, thermosTile: boolean): TypeHintInput {
   return {
     notes,
+    thermosTile,
     fileNames: [slot?.file?.name ?? slot?.existingFile?.fileName ?? slot?.reuse?.fileName ?? null, slot?.linkUrl ?? null],
   };
 }
 
-/** Stock category the item picker opens on for a mug / notebook / pen hint. */
+/** Stock category the item picker opens on for a mug / notebook / pen / thermos hint. */
 const TYPE_HINT_STOCK_CATEGORY: Partial<Record<TypeHintTarget, string>> = {
   mug: "mugs",
   notebook: "notebooks",
   pen: "pens",
+  thermos: THERMOS_CATEGORY_CODE,
 };
 
 /**
@@ -2978,6 +2981,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       })),
     [stockEntries, locale],
   );
+  /** «Термосы» tile: hints offer it only while the category has an item to pick. */
+  const hasThermosTile: boolean = stockMenuTiles.some((c) => c.code === THERMOS_CATEGORY_CODE);
   const clientServiceTiles: ProductMenuClientService[] = useMemo(
     () => [
       { type: "uv_print", title: t.productPicker.clientUv, hint: t.productPicker.clientUvHint },
@@ -4867,12 +4872,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   /**
    * «Подсказка типа» accepted: the row becomes the suggested type with what the
    * text says (run, sticker shape / size, postcard size, paper weight); the
-   * file stays. Mug / notebook / pen open the item picker instead.
+   * file stays. Mug / notebook / pen / thermos open the item picker instead.
    */
   function applyTypeHint(slotId: string, target: TypeHintTarget): void {
     const row = assignBySlot[slotId];
     if (!row || row.productType !== "paper_print") return;
-    const input = typeHintInputForSlot(slots.find((x) => x.id === slotId), customer.notes);
+    const input = typeHintInputForSlot(slots.find((x) => x.id === slotId), customer.notes, hasThermosTile);
     const p = parseHintPrefill(target, input);
     const text = [input.notes ?? "", ...(input.fileNames ?? [])].filter(Boolean).join(" ");
     // Keep a run the manager already typed; only a blank / default 1 is replaced.
@@ -7666,12 +7671,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     {(() => {
                                       const hints =
                                         a.productType === "paper_print"
-                                          ? suggestLineTypes(typeHintInputForSlot(s, customer.notes))
+                                          ? suggestLineTypes(typeHintInputForSlot(s, customer.notes, hasThermosTile))
                                           : [];
                                       const hint = paperRowHint({
                                         productType: a.productType,
                                         dealerMode,
-                                        untyped: untypedSlotIds.has(s.id),
+                                        // A dealer's new row has no type yet: «termos» in the file name offers the stock thermos at once.
+                                        untyped:
+                                          untypedSlotIds.has(s.id) &&
+                                          (hints[0]?.target !== "thermos" || dismissedTypeHints.has(s.id)),
                                         inGiftSet: Boolean(a.giftSet),
                                         priced: parsedLinePriceMdl(a.linePriceStr) !== null,
                                         hasSuggestion: hints.length > 0,
@@ -7691,7 +7699,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                       // Dealers leave «Печать на бумаге» on thermoses, pillows, puzzles…: one click to «Другое изделие».
                                       return (
                                         <div data-testid="not-paper-hint" className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-900">
-                                          <p>{t.pricePending.notPaperHint}</p>
+                                          <p>{hasThermosTile ? t.pricePending.notPaperHintWithThermosTile : t.pricePending.notPaperHint}</p>
                                           <button
                                             type="button"
                                             data-testid="not-paper-switch"

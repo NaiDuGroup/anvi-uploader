@@ -1,7 +1,7 @@
 "use client";
 
 import { DTF_INCLUDED_PRINT_HEIGHT_KEY, DTF_INCLUDED_PRINT_WIDTH_KEY } from "@/lib/dtf/stockGarments";
-import { UV_PRINT_HEIGHT_KEY, UV_PRINT_WIDTH_KEY } from "@/lib/uv/uvConstants";
+import { UV_PRINT_HEIGHT_KEY, UV_PRINT_SIZE_EDITABLE_KEY, UV_PRINT_WIDTH_KEY } from "@/lib/uv/uvConstants";
 import { UV_NORM_KEYS } from "@/lib/uv/uvPrintNorms";
 import { useState } from "react";
 import { Loader2, Plus, Trash2, X } from "lucide-react";
@@ -198,6 +198,7 @@ export function StockItemModal({
   // UV: print included in the item price (`printWidthCm/HeightCm`) and UV-DTF as the usual method.
   const [uvW, setUvW] = useState<string>(() => attrNumberStr(item?.attributes, UV_PRINT_WIDTH_KEY));
   const [uvH, setUvH] = useState<string>(() => attrNumberStr(item?.attributes, UV_PRINT_HEIGHT_KEY));
+  const [uvSizeEditable, setUvSizeEditable] = useState<boolean>(() => item?.attributes?.[UV_PRINT_SIZE_EDITABLE_KEY] === true);
   const [uvDtf, setUvDtf] = useState<boolean>(() => item?.attributes?.[UV_NORM_KEYS.transfer] === true);
   const [imageKey, setImageKey] = useState<string | null>(item?.imageUrl ?? null);
   const [preview, setPreview] = useState<string | null>(item?.imagePublicUrl ?? null);
@@ -330,6 +331,8 @@ export function StockItemModal({
       delete next[UV_PRINT_WIDTH_KEY];
       delete next[UV_PRINT_HEIGHT_KEY];
     }
+    if (uvSizeEditable) next[UV_PRINT_SIZE_EDITABLE_KEY] = true;
+    else delete next[UV_PRINT_SIZE_EDITABLE_KEY];
     if (uvDtf) next[UV_NORM_KEYS.transfer] = true;
     else delete next[UV_NORM_KEYS.transfer];
     const w: number = Number.parseFloat(dtfInclW.replace(",", "."));
@@ -350,6 +353,7 @@ export function StockItemModal({
       dtfInclH !== attrNumberStr(item?.attributes, DTF_INCLUDED_PRINT_HEIGHT_KEY) ||
       uvW !== attrNumberStr(item?.attributes, UV_PRINT_WIDTH_KEY) ||
       uvH !== attrNumberStr(item?.attributes, UV_PRINT_HEIGHT_KEY) ||
+      uvSizeEditable !== (item?.attributes?.[UV_PRINT_SIZE_EDITABLE_KEY] === true) ||
       uvDtf !== (item?.attributes?.[UV_NORM_KEYS.transfer] === true)
     );
   }
@@ -649,6 +653,16 @@ export function StockItemModal({
                             className="h-4 w-4 rounded border-gray-300"
                           />
                           {s.uvDtfMethod}
+                        </label>
+                        <label className="ml-2 inline-flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={uvSizeEditable}
+                            onChange={(e) => setUvSizeEditable(e.target.checked)}
+                            disabled={saving}
+                            className="h-4 w-4 rounded border-gray-300"
+                          />
+                          {s.uvSizeEditable}
                         </label>
                       </div>
                       <p className="mt-0.5 text-[11px] text-gray-400">{s.uvIncludedPrintHint}</p>
