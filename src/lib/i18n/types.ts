@@ -1300,6 +1300,8 @@ export interface TranslationDictionary {
     copiesInputPlaceholder: string;
     filterAll: string;
     rowsPerPage: string;
+    /** Tooltip on a capped orders count («1000+»): more than `n` orders match. */
+    ordersCountCappedHint: (n: number) => string;
     filterMine: string;
     filterCreatedBy: string;
     filterCreatedByAll: string;

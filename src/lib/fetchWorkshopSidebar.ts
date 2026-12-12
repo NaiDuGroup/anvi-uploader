@@ -210,7 +210,8 @@ export async function fetchWorkshopSidebarData(
     LEFT JOIN unread_orders u ON u.order_id = wo.id
     ORDER BY wo.is_prio DESC,
              (u.order_id IS NOT NULL) DESC,
-             wo.created_at DESC
+             wo.created_at DESC,
+             wo.id DESC
   `;
 
   const wsIds = wsRows.map((r) => r.id);

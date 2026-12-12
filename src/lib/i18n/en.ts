@@ -1156,6 +1156,8 @@ export const en: TranslationDictionary = {
     copiesInputPlaceholder: "e.g. 400",
     filterAll: "All Orders",
     rowsPerPage: "Rows per page",
+    ordersCountCappedHint: (n: number) =>
+      `More than ${n} orders. The exact number is not counted so the list opens fast — narrow the filters.`,
     filterMine: "My Orders",
     filterCreatedBy: "Created by",
     filterCreatedByAll: "Created by: all",

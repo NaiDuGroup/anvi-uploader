@@ -1199,6 +1199,8 @@ export const ru: TranslationDictionary = {
     copiesInputPlaceholder: "напр. 400",
     filterAll: "Все заказы",
     rowsPerPage: "Строк на странице",
+    ordersCountCappedHint: (n: number) =>
+      `Больше ${n} заказов. Точное число не считаем, чтобы список открывался быстро — уточните фильтры.`,
     filterMine: "Мои заказы",
     filterCreatedBy: "Кто создал",
     filterCreatedByAll: "Создал: все",

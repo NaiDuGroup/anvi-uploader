@@ -1162,6 +1162,8 @@ export const ro: TranslationDictionary = {
     copiesInputPlaceholder: "ex.: 400",
     filterAll: "Toate comenzile",
     rowsPerPage: "Rânduri pe pagină",
+    ordersCountCappedHint: (n: number) =>
+      `Peste ${n} comenzi. Numărul exact nu se calculează, ca lista să se deschidă rapid — restrângeți filtrele.`,
     filterMine: "Comenzile mele",
     filterCreatedBy: "Cine a creat",
     filterCreatedByAll: "Creat de: toți",

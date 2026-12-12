@@ -241,6 +241,8 @@ interface OrdersState {
   pageSize: OrderPageSize;
   totalPages: number;
   totalCount: number;
+  /** `totalCount` is a lower bound («1000+», see `fetchOrdersData`). */
+  totalCountCapped: boolean;
 
   search: string;
   /** «Кто создал»: "" (все) | mine | dealers | shop | guests | <staff user id>. */
@@ -273,6 +275,7 @@ interface OrdersState {
     page: number;
     totalPages: number;
     totalCount: number;
+    totalCountCapped?: boolean;
     procurementTodayCount?: number;
   }) => void;
   fetchOrders: (
@@ -407,6 +410,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     pageSize: initPageSize(),
     totalPages: 1,
     totalCount: 0,
+    totalCountCapped: false,
     search: "",
     createdBy: initCreatedBy(),
     client: initClient(),
@@ -432,6 +436,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         page: data.page,
         totalPages: data.totalPages,
         totalCount: data.totalCount,
+        totalCountCapped: data.totalCountCapped === true,
         procurementTodayCount: data.procurementTodayCount ?? 0,
         lastFetchedAt: Date.now(),
         loading: false,
@@ -558,6 +563,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
           const metaChanged =
             prev.totalCount !== data.totalCount ||
             prev.totalPages !== data.totalPages ||
+            prev.totalCountCapped !== (data.totalCountCapped === true) ||
             prev.procurementTodayCount !== nextProcurement ||
             layoutIssueOrdersKey(prev.layoutIssueOrders) !== layoutIssueOrdersKey(nextLayoutIssues);
 
@@ -567,6 +573,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
               page: data.page,
               totalPages: data.totalPages,
               totalCount: data.totalCount,
+              totalCountCapped: data.totalCountCapped === true,
               procurementTodayCount: nextProcurement,
               layoutIssueOrders: nextLayoutIssues,
               lastFetchKey: requestKey,

@@ -86,7 +86,12 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { OrderStatus } from "@/lib/validations";
 import { ORDER_STATUSES } from "@/lib/validations";
 import type { TranslationDictionary } from "@/lib/i18n/types";
-import { OrdersPaginationBar, SortableTh, type SortDir } from "@/components/orders/OrdersListControls";
+import {
+  formatOrdersCount,
+  OrdersPaginationBar,
+  SortableTh,
+  type SortDir,
+} from "@/components/orders/OrdersListControls";
 import { formatPaperTypeLabel } from "@/lib/paperTypeLabel";
 import { ShopPrintLineSummary } from "./ShopPrintLineSummary";
 import { OrderLineTypeHeading } from "@/components/orders/OrderLineTypeHeading";
@@ -291,6 +296,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const search = useOrdersStore((s) => s.search);
   const totalPages = useOrdersStore((s) => s.totalPages);
   const totalCount = useOrdersStore((s) => s.totalCount);
+  const totalCountCapped = useOrdersStore((s) => s.totalCountCapped);
   const createdBy = useOrdersStore((s) => s.createdBy);
   const clientFilter = useOrdersStore((s) => s.client);
   const clientFilterLabel = useOrdersStore((s) => s.clientLabel);
@@ -1030,6 +1036,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
               pageSize={pageSize}
               totalPages={totalPages}
               totalCount={totalCount}
+              countCapped={totalCountCapped}
               loading={loading}
               t={t}
               setPage={setPage}
@@ -1116,7 +1123,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
             >
               {(
                 [
-                  ["all", t.admin.filterAll, totalCount] as const,
+                  ["all", t.admin.filterAll, formatOrdersCount(totalCount, totalCountCapped)] as const,
                   ["workshop", t.admin.filterWorkshop, includeWorkshop ? workshopOrders.length : null] as const,
                 ]
               ).map(([key, label, count]) => {
@@ -1152,8 +1159,11 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                 <div className="hidden items-center justify-between mb-2 lg:flex">
                   <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider">
                     {t.admin.filterAll}
-                    <span className="ml-1.5 text-gray-400 normal-case tracking-normal font-normal">
-                      ({totalCount})
+                    <span
+                      className="ml-1.5 text-gray-400 normal-case tracking-normal font-normal"
+                      title={totalCountCapped ? t.admin.ordersCountCappedHint(totalCount) : undefined}
+                    >
+                      ({formatOrdersCount(totalCount, totalCountCapped)})
                     </span>
                   </h2>
                   <button
@@ -1199,6 +1209,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   pageSize={pageSize}
                   totalPages={totalPages}
                   totalCount={totalCount}
+                  countCapped={totalCountCapped}
                   loading={loading}
                   t={t}
                   setPage={setPage}

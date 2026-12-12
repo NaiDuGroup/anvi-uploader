@@ -285,9 +285,18 @@ describe.skipIf(!shouldRun)("integration: HTTP API", () => {
       expect(body).toHaveProperty("page");
       expect(body).toHaveProperty("totalPages");
       expect(body).toHaveProperty("totalCount");
+      expect(typeof body.totalCountCapped).toBe("boolean");
       expect(body).toHaveProperty("orders");
       expect(Array.isArray(body.orders)).toBe(true);
       expect(body.page).toBe(1);
+      // A capped count («1000+») is a round lower bound and always has a full page.
+      if (body.totalCountCapped) {
+        expect(body.totalCount % 1000).toBe(0);
+        expect(body.orders.length).toBe(15);
+        expect(body.totalPages).toBe(Math.ceil(body.totalCount / 15));
+      } else {
+        expect(body.totalPages).toBe(body.totalCount > 0 ? Math.ceil(body.totalCount / 15) : 0);
+      }
     });
 
     it("limit param caps number of orders returned", async () => {
