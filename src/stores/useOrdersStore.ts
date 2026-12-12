@@ -225,6 +225,38 @@ export function workshopSidebarQuery(s: {
   return params.toString();
 }
 
+/**
+ * Query string of `GET /api/orders/search-hidden-count`, or null when there is
+ * nothing to count (no search, or no filter on).
+ */
+export function searchHiddenCountQuery(s: {
+  search: string;
+  createdBy: string;
+  client: string;
+  hideDelivered: boolean;
+  needsProcurementOnly: boolean;
+  needsLayoutOnly: boolean;
+  statuses: readonly string[];
+  dateFrom: string;
+  dateTo: string;
+  extra: OrderExtraFilters;
+}): string | null {
+  const search = s.search.trim();
+  if (!search) return null;
+  const params = new URLSearchParams();
+  params.set("search", search);
+  if (s.createdBy) params.set("createdBy", s.createdBy);
+  if (s.client) params.set("client", s.client);
+  if (s.hideDelivered) params.set("hideDelivered", "true");
+  if (s.needsProcurementOnly) params.set("needsProcurement", "true");
+  if (s.needsLayoutOnly) params.set("needsLayout", "true");
+  if (s.statuses.length > 0) params.set("statuses", s.statuses.join(","));
+  if (s.dateFrom) params.set("dateFrom", s.dateFrom);
+  if (s.dateTo) params.set("dateTo", s.dateTo);
+  setOrderExtraFilterParams(params, s.extra);
+  return [...params.keys()].length > 1 ? params.toString() : null;
+}
+
 function layoutIssueOrdersKey(list: readonly LayoutIssueOrderSummary[]): string {
   return list.map((o) => `${o.id}:${o.lineCount}:${o.since ?? ""}`).join("|");
 }
@@ -243,6 +275,12 @@ interface OrdersState {
   totalCount: number;
   /** `totalCount` is a lower bound («1000+», see `fetchOrdersData`). */
   totalCountCapped: boolean;
+  /** The search named this order's number: shown first, filters ignored (`orderSearchScope`). */
+  pinnedOrderId: string | null;
+  /** Search matches the filters hide (0 = none, or no search / no filter). */
+  hiddenByFilters: number;
+  /** `searchHiddenCountQuery` the `hiddenByFilters` value answers (null = none asked). */
+  hiddenByFiltersQuery: string | null;
 
   search: string;
   /** «Кто создал»: "" (все) | mine | dealers | shop | guests | <staff user id>. */
@@ -276,6 +314,7 @@ interface OrdersState {
     totalPages: number;
     totalCount: number;
     totalCountCapped?: boolean;
+    pinnedOrderId?: string;
     procurementTodayCount?: number;
   }) => void;
   fetchOrders: (
@@ -287,6 +326,8 @@ interface OrdersState {
   setPage: (page: number) => void;
   setPageSize: (size: OrderPageSize) => void;
   setSearch: (search: string) => void;
+  /** Re-asks `hiddenByFilters` when the search / filters changed since the last answer. */
+  refreshSearchHiddenCount: () => Promise<void>;
   setFilter: (key: OrdersBoolFilter, value: boolean) => void;
   setStatusFilter: (statuses: OrderStatus[]) => void;
   setDateFilter: (dateFrom: string, dateTo: string) => void;
@@ -411,6 +452,9 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     totalPages: 1,
     totalCount: 0,
     totalCountCapped: false,
+    pinnedOrderId: null,
+    hiddenByFilters: 0,
+    hiddenByFiltersQuery: null,
     search: "",
     createdBy: initCreatedBy(),
     client: initClient(),
@@ -437,6 +481,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         totalPages: data.totalPages,
         totalCount: data.totalCount,
         totalCountCapped: data.totalCountCapped === true,
+        pinnedOrderId: data.pinnedOrderId ?? null,
         procurementTodayCount: data.procurementTodayCount ?? 0,
         lastFetchedAt: Date.now(),
         loading: false,
@@ -560,8 +605,11 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
           const nextLayoutIssues: LayoutIssueOrderSummary[] = Array.isArray(data.layoutIssueOrders)
             ? data.layoutIssueOrders
             : [];
+          const nextPinnedOrderId: string | null =
+            typeof data.pinnedOrderId === "string" ? data.pinnedOrderId : null;
           const metaChanged =
             prev.totalCount !== data.totalCount ||
+            prev.pinnedOrderId !== nextPinnedOrderId ||
             prev.totalPages !== data.totalPages ||
             prev.totalCountCapped !== (data.totalCountCapped === true) ||
             prev.procurementTodayCount !== nextProcurement ||
@@ -574,6 +622,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
               totalPages: data.totalPages,
               totalCount: data.totalCount,
               totalCountCapped: data.totalCountCapped === true,
+              pinnedOrderId: nextPinnedOrderId,
               procurementTodayCount: nextProcurement,
               layoutIssueOrders: nextLayoutIssues,
               lastFetchKey: requestKey,
@@ -594,6 +643,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
             });
           }
 
+          // «Ещё N … скрыты фильтрами»: asked after the list, on a search / filter change only.
+          if (!isPolling) void get().refreshSearchHiddenCount();
           return data.currentUser ?? null;
         } catch (err) {
           if (err instanceof Error && err.name === "AbortError") {
@@ -671,6 +722,24 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       set({ pageSize: next, page: 1 });
       localStorage.setItem("admin-orders-page-size", String(next));
       get().fetchOrders(false, { replaceList: true });
+    },
+
+    refreshSearchHiddenCount: async () => {
+      const query = searchHiddenCountQuery(get());
+      if (query === get().hiddenByFiltersQuery) return;
+      // A stale hint (other search / filters) must not stay while the new count loads.
+      set({ hiddenByFilters: 0, hiddenByFiltersQuery: query });
+      if (query == null) return;
+      try {
+        const res = await fetch(`/api/orders/search-hidden-count?${query}`);
+        if (!res.ok) throw new Error(String(res.status));
+        const data = (await res.json()) as { hiddenByFilters?: unknown };
+        if (get().hiddenByFiltersQuery !== query) return;
+        set({ hiddenByFilters: typeof data.hiddenByFilters === "number" ? data.hiddenByFilters : 0 });
+      } catch {
+        // Best-effort hint: ask again on the next search / filter change.
+        if (get().hiddenByFiltersQuery === query) set({ hiddenByFiltersQuery: null });
+      }
     },
 
     setSearch: (search: string) => {

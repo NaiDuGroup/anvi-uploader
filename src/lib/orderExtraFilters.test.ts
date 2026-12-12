@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_ORDER_EXTRA_FILTERS,
@@ -54,6 +55,14 @@ describe("orderExtraFilterSql", () => {
     const sql = orderExtraFilterSql(USER, EMPTY_ORDER_EXTRA_FILTERS);
     expect(sql.text).toBe("");
     expect(sql.values).toEqual([]);
+  });
+
+  it("can be glued after another fragment (`…${needsProcurementFilter}${extraFilter}`)", () => {
+    const one = orderExtraFilterSql(USER, { ...EMPTY_ORDER_EXTRA_FILTERS, paid: "paid" });
+    const two = orderExtraFilterSql(USER, { ...EMPTY_ORDER_EXTRA_FILTERS, urgent: true, paid: "paid" });
+    const before = Prisma.sql`AND needs_procurement = true`;
+    expect(Prisma.sql`${before}${one}`.sql).toBe("AND needs_procurement = true AND is_paid = true");
+    expect(Prisma.sql`${before}${two}`.sql).toBe("AND needs_procurement = true AND is_prio = true AND is_paid = true");
   });
 
   it("plain types → one EXISTS over the lines", () => {

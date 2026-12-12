@@ -6,6 +6,7 @@ import { prisma } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
 import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
 import { orderExtraFilterSql } from "./orderExtraFilterSql";
+import { orderNumberPinFromSearch } from "./orderSearchScope";
 import { EMPTY_ORDER_EXTRA_FILTERS, type OrderExtraFilters } from "./orderExtraFilterParams";
 import { getStaffUsersMap } from "./staffUsersCache";
 import { LAYOUT_ISSUE_LINE_SELECT } from "./layoutIssue";
@@ -160,12 +161,15 @@ export async function fetchWorkshopSidebarData(
         )
       : WORKSHOP_SIDEBAR_STATUSES;
 
-  if (wsStatusList.length === 0) {
+  // Same as the main list: an order-number search shows that order whatever the
+  // filters (here: if it is in the workshop at all).
+  const pin = orderNumberPinFromSearch(search);
+  if (wsStatusList.length === 0 && pin == null) {
     return { workshopOrders: [] };
   }
 
-  const searchFilter = orderSearchSql(search);
-  const ownerFilter = await orderOwnerFilterSql(user.id, {
+  let searchFilter = orderSearchSql(search);
+  let ownerFilter = await orderOwnerFilterSql(user.id, {
     createdBy: params.createdBy,
     client: params.client,
     onlyMine,
@@ -173,16 +177,27 @@ export async function fetchWorkshopSidebarData(
   // Days are Chișinău calendar days, not UTC ones.
   const dateFromStart = chisinauDayStart(dateFrom);
   const dateToEnd = chisinauDayEndExclusive(dateTo);
-  const dateFromFilter = dateFromStart
+  let dateFromFilter = dateFromStart
     ? Prisma.sql`AND created_at >= ${dateFromStart}`
     : Prisma.sql``;
-  const dateToFilter = dateToEnd
+  let dateToFilter = dateToEnd
     ? Prisma.sql`AND created_at < ${dateToEnd}`
     : Prisma.sql``;
-  const needsProcurementFilter = needsProcurementOnly
+  let needsProcurementFilter = needsProcurementOnly
     ? Prisma.sql`AND needs_procurement = true`
     : Prisma.sql``;
-  const extraFilter = orderExtraFilterSql(user.id, params.extra ?? EMPTY_ORDER_EXTRA_FILTERS);
+  let extraFilter = orderExtraFilterSql(user.id, params.extra ?? EMPTY_ORDER_EXTRA_FILTERS);
+  let queryStatuses = wsStatusList;
+  if (pin != null) {
+    // `AND (pinned OR (selected statuses AND search AND filters))` in the search slot.
+    const filtered =
+      wsStatusList.length > 0
+        ? Prisma.sql`(status = ANY(${wsStatusList}) ${searchFilter} ${ownerFilter} ${dateFromFilter} ${dateToFilter} ${needsProcurementFilter} ${extraFilter})`
+        : Prisma.sql`false`;
+    searchFilter = Prisma.sql`AND (order_number = ${pin} OR ${filtered})`;
+    ownerFilter = dateFromFilter = dateToFilter = needsProcurementFilter = extraFilter = Prisma.empty;
+    queryStatuses = WORKSHOP_SIDEBAR_STATUSES;
+  }
 
   const wsRows = await prisma.$queryRaw<Array<{ id: string }>>`
     WITH ws_orders AS (
@@ -190,7 +205,7 @@ export async function fetchWorkshopSidebarData(
       FROM orders
       WHERE deleted_at IS NULL
         AND is_workshop = true
-        AND status = ANY(${wsStatusList})
+        AND status = ANY(${queryStatuses})
         ${searchFilter}
         ${ownerFilter}
         ${dateFromFilter}

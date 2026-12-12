@@ -60,5 +60,7 @@ export function orderExtraFilterSql(userId: string, f: OrderExtraFilters): Prism
     parts.push(Prisma.sql`AND sent_to_workshop_by = ${f.sentBy === "mine" ? userId : f.sentBy}`);
   }
   if (parts.length === 0) return Prisma.empty;
-  return Prisma.join(parts, " ");
+  // Leading space: callers glue this right after another fragment (`…${needsProcurementFilter}${extraFilter}`),
+  // and without it «Нужна закупка» gave `= trueAND …`, a syntax error.
+  return Prisma.join(parts, " ", " ");
 }

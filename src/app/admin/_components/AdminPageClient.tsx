@@ -23,6 +23,7 @@ import { useOrdersStore, FetchOrdersError } from "@/stores/useOrdersStore";
 import { ordersFiltersFromUrl, ordersFiltersToQuery } from "@/lib/ordersFilterUrl";
 import { ClientFilter, CreatedByFilter } from "./OrderOwnerFilters";
 import { MoreFiltersPanel, MoreFiltersToggle, OrderFilterChips } from "./OrderMoreFilters";
+import { OrderSearchNotice } from "./OrderSearchNotice";
 import { countOrderExtraFilters } from "@/lib/orderExtraFilterParams";
 import { createdByForUser } from "@/lib/filterMenuNav";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
@@ -1014,6 +1015,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
               </div>
               <OrderFilterChips t={t} currentUserId={currentUser.id} />
             </div>
+            <OrderSearchNotice t={t} />
             <OrderTable
               orders={orders}
               loading={loading}
@@ -1187,6 +1189,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                     )}
                   </button>
                 </div>
+                <OrderSearchNotice t={t} />
                 <OrderTable
                   orders={orders}
                   loading={loading}
