@@ -13,6 +13,10 @@ const EDGE_SHARE = 0.8;
 /** The picture stands on its own opaque (near-)white background: its edge pixels, from an RGBA copy. */
 export function hasWhiteBackground(rgba: ArrayLike<number>, w: number, h: number): boolean {
   if (w < 2 || h < 2) return false;
+  // A cut-out with a white frame touching the edge is no background.
+  let clear = 0;
+  for (let i = 3; i < w * h * 4; i += 4) if (rgba[i]! < 250) clear++;
+  if (clear / (w * h) > 0.05) return false;
   let white = 0;
   let edge = 0;
   for (let y = 0; y < h; y++) {

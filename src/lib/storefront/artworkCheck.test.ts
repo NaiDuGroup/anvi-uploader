@@ -13,6 +13,8 @@ describe("own file on a coloured product", () => {
     expect(hasWhiteBackground(logo([246, 245, 240, 255]), 40, 20)).toBe(true);
     expect(hasWhiteBackground(logo([255, 255, 255, 0]), 40, 20)).toBe(false);
     expect(hasWhiteBackground(logo([179, 22, 27, 255]), 40, 20)).toBe(false);
+    // A transparent logo inside a white frame.
+    expect(hasWhiteBackground(pic(40, 20, (x, y) => (x < 1 || y < 1 || x > 38 || y > 18 ? [255, 255, 255, 255] : [0, 0, 0, 0])), 40, 20)).toBe(false);
     // A photo with a white sky only on top.
     expect(hasWhiteBackground(pic(40, 20, (_, y) => (y < 6 ? [255, 255, 255, 255] : [90, 120, 60, 255])), 40, 20)).toBe(false);
   });
