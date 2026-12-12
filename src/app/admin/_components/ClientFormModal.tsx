@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,7 @@ import {
   type DuplicateClientInfo,
 } from "@/lib/clientDuplicates";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
-import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useDialogFocus, useEscapeToClose } from "@/hooks/useDialogFocus";
 
 /** Minimal record returned by `POST /api/admin/clients` and `PATCH /api/admin/clients/[id]`. */
 export interface ClientFormSavedClient {
@@ -73,15 +73,8 @@ export function ClientFormModal({
   const [companyName, setCompanyName] = useState(initial?.companyName ?? "");
   const [companyIdno, setCompanyIdno] = useState(initial?.companyIdno ?? "");
   const [saving, setSaving] = useState(false);
-  // Esc closes the form (not while saving).
-  useEffect(() => {
-    if (saving) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [saving, onClose]);
+  // Esc closes the form (not while saving, not when a dialog on top took the key).
+  useEscapeToClose(onClose, { disabled: saving });
   const [error, setError] = useState("");
   const [duplicate, setDuplicate] = useState<{
     field: DuplicateClientField;

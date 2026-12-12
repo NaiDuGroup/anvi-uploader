@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useCallback, useId, useRef, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
-import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useDialogFocus, useEscapeToClose } from "@/hooks/useDialogFocus";
 import { cn } from "@/lib/utils";
 
 export type AdminConfirmDialogProps = {
@@ -35,7 +36,14 @@ export type AdminConfirmDialogProps = {
   icon?: ReactNode;
   /** Focus goes back here on close (e.g. the «⋯» trigger when the opener was a menu item). */
   returnFocusRef?: RefObject<HTMLElement | null>;
+  /**
+   * Which button has focus on open. Default: «cancel» for destructive confirms, «confirm» otherwise
+   * (one Enter confirms). Pass «cancel» for consequential non-destructive actions (posting, waiving).
+   */
+  initialFocus?: "confirm" | "cancel";
 };
+
+const subscribeNoop = () => () => {};
 
 /**
  * In-app confirmation overlay matching admin modals: light card, rounded-2xl, gold/cancel outline, optional destructive confirm.
@@ -55,33 +63,30 @@ export function AdminConfirmDialog({
   tone = "warning",
   icon,
   returnFocusRef,
+  initialFocus,
 }: AdminConfirmDialogProps) {
   const ids = useId();
   const titleId = `admin-confirm-title-${ids}`;
   const descId = `admin-confirm-desc-${ids}`;
   const cardRef = useRef<HTMLDivElement>(null);
-  // Focus lands on the safe button of a destructive confirm, on the action otherwise; Tab stays inside.
-  useDialogFocus(cardRef, {
-    open,
-    initialFocus: confirmVariant === "destructive" ? "[data-confirm-cancel]" : "[data-confirm-ok]",
-  }, returnFocusRef);
-  const handleEscape = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.key === "Escape" && open && !busy) onClose();
-    },
-    [open, busy, onClose],
+  const focusCancel = (initialFocus ?? (confirmVariant === "destructive" ? "cancel" : "confirm")) === "cancel";
+  // Focus lands on the safe button of a destructive confirm, on the action otherwise; Tab stays
+  // inside; after a failed (busy) request focus goes back into the dialog.
+  useDialogFocus(
+    cardRef,
+    { open, busy, initialFocus: focusCancel ? "[data-confirm-cancel]" : "[data-confirm-ok]" },
+    returnFocusRef,
   );
-
-  useEffect(() => {
-    if (!open) return;
-    document.addEventListener("keydown", handleEscape);
-    return () => document.removeEventListener("keydown", handleEscape);
-  }, [open, handleEscape]);
+  // Confirms open over other modals: Esc is claimed here (capture phase), the modal underneath stays.
+  useEscapeToClose(onClose, { topMost: true, disabled: busy, active: open });
   useBodyScrollLock(open);
+  // Rendered into <body>: a parent with opacity / transform (e.g. a faded table row) must not
+  // affect the fixed overlay. `false` on the server and during hydration.
+  const canPortal = useSyncExternalStore(subscribeNoop, () => true, () => false);
 
-  if (!open) return null;
+  if (!open || !canPortal) return null;
 
-  return (
+  return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4"
       role={role}
@@ -153,6 +158,7 @@ export function AdminConfirmDialog({
           </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

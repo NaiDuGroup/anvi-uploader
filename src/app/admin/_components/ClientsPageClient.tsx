@@ -45,7 +45,7 @@ import { OrdersPaginationBar } from "@/components/orders/OrdersListControls";
 import type { OrderPageSize } from "@/lib/orderPagination";
 import { pageCount } from "@/lib/listPagination";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
-import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useDialogFocus, useEscapeToClose } from "@/hooks/useDialogFocus";
 import { portalCreateErrorText } from "@/lib/clientPortalErrors";
 import {
   CLIENTS_LIST_QUERY_STORAGE_KEY,
@@ -1356,18 +1356,6 @@ function RowActionsMenu({
   );
 }
 
-/** Esc closes the modal (`null` = not now, e.g. while a request runs). */
-function useEscapeToClose(onClose: (() => void) | null) {
-  useEffect(() => {
-    if (!onClose) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-}
-
 function generatePortalPassword(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
   const bytes = new Uint8Array(12);
@@ -1399,7 +1387,7 @@ function InvitePortalModal({
   // Two clicks in one tick must not send two POSTs.
   const inFlight = useRef(false);
   const cardRef = useRef<HTMLDivElement>(null);
-  useDialogFocus(cardRef, { initialFocus: "input" }, returnFocusRef);
+  useDialogFocus(cardRef, { initialFocus: "input", busy }, returnFocusRef);
 
   const submit = async () => {
     if (inFlight.current) return;
@@ -1441,7 +1429,7 @@ function InvitePortalModal({
     }
   };
 
-  useEscapeToClose(onClose);
+  useEscapeToClose(onClose, { disabled: busy });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="invite-portal-title">
@@ -1546,12 +1534,12 @@ function DeleteClientModal({
   // Shown in the dialog (it stays open) — e.g. 403 «only the main administrator».
   const [error, setError] = useState<string | null>(null);
   const locale = useLanguageStore((s) => s.locale);
-  useEscapeToClose(busy ? null : onClose);
+  useEscapeToClose(onClose, { disabled: busy });
   // Two clicks in one tick must not send two DELETEs.
   const inFlight = useRef(false);
   const cardRef = useRef<HTMLDivElement>(null);
   // Destructive: focus starts on «Отмена».
-  useDialogFocus(cardRef, { initialFocus: "[data-delete-cancel]" }, returnFocusRef);
+  useDialogFocus(cardRef, { initialFocus: "[data-delete-cancel]", busy }, returnFocusRef);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-client-title">
       <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
