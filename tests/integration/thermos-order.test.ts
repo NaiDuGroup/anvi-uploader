@@ -1,8 +1,9 @@
 /**
  * «Термосы»: a stock thermos printed on UV — 220 lei retail / 170 dealer with
  * the print, whatever its size; written off when the order is created, listed for
- * procurement when short; a client's own thermos never touches our stock; the
- * thermos is not on the public shop.
+ * procurement when short; a client's own thermos never touches our stock.
+ * On the public shop: one product in four colours, each its own stock variant,
+ * at the card's print size only (a tampered size creates no order).
  *
  * Route handlers run in-process with real sessions against a LOCAL database.
  */
@@ -12,6 +13,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { NextRequest } from "next/server";
 
 vi.mock("server-only", () => ({}));
+// No object storage in the test: the upload is «copied» by renaming its key.
+vi.mock("@/lib/shop/shopFiles", () => ({
+  copyUploadToShopOrders: async (k: string) => k.replace(/^uploads\//, "shop-orders/"),
+  readShopFileIfSmall: async () => null,
+}));
 
 const cookieJar = vi.hoisted(() => ({ customer: null as string | null, admin: null as string | null }));
 vi.mock("next/headers", () => ({
@@ -41,7 +47,8 @@ import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
 import { toDealerWizardBootstrap } from "@/lib/dealerWizardBootstrap";
 import { loadWizardBootstrap } from "@/lib/wizardBootstrap";
-import { allShopSkus } from "@/lib/storefront/catalogConfig";
+import { runShopCheckout } from "@/lib/shop/checkout";
+import { allShopSkus, mapShopCatalog } from "@/lib/storefront/catalogConfig";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { POST as createCabinetOrder } from "@/app/api/cabinet/orders/route";
 import { GET as getCabinetOrder } from "@/app/api/cabinet/orders/[id]/route";
@@ -58,6 +65,33 @@ function req(url: string, method: string, body?: unknown): NextRequest {
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const stamp = `${Date.now()}`.slice(-7);
 const SKU = `IT-THERMOS-${stamp}`;
+
+const SHOP_ENV = { NODE_ENV: "test" };
+/** Checkout body of one thermos designed in the Studio, as the storefront sends it. */
+const shopBody = (id: string, quantity: number, size: { widthCm?: number; heightCm?: number }) => ({
+  customer: { name: `IT thermos ${stamp}`, phone: "+37369000222" },
+  delivery: { method: "pickup" },
+  locale: "ro",
+  acceptTerms: true,
+  lines: [
+    {
+      title: "Termos cu afișaj de temperatură",
+      quote: {
+        kind: "uv",
+        source: "stock",
+        variantId: id,
+        quantity,
+        zones: [{ id: "main", placement: "front", ...size, whiteLayers: 1, varnish: false, primer: false }],
+      },
+      files: [{ fileKey: "uploads/1762250000000-abcdefgh-thermos-layout.png", fileName: "thermos-layout.png" }],
+      design: {
+        editor: "thermos",
+        layout: { templateId: "studio:band-name", text: "Ana", fontFamily: "Lobster", textColor: "#14213d", backgroundColor: "transparent", photoUrls: [], photoSettings: [] },
+        studio: { v: 1, docId: "d-it", approvedAt: "2026-12-12T10:00:00.000Z", checks: ["text", "edges", "quality", "product"], templateId: "band-name" },
+      },
+    },
+  ],
+});
 
 describe.skipIf(!isLocalDb)("integration: stock thermos order", () => {
   let clientId: string;
@@ -206,11 +240,150 @@ describe.skipIf(!isLocalDb)("integration: stock thermos order", () => {
     expect(await stock()).toBe(before);
   });
 
-  it("dealers get the tile without costs; the public shop does not have the thermos", async () => {
+  it("dealers get the tile without costs, the print size still theirs to change", async () => {
     const data = await loadWizardBootstrap();
     const item = toDealerWizardBootstrap(data).uvCatalog.items.find((i) => i.id === variantId)!;
-    expect(item).toMatchObject({ categoryCode: "thermoses", dealerPriceMdl: 170, unitCostMdl: null, printSizeEditable: true });
-    expect(allShopSkus()).not.toContain(SKU);
-    expect(allShopSkus().filter((s) => /TERMOS/i.test(s))).toEqual([]);
+    expect(item).toMatchObject({ categoryCode: "thermoses", dealerPriceMdl: 170, unitCostMdl: null, printArea: null, printSizeEditable: true });
+  });
+
+  it("the shop refuses another print size for any thermos, listed there or not", async () => {
+    const before = await stock();
+    const res = await runShopCheckout(shopBody(variantId, 1, { widthCm: 20, heightCm: 18 }), SHOP_ENV, { payOnDelivery: true });
+    expect(res).toMatchObject({ status: 422, body: { error: "line_unavailable", code: "uv_zone_size_mismatch" } });
+    expect(await stock()).toBe(before);
+  });
+});
+
+/** The production items of the shop product (`scripts/post-valridi-thermos.ts`, `lunprim-thermos-colours.ts`); created when the database has none. */
+const ATTRS = { uvPrimer: false, uvVarnish: false, printWidthCm: 17, printHeightCm: 2.5, uvWhiteLayers: 1, printSizeEditable: true };
+const COLOURS = { white: "VR-TERMOS-TEMP-WHITE", red: "LP-TERMOS-500-RED", gold: "LP-TERMOS-500-GOLD", black: "LP-TERMOS-500-BLACK", hidden: "LP-TERMOS-500" } as const;
+const PROD_ITEMS = [
+  { sku: "VR-TERMOS-TEMP", nameRu: "Термос Smart Plus", variants: [{ sku: COLOURS.white, options: { color: "белый", colorHex: "#ffffff" }, dealerPrice: 170, stockQuantity: 10 }] },
+  {
+    sku: "LP-TERMOS-500",
+    nameRu: "Термос Smart",
+    variants: [
+      { sku: COLOURS.red, options: { color: "красный", colorHex: "#b3161b" }, dealerPrice: 130, stockQuantity: 10, sortOrder: 0 },
+      { sku: COLOURS.gold, options: { color: "золотой", colorHex: "#b8985a" }, dealerPrice: 130, stockQuantity: 10, sortOrder: 1 },
+      { sku: COLOURS.black, options: { color: "чёрный", colorHex: "#1b1b1f" }, dealerPrice: 130, stockQuantity: 10, sortOrder: 2 },
+      { sku: COLOURS.hidden, options: {}, dealerPrice: 130, stockQuantity: 0, sortOrder: 99, isActive: false },
+    ],
+  },
+] as const;
+
+describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
+  const createdItems: string[] = [];
+  let categoryId: string | null = null;
+  const orderIds: string[] = [];
+  let atStart: Record<string, number> = {};
+
+  const variantOf = (sku: string) => prisma.stockVariant.findUniqueOrThrow({ where: { sku } });
+  const balances = async () => Object.fromEntries(await Promise.all(Object.entries(COLOURS).map(async ([c, sku]) => [c, Number((await variantOf(sku)).stockQuantity)] as const)));
+
+  beforeAll(async () => {
+    let category = await prisma.stockCategory.findUnique({ where: { code: "thermoses" } });
+    if (!category) {
+      category = await prisma.stockCategory.create({
+        data: { code: "thermoses", kind: "product", nameRu: "Термосы", nameRo: "Termosuri", nameEn: "Thermoses", unit: "pcs", sortOrder: 4, printMethods: ["uv"] },
+      });
+      categoryId = category.id;
+    }
+    for (const i of PROD_ITEMS) {
+      if (await prisma.stockItem.findUnique({ where: { sku: i.sku } })) continue;
+      const made = await prisma.stockItem.create({
+        data: { categoryId: category.id, sku: i.sku, nameRu: i.nameRu, nameRo: i.nameRu, nameEn: i.nameRu, attributes: ATTRS, variants: { create: i.variants.map((v) => ({ ...v, sellPrice: 220 })) } },
+      });
+      createdItems.push(made.id);
+    }
+    atStart = await balances();
+  });
+
+  afterAll(async () => {
+    const ids = (await prisma.stockVariant.findMany({ where: { sku: { in: Object.values(COLOURS) } }, select: { id: true } })).map((v) => v.id);
+    // Items that were here before keep their balances: the test orders' write-offs go with the orders.
+    await prisma.stockMovement.deleteMany({ where: { orderId: { in: orderIds } } });
+    await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
+    for (const [c, n] of Object.entries(atStart)) await prisma.stockVariant.update({ where: { sku: COLOURS[c as keyof typeof COLOURS] }, data: { stockQuantity: n } });
+    if (createdItems.length) {
+      await prisma.stockMovement.deleteMany({ where: { variantId: { in: ids } } });
+      await prisma.stockItem.deleteMany({ where: { id: { in: createdItems } } });
+    }
+    if (categoryId) await prisma.stockCategory.deleteMany({ where: { id: categoryId, items: { none: {} } } });
+    await prisma.$disconnect();
+  });
+
+  it("lists one product in four colours and never the hidden variant", async () => {
+    const rows = await prisma.stockItem.findMany({ where: { sku: { in: allShopSkus() } }, include: { variants: true } });
+    const { products } = mapShopCatalog(
+      rows.map((i) => ({ ...i, variants: i.variants.map((v) => ({ ...v, sellPrice: Number(v.sellPrice), stockQuantity: Number(v.stockQuantity) })) })),
+      [],
+      "ro",
+      undefined,
+      { stockCheck: true },
+    );
+    const p = products.find((x) => x.slug === "termos-afisaj-temperatura")!;
+    expect(p.variants.map((v) => v.label)).toEqual(["Alb", "Roșu", "Auriu", "Negru"]);
+    const ids = await Promise.all([COLOURS.white, COLOURS.red, COLOURS.gold, COLOURS.black].map(async (s) => (await variantOf(s)).id));
+    expect(p.variants.map((v) => v.id)).toEqual(ids);
+    expect(p.variants.map((v) => v.price)).toEqual([220, 220, 220, 220]);
+  });
+
+  it("orders gold × 2: gold alone is written off, the line is UV 17 × 2.5, white × 1, with the band file", async () => {
+    const gold = await variantOf(COLOURS.gold);
+    const start = await balances();
+    const res = await runShopCheckout(shopBody(gold.id, 2, { widthCm: 17, heightCm: 2.5 }), SHOP_ENV, { payOnDelivery: true });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const body = res.body as { orderId: string; subtotal: number; total: number };
+    orderIds.push(body.orderId);
+    expect([body.subtotal, body.total]).toEqual([440, 440]);
+    expect(await balances()).toEqual({ ...start, gold: start.gold - 2 });
+
+    const order = await prisma.order.findUniqueOrThrow({ where: { id: body.orderId }, include: { orderLines: { include: { files: true } } } });
+    expect(order).toMatchObject({ source: "shop", needsProcurement: false });
+    const line = order.orderLines[0]!;
+    expect(line.productType).toBe("uv_print");
+    const uv = parseUvLineData(line.uvLineData)!;
+    expect(uv).toMatchObject({ source: "stock", quantity: 2, item: { variantId: gold.id, sku: COLOURS.gold, variantLabel: "золотой", colorHex: "#b8985a" } });
+    expect(uv.zones).toHaveLength(1);
+    expect(uv.zones[0]).toMatchObject({ widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false, includedInItem: true });
+    expect(uv.pricing.totalSellPriceMdl).toBe(440);
+    expect(line.files.map((f) => f.fileName)).toEqual(["thermos-layout.png"]);
+    expect(line.shopLineData).toMatchObject({ editor: "thermos", kind: "uv", quantity: 2, total: 440 });
+  });
+
+  it("refuses a bigger print, a second zone and the hidden variant; nothing is created or written off", async () => {
+    const red = await variantOf(COLOURS.red);
+    const hidden = await variantOf(COLOURS.hidden);
+    const start = await balances();
+    const orders = await prisma.order.count({ where: { source: "shop" } });
+    const run = (raw: unknown) => runShopCheckout(raw, SHOP_ENV, { payOnDelivery: true });
+    for (const size of [{ widthCm: 20, heightCm: 18 }, { widthCm: 17, heightCm: 2.6 }, { widthCm: 2.5, heightCm: 17 }]) {
+      expect(await run(shopBody(red.id, 1, size))).toMatchObject({ status: 422, body: { code: "uv_zone_size_mismatch" } });
+    }
+    // No size at all cannot be priced.
+    expect((await run(shopBody(red.id, 1, {}))).status).toBe(422);
+    const two = shopBody(red.id, 1, { widthCm: 17, heightCm: 2.5 });
+    const zone = two.lines[0]!.quote.zones[0]!;
+    two.lines[0]!.quote.zones.push({ ...zone, id: "back", placement: "back" });
+    expect(await run(two)).toMatchObject({ status: 422, body: { code: "uv_zone_side_unavailable" } });
+    expect((await run(shopBody(hidden.id, 1, { widthCm: 17, heightCm: 2.5 }))).status).toBe(422);
+    expect(await balances()).toEqual(start);
+    expect(await prisma.order.count({ where: { source: "shop" } })).toBe(orders);
+  });
+
+  it("more than the shelf holds: taken as an order to procure, the balance untouched (as every other product)", async () => {
+    const black = await variantOf(COLOURS.black);
+    const start = await balances();
+    const res = await runShopCheckout(shopBody(black.id, 60, { widthCm: 17, heightCm: 2.5 }), SHOP_ENV, { payOnDelivery: true });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const id = (res.body as { orderId: string }).orderId;
+    orderIds.push(id);
+    const order = await prisma.order.findUniqueOrThrow({ where: { id } });
+    expect(order.needsProcurement).toBe(true);
+    expect(JSON.stringify(order.procurementMeta)).toContain(black.id);
+    expect(await balances()).toEqual(start);
+    // With the stock switch on the shop stops it instead.
+    const checked = await runShopCheckout(shopBody(black.id, 60, { widthCm: 17, heightCm: 2.5 }), { ...SHOP_ENV, SHOP_STOCK_CHECK: "1" }, { payOnDelivery: true });
+    expect(checked).toMatchObject({ status: 422, body: { reason: "out_of_stock", available: start.black } });
   });
 });
