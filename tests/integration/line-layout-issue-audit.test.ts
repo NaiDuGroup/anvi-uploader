@@ -379,7 +379,7 @@ describe.skipIf(!isLocalDb)("integration audit: «Нужен макет» gaps",
       expect(r.body.error).not.toBe("line_needs_layout"); // no grid data in the test: another refusal
     });
 
-    it("sheet-product-layout: a two-sided A4+ flyer line downloads ONE PDF, front then back, 225 × 320 mm pages", async () => {
+    it("sheet-product-layout: a two-sided A4+ flyer line downloads ONE PDF, front then back, landscape 320 × 225 mm pages", async () => {
       const o = await mixedOrder();
       const sheet = { sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 10.7, cardHeightCm: 15.2 };
       const grid = computeBusinessCardSheetLayout(sheet);
@@ -439,8 +439,9 @@ describe.skipIf(!isLocalDb)("integration audit: «Нужен макет» gaps",
       const doc = await PDFDocument.load(readFileSync(file));
       expect(doc.getPageCount()).toBe(2);
       for (const page of doc.getPages()) {
-        expect(page.getWidth() * (25.4 / 72)).toBeCloseTo(225, 3);
-        expect(page.getHeight() * (25.4 / 72)).toBeCloseTo(320, 3);
+        // The A4+ sheet is laid landscape for the Ricoh.
+        expect(page.getWidth() * (25.4 / 72)).toBeCloseTo(320, 3);
+        expect(page.getHeight() * (25.4 / 72)).toBeCloseTo(225, 3);
       }
     });
   });

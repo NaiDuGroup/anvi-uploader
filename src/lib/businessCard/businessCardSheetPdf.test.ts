@@ -103,6 +103,32 @@ describe("buildBusinessCardSheetPdf", { timeout: 60_000 }, () => {
     expect(num(image.dict, "Width")).toBe(40);
   });
 
+  it("landscape: portrait sheet → 320 × 225 mm pages, raster turned 90° clockwise, pixels unchanged", async () => {
+    const [front] = await buildBusinessCardSheetPngs({
+      layout,
+      sides: [{ label: "front", fileName: "a.png", buffer: await artwork({ r: 255, g: 0, b: 0 }) }],
+    });
+    const doc = await PDFDocument.load(
+      await buildBusinessCardSheetPdf([{ png: front!.png, widthCm: 22.5, heightCm: 32 }], { landscape: true }),
+    );
+    const page = doc.getPage(0);
+    const { width, height } = page.getSize();
+    expect(width * PT_TO_MM).toBeCloseTo(320, 3);
+    expect(height * PT_TO_MM).toBeCloseTo(225, 3);
+    expect(page.getRotation().angle).toBe(0);
+    const image = sheetImage(page);
+    expect(num(image.dict, "Width")).toBe(cmToPx(22.5, BUSINESS_CARD_SHEET_DPI));
+    expect(Buffer.from(image.contents).equals(parsePng(front!.png).idat)).toBe(true);
+  });
+
+  it("landscape leaves an already-landscape sheet as is", async () => {
+    const png = await sharp({ create: { width: 531, height: 378, channels: 3, background: "#fff" } }).png().toBuffer();
+    const doc = await PDFDocument.load(await buildBusinessCardSheetPdf([{ png, widthCm: 45, heightCm: 32 }], { landscape: true }));
+    const { width, height } = doc.getPage(0).getSize();
+    expect(width * PT_TO_MM).toBeCloseTo(450, 3);
+    expect(height * PT_TO_MM).toBeCloseTo(320, 3);
+  });
+
   it("rejects bytes that are not a PNG", async () => {
     await expect(buildBusinessCardSheetPdf([{ png: Buffer.from("nope"), widthCm: 1, heightCm: 1 }])).rejects.toThrow(
       SHEET_PDF_PNG_INVALID,

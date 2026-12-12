@@ -4,6 +4,13 @@ import { startTransition } from "react";
 import { create } from "zustand";
 import { orderPollFingerprint } from "@/lib/orderPollFingerprint";
 import { normalizeClientParam, normalizeCreatedByParam } from "@/lib/orderOwnerFilterParams";
+import {
+  EMPTY_ORDER_EXTRA_FILTERS,
+  normalizeOrderExtraFilters,
+  orderExtraFiltersKey,
+  setOrderExtraFilterParams,
+  type OrderExtraFilters,
+} from "@/lib/orderExtraFilterParams";
 import type { OrdersUrlFilters } from "@/lib/ordersFilterUrl";
 import { showRefetchFailedToast } from "@/stores/refetchFailedToast";
 import { readOrderStatusWriteResponse, type OrderStatusWriteOutcome } from "@/lib/orderStatusWriteClient";
@@ -177,12 +184,22 @@ export type OrdersBoolFilter = keyof typeof FILTER_STORAGE_KEYS;
 const CREATED_BY_STORAGE_KEY = "admin-filter-created-by";
 const CLIENT_STORAGE_KEY = "admin-filter-client";
 const CLIENT_LABEL_STORAGE_KEY = "admin-filter-client-label";
+/** «Ещё фильтры» (type / urgency / payment / delivery / «Передал в цех») as one JSON value. */
+const EXTRA_FILTERS_STORAGE_KEY = "admin-filter-extra";
 /** Old «Мои заказы» checkbox: migrated once to `createdBy = "mine"`. */
 const LEGACY_ONLY_MINE_STORAGE_KEY = "admin-filter-mine";
 
 function persistString(key: string, value: string): void {
   if (value) localStorage.setItem(key, value);
   else localStorage.removeItem(key);
+}
+
+function persistExtraFilters(extra: OrderExtraFilters): void {
+  if (orderExtraFiltersKey(extra) === orderExtraFiltersKey(EMPTY_ORDER_EXTRA_FILTERS)) {
+    localStorage.removeItem(EXTRA_FILTERS_STORAGE_KEY);
+  } else {
+    localStorage.setItem(EXTRA_FILTERS_STORAGE_KEY, JSON.stringify(extra));
+  }
 }
 
 /** Query string of `GET /api/orders/workshop-sidebar` for the current filters. */
@@ -194,6 +211,7 @@ export function workshopSidebarQuery(s: {
   statuses: readonly string[];
   dateFrom: string;
   dateTo: string;
+  extra: OrderExtraFilters;
 }): string {
   const params = new URLSearchParams();
   if (s.search) params.set("search", s.search);
@@ -203,6 +221,7 @@ export function workshopSidebarQuery(s: {
   if (s.statuses.length > 0) params.set("statuses", s.statuses.join(","));
   if (s.dateFrom) params.set("dateFrom", s.dateFrom);
   if (s.dateTo) params.set("dateTo", s.dateTo);
+  setOrderExtraFilterParams(params, s.extra);
   return params.toString();
 }
 
@@ -222,6 +241,8 @@ interface OrdersState {
   pageSize: OrderPageSize;
   totalPages: number;
   totalCount: number;
+  /** `totalCount` is a lower bound («1000+», see `fetchOrdersData`). */
+  totalCountCapped: boolean;
 
   search: string;
   /** «Кто создал»: "" (все) | mine | dealers | shop | guests | <staff user id>. */
@@ -239,6 +260,8 @@ interface OrdersState {
   statuses: OrderStatus[];
   dateFrom: string;
   dateTo: string;
+  /** «Ещё фильтры»: type / urgency / payment / delivery / «Передал в цех». */
+  extra: OrderExtraFilters;
   procurementTodayCount: number;
   /** Every live order with a «Нужен макет» line (ignores the filters): banner + nav badge. */
   layoutIssueOrders: LayoutIssueOrderSummary[];
@@ -252,6 +275,7 @@ interface OrdersState {
     page: number;
     totalPages: number;
     totalCount: number;
+    totalCountCapped?: boolean;
     procurementTodayCount?: number;
   }) => void;
   fetchOrders: (
@@ -268,6 +292,8 @@ interface OrdersState {
   setDateFilter: (dateFrom: string, dateTo: string) => void;
   setCreatedByFilter: (createdBy: string) => void;
   setClientFilter: (client: string, label?: string) => void;
+  /** Changes some «Ещё фильтры» (validated), page 1, one refetch. */
+  setExtraFilter: (patch: Partial<OrderExtraFilters>) => void;
   /** Label lookup for the active `client` failed: show the «not found» fallback. */
   markClientLabelMissing: (client: string) => void;
   /** Every filter back to its default (the search box keeps its text), one refetch. */
@@ -308,6 +334,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     statuses: OrderStatus[];
     dateFrom: string;
     dateTo: string;
+    extra: OrderExtraFilters;
     includeWorkshopOrders: boolean;
   }): string =>
     [
@@ -322,6 +349,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       params.statuses.join(","),
       params.dateFrom,
       params.dateTo,
+      orderExtraFiltersKey(params.extra),
       params.includeWorkshopOrders ? 1 : 0,
     ].join("|");
 
@@ -363,6 +391,9 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       ? normalizeClientParam(localStorage.getItem(CLIENT_STORAGE_KEY))
       : "";
 
+  const initExtraFilters = (): OrderExtraFilters =>
+    normalizeOrderExtraFilters(initJson<unknown>(EXTRA_FILTERS_STORAGE_KEY, null));
+
   const initStatusesFilter = (): OrderStatus[] => {
     const parsed = initJson<OrderStatus[]>("admin-filter-statuses", []);
     if (!Array.isArray(parsed)) return [];
@@ -379,6 +410,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     pageSize: initPageSize(),
     totalPages: 1,
     totalCount: 0,
+    totalCountCapped: false,
     search: "",
     createdBy: initCreatedBy(),
     client: initClient(),
@@ -390,6 +422,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     statuses: initStatusesFilter(),
     dateFrom: initString("admin-filter-date-from"),
     dateTo: initString("admin-filter-date-to"),
+    extra: initExtraFilters(),
     procurementTodayCount: 0,
     layoutIssueOrders: [],
     lastFetchKey: null,
@@ -403,6 +436,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         page: data.page,
         totalPages: data.totalPages,
         totalCount: data.totalCount,
+        totalCountCapped: data.totalCountCapped === true,
         procurementTodayCount: data.procurementTodayCount ?? 0,
         lastFetchedAt: Date.now(),
         loading: false,
@@ -425,6 +459,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         statuses,
         dateFrom,
         dateTo,
+        extra,
         includeWorkshopOrders,
       } = get();
       const requestKey = buildFetchKey({
@@ -439,6 +474,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         statuses,
         dateFrom,
         dateTo,
+        extra,
         includeWorkshopOrders,
       });
 
@@ -488,6 +524,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
           if (statuses.length > 0) params.set("statuses", statuses.join(","));
           if (dateFrom) params.set("dateFrom", dateFrom);
           if (dateTo) params.set("dateTo", dateTo);
+          setOrderExtraFilterParams(params, extra);
           // Workshop sidebar is fetched separately via /api/orders/workshop-sidebar
           // on its own polling cadence — do not pay for it on every main-list refresh.
           params.set("includeWorkshop", "false");
@@ -526,6 +563,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
           const metaChanged =
             prev.totalCount !== data.totalCount ||
             prev.totalPages !== data.totalPages ||
+            prev.totalCountCapped !== (data.totalCountCapped === true) ||
             prev.procurementTodayCount !== nextProcurement ||
             layoutIssueOrdersKey(prev.layoutIssueOrders) !== layoutIssueOrdersKey(nextLayoutIssues);
 
@@ -535,6 +573,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
               page: data.page,
               totalPages: data.totalPages,
               totalCount: data.totalCount,
+              totalCountCapped: data.totalCountCapped === true,
               procurementTodayCount: nextProcurement,
               layoutIssueOrders: nextLayoutIssues,
               lastFetchKey: requestKey,
@@ -688,6 +727,15 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       get().fetchOrders(false, { replaceList: true });
     },
 
+    setExtraFilter: (patch) => {
+      const cur = get().extra;
+      const extra = normalizeOrderExtraFilters({ ...cur, ...patch });
+      if (orderExtraFiltersKey(extra) === orderExtraFiltersKey(cur)) return;
+      set({ extra, page: 1 });
+      persistExtraFilters(extra);
+      get().fetchOrders(false, { replaceList: true });
+    },
+
     markClientLabelMissing: (client: string) => {
       if (get().client === client && !get().clientLabel) set({ clientLabelMissing: true });
     },
@@ -702,6 +750,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         hideDelivered: false,
         needsProcurementOnly: false,
         needsLayoutOnly: false,
+        extra: EMPTY_ORDER_EXTRA_FILTERS,
       });
       set({ page: 1 });
       get().fetchOrders(false, { replaceList: true });
@@ -717,7 +766,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         cur.client !== f.client ||
         cur.hideDelivered !== f.hideDelivered ||
         cur.needsProcurementOnly !== f.needsProcurementOnly ||
-        cur.needsLayoutOnly !== f.needsLayoutOnly;
+        cur.needsLayoutOnly !== f.needsLayoutOnly ||
+        orderExtraFiltersKey(cur.extra) !== orderExtraFiltersKey(f.extra);
       if (!changed) return false;
       const clientLabel = f.client && f.client === cur.client ? cur.clientLabel : "";
       const clientLabelMissing = f.client === cur.client && cur.clientLabelMissing;
@@ -728,6 +778,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       persistString(CREATED_BY_STORAGE_KEY, f.createdBy);
       persistString(CLIENT_STORAGE_KEY, f.client);
       persistString(CLIENT_LABEL_STORAGE_KEY, clientLabel);
+      persistExtraFilters(f.extra);
       for (const key of Object.keys(FILTER_STORAGE_KEYS) as OrdersBoolFilter[]) {
         localStorage.setItem(FILTER_STORAGE_KEYS[key], String(f[key]));
       }

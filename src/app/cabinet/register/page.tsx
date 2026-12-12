@@ -43,7 +43,12 @@ export default function CabinetRegisterPage() {
         }),
       });
       if (res.status === 409) {
-        setError(t.cabinetAuth.registerDuplicate);
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(
+          body?.error === "client_exists_contact_studio"
+            ? t.cabinetAuth.registerCompanyExists
+            : t.cabinetAuth.registerDuplicate,
+        );
         return;
       }
       if (!res.ok) {

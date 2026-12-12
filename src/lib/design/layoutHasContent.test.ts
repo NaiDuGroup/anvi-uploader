@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutHasContent } from "./layoutHasContent";
+import { layoutEmptyHintKind, layoutHasContent } from "./layoutHasContent";
 import { MUG_TEMPLATES } from "@/lib/mug/templates";
 import { PEN_TEMPLATES } from "@/lib/pen/templates";
 import { NOTEBOOK_TEMPLATES } from "@/lib/notebook/templates";
@@ -54,5 +54,33 @@ describe("layoutHasContent", () => {
     const penText = PEN_TEMPLATES.find((t) => t.id === "text_only")!;
     expect(layoutHasContent(penText, [], "")).toBe(false);
     expect(layoutHasContent(penText, [], "Ana")).toBe(true);
+  });
+});
+
+describe("layoutEmptyHintKind", () => {
+  it("asks for a photo or text when the template renders text", () => {
+    expect(layoutEmptyHintKind(null)).toBe("photoOrText");
+    expect(layoutEmptyHintKind(photoTpl)).toBe("photoOrText");
+    expect(layoutEmptyHintKind(textOnlyTpl)).toBe("photoOrText");
+  });
+
+  it("asks for a photo only on templates without text", () => {
+    expect(layoutEmptyHintKind(noTextTpl)).toBe("photo");
+    expect(layoutEmptyHintKind({ photoSlots: [slot], textSlot: null })).toBe("photo");
+  });
+
+  it("maps the real catalog templates", () => {
+    for (const list of [MUG_TEMPLATES, NOTEBOOK_TEMPLATES]) {
+      for (const tpl of list) {
+        expect(layoutEmptyHintKind(tpl)).toBe(
+          tpl.id === "panorama_no_text" ? "photo" : "photoOrText",
+        );
+      }
+    }
+    const pen = (id: string) => PEN_TEMPLATES.find((t) => t.id === id)!;
+    expect(layoutEmptyHintKind(pen("logo_only"))).toBe("logo");
+    expect(layoutEmptyHintKind(pen("photo_only"))).toBe("logo");
+    expect(layoutEmptyHintKind(pen("text_only"))).toBe("photoOrText");
+    expect(layoutEmptyHintKind(pen("text_logo"))).toBe("photoOrText");
   });
 });

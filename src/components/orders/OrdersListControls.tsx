@@ -183,11 +183,17 @@ export const OrdersPageSizeSelect = memo(function OrdersPageSizeSelect({
   );
 });
 
+/** «1000+» for a capped count (a lower bound), else the plain number. */
+export function formatOrdersCount(count: number, capped = false): string {
+  return capped ? `${count}+` : String(count);
+}
+
 export function OrdersPaginationBar({
   page,
   pageSize,
   totalPages,
   totalCount,
+  countCapped = false,
   loading,
   t,
   setPage,
@@ -197,17 +203,30 @@ export function OrdersPaginationBar({
   pageSize: OrderPageSize;
   totalPages: number;
   totalCount: number;
+  /**
+   * `totalCount` is a lower bound (staff list counts at most ~1000 archived
+   * orders): show «N+» and keep «next» enabled — a capped count always has a
+   * next page.
+   */
+  countCapped?: boolean;
   loading: boolean;
   /** Only these labels are read (shared by staff and cabinet lists). */
-  t: { admin: { rowsPerPage: string }; common: { prevPage: string; nextPage: string } };
+  t: {
+    admin: { rowsPerPage: string; ordersCountCappedHint?: (n: number) => string };
+    common: { prevPage: string; nextPage: string };
+  };
   setPage: (p: number) => void;
   setPageSize: (size: OrderPageSize) => void;
 }) {
   if (totalCount <= 0) return null;
+  const hasNext = countCapped || page < totalPages;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 mt-4 px-1">
-      <span className="text-sm text-gray-500">
-        {page} / {totalPages} ({totalCount})
+      <span
+        className="text-sm text-gray-500"
+        title={countCapped ? t.admin.ordersCountCappedHint?.(totalCount) : undefined}
+      >
+        {page} / {formatOrdersCount(totalPages, countCapped)} ({formatOrdersCount(totalCount, countCapped)})
       </span>
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm text-gray-600">
@@ -219,13 +238,13 @@ export function OrdersPaginationBar({
             ariaLabel={t.admin.rowsPerPage}
           />
         </label>
-        {totalPages > 1 && (
+        {(totalPages > 1 || countCapped) && (
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => setPage(page - 1)} disabled={loading || page <= 1} aria-label={t.common.prevPage} title={t.common.prevPage}>
               <ChevronLeft className="w-4 h-4" />
             </Button>
             <span className="text-sm font-medium tabular-nums min-w-[3ch] text-center">{page}</span>
-            <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={loading || page >= totalPages} aria-label={t.common.nextPage} title={t.common.nextPage}>
+            <Button variant="outline" size="sm" onClick={() => setPage(page + 1)} disabled={loading || !hasNext} aria-label={t.common.nextPage} title={t.common.nextPage}>
               <ChevronRight className="w-4 h-4" />
             </Button>
           </div>

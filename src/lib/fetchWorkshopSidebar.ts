@@ -5,6 +5,8 @@ import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { prisma } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
 import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
+import { orderExtraFilterSql } from "./orderExtraFilterSql";
+import { EMPTY_ORDER_EXTRA_FILTERS, type OrderExtraFilters } from "./orderExtraFilterParams";
 import { getStaffUsersMap } from "./staffUsersCache";
 import { LAYOUT_ISSUE_LINE_SELECT } from "./layoutIssue";
 import { buildActorNameResolver } from "./resolveActorNames";
@@ -129,6 +131,8 @@ export interface WorkshopSidebarParams {
   statuses?: OrderStatus[];
   dateFrom?: string;
   dateTo?: string;
+  /** «Ещё фильтры» — same as the main list (already validated). */
+  extra?: OrderExtraFilters;
 }
 
 export interface WorkshopSidebarResult {
@@ -178,6 +182,7 @@ export async function fetchWorkshopSidebarData(
   const needsProcurementFilter = needsProcurementOnly
     ? Prisma.sql`AND needs_procurement = true`
     : Prisma.sql``;
+  const extraFilter = orderExtraFilterSql(user.id, params.extra ?? EMPTY_ORDER_EXTRA_FILTERS);
 
   const wsRows = await prisma.$queryRaw<Array<{ id: string }>>`
     WITH ws_orders AS (
@@ -190,7 +195,7 @@ export async function fetchWorkshopSidebarData(
         ${ownerFilter}
         ${dateFromFilter}
         ${dateToFilter}
-        ${needsProcurementFilter}
+        ${needsProcurementFilter}${extraFilter}
     ),
     unread_orders AS (
       SELECT DISTINCT c.order_id
@@ -205,7 +210,8 @@ export async function fetchWorkshopSidebarData(
     LEFT JOIN unread_orders u ON u.order_id = wo.id
     ORDER BY wo.is_prio DESC,
              (u.order_id IS NOT NULL) DESC,
-             wo.created_at DESC
+             wo.created_at DESC,
+             wo.id DESC
   `;
 
   const wsIds = wsRows.map((r) => r.id);

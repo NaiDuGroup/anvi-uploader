@@ -105,6 +105,10 @@ export interface TranslationDictionary {
     next: string;
     /** Design step: «Next» is disabled until the layout has a photo or text. */
     layoutEmptyHint: string;
+    /** Same hint on templates without text (panorama_no_text, pen photo_only). */
+    layoutEmptyHintPhoto: string;
+    /** Same hint on the pen «Doar logo» template. */
+    layoutEmptyHintLogo: string;
     back: string;
     paperSize: string;
     paperA0: string;
@@ -543,6 +547,8 @@ export interface TranslationDictionary {
     roleSuperAdmin: string;
     roleWorkshop: string;
     roleAccountant: string;
+    roleCustomer: string;
+    usersRoleLockedHint: string;
     newOrder: string;
     createOrder: string;
     /** Wizard page strings (`/admin/orders/new`) */
@@ -1347,6 +1353,8 @@ export interface TranslationDictionary {
     copiesInputPlaceholder: string;
     filterAll: string;
     rowsPerPage: string;
+    /** Tooltip on a capped orders count («1000+»): more than `n` orders match. */
+    ordersCountCappedHint: (n: number) => string;
     filterMine: string;
     filterCreatedBy: string;
     filterCreatedByAll: string;
@@ -1368,6 +1376,29 @@ export interface TranslationDictionary {
     filterActiveLabel: string;
     filterChipRemove: string;
     filterResetAll: string;
+    /** «Ещё фильтры» (stage 2) of the admin orders list. */
+    filterMore: string;
+    filterMoreActive: (count: number) => string;
+    filterType: string;
+    filterTypeAll: string;
+    filterTypeCount: (count: number) => string;
+    filterTypeSearch: string;
+    filterTypeClear: string;
+    filterUrgentOnly: string;
+    filterUrgentChip: string;
+    filterPaid: string;
+    filterPaidAll: string;
+    filterPaidYes: string;
+    filterPaidNo: string;
+    filterDelivery: string;
+    filterDeliveryAll: string;
+    filterDeliveryPickup: string;
+    filterDeliveryCourierChisinau: string;
+    filterDeliveryCourierMoldova: string;
+    filterSentBy: string;
+    filterSentByAll: string;
+    filterSentBySearch: string;
+    filterSentByEmpty: string;
     filterInProgress: string;
     filterProcurementOnly: string;
     procurementTodayBanner: (count: number) => string;
@@ -2212,6 +2243,7 @@ export interface TranslationDictionary {
     registerSubmitting: string;
     registerError: string;
     registerDuplicate: string;
+    registerCompanyExists: string;
     haveAccount: string;
     goToLogin: string;
     /** Button label of the standalone CTA at the bottom of public landing pages. */

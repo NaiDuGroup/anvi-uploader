@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import { orderExtraFiltersFromParams } from "@/lib/orderExtraFilterParams";
 import { fetchWorkshopSidebarData } from "@/lib/fetchWorkshopSidebar";
 import type { OrderStatus } from "@/lib/validations";
 
@@ -33,6 +34,7 @@ export async function GET(request: NextRequest) {
     statuses: statusesParam ? (statusesParam.split(",") as OrderStatus[]) : [],
     dateFrom: searchParams.get("dateFrom") ?? "",
     dateTo: searchParams.get("dateTo") ?? "",
+    extra: orderExtraFiltersFromParams(searchParams),
   });
 
   const totalMs = Date.now() - handlerStartedAt;

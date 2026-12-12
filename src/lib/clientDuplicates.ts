@@ -99,3 +99,55 @@ export function duplicateClientLabel(c: Pick<DuplicateClientInfo, "kind" | "comp
   if (c.kind === "LEGAL") return co || person || c.phone?.trim() || "?";
   return person || co || c.phone?.trim() || "?";
 }
+
+export interface RegisterCandidate {
+  id: string;
+  kind: string;
+  phoneNormalized: string | null;
+  companyIdno: string | null;
+}
+
+export type RegisterClientDecision<C extends RegisterCandidate> =
+  /** Attach the new cabinet login to this existing client (no new card). */
+  | { action: "link"; client: C }
+  /** A client with this IDNO exists but its phone differs: refuse, the studio links it by hand. */
+  | { action: "idno_conflict"; client: C }
+  /** Nothing matches: create a fresh client card. */
+  | { action: "create" };
+
+/**
+ * Which existing client a cabinet self-registration belongs to. Same keys as the
+ * admin duplicate check (IDNO digits, phone local part — «+37361199436» = «061199436»),
+ * but the phone is the proof of ownership: an IDNO is public, so a match by IDNO
+ * alone never hands over a client's orders.
+ *
+ * Order: IDNO + phone match → same-kind phone → IDNO only (conflict) → phone on a
+ * client of the other kind (a dealer company card registered as a person, as the
+ * old exact-phone lookup did) unless that card carries a different IDNO.
+ * Candidates are expected oldest first; the oldest match wins within a tier.
+ */
+export function pickRegisterClient<C extends RegisterCandidate>(
+  candidates: readonly C[],
+  input: { kind: string; phoneNormalized: string | null; companyIdno?: string | null },
+): RegisterClientDecision<C> {
+  const idno = normalizeIdno(input.companyIdno);
+  const phone = phoneMatchKey(input.phoneNormalized);
+  const phoneHits = phone ? candidates.filter((c) => phoneMatchKey(c.phoneNormalized) === phone) : [];
+  const idnoHits = idno ? candidates.filter((c) => normalizeIdno(c.companyIdno) === idno) : [];
+
+  const both = phoneHits.find((c) => idnoHits.includes(c));
+  if (both) return { action: "link", client: both };
+
+  const sameKind = phoneHits.find((c) => c.kind === input.kind);
+  if (sameKind) return { action: "link", client: sameKind };
+
+  if (idnoHits.length > 0) return { action: "idno_conflict", client: idnoHits[0] };
+
+  const otherKind = phoneHits.find((c) => {
+    const theirs = normalizeIdno(c.companyIdno);
+    return !idno || !theirs || theirs === idno;
+  });
+  if (otherKind) return { action: "link", client: otherKind };
+
+  return { action: "create" };
+}

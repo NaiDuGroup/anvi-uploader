@@ -131,7 +131,7 @@ function embedPngPassThrough(doc: PDFDocument, p: ParsedPng): PDFRef {
  */
 export async function buildBusinessCardSheetPdf(
   pages: readonly BusinessCardSheetPdfPage[],
-  meta?: { title?: string },
+  meta?: { title?: string; landscape?: boolean },
 ): Promise<Uint8Array> {
   if (pages.length === 0) throw new Error("business_card_layout_no_sides");
   const doc = await PDFDocument.create();
@@ -147,16 +147,24 @@ export async function buildBusinessCardSheetPdf(
     const ref = embedPngPassThrough(doc, parsed);
     const widthPt = cmToPt(page.widthCm);
     const heightPt = cmToPt(page.heightCm);
-    const pdfPage = doc.addPage([widthPt, heightPt]);
+    // Workshop wants landscape pages: a portrait sheet is laid on its side,
+    // turned 90° clockwise (top of the sheet → right edge of the page). Every
+    // side turns the same way, so front/back registration is unchanged.
+    const turn = Boolean(meta?.landscape) && heightPt > widthPt;
+    const pageW = turn ? heightPt : widthPt;
+    const pageH = turn ? widthPt : heightPt;
+    const pdfPage = doc.addPage([pageW, pageH]);
     const name = pdfPage.node.newXObject("Sheet", ref);
     pdfPage.pushOperators(
       pushGraphicsState(),
-      concatTransformationMatrix(widthPt, 0, 0, heightPt, 0, 0),
+      turn
+        ? concatTransformationMatrix(0, -widthPt, heightPt, 0, 0, widthPt)
+        : concatTransformationMatrix(widthPt, 0, 0, heightPt, 0, 0),
       drawObject(name),
       popGraphicsState(),
     );
     // The whole sheet is the finished print size (no extra margins).
-    pdfPage.setTrimBox(0, 0, widthPt, heightPt);
+    pdfPage.setTrimBox(0, 0, pageW, pageH);
   }
 
   return doc.save({ useObjectStreams: false });
