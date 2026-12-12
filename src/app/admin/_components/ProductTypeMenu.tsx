@@ -147,6 +147,7 @@ export function ProductTypeMenu({
     minWidthPx: POPOVER_MIN_WIDTH_PX,
     maxHeightPx: POPOVER_MAX_HEIGHT_PX,
     contentKey: `${query}`,
+    swallowOutsideTap: true,
   });
 
   const groups: MenuGroup[] = useMemo(() => {
@@ -281,6 +282,7 @@ export function ProductTypeMenu({
       flat[activeIndex]?.pick();
     } else if (e.key === "Escape") {
       close();
+      triggerRef.current?.focus();
     }
   }
 
@@ -361,7 +363,7 @@ export function ProductTypeMenu({
                           />
                         ) : null}
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium leading-snug text-gray-900">{entry.title}</span>
+                          <span className="block text-[13px] font-medium leading-snug text-gray-900 sm:text-sm">{entry.title}</span>
                           {isStock ? (
                             <span className="block text-[11px] tabular-nums text-gray-400">{entry.count}</span>
                           ) : (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
 import type { DtfPlacement } from "@/lib/dtf/dtfConstants";
@@ -111,8 +111,15 @@ export function GarmentZoneSelect({
     onClose: close,
     minWidthPx: 340,
     maxHeightPx: 560,
+    swallowOutsideTap: true,
   });
   const label: string = t.dtf.placements[value];
+
+  // The picker sits at the end of <body>: move focus into it, so the keyboard can reach the zones.
+  const shown: boolean = mounted && open && popoverStyle !== null;
+  useEffect(() => {
+    if (shown) popoverRef.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  }, [shown, popoverRef]);
 
   return (
     <div ref={containerRef} className={cn("relative min-w-0", className)}>
@@ -147,12 +154,18 @@ export function GarmentZoneSelect({
             aria-label={t.dtf.editor.placement}
             className="fixed z-[130] overflow-y-auto overscroll-contain rounded-lg border border-gray-200 bg-white p-2.5 text-gray-950 shadow-lg"
             style={popoverStyle}
+            onKeyDown={(ev) => {
+              if (ev.key !== "Escape") return;
+              close();
+              triggerRef.current?.focus();
+            }}
           >
             <GarmentZonePicker
               {...picker}
               onChange={(next) => {
-                picker.onChange(next);
                 close();
+                triggerRef.current?.focus({ preventScroll: true });
+                picker.onChange(next);
               }}
             />
           </div>,
