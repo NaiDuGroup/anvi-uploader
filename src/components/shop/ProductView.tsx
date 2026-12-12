@@ -493,7 +493,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                 return (
                   <div
                     key={s}
-                    className={`flex items-center justify-between gap-2 rounded-xl border-[1.5px] py-1.5 pr-1.5 pl-3 ${q > 0 ? "border-(--ink)" : "border-(--line)"} ${soldOut ? "opacity-60" : ""}`}
+                    className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-xl border-[1.5px] py-1.5 pr-1.5 pl-3 ${q > 0 ? "border-(--ink)" : "border-(--line)"} ${soldOut ? "opacity-60" : ""}`}
                   >
                     <span className="flex min-w-0 flex-col">
                       <b className={`text-[15px] ${soldOut ? "line-through" : ""}`}>{shopSizeLabel(s, lang)}</b>

@@ -686,6 +686,7 @@ export default function AccountingPageClient() {
                 <div>
                   <div className="text-xs text-gray-600">{t.accounting.expensesType}</div>
                   <MenuSelect
+                    ariaLabel={t.accounting.expensesType}
                     className="mt-1"
                     value={eType}
                     onChange={(v) => setEType(v as BusinessExpenseType)}
@@ -698,6 +699,7 @@ export default function AccountingPageClient() {
                 <div>
                   <div className="text-xs text-gray-600">{t.accounting.expensesPeriod}</div>
                   <MenuSelect
+                    ariaLabel={t.accounting.expensesPeriod}
                     className="mt-1"
                     value={ePeriod}
                     onChange={(v) => setEPeriod(v as BusinessExpensePeriod)}

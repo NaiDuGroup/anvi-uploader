@@ -136,6 +136,7 @@ export function AdminCustomerForm({
           {t.admin.newOrderPage.lfCustomerType}
         </label>
         <MenuSelect<LargeFormatCustomerType>
+          ariaLabel={t.admin.newOrderPage.lfCustomerType}
           className="w-full"
           value={value.customerType}
           options={[

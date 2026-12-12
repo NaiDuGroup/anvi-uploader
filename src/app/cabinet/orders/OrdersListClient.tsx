@@ -61,6 +61,7 @@ import {
 } from "@/components/orders/OrderLineSummaries";
 import type { CabinetOrderLineView } from "@/lib/cabinetOrderLineView";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import {
   CABINET_PRODUCT_ICONS,
   cabinetLineIconKey,
@@ -716,27 +717,24 @@ function FiltersToolbar({
           />
 
           {/* Phones (no column headers) and narrow tablets (no date column) sort from a picker. */}
-          <label className="relative inline-flex h-9 items-center lg:hidden">
-            <span className="sr-only">{t.cabinet.ordersSortLabel}</span>
-            <select
-              value={`${sort}:${sortDir}`}
-              onChange={(e) => {
-                const [col, dir] = e.target.value.split(":");
-                onSortChange(col as CabinetOrderSort, dir === "asc" ? "asc" : "desc");
-              }}
-              aria-label={t.cabinet.ordersSortLabel}
-              className="h-9 appearance-none rounded-lg border border-gray-300 bg-white pl-2.5 pr-7 text-xs font-medium text-gray-700 shadow-sm focus:border-gold focus:outline-none focus:ring-1 focus:ring-gold"
-            >
-              {CABINET_ORDER_SORTS.flatMap((col) =>
-                (["desc", "asc"] as const).map((dir) => (
-                  <option key={`${col}:${dir}`} value={`${col}:${dir}`}>
-                    {sortColLabel[col]} {dir === "asc" ? "↑" : "↓"}
-                  </option>
-                )),
-              )}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-gray-400" />
-          </label>
+          <MenuSelect<string>
+            className="w-auto max-w-full lg:hidden"
+            buttonClassName="border-gray-300 px-2.5 text-xs font-medium text-gray-700"
+            ariaLabel={t.cabinet.ordersSortLabel}
+            value={`${sort}:${sortDir}`}
+            ignoreReselect
+            fitOptions
+            onChange={(next) => {
+              const [col, dir] = next.split(":");
+              onSortChange(col as CabinetOrderSort, dir === "asc" ? "asc" : "desc");
+            }}
+            options={CABINET_ORDER_SORTS.flatMap((col) =>
+              (["desc", "asc"] as const).map((dir) => ({
+                value: `${col}:${dir}`,
+                label: `${sortColLabel[col]} ${dir === "asc" ? "↑" : "↓"}`,
+              })),
+            )}
+          />
 
           {/*
             Always rendered so the toolbar width stays stable — toggling it in

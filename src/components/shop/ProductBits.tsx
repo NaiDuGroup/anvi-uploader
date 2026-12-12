@@ -24,7 +24,7 @@ export function QtyStepper({
   const { t } = useShopLang();
   // What is typed stays a draft (may be empty) until blur / Enter clamps it.
   const [draft, setDraft] = useState<string | null>(null);
-  const box = size === "sm" ? "h-10 w-10 text-lg" : "h-11 w-11 text-xl";
+  const box = size === "sm" ? "w-10 text-lg" : "min-h-11 w-11 text-xl";
   const commit = () => {
     if (draft == null) return;
     const v: number = commitQty(draft, min, max);
@@ -32,7 +32,7 @@ export function QtyStepper({
     if (v !== value) onChange(v);
   };
   return (
-    <div className="flex items-center overflow-hidden rounded-[10px] border-[1.5px] border-(--line2) bg-white">
+    <div className="flex min-h-11 items-stretch overflow-hidden rounded-[10px] border-[1.5px] border-(--line2) bg-white">
       <button
         type="button"
         aria-label={`${t("decrease")} — ${label}`}
@@ -41,7 +41,7 @@ export function QtyStepper({
           setDraft(null);
           onChange(Math.max(min, value - 1));
         }}
-        className={`${box} grid place-items-center bg-(--soft) disabled:opacity-40`}
+        className={`${box} grid shrink-0 place-items-center bg-(--soft) disabled:opacity-40`}
       >
         −
       </button>
@@ -65,7 +65,7 @@ export function QtyStepper({
             commit();
           }
         }}
-        className={`${size === "sm" ? "w-11" : "w-14"} h-10 border-0 bg-transparent text-center font-bold outline-none`}
+        className={`${size === "sm" ? "w-11" : "w-14"} min-w-8 grow border-0 bg-transparent text-center font-bold outline-none`}
       />
       <button
         type="button"
@@ -75,7 +75,7 @@ export function QtyStepper({
           setDraft(null);
           onChange(Math.min(max, value + 1));
         }}
-        className={`${box} grid place-items-center bg-(--soft) disabled:opacity-40`}
+        className={`${box} grid shrink-0 place-items-center bg-(--soft) disabled:opacity-40`}
       >
         +
       </button>

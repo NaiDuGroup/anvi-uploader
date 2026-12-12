@@ -43,6 +43,7 @@ import {
   inputCls,
 } from "./StudioUi";
 import { StudioPhotoTools } from "./StudioPhotoTools";
+import { ShopSelect } from "../ShopSelect";
 
 /** What every Studio panel gets from the editor. */
 export interface StudioPanelCtx {
@@ -255,11 +256,17 @@ function QrForm({ t, value, onChange, fields }: { t: StudioPanelCtx["t"]; value:
         <>
           {input("ssid", "qrSsid")}
           <Field label={t("qrSecurity")}>
-            <select className={inputCls} value={value.data.security ?? "WPA"} onChange={(e) => set("security", e.target.value)}>
-              <option value="WPA">WPA / WPA2</option>
-              <option value="WEP">WEP</option>
-              <option value="nopass">{t("qrNoPass")}</option>
-            </select>
+            <ShopSelect<string>
+              ariaLabel={t("qrSecurity")}
+              className={inputCls}
+              value={value.data.security ?? "WPA"}
+              onChange={(security) => set("security", security)}
+              options={[
+                { value: "WPA", label: "WPA / WPA2" },
+                { value: "WEP", label: "WEP" },
+                { value: "nopass", label: t("qrNoPass") },
+              ]}
+            />
           </Field>
           {value.data.security === "nopass" ? null : input("password", "qrPassword")}
         </>
@@ -383,14 +390,17 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
         />
       </Field>
       <Field label={t("font")}>
-        <select className={inputCls} value={l.fontFamily} onChange={(e) => patch({ fontFamily: e.target.value }, "font")}>
-          {FONT_OPTIONS.map((f) => (
-            <option key={f.id} value={f.family}>
-              {f.label}
-              {f.latinOnly ? ` (${t("latinOnly")})` : ""}
-            </option>
-          ))}
-        </select>
+        <ShopSelect<string>
+          ariaLabel={t("font")}
+          className={inputCls}
+          value={l.fontFamily}
+          onChange={(fontFamily) => patch({ fontFamily }, "font")}
+          placeholder={l.fontFamily}
+          options={FONT_OPTIONS.map((f) => ({
+            value: f.family,
+            label: f.latinOnly ? `${f.label} (${t("latinOnly")})` : f.label,
+          }))}
+        />
       </Field>
       <div className="grid grid-cols-2 gap-2.5">
         <Field label={t("size")}>

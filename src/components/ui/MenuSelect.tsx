@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useAnchoredPopover } from "./useAnchoredPopover";
+import { useSelectMenu } from "./useSelectMenu";
 
 /**
  * Single-value select rendered as a custom popup so it can be styled
@@ -17,7 +16,9 @@ import { useAnchoredPopover } from "./useAnchoredPopover";
  * `border-gray-200` + `shadow-lg` — no gold ring/stack when open.
  *
  * The list renders in a `fixed` portal so wrappers with `overflow-x-auto`
- * (e.g. data tables) do not clip the menu or change row heights.
+ * (e.g. data tables) do not clip the menu or change row heights. Keyboard,
+ * typeahead and ARIA come from `useSelectMenu` (shared with the storefront's
+ * `ShopSelect`).
  */
 export interface MenuSelectOption<TValue extends string | number> {
   value: TValue;
@@ -26,6 +27,9 @@ export interface MenuSelectOption<TValue extends string | number> {
   leading?: ReactNode;
   /** Secondary line under `label`, e.g. SKU. */
   description?: string;
+  disabled?: boolean;
+  /** Tooltip of the row, e.g. an explanation of the choice. */
+  title?: string;
 }
 
 export interface MenuSelectProps<TValue extends string | number> {
@@ -48,7 +52,21 @@ export interface MenuSelectProps<TValue extends string | number> {
   searchable?: boolean;
   /** Placeholder for the search box (when `searchable`). */
   searchPlaceholder?: string;
+  /** Shown on the trigger (muted) when `value` is not among `options`. */
+  placeholder?: string;
+  /** Tooltip of the trigger. */
+  title?: string;
+  /** Choosing the current value again does not call `onChange`, like a native select. */
+  ignoreReselect?: boolean;
+  /**
+   * The trigger is as wide as its longest option (like a native select without a set width), so a
+   * toolbar does not jump when the value changes. Pair with a `w-auto` `className`.
+   */
+  fitOptions?: boolean;
 }
+
+/** A longer list grows past its trigger up to this width, then its labels wrap. */
+const GROW_TO_PX = 440;
 
 export function MenuSelect<TValue extends string | number>({
   value,
@@ -64,171 +82,126 @@ export function MenuSelect<TValue extends string | number>({
   popoverMinWidthPx = 0,
   searchable = false,
   searchPlaceholder,
+  placeholder,
+  title,
+  ignoreReselect = false,
+  fitOptions = false,
 }: MenuSelectProps<TValue>) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const reactId = useId();
-  const listboxId = id ?? `menusel-${reactId}`;
-
-  const close = useCallback(() => {
-    setOpen(false);
-    setQuery("");
-  }, []);
-
-  const { containerRef, triggerRef, popoverRef, popoverStyle, mounted } = useAnchoredPopover({
+  const {
     open,
-    onClose: close,
+    shown,
+    selected,
+    visibleOptions,
+    activeIndex,
+    containerRef,
+    triggerRef,
+    popoverRef,
+    listRef,
+    searchInputRef,
+    triggerProps,
+    searchInputProps,
+    panelProps,
+    listProps,
+    getOptionProps,
+  } = useSelectMenu<TValue, MenuSelectOption<TValue>>({
+    value,
+    options,
+    onChange,
+    disabled,
+    id,
+    searchable,
+    ignoreReselect,
     minWidthPx: popoverMinWidthPx,
-    contentKey: options.length,
+    growToPx: GROW_TO_PX,
   });
 
-  const selected = useMemo(
-    () => options.find((o) => o.value === value),
-    [options, value],
-  );
-
-  const filteredOptions = useMemo(() => {
-    if (!searchable) return options;
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((o) => {
-      const haystack = `${o.label} ${o.description ?? ""}`.toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [options, query, searchable]);
-
   const triggerLeading = selected?.leading ?? leadingIcon;
+  const longestLabel: string | undefined = fitOptions
+    ? options.reduce((longest, o) => (o.label.length > longest.length ? o.label : longest), "")
+    : undefined;
 
-  useEffect(() => {
-    if (!open || !searchable) return;
-    const raf = window.requestAnimationFrame(() => {
-      searchInputRef.current?.focus();
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [open, searchable]);
-
-  const handleSelect = useCallback(
-    (next: TValue) => {
-      onChange(next);
-      close();
-    },
-    [onChange, close],
-  );
-
-  const dropdown =
-    mounted && typeof document !== "undefined" && open && popoverStyle ? (
-      <div
-        ref={popoverRef}
-        className={cn(
-          "fixed z-[130] flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg text-gray-950",
-        )}
-        style={popoverStyle}
-        onMouseDown={(e) => {
-          /* avoid losing focus before item click resolves; but let the search
-             input receive clicks/typing */
-          if (e.target !== searchInputRef.current) e.preventDefault();
-        }}
-      >
-        {searchable ? (
-          <div className="shrink-0 border-b border-gray-100 p-2">
-            <div className="relative">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
-                aria-hidden="true"
-              />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") close();
-                }}
-                placeholder={searchPlaceholder}
-                className="w-full rounded-md border border-gray-200 bg-white py-1.5 pl-8 pr-2 text-sm text-gray-950 outline-none transition-colors focus:border-gray-300"
-              />
-            </div>
+  const dropdown = shown ? (
+    <div
+      ref={popoverRef}
+      {...panelProps}
+      className="pointer-events-auto fixed z-[130] flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white text-gray-950 shadow-lg"
+    >
+      {searchable ? (
+        <div className="shrink-0 border-b border-gray-100 p-2">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              autoComplete="off"
+              aria-label={searchPlaceholder || ariaLabel}
+              placeholder={searchPlaceholder}
+              {...searchInputProps}
+              className="w-full rounded-md border border-gray-200 bg-white py-1.5 pl-8 pr-2 text-sm text-gray-950 outline-none transition-colors focus:border-gray-300"
+            />
           </div>
-        ) : null}
-        <ul
-          id={`${listboxId}-list`}
-          role="listbox"
-          data-popover-scroll=""
-          aria-activedescendant={
-            selected ? `${listboxId}-opt-${selected.value}` : undefined
-          }
-          className={cn(
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain py-1",
-            listClassName,
-          )}
-        >
-          {filteredOptions.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-gray-400">—</li>
-          ) : (
-            filteredOptions.map((opt) => {
-              const isSelected = opt.value === value;
-              const hasRichRow = Boolean(opt.leading || opt.description);
-              return (
-                <li
-                  key={String(opt.value)}
-                  id={`${listboxId}-opt-${opt.value}`}
-                  role="option"
-                  aria-selected={isSelected}
-                  tabIndex={-1}
-                  onClick={() => handleSelect(opt.value)}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-2 px-3 py-2 text-sm transition-colors tabular-nums",
-                    isSelected
-                      ? "bg-gray-100 font-medium text-gray-900"
-                      : "text-gray-700 hover:bg-gray-50",
-                  )}
-                >
-                  {opt.leading ? (
-                    <span className="shrink-0" aria-hidden="true">
-                      {opt.leading}
+        </div>
+      ) : null}
+      <ul
+        ref={listRef}
+        {...listProps}
+        aria-label={ariaLabel}
+        className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain py-1", listClassName)}
+      >
+        {visibleOptions.length === 0 ? (
+          <li className="px-3 py-2 text-sm text-gray-400">—</li>
+        ) : (
+          visibleOptions.map((opt, index) => {
+            const isSelected = opt.value === value;
+            return (
+              <li
+                key={String(opt.value)}
+                {...getOptionProps(opt, index)}
+                title={opt.title}
+                className={cn(
+                  "flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 text-sm leading-snug transition-colors tabular-nums md:min-h-0",
+                  isSelected ? "bg-gray-100 font-medium text-gray-900" : "text-gray-700",
+                  index === activeIndex && (isSelected ? "bg-gray-200/70" : "bg-gray-50 text-gray-900"),
+                  opt.disabled && "cursor-not-allowed opacity-45",
+                )}
+              >
+                {opt.leading ? (
+                  <span className="shrink-0" aria-hidden="true">
+                    {opt.leading}
+                  </span>
+                ) : null}
+                <span className="min-w-0 flex-1">
+                  <span data-popover-label="" className="block overflow-hidden break-words">
+                    {opt.label}
+                  </span>
+                  {opt.description ? (
+                    <span className="mt-0.5 block truncate font-mono text-[11px] font-normal tracking-wide text-gray-600">
+                      {opt.description}
                     </span>
                   ) : null}
-                  {hasRichRow ? (
-                    <div className="min-w-0 flex-1">
-                      <span className="block truncate leading-snug">{opt.label}</span>
-                      {opt.description ? (
-                        <span className="mt-0.5 block truncate font-mono text-[11px] font-normal tracking-wide text-gray-600">
-                          {opt.description}
-                        </span>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <span className="min-w-0 flex-1 truncate">{opt.label}</span>
-                  )}
-                  {isSelected ? (
-                    <Check className="h-3.5 w-3.5 shrink-0 text-gray-500" aria-hidden="true" />
-                  ) : null}
-                </li>
-              );
-            })
-          )}
-        </ul>
-      </div>
-    ) : null;
+                </span>
+                {isSelected ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-gray-500" aria-hidden="true" />
+                ) : null}
+              </li>
+            );
+          })
+        )}
+      </ul>
+    </div>
+  ) : null;
 
   return (
     <>
       <div ref={containerRef} className={cn("relative block min-w-0 w-full", className)}>
         <button
           ref={triggerRef}
-          type="button"
-          id={id}
-          onClick={() => {
-            if (disabled) return;
-            if (open) close();
-            else setOpen(true);
-          }}
-          disabled={disabled}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-controls={open ? `${listboxId}-list` : undefined}
+          {...triggerProps}
           aria-label={ariaLabel}
+          title={title}
           className={cn(
             "flex min-h-9 w-full items-center rounded-lg border border-gray-200 bg-white px-3 py-0 text-[15px] leading-none tracking-tight text-gray-950 shadow-sm transition-colors tabular-nums",
             open
@@ -244,8 +217,16 @@ export function MenuSelect<TValue extends string | number>({
               {triggerLeading}
             </span>
           ) : null}
-          <span className="min-w-0 flex-1 truncate text-left">
-            {selected?.label ?? ""}
+          <span
+            data-longest={longestLabel}
+            className={cn(
+              "min-w-0 flex-1 truncate text-left",
+              longestLabel !== undefined &&
+                "before:invisible before:block before:h-0 before:overflow-hidden before:content-[attr(data-longest)]",
+              !selected && "text-gray-500",
+            )}
+          >
+            {selected?.label ?? placeholder ?? ""}
           </span>
           <ChevronDown
             className={cn(
@@ -256,7 +237,7 @@ export function MenuSelect<TValue extends string | number>({
           />
         </button>
       </div>
-      {dropdown && mounted && createPortal(dropdown, document.body)}
+      {dropdown && createPortal(dropdown, document.body)}
     </>
   );
 }

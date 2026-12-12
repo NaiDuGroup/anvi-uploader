@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Gift, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
   GIFT_SET_ROLES,
@@ -158,14 +159,16 @@ export default function GiftSetTemplatesSettingsSection() {
                 </label>
                 <label className="text-xs text-gray-600">
                   {g.kind}
-                  <select
-                    className="mt-0.5 h-9 w-full rounded-md border border-gray-300 bg-white px-2 text-sm"
+                  <MenuSelect<GiftSetKind>
+                    buttonClassName="rounded-md px-2 text-sm"
+                    ariaLabel={g.kind}
                     value={d.kind}
-                    onChange={(e) => patch(i, { kind: e.target.value as GiftSetKind })}
-                  >
-                    <option value="assembled">{g.kindAssembled}</option>
-                    <option value="ready">{g.kindReady}</option>
-                  </select>
+                    onChange={(kind) => patch(i, { kind })}
+                    options={[
+                      { value: "assembled", label: g.kindAssembled },
+                      { value: "ready", label: g.kindReady },
+                    ]}
+                  />
                 </label>
                 <label className="text-xs text-gray-600">
                   {g.retailPrice}
@@ -205,20 +208,15 @@ export default function GiftSetTemplatesSettingsSection() {
                   <p className="text-xs font-medium text-gray-700">{g.components}</p>
                   {d.components.map((c, ci) => (
                     <div key={ci} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1.5fr_0.7fr_auto]">
-                      <select
-                        aria-label={g.componentRole}
-                        className="h-9 rounded-md border border-gray-300 bg-white px-2 text-sm"
+                      <MenuSelect<GiftSetRole>
+                        ariaLabel={g.componentRole}
+                        buttonClassName="rounded-md px-2 text-sm"
                         value={c.role}
-                        onChange={(e) =>
-                          patch(i, { components: d.components.map((x, k) => (k === ci ? { ...x, role: e.target.value as GiftSetRole } : x)) })
+                        onChange={(role) =>
+                          patch(i, { components: d.components.map((x, k) => (k === ci ? { ...x, role } : x)) })
                         }
-                      >
-                        {GIFT_SET_ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {g.roleNames[r]}
-                          </option>
-                        ))}
-                      </select>
+                        options={GIFT_SET_ROLES.map((r) => ({ value: r, label: g.roleNames[r] }))}
+                      />
                       <Input
                         aria-label={g.componentLabel}
                         value={c.label}

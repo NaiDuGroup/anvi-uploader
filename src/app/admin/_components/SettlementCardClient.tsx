@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ArrowLeft, ChevronDown, Download, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { fetcher } from "@/lib/swr/fetcher";
 import { formatMoney, formatShortDate } from "@/lib/reconciliation/labels";
@@ -316,16 +317,18 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin text-gray-400" /> : null}
             </div>
             <div className="flex items-center gap-2">
-              <select
-                value={actLocale}
-                onChange={(e) => setActLocale(e.target.value === "ro" ? "ro" : "ru")}
-                className="h-10 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-800 focus:border-gray-400 focus:outline-none md:h-9"
-                aria-label={C.act.lang}
+              <MenuSelect<"ru" | "ro">
+                className="w-auto shrink-0"
+                buttonClassName="h-10 rounded-md px-2 text-xs text-gray-800 shadow-none md:h-9"
+                ariaLabel={C.act.lang}
                 title={C.act.lang}
-              >
-                <option value="ru">RU</option>
-                <option value="ro">RO</option>
-              </select>
+                value={actLocale}
+                onChange={setActLocale}
+                options={[
+                  { value: "ru", label: "RU" },
+                  { value: "ro", label: "RO" },
+                ]}
+              />
               <Button size="sm" onClick={downloadAct} disabled={downloading} className="h-10 flex-1 gap-1.5 md:h-9 md:flex-none">
                 {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                 {C.act.download}
@@ -706,14 +709,18 @@ function OpeningBalancePanel({
           </label>
           <label className="text-xs text-gray-600">
             {O.side}
-            <select
+            <MenuSelect<"they" | "we">
+              className="mt-1"
+              buttonClassName="rounded-md px-2 text-sm text-gray-800 shadow-none"
+              fitOptions
+              ariaLabel={O.side}
               value={side}
-              onChange={(e) => setSide(e.target.value === "we" ? "we" : "they")}
-              className="mt-1 block h-9 w-full rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-800 focus:border-gray-400 focus:outline-none"
-            >
-              <option value="they">{O.theyOwe}</option>
-              <option value="we">{O.weOwe}</option>
-            </select>
+              onChange={setSide}
+              options={[
+                { value: "they", label: O.theyOwe },
+                { value: "we", label: O.weOwe },
+              ]}
+            />
           </label>
           <label className="text-xs text-gray-600">
             {O.amount}

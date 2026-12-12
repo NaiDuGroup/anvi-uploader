@@ -1682,17 +1682,21 @@ function MugCatalogEditModal({
                   <div className="sm:col-span-12">
                     <label className="block text-xs font-medium text-gray-700">
                       {t.printDimensions.printMethod}
-                      <select
-                        className="mt-1 block h-9 rounded-md border border-gray-300 bg-white px-2 text-sm"
+                      <MenuSelect<"sublimation" | "uv" | "uv_dtf" | "both">
+                        className="mt-1 w-fit max-w-full"
+                        buttonClassName="rounded-md border-gray-300 px-2 text-sm font-normal"
+                        fitOptions
+                        ariaLabel={t.printDimensions.printMethod}
                         value={printChoice}
-                        onChange={(e) => setPrintChoice(e.target.value as "sublimation" | "uv" | "uv_dtf" | "both")}
+                        onChange={setPrintChoice}
                         disabled={busy}
-                      >
-                        <option value="sublimation">{t.printDimensions.printSublimation}</option>
-                        <option value="uv">{t.printDimensions.printUv}</option>
-                        <option value="uv_dtf">{t.printDimensions.printUvDtf}</option>
-                        <option value="both">{t.printDimensions.printBoth}</option>
-                      </select>
+                        options={[
+                          { value: "sublimation", label: t.printDimensions.printSublimation },
+                          { value: "uv", label: t.printDimensions.printUv },
+                          { value: "uv_dtf", label: t.printDimensions.printUvDtf },
+                          { value: "both", label: t.printDimensions.printBoth },
+                        ]}
+                      />
                     </label>
                     <p className="mt-1 text-[11px] text-gray-500">{t.printDimensions.printMethodHint}</p>
                   </div>

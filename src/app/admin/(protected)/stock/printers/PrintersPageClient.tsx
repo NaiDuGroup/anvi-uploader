@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { ArrowLeft, Check, History, Loader2, PackagePlus, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import type { TranslationDictionary } from "@/lib/i18n/types";
@@ -486,6 +487,7 @@ function SlotRow({
 }) {
   const p = s.printers;
   const catalogCostNote: string = useLanguageStore((st) => st.t.admin.catalogStockCostFromCatalog);
+  const searchPlaceholder: string = useLanguageStore((st) => st.t.productPicker.searchPlaceholder);
   const loaded = slot.loaded;
   const loadedId: string = loaded?.variant.id ?? "";
   const visible: PrinterConsumableOptionJson[] = options.filter((o) => o.isActive || o.variantId === loadedId);
@@ -577,25 +579,25 @@ function SlotRow({
       <div className="min-w-0">
         <span className="mb-1 block text-[11px] font-medium text-gray-500 lg:hidden">{p.colLoaded}</span>
         <div className="flex min-w-0 items-center gap-1.5">
-          <select
-            className="h-9 w-full min-w-0 flex-1 truncate rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-gold disabled:opacity-60"
+          <MenuSelect<string>
+            className="flex-1"
+            buttonClassName="rounded-md px-2 text-sm"
+            ariaLabel={p.colLoaded}
             value={loadedId}
+            placeholder={p.notLoaded}
             disabled={busy}
-            aria-label={p.colLoaded}
-            onChange={(e) => void onPatch({ variantId: e.target.value || null })}
-          >
-            <option value="">{p.notLoaded}</option>
-            {loadedMissing && loaded ? (
-              <option value={loaded.variant.id}>
-                {localizedStockName(loaded.item, locale)} ({loaded.variant.sku})
-              </option>
-            ) : null}
-            {visible.map((o) => (
-              <option key={o.variantId} value={o.variantId}>
-                {optionText(o, locale)}
-              </option>
-            ))}
-          </select>
+            ignoreReselect
+            searchable
+            searchPlaceholder={searchPlaceholder}
+            onChange={(variantId) => void onPatch({ variantId: variantId || null })}
+            options={[
+              { value: "", label: p.notLoaded },
+              ...(loadedMissing && loaded
+                ? [{ value: loaded.variant.id, label: `${localizedStockName(loaded.item, locale)} (${loaded.variant.sku})` }]
+                : []),
+              ...visible.map((o) => ({ value: o.variantId, label: optionText(o, locale) })),
+            ]}
+          />
           <Button
             type="button"
             variant="outline"
@@ -769,17 +771,14 @@ function AddSlotForm({
       </label>
       <label className="block text-xs font-medium text-gray-600 sm:w-44">
         {p.slotRole}
-        <select
-          className="mt-1 h-9 w-full rounded-md border border-gray-200 bg-white px-2 text-sm text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-gold"
+        <MenuSelect<PrinterSlotRole>
+          className="mt-1"
+          buttonClassName="rounded-md px-2 text-sm font-normal"
+          ariaLabel={p.slotRole}
           value={role}
-          onChange={(e) => setRole(e.target.value as PrinterSlotRole)}
-        >
-          {PRINTER_SLOT_ROLES.map((r) => (
-            <option key={r} value={r}>
-              {p.roles[r]}
-            </option>
-          ))}
-        </select>
+          onChange={setRole}
+          options={PRINTER_SLOT_ROLES.map((r) => ({ value: r, label: p.roles[r] }))}
+        />
       </label>
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={busy || !label.trim()}>

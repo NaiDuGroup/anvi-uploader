@@ -34,6 +34,7 @@ import {
   setGraphicsState,
 } from "pdf-lib";
 import { cmToPt } from "@/lib/largeFormat/rollLayoutPdfCore";
+import { splitRollLayoutParts } from "@/lib/largeFormat/rollLayoutParts";
 import {
   NEST_CELL_CM,
   nestShapes,
@@ -209,9 +210,22 @@ async function analyzeRaster(
   return { key, fileId, kind: "raster", shape: { widthCells: w, heightCells: h, cells }, crop, ...size };
 }
 
+/** Visible part of a page: its CropBox (Acrobat shows nothing outside it), never beyond the sheet. */
+function visibleBox(page: PDFPage): { left: number; bottom: number; right: number; top: number } {
+  const m = page.getMediaBox();
+  const c = page.getCropBox();
+  const left = Math.max(m.x, c.x);
+  const bottom = Math.max(m.y, c.y);
+  const right = Math.min(m.x + m.width, c.x + c.width);
+  const top = Math.min(m.y + m.height, c.y + c.height);
+  if (right <= left || top <= bottom) return { left: m.x, bottom: m.y, right: m.x + m.width, top: m.y + m.height };
+  return { left, bottom, right, top };
+}
+
 /** First page of a vector PDF, fitted into the zone in its own proportions. */
 async function analyzePdf(key: string, fileId: string, buffer: Buffer, zone: SizeCm): Promise<ArtShape> {
-  const page = (await PDFDocument.load(buffer)).getPage(0).getSize();
+  const box = visibleBox((await PDFDocument.load(buffer)).getPage(0));
+  const page = { width: box.right - box.left, height: box.top - box.bottom };
   const size = dtfPrintSize({ zone, canvas: page, ink: page, unitsPerCm: cmToPt(1) });
   const shape = solidShape(toCells(size.widthCm), toCells(size.heightCm));
   return { key, fileId, kind: "pdf", shape, crop: null, ...size };
@@ -304,6 +318,22 @@ export async function planDtfFilm(params: {
     files,
     whiteChokeMm: params.whiteChokeMm,
   };
+}
+
+/**
+ * A PDF page ends at 508 cm: a longer film becomes several jobs of at most 5 m,
+ * cut only between transfers, nothing is re-nested.
+ */
+export function splitDtfFilmJob(job: DtfFilmJob, gapMm: number): DtfFilmJob[] {
+  const rects = job.placements.map((p) => ({ ...p, label: "", rotated: false }));
+  const parts = splitRollLayoutParts(rects, job.filmWidthCm, job.lengthCm, undefined, gapMm / 10);
+  if (parts.length === 1) return [job];
+  const byId = new Map(job.placements.map((p) => [p.tileId, p]));
+  return parts.map((part) => ({
+    ...job,
+    lengthCm: part.heightCm,
+    placements: part.placements.map((p) => ({ ...byId.get(p.tileId)!, yCm: p.yCm })),
+  }));
 }
 
 interface RenderedArt {
@@ -452,7 +482,8 @@ export async function buildDtfFilmPdf(job: DtfFilmJob, spotNames: readonly strin
 
     if (art.kind === "pdf") {
       if (!pdfPages.has(art.key)) {
-        const [embedded] = await doc.embedPdf(file.buffer, [0]);
+        const source = (await PDFDocument.load(file.buffer)).getPage(0);
+        const embedded = await doc.embedPage(source, visibleBox(source));
         pdfPages.set(art.key, embedded);
       }
       const choke = cmToPt(job.whiteChokeMm / 10);
