@@ -9,17 +9,18 @@ import {
   buildFilmPng,
   buildDtfFilmPreview,
   planDtfFilm,
+  splitDtfFilmJob,
   type DtfFilmFile,
 } from "@/lib/dtf/dtfFilmJob";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
-import { storeLayoutFile, storeRollLayoutPdf } from "@/lib/largeFormat/storeRollLayoutPdf";
+import { storeLayoutFile, storeRollLayoutPdf, type StoredLayoutFile } from "@/lib/largeFormat/storeRollLayoutPdf";
 import { buildRollLayoutPdfFileName } from "@/lib/largeFormat/rollLayoutPdfFileName";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const bodySchema = z.object({
-  /** "preview" → layout picture and stats; "pdf" → print file download URL. */
+  /** "preview" → layout picture and stats; "pdf" → print file download URLs. */
   mode: z.enum(["preview", "pdf"]),
   /** DTF transfers (default) or UV-DTF stickers: same nesting, the UV-DTF film width and gap. */
   method: z.enum(["dtf", "uv_dtf"]).default("dtf"),
@@ -101,6 +102,8 @@ export async function POST(request: NextRequest) {
         unplaced: job.unplaced,
         vectorPdfCount: job.vectorPdfCount,
         gapMm: layoutGapMm,
+        // A film over 5 m is downloaded as several PDFs.
+        partCount: method === "dtf" ? splitDtfFilmJob(job, layoutGapMm).length : 1,
         previewDataUrl: preview ? `data:image/webp;base64,${preview.toString("base64")}` : null,
       });
     }
@@ -108,18 +111,23 @@ export async function POST(request: NextRequest) {
     if (job.unplaced.length > 0 || job.placements.length === 0) {
       return NextResponse.json({ error: "dtf_film_has_unplaced", unplaced: job.unplaced }, { status: 422 });
     }
-    const fileName: string = buildRollLayoutPdfFileName(method === "uv_dtf" ? "UV-DTF" : "DTF", orderNumbers ?? []);
     if (method === "uv_dtf") {
       // The UV printer reads PNG: transparent film, white is laid by the printer.
       if (job.vectorPdfCount > 0) {
         return NextResponse.json({ error: "uv_dtf_vector_artwork" }, { status: 422 });
       }
       const png = await buildFilmPng(job);
-      return NextResponse.json(await storeLayoutFile(png, fileName.replace(/\.pdf$/, ".png"), "image/png"));
+      const fileName = buildRollLayoutPdfFileName("UV-DTF", orderNumbers ?? []).replace(/\.pdf$/, ".png");
+      const stored = await storeLayoutFile(png, fileName, "image/png");
+      return NextResponse.json({ files: [stored] });
     }
-    const pdf = await buildDtfFilmPdf(job);
-    const stored = await storeRollLayoutPdf(pdf, fileName);
-    return NextResponse.json(stored);
+    const parts = splitDtfFilmJob(job, layoutGapMm);
+    const stored: StoredLayoutFile[] = [];
+    for (const [index, part] of parts.entries()) {
+      const fileName = buildRollLayoutPdfFileName("DTF", orderNumbers ?? [], new Date(), { index, count: parts.length });
+      stored.push(await storeRollLayoutPdf(await buildDtfFilmPdf(part), fileName));
+    }
+    return NextResponse.json({ files: stored });
   } catch (error) {
     console.error("POST /api/workshop-board/dtf-film:", error);
     return NextResponse.json(

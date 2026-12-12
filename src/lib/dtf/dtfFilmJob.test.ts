@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { buildDtfFilmPdf, erodeMask, planDtfFilm, type DtfFilmFile } from "./dtfFilmJob";
+import { buildDtfFilmPdf, erodeMask, planDtfFilm, splitDtfFilmJob, type DtfFilmFile } from "./dtfFilmJob";
 
 /** 10×10 cm canvas at 100 px/cm with a centred 4 cm disc; the rest is transparent. */
 async function discPng(): Promise<Buffer> {
@@ -98,5 +98,48 @@ describe("erodeMask", () => {
       0, 1, 1, 1, 0,
       0, 0, 0, 0, 0,
     ]);
+  });
+});
+
+describe("long film and cropped PDFs", () => {
+  it("cuts a film over 5 m into parts between transfers", async () => {
+    const photo = await sharp({ create: { width: 200, height: 400, channels: 3, background: "#f00" } }).png().toBuffer();
+    const transfers = Array.from({ length: 30 }, (_, i) => ({ tileId: `t${i}`, fileId: "f", widthCm: 20, heightCm: 40 }));
+    const job = await planDtfFilm({
+      transfers,
+      filmWidthCm: 32,
+      layoutGapMm: 3,
+      whiteChokeMm: 0,
+      loadFile: async () => ({ fileName: "f.png", buffer: photo }),
+    });
+    expect(job.lengthCm).toBeGreaterThan(1000);
+    const parts = splitDtfFilmJob(job, 3);
+    expect(parts.length).toBe(3);
+    expect(new Set(parts.flatMap((p) => p.placements.map((x) => x.tileId))).size).toBe(30);
+    for (const part of parts) {
+      expect(part.lengthCm).toBeLessThanOrEqual(500);
+      for (const p of part.placements) {
+        expect(p.yCm).toBeGreaterThanOrEqual(0);
+        expect(p.yCm + p.heightCm).toBeLessThanOrEqual(part.lengthCm + 1e-6);
+      }
+      const { height } = (await PDFDocument.load(await buildDtfFilmPdf(part))).getPage(0).getSize();
+      expect(height).toBeLessThanOrEqual(14400);
+    }
+  });
+
+  it("prints only the visible (cropped) area of a vector PDF", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([400, 400]).setCropBox(100, 100, 200, 100);
+    const buffer = Buffer.from(await doc.save());
+    const job = await planDtfFilm({
+      transfers: [{ tileId: "t", fileId: "f", widthCm: 10, heightCm: 10 }],
+      filmWidthCm: 32,
+      layoutGapMm: 3,
+      whiteChokeMm: 0,
+      loadFile: async () => ({ fileName: "f.pdf", buffer }),
+    });
+    const sides = [job.placements[0].widthCm, job.placements[0].heightCm].sort((a, b) => a - b);
+    expect(sides[0]).toBeCloseTo(5);
+    expect(sides[1]).toBeCloseTo(10);
   });
 });

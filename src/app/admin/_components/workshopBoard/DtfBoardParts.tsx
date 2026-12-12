@@ -95,6 +95,8 @@ interface DtfFilmPreview {
   unplaced: { tileId: string; reason: string }[];
   vectorPdfCount: number;
   gapMm: number;
+  /** PDFs the download gives (a film over 5 m is split). */
+  partCount: number;
   previewDataUrl: string | null;
 }
 
@@ -349,19 +351,23 @@ function DtfFilmLayoutModal({
     setBusy(true);
     setError(null);
     try {
-      const { downloadUrl } = await postDtfFilm<{ downloadUrl: string }>(
+      const { files } = await postDtfFilm<{ files: { downloadUrl: string }[] }>(
         "pdf",
         film,
         copy.downloadFailed,
         method,
         applied.gapMm,
       );
-      const anchor = document.createElement("a");
-      anchor.href = downloadUrl;
-      anchor.rel = "noopener";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
+      for (const [i, { downloadUrl }] of files.entries()) {
+        // Give the browser time to start each download.
+        if (i > 0) await new Promise((r) => setTimeout(r, 1500));
+        const anchor = document.createElement("a");
+        anchor.href = downloadUrl;
+        anchor.rel = "noopener";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : copy.downloadFailed);
     } finally {
@@ -478,6 +484,9 @@ function DtfFilmLayoutModal({
           <p className={uvDtf ? "mt-2 text-[11px] text-red-600" : "mt-2 text-[11px] text-amber-700"}>
             {uvDtf ? t.uv.workshop.vectorPdfBlocked(preview.vectorPdfCount) : copy.vectorPdfNote(preview.vectorPdfCount)}
           </p>
+        )}
+        {preview && preview.partCount > 1 && (
+          <p className="mt-2 text-[11px] text-amber-700">{t.workshopBoard.layoutPartsNotice(preview.partCount)}</p>
         )}
         {error && <p className="mt-2 text-[11px] text-red-600">{error}</p>}
 
