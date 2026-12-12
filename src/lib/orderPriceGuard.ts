@@ -6,7 +6,9 @@
  * the price. Other customers' orders are not affected.
  *
  * Pure and client-safe: the server checks every status / payment write with
- * it, the UI disables the buttons with the same rule.
+ * it; the orders list (status menu, «оплачен» chip) and the workshop board
+ * (status menu, «Печатается» / «Готово» line buttons) disable those actions
+ * with the hint «Сначала назначьте цену заказа».
  */
 
 /** API error code; the body's `error` carries {@link PRICE_REQUIRED_MESSAGE} for the toast. */

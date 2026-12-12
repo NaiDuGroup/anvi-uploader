@@ -338,6 +338,7 @@ export default function OrdersListClient({
             <AmountDueSummary
               totalDue={summary?.totalDue ?? 0}
               unpaidCount={summary?.unpaidCount ?? 0}
+              waitingPriceCount={summary?.waitingPriceCount ?? 0}
               t={t}
             />
           </div>
@@ -493,13 +494,16 @@ export default function OrdersListClient({
 function AmountDueSummary({
   totalDue,
   unpaidCount,
+  waitingPriceCount = 0,
   t,
 }: {
   totalDue: number;
   unpaidCount: number;
+  /** Unpaid orders the studio has not priced yet: never «all paid». */
+  waitingPriceCount?: number;
   t: TranslationDictionary;
 }) {
-  const hasDue = unpaidCount > 0 && totalDue > 0;
+  const hasDue = (unpaidCount > 0 && totalDue > 0) || waitingPriceCount > 0;
 
   return (
     <div
@@ -534,7 +538,12 @@ function AmountDueSummary({
           </p>
           <p className="truncate text-xs text-gray-500 sm:text-sm">
             {hasDue
-              ? t.cabinet.amountDueUnpaidCount(unpaidCount)
+              ? [
+                  unpaidCount > 0 ? t.cabinet.amountDueUnpaidCount(unpaidCount) : null,
+                  waitingPriceCount > 0 ? t.pricePending.waitingPrice(waitingPriceCount) : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               : t.cabinet.amountDuePaidAll}
           </p>
         </div>

@@ -3345,8 +3345,9 @@ export const ro: TranslationDictionary = {
     roleNames: { pen: "Pix", notebook: "Agendă", mug: "Cană" },
   },
   pricePending: {
-    customTypeLabel: "Alt produs (prețul îl stabilește studioul)",
-    customTypeHint: "Pernă, puzzle și tot ce nu e în listă: denumire, cantitate, comentariu",
+    customTypeLabel: "Alt produs",
+    customTypeHint: "Pernă, puzzle și altele — prețul îl stabilește studioul",
+    quantityLabel: "Cant.",
     customBoardSection: "Alte produse",
     nameLabel: "Denumirea produsului",
     namePlaceholder: "De exemplu: pernă 40×40",
@@ -3360,5 +3361,10 @@ export const ro: TranslationDictionary = {
     noPriceChipTitle: "Comandă de dealer fără preț: până nu are preț, nu poate fi trimisă la tipar, predată sau marcată achitată",
     noPriceFilter: "Fără preț",
     guardHint: "Mai întâi stabiliți prețul comenzii",
+    skippedNoPrice: (n) => `Fără preț, sărite: ${n} (mai întâi stabiliți prețul)`,
+    waitingPrice: (n) => `Așteaptă preț: ${n}`,
+    lineInOrderTotal: "în suma comenzii",
+    staffCustomHint: "Indicați prețul pe bucată",
+    partialTotal: "Suma este parțială: unele poziții nu au preț",
   },
 };

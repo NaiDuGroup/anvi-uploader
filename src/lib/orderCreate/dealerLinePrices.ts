@@ -16,7 +16,8 @@ import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { round2 } from "@/lib/money";
-import { CUSTOM_ITEM_PRODUCT_TYPE } from "@/lib/customItem";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
+import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLines/manualLinePrice";
 import { findSheetPapersPricing } from "@/lib/businessCard/sheetPaperStock";
 import {
@@ -234,4 +235,72 @@ export function dealerOrderTotalMdl(
   if (lineTotals.length === 0 || lineTotals.some((t) => t == null || !(t > 0))) return null;
   const sum = lineTotals.reduce<number>((s, t) => s + (t ?? 0), 0);
   return sum > 0 ? round2(sum) : null;
+}
+
+/** A stored order line as {@link dealerStoredLineTotalsMdl} reads it. */
+export interface StoredDealerPriceLine {
+  productType: string;
+  stockVariantId?: string | null;
+  penProductSnapshot?: unknown;
+  largeFormatLineData?: unknown;
+  businessCardLineData?: unknown;
+  dtfLineData?: unknown;
+  uvLineData?: unknown;
+  sublimationLineData?: unknown;
+  setGroupId?: string | null;
+  setData?: unknown;
+  customItemData?: unknown;
+  manualUnitPriceMdl?: number | string | { toString(): string } | null;
+  files: { copies: number; color: string; paperType: string | null; pageCount: number | null }[];
+}
+
+/**
+ * Dealer price of every STORED line of an order, the way the order was priced
+ * (stored snapshots, staff prices; paper and stock items at today's list) —
+ * which lines still wait for the studio («Цену назначит студия» per line in
+ * the cabinet). Null = not priced. A set's box counts as priced (0).
+ */
+export async function dealerStoredLineTotalsMdl(lines: readonly StoredDealerPriceLine[]): Promise<(number | null)[]> {
+  const resolved = lines.map((l): ResolvedAdminOrderLine => {
+    const setData = l.setGroupId ? parseOrderLineSetData(l.setData) : null;
+    const custom = l.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(l.customItemData) : null;
+    const manual = l.manualUnitPriceMdl == null ? null : Number(l.manualUnitPriceMdl.toString());
+    return {
+      input: {
+        productType: l.productType,
+        files: l.files.map((f) => ({
+          fileName: "",
+          fileUrl: "",
+          copies: f.copies,
+          color: f.color === "bw" ? "bw" : "color",
+          ...(f.paperType != null ? { paperType: f.paperType } : {}),
+          ...(f.pageCount != null ? { pageCount: f.pageCount } : {}),
+        })),
+      } as ResolvedAdminOrderLine["input"],
+      ...(setData && l.setGroupId ? { giftSetExtras: { setGroupId: l.setGroupId, setData } } : {}),
+      ...(l.largeFormatLineData != null
+        ? { largeFormatExtras: { largeFormatMaterialId: "", largeFormatLineData: l.largeFormatLineData as never } }
+        : {}),
+      ...(l.businessCardLineData != null
+        ? { businessCardExtras: { sheetPaperId: "", businessCardLineData: l.businessCardLineData as never, sheetsUsed: 0 } }
+        : {}),
+      ...(l.dtfLineData != null ? { dtfExtras: { dtfLineData: l.dtfLineData as DtfLineData } } : {}),
+      ...(l.uvLineData != null ? { uvExtras: { uvLineData: l.uvLineData as UvLineData } } : {}),
+      ...(l.sublimationLineData != null
+        ? { sublimationExtras: { sublimationLineData: l.sublimationLineData as SublimationLineData } }
+        : {}),
+      ...(l.productType === "mug" ? { mugExtras: { stockVariantId: l.stockVariantId ?? null, mugProductSnapshot: {} } } : {}),
+      ...(l.productType === "notebook"
+        ? { notebookExtras: { stockVariantId: l.stockVariantId ?? null, notebookProductSnapshot: {} } }
+        : {}),
+      ...(l.productType === "pen"
+        ? { penExtras: { stockVariantId: l.stockVariantId ?? null, penProductSnapshot: (l.penProductSnapshot ?? {}) as never } }
+        : {}),
+      ...(custom ? { customItemExtras: { customItemData: custom } } : {}),
+      ...(manual != null && Number.isFinite(manual) ? { manualUnitPriceMdl: manual } : {}),
+    };
+  });
+  const totals = await dealerLineTotalsMdl(resolved, new Map());
+  const free = dealerFreeLines(resolved);
+  return totals.map((t, i) => (free[i] ? 0 : t));
 }

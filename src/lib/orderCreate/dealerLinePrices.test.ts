@@ -20,7 +20,7 @@ vi.mock("@/lib/businessCard/sheetPaperStock", () => ({
 }));
 
 import type { ResolvedAdminOrderLine } from "@/lib/adminOrderCreateHelpers";
-import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl } from "./dealerLinePrices";
+import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl, dealerStoredLineTotalsMdl } from "./dealerLinePrices";
 
 function line(productType: string, extras: Partial<ResolvedAdminOrderLine> = {}): ResolvedAdminOrderLine {
   return {
@@ -198,5 +198,18 @@ describe("dealerLineTotalsMdl — «Другое изделие» and staff pric
       } as unknown as ResolvedAdminOrderLine["uvExtras"],
     });
     expect(await dealerLineTotalsMdl([paper, uvManual], new Map())).toEqual([12, 300]);
+  });
+});
+
+describe("dealerStoredLineTotalsMdl (cabinet: which stored lines wait for the studio)", () => {
+  it("reads stored snapshots and staff prices", async () => {
+    sheetPapers.rows = [];
+    const totals = await dealerStoredLineTotalsMdl([
+      { productType: "custom_item", customItemData: { name: "Пазл", quantity: 3 }, manualUnitPriceMdl: 80, files: [] },
+      { productType: "custom_item", customItemData: { name: "Подушка", quantity: 2 }, files: [] },
+      { productType: "paper_print", files: [{ copies: 1, color: "color", paperType: "A1", pageCount: null }] },
+      { productType: "uv_print", uvLineData: { pricing: { totalSellPriceMdl: 120 } }, files: [] },
+    ]);
+    expect(totals).toEqual([240, null, null, 120]);
   });
 });

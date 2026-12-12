@@ -3539,8 +3539,9 @@ export const ru: TranslationDictionary = {
     roleNames: { pen: "Ручка", notebook: "Блокнот", mug: "Кружка" },
   },
   pricePending: {
-    customTypeLabel: "Другое изделие (цену назначит студия)",
-    customTypeHint: "Подушка, пазл и всё, чего нет в списке: название, количество, комментарий",
+    customTypeLabel: "Другое изделие",
+    customTypeHint: "Подушка, пазл и другое — цену назначит студия",
+    quantityLabel: "Кол-во",
     customBoardSection: "Другие изделия",
     nameLabel: "Название изделия",
     namePlaceholder: "Например: подушка 40×40",
@@ -3554,5 +3555,10 @@ export const ru: TranslationDictionary = {
     noPriceChipTitle: "Заказ дилера без цены: пока цена не назначена, его нельзя взять в печать, выдать или отметить оплаченным",
     noPriceFilter: "Без цены",
     guardHint: "Сначала назначьте цену заказа",
+    skippedNoPrice: (n) => `Без цены пропущено: ${n} (сначала назначьте цену)`,
+    waitingPrice: (n) => `Ждут цены: ${n}`,
+    lineInOrderTotal: "в сумме заказа",
+    staffCustomHint: "Укажите цену за шт.",
+    partialTotal: "Сумма неполная: у части позиций нет цены",
   },
 };

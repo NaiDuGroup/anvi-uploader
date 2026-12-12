@@ -308,15 +308,18 @@ export async function prepareOrderStatusWriteInTx(
   tx: Tx,
   orderId: string,
   requestedStatus: string,
-  /** The price the same write stores (a price typed in the same save); absent = the stored one. */
-  opts?: { nextPrice?: number | null },
+  /**
+   * `nextPrice`: the price the same write stores (a price typed in the same save); absent = the stored one.
+   * `isDealerClient`: the client the same write leaves on the order (a re-link); absent = the stored client.
+   */
+  opts?: { nextPrice?: number | null; isDealerClient?: boolean },
 ): Promise<PreparedOrderStatusWrite | null> {
   const order = (await lockOrders(tx, [orderId])).get(orderId);
   if (!order) return null;
   // «Ждёт цены»: a dealer order without a price is not moved to print / ready / handed over.
   if (
     priceGuardViolation({
-      isDealerClient: order.studioClient?.isDealer === true,
+      isDealerClient: opts?.isDealerClient ?? order.studioClient?.isDealer === true,
       price: opts && "nextPrice" in opts ? opts.nextPrice : order.price,
       currentStatus: order.status,
       nextStatus: requestedStatus,

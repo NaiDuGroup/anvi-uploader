@@ -64,6 +64,8 @@ export interface AdminCustomerFormProps {
    * the goods price and the server adds this fee (hint «+N лей срочность = итог M»).
    */
   urgencyFeeMdl?: number;
+  /** Some lines have no price yet («Цену назначит студия»): «Сумма неполная» under the price. */
+  partialPrice?: boolean;
 }
 
 /**
@@ -76,6 +78,7 @@ export function AdminCustomerForm({
   t,
   hideClientPicker = false,
   urgencyFeeMdl = 0,
+  partialPrice = false,
 }: AdminCustomerFormProps) {
   const registryClientLocked = value.selectedClient != null;
 
@@ -204,6 +207,11 @@ export function AdminCustomerForm({
                 urgencyFeeMdl,
                 Math.round(((parseAmountMdl(value.priceStr) ?? 0) + urgencyFeeMdl) * 100) / 100,
               )}
+            </p>
+          ) : null}
+          {partialPrice ? (
+            <p data-testid="wizard-partial-price-hint" className="mt-1 text-xs text-amber-700">
+              {t.pricePending.partialTotal}
             </p>
           ) : null}
         </div>

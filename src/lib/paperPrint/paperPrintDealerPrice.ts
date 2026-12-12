@@ -75,17 +75,21 @@ export function paperPrintDealerLineTotalMdl(
   paper: Pick<PaperPrintPricePaper, "dealerPricePerSheet"> | null,
 ): number | null {
   if (!paper || !(paper.dealerPricePerSheet > 0) || files.length === 0) return null;
-  let total = 0;
+  // Pieces of one format share sheets across the files of the line (two A6 files ×1 = one sheet side).
+  const piecesByFormat = new Map<string, number>();
   for (const f of files) {
     if (f.color !== "color") return null;
-    const perSheet = PAPER_PRINT_PIECES_PER_SHEET[f.paperType ?? ""];
-    if (!perSheet) return null;
+    const format = f.paperType ?? "";
+    if (!PAPER_PRINT_PIECES_PER_SHEET[format]) return null;
     const copies = Number.isFinite(f.copies) ? Math.max(0, Math.floor(f.copies)) : 0;
     const pages = f.pageCount != null && f.pageCount > 0 ? Math.floor(f.pageCount) : 1;
     if (copies <= 0) return null;
-    // Sides printed: every page of every copy; pieces of one format share a sheet side.
-    const sheetSides = Math.ceil((copies * pages) / perSheet);
-    total += sheetSides * paper.dealerPricePerSheet;
+    // Sides printed: every page of every copy.
+    piecesByFormat.set(format, (piecesByFormat.get(format) ?? 0) + copies * pages);
+  }
+  let total = 0;
+  for (const [format, pieces] of piecesByFormat) {
+    total += Math.ceil(pieces / PAPER_PRINT_PIECES_PER_SHEET[format]!) * paper.dealerPricePerSheet;
   }
   return total > 0 ? Math.round(total * 100) / 100 : null;
 }

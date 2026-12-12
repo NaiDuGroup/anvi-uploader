@@ -19,6 +19,7 @@ import { MIXED_PRODUCT_ICON, PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import type { TranslationDictionary } from "@/lib/i18n";
 import type { CabinetOrderLineView } from "@/lib/cabinetOrderLineView";
 import { cn } from "@/lib/utils";
+import { formatAmountMdl } from "@/lib/money";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import { OrderFileLifecycleBadge } from "@/components/OrderFileLifecycleBadge";
@@ -143,8 +144,26 @@ export function cabinetProductLinesOf<F extends CabinetOrderFile>(order: {
   return grouped;
 }
 
-/** Item, colour, sizes, print zones, material… of one position (no studio internals). */
-export function CabinetLineDigest({
+/**
+ * Item, colour, sizes, print zones, material… of one position (no studio
+ * internals), plus «Цену назначит студия» while the studio has not priced it.
+ */
+export function CabinetLineDigest(props: CabinetProductLine & { t: TranslationDictionary }) {
+  const { line, t } = props;
+  const body = <CabinetLineDigestBody {...props} />;
+  // «Другое изделие» says its price state itself.
+  if (!line.pricePending || line.productType === "custom_item") return body;
+  return (
+    <>
+      {body}
+      <p data-testid="cabinet-line-price-pending" className="mt-0.5 text-[11px] font-medium text-amber-700">
+        {t.pricePending.studioPrices}
+      </p>
+    </>
+  );
+}
+
+function CabinetLineDigestBody({
   line,
   files,
   t,
@@ -189,8 +208,16 @@ export function CabinetLineDigest({
           {line.customItem.comment ? (
             <p className="mt-0.5 whitespace-pre-line text-gray-600">{line.customItem.comment}</p>
           ) : null}
-          {line.pricePending ? (
-            <p className="mt-0.5 text-[11px] font-medium text-amber-700">{t.pricePending.studioPrices}</p>
+          {line.linePriceMdl != null ? (
+            <p className="mt-0.5 text-[11px] font-medium tabular-nums text-gray-900">
+              {formatAmountMdl(line.linePriceMdl, t.admin.currency)}
+            </p>
+          ) : line.pricePending ? (
+            <p data-testid="cabinet-line-price-pending" className="mt-0.5 text-[11px] font-medium text-amber-700">
+              {t.pricePending.studioPrices}
+            </p>
+          ) : line.inOrderTotal ? (
+            <p className="mt-0.5 text-[11px] text-gray-500">{t.pricePending.lineInOrderTotal}</p>
           ) : null}
         </div>
       ) : null;

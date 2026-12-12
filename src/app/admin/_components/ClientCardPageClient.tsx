@@ -118,6 +118,8 @@ export default function ClientCardPageClient({
           return t.uv.productType;
         case "sublimation_print":
           return t.sublimation.productType;
+        case "custom_item":
+          return t.pricePending.customTypeLabel;
         default:
           return t.cabinet.orderProductPaper;
       }
@@ -146,7 +148,10 @@ export default function ClientCardPageClient({
           credentials: "same-origin",
           body: JSON.stringify({ isPaid: !order.isPaid }),
         });
-        if (!res.ok) throw new Error(t.admin.clientCardMarkPaidFailed);
+        if (!res.ok) {
+          const body = (await res.json().catch(() => null)) as { code?: string } | null;
+          throw new Error(body?.code === "price_required" ? t.pricePending.guardHint : t.admin.clientCardMarkPaidFailed);
+        }
         await mutateOrders();
       } catch (err) {
         setBulkError(
@@ -171,8 +176,13 @@ export default function ClientCardPageClient({
         body: JSON.stringify({}),
       });
       if (!res.ok) throw new Error(t.admin.clientCardMarkPaidFailed);
-      const data = (await res.json()) as { paidCount: number };
-      setBulkMessage(t.admin.clientCardMarkPaidDone(data.paidCount));
+      const data = (await res.json()) as { paidCount: number; skippedNoPriceCount?: number };
+      const skipped = data.skippedNoPriceCount ?? 0;
+      setBulkMessage(
+        skipped > 0
+          ? `${t.admin.clientCardMarkPaidDone(data.paidCount)} · ${t.pricePending.skippedNoPrice(skipped)}`
+          : t.admin.clientCardMarkPaidDone(data.paidCount),
+      );
       setConfirmAllOpen(false);
       await mutateOrders();
     } catch (err) {

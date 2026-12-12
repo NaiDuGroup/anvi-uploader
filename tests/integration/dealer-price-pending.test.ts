@@ -40,7 +40,7 @@ const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl());
 import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
 import { POST as createCabinetOrder } from "@/app/api/cabinet/orders/route";
-import { GET as getCabinetOrder } from "@/app/api/cabinet/orders/[id]/route";
+import { GET as getCabinetOrder, PUT as putCabinetOrder } from "@/app/api/cabinet/orders/[id]/route";
 import { PATCH as patchAdminOrder } from "@/app/api/admin/orders/[id]/route";
 import { PATCH as patchOrder } from "@/app/api/orders/[id]/route";
 import { PATCH as patchLineStatus } from "@/app/api/orders/[id]/lines/status/route";
@@ -151,6 +151,31 @@ describe.skipIf(!isLocalDb)("integration: dealer order without a price («Ждё
     const msgs = await prisma.clientMessage.findMany({ where: { orderId: body.id } });
     expect(msgs).toHaveLength(1);
     expect(msgs[0]!.text).toMatch(/Студия назначила цену заказа/);
+
+    // The dealer edits the order (6 pieces, new comment): the studio's price per piece stays,
+    // the order total follows it (6 × 80), and the edit wizard view shows that price.
+    cookieJar.admin = null;
+    cookieJar.customer = dealerToken;
+    const put = await putCabinetOrder(
+      req(`/api/cabinet/orders/${body.id}`, "PUT", {
+        lines: [
+          { orderLineId: line.id, productType: "custom_item", quantity: 6, customItem: { name: "Подушка 40×40", comment: "белая, 2 шт с фото" }, files: [] },
+        ],
+      }),
+      ctx(body.id),
+    );
+    expect(put.status, await put.clone().text()).toBe(200);
+    const afterEdit = await prisma.orderLine.findFirstOrThrow({ where: { orderId: body.id } });
+    expect(afterEdit.manualUnitPriceMdl).toBe(80);
+    expect(afterEdit.customItemData).toMatchObject({ quantity: 6 });
+    expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: body.id } })).price)).toBe(480);
+    const cabinetLine = ((await (await getCabinetOrder(req(`/api/cabinet/orders/${body.id}`, "GET"), ctx(body.id))).json()) as {
+      orderLines: { linePriceMdl?: number | null; pricePending?: boolean }[];
+    }).orderLines[0]!;
+    expect(cabinetLine).toMatchObject({ linePriceMdl: 480 });
+    expect(cabinetLine.pricePending).toBeUndefined();
+    cookieJar.customer = null;
+    cookieJar.admin = staffToken;
 
     // Priced: it may print now.
     const print = await patchOrder(req(`/api/orders/${body.id}`, "PATCH", { status: "WORKSHOP_PRINTING" }), ctx(body.id));

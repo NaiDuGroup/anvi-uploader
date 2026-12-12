@@ -3640,6 +3640,7 @@ export interface TranslationDictionary {
   pricePending: {
     customTypeLabel: string;
     customTypeHint: string;
+    quantityLabel: string;
     customBoardSection: string;
     nameLabel: string;
     namePlaceholder: string;
@@ -3653,5 +3654,10 @@ export interface TranslationDictionary {
     noPriceChipTitle: string;
     noPriceFilter: string;
     guardHint: string;
+    skippedNoPrice: (n: number) => string;
+    waitingPrice: (n: number) => string;
+    lineInOrderTotal: string;
+    staffCustomHint: string;
+    partialTotal: string;
   };
 }

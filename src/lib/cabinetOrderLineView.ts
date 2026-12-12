@@ -67,8 +67,12 @@ export type CabinetOrderLineView = {
   sheetSummary: SheetLinePublicSummary | null;
   /** «Другое изделие»: the customer's own name, comment and pieces. */
   customItem?: CustomItemLineData | null;
-  /** «Другое изделие» the studio has not priced yet: «Цену назначит студия». */
+  /** A line of an order without a price that the studio has not priced yet: «Цену назначит студия». */
   pricePending?: boolean;
+  /** «Другое изделие» with the studio's price: the line total (price per piece × pieces). */
+  linePriceMdl?: number | null;
+  /** «Другое изделие» without its own price on a priced order: «в сумме заказа». */
+  inOrderTotal?: boolean;
 };
 
 export type CabinetOrderLineSource = {
@@ -96,8 +100,17 @@ export type CabinetOrderLineSource = {
  */
 export function toCabinetOrderLineView(
   line: CabinetOrderLineSource,
-  opts: { sheetImposition?: boolean } = {},
+  opts: {
+    sheetImposition?: boolean;
+    /** The order has a price (then no line says «Цену назначит студия»). */
+    orderPriced?: boolean;
+    /** Dealer price of this stored line (`dealerStoredLineTotalsMdl`); null = unpriced; undefined = not computed. */
+    lineTotalMdl?: number | null;
+  } = {},
 ): CabinetOrderLineView {
+  const custom = line.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(line.customItemData) : null;
+  const unit = typeof line.manualUnitPriceMdl === "number" && line.manualUnitPriceMdl > 0 ? line.manualUnitPriceMdl : null;
+  const pricePending = opts.orderPriced === false && opts.lineTotalMdl === null;
   const k = line.productType;
   return {
     id: line.id,
@@ -120,9 +133,11 @@ export function toCabinetOrderLineView(
         : null,
     ...(k === CUSTOM_ITEM_PRODUCT_TYPE
       ? {
-          customItem: parseCustomItemLineData(line.customItemData),
-          pricePending: !(typeof line.manualUnitPriceMdl === "number" && line.manualUnitPriceMdl > 0),
+          customItem: custom,
+          linePriceMdl: unit != null && custom ? Math.round(unit * custom.quantity * 100) / 100 : null,
+          inOrderTotal: unit == null && opts.orderPriced === true,
         }
       : {}),
+    ...(pricePending ? { pricePending: true } : {}),
   };
 }

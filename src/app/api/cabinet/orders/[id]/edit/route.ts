@@ -69,6 +69,7 @@ export async function GET(
           setData: true,
           productionStatus: true,
           customItemData: true,
+          manualUnitPriceMdl: true,
           files: {
             select: { id: true, fileName: true, copies: true, color: true, paperType: true, pageCount: true },
           },

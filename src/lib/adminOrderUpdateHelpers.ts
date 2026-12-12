@@ -366,12 +366,31 @@ export async function resolveLinesForAdminOrderUpdate(
     resolved[i] = await resolveAdminOrderLineProducts(lineInputs[i]!, dtfRuns[i]);
   }
 
-  // A stored sheet-product line whose run did not change keeps its sold price:
-  // an unrelated edit must not re-price it at today's rate. Staff «ручная цена»:
-  // a number sets it, null clears it, absent (dealer edits) keeps the stored one
-  // while the run is unchanged (`manualSheetLinePrice.ts`).
+  applyStoredLinePricesToResolved(order, validated.lines, resolved);
+
+  // «Набор»: the set price wins over a line's manual price (staff may set the price of one set).
+  // A saved set keeps its stored price when the template price changed since (season prices).
+  await applyGiftSetsToResolved(resolved, { allowManualPrice: true, storedPrices: storedGiftSetPrices(order.orderLines) });
+
+  return resolved;
+}
+
+/**
+ * Prices an edit keeps from the stored lines (matched by `orderLineId`):
+ * - a stored sheet-product line whose run did not change keeps its sold price
+ *   (an unrelated edit must not re-price it at today's rate);
+ * - staff «ручная цена» (sheet line total, snapshot line total, price per piece):
+ *   a number sets it, null clears it, absent keeps the stored one — dealer
+ *   edits never send it, so the studio's prices survive them (`manualLinePrice.ts`).
+ * «Набор» lines are left to `applyGiftSetsToResolved`.
+ */
+export function applyStoredLinePricesToResolved(
+  order: Pick<OrderWithLinesAndFiles, "orderLines">,
+  lines: readonly { orderLineId?: string; manualLineTotalMdl?: number | null; manualUnitPriceMdl?: number | null }[],
+  resolved: ResolvedAdminOrderLine[],
+): void {
   const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
-  validated.lines.forEach((pl, i) => {
+  lines.forEach((pl, i) => {
     const r = resolved[i];
     if (!r?.businessCardExtras) return;
     const next = parseBusinessCardLineData(r.businessCardExtras.businessCardLineData);
@@ -389,18 +408,12 @@ export async function resolveLinesForAdminOrderUpdate(
 
   // Other lines: the manual line total in the snapshot / price per piece on the
   // line (`orderLines/manualLinePrice.ts`); absent keeps the stored one.
-  validated.lines.forEach((pl, i) => {
+  lines.forEach((pl, i) => {
     const r = resolved[i];
-    if (!r || isSheetProductType(r.input.productType)) return;
+    if (!r || r.giftSetExtras || isSheetProductType(r.input.productType)) return;
     const dbLine = pl.orderLineId ? lineById.get(pl.orderLineId) : undefined;
     applyManualLinePriceToResolved(r, pl, dbLine ?? null);
   });
-
-  // «Набор»: the set price wins over a line's manual price (staff may set the price of one set).
-  // A saved set keeps its stored price when the template price changed since (season prices).
-  await applyGiftSetsToResolved(resolved, { allowManualPrice: true, storedPrices: storedGiftSetPrices(order.orderLines) });
-
-  return resolved;
 }
 
 export class AdminOrderUpdateError extends Error {

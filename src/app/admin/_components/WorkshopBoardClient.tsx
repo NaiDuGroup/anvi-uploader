@@ -65,7 +65,14 @@ import { boardLineStatus, type SettableLineStatus } from "@/lib/orderStatusFromL
 import { isLineHeldForLayout, isLineNeedsLayout, type LayoutIssueReason } from "@/lib/layoutIssue";
 import { clearLineLayoutIssue, flagLineLayoutIssue } from "@/lib/layoutIssueClient";
 import { canDownloadSheetLayout } from "@/lib/workshopBoard/productionPick";
-import { boardLineKey, isLegacyBoardLine, patchOrderLineStatus } from "@/lib/workshopBoard/lineStatusClient";
+import {
+  boardLineKey,
+  isLegacyBoardLine,
+  LineStatusRequestError,
+  patchOrderLineStatus,
+} from "@/lib/workshopBoard/lineStatusClient";
+import { describeApiError } from "@/lib/http/apiErrorMessage";
+import { toast } from "sonner";
 import { orderStatusWriteNotice, readOrderStatusWriteResponse } from "@/lib/orderStatusWriteClient";
 import { StatusWriteNotice, useStatusWriteNotice } from "./StatusWriteNotice";
 import {
@@ -229,7 +236,7 @@ function BoardLineCard({
               {t.lineStatus.orderLabel}:
             </span>
             <StatusDropdown
-              order={{ id: line.orderId, status: line.status }}
+              order={{ id: line.orderId, status: line.status, noPrice: line.noPrice === true }}
               t={t}
               isWorkshop={isWorkshop}
               onStatusChange={onStatusChange}
@@ -1017,8 +1024,10 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
         const outcome = await readOrderStatusWriteResponse(res);
         // «Нужен макет» lines kept (or the write refused): say so.
         showStatusNotice(orderStatusWriteNotice(t, outcome));
-        if (outcome.kind === "error") throw new Error("Failed to update status");
+        // A refused write («Сначала назначьте цену заказа»…) is shown by the API error toasts.
         if (outcome.kind === "ok") await fetchBoard(true);
+      } catch (error) {
+        console.error("status change failed:", error);
       } finally {
         setSaving(null);
       }
@@ -1034,13 +1043,18 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
         await patchOrderLineStatus(line.orderId, [line.orderLineId], status);
       } catch (error) {
         console.error("line status change failed:", error);
-        window.alert(t.lineStatus.saveFailed);
+        // The server's reason («Сначала назначьте цену заказа», «ждёт макет»…) as the API error toasts word it.
+        const msg =
+          error instanceof LineStatusRequestError
+            ? describeApiError({ locale, status: error.status, serverMessage: error.serverMessage })
+            : null;
+        toast.error(msg ? msg.title : t.lineStatus.saveFailed, msg?.description ? { description: msg.description } : undefined);
       } finally {
         await fetchBoard(true).catch(() => {});
         setSavingLineKey(null);
       }
     },
-    [fetchBoard, t],
+    [fetchBoard, t, locale],
   );
   // «Нужен макет»: the modal's line, POST on confirm, DELETE on «Снять отметку».
   const [layoutIssueLine, setLayoutIssueLine] = useState<WorkshopBoardLine | null>(null);

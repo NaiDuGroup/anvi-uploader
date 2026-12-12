@@ -173,14 +173,26 @@ export async function PATCH(
       data.clientName = oc.clientName;
     }
 
-    // «Ждёт цены»: a dealer order without a price is not marked paid (status moves: `prepareOrderStatusWriteInTx`).
+    // «Ждёт цены»: the client this save leaves on the order (a re-link counts) decides
+    // whether the price guard applies. Read only when the save could trip it.
+    const clientChanged = data.clientId !== undefined && data.clientId !== oldOrder.clientId;
+    const needGuardClient =
+      (validated.isPaid === true && !oldOrder.isPaid) || (clientChanged && typeof data.status === "string");
+    const nextIsDealer: boolean | undefined =
+      needGuardClient && nextClientId
+        ? (
+            await measure("findClient", () =>
+              prisma.studioCustomer.findUnique({ where: { id: nextClientId }, select: { isDealer: true } }),
+            )
+          )?.isDealer === true
+        : needGuardClient
+          ? false
+          : undefined;
+    // A dealer order without a price is not marked paid (status moves: `prepareOrderStatusWriteInTx`).
     if (validated.isPaid === true && !oldOrder.isPaid && nextClientId) {
-      const payer = await measure("findClient", () =>
-        prisma.studioCustomer.findUnique({ where: { id: nextClientId }, select: { isDealer: true } }),
-      );
       if (
         priceGuardViolation({
-          isDealerClient: payer?.isDealer === true,
+          isDealerClient: nextIsDealer === true,
           price: validated.price !== undefined ? validated.price : oldOrder.price,
           wasPaid: oldOrder.isPaid,
           nextPaid: true,
@@ -299,7 +311,10 @@ export async function PATCH(
             tx,
             id,
             data.status as string,
-            validated.price !== undefined ? { nextPrice: validated.price } : undefined,
+            {
+              ...(validated.price !== undefined ? { nextPrice: validated.price } : {}),
+              ...(clientChanged && nextIsDealer !== undefined ? { isDealerClient: nextIsDealer } : {}),
+            },
           ),
         );
         if (prepared) {

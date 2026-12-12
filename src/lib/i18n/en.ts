@@ -3322,8 +3322,9 @@ export const en: TranslationDictionary = {
     roleNames: { pen: "Pen", notebook: "Notebook", mug: "Mug" },
   },
   pricePending: {
-    customTypeLabel: "Other item (the studio sets the price)",
-    customTypeHint: "Pillow, puzzle and anything not in the list: name, quantity, comment",
+    customTypeLabel: "Other item",
+    customTypeHint: "Pillow, puzzle and more — the studio sets the price",
+    quantityLabel: "Qty",
     customBoardSection: "Other items",
     nameLabel: "Item name",
     namePlaceholder: "E.g. pillow 40×40",
@@ -3337,5 +3338,10 @@ export const en: TranslationDictionary = {
     noPriceChipTitle: "Dealer order without a price: until it is priced it cannot go to print, be handed over or marked paid",
     noPriceFilter: "No price",
     guardHint: "Set the order price first",
+    skippedNoPrice: (n) => `Skipped without a price: ${n} (set the price first)`,
+    waitingPrice: (n) => `Waiting for a price: ${n}`,
+    lineInOrderTotal: "in the order total",
+    staffCustomHint: "Enter the price per piece",
+    partialTotal: "Partial total: some positions have no price",
   },
 };

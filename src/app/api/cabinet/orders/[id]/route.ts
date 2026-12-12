@@ -6,6 +6,7 @@ import { getCustomerSessionUser } from "@/lib/auth";
 import { serializeOrderWithPrice } from "@/lib/orderPriceDecimal";
 import { getUnreadClientMessageCountMap } from "@/lib/clientMessagesUnread";
 import { toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
+import { cabinetUnpricedLineTotals } from "@/lib/cabinetLinePrices";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { toCabinetStatusTimeline } from "@/lib/cabinetOrderTimeline";
 import { CABINET_VISIBLE_ORDER_WHERE } from "@/lib/cabinetOrderScope";
@@ -105,6 +106,8 @@ export async function GET(
           sublimationLineData: true,
           customItemData: true,
           manualUnitPriceMdl: true,
+          stockVariantId: true,
+          setGroupId: true,
           // «Нужен макет»: shown to the owner (reason, workshop comment, since when);
           // also locks edit / cancel once any line prints.
           productionStatus: true,
@@ -123,6 +126,8 @@ export async function GET(
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   await fillDtfGarmentNames(order.orderLines);
+  // «Ждёт цены»: which lines of an unpriced dealer order the studio still prices.
+  const lineTotals = await cabinetUnpricedLineTotals([order], user.studioCustomer?.isDealer === true);
 
   const [unreadMap, statusLogs] = await Promise.all([
     getUnreadClientMessageCountMap([order.id], user.id, "customer"),
@@ -165,7 +170,11 @@ export async function GET(
       penProductSnapshot: toPublicProductSnapshot(order.penProductSnapshot),
       orderLines: order.orderLines.map((line) => ({
         sortOrder: line.sortOrder,
-        ...toCabinetOrderLineView(line, { sheetImposition: true }),
+        ...toCabinetOrderLineView(line, {
+          sheetImposition: true,
+          orderPriced: order.price != null,
+          lineTotalMdl: lineTotals.get(order.id)?.get(line.id),
+        }),
         // Null unless the line waits for the owner's new file.
         layoutIssue: order.cancelledAt ? null : toLayoutIssueView(line),
         layoutFixedAt: line.layoutFixedAt?.toISOString() ?? null,

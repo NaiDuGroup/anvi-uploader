@@ -3271,6 +3271,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             manualUnitPriceMdl?: number | string | null;
             /** «Другое изделие»: name, comment, pieces. */
             customItemData?: unknown;
+            /** Dealer edit view: the studio's prices of the line (shown read-only). */
+            studioPrice?: { unitMdl: number | null; lineTotalMdl: number | null } | null;
             /** «Набор»: set group id + set data. */
             setGroupId?: string | null;
             setData?: unknown;
@@ -3381,8 +3383,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               base.copiesStr = String(data?.quantity ?? f?.copies ?? 1);
               base.customItem = { name: data?.name ?? "", comment: data?.comment ?? "" };
               base.linePriceStr = "";
-              if (!dealerMode && !repeatFiles) {
-                const storedManual = storedManualUnitPriceMdl(line.manualUnitPriceMdl);
+              if (!repeatFiles) {
+                const storedManual = dealerMode
+                  ? (line.studioPrice?.unitMdl ?? null)
+                  : storedManualUnitPriceMdl(line.manualUnitPriceMdl);
                 if (storedManual != null) base.linePriceStr = String(storedManual);
               }
               nextAssign[sid] = base;
@@ -3490,7 +3494,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             base.linePriceStr = "";
             // Staff «ручная цена» saved on the line comes back into the price field:
             // per piece on every row, a line total on the line's first row only.
-            if (!dealerMode) {
+            if (dealerMode) {
+              // The studio's price of the line (read-only for the dealer; the server keeps it on save).
+              const studio: number | null = isManualUnitPriceType(pt)
+                ? (line.studioPrice?.unitMdl ?? null)
+                : rowIdx === 0
+                  ? (line.studioPrice?.lineTotalMdl ?? null)
+                  : null;
+              if (studio != null && !repeatFiles) base.linePriceStr = String(studio);
+            } else {
               const storedManual: number | null = isManualUnitPriceType(pt)
                 ? storedManualUnitPriceMdl(line.manualUnitPriceMdl)
                 : rowIdx === 0 && isManualTotalSnapshotType(pt)
@@ -5989,7 +6001,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
         const qty = parseAdminCopiesInput(a.copiesStr);
         if (qty === null) throw new Error("Invalid copies");
-        onSlot?.(slot.id, "uploading");
+        if (localFile || linkUrl || reuse) onSlot?.(slot.id, "uploading");
         const uploaded =
           localFile || linkUrl || reuse
             ? localFile
@@ -6005,7 +6017,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           files: uploaded ? [{ fileName: uploaded.fileName, fileUrl: uploaded.fileUrl, copies: qty, color: "color" }] : [],
           ...manualPriceLineFields(CUSTOM_ITEM_PRODUCT_TYPE, a.linePriceStr),
         });
-        onSlot?.(slot.id, "done");
+        if (uploaded) onSlot?.(slot.id, "done");
         continue;
       }
       if (!localFile && !linkUrl && !reuse) throw new Error("Missing file");
@@ -6354,7 +6366,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
       setUploadPhase("uploading");
       setUploadStatuses(
-        Object.fromEntries(slots.map((s) => [s.id, "pending"])) as Record<
+        // A «Другое изделие» row without a file uploads nothing: not counted.
+        Object.fromEntries(slots.filter((s) => slotHasArtwork(s) || isEmptyArtworkRow(s)).map((s) => [s.id, "pending"])) as Record<
           string,
           "pending" | "uploading" | "done" | "error"
         >,
@@ -7052,6 +7065,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     onChange={setCustomer}
                     t={t}
                     urgencyFeeMdl={staffUrgencyFeeMdl}
+                    partialPrice={anySlotHasNoPrice && (dealerTier || Boolean(editOrderId))}
                   />
                 )}
               </div>
@@ -7224,6 +7238,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                           pricePlaceholder = sublQuote?.ok
                             ? String(sublQuote.data.pricing.totalSellPriceMdl)
                             : "";
+                        }
+                        if (a.productType === "paper_print") {
+                          // Dealer tier: the paper price list (per piece, as the field means it).
+                          const paperTotal = paperPrintDealerSlotTotal(a);
+                          const paperCopies = parseAdminCopiesInput(a.copiesStr);
+                          if (paperTotal != null && paperCopies) pricePlaceholder = String(round2(paperTotal / paperCopies));
                         }
                         if (a.productType === "large_format_print") {
                           const dealerServerLf =
@@ -8675,7 +8695,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     }
                                   />
                                   <p className="text-[11px] leading-tight text-gray-500">
-                                    {t.pricePending.fileOptional} · {t.pricePending.studioPrices}
+                                    {t.pricePending.fileOptional}
+                                    {dealerMode
+                                      ? parsedLinePriceMdl(a.linePriceStr) === null
+                                        ? ` · ${t.pricePending.studioPrices}`
+                                        : ""
+                                      : ` · ${t.pricePending.staffCustomHint}`}
                                   </p>
                                 </div>
                               )}
@@ -8765,7 +8790,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   a.productType === "sublimation_print" ||
                                   isBulkSlot(s)
                                 }
-                                title={isBulkSlot(s) ? t.admin.newOrderPage.lfBulk.quantityTitle : undefined}
+                                title={
+                                  isBulkSlot(s)
+                                    ? t.admin.newOrderPage.lfBulk.quantityTitle
+                                    : a.productType === CUSTOM_ITEM_PRODUCT_TYPE
+                                      ? t.pricePending.quantityLabel
+                                      : undefined
+                                }
+                                aria-label={a.productType === CUSTOM_ITEM_PRODUCT_TYPE ? t.pricePending.quantityLabel : undefined}
                                 className={cn(
                                   "mx-auto block w-full min-w-[3.75rem] max-w-[4.5rem] rounded-md border border-gray-300 px-2 py-1 text-center text-sm tabular-nums",
                                   (a.productType === "dtf_apparel" ||
@@ -8795,6 +8827,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   }
                                 }}
                               />
+                              {a.productType === CUSTOM_ITEM_PRODUCT_TYPE ? (
+                                <span className="mt-0.5 block text-[10px] leading-tight text-gray-500">
+                                  {t.pricePending.quantityLabel}
+                                </span>
+                              ) : null}
                             </td>
                             </>
                             )}

@@ -22,6 +22,7 @@ import { getUnreadClientMessageCountMap } from "@/lib/clientMessagesUnread";
 import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
 import { CABINET_VISIBLE_ORDER_WHERE } from "@/lib/cabinetOrderScope";
 import { toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
+import { cabinetUnpricedLineTotals } from "@/lib/cabinetLinePrices";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { toLayoutIssueView } from "@/lib/layoutIssue";
 import { orderContactFromStudioCustomer } from "@/lib/studioClient";
@@ -117,6 +118,7 @@ export async function GET(request: NextRequest) {
 
   let totalDue = 0;
   let unpaidCount = 0;
+  let waitingPriceCount = 0;
   const statusesSeen = new Set<ClientVisibleStatus>();
   for (const o of all) {
     statusesSeen.add(getCabinetVisibleStatus(o));
@@ -126,6 +128,7 @@ export async function GET(request: NextRequest) {
       totalDue += price;
       unpaidCount += 1;
     }
+    if (!o.isPaid && price == null) waitingPriceCount += 1;
   }
 
   // Search: number match (partial, like before) or a file name on the order.
@@ -238,6 +241,8 @@ export async function GET(request: NextRequest) {
               sublimationLineData: true,
               customItemData: true,
               manualUnitPriceMdl: true,
+              stockVariantId: true,
+              setGroupId: true,
               productionStatus: true,
               layoutIssueReason: true,
               layoutIssueNote: true,
@@ -251,6 +256,8 @@ export async function GET(request: NextRequest) {
   const orders = pageIds.map((id) => byId.get(id)).filter((o) => o != null);
 
   await fillDtfGarmentNames(orders.flatMap((o) => o.orderLines));
+  // «Ждёт цены»: which lines of an unpriced dealer order the studio still prices.
+  const lineTotals = await cabinetUnpricedLineTotals(orders, user.studioCustomer?.isDealer === true);
   const unreadMap = await getUnreadClientMessageCountMap(
     orders.map((o) => o.id),
     user.id,
@@ -266,7 +273,10 @@ export async function GET(request: NextRequest) {
         notebookProductSnapshot: toPublicProductSnapshot(o.notebookProductSnapshot),
         penProductSnapshot: toPublicProductSnapshot(o.penProductSnapshot),
         orderLines: o.orderLines.map((line) => ({
-          ...toCabinetOrderLineView(line),
+          ...toCabinetOrderLineView(line, {
+            orderPriced: o.price != null,
+            lineTotalMdl: lineTotals.get(o.id)?.get(line.id),
+          }),
           layoutIssue: o.cancelledAt ? null : toLayoutIssueView(line),
         })),
       }),
@@ -285,6 +295,7 @@ export async function GET(request: NextRequest) {
       allCount: all.length,
       totalDue: Math.round(totalDue * 100) / 100,
       unpaidCount,
+      waitingPriceCount,
       statuses: CLIENT_VISIBLE_STATUSES.filter((s) => statusesSeen.has(s)),
       /** Orders waiting for the customer's new layout (all of them, not just this page). */
       needsLayoutCount: all.filter(needsLayout).length,
