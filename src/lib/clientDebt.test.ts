@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_CLIENT_DEBT, mergeClientOrderAggregates } from "./clientDebt";
+import {
+  EMPTY_CLIENT_ACTIVITY,
+  EMPTY_CLIENT_DEBT,
+  mergeClientOrderActivity,
+  mergeClientOrderAggregates,
+} from "./clientDebt";
 
 describe("mergeClientOrderAggregates", () => {
   it("merges totals and unpaid rows per client", () => {
@@ -68,5 +73,27 @@ describe("mergeClientOrderAggregates", () => {
       unpaidCount: 0,
       unpaidTotalMdl: 0,
     });
+  });
+});
+describe("mergeClientOrderActivity", () => {
+  it("merges last order dates and turnover per client", () => {
+    const map = mergeClientOrderActivity(
+      [
+        { clientId: "a", lastOrderAt: new Date("2026-12-01T10:00:00Z") },
+        { clientId: "b", lastOrderAt: new Date("2026-11-01T10:00:00Z") },
+        { clientId: null, lastOrderAt: new Date() },
+      ],
+      [
+        { clientId: "a", sumMdl: 0.1 + 0.2 },
+        { clientId: "b", sumMdl: null },
+      ],
+    );
+    expect(map.get("a")).toEqual({ lastOrderAt: "2026-12-01T10:00:00.000Z", turnoverMdl: 0.3 });
+    expect(map.get("b")).toEqual({ lastOrderAt: "2026-11-01T10:00:00.000Z", turnoverMdl: 0 });
+    expect(map.size).toBe(2);
+  });
+
+  it("defaults to no orders", () => {
+    expect(EMPTY_CLIENT_ACTIVITY).toEqual({ turnoverMdl: 0, lastOrderAt: null });
   });
 });

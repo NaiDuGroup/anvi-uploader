@@ -1144,6 +1144,8 @@ function PostCard({ data, busy, act }: { data: ImportDetailJson; busy: string | 
         confirmLabel={ti.post.post}
         cancelLabel={t.common.cancel}
         confirmVariant="default"
+        // Posting moves stock and money: focus starts on «Отмена», one Enter must not post.
+        initialFocus="cancel"
         role="dialog"
         busy={busy === "post"}
         onConfirm={() => {

@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { isUnclaimedEscape } from "@/lib/dialogStack";
 
 type StockModalShellProps = {
   titleId: string;
@@ -32,7 +33,8 @@ export function StockModalShell({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape" && !busy) onClose();
+      // An Esc already claimed by a confirm on top (AdminConfirmDialog) is not for this modal.
+      if (isUnclaimedEscape(e) && !busy) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

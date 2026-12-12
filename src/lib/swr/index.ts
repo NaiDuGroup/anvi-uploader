@@ -4,7 +4,7 @@ export { useInvoiceDetail } from "./useInvoiceDetail";
 export { useInvoiceAuthors } from "./useInvoiceAuthors";
 export { useCompanyProfile } from "./useCompanyProfile";
 export { useClients } from "./useClients";
-export type { ClientRow } from "./useClients";
+export type { ClientRow, ClientsSummary } from "./useClients";
 export { useUsers } from "./useUsers";
 export type { UserRow } from "./useUsers";
 export { useAccountingReport } from "./useAccountingReport";

@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
-import type { ClientKind } from "@/lib/validations";
+import { CLIENT_EXTRA_CONTACTS_MAX, type ClientKind } from "@/lib/validations";
 import { cn } from "@/lib/utils";
 import {
   duplicateClientLabel,
@@ -14,6 +14,7 @@ import {
   type DuplicateClientInfo,
 } from "@/lib/clientDuplicates";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { useDialogFocus, useEscapeToClose } from "@/hooks/useDialogFocus";
 
 /** Minimal record returned by `POST /api/admin/clients` and `PATCH /api/admin/clients/[id]`. */
 export interface ClientFormSavedClient {
@@ -25,6 +26,8 @@ export interface ClientFormSavedClient {
   companyIdno: string | null;
   email?: string | null;
   isDealer?: boolean;
+  /** «Доп. контакты»; omitted when the caller did not load it (then the form leaves it untouched). */
+  extraContacts?: string | null;
   userAccount?: { id: string; name: string } | null;
 }
 
@@ -48,6 +51,7 @@ export function ClientFormModal({
    * form picks the existing record instead of creating a second one.
    */
   onUseExisting,
+  returnFocusRef,
 }: {
   t: T;
   initial: ClientFormInitial;
@@ -55,8 +59,14 @@ export function ClientFormModal({
   onSaved: (saved: ClientFormSavedClient) => void;
   renderHeaderExtras?: (initial: ClientFormSavedClient) => React.ReactNode;
   onUseExisting?: (existing: DuplicateClientInfo) => void;
+  /** Focus goes back here on close (e.g. the «⋯» trigger when opened from a menu). */
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }) {
   useBodyScrollLock();
+  const titleId = `client-form-title-${useId()}`;
+  const cardRef = useRef<HTMLDivElement>(null);
+  // Focus the first field on open, keep Tab inside, give focus back to the trigger on close.
+  useDialogFocus(cardRef, { initialFocus: "input:not([type=hidden]):not([disabled])" }, returnFocusRef);
   const [kind, setKind] = useState<ClientKind>(
     (initial?.kind as ClientKind) ?? "INDIVIDUAL",
   );
@@ -64,7 +74,11 @@ export function ClientFormModal({
   const [personName, setPersonName] = useState(initial?.personName ?? "");
   const [companyName, setCompanyName] = useState(initial?.companyName ?? "");
   const [companyIdno, setCompanyIdno] = useState(initial?.companyIdno ?? "");
+  const [extraContacts, setExtraContacts] = useState(initial?.extraContacts ?? "");
+  const extraContactsId = useId();
   const [saving, setSaving] = useState(false);
+  // Esc closes the form (not while saving, not when a dialog on top took the key).
+  useEscapeToClose(onClose, { disabled: saving });
   const [error, setError] = useState("");
   const [duplicate, setDuplicate] = useState<{
     field: DuplicateClientField;
@@ -81,6 +95,11 @@ export function ClientFormModal({
       personName: personName.trim() || undefined,
       companyName: companyName.trim() || undefined,
       companyIdno: companyIdno.trim() || undefined,
+      // PATCH keeps the stored value when the field is absent: send it (empty = clear)
+      // only when the form was opened with the value loaded, or on create.
+      ...(!initial || initial.extraContacts !== undefined
+        ? { extraContacts: extraContacts.trim() }
+        : {}),
     };
     try {
       const url = initial
@@ -133,17 +152,18 @@ export function ClientFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
-      <div className="relative max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 text-gray-900 shadow-xl">
+      <div ref={cardRef} className="relative max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 text-gray-900 shadow-xl">
         <button
           type="button"
           onClick={onClose}
+          aria-label={t.admin.cancel}
           className="absolute right-4 top-4 text-gray-400 hover:text-gray-600"
         >
           <X className="h-5 w-5" />
         </button>
-        <h2 className="mb-4 text-lg font-bold">
+        <h2 id={titleId} className="mb-4 text-lg font-bold">
           {initial ? t.admin.clientsEdit : t.admin.clientsAdd}
         </h2>
 
@@ -236,6 +256,21 @@ export function ClientFormModal({
               </div>
             </>
           )}
+
+          <div>
+            <label htmlFor={extraContactsId} className="mb-1.5 block text-sm font-medium">
+              {t.admin.clientsExtraContacts}
+            </label>
+            <textarea
+              id={extraContactsId}
+              value={extraContacts}
+              onChange={(e) => setExtraContacts(e.target.value)}
+              placeholder={t.admin.clientsExtraContactsPlaceholder}
+              maxLength={CLIENT_EXTRA_CONTACTS_MAX}
+              rows={3}
+              className="w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            />
+          </div>
 
           {error ? <p className="text-sm text-red-600">{error}</p> : null}
 

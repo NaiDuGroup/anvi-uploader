@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
@@ -224,13 +223,7 @@ export default function LoginPanel({
 
         {mode === "client" ? (
           <p className="mt-6 text-center text-sm text-gray-600">
-            {t.cabinetAuth.noAccount}{" "}
-            <Link
-              href="/cabinet/register"
-              className="font-medium text-amber-700 hover:text-amber-900"
-            >
-              {t.cabinetAuth.goToRegister}
-            </Link>
+            {t.cabinetAuth.noAccessContactStudio}
           </p>
         ) : null}
 

@@ -30,6 +30,7 @@ import {
   adminTableOutlineLabeledButtonClass,
 } from "@/app/admin/_components/AdminTableIconActions";
 import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
+import { isUnclaimedEscape } from "@/lib/dialogStack";
 import { DatePicker } from "@/app/admin/_components/DatePicker";
 import { cn } from "@/lib/utils";
 import { stockConsumptionKindLabel } from "@/lib/stockConsumptionUi";
@@ -606,7 +607,8 @@ function LfRollReceiptModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape" && !saving) onClose();
+      // An Esc already claimed by a confirm on top (AdminConfirmDialog) is not for this modal.
+      if (isUnclaimedEscape(e) && !saving) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -1400,7 +1402,8 @@ function LfSizePresetsModal({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape" && !busy) onClose();
+      // An Esc already claimed by a confirm on top (AdminConfirmDialog) is not for this modal.
+      if (isUnclaimedEscape(e) && !busy) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

@@ -45,7 +45,7 @@ function setShopLangCookie(res: NextResponse, lang: "ro" | "ru" | "en" | null): 
  */
 const SHOP_REFERRER_POLICY = "strict-origin";
 
-const CABINET_PUBLIC_PATHS = new Set(["/cabinet/login", "/cabinet/register"]);
+const CABINET_PUBLIC_PATHS = new Set(["/cabinet/login", "/cabinet/register"]); // register only redirects to login
 
 function isUnderSection(pathname: string, section: string): boolean {
   return pathname === section || pathname.startsWith(`${section}/`);
