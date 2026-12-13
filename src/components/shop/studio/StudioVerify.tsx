@@ -20,7 +20,9 @@ import { studioCartPercent, studioCartProgressText, type StudioCartProgress } fr
 import { toLegacyLayout } from "@/lib/studio/legacy";
 import { saveDoc } from "@/lib/studio/storage";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
+import { studioPreviewT } from "@/lib/studio/i18n.preview";
 import { studioViewsT } from "@/lib/studio/i18n.views";
+import { use3dAvailable } from "@/lib/studio/webgl";
 import { MAGIC_COLD_HEX, hasMugViews, mugViewZones } from "@/lib/studio/mugViews";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { studioQualityMessage } from "@/lib/studio/quality";
@@ -295,6 +297,7 @@ export function StudioVerifyScreen({
   const productLook = useStudioProductLook(api);
   const [view, setView] = useState<"3d" | "flat">(has3d ? "3d" : "flat");
   const vt = studioViewsT(lang);
+  const can3d: boolean = use3dAvailable();
   const pt = studioPenT(lang);
   const views = useMugViewControls(api);
   const choiceKind = useMemo(() => studioVariantChoiceKind(product.variants), [product.variants]);
@@ -305,8 +308,11 @@ export function StudioVerifyScreen({
   useEffect(() => {
     root.current?.scrollIntoView({ block: "start" });
   }, []);
-  const maxQty: number = maxOrderQty(variant?.stock, CART_MAX_QTY);
-  const [qty, setQty] = useState<number>(Math.max(1, Math.min(initialQty, Math.max(1, maxQty))));
+  const maxQty: number = maxOrderQty(variant?.stock, host?.maxQuantity ?? CART_MAX_QTY);
+  const [ownQty, setOwnQty] = useState<number>(Math.max(1, Math.min(initialQty, Math.max(1, maxQty))));
+  // The host's later steps change the quantity too: one number for both.
+  const qty: number = host?.quantity ?? ownQty;
+  const setQty = host?.onQuantity ?? setOwnQty;
   const quoteLine: ShopQuoteLine | null = useMemo(() => (variant ? studioQuoteLine(kind, product, variant, qty) : null), [kind, product, variant, qty]);
   const quote = useLiveQuote(quoteLine, lang);
   const total: number | null =
@@ -326,12 +332,13 @@ export function StudioVerifyScreen({
     if (!host && !editLine && refuseIfCartFull()) return;
     setError(null);
     setSaving({ stage: "render", pct: null });
+    host?.onBusy(true);
     try {
       if (host) {
         await host.beforeUpload();
         const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, false);
         setSaving(null);
-        host.onDone({ variantId: variant.id, quantity: qty, file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, preview: made.preview ?? made.thumb });
+        host.onDone({ variantId: variant.id, file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, preview: made.preview ?? made.thumb });
         return;
       }
       const out = await exportStudioForCart(api, setSaving, productLook);
@@ -361,7 +368,6 @@ export function StudioVerifyScreen({
         image: variant.images[0] ?? product.image,
         lastTotal: total,
         id: editLine?.id ?? newLineId(),
-        // eslint-disable-next-line react-hooks/purity -- runs in a click handler
         addedAt: editLine?.addedAt ?? Date.now(),
         studio,
         // UV mugs / pens: the UV stock line with the zone the checkout accepts.
@@ -378,6 +384,8 @@ export function StudioVerifyScreen({
       console.error("[studio] add to cart failed:", e);
       setError(e instanceof StudioPhotosMissing ? t("photosMissing") : t("saveFailed"));
       setSaving(null);
+    } finally {
+      host?.onBusy(false);
     }
   };
 
@@ -397,7 +405,7 @@ export function StudioVerifyScreen({
         {has3d ? (
           <div className="flex gap-1 rounded-[11px] bg-(--soft) p-1" role="group">
             <button type="button" aria-pressed={view === "3d"} className={tab(view === "3d")} onClick={() => setView("3d")}>
-              {drawnMug ? t("viewOnMug") : t("view3d")}
+              {drawnMug ? t("viewOnMug") : can3d ? t("view3d") : studioPreviewT(lang)("preview")}
             </button>
             <button type="button" aria-pressed={view === "flat"} className={tab(view === "flat")} onClick={() => setView("flat")}>
               {t("viewFlat")}
@@ -428,11 +436,11 @@ export function StudioVerifyScreen({
               className="h-full w-full"
             />
             {views.bar && kind !== "thermos" ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
-            {kind === "mug" && api.item?.has3dPreview !== false ? (
+            {can3d && kind === "mug" && api.item?.has3dPreview !== false ? (
               <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt("viewsHint")}</span>
             ) : null}
           </div>
-          {kind === "thermos" ? <span className="text-right text-[11px] font-semibold text-(--muted2)">{vt("viewsHintThermos")}</span> : null}
+          {can3d && kind === "thermos" ? <span className="text-right text-[11px] font-semibold text-(--muted2)">{vt("viewsHintThermos")}</span> : null}
           </>
         ) : kind === "pen" ? (
           // The drawn pen with the design on the barrel (a case print: flat on the case colour).

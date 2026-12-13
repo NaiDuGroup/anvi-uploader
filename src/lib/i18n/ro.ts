@@ -1721,6 +1721,10 @@ export const ro: TranslationDictionary = {
     penProductOtherHint: "Descrie pixul în observații dacă nu este în listă.",
   },
   thermos: {
+    notesPlaceholder: "Instrucțiuni speciale? (ex. pentru ce zi îți trebuie termosul, ambalaj de cadou...)",
+    idleTitle: "Mai ești aici?",
+    idleText: (s) => `Peste ${s} s pagina începe din nou: designul, telefonul și notele se șterg.`,
+    idleStay: "Continuă",
     productThermos: "Termos",
     stepDesign: "Design",
     stepDetails: "Detalii",

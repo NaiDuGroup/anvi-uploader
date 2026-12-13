@@ -40,7 +40,7 @@ import { StudioCardShort } from "./StudioCardShort";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioAdded, type StudioAlsoProduct } from "./StudioAdded";
 import { StudioApparelBody, type ApparelPageData } from "./StudioApparel";
-import { useStudioHost } from "./StudioHost";
+import { STUDIO_HOST_PHASES, useStudioHost } from "./StudioHost";
 import { STUDIO_TOOLS, StudioApp, type StudioCatalogItem, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
 import { StudioCrossSell, type StudioCrossSellTarget } from "./StudioCrossSell";
 import { StudioMyDataPanel } from "./StudioMyData";
@@ -191,6 +191,15 @@ function StudioShopBody({
   const setPhase = useCallback((p: Phase) => {
     phaseRef.current = p;
     setPhaseState(p);
+  }, []);
+  useEffect(() => {
+    const step = STUDIO_HOST_PHASES.find((x) => x === phase);
+    if (step) host?.onPhase(step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the step, not every new host object
+  }, [phase]);
+  useEffect(() => {
+    host?.bindPhase(setPhase);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once
   }, []);
   const [note, setNote] = useState<string | null>(editLine ? t("editingLine") : null);
   // Pen form: chosen quantity (goes to the verify step), signature of the last document it wrote, came to verify from it.

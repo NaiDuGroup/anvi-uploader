@@ -1873,6 +1873,11 @@ export interface TranslationDictionary {
   };
   /** Walk-in thermos page (`/thermos`). */
   thermos: {
+    notesPlaceholder: string;
+    /** The warning before an abandoned page starts over. */
+    idleTitle: string;
+    idleText: (seconds: number) => string;
+    idleStay: string;
     productThermos: string;
     stepDesign: string;
     stepDetails: string;

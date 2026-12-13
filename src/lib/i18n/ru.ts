@@ -1758,6 +1758,10 @@ export const ru: TranslationDictionary = {
     penProductOtherHint: "Опишите ручку в комментариях, если её нет в списке.",
   },
   thermos: {
+    notesPlaceholder: "Особые пожелания? (напр. к какому дню нужен термос, подарочная упаковка...)",
+    idleTitle: "Вы ещё здесь?",
+    idleText: (s) => `Через ${s} с страница начнётся заново: дизайн, телефон и пожелания удалятся.`,
+    idleStay: "Продолжить",
     productThermos: "Термос",
     stepDesign: "Дизайн",
     stepDetails: "Детали",

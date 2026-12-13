@@ -25,12 +25,15 @@ import { mugFacingRotation, mugHandlePeekAngle, mugLayerTheta, mugThetaWithHandl
 import { MAGIC_COLD_HEX, mugOpeningU, mugThetaOfU } from "@/lib/studio/mugViews";
 import { browserPreviewMaxSide } from "@/lib/studio/previewSize";
 import type { StudioRenderAssets } from "@/lib/studio/render";
+import { use3dAvailable } from "@/lib/studio/webgl";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { thermosFrameHalfExtents, thermosRangeOffset, thermosStage, type ThermosRange, type ThermosView } from "@/lib/thermos/thermosGeometry";
 import { thermosContentRange, thermosLayoutOf } from "@/lib/thermos/thermosPrint";
 import { THERMOS_RADIUS_CM, thermosLook } from "@/lib/thermos/thermosShape";
 import type { StudioCatalogItem } from "./StudioApp";
+import { StudioFlatProduct } from "./StudioFlatProduct";
 import { ThermosModel } from "./ThermosModel";
+import { use3dContext } from "./use3dContext";
 
 /**
  * Live 3D preview of the Studio design on the real product model (the
@@ -400,7 +403,12 @@ function FlatPreview({
   );
 }
 
-export function StudioLive3D({
+export function StudioLive3D(props: StudioLive3DProps) {
+  const context = use3dContext();
+  return <Live3D key={context.round} {...props} watch={context.watch} lost={context.lost} />;
+}
+
+function Live3D({
   kind,
   item,
   spec,
@@ -418,10 +426,13 @@ export function StudioLive3D({
   magic = null,
   thermosView = "front",
   pageScrolls = true,
-}: StudioLive3DProps) {
+  watch,
+  lost,
+}: StudioLive3DProps & { watch: ReturnType<typeof use3dContext>["watch"]; lost: boolean }) {
   const thermos: boolean = kind === "thermos";
   const round: boolean = kind === "mug" || thermos;
   const has3d: boolean = kind !== "pen" && item?.has3dPreview !== false;
+  const canDraw: boolean = use3dAvailable();
   const [maxSide] = useState<number>(() => browserPreviewMaxSide());
   const size = textureSize(spec, maxSide);
   const docRef = useRef(doc);
@@ -508,6 +519,14 @@ export function StudioLive3D({
     (typeof item?.coverColorHex === "string" ? item.coverColorHex : null) ??
     "#f3f5f8";
 
+  const flat = <StudioFlatProduct kind={kind} item={item} spec={spec} doc={doc} renderAssets={renderAssets} version={version} productColor={productColor} magic={magic} onReady={onReady} note={interactive} />;
+  if (has3d && !canDraw) {
+    return (
+      <div className={`relative overflow-hidden ${className ?? ""}`} style={{ minHeight: 120, ...style }}>
+        {flat}
+      </div>
+    );
+  }
   if (has3d && (!canvas || !texture)) {
     return <div className={className} style={{ minHeight: 120, background: "radial-gradient(ellipse at 50% 40%, #ffffff 0%, #eef1f5 100%)", ...style }} aria-busy="true" />;
   }
@@ -530,6 +549,7 @@ export function StudioLive3D({
 
   return (
     <div
+      ref={watch}
       // OrbitControls writes `touch-action: none` on its element, which would trap the page's scroll: the rule wins over it.
       className={`relative overflow-hidden ${interactive && pageScrolls ? "touch-pan-y! [&_*]:touch-pan-y!" : ""} ${className ?? ""}`}
       data-studio-3d-scroll={interactive && pageScrolls ? "page" : undefined}
@@ -566,6 +586,7 @@ export function StudioLive3D({
           dampingFactor={0.08}
         />
       </Canvas>
+      {lost ? flat : null}
     </div>
   );
 }

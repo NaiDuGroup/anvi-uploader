@@ -22,15 +22,26 @@ export interface StudioHostApi {
   verifyLead: string;
   /** The retail price is not this visitor's (a dealer): shown nowhere. */
   hidePrice: boolean;
+  /** Pieces, shared with the page's later steps, and the most this visitor may order. */
+  quantity: number;
+  onQuantity: (n: number) => void;
+  maxQuantity: number;
+  /** The Studio's step on screen, for the browser's «back»; `bindPhase` gives the page the way to change it. */
+  onPhase: (phase: StudioHostPhase) => void;
+  bindPhase: (show: (phase: StudioHostPhase) => void) => void;
+  /** The print file is being made and uploaded. */
+  onBusy: (busy: boolean) => void;
   /** Before the print file is uploaded (the page's anti-bot check). */
   beforeUpload: () => Promise<void>;
   /** Approved and uploaded. */
   onDone: (design: StudioHostDesign) => void;
 }
 
+export const STUDIO_HOST_PHASES = ["start", "personalise", "edit", "verify"] as const;
+export type StudioHostPhase = (typeof STUDIO_HOST_PHASES)[number];
+
 export interface StudioHostDesign {
   variantId: string;
-  quantity: number;
   file: { fileKey: string; fileName: string };
   /** The design on the product, small JPEG data URL. */
   preview: string | null;

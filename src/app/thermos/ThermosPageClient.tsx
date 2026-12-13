@@ -1,16 +1,17 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle, ChevronLeft, ChevronRight, Clock, Copy, FileText, Palette, ShieldCheck, Upload } from "lucide-react";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
+import { IdleResetDialog } from "@/components/IdleResetDialog";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ArtworkUpload, type ArtworkState } from "@/components/shop/ArtworkUpload";
 import { OptionPicker } from "@/components/shop/ProductBits";
 import { ShopLangProvider } from "@/components/shop/ShopLangProvider";
-import { StudioHostContext, type StudioHostApi, type StudioHostDesign } from "@/components/shop/studio/StudioHost";
+import { STUDIO_HOST_PHASES, StudioHostContext, type StudioHostApi, type StudioHostDesign, type StudioHostPhase } from "@/components/shop/studio/StudioHost";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WIZARD_NAV_BUTTON_CLASS } from "@/components/ui/wizardNavButton";
@@ -18,6 +19,8 @@ import { OrderConsentCheckbox } from "@/components/upload/OrderConsentCheckbox";
 import { OrderSuccessContact } from "@/components/upload/OrderSuccessContact";
 import { MAX_ADMIN_COPIES } from "@/app/admin/_components/orderForms";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
+import { useIdleReset } from "@/hooks/useIdleReset";
+import { useStepHistory } from "@/hooks/useStepHistory";
 import { GUEST_PRODUCT_MAX_QUANTITY, clampCopiesInput, isValidOrderPhone } from "@/lib/guestOrderLimits";
 import { orderConsentPayload } from "@/lib/orderConsent";
 import type { OrderContactInfo } from "@/lib/studioInfo/orderContact";
@@ -39,6 +42,10 @@ const StudioShop = dynamic(() => import("@/components/shop/studio/StudioShop").t
 });
 
 type Step = "choose" | "file" | "details" | "confirm";
+/** What is on screen, as the browser's history sees it: the page's steps and, between them, the Studio's. */
+type Screen = Step | StudioHostPhase | "done";
+const SCREEN_RANK: Record<Screen, number> = { done: 0, choose: 0, start: 1, file: 1, personalise: 2, edit: 3, verify: 4, details: 5, confirm: 6 };
+const isStudioScreen = (s: Screen): s is StudioHostPhase => (STUDIO_HOST_PHASES as readonly string[]).includes(s);
 
 interface OrderResult {
   id: string;
@@ -77,6 +84,11 @@ export default function ThermosPageClient({
   const [step, setStep] = useState<Step>("choose");
   /** The Studio stays mounted behind the later steps: «Назад» finds the design as it was. */
   const [studio, setStudio] = useState<"off" | "open" | "behind">("off");
+  const [phase, setPhase] = useState<StudioHostPhase>("start");
+  const showPhase = useRef<((p: StudioHostPhase) => void) | null>(null);
+  const [studioBusy, setStudioBusy] = useState(false);
+  /** A new number: a new visitor, a new Studio. */
+  const [visit, setVisit] = useState(0);
   const [artwork, setArtwork] = useState<Artwork | null>(null);
   const [ownFile, setOwnFile] = useState<ArtworkState | null>(null);
   const [ownVariantId, setOwnVariantId] = useState<string>(product?.variants[0]?.id ?? "");
@@ -106,6 +118,10 @@ export default function ThermosPageClient({
     window.scrollTo(0, 0);
   }, [step, studio]);
 
+  const copies: number = Number.parseInt(copiesStr, 10);
+  const copiesValid: boolean = Number.isInteger(copies) && copies >= 1 && copies <= maxCopies;
+  const quantity: number = copiesValid ? copies : 1;
+
   const host: StudioHostApi = useMemo(
     () => ({
       onExit: () => setStudio("behind"),
@@ -113,34 +129,97 @@ export default function ThermosPageClient({
       submitLabel: tt.useDesign,
       verifyLead: tt.verifyLead,
       hidePrice: signedIn,
+      quantity,
+      onQuantity: (n) => setCopiesStr(String(n)),
+      maxQuantity: maxCopies,
+      onPhase: setPhase,
+      bindPhase: (show) => {
+        showPhase.current = show;
+      },
+      onBusy: setStudioBusy,
       beforeUpload: ensureTurnstilePass,
       onDone: (d: StudioHostDesign) => {
         setArtwork({ source: "studio", variantId: d.variantId, file: d.file, preview: d.preview });
-        setCopiesStr(String(d.quantity));
         setStudio("behind");
         setStep("details");
       },
     }),
-    [tt, signedIn],
+    [tt, signedIn, quantity, maxCopies],
   );
 
-  const copies: number = Number.parseInt(copiesStr, 10);
-  const copiesValid: boolean = Number.isInteger(copies) && copies >= 1 && copies <= maxCopies;
   const ownColors = useMemo(() => studioColorChoices(product?.variants ?? []), [product]);
   const ownVariant = product?.variants.find((v) => v.id === ownVariantId) ?? product?.variants[0];
   const chosen = product?.variants.find((v) => v.id === artwork?.variantId);
   const unitPrice: number | null = !signedIn && typeof chosen?.price === "number" ? chosen.price : null;
 
+  const phoneValid: boolean = signedIn ? phone.length >= 8 : isValidOrderPhone(phone);
+  const screen: Screen = orderResult ? "done" : studio === "open" ? phase : step;
+  const show = (s: Screen) => {
+    if (s === "done") return;
+    if (isStudioScreen(s)) {
+      // The design may change from here: it is approved and uploaded again before the details.
+      setArtwork(null);
+      setStep("choose");
+      setStudio("open");
+      showPhase.current?.(s);
+      return;
+    }
+    if (s === "file" || s === "choose") setArtwork(null);
+    setStudio((cur) => (cur === "open" ? "behind" : cur));
+    setStep(s);
+  };
   const back = () => {
-    if (step === "confirm") setStep("details");
-    else if (step === "details") {
-      if (artwork?.source === "studio") {
-        setStep("choose");
-        setStudio("open");
-      } else setStep("file");
-    } else if (step === "file") setStep("choose");
+    if (step === "confirm") show("details");
+    else if (step === "details") show(artwork?.source === "studio" ? "verify" : "file");
+    else if (step === "file") show("choose");
     else router.push("/");
   };
+  // The browser's «back» (and the swipe on a phone): one step back here before it leaves the page.
+  useStepHistory({
+    step: screen,
+    rankOf: (k) => SCREEN_RANK[k as Screen],
+    available: (k) => {
+      if (orderResult) return false;
+      if (isStudioScreen(k as Screen)) return studio !== "off";
+      return k === "details" ? artwork != null : k === "confirm" ? artwork != null && phoneValid && copiesValid : true;
+    },
+    busy: submitting || studioBusy,
+    onStep: (k) => show(k as Screen),
+  });
+
+  // The studio's own computer: what an earlier visitor left goes after five minutes, and when «back» brings the page from memory.
+  const reset = () => {
+    setVisit((n) => n + 1);
+    setStudio("off");
+    setPhase("start");
+    setStudioBusy(false);
+    setStep("choose");
+    setArtwork(null);
+    setOwnFile(null);
+    setOwnVariantId(product?.variants[0]?.id ?? "");
+    setPhone(signedIn ? (cabinetPhone ?? "") : "");
+    setPhoneError(false);
+    setNotes("");
+    setCopiesStr("1");
+    setGdprAccepted(false);
+    setSubmitting(false);
+    setSubmitFailed(false);
+    setOrderResult(null);
+  };
+  const resetRef = useRef(reset);
+  useEffect(() => {
+    resetRef.current = reset;
+  });
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => e.persisted && resetRef.current();
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+  const idle = useIdleReset({
+    active: !orderResult && (studio !== "off" || step !== "choose" || ownFile != null || notes !== "" || (!signedIn && phone !== "")),
+    busy: submitting || studioBusy || ownFile?.status === "uploading",
+    onReset: reset,
+  });
 
   const toDetails = () => {
     if (ownFile?.status !== "done" || !ownVariant) return;
@@ -149,7 +228,7 @@ export default function ThermosPageClient({
   };
 
   const toConfirm = () => {
-    if (signedIn ? phone.length < 8 : !isValidOrderPhone(phone)) {
+    if (!phoneValid) {
       setPhoneError(true);
       return;
     }
@@ -248,10 +327,11 @@ export default function ThermosPageClient({
 
   return (
     <ShopLangProvider lang={locale}>
+      {idle.secondsLeft != null ? <IdleResetDialog title={tt.idleTitle} text={tt.idleText(idle.secondsLeft)} stayLabel={tt.idleStay} onStay={idle.stay} /> : null}
       {studio !== "off" && product ? (
         <StudioHostContext.Provider value={host}>
           {/* `display: none` keeps the design, the photos and the chosen colour for «Назад». */}
-          <div className="shop-root" hidden={studio !== "open"} data-testid="thermos-studio">
+          <div key={visit} className="shop-root" hidden={studio !== "open"} data-testid="thermos-studio">
             <StudioShop kind="thermos" product={product} variantId={null} editId={null} fromId={null} forceNew crossSell={[]} />
           </div>
         </StudioHostContext.Provider>
@@ -304,7 +384,7 @@ export default function ThermosPageClient({
                   {!signedIn && product.fromPrice != null ? <p className="text-lg font-bold text-gray-900">{tt.price(product.fromPrice)}</p> : null}
                 </div>
               </div>
-              <button type="button" className={choice} data-testid="thermos-design" onClick={() => setStudio("open")}>
+              <button type="button" className={choice} data-testid="thermos-design" onClick={() => show(phase)}>
                 <Palette className="h-7 w-7 shrink-0 text-gold" aria-hidden />
                 <span className="min-w-0">
                   <b className="block text-base">{studio === "off" ? tt.design : tt.designContinue}</b>
@@ -312,7 +392,7 @@ export default function ThermosPageClient({
                 </span>
                 <ChevronRight className="ml-auto h-5 w-5 shrink-0 text-gray-400" aria-hidden />
               </button>
-              <button type="button" className={choice} data-testid="thermos-own-file" onClick={() => setStep("file")}>
+              <button type="button" className={choice} data-testid="thermos-own-file" onClick={() => show("file")}>
                 <Upload className="h-7 w-7 shrink-0 text-gold" aria-hidden />
                 <span className="min-w-0">
                   <b className="block text-base">{tt.ownFile}</b>
@@ -380,7 +460,7 @@ export default function ThermosPageClient({
                   id="thermos-notes"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder={t.upload.notesPlaceholder}
+                  placeholder={tt.notesPlaceholder}
                   maxLength={500}
                   rows={3}
                   className="flex w-full rounded-md border border-gray-200 bg-transparent px-3 py-2 text-base shadow-sm placeholder:text-gray-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950 disabled:cursor-not-allowed disabled:opacity-50 resize-none"

@@ -1712,6 +1712,10 @@ export const en: TranslationDictionary = {
     penProductOtherHint: "Describe the pen in the notes if it is not in the list.",
   },
   thermos: {
+    notesPlaceholder: "Any special instructions? (e.g. the day you need the thermos, gift wrapping...)",
+    idleTitle: "Are you still here?",
+    idleText: (s) => `In ${s} s this page starts over: the design, phone and notes will be deleted.`,
+    idleStay: "Continue",
     productThermos: "Thermos",
     stepDesign: "Design",
     stepDetails: "Details",
