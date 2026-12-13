@@ -20,6 +20,15 @@ export function assemblableQuantity(ownStock: number, componentStock: number, pe
   return Math.max(0, Math.min(Math.floor(ownStock + 1e-9), sets));
 }
 
+/** Balance a shop or a form may promise: whole sets with the component; an untracked balance (null) stays null. */
+export function finishedStock(
+  ownStock: number | null,
+  component: { stock: number | null; perPiece: number } | null,
+): number | null {
+  if (ownStock == null || component?.stock == null) return ownStock;
+  return assemblableQuantity(ownStock, component.stock, component.perPiece);
+}
+
 /** Cost of one finished piece: both goods; null when neither cost is known, `partial` when one is missing. */
 export function assembledUnitCost(
   ownCost: number | null,

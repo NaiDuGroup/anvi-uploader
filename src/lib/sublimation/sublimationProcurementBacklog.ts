@@ -4,11 +4,30 @@ import {
   procurementMetaToList,
   type OrderProcurementMetaItem,
 } from "@/lib/orderProcurement";
+import { ORDER_HOLDING_KINDS } from "@/lib/stock/unified/kinds";
 import { consume } from "@/lib/stock/unified/ledger";
+import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { SUBLIMATION_PRODUCT_TYPE } from "@/lib/sublimation/sublimationConstants";
 import { FINISHED_ORDER_STATUSES } from "@/lib/validations";
 
 type Tx = Prisma.TransactionClient;
+
+/** Pieces of a variant one line takes: the item itself or its component. */
+function lineNeed(lineData: unknown, variantId: string): number {
+  const data = parseSublimationLineData(lineData);
+  const item = data?.item;
+  if (!data || !item) return 0;
+  if (item.variantId === variantId) return data.quantity;
+  return item.component?.variantId === variantId ? data.quantity * item.component.quantity : 0;
+}
+
+async function heldByOrder(tx: Tx, orderId: string, variantId: string): Promise<number> {
+  const { _sum } = await tx.stockMovement.aggregate({
+    where: { orderId, variantId, kind: { in: [...ORDER_HOLDING_KINDS] } },
+    _sum: { delta: true },
+  });
+  return -Number(_sum.delta?.toString() ?? "0");
+}
 
 /**
  * After a receipt of a cover or an insert: lines of assembled items (pillows)
@@ -16,8 +35,10 @@ type Tx = Prisma.TransactionClient;
  * the first line that still cannot be covered.
  *
  * Works entry by entry: only procurement entries that name their line
- * (`orderLineId`) are settled, and an entry means nothing was taken for it, so
- * its quantity is exactly what is missing. Other sublimation lines (no
+ * (`orderLineId`) are settled, and never for more than the order is really
+ * missing of the variant (its lines' need minus what the ledger says it holds):
+ * an entry left behind by mistake is dropped without taking stock again. The
+ * caller holds the order rows locked (`variantProcurementBacklog.ts`). Other sublimation lines (no
  * component) keep their old behaviour: their entries carry no line.
  */
 export async function allocateSublimationProcurementBacklog(
@@ -36,16 +57,21 @@ export async function allocateSublimationProcurementBacklog(
       id: true,
       orderNumber: true,
       procurementMeta: true,
-      orderLines: { where: { productType: SUBLIMATION_PRODUCT_TYPE }, select: { id: true } },
+      orderLines: { where: { productType: SUBLIMATION_PRODUCT_TYPE }, select: { id: true, sublimationLineData: true } },
     },
   });
 
   for (const order of orders) {
     const lineIds = new Set<string>(order.orderLines.map((l) => l.id));
+    const list: OrderProcurementMetaItem[] = procurementMetaToList(order.procurementMeta);
+    if (!list.some((m) => m.kind === "stock_variant" && m.variantId === params.variantId && m.orderLineId)) continue;
+    let missing: number =
+      order.orderLines.reduce((sum, l) => sum + lineNeed(l.sublimationLineData, params.variantId), 0) -
+      (await heldByOrder(tx, order.id, params.variantId));
     const rest: OrderProcurementMetaItem[] = [];
     let settled = 0;
     let short = false;
-    for (const entry of procurementMetaToList(order.procurementMeta)) {
+    for (const entry of list) {
       const waits: boolean =
         entry.kind === "stock_variant" &&
         entry.variantId === params.variantId &&
@@ -55,15 +81,21 @@ export async function allocateSublimationProcurementBacklog(
         rest.push(entry);
         continue;
       }
+      const quantity: number = Math.min(entry.requestedQty, missing);
+      if (!(quantity > 0)) {
+        settled += 1;
+        continue;
+      }
       const res = await consume(tx, {
         variantId: params.variantId,
-        quantity: entry.requestedQty,
+        quantity,
         orderId: order.id,
         orderNumber: order.orderNumber,
         orderLineId: entry.orderLineId ?? null,
         createdById: params.createdById,
       });
       if (res.consumed) {
+        missing -= quantity;
         settled += 1;
       } else {
         rest.push(entry);

@@ -3820,18 +3820,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         setAssignBySlot(nextAssign);
         const staffFee = dealerMode || repeatFiles ? 0 : (order.dealerUrgencyFeeMdl ?? 0);
         setStaffUrgencyFeeMdl(staffFee);
+        // Dealer urgency fee still charged: the field is the goods price (price − fee);
+        // the server adds the fee back on save. A repeat starts with a calculated price.
+        const loadedPriceStr: string =
+          !repeatFiles && order.price != null && Number.isFinite(Number(order.price))
+            ? round2(Number(order.price) - staffFee).toFixed(2)
+            : "";
         setCustomer({
           ...EMPTY_CUSTOMER_VALUE,
           phone: order.phone,
           clientName: order.clientName ?? "",
-          // A repeat starts with an empty comment and a calculated price.
+          // A repeat starts with an empty comment.
           notes: repeatFiles ? "" : (order.notes ?? ""),
-          // Dealer urgency fee still charged: the field is the goods price (price − fee);
-          // the server adds the fee back on save.
-          priceStr:
-            !repeatFiles && order.price != null && Number.isFinite(Number(order.price))
-              ? round2(Number(order.price) - staffFee).toFixed(2)
-              : "",
+          priceStr: loadedPriceStr,
+          autoPriceStr: loadedPriceStr,
           selectedClient: order.studioClient ?? null,
           customerType: chosenTier,
         });
@@ -4703,19 +4705,23 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     editSubtotalRef.current = orderLinesSubtotalMdl;
     editAllPricedRef.current = !anySlotHasNoPrice;
     const subtotalChanged = prevSubtotal == null || Math.abs(orderLinesSubtotalMdl - prevSubtotal) >= 0.005;
-    if (!(orderLinesSubtotalMdl > 0) || (!subtotalChanged && prevAllPriced === !anySlotHasNoPrice)) return;
+    if (!subtotalChanged && prevAllPriced === !anySlotHasNoPrice) return;
     setCustomer((prev) => {
       const current = parseAmountMdl(prev.priceStr);
-      const next = round2(orderLinesSubtotalMdl).toFixed(2);
-      const fill = editPriceFill({
+      const action = editPriceFill({
         currentPrice: current,
         prevSubtotal,
         subtotal: orderLinesSubtotalMdl,
         allLinesPriced: !anySlotHasNoPrice,
+        prevAllLinesPriced: prevAllPriced,
+        dealerTier,
+        priceTyped: prev.priceStr !== prev.autoPriceStr,
       });
-      return fill && prev.priceStr !== next ? { ...prev, priceStr: next } : prev;
+      if (action === "keep") return prev;
+      const next: string = action === "clear" ? "" : round2(orderLinesSubtotalMdl).toFixed(2);
+      return { ...prev, priceStr: next, autoPriceStr: next };
     });
-  }, [orderLinesSubtotalMdl, anySlotHasNoPrice, editOrderId, editLoading, dealerMode]);
+  }, [orderLinesSubtotalMdl, anySlotHasNoPrice, editOrderId, editLoading, dealerMode, dealerTier]);
 
   const layoutFocusDoneRef = useRef(false);
   useEffect(() => {
@@ -6440,7 +6446,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           patchBody.price = null;
         } else {
           const pv = parseAmountMdl(trimmedPrice);
-          if (pv !== null) patchBody.price = pv;
+          if (pv !== null) {
+            patchBody.price = pv;
+            // Typed by the staff (not loaded, not the line sum): the server keeps it
+            // even when a dealer line is left without a price.
+            patchBody.priceTyped = customer.priceStr !== customer.autoPriceStr;
+          }
         }
         if (dealerMode) {
           await putDealerOrderEdit(editOrderId, lines, customer.notes, false, dealerUrgentForSubmit());

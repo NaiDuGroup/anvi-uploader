@@ -3,7 +3,8 @@ import { uvErrorCodeFromZodIssues } from "@/lib/uv/uvErrors";
 import { giftSetStockHeldForOrder } from "@/lib/giftSet/giftSetStock";
 import { isStaffOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKeys";
 import { chargedUrgencyFeeMdl, staffPriceToStored } from "@/lib/dealerUrgency";
-import { fillDealerOrderPrice } from "@/lib/orderCreate/dealerPriceFill";
+import { round2 } from "@/lib/money";
+import { fillDealerOrderPrice, keepOrClearDealerPrice } from "@/lib/orderCreate/dealerPriceFill";
 import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { SHOP_ORDER_EDIT_BLOCKED_MESSAGE } from "@/lib/shop/orderFlags";
@@ -232,6 +233,17 @@ export async function PATCH(
       ? (await prisma.studioCustomer.findUnique({ where: { id: nextClientId }, select: { isDealer: true } }))
           ?.isDealer === true
       : false;
+    // An edit that leaves a dealer line without a price: the old line sum is not its price.
+    const feeMdl: number = chargedUrgencyFeeMdl(oldOrder);
+    const goods = (p: number | null): number | null => (p == null ? null : round2(p - feeMdl));
+    const keptPrice = await keepOrClearDealerPrice({
+      price: goods(scalarPatch.price),
+      typed: validated.priceTyped === true,
+      isDealerClient,
+      resolved,
+      stored: { goodsPrice: goods(serializeOrderPrice(oldOrder.price)), lines: oldOrder.orderLines },
+    });
+    if (keptPrice == null) scalarPatch.price = null;
     // «Ждёт цены»: a dealer order saved without a price gets the line sum once every line is priced.
     scalarPatch.price = await fillDealerOrderPrice({
       price: scalarPatch.price,
@@ -241,7 +253,15 @@ export async function PATCH(
     });
 
     await prisma.$transaction(async (tx) => {
-      await syncAdminOrderStructureInTx(tx, oldOrder, structure, resolved, user.id, scalarPatch);
+      // One save of an order at a time: two edits side by side would both put the old stock
+      // back and both take theirs. The sync works on the rows as they are under the lock.
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id} FOR UPDATE`;
+      const locked = await tx.order.findFirst({
+        where: { id, deletedAt: null },
+        include: { files: true, orderLines: { orderBy: { sortOrder: "asc" }, include: { files: true } } },
+      });
+      if (!locked) throw new AdminOrderUpdateError("Order not found");
+      await syncAdminOrderStructureInTx(tx, locked, structure, resolved, user.id, scalarPatch);
       // The dealer learns the price in the order chat.
       await notifyDealerPriceSetInTx(tx, {
         orderId: id,

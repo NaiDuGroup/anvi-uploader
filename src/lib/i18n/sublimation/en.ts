@@ -12,6 +12,7 @@ export const sublimationEn: SublimationDictionary = {
     subl_size_required: "Enter the print size (width and height, cm)",
     subl_client_item_required: "Describe the client's item",
     subl_item_required: "Pick a stock item",
+    subl_back_file_one_side: "There is a file for the back, but print on the second side is off",
     subl_second_side_not_offered: "This item has no print on the second side: set the surcharge on its stock card",
   },
   editor: {

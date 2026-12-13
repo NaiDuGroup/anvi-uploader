@@ -19,6 +19,8 @@ export interface CustomerFormValue {
    * number at submit time via `parseAmountMdl`.
    */
   priceStr: string;
+  /** Edit mode: what the page itself last put in `priceStr`; another value was typed by the staff. */
+  autoPriceStr?: string;
   selectedClient: ClientPickerValue | null;
   /**
    * Order-wide price tier for large-format lines. Auto-derived from the

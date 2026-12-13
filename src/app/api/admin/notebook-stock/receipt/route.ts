@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { canManageNotebookCatalog } from "@/lib/roles";
 import { receive } from "@/lib/stock/unified/ledger";
-import { allocateNotebookVariantProcurementBacklog } from "@/lib/notebook/notebookOrderStock";
+import { allocateBacklogAfterReceipt } from "@/lib/stock/unified/variantProcurementBacklog";
 import { resolveNotebookVariantId } from "@/lib/notebook/notebookVariant";
 import {
   catalogStockReceiptBodySchema,
@@ -50,9 +50,10 @@ export async function POST(request: NextRequest) {
           isProvisional: body.isProvisional ?? false,
           amountsIncludeVat,
         });
-        await allocateNotebookVariantProcurementBacklog(tx, { variantId, createdById: user.id });
       }
     });
+    // Orders that waited for these notebooks take their stock now.
+    await allocateBacklogAfterReceipt(body.lines.map((l) => variantByProductId.get(l.productId)!), user.id);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

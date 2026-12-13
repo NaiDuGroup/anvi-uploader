@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { DTF_PRINT_METHOD } from "@/lib/dtf/stockGarments";
 import { loadDtfSettings } from "@/lib/dtf/resolveDtfLine";
 import type { DtfSettings } from "@/lib/dtf/dtfSettings";
+import { finishedStock } from "@/lib/stock/unified/variantComponent";
 import { shopStockCheckEnabled } from "@/lib/shop/stockSwitch";
 import {
   allShopSkus,
@@ -68,6 +69,8 @@ export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = fals
             sortOrder: true,
             label: true,
             stockQuantity: true,
+            componentQuantity: true,
+            component: { select: { stockQuantity: true } },
           },
         },
       },
@@ -100,7 +103,11 @@ export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = fals
       priceTiers: v.priceTiers,
       sortOrder: v.sortOrder,
       label: v.label,
-      stockQuantity: num(v.stockQuantity),
+      // A pillow is in stock only with its insert.
+      stockQuantity: finishedStock(
+        num(v.stockQuantity),
+        v.component ? { stock: num(v.component.stockQuantity), perPiece: v.componentQuantity } : null,
+      ),
     })),
   }));
   const presetRows: CatalogPresetRow[] = presets.map((p) => ({

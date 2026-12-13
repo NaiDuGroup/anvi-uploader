@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assemblableQuantity,
   assembledUnitCost,
+  finishedStock,
   variantComponentProblem,
   type ComponentItemFacts,
 } from "./variantComponent";
@@ -70,5 +71,12 @@ describe("assembled numbers", () => {
     expect(assembledUnitCost(50, 35, 1)).toEqual({ total: 85, partial: false });
     expect(assembledUnitCost(null, 35, 2)).toEqual({ total: 70, partial: true });
     expect(assembledUnitCost(null, null, 1)).toBeNull();
+  });
+
+  it("balance for the site: finished pieces, an untracked balance stays untracked", () => {
+    expect(finishedStock(10, { stock: 0, perPiece: 1 })).toBe(0);
+    expect(finishedStock(10, { stock: 7, perPiece: 2 })).toBe(3);
+    expect(finishedStock(10, null)).toBe(10);
+    expect(finishedStock(null, { stock: 5, perPiece: 1 })).toBeNull();
   });
 });

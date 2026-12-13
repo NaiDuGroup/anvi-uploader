@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { purchaseCostsIncludeVat } from "@/lib/purchasing/purchaseCostBasis";
 import { receive } from "@/lib/stock/unified/ledger";
-import { allocateVariantProcurementBacklog } from "@/lib/stock/unified/variantProcurementBacklog";
+import { allocateBacklogAfterReceipt } from "@/lib/stock/unified/variantProcurementBacklog";
 import {
   assertQuantityForUnit,
   categoryUnit,
@@ -42,11 +42,11 @@ export async function POST(request: NextRequest) {
           amountsIncludeVat,
         });
         out.push(receiptId);
-        // Pen / notebook orders waiting for this variant take their stock now (no-op for other variants).
-        await allocateVariantProcurementBacklog(tx, { variantId: line.variantId, createdById: user.id });
       }
       return out;
     });
+    // Orders that waited for these variants take their stock now.
+    await allocateBacklogAfterReceipt(body.lines.map((l) => l.variantId), user.id);
     return NextResponse.json({ ok: true, receiptIds }, { status: 201 });
   });
 }

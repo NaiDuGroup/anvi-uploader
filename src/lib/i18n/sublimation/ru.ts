@@ -12,6 +12,7 @@ export const sublimationRu: SublimationDictionary = {
     subl_size_required: "Укажите размер печати (ширина и высота, см)",
     subl_client_item_required: "Опишите изделие клиента",
     subl_item_required: "Выберите изделие со склада",
+    subl_back_file_one_side: "Файл для оборота есть, а печать на второй стороне не включена",
     subl_second_side_not_offered: "У этого изделия нет печати на второй стороне: укажите доплату на карточке склада",
   },
   editor: {

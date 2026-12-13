@@ -12,6 +12,7 @@ export const sublimationRo: SublimationDictionary = {
     subl_size_required: "Indicați dimensiunea imprimării (lățime și înălțime, cm)",
     subl_client_item_required: "Descrieți articolul clientului",
     subl_item_required: "Alegeți articolul din depozit",
+    subl_back_file_one_side: "Există fișier pentru verso, dar imprimarea pe a doua parte nu este activată",
     subl_second_side_not_offered: "Acest articol nu are imprimare pe a doua parte: indicați suplimentul în fișa din stoc",
   },
   editor: {

@@ -52,6 +52,9 @@ import { PATCH as patchLineStatus } from "@/app/api/orders/[id]/lines/status/rou
 import { POST as createCabinetOrder } from "@/app/api/cabinet/orders/route";
 import { resolveAdminOrderLineProducts } from "@/lib/adminOrderCreateHelpers";
 import type { AdminOrderLineInput } from "@/lib/validations";
+import { PUT as putShopListing } from "@/app/api/admin/stock/items/[id]/shop-listing/route";
+import { loadShopCatalog } from "@/lib/storefront/catalog";
+import { EMPTY_SHOP_LISTING } from "@/lib/storefront/shopListing";
 import { checkShopStock } from "@/lib/shop/checkout";
 import { loadSublimationCatalog } from "@/lib/sublimation/sublimationCatalog";
 import type { SublimationLineData } from "@/lib/sublimation/types";
@@ -111,6 +114,20 @@ describe.skipIf(!isLocalDb)("integration: pillows (cover + insert)", () => {
     color: "color" as const,
     paperType,
   });
+  /** Runs `fn` with the cover's dealer prices set, then clears them. */
+  async function withDealerPrices<T>(dealerPrice: number | null, secondSideDealerPrice: number | null, fn: () => Promise<T>): Promise<T> {
+    await prisma.stockVariant.update({ where: { id: coverId }, data: { dealerPrice, secondSideDealerPrice } });
+    try {
+      return await fn();
+    } finally {
+      await prisma.stockVariant.update({ where: { id: coverId }, data: { dealerPrice: null, secondSideDealerPrice: null } });
+    }
+  }
+  const held = async (orderId: string): Promise<[number, number]> => {
+    const sum = async (variantId: string) =>
+      -Number((await prisma.stockMovement.aggregate({ where: { orderId, variantId }, _sum: { delta: true } }))._sum.delta ?? 0);
+    return [await sum(coverId), await sum(insertId)];
+  };
   const pillowLine = (quantity: number, sides: 1 | 2 = 1, variantId = coverId) => ({
     productType: "sublimation_print",
     sublimation: { variantId, quantity, ...(sides === 2 ? { sides } : {}) },
@@ -364,6 +381,203 @@ describe.skipIf(!isLocalDb)("integration: pillows (cover + insert)", () => {
     expect((await waiting(o.id)).needs).toBe(false);
   });
 
+  it("cover and insert received at the same moment: both are taken once, nothing is taken on the next receipts", async () => {
+    for (let round = 0; round < 8; round += 1) {
+      await setStock(coverId, 0);
+      await setStock(insertId, 0);
+      const a = await order([pillowLine(2)]);
+      const b = await order([pillowLine(1)]);
+      await Promise.all([receive(coverId, 10), receive(insertId, 10)]);
+      expect(await waiting(a.id)).toEqual({ needs: false, entries: [] });
+      expect(await waiting(b.id)).toEqual({ needs: false, entries: [] });
+      await Promise.all([receive(insertId, 1), receive(coverId, 1)]);
+      expect([await held(a.id), await held(b.id)]).toEqual([[2, 2], [1, 1]]);
+      expect(await both()).toEqual([8, 8]);
+    }
+  });
+
+  it("a procurement entry left behind by mistake never takes the stock twice", async () => {
+    await setStock(insertId, 0);
+    const o = await order([pillowLine(2)]);
+    const { procurementMeta } = await prisma.order.findUniqueOrThrow({ where: { id: o.id } });
+    await receive(insertId, 5);
+    await prisma.order.update({ where: { id: o.id }, data: { needsProcurement: true, procurementMeta: procurementMeta! } });
+    await receive(insertId, 5);
+    expect(await held(o.id)).toEqual([2, 2]);
+    expect((await waiting(o.id)).needs).toBe(false);
+  });
+
+  it("two staff saves of one order side by side, with a receipt in between: the order holds what its lines say", async () => {
+    for (let round = 0; round < 5; round += 1) {
+      await setStock(coverId, 20);
+      await setStock(insertId, 1);
+      const o = await order([pillowLine(2)]);
+      const save = (quantity: number) =>
+        patchAdminOrder(
+          req(`/api/admin/orders/${o.id}`, "PATCH", { phone, lines: [{ orderLineId: o.lineIds[0], ...pillowLine(quantity) }] }),
+          ctx(o.id),
+        );
+      const [x, y] = await Promise.all([save(3), save(4), receive(insertId, 20)]);
+      expect([x.status, y.status]).toEqual([200, 200]);
+      const { quantity } = await lineData(o.id);
+      const { needs, entries } = await waiting(o.id);
+      const [cover, insert] = await held(o.id);
+      expect(cover).toBe(quantity);
+      expect(insert).toBe(needs ? 0 : quantity);
+      expect(entries).toHaveLength(needs ? 1 : 0);
+    }
+  });
+
+  it("anvi.md counts finished pillows: no insert → out of stock, not «in stock» by the cover", async () => {
+    vi.stubEnv("SHOP_STOCK_CHECK", "1");
+    await prisma.stockItem.update({ where: { id: coverItemId }, data: { imageUrl: "catalog/stock/it-pillow.png" } });
+    const listed = await putShopListing(
+      req(`/api/admin/stock/items/${coverItemId}/shop-listing`, "PUT", {
+        ...EMPTY_SHOP_LISTING,
+        visible: true,
+        category: "cadouri",
+        slug: `perna-it-${stamp}`,
+        name: { ro: "Pernă IT", ru: "Подушка IT", en: "" },
+        optionLabel: { ro: "Albă", ru: "Белая", en: "" },
+      }),
+      ctx(coverItemId),
+    );
+    expect(listed.status, await listed.clone().text()).toBe(200);
+    try {
+      const onSite = async () => {
+        const { products } = await loadShopCatalog("ru");
+        const product = products.find((p) => p.slug === `perna-it-${stamp}`) as unknown as { variants: { stock: number; madeToOrder?: boolean }[] };
+        return product.variants[0]!;
+      };
+      await setStock(insertId, 3);
+      expect(await onSite()).toMatchObject({ stock: 3 });
+      await setStock(insertId, 0);
+      expect(await onSite()).toMatchObject({ stock: 0, madeToOrder: true });
+    } finally {
+      vi.unstubAllEnvs();
+      await prisma.$executeRaw`UPDATE stock_items SET shop_listing = NULL WHERE id = ${coverItemId}`;
+    }
+  });
+
+  it("a back file on a one-sided line is refused (create, edit by file id, cabinet); a missing back file is allowed", async () => {
+    const bad = { ...pillowLine(1), files: [file("sublimation:front", 1), file("sublimation:back", 1)] };
+    const create = await createAdminOrder(req("/api/admin/orders", "POST", { phone, lines: [bad] }));
+    expect([create.status, (await create.json()).error]).toEqual([400, "subl_back_file_one_side"]);
+    cookieJar.customer = dealerToken;
+    const cabinet = await createCabinetOrder(req("/api/cabinet/orders", "POST", { lines: [bad] }));
+    cookieJar.customer = null;
+    expect([cabinet.status, (await cabinet.json()).error]).toEqual([400, "subl_back_file_one_side"]);
+
+    const o = await order([pillowLine(1, 2)]);
+    const files = await prisma.file.findMany({ where: { orderId: o.id } });
+    const res = await patchAdminOrder(
+      req(`/api/admin/orders/${o.id}`, "PATCH", {
+        phone,
+        lines: [{ orderLineId: o.lineIds[0], ...pillowLine(1), files: files.map((f) => ({ fileId: f.id })) }],
+      }),
+      ctx(o.id),
+    );
+    expect([res.status, (await res.json()).error]).toEqual([400, "subl_back_file_one_side"]);
+    expect((await lineData(o.id)).sides).toBe(2);
+    await order([{ ...pillowLine(1, 2), files: [file("sublimation:front", 1)] }]);
+  });
+
+  describe("staff edit of a dealer order that leaves a pillow without a dealer price", () => {
+    /** 2 satin pillows (200 each) + 1 keychain-like item at 100 = 500, ordered by the dealer. */
+    async function dealerOrder(withOther: boolean): Promise<{ id: string; lines: string[] }> {
+      cookieJar.customer = dealerToken;
+      const res = await createCabinetOrder(
+        req("/api/cabinet/orders", "POST", { lines: [pillowLine(2), ...(withOther ? [pillowLine(1, 1, otherId)] : [])] }),
+      );
+      cookieJar.customer = null;
+      const body = (await res.json()) as { id: string; price: number | null };
+      expect(body.price).toBe(withOther ? 500 : 400);
+      return { id: body.id, lines: await lineIds(body.id) };
+    }
+    async function save(o: { id: string; lines: string[] }, body: Record<string, unknown>, sides: 1 | 2 = 2, manual?: number) {
+      const res = await patchAdminOrder(
+        req(`/api/admin/orders/${o.id}`, "PATCH", {
+          phone,
+          clientId: dealerCustomerId,
+          lines: [
+            {
+              orderLineId: o.lines[0],
+              customerType: "dealer",
+              ...pillowLine(2, sides),
+              ...(manual != null ? { manualLineTotalMdl: manual } : {}),
+            },
+            ...(o.lines[1] ? [{ orderLineId: o.lines[1], customerType: "dealer", ...pillowLine(1, 1, otherId) }] : []),
+          ],
+          ...body,
+        }),
+        ctx(o.id),
+      );
+      expect(res.status, await res.clone().text()).toBe(200);
+      const { price } = await prisma.order.findUniqueOrThrow({ where: { id: o.id } });
+      return price == null ? null : Number(price);
+    }
+    const printStatus = async (o: { id: string; lines: string[] }) =>
+      (
+        await patchLineStatus(
+          req(`/api/orders/${o.id}/lines/status`, "PATCH", { lineIds: o.lines, status: "PRINTING" }),
+          ctx(o.id),
+        )
+      ).status;
+
+    let otherId: string;
+    let otherItemId: string;
+    beforeAll(async () => {
+      cookieJar.admin = staffToken;
+      const pillows = await prisma.stockCategory.findUniqueOrThrow({ where: { code: "pillows" } });
+      const other = await newItem(pillows.id, `IT-OTHER-${stamp}`, { sellPrice: 100 });
+      otherItemId = other.id;
+      otherId = other.variants[0]!.id;
+    });
+    afterAll(async () => {
+      await prisma.order.deleteMany({ where: { clientId: dealerCustomerId } });
+      await prisma.stockItem.deleteMany({ where: { id: otherItemId } });
+    });
+
+    it("the price goes empty and printing is refused: old price, partial sum or no price in the request", () =>
+      withDealerPrices(200, null, async () => {
+        for (const [withOther, body] of [
+          [true, { price: 500 }],
+          [true, { price: 100 }],
+          [true, {}],
+          [false, { price: 400 }],
+          [true, { price: 500, priceTyped: false }],
+        ] as const) {
+          const o = await dealerOrder(withOther);
+          expect(await save(o, body), JSON.stringify(body)).toBeNull();
+          expect(await printStatus(o)).toBe(409);
+        }
+      }));
+
+    it("a price the staff typed survives: in this edit, earlier, or as a manual line price", () =>
+      withDealerPrices(200, null, async () => {
+        let o = await dealerOrder(true);
+        expect(await save(o, { price: 500, priceTyped: true })).toBe(500);
+        o = await dealerOrder(true);
+        expect(await save(o, { price: 650 })).toBe(650);
+        expect(await printStatus(o)).toBe(200);
+        o = await dealerOrder(true);
+        await prisma.order.update({ where: { id: o.id }, data: { price: 470 } });
+        expect(await save(o, { price: 470 })).toBe(470);
+        o = await dealerOrder(true);
+        expect(await save(o, { price: 560 }, 2, 460)).toBe(560);
+        // The manual line price with an untouched order price: every line is priced, nothing is cleared.
+        o = await dealerOrder(true);
+        expect(await save(o, { price: 500 }, 2, 460)).toBe(500);
+      }));
+
+    it("an edit that keeps every line priced leaves the price as it was sent", () =>
+      withDealerPrices(200, 30, async () => {
+        const o = await dealerOrder(true);
+        expect(await save(o, { price: 560 })).toBe(560);
+        expect(await save(o, { price: 560 }, 1)).toBe(560);
+      }));
+  });
+
   it("other sublimation items: no component, the same procurement entry, no automatic backlog (as before)", async () => {
     const pillows = await prisma.stockCategory.findUniqueOrThrow({ where: { code: "pillows" } });
     const plain = await newItem(pillows.id, `IT-PLAIN-${stamp}`, { sellPrice: 100 });
@@ -384,7 +598,7 @@ describe.skipIf(!isLocalDb)("integration: pillows (cover + insert)", () => {
   });
 
   it("inside a «Набор» a pillow is one-sided (the set price has no surcharge) and still carries its insert", async () => {
-    const line = { ...pillowLine(2, 2), customerType: "dealer", set: {} } as unknown as AdminOrderLineInput;
+    const line = { ...pillowLine(2, 2), files: [file("sublimation", 2)], customerType: "dealer", set: {} } as unknown as AdminOrderLineInput;
     const { sublimationExtras } = await resolveAdminOrderLineProducts(line);
     expect(sublimationExtras!.sublimationLineData).not.toHaveProperty("sides");
     expect(sublimationExtras!.sublimationLineData.item?.component?.variantId).toBe(insertId);
