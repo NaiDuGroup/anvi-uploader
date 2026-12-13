@@ -514,7 +514,7 @@ export function CheckoutClient({
             const text = texts[i]!;
             return (
               <li key={l.id} className="flex items-center gap-3 text-sm">
-                <ShopImg src={l.image} alt="" className="h-11 w-11 shrink-0 rounded-lg" />
+                <ShopImg src={l.image} alt="" fit={l.design?.preview ? "contain" : "cover"} className="h-11 w-11 shrink-0 rounded-lg" />
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span>
                     {text.title}

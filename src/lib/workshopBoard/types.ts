@@ -194,6 +194,8 @@ export interface UvLineFacts {
   clientItemPhoto?: { fileUrl: string; fileName: string } | null;
   /** «Набор» C: the item is the set's own (thermos), not a client item; its card is grouped by it. */
   giftSetItem?: boolean;
+  /** Our thermos: its files say which end goes at the lid. */
+  thermos?: boolean;
   quantity: number;
   zones: UvZoneFacts[];
   /** UV-DTF: printed on film (A + B), laminated and stuck on / handed over as stickers. */

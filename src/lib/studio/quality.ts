@@ -7,6 +7,7 @@ import {
   rectsIntersect,
   type Rect,
   type StudioDoc,
+  type StudioImageLayer,
   type StudioLayer,
   type StudioQrLayer,
   type StudioSurface,
@@ -42,6 +43,7 @@ export const STUDIO_QUALITY_CODES = [
   "safeZone",
   "bleedShort",
   "textTiny",
+  "textUprightSmall",
   "outlineThin",
   "qrSmall",
   "qrContrast",
@@ -49,6 +51,7 @@ export const STUDIO_QUALITY_CODES = [
   "qrCovered",
   "overlap",
   "lowContrast",
+  "logoContrast",
   "neonRgb",
   // DTF apparel (`apparelQuality.ts`): never red — the transfer is printed as sent.
   "dtfPhotoDpi",
@@ -81,7 +84,26 @@ export interface StudioQualityOptions {
    * photo is not checked). Photos vary: a finding from here is never red.
    */
   photoColorAt?: (surfaceId: string, px: number, py: number) => string | null;
+  /**
+   * Share (0…1) of a cut-out picture's visible pixels lost on the colour under
+   * it (`logoSampler.ts`); null for a picture without transparency or not
+   * loaded yet. Without it logos are not checked.
+   */
+  imageLostShare?: (layer: StudioImageLayer, under: string) => number | null;
 }
+
+/** From this share of lost pixels a cut-out logo cannot be made out: a logo with some dark parts stays below. */
+export const LOGO_LOST_SHARE = 0.7;
+
+/**
+ * Stricter limits of the thermos: small letters on a satin wall the size of a
+ * hand. Below 9 pt a line reads only up close; below 3 : 1 (WCAG, large text)
+ * a colour the customer picked is hard to read.
+ */
+export const THERMOS_SMALL_PT = 9;
+const THERMOS_TEXT_RATIO = 3;
+/** Upright on the thermos (a line has ~2 cm): below this the same text reads far better along it. */
+export const THERMOS_UPRIGHT_SMALL_PT = 11;
 
 /** Share of the product's dpi below which a photo is red / yellow. */
 export const DPI_RED_SHARE = 0.5;
@@ -234,6 +256,9 @@ export function evaluateStudioQuality(
   const out: StudioQualityItem[] = [];
   const seen = new Set<string>();
   const base: string = opts.productColorHex ?? "#ffffff";
+  const thermos: boolean = doc.kind === "thermos";
+  const smallPt: number = thermos ? THERMOS_SMALL_PT : TEXT_YELLOW_PT;
+  const textRatio: number | undefined = thermos ? THERMOS_TEXT_RATIO : undefined;
   for (const surface of doc.surfaces) {
     const spec: StudioSurfaceSpec | undefined = specs.find((s) => s.id === surface.id) ?? specs[0];
     const add = (level: StudioQualityLevel, code: StudioQualityCode, l: StudioLayer, vars?: StudioQualityItem["vars"]) => {
@@ -285,6 +310,10 @@ export function evaluateStudioQuality(
           if (dpi != null && dpi < norm * DPI_YELLOW_SHARE) {
             add(dpi < norm * DPI_RED_SHARE ? "red" : "yellow", "photoDpi", l, { dpi: Math.round(dpi), norm });
           }
+          // A cut-out logo in (nearly) the colour under it prints, but cannot be seen.
+          const under: string | null = spec?.trimmed ? null : backgroundAt(surface, index, l.x + l.w / 2, l.y + l.h / 2, base);
+          const lost: number | null = under ? (opts.imageLostShare?.(l, under) ?? null) : null;
+          if (lost != null && lost >= LOGO_LOST_SHARE) add("yellow", "logoContrast", l);
         }
       }
       if (l.kind === "qr") {
@@ -308,7 +337,9 @@ export function evaluateStudioQuality(
           return;
         }
         if (l.placeholder) add("yellow", "textPlaceholder", l, { text: l.text.slice(0, 40) });
-        if (l.sizePt < TEXT_YELLOW_PT) add(l.sizePt < TEXT_RED_PT ? "red" : "yellow", "textTiny", l, { pt: Math.round(l.sizePt * 10) / 10 });
+        // Short on width, not on care: the advice is the other way round, not «make it larger».
+        if (thermos && surface.heightMm > surface.widthMm && l.sizePt < THERMOS_UPRIGHT_SMALL_PT) add("yellow", "textUprightSmall", l, { pt: Math.round(l.sizePt * 10) / 10 });
+        else if (l.sizePt < smallPt) add(l.sizePt < TEXT_RED_PT ? "red" : "yellow", "textTiny", l, { pt: Math.round(l.sizePt * 10) / 10, min: smallPt });
         if (l.stroke && l.stroke.widthMm > 0 && l.stroke.widthMm < OUTLINE_MIN_MM) add("yellow", "outlineThin", l);
       }
 
@@ -334,8 +365,8 @@ export function evaluateStudioQuality(
           const under: string | null = known ?? opts.photoColorAt?.(surface.id, px, py) ?? null;
           if (!under) continue;
           // A strong outline keeps the text readable.
-          if (l.stroke && l.stroke.widthMm >= 0.2 && textContrastLevel(l.stroke.color, under) == null) continue;
-          const here: StudioQualityLevel | null = textContrastLevel(l.color, under);
+          if (l.stroke && l.stroke.widthMm >= 0.2 && textContrastLevel(l.stroke.color, under, textRatio) == null) continue;
+          const here: StudioQualityLevel | null = textContrastLevel(l.color, under, textRatio);
           level = worst(level, known == null && here === "red" ? "yellow" : here);
         }
         if (level) add(level, "lowContrast", l);
@@ -425,7 +456,9 @@ const qualityStrings = defineStudioStrings({
     safeZone_title: "Prea aproape de margine",
     safeZone_fix: "La margine se poate tăia. Mută-l în interiorul liniei albastre.",
     textTiny_title: "Textul e prea mic",
-    textTiny_fix: "Are {pt} pt. Pentru tipar alege cel puțin 7 pt.",
+    textTiny_fix: "Are {pt} pt. Pentru tipar alege cel puțin {min} pt.",
+    textUprightSmall_title: "Textul în picioare e prea mic",
+    textUprightSmall_fix: "Are {pt} pt: pe 2,5 cm lățime nu încape mai mare. Scurtează-l sau alege un șablon de-a lungul termosului.",
     outlineThin_title: "Conturul textului e prea subțire",
     outlineThin_fix: "Un contur atât de fin nu se vede la tipar. Îngroașă-l sau oprește-l.",
     qrSmall_title: "Codul QR e prea mic",
@@ -440,6 +473,8 @@ const qualityStrings = defineStudioStrings({
     overlap_fix: "Un element acoperă textul. Mută-le ca să nu se suprapună.",
     lowContrast_title: "Culoarea se pierde pe fundal",
     lowContrast_fix: "Culoarea e aproape la fel cu ce e dedesubt. Alege o culoare mai contrastantă.",
+    logoContrast_title: "Logoul se pierde pe culoarea produsului",
+    logoContrast_fix: "E aproape de aceeași culoare cu ce e dedesubt. Pe un produs închis încarcă varianta albă sau deschisă a logoului, pe unul alb — varianta închisă.",
     neonRgb_title: "Culoare foarte aprinsă — la tipar iese mai ștearsă",
     neonRgb_fix: "Verdele și albastrul neon de pe ecran nu se pot tipări la fel de vii pe toner. Dacă e important, alege o nuanță mai închisă.",
     dtfPhotoDpi_title: "Imaginea e mică pentru mărimea imprimării",
@@ -488,7 +523,9 @@ const qualityStrings = defineStudioStrings({
     safeZone_title: "Слишком близко к краю",
     safeZone_fix: "У края может обрезаться. Сдвиньте внутрь синей линии.",
     textTiny_title: "Текст слишком мелкий",
-    textTiny_fix: "Сейчас {pt} pt. Для печати нужно не меньше 7 pt.",
+    textTiny_fix: "Сейчас {pt} pt. Для печати нужно не меньше {min} pt.",
+    textUprightSmall_title: "Поперёк текст слишком мелкий",
+    textUprightSmall_fix: "Сейчас {pt} pt: на ширине 2,5 см крупнее не помещается. Сократите его или возьмите шаблон вдоль термоса.",
     outlineThin_title: "Обводка текста слишком тонкая",
     outlineThin_fix: "Такая тонкая обводка не пропечатается. Сделайте толще или выключите.",
     qrSmall_title: "QR-код слишком маленький",
@@ -503,6 +540,8 @@ const qualityStrings = defineStudioStrings({
     overlap_fix: "Один элемент закрывает текст. Раздвиньте их.",
     lowContrast_title: "Цвет сливается с фоном",
     lowContrast_fix: "Цвет почти такой же, как под ним. Выберите более контрастный.",
+    logoContrast_title: "Логотип сливается с цветом изделия",
+    logoContrast_fix: "Он почти того же цвета, что и фон под ним. Для тёмного изделия загрузите белую или светлую версию логотипа, для белого — тёмную.",
     neonRgb_title: "Очень яркий цвет — при печати будет тусклее",
     neonRgb_fix: "Неоновые зелёный и синий с экрана тонер не передаёт так же ярко. Если это важно, выберите оттенок темнее.",
     dtfPhotoDpi_title: "Изображение мало для размера принта",
@@ -551,7 +590,9 @@ const qualityStrings = defineStudioStrings({
     safeZone_title: "Too close to the edge",
     safeZone_fix: "Edges may be trimmed. Move it inside the blue line.",
     textTiny_title: "The text is too small",
-    textTiny_fix: "It is {pt} pt. Use at least 7 pt for print.",
+    textTiny_fix: "It is {pt} pt. Use at least {min} pt for print.",
+    textUprightSmall_title: "The upright text is too small",
+    textUprightSmall_fix: "It is {pt} pt: 2.5 cm of width holds no larger. Shorten it or take a template that runs along the thermos.",
     outlineThin_title: "The text outline is too thin",
     outlineThin_fix: "Such a fine outline will not show in print. Make it thicker or turn it off.",
     qrSmall_title: "The QR code is too small",
@@ -566,6 +607,8 @@ const qualityStrings = defineStudioStrings({
     overlap_fix: "Something covers a text. Move them apart.",
     lowContrast_title: "The colour gets lost on the background",
     lowContrast_fix: "It is almost the same colour as what is under it. Pick a contrasting colour.",
+    logoContrast_title: "The logo is lost on the product colour",
+    logoContrast_fix: "It is almost the same colour as what is under it. On a dark product upload the white or light version of the logo, on a white one the dark version.",
     neonRgb_title: "Very bright colour — it prints duller",
     neonRgb_fix: "Neon screen greens and blues cannot be printed as bright on toner. If it matters, pick a deeper shade.",
     dtfPhotoDpi_title: "The image is small for this print size",

@@ -2,6 +2,7 @@ import { cappedTierTotal, tierPriceForQuantity } from "@/lib/dtf/garmentPriceTie
 import type { UvSettings } from "@/lib/printMethods/uvSettings";
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import { uvItemSnapshot } from "@/lib/uv/stockItems";
+import { UV_EDITABLE_PRINT_MAX_CM } from "@/lib/uv/uvConstants";
 import {
   computeUvLineTotals,
   resolveUvZones,
@@ -22,6 +23,18 @@ import {
 
 /** `StockCategory.code` of pens (as `PENS_CATEGORY_CODE`; not imported — that module pulls in Prisma). */
 const PENS_CATEGORY_CODE = "pens";
+
+/**
+ * The main print of an item whose size the order may change (thermoses) is
+ * part of the item price at any size, so it needs a ceiling: no side over
+ * `UV_EDITABLE_PRINT_MAX_CM`. A size the saved line already has stays allowed.
+ */
+function editablePrintTooLarge(input: UvLineInput): boolean {
+  const z = input.zones[0];
+  if (!z || Math.max(z.widthCm ?? 0, z.heightCm ?? 0) <= UV_EDITABLE_PRINT_MAX_CM + 0.001) return false;
+  const saved = input.savedMainZone;
+  return !(saved && saved.widthCm === z.widthCm && saved.heightCm === z.heightCm);
+}
 
 /** Everything needed to price a UV line; loaded from the DB or the wizard catalog. */
 export interface UvPricingContext {
@@ -100,6 +113,9 @@ export function buildUvLineData(
     };
   }
 
+  if (ctx.item?.printSizeEditable && isStock && editablePrintTooLarge(input)) {
+    throw new UvLineError(UvLineErrorCode.PrintTooLargeForItem);
+  }
   const technique = input.source === "stickers" ? "transfer" : (input.technique ?? "direct");
   let priceNotSet = false;
   const zones = resolveUvZones(

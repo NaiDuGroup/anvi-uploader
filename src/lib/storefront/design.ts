@@ -19,13 +19,14 @@ import type { ShopProduct, ShopQuoteLine } from "./types";
  * Studio only too): the print-shop flyer line (`sheetShop`, product `flyers`)
  * with one PNG per printed side as `front` / `back` files. `apparel` (DTF
  * T-shirts / polos / caps, Studio only): the ordinary `dtf` line with one
- * transparent PNG per print zone (`front` / `back` zone files).
+ * transparent PNG per print zone (`front` / `back` zone files). `thermos`
+ * (Studio only): the UV stock line of the thermos with one band PNG.
  */
-export const SHOP_EDITOR_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel"] as const;
+export const SHOP_EDITOR_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos"] as const;
 export type ShopEditorKind = (typeof SHOP_EDITOR_KINDS)[number];
 
 export function isShopEditorKind(v: unknown): v is ShopEditorKind {
-  return v === "mug" || v === "notebook" || v === "pen" || v === "card" || v === "flyer" || v === "apparel";
+  return (SHOP_EDITOR_KINDS as readonly unknown[]).includes(v);
 }
 
 /** The old shop-mode editor (`/editor/<kind>`): mugs, notebooks and pens only. */
@@ -71,6 +72,12 @@ export interface ShopLineStudio {
   /** Small JPEG data URL of the approved print layout (≤ `SHOP_STUDIO_PREVIEW_MAX`). */
   preview?: string;
   templateId?: string;
+  /**
+   * Stock variant the design was approved on (its colour / size). The line may
+   * be ordered only on this one: the print was drawn and checked for it. Absent
+   * on lines made before 2026-12 — those are taken as they are.
+   */
+  variantId?: string;
 }
 
 export interface ShopLineDesign {
@@ -100,6 +107,7 @@ export function parseLineStudio(v: unknown): ShopLineStudio | null {
       ? v.preview
       : undefined;
   const templateId = typeof v.templateId === "string" && v.templateId.length <= 80 ? v.templateId : undefined;
+  const variantId = typeof v.variantId === "string" && v.variantId.length > 0 && v.variantId.length <= 64 ? v.variantId : undefined;
   return {
     v: 1,
     docId: v.docId,
@@ -107,13 +115,55 @@ export function parseLineStudio(v: unknown): ShopLineStudio | null {
     checks: v.checks as string[],
     ...(preview ? { preview } : {}),
     ...(templateId ? { templateId } : {}),
+    ...(variantId ? { variantId } : {}),
   };
+}
+
+/**
+ * The approved Studio design belongs to another variant than the line orders
+ * (the colour was changed without the design). Unknown — no Studio design, no
+ * stored variant (older carts), a line without one variant — is no mismatch.
+ */
+export function designVariantMismatch(studio: Pick<ShopLineStudio, "variantId"> | null | undefined, quote: ShopQuoteLine): boolean {
+  const ordered: string | null = designLineVariantId(quote);
+  return !!studio?.variantId && ordered != null && studio.variantId !== ordered;
+}
+
+/**
+ * A Studio print file carried on without its design («Repetă comanda» reuses
+ * the stored file only): the variant it was drawn and approved for, and the
+ * editor that can draw it again. The line may be ordered on that variant only.
+ */
+export interface ShopStudioFile {
+  editor: ShopEditorKind;
+  variantId: string;
+}
+
+/** A stored `studioFile`; null when absent or malformed. */
+export function parseStudioFile(v: unknown): ShopStudioFile | null {
+  if (!isObj(v) || !isShopEditorKind(v.editor)) return null;
+  if (typeof v.variantId !== "string" || v.variantId.length === 0 || v.variantId.length > 64) return null;
+  return { editor: v.editor, variantId: v.variantId };
+}
+
+/**
+ * What the file of an order line (`OrderLine.shopLineData`) was made for: a
+ * Studio line's approved variant — the ordered one for orders made before it
+ * was stored — or what a repeated line carried on. Null for an own file and
+ * for products without one variant (cards, flyers, garments).
+ */
+export function studioFileOfOrderLine(shopLineData: unknown): ShopStudioFile | null {
+  if (!isObj(shopLineData)) return null;
+  const d = shopLineData;
+  if (!isObj(d.studio) || !isShopEditorKind(d.editor)) return parseStudioFile(d.studioFile);
+  const ordered: string | null = isObj(d.quote) ? designLineVariantId(d.quote as unknown as ShopQuoteLine) : null;
+  return ordered ? parseStudioFile({ editor: d.editor, variantId: d.studio.variantId ?? ordered }) : null;
 }
 
 /** ANVI Studio link (written the `/shop/...` way; pass it through `href()`). */
 export function studioEditorPath(
   kind: ShopEditorKind,
-  opts: { slug?: string | null; variant?: string | null; edit?: string | null; from?: string | null; step?: "edit" | null; fresh?: boolean } = {},
+  opts: { slug?: string | null; variant?: string | null; edit?: string | null; from?: string | null; step?: "edit" | "verify" | null; fresh?: boolean } = {},
 ): string {
   const q = new URLSearchParams();
   if (opts.slug) q.set("slug", opts.slug);
@@ -142,7 +192,7 @@ export function productEditorKind(product: Pick<ShopProduct, "editorHref" | "sim
 
 /**
  * ANVI Studio kind of a storefront product: its old editor's kind, else its
- * `studioKind` (UV mugs / pens — `uvItem` lines — and mugs / pens without the
+ * `studioKind` (UV mugs / pens / thermoses — `uvItem` lines — and mugs / pens without the
  * old editor). Only for viewers with the Studio flag: the old editor stays on
  * `productEditorKind`.
  */

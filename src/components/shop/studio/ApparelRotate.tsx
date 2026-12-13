@@ -7,6 +7,7 @@ import type { ShopLang } from "@/lib/storefront/i18n";
 import { studioApparelT } from "@/lib/studio/i18n.apparel";
 import type { ApparelPhotoViews } from "./useApparelPhotos";
 import { RotateIcon } from "../ShopIcons";
+import { use3dAvailable } from "@/lib/studio/webgl";
 import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
 
 // three.js only when the customer opens the 3D view.
@@ -18,6 +19,7 @@ const ApparelRotate3D = dynamic(() => import("./ApparelRotate3D").then((m) => m.
 /** «Rotește 3D» (T-shirt / polo): the photos with the design as a garment the customer turns around. */
 export function ApparelRotateButton({ front, back, views, label, lang }: { front: HTMLCanvasElement; back: HTMLCanvasElement; views: ApparelPhotoViews; label: string; lang: ShopLang }) {
   const [open, setOpen] = useState(false);
+  const can3d: boolean = use3dAvailable();
   const downOnBackdrop = useRef(false);
   const t = studioApparelT(lang);
   useEffect(() => {
@@ -31,7 +33,8 @@ export function ApparelRotateButton({ front, back, views, label, lang }: { front
       unlockScroll();
     };
   }, [open]);
-  if (!views.front || !views.back) return null;
+  // Without WebGL the photos on the page are the preview: no button that opens an empty box.
+  if (!can3d || !views.front || !views.back) return null;
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border-[1.5px] border-(--line2) bg-white px-3 text-sm font-bold" data-apparel-rotate>

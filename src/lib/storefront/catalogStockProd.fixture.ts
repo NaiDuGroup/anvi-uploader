@@ -7,6 +7,11 @@
  * endpoint still ran the 100-lei UV line minimum (removed for stock items on
  * this branch), so UV totals below 100 are 100 there. Sublimation blanks have
  * no live line yet (new `sublimation` kind). Used by tests only.
+ *
+ * The two thermos items at the end are the production state of 2026-12-12
+ * (`scripts/post-valridi-thermos.ts`, `scripts/lunprim-thermos-colours.ts`):
+ * SKUs, colours, prices, balances and card attributes as posted, ids made up;
+ * no live quotes (the shop did not sell them yet).
  */
 
 export interface ProdStockItem {
@@ -18,6 +23,12 @@ export interface ProdStockItem {
   attributes: Record<string, unknown>;
   variants: {
     id: string;
+    /** Only where an option is a variant of the item (thermoses). */
+    sku?: string;
+    /** Hidden variant; default shown. */
+    isActive?: boolean;
+    /** The variant's own photo. */
+    image?: string;
     sellPrice: number;
     stock: number;
     options: Record<string, string>;
@@ -2069,6 +2080,31 @@ export const PROD_STOCK_ITEMS: ProdStockItem[] = [
         label: null,
         sortOrder: 0,
       },
+    ],
+  },
+  {
+    sku: "VR-TERMOS-TEMP",
+    itemId: "7e000000-0000-4000-8000-000000000001",
+    category: "thermoses",
+    printMethods: ["uv"],
+    image: "catalog/stock/vr-termos-temp.webp",
+    attributes: { uvPrimer: false, uvVarnish: false, printWidthCm: 17, printHeightCm: 2.5, uvWhiteLayers: 1, printSizeEditable: true },
+    variants: [
+      { id: "7e000000-0000-4000-8000-000000000011", sku: "VR-TERMOS-TEMP-WHITE", sellPrice: 220, stock: 10, options: { color: "белый", colorHex: "#ffffff" }, label: null, sortOrder: 0 },
+    ],
+  },
+  {
+    sku: "LP-TERMOS-500",
+    itemId: "7e000000-0000-4000-8000-000000000002",
+    category: "thermoses",
+    printMethods: ["uv"],
+    image: "catalog/stock/smart-main.webp",
+    attributes: { uvPrimer: false, uvVarnish: false, printWidthCm: 17, printHeightCm: 2.5, uvWhiteLayers: 1, printSizeEditable: true },
+    variants: [
+      { id: "7e000000-0000-4000-8000-000000000021", sku: "LP-TERMOS-500-RED", sellPrice: 220, stock: 10, options: { color: "красный", colorHex: "#b3161b" }, label: null, sortOrder: 0, image: "catalog/stock/smart-red.webp" },
+      { id: "7e000000-0000-4000-8000-000000000022", sku: "LP-TERMOS-500-GOLD", sellPrice: 220, stock: 10, options: { color: "золотой", colorHex: "#b8985a" }, label: null, sortOrder: 1, image: "catalog/stock/smart-gold.webp" },
+      { id: "7e000000-0000-4000-8000-000000000023", sku: "LP-TERMOS-500-BLACK", sellPrice: 220, stock: 10, options: { color: "чёрный", colorHex: "#1b1b1f" }, label: null, sortOrder: 2, image: "catalog/stock/smart-black.webp" },
+      { id: "7e000000-0000-4000-8000-000000000029", sku: "LP-TERMOS-500", sellPrice: 220, stock: 0, options: {}, label: null, sortOrder: 99, isActive: false },
     ],
   },
 ];

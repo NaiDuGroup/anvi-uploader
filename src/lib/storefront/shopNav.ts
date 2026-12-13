@@ -40,7 +40,7 @@ export const SHOP_NAV_GROUPS: readonly ShopNavGroupConfig[] = [
   {
     id: "merch",
     title: { ro: "Merch pentru companii", ru: "Мерч для компаний", en: "Company merch" },
-    links: ["pixuri", "genti", "sticle", "jocuri"],
+    links: ["pixuri", "genti", "sticle", "termosuri", "jocuri"],
   },
 ];
 

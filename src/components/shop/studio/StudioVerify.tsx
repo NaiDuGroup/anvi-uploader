@@ -7,7 +7,6 @@ import { dispatchCart, refuseIfCartFull } from "@/lib/storefront/cartStore";
 import { designCartLine, type ShopLineStudio } from "@/lib/storefront/design";
 import { formatPrice } from "@/lib/storefront/format";
 import { buildLineLabels, describeQuoteLine } from "@/lib/storefront/lineLabels";
-import { useLiveQuote } from "@/lib/storefront/quoteClient";
 import { maxOrderQty, showsLowStock } from "@/lib/storefront/stock";
 import type { ShopQuoteLine } from "@/lib/storefront/types";
 import { uploadArtwork } from "@/lib/storefront/upload";
@@ -20,8 +19,10 @@ import { studioCartPercent, studioCartProgressText, type StudioCartProgress } fr
 import { toLegacyLayout } from "@/lib/studio/legacy";
 import { saveDoc } from "@/lib/studio/storage";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
+import { studioPreviewT } from "@/lib/studio/i18n.preview";
 import { studioViewsT } from "@/lib/studio/i18n.views";
-import { MAGIC_COLD_HEX, mugViewZones } from "@/lib/studio/mugViews";
+import { use3dAvailable } from "@/lib/studio/webgl";
+import { MAGIC_COLD_HEX, hasMugViews, mugViewZones } from "@/lib/studio/mugViews";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { studioQualityMessage } from "@/lib/studio/quality";
 import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
@@ -29,8 +30,10 @@ import { studioApprovalChecks, studioVariantChoiceKind, studioVerifyNotes } from
 import { OptionPicker, QtyStepper } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
+import { useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
+import { useStudioApproval } from "./useStudioApproval";
 import { useMugViewControls } from "./StudioMugViewBar";
 import { StudioLivePicture, productThumbnail, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import type { StudioQualityState } from "./StudioQuality";
@@ -76,9 +79,11 @@ export async function exportStudioForCart(
   onProgress: (p: StudioCartProgress) => void,
   /** The product look: the cart thumbnail shows the design on the product. */
   look?: StudioProductLook,
+  /** Photo originals are uploaded too, to open the design again; `false`: the print file only. */
+  withPhotos = true,
 ): Promise<{ doc: StudioDoc; file: { fileKey: string; fileName: string; sizeBytes?: number }; thumb: string | null; preview: string | null }> {
   // 1. Photo originals → uploads (once; a reopened design keeps its keys).
-  const doc: StudioDoc = await uploadStudioPhotos(api, onProgress);
+  const doc: StudioDoc = withPhotos ? await uploadStudioPhotos(api, onProgress) : api.doc;
   // 2. The print file (fonts awaited inside), from the full-size originals.
   onProgress({ stage: "render", pct: null });
   const ex = await api.assets.exportAssets(doc);
@@ -95,7 +100,8 @@ export async function exportStudioForCart(
   }
   // The approval preview goes to the order as before; the cart image is small (it lives in `localStorage`) and,
   // without a product look (notebooks), is that very preview (stored once, `storedCartLine`).
-  const preview: string | null = studioThumbnail(canvas, 240);
+  // Thermos: white letters of a red or black one would vanish on a plain white thumbnail — the product picture instead.
+  const preview: string | null = (look?.thermos ? productThumbnail(canvas, api.spec, look, doc, 480, [0.8, 0.65, 0.5]) : null) ?? studioThumbnail(canvas, 240);
   const thumb: string | null =
     (look ? productThumbnail(canvas, api.spec, look, doc, CART_THUMB_PX, CART_THUMB_QUALITIES) : null) ??
     (preview && preview.length <= 60_000 ? preview : studioThumbnail(canvas, CART_THUMB_PX, "#ffffff", CART_THUMB_QUALITIES));
@@ -207,7 +213,12 @@ function FlatPreview({ api, magic }: { api: StudioEditorApi; magic: "cold" | "ho
   }, [version, spec]);
   return (
     <figure className="m-0 flex flex-col gap-2">
-      <div className="relative w-full overflow-hidden rounded-xl border border-(--line)" style={{ aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh" }}>
+      <div className="relative w-full overflow-hidden rounded-xl border border-(--line)" style={
+          spec.turned
+            ? // An upright thermos design: a tall strip in the middle.
+              { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", height: "60vh", width: "auto", alignSelf: "center" }
+            : { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh" }
+        }>
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element -- generated data URL
           <img src={url} alt="" className="h-full w-full object-contain" />
@@ -231,7 +242,7 @@ function FlatPreview({ api, magic }: { api: StudioEditorApi; magic: "cold" | "ho
           </span>
         ))}
       </div>
-      {api.kind === "mug" ? (
+      {hasMugViews(api.kind) ? (
         <div className="relative h-4 w-full text-[11px] text-(--muted2)" aria-hidden="true">
           {mugViewZones(spec).map((z, i) => (
             <span key={z.view} className="absolute top-0 text-center" style={{ left: `${(z.x / spec.widthMm) * 100}%`, width: `${(z.w / spec.widthMm) * 100}%` }}>
@@ -245,6 +256,7 @@ function FlatPreview({ api, magic }: { api: StudioEditorApi; magic: "cold" | "ho
           w: String(Math.round(spec.widthMm) / 10).replace(".", api.lang === "en" ? "." : ","),
           h: String(Math.round(spec.heightMm) / 10).replace(".", api.lang === "en" ? "." : ","),
         })}
+        {api.kind === "thermos" ? ` ${t(spec.turned ? "flatLidTop" : "flatLidLeft")}` : ""}
       </figcaption>
     </figure>
   );
@@ -275,6 +287,7 @@ export function StudioVerifyScreen({
 }) {
   const { t: shopT, lang } = useShopLang();
   const t = studioShopT(lang);
+  const host = useStudioHost();
   const { kind, product, variant } = api;
   const colorChoices = useMemo(() => studioColorChoices(product.variants), [product.variants]);
   const has3d = kind !== "pen";
@@ -283,20 +296,24 @@ export function StudioVerifyScreen({
   const productLook = useStudioProductLook(api);
   const [view, setView] = useState<"3d" | "flat">(has3d ? "3d" : "flat");
   const vt = studioViewsT(lang);
+  const can3d: boolean = use3dAvailable();
   const pt = studioPenT(lang);
   const views = useMugViewControls(api);
   const choiceKind = useMemo(() => studioVariantChoiceKind(product.variants), [product.variants]);
   const notes = useMemo(() => studioVerifyNotes(api.doc), [api.doc]);
-  const [approved, setApproved] = useState(false);
+  const [approved, setApproved] = useStudioApproval([variant?.id, api.doc]);
   // The step opens at its top (title and preview), not where the form above was scrolled to.
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     root.current?.scrollIntoView({ block: "start" });
   }, []);
-  const maxQty: number = maxOrderQty(variant?.stock, CART_MAX_QTY);
-  const [qty, setQty] = useState<number>(Math.max(1, Math.min(initialQty, Math.max(1, maxQty))));
+  const maxQty: number = maxOrderQty(variant?.stock, host?.maxQuantity ?? CART_MAX_QTY);
+  const [ownQty, setOwnQty] = useState<number>(Math.max(1, Math.min(initialQty, Math.max(1, maxQty))));
+  // The host's later steps change the quantity too: one number for both.
+  const qty: number = host?.quantity ?? ownQty;
+  const setQty = host?.onQuantity ?? setOwnQty;
   const quoteLine: ShopQuoteLine | null = useMemo(() => (variant ? studioQuoteLine(kind, product, variant, qty) : null), [kind, product, variant, qty]);
-  const quote = useLiveQuote(quoteLine, lang);
+  const quote = useStudioQuote(quoteLine, lang, variant, qty);
   const total: number | null =
     quote.status === "done" && quote.line.ok ? quote.line.total : quote.status === "loading" && quote.previous?.ok ? quote.previous.total : null;
   const soldOut = maxQty === 0;
@@ -311,10 +328,18 @@ export function StudioVerifyScreen({
   const add = async () => {
     if (!canAdd || !variant || !quoteLine) return;
     // A full cart refuses a new line: say so before exporting and uploading.
-    if (!editLine && refuseIfCartFull()) return;
+    if (!host && !editLine && refuseIfCartFull()) return;
     setError(null);
     setSaving({ stage: "render", pct: null });
+    host?.onBusy(true);
     try {
+      if (host) {
+        await host.beforeUpload();
+        const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, false);
+        setSaving(null);
+        host.onDone({ variantId: variant.id, file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, preview: made.preview ?? made.thumb });
+        return;
+      }
       const out = await exportStudioForCart(api, setSaving, productLook);
       const studio: ShopLineStudio = {
         v: 1,
@@ -323,6 +348,7 @@ export function StudioVerifyScreen({
         // One approval covers the whole read-only checklist (old lines keep their ticked subset).
         checks: studioApprovalChecks(),
         ...(out.preview ? { preview: out.preview } : {}),
+        variantId: variant.id,
         ...(out.doc.templateId && !out.doc.templateId.startsWith("legacy:") ? { templateId: out.doc.templateId } : {}),
       };
       // In the cart now: not offered as «Continui designul început?» on the next visit (the order may be placed by then).
@@ -341,7 +367,6 @@ export function StudioVerifyScreen({
         image: variant.images[0] ?? product.image,
         lastTotal: total,
         id: editLine?.id ?? newLineId(),
-        // eslint-disable-next-line react-hooks/purity -- runs in a click handler
         addedAt: editLine?.addedAt ?? Date.now(),
         studio,
         // UV mugs / pens: the UV stock line with the zone the checkout accepts.
@@ -358,6 +383,8 @@ export function StudioVerifyScreen({
       console.error("[studio] add to cart failed:", e);
       setError(e instanceof StudioPhotosMissing ? t("photosMissing") : t("saveFailed"));
       setSaving(null);
+    } finally {
+      host?.onBusy(false);
     }
   };
 
@@ -367,7 +394,7 @@ export function StudioVerifyScreen({
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{t("verifyTitle")}</h1>
-          <p className="m-0 text-sm text-(--muted)">{t("verifyLead")}</p>
+          <p className="m-0 text-sm text-(--muted)">{host ? host.verifyLead : t("verifyLead")}</p>
         </div>
         {note ? (
           <p role="status" className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]">
@@ -377,7 +404,7 @@ export function StudioVerifyScreen({
         {has3d ? (
           <div className="flex gap-1 rounded-[11px] bg-(--soft) p-1" role="group">
             <button type="button" aria-pressed={view === "3d"} className={tab(view === "3d")} onClick={() => setView("3d")}>
-              {drawnMug ? t("viewOnMug") : t("view3d")}
+              {drawnMug ? t("viewOnMug") : can3d ? t("view3d") : studioPreviewT(lang)("preview")}
             </button>
             <button type="button" aria-pressed={view === "flat"} className={tab(view === "flat")} onClick={() => setView("flat")}>
               {t("viewFlat")}
@@ -387,7 +414,13 @@ export function StudioVerifyScreen({
         {view === "3d" && drawnMug ? (
           <DrawnMugView api={api} magic={views.magic} bar={views.bar} />
         ) : view === "3d" && has3d ? (
-          <div className="relative h-[340px] w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] md:h-[460px]" data-studio-verify-3d>
+          <>
+          {/* A tall thermos fills the frame: its buttons go above it, not over the lid. */}
+          {kind === "thermos" ? views.bar : null}
+          <div
+            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${kind === "thermos" ? "h-[440px] md:h-[540px]" : "h-[340px] md:h-[460px]"}`}
+            data-studio-verify-3d
+          >
             <StudioLive3DLazy
               kind={kind}
               item={api.item}
@@ -398,13 +431,16 @@ export function StudioVerifyScreen({
               interactive
               viewRequest={views.viewRequest}
               magic={views.magic}
+              thermosView={views.thermosView}
               className="h-full w-full"
             />
-            {views.bar ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
-            {kind === "mug" && api.item?.has3dPreview !== false ? (
+            {views.bar && kind !== "thermos" ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
+            {can3d && kind === "mug" && api.item?.has3dPreview !== false ? (
               <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt("viewsHint")}</span>
             ) : null}
           </div>
+          {can3d && kind === "thermos" ? <span className="text-right text-[11px] font-semibold text-(--muted2)">{vt("viewsHintThermos")}</span> : null}
+          </>
         ) : kind === "pen" ? (
           // The drawn pen with the design on the barrel (a case print: flat on the case colour).
           <div className="flex flex-col gap-2 rounded-xl border border-(--line) p-3 md:p-4" data-studio-verify-pen>
@@ -454,6 +490,7 @@ export function StudioVerifyScreen({
             <span className="text-sm font-semibold text-(--warn)">{t("stockLeft", { n: variant?.stock ?? 0 })}</span>
           ) : null}
         </div>
+        {host?.hidePrice ? null : (
         <div className="flex flex-col gap-1 border-t border-(--line) pt-3">
           <div className="flex items-baseline justify-between text-sm" data-studio-unit-price>
             <span className="text-(--muted)">{vt("perPiece")}</span>
@@ -469,6 +506,7 @@ export function StudioVerifyScreen({
             </b>
           </div>
         </div>
+        )}
         {quote.status === "done" && !quote.line.ok ? (
           <span role="alert" className="text-sm text-(--err)">
             {t("priceUnavailable")}
@@ -567,7 +605,7 @@ export function StudioVerifyScreen({
           <StudioCartProgressLine p={saving} t={t} />
         ) : null}
         <button type="button" data-studio-add disabled={!canAdd} onClick={() => void add()} className="shop-btn-dark min-h-14 rounded-xl bg-(--ink) py-3 text-[17px] font-extrabold text-white disabled:opacity-40">
-          {editLine ? t("updateCart") : t("addToCart")}
+          {host ? host.submitLabel : editLine ? t("updateCart") : t("addToCart")}
         </button>
         <button type="button" disabled={saving != null} onClick={onBack} className="min-h-12 rounded-xl border-[1.5px] border-(--line2) font-semibold">
           {t("backToEdit")}

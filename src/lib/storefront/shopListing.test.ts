@@ -46,6 +46,7 @@ const CATEGORY_METHODS: Record<string, string[]> = {
   misc_goods: ["uv"],
   pillows: ["sublimation"],
   gift_sets: ["uv"],
+  thermoses: ["uv"],
 };
 
 const PRESETS: CatalogPresetRow[] = [
@@ -182,6 +183,65 @@ describe("hiding a code item", () => {
     expect(parseShopListing({ v: 99, visible: true })).toMatchObject({ visible: false });
     expect(parseShopListing("x")).toMatchObject({ visible: false });
     expect(parseShopListing(null)).toBeNull();
+  });
+});
+
+describe("thermoses: one product, its colours are variants of two items", () => {
+  const SLUG = "termos-afisaj-temperatura";
+  const hiddenRow = (sku: string) => row(sku, { code: "thermoses", shopListing: { v: 1, visible: false } });
+  const shown = (rows: ShopListingRow[]) => mapShopCatalog(PROD_ROWS, PRESETS, "ru", undefined, { products: mergeShopProducts(rows).products });
+  const colours = (rows: ShopListingRow[]) => shown(rows).products.find((p) => p.slug === SLUG)?.variants.map((v) => v.label);
+  const band = { printWidthCm: 17, printHeightCm: 2.5, printSizeEditable: true };
+  const thermos = (sku: string, l: ShopListing, p: RowPatch = {}) =>
+    row(sku, { code: "thermoses", nameRu: "Термос 500 мл", nameRo: "Termos 500 ml", nameEn: "Thermos 500 ml", attributes: band, variants: [{ isActive: true, options: {}, sellPrice: 250, priceTiers: null }], shopListing: l, ...p });
+  const join = listing({ slug: "", joinSlug: SLUG, hex: "#2f7a4a", optionLabel: { ro: "Verde", ru: "Зелёный", en: "" } });
+
+  it("the card of either item hides its own colours and no others", () => {
+    expect(colours([])).toEqual(["Белый", "Красный", "Золотой", "Чёрный"]);
+    expect(colours([hiddenRow("LP-TERMOS-500")])).toEqual(["Белый"]);
+    expect(colours([hiddenRow("VR-TERMOS-TEMP")])).toEqual(["Красный", "Золотой", "Чёрный"]);
+    const none = shown([hiddenRow("LP-TERMOS-500"), hiddenRow("VR-TERMOS-TEMP")]);
+    expect(none.products.some((p) => p.slug === SLUG)).toBe(false);
+    expect(none.categories.some((c) => c.slug === "termosuri")).toBe(false);
+  });
+
+  it("each item is found by its SKU, and loaded once", () => {
+    expect(shopOptionOwner("LP-TERMOS-500")?.slug).toBe(SLUG);
+    expect(shopOptionOwner("VR-TERMOS-TEMP")?.slug).toBe(SLUG);
+    const { products } = mergeShopProducts([]);
+    for (const skus of [allShopSkus(), allShopSkus(products)]) expect(new Set(skus).size).toBe(skus.length);
+    expect(allShopSkus(mergeShopProducts([hiddenRow("LP-TERMOS-500")]).products)).not.toContain("LP-TERMOS-500");
+  });
+
+  it("a new colour joins with exactly the Studio's print size", () => {
+    const green = thermos("NEW-GREEN", join);
+    expect(issuesOf(green, join)).toEqual([]);
+    const m = mergeShopProducts([green]);
+    const p = mapShopCatalog([...PROD_ROWS, catalogRow(green)], PRESETS, "ru", undefined, { products: m.products }).products.find((x) => x.slug === SLUG)!;
+    expect(p.variants.at(-1)).toMatchObject({ label: "Зелёный", hex: "#2f7a4a", price: 250, uvZone: { widthCm: 17, heightCm: 2.5 } });
+    const line = (w: number) => ({ source: "stock" as const, zones: [{ id: "main", placement: "front" as const, widthCm: w, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false }] });
+    expect(shopUvItemZoneError(line(17), green, m.products)).toBeNull();
+    expect(shopUvItemZoneError(line(20), green, m.products)).toBe("uv_zone_size_mismatch");
+    for (const attributes of [{ printWidthCm: 16, printHeightCm: 2.5 }, { printWidthCm: 17, printHeightCm: 3 }]) expect(issuesOf(thermos("X", join, { attributes }), join)).toEqual(["join_other_area"]);
+    expect(issuesOf(thermos("X", join, { attributes: {} }), join)).toEqual(["need_area"]);
+    const two = [1, 2].map(() => ({ isActive: true, options: {}, sellPrice: 250, priceTiers: null }));
+    expect(issuesOf(thermos("X", join, { variants: two }), join)).toEqual(["several_variants"]);
+  });
+
+  it("only a thermos can be its colour", () => {
+    const bottle = row("BOTTLE", { code: "bottles", nameRu: "Бутылка", nameRo: "Sticlă", nameEn: "Bottle", attributes: band });
+    expect(issuesOf(bottle, join)).toEqual(["join_incompatible"]);
+  });
+
+  it("as a product of its own: plain UV at its card's size, without the Studio of the other thermos", () => {
+    const l = listing({ slug: "termos-nou", category: "termosuri" });
+    const own = thermos("OWN", l, { attributes: { printWidthCm: 8, printHeightCm: 12 } });
+    const m = mergeShopProducts([own]);
+    const p = mapShopCatalog([catalogRow(own)], PRESETS, "ro", undefined, { products: m.products }).products[0]!;
+    expect(p).toMatchObject({ slug: "termos-nou", category: "termosuri", simpleKind: "uvItem", printAreaCm: { widthCm: 8, heightCm: 12 }, fromPrice: 250 });
+    expect(p.studioKind).toBeUndefined();
+    expect(issuesOf(thermos("OWN", l, { attributes: {} }), l)).toEqual(["need_area"]);
+    expect(issuesOf(thermos("OWN", l, { printMethods: ["dtf"] }), l)).toContain("print_method");
   });
 });
 

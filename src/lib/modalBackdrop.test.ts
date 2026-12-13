@@ -3,12 +3,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Staff and cabinet windows close by their ✕ / cancel button only: a click
+ * Windows (staff, cabinet, shop and its Studio) close by their ✕ / cancel button only: a click
  * beside the window used to throw away everything set up in it.
- * Photo and file viewers, where nothing can be lost, still close that way.
+ * Viewers of photos, files, a catalog card or the 3D shirt, where nothing can be lost, still close that way.
  */
-const VIEWERS = ["CabinetFilePreviewModal.tsx", "LayoutPreviewWithZoom.tsx"];
-const APP_DIR = path.resolve(__dirname, "../app");
+const VIEWERS = ["CabinetFilePreviewModal.tsx", "LayoutPreviewWithZoom.tsx", "FileLightbox.tsx", "StockPhotoLightbox.tsx", "ProductDetailSheet.tsx", "ApparelRotate.tsx"];
+const SRC_DIR = path.resolve(__dirname, "..");
 
 function tsxFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -35,7 +35,7 @@ function tagAt(source: string, index: number): string {
 describe("modal backdrops", () => {
   it("do not close a window on a click beside it", () => {
     const closing: string[] = [];
-    for (const file of tsxFiles(APP_DIR)) {
+    for (const file of ["app", "components"].flatMap((d) => tsxFiles(path.join(SRC_DIR, d)))) {
       const source = readFileSync(file, "utf8");
       if (!source.includes("fixed inset-0")) continue;
       for (const m of source.matchAll(/(fixed|absolute) inset-0/g)) {
@@ -44,7 +44,7 @@ describe("modal backdrops", () => {
         if (m[1] === "absolute" && !tag.endsWith("/>")) continue;
         const handler = /onClick=\{([\s\S]*)/.exec(tag)?.[1] ?? "";
         if (handler !== "" && !handler.startsWith("(e) => e.stopPropagation()}")) {
-          closing.push(`${path.relative(APP_DIR, file)}: ${tag.slice(0, 80)}`);
+          closing.push(`${path.relative(SRC_DIR, file)}: ${tag.slice(0, 80)}`);
         }
       }
     }

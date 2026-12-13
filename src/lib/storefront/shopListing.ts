@@ -38,6 +38,7 @@ export const SHOP_LISTING_CATEGORIES = [
   "genti",
   "jucarii",
   "sticle",
+  "termosuri",
   "jocuri",
   "craciun",
   "cadouri",
@@ -155,6 +156,8 @@ export interface AreaCm {
  * - `mug`: sublimation mug with the 3D editor / Studio; `uvMug`: UV mug (Studio);
  * - `notebook`; `uvPen`: UV pen (Studio); `pen`: the old pen editor's (code
  *   catalog only, a stock pen may join it);
+ * - `thermos`: a thermos; as a product of its own a plain UV item (the Studio
+ *   draws the 500 ml display thermos only), as a colour of that one with its Studio;
  * - `uvItem`: any other UV item, the print in the item price; `sublItem`:
  *   sublimation blank that is not a mug;
  * - `tshirt`, `cap`, `dtfItem` (bag, toy, bodysuit: the item plus a print by the price list).
@@ -165,6 +168,7 @@ export type ShopListingKind =
   | "notebook"
   | "uvPen"
   | "pen"
+  | "thermos"
   | "uvItem"
   | "sublItem"
   | "tshirt"
@@ -242,6 +246,8 @@ export function deriveShopListingKind(f: ShopListingFacts): Derived {
       return has(PrintMethod.Uv) ? { kind: "notebook", areaCm } : { issue: "print_method" };
     case "pens":
       return has(PrintMethod.Uv) ? { kind: "uvPen", areaCm } : { issue: "print_method" };
+    case "thermoses":
+      return has(PrintMethod.Uv) ? { kind: "thermos", areaCm } : { issue: "print_method" };
     case "tshirts":
       return has(PrintMethod.Dtf) ? { kind: "tshirt", areaCm: null } : { issue: "print_method" };
     case "caps":
@@ -315,6 +321,8 @@ export interface ShopJoinTarget {
   category: ShopCategorySlug;
   /** Artwork size of the product (mugs, notebooks, sublimation blanks); null = per option. */
   areaCm: AreaCm | null;
+  /** Exactly `areaCm`: the 3D and the print file are made for this one band (the Studio thermos). */
+  exactArea?: boolean;
   /** Its own colour is named (else the colour picker would show an empty label). */
   hasLabel: boolean;
 }
@@ -324,6 +332,7 @@ export function configListingKind(c: ShopProductConfig): ShopListingKind | null 
   if (c.mode === "dtf") return c.garment === "item" ? "dtfItem" : c.garment;
   if (c.kind !== "uvItem") return c.kind;
   if (c.studioKind === "mug") return "uvMug";
+  if (c.studioKind === "thermos") return "thermos";
   if (c.studioKind === "pen") return c.studioPenShape === "case" ? null : "uvPen";
   return "uvItem";
 }
@@ -338,7 +347,9 @@ export function shopJoinTargets(products: readonly ShopProductConfig[]): ShopJoi
         name: c.name,
         kind,
         category: c.category,
-        areaCm: c.mode === "simple" && c.kind !== "uvItem" ? (c.printAreaCm ?? null) : null,
+        ...(kind === "thermos" && c.mode === "simple"
+          ? { areaCm: c.fallbackPrintAreaCm ?? null, exactArea: true }
+          : { areaCm: c.mode === "simple" && c.kind !== "uvItem" ? (c.printAreaCm ?? null) : null }),
         hasLabel: c.options.every((o) => o.label.ro.trim() !== "" && o.label.ru.trim() !== ""),
       },
     ];
@@ -346,12 +357,21 @@ export function shopJoinTargets(products: readonly ShopProductConfig[]): ShopJoi
 }
 
 export function joinKindsMatch(item: ShopListingKind, target: ShopListingKind): boolean {
-  return item === target || (item === "uvPen" && target === "pen");
+  // A bottle or a box never becomes a colour of the Studio thermos; a thermos may join a plain UV product.
+  return item === target || (item === "uvPen" && target === "pen") || (item === "thermos" && target === "uvItem");
 }
 
 /** Same artwork size: code mugs say 20×9, their cards 21×9.6; 17×7 is another print. */
 export function sameJoinArea(a: AreaCm, b: AreaCm): boolean {
   return Math.abs(a.widthCm - b.widthCm) <= 1.5 && Math.abs(a.heightCm - b.heightCm) <= 1;
+}
+
+/** An item of this print size can be a colour of the product. */
+export function joinAreaFits(area: AreaCm, target: Pick<ShopJoinTarget, "areaCm" | "exactArea">): boolean {
+  const t = target.areaCm;
+  if (!t) return true;
+  if (!target.exactArea) return sameJoinArea(area, t);
+  return Math.abs(area.widthCm - t.widthCm) < 0.001 && Math.abs(area.heightCm - t.heightCm) < 0.001;
 }
 
 // ─── The checklist ──────────────────────────────────────────────────────────
@@ -429,7 +449,7 @@ export function evaluateShopListing(
     if (!target) add("join_not_found");
     else {
       if (kind && !joinKindsMatch(kind, target.kind)) add("join_incompatible");
-      else if (areaCm && target.areaCm && !sameJoinArea(areaCm, target.areaCm)) add("join_other_area");
+      else if (areaCm && !joinAreaFits(areaCm, target)) add("join_other_area");
       if (!target.hasLabel) add("join_target_label");
     }
   } else {
@@ -533,6 +553,7 @@ export function listingProductConfig(
       };
     case "uvPen":
       return { ...base, mode: "simple", kind: "uvItem", studioKind: "pen", showTiers: true };
+    case "thermos":
     case "uvItem":
       return { ...base, mode: "simple", kind: "uvItem", showTiers: true };
     case "sublItem":
@@ -585,6 +606,7 @@ const DEFAULT_SHOP_CATEGORY: Readonly<Record<string, ShopCategorySlug>> = {
   bags: "genti",
   plush_toys: "jucarii",
   bottles: "sticle",
+  thermoses: "termosuri",
   board_games: "jocuri",
   puzzles: "jocuri",
   christmas: "craciun",

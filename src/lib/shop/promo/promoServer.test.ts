@@ -40,7 +40,7 @@ vi.mock("@/lib/orderCreate/orderLines", () => create);
 vi.mock("@/lib/findClientByOrderPhone", () => ({ findClientIdByOrderPhone: vi.fn(async () => null) }));
 vi.mock("../shopFiles", () => ({ copyUploadToShopOrders: vi.fn(async (k: string) => k.replace(/^uploads\//, "shop-orders/")) }));
 vi.mock("../account/customers", () => ({ findOrCreateShopCustomer: vi.fn(async () => ({ id: "cust-1" })) }));
-vi.mock("../account/data", () => ({ ownsReusableShopFile: vi.fn(async () => false) }));
+vi.mock("../account/data", () => ({ loadReusableShopFiles: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/storefront/lineLabelsServer", () => ({ loadShopLineLabels: vi.fn(async () => null) }));
 vi.mock("../businessCardShop", () => ({ resolveShopBusinessCardLine: vi.fn() }));
 

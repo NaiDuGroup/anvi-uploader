@@ -29,7 +29,7 @@ type Search = {
   edit?: string | string[];
   from?: string | string[];
   new?: string | string[];
-  /** With `from`: open the adapted copy in the editor (`edit`) instead of «Verifică designul». */
+  /** With `from`: open the adapted copy in the editor (`edit`) instead of «Verifică designul». With `edit`: `verify` goes straight to the approval. */
   step?: string | string[];
 };
 type Props = { params: Promise<{ kind: string }>; searchParams: Promise<Search> };
@@ -49,7 +49,8 @@ function crossSellProducts(products: readonly ShopProduct[], kind: StudioKind): 
   const out: StudioCrossSellProduct[] = [];
   for (const k of STUDIO_KINDS) {
     // Business cards / flyers are not offered as «your design on other products» (their own packs and pages).
-    if (k === kind || k === "card" || k === "flyer" || k === "apparel") continue;
+    // The thermos neither: a wide mug or a tall cover shrinks to a few millimetres on its 2.5 cm band.
+    if (k === kind || k === "card" || k === "flyer" || k === "apparel" || k === "thermos") continue;
     // The old-editor product first (its catalog item has the print area and the 3D look).
     const p = products.find((x) => x.editorHref && productStudioKind(x) === k && x.available) ?? products.find((x) => productStudioKind(x) === k && x.available);
     if (!p) continue;
@@ -74,7 +75,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * editor, hidden until the owner approves it — 404 unless
  * `SHOP_STUDIO_EDITOR=1` or a tester pass / staff session. Product pages keep
  * linking the old editor (`/editor/<kind>`). Products without the old editor
- * (UV mugs / pens, `studioKind`) open here too.
+ * (UV mugs / pens / thermoses, `studioKind`) open here too.
  */
 export default async function StudioPage({ params, searchParams }: Props) {
   const { kind } = await params;
@@ -180,6 +181,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
         fromId={one(sp.from, 60)}
         forceNew={one(sp.new, 5) != null}
         fromEdit={one(sp.step, 10) === "edit"}
+        toVerify={one(sp.step, 10) === "verify"}
         crossSell={crossSellProducts(catalog.products, kind)}
       />
     </main>

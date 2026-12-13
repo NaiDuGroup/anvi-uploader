@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { businessCardFileFrame } from "@/lib/files/businessCardFileFrame";
 import { readFileMeta } from "@/lib/files/fileMeta";
+import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
 
 const PARALLEL = 4;
@@ -20,7 +21,8 @@ const SELECT = {
   metaStatus: true,
   metaReadAt: true,
   paperType: true,
-  orderLine: { select: { businessCardLineData: true } },
+  // (The line is read with the files, in the same query; `uvLineData` tells a thermos.)
+  orderLine: { select: { businessCardLineData: true, uvLineData: true } },
 } as const;
 
 /**
@@ -30,6 +32,8 @@ const SELECT = {
  */
 export async function loadFileMeta(
   where: Prisma.FileWhereInput,
+  /** Staff only: marks the files printed on a thermos. */
+  opts: { thermos?: boolean } = {},
 ): Promise<Record<string, FileMetaJson>> {
   const files = await prisma.file.findMany({ where, select: SELECT });
   const todo = files.filter((f) => !f.metaReadAt);
@@ -61,8 +65,11 @@ export async function loadFileMeta(
 
   const meta: Record<string, FileMetaJson> = {};
   for (const f of files) {
-    if (!f.metaReadAt) continue;
+    const thermos: boolean = opts.thermos === true && isThermosUvLine(f.orderLine.uvLineData);
+    // Not read (storage did not answer): a thermos print still says which end is the lid.
+    if (!f.metaReadAt && !thermos) continue;
     meta[f.id] = {
+      ...(thermos ? { thermos: true } : {}),
       sizeBytes: f.sizeBytes,
       pixelWidth: f.pixelWidth,
       pixelHeight: f.pixelHeight,

@@ -19,6 +19,6 @@ export async function POST(request: NextRequest) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
-  const meta = await loadFileMeta({ id: { in: [...new Set(parsed.data.ids)] } });
+  const meta = await loadFileMeta({ id: { in: [...new Set(parsed.data.ids)] } }, { thermos: true });
   return NextResponse.json({ meta });
 }

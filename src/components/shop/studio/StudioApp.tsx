@@ -22,22 +22,24 @@ import {
   type StudioTextLayer,
   type StudioSurface,
 } from "@/lib/studio/document";
-import type { CanvasReserve } from "@/lib/studio/canvasFit";
+import { thermosViewArea, type CanvasReserve } from "@/lib/studio/canvasFit";
 import { fitAllTextBoxes, loadTextFonts, onStudioFontsLoaded, textFontsReady } from "@/lib/studio/fonts";
-import { commit as commitHistory, initHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
+import { inkForProduct } from "@/lib/studio/productInk";
+import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
 import { studioEditorT, type StudioEditorKey } from "@/lib/studio/i18n.editor";
 import type { StudioT } from "@/lib/studio/i18n";
-import { newImageLayer, placeFree } from "@/lib/studio/layerFactory";
+import { newImageLayer, placeFree, placePhotoOnStrip } from "@/lib/studio/layerFactory";
 import { studioInkFor } from "@/lib/studio/quality";
 import type { StudioFields } from "@/lib/studio/smartFields";
 import type { StudioRenderAssets } from "@/lib/studio/render";
+import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { studioUvItem } from "@/lib/studio/productLine";
 import type { PrintSizeCm } from "@/lib/printDimensions";
-import { docSurfaceBases, initialSurfaceBases, isSheetKind, printOfItem, studioSurfaces, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { docSurfaceBases, initialSurfaceBases, isSheetKind, printOfItem, specsForDoc, studioSurfaces, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioViewsT } from "@/lib/studio/i18n.views";
-import { isMagicMug } from "@/lib/studio/mugViews";
+import { hasMugViews, isMagicMug } from "@/lib/studio/mugViews";
 import type { StudioCanvasBackdrop, StudioCanvasLabels } from "./StudioCanvas";
 import {
   BackgroundToolPanel,
@@ -51,6 +53,7 @@ import {
   useLayerActions,
   type StudioPanelCtx,
 } from "./StudioPanels";
+import { useStudioHost } from "./StudioHost";
 import { Icon, STUDIO_ICONS, StudioLangSwitch } from "./StudioUi";
 
 type StudioCanvasComponent = typeof import("./StudioCanvas").StudioCanvas;
@@ -234,6 +237,7 @@ export function StudioApp({
   colorOverride?: string | null;
 }) {
   const { lang, href } = useShopLang();
+  const host = useStudioHost();
   const t = useMemo(() => studioEditorT(lang), [lang]);
   const viewsT = studioViewsT(lang);
   const isPhone = useMedia("(max-width: 767px)");
@@ -296,7 +300,8 @@ export function StudioApp({
   useEffect(() => {
     let cancelled = false;
     // Business cards / flyers are not catalog items: their print size is fixed (or the page's format). Apparel: the page's zones.
-    if (isSheetKind(kind) || kind === "apparel") {
+    // Thermoses: size and colour come with the product (`studioUvItem`).
+    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos") {
       setItems([]);
       return;
     }
@@ -321,22 +326,25 @@ export function StudioApp({
       ? `${item.printWidthCm}x${item.printHeightCm}@${item.printDpi}`
       : "default";
   // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the print area numbers
-  const specs: StudioSurfaceSpec[] = useMemo(() => specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item)), [kind, printKey]);
-  /** The first surface (print size checks); the edited one is `spec` further down. */
-  const firstSpec: StudioSurfaceSpec = specs[0]!;
+  const productSpecs: StudioSurfaceSpec[] = useMemo(() => specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item)), [kind, printKey]);
   // A magic mug prints on white ceramic (the black coating clears when hot): design on white.
   const productColor = colorOverride ? colorOverride : kind === "mug" && isMagicMug(product.slug, typeof item?.sku === "string" ? item.sku : null) ? "#ffffff" : itemColor(kind, item, variant);
 
   // ─── Document + history ────────────────────────────────────────────────
   const [hist, setHist] = useState<History<StudioDoc> | null>(null);
   const doc: StudioDoc | null = hist?.present ?? null;
+  // Thermos: the same print area lies along it or stands upright, as the design does (undo may turn it back).
+  const layout: ThermosLayout | null = doc ? docThermosLayout(doc) : null;
+  const specs: StudioSurfaceSpec[] = useMemo(() => (layout ? thermosSpecs(productSpecs, layout) : productSpecs), [layout, productSpecs]);
+  /** The first surface (print size checks); the edited one is `spec` further down. */
+  const firstSpec: StudioSurfaceSpec = specs[0]!;
   const docRef = useRef<StudioDoc | null>(null);
   useEffect(() => {
     docRef.current = doc;
   }, [doc]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const assets = useRef<StudioAssetStore>(null as unknown as StudioAssetStore);
-  if (!assets.current) assets.current = new StudioAssetStore();
+  if (!assets.current) assets.current = new StudioAssetStore(host != null);
   const [assetsTick, setAssetsTick] = useState(0);
   useEffect(() => assets.current.subscribe(() => setAssetsTick((n) => n + 1)), []);
   const [fontsTick, setFontsTick] = useState(0);
@@ -351,17 +359,25 @@ export function StudioApp({
     if (items == null || initStarted.current) return;
     initStarted.current = true;
     const make = async () => {
-      const fromExt = extRef.current.initialDoc ? await extRef.current.initialDoc({ kind, specs, editId, assets: assets.current, setVariant: restoreVariant }) : null;
-      const d: StudioDoc = fromExt ? fitDocToSurfaces(fromExt, docSurfaceBases(fromExt, specs)) : emptyStudioDoc(kind, initialSurfaceBases(specs));
+      let gone = false;
+      const setVariant = (id: string) => {
+        gone = !product.variants.some((v) => v.id === id);
+        restoreVariant(id);
+      };
+      const saved = extRef.current.initialDoc ? await extRef.current.initialDoc({ kind, specs: productSpecs, editId, assets: assets.current, setVariant }) : null;
+      // Saved in a colour no longer sold: it opens on the one in view, so its automatic inks must read on that.
+      const fromExt = saved && gone && kind === "thermos" ? inkForProduct(saved, startVariant?.hex) : saved;
+      const d: StudioDoc = fromExt ? fitDocToSurfaces(fromExt, docSurfaceBases(fromExt, productSpecs)) : emptyStudioDoc(kind, initialSurfaceBases(productSpecs));
       setHist(initHistory(d));
     };
     void make();
-  }, [items, kind, specs, editId, restoreVariant]);
+  }, [items, kind, productSpecs, editId, restoreVariant, product.variants, startVariant?.hex]);
 
   // Another variant with another print size: layers follow the area.
   useEffect(() => {
     setHist((h) => {
       if (!h) return h;
+      const specs: StudioSurfaceSpec[] = specsForDoc(productSpecs, h.present);
       // Every surface (apparel: another print format on the back resizes only the back).
       const same: boolean = h.present.surfaces.every((s) => {
         const sp = specs.find((x) => x.id === s.id);
@@ -370,7 +386,19 @@ export function StudioApp({
       if (same) return h;
       return replacePresent(h, fitDocToSurfaces(h.present, docSurfaceBases(h.present, specs)));
     });
-  }, [firstSpec, specs]);
+  }, [productSpecs]);
+
+  // The customer picks another colour. Thermos: printed straight on the coloured body, so the automatic inks follow
+  // it — in every undo step too, or undo would bring back white letters on a white body. Only here: a design that is
+  // loaded (draft, cart line) opens exactly as it was saved.
+  const changeVariant = useCallback(
+    (id: string) => {
+      setVariantKey(id);
+      const hex: string | undefined = product.variants.find((v) => v.id === id)?.hex;
+      if (kind === "thermos" && hex) setHist((h) => (h ? mapHistory(h, (d) => inkForProduct(d, hex)) : h));
+    },
+    [kind, product.variants],
+  );
 
   // ─── Edited surface (business cards: front / back) ─────────────────────
   const [surfaceKey, setSurfaceKey] = useState<string | null>(null);
@@ -503,6 +531,8 @@ export function StudioApp({
 
   // ─── Photos ────────────────────────────────────────────────────────────
   const fileInput = useRef<HTMLInputElement>(null);
+  /** Bumps when something is added: the upright thermos view opens wide enough to show it. */
+  const [viewNonce, setViewNonce] = useState(0);
   const photoTarget = useRef<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const requestPhoto = useCallback((targetId: string | null) => {
@@ -533,15 +563,30 @@ export function StudioApp({
           setSelectedId(target.id);
         } else {
           const surface = cur.surfaces.find((x) => x.id === surfaceRef.current) ?? cur.surfaces[0]!;
-          const layer = newImageLayer(surface, src);
+          const fresh = newImageLayer(surface, src);
+          // The thermos strip is narrow: in the middle a photo would cover the name or the code.
+          const layer =
+            cur.kind === "thermos"
+              ? placePhotoOnStrip(fresh, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface)
+              : fresh;
           setDoc(addLayerTo(cur, surface.id, layer));
           setSelectedId(layer.id);
+          setViewNonce((n) => n + 1);
         }
       } catch {
         setPhotoError(t("uploadFailed"));
       }
     },
     [setDoc, t],
+  );
+
+  // Upright thermos designs are 17 cm tall and 2.5 wide: the view opens on the design, not on the whole strip. With the
+  // properties sheet over half a phone, on the part being changed. Not followed while editing: the view stays put.
+  const viewFocus: string | null = isPhone && sheet === "props" ? selectedId : null;
+  const viewArea = useMemo(
+    () => (layout && doc ? thermosViewArea(doc.surfaces[0]!, viewFocus) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new template / way round / focus / added layer, not every edit
+    [layout, doc?.id, doc?.templateId, viewFocus, viewNonce],
   );
 
   if (!doc) {
@@ -566,7 +611,7 @@ export function StudioApp({
     t,
     product,
     variant,
-    setVariant: setVariantKey,
+    setVariant: changeVariant,
     item,
     specs,
     spec,
@@ -604,11 +649,18 @@ export function StudioApp({
     selected,
     commit: setDoc,
     addLayer: (raw, opts) => {
-      let l = placeFree(raw, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface);
+      // Upright on the thermos a line has 2 cm: a new text is fitted to it first.
+      const sized = layout === "across" && raw.kind === "text" && extensions.fitText ? extensions.fitText(raw, api) : raw;
+      let l = placeFree(sized, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface);
       // A new text takes the ink that reads on what is under it (white on a dark template).
-      if (opts?.autoInk && l.kind === "text") l = { ...l, color: studioInkFor(surface, layerBounds(l), productColor) };
+      if (opts?.autoInk && l.kind === "text") {
+        const ink: string = studioInkFor(surface, layerBounds(l), productColor);
+        // Thermos: the ink follows the body colour from here on, until the customer picks one.
+        l = { ...l, color: ink, ...(kind === "thermos" ? { autoInk: { base: l.color, shown: ink } } : {}) };
+      }
       setDoc(addLayerTo(doc, surface.id, l));
       setSelectedId(l.id);
+      setViewNonce((n) => n + 1);
       if (isPhone) setSheet(null);
     },
     select: setSelectedId,
@@ -625,19 +677,17 @@ export function StudioApp({
     renderAssets,
   };
 
+  // Apparel: the zone edge is the transfer's edge (no safe band). Thermos: the ink ends there, nothing is cut. Both name the zone and its size.
+  const sizeText: string = `${String(surface.widthMm / 10).replace(".", lang === "en" ? "." : ",")}×${String(surface.heightMm / 10).replace(".", lang === "en" ? "." : ",")}`;
   const labels: StudioCanvasLabels = {
-    bleed: t("bleed", { mm: String(surface.bleedMm).replace(".", lang === "en" ? "." : ",") }),
-    cutLine: t("cutLine"),
-    // Apparel: the zone edge is the transfer's edge (no safe band): name the zone and its size instead.
-    safeZone:
-      kind === "apparel"
-        ? t("printZone", { size: `${String(surface.widthMm / 10).replace(".", lang === "en" ? "." : ",")}×${String(surface.heightMm / 10).replace(".", lang === "en" ? "." : ",")}` })
-        : t("safeZone"),
+    bleed: kind === "thermos" ? t("printZone", { size: sizeText }) : t("bleed", { mm: String(surface.bleedMm).replace(".", lang === "en" ? "." : ",") }),
+    ...(kind === "thermos" ? { lid: t("lidEnd") } : { cutLine: t("cutLine") }),
+    safeZone: kind === "apparel" ? t("printZone", { size: sizeText }) : t("safeZone"),
     handle: t("handle"),
     seam: t("seam"),
     center: t("center"),
     photoPlaceholder: t("photoPlaceholder"),
-    ...(kind === "mug" ? { zones: [viewsT("zoneLeft"), viewsT("zoneCentre"), viewsT("zoneRight")] as const } : {}),
+    ...(hasMugViews(kind) ? { zones: [viewsT("zoneLeft"), viewsT("zoneCentre"), viewsT("zoneRight")] as const } : {}),
   };
 
   const toolPanel = (tl: StudioToolId): ReactNode => {
@@ -670,6 +720,7 @@ export function StudioApp({
   const StudioCanvas = canvasImpl.current ?? StudioCanvasLazy;
   const canvas = (
     <StudioCanvas
+      viewArea={viewArea}
       doc={doc}
       spec={spec}
       assets={renderAssets}
@@ -729,7 +780,16 @@ export function StudioApp({
 
   const topBar = (
     <header className="flex h-14 flex-none items-center gap-2 border-b border-(--line) px-2 md:h-16 md:gap-3 md:px-4">
-      <Link href={backHref} className="flex min-h-11 items-center gap-2 no-underline" aria-label={t("back")}>
+      <Link
+        href={host ? "/" : backHref}
+        onClick={(e) => {
+          if (!host) return;
+          e.preventDefault();
+          host.onExit();
+        }}
+        className="flex min-h-11 items-center gap-2 no-underline"
+        aria-label={t("back")}
+      >
         <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-(--ink) text-[13px] font-extrabold text-[#e5c45a]">A</span>
         <span className="hidden text-base font-extrabold whitespace-nowrap sm:inline lg:hidden xl:inline">{t("brand")}</span>
       </Link>
@@ -742,7 +802,8 @@ export function StudioApp({
       </button>
       <span className="hidden text-[13px] whitespace-nowrap text-(--muted2) xl:inline">{extensions.status ? extensions.status(api) : t("autosaved")}</span>
       <span className="flex-1" />
-      <StudioLangSwitch />
+      {/* Walk-in page, phone editor: the bar has room for the long «Продолжить» only without it (it is on every other step). */}
+      {!host ? <StudioLangSwitch /> : isPhone && !screen ? null : host.langSwitch}
       <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline">{product.name}</span>
       {hasColorChoice(colorChoices) ? (
         <div className="hidden items-center gap-1 md:flex lg:gap-1.5" role="group" aria-label={t("productColor")}>
@@ -754,7 +815,7 @@ export function StudioApp({
               title={c.label}
               aria-pressed={c.key === variant?.id}
               disabled={c.disabled}
-              onClick={() => setVariantKey(c.key)}
+              onClick={() => changeVariant(c.key)}
               className={
                 choiceKind === "color"
                   ? `h-6 w-6 rounded-full border-[1.5px] disabled:opacity-30 lg:h-7 lg:w-7 ${c.key === variant?.id ? "border-(--ink) ring-2 ring-(--ink) ring-offset-1" : "border-(--line2)"}`

@@ -41,6 +41,8 @@ export function ProductCard({
   base?: "" | "/shop";
 }) {
   const href = (p: string) => shopHref(base, p);
+  // The thermos fills its photo to the top edge: it starts under the badge, which else hides its lid on a phone.
+  const underBadge: boolean = product.badge != null && product.studioKind === "thermos";
   return (
     <Link href={href(`/shop/p/${product.slug}`)} className="group flex flex-col gap-2.5 no-underline">
       <div className="relative">
@@ -48,7 +50,8 @@ export function ProductCard({
           src={product.image}
           alt={product.name}
           eager={eager}
-          className="block aspect-square w-full rounded-[14px] transition-transform group-hover:scale-[1.01]"
+          fit={underBadge ? "contain" : "cover"}
+          className={`block aspect-square w-full rounded-[14px] transition-transform group-hover:scale-[1.01] ${underBadge ? "bg-white! pt-10" : ""}`}
         />
         {product.badge ? (
           <span className="absolute top-3 left-3 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-(--ink)">

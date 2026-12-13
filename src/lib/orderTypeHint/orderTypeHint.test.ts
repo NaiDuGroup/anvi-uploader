@@ -153,3 +153,53 @@ describe("parsers", () => {
     expect(parseQuantity("a4 цвет")).toBeNull();
   });
 });
+
+describe("thermos hint", () => {
+  const hint = (notes: string, ...fileNames: string[]) =>
+    suggestLineTypes({ notes, fileNames, thermosTile: true })[0]?.target ?? null;
+
+  // Real file names and comments of prod orders.
+  it.each([
+    ["", "termos alb cu sensor.png"],
+    ["", "Termos_negru.png"],
+    ["", "TERMOS_NEGRUU.png"],
+    ["", "20 termosuri albe (Adult).png"],
+    ["", "термос чёрный.png"],
+    ["", "термосы 10 шт.pdf"],
+    ["", "thermos-white.png"],
+    ["", "termo alb.png"],
+    ["12 termosuri albe", "logo.png"],
+    ["1 set verde cu termos, 1 termos roșu aparte", "termos rosu aparte Cristina.png"],
+    ["", "termos rosu(NU ESTE SET) st.png"],
+  ])("%s | %s → thermos", (notes, file) => {
+    expect(hint(notes, file)).toBe("thermos");
+  });
+
+  it.each([
+    "термопресс.png", "термоплёнка белая.pdf", "термотрансфер.png", "термостакан.png", "термоэтикетки 58x40.pdf",
+    "termotransfer.png", "termopress.png", "hartie termo 57mm.pdf", "termo press.png", "etichete termo.pdf", "termometru.png",
+  ])("%s is not a thermos", (file) => {
+    expect(hint("", file)).not.toBe("thermos");
+  });
+
+  it("the client's own thermos is UV on the client's item", () => {
+    expect(hint("Aducem noi termosul", "термос чёрный.png")).toBe("uv_print");
+    expect(hint("мои термосы 9 штук", "termos 7x7 -9sht.png")).toBe("uv_print");
+    expect(hint("", "termos alb aducem.png")).toBe("uv_print");
+    expect(hint("", "termos alb adus1.png")).toBe("uv_print");
+  });
+
+  it("a thermos of a gift set is a set; another product named with it wins", () => {
+    expect(hint("", "termos verde set.png")).toBe("set");
+    expect(hint("set pix+agenda+termos auriu", "termos_auriu.png")).toBe("set");
+    expect(hint("termosuri albastre uv, foaia uv-dtf", "termosuri_albastre.rar")).toBe("uv_dtf");
+    expect(hint("", "pix verde set cu termos.png")).toBe("pen");
+    expect(hint("", "UV_DTF_nakleika_pe_termos.png")).toBe("uv_dtf");
+    expect(hint("", "cana_termos_cafea.jpg")).toBe("mug");
+  });
+
+  it("without the tile nothing changes", () => {
+    expect(best("", "termos alb cu sensor.png")).toBeNull();
+    expect(best("мои термосы 9 штук")).toBeNull();
+  });
+});

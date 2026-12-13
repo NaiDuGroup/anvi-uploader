@@ -1,6 +1,13 @@
 import type { UvLineInput } from "@/lib/uv/uvLineInput";
 import type { UvLineData } from "@/lib/uv/types";
 
+/** The edit of a saved line with the main print size it already has (`savedMainZone`), while it is the same item. */
+export function withSavedMainZone(input: UvLineInput | undefined, saved: UvLineData | null): UvLineInput | undefined {
+  const z = saved?.source === "stock" ? saved.zones[0] : undefined;
+  if (!input || !z || input.source !== "stock" || input.variantId !== saved?.item?.variantId) return input;
+  return { ...input, savedMainZone: { widthCm: z.widthCm, heightCm: z.heightCm } };
+}
+
 /** Rebuild the operator's input from a stored snapshot (re-pricing on edit, editor prefill). */
 export function uvInputFromLineData(data: UvLineData | null): UvLineInput | undefined {
   if (!data) return undefined;

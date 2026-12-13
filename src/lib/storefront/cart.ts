@@ -1,7 +1,7 @@
 import { isShopBcFit, isShopBcPack, isShopBcSides } from "./businessCards";
 import { isShopPrintQuote } from "./printPrices";
 import { isShopLfQuote } from "./largeFormat";
-import { checkoutDesign, parseLineDesign, type ShopLineDesign } from "./design";
+import { checkoutDesign, parseLineDesign, parseStudioFile, type ShopLineDesign, type ShopStudioFile } from "./design";
 import type { LineText } from "./lineLabels";
 import { isShopSublimationLine, isShopUvLine } from "./stock";
 import { isPsQuoteLine } from "./printShop/pricing";
@@ -54,6 +54,12 @@ export interface CartLine {
    * thumbnail. The line's file is the editor's print PNG.
    */
   design?: ShopLineDesign;
+  /**
+   * «Repetă comanda» of a Studio line: its print file came along, its design
+   * did not. Kept while that file stays: no other colour / size may be ordered
+   * with it (the checkout checks the stored file itself).
+   */
+  studioFile?: ShopStudioFile;
 }
 
 export type CartAction =
@@ -234,6 +240,7 @@ export function parseCart(raw: string | null | undefined): CartLine[] {
     // A design thumbnail stored once as the line's `image` (`storedCartLine`) comes back as the design's preview too.
     const rawDesign: unknown = withStoredPreviews(l.design, l.image);
     const design: ShopLineDesign | null = rawDesign == null ? null : parseLineDesign(rawDesign, l.quote);
+    const studioFile: ShopStudioFile | null = parseStudioFile(l.studioFile);
     out.push({
       id: l.id,
       slug: l.slug,
@@ -249,6 +256,7 @@ export function parseCart(raw: string | null | undefined): CartLine[] {
         ? { missingFiles: l.missingFiles.filter((n): n is string => typeof n === "string").slice(0, 20) }
         : {}),
       ...(design ? { design } : {}),
+      ...(studioFile ? { studioFile } : {}),
     });
     if (out.length >= CART_STORED_MAX_LINES) break;
   }

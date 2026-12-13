@@ -12,6 +12,7 @@ export type ShopListingDictionary = {
   open: string;
   codeItem: (product: string) => string;
   codeItemColor: string;
+  codeItemColors: (names: string) => string;
   codeTexts: string;
   missingTitle: string;
   ready: string;

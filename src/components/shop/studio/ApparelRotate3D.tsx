@@ -16,6 +16,7 @@ import { studioApparelT } from "@/lib/studio/i18n.apparel";
 import { buildInflatedGarment } from "@/lib/studio/inflatedGarment";
 import type { Raster } from "@/lib/studio/photoMockup";
 import { maskRaster } from "./apparelPhoto";
+import { use3dContext } from "./use3dContext";
 import type { ApparelPhotoViews } from "./useApparelPhotos";
 
 const MASK_N = 200;
@@ -216,6 +217,7 @@ export function ApparelRotate3D({ front, back, views, lang }: { front: HTMLCanva
   const [built, setBuilt] = useState<Built | null>(null);
   const [target, setTarget] = useState<{ a: number; n: number } | null>(null);
   const controls = useRef<OrbitControlsImpl | null>(null);
+  const { watch, round } = use3dContext();
   const [side, setSide] = useState<TurnSide>("front");
   const range = sideRange(side);
   useEffect(() => {
@@ -226,9 +228,10 @@ export function ApparelRotate3D({ front, back, views, lang }: { front: HTMLCanva
   const turn = (a: number) => setTarget((p) => ({ a, n: (p?.n ?? 0) + 1 }));
   return (
     <div className="flex h-full flex-col" data-apparel-3d>
-      <div className="relative min-h-0 flex-1" style={{ background: "radial-gradient(circle at 50% 35%, #ffffff 0%, #eef0f3 60%, #dfe3e8 100%)" }}>
+      <div ref={watch} className="relative min-h-0 flex-1" style={{ background: "radial-gradient(circle at 50% 35%, #ffffff 0%, #eef0f3 60%, #dfe3e8 100%)" }}>
         {built ? (
           <Canvas
+            key={round}
             flat
             frameloop="demand"
             dpr={[1, 2]}

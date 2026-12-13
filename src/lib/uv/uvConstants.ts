@@ -19,6 +19,17 @@ export const UV_DTF_WHITE_LAYERS = 2;
 /** `StockItem.attributes` keys of a UV item's print included in its price («Параметры печати»). */
 export const UV_PRINT_WIDTH_KEY = "printWidthCm";
 export const UV_PRINT_HEIGHT_KEY = "printHeightCm";
+/**
+ * `true`: that size is only the usual one — the order starts with it and may
+ * change it per line (thermoses: 17×2.5, sometimes 10×3.5). The main print
+ * stays included in the item price whatever its size.
+ */
+export const UV_PRINT_SIZE_EDITABLE_KEY = "printSizeEditable";
+/**
+ * Longest side (cm) of that print, included in the item price: what fits along
+ * the body. Longer is a typing slip (200 instead of 20.0).
+ */
+export const UV_EDITABLE_PRINT_MAX_CM = 21;
 
 /** Stock variants of the UV-DTF films, taken per linear metre (not loaded in a printer slot). */
 export const UV_DTF_FILM_A_SKU = "UV-DTF-FILM-A";

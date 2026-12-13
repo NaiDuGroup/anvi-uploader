@@ -95,8 +95,13 @@ function itemEntry(item: UvStockItemJson, method: StockMethod): StockMenuEntry {
     priceTiers: item.priceTiers,
     dealerPriceMdl: item.dealerPriceMdl,
     ...("component" in item && item.component ? { component: item.component } : {}),
-    // Sublimation print sizes matter only on pillows (the workshop's A3 sheets).
-    printArea: method === "uv_print" || item.categoryCode === PILLOWS_CATEGORY_CODE ? item.printArea : null,
+    printArea:
+      method === "uv_print"
+        ? (item.printArea ?? (item.printSizeEditable ? (item.fallbackPrintArea ?? null) : null))
+        : // Sublimation print sizes matter only on pillows (the workshop's A3 sheets).
+          item.categoryCode === PILLOWS_CATEGORY_CODE
+          ? item.printArea
+          : null,
     methods: [method],
   };
 }

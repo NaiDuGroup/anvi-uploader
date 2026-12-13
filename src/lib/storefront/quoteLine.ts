@@ -19,7 +19,7 @@ export function simpleQuoteLine(
   if (kind === "sublItem") return { kind: "sublimation", variantId: variant.id, quantity };
   if (kind !== "uvItem") return { kind, productId: variant.id, quantity };
   const n: ShopUvNorms = variant.uvNorms ?? DEFAULT_UV_NORMS;
-  // No print parameters on the item card: the product's fallback zone (the card's own size wins otherwise).
+  // Sent when the engine does not take the size from the item card (no size there, or the order may change it).
   const size = variant.uvZone ? { widthCm: variant.uvZone.widthCm, heightCm: variant.uvZone.heightCm } : {};
   return {
     kind: "uv",

@@ -74,12 +74,14 @@ import {
   type StartPaymentResult,
 } from "./payment";
 import { findOrCreateShopCustomer } from "./account/customers";
-import { ownsReusableShopFile } from "./account/data";
+import { loadReusableShopFiles } from "./account/data";
 import { copyUploadToShopOrders, readShopFileIfSmall } from "./shopFiles";
-import { applyShopDesign, shopDesignApprovalProblem } from "./designLine";
+import { applyShopDesign, shopDesignApprovalProblem, studioFileProblem } from "./designLine";
 import { shopStockCheckEnabled } from "./stockSwitch";
 import { dtfGarmentStockItemId, shopDtfItemLimitError, type ShopDtfItemRow } from "./dtfItemLimits";
-import { shopUvItemZoneError } from "./uvItemZones";
+import { shopUvItemZoneError, withCardPrintNorms, type ShopUvItemRow } from "./uvItemZones";
+import type { ShopEditorKind, ShopStudioFile } from "@/lib/storefront/design";
+import type { ShopProductConfig } from "@/lib/storefront/catalogConfig";
 import { loadShopProductConfigs } from "@/lib/storefront/shopConfigServer";
 import {
   dtfStockItemIds,
@@ -130,9 +132,11 @@ export interface ShopLineData {
   /** The validated quote input the line was priced from. */
   quote: PublicQuoteLineInput;
   /** Made in the storefront's editor (the layout is on the order line). */
-  editor?: "mug" | "notebook" | "pen" | "card" | "flyer" | "apparel";
+  editor?: ShopEditorKind;
   /** Made in ANVI Studio: the customer's approval and the approved preview (small JPEG data URL). */
-  studio?: { approvedAt: string; checks: string[]; docId: string; preview?: string; templateId?: string };
+  studio?: { approvedAt: string; checks: string[]; docId: string; preview?: string; templateId?: string; variantId?: string };
+  /** «Repetă comanda»: the variant the reused Studio file was made for (no design on the line). */
+  studioFile?: ShopStudioFile;
   /** Photo / document printing: each file with its price, in the quote items' order. */
   printItems?: ShopPrintItemRecord[];
 }
@@ -633,6 +637,11 @@ export async function priceShopCheckout(
   if (!parsed.success) return { ok: false, response: invalid(checkoutFieldErrors(parsed.error)) };
   const req = parsed.data;
 
+  // UV items print the way their card says now, whatever an older cart (or a crafted one) holds.
+  const uvItems = await loadShopUvItems(req.lines.map((l) => l.quote));
+  const products: readonly ShopProductConfig[] = uvItems.size > 0 ? await loadShopProductConfigs() : [];
+  for (const l of req.lines) l.quote = withCardPrintNorms(l.quote, uvItems, products);
+
   const quote = await quotePublicLines(
     req.lines.map((l) => l.quote),
     req.locale,
@@ -659,7 +668,7 @@ export async function priceShopCheckout(
       return { ok: false, response: { status: 422, body: { error: "line_unavailable", index: i, reason: "not_orderable" } } };
     }
     // ANVI Studio lines: the customer must have approved the design («Verifică designul»).
-    const approval = shopDesignApprovalProblem(req.lines[i]!.design);
+    const approval = shopDesignApprovalProblem(req.lines[i]!.design, p.line as ShopQuoteLine);
     if (approval) {
       return { ok: false, response: { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: approval } } };
     }
@@ -695,7 +704,7 @@ export async function priceShopCheckout(
   }
 
   const limitError =
-    (await checkShopDtfItemLimits(lines.map((l) => l.input))) ?? (await checkShopUvItemZones(lines.map((l) => l.input)));
+    (await checkShopDtfItemLimits(lines.map((l) => l.input))) ?? checkShopUvItemZones(lines.map((l) => l.input), uvItems, products);
   if (limitError) {
     return {
       ok: false,
@@ -821,23 +830,31 @@ async function checkShopDtfItemLimits(
   return null;
 }
 
-/** UV items without a print area on their card: the first line not sent with its product's fallback zone, or null. */
-async function checkShopUvItemZones(
+/** Item cards of the cart's UV stock lines, by variant id. */
+async function loadShopUvItems(quotes: readonly unknown[]): Promise<Map<string, ShopUvItemRow>> {
+  const ids: string[] = quotes.flatMap((raw) => {
+    const p = parsePublicQuoteLine(raw);
+    return p.ok && p.line.kind === "uv" && p.line.source === "stock" && p.line.variantId ? [p.line.variantId] : [];
+  });
+  if (ids.length === 0) return new Map();
+  const variants = await prisma.stockVariant.findMany({
+    where: { id: { in: [...new Set(ids)] } },
+    select: { id: true, item: { select: { sku: true, attributes: true } } },
+  });
+  return new Map(variants.map((v) => [v.id, v.item]));
+}
+
+/** UV items whose print size comes from the line: the first one not sent at the size the shop sells (`shopUvItemZoneError`), or null. */
+function checkShopUvItemZones(
   inputs: readonly PublicQuoteLineInput[],
-): Promise<{ index: number; code: string } | null> {
-  const uv = inputs.flatMap((l, index) => (l.kind === "uv" && l.source === "stock" && l.variantId ? [{ line: l, index }] : []));
-  if (uv.length === 0) return null;
-  const [products, variants] = await Promise.all([
-    loadShopProductConfigs(),
-    prisma.stockVariant.findMany({
-      where: { id: { in: [...new Set(uv.map((u) => u.line.variantId!))] } },
-      select: { id: true, item: { select: { sku: true, attributes: true } } },
-    }),
-  ]);
-  const itemOf = new Map(variants.map((v) => [v.id, v.item]));
-  for (const u of uv) {
-    const code = shopUvItemZoneError(u.line, itemOf.get(u.line.variantId!) ?? null, products);
-    if (code) return { index: u.index, code };
+  items: ReadonlyMap<string, ShopUvItemRow>,
+  products: readonly ShopProductConfig[],
+): { index: number; code: string } | null {
+  for (let index = 0; index < inputs.length; index++) {
+    const l = inputs[index]!;
+    if (l.kind !== "uv" || l.source !== "stock" || !l.variantId) continue;
+    const code = shopUvItemZoneError(l, items.get(l.variantId) ?? null, products);
+    if (code) return { index, code };
   }
   return null;
 }
@@ -907,6 +924,20 @@ export async function runShopCheckout(
   if (!priced.ok) return priced.response;
   const { req, lines, subtotal, deliveryPrice, total, promo } = priced;
 
+  // «Repetă comanda»: the signed-in owner's stored files are reused as they are. A file the Studio made for
+  // another colour / size is refused (the stored order says so) — before any file is copied.
+  const reusable = await loadReusableShopFiles(
+    opts.customerId,
+    lines.flatMap((l) => (l.source.files ?? []).map((f) => f.fileKey)),
+  );
+  const studioFiles: (ShopStudioFile | undefined)[] = lines.map((l) =>
+    (l.source.files ?? []).map((f) => reusable.get(f.fileKey)?.[0]).find((x) => x != null),
+  );
+  for (let i = 0; i < lines.length; i++) {
+    const problem = studioFileProblem(studioFiles[i], lines[i]!.input as ShopQuoteLine);
+    if (problem) return { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: problem } };
+  }
+
   // Copy every upload out of the 180-day `uploads/` lifecycle.
   const lineInputs: AdminOrderLineInput[] = [];
   const shopLineData: Prisma.InputJsonValue[] = [];
@@ -925,9 +956,8 @@ export async function runShopCheckout(
       const batch = sourceFiles.slice(start, start + FILE_COPY_BATCH);
       const keys = await Promise.all(
         batch.map(async (f) =>
-          // «Repetă comanda»: the signed-in owner's stored file is reused as is.
           f.fileKey.startsWith(SHOP_ORDER_FILE_PREFIX)
-            ? (await ownsReusableShopFile(opts.customerId, f.fileKey))
+            ? reusable.has(f.fileKey)
               ? f.fileKey
               : null
             : await copyUploadToShopOrders(f.fileKey),
@@ -1035,9 +1065,12 @@ export async function runShopCheckout(
               docId: source.design.studio.docId,
               ...(source.design.studio.preview ? { preview: source.design.studio.preview } : {}),
               ...(source.design.studio.templateId ? { templateId: source.design.studio.templateId } : {}),
+              ...(source.design.studio.variantId ? { variantId: source.design.studio.variantId } : {}),
             },
           }
-        : {}),
+        : studioFiles[i]
+          ? { studioFile: studioFiles[i] }
+          : {}),
       ...(input.kind === "print"
         ? { printItems: shopPrintItemRecords(copied, shopPrintPrice(input as ShopPrintQuote)?.itemTotals ?? [], pageSources) }
         : {}),

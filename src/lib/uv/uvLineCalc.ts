@@ -23,6 +23,8 @@ export enum UvLineErrorCode {
   PriceNotSet = "uv_price_not_set",
   ItemNotFound = "uv_item_not_found",
   ItemNoPrice = "uv_item_no_price",
+  /** Main print of an item with a changeable size (thermos) longer than its limit (`UV_EDITABLE_PRINT_MAX_CM`). */
+  PrintTooLargeForItem = "uv_print_too_large_for_item",
   /** UV-DTF: a sticker wider than the film in both orientations. */
   ZoneWiderThanFilm = "uv_dtf_zone_too_large",
 }

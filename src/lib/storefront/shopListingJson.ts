@@ -29,7 +29,8 @@ export interface ShopListingEditorJson {
   url: string | null;
   /** «https://anvi.md», for the address preview. */
   origin: string;
-  codeProduct: { slug: string; name: Localized; category: ShopCategorySlug; options: number } | null;
+  /** `options`: colours of the product; `own`: those that are this item (one item may hold several). */
+  codeProduct: { slug: string; name: Localized; category: ShopCategorySlug; options: number; own: Localized[] } | null;
   /** Stored value; null = none. */
   listing: ShopListing | null;
   /** What the form starts with: the stored value, else one prefilled from the card. */

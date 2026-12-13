@@ -6,13 +6,19 @@ import type { TypeHint, TypeHintTarget } from "@/lib/orderTypeHint/orderTypeHint
 import { PRODUCT_TYPE_ICONS, lineTypeLabel } from "@/lib/productTypeIcons";
 import { Button } from "@/components/ui/button";
 
-/** Mug / notebook / pen are stock items: switching opens the item picker; «set» opens the «Набор» dialog. */
+/** Mug / notebook / pen / thermos are stock items: switching opens the item picker; «set» opens the «Набор» dialog. */
 export function typeHintPicksItem(target: TypeHintTarget): boolean {
-  return target === "mug" || target === "notebook" || target === "pen";
+  return target === "mug" || target === "notebook" || target === "pen" || target === "thermos";
 }
 
 function hintLabel(target: TypeHintTarget, t: TranslationDictionary): string {
-  return target === "set" ? t.admin.newOrderPage.typeHint.set : lineTypeLabel(target, t);
+  if (target === "set") return t.admin.newOrderPage.typeHint.set;
+  return target === "thermos" ? t.admin.newOrderPage.typeHint.thermos : lineTypeLabel(target, t);
+}
+
+/** A thermos is a stock item printed on UV: it has the UV icon. */
+function hintIconKey(target: TypeHintTarget): keyof typeof PRODUCT_TYPE_ICONS {
+  return target === "set" ? "gift_set" : target === "thermos" ? "uv_print" : target;
 }
 
 /**
@@ -34,8 +40,8 @@ export function LineTypeHint({
   if (!first) return null;
   const th = t.admin.newOrderPage.typeHint;
   const second = hints[1] && hints[1].target !== "set" ? hints[1] : null;
-  const Icon = first.target === "set" ? PRODUCT_TYPE_ICONS.gift_set : PRODUCT_TYPE_ICONS[first.target];
-  const SecondIcon = second ? PRODUCT_TYPE_ICONS[second.target as Exclude<TypeHintTarget, "set">] : null;
+  const Icon = PRODUCT_TYPE_ICONS[hintIconKey(first.target)];
+  const SecondIcon = second ? PRODUCT_TYPE_ICONS[hintIconKey(second.target)] : null;
   const isSet = first.target === "set";
   return (
     <div

@@ -16,7 +16,7 @@ import {
   type ShirtSide,
 } from "@/lib/storefront/dtfPrint";
 import { kindNeedsFile, simpleQuoteKind } from "@/lib/storefront/fileRules";
-import { productEditorKind, productStudioKind, shopEditorPath, studioEditorPath } from "@/lib/storefront/design";
+import { productEditorKind, productStudioKind, shopEditorPath, studioEditorPath, type ShopStudioFile } from "@/lib/storefront/design";
 import { designRequestKindOf } from "@/lib/studio/designerHelp";
 import { DesignerHelpButton } from "./studio/DesignerHelp";
 import { formatPrice } from "@/lib/storefront/format";
@@ -328,10 +328,48 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   const noFile: boolean = needsFile && doneFiles.length === 0;
 
   // ─── Add to cart ───────────────────────────────────────────────────────
+  /**
+   * The line's design was made and approved in the Studio on another colour / size than the one picked here,
+   * and its print file is still attached: saving would order the old print on the new body. The Studio
+   * redraws it on the new one and asks for a new approval.
+   */
+  const redoFrom: ShopVariant | null =
+    editLine?.design?.studio && product.mode === "simple" && doneFiles[0] != null && doneFiles[0].fileKey === editLine.files[0]?.fileKey && quoteVariantId(editLine.quote) !== variant?.id
+      ? (product.variants.find((v) => v.id === quoteVariantId(editLine.quote)) ?? null)
+      : null;
+  /**
+   * «Repetă comanda»: the line has the Studio's print file of an earlier order but not its design, so nothing
+   * can redraw it for another colour / size. Saving is blocked while that file stays: a new design in the
+   * Studio for this one, or an own upload.
+   */
+  const keptStudioFile: ShopStudioFile | null =
+    editLine?.studioFile && doneFiles.length === 1 && doneFiles[0]!.fileKey === editLine.files[0]?.fileKey ? editLine.studioFile : null;
+  const fileFor: string | null =
+    keptStudioFile && product.mode === "simple" && variant && keptStudioFile.variantId !== variant.id
+      ? (product.variants.find((v) => v.id === keptStudioFile.variantId)?.label ?? editLine?.optionsText ?? "")
+      : null;
+  const redesign = () => {
+    if (!editLine || !keptStudioFile || !variant) return;
+    const kind = extras.studioOn ? productStudioKind(product) : null;
+    if (!kind) {
+      document.getElementById("shop-artwork")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    if (qty !== lineQuantity(editLine.quote)) dispatchCart({ type: "setQty", id: editLine.id, quantity: qty });
+    router.push(href(studioEditorPath(kind, { slug: product.slug, variant: variant.id, edit: editLine.id, fresh: true })));
+  };
+  const redoDesign = () => {
+    if (!redoFrom || !editLine?.design || !variant) return;
+    // The quantity picked here goes along (the approval step starts from the line's).
+    if (qty !== lineQuantity(editLine.quote)) dispatchCart({ type: "setQty", id: editLine.id, quantity: qty });
+    router.push(href(studioEditorPath(editLine.design.editor, { slug: product.slug, variant: variant.id, edit: editLine.id, step: "verify" })));
+  };
   const canAdd: boolean =
     quoteLine != null && product.available && !optionSoldOut && !uploading && !(quote.status === "done" && !quote.line.ok);
   const addToCart = () => {
     if (!product.available || optionSoldOut) return;
+    if (redoFrom) return redoDesign();
+    if (fileFor != null) return redesign();
     if (!quoteLine) {
       setHint(noSizes ? "sizes" : "zones");
       return;
@@ -359,6 +397,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
       ...(editLine?.design && doneFiles.length === 1 && doneFiles[0]!.fileKey === editLine.files[0]?.fileKey
         ? { design: editLine.design, image: editLine.image }
         : {}),
+      ...(keptStudioFile ? { studioFile: keptStudioFile } : {}),
       // Runs in the click handler, not during render.
       // eslint-disable-next-line react-hooks/purity
       addedAt: editLine?.addedAt ?? Date.now(),
@@ -400,7 +439,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   const tiered: boolean = product.unitFrom != null;
   /** Price of one piece (the first run tier): the main price in the header, «de la …/buc. la tiraj» below it. */
   const onePiecePrice: number | null = tiers?.find((tier) => tier.minQty <= 1)?.price ?? null;
-  const addLabel: string = editLine ? t("updateInCart") : t("addToCart");
+  const addLabel: string = redoFrom ? t("redoDesignCta", { to: variant?.label ?? "" }) : fileFor != null ? t("studioFileCta", { to: variant?.label ?? "" }) : editLine ? t("updateInCart") : t("addToCart");
   /** «Creează în editor»: the storefront's own editor, on the picked colour (its cart, its checkout). */
   // Studio v2: viewers with the Studio flag (staff / tester / SHOP_STUDIO_EDITOR=1) get ANVI Studio — on every
   // mug / pen it can design (`studioKind` too) — everyone else the old editor, only where it exists.
@@ -568,6 +607,10 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   value={files[z] ?? null}
                   onChange={(next) => setFiles((m) => ({ ...m, [z]: next }))}
                   printCm={cm}
+                  // UV prints straight on the product: its colour shows around the design (RADEK / AKEBIA are white outside).
+                  bodyHex={product.simpleKind === "uvItem" && !product.studioColorInside ? (variant?.hex ?? null) : null}
+                  // Also a thermos published from its stock card: a long print runs from the lid.
+                  lidEnd={product.studioKind === "thermos" || (product.category === "termosuri" && cm != null && cm.widthCm >= cm.heightCm * 3)}
                   printLabel={p ? p.label : cm ? shopCmSizeText(cm.widthCm, cm.heightCm, lang) : ""}
                 />
               );
@@ -642,9 +685,20 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
               {hintText}
             </p>
           ) : null}
+          {redoFrom ? (
+            <p role="status" className="m-0 rounded-xl bg-(--warn-soft) px-4 py-2.5 text-sm font-semibold text-(--warn)" data-shop-redo-note>
+              {t("redoDesignNote", { from: redoFrom.label, to: variant?.label ?? "" })}
+            </p>
+          ) : null}
+          {fileFor != null ? (
+            <p role="status" className="m-0 rounded-xl bg-(--warn-soft) px-4 py-2.5 text-sm font-semibold text-(--warn)" data-shop-studio-file-note>
+              {t("studioFileNote", { from: fileFor, to: variant?.label ?? "" })}
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={addToCart}
+            data-shop-redo-design={redoFrom || fileFor != null ? "" : undefined}
             disabled={(!canAdd && quoteLine != null) || !product.available || optionSoldOut}
             className="shop-btn-dark hidden rounded-xl bg-(--ink) py-4 text-[17px] font-extrabold disabled:opacity-50 md:block"
           >
@@ -683,7 +737,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                 : added
                   ? `✓ ${t("addedToCart")}`
                   : editLine
-                    ? t("updateInCart")
+                    ? addLabel
                     : t("addToCartShort")
             }
             price={product.available && !added && priceTotal != null ? formatPrice(priceTotal, lang) : null}

@@ -137,5 +137,12 @@ export const uvLineInputSchema = z
     });
   });
 
-export type UvLineInput = z.infer<typeof uvLineInputSchema>;
+export type UvLineInput = z.infer<typeof uvLineInputSchema> & {
+  /**
+   * Main print size the saved order line already has (set by the server / the
+   * wizard from the stored line; the schema drops it from any request): an old
+   * order over today's limit still saves while its size is not touched.
+   */
+  savedMainZone?: { widthCm: number; heightCm: number };
+};
 export type UvZoneInput = z.infer<typeof uvZoneInputSchema>;

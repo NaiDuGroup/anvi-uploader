@@ -20,7 +20,7 @@ vi.mock("@/lib/findClientByOrderPhone", () => ({ findClientIdByOrderPhone: vi.fn
 const files = vi.hoisted(() => ({ copyUploadToShopOrders: vi.fn() }));
 vi.mock("./shopFiles", () => files);
 vi.mock("./account/customers", () => ({ findOrCreateShopCustomer: vi.fn(async () => null) }));
-vi.mock("./account/data", () => ({ ownsReusableShopFile: vi.fn(async () => false) }));
+vi.mock("./account/data", () => ({ loadReusableShopFiles: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/storefront/lineLabelsServer", () => ({ loadShopLineLabels: vi.fn(async () => null) }));
 
 import { mugLayoutDataSchema, notebookLayoutDataSchema, penLayoutDataSchema } from "@/lib/validations";

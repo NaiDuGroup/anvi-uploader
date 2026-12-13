@@ -4,6 +4,7 @@ import { defineStudioStrings } from "./i18n";
 export const studioPreviewT = defineStudioStrings({
   ro: {
     live3d: "3D live",
+    no3d: "Browserul nu poate arăta modelul 3D: iată designul pe produs, în imagine.",
     enlarge: "Mărește",
     preview: "Previzualizare",
     preview3dTitle: "Previzualizare 3D",
@@ -17,6 +18,7 @@ export const studioPreviewT = defineStudioStrings({
     close: "Închide",
     flatOnly: "Pixul se vede în 2D: gravura UV pe corp.",
     mugAlt: "Cana în 3D cu designul curent",
+    thermosAlt: "Termosul în 3D cu designul curent",
     notebookAlt: "Agenda în 3D cu designul curent",
     flatAlt: "Designul desfășurat",
     crossTitle: "Designul tău pe alte produse",
@@ -31,7 +33,8 @@ export const studioPreviewT = defineStudioStrings({
     crossStart: "Personalizează",
   },
   ru: {
-    live3d: "3D онлайн",
+    live3d: "3D",
+    no3d: "Браузер не может показать 3D-модель: вот ваш дизайн на изделии, на картинке.",
     enlarge: "Увеличить",
     preview: "Предпросмотр",
     preview3dTitle: "3D-предпросмотр",
@@ -45,6 +48,7 @@ export const studioPreviewT = defineStudioStrings({
     close: "Закрыть",
     flatOnly: "Ручка показана в 2D: УФ-печать на корпусе.",
     mugAlt: "Кружка в 3D с текущим дизайном",
+    thermosAlt: "Термос в 3D с текущим дизайном",
     notebookAlt: "Блокнот в 3D с текущим дизайном",
     flatAlt: "Развёртка дизайна",
     crossTitle: "Ваш дизайн на других товарах",
@@ -59,6 +63,7 @@ export const studioPreviewT = defineStudioStrings({
     crossStart: "Персонализировать",
   },
   en: {
+    no3d: "Your browser cannot show the 3D model: here is your design on the product, as a picture.",
     live3d: "Live 3D",
     enlarge: "Enlarge",
     preview: "Preview",
@@ -73,6 +78,7 @@ export const studioPreviewT = defineStudioStrings({
     close: "Close",
     flatOnly: "The pen is shown in 2D: UV print on the barrel.",
     mugAlt: "The mug in 3D with your design",
+    thermosAlt: "The thermos in 3D with your design",
     notebookAlt: "The notebook in 3D with your design",
     flatAlt: "The design laid flat",
     crossTitle: "Your design on other products",

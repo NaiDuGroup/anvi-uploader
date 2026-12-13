@@ -34,6 +34,7 @@ export const uvEn: UvDictionary = {
     uv_item_photo_required: "Add a photo of the item or material — the workshop needs to see what it prints on",
     uv_item_photo_invalid: "The item photo did not upload — add it again",
     uv_item_size_required: "Enter the item size (width × height, cm)",
+    uv_print_too_large_for_item: "The print is larger than fits the item — at most 21 cm on each side",
     uv_print_larger_than_item: "The print size is larger than the item — check the sizes",
   },
   editor: {

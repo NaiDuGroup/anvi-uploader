@@ -73,6 +73,12 @@ import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
 import type { Prisma } from "@prisma/client";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { guardUploaderTurnstile } from "@/lib/turnstile/guard";
+import {
+  createWalkInThermosOrder,
+  isWalkInThermosBody,
+  walkInThermosGuestIssues,
+  walkInThermosOrderSchema,
+} from "@/lib/orderCreate/walkInThermosOrder";
 
 export async function GET(request: NextRequest) {
   const handlerStartedAt = Date.now();
@@ -154,6 +160,54 @@ function withoutConsent<T extends { consentAt: Date | null; consentVersion: stri
   return rest;
 }
 
+type OrderCustomer = Awaited<ReturnType<typeof getMaybeCustomerUser>>;
+
+/** Who the order is for: the cabinet session's client, else the typed phone (matched to a known client). Or the 400 to answer. */
+async function resolveOrderContact(
+  customer: OrderCustomer,
+  typedPhone: string | undefined,
+): Promise<{ phone: string; clientId: string | null | undefined; clientName: string | null | undefined } | NextResponse> {
+  if (customer && customer.studioCustomer) {
+    const contact = orderContactFromStudioCustomer(customer.studioCustomer);
+    if (!contact.phone || contact.phone.length < 8) {
+      return NextResponse.json(
+        { error: "Your portal account has no valid phone. Please contact the studio." },
+        { status: 400 },
+      );
+    }
+    return { phone: contact.phone, clientId: customer.studioCustomerId, clientName: contact.clientName };
+  }
+  if (!typedPhone) {
+    return NextResponse.json(
+      { error: "Phone number is required" },
+      { status: 400 },
+    );
+  }
+  return { phone: typedPhone, clientId: await findClientIdByOrderPhone(typedPhone), clientName: undefined };
+}
+
+/** `/thermos`: the caller is already rate-limited and checked (see `POST`). Zod errors go to its 400. */
+async function walkInThermosOrder(body: unknown, caller: { customer: OrderCustomer; isStaff: boolean }): Promise<NextResponse> {
+  const validated = walkInThermosOrderSchema.parse(body);
+  const { customer } = caller;
+  const isGuest = !caller.isStaff && !customer;
+  const fields = isGuest ? walkInThermosGuestIssues(validated) : [];
+  if (fields.length > 0) {
+    console.warn("POST /api/orders: guest validation failed:", fields);
+    return NextResponse.json({ error: "Validation failed", fields }, { status: 400 });
+  }
+  const contact = await resolveOrderContact(customer, validated.phone);
+  if (contact instanceof NextResponse) return contact;
+  const order = await createWalkInThermosOrder(validated, {
+    ...contact,
+    customerId: customer?.id ?? null,
+    isDealer: customer?.studioCustomer?.isDealer === true,
+    consent: isGuest && validated.consent ? { consentAt: new Date(), consentVersion: validated.consent.version } : null,
+  });
+  if (!order) return NextResponse.json({ error: "Invalid thermos product" }, { status: 400 });
+  return NextResponse.json(order, { status: 201 });
+}
+
 export async function POST(request: NextRequest) {
   let isStaffCaller = false;
   try {
@@ -178,9 +232,10 @@ export async function POST(request: NextRequest) {
       console.warn("POST /api/orders: invalid JSON body:", err);
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
+    const customer = await getMaybeCustomerUser();
+    if (isWalkInThermosBody(body)) return await walkInThermosOrder(body, { customer, isStaff: staffUser !== null });
     const validated = createOrderSchema.parse(body);
 
-    const customer = await getMaybeCustomerUser();
     // Walk-in guest: no staff and no cabinet session.
     const isGuest = !staffUser && !customer;
     if (isGuest) {
@@ -199,32 +254,9 @@ export async function POST(request: NextRequest) {
         ? { consentAt: new Date(), consentVersion: validated.consent.version }
         : null;
 
-    let phone: string | undefined;
-    let clientId: string | null | undefined;
-    let clientName: string | null | undefined;
-
-    if (customer && customer.studioCustomer) {
-      const contact = orderContactFromStudioCustomer(customer.studioCustomer);
-      if (!contact.phone || contact.phone.length < 8) {
-        return NextResponse.json(
-          { error: "Your portal account has no valid phone. Please contact the studio." },
-          { status: 400 },
-        );
-      }
-      phone = contact.phone;
-      clientId = customer.studioCustomerId;
-      clientName = contact.clientName;
-    } else {
-      if (!validated.phone) {
-        return NextResponse.json(
-          { error: "Phone number is required" },
-          { status: 400 },
-        );
-      }
-      phone = validated.phone;
-      clientId = await findClientIdByOrderPhone(validated.phone);
-      clientName = undefined;
-    }
+    const contact = await resolveOrderContact(customer, validated.phone);
+    if (contact instanceof NextResponse) return contact;
+    const { phone, clientId, clientName } = contact;
 
     if (validated.lines && validated.lines.length > 0) {
       // Multi-position orders are a cabinet feature: the session provides the

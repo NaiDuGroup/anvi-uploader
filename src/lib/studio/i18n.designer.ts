@@ -120,7 +120,7 @@ export const studioDesignerT = defineStudioStrings({
 
 /** Admin Settings field (admin UI locales). */
 export const DESIGNER_PRICE_ADMIN_TEXT = {
-  ru: { label: "«Помощь дизайнера» — цена от, лей", hint: "Пусто — на кнопке «сообщим цену». Кнопка на страницах кружек и ручек и в галерее Studio." },
-  ro: { label: "«Ajutorul designerului» — preț de la, lei", hint: "Gol — butonul spune «îți spunem prețul». Butonul e pe paginile cănilor, pixurilor și în galeria Studio." },
-  en: { label: "«Designer help» — price from, lei", hint: "Empty — the button says «we'll tell you the price». Shown on mug and pen pages and in the Studio gallery." },
+  ru: { label: "«Помощь дизайнера» — цена от, лей", hint: "Пусто — на кнопке «сообщим цену». Кнопка на страницах кружек, ручек и термосов и в галерее Studio." },
+  ro: { label: "«Ajutorul designerului» — preț de la, lei", hint: "Gol — butonul spune «îți spunem prețul». Butonul e pe paginile cănilor, pixurilor, termosurilor și în galeria Studio." },
+  en: { label: "«Designer help» — price from, lei", hint: "Empty — the button says «we'll tell you the price». Shown on mug, pen and thermos pages and in the Studio gallery." },
 } as const;

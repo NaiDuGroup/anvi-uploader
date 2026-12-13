@@ -3,13 +3,23 @@ import { shopLineStudioSchema } from "@/lib/shop/designLine";
 import { STUDIO_APPROVAL_CHECKS, parseLineStudio } from "@/lib/storefront/design";
 import { addLayer, emptyStudioDoc, type StudioDoc, type StudioLayer } from "./document";
 import { studioSurfaces, surfaceBase } from "./surfaces";
-import { studioApprovalChecks, studioVariantChoiceKind, studioVerifyNotes } from "./verifyChecklist";
+import { pictureChanged, studioApprovalChecks, studioVariantChoiceKind, studioVerifyNotes } from "./verifyChecklist";
 
 function doc(...layers: StudioLayer[]): StudioDoc {
   let d = emptyStudioDoc("mug", studioSurfaces("mug").map(surfaceBase));
   for (const l of layers) d = addLayer(d, d.surfaces[0]!.id, l);
   return d;
 }
+
+describe("approval and the picture on screen", () => {
+  it("another colour, design or finish is another picture; the same one is not", () => {
+    const doc = {};
+    expect(pictureChanged(["red", doc], ["red", doc])).toBe(false);
+    expect(pictureChanged(["red", doc], ["gold", doc])).toBe(true);
+    expect(pictureChanged(["red", doc], ["red", {}])).toBe(true);
+    expect(pictureChanged([doc, null], [doc, "matte"])).toBe(true);
+  });
+});
 
 describe("verify step", () => {
   it("names the variant choice: volume, colour or variant", () => {

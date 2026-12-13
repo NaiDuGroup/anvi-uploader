@@ -19,7 +19,7 @@ export const STUDIO_DOC_VERSION = 1 as const;
  * `flyer`: flyers (A6 / A5 / DL / A4), front + optional back, own gate (`isStudioFlyerEnabled`).
  * `apparel`: DTF T-shirts / polos / caps, one transparent surface per print zone, own gate (`isStudioApparelEnabled`).
  */
-export const STUDIO_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel"] as const;
+export const STUDIO_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos"] as const;
 export type StudioKind = (typeof STUDIO_KINDS)[number];
 
 export const MM_PER_PT = 25.4 / 72;
@@ -62,6 +62,13 @@ const num = (min: number, max: number) => z.number().finite().min(min).max(max);
 const mm = num(-STUDIO_LIMITS.surfaceMm, STUDIO_LIMITS.surfaceMm);
 const sizeMm = num(0.1, STUDIO_LIMITS.surfaceMm);
 
+/**
+ * Automatic ink (`productInk.ts`): the Studio chose this colour, not the customer.
+ * `shown` is the one put there for the current product colour, `base` the one the
+ * layer was designed in. A colour picked by hand drops the mark.
+ */
+const autoInk = z.object({ base: hex, shown: hex }).optional();
+
 const layerBase = {
   id: z.string().min(1).max(40),
   x: mm,
@@ -97,6 +104,11 @@ export const studioTextLayerSchema = z.object({
   placeholder: z.boolean().optional(),
   /** Brand colour this text takes («Datele mele», business-card templates). */
   bindColor: z.enum(["brandColor1", "brandColor2", "brandColor3"]).optional(),
+  autoInk,
+  /** Automatic size (`thermosText.ts`): the template's size and the one fitted to the room. A size set by hand differs from `shown`. */
+  autoSize: z.object({ base: num(2, 600), shown: num(2, 600), /** Line height of the template (accents may need more). */ lh: num(0.6, 3).optional() }).optional(),
+  /** Upright thermos texts: what the customer typed, when the Studio broke it into lines or wrote it in capitals (`plainSlotText`). */
+  typed: z.string().max(STUDIO_LIMITS.text).optional(),
 });
 
 export const studioImageSrcSchema = z.object({
@@ -119,6 +131,10 @@ export const studioImageLayerSchema = z.object({
   mask: z.enum(["rect", "rounded", "circle", "heart"]).default("rect"),
   /** Zoom over «cover» (≥ 1) and centre offset as a share of the overflow (−1…1). */
   crop: z.object({ zoom: num(1, 10), ox: num(-1, 1), oy: num(-1, 1) }).default({ zoom: 1, ox: 0, oy: 0 }),
+  /** `contain`: the whole picture inside the box (logo spots); absent = `cover`, the box filled (photos, older designs). */
+  fit: z.literal("contain").optional(),
+  /** Thermos, a logo next to its text: the spot it stands in. The box takes the logo's own shape there, up against the text (`thermosText.ts`). */
+  slot: z.object({ x: mm, y: mm, w: sizeMm, h: sizeMm }).optional(),
   frame: z.object({ color: hex, widthMm: num(0.1, 20) }).optional(),
   bind: z.literal("logo").optional(),
 });
@@ -155,6 +171,7 @@ export const studioShapeLayerSchema = z.object({
   dashMm: num(0.2, 50).optional(),
   /** Brand colour this shape takes («Datele mele»). */
   bindColor: z.enum(["brandColor1", "brandColor2", "brandColor3"]).optional(),
+  autoInk,
 });
 
 export const QR_TYPES = ["url", "tel", "wifi", "vcard"] as const;
@@ -199,6 +216,20 @@ export const studioDocSchema = z.object({
   templateId: z.string().max(80).nullable().default(null),
   surfaces: z.array(studioSurfaceSchema).min(1).max(4),
   updatedAt: z.number().int().nonnegative().default(0),
+  /**
+   * Thermos, after «Вдоль» ↔ «Поперёк»: the design as it was the other way
+   * round, and which layer there each of the customer's own here came from —
+   * turning back brings everything back (`turnThermos.ts`).
+   */
+  turned: z
+    .object({
+      templateId: z.string().max(80).nullable(),
+      surface: studioSurfaceSchema,
+      pairs: z.array(z.object({ here: z.string().max(40), there: z.string().max(40) })).max(STUDIO_LIMITS.layers),
+    })
+    .optional(),
+  /** Thermos: «Datele mele» values the customer typed that this template has no place for, by field. */
+  kept: z.partialRecord(z.enum(["name", "title", "company", "phone", "email", "site", "address"]), z.string().max(STUDIO_LIMITS.text)).optional(),
 });
 
 export type StudioTextLayer = z.infer<typeof studioTextLayerSchema>;
@@ -287,15 +318,18 @@ export function rectsIntersect(a: Rect, b: Rect): boolean {
 
 /**
  * Where an image is drawn inside its box (mm, box-local): «cover» scaled by
- * `zoom`, moved by the crop offset, always covering the box.
+ * `zoom`, moved by the crop offset, always covering the box; a `contain` one
+ * starts whole, centred in the box, and zooms in from there.
  */
-export function imageDrawRect(layer: Pick<StudioImageLayer, "w" | "h" | "crop">, naturalW: number, naturalH: number): Rect {
-  const cover: number = Math.max(layer.w / naturalW, layer.h / naturalH);
-  const s: number = cover * Math.max(1, layer.crop.zoom);
+export function imageDrawRect(layer: Pick<StudioImageLayer, "w" | "h" | "crop" | "fit">, naturalW: number, naturalH: number): Rect {
+  const contain: boolean = layer.fit === "contain";
+  const base: number = (contain ? Math.min : Math.max)(layer.w / naturalW, layer.h / naturalH);
+  const s: number = base * Math.max(1, layer.crop.zoom);
   const dw: number = naturalW * s;
   const dh: number = naturalH * s;
-  const overX: number = (dw - layer.w) / 2;
-  const overY: number = (dh - layer.h) / 2;
+  // A side that does not reach the edge stays centred: there is nothing to pan.
+  const overX: number = Math.max(0, (dw - layer.w) / 2);
+  const overY: number = Math.max(0, (dh - layer.h) / 2);
   return {
     x: (layer.w - dw) / 2 + layer.crop.ox * overX,
     y: (layer.h - dh) / 2 + layer.crop.oy * overY,
@@ -305,7 +339,7 @@ export function imageDrawRect(layer: Pick<StudioImageLayer, "w" | "h" | "crop">,
 }
 
 /** Effective print resolution of an image layer (pixels per inch of the drawn photo). */
-export function imageEffectiveDpi(layer: Pick<StudioImageLayer, "w" | "h" | "crop" | "src">): number | null {
+export function imageEffectiveDpi(layer: Pick<StudioImageLayer, "w" | "h" | "crop" | "src" | "fit">): number | null {
   if (!layer.src) return null;
   const n = orientedSize(layer.src);
   const r: Rect = imageDrawRect(layer, n.w, n.h);
@@ -314,7 +348,7 @@ export function imageEffectiveDpi(layer: Pick<StudioImageLayer, "w" | "h" | "cro
 
 /** Crop offsets that keep the image covering the box after a drag of (dxMm, dyMm). */
 export function panCrop(
-  layer: Pick<StudioImageLayer, "w" | "h" | "crop">,
+  layer: Pick<StudioImageLayer, "w" | "h" | "crop" | "fit">,
   naturalW: number,
   naturalH: number,
   dxMm: number,

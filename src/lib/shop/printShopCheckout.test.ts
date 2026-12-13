@@ -28,7 +28,7 @@ vi.mock("./shopFiles", () => ({
   readShopFileIfSmall: vi.fn(async () => null),
 }));
 vi.mock("./account/customers", () => ({ findOrCreateShopCustomer: vi.fn(async () => ({ id: "cust-1" })) }));
-vi.mock("./account/data", () => ({ ownsReusableShopFile: vi.fn(async () => false) }));
+vi.mock("./account/data", () => ({ loadReusableShopFiles: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/storefront/lineLabelsServer", () => ({ loadShopLineLabels: vi.fn(async () => null) }));
 
 import type { BusinessCardLineData } from "@/lib/businessCard/types";

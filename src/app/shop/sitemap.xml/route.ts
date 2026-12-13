@@ -27,7 +27,8 @@ export async function GET(): Promise<Response> {
   const catalog = await tryLoadShopCatalog("ro");
   const xml: string = buildShopSitemapXml(
     shopSitemapPaths({
-      categorySlugs: [...SHOP_CATEGORIES.map((c) => c.slug), SHOP_BC_SLUG, PS_CATEGORY_SLUG, SHOP_LF_CATEGORY_SLUG],
+      // A category whose products are all hidden or gone is empty: not offered to search engines.
+      categorySlugs: [...(catalog?.categories ?? SHOP_CATEGORIES).map((c) => c.slug), SHOP_BC_SLUG, PS_CATEGORY_SLUG, SHOP_LF_CATEGORY_SLUG],
       productSlugs: [...(catalog?.products.map((p) => p.slug) ?? []), ...PRINT_SHOP_SLUGS, ...SHOP_LF_SLUGS],
     }),
   );

@@ -26,7 +26,7 @@ vi.mock("@/lib/findClientByOrderPhone", () => ({ findClientIdByOrderPhone: vi.fn
 const files = vi.hoisted(() => ({ copyUploadToShopOrders: vi.fn(), readShopFileIfSmall: vi.fn(async () => null) }));
 vi.mock("./shopFiles", () => files);
 vi.mock("./account/customers", () => ({ findOrCreateShopCustomer: vi.fn(async () => ({ id: "cust-1" })) }));
-vi.mock("./account/data", () => ({ ownsReusableShopFile: vi.fn(async () => false) }));
+vi.mock("./account/data", () => ({ loadReusableShopFiles: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/storefront/lineLabelsServer", () => ({ loadShopLineLabels: vi.fn(async () => null) }));
 
 import type { LargeFormatLineData } from "@/lib/largeFormat/types";

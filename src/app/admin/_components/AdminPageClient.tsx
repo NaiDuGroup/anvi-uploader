@@ -34,6 +34,8 @@ import { NavLinkButton } from "@/components/ui/NavLinkButton";
 import { Input } from "@/components/ui/input";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
+import { ThermosLidHint } from "@/components/ThermosLidHint";
+import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { OrderFileLifecycleBadge } from "@/components/OrderFileLifecycleBadge";
 import {
   InLibraryBadge,
@@ -1560,7 +1562,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
   const showDetails = !useAccordion || expanded;
   const orderClient = order.clientId ? { clientId: order.clientId, clientName: order.clientName ?? null } : null;
 
-  const renderFileRow = (f: AdminOrderFileRow, lfQuantity?: number) => {
+  const renderFileRow = (f: AdminOrderFileRow, lfQuantity?: number, thermos = false) => {
     const isLink = isExternalUrl(f.fileUrl);
     // Wide-format copies badge: beside the name on a roomy cell, under the
     // name when the files cell is narrow so the right icons never clip.
@@ -1656,6 +1658,8 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
             </>
           )}
         </div>
+        {/* The whole width of the card, under the row: the name column is a few letters wide on a laptop. */}
+        <ThermosLidHint fileId={f.id} link={isLink} thermos={thermos} className="mt-1" />
         {lfCopiesBadge("mt-1 ml-[38px] hidden whitespace-nowrap @max-[20rem]/files:inline-flex")}
       </div>
     );
@@ -1808,6 +1812,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                         !((line.files?.length ?? 0) > 1 && lfLineHasContourCut(line.largeFormatLineData))
                         ? (lfLineSummaryPartsFromRaw(line.largeFormatLineData)?.quantity)
                         : undefined,
+                      isThermosUvLine(line.uvLineData),
                     ),
                   )}
                 </div>
@@ -3029,6 +3034,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
         const hasMultipleLineKinds = orderHasMultipleLineKinds(order);
         const lineGroups = lineGroupsFromOrder(order);
         const allFiles = lineGroups.flatMap((g) => g.files ?? []);
+        const thermosFileIds = new Set(lineGroups.filter((g) => isThermosUvLine(g.uvLineData)).flatMap((g) => (g.files ?? []).map((f) => f.id)));
         const paperMetaFile = lineGroups.find(
           (g) => g.productType === "paper_print",
         )?.files[0];
@@ -3358,11 +3364,20 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
             </div>
             <ul className="mt-1 space-y-0.5 text-[10px] leading-tight">
               {allFiles.slice(0, 4).map((f) => (
-                <li key={f.id} className="flex min-w-0 gap-1">
-                  {allFiles.length > 1 && (
-                    <span className="max-w-[7rem] shrink-0 truncate text-gray-400">{f.fileName}</span>
-                  )}
-                  <FileMetaLine fileId={f.id} className="min-w-0 truncate" />
+                <li key={f.id}>
+                  <div className="flex min-w-0 gap-1">
+                    {allFiles.length > 1 && (
+                      <span className="max-w-[7rem] shrink-0 truncate text-gray-400">{f.fileName}</span>
+                    )}
+                    <FileMetaLine fileId={f.id} className="min-w-0 truncate" />
+                  </div>
+                  <ThermosLidHint fileId={f.id} link={isExternalUrl(f.fileUrl)} thermos={thermosFileIds.has(f.id)} className="mt-0.5" />
+                </li>
+              ))}
+              {/* Past the four listed ones: thermos prints still say which end is the lid. */}
+              {allFiles.slice(4).filter((f) => thermosFileIds.has(f.id)).map((f) => (
+                <li key={f.id}>
+                  <ThermosLidHint fileId={f.id} link={isExternalUrl(f.fileUrl)} thermos fileName={f.fileName} className="mt-0.5" />
                 </li>
               ))}
             </ul>

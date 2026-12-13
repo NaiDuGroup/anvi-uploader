@@ -55,6 +55,7 @@ import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
 import { PICTURE_BG, StudioLivePicture, productThumbnail, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import type { StudioQualityState } from "./StudioQuality";
+import { useStudioApproval } from "./useStudioApproval";
 import { Icon, STUDIO_ICONS } from "./StudioUi";
 import { StudioCartProgressLine, StudioPhotosMissing, uploadStudioPhotos } from "./StudioVerify";
 import { FlyerFormatChips, SheetRecalculating, flyerFormatOfSpecs, useSheetSidePrices } from "./StudioFlyer";
@@ -373,7 +374,7 @@ export function StudioCardVerify({
   const [pack, setPack] = useState<number>(editQuote && isShopBcPack(editQuote.quantity) ? editQuote.quantity : SHOP_BC_DEFAULT_PACK);
   const [lamination, setLamination] = useState<ShopBcLamination | null>(editQuote?.lamination ?? null);
   const [corners, setCorners] = useState<boolean>(editQuote?.corners ?? false);
-  const [approved, setApproved] = useState(false);
+  const [approved, setApproved] = useStudioApproval([api.doc, lamination, corners, flyerLam]);
   const [saving, setSaving] = useState<StudioCartProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const look = useStudioProductLook(api);

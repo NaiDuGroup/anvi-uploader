@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { createPortal } from "react-dom";
 import { renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { studioPreviewT } from "@/lib/studio/i18n.preview";
+import { use3dAvailable } from "@/lib/studio/webgl";
 import type { StudioEditorApi } from "./StudioApp";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { useIsMagicMug, useMugViewControls } from "./StudioMugViewBar";
@@ -97,6 +98,8 @@ function ModeToggle({ mode, onChange, label, big }: { mode: Mode; onChange: (m: 
 
 function PreviewModal({ api, mode, setMode, onClose }: { api: StudioEditorApi; mode: Mode; setMode: (m: Mode) => void; onClose: () => void }) {
   const t = studioPreviewT(api.lang);
+  // Without WebGL the 3D view shows a still picture of the product: nothing to switch or turn.
+  const still: boolean = !use3dAvailable();
   const can3d: boolean = api.kind !== "pen";
   const [autoRotate, setAutoRotate] = useState(false);
   const [viewKey, setViewKey] = useState(0);
@@ -142,10 +145,10 @@ function PreviewModal({ api, mode, setMode, onClose }: { api: StudioEditorApi; m
     <div ref={dialog} role="dialog" aria-modal="true" aria-label={t("preview3dTitle")} className="shop-root fixed inset-0 z-[80] flex flex-col bg-white text-(--ink)">
       <header className="flex flex-wrap items-center gap-2 border-b border-(--line) px-4 py-2">
         <div className="mr-auto flex min-w-0 flex-col">
-          <h2 className="m-0 text-base font-extrabold">{can3d && mode === "3d" ? t("preview3dTitle") : t("preview")}</h2>
+          <h2 className="m-0 text-base font-extrabold">{can3d && !still && mode === "3d" ? t("preview3dTitle") : t("preview")}</h2>
           <span className="text-xs text-(--muted2)">{t("preview3dHint")}</span>
         </div>
-        {can3d ? <ModeToggle mode={mode} onChange={setMode} label={t("viewMode")} big /> : null}
+        {can3d && !still ? <ModeToggle mode={mode} onChange={setMode} label={t("viewMode")} big /> : null}
         <button ref={closeBtn} type="button" onClick={onClose} aria-label={t("close")} className="flex min-h-12 min-w-12 items-center justify-center rounded-[10px] bg-(--soft) text-xl font-bold">
           ×
         </button>
@@ -163,8 +166,10 @@ function PreviewModal({ api, mode, setMode, onClose }: { api: StudioEditorApi; m
             focusLayerId={api.selectedId}
             autoRotate={autoRotate}
             interactive
+            pageScrolls={false}
             viewRequest={views.viewRequest}
             magic={views.magic}
+            thermosView={views.thermosView}
             className="h-full w-full"
             style={{ position: "absolute", inset: 0 }}
           />
@@ -178,7 +183,7 @@ function PreviewModal({ api, mode, setMode, onClose }: { api: StudioEditorApi; m
           </div>
         )}
       </div>
-      {can3d && mode === "3d" ? (
+      {can3d && mode === "3d" ? still ? (views.bar ? <footer className="flex justify-center border-t border-(--line) px-4 py-2">{views.bar}</footer> : null) : (
         <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-(--line) px-4 py-2">
           <span className="mr-auto text-xs font-semibold text-(--muted2)">{t("dragToRotate")}</span>
           {views.bar}
@@ -213,9 +218,13 @@ export function StudioPreviewDock({ api }: { api: StudioEditorApi }) {
   const card = useRef<HTMLDivElement>(null);
   const mount3d: boolean = useVisibleAndIdle(card);
   const show3d: boolean = can3d && mode === "3d";
+  const still: boolean = !use3dAvailable();
+  const live: boolean = show3d && !still;
   const magic: boolean = useIsMagicMug(api);
+  // The thermos is three and a half times as tall as it is wide.
+  const tall: boolean = api.kind === "thermos";
   const w: number = api.isPhone ? 120 : 196;
-  const h: number = api.isPhone ? 84 : 132;
+  const h: number = tall ? (api.isPhone ? 150 : 230) : api.isPhone ? 84 : 132;
 
   return (
     <>
@@ -227,7 +236,7 @@ export function StudioPreviewDock({ api }: { api: StudioEditorApi }) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label={`${t("enlarge")}: ${show3d ? (api.kind === "mug" ? t("mugAlt") : t("notebookAlt")) : t("flatAlt")}`}
+          aria-label={`${t("enlarge")}: ${show3d ? (api.kind === "mug" ? t("mugAlt") : api.kind === "thermos" ? t("thermosAlt") : t("notebookAlt")) : t("flatAlt")}`}
           className="relative flex items-center justify-center overflow-hidden rounded-[10px] p-0"
           style={{ height: h, background: "radial-gradient(ellipse at 50% 40%, #ffffff 0%, #eef1f5 100%)" }}
         >
@@ -256,15 +265,15 @@ export function StudioPreviewDock({ api }: { api: StudioEditorApi }) {
           )}
         </button>
         <div className="flex items-center justify-between gap-1 text-xs font-bold">
-          {can3d && !api.isPhone ? (
+          {can3d && !still && !api.isPhone ? (
             <ModeToggle mode={mode} onChange={setMode} label={t("viewMode")} />
           ) : (
             <span className="flex items-center gap-1.5">
-              <span className={`h-2 w-2 rounded-full ${show3d ? "bg-[#1f8a4c]" : "bg-(--line2)"}`} aria-hidden="true" />
-              {show3d ? t("live3d") : t("view2d")}
+              <span className={`h-2 w-2 rounded-full ${live ? "bg-[#1f8a4c]" : "bg-(--line2)"}`} aria-hidden="true" />
+              {live ? t("live3d") : t("view2d")}
             </span>
           )}
-          {can3d && !api.isPhone ? (
+          {can3d && !still && !api.isPhone ? (
             <span className="flex items-center gap-1 text-[11px]" aria-hidden="true">
               <span className={`h-2 w-2 rounded-full ${show3d ? "bg-[#1f8a4c]" : "bg-(--line2)"}`} />
               {show3d ? t("live3d") : null}

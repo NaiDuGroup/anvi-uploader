@@ -2,7 +2,7 @@ import { dtfPrintFitsItem } from "@/lib/dtf/dtfLineCalc";
 import { parseGarmentPriceTiers } from "@/lib/dtf/garmentPriceTiers";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { PEN_DEFAULT_PRINT } from "@/lib/printDimensions";
-import { stockItemPrintArea } from "@/lib/uv/stockItems";
+import { stockItemPrintArea, stockItemPrintSizeEditable } from "@/lib/uv/stockItems";
 import { parseUvPrintNorms } from "@/lib/uv/uvPrintNorms";
 import { studioPenZoneCm } from "@/lib/studio/penZone";
 import { printUnitPrice, shopPresetLabel } from "./dtfPrint";
@@ -35,7 +35,15 @@ import type {
  */
 
 export interface ShopOptionConfig {
+  /** SKU of the stock ITEM. */
   sku: string;
+  /**
+   * SKU of the one stock VARIANT this option sells, for an item whose colours
+   * are its variants (the thermoses: several options share the item). Its price,
+   * photo, balance and id are used; a variant that is hidden or gone drops the
+   * option. Absent: the item is the option and its first active variant is sold.
+   */
+  variantSku?: string;
   label: Localized;
   hex: string;
   /**
@@ -50,6 +58,8 @@ export interface ShopOptionConfig {
    * containing any of these strings.
    */
   lifestyleImages?: string[];
+  /** Metallic paint of this colour in the drawn and 3D product (gold thermos). */
+  metallic?: boolean;
   /** Published from the stock item card («Показывать на сайте», `shopListing.ts`), not from this file. */
   fromStock?: true;
 }
@@ -80,9 +90,9 @@ export interface SimpleProductConfig extends BaseProductConfig {
   /**
    * ANVI Studio designs this product (only for viewers with the Studio flag;
    * nothing changes for anyone else). Needed where there is no `editorHref`:
-   * UV mugs / pens and the mugs without the old editor.
+   * UV mugs / pens, thermoses and the mugs without the old editor.
    */
-  studioKind?: "mug" | "pen";
+  studioKind?: "mug" | "pen" | "thermos";
   /** Studio mug look: the option colour is the inside, the body is white (RADEK, AKEBIA). */
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (no clip / button, PARTAS) or a pen set printed on its case (KIOTO). Default: a pen. */
@@ -124,6 +134,7 @@ export const SHOP_CATEGORIES: { slug: ShopCategorySlug; name: Localized }[] = [
   { slug: "jucarii", name: { ro: "Jucării", ru: "Игрушки", en: "Toys" } },
   // Whole stock on the shop (2026-11-05).
   { slug: "sticle", name: { ro: "Sticle", ru: "Бутылки", en: "Bottles" } },
+  { slug: "termosuri", name: { ro: "Termosuri", ru: "Термосы", en: "Thermoses" } },
   { slug: "jocuri", name: { ro: "Jocuri", ru: "Игры", en: "Games" } },
   { slug: "craciun", name: { ro: "Crăciun", ru: "Новый год", en: "Christmas" } },
   // «Suveniruri» (was «Cadouri» until the 2026-11 menu; the slug stays /cadouri).
@@ -853,8 +864,9 @@ export const SHOP_POPULAR_SLUGS: string[] = [
 /** Cap logo: at most 9×5 cm, included in the price (see `dtfIncludedPrintFor`). */
 export const CAP_LOGO_ZONE = { widthCm: 9, heightCm: 5 };
 
+/** Item SKUs the storefront loads (once each: options may be variants of one item). */
 export function allShopSkus(products: readonly ShopProductConfig[] = SHOP_PRODUCTS): string[] {
-  return products.flatMap((p) => p.options.map((o) => o.sku));
+  return [...new Set(products.flatMap((p) => p.options.map((o) => o.sku)))];
 }
 
 export function isShopCategorySlug(value: string): value is ShopCategorySlug {
@@ -865,6 +877,10 @@ export function isShopCategorySlug(value: string): value is ShopCategorySlug {
 
 export interface CatalogVariantRow {
   id: string;
+  /** Variant SKU: what `ShopOptionConfig.variantSku` picks. */
+  sku?: string;
+  /** Storage key of the variant's own photo (colour shot). */
+  imageUrl?: string | null;
   isActive: boolean;
   options: unknown;
   sellPrice: number | null;
@@ -966,6 +982,36 @@ function galleryFields(
   return g.lifestyle.length ? { images: g.images, lifestyleImages: g.lifestyle } : { images: g.images };
 }
 
+/**
+ * The variant an option sells: the one named by `variantSku`, else the item's
+ * first active one. Hidden variants are never sold, named or not.
+ */
+export function optionVariant(
+  item: Pick<CatalogItemRow, "variants">,
+  opt: Pick<ShopOptionConfig, "variantSku">,
+): CatalogVariantRow | null {
+  const active: CatalogVariantRow[] = item.variants.filter((x) => x.isActive).sort((a, b) => a.sortOrder - b.sortOrder);
+  if (opt.variantSku) return active.find((x) => x.sku === opt.variantSku) ?? null;
+  return active[0] ?? null;
+}
+
+/**
+ * Photos of an option that names its variant: the variant's own photo. The
+ * item's photos follow only when the item has this one variant on sale —
+ * otherwise they show the other colours. Without an own photo: the item gallery.
+ */
+function optionGallery(
+  item: Pick<CatalogItemRow, "imageUrl" | "galleryImages" | "variants">,
+  variant: Pick<CatalogVariantRow, "imageUrl">,
+  opt: ShopOptionConfig,
+): { images: string[]; lifestyleImages?: string[] } {
+  const common = galleryFields(item, opt);
+  const own: string | null = opt.variantSku && variant.imageUrl ? publicAssetUrlFromStorageKey(variant.imageUrl) : null;
+  if (!own) return common;
+  if (item.variants.filter((x) => x.isActive).length > 1) return { images: [own] };
+  return { ...common, images: [own, ...common.images.filter((u) => u !== own)] };
+}
+
 function minPrice(values: (number | null)[]): number | null {
   const nums = values.filter((v): v is number => v != null);
   return nums.length ? Math.min(...nums) : null;
@@ -1013,7 +1059,7 @@ export function mapShopProduct(
     for (const opt of config.options) {
       const item = itemsBySku.get(opt.sku);
       if (!item?.isActive) continue;
-      const v = item.variants.filter((x) => x.isActive).sort((a, b) => a.sortOrder - b.sortOrder)[0];
+      const v = optionVariant(item, opt);
       if (!v) continue;
       let uvNorms: ShopUvNorms | undefined;
       let uvZone: { widthCm: number; heightCm: number } | undefined;
@@ -1025,7 +1071,9 @@ export function mapShopProduct(
         const own = stockItemPrintArea(item.attributes);
         const area = own ?? config.fallbackPrintAreaCm ?? null;
         if (!area) continue;
-        if (!own) uvZone = { widthCm: area.widthCm, heightCm: area.heightCm };
+        // «Print size may change in the order» (thermoses): the engine then takes the line's size, not the
+        // card's. The shop sells the card's size only, so it sends exactly that (`shopUvItemZoneError` checks it).
+        if (!own || stockItemPrintSizeEditable(item.attributes)) uvZone = { widthCm: area.widthCm, heightCm: area.heightCm };
         uvPrintCm = { widthCm: area.widthCm, heightCm: area.heightCm };
         uvArea ??= { widthCm: area.widthCm, heightCm: area.heightCm };
         // Studio pens: the one zone rule (a card zone taller than a barrel is not used).
@@ -1040,7 +1088,8 @@ export function mapShopProduct(
         id: v.id,
         label: pickLocalized(opt.label, lang),
         hex: opt.hex,
-        ...galleryFields(item, opt),
+        ...(opt.metallic ? { metallic: true } : {}),
+        ...optionGallery(item, v, opt),
         price: firstTierPrice(v),
         ...(config.kind === "pen" || config.studioKind === "pen" ? { tiers: priceTierTable(v.priceTiers) } : {}),
         // Mugs with run-size prices (180 ml: 120 / 90 / 70) show them like pens; one-price mugs stay as they were.

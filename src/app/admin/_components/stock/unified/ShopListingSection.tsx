@@ -11,8 +11,8 @@ import {
   evaluateShopListing,
   freeShopSlug,
   isDeveloperIssue,
+  joinAreaFits,
   joinKindsMatch,
-  sameJoinArea,
   shopSlugFromName,
   type ShopListing,
   type ShopListingFacts,
@@ -306,7 +306,7 @@ export const ShopListingSection = forwardRef<
     ...data.targets
       .filter((x) => x.slug === draft.joinSlug || (kind != null && joinKindsMatch(kind, x.kind)))
       .map((x) => {
-        const other: boolean = check?.areaCm != null && x.areaCm != null && !sameJoinArea(check.areaCm, x.areaCm);
+        const other: boolean = check?.areaCm != null && x.areaCm != null && !joinAreaFits(check.areaCm, x);
         return {
           value: x.slug,
           label: x.name[lang] || x.name.ro,
@@ -351,7 +351,7 @@ export const ShopListingSection = forwardRef<
       {code ? (
         <div className="space-y-1 text-xs leading-snug text-gray-600">
           <p>{s.codeItem(code.name[lang] || code.name.ro)}</p>
-          {code.options > 1 ? <p>{s.codeItemColor}</p> : null}
+          {code.options > code.own.length ? <p>{code.own.length > 1 ? s.codeItemColors(code.own.map((o) => o[lang] || o.ro).join(", ")) : s.codeItemColor}</p> : null}
           <p className="text-gray-500">{s.codeTexts}</p>
         </div>
       ) : null}

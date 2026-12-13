@@ -6,10 +6,15 @@ import type { CartLine } from "@/lib/storefront/cart";
 import { useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { studioEditorPath } from "@/lib/storefront/design";
 import { formatPrice } from "@/lib/storefront/format";
-import { useLiveQuote } from "@/lib/storefront/quoteClient";
-import type { ShopProduct } from "@/lib/storefront/types";
+import type { ShopProduct, ShopVariant } from "@/lib/storefront/types";
+import { inkForProduct } from "@/lib/studio/productInk";
 import { adaptStudioDoc } from "@/lib/studio/adapt";
-import { emptyStudioDoc, studioId, type StudioDoc, type StudioKind } from "@/lib/studio/document";
+import { emptyStudioDoc, studioId, type StudioDoc, type StudioKind, type StudioTextLayer } from "@/lib/studio/document";
+import { measureText } from "@/lib/studio/fonts";
+import { THERMOS_SMALL_PT } from "@/lib/studio/quality";
+import { fitTextInZone } from "@/lib/studio/textFit";
+import { INITIAL_MARK, LETTERS_MARK, fitThermosText, lineHeightFor } from "@/lib/studio/thermosText";
+import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { loadStudioFields } from "@/lib/studio/fieldsStore";
 import { studioPenT } from "@/lib/studio/i18n.pen";
 import { studioShopT } from "@/lib/studio/i18n.shop";
@@ -34,7 +39,8 @@ import { StudioCardShort } from "./StudioCardShort";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioAdded, type StudioAlsoProduct } from "./StudioAdded";
 import { StudioApparelBody, type ApparelPageData } from "./StudioApparel";
-import { StudioApp, type StudioCatalogItem, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
+import { STUDIO_HOST_PHASES, useStudioHost, useStudioQuote } from "./StudioHost";
+import { STUDIO_TOOLS, StudioApp, type StudioCatalogItem, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
 import { StudioCrossSell, type StudioCrossSellTarget } from "./StudioCrossSell";
 import { StudioMyDataPanel } from "./StudioMyData";
 import { StudioPenForm } from "./StudioPenForm";
@@ -74,6 +80,8 @@ export function StudioShop(props: {
   fromId: string | null;
   forceNew: boolean;
   fromEdit?: boolean;
+  /** A cart line opened to be approved on another colour (product page / cart): straight to «Verifică designul». */
+  toVerify?: boolean;
   crossSell: StudioCrossSellProduct[];
   /** Business cards / flyers: the other one, offered on the «added» screen. */
   also?: StudioAlsoProduct | null;
@@ -131,6 +139,7 @@ export function StudioShop(props: {
       fromId={fromId}
       forceNew={live ? live.edit == null : props.forceNew}
       fromEdit={live ? false : props.fromEdit}
+      toVerify={live ? false : props.toVerify}
       editLine={editLine}
       cartDocIds={lines.map((l) => l.design?.studio?.docId).filter((x): x is string => !!x)}
       onStartOver={startOver}
@@ -143,8 +152,9 @@ function StudioShopBody({
   product,
   variantId,
   fromId,
-  forceNew,
+  forceNew: askedNew,
   fromEdit = false,
+  toVerify = false,
   crossSell,
   editLine,
   cartDocIds,
@@ -157,6 +167,7 @@ function StudioShopBody({
   fromId: string | null;
   forceNew: boolean;
   fromEdit?: boolean;
+  toVerify?: boolean;
   crossSell: StudioCrossSellProduct[];
   editLine: CartLine | null;
   cartDocIds: string[];
@@ -164,6 +175,9 @@ function StudioShopBody({
   onStartOver: (edit: string | null, opts: { slug: string | null; variant: string | null }) => void;
 }) {
   const { lang, href } = useShopLang();
+  // Another page's order flow instead of the cart: nothing is read from or kept in this browser.
+  const host = useStudioHost();
+  const forceNew: boolean = askedNew || host != null;
   // The line the last «Adaugă în coș» put in the cart (the «added» screen).
   const [added, setAdded] = useState<CartLine | null>(null);
   const t = studioShopT(lang);
@@ -176,6 +190,15 @@ function StudioShopBody({
   const setPhase = useCallback((p: Phase) => {
     phaseRef.current = p;
     setPhaseState(p);
+  }, []);
+  useEffect(() => {
+    const step = STUDIO_HOST_PHASES.find((x) => x === phase);
+    if (step) host?.onPhase(step);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the step, not every new host object
+  }, [phase]);
+  useEffect(() => {
+    host?.bindPhase(setPhase);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once
   }, []);
   const [note, setNote] = useState<string | null>(editLine ? t("editingLine") : null);
   // Pen form: chosen quantity (goes to the verify step), signature of the last document it wrote, came to verify from it.
@@ -266,11 +289,13 @@ function StudioShopBody({
     return () => window.removeEventListener("popstate", onPop);
   }, [isSheet, depthOf, setPhase]);
   useEffect(() => {
+    if (host) return;
     let cancelled = false;
     void loadStudioFields().then((r) => !cancelled && setFields((cur) => ({ ...r.fields, ...cur })));
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once; the host never changes
   }, []);
 
   // Step of the draft offered on «Continui designul început?» (back to «Personalizează» when it was saved there).
@@ -290,6 +315,7 @@ function StudioShopBody({
   const timer = useRef<number | null>(null);
   useEffect(() => () => void (timer.current != null && window.clearTimeout(timer.current)), []);
   const onDocChange = (doc: StudioDoc, api: StudioEditorApi) => {
+    if (host) return;
     const p = phaseRef.current;
     if (p !== "edit" && p !== "verify" && p !== "form" && p !== "personalise" && p !== "cardShort") return;
     if (!doc.surfaces.some((s) => s.layers.length > 0)) return;
@@ -339,7 +365,11 @@ function StudioShopBody({
     if (editLine?.design?.studio) {
       const stored = await loadDoc(editLine.design.studio.docId);
       if (stored) {
-        if (stored.variantId) setVariant(stored.variantId);
+        // The variant asked for in the link (another colour picked on the product page) wins over the one the
+        // design was made on: the design moves to it, and is approved again.
+        const asked: ShopVariant | undefined = variantId && variantId !== stored.variantId ? product.variants.find((v) => v.id === variantId) : undefined;
+        if (asked) setVariant(asked.id);
+        else if (stored.variantId) setVariant(stored.variantId);
         // A card made in the short edit opens there again (its picks were saved with it).
         const short: CardShortState | null = isSheet && stored.step === "cardShort" ? parseCardShortState(stored.cardShort) : null;
         if (short) {
@@ -348,8 +378,8 @@ function StudioShopBody({
           setPhase("cardShort");
           return stored.doc;
         }
-        setPhase(isPen && isPenFormDoc(stored.doc) ? "form" : "edit");
-        return stored.doc;
+        setPhase(toVerify ? "verify" : isPen && isPenFormDoc(stored.doc) ? "form" : "edit");
+        return asked && kind === "thermos" ? inkForProduct(stored.doc, asked.hex) : stored.doc;
       }
       setNote(t("photosMissing"));
       setPhase(startPhase);
@@ -386,12 +416,32 @@ function StudioShopBody({
     ...(isSheet ? { surfaceBar: (api: StudioEditorApi) => (phase === "edit" ? <StudioCardSideBar api={api} fields={fields} /> : null) } : {}),
     initialDoc,
     onDocChange,
-    status: () => (saveState === "saving" ? t("saving") : t("saved")),
+    ...(host ? { tools: STUDIO_TOOLS.filter((x) => x !== "product" && x !== "mydata") } : {}),
+    status: () => (host ? null : saveState === "saving" ? t("saving") : t("saved")),
     panels: {
       templates: (api) => <StudioTemplatesPanel api={api} fields={fields} />,
       mydata: (api) => <StudioMyDataPanel api={api} fields={fields} onFields={setFields} />,
     },
     extraColors: () => STUDIO_COLOR_FIELD_KEYS.map((k) => fields[k]).filter((c): c is string => !!c),
+    // Upright on a thermos: what is typed in the editor shrinks to the 2 cm it has (lines as the customer breaks them).
+    ...(kind === "thermos"
+      ? {
+          fitText: (l: StudioTextLayer, api: StudioEditorApi) => {
+            if (docThermosLayout(api.doc) !== "across") return l;
+            const surface = api.doc.surfaces[0]!;
+            if (l.name === LETTERS_MARK) return fitThermosText(l, measureText, surface, null);
+            // A monogram typed by hand no longer follows the name.
+            const typed: StudioTextLayer = l.name === INITIAL_MARK ? { ...l, name: undefined } : l;
+            const fit = (x: StudioTextLayer) => fitTextInZone(x, measureText, { widthMm: surface.widthMm }, { marginMm: surface.safeMm + 0.5, minPt: THERMOS_SMALL_PT });
+            const asTyped = fit(typed);
+            // A double name too long for one line goes on two, at its hyphen.
+            const split: string = typed.text.replace(/(\p{L}-)(?=\p{L})/gu, "$1\n");
+            const broken = split === typed.text || asTyped.sizePt >= typed.sizePt ? asTyped : fit({ ...typed, text: split });
+            const best = broken.sizePt > asTyped.sizePt * 1.04 ? { ...broken, typed: typed.text } : asTyped;
+            return { ...best, lineHeight: lineHeightFor(best.text, best.autoSize?.lh ?? best.lineHeight) };
+          },
+        }
+      : {}),
     myFields: (api) => {
       const out: StudioFields = { ...fieldsFromDoc(api.doc) };
       for (const [k, v] of Object.entries(fields)) if (typeof v === "string" && v.trim()) (out as Record<string, string>)[k] = v;
@@ -417,7 +467,7 @@ function StudioShopBody({
           ) : null}
           <PrimaryAction
             api={api}
-            hidePrice={(isPen || isSheet) && api.isPhone}
+            hidePrice={(isPen || isSheet || host != null) && api.isPhone}
             onContinue={() => {
               setFromForm(false);
               setVerifyBack("edit");
@@ -456,6 +506,8 @@ function StudioShopBody({
                 className="min-h-12 rounded-xl border-[1.5px] border-(--line2) font-bold"
                 onClick={() => {
                   api.replaceDoc(emptyStudioDoc(kind, initialSurfaceBases(api.specs)), { resetHistory: true });
+                  // The draft brought its own colour: a new design starts on the one picked on the product page.
+                  if (variantId && product.variants.some((v) => v.id === variantId)) api.setVariant(variantId);
                   resumeShort.current = null;
                   setCardShort(null);
                   setPhase(startPhase);
@@ -798,7 +850,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
     [api.kind, api.product, api.variant, cardSidesKey, flyerFmt],
   );
   // Flyers: the list price at once (another format never shows the previous one); the rest: the live quote.
-  const quote = useLiveQuote(flyerFmt ? null : quoteLine, api.lang);
+  const quote = useStudioQuote(flyerFmt ? null : quoteLine, api.lang, api.variant, 1);
   const price: number | null = flyerFmt
     ? flyerListTotal(quoteLine)
     : quote.status === "done" && quote.line.ok
@@ -806,6 +858,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
       : quote.status === "loading" && quote.previous?.ok
         ? quote.previous.total
         : null;
+  const host = useStudioHost();
   const go = () => {
     if (q.blocks || q.yellow > 0) setDialog(true);
     else onContinue();
@@ -813,7 +866,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
   return (
     <>
       <StudioQualityChip q={q} lang={api.lang} onClick={() => setDialog(true)} compact={api.isPhone} />
-      {price != null && !hidePrice ? (
+      {price != null && !hidePrice && !host?.hidePrice ? (
         <span className="text-sm font-extrabold whitespace-nowrap md:text-base" data-studio-top-price>
           {isSheetKind(api.kind)
             ? studioCardT(api.lang)("priceTop", { price: formatPrice(price, api.lang), n: api.kind === "flyer" ? flyerProduct().defaultPack : SHOP_BC_DEFAULT_PACK })
@@ -829,7 +882,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
         aria-describedby={q.blocks ? "studio-blocked" : undefined}
         className="shop-btn-dark flex h-11 flex-none items-center rounded-[10px] bg-(--ink) px-3 text-sm font-extrabold whitespace-nowrap text-white disabled:opacity-40 md:px-4 md:text-[15px]"
       >
-        {api.isPhone ? t("inCart") : t("continue")}
+        {api.isPhone && !host ? t("inCart") : t("continue")}
       </button>
       <span id="studio-blocked" className="sr-only">
         {q.blocks ? t("qualityBlocked") : ""}

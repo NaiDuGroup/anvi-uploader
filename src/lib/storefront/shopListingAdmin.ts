@@ -150,7 +150,13 @@ export async function loadShopListingEditor(itemId: string): Promise<ShopListing
     url: state.slug ? productUrl(state.slug) : null,
     origin: shopOrigin(),
     codeProduct: codeProduct
-      ? { slug: codeProduct.slug, name: codeProduct.name, category: codeProduct.category, options: codeProduct.options.length }
+      ? {
+          slug: codeProduct.slug,
+          name: codeProduct.name,
+          category: codeProduct.category,
+          options: codeProduct.options.length,
+          own: codeProduct.options.filter((o) => o.sku === row.sku).map((o) => o.label),
+        }
       : null,
     listing: saved,
     draft: saved && !codeProduct ? saved : { ...defaultListing(row, extra?.description), visible: saved?.visible ?? codeProduct != null },

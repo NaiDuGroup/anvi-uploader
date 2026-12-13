@@ -50,7 +50,7 @@ import { returnDtfStockForOrder } from "@/lib/dtf/dtfOrderStock";
 import { dtfInputFromLineData } from "@/lib/dtf/dtfInputFromLineData";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { returnUvStockForOrder } from "@/lib/uv/uvOrderStock";
-import { uvInputFromLineData } from "@/lib/uv/uvInputFromLineData";
+import { uvInputFromLineData, withSavedMainZone } from "@/lib/uv/uvInputFromLineData";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrderStock";
 import { sublimationInputFromLineData } from "@/lib/sublimation/sublimationInputFromLineData";
@@ -283,7 +283,7 @@ export function buildAdminOrderUpdateLineInputs(
           : undefined,
       uv:
         pl.productType === "uv_print"
-          ? (pl.uv ?? uvInputFromLineData(parseUvLineData(dbLine?.uvLineData)))
+          ? withSavedMainZone(pl.uv ?? uvInputFromLineData(parseUvLineData(dbLine?.uvLineData)), parseUvLineData(dbLine?.uvLineData))
           : undefined,
       sublimation:
         pl.productType === "sublimation_print"

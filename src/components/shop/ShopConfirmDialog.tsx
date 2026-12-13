@@ -58,14 +58,8 @@ export function ShopConfirmDialog({
         aria-labelledby="shop-confirm-title"
         aria-describedby="shop-confirm-desc"
         data-shop-confirm
-        onClick={() => {
-          if (!busy) onClose();
-        }}
       >
-        <div
-          className="flex w-full max-w-[440px] flex-col gap-3 rounded-t-2xl bg-white p-5 text-(--ink) md:rounded-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="flex w-full max-w-[440px] flex-col gap-3 rounded-t-2xl bg-white p-5 text-(--ink) md:rounded-2xl">
           <h2 id="shop-confirm-title" className="m-0 text-xl font-extrabold">
             {title}
           </h2>

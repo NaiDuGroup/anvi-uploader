@@ -42,6 +42,11 @@ export interface UvStockItemJson {
    * (`shopFallbackPrintAreaCm`) — the wizard's starting size (editable; not a price input).
    */
   fallbackPrintArea?: UvPrintArea;
+  /**
+   * `attributes.printSizeEditable`: the card's size is the usual one, changed per
+   * order. It travels as `fallbackPrintArea` and `printArea` is null.
+   */
+  printSizeEditable?: boolean;
   /** How the item is usually printed (underbase layers, varnish, primer); the main zone starts with these. */
   printNorms: UvPrintNorms;
 }

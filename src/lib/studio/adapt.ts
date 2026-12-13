@@ -14,6 +14,7 @@ import {
   type StudioTextLayer,
 } from "./document";
 import { INK_LIGHT, isHardToRead, isNearWhite, readableInk } from "./contrast";
+import { withoutAutoInk } from "./productInk";
 import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 
 /**
@@ -26,6 +27,7 @@ import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
  *   as one group to fit inside the safe zone (and away from the mug handle)
  *   and centred; full-area backgrounds and full-width bands stretch to the
  *   new area instead.
+ * - The thermos print (6.8 : 1, along or upright) ↔ any of these: the same group fit.
  * - Onto the pen (a 40×15 mm strip): only the most important one or two texts
  *   (bound name / company / site first, else the largest) and a bound logo,
  *   in one or two lines; photos, QR codes (unreadable that small) and
@@ -35,10 +37,12 @@ import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 /** Smallest text the adapter writes (quality: below 5 pt is red). */
 export const ADAPT_MIN_PT = 5.5;
 
-type Orientation = "landscape" | "portrait" | "strip";
+/** `band` / `tall`: the thermos print, along or upright; its content is scaled as a group, never stretched. */
+type Orientation = "landscape" | "portrait" | "strip" | "band" | "tall";
 
 function orientation(kind: StudioKind, w: number, h: number): Orientation {
   if (kind === "pen") return "strip";
+  if (kind === "thermos") return w >= h ? "band" : "tall";
   return w >= h ? "landscape" : "portrait";
 }
 
@@ -82,14 +86,15 @@ function sideMargin(spec: StudioSurfaceSpec): number {
 function regroup(src: StudioSurface, spec: StudioSurfaceSpec): StudioLayer[] {
   const W: number = src.widthMm;
   const H: number = src.heightMm;
-  const isFullArea = (b: Rect) => b.w >= W * 0.9 && b.h >= H * 0.9;
+  // A line of text may fill the low thermos strip: content all the same, never a backdrop.
+  const isFullArea = (l: StudioLayer, b: Rect) => l.kind !== "text" && b.w >= W * 0.9 && b.h >= H * 0.9;
   const isFullWidth = (l: StudioLayer, b: Rect) => l.kind === "shape" && b.w >= W * 0.9;
   const content: StudioLayer[] = [];
   const out: StudioLayer[] = [];
   for (const l of src.layers) {
     if (l.hidden) continue;
     const b: Rect = layerBounds(l);
-    if (!isFullArea(b) && !isFullWidth(l, b)) content.push(l);
+    if (!isFullArea(l, b) && !isFullWidth(l, b)) content.push(l);
   }
   // Bounds of the real content (texts, photos, QR, small shapes).
   let box: Rect = { x: 0, y: 0, w: W, h: H };
@@ -108,7 +113,7 @@ function regroup(src: StudioSurface, spec: StudioSurfaceSpec): StudioLayer[] {
   for (const l of src.layers) {
     if (l.hidden) continue;
     const b: Rect = layerBounds(l);
-    if (isFullArea(b)) {
+    if (isFullArea(l, b)) {
       out.push({ ...l, x: 0, y: 0, w: spec.widthMm, h: spec.heightMm, rotation: 0 } as StudioLayer);
     } else if (isFullWidth(l, b)) {
       // A band: full new width; its height and place follow the area height.
@@ -266,7 +271,8 @@ export function adaptStudioDoc(
   toSpecs: readonly StudioSurfaceSpec[],
   opts: AdaptOptions = {},
 ): StudioDoc {
-  const src: StudioSurface = doc.surfaces[0]!;
+  // Automatic ink belongs to the body it was picked for (white on the red thermos): start from the design's own colours.
+  const src: StudioSurface = withoutAutoInk(doc.surfaces[0]!);
   const spec: StudioSurfaceSpec = toSpecs[0]!;
   const from: Orientation = orientation(doc.kind, src.widthMm, src.heightMm);
   const to: Orientation = orientation(toKind, spec.widthMm, spec.heightMm);
@@ -279,8 +285,12 @@ export function adaptStudioDoc(
   } else {
     surfaces = [{ ...surfaceBase(spec), background: src.background, layers: regroup(src, spec) }];
   }
+  // What the thermos kept for its other way round stays with it.
+  const { turned: _turned, kept: _kept, ...own } = doc;
+  void _turned;
+  void _kept;
   return {
-    ...doc,
+    ...own,
     id: studioId("d"),
     kind: toKind,
     surfaces: surfaces.map((s) => {

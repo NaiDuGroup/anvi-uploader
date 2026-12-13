@@ -18,10 +18,14 @@ import { recolorForProduct } from "./adapt";
 import { isNearWhite } from "./contrast";
 import type { StudioLocalized } from "./i18n";
 import { applyStudioFields, printedFields, type StudioColorFieldKey, type StudioFields } from "./smartFields";
-import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
+import { isSheetKind, surfaceBase, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
 import { CARD_TEMPLATES } from "./cardTemplates";
 import { CARD_SAMPLES as FLOW_SAMPLES, cardHasData, expandStack, logoOrFallback, type TplStack } from "./cardTemplates/stack";
 import { FLYER_TEMPLATES } from "./flyerTemplates";
+import { BAND_TEMPLATES } from "./bandTemplates";
+import { TALL_TEMPLATES } from "./tallTemplates";
+import { startSizes } from "./thermosText";
+import { startInkSurface } from "./productInk";
 import { flowName, flowText, hasField, type TplFlow } from "./flow";
 import { isTallFlyer } from "./flyer";
 
@@ -46,8 +50,12 @@ import { isTallFlyer } from "./flyer";
  * - `flyer` — flyer file A6 / A5 / A4 (portrait, √2, with 2 mm bleed, `flyerTemplates/`): the
  *   same shares on every ISO size; `flyerDl` — the tall DL file (99 × 210), else `flyer` stretched.
  */
-export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl";
-export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait" };
+/**
+ * - `band` — along the thermos (170 × 25 mm, `bandTemplates.ts`): shares of the area, sizes of its height;
+ *   `tall` — upright on it (25 × 170 mm, `tallTemplates.ts`), sizes of its width.
+ */
+export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl" | "band" | "tall";
+export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait", thermos: "band" };
 
 /** Flyer gallery: what the flyer is for (Moldova). */
 export const FLYER_PURPOSES = [
@@ -185,6 +193,8 @@ export type TplText = {
   bindColor?: StudioColorFieldKey;
   /** Free-text slot the business-card short edit rewrites (`slot:<id>` layer name). */
   slot?: string;
+  /** Upright thermos texts that follow the name: its letters one under another, or its first letters (`thermosText.ts`). */
+  mark?: "letters" | "initial";
   /** Business cards: the initials of the company / name (a monogram in place of a missing logo). */
   initials?: boolean;
   /** Dropped once the customer typed details but left this field empty (its badge, line, icon go with it). */
@@ -217,6 +227,8 @@ export type TplPhoto = {
   frame?: { color: string; mm: number };
   rot?: number;
   logo?: boolean;
+  /** Thermos: the logo moves up to the text on its right (along) or under it (upright): `StudioImageLayer.slot`. */
+  hug?: boolean;
   /** Business cards: drawn instead of an empty logo spot once the customer typed details without a logo. */
   fallback?: TplLayer[];
   /** Dropped once the customer typed details but left this field empty. */
@@ -808,8 +820,8 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
   },
 ];
 
-/** Every template: the occasion / industry ones and the business-card families (`cardTemplates/`). */
-export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES];
+/** Every template: the occasion / industry ones, the business-card families (`cardTemplates/`), flyers and the thermos band. */
+export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES, ...BAND_TEMPLATES, ...TALL_TEMPLATES];
 
 // ─── Instantiation ────────────────────────────────────────────────────────
 
@@ -818,7 +830,17 @@ const TEXT_PAD = 0.08;
 export const TEMPLATE_MIN_PT = 7;
 
 export function templateKinds(tpl: StudioTemplate): StudioKind[] {
-  return (["mug", "notebook", "pen", "card", "flyer"] as const).filter((k) => tpl.layouts[KIND_ORIENTATION[k]] != null);
+  return (["mug", "notebook", "pen", "card", "flyer", "thermos"] as const).filter((k) => templateLayout(tpl, k) != null);
+}
+
+/** The template's layout for this product; a thermos one lies along it (`band`) or stands upright (`tall`). */
+export function templateLayout(tpl: StudioTemplate, kind: StudioKind): TplLayer[] | undefined {
+  return tpl.layouts[KIND_ORIENTATION[kind]] ?? (kind === "thermos" ? tpl.layouts.tall : undefined);
+}
+
+/** Thermos: a template that stands upright. */
+export function isUprightTemplate(tpl: StudioTemplate): boolean {
+  return tpl.layouts.tall != null;
 }
 
 export interface StudioTemplateFilter {
@@ -830,7 +852,7 @@ export interface StudioTemplateFilter {
 export function studioTemplatesFor(kind: StudioKind, filter: StudioTemplateFilter = {}): StudioTemplate[] {
   return STUDIO_TEMPLATES.filter(
     (t) =>
-      t.layouts[KIND_ORIENTATION[kind]] != null &&
+      templateLayout(t, kind) != null &&
       t.side !== "back" &&
       (!filter.occasion || t.occasion === filter.occasion) &&
       (!filter.industry || (t.industries ?? []).includes(filter.industry)),
@@ -894,6 +916,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.bind || l.ph ? { placeholder: true } : {}),
         ...(l.bindColor ? { bindColor: l.bindColor } : {}),
         ...(l.slot ? { name: `slot:${l.slot}` } : {}),
+        ...(l.mark ? { name: l.mark } : {}),
       };
       return t;
     }
@@ -924,6 +947,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         crop: { zoom: 1, ox: 0, oy: 0 },
         ...(l.frame ? { frame: { color: l.frame.color, widthMm: l.frame.mm } } : {}),
         ...(l.logo ? { bind: "logo" as const, name: "logo" } : {}),
+        ...(l.hug ? { slot: { x: b.x, y: b.y, w: b.w, h: b.h } } : {}),
       };
     }
     case "stack":
@@ -952,7 +976,8 @@ export function instantiateStudioTemplate(
   fields: StudioFields = {},
   productColorHex?: string | null,
 ): StudioDoc {
-  const spec: StudioSurfaceSpec = specs[0]!;
+  // A thermos template brings its own way round (along / upright).
+  const spec: StudioSurfaceSpec = (kind === "thermos" ? thermosSpecs(specs, isUprightTemplate(tpl) ? "across" : "along") : specs)[0]!;
   const doc: StudioDoc = {
     v: STUDIO_DOC_VERSION,
     id: studioId("d"),
@@ -963,6 +988,8 @@ export function instantiateStudioTemplate(
     updatedAt: 0,
   };
   const filled: StudioDoc = applyStudioFields(doc, fields);
+  // Thermos: readable on any body colour, and the template's own colours come back with a white one.
+  if (kind === "thermos") return { ...filled, surfaces: filled.surfaces.map((s) => startSizes(startInkSurface(s, productColorHex ?? "#ffffff"))) };
   if (kind !== "pen" && !isColouredMug(kind, productColorHex)) return filled;
   // On a pen / a coloured mug the body colour shows: texts that would vanish on it take white / navy.
   return { ...filled, surfaces: filled.surfaces.map((s) => recolorForProduct(s, productColorHex ?? "#ffffff")) };
@@ -986,7 +1013,7 @@ export function templateSurface(
   const H: number = spec.heightMm;
   const thin: TplLayer[] | undefined = kind === "pen" && H < PEN_THIN_MM ? tpl.stripThin : undefined;
   const tall: TplLayer[] | undefined = kind === "flyer" && isTallFlyer(W, H) ? tpl.layouts.flyerDl : undefined;
-  const layout: TplLayer[] = thin ?? tall ?? tpl.layouts[KIND_ORIENTATION[kind]] ?? tpl.layouts.landscape ?? tpl.layouts.portrait ?? [];
+  const layout: TplLayer[] = thin ?? tall ?? templateLayout(tpl, kind) ?? tpl.layouts.landscape ?? tpl.layouts.portrait ?? [];
   const site: string = fields.site?.trim() ?? "";
   // An optional field left empty takes its decoration with it (once the customer typed anything).
   const typed: boolean = cardHasData(fields);
@@ -998,6 +1025,8 @@ export function templateSurface(
     .filter(shown);
   let flowNo = 0;
   const layers: StudioLayer[] = flat.flatMap((l) => (l.k === "flow" ? expandFlow(l, `f${flowNo++}`, fields, W, H, lang) : [buildLayer(l, W, H, lang)])).map((built) => {
+    // A logo is shown whole, wide or tall (business cards and flyers fit theirs in `cardBuild.ts`).
+    if (built.kind === "image" && built.bind === "logo" && !isSheetKind(kind)) return { ...built, fit: "contain" as const };
     return built.kind === "qr" && site && !built.bind ? { ...built, qr: { type: "url", data: { url: site } } } : built;
   });
   return { ...surfaceBase(spec), background: templateBackground(kind, tpl.background, productColorHex), layers };

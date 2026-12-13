@@ -1,5 +1,6 @@
 import { layerBounds, ptToMm, type Rect, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
 import { MUG_HANDLE_ZONE_MM } from "./surfaces";
+import { INITIAL_MARK, fitThermosText, followName, settleLogo } from "./thermosText";
 
 /**
  * Text boxes after a re-measure (fonts loaded, «Datele mele» filled, template
@@ -92,15 +93,65 @@ export function textBandWidth(l: StudioTextLayer, surface: Pick<StudioSurface, "
   return half > 1 ? half * 2 : null;
 }
 
+/** Air kept between a band text and the figure or logo next to it (mm). */
+const BESIDE_GAP_MM = 1.5;
+
+/**
+ * Thermos, along: message, figures and logo share one 25 mm line, so a longer
+ * name must stop before the hearts or the logo beside it, not run over them.
+ * Room around the text's anchor (mm of width), or null when nothing is beside it.
+ */
+function roomBeside(l: StudioTextLayer, surface: StudioSurface): number | null {
+  const b: Rect = layerBounds(l);
+  const anchor: number = l.align === "left" ? b.x : l.align === "right" ? b.x + b.w : b.x + b.w / 2;
+  let left = Infinity;
+  let right = Infinity;
+  for (const o of surface.layers) {
+    if (o.hidden || (o.kind !== "shape" && o.kind !== "image")) continue;
+    const r: Rect = layerBounds(o);
+    if (r.y >= b.y + b.h - 0.3 || r.y + r.h <= b.y + 0.3) continue;
+    if (r.x >= anchor) right = Math.min(right, r.x - BESIDE_GAP_MM - anchor);
+    else if (r.x + r.w <= anchor) left = Math.min(left, anchor - (r.x + r.w) - BESIDE_GAP_MM);
+  }
+  const room: number = l.align === "left" ? right : l.align === "right" ? left : Math.min(left, right) * 2;
+  return Number.isFinite(room) && room > 5 ? room : null;
+}
+
 function bandFor(l: StudioTextLayer, mode: TextBandMode, surface: StudioSurface, kind: StudioDoc["kind"]): number | null {
   if (mode === "none" || (mode === "bound" && l.bind == null && l.placeholder !== true)) return null;
-  return textBandWidth(l, surface, kind);
+  const band: number | null = textBandWidth(l, surface, kind);
+  if (kind !== "thermos" || band == null) return band;
+  return Math.min(band, roomBeside(l, surface) ?? band);
+}
+
+/** Thermos texts in their room, at the largest size that fits (`thermosText.ts`). */
+function fitThermosSurface(s0: StudioSurface, measure: MeasureText, mode: TextBandMode): StudioSurface {
+  const s: StudioSurface = followName(s0);
+  let changed: boolean = s !== s0;
+  const layers = s.layers.map((l) => {
+    if (l.kind === "image" && mode === "all") {
+      const f = settleLogo(l, s.heightMm > s.widthMm);
+      if (f !== l) changed = true;
+      return f;
+    }
+    if (l.kind !== "text") return l;
+    const free: boolean = mode === "none" || (mode === "bound" && l.bind == null && l.placeholder !== true && l.name !== INITIAL_MARK);
+    const f = free ? fitTextLayer(l, measure, null) : fitThermosText(l, measure, s, bandFor(l, mode, s, "thermos"));
+    if (f !== l) changed = true;
+    return f;
+  });
+  return changed ? { ...s, layers } : s0;
 }
 
 /** Every text box of the document re-measured; same object when nothing changed. */
 export function fitDocTexts(doc: StudioDoc, measure: MeasureText, mode: TextBandMode = "none"): StudioDoc {
   let changed = false;
   const surfaces = doc.surfaces.map((s) => {
+    if (doc.kind === "thermos") {
+      const f = fitThermosSurface(s, measure, mode);
+      if (f !== s) changed = true;
+      return f;
+    }
     let sChanged = false;
     const layers = s.layers.map((l) => {
       if (l.kind !== "text") return l;

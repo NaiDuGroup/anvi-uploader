@@ -619,6 +619,8 @@ export interface TranslationDictionary {
         pickItem: string;
         dismiss: string;
         also: string;
+        /** «Термос» (stock item tile). */
+        thermos: string;
         set: string;
         setHint: string;
         /** Button of the gift set hint: opens the «Набор» dialog. */
@@ -1870,6 +1872,32 @@ export interface TranslationDictionary {
     penProductCatalogEmpty: string;
     penProductOtherLabel: string;
     penProductOtherHint: string;
+  };
+  /** Walk-in thermos page (`/thermos`). */
+  thermos: {
+    notesPlaceholder: string;
+    /** The warning before an abandoned page starts over. */
+    idleTitle: string;
+    idleText: (seconds: number) => string;
+    idleStay: string;
+    productThermos: string;
+    stepDesign: string;
+    stepDetails: string;
+    stepProgressLine: (step: number, total: number, stepName: string) => string;
+    lead: string;
+    price: (mdl: number) => string;
+    design: string;
+    designContinue: string;
+    designHint: string;
+    ownFile: string;
+    ownFileHint: string;
+    color: string;
+    file: string;
+    total: string;
+    useDesign: string;
+    verifyLead: string;
+    previewAlt: string;
+    unavailable: string;
   };
   approve: {
     title: string;
@@ -3303,6 +3331,8 @@ export interface TranslationDictionary {
     sitePrintSizeHint: string;
     uvIncludedPrint: string;
     uvDtfMethod: string;
+    /** The print size is a starting value, changed per order at the same price. */
+    uvSizeEditable: string;
     uvIncludedPrintHint: string;
     sellableHint: string;
     variantsSection: string;
@@ -3727,6 +3757,8 @@ export interface TranslationDictionary {
   pricePending: {
     chooseType: string;
     notPaperHint: string;
+    /** Same, while the product menu has the «Термосы» tile. */
+    notPaperHintWithThermosTile: string;
     notPaperAction: string;
     customTypeLabel: string;
     customTypeHint: string;

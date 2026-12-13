@@ -1,3 +1,4 @@
+import { plainSlotText } from "./thermosText";
 import { z } from "zod";
 import { qrPayload } from "./qr";
 import { placeFree } from "./layerFactory";
@@ -172,7 +173,8 @@ export function fieldsFromDoc(doc: StudioDoc): StudioFields {
       // Flyer flows are wrapped / list-formatted: the short edit keeps their source in the fields.
       if (l.kind === "text" && l.bind && !l.placeholder && l.text.trim() && !parseFlowName(l.name)) {
         const k = l.bind as SmartTextKey;
-        if (!out[k]) out[k] = l.text.trim();
+        // (An upright thermos name is broken into lines by the Studio: the field is what was typed.)
+        if (!out[k]) out[k] = (doc.kind === "thermos" ? plainSlotText(l, s.heightMm > s.widthMm) : l.text).trim();
       } else if (l.kind === "image" && l.bind === "logo" && l.src && !out.logo) {
         out.logo = l.src;
       } else if (l.kind === "shape" && l.bindColor && l.fill && !out[l.bindColor]) {

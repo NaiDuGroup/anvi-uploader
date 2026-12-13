@@ -86,12 +86,12 @@ function parseHex(hex: string): [number, number, number] | null {
  * red when it practically disappears (same lightness and same colour family),
  * yellow when it is hard to read; null when readable.
  */
-export function textContrastLevel(color: string, under: string): "red" | "yellow" | null {
+export function textContrastLevel(color: string, under: string, yellowRatio: number = TEXT_YELLOW_RATIO): "red" | "yellow" | null {
   const ratio: number | null = contrastRatio(color, under);
   const d: number = rgbDistance(color, under);
   if (ratio == null || !Number.isFinite(d)) return null;
   if (d < SAME_COLOUR_DISTANCE || (ratio < TEXT_RED_RATIO && d < HUE_APART_DISTANCE)) return "red";
-  if (ratio < TEXT_YELLOW_RATIO || d < LOOK_ALIKE_DISTANCE) return "yellow";
+  if (ratio < yellowRatio || d < LOOK_ALIKE_DISTANCE) return "yellow";
   return null;
 }
 

@@ -137,7 +137,7 @@ describe("catalog mapping", () => {
   });
 
   it("uses unique SKUs and slugs", () => {
-    const skus = SHOP_PRODUCTS.flatMap((p) => p.options.map((o) => o.sku));
+    const skus = SHOP_PRODUCTS.flatMap((p) => p.options.map((o) => o.variantSku ?? o.sku));
     expect(new Set(skus).size).toBe(skus.length);
     expect(new Set(SHOP_PRODUCTS.map((p) => p.slug)).size).toBe(SHOP_PRODUCTS.length);
   });

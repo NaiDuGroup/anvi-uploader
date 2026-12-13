@@ -1,3 +1,5 @@
+import { layerBounds, type Rect, type StudioSurface } from "./document";
+
 /**
  * Fit of the print area in the editor viewport, keeping clear of a floating
  * corner card (the live 3D preview dock). Pure.
@@ -63,4 +65,27 @@ export function canvasMargin(area: { w: number; h: number }, touch: boolean, mar
  */
 export function selectionPadding(boxScreenH: number, anchor: number): number {
   return boxScreenH < anchor * 3 ? Math.round(anchor * 0.75) : 0;
+}
+
+/**
+ * Thermos: the part of the strip the editor opens on. Upright (25 × 170 mm)
+ * the whole strip would leave letters a few pixels high, so the view holds the
+ * design with some room; `focusId` — the layer whose properties are open on a
+ * phone — narrows it to that layer. Along, the whole strip shows unless
+ * focused. Follows saved changes only (the document), never a drag in progress.
+ */
+export function thermosViewArea(surface: StudioSurface, focusId: string | null): Rect | null {
+  const tall: boolean = surface.heightMm > surface.widthMm;
+  const length: number = tall ? surface.heightMm : surface.widthMm;
+  const layer = focusId ? surface.layers.find((l) => l.id === focusId) : undefined;
+  const boxes: Rect[] = (layer ? [layer] : surface.layers.filter((l) => !l.hidden)).map((l) => layerBounds(l));
+  if (!tall && !layer) return null;
+  const from: number = boxes.length ? Math.max(0, Math.min(...boxes.map((b) => (tall ? b.y : b.x)))) : length * 0.25;
+  const to: number = boxes.length ? Math.min(length, Math.max(...boxes.map((b) => (tall ? b.y + b.h : b.x + b.w)))) : length * 0.75;
+  const least: number = layer ? 45 : 90;
+  const size: number = Math.min(length, Math.max(least, Math.ceil((to - from + 16) / 10) * 10));
+  // In steps, so nudging a layer does not shake the view.
+  const mid: number = Math.round((from + to) / 2 / 10) * 10;
+  const start: number = Math.max(0, Math.min(length - size, mid - size / 2));
+  return tall ? { x: 0, y: start, w: surface.widthMm, h: size } : { x: start, y: 0, w: size, h: surface.heightMm };
 }

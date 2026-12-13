@@ -2,7 +2,6 @@
 
 import { startTransition, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { formatPrice } from "@/lib/storefront/format";
-import { useLiveQuote } from "@/lib/storefront/quoteClient";
 import { STUDIO_PHOTO_MAX_BYTES, STUDIO_PHOTO_TYPES } from "@/lib/studio/assets";
 import { panCrop, type StudioImageLayer, type StudioTextLayer } from "@/lib/studio/document";
 import { imageEffectiveDpi } from "@/lib/studio/document";
@@ -16,11 +15,17 @@ import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDr
 import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
 import { isTemplateDefaultText, personaliseSlots, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
-import { studioTemplateById } from "@/lib/studio/templates";
+import { thermosTwinTemplateId } from "@/lib/studio/tallTemplates";
+import { instantiateStudioTemplate, studioTemplateById } from "@/lib/studio/templates";
+import { canBringBack, turnThermosDoc } from "@/lib/studio/turnThermos";
+import { STUDIO_TEXT_FIELD_KEYS } from "@/lib/studio/smartFields";
+import { plainSlotText } from "@/lib/studio/thermosText";
+import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { OptionPicker } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
+import { useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
@@ -63,6 +68,7 @@ export function StudioPersonalise({
   const ts = studioStartT(api.lang);
   const t = studioShopT(api.lang);
   const { t: shopT } = useShopLang();
+  const host = useStudioHost();
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
   const slots: StudioSlot[] = useMemo(() => personaliseSlots(api.doc), [api.doc]);
@@ -73,21 +79,33 @@ export function StudioPersonalise({
   useEffect(() => {
     root.current?.scrollIntoView({ block: "start" });
   }, []);
-  const radiusMm: number = look.mug ? ((look.mug.shape.topDiameterCm + look.mug.shape.bottomDiameterCm) / 4) * 10 : 0;
-  const centers = look.mug ? mugViewCenters(api.spec.widthMm, radiusMm) : null;
+  const radiusMm: number = look.wrapRadiusMm ?? 0;
+  const centers = radiusMm ? mugViewCenters(api.spec.widthMm, radiusMm) : null;
   // Opens turned like the template thumbnail (towards the photos); the buttons turn it a quarter at a time.
-  const [auto] = useState<number>(() => (look.mug ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
+  const [auto] = useState<number>(() => (radiusMm ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
   const [view, setView] = useState<0 | 1 | 2 | null>(null);
   const colorChoices = useMemo(() => studioColorChoices(api.product.variants), [api.product.variants]);
   const tpl = studioTemplateById(api.doc.templateId);
   const quoteLine = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, 1) : null), [api.kind, api.product, api.variant]);
-  const quote = useLiveQuote(quoteLine, api.lang);
+  const quote = useStudioQuote(quoteLine, api.lang, api.variant, 1);
   const price: number | null =
     quote.status === "done" && quote.line.ok ? quote.line.total : quote.status === "loading" && quote.previous?.ok ? quote.previous.total : null;
 
   const go = () => {
     if (q.blocks || q.yellow > 0) setDialog(true);
     else onContinue();
+  };
+  // Thermos: the same design the other way round, with the customer's texts and photos.
+  const layout: ThermosLayout | null = docThermosLayout(api.doc);
+  const twin = layout ? studioTemplateById(thermosTwinTemplateId(api.doc.templateId)) : null;
+  const canTurn: boolean = twin != null || canBringBack(api.doc);
+  /** Typed, but this way round has no place for it. */
+  const keptKeys = layout ? STUDIO_TEXT_FIELD_KEYS.filter((k) => api.doc.kept?.[k]) : [];
+  const tooSmall: boolean = layout === "across" && q.items.some((it) => it.code === "textUprightSmall");
+  const turn = () => {
+    if (!canTurn) return;
+    const fresh = twin ? instantiateStudioTemplate(twin, api.kind, api.specs, api.lang, {}, api.productColor) : null;
+    api.setDoc(fitAllTextBoxes(turnThermosDoc(api.doc, fresh, api.productColor), "all"));
   };
   const layerOf = (id: string) => api.doc.surfaces.flatMap((s) => s.layers).find((l) => l.id === id);
 
@@ -152,6 +170,39 @@ export function StudioPersonalise({
 
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{ts("noSlots")}</p> : null}
+        {layout && (canTurn || keptKeys.length > 0) ? (
+          <div className="flex flex-col gap-2" data-studio-layout-switch>
+            {canTurn ? (
+            <div role="group" aria-label={ts("layoutLabel")} className="flex gap-1 rounded-[11px] bg-(--soft) p-1">
+              {(["along", "across"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  data-studio-layout={k}
+                  aria-pressed={layout === k}
+                  onClick={() => (layout === k ? undefined : turn())}
+                  className={`min-h-11 flex-1 rounded-lg px-3 text-sm font-bold ${layout === k ? "bg-white shadow-sm" : "text-(--muted)"}`}
+                >
+                  {ts(k === "along" ? "layoutAlong" : "layoutAcross")}
+                </button>
+              ))}
+            </div>
+            ) : null}
+            {keptKeys.length ? (
+              <p role="status" className="m-0 text-sm font-semibold text-(--muted)" data-studio-kept>
+                {ts("keptNoRoom", { what: keptKeys.map((k) => `${ts(FIELD_LABEL[k]!)}: ${api.doc.kept![k]}`).join(" · ") })}
+              </p>
+            ) : null}
+            {tooSmall && canTurn ? (
+              <p role="status" className="m-0 flex flex-wrap items-center gap-x-2 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]" data-studio-layout-advice>
+                {ts("layoutTooSmall")}
+                <button type="button" onClick={turn} className="min-h-9 font-extrabold underline">
+                  {ts("layoutAlong")} →
+                </button>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="flex flex-col gap-3">
           {slots.map((s) =>
             s.kind === "photo" ? (
@@ -167,6 +218,7 @@ export function StudioPersonalise({
                 key={s.layerId}
                 label={s.field === "text" || !FIELD_LABEL[s.field] ? ts("slotText", { n: s.index }) : ts(FIELD_LABEL[s.field]!)}
                 layer={layerOf(s.layerId) as StudioTextLayer}
+                upright={layout === "across"}
                 onChange={(v) => api.setDoc(fitAllTextBoxes(setSlotText(api.doc, s.layerId, v), "all"), `personalise:${s.layerId}`)}
               />
             ),
@@ -185,7 +237,7 @@ export function StudioPersonalise({
             className="shop-btn-dark flex min-h-13 items-center justify-center gap-2 rounded-xl bg-(--ink) px-5 py-3 text-[17px] font-extrabold text-white disabled:opacity-40"
           >
             <span>{ts("continue")}</span>
-            {price != null ? <span className="font-bold opacity-80">· {formatPrice(price, api.lang)}</span> : null}
+            {price != null && !host?.hidePrice ? <span className="font-bold opacity-80">· {formatPrice(price, api.lang)}</span> : null}
           </button>
           {q.blocks ? <span className="text-center text-xs font-bold text-[#a82e22]">{t("qualityBlocked")}</span> : null}
           <button
@@ -219,15 +271,17 @@ export function StudioPersonalise({
   );
 }
 
-function TextSlot({ label, layer, onChange }: { label: string; layer: StudioTextLayer | undefined; onChange: (v: string) => void }) {
+function TextSlot({ label, layer, upright, onChange }: { label: string; layer: StudioTextLayer | undefined; upright: boolean; onChange: (v: string) => void }) {
+  // Upright on a thermos the Studio breaks the lines of a name itself: the field shows what was typed.
+  const own: string = layer ? plainSlotText(layer, upright) : "";
   // A box that started with several lines stays a textarea: switching to an
   // <input> on the first keystroke (the sample's line break gone) lost the focus
   // and the rest of what the customer typed.
-  const hasBreak: boolean = !!layer?.text.includes("\n");
+  const hasBreak: boolean = own.includes("\n");
   const [wasMultiline, setWasMultiline] = useState<boolean>(hasBreak);
   if (hasBreak && !wasMultiline) setWasMultiline(true);
   // A template sample shows as the hint until the customer types.
-  const external: string = !layer || layer.placeholder ? "" : layer.text;
+  const external: string = !layer || layer.placeholder ? "" : own;
   // Letters show at once from the field's own state; the document (and the
   // mug preview redrawn per letter) follows at low priority. A late document
   // value must not roll the field back: the text then appeared late and was
@@ -238,7 +292,7 @@ function TextSlot({ label, layer, onChange }: { label: string; layer: StudioText
   if (!layer) return null;
   const value: string = (synced ?? draft).draft;
   const type = (v: string) => {
-    setDraft((d) => typeSlotDraft(d, v));
+    setDraft((d) => ({ ...typeSlotDraft(d, v) }));
     startTransition(() => onChange(v));
   };
   const multiline: boolean = wasMultiline || hasBreak;
@@ -255,8 +309,8 @@ function TextSlot({ label, layer, onChange }: { label: string; layer: StudioText
         <textarea
           data-studio-slot-text={layer.bind ?? layer.id}
           value={value}
-          placeholder={layer.text}
-          rows={Math.max(2, Math.min(4, layer.text.split("\n").length))}
+          placeholder={own}
+          rows={Math.max(2, Math.min(4, own.split("\n").length))}
           maxLength={400}
           onFocus={selectSample}
           onChange={(e) => type(e.target.value)}
@@ -267,7 +321,7 @@ function TextSlot({ label, layer, onChange }: { label: string; layer: StudioText
           type="text"
           data-studio-slot-text={layer.bind ?? layer.id}
           value={value}
-          placeholder={layer.text}
+          placeholder={own}
           maxLength={400}
           onFocus={selectSample}
           onChange={(e) => type(e.target.value)}
@@ -310,7 +364,7 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
   }, [layer, assets, boxW, boxH, pxPerMm, api.version]);
 
   if (!layer) return null;
-  const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop">>, tag?: string) => api.setDoc(setSlotPhoto(api.doc, layer.id, patch), tag);
+  const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop">>, tag?: string) => api.setDoc(fitAllTextBoxes(setSlotPhoto(api.doc, layer.id, patch), patch.src ? "all" : "none"), tag);
   const zoomBy = (f: number) => set({ crop: { ...layer.crop, zoom: Math.max(1, Math.min(3, Math.round(layer.crop.zoom * f * 100) / 100)) } }, `zoom:${layer.id}`);
   const dpi: number | null = imageEffectiveDpi(layer);
   const lowRes: boolean = dpi != null && dpiLevel(dpi, api.spec.dpi) === "low";

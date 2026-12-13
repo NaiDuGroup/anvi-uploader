@@ -10,6 +10,7 @@ import {
   studioQualityMessage,
   type StudioQualityItem,
 } from "@/lib/studio/quality";
+import { studioLogoSampler } from "@/lib/studio/logoSampler";
 import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import type { StudioEditorApi } from "./StudioApp";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -32,7 +33,8 @@ export function useStudioQuality(api: Pick<StudioEditorApi, "doc" | "specs" | "p
   const { doc, specs, productColor, renderAssets, version } = api;
   return useMemo(() => {
     const photoColorAt = renderAssets ? studioPhotoSampler(doc, specs, renderAssets) : null;
-    const items = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}) });
+    const imageLostShare = renderAssets ? studioLogoSampler(renderAssets) : null;
+    const items = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
     const c = studioQualityCounts(items);
     // Reds first, then yellows, each in layer order.
     items.sort((a, b) => (a.level === b.level ? 0 : a.level === "red" ? -1 : 1));
@@ -165,11 +167,8 @@ export function StudioQualityDialog({
     };
   }, []);
   return (
-    <div role="dialog" aria-modal="true" aria-label={t("qualityDialog")} className="fixed inset-0 z-[80] flex items-end justify-center bg-[rgba(20,33,61,0.45)] md:items-center" onClick={onClose}>
-      <div
-        className="flex max-h-[85vh] w-full max-w-[460px] flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-4 md:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div role="dialog" aria-modal="true" aria-label={t("qualityDialog")} className="fixed inset-0 z-[80] flex items-end justify-center bg-[rgba(20,33,61,0.45)] md:items-center">
+      <div className="flex max-h-[85vh] w-full max-w-[460px] flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-4 md:rounded-2xl">
         <StudioQualityList q={q} lang={lang} onPick={onPick} />
         {q.blocks ? (
           <p role="alert" className="m-0 rounded-xl bg-[#fdecea] px-3 py-2 text-sm font-bold text-[#a82e22]">

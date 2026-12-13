@@ -17,6 +17,7 @@ export type ShopCategorySlug =
   | "jucarii"
   // Whole stock on the shop (2026-11-05).
   | "sticle"
+  | "termosuri"
   | "jocuri"
   | "craciun"
   | "cadouri";
@@ -38,9 +39,9 @@ export interface ShopUvZoneLine {
   id: "main";
   placement: "front";
   /**
-   * Print size: only when the item card has no print parameters — the
-   * product's fallback zone (`fallbackPrintAreaCm`); the engine otherwise
-   * takes the card's size.
+   * Print size: only when the engine does not take the card's — the card has
+   * none (the product's `fallbackPrintAreaCm`) or lets the order change it
+   * (`printSizeEditable`: the shop still sends the card's size).
    */
   widthCm?: number;
   heightCm?: number;
@@ -136,6 +137,8 @@ export interface ShopVariant {
   id: string;
   label: string;
   hex: string;
+  /** Metallic paint (gold thermos): the drawn and 3D product shine. */
+  metallic?: boolean;
   images: string[];
   /** Subset of `images` (at the end) showing the model in another colour — captioned in the gallery. */
   lifestyleImages?: string[];
@@ -147,7 +150,10 @@ export interface ShopVariant {
   stock: number | null;
   /** UV stock item (`uvItem`): its print norms for the quote line. */
   uvNorms?: ShopUvNorms;
-  /** UV stock item without print parameters on its card: the product's fallback print zone. */
+  /**
+   * UV stock item whose line must carry the print size: the card's when the order may change it
+   * (`printSizeEditable`), the product's fallback zone when the card has none.
+   */
   uvZone?: { widthCm: number; heightCm: number };
   /**
    * UV stock item (`uvItem`): the main print size the UV engine prices — the
@@ -263,11 +269,11 @@ export interface ShopProduct {
   editorHref: string | null;
   /**
    * ANVI Studio can design this product although it has no (old) editor link:
-   * UV mugs / pens (`uvItem`) and mugs without the old editor. Used only where
+   * UV mugs / pens / thermoses (`uvItem`) and mugs without the old editor. Used only where
    * the Studio flag is on (`studioEditorAllowed`); customers without it see
    * the product exactly as before. See `productStudioKind` (design.ts).
    */
-  studioKind?: "mug" | "pen";
+  studioKind?: "mug" | "pen" | "thermos";
   /** Studio mug look: the option colour is the inside (body stays white), e.g. RADEK / AKEBIA. */
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (PARTAS) or a pen set printed on its case (KIOTO); default a pen. */

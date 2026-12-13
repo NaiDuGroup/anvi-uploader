@@ -2,14 +2,19 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { studioViewsT } from "@/lib/studio/i18n.views";
-import { MUG_VIEWS, isMagicMug, mugOpeningU, mugViewOfU, mugViewU, type MugView } from "@/lib/studio/mugViews";
+import { MUG_VIEWS, hasMugViews, isMagicMug, mugOpeningU, mugViewOfU, mugViewU, type MugView } from "@/lib/studio/mugViews";
+import type { ThermosView } from "@/lib/thermos/thermosGeometry";
+import { use3dAvailable } from "@/lib/studio/webgl";
+import { thermosLayoutOf } from "@/lib/thermos/thermosPrint";
 import type { StudioEditorApi } from "./StudioApp";
 
 /**
- * Fixed views of the 3D mug (Stânga / Față / Dreapta; dragging still turns
- * it) and, on a magic mug, the Rece / Fierbinte toggle. The hook keeps the
- * state; the 3D preview gets `viewRequest` and `magic`, the bar goes over or
- * under it. Automation: `data-studio-view="left|front|right"`,
+ * Fixed views of the 3D mug (Stânga / Față / Dreapta; dragging still turns it)
+ * and, on a magic mug, the Rece / Fierbinte toggle. The thermos is printed on
+ * its front only: «Față» and one view to read the print from — lying down for a
+ * design along it, close up for an upright one. The hook keeps the state; the
+ * 3D preview gets `viewRequest` and `magic`, the bar goes over or under it.
+ * Automation: `data-studio-view="left|front|right|lying|close"`,
  * `data-studio-magic="cold|hot"`.
  */
 
@@ -44,22 +49,56 @@ export function useMugViewControls(
 ): {
   viewRequest: { u: number; n: number } | null;
   magic: "cold" | "hot" | null;
+  thermosView: ThermosView;
   bar: ReactNode;
 } {
   const t = studioViewsT(api.lang);
   const magicMug: boolean = useIsMagicMug(api);
+  // On the flat picture shown in place of the 3D there is nothing to turn.
+  const canTurn: boolean = use3dAvailable();
   const [req, setReq] = useState<{ view: MugView; n: number } | null>(null);
   const [opening] = useState<MugView>(() => mugViewOfU(api.spec, mugOpeningU(api.doc, api.spec)));
   const [magic, setMagic] = useState<"cold" | "hot">("hot");
+  const [reading, setReading] = useState(false);
   const active: MugView = req?.view ?? opening;
   const viewRequest = useMemo(() => (req ? { u: mugViewU(api.spec, req.view), n: req.n } : null), [req, api.spec]);
-  if (api.kind !== "mug") return { viewRequest: null, magic: null, bar: null };
   const h: string = opts.size === "sm" ? "min-h-9 px-2 text-xs" : "min-h-11 px-3 text-sm";
   const seg = (on: boolean) => `${h} rounded-[8px] font-bold ${on ? "bg-(--ink) text-white" : "text-(--ink)"}`;
+  if (api.kind === "thermos") {
+    const readView: ThermosView = thermosLayoutOf(api.spec) === "along" ? "lying" : "close";
+    const now: ThermosView = reading ? readView : "front";
+    return {
+      viewRequest: req ? { u: 0.5, n: req.n } : null,
+      magic: null,
+      thermosView: now,
+      bar: !canTurn ? null : (
+        <div role="group" aria-label={t("views")} className="flex self-start rounded-[10px] bg-white/95 p-0.5 shadow-[0_2px_8px_rgba(20,33,61,0.12)]">
+          {(["front", readView] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              data-studio-view={v}
+              aria-pressed={now === v}
+              onClick={(e) => {
+                e.stopPropagation();
+                setReading(v !== "front");
+                // Back to the front after the customer turned it by hand.
+                setReq((r) => ({ view: "front", n: (r?.n ?? 0) + 1 }));
+              }}
+              className={seg(now === v)}
+            >
+              {t(v === "front" ? "viewStanding" : v === "lying" ? "viewLying" : "closeUp")}
+            </button>
+          ))}
+        </div>
+      ),
+    };
+  }
+  if (!hasMugViews(api.kind)) return { viewRequest: null, magic: null, thermosView: "front", bar: null };
   // Without a 3D model (flat preview) the view buttons have nothing to turn.
   const bar = (
     <div className="flex flex-wrap items-center gap-2">
-      {api.item?.has3dPreview !== false ? (
+      {canTurn && api.item?.has3dPreview !== false ? (
         <div role="group" aria-label={t("views")} className="flex rounded-[10px] bg-white/95 p-0.5 shadow-[0_2px_8px_rgba(20,33,61,0.12)]">
           {MUG_VIEWS.map((v) => (
             <button
@@ -100,5 +139,5 @@ export function useMugViewControls(
       ) : null}
     </div>
   );
-  return { viewRequest, magic: magicMug ? magic : null, bar };
+  return { viewRequest, magic: magicMug ? magic : null, thermosView: "front", bar };
 }

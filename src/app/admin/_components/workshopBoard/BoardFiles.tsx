@@ -3,6 +3,7 @@
 import { createContext, useContext, useState } from "react";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
+import { ThermosLidHint } from "@/components/ThermosLidHint";
 import type { WorkshopBoardFile } from "@/lib/workshopBoard/types";
 import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { lineFileCopiesSummary } from "@/lib/workshopBoard/fileCopiesSummary";
@@ -27,10 +28,13 @@ function isExternalUrl(url: string): boolean {
 export function FileThumbnailStrip({
   files,
   showCopies = false,
+  thermos = false,
 }: {
   files: WorkshopBoardFile[];
   /** Per-file copies («A ×70 · B ×40») — wide-format lines only (DTF/UV zones print the line qty each). */
   showCopies?: boolean;
+  /** A thermos line: its link files say which end is the lid too (stored files know it themselves). */
+  thermos?: boolean;
 }) {
   const { t } = useLanguageStore();
   const openFile = useContext(OpenFileContext);
@@ -81,6 +85,7 @@ export function FileThumbnailStrip({
               {copies && <span className="whitespace-nowrap font-semibold"> ×{f.copies}</span>}
             </p>
             {!isExternalUrl(f.fileUrl) && <FileMetaLine fileId={f.id} className="block truncate" />}
+            <ThermosLidHint fileId={f.id} link={isExternalUrl(f.fileUrl)} thermos={thermos} className="mt-0.5" />
           </li>
           );
         })}

@@ -25,6 +25,11 @@ describe("shop nav config", () => {
     expect(SHOP_NAV_GROUPS.find((g) => g.id === "print")!.links).toEqual(["tipografie", "printare", "print-mare-format"]);
   });
 
+  it("puts the thermoses next to the bottles", () => {
+    expect(SHOP_NAV_GROUPS.find((g) => g.links.includes("sticle"))!.links).toEqual(["pixuri", "genti", "sticle", "termosuri", "jocuri"]);
+    expect(["ro", "ru", "en"].map((l) => shopNavName("termosuri", l as "ro"))).toEqual(["Termosuri", "Термосы", "Thermoses"]);
+  });
+
   it("has one seasonal entry: Crăciun, not inside a group", () => {
     expect(SHOP_NAV_SEASONAL).toEqual({ key: "craciun", icon: "snowflake" });
     expect(grouped).not.toContain(SHOP_NAV_SEASONAL!.key);
@@ -76,7 +81,7 @@ describe("buildShopNav", () => {
   });
 
   it("drops a group whose categories are all empty, and an empty seasonal entry", () => {
-    const nav = buildShopNav("ro", { pixuri: { count: 0 }, genti: { count: 0 }, sticle: { count: 0 }, jocuri: { count: 0 }, craciun: { count: 0 } });
+    const nav = buildShopNav("ro", { pixuri: { count: 0 }, genti: { count: 0 }, sticle: { count: 0 }, termosuri: { count: 0 }, jocuri: { count: 0 }, craciun: { count: 0 } });
     expect(nav.groups.map((g) => g.id)).toEqual(["print", "photo-gifts"]);
     expect(nav.seasonal).toBeNull();
   });

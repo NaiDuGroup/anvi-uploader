@@ -245,6 +245,8 @@ export function lineUnavailableText(
   if (out.code === "dtf_zone_too_large_for_item" || out.code === "dtf_zone_side_unavailable") {
     return t("errLinePrintTooLarge", { title });
   }
+  if (out.code === "studio_other_variant") return t("errLineDesignOtherVariant", { title });
+  if (out.code === "studio_file_other_variant") return t("errLineStudioFileOtherVariant", { title });
   if (out.code === "uv_zone_side_unavailable") return t("errLineUvOneSide", { title });
   return t("errLineUnavailable", { title });
 }
