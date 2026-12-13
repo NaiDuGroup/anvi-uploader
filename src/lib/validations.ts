@@ -634,8 +634,12 @@ export const orderConsentSchema = z.object({
   version: z.string().trim().min(1).max(32),
 });
 
+/** Random id of one submission of an order form: a repeated request answers with the order already made (`orderReplay.ts`). Version 4 only: the public link is derived from it. */
+export const submitIdSchema = z.uuidv4();
+
 export const createOrderSchema = z
   .object({
+    submitId: submitIdSchema.optional(),
     // Phone is optional at the schema level. The route-level handler is
     // responsible for either sourcing it from a logged-in customer session
     // (cabinet flow) or rejecting the request when anonymous and missing.

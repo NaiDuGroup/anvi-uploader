@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
+import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { OrderConsentCheckbox } from "@/components/upload/OrderConsentCheckbox";
@@ -123,6 +124,7 @@ export default function NotebookPageClient({
   const [notes, setNotes] = useState("");
   const [copiesStr, setCopiesStr] = useState("1");
   const [gdprAccepted, setGdprAccepted] = useState(false);
+  const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
@@ -255,6 +257,13 @@ export default function NotebookPageClient({
     if (notebookSelection.type === "catalog" && !notebookSelection.productId) return;
     const copiesParsed = parseAdminCopiesInput(copiesStr);
     if (copiesParsed === null) return;
+    const submitId = submitIds.for({
+      phone,
+      notes: notes.trim(),
+      copies: copiesParsed,
+      product: notebookSelection,
+      design: { template: selectedTemplate.id, text, fontFamily, textColor, backgroundColor, photoUrls, photoSettings },
+    });
     setSubmitting(true);
 
     try {
@@ -313,6 +322,7 @@ export default function NotebookPageClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          submitId,
           phone,
           notes: notes.trim() || undefined,
           consent: orderConsentPayload(),
@@ -356,6 +366,7 @@ export default function NotebookPageClient({
         throw new Error(body.error ?? "Failed to create order");
       }
       const order = await orderRes.json();
+      submitIds.clear();
       setOrderResult({
         id: order.id,
         orderNumber: order.orderNumber,
@@ -379,6 +390,7 @@ export default function NotebookPageClient({
     textColor,
     backgroundColor,
     notebookSelection,
+    submitIds,
   ]);
 
   const copyTrackingLink = () => {

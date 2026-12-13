@@ -1,5 +1,6 @@
 "use client";
 
+import { useSubmitIds } from "@/hooks/useSubmitIds";
 import type { GarmentPriceTier } from "@/lib/dtf/garmentPriceTiers";
 import { mugPickerPriceLabel, mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 import {
@@ -512,6 +513,7 @@ export default function CabinetNewOrderClient({
     useState<LfItemStatus>(INACTIVE_ITEM_STATUS);
 
   const [notes, setNotes] = useState("");
+  const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<SubmitFailure | null>(null);
   const [activeTab, setActiveTab] = useState<ProductType>("paper_print");
@@ -1167,6 +1169,16 @@ export default function CabinetNewOrderClient({
         }
       }
 
+      const submitId = submitIds.for({
+        notes: notes.trim(),
+        paper: paperIncluded ? paper : null,
+        mugs: mugRows.map((r) => r.value),
+        notebooks: nbRows.map((r) => r.value),
+        pens: penRows.map((r) => r.value),
+        largeFormat: lfItems.filter((it) => lfStatuses[it.id]?.active).map((it) => it.value),
+        cards: bcIncluded ? bc : null,
+        flyers: flyerIncluded ? flyer : null,
+      });
       const lines: Record<string, unknown>[] = [];
       if (paperIncluded) lines.push(...(await buildPaperLines()));
       for (const row of mugRows) lines.push(await buildMugLine(row));
@@ -1182,6 +1194,7 @@ export default function CabinetNewOrderClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          submitId,
           notes: notes.trim() || undefined,
           lines,
         }),
@@ -1213,6 +1226,7 @@ export default function CabinetNewOrderClient({
       }
 
       const created = (await res.json()) as { id: string };
+      submitIds.clear();
       router.push(`/cabinet/orders/${created.id}`);
       router.refresh();
     } catch (err) {

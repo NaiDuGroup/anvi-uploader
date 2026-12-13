@@ -47,6 +47,8 @@ export type StudioHostPhase = (typeof STUDIO_HOST_PHASES)[number];
 
 export interface StudioHostDesign {
   variantId: string;
+  /** The design itself as text: equal when the same one is approved again. */
+  design: string;
   file: { fileKey: string; fileName: string };
   /** The design on the product, small JPEG data URL. */
   preview: string | null;

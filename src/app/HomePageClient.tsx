@@ -15,6 +15,7 @@ import { ThermosIcon } from "@/components/icons/ThermosIcon";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
+import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
@@ -343,6 +344,7 @@ export default function HomePageClient({
   }, [cabinetSession.status, cabinetPhone]);
   const [notes, setNotes] = useState("");
   const [gdprAccepted, setGdprAccepted] = useState(false);
+  const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
   /** Reason the last submit failed, shown above the submit button. */
   const [submitError, setSubmitError] = useState<"rateLimited" | "fileTooLarge" | "failed" | null>(null);
@@ -500,6 +502,11 @@ export default function HomePageClient({
       // Anti-bot check (no-op unless TURNSTILE_PROTECT_UPLOADER=1).
       await ensureTurnstilePass();
       const resolvedFiles = getResolvedFiles();
+      const submitId = submitIds.for({
+        phone,
+        notes: notes.trim(),
+        files: resolvedFiles.map((f) => ({ file: f.linkUrl ?? f.file, copies: f.copies, color: f.color, paperType: f.paperType })),
+      });
       const total = resolvedFiles.length;
       setUploadProgress({ current: 0, total });
 
@@ -565,6 +572,7 @@ export default function HomePageClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          submitId,
           phone,
           notes: notes.trim() || undefined,
           files: fileData,
@@ -587,6 +595,7 @@ export default function HomePageClient({
         throw new Error(res.status === 429 ? "rate_limited" : (body.error ?? "Failed to create order"));
       }
       const order = await res.json();
+      submitIds.clear();
       setOrderResult({
         id: order.id,
         orderNumber: order.orderNumber,

@@ -16,7 +16,7 @@ import {
 import { fetchOrdersData } from "@/lib/fetchOrders";
 import { orderExtraFiltersFromParams } from "@/lib/orderExtraFilterParams";
 import { normalizeOrderPageLimit } from "@/lib/orderPagination";
-import { nanoid } from "nanoid";
+import { findSubmittedOrder, isPublicTokenTaken, orderPublicToken, type ReplayedOrder } from "@/lib/orderCreate/orderReplay";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
 import { mugVariantToSnapshot, otherMugProductSnapshot } from "@/lib/mug/mugProductSnapshot";
 import { loadMugVariant } from "@/lib/mug/mugVariant";
@@ -186,8 +186,29 @@ async function resolveOrderContact(
   return { phone: typedPhone, clientId: await findClientIdByOrderPhone(typedPhone), clientName: undefined };
 }
 
+type OrderAnswer = (order: ReplayedOrder) => object;
+
+/** What a guest form gets: the full row (client link, prices, procurement) stays with staff and the cabinet. */
+const publicOrder: OrderAnswer = (o) => ({ id: o.id, orderNumber: o.orderNumber, publicToken: o.publicToken });
+const fullOrder: OrderAnswer = (o) => serializeOrderWithPrice(withoutConsent(o));
+
+/** The answer for an order this submission already made, in the shape of the first one; null to go on and create it. */
+type ReplayLookup = (submitId: string | undefined, phone: string, customer: OrderCustomer, answer: OrderAnswer) => Promise<NextResponse | null>;
+
+async function answerSubmittedOrder(...[submitId, phone, customer, answer]: Parameters<ReplayLookup>): Promise<NextResponse | null> {
+  const order = await findSubmittedOrder(submitId, { customerId: customer?.id ?? null, phone });
+  if (!order) return null;
+  // Not this caller's: nothing is created and nothing is told.
+  if (order === "conflict") return NextResponse.json({ error: "Order was not created", code: "submit_conflict" }, { status: 409 });
+  return NextResponse.json(answer(order), { status: 201 });
+}
+
 /** `/thermos`: the caller is already rate-limited and checked (see `POST`). Zod errors go to its 400. */
-async function walkInThermosOrder(body: unknown, caller: { customer: OrderCustomer; isStaff: boolean }): Promise<NextResponse> {
+async function walkInThermosOrder(
+  body: unknown,
+  caller: { customer: OrderCustomer; isStaff: boolean },
+  replayed: ReplayLookup,
+): Promise<NextResponse> {
   const validated = walkInThermosOrderSchema.parse(body);
   const { customer } = caller;
   const isGuest = !caller.isStaff && !customer;
@@ -198,6 +219,8 @@ async function walkInThermosOrder(body: unknown, caller: { customer: OrderCustom
   }
   const contact = await resolveOrderContact(customer, validated.phone);
   if (contact instanceof NextResponse) return contact;
+  const earlier = await replayed(validated.submitId, contact.phone, customer, publicOrder);
+  if (earlier) return earlier;
   const order = await createWalkInThermosOrder(validated, {
     ...contact,
     customerId: customer?.id ?? null,
@@ -210,6 +233,12 @@ async function walkInThermosOrder(body: unknown, caller: { customer: OrderCustom
 
 export async function POST(request: NextRequest) {
   let isStaffCaller = false;
+  /** Looks for the order of this submission once more, with what `replayed` was asked; set when there is a `submitId`. */
+  let lookAgain: (() => Promise<NextResponse | null>) | null = null;
+  const replayed: ReplayLookup = (...asked) => {
+    if (asked[0]) lookAgain = () => answerSubmittedOrder(...asked);
+    return answerSubmittedOrder(...asked);
+  };
   try {
     // Public endpoint: throttle per IP unless a staff session is present.
     const staffUser = await getSessionUser();
@@ -233,7 +262,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
     const customer = await getMaybeCustomerUser();
-    if (isWalkInThermosBody(body)) return await walkInThermosOrder(body, { customer, isStaff: staffUser !== null });
+    if (isWalkInThermosBody(body)) return await walkInThermosOrder(body, { customer, isStaff: staffUser !== null }, replayed);
     const validated = createOrderSchema.parse(body);
 
     // Walk-in guest: no staff and no cabinet session.
@@ -267,16 +296,23 @@ export async function POST(request: NextRequest) {
           { status: 401 },
         );
       }
+      const earlier = await replayed(validated.submitId, phone, customer, fullOrder);
+      if (earlier) return earlier;
       return await createCabinetMultiLineOrder({
+        submitId: validated.submitId,
         lines: validated.lines,
         notes: validated.notes,
         customerId: customer.id,
         isDealer,
-        phone: phone!,
+        phone,
         clientId: clientId ?? undefined,
         clientName: clientName ?? undefined,
       });
     }
+
+    // Before products and prices: what could be ordered the first time may be gone by now.
+    const earlier = await replayed(validated.submitId, phone, customer, isGuest ? publicOrder : fullOrder);
+    if (earlier) return earlier;
 
     // Flat body: schema guarantees `files` is present here. Each file becomes
     // its own order line (homepage uploads used to share one position).
@@ -598,7 +634,7 @@ export async function POST(request: NextRequest) {
               }
             : {}),
           clientId: clientId ?? undefined,
-          publicToken: nanoid(21),
+          publicToken: orderPublicToken(validated.submitId),
           expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
           ...(guestConsent ?? {}),
         },
@@ -823,6 +859,11 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json(serializeOrderWithPrice(withoutConsent(order)), { status: 201 });
   } catch (error) {
+    // The same submission was being saved at the same moment: its transaction won, this one left nothing.
+    if (isPublicTokenTaken(error) && lookAgain) {
+      const earlier = await (lookAgain as () => Promise<NextResponse | null>)().catch(() => null);
+      if (earlier) return earlier;
+    }
     console.error("Failed to create order:", error);
     if (error instanceof ZodError) {
       // Field paths only: the issues carry the submitted values.
@@ -849,6 +890,7 @@ export async function POST(request: NextRequest) {
  * unset for the studio to fill in.
  */
 async function createCabinetMultiLineOrder(params: {
+  submitId: string | undefined;
   lines: CabinetOrderLineInput[];
   notes: string | undefined;
   customerId: string;
@@ -1037,7 +1079,7 @@ async function createCabinetMultiLineOrder(params: {
         ...(params.isDealer ? { sentToWorkshopBy: params.customerId } : {}),
         ...(params.clientName ? { clientName: params.clientName } : {}),
         clientId: params.clientId,
-        publicToken: nanoid(21),
+        publicToken: orderPublicToken(params.submitId),
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       },
     });

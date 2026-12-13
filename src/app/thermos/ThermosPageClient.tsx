@@ -18,6 +18,7 @@ import { WIZARD_NAV_BUTTON_CLASS } from "@/components/ui/wizardNavButton";
 import { OrderConsentCheckbox } from "@/components/upload/OrderConsentCheckbox";
 import { OrderSuccessContact } from "@/components/upload/OrderSuccessContact";
 import { MAX_ADMIN_COPIES } from "@/app/admin/_components/orderForms";
+import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
 import { useIdleReset } from "@/hooks/useIdleReset";
 import { useStepHistory } from "@/hooks/useStepHistory";
@@ -58,6 +59,8 @@ interface OrderResult {
 interface Artwork {
   source: "studio" | "file";
   variantId: string;
+  /** What is printed, whatever the upload is called: approving the same design again is the same order. */
+  content: string;
   file: { fileKey: string; fileName: string };
   preview: string | null;
 }
@@ -99,6 +102,7 @@ export default function ThermosPageClient({
   const [notes, setNotes] = useState("");
   const [copiesStr, setCopiesStr] = useState("1");
   const [gdprAccepted, setGdprAccepted] = useState(false);
+  const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
   const [submitFailed, setSubmitFailed] = useState(false);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
@@ -141,7 +145,7 @@ export default function ThermosPageClient({
       onBusy: setStudioBusy,
       beforeUpload: ensureTurnstilePass,
       onDone: (d: StudioHostDesign) => {
-        setArtwork({ source: "studio", variantId: d.variantId, file: d.file, preview: d.preview });
+        setArtwork({ source: "studio", variantId: d.variantId, content: d.design, file: d.file, preview: d.preview });
         setStudio("behind");
         setStep("details");
       },
@@ -192,6 +196,7 @@ export default function ThermosPageClient({
   // The studio's own computer: what an earlier visitor left goes after five minutes, and when «back» brings the page from memory.
   const reset = () => {
     setVisit((n) => n + 1);
+    submitIds.clear();
     setStudio("off");
     setPhase("start");
     setStudioBusy(false);
@@ -225,7 +230,7 @@ export default function ThermosPageClient({
 
   const toDetails = () => {
     if (ownFile?.status !== "done" || !ownVariant) return;
-    setArtwork({ source: "file", variantId: ownVariant.id, file: { fileKey: ownFile.ref.fileKey, fileName: ownFile.ref.fileName }, preview: null });
+    setArtwork({ source: "file", variantId: ownVariant.id, content: ownFile.ref.fileKey, file: { fileKey: ownFile.ref.fileKey, fileName: ownFile.ref.fileName }, preview: null });
     setStep("details");
   };
 
@@ -251,6 +256,7 @@ export default function ThermosPageClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           productType: "thermos",
+          submitId: submitIds.for({ phone, notes: notes.trim(), quantity: copies, variantId: artwork.variantId, content: artwork.content }),
           phone,
           notes: notes.trim() || undefined,
           thermosVariantId: artwork.variantId,
@@ -261,6 +267,7 @@ export default function ThermosPageClient({
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const order = (await res.json()) as OrderResult;
+      submitIds.clear();
       setOrderResult({ id: order.id, orderNumber: order.orderNumber, publicToken: order.publicToken });
       // Nothing of the visitor stays on the page (it may be the studio's computer).
       setStudio("off");

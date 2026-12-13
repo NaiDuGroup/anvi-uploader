@@ -1,5 +1,4 @@
 import "server-only";
-import { nanoid } from "nanoid";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { GUEST_PRODUCT_MAX_QUANTITY, isValidOrderPhone } from "@/lib/guestOrderLimits";
@@ -11,7 +10,8 @@ import { UV_DTF_WHITE_LAYERS, UV_MAX_PIECES, uvZoneFilePaperType } from "@/lib/u
 import { uvLineInputSchema } from "@/lib/uv/uvLineInput";
 import { parseUvPrintNorms } from "@/lib/uv/uvPrintNorms";
 import { buildOrderDenormalizedScalars, computeOrderProductTypeForAdmin } from "@/lib/adminOrderCreateHelpers";
-import { isOrderUploadKey, orderConsentSchema, type AdminOrderLineInput } from "@/lib/validations";
+import { isOrderUploadKey, orderConsentSchema, submitIdSchema, type AdminOrderLineInput } from "@/lib/validations";
+import { orderPublicToken } from "./orderReplay";
 import { createOrderWithResolvedLines, resolveOrderLines } from "./orderLines";
 
 /**
@@ -27,6 +27,7 @@ import { createOrderWithResolvedLines, resolveOrderLines } from "./orderLines";
 export const walkInThermosOrderSchema = z
   .object({
     productType: z.literal(WALK_IN_THERMOS_TYPE),
+    submitId: submitIdSchema.optional(),
     phone: z.string().trim().min(8).max(200).optional(),
     notes: z.string().max(500).optional(),
     thermosVariantId: z.string().uuid(),
@@ -107,7 +108,7 @@ export async function createWalkInThermosOrder(
         : {}),
       ...(contact.clientName ? { clientName: contact.clientName } : {}),
       clientId: contact.clientId ?? undefined,
-      publicToken: nanoid(21),
+      publicToken: orderPublicToken(body.submitId),
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       ...(contact.consent ?? {}),
     },
