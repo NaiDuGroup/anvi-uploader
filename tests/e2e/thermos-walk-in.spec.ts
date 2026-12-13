@@ -227,6 +227,20 @@ test("an abandoned page warns and starts over; «Продолжить» keeps it
   await warning.getByRole("button", { name: "Продолжить" }).tap();
   await expect(warning).toBeHidden();
   await expect(nameField(page)).toHaveValue("Ana");
+  // Away for six minutes (the photo gallery, a messenger) with the timers running: nothing is cleared, the warning waits.
+  const setHidden = (hidden: boolean) =>
+    page.evaluate((h) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+  await setHidden(true);
+  await page.clock.runFor(6 * 60_000);
+  await expect(warning).toBeHidden();
+  await expect(nameField(page)).toHaveValue("Ana");
+  await setHidden(false);
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Продолжить" }).tap();
+  await expect(nameField(page)).toHaveValue("Ana");
   await page.clock.runFor(5 * 60_000 + 2000);
   await expect(warning).toBeHidden();
   await expect(design(page)).toContainText("Создать дизайн");

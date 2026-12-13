@@ -14,9 +14,13 @@ export interface IdleClock {
  * One tick: the clock and, while the warning shows, the seconds left (0: start
  * over). The warning always gets its full time, also when the device slept
  * through the five minutes. `busy` (uploading, sending) counts as activity.
+ * `hidden` (another tab or app in front — the visitor looks for a photo): nobody
+ * sees a warning, so there is none and nothing is cleared; on return it comes
+ * with its full time.
  */
-export function idleTick(clock: IdleClock, now: number, busy: boolean): { clock: IdleClock; secondsLeft: number | null } {
+export function idleTick(clock: IdleClock, now: number, busy: boolean, hidden = false): { clock: IdleClock; secondsLeft: number | null } {
   if (busy) return { clock: { activeAt: now, warnedAt: null }, secondsLeft: null };
+  if (hidden) return { clock: { ...clock, warnedAt: null }, secondsLeft: null };
   if (clock.warnedAt == null) {
     if (now - clock.activeAt < IDLE_RESET_MS - IDLE_WARNING_MS) return { clock, secondsLeft: null };
     return { clock: { ...clock, warnedAt: now }, secondsLeft: IDLE_WARNING_MS / 1000 };

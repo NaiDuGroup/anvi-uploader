@@ -28,15 +28,18 @@ export function useIdleReset({ active, busy, onReset }: { active: boolean; busy:
       if (clock.current.warnedAt == null) clock.current = { ...clock.current, activeAt: Date.now() };
     };
     const tick = () => {
-      const r = idleTick(clock.current, Date.now(), latest.current.busy);
+      const r = idleTick(clock.current, Date.now(), latest.current.busy, document.hidden);
       clock.current = r.clock;
       setSecondsLeft(r.secondsLeft);
       if (r.secondsLeft === 0) latest.current.onReset();
     };
     for (const e of ACTIVITY) window.addEventListener(e, onActivity, { capture: true, passive: true });
+    // At once when the page is left (a warning on screen is taken back) and when it is shown again.
+    document.addEventListener("visibilitychange", tick);
     const timer: number = window.setInterval(tick, 1000);
     return () => {
       for (const e of ACTIVITY) window.removeEventListener(e, onActivity, { capture: true });
+      document.removeEventListener("visibilitychange", tick);
       window.clearInterval(timer);
       setSecondsLeft(null);
     };
