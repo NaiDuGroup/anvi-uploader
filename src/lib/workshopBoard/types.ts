@@ -2,6 +2,7 @@ import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import type { ProductType } from "@/lib/validations";
 import type { LfRollOption } from "@/lib/largeFormat/lfRollChoice";
 import type { DtfGarmentSource, DtfPlacement, GarmentKind } from "@/lib/dtf/dtfConstants";
+import type { SublimationSide } from "@/lib/sublimation/sublimationConstants";
 import type { UvItemSource, UvPlacement } from "@/lib/uv/uvConstants";
 
 // ─── File payload ──────────────────────────────────────────────────────────────
@@ -218,6 +219,13 @@ export interface SublimationLineFacts {
   sizeLabel?: string | null;
   clientItemNotes?: string | null;
   quantity: number;
+  /** Printed on both sides: the artwork of each side (null = its file is missing). */
+  sides?: { side: SublimationSide; fileId: string | null }[];
+  twoSided?: boolean;
+  /** Pillows: artwork size on the A3 sheets (`src/lib/pillow`). */
+  printSize?: { widthCm: number; heightCm: number };
+  /** Put together with another stock item (pillow insert), e.g. «Наполнитель 40×40 см». */
+  componentName?: string;
   /** Artwork files attached to the line. */
   fileCount: number;
 }

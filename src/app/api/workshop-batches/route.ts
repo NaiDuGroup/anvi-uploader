@@ -10,6 +10,7 @@
  * `/admin/workshop-board`). Studio `admin` accounts get 403.
  */
 
+import { WORKSHOP_BATCH_MAX_BYTES } from "@/lib/workshopBatches/limits";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
@@ -26,26 +27,20 @@ export const runtime = "nodejs";
 /** Batch PNGs top out around 5 MB (12 pens @ 300 DPI ≈ 4939 x 5 rows). */
 export const maxDuration = 60;
 
-/**
- * Hard safety ceiling for the committed object size. Notebook batches with
- * 8 A5 covers at 300 DPI run 20-30 MB; raise this if freepack layouts ever
- * get bigger. R2 itself has no practical limit for the bucket.
- */
-const MAX_COMMIT_SIZE_BYTES = 80 * 1024 * 1024; // 80 MB
 const HISTORY_LIMIT = 20;
 
-const KIND_VALUES = ["notebook", "pen", "freepack", "mug"] as const;
+const KIND_VALUES = ["notebook", "pen", "freepack", "mug", "pillow"] as const;
 type BatchKind = (typeof KIND_VALUES)[number];
 /**
  * Server-side `tileCount` bounds. Per-kind UI limits (notebook=8, pen=12,
- * freepack=20, mug=2) are enforced on the client; these are the absolute
- * bounds the DB column accepts. Keeps the server validator kind-agnostic.
+ * freepack=20, mug=2) are enforced on the client; a board run of mugs or
+ * pillows packs every waiting print into one PDF, hence the wide ceiling. Keeps the server validator kind-agnostic.
  *
  * The floor is 1 rather than 2 because an A4 mug sheet with an odd trailing
  * design is a legitimate single-tile layout.
  */
 const TILE_COUNT_MIN = 1;
-const TILE_COUNT_MAX = 20;
+const TILE_COUNT_MAX = 500;
 
 const listQuerySchema = z.object({
   kind: z.enum(KIND_VALUES).optional(),
@@ -83,7 +78,7 @@ const commitSchema = z.object({
   fileName: z.string().min(1).max(200),
   tileCount: z.number().int().min(TILE_COUNT_MIN).max(TILE_COUNT_MAX),
   fileKey: z.string().min(1).max(500),
-  sizeBytes: z.number().int().positive().max(MAX_COMMIT_SIZE_BYTES),
+  sizeBytes: z.number().int().positive().max(WORKSHOP_BATCH_MAX_BYTES),
   contentType: z.string().min(1).max(100).optional(),
 });
 

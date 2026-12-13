@@ -11,6 +11,7 @@ import { sublimationRu } from "./sublimation/ru";
 import { printMethodsRu } from "./printMethods/ru";
 import { importsRu } from "./imports/ru";
 import { shopListingRu } from "./shopListing/ru";
+import { pillowsRu } from "./pillows/ru";
 import { stockBulkRu } from "./stockBulk/ru";
 import { corporateRu } from "./corporate/ru";
 import { shopReportRu } from "./shopReport/ru";
@@ -2901,6 +2902,7 @@ export const ru: TranslationDictionary = {
       if (kind === "notebook") return "История макетов блокнотов";
       if (kind === "pen") return "История макетов ручек";
       if (kind === "mug") return "История листов кружек";
+      if (kind === "pillow") return "История листов подушек";
       return "История свободных макетов";
     },
     historyEmpty:
@@ -3033,6 +3035,7 @@ export const ru: TranslationDictionary = {
   imports: importsRu,
   stockBulk: stockBulkRu,
   shopListing: shopListingRu,
+  pillows: pillowsRu,
   corporate: corporateRu,
   shopReport: shopReportRu,
   workshopAnalytics: workshopAnalyticsRu,

@@ -533,7 +533,18 @@ export async function checkShopStock(lines: readonly PublicQuoteLineInput[]): Pr
         select: { id: true, itemId: true, options: true, label: true, sortOrder: true },
       })
     : [];
-  const demands = shopStockDemands(lines, dtfVariants);
+  const sublimationIds: string[] = lines.flatMap((l) => (l.kind === "sublimation" ? [l.variantId] : []));
+  const assembled = sublimationIds.length
+    ? await prisma.stockVariant.findMany({
+        where: { id: { in: sublimationIds }, componentVariantId: { not: null } },
+        select: { id: true, componentVariantId: true, componentQuantity: true },
+      })
+    : [];
+  const demands = shopStockDemands(
+    lines,
+    dtfVariants,
+    new Map(assembled.map((v) => [v.id, { variantId: v.componentVariantId!, quantity: v.componentQuantity }])),
+  );
   if (demands.length === 0) return null;
   const rows = await prisma.stockVariant.findMany({
     where: { id: { in: [...new Set(demands.map((d) => d.variantId))] } },

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { canManageMugCatalog } from "@/lib/roles";
 import { receive } from "@/lib/stock/unified/ledger";
-import { allocateMugVariantProcurementBacklog } from "@/lib/mug/mugOrderStock";
+import { allocateBacklogAfterReceipt } from "@/lib/stock/unified/variantProcurementBacklog";
 import { resolveMugVariantId } from "@/lib/mug/mugVariant";
 import {
   catalogStockReceiptBodySchema,
@@ -50,9 +50,10 @@ export async function POST(request: NextRequest) {
           isProvisional: body.isProvisional ?? false,
           amountsIncludeVat,
         });
-        await allocateMugVariantProcurementBacklog(tx, { variantId, createdById: user.id });
       }
     });
+    // Orders that waited for these mugs take their stock now.
+    await allocateBacklogAfterReceipt(body.lines.map((l) => variantByProductId.get(l.productId)!), user.id);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

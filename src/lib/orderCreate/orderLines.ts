@@ -1,6 +1,7 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
+import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import {
   AdminOrderResolveError,
   adminOrderDtfRunQuantities,
@@ -204,6 +205,8 @@ export async function createOrderWithResolvedLines(params: {
           createdById: actorId,
           resolved,
         });
+
+    await renameGeneratedLayoutsInTx(tx, o.id);
 
     let out = await tx.order.findUniqueOrThrow({
       where: { id: o.id },

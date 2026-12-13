@@ -13,7 +13,7 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, Coffee, Layers, Package, Pencil } from "lucide-react";
+import { ArrowLeft, BookOpen, Coffee, Layers, Package, Pencil, Square } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { WorkshopBatchHistoryList } from "./WorkshopBatchHistoryList";
@@ -38,9 +38,9 @@ const MugSheetLayoutTool = dynamic(
   { ssr: false },
 );
 
-type Tab = "notebook" | "pen" | "freepack" | "mug";
+type Tab = "notebook" | "pen" | "freepack" | "mug" | "pillow";
 
-const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug"];
+const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "pillow"];
 
 const TAB_ACCENT: Record<
   Tab,
@@ -65,6 +65,10 @@ const TAB_ACCENT: Record<
     icon: Coffee,
     active: "border-amber-500 bg-amber-50 text-amber-900",
   },
+  pillow: {
+    icon: Square,
+    active: "border-orange-500 bg-orange-50 text-orange-900",
+  },
 };
 
 export default function WorkshopBatchesClient() {
@@ -85,6 +89,7 @@ export default function WorkshopBatchesClient() {
     pen: s.tabPen,
     freepack: s.tabFreepack,
     mug: s.tabMug,
+    pillow: t.pillows.sheets.historyTab,
   };
 
   return (
@@ -200,6 +205,17 @@ export default function WorkshopBatchesClient() {
           onSaved={() => setMugRefresh((n) => n + 1)}
         />
         <WorkshopBatchHistoryList kind="mug" refreshKey={mugRefresh} />
+      </section>
+
+      {/* Pillow panel: the A3 sheets are assembled on the workshop board, here is their history */}
+      <section
+        role="tabpanel"
+        id="workshop-batches-panel-pillow"
+        aria-labelledby="workshop-batches-tab-pillow"
+        hidden={activeTab !== "pillow"}
+      >
+        <p className="mb-4 max-w-[70ch] text-sm text-gray-600">{t.pillows.sheets.historyHint}</p>
+        <WorkshopBatchHistoryList kind="pillow" refreshKey={0} />
       </section>
     </main>
   );

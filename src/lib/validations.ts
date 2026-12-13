@@ -1194,6 +1194,8 @@ export const updateAdminOrderSchema = z
     clientId: z.string().uuid().nullable().optional(),
     notes: z.string().max(ORDER_STAFF_NOTES_MAX).nullable().optional(),
     price: mdlPriceSchema.nullable().optional(),
+    /** The staff typed `price` in this edit: it stays even when a dealer line has no price (`keepOrClearDealerPrice`). */
+    priceTyped: z.boolean().optional(),
     lines: z.array(adminOrderUpdateLineSchema).min(1),
   })
   .superRefine((data, ctx) => {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
+import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
 import { createOrderSchema, guestOrderFieldIssues, zodIssuePaths } from "@/lib/validations";
@@ -801,6 +802,8 @@ export async function POST(request: NextRequest) {
         procurementMeta = lfStock.procurementMeta;
       }
 
+      await renameGeneratedLayoutsInTx(tx, o.id);
+
       let out = await tx.order.findUniqueOrThrow({
         where: { id: o.id },
         include: {
@@ -1129,6 +1132,8 @@ async function createCabinetMultiLineOrder(params: {
       createdById: params.customerId,
       resolved,
     });
+
+    await renameGeneratedLayoutsInTx(tx, o.id);
 
     let out = await tx.order.findUniqueOrThrow({
       where: { id: o.id },

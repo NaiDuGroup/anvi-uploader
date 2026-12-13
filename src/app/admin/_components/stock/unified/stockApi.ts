@@ -59,6 +59,25 @@ export function stockErrorMessage(e: unknown, s: TranslationDictionary["stock"])
   }
 }
 
+/** «Состав» refusals (`variantComponent.ts`); everything else as {@link stockErrorMessage}. */
+export function stockLinkErrorMessage(e: unknown, t: TranslationDictionary): string {
+  if (e instanceof StockRequestError) {
+    const errors = t.pillows.stock.errors;
+    switch (e.body.error) {
+      case "component_self":
+      case "component_not_found":
+      case "component_nested":
+      case "component_not_allowed":
+      case "component_owner_not_supported":
+        return errors[e.body.error];
+      case "used_as_component":
+      case "component_link_conflict":
+        return errors[e.body.error]((e.body.skus ?? []).join(", "));
+    }
+  }
+  return stockErrorMessage(e, t.stock);
+}
+
 /** Upload a photo to the long-lived catalog bucket; returns the storage key. */
 export async function uploadStockPhoto(file: File): Promise<string> {
   const urlRes = await fetch("/api/upload-url", {

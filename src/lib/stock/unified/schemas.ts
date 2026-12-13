@@ -7,6 +7,7 @@ import { printMethodsSchema } from "./printMethods";
 import { MAX_STOCK_QUANTITY } from "./quantity";
 import { duplicateSkus } from "./variantGrid";
 import { isStockPhotoKey } from "./photoKey";
+import { MAX_COMPONENT_QUANTITY } from "./variantComponent";
 
 /** Request bodies of `/api/admin/stock/**`. Unit-specific quantity checks happen in the route once the category is known. */
 
@@ -68,6 +69,12 @@ export const stockVariantInputSchema = z.object({
   priceTiers: garmentPriceTiersSchema.nullable().optional(),
   /** The variant's own photo (storage key); null = use the item photo. */
   imageUrl: stockPhotoKeySchema.nullable().optional(),
+  /** «Состав»: variant taken from stock with every piece, and how many; null = none. */
+  componentVariantId: z.string().uuid().nullable().optional(),
+  componentQuantity: z.number().int().min(1).max(MAX_COMPONENT_QUANTITY).optional(),
+  /** «Печать на второй стороне», per piece; null retail = not offered, null dealer = the studio prices it. */
+  secondSidePrice: mdlPriceSchema.nullable().optional(),
+  secondSideDealerPrice: mdlPriceSchema.nullable().optional(),
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().min(-100_000).max(100_000).optional(),
 });

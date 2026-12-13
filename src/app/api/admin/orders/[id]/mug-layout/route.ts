@@ -8,6 +8,7 @@ import { mugVariantToSnapshot, otherMugProductSnapshot } from "@/lib/mug/mugProd
 import { loadMugVariant } from "@/lib/mug/mugVariant";
 import { mugOrderStockQuantityFromFiles } from "@/lib/mug/mugOrderStockQuantity";
 import { layoutSaveStatusChange } from "@/lib/layoutSaveStatus";
+import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { orderLinesStatusSyncWrite } from "@/lib/orderLineStatusSync";
 import { LinesNeedLayoutError, lockOrders, prepareOrderStatusWriteInTx } from "@/lib/orderLineStatusUpdate";
 import { z } from "zod";
@@ -143,6 +144,7 @@ export async function PATCH(
         where: { id: targetLine.id },
         data: orderLineUpdate,
       });
+      await renameGeneratedLayoutsInTx(tx, order.id);
       await tx.order.update({
         where: { id },
         // Lines follow a status roll-back in the same write.

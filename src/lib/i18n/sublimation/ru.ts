@@ -12,6 +12,8 @@ export const sublimationRu: SublimationDictionary = {
     subl_size_required: "Укажите размер печати (ширина и высота, см)",
     subl_client_item_required: "Опишите изделие клиента",
     subl_item_required: "Выберите изделие со склада",
+    subl_back_file_one_side: "Файл для оборота есть, а печать на второй стороне не включена",
+    subl_second_side_not_offered: "У этого изделия нет печати на второй стороне: укажите доплату на карточке склада",
   },
   editor: {
     item: "Изделие со склада",
@@ -38,6 +40,11 @@ export const sublimationRu: SublimationDictionary = {
     heightCm: "В, см",
     priceNotSet: "Цена печати на изделии клиента не задана.",
     priceNotSetLink: "Задать ставку",
+    secondSide: "Печать на второй стороне",
+    sides: { front: "Лицо", back: "Оборот" },
+    dealerPricePending: "Дилерской цены ещё нет — цену назначит студия.",
+    assembled: (total, own, component) =>
+      `на складе ${component}, самих изделий ${own} — можно собрать ${total}`,
     breakdown: {
       title: "Как сложилась цена",
       byArea: (sqm, rate) => `${sqm} м² × ${rate}/м²`,
@@ -51,6 +58,7 @@ export const sublimationRu: SublimationDictionary = {
       costsTitle: "Себестоимость",
       blank: "Заготовка",
       blankCostMissing: "нет закупочной цены",
+      secondSide: "Печать на второй стороне",
       clientItemCost: "Изделие клиента — не закупаем",
       paper: (sheets) => `Бумага · ${sheets} л.`,
       tape: (m) => `Термоскотч · ${m} м`,
@@ -65,6 +73,8 @@ export const sublimationRu: SublimationDictionary = {
   workshop: {
     section: "Сублимация",
     noFiles: "нет файла принта",
+    twoSided: "двусторонняя печать",
+    sideFileMissing: "нет файла",
     clientItem: "изделие клиента",
   },
 };

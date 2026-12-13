@@ -25,6 +25,7 @@ import type { SublimationCatalogJson } from "@/lib/sublimation/dto";
 import {
   emptySublimationDraft,
   sublimationDraftQuantity,
+  withSublimationVariant,
   type SublimationDraft,
 } from "@/lib/sublimation/sublimationDraft";
 import {
@@ -183,7 +184,8 @@ export function toPrintMethodLine<T extends DesignerConvertibleAssign>(
   }
   const base: SublimationDraft =
     sameMethod && a.sublimation ? a.sublimation : { ...emptyWizardSublimationDraft(catalogs.sublimation), quantityStr };
-  const sublimation: SublimationDraft = { ...base, variantId: pick.source === "stock" ? pick.variantId : base.variantId };
+  const sublimation: SublimationDraft =
+    pick.source === "stock" ? withSublimationVariant(base, catalogs.sublimation, pick.variantId) : base;
   return {
     ...cleared,
     productType: "sublimation_print",

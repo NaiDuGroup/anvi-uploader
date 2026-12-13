@@ -3,15 +3,17 @@ import { PAPER_OPTIONS } from "@/app/admin/_lib/constants";
 import type { SlotPaperPrint } from "@/app/admin/_components/AdminPaperRowFields";
 import { businessCardFaces } from "@/lib/businessCard/businessCardConstants";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
-import { dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
-import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
+import { SUBLIMATION_SIDES } from "@/lib/sublimation/sublimationConstants";
+import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
+import { zoneFileTagFor } from "./zoneFiles";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { naturalCompare } from "./lfBulkFiles";
 
 /**
  * Zones whose files ride on one wizard row when a stored line comes back
- * (edit, «Повторить заказ»): the DTF / UV line's own zones. Empty for every
+ * (edit, «Повторить заказ»): the DTF / UV line's own zones, the two sides of
+ * a two-sided sublimation line. Empty for every
  * other line — and for a «Набор» line: a ready gift set keeps one row per
  * print place (its files are the set's zones, each its own row).
  */
@@ -20,10 +22,14 @@ export function wizardLineZoneIds(line: {
   setGroupId?: string | null;
   dtfLineData?: unknown;
   uvLineData?: unknown;
+  sublimationLineData?: unknown;
 }): string[] {
   if (line.setGroupId) return [];
   if (line.productType === "dtf_apparel") return parseDtfLineData(line.dtfLineData)?.zones.map((z) => z.id) ?? [];
   if (line.productType === "uv_print") return parseUvLineData(line.uvLineData)?.zones.map((z) => z.id) ?? [];
+  if (line.productType === "sublimation_print") {
+    return parseSublimationLineData(line.sublimationLineData)?.sides === 2 ? [...SUBLIMATION_SIDES] : [];
+  }
   return [];
 }
 
@@ -64,8 +70,7 @@ export function wizardRowFilesForLine<
   lfBatchFiles?: T[];
 } {
   const zoneIds: readonly string[] = opts.zoneIds ?? [];
-  const zoneIdOf =
-    productType === "dtf_apparel" ? dtfZoneIdFromPaperType : productType === "uv_print" ? uvZoneIdFromPaperType : null;
+  const zoneIdOf = zoneFileTagFor(productType)?.zoneIdOf ?? null;
   if (zoneIdOf && zoneIds.length > 0 && files.length > 0) {
     return zoneRowFiles(files, zoneIds, zoneIdOf);
   }

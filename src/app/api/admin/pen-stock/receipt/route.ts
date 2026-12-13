@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { canManagePenCatalog } from "@/lib/roles";
 import { receive } from "@/lib/stock/unified/ledger";
-import { allocatePenVariantProcurementBacklog } from "@/lib/pen/penOrderStock";
+import { allocateBacklogAfterReceipt } from "@/lib/stock/unified/variantProcurementBacklog";
 import { resolvePenVariantId } from "@/lib/pen/penVariant";
 import {
   catalogStockReceiptBodySchema,
@@ -50,9 +50,10 @@ export async function POST(request: NextRequest) {
           isProvisional: body.isProvisional ?? false,
           amountsIncludeVat,
         });
-        await allocatePenVariantProcurementBacklog(tx, { variantId, createdById: user.id });
       }
     });
+    // Orders that waited for these pens take their stock now.
+    await allocateBacklogAfterReceipt(body.lines.map((l) => variantByProductId.get(l.productId)!), user.id);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

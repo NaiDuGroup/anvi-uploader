@@ -18,6 +18,18 @@ export interface SublimationItemSnapshot {
   /** Fabric / format / colour of the variant; null for one-variant items. */
   variantLabel: string | null;
   colorHex: string | null;
+  /** Other stock item taken with every piece (pillow cover → insert); absent when none. */
+  component?: SublimationComponentSnapshot;
+}
+
+/** The second purchased good of a finished item, as linked on the stock card when the line was priced. */
+export interface SublimationComponentSnapshot {
+  variantId: string;
+  sku: string;
+  names: { ro: string; ru: string; en: string };
+  variantLabel: string | null;
+  /** Pieces of it per finished piece. */
+  quantity: number;
 }
 
 /** Item the client brings (nothing is taken from stock), with the print size. */
@@ -44,8 +56,10 @@ export interface SublimationLinePricing {
    * «area» — client item priced from the print size.
    */
   priceSource: "tier" | "dealer" | "area";
-  /** Per piece, print included. */
+  /** Per piece, print included (second side too). */
   unitPriceMdl: number;
+  /** Part of `unitPriceMdl` charged for the print on the second side; absent on one-sided lines. */
+  secondSideUnitPriceMdl?: number;
   totalSellPriceMdl: number;
   /** Client items: print area of one piece (m²). */
   areaSqmPerPiece?: number;
@@ -62,8 +76,9 @@ export interface SublimationLinePricing {
   /** Client items: added to reach the line minimum. */
   minimumLineUpliftMdl?: number;
   /**
-   * Client items: no rate and no minimum were set, so the print is not priced
-   * (dealer orders only — the studio prices the line). Totals are 0.
+   * Not priced, totals are 0 and the studio prices the line (dealer orders
+   * only): a client item without a rate and a minimum, or an assembled item /
+   * second side without a dealer price on the stock card.
    */
   priceNotSet?: boolean;
 }
@@ -71,6 +86,8 @@ export interface SublimationLinePricing {
 export interface SublimationLineCosts {
   /** `avgCost` ?? `purchaseCost` of the blank per piece (0 while unknown or for client items). */
   unitItemCostMdl: number;
+  /** Part of `unitItemCostMdl` that is the component (pillow insert); absent when the item has none. */
+  unitComponentCostMdl?: number;
   itemCostMdl: number;
   paperCostMdl: number;
   tapeCostMdl: number;
@@ -89,6 +106,10 @@ export interface SublimationLineData {
   clientItem?: SublimationClientItem | null;
   customerType: SublimationCustomerType;
   quantity: number;
+  /** Printed on both sides; absent = one side. */
+  sides?: 2;
+  /** Artwork size from the stock card (cm), for the print sheets; absent when the card has none. */
+  printSize?: { widthCm: number; heightCm: number };
   consumption: SublimationConsumption;
   pricing: SublimationLinePricing;
   costs: SublimationLineCosts;

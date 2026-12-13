@@ -30,6 +30,11 @@ export type VariantDraft = {
   skuEdited?: boolean;
   /** The variant's own photo (storage key); null / absent = the item photo. */
   imageUrl?: string | null;
+  /** «Состав» and «Печать на второй стороне» (`VariantComponentSection`). */
+  componentVariantId?: string | null;
+  componentQuantity?: string;
+  secondSidePrice?: string;
+  secondSideDealerPrice?: string;
 };
 
 export const COMMON_CLOTHING_SIZES: readonly string[] = ["XS", "S", "M", "L", "XL", "XXL", "3XL"];

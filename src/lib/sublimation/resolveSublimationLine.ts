@@ -50,7 +50,24 @@ const STOCK_ITEM_INCLUDE = {
       printMethods: true,
     },
   },
-  variants: { where: { isActive: true }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
+  variants: {
+    where: { isActive: true },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    include: {
+      component: {
+        select: {
+          id: true,
+          sku: true,
+          label: true,
+          options: true,
+          stockQuantity: true,
+          avgCost: true,
+          purchaseCost: true,
+          item: { select: { nameRo: true, nameRu: true, nameEn: true } },
+        },
+      },
+    },
+  },
 } satisfies Prisma.StockItemInclude;
 
 /** Every active variant of the unified stock categories marked «sublimation» (mugs included). */

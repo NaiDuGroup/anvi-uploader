@@ -42,7 +42,7 @@ import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, ChevronLeft, Flame, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, Flame, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
@@ -243,14 +243,17 @@ import {
 } from "@/lib/uv/uvDraft";
 import { isUvErrorCode, type UvErrorCode } from "@/lib/uv/uvErrors";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
+import { PillowArtworkNotes } from "@/app/admin/_components/sublimation/PillowArtworkNotes";
+import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
 import { SublimationLineEditor } from "@/app/admin/_components/sublimation/SublimationLineEditor";
 import type { SublimationCatalogJson } from "@/lib/sublimation/dto";
 import type { SublimationLineInput } from "@/lib/sublimation/sublimationLineInput";
-import { SUBLIMATION_FILE_PAPER_TYPE } from "@/lib/sublimation/sublimationConstants";
+import { SUBLIMATION_FILE_PAPER_TYPE, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
 import {
   quoteSublimationDraft,
   sublimationDraftFromLineData,
   sublimationDraftQuantity,
+  sublimationDraftSides,
   sublimationDraftToInput,
   withSublimationSource,
   type SublimationDraft,
@@ -1072,10 +1075,12 @@ function dtfFilePaperType(a: SlotAssign, existingPaperType: string | null): stri
   return dtfZoneFilePaperType(zoneId);
 }
 
-/** Print zones of a DTF / UV row (empty for other rows). */
+/** Print zones of a DTF / UV row, sides of a two-sided sublimation row (empty for other rows). */
 function slotFileZones(a: SlotAssign): readonly { id: string }[] {
   if (a.productType === "dtf_apparel") return a.dtf?.zones ?? [];
   if (a.productType === "uv_print") return a.uv?.zones ?? [];
+  // A two-sided pillow: front and back; inside a «Набор» the line is one-sided.
+  if (a.productType === "sublimation_print" && !a.giftSet) return sublimationDraftSides(a.sublimation);
   return [];
 }
 
@@ -1199,13 +1204,29 @@ function withSublimationDraft(a: SlotAssign, catalog: SublimationCatalogJson): S
   if (a.productType !== "sublimation_print") return a;
   const sublimation: SublimationDraft = a.sublimation ?? emptyWizardSublimationDraft(catalog);
   const copiesStr: string = String(Math.max(1, sublimationDraftQuantity(sublimation)));
-  return sublimation === a.sublimation && copiesStr === a.copiesStr ? a : { ...a, sublimation, copiesStr };
+  // Second side turned off: its file goes, the row file stays.
+  const zoneFix = reconcileZoneFiles(sublimationDraftSides(sublimation), a.rowZoneId, a.zoneFiles);
+  if (
+    sublimation === a.sublimation &&
+    copiesStr === a.copiesStr &&
+    zoneFix.zoneFiles === a.zoneFiles &&
+    zoneFix.rowZoneId === a.rowZoneId
+  ) {
+    return a;
+  }
+  return { ...a, sublimation, copiesStr, ...zoneFix };
 }
 
 function requireSublimationInput(a: SlotAssign): SublimationLineInput {
   const input: SublimationLineInput | null = a.sublimation ? sublimationDraftToInput(a.sublimation) : null;
   if (!input) throw new Error("subl_details_required");
-  return input;
+  return a.giftSet ? { ...input, sides: undefined } : input;
+}
+
+/** Artwork tag of a sublimation row's own file: its side on a two-sided row, else the plain tag. */
+function sublimationFilePaperType(a: SlotAssign, existingPaperType: string | null): string {
+  const side: string | null = slotRowZoneId(a, existingPaperType);
+  return side ? sublimationSideFilePaperType(side) : SUBLIMATION_FILE_PAPER_TYPE;
 }
 
 function newSlotId(): string {
@@ -2674,8 +2695,9 @@ async function buildAdminOrderUpdateLines(
             fileUrl,
             copies,
             color: "color",
-            paperType: SUBLIMATION_FILE_PAPER_TYPE,
+            paperType: sublimationFilePaperType(a, null),
           });
+          files.push(...(await zoneUpdateFiles(slot, a, null, copies, uploadArtwork, onFileStatus)));
         } else {
           throw new Error("Unknown product");
         }
@@ -2707,8 +2729,11 @@ async function buildAdminOrderUpdateLines(
             fileId: slot.existingFile.id,
             copies,
             color: "color",
-            paperType: SUBLIMATION_FILE_PAPER_TYPE,
+            paperType: sublimationFilePaperType(a, slot.existingFile.paperType),
           });
+          files.push(
+            ...(await zoneUpdateFiles(slot, a, slot.existingFile.paperType, copies, uploadArtwork, onFileStatus)),
+          );
         } else if (a.productType === "paper_print" && a.paperPrint) {
           files.push({
             fileId: slot.existingFile.id,
@@ -3790,6 +3815,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.sublimation = sublimationDraftFromLineData(sublData);
                 base.lfCustomerType = sublData.customerType;
               }
+              if (rowIdx === 0 && storedRowZoneId) {
+                base.rowZoneId = storedRowZoneId;
+                base.zoneFiles = storedZoneFileEntries();
+              }
               nextAssign[sid] = withSublimationDraft(base, sublimationCatalogRef.current);
               continue;
             }
@@ -3843,18 +3872,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         setAssignBySlot(nextAssign);
         const staffFee = dealerMode || repeatFiles ? 0 : (order.dealerUrgencyFeeMdl ?? 0);
         setStaffUrgencyFeeMdl(staffFee);
+        // Dealer urgency fee still charged: the field is the goods price (price − fee);
+        // the server adds the fee back on save. A repeat starts with a calculated price.
+        const loadedPriceStr: string =
+          !repeatFiles && order.price != null && Number.isFinite(Number(order.price))
+            ? round2(Number(order.price) - staffFee).toFixed(2)
+            : "";
         setCustomer({
           ...EMPTY_CUSTOMER_VALUE,
           phone: order.phone,
           clientName: order.clientName ?? "",
-          // A repeat starts with an empty comment and a calculated price.
+          // A repeat starts with an empty comment.
           notes: repeatFiles ? "" : (order.notes ?? ""),
-          // Dealer urgency fee still charged: the field is the goods price (price − fee);
-          // the server adds the fee back on save.
-          priceStr:
-            !repeatFiles && order.price != null && Number.isFinite(Number(order.price))
-              ? round2(Number(order.price) - staffFee).toFixed(2)
-              : "",
+          priceStr: loadedPriceStr,
+          autoPriceStr: loadedPriceStr,
           selectedClient: order.studioClient ?? null,
           customerType: chosenTier,
         });
@@ -4656,7 +4687,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       }
       if (a.productType === "sublimation_print") {
         const quote = sublimationSlotQuote(a, sublimationCatalog);
-        return quote != null && !quote.ok && quote.code === "subl_price_not_set";
+        // Pillow without a dealer price: a valid line the studio prices.
+        if (quote?.ok) return quote.data.pricing.priceNotSet === true;
+        return quote != null && quote.code === "subl_price_not_set";
       }
       if (a.productType === "mug" || a.productType === "notebook" || a.productType === "pen") {
         const pick = a.productType === "mug" ? a.mugPick : a.productType === "notebook" ? a.nbPick : a.penPick;
@@ -4724,19 +4757,23 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     editSubtotalRef.current = orderLinesSubtotalMdl;
     editAllPricedRef.current = !anySlotHasNoPrice;
     const subtotalChanged = prevSubtotal == null || Math.abs(orderLinesSubtotalMdl - prevSubtotal) >= 0.005;
-    if (!(orderLinesSubtotalMdl > 0) || (!subtotalChanged && prevAllPriced === !anySlotHasNoPrice)) return;
+    if (!subtotalChanged && prevAllPriced === !anySlotHasNoPrice) return;
     setCustomer((prev) => {
       const current = parseAmountMdl(prev.priceStr);
-      const next = round2(orderLinesSubtotalMdl).toFixed(2);
-      const fill = editPriceFill({
+      const action = editPriceFill({
         currentPrice: current,
         prevSubtotal,
         subtotal: orderLinesSubtotalMdl,
         allLinesPriced: !anySlotHasNoPrice,
+        prevAllLinesPriced: prevAllPriced,
+        dealerTier,
+        priceTyped: prev.priceStr !== prev.autoPriceStr,
       });
-      return fill && prev.priceStr !== next ? { ...prev, priceStr: next } : prev;
+      if (action === "keep") return prev;
+      const next: string = action === "clear" ? "" : round2(orderLinesSubtotalMdl).toFixed(2);
+      return { ...prev, priceStr: next, autoPriceStr: next };
     });
-  }, [orderLinesSubtotalMdl, anySlotHasNoPrice, editOrderId, editLoading, dealerMode]);
+  }, [orderLinesSubtotalMdl, anySlotHasNoPrice, editOrderId, editLoading, dealerMode, dealerTier]);
 
   const layoutFocusDoneRef = useRef(false);
   useEffect(() => {
@@ -5545,6 +5582,61 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         t={t}
       />
     );
+  }
+
+  /** Pillow row: what is wrong with the picture of one side, or that a two-sided row has none. */
+  function renderPillowArtworkNotes(
+    s: AdminWizardSlot,
+    a: SlotAssign,
+    side: "front" | "back" | null,
+    size: { widthCm: number; heightCm: number },
+  ): ReactNode {
+    const ownSide: boolean = side === null || side === slotRowZoneId(a, s.existingFile?.paperType ?? null);
+    const zone = ownSide || side === null ? undefined : a.zoneFiles?.[side];
+    const hasFile: boolean = ownSide ? slotHasArtwork(s) : zoneFileHasArtwork(zone);
+    if (!hasFile) {
+      return side ? (
+        <p
+          data-testid={`pillow-missing-${side}`}
+          className="mt-1 flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-medium text-amber-900"
+        >
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+          {t.pillows.artwork.missingSide[side]}
+        </p>
+      ) : null;
+    }
+    return (
+      <PillowArtworkNotes
+        file={(ownSide ? s.file : zone?.file) ?? null}
+        fileId={(ownSide ? s.existingFile?.id : zone?.existing?.id) ?? null}
+        size={size}
+        metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
+      />
+    );
+  }
+
+  /** Confirmation step: «Сублимация · Подушка сатин 40×40 см · двусторонняя печать» and the file of each side. */
+  function sublimationConfirm(s: AdminWizardSlot, a: SlotAssign): Pick<ConfirmLine, "product" | "sideFiles"> {
+    const d = a.sublimation;
+    const item = d?.source === "stock" ? sublimationCatalog.items.find((i) => i.id === d.variantId) : undefined;
+    const name: string | undefined = item
+      ? sublimationItemDisplayName({ name: item.name, names: item.itemNames, variantLabel: item.variantLabel }, locale)
+      : d?.description.trim();
+    const sides = slotFileZones(a) as { id: "front" | "back" }[];
+    const ownSide = slotRowZoneId(a, s.existingFile?.paperType ?? null);
+    return {
+      product: [t.sublimation.productType, name, sides.length > 0 ? t.sublimation.workshop.twoSided : null]
+        .filter(Boolean)
+        .join(" · "),
+      ...(sides.length > 0
+        ? {
+            sideFiles: sides.map(({ id }) => ({
+              label: t.sublimation.editor.sides[id],
+              name: (id === ownSide ? slotArtworkName(s) : zoneFileName(a.zoneFiles?.[id])) ?? null,
+            })),
+          }
+        : {}),
+    };
   }
 
   /** Whether a zone of a DTF / UV row may go (the row file keeps a zone without its own file). */
@@ -6445,6 +6537,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (sublCopies === null) throw new Error("Invalid copies");
         const sublimation: SublimationLineInput = requireSublimationInput(a);
         const { fileName, fileUrl } = await upload(localFile);
+        // Two-sided item: the other side's file rides on this line.
+        const zoneFiles = await slotZoneCreateFiles(a, sublCopies, upload);
         lines.push({
           productType: "sublimation_print",
           customerType: a.lfCustomerType,
@@ -6456,8 +6550,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               fileUrl,
               copies: sublCopies,
               color: "color",
-              paperType: SUBLIMATION_FILE_PAPER_TYPE,
+              paperType: sublimationFilePaperType(a, null),
             },
+            ...zoneFiles,
           ],
         });
       } else {
@@ -6552,7 +6647,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           patchBody.price = null;
         } else {
           const pv = parseAmountMdl(trimmedPrice);
-          if (pv !== null) patchBody.price = pv;
+          if (pv !== null) {
+            patchBody.price = pv;
+            // Typed by the staff (not loaded, not the line sum): the server keeps it
+            // even when a dealer line is left without a price.
+            patchBody.priceTyped = customer.priceStr !== customer.autoPriceStr;
+          }
         }
         if (dealerMode) {
           await putDealerOrderEdit(editOrderId, lines, customer.notes, false, dealerUrgentForSubmit());
@@ -7002,7 +7102,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           a.uv?.source === "stickers"
             ? t.productPicker.uvDtfStickers
             : [t.uv.productType, gs ? "" : uvConfirmItemText(a.uv, uvCatalog, locale, t.uv.editor.cm)].filter(Boolean).join(" · ");
-      else if (a?.productType === "sublimation_print") product = t.sublimation.productType;
+      else if (a?.productType === "sublimation_print") product = sublimationConfirm(s, a).product;
       else if (a?.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
         const name = a.customItem?.name.trim();
         product = name ? `${t.pricePending.customTypeLabel} · ${name}` : t.pricePending.customTypeLabel;
@@ -7023,6 +7123,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 : t.uv.productType
             : product,
         copies: cop,
+        ...(a?.productType === "sublimation_print" && !gs ? { sideFiles: sublimationConfirm(s, a).sideFiles } : {}),
         ...(setInfo
           ? {
               set: {
@@ -7561,7 +7662,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         }
                         if (a.productType === "sublimation_print") {
                           const sublQuote = sublimationSlotQuote(a, sublimationCatalog);
-                          pricePlaceholder = sublQuote?.ok
+                          pricePlaceholder = sublQuote?.ok && !sublQuote.data.pricing.priceNotSet
                             ? String(sublQuote.data.pricing.totalSellPriceMdl)
                             : "";
                         }
@@ -9006,6 +9107,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   }}
                                   catalog={sublimationCatalog}
                                   hideCosts={dealerMode}
+                                  hideSecondSide={a.giftSet != null}
+                                  renderArtworkNotes={(side, size) => renderPillowArtworkNotes(s, a, side, size)}
+                                  renderSideFile={a.giftSet ? undefined : (side) => renderSlotZoneFile(s, a, { id: side })}
                                   quote={
                                     sublimationSlotQuote(a, sublimationCatalog) ?? { ok: false, code: "subl_incomplete" }
                                   }
@@ -9624,6 +9728,8 @@ interface ConfirmSetInfo {
 
 /** One row of the confirm table. */
 interface ConfirmLine {
+  /** Two-sided sublimation: the file of each side (null = missing); replaces `name`. */
+  sideFiles?: { label: string; name: string | null }[];
   id: string;
   name: string;
   product: string;
@@ -9703,7 +9809,14 @@ function MultiConfirmStep({
                 ) : null}
                 <tr className={cn("border-b border-gray-100", row.set && "bg-fuchsia-50/30")} data-testid={row.set?.box ? "confirm-set-box" : undefined}>
                   <td className={cn("max-w-xs truncate px-3 py-2", row.set && "border-l-4 border-l-fuchsia-300 pl-4", row.cutGroup && "border-l-4 border-l-sky-300 pl-4", row.set?.box && "text-gray-500")}>
-                    {row.name}
+                    {row.sideFiles
+                      ? row.sideFiles.map((f) => (
+                          <span key={f.label} className="block truncate" data-testid="confirm-side-file">
+                            <span className="text-gray-500">{f.label}: </span>
+                            {f.name ?? <span className="font-medium text-amber-700">{t.sublimation.workshop.sideFileMissing}</span>}
+                          </span>
+                        ))
+                      : row.name}
                   </td>
                   <td className="px-3 py-2">
                     {row.set ? (

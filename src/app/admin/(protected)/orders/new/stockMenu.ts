@@ -8,6 +8,7 @@
  * (or the pen / notebook designer line), a sublimation blank → `sublimation_print`
  * (or the mug line), a DTF garment → `dtf_apparel`.
  */
+import { PILLOWS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 import type { DtfCatalogJson, DtfGarmentJson } from "@/lib/dtf/dtfDto";
 import { localizedDtfName } from "@/lib/dtf/stockGarments";
 import type { UvLocalizedNames, UvStockItemJson } from "@/lib/uv/dto";
@@ -93,7 +94,14 @@ function itemEntry(item: UvStockItemJson, method: StockMethod): StockMenuEntry {
     stockQuantity: item.stockQuantity,
     priceTiers: item.priceTiers,
     dealerPriceMdl: item.dealerPriceMdl,
-    printArea: method === "uv_print" ? (item.printArea ?? (item.printSizeEditable ? (item.fallbackPrintArea ?? null) : null)) : null,
+    ...("component" in item && item.component ? { component: item.component } : {}),
+    printArea:
+      method === "uv_print"
+        ? (item.printArea ?? (item.printSizeEditable ? (item.fallbackPrintArea ?? null) : null))
+        : // Sublimation print sizes matter only on pillows (the workshop's A3 sheets).
+          item.categoryCode === PILLOWS_CATEGORY_CODE
+          ? item.printArea
+          : null,
     methods: [method],
   };
 }

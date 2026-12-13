@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { purchaseCostsIncludeVat } from "@/lib/purchasing/purchaseCostBasis";
 import { receive } from "@/lib/stock/unified/ledger";
-import { allocateVariantProcurementBacklog } from "@/lib/stock/unified/variantProcurementBacklog";
+import { allocateBacklogAfterReceipt } from "@/lib/stock/unified/variantProcurementBacklog";
 import {
   assertQuantityForUnit,
   loadVariantWithUnit,
@@ -22,8 +22,8 @@ export async function POST(request: NextRequest, { params }: Ctx) {
     const variant = await loadVariantWithUnit(id);
     assertQuantityForUnit(body.quantity, variant.unit, "quantity");
     const amountsIncludeVat: boolean = await purchaseCostsIncludeVat();
-    const { receiptId } = await prisma.$transaction(async (tx) => {
-      const res = await receive(tx, {
+    const { receiptId } = await prisma.$transaction((tx) =>
+      receive(tx, {
         variantId: id,
         quantity: body.quantity,
         totalCostMdl: body.totalCostMdl,
@@ -32,11 +32,10 @@ export async function POST(request: NextRequest, { params }: Ctx) {
         note: body.note ?? null,
         createdById: user.id,
         amountsIncludeVat,
-      });
-      // Pen / notebook orders waiting for this variant take their stock now (no-op for other variants).
-      await allocateVariantProcurementBacklog(tx, { variantId: id, createdById: user.id });
-      return res;
-    });
+      }),
+    );
+    // Orders that waited for this variant take their stock now.
+    await allocateBacklogAfterReceipt([id], user.id);
     return NextResponse.json({ ok: true, receiptId }, { status: 201 });
   });
 }

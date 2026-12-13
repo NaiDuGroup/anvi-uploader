@@ -49,12 +49,15 @@ import {
   type VariantDraft,
 } from "@/lib/stock/unified/variantGrid";
 import { ColorSwatch, fieldLabelCls, PhotoDropzone } from "./StockBits";
-import { StockRequestError, stockErrorMessage, stockFetch, uploadStockPhoto } from "./stockApi";
+import { StockRequestError, stockFetch, stockLinkErrorMessage, uploadStockPhoto } from "./stockApi";
 import { EMPTY_DESCRIPTION, StockItemMediaSection } from "./StockItemMediaSection";
 import type { StockItemDescription } from "@/lib/stock/unified/itemDescription";
 import { StockTierEditor } from "./StockTierEditor";
 import { ShopListingSection, type ShopListingHandle } from "./ShopListingSection";
 import { isStockPhotoKey } from "@/lib/stock/unified/photoKey";
+import { itemTakesComponent, MAX_COMPONENT_QUANTITY } from "@/lib/stock/unified/variantComponent";
+import { MUGS_CATEGORY_CODE, PILLOWS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { VariantComponentSection } from "./VariantComponentSection";
 import { VariantPhotoCell } from "./VariantPhotoCell";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
@@ -85,6 +88,10 @@ function draftFromVariant(v: StockVariantJson): VariantDraft {
     sortOrder: v.sortOrder,
     skuEdited: true,
     imageUrl: v.imageUrl,
+    componentVariantId: v.componentVariantId,
+    componentQuantity: String(v.componentQuantity),
+    secondSidePrice: formatAmountInput(v.secondSidePrice),
+    secondSideDealerPrice: formatAmountInput(v.secondSideDealerPrice),
   };
 }
 
@@ -105,6 +112,10 @@ type VariantPayload = {
   priceTiers?: GarmentPriceTier[] | null;
   /** The variant's own photo (storage key); null = the item photo. */
   imageUrl: string | null;
+  componentVariantId: string | null;
+  componentQuantity: number;
+  secondSidePrice: number | null;
+  secondSideDealerPrice: number | null;
   isActive: boolean;
   sortOrder: number;
 };
@@ -119,6 +130,10 @@ function toPayload(d: VariantDraft, unit: StockUnit, index: number): VariantPayl
     purchaseCost: parseAmountMdl(d.purchaseCost),
     reorderLevel: parseQuantityInput(d.reorderLevel, unit, { allowZero: true }),
     imageUrl: d.imageUrl ?? null,
+    componentVariantId: d.componentVariantId ?? null,
+    componentQuantity: Math.min(MAX_COMPONENT_QUANTITY, Math.max(1, Number.parseInt(d.componentQuantity ?? "", 10) || 1)),
+    secondSidePrice: parseAmountMdl(d.secondSidePrice ?? ""),
+    secondSideDealerPrice: parseAmountMdl(d.secondSideDealerPrice ?? ""),
     isActive: d.isActive,
     sortOrder: index,
   };
@@ -135,6 +150,10 @@ function samePayload(a: VariantPayload, v: StockVariantJson): boolean {
     a.reorderLevel === v.reorderLevel &&
     (a.priceTiers === undefined || sameTiers(a.priceTiers, v.priceTiers)) &&
     a.imageUrl === v.imageUrl &&
+    a.componentVariantId === v.componentVariantId &&
+    a.componentQuantity === v.componentQuantity &&
+    a.secondSidePrice === v.secondSidePrice &&
+    a.secondSideDealerPrice === v.secondSideDealerPrice &&
     a.isActive === v.isActive &&
     a.sortOrder === v.sortOrder
   );
@@ -466,7 +485,7 @@ export function StockItemModal({
       setError(
         e instanceof StockRequestError && e.body.error === "has_movements"
           ? s.errorVariantHasMovements
-          : stockErrorMessage(e, s),
+          : stockLinkErrorMessage(e, t),
       );
       if (anySaved) await onSaved();
     } finally {
@@ -484,6 +503,14 @@ export function StockItemModal({
     !methods.includes(PrintMethod.Uv) &&
     (methods.includes(PrintMethod.Sublimation) ||
       (methods.includes(PrintMethod.Dtf) && !["tshirts", "caps", "socks", "apparel"].includes(category.code)));
+
+  // «Состав» and «Печать на второй стороне»: sublimation items (mugs have their own order line).
+  // Also shown while a variant still has either, so it can be taken off.
+  const showComponents: boolean =
+    category.kind === StockCategoryKind.Product &&
+    ((methods.includes(PrintMethod.Sublimation) && category.code !== MUGS_CATEGORY_CODE) ||
+      drafts.some((d) => d.componentVariantId || d.secondSidePrice));
+  const isPillow: boolean = category.code === PILLOWS_CATEGORY_CODE;
 
   const qtyInputMode = unitAllowsFractions(unit) ? "decimal" : "numeric";
   // «Взять из фото позиции»: the saved main photo and the extra photos (colour shots usually live there).
@@ -655,7 +682,7 @@ export function StockItemModal({
                   {asksSitePrintSize && (
                     <div className="mt-2">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-medium">{s.sitePrintSize}</span>
+                        <span className="font-medium">{isPillow ? t.pillows.stock.printSize : s.sitePrintSize}</span>
                         <input
                           aria-label={s.sitePrintWidth}
                           inputMode="decimal"
@@ -677,7 +704,7 @@ export function StockItemModal({
                         />
                         <span className="text-gray-400">{s.dtfIncludedPrintUnit}</span>
                       </div>
-                      <p className="mt-0.5 text-[11px] text-gray-400">{s.sitePrintSizeHint}</p>
+                      <p className="mt-0.5 text-[11px] text-gray-400">{isPillow ? t.pillows.stock.printSizeHint : s.sitePrintSizeHint}</p>
                     </div>
                   )}
                   {methods.includes(PrintMethod.Uv) && (
@@ -1163,6 +1190,16 @@ export function StockItemModal({
               </button>
             ) : null}
           </section>
+
+          {showComponents && drafts.length > 0 ? (
+            <VariantComponentSection
+              drafts={drafts}
+              saved={item?.variants ?? []}
+              canLink={itemTakesComponent({ printMethods: methods, category })}
+              disabled={saving}
+              onPatch={patchDraft}
+            />
+          ) : null}
         </div>
 
         <div className="flex shrink-0 flex-col gap-3 border-t border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">

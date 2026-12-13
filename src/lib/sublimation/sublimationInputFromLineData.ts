@@ -15,5 +15,5 @@ export function sublimationInputFromLineData(data: SublimationLineData | null): 
     };
   }
   if (!data.item) return undefined;
-  return { source: "stock", variantId: data.item.variantId, quantity: data.quantity };
+  return { source: "stock", variantId: data.item.variantId, quantity: data.quantity, ...(data.sides === 2 ? { sides: 2 } : {}) };
 }

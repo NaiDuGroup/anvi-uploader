@@ -65,7 +65,11 @@ export function toDealerWizardBootstrap(data: WizardBootstrapData): WizardBootst
     },
     sublimationCatalog: {
       ...data.sublimationCatalog,
-      items: data.sublimationCatalog.items.map((i) => ({ ...i, unitCostMdl: null })),
+      items: data.sublimationCatalog.items.map((i) => ({
+        ...i,
+        unitCostMdl: null,
+        ...(i.component ? { component: { ...i.component, unitCostMdl: null } } : {}),
+      })),
       consumableCosts: { ...ZERO_SUBLIMATION_CONSUMABLE_COSTS },
     },
     printEconomics: {

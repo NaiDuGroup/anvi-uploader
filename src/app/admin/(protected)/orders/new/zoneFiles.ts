@@ -1,4 +1,5 @@
 import { dtfZoneFilePaperType, dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
+import { sublimationSideFilePaperType, sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { uvZoneFilePaperType, uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
 import type { WizardReusedFile } from "@/app/admin/_components/library/wizardReuse";
 
@@ -21,7 +22,7 @@ export interface WizardZoneFile {
 /** Zone id → its artwork. */
 export type WizardZoneFiles = Record<string, WizardZoneFile>;
 
-/** How a product's files name their zone in `File.paperType` (`dtf:<id>`, `uv:<id>`). */
+/** How a product's files name their zone in `File.paperType` (`dtf:<id>`, `uv:<id>`, `sublimation:<side>`). */
 export interface ZoneFileTag {
   paperType: (zoneId: string) => string;
   zoneIdOf: (paperType: string | null | undefined) => string | null;
@@ -37,10 +38,17 @@ export const UV_ZONE_FILE_TAG: ZoneFileTag = {
   zoneIdOf: uvZoneIdFromPaperType,
 };
 
-/** Zone tag of a product whose line may carry a file per zone (DTF, UV); null otherwise. */
+/** Sublimation: the «zones» are the two sides of a two-sided item; a one-sided row has none. */
+export const SUBLIMATION_ZONE_FILE_TAG: ZoneFileTag = {
+  paperType: sublimationSideFilePaperType,
+  zoneIdOf: sublimationSideFromPaperType,
+};
+
+/** Zone tag of a product whose line may carry a file per zone (DTF, UV, sublimation sides); null otherwise. */
 export function zoneFileTagFor(productType: string): ZoneFileTag | null {
   if (productType === "dtf_apparel") return DTF_ZONE_FILE_TAG;
   if (productType === "uv_print") return UV_ZONE_FILE_TAG;
+  if (productType === "sublimation_print") return SUBLIMATION_ZONE_FILE_TAG;
   return null;
 }
 

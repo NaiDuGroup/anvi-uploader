@@ -46,6 +46,10 @@ export function variantCreateData(
     reorderLevel: decimalOrNull(input.reorderLevel, 3),
     priceTiers: priceTiersValue(input.priceTiers ?? null),
     imageUrl: input.imageUrl ?? null,
+    componentVariantId: input.componentVariantId ?? null,
+    componentQuantity: input.componentQuantity ?? 1,
+    secondSidePrice: decimalOrNull(input.secondSidePrice, 2),
+    secondSideDealerPrice: decimalOrNull(input.secondSideDealerPrice, 2),
     isActive: input.isActive ?? true,
     sortOrder: input.sortOrder ?? index,
   };
@@ -64,6 +68,10 @@ export function variantUpdateData(
     reorderLevel: decimalPatch(input.reorderLevel, 3),
     priceTiers: input.priceTiers === undefined ? undefined : priceTiersValue(input.priceTiers),
     imageUrl: input.imageUrl,
+    componentVariantId: input.componentVariantId,
+    componentQuantity: input.componentQuantity,
+    secondSidePrice: decimalPatch(input.secondSidePrice, 2),
+    secondSideDealerPrice: decimalPatch(input.secondSideDealerPrice, 2),
     isActive: input.isActive,
     sortOrder: input.sortOrder,
   };

@@ -14,6 +14,7 @@ import {
 } from "@/lib/stock/unified/apiRoute";
 import { stockItemCreateSchema } from "@/lib/stock/unified/schemas";
 import { variantCreateData } from "@/lib/stock/unified/variantWrite";
+import { assertVariantComponent, COMPONENT_CATEGORY_SELECT } from "@/lib/stock/unified/variantComponentDb";
 
 /** GET `?category=<code>`: the category plus its items with variants and totals. */
 export async function GET(request: NextRequest) {
@@ -45,9 +46,16 @@ export async function POST(request: NextRequest) {
     const body = stockItemCreateSchema.parse(await request.json());
     const category = await prisma.stockCategory.findUnique({
       where: { id: body.categoryId },
-      select: { id: true, unit: true },
+      select: { id: true, ...COMPONENT_CATEGORY_SELECT },
     });
     if (!category) throw new StockApiError(404, "category_not_found");
+    for (const v of body.variants) {
+      if (!v.componentVariantId) continue;
+      await assertVariantComponent(
+        { id: null, item: { printMethods: body.printMethods ?? [], category } },
+        v.componentVariantId,
+      );
+    }
     const unit = categoryUnit(category.unit);
     const variants = body.variants.map((v, i) =>
       variantCreateData(v.priceTiers === undefined ? { ...v, priceTiers: body.priceTiers } : v, unit, i),

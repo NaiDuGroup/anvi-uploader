@@ -6,6 +6,8 @@ export const SUBLIMATION_ERROR_CODES = [
   "subl_details_required",
   "subl_admin_only",
   "subl_item_required",
+  /** A file for the second side on a line printed on one side. */
+  "subl_back_file_one_side",
 ] as const;
 export type SublimationErrorCode = (typeof SUBLIMATION_ERROR_CODES)[number];
 

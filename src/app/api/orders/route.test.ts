@@ -37,6 +37,7 @@ vi.mock("@/lib/prisma", () => {
       update: vi.fn(async () => fullOrder),
     },
     orderLine: { create: vi.fn(async () => ({})), findMany: vi.fn(async () => []) },
+    file: { findMany: vi.fn(async () => []) },
     orderLog: { create: vi.fn(async () => ({})) },
   };
   return {

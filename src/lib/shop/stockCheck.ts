@@ -20,6 +20,8 @@ export interface StockDemand {
   index: number;
   variantId: string;
   quantity: number;
+  /** Units per ordered piece when not 1 (a component), so «available» is said in pieces. */
+  perPiece?: number;
   /** DTF: the size, for the message. */
   size?: string;
 }
@@ -74,10 +76,14 @@ export function dtfSizeVariantId(
   return match?.id ?? null;
 }
 
+/** Second variant a stock item takes with every piece (pillow cover → insert), by the item's variant id. */
+export type ShopStockComponents = ReadonlyMap<string, { variantId: string; quantity: number }>;
+
 /** What each priced cart line takes from stock. */
 export function shopStockDemands(
   lines: readonly PublicQuoteLineInput[],
   dtfVariants: readonly DtfStockVariant[] = [],
+  components: ShopStockComponents = new Map(),
 ): StockDemand[] {
   const out: StockDemand[] = [];
   lines.forEach((l, index) => {
@@ -90,9 +96,12 @@ export function shopStockDemands(
       case "uv":
         if (l.source === "stock" && l.variantId) out.push({ index, variantId: l.variantId, quantity: l.quantity });
         break;
-      case "sublimation":
+      case "sublimation": {
         out.push({ index, variantId: l.variantId, quantity: l.quantity });
+        const c = components.get(l.variantId);
+        if (c) out.push({ index, variantId: c.variantId, quantity: l.quantity * c.quantity, perPiece: c.quantity });
         break;
+      }
       case "stockItem":
         out.push({ index, variantId: l.variantId, quantity: l.quantity });
         break;
@@ -129,7 +138,8 @@ export function findStockShortage(
     if (stock == null) continue;
     const before: number = used.get(d.variantId) ?? 0;
     if (before + d.quantity > stock) {
-      return { index: d.index, available: Math.max(0, stock - before), ...(d.size ? { size: d.size } : {}) };
+      const left: number = Math.floor(Math.max(0, stock - before) / (d.perPiece ?? 1));
+      return { index: d.index, available: left, ...(d.size ? { size: d.size } : {}) };
     }
     used.set(d.variantId, before + d.quantity);
   }

@@ -129,6 +129,7 @@ import { takeGiftSetBoxStock } from "@/lib/giftSet/giftSetStock";
 import type { UvLineData } from "@/lib/uv/types";
 import { SublimationLineError } from "@/lib/sublimation/sublimationLineCalc";
 import { consumeMugPrintStock, deductSublimationLineStock } from "@/lib/sublimation/sublimationOrderStock";
+import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { resolveSublimationLine } from "@/lib/sublimation/resolveSublimationLine";
 import type { SublimationLineData } from "@/lib/sublimation/types";
 import { buildCustomItemLineData, CUSTOM_ITEM_PRODUCT_TYPE, type CustomItemLineData } from "@/lib/customItem";
@@ -509,11 +510,22 @@ export async function resolveAdminOrderLineProducts(
     if (!line.sublimation) {
       throw new AdminOrderResolveError("subl_details_required");
     }
+    // Checked on the merged files, so an edit that names a stored file by id is covered too.
+    // Two sides with a missing back file are fine: the board says so.
+    const oneSided: boolean = Boolean(line.set) || line.sublimation.sides !== 2;
+    if (oneSided && line.files.some((f) => sublimationSideFromPaperType(f.paperType) === "back")) {
+      throw new AdminOrderResolveError("subl_back_file_one_side");
+    }
     try {
       sublimationExtras = {
-        sublimationLineData: await resolveSublimationLine(line.sublimation, line.customerType ?? "retail", {
-          allowUnpriced: opts?.allowUnpricedPrint,
-        }),
+        sublimationLineData: await resolveSublimationLine(
+          // «Набор»: the set price covers one side, so a second one is never taken for free.
+          line.set ? { ...line.sublimation, sides: undefined } : line.sublimation,
+          line.customerType ?? "retail",
+          {
+            allowUnpriced: opts?.allowUnpricedPrint,
+          },
+        ),
       };
     } catch (e) {
       if (e instanceof SublimationLineError) throw new AdminOrderResolveError(e.code);

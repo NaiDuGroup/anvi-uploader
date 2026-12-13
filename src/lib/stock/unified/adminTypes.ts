@@ -41,9 +41,28 @@ export type StockVariantJson = {
   imageUrl: string | null;
   /** Public URL of {@link imageUrl} (not of the item photo). */
   imagePublicUrl: string | null;
+  /** «Состав»: variant taken with every piece (pillow insert), and how many. */
+  componentVariantId: string | null;
+  componentQuantity: number;
+  /** «Печать на второй стороне», per piece; null retail = not offered. */
+  secondSidePrice: number | null;
+  secondSideDealerPrice: number | null;
   sortOrder: number;
   isActive: boolean;
   updatedAt: string;
+};
+
+/** A variant that may be picked as a component (`/api/admin/stock/components`). */
+export type StockComponentOptionJson = {
+  id: string;
+  sku: string;
+  nameRo: string;
+  nameRu: string;
+  nameEn: string;
+  label: string | null;
+  stockQuantity: number;
+  /** Average cost, else the purchase hint. */
+  unitCost: number | null;
 };
 
 export type StockItemJson = {

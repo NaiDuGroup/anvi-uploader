@@ -76,7 +76,7 @@ export function dealerEditSublimationLineData(raw: unknown): Json | null {
   const item = obj(d.item);
   const clientItem = obj(d.clientItem);
   return {
-    ...pick(d, ["version", "source", "customerType", "quantity"]),
+    ...pick(d, ["version", "source", "customerType", "quantity", "sides"]),
     item: item ? pick(item, ["variantId"]) : null,
     clientItem: clientItem ? pick(clientItem, ["description", "notes", "widthCm", "heightCm"]) : null,
     ...EMPTY_FIGURES,

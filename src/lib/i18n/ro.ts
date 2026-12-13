@@ -11,6 +11,7 @@ import { sublimationRo } from "./sublimation/ro";
 import { printMethodsRo } from "./printMethods/ro";
 import { importsRo } from "./imports/ro";
 import { shopListingRo } from "./shopListing/ro";
+import { pillowsRo } from "./pillows/ro";
 import { stockBulkRo } from "./stockBulk/ro";
 import { corporateRo } from "./corporate/ro";
 import { shopReportRo } from "./shopReport/ro";
@@ -2724,6 +2725,7 @@ export const ro: TranslationDictionary = {
       if (kind === "notebook") return "Istoric machete agende";
       if (kind === "pen") return "Istoric machete pixuri";
       if (kind === "mug") return "Istoric coli căni";
+      if (kind === "pillow") return "Istoricul colilor de perne";
       return "Istoric machete libere";
     },
     historyEmpty:
@@ -2841,6 +2843,7 @@ export const ro: TranslationDictionary = {
   imports: importsRo,
   stockBulk: stockBulkRo,
   shopListing: shopListingRo,
+  pillows: pillowsRo,
   corporate: corporateRo,
   shopReport: shopReportRo,
   workshopAnalytics: workshopAnalyticsRo,

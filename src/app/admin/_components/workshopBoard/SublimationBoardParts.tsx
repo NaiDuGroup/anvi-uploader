@@ -40,9 +40,32 @@ export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineF
         <span className="inline-flex shrink-0 items-center rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-semibold leading-none text-amber-800">
           {t.admin.orderSkuPiecesBadge(facts.quantity)}
         </span>
+        {facts.twoSided && (
+          <span className="inline-flex shrink-0 items-center rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 font-semibold leading-none text-violet-800">
+            {t.sublimation.workshop.twoSided}
+          </span>
+        )}
       </div>
+      {(facts.printSize || facts.componentName) && (
+        <p className="text-gray-500">
+          {[
+            facts.printSize ? `${facts.printSize.widthCm}×${facts.printSize.heightCm} ${t.uv.editor.cm}` : null,
+            facts.componentName ? `+ ${facts.componentName}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </p>
+      )}
       {facts.clientItemNotes && <p className="text-gray-500">{facts.clientItemNotes}</p>}
       {facts.fileCount === 0 && <p className="text-amber-700">{t.sublimation.workshop.noFiles}</p>}
+      {facts.fileCount > 0 &&
+        facts.sides
+          ?.filter((s) => s.fileId == null)
+          .map((s) => (
+            <p key={s.side} className="text-amber-700">
+              {t.sublimation.editor.sides[s.side]}: {t.sublimation.workshop.sideFileMissing}
+            </p>
+          ))}
     </div>
   );
 }

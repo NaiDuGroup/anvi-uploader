@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { StockModalShell } from "@/app/admin/_components/stock/StockModalShell";
 import { ActiveToggle, fieldLabelCls } from "@/app/admin/_components/stock/unified/StockBits";
-import { stockErrorMessage, stockFetch, stockSwrFetcher } from "@/app/admin/_components/stock/unified/stockApi";
+import { stockErrorMessage, stockLinkErrorMessage, stockFetch, stockSwrFetcher } from "@/app/admin/_components/stock/unified/stockApi";
 import { localizedStockName, type StockCategoryJson } from "@/lib/stock/unified/adminTypes";
 import {
   STOCK_CATEGORY_KINDS,
@@ -45,7 +45,7 @@ export default function StockCategoriesPageClient() {
       await stockFetch(`/api/admin/stock/categories/${c.id}`, { method: "PATCH", body: { isActive: !c.isActive } });
       await mutate();
     } catch (e) {
-      setActionError(stockErrorMessage(e, s));
+      setActionError(stockLinkErrorMessage(e, t));
     } finally {
       setTogglingId(null);
     }
@@ -215,7 +215,7 @@ function CategoryModal({
       await onSaved();
       onClose();
     } catch (e) {
-      setError(stockErrorMessage(e, s));
+      setError(stockLinkErrorMessage(e, t));
     } finally {
       setSaving(false);
     }
