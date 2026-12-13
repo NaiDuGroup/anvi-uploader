@@ -1,12 +1,18 @@
 /**
- * `submitId` of POST /api/orders: the answer got lost and the customer sends
+ * `submitId` of POST /api/orders and the order wizard's POST /api/cabinet/orders (dealers)
+ * and POST /api/admin/orders (staff): the answer got lost and the customer sends
  * the order again → still one order, its stock written off once.
  * Needs a running app + DB (TEST_BASE_URL / PLAYWRIGHT_BASE_URL).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
 import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
+import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
+import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
 import { PEN_ATTRIBUTE_DEFAULTS } from "@/lib/pen/penVariant";
 import { createPenCatalogItem } from "@/lib/pen/penCatalogWrite";
 import { baseUrl, login, TEST_ADMIN } from "./helpers";
@@ -90,8 +96,8 @@ describe.skipIf(!shouldRun)("integration: one order per submission", () => {
 
   let ip = 0;
   /** Each call from its own address: the limiter counts orders per IP. */
-  async function post(body: Json, cookie?: string): Promise<{ status: number; json: Answer & Json }> {
-    const res = await fetch(`${baseUrl()}/api/orders`, {
+  async function post(body: Json, cookie?: string, path = "/api/orders"): Promise<{ status: number; json: Answer & Json }> {
+    const res = await fetch(`${baseUrl()}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-forwarded-for": `198.51.${100 + (++ip >> 8)}.${ip & 255}`, ...(cookie ? { Cookie: cookie } : {}) },
       body: JSON.stringify(body),
@@ -223,6 +229,236 @@ describe.skipIf(!shouldRun)("integration: one order per submission", () => {
     for (const submitId of ["1", "00000000-0000-0000-0000-000000000000"]) {
       expect(await post({ ...bodies()[0]![1](), submitId })).toEqual({ status: 400, json: { error: "Validation failed", fields: ["submitId"] } });
     }
+  });
+
+  describe("dealer order wizard (POST /api/cabinet/orders)", () => {
+    const wizard = (body: Json, who = 1) => post(body, people[who]!.cookie, "/api/cabinet/orders");
+    /** Paper, DTF on the dealer's T-shirts, a printed thermos and a mug; new upload keys every time. */
+    const lines = () => [
+      { productType: "paper_print", files: [{ ...file(1), paperType: "A4" }] },
+      {
+        productType: "dtf_apparel",
+        dtf: { garmentSource: "client", sizes: [{ size: "L", quantity: 3 }], zones: [{ id: "front", placement: "front", presetId: null, widthCm: 20, heightCm: 10 }] },
+        files: [{ ...file(3), paperType: "dtf:front" }],
+      },
+      {
+        productType: "uv_print",
+        uv: { source: "stock", variantId: thermos, quantity: 2, zones: [{ id: "main", placement: "front", widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false }] },
+        files: [{ ...file(2), paperType: "uv:main" }],
+      },
+      { productType: "mug", mugProductId: mug, mugLayoutData: layout, files: [file(2)] },
+    ];
+    const order = (more: Json = {}) => ({ lines: lines(), notes: "к пятнице", urgent: true, ...more });
+    const movements = async (orderId: string) =>
+      (await prisma.stockMovement.findMany({ where: { orderId }, select: { variantId: true, delta: true, kind: true, variant: { select: { item: { select: { category: { select: { code: true } } } } } } } }))
+        .map((m) => `${m.variant?.item.category.code} ${m.variantId} ${m.kind} ${m.delta}`)
+        .sort();
+    let materials: { id: string; stockQuantity: unknown }[] = [];
+
+    beforeAll(async () => {
+      // Ink, film and powder on the shelf, so their write-off shows in the ledger.
+      materials = await prisma.stockVariant.findMany({ where: { item: { category: { code: { in: ["ink", "dtf_film", "dtf_powder"] } } } }, select: { id: true, stockQuantity: true } });
+      await prisma.stockVariant.updateMany({ where: { id: { in: materials.map((m) => m.id) } }, data: { stockQuantity: 1_000_000 } });
+      await prisma.studioCustomer.update({ where: { id: people[1]!.clientId }, data: { urgencyFeeMdl: 50 } });
+    });
+    afterAll(async () => {
+      for (const m of materials) await prisma.stockVariant.update({ where: { id: m.id }, data: { stockQuantity: m.stockQuantity as number } });
+    });
+
+    it("sent again and at the same moment: one order, one fee, one write-off, once on the workshop board", async () => {
+      // What one order takes, from a request without an id.
+      const plain = await wizard(order());
+      expect(plain.status, JSON.stringify(plain.json)).toBe(201);
+      const taken = await movements(plain.json.id);
+      for (const code of ["ink", "dtf_film", "thermoses", "mugs"]) expect(taken.some((m) => m.startsWith(`${code} `)), code).toBe(true);
+
+      for (const parallel of [1, 6]) {
+        const submitId = randomUUID();
+        const before = [await stockOf(mug), await stockOf(thermos)];
+        const all = await Promise.all(Array.from({ length: parallel }, () => wizard({ ...order(), submitId })));
+        all.push(await wizard({ ...order(), submitId }));
+        for (const r of all) expect(r).toEqual(all[0]);
+        const first = all[0]!;
+        expect(first.status, JSON.stringify(first.json)).toBe(201);
+        // The first answer's shape: no link, no lines, no costs.
+        expect(Object.keys(first.json).sort()).toEqual(["id", "orderNumber", "price", "urgencyFeeMdl"]);
+        expect(first.json.urgencyFeeMdl).toBe(50);
+        const { id } = first.json;
+        expect(await movements(id)).toEqual(taken);
+        expect([await stockOf(mug), await stockOf(thermos)]).toEqual([before[0]! - 2, before[1]! - 2]);
+        const logs = (await prisma.orderLog.findMany({ where: { orderId: id }, select: { action: true } })).map((l) => l.action);
+        expect(new Set(logs).size).toBe(logs.length);
+        expect(logs).toHaveLength(2);
+        expect(await prisma.order.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "SENT_TO_WORKSHOP", isWorkshop: true, createdBy: people[1]!.userId });
+        // Each of the four positions is on the board once.
+        const admin = await prisma.user.findFirstOrThrow({ where: { name: TEST_ADMIN.name } });
+        const board = await fetchWorkshopBoardData({ id: admin.id, name: admin.name, role: "admin" }, { search: String(first.json.orderNumber) });
+        const shown = board.sections.flatMap((x) => x.groups.flatMap((g) => g.lines)).filter((l) => l.orderId === id).map((l) => l.orderLineId);
+        const lineIds = (await prisma.orderLine.findMany({ where: { orderId: id }, select: { id: true } })).map((l) => l.id);
+        expect(lineIds).toHaveLength(4);
+        expect([...shown].sort()).toEqual([...lineIds].sort());
+      }
+    });
+
+    it("another content, another account and a price preview", async () => {
+      const submitId = randomUUID();
+      const first = await wizard({ ...order(), submitId });
+      const changed = await wizard({ ...order({ notes: "к субботе" }), submitId: randomUUID() });
+      expect(changed.json.orderNumber).not.toBe(first.json.orderNumber);
+      // Another dealer: refused, nothing told, nothing made.
+      await prisma.studioCustomer.update({ where: { id: people[2]!.clientId }, data: { isDealer: true } });
+      const count = await prisma.order.count();
+      expect(await wizard({ ...order(), submitId }, 2)).toEqual({ status: 409, json: { error: "Order was not created", code: "submit_conflict" } });
+      expect(await prisma.order.count()).toBe(count);
+      await prisma.studioCustomer.update({ where: { id: people[2]!.clientId }, data: { isDealer: false } });
+      // A preview with an id stays a preview.
+      const preview = await wizard({ ...order(), dryRun: true, submitId });
+      expect(preview.status).toBe(200);
+      expect(preview.json).toHaveProperty("lineTotalsMdl");
+    });
+
+    it("failed before the order was made, then sent again; without an id two orders, as before", async () => {
+      const submitId = randomUUID();
+      await prisma.stockVariant.update({ where: { id: mug }, data: { isActive: false } });
+      expect((await wizard({ ...order(), submitId })).status).toBe(400);
+      await prisma.stockVariant.update({ where: { id: mug }, data: { isActive: true } });
+      expect((await wizard({ ...order(), submitId })).status).toBe(201);
+      const [a, b] = [await wizard(order()), await wizard(order())];
+      expect(a.json.id).not.toBe(b.json.id);
+      expect((await wizard({ ...order(), submitId: "1" })).status).toBe(400);
+    });
+  });
+
+  describe("staff order wizard (POST /api/admin/orders)", () => {
+    const staff: { id: string; cookie: string }[] = [];
+    const wizard = (body: Json, who = 0) => post(body, staff[who]!.cookie, "/api/admin/orders");
+    const BOX = "EW-BOX-215X200X30";
+    let box: string;
+    let boxItem: string | null = null;
+    let libraryKey: string;
+    let invoiceId: string;
+
+    beforeAll(async () => {
+      for (const i of [0, 1]) {
+        const u = await prisma.user.create({ data: { name: `it-nodup-staff-${i}-${STAMP}@anvi.test`, role: "admin", password: hashPassword("x") } });
+        staff.push({ id: u.id, cookie: `admin_session=${await createSession(u.id)}` });
+      }
+      if (!(await prisma.stockVariant.findUnique({ where: { sku: BOX } }))) {
+        const category = await prisma.stockCategory.findFirstOrThrow({ where: { code: "misc_goods" } });
+        const item = await prisma.stockItem.create({ data: { categoryId: category.id, sku: BOX, nameRu: "Коробка", nameRo: "Cutie", nameEn: "Box", attributes: {}, variants: { create: { sku: BOX, options: {}, sellPrice: 1, stockQuantity: 50 } } } });
+        boxItem = item.id;
+      }
+      box = (await prisma.stockVariant.findUniqueOrThrow({ where: { sku: BOX } })).id;
+      libraryKey = `library/common/${randomUUID()}-logo.png`;
+      await prisma.libraryFile.create({ data: { title: "IT no-dup", storageKey: libraryKey, fileName: "logo.png" } });
+      const profile = await getOrCreateCompanyProfile();
+      const invoice = await prisma.invoice.create({
+        data: { companyProfileId: profile.id, clientId: people[0]!.clientId, issueDate: new Date(), validUntil: new Date(), vatRate: 20 },
+      });
+      invoiceId = invoice.id;
+    });
+    afterAll(async () => {
+      await prisma.invoice.deleteMany({ where: { id: invoiceId } });
+      await prisma.libraryFile.deleteMany({ where: { storageKey: libraryKey } });
+      await prisma.orderLog.deleteMany({ where: { userId: { in: staff.map((s) => s.id) } } });
+      await prisma.stockMovement.deleteMany({ where: { orderId: { in: [...made] } } });
+      await prisma.order.deleteMany({ where: { createdBy: { in: staff.map((s) => s.id) } } });
+      if (boxItem) await prisma.stockItem.deleteMany({ where: { id: boxItem } });
+      await prisma.user.deleteMany({ where: { id: { in: staff.map((s) => s.id) } } });
+    });
+
+    /** A set in its box, a line at a manual price, a library layout and a stock thermos, from an invoice line. */
+    const order = async (more: Json = {}) => {
+      const set = (role: string) => ({ groupId: "set-1", templateId: "pen_notebook", quantity: 2, role });
+      const line = await prisma.invoiceLineItem.create({ data: { invoiceId, description: "x", quantity: 1, unitPrice: 1, lineTotal: 1, vatAmount: 0 } });
+      return {
+        body: () => ({
+          phone: `+3737${STAMP}0`,
+          clientId: people[0]!.clientId,
+          price: 777,
+          notes: "к пятнице",
+          fromInvoiceLineItemId: line.id,
+          lines: [
+            { productType: "notebook", notebookProductId: notebook, notebookLayoutData: layout, set: set("notebook"), files: [file(2)] },
+            { productType: "pen", penProductId: pen, penLayoutData: layout, set: set("pen"), files: [file(2)] },
+            { productType: "set_box", quantity: 2, set: set("box"), files: [] },
+            { productType: "mug", mugProductId: mug, mugLayoutData: layout, manualUnitPriceMdl: 99, files: [{ ...file(2), fileUrl: libraryKey }] },
+            {
+              productType: "uv_print",
+              customerType: "retail",
+              uv: { source: "stock", variantId: thermos, quantity: 2, zones: [{ id: "main", placement: "front", widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false }] },
+              files: [{ ...file(2), paperType: "uv:main" }],
+            },
+          ],
+          ...more,
+        }),
+        invoiceLine: line.id,
+      };
+    };
+    const uses = async () => (await prisma.libraryFile.findUniqueOrThrow({ where: { storageKey: libraryKey } })).useCount;
+    const stocks = () => Promise.all([notebook, pen, box, mug, thermos].map(stockOf));
+    const moves = async (id: string) => (await prisma.stockMovement.findMany({ where: { orderId: id }, select: { variantId: true, delta: true } })).map((m) => `${m.variantId} ${m.delta}`).sort();
+
+    it("sent again and at the same moment: one order, set, library use, invoice link and write-off", async () => {
+      const plain = await order();
+      const first = await wizard(plain.body());
+      expect(first.status, JSON.stringify(first.json).slice(0, 400)).toBe(201);
+      const taken = await moves(first.json.id);
+      for (const parallel of [1, 6]) {
+        const o = await order();
+        const submitId = randomUUID();
+        const [before, used, orders] = [await stocks(), await uses(), await prisma.order.count()];
+        const all = await Promise.all(Array.from({ length: parallel }, () => wizard({ ...o.body(), submitId })));
+        all.push(await wizard({ ...o.body(), submitId }));
+        const { id, orderNumber } = all[0]!.json;
+        expect(all[0]!.status, JSON.stringify(all[0]!.json).slice(0, 400)).toBe(201);
+        for (const r of all) {
+          expect([r.status, r.json.id, r.json.orderNumber]).toEqual([201, id, orderNumber]);
+          // The invoice link is made after the row is read: no part of the answer.
+          expect(Object.keys(r.json).sort()).toEqual(Object.keys(all[0]!.json).sort());
+          expect(r.json.orderLines).toEqual(all[0]!.json.orderLines);
+        }
+        expect(await prisma.order.count()).toBe(orders + 1);
+        expect(await stocks()).toEqual(before.map((n) => n - 2));
+        expect(await moves(id)).toEqual(taken);
+        expect(await uses()).toBe(used + 1);
+        expect(await prisma.invoiceLineItem.findUnique({ where: { id: o.invoiceLine } })).toMatchObject({ orderId: id });
+        expect(await prisma.orderLog.count({ where: { orderId: id } })).toBe(1);
+        const lines = await prisma.orderLine.findMany({ where: { orderId: id }, orderBy: { sortOrder: "asc" } });
+        expect(lines.map((l) => l.productType)).toEqual(["notebook", "pen", "set_box", "mug", "uv_print"]);
+        expect(Number(lines[3]!.manualUnitPriceMdl)).toBe(99);
+        expect(lines.filter((l) => l.setGroupId).length).toBe(3);
+        expect(await prisma.studioCustomer.count({ where: { phone: `+3737${STAMP}0` } })).toBe(1);
+      }
+    });
+
+    it("identical orders on purpose: each submission is an order; another colleague's id is refused", async () => {
+      const o = await order();
+      const ids = [randomUUID(), randomUUID()];
+      const [a, b] = [await wizard({ ...o.body(), submitId: ids[0] }), await wizard({ ...o.body(), submitId: ids[1] })];
+      expect(a.json.orderNumber).not.toBe(b.json.orderNumber);
+      const count = await prisma.order.count();
+      const refusal = { status: 409, json: { error: "Order was not created", code: "submit_conflict" } };
+      expect(await wizard({ ...o.body(), submitId: ids[0] }, 1)).toEqual(refusal);
+      // The client's own cabinet page with a staff id, and staff with a client's.
+      const cabinetId = randomUUID();
+      await post({ ...bodies()[3]![1](), submitId: cabinetId }, people[0]!.cookie);
+      expect(await wizard({ ...o.body(), submitId: cabinetId })).toEqual(refusal);
+      expect(await prisma.order.count()).toBe(count + 1);
+    });
+
+    it("failed before the order was made, then sent again; without an id two orders, as before", async () => {
+      const o = await order();
+      const submitId = randomUUID();
+      const used = await uses();
+      const bad = await wizard({ ...o.body(), lines: [{ productType: "uv_print", uv: {}, files: [file()] }], submitId });
+      expect(bad.status).toBe(400);
+      expect((await wizard({ ...o.body(), submitId })).status).toBe(201);
+      expect(await uses()).toBe(used + 1);
+      const [a, b] = [await wizard(o.body()), await wizard(o.body())];
+      expect([a.status, b.status]).toEqual([201, 201]);
+      expect(a.json.id).not.toBe(b.json.id);
+    });
   });
 
   it("an order staff put in the trash meanwhile is not made again", async () => {

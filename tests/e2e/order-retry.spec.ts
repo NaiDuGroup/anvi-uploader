@@ -2,6 +2,7 @@
  * E2E: the answer to «Отправить заказ» is cut after the server made the order;
  * the customer taps again → the success screen with that very order.
  */
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 
@@ -12,10 +13,11 @@ test.beforeEach(async ({ page }) => {
 });
 
 /** Cuts the first `cuts` answers once the server has given them; the order numbers it made. */
-async function cutAnswers(page: Page, cuts: number): Promise<number[]> {
+async function cutAnswers(page: Page, cuts: number, url = "**/api/orders"): Promise<number[]> {
   const numbers: number[] = [];
-  await page.route("**/api/orders", async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+  await page.route(url, async (route) => {
+    // The dealer wizard's price preview is no order.
+    if (route.request().method() !== "POST" || (route.request().postDataJSON() as { dryRun?: boolean }).dryRun) return route.continue();
     const res = await route.fetch();
     numbers.push(((await res.json()) as { orderNumber: number }).orderNumber);
     if (numbers.length <= cuts) await route.abort("connectionreset");
@@ -89,4 +91,79 @@ test("pen: the layout is exported and uploaded again, the order is the first one
   expect(keys.size).toBe(2);
   expect(numbers).toEqual([numbers[0], numbers[0]]);
   expect(await shown(page)).toBe(numbers[0]);
+});
+
+/** Order wizard, first step: a paper and a DTF position. */
+async function wizardFiles(page: Page) {
+  const png = readFileSync(fixturePng);
+  const pick = async (file: string, option: RegExp) => {
+    // Dealers choose the type themselves; staff rows start as paper.
+    await page.locator("tr").filter({ hasText: file }).first().getByRole("button", { name: /^(Выберите тип|Печать на бумаге)/ }).click();
+    await page.getByRole("option", { name: option }).first().click();
+  };
+  await page.locator("input[type=file]").first().setInputFiles([
+    { name: "hirtie.png", mimeType: "image/png", buffer: png },
+    { name: "tricou.png", mimeType: "image/png", buffer: png },
+  ]);
+  await pick("hirtie.png", /^Печать на бумаге/);
+  await pick("tricou.png", /^DTF-печать/);
+}
+
+test("dealer wizard, paper and DTF: the first order again; a changed note is a new one", async ({ page }) => {
+  test.setTimeout(90_000);
+  const numbers = await cutAnswers(page, 2, "**/api/cabinet/orders");
+  await page.goto("/cabinet/login", { waitUntil: "load" });
+  await page.locator("input:visible").first().fill("+37369000102");
+  await page.locator("input[type=password]:visible").fill("testpass123");
+  await page.keyboard.press("Enter");
+  await expect(page).not.toHaveURL(/login/, { timeout: 20_000 });
+  await page.goto("/cabinet/orders/new");
+  await wizardFiles(page);
+  const next = page.getByRole("button", { name: "Далее" });
+  const submit = page.getByRole("button", { name: "Создать заказ" });
+  await next.click();
+  for (const n of [1, 2]) {
+    await submit.click();
+    await expect.poll(() => numbers.length, { timeout: 30_000 }).toBe(n);
+    await expect(submit).toBeEnabled();
+  }
+  expect(numbers[1]).toBe(numbers[0]);
+  await page.getByRole("button", { name: "Назад" }).last().click();
+  await page.locator("textarea").first().fill("к субботе");
+  await next.click();
+  await submit.click();
+  await expect(page).toHaveURL(/\/cabinet\/orders\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  expect(numbers).toHaveLength(3);
+  expect(numbers[2]).not.toBe(numbers[0]);
+});
+
+test("staff wizard: a retry is the same order, the same order placed anew is another one", async ({ page }) => {
+  test.setTimeout(90_000);
+  const numbers = await cutAnswers(page, 1, "**/api/admin/orders");
+  await page.goto("/admin/login", { waitUntil: "load" });
+  await page.getByTestId("login-staff-toggle").click();
+  await page.getByTestId("admin-login-name").fill("e2e-admin@anvi.test");
+  await page.getByTestId("admin-login-password").fill("testpass123");
+  await page.getByTestId("admin-login-submit").click();
+  await expect(page).not.toHaveURL(/login/, { timeout: 20_000 });
+  const phone = `+3736${Date.now().toString().slice(-7)}`;
+  const submit = page.getByRole("button", { name: "Создать заказ" });
+  const form = async () => {
+    await page.goto("/admin/orders/new");
+    await wizardFiles(page);
+    await page.locator("input[type=tel]").first().fill(phone);
+    await page.getByRole("button", { name: "Далее" }).click();
+  };
+  await form();
+  await submit.click();
+  await expect.poll(() => numbers.length, { timeout: 30_000 }).toBe(1);
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page).not.toHaveURL(/\/orders\/new/, { timeout: 30_000 });
+  expect(numbers).toEqual([numbers[0], numbers[0]]);
+  await form();
+  await submit.click();
+  await expect(page).not.toHaveURL(/\/orders\/new/, { timeout: 30_000 });
+  expect(numbers).toHaveLength(3);
+  expect(numbers[2]).not.toBe(numbers[0]);
 });

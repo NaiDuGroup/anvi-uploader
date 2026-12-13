@@ -10,7 +10,7 @@ const fileIds = new WeakMap<Blob, number>();
 let nextFileId = 1;
 
 /** Files count by the picked object itself: two files may share name, size and date. */
-function fileId(file: Blob): number {
+export function pickedFileId(file: Blob): number {
   const known: number | undefined = fileIds.get(file);
   if (known !== undefined) return known;
   fileIds.set(file, nextFileId);
@@ -19,7 +19,7 @@ function fileId(file: Blob): number {
 
 /** What the customer put together, as text: equal for equal orders. */
 export function contentSignature(content: unknown): string {
-  return JSON.stringify(content, (_key, value: unknown) => (value instanceof Blob ? { file: fileId(value) } : value));
+  return JSON.stringify(content, (_key, value: unknown) => (value instanceof Blob ? { file: pickedFileId(value) } : value));
 }
 
 /** Random UUID v4; `crypto.randomUUID` is missing in older browsers and on plain http. */

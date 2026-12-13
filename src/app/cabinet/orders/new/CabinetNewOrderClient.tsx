@@ -1217,6 +1217,7 @@ export default function CabinetNewOrderClient({
           kind: "generic",
           message:
             (body.code === "artwork_larger_than_ordered" ? t.fileMeta.check.blocked : null) ??
+            (body.code === "submit_conflict" ? t.cabinet.newOrder.submitFailed : null) ??
             lfErrorMessage(body.code, t) ??
             bcErrorMessage(body.code, t) ??
             body.error ??

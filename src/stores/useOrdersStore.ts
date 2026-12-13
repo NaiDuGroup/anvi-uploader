@@ -953,6 +953,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         const body = (await res.json().catch(() => ({}))) as {
           error?: string;
           detail?: string;
+          code?: string;
         };
         // Surface the technical reason to the browser console so the team
         // can read it from DevTools next time the wizard shows "Failed to
@@ -964,7 +965,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
             body.detail ?? "(no detail)",
           );
         }
-        throw new Error(body.error ?? "Failed to create order");
+        throw new Error(body.code === "submit_conflict" ? body.code : (body.error ?? "Failed to create order"));
       }
       set({ page: 1 });
       await get().fetchOrders(false, { replaceList: true });
