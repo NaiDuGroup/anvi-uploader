@@ -281,7 +281,7 @@ export function StickerSheetRowFields({
                   <span className="ml-1 font-normal text-gray-600">· ≈ {perPiece.toFixed(2)} {cur}/шт</span>
                 ) : null}
               </p>
-              {manualTotalMdl != null ? (
+              {manualTotalMdl != null && !dealerView ? (
                 <p className="text-[10px] font-medium text-amber-800">
                   {t.admin.sheetManualPriceNote(pricing.totalSellPriceMdl)}
                 </p>

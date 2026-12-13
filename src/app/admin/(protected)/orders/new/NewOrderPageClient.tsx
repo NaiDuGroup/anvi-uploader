@@ -8653,7 +8653,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   t={t}
                                   hideStock={dealerMode}
                                   dealerView={dealerMode}
-                                  manualTotalMdl={dealerMode ? null : parsedLinePriceMdl(a.linePriceStr)}
+                                  manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                 />
                               )}
                               {isSheetProductType(a.productType) && a.productType !== "sticker_sheet" && (
@@ -8712,7 +8712,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   t={t}
                                   hideStock={dealerMode}
                                   dealerView={dealerMode}
-                                  manualTotalMdl={dealerMode ? null : parsedLinePriceMdl(a.linePriceStr)}
+                                  manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                   hideSize={a.productType === "postcard" && a.postcard?.wholeSheet === true}
                                   hideSummary={a.productType === "postcard"}
                                   before={
@@ -8748,7 +8748,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         t={t}
                                         hideStock={dealerMode}
                                         dealerView={dealerMode}
-                                        manualTotalMdl={dealerMode ? null : parsedLinePriceMdl(a.linePriceStr)}
+                                        manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                       />
                                     ) : null
                                   }
