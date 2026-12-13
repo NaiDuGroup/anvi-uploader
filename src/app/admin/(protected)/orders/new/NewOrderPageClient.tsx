@@ -3308,6 +3308,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             customItemData?: unknown;
             /** Dealer edit view: the studio's prices of the line (shown read-only). */
             studioPrice?: { unitMdl: number | null; lineTotalMdl: number | null } | null;
+            /** Dealer edit view: what a sheet line was sold at (its line data carries no prices). */
+            sheetSoldPrice?: { totalMdl: number; perSheetMdl: number; perCardMdl: number | null } | null;
             /** «Набор»: set group id + set data. */
             setGroupId?: string | null;
             setData?: unknown;
@@ -3659,7 +3661,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.bcPresetId = bcd.presetId ?? "custom";
                 base.bcTrimWidthStr = String(trim.widthCm);
                 base.bcTrimHeightStr = String(trim.heightCm);
-                base.bcStored = {
+                // The calculated price (a manual one lives in the price field). Dealers get it apart
+                // from the line data; without it the row is priced by the calculator.
+                const sold = dealerMode
+                  ? (line.sheetSoldPrice ?? null)
+                  : {
+                      totalMdl: withoutManualSheetLinePrice(bcd).totalSellPriceMdl,
+                      perSheetMdl: bcd.pricePerSheetMdl,
+                      perCardMdl: bcd.pricePerCardMdl ?? null,
+                    };
+                base.bcStored = sold && {
                   productType: pt,
                   sheetPaperId: base.bcSheetPaperId,
                   quantity: bcd.quantity,
@@ -3667,10 +3678,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   customerType: bcd.customerType,
                   trimWidthCm: trim.widthCm,
                   trimHeightCm: trim.heightCm,
-                  // The calculated price (a manual one lives in the price field).
-                  totalSellPriceMdl: withoutManualSheetLinePrice(bcd).totalSellPriceMdl,
-                  pricePerSheetMdl: bcd.pricePerSheetMdl,
-                  pricePerCardMdl: bcd.pricePerCardMdl ?? null,
+                  totalSellPriceMdl: sold.totalMdl,
+                  pricePerSheetMdl: sold.perSheetMdl,
+                  pricePerCardMdl: sold.perCardMdl,
                   sticker: bcd.stickerSheet
                     ? { shape: bcd.stickerSheet.shape, cut: bcd.stickerSheet.cut, format: bcd.stickerSheet.format }
                     : null,
@@ -8655,7 +8665,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   t={t}
                                   hideStock={dealerMode}
                                   dealerView={dealerMode}
-                                  manualTotalMdl={dealerMode ? null : parsedLinePriceMdl(a.linePriceStr)}
+                                  manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                 />
                               )}
                               {isSheetProductType(a.productType) && a.productType !== "sticker_sheet" && (
@@ -8714,7 +8724,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   t={t}
                                   hideStock={dealerMode}
                                   dealerView={dealerMode}
-                                  manualTotalMdl={dealerMode ? null : parsedLinePriceMdl(a.linePriceStr)}
+                                  manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                   hideSize={a.productType === "postcard" && a.postcard?.wholeSheet === true}
                                   hideSummary={a.productType === "postcard"}
                                   before={
@@ -8750,7 +8760,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         t={t}
                                         hideStock={dealerMode}
                                         dealerView={dealerMode}
-                                        manualTotalMdl={dealerMode ? null : parsedLinePriceMdl(a.linePriceStr)}
+                                        manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                       />
                                     ) : null
                                   }

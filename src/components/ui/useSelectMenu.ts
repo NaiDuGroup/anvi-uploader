@@ -40,23 +40,6 @@ const MOVES: Readonly<Record<string, SelectMove>> = {
   PageUp: "pageUp",
 };
 
-/** Cancels the click of the current tap; a scroll or the next press ends the wait. */
-function swallowNextClick(): void {
-  const off = (): void => {
-    window.removeEventListener("click", onClick, true);
-    window.removeEventListener("pointercancel", off, true);
-    window.removeEventListener("pointerdown", off, true);
-  };
-  const onClick = (e: MouseEvent): void => {
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    off();
-  };
-  window.addEventListener("click", onClick, true);
-  window.addEventListener("pointercancel", off, true);
-  window.addEventListener("pointerdown", off, true);
-}
-
 /**
  * Behaviour of a native `<select>` without its OS popup, shared by the admin
  * `MenuSelect` and the storefront `ShopSelect`: a select-only combobox
@@ -113,6 +96,7 @@ export function useSelectMenu<TValue extends string | number, TOption extends Se
     growToPx,
     gapPx,
     contentKey: options.length,
+    swallowOutsideTap: true,
   });
 
   const focusTrigger = useCallback(() => triggerRef.current?.focus({ preventScroll: true }), [triggerRef]);
@@ -152,22 +136,6 @@ export function useSelectMenu<TValue extends string | number, TOption extends Se
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, close, focusTrigger]);
-
-  // A tap beside the open list only closes it, as with a native select on phones: the click that
-  // follows must not press what is under the finger. Another select still opens straight away.
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: PointerEvent): void => {
-      const target = e.target instanceof Element ? e.target : null;
-      if (e.pointerType !== "touch" || !target) return;
-      if (containerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
-      if (target.closest("[role=combobox]") || Array.from(triggerRef.current?.labels ?? []).some((l) => l.contains(target))) return;
-      swallowNextClick();
-    };
-    // Window + capture: runs before the popover's own listener closes the list.
-    window.addEventListener("pointerdown", onPointerDown, true);
-    return () => window.removeEventListener("pointerdown", onPointerDown, true);
-  }, [open, containerRef, popoverRef, triggerRef]);
 
   const shown: boolean = mounted && open && popoverStyle !== null;
 

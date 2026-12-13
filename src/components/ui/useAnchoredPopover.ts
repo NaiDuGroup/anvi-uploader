@@ -25,6 +25,11 @@ export interface AnchoredPopoverOptions {
    * does not fit on one line at the trigger's width (a native select does the same).
    */
   growToPx?: number;
+  /**
+   * A finger tap beside the open popover only closes it: the click that follows must not press what
+   * is under the finger (a link there would leave the page). Not for popovers of a text field.
+   */
+  swallowOutsideTap?: boolean;
 }
 
 export interface AnchoredPopover {
@@ -44,6 +49,23 @@ const EDGE_PX = 10;
 const DEFAULT_GAP_PX = 6;
 const MIN_BELOW_PX = 120;
 const MIN_ABOVE_PX = 96;
+
+/** Cancels the click of the current tap; a scroll or the next press ends the wait. */
+function swallowNextClick(): void {
+  const off = (): void => {
+    window.removeEventListener("click", onClick, true);
+    window.removeEventListener("pointercancel", off, true);
+    window.removeEventListener("pointerdown", off, true);
+  };
+  const onClick = (e: MouseEvent): void => {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    off();
+  };
+  window.addEventListener("click", onClick, true);
+  window.addEventListener("pointercancel", off, true);
+  window.addEventListener("pointerdown", off, true);
+}
 
 /**
  * Full height the popover would take without a max-height: its own height plus
@@ -81,6 +103,7 @@ export function useAnchoredPopover({
   align = "start",
   gapPx = DEFAULT_GAP_PX,
   growToPx,
+  swallowOutsideTap = false,
 }: AnchoredPopoverOptions): AnchoredPopover {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -203,6 +226,21 @@ export function useAnchoredPopover({
       document.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);
+
+  // Like a native select on phones; another select still opens straight away.
+  useEffect(() => {
+    if (!open || !swallowOutsideTap) return;
+    const onTap = (e: PointerEvent): void => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (e.pointerType !== "touch" || !target) return;
+      if (containerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      if (target.closest("[role=combobox]") || Array.from(triggerRef.current?.labels ?? []).some((l) => l.contains(target))) return;
+      swallowNextClick();
+    };
+    // Window + capture: runs before the listener above closes the popover.
+    window.addEventListener("pointerdown", onTap, true);
+    return () => window.removeEventListener("pointerdown", onTap, true);
+  }, [open, swallowOutsideTap]);
 
   const popoverStyle: CSSProperties | null = style
     ? {

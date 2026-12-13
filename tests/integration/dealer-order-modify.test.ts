@@ -557,6 +557,128 @@ describe.skipIf(!isLocalDb)("integration: dealer edit / cancel own orders", () =
       expect(detail).not.toHaveProperty("source");
       expect(detail).not.toHaveProperty("deletedAt");
     });
+
+    it("postcards and stickers reopen with their options and sold price, save again and reprice only a changed run", async () => {
+      const paperIds: string[] = [];
+      try {
+        const makePaper = async (name: string, size: [number, number], rates: [number, number]): Promise<string> => {
+          const p = await prisma.sheetPaper.create({
+            data: {
+              name: `IT-DEALER-EDIT ${name} ${stamp}`,
+              sheetWidthCm: size[0],
+              sheetHeightCm: size[1],
+              costPerSheet: 1,
+              retailPricePerSheet: rates[0],
+              dealerPricePerSheet: rates[1],
+            },
+          });
+          paperIds.push(p.id);
+          return p.id;
+        };
+        const paperId = await makePaper("A4+ 300gr", [22.5, 32], [12, 7]);
+        const stickerPaperId = await makePaper("A3+ самоклейка", [32, 45], [50, 24]);
+        const postcard = {
+          purpose: "invitation",
+          format: "A4+",
+          wholeSheet: false,
+          lamination: "gloss",
+          creaseLines: 1,
+          roundedCorners: true,
+          figuredCut: false,
+        };
+        const stickerSheet = { shape: "circle", widthMm: 50, heightMm: 50, cut: true, format: "A4+", quantityMode: "sheets" };
+        // A6, 4 per A4+: 40 pcs = 10 sheets × (7 print + 10 gloss) + 40 × (0.7 crease + 0.35 corners).
+        const POSTCARD_40 = 212;
+        const POSTCARD_80 = 424;
+        // Ø50, 15 per A4+, two A4+ = one A3+ at 24: 30 pcs = 24, 60 pcs = 48.
+        const STICKER_30 = 24;
+        const STICKER_60 = 48;
+
+        as(dealer);
+        const file = (name: string) => ({ fileName: name, fileUrl: `uploads/it-dealer/${name}`, copies: 1, color: "color" });
+        const created = await createOrder(
+          req("/api/cabinet/orders", "POST", {
+            lines: [
+              { productType: "postcard", sheetPaperId: paperId, quantity: 40, cardSides: "one", cardPresetId: "pc_a6", postcard, files: [file("card.png")] },
+              { productType: "sticker_sheet", sheetPaperId: stickerPaperId, quantity: 30, cardSides: "one", sticker: stickerSheet, files: [file("sticker.png")] },
+            ],
+          }),
+        );
+        const createdBody = await json(created);
+        expect(created.status, JSON.stringify(createdBody)).toBe(201);
+        const orderId = createdBody.id as string;
+
+        type EditLine = {
+          id: string;
+          productType: string;
+          sheetPaperId: string;
+          sheetSoldPrice: { totalMdl: number } | null;
+          businessCardLineData: { quantity: number; sides: string; presetId: string; postcard?: unknown; stickerSheet?: unknown };
+          files: { id: string }[];
+        };
+        /** The wizard's prefill: own options and sold prices, no cost keys. */
+        const prefill = async (): Promise<EditLine[]> => {
+          const res = await getEditSource(req(`/x`, "GET"), ctx(orderId));
+          const body = await json(res);
+          expect(res.status).toBe(200);
+          expect(costKeyPaths(body)).toEqual([]);
+          return body.orderLines as EditLine[];
+        };
+        /** Save the prefilled lines with these quantities (postcards, stickers). */
+        const save = async (lines: EditLine[], quantities: [number, number], notes: string) => {
+          const res = await putOrder(
+            req(`/x`, "PUT", {
+              notes,
+              lines: lines.map((l, i) => ({
+                orderLineId: l.id,
+                productType: l.productType,
+                sheetPaperId: l.sheetPaperId,
+                quantity: quantities[i],
+                cardSides: l.businessCardLineData.sides,
+                ...(l.productType === "postcard"
+                  ? { cardPresetId: l.businessCardLineData.presetId, postcard: l.businessCardLineData.postcard }
+                  : { sticker: l.businessCardLineData.stickerSheet }),
+                files: [{ fileId: l.files[0]!.id }],
+              })),
+            }),
+            ctx(orderId),
+          );
+          const body = await json(res);
+          expect(res.status, JSON.stringify(body)).toBe(200);
+          return body;
+        };
+
+        const first = await prefill();
+        expect(first[0]!.businessCardLineData.postcard).toEqual(postcard);
+        expect(first[1]!.businessCardLineData.stickerSheet).toEqual(stickerSheet);
+        expect(first.map((l) => l.sheetSoldPrice?.totalMdl)).toEqual([POSTCARD_40, STICKER_30]);
+
+        // Changed runs: repriced, options kept.
+        expect((await save(first, [80, 60], "more")).price).toBe(POSTCARD_80 + STICKER_60);
+        const second = await prefill();
+        expect(second.map((l) => l.businessCardLineData.quantity)).toEqual([80, 60]);
+        expect(second[0]!.businessCardLineData.postcard).toEqual(postcard);
+        expect(second[1]!.businessCardLineData.stickerSheet).toEqual(stickerSheet);
+        expect(second.map((l) => l.sheetSoldPrice?.totalMdl)).toEqual([POSTCARD_80, STICKER_60]);
+
+        // The paper got dearer: an unchanged run keeps its sold price, a changed one pays the new rate.
+        await prisma.sheetPaper.update({ where: { id: paperId }, data: { dealerPricePerSheet: 9 } });
+        expect((await save(second, [80, 60], "note only")).price).toBe(POSTCARD_80 + STICKER_60);
+        const third = await prefill();
+        expect(third.map((l) => l.sheetSoldPrice?.totalMdl)).toEqual([POSTCARD_80, STICKER_60]);
+        expect((await save(third, [40, 60], "fewer")).price).toBe(POSTCARD_40 + 10 * 2 + STICKER_60);
+      } finally {
+        // The order lines point at the papers: they go first.
+        await prisma.order.deleteMany({ where: { orderLines: { some: { sheetPaperId: { in: paperIds } } } } });
+        const items = await prisma.stockItem.findMany({
+          where: { legacyKind: "sheet_paper", legacyId: { in: paperIds } },
+          select: { id: true },
+        });
+        await prisma.stockMovement.deleteMany({ where: { variant: { itemId: { in: items.map((i) => i.id) } } } });
+        await prisma.sheetPaper.deleteMany({ where: { id: { in: paperIds } } });
+        await prisma.stockItem.deleteMany({ where: { id: { in: items.map((i) => i.id) } } });
+      }
+    });
   });
 
   // ─── Cancel ─────────────────────────────────────────────────────────────

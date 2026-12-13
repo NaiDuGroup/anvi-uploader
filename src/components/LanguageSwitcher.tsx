@@ -1,44 +1,36 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
-import { useLanguageStore } from "@/stores/useLanguageStore";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown, Globe } from "lucide-react";
+import { useSelectMenu } from "@/components/ui/useSelectMenu";
 import { LOCALES, LOCALE_LABELS } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n";
-import { Globe, ChevronDown, Check } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useLanguageStore } from "@/stores/useLanguageStore";
+
+const OPTIONS: ReadonlyArray<{ value: Locale; label: string }> = LOCALES.map((loc: Locale) => ({
+  value: loc,
+  label: LOCALE_LABELS[loc],
+}));
 
 export function LanguageSwitcher() {
   const { locale, setLocale, t } = useLanguageStore();
   // Visible text is only «RO» / «RU» / «EN»: give screen readers «Язык: Русский».
   const buttonLabel = `${t.common.language}: ${LOCALE_LABELS[locale]}`;
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const handleClose = useCallback(() => setOpen(false), []);
-
-  useEffect(() => {
-    if (!open) return;
-    const onClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        handleClose();
-      }
-    };
-    document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
-  }, [open, handleClose]);
-
-  const handleSelect = (loc: Locale) => {
-    setLocale(loc);
-    setOpen(false);
-  };
+  const { open, shown, activeIndex, containerRef, triggerRef, popoverRef, listRef, triggerProps, panelProps, listProps, getOptionProps } =
+    useSelectMenu<Locale, (typeof OPTIONS)[number]>({
+      value: locale,
+      options: OPTIONS,
+      onChange: setLocale,
+      minWidthPx: 144,
+    });
 
   return (
     <div ref={containerRef} className="relative">
       <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
+        ref={triggerRef}
+        {...triggerProps}
         className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm font-medium text-gray-700 shadow-sm transition-colors hover:bg-gray-50 active:bg-gray-100"
-        aria-haspopup="listbox"
-        aria-expanded={open}
         aria-label={buttonLabel}
         title={buttonLabel}
       >
@@ -47,32 +39,38 @@ export function LanguageSwitcher() {
         <ChevronDown className={`w-3.5 h-3.5 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
-      {open && (
-        <ul
-          role="listbox"
-          aria-label={t.common.language}
-          aria-activedescendant={`lang-${locale}`}
-          className="absolute right-0 mt-1 w-36 rounded-lg border border-gray-200 bg-white py-1 shadow-lg z-50"
-        >
-          {LOCALES.map((loc: Locale) => (
-            <li
-              key={loc}
-              id={`lang-${loc}`}
-              role="option"
-              aria-selected={loc === locale}
-              onClick={() => handleSelect(loc)}
-              className={`flex items-center justify-between px-3 py-2 text-sm cursor-pointer transition-colors ${
-                loc === locale
-                  ? "bg-gray-100 text-gray-900 font-medium"
-                  : "text-gray-700 hover:bg-gray-50"
-              }`}
+      {shown
+        ? createPortal(
+            <div
+              ref={popoverRef}
+              {...panelProps}
+              className="fixed z-[130] flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-lg"
             >
-              <span>{LOCALE_LABELS[loc]}</span>
-              {loc === locale && <Check className="w-3.5 h-3.5 text-gray-500" />}
-            </li>
-          ))}
-        </ul>
-      )}
+              <ul
+                ref={listRef}
+                {...listProps}
+                aria-label={t.common.language}
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1"
+              >
+                {OPTIONS.map((opt, index) => (
+                  <li
+                    key={opt.value}
+                    {...getOptionProps(opt, index)}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer items-center justify-between px-3 py-2 text-sm transition-colors md:min-h-0",
+                      opt.value === locale ? "bg-gray-100 font-medium text-gray-900" : "text-gray-700",
+                      index === activeIndex && (opt.value === locale ? "bg-gray-200/70" : "bg-gray-50"),
+                    )}
+                  >
+                    <span>{opt.label}</span>
+                    {opt.value === locale && <Check className="w-3.5 h-3.5 text-gray-500" aria-hidden="true" />}
+                  </li>
+                ))}
+              </ul>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

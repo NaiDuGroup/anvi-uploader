@@ -393,9 +393,11 @@ export function AdminBusinessCardRowFields({
                 <span className="text-right font-semibold tabular-nums">
                   {manualTotalMdl} {tt.currency}
                 </span>
-                <span className="col-span-2 text-[10px] font-medium text-amber-800">
-                  {tt.sheetManualPriceNote(pricing.pricePerSheetMdl > 0 ? pricing.totalSellPriceMdl : null)}
-                </span>
+                {dealerView ? null : (
+                  <span className="col-span-2 text-[10px] font-medium text-amber-800">
+                    {tt.sheetManualPriceNote(pricing.pricePerSheetMdl > 0 ? pricing.totalSellPriceMdl : null)}
+                  </span>
+                )}
               </div>
             ) : !(pricing.pricePerSheetMdl > 0) ? (
               // Paper without a price per sheet: never show «0 MDL».

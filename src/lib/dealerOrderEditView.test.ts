@@ -13,6 +13,9 @@ import { DTF_LINE_DATA_VERSION } from "@/lib/dtf/types";
 import { UV_LINE_DATA_VERSION } from "@/lib/uv/types";
 import { SUBLIMATION_LINE_DATA_VERSION } from "@/lib/sublimation/types";
 import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
+import { postcardDraftFromLineData } from "@/lib/postcard/postcardDraft";
+import { stickerCopiesStrFromLineData, stickerDraftFromLineData } from "@/lib/stickerSheet/stickerSheetDraft";
+import { stickerLineInputSchema, postcardLineInputSchema } from "@/lib/validations";
 
 /** Money / production figures that must never reach the dealer. */
 const SECRET_KEY = /cost|purchase|margin|profit|consumption|ink|sellPrice|dealerPrice|unitPrice|totalSell|price/i;
@@ -25,7 +28,8 @@ function leakedPaths(value: unknown, path = ""): string[] {
     const p = path ? `${path}.${k}` : k;
     const emptyObject = v != null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0;
     // `studioPrice` (top level): the studio's «ручная цена» — what the dealer pays, shown read-only.
-    if (p === "studioPrice") continue;
+    // `sheetSoldPrice` (top level): what the dealer pays for a sheet line.
+    if (p === "studioPrice" || p === "sheetSoldPrice") continue;
     if (SECRET_KEY.test(k) && !emptyObject) out.push(p);
     out.push(...leakedPaths(v, p));
   }
@@ -163,7 +167,7 @@ describe("toDealerEditLine: cost-free prefill", () => {
     for (const line of lines) {
       expect(leakedPaths(line)).toEqual([]);
       const text = JSON.stringify(line);
-      for (const secret of ["55", "59.3", "1500", "400", "TEE-1", "costPerLinearMeter", "pricePerSheet", "purchaseCost"]) {
+      for (const secret of ["55", "59.3", "1500", "400", "TEE-1", "costPerLinearMeter", "pricePerSheet", "purchaseCost", "paperCost"]) {
         expect(text.includes(secret), `${secret} in ${text}`).toBe(false);
       }
     }
@@ -268,5 +272,58 @@ describe("toDealerEditLine: the studio's price of a line", () => {
     );
     expect(priced.studioPrice).toEqual({ unitMdl: 80, lineTotalMdl: null });
     expect(toDealerEditLine(source({ productType: "custom_item", customItemData: { name: "Пазл", quantity: 3 } })).studioPrice).toBeNull();
+  });
+});
+
+describe("toDealerEditLine: sheet lines (cards, postcards, stickers)", () => {
+  const postcard = {
+    purpose: "invitation", format: "A3+", wholeSheet: false, lamination: "matte", creaseLines: 2, roundedCorners: true, figuredCut: true,
+    sheetWidthCm: 32, sheetHeightCm: 45, marginMm: 10, gapMm: 3, paperSheetsUsed: 8, passes: 8,
+    printRatePerPassMdl: 17, tierMinPasses: 1, breakdown: { printMdl: 136, laminationCostMdl: 9 },
+  };
+  const stickerSheet = {
+    shape: "rounded", cut: true, format: "A4+", widthMm: 60, heightMm: 40, quantityMode: "sheets",
+    marginMm: 10, gapMm: 3, paperSheetsUsed: 3, tierMinSheets: 5,
+  };
+  const pcFull = { ...bcFull, postcard };
+  const stFull = { ...bcFull, stickerSheet };
+  const pc = toDealerEditLine(source({ productType: "postcard", businessCardLineData: pcFull }));
+  const st = toDealerEditLine(source({ productType: "sticker_sheet", businessCardLineData: stFull }));
+
+  it("postcards reopen with the same options (the save was refused without them)", () => {
+    const draft = postcardDraftFromLineData(parseBusinessCardLineData(pc.businessCardLineData)!);
+    expect(draft).toEqual(postcardDraftFromLineData(parseBusinessCardLineData(pcFull)!));
+    expect(postcardLineInputSchema.safeParse(draft).success).toBe(true);
+  });
+
+  it("stickers reopen with the same options and run", () => {
+    const data = parseBusinessCardLineData(st.businessCardLineData)!;
+    const full = parseBusinessCardLineData(stFull)!;
+    expect(stickerDraftFromLineData(data)).toEqual(stickerDraftFromLineData(full));
+    expect(stickerCopiesStrFromLineData(data)).toBe(stickerCopiesStrFromLineData(full));
+    expect(stickerLineInputSchema.safeParse(data.stickerSheet).success).toBe(true);
+  });
+
+  it("sends no rates, passes, breakdown or cost", () => {
+    for (const line of [pc, st]) {
+      expect(leakedPaths(line)).toEqual([]);
+      expect(JSON.stringify(line)).not.toMatch(/breakdown|printRate|passes|paperSheetsUsed|tierMin|paperCost/);
+    }
+  });
+
+  it("carries the price the dealer was sold at", () => {
+    expect(pc.sheetSoldPrice).toEqual({ totalMdl: 300, perSheetMdl: 6, perCardMdl: null });
+    expect(toDealerEditLine(source({ productType: "mug" })).sheetSoldPrice).toBeNull();
+    // No figures stored: the wizard's calculator prices the row.
+    const { totalSellPriceMdl: _t, ...noTotal } = bcFull;
+    void _t;
+    expect(toDealerEditLine(source({ productType: "business_card", businessCardLineData: noTotal })).sheetSoldPrice).toBeNull();
+  });
+
+  it("a «ручная цена» comes as studioPrice only, never the calculated total", () => {
+    const manual = { ...bcFull, totalSellPriceMdl: 250, manualTotalSellPriceMdl: 250, computedTotalSellPriceMdl: 300 };
+    const line = toDealerEditLine(source({ productType: "business_card", businessCardLineData: manual }));
+    expect(line.studioPrice).toEqual({ unitMdl: null, lineTotalMdl: 250 });
+    expect(line.sheetSoldPrice).toBeNull();
   });
 });
