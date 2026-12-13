@@ -33,7 +33,7 @@ export const studioPreviewT = defineStudioStrings({
     crossStart: "Personalizează",
   },
   ru: {
-    live3d: "3D онлайн",
+    live3d: "3D",
     no3d: "Браузер не может показать 3D-модель: вот ваш дизайн на изделии, на картинке.",
     enlarge: "Увеличить",
     preview: "Предпросмотр",
