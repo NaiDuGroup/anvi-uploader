@@ -56,7 +56,9 @@ function isOwn(o: OrderOwner, by: OrderSubmitter | ShopSubmitter): boolean {
   const samePhone: boolean = digits(o.phone) === digits(by.phone);
   if ("accountId" in by) return o.source !== "shop" && o.createdBy === by.accountId && (by.accountId !== null || samePhone);
   if (o.source !== "shop") return false;
-  return by.shopCustomerId ? o.shopCustomerId === by.shopCustomerId : samePhone && o.customerEmail === by.email;
+  if (by.shopCustomerId && o.shopCustomerId) return o.shopCustomerId === by.shopCustomerId;
+  // A guest, also one who has signed in since: an order with his e-mail is already his account's, one left without an account is his by phone and e-mail.
+  return samePhone && o.customerEmail === by.email && !(by.shopCustomerId && !by.email);
 }
 
 /** Every token the orders of one submission can have. */

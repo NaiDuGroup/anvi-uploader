@@ -257,8 +257,8 @@ export function lineUnavailableText(
 
 /** HTTP status + JSON body of the checkout → what the page shows. */
 export function checkoutOutcome(status: number, body: unknown): CheckoutOutcome {
-  // Cut on the way, or the platform's own page (time-out): the checkout may have finished its work.
-  if (!isObj(body) && (status < 300 || (status >= 502 && status <= 504))) return { kind: "lost" };
+  // Cut on the way, or the platform's own page (time-out, crash): the checkout may have finished its work.
+  if (!isObj(body) && (status < 300 || status >= 500)) return { kind: "lost" };
   const b: Record<string, unknown> = isObj(body) ? body : {};
   if ((status === 201 || status === 200) && typeof b.publicToken === "string") {
     const created = b as unknown as CheckoutCreated;

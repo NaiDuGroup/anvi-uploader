@@ -80,14 +80,42 @@ export function loadCheckoutDraft(): CheckoutDraft | null {
   }
 }
 
-export function saveCheckoutDraft(form: CheckoutForm) {
+/** `account`: the signed-in account's details the form was opened with, see {@link typedDraft}. */
+export function saveCheckoutDraft(form: CheckoutForm, account: CheckoutDraft | null = null) {
   try {
     const draft = draftFromForm(form);
-    if (hasDraftData(draft)) window.localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(draft));
+    if (hasDraftData(draft)) window.localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify({ ...draft, ...(account ? { over: accountKey(account) } : {}) }));
     else window.localStorage.removeItem(CHECKOUT_DRAFT_KEY);
   } catch {
     /* private mode / full storage: the form still works */
   }
+}
+
+const accountKey = (account: CheckoutDraft): string => JSON.stringify(draftFromForm({ ...account, acceptTerms: false }));
+
+/**
+ * The draft when it was typed over this very account's details (and those have
+ * not changed since): it is the buyer's latest word, so a reload must not put
+ * the saved address back. Also while a checkout was `sent` and not placed, for
+ * a draft with the account's e-mail: a guest who signed in by the link from
+ * the order's e-mail. Null otherwise: the account's details come first.
+ */
+export function typedDraft(account: CheckoutDraft, sent: boolean): CheckoutDraft | null {
+  const draft = loadCheckoutDraft();
+  if (!draft) return null;
+  try {
+    const { over } = JSON.parse(window.localStorage.getItem(CHECKOUT_DRAFT_KEY) ?? "{}") as { over?: unknown };
+    if (over === accountKey(account)) return draft;
+  } catch {
+    return null;
+  }
+  return sent && draft.email.trim().toLowerCase() === account.email.trim().toLowerCase() ? draft : null;
+}
+
+/** The order is placed: the next one starts from the account again (the draft only fills its gaps). */
+export function releaseTypedDraft(): void {
+  const draft = loadCheckoutDraft();
+  if (draft) saveCheckoutDraft({ ...draft, acceptTerms: false });
 }
 
 export function clearCheckoutDraft() {
@@ -99,7 +127,7 @@ export function clearCheckoutDraft() {
 }
 
 /**
- * Checkout prefill for a signed-in account: its saved details first; a field
+ * Checkout prefill for a signed-in account ({@link typedDraft} comes before it): its saved details first; a field
  * the account leaves empty comes from this browser's draft. The e-mail is
  * always the account's.
  */

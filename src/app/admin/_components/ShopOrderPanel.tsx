@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ORDER_MESSAGE_SENDING_MS } from "@/lib/shop/constants";
 import { Globe, Loader2, Mail, MessageSquareQuote, StickyNote, Store, Truck, UserRound } from "lucide-react";
 import { useOrdersStore } from "@/stores/useOrdersStore";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -411,10 +412,12 @@ export function ShopAutoNotes({
   );
 }
 
-const EMAIL_L: Record<Locale, { button: string; sent: string; none: string; failed: string; logged: string; tpl: Record<string, string> }> = {
+const EMAIL_L: Record<Locale, { button: string; sent: string; sending: string; unconfirmed: string; none: string; failed: string; logged: string; tpl: Record<string, string> }> = {
   ro: {
     button: "E-mailuri",
     sent: "Email trimis",
+    sending: "Se trimite",
+    unconfirmed: "Trimitere neconfirmată",
     none: "Niciun e-mail trimis",
     failed: "eroare",
     logged: "doar în jurnal, fără Resend",
@@ -423,6 +426,8 @@ const EMAIL_L: Record<Locale, { button: string; sent: string; none: string; fail
   ru: {
     button: "Письма",
     sent: "Письмо отправлено",
+    sending: "Отправляется",
+    unconfirmed: "Отправка не подтверждена",
     none: "Писем не было",
     failed: "ошибка",
     logged: "только в журнале, без Resend",
@@ -431,6 +436,8 @@ const EMAIL_L: Record<Locale, { button: string; sent: string; none: string; fail
   en: {
     button: "E-mails",
     sent: "Email sent",
+    sending: "Sending",
+    unconfirmed: "Sending not confirmed",
     none: "No e-mails sent",
     failed: "error",
     logged: "logged only, no Resend",
@@ -451,6 +458,16 @@ export function emailStatusSuffix(status: string, l: { failed: string; logged: s
   if (status === "failed") return ` (${l.failed})`;
   if (status === "logged") return ` (${l.logged})`;
   return "";
+}
+
+/** Head of an e-mail row: a message claimed and not finished (`claimOrderMessage`) is not «sent» yet, after 2 minutes maybe never. */
+export function emailRowHead(
+  row: { status: string; createdAt: string },
+  l: { sent: string; sending: string; unconfirmed: string },
+  now: number = Date.now(),
+): string {
+  if (row.status !== "sending") return l.sent;
+  return now - new Date(row.createdAt).getTime() < ORDER_MESSAGE_SENDING_MS ? l.sending : l.unconfirmed;
 }
 
 type EmailHistoryState = ReturnType<typeof useEmailHistory>;
@@ -508,7 +525,7 @@ function EmailHistoryList({ state }: { state: EmailHistoryState }) {
       {rows.length === 0 && <span>{l.none}</span>}
       {rows.map((r) => (
         <span key={r.id} className={r.status === "failed" ? "text-red-600" : undefined} title={r.error ?? r.to}>
-          {l.sent}: {l.tpl[r.template] ?? r.template}
+          {emailRowHead(r, l)}: {l.tpl[r.template] ?? r.template}
           {r.lang ? ` · ${r.lang.toUpperCase()}` : ""}
           {r.subject ? <span className="text-gray-500"> · «{r.subject}»</span> : null}
           {" · "}

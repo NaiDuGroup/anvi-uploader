@@ -1,8 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-
-/** A message still «sending» after this long was cut off with its request and is sent again. */
-const SENDING_MS = 2 * 60_000;
+import { ORDER_MESSAGE_SENDING_MS } from "./constants";
 
 /**
  * The right to send one message about an order, once: a row of `email_log`
@@ -20,7 +18,7 @@ export async function claimOrderMessage(
       where: { orderId, template: message.template, status: { in: ["sent", "logged", "sending"] } },
       select: { id: true, status: true, createdAt: true },
     });
-    const cut = rows.filter((r) => r.status === "sending" && Date.now() - r.createdAt.getTime() > SENDING_MS);
+    const cut = rows.filter((r) => r.status === "sending" && Date.now() - r.createdAt.getTime() > ORDER_MESSAGE_SENDING_MS);
     if (rows.length > cut.length) return null;
     if (cut.length) await tx.emailLog.updateMany({ where: { id: { in: cut.map((r) => r.id) } }, data: { status: "failed", error: "interrupted" } });
     const row = await tx.emailLog.create({ data: { orderId, ...message, status: "sending" }, select: { id: true } });

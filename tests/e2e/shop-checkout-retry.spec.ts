@@ -130,3 +130,25 @@ test("changed after a lost answer: another order; a refusal is not called lost",
   await onOrderPage(page, then[0]!);
   expect(then[0]!.token).not.toBe(placed[0]!.token);
 });
+
+test("an HTML error page is a lost answer too; a version sent before is found again", async ({ page }) => {
+  const placed: Placed[] = [];
+  await page.route("**/api/shop/checkout", async (route) => {
+    const j = (await (await route.fetch()).json()) as { orderNumber: number; publicToken: string };
+    placed.push({ number: j.orderNumber, token: j.publicToken });
+    if (placed.length <= 2) await route.fulfill({ status: 500, contentType: "text/html", body: "<h1>Error</h1>" });
+    else await route.fulfill({ status: 201, json: j.publicToken ? { ...j, payment: { provider: "on_delivery", redirectUrl: `/shop/comanda/${j.publicToken}` } } : j });
+  });
+  await fillCart(page);
+  await toCheckout(page);
+  const name = page.locator("#co-name");
+  await tap(page, placed);
+  await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeVisible();
+  await name.fill("Другое имя");
+  await tap(page, placed);
+  await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeVisible();
+  await name.fill("E2E Покупатель");
+  await tap(page, placed);
+  await onOrderPage(page, placed[0]!);
+  expect(placed.map((p) => p.token)).toEqual([placed[0]!.token, expect.not.stringMatching(placed[0]!.token), placed[0]!.token]);
+});

@@ -6,10 +6,10 @@ import { parseCart, serializeCart } from "./cart";
 
 const store = new Map<string, string>();
 /** A new page: only the storage is left of the one before. */
-let { checkoutContent, forgetSubmitId, sentPromo, sentSubmitId, submitIdFor } = first;
+let { checkoutContent, forgetSentPromo, forgetSubmitId, hasSentCheckout, sentPromo, sentSubmitId, submitIdFor } = first;
 const reload = async () => {
   vi.resetModules();
-  ({ checkoutContent, forgetSubmitId, sentPromo, sentSubmitId, submitIdFor } = await import("./checkoutSubmit"));
+  ({ checkoutContent, forgetSentPromo, forgetSubmitId, hasSentCheckout, sentPromo, sentSubmitId, submitIdFor } = await import("./checkoutSubmit"));
 };
 beforeEach(async () => {
   store.clear();
@@ -83,9 +83,19 @@ describe("one submit id per checkout", () => {
     expect(new Set([content(), ...others]).size).toBe(others.length + 1);
     for (const o of others) expect(await sentSubmitId(o)).toBeNull();
     expect(await sentSubmitId(content())).toBe(first);
-    // The last one sent counts: going back to the first is a new wish.
-    await submitIdFor(others[0]!, null);
-    expect(await submitIdFor(content(), null)).not.toBe(first);
+    // Sent, changed and sent, changed back: each version keeps its own id, the last five are known.
+    const ids = [first];
+    for (const o of others.slice(0, 4)) ids.push(await submitIdFor(o, null));
+    expect(new Set(ids).size).toBe(5);
+    await reload();
+    for (const [i, o] of [content(), ...others.slice(0, 4)].entries()) expect(await submitIdFor(o, null)).toBe(ids[i]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.advanceTimersByTime(1000);
+    await submitIdFor(others[5]!, null);
+    const known = await Promise.all([content(), ...others.slice(0, 4)].map((o) => sentSubmitId(o)));
+    expect(known.filter(Boolean)).toHaveLength(4);
+    forgetSubmitId();
+    expect(await sentSubmitId(others[5]!)).toBeNull();
   });
 
   it("a design approved again is another order; the page language, names and thumbnails are not", () => {
@@ -101,12 +111,34 @@ describe("one submit id per checkout", () => {
     const id = await submitIdFor(content({}, [line()], "VARA10"), promo);
     const kept = [...store.values()].join();
     for (const secret of ["Ana", "111", "x.md", "Mare", "Bălți"].filter((x) => !/^\d+$/.test(x))) expect(kept).not.toContain(secret);
-    expect(sentPromo()).toEqual(promo);
+    const withCode = (cart = [line()], f = {}) => (code: string) => content(f, cart, code);
+    expect(await sentPromo(withCode())).toEqual(promo);
+    // Another cart, another buyer: not theirs.
+    expect(await sentPromo(withCode([line({ id: "l2" })]))).toBeNull();
+    expect(await sentPromo(withCode([line()], { phone: "+373 69 999 999" }))).toBeNull();
     vi.advanceTimersByTime(23 * 3_600_000);
     expect(await sentSubmitId(content({}, [line()], "VARA10"))).toBe(id);
     vi.advanceTimersByTime(2 * 3_600_000);
     expect(await sentSubmitId(content({}, [line()], "VARA10"))).toBeNull();
-    expect(sentPromo()).toBeNull();
+    expect(await sentPromo(withCode())).toBeNull();
+  });
+
+  it("the promo removed, or «Nu sunt eu»: it does not come back, the order is still found", async () => {
+    const code = { code: "VARA10", type: "percent", discount: 10 };
+    const sent = content({}, [line()], "VARA10");
+    const id = await submitIdFor(sent, code);
+    forgetSentPromo();
+    await reload();
+    expect(await sentPromo((c) => content({}, [line()], c))).toBeNull();
+    expect(hasSentCheckout()).toBe(true);
+    // Typed in again: the same checkout, and from here it is remembered again.
+    expect(await submitIdFor(sent, code)).toBe(id);
+    expect(await sentPromo((c) => content({}, [line()], c))).toEqual(code);
+  });
+
+  it("phone and e-mail count as the server saves them", () => {
+    for (const phone of ["069111222", "69 111 222", "+37369111222", "00373 69111222"]) expect(content({ phone }), phone).toBe(content());
+    expect(content({ email: " ANA@x.md " })).toBe(content());
   });
 
   it("broken or blocked storage: the id is known on this page only", async () => {
@@ -124,7 +156,7 @@ describe("one submit id per checkout", () => {
 
 describe("checkout answers", () => {
   it("lost: no JSON of ours; a refusal keeps its own reason", () => {
-    for (const status of [201, 502, 503, 504]) expect(checkoutOutcome(status, null)).toEqual({ kind: "lost" });
+    for (const status of [201, 500, 502, 503, 504]) expect(checkoutOutcome(status, null)).toEqual({ kind: "lost" });
     expect(checkoutOutcome(503, { error: "payment_unavailable" }).kind).toBe("payment_unavailable");
     expect(checkoutOutcome(500, { error: "checkout_failed" }).kind).toBe("server");
     expect(checkoutOutcome(429, null).kind).toBe("rate_limited");

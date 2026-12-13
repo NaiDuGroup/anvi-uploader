@@ -23,10 +23,12 @@ import {
   EMPTY_CHECKOUT_DRAFT,
   loadCheckoutDraft,
   mergeAccountDraft,
+  releaseTypedDraft,
   saveCheckoutDraft,
+  typedDraft,
   type CheckoutDraft,
 } from "@/lib/storefront/checkoutDraft";
-import { checkoutContent, forgetSubmitId, sentSubmitId, submitIdFor } from "@/lib/storefront/checkoutSubmit";
+import { checkoutContent, forgetSubmitId, hasSentCheckout, submitIdFor } from "@/lib/storefront/checkoutSubmit";
 import { lineMissingFile } from "@/lib/storefront/fileRules";
 import { formatPrice } from "@/lib/storefront/format";
 import { itemsLabel, type ShopStringKey, type ShopT } from "@/lib/storefront/i18n";
@@ -89,12 +91,13 @@ function lineProblemText(p: CheckoutLineProblem, title: string, t: ShopT): strin
 }
 
 /**
- * Checkout form on first render: the signed-in account's details (gaps from
- * this browser's draft), else the saved draft; never the terms checkbox.
+ * Checkout form on first render: what the buyer typed over the signed-in
+ * account's details, else those details (gaps from this browser's draft), else the saved draft; never the terms checkbox.
  */
 function initialForm(account: CheckoutDraft | null): CheckoutForm {
   const draft = typeof window === "undefined" ? null : loadCheckoutDraft();
-  const base: CheckoutDraft = account ? mergeAccountDraft(account, draft) : (draft ?? EMPTY_CHECKOUT_DRAFT);
+  const typed = account && typeof window !== "undefined" ? typedDraft(account, hasSentCheckout()) : null;
+  const base: CheckoutDraft = account ? (typed ?? mergeAccountDraft(account, draft)) : (draft ?? EMPTY_CHECKOUT_DRAFT);
   return { ...base, acceptTerms: false };
 }
 
@@ -130,13 +133,13 @@ export function CheckoutClient({
   const [unavailable, setUnavailable] = useState(!paymentAvailable);
   // Promo code: previewed by the server, priced again by the checkout.
   const promo = useCheckoutPromo(lines, form.method, form.email, lang, quote.status === "done" ? String(quote.subtotal) : "", (code) =>
-    sentSubmitId(checkoutContent(form, lines, code)),
+    checkoutContent(form, lines, code),
   );
 
   const set = <K extends keyof CheckoutForm>(k: K, v: CheckoutForm[K]) => {
     const next: CheckoutForm = { ...form, [k]: v };
     setForm(next);
-    saveCheckoutDraft(next);
+    saveCheckoutDraft(next, account);
     // A message goes away as soon as its field is touched.
     setErrors((e) => clearFieldError(e, k));
   };
@@ -202,6 +205,7 @@ export function CheckoutClient({
 
   const notMe = () => {
     clearCheckoutDraft();
+    promo.remove();
     setForm({ ...EMPTY_CHECKOUT_DRAFT, acceptTerms: false });
     setErrors({});
     setRestored(false);
@@ -210,6 +214,11 @@ export function CheckoutClient({
   const deliveryPrice: number = DELIVERY_DISPLAY_PRICE[form.method];
   const promoDiscount: number = promo.applied?.discount ?? 0;
   const total: number | null = subtotal != null ? Math.max(0, Math.round((subtotal + deliveryPrice - promoDiscount) * 100) / 100) : null;
+
+  const placed = () => {
+    forgetSubmitId();
+    releaseTypedDraft();
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -265,7 +274,7 @@ export function CheckoutClient({
       switch (out.kind) {
         case "redirect":
           setLeaving(true);
-          forgetSubmitId();
+          placed();
           placeOrderFromCart({ token: out.created.publicToken, number: out.created.orderNumber, lineIds: sentIds });
           // Pay on delivery: the order page, not a payment page.
           if (!out.onDelivery) trackPaymentStart(out.created.publicToken);
@@ -274,7 +283,7 @@ export function CheckoutClient({
           window.location.assign(href(out.url));
           return;
         case "payment_soon":
-          forgetSubmitId();
+          placed();
           placeOrderFromCart({ token: out.token, number: out.orderNumber, lineIds: sentIds });
           void trackPurchase(out.orderNumber, total);
           setSoon({ orderNumber: out.orderNumber, token: out.token });

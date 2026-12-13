@@ -45,3 +45,6 @@ export const SHOP_CHECKOUT_MAX_FILES_PER_LINE = 20;
  * prefix into this one at checkout, so they live until the order is done.
  */
 export const SHOP_ORDER_FILE_PREFIX = "shop-orders/";
+
+/** An order message still `sending` in `email_log` after this long was cut off with its request. */
+export const ORDER_MESSAGE_SENDING_MS = 2 * 60_000;

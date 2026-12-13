@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SHOP_MIN_PAYABLE_MDL } from "@/lib/shop/constants";
 import type { CartLine } from "@/lib/storefront/cart";
-import { sentPromo, type SubmitPromo } from "@/lib/storefront/checkoutSubmit";
+import { forgetSentPromo, sentPromo, sentSubmitId, type SubmitPromo } from "@/lib/storefront/checkoutSubmit";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { promoReasonText, promoText } from "@/lib/storefront/promoText";
@@ -40,11 +40,11 @@ export function useCheckoutPromo(
   lang: ShopLang,
   /** Changes whenever the cart is re-priced (e.g. the quoted subtotal). */
   cartKey: string,
-  /** The id this checkout was already sent with, with `code` applied (a lost answer): its own order holds the code. */
-  sentIdWith: (code: string) => Promise<string | null>,
+  /** This checkout with `code` applied (`checkoutContent`): after a lost answer its own order holds the code. */
+  contentWith: (code: string) => string,
 ): CheckoutPromoState {
-  const [applied, setApplied] = useState<CheckoutPromoApplied | null>(sentPromo);
-  const [code, setCode] = useState<string | null>(applied?.code ?? null);
+  const [applied, setApplied] = useState<CheckoutPromoApplied | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
@@ -60,7 +60,7 @@ export function useCheckoutPromo(
       setBusy(true);
       if (!quiet) setError(null);
       try {
-        const submitId = await sentIdWith(c.toUpperCase());
+        const submitId = await sentSubmitId(contentWith(c.toUpperCase()));
         const res = await fetch("/api/shop/promo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -98,7 +98,7 @@ export function useCheckoutPromo(
         if (my === seq.current) setBusy(false);
       }
     },
-    [lines, method, email, lang, sentIdWith],
+    [lines, method, email, lang, contentWith],
   );
 
   // Delivery, e-mail or cart changed: the applied code is checked again (free delivery, limits, min total).
@@ -117,6 +117,23 @@ export function useCheckoutPromo(
     return () => clearTimeout(timer);
   }, [method, email, cartKey]);
 
+  // Opened again after a lost answer: the code this very checkout was sent with, unless the buyer is already at it.
+  const restored = useRef(false);
+  const contentRef = useRef(contentWith);
+  useEffect(() => {
+    contentRef.current = contentWith;
+  });
+  useEffect(() => {
+    if (!lines.length || restored.current) return;
+    restored.current = true;
+    const my = seq.current;
+    void sentPromo((c) => contentRef.current(c)).then((p) => {
+      if (!p || my !== seq.current) return;
+      setApplied(p);
+      setCode(p.code);
+    });
+  }, [lines]);
+
   return {
     applied,
     code,
@@ -125,6 +142,7 @@ export function useCheckoutPromo(
     apply: (c) => check(c, false),
     remove: () => {
       seq.current++;
+      forgetSentPromo();
       setApplied(null);
       setCode(null);
       setError(null);

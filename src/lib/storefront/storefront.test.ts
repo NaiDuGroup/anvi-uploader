@@ -210,7 +210,8 @@ describe("checkout", () => {
     expect(checkoutOutcome(422, { error: "line_unavailable", index: 1 })).toEqual({ kind: "line_unavailable", index: 1 });
     expect(checkoutOutcome(400, {}).kind).toBe("invalid");
     expect(checkoutOutcome(429, {}).kind).toBe("rate_limited");
-    expect(checkoutOutcome(500, null).kind).toBe("server");
+    expect(checkoutOutcome(500, { error: "checkout_failed" }).kind).toBe("server");
+    expect(checkoutOutcome(500, null).kind).toBe("lost");
   });
 });
 

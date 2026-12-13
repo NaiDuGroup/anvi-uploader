@@ -252,10 +252,23 @@ describe.skipIf(!isLocalDb)("integration: one storefront order per checkout", ()
     expect(SHOP_SESSION_COOKIE).toBe("shop_session");
     jar.shop = null;
 
+    // Placed as a guest, repeated after signing in by the link from the e-mail: the account of that e-mail.
+    jar.shop = cookie((await prisma.shopCustomer.findUniqueOrThrow({ where: { email: MAIL } })).id);
+    expect(ok(await post({ ...form(), submitId })).orderId).toBe(first.orderId);
+    // The order was left without an account (its link failed): his by phone and e-mail, nobody else's.
+    await prisma.order.update({ where: { id: first.orderId }, data: { shopCustomerId: null } });
+    expect(ok(await post({ ...form(), submitId })).orderId).toBe(first.orderId);
+    expect(await post({ ...form(customer({ email: "other@example.test" })), submitId })).toEqual(no);
+    expect(await post({ ...form(customer({ phone: "+37360000009" })), submitId })).toEqual(no);
+    jar.shop = null;
+
     // A guest without an e-mail: none is the same as none only.
     const bare = randomUUID();
     const noMail = { customer: { name: "X", phone: PHONE } };
     const quiet = ok(await post({ ...form(noMail), submitId: bare }));
+    jar.shop = cookie(b!.id);
+    expect(await post({ ...form(noMail), submitId: bare })).toEqual(no);
+    jar.shop = null;
     expect(ok(await post({ ...form(noMail), submitId: bare })).orderId).toBe(quiet.orderId);
     expect(await post({ ...form(), submitId: bare })).toEqual(no);
     // And a removed order tells a stranger nothing either.

@@ -55,7 +55,7 @@ vi.mock("./payment", async (importOriginal) => {
 
 import { paynetProvider } from "./payment";
 import { SHOP_STAFF_NOTE_MAX, buildShopStaffNotes, runShopCheckout, shopDtfFilesNoteRu } from "./checkout";
-import { shopPhoneE164 } from "./checkoutSchema";
+import { shopPhoneE164 } from "./phone";
 import { kindNeedsFile, SHOP_FILE_REQUIRED_KINDS } from "@/lib/storefront/fileRules";
 import { SHOP_LEGAL_VERSION } from "@/lib/storefront/legalTexts.generated";
 
