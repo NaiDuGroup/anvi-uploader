@@ -217,7 +217,10 @@ describe.skipIf(!shouldRun)("integration: cabinet LF order create", () => {
     });
 
     expect(res.status).toBe(201);
-    const body = (await res.json()) as {
+    const answer = (await res.json()) as { id: string };
+    // The client gets no line data (it holds the studio's costs): read the order itself.
+    expect(Object.keys(answer).sort()).toEqual(["id", "orderNumber", "publicToken"]);
+    const body = (await prisma.order.findUniqueOrThrow({ where: { id: answer.id }, include: { orderLines: true } })) as unknown as {
       id: string;
       price: number | string | null;
       needsProcurement?: boolean;
@@ -283,7 +286,10 @@ describe.skipIf(!shouldRun)("integration: cabinet LF order create", () => {
     });
 
     expect(res.status).toBe(201);
-    const body = (await res.json()) as {
+    const answer = (await res.json()) as { id: string };
+    // The client gets no line data (it holds the studio's costs): read the order itself.
+    expect(Object.keys(answer).sort()).toEqual(["id", "orderNumber", "publicToken"]);
+    const body = (await prisma.order.findUniqueOrThrow({ where: { id: answer.id }, include: { orderLines: true } })) as unknown as {
       id: string;
       price: number | string | null;
       orderLines: Array<{

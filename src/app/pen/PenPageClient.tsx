@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
+import { orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
+import { SubmitErrorNote } from "@/components/upload/SubmitErrorNote";
 import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -119,7 +121,7 @@ export default function PenPageClient({
   const [gdprAccepted, setGdprAccepted] = useState(false);
   const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
-  const [submitFailed, setSubmitFailed] = useState(false);
+  const [submitFailed, setSubmitFailed] = useState<{ kind: OrderSendFailure | null } | null>(null);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -255,7 +257,7 @@ export default function PenPageClient({
       design: { template: selectedTemplate.id, text, fontFamily, textColor, backgroundColor, photoUrls, photoSettings },
     });
     setSubmitting(true);
-    setSubmitFailed(false);
+    setSubmitFailed(null);
 
     try {
       // Anti-bot check (no-op unless TURNSTILE_PROTECT_UPLOADER=1).
@@ -309,54 +311,34 @@ export default function PenPageClient({
       });
       if (!uploadRes.ok) throw new Error("Failed to upload file");
 
-      const orderRes = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          submitId,
-          phone,
-          notes: notes.trim() || undefined,
-          consent: orderConsentPayload(),
-          productType: "pen",
-          penOther: penSelection.type === "other",
-          penProductId:
-            penSelection.type === "catalog" ? penSelection.productId : undefined,
-          penLayoutData: {
-            templateId: selectedTemplate.id,
-            text,
-            fontFamily,
-            textColor,
-            backgroundColor,
-            photoUrls: photoFileKeys,
-            photoSettings,
+      const order = await sendOrder<OrderResult>("/api/orders", {
+        submitId,
+        phone,
+        notes: notes.trim() || undefined,
+        consent: orderConsentPayload(),
+        productType: "pen",
+        penOther: penSelection.type === "other",
+        penProductId:
+          penSelection.type === "catalog" ? penSelection.productId : undefined,
+        penLayoutData: {
+          templateId: selectedTemplate.id,
+          text,
+          fontFamily,
+          textColor,
+          backgroundColor,
+          photoUrls: photoFileKeys,
+          photoSettings,
+        },
+        files: [
+          {
+            fileName: file.name,
+            fileUrl: fileKey,
+            copies: copiesParsed,
+            color: "color",
+            paperType: "pen_layout",
           },
-          files: [
-            {
-              fileName: file.name,
-              fileUrl: fileKey,
-              copies: copiesParsed,
-              color: "color",
-              paperType: "pen_layout",
-            },
-          ],
-        }),
+        ],
       });
-
-      if (!orderRes.ok) {
-        const body = (await orderRes.json().catch(() => ({}))) as {
-          error?: string;
-          detail?: string;
-        };
-        if (body.detail || body.error) {
-          console.error(
-            "[/api/orders pen] %s — %s",
-            body.error ?? `HTTP ${orderRes.status}`,
-            body.detail ?? "(no detail)",
-          );
-        }
-        throw new Error(body.error ?? "Failed to create order");
-      }
-      const order = await orderRes.json();
       submitIds.clear();
       setOrderResult({
         id: order.id,
@@ -365,7 +347,7 @@ export default function PenPageClient({
       });
     } catch (err) {
       console.error("Pen submission error:", err);
-      setSubmitFailed(true);
+      setSubmitFailed({ kind: orderSendFailure(err) });
     } finally {
       setSubmitting(false);
     }
@@ -733,12 +715,7 @@ export default function PenPageClient({
             )}
 
             {submitFailed && !submitting && (
-              <p
-                role="alert"
-                className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-center text-sm text-red-700"
-              >
-                {t.common.unexpectedError} — {t.common.tryAgain}
-              </p>
+              <SubmitErrorNote text={orderSendText(submitFailed.kind, t.orderSend) ?? `${t.common.unexpectedError} — ${t.common.tryAgain}`} />
             )}
 
             <div className="flex gap-3">

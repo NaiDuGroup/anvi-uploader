@@ -1,5 +1,6 @@
 "use client";
 
+import { OrderSendError, orderSendFailure, orderSendText, sendOrder } from "@/lib/orderSubmit/sendOrder";
 import { useSubmitIds } from "@/hooks/useSubmitIds";
 import type { GarmentPriceTier } from "@/lib/dtf/garmentPriceTiers";
 import { mugPickerPriceLabel, mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
@@ -1190,51 +1191,25 @@ export default function CabinetNewOrderClient({
       if (bcIncluded) lines.push(await buildBcLine("business_card", bc));
       if (flyerIncluded) lines.push(await buildBcLine("flyer", flyer));
 
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          submitId,
-          notes: notes.trim() || undefined,
-          lines,
-        }),
+      const created = await sendOrder<{ id: string }>("/api/orders", {
+        submitId,
+        notes: notes.trim() || undefined,
+        lines,
       });
-
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as {
-          error?: string;
-          detail?: string;
-          code?: string;
-        };
-        if (body.detail || body.error) {
-          console.error(
-            "[/api/orders cabinet] %s — %s",
-            body.error ?? `HTTP ${res.status}`,
-            body.detail ?? "(no detail)",
-          );
-        }
-        setFailure({
-          kind: "generic",
-          message:
-            (body.code === "artwork_larger_than_ordered" ? t.fileMeta.check.blocked : null) ??
-            (body.code === "submit_conflict" ? t.cabinet.newOrder.submitFailed : null) ??
-            lfErrorMessage(body.code, t) ??
-            bcErrorMessage(body.code, t) ??
-            body.error ??
-            t.cabinet.newOrder.submitFailed,
-        });
-        return;
-      }
-
-      const created = (await res.json()) as { id: string };
       submitIds.clear();
       router.push(`/cabinet/orders/${created.id}`);
       router.refresh();
     } catch (err) {
+      const { code, error: reason } = err instanceof OrderSendError ? err.body : {};
       setFailure({
         kind: "generic",
         message:
-          err instanceof Error ? err.message : t.cabinet.newOrder.submitFailed,
+          orderSendText(orderSendFailure(err), t.orderSend) ??
+          (code === "artwork_larger_than_ordered" ? t.fileMeta.check.blocked : null) ??
+          lfErrorMessage(code, t) ??
+          bcErrorMessage(code, t) ??
+          reason ??
+          (err instanceof Error && !(err instanceof OrderSendError) ? err.message : t.cabinet.newOrder.submitFailed),
       });
     } finally {
       setSubmitting(false);

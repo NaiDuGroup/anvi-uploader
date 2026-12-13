@@ -94,6 +94,7 @@ import {
   type SlotPaperPrint,
 } from "@/app/admin/_components/AdminPaperRowFields";
 import { getPdfPageCount } from "@/app/admin/_lib/pdfPageCount";
+import { orderSendFailure, orderSendText, sendOrder } from "@/lib/orderSubmit/sendOrder";
 import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { pickedFileId } from "@/lib/orderSubmit/submitIds";
 import { MenuSelect } from "@/components/ui/MenuSelect";
@@ -1379,22 +1380,13 @@ async function postDealerOrder(
   /** See `SubmitIds`; a price preview needs none. */
   submitId?: string,
 ): Promise<DealerQuoteResponse> {
-  const res = await fetch("/api/cabinet/orders", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      submitId,
-      notes: notes.trim() || undefined,
-      dryRun: dryRun || undefined,
-      urgent: urgent || undefined,
-      lines: lines.map(toDealerLine),
-    }),
+  return sendOrder<DealerQuoteResponse>("/api/cabinet/orders", {
+    submitId,
+    notes: notes.trim() || undefined,
+    dryRun: dryRun || undefined,
+    urgent: urgent || undefined,
+    lines: lines.map(toDealerLine),
   });
-  const body = (await res.json().catch(() => ({}))) as DealerQuoteResponse;
-  if (!res.ok) {
-    throw new Error(body.code ?? body.error ?? "Failed to create order");
-  }
-  return body;
 }
 
 /**
@@ -6637,15 +6629,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       navigated = true;
     } catch (err) {
       setError(
-        err instanceof Error && err.message === "artwork_larger_than_ordered"
+        orderSendText(orderSendFailure(err), t.orderSend, !dealerMode) ??
+        (err instanceof Error && err.message === "artwork_larger_than_ordered"
           ? t.fileMeta.check.blocked
           : err instanceof Error && err.message === DEALER_ORDER_LOCKED_CODE
             ? t.dealerOrder.lockedNow
             : err instanceof Error && err.message === "urgency_unavailable"
               ? t.dealerUrgency.unavailableError
-            : err instanceof Error && err.message === "submit_conflict"
-              ? t.cabinet.newOrder.submitFailed
-            : formatLfAdminOrderSaveError(err, t.admin.newOrderPage, t.dtf.errors, t.uv.errors, t.sublimation.errors),
+            : formatLfAdminOrderSaveError(err, t.admin.newOrderPage, t.dtf.errors, t.uv.errors, t.sublimation.errors)),
       );
       // Surface which file failed: flip any still-uploading entry to "error".
       setUploadStatuses((prev) => {

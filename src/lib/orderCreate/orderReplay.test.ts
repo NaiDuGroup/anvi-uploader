@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
-import { isPublicTokenTaken, orderPublicToken } from "./orderReplay";
+import { OrderSubmission, isPublicTokenTaken, orderPublicToken } from "./orderReplay";
 
 describe("order token of a submission", () => {
   const id = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -14,7 +14,10 @@ describe("order token of a submission", () => {
     expect(orderPublicToken(id.toUpperCase())).toBe(token);
     expect(orderPublicToken("7c9e6679-7425-40de-944b-e07fc1f90ae8")).not.toBe(token);
     expect(token).not.toContain(id.slice(0, 8));
-    expect(orderPublicToken(undefined)).not.toBe(orderPublicToken(undefined));
+    // Every attempt of one submission has its own; the first is as it always was.
+    expect(orderPublicToken(id, 0)).toBe(token);
+    expect(new Set(Array.from({ length: 50 }, (_, n) => orderPublicToken(id, n))).size).toBe(50);
+    expect(new OrderSubmission().publicToken).not.toBe(new OrderSubmission().publicToken);
   });
   it("knows only the token's unique index", () => {
     const err = (code: string, target: unknown) => new Prisma.PrismaClientKnownRequestError("x", { code, clientVersion: "6", meta: { target } });

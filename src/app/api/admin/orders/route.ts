@@ -20,7 +20,7 @@ import {
   normalizeAdminOrderLineInputs,
   OrderLineLimitError,
 } from "@/lib/adminOrderCreateHelpers";
-import { OrderSubmission, orderPublicToken, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
+import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import {
   createOrderWithResolvedLines,
   resolveOrderLines,
@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
         createdBy: user.id,
         sentToWorkshopBy: user.id,
         assignedTo: user.id,
-        publicToken: orderPublicToken(validated.submitId),
+        publicToken: submission.publicToken,
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       },
       resolved,
@@ -136,12 +136,14 @@ export async function POST(request: NextRequest) {
           select: {
             id: true,
             orderId: true,
+            order: { select: { deletedAt: true } },
             invoice: { select: { clientId: true, status: true } },
           },
         });
         if (
           lineItem &&
-          lineItem.orderId == null &&
+          // Also when the order it was linked to is in the trash: this one takes its place.
+          (lineItem.orderId == null || lineItem.order?.deletedAt != null) &&
           (lineItem.invoice.status === "DRAFT" ||
             lineItem.invoice.status === "ISSUED") &&
           lineItem.invoice.clientId === clientId

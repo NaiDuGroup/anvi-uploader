@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
+import { orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
+import { SubmitErrorNote } from "@/components/upload/SubmitErrorNote";
 import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -126,6 +128,7 @@ export default function NotebookPageClient({
   const [gdprAccepted, setGdprAccepted] = useState(false);
   const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
+  const [submitFailed, setSubmitFailed] = useState<{ kind: OrderSendFailure | null } | null>(null);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
   // See `src/app/page.tsx` for rationale: pre-fill + lock the phone field
@@ -265,6 +268,7 @@ export default function NotebookPageClient({
       design: { template: selectedTemplate.id, text, fontFamily, textColor, backgroundColor, photoUrls, photoSettings },
     });
     setSubmitting(true);
+    setSubmitFailed(null);
 
     try {
       // Anti-bot check (no-op unless TURNSTILE_PROTECT_UPLOADER=1).
@@ -318,54 +322,34 @@ export default function NotebookPageClient({
       });
       if (!uploadRes.ok) throw new Error("Failed to upload file");
 
-      const orderRes = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          submitId,
-          phone,
-          notes: notes.trim() || undefined,
-          consent: orderConsentPayload(),
-          productType: "notebook",
-          notebookOther: notebookSelection.type === "other",
-          notebookProductId:
-            notebookSelection.type === "catalog" ? notebookSelection.productId : undefined,
-          notebookLayoutData: {
-            templateId: selectedTemplate.id,
-            text,
-            fontFamily,
-            textColor,
-            backgroundColor,
-            photoUrls: photoFileKeys,
-            photoSettings,
+      const order = await sendOrder<OrderResult>("/api/orders", {
+        submitId,
+        phone,
+        notes: notes.trim() || undefined,
+        consent: orderConsentPayload(),
+        productType: "notebook",
+        notebookOther: notebookSelection.type === "other",
+        notebookProductId:
+          notebookSelection.type === "catalog" ? notebookSelection.productId : undefined,
+        notebookLayoutData: {
+          templateId: selectedTemplate.id,
+          text,
+          fontFamily,
+          textColor,
+          backgroundColor,
+          photoUrls: photoFileKeys,
+          photoSettings,
+        },
+        files: [
+          {
+            fileName: file.name,
+            fileUrl: fileKey,
+            copies: copiesParsed,
+            color: "color",
+            paperType: "notebook_layout",
           },
-          files: [
-            {
-              fileName: file.name,
-              fileUrl: fileKey,
-              copies: copiesParsed,
-              color: "color",
-              paperType: "notebook_layout",
-            },
-          ],
-        }),
+        ],
       });
-
-      if (!orderRes.ok) {
-        const body = (await orderRes.json().catch(() => ({}))) as {
-          error?: string;
-          detail?: string;
-        };
-        if (body.detail || body.error) {
-          console.error(
-            "[/api/orders notebook] %s — %s",
-            body.error ?? `HTTP ${orderRes.status}`,
-            body.detail ?? "(no detail)",
-          );
-        }
-        throw new Error(body.error ?? "Failed to create order");
-      }
-      const order = await orderRes.json();
       submitIds.clear();
       setOrderResult({
         id: order.id,
@@ -374,6 +358,7 @@ export default function NotebookPageClient({
       });
     } catch (err) {
       console.error("Notebook submission error:", err);
+      setSubmitFailed({ kind: orderSendFailure(err) });
     } finally {
       setSubmitting(false);
     }
@@ -738,6 +723,9 @@ export default function NotebookPageClient({
             </p>
 
             <OrderConsentCheckbox checked={gdprAccepted} onChange={setGdprAccepted} />
+            {submitFailed && !submitting && (
+              <SubmitErrorNote text={orderSendText(submitFailed.kind, t.orderSend) ?? `${t.common.unexpectedError} — ${t.common.tryAgain}`} />
+            )}
 
             {submitting && (
               <div className="flex items-center justify-center gap-2 text-sm text-gray-500">

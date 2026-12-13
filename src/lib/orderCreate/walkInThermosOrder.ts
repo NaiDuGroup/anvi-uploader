@@ -11,7 +11,6 @@ import { uvLineInputSchema } from "@/lib/uv/uvLineInput";
 import { parseUvPrintNorms } from "@/lib/uv/uvPrintNorms";
 import { buildOrderDenormalizedScalars, computeOrderProductTypeForAdmin } from "@/lib/adminOrderCreateHelpers";
 import { isOrderUploadKey, orderConsentSchema, submitIdSchema, type AdminOrderLineInput } from "@/lib/validations";
-import { orderPublicToken } from "./orderReplay";
 import { createOrderWithResolvedLines, resolveOrderLines } from "./orderLines";
 
 /**
@@ -57,6 +56,8 @@ export function walkInThermosGuestIssues(body: WalkInThermosOrder): string[] {
 }
 
 export interface WalkInThermosContact {
+  /** `OrderSubmission.publicToken`. */
+  publicToken: string;
   phone: string;
   clientId: string | null | undefined;
   clientName: string | null | undefined;
@@ -108,7 +109,7 @@ export async function createWalkInThermosOrder(
         : {}),
       ...(contact.clientName ? { clientName: contact.clientName } : {}),
       clientId: contact.clientId ?? undefined,
-      publicToken: orderPublicToken(body.submitId),
+      publicToken: contact.publicToken,
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       ...(contact.consent ?? {}),
     },

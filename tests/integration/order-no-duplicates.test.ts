@@ -15,7 +15,7 @@ import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
 import { PEN_ATTRIBUTE_DEFAULTS } from "@/lib/pen/penVariant";
 import { createPenCatalogItem } from "@/lib/pen/penCatalogWrite";
-import { baseUrl, login, TEST_ADMIN } from "./helpers";
+import { baseUrl, login, TEST_ADMIN, TEST_SUPERADMIN } from "./helpers";
 import { cleanupTestMugs, createTestMug } from "./mugSeed";
 import { createTestNotebook } from "./notebookSeed";
 
@@ -461,15 +461,179 @@ describe.skipIf(!shouldRun)("integration: one order per submission", () => {
     });
   });
 
-  it("an order staff put in the trash meanwhile is not made again", async () => {
-    const submitId = randomUUID();
-    const body = bodies()[3]![1];
-    const first = await post({ ...body(), submitId });
+  describe("the first order was removed: the repeat is a new one", () => {
+    const paperLine = () => ({ productType: "paper_print", files: [{ ...file(1), color: "bw", paperType: "A4" }] });
+    const penBody = () => bodies()[3]![1]();
+    let admin: { id: string; cookie: string };
+    let superadmin: string;
+    beforeAll(async () => {
+      const u = await prisma.user.create({ data: { name: `it-nodup-rm-${STAMP}@anvi.test`, role: "admin", password: hashPassword("x") } });
+      admin = { id: u.id, cookie: `admin_session=${await createSession(u.id)}` };
+      superadmin = (await login(TEST_SUPERADMIN.name, TEST_SUPERADMIN.password)).cookie;
+    });
+    afterAll(async () => {
+      await prisma.orderLog.deleteMany({ where: { userId: admin.id } });
+      await prisma.order.deleteMany({ where: { createdBy: admin.id } });
+      await prisma.user.delete({ where: { id: admin.id } });
+    });
+    type Send = (submitId: string, as?: string) => ReturnType<typeof post>;
+    const callers = (): [string, Send][] => [
+      ["guest", (submitId) => post({ ...penBody(), submitId })],
+      ["client", (submitId, as) => post({ lines: [paperLine(), { productType: "pen", penProductId: pen, penLayoutData: layout, files: [file()] }], submitId }, as ?? people[0]!.cookie)],
+      ["dealer", (submitId, as) => post({ lines: [{ productType: "pen", penProductId: pen, penLayoutData: layout, files: [file()] }], submitId }, as ?? people[1]!.cookie, "/api/cabinet/orders")],
+      [
+        "staff",
+        (submitId, as) =>
+          post({ phone: PHONE, lines: [{ productType: "pen", penProductId: pen, penLayoutData: layout, files: [file()] }], submitId }, as ?? admin.cookie, "/api/admin/orders"),
+      ],
+    ];
+    const trash = (id: string) => fetch(`${baseUrl()}/api/orders/${id}`, { method: "DELETE", headers: { Cookie: admin.cookie } });
+    const cancel = (id: string) =>
+      fetch(`${baseUrl()}/api/cabinet/orders/${id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: people[1]!.cookie }, body: JSON.stringify({ reason: "ошибка" }) });
+    const ok = (r: Awaited<ReturnType<typeof post>>) => {
+      expect(r.status, JSON.stringify(r.json).slice(0, 300)).toBe(201);
+      return r.json;
+    };
+
+    it("guest, client, dealer and staff: from the trash, again and again; six at once make one", async () => {
+      for (const [who, send] of callers()) {
+        const submitId = randomUUID();
+        const stock = await stockOf(pen);
+        const seen = [ok(await send(submitId)).id];
+        for (const parallel of [1, 6]) {
+          expect((await (who === "dealer" && parallel === 1 ? cancel : trash)(seen.at(-1)!)).status, who).toBeLessThan(300);
+          expect(await stockOf(pen), who).toBe(stock);
+          const all = await Promise.all(Array.from({ length: parallel }, () => send(submitId)));
+          const { id, orderNumber } = ok(all[0]!);
+          for (const r of all) expect([ok(r).id, r.json.orderNumber], who).toEqual([id, orderNumber]);
+          expect(seen, who).not.toContain(id);
+          seen.push(id);
+          const order = await prisma.order.findUniqueOrThrow({ where: { id } });
+          expect([order.deletedAt, order.cancelledAt], who).toEqual([null, null]);
+          expect(await stockOf(pen), who).toBe(stock - 2);
+          // The link of the answer opens the order.
+          expect((await fetch(`${baseUrl()}/api/track/${order.publicToken}`)).status, who).toBe(200);
+          // And the live one is the answer from here on.
+          expect(ok(await send(submitId)).id, who).toBe(id);
+        }
+        expect(await prisma.order.count({ where: { id: { in: seen } } }), who).toBe(3);
+      }
+    });
+
+    it("a removed order of someone else still tells nothing", async () => {
+      for (const [who, send] of callers()) {
+        if (who === "guest") continue;
+        const submitId = randomUUID();
+        const { id } = ok(await send(submitId));
+        await trash(id);
+        const count = await prisma.order.count();
+        if (who === "dealer") await prisma.studioCustomer.update({ where: { id: people[2]!.clientId }, data: { isDealer: true } });
+        const refused = await send(submitId, who === "staff" ? superadmin : people[2]!.cookie);
+        await prisma.studioCustomer.update({ where: { id: people[2]!.clientId }, data: { isDealer: false } });
+        expect(refused, who).toEqual({ status: 409, json: { error: "Order was not created", code: "submit_conflict" } });
+        expect(await post({ ...penBody(), submitId }), who).toMatchObject({ status: 409 });
+        expect(await prisma.order.count(), who).toBe(count);
+      }
+      const submitId = randomUUID();
+      await trash(ok(await post({ ...penBody(), submitId })).id);
+      expect((await post({ ...penBody(), submitId, phone: "+37369999999" })).status).toBe(409);
+    });
+
+    it("a cabinet form whose session ended is asked to sign in, not for a phone", async () => {
+      const submitId = randomUUID();
+      const send = callers()[1]![1];
+      const { id } = ok(await send(submitId));
+      const refused = await post({ lines: [paperLine()], submitId });
+      expect(refused).toMatchObject({ status: 401, json: { code: "lines_require_login" } });
+      expect(ok(await send(submitId)).id).toBe(id);
+    });
+
+    it("deleted for good, and taken out of the trash beside the new one", async () => {
+      const send = callers()[0]![1];
+      const submitId = randomUUID();
+      const first = ok(await send(submitId));
+      await trash(first.id);
+      const second = ok(await send(submitId));
+      // The first is purged: its empty place must not become a third order.
+      await prisma.stockMovement.deleteMany({ where: { orderId: first.id } });
+      await prisma.order.delete({ where: { id: first.id } });
+      expect(ok(await send(submitId)).id).toBe(second.id);
+      // The only one purged: the form makes it anew.
+      await prisma.stockMovement.deleteMany({ where: { orderId: second.id } });
+      await prisma.order.delete({ where: { id: second.id } });
+      const third = ok(await send(submitId));
+      expect(third.id).not.toBe(second.id);
+      await trash(third.id);
+      const fourth = ok(await send(submitId));
+      expect((await fetch(`${baseUrl()}/api/orders/${third.id}/restore`, { method: "POST", headers: { Cookie: superadmin } })).status).toBeLessThan(300);
+      expect(ok(await send(submitId)).id).toBe(fourth.id);
+    });
+
+    it("from an invoice line: the new order takes the place of the one in the trash", async () => {
+      const profile = await getOrCreateCompanyProfile();
+      const invoice = await prisma.invoice.create({
+        data: {
+          companyProfileId: profile.id,
+          clientId: people[0]!.clientId,
+          issueDate: new Date(),
+          validUntil: new Date(),
+          vatRate: 20,
+          lineItems: { create: { description: "x", quantity: 1, unitPrice: 1, lineTotal: 1, vatAmount: 0 } },
+        },
+        include: { lineItems: true },
+      });
+      const line = invoice.lineItems[0]!.id;
+      const submitId = randomUUID();
+      const send = () => post({ phone: PHONE, clientId: people[0]!.clientId, fromInvoiceLineItemId: line, lines: [paperLine()], submitId }, admin.cookie, "/api/admin/orders");
+      const linked = async () => (await prisma.invoiceLineItem.findUniqueOrThrow({ where: { id: line } })).orderId;
+      const first = ok(await send());
+      expect(await linked()).toBe(first.id);
+      await trash(first.id);
+      const second = ok(await send());
+      expect(second.id).not.toBe(first.id);
+      expect(await linked()).toBe(second.id);
+      await prisma.invoice.delete({ where: { id: invoice.id } });
+    });
+  });
+
+  it("guests, clients and dealers never get a purchase cost; staff answers stay whole", async () => {
+    const COST = 21.37;
+    await prisma.stockVariant.updateMany({ where: { id: { in: [mug, notebook, pen, thermos] } }, data: { avgCost: COST } });
+    const internal = /purchaseCost|avgCost|[cC]ostMdl|[cC]ostPer|supplier|profit|snapshot|21\.37/i;
+    const all = () => ({
+      lines: [
+        { productType: "mug", mugProductId: mug, mugLayoutData: layout, files: [file()] },
+        { productType: "notebook", notebookProductId: notebook, notebookLayoutData: layout, files: [file()] },
+        { productType: "pen", penProductId: pen, penLayoutData: layout, files: [file()] },
+      ],
+    });
+    for (const [who, cookie] of [["guest", undefined], ["client", people[0]!.cookie], ["dealer", people[1]!.cookie]] as const) {
+      const ids: string[] = [];
+      for (const [what, body] of [...bodies().map(([n, b]) => [n, b] as const), ...(cookie ? [["lines", all] as const] : [])]) {
+        const submitId = randomUUID();
+        for (const r of [await post({ ...body(), submitId }, cookie), await post({ ...body(), submitId }, cookie)]) {
+          expect(r.status, `${who} ${what}`).toBe(201);
+          expect(Object.keys(r.json).sort(), `${who} ${what}`).toEqual(["id", "orderNumber", "publicToken"]);
+          expect(JSON.stringify(r.json), `${who} ${what}`).not.toMatch(internal);
+        }
+        ids.push((await post({ ...body(), submitId }, cookie)).json.id);
+      }
+      const token = (await prisma.order.findUniqueOrThrow({ where: { id: ids[1]! } })).publicToken;
+      const pages = [`/api/track/${token}`, `/api/approve/${token}`, "/api/mug-products", "/api/notebook-products", "/api/pen-products", "/thermos"];
+      if (cookie) pages.push("/api/cabinet/orders?limit=50", "/api/cabinet/invoices", "/api/large-format-materials", "/api/sheet-papers", "/cabinet/orders", ...ids.flatMap((id) => [`/api/cabinet/orders/${id}`, `/cabinet/orders/${id}`]));
+      if (who === "dealer") pages.push("/api/cabinet/wizard-bootstrap", ...ids.map((id) => `/api/cabinet/orders/${id}/edit`));
+      for (const url of pages) {
+        const res = await fetch(`${baseUrl()}${url}`, { headers: cookie ? { Cookie: cookie } : {} });
+        expect(res.status, `${who} ${url}`).toBe(200);
+        const text = await res.text();
+        expect(text.includes(String(COST)), `${who} ${url}`).toBe(false);
+        expect(text, `${who} ${url}`).not.toMatch(/"(purchaseCost|avgCost|supplierCode)":(?!null)/);
+      }
+    }
     const { cookie } = await login(TEST_ADMIN.name, TEST_ADMIN.password);
-    expect((await fetch(`${baseUrl()}/api/orders/${first.json.id}`, { method: "DELETE", headers: { Cookie: cookie } })).status).toBeLessThan(300);
-    const stock = await stockOf(pen);
-    expect(await post({ ...body(), submitId })).toEqual(first);
-    expect(await stockOf(pen)).toBe(stock);
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: first.json.id } })).deletedAt).not.toBeNull();
+    const staff = await post({ ...bodies()[1]![1]() }, cookie);
+    expect(staff.json).toHaveProperty("orderLines");
+    const wizard = await post({ phone: PHONE, ...all() }, cookie, "/api/admin/orders");
+    expect(wizard.json).toHaveProperty("orderLines");
   });
 });

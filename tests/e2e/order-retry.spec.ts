@@ -6,6 +6,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 
+/** What every form says then. */
+const LOST = "Заказ, возможно, уже создан";
+
 const fixturePng = path.join(process.cwd(), "tests/fixtures/test.png");
 
 test.beforeEach(async ({ page }) => {
@@ -45,6 +48,7 @@ test("paper: two lost answers, then the first order's number", async ({ page }) 
     await submit.click();
     await expect.poll(() => numbers.length, { timeout: 30_000 }).toBe(n);
     await expect(submit).toBeEnabled();
+    await expect(page.getByTestId("upload-submit-error")).toContainText(LOST);
   }
   await submit.click();
   await expect(page.getByTestId("upload-success")).toBeVisible({ timeout: 30_000 });
@@ -86,6 +90,7 @@ test("pen: the layout is exported and uploaded again, the order is the first one
   await submit.click();
   await expect.poll(() => numbers.length, { timeout: 30_000 }).toBe(1);
   await expect(submit).toBeEnabled();
+  await expect(page.getByTestId("submit-error")).toContainText(LOST);
   await submit.click();
   await expect(page.locator('a[href^="/track/"]').first()).toBeVisible({ timeout: 30_000 });
   expect(keys.size).toBe(2);
@@ -126,6 +131,7 @@ test("dealer wizard, paper and DTF: the first order again; a changed note is a n
     await submit.click();
     await expect.poll(() => numbers.length, { timeout: 30_000 }).toBe(n);
     await expect(submit).toBeEnabled();
+    await expect(page.getByText(LOST)).toBeVisible();
   }
   expect(numbers[1]).toBe(numbers[0]);
   await page.getByRole("button", { name: "Назад" }).last().click();
@@ -158,6 +164,7 @@ test("staff wizard: a retry is the same order, the same order placed anew is ano
   await submit.click();
   await expect.poll(() => numbers.length, { timeout: 30_000 }).toBe(1);
   await expect(submit).toBeEnabled();
+  await expect(page.getByText(LOST)).toBeVisible();
   await submit.click();
   await expect(page).not.toHaveURL(/\/orders\/new/, { timeout: 30_000 });
   expect(numbers).toEqual([numbers[0], numbers[0]]);
@@ -166,4 +173,24 @@ test("staff wizard: a retry is the same order, the same order placed anew is ano
   await expect(page).not.toHaveURL(/\/orders\/new/, { timeout: 30_000 });
   expect(numbers).toHaveLength(3);
   expect(numbers[2]).not.toBe(numbers[0]);
+});
+
+test("the refused order and the lost connection read differently", async ({ page }) => {
+  await paperToConfirm(page);
+  const submit = page.getByTestId("upload-submit");
+  const error = page.getByTestId("upload-submit-error");
+  // No connection before the order went out: nothing was created, and it does not say so.
+  await page.route("**/api/upload-url", (r) => r.abort("internetdisconnected"));
+  await submit.click();
+  await expect(error).toContainText("Нет связи с сервером");
+  await expect(error).not.toContainText(LOST);
+  await page.unroute("**/api/upload-url");
+  for (const [status, code, text] of [[400, undefined, null], [409, "submit_conflict", "войдите снова и проверьте список заказов"]] as const) {
+    await page.route("**/api/orders", (r) => r.fulfill({ status, json: { error: "x", code } }));
+    await submit.click();
+    if (text) await expect(error).toContainText(text);
+    else await expect(error).not.toContainText(/возможно|Нет связи/);
+    await expect(submit).toBeEnabled();
+    await page.unroute("**/api/orders");
+  }
 });

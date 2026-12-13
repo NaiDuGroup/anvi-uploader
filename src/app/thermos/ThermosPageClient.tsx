@@ -18,6 +18,8 @@ import { WIZARD_NAV_BUTTON_CLASS } from "@/components/ui/wizardNavButton";
 import { OrderConsentCheckbox } from "@/components/upload/OrderConsentCheckbox";
 import { OrderSuccessContact } from "@/components/upload/OrderSuccessContact";
 import { MAX_ADMIN_COPIES } from "@/app/admin/_components/orderForms";
+import { orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
+import { SubmitErrorNote } from "@/components/upload/SubmitErrorNote";
 import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
 import { useIdleReset } from "@/hooks/useIdleReset";
@@ -104,7 +106,7 @@ export default function ThermosPageClient({
   const [gdprAccepted, setGdprAccepted] = useState(false);
   const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
-  const [submitFailed, setSubmitFailed] = useState(false);
+  const [submitFailed, setSubmitFailed] = useState<{ kind: OrderSendFailure | null } | null>(null);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -210,7 +212,7 @@ export default function ThermosPageClient({
     setCopiesStr("1");
     setGdprAccepted(false);
     setSubmitting(false);
-    setSubmitFailed(false);
+    setSubmitFailed(null);
     setOrderResult(null);
   };
   const resetRef = useRef(reset);
@@ -247,26 +249,20 @@ export default function ThermosPageClient({
   const submit = async () => {
     if (!gdprAccepted || !artwork || !copiesValid) return;
     setSubmitting(true);
-    setSubmitFailed(false);
+    setSubmitFailed(null);
     try {
       // Anti-bot check (no-op unless TURNSTILE_PROTECT_UPLOADER=1).
       await ensureTurnstilePass();
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productType: "thermos",
-          submitId: submitIds.for({ phone, notes: notes.trim(), quantity: copies, variantId: artwork.variantId, content: artwork.content }),
-          phone,
-          notes: notes.trim() || undefined,
-          thermosVariantId: artwork.variantId,
-          quantity: copies,
-          file: { fileName: artwork.file.fileName, fileUrl: artwork.file.fileKey },
-          consent: orderConsentPayload(),
-        }),
+      const order = await sendOrder<OrderResult>("/api/orders", {
+        productType: "thermos",
+        submitId: submitIds.for({ phone, notes: notes.trim(), quantity: copies, variantId: artwork.variantId, content: artwork.content }),
+        phone,
+        notes: notes.trim() || undefined,
+        thermosVariantId: artwork.variantId,
+        quantity: copies,
+        file: { fileName: artwork.file.fileName, fileUrl: artwork.file.fileKey },
+        consent: orderConsentPayload(),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const order = (await res.json()) as OrderResult;
       submitIds.clear();
       setOrderResult({ id: order.id, orderNumber: order.orderNumber, publicToken: order.publicToken });
       // Nothing of the visitor stays on the page (it may be the studio's computer).
@@ -275,7 +271,7 @@ export default function ThermosPageClient({
       setOwnFile(null);
     } catch (err) {
       console.error("Thermos submission error:", err);
-      setSubmitFailed(true);
+      setSubmitFailed({ kind: orderSendFailure(err) });
     } finally {
       setSubmitting(false);
     }
@@ -525,10 +521,8 @@ export default function ThermosPageClient({
               <p className="text-sm text-gray-600 text-center leading-relaxed">{t.pen.confirmHint}</p>
               <OrderConsentCheckbox checked={gdprAccepted} onChange={setGdprAccepted} />
               {submitFailed && !submitting && (
-                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-center text-sm text-red-700">
-                  {t.common.unexpectedError} — {t.common.tryAgain}
-                </p>
-              )}
+              <SubmitErrorNote text={orderSendText(submitFailed.kind, t.orderSend) ?? `${t.common.unexpectedError} — ${t.common.tryAgain}`} />
+            )}
               <div className="flex gap-3">
                 <Button variant="outline" onClick={back} className={WIZARD_NAV_BUTTON_CLASS} size="lg" disabled={submitting}>
                   <ChevronLeft className="w-4 h-4" /> {t.upload.back}

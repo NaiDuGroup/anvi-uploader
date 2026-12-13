@@ -16,7 +16,7 @@ import {
 import { fetchOrdersData } from "@/lib/fetchOrders";
 import { orderExtraFiltersFromParams } from "@/lib/orderExtraFilterParams";
 import { normalizeOrderPageLimit } from "@/lib/orderPagination";
-import { OrderSubmission, orderPublicToken, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
+import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
 import { mugVariantToSnapshot, otherMugProductSnapshot } from "@/lib/mug/mugProductSnapshot";
 import { loadMugVariant } from "@/lib/mug/mugVariant";
@@ -186,9 +186,13 @@ async function resolveOrderContact(
   return { phone: typedPhone, clientId: await findClientIdByOrderPhone(typedPhone), clientName: undefined };
 }
 
-/** What a guest form gets: the full row (client link, prices, procurement) stays with staff and the cabinet. */
+/**
+ * What the six order pages read. The full row holds the studio's side of the
+ * order (product snapshots with purchase cost, line calculations): it is for
+ * staff only, never for a guest, a client or a dealer.
+ */
 const publicOrder: OrderAnswer = (o) => ({ id: o.id, orderNumber: o.orderNumber, publicToken: o.publicToken });
-const fullOrder: OrderAnswer = (o) => serializeOrderWithPrice(withoutConsent(o));
+const staffOrder: OrderAnswer = (o) => serializeOrderWithPrice(withoutConsent(o));
 
 /** `/thermos`: the caller is already rate-limited and checked (see `POST`). Zod errors go to its 400. */
 async function walkInThermosOrder(
@@ -210,6 +214,7 @@ async function walkInThermosOrder(
   if (earlier) return earlier;
   const order = await createWalkInThermosOrder(validated, {
     ...contact,
+    publicToken: submission.publicToken,
     customerId: customer?.id ?? null,
     isDealer: customer?.studioCustomer?.isDealer === true,
     consent: isGuest && validated.consent ? { consentAt: new Date(), consentVersion: validated.consent.version } : null,
@@ -265,26 +270,29 @@ export async function POST(request: NextRequest) {
         ? { consentAt: new Date(), consentVersion: validated.consent.version }
         : null;
 
+    // Multi-position orders are a cabinet feature: the session provides the
+    // contact and the pricing tier, so anonymous callers are rejected — before
+    // the phone, which the cabinet form does not send.
+    const cabinetCustomer = customer?.studioCustomer ? customer : null;
+    if (validated.lines?.length && !cabinetCustomer) {
+      return NextResponse.json(
+        { error: "Multi-position orders require login", code: "lines_require_login" },
+        { status: 401 },
+      );
+    }
+
     const contact = await resolveOrderContact(customer, validated.phone);
     if (contact instanceof NextResponse) return contact;
     const { phone, clientId, clientName } = contact;
 
-    if (validated.lines && validated.lines.length > 0) {
-      // Multi-position orders are a cabinet feature: the session provides the
-      // contact and the pricing tier, so anonymous callers are rejected.
-      if (!customer || !customer.studioCustomer) {
-        return NextResponse.json(
-          { error: "Multi-position orders require login", code: "lines_require_login" },
-          { status: 401 },
-        );
-      }
-      const earlier = await submission.earlier(validated.submitId, { accountId: customer.id, phone }, fullOrder);
+    if (validated.lines?.length && cabinetCustomer) {
+      const earlier = await submission.earlier(validated.submitId, { accountId: cabinetCustomer.id, phone }, publicOrder);
       if (earlier) return earlier;
       return await createCabinetMultiLineOrder({
-        submitId: validated.submitId,
+        publicToken: submission.publicToken,
         lines: validated.lines,
         notes: validated.notes,
-        customerId: customer.id,
+        customerId: cabinetCustomer.id,
         isDealer,
         phone,
         clientId: clientId ?? undefined,
@@ -293,7 +301,8 @@ export async function POST(request: NextRequest) {
     }
 
     const submitter = { accountId: customer?.id ?? null, phone };
-    const earlier = await submission.earlier(validated.submitId, submitter, isGuest ? publicOrder : fullOrder);
+    const answer: OrderAnswer = staffUser && !customer ? staffOrder : publicOrder;
+    const earlier = await submission.earlier(validated.submitId, submitter, answer);
     if (earlier) return earlier;
 
     // Flat body: schema guarantees `files` is present here. Each file becomes
@@ -616,7 +625,7 @@ export async function POST(request: NextRequest) {
               }
             : {}),
           clientId: clientId ?? undefined,
-          publicToken: orderPublicToken(validated.submitId),
+          publicToken: submission.publicToken,
           expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
           ...(guestConsent ?? {}),
         },
@@ -831,15 +840,7 @@ export async function POST(request: NextRequest) {
       return out;
     }, HEAVY_TX_OPTIONS);
 
-    if (isGuest) {
-      // The guest forms only need these; the full row (client link, prices,
-      // procurement) stays with staff and the cabinet.
-      return NextResponse.json(
-        { id: order.id, orderNumber: order.orderNumber, publicToken: order.publicToken },
-        { status: 201 },
-      );
-    }
-    return NextResponse.json(serializeOrderWithPrice(withoutConsent(order)), { status: 201 });
+    return NextResponse.json(answer(order), { status: 201 });
   } catch (error) {
     // The same submission was being saved at the same moment: its transaction won, this one left nothing.
     const earlier = await submission.afterError(error);
@@ -870,7 +871,7 @@ export async function POST(request: NextRequest) {
  * unset for the studio to fill in.
  */
 async function createCabinetMultiLineOrder(params: {
-  submitId: string | undefined;
+  publicToken: string;
   lines: CabinetOrderLineInput[];
   notes: string | undefined;
   customerId: string;
@@ -1059,7 +1060,7 @@ async function createCabinetMultiLineOrder(params: {
         ...(params.isDealer ? { sentToWorkshopBy: params.customerId } : {}),
         ...(params.clientName ? { clientName: params.clientName } : {}),
         clientId: params.clientId,
-        publicToken: orderPublicToken(params.submitId),
+        publicToken: params.publicToken,
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       },
     });
@@ -1168,5 +1169,5 @@ async function createCabinetMultiLineOrder(params: {
     return out;
   }, HEAVY_TX_OPTIONS);
 
-  return NextResponse.json(serializeOrderWithPrice(withoutConsent(order)), { status: 201 });
+  return NextResponse.json(publicOrder(order), { status: 201 });
 }

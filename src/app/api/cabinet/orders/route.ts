@@ -39,7 +39,7 @@ import {
   OrderLineLimitError,
 } from "@/lib/adminOrderCreateHelpers";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
-import { OrderSubmission, orderPublicToken, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
+import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import { createOrderWithResolvedLines, resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import { cabinetLinesDoneSummary } from "@/lib/ownerLineFileReplace";
@@ -412,7 +412,7 @@ export async function POST(request: NextRequest) {
         isWorkshop: true,
         createdBy: user.id,
         sentToWorkshopBy: user.id,
-        publicToken: orderPublicToken(validated.submitId),
+        publicToken: submission.publicToken,
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
         ...(urgencyFee !== null ? dealerUrgencyOnColumns(urgencyFee, user.id, new Date()) : {}),
       },
