@@ -267,9 +267,11 @@ export function PostcardFinishingFields({
                   <p className="font-semibold tabular-nums">
                     {t.admin.newOrderPage.lfTotal}: {manualTotalMdl} {cur}
                   </p>
-                  <p className="text-[10px] font-medium text-amber-800">
-                    {t.admin.sheetManualPriceNote(unpriced ? null : pricing.totalSellPriceMdl)}
-                  </p>
+                  {dealerView ? null : (
+                    <p className="text-[10px] font-medium text-amber-800">
+                      {t.admin.sheetManualPriceNote(unpriced ? null : pricing.totalSellPriceMdl)}
+                    </p>
+                  )}
                 </>
               ) : unpriced ? (
                 dealerView ? (

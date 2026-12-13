@@ -12,6 +12,7 @@ import { buildActorNameResolver } from "./resolveActorNames";
 import { ORDER_STATUSES } from "./validations";
 import type { OrderStatus } from "./validations";
 import { groupLines } from "./workshopBoard/groupLines";
+import { sortBoardFiles } from "./workshopBoard/sortBoardFiles";
 import { WORKSHOP_PHASE_STATUSES } from "./orderStatusFromLines";
 import type { WorkshopBoardData } from "./workshopBoard/types";
 import type { LfRollCandidate, WorkshopBoardFile } from "./workshopBoard/types";
@@ -324,7 +325,7 @@ export async function fetchWorkshopBoardData(
     penProductSnapshot: o.penProductSnapshot,
     createdByName: actorName(o.createdBy),
     sentToWorkshopByName: actorName(o.sentToWorkshopBy),
-    files: o.files.map((f) => ({
+    files: sortBoardFiles(o.files, o.orderLines).map((f) => ({
       id: f.id,
       fileName: f.fileName,
       fileUrl: f.fileUrl,

@@ -6,32 +6,21 @@
  * customer cabinet orders list so both behave the same.
  */
 
-import React, {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import React, { memo } from "react";
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MenuSelect } from "@/components/ui/MenuSelect";
 import { ORDER_PAGE_SIZE_OPTIONS } from "@/lib/orderPagination";
 import type { OrderPageSize } from "@/lib/orderPagination";
 import { cn } from "@/lib/utils";
 
-/** ~px per option row + vertical padding on the list panel */
-function estimatePageSizeMenuHeight(optionCount: number): number {
-  return optionCount * 36 + 10;
-}
+const PAGE_SIZE_OPTIONS = ORDER_PAGE_SIZE_OPTIONS.map((n) => ({ value: n, label: String(n) }));
 
 export const OrdersPageSizeSelect = memo(function OrdersPageSizeSelect({
   value,
@@ -44,142 +33,17 @@ export const OrdersPageSizeSelect = memo(function OrdersPageSizeSelect({
   disabled?: boolean;
   ariaLabel: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const [openUpward, setOpenUpward] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const computeOpenUpward = useCallback(() => {
-    const wrap = wrapRef.current;
-    const menu = menuRef.current;
-    if (!wrap) return false;
-    const rect = wrap.getBoundingClientRect();
-    const gap = 8;
-    const needed =
-      menu?.offsetHeight ?? estimatePageSizeMenuHeight(ORDER_PAGE_SIZE_OPTIONS.length);
-    const spaceBelow = window.innerHeight - rect.bottom - gap;
-    const spaceAbove = rect.top - gap;
-    if (spaceBelow >= needed) return false;
-    if (spaceAbove >= needed) return true;
-    return spaceAbove > spaceBelow;
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    // Synchronously measuring layout and adjusting popover direction is the
-    // intended use of useLayoutEffect; the lint rule's blanket warning doesn't
-    // apply here because we have no external system to observe.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOpenUpward(computeOpenUpward());
-  }, [open, computeOpenUpward]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onReposition = () => setOpenUpward(computeOpenUpward());
-    window.addEventListener("resize", onReposition);
-    window.addEventListener("scroll", onReposition, true);
-    return () => {
-      window.removeEventListener("resize", onReposition);
-      window.removeEventListener("scroll", onReposition, true);
-    };
-  }, [open, computeOpenUpward]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  const toggleOpen = () => {
-    if (disabled) return;
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    const el = wrapRef.current;
-    if (el) {
-      const rect = el.getBoundingClientRect();
-      const gap = 8;
-      const needed = estimatePageSizeMenuHeight(ORDER_PAGE_SIZE_OPTIONS.length);
-      const spaceBelow = window.innerHeight - rect.bottom - gap;
-      const spaceAbove = rect.top - gap;
-      const upward =
-        spaceBelow < needed &&
-        (spaceAbove >= needed || spaceAbove > spaceBelow);
-      setOpenUpward(upward);
-    }
-    setOpen(true);
-  };
-
   return (
-    <div ref={wrapRef} className="relative">
-      <button
-        type="button"
-        disabled={disabled}
-        aria-label={ariaLabel}
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        onClick={toggleOpen}
-        className={cn(
-          "inline-flex items-center justify-between gap-2 min-w-[5.25rem] rounded-lg border border-gray-300 bg-white pl-2.5 pr-2 py-[7px] text-xs font-medium text-gray-600 shadow-sm transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950 disabled:cursor-not-allowed disabled:opacity-50",
-          !disabled && "cursor-pointer",
-        )}
-      >
-        <span className="tabular-nums">{value}</span>
-        <ChevronDown
-          className={cn(
-            "h-3 w-3 flex-shrink-0 opacity-50 transition-transform",
-            open && "rotate-180",
-          )}
-          aria-hidden
-        />
-      </button>
-      {open && !disabled && (
-        <div
-          ref={menuRef}
-          className={cn(
-            "absolute right-0 z-50 min-w-full rounded-lg border border-gray-200 bg-white py-1 shadow-lg",
-            openUpward ? "bottom-full mb-1" : "top-full mt-1",
-          )}
-          role="listbox"
-          aria-label={ariaLabel}
-        >
-          {ORDER_PAGE_SIZE_OPTIONS.map((n) => {
-            const active = n === value;
-            return (
-              <button
-                key={n}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onClick={() => {
-                  onChange(n);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2 px-3 py-2 text-left text-xs transition-colors",
-                  active
-                    ? "bg-amber-50 text-amber-900"
-                    : "text-gray-700 hover:bg-gray-50",
-                )}
-              >
-                <span className="min-w-[1.75rem] tabular-nums font-medium">{n}</span>
-                <span className="flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center">
-                  {active ? (
-                    <Check className="h-3.5 w-3.5 text-amber-600" aria-hidden />
-                  ) : null}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <MenuSelect<OrderPageSize>
+      className="w-[5.25rem]"
+      buttonClassName="border-gray-300 pl-2.5 pr-2 text-xs font-medium text-gray-600"
+      ariaLabel={ariaLabel}
+      value={value}
+      options={PAGE_SIZE_OPTIONS}
+      onChange={onChange}
+      disabled={disabled}
+      ignoreReselect
+    />
   );
 });
 

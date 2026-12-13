@@ -3,6 +3,7 @@ import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customI
 import { toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
+import { storedManualSheetLineTotalMdl } from "@/lib/businessCard/manualSheetLinePrice";
 
 /**
  * What the dealer wizard needs to reopen an own order in edit mode, and
@@ -103,10 +104,16 @@ export function dealerEditLargeFormatLineData(raw: unknown): Json | null {
   };
 }
 
+/** What `postcardDraftFromLineData` / `stickerDraftFromLineData` read: the options as chosen, no rates, passes or breakdown. */
+const POSTCARD_OPTION_KEYS = ["purpose", "format", "wholeSheet", "lamination", "creaseLines", "roundedCorners", "figuredCut"] as const;
+const STICKER_OPTION_KEYS = ["shape", "widthMm", "heightMm", "cut", "format", "quantityMode"] as const;
+
 export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
   const d = obj(raw);
   if (!d) return null;
   const paper = obj(d.paperSnapshot);
+  const postcard = obj(d.postcard);
+  const sticker = obj(d.stickerSheet);
   return {
     ...pick(d, [
       "quantity",
@@ -121,9 +128,28 @@ export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
       "customerType",
       "presetId",
     ]),
+    // Without these the wizard saves the line with no postcard / sticker block and the server refuses it.
+    ...(postcard ? { postcard: pick(postcard, POSTCARD_OPTION_KEYS) } : {}),
+    ...(sticker ? { stickerSheet: pick(sticker, STICKER_OPTION_KEYS) } : {}),
     paperSnapshot: paper ? pick(paper, ["id"]) : {},
     layout: {},
   };
+}
+
+/**
+ * The price a sheet line (cards, flyers, postcards, stickers) was sold to the
+ * dealer at: the wizard shows it while the run is unchanged and the server keeps
+ * it on save (`keepStoredSheetLinePricing`). Null for a «ручная цена» line
+ * (`studioPrice` carries that one) and for a line stored without figures.
+ */
+export function dealerEditSheetSoldPrice(raw: unknown): { totalMdl: number; perSheetMdl: number; perCardMdl: number | null } | null {
+  const d = obj(raw);
+  if (!d || storedManualSheetLineTotalMdl(d as { manualTotalSellPriceMdl?: number }) != null) return null;
+  const money = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const totalMdl = money(d.totalSellPriceMdl);
+  const perSheetMdl = money(d.pricePerSheetMdl);
+  if (totalMdl == null || perSheetMdl == null) return null;
+  return { totalMdl, perSheetMdl, perCardMdl: money(d.pricePerCardMdl) };
 }
 
 /**
@@ -215,6 +241,7 @@ export function toDealerEditLine(line: DealerEditLineSource) {
     // The studio's prices of this line (what the dealer pays), so the edit wizard shows them
     // instead of «Цену назначит студия»; the server keeps them on save (`applyStoredLinePricesToResolved`).
     studioPrice: dealerEditStudioPrice(line),
+    sheetSoldPrice: dealerEditSheetSoldPrice(line.businessCardLineData),
     files: line.files.map((f) => ({
       id: f.id,
       fileName: f.fileName,
