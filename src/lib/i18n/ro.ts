@@ -2759,6 +2759,7 @@ export const ro: TranslationDictionary = {
   fileMeta: {
     pages: (n) => `${n} pag.`,
     noDpi: "fără dpi",
+    lidLeft: "capacul în stânga",
     at300: "la 300 dpi",
     missing: "fișierul nu mai e în stocare",
     cm: "cm",

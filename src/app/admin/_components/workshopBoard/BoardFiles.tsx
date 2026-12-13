@@ -74,7 +74,7 @@ export function FileThumbnailStrip({
           {stored.map((f) => (
             <li key={f.id} className="flex min-w-0 gap-1">
               {stored.length > 1 && <span className="max-w-[7rem] shrink-0 truncate text-gray-400">{f.fileName}</span>}
-              <FileMetaLine fileId={f.id} className="min-w-0 truncate" />
+              <FileMetaLine fileId={f.id} fileName={f.fileName} className="min-w-0 truncate" />
             </li>
           ))}
         </ul>

@@ -8,23 +8,30 @@ import { addLayer, emptyStudioDoc, imageDrawRect, layerBounds, parseStudioDoc, u
 import { studioExportPlan } from "./exportPlan";
 import { commit, initHistory, mapHistory, undo } from "./history";
 import { newTextLayer, placeFree } from "./layerFactory";
-import { hasMugViews, mugOpeningU, mugViewU, mugViewZones } from "./mugViews";
+import { hasMugViews } from "./mugViews";
 import { inkForProduct } from "./productInk";
 import { evaluateStudioQuality, studioQualityMessage } from "./quality";
-import { fillStarterPhotos, setSlotText } from "./personalise";
-import { studioSurfaces, surfaceBase } from "./surfaces";
+import { fillStarterPhotos, personaliseSlots, setSlotText, switchTemplateKeepTyped } from "./personalise";
+import { docSurfaceBases, specsForDoc, studioSurfaces, surfaceBase, thermosSpecs } from "./surfaces";
+import { TALL_TEMPLATES, thermosTwinTemplateId } from "./tallTemplates";
 import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
 import { fitDocTexts } from "./textFit";
 import { thermosPictureLayout } from "./thermosMockup";
+import { initialsOf, plainSlotText } from "./thermosText";
+import { THERMOS_PRINT_CENTER_CM } from "@/lib/thermos/thermosShape";
+import { docThermosLayout, thermosContentRange } from "@/lib/thermos/thermosPrint";
 
 const COLOURS = { white: "#ffffff", red: "#b3161b", gold: "#b8985a", black: "#1b1b1f" } as const;
 const LANGS = ["ro", "ru", "en"] as const;
 const specs = studioSurfaces("thermos");
 const spec = specs[0]!;
+const tallSpecs = thermosSpecs(specs, "across");
+const THERMOS_TEMPLATES = [...BAND_TEMPLATES, ...TALL_TEMPLATES];
+const isTall = (id: string): boolean => TALL_TEMPLATES.some((t) => t.id === id);
 const texts = (d: StudioDoc): StudioTextLayer[] => d.surfaces[0]!.layers.filter((l): l is StudioTextLayer => l.kind === "text");
 const shapes = (d: StudioDoc): StudioShapeLayer[] => d.surfaces[0]!.layers.filter((l): l is StudioShapeLayer => l.kind === "shape");
 const open = (id: string, lang: (typeof LANGS)[number], hex: string): StudioDoc =>
-  fitDocTexts(instantiateStudioTemplate(BAND_TEMPLATES.find((t) => t.id === id)!, "thermos", specs, lang, {}, hex), nodeMeasure, "all");
+  fitDocTexts(instantiateStudioTemplate(THERMOS_TEMPLATES.find((t) => t.id === id)!, "thermos", specs, lang, {}, hex), nodeMeasure, "all");
 
 describe("thermos surface", () => {
   it("is a 170 × 25 mm band: no seam, no handle strips, small margins, 300 dpi export", () => {
@@ -35,24 +42,42 @@ describe("thermos surface", () => {
     expect(studioExportPlan("thermos")).toMatchObject({ pxW: 2008, pxH: 295, dpi: 300, paperType: "thermos_layout" });
   });
 
-  it("turns like a mug, in thirds of the band", () => {
-    expect(hasMugViews("thermos")).toBe(true);
-    expect(mugViewZones(spec).map((z) => z.w)).toEqual([170 / 3, 170 / 3, 170 / 3]);
-    expect(mugViewU(spec, "front")).toBeCloseTo(0.5, 9);
-    expect(mugViewU(spec, "left")).toBeCloseTo(1 / 6, 9);
+  it("stands upright for short texts: the same area on its end, turned into the same file", () => {
+    expect(tallSpecs).toEqual([{ ...spec, id: "tall", widthMm: 25, heightMm: 170, pxW: 295, pxH: 2008, turned: true }]);
+    expect(thermosSpecs(tallSpecs, "along")).toEqual(specs);
+    expect(thermosSpecs(tallSpecs, "across")).toEqual(tallSpecs);
+    const up = emptyStudioDoc("thermos", tallSpecs.map(surfaceBase));
+    expect(specsForDoc(specs, up)).toEqual(tallSpecs);
+    expect(docSurfaceBases(up, specs)).toEqual(tallSpecs.map(surfaceBase));
+    expect(docThermosLayout(up)).toBe("across");
+    // Other products are never turned; drafts made when the print went round the body open along it.
+    const mug = studioSurfaces("mug");
+    expect(thermosSpecs(mug, "across")).toEqual(mug);
+    expect(docThermosLayout(emptyStudioDoc("thermos", specs.map(surfaceBase)))).toBe("along");
+    expect(hasMugViews("thermos")).toBe(false);
   });
 
-  it("opens where photo and message both show", () => {
-    const photo = open("band-photo-text", "ro", COLOURS.white);
-    const filled = { ...photo, surfaces: [{ ...photo.surfaces[0]!, layers: photo.surfaces[0]!.layers.map((l) => (l.kind === "image" ? { ...l, src: { key: "uploads/1730000000000-a.jpg", naturalW: 900, naturalH: 900 } } : l)) }] };
-    // The photo's own middle is at 0.36: the text would be round the corner.
-    expect(mugOpeningU(filled, spec)).toBeGreaterThan(0.4);
-    expect(mugOpeningU(filled, spec)).toBeLessThan(0.55);
-    expect(mugOpeningU(open("band-name", "ro", COLOURS.white), spec)).toBeCloseTo(0.5, 2);
+  it("finds where the content is, from the lid", () => {
+    const band = emptyStudioDoc("thermos", specs.map(surfaceBase)).surfaces[0]!;
+    const t = { ...newTextLayer(spec, "subtitle", "Ana"), x: 30, w: 20, y: 5, h: 10 };
+    expect(thermosContentRange(band)).toBeNull();
+    expect(thermosContentRange({ ...band, layers: [t] })).toEqual({ from: 30, to: 50 });
+    const up = { ...emptyStudioDoc("thermos", tallSpecs.map(surfaceBase)).surfaces[0]!, layers: [{ ...t, x: 2, w: 20, y: 60, h: 10, rotation: 90 }] };
+    const range = thermosContentRange(up)!;
+    expect([range.from, range.to].map((v) => Math.round(v))).toEqual([55, 75]);
+    expect(thermosContentRange({ ...up, layers: [{ ...up.layers[0]!, hidden: true }] })).toBeNull();
   });
 
   it("adds texts big enough to print", () => {
-    for (const preset of ["title", "subtitle", "body", "arc"] as const) expect(newTextLayer(spec, preset, "Text").sizePt, preset).toBeGreaterThanOrEqual(10);
+    for (const area of [spec, tallSpecs[0]!]) {
+      for (const preset of ["title", "subtitle", "body", "arc"] as const) {
+        const t = newTextLayer(area, preset, "Text");
+        expect(t.sizePt, `${area.id} ${preset}`).toBeGreaterThanOrEqual(10);
+        expect(t.sizePt, `${area.id} ${preset}`).toBeLessThan(30);
+        expect(t.rotation).toBe(0);
+        expect(t.w).toBeLessThanOrEqual(area.widthMm * 0.9);
+      }
+    }
     // Other products keep their sizes (a 12 × 3 cm pen case, a pen barrel).
     expect(newTextLayer({ widthMm: 120, heightMm: 30 }, "title", "T").sizePt).toBe(18.5);
     expect(newTextLayer({ widthMm: 50, heightMm: 6 }, "body", "T").sizePt).toBe(5);
@@ -71,38 +96,53 @@ describe("a text added in the editor", () => {
 });
 
 describe("thermos templates", () => {
-  it("has eight of its own, none borrowed from mugs or pens", () => {
-    expect(studioTemplatesFor("thermos").map((t) => t.id)).toEqual(BAND_TEMPLATES.map((t) => t.id));
-    expect(BAND_TEMPLATES).toHaveLength(8);
+  it("has its own in two groups, none borrowed from mugs or pens", () => {
+    expect(studioTemplatesFor("thermos").map((t) => t.id)).toEqual(THERMOS_TEMPLATES.map((t) => t.id));
     for (const t of BAND_TEMPLATES) expect(Object.keys(t.layouts)).toEqual(["band"]);
+    for (const t of TALL_TEMPLATES) expect(Object.keys(t.layouts)).toEqual(["tall"]);
+    expect(TALL_TEMPLATES.length).toBeGreaterThanOrEqual(5);
+    for (const kind of ["mug", "notebook", "pen"] as const) expect(studioTemplatesFor(kind).filter((t) => THERMOS_TEMPLATES.includes(t))).toEqual([]);
+    // Each twin exists and goes the other way round.
+    for (const t of THERMOS_TEMPLATES) {
+      const twin = thermosTwinTemplateId(t.id);
+      if (twin) expect(isTall(twin), t.id).toBe(!isTall(t.id));
+    }
+    expect(thermosTwinTemplateId("up-name")).toBe("band-name");
+    expect(thermosTwinTemplateId("xmas-snow")).toBeNull();
   });
 
-  for (const tpl of BAND_TEMPLATES) {
-    it(`${tpl.id}: clean, readable and inside the band in four colours and three languages (real fonts)`, () => {
+  it("never says the print goes round the thermos", () => {
+    for (const t of THERMOS_TEMPLATES) for (const n of Object.values(t.name)) expect(n).not.toMatch(/împrejur|по кругу|окружн|round/i);
+  });
+
+  for (const tpl of THERMOS_TEMPLATES) {
+    it(`${tpl.id}: clean, readable and inside the print in four colours and three languages (real fonts)`, () => {
       for (const [name, hex] of Object.entries(COLOURS)) {
         for (const lang of LANGS) {
           const d = open(tpl.id, lang, hex);
           const at = `${name} ${lang}`;
           expect(parseStudioDoc(JSON.parse(JSON.stringify(d))), at).not.toBeNull();
           expect(d.surfaces[0]!.background, at).toBeNull();
-          const found = evaluateStudioQuality(d, specs, { productColorHex: hex });
+          const area = specsForDoc(specs, d)[0]!;
+          expect(area.id, at).toBe(isTall(tpl.id) ? "tall" : "band");
+          const found = evaluateStudioQuality(d, [area], { productColorHex: hex });
           expect(found.filter((i) => !["photoEmpty", "textPlaceholder"].includes(i.code)), at).toEqual([]);
           for (const t of texts(d)) {
             expect(t.sizePt, `${at} ${t.text}`).toBeGreaterThanOrEqual(10);
             expect(contrastRatio(t.color, hex)!, `${at} ${t.text}`).toBeGreaterThanOrEqual(4.5);
-            // The message reads without turning the thermos: within ±40 mm of the front.
-            expect(Math.abs(t.x - 85), `${at} ${t.text}`).toBeLessThan(40);
-            expect(Math.abs(t.x + t.w - 85), `${at} ${t.text}`).toBeLessThan(45);
+            // Nothing is drawn sideways: the surface itself is turned.
+            expect(t.rotation, `${at} ${t.text}`).toBe(0);
             // No figure, logo or photo under the letters.
             const b: Rect = layerBounds(t);
             for (const o of d.surfaces[0]!.layers) {
-              if (o === t || o.kind === "text") continue;
+              // (The ring of the monogram is meant to be round its letters.)
+              if (o === t || o.kind === "text" || (o.kind === "shape" && o.shape === "ellipse" && !o.fill)) continue;
               const r: Rect = layerBounds(o);
               const over = Math.min(b.x + b.w, r.x + r.w) - Math.max(b.x, r.x) > 0.3 && Math.min(b.y + b.h, r.y + r.h) - Math.max(b.y, r.y) > 1;
               expect(over, `${at} «${t.text}» over ${o.kind}`).toBe(false);
             }
           }
-          for (const s of shapes(d)) expect(contrastRatio(s.fill!, hex)!, `${at} ${s.shape}`).toBeGreaterThanOrEqual(3);
+          for (const s of shapes(d)) expect(contrastRatio((s.fill ?? s.stroke)!, hex)!, `${at} ${s.shape}`).toBeGreaterThanOrEqual(3);
         }
       }
     });
@@ -122,7 +162,7 @@ describe("thermos templates", () => {
 describe("logo spots", () => {
   const wide = { localId: "wide", naturalW: 1500, naturalH: 500 };
   it("show a 3 : 1 logo whole, at a useful size; photo spots still fill their box", () => {
-    for (const [id, minWidth] of [["band-logo", 58], ["band-logo-text", 35]] as const) {
+    for (const [id, minWidth] of [["band-logo", 60], ["band-logo-text", 40], ["up-logo", 21]] as const) {
       const d = open(id, "ro", COLOURS.white);
       const l = d.surfaces[0]!.layers.find((x): x is StudioImageLayer => x.kind === "image")!;
       expect(l).toMatchObject({ bind: "logo", fit: "contain" });
@@ -206,8 +246,8 @@ describe("a logo in the colour of the thermos", () => {
 });
 
 describe("very long lines", () => {
-  it("60–75 characters shrink to fit and get the small-text advice", () => {
-    for (const n of [60, 75]) {
+  it("75–90 characters shrink to fit and get the small-text advice", () => {
+    for (const n of [75, 90]) {
       const d0 = open("band-hearts", "ro", COLOURS.white);
       const d = fitDocTexts(setSlotText(d0, texts(d0)[0]!.id, "Pentru cel mai bun coleg din lume cu mult drag de la toata echipa noastra".padEnd(n, "a").slice(0, n)), nodeMeasure, "all");
       const item = evaluateStudioQuality(d, specs, { productColorHex: COLOURS.white }).find((i) => i.code === "textTiny")!;
@@ -310,22 +350,117 @@ describe("ink follows the thermos colour", () => {
   });
 });
 
+describe("a thermos text takes the largest size that fits", () => {
+  const name = (d: StudioDoc) => texts(d).find((t) => t.bind === "name")!;
+  const typed = (d: StudioDoc, v: string) => fitDocTexts(setSlotText(d, name(d).id, v), nodeMeasure, "all");
+
+  it("a long name shrinks, a short one after it is large again — along and upright", () => {
+    for (const id of ["band-name", "band-hearts", "up-name", "up-photo", "up-letters"]) {
+      const d0 = typed(open(id, "ro", COLOURS.white), "Ana");
+      const long = typed(d0, "Constantin-Alexandru");
+      expect(name(long).sizePt, id).toBeLessThan(name(d0).sizePt + 0.01);
+      expect(name(typed(long, "Ana")), id).toEqual(name(d0));
+      expect(fitDocTexts(d0, nodeMeasure, "all"), id).toBe(d0);
+    }
+    // A size the customer set stays.
+    const d = typed(open("up-name", "ro", COLOURS.white), "Ana");
+    const own = fitDocTexts(updateLayer(d, name(d).id, { sizePt: 14 }), nodeMeasure, "all");
+    expect(name(own).sizePt).toBe(14);
+  });
+
+  it("upright: a name goes on two or three lines instead of shrinking, the field still shows it as typed", () => {
+    const d = typed(open("up-name", "ro", COLOURS.white), "Ana Maria Popescu");
+    expect(name(d).text).toBe("Ana\nMaria\nPopescu");
+    expect(plainSlotText(name(d), true)).toBe("Ana Maria Popescu");
+    expect(name(d).sizePt).toBeGreaterThan(14);
+    expect(name(d).x).toBeGreaterThanOrEqual(1.5);
+    expect(name(d).x + name(d).w).toBeLessThanOrEqual(23.5);
+    // A space just typed is not lost.
+    expect(plainSlotText(name(typed(d, "Ana ")), true)).toBe("Ana ");
+    const c = open("up-logo", "ro", COLOURS.white);
+    const company = fitDocTexts(setSlotText(c, texts(c)[0]!.id, "Dr. Romaniuc clinică stomatologică"), nodeMeasure, "all");
+    const t = texts(company)[0]!;
+    expect(t.text.split("\n").length).toBe(3);
+    // It grew to three lines and still stays under the gold line.
+    for (const s of shapes(company)) expect(t.y).toBeGreaterThanOrEqual(s.y + s.h);
+  });
+
+  it("letters stand one under another, the monogram follows the name", () => {
+    const l = typed(open("up-letters", "ru", COLOURS.white), "Анна");
+    expect(name(l).text).toBe("А\nН\nН\nА");
+    expect(plainSlotText(name(l), true)).toBe("АННА");
+    const ten = name(typed(l, "Константин"));
+    expect(ten.y).toBeGreaterThanOrEqual(1.5);
+    expect(ten.y + ten.h).toBeLessThanOrEqual(168.5);
+    const m = typed(open("up-monogram", "ro", COLOURS.white), "Ana Maria");
+    expect(texts(m).find((t) => t.name === "initial")!.text).toBe("AM");
+    expect(initialsOf("ștefan & ioana")).toBe("ȘI");
+    expect(personaliseSlots(m).map((s) => (s.kind === "text" ? s.field : s.kind))).toEqual(["name"]);
+  });
+
+  it("too long for 2 cm: advises the other way round instead of «make it larger»", () => {
+    const d = typed(open("up-name", "ro", COLOURS.white), "Konstantinopolskaia");
+    const found = evaluateStudioQuality(d, tallSpecs, { productColorHex: COLOURS.white }).map((i) => i.code);
+    expect(found).toContain("textUprightSmall");
+    expect(found).not.toContain("textTiny");
+    for (const lang of LANGS) expect(studioQualityMessage({ code: "textUprightSmall", vars: { pt: 9 } }, lang).fix).toMatch(/de-a lungul|вдоль|along/);
+  });
+
+  it("the other way round keeps the name, the photo and the logo", () => {
+    const photo = { localId: "p", naturalW: 900, naturalH: 900 };
+    for (const id of ["up-name", "up-letters", "up-monogram", "up-photo", "up-date"]) {
+      const d = typed(fillStarterPhotos(open(id, "ro", COLOURS.red), [photo]), "Ana Maria");
+      const there = fitDocTexts(switchTemplateKeepTyped(d, open(thermosTwinTemplateId(id)!, "ro", COLOURS.red)), nodeMeasure, "all");
+      expect(docThermosLayout(there), id).toBe("along");
+      expect(name(there).text.toLowerCase(), id).toBe("ana maria");
+      const back = fitDocTexts(switchTemplateKeepTyped(there, open(id, "ro", COLOURS.red)), nodeMeasure, "all");
+      expect(plainSlotText(name(back), true).toLowerCase(), id).toBe("ana maria");
+      for (const x of [there, back]) {
+        const s = x.surfaces[0]!;
+        for (const l of s.layers) {
+          const b = layerBounds(l);
+          expect(b.x >= 0 && b.y >= 0 && b.x + b.w <= s.widthMm && b.y + b.h <= s.heightMm, `${id} ${l.kind} ${JSON.stringify(b)}`).toBe(true);
+        }
+        if (id === "up-photo") expect(s.layers.some((l) => l.kind === "image" && l.src?.localId === "p")).toBe(true);
+      }
+    }
+  });
+
+  it("an upright design goes to a mug and a notebook as a group, whole", () => {
+    const d = typed(open("up-date", "ro", COLOURS.red), "Ana & Mihai");
+    for (const kind of ["mug", "notebook", "pen"] as const) {
+      const to = studioSurfaces(kind);
+      const a = adaptStudioDoc(d, kind, to, { productColorHex: "#ffffff" }).surfaces[0]!;
+      expect(a.id).toBe(to[0]!.id);
+      for (const l of a.layers) {
+        const b = layerBounds(l);
+        expect(b.x >= -0.5 && b.y >= -0.5 && b.x + b.w <= a.widthMm + 0.5 && b.y + b.h <= a.heightMm + 0.5, `${kind} ${l.kind}`).toBe(true);
+      }
+    }
+  });
+});
+
 describe("drawn thermos", () => {
-  it("shows the whole thermos, a close-up of the band and the flat band side by side", () => {
+  it("shows the whole thermos standing and, beside it, the print close enough to read", () => {
     for (const [w, h] of [[240, 192], [480, 384], [600, 480]] as const) {
-      const l = thermosPictureLayout({ widthMm: 170, heightMm: 25 }, w, h);
-      const r = 3.25 * l.whole.k;
-      expect(l.whole.cx - r).toBeGreaterThan(0);
-      expect(l.whole.cx + r).toBeLessThan(l.close.x);
-      expect(l.whole.y0 - 22.5 * l.whole.k - r * 0.17).toBeGreaterThan(0);
-      expect(l.whole.y0 + r * 0.17).toBeLessThan(h);
-      expect(l.close.x + l.close.w).toBeLessThan(w);
-      expect(l.close.k).toBeGreaterThan(l.whole.k * 2);
-      // The whole band height fits the close-up, the flat one keeps its proportions.
-      expect(2.5 * l.close.k).toBeLessThan(l.close.h * 0.6);
-      expect(l.flat.w / l.flat.h).toBeCloseTo(6.8, 6);
-      expect(l.flat.y).toBeGreaterThan(l.close.y + l.close.h);
-      expect(l.flat.y + l.flat.h).toBeLessThan(h);
+      for (const [layout, range] of [["along", { from: 5, to: 165 }], ["along", { from: 60, to: 110 }], ["along", null], ["across", { from: 60, to: 90 }], ["across", { from: 5, to: 165 }]] as const) {
+        const l = thermosPictureLayout(layout, range, w, h);
+        const r = 3.25 * l.whole.k;
+        expect(l.whole.cx - r).toBeGreaterThan(0);
+        expect(l.whole.cx + r).toBeLessThan(l.close.x);
+        expect(l.whole.y0 - 22.5 * l.whole.k - r * 0.17).toBeGreaterThan(0);
+        expect(l.whole.y0 + r * 0.17).toBeLessThan(h);
+        expect(l.close.x + l.close.w).toBeLessThan(w);
+        expect(l.close.y).toBeGreaterThan(0);
+        expect(l.close.y + l.close.h).toBeLessThanOrEqual(h);
+        // The content is in the close-up (the print starts about 1 cm under the ring: 18.4 cm above the table).
+        const top = THERMOS_PRINT_CENTER_CM + 8.5;
+        if (range) {
+          expect(l.close.toCm).toBeGreaterThanOrEqual(top - range.from / 10);
+          expect(l.close.fromCm).toBeLessThanOrEqual(top - range.to / 10);
+        }
+        expect((l.close.toCm - l.close.fromCm) * l.close.k).toBeCloseTo(layout === "along" ? l.close.w : l.close.h, 6);
+      }
     }
   });
 });

@@ -6,10 +6,11 @@ import { renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { studioMugLook, mugLookKey, type StudioMugLook } from "@/lib/studio/mugLook";
 import { bestMugViewCenter, drawMugMockup, drawPenMockup } from "@/lib/studio/productMockup";
 import { THERMOS_PICTURE_ASPECT, drawThermosMockup } from "@/lib/studio/thermosMockup";
-import { THERMOS_RADIUS_CM, thermosLook, type ThermosLook } from "@/lib/thermos/thermosShape";
+import { thermosContentRange, thermosLayoutOf } from "@/lib/thermos/thermosPrint";
+import { thermosLook, type ThermosLook } from "@/lib/thermos/thermosShape";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioPenShape } from "@/lib/studio/penZone";
-import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { specsForDoc, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import type { StudioEditorApi } from "./StudioApp";
 
 /**
@@ -65,7 +66,7 @@ export interface StudioProductLook {
   kind: StudioKind;
   mug: StudioMugLook | null;
   thermos?: ThermosLook;
-  /** Round products: radius of the printed wall (mm), for turning the picture. */
+  /** Mugs: radius of the printed wall (mm), for turning the picture. */
   wrapRadiusMm?: number;
   /** Pen body / notebook cover colour. */
   color: string;
@@ -83,7 +84,7 @@ export function useStudioProductLook(api: Pick<StudioEditorApi, "kind" | "item" 
     if (kind === "pen") return { kind, mug: null, color, penShape, key: `pen:${penShape}:${color}` };
     if (kind === "thermos") {
       const thermos: ThermosLook = thermosLook(item, productColor);
-      return { kind, mug: null, thermos, wrapRadiusMm: THERMOS_RADIUS_CM * 10, color, key: `thermos:${thermos.bodyHex}:${thermos.metallic}` };
+      return { kind, mug: null, thermos, color, key: `thermos:${thermos.bodyHex}:${thermos.metallic}` };
     }
     if (kind !== "mug") return { kind, mug: null, color, key: `${kind}:${color}` };
     const mug: StudioMugLook = studioMugLook(item, {
@@ -119,7 +120,7 @@ export function drawProductPicture(
   w: number,
   h: number,
   doc: StudioDoc,
-  spec: StudioSurfaceSpec,
+  productSpec: StudioSurfaceSpec,
   assets: StudioRenderAssets,
   look: StudioProductLook,
   scratch?: HTMLCanvasElement,
@@ -133,6 +134,8 @@ export function drawProductPicture(
   if (canvas.height !== h) canvas.height = h;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
+  // Thermos: the area lies along it or stands, as this design does (a template thumbnail is asked for with the product's own).
+  const spec: StudioSurfaceSpec = specsForDoc([productSpec], doc)[0]!;
   const print = { widthMm: spec.widthMm, heightMm: spec.heightMm };
   if (look.kind === "mug" && look.mug) {
     const design = renderPreviewCanvas(doc, spec, assets, Math.min(1400, Math.ceil(w * 1.5)), scratch);
@@ -141,7 +144,7 @@ export function drawProductPicture(
   }
   if (look.thermos) {
     const design = renderPreviewCanvas(doc, spec, assets, Math.min(1600, Math.ceil(w * 1.6)), scratch, false, true);
-    drawThermosMockup(ctx, w, h, design, print, look.thermos, background, centerMm);
+    drawThermosMockup(ctx, w, h, design, thermosLayoutOf(spec), thermosContentRange(doc.surfaces[0]!), look.thermos, background);
     return;
   }
   if (look.kind === "pen") {
@@ -216,7 +219,7 @@ export function productThumbnail(
       c.height = Math.round(width / PICTURE_ASPECT.thermos);
       const ctx = c.getContext("2d");
       if (!ctx) return null;
-      drawThermosMockup(ctx, c.width, c.height, design, print, look.thermos, PICTURE_BG, bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, look.wrapRadiusMm ?? 0));
+      drawThermosMockup(ctx, c.width, c.height, design, thermosLayoutOf(spec), thermosContentRange(doc.surfaces[0]!), look.thermos, PICTURE_BG);
     } else {
       // A whole pen is too thin to read in a cart thumbnail: the print area on the barrel colour, like the magnified view.
       const pad: number = Math.round(width * 0.06);

@@ -12,13 +12,15 @@ import { photoEditKey } from "@/lib/studio/photoEdit";
 import { fillStarterPhotos, orderTemplatesForPhotos, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioFields } from "@/lib/studio/smartFields";
-import { initialSurfaceBases, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { docThermosLayout } from "@/lib/thermos/thermosPrint";
+import { initialSurfaceBases, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import {
   STUDIO_INDUSTRIES,
   STUDIO_INDUSTRY_LABELS,
   STUDIO_OCCASIONS,
   STUDIO_OCCASION_LABELS,
   instantiateStudioTemplate,
+  isUprightTemplate,
   studioTemplatesFor,
   type StudioIndustry,
   type StudioOccasion,
@@ -44,7 +46,9 @@ export async function studioDocFromTemplate(
 }
 
 /** The customer's photos over the whole print area («cover»), ready to pan / zoom. */
-function photoOnlyDoc(kind: StudioKind, specs: readonly StudioSurfaceSpec[], photo: StudioImageSrc): StudioDoc {
+function photoOnlyDoc(kind: StudioKind, productSpecs: readonly StudioSurfaceSpec[], photo: StudioImageSrc): StudioDoc {
+  // Thermos: a tall picture stands on it, a wide one lies along it.
+  const specs = kind === "thermos" ? thermosSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.5 ? "across" : "along") : productSpecs;
   const d = emptyStudioDoc(kind, initialSurfaceBases(specs));
   const s = d.surfaces[0]!;
   const layer = { ...newImageLayer(s, photo), x: 0, y: 0, w: s.widthMm, h: s.heightMm, rotation: 0 };
@@ -181,6 +185,7 @@ export function TemplateGrid({
   photos = [],
   onPhotoOnly,
   last,
+  ownWayFirst = false,
 }: {
   api: StudioEditorApi;
   fields: StudioFields;
@@ -193,6 +198,8 @@ export function TemplateGrid({
   onPhotoOnly?: () => void;
   /** Last tile (start screen: «Îl facem noi pentru tine», the designer request). */
   last?: ReactNode;
+  /** Thermos, in the editor: the group the design belongs to comes first. */
+  ownWayFirst?: boolean;
 }) {
   const t = studioShopT(api.lang);
   const ts = studioStartT(api.lang);
@@ -201,31 +208,56 @@ export function TemplateGrid({
   const list = useMemo(() => orderTemplatesForPhotos(studioTemplatesFor(api.kind, filter), api.kind, photos.length), [api.kind, filter, photos.length]);
   const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look, productColor: api.productColor };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
+  const photoOnly: ReactNode =
+    photos.length && onPhotoOnly && !filter.occasion && !filter.industry ? (
+      <li className="min-w-0">
+        <button type="button" onClick={onPhotoOnly} data-studio-template="photo" className="flex w-full flex-col gap-1.5 rounded-xl border-[1.5px] border-transparent p-1.5 text-left hover:border-(--line2)">
+          <TemplateThumb tpl={null} input={input} />
+          <span className="truncate px-0.5 text-[13px] font-bold">{ts("photoOnly")}</span>
+        </button>
+      </li>
+    ) : null;
+  const tile = (tpl: StudioTemplate): ReactNode => (
+    <li key={tpl.id} className="min-w-0">
+      <button
+        type="button"
+        onClick={() => onPick(tpl)}
+        data-studio-template={tpl.id}
+        aria-pressed={api.doc.templateId === tpl.id}
+        className={`flex w-full flex-col gap-1.5 rounded-xl border-[1.5px] p-1.5 text-left ${api.doc.templateId === tpl.id ? "border-(--ink)" : "border-transparent hover:border-(--line2)"}`}
+      >
+        <TemplateThumb tpl={tpl} input={input} />
+        <span className="truncate px-0.5 text-[13px] font-bold">{tpl.name[api.lang]}</span>
+      </button>
+    </li>
+  );
+  const lastTile: ReactNode = last ? <li className="min-w-0 p-1.5">{last}</li> : null;
+  const grid = `m-0 grid list-none gap-3 p-0 ${columns}`;
+  if (api.kind === "thermos") {
+    // Two ways to print on it: along the thermos, or standing upright for short texts.
+    return (
+      <div className="flex min-w-0 flex-col gap-5">
+        {(ownWayFirst && docThermosLayout(api.doc) === "across" ? (["across", "along"] as const) : (["along", "across"] as const)).map((way) => (
+          <section key={way} className="flex min-w-0 flex-col gap-2" data-studio-template-group={way}>
+            <div className="flex flex-col">
+              <h3 className="m-0 text-base font-extrabold">{ts(way === "along" ? "groupAlong" : "groupAcross")}</h3>
+              <p className="m-0 text-xs text-(--muted)">{ts(way === "along" ? "groupAlongHint" : "groupAcrossHint")}</p>
+            </div>
+            <ul className={grid}>
+              {way === "along" ? photoOnly : null}
+              {list.filter((x) => isUprightTemplate(x) === (way === "across")).map(tile)}
+              {way === "across" ? lastTile : null}
+            </ul>
+          </section>
+        ))}
+      </div>
+    );
+  }
   return (
-    <ul className={`m-0 grid list-none gap-3 p-0 ${columns}`}>
-      {photos.length && onPhotoOnly && !filter.occasion && !filter.industry ? (
-        <li className="min-w-0">
-          <button type="button" onClick={onPhotoOnly} data-studio-template="photo" className="flex w-full flex-col gap-1.5 rounded-xl border-[1.5px] border-transparent p-1.5 text-left hover:border-(--line2)">
-            <TemplateThumb tpl={null} input={input} />
-            <span className="truncate px-0.5 text-[13px] font-bold">{ts("photoOnly")}</span>
-          </button>
-        </li>
-      ) : null}
-      {list.map((tpl) => (
-        <li key={tpl.id} className="min-w-0">
-          <button
-            type="button"
-            onClick={() => onPick(tpl)}
-            data-studio-template={tpl.id}
-            aria-pressed={api.doc.templateId === tpl.id}
-            className={`flex w-full flex-col gap-1.5 rounded-xl border-[1.5px] p-1.5 text-left ${api.doc.templateId === tpl.id ? "border-(--ink)" : "border-transparent hover:border-(--line2)"}`}
-          >
-            <TemplateThumb tpl={tpl} input={input} />
-            <span className="truncate px-0.5 text-[13px] font-bold">{tpl.name[api.lang]}</span>
-          </button>
-        </li>
-      ))}
-      {last ? <li className="min-w-0 p-1.5">{last}</li> : null}
+    <ul className={grid}>
+      {photoOnly}
+      {list.map(tile)}
+      {lastTile}
     </ul>
   );
 }
@@ -264,19 +296,19 @@ export function StudioStartScreen({
 }) {
   const t = studioShopT(api.lang);
   const ts = studioStartT(api.lang);
+  const thermos: boolean = api.kind === "thermos";
   const [filter, setFilter] = useState<Filter>({});
   const [busy, setBusy] = useState<"photos" | "ready" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const readyInput = useRef<HTMLInputElement>(null);
-  const blank = () => emptyStudioDoc(api.kind, initialSurfaceBases(api.specs));
+  const blank = (way: "along" | "across" = "along") => emptyStudioDoc(api.kind, initialSurfaceBases(thermos ? thermosSpecs(api.specs, way) : api.specs));
   const name: string = useDebounced(starter.name.trim(), 350);
   const thumbFields: StudioFields = useMemo(() => (name ? { ...fields, name } : fields), [fields, name]);
   const nameNow: string = starter.name.trim();
   const pickFields: StudioFields = nameNow ? { ...fields, name: nameNow } : fields;
   const mug: boolean = api.kind === "mug";
-  const thermos: boolean = api.kind === "thermos";
   // Photos as the customer adjusted them in the design (turn, colours, filter): thumbnails show the same.
   const photos: StudioImageSrc[] = useMemo(() => {
     const edited = new Map<string, StudioImageSrc>();
@@ -427,7 +459,7 @@ export function StudioStartScreen({
       />
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{t("startTemplates")}</h2>
-        {/* Eight thermos templates: nothing to filter. */}
+        {/* Few thermos templates, in two groups: nothing to filter. */}
         {thermos ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
         <TemplateGrid
           api={api}
@@ -442,7 +474,7 @@ export function StudioStartScreen({
           }
         />
       </section>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className={`grid gap-2 sm:grid-cols-2 ${thermos ? "lg:grid-cols-3" : ""}`}>
         <button type="button" className={big} disabled={busy != null} aria-busy={busy === "ready"} onClick={() => readyInput.current?.click()}>
           <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-(--soft)">
             {busy === "ready" ? (
@@ -453,18 +485,20 @@ export function StudioStartScreen({
           </span>
           <span className="flex min-w-0 flex-col">
             <b className="text-[15px]">{ts("readyDesign")}</b>
-            <span className="text-xs text-(--muted)">{t("startUploadSub")}</span>
+            <span className="text-xs text-(--muted)">{thermos ? ts("readyDesignThermos") : t("startUploadSub")}</span>
           </span>
         </button>
-        <button type="button" className={big} onClick={() => onStart(blank(), "edit")}>
-          <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-(--soft)">
-            <Icon d={STUDIO_ICONS.text} size={22} />
-          </span>
-          <span className="flex min-w-0 flex-col">
-            <b className="text-[15px]">{t("startBlank")}</b>
-            <span className="text-xs text-(--muted)">{t("startBlankSub")}</span>
-          </span>
-        </button>
+        {(thermos ? (["along", "across"] as const) : (["along"] as const)).map((way) => (
+          <button key={way} type="button" className={big} data-studio-blank={way} onClick={() => onStart(blank(way), "edit")}>
+            <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-(--soft)">
+              <Icon d={STUDIO_ICONS.text} size={22} />
+            </span>
+            <span className="flex min-w-0 flex-col">
+              <b className="text-[15px]">{t("startBlank")}</b>
+              <span className="text-xs text-(--muted)">{thermos ? ts(way === "along" ? "groupAlong" : "groupAcross") : t("startBlankSub")}</span>
+            </span>
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -506,6 +540,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
         fields={fields}
         filter={filter}
         columns="grid-cols-2"
+        ownWayFirst
         onPick={async (tpl) => {
           const { doc: fresh } = await studioDocFromTemplate(tpl, api.kind, api.specs, api.lang, fields, api.productColor);
           const next: StudioDoc = switchTemplateKeepTyped(api.doc, fresh);

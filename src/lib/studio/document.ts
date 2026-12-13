@@ -105,6 +105,8 @@ export const studioTextLayerSchema = z.object({
   /** Brand colour this text takes («Datele mele», business-card templates). */
   bindColor: z.enum(["brandColor1", "brandColor2", "brandColor3"]).optional(),
   autoInk,
+  /** Automatic size (`thermosText.ts`): the template's size and the one fitted to the room. A size set by hand differs from `shown`. */
+  autoSize: z.object({ base: num(2, 600), shown: num(2, 600) }).optional(),
 });
 
 export const studioImageSrcSchema = z.object({

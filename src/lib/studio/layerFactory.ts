@@ -24,6 +24,11 @@ function isBand(area: Area): boolean {
   return area.heightMm >= 16 && area.widthMm / area.heightMm >= 5;
 }
 
+/** The same print with the design standing upright on it (25 × 170 mm): its width is what limits a text. */
+function isTall(area: Area): boolean {
+  return area.widthMm >= 16 && area.heightMm / area.widthMm >= 5;
+}
+
 export type TextPreset = "title" | "subtitle" | "body" | "arc";
 
 /** Text size for a preset: a share of the area's height, in pt (title 22 %, subtitle 12 %, body 7 %). */
@@ -32,6 +37,10 @@ export function presetSizePt(area: Area, preset: TextPreset): number {
   if (isBand(area)) {
     const band: number = preset === "title" ? 0.36 : preset === "arc" ? 0.22 : preset === "subtitle" ? 0.24 : 0.17;
     return Math.round(mmToPt(area.heightMm * band) * 2) / 2;
+  }
+  if (isTall(area)) {
+    const tall: number = preset === "title" ? 0.26 : preset === "arc" ? 0.2 : preset === "subtitle" ? 0.2 : 0.16;
+    return Math.round(mmToPt(area.widthMm * tall) * 2) / 2;
   }
   const share: number = preset === "title" ? 0.22 : preset === "arc" ? 0.16 : preset === "subtitle" ? 0.12 : 0.07;
   const mm: number = Math.max(1.8, area.heightMm * share);
@@ -89,7 +98,7 @@ export function newImageLayer(area: Area, src: StudioImageSrc | null, mask: Stud
 export function newShapeLayer(area: Area, shape: StudioShapeLayer["shape"], fill = "#c9a227"): StudioShapeLayer {
   const side: number = Math.min(area.widthMm, area.heightMm) * 0.35;
   const w: number = shape === "line" ? area.widthMm * 0.5 : shape === "balloon" ? side * 0.7 : side;
-  const h: number = shape === "line" ? Math.max(0.3, area.heightMm * 0.015) : side;
+  const h: number = shape === "line" ? Math.max(0.3, (isTall(area) ? area.widthMm : area.heightMm) * 0.015) : side;
   return {
     id: studioId(),
     kind: "shape",
@@ -148,6 +157,9 @@ export function placeFree<L extends Pick<StudioSurface["layers"][number], "x" | 
   // The thermos band has no room above or below its message: beside it, left or right.
   if (isBand(area)) {
     for (const cx of [0.16, 0.84, 0.25, 0.75, 0.1, 0.9]) cands.push([area.widthMm * cx - (layer.x + layer.w / 2), 0]);
+  }
+  if (isTall(area)) {
+    for (const cy of [0.3, 0.7, 0.2, 0.8, 0.12, 0.88]) cands.push([0, area.heightMm * cy - (layer.y + layer.h / 2)]);
   }
   for (const [dx, dy] of cands) {
     const x = layer.x + dx;

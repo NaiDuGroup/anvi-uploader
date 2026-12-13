@@ -609,7 +609,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   printCm={cm}
                   // UV prints straight on the product: its colour shows around the design (RADEK / AKEBIA are white outside).
                   bodyHex={product.simpleKind === "uvItem" && !product.studioColorInside ? (variant?.hex ?? null) : null}
-                  checkShape={product.studioKind === "thermos"}
+                  lidEnd={product.studioKind === "thermos"}
                   printLabel={p ? p.label : cm ? shopCmSizeText(cm.widthCm, cm.heightCm, lang) : ""}
                 />
               );

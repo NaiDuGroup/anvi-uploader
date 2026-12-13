@@ -25,7 +25,7 @@ export function ArtworkUpload({
   printCm,
   printLabel,
   bodyHex = null,
-  checkShape = false,
+  lidEnd = false,
 }: {
   label: string;
   value: ArtworkState | null;
@@ -34,13 +34,20 @@ export function ArtworkUpload({
   printLabel: string;
   /** Printed straight on a body of this colour: a white background of the file is pointed out on a coloured one. */
   bodyHex?: string | null;
-  /** A print area of unusual shape (the thermos band): far other proportions are pointed out. */
-  checkShape?: boolean;
+  /**
+   * Thermos: says which end of the file is the lid, and how an upright file (2.5 × 17) is taken. A file of quite
+   * another shape than the long area is pointed out.
+   */
+  lidEnd?: boolean;
 }) {
   const { t } = useShopLang();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const token = useRef(0);
+
+  /** A file standing on its end (2.5 × 17): measured and described as such, never taken for a wrong shape. */
+  const uprightCm = lidEnd && printCm ? { widthCm: printCm.heightCm, heightCm: printCm.widthCm } : null;
+  const isUpright = (px: { width: number; height: number } | null): boolean => !!uprightCm && !!px && !shapeFarFrom(px, uprightCm);
 
   const onFile = async (file: File | undefined) => {
     if (!file) return;
@@ -54,7 +61,7 @@ export function ArtworkUpload({
       });
       const [px, whiteBg] = await Promise.all([pxPromise, whitePromise]);
       if (token.current !== my) return;
-      const q = artworkQuality(px, printCm);
+      const q = artworkQuality(px, isUpright(px) ? uprightCm : printCm);
       onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}) }, px, ...(whiteBg ? { whiteBg } : {}) });
     } catch (e) {
       if (token.current !== my) return;
@@ -68,7 +75,8 @@ export function ArtworkUpload({
     }
   };
 
-  const quality: ArtworkQuality | null = value?.status === "done" ? artworkQuality(value.px, printCm) : null;
+  const upright: boolean = value?.status === "done" && isUpright(value.px);
+  const quality: ArtworkQuality | null = value?.status === "done" ? artworkQuality(value.px, upright ? uprightCm : printCm) : null;
 
   return (
     <div className="flex flex-col gap-2 rounded-[14px] border-[1.5px] border-(--line2) p-4">
@@ -79,6 +87,16 @@ export function ArtworkUpload({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <b>{label}</b>
           {value == null ? <span className="text-sm leading-snug text-(--muted)">{t("uploadOwnText")}</span> : null}
+          {lidEnd && value?.status !== "uploading" && !upright ? (
+            <span className="text-sm leading-snug text-(--muted)" data-artwork-lid>
+              {t("fileLidLeft", { size: printLabel })}
+            </span>
+          ) : null}
+          {upright ? (
+            <span role="status" className="text-sm text-(--warn)" data-artwork-warning="upright">
+              {t("fileLidTop")}
+            </span>
+          ) : null}
           {value?.status === "uploading" ? (
             <span className="text-sm text-(--muted)" aria-live="polite">
               <span className="block truncate">{value.name}</span>
@@ -103,7 +121,7 @@ export function ArtworkUpload({
               {t("fileWhiteBackground")}
             </span>
           ) : null}
-          {value?.status === "done" && checkShape && shapeFarFrom(value.px, printCm) ? (
+          {value?.status === "done" && lidEnd && !upright && shapeFarFrom(value.px, printCm) ? (
             <span role="status" className="text-sm text-(--warn)" data-artwork-warning="shape">
               {t("fileOtherShape", { size: printLabel })}
             </span>

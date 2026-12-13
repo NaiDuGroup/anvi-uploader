@@ -54,10 +54,29 @@ export async function renderSurfaceCanvas(doc: StudioDoc, spec: StudioSurfaceSpe
   return canvas;
 }
 
-/** The print PNG: print area at the catalog dpi, dpi written into the file. */
+/** A canvas turned 90° counter-clockwise (its top to the left): an upright thermos design as the print file. */
+export function turnedCanvas(source: HTMLCanvasElement): HTMLCanvasElement {
+  const out = document.createElement("canvas");
+  out.width = source.height;
+  out.height = source.width;
+  const ctx = out.getContext("2d");
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(0, out.height);
+    ctx.rotate(-Math.PI / 2);
+    ctx.drawImage(source, 0, 0);
+  }
+  return out;
+}
+
+/** The print PNG: print area at the catalog dpi, dpi written into the file. `canvas` is the design as drawn (upright). */
 export async function exportStudioPng(doc: StudioDoc, spec: StudioSurfaceSpec, assets: StudioRenderAssets): Promise<{ blob: Blob; canvas: HTMLCanvasElement }> {
   const canvas = await renderSurfaceCanvas(doc, spec, assets);
-  const blob: Blob = await exportCanvasAsBlob(canvas, spec.dpi);
+  if (!spec.turned) return { blob: await exportCanvasAsBlob(canvas, spec.dpi), canvas };
+  const file = turnedCanvas(canvas);
+  const blob: Blob = await exportCanvasAsBlob(file, spec.dpi);
+  file.width = 0;
+  file.height = 0;
   return { blob, canvas };
 }
 

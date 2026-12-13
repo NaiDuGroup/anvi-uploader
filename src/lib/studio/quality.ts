@@ -43,6 +43,7 @@ export const STUDIO_QUALITY_CODES = [
   "safeZone",
   "bleedShort",
   "textTiny",
+  "textUprightSmall",
   "outlineThin",
   "qrSmall",
   "qrContrast",
@@ -101,6 +102,8 @@ export const LOGO_LOST_SHARE = 0.7;
  */
 export const THERMOS_SMALL_PT = 9;
 const THERMOS_TEXT_RATIO = 3;
+/** Upright on the thermos (a line has ~2 cm): below this the same text reads far better along it. */
+export const THERMOS_UPRIGHT_SMALL_PT = 11;
 
 /** Share of the product's dpi below which a photo is red / yellow. */
 export const DPI_RED_SHARE = 0.5;
@@ -334,7 +337,9 @@ export function evaluateStudioQuality(
           return;
         }
         if (l.placeholder) add("yellow", "textPlaceholder", l, { text: l.text.slice(0, 40) });
-        if (l.sizePt < smallPt) add(l.sizePt < TEXT_RED_PT ? "red" : "yellow", "textTiny", l, { pt: Math.round(l.sizePt * 10) / 10, min: smallPt });
+        // Short on width, not on care: the advice is the other way round, not «make it larger».
+        if (thermos && surface.heightMm > surface.widthMm && l.sizePt < THERMOS_UPRIGHT_SMALL_PT) add("yellow", "textUprightSmall", l, { pt: Math.round(l.sizePt * 10) / 10 });
+        else if (l.sizePt < smallPt) add(l.sizePt < TEXT_RED_PT ? "red" : "yellow", "textTiny", l, { pt: Math.round(l.sizePt * 10) / 10, min: smallPt });
         if (l.stroke && l.stroke.widthMm > 0 && l.stroke.widthMm < OUTLINE_MIN_MM) add("yellow", "outlineThin", l);
       }
 
@@ -452,6 +457,8 @@ const qualityStrings = defineStudioStrings({
     safeZone_fix: "La margine se poate tăia. Mută-l în interiorul liniei albastre.",
     textTiny_title: "Textul e prea mic",
     textTiny_fix: "Are {pt} pt. Pentru tipar alege cel puțin {min} pt.",
+    textUprightSmall_title: "Textul în picioare e prea mic",
+    textUprightSmall_fix: "Are {pt} pt: pe 2,5 cm lățime nu încape mai mare. Scurtează-l sau alege un șablon de-a lungul termosului.",
     outlineThin_title: "Conturul textului e prea subțire",
     outlineThin_fix: "Un contur atât de fin nu se vede la tipar. Îngroașă-l sau oprește-l.",
     qrSmall_title: "Codul QR e prea mic",
@@ -517,6 +524,8 @@ const qualityStrings = defineStudioStrings({
     safeZone_fix: "У края может обрезаться. Сдвиньте внутрь синей линии.",
     textTiny_title: "Текст слишком мелкий",
     textTiny_fix: "Сейчас {pt} pt. Для печати нужно не меньше {min} pt.",
+    textUprightSmall_title: "Поперёк текст слишком мелкий",
+    textUprightSmall_fix: "Сейчас {pt} pt: на ширине 2,5 см крупнее не помещается. Сократите его или возьмите шаблон вдоль термоса.",
     outlineThin_title: "Обводка текста слишком тонкая",
     outlineThin_fix: "Такая тонкая обводка не пропечатается. Сделайте толще или выключите.",
     qrSmall_title: "QR-код слишком маленький",
@@ -582,6 +591,8 @@ const qualityStrings = defineStudioStrings({
     safeZone_fix: "Edges may be trimmed. Move it inside the blue line.",
     textTiny_title: "The text is too small",
     textTiny_fix: "It is {pt} pt. Use at least {min} pt for print.",
+    textUprightSmall_title: "The upright text is too small",
+    textUprightSmall_fix: "It is {pt} pt: 2.5 cm of width holds no larger. Shorten it or take a template that runs along the thermos.",
     outlineThin_title: "The text outline is too thin",
     outlineThin_fix: "Such a fine outline will not show in print. Make it thicker or turn it off.",
     qrSmall_title: "The QR code is too small",

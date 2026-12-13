@@ -26,8 +26,8 @@ export const UV_PRINT_HEIGHT_KEY = "printHeightCm";
  */
 export const UV_PRINT_SIZE_EDITABLE_KEY = "printSizeEditable";
 /**
- * Longest side (cm) of that print, included in the item price: what fits round
- * or along the body. Longer is a typing slip (200 instead of 20.0).
+ * Longest side (cm) of that print, included in the item price: what fits along
+ * the body. Longer is a typing slip (200 instead of 20.0).
  */
 export const UV_EDITABLE_PRINT_MAX_CM = 21;
 

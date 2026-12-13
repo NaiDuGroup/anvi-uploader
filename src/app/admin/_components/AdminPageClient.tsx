@@ -1620,7 +1620,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   <OrderFileLifecycleBadge fileUrl={f.fileUrl} />
                   <InLibraryBadge fileId={f.id} fileUrl={f.fileUrl} />
                 </div>
-                <FileMetaLine fileId={f.id} hideMissing className="block truncate whitespace-nowrap text-[10px] leading-tight max-sm:whitespace-normal" />
+                <FileMetaLine fileId={f.id} fileName={f.fileName} hideMissing className="block truncate whitespace-nowrap text-[10px] leading-tight max-sm:whitespace-normal" />
               </>
             )}
           </div>
@@ -3362,7 +3362,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                   {allFiles.length > 1 && (
                     <span className="max-w-[7rem] shrink-0 truncate text-gray-400">{f.fileName}</span>
                   )}
-                  <FileMetaLine fileId={f.id} className="min-w-0 truncate" />
+                  <FileMetaLine fileId={f.id} fileName={f.fileName} className="min-w-0 truncate" />
                 </li>
               ))}
             </ul>

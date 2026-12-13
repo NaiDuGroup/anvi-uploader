@@ -42,7 +42,7 @@ function frontZone(label: Localized, note: string): DtfItemZoneConfig[] {
 const BOTTLE_SIDE = { widthCm: 5, heightCm: 15 };
 
 /**
- * Thermoses: a band almost all the way round (17 of ~20.4 cm), so NOT the bottles' one-side note.
+ * Thermoses: one area on the front, 2.5 cm wide and 17 cm tall (the file lies: 17 × 2.5, its left edge at the lid).
  * The item cards carry this size; the fallback only keeps the product on sale if a card loses it.
  */
 const THERMOS_BAND = { widthCm: 17, heightCm: 2.5 };
@@ -525,9 +525,9 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
     name: { ro: "Termos cu afișaj de temperatură", ru: "Термос с дисплеем температуры", en: "Thermos with temperature display" },
     subtitle: { ro: "500 ml · 4 culori · imprimare UV", ru: "500 мл · 4 цвета · УФ-печать", en: "500 ml · 4 colours · UV print" },
     description: {
-      ro: "Termos de 500 ml cu afișaj pe capac care arată temperatura. Îl personalizăm cu imprimare UV: o bandă de 17 × 2,5 cm, aproape de jur împrejur, cu numele, logoul sau mesajul tău. Imprimarea e inclusă în preț.",
-      ru: "Термос на 500 мл с дисплеем на крышке, который показывает температуру. Наносим ваш дизайн УФ-печатью: полоса 17 × 2,5 см почти по всей окружности корпуса — имя, логотип или пожелание. Печать уже включена в цену.",
-      en: "500 ml thermos with a display on the lid that shows the temperature. We personalise it with UV printing: a 17 × 2.5 cm band that runs almost all the way round, with your name, logo or message. The print is included in the price.",
+      ro: "Termos de 500 ml cu afișaj pe capac care arată temperatura. Îl personalizăm cu imprimare UV pe față: o zonă de 17 × 2,5 cm, de la capac spre bază, pentru numele, logoul sau mesajul tău. Imprimarea e inclusă în preț.",
+      ru: "Термос на 500 мл с дисплеем на крышке, который показывает температуру. Наносим ваш дизайн УФ-печатью спереди: место 17 × 2,5 см, от крышки к донышку, — для имени, логотипа или пожелания. Печать уже включена в цену.",
+      en: "500 ml thermos with a display on the lid that shows the temperature. We personalise it with UV printing on the front: a 17 × 2.5 cm area running from the lid towards the base, for your name, logo or message. The print is included in the price.",
     },
     badge: { ro: "Nou", ru: "Новинка", en: "New" },
     options: [

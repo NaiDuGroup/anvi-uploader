@@ -20,6 +20,7 @@ import {
 } from "@/lib/studio/document";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { fitTextBox } from "@/lib/studio/fonts";
+import { INITIAL_MARK, LETTERS_MARK } from "@/lib/studio/thermosText";
 import { studioPhotoT } from "@/lib/studio/i18n.photo";
 import { frameAfterTurn, orientedSize } from "@/lib/studio/photoEdit";
 import type { StudioEditorKey } from "@/lib/studio/i18n.editor";
@@ -339,7 +340,8 @@ export function QrToolPanel({ ctx }: { ctx: StudioPanelCtx }) {
 // ─── Properties of the selected layer ─────────────────────────────────────
 
 export function layerName(t: StudioPanelCtx["t"], l: StudioLayer): string {
-  if (l.name) return l.name;
+  // The thermos texts that follow the name are named for the Studio, not for the customer.
+  if (l.name && l.name !== LETTERS_MARK && l.name !== INITIAL_MARK) return l.name;
   if (l.kind === "text") return l.text.split("\n")[0]!.slice(0, 28) || t("layerText");
   return t(l.kind === "image" ? "layerImage" : l.kind === "qr" ? "layerQr" : "layerShape");
 }

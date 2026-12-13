@@ -209,7 +209,12 @@ function FlatPreview({ api, magic }: { api: StudioEditorApi; magic: "cold" | "ho
   }, [version, spec]);
   return (
     <figure className="m-0 flex flex-col gap-2">
-      <div className="relative w-full overflow-hidden rounded-xl border border-(--line)" style={{ aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh" }}>
+      <div className="relative w-full overflow-hidden rounded-xl border border-(--line)" style={
+          spec.turned
+            ? // An upright thermos design: a tall strip in the middle.
+              { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", height: "60vh", width: "auto", alignSelf: "center" }
+            : { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh" }
+        }>
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element -- generated data URL
           <img src={url} alt="" className="h-full w-full object-contain" />
@@ -247,6 +252,7 @@ function FlatPreview({ api, magic }: { api: StudioEditorApi; magic: "cold" | "ho
           w: String(Math.round(spec.widthMm) / 10).replace(".", api.lang === "en" ? "." : ","),
           h: String(Math.round(spec.heightMm) / 10).replace(".", api.lang === "en" ? "." : ","),
         })}
+        {api.kind === "thermos" ? ` ${t(spec.turned ? "flatLidTop" : "flatLidLeft")}` : ""}
       </figcaption>
     </figure>
   );
@@ -407,7 +413,7 @@ export function StudioVerifyScreen({
               interactive
               viewRequest={views.viewRequest}
               magic={views.magic}
-              closeUp={views.closeUp}
+              thermosView={views.thermosView}
               className="h-full w-full"
             />
             {views.bar && kind !== "thermos" ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}

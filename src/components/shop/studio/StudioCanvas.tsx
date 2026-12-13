@@ -43,6 +43,8 @@ export interface StudioCanvasLabels {
   photoPlaceholder: string;
   /** Mug: names of the three wrap zones (left / centre / right), drawn faintly under the strip. */
   zones?: readonly [string, string, string];
+  /** Thermos: «Capac», drawn at the lid end of the strip (with a dark bar). No safe-zone name then: it would lie on the design. */
+  lid?: string;
 }
 
 export interface StudioCanvasProps {
@@ -78,6 +80,8 @@ export interface StudioCanvasProps {
    * rectangle is not drawn and the view fits `fit` (default: the backdrop) instead of the print area.
    */
   backdrop?: StudioCanvasBackdrop | null;
+  /** Part of the print area shown at zoom 100 % (thermos: the design on its tall narrow strip); the rest is reached by dragging or zooming out. */
+  viewArea?: { x: number; y: number; w: number; h: number } | null;
 }
 
 export interface StudioCanvasBackdrop {
@@ -120,7 +124,7 @@ function touchAngle(a: Touch, b: Touch): number {
 }
 
 export function StudioCanvas(props: StudioCanvasProps) {
-  const { doc, spec, assets, redrawKey, selectedId, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, reserve, backdrop = null } = props;
+  const { doc, spec, assets, redrawKey, selectedId, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, reserve, backdrop = null, viewArea = null } = props;
   const surface: StudioSurface = doc.surfaces.find((s) => s.id === spec.id) ?? doc.surfaces[0]!;
   const W: number = surface.widthMm;
   const H: number = surface.heightMm;
@@ -139,10 +143,18 @@ export function StudioCanvas(props: StudioCanvasProps) {
     return () => ro.disconnect();
   }, []);
   const [panRaw, setPan] = useState({ x: 0, y: 0 });
-  const pan = zoom <= 1 ? { x: 0, y: 0 } : panRaw;
+  // The strip runs out of the view: it can be dragged at any zoom.
+  const canPan: boolean = zoom > 1 || viewArea != null;
+  const pan = canPan ? panRaw : { x: 0, y: 0 };
+  const viewKey: string = viewArea ? `${viewArea.x.toFixed(1)}:${viewArea.y.toFixed(1)}:${viewArea.w.toFixed(1)}:${viewArea.h.toFixed(1)}` : "";
+  const [pannedView, setPannedView] = useState(viewKey);
+  if (pannedView !== viewKey) {
+    setPannedView(viewKey);
+    if (viewArea) setPan({ x: 0, y: 0 });
+  }
   // The area fitted at zoom 100 %: the print area, or (apparel) the garment around it.
-  const area = backdrop ? (backdrop.fit ?? { x: backdrop.x, y: backdrop.y, w: backdrop.w, h: backdrop.h }) : { x: 0, y: 0, w: W, h: H };
-  const margin: number = backdrop ? Math.min(MARGIN_PX, 12) : canvasMargin({ w: W, h: H }, !!touch, MARGIN_PX);
+  const area = backdrop ? (backdrop.fit ?? { x: backdrop.x, y: backdrop.y, w: backdrop.w, h: backdrop.h }) : (viewArea ?? { x: 0, y: 0, w: W, h: H });
+  const margin: number = backdrop ? Math.min(MARGIN_PX, 12) : canvasMargin({ w: area.w, h: area.h }, !!touch, MARGIN_PX);
   const placed = size.w > 0 && size.h > 0 ? fitCanvas(size, { w: area.w, h: area.h }, margin, reserve) : { fit: 1, cx: size.w / 2, cy: size.h / 2 };
   const scale: number = placed.fit * zoom;
   const ox: number = placed.cx - (area.x + area.w / 2) * scale + pan.x;
@@ -269,7 +281,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
     }
     if (isEmpty) {
       onSelect(null);
-      if (zoom > 1) panDrag.current = { x: pos.x, y: pos.y, px: pan.x, py: pan.y };
+      if (canPan) panDrag.current = { x: pos.x, y: pos.y, px: pan.x, py: pan.y };
     }
   };
   const onStageMove = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
@@ -301,6 +313,9 @@ export function StudioCanvas(props: StudioCanvasProps) {
     if (e.evt.ctrlKey || e.evt.metaKey) {
       e.evt.preventDefault();
       onZoomChange(clampZoom(zoom * (e.evt.deltaY < 0 ? 1.08 : 1 / 1.08)));
+    } else if (viewArea) {
+      e.evt.preventDefault();
+      setPan({ x: pan.x - e.evt.deltaX, y: pan.y - e.evt.deltaY });
     }
   };
 
@@ -593,6 +608,21 @@ export function StudioCanvas(props: StudioCanvasProps) {
                   })
                 : null}
               <Rect x={0} y={0} width={W} height={H} stroke="rgba(20,33,61,0.35)" strokeWidth={px(1)} />
+              {labels.lid ? (
+                // Thermos: which end of the strip is the lid — left along it, top when the design stands.
+                H > W ? (
+                  <Group>
+                    <Rect x={-px(6)} y={-px(12)} width={W + px(12)} height={px(5)} fill="#131315" cornerRadius={px(2)} />
+                    {/* Above the strip; with the top out of the view, at the top of what is seen. */}
+                    <Text text={`▲ ${labels.lid}`} x={W / 2 - px(60)} y={Math.max(-px(28), (6 - oy) / scale)} width={px(120)} align="center" fontSize={px(11)} fontStyle="800" fill="#14213d" opacity={oy < 0 ? 0.55 : 1} />
+                  </Group>
+                ) : (
+                  <Group>
+                    <Rect x={-px(7)} y={-px(4)} width={px(4)} height={H + px(8)} fill="#131315" cornerRadius={px(2)} />
+                    <Text text={`◀ ${labels.lid}`} x={-px(7)} y={H + px(8)} fontSize={px(11)} fontStyle="800" fill="#14213d" />
+                  </Group>
+                )
+              ) : null}
               {surface.bleedMm > 0 ? (
                 <>
                   <Rect
@@ -604,7 +634,12 @@ export function StudioCanvas(props: StudioCanvasProps) {
                     strokeWidth={px(1.2)}
                     dash={[px(5), px(4)]}
                   />
-                  <Text text={labels.bleed} x={0} y={-px(17)} fontSize={px(11)} fontStyle="600" fill="rgba(20,33,61,0.6)" />
+                  {labels.lid && H > W ? (
+                    // Beside the upright strip: above it is the lid.
+                    <Text visible={ox > 100} text={labels.bleed} x={-px(98)} y={Math.max(0, (34 - oy) / scale)} width={px(88)} align="right" fontSize={px(11)} fontStyle="600" fill="rgba(20,33,61,0.6)" />
+                  ) : (
+                    <Text text={labels.bleed} x={0} y={-px(17)} fontSize={px(11)} fontStyle="600" fill="rgba(20,33,61,0.6)" />
+                  )}
                   {labels.cutLine ? (
                     <Text text={labels.cutLine} x={W - px(160)} width={px(160)} align="right" y={-px(17)} fontSize={px(11)} fontStyle="700" fill="#a82e22" />
                   ) : null}
@@ -619,15 +654,15 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 strokeWidth={px(1.2)}
                 dash={[px(6), px(4)]}
               />
-              <Text
+              {labels.lid ? null : <Text
                 text={labels.safeZone}
                 x={surface.safeMm + px(4)}
-                // A low strip (pen, thermos band): the label under the area (and its left / centre / right names) instead of over the design.
-                y={(H - surface.safeMm * 2) * scale < 48 || (labels.zones && !spec.zones.length) ? H + px(labels.zones ? 26 : 4) : H - surface.safeMm - px(16)}
+                // A low strip (pen): the label under the area (and its left / centre / right names) instead of over the design.
+                y={(H - surface.safeMm * 2) * scale < 48 ? H + px(labels.zones ? 26 : 4) : H - surface.safeMm - px(16)}
                 fontSize={px(11)}
                 fontStyle="700"
                 fill="#1d4fbf"
-              />
+              />}
               {guides.x.map((g, i) => (
                 <Line key={`gx${i}`} points={[g.at, -px(14), g.at, H + px(14)]} stroke={MAGENTA} strokeWidth={px(1.5)} dash={g.kind === "center" ? undefined : [px(4), px(3)]} />
               ))}

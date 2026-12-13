@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { MUG_UNIT_PER_CM } from "@/lib/mug/mugGeometry";
+import type { ThermosLayout } from "./thermosPrint";
 import {
   THERMOS,
   THERMOS_BLACK_HEX,
@@ -17,8 +18,8 @@ import {
  * The thermos built from its sizes, like the mugs (`mugGeometry.ts`, same
  * scene scale): no GLB. A straight cylinder — black foot, painted body, black
  * ring, painted lid with a glossy black display let into its top. Closed: there
- * is no inside and no handle. The print wraps around +Z (towards the camera);
- * the part it does not reach is at the back.
+ * is no inside and no handle. The print is one patch on the front (+Z, towards
+ * the camera): 2.5 cm wide, 17 cm tall.
  */
 
 export const THERMOS_MESH = {
@@ -41,12 +42,13 @@ const DISC_DOME_CM = 0.1;
 /** The print floats this much above the paint (it is a layer of ink; also keeps the surfaces apart). */
 const LABEL_LIFT_CM = 0.015;
 
+/** The print area as it stands on the thermos: width round the body, height along it (2.5 × 17). */
 export type ThermosPrint = { widthCm: number; heightCm: number };
 
 export interface ThermosLabelPlacement {
   radius: number;
   height: number;
-  /** Middle of the band above the table (scene units). */
+  /** Middle of the print above the table (scene units). */
   centerY: number;
   thetaStart: number;
   thetaLength: number;
@@ -57,7 +59,7 @@ export function thermosPrintShare(print: Pick<ThermosPrint, "widthCm">): number 
   return Math.min(1, print.widthCm / (Math.PI * THERMOS.diameterCm));
 }
 
-/** Where the printed band sits: its real size, its middle facing +Z, the gap at the back. */
+/** Where the print sits: its real size, its middle facing +Z. */
 export function thermosLabelPlacement(print: ThermosPrint, centerCm: number = THERMOS_PRINT_CENTER_CM): ThermosLabelPlacement {
   const bodyCm: number = THERMOS_BODY_TOP_CM - THERMOS_BODY_BOTTOM_CM;
   const heightCm: number = Math.min(print.heightCm, bodyCm);
@@ -73,9 +75,20 @@ export function thermosLabelPlacement(print: ThermosPrint, centerCm: number = TH
   };
 }
 
-/** The printed band (centred on its own origin); u runs left → right as the design does. */
-export function thermosLabelGeometry(l: ThermosLabelPlacement): THREE.BufferGeometry {
-  return new THREE.CylinderGeometry(l.radius, l.radius, l.height, 128, 1, true, l.thetaStart, l.thetaLength);
+/**
+ * The printed patch (centred on its own origin). The texture is the design as
+ * the editor draws it: upright (`across`) as it stands, or the lying strip
+ * (`along`) turned 90° clockwise — its left edge at the lid, the tops of its
+ * letters to the right.
+ */
+export function thermosLabelGeometry(l: ThermosLabelPlacement, layout: ThermosLayout = "across"): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(l.radius, l.radius, l.height, 48, 1, true, l.thetaStart, l.thetaLength);
+  if (layout === "along") {
+    const uv = g.getAttribute("uv");
+    // u: left → right on the thermos, v: foot → lid. On the strip: from the lid, and from its bottom edge.
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 1 - uv.getY(i), uv.getX(i));
+  }
+  return g;
 }
 
 type P = readonly [number, number];
@@ -188,19 +201,30 @@ export function buildThermos(look: ThermosLook): THREE.Group {
   return group;
 }
 
-/** Half-extents the camera must fit (scene units): the whole thermos, or close up on the band. */
-export function thermosFrameHalfExtents(closeUp = false, print: ThermosPrint | null = null): { halfHeight: number; halfWidth: number } {
-  const halfHeightCm: number = closeUp ? (print?.heightCm ?? 2.5) / 2 + 2.2 : THERMOS.heightCm / 2 + 0.7;
-  return { halfHeight: halfHeightCm * MUG_UNIT_PER_CM, halfWidth: (THERMOS_RADIUS_CM + 0.5) * MUG_UNIT_PER_CM };
+/** Views of the 3D thermos: standing, close to an upright design, or lying lid to the left (along text reads normally). */
+export type ThermosView = "front" | "close" | "lying";
+
+/** A stretch of the print, from its lid end (cm). */
+export type ThermosRange = { fromCm: number; toCm: number };
+
+/** Half-extents the camera must fit (scene units). */
+export function thermosFrameHalfExtents(view: ThermosView = "front", range: ThermosRange | null = null): { halfHeight: number; halfWidth: number } {
+  const u: number = MUG_UNIT_PER_CM;
+  if (view === "lying") return { halfHeight: (THERMOS_RADIUS_CM + 1.2) * u, halfWidth: (THERMOS.heightCm / 2 + 0.7) * u };
+  if (view === "close") return { halfHeight: Math.min(THERMOS.heightCm / 2, Math.max(3.4, (range ? range.toCm - range.fromCm : 5) / 2 + 1)) * u, halfWidth: (THERMOS_RADIUS_CM + 0.2) * u };
+  return { halfHeight: (THERMOS.heightCm / 2 + 0.7) * u, halfWidth: (THERMOS_RADIUS_CM + 0.5) * u };
 }
 
-/** How far up the centred thermos must move for the middle of its band to sit at the origin (scene units). */
-export function thermosBandOffset(print: ThermosPrint): number {
-  return (THERMOS.heightCm / 2) * MUG_UNIT_PER_CM - thermosLabelPlacement(print).centerY;
+/** How far the centred thermos must move up for the middle of this stretch of its print to sit at the origin (scene units). */
+export function thermosRangeOffset(print: ThermosPrint, range: ThermosRange | null): number {
+  const l: ThermosLabelPlacement = thermosLabelPlacement(print);
+  const midCm: number = range ? (range.fromCm + range.toCm) / 2 : print.heightCm / 2;
+  return (THERMOS.heightCm / 2) * MUG_UNIT_PER_CM - (l.centerY + l.height / 2 - midCm * MUG_UNIT_PER_CM);
 }
 
-/** Floor and contact shadow of the studio (the thermos stands centred on Y). */
-export function thermosStage(): { floorY: number; shadowScale: number; shadowFar: number } {
+/** Floor and contact shadow of the studio (the thermos centred on its middle): standing on its foot or lying on its side. */
+export function thermosStage(lying = false): { floorY: number; shadowScale: number; shadowFar: number } {
+  if (lying) return { floorY: -THERMOS_RADIUS_CM * MUG_UNIT_PER_CM, shadowScale: THERMOS.heightCm * 1.5 * MUG_UNIT_PER_CM, shadowFar: THERMOS.diameterCm * MUG_UNIT_PER_CM };
   return {
     floorY: (-THERMOS.heightCm / 2) * MUG_UNIT_PER_CM,
     shadowScale: THERMOS.diameterCm * 2.6 * MUG_UNIT_PER_CM,

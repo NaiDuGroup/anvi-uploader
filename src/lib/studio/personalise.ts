@@ -1,7 +1,10 @@
+import { layerBounds } from "./document";
 import type { SmartTextKey, StudioDoc, StudioImageLayer, StudioImageSrc, StudioKind, StudioLayer, StudioTextLayer } from "./document";
 import { carryOverTemplate } from "./smartFields";
 import { looksLikeDate } from "./textRole";
-import { KIND_ORIENTATION, STUDIO_TEMPLATES, type StudioTemplate } from "./templates";
+import { placeFree } from "./layerFactory";
+import { STUDIO_TEMPLATES, templateLayout, type StudioTemplate } from "./templates";
+import { INITIAL_MARK, plainSlotText } from "./thermosText";
 
 /**
  * «Fotografia ta mai întâi» and the short «Personalizează» form. Pure.
@@ -59,7 +62,7 @@ export function personaliseSlots(doc: StudioDoc): StudioSlot[] {
     });
   }
   const texts: StudioTextLayer[] = layers
-    .filter((l): l is StudioTextLayer => l.kind === "text" && !l.hidden)
+    .filter((l): l is StudioTextLayer => l.kind === "text" && !l.hidden && l.name !== INITIAL_MARK)
     .sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x);
   const seen = new Set<string>();
   let ti = 0;
@@ -85,7 +88,7 @@ export function personaliseSlots(doc: StudioDoc): StudioSlot[] {
 
 /** The photo slots of a template on a product (logo spots apart). */
 export function templatePhotoSlots(tpl: StudioTemplate, kind: StudioKind): { photos: number; logos: number } {
-  const layout = tpl.layouts[KIND_ORIENTATION[kind]] ?? [];
+  const layout = templateLayout(tpl, kind) ?? [];
   let photos = 0;
   let logos = 0;
   for (const l of layout) {
@@ -192,12 +195,36 @@ export function isTemplateDefaultText(text: string): boolean {
  * the new template shows its own (no «La mulți ani!» on a Christmas mug).
  */
 export function switchTemplateKeepTyped(oldDoc: StudioDoc, newDoc: StudioDoc): StudioDoc {
+  const tall: boolean = oldDoc.kind === "thermos" && (oldDoc.surfaces[0]?.heightMm ?? 0) > (oldDoc.surfaces[0]?.widthMm ?? 0);
   const marked: StudioDoc = {
     ...oldDoc,
     surfaces: oldDoc.surfaces.map((s) => ({
       ...s,
-      layers: s.layers.map((l) => (l.kind === "text" && !l.bind && !l.placeholder && isTemplateDefaultText(l.text) ? { ...l, placeholder: true } : l)),
+      layers: s.layers.map((l) => {
+        if (l.kind !== "text") return l;
+        // The monogram follows the name of the new template, the automatic line breaks stay behind.
+        if (l.name === INITIAL_MARK) return { ...l, placeholder: true };
+        if (tall && l.bind) return { ...l, text: plainSlotText(l, true), name: undefined };
+        return !l.bind && !l.placeholder && isTemplateDefaultText(l.text) ? { ...l, placeholder: true } : l;
+      }),
     })),
   };
-  return carryOverTemplate(marked, newDoc);
+  const next: StudioDoc = carryOverTemplate(marked, newDoc);
+  return oldDoc.kind === "thermos" && oldDoc.surfaces[0]?.id !== newDoc.surfaces[0]?.id ? settleExtras(next, newDoc) : next;
+}
+
+/** Along ↔ upright: what the new template has no place for keeps its size if it fits, and a free spot on the turned area. */
+function settleExtras(next: StudioDoc, tpl: StudioDoc): StudioDoc {
+  const own = new Set(tpl.surfaces[0]!.layers.map((l) => l.id));
+  const s = next.surfaces[0]!;
+  const placed: StudioLayer[] = s.layers.filter((l) => own.has(l.id));
+  for (const l of s.layers) {
+    if (own.has(l.id)) continue;
+    const k: number = Math.min(1, (s.widthMm * 0.86) / l.w, (s.heightMm * 0.86) / l.h);
+    const w: number = l.w * k;
+    const h: number = l.h * k;
+    const centred = { ...l, rotation: 0, x: (s.widthMm - w) / 2, y: (s.heightMm - h) / 2, w, h, ...(l.kind === "text" ? { sizePt: Math.max(2, l.sizePt * k) } : {}) } as StudioLayer;
+    placed.push(placeFree(centred, placed.filter((o) => !o.hidden).map((o) => layerBounds(o)), s));
+  }
+  return { ...next, surfaces: [{ ...s, layers: placed }, ...next.surfaces.slice(1)] };
 }

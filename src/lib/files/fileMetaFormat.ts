@@ -27,6 +27,8 @@ export interface BusinessCardFrame {
 
 export interface FileMetaText {
   pages: (count: number) => string;
+  /** Thermos print made in the Studio: which end of the file is the lid. */
+  lidLeft: string;
   noDpi: string;
   at300: string;
   missing: string;
@@ -176,4 +178,9 @@ export function formatFileMeta(meta: FileMetaJson, text: FileMetaText, locale: s
   }
   if (meta.sizeBytes != null) parts.push(formatBytes(meta.sizeBytes, text, locale));
   return parts.join(" · ");
+}
+
+/** The Studio's thermos print (`thermos-layout-….png`): 17 × 2.5 cm, always with its left edge at the lid. */
+export function isThermosLayoutFile(fileName: string | null | undefined): boolean {
+  return /^thermos-layout-\d+/.test(fileName ?? "");
 }

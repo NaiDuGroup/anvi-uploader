@@ -1,6 +1,7 @@
 import { MUG_DEFAULT_PRINT, NOTEBOOK_DEFAULT_PRINT, PEN_DEFAULT_PRINT, cmToPx, type PrintSizeCm } from "@/lib/printDimensions";
 import { SHOP_BC_BLEED_MM, SHOP_BC_DPI, SHOP_BC_FILE_MM, SHOP_BC_SAFE_MM } from "@/lib/storefront/businessCards";
 import { PS_BLEED_MM, PS_DPI, PS_SAFE_MM } from "@/lib/storefront/printShop/config";
+import { THERMOS_BAND_ID, THERMOS_TALL_ID } from "@/lib/thermos/thermosPrint";
 import type { StudioDoc, StudioKind, StudioSurface } from "./document";
 
 /**
@@ -14,9 +15,11 @@ import type { StudioDoc, StudioKind, StudioSurface } from "./document";
  * away from it. On the mug both ends of the wrap meet behind the handle: the
  * seam is there and the strips next to it sit beside the handle.
  *
- * Thermos (`thermos`): a 17 × 2.5 cm band that does not meet itself (about
- * 3.4 cm stay free at the back), so no seam and no handle strips; the ink goes
- * straight on the body, nothing is trimmed — small margins only.
+ * Thermos (`thermos`): one area on the front, 2.5 cm wide and 17 cm tall. The
+ * catalog size 17 × 2.5 is the print file, its left edge at the lid. A design
+ * lies along it (`band`, 170 × 25) or stands upright on it (`tall`, 25 × 170,
+ * `turned` into the file): `thermosPrint.ts`. The ink goes straight on the
+ * body, nothing is trimmed — small margins only.
  *
  * Business cards (`card`): the canvas is the whole file the workshop imposes,
  * trim + bleed (94 × 54 mm at 300 dpi = 1110 × 638 px, the same file the
@@ -47,7 +50,7 @@ export const CARD_PORTRAIT_PRINT: PrintSizeCm = { widthCm: SHOP_BC_FILE_MM.heigh
 export const CARD_FRONT_ID = "front";
 export const CARD_BACK_ID = "back";
 
-const SURFACE_ID: Record<StudioKind, string> = { mug: "wrap", notebook: "cover", pen: "barrel", card: CARD_FRONT_ID, flyer: CARD_FRONT_ID, apparel: CARD_FRONT_ID, thermos: "band" };
+const SURFACE_ID: Record<StudioKind, string> = { mug: "wrap", notebook: "cover", pen: "barrel", card: CARD_FRONT_ID, flyer: CARD_FRONT_ID, apparel: CARD_FRONT_ID, thermos: THERMOS_BAND_ID };
 const BLEED_MM: Record<StudioKind, number> = { mug: 1, notebook: 2, pen: 0.3, card: SHOP_BC_BLEED_MM, flyer: PS_BLEED_MM, apparel: 0, thermos: 0.3 };
 const SAFE_MM: Record<StudioKind, number> = { mug: 4, notebook: 5, pen: 1, card: SHOP_BC_BLEED_MM + SHOP_BC_SAFE_MM, flyer: PS_BLEED_MM + PS_SAFE_MM, apparel: 0, thermos: 1.5 };
 
@@ -84,6 +87,32 @@ export interface StudioSurfaceSpec extends Omit<StudioSurface, "layers"> {
    * and template sample texts are never printed.
    */
   trimmed?: boolean;
+  /** Thermos, upright design: the print file is this surface turned 90° counter-clockwise (its top at the file's left). */
+  turned?: boolean;
+}
+
+/** The thermos print area as an upright design stands on it: the band on its end. */
+function tallSpec(band: StudioSurfaceSpec): StudioSurfaceSpec {
+  return { ...band, id: THERMOS_TALL_ID, widthMm: band.heightMm, heightMm: band.widthMm, pxW: band.pxH, pxH: band.pxW, turned: true };
+}
+
+/** The other way round, from either. */
+function bandSpec(spec: StudioSurfaceSpec): StudioSurfaceSpec {
+  if (!spec.turned) return spec;
+  const { turned: _turned, ...s } = spec;
+  void _turned;
+  return { ...s, id: THERMOS_BAND_ID, widthMm: spec.heightMm, heightMm: spec.widthMm, pxW: spec.pxH, pxH: spec.pxW };
+}
+
+/** The thermos surfaces for a design that lies along it or stands across; other products unchanged. */
+export function thermosSpecs(specs: readonly StudioSurfaceSpec[], layout: "along" | "across"): StudioSurfaceSpec[] {
+  return specs.map((s) => (s.id !== THERMOS_BAND_ID && s.id !== THERMOS_TALL_ID ? s : layout === "along" ? bandSpec(s) : s.turned ? s : tallSpec(s)));
+}
+
+/** The surfaces this document is drawn on: the thermos area the way the design uses it; other products unchanged. */
+export function specsForDoc(specs: readonly StudioSurfaceSpec[], doc: Pick<StudioDoc, "kind" | "surfaces">): StudioSurfaceSpec[] {
+  if (doc.kind !== "thermos") return [...specs];
+  return thermosSpecs(specs, doc.surfaces[0]?.id === THERMOS_TALL_ID ? "across" : "along");
 }
 
 /** The surfaces of a product with this print area. */
@@ -162,5 +191,6 @@ export function initialSurfaceBases(specs: readonly StudioSurfaceSpec[]): Omit<S
  * every required one, and an optional one only when the document has it.
  */
 export function docSurfaceBases(doc: Pick<StudioDoc, "surfaces">, specs: readonly StudioSurfaceSpec[]): Omit<StudioSurface, "layers">[] {
-  return specs.filter((s, i) => i === 0 || !s.optional || doc.surfaces.some((d) => d.id === s.id)).map(surfaceBase);
+  const own: readonly StudioSurfaceSpec[] = thermosSpecs(specs, doc.surfaces[0]?.id === THERMOS_TALL_ID ? "across" : "along");
+  return own.filter((s, i) => i === 0 || !s.optional || doc.surfaces.some((d) => d.id === s.id)).map(surfaceBase);
 }

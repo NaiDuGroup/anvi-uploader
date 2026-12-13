@@ -166,7 +166,7 @@ function PreviewModal({ api, mode, setMode, onClose }: { api: StudioEditorApi; m
             pageScrolls={false}
             viewRequest={views.viewRequest}
             magic={views.magic}
-            closeUp={views.closeUp}
+            thermosView={views.thermosView}
             className="h-full w-full"
             style={{ position: "absolute", inset: 0 }}
           />

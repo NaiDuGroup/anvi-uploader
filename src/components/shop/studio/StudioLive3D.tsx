@@ -26,7 +26,8 @@ import { MAGIC_COLD_HEX, mugOpeningU, mugThetaOfU } from "@/lib/studio/mugViews"
 import { browserPreviewMaxSide } from "@/lib/studio/previewSize";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
-import { thermosBandOffset, thermosFrameHalfExtents, thermosLabelPlacement, thermosStage } from "@/lib/thermos/thermosGeometry";
+import { thermosFrameHalfExtents, thermosRangeOffset, thermosStage, type ThermosRange, type ThermosView } from "@/lib/thermos/thermosGeometry";
+import { thermosContentRange, thermosLayoutOf } from "@/lib/thermos/thermosPrint";
 import { THERMOS_RADIUS_CM, thermosLook } from "@/lib/thermos/thermosShape";
 import type { StudioCatalogItem } from "./StudioApp";
 import { ThermosModel } from "./ThermosModel";
@@ -63,8 +64,8 @@ export interface StudioLive3DProps {
    * nothing scrolls (the full-screen preview): there a vertical swipe tilts it.
    */
   pageScrolls?: boolean;
-  /** Thermos: the camera close to the printed band instead of the whole thermos. */
-  closeUp?: boolean;
+  /** Thermos: standing (default), close to an upright design, or lying lid to the left. */
+  thermosView?: ThermosView;
 }
 
 /** Texture canvas size for the print area at this long side. */
@@ -246,11 +247,11 @@ function MugScene({
 /** From above enough to read the lid display; a longer lens than the mugs', or the tall body would look tapered. */
 const THERMOS_CAMERA_ELEVATION_DEG = 21;
 const THERMOS_CAMERA_FOV = 16;
-const THERMOS_CAMERA_DIRECTION: [number, number, number] = [
-  0,
-  Math.sin(THREE.MathUtils.degToRad(THERMOS_CAMERA_ELEVATION_DEG)),
-  Math.cos(THREE.MathUtils.degToRad(THERMOS_CAMERA_ELEVATION_DEG)),
-];
+const thermosCameraDirection = (elevationDeg: number): [number, number, number] => [0, Math.sin(THREE.MathUtils.degToRad(elevationDeg)), Math.cos(THREE.MathUtils.degToRad(elevationDeg))];
+const THERMOS_CAMERA_DIRECTION = thermosCameraDirection(THERMOS_CAMERA_ELEVATION_DEG);
+/** Close to the design almost straight on: from above, the near wall would look like a cone. */
+const THERMOS_CLOSE_ELEVATION_DEG = 6;
+const THERMOS_CLOSE_DIRECTION = thermosCameraDirection(THERMOS_CLOSE_ELEVATION_DEG);
 
 /**
  * A light that stays with the viewer, a little up and to the left: the side one
@@ -272,35 +273,45 @@ function ThermosScene({
   texture,
   focusTheta,
   view,
-  opening,
-  closeUp,
+  thermosView,
+  range,
 }: {
   item: StudioCatalogItem | null;
   spec: StudioSurfaceSpec;
   texture: THREE.CanvasTexture;
   focusTheta: number | null;
   view: { theta: number; n: number } | null;
-  opening: number | null;
-  closeUp: boolean;
+  thermosView: ThermosView;
+  range: ThermosRange | null;
 }) {
   const look = thermosLook(item);
-  const print = { widthCm: spec.widthMm / 10, heightCm: spec.heightMm / 10 };
-  const frame = thermosFrameHalfExtents(closeUp, print);
-  const stage = thermosStage();
-  // Close up: the front of the band, not the middle of the thermos, sits in the middle of the view (seen from above).
-  const lift: number = closeUp ? thermosBandOffset(print) + THERMOS_RADIUS_CM * MUG_UNIT_PER_CM * Math.tan(THREE.MathUtils.degToRad(THERMOS_CAMERA_ELEVATION_DEG)) : 0;
+  const layout = thermosLayoutOf(spec);
+  const lying: boolean = thermosView === "lying";
+  // The area as it stands on the thermos: narrow and tall whichever way the design runs.
+  const print = { widthCm: Math.min(spec.widthMm, spec.heightMm) / 10, heightCm: Math.max(spec.widthMm, spec.heightMm) / 10 };
+  const frame = thermosFrameHalfExtents(thermosView, range);
+  const stage = thermosStage(lying);
+  // Close up: the design on the front wall, not the middle of the thermos, sits in the middle of the view (seen from above).
+  const lift: number = thermosView === "close" ? thermosRangeOffset(print, range) + THERMOS_RADIUS_CM * MUG_UNIT_PER_CM * Math.tan(THREE.MathUtils.degToRad(THERMOS_CLOSE_ELEVATION_DEG)) : 0;
   return (
     <>
       {/* The studio has little light from the front: a straight wall this tall would stay dull, gold brown. */}
       <CameraLight intensity={look.metallic ? 1.9 : 1.15} />
       <ambientLight intensity={0.22} />
       <ProductStudio floorY={stage.floorY + lift} shadowScale={stage.shadowScale} shadowFar={stage.shadowFar} />
-      <MugCameraFit direction={THERMOS_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={THERMOS_CAMERA_FOV} />
-      <FocusSpin target={focusTheta} view={view} opening={opening}>
-        <group position={[0, lift, 0]}>
-          <ThermosModel texture={texture} bodyHex={look.bodyHex} metallic={look.metallic} print={print} />
+      <MugCameraFit direction={thermosView === "close" ? THERMOS_CLOSE_DIRECTION : THERMOS_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={THERMOS_CAMERA_FOV} />
+      {lying ? (
+        // On its side, lid to the left, the print rolled up to the camera: what runs along it reads as a line.
+        <group rotation={[-THREE.MathUtils.degToRad(THERMOS_CAMERA_ELEVATION_DEG), 0, Math.PI / 2]}>
+          <ThermosModel texture={texture} bodyHex={look.bodyHex} metallic={look.metallic} print={print} layout={layout} />
         </group>
-      </FocusSpin>
+      ) : (
+        <FocusSpin target={focusTheta} view={view} opening={0}>
+          <group position={[0, lift, 0]}>
+            <ThermosModel texture={texture} bodyHex={look.bodyHex} metallic={look.metallic} print={print} layout={layout} />
+          </group>
+        </FocusSpin>
+      )}
     </>
   );
 }
@@ -405,7 +416,7 @@ export function StudioLive3D({
   onReady,
   viewRequest = null,
   magic = null,
-  closeUp = false,
+  thermosView = "front",
   pageScrolls = true,
 }: StudioLive3DProps) {
   const thermos: boolean = kind === "thermos";
@@ -453,36 +464,42 @@ export function StudioLive3D({
 
   // Print placement on the 3D mug (θ of the wrap's left edge and its arc).
   const placement = useMemo(() => {
-    if (kind === "thermos") {
-      // No handle to bring into view: the views face the print straight on.
-      return { ...thermosLabelPlacement({ widthCm: spec.widthMm / 10, heightCm: spec.heightMm / 10 }), handlePeek: 0 };
-    }
     if (kind !== "mug") return null;
     const c = colorsFromProduct((item ?? undefined) as MugProductOption | undefined);
     const shape = parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(c.shape ?? {}) });
     const radiusCm: number = Math.max(shape.topDiameterCm, shape.bottomDiameterCm) / 2;
     // The «Față» view and the opening turn just enough for the handle to show beside the body.
     return { ...mugLabelPlacement(shape, c.print), handlePeek: mugHandlePeekAngle(radiusCm, handleReachCm(shape)) };
-  }, [kind, item, spec.widthMm, spec.heightMm]);
+  }, [kind, item]);
 
   // Where the mug should turn: the focused layer's centre on the wrap.
   const focusTheta: number | null = useMemo(() => {
-    if (!placement) return null;
     const layer = findLayer(doc, focusLayerId);
     if (!layer) return null;
+    // The thermos is printed on its front only.
+    if (kind === "thermos") return 0;
+    if (!placement) return null;
     const surface = doc.surfaces.find((s) => s.layers.some((l) => l.id === layer.id)) ?? doc.surfaces[0]!;
     return mugLayerTheta(layer, surface, placement.thetaStart, placement.thetaLength);
-  }, [placement, doc, focusLayerId]);
+  }, [kind, placement, doc, focusLayerId]);
   // Where it opens: the main photo (largest one), else the front.
   const [openingU] = useState<number>(() => mugOpeningU(doc, spec));
   const opening: number | null = placement ? mugThetaWithHandle(mugThetaOfU(openingU, placement.thetaStart, placement.thetaLength), placement.handlePeek) : null;
   const view = useMemo(
     () =>
-      placement && viewRequest
+      kind === "thermos" && viewRequest
+        ? { theta: 0, n: viewRequest.n }
+        : placement && viewRequest
         ? { theta: mugThetaWithHandle(mugThetaOfU(viewRequest.u, placement.thetaStart, placement.thetaLength), placement.handlePeek), n: viewRequest.n }
         : null,
-    [placement, viewRequest],
+    [kind, placement, viewRequest],
   );
+
+  // Close-up of the thermos: where its design is (in steps of 1 cm: typing does not shake the camera).
+  const rangeMm = thermos ? thermosContentRange(doc.surfaces[0]!) : null;
+  const rangeFrom: number | null = rangeMm ? Math.floor(rangeMm.from / 10) : null;
+  const rangeTo: number | null = rangeMm ? Math.ceil(rangeMm.to / 10) : null;
+  const thermosRange: ThermosRange | null = rangeFrom != null && rangeTo != null ? { fromCm: rangeFrom, toCm: rangeTo } : null;
 
   const productColor: string =
     (magic ? (magic === "cold" ? MAGIC_COLD_HEX : "#ffffff") : null) ??
@@ -527,13 +544,16 @@ export function StudioLive3D({
       >
         <TextureSync canvas={canvas} texture={texture} doc={doc} spec={spec} renderAssets={renderAssets} version={version} maxSide={maxSide} onReady={onReady} cold={magic === "cold"} />
         {thermos ? (
-          <ThermosScene item={item} spec={spec} texture={texture} focusTheta={focusTheta} view={view} opening={opening} closeUp={closeUp} />
+          <ThermosScene item={item} spec={spec} texture={texture} focusTheta={focusTheta} view={view} thermosView={thermosView} range={thermosRange} />
         ) : kind === "mug" ? (
           <MugScene item={item} texture={texture} focusTheta={focusTheta} view={view} opening={opening} magic={magic} />
         ) : (
           <NotebookScene item={item} texture={texture} />
         )}
         <OrbitControls
+          // A lying thermos is only looked at a little from the left or right, never end on.
+          key={thermosView === "lying" ? "lying" : "standing"}
+          {...(thermosView === "lying" ? { minAzimuthAngle: -0.6, maxAzimuthAngle: 0.6 } : {})}
           makeDefault
           enabled={interactive}
           enableZoom={false}

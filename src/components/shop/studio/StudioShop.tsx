@@ -10,7 +10,10 @@ import { useLiveQuote } from "@/lib/storefront/quoteClient";
 import type { ShopProduct, ShopVariant } from "@/lib/storefront/types";
 import { inkForProduct } from "@/lib/studio/productInk";
 import { adaptStudioDoc } from "@/lib/studio/adapt";
-import { emptyStudioDoc, studioId, type StudioDoc, type StudioKind } from "@/lib/studio/document";
+import { emptyStudioDoc, studioId, type StudioDoc, type StudioKind, type StudioTextLayer } from "@/lib/studio/document";
+import { measureText } from "@/lib/studio/fonts";
+import { INITIAL_MARK, LETTERS_MARK, fitThermosText } from "@/lib/studio/thermosText";
+import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { loadStudioFields } from "@/lib/studio/fieldsStore";
 import { studioPenT } from "@/lib/studio/i18n.pen";
 import { studioShopT } from "@/lib/studio/i18n.shop";
@@ -402,6 +405,17 @@ function StudioShopBody({
       mydata: (api) => <StudioMyDataPanel api={api} fields={fields} onFields={setFields} />,
     },
     extraColors: () => STUDIO_COLOR_FIELD_KEYS.map((k) => fields[k]).filter((c): c is string => !!c),
+    // Upright on a thermos: what is typed in the editor shrinks to the 2 cm it has (lines as the customer breaks them).
+    ...(kind === "thermos"
+      ? {
+          fitText: (l: StudioTextLayer, api: StudioEditorApi) => {
+            if (docThermosLayout(api.doc) !== "across") return l;
+            const typed: StudioTextLayer = l.name === INITIAL_MARK ? { ...l, name: undefined } : l;
+            const f = fitThermosText(l.name === LETTERS_MARK ? typed : { ...typed, bind: undefined }, measureText, api.doc.surfaces[0]!, null);
+            return { ...f, ...(l.bind ? { bind: l.bind } : {}) };
+          },
+        }
+      : {}),
     myFields: (api) => {
       const out: StudioFields = { ...fieldsFromDoc(api.doc) };
       for (const [k, v] of Object.entries(fields)) if (typeof v === "string" && v.trim()) (out as Record<string, string>)[k] = v;

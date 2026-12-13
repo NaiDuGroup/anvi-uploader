@@ -88,7 +88,7 @@ export function FileLightbox({ fileId, fileName, onClose }: FileLightboxProps) {
         <div className="flex items-center justify-between bg-gray-900 text-white px-4 py-2 rounded-t-lg">
           <div className="mr-4 min-w-0">
             <span className="block truncate text-sm font-medium">{fileName}</span>
-            <FileMetaLine fileId={fileId} tone="dark" className="block truncate text-[11px]" />
+            <FileMetaLine fileId={fileId} fileName={fileName} tone="dark" className="block truncate text-[11px]" />
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
             {isPrintable(fileName) && (

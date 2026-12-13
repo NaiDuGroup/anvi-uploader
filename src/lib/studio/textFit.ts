@@ -1,5 +1,6 @@
 import { layerBounds, ptToMm, type Rect, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
 import { MUG_HANDLE_ZONE_MM } from "./surfaces";
+import { INITIAL_MARK, fitThermosText, followName } from "./thermosText";
 
 /**
  * Text boxes after a re-measure (fonts loaded, «Datele mele» filled, template
@@ -96,7 +97,7 @@ export function textBandWidth(l: StudioTextLayer, surface: Pick<StudioSurface, "
 const BESIDE_GAP_MM = 1.5;
 
 /**
- * Thermos band: message, figures and logo share one 25 mm line, so a longer
+ * Thermos, along: message, figures and logo share one 25 mm line, so a longer
  * name must stop before the hearts or the logo beside it, not run over them.
  * Room around the text's anchor (mm of width), or null when nothing is beside it.
  */
@@ -123,10 +124,29 @@ function bandFor(l: StudioTextLayer, mode: TextBandMode, surface: StudioSurface,
   return Math.min(band, roomBeside(l, surface) ?? band);
 }
 
+/** Thermos texts in their room, at the largest size that fits (`thermosText.ts`). */
+function fitThermosSurface(s0: StudioSurface, measure: MeasureText, mode: TextBandMode): StudioSurface {
+  const s: StudioSurface = followName(s0);
+  let changed: boolean = s !== s0;
+  const layers = s.layers.map((l) => {
+    if (l.kind !== "text") return l;
+    const free: boolean = mode === "none" || (mode === "bound" && l.bind == null && l.placeholder !== true && l.name !== INITIAL_MARK);
+    const f = free ? fitTextLayer(l, measure, null) : fitThermosText(l, measure, s, bandFor(l, mode, s, "thermos"));
+    if (f !== l) changed = true;
+    return f;
+  });
+  return changed ? { ...s, layers } : s0;
+}
+
 /** Every text box of the document re-measured; same object when nothing changed. */
 export function fitDocTexts(doc: StudioDoc, measure: MeasureText, mode: TextBandMode = "none"): StudioDoc {
   let changed = false;
   const surfaces = doc.surfaces.map((s) => {
+    if (doc.kind === "thermos") {
+      const f = fitThermosSurface(s, measure, mode);
+      if (f !== s) changed = true;
+      return f;
+    }
     let sChanged = false;
     const layers = s.layers.map((l) => {
       if (l.kind !== "text") return l;

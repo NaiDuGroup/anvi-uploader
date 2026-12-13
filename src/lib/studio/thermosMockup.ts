@@ -10,65 +10,92 @@ import {
   thermosDisplay,
   type ThermosLook,
 } from "@/lib/thermos/thermosShape";
+import type { ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { wrapUAt } from "./productMockup";
 
 /**
  * The drawn thermos (template thumbnails, «Personalizează», the cart image,
- * the approval preview): canvas 2D, no WebGL. The band is only 2.5 cm of 22.5,
- * so one whole thermos would show letters a few pixels high: the picture is
- * the whole thermos on the left, a close-up of the band on the right and the
- * full band laid flat under it (what is round the back shows there).
+ * the approval preview): canvas 2D, no WebGL. On the left the whole thermos
+ * standing, the print in its true place and size; on the right a close-up to
+ * read it from: lying lid to the left for a design along it, standing for an
+ * upright one.
  */
 
 /** Ellipse height / width: seen a little from above, like the 3D view. */
-const TILT = 0.17;
+const STANDING_TILT = 0.17;
+/** The lying one is seen almost from the side: its text stays a straight line. */
+const LYING_TILT = 0.05;
 /** Width / height of the picture. */
 export const THERMOS_PICTURE_ASPECT = 1.25;
+/** The print area as it stands on the thermos (mm). */
+const AREA = { widthMm: 25, heightMm: 170 };
+/** Height above the table of the lid end of the print (cm). */
+const PRINT_TOP_CM: number = THERMOS_PRINT_CENTER_CM + AREA.heightMm / 20;
 
 type Box = { x: number; y: number; w: number; h: number };
 
 export interface ThermosPictureLayout {
   /** The whole thermos: pixels per cm, its axis and the table line. */
   whole: { k: number; cx: number; y0: number };
-  /** Close-up panel and its scale; `bandY` = the middle of the band in it. */
-  close: Box & { k: number; cx: number; bandY: number };
-  /** The band laid flat. */
-  flat: Box;
+  /** Close-up panel, its scale and the stretch of the thermos in it (cm above the table). */
+  close: Box & { k: number; fromCm: number; toCm: number };
 }
 
-/** Where things go in a `w × h` picture (pure). */
-export function thermosPictureLayout(print: { widthMm: number; heightMm: number }, w: number, h: number): ThermosPictureLayout {
+/** Where things go in a `w × h` picture; `range`: the stretch the content takes, from the lid end of the print (mm). Pure. */
+export function thermosPictureLayout(layout: ThermosLayout, range: { from: number; to: number } | null, w: number, h: number): ThermosPictureLayout {
   const padY: number = h * 0.05;
   // Height on screen: the cylinder plus the front of the foot and the back of the lid.
-  const tallCm: number = THERMOS.heightCm + THERMOS_RADIUS_CM * TILT * 2;
+  const tallCm: number = THERMOS.heightCm + THERMOS_RADIUS_CM * STANDING_TILT * 2;
   const k: number = Math.min((h - padY * 2) / tallCm, (w * 0.28) / THERMOS.diameterCm);
   const wholeH: number = tallCm * k;
-  const y0: number = (h + wholeH) / 2 - THERMOS_RADIUS_CM * TILT * k;
-  const x: number = w * 0.36;
-  const pw: number = w * 0.6;
-  const flatH: number = (pw * print.heightMm) / print.widthMm;
-  const gap: number = h * 0.05;
-  const ph: number = Math.min(h * 0.62, h - padY * 2 - flatH - gap);
-  const top: number = (h - ph - gap - flatH) / 2;
-  const ck: number = (pw * 0.9) / THERMOS.diameterCm;
-  return {
-    whole: { k, cx: w * 0.18, y0 },
-    close: { x, y: top, w: pw, h: ph, k: ck, cx: x + pw / 2, bandY: top + ph / 2 - (THERMOS_RADIUS_CM * TILT * ck) / 2 },
-    flat: { x, y: top + ph + gap, w: pw, h: flatH },
-  };
+  const whole = { k, cx: w * 0.16, y0: (h + wholeH) / 2 - THERMOS_RADIUS_CM * STANDING_TILT * k };
+  const x: number = w * 0.32;
+  const pw: number = w * 0.65;
+  const r = range ?? { from: 0, to: AREA.heightMm };
+  const midCm: number = PRINT_TOP_CM - (r.from + r.to) / 20;
+  const contentCm: number = (r.to - r.from) / 10;
+  if (layout === "along") {
+    const shownCm: number = Math.min(19, Math.max(11, contentCm + 2.4));
+    const ck: number = pw / shownCm;
+    const ph: number = Math.min(h - padY * 2, THERMOS.diameterCm * ck + h * 0.16);
+    // Not past the lid or the foot.
+    const mid: number = Math.min(THERMOS.heightCm - shownCm / 2, Math.max(shownCm / 2, midCm));
+    return { whole, close: { x, y: (h - ph) / 2, w: pw, h: ph, k: ck, fromCm: mid - shownCm / 2, toCm: mid + shownCm / 2 } };
+  }
+  const ph: number = h - padY * 2;
+  const ck: number = Math.min((pw * 1.12) / THERMOS.diameterCm, ph / (contentCm + 1.6));
+  const shownCm: number = ph / ck;
+  return { whole, close: { x, y: padY, w: pw, h: ph, k: ck, fromCm: midCm - shownCm / 2, toCm: midCm + shownCm / 2 } };
 }
 
 type Design = CanvasImageSource & { width: number; height: number };
+
+/** The design as it stands on the thermos (25 × 170): an upright one as it is, the strip along it turned 90° clockwise. */
+function standing(design: Design, layout: ThermosLayout): Design {
+  if (layout === "across" || design.width <= 0 || design.height <= 0) return design;
+  const c = document.createElement("canvas");
+  c.width = design.height;
+  c.height = design.width;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.translate(c.width, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(design, 0, 0);
+  }
+  return c;
+}
 
 /** The thermos at a scale: axis x `cx`, table at `y0`. Drawn whole; the caller clips a close-up. */
 function drawBody(
   ctx: CanvasRenderingContext2D,
   at: { k: number; cx: number; y0: number },
+  /** The design as it stands on it (`standing`). */
   design: Design,
-  print: { widthMm: number; heightMm: number },
   look: ThermosLook,
-  centerMm: number,
+  /** Lying: hardly tilted, lit from what is up then. */
+  lying = false,
 ): void {
+  const TILT: number = lying ? LYING_TILT : STANDING_TILT;
   const { k, cx, y0 } = at;
   const r: number = THERMOS_RADIUS_CM * k;
   const ry: number = r * TILT;
@@ -93,14 +120,14 @@ function drawBody(
   ctx.fillStyle = look.bodyHex;
   ctx.fill();
 
-  // The print, bent round the body: one column of the design per pixel.
-  const bandTop: number = Y(THERMOS_PRINT_CENTER_CM + print.heightMm / 20);
-  const bandH: number = (print.heightMm / 10) * k;
-  const pxPerMm: number = design.width / print.widthMm;
+  // The print on the front, bent with the wall: one column of the design per pixel.
+  const bandTop: number = Y(PRINT_TOP_CM);
+  const bandH: number = (AREA.heightMm / 10) * k;
+  const pxPerMm: number = design.width / AREA.widthMm;
   if (design.width > 0 && design.height > 0) {
     for (let x = Math.floor(cx - r); x < Math.ceil(cx + r); x++) {
-      const u0: number | null = wrapUAt((x - cx) / r, print.widthMm, THERMOS_RADIUS_CM * 10, centerMm);
-      const u1: number | null = wrapUAt((x + 1 - cx) / r, print.widthMm, THERMOS_RADIUS_CM * 10, centerMm);
+      const u0: number | null = wrapUAt((x - cx) / r, AREA.widthMm, THERMOS_RADIUS_CM * 10);
+      const u1: number | null = wrapUAt((x + 1 - cx) / r, AREA.widthMm, THERMOS_RADIUS_CM * 10);
       if (u0 == null || u1 == null) continue;
       const s: number = Math.max(-1, Math.min(1, (x + 0.5 - cx) / r));
       const sw: number = Math.max(0.5, (u1 - u0) * pxPerMm);
@@ -119,7 +146,7 @@ function drawBody(
   ctx.save();
   slice(0, THERMOS.heightCm, r);
   ctx.clip();
-  const g = ctx.createLinearGradient(cx - r, 0, cx + r, 0);
+  const g = lying ? ctx.createLinearGradient(cx + r, 0, cx - r, 0) : ctx.createLinearGradient(cx - r, 0, cx + r, 0);
   const hi: number = look.metallic ? 0.34 : 0.22;
   g.addColorStop(0, "rgba(0,0,0,0.34)");
   g.addColorStop(0.12, "rgba(0,0,0,0.12)");
@@ -173,18 +200,19 @@ function roundRect(ctx: CanvasRenderingContext2D, b: Box, r: number): void {
   ctx.roundRect(b.x, b.y, b.w, b.h, r);
 }
 
-/** The picture of a design on a thermos. `centerMm`: the point of the band facing the viewer (default: its middle). */
+/** The picture of a design on a thermos (`design`: the surface as the editor draws it; `range`: where its content is). */
 export function drawThermosMockup(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   design: Design,
-  print: { widthMm: number; heightMm: number },
+  layout: ThermosLayout,
+  range: { from: number; to: number } | null,
   look: ThermosLook,
   background: string | null = "#f3f1ee",
-  centerMm: number = print.widthMm / 2,
 ): void {
-  const l: ThermosPictureLayout = thermosPictureLayout(print, w, h);
+  const l: ThermosPictureLayout = thermosPictureLayout(layout, range, w, h);
+  const print: Design = standing(design, layout);
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, w, h);
@@ -192,42 +220,46 @@ export function drawThermosMockup(
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, w, h);
   }
-  // Floor shadow.
+  /** Soft shadow under it. */
+  const shadow = (cx: number, cy: number, rx: number, ry: number): void => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    sh.addColorStop(0, "rgba(20,20,30,0.34)");
+    sh.addColorStop(1, "rgba(20,20,30,0)");
+    ctx.fillStyle = sh;
+    ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
+    ctx.restore();
+  };
   const r: number = THERMOS_RADIUS_CM * l.whole.k;
-  ctx.save();
-  ctx.translate(l.whole.cx + r * 0.15, l.whole.y0 + r * TILT * 0.5);
-  ctx.scale(1, 0.24);
-  const sh = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 1.5);
-  sh.addColorStop(0, "rgba(20,20,30,0.34)");
-  sh.addColorStop(1, "rgba(20,20,30,0)");
-  ctx.fillStyle = sh;
-  ctx.fillRect(-r * 1.6, -r * 1.6, r * 3.2, r * 3.2);
-  ctx.restore();
-  drawBody(ctx, l.whole, design, print, look, centerMm);
+  shadow(l.whole.cx + r * 0.15, l.whole.y0 + r * STANDING_TILT * 0.5, r * 1.5, r * 0.36);
+  drawBody(ctx, l.whole, print, look);
 
-  // Close-up of the band.
+  const c = l.close;
   const radius: number = w * 0.025;
   ctx.save();
-  roundRect(ctx, l.close, radius);
+  roundRect(ctx, c, radius);
   ctx.fillStyle = "#e6e4df";
   ctx.fill();
   ctx.clip();
-  drawBody(ctx, { k: l.close.k, cx: l.close.cx, y0: l.close.bandY + THERMOS_PRINT_CENTER_CM * l.close.k }, design, print, look, centerMm);
-  ctx.restore();
-
-  // The whole band, flat, on the body colour.
-  ctx.save();
-  roundRect(ctx, l.flat, radius * 0.5);
-  ctx.fillStyle = look.bodyHex;
-  ctx.fill();
-  ctx.clip();
-  ctx.drawImage(design, l.flat.x, l.flat.y, l.flat.w, l.flat.h);
+  if (layout === "along") {
+    const cy: number = c.y + c.h / 2;
+    const rc: number = THERMOS_RADIUS_CM * c.k;
+    shadow(c.x + c.w / 2, cy + rc, c.w * 0.75, Math.max(2, rc * 0.28));
+    // Laid on its side, lid to the left.
+    ctx.translate(c.x + c.toCm * c.k, cy);
+    ctx.rotate(-Math.PI / 2);
+    drawBody(ctx, { k: c.k, cx: 0, y0: 0 }, print, look, true);
+  } else {
+    // The front of the wall is lower than the axis (seen from above).
+    const dip: number = THERMOS_RADIUS_CM * STANDING_TILT * c.k;
+    drawBody(ctx, { k: c.k, cx: c.x + c.w / 2, y0: c.y + c.h + c.fromCm * c.k - dip }, print, look);
+  }
   ctx.restore();
   ctx.lineWidth = Math.max(1, w * 0.002);
   ctx.strokeStyle = "rgba(20,33,61,0.18)";
-  roundRect(ctx, l.flat, radius * 0.5);
-  ctx.stroke();
-  roundRect(ctx, l.close, radius);
+  roundRect(ctx, c, radius);
   ctx.stroke();
   ctx.restore();
 }
