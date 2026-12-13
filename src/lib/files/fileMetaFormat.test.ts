@@ -1,3 +1,5 @@
+import { describe, expect, it } from "vitest";
+import { isThermosLayoutFile } from "./fileMetaFormat";
 
 describe("thermos print of the Studio", () => {
   it("is told by its name: only then the staff line says which end is the lid", () => {
