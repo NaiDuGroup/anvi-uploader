@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ZodError } from "zod";
+import { ZodError, type z } from "zod";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
@@ -78,7 +78,14 @@ import {
   isWalkInThermosBody,
   walkInThermosGuestIssues,
   walkInThermosOrderSchema,
+  type WalkInThermosContact,
 } from "@/lib/orderCreate/walkInThermosOrder";
+import {
+  createWalkInPillowOrder,
+  isWalkInPillowBody,
+  walkInPillowGuestIssues,
+  walkInPillowOrderSchema,
+} from "@/lib/orderCreate/walkInPillowOrder";
 
 export async function GET(request: NextRequest) {
   const handlerStartedAt = Date.now();
@@ -186,25 +193,49 @@ async function resolveOrderContact(
   return { phone: typedPhone, clientId: await findClientIdByOrderPhone(typedPhone), clientName: undefined };
 }
 
-/** `/thermos`: the caller is already rate-limited and checked (see `POST`). Zod errors go to its 400. */
-async function walkInThermosOrder(body: unknown, caller: { customer: OrderCustomer; isStaff: boolean }): Promise<NextResponse> {
-  const validated = walkInThermosOrderSchema.parse(body);
+/** Products of the walk-in Studio pages (`/thermos`, `/pillow`): each checks and creates its own order. */
+interface WalkInProduct<T> {
+  parse: (body: unknown) => T;
+  guestIssues: (body: T) => string[];
+  create: (body: T, contact: WalkInThermosContact) => Promise<{ id: string } | null>;
+  invalid: string;
+}
+const WALK_IN_THERMOS: WalkInProduct<z.infer<typeof walkInThermosOrderSchema>> = {
+  parse: (b) => walkInThermosOrderSchema.parse(b),
+  guestIssues: walkInThermosGuestIssues,
+  create: createWalkInThermosOrder,
+  invalid: "Invalid thermos product",
+};
+const WALK_IN_PILLOW: WalkInProduct<z.infer<typeof walkInPillowOrderSchema>> = {
+  parse: (b) => walkInPillowOrderSchema.parse(b),
+  guestIssues: walkInPillowGuestIssues,
+  create: createWalkInPillowOrder,
+  invalid: "Invalid pillow product",
+};
+
+/** The caller is already rate-limited and checked (see `POST`). Zod errors go to its 400. */
+async function walkInProductOrder<T extends { phone?: string; consent?: { version: string } }>(
+  product: WalkInProduct<T>,
+  body: unknown,
+  caller: { customer: OrderCustomer; isStaff: boolean },
+): Promise<NextResponse> {
+  const validated = product.parse(body);
   const { customer } = caller;
   const isGuest = !caller.isStaff && !customer;
-  const fields = isGuest ? walkInThermosGuestIssues(validated) : [];
+  const fields = isGuest ? product.guestIssues(validated) : [];
   if (fields.length > 0) {
     console.warn("POST /api/orders: guest validation failed:", fields);
     return NextResponse.json({ error: "Validation failed", fields }, { status: 400 });
   }
   const contact = await resolveOrderContact(customer, validated.phone);
   if (contact instanceof NextResponse) return contact;
-  const order = await createWalkInThermosOrder(validated, {
+  const order = await product.create(validated, {
     ...contact,
     customerId: customer?.id ?? null,
     isDealer: customer?.studioCustomer?.isDealer === true,
     consent: isGuest && validated.consent ? { consentAt: new Date(), consentVersion: validated.consent.version } : null,
   });
-  if (!order) return NextResponse.json({ error: "Invalid thermos product" }, { status: 400 });
+  if (!order) return NextResponse.json({ error: product.invalid }, { status: 400 });
   return NextResponse.json(order, { status: 201 });
 }
 
@@ -233,7 +264,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
     const customer = await getMaybeCustomerUser();
-    if (isWalkInThermosBody(body)) return await walkInThermosOrder(body, { customer, isStaff: staffUser !== null });
+    const caller = { customer, isStaff: staffUser !== null };
+    if (isWalkInThermosBody(body)) return await walkInProductOrder(WALK_IN_THERMOS, body, caller);
+    if (isWalkInPillowBody(body)) return await walkInProductOrder(WALK_IN_PILLOW, body, caller);
     const validated = createOrderSchema.parse(body);
 
     // Walk-in guest: no staff and no cabinet session.

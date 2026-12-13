@@ -66,6 +66,7 @@ export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = fals
             options: true,
             sellPrice: true,
             priceTiers: true,
+            secondSidePrice: true,
             sortOrder: true,
             label: true,
             stockQuantity: true,
@@ -101,6 +102,7 @@ export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = fals
       options: v.options,
       sellPrice: num(v.sellPrice),
       priceTiers: v.priceTiers,
+      secondSidePrice: num(v.secondSidePrice),
       sortOrder: v.sortOrder,
       label: v.label,
       // A pillow is in stock only with its insert.

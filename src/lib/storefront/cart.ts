@@ -346,6 +346,7 @@ export function checkoutLine(line: CartLine, text?: Pick<LineText, "title" | "op
             ...((line.quote.kind === "dtf" ||
               line.quote.kind === "businessCard" ||
               line.quote.kind === "sheetShop" ||
+              line.quote.kind === "sublimation" ||
               line.quote.kind === "uv") &&
             f.zone
               ? { zone: f.zone }

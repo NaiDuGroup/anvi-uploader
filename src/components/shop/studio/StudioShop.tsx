@@ -44,6 +44,11 @@ import { STUDIO_TOOLS, StudioApp, type StudioCatalogItem, type StudioEditorApi, 
 import { StudioCrossSell, type StudioCrossSellTarget } from "./StudioCrossSell";
 import { StudioMyDataPanel } from "./StudioMyData";
 import { StudioPenForm } from "./StudioPenForm";
+import { addLayer } from "@/lib/studio/document";
+import { PILLOW_BACK_ID, addPillowBack, pillowHasBack, pillowSides } from "@/lib/studio/pillow";
+import { loadPillowBlank } from "@/lib/studio/pillowMockup";
+import { pillowCanvasBackdrop } from "./pillowBackdrop";
+import { StudioPillowSides } from "./StudioPillowSides";
 import { StudioPersonalise } from "./StudioPersonalise";
 import { StudioPreviewDock } from "./StudioPreviewDock";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
@@ -82,6 +87,8 @@ export function StudioShop(props: {
   fromEdit?: boolean;
   /** A cart line opened to be approved on another colour (product page / cart): straight to «Verifică designul». */
   toVerify?: boolean;
+  /** Pillow: «both sides» was picked on the page before: the design starts with a back. */
+  withBack?: boolean;
   crossSell: StudioCrossSellProduct[];
   /** Business cards / flyers: the other one, offered on the «added» screen. */
   also?: StudioAlsoProduct | null;
@@ -155,6 +162,7 @@ function StudioShopBody({
   forceNew: askedNew,
   fromEdit = false,
   toVerify = false,
+  withBack = false,
   crossSell,
   editLine,
   cartDocIds,
@@ -168,6 +176,7 @@ function StudioShopBody({
   forceNew: boolean;
   fromEdit?: boolean;
   toVerify?: boolean;
+  withBack?: boolean;
   crossSell: StudioCrossSellProduct[];
   editLine: CartLine | null;
   cartDocIds: string[];
@@ -207,6 +216,26 @@ function StudioShopBody({
   // Flyers: the business card's flow (start → gallery → short edit → verify) plus the format.
   const isFlyer: boolean = kind === "flyer";
   const isSheet: boolean = isCard || isFlyer;
+  const isPillow: boolean = kind === "pillow";
+  // «Both sides» picked before the Studio: the first design gets a back (once — it may be taken off).
+  const backAsked = useRef(isPillow && withBack && editLine == null);
+  const withAskedBack = (doc: StudioDoc, api: StudioEditorApi, next: "personalise" | "edit"): StudioDoc => {
+    if (!backAsked.current || pillowHasBack(doc)) return doc;
+    backAsked.current = false;
+    const d: StudioDoc = addPillowBack(doc, api.specs, "blank");
+    if (next === "edit") return d;
+    return addLayer(d, PILLOW_BACK_ID, { id: studioId(), kind: "image", x: 0, y: 0, w: api.spec.widthMm, h: api.spec.heightMm, rotation: 0, src: null, mask: "rect", crop: { zoom: 1, ox: 0, oy: 0 } });
+  };
+  // Cushion: the pictures of the bare covers, drawn round the print on the canvas.
+  const [, setBlanks] = useState(0);
+  useEffect(() => {
+    if (!isPillow) return;
+    let gone = false;
+    for (const f of new Set(product.variants.flatMap((v) => (v.fabric ? [v.fabric] : [])))) void loadPillowBlank(f).then(() => !gone && setBlanks((n) => n + 1));
+    return () => {
+      gone = true;
+    };
+  }, [isPillow, product.variants]);
   // The flyer format: the cart line's being edited, else the draft's that may be resumed (looked up
   // before the editor starts — its first document is fitted to the specs), else A5.
   const [flyerFormat, setFlyerFormat] = useState<FlyerFormatId | null>(() =>
@@ -413,6 +442,13 @@ function StudioShopBody({
   const extensions: StudioExtensions = {
     // Business cards: «Datele mele» first (the details are the card).
     initialTool: isSheet ? "mydata" : "templates",
+    ...(isPillow
+      ? {
+          surfaceBar: (api: StudioEditorApi) => (phase === "edit" ? <StudioPillowSides api={api} /> : null),
+          surfaceBarStart: true,
+          canvasBackdrop: (api: StudioEditorApi) => pillowCanvasBackdrop(api),
+        }
+      : {}),
     ...(isSheet ? { surfaceBar: (api: StudioEditorApi) => (phase === "edit" ? <StudioCardSideBar api={api} fields={fields} /> : null) } : {}),
     initialDoc,
     onDocChange,
@@ -467,7 +503,7 @@ function StudioShopBody({
           ) : null}
           <PrimaryAction
             api={api}
-            hidePrice={(isPen || isSheet || host != null) && api.isPhone}
+            hidePrice={(isPen || isSheet || isPillow || host != null) && api.isPhone}
             onContinue={() => {
               setFromForm(false);
               setVerifyBack("edit");
@@ -562,7 +598,7 @@ function StudioShopBody({
                 starter={starter}
                 onStarter={setStarter}
                 onStart={(doc, next) => {
-                  api.replaceDoc(doc, { resetHistory: true });
+                  api.replaceDoc(withAskedBack(doc, api, next), { resetHistory: true });
                   api.select(null);
                   setNote(null);
                   setPhase(next);
@@ -836,6 +872,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
   const [dialog, setDialog] = useState(false);
   // Business cards / flyers: the default pack with the sides the design has now (flyers: in its format).
   const cardSidesKey: number = isSheetKind(api.kind) ? api.doc.surfaces.length : 0;
+  const sides: 1 | 2 = api.kind === "pillow" ? pillowSides(api.doc) : 1;
   const flyerFmt: FlyerFormatId | null = api.kind === "flyer" ? flyerFormatOfSpecs(api.specs) : null;
   const quoteLine = useMemo(
     () =>
@@ -844,13 +881,13 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
         : flyerFmt
           ? flyerQuoteLine(api.doc, flyerDefaultOptions(flyerFmt))
           : api.variant
-            ? studioQuoteLine(api.kind, api.product, api.variant, 1)
+            ? studioQuoteLine(api.kind, api.product, api.variant, 1, sides)
             : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a card re-quotes only when a side is added / removed
-    [api.kind, api.product, api.variant, cardSidesKey, flyerFmt],
+    [api.kind, api.product, api.variant, cardSidesKey, flyerFmt, sides],
   );
   // Flyers: the list price at once (another format never shows the previous one); the rest: the live quote.
-  const quote = useStudioQuote(flyerFmt ? null : quoteLine, api.lang, api.variant, 1);
+  const quote = useStudioQuote(flyerFmt ? null : quoteLine, api.lang, api.variant, 1, sides);
   const price: number | null = flyerFmt
     ? flyerListTotal(quoteLine)
     : quote.status === "done" && quote.line.ok
@@ -892,6 +929,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
           q={q}
           lang={api.lang}
           onPick={(it) => {
+            if (it.surfaceId && api.kind === "pillow") api.setSurface(it.surfaceId);
             if (it.layerId) api.select(it.layerId);
             setDialog(false);
           }}

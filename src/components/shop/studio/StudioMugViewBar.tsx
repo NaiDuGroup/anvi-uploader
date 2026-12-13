@@ -5,6 +5,8 @@ import { studioViewsT } from "@/lib/studio/i18n.views";
 import { MUG_VIEWS, hasMugViews, isMagicMug, mugOpeningU, mugViewOfU, mugViewU, type MugView } from "@/lib/studio/mugViews";
 import type { ThermosView } from "@/lib/thermos/thermosGeometry";
 import { use3dAvailable } from "@/lib/studio/webgl";
+import { studioPillowT } from "@/lib/studio/i18n.pillow";
+import { PILLOW_BACK_ID } from "@/lib/studio/pillow";
 import { thermosLayoutOf } from "@/lib/thermos/thermosPrint";
 import type { StudioEditorApi } from "./StudioApp";
 
@@ -15,7 +17,7 @@ import type { StudioEditorApi } from "./StudioApp";
  * design along it, close up for an upright one. The hook keeps the state; the
  * 3D preview gets `viewRequest` and `magic`, the bar goes over or under it.
  * Automation: `data-studio-view="left|front|right|lying|close"`,
- * `data-studio-magic="cold|hot"`.
+ * `data-studio-magic="cold|hot"`. The cushion: «Față» / «Spate» (`front|back`).
  */
 
 const VIEW_KEY = {
@@ -88,6 +90,35 @@ export function useMugViewControls(
               className={seg(now === v)}
             >
               {t(v === "front" ? "viewStanding" : v === "lying" ? "viewLying" : "closeUp")}
+            </button>
+          ))}
+        </div>
+      ),
+    };
+  }
+  if (api.kind === "pillow") {
+    // The side being edited until one is asked for; flat pictures have two sides to show as well.
+    const back: boolean = req ? req.view === "right" : api.spec.id === PILLOW_BACK_ID;
+    const tp = studioPillowT(api.lang);
+    return {
+      viewRequest: { u: back ? 1 : 0, n: req?.n ?? 0 },
+      magic: null,
+      thermosView: "front",
+      bar: (
+        <div role="group" aria-label={t("views")} className="flex self-start rounded-[10px] bg-white/95 p-0.5 shadow-[0_2px_8px_rgba(20,33,61,0.12)]">
+          {(["front", "back"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              data-studio-view={v}
+              aria-pressed={back === (v === "back")}
+              onClick={(e) => {
+                e.stopPropagation();
+                setReq((r) => ({ view: v === "back" ? "right" : "left", n: (r?.n ?? 0) + 1 }));
+              }}
+              className={seg(back === (v === "back"))}
+            >
+              {tp(v === "back" ? "viewBack" : "viewFront")}
             </button>
           ))}
         </div>

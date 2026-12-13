@@ -1,5 +1,6 @@
 "use client";
 
+import { photoDpiNorm } from "@/lib/studio/quality";
 import { useEffect, useRef, useState } from "react";
 import { BG_COLOR_OPTIONS, FONT_OPTIONS, TEXT_COLOR_OPTIONS, filterPaletteByBase } from "@/lib/editor/editorPalette";
 import {
@@ -353,7 +354,7 @@ export function dpiLevel(dpi: number, target: number): "good" | "ok" | "low" {
 export function DpiBadge({ ctx, layer }: { ctx: StudioPanelCtx; layer: StudioImageLayer }) {
   const dpi = imageEffectiveDpi(layer);
   if (dpi == null) return null;
-  const lvl = dpiLevel(dpi, ctx.spec.dpi);
+  const lvl = dpiLevel(dpi, photoDpiNorm(ctx.doc.kind, ctx.spec.dpi));
   const n = Math.round(dpi);
   const cls = lvl === "good" ? "bg-(--ok-soft) text-(--ok)" : lvl === "ok" ? "bg-(--warn-soft) text-(--warn)" : "bg-(--err-soft) text-(--err)";
   return (
@@ -553,7 +554,7 @@ function ImageProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioImageLayer }) {
               }}
               lowRes={(() => {
                 const dpi = imageEffectiveDpi(l);
-                return dpi != null && dpiLevel(dpi, ctx.spec.dpi) === "low";
+                return dpi != null && dpiLevel(dpi, photoDpiNorm(ctx.doc.kind, ctx.spec.dpi)) === "low";
               })()}
             />
           </div>

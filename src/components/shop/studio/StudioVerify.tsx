@@ -13,6 +13,10 @@ import { uploadArtwork } from "@/lib/storefront/upload";
 import { updateLayer, type StudioDoc, type StudioImageLayer } from "@/lib/studio/document";
 import { CART_THUMB_PX, CART_THUMB_QUALITIES, exportStudioPng, renderPreviewCanvas, studioThumbnail } from "@/lib/studio/exportClient";
 import { studioPenT } from "@/lib/studio/i18n.pen";
+import { studioPillowT } from "@/lib/studio/i18n.pillow";
+import { PILLOW_BACK_ID, pillowSides } from "@/lib/studio/pillow";
+import { drawPillowMockup, loadPillowBlank } from "@/lib/studio/pillowMockup";
+import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { studioStartT } from "@/lib/studio/i18n.start";
 import { studioShopT } from "@/lib/studio/i18n.shop";
 import { studioCartPercent, studioCartProgressText, type StudioCartProgress } from "@/lib/studio/cartProgress";
@@ -35,7 +39,8 @@ import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
 import { useStudioApproval } from "./useStudioApproval";
 import { useMugViewControls } from "./StudioMugViewBar";
-import { StudioLivePicture, productThumbnail, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
+import { StudioPillowNotes } from "./StudioPillowSides";
+import { StudioLivePicture, PICTURE_BG, productThumbnail, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import type { StudioQualityState } from "./StudioQuality";
 
 /** The read-only checklist of «Verifică designul» (one approval covers it all). */
@@ -75,13 +80,18 @@ export function StudioCartProgressLine({ p, t }: { p: StudioCartProgress; t: Ret
  * preview. Returns the document with the upload keys.
  */
 export async function exportStudioForCart(
-  api: Pick<StudioEditorApi, "doc" | "spec" | "assets" | "kind">,
+  api: Pick<StudioEditorApi, "doc" | "spec" | "assets" | "kind"> & Partial<Pick<StudioEditorApi, "specs">>,
   onProgress: (p: StudioCartProgress) => void,
   /** The product look: the cart thumbnail shows the design on the product. */
   look?: StudioProductLook,
   /** Photo originals are uploaded too, to open the design again; `false`: the print file only. */
   withPhotos = true,
-): Promise<{ doc: StudioDoc; file: { fileKey: string; fileName: string; sizeBytes?: number }; thumb: string | null; preview: string | null }> {
+): Promise<{ doc: StudioDoc; file: { fileKey: string; fileName: string; sizeBytes?: number }; backFile: { fileKey: string; fileName: string; sizeBytes?: number } | null; thumb: string | null; preview: string | null }> {
+  // Cushion: the front is the line's file whichever side is being edited; the back, when there is one, goes beside it.
+  const pillow: boolean = api.kind === "pillow";
+  const mainSpec: StudioSurfaceSpec = pillow ? (api.specs?.[0] ?? api.spec) : api.spec;
+  const backSpec: StudioSurfaceSpec | null = (pillow && api.doc.surfaces.some((s) => s.id === PILLOW_BACK_ID) && api.specs?.find((s) => s.id === PILLOW_BACK_ID)) || null;
+  if (look?.fabric) await Promise.all([loadPillowBlank(look.fabric), loadPillowBlank(look.fabric, "back")]);
   // 1. Photo originals → uploads (once; a reopened design keeps its keys).
   const doc: StudioDoc = withPhotos ? await uploadStudioPhotos(api, onProgress) : api.doc;
   // 2. The print file (fonts awaited inside), from the full-size originals.
@@ -93,25 +103,63 @@ export async function exportStudioForCart(
   }
   let png: Blob;
   let canvas: HTMLCanvasElement;
+  let back: { png: Blob; picture: HTMLCanvasElement | null } | null = null;
   try {
-    ({ blob: png, canvas } = await exportStudioPng(doc, api.spec, ex.assets));
+    ({ blob: png, canvas } = await exportStudioPng(doc, mainSpec, ex.assets));
+    if (backSpec) {
+      const b = await exportStudioPng(doc, backSpec, ex.assets);
+      back = { png: b.blob, picture: look ? pillowPicture(b.canvas, backSpec, look, doc, 300) : null };
+      b.canvas.width = 0;
+      b.canvas.height = 0;
+    }
   } finally {
     ex.release();
   }
   // The approval preview goes to the order as before; the cart image is small (it lives in `localStorage`) and,
   // without a product look (notebooks), is that very preview (stored once, `storedCartLine`).
   // Thermos: white letters of a red or black one would vanish on a plain white thumbnail — the product picture instead.
-  const preview: string | null = (look?.thermos ? productThumbnail(canvas, api.spec, look, doc, 480, [0.8, 0.65, 0.5]) : null) ?? studioThumbnail(canvas, 240);
+  const preview: string | null =
+    (look?.thermos ? productThumbnail(canvas, mainSpec, look, doc, 480, [0.8, 0.65, 0.5]) : look?.fabric ? bothSidesJpeg(pillowPicture(canvas, mainSpec, look, doc, back ? 300 : 420), back?.picture ?? null) : null) ?? studioThumbnail(canvas, 240);
   const thumb: string | null =
-    (look ? productThumbnail(canvas, api.spec, look, doc, CART_THUMB_PX, CART_THUMB_QUALITIES) : null) ??
+    (look ? productThumbnail(canvas, mainSpec, look, doc, CART_THUMB_PX, CART_THUMB_QUALITIES) : null) ??
     (preview && preview.length <= 60_000 ? preview : studioThumbnail(canvas, CART_THUMB_PX, "#ffffff", CART_THUMB_QUALITIES));
   canvas.width = 0;
   canvas.height = 0;
   // No «0 %» while the upload link is fetched: the percentage shows once bytes move.
   onProgress({ stage: "upload", pct: null });
-  const ref = await uploadArtwork(blobToFile(png, `${api.kind}-layout-${Date.now()}.png`), (pct) => onProgress({ stage: "upload", pct }));
+  const half: number = back ? 0.5 : 1;
+  const ref = await uploadArtwork(blobToFile(png, `${api.kind}-${back ? "front" : "layout"}-${Date.now()}.png`), (pct) => onProgress({ stage: "upload", pct: Math.round(pct * half) }));
+  const backFile = back ? await uploadArtwork(blobToFile(back.png, `${api.kind}-back-${Date.now()}.png`), (pct) => onProgress({ stage: "upload", pct: Math.round(50 + pct / 2) })) : null;
   onProgress({ stage: "save", pct: null });
-  return { doc, file: ref, thumb, preview: preview && preview.length <= 60_000 ? preview : null };
+  return { doc, file: ref, backFile, thumb, preview: preview && preview.length <= 60_000 ? preview : null };
+}
+
+function pillowPicture(design: HTMLCanvasElement, spec: StudioSurfaceSpec, look: StudioProductLook, doc: StudioDoc, side: number): HTMLCanvasElement | null {
+  if (!look.fabric) return null;
+  const c = document.createElement("canvas");
+  c.width = side;
+  c.height = side;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  drawPillowMockup(ctx, side, side, design, look.fabric, spec.id === PILLOW_BACK_ID ? "back" : "front", PICTURE_BG);
+  return c;
+}
+
+/** Approval picture of a cushion: the front, or front and back side by side. */
+function bothSidesJpeg(front: HTMLCanvasElement | null, back: HTMLCanvasElement | null): string | null {
+  if (!front) return null;
+  const c = document.createElement("canvas");
+  c.width = front.width + (back?.width ?? 0);
+  c.height = front.height;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(front, 0, 0);
+  if (back) ctx.drawImage(back, front.width, 0);
+  for (const q of [0.8, 0.65, 0.5]) {
+    const url: string = c.toDataURL("image/jpeg", q);
+    if (url.length <= 60_000) return url;
+  }
+  return null;
 }
 
 /**
@@ -201,11 +249,12 @@ function DrawnMugView({ api, magic, bar }: { api: StudioEditorApi; magic: "cold"
 }
 
 /** Flat print layout of the design over the product colour (mug: the strips beside the handle marked). */
-function FlatPreview({ api, magic }: { api: StudioEditorApi; magic: "cold" | "hot" | null }) {
+function FlatPreview({ api, magic, side }: { api: StudioEditorApi; magic: "cold" | "hot" | null; side?: StudioSurfaceSpec }) {
   const t = studioShopT(api.lang);
   const vt = studioViewsT(api.lang);
   const [url, setUrl] = useState<string | null>(null);
-  const { doc, spec, renderAssets, version } = api;
+  const { doc, renderAssets, version } = api;
+  const spec: StudioSurfaceSpec = side ?? api.spec;
   useEffect(() => {
     const c = renderPreviewCanvas(doc, spec, renderAssets, 1400);
     setUrl(c.toDataURL("image/png"));
@@ -217,11 +266,11 @@ function FlatPreview({ api, magic }: { api: StudioEditorApi; magic: "cold" | "ho
           spec.turned
             ? // An upright thermos design: a tall strip in the middle.
               { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", height: "60vh", width: "auto", alignSelf: "center" }
-            : { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh" }
+            : { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh", ...(api.kind === "pillow" ? { width: "min(100%, 60vh)", alignSelf: "center" as const } : {}) }
         }>
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element -- generated data URL
-          <img src={url} alt="" className="h-full w-full object-contain" />
+          <img src={url} alt="" className={`h-full w-full object-contain ${api.kind === "pillow" ? "mix-blend-multiply" : ""}`} />
         ) : null}
         {magic === "cold" ? (
           <span className="absolute inset-0 flex items-end justify-center p-3 text-center text-xs font-semibold text-white/75" style={{ background: MAGIC_COLD_HEX }}>
@@ -307,13 +356,18 @@ export function StudioVerifyScreen({
   useEffect(() => {
     root.current?.scrollIntoView({ block: "start" });
   }, []);
+  const pillow: boolean = kind === "pillow";
+  const tPillow = studioPillowT(lang);
+  const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
+  /** The side on screen of a cushion (flat view, pictures in place of the 3D). */
+  const sideSpec: StudioSurfaceSpec = pillow ? (api.specs.find((s) => s.id === (views.viewRequest && views.viewRequest.u >= 0.5 ? PILLOW_BACK_ID : api.specs[0]!.id)) ?? api.spec) : api.spec;
   const maxQty: number = maxOrderQty(variant?.stock, host?.maxQuantity ?? CART_MAX_QTY);
   const [ownQty, setOwnQty] = useState<number>(Math.max(1, Math.min(initialQty, Math.max(1, maxQty))));
   // The host's later steps change the quantity too: one number for both.
   const qty: number = host?.quantity ?? ownQty;
   const setQty = host?.onQuantity ?? setOwnQty;
-  const quoteLine: ShopQuoteLine | null = useMemo(() => (variant ? studioQuoteLine(kind, product, variant, qty) : null), [kind, product, variant, qty]);
-  const quote = useStudioQuote(quoteLine, lang, variant, qty);
+  const quoteLine: ShopQuoteLine | null = useMemo(() => (variant ? studioQuoteLine(kind, product, variant, qty, sides) : null), [kind, product, variant, qty, sides]);
+  const quote = useStudioQuote(quoteLine, lang, variant, qty, sides);
   const total: number | null =
     quote.status === "done" && quote.line.ok ? quote.line.total : quote.status === "loading" && quote.previous?.ok ? quote.previous.total : null;
   const soldOut = maxQty === 0;
@@ -337,7 +391,7 @@ export function StudioVerifyScreen({
         await host.beforeUpload();
         const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, false);
         setSaving(null);
-        host.onDone({ variantId: variant.id, file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, preview: made.preview ?? made.thumb });
+        host.onDone({ variantId: variant.id, file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, backFile: made.backFile ? { fileKey: made.backFile.fileKey, fileName: made.backFile.fileName } : null, preview: made.preview ?? made.thumb });
         return;
       }
       const out = await exportStudioForCart(api, setSaving, productLook);
@@ -360,6 +414,7 @@ export function StudioVerifyScreen({
         variantId: variant.id,
         quantity: qty,
         file: out.file,
+        backFile: out.backFile,
         layout: toLegacyLayout(out.doc),
         preview: out.thumb,
         title: lineText?.title ?? product.name,
@@ -418,7 +473,7 @@ export function StudioVerifyScreen({
           {/* A tall thermos fills the frame: its buttons go above it, not over the lid. */}
           {kind === "thermos" ? views.bar : null}
           <div
-            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${kind === "thermos" ? "h-[440px] md:h-[540px]" : "h-[340px] md:h-[460px]"}`}
+            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${pillow ? "h-[360px] md:h-[520px]" : kind === "thermos" ? "h-[440px] md:h-[540px]" : "h-[340px] md:h-[460px]"}`}
             data-studio-verify-3d
           >
             <StudioLive3DLazy
@@ -439,6 +494,7 @@ export function StudioVerifyScreen({
               <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt("viewsHint")}</span>
             ) : null}
           </div>
+          {pillow ? <StudioPillowNotes api={api} approx /> : null}
           {can3d && kind === "thermos" ? <span className="text-right text-[11px] font-semibold text-(--muted2)">{vt("viewsHintThermos")}</span> : null}
           </>
         ) : kind === "pen" ? (
@@ -458,8 +514,8 @@ export function StudioVerifyScreen({
           </div>
         ) : (
           <>
-            {views.magic ? <div>{views.bar}</div> : null}
-            <FlatPreview api={api} magic={views.magic} />
+            {views.magic || (pillow && sides === 2) ? <div>{views.bar}</div> : null}
+            <FlatPreview api={api} magic={views.magic} side={sideSpec} />
           </>
         )}
       </div>
@@ -468,10 +524,16 @@ export function StudioVerifyScreen({
         <div className="flex flex-col gap-0.5">
           <b className="text-lg">{product.name}</b>
           {variant ? <span className="text-sm text-(--muted)">{variant.label}</span> : null}
+          {pillow ? (
+            <span className="text-sm text-(--muted)" data-studio-verify-sides={sides}>
+              {tPillow(sides === 2 ? "twoSides" : "oneSide")}
+            </span>
+          ) : null}
         </div>
         {hasColorChoice(colorChoices) ? (
           <OptionPicker
-            title={choiceKind === "volume" ? vt("volume") : choiceKind === "variant" ? vt("variant") : t("color")}
+            chips={pillow}
+            title={pillow ? tPillow("fabric") : choiceKind === "volume" ? vt("volume") : choiceKind === "variant" ? vt("variant") : t("color")}
             options={colorChoices.map((c) => ({ ...c, disabledLabel: shopT("optionOutOfStock", { name: c.label }) }))}
             value={variant?.id ?? ""}
             onChange={(k) => {

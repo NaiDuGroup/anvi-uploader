@@ -70,6 +70,8 @@ export interface StudioQualityItem {
   code: StudioQualityCode;
   layerId?: string;
   surfaceId?: string;
+  /** On the back of a cushion: the message says so. */
+  back?: true;
   vars?: Record<string, string | number>;
 }
 
@@ -107,6 +109,18 @@ export const THERMOS_UPRIGHT_SMALL_PT = 11;
 
 /** Share of the product's dpi below which a photo is red / yellow. */
 export const DPI_RED_SHARE = 0.5;
+
+/**
+ * Resolution a photo is judged against. A cushion is looked at from across the
+ * room and the cloth softens the picture: 150 dpi is sharp there (the same limit
+ * as the print sheets and the own-file check), 27 cm of 300 would turn down
+ * most photos sent by messenger.
+ */
+export const PILLOW_PHOTO_DPI = 150;
+export function photoDpiNorm(kind: StudioDoc["kind"], printDpi: number): number {
+  return kind === "pillow" ? Math.min(printDpi, PILLOW_PHOTO_DPI) : printDpi;
+}
+
 export const DPI_YELLOW_SHARE = 0.8;
 export const TEXT_RED_PT = 5;
 export const TEXT_YELLOW_PT = 7;
@@ -306,7 +320,7 @@ export function evaluateStudioQuality(
         if (!l.src) add(emptyLevel, "photoEmpty", l);
         else {
           const dpi: number | null = imageEffectiveDpi(l);
-          const norm: number = spec?.dpi ?? 300;
+          const norm: number = photoDpiNorm(doc.kind, spec?.dpi ?? 300);
           if (dpi != null && dpi < norm * DPI_YELLOW_SHARE) {
             add(dpi < norm * DPI_RED_SHARE ? "red" : "yellow", "photoDpi", l, { dpi: Math.round(dpi), norm });
           }
@@ -414,6 +428,7 @@ export function evaluateStudioQuality(
       );
     if (!printable) out.push({ id: `designEmpty:${surface.id}`, level: "red", code: "designEmpty", surfaceId: surface.id });
   }
+  if (doc.kind === "pillow") return out.map((i) => (i.surfaceId === "back" ? { ...i, id: `back:${i.id}`, back: true as const } : i));
   return out;
 }
 
@@ -640,8 +655,11 @@ export function studioQualityT(lang: ShopLang) {
   return qualityStrings(lang);
 }
 
+const BACK_PREFIX: Readonly<Record<ShopLang, string>> = { ro: "Spate", ru: "Оборот", en: "Back" };
+
 /** Plain-language title and fix hint of an item. */
-export function studioQualityMessage(item: Pick<StudioQualityItem, "code" | "vars">, lang: ShopLang): { title: string; fix: string } {
+export function studioQualityMessage(item: Pick<StudioQualityItem, "code" | "vars" | "back">, lang: ShopLang): { title: string; fix: string } {
   const t = qualityStrings(lang);
-  return { title: t(`${item.code}_title`, item.vars), fix: t(`${item.code}_fix`, item.vars) };
+  const title: string = t(`${item.code}_title`, item.vars);
+  return { title: item.back ? `${BACK_PREFIX[lang]}: ${title}` : title, fix: t(`${item.code}_fix`, item.vars) };
 }

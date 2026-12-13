@@ -32,7 +32,9 @@ export type StudioVariantChoiceKind = "color" | "volume" | "variant";
 
 const VOLUME_RE = /\d\s*(?:ml|мл|l|л|oz)(?!\p{L})/iu;
 
-export function studioVariantChoiceKind(variants: readonly Pick<ShopVariant, "label" | "hex">[]): StudioVariantChoiceKind {
+export function studioVariantChoiceKind(variants: readonly (Pick<ShopVariant, "label" | "hex"> & { fabric?: unknown })[]): StudioVariantChoiceKind {
+  // Cushions: covers of different cloth, not colours.
+  if (variants.some((v) => v.fabric)) return "variant";
   if (variants.length > 1 && variants.every((v) => VOLUME_RE.test(v.label))) return "volume";
   // One colour for every variant: the choice is not a colour (same rule as the product page).
   if (new Set(variants.map((v) => v.hex.toLowerCase())).size <= 1) return "variant";

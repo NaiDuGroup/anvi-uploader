@@ -15,8 +15,10 @@ export function simpleQuoteLine(
   kind: ShopSimpleKind,
   variant: Pick<ShopVariant, "id" | "uvNorms" | "uvZone">,
   quantity: number,
+  /** Printed sides (pillows): 2 adds the back. */
+  sides: 1 | 2 = 1,
 ): ShopQuoteLine {
-  if (kind === "sublItem") return { kind: "sublimation", variantId: variant.id, quantity };
+  if (kind === "sublItem") return { kind: "sublimation", variantId: variant.id, quantity, ...(sides === 2 ? { sides } : {}) };
   if (kind !== "uvItem") return { kind, productId: variant.id, quantity };
   const n: ShopUvNorms = variant.uvNorms ?? DEFAULT_UV_NORMS;
   // Sent when the engine does not take the size from the item card (no size there, or the order may change it).

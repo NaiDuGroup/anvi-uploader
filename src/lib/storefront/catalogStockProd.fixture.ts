@@ -11,7 +11,8 @@
  * The two thermos items at the end are the production state of 2026-12-12
  * (`scripts/post-valridi-thermos.ts`, `scripts/lunprim-thermos-colours.ts`):
  * SKUs, colours, prices, balances and card attributes as posted, ids made up;
- * no live quotes (the shop did not sell them yet).
+ * no live quotes (the shop did not sell them yet). The three pillows after them
+ * are the cards of `scripts/seed-pillows.ts` (2026-12-13), ids made up too.
  */
 
 export interface ProdStockItem {
@@ -30,6 +31,8 @@ export interface ProdStockItem {
     /** The variant's own photo. */
     image?: string;
     sellPrice: number;
+    /** Surcharge for the second printed side (pillows). */
+    secondSidePrice?: number;
     stock: number;
     options: Record<string, string>;
     label: string | null;
@@ -2105,6 +2108,39 @@ export const PROD_STOCK_ITEMS: ProdStockItem[] = [
       { id: "7e000000-0000-4000-8000-000000000022", sku: "LP-TERMOS-500-GOLD", sellPrice: 220, stock: 10, options: { color: "золотой", colorHex: "#b8985a" }, label: null, sortOrder: 1, image: "catalog/stock/smart-gold.webp" },
       { id: "7e000000-0000-4000-8000-000000000023", sku: "LP-TERMOS-500-BLACK", sellPrice: 220, stock: 10, options: { color: "чёрный", colorHex: "#1b1b1f" }, label: null, sortOrder: 2, image: "catalog/stock/smart-black.webp" },
       { id: "7e000000-0000-4000-8000-000000000029", sku: "LP-TERMOS-500", sellPrice: 220, stock: 0, options: {}, label: null, sortOrder: 99, isActive: false },
+    ],
+  },
+  {
+    sku: "PILLOW-SATIN-40",
+    itemId: "c0000000-0000-4000-8000-000000000100",
+    category: "pillows",
+    printMethods: ["sublimation"],
+    image: null,
+    attributes: { printWidthCm: 27, printHeightCm: 27 },
+    variants: [
+      { id: "c0000000-0000-4000-8000-000000000200", sku: "PILLOW-SATIN-40", sellPrice: 280, secondSidePrice: 50, stock: 10, options: {}, label: null, sortOrder: 0 },
+    ],
+  },
+  {
+    sku: "PILLOW-LINEN-43",
+    itemId: "c0000000-0000-4000-8000-000000000101",
+    category: "pillows",
+    printMethods: ["sublimation"],
+    image: null,
+    attributes: { printWidthCm: 29, printHeightCm: 29 },
+    variants: [
+      { id: "c0000000-0000-4000-8000-000000000201", sku: "PILLOW-LINEN-43", sellPrice: 320, secondSidePrice: 50, stock: 10, options: {}, label: null, sortOrder: 0 },
+    ],
+  },
+  {
+    sku: "PILLOW-SEQUIN-40",
+    itemId: "c0000000-0000-4000-8000-000000000102",
+    category: "pillows",
+    printMethods: ["sublimation"],
+    image: null,
+    attributes: { printWidthCm: 27, printHeightCm: 27 },
+    variants: [
+      { id: "c0000000-0000-4000-8000-000000000202", sku: "PILLOW-SEQUIN-40", sellPrice: 380, secondSidePrice: 50, stock: 10, options: {}, label: null, sortOrder: 0 },
     ],
   },
 ];

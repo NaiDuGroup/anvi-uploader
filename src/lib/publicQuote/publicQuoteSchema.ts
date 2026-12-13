@@ -132,6 +132,8 @@ const sublimationLine = z
     kind: z.literal("sublimation"),
     variantId: z.string().uuid(),
     quantity: z.number().int().min(1).max(SUBLIMATION_MAX_PIECES),
+    /** Printed on the back too; only items with a second-side price on their stock card (pillows). */
+    sides: z.literal(2).optional(),
   })
   .strict();
 

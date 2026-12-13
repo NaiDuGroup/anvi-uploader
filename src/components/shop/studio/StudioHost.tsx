@@ -26,7 +26,10 @@ export interface StudioHostApi {
   /** The retail price is not this visitor's (a dealer): shown nowhere. */
   hidePrice: boolean;
   /** Price of a run: the page has its own (the shop's quote refuses items hidden from anvi.md). */
-  priceOf: (variant: ShopVariant, quantity: number) => { unitPrice: number; total: number } | null;
+  priceOf: (variant: ShopVariant, quantity: number, sides: 1 | 2) => { unitPrice: number; total: number } | null;
+  /** The variant, shared with the page when it has its own picker (pillow covers). */
+  variantId?: string;
+  onVariant?: (variantId: string) => void;
   /** Pieces, shared with the page's later steps, and the most this visitor may order. */
   quantity: number;
   onQuantity: (n: number) => void;
@@ -48,6 +51,8 @@ export type StudioHostPhase = (typeof STUDIO_HOST_PHASES)[number];
 export interface StudioHostDesign {
   variantId: string;
   file: { fileKey: string; fileName: string };
+  /** Pillow printed on both sides: the print file of the back. */
+  backFile?: { fileKey: string; fileName: string } | null;
   /** The design on the product, small JPEG data URL. */
   preview: string | null;
 }
@@ -59,10 +64,10 @@ export function useStudioHost(): StudioHostApi | null {
 }
 
 /** The live price of the Studio's product: the shop's quote, or the host page's own price. */
-export function useStudioQuote(line: ShopQuoteLine | null, lang: ShopLang, variant: ShopVariant | undefined, quantity: number): LiveQuoteState {
+export function useStudioQuote(line: ShopQuoteLine | null, lang: ShopLang, variant: ShopVariant | undefined, quantity: number, sides: 1 | 2 = 1): LiveQuoteState {
   const host = useStudioHost();
   const live = useLiveQuote(host ? null : line, lang);
   if (!host || !line || !variant) return live;
-  const price = host.priceOf(variant, quantity);
+  const price = host.priceOf(variant, quantity, sides);
   return { status: "done", line: price ? { ok: true, quantity, ...price } : { ok: false, reason: "price_unavailable", code: "price_unavailable" } };
 }

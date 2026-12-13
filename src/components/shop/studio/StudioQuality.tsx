@@ -34,7 +34,9 @@ export function useStudioQuality(api: Pick<StudioEditorApi, "doc" | "specs" | "p
   return useMemo(() => {
     const photoColorAt = renderAssets ? studioPhotoSampler(doc, specs, renderAssets) : null;
     const imageLostShare = renderAssets ? studioLogoSampler(renderAssets) : null;
-    const items = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
+    const found = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
+    // Cushion: an empty place for a photo says enough, the side is not «empty» on top of it.
+    const items = doc.kind === "pillow" ? found.filter((i) => i.code !== "designEmpty" || !found.some((o) => o.code === "photoEmpty" && o.surfaceId === i.surfaceId)) : found;
     const c = studioQualityCounts(items);
     // Reds first, then yellows, each in layer order.
     items.sort((a, b) => (a.level === b.level ? 0 : a.level === "red" ? -1 : 1));

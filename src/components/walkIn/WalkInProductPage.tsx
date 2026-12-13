@@ -26,8 +26,11 @@ import { orderConsentPayload } from "@/lib/orderConsent";
 import type { OrderContactInfo } from "@/lib/studioInfo/orderContact";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
 import type { ShopLang } from "@/lib/storefront/i18n";
-import type { ShopProduct } from "@/lib/storefront/types";
+import type { ShopProduct, ShopVariant } from "@/lib/storefront/types";
+import { formatPrice } from "@/lib/storefront/format";
+import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { studioColorChoices } from "@/lib/studio/variantColors";
+import { walkInPillowPrice } from "@/lib/pillow/walkInPrice";
 import { walkInThermosPrice } from "@/lib/thermos/walkInPrice";
 import { ensureTurnstilePass } from "@/lib/turnstile/client";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -48,6 +51,9 @@ type Screen = Step | StudioHostPhase | "done";
 const SCREEN_RANK: Record<Screen, number> = { done: 0, choose: 0, start: 1, file: 1, personalise: 2, edit: 3, verify: 4, details: 5, confirm: 6 };
 const isStudioScreen = (s: Screen): s is StudioHostPhase => (STUDIO_HOST_PHASES as readonly string[]).includes(s);
 
+/** The products of the walk-in page that are designed in the shop's Studio. */
+export type WalkInProductKind = "thermos" | "pillow";
+
 interface OrderResult {
   id: string;
   orderNumber: number;
@@ -59,27 +65,34 @@ interface Artwork {
   source: "studio" | "file";
   variantId: string;
   file: { fileKey: string; fileName: string };
+  /** Pillow printed on both sides. */
+  backFile: { fileKey: string; fileName: string } | null;
   preview: string | null;
 }
 
 /**
- * Walk-in order of a printed thermos: the design comes from the same Studio
+ * Walk-in order of a printed thermos (`/thermos`) or pillow (`/pillow`): the design comes from the same Studio
  * as on anvi.md (`StudioHostContext`: its last step hands the design over
  * instead of filling a cart) or is the visitor's own file; then the phone,
- * the consent and the order, as on `/pen`.
+ * the consent and the order, as on `/pen`. The pillow adds its cover (satin,
+ * linen, sequins) and the second side: a file per side.
  */
-export default function ThermosPageClient({
+export function WalkInProductPage({
+  kind,
   products,
   showPublicCabinetLoginCta,
   contactInfo,
 }: {
+  kind: WalkInProductKind;
   /** The product in the three languages; null when it cannot be ordered now. */
   products: Record<ShopLang, ShopProduct> | null;
   showPublicCabinetLoginCta: boolean;
   contactInfo?: OrderContactInfo;
 }) {
   const { t, locale } = useLanguageStore();
-  const tt = t.thermos;
+  const tt = t[kind];
+  const pillow: boolean = kind === "pillow";
+  const tPillow = studioPillowT(locale);
   const router = useRouter();
   const product: ShopProduct | null = products?.[locale] ?? null;
   const [step, setStep] = useState<Step>("choose");
@@ -92,7 +105,10 @@ export default function ThermosPageClient({
   const [visit, setVisit] = useState(0);
   const [artwork, setArtwork] = useState<Artwork | null>(null);
   const [ownFile, setOwnFile] = useState<ArtworkState | null>(null);
+  const [ownBack, setOwnBack] = useState<ArtworkState | null>(null);
+  /** Pillow: one choice for this page and the Studio. */
   const [ownVariantId, setOwnVariantId] = useState<string>(product?.variants[0]?.id ?? "");
+  const [sidesPicked, setSides] = useState<1 | 2>(1);
 
   const [phone, setPhone] = useState("");
   const [phoneError, setPhoneError] = useState(false);
@@ -130,7 +146,8 @@ export default function ThermosPageClient({
       submitLabel: tt.useDesign,
       verifyLead: tt.verifyLead,
       hidePrice: signedIn,
-      priceOf: walkInThermosPrice,
+      priceOf: pillow ? walkInPillowPrice : walkInThermosPrice,
+      ...(pillow ? { variantId: ownVariantId, onVariant: setOwnVariantId } : {}),
       quantity,
       onQuantity: (n) => setCopiesStr(String(n)),
       maxQuantity: maxCopies,
@@ -141,18 +158,21 @@ export default function ThermosPageClient({
       onBusy: setStudioBusy,
       beforeUpload: ensureTurnstilePass,
       onDone: (d: StudioHostDesign) => {
-        setArtwork({ source: "studio", variantId: d.variantId, file: d.file, preview: d.preview });
+        setArtwork({ source: "studio", variantId: d.variantId, file: d.file, backFile: d.backFile ?? null, preview: d.preview });
         setStudio("behind");
         setStep("details");
       },
     }),
-    [tt, signedIn, quantity, maxCopies],
+    [tt, signedIn, quantity, maxCopies, pillow, ownVariantId],
   );
 
   const ownColors = useMemo(() => studioColorChoices(product?.variants ?? []), [product]);
   const ownVariant = product?.variants.find((v) => v.id === ownVariantId) ?? product?.variants[0];
   const chosen = product?.variants.find((v) => v.id === artwork?.variantId);
-  const total: number | null = !signedIn && chosen ? (walkInThermosPrice(chosen, quantity)?.total ?? null) : null;
+  /** The back can be printed where its price is on the stock card. */
+  const sides: 1 | 2 = pillow && ownVariant?.secondSidePrice != null ? sidesPicked : 1;
+  const ownReady: boolean = ownFile?.status === "done" && (sides === 1 || ownBack?.status === "done");
+  const total: number | null = !signedIn && chosen ? ((pillow ? walkInPillowPrice(chosen, quantity, artwork?.backFile ? 2 : 1) : walkInThermosPrice(chosen, quantity))?.total ?? null) : null;
 
   const phoneValid: boolean = signedIn ? phone.length >= 8 : isValidOrderPhone(phone);
   const screen: Screen = orderResult ? "done" : studio === "open" ? phase : step;
@@ -198,6 +218,8 @@ export default function ThermosPageClient({
     setStep("choose");
     setArtwork(null);
     setOwnFile(null);
+    setOwnBack(null);
+    setSides(1);
     setOwnVariantId(product?.variants[0]?.id ?? "");
     setPhone(signedIn ? (cabinetPhone ?? "") : "");
     setPhoneError(false);
@@ -218,14 +240,20 @@ export default function ThermosPageClient({
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
   const idle = useIdleReset({
-    active: !orderResult && (studio !== "off" || step !== "choose" || ownFile != null || notes !== "" || (!signedIn && phone !== "")),
-    busy: submitting || studioBusy || ownFile?.status === "uploading",
+    active: !orderResult && (studio !== "off" || step !== "choose" || ownFile != null || ownBack != null || notes !== "" || (!signedIn && phone !== "")),
+    busy: submitting || studioBusy || ownFile?.status === "uploading" || ownBack?.status === "uploading",
     onReset: reset,
   });
 
   const toDetails = () => {
-    if (ownFile?.status !== "done" || !ownVariant) return;
-    setArtwork({ source: "file", variantId: ownVariant.id, file: { fileKey: ownFile.ref.fileKey, fileName: ownFile.ref.fileName }, preview: null });
+    if (ownFile?.status !== "done" || !ownVariant || !ownReady) return;
+    setArtwork({
+      source: "file",
+      variantId: ownVariant.id,
+      file: { fileKey: ownFile.ref.fileKey, fileName: ownFile.ref.fileName },
+      backFile: sides === 2 && ownBack?.status === "done" ? { fileKey: ownBack.ref.fileKey, fileName: ownBack.ref.fileName } : null,
+      preview: null,
+    });
     setStep("details");
   };
 
@@ -250,12 +278,16 @@ export default function ThermosPageClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          productType: "thermos",
+          productType: kind,
           phone,
           notes: notes.trim() || undefined,
-          thermosVariantId: artwork.variantId,
           quantity: copies,
-          file: { fileName: artwork.file.fileName, fileUrl: artwork.file.fileKey },
+          ...(pillow
+            ? {
+                pillowVariantId: artwork.variantId,
+                files: [artwork.file, ...(artwork.backFile ? [artwork.backFile] : [])].map((f, i) => ({ side: i === 0 ? "front" : "back", fileName: f.fileName, fileUrl: f.fileKey })),
+              }
+            : { thermosVariantId: artwork.variantId, file: { fileName: artwork.file.fileName, fileUrl: artwork.file.fileKey } }),
           consent: orderConsentPayload(),
         }),
       });
@@ -266,8 +298,9 @@ export default function ThermosPageClient({
       setStudio("off");
       setArtwork(null);
       setOwnFile(null);
+      setOwnBack(null);
     } catch (err) {
-      console.error("Thermos submission error:", err);
+      console.error(`Walk-in ${kind} submission error:`, err);
       setSubmitFailed(true);
     } finally {
       setSubmitting(false);
@@ -325,7 +358,8 @@ export default function ThermosPageClient({
   const stepNames = [tt.stepDesign, tt.stepDetails, t.upload.stepConfirm];
   const progress: string = tt.stepProgressLine(stepNo, stepNames.length, stepNames[stepNo - 1]!);
   const choice = "flex w-full items-center gap-4 rounded-xl border-2 border-gray-200 p-4 text-left transition-colors hover:border-gold hover:bg-gold-light/30";
-  const size = product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
+  const size = ownVariant?.printCm ?? product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
+  const picture: string | null = (pillow ? ownVariant?.images[0] : null) ?? product?.image ?? null;
 
   return (
     <ShopLangProvider lang={locale}>
@@ -333,8 +367,8 @@ export default function ThermosPageClient({
       {studio !== "off" && product ? (
         <StudioHostContext.Provider value={host}>
           {/* `display: none` keeps the design, the photos and the chosen colour for «Назад». */}
-          <div key={visit} className="shop-root" hidden={studio !== "open"} data-testid="thermos-studio">
-            <StudioShop kind="thermos" product={product} variantId={null} editId={null} fromId={null} forceNew crossSell={[]} />
+          <div key={visit} className="shop-root" hidden={studio !== "open"} data-testid={`${kind}-studio`}>
+            <StudioShop kind={kind} product={product} variantId={pillow ? ownVariantId : null} withBack={sides === 2} editId={null} fromId={null} forceNew crossSell={[]} />
           </div>
         </StudioHostContext.Provider>
       ) : null}
@@ -346,7 +380,7 @@ export default function ThermosPageClient({
               <button type="button" onClick={back} aria-label={t.upload.back} className="p-1 rounded-lg hover:bg-gray-100 transition-colors shrink-0">
                 <ArrowLeft className="w-5 h-5 text-gray-500" />
               </button>
-              <h1 className="text-2xl font-bold text-gray-900 truncate">{tt.productThermos}</h1>
+              <h1 className="text-2xl font-bold text-gray-900 truncate">{pillow ? t.pillow.productPillow : t.thermos.productThermos}</h1>
             </div>
             <div className="flex min-w-0 items-center gap-2">
               <CabinetHeaderBadge />
@@ -377,16 +411,23 @@ export default function ThermosPageClient({
           ) : step === "choose" ? (
             <div className="space-y-4">
               <div className="flex items-center gap-4">
-                {product.image ? (
+                {picture ? (
                   // eslint-disable-next-line @next/next/no-img-element -- catalog photo, already small
-                  <img src={product.image} alt="" className="h-28 w-28 shrink-0 object-contain" />
+                  <img src={picture} alt="" className={`h-28 w-28 shrink-0 ${pillow ? "rounded-xl object-cover sm:h-32 sm:w-32" : "object-contain"}`} />
                 ) : null}
                 <div className="min-w-0 space-y-1 text-sm text-gray-600">
                   <p>{tt.lead}</p>
-                  {!signedIn && product.fromPrice != null ? <p className="text-lg font-bold text-gray-900">{tt.price(product.fromPrice)}</p> : null}
+                  {!signedIn && pillow && ownVariant ? (
+                    <p className="text-lg font-bold text-gray-900" data-testid="pillow-price">
+                      {tt.price(walkInPillowPrice(ownVariant, 1, sides)?.total ?? 0)}
+                    </p>
+                  ) : !signedIn && product.fromPrice != null ? (
+                    <p className="text-lg font-bold text-gray-900">{tt.price(product.fromPrice)}</p>
+                  ) : null}
                 </div>
               </div>
-              <button type="button" className={choice} data-testid="thermos-design" onClick={() => show(phase)}>
+              {pillow ? <PillowChoice variants={product.variants} value={ownVariantId} onVariant={setOwnVariantId} sides={studio === "off" ? sides : null} onSides={setSides} hidePrice={signedIn} lang={locale} /> : null}
+              <button type="button" className={choice} data-testid={`${kind}-design`} onClick={() => show(phase)}>
                 <Palette className="h-7 w-7 shrink-0 text-gold" aria-hidden />
                 <span className="min-w-0">
                   <b className="block text-base">{studio === "off" ? tt.design : tt.designContinue}</b>
@@ -394,7 +435,7 @@ export default function ThermosPageClient({
                 </span>
                 <ChevronRight className="ml-auto h-5 w-5 shrink-0 text-gray-400" aria-hidden />
               </button>
-              <button type="button" className={choice} data-testid="thermos-own-file" onClick={() => show("file")}>
+              <button type="button" className={choice} data-testid={`${kind}-own-file`} onClick={() => show("file")}>
                 <Upload className="h-7 w-7 shrink-0 text-gold" aria-hidden />
                 <span className="min-w-0">
                   <b className="block text-base">{tt.ownFile}</b>
@@ -406,23 +447,39 @@ export default function ThermosPageClient({
           ) : step === "file" ? (
             <div className="space-y-4">
               <div className="shop-root flex flex-col gap-4" style={{ fontFamily: "inherit" }}>
-                <OptionPicker title={`${tt.color}: ${ownVariant?.label ?? ""}`} options={ownColors} value={ownVariant?.id ?? ""} onChange={setOwnVariantId} />
+                {pillow ? (
+                  <PillowChoice variants={product.variants} value={ownVariantId} onVariant={setOwnVariantId} sides={sides} onSides={setSides} hidePrice={signedIn} lang={locale} />
+                ) : (
+                  <OptionPicker title={`${tt.color}: ${ownVariant?.label ?? ""}`} options={ownColors} value={ownVariant?.id ?? ""} onChange={setOwnVariantId} />
+                )}
                 <ArtworkUpload
-                  label={tt.ownFile}
+                  label={sides === 2 ? t.pillow.fileFront : tt.ownFile}
                   value={ownFile}
                   onChange={setOwnFile}
                   printCm={size}
                   printLabel={shopCmSizeText(size.widthCm, size.heightCm, locale)}
-                  bodyHex={ownVariant?.hex ?? null}
-                  lidEnd
+                  bodyHex={pillow ? null : (ownVariant?.hex ?? null)}
+                  lidEnd={!pillow}
+                  square={pillow}
                   beforeUpload={ensureTurnstilePass}
                 />
+                {sides === 2 ? (
+                  <ArtworkUpload
+                    label={t.pillow.fileBack}
+                    value={ownBack}
+                    onChange={setOwnBack}
+                    printCm={size}
+                    printLabel={shopCmSizeText(size.widthCm, size.heightCm, locale)}
+                    square
+                    beforeUpload={ensureTurnstilePass}
+                  />
+                ) : null}
               </div>
               <div className="flex gap-3">
                 <Button variant="outline" onClick={back} className={WIZARD_NAV_BUTTON_CLASS} size="lg">
                   <ChevronLeft className="w-4 h-4" /> {t.upload.back}
                 </Button>
-                <Button onClick={toDetails} className={WIZARD_NAV_BUTTON_CLASS} size="lg" disabled={ownFile?.status !== "done"}>
+                <Button onClick={toDetails} className={WIZARD_NAV_BUTTON_CLASS} size="lg" disabled={!ownReady}>
                   {t.upload.next} <ChevronRight className="w-4 h-4" />
                 </Button>
               </div>
@@ -430,11 +487,11 @@ export default function ThermosPageClient({
           ) : step === "details" ? (
             <div className="space-y-4">
               <div>
-                <label htmlFor="thermos-phone" className="block text-sm font-medium mb-1.5">
+                <label htmlFor={`${kind}-phone`} className="block text-sm font-medium mb-1.5">
                   {t.upload.phoneLabel}
                 </label>
                 <Input
-                  id="thermos-phone"
+                  id={`${kind}-phone`}
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value);
@@ -454,12 +511,12 @@ export default function ThermosPageClient({
                 )}
               </div>
               <div>
-                <label htmlFor="thermos-notes" className="block text-sm font-medium mb-1.5">
+                <label htmlFor={`${kind}-notes`} className="block text-sm font-medium mb-1.5">
                   <FileText className="w-4 h-4 inline-block mr-1 -mt-0.5" />
                   {t.upload.notesLabel}
                 </label>
                 <textarea
-                  id="thermos-notes"
+                  id={`${kind}-notes`}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder={tt.notesPlaceholder}
@@ -470,11 +527,11 @@ export default function ThermosPageClient({
                 <p className="text-xs text-gray-400 mt-1 text-right">{notes.length}/500</p>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <label htmlFor="thermos-copies" className="text-sm text-gray-700 shrink-0">
+                <label htmlFor={`${kind}-copies`} className="text-sm text-gray-700 shrink-0">
                   {t.upload.copiesLabel}
                 </label>
                 <Input
-                  id="thermos-copies"
+                  id={`${kind}-copies`}
                   type="text"
                   inputMode="numeric"
                   autoComplete="off"
@@ -498,13 +555,15 @@ export default function ThermosPageClient({
             <div className="space-y-4">
               {artwork?.preview ? (
                 // eslint-disable-next-line @next/next/no-img-element -- data URL of the approved design
-                <img src={artwork.preview} alt={tt.previewAlt} className="mx-auto w-full max-w-sm rounded-lg" data-testid="thermos-preview" />
+                <img src={artwork.preview} alt={tt.previewAlt} className="mx-auto w-full max-w-sm rounded-lg" data-testid={`${kind}-preview`} />
               ) : null}
               <dl className="divide-y divide-gray-100 rounded-lg border border-gray-200 px-3 text-sm">
                 {(
                   [
                     [tt.color, chosen?.label ?? "—"],
-                    ...(artwork?.source === "file" ? [[tt.file, artwork.file.fileName]] : []),
+                    ...(pillow ? [[tPillow("sides"), tPillow(artwork?.backFile ? "twoSides" : "oneSide")]] : []),
+                    ...(artwork?.source === "file" ? [[artwork.backFile ? t.pillow.fileFront : tt.file, artwork.file.fileName]] : []),
+                    ...(artwork?.source === "file" && artwork.backFile ? [[t.pillow.fileBack, artwork.backFile.fileName]] : []),
                     [t.upload.copiesLabel, copiesStr],
                     ...(total != null ? [[tt.total, tt.price(total)]] : []),
                   ] as [string, string][]
@@ -543,5 +602,67 @@ export default function ThermosPageClient({
         <CabinetLoginCta enabled={showPublicCabinetLoginCta} />
       </div>
     </ShopLangProvider>
+  );
+}
+
+/** Pillow: the cover and the printed sides (`sides: null` = the design already has them). */
+function PillowChoice({
+  variants,
+  value,
+  onVariant,
+  sides,
+  onSides,
+  hidePrice,
+  lang,
+}: {
+  variants: ShopVariant[];
+  value: string;
+  onVariant: (id: string) => void;
+  sides: 1 | 2 | null;
+  onSides: (s: 1 | 2) => void;
+  hidePrice: boolean;
+  lang: ShopLang;
+}) {
+  const t = studioPillowT(lang);
+  const picked: ShopVariant | undefined = variants.find((v) => v.id === value) ?? variants[0];
+  const extra: number | null = picked?.secondSidePrice ?? null;
+  const note: string | null = picked?.fabric === "linen" ? t("linenWhite") : picked?.fabric === "sequin" ? t("sequinNote") : null;
+  const chip = (on: boolean) => `min-h-11 flex-1 rounded-xl border-2 px-3 py-2 text-sm font-semibold transition-colors ${on ? "border-gold bg-gold-light/40 text-gray-900" : "border-gray-200 text-gray-700 hover:border-gold"}`;
+  return (
+    <div className="space-y-3" data-testid="pillow-choice">
+      <div role="group" aria-label={t("fabric")} className="grid grid-cols-3 gap-2">
+        {variants.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            aria-pressed={v.id === picked?.id}
+            data-pillow-fabric={v.fabric}
+            onClick={() => onVariant(v.id)}
+            className={`flex flex-col overflow-hidden rounded-xl border-2 text-center transition-colors ${v.id === picked?.id ? "border-gold" : "border-gray-200 hover:border-gold"}`}
+          >
+            {v.images[0] ? (
+              // eslint-disable-next-line @next/next/no-img-element -- own picture, already small
+              <img src={v.images[0]} alt="" className="aspect-square w-full object-cover" />
+            ) : null}
+            <span className={`flex flex-1 flex-col justify-center px-1 py-1.5 text-xs leading-tight font-semibold sm:text-sm ${v.id === picked?.id ? "bg-gold-light/40" : ""}`}>
+              {v.label}
+              {!hidePrice && v.price != null ? <span className="font-normal text-gray-600">{formatPrice(v.price, lang)}</span> : null}
+            </span>
+          </button>
+        ))}
+      </div>
+      {note ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">{note}</p> : null}
+      {sides != null && extra != null ? (
+        <div role="group" aria-label={t("sides")} className="flex gap-2">
+          <button type="button" aria-pressed={sides === 1} data-pillow-sides="1" className={chip(sides === 1)} onClick={() => onSides(1)}>
+            {t("oneSide")}
+          </button>
+          <button type="button" aria-pressed={sides === 2} data-pillow-sides="2" className={chip(sides === 2)} onClick={() => onSides(2)}>
+            {t("twoSides")}
+            {hidePrice ? null : <span className="block text-xs font-normal text-gray-600">{t("addBackPrice", { price: formatPrice(extra, lang) })}</span>}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }

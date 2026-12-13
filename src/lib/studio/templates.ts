@@ -23,6 +23,7 @@ import { CARD_TEMPLATES } from "./cardTemplates";
 import { CARD_SAMPLES as FLOW_SAMPLES, cardHasData, expandStack, logoOrFallback, type TplStack } from "./cardTemplates/stack";
 import { FLYER_TEMPLATES } from "./flyerTemplates";
 import { BAND_TEMPLATES } from "./bandTemplates";
+import { SQUARE_TEMPLATES } from "./squareTemplates";
 import { TALL_TEMPLATES } from "./tallTemplates";
 import { startSizes } from "./thermosText";
 import { startInkSurface } from "./productInk";
@@ -53,9 +54,10 @@ import { isTallFlyer } from "./flyer";
 /**
  * - `band` — along the thermos (170 × 25 mm, `bandTemplates.ts`): shares of the area, sizes of its height;
  *   `tall` — upright on it (25 × 170 mm, `tallTemplates.ts`), sizes of its width.
+ * - `square` — the cushion (270 or 290 mm a side, `squareTemplates.ts`).
  */
-export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl" | "band" | "tall";
-export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait", thermos: "band" };
+export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl" | "band" | "tall" | "square";
+export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait", thermos: "band", pillow: "square" };
 
 /** Flyer gallery: what the flyer is for (Moldova). */
 export const FLYER_PURPOSES = [
@@ -821,7 +823,7 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
 ];
 
 /** Every template: the occasion / industry ones, the business-card families (`cardTemplates/`), flyers and the thermos band. */
-export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES, ...BAND_TEMPLATES, ...TALL_TEMPLATES];
+export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES, ...BAND_TEMPLATES, ...TALL_TEMPLATES, ...SQUARE_TEMPLATES];
 
 // ─── Instantiation ────────────────────────────────────────────────────────
 
@@ -830,7 +832,7 @@ const TEXT_PAD = 0.08;
 export const TEMPLATE_MIN_PT = 7;
 
 export function templateKinds(tpl: StudioTemplate): StudioKind[] {
-  return (["mug", "notebook", "pen", "card", "flyer", "thermos"] as const).filter((k) => templateLayout(tpl, k) != null);
+  return (["mug", "notebook", "pen", "card", "flyer", "thermos", "pillow"] as const).filter((k) => templateLayout(tpl, k) != null);
 }
 
 /** The template's layout for this product; a thermos one lies along it (`band`) or stands upright (`tall`). */

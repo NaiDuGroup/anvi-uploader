@@ -7,6 +7,7 @@
 import type { ShopLfQuote } from "./largeFormat";
 import type { ShopPrintQuote } from "./printPrices";
 import type { PsQuoteLine } from "./printShop/pricing";
+import type { PillowFabric } from "@/lib/pillow/pillowFabric";
 
 export type ShopCategorySlug =
   | "caiete"
@@ -83,8 +84,8 @@ export type ShopQuoteLine =
       quantity: number;
       zones: [ShopUvZoneLine];
     }
-  /** Sublimation blank (not a mug), print included in the blank price (`sublItem`). */
-  | { kind: "sublimation"; variantId: string; quantity: number }
+  /** Sublimation blank (not a mug), print included in the blank price (`sublItem`); `sides: 2` = printed on the back too (pillows, with a surcharge). */
+  | { kind: "sublimation"; variantId: string; quantity: number; sides?: 2 }
   | {
       kind: "dtf";
       garmentId: string;
@@ -167,6 +168,12 @@ export interface ShopVariant {
    * to the product's barrel zone). The checkout accepts it.
    */
   studioPrintCm?: { widthCm: number; heightCm: number };
+  /** Pillow: what the cover is made of (the 3D, the notes about white). */
+  fabric?: PillowFabric;
+  /** Pillow: print size of this cover from its stock card (27 × 27 or 29 × 29 cm). */
+  printCm?: { widthCm: number; heightCm: number };
+  /** Pillow: retail surcharge for printing the back too (display only; the quote decides); null = one side only. */
+  secondSidePrice?: number | null;
   /** Balance 0 (whatever the stock-check switch): sold «made to order», `madeToOrderDays` longer. */
   madeToOrder?: boolean;
 }
@@ -273,7 +280,7 @@ export interface ShopProduct {
    * the Studio flag is on (`studioEditorAllowed`); customers without it see
    * the product exactly as before. See `productStudioKind` (design.ts).
    */
-  studioKind?: "mug" | "pen" | "thermos";
+  studioKind?: "mug" | "pen" | "thermos" | "pillow";
   /** Studio mug look: the option colour is the inside (body stays white), e.g. RADEK / AKEBIA. */
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (PARTAS) or a pen set printed on its case (KIOTO); default a pen. */

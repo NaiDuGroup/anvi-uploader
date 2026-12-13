@@ -330,6 +330,8 @@ export interface ShopJoinTarget {
 /** Kind of a catalog product; null = nothing may join it (a pen set printed on its case). */
 export function configListingKind(c: ShopProductConfig): ShopListingKind | null {
   if (c.mode === "dtf") return c.garment === "item" ? "dtfItem" : c.garment;
+  // The pillow knows its three covers (print size, 3D, insert): another item is a product of its own, never one more cover.
+  if (c.studioKind === "pillow") return null;
   if (c.kind !== "uvItem") return c.kind;
   if (c.studioKind === "mug") return "uvMug";
   if (c.studioKind === "thermos") return "thermos";

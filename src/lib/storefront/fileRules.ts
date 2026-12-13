@@ -54,11 +54,13 @@ export function lineMissingFile(line: {
   if (line.quote.kind === "print") return line.files.length !== (line.quote.items?.length ?? 0);
   // Print shop: sheet products one file per printed side (as business cards); paper products one file.
   if (line.quote.kind === "sheetShop" && psLinePathOf(line.quote) === "paper") return false;
-  if (line.quote.kind !== "businessCard" && line.quote.kind !== "sheetShop") return false;
+  // Pillow printed on both sides: a file for each.
+  if (line.quote.kind === "sublimation" && line.quote.sides !== 2) return false;
+  if (line.quote.kind !== "businessCard" && line.quote.kind !== "sheetShop" && line.quote.kind !== "sublimation") return false;
   const zones = new Set(
     line.files.map((f) => ((f as { zone?: unknown } | null)?.zone === "back" ? "back" : "front")),
   );
-  return shopBcRequiredZones(line.quote.sides === "two" ? "two" : "one").some((z) => !zones.has(z));
+  return shopBcRequiredZones(line.quote.sides === "two" || line.quote.sides === 2 ? "two" : "one").some((z) => !zones.has(z));
 }
 
 /**

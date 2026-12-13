@@ -301,7 +301,8 @@ export function StudioApp({
     let cancelled = false;
     // Business cards / flyers are not catalog items: their print size is fixed (or the page's format). Apparel: the page's zones.
     // Thermoses: size and colour come with the product (`studioUvItem`).
-    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos") {
+    // Cushions too (each cover has its own print size).
+    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos" || kind === "pillow") {
       setItems([]);
       return;
     }
@@ -383,6 +384,8 @@ export function StudioApp({
         const sp = specs.find((x) => x.id === s.id);
         return !sp || (s.widthMm === sp.widthMm && s.heightMm === sp.heightMm);
       });
+      // Cushion (27 ↔ 29 cm): every undo step follows, or undo would bring back a design of the other size.
+      if (h.present.kind === "pillow") return mapHistory(h, (d) => fitDocToSurfaces(d, docSurfaceBases(d, productSpecs)));
       if (same) return h;
       return replacePresent(h, fitDocToSurfaces(h.present, docSurfaceBases(h.present, specs)));
     });
@@ -399,6 +402,20 @@ export function StudioApp({
     },
     [kind, product.variants],
   );
+
+  // A host page with a picker of its own (pillow covers): one choice for both.
+  const hostVariant: string | undefined = host?.variantId;
+  const ownVariant: string | undefined = variant?.id;
+  const hostSync = useRef({ host, changeVariant, ownVariant });
+  useEffect(() => {
+    hostSync.current = { host, changeVariant, ownVariant };
+  });
+  useEffect(() => {
+    if (hostVariant && hostVariant !== hostSync.current.ownVariant) hostSync.current.changeVariant(hostVariant);
+  }, [hostVariant]);
+  useEffect(() => {
+    if (ownVariant) hostSync.current.host?.onVariant?.(ownVariant);
+  }, [ownVariant]);
 
   // ─── Edited surface (business cards: front / back) ─────────────────────
   const [surfaceKey, setSurfaceKey] = useState<string | null>(null);
@@ -823,7 +840,8 @@ export function StudioApp({
               }
               style={choiceKind === "color" ? { background: c.hex } : undefined}
             >
-              {choiceKind === "color" ? null : c.label}
+              {/* Cushion covers: «Satin», the size is in the tooltip — three long names push the buttons off the bar. */}
+              {choiceKind === "color" ? null : kind === "pillow" ? c.label.replace(/\s*\d+×\d+.*$/, "") : c.label}
             </button>
           ))}
         </div>

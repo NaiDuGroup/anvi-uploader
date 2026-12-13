@@ -6,7 +6,9 @@ import { STUDIO_PHOTO_MAX_BYTES, STUDIO_PHOTO_TYPES } from "@/lib/studio/assets"
 import { addLayer, emptyStudioDoc, type StudioDoc, type StudioImageSrc, type StudioKind } from "@/lib/studio/document";
 import { fitAllTextBoxes, loadTextFonts, onStudioFontsLoaded } from "@/lib/studio/fonts";
 import { studioShopT } from "@/lib/studio/i18n.shop";
+import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { studioStartT } from "@/lib/studio/i18n.start";
+import { PILLOW_FRONT_ID, applyTemplateToSide } from "@/lib/studio/pillow";
 import { newImageLayer } from "@/lib/studio/layerFactory";
 import { photoEditKey } from "@/lib/studio/photoEdit";
 import { fillStarterPhotos, orderTemplatesForPhotos, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
@@ -29,6 +31,7 @@ import {
 import type { StudioEditorApi } from "./StudioApp";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { OptionPicker } from "../ProductBits";
+import { StudioPillowNotes } from "./StudioPillowSides";
 import { StudioDesignerCard } from "./StudioDesignerCard";
 import { useStudioHost } from "./StudioHost";
 import { PICTURE_ASPECT, PICTURE_BG, cachedPicture, pictureSize, queuePicture, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
@@ -212,7 +215,8 @@ export function TemplateGrid({
   const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look, productColor: api.productColor };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const photoOnly: ReactNode =
-    photos.length && onPhotoOnly && !filter.occasion && !filter.industry ? (
+    // Cushion: «Photo, full size» is the first template already.
+    photos.length && onPhotoOnly && api.kind !== "pillow" && !filter.occasion && !filter.industry ? (
       <li className="min-w-0">
         <button type="button" onClick={onPhotoOnly} data-studio-template="photo" className="flex w-full flex-col gap-1.5 rounded-xl border-[1.5px] border-transparent p-1.5 text-left hover:border-(--line2)">
           <TemplateThumb tpl={null} input={input} />
@@ -220,14 +224,16 @@ export function TemplateGrid({
         </button>
       </li>
     ) : null;
+  // Cushion: the document's template is the front's.
+  const current: string | null = api.kind === "pillow" && api.spec.id !== PILLOW_FRONT_ID ? null : api.doc.templateId;
   const tile = (tpl: StudioTemplate): ReactNode => (
     <li key={tpl.id} className="min-w-0">
       <button
         type="button"
         onClick={() => onPick(tpl)}
         data-studio-template={tpl.id}
-        aria-pressed={api.doc.templateId === tpl.id}
-        className={`flex w-full flex-col gap-1.5 rounded-xl border-[1.5px] p-1.5 text-left ${api.doc.templateId === tpl.id ? "border-(--ink)" : "border-transparent hover:border-(--line2)"}`}
+        aria-pressed={current === tpl.id}
+        className={`flex w-full flex-col gap-1.5 rounded-xl border-[1.5px] p-1.5 text-left ${current === tpl.id ? "border-(--ink)" : "border-transparent hover:border-(--line2)"}`}
       >
         <TemplateThumb tpl={tpl} input={input} />
         <span className="truncate px-0.5 text-[13px] font-bold">{tpl.name[api.lang]}</span>
@@ -300,6 +306,7 @@ export function StudioStartScreen({
   const t = studioShopT(api.lang);
   const ts = studioStartT(api.lang);
   const thermos: boolean = api.kind === "thermos";
+  const pillow: boolean = api.kind === "pillow";
   const host = useStudioHost();
   // In the shop the colour is picked on the product page before; a host has no such page.
   const colors = useMemo(() => (host ? studioColorChoices(api.product.variants) : []), [host, api.product.variants]);
@@ -356,6 +363,8 @@ export function StudioStartScreen({
     const used = new Set(doc.surfaces.flatMap((s) => s.layers).flatMap((l) => (l.kind === "image" && l.src?.localId ? [l.src.localId] : [])));
     doc = fillStarterPhotos(doc, photos.filter((p) => !p.localId || !used.has(p.localId)), { hasLogo: !!fields.logo });
     doc = fitAllTextBoxes(doc, "all");
+    // Cushion: the template is the front's, a back already made stays.
+    if (api.kind === "pillow") doc = { ...doc, surfaces: [...doc.surfaces, ...cur.surfaces.filter((s) => !doc.surfaces.some((x) => x.id === s.id))] };
     onStart(doc, "personalise");
   };
 
@@ -463,11 +472,12 @@ export function StudioStartScreen({
           }
         }}
       />
-      {hasColorChoice(colors) ? <OptionPicker title={ts("color")} options={colors} value={api.variant?.id ?? ""} onChange={(k) => api.setVariant(k)} /> : null}
+      {hasColorChoice(colors) ? <OptionPicker title={pillow ? studioPillowT(api.lang)("fabric") : ts("color")} chips={pillow} options={colors} value={api.variant?.id ?? ""} onChange={(k) => api.setVariant(k)} /> : null}
+      {pillow ? <StudioPillowNotes api={api} /> : null}
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{t("startTemplates")}</h2>
         {/* Few thermos templates, in two groups: nothing to filter. */}
-        {thermos ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
+        {thermos || pillow ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
         <TemplateGrid
           api={api}
           fields={thumbFields}
@@ -536,7 +546,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
     <div className="flex min-w-0 flex-col gap-3">
       <h2 className="m-0 text-base font-extrabold">{t("templatesPanel")}</h2>
       <p className="m-0 text-xs text-(--muted)">{t("templatesKeep")}</p>
-      {api.kind === "card" || api.kind === "thermos" ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
+      {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
       {note ? (
         <p role="status" className="m-0 rounded-lg bg-[#e7f5ec] px-2 py-1.5 text-xs font-bold text-[#1f6b3c]">
           {t("templateApplied")}
@@ -550,6 +560,13 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
         ownWayFirst
         onPick={async (tpl) => {
           const { doc: fresh } = await studioDocFromTemplate(tpl, api.kind, api.specs, api.lang, fields, api.productColor);
+          if (api.kind === "pillow") {
+            // On the side being edited; the other one stays as it is.
+            api.setDoc(fitAllTextBoxes(applyTemplateToSide(api.doc, fresh, api.spec.id), "all"));
+            api.select(null);
+            setNote(true);
+            return;
+          }
           const next: StudioDoc = switchTemplateKeepTyped(api.doc, fresh);
           // A business card keeps its back: the template is the front's.
           const kept = api.doc.surfaces.filter((s) => s.id !== next.surfaces[0]?.id && !next.surfaces.some((n) => n.id === s.id));

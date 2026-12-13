@@ -11,6 +11,7 @@ import {
   MenuSelect,
   type MenuSelectOption,
 } from "@/components/ui/MenuSelect";
+import { PillowIcon } from "@/components/icons/PillowIcon";
 import { ThermosIcon } from "@/components/icons/ThermosIcon";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
@@ -41,7 +42,7 @@ import {
   Loader2,
 } from "lucide-react";
 
-type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos";
+type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos" | "/pillow";
 
 type PaperType = "A0" | "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "other";
 
@@ -685,14 +686,13 @@ export default function HomePageClient({
         {step === 1 && (
           <div className="space-y-4">
             {/* Product type picker */}
-            {/* Five tiles: 2 + 3, filling both rows on every width. */}
-            <div className="grid grid-cols-6 gap-2 sm:gap-3">
-              <div className="col-span-3 flex min-w-0 flex-col items-center gap-2 rounded-xl border-2 border-gold bg-gold-light px-1.5 py-3 sm:px-2 sm:py-4 cursor-default">
+            {/* Six tiles: 3 + 3, filling both rows on every width. */}
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="flex min-w-0 flex-col items-center gap-2 rounded-xl border-2 border-gold bg-gold-light px-1.5 py-3 sm:px-2 sm:py-4 cursor-default">
                 <Printer className="w-6 h-6 sm:w-7 sm:h-7 text-gold" />
                 <span className="text-xs sm:text-sm font-semibold text-gold-text text-center">{t.mug.productPaperPrint}</span>
               </div>
               <ProductNavCard
-                className="col-span-3"
                 target="/mug"
                 icon={Coffee}
                 label={t.mug.productMug}
@@ -702,7 +702,6 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
-                className="col-span-2"
                 target="/notebook"
                 icon={BookOpen}
                 label={t.notebook.productNotebook}
@@ -712,7 +711,6 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
-                className="col-span-2"
                 target="/pen"
                 icon={Pencil}
                 label={t.pen.productPen}
@@ -722,12 +720,20 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
-                className="col-span-2"
                 target="/thermos"
                 icon={ThermosIcon}
                 label={t.thermos.productThermos}
                 loadingLabel={t.common.loading}
                 isLoading={isNavPending && navTarget === "/thermos"}
+                disabled={isNavPending}
+                onSelect={navigateToProduct}
+              />
+              <ProductNavCard
+                target="/pillow"
+                icon={PillowIcon}
+                label={t.pillow.productPillow}
+                loadingLabel={t.common.loading}
+                isLoading={isNavPending && navTarget === "/pillow"}
                 disabled={isNavPending}
                 onSelect={navigateToProduct}
               />

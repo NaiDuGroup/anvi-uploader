@@ -21,6 +21,12 @@ import type { StudioDoc, StudioKind, StudioSurface } from "./document";
  * `turned` into the file): `thermosPrint.ts`. The ink goes straight on the
  * body, nothing is trimmed — small margins only.
  *
+ * Cushion (`pillow`): the square transfer in the middle of the cover, 27 × 27 or
+ * 29 × 29 cm (the stock card's size), «Față» always and «Spate» optional. The
+ * workshop cuts the paper outside the design, so nothing of it is trimmed
+ * (no bleed); the edge of the square bends away over the filling, letters and
+ * faces stay 8 mm inside.
+ *
  * Business cards (`card`): the canvas is the whole file the workshop imposes,
  * trim + bleed (94 × 54 mm at 300 dpi = 1110 × 638 px, the same file the
  * upload page asks for). `bleedMm` is the band outside the cut line (drawn
@@ -41,6 +47,8 @@ export const STUDIO_DEFAULT_PRINT: Record<StudioKind, PrintSizeCm> = {
   apparel: { widthCm: 21, heightCm: 30, dpi: 300 },
   // Thermos: the band round the body (the item card's print size wins).
   thermos: { widthCm: 17, heightCm: 2.5, dpi: 300 },
+  // Cushion: the 40 × 40 cm covers (the stock card's print size wins).
+  pillow: { widthCm: 27, heightCm: 27, dpi: 300 },
 };
 
 /** Business card: the vertical file (50 × 90 + bleed), for when the vertical layout is offered. */
@@ -50,9 +58,9 @@ export const CARD_PORTRAIT_PRINT: PrintSizeCm = { widthCm: SHOP_BC_FILE_MM.heigh
 export const CARD_FRONT_ID = "front";
 export const CARD_BACK_ID = "back";
 
-const SURFACE_ID: Record<StudioKind, string> = { mug: "wrap", notebook: "cover", pen: "barrel", card: CARD_FRONT_ID, flyer: CARD_FRONT_ID, apparel: CARD_FRONT_ID, thermos: THERMOS_BAND_ID };
-const BLEED_MM: Record<StudioKind, number> = { mug: 1, notebook: 2, pen: 0.3, card: SHOP_BC_BLEED_MM, flyer: PS_BLEED_MM, apparel: 0, thermos: 0.3 };
-const SAFE_MM: Record<StudioKind, number> = { mug: 4, notebook: 5, pen: 1, card: SHOP_BC_BLEED_MM + SHOP_BC_SAFE_MM, flyer: PS_BLEED_MM + PS_SAFE_MM, apparel: 0, thermos: 1.5 };
+const SURFACE_ID: Record<StudioKind, string> = { mug: "wrap", notebook: "cover", pen: "barrel", card: CARD_FRONT_ID, flyer: CARD_FRONT_ID, apparel: CARD_FRONT_ID, thermos: THERMOS_BAND_ID, pillow: CARD_FRONT_ID };
+const BLEED_MM: Record<StudioKind, number> = { mug: 1, notebook: 2, pen: 0.3, card: SHOP_BC_BLEED_MM, flyer: PS_BLEED_MM, apparel: 0, thermos: 0.3, pillow: 0 };
+const SAFE_MM: Record<StudioKind, number> = { mug: 4, notebook: 5, pen: 1, card: SHOP_BC_BLEED_MM + SHOP_BC_SAFE_MM, flyer: PS_BLEED_MM + PS_SAFE_MM, apparel: 0, thermos: 1.5, pillow: 8 };
 
 /** Trimmed sheet products (front + optional back, printed edge to edge and cut): business cards and flyers. */
 export const SHEET_STUDIO_KINDS = ["card", "flyer"] as const satisfies readonly StudioKind[];
@@ -120,7 +128,7 @@ export function studioSurfaces(kind: StudioKind, print: PrintSizeCm = STUDIO_DEF
   const widthMm: number = Math.round(print.widthCm * 100) / 10;
   const heightMm: number = Math.round(print.heightCm * 100) / 10;
   const handle: number = Math.min(MUG_HANDLE_ZONE_MM, widthMm / 6);
-  if (isSheetKind(kind)) {
+  if (isSheetKind(kind) || kind === "pillow") {
     const side = (id: string, optional: boolean): StudioSurfaceSpec => ({
       id,
       widthMm,
@@ -133,7 +141,7 @@ export function studioSurfaces(kind: StudioKind, print: PrintSizeCm = STUDIO_DEF
       pxH: cmToPx(print.heightCm, print.dpi),
       zones: [],
       seams: [],
-      trimmed: true,
+      ...(kind === "pillow" ? {} : { trimmed: true }),
       ...(optional ? { optional: true } : {}),
     });
     return [side(CARD_FRONT_ID, false), side(CARD_BACK_ID, true)];

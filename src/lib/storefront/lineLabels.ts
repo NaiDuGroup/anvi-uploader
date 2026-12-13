@@ -141,7 +141,8 @@ export function describeQuoteLine(quote: ShopQuoteLine, labels: ShopLineLabels, 
   if (quote.kind !== "dtf") {
     const v = labels.variants[quoteVariantId(quote) ?? ""];
     if (!v) return null;
-    return { slug: v.slug, title: v.name, optionsText: v.option ?? "" };
+    const both: string | null = quote.kind === "sublimation" && quote.sides === 2 ? t("printBothSides") : null;
+    return { slug: v.slug, title: v.name, optionsText: [v.option, both].filter(Boolean).join(" · ") };
   }
   const g = labels.garments[quote.garmentId];
   if (!g) return null;

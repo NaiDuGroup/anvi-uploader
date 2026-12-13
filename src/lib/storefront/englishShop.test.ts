@@ -28,8 +28,9 @@ describe("English storefront dictionary", () => {
     const ro = shopT("ro");
     const en = shopT("en");
     const same = SHOP_STRING_KEYS.filter((k) => en(k) === ro(k));
+    // «Material: …» too (pillow covers).
     // «Banner» and «cm» are the same in both (wide format).
-    expect(same.sort()).toEqual(["capLogoSize", "design", "footerCompany", "idno", "lfBanner", "lfCm", "tierFrom", "tierRange", "total"].sort());
+    expect(same.sort()).toEqual(["capLogoSize", "design", "footerCompany", "idno", "lfBanner", "lfCm", "pillowFabric", "tierFrom", "tierRange", "total"].sort());
   });
 
   it("keeps «lei» in prices and fills placeholders", () => {

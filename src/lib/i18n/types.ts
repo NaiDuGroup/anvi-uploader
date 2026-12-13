@@ -1916,6 +1916,12 @@ export interface TranslationDictionary {
     previewAlt: string;
     unavailable: string;
   };
+  /** Walk-in pillow page (`/pillow`): the thermos page's texts and the pillow's own. */
+  pillow: Omit<TranslationDictionary["thermos"], "productThermos"> & {
+    productPillow: string;
+    fileFront: string;
+    fileBack: string;
+  };
   approve: {
     title: string;
     subtitle: string;

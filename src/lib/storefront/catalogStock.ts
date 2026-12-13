@@ -1,3 +1,4 @@
+import { PILLOW_FABRIC_HEX, PILLOW_FABRIC_SKUS, pillowPhotos } from "@/lib/pillow/pillowFabric";
 import type { Localized } from "./i18n";
 import type { DtfItemZoneConfig, ShopProductConfig } from "./catalogConfig";
 
@@ -732,6 +733,27 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
   },
 
   // ─── cadouri ─────────────────────────────────────────────────────────────
+  {
+    // One product, three covers: each is a stock item of its own with its price, print size and insert.
+    slug: "perna-cu-fotografie",
+    category: "cadouri",
+    mode: "simple",
+    kind: "sublItem",
+    studioKind: "pillow",
+    name: { ro: "Pernă cu fotografia ta", ru: "Подушка с вашим фото", en: "Pillow with your photo" },
+    subtitle: { ro: "Satin, in sau paiete · față și spate", ru: "Сатин, лён или пайетки · лицо и оборот", en: "Satin, linen or sequins · front and back" },
+    description: {
+      ro: "Pernă decorativă cu umplutură, gata de pus pe canapea. Imprimăm fotografia, numele sau mesajul tău prin sublimare: culoarea intră în țesătură și nu se simte la atingere. Alege satin alb cu luciu moale, in bej natural sau paiete care sclipesc. Poți imprima și spatele.",
+      ru: "Декоративная подушка с наполнителем — сразу на диван. Печатаем ваше фото, имя или пожелание сублимацией: краска уходит в ткань и не чувствуется на ощупь. Выберите белый сатин с мягким блеском, бежевый лён или блестящие пайетки. Можно напечатать и на обороте.",
+      en: "A cushion with its filling, ready for the sofa. We print your photo, name or message by sublimation: the colour goes into the cloth and cannot be felt. Choose white satin with a soft sheen, natural beige linen or sparkling sequins. The back can be printed too.",
+    },
+    badge: { ro: "Nou", ru: "Новинка", en: "New" },
+    options: [
+      { sku: PILLOW_FABRIC_SKUS.satin, label: { ro: "Satin 40×40 cm", ru: "Сатин 40×40 см", en: "Satin 40×40 cm" }, hex: PILLOW_FABRIC_HEX.satin, images: pillowPhotos("satin") },
+      { sku: PILLOW_FABRIC_SKUS.linen, label: { ro: "In 43×43 cm", ru: "Лён 43×43 см", en: "Linen 43×43 cm" }, hex: PILLOW_FABRIC_HEX.linen, images: pillowPhotos("linen") },
+      { sku: PILLOW_FABRIC_SKUS.sequin, label: { ro: "Paiete 40×40 cm", ru: "Пайетки 40×40 см", en: "Sequins 40×40 cm" }, hex: PILLOW_FABRIC_HEX.sequin, images: pillowPhotos("sequin") },
+    ],
+  },
   {
     slug: "figurina-nika",
     category: "cadouri",

@@ -31,6 +31,8 @@ type Search = {
   new?: string | string[];
   /** With `from`: open the adapted copy in the editor (`edit`) instead of «Verifică designul». With `edit`: `verify` goes straight to the approval. */
   step?: string | string[];
+  /** Pillow: `2` = printed on both sides (picked on the product page). */
+  sides?: string | string[];
 };
 type Props = { params: Promise<{ kind: string }>; searchParams: Promise<Search> };
 
@@ -49,8 +51,9 @@ function crossSellProducts(products: readonly ShopProduct[], kind: StudioKind): 
   const out: StudioCrossSellProduct[] = [];
   for (const k of STUDIO_KINDS) {
     // Business cards / flyers are not offered as «your design on other products» (their own packs and pages).
+    // A cushion is no mug's size either (photos made for a mug are too small for 27 cm).
     // The thermos neither: a wide mug or a tall cover shrinks to a few millimetres on its 2.5 cm band.
-    if (k === kind || k === "card" || k === "flyer" || k === "apparel" || k === "thermos") continue;
+    if (k === kind || k === "card" || k === "flyer" || k === "apparel" || k === "thermos" || k === "pillow") continue;
     // The old-editor product first (its catalog item has the print area and the 3D look).
     const p = products.find((x) => x.editorHref && productStudioKind(x) === k && x.available) ?? products.find((x) => productStudioKind(x) === k && x.available);
     if (!p) continue;
@@ -182,6 +185,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
         forceNew={one(sp.new, 5) != null}
         fromEdit={one(sp.step, 10) === "edit"}
         toVerify={one(sp.step, 10) === "verify"}
+        withBack={kind === "pillow" && one(sp.sides, 2) === "2"}
         crossSell={crossSellProducts(catalog.products, kind)}
       />
     </main>
