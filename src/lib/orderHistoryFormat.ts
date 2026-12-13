@@ -9,6 +9,7 @@ import type { Locale } from "@/lib/i18n";
 import { layoutIssueReasonLabel } from "@/lib/layoutIssueClient";
 import { lineTypeKey, lineTypeLabel } from "@/lib/productTypeIcons";
 import { parseOrderEditChanges, type OrderEditChange } from "@/lib/orderEditDiff";
+import { NAME_HINTS_LEFT_ACTION, parseNameHintFindings, type NameHintFinding } from "@/lib/orderTypeHint/nameHintTrace";
 
 export interface HistoryEntry {
   id: string;
@@ -308,9 +309,41 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
       return plain("urgency", h.urgencyStaffOff(urgencyFee(fee(entry))));
     case "urgency_fee_waived":
       return plain("price", h.urgencyFeeWaived(urgencyFee(fee(entry))));
+    case NAME_HINTS_LEFT_ACTION: {
+      const findings = parseNameHintFindings(entry.metadata);
+      if (findings.length === 0) return plain("edit", h.edited);
+      return plain(
+        "edit",
+        h.nameHintsLeft({
+          quantity: findings.some((f) => f.kind === "quantity"),
+          type: findings.some((f) => f.kind === "type"),
+        }),
+        nameHintDetails(findings, t),
+      );
+    }
     default:
       return plain("edit", h.edited);
   }
+}
+
+/** Small lines under «оставил(а) 1 шт…»: one per file for quantities, one per suggested type. */
+function nameHintDetails(findings: readonly NameHintFinding[], t: T): string[] {
+  const h = t.orderHistory;
+  const quantities = findings.flatMap((f) => (f.kind === "quantity" ? [h.nameHintQuantity(f.named, f.file)] : []));
+  const filesByTarget = new Map<string, string[]>();
+  for (const f of findings) {
+    if (f.kind !== "type") continue;
+    filesByTarget.set(f.target, [...(filesByTarget.get(f.target) ?? []), f.file]);
+  }
+  const more = (list: readonly string[], max: number): string[] =>
+    list.length > max ? [...list.slice(0, max), h.nameHintMore(list.length - max)] : [...list];
+  return [
+    ...more(quantities, 5),
+    ...[...filesByTarget].map(([target, files]) => {
+      const key = lineTypeKey(target);
+      return h.nameHintType(key ? lineTypeLabel(key, t) : t.admin.newOrderPage.typeHint.set, more(files, 3).join(", "));
+    }),
+  ];
 }
 
 /** Translated status name for a chip, null when the code is unknown (chip hidden). */

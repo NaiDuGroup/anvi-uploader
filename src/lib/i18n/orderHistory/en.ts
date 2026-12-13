@@ -60,6 +60,16 @@ export const orderHistoryEn: OrderHistoryDictionary = {
   urgencyStaffOff: (fee) => `removed urgency and the ${fee} fee`,
   urgencyFeeWaived: (fee) => `waived the ${fee} urgency fee`,
   edited: "changed the order",
+  nameHintsLeft: ({ quantity, type }) =>
+    [
+      quantity ? "kept 1 pc although the file name says more" : null,
+      type ? "kept «Paper Print» although it looks like another type" : null,
+    ]
+      .filter(Boolean)
+      .join("; "),
+  nameHintQuantity: (named, file) => `File name says ${named} pcs, the order has 1: ${file}`,
+  nameHintType: (type, files) => `Looks like «${type}»: ${files}`,
+  nameHintMore: (count) => `and ${count} more`,
 
   reason: (text) => `Reason: ${text}`,
   comment: (text) => `“${text}”`,

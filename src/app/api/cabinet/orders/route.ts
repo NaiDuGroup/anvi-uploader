@@ -41,6 +41,7 @@ import {
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { OrderSubmission, orderPublicToken, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import { createOrderWithResolvedLines, resolveOrderLines } from "@/lib/orderCreate/orderLines";
+import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import { cabinetLinesDoneSummary } from "@/lib/ownerLineFileReplace";
 import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl } from "@/lib/orderCreate/dealerLinePrices";
 import { loadDealerUrgencyOffer } from "@/lib/dealerUrgencyServer";
@@ -417,22 +418,21 @@ export async function POST(request: NextRequest) {
       },
       resolved,
       actorId: user.id,
-      afterCreate:
-        urgencyFee !== null
-          ? async (tx, created) => {
-              await tx.orderLog.create({
-                data: {
-                  orderId: created.id,
-                  userId: user.id,
-                  action: URGENCY_LOG_ACTIONS.dealerOn,
-                  field: "isPrio",
-                  oldValue: "false",
-                  newValue: "true",
-                  metadata: { feeMdl: urgencyFee, goodsTotalMdl: goodsTotal },
-                },
-              });
-            }
-          : undefined,
+      afterCreate: async (tx, created) => {
+        await logNameHintsLeft(tx, { orderId: created.id, userId: user.id, before: null, after: created });
+        if (urgencyFee === null) return;
+        await tx.orderLog.create({
+          data: {
+            orderId: created.id,
+            userId: user.id,
+            action: URGENCY_LOG_ACTIONS.dealerOn,
+            field: "isPrio",
+            oldValue: "false",
+            newValue: "true",
+            metadata: { feeMdl: urgencyFee, goodsTotalMdl: goodsTotal },
+          },
+        });
+      },
     });
 
     return NextResponse.json(wizardOrder(order), { status: 201 });

@@ -25,6 +25,7 @@ import {
   createOrderWithResolvedLines,
   resolveOrderLines,
 } from "@/lib/orderCreate/orderLines";
+import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import { isStaffOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKeys";
 import { recordLibraryUse } from "@/lib/library/libraryUsage";
 
@@ -126,6 +127,7 @@ export async function POST(request: NextRequest) {
       resolved,
       actorId: user.id,
       afterCreate: async (tx, out) => {
+        await logNameHintsLeft(tx, { orderId: out.id, userId: user.id, before: null, after: out });
         // «Из библиотеки»: count one use of each library file the order reuses.
         await recordLibraryUse(tx, resolved.flatMap((r) => r.input.files.map((f) => f.fileUrl)));
         if (!validated.fromInvoiceLineItemId) return;
