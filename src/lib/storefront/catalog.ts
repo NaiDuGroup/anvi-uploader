@@ -13,6 +13,7 @@ import {
   type CatalogPresetRow,
 } from "./catalogConfig";
 import type { ShopLang } from "./i18n";
+import { loadShopConfig } from "./shopConfigServer";
 import type { ShopCatalog, ShopProduct } from "./types";
 
 function num(v: { toString(): string } | number | null | undefined): number | null {
@@ -39,11 +40,15 @@ export function shopDtfPricing(settings: DtfSettings): CatalogDtfPricing {
   };
 }
 
-/** Live storefront catalog (prices, photos, variant ids) in the visitor's language; once per request. */
-export const loadShopCatalog = cache(async (lang: ShopLang): Promise<ShopCatalog> => {
+/**
+ * Live storefront catalog (prices, photos, variant ids) in the visitor's language; once per request.
+ * `includeHidden`: also the items switched off on their stock card (names of past orders, never a shop page).
+ */
+export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = false): Promise<ShopCatalog> => {
+  const { products } = await loadShopConfig(includeHidden);
   const [items, presets, dtfSettings] = await Promise.all([
     prisma.stockItem.findMany({
-      where: { sku: { in: allShopSkus() }, category: { isActive: true } },
+      where: { sku: { in: allShopSkus(products) }, category: { isActive: true } },
       select: {
         id: true,
         sku: true,
@@ -103,13 +108,17 @@ export const loadShopCatalog = cache(async (lang: ShopLang): Promise<ShopCatalog
   }));
   return mapShopCatalog(itemRows, presetRows, lang, dtfSettings ? shopDtfPricing(dtfSettings) : undefined, {
     stockCheck: shopStockCheckEnabled(),
+    products,
   });
 });
 
 /** The catalog, or null when the database cannot be reached (pages show an error state). */
-export async function tryLoadShopCatalog(lang: ShopLang): Promise<ShopCatalog | null> {
+export async function tryLoadShopCatalog(
+  lang: ShopLang,
+  opts: { includeHidden?: boolean } = {},
+): Promise<ShopCatalog | null> {
   try {
-    return await loadShopCatalog(lang);
+    return await loadShopCatalog(lang, opts.includeHidden === true);
   } catch (error) {
     console.error("[shop] catalog failed:", error);
     return null;

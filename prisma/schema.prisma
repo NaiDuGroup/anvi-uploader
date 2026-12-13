@@ -1962,6 +1962,9 @@ model StockItem {
   isActive        Boolean   @default(true) @map("is_active")
   sortOrder       Int       @default(0) @map("sort_order")
   internalNotes   String?   @map("internal_notes") @db.Text
+  /// «Показывать на сайте»: how the item is sold on anvi.md (`src/lib/storefront/shopListing.ts`);
+  /// null = as the code catalog says (listed there → shown, else not).
+  shopListing     Json?     @map("shop_listing")
   /// Where the row came from when migrated from a legacy table (mug, pen, garment…).
   legacyKind      String?   @map("legacy_kind")
   legacyId        String?   @map("legacy_id")

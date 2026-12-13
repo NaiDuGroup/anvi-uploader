@@ -50,6 +50,8 @@ export interface ShopOptionConfig {
    * containing any of these strings.
    */
   lifestyleImages?: string[];
+  /** Published from the stock item card («Показывать на сайте», `shopListing.ts`), not from this file. */
+  fromStock?: true;
 }
 
 interface BaseProductConfig {
@@ -85,6 +87,8 @@ export interface SimpleProductConfig extends BaseProductConfig {
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (no clip / button, PARTAS) or a pen set printed on its case (KIOTO). Default: a pen. */
   studioPenShape?: "pencil" | "case";
+  /** Products published from the stock card: the run-size price table is shown for every kind. */
+  showTiers?: true;
 }
 
 /** A print zone of a DTF `item` product (bag side, the toy's T-shirt). */
@@ -849,8 +853,8 @@ export const SHOP_POPULAR_SLUGS: string[] = [
 /** Cap logo: at most 9×5 cm, included in the price (see `dtfIncludedPrintFor`). */
 export const CAP_LOGO_ZONE = { widthCm: 9, heightCm: 5 };
 
-export function allShopSkus(): string[] {
-  return SHOP_PRODUCTS.flatMap((p) => p.options.map((o) => o.sku));
+export function allShopSkus(products: readonly ShopProductConfig[] = SHOP_PRODUCTS): string[] {
+  return products.flatMap((p) => p.options.map((o) => o.sku));
 }
 
 export function isShopCategorySlug(value: string): value is ShopCategorySlug {
@@ -1040,7 +1044,7 @@ export function mapShopProduct(
         price: firstTierPrice(v),
         ...(config.kind === "pen" || config.studioKind === "pen" ? { tiers: priceTierTable(v.priceTiers) } : {}),
         // Mugs with run-size prices (180 ml: 120 / 90 / 70) show them like pens; one-price mugs stay as they were.
-        ...(config.kind === "mug" && priceTierTable(v.priceTiers).length
+        ...((config.kind === "mug" || config.showTiers === true) && priceTierTable(v.priceTiers).length
           ? { tiers: priceTierTable(v.priceTiers) }
           : {}),
         stock: stockOf(v.stockQuantity),
@@ -1078,12 +1082,18 @@ export function mapShopProduct(
   const colors: ShopDtfColor[] = [];
   /** Item: the print area of its stock item (`printWidthCm/printHeightCm`), when set. */
   let itemArea: { widthCm: number; heightCm: number } | null = null;
+  /** Item: print areas of the options published from the stock card; a format must fit every one of them. */
+  const stockAreas: { widthCm: number; heightCm: number }[] = [];
   for (const opt of config.options) {
     const item = itemsBySku.get(opt.sku);
     if (!item?.isActive) continue;
     const active = item.variants.filter((x) => x.isActive);
     if (active.length === 0) continue;
-    if (config.garment === "item") itemArea ??= shopDtfItemPrintLimit(config, item.attributes);
+    if (config.garment === "item") {
+      const limit = shopDtfItemPrintLimit(config, item.attributes);
+      itemArea ??= limit;
+      if (opt.fromStock && limit) stockAreas.push(limit);
+    }
     // One colour per item in the pilot: the first active variant's colour.
     const colorKey: string = optionString(active[0]!.options, "color").toLowerCase();
     const sameColor = active.filter((v) => optionString(v.options, "color").toLowerCase() === colorKey);
@@ -1121,7 +1131,11 @@ export function mapShopProduct(
   const printed: boolean = config.garment !== "cap";
   const prints: ShopPrintOption[] = printed
     ? presets
-        .filter((p) => config.garment !== "item" || dtfPrintFitsItem(p.widthCm, p.heightCm, itemArea))
+        .filter(
+          (p) =>
+            config.garment !== "item" ||
+            [itemArea, ...stockAreas].every((area) => dtfPrintFitsItem(p.widthCm, p.heightCm, area)),
+        )
         .map((p) => ({
           presetId: p.id,
           label: shopPresetLabel(p, lang),
@@ -1197,17 +1211,29 @@ export function shopDtfItemPrintLimit(
   return config.maxPrintCm ?? null;
 }
 
+/*
+ * Lookups by SKU. `products`: the catalog to search — the code products by
+ * default; the server passes the merged ones (`loadShopConfig`), so items
+ * published from the stock card are known too.
+ */
+
 /** The storefront `uvItem` product that sells the stock item of this SKU. */
-export function shopUvItemProductForSku(sku: string): SimpleProductConfig | null {
-  for (const c of SHOP_PRODUCTS) {
+export function shopUvItemProductForSku(
+  sku: string,
+  products: readonly ShopProductConfig[] = SHOP_PRODUCTS,
+): SimpleProductConfig | null {
+  for (const c of products) {
     if (c.mode === "simple" && c.kind === "uvItem" && c.options.some((o) => o.sku === sku)) return c;
   }
   return null;
 }
 
 /** The storefront simple product (any kind) and its option that sell the stock item of this SKU. */
-export function shopSimpleOptionForSku(sku: string): { product: SimpleProductConfig; option: ShopOptionConfig } | null {
-  for (const c of SHOP_PRODUCTS) {
+export function shopSimpleOptionForSku(
+  sku: string,
+  products: readonly ShopProductConfig[] = SHOP_PRODUCTS,
+): { product: SimpleProductConfig; option: ShopOptionConfig } | null {
+  for (const c of products) {
     if (c.mode !== "simple") continue;
     const option = c.options.find((o) => o.sku === sku);
     if (option) return { product: c, option };
@@ -1215,9 +1241,20 @@ export function shopSimpleOptionForSku(sku: string): { product: SimpleProductCon
   return null;
 }
 
+/** The product (of any kind) that sells the stock item of this SKU. */
+export function shopOptionOwner(
+  sku: string,
+  products: readonly ShopProductConfig[] = SHOP_PRODUCTS,
+): ShopProductConfig | null {
+  return products.find((c) => c.options.some((o) => o.sku === sku)) ?? null;
+}
+
 /** The storefront DTF `item` product (bag, toy) that sells the stock item of this SKU. */
-export function shopDtfItemProductForSku(sku: string): DtfProductConfig | null {
-  for (const c of SHOP_PRODUCTS) {
+export function shopDtfItemProductForSku(
+  sku: string,
+  products: readonly ShopProductConfig[] = SHOP_PRODUCTS,
+): DtfProductConfig | null {
+  for (const c of products) {
     if (c.mode === "dtf" && c.garment === "item" && c.options.some((o) => o.sku === sku)) return c;
   }
   return null;
@@ -1231,6 +1268,8 @@ export interface ShopCatalogOptions {
    * default — the system balances are not trusted until the stocktake.
    */
   stockCheck?: boolean;
+  /** The products to map; default: the code ones (`SHOP_PRODUCTS`). */
+  products?: readonly ShopProductConfig[];
 }
 
 export function mapShopCatalog(
@@ -1241,7 +1280,7 @@ export function mapShopCatalog(
   opts: ShopCatalogOptions = {},
 ): { categories: ShopCategory[]; products: ShopProduct[] } {
   const bySku = new Map(items.map((i) => [i.sku, i]));
-  const products: ShopProduct[] = SHOP_PRODUCTS.map((c) => mapShopProduct(c, bySku, presets, lang, dtfPricing, opts)).filter(
+  const products: ShopProduct[] = (opts.products ?? SHOP_PRODUCTS).map((c) => mapShopProduct(c, bySku, presets, lang, dtfPricing, opts)).filter(
     (p): p is ShopProduct => p != null,
   );
   // Sold-out products keep their page («Momentan indisponibil») but leave the listings and counts.

@@ -10,6 +10,7 @@ import { orderHistoryRo } from "./orderHistory/ro";
 import { sublimationRo } from "./sublimation/ro";
 import { printMethodsRo } from "./printMethods/ro";
 import { importsRo } from "./imports/ro";
+import { shopListingRo } from "./shopListing/ro";
 import { stockBulkRo } from "./stockBulk/ro";
 import { corporateRo } from "./corporate/ro";
 import { shopReportRo } from "./shopReport/ro";
@@ -2790,6 +2791,7 @@ export const ro: TranslationDictionary = {
   printMethods: printMethodsRo,
   imports: importsRo,
   stockBulk: stockBulkRo,
+  shopListing: shopListingRo,
   corporate: corporateRo,
   shopReport: shopReportRo,
   workshopAnalytics: workshopAnalyticsRo,
@@ -3012,6 +3014,10 @@ export const ro: TranslationDictionary = {
     dtfIncludedPrintHeight: "Înălțimea imprimării incluse, cm",
     dtfIncludedPrintUnit: "cm",
     dtfIncludedPrintHint: "O imprimare de această mărime e deja inclusă în prețul articolului. Gol — ca de obicei: șepci logo până la 5×9, ciorapi 10×10, la celelalte articole imprimarea nu e inclusă și se ia după listă. Altă mărime în comandă — plus sau minus diferența din listă. 0 — fără imprimare în preț.",
+    sitePrintSize: "Cea mai mare imprimare pe produs",
+    sitePrintWidth: "Lățimea celei mai mari imprimări, cm",
+    sitePrintHeight: "Înălțimea celei mai mari imprimări, cm",
+    sitePrintSizeHint: "Necesar pentru site: clientului îi oferim doar formatele care încap. Nu schimbă prețul din comenzile atelierului.",
     uvIncludedPrint: "Imprimare UV inclusă în preț",
     uvDtfMethod: "UV-DTF (autocolant)",
     uvIncludedPrintHint: "Mărimea imprimării inclusă în prețul articolului (ca la cănile de sublimare — preț cu imprimare). Bifa UV-DTF — articolul se printează cu autocolant pe film (căni fără sublimare).",

@@ -9,6 +9,10 @@ const db = vi.hoisted(() => ({
   printPricePreset: { findMany: vi.fn(async () => [] as unknown[]) },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db, HEAVY_TX_OPTIONS: {} }));
+// No items published from their stock card: the code catalog only.
+vi.mock("@/lib/storefront/shopConfigServer", async () => ({
+  loadShopProductConfigs: async () => (await import("@/lib/storefront/catalogConfig")).SHOP_PRODUCTS,
+}));
 
 const quote = vi.hoisted(() => ({ quotePublicLines: vi.fn() }));
 vi.mock("@/lib/publicQuote/publicQuote", async (importOriginal) => ({

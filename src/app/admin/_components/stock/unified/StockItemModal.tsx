@@ -3,7 +3,7 @@
 import { DTF_INCLUDED_PRINT_HEIGHT_KEY, DTF_INCLUDED_PRINT_WIDTH_KEY } from "@/lib/dtf/stockGarments";
 import { UV_PRINT_HEIGHT_KEY, UV_PRINT_WIDTH_KEY } from "@/lib/uv/uvConstants";
 import { UV_NORM_KEYS } from "@/lib/uv/uvPrintNorms";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +53,7 @@ import { StockRequestError, stockErrorMessage, stockFetch, uploadStockPhoto } fr
 import { EMPTY_DESCRIPTION, StockItemMediaSection } from "./StockItemMediaSection";
 import type { StockItemDescription } from "@/lib/stock/unified/itemDescription";
 import { StockTierEditor } from "./StockTierEditor";
+import { ShopListingSection, type ShopListingHandle } from "./ShopListingSection";
 import { isStockPhotoKey } from "@/lib/stock/unified/photoKey";
 import { VariantPhotoCell } from "./VariantPhotoCell";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -178,6 +179,7 @@ export function StockItemModal({
       ? "grid"
       : "single";
 
+  const shopListingRef = useRef<ShopListingHandle>(null);
   const [sku, setSku] = useState<string>(item?.sku ?? "");
   const [nameRo, setNameRo] = useState<string>(item?.nameRo ?? "");
   const [nameRu, setNameRu] = useState<string>(item?.nameRu ?? "");
@@ -344,6 +346,12 @@ export function StockItemModal({
     return next;
   }
 
+  /** The attributes as typed, with the cleared ones as null, for the «На сайте» checklist. */
+  function liveAttributes(): Record<string, unknown> {
+    const next: Record<string, unknown> = dtfAttributes();
+    return { ...next, [UV_PRINT_WIDTH_KEY]: next[UV_PRINT_WIDTH_KEY] ?? null, [UV_PRINT_HEIGHT_KEY]: next[UV_PRINT_HEIGHT_KEY] ?? null };
+  }
+
   function dtfAttributesChanged(): boolean {
     return (
       dtfInclW !== attrNumberStr(item?.attributes, DTF_INCLUDED_PRINT_WIDTH_KEY) ||
@@ -380,6 +388,8 @@ export function StockItemModal({
       }
       return payload;
     });
+    // «Показывать на сайте» is on but something is missing: nothing is saved, the section says what.
+    if (shopListingRef.current && !shopListingRef.current.ready()) return setError(t.shopListing.blockedSave);
 
     setSaving(true);
     setError(null);
@@ -421,6 +431,7 @@ export function StockItemModal({
         for (const id of removedIds) {
           await stockFetch(`/api/admin/stock/variants/${id}`, { method: "DELETE" });
         }
+        setRemovedIds([]);
         const originals = new Map(item.variants.map((v) => [v.id, v]));
         for (let i = 0; i < drafts.length; i++) {
           const d: VariantDraft = drafts[i];
@@ -431,8 +442,18 @@ export function StockItemModal({
         }
         for (let i = 0; i < drafts.length; i++) {
           if (!drafts[i].id) {
-            await stockFetch(`/api/admin/stock/items/${item.id}/variants`, { method: "POST", body: payloads[i] });
+            const { variant } = await stockFetch<{ variant: StockVariantJson }>(
+              `/api/admin/stock/items/${item.id}/variants`,
+              { method: "POST", body: payloads[i] },
+            );
+            // The window may stay open (the site section below): a second save must not create it again.
+            patchDraft(drafts[i].key, { id: variant.id });
           }
+        }
+        if (shopListingRef.current && !(await shopListingRef.current.save())) {
+          setError(t.shopListing.saveFailed);
+          await onSaved();
+          return;
         }
       }
       await onSaved();
@@ -448,6 +469,17 @@ export function StockItemModal({
       setSaving(false);
     }
   }
+
+  const livePrices: number[] = drafts
+    .filter((d) => d.isActive)
+    .map((d) => tierPriceFor(d) ?? parseAmountMdl(d.sellPrice))
+    .filter((p): p is number => p != null && p > 0);
+  const livePrice: number | null = livePrices.length ? Math.min(...livePrices) : null;
+  // DTF bags / toys and sublimation blanks: the print size is asked for the site (UV has its own field above).
+  const asksSitePrintSize: boolean =
+    !methods.includes(PrintMethod.Uv) &&
+    (methods.includes(PrintMethod.Sublimation) ||
+      (methods.includes(PrintMethod.Dtf) && !["tshirts", "caps", "socks", "apparel"].includes(category.code)));
 
   const qtyInputMode = unitAllowsFractions(unit) ? "decimal" : "numeric";
   // «Взять из фото позиции»: the saved main photo and the extra photos (colour shots usually live there).
@@ -616,6 +648,34 @@ export function StockItemModal({
                       <p className="mt-0.5 text-[11px] text-gray-400">{s.dtfIncludedPrintHint}</p>
                     </div>
                   )}
+                  {asksSitePrintSize && (
+                    <div className="mt-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium">{s.sitePrintSize}</span>
+                        <input
+                          aria-label={s.sitePrintWidth}
+                          inputMode="decimal"
+                          placeholder="—"
+                          value={uvW}
+                          onChange={(e) => setUvW(e.target.value)}
+                          disabled={saving}
+                          className="h-7 w-14 rounded-md border border-gray-200 px-1.5 text-center tabular-nums"
+                        />
+                        <span className="text-gray-400">×</span>
+                        <input
+                          aria-label={s.sitePrintHeight}
+                          inputMode="decimal"
+                          placeholder="—"
+                          value={uvH}
+                          onChange={(e) => setUvH(e.target.value)}
+                          disabled={saving}
+                          className="h-7 w-14 rounded-md border border-gray-200 px-1.5 text-center tabular-nums"
+                        />
+                        <span className="text-gray-400">{s.dtfIncludedPrintUnit}</span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-gray-400">{s.sitePrintSizeHint}</p>
+                    </div>
+                  )}
                   {methods.includes(PrintMethod.Uv) && (
                     <div className="mt-2">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -688,6 +748,33 @@ export function StockItemModal({
               t={t}
             />
           </div>
+
+          {category.kind === StockCategoryKind.Product ? (
+            <div className="mt-6">
+              <ShopListingSection
+                ref={shopListingRef}
+                itemId={item?.id ?? null}
+                disabled={saving}
+                live={{
+                  nameRo,
+                  nameRu,
+                  nameEn,
+                  isActive: active,
+                  hasPhoto: preview != null || gallery.length > 0,
+                  ...(preview ? { photoUrl: preview } : {}),
+                  printMethods: ownMethods,
+                  attributes: liveAttributes(),
+                  variants: drafts.map((d) => ({
+                    isActive: d.isActive,
+                    hasPrice: (tierPriceFor(d) ?? parseAmountMdl(d.sellPrice) ?? 0) > 0,
+                    color: d.options.color ?? "",
+                    size: d.options.size ?? "",
+                  })),
+                  fromPrice: livePrice,
+                }}
+              />
+            </div>
+          ) : null}
 
           <section className="mt-6 rounded-xl border border-gray-100 bg-gray-50/60 p-3 sm:p-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

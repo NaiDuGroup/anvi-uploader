@@ -1,4 +1,4 @@
-import { shopSimpleOptionForSku } from "@/lib/storefront/catalogConfig";
+import { shopSimpleOptionForSku, type ShopProductConfig } from "@/lib/storefront/catalogConfig";
 import { studioPenZoneCm } from "@/lib/studio/penZone";
 import { stockItemPrintArea } from "@/lib/uv/stockItems";
 import type { PenAttributes } from "./penVariantAttributes";
@@ -18,8 +18,9 @@ export function penCatalogLook(
   sku: string,
   attributes: unknown,
   parsed: Pick<PenAttributes, "bodyColorHex" | "printWidthCm" | "printHeightCm">,
+  products?: readonly ShopProductConfig[],
 ): { bodyColorHex: string; printWidthCm: number; printHeightCm: number } {
-  const hit = shopSimpleOptionForSku(sku);
+  const hit = shopSimpleOptionForSku(sku, products);
   if (!hit) return { bodyColorHex: parsed.bodyColorHex, printWidthCm: parsed.printWidthCm, printHeightCm: parsed.printHeightCm };
   const card = stockItemPrintArea(attributes);
   const shape = hit.product.mode === "simple" ? (hit.product.studioPenShape ?? "pen") : "pen";

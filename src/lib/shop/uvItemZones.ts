@@ -1,5 +1,5 @@
 import type { PublicUvLineInput } from "@/lib/publicQuote/publicQuoteSchema";
-import { shopUvItemProductForSku } from "@/lib/storefront/catalogConfig";
+import { shopUvItemProductForSku, type ShopProductConfig } from "@/lib/storefront/catalogConfig";
 import { stockItemPrintArea } from "@/lib/uv/stockItems";
 
 /**
@@ -28,9 +28,10 @@ const near = (a: number | undefined, b: number): boolean => a != null && Math.ab
 export function shopUvItemZoneError(
   line: Pick<PublicUvLineInput, "source" | "zones">,
   item: ShopUvItemRow | null,
+  products?: readonly ShopProductConfig[],
 ): ShopUvItemZoneCode | null {
   if (line.source !== "stock" || !item) return null;
-  const config = shopUvItemProductForSku(item.sku);
+  const config = shopUvItemProductForSku(item.sku, products);
   if (!config || config.mode !== "simple") return null;
   if (line.zones.length > 1 || line.zones.some((z) => z.placement !== "front")) return "uv_zone_side_unavailable";
   if (stockItemPrintArea(item.attributes)) return null;

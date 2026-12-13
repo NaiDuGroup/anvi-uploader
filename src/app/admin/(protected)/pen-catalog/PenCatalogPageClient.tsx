@@ -1,10 +1,12 @@
 "use client";
 
 import { StockItemMediaEditor } from "@/app/admin/_components/stock/unified/StockItemMediaEditor";
+import { ShopListBadge, ShopListFilterBar, useShopListingStates } from "@/app/admin/_components/stock/unified/ShopListingState";
+import { ShopListingSection, type ShopListingHandle } from "@/app/admin/_components/stock/unified/ShopListingSection";
 import { UvPrintNormsFields } from "@/app/admin/_components/uv/UvPrintNormsFields";
 import { DEFAULT_UV_PRINT_NORMS, type UvPrintNorms } from "@/lib/uv/uvPrintNorms";
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -179,10 +181,8 @@ export default function PenCatalogPageClient() {
   const [bulkReceiptOpen, setBulkReceiptOpen] = useState<boolean>(false);
   const [receiptRow, setReceiptRow] = useState<Row | null>(null);
 
-  const filteredItems = useMemo(
-    () => items.filter((r) => rowMatchesSearch(r, search)),
-    [items, search],
-  );
+  const shop = useShopListingStates("pens");
+  const filteredItems = items.filter((r) => rowMatchesSearch(r, search) && shop.matches(r.itemId));
 
   async function uploadFile(file: File): Promise<string> {
     const urlRes = await fetch("/api/upload-url", {
@@ -386,6 +386,8 @@ export default function PenCatalogPageClient() {
         </div>
       </div>
 
+      <ShopListFilterBar states={shop} className="mb-4" />
+
       {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
 
       {isLoading ? (
@@ -401,7 +403,7 @@ export default function PenCatalogPageClient() {
           )}
           {items.length > 0 && filteredItems.length === 0 && (
             <p className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500 shadow-sm">
-              {t.admin.penCatalogSearchEmpty}
+              {search.trim() ? t.admin.penCatalogSearchEmpty : t.shopListing.filterEmpty}
             </p>
           )}
           {filteredItems.length > 0 && (
@@ -423,7 +425,7 @@ export default function PenCatalogPageClient() {
                       <PenPhoto row={r} />
                       <div className="min-w-0 flex-1 space-y-2">
                         <p className="font-mono text-xs text-gray-900">{r.sku}</p>
-                        <p className="text-xs leading-snug text-gray-900">{r.nameRo}</p>
+                        <p className="text-xs leading-snug text-gray-900">{r.nameRo}<ShopListBadge states={shop} itemId={r.itemId} /></p>
                         <p className="text-[10px] leading-snug text-gray-400">{r.nameRu}</p>
                         <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] tabular-nums sm:grid-cols-4">
                           <Metric
@@ -533,6 +535,7 @@ export default function PenCatalogPageClient() {
                         <td className="p-2">
                           <p className="line-clamp-2 text-xs leading-snug text-gray-900">{r.nameRo}</p>
                           <p className="mt-0.5 line-clamp-1 text-[10px] text-gray-400">{r.nameRu}</p>
+                          <ShopListBadge states={shop} itemId={r.itemId} block />
                         </td>
                         <td className="p-2 tabular-nums">{r.stockQuantity}</td>
                         <td className="p-2 text-xs tabular-nums">
@@ -627,16 +630,19 @@ export default function PenCatalogPageClient() {
           busy={savingId !== null}
           uploadFile={uploadFile}
           onClose={() => !savingId && setModal(null)}
-          onSave={async (payload) => {
+          onSave={async (payload, afterSave) => {
             setSavingId(modal.mode === "edit" ? modal.row.id : "new");
             setError(null);
             try {
               const updated = await persistPayload(payload, modal.mode, modal.mode === "edit" ? modal.row.id : undefined);
+              const listed: boolean = await afterSave();
+              shop.reload();
               if (modal.mode === "add") {
                 setItems((prev) => [updated, ...prev]);
               } else {
                 setItems((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
               }
+              if (!listed) return;
               setModal(null);
             } catch (e) {
               if (e instanceof Error && e.message === "sku_taken") {
@@ -671,9 +677,13 @@ function PenCatalogEditModal({
   busy: boolean;
   uploadFile: (f: File) => Promise<string>;
   onClose: () => void;
-  onSave: (payload: ModalPayload) => Promise<void>;
+  /** `afterSave` saves the «На сайте» section; false keeps the window open. */
+  onSave: (payload: ModalPayload, afterSave: () => Promise<boolean>) => Promise<void>;
 }) {
   useBodyScrollLock();
+  const shopListingRef = useRef<ShopListingHandle>(null);
+  /** Photos saved in the media section below (null = as loaded). */
+  const [mediaPhotos, setMediaPhotos] = useState<number | null>(null);
   const [sku, setSku] = useState(initialRow?.sku ?? "");
   const [nameRo, setNameRo] = useState(initialRow?.nameRo ?? "");
   const [nameRu, setNameRu] = useState(initialRow?.nameRu ?? "");
@@ -717,6 +727,7 @@ function PenCatalogEditModal({
     const dealerPrice = parseAmountMdl(dealerStr);
     const purchaseCost = parseAmountMdl(purchaseStr);
 
+    if (shopListingRef.current && !shopListingRef.current.ready()) return;
     let imageUrl = initialRow?.imageUrl ?? null;
     if (pendingFile) {
       imageUrl = await uploadFile(pendingFile);
@@ -743,7 +754,7 @@ function PenCatalogEditModal({
       internalNotes: notes.trim() || null,
     };
 
-    await onSave(payload);
+    await onSave(payload, async () => (await shopListingRef.current?.save()) ?? true);
   }
 
   return (
@@ -1035,9 +1046,31 @@ function PenCatalogEditModal({
           </div>
           {initialRow?.itemId ? (
             <div className="mt-6">
-              <StockItemMediaEditor itemId={initialRow.itemId} />
+              <StockItemMediaEditor
+                itemId={initialRow.itemId}
+                onSaved={(it) => setMediaPhotos(it.galleryImages.length + (it.imageUrl ? 1 : 0))}
+              />
             </div>
           ) : null}
+          <div className="mt-6">
+            <ShopListingSection
+              ref={shopListingRef}
+              itemId={initialRow?.itemId ?? null}
+              disabled={busy}
+              live={{
+                nameRo,
+                nameRu,
+                nameEn,
+                isActive: active,
+                ...(preview ? { hasPhoto: true, photoUrl: preview } : mediaPhotos != null ? { hasPhoto: mediaPhotos > 0 } : {}),
+                attributes: {
+                  printWidthCm: Number.parseFloat(widthCmStr.replace(",", ".")),
+                  printHeightCm: Number.parseFloat(heightCmStr.replace(",", ".")),
+                },
+                sellPrice: parseAmountMdl(sellStr),
+              }}
+            />
+          </div>
         </div>
 
         <div className="flex shrink-0 items-center justify-end gap-3 border-t border-gray-100 px-5 py-4 sm:px-6">

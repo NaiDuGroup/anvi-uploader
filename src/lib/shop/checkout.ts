@@ -80,6 +80,7 @@ import { applyShopDesign, shopDesignApprovalProblem } from "./designLine";
 import { shopStockCheckEnabled } from "./stockSwitch";
 import { dtfGarmentStockItemId, shopDtfItemLimitError, type ShopDtfItemRow } from "./dtfItemLimits";
 import { shopUvItemZoneError } from "./uvItemZones";
+import { loadShopProductConfigs } from "@/lib/storefront/shopConfigServer";
 import {
   dtfStockItemIds,
   findStockShortage,
@@ -788,7 +789,8 @@ async function checkShopDtfItemLimits(
   if (dtf.length === 0) return null;
   const itemIds: string[] = [...new Set(dtf.map((d) => dtfGarmentStockItemId(d.line.garmentId)))];
   const presetIds: string[] = [...new Set(dtf.flatMap((d) => d.line.zones.flatMap((z) => (z.presetId ? [z.presetId] : []))))];
-  const [items, presets] = await Promise.all([
+  const [products, items, presets] = await Promise.all([
+    loadShopProductConfigs(),
     prisma.stockItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, sku: true, attributes: true } }),
     presetIds.length
       ? prisma.printPricePreset.findMany({ where: { id: { in: presetIds } }, select: { id: true, widthCm: true, heightCm: true } })
@@ -801,6 +803,7 @@ async function checkShopDtfItemLimits(
       d.line,
       itemById.get(dtfGarmentStockItemId(d.line.garmentId)) ?? null,
       (id) => presetById.get(id) ?? null,
+      products,
     );
     if (code) return { index: d.index, code };
   }
@@ -813,13 +816,16 @@ async function checkShopUvItemZones(
 ): Promise<{ index: number; code: string } | null> {
   const uv = inputs.flatMap((l, index) => (l.kind === "uv" && l.source === "stock" && l.variantId ? [{ line: l, index }] : []));
   if (uv.length === 0) return null;
-  const variants = await prisma.stockVariant.findMany({
-    where: { id: { in: [...new Set(uv.map((u) => u.line.variantId!))] } },
-    select: { id: true, item: { select: { sku: true, attributes: true } } },
-  });
+  const [products, variants] = await Promise.all([
+    loadShopProductConfigs(),
+    prisma.stockVariant.findMany({
+      where: { id: { in: [...new Set(uv.map((u) => u.line.variantId!))] } },
+      select: { id: true, item: { select: { sku: true, attributes: true } } },
+    }),
+  ]);
   const itemOf = new Map(variants.map((v) => [v.id, v.item]));
   for (const u of uv) {
-    const code = shopUvItemZoneError(u.line, itemOf.get(u.line.variantId!) ?? null);
+    const code = shopUvItemZoneError(u.line, itemOf.get(u.line.variantId!) ?? null, products);
     if (code) return { index: u.index, code };
   }
   return null;

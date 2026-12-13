@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // ─── DB layer mocks (both the public quote and order creation read through these) ───
 
 const db = vi.hoisted(() => ({
-  stockItem: { findUnique: vi.fn() },
+  // `findMany`: no items with a «Показывать на сайте» listing.
+  stockItem: { findUnique: vi.fn(), findMany: vi.fn(async () => [] as unknown[]) },
   stockVariant: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));

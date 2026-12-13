@@ -10,6 +10,7 @@ import type { AnnouncementsDictionary } from "./announcements/types";
 import type { SublimationDictionary } from "./sublimation/types";
 import type { PrintMethodsDictionary } from "./printMethods/types";
 import type { ImportsDictionary } from "./imports/types";
+import type { ShopListingDictionary } from "./shopListing/types";
 import type { StockBulkDictionary } from "./stockBulk/types";
 import type { CorporateDictionary } from "./corporate/types";
 import type { ShopReportDictionary } from "./shopReport/types";
@@ -3084,6 +3085,7 @@ export interface TranslationDictionary {
   printMethods: PrintMethodsDictionary;
   imports: ImportsDictionary;
   stockBulk: StockBulkDictionary;
+  shopListing: ShopListingDictionary;
   /** «Заявки компаний» + settings «Уведомления». */
   corporate: CorporateDictionary;
   /** Admin «Сайт: заказы и воронка» report (orders part, nav, sub-tabs). */
@@ -3292,6 +3294,11 @@ export interface TranslationDictionary {
     dtfIncludedPrintHeight: string;
     dtfIncludedPrintUnit: string;
     dtfIncludedPrintHint: string;
+    /** Largest print of a DTF bag / toy or a sublimation blank; used by the site only. */
+    sitePrintSize: string;
+    sitePrintWidth: string;
+    sitePrintHeight: string;
+    sitePrintSizeHint: string;
     uvIncludedPrint: string;
     uvDtfMethod: string;
     uvIncludedPrintHint: string;

@@ -4,11 +4,15 @@ vi.mock("server-only", () => ({}));
 
 const db = vi.hoisted(() => ({
   stockVariant: { findMany: vi.fn() },
-  stockItem: { findMany: vi.fn() },
+  stockItem: { findMany: vi.fn(async () => [] as unknown[]) },
   printPricePreset: { findMany: vi.fn() },
   order: { update: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db, HEAVY_TX_OPTIONS: {} }));
+// No items published from their stock card: the code catalog only.
+vi.mock("@/lib/storefront/shopConfigServer", async () => ({
+  loadShopProductConfigs: async () => (await import("@/lib/storefront/catalogConfig")).SHOP_PRODUCTS,
+}));
 
 const create = vi.hoisted(() => ({
   resolveOrderLines: vi.fn(),

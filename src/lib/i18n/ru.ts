@@ -10,6 +10,7 @@ import { orderHistoryRu } from "./orderHistory/ru";
 import { sublimationRu } from "./sublimation/ru";
 import { printMethodsRu } from "./printMethods/ru";
 import { importsRu } from "./imports/ru";
+import { shopListingRu } from "./shopListing/ru";
 import { stockBulkRu } from "./stockBulk/ru";
 import { corporateRu } from "./corporate/ru";
 import { shopReportRu } from "./shopReport/ru";
@@ -2982,6 +2983,7 @@ export const ru: TranslationDictionary = {
   printMethods: printMethodsRu,
   imports: importsRu,
   stockBulk: stockBulkRu,
+  shopListing: shopListingRu,
   corporate: corporateRu,
   shopReport: shopReportRu,
   workshopAnalytics: workshopAnalyticsRu,
@@ -3206,6 +3208,10 @@ export const ru: TranslationDictionary = {
     dtfIncludedPrintHeight: "Высота принта в цене, см",
     dtfIncludedPrintUnit: "см",
     dtfIncludedPrintHint: "Принт этого размера уже входит в цену изделия. Пусто — как обычно: у кепок логотип до 5×9, у носков 10×10, у остальных вещей принт не входит и считается по прайсу. Другой размер в заказе — плюс или минус разница по прайсу. 0 — без принта в цене.",
+    sitePrintSize: "Самый большой принт на изделии",
+    sitePrintWidth: "Ширина самого большого принта, см",
+    sitePrintHeight: "Высота самого большого принта, см",
+    sitePrintSizeHint: "Нужно для сайта: покупателю предложим только форматы, которые помещаются. На цену в заказах студии не влияет.",
     uvIncludedPrint: "Принт UV в цене изделия",
     uvDtfMethod: "UV-DTF (наклейка)",
     uvIncludedPrintHint: "Размер принта, который входит в цену изделия (как у сублимационных кружек — цена с принтом). Галочка UV-DTF — изделие печатается наклейкой через плёнку (кружки без сублимации).",
