@@ -177,6 +177,23 @@ describe("a logo in the colour of the thermos", () => {
     expect(lost(pixels(50, ["#ffffff", 50]), COLOURS.red)).toBe(0);
   });
 
+  it("a dark logo on red or black is lost, mid-tones and gold on white are not", () => {
+    for (const navy of ["#000080", "#1f2a5c", "#1b2a6b", "#14532d", "#5b2a86"]) {
+      expect(lost(pixels(50, [navy, 50]), COLOURS.red), navy).toBe(1);
+      expect(lost(pixels(50, [navy, 50]), COLOURS.black), navy).toBe(1);
+      expect(lost(pixels(50, [navy, 50]), COLOURS.white), navy).toBe(0);
+      expect(lost(pixels(50, [navy, 50]), COLOURS.gold), navy).toBe(0);
+    }
+    for (const ink of ["#c9a24b", "#d4af37", "#ffd400", "#f28c28", "#4aa3df", "#0072ce", "#e30613"]) {
+      expect(lost(pixels(50, [ink, 50]), COLOURS.white), ink).toBe(0);
+      expect(lost(pixels(50, [ink, 50]), COLOURS.black), ink).toBe(0);
+    }
+    for (const ink of ["#0072ce", "#009640", "#4aa3df", "#c9a24b", "#808080"]) expect(lost(pixels(50, [ink, 50]), COLOURS.red), ink).toBe(0);
+    for (const ink of ["#0072ce", "#009640", "#e30613", "#4aa3df"]) expect(lost(pixels(50, [ink, 50]), COLOURS.gold), ink).toBe(0);
+    // Navy with a white and a green part on red: most of it is told apart.
+    expect(lost(pixels(50, ["#000080", 60], ["#ffffff", 25], ["#009640", 15]), COLOURS.red)).toBeLessThan(0.7);
+  });
+
   it("a multicolour logo with dark parts and an opaque picture are not reported", () => {
     const d = fillStarterPhotos(open("band-logo", "ro", COLOURS.black), [{ localId: "l", naturalW: 900, naturalH: 900 }]);
     const codes = (share: number | null) => evaluateStudioQuality(d, specs, { productColorHex: COLOURS.black, imageLostShare: () => share }).filter((i) => i.code === "logoContrast").map((i) => i.level);

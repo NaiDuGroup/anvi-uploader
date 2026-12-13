@@ -1,5 +1,5 @@
 import { PALETTE_MIN_DISTANCE, colorDistance } from "@/lib/editor/editorPalette";
-import { contrastRatio } from "./contrast";
+import { contrastRatio, relativeLuminance } from "./contrast";
 import type { StudioImageLayer } from "./document";
 import { orientedSize, photoEditKey } from "./photoEdit";
 import { drawLayerLocal, type StudioRenderAssets } from "./render";
@@ -16,6 +16,14 @@ const VISIBLE_ALPHA = 128;
 const CUT_OUT_SHARE = 0.05;
 /** Below this WCAG ratio a logo pixel does not stand out from the body. */
 const LOST_RATIO = 1.6;
+/**
+ * A dark ink on a dark body (navy on red or black, dark green on red) reads as
+ * one dark patch well above that, whatever the hues. Only dark on dark: with
+ * the same ratio a mid-tone (blue on red) or a gold on white still shows.
+ */
+const LOST_DARK_RATIO = 2.5;
+const DARK_INK_LUMINANCE = 0.1;
+const DARK_BODY_LUMINANCE = 0.18;
 const SIDE_PX = 64;
 
 export interface LogoPixels {
@@ -40,14 +48,18 @@ export function logoPixels(rgba: ArrayLike<number>): LogoPixels | null {
   return { colors: [...count].map(([hex, n]) => ({ hex, n })), visible };
 }
 
+function isLost(hex: string, under: string): boolean {
+  const ratio: number | null = contrastRatio(hex, under);
+  if (ratio == null) return false;
+  // Same lightness in another hue (red on green) still shows: both must be close.
+  if (ratio < LOST_RATIO && colorDistance(hex, under) < PALETTE_MIN_DISTANCE * 2) return true;
+  return ratio < LOST_DARK_RATIO && relativeLuminance(hex)! < DARK_INK_LUMINANCE && relativeLuminance(under)! < DARK_BODY_LUMINANCE;
+}
+
 /** Share of the visible pixels that cannot be told from `under`. Pure. */
 export function logoLostShare(p: LogoPixels, under: string): number {
   let lost = 0;
-  for (const c of p.colors) {
-    const ratio: number | null = contrastRatio(c.hex, under);
-    // Same lightness in another hue (red on green) still shows: both must be close.
-    if (ratio != null && ratio < LOST_RATIO && colorDistance(c.hex, under) < PALETTE_MIN_DISTANCE * 2) lost += c.n;
-  }
+  for (const c of p.colors) if (isLost(c.hex, under)) lost += c.n;
   return lost / p.visible;
 }
 
