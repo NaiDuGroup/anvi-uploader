@@ -12,6 +12,7 @@ import { buildActorNameResolver } from "@/lib/resolveActorNames";
 import { getStaffUsersMap } from "@/lib/staffUsersCache";
 import { ORDER_FILE_SELECT, ORDER_LINE_SELECT } from "@/lib/fetchWorkshopBoardData";
 import { groupLines, type RawOrder } from "./groupLines";
+import { sortBoardFiles } from "./sortBoardFiles";
 import {
   canEditOrderFromOverview,
   canSeeOrderMoney,
@@ -116,7 +117,7 @@ export async function fetchOrderOverview(
     logUsers.map((u) => [u.id, u.role === "customer" ? (u.studioCustomer?.isDealer ? "dealer" : "client") : u.role]),
   );
 
-  const files: WorkshopBoardFile[] = o.files.map((f) => ({
+  const files: WorkshopBoardFile[] = sortBoardFiles(o.files, o.orderLines).map((f) => ({
     id: f.id,
     fileName: f.fileName,
     fileUrl: f.fileUrl,
