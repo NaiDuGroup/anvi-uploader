@@ -5,8 +5,11 @@ vi.mock("server-only", () => ({}));
 const db = vi.hoisted(() => ({
   order: { findUnique: vi.fn() },
   corporateRequest: { findUnique: vi.fn() },
+  emailLog: { update: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
+const once = vi.hoisted(() => ({ claimOrderMessage: vi.fn(async (): Promise<string | null> => "row-1") }));
+vi.mock("@/lib/shop/orderMessageOnce", () => once);
 const views = vi.hoisted(() => ({
   loadShopOrderView: vi.fn(),
   shopLineDescriber: vi.fn(() => undefined),
@@ -82,6 +85,15 @@ describe("shop order alerts", () => {
     expect(tg.sendTelegram).not.toHaveBeenCalled();
     await alertShopOrderCreated("o1", { TELEGRAM_ALERT_UNPAID_ORDERS: "1" });
     expect((tg.sendTelegram.mock.calls[0] as unknown as [string])[0]).toContain("ещё не оплачен");
+  });
+
+  it("a new order alerts once: nothing when another request has sent it; the result is kept", async () => {
+    db.order.findUnique.mockResolvedValue({ ...ORDER, paymentProvider: "on_delivery" });
+    await alertShopOrderCreated("o1", {});
+    expect(db.emailLog.update).toHaveBeenCalledWith({ where: { id: "row-1" }, data: { status: "logged", error: null } });
+    once.claimOrderMessage.mockResolvedValueOnce(null);
+    await alertShopOrderCreated("o1", {});
+    expect(tg.sendTelegram).toHaveBeenCalledTimes(1);
   });
 
   it("pay-on-delivery orders always alert (they go straight to work)", async () => {

@@ -26,6 +26,7 @@ import {
   saveCheckoutDraft,
   type CheckoutDraft,
 } from "@/lib/storefront/checkoutDraft";
+import { checkoutContent, forgetSubmitId, sentSubmitId, submitIdFor } from "@/lib/storefront/checkoutSubmit";
 import { lineMissingFile } from "@/lib/storefront/fileRules";
 import { formatPrice } from "@/lib/storefront/format";
 import { itemsLabel, type ShopStringKey, type ShopT } from "@/lib/storefront/i18n";
@@ -128,7 +129,9 @@ export function CheckoutClient({
   const [leaving, setLeaving] = useState(false);
   const [unavailable, setUnavailable] = useState(!paymentAvailable);
   // Promo code: previewed by the server, priced again by the checkout.
-  const promo = useCheckoutPromo(lines, form.method, form.email, lang, quote.status === "done" ? String(quote.subtotal) : "");
+  const promo = useCheckoutPromo(lines, form.method, form.email, lang, quote.status === "done" ? String(quote.subtotal) : "", (code) =>
+    sentSubmitId(checkoutContent(form, lines, code)),
+  );
 
   const set = <K extends keyof CheckoutForm>(k: K, v: CheckoutForm[K]) => {
     const next: CheckoutForm = { ...form, [k]: v };
@@ -230,12 +233,14 @@ export function CheckoutClient({
     // Exactly these lines go into the order; anything added meanwhile stays in the cart.
     const sentIds: string[] = lines.map((l) => l.id);
     try {
+      const submitId: string = await submitIdFor(checkoutContent(form, lines, promo.applied?.code ?? null), promo.applied);
       const res = await fetch("/api/shop/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await turnstileHeaders()) },
         body: JSON.stringify({
           ...buildCheckoutBody(form, lines, lang, texts),
           ...(promo.applied ? { promoCode: promo.applied.code } : {}),
+          submitId,
         }),
       });
       const body: unknown = await res.json().catch(() => null);
@@ -260,6 +265,7 @@ export function CheckoutClient({
       switch (out.kind) {
         case "redirect":
           setLeaving(true);
+          forgetSubmitId();
           placeOrderFromCart({ token: out.created.publicToken, number: out.created.orderNumber, lineIds: sentIds });
           // Pay on delivery: the order page, not a payment page.
           if (!out.onDelivery) trackPaymentStart(out.created.publicToken);
@@ -268,6 +274,7 @@ export function CheckoutClient({
           window.location.assign(href(out.url));
           return;
         case "payment_soon":
+          forgetSubmitId();
           placeOrderFromCart({ token: out.token, number: out.orderNumber, lineIds: sentIds });
           void trackPurchase(out.orderNumber, total);
           setSoon({ orderNumber: out.orderNumber, token: out.token });
@@ -307,6 +314,12 @@ export function CheckoutClient({
           );
           break;
         }
+        case "lost":
+          setFormError(t("errOrderLost"));
+          break;
+        case "conflict":
+          setFormError(t("errOrderConflict"));
+          break;
         case "rate_limited":
           setFormError(t("errRateLimit"));
           break;
@@ -314,7 +327,7 @@ export function CheckoutClient({
           setFormError(t("errServer"));
       }
     } catch {
-      setFormError(t("errNetwork"));
+      setFormError(t("errOrderLost"));
     }
     setSubmitting(false);
   };

@@ -7,6 +7,7 @@ import {
   SHOP_ORDER_FILE_PREFIX,
   deliveryNeedsAddress,
 } from "./constants";
+import { submitIdSchema } from "@/lib/validations";
 import { SHOP_PRINT_MAX_FILES } from "@/lib/storefront/printPrices";
 import { shopLineDesignSchema } from "./designLine";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
@@ -120,6 +121,8 @@ export const shopCheckoutRequestSchema = z
     acceptTerms: z.literal(true, { message: "terms_required" }),
     /** Promo code typed by the customer; checked and priced on the server only (`promo/promoServer.ts`). */
     promoCode: z.string().trim().max(60).optional(),
+    /** Same id = the same submission sent again (`storefront/checkoutSubmit.ts`): one order. */
+    submitId: submitIdSchema.optional(),
   });
 
 export type ShopCheckoutRequest = z.infer<typeof shopCheckoutRequestSchema>;

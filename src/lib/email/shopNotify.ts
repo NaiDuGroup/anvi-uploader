@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { issueShopLoginToken } from "@/lib/shop/account/customers";
 import { shopSessionSecret, SHOP_LOGIN_TTL_MS } from "@/lib/shop/account/tokens";
+import { claimOrderMessage } from "@/lib/shop/orderMessageOnce";
 import { loadShopContacts } from "@/lib/storefront/contacts";
 import { formatPrice } from "@/lib/storefront/format";
 import { parseShopLang, type ShopLang } from "@/lib/storefront/i18n";
@@ -93,7 +94,14 @@ export async function notifyShopOrder(orderId: string, event: ShopOrderEvent, op
     if (!o || o.source !== "shop" || o.deletedAt || !o.customerEmail) return;
     if (event === "ready" && o.deliveryMethod !== "pickup") return;
     const template = TEMPLATE[event];
-    if (!opts.force) {
+    // The checkout may be answered twice (a lost answer, two requests at once): one request gets to send.
+    const claimed: string | null =
+      event === "created" && !opts.force
+        ? await claimOrderMessage(o.id, { template, provider: "pending", to: o.customerEmail, subject: "" })
+        : null;
+    if (event === "created" && !opts.force) {
+      if (!claimed) return;
+    } else if (!opts.force) {
       const sent = await prisma.emailLog.findFirst({
         where: { orderId: o.id, template, status: { in: ["sent", "logged"] } },
         select: { id: true },
@@ -122,14 +130,10 @@ export async function notifyShopOrder(orderId: string, event: ShopOrderEvent, op
       pickupAddress,
       payOnDelivery: o.paymentProvider === "on_delivery",
     });
-    await sendEmail({
-      to: o.customerEmail,
-      ...r,
-      template,
-      lang,
-      orderId: o.id,
-      shopCustomerId: o.shopCustomerId,
-    });
+    await sendEmail(
+      { to: o.customerEmail, ...r, template, lang, orderId: o.id, shopCustomerId: o.shopCustomerId },
+      claimed ? { log: (row) => prisma.emailLog.update({ where: { id: claimed }, data: row }) } : {},
+    );
   } catch (e) {
     console.error(`[shop-notify] ${event} e-mail for order ${orderId} failed:`, e);
   }

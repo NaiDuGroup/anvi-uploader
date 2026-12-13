@@ -1,0 +1,132 @@
+/**
+ * E2E: the answer to the storefront's checkout is cut after the server placed
+ * the order; the buyer taps again (also after a reload, or in another tab) →
+ * that very order, and an empty cart. Whatever he changed is an order of its own.
+ */
+import { test, expect, type BrowserContext, type Page } from "@playwright/test";
+
+const LOST = "Заказ, возможно, уже оформлен";
+const CART = "anvi_shop_cart_v1";
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+type Placed = { number: number; token: string };
+
+/** Cuts the first `cuts` answers once the server has given them; what it placed. */
+async function cutAnswers(page: Page, cuts: number): Promise<Placed[]> {
+  const placed: Placed[] = [];
+  await page.route("**/api/shop/checkout", async (route) => {
+    const res = await route.fetch();
+    const j = (await res.json()) as { orderNumber: number; publicToken: string };
+    placed.push({ number: j.orderNumber, token: j.publicToken });
+    if (placed.length <= cuts) await route.abort("connectionreset");
+    else await route.fulfill({ response: res });
+  });
+  return placed;
+}
+
+/** A cart with one photo-print line, as the product page leaves it. */
+async function fillCart(page: Page, lineId = "e2e-1") {
+  await page.goto("/shop?lang=ru");
+  const up = await page.request.post("/api/upload-url", { data: { fileName: "foto.png", contentType: "image/png", fileSize: PNG.length, scope: "order" } });
+  expect(up.ok(), await up.text()).toBe(true);
+  const { uploadUrl, fileKey, contentType } = (await up.json()) as { uploadUrl: string; fileKey: string; contentType?: string };
+  expect((await page.request.put(uploadUrl, { data: PNG, headers: { "Content-Type": contentType ?? "image/png" } })).ok()).toBe(true);
+  const line = {
+    id: lineId,
+    slug: "foto",
+    title: "Фото 10×15",
+    optionsText: "",
+    image: null,
+    quote: { kind: "print", mode: "photo", items: [{ size: "10x15", finish: "glossy", copies: 10 }] },
+    files: [{ fileKey, fileName: "foto.png" }],
+    lastTotal: null,
+    addedAt: 1,
+  };
+  await page.evaluate(([k, v]) => localStorage.setItem(k!, v!), [CART, JSON.stringify({ v: 1, lines: [line] })]);
+}
+
+async function toCheckout(page: Page, fill = true) {
+  await page.goto("/shop/checkout");
+  await expect(page.locator("#co-name")).toBeVisible();
+  if (fill) {
+    await page.locator("#co-name").fill("E2E Покупатель");
+    await page.locator("#co-phone").fill(`+3736${Date.now().toString().slice(-7)}`);
+  }
+  await page.locator("#co-terms").check();
+}
+
+const submit = (page: Page) => page.locator('form button[type="submit"]');
+const tap = async (page: Page, placed: Placed[]) => {
+  const n: number = placed.length + 1;
+  await submit(page).click();
+  await expect.poll(() => placed.length, { timeout: 30_000 }).toBe(n);
+};
+const cartLines = (page: Page) => page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? '{"lines":[]}') as { lines: unknown[] }).lines.length, CART);
+const onOrderPage = async (page: Page, o: Placed) => {
+  await expect(page).toHaveURL(new RegExp(`/comanda/${o.token}`), { timeout: 30_000 });
+  await expect(page.locator("body")).toContainText(String(o.number));
+  expect(await cartLines(page)).toBe(0);
+};
+
+test("lost twice, then the first order; the same again afterwards is a new one", async ({ page }) => {
+  const placed = await cutAnswers(page, 2);
+  await fillCart(page);
+  await toCheckout(page);
+  for (let i = 0; i < 2; i++) {
+    await tap(page, placed);
+    await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeVisible();
+    await expect(submit(page)).toBeEnabled();
+  }
+  expect(await cartLines(page)).toBe(1);
+  await tap(page, placed);
+  await onOrderPage(page, placed[0]!);
+  expect(new Set(placed.map((p) => p.token)).size).toBe(1);
+
+  await fillCart(page, "e2e-2");
+  await toCheckout(page, false);
+  await tap(page, placed);
+  await onOrderPage(page, placed[3]!);
+  expect(placed[3]!.token).not.toBe(placed[0]!.token);
+});
+
+test("after a reload, and in another tab, it is still the same order", async ({ page, context }: { page: Page; context: BrowserContext }) => {
+  const placed = await cutAnswers(page, 2);
+  await fillCart(page);
+  await toCheckout(page);
+  await tap(page, placed);
+  await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeVisible();
+  await toCheckout(page, false);
+  await tap(page, placed);
+  const other = await context.newPage();
+  const there = await cutAnswers(other, 0);
+  await toCheckout(other, false);
+  await tap(other, there);
+  await onOrderPage(other, there[0]!);
+  expect(new Set([...placed, ...there].map((p) => p.token)).size).toBe(1);
+  // The first tab sees the cart emptied.
+  await expect(page.locator("#co-name")).toHaveCount(0);
+});
+
+test("changed after a lost answer: another order; a refusal is not called lost", async ({ page }) => {
+  const placed = await cutAnswers(page, 1);
+  await fillCart(page);
+  await toCheckout(page);
+  await tap(page, placed);
+  await expect(submit(page)).toBeEnabled();
+  await page.locator("#co-method-courier_chisinau").check();
+  await page.locator("#co-address").fill("Mare 1");
+  await page.unroute("**/api/shop/checkout");
+  for (const [status, error, text] of [[409, "submit_conflict", "войдите снова"], [500, "checkout_failed", "Заказ не отправился"], [429, "rate", null]] as const) {
+    await page.route("**/api/shop/checkout", (r) => r.fulfill({ status, json: { error } }), { times: 1 });
+    await submit(page).click();
+    const alert = page.locator("form").getByRole("alert");
+    await expect(alert).toBeVisible();
+    if (text) await expect(alert).toContainText(text);
+    await expect(alert).not.toContainText(LOST);
+    await expect(submit(page)).toBeEnabled();
+  }
+  const then = await cutAnswers(page, 0);
+  await tap(page, then);
+  await onOrderPage(page, then[0]!);
+  expect(then[0]!.token).not.toBe(placed[0]!.token);
+});

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { claimOrderMessage } from "@/lib/shop/orderMessageOnce";
 import { loadShopOrderView, shopLineDescriber } from "@/lib/shop/orders";
 import { loadShopLineLabels } from "@/lib/storefront/lineLabelsServer";
 import { PRINT_ORIGIN } from "@/lib/storefront/shopHost";
@@ -24,7 +25,7 @@ import {
  * Staff Telegram alerts for storefront events. Every function swallows its
  * errors (logged); call them after the response (`runAfter`). Duplicates are
  * prevented by the callers: «paid» fires only on the call that settled the
- * order (`markShopOrderPaid` → "paid"), «created» once per checkout.
+ * order (`markShopOrderPaid` → "paid"), «created» claims its one message.
  */
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -93,8 +94,11 @@ export async function alertShopOrderCreated(orderId: string, env: Env = process.
   try {
     const a = await shopOrderAlert({ id: orderId });
     if (!a) return;
-    if (a.payOnDelivery) await sendTelegram(formatShopOrderOnDelivery(a));
-    else if (telegramUnpaidOrdersEnabled(env)) await sendTelegram(formatShopOrderCreated(a));
+    if (!a.payOnDelivery && !telegramUnpaidOrdersEnabled(env)) return;
+    const id = await claimOrderMessage(orderId, { template: "staff_order_created", provider: "telegram", to: "staff", subject: `№ ${a.orderNumber}` });
+    if (!id) return;
+    const sent = await sendTelegram(a.payOnDelivery ? formatShopOrderOnDelivery(a) : formatShopOrderCreated(a));
+    await prisma.emailLog.update({ where: { id }, data: { status: sent.status, error: sent.error ?? null } });
   } catch (e) {
     console.error("[staff-alert] new order alert failed:", e);
   }

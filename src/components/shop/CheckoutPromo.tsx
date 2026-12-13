@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SHOP_MIN_PAYABLE_MDL } from "@/lib/shop/constants";
 import type { CartLine } from "@/lib/storefront/cart";
+import { sentPromo, type SubmitPromo } from "@/lib/storefront/checkoutSubmit";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { promoReasonText, promoText } from "@/lib/storefront/promoText";
@@ -13,13 +14,8 @@ import { promoReasonText, promoText } from "@/lib/storefront/promoText";
  * checkout prices the code again and is the only one that counts.
  */
 
-export interface CheckoutPromoApplied {
-  code: string;
-  type: string;
-  discount: number;
-  /** The server cut the discount to keep the minimum payable. */
-  limited?: boolean;
-}
+/** `limited`: the server cut the discount to keep the minimum payable. */
+export type CheckoutPromoApplied = SubmitPromo;
 
 export interface CheckoutPromoState {
   applied: CheckoutPromoApplied | null;
@@ -44,9 +40,11 @@ export function useCheckoutPromo(
   lang: ShopLang,
   /** Changes whenever the cart is re-priced (e.g. the quoted subtotal). */
   cartKey: string,
+  /** The id this checkout was already sent with, with `code` applied (a lost answer): its own order holds the code. */
+  sentIdWith: (code: string) => Promise<string | null>,
 ): CheckoutPromoState {
-  const [applied, setApplied] = useState<CheckoutPromoApplied | null>(null);
-  const [code, setCode] = useState<string | null>(null);
+  const [applied, setApplied] = useState<CheckoutPromoApplied | null>(sentPromo);
+  const [code, setCode] = useState<string | null>(applied?.code ?? null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
@@ -62,6 +60,7 @@ export function useCheckoutPromo(
       setBusy(true);
       if (!quiet) setError(null);
       try {
+        const submitId = await sentIdWith(c.toUpperCase());
         const res = await fetch("/api/shop/promo", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -71,6 +70,7 @@ export function useCheckoutPromo(
             lines: lines.map((l) => ({ quote: l.quote })),
             delivery: { method },
             ...(email.trim() ? { email: email.trim() } : {}),
+            ...(submitId ? { submitId } : {}),
           }),
         });
         const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -98,7 +98,7 @@ export function useCheckoutPromo(
         if (my === seq.current) setBusy(false);
       }
     },
-    [lines, method, email, lang],
+    [lines, method, email, lang, sentIdWith],
   );
 
   // Delivery, e-mail or cart changed: the applied code is checked again (free delivery, limits, min total).

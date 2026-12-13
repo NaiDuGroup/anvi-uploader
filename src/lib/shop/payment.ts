@@ -80,6 +80,8 @@ export interface StartPaymentInput {
    * meanwhile (nothing written) → {@link PaymentAlreadyPaidError}.
    */
   persist?: (data: { paymentMeta: PaynetPaymentMeta; paymentRef?: string }) => Promise<boolean | void>;
+  /** Only the payment that is already open (a repeated checkout): {@link PaymentNotOpenError} instead of a new one. */
+  openOnly?: boolean;
 }
 
 export interface StartPaymentResult {
@@ -139,6 +141,14 @@ export class PaymentCheckFailedError extends Error {
   constructor(readonly reason: unknown) {
     super(`payment_check_failed: ${reason instanceof Error ? reason.message : String(reason)}`);
     this.name = "PaymentCheckFailedError";
+  }
+}
+
+/** `openOnly`: the order has no payment the buyer could be sent back to. */
+export class PaymentNotOpenError extends Error {
+  constructor() {
+    super("payment_not_open");
+    this.name = "PaymentNotOpenError";
   }
 }
 
@@ -259,6 +269,7 @@ export async function startPaynetPayment(
     attempt = !p && metaIsLatest && !meta?.link ? latest : latest + 1;
   }
 
+  if (input.openOnly) throw new PaymentNotOpenError();
   for (let tries = 0; tries < 10 && attempt < PAYNET_ATTEMPTS; tries++, attempt++) {
     const paynetOrder = paynetOrderNumber(input.orderNumber, attempt, cfg.orderBase);
     // Paynet already holds this number (an older flow, a lost answer): never POST it again.
