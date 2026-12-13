@@ -467,7 +467,7 @@ function StudioShopBody({
           ) : null}
           <PrimaryAction
             api={api}
-            hidePrice={(isPen || isSheet) && api.isPhone}
+            hidePrice={(isPen || isSheet || host != null) && api.isPhone}
             onContinue={() => {
               setFromForm(false);
               setVerifyBack("edit");

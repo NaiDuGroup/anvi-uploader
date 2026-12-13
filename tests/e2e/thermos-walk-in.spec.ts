@@ -143,6 +143,13 @@ test("an element not yet selected follows the finger in one movement", async ({ 
   await page.locator("[data-studio-personalise-edit]").tap();
   await expect(page.locator("[data-studio-canvas] canvas").first()).toBeVisible({ timeout: 30_000 });
   await expect.poll(async () => (await letters(page)).stripW, { timeout: 15_000 }).toBeGreaterThan(200);
+  // The whole top bar fits, also with the long «Продолжить» on a small phone (it was cut on iPhone).
+  for (const width of [320, 375, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const right = await page.locator("[data-studio-root] header").evaluate((h) => Math.max(...[...h.querySelectorAll("button, a")].map((e) => e.getBoundingClientRect().right)));
+    expect(right).toBeLessThanOrEqual(width);
+  }
+  await expect.poll(async () => (await letters(page)).stripW, { timeout: 15_000 }).toBeGreaterThan(200);
   // The design opens with nothing selected: no toolbar under the canvas yet.
   await expect(page.locator("[data-studio-root] [role=toolbar]")).toHaveCount(0);
   const before = await letters(page);

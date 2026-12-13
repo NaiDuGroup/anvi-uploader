@@ -802,7 +802,8 @@ export function StudioApp({
       </button>
       <span className="hidden text-[13px] whitespace-nowrap text-(--muted2) xl:inline">{extensions.status ? extensions.status(api) : t("autosaved")}</span>
       <span className="flex-1" />
-      {host ? host.langSwitch : <StudioLangSwitch />}
+      {/* Walk-in page, phone editor: the bar has room for the long «Продолжить» only without it (it is on every other step). */}
+      {!host ? <StudioLangSwitch /> : isPhone && !screen ? null : host.langSwitch}
       <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline">{product.name}</span>
       {hasColorChoice(colorChoices) ? (
         <div className="hidden items-center gap-1 md:flex lg:gap-1.5" role="group" aria-label={t("productColor")}>

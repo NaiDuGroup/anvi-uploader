@@ -639,12 +639,14 @@ export function StudioCanvas(props: StudioCanvasProps) {
                   <Group>
                     <Rect x={-px(6)} y={-px(12)} width={W + px(12)} height={px(5)} fill="#131315" cornerRadius={px(2)} />
                     {/* Above the strip; with the top out of the view, at the top of what is seen. */}
-                    <Text text={`▲ ${labels.lid}`} x={W / 2 - px(60)} y={Math.max(-px(28), (6 - oy) / scale)} width={px(120)} align="center" fontSize={px(11)} fontStyle="800" fill={oy < 0 ? readableInk(surface.background ?? productColor ?? "#ffffff") : "#14213d"} opacity={oy < 0 ? 0.75 : 1} />
+                    <Text text={labels.lid} x={W / 2 - px(60)} y={Math.max(-px(28), (6 - oy) / scale)} width={px(120)} align="center" fontSize={px(11)} fontStyle="800" fill={oy < 0 ? readableInk(surface.background ?? productColor ?? "#ffffff") : "#14213d"} opacity={oy < 0 ? 0.75 : 1} />
                   </Group>
                 ) : (
                   <Group>
                     <Rect x={-px(7)} y={-px(4)} width={px(4)} height={H + px(8)} fill="#131315" cornerRadius={px(2)} />
-                    <Text text={`◀ ${labels.lid}`} x={-px(7)} y={H + px(8)} fontSize={px(11)} fontStyle="800" fill="#14213d" />
+                    {/* Drawn, not typed: iOS has no «◀» and shows a boxed question mark. */}
+                    <Line points={[-px(7), H + px(13.5), 0, H + px(9.5), 0, H + px(17.5)]} closed fill="#14213d" />
+                    <Text text={labels.lid} x={px(4)} y={H + px(8)} fontSize={px(11)} fontStyle="800" fill="#14213d" />
                   </Group>
                 )
               ) : null}
