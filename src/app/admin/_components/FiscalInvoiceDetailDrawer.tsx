@@ -72,7 +72,6 @@ export default function FiscalInvoiceDetailDrawer({
     >
       <div
         className="absolute inset-0 touch-none bg-black/30"
-        onClick={onClose}
         aria-hidden
       />
       <aside className="relative flex h-full w-full max-w-xl flex-col overflow-y-auto overscroll-contain bg-white shadow-xl">

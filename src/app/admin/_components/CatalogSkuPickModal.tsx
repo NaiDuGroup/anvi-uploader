@@ -156,11 +156,9 @@ function CatalogSkuPickModalOpen(
 
   return (
     <div className="fixed inset-0 z-[140] flex items-center justify-center p-3 sm:p-6">
-      <button
-        type="button"
+      <div
         className="absolute inset-0 touch-none bg-black/45"
-        aria-label={t.admin.newOrderPage.cancel}
-        onClick={onClose}
+        aria-hidden
       />
       <div
         className="relative flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white text-gray-900 shadow-xl"

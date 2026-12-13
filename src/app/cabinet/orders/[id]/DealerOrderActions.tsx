@@ -173,7 +173,6 @@ export function DealerCancelDialog({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4"
-      onClick={() => !busy && onClose()}
     >
       <div
         role="dialog"

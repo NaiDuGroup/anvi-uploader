@@ -442,13 +442,9 @@ function ModalShell({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
-      <button
-        type="button"
+      <div
         className="absolute inset-0 touch-none bg-black/45"
-        aria-label={t.cabinet.orderFileClose}
-        onClick={() => {
-          if (!busy) onClose();
-        }}
+        aria-hidden
       />
       <div
         role="dialog"

@@ -114,7 +114,7 @@ export function OrderOverviewDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end" data-testid="order-overview-drawer">
-      <div className="absolute inset-0 touch-none bg-black/30" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 touch-none bg-black/30" aria-hidden />
       <aside
         role="dialog"
         aria-modal="true"

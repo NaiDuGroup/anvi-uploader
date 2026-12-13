@@ -41,7 +41,7 @@ export default function ClearLayoutIssueDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" data-testid="clear-layout-issue-dialog">
-      <div className="absolute inset-0 touch-none bg-black/50" onClick={close} />
+      <div className="absolute inset-0 touch-none bg-black/50" />
       <div
         role="alertdialog"
         aria-modal="true"

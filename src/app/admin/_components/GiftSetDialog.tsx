@@ -193,7 +193,7 @@ export function GiftSetDialog({
 
   return (
     <div className="fixed inset-0 z-[140] flex items-center justify-center p-3 sm:p-6">
-      <button type="button" className="absolute inset-0 touch-none bg-black/45" aria-label={g.cancel} onClick={onClose} />
+      <div className="absolute inset-0 touch-none bg-black/45" aria-hidden />
       <div
         className="relative flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white text-gray-900 shadow-xl"
         role="dialog"
