@@ -5,7 +5,7 @@
 
 # Politica de confidențialitate
 
-*Versiune în vigoare din: [DE CONFIRMAT: data publicării]*
+*Versiune în vigoare din: 13.12.2026*
 
 Această politică explică ce date personale colectăm în magazinul online https://anvi.md, de ce, cât timp le păstrăm și ce drepturi aveți. Prelucrăm datele în conformitate cu **Legea nr. 195/2024 privind protecția datelor cu caracter personal**, în vigoare din 23.08.2026 (a înlocuit Legea nr. 133/2011).
 
@@ -144,7 +144,7 @@ Putem actualiza această politică. Versiunea nouă se publică pe site cu data 
 
 # Политика конфиденциальности
 
-*Действует с: [ПОДТВЕРДИТЬ: дата публикации]*
+*Действует с: 13.12.2026*
 
 Эта политика объясняет:
 - какие персональные данные мы собираем в интернет-магазине https://anvi.md;
@@ -289,7 +289,7 @@ E-mail: anvi.studio.md@gmail.com
 
 # Privacy policy
 
-*In force from: [TO CONFIRM: publication date]*
+*In force from: 13 December 2026*
 
 This policy explains what personal data we collect in the online shop https://anvi.md, why, how long we keep it and what rights you have. We process data in accordance with **Law no. 195/2024 on personal data protection**, in force since 23.08.2026 (it replaced Law no. 133/2011).
 

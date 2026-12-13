@@ -5,7 +5,7 @@
 
 # Termeni și condiții de vânzare
 
-*Versiune în vigoare din: [DE CONFIRMAT: data publicării]*
+*Versiune în vigoare din: 13.12.2026*
 
 ## 1. Vânzătorul
 
@@ -109,7 +109,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 # Условия продажи
 
-*Действуют с: [ПОДТВЕРДИТЬ: дата публикации]*
+*Действуют с: 13.12.2026*
 
 ## 1. Продавец
 
@@ -232,7 +232,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 # Terms and conditions of sale
 
-*In force from: [TO CONFIRM: publication date]*
+*In force from: 13 December 2026*
 
 ## 1. The seller
 

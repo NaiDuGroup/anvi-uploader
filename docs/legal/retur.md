@@ -5,7 +5,7 @@
 
 # Politica de retur și reclamații
 
-*Versiune în vigoare din: [DE CONFIRMAT: data publicării]*
+*Versiune în vigoare din: 13.12.2026*
 
 Această politică face parte din Termenii și condițiile de vânzare ai magazinului https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
@@ -82,7 +82,7 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Inspectoratul
 
 # Возврат и претензии
 
-*Действует с: [ПОДТВЕРДИТЬ: дата публикации]*
+*Действует с: 13.12.2026*
 
 Эта политика — часть Условий продажи интернет-магазина https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
@@ -163,7 +163,7 @@ ANVI-STUDIO GROUP SRL · ул. Алба-Юлия 77/18, Кишинёв · +373 7
 
 # Returns and complaints policy
 
-*In force from: [TO CONFIRM: publication date]*
+*In force from: 13 December 2026*
 
 This policy is part of the Terms and conditions of sale of the shop https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
