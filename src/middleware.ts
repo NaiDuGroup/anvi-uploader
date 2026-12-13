@@ -3,6 +3,7 @@ import { SHOP_LANG_COOKIE } from "@/lib/storefront/i18n";
 import {
   SHOP_PATH_HEADER,
   SHOP_REQUEST_HEADER,
+  SHOP_URL_LANG_HEADER,
   isShopHost,
   isShopLaunched,
   routeShopRequest,
@@ -77,6 +78,8 @@ function shopHostMiddleware(request: NextRequest): NextResponse {
     case "rewrite": {
       const headers = new Headers(request.headers);
       headers.set(SHOP_PATH_HEADER, shopRelPath(pathname));
+      if (lang) headers.set(SHOP_URL_LANG_HEADER, lang);
+      else headers.delete(SHOP_URL_LANG_HEADER);
       withShopLangCookie(request, headers, lang);
       if (route.kind === "next") {
         res = NextResponse.next({ request: { headers } });

@@ -5,19 +5,19 @@
 
 # Termeni și condiții de vânzare
 
-*Versiune în vigoare din: [DE CONFIRMAT: data publicării]*
+*Versiune în vigoare din: 13.12.2026*
 
 ## 1. Vânzătorul
 
 Magazinul online **https://anvi.md** („Magazinul”) aparține:
 
 - **ANVI-STUDIO GROUP SRL**
-- IDNO (cod fiscal): **1023600000396** [DE CONFIRMAT: IDNO corect]
-- Sediul juridic: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54 [DE CONFIRMAT: sediul juridic conform extrasului din Registrul de stat]
+- IDNO (cod fiscal): **1023600000396**
+- Sediul juridic: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54
 - Studioul (punct de ridicare): str. Alba-Iulia 77/18, Chișinău
-- Telefon: +373 79 545 631 [DE CONFIRMAT: telefonul pentru clienții magazinului]
-- E-mail: [DE CONFIRMAT: adresa de e-mail pentru clienți, de ex. shop@anvi.md]
-- Statut TVA: [DE CONFIRMAT: plătitor de TVA, cod TVA …]
+- Telefon: +373 79 545 631
+- E-mail: anvi.studio.md@gmail.com
+- Statut TVA: plătitor de TVA (cota standard 20%)
 
 În acești termeni „noi” înseamnă ANVI-STUDIO GROUP SRL, iar „Clientul” înseamnă persoana care plasează o comandă.
 
@@ -27,33 +27,33 @@ Produse personalizate, imprimate după fișierul trimis de Client: carnete A5 ș
 
 ## 3. Comanda și încheierea contractului
 
-1. Clientul alege produsul, încarcă fișierul, indică datele de livrare și plătește comanda online.
+1. Clientul alege produsul, încarcă fișierul, indică datele de livrare și plasează comanda.
 2. La plasarea comenzii, Clientul confirmă că a citit și acceptă acești Termeni, Politica de retur și reclamații și Politica de confidențialitate.
-3. **Contractul se consideră încheiat după plata integrală a comenzii.** Primiți apoi pe e-mail confirmarea comenzii cu lista produselor, prețul, livrarea și linkul spre pagina comenzii.
+3. **Contractul se consideră încheiat:** la plata online — după plata integrală a comenzii; la plata la primire — când confirmăm comanda. Primiți pe e-mail confirmarea comenzii cu lista produselor, prețul, livrarea și linkul spre pagina comenzii.
 4. La prima comandă, pe adresa de e-mail indicată se creează automat un cont de client. Intrarea în cont se face printr-un link trimis pe e-mail, fără parolă. În cont vedeți comenzile și fișierele dvs.
 5. Putem refuza sau anula o comandă înainte de producție, cu restituirea integrală a banilor, dacă: fișierul are conținut ilegal sau ofensator (vezi p. 9), produsul nu mai este disponibil, prețul afișat conține o eroare evidentă sau comanda nu poate fi realizată tehnic. Vă anunțăm și vă propunem o alternativă, dacă există.
 
 ## 4. Prețuri
 
-1. Prețurile sunt în lei moldovenești (MDL) și includ TVA [DE CONFIRMAT: dacă firma este plătitoare de TVA; altfel scrieți „TVA nu se aplică”].
+1. Prețurile sunt în lei moldovenești (MDL) și includ TVA.
 2. Prețul livrării se afișează separat, înainte de plată.
-3. Prețul valabil este cel afișat în momentul plasării comenzii. Modificările ulterioare de preț nu afectează comenzile deja plătite.
+3. Prețul valabil este cel afișat în momentul plasării comenzii. Modificările ulterioare de preț nu afectează comenzile deja plasate.
 
 ## 5. Plata
 
-1. Plata se face **doar online, în avans, integral**, cu **cardul bancar Visa sau Mastercard** ori prin **Paynet** (portofelul electronic Paynet sau terminalele de plată Paynet). Plățile sunt procesate de sistemul de plăți **Paynet** (paynet.md).
-2. Nu acceptăm plata la livrare (ramburs).
-3. Datele cardului sunt introduse pe pagina Paynet. Noi nu vedem și nu păstrăm datele cardului dvs.
-4. Producția începe numai după confirmarea plății.
-5. Comenzile neachitate nu se produc. Fișierele lor se șterg automat după 6 luni.
+1. **Metodele de plată disponibile sunt afișate la finalizarea comenzii.** Ele pot fi: **online, în avans și integral** — cu cardul bancar Visa sau Mastercard ori prin Paynet (portofelul electronic sau terminalele de plată Paynet) — sau **la primire** — în numerar sau cu cardul, la ridicarea de la studio ori la livrare.
+2. Plățile online sunt procesate de sistemul de plăți **Paynet** (paynet.md). La plata la primire nu achitați nimic online.
+3. La plata online, datele cardului sunt introduse pe pagina Paynet. Noi nu vedem și nu păstrăm datele cardului dvs.
+4. La plata online, producția începe după confirmarea plății. La plata la primire, producția începe după plasarea comenzii.
+5. Comenzile cu plată online care nu au fost achitate nu se produc. Fișierele lor se șterg automat după 6 luni.
 
 ### Restituirea banilor
 
-Aveți dreptul să returnați sau să reclamați produsele în condițiile [Politicii de retur și reclamații](https://anvi.md/retur). Când restituirea este acceptată, banii se întorc prin Paynet pe același card sau în același cont Paynet cu care s-a făcut plata. Inițiem restituirea în cel mult **[DE CONFIRMAT: X zile] lucrătoare** de la acceptarea reclamației sau a anulării; timpul până când banii apar pe card depinde de banca dvs.
+Aveți dreptul să returnați sau să reclamați produsele în condițiile [Politicii de retur și reclamații](https://anvi.md/retur). Când restituirea este acceptată, banii se întorc prin metoda cu care ați plătit: la plata online — prin Paynet, pe același card sau în același cont Paynet; la plata în numerar — în numerar la studio sau, de comun acord, prin transfer bancar. Inițiem restituirea în cel mult **14 zile calendaristice** de la depunerea reclamației sau a cererii de anulare; timpul până când banii apar pe card depinde de banca dvs.
 
 ## 6. Producția
 
-1. Termenul de producție este de obicei **[DE CONFIRMAT: 1–3 zile lucrătoare]** de la confirmarea plății. Pentru unele produse sau cantități mari termenul poate fi mai lung și îl indicăm la comandă.
+1. Termenul de producție este de obicei **1–2 zile lucrătoare** de la confirmarea plății online sau, la plata la primire, de la plasarea comenzii. Pentru unele produse sau cantități mari termenul poate fi mai lung și îl indicăm la comandă.
 2. Dacă fișierul are probleme tehnice (rezoluție mică, proporții greșite, dimensiune nepotrivită), vă putem contacta înainte de imprimare. Timpul de așteptare a răspunsului dvs. nu intră în termenul de producție.
 3. Nu trimitem o machetă spre aprobare pentru fiecare comandă, decât dacă este indicat la produs [DE CONFIRMAT: dacă se trimite machetă/previzualizare spre aprobare].
 
@@ -74,7 +74,7 @@ Aveți dreptul să returnați sau să reclamați produsele în condițiile [Poli
 ## 8. Recepția comenzii și reclamațiile
 
 1. Vă rugăm să verificați coletul la primire, în prezența curierului, dacă este posibil. Dacă ambalajul e deteriorat, notați acest lucru la curier și fotografiați coletul.
-2. Defectele vizibile (imprimare greșită, produs deteriorat, alt produs, lipsă de produse) se reclamă în **[DE CONFIRMAT: 3 zile]** de la primire, cu fotografii.
+2. Defectele vizibile (imprimare greșită, produs deteriorat, alt produs, lipsă de produse) vă rugăm să le anunțați în **3 zile** de la primire, cu fotografii. Dacă anunțați mai târziu, vă păstrați drepturile prevăzute de lege (până la 2 luni de la data la care ați observat defectul).
 3. Procedura completă, remediile și restituirea banilor sunt descrise în **Politica de retur și reclamații**.
 4. **Produsele personalizate nu pot fi returnate în baza dreptului de retragere de 14 zile**, deoarece sunt realizate după specificațiile Clientului. Aceasta nu afectează drepturile dvs. pentru produse cu defecte.
 
@@ -96,8 +96,8 @@ Aveți dreptul să returnați sau să reclamați produsele în condițiile [Poli
 
 ## 11. Soluționarea litigiilor
 
-1. Vă rugăm să ne contactați mai întâi: încercăm să rezolvăm orice problemă amiabil, în termen de [DE CONFIRMAT: 14 zile] de la reclamație.
-2. Dacă nu ajungem la o înțelegere, puteți depune o petiție la **Agenția pentru Protecția Consumatorilor și Supravegherea Pieței** (APCSP, apc.gov.md [DE CONFIRMAT: site-ul actual al Agenției]).
+1. Vă rugăm să ne contactați mai întâi: încercăm să rezolvăm orice problemă amiabil, în termen de 14 zile calendaristice de la reclamație.
+2. Dacă nu ajungem la o înțelegere, puteți depune o petiție la **Inspectoratul de Stat pentru Supravegherea Produselor Nealimentare și Protecția Consumatorilor** (consumator.gov.md).
 3. Litigiile nesoluționate pe cale amiabilă se examinează de instanțele de judecată competente ale Republicii Moldova.
 4. Contractului i se aplică legislația Republicii Moldova, inclusiv Codul civil, Legea nr. 105/2003 privind protecția consumatorilor și Legea nr. 284/2004 privind comerțul electronic.
 
@@ -109,19 +109,19 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 # Условия продажи
 
-*Действуют с: [ПОДТВЕРДИТЬ: дата публикации]*
+*Действуют с: 13.12.2026*
 
 ## 1. Продавец
 
 Интернет-магазин **https://anvi.md** («Магазин») принадлежит:
 
 - **ANVI-STUDIO GROUP SRL**
-- IDNO (фискальный код): **1023600000396** [ПОДТВЕРДИТЬ: правильный IDNO]
-- Юридический адрес: мун. Кишинёв, ул. Алба Юлия 77/18, бл. 5, оф. 54 [ПОДТВЕРДИТЬ: юридический адрес по выписке из Госрегистра]
+- IDNO (фискальный код): **1023600000396**
+- Юридический адрес: мун. Кишинёв, ул. Алба Юлия 77/18, бл. 5, оф. 54
 - Студия (пункт выдачи): ул. Алба-Юлия 77/18, Кишинёв
-- Телефон: +373 79 545 631 [ПОДТВЕРДИТЬ: телефон для клиентов магазина]
-- E-mail: [ПОДТВЕРДИТЬ: e-mail для клиентов, например shop@anvi.md]
-- Статус НДС: [ПОДТВЕРДИТЬ: плательщик НДС, код НДС …]
+- Телефон: +373 79 545 631
+- E-mail: anvi.studio.md@gmail.com
+- Статус НДС: плательщик НДС (стандартная ставка 20%)
 
 Здесь «мы» означает ANVI-STUDIO GROUP SRL, а «Клиент» означает человека, который оформляет заказ.
 
@@ -131,9 +131,9 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 ## 3. Заказ и заключение договора
 
-1. Клиент выбирает товар, загружает файл, указывает данные доставки и оплачивает заказ онлайн.
+1. Клиент выбирает товар, загружает файл, указывает данные доставки и оформляет заказ.
 2. Оформляя заказ, Клиент подтверждает, что прочитал и принимает эти Условия, Политику возврата и претензий и Политику конфиденциальности.
-3. **Договор считается заключённым после полной оплаты заказа.** После оплаты вы получите на e-mail подтверждение: список товаров, цену, способ доставки и ссылку на страницу заказа.
+3. **Договор считается заключённым:** при оплате онлайн — после полной оплаты заказа; при оплате при получении — когда мы подтвердили заказ. На e-mail придёт подтверждение: список товаров, цена, способ доставки и ссылка на страницу заказа.
 4. При первом заказе на указанный e-mail автоматически создаётся личный кабинет. Вход в кабинет без пароля, по ссылке, которую мы присылаем на e-mail. В кабинете видны ваши заказы и файлы.
 5. До начала производства мы можем отказать в заказе или отменить его и полностью вернуть деньги, если:
    - в файле незаконное или оскорбительное содержание (см. п. 9);
@@ -145,25 +145,25 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 ## 4. Цены
 
-1. Цены указаны в молдавских леях (MDL) и включают НДС [ПОДТВЕРДИТЬ: является ли фирма плательщиком НДС; если нет, написать «НДС не применяется»].
+1. Цены указаны в молдавских леях (MDL) и включают НДС.
 2. Стоимость доставки показывается отдельно до оплаты.
-3. Действует цена на момент оформления заказа. Если цена изменится позже, это не затронет уже оплаченные заказы.
+3. Действует цена на момент оформления заказа. Если цена изменится позже, это не затронет уже оформленные заказы.
 
 ## 5. Оплата
 
-1. Оплата **только онлайн, заранее и полностью** — **банковской картой Visa или Mastercard** либо через **Paynet** (электронный кошелёк Paynet или платёжные терминалы Paynet). Платежи обрабатывает платёжная система **Paynet** (paynet.md).
-2. Оплату при получении (наложенный платёж) мы не принимаем.
-3. Данные карты вводятся на странице Paynet. Мы их не видим и не храним.
-4. Производство начинается только после подтверждения оплаты.
-5. Неоплаченные заказы не выполняются. Их файлы автоматически удаляются через 6 месяцев.
+1. **Доступные способы оплаты показаны при оформлении заказа.** Это может быть оплата **онлайн, заранее и полностью** — банковской картой Visa или Mastercard либо через Paynet (электронный кошелёк или платёжные терминалы Paynet) — или оплата **при получении** — наличными или картой, при самовывозе из студии или при доставке.
+2. Онлайн-платежи обрабатывает платёжная система **Paynet** (paynet.md). При оплате при получении онлайн ничего платить не нужно.
+3. При оплате онлайн данные карты вводятся на странице Paynet. Мы их не видим и не храним.
+4. При оплате онлайн производство начинается после подтверждения оплаты. При оплате при получении — после оформления заказа.
+5. Заказы с онлайн-оплатой, которые не оплачены, не выполняются. Их файлы автоматически удаляются через 6 месяцев.
 
 ### Возврат денег
 
-Вы можете вернуть товар или подать претензию на условиях раздела [«Возврат и претензии»](https://anvi.md/retur). Если возврат принят, деньги возвращаются через Paynet на ту же карту или тот же счёт Paynet, с которых была оплата. Мы оформляем возврат не позже чем через **[ПОДТВЕРДИТЬ: X] рабочих дней** после того, как приняли претензию или отмену; срок зачисления денег на карту зависит от вашего банка.
+Вы можете вернуть товар или подать претензию на условиях раздела [«Возврат и претензии»](https://anvi.md/retur). Если возврат принят, деньги возвращаются тем же способом, которым вы платили: при оплате онлайн — через Paynet на ту же карту или тот же счёт Paynet; при оплате наличными — наличными в студии или, по договорённости, банковским переводом. Мы оформляем возврат не позже чем через **14 календарных дней** после вашей претензии или просьбы об отмене; срок зачисления денег на карту зависит от вашего банка.
 
 ## 6. Производство
 
-1. Обычный срок производства **[ПОДТВЕРДИТЬ: 1–3 рабочих дня]** с момента подтверждения оплаты. Для некоторых товаров и больших тиражей срок может быть больше. Мы укажем его при заказе.
+1. Обычный срок производства **1–2 рабочих дня** с момента подтверждения онлайн-оплаты или, при оплате при получении, с момента оформления заказа. Для некоторых товаров и больших тиражей срок может быть больше. Мы укажем его при заказе.
 2. Если с файлом есть технические проблемы (низкое разрешение, неверные пропорции, неподходящий размер), мы можем связаться с вами до печати. Пока мы ждём вашего ответа, срок производства не идёт.
 3. Макет на согласование для каждого заказа не отправляется, если это не указано у товара [ПОДТВЕРДИТЬ: отправляется ли макет/превью на согласование].
 
@@ -184,7 +184,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 ## 8. Приёмка заказа и претензии
 
 1. Проверьте посылку при получении, по возможности при курьере. Если упаковка повреждена, скажите об этом курьеру и сфотографируйте посылку.
-2. О видимых дефектах сообщите в течение **[ПОДТВЕРДИТЬ: 3 дней]** после получения и приложите фото. Видимые дефекты: ошибка печати, повреждённый товар, не тот товар, недостача.
+2. О видимых дефектах просим сообщить в течение **3 дней** после получения и приложить фото. Если сообщите позже, ваши права по закону сохраняются (до 2 месяцев с дня, когда вы заметили дефект). Видимые дефекты: ошибка печати, повреждённый товар, не тот товар, недостача.
 3. Порядок претензий, способы решения и возврат денег описаны в **Политике возврата и претензий**.
 4. **Персонализированные товары нельзя вернуть по праву отказа в течение 14 дней**, потому что они изготовлены по спецификации Клиента. Ваши права при дефектах товара от этого не меняются.
 
@@ -219,8 +219,8 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 ## 11. Разрешение споров
 
-1. Сначала свяжитесь с нами. Мы постараемся решить любую проблему мирно в течение [ПОДТВЕРДИТЬ: 14 дней] после претензии.
-2. Если договориться не удалось, вы можете подать петицию в **Агентство по защите прав потребителей и надзору за рынком** (Agenția pentru Protecția Consumatorilor și Supravegherea Pieței, APCSP, apc.gov.md [ПОДТВЕРДИТЬ: актуальный сайт Агентства]).
+1. Сначала свяжитесь с нами. Мы постараемся решить любую проблему мирно в течение 14 календарных дней после претензии.
+2. Если договориться не удалось, вы можете подать петицию в **Государственный инспекторат по надзору за непродовольственными товарами и защите прав потребителей** (Inspectoratul de Stat pentru Supravegherea Produselor Nealimentare și Protecția Consumatorilor, consumator.gov.md).
 3. Если спор не решён мирно, его рассматривают компетентные суды Республики Молдова.
 4. К договору применяется законодательство Республики Молдова, включая Гражданский кодекс, Закон № 105/2003 о защите прав потребителей и Закон № 284/2004 об электронной торговле.
 
@@ -232,19 +232,19 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 # Terms and conditions of sale
 
-*In force from: [TO CONFIRM: publication date]*
+*In force from: 13 December 2026*
 
 ## 1. The seller
 
 The online shop **https://anvi.md** (the "Shop") belongs to:
 
 - **ANVI-STUDIO GROUP SRL**
-- IDNO (tax code): **1023600000396** [TO CONFIRM: correct IDNO]
-- Registered office: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54 [TO CONFIRM: registered office as per the State Register extract]
+- IDNO (tax code): **1023600000396**
+- Registered office: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54
 - Studio (pickup point): str. Alba-Iulia 77/18, Chișinău
-- Phone: +373 79 545 631 [TO CONFIRM: phone number for shop customers]
-- Email: [TO CONFIRM: customer email address, e.g. shop@anvi.md]
-- VAT status: [TO CONFIRM: VAT payer, VAT code …]
+- Phone: +373 79 545 631
+- Email: anvi.studio.md@gmail.com
+- VAT status: VAT payer (standard rate 20%)
 
 In these terms, "we" means ANVI-STUDIO GROUP SRL and "the Customer" means the person who places an order.
 
@@ -254,33 +254,33 @@ Personalised products printed from the file the Customer sends: A5 notebooks and
 
 ## 3. Placing an order and concluding the contract
 
-1. The Customer chooses the product, uploads the file, enters the delivery details and pays for the order online.
+1. The Customer chooses the product, uploads the file, enters the delivery details and places the order.
 2. By placing an order, the Customer confirms that they have read and accept these Terms, the Returns and complaints policy and the Privacy policy.
-3. **The contract is concluded once the order has been paid in full.** You then receive an order confirmation by email with the list of products, the price, the delivery and a link to the order page.
+3. **The contract is concluded:** with online payment, once the order has been paid in full; with payment on receipt, when we confirm the order. You receive an order confirmation by email with the list of products, the price, the delivery and a link to the order page.
 4. With the first order, a customer account is created automatically for the email address given. You sign in to the account through a link sent by email, without a password. In the account you can see your orders and files.
 5. We may refuse or cancel an order before production, with a full refund, if: the file contains illegal or offensive content (see clause 9), the product is no longer available, the displayed price contains an obvious error, or the order cannot be produced for technical reasons. We will let you know and offer an alternative, if there is one.
 
 ## 4. Prices
 
-1. Prices are in Moldovan lei (MDL) and include VAT [TO CONFIRM: whether the company is a VAT payer; otherwise write "VAT does not apply"].
+1. Prices are in Moldovan lei (MDL) and include VAT.
 2. The delivery price is shown separately, before payment.
-3. The price that applies is the one shown when the order is placed. Later price changes do not affect orders that have already been paid.
+3. The price that applies is the one shown when the order is placed. Later price changes do not affect orders that have already been placed.
 
 ## 5. Payment
 
-1. Payment is made **only online, in advance and in full**, by **Visa or Mastercard bank card** or via **Paynet** (the Paynet e-wallet or Paynet payment terminals). Payments are processed by the **Paynet** payment system (paynet.md).
-2. We do not accept cash on delivery.
-3. Card details are entered on the Paynet page. We do not see or store your card details.
-4. Production starts only after the payment is confirmed.
-5. Unpaid orders are not produced. Their files are deleted automatically after 6 months.
+1. **The available payment methods are shown at checkout.** They may be: **online, in advance and in full**, by Visa or Mastercard bank card or via Paynet (the Paynet e-wallet or payment terminals), or **on receipt**, in cash or by card, at pickup from the studio or on delivery.
+2. Online payments are processed by the **Paynet** payment system (paynet.md). With payment on receipt you pay nothing online.
+3. With online payment, card details are entered on the Paynet page. We do not see or store your card details.
+4. With online payment, production starts after the payment is confirmed. With payment on receipt, it starts after the order is placed.
+5. Orders with online payment that have not been paid are not produced. Their files are deleted automatically after 6 months.
 
 ### Refunds
 
-You may return or claim products under the [Returns and complaints policy](https://anvi.md/retur). When a refund is accepted, the money is returned through Paynet to the same card or Paynet account used for the payment. We start the refund within **[TO CONFIRM: X] working days** at the latest of accepting the complaint or the cancellation; how long it takes for the money to appear on your card depends on your bank.
+You may return or claim products under the [Returns and complaints policy](https://anvi.md/retur). When a refund is accepted, the money is returned by the method you paid with: for online payment, through Paynet to the same card or Paynet account; for cash, in cash at the studio or, if agreed, by bank transfer. We start the refund within **14 calendar days** at the latest of your complaint or cancellation request; how long it takes for the money to appear on your card depends on your bank.
 
 ## 6. Production
 
-1. Production usually takes **[TO CONFIRM: 1–3 working days]** from payment confirmation. For some products or large quantities it may take longer, and we state this when you order.
+1. Production usually takes **1–2 working days** from confirmation of the online payment or, with payment on receipt, from placing the order. For some products or large quantities it may take longer, and we state this when you order.
 2. If the file has technical problems (low resolution, wrong proportions, unsuitable size), we may contact you before printing. The time spent waiting for your reply is not counted in the production time.
 3. We do not send a layout for approval for every order, unless the product page says so [TO CONFIRM: whether a layout/preview is sent for approval].
 
@@ -301,7 +301,7 @@ You may return or claim products under the [Returns and complaints policy](https
 ## 8. Receiving the order and complaints
 
 1. Please check the parcel on receipt, in the courier's presence if possible. If the packaging is damaged, tell the courier and take photos of the parcel.
-2. Visible defects (wrong print, damaged product, wrong product, missing products) must be reported within **[TO CONFIRM: 3 days]** of receipt, with photos.
+2. Visible defects (wrong print, damaged product, wrong product, missing products) should be reported within **3 days** of receipt, with photos. If you report later, you keep your rights under the law (up to 2 months from the day you noticed the defect).
 3. The full procedure, the remedies and refunds are described in the **Returns and complaints policy**.
 4. **Personalised products cannot be returned under the 14-day right of withdrawal**, because they are made to the Customer's specifications. This does not affect your rights for defective products.
 
@@ -323,8 +323,8 @@ You may return or claim products under the [Returns and complaints policy](https
 
 ## 11. Dispute resolution
 
-1. Please contact us first: we try to settle any problem amicably within [TO CONFIRM: 14 days] of the complaint.
-2. If we cannot reach an agreement, you can file a petition with the **Agency for Consumer Protection and Market Surveillance** (APCSP, apc.gov.md [TO CONFIRM: the Agency's current website]).
+1. Please contact us first: we try to settle any problem amicably within 14 calendar days of the complaint.
+2. If we cannot reach an agreement, you can file a petition with the **State Inspectorate for the Supervision of Non-Food Products and Consumer Protection** (consumator.gov.md).
 3. Disputes not settled amicably are examined by the competent courts of the Republic of Moldova.
 4. The contract is governed by the law of the Republic of Moldova, including the Civil Code, Law no. 105/2003 on consumer protection and Law no. 284/2004 on electronic commerce.
 

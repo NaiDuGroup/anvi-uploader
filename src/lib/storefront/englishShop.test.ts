@@ -121,7 +121,7 @@ describe("English legal pages", () => {
     const html = renderToStaticMarkup(createElement(LegalPage, { doc: "termeni", lang: "en" }));
     expect(html).toContain("Text pending approval");
     expect(html).toContain("Terms and conditions of sale");
-    expect(html).toContain("[TO CONFIRM: publication date]");
+    expect(html).toContain("In force from: 13 December 2026");
     expect(html).not.toContain("Termeni și condiții");
   });
 });

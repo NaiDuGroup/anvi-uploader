@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import type { WeekHours } from "@/lib/studioInfo/studioHours";
 import { WEEKDAYS, phoneDigits, type Weekday } from "@/lib/studioInfo/studioInfo";
-import { SHOP_LANGS, shopT, type Localized, type ShopLang } from "./i18n";
+import { SHOP_LANGS, shopT, type ShopLang } from "./i18n";
+import { PRINT_SEO, printSeoMeta } from "./printSeo";
 import { shopOrigin } from "./shopHost";
 
 /**
@@ -9,9 +10,10 @@ import { shopOrigin } from "./shopHost";
  * Twitter metadata, JSON-LD (Product, BreadcrumbList, LocalBusiness), the
  * sitemap and robots.txt. Pure (unit-tested): pages pass the data in.
  *
- * The language is a cookie (`shop_lang`), not part of the URL: one URL per
- * page, so there are no hreflang alternates. Crawlers and link-preview bots
- * send no cookie and see Romanian.
+ * The language is a cookie (`shop_lang`); a crawler sends none and sees
+ * Romanian. `?lang=ru|en` (handled by the middleware) opens a page in that
+ * language: those are the addresses search engines index for Russian and
+ * English (`shopLangPath`, hreflang in the layout metadata and the sitemap).
  */
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -20,6 +22,19 @@ export const SHOP_SITE_NAME = "ANVI";
 
 /** `og:locale` per shop language (Facebook's locale list has no `*_MD`). */
 export const SHOP_OG_LOCALE: Record<ShopLang, string> = { ro: "ro_RO", ru: "ru_RU", en: "en_US" };
+
+/** Address of a page in one language for search engines: `/cani`, `/cani?lang=ru`. */
+export function shopLangPath(path: string, lang: ShopLang): string {
+  return lang === "ro" ? path : `${path}?lang=${lang}`;
+}
+
+/** hreflang → address, the same set on every language version of the page. */
+export function shopLangAlternates(path: string): Record<string, string> {
+  return {
+    ...Object.fromEntries(SHOP_LANGS.map((l) => [l, shopLangPath(path, l)])),
+    "x-default": path,
+  };
+}
 
 export interface ShopOgImage {
   url: string;
@@ -72,7 +87,8 @@ export function shopPageMetadata(o: {
       siteName: SHOP_SITE_NAME,
       title: o.title,
       ...(o.description ? { description: o.description } : {}),
-      url: o.canonical ?? o.path,
+      // Link previews re-read this address without a cookie: it must name the language.
+      url: o.canonical ?? shopLangPath(o.path, o.lang),
       locale: SHOP_OG_LOCALE[o.lang],
       alternateLocale: SHOP_LANGS.filter((l) => l !== o.lang).map((l) => SHOP_OG_LOCALE[l]),
       ...(images ? { images } : {}),
@@ -118,42 +134,30 @@ export const SHOP_PRINT_PATH = "/printare";
 /** /carti-de-vizita: business cards (`src/app/shop/carti-de-vizita`). */
 export const SHOP_BC_PATH = "/carti-de-vizita";
 
-/** Search description of /printare (the page intro is too long for a snippet). */
-export const SHOP_PRINT_DESCRIPTION: Localized = {
-  ro: "Printare documente și fotografii în Chișinău: încarci PDF, Word sau poze, alegi formatul și numărul de copii, plătești online — ridici din atelier sau primești prin curier.",
-  ru: "Печать документов и фотографий в Кишинёве: загрузите PDF, Word или фото, выберите формат и число копий, оплатите онлайн — заберите в мастерской или получите курьером.",
-  en: "Document and photo printing in Chișinău: upload a PDF, Word file or photos, choose the format and the number of copies, pay online — pick up at the workshop or get it by courier.",
-};
-
 /**
  * Metadata of /printare. `duplicate` = the same page at `/p/printare` (cart
  * «Editează» links): canonical /printare and noindex. Image: the segment's
  * own `opengraph-image` (src/app/shop/printare/opengraph-image.tsx).
  */
 export function shopPrintPageMetadata(lang: ShopLang, o: { duplicate?: boolean } = {}): Metadata {
-  const title: string = shopT(lang)("photoTileTitle");
   return shopPageMetadata({
-    title,
-    description: SHOP_PRINT_DESCRIPTION[lang],
+    ...printSeoMeta(PRINT_SEO.print, lang),
     path: SHOP_PRINT_PATH,
-    canonical: SHOP_PRINT_PATH,
     lang,
+    // The clean page takes the layout's canonical + hreflang.
     ...(o.duplicate
-      ? { noindex: true, images: [shopSegmentOgImage(SHOP_PRINT_PATH, shopT("ro")("photoTileTitle"))] }
+      ? { canonical: SHOP_PRINT_PATH, noindex: true, images: [shopSegmentOgImage(SHOP_PRINT_PATH, shopT("ro")("photoTileTitle"))] }
       : { ownImage: true }),
   });
 }
 
 /** Metadata of /carti-de-vizita; `duplicate` = `/p/carti-de-vizita` (canonical /carti-de-vizita, noindex). */
 export function shopBusinessCardPageMetadata(lang: ShopLang, o: { duplicate?: boolean } = {}): Metadata {
-  const t = shopT(lang);
   return shopPageMetadata({
-    title: t("bcTitle"),
-    description: previewText(t("bcDescription")),
+    ...printSeoMeta(PRINT_SEO.cards, lang),
     path: SHOP_BC_PATH,
-    canonical: SHOP_BC_PATH,
     lang,
-    ...(o.duplicate ? { noindex: true, images: [shopSegmentOgImage(SHOP_BC_PATH, shopT("ro")("bcTitle"))] } : { ownImage: true }),
+    ...(o.duplicate ? { canonical: SHOP_BC_PATH, noindex: true, images: [shopSegmentOgImage(SHOP_BC_PATH, shopT("ro")("bcTitle"))] } : { ownImage: true }),
   });
 }
 
@@ -372,12 +376,18 @@ function xmlEscape(s: string): string {
 
 export function buildShopSitemapXml(paths: readonly string[], env: Env = process.env): string {
   const urls: string = paths
-    .map((p) => {
+    .flatMap((p) => {
+      const links: string = Object.entries(shopLangAlternates(p))
+        .map(([l, href]) => `<xhtml:link rel="alternate" hreflang="${l}" href="${xmlEscape(shopAbsUrl(href, env))}"/>`)
+        .join("");
       const priority: string = p === "/" ? "1.0" : p.startsWith("/p/") ? "0.8" : SHOP_SITEMAP_STATIC_PATHS.includes(p) ? "0.5" : "0.9";
-      return `  <url><loc>${xmlEscape(shopAbsUrl(p, env))}</loc><changefreq>weekly</changefreq><priority>${priority}</priority></url>`;
+      // One entry per language version, each listing all of them.
+      return SHOP_LANGS.map(
+        (l) => `  <url><loc>${xmlEscape(shopAbsUrl(shopLangPath(p, l), env))}</loc>${links}<changefreq>weekly</changefreq><priority>${priority}</priority></url>`,
+      );
     })
     .join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n</urlset>\n`;
 }
 
 /**

@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/shop/JsonLd";
+import { PrintSeoText } from "@/components/shop/PrintSeoText";
 import { ProductCard } from "@/components/shop/ProductCard";
 import { tryLoadShopCatalog } from "@/lib/storefront/catalog";
 import { loadShopContacts } from "@/lib/storefront/contacts";
 import { itemsLabel, shopT } from "@/lib/storefront/i18n";
+import { PRINT_SEO, printSeoMeta } from "@/lib/storefront/printSeo";
 import { getShopLang } from "@/lib/storefront/lang";
 import { getShopBase } from "@/lib/storefront/shopBase";
 import { shopHref } from "@/lib/storefront/shopHost";
-import { breadcrumbJsonLd, previewText, shopPageMetadata } from "@/lib/storefront/shopSeo";
+import { breadcrumbJsonLd, shopPageMetadata } from "@/lib/storefront/shopSeo";
 import { PS_CATEGORY_NAME, PS_CATEGORY_SLUG, PS_ON_REQUEST } from "@/lib/storefront/printShop/config";
 import { printShopListing, withPrintShopStock } from "@/lib/storefront/printShop/listing";
 import { psT } from "@/lib/storefront/printShop/text";
@@ -18,8 +20,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   const lang = await getShopLang();
   return shopPageMetadata({
-    title: PS_CATEGORY_NAME[lang],
-    description: previewText(psT(lang)("categoryIntro")),
+    ...printSeoMeta(PRINT_SEO.tipografie, lang),
     path: `/${PS_CATEGORY_SLUG}`,
     lang,
   });
@@ -98,6 +99,7 @@ export default async function ShopPrintShopCategoryPage() {
           </a>
         ) : null}
       </section>
+      <PrintSeoText page="tipografie" lang={lang} />
     </main>
   );
 }

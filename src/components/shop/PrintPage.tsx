@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { shopT, type ShopLang } from "@/lib/storefront/i18n";
 import { shopHref } from "@/lib/storefront/shopHost";
+import { PrintSeoText } from "./PrintSeoText";
 import { PrintView } from "./PrintView";
 
 /** «Printare foto și documente» page body (served at `/printare` and `/p/printare`). */
@@ -15,6 +16,7 @@ export function PrintPage({ lang, base, editId }: { lang: ShopLang; base: "" | "
         <span aria-current="page">{t("photoTileTitle")}</span>
       </nav>
       <PrintView editId={editId} />
+      <PrintSeoText page="print" lang={lang} />
     </main>
   );
 }

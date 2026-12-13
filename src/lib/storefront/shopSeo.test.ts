@@ -9,10 +9,10 @@ import { INFO_LABEL, INFO_PAGES, fillInfoText, infoFaqEntries, infoHref, infoPag
 import { PRINT_ACCEPT } from "./printFiles";
 import { SHOP_ROBOTS_DISALLOW, routeShopRequest, shopRobotsTxt } from "./shopHost";
 import { shopLayoutMetadata, shopTestBannerKeys } from "./shopMetadata";
+import { PRINT_SEO, printSeoMeta } from "./printSeo";
 import {
   SHOP_DEFAULT_OG_IMAGE,
   SHOP_DUPLICATE_ROBOTS,
-  SHOP_PRINT_DESCRIPTION,
   SHOP_PRIVATE_PATHS,
   SHOP_PRIVATE_ROBOTS,
   SHOP_SITEMAP_STATIC_PATHS,
@@ -29,6 +29,8 @@ import {
   previewText,
   productJsonLd,
   shopFromPrice,
+  shopLangAlternates,
+  shopLangPath,
   shopPageMetadata,
   shopSitemapPaths,
   splitStudioAddress,
@@ -101,7 +103,11 @@ describe("layout metadata: launch switch", () => {
   it("absolute URLs on https://anvi.md, canonical = clean path", () => {
     const m = shopLayoutMetadata("/p/cana", LAUNCHED, "ru");
     expect(String(m.metadataBase)).toBe("https://anvi.md/");
-    expect(m.alternates).toEqual({ canonical: "/p/cana" });
+    expect(m.alternates).toEqual({ canonical: "/p/cana", languages: shopLangAlternates("/p/cana") });
+    // `?lang=ru` is its own indexed version; private pages list no versions.
+    expect(shopLayoutMetadata("/p/cana", LAUNCHED, "ru", "ru").alternates).toMatchObject({ canonical: "/p/cana?lang=ru" });
+    expect(shopLayoutMetadata("/p/cana", LAUNCHED, "ro", "ro").alternates).toMatchObject({ canonical: "/p/cana" });
+    expect(shopLayoutMetadata("/cos", LAUNCHED).alternates).toEqual({ canonical: "/cos" });
     expect(m.openGraph).toMatchObject({ siteName: "ANVI", url: "/p/cana", locale: "ru_RU" });
     expect(String(shopLayoutMetadata("/", { SHOP_HOSTS: "shop.localhost" }).metadataBase)).toBe("https://shop.localhost/");
   });
@@ -231,10 +237,12 @@ describe("sitemap + robots", () => {
   it("XML with absolute https://anvi.md URLs", () => {
     const xml = buildShopSitemapXml(paths, ENV);
     expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
-    expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+    expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">');
     expect(xml).toContain("<loc>https://anvi.md/</loc>");
     expect(xml).toContain("<loc>https://anvi.md/p/cana-alba</loc>");
-    expect(xml.match(/<url>/g)?.length).toBe(paths.length);
+    expect(xml.match(/<url>/g)?.length).toBe(paths.length * SHOP_LANGS.length);
+    expect(xml).toContain("<loc>https://anvi.md/p/cana-alba?lang=ru</loc>");
+    expect(xml).toContain('<xhtml:link rel="alternate" hreflang="x-default" href="https://anvi.md/p/cana-alba"/>');
     expect(xml).not.toMatch(/<loc>(?!https:\/\/anvi\.md\/)/);
     expect(buildShopSitemapXml(["/p/a&b"], ENV)).toContain("<loc>https://anvi.md/p/a&amp;b</loc>");
   });
@@ -319,19 +327,19 @@ describe("/printare and /carti-de-vizita: own metadata, duplicates under /p/", (
     const titles = new Set<string>();
     for (const lang of SHOP_LANGS) {
       const m = shopPrintPageMetadata(lang);
-      expect(m.title).toBe(shopT(lang)("photoTileTitle"));
+      expect(m.title).toBe(printSeoMeta(PRINT_SEO.print, lang).title);
       expect(m.title).not.toBe(shopT(lang)("metaTitle"));
-      expect(m.description).toBe(SHOP_PRINT_DESCRIPTION[lang]);
+      expect(m.description).toBe(printSeoMeta(PRINT_SEO.print, lang).description);
       expect((m.description ?? "").length).toBeLessThanOrEqual(200);
-      expect(m.alternates).toEqual({ canonical: "/printare" });
+      // Canonical + hreflang come from the layout.
+      expect(m.alternates).toBeUndefined();
       expect(m.robots).toBeUndefined();
-      expect(m.openGraph).toMatchObject({ url: "/printare", title: m.title, description: m.description });
+      expect(m.openGraph).toMatchObject({ url: shopLangPath("/printare", lang), title: m.title, description: m.description });
       // The segment's own opengraph-image applies only when the page sets no images.
       expect((m.openGraph as { images?: unknown }).images).toBeUndefined();
       titles.add(String(m.title));
     }
     expect(titles.size).toBe(SHOP_LANGS.length);
-    expect(shopPrintPageMetadata("ro").title).toBe("Printare foto și documente");
   });
 
   it("/printare has a branded OG image and BreadcrumbList JSON-LD", () => {
@@ -367,7 +375,7 @@ describe("/printare and /carti-de-vizita: own metadata, duplicates under /p/", (
       expect(bc.openGraph).toMatchObject({ url: "/carti-de-vizita", images: [{ url: "/shop/carti-de-vizita/opengraph-image" }] });
       // The clean pages stay indexable.
       expect(shopBusinessCardPageMetadata(lang).robots).toBeUndefined();
-      expect(shopBusinessCardPageMetadata(lang).alternates).toEqual({ canonical: "/carti-de-vizita" });
+      expect(shopBusinessCardPageMetadata(lang).alternates).toBeUndefined();
     }
     const p = readFileSync(join(process.cwd(), "src/app/shop/p/[slug]/page.tsx"), "utf8");
     expect(p).toContain("shopPrintPageMetadata(lang, { duplicate: true })");
