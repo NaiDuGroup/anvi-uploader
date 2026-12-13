@@ -3,11 +3,13 @@ import Link from "next/link";
 import { CatalogError } from "@/components/shop/CatalogError";
 import { JsonLd } from "@/components/shop/JsonLd";
 import { LfOnRequest, type LfRequestContact } from "@/components/shop/LfOnRequest";
+import { PrintSeoText } from "@/components/shop/PrintSeoText";
 import { ShopImg } from "@/components/shop/ShopImg";
 import { loadShopLfCards } from "@/lib/shop/largeFormatPage";
 import { loadShopContacts } from "@/lib/storefront/contacts";
 import { formatPrice } from "@/lib/storefront/format";
 import { shopT } from "@/lib/storefront/i18n";
+import { PRINT_SEO, printSeoMeta } from "@/lib/storefront/printSeo";
 import { getShopLang } from "@/lib/storefront/lang";
 import { SHOP_LF_CATEGORY_PATH } from "@/lib/storefront/largeFormat";
 import { lfText } from "@/lib/storefront/largeFormatText";
@@ -21,8 +23,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   const lang = await getShopLang();
-  const t = shopT(lang);
-  return shopPageMetadata({ title: t("lfNav"), description: lfText(lang)("categoryIntro"), path: SHOP_LF_CATEGORY_PATH, lang });
+  return shopPageMetadata({ ...printSeoMeta(PRINT_SEO.largeFormat, lang), path: SHOP_LF_CATEGORY_PATH, lang });
 }
 
 /** «Print mare format»: the wide-format products and what is made on request. */
@@ -79,6 +80,7 @@ export default async function ShopLargeFormatPage() {
         ))}
       </div>
       <LfOnRequest contacts={reach} />
+      <PrintSeoText page="largeFormat" lang={lang} />
     </main>
   );
 }

@@ -36,6 +36,12 @@ describe("middleware — shop host (anvi.md)", () => {
     expect(call("https://print.anvi.md/").headers.get("referrer-policy")).toBeNull();
   });
 
+  it("passes the ?lang= of the address on, and never a header the visitor sent", () => {
+    expect(call("https://anvi.md/cani?lang=ru").headers.get("x-middleware-request-x-shop-url-lang")).toBe("ru");
+    const res = middleware(new NextRequest("https://anvi.md/cani", { headers: { host: "anvi.md", "x-shop-url-lang": "ru" } }));
+    expect(res.headers.get("x-middleware-request-x-shop-url-lang")).toBeNull();
+  });
+
   it("keeps /shop/... without a rewrite", () => {
     const res = call("https://anvi.md/shop/cos");
     expect(res.headers.get("x-middleware-rewrite")).toBeNull();

@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { SHOP_BC_PACKS } from "./businessCards";
+import { SHOP_LANGS, type Localized } from "./i18n";
+import { SHOP_LF_PRODUCTS } from "./largeFormat";
+import { HOME_SEO, LF_SEO_TITLE, PRINT_SEO, printSeoMeta, printSeoText } from "./printSeo";
+import { psProduct } from "./printShop/config";
+
+describe("search texts of the printing pages", () => {
+  const pages = Object.values(PRINT_SEO);
+  const metas = [HOME_SEO, ...pages];
+
+  it("titles and descriptions fit a search result, name the city and differ per page", () => {
+    for (const lang of SHOP_LANGS) {
+      const titles = [...metas.map((m) => printSeoMeta(m, lang).title), ...SHOP_LF_PRODUCTS.map((p) => LF_SEO_TITLE[p][lang])];
+      expect(new Set(titles).size).toBe(titles.length);
+      for (const x of titles) {
+        expect(x.length, x).toBeLessThanOrEqual(60);
+        expect(x).toMatch(lang === "ru" ? /Кишин/ : /Chișinău/);
+      }
+      for (const m of metas) {
+        const { description } = printSeoMeta(m, lang);
+        expect(description.length, description).toBeLessThanOrEqual(180);
+      }
+    }
+  });
+
+  it("no placeholder is left unfilled", () => {
+    const all: Localized[] = pages.flatMap((p) => [p.title, p.description, p.heading, ...p.text, ...p.faq.flatMap((f) => [f.q, f.a])]);
+    for (const lang of SHOP_LANGS) for (const x of all) expect(printSeoText(x, lang)).not.toMatch(/[{}]|undefined|NaN/);
+  });
+
+  it("the minimum runs in the text are the shop's own", () => {
+    expect(SHOP_BC_PACKS[0]).toBe(100);
+    expect(psProduct("flyers")!.packs[0]).toBe(50);
+    expect(psProduct("menus")!.packs[0]).toBe(5);
+    expect(psProduct("stickerSheets")!.packs[0]).toBe(1);
+  });
+});

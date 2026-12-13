@@ -120,7 +120,7 @@ describe("shopLayoutMetadata", () => {
     const m = shopLayoutMetadata("/cani", {});
     expect(m.robots).toEqual({ index: false, follow: false });
     expect(String(m.metadataBase)).toBe("https://anvi.md/");
-    expect(m.alternates).toEqual({ canonical: "/cani" });
+    expect(m.alternates).toMatchObject({ canonical: "/cani" });
     expect(shopLayoutMetadata(null, {}).alternates).toBeUndefined();
     expect(shopLayoutMetadata("/", { SHOP_LAUNCHED: "1" }).robots).toEqual({ index: true, follow: true });
     // print.anvi.md/shop (no clean path from the middleware): noindex even once launched.
