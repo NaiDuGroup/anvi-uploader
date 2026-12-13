@@ -11,7 +11,7 @@ import { newTextLayer, placeFree } from "./layerFactory";
 import { hasMugViews } from "./mugViews";
 import { inkForProduct } from "./productInk";
 import { evaluateStudioQuality, studioQualityMessage } from "./quality";
-import { fillStarterPhotos, personaliseSlots, setSlotText, switchTemplateKeepTyped } from "./personalise";
+import { fillStarterPhotos, personaliseSlots, setSlotPhoto, setSlotText, switchTemplateKeepTyped } from "./personalise";
 import { docSurfaceBases, specsForDoc, studioSurfaces, surfaceBase, thermosSpecs } from "./surfaces";
 import { TALL_TEMPLATES, thermosTwinTemplateId } from "./tallTemplates";
 import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
@@ -181,6 +181,21 @@ describe("logo spots", () => {
     const cover = imageDrawRect(photo, wide.naturalW, wide.naturalH);
     expect(cover.w).toBeGreaterThan(photo.w * 2);
     expect(cover.h).toBeCloseTo(photo.h, 6);
+  });
+
+  it("a narrow logo stands up against the name beside it; a wide one fills the spot", () => {
+    const d = open("band-logo-text", "ro", COLOURS.white);
+    const logo = (x: StudioDoc) => x.surfaces[0]!.layers.find((l): l is StudioImageLayer => l.kind === "image")!;
+    const put = (x: StudioDoc, naturalW: number, naturalH: number) => fitDocTexts(setSlotPhoto(x, logo(x).id, { src: { localId: "l", naturalW, naturalH } }), nodeMeasure, "all");
+    const square = put(d, 600, 600);
+    expect(logo(square).w).toBeCloseTo(logo(square).h, 6);
+    expect(texts(square)[0]!.x - (logo(square).x + logo(square).w)).toBeLessThan(6);
+    const wideLogo = logo(put(square, 1500, 500));
+    expect(wideLogo.x).toBeCloseTo(logo(d).x, 6);
+    expect(wideLogo.w).toBeCloseTo(logo(d).w, 6);
+    // Moved by hand: stays there.
+    const moved = updateLayer(square, logo(square).id, { x: 3 });
+    expect(logo(put(moved, 1500, 500)).x).toBe(3);
   });
 
   it("zoom from the whole logo inwards; only a side past the edge can be panned", () => {

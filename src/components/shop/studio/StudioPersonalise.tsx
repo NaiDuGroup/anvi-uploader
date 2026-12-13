@@ -351,7 +351,7 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
   }, [layer, assets, boxW, boxH, pxPerMm, api.version]);
 
   if (!layer) return null;
-  const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop">>, tag?: string) => api.setDoc(setSlotPhoto(api.doc, layer.id, patch), tag);
+  const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop">>, tag?: string) => api.setDoc(fitAllTextBoxes(setSlotPhoto(api.doc, layer.id, patch), patch.src ? "all" : "none"), tag);
   const zoomBy = (f: number) => set({ crop: { ...layer.crop, zoom: Math.max(1, Math.min(3, Math.round(layer.crop.zoom * f * 100) / 100)) } }, `zoom:${layer.id}`);
   const dpi: number | null = imageEffectiveDpi(layer);
   const lowRes: boolean = dpi != null && dpiLevel(dpi, api.spec.dpi) === "low";

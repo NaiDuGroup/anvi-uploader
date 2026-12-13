@@ -131,6 +131,8 @@ export const studioImageLayerSchema = z.object({
   crop: z.object({ zoom: num(1, 10), ox: num(-1, 1), oy: num(-1, 1) }).default({ zoom: 1, ox: 0, oy: 0 }),
   /** `contain`: the whole picture inside the box (logo spots); absent = `cover`, the box filled (photos, older designs). */
   fit: z.literal("contain").optional(),
+  /** Thermos, a logo beside its text: the spot it stands in. The box takes the logo's own width there, up against the text. */
+  slot: z.object({ x: mm, w: sizeMm }).optional(),
   frame: z.object({ color: hex, widthMm: num(0.1, 20) }).optional(),
   bind: z.literal("logo").optional(),
 });

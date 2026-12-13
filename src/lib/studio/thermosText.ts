@@ -1,4 +1,5 @@
-import { layerBounds, type Rect, type StudioSurface, type StudioTextLayer } from "./document";
+import { layerBounds, type Rect, type StudioImageLayer, type StudioSurface, type StudioTextLayer } from "./document";
+import { orientedSize } from "./photoEdit";
 import { fitTextLayer, textBandWidth, TEXT_FIT_MIN_PT, type MeasureText } from "./textFit";
 
 /**
@@ -107,6 +108,14 @@ function fitUpright(l: StudioTextLayer, measure: MeasureText, surface: StudioSur
   }
   const t: StudioTextLayer = resized(best!.t, l.sizePt * best!.k);
   return fitTextLayer(t, measure, band);
+}
+
+/** A logo in its spot beside the text: its own width, its right edge where the spot ends. Moved or resized by hand: left alone. */
+export function settleLogo(l: StudioImageLayer): StudioImageLayer {
+  if (!l.slot || !l.src || l.fit !== "contain" || Math.abs(l.x + l.w - (l.slot.x + l.slot.w)) > 0.05) return l;
+  const n = orientedSize(l.src);
+  const w: number = Math.min(l.slot.w, (l.h * n.w) / n.h);
+  return Math.abs(w - l.w) < 0.01 ? l : { ...l, w, x: l.slot.x + l.slot.w - w };
 }
 
 const same = (a: StudioTextLayer, b: StudioTextLayer): boolean =>

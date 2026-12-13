@@ -1,6 +1,6 @@
 import { layerBounds, ptToMm, type Rect, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
 import { MUG_HANDLE_ZONE_MM } from "./surfaces";
-import { INITIAL_MARK, fitThermosText, followName } from "./thermosText";
+import { INITIAL_MARK, fitThermosText, followName, settleLogo } from "./thermosText";
 
 /**
  * Text boxes after a re-measure (fonts loaded, «Datele mele» filled, template
@@ -129,6 +129,11 @@ function fitThermosSurface(s0: StudioSurface, measure: MeasureText, mode: TextBa
   const s: StudioSurface = followName(s0);
   let changed: boolean = s !== s0;
   const layers = s.layers.map((l) => {
+    if (l.kind === "image" && mode === "all") {
+      const f = settleLogo(l);
+      if (f !== l) changed = true;
+      return f;
+    }
     if (l.kind !== "text") return l;
     const free: boolean = mode === "none" || (mode === "bound" && l.bind == null && l.placeholder !== true && l.name !== INITIAL_MARK);
     const f = free ? fitTextLayer(l, measure, null) : fitThermosText(l, measure, s, bandFor(l, mode, s, "thermos"));

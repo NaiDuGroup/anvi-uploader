@@ -89,9 +89,9 @@ export const BAND_TEMPLATES: readonly StudioTemplate[] = [
     background: null,
     layouts: {
       band: [
-        { k: "photo", box: [0.1, 0.08, 0.25, 0.84], mask: "rect", logo: true },
-        { k: "text", cx: 0.67, cy: 0.35, w: 0.58, size: 0.36, font: "Montserrat", color: NAVY, bind: "company", text: S_COMPANY, align: "left" },
-        { k: "text", cx: 0.67, cy: 0.73, w: 0.58, size: 0.24, font: "Open Sans", color: NAVY, bind: "site", text: L("site-ul-tau.md", "vash-sait.md", "your-site.md"), align: "left", bold: false },
+        { k: "photo", box: [0.09, 0.08, 0.25, 0.84], mask: "rect", logo: true, hug: true },
+        { k: "text", cx: 0.67, cy: 0.34, w: 0.6, size: 0.42, font: "Montserrat", color: NAVY, bind: "company", text: S_COMPANY, align: "left" },
+        { k: "text", cx: 0.67, cy: 0.75, w: 0.6, size: 0.27, font: "Open Sans", color: NAVY, bind: "site", text: L("site-ul-tau.md", "vash-sait.md", "your-site.md"), align: "left", bold: false },
       ],
     },
   },

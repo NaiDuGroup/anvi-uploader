@@ -227,6 +227,8 @@ export type TplPhoto = {
   frame?: { color: string; mm: number };
   rot?: number;
   logo?: boolean;
+  /** Thermos: a narrow logo moves up to the text on its right (`StudioImageLayer.slot`). */
+  hug?: boolean;
   /** Business cards: drawn instead of an empty logo spot once the customer typed details without a logo. */
   fallback?: TplLayer[];
   /** Dropped once the customer typed details but left this field empty. */
@@ -945,6 +947,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         crop: { zoom: 1, ox: 0, oy: 0 },
         ...(l.frame ? { frame: { color: l.frame.color, widthMm: l.frame.mm } } : {}),
         ...(l.logo ? { bind: "logo" as const, name: "logo" } : {}),
+        ...(l.hug ? { slot: { x: b.x, w: b.w } } : {}),
       };
     }
     case "stack":
