@@ -9,10 +9,11 @@ export type ShopLineRefResolver = (quote: unknown) => ShopLineProductRef | null;
 
 /**
  * Line → product / category resolver over the live catalog (Russian names).
+ * Products hidden from the site since then are known too (reports of past orders).
  * Without a catalog (database down) only the non-catalog lines resolve.
  */
 export async function loadShopLineRefResolver(): Promise<ShopLineRefResolver> {
-  const catalog = await tryLoadShopCatalog("ru");
+  const catalog = await tryLoadShopCatalog("ru", { includeHidden: true });
   const labels = catalog ? buildLineLabels(catalog.products) : EMPTY_LINE_LABELS;
   const productCategory: Record<string, ShopCategorySlug> = {};
   for (const p of catalog?.products ?? []) productCategory[p.slug] = p.category;
@@ -21,7 +22,7 @@ export async function loadShopLineRefResolver(): Promise<ShopLineRefResolver> {
 
 /** Product names by slug in `lang` (report tables): catalog products + print-shop / wide-format pages. */
 export async function loadShopProductNames(lang: ShopLang): Promise<Record<string, string>> {
-  const catalog = await tryLoadShopCatalog(lang);
+  const catalog = await tryLoadShopCatalog(lang, { includeHidden: true });
   return shopProductNames(lang, catalog?.products ?? []);
 }
 

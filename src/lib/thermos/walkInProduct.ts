@@ -4,7 +4,7 @@ import { mapShopCatalog, type CatalogItemRow } from "@/lib/storefront/catalogCon
 import { SHOP_LANGS, type ShopLang } from "@/lib/storefront/i18n";
 import type { ShopProduct } from "@/lib/storefront/types";
 import { THERMOS_CATEGORY_CODE } from "@/lib/orderTypeHint/orderTypeHint";
-import { WALK_IN_THERMOS_SLUG, walkInThermosItemSkus } from "./walkInThermos";
+import { WALK_IN_THERMOS_PRODUCTS, WALK_IN_THERMOS_SLUG, walkInThermosItemSkus } from "./walkInThermos";
 
 const num = (v: { toString(): string } | null): number | null => (v == null ? null : Number(v.toString()));
 
@@ -28,7 +28,7 @@ export async function loadWalkInThermos(): Promise<Record<ShopLang, ShopProduct>
     },
   });
   const rows: CatalogItemRow[] = items.map((i) => ({ ...i, variants: i.variants.map((v) => ({ ...v, sellPrice: num(v.sellPrice), stockQuantity: null })) }));
-  const of = (lang: ShopLang): ShopProduct | undefined => mapShopCatalog(rows, [], lang).products.find((p) => p.slug === WALK_IN_THERMOS_SLUG);
+  const of = (lang: ShopLang): ShopProduct | undefined => mapShopCatalog(rows, [], lang, undefined, { products: WALK_IN_THERMOS_PRODUCTS }).products.find((p) => p.slug === WALK_IN_THERMOS_SLUG);
   const out = Object.fromEntries(SHOP_LANGS.map((l) => [l, of(l)])) as Record<ShopLang, ShopProduct | undefined>;
   return SHOP_LANGS.every((l) => out[l]?.available && out[l]!.variants.length > 0) ? (out as Record<ShopLang, ShopProduct>) : null;
 }

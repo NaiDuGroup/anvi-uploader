@@ -33,6 +33,7 @@ import {
 } from "@/app/admin/_components/AdminTableIconActions";
 import { CatalogUnitCost } from "@/app/admin/_components/stock/CatalogUnitCost";
 import { ActiveToggle, ColorSwatch, ItemPhoto, moneyCell } from "@/app/admin/_components/stock/unified/StockBits";
+import { ShopListBadge, ShopListFilterBar, useShopListingStates } from "@/app/admin/_components/stock/unified/ShopListingState";
 import { StockItemModal } from "@/app/admin/_components/stock/unified/StockItemModal";
 import { StockBulkReceiptModal } from "@/app/admin/_components/stock/unified/StockBulkReceiptModal";
 import { StockHistoryModal } from "@/app/admin/_components/stock/unified/StockHistoryModal";
@@ -54,7 +55,7 @@ import {
   type StockVariantJson,
 } from "@/lib/stock/unified/adminTypes";
 import { singlePiecePrice } from "@/lib/stock/unified/garmentTiers";
-import type { StockUnit } from "@/lib/stock/unified/kinds";
+import { StockCategoryKind, type StockUnit } from "@/lib/stock/unified/kinds";
 import { formatQuantity } from "@/lib/stock/unified/quantity";
 
 type CategoryResponse = { category: StockCategoryJson; items: StockItemJson[] };
@@ -138,11 +139,14 @@ export default function StockCategoryPageClient({ code }: { code: string }) {
 
   const category: StockCategoryJson | undefined = data?.category;
   const items: StockItemJson[] = useMemo(() => data?.items ?? [], [data]);
-  const filtered: StockItemJson[] = useMemo(() => items.filter((i) => matchesSearch(i, search)), [items, search]);
+  // Only goods are sold on the site: no badges or filter for materials and consumables.
+  const shop = useShopListingStates(category?.kind === StockCategoryKind.Product ? code : null);
+  const filtered: StockItemJson[] = items.filter((i) => matchesSearch(i, search) && shop.matches(i.id));
   const unit: StockUnit | undefined = category?.unit;
 
   const reload = async (): Promise<void> => {
     await mutate();
+    shop.reload();
   };
 
   function toggleExpanded(id: string): void {
@@ -309,6 +313,8 @@ export default function StockCategoryPageClient({ code }: { code: string }) {
         </div>
       </div>
 
+      <ShopListFilterBar states={shop} className="mb-4" />
+
       {actionError ? <p className="mb-4 text-sm text-red-600">{actionError}</p> : null}
       {error && !(error instanceof StockRequestError && error.status === 404) ? (
         <p className="mb-4 text-sm text-red-600">{stockErrorMessage(error, s)}</p>
@@ -323,7 +329,7 @@ export default function StockCategoryPageClient({ code }: { code: string }) {
       ) : items.length === 0 ? (
         <p className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500 shadow-sm">{s.empty}</p>
       ) : filtered.length === 0 ? (
-        <p className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500 shadow-sm">{s.searchEmpty}</p>
+        <p className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500 shadow-sm">{search.trim() ? s.searchEmpty : t.shopListing.filterEmpty}</p>
       ) : (
         <>
           {/* Phones / tablets: cards */}
@@ -341,6 +347,7 @@ export default function StockCategoryPageClient({ code }: { code: string }) {
                       <p className="text-sm leading-snug text-gray-900">
                         {name}
                         {item.isSellable ? <SellableBadge label={s.sellableBadge} /> : null}
+                        <ShopListBadge states={shop} itemId={item.id} />
                       </p>
                       <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] tabular-nums sm:grid-cols-3">
                         <Metric icon={<Layers className={metricIconCls} aria-hidden />} label={s.colVariants} value={String(item.variants.length)} />
@@ -408,19 +415,19 @@ export default function StockCategoryPageClient({ code }: { code: string }) {
 
           {/* Desktop: table with expandable variants */}
           <div className="hidden overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm lg:block">
-            <table className="w-full min-w-[1260px] table-fixed border-collapse text-sm">
+            <table className="w-full min-w-[1240px] table-fixed border-collapse text-sm">
               <colgroup>
-                <col className="w-[44px]" />
-                <col className="w-[72px]" />
-                <col className="w-[160px]" />
-                <col />
-                <col className="w-[96px]" />
+                <col className="w-[36px]" />
+                <col className="w-[60px]" />
                 <col className="w-[120px]" />
-                <col className="w-[150px]" />
-                <col className="w-[110px]" />
-                <col className="w-[110px]" />
-                <col className="w-[96px]" />
-                <col className="w-[300px] 2xl:w-[460px]" />
+                <col />
+                <col className="w-[104px]" />
+                <col className="w-[104px]" />
+                <col className="w-[164px]" />
+                <col className="w-[88px]" />
+                <col className="w-[84px]" />
+                <col className="w-[92px]" />
+                <col className="w-[244px] 2xl:w-[460px]" />
               </colgroup>
               <thead>
                 <tr className="border-b border-gray-200 bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-600">
@@ -495,6 +502,7 @@ export default function StockCategoryPageClient({ code }: { code: string }) {
                           {secondary && secondary !== name ? (
                             <p className="mt-0.5 line-clamp-1 text-[10px] text-gray-400">{secondary}</p>
                           ) : null}
+                          <ShopListBadge states={shop} itemId={item.id} block />
                         </td>
                         <td className="p-2 tabular-nums">{item.variants.length}</td>
                         <td className="p-2">

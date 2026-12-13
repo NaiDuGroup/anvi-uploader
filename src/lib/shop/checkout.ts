@@ -81,6 +81,8 @@ import { shopStockCheckEnabled } from "./stockSwitch";
 import { dtfGarmentStockItemId, shopDtfItemLimitError, type ShopDtfItemRow } from "./dtfItemLimits";
 import { shopUvItemZoneError, withCardPrintNorms, type ShopUvItemRow } from "./uvItemZones";
 import type { ShopEditorKind, ShopStudioFile } from "@/lib/storefront/design";
+import type { ShopProductConfig } from "@/lib/storefront/catalogConfig";
+import { loadShopProductConfigs } from "@/lib/storefront/shopConfigServer";
 import {
   dtfStockItemIds,
   findStockShortage,
@@ -626,7 +628,8 @@ export async function priceShopCheckout(
 
   // UV items print the way their card says now, whatever an older cart (or a crafted one) holds.
   const uvItems = await loadShopUvItems(req.lines.map((l) => l.quote));
-  for (const l of req.lines) l.quote = withCardPrintNorms(l.quote, uvItems);
+  const products: readonly ShopProductConfig[] = uvItems.size > 0 ? await loadShopProductConfigs() : [];
+  for (const l of req.lines) l.quote = withCardPrintNorms(l.quote, uvItems, products);
 
   const quote = await quotePublicLines(
     req.lines.map((l) => l.quote),
@@ -690,7 +693,7 @@ export async function priceShopCheckout(
   }
 
   const limitError =
-    (await checkShopDtfItemLimits(lines.map((l) => l.input))) ?? checkShopUvItemZones(lines.map((l) => l.input), uvItems);
+    (await checkShopDtfItemLimits(lines.map((l) => l.input))) ?? checkShopUvItemZones(lines.map((l) => l.input), uvItems, products);
   if (limitError) {
     return {
       ok: false,
@@ -795,7 +798,8 @@ async function checkShopDtfItemLimits(
   if (dtf.length === 0) return null;
   const itemIds: string[] = [...new Set(dtf.map((d) => dtfGarmentStockItemId(d.line.garmentId)))];
   const presetIds: string[] = [...new Set(dtf.flatMap((d) => d.line.zones.flatMap((z) => (z.presetId ? [z.presetId] : []))))];
-  const [items, presets] = await Promise.all([
+  const [products, items, presets] = await Promise.all([
+    loadShopProductConfigs(),
     prisma.stockItem.findMany({ where: { id: { in: itemIds } }, select: { id: true, sku: true, attributes: true } }),
     presetIds.length
       ? prisma.printPricePreset.findMany({ where: { id: { in: presetIds } }, select: { id: true, widthCm: true, heightCm: true } })
@@ -808,6 +812,7 @@ async function checkShopDtfItemLimits(
       d.line,
       itemById.get(dtfGarmentStockItemId(d.line.garmentId)) ?? null,
       (id) => presetById.get(id) ?? null,
+      products,
     );
     if (code) return { index: d.index, code };
   }
@@ -832,11 +837,12 @@ async function loadShopUvItems(quotes: readonly unknown[]): Promise<Map<string, 
 function checkShopUvItemZones(
   inputs: readonly PublicQuoteLineInput[],
   items: ReadonlyMap<string, ShopUvItemRow>,
+  products: readonly ShopProductConfig[],
 ): { index: number; code: string } | null {
   for (let index = 0; index < inputs.length; index++) {
     const l = inputs[index]!;
     if (l.kind !== "uv" || l.source !== "stock" || !l.variantId) continue;
-    const code = shopUvItemZoneError(l, items.get(l.variantId) ?? null);
+    const code = shopUvItemZoneError(l, items.get(l.variantId) ?? null, products);
     if (code) return { index, code };
   }
   return null;

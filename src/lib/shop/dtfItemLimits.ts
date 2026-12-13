@@ -1,6 +1,6 @@
 import { dtfPrintFitsItem } from "@/lib/dtf/dtfLineCalc";
 import type { PublicDtfLineInput } from "@/lib/publicQuote/publicQuoteSchema";
-import { shopDtfItemPrintLimit, shopDtfItemProductForSku } from "@/lib/storefront/catalogConfig";
+import { shopDtfItemPrintLimit, shopDtfItemProductForSku, type ShopProductConfig } from "@/lib/storefront/catalogConfig";
 
 /** Why a storefront bag / toy line asks for a print its item cannot take. */
 export type ShopDtfItemLimitCode = "dtf_zone_too_large_for_item" | "dtf_zone_side_unavailable";
@@ -21,9 +21,10 @@ export function shopDtfItemLimitError(
   line: Pick<PublicDtfLineInput, "zones">,
   item: ShopDtfItemRow | null,
   presetSize: (presetId: string) => { widthCm: number; heightCm: number } | null,
+  products?: readonly ShopProductConfig[],
 ): ShopDtfItemLimitCode | null {
   if (!item) return null;
-  const config = shopDtfItemProductForSku(item.sku);
+  const config = shopDtfItemProductForSku(item.sku, products);
   if (!config) return null;
   const sides: string[] = (config.zones ?? []).map((z) => z.side);
   const limit = shopDtfItemPrintLimit(config, item.attributes);

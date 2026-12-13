@@ -359,12 +359,19 @@ export function StudioApp({
     if (items == null || initStarted.current) return;
     initStarted.current = true;
     const make = async () => {
-      const fromExt = extRef.current.initialDoc ? await extRef.current.initialDoc({ kind, specs: productSpecs, editId, assets: assets.current, setVariant: restoreVariant }) : null;
+      let gone = false;
+      const setVariant = (id: string) => {
+        gone = !product.variants.some((v) => v.id === id);
+        restoreVariant(id);
+      };
+      const saved = extRef.current.initialDoc ? await extRef.current.initialDoc({ kind, specs: productSpecs, editId, assets: assets.current, setVariant }) : null;
+      // Saved in a colour no longer sold: it opens on the one in view, so its automatic inks must read on that.
+      const fromExt = saved && gone && kind === "thermos" ? inkForProduct(saved, startVariant?.hex) : saved;
       const d: StudioDoc = fromExt ? fitDocToSurfaces(fromExt, docSurfaceBases(fromExt, productSpecs)) : emptyStudioDoc(kind, initialSurfaceBases(productSpecs));
       setHist(initHistory(d));
     };
     void make();
-  }, [items, kind, productSpecs, editId, restoreVariant]);
+  }, [items, kind, productSpecs, editId, restoreVariant, product.variants, startVariant?.hex]);
 
   // Another variant with another print size: layers follow the area.
   useEffect(() => {

@@ -10,6 +10,7 @@ import { orderHistoryEn } from "./orderHistory/en";
 import { sublimationEn } from "./sublimation/en";
 import { printMethodsEn } from "./printMethods/en";
 import { importsEn } from "./imports/en";
+import { shopListingEn } from "./shopListing/en";
 import { stockBulkEn } from "./stockBulk/en";
 import { corporateEn } from "./corporate/en";
 import { shopReportEn } from "./shopReport/en";
@@ -2796,6 +2797,7 @@ export const en: TranslationDictionary = {
   printMethods: printMethodsEn,
   imports: importsEn,
   stockBulk: stockBulkEn,
+  shopListing: shopListingEn,
   corporate: corporateEn,
   shopReport: shopReportEn,
   workshopAnalytics: workshopAnalyticsEn,
@@ -3014,6 +3016,10 @@ export const en: TranslationDictionary = {
     dtfIncludedPrintHeight: "Included print height, cm",
     dtfIncludedPrintUnit: "cm",
     dtfIncludedPrintHint: "A print of this size is already in the item price. Blank = the usual: a logo up to 5×9 on caps, 10×10 on socks; other items carry no print and it is priced from the list. Another size in the order adds or takes off the list difference. 0 = no print in the price.",
+    sitePrintSize: "Largest print on the item",
+    sitePrintWidth: "Largest print width, cm",
+    sitePrintHeight: "Largest print height, cm",
+    sitePrintSizeHint: "Needed for the site: customers are offered only the formats that fit. It does not change prices in studio orders.",
     uvIncludedPrint: "UV print in the item price",
     uvDtfMethod: "UV-DTF (sticker)",
     uvSizeEditable: "Size can be changed in the order (same price)",

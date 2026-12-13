@@ -6,7 +6,6 @@ import type { CartLine } from "@/lib/storefront/cart";
 import { useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { studioEditorPath } from "@/lib/storefront/design";
 import { formatPrice } from "@/lib/storefront/format";
-import { useLiveQuote } from "@/lib/storefront/quoteClient";
 import type { ShopProduct, ShopVariant } from "@/lib/storefront/types";
 import { inkForProduct } from "@/lib/studio/productInk";
 import { adaptStudioDoc } from "@/lib/studio/adapt";
@@ -40,7 +39,7 @@ import { StudioCardShort } from "./StudioCardShort";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioAdded, type StudioAlsoProduct } from "./StudioAdded";
 import { StudioApparelBody, type ApparelPageData } from "./StudioApparel";
-import { STUDIO_HOST_PHASES, useStudioHost } from "./StudioHost";
+import { STUDIO_HOST_PHASES, useStudioHost, useStudioQuote } from "./StudioHost";
 import { STUDIO_TOOLS, StudioApp, type StudioCatalogItem, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
 import { StudioCrossSell, type StudioCrossSellTarget } from "./StudioCrossSell";
 import { StudioMyDataPanel } from "./StudioMyData";
@@ -851,7 +850,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
     [api.kind, api.product, api.variant, cardSidesKey, flyerFmt],
   );
   // Flyers: the list price at once (another format never shows the previous one); the rest: the live quote.
-  const quote = useLiveQuote(flyerFmt ? null : quoteLine, api.lang);
+  const quote = useStudioQuote(flyerFmt ? null : quoteLine, api.lang, api.variant, 1);
   const price: number | null = flyerFmt
     ? flyerListTotal(quoteLine)
     : quote.status === "done" && quote.line.ok

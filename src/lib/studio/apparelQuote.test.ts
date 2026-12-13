@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 vi.mock("server-only", () => ({}));
-const db = vi.hoisted(() => ({ stockItem: { findUnique: vi.fn() }, stockVariant: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() } }));
+const db = vi.hoisted(() => ({ stockItem: { findUnique: vi.fn(), findMany: vi.fn(async () => []) }, stockVariant: { findUnique: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() } }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 const methods = vi.hoisted(() => ({ loadPrintMethodSettings: vi.fn(), loadActivePrintPresetOptions: vi.fn() }));
 vi.mock("@/lib/printMethods/printMethodsDb", async (importOriginal) => ({

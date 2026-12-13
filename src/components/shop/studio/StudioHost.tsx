@@ -1,6 +1,9 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
+import type { ShopLang } from "@/lib/storefront/i18n";
+import { useLiveQuote, type LiveQuoteState } from "@/lib/storefront/quoteClient";
+import type { ShopQuoteLine, ShopVariant } from "@/lib/storefront/types";
 
 /**
  * ANVI Studio outside the storefront: the walk-in page `/thermos` uses the same
@@ -22,6 +25,8 @@ export interface StudioHostApi {
   verifyLead: string;
   /** The retail price is not this visitor's (a dealer): shown nowhere. */
   hidePrice: boolean;
+  /** Price of a run: the page has its own (the shop's quote refuses items hidden from anvi.md). */
+  priceOf: (variant: ShopVariant, quantity: number) => { unitPrice: number; total: number } | null;
   /** Pieces, shared with the page's later steps, and the most this visitor may order. */
   quantity: number;
   onQuantity: (n: number) => void;
@@ -51,4 +56,13 @@ export const StudioHostContext = createContext<StudioHostApi | null>(null);
 
 export function useStudioHost(): StudioHostApi | null {
   return useContext(StudioHostContext);
+}
+
+/** The live price of the Studio's product: the shop's quote, or the host page's own price. */
+export function useStudioQuote(line: ShopQuoteLine | null, lang: ShopLang, variant: ShopVariant | undefined, quantity: number): LiveQuoteState {
+  const host = useStudioHost();
+  const live = useLiveQuote(host ? null : line, lang);
+  if (!host || !line || !variant) return live;
+  const price = host.priceOf(variant, quantity);
+  return { status: "done", line: price ? { ok: true, quantity, ...price } : { ok: false, reason: "price_unavailable", code: "price_unavailable" } };
 }

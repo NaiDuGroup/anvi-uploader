@@ -2,7 +2,6 @@
 
 import { startTransition, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { formatPrice } from "@/lib/storefront/format";
-import { useLiveQuote } from "@/lib/storefront/quoteClient";
 import { STUDIO_PHOTO_MAX_BYTES, STUDIO_PHOTO_TYPES } from "@/lib/studio/assets";
 import { panCrop, type StudioImageLayer, type StudioTextLayer } from "@/lib/studio/document";
 import { imageEffectiveDpi } from "@/lib/studio/document";
@@ -26,7 +25,7 @@ import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { OptionPicker } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
-import { useStudioHost } from "./StudioHost";
+import { useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
@@ -88,7 +87,7 @@ export function StudioPersonalise({
   const colorChoices = useMemo(() => studioColorChoices(api.product.variants), [api.product.variants]);
   const tpl = studioTemplateById(api.doc.templateId);
   const quoteLine = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, 1) : null), [api.kind, api.product, api.variant]);
-  const quote = useLiveQuote(quoteLine, api.lang);
+  const quote = useStudioQuote(quoteLine, api.lang, api.variant, 1);
   const price: number | null =
     quote.status === "done" && quote.line.ok ? quote.line.total : quote.status === "loading" && quote.previous?.ok ? quote.previous.total : null;
 

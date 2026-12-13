@@ -28,6 +28,7 @@ import { shopCmSizeText } from "@/lib/storefront/sizes";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import type { ShopProduct } from "@/lib/storefront/types";
 import { studioColorChoices } from "@/lib/studio/variantColors";
+import { walkInThermosPrice } from "@/lib/thermos/walkInPrice";
 import { ensureTurnstilePass } from "@/lib/turnstile/client";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
@@ -129,6 +130,7 @@ export default function ThermosPageClient({
       submitLabel: tt.useDesign,
       verifyLead: tt.verifyLead,
       hidePrice: signedIn,
+      priceOf: walkInThermosPrice,
       quantity,
       onQuantity: (n) => setCopiesStr(String(n)),
       maxQuantity: maxCopies,
@@ -150,7 +152,7 @@ export default function ThermosPageClient({
   const ownColors = useMemo(() => studioColorChoices(product?.variants ?? []), [product]);
   const ownVariant = product?.variants.find((v) => v.id === ownVariantId) ?? product?.variants[0];
   const chosen = product?.variants.find((v) => v.id === artwork?.variantId);
-  const unitPrice: number | null = !signedIn && typeof chosen?.price === "number" ? chosen.price : null;
+  const total: number | null = !signedIn && chosen ? (walkInThermosPrice(chosen, quantity)?.total ?? null) : null;
 
   const phoneValid: boolean = signedIn ? phone.length >= 8 : isValidOrderPhone(phone);
   const screen: Screen = orderResult ? "done" : studio === "open" ? phase : step;
@@ -504,7 +506,7 @@ export default function ThermosPageClient({
                     [tt.color, chosen?.label ?? "—"],
                     ...(artwork?.source === "file" ? [[tt.file, artwork.file.fileName]] : []),
                     [t.upload.copiesLabel, copiesStr],
-                    ...(unitPrice != null ? [[tt.total, tt.price(Math.round(unitPrice * copies * 100) / 100)]] : []),
+                    ...(total != null ? [[tt.total, tt.price(total)]] : []),
                   ] as [string, string][]
                 ).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-3 py-2">

@@ -1,6 +1,8 @@
 "use client";
 
 import { StockItemMediaEditor } from "@/app/admin/_components/stock/unified/StockItemMediaEditor";
+import { ShopListBadge, ShopListFilterBar, useShopListingStates } from "@/app/admin/_components/stock/unified/ShopListingState";
+import { ShopListingSection, type ShopListingHandle } from "@/app/admin/_components/stock/unified/ShopListingSection";
 import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -280,10 +282,8 @@ export default function MugCatalogPageClient() {
   const [blockedDelete, setBlockedDelete] = useState<Row | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  const filteredItems = useMemo(
-    () => items.filter((r) => rowMatchesSearch(r, search)),
-    [items, search],
-  );
+  const shop = useShopListingStates("mugs");
+  const filteredItems = items.filter((r) => rowMatchesSearch(r, search) && shop.matches(r.itemId));
 
   const load = useCallback(() => { setLocalItems(null); mutate(); }, [mutate]);
 
@@ -372,6 +372,7 @@ export default function MugCatalogPageClient() {
       setError(e instanceof Error ? e.message : "toggle_failed");
     } finally {
       setTogglingId(null);
+      shop.reload();
     }
   }
 
@@ -476,6 +477,8 @@ export default function MugCatalogPageClient() {
         </div>
       </div>
 
+      <ShopListFilterBar states={shop} className="mb-4" />
+
       {error && <p className="text-sm text-red-600 mb-4">{error}</p>}
 
       {loading ? (
@@ -491,7 +494,7 @@ export default function MugCatalogPageClient() {
           )}
           {items.length > 0 && filteredItems.length === 0 && (
             <p className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500 shadow-sm">
-              {t.admin.mugCatalogSearchEmpty}
+              {search.trim() ? t.admin.mugCatalogSearchEmpty : t.shopListing.filterEmpty}
             </p>
           )}
           {filteredItems.length > 0 && (
@@ -524,7 +527,7 @@ export default function MugCatalogPageClient() {
                       </div>
                       <div className="min-w-0 flex-1 space-y-2">
                         <p className="font-mono text-xs text-gray-900">{r.sku}</p>
-                        <p className="text-xs text-gray-900 leading-snug">{r.nameRo}</p>
+                        <p className="text-xs text-gray-900 leading-snug">{r.nameRo}<ShopListBadge states={shop} itemId={r.itemId} /></p>
                         <p className="text-[10px] text-gray-400 leading-snug">{r.nameRu}</p>
                         <dl className="grid grid-cols-2 gap-x-2 gap-y-1 text-[11px] tabular-nums sm:grid-cols-4">
                           <div>
@@ -728,6 +731,7 @@ export default function MugCatalogPageClient() {
                         <td className="p-2">
                           <p className="line-clamp-2 text-xs leading-snug text-gray-900">{r.nameRo}</p>
                           <p className="mt-0.5 line-clamp-1 text-[10px] text-gray-400">{r.nameRu}</p>
+                          <ShopListBadge states={shop} itemId={r.itemId} block />
                         </td>
                         <td className="p-2 tabular-nums">{r.stockQuantity}</td>
                         <td className="p-2 tabular-nums text-xs">
@@ -867,11 +871,14 @@ export default function MugCatalogPageClient() {
           busy={savingId !== null}
           uploadFile={uploadFile}
           onClose={() => !savingId && setModal(null)}
-          onSave={async (payload) => {
+          onSave={async (payload, afterSave) => {
             setSavingId(modal.mode === "edit" ? modal.row.id : "new");
             setError(null);
             try {
               await persistPayload(payload, modal.mode, modal.mode === "edit" ? modal.row.id : undefined);
+              const listed: boolean = await afterSave();
+              shop.reload();
+              if (!listed) return;
               setModal(null);
             } catch (e) {
               if (e instanceof Error && e.message === "sku_taken") {
@@ -933,9 +940,13 @@ function MugCatalogEditModal({
   busy: boolean;
   uploadFile: (f: File) => Promise<string>;
   onClose: () => void;
-  onSave: (payload: ModalPayload) => Promise<void>;
+  /** `afterSave` saves the «На сайте» section; false keeps the window open. */
+  onSave: (payload: ModalPayload, afterSave: () => Promise<boolean>) => Promise<void>;
 }) {
   useBodyScrollLock();
+  const shopListingRef = useRef<ShopListingHandle>(null);
+  /** Photos saved in the media section below (null = as loaded). */
+  const [mediaPhotos, setMediaPhotos] = useState<number | null>(null);
   const [sku, setSku] = useState(initialRow?.sku ?? "");
   const [nameRo, setNameRo] = useState(initialRow?.nameRo ?? "");
   const [nameRu, setNameRu] = useState(initialRow?.nameRu ?? "");
@@ -1135,6 +1146,15 @@ function MugCatalogEditModal({
   const previewPxW = cmToPx(widthCmNum, dpi);
   const previewPxH = cmToPx(heightCmNum, dpi);
 
+  const printMethods: string[] =
+    printChoice === "sublimation" ? [] : printChoice === "both" ? ["uv", "sublimation"] : ["uv"];
+  // «На сайте» preview: the prices as typed.
+  const liveTiers = draftsToTiers(tierRows);
+  const livePrices: number[] = (liveTiers.ok ? (liveTiers.tiers ?? []) : []).map((tier) => tier.priceMdl);
+  const liveSingle: number | null = hasTierRows
+    ? ((liveTiers.ok ? liveTiers.tiers?.find((tier) => tier.minQty === 1)?.priceMdl : null) ?? null)
+    : parseOptionalPrice(sellStr);
+
   async function submit() {
     if (!sku.trim() || !nameRo.trim() || !nameRu.trim() || !nameEn.trim()) return;
     const parsedTiers = draftsToTiers(tierRows);
@@ -1147,6 +1167,7 @@ function MugCatalogEditModal({
       return;
     }
     const tiers: GarmentPriceTier[] = parsedTiers.tiers ?? [];
+    if (shopListingRef.current && !shopListingRef.current.ready()) return;
     let newImageKey: string | undefined;
     if (pendingFile) {
       newImageKey = await uploadFile(pendingFile);
@@ -1170,8 +1191,7 @@ function MugCatalogEditModal({
       has3dPreview,
       ...surface,
       ...shape,
-      printMethods:
-        printChoice === "sublimation" ? [] : printChoice === "both" ? ["uv", "sublimation"] : ["uv"],
+      printMethods,
       uvDtf: printChoice === "uv_dtf",
       isActive: active,
       internalNotes: notes.trim() || null,
@@ -1183,7 +1203,7 @@ function MugCatalogEditModal({
     if (mode === "add" ? tiers.length > 0 : !sameTiers(initialRow?.priceTiers ?? [], tiers)) {
       payload.priceTiers = tiers;
     }
-    await onSave(payload);
+    await onSave(payload, async () => (await shopListingRef.current?.save()) ?? true);
   }
 
   return (
@@ -1723,9 +1743,39 @@ function MugCatalogEditModal({
           </div>
           {initialRow?.itemId ? (
             <div className="mt-6">
-              <StockItemMediaEditor itemId={initialRow.itemId} />
+              <StockItemMediaEditor
+                itemId={initialRow.itemId}
+                onSaved={(it) => setMediaPhotos(it.galleryImages.length + (it.imageUrl ? 1 : 0))}
+              />
             </div>
           ) : null}
+          <div className="mt-6">
+            <ShopListingSection
+              ref={shopListingRef}
+              itemId={initialRow?.itemId ?? null}
+              disabled={busy}
+              live={{
+                nameRo,
+                nameRu,
+                nameEn,
+                isActive: active,
+                ...(preview ? { hasPhoto: true, photoUrl: preview } : mediaPhotos != null ? { hasPhoto: mediaPhotos > 0 } : {}),
+                printMethods,
+                attributes: {
+                  printWidthCm: widthCmNum,
+                  printHeightCm: heightCmNum,
+                  bodyColorHex: body,
+                  innerColorHex: inner,
+                  has3dPreview,
+                  uvDtf: printChoice === "uv_dtf",
+                  ...shape,
+                },
+                variants: [{ isActive: active, hasPrice: (liveSingle ?? 0) > 0, color: "", size: "" }],
+                fromPrice: liveSingle,
+                unitFrom: livePrices.length > 1 ? Math.min(...livePrices) : null,
+              }}
+            />
+          </div>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/90 px-5 py-3 sm:px-6">

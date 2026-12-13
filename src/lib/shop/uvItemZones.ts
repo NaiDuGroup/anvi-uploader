@@ -1,5 +1,5 @@
 import { parsePublicQuoteLine, type PublicUvLineInput } from "@/lib/publicQuote/publicQuoteSchema";
-import { shopUvItemProductForSku } from "@/lib/storefront/catalogConfig";
+import { shopUvItemProductForSku, type ShopProductConfig } from "@/lib/storefront/catalogConfig";
 import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
 import { parseUvPrintNorms } from "@/lib/uv/uvPrintNorms";
 import { stockItemPrintArea, stockItemPrintSizeEditable } from "@/lib/uv/stockItems";
@@ -25,13 +25,18 @@ const near = (a: number | undefined, b: number): boolean => a != null && Math.ab
  * always wins: a cart (or an order being repeated) older than a change of the
  * card is printed the new way instead of refused, and crafted values do
  * nothing. Lines of other kinds and items outside the shop's catalog are
- * returned as they are. Pure.
+ * returned as they are. `products`: the merged catalog (items published from
+ * their stock card too). Pure.
  */
-export function withCardPrintNorms(raw: unknown, items: ReadonlyMap<string, ShopUvItemRow>): unknown {
+export function withCardPrintNorms(
+  raw: unknown,
+  items: ReadonlyMap<string, ShopUvItemRow>,
+  products?: readonly ShopProductConfig[],
+): unknown {
   const p = parsePublicQuoteLine(raw);
   if (!p.ok || p.line.kind !== "uv" || p.line.source !== "stock" || !p.line.variantId) return raw;
   const item = items.get(p.line.variantId);
-  if (!item || !shopUvItemProductForSku(item.sku)) return raw;
+  if (!item || !shopUvItemProductForSku(item.sku, products)) return raw;
   const n = parseUvPrintNorms(item.attributes);
   const line: PublicUvLineInput = {
     ...p.line,
@@ -67,9 +72,10 @@ export function withCardPrintNorms(raw: unknown, items: ReadonlyMap<string, Shop
 export function shopUvItemZoneError(
   line: Pick<PublicUvLineInput, "source" | "zones">,
   item: ShopUvItemRow | null,
+  products?: readonly ShopProductConfig[],
 ): ShopUvItemZoneCode | null {
   if (line.source !== "stock" || !item) return null;
-  const config = shopUvItemProductForSku(item.sku);
+  const config = shopUvItemProductForSku(item.sku, products);
   if (config?.mode === "simple" && (line.zones.length > 1 || line.zones.some((z) => z.placement !== "front"))) {
     return "uv_zone_side_unavailable";
   }

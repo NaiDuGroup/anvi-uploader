@@ -13,7 +13,14 @@ import { EMPTY_DESCRIPTION, StockItemMediaSection } from "./StockItemMediaSectio
  * Photos and description of one stock item with its own «Сохранить» — for the
  * mug / notebook / pen catalog windows, which save their fields elsewhere.
  */
-export function StockItemMediaEditor({ itemId }: { itemId: string }) {
+export function StockItemMediaEditor({
+  itemId,
+  onSaved,
+}: {
+  itemId: string;
+  /** The saved item (the «На сайте» checklist needs to know about the photos). */
+  onSaved?: (item: StockItemJson) => void;
+}) {
   const t = useLanguageStore((s) => s.t);
   const [item, setItem] = useState<StockItemJson | null>(null);
   const [gallery, setGallery] = useState<string[]>([]);
@@ -44,6 +51,7 @@ export function StockItemMediaEditor({ itemId }: { itemId: string }) {
         body: { galleryImages: gallery, description },
       });
       apply(r.item);
+      onSaved?.(r.item);
       setSaved(true);
     } catch {
       setError(true);
@@ -74,7 +82,10 @@ export function StockItemMediaEditor({ itemId }: { itemId: string }) {
           setDescription(d);
           setSaved(false);
         }}
-        onSupplierSynced={apply}
+        onSupplierSynced={(it) => {
+          apply(it);
+          onSaved?.(it);
+        }}
         disabled={saving}
         t={t}
       />

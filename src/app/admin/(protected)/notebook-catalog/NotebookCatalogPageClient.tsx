@@ -1,10 +1,12 @@
 "use client";
 
 import { StockItemMediaEditor } from "@/app/admin/_components/stock/unified/StockItemMediaEditor";
+import { ShopListBadge, ShopListFilterBar, useShopListingStates } from "@/app/admin/_components/stock/unified/ShopListingState";
+import { ShopListingSection, type ShopListingHandle } from "@/app/admin/_components/stock/unified/ShopListingSection";
 import { UvPrintNormsFields } from "@/app/admin/_components/uv/UvPrintNormsFields";
 import { DEFAULT_UV_PRINT_NORMS, type UvPrintNorms } from "@/lib/uv/uvPrintNorms";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { NotebookLookEditor } from "./NotebookLookEditor";
@@ -194,10 +196,8 @@ export default function NotebookCatalogPageClient() {
   const [blockedDelete, setBlockedDelete] = useState<Row | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
-  const filteredItems = useMemo(
-    () => items.filter((r) => rowMatchesSearch(r, search)),
-    [items, search],
-  );
+  const shop = useShopListingStates("notebooks");
+  const filteredItems = items.filter((r) => rowMatchesSearch(r, search) && shop.matches(r.itemId));
 
   const load = useCallback(() => { setLocalItems(null); mutate(); }, [mutate]);
 
@@ -288,6 +288,7 @@ export default function NotebookCatalogPageClient() {
       setError(e instanceof Error ? e.message : "toggle_failed");
     } finally {
       setTogglingId(null);
+      shop.reload();
     }
   }
 
@@ -394,6 +395,8 @@ export default function NotebookCatalogPageClient() {
         </div>
       </div>
 
+      <ShopListFilterBar states={shop} className="mb-4" />
+
       {error && <p className="text-sm text-red-600 mb-4">{error}</p>}
 
       {loading ? (
@@ -409,7 +412,7 @@ export default function NotebookCatalogPageClient() {
           )}
           {items.length > 0 && filteredItems.length === 0 && (
             <p className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500 shadow-sm">
-              {t.admin.notebookCatalogSearchEmpty}
+              {search.trim() ? t.admin.notebookCatalogSearchEmpty : t.shopListing.filterEmpty}
             </p>
           )}
           {filteredItems.length > 0 && (
@@ -445,7 +448,7 @@ export default function NotebookCatalogPageClient() {
                       </div>
                       <div className="min-w-0 flex-1 space-y-2">
                         <p className="font-mono text-xs text-gray-900">{r.sku}</p>
-                        <p className="text-xs leading-snug text-gray-900">{r.nameRo}</p>
+                        <p className="text-xs leading-snug text-gray-900">{r.nameRo}<ShopListBadge states={shop} itemId={r.itemId} /></p>
                         <p className="text-[10px] leading-snug text-gray-400">{r.nameRu}</p>
                         <div>
                           <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-gray-500">
@@ -662,6 +665,7 @@ export default function NotebookCatalogPageClient() {
                         <td className="p-2">
                           <p className="line-clamp-2 text-xs leading-snug text-gray-900">{r.nameRo}</p>
                           <p className="mt-0.5 line-clamp-1 text-[10px] text-gray-400">{r.nameRu}</p>
+                          <ShopListBadge states={shop} itemId={r.itemId} block />
                         </td>
                         <td className="p-2">
                           <NotebookPaperKindBadge kind={r.paperKind} size="sm" />
@@ -805,11 +809,14 @@ export default function NotebookCatalogPageClient() {
           busy={savingId !== null}
           uploadFile={uploadFile}
           onClose={() => !savingId && setModal(null)}
-          onSave={async (payload) => {
+          onSave={async (payload, afterSave) => {
             setSavingId(modal.mode === "edit" ? modal.row.id : "new");
             setError(null);
             try {
               await persistPayload(payload, modal.mode, modal.mode === "edit" ? modal.row.id : undefined);
+              const listed: boolean = await afterSave();
+              shop.reload();
+              if (!listed) return;
               setModal(null);
             } catch (e) {
               if (e instanceof Error && e.message === "sku_taken") {
@@ -869,9 +876,13 @@ function NotebookCatalogEditModal({
   busy: boolean;
   uploadFile: (f: File) => Promise<string>;
   onClose: () => void;
-  onSave: (payload: ModalPayload) => Promise<void>;
+  /** `afterSave` saves the «На сайте» section; false keeps the window open. */
+  onSave: (payload: ModalPayload, afterSave: () => Promise<boolean>) => Promise<void>;
 }) {
   useBodyScrollLock();
+  const shopListingRef = useRef<ShopListingHandle>(null);
+  /** Photos saved in the media section below (null = as loaded). */
+  const [mediaPhotos, setMediaPhotos] = useState<number | null>(null);
   const [sku, setSku] = useState(initialRow?.sku ?? "");
   const [nameRo, setNameRo] = useState(initialRow?.nameRo ?? "");
   const [nameRu, setNameRu] = useState(initialRow?.nameRu ?? "");
@@ -978,6 +989,7 @@ function NotebookCatalogEditModal({
 
   async function submit() {
     if (!sku.trim() || !nameRo.trim() || !nameRu.trim() || !nameEn.trim()) return;
+    if (shopListingRef.current && !shopListingRef.current.ready()) return;
     let newImageKey: string | undefined;
     if (pendingFile) {
       newImageKey = await uploadFile(pendingFile);
@@ -1007,7 +1019,7 @@ function NotebookCatalogEditModal({
     if (newImageKey !== undefined) {
       payload.imageUrl = newImageKey;
     }
-    await onSave(payload);
+    await onSave(payload, async () => (await shopListingRef.current?.save()) ?? true);
   }
 
   return (
@@ -1388,9 +1400,28 @@ function NotebookCatalogEditModal({
           </div>
           {initialRow?.itemId ? (
             <div className="mt-6">
-              <StockItemMediaEditor itemId={initialRow.itemId} />
+              <StockItemMediaEditor
+                itemId={initialRow.itemId}
+                onSaved={(it) => setMediaPhotos(it.galleryImages.length + (it.imageUrl ? 1 : 0))}
+              />
             </div>
           ) : null}
+          <div className="mt-6">
+            <ShopListingSection
+              ref={shopListingRef}
+              itemId={initialRow?.itemId ?? null}
+              disabled={busy}
+              live={{
+                nameRo,
+                nameRu,
+                nameEn,
+                isActive: active,
+                ...(preview ? { hasPhoto: true, photoUrl: preview } : mediaPhotos != null ? { hasPhoto: mediaPhotos > 0 } : {}),
+                attributes: { printWidthCm: widthCmNum, printHeightCm: heightCmNum },
+                sellPrice: parseOptionalPrice(sellStr),
+              }}
+            />
+          </div>
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/90 px-5 py-3 sm:px-6">

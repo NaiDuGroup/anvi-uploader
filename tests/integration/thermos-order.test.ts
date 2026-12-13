@@ -9,7 +9,7 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("server-only", () => ({}));
@@ -42,7 +42,7 @@ function databaseUrl(): string {
 }
 const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl());
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
 import { orderConsentPayload } from "@/lib/orderConsent";
@@ -52,6 +52,10 @@ import { loadWizardBootstrap } from "@/lib/wizardBootstrap";
 import { repeatAccountOrder } from "@/lib/shop/account/data";
 import { runShopCheckout } from "@/lib/shop/checkout";
 import { checkoutLine } from "@/lib/storefront/cart";
+import { quotePublicLines } from "@/lib/publicQuote/publicQuote";
+import { loadShopCatalog } from "@/lib/storefront/catalog";
+import { EMPTY_SHOP_LISTING } from "@/lib/storefront/shopListing";
+import { loadCategoryShopStates, loadShopListingEditor, saveShopListing } from "@/lib/storefront/shopListingAdmin";
 import { allShopSkus, mapShopCatalog } from "@/lib/storefront/catalogConfig";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { POST as createPublicOrder } from "@/app/api/orders/route";
@@ -600,6 +604,97 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
     // With the stock switch on the shop stops it instead.
     const checked = await runShopCheckout(shopBody(black.id, 60, { widthCm: 17, heightCm: 2.5 }), { ...SHOP_ENV, SHOP_STOCK_CHECK: "1" }, { payOnDelivery: true });
     expect(checked).toMatchObject({ status: 422, body: { reason: "out_of_stock", available: start.black } });
+  });
+
+  describe("«Показывать на сайте» on the two thermos cards", () => {
+    const SLUG = "termos-afisaj-temperatura";
+    const itemId = async (sku: string) => (await prisma.stockItem.findUniqueOrThrow({ where: { sku } })).id;
+    const show = async (sku: string, visible: boolean) => saveShopListing(await itemId(sku), { ...EMPTY_SHOP_LISTING, visible });
+    const listed = async () => {
+      const c = await loadShopCatalog("ru");
+      return { colours: c.products.find((p) => p.slug === SLUG)?.variants.map((v) => v.label), category: c.categories.some((x) => x.slug === "termosuri") };
+    };
+    const quoteOf = async (id: string) => (await quotePublicLines([shopBody(id, 1, { widthCm: 17, heightCm: 2.5 }).lines[0]!.quote], "ro")).lines[0]!;
+    const order = (id: string) => runShopCheckout(shopBody(id, 1, { widthCm: 17, heightCm: 2.5 }), SHOP_ENV, { payOnDelivery: true });
+    afterEach(() => prisma.stockItem.updateMany({ where: { sku: { in: ["VR-TERMOS-TEMP", "LP-TERMOS-500"] } }, data: { shopListing: Prisma.DbNull } }));
+
+    it("hiding «Smart» takes red, gold and black out of the shop, the quote, the checkout and repeats; white stays", async () => {
+      const v = Object.fromEntries(await Promise.all((["white", "red", "gold", "black"] as const).map(async (c) => [c, (await variantOf(COLOURS[c])).id] as const)));
+      const customer = await prisma.shopCustomer.create({ data: { email: `it-hidden-${stamp}@example.test` } });
+      try {
+        const numbers: number[] = [];
+        for (const c of ["white", "red"]) {
+          const res = await runShopCheckout(shopBody(v[c]!, 1, { widthCm: 17, heightCm: 2.5 }), SHOP_ENV, { payOnDelivery: true, customerId: customer.id });
+          expect(res.status, JSON.stringify(res.body)).toBe(201);
+          const b = res.body as { orderId: string; orderNumber: number };
+          orderIds.push(b.orderId);
+          numbers.push(b.orderNumber);
+        }
+        expect(await listed()).toEqual({ colours: ["Белый", "Красный", "Золотой", "Чёрный"], category: true });
+        await show("LP-TERMOS-500", false);
+        expect(await listed()).toEqual({ colours: ["Белый"], category: true });
+        const start = await balances();
+        for (const c of ["red", "gold", "black"]) {
+          expect(await quoteOf(v[c]!), c).toMatchObject({ ok: false, code: "shop_item_hidden" });
+          expect(await order(v[c]!), c).toMatchObject({ status: 422, body: { error: "line_unavailable", code: "shop_item_hidden" } });
+        }
+        expect(await balances()).toEqual(start);
+        expect(await quoteOf(v.white!)).toMatchObject({ ok: true, total: 220 });
+        expect(await repeatAccountOrder(customer.id, numbers[1]!, "ro")).toEqual({ lines: [], skipped: 1 });
+        expect((await repeatAccountOrder(customer.id, numbers[0]!, "ro"))!.lines).toHaveLength(1);
+        await show("LP-TERMOS-500", true);
+        expect(await listed()).toEqual({ colours: ["Белый", "Красный", "Золотой", "Чёрный"], category: true });
+        expect(await quoteOf(v.red!)).toMatchObject({ ok: true, total: 220 });
+      } finally {
+        await prisma.order.updateMany({ where: { shopCustomerId: customer.id }, data: { shopCustomerId: null } });
+        await prisma.shopCustomer.delete({ where: { id: customer.id } });
+      }
+    });
+
+    it("hiding both removes the product and its category; the cards say so, and show the link again after", async () => {
+      const ids = [await itemId("VR-TERMOS-TEMP"), await itemId("LP-TERMOS-500")];
+      for (const [i, own] of [["Белый"], ["Красный", "Золотой", "Чёрный"]].entries()) {
+        const e = await loadShopListingEditor(ids[i]!);
+        expect(e).toMatchObject({ state: "on", slug: SLUG, codeProduct: { slug: SLUG, options: 4 } });
+        expect(e.url).toMatch(new RegExp(`/p/${SLUG}$`));
+        expect(e.codeProduct!.own.map((o) => o.ru)).toEqual(own);
+      }
+      await show("LP-TERMOS-500", false);
+      expect((await loadShopListingEditor(ids[0]!)).state).toBe("on");
+      expect(await loadShopListingEditor(ids[1]!)).toMatchObject({ state: "hidden", url: null });
+      await show("VR-TERMOS-TEMP", false);
+      expect(await listed()).toEqual({ colours: undefined, category: false });
+      const states = (await loadCategoryShopStates("thermoses")).filter((x) => ids.includes(x.itemId));
+      expect(states.map((x) => x.state)).toEqual(["hidden", "hidden"]);
+      for (const sku of ["VR-TERMOS-TEMP", "LP-TERMOS-500"]) await show(sku, true);
+      expect((await listed()).colours).toHaveLength(4);
+    });
+
+    it("the walk-in page goes by the stock card: hidden on anvi.md still sells there, a switched-off item does not", async () => {
+      for (const sku of ["VR-TERMOS-TEMP", "LP-TERMOS-500"]) await show(sku, false);
+      expect((await loadWalkInThermos())!.ru.variants).toHaveLength(4);
+      const red = await variantOf(COLOURS.red);
+      const body = {
+        productType: "thermos",
+        phone: `+3736${stamp}9`,
+        thermosVariantId: red.id,
+        quantity: 1,
+        file: { fileName: "termos.png", fileUrl: "uploads/1778657608040-zAnrGJal-termos.png" },
+        consent: orderConsentPayload(),
+      };
+      const res = await createPublicOrder(req("/api/orders", "POST", body));
+      const made = (await res.json()) as { id: string };
+      expect(res.status, JSON.stringify(made)).toBe(201);
+      orderIds.push(made.id);
+      expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: made.id } })).price)).toBe(220);
+      await prisma.stockItem.update({ where: { sku: "LP-TERMOS-500" }, data: { isActive: false } });
+      try {
+        expect((await loadWalkInThermos())!.ru.variants).toHaveLength(1);
+        expect((await createPublicOrder(req("/api/orders", "POST", body))).status).toBe(400);
+      } finally {
+        await prisma.stockItem.update({ where: { sku: "LP-TERMOS-500" }, data: { isActive: true } });
+      }
+    });
   });
 
   describe("walk-in page (POST /api/orders, productType thermos)", () => {

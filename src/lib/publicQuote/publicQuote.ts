@@ -12,6 +12,7 @@ import { loadNotebookVariant } from "@/lib/notebook/notebookVariant";
 import { loadPenVariant } from "@/lib/pen/penVariant";
 import { round2 } from "@/lib/money";
 import { resolveShopBusinessCardLine } from "@/lib/shop/businessCardShop";
+import { hiddenShopLines, SHOP_ITEM_HIDDEN_CODE } from "@/lib/shop/listingGate";
 import { psLinePath, resolveShopPrintSheetLine } from "@/lib/shop/printShopLine";
 import { psLinePrice, type PsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import { shopPrintPrice, type ShopPrintQuote } from "@/lib/storefront/printPrices";
@@ -511,6 +512,8 @@ export async function quotePublicLines(
     p.ok && p.line.kind === "dtf" ? publicDtfEngineInput(p.line) : null,
   );
   const dtfRuns = dtfLayoutRunQuantities(dtfInputs.map((d) => (d && !("error" in d) ? d : null)));
+  // Switched off on the stock card («Показывать на сайте»): no price, so the cart and the checkout refuse the line.
+  const hidden: boolean[] = await hiddenShopLines(parsed.map((p) => (p.ok ? p.line : null)));
 
   const lines: PublicQuoteLineResult[] = [];
   for (let i = 0; i < parsed.length; i++) {
@@ -520,6 +523,10 @@ export async function quotePublicLines(
       continue;
     }
     const line = p.line;
+    if (hidden[i]) {
+      lines.push(fail(line.kind, "invalid", SHOP_ITEM_HIDDEN_CODE));
+      continue;
+    }
     switch (line.kind) {
       case "mug":
         lines.push(await quoteMug(line, locale));

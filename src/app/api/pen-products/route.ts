@@ -6,6 +6,7 @@ import { getMaybeCustomerUser } from "@/lib/auth";
 import { pickProductPrice } from "@/lib/pricing";
 import { listActivePenVariants, penVariantFields } from "@/lib/pen/penVariant";
 import { penCatalogLook } from "@/lib/pen/penCatalogLook";
+import { loadShopProductConfigs } from "@/lib/storefront/shopConfigServer";
 
 /**
  * Active pen SKUs for public pen flow + studio order creation.
@@ -19,12 +20,12 @@ export async function GET() {
     const isDealer = customer?.studioCustomer?.isDealer === true;
 
     // Active pens of the unified «Ручки» category; `id` = variant id.
-    const rows = await listActivePenVariants(prisma);
+    const [rows, shopProducts] = await Promise.all([listActivePenVariants(prisma), loadShopProductConfigs()]);
 
     const items = rows.map((v) => {
       const r = penVariantFields(v);
       // Colour of the shop option and the Studio's one zone rule (`penZone.ts`), not the card defaults.
-      const look = penCatalogLook(r.sku, v.item.attributes, r);
+      const look = penCatalogLook(r.sku, v.item.attributes, r, shopProducts);
       const { displayPrice, priceTier } = pickProductPrice(
         { sellPrice: r.sellPrice, dealerPrice: r.dealerPrice },
         isDealer,

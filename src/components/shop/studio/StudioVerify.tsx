@@ -7,7 +7,6 @@ import { dispatchCart, refuseIfCartFull } from "@/lib/storefront/cartStore";
 import { designCartLine, type ShopLineStudio } from "@/lib/storefront/design";
 import { formatPrice } from "@/lib/storefront/format";
 import { buildLineLabels, describeQuoteLine } from "@/lib/storefront/lineLabels";
-import { useLiveQuote } from "@/lib/storefront/quoteClient";
 import { maxOrderQty, showsLowStock } from "@/lib/storefront/stock";
 import type { ShopQuoteLine } from "@/lib/storefront/types";
 import { uploadArtwork } from "@/lib/storefront/upload";
@@ -31,7 +30,7 @@ import { studioApprovalChecks, studioVariantChoiceKind, studioVerifyNotes } from
 import { OptionPicker, QtyStepper } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
-import { useStudioHost } from "./StudioHost";
+import { useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
 import { useStudioApproval } from "./useStudioApproval";
@@ -314,7 +313,7 @@ export function StudioVerifyScreen({
   const qty: number = host?.quantity ?? ownQty;
   const setQty = host?.onQuantity ?? setOwnQty;
   const quoteLine: ShopQuoteLine | null = useMemo(() => (variant ? studioQuoteLine(kind, product, variant, qty) : null), [kind, product, variant, qty]);
-  const quote = useLiveQuote(quoteLine, lang);
+  const quote = useStudioQuote(quoteLine, lang, variant, qty);
   const total: number | null =
     quote.status === "done" && quote.line.ok ? quote.line.total : quote.status === "loading" && quote.previous?.ok ? quote.previous.total : null;
   const soldOut = maxQty === 0;
