@@ -130,7 +130,7 @@ function fitThermosSurface(s0: StudioSurface, measure: MeasureText, mode: TextBa
   let changed: boolean = s !== s0;
   const layers = s.layers.map((l) => {
     if (l.kind === "image" && mode === "all") {
-      const f = settleLogo(l);
+      const f = settleLogo(l, s.heightMm > s.widthMm);
       if (f !== l) changed = true;
       return f;
     }

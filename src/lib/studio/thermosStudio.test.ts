@@ -193,6 +193,11 @@ describe("logo spots", () => {
     const wideLogo = logo(put(square, 1500, 500));
     expect(wideLogo.x).toBeCloseTo(logo(d).x, 6);
     expect(wideLogo.w).toBeCloseTo(logo(d).w, 6);
+    // Upright: a wide logo comes down to the line over the name.
+    const up = put(open("up-logo", "ro", COLOURS.white), 1500, 500);
+    expect(logo(up).h).toBeCloseTo(logo(up).w / 3, 6);
+    expect(shapes(up)[0]!.y - (logo(up).y + logo(up).h)).toBeLessThan(5);
+    expect(logo(put(up, 600, 600)).h).toBeCloseTo(logo(up).w, 0);
     // Moved by hand: stays there.
     const moved = updateLayer(square, logo(square).id, { x: 3 });
     expect(logo(put(moved, 1500, 500)).x).toBe(3);

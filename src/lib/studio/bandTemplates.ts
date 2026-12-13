@@ -63,9 +63,9 @@ export const BAND_TEMPLATES: readonly StudioTemplate[] = [
     background: null,
     layouts: {
       band: [
-        { k: "photo", sq: [0.2, 0.5, 0.88], mask: "circle" },
-        { k: "text", cx: 0.6, cy: 0.32, w: 0.62, size: 0.46, font: "Lobster", color: RED, text: L("Cu drag,", "С любовью,", "With love,"), bold: false, align: "left" },
-        { k: "text", cx: 0.6, cy: 0.73, w: 0.62, size: 0.3, font: "Montserrat", color: NAVY, bind: "name", text: S_NAME, align: "left" },
+        { k: "photo", sq: [0.27, 0.5, 0.88], mask: "circle" },
+        { k: "text", cx: 0.67, cy: 0.32, w: 0.62, size: 0.46, font: "Lobster", color: RED, text: L("Cu drag,", "С любовью,", "With love,"), bold: false, align: "left" },
+        { k: "text", cx: 0.67, cy: 0.73, w: 0.62, size: 0.3, font: "Montserrat", color: NAVY, bind: "name", text: S_NAME, align: "left" },
       ],
     },
   },

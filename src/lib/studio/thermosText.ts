@@ -110,12 +110,22 @@ function fitUpright(l: StudioTextLayer, measure: MeasureText, surface: StudioSur
   return fitTextLayer(t, measure, band);
 }
 
-/** A logo in its spot beside the text: its own width, its right edge where the spot ends. Moved or resized by hand: left alone. */
-export function settleLogo(l: StudioImageLayer): StudioImageLayer {
-  if (!l.slot || !l.src || l.fit !== "contain" || Math.abs(l.x + l.w - (l.slot.x + l.slot.w)) > 0.05) return l;
+/**
+ * A logo in its spot next to the text: its own shape, up against the text —
+ * the right edge of the spot along the thermos, the bottom one upright. Moved
+ * or resized by hand: left alone.
+ */
+export function settleLogo(l: StudioImageLayer, tall: boolean): StudioImageLayer {
+  const s = l.slot;
+  if (!s || !l.src || l.fit !== "contain") return l;
+  if (Math.abs(l.x + l.w - (s.x + s.w)) > 0.05 || Math.abs(l.y + l.h - (s.y + s.h)) > 0.05 || Math.abs(tall ? l.w - s.w : l.h - s.h) > 0.05) return l;
   const n = orientedSize(l.src);
-  const w: number = Math.min(l.slot.w, (l.h * n.w) / n.h);
-  return Math.abs(w - l.w) < 0.01 ? l : { ...l, w, x: l.slot.x + l.slot.w - w };
+  if (tall) {
+    const h: number = Math.min(s.h, (s.w * n.h) / n.w);
+    return Math.abs(h - l.h) < 0.01 ? l : { ...l, h, y: s.y + s.h - h };
+  }
+  const w: number = Math.min(s.w, (s.h * n.w) / n.h);
+  return Math.abs(w - l.w) < 0.01 ? l : { ...l, w, x: s.x + s.w - w };
 }
 
 const same = (a: StudioTextLayer, b: StudioTextLayer): boolean =>

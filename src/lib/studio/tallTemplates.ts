@@ -69,7 +69,7 @@ export const TALL_TEMPLATES: readonly StudioTemplate[] = [
     background: null,
     layouts: {
       tall: [
-        { k: "photo", box: [0.06, 0.29, 0.88, 0.13], mask: "rect", logo: true },
+        { k: "photo", box: [0.06, 0.29, 0.88, 0.13], mask: "rect", logo: true, hug: true },
         { k: "shape", shape: "rect", box: [0.3, 0.443, 0.4, 0.0035], fill: GOLD },
         { k: "text", cx: 0.5, cy: 0.51, w: 0.86, size: 0.22, lh: 1.15, font: "Montserrat", color: NAVY, bind: "company", text: L("Compania\nta", "Ваша\nкомпания", "Your\ncompany") },
       ],
