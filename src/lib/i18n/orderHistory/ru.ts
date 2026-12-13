@@ -60,6 +60,16 @@ export const orderHistoryRu: OrderHistoryDictionary = {
   urgencyStaffOff: (fee) => `снял(а) срочность и доплату ${fee}`,
   urgencyFeeWaived: (fee) => `снял(а) доплату за срочность ${fee}`,
   edited: "изменил(а) заказ",
+  nameHintsLeft: ({ quantity, type }) =>
+    [
+      quantity ? "оставил(а) 1 шт, хотя в имени файла указано больше" : null,
+      type ? "оставил(а) «Печать на бумаге», хотя похоже на другой тип" : null,
+    ]
+      .filter(Boolean)
+      .join("; "),
+  nameHintQuantity: (named, file) => `В имени файла ${named} шт, в заказе 1: ${file}`,
+  nameHintType: (type, files) => `Похоже на «${type}»: ${files}`,
+  nameHintMore: (count) => `и ещё ${count}`,
 
   reason: (text) => `Причина: ${text}`,
   comment: (text) => `«${text}»`,

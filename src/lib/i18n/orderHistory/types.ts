@@ -63,6 +63,14 @@ export interface OrderHistoryDictionary {
   urgencyFeeWaived: (fee: string) => string;
   /** Unknown action / field, or an old edit entry without details. */
   edited: string;
+  /** The order was saved with 1 piece and / or «Печать на бумаге» although its names say otherwise. */
+  nameHintsLeft: (d: { quantity: boolean; type: boolean }) => string;
+  /** «В имени файла 48 шт: Vizitka 48 buc.jpg» — one small line per file. */
+  nameHintQuantity: (named: number, file: string) => string;
+  /** «Похоже на «Визитки»: a.jpg, b.jpg». */
+  nameHintType: (type: string, files: string) => string;
+  /** «и ещё 3». */
+  nameHintMore: (count: number) => string;
 
   /** Small grey line under a sentence. */
   reason: (text: string) => string;

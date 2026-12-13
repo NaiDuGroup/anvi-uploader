@@ -11,6 +11,7 @@ import { markLayoutFixedLinesInTx } from "@/lib/orderLineLayoutIssue";
 import { LAYOUT_ISSUE_ARCHIVE_REASON } from "@/lib/layoutIssue";
 import { diffOrderEdit, type OrderEditChange, type OrderHistorySnapshot } from "@/lib/orderEditDiff";
 import { orderLineHistorySnapshot } from "@/lib/orderEditSnapshot";
+import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import type {
   AdminOrderLineInput,
   FileInput,
@@ -822,6 +823,13 @@ export async function syncAdminOrderStructureInTx(
       },
     });
   }
+
+  await logNameHintsLeft(tx, {
+    orderId: order.id,
+    userId,
+    before: order,
+    after: { notes: scalarPatch.notes, orderLines: afterLines },
+  });
 
   // Flagged lines with a new file go back to WAITING (+ layoutFixedAt, logs).
   await markLayoutFixedLinesInTx(tx, {

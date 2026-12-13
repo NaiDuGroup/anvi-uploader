@@ -612,6 +612,23 @@ export interface TranslationDictionary {
       /** Visible link/control to attach a layout file without using the bulk drop-zone. */
       attachFileRow: string;
       /** «Подсказка типа» on a «Печать на бумаге» row whose comment / file name names another product. */
+      /** «В имени файла 48 шт, в заказе 1»: what the file name says about a row (`LineNameHints`). */
+      nameHint: {
+        /** `blank`: the quantity field is empty. */
+        quantity: (named: number, blank: boolean) => string;
+        /** DTF: garments are counted by size, nothing to set in one click. */
+        quantityBySize: (named: number) => string;
+        setQuantity: (named: number) => string;
+        keepOne: string;
+        /** Bar over the table, two or more open questions. */
+        openRows: (count: number) => string;
+        applyAll: string;
+        /** Next to «Далее» after a blocked click. */
+        blocked: (count: number) => string;
+        paper: (named: string, selected: string) => string;
+        setPaper: (named: string) => string;
+        keepPaper: (selected: string) => string;
+      };
       typeHint: {
         looksLike: (type: string) => string;
         switchTo: string;
@@ -2659,6 +2676,9 @@ export interface TranslationDictionary {
     /** Paper group label components */
     paperColorLabel: string;
     paperBwLabel: string;
+    /** Calm mark next to the quantity 1: «в имени 48 шт». */
+    nameQuantity: (named: number) => string;
+    nameQuantityTitle: (named: number) => string;
     paperMixedLabel: string;
     /** Layout planner modal */
     layoutModalTitle: (materialName: string) => string;

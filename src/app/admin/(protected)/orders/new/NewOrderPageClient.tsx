@@ -359,7 +359,7 @@ import {
   type StickerDraft,
 } from "@/lib/stickerSheet/stickerSheetDraft";
 import { StickerSheetRowFields } from "@/app/admin/_components/StickerSheetRowFields";
-import { LineTypeHint } from "@/app/admin/_components/LineTypeHint";
+import { LineNameHints } from "@/app/admin/_components/LineNameHints";
 import {
   normalizeHintText,
   parseHintPrefill,
@@ -368,6 +368,8 @@ import {
   type TypeHintInput,
   type TypeHintTarget,
 } from "@/lib/orderTypeHint/orderTypeHint";
+import { namedPaperFormat, namedQuantity, type NamedPaperFormat } from "@/lib/orderTypeHint/nameQuantity";
+import { carriedQuantity, withCarriedDraftQuantity, withRowQuantity } from "./rowQuantity";
 import { PostcardFinishingFields, PostcardPurposeFields } from "@/app/admin/_components/PostcardRowFields";
 import { isRegularSheetPaper } from "@/lib/businessCard/a3NativePaper";
 import {
@@ -699,6 +701,35 @@ function typeHintInputForSlot(slot: AdminWizardSlot | undefined, notes: string, 
     thermosTile,
     fileNames: [slot?.file?.name ?? slot?.existingFile?.fileName ?? slot?.reuse?.fileName ?? null, slot?.linkUrl ?? null],
   };
+}
+
+/** Names of every artwork of a row: its own file, the reverse side, the other DTF / UV zones. */
+function slotFileNames(s: AdminWizardSlot, a: SlotAssign): (string | null | undefined)[] {
+  return [
+    s.file?.name ?? s.existingFile?.fileName ?? s.reuse?.fileName ?? s.linkUrl,
+    ...(isSheetProductType(a.productType) && a.bcSides === "two"
+      ? [a.bcBackFile?.name ?? a.bcBackExistingFile?.fileName ?? a.bcBackReuse?.fileName]
+      : []),
+    ...(slotHasZoneFiles(a)
+      ? Object.values(a.zoneFiles ?? {}).map((z) => z?.file?.name ?? z?.existing?.fileName ?? z?.reuse?.fileName)
+      : []),
+  ];
+}
+
+/** What «Оставить 1» / a typed quantity answers for: this file with this number (another file asks again). */
+function quantityAnswerKey(s: AdminWizardSlot, named: number): string {
+  return `${named}|${slotArtworkName(s) ?? ""}`;
+}
+
+/**
+ * The file name says `named` pieces, the row has 1 (or nothing). `ask`: «Далее»
+ * waits for an answer; `soft`: an untouched row of an old order; `sizes`: DTF,
+ * counted by size — a note only.
+ */
+interface RowQuantityHint {
+  named: number;
+  blank: boolean;
+  kind: "ask" | "soft" | "sizes";
 }
 
 /** Stock category the item picker opens on for a mug / notebook / pen / thermos hint. */
@@ -2896,6 +2927,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
    */
   const [untypedSlotIds, setUntypedSlotIds] = useState<ReadonlySet<string>>(() => new Set());
   const markSlotTyped = useCallback((slotId: string): void => {
+    setTouchedSlotIds((prev) => (prev.has(slotId) ? prev : new Set(prev).add(slotId)));
     setUntypedSlotIds((prev) => {
       if (!prev.has(slotId)) return prev;
       const next = new Set(prev);
@@ -2919,8 +2951,26 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
    * the change). Confirmed → the set dissolves (`dissolveGiftSet`).
    */
   const [giftSetLeave, setGiftSetLeave] = useState<{ slotId: string; role: GiftSetRole; run: (() => void) | null } | null>(null);
-  /** Rows whose «подсказка типа» was answered «Нет, это печать» (for this editing session). */
+  /** Rows whose «подсказка типа» was answered «Нет, это бумага» (for this editing session). */
   const [dismissedTypeHints, setDismissedTypeHints] = useState<ReadonlySet<string>>(() => new Set());
+  /** Rows whose «В имени A3, выбран A4» was answered «Оставить A4». */
+  const [dismissedPaperHints, setDismissedPaperHints] = useState<ReadonlySet<string>>(() => new Set());
+  /** «В имени файла 48 шт, в заказе 1» answered by hand («Оставить 1», typed): row id → `quantityAnswerKey`. */
+  const [answeredQuantities, setAnsweredQuantities] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** Edit mode: rows changed by hand; only they (and new files) must answer the quantity question. */
+  const [touchedSlotIds, setTouchedSlotIds] = useState<ReadonlySet<string>>(() => new Set());
+  const markSlotTouched = useCallback((slotId: string): void => {
+    setTouchedSlotIds((prev) => (prev.has(slotId) ? prev : new Set(prev).add(slotId)));
+  }, []);
+  /** Blocked clicks on «Далее» / save: each one scrolls to the first open quantity question. */
+  const [quantityNudge, setQuantityNudge] = useState(0);
+  const firstOpenQuantityRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (quantityNudge === 0 || step !== "files" || !firstOpenQuantityRef.current) return;
+    const el = document.getElementById(`line-name-hints-${firstOpenQuantityRef.current}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    el?.querySelector("button")?.focus({ preventScroll: true });
+  }, [quantityNudge, step]);
 
   useEffect(() => {
     const el = selectAllCheckboxRef.current;
@@ -4771,7 +4821,62 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     });
   }
 
+  /** The number in the row's file name while it is still open: null when none, or «Оставить 1» was chosen. */
+  function openNamedQuantity(slotId: string, a: SlotAssign | undefined): number | null {
+    const s = slots.find((x) => x.id === slotId);
+    if (!s || !a || isBulkSlot(s)) return null;
+    const named = namedQuantity(slotFileNames(s, a));
+    return named != null && named > 1 && answeredQuantities.get(slotId) !== quantityAnswerKey(s, named) ? named : null;
+  }
+
+  function rowQuantityHint(s: AdminWizardSlot): RowQuantityHint | null {
+    const a = assignBySlot[s.id];
+    // A set has its own number of sets; stickers «в листах» count sheets, not pieces.
+    if (!a || a.giftSet) return null;
+    if (a.productType === "sticker_sheet" && a.sticker?.quantityMode === "sheets") return null;
+    const current = a.copiesStr.trim();
+    if (current !== "" && Number(current) !== 1) return null;
+    const named = openNamedQuantity(s.id, a);
+    if (named == null) return null;
+    if (a.productType === "dtf_apparel") return { named, blank: false, kind: "sizes" };
+    const mustAnswer = !editOrderId || !s.sourceOrderLineId || Boolean(s.file) || touchedSlotIds.has(s.id);
+    return { named, blank: current === "", kind: mustAnswer ? "ask" : "soft" };
+  }
+
+  /** «В имени A3, выбран A4» of a paper row; null for a custom size, a studio-priced dealer row, or once answered. */
+  function rowPaperHint(s: AdminWizardSlot, a: SlotAssign): { named: NamedPaperFormat; selected: string } | null {
+    const selected = a.paperPrint?.paperType;
+    if (a.productType !== "paper_print" || a.giftSet || !selected || selected === "other") return null;
+    if (untypedSlotIds.has(s.id) || dismissedPaperHints.has(s.id)) return null;
+    if (dealerMode && parsedLinePriceMdl(a.linePriceStr) !== null) return null;
+    const named = namedPaperFormat(slotFileNames(s, a));
+    return named && named !== selected ? { named, selected } : null;
+  }
+
+  /** The manager set the quantity (or chose «Оставить 1»): not asked again for this file. */
+  function markQuantityAnswered(slotId: string): void {
+    const s = slots.find((x) => x.id === slotId);
+    const named = openNamedQuantity(slotId, assignBySlot[slotId]);
+    if (!s || named == null) return;
+    setAnsweredQuantities((prev) => new Map(prev).set(slotId, quantityAnswerKey(s, named)));
+  }
+
+  function setRowQuantity(slotId: string, quantity: number): void {
+    markQuantityAnswered(slotId);
+    const row = assignBySlot[slotId];
+    if (!row) return;
+    const next = withRowQuantity(row, quantity);
+    // Business cards / flyers are printed on whole sheets, as after typing the run.
+    const fitted = quantity > 1 ? bcWithWholeSheetQuantity(next, bcPaperById, "round_up") : next;
+    updateSlot(slotId, {
+      copiesStr: fitted.copiesStr,
+      ...(fitted.uv !== row.uv ? { uv: fitted.uv } : {}),
+      ...(fitted.sublimation !== row.sublimation ? { sublimation: fitted.sublimation } : {}),
+    });
+  }
+
   function updateSlot(id: string, patch: Partial<SlotAssign>): void {
+    markSlotTouched(id);
     if (patch.productType !== undefined) markSlotTyped(id);
     setAssignBySlot((prev) => {
       const prevRow = prev[id];
@@ -4806,6 +4911,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         });
       const linePriceStr = productTypeChanged || dealerSpecChanged ? "" : merged.linePriceStr;
       const mergedWithPrice: SlotAssign = { ...merged, linePriceStr };
+      // Another type keeps the run — the typed one, or the one in the file name.
+      const carried = productTypeChanged ? carriedQuantity(merged.copiesStr, openNamedQuantity(id, prevRow)) : null;
+      if (carried != null) mergedWithPrice.copiesStr = String(carried);
       const pt = mergedWithPrice.productType;
       let paperPrint = mergedWithPrice.paperPrint;
       if (pt !== "paper_print") {
@@ -4839,7 +4947,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       }
       next = withDtfDraft(next, dtfCatalog);
       next = withUvDraft(next, uvCatalog);
-      next = withSublimationDraft(next, sublimationCatalog);
+      next = withCarriedDraftQuantity(withSublimationDraft(next, sublimationCatalog), carried);
       // A pen / notebook (UV) or mug (sublimation) picked → that product's own line.
       next = convertPickedDesignerItem(prevRow, next, designerCatalogs);
       return { ...prev, [id]: next };
@@ -4929,9 +5037,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     const p = parseHintPrefill(target, input);
     const text = [input.notes ?? "", ...(input.fileNames ?? [])].filter(Boolean).join(" ");
     // Keep a run the manager already typed; only a blank / default 1 is replaced.
+    // The row's own name goes before the comment; «Оставить 1» stays 1.
+    const quantity = openNamedQuantity(slotId, row) ?? (answeredQuantities.has(slotId) ? null : p.quantity);
     const copies: Partial<SlotAssign> =
-      p.quantity != null && (row.copiesStr.trim() === "" || row.copiesStr.trim() === "1")
-        ? { copiesStr: String(p.quantity) }
+      quantity != null && (row.copiesStr.trim() === "" || row.copiesStr.trim() === "1")
+        ? { copiesStr: String(quantity) }
         : {};
     if (target === "set") {
       setGiftSetDialog({ slotId, initial: null });
@@ -5863,6 +5973,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     return null;
   }
 
+  const quantityHints = new Map<string, RowQuantityHint>();
+  for (const s of slots) {
+    const hint = rowQuantityHint(s);
+    if (hint) quantityHints.set(s.id, hint);
+  }
+  const openQuantityRows = slots.filter((s) => quantityHints.get(s.id)?.kind === "ask");
+  useEffect(() => {
+    firstOpenQuantityRef.current = openQuantityRows[0]?.id ?? null;
+  });
+
   function canAdvance(): boolean {
     return advanceBlockers().length === 0;
   }
@@ -6112,7 +6232,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     return dealerUrgent;
   }
 
+  /** True (and scrolls to the first one) while a row still waits for its quantity answer. */
+  function stopAtOpenQuantity(): boolean {
+    if (openQuantityRows.length === 0) return false;
+    setStep("files");
+    setQuantityNudge((n) => n + 1);
+    return true;
+  }
+
   function goNext(): void {
+    if (stopAtOpenQuantity()) return;
     const idx = STEP_ORDER.indexOf(step);
     if (idx < STEP_ORDER.length - 1) {
       setStep(STEP_ORDER[idx + 1]!);
@@ -6450,7 +6579,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     // calls in the same tick (before React re-renders the disabled
     // button). The ref flips synchronously and short-circuits the
     // second invocation, preventing duplicate orders.
-    if (submittingRef.current) return;
+    if (submittingRef.current || stopAtOpenQuantity()) return;
     submittingRef.current = true;
     setSubmitting(true);
     setError("");
@@ -6804,11 +6933,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (next[id] && adminProductMenuValue(cur.productType) === bulkProduct) continue;
         // Rows of a «Набор» keep their type (change the set instead).
         if (cur.giftSet) continue;
+        const carried = bulkProduct === cur.productType ? null : carriedQuantity(cur.copiesStr, openNamedQuantity(id, cur));
         const switched: SlotAssign = withPostcardDraft(withStickerDraft(
           withSheetProductPreset({
             ...cur,
             productType: bulkProduct,
-            copiesStr: cur.copiesStr,
+            copiesStr: carried != null ? String(carried) : cur.copiesStr,
             linePriceStr:
               bulkProduct === cur.productType ? cur.linePriceStr : "",
             paperPrint:
@@ -6824,17 +6954,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         ), a3OnlyPaperIds, bcDefaultSheetPaperId);
         const converted: SlotAssign = convertPickedDesignerItem(
           next[id],
-          withSublimationDraft(
-            withUvDraft(
-              withDtfDraft(
-                isSheetProductType(bulkProduct)
-                  ? bcWithWholeSheetQuantity(switched, bcPaperById, "refit")
-                  : switched,
-                dtfCatalog,
+          withCarriedDraftQuantity(
+            withSublimationDraft(
+              withUvDraft(
+                withDtfDraft(
+                  isSheetProductType(bulkProduct)
+                    ? bcWithWholeSheetQuantity(switched, bcPaperById, "refit")
+                    : switched,
+                  dtfCatalog,
+                ),
+                uvCatalog,
               ),
-              uvCatalog,
+              sublimationCatalog,
             ),
-            sublimationCatalog,
+            carried,
           ),
           designerCatalogs,
         );
@@ -7377,7 +7510,25 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     {t.admin.newOrderPage.addOrderPosition}
                   </Button>
                 </div>
-                <div className="overflow-x-auto">
+                {openQuantityRows.length > 1 ? (
+                  <div
+                    data-testid="name-quantity-apply-all"
+                    className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+                  >
+                    <span className="min-w-0">{t.admin.newOrderPage.nameHint.openRows(openQuantityRows.length)}</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        for (const row of openQuantityRows) setRowQuantity(row.id, quantityHints.get(row.id)!.named);
+                      }}
+                    >
+                      {t.admin.newOrderPage.nameHint.applyAll}
+                    </Button>
+                  </div>
+                ) : null}
+                {/* Size container: the name hints under a row stay as wide as what is on screen. */}
+                <div className="@container overflow-x-auto">
                   <table className="w-full table-fixed min-w-[1060px] text-sm">
                     <colgroup>
                       <col style={{ width: "25%" }} />
@@ -7570,6 +7721,24 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         const setGs = a.giftSet ?? null;
                         const setFirst = setGs ? giftSetGroupSlotIds(s.id, giftSetRows())[0] === s.id : false;
                         const setBoxRow = setGs ? (giftSetBoxRowsBySlot.get(s.id) ?? null) : null;
+
+                        const typeHints =
+                          a.productType === "paper_print" ? suggestLineTypes(typeHintInputForSlot(s, customer.notes, hasThermosTile)) : [];
+                        const rowHint = paperRowHint({
+                          productType: a.productType,
+                          dealerMode,
+                          // A dealer's new row has no type yet: «termos» in the file name offers the stock thermos at once.
+                          untyped:
+                            untypedSlotIds.has(s.id) &&
+                            (typeHints[0]?.target !== "thermos" || dismissedTypeHints.has(s.id)),
+                          inGiftSet: Boolean(a.giftSet),
+                          priced: parsedLinePriceMdl(a.linePriceStr) !== null,
+                          hasSuggestion: typeHints.length > 0,
+                          suggestionDismissed: dismissedTypeHints.has(s.id),
+                        });
+                        const quantityHint = quantityHints.get(s.id) ?? null;
+                        const paperHint = rowHint === "type" ? null : rowPaperHint(s, a);
+                        const hasNameHints = rowHint === "type" || quantityHint !== null || paperHint !== null;
                         return (
                           <Fragment key={s.id}>
                           {setGs && setFirst ? renderGiftSetHeaderRow(s, setGs) : null}
@@ -7579,7 +7748,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 ? "wizard-layout-focus"
                                 : undefined
                             }
-                            className={cn("border-b border-gray-100", setGs && "bg-fuchsia-50/30")}
+                            className={cn(!hasNameHints && "border-b border-gray-100", setGs && "bg-fuchsia-50/30")}
                             data-gift-set-group={setGs?.groupId}
                           >
                             <td className={cn("min-w-0 py-2 pl-3 pr-2 align-top", setGs && "border-l-4 border-l-fuchsia-300")}>
@@ -7784,33 +7953,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                       }
                                     />
                                     {(() => {
-                                      const hints =
-                                        a.productType === "paper_print"
-                                          ? suggestLineTypes(typeHintInputForSlot(s, customer.notes, hasThermosTile))
-                                          : [];
-                                      const hint = paperRowHint({
-                                        productType: a.productType,
-                                        dealerMode,
-                                        // A dealer's new row has no type yet: «termos» in the file name offers the stock thermos at once.
-                                        untyped:
-                                          untypedSlotIds.has(s.id) &&
-                                          (hints[0]?.target !== "thermos" || dismissedTypeHints.has(s.id)),
-                                        inGiftSet: Boolean(a.giftSet),
-                                        priced: parsedLinePriceMdl(a.linePriceStr) !== null,
-                                        hasSuggestion: hints.length > 0,
-                                        suggestionDismissed: dismissedTypeHints.has(s.id),
-                                      });
-                                      if (hint === "type") {
-                                        return (
-                                          <LineTypeHint
-                                            hints={hints}
-                                            t={t}
-                                            onSwitch={(target) => applyTypeHint(s.id, target)}
-                                            onDismiss={() => setDismissedTypeHints((prev) => new Set(prev).add(s.id))}
-                                          />
-                                        );
-                                      }
-                                      if (hint !== "notPaper") return null;
+                                      if (rowHint !== "notPaper") return null;
                                       // Dealers leave «Печать на бумаге» on thermoses, pillows, puzzles…: one click to «Другое изделие».
                                       return (
                                         <div data-testid="not-paper-hint" className="mt-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-snug text-amber-900">
@@ -8905,7 +9048,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 <UvLineEditor
                                   customerType={a.lfCustomerType}
                                   value={a.uv}
-                                  onChange={(uv) => updateSlot(s.id, { uv })}
+                                  onChange={(uv) => {
+                                    if (uv.quantityStr !== a.uv?.quantityStr) markQuantityAnswered(s.id);
+                                    updateSlot(s.id, { uv });
+                                  }}
                                   catalog={uvCatalog}
                                   hideCosts={dealerMode}
                                   onOpenItemPicker={() => {
@@ -8934,7 +9080,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 <SublimationLineEditor
                                   customerType={a.lfCustomerType}
                                   value={a.sublimation}
-                                  onChange={(sublimation) => updateSlot(s.id, { sublimation })}
+                                  onChange={(sublimation) => {
+                                    if (sublimation.quantityStr !== a.sublimation?.quantityStr) markQuantityAnswered(s.id);
+                                    updateSlot(s.id, { sublimation });
+                                  }}
                                   catalog={sublimationCatalog}
                                   hideCosts={dealerMode}
                                   hideSecondSide={a.giftSet != null}
@@ -9106,12 +9255,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     "bg-gray-50 text-gray-500",
                                 )}
                                 value={isBulkSlot(s) ? String(slotBulkCount(s)) : a.copiesStr}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  markQuantityAnswered(s.id);
                                   updateSlot(s.id, {
                                     // Digits only: letters made the row drop out of the total.
                                     copiesStr: e.target.value.replace(/\D/g, ""),
-                                  })
-                                }
+                                  });
+                                }}
                                 onBlur={() => {
                                   if (!isSheetProductType(a.productType)) return;
                                   const rounded = bcWithWholeSheetQuantity(
@@ -9157,6 +9307,27 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                               </Button>
                             </td>
                           </tr>
+                          {hasNameHints ? (
+                            <tr className="border-b border-gray-100">
+                              <td colSpan={6} className="pb-3">
+                                <LineNameHints
+                                  id={`line-name-hints-${s.id}`}
+                                  t={t}
+                                  quantity={quantityHint}
+                                  highlighted={quantityNudge > 0 && openQuantityRows[0]?.id === s.id}
+                                  onSetQuantity={(n) => setRowQuantity(s.id, n)}
+                                  typeHints={rowHint === "type" ? typeHints : []}
+                                  onSwitchType={(target) => applyTypeHint(s.id, target)}
+                                  onDismissType={() => setDismissedTypeHints((prev) => new Set(prev).add(s.id))}
+                                  paper={paperHint}
+                                  onSetPaper={(paperType) =>
+                                    a.paperPrint && updateSlot(s.id, { paperPrint: { ...a.paperPrint, paperType } })
+                                  }
+                                  onKeepPaper={() => setDismissedPaperHints((prev) => new Set(prev).add(s.id))}
+                                />
+                              </td>
+                            </tr>
+                          ) : null}
                           {setBoxRow ? renderGiftSetBoxRow(setBoxRow) : null}
                           </Fragment>
                         );
@@ -9295,6 +9466,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           </div>
         )}
 
+        {step === "files" && quantityNudge > 0 && openQuantityRows.length > 0 ? (
+          <p
+            role="alert"
+            data-testid="name-quantity-blocked"
+            className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-950 sm:ml-auto sm:w-fit"
+          >
+            {t.admin.newOrderPage.nameHint.blocked(openQuantityRows.length)}
+          </p>
+        ) : null}
+
         {step !== "confirm" && !submitting && (() => {
           const blockers: string[] = advanceBlockers();
           if (blockers.length === 0) return null;
@@ -9327,7 +9508,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               <Button
                 onClick={goNext}
                 disabled={
-                  !canAdvance() ||
+                  // An open quantity question keeps it clickable: the click leads to the question.
+                  (!canAdvance() && openQuantityRows.length === 0) ||
                   submitting ||
                   Boolean(editOrderId && editPageBlocking)
                 }

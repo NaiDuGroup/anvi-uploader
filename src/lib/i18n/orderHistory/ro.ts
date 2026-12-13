@@ -60,6 +60,16 @@ export const orderHistoryRo: OrderHistoryDictionary = {
   urgencyStaffOff: (fee) => `a scos urgența și suprataxa de ${fee}`,
   urgencyFeeWaived: (fee) => `a anulat suprataxa de urgență de ${fee}`,
   edited: "a modificat comanda",
+  nameHintsLeft: ({ quantity, type }) =>
+    [
+      quantity ? "a lăsat 1 buc, deși în numele fișierului e mai mult" : null,
+      type ? "a lăsat «Tipărire pe hârtie», deși pare alt tip" : null,
+    ]
+      .filter(Boolean)
+      .join("; "),
+  nameHintQuantity: (named, file) => `În numele fișierului ${named} buc, în comandă 1: ${file}`,
+  nameHintType: (type, files) => `Pare a fi «${type}»: ${files}`,
+  nameHintMore: (count) => `și încă ${count}`,
 
   reason: (text) => `Motiv: ${text}`,
   comment: (text) => `„${text}”`,
