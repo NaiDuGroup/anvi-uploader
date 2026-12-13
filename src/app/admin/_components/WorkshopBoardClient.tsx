@@ -321,7 +321,7 @@ function BoardLineCard({
       {/* Files */}
       {line.files.length > 0 && (
         <div className="mb-2">
-          <FileThumbnailStrip files={line.files} showCopies={line.facts.kind === "lf"} />
+          <FileThumbnailStrip files={line.files} showCopies={line.facts.kind === "lf"} thermos={line.facts.kind === "uv" && line.facts.data.thermos === true} />
         </div>
       )}
 

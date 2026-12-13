@@ -3,6 +3,7 @@
 import { useEffect, useCallback, useRef } from "react";
 import { X, Download, Printer } from "lucide-react";
 import { FileMetaLine } from "@/components/FileMetaLine";
+import { ThermosLidHint } from "@/components/ThermosLidHint";
 import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
 
 interface FileLightboxProps {
@@ -88,7 +89,8 @@ export function FileLightbox({ fileId, fileName, onClose }: FileLightboxProps) {
         <div className="flex items-center justify-between bg-gray-900 text-white px-4 py-2 rounded-t-lg">
           <div className="mr-4 min-w-0">
             <span className="block truncate text-sm font-medium">{fileName}</span>
-            <FileMetaLine fileId={fileId} fileName={fileName} tone="dark" className="block truncate text-[11px]" />
+            <FileMetaLine fileId={fileId} tone="dark" className="block truncate text-[11px]" />
+            <ThermosLidHint fileId={fileId} className="mt-1" />
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
             {isPrintable(fileName) && (

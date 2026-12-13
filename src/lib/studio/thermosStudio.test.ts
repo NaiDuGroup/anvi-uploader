@@ -7,7 +7,9 @@ import { contrastRatio } from "./contrast";
 import { addLayer, emptyStudioDoc, imageDrawRect, layerBounds, parseStudioDoc, updateLayer, type Rect, type StudioDoc, type StudioImageLayer, type StudioShapeLayer, type StudioTextLayer } from "./document";
 import { studioExportPlan } from "./exportPlan";
 import { commit, initHistory, mapHistory, undo } from "./history";
-import { newTextLayer, placeFree } from "./layerFactory";
+import { newImageLayer, newQrLayer, newTextLayer, placeFree, placePhotoOnStrip } from "./layerFactory";
+import { fieldsFromDoc } from "./smartFields";
+import { turnThermosDoc } from "./turnThermos";
 import { hasMugViews } from "./mugViews";
 import { inkForProduct } from "./productInk";
 import { evaluateStudioQuality, studioQualityMessage } from "./quality";
@@ -17,7 +19,7 @@ import { TALL_TEMPLATES, thermosTwinTemplateId } from "./tallTemplates";
 import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
 import { fitDocTexts } from "./textFit";
 import { thermosPictureLayout } from "./thermosMockup";
-import { initialsOf, plainSlotText } from "./thermosText";
+import { initialsOf, lineBreaks, lineHeightFor, plainSlotText } from "./thermosText";
 import { THERMOS_PRINT_CENTER_CM } from "@/lib/thermos/thermosShape";
 import { docThermosLayout, thermosContentRange } from "@/lib/thermos/thermosPrint";
 
@@ -408,7 +410,7 @@ describe("a thermos text takes the largest size that fits", () => {
   it("letters stand one under another, the monogram follows the name", () => {
     const l = typed(open("up-letters", "ru", COLOURS.white), "Анна");
     expect(name(l).text).toBe("А\nН\nН\nА");
-    expect(plainSlotText(name(l), true)).toBe("АННА");
+    expect(plainSlotText(name(l), true)).toBe("Анна");
     const ten = name(typed(l, "Константин"));
     expect(ten.y).toBeGreaterThanOrEqual(1.5);
     expect(ten.y + ten.h).toBeLessThanOrEqual(168.5);
@@ -457,6 +459,137 @@ describe("a thermos text takes the largest size that fits", () => {
         expect(b.x >= -0.5 && b.y >= -0.5 && b.x + b.w <= a.widthMm + 0.5 && b.y + b.h <= a.heightMm + 0.5, `${kind} ${l.kind}`).toBe(true);
       }
     }
+  });
+});
+
+describe("along ↔ upright keeps everything typed", () => {
+  const fresh = (id: string | null, hex: string = COLOURS.white) => (id ? instantiateStudioTemplate(THERMOS_TEMPLATES.find((t) => t.id === id)!, "thermos", specs, "ro", {}, hex) : null);
+  const turn = (d: StudioDoc, hex: string = COLOURS.white) => fitDocTexts(turnThermosDoc(d, fresh(thermosTwinTemplateId(d.templateId), hex), hex), nodeMeasure, "all");
+  const of = (d: StudioDoc, bind: string) => texts(d).find((t) => t.bind === bind);
+  const type = (d: StudioDoc, bind: string, v: string) => fitDocTexts(setSlotText(d, of(d, bind)!.id, v), nodeMeasure, "all");
+  const reload = (d: StudioDoc) => parseStudioDoc(JSON.parse(JSON.stringify(d)))!;
+
+  it("phone and website wait while there is no room, and come back with the same template", () => {
+    for (const [id, field, value] of [["band-company", "phone", "+373 69 123 456"], ["band-logo-text", "site", "dordecafea.md"]] as const) {
+      const d = type(type(open(id, "ro", COLOURS.white), "company", "Dor de Cafea"), field, value);
+      const up = turn(d);
+      expect(up.templateId).toBe("up-logo");
+      expect(plainSlotText(of(up, "company")!, true)).toBe("Dor de Cafea");
+      // Said, not dropped silently.
+      expect(up.kept, id).toEqual({ [field]: value });
+      const renamed = type(reload(up), "company", "Dor de Ceai");
+      const back = turn(renamed);
+      expect(back.templateId).toBe(id);
+      expect(of(back, "company")).toMatchObject({ text: "Dor de Ceai", placeholder: false });
+      expect(of(back, field)).toMatchObject({ text: value, placeholder: false });
+      expect(back.kept).toBeUndefined();
+      // Untouched in between: exactly the design it was.
+      expect(turn(up).surfaces[0]).toEqual(d.surfaces[0]);
+      // Back and forth again, still complete.
+      expect(of(turn(turn(back)), field)!.text).toBe(value);
+    }
+  });
+
+  it("every template comes back as it was left: places, colours, photos, codes and own texts", () => {
+    const photo = { localId: "p1", naturalW: 900, naturalH: 600 };
+    for (const tpl of THERMOS_TEMPLATES) {
+      if (!thermosTwinTemplateId(tpl.id)) continue;
+      let d = fitDocTexts(fillStarterPhotos(open(tpl.id, "ro", COLOURS.white), [photo]), nodeMeasure, "all");
+      for (const t of texts(d)) if (t.bind) d = type(d, t.bind, t.bind === "name" ? "Ștefan Ânăscu" : `x ${t.bind}`);
+      const first = d.surfaces[0]!.layers.find((l) => l.name !== "initial")!;
+      d = updateLayer(d, first.id, { opacity: 0.7 });
+      expect(turn(reload(turn(d))).surfaces[0], tpl.id).toEqual(reload(d).surfaces[0]);
+      expect(turn(turn(d)).templateId).toBe(tpl.id);
+    }
+  });
+
+  it("what is changed or added the other way round is kept too", () => {
+    const d = type(open("up-date", "ro", COLOURS.red), "name", "Ana & Mihai");
+    const date = texts(d).find((t) => !t.bind)!;
+    const dated = fitDocTexts(setSlotText(d, date.id, "20.06\n2027"), nodeMeasure, "all");
+    const along = turn(dated, COLOURS.red);
+    const there = texts(along).find((t) => t.text.includes("20.06"))!;
+    expect(there).toBeDefined();
+    const photo = placePhotoOnStrip(newImageLayer(specs[0]!, { localId: "n", naturalW: 500, naturalH: 500 }), along.surfaces[0]!.layers.map((l) => layerBounds(l)), specs[0]!);
+    const edited = addLayer(updateLayer(along, there.id, { text: "21.06\n2027" }), "band", photo);
+    const back = turn(edited, COLOURS.red);
+    expect(texts(back).find((t) => !t.bind)!.text).toBe("21.06\n2027");
+    const added = back.surfaces[0]!.layers.filter((l) => l.kind === "image");
+    expect(added).toHaveLength(1);
+    const b = layerBounds(added[0]!);
+    expect(b.x >= 0 && b.x + b.w <= 25 && b.y >= 0 && b.y + b.h <= 170).toBe(true);
+  });
+
+  it("follows the colour picked in between, and another template still gets the kept phone", () => {
+    const d = type(open("band-company", "ro", COLOURS.red), "phone", "069000000");
+    const up = turn(d, COLOURS.red);
+    const white = turn(inkForProduct(up, COLOURS.white), COLOURS.white);
+    expect(of(white, "company")!.color).toBe("#14213d");
+    const other = switchTemplateKeepTyped(up, fresh("band-company")!);
+    expect(other.turned).toBeUndefined();
+    expect(of(other, "phone")).toMatchObject({ text: "069000000", placeholder: false });
+    expect(switchTemplateKeepTyped(up, fresh("band-winter")!).kept).toEqual({ phone: "069000000" });
+  });
+
+  it("letters one under another give the name back as it was typed", () => {
+    const d = type(open("up-letters", "ro", COLOURS.white), "name", "Ana-Maria");
+    expect(of(d, "name")!.text.startsWith("A\nN\nA")).toBe(true);
+    expect(of(turn(d), "name")!.text).toBe("Ana-Maria");
+    expect(fieldsFromDoc(d).name).toBe("Ana-Maria");
+    // Retyped in capitals: capitals.
+    expect(plainSlotText(of(type(d, "name", "ANA-MARIA"), "name")!, true)).toBe("ANA-MARIA");
+  });
+});
+
+describe("an upright strip has room", () => {
+  const tall = tallSpecs[0]!;
+  it("double names break at the hyphen, in the monogram too", () => {
+    const d = (id: string) => {
+      const o = open(id, "ru", COLOURS.white);
+      return fitDocTexts(setSlotText(o, texts(o).find((t) => t.bind === "name")!.id, "Александра-Виктория"), nodeMeasure, "all");
+    };
+    for (const id of ["up-name", "up-monogram", "up-photo"]) {
+      const n = texts(d(id)).find((t) => t.bind === "name")!;
+      expect(n.text, id).toBe("Александра-\nВиктория");
+      expect(plainSlotText(n, true), id).toBe("Александра-Виктория");
+    }
+    expect(texts(d("up-monogram")).find((t) => t.name === "initial")!.text).toBe("АВ");
+    expect(lineBreaks("Ana - Maria")).not.toContain("Ana -\n Maria");
+    expect(lineBreaks("+373-69")).toEqual(["+373-69"]);
+  });
+
+  it("ț and ș never touch an accented capital on the next line", () => {
+    for (const [a, b] of [["Frățiș", "Ăsta"], ["Ș", "Â"], ["Куц", "Йод"]] as const) expect(lineHeightFor(`${a}\n${b}`, 1.05)).toBeGreaterThanOrEqual(1.27);
+    expect(lineHeightFor("Ana\nsora", 1.2)).toBe(1.2);
+    const o = open("up-name", "ro", COLOURS.white);
+    const t = (v: string) => texts(fitDocTexts(setSlotText(o, texts(o)[0]!.id, v), nodeMeasure, "all"))[0]!;
+    expect(t("Ionuț Ânăscu Băț").lineHeight).toBeGreaterThanOrEqual(1.3);
+    // Back to the template's spacing with other letters.
+    const wide = setSlotText(fitDocTexts(setSlotText(o, texts(o)[0]!.id, "Ionuț Ânăscu Băț"), nodeMeasure, "all"), texts(o)[0]!.id, "Ana");
+    expect(texts(fitDocTexts(wide, nodeMeasure, "all"))[0]!.lineHeight).toBe(texts(o)[0]!.lineHeight);
+  });
+
+  it("a photo or a code goes to a free place along the whole strip", () => {
+    const apart = (r: Rect, others: Rect[]) => others.every((o) => r.x >= o.x + o.w || r.x + r.w <= o.x || r.y >= o.y + o.h || r.y + r.h <= o.y);
+    for (const tpl of THERMOS_TEMPLATES) {
+      let d = open(tpl.id, "ro", COLOURS.white);
+      const area = specsForDoc(specs, d)[0]!;
+      for (let i = 0; i < 2; i++) {
+        const others = d.surfaces[0]!.layers.map((l) => layerBounds(l));
+        const p = placePhotoOnStrip(newImageLayer(area, { localId: `p${i}`, naturalW: 800, naturalH: 600 }), others, area);
+        // (The name in letters and the long wish fill their strip.)
+        if (!["up-letters", "band-wish", "band-logo", "band-winter", "band-hearts", "band-birthday", "band-logo-text", "band-photo-text"].includes(tpl.id)) expect(apart(layerBounds(p), others), `${tpl.id} ${i}`).toBe(true);
+        expect(p.x >= 0 && p.y >= 0 && p.x + p.w <= area.widthMm && p.y + p.h <= area.heightMm, `${tpl.id} ${i}`).toBe(true);
+        d = addLayer(d, area.id, p);
+      }
+    }
+    const qr = newQrLayer(tall, { type: "url", data: { url: "https://anvi.md" } });
+    expect(qr.w).toBeLessThanOrEqual(22);
+    expect(qr.x).toBeGreaterThanOrEqual(tall.safeMm);
+    const busy = open("up-photo", "ro", COLOURS.white).surfaces[0]!.layers.map((l) => layerBounds(l));
+    expect(apart(layerBounds(placeFree(qr, busy, tall)), busy)).toBe(true);
+    const withQr = addLayer(open("up-name", "ro", COLOURS.white), "tall", placeFree(qr, [], tall));
+    expect(evaluateStudioQuality(withQr, [tall], { productColorHex: COLOURS.white }).filter((i) => i.layerId === qr.id)).toEqual([]);
   });
 });
 

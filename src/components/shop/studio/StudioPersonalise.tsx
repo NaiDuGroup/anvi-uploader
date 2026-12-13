@@ -14,11 +14,13 @@ import { studioStartT, type StudioStartKey } from "@/lib/studio/i18n.start";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDraft";
 import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
-import { isTemplateDefaultText, personaliseSlots, setSlotPhoto, setSlotText, switchTemplateKeepTyped, type StudioSlot } from "@/lib/studio/personalise";
+import { isTemplateDefaultText, personaliseSlots, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { thermosTwinTemplateId } from "@/lib/studio/tallTemplates";
 import { instantiateStudioTemplate, studioTemplateById } from "@/lib/studio/templates";
-import { plainSlotText, typedSlotText } from "@/lib/studio/thermosText";
+import { canBringBack, turnThermosDoc } from "@/lib/studio/turnThermos";
+import { STUDIO_TEXT_FIELD_KEYS } from "@/lib/studio/smartFields";
+import { plainSlotText } from "@/lib/studio/thermosText";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { OptionPicker } from "../ProductBits";
@@ -95,11 +97,14 @@ export function StudioPersonalise({
   // Thermos: the same design the other way round, with the customer's texts and photos.
   const layout: ThermosLayout | null = docThermosLayout(api.doc);
   const twin = layout ? studioTemplateById(thermosTwinTemplateId(api.doc.templateId)) : null;
+  const canTurn: boolean = twin != null || canBringBack(api.doc);
+  /** Typed, but this way round has no place for it. */
+  const keptKeys = layout ? STUDIO_TEXT_FIELD_KEYS.filter((k) => api.doc.kept?.[k]) : [];
   const tooSmall: boolean = layout === "across" && q.items.some((it) => it.code === "textUprightSmall");
   const turn = () => {
-    if (!twin) return;
-    const fresh = instantiateStudioTemplate(twin, api.kind, api.specs, api.lang, {}, api.productColor);
-    api.setDoc(fitAllTextBoxes(switchTemplateKeepTyped(api.doc, fresh), "all"));
+    if (!canTurn) return;
+    const fresh = twin ? instantiateStudioTemplate(twin, api.kind, api.specs, api.lang, {}, api.productColor) : null;
+    api.setDoc(fitAllTextBoxes(turnThermosDoc(api.doc, fresh, api.productColor), "all"));
   };
   const layerOf = (id: string) => api.doc.surfaces.flatMap((s) => s.layers).find((l) => l.id === id);
 
@@ -164,8 +169,9 @@ export function StudioPersonalise({
 
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{ts("noSlots")}</p> : null}
-        {layout && twin ? (
+        {layout && (canTurn || keptKeys.length > 0) ? (
           <div className="flex flex-col gap-2" data-studio-layout-switch>
+            {canTurn ? (
             <div role="group" aria-label={ts("layoutLabel")} className="flex gap-1 rounded-[11px] bg-(--soft) p-1">
               {(["along", "across"] as const).map((k) => (
                 <button
@@ -180,7 +186,13 @@ export function StudioPersonalise({
                 </button>
               ))}
             </div>
-            {tooSmall ? (
+            ) : null}
+            {keptKeys.length ? (
+              <p role="status" className="m-0 text-sm font-semibold text-(--muted)" data-studio-kept>
+                {ts("keptNoRoom", { what: keptKeys.map((k) => `${ts(FIELD_LABEL[k]!)}: ${api.doc.kept![k]}`).join(" · ") })}
+              </p>
+            ) : null}
+            {tooSmall && canTurn ? (
               <p role="status" className="m-0 flex flex-wrap items-center gap-x-2 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]" data-studio-layout-advice>
                 {ts("layoutTooSmall")}
                 <button type="button" onClick={turn} className="min-h-9 font-extrabold underline">
@@ -279,7 +291,7 @@ function TextSlot({ label, layer, upright, onChange }: { label: string; layer: S
   if (!layer) return null;
   const value: string = (synced ?? draft).draft;
   const type = (v: string) => {
-    setDraft((d) => ({ ...typeSlotDraft(d, typedSlotText(layer, v)), draft: v }));
+    setDraft((d) => ({ ...typeSlotDraft(d, v) }));
     startTransition(() => onChange(v));
   };
   const multiline: boolean = wasMultiline || hasBreak;

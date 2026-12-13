@@ -1,21 +1,18 @@
 "use client";
 
-import { fileMetaWarns, formatFileMeta, isThermosLayoutFile } from "@/lib/files/fileMetaFormat";
+import { fileMetaWarns, formatFileMeta } from "@/lib/files/fileMetaFormat";
 import { useFileMeta } from "@/lib/files/useFileMeta";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
 /** «21×29,7 см · 300 dpi · 2480×3508 px · 4,1 МБ» under an uploaded file; nothing while loading. */
 export function FileMetaLine({
   fileId,
-  fileName,
   className,
   tone = "light",
   hideMissing = false,
   endpoint,
 }: {
   fileId: string;
-  /** Adds which end is the lid for a thermos print. */
-  fileName?: string | null;
   className?: string;
   /** "dark" for dark headers (file viewer). */
   tone?: "light" | "dark";
@@ -27,10 +24,8 @@ export function FileMetaLine({
   const { t, locale } = useLanguageStore();
   const meta = useFileMeta(fileId, endpoint);
   if (!meta || (hideMissing && meta.metaStatus === "missing")) return null;
-  const facts = formatFileMeta(meta, t.fileMeta, locale);
-  if (!facts) return null;
-  // First: the rest of the line may be cut off.
-  const text = isThermosLayoutFile(fileName) ? `${t.fileMeta.lidLeft} · ${facts}` : facts;
+  const text = formatFileMeta(meta, t.fileMeta, locale);
+  if (!text) return null;
   const warn = fileMetaWarns(meta, t.fileMeta, locale);
   return (
     <span

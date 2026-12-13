@@ -2737,7 +2737,9 @@ export const en: TranslationDictionary = {
   fileMeta: {
     pages: (n) => `${n} pages`,
     noDpi: "no dpi",
-    lidLeft: "lid on the left",
+    lidLeft: "Lid on the left",
+    lidTop: "Top of the file — at the lid",
+    lidBoth: "Lying file — lid on the left, upright — top at the lid",
     at300: "at 300 dpi",
     missing: "file is no longer in storage",
     cm: "cm",

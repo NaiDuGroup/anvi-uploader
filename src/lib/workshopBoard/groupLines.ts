@@ -1,3 +1,4 @@
+import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { stickerPreviewFromLineData, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
 import { postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
@@ -440,6 +441,7 @@ function uvLineFacts(data: UvLineData, files: readonly WorkshopBoardFile[]): UvL
       ? { clientItemWidthCm: data.clientItem.itemWidthCm, clientItemHeightCm: data.clientItem.itemHeightCm }
       : {}),
     ...(data.clientItem?.photo ? { clientItemPhoto: data.clientItem.photo } : {}),
+    ...(isThermosUvLine(data) ? { thermos: true } : {}),
     quantity: data.quantity,
     ...(data.technique === "transfer"
       ? { transfer: true, filmMeters: data.consumption.filmMeters ?? 0 }

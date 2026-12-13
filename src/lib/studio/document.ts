@@ -106,7 +106,9 @@ export const studioTextLayerSchema = z.object({
   bindColor: z.enum(["brandColor1", "brandColor2", "brandColor3"]).optional(),
   autoInk,
   /** Automatic size (`thermosText.ts`): the template's size and the one fitted to the room. A size set by hand differs from `shown`. */
-  autoSize: z.object({ base: num(2, 600), shown: num(2, 600) }).optional(),
+  autoSize: z.object({ base: num(2, 600), shown: num(2, 600), /** Line height of the template (accents may need more). */ lh: num(0.6, 3).optional() }).optional(),
+  /** Upright thermos texts: what the customer typed, when the Studio broke it into lines or wrote it in capitals (`plainSlotText`). */
+  typed: z.string().max(STUDIO_LIMITS.text).optional(),
 });
 
 export const studioImageSrcSchema = z.object({
@@ -214,6 +216,20 @@ export const studioDocSchema = z.object({
   templateId: z.string().max(80).nullable().default(null),
   surfaces: z.array(studioSurfaceSchema).min(1).max(4),
   updatedAt: z.number().int().nonnegative().default(0),
+  /**
+   * Thermos, after «Вдоль» ↔ «Поперёк»: the design as it was the other way
+   * round, and which layer there each of the customer's own here came from —
+   * turning back brings everything back (`turnThermos.ts`).
+   */
+  turned: z
+    .object({
+      templateId: z.string().max(80).nullable(),
+      surface: studioSurfaceSchema,
+      pairs: z.array(z.object({ here: z.string().max(40), there: z.string().max(40) })).max(STUDIO_LIMITS.layers),
+    })
+    .optional(),
+  /** Thermos: «Datele mele» values the customer typed that this template has no place for, by field. */
+  kept: z.partialRecord(z.enum(["name", "title", "company", "phone", "email", "site", "address"]), z.string().max(STUDIO_LIMITS.text)).optional(),
 });
 
 export type StudioTextLayer = z.infer<typeof studioTextLayerSchema>;

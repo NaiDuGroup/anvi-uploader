@@ -15,6 +15,8 @@ export interface FileMetaJson {
    * measured against the card instead of the dpi written in the file.
    */
   card?: BusinessCardFrame | null;
+  /** The file is printed on a thermos (stock category `thermoses`): staff views say which end goes at the lid. */
+  thermos?: boolean;
 }
 
 /** Card artwork size (trim + bleed) and finished trim size, mm. */
@@ -27,8 +29,10 @@ export interface BusinessCardFrame {
 
 export interface FileMetaText {
   pages: (count: number) => string;
-  /** Thermos print made in the Studio: which end of the file is the lid. */
+  /** Thermos print: which end of the file goes at the lid — a lying file, an upright one, one that is not measured. */
   lidLeft: string;
+  lidTop: string;
+  lidBoth: string;
   noDpi: string;
   at300: string;
   missing: string;
@@ -180,7 +184,18 @@ export function formatFileMeta(meta: FileMetaJson, text: FileMetaText, locale: s
   return parts.join(" · ");
 }
 
-/** The Studio's thermos print (`thermos-layout-….png`): 17 × 2.5 cm, always with its left edge at the lid. */
-export function isThermosLayoutFile(fileName: string | null | undefined): boolean {
-  return /^thermos-layout-\d+/.test(fileName ?? "");
+/** Sides this close (share) say nothing about how a file lies. */
+const SQUARE_TOLERANCE = 0.05;
+
+/**
+ * Which end of a thermos print goes at the lid: the left edge of a lying file,
+ * the top of an upright one. A square file, or one that could not be measured
+ * (some PDFs), gets both rules. Null when the file is gone.
+ */
+export function thermosLidText(meta: FileMetaJson | null | undefined, text: FileMetaText): string | null {
+  if (meta?.metaStatus === "missing") return null;
+  const w: number | null = meta?.pixelWidth ?? meta?.widthMm ?? null;
+  const h: number | null = meta?.pixelHeight ?? meta?.heightMm ?? null;
+  if (!w || !h || Math.abs(w / h - 1) <= SQUARE_TOLERANCE) return text.lidBoth;
+  return w > h ? text.lidLeft : text.lidTop;
 }

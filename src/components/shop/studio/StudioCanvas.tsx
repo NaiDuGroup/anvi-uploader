@@ -13,6 +13,7 @@ import {
   type StudioSurface,
 } from "@/lib/studio/document";
 import { orientedSize } from "@/lib/studio/photoEdit";
+import { readableInk } from "@/lib/studio/contrast";
 import { fitTextBox } from "@/lib/studio/fonts";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { canvasMargin, fitCanvas, selectionPadding, type CanvasReserve } from "@/lib/studio/canvasFit";
@@ -614,7 +615,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
                   <Group>
                     <Rect x={-px(6)} y={-px(12)} width={W + px(12)} height={px(5)} fill="#131315" cornerRadius={px(2)} />
                     {/* Above the strip; with the top out of the view, at the top of what is seen. */}
-                    <Text text={`▲ ${labels.lid}`} x={W / 2 - px(60)} y={Math.max(-px(28), (6 - oy) / scale)} width={px(120)} align="center" fontSize={px(11)} fontStyle="800" fill="#14213d" opacity={oy < 0 ? 0.55 : 1} />
+                    <Text text={`▲ ${labels.lid}`} x={W / 2 - px(60)} y={Math.max(-px(28), (6 - oy) / scale)} width={px(120)} align="center" fontSize={px(11)} fontStyle="800" fill={oy < 0 ? readableInk(surface.background ?? productColor ?? "#ffffff") : "#14213d"} opacity={oy < 0 ? 0.75 : 1} />
                   </Group>
                 ) : (
                   <Group>

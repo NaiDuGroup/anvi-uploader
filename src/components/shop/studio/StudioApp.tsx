@@ -28,7 +28,7 @@ import { inkForProduct } from "@/lib/studio/productInk";
 import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
 import { studioEditorT, type StudioEditorKey } from "@/lib/studio/i18n.editor";
 import type { StudioT } from "@/lib/studio/i18n";
-import { newImageLayer, placeFree } from "@/lib/studio/layerFactory";
+import { newImageLayer, placeFree, placePhotoOnStrip } from "@/lib/studio/layerFactory";
 import { studioInkFor } from "@/lib/studio/quality";
 import type { StudioFields } from "@/lib/studio/smartFields";
 import type { StudioRenderAssets } from "@/lib/studio/render";
@@ -522,6 +522,8 @@ export function StudioApp({
 
   // ─── Photos ────────────────────────────────────────────────────────────
   const fileInput = useRef<HTMLInputElement>(null);
+  /** Bumps when something is added: the upright thermos view opens wide enough to show it. */
+  const [viewNonce, setViewNonce] = useState(0);
   const photoTarget = useRef<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const requestPhoto = useCallback((targetId: string | null) => {
@@ -552,9 +554,15 @@ export function StudioApp({
           setSelectedId(target.id);
         } else {
           const surface = cur.surfaces.find((x) => x.id === surfaceRef.current) ?? cur.surfaces[0]!;
-          const layer = newImageLayer(surface, src);
+          const fresh = newImageLayer(surface, src);
+          // The thermos strip is narrow: in the middle a photo would cover the name or the code.
+          const layer =
+            cur.kind === "thermos"
+              ? placePhotoOnStrip(fresh, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface)
+              : fresh;
           setDoc(addLayerTo(cur, surface.id, layer));
           setSelectedId(layer.id);
+          setViewNonce((n) => n + 1);
         }
       } catch {
         setPhotoError(t("uploadFailed"));
@@ -568,8 +576,8 @@ export function StudioApp({
   const viewFocus: string | null = isPhone && sheet === "props" ? selectedId : null;
   const viewArea = useMemo(
     () => (layout && doc ? thermosViewArea(doc.surfaces[0]!, viewFocus) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new template / way round / focus, not every edit
-    [layout, doc?.id, doc?.templateId, viewFocus],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new template / way round / focus / added layer, not every edit
+    [layout, doc?.id, doc?.templateId, viewFocus, viewNonce],
   );
 
   if (!doc) {
@@ -643,6 +651,7 @@ export function StudioApp({
       }
       setDoc(addLayerTo(doc, surface.id, l));
       setSelectedId(l.id);
+      setViewNonce((n) => n + 1);
       if (isPhone) setSheet(null);
     },
     select: setSelectedId,

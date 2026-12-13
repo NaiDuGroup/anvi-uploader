@@ -89,7 +89,8 @@ export function ArtworkUpload({
           {value == null ? <span className="text-sm leading-snug text-(--muted)">{t("uploadOwnText")}</span> : null}
           {lidEnd && value?.status !== "uploading" && !upright ? (
             <span className="text-sm leading-snug text-(--muted)" data-artwork-lid>
-              {t("fileLidLeft", { size: printLabel })}
+              {/* A PDF is not measured here: the rule for both ways it may lie. */}
+              {t(value?.status === "done" && !value.px ? "fileLidBoth" : "fileLidLeft", { size: printLabel })}
             </span>
           ) : null}
           {upright ? (

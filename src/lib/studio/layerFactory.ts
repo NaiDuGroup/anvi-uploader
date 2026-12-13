@@ -116,7 +116,8 @@ export function newShapeLayer(area: Area, shape: StudioShapeLayer["shape"], fill
 
 /** Default QR side: 25 mm, or what fits the area (pen barrel). */
 export function qrSideMm(area: Area): number {
-  return Math.min(25, area.heightMm * 0.9, area.widthMm * 0.9);
+  // Upright on the thermos: inside the safe 22 mm.
+  return Math.min(25, area.heightMm * 0.9, area.widthMm * (isTall(area) ? 0.86 : 0.9));
 }
 
 export function newQrLayer(area: Area, qr: StudioQrLayer["qr"], color = "#000000", background: string | null = "#ffffff"): StudioQrLayer {
@@ -154,12 +155,11 @@ export function placeFree<L extends Pick<StudioSurface["layers"][number], "x" | 
     [-(layer.w + gap), 0],
     [layer.w + gap, 0],
   ];
-  // The thermos band has no room above or below its message: beside it, left or right.
-  if (isBand(area)) {
-    for (const cx of [0.16, 0.84, 0.25, 0.75, 0.1, 0.9]) cands.push([area.widthMm * cx - (layer.x + layer.w / 2), 0]);
-  }
-  if (isTall(area)) {
-    for (const cy of [0.3, 0.7, 0.2, 0.8, 0.12, 0.88]) cands.push([0, area.heightMm * cy - (layer.y + layer.h / 2)]);
+  // The thermos strip: the free place nearest to the middle, all along it.
+  const strip: boolean = isBand(area) || isTall(area);
+  if (strip) {
+    const spot = freeOnStrip(layer, others, area);
+    return spot ?? layer;
   }
   for (const [dx, dy] of cands) {
     const x = layer.x + dx;
@@ -169,4 +169,59 @@ export function placeFree<L extends Pick<StudioSurface["layers"][number], "x" | 
     if (!others.some((o) => rectsIntersect(o, r))) return { ...layer, x, y };
   }
   return layer;
+}
+
+/** Margin kept from the ends and sides of the thermos strip, and the air to what is there (mm). */
+const STRIP_EDGE_MM = 1.5;
+const STRIP_GAP_MM = 2;
+
+/** The free stretches of the strip for a layer of this breadth, from its start (mm). */
+function freeStretches(layer: Pick<Rect, "x" | "y" | "w" | "h">, others: readonly Rect[], area: Area): { from: number; to: number }[] {
+  const tall: boolean = isTall(area);
+  const a0: number = tall ? layer.x : layer.y;
+  const a1: number = a0 + (tall ? layer.w : layer.h);
+  const taken = others
+    .filter((o) => (tall ? o.x < a1 && o.x + o.w > a0 : o.y < a1 && o.y + o.h > a0))
+    .map((o) => (tall ? [o.y, o.y + o.h] : [o.x, o.x + o.w]) as [number, number])
+    .sort((p, q) => p[0] - q[0]);
+  const end: number = (tall ? area.heightMm : area.widthMm) - STRIP_EDGE_MM;
+  const out: { from: number; to: number }[] = [];
+  let at: number = STRIP_EDGE_MM;
+  for (const [from, to] of taken) {
+    if (from - STRIP_GAP_MM > at) out.push({ from: at, to: from - STRIP_GAP_MM });
+    at = Math.max(at, to + STRIP_GAP_MM);
+  }
+  if (end > at) out.push({ from: at, to: end });
+  return out;
+}
+
+/** The layer moved along the strip to the free place nearest to its own; null when none is long enough. */
+function freeOnStrip<L extends Pick<StudioSurface["layers"][number], "x" | "y" | "w" | "h">>(layer: L, others: readonly Rect[], area: Area): L | null {
+  const tall: boolean = isTall(area);
+  const own: number = tall ? layer.y : layer.x;
+  const len: number = tall ? layer.h : layer.w;
+  let best: number | null = null;
+  for (const s of freeStretches(layer, others, area)) {
+    if (s.to - s.from < len - 1e-6) continue;
+    const at: number = Math.min(Math.max(own, s.from), s.to - len);
+    if (best == null || Math.abs(at - own) < Math.abs(best - own)) best = at;
+  }
+  return best == null ? null : tall ? { ...layer, y: best } : { ...layer, x: best };
+}
+
+/** Smallest side a photo is shrunk to, to find a place on a full strip (mm). */
+const STRIP_PHOTO_MIN_MM = 8;
+
+/** A photo just added to the thermos: in the free place nearest to the middle, smaller when only a short one is left. */
+export function placePhotoOnStrip(photo: StudioImageLayer, others: readonly Rect[], area: Area): StudioImageLayer {
+  const here = freeOnStrip(photo, others, area);
+  if (here) return here;
+  const tall: boolean = isTall(area);
+  const longest = freeStretches(photo, others, area).sort((a, b) => b.to - b.from - (a.to - a.from))[0];
+  if (!longest) return photo;
+  const k: number = Math.min(1, (longest.to - longest.from) / (tall ? photo.h : photo.w));
+  const w: number = photo.w * k;
+  const h: number = photo.h * k;
+  if (Math.min(w, h) < STRIP_PHOTO_MIN_MM) return photo;
+  return tall ? { ...photo, w, h, x: (area.widthMm - w) / 2, y: longest.from } : { ...photo, w, h, x: longest.from, y: (area.heightMm - h) / 2 };
 }

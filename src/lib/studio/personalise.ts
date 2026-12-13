@@ -1,6 +1,6 @@
 import { layerBounds } from "./document";
 import type { SmartTextKey, StudioDoc, StudioImageLayer, StudioImageSrc, StudioKind, StudioLayer, StudioTextLayer } from "./document";
-import { carryOverTemplate } from "./smartFields";
+import { applyStudioFields, carryOverTemplate, fieldsFromDoc, STUDIO_TEXT_FIELD_KEYS } from "./smartFields";
 import { looksLikeDate } from "./textRole";
 import { placeFree } from "./layerFactory";
 import { STUDIO_TEMPLATES, templateLayout, type StudioTemplate } from "./templates";
@@ -149,7 +149,7 @@ export function setSlotText(doc: StudioDoc, layerId: string, text: string): Stud
     ...doc,
     surfaces: doc.surfaces.map((s) => ({
       ...s,
-      layers: s.layers.map((l) => (l.kind === "text" && (l.id === layerId || (bind && l.bind === bind)) ? { ...l, text: v, placeholder: false } : l)),
+      layers: s.layers.map((l) => (l.kind === "text" && (l.id === layerId || (bind && l.bind === bind)) ? { ...l, text: v, typed: undefined, placeholder: false } : l)),
     })),
   };
 }
@@ -204,17 +204,38 @@ export function switchTemplateKeepTyped(oldDoc: StudioDoc, newDoc: StudioDoc): S
         if (l.kind !== "text") return l;
         // The monogram follows the name of the new template, the automatic line breaks stay behind.
         if (l.name === INITIAL_MARK) return { ...l, placeholder: true };
-        if (tall && l.bind) return { ...l, text: plainSlotText(l, true), name: undefined };
+        if (tall && l.bind) return { ...l, text: plainSlotText(l, true), name: undefined, typed: undefined };
         return !l.bind && !l.placeholder && isTemplateDefaultText(l.text) ? { ...l, placeholder: true } : l;
       }),
     })),
   };
-  const next: StudioDoc = carryOverTemplate(marked, newDoc);
-  return oldDoc.kind === "thermos" && oldDoc.surfaces[0]?.id !== newDoc.surfaces[0]?.id ? settleExtras(next, newDoc) : next;
+  if (oldDoc.kind !== "thermos") return carryOverTemplate(marked, newDoc);
+  // Thermos: values an earlier template had no place for come along, and what this one has none for is kept.
+  const typed = { ...(oldDoc.kept ?? {}), ...typedTexts(marked) };
+  const next: StudioDoc = carryOverTemplate(marked, applyStudioFields(newDoc, typed));
+  const settled: StudioDoc = oldDoc.surfaces[0]?.id !== newDoc.surfaces[0]?.id ? settleExtras(next, newDoc) : next;
+  return withKept(settled, typed);
+}
+
+/** The bound texts the customer typed, by field. */
+export function typedTexts(doc: StudioDoc): NonNullable<StudioDoc["kept"]> {
+  const f = fieldsFromDoc(doc);
+  const out: NonNullable<StudioDoc["kept"]> = {};
+  for (const k of STUDIO_TEXT_FIELD_KEYS) if (f[k]) out[k] = f[k];
+  return out;
+}
+
+/** The document with the typed values it shows nowhere (`kept`); without the mark when it shows them all. */
+export function withKept(doc: StudioDoc, typed: NonNullable<StudioDoc["kept"]>): StudioDoc {
+  const shown = new Set<string>(doc.surfaces.flatMap((s) => s.layers.flatMap((l) => (l.kind === "text" && l.bind && !l.hidden ? [l.bind] : []))));
+  const left = Object.entries(typed).filter(([k, v]) => !!v && !shown.has(k));
+  const { kept: _kept, ...rest } = doc;
+  void _kept;
+  return left.length ? { ...rest, kept: Object.fromEntries(left) } : rest;
 }
 
 /** Along ↔ upright: what the new template has no place for keeps its size if it fits, and a free spot on the turned area. */
-function settleExtras(next: StudioDoc, tpl: StudioDoc): StudioDoc {
+export function settleExtras(next: StudioDoc, tpl: StudioDoc): StudioDoc {
   const own = new Set(tpl.surfaces[0]!.layers.map((l) => l.id));
   const s = next.surfaces[0]!;
   const placed: StudioLayer[] = s.layers.filter((l) => own.has(l.id));

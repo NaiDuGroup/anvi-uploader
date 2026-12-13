@@ -2951,7 +2951,9 @@ export const ru: TranslationDictionary = {
   fileMeta: {
     pages: (n) => `${n} стр.`,
     noDpi: "dpi не указан",
-    lidLeft: "крышка слева",
+    lidLeft: "Крышка слева",
+    lidTop: "Верх файла — к крышке",
+    lidBoth: "Лежачий файл — крышка слева, вертикальный — верх к крышке",
     at300: "при 300 dpi",
     missing: "файла уже нет в хранилище",
     cm: "см",

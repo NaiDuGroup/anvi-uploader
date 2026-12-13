@@ -285,8 +285,12 @@ export function adaptStudioDoc(
   } else {
     surfaces = [{ ...surfaceBase(spec), background: src.background, layers: regroup(src, spec) }];
   }
+  // What the thermos kept for its other way round stays with it.
+  const { turned: _turned, kept: _kept, ...own } = doc;
+  void _turned;
+  void _kept;
   return {
-    ...doc,
+    ...own,
     id: studioId("d"),
     kind: toKind,
     surfaces: surfaces.map((s) => {

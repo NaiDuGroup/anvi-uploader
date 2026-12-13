@@ -23,17 +23,16 @@ const GAP_MM = 1.2;
 /** The monogram stands in a ring: its share of the width. */
 const INITIAL_WIDTH = 0.56;
 
-const oneLine = (t: string): string => t.replace(/\n/g, " ");
+/** Automatic breaks taken out: a break stands for a space, after a hyphen for nothing. */
+const oneLine = (t: string): string => t.replace(/-\n/g, "-").replace(/\n/g, " ");
+/** Same letters, whatever the breaks and capitals. */
+const letters = (t: string): string => t.replace(/\s+/g, "").toLocaleLowerCase();
 
-/** The text as the customer typed it: automatic line breaks taken out. */
-export function plainSlotText(l: Pick<StudioTextLayer, "text" | "name" | "bind">, tall: boolean): string {
+/** The text as the customer typed it, without the Studio's line breaks and capitals. */
+export function plainSlotText(l: Pick<StudioTextLayer, "text" | "name" | "bind" | "typed">, tall: boolean): string {
+  if (l.typed != null && letters(l.typed) === letters(l.text)) return l.typed;
   if (l.name === LETTERS_MARK) return l.text.replace(/\n/g, "");
   return tall && l.bind ? oneLine(l.text) : l.text;
-}
-
-/** What a typed text becomes in the document, its automatic breaks taken out again (capitals of `letters`). */
-export function typedSlotText(l: Pick<StudioTextLayer, "name">, typed: string): string {
-  return l.name === LETTERS_MARK ? typed.toLocaleUpperCase() : typed;
 }
 
 /** «Ana Maria» → AM, «Ana & Mihai» → AM. */
@@ -56,15 +55,35 @@ export function followName(surface: StudioSurface): StudioSurface {
   return changed ? { ...surface, layers } : surface;
 }
 
-/** Every way to break the words onto up to three lines, in order, the same number of characters (a space ↔ a break). */
-function lineBreaks(text: string): string[] {
-  const words: string[] = text.split(" ");
-  const out: string[] = [text];
-  for (let i = 1; i < words.length; i++) {
-    out.push(`${words.slice(0, i).join(" ")}\n${words.slice(i).join(" ")}`);
-    if (MAX_LINES > 2) for (let j = i + 1; j < words.length; j++) out.push([words.slice(0, i), words.slice(i, j), words.slice(j)].map((w) => w.join(" ")).join("\n"));
+/** Every way to break a text onto up to three lines, in order: at its spaces and after the hyphens inside its words. */
+export function lineBreaks(text: string): string[] {
+  const at: number[] = [];
+  for (let i = 1; i < text.length; i++) {
+    if (text[i - 1] === " " || (text[i - 1] === "-" && /\p{L}/u.test(text[i]!) && /\p{L}/u.test(text[i - 2] ?? ""))) at.push(i);
   }
+  const line = (from: number, to: number): string => (text[to - 1] === " " && to < text.length ? text.slice(from, to - 1) : text.slice(from, to));
+  const out: string[] = [text];
+  at.forEach((a, i) => {
+    out.push(`${line(0, a)}\n${text.slice(a)}`);
+    if (MAX_LINES > 2) for (const b of at.slice(i + 1)) out.push(`${line(0, a)}\n${line(a, b)}\n${text.slice(b)}`);
+  });
   return out;
+}
+
+/**
+ * How far letters reach below the baseline and above it (shares of the size),
+ * the most of the template fonts: the comma of ț / ș, tails, accents on capitals.
+ */
+const below = (line: string): number => (/[țșȚȘţşŢŞ]/.test(line) ? 0.27 : /[gjpqyQДЦЩдцщуурфJ,;()]/.test(line) ? 0.25 : 0.04);
+const above = (line: string): number => (/[ĂÂÎÁÉÈÊËÍÓÖÔŐÚÜŰÇŠŽČЙЁЇ]/.test(line) ? 1 : /[^acemnorsuvwxzаворстенмикхцшщьыэюяжпгдлчъ\s.,\-–—]/.test(line) ? 0.82 : 0.58);
+const LINE_AIR = 0.06;
+
+/** The line height these lines need so that nothing of one touches the next; at least `base`. */
+export function lineHeightFor(text: string, base: number): number {
+  const lines: string[] = text.split("\n");
+  let need: number = base;
+  for (let i = 1; i < lines.length; i++) need = Math.max(need, below(lines[i - 1]!) + above(lines[i]!) + LINE_AIR);
+  return Math.round(need * 100) / 100;
 }
 
 /** Height (mm) a text centred here may take: to the edges and to what is above and below it. */
@@ -96,18 +115,21 @@ function fitUpright(l: StudioTextLayer, measure: MeasureText, surface: StudioSur
   if (width == null) return fitTextLayer(l, measure, null);
   const band: number = l.name === INITIAL_MARK ? Math.min(width, surface.widthMm * INITIAL_WIDTH) : width;
   const room: number = roomUpDown(l, surface);
-  const texts: string[] =
-    l.name === LETTERS_MARK ? [[...l.text.replace(/\n/g, "").toLocaleUpperCase()].join("\n")] : l.bind ? [l.text, ...lineBreaks(oneLine(l.text))] : [l.text];
+  const plain: string = plainSlotText(l, true);
+  const texts: string[] = l.name === LETTERS_MARK ? [[...plain.toLocaleUpperCase()].join("\n")] : l.bind ? [l.text, ...lineBreaks(plain)] : [l.text];
+  const base: number = l.autoSize?.lh ?? l.lineHeight;
   let best: { t: StudioTextLayer; k: number } | null = null;
   for (const text of texts) {
-    const t: StudioTextLayer = { ...l, text };
+    const t: StudioTextLayer = { ...l, text, lineHeight: lineHeightFor(text, base) };
     const m = measure(t);
     const k: number = Math.min(1, band / m.w, room / m.h);
     // More lines only when the letters really grow.
     if (!best || k > best.k * 1.04) best = { t, k };
   }
-  const t: StudioTextLayer = resized(best!.t, l.sizePt * best!.k);
-  return fitTextLayer(t, measure, band);
+  const { typed: _typed, ...rest } = resized(best!.t, l.sizePt * best!.k);
+  void _typed;
+  const changed: boolean = (l.bind != null || l.name === LETTERS_MARK) && rest.text !== plain;
+  return fitTextLayer(changed ? { ...rest, typed: plain } : rest, measure, band);
 }
 
 /**
@@ -130,6 +152,8 @@ export function settleLogo(l: StudioImageLayer, tall: boolean): StudioImageLayer
 
 const same = (a: StudioTextLayer, b: StudioTextLayer): boolean =>
   a.text === b.text &&
+  a.typed === b.typed &&
+  a.lineHeight === b.lineHeight &&
   a.sizePt === b.sizePt &&
   Math.abs(a.x - b.x) < 0.01 &&
   Math.abs(a.y - b.y) < 0.01 &&
@@ -144,11 +168,11 @@ export function fitThermosText(l: StudioTextLayer, measure: MeasureText, surface
   const tall: boolean = surface.heightMm > surface.widthMm;
   const straight: boolean = Math.abs(Math.sin(((l.rotation ?? 0) * Math.PI) / 180)) < 1e-6 && Math.abs(l.arcDeg ?? 0) < 1;
   const fitted: StudioTextLayer = tall && straight ? fitUpright(start, measure, surface) : fitTextLayer(start, measure, bandMm);
-  const out: StudioTextLayer = auto ? { ...fitted, autoSize: { base: l.autoSize!.base, shown: fitted.sizePt } } : fitted;
+  const out: StudioTextLayer = auto ? { ...fitted, autoSize: { ...l.autoSize!, shown: fitted.sizePt } } : fitted;
   return same(out, l) ? l : out;
 }
 
 /** Template texts start at their automatic size. */
 export function startSizes(surface: StudioSurface): StudioSurface {
-  return { ...surface, layers: surface.layers.map((l) => (l.kind === "text" ? { ...l, autoSize: { base: l.sizePt, shown: l.sizePt } } : l)) };
+  return { ...surface, layers: surface.layers.map((l) => (l.kind === "text" ? { ...l, autoSize: { base: l.sizePt, shown: l.sizePt, lh: l.lineHeight } } : l)) };
 }

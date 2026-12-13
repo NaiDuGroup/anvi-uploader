@@ -14,7 +14,7 @@ import { emptyStudioDoc, studioId, type StudioDoc, type StudioKind, type StudioT
 import { measureText } from "@/lib/studio/fonts";
 import { THERMOS_SMALL_PT } from "@/lib/studio/quality";
 import { fitTextInZone } from "@/lib/studio/textFit";
-import { INITIAL_MARK, LETTERS_MARK, fitThermosText } from "@/lib/studio/thermosText";
+import { INITIAL_MARK, LETTERS_MARK, fitThermosText, lineHeightFor } from "@/lib/studio/thermosText";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { loadStudioFields } from "@/lib/studio/fieldsStore";
 import { studioPenT } from "@/lib/studio/i18n.pen";
@@ -416,7 +416,13 @@ function StudioShopBody({
             if (l.name === LETTERS_MARK) return fitThermosText(l, measureText, surface, null);
             // A monogram typed by hand no longer follows the name.
             const typed: StudioTextLayer = l.name === INITIAL_MARK ? { ...l, name: undefined } : l;
-            return fitTextInZone(typed, measureText, { widthMm: surface.widthMm }, { marginMm: surface.safeMm + 0.5, minPt: THERMOS_SMALL_PT });
+            const fit = (x: StudioTextLayer) => fitTextInZone(x, measureText, { widthMm: surface.widthMm }, { marginMm: surface.safeMm + 0.5, minPt: THERMOS_SMALL_PT });
+            const asTyped = fit(typed);
+            // A double name too long for one line goes on two, at its hyphen.
+            const split: string = typed.text.replace(/(\p{L}-)(?=\p{L})/gu, "$1\n");
+            const broken = split === typed.text || asTyped.sizePt >= typed.sizePt ? asTyped : fit({ ...typed, text: split });
+            const best = broken.sizePt > asTyped.sizePt * 1.04 ? { ...broken, typed: typed.text } : asTyped;
+            return { ...best, lineHeight: lineHeightFor(best.text, best.autoSize?.lh ?? best.lineHeight) };
           },
         }
       : {}),
