@@ -167,11 +167,8 @@ export function StudioQualityDialog({
     };
   }, []);
   return (
-    <div role="dialog" aria-modal="true" aria-label={t("qualityDialog")} className="fixed inset-0 z-[80] flex items-end justify-center bg-[rgba(20,33,61,0.45)] md:items-center" onClick={onClose}>
-      <div
-        className="flex max-h-[85vh] w-full max-w-[460px] flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-4 md:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div role="dialog" aria-modal="true" aria-label={t("qualityDialog")} className="fixed inset-0 z-[80] flex items-end justify-center bg-[rgba(20,33,61,0.45)] md:items-center">
+      <div className="flex max-h-[85vh] w-full max-w-[460px] flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-4 md:rounded-2xl">
         <StudioQualityList q={q} lang={lang} onPick={onPick} />
         {q.blocks ? (
           <p role="alert" className="m-0 rounded-xl bg-[#fdecea] px-3 py-2 text-sm font-bold text-[#a82e22]">

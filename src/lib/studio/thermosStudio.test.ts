@@ -469,6 +469,18 @@ describe("along ↔ upright keeps everything typed", () => {
   const type = (d: StudioDoc, bind: string, v: string) => fitDocTexts(setSlotText(d, of(d, bind)!.id, v), nodeMeasure, "all");
   const reload = (d: StudioDoc) => parseStudioDoc(JSON.parse(JSON.stringify(d)))!;
 
+  it("a design without a logo turns upright with no empty logo place; one that has the place keeps it", () => {
+    const logos = (d: StudioDoc) => d.surfaces[0]!.layers.filter((l) => l.kind === "image" && l.bind === "logo");
+    const typed = type(type(open("band-company", "ro", COLOURS.white), "company", "Dor de Cafea"), "phone", "+373 69 123 456");
+    const up = turn(typed);
+    expect(up.templateId).toBe("up-logo");
+    expect(logos(up)).toEqual([]);
+    expect(of(up, "company")!.text.replace(/\n/g, " ")).toBe("Dor de Cafea");
+    expect(evaluateStudioQuality(up, thermosSpecs(specs, "across"), { productColorHex: COLOURS.white }).filter((i) => i.level === "red")).toEqual([]);
+    expect(turn(up).templateId).toBe("band-company");
+    expect(logos(turn(open("band-logo-text", "ro", COLOURS.white)))).toHaveLength(1);
+  });
+
   it("phone and website wait while there is no room, and come back with the same template", () => {
     for (const [id, field, value] of [["band-company", "phone", "+373 69 123 456"], ["band-logo-text", "site", "dordecafea.md"]] as const) {
       const d = type(type(open(id, "ro", COLOURS.white), "company", "Dor de Cafea"), field, value);

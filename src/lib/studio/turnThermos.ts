@@ -84,6 +84,14 @@ function bringBack(doc: StudioDoc, t: Turned, bodyHex: string | null): StudioDoc
   return withKept(inkForProduct(full, bodyHex), typed);
 }
 
+const isLogo = (l: StudioLayer): l is StudioImageLayer => l.kind === "image" && l.bind === "logo";
+const hasLogoPlace = (doc: StudioDoc): boolean => doc.surfaces.some((s) => s.layers.some(isLogo));
+
+/** A design that never had a logo gets no empty place for one by turning: it would have to be filled or deleted. */
+function withoutEmptyLogo(doc: StudioDoc): StudioDoc {
+  return { ...doc, surfaces: doc.surfaces.map((s) => ({ ...s, layers: s.layers.filter((l) => !isLogo(l) || !!l.src) })) };
+}
+
 /**
  * The other way round. `twin`: the fresh counterpart template, used when there
  * is no design put aside (the first turn, or another template picked since).
@@ -91,7 +99,7 @@ function bringBack(doc: StudioDoc, t: Turned, bodyHex: string | null): StudioDoc
 export function turnThermosDoc(doc: StudioDoc, twin: StudioDoc | null, bodyHex: string | null): StudioDoc {
   const t: Turned | undefined = canBringBack(doc) ? doc.turned : undefined;
   if (!t && !twin) return doc;
-  const next: StudioDoc = t ? bringBack(doc, t, bodyHex) : switchTemplateKeepTyped(doc, twin!);
+  const next: StudioDoc = t ? bringBack(doc, t, bodyHex) : switchTemplateKeepTyped(doc, hasLogoPlace(doc) ? twin! : withoutEmptyLogo(twin!));
   const aside: StudioSurface = doc.surfaces[0]!;
   return { ...next, turned: { templateId: doc.templateId, surface: aside, pairs: pairUp(next.surfaces[0]!, aside) } };
 }

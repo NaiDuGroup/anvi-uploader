@@ -4,6 +4,7 @@ import { defineStudioStrings } from "./i18n";
 export const studioPreviewT = defineStudioStrings({
   ro: {
     live3d: "3D live",
+    no3d: "Browserul nu poate arăta modelul 3D: iată designul pe produs, în imagine.",
     enlarge: "Mărește",
     preview: "Previzualizare",
     preview3dTitle: "Previzualizare 3D",
@@ -33,6 +34,7 @@ export const studioPreviewT = defineStudioStrings({
   },
   ru: {
     live3d: "3D онлайн",
+    no3d: "Браузер не может показать 3D-модель: вот ваш дизайн на изделии, на картинке.",
     enlarge: "Увеличить",
     preview: "Предпросмотр",
     preview3dTitle: "3D-предпросмотр",
@@ -61,6 +63,7 @@ export const studioPreviewT = defineStudioStrings({
     crossStart: "Персонализировать",
   },
   en: {
+    no3d: "Your browser cannot show the 3D model: here is your design on the product, as a picture.",
     live3d: "Live 3D",
     enlarge: "Enlarge",
     preview: "Preview",

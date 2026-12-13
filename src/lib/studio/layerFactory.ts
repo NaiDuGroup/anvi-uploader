@@ -116,8 +116,8 @@ export function newShapeLayer(area: Area, shape: StudioShapeLayer["shape"], fill
 
 /** Default QR side: 25 mm, or what fits the area (pen barrel). */
 export function qrSideMm(area: Area): number {
-  // Upright on the thermos: inside the safe 22 mm.
-  return Math.min(25, area.heightMm * 0.9, area.widthMm * (isTall(area) ? 0.86 : 0.9));
+  // On the thermos, either way round: inside the safe 22 mm.
+  return Math.min(25, area.heightMm * (isBand(area) ? 0.86 : 0.9), area.widthMm * (isTall(area) ? 0.86 : 0.9));
 }
 
 export function newQrLayer(area: Area, qr: StudioQrLayer["qr"], color = "#000000", background: string | null = "#ffffff"): StudioQrLayer {

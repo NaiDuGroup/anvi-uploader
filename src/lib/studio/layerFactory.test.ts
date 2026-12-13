@@ -28,6 +28,9 @@ describe("studio layer factory", () => {
     expect(c.w).toBeCloseTo(c.h);
     expect(qrSideMm(mug)).toBe(25);
     expect(qrSideMm(pen)).toBeCloseTo(13.5);
+    // The thermos strip, 25 mm with 1.5 mm kept free on each side, along it and upright.
+    expect(qrSideMm({ widthMm: 170, heightMm: 25 })).toBeLessThanOrEqual(22);
+    expect(qrSideMm({ widthMm: 25, heightMm: 170 })).toBeLessThanOrEqual(22);
   });
 });
 
