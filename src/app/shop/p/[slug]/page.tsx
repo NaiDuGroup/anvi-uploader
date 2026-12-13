@@ -7,7 +7,7 @@ import { LargeFormatPage } from "@/components/shop/LargeFormatPage";
 import { PrintShopPage } from "@/components/shop/PrintShopPage";
 import { loadShopLfPageData } from "@/lib/shop/largeFormatPage";
 import { shopLfProductBySlug } from "@/lib/storefront/largeFormat";
-import { SHOP_LF_PRODUCT_KEY } from "@/lib/storefront/largeFormatLabels";
+import { LF_SEO_TITLE } from "@/lib/storefront/printSeo";
 import { LF_PRODUCT_COPY } from "@/lib/storefront/largeFormatText";
 import { printShopPageOf } from "@/lib/storefront/printShop/listing";
 import { printShopPageMetadata } from "@/lib/storefront/printShop/seo";
@@ -56,7 +56,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (lfProduct) {
     const copy = LF_PRODUCT_COPY[lfProduct];
     return shopPageMetadata({
-      title: t(SHOP_LF_PRODUCT_KEY[lfProduct]),
+      title: pickLocalized(LF_SEO_TITLE[lfProduct], lang),
       description: previewText(`${pickLocalized(copy.subtitle, lang)} · ${pickLocalized(copy.description, lang)}`),
       path: `/p/${slug}`,
       lang,

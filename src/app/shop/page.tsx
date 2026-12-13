@@ -11,6 +11,7 @@ import { loadShopNav } from "@/lib/storefront/shopNavServer";
 import { printShopListing } from "@/lib/storefront/printShop/listing";
 import { SHOP_POPULAR_SLUGS } from "@/lib/storefront/catalogConfig";
 import { shopT } from "@/lib/storefront/i18n";
+import { HOME_SEO, printSeoMeta } from "@/lib/storefront/printSeo";
 import { getShopLang } from "@/lib/storefront/lang";
 import { getShopBase } from "@/lib/storefront/shopBase";
 import { shopHref } from "@/lib/storefront/shopHost";
@@ -36,13 +37,12 @@ const HOME_PRINT_SLUGS: readonly string[] = [
 const PRINT_ON_PHONE = 4;
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = shopT(await getShopLang());
+  const lang = await getShopLang();
   // Image: the generated `opengraph-image` of /shop (logo, navy, gold).
   return shopPageMetadata({
-    title: t("metaTitle"),
-    description: t("metaDescription"),
+    ...printSeoMeta(HOME_SEO, lang),
     path: "/",
-    lang: await getShopLang(),
+    lang,
     absoluteTitle: true,
     ownImage: true,
   });
@@ -86,7 +86,7 @@ export default async function ShopHomePage() {
           mainPhone: contacts.mainPhone,
           mapUrl: safeHttpUrl(contacts.mapUrl),
           hours: contacts.hours,
-          description: t("metaDescription"),
+          description: printSeoMeta(HOME_SEO, lang).description,
         })}
       />
       <section className="grid items-center gap-4 rounded-[20px] bg-(--soft) p-5 sm:gap-8 sm:p-10 lg:grid-cols-[1.05fr_1fr] lg:gap-10 lg:p-12">

@@ -5,16 +5,16 @@
 
 # Politica de confidențialitate
 
-*Versiune în vigoare din: [DE CONFIRMAT: data publicării]*
+*Versiune în vigoare din: 13.12.2026*
 
 Această politică explică ce date personale colectăm în magazinul online https://anvi.md, de ce, cât timp le păstrăm și ce drepturi aveți. Prelucrăm datele în conformitate cu **Legea nr. 195/2024 privind protecția datelor cu caracter personal**, în vigoare din 23.08.2026 (a înlocuit Legea nr. 133/2011).
 
 ## 1. Operatorul de date
 
-**ANVI-STUDIO GROUP SRL**, IDNO 1023600000396 [DE CONFIRMAT: IDNO]
-Sediul juridic: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54 [DE CONFIRMAT: sediul juridic]
-E-mail: [DE CONFIRMAT: e-mail pentru protecția datelor, de ex. privacy@anvi.md]
-Telefon: +373 79 545 631 [DE CONFIRMAT: telefon]
+**ANVI-STUDIO GROUP SRL**, IDNO 1023600000396
+Sediul juridic: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54
+E-mail: anvi.studio.md@gmail.com
+Telefon: +373 79 545 631
 Număr de înregistrare ca operator de date (dacă e necesar): [DE CONFIRMAT: înregistrare/notificare la CNPDCP]
 
 ## 2. Ce date colectăm și de ce
@@ -94,7 +94,7 @@ Folosim **doar elemente strict necesare** pentru funcționarea magazinului. Pent
 |---|---|---|---|
 | coșul și ultima comandă | localStorage (în browserul dvs.) | păstrează produsele din coș și linkul spre ultima comandă | până goliți coșul sau ștergeți datele browserului |
 | „Datele mele” din Studio | localStorage și IndexedDB (în browserul dvs.) | datele de contact, culorile și logoul pentru design, ca să nu le scrieți din nou | până le ștergeți în panoul „Datele mele” sau ștergeți datele browserului |
-| `shop_lang` | cookie | ține minte limba aleasă (RO/RU/EN) | [DE CONFIRMAT: durata] |
+| `shop_lang` | cookie | ține minte limba aleasă (RO/RU/EN) | 1 an |
 | `shop_tester` | cookie (doar pentru angajați) | acces de test la magazin pentru personal | 7 zile |
 | `shop_session` | cookie (httpOnly, semnat, doar pe anvi.md) | vă ține în cont după intrarea prin linkul sau codul din e-mail; se șterge la „Ieși din cont” | 30 de zile |
 
@@ -121,7 +121,7 @@ Fișierele încărcate le puteți șterge singur(ă) din contul de client.
 
 „Datele mele” din Studio le puteți șterge singur(ă): goliți câmpurile și scoateți logoul în panoul „Datele mele”, apoi apăsați „Salvează” (se șterg din browser și, dacă ați intrat în cont, și din cont), sau ștergeți datele site-ului din browser. Ne puteți cere și nouă să le ștergem din cont. Pentru o cerere „Pentru companii” scrieți-ne și o ștergem, cu excepția datelor pe care legea ne obligă să le păstrăm.
 
-**Cum:** scrieți-ne la [DE CONFIRMAT: e-mail] sau veniți la studio, str. Alba-Iulia 77/18, Chișinău. Putem cere confirmarea identității, de exemplu un răspuns de pe e-mailul contului. Răspundem în cel mult [DE CONFIRMAT: 15 zile / 30 de zile, termenul legal].
+**Cum:** scrieți-ne la anvi.studio.md@gmail.com sau veniți la studio, str. Alba-Iulia 77/18, Chișinău. Putem cere confirmarea identității, de exemplu un răspuns de pe e-mailul contului. Răspundem în cel mult [DE CONFIRMAT: 15 zile / 30 de zile, termenul legal].
 
 ## 8. Autoritatea de supraveghere
 
@@ -144,7 +144,7 @@ Putem actualiza această politică. Versiunea nouă se publică pe site cu data 
 
 # Политика конфиденциальности
 
-*Действует с: [ПОДТВЕРДИТЬ: дата публикации]*
+*Действует с: 13.12.2026*
 
 Эта политика объясняет:
 - какие персональные данные мы собираем в интернет-магазине https://anvi.md;
@@ -156,10 +156,10 @@ Putem actualiza această politică. Versiunea nouă se publică pe site cu data 
 
 ## 1. Оператор данных
 
-**ANVI-STUDIO GROUP SRL**, IDNO 1023600000396 [ПОДТВЕРДИТЬ: IDNO]
-Юридический адрес: мун. Кишинёв, ул. Алба Юлия 77/18, бл. 5, оф. 54 [ПОДТВЕРДИТЬ: юридический адрес]
-E-mail: [ПОДТВЕРДИТЬ: e-mail по вопросам данных, например privacy@anvi.md]
-Телефон: +373 79 545 631 [ПОДТВЕРДИТЬ: телефон]
+**ANVI-STUDIO GROUP SRL**, IDNO 1023600000396
+Юридический адрес: мун. Кишинёв, ул. Алба Юлия 77/18, бл. 5, оф. 54
+E-mail: anvi.studio.md@gmail.com
+Телефон: +373 79 545 631
 Регистрационный номер оператора данных (если требуется): [ПОДТВЕРДИТЬ: регистрация/уведомление в CNPDCP]
 
 ## 2. Какие данные мы собираем и зачем
@@ -239,7 +239,7 @@ E-mail: [ПОДТВЕРДИТЬ: e-mail по вопросам данных, на
 |---|---|---|---|
 | корзина и последний заказ | localStorage (в вашем браузере) | хранит товары в корзине и ссылку на последний заказ | пока вы не очистите корзину или данные браузера |
 | «Мои данные» в Студии | localStorage и IndexedDB (в вашем браузере) | контактные данные, цвета и логотип для дизайна, чтобы не вводить их заново | пока вы не удалите их в панели «Мои данные» или не очистите данные браузера |
-| `shop_lang` | cookie | запоминает выбранный язык (RO/RU/EN) | [ПОДТВЕРДИТЬ: срок] |
+| `shop_lang` | cookie | запоминает выбранный язык (RO/RU/EN) | 1 год |
 | `shop_tester` | cookie (только для сотрудников) | тестовый доступ к магазину для персонала | 7 дней |
 | `shop_session` | cookie (httpOnly, подписанный, только на anvi.md) | сохраняет вход после ссылки или кода из письма; удаляется при «Выйти» | 30 дней |
 
@@ -266,7 +266,7 @@ E-mail: [ПОДТВЕРДИТЬ: e-mail по вопросам данных, на
 
 «Мои данные» в Студии вы можете удалить сами: очистите поля и уберите логотип в панели «Мои данные», затем нажмите «Сохранить» (данные удалятся из браузера и, если вы вошли, из кабинета), или очистите данные сайта в браузере. Можно также попросить нас удалить их из кабинета. Чтобы удалить заявку «Для компаний», напишите нам — мы удалим её, кроме данных, которые обязаны хранить по закону.
 
-**Как воспользоваться правами:** напишите на [ПОДТВЕРДИТЬ: e-mail] или приходите в студию по адресу ул. Алба-Юлия 77/18, Кишинёв. Мы можем попросить подтвердить личность, например ответить с e-mail кабинета. Мы ответим не позже чем через [ПОДТВЕРДИТЬ: 15 / 30 дней, законный срок].
+**Как воспользоваться правами:** напишите на anvi.studio.md@gmail.com или приходите в студию по адресу ул. Алба-Юлия 77/18, Кишинёв. Мы можем попросить подтвердить личность, например ответить с e-mail кабинета. Мы ответим не позже чем через [ПОДТВЕРДИТЬ: 15 / 30 дней, законный срок].
 
 ## 8. Надзорный орган
 
@@ -289,16 +289,16 @@ E-mail: [ПОДТВЕРДИТЬ: e-mail по вопросам данных, на
 
 # Privacy policy
 
-*In force from: [TO CONFIRM: publication date]*
+*In force from: 13 December 2026*
 
 This policy explains what personal data we collect in the online shop https://anvi.md, why, how long we keep it and what rights you have. We process data in accordance with **Law no. 195/2024 on personal data protection**, in force since 23.08.2026 (it replaced Law no. 133/2011).
 
 ## 1. The data controller
 
-**ANVI-STUDIO GROUP SRL**, IDNO 1023600000396 [TO CONFIRM: IDNO]
-Registered office: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54 [TO CONFIRM: registered office]
-Email: [TO CONFIRM: data protection email, e.g. privacy@anvi.md]
-Phone: +373 79 545 631 [TO CONFIRM: phone]
+**ANVI-STUDIO GROUP SRL**, IDNO 1023600000396
+Registered office: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54
+Email: anvi.studio.md@gmail.com
+Phone: +373 79 545 631
 Registration number as a data controller (if required): [TO CONFIRM: registration/notification with the CNPDCP]
 
 ## 2. What data we collect and why
@@ -378,7 +378,7 @@ We use **only strictly necessary items** for the shop to work. They do not requi
 |---|---|---|---|
 | cart and last order | localStorage (in your browser) | keeps the products in your cart and the link to your last order | until you empty the cart or clear your browser data |
 | «My details» in the Studio | localStorage and IndexedDB (in your browser) | contact details, colours and logo for your designs, so you do not type them again | until you delete them in the «My details» panel or clear your browser data |
-| `shop_lang` | cookie | remembers the chosen language (RO/RU/EN) | [TO CONFIRM: duration] |
+| `shop_lang` | cookie | remembers the chosen language (RO/RU/EN) | 1 year |
 | `shop_tester` | cookie (staff only) | test access to the shop for staff | 7 days |
 | `shop_session` | cookie (httpOnly, signed, anvi.md only) | keeps you signed in after the link or code from the email; removed on «Sign out» | 30 days |
 
@@ -405,7 +405,7 @@ You can delete uploaded files yourself from your customer account.
 
 You can delete «My details» in the Studio yourself: empty the fields and remove the logo in the «My details» panel, then press «Save» (they are deleted from the browser and, if you are signed in, from the account), or clear the site's data in your browser. You can also ask us to delete them from the account. To have a «For companies» request deleted, write to us and we will delete it, except data the law requires us to keep.
 
-**How:** write to us at [TO CONFIRM: email] or come to the studio, str. Alba-Iulia 77/18, Chișinău. We may ask you to confirm your identity, for example with a reply from the account's email. We reply within [TO CONFIRM: 15 days / 30 days, the legal time limit] at the latest.
+**How:** write to us at anvi.studio.md@gmail.com or come to the studio, str. Alba-Iulia 77/18, Chișinău. We may ask you to confirm your identity, for example with a reply from the account's email. We reply within [TO CONFIRM: 15 days / 30 days, the legal time limit] at the latest.
 
 ## 8. Supervisory authority
 

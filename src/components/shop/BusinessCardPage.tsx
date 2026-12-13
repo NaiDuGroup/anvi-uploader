@@ -8,6 +8,7 @@ import { studioEditorPath } from "@/lib/storefront/design";
 import { studioCardT } from "@/lib/studio/i18n.card";
 import { BusinessCardChoice } from "./BusinessCardChoice";
 import { BusinessCardView } from "./BusinessCardView";
+import { PrintSeoText } from "./PrintSeoText";
 import { productIntro } from "./ProductCard";
 
 /**
@@ -50,6 +51,7 @@ export function BusinessCardPage({ lang, base, editId, cardStudio = false }: { l
       ) : (
         <BusinessCardView editId={editId} />
       )}
+      <PrintSeoText page="cards" lang={lang} />
     </main>
   );
 }

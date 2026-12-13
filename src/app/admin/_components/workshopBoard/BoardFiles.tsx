@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import type { WorkshopBoardFile } from "@/lib/workshopBoard/types";
 import { lineFileCopiesSummary } from "@/lib/workshopBoard/fileCopiesSummary";
+import { useLanguageStore } from "@/stores/useLanguageStore";
 
 export interface LightboxFile {
   id: string;
@@ -30,7 +31,9 @@ export function FileThumbnailStrip({
   /** Per-file copies («A ×70 · B ×40») — wide-format lines only (DTF/UV zones print the line qty each). */
   showCopies?: boolean;
 }) {
+  const { t } = useLanguageStore();
   const openFile = useContext(OpenFileContext);
+  const [allNames, setAllNames] = useState(false);
   const shown = files.slice(0, THUMBNAILS_SHOWN);
   const firstHidden = files[THUMBNAILS_SHOWN];
   // Link files point outside our storage, so the viewer can't show them: open the link itself.
@@ -38,21 +41,12 @@ export function FileThumbnailStrip({
     if (isExternalUrl(f.fileUrl)) window.open(f.fileUrl, "_blank", "noopener,noreferrer");
     else openFile({ id: f.id, name: f.fileName });
   };
-  const stored = shown.filter((f) => !isExternalUrl(f.fileUrl));
   // A run with several artworks (cut line): how many of each file to print.
   const copies = showCopies ? lineFileCopiesSummary(files) : null;
+  // With different copies the printer needs every file listed, not only the ones with a thumbnail.
+  const listed = copies || allNames ? files : shown;
   return (
     <div className="space-y-1">
-      {copies && (
-        <p className="text-[11px] font-medium leading-snug text-gray-800" data-testid="board-file-copies">
-          {copies.map((f, i) => (
-            <span key={i} className="whitespace-nowrap">
-              {i > 0 ? " · " : ""}
-              <span className="inline-block max-w-[9rem] truncate align-bottom">{f.fileName}</span> ×{f.copies}
-            </span>
-          ))}
-        </p>
-      )}
       <div className="flex flex-wrap items-center gap-1">
         {shown.map((f) => (
           <div key={f.id} title={f.fileName}>
@@ -69,15 +63,26 @@ export function FileThumbnailStrip({
           </button>
         )}
       </div>
-      {stored.length > 0 && (
-        <ul className="space-y-0.5 text-[10px] leading-tight">
-          {stored.map((f) => (
-            <li key={f.id} className="flex min-w-0 gap-1">
-              {stored.length > 1 && <span className="max-w-[7rem] shrink-0 truncate text-gray-400">{f.fileName}</span>}
-              <FileMetaLine fileId={f.id} fileName={f.fileName} className="min-w-0 truncate" />
-            </li>
-          ))}
-        </ul>
+      {/* Full names, wrapped and selectable: people write print parameters into the file name. */}
+      <ul className="space-y-1 text-[10px] leading-tight" data-testid="board-file-names">
+        {listed.map((f) => (
+          <li key={f.id} className="min-w-0">
+            <p className="text-[11px] font-medium leading-snug text-gray-800 [overflow-wrap:anywhere]">
+              {f.fileName}
+              {copies && <span className="whitespace-nowrap font-semibold"> ×{f.copies}</span>}
+            </p>
+            {!isExternalUrl(f.fileUrl) && <FileMetaLine fileId={f.id} fileName={f.fileName} className="block truncate" />}
+          </li>
+        ))}
+      </ul>
+      {listed.length < files.length && (
+        <button
+          type="button"
+          onClick={() => setAllNames(true)}
+          className="text-[11px] font-medium text-blue-600 hover:underline"
+        >
+          {t.cabinet.ordersFilesShowAll(files.length)}
+        </button>
       )}
     </div>
   );

@@ -13,6 +13,7 @@ import { studioSheetT } from "@/lib/studio/i18n.flyer";
 import { BusinessCardChoice } from "./BusinessCardChoice";
 import { JsonLd } from "./JsonLd";
 import { productIntro } from "./ProductCard";
+import { PrintSeoText } from "./PrintSeoText";
 import { PrintShopView } from "./PrintShopView";
 import { UvStickersView } from "./UvStickersView";
 
@@ -58,6 +59,7 @@ export function PrintShopPage({
       ) : (
         <PrintShopView productId={page.productId} editId={editId} />
       )}
+      {page.kind === "product" && page.productId === "flyers" ? <PrintSeoText page="flyers" lang={lang} /> : null}
     </main>
   );
 }

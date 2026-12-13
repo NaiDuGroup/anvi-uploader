@@ -106,6 +106,9 @@ export function shopRelPath(pathname: string): string {
 /** Request header (set by the middleware on shop hosts) with the clean storefront path, for the canonical URL. */
 export const SHOP_PATH_HEADER = "x-shop-path";
 
+/** Request header (shop hosts) with the `?lang=` of the address, for the canonical of that language version. */
+export const SHOP_URL_LANG_HEADER = "x-shop-url-lang";
+
 /**
  * Request header the middleware sets on `/shop/*` pages of the other hosts
  * (print.anvi.md/shop), so the root layout knows a storefront page is rendering.

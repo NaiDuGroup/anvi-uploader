@@ -13,11 +13,11 @@ import { ShopLangProvider } from "@/components/shop/ShopLangProvider";
 import { LangSuggestBanner } from "@/components/shop/ShopLangSwitch";
 import { manrope } from "@/components/shop/shopFont";
 import { loadShopContacts } from "@/lib/storefront/contacts";
-import { shopT } from "@/lib/storefront/i18n";
+import { parseShopLang, shopT } from "@/lib/storefront/i18n";
 import { loadShopNav } from "@/lib/storefront/shopNavServer";
 import { getShopLang } from "@/lib/storefront/lang";
 import { getShopBase } from "@/lib/storefront/shopBase";
-import { SHOP_PATH_HEADER, isShopLaunched } from "@/lib/storefront/shopHost";
+import { SHOP_PATH_HEADER, SHOP_URL_LANG_HEADER, isShopLaunched } from "@/lib/storefront/shopHost";
 import { shopLayoutMetadata, shopTestBannerKeys } from "@/lib/storefront/shopMetadata";
 import { shopPaymentState } from "@/lib/shop/paymentMode";
 import { hasShopTesterAccess } from "@/lib/shop/testerAccess";
@@ -29,7 +29,9 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   // Clean storefront path set by the middleware on the shop domain (anvi.md/cani).
-  return shopLayoutMetadata((await headers()).get(SHOP_PATH_HEADER), process.env, await getShopLang());
+  const h = await headers();
+  const urlLang: string | null = h.get(SHOP_URL_LANG_HEADER);
+  return shopLayoutMetadata(h.get(SHOP_PATH_HEADER), process.env, await getShopLang(), urlLang ? parseShopLang(urlLang) : null);
 }
 
 export default async function ShopLayout({ children }: { children: React.ReactNode }) {
