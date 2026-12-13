@@ -7,7 +7,7 @@
 
 *Versiune în vigoare din: [DE CONFIRMAT: data publicării]*
 
-Această politică face parte din Termenii și condițiile de vânzare ai magazinului https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396 [DE CONFIRMAT: IDNO]).
+Această politică face parte din Termenii și condițiile de vânzare ai magazinului https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
 ## 1. Produsele personalizate nu pot fi returnate la simpla dorință
 
@@ -44,16 +44,16 @@ Dacă vom vinde vreodată produse fără imprimare personalizată (de ex. produs
 - uzura normală sau îngrijirea contrar instrucțiunilor.
 
 **Termenul:**
-- Pentru defectele vizibile (deteriorare, produs greșit, lipsă, imprimare evident defectuoasă): **în [DE CONFIRMAT: 3 zile] de la primire**.
-- Pentru defectele ascunse, care apar la folosire normală (de ex. imprimarea se desprinde după spălare conform instrucțiunilor), în termenul de garanție prevăzut de lege [DE CONFIRMAT: termenul de garanție/valabilitate pentru fiecare tip de produs].
+- Pentru defectele vizibile (deteriorare, produs greșit, lipsă, imprimare evident defectuoasă): vă rugăm să ne scrieți **în 3 zile de la primire**, cu fotografii: așa le rezolvăm cel mai repede. Dacă scrieți mai târziu, nu pierdeți drepturile: legea vă dă **până la 2 luni de la data la care ați observat defectul**.
+- Pentru defectele ascunse, care apar la folosire normală (de ex. imprimarea se desprinde după spălare conform instrucțiunilor), tot în cel mult 2 luni de la data la care le-ați observat. Răspundem pentru defectele apărute în **2 ani de la livrare**; pentru produsele care nu sunt de folosință îndelungată se aplică termenul mai scurt prevăzut de lege (Legea nr. 105/2003, art. 23).
 
 **Cum:**
-1. Scrieți-ne pe e-mail la [DE CONFIRMAT: e-mail] sau pe telefon/Viber/WhatsApp la +373 79 545 631 [DE CONFIRMAT: telefon]. Puteți veni și la studio, str. Alba-Iulia 77/18, Chișinău.
+1. Scrieți-ne pe e-mail la anvi.studio.md@gmail.com sau pe telefon/Viber/WhatsApp la +373 79 545 631. Puteți veni și la studio, str. Alba-Iulia 77/18, Chișinău.
 2. Indicați numărul comenzii.
 3. Descrieți problema și trimiteți **fotografii clare** ale defectului și, dacă e cazul, ale coletului.
 4. Păstrați produsul și ambalajul până la soluționare. Putem cere să vedem produsul.
 
-Răspundem în cel mult [DE CONFIRMAT: 3 zile lucrătoare] și soluționăm reclamația în termenul prevăzut de Legea nr. 105/2003 [DE CONFIRMAT: termenul legal, de ex. 14 zile].
+Răspundem și soluționăm reclamația în cel mult **14 zile calendaristice** de la depunerea ei (Legea nr. 105/2003).
 
 ## 4. Remedii
 
@@ -68,15 +68,15 @@ Dacă produsul defect trebuie returnat, costul îl suportăm noi.
 ## 5. Restituirea banilor
 
 1. Banii se restituie **pe cardul cu care ați plătit, prin Paynet**.
-2. Inițiem restituirea în cel mult **[DE CONFIRMAT: X zile] lucrătoare** de la acceptarea reclamației sau a anulării.
+2. Inițiem restituirea în cel mult **14 zile calendaristice** de la depunerea reclamației sau a cererii de anulare.
 3. Timpul până când banii apar pe card depinde de banca dvs. [DE CONFIRMAT: de obicei 3–10 zile lucrătoare, verificați cu Paynet].
 4. Nu restituim bani în numerar. Excepție: cazurile convenite separat [DE CONFIRMAT: dacă există excepții].
 
 ## 6. Contact
 
-ANVI-STUDIO GROUP SRL · str. Alba-Iulia 77/18, Chișinău · +373 79 545 631 [DE CONFIRMAT: telefon] · [DE CONFIRMAT: e-mail]
+ANVI-STUDIO GROUP SRL · str. Alba-Iulia 77/18, Chișinău · +373 79 545 631 · anvi.studio.md@gmail.com
 
-Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Agenției pentru Protecția Consumatorilor și Supravegherea Pieței** sau instanței de judecată (vezi Termenii, p. 11).
+Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Inspectoratului de Stat pentru Supravegherea Produselor Nealimentare și Protecția Consumatorilor** sau instanței de judecată (vezi Termenii, p. 11).
 
 ---
 
@@ -84,7 +84,7 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Agenției pen
 
 *Действует с: [ПОДТВЕРДИТЬ: дата публикации]*
 
-Эта политика — часть Условий продажи интернет-магазина https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396 [ПОДТВЕРДИТЬ: IDNO]).
+Эта политика — часть Условий продажи интернет-магазина https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
 ## 1. Персонализированные товары нельзя вернуть просто так
 
@@ -125,16 +125,16 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Agenției pen
 - обычный износ или уход не по инструкции.
 
 **Срок:**
-- Видимые дефекты (повреждение, не тот товар, недостача, явный брак печати): **в течение [ПОДТВЕРДИТЬ: 3 дней] после получения**.
-- Скрытые дефекты проявляются при нормальном использовании. Например, печать отслоилась после стирки по инструкции. О них можно сообщить в течение гарантийного срока по закону [ПОДТВЕРДИТЬ: гарантийный срок/срок годности для каждого вида товара].
+- Видимые дефекты (повреждение, не тот товар, недостача, явный брак печати): просим написать нам **в течение 3 дней после получения** и приложить фото: так мы решим вопрос быстрее всего. Если напишете позже, ваши права сохраняются: по закону у вас есть **до 2 месяцев с дня, когда вы заметили дефект**.
+- Скрытые дефекты проявляются при нормальном использовании. Например, печать отслоилась после стирки по инструкции. О них тоже сообщите не позже чем через 2 месяца после того, как заметили. Мы отвечаем за дефекты, которые появились **в течение 2 лет после доставки**; для товаров недлительного пользования действует более короткий срок по закону (Закон № 105/2003, ст. 23).
 
 **Как:**
-1. Напишите на e-mail [ПОДТВЕРДИТЬ: e-mail] или позвоните / напишите в Viber/WhatsApp: +373 79 545 631 [ПОДТВЕРДИТЬ: телефон]. Можно прийти в студию: ул. Алба-Юлия 77/18, Кишинёв.
+1. Напишите на e-mail anvi.studio.md@gmail.com или позвоните / напишите в Viber/WhatsApp: +373 79 545 631. Можно прийти в студию: ул. Алба-Юлия 77/18, Кишинёв.
 2. Укажите номер заказа.
 3. Опишите проблему и пришлите **чёткие фото** дефекта и, если нужно, посылки.
 4. Сохраните товар и упаковку, пока претензия не решена. Мы можем попросить показать товар.
 
-Мы ответим не позже чем через [ПОДТВЕРДИТЬ: 3 рабочих дня]. Претензию решим в срок по Закону № 105/2003 [ПОДТВЕРДИТЬ: законный срок, например 14 дней].
+Мы ответим и решим вопрос не позже чем через **14 календарных дней** после вашей претензии (Закон № 105/2003).
 
 ## 4. Способы решения
 
@@ -149,15 +149,15 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Agenției pen
 ## 5. Возврат денег
 
 1. Деньги возвращаются **на карту, с которой вы платили, через Paynet**.
-2. Мы оформляем возврат не позже чем через **[ПОДТВЕРДИТЬ: X] рабочих дней** после того, как приняли претензию или отмену.
+2. Мы оформляем возврат не позже чем через **14 календарных дней** после вашей претензии или просьбы об отмене.
 3. Когда деньги появятся на карте, зависит от вашего банка [ПОДТВЕРДИТЬ: обычно 3–10 рабочих дней, уточнить у Paynet].
 4. Наличными деньги не возвращаются, кроме случаев, согласованных отдельно [ПОДТВЕРДИТЬ: есть ли исключения].
 
 ## 6. Контакты
 
-ANVI-STUDIO GROUP SRL · ул. Алба-Юлия 77/18, Кишинёв · +373 79 545 631 [ПОДТВЕРДИТЬ: телефон] · [ПОДТВЕРДИТЬ: e-mail]
+ANVI-STUDIO GROUP SRL · ул. Алба-Юлия 77/18, Кишинёв · +373 79 545 631 · anvi.studio.md@gmail.com
 
-Если вы не согласны с нашим решением по претензии, можно обратиться в **Агентство по защите прав потребителей и надзору за рынком** (APCSP) или в суд (см. Условия, п. 11).
+Если вы не согласны с нашим решением по претензии, можно обратиться в **Государственный инспекторат по надзору за непродовольственными товарами и защите прав потребителей** или в суд (см. Условия, п. 11).
 
 ---
 
@@ -165,7 +165,7 @@ ANVI-STUDIO GROUP SRL · ул. Алба-Юлия 77/18, Кишинёв · +373 7
 
 *In force from: [TO CONFIRM: publication date]*
 
-This policy is part of the Terms and conditions of sale of the shop https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396 [TO CONFIRM: IDNO]).
+This policy is part of the Terms and conditions of sale of the shop https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
 ## 1. Personalised products cannot be returned simply because you changed your mind
 
@@ -202,16 +202,16 @@ If we ever sell products without personalised printing (e.g. ready-made products
 - normal wear or care contrary to the instructions.
 
 **Time limit:**
-- For visible defects (damage, wrong product, missing items, obviously faulty print): **within [TO CONFIRM: 3 days] of receipt**.
-- For hidden defects that appear with normal use (e.g. the print peels after washing as instructed): within the warranty period provided by law [TO CONFIRM: warranty/shelf-life period for each product type].
+- For visible defects (damage, wrong product, missing items, obviously faulty print): please write to us **within 3 days of receipt**, with photos: this is the fastest way to solve it. If you write later, you keep your rights: the law gives you **up to 2 months from the day you noticed the defect**.
+- For hidden defects that appear with normal use (e.g. the print peels after washing as instructed): also within 2 months of the day you noticed them. We are liable for defects that appear **within 2 years of delivery**; for non-durable products the shorter period set by law applies (Law no. 105/2003, art. 23).
 
 **How:**
-1. Email us at [TO CONFIRM: email] or contact us by phone/Viber/WhatsApp at +373 79 545 631 [TO CONFIRM: phone]. You can also come to the studio, str. Alba-Iulia 77/18, Chișinău.
+1. Email us at anvi.studio.md@gmail.com or contact us by phone/Viber/WhatsApp at +373 79 545 631. You can also come to the studio, str. Alba-Iulia 77/18, Chișinău.
 2. Give the order number.
 3. Describe the problem and send **clear photos** of the defect and, where relevant, of the parcel.
 4. Keep the product and the packaging until the complaint is resolved. We may ask to see the product.
 
-We reply within [TO CONFIRM: 3 working days] at the latest and resolve the complaint within the time limit set by Law no. 105/2003 [TO CONFIRM: the legal time limit, e.g. 14 days].
+We reply and resolve the complaint within **14 calendar days** of receiving it at the latest (Law no. 105/2003).
 
 ## 4. Remedies
 
@@ -226,12 +226,12 @@ If the defective product has to be returned, we pay for it.
 ## 5. Refunds
 
 1. Money is refunded **to the card you paid with, through Paynet**.
-2. We start the refund within **[TO CONFIRM: X] working days** at the latest of accepting the complaint or the cancellation.
+2. We start the refund within **14 calendar days** at the latest of your complaint or cancellation request.
 3. How long it takes for the money to appear on your card depends on your bank [TO CONFIRM: usually 3–10 working days, check with Paynet].
 4. We do not give cash refunds. Exception: cases agreed separately [TO CONFIRM: whether there are exceptions].
 
 ## 6. Contact
 
-ANVI-STUDIO GROUP SRL · str. Alba-Iulia 77/18, Chișinău · +373 79 545 631 [TO CONFIRM: phone] · [TO CONFIRM: email]
+ANVI-STUDIO GROUP SRL · str. Alba-Iulia 77/18, Chișinău · +373 79 545 631 · anvi.studio.md@gmail.com
 
-If we do not agree with your complaint, you can turn to the **Agency for Consumer Protection and Market Surveillance** or to the court (see the Terms, clause 11).
+If we do not agree with your complaint, you can turn to the **State Inspectorate for the Supervision of Non-Food Products and Consumer Protection** or to the court (see the Terms, clause 11).
