@@ -67,10 +67,10 @@ Dacă produsul defect trebuie returnat, costul îl suportăm noi.
 
 ## 5. Restituirea banilor
 
-1. Banii se restituie **pe cardul cu care ați plătit, prin Paynet**.
+1. Banii se restituie **prin metoda cu care ați plătit**: la plata online — prin Paynet, pe același card; la plata în numerar — în numerar la studio sau, de comun acord, prin transfer bancar.
 2. Inițiem restituirea în cel mult **14 zile calendaristice** de la depunerea reclamației sau a cererii de anulare.
 3. Timpul până când banii apar pe card depinde de banca dvs. [DE CONFIRMAT: de obicei 3–10 zile lucrătoare, verificați cu Paynet].
-4. Nu restituim bani în numerar. Excepție: cazurile convenite separat [DE CONFIRMAT: dacă există excepții].
+4. Pentru plata făcută online nu restituim bani în numerar.
 
 ## 6. Contact
 
@@ -148,10 +148,10 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Inspectoratul
 
 ## 5. Возврат денег
 
-1. Деньги возвращаются **на карту, с которой вы платили, через Paynet**.
+1. Деньги возвращаются **тем же способом, которым вы платили**: при оплате онлайн — через Paynet на ту же карту; при оплате наличными — наличными в студии или, по договорённости, банковским переводом.
 2. Мы оформляем возврат не позже чем через **14 календарных дней** после вашей претензии или просьбы об отмене.
 3. Когда деньги появятся на карте, зависит от вашего банка [ПОДТВЕРДИТЬ: обычно 3–10 рабочих дней, уточнить у Paynet].
-4. Наличными деньги не возвращаются, кроме случаев, согласованных отдельно [ПОДТВЕРДИТЬ: есть ли исключения].
+4. Если вы платили онлайн, наличными деньги не возвращаются.
 
 ## 6. Контакты
 
@@ -225,10 +225,10 @@ If the defective product has to be returned, we pay for it.
 
 ## 5. Refunds
 
-1. Money is refunded **to the card you paid with, through Paynet**.
+1. Money is refunded **by the method you paid with**: for online payment, through Paynet to the same card; for cash, in cash at the studio or, if agreed, by bank transfer.
 2. We start the refund within **14 calendar days** at the latest of your complaint or cancellation request.
 3. How long it takes for the money to appear on your card depends on your bank [TO CONFIRM: usually 3–10 working days, check with Paynet].
-4. We do not give cash refunds. Exception: cases agreed separately [TO CONFIRM: whether there are exceptions].
+4. Online payments are not refunded in cash.
 
 ## 6. Contact
 
