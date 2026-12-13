@@ -108,3 +108,27 @@ export function artworkQuality(
   const dpi: number = effectiveDpi(px, cm);
   return { dpi, low: dpi < SHOP_LOW_DPI };
 }
+
+/** Small JPEG data URL of a picture (long side `side`), white where it is transparent; null when the browser cannot read it. */
+export async function imageThumb(file: File, side = 240): Promise<string | null> {
+  const url: string = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k: number = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const ctx = c.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.72);
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

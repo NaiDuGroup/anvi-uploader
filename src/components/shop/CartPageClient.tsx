@@ -217,7 +217,7 @@ function CartRow({
             {line.files.length === 0
               ? t("noFile")
               : // A business card / flyer / garment made in the Studio: its print files (one per side / zone) are one design.
-                designHref && (line.design?.editor === "card" || line.design?.editor === "flyer" || line.design?.editor === "apparel")
+                designHref && (line.design?.editor === "card" || line.design?.editor === "flyer" || line.design?.editor === "apparel" || line.design?.editor === "pillow")
                 ? t("designAttached")
                 : line.files.length === 1
                 ? // A design made in the editor: its generated file name means nothing to the customer.

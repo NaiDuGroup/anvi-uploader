@@ -101,6 +101,17 @@ describe("pillow checks", () => {
     expect(studioQualityMessage(items[0]!, "ru").title).toMatch(/^Оборот: /);
   });
 
+  it("says nothing about a cut line: a pillow print is not trimmed", () => {
+    const off = (x: number): StudioDoc => {
+      const d = tpl("sq-monogram");
+      return { ...d, surfaces: d.surfaces.map((s) => ({ ...s, layers: s.layers.filter((l) => l.kind === "text").map((l) => ({ ...l, x })) })) };
+    };
+    const codes = [off(-20), off(3)].flatMap((d) => evaluateStudioQuality(d, at(27)).map((i) => i.code));
+    expect(codes).toEqual(expect.arrayContaining(["printEdge", "pillowEdge"]));
+    expect(codes.some((c) => c === "trim" || c === "safeZone")).toBe(false);
+    for (const lang of ["ro", "ru", "en"] as const) for (const code of ["printEdge", "pillowEdge"] as const) expect(Object.values(studioQualityMessage({ code }, lang)).join(" ")).not.toMatch(/обрез|tăi|\bcut\b|trim/i);
+  });
+
   it("white letters on bare linen are pointed out, navy ones are not", () => {
     const text = (color: string): StudioDoc => {
       const d = tpl("sq-text", 29);

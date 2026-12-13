@@ -40,14 +40,14 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
   {
     id: "sq-photo",
     occasion: "love",
-    name: L("Fotografia pe toată suprafața", "Фото на весь размер", "Photo, full size"),
+    name: L("Poză mare", "Фото на весь размер", "Full-size photo"),
     background: null,
     layouts: { square: [photo([0, 0, 1, 1])] },
   },
   {
     id: "sq-photo-names",
     occasion: "wedding",
-    name: L("Fotografie, nume și dată", "Фото, имена и дата", "Photo, names & date"),
+    name: L("Poză, nume și dată", "Фото, имена и дата", "Photo, names & date"),
     background: CREAM,
     layouts: {
       square: [
@@ -60,7 +60,7 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
   {
     id: "sq-collage-4",
     occasion: "birthday",
-    name: L("Colaj din 4 fotografii", "Коллаж из 4 фото", "Collage of 4 photos"),
+    name: L("Colaj din 4 poze", "Коллаж из 4 фото", "Collage of 4 photos"),
     background: WHITE,
     layouts: {
       square: [
@@ -74,7 +74,7 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
   {
     id: "sq-collage-text",
     occasion: "love",
-    name: L("3 fotografii și un mesaj", "3 фото и надпись", "3 photos & a message"),
+    name: L("3 poze și un mesaj", "3 фото и надпись", "3 photos & message"),
     background: "#f1e6dc",
     layouts: {
       square: [
@@ -88,7 +88,7 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
   {
     id: "sq-heart",
     occasion: "love",
-    name: L("Fotografie în inimă", "Фото в сердце", "Photo in a heart"),
+    name: L("Poză în inimă", "Фото в сердце", "Photo in a heart"),
     background: null,
     layouts: {
       square: [
@@ -104,7 +104,7 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
   {
     id: "sq-round",
     occasion: "birthday",
-    name: L("Fotografie rotundă și nume", "Круглое фото и имя", "Round photo & name"),
+    name: L("Poză rotundă și nume", "Круглое фото и имя", "Round photo & name"),
     background: "#dfe9ee",
     layouts: {
       square: [
@@ -171,7 +171,7 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
   {
     id: "sq-ny-photo",
     occasion: "xmas",
-    name: L("Fotografie de Anul Nou", "Новогоднее фото", "New Year photo"),
+    name: L("Poză de Anul Nou", "Новогоднее фото", "New Year photo"),
     background: "#9f1f2b",
     layouts: {
       square: [
@@ -227,7 +227,7 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
   {
     id: "sq-best",
     occasion: "love",
-    name: L("Pentru cineva drag", "Для близкого человека", "For someone dear"),
+    name: L("Pentru cineva drag", "Для близких", "For someone dear"),
     background: "#f6d9dc",
     layouts: {
       square: [

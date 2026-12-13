@@ -165,7 +165,7 @@ export function studioFileOfOrderLine(shopLineData: unknown): ShopStudioFile | n
 /** ANVI Studio link (written the `/shop/...` way; pass it through `href()`). */
 export function studioEditorPath(
   kind: ShopEditorKind,
-  opts: { slug?: string | null; variant?: string | null; edit?: string | null; from?: string | null; step?: "edit" | "verify" | null; fresh?: boolean; sides?: 1 | 2 } = {},
+  opts: { slug?: string | null; variant?: string | null; edit?: string | null; from?: string | null; step?: "edit" | "verify" | null; fresh?: boolean; sides?: 1 | 2; occasion?: string | null } = {},
 ): string {
   const q = new URLSearchParams();
   if (opts.slug) q.set("slug", opts.slug);
@@ -177,6 +177,7 @@ export function studioEditorPath(
   if (opts.fresh) q.set("new", "1");
   // Pillow: the product page's «both sides» opens with a back.
   if (opts.sides === 2) q.set("sides", "2");
+  if (opts.occasion) q.set("occasion", opts.occasion);
   const s: string = q.toString();
   return `/shop/studio/${kind}${s ? `?${s}` : ""}`;
 }

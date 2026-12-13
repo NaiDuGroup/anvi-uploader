@@ -253,9 +253,17 @@ export interface ShopDtfConfig {
   pressFeeMdl: number;
 }
 
+/** Another section a product is listed in, the picture of its card there and the templates its page starts with. */
+export interface ShopAlsoIn {
+  category: ShopCategorySlug;
+  image: string;
+  occasion: string;
+}
+
 export interface ShopProduct {
   slug: string;
   category: ShopCategorySlug;
+  alsoIn?: ShopAlsoIn[];
   name: string;
   subtitle: string;
   description: string;

@@ -62,7 +62,8 @@ import { uvStickersFilesProblem, uvStickersStaffSummaryRu } from "@/lib/storefro
 import type { PsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import { psStaffShortRu, psStaffSummaryRu } from "@/lib/storefront/printShop/text";
 import { uvZoneFilePaperType } from "@/lib/uv/uvConstants";
-import { SUBLIMATION_FILE_PAPER_TYPE, SUBLIMATION_SIDES, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
+import { pillowFilesProblem } from "@/lib/pillow/pillowArtwork";
+import { PILLOWS_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, SUBLIMATION_SIDES, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
 import { resolveShopLfLine, ShopLfLineError } from "./largeFormatShop";
 import { shopLfStaffSummaryRu, type ShopLfQuote } from "@/lib/storefront/largeFormat";
 import { shopDeliveryPriceMdl } from "./delivery";
@@ -659,6 +660,7 @@ export async function priceShopCheckout(
     req.lines.map((l) => l.quote),
     req.locale,
   );
+  const pillowVariants = await loadPillowVariantIds(req.lines.map((l) => l.quote));
   const lines: PreparedLine[] = [];
   for (let i = 0; i < req.lines.length; i++) {
     const q = quote.lines[i];
@@ -709,7 +711,13 @@ export async function priceShopCheckout(
       const problem = psFilesProblem(p.line as PsQuoteLine, req.lines[i]!.files ?? []);
       if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
     }
-    if (p.line.kind === "sublimation" && p.line.sides === 2) {
+    if (p.line.kind === "sublimation" && pillowVariants.has(p.line.variantId)) {
+      const problem = pillowFilesProblem(
+        p.line.sides ?? 1,
+        (req.lines[i]!.files ?? []).map((f) => ({ fileName: f.fileName, fileKey: f.fileKey, side: f.zone })),
+      );
+      if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
+    } else if (p.line.kind === "sublimation" && p.line.sides === 2) {
       const problem = shopBcFilesProblem("two", req.lines[i]!.files ?? []);
       if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
     }
@@ -845,6 +853,20 @@ async function checkShopDtfItemLimits(
     if (code) return { index: d.index, code };
   }
   return null;
+}
+
+/** Which of the cart's sublimation blanks are pillows (a file per side, pictures only). */
+async function loadPillowVariantIds(quotes: readonly unknown[]): Promise<Set<string>> {
+  const ids: string[] = quotes.flatMap((raw) => {
+    const p = parsePublicQuoteLine(raw);
+    return p.ok && p.line.kind === "sublimation" ? [p.line.variantId] : [];
+  });
+  if (ids.length === 0) return new Set();
+  const rows = await prisma.stockVariant.findMany({
+    where: { id: { in: [...new Set(ids)] }, item: { category: { code: PILLOWS_CATEGORY_CODE } } },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
 }
 
 /** Item cards of the cart's UV stock lines, by variant id. */

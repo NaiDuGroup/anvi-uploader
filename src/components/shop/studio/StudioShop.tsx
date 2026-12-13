@@ -27,6 +27,7 @@ import { deleteDoc, listDocs, loadDoc, resumableDrafts, saveDoc, type StoredStud
 import { initialSurfaceBases, isSheetKind, printOfItem, studioSurfaces } from "@/lib/studio/surfaces";
 import { FLYER_DEFAULT_FORMAT, flyerDefaultOptions, flyerFormatOfDoc, flyerListTotal, flyerOptionsOfQuote, flyerPrint, flyerProduct, flyerQuoteLine, type FlyerFormatId } from "@/lib/studio/flyer";
 import { flyerFormatOfSpecs } from "./StudioFlyer";
+import type { StudioOccasion } from "@/lib/studio/templates";
 import { cardQuoteLine } from "@/lib/studio/cardLine";
 import { cardShortStart, parseCardShortState, type CardShortState } from "@/lib/studio/cardFlow";
 import { cardShortDocMeasured } from "@/lib/studio/cardFlowClient";
@@ -89,6 +90,8 @@ export function StudioShop(props: {
   toVerify?: boolean;
   /** Pillow: «both sides» was picked on the page before: the design starts with a back. */
   withBack?: boolean;
+  /** Opened from a seasonal page: the templates of this occasion come first. */
+  occasion?: StudioOccasion | null;
   crossSell: StudioCrossSellProduct[];
   /** Business cards / flyers: the other one, offered on the «added» screen. */
   also?: StudioAlsoProduct | null;
@@ -163,6 +166,7 @@ function StudioShopBody({
   fromEdit = false,
   toVerify = false,
   withBack = false,
+  occasion = null,
   crossSell,
   editLine,
   cartDocIds,
@@ -177,6 +181,7 @@ function StudioShopBody({
   fromEdit?: boolean;
   toVerify?: boolean;
   withBack?: boolean;
+  occasion?: StudioOccasion | null;
   crossSell: StudioCrossSellProduct[];
   editLine: CartLine | null;
   cartDocIds: string[];
@@ -218,10 +223,10 @@ function StudioShopBody({
   const isSheet: boolean = isCard || isFlyer;
   const isPillow: boolean = kind === "pillow";
   // «Both sides» picked before the Studio: the first design gets a back (once — it may be taken off).
-  const backAsked = useRef(isPillow && withBack && editLine == null);
+  const backGiven = useRef(editLine != null);
   const withAskedBack = (doc: StudioDoc, api: StudioEditorApi, next: "personalise" | "edit"): StudioDoc => {
-    if (!backAsked.current || pillowHasBack(doc)) return doc;
-    backAsked.current = false;
+    if (!isPillow || !withBack || backGiven.current || pillowHasBack(doc)) return doc;
+    backGiven.current = true;
     const d: StudioDoc = addPillowBack(doc, api.specs, "blank");
     if (next === "edit") return d;
     return addLayer(d, PILLOW_BACK_ID, { id: studioId(), kind: "image", x: 0, y: 0, w: api.spec.widthMm, h: api.spec.heightMm, rotation: 0, src: null, mask: "rect", crop: { zoom: 1, ox: 0, oy: 0 } });
@@ -344,7 +349,11 @@ function StudioShopBody({
   const timer = useRef<number | null>(null);
   useEffect(() => () => void (timer.current != null && window.clearTimeout(timer.current)), []);
   const onDocChange = (doc: StudioDoc, api: StudioEditorApi) => {
-    if (host) return;
+    if (host) {
+      // Before a template is picked the document is an empty front: no design, no sides.
+      if (isPillow && doc.surfaces.some((s) => s.layers.length > 0 || s.background)) host.onSides?.(pillowSides(doc));
+      return;
+    }
     const p = phaseRef.current;
     if (p !== "edit" && p !== "verify" && p !== "form" && p !== "personalise" && p !== "cardShort") return;
     if (!doc.surfaces.some((s) => s.layers.length > 0)) return;
@@ -597,6 +606,7 @@ function StudioShopBody({
                 fields={fields}
                 starter={starter}
                 onStarter={setStarter}
+                occasion={occasion}
                 onStart={(doc, next) => {
                   api.replaceDoc(withAskedBack(doc, api, next), { resetHistory: true });
                   api.select(null);

@@ -149,9 +149,10 @@ export function Slider({
 }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="flex items-center justify-between text-xs font-bold text-(--muted2)">
+      {/* A narrow phone: the value goes under the name instead of over it. */}
+      <span className="flex flex-wrap items-center justify-between gap-x-2 text-xs font-bold text-(--muted2)">
         <span>{label}</span>
-        <span className="text-(--ink)">{format ? format(value) : value}</span>
+        <span className="whitespace-nowrap text-(--ink)">{format ? format(value) : value}</span>
       </span>
       <input
         type="range"

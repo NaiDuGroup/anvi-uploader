@@ -9,9 +9,10 @@ import { walkInPillowPrice } from "@/lib/pillow/walkInPrice";
 import { buildRepeatLines } from "@/lib/shop/account/accountRules";
 import { shopLineFiles, shopLineToAdminInput } from "@/lib/shop/checkout";
 import { shopDesignApprovalProblem } from "@/lib/shop/designLine";
+import { studioTemplatesFor } from "@/lib/studio/templates";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { checkoutLine, parseCart, serializeCart, withQuantity, type CartLine } from "./cart";
-import { SHOP_PRODUCTS, mapShopCatalog, type CatalogItemRow } from "./catalogConfig";
+import { SHOP_PRODUCTS, mapShopCatalog, productsInCategory, type CatalogItemRow } from "./catalogConfig";
 import { PROD_STOCK_ITEMS } from "./catalogStockProd.fixture";
 import { designCartLine, productStudioKind, studioEditorPath } from "./design";
 import { lineMissingFile } from "./fileRules";
@@ -80,6 +81,21 @@ describe("pillow on the shop: one product, three covers", () => {
     expect(JSON.stringify(c)).not.toMatch(/gabard|габард/i);
     expect(walkInPillowItemSkus()).toEqual(SKUS);
     expect(isWalkInPillowItem("PILLOW")).toBe(false);
+  });
+});
+
+describe("pillow on the New Year page", () => {
+  it("is listed there too with its own picture, and stays one product of «Сувениры»", () => {
+    const { products, categories } = mapShopCatalog(rows(), [], "ru");
+    expect(products.filter((p) => p.slug === SLUG)).toHaveLength(1);
+    const xmas = productsInCategory(products, "craciun");
+    expect(xmas.at(-1)!.slug).toBe(SLUG);
+    expect(new Set(xmas.map((p) => p.slug)).size).toBe(xmas.length);
+    expect(xmas.at(-1)!.alsoIn).toEqual([{ category: "craciun", image: "/pillows/new-year.webp", occasion: "xmas" }]);
+    expect(productsInCategory(products, "cadouri").map((p) => p.slug)).toContain(SLUG);
+    expect(products.find((p) => p.slug === SLUG)!.category).toBe("cadouri");
+    expect(categories.find((c) => c.slug === "craciun")!.productCount).toBe(xmas.length);
+    expect(studioTemplatesFor("pillow", { occasion: "xmas" }).length).toBeGreaterThan(1);
   });
 });
 

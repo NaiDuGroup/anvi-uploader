@@ -250,6 +250,50 @@ describe.skipIf(!isLocalDb)("integration: pillow ordered by a customer", () => {
     }
   });
 
+  it("shop checkout wants exactly one picture per printed side", async () => {
+    const files = (sides: 1 | 2, list: { zone?: string; name?: string }[]) => {
+      const b = checkoutBody(1, sides, []);
+      b.lines[0]!.files = list.map((f, i) => ({ fileKey: key(`n${i}`).replace(/\.png$/, `.${(f.name ?? "a.png").split(".").pop()}`), fileName: f.name ?? "a.png", ...(f.zone ? { zone: f.zone } : {}) })) as never;
+      return b;
+    };
+    const before = await prisma.order.count();
+    for (const [body, problem] of [
+      [files(1, [{}, {}]), "too_many"],
+      [files(1, [{ zone: "front" }, { zone: "back" }]), "too_many"],
+      [files(1, [{ zone: "back" }]), "required"],
+      [files(2, [{ zone: "front" }, { zone: "front" }]), "required"],
+      [files(1, [{ name: "a.pdf" }]), "not_image"],
+      [files(2, [{ zone: "front" }, { zone: "back", name: "b.zip" }]), "not_image"],
+    ] as const) {
+      const r = await checkout(body);
+      expect([r.status, JSON.stringify(r.body)]).toEqual([400, expect.stringContaining(problem)]);
+    }
+    expect((await createPublicOrder(post({ ...walkIn(SATIN, 1, ["front"]), files: [{ side: "front", fileName: "a.pdf", fileUrl: key("a").replace(".png", ".pdf") }] }))).status).toBe(400);
+    expect(await prisma.order.count()).toBe(before);
+  });
+
+  it("an old pillow card without an insert is sold neither by the quote nor by the checkout", async () => {
+    const category = await prisma.stockCategory.findUniqueOrThrow({ where: { code: "pillows" } });
+    const item = await prisma.stockItem.create({ data: { categoryId: category.id, sku: `IT-OLD-PILLOW-${stamp}`, nameRo: "P", nameRu: "П", nameEn: "P", variants: { create: { sku: `IT-OLD-PILLOW-${stamp}`, sellPrice: 280, stockQuantity: 5 } } }, include: { variants: true } });
+    made.push(item.id);
+    const old = item.variants[0]!.id;
+    const q = await quotePublicLines([{ kind: "sublimation", variantId: old, quantity: 1 }, { kind: "sublimation", variantId: id[SATIN], quantity: 1 }], "ro");
+    expect(q.lines.map((l) => l.ok)).toEqual([false, true]);
+    const body = checkoutBody(1, 1, ["front"]);
+    body.lines[0]!.quote.variantId = old;
+    body.lines[0]!.design.studio.variantId = old;
+    expect((await checkout(body)).status).toBe(422);
+    expect(await stock(old)).toBe(5);
+  });
+
+  it("one submission is one pillow order, also when it is sent twice", async () => {
+    const submitId = crypto.randomUUID();
+    const first = await (await createPublicOrder(post(walkIn(SATIN, 1, ["front", "back"], { submitId })))).json();
+    const again = await (await createPublicOrder(post(walkIn(SATIN, 1, ["front", "back"], { submitId })))).json();
+    expect(again).toEqual(first);
+    expect(await both(SATIN)).toEqual([19, 19]);
+  });
+
   it("shop checkout refuses two sides with one file and a design made for another cover", async () => {
     expect((await checkout(checkoutBody(1, 2, ["front"]))).status).toBe(400);
     const body = checkoutBody(1, 1, ["front"]);

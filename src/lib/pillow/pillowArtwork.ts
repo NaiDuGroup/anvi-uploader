@@ -35,6 +35,24 @@ export function checkPillowArtwork(
   };
 }
 
+const PILLOW_FILE_EXTENSIONS: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "jfif", "webp"]);
+const extensionOf = (name: string): string | null => /\.([a-z0-9]{1,5})$/i.exec(name)?.[1]?.toLowerCase() ?? null;
+
+/**
+ * What is wrong with the files a customer sends for a pillow: one picture for
+ * the front and, printed on both sides, one for the back — no more, no PDF or
+ * archive (the A3 sheets lay out pictures only). Null = right. A file without
+ * a side is the front's. Pure.
+ */
+export function pillowFilesProblem(sides: 1 | 2, files: readonly { fileName: string; fileKey: string; side?: string }[]): "required" | "too_many" | "not_image" | null {
+  const back: number = files.filter((f) => f.side === "back").length;
+  const front: number = files.length - back;
+  if (front < 1 || (sides === 2 && back < 1)) return "required";
+  if (front > 1 || back > (sides === 2 ? 1 : 0)) return "too_many";
+  const image = (name: string): boolean => PILLOW_FILE_EXTENSIONS.has(extensionOf(name) ?? "");
+  return files.every((f) => image(f.fileName) && image(f.fileKey)) ? null : "not_image";
+}
+
 /** Formats a browser can draw on a sheet. */
 const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "jfif", "webp", "gif", "bmp", "avif"]);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { checkPillowArtwork } from "./pillowArtwork";
+import { pillowFilesProblem, checkPillowArtwork } from "./pillowArtwork";
 import { ordinaryJpegSize, rgbPngRows } from "./rawImages";
 
 const S27 = { widthCm: 27, heightCm: 27 };
@@ -50,5 +50,26 @@ describe("image bytes that go into the PDF untouched", () => {
     expect(png).toMatchObject(size);
     expect(png!.rows.length).toBeGreaterThan(10);
     expect(rgbPngRows(await base().ensureAlpha(0.5).png().toBuffer())).toBeNull();
+  });
+});
+
+describe("pillowFilesProblem", () => {
+  const f = (side?: string, fileName = "a.JPG", fileKey = "uploads/1-a.jpg") => ({ fileName, fileKey, ...(side ? { side } : {}) });
+  it("one picture per printed side, nothing else", () => {
+    expect(pillowFilesProblem(1, [f()])).toBeNull();
+    expect(pillowFilesProblem(1, [f("front")])).toBeNull();
+    expect(pillowFilesProblem(2, [f("back"), f("front")])).toBeNull();
+    expect(pillowFilesProblem(1, [])).toBe("required");
+    expect(pillowFilesProblem(1, [f("back")])).toBe("required");
+    expect(pillowFilesProblem(2, [f("front")])).toBe("required");
+    expect(pillowFilesProblem(2, [f("back"), f("back")])).toBe("required");
+    expect(pillowFilesProblem(1, [f(), f()])).toBe("too_many");
+    expect(pillowFilesProblem(1, [f("front"), f("back")])).toBe("too_many");
+    expect(pillowFilesProblem(2, [f("front"), f("back"), f("back")])).toBe("too_many");
+  });
+  it("pictures only, by the name and by what was stored", () => {
+    for (const ok of ["a.png", "a.jpeg", "a.webp", "фото 1.jpg"]) expect(pillowFilesProblem(1, [f("front", ok)])).toBeNull();
+    for (const bad of ["a.pdf", "a.tif", "a.zip", "a", "a.jpg.exe"]) expect(pillowFilesProblem(1, [f("front", bad)]), bad).toBe("not_image");
+    expect(pillowFilesProblem(1, [f("front", "a.png", "uploads/1-a.pdf")])).toBe("not_image");
   });
 });

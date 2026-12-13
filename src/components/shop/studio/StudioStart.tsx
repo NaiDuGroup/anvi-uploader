@@ -192,6 +192,7 @@ export function TemplateGrid({
   onPhotoOnly,
   last,
   ownWayFirst = false,
+  occasion = null,
 }: {
   api: StudioEditorApi;
   fields: StudioFields;
@@ -206,12 +207,17 @@ export function TemplateGrid({
   last?: ReactNode;
   /** Thermos, in the editor: the group the design belongs to comes first. */
   ownWayFirst?: boolean;
+  /** These templates first (opened from a seasonal page). */
+  occasion?: StudioOccasion | null;
 }) {
   const t = studioShopT(api.lang);
   const ts = studioStartT(api.lang);
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
-  const list = useMemo(() => orderTemplatesForPhotos(studioTemplatesFor(api.kind, filter), api.kind, photos.length), [api.kind, filter, photos.length]);
+  const list = useMemo(() => {
+    const all = orderTemplatesForPhotos(studioTemplatesFor(api.kind, filter), api.kind, photos.length);
+    return occasion ? [...all.filter((x) => x.occasion === occasion), ...all.filter((x) => x.occasion !== occasion)] : all;
+  }, [api.kind, filter, photos.length, occasion]);
   const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look, productColor: api.productColor };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const photoOnly: ReactNode =
@@ -293,6 +299,7 @@ export function StudioStartScreen({
   starter,
   onStarter,
   onStart,
+  occasion = null,
 }: {
   api: StudioEditorApi;
   fields: StudioFields;
@@ -302,6 +309,7 @@ export function StudioStartScreen({
   onStarter: (update: (s: StudioStarter) => StudioStarter) => void;
   /** The document to work on (fresh id) and where to go: the short form after a template, else the editor. */
   onStart: (doc: StudioDoc, next: "personalise" | "edit") => void;
+  occasion?: StudioOccasion | null;
 }) {
   const t = studioShopT(api.lang);
   const ts = studioStartT(api.lang);
@@ -482,6 +490,7 @@ export function StudioStartScreen({
           api={api}
           fields={thumbFields}
           filter={filter}
+          occasion={occasion}
           photos={photos}
           columns={api.kind === "notebook" ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" : api.kind === "pen" ? "grid-cols-2 lg:grid-cols-3" : "grid-cols-2 lg:grid-cols-4"}
           onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")}

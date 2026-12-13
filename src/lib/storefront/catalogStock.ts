@@ -740,12 +740,13 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
     mode: "simple",
     kind: "sublItem",
     studioKind: "pillow",
+    alsoIn: [{ category: "craciun", image: "/pillows/new-year.webp", occasion: "xmas" }],
     name: { ro: "Pernă cu fotografia ta", ru: "Подушка с вашим фото", en: "Pillow with your photo" },
     subtitle: { ro: "Satin, in sau paiete · față și spate", ru: "Сатин, лён или пайетки · лицо и оборот", en: "Satin, linen or sequins · front and back" },
     description: {
-      ro: "Pernă decorativă cu umplutură, gata de pus pe canapea. Imprimăm fotografia, numele sau mesajul tău prin sublimare: culoarea intră în țesătură și nu se simte la atingere. Alege satin alb cu luciu moale, in bej natural sau paiete care sclipesc. Poți imprima și spatele.",
+      ro: "Pernă decorativă cu umplutură, gata de pus pe canapea. Imprimăm fotografia, numele sau mesajul tău prin sublimare: culoarea intră în țesătură și nu se simte la atingere. Alege satin alb cu luciu discret, in bej natural sau paiete strălucitoare. Putem imprima și spatele.",
       ru: "Декоративная подушка с наполнителем — сразу на диван. Печатаем ваше фото, имя или пожелание сублимацией: краска уходит в ткань и не чувствуется на ощупь. Выберите белый сатин с мягким блеском, бежевый лён или блестящие пайетки. Можно напечатать и на обороте.",
-      en: "A cushion with its filling, ready for the sofa. We print your photo, name or message by sublimation: the colour goes into the cloth and cannot be felt. Choose white satin with a soft sheen, natural beige linen or sparkling sequins. The back can be printed too.",
+      en: "A filled cushion, ready for the sofa. We print your photo, name or message by sublimation: the colour sinks into the fabric, so you cannot feel it. Choose white satin with a soft sheen, natural beige linen or sparkling sequins. We can print the back too.",
     },
     badge: { ro: "Nou", ru: "Новинка", en: "New" },
     options: [

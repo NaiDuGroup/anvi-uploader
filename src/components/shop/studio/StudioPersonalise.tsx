@@ -464,11 +464,12 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
             {layer.src ? ts("photoChange") : ts("photoPick")}
           </button>
           {layer.src ? (
-            <div className="flex items-end gap-1.5">
+            <div className="flex flex-wrap items-end gap-1.5">
               <button type="button" aria-label={tp("zoomOut")} onClick={() => zoomBy(1 / 1.15)} disabled={layer.crop.zoom <= 1} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl border-[1.5px] border-(--line2) text-lg font-bold disabled:opacity-40">
                 −
               </button>
-              <div className="min-w-0 flex-1">
+              {/* 320 px: no room between the buttons, so the slider takes its own row above them. */}
+              <div className="min-w-0 flex-1 max-[359px]:order-first max-[359px]:basis-full">
                 <Slider
                   label={ts("photoZoom")}
                   value={layer.crop.zoom}

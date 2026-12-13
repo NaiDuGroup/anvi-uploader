@@ -811,17 +811,18 @@ export function StudioApp({
         <span className="hidden text-base font-extrabold whitespace-nowrap sm:inline lg:hidden xl:inline">{t("brand")}</span>
       </Link>
       <span className="hidden h-7 w-px bg-(--line) md:block" />
-      <button type="button" onClick={undo} disabled={!canUndo} aria-label={t("undo")} title={t("undo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) disabled:text-[#9aa6ba] md:h-10 md:w-10">
+      <button type="button" onClick={undo} disabled={!canUndo} aria-label={t("undo")} title={t("undo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) md:flex-none disabled:text-[#9aa6ba] md:h-10 md:w-10">
         <Icon d={STUDIO_ICONS.undo} />
       </button>
-      <button type="button" onClick={redo} disabled={!canRedo} aria-label={t("redo")} title={t("redo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) disabled:text-[#9aa6ba] md:h-10 md:w-10">
+      <button type="button" onClick={redo} disabled={!canRedo} aria-label={t("redo")} title={t("redo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) md:flex-none disabled:text-[#9aa6ba] md:h-10 md:w-10">
         <Icon d={STUDIO_ICONS.redo} />
       </button>
-      <span className="hidden text-[13px] whitespace-nowrap text-(--muted2) xl:inline">{extensions.status ? extensions.status(api) : t("autosaved")}</span>
+      {/* Cushion: three named covers take the room of the colour dots; on a small laptop the saved note gives way, not the name. */}
+      <span className={`hidden text-[13px] whitespace-nowrap text-(--muted2) ${kind === "pillow" ? "min-[1480px]:inline" : "xl:inline"}`}>{extensions.status ? extensions.status(api) : t("autosaved")}</span>
       <span className="flex-1" />
       {/* Walk-in page, phone editor: the bar has room for the long «Продолжить» only without it (it is on every other step). */}
       {!host ? <StudioLangSwitch /> : isPhone && !screen ? null : host.langSwitch}
-      <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline">{product.name}</span>
+      <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline" title={product.name}>{product.name}</span>
       {hasColorChoice(colorChoices) ? (
         <div className="hidden items-center gap-1 md:flex lg:gap-1.5" role="group" aria-label={t("productColor")}>
           {colorChoices.map((c) => (

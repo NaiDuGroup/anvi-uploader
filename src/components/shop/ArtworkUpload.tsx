@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef } from "react";
-import { artworkQuality, readImageSize, readWhiteBackground, ShopUploadError, uploadArtwork, type ArtworkQuality } from "@/lib/storefront/upload";
+import { artworkQuality, imageThumb, readImageSize, readWhiteBackground, ShopUploadError, uploadArtwork, type ArtworkQuality } from "@/lib/storefront/upload";
 import { shapeFarFrom, whiteBoxShows } from "@/lib/storefront/artworkCheck";
 import { PILLOW_ASPECT_TOLERANCE } from "@/lib/pillow/pillowArtwork";
 import type { ShopFileRef } from "@/lib/storefront/types";
@@ -68,16 +68,18 @@ export function ArtworkUpload({
     }
     onChange({ status: "uploading", name: file.name, pct: 0 });
     const pxPromise = readImageSize(file);
+    // Pillow: a small copy of the picture, for the cart (its own photo, not the shop's sample).
+    const thumbPromise = square ? imageThumb(file) : Promise.resolve(null);
     const whitePromise = bodyHex ? readWhiteBackground(file) : Promise.resolve(false);
     try {
       await beforeUpload?.();
       const ref = await uploadArtwork(file, (pct) => {
         if (token.current === my) onChange({ status: "uploading", name: file.name, pct });
       });
-      const [px, whiteBg] = await Promise.all([pxPromise, whitePromise]);
+      const [px, whiteBg, thumb] = await Promise.all([pxPromise, whitePromise, thumbPromise]);
       if (token.current !== my) return;
       const q = artworkQuality(px, isUpright(px) ? uprightCm : printCm);
-      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}) }, px, ...(whiteBg ? { whiteBg } : {}) });
+      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}) });
     } catch (e) {
       if (token.current !== my) return;
       onChange({

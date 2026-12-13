@@ -29,6 +29,7 @@ const close = { size: SIZE, up: 16, away: 4.2, look: [0.3, 1.05, 0.2] as [number
 
 const SHOTS: Record<string, PhotoShot> = {
   "satin-1": { ...one, wall: "#e9e4dc", pillows: [{ fabric: "satin", front: "lake", turn: -14, lean: 9 }] },
+  "new-year": { ...one, wall: "#e4e6e2", pillows: [{ fabric: "satin", front: "tree", turn: -14, lean: 9 }] },
   "satin-2": { ...one, away: 10.4, wall: "#e3e7ea", pillows: [{ fabric: "satin", front: "collage", turn: 10, lean: 10, x: 0.42, z: 0.35 }, { fabric: "satin", front: "names", turn: -22, lean: 6, x: -0.72, z: -0.75 }] },
   "satin-3": { ...close, wall: "#e9e4dc", pillows: [{ fabric: "satin", front: "lake", turn: -32, lean: 12 }] },
   "linen-1": { ...one, away: 8.7, look: [0, 0.92, 0], wall: "#ece9e3", pillows: [{ fabric: "linen", front: "wreath", turn: 14, lean: 9 }] },
@@ -86,6 +87,8 @@ async function main(): Promise<void> {
     if (only && only !== name) continue;
     const url = (await page.evaluate((s) => (window as unknown as { pillowPhoto: (s: unknown) => string }).pillowPhoto(s), shot)) as string;
     const info = await sharp(bytes(url)).webp({ quality: 82, effort: 6 }).toFile(path.join(OUT, `${name}.webp`));
+    // First step of the walk-in page: a small copy of each main picture.
+    if (name.endsWith("-1")) await sharp(bytes(url)).resize(320, 320, { kernel: "lanczos3" }).webp({ quality: 74, effort: 6 }).toFile(path.join(OUT, `${name}-s.webp`));
     console.log(`${name}: ${Math.round(info.size / 1024)} KB`);
   }
   await close();

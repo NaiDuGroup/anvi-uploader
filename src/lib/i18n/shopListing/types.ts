@@ -12,6 +12,8 @@ export type ShopListingDictionary = {
   open: string;
   codeItem: (product: string) => string;
   codeItemColor: string;
+  /** Pillows: the walk-in page sells them whatever the switch says. */
+  pillowPrintSite: string;
   codeItemColors: (names: string) => string;
   codeTexts: string;
   missingTitle: string;

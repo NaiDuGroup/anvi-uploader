@@ -118,6 +118,24 @@ test("design on both sides of a linen pillow → an order with a file per side",
   }
 });
 
+test("a back added in the Studio counts on the first step and for own files", async ({ page }) => {
+  await page.goto("/pillow");
+  await page.locator('[data-pillow-fabric="linen"]').tap({ timeout: 30_000 });
+  await expect(page.getByTestId("pillow-price")).toHaveText(/320/);
+  await page.getByTestId("pillow-design").tap();
+  await page.locator('[data-studio-template="sq-text"]').tap({ timeout: 30_000 });
+  await page.locator("[data-studio-add-back]").tap();
+  await page.locator('[data-studio-back-option="copy"]').tap();
+  await expect(page.locator("[data-studio-personalise-continue]")).toContainText("370");
+  // The browser's «back»: the templates, then the page's first step.
+  await page.goBack();
+  await page.goBack();
+  await expect(page.getByTestId("pillow-price")).toHaveText(/370/);
+  await page.getByTestId("pillow-own-file").tap();
+  await expect(page.locator('[data-pillow-sides="2"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('label:has(input[type="file"])')).toHaveCount(2);
+});
+
 test("own files: a picture for each side, a PDF is turned down", async ({ page }) => {
   await openLinenBothSides(page);
   await page.getByTestId("pillow-own-file").tap();

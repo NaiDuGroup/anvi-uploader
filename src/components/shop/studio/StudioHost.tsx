@@ -30,6 +30,8 @@ export interface StudioHostApi {
   /** The variant, shared with the page when it has its own picker (pillow covers). */
   variantId?: string;
   onVariant?: (variantId: string) => void;
+  /** Printed sides of the design, once there is one (pillow). */
+  onSides?: (sides: 1 | 2) => void;
   /** Pieces, shared with the page's later steps, and the most this visitor may order. */
   quantity: number;
   onQuantity: (n: number) => void;

@@ -1902,6 +1902,10 @@ export interface TranslationDictionary {
     stepDetails: string;
     stepProgressLine: (step: number, total: number, stepName: string) => string;
     lead: string;
+    /** Without the price sentence: a dealer sees no prices here, a pillow printed on both sides costs more. */
+    leadNoPrice: string;
+    /** Pieces of the product («Копии» is for paper). */
+    quantity: string;
     price: (mdl: number) => string;
     design: string;
     designContinue: string;

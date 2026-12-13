@@ -14,6 +14,7 @@ import { colorInStock, inStock, isMadeToOrder, SHOP_MADE_TO_ORDER_DAYS, wholeSto
 
 export { SHOP_MADE_TO_ORDER_DAYS } from "./stock";
 import type {
+  ShopAlsoIn,
   ShopCategory,
   ShopCategorySlug,
   ShopDtfColor,
@@ -74,6 +75,12 @@ interface BaseProductConfig {
   subtitle: Localized;
   description: Localized;
   badge?: Localized;
+  /**
+   * Also listed in other sections, with a picture and the Studio occasion that
+   * suit them. The product stays one: its page, address and main section are
+   * the same from everywhere.
+   */
+  alsoIn?: ShopAlsoIn[];
   options: ShopOptionConfig[];
 }
 
@@ -1057,6 +1064,7 @@ export function mapShopProduct(
     subtitle: pickLocalized(config.subtitle, lang),
     description: pickLocalized(config.description, lang),
     badge: config.badge ? pickLocalized(config.badge, lang) : null,
+    ...(config.alsoIn ? { alsoIn: config.alsoIn } : {}),
   };
 
   if (config.mode === "simple") {
@@ -1336,6 +1344,12 @@ export interface ShopCatalogOptions {
   products?: readonly ShopProductConfig[];
 }
 
+/** Products a section lists: its own, then the ones shown there too; sold-out ones keep their page but are not listed. */
+export function productsInCategory(products: readonly ShopProduct[], slug: ShopCategorySlug): ShopProduct[] {
+  const listed = products.filter((p) => p.available);
+  return [...listed.filter((p) => p.category === slug), ...listed.filter((p) => p.category !== slug && p.alsoIn?.some((a) => a.category === slug))];
+}
+
 export function mapShopCatalog(
   items: readonly CatalogItemRow[],
   presets: readonly CatalogPresetRow[],
@@ -1349,7 +1363,7 @@ export function mapShopCatalog(
   );
   // Sold-out products keep their page («Momentan indisponibil») but leave the listings and counts.
   const categories: ShopCategory[] = SHOP_CATEGORIES.map((c) => {
-    const inCat = products.filter((p) => p.category === c.slug && p.available);
+    const inCat = productsInCategory(products, c.slug);
     return {
       slug: c.slug,
       name: pickLocalized(c.name, lang),

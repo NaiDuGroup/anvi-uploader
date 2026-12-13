@@ -41,6 +41,9 @@ export const STUDIO_QUALITY_CODES = [
   "seam",
   "handle",
   "safeZone",
+  // Pillow: the print is not trimmed, its edge bends away over the filling.
+  "printEdge",
+  "pillowEdge",
   "bleedShort",
   "textTiny",
   "textUprightSmall",
@@ -428,7 +431,12 @@ export function evaluateStudioQuality(
       );
     if (!printable) out.push({ id: `designEmpty:${surface.id}`, level: "red", code: "designEmpty", surfaceId: surface.id });
   }
-  if (doc.kind === "pillow") return out.map((i) => (i.surfaceId === "back" ? { ...i, id: `back:${i.id}`, back: true as const } : i));
+  if (doc.kind === "pillow") {
+    return out.map((i) => {
+      const code: StudioQualityCode = i.code === "trim" ? "printEdge" : i.code === "safeZone" ? "pillowEdge" : i.code;
+      return i.surfaceId === "back" ? { ...i, code, id: `back:${i.id}`, back: true as const } : { ...i, code };
+    });
+  }
   return out;
 }
 
@@ -470,6 +478,10 @@ const qualityStrings = defineStudioStrings({
     handle_fix: "Lângă mâner se vede greu. Mută-l mai spre centrul cănii.",
     safeZone_title: "Prea aproape de margine",
     safeZone_fix: "La margine se poate tăia. Mută-l în interiorul liniei albastre.",
+    printEdge_title: "Un element iese din design",
+    printEdge_fix: "Ce trece de margine nu se tipărește. Mută-l în interiorul liniei albastre.",
+    pillowEdge_title: "Prea aproape de margine",
+    pillowEdge_fix: "La margine perna se rotunjește și textul se vede mai greu. Mută-l în interiorul liniei albastre.",
     textTiny_title: "Textul e prea mic",
     textTiny_fix: "Are {pt} pt. Pentru tipar alege cel puțin {min} pt.",
     textUprightSmall_title: "Textul în picioare e prea mic",
@@ -537,6 +549,10 @@ const qualityStrings = defineStudioStrings({
     handle_fix: "У ручки его плохо видно. Сдвиньте ближе к центру кружки.",
     safeZone_title: "Слишком близко к краю",
     safeZone_fix: "У края может обрезаться. Сдвиньте внутрь синей линии.",
+    printEdge_title: "Элемент выходит за край рисунка",
+    printEdge_fix: "Всё, что за краем, не напечатается. Сдвиньте внутрь синей линии.",
+    pillowEdge_title: "Слишком близко к краю",
+    pillowEdge_fix: "У края подушка закругляется, и текст там хуже видно. Сдвиньте внутрь синей линии.",
     textTiny_title: "Текст слишком мелкий",
     textTiny_fix: "Сейчас {pt} pt. Для печати нужно не меньше {min} pt.",
     textUprightSmall_title: "Поперёк текст слишком мелкий",
@@ -604,6 +620,10 @@ const qualityStrings = defineStudioStrings({
     handle_fix: "It is hard to see by the handle. Move it towards the middle of the mug.",
     safeZone_title: "Too close to the edge",
     safeZone_fix: "Edges may be trimmed. Move it inside the blue line.",
+    printEdge_title: "Something goes past the edge of the design",
+    printEdge_fix: "Whatever is past the edge is not printed. Move it inside the blue line.",
+    pillowEdge_title: "Too close to the edge",
+    pillowEdge_fix: "The pillow curves away at the edge, so text is harder to see there. Move it inside the blue line.",
     textTiny_title: "The text is too small",
     textTiny_fix: "It is {pt} pt. Use at least {min} pt for print.",
     textUprightSmall_title: "The upright text is too small",

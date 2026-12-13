@@ -18,6 +18,7 @@ import { STUDIO_KINDS, isStudioKind, type StudioKind } from "@/lib/studio/docume
 import { studioApparelAllowed, studioCardAllowed, studioEditorAllowed, studioFlyerAllowed } from "@/lib/studio/flagServer";
 import { APPAREL_GARMENTS, isApparelProduct } from "@/lib/studio/apparel";
 import { loadApparelPricing } from "@/lib/studio/apparelServer";
+import { STUDIO_OCCASIONS } from "@/lib/studio/templates";
 import { flyerShopProduct } from "@/lib/studio/flyerProduct";
 import { shopBusinessCardProduct } from "@/lib/storefront/businessCardProduct";
 
@@ -33,6 +34,8 @@ type Search = {
   step?: string | string[];
   /** Pillow: `2` = printed on both sides (picked on the product page). */
   sides?: string | string[];
+  /** Templates of this occasion first (`xmas`, from the New Year page). */
+  occasion?: string | string[];
 };
 type Props = { params: Promise<{ kind: string }>; searchParams: Promise<Search> };
 
@@ -185,6 +188,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
         forceNew={one(sp.new, 5) != null}
         fromEdit={one(sp.step, 10) === "edit"}
         toVerify={one(sp.step, 10) === "verify"}
+        occasion={STUDIO_OCCASIONS.find((o) => o === one(sp.occasion, 20)) ?? null}
         withBack={kind === "pillow" && one(sp.sides, 2) === "2"}
         crossSell={crossSellProducts(catalog.products, kind)}
       />

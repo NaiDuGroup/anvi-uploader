@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { GUEST_PRODUCT_MAX_QUANTITY, isValidOrderPhone } from "@/lib/guestOrderLimits";
 import { toOrderPriceDecimal } from "@/lib/orderPriceDecimal";
+import { pillowFilesProblem } from "@/lib/pillow/pillowArtwork";
 import { WALK_IN_PILLOW_TYPE, isWalkInPillowItem } from "@/lib/pillow/walkInPillow";
 import {
   PILLOWS_CATEGORY_CODE,
@@ -48,8 +49,8 @@ export const walkInPillowOrderSchema = z
       )
       .min(1)
       .max(2)
-      // The front always, the back at most once.
-      .refine((files) => files.filter((f) => f.side === "front").length === 1, { message: "front_required" }),
+      // One picture for the front, at most one for the back.
+      .refine((files) => pillowFilesProblem(files.length === 2 ? 2 : 1, files.map((f) => ({ ...f, fileKey: f.fileUrl }))) === null, { message: "pillow_files" }),
     consent: orderConsentSchema.optional(),
   })
   .strict();

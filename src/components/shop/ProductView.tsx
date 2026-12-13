@@ -33,6 +33,7 @@ import {
   showsLowStock,
 } from "@/lib/storefront/stock";
 import type {
+  ShopAlsoIn,
   ShopDtfColor,
   ShopDtfItemZone,
   ShopFileRef,
@@ -201,6 +202,8 @@ export interface ProductViewExtras {
   studioOn?: boolean;
   /** «Помощь дизайнера» price (admin Settings), null = not set; mugs and pens only. */
   designerPriceLei?: number | null;
+  /** Opened from a seasonal section: its picture first, its templates first in the Studio. */
+  occasion?: ShopAlsoIn | null;
 }
 
 export function ProductView({
@@ -319,6 +322,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         : oneSize
           ? (color.madeToOrderSizes ?? []).includes(color.sizes[0] ?? "")
           : color.sizes.some((sz) => (sizeQty[sz] ?? 0) > 0 && (color.madeToOrderSizes ?? []).includes(sz));
+  const soldOutNow: boolean = !product.available || optionSoldOut;
   const pieces: number = quoteLine ? lineQuantity(quoteLine) : sized ? sizesPicked : qty;
 
   // ─── Files ─────────────────────────────────────────────────────────────
@@ -337,7 +341,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
     return f?.status === "done" ? [{ ...f.ref, ...(perZone || (pillow && sides === 2) ? { zone: z } : {}) }] : [];
   });
 
-  const images: string[] = (product.mode === "simple" ? variant?.images : color?.images) ?? [];
+  const ownImages: string[] = (product.mode === "simple" ? variant?.images : color?.images) ?? [];
+  const seasonal: string | null = extras.occasion && optionKey === optionKeys[0] ? extras.occasion.image : null;
+  const images: string[] = seasonal ? [seasonal, ...ownImages] : ownImages;
   const lifestyleImages: string[] = (product.mode === "simple" ? variant?.lifestyleImages : color?.lifestyleImages) ?? [];
 
   /** Mug / notebook / pen / UV item: the order needs a design file (same rule as the checkout API). */
@@ -372,6 +378,12 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
     keptStudioFile && product.mode === "simple" && variant && keptStudioFile.variantId !== variant.id
       ? (product.variants.find((v) => v.id === keptStudioFile.variantId)?.label ?? editLine?.optionsText ?? "")
       : null;
+  /**
+   * Pillow: saving would leave a Studio design as bare print files (a side added or taken off here): say so
+   * first, with the way to do the same in the editor.
+   */
+  const losesDesign: boolean =
+    pillow && editLine?.design?.studio != null && !sameFiles && redoFrom == null && fileFor == null && doneFiles[0] != null && doneFiles[0].fileKey === editLine.files[0]?.fileKey;
   const redesign = () => {
     if (!editLine || !keptStudioFile || !variant) return;
     const kind = extras.studioOn ? productStudioKind(product) : null;
@@ -390,8 +402,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   };
   const canAdd: boolean =
     quoteLine != null && product.available && !optionSoldOut && !uploading && !(quote.status === "done" && !quote.line.ok);
-  const addToCart = () => {
-    if (!product.available || optionSoldOut) return;
+  const [drawing, setDrawing] = useState(false);
+  const addToCart = async () => {
+    if (!product.available || optionSoldOut || drawing) return;
     if (redoFrom) return redoDesign();
     if (fileFor != null) return redesign();
     if (!quoteLine) {
@@ -405,12 +418,21 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
       return;
     }
     const text = describeQuoteLine(quoteLine, labels, t);
+    let picture: string | null = images[0] ?? product.image;
+    if (pillow && variant?.fabric && doneFiles[0] && !sameFiles) {
+      // The customer's own front, never our sample photo; a Studio front keeps the picture it has.
+      const front: ShopFileRef = doneFiles[0];
+      setDrawing(true);
+      const own: string | null = front.thumb ? await import("./pillowCartPicture").then((m) => m.pillowCartPicture(front.thumb!, variant.fabric!)).catch(() => null) : null;
+      setDrawing(false);
+      picture = own ?? front.thumb ?? (front.fileKey === editLine?.files[0]?.fileKey ? editLine.image : picture);
+    } else if (pillow && sameFiles && editLine && quoteVariantId(editLine.quote) === variant?.id) picture = editLine.image;
     const line: CartLine = {
       id: editLine?.id ?? newLineId(),
       slug: product.slug,
       title: text?.title ?? product.name,
       optionsText: text?.optionsText ?? "",
-      image: images[0] ?? product.image,
+      image: picture,
       quote: quoteLine,
       files: doneFiles,
       ...(perZone && doneFiles.length
@@ -422,8 +444,6 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         ? { design: editLine.design, image: editLine.image }
         : {}),
       ...(keptStudioFile ? { studioFile: keptStudioFile } : {}),
-      // Runs in the click handler, not during render.
-      // eslint-disable-next-line react-hooks/purity
       addedAt: editLine?.addedAt ?? Date.now(),
     };
     setHint(null);
@@ -475,6 +495,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
           slug: product.slug,
           variant: product.mode === "simple" ? optionKey : null,
           ...(sides === 2 ? { sides } : {}),
+          ...(extras.occasion ? { occasion: extras.occasion.occasion } : {}),
         }),
       )
     : null;
@@ -721,6 +742,14 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
               {t("redoDesignNote", { from: redoFrom.label, to: variant?.label ?? "" })}
             </p>
           ) : null}
+          {losesDesign && editLine?.design ? (
+            <p role="status" className="m-0 rounded-xl bg-(--warn-soft) px-4 py-2.5 text-sm font-semibold text-(--warn)" data-shop-loses-design>
+              {t("pillowDesignLost")}{" "}
+              <Link href={href(studioEditorPath(editLine.design.editor, { slug: product.slug, variant: variant?.id, edit: editLine.id }))} className="underline">
+                {t("pillowOpenEditor")}
+              </Link>
+            </p>
+          ) : null}
           {fileFor != null ? (
             <p role="status" className="m-0 rounded-xl bg-(--warn-soft) px-4 py-2.5 text-sm font-semibold text-(--warn)" data-shop-studio-file-note>
               {t("studioFileNote", { from: fileFor, to: variant?.label ?? "" })}
@@ -728,7 +757,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
           ) : null}
           <button
             type="button"
-            onClick={addToCart}
+            onClick={() => void addToCart()}
             data-shop-redo-design={redoFrom || fileFor != null ? "" : undefined}
             disabled={(!canAdd && quoteLine != null) || !product.available || optionSoldOut}
             className="shop-btn-dark hidden rounded-xl bg-(--ink) py-4 text-[17px] font-extrabold disabled:opacity-50 md:block"
@@ -738,8 +767,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
           <AddedNote added={added} t={t} />
           <AddedToast show={added} />
           <div className="flex flex-col gap-2 text-sm text-(--muted)">
-            <span>{madeToOrder ? leadTimeText(leadTimeWithExtra(mtoDays), t, "product") : t("readyIn")}</span>
-            {madeToOrder ? (
+            {/* Sold out: no term and no «we bring it in for you» next to «out of stock». */}
+            {soldOutNow ? null : <span>{madeToOrder ? leadTimeText(leadTimeWithExtra(mtoDays), t, "product") : t("readyIn")}</span>}
+            {madeToOrder && !soldOutNow ? (
               <span role="note" className="font-semibold text-(--warn)">
                 {t("madeToOrderNote", { days: mtoDays })}
               </span>
@@ -757,7 +787,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         ) : null}
         <button
           type="button"
-          onClick={addToCart}
+          onClick={() => void addToCart()}
           disabled={(!canAdd && quoteLine != null) || !product.available || optionSoldOut}
           className="shop-btn-dark @container min-h-12 flex-1 rounded-xl bg-(--ink) px-3 py-1 text-base font-extrabold disabled:opacity-50"
         >

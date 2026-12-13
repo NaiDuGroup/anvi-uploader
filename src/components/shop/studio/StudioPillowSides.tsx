@@ -60,7 +60,7 @@ export function StudioPillowSides({ api, block = false }: { api: StudioEditorApi
             ) : null}
           </>
         ) : (
-          <button type="button" data-studio-add-back className={`${tab(false)} border border-dashed border-(--line2) bg-white`} onClick={() => setChoosing(true)}>
+          <button type="button" data-studio-add-back className={`${tab(false)} border border-dashed border-(--line2) bg-white ${block ? "max-[359px]:px-1.5 max-[359px]:text-xs" : ""}`} onClick={() => setChoosing(true)}>
             <span aria-hidden="true">+</span>
             <span className={block ? "" : "max-md:sr-only"}>{t("addBack")}</span>
             {block ? null : <span className="md:hidden" aria-hidden="true">{t("back")}</span>}
@@ -127,7 +127,7 @@ function BackChooser({ title, lead, t, onPick, onClose }: { title: string; lead:
             <h2 className="m-0 text-lg font-extrabold">{title}</h2>
             <p className="m-0 text-sm text-(--muted)">{lead}</p>
           </div>
-          <button type="button" aria-label={t("cancel")} onClick={onClose} className="flex h-11 w-11 flex-none items-center justify-center rounded-[10px] bg-(--soft)">
+          <button type="button" aria-label={t("close")} onClick={onClose} className="flex h-11 w-11 flex-none items-center justify-center rounded-[10px] bg-(--soft)">
             <Icon d={STUDIO_ICONS.close} size={18} />
           </button>
         </div>

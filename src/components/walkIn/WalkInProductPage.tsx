@@ -8,10 +8,8 @@ import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
 import { IdleResetDialog } from "@/components/IdleResetDialog";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
-import { ArtworkUpload, type ArtworkState } from "@/components/shop/ArtworkUpload";
-import { OptionPicker } from "@/components/shop/ProductBits";
-import { ShopLangProvider } from "@/components/shop/ShopLangProvider";
-import { STUDIO_HOST_PHASES, StudioHostContext, type StudioHostApi, type StudioHostDesign, type StudioHostPhase } from "@/components/shop/studio/StudioHost";
+import type { ArtworkState } from "@/components/shop/ArtworkUpload";
+import { STUDIO_HOST_PHASES, type StudioHostApi, type StudioHostDesign, type StudioHostPhase } from "@/components/shop/studio/StudioHost";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WIZARD_NAV_BUTTON_CLASS } from "@/components/ui/wizardNavButton";
@@ -39,10 +37,19 @@ import { ensureTurnstilePass } from "@/lib/turnstile/client";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
 /** The anvi.md Studio with its 3D: loaded when the visitor chooses to design. */
-const StudioShop = dynamic(() => import("@/components/shop/studio/StudioShop").then((m) => m.StudioShop), {
+const WalkInStudio = dynamic(() => import("./WalkInStudio"), {
   ssr: false,
   loading: () => (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white">
+      <div className="app-spinner" aria-label="Loading" role="status" />
+    </div>
+  ),
+});
+/** The upload boxes: loaded with the «own file» step. */
+const WalkInFiles = dynamic(() => import("./WalkInFiles"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex min-h-[120px] items-center justify-center">
       <div className="app-spinner" aria-label="Loading" role="status" />
     </div>
   ),
@@ -114,6 +121,8 @@ export function WalkInProductPage({
   /** Pillow: one choice for this page and the Studio. */
   const [ownVariantId, setOwnVariantId] = useState<string>(product?.variants[0]?.id ?? "");
   const [sidesPicked, setSides] = useState<1 | 2>(1);
+  /** Sides of the design made in the Studio; null before there is one. */
+  const [designSides, setDesignSides] = useState<1 | 2 | null>(null);
 
   const [phone, setPhone] = useState("");
   const [phoneError, setPhoneError] = useState(false);
@@ -153,7 +162,7 @@ export function WalkInProductPage({
       verifyLead: tt.verifyLead,
       hidePrice: signedIn,
       priceOf: pillow ? walkInPillowPrice : walkInThermosPrice,
-      ...(pillow ? { variantId: ownVariantId, onVariant: setOwnVariantId } : {}),
+      ...(pillow ? { variantId: ownVariantId, onVariant: setOwnVariantId, onSides: setDesignSides } : {}),
       quantity,
       onQuantity: (n) => setCopiesStr(String(n)),
       maxQuantity: maxCopies,
@@ -177,6 +186,8 @@ export function WalkInProductPage({
   const chosen = product?.variants.find((v) => v.id === artwork?.variantId);
   /** The back can be printed where its price is on the stock card. */
   const sides: 1 | 2 = pillow && ownVariant?.secondSidePrice != null ? sidesPicked : 1;
+  /** The first step shows the design's price once there is a design, else the picked one. */
+  const shownSides: 1 | 2 = pillow && ownVariant?.secondSidePrice != null ? (designSides ?? sidesPicked) : 1;
   const ownReady: boolean = ownFile?.status === "done" && (sides === 1 || ownBack?.status === "done");
   const total: number | null = !signedIn && chosen ? ((pillow ? walkInPillowPrice(chosen, quantity, artwork?.backFile ? 2 : 1) : walkInThermosPrice(chosen, quantity))?.total ?? null) : null;
 
@@ -195,6 +206,11 @@ export function WalkInProductPage({
     if (s === "file" || s === "choose") setArtwork(null);
     setStudio((cur) => (cur === "open" ? "behind" : cur));
     setStep(s);
+  };
+  /** Own files start with the sides the design has (a back added in the Studio). */
+  const openOwnFile = () => {
+    if (designSides != null && ownFile == null && ownBack == null) setSides(designSides);
+    show("file");
   };
   const back = () => {
     if (step === "confirm") show("details");
@@ -227,6 +243,7 @@ export function WalkInProductPage({
     setOwnFile(null);
     setOwnBack(null);
     setSides(1);
+    setDesignSides(null);
     setOwnVariantId(product?.variants[0]?.id ?? "");
     setPhone(signedIn ? (cabinetPhone ?? "") : "");
     setPhoneError(false);
@@ -364,18 +381,24 @@ export function WalkInProductPage({
   const progress: string = tt.stepProgressLine(stepNo, stepNames.length, stepNames[stepNo - 1]!);
   const choice = "flex w-full items-center gap-4 rounded-xl border-2 border-gray-200 p-4 text-left transition-colors hover:border-gold hover:bg-gold-light/30";
   const size = ownVariant?.printCm ?? product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
-  const picture: string | null = (pillow ? ownVariant?.images[0] : null) ?? product?.image ?? null;
+  const ownBox = {
+    printCm: size,
+    printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale),
+    bodyHex: pillow ? null : (ownVariant?.hex ?? null),
+    lidEnd: !pillow,
+    square: pillow,
+    beforeUpload: ensureTurnstilePass,
+  };
+  const picture: string | null = (pillow && ownVariant ? pillowTile(ownVariant) : null) ?? product?.image ?? null;
 
   return (
-    <ShopLangProvider lang={locale}>
+    <>
       {idle.secondsLeft != null ? <IdleResetDialog title={tt.idleTitle} text={tt.idleText(idle.secondsLeft)} stayLabel={tt.idleStay} onStay={idle.stay} /> : null}
       {studio !== "off" && product ? (
-        <StudioHostContext.Provider value={host}>
-          {/* `display: none` keeps the design, the photos and the chosen colour for «Назад». */}
-          <div key={visit} className="shop-root" hidden={studio !== "open"} data-testid={`${kind}-studio`}>
-            <StudioShop kind={kind} product={product} variantId={pillow ? ownVariantId : null} withBack={sides === 2} editId={null} fromId={null} forceNew crossSell={[]} />
-          </div>
-        </StudioHostContext.Provider>
+        // `display: none` keeps the design, the photos and the chosen colour for «Назад».
+        <div key={visit} className="shop-root" hidden={studio !== "open"} data-testid={`${kind}-studio`}>
+          <WalkInStudio lang={locale} host={host} kind={kind} product={product} variantId={pillow ? ownVariantId : null} withBack={sides === 2} />
+        </div>
       ) : null}
       {/* The Studio covers the page: keep what is behind it out of the keyboard's and screen reader's way. */}
       <div hidden={studio === "open"} className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center gap-4 px-4 py-4">
@@ -421,17 +444,17 @@ export function WalkInProductPage({
                   <img src={picture} alt="" className={`h-28 w-28 shrink-0 ${pillow ? "rounded-xl object-cover sm:h-32 sm:w-32" : "object-contain"}`} />
                 ) : null}
                 <div className="min-w-0 space-y-1 text-sm text-gray-600">
-                  <p>{tt.lead}</p>
+                  <p>{signedIn || shownSides === 2 ? tt.leadNoPrice : tt.lead}</p>
                   {!signedIn && pillow && ownVariant ? (
                     <p className="text-lg font-bold text-gray-900" data-testid="pillow-price">
-                      {tt.price(walkInPillowPrice(ownVariant, 1, sides)?.total ?? 0)}
+                      {tt.price(walkInPillowPrice(ownVariant, 1, shownSides)?.total ?? 0)}
                     </p>
                   ) : !signedIn && product.fromPrice != null ? (
                     <p className="text-lg font-bold text-gray-900">{tt.price(product.fromPrice)}</p>
                   ) : null}
                 </div>
               </div>
-              {pillow ? <PillowChoice variants={product.variants} value={ownVariantId} onVariant={setOwnVariantId} sides={studio === "off" ? sides : null} onSides={setSides} hidePrice={signedIn} lang={locale} /> : null}
+              {pillow ? <PillowChoice variants={product.variants} value={ownVariantId} onVariant={setOwnVariantId} sides={designSides == null ? sides : null} onSides={setSides} hidePrice={signedIn} lang={locale} /> : null}
               <button type="button" className={choice} data-testid={`${kind}-design`} onClick={() => show(phase)}>
                 <Palette className="h-7 w-7 shrink-0 text-gold" aria-hidden />
                 <span className="min-w-0">
@@ -440,7 +463,7 @@ export function WalkInProductPage({
                 </span>
                 <ChevronRight className="ml-auto h-5 w-5 shrink-0 text-gray-400" aria-hidden />
               </button>
-              <button type="button" className={choice} data-testid={`${kind}-own-file`} onClick={() => show("file")}>
+              <button type="button" className={choice} data-testid={`${kind}-own-file`} onClick={openOwnFile}>
                 <Upload className="h-7 w-7 shrink-0 text-gold" aria-hidden />
                 <span className="min-w-0">
                   <b className="block text-base">{tt.ownFile}</b>
@@ -452,33 +475,15 @@ export function WalkInProductPage({
           ) : step === "file" ? (
             <div className="space-y-4">
               <div className="shop-root flex flex-col gap-4" style={{ fontFamily: "inherit" }}>
-                {pillow ? (
-                  <PillowChoice variants={product.variants} value={ownVariantId} onVariant={setOwnVariantId} sides={sides} onSides={setSides} hidePrice={signedIn} lang={locale} />
-                ) : (
-                  <OptionPicker title={`${tt.color}: ${ownVariant?.label ?? ""}`} options={ownColors} value={ownVariant?.id ?? ""} onChange={setOwnVariantId} />
-                )}
-                <ArtworkUpload
-                  label={sides === 2 ? t.pillow.fileFront : tt.ownFile}
-                  value={ownFile}
-                  onChange={setOwnFile}
-                  printCm={size}
-                  printLabel={shopCmSizeText(size.widthCm, size.heightCm, locale)}
-                  bodyHex={pillow ? null : (ownVariant?.hex ?? null)}
-                  lidEnd={!pillow}
-                  square={pillow}
-                  beforeUpload={ensureTurnstilePass}
+                {pillow ? <PillowChoice variants={product.variants} value={ownVariantId} onVariant={setOwnVariantId} sides={sides} onSides={setSides} hidePrice={signedIn} lang={locale} /> : null}
+                <WalkInFiles
+                  lang={locale}
+                  colors={pillow ? undefined : { title: `${tt.color}: ${ownVariant?.label ?? ""}`, options: ownColors, value: ownVariant?.id ?? "", onChange: setOwnVariantId }}
+                  boxes={[
+                    { ...ownBox, key: "front", label: sides === 2 ? t.pillow.fileFront : tt.ownFile, value: ownFile, onChange: setOwnFile },
+                    ...(sides === 2 ? [{ ...ownBox, key: "back", label: t.pillow.fileBack, value: ownBack, onChange: setOwnBack }] : []),
+                  ]}
                 />
-                {sides === 2 ? (
-                  <ArtworkUpload
-                    label={t.pillow.fileBack}
-                    value={ownBack}
-                    onChange={setOwnBack}
-                    printCm={size}
-                    printLabel={shopCmSizeText(size.widthCm, size.heightCm, locale)}
-                    square
-                    beforeUpload={ensureTurnstilePass}
-                  />
-                ) : null}
               </div>
               <div className="flex gap-3">
                 <Button variant="outline" onClick={back} className={WIZARD_NAV_BUTTON_CLASS} size="lg">
@@ -533,7 +538,7 @@ export function WalkInProductPage({
               </div>
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor={`${kind}-copies`} className="text-sm text-gray-700 shrink-0">
-                  {t.upload.copiesLabel}
+                  {tt.quantity}
                 </label>
                 <Input
                   id={`${kind}-copies`}
@@ -569,7 +574,7 @@ export function WalkInProductPage({
                     ...(pillow ? [[tPillow("sides"), tPillow(artwork?.backFile ? "twoSides" : "oneSide")]] : []),
                     ...(artwork?.source === "file" ? [[artwork.backFile ? t.pillow.fileFront : tt.file, artwork.file.fileName]] : []),
                     ...(artwork?.source === "file" && artwork.backFile ? [[t.pillow.fileBack, artwork.backFile.fileName]] : []),
-                    [t.upload.copiesLabel, copiesStr],
+                    [tt.quantity, copiesStr],
                     ...(total != null ? [[tt.total, tt.price(total)]] : []),
                   ] as [string, string][]
                 ).map(([k, v]) => (
@@ -604,8 +609,14 @@ export function WalkInProductPage({
         </div>
         <CabinetLoginCta enabled={showPublicCabinetLoginCta} />
       </div>
-    </ShopLangProvider>
+    </>
   );
+}
+
+/** Small copy of our own picture (`…-1.webp` → `…-1-s.webp`, 320 px): the first step has four of them. A photo from the stock card stays as it is. */
+function pillowTile(v: ShopVariant): string | null {
+  const src: string | undefined = v.images[0];
+  return src ? src.replace(/^(\/pillows\/[a-z]+-1)\.webp$/, "$1-s.webp") : null;
 }
 
 /** Pillow: the cover and the printed sides (`sides: null` = the design already has them). */
@@ -643,9 +654,9 @@ function PillowChoice({
             onClick={() => onVariant(v.id)}
             className={`flex flex-col overflow-hidden rounded-xl border-2 text-center transition-colors ${v.id === picked?.id ? "border-gold" : "border-gray-200 hover:border-gold"}`}
           >
-            {v.images[0] ? (
+            {pillowTile(v) ? (
               // eslint-disable-next-line @next/next/no-img-element -- own picture, already small
-              <img src={v.images[0]} alt="" className="aspect-square w-full object-cover" />
+              <img src={pillowTile(v)!} alt="" width={160} height={160} className="aspect-square w-full object-cover" />
             ) : null}
             <span className={`flex flex-1 flex-col justify-center px-1 py-1.5 text-xs leading-tight font-semibold sm:text-sm ${v.id === picked?.id ? "bg-gold-light/40" : ""}`}>
               {v.label}
