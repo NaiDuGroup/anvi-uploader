@@ -54,6 +54,10 @@ import { allShopSkus, mapShopCatalog } from "@/lib/storefront/catalogConfig";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { POST as createCabinetOrder } from "@/app/api/cabinet/orders/route";
 import { GET as getCabinetOrder } from "@/app/api/cabinet/orders/[id]/route";
+import { POST as staffFileMeta } from "@/app/api/files/meta/route";
+import { POST as cabinetFileMeta } from "@/app/api/cabinet/files/meta/route";
+import { thermosLidText, type FileMetaJson } from "@/lib/files/fileMetaFormat";
+import { ru } from "@/lib/i18n/ru";
 import { POST as createAdminOrder } from "@/app/api/admin/orders/route";
 import { PATCH as editAdminOrder } from "@/app/api/admin/orders/[id]/route";
 import { DELETE as trashOrder } from "@/app/api/orders/[id]/route";
@@ -227,6 +231,39 @@ describe.skipIf(!isLocalDb)("integration: stock thermos order", () => {
     expect(short.needsProcurement).toBe(true);
     expect(JSON.stringify(short.procurementMeta)).toContain(variantId);
     expect(await stock()).toBe(before - 2);
+  });
+
+  it("staff see which end of any file of the line goes at the lid, whoever uploaded it; the customer does not", async () => {
+    const texts: string[] = [];
+    const ids: string[] = [];
+    for (const who of ["staff", "dealer"] as const) {
+      cookieJar.admin = who === "staff" ? staffToken : null;
+      cookieJar.customer = who === "dealer" ? dealerToken : null;
+      const line = thermosLine(1, 10, 3.5);
+      const res =
+        who === "staff"
+          ? await createAdminOrder(req("/api/admin/orders", "POST", { phone: `+3736${stamp}4`, lines: [line] }))
+          : await createCabinetOrder(req("/api/cabinet/orders", "POST", { lines: [line] }));
+      expect(res.status, await res.clone().text()).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      const file = await prisma.file.findFirstOrThrow({ where: { orderId: id } });
+      ids.push(file.id);
+      // Measured already: a lying file from staff, an upright one from the dealer.
+      const [w, h] = who === "staff" ? [1181, 413] : [413, 1181];
+      await prisma.file.update({ where: { id: file.id }, data: { pixelWidth: w, pixelHeight: h, metaStatus: "ok", metaReadAt: new Date() } });
+      cookieJar.customer = null;
+      cookieJar.admin = staffToken;
+      const { meta } = (await (await staffFileMeta(req("/api/files/meta", "POST", { ids: [file.id] }))).json()) as { meta: Record<string, FileMetaJson> };
+      expect(meta[file.id]!.thermos).toBe(true);
+      texts.push(thermosLidText(meta[file.id]!, ru.fileMeta)!);
+    }
+    expect(texts).toEqual(["Крышка слева", "Верх файла — к крышке"]);
+    cookieJar.admin = null;
+    cookieJar.customer = dealerToken;
+    const own = (await (await cabinetFileMeta(req("/api/cabinet/files/meta", "POST", { ids: [ids[1]] }))).json()) as { meta: Record<string, FileMetaJson> };
+    expect(own.meta[ids[1]!]).toBeDefined();
+    expect(own.meta[ids[1]!]!.thermos).toBeUndefined();
+    cookieJar.customer = null;
   });
 
   it("a client's own thermos stays «UV на изделии клиента» and leaves stock alone", async () => {
