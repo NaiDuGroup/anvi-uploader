@@ -3,12 +3,13 @@
 /**
  * "Assemble & send to workshop" button on the mug section of
  * `/admin/workshop-board`: A4 mug sheets through the shared
- * `runSheetSectionBatch` (fetch → compose → one PDF → history → line statuses).
+ * `runSheetSectionBatch` (fetch → compose → one PDF → line statuses → history).
  */
 
 import { composeMugSheetPng } from "@/lib/mug/composeMugSheetPng";
 import { buildMugSheetsPdf, buildMugSheetsPdfFileName } from "@/lib/mug/buildMugSheetsPdf";
-import type { MugBatchTileFromSection } from "./mugBatchFromSection";
+import { freshMugTiles, splitMugTilesIntoSheetsBySize, type MugBatchTileFromSection } from "./mugBatchFromSection";
+import { fetchBoardSection } from "./fetchBoardSection";
 import {
   runSheetSectionBatch,
   type MugBatchProgress,
@@ -18,25 +19,41 @@ import {
 
 export type { MugBatchProgress, MugBatchRunResult, MugBatchStage } from "./runSheetSectionBatch";
 
-export interface RunMugSectionBatchArgs {
-  /**
-   * Already filtered + pre-split by the caller via
-   * `splitMugTilesIntoSheetsBySize`: every sheet holds one print size.
-   */
-  readonly tilesInSheets: readonly (readonly MugBatchTileFromSection[])[];
-  readonly onProgress: (p: MugBatchProgress) => void;
-}
-
 const MUG_SHEETS: SheetBatchProduct<MugBatchTileFromSection> = {
   historyKind: "mug",
-  compose: async (files, sheet) => {
-    const { blob, warnings } = await composeMugSheetPng(files, { designSize: sheet[0]?.printSize });
-    return { blob, aspectWarnings: warnings.length };
+  split: splitMugTilesIntoSheetsBySize,
+  startBook: () => {
+    const pages: Uint8Array[] = [];
+    /** Sheets already composed, by the files on them: copies of one design are not drawn again. */
+    const composed = new Map<string, { png: Uint8Array; aspectWarnings: number }>();
+    return {
+      add: async (files, sheet) => {
+        const key = JSON.stringify([sheet[0]?.printSize ?? null, sheet.map((t) => t.file.id)]);
+        let page = composed.get(key);
+        if (!page) {
+          const { blob, warnings } = await composeMugSheetPng(files, { designSize: sheet[0]?.printSize });
+          page = { png: new Uint8Array(await blob.arrayBuffer()), aspectWarnings: warnings.length };
+          composed.set(key, page);
+        }
+        pages.push(page.png);
+        return { aspectWarnings: page.aspectWarnings };
+      },
+      build: () => buildMugSheetsPdf(pages),
+    };
   },
-  buildPdf: buildMugSheetsPdf,
   pdfFileName: buildMugSheetsPdfFileName,
 };
 
-export function runMugSectionBatch(args: RunMugSectionBatchArgs): Promise<MugBatchRunResult> {
-  return runSheetSectionBatch({ ...args, product: MUG_SHEETS });
+export function runMugSectionBatch(args: {
+  readonly tiles: readonly MugBatchTileFromSection[];
+  readonly onProgress: (p: MugBatchProgress) => void;
+}): Promise<MugBatchRunResult> {
+  return runSheetSectionBatch({
+    ...args,
+    product: MUG_SHEETS,
+    rereadTiles: async () => {
+      const section = await fetchBoardSection("mug");
+      return section ? freshMugTiles(section) : [];
+    },
+  });
 }

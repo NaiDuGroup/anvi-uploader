@@ -14,6 +14,7 @@ import { pillowBatchFromSection, type PillowBatch } from "@/lib/pillow/pillowBat
 import { runPillowSectionBatch } from "@/lib/workshopBoard/runPillowSectionBatch";
 import type { WorkshopBoardSection } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { usePillowQualityNotes } from "./sublimation/PillowArtworkNotes";
 import { SheetSectionBatchModal } from "./SheetSectionBatchModal";
 
 interface Props {
@@ -26,6 +27,8 @@ export default function SendPillowSectionToWorkshopModal({ section, onClose }: P
   const s = t.pillows.sheets;
   // Once at mount: new orders show up on the next click.
   const [batch] = useState<PillowBatch>(() => pillowBatchFromSection(section));
+
+  const quality = usePillowQualityNotes(batch.tiles);
 
   return (
     <SheetSectionBatchModal
@@ -40,10 +43,25 @@ export default function SendPillowSectionToWorkshopModal({ section, onClose }: P
         aspectWarnings: s.aspectWarnings,
       }}
       freshCount={batch.tiles.length}
-      sheetCount={batch.sheets.length}
       hasSkipped={batch.skippedCount > 0}
       notice={
-        batch.problems.length > 0 ? (
+        <>
+          {quality.length > 0 && (
+            <div
+              data-testid="pillow-batch-quality"
+              className="mb-5 max-h-40 overflow-y-auto rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-xs text-amber-900"
+            >
+              <p className="font-semibold">{s.qualityTitle}</p>
+              <ul className="mt-1 space-y-0.5">
+                {quality.map((q) => (
+                  <li key={q.key} className="[overflow-wrap:anywhere]">
+                    №{q.orderNumber} · {q.fileName}: {q.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {batch.problems.length > 0 ? (
           <div
             data-testid="pillow-batch-problems"
             className="mb-5 max-h-40 overflow-y-auto rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
@@ -60,9 +78,10 @@ export default function SendPillowSectionToWorkshopModal({ section, onClose }: P
               ))}
             </ul>
           </div>
-        ) : null
+          ) : null}
+        </>
       }
-      run={(onProgress) => runPillowSectionBatch({ tilesInSheets: batch.sheets, onProgress })}
+      run={(onProgress) => runPillowSectionBatch({ tiles: batch.tiles, onProgress })}
       onClose={onClose}
     />
   );

@@ -10,6 +10,7 @@ import type { SublimationCatalogJson, SublimationStockItemJson } from "@/lib/sub
 import { sublimationLineSource } from "@/lib/sublimation/parseSublimationLineData";
 import { sublimationComponentName } from "@/lib/sublimation/stockItems";
 import {
+  PILLOWS_CATEGORY_CODE,
   SUBLIMATION_MAX_DESCRIPTION,
   SUBLIMATION_MAX_NOTES,
   SUBLIMATION_SIDES,
@@ -52,6 +53,8 @@ export interface SublimationLineEditorProps {
   hideSecondSide?: boolean;
   /** File control of one side of a two-sided item. */
   renderSideFile?: (side: SublimationSide) => React.ReactNode;
+  /** Pillows: checks of the picture of one side (null = a one-sided row) against the print size of the card. */
+  renderArtworkNotes?: (side: SublimationSide | null, size: { widthCm: number; heightCm: number }) => React.ReactNode;
 }
 
 /**
@@ -73,6 +76,7 @@ export function SublimationLineEditor({
   hideCosts = false,
   hideSecondSide = false,
   renderSideFile,
+  renderArtworkNotes,
 }: SublimationLineEditorProps) {
   const e = t.sublimation.editor;
   const isClient: boolean = value.source === "client";
@@ -82,6 +86,7 @@ export function SublimationLineEditor({
   const qty: number = sublimationDraftQuantity(value);
   const stock: number | undefined = item?.stockQuantity;
   const short: number = stock === undefined ? 0 : Math.max(0, qty - Math.max(0, stock));
+  const pillowSize = item?.categoryCode === PILLOWS_CATEGORY_CODE ? item.printArea : null;
   const data: SublimationLineData | null = quote.ok ? quote.data : null;
   const component = item?.component ?? null;
   const twoSided: boolean = !isClient && !hideSecondSide && value.twoSided === true;
@@ -204,11 +209,15 @@ export function SublimationLineEditor({
           {SUBLIMATION_SIDES.map((side) => (
             <div key={side} className="flex flex-wrap items-center gap-1.5" data-testid={`subl-side-${side}`}>
               <span className="w-14 shrink-0 text-[12px] font-semibold text-gray-700">{e.sides[side]}</span>
-              <div className="min-w-0 flex-1">{renderSideFile(side)}</div>
+              <div className="min-w-0 flex-1">
+                {renderSideFile(side)}
+                {pillowSize && renderArtworkNotes?.(side, pillowSize)}
+              </div>
             </div>
           ))}
         </div>
       )}
+      {!twoSided && pillowSize && renderArtworkNotes?.(null, pillowSize)}
 
       {data?.pricing.priceNotSet ? (
         <p className={cn("text-xs", hideCosts ? "text-gray-600" : "text-amber-700")}>

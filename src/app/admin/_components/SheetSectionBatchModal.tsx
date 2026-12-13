@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { Send, X, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 import type { MugBatchProgress, MugBatchRunResult } from "@/lib/workshopBoard/runSheetSectionBatch";
+import { downloadBlob } from "@/lib/notebook/composeNotebookBatchPng";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 export interface SheetSectionBatchModalProps {
@@ -29,7 +30,6 @@ export interface SheetSectionBatchModalProps {
   };
   /** Prints that will be assembled. */
   freshCount: number;
-  sheetCount: number;
   hasSkipped: boolean;
   /** Extra block above the buttons (lines that are left out). */
   notice?: ReactNode;
@@ -45,13 +45,14 @@ export interface SheetSectionBatchModalProps {
 type Phase =
   | { kind: "ready" }
   | { kind: "running"; progress: MugBatchProgress }
-  | { kind: "done"; result: MugBatchRunResult };
+  | { kind: "done"; result: MugBatchRunResult }
+  /** Stopped before anything was printed or marked. */
+  | { kind: "stopped" };
 
 export function SheetSectionBatchModal({
   titleId,
   copy: own,
   freshCount,
-  sheetCount,
   hasSkipped,
   notice,
   run,
@@ -65,7 +66,8 @@ export function SheetSectionBatchModal({
 
   const canStart = freshCount >= 1 && phase.kind === "ready";
   const isRunning = phase.kind === "running";
-  const isDone = phase.kind === "done";
+  const isDone = phase.kind === "done" || phase.kind === "stopped";
+  const runText = t.pillows.run;
 
   const close = useCallback(() => {
     if (isRunning) return; // never close mid-run
@@ -81,6 +83,17 @@ export function SheetSectionBatchModal({
     return () => window.removeEventListener("keydown", handler);
   }, [close]);
 
+  // Closing the tab mid-run would lose the file or its history copy.
+  useEffect(() => {
+    if (!isRunning) return;
+    const warn = (e: BeforeUnloadEvent): void => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [isRunning]);
+
   const handleStart = useCallback(async (): Promise<void> => {
     if (!canStart) return;
     setPhase({
@@ -93,30 +106,16 @@ export function SheetSectionBatchModal({
     });
     try {
       const result = await run((progress) => setPhase({ kind: "running", progress }));
-      if (result.sheetsGenerated > 0 || result.statusesUpdated > 0) {
+      if (result.sheetsGenerated > 0 || result.statusesUpdated > 0 || result.leftOut.some((l) => l.reason === "changed")) {
         didWorkRef.current = true;
       }
       setPhase({ kind: "done", result });
     } catch (error) {
-      // Should never happen (runner is defensively wrapped), but just in
-      // case: surface a done-with-zero-generated so the operator sees
-      // something.
+      // The board could not be re-read (or an unexpected failure): nothing was printed.
       console.error("sheet batch threw:", error);
-      setPhase({
-        kind: "done",
-        result: {
-          sheetsGenerated: 0,
-          sheetsFailed: sheetCount,
-          totalTiles: freshCount,
-          fetchFailures: 0,
-          aspectWarnings: 0,
-          statusesUpdated: 0,
-          statusesFailed: 0,
-          uploadFailures: 0,
-        },
-      });
+      setPhase({ kind: "stopped" });
     }
-  }, [canStart, run, freshCount, sheetCount]);
+  }, [canStart, run, freshCount]);
 
   const progressPct = useMemo(() => {
     if (phase.kind !== "running") return 0;
@@ -129,6 +128,10 @@ export function SheetSectionBatchModal({
     if (phase.kind !== "running") return "";
     const copy = t.workshopBoard;
     switch (phase.progress.stage) {
+      case "checking":
+        return runText.checking;
+      case "uploading":
+        return runText.uploading(phase.progress.current + 1, phase.progress.total);
       case "fetching":
         return copy.sendMugSectionProgressFetch(
           phase.progress.current,
@@ -217,74 +220,13 @@ export function SheetSectionBatchModal({
           </div>
         )}
 
-        {/* ── Done: result summary.  If NOTHING landed (zero sheet + zero
-         *   status updates), swap the panel to a red failure variant so the
-         *   operator doesn't see a green checkmark on a 100 %-failed run. */}
-        {isDone && (() => {
-          const fullyFailed =
-            phase.result.sheetsGenerated === 0 &&
-            phase.result.statusesUpdated === 0;
-          const panelClass = fullyFailed
-            ? "border-red-100 bg-red-50"
-            : "border-emerald-100 bg-emerald-50";
-          const headlineClass = fullyFailed
-            ? "text-red-900"
-            : "text-emerald-900";
-          const bulletsClass = fullyFailed
-            ? "text-red-800/90"
-            : "text-emerald-800/90";
-          const Icon = fullyFailed ? AlertTriangle : CheckCircle2;
-          const iconClass = fullyFailed ? "text-red-600" : "text-emerald-600";
-          const headline = fullyFailed
-            ? t.workshopBoard.sendMugSectionFailedTitle
-            : t.workshopBoard.sendMugSectionDone;
-          return (
-            <div className={`mb-5 rounded-xl border p-3 text-sm ${panelClass}`}>
-              <div className="flex items-start gap-2">
-                <Icon className={`mt-0.5 w-4 h-4 shrink-0 ${iconClass}`} />
-                <div>
-                  <p className={`font-medium ${headlineClass}`}>{headline}</p>
-                  <ul className={`mt-1 space-y-0.5 text-xs ${bulletsClass}`}>
-                    <li>
-                      {t.workshopBoard.sendMugSectionResultGenerated(
-                        phase.result.sheetsGenerated,
-                      )}
-                    </li>
-                    <li>
-                      {t.workshopBoard.sendMugSectionResultStatuses(
-                        phase.result.statusesUpdated,
-                      )}
-                    </li>
-                    {phase.result.aspectWarnings > 0 && (
-                      <li className="flex items-start gap-1 pt-1 text-amber-700">
-                        <AlertTriangle className="mt-0.5 w-3 h-3 shrink-0" />
-                        <span>
-                          {own.aspectWarnings(phase.result.aspectWarnings)}
-                        </span>
-                      </li>
-                    )}
-                    {(phase.result.sheetsFailed > 0 ||
-                      phase.result.fetchFailures > 0 ||
-                      phase.result.statusesFailed > 0 ||
-                      phase.result.uploadFailures > 0) && (
-                      <li className="flex items-start gap-1 pt-1 text-amber-700">
-                        <AlertTriangle className="mt-0.5 w-3 h-3 shrink-0" />
-                        <span>
-                          {t.workshopBoard.sendMugSectionResultWarnings(
-                            phase.result.sheetsFailed +
-                              phase.result.fetchFailures,
-                            phase.result.statusesFailed,
-                            phase.result.uploadFailures,
-                          )}
-                        </span>
-                      </li>
-                    )}
-                  </ul>
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+        {phase.kind === "stopped" && (
+          <p className="mb-5 flex items-start gap-2 rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
+            {runText.reloadFailed}
+          </p>
+        )}
+        {phase.kind === "done" && <BatchResult result={phase.result} aspectWarnings={own.aspectWarnings} />}
 
         {/* ── Actions */}
         <div className="flex gap-2">
@@ -330,6 +272,96 @@ export function SheetSectionBatchModal({
             {own.needMore}
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What happened: green when something was printed, red when nothing was. Each
+ * fact has its own line — the download, the statuses, the history — and every
+ * line that was left out is named with its reason.
+ */
+function BatchResult({
+  result,
+  aspectWarnings,
+}: {
+  result: MugBatchRunResult;
+  aspectWarnings: (count: number) => string;
+}) {
+  const { t } = useLanguageStore();
+  const s = t.pillows.run;
+  const nothing: boolean = result.sheetsGenerated === 0;
+  const saved: number = result.files.filter((f) => f.history === "saved").length;
+  const warnings: string[] = [
+    ...(result.sheetsFailed > 0 ? [s.pdfFailed] : []),
+    ...(result.statusesFailed > 0 ? [s.statusesFailed(result.statusesFailed)] : []),
+    ...(result.aspectWarnings > 0 ? [aspectWarnings(result.aspectWarnings)] : []),
+    ...result.files.flatMap((f) =>
+      f.history === "too_big" ? [s.historyTooBig(f.fileName)] : f.history === "failed" ? [s.historyFailed(f.fileName)] : [],
+    ),
+  ];
+  const Icon = nothing ? AlertTriangle : CheckCircle2;
+  return (
+    <div
+      data-testid="sheet-batch-result"
+      className={`mb-5 max-h-[50vh] overflow-y-auto rounded-xl border p-3 text-sm ${nothing ? "border-red-100 bg-red-50" : "border-emerald-100 bg-emerald-50"}`}
+    >
+      <div className="flex items-start gap-2">
+        <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${nothing ? "text-red-600" : "text-emerald-600"}`} aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className={`font-medium ${nothing ? "text-red-900" : "text-emerald-900"}`}>
+            {nothing ? t.workshopBoard.sendMugSectionFailedTitle : t.workshopBoard.sendMugSectionDone}
+          </p>
+          {!nothing && (
+            <ul className="mt-1 space-y-0.5 text-xs text-emerald-800/90">
+              <li>{s.downloaded(result.sheetsGenerated, result.files.length)}</li>
+              <li>{t.workshopBoard.sendMugSectionResultStatuses(result.statusesUpdated)}</li>
+              {saved > 0 && <li>{s.historySaved(saved)}</li>}
+            </ul>
+          )}
+          {warnings.length > 0 && (
+            <ul className="mt-1.5 space-y-0.5 text-xs text-amber-700">
+              {warnings.map((w) => (
+                <li key={w} className="flex items-start gap-1 [overflow-wrap:anywhere]">
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                  <span>{w}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {result.leftOut.length > 0 && (
+            <div className="mt-2 text-xs text-amber-900" data-testid="sheet-batch-left-out">
+              <p className="font-semibold">{s.leftOutTitle}</p>
+              <ul className="mt-0.5 space-y-0.5">
+                {result.leftOut.map((l) => (
+                  <li key={l.orderLineId} className="[overflow-wrap:anywhere]">
+                    №{l.orderNumber}
+                    {l.fileName ? ` · ${l.fileName}` : ""}: {s.leftOut[l.reason]}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {result.files.length > 1 && (
+            <div className="mt-2 text-xs text-gray-700">
+              <p>{s.downloadAgain}</p>
+              <ul className="mt-0.5 space-y-0.5">
+                {result.files.map((f) => (
+                  <li key={f.fileName}>
+                    <button
+                      type="button"
+                      className="text-left font-medium text-blue-700 underline-offset-2 [overflow-wrap:anywhere] hover:underline"
+                      onClick={() => downloadBlob(f.blob, f.fileName)}
+                    >
+                      {f.fileName}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

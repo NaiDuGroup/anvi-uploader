@@ -71,9 +71,8 @@ export default function SendMugSectionToWorkshopModal({ section, onClose }: Prop
         aspectWarnings: copy.sendMugSectionResultAspectWarnings,
       }}
       freshCount={snapshot.freshTiles.length}
-      sheetCount={snapshot.sheets.length}
       hasSkipped={snapshot.staleTiles.length > 0}
-      run={(onProgress) => runMugSectionBatch({ tilesInSheets: snapshot.sheets, onProgress })}
+      run={(onProgress) => runMugSectionBatch({ tiles: snapshot.freshTiles, onProgress })}
       onClose={onClose}
     />
   );

@@ -116,6 +116,13 @@ describe("pillowLineTiles", () => {
     expect(sidesOf(line({ printSize: undefined }, f))).toEqual({ code: "no_size" });
     expect(sidesOf(line({ printSize: square(45) }, f))).toMatchObject({ code: "too_big", widthCm: 45, maxWidthCm: 29.5 });
     expect(sidesOf(line({}, f, { noPrice: true }))).toEqual({ code: "no_price" });
+    expect(sidesOf(line({}, f, { lineStatus: "NEEDS_LAYOUT" }))).toEqual({ code: "held" });
+    for (const fileName of ["a.pdf", "a.TIF", "a.rar", "a.psd"]) {
+      expect(sidesOf(line({}, [{ ...file("sublimation"), fileName }]))).toEqual({ code: "unsupported_file", fileName });
+    }
+    const link = { ...file("sublimation"), fileName: "https://drive.google.com/x", fileUrl: "https://drive.google.com/x" };
+    expect(sidesOf(line({}, [link]))).toMatchObject({ code: "unsupported_file" });
+    expect(sidesOf(line({}, [{ ...file("sublimation", 1, "j"), fileName: "фото.JPG" }]))).toEqual(["-:j"]);
   });
 });
 
@@ -125,12 +132,15 @@ describe("pillowBatchFromSection", () => {
     const small = line({ quantity: 3, printSize: square(20) }, [file("sublimation", 3, "small")]);
     const printing = line({ quantity: 4 }, [file("sublimation")], { lineStatus: "PRINTING", status: "WORKSHOP_PRINTING" });
     const noBack = line({ twoSided: true }, [file("sublimation:front")]);
+    const held = line({ quantity: 5 }, [file("sublimation")], { lineStatus: "NEEDS_LAYOUT" });
     const keychain = line({ categoryCode: "keychains" }, [file("sublimation")]);
-    const b = pillowBatchFromSection(section([linen, small, printing, noBack, keychain]));
+    const b = pillowBatchFromSection(section([linen, small, printing, noBack, held, keychain]));
     expect(b.sheets.map((s) => s.map((t) => t.file.id))).toEqual([["linen"], ["linen"], ["small", "small"], ["small"]]);
     expect(b).toMatchObject({ orderCount: 2, skippedCount: 4 });
     expect(b.problems).toEqual([
       { orderNumber: noBack.orderNumber, orderLineId: noBack.orderLineId, itemName: "Подушка", problem: { code: "no_back" } },
+      // Not «уже печатаются»: it waits for the client's file.
+      { orderNumber: held.orderNumber, orderLineId: held.orderLineId, itemName: "Подушка", problem: { code: "held" } },
     ]);
     expect(sectionHasPillows(section([keychain]))).toBe(false);
     expect(sectionHasPillows(section([keychain, linen]))).toBe(true);

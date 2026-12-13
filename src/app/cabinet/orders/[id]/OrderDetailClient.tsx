@@ -1,5 +1,6 @@
 "use client";
 
+import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCabinetOrderDetail, FetchError } from "@/lib/swr";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
@@ -745,7 +746,13 @@ function PositionFrame({
   /** «14:20» for the fixed notice. */
   timeFormat: (iso: string) => string;
 }) {
-  const { line, files } = productLine;
+  const { line } = productLine;
+  // Two-sided pillows: the front, then the back.
+  const files = [...productLine.files].sort(
+    (a, b) =>
+      Number(sublimationSideFromPaperType(a.paperType) === "back") -
+      Number(sublimationSideFromPaperType(b.paperType) === "back"),
+  );
   const issue = layout?.issue ?? null;
   const fixedAt =
     !issue && layout?.fixedAt && isLayoutRecentlyFixed({ lineStatus: null, layoutFixedAt: layout.fixedAt })

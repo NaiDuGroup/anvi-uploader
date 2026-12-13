@@ -145,6 +145,11 @@ export function mugLineStatusSnapshot(
   return out;
 }
 
+/** Tiles of the section's waiting mugs: what «Собрать» would print now. */
+export function freshMugTiles(section: WorkshopBoardSection): MugBatchTileFromSection[] {
+  return filterMugTilesReadyForBatch(flattenMugSectionTiles(section), mugLineStatusSnapshot(section));
+}
+
 /**
  * Unique `orderId`s in the given tiles, in first-appearance order. Used by the
  * orchestrator to issue one `PATCH /api/orders/:id` per order (several mug

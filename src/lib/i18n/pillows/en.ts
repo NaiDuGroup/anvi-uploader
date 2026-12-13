@@ -42,10 +42,15 @@ export const pillowsEn: PillowsDictionary = {
     aspectWarnings: (n) =>
       `Check ${n} ${n === 1 ? "design" : "designs"}: the aspect ratio differs from the print size, white margins will remain`,
     problemsTitle: "Left out of the sheets:",
+    qualityTitle: "Check the pictures:",
     problem: (p) => {
       switch (p.code) {
         case "no_price":
           return "the order has no price — set it first";
+        case "held":
+          return "waiting for a new file from the client";
+        case "unsupported_file":
+          return `the file “${p.fileName}” is not a picture (PNG or JPG is needed)`;
         case "no_size":
           return "no print size — set it on the stock card and save the order again";
         case "too_big":
@@ -62,5 +67,37 @@ export const pillowsEn: PillowsDictionary = {
     },
     historyTab: "Pillows",
     historyHint: "Pillow A3 sheets are assembled on the workshop board, in “Sublimation”. Finished files are here.",
+  },
+  artwork: {
+    lowRes: (dpi, size) => `Too few pixels: ${dpi} dpi at ${size} — the print will be blurry (at least 150, better 300)`,
+    ratio: (size, white) => `Proportions are not ${size}: the whole picture fits, but ${white} cm white margins stay on two sides`,
+    edge: (mm) => `A white strip of about ${mm} mm will stay on two sides`,
+    missingSide: {
+      front: "No file for the front. The order can be saved, but the workshop cannot build the sheets without it.",
+      back: "No file for the back. The order can be saved, but the workshop cannot build the sheets without it.",
+    },
+  },
+  run: {
+    checking: "Checking that the lines are still waiting…",
+    uploading: (c, n) => `Saving to history… ${c}/${n}. The file is already downloaded`,
+    downloaded: (s, f) =>
+      f === 1
+        ? `PDF with ${s} ${s === 1 ? "sheet" : "sheets"} downloaded`
+        : `${f} PDF files downloaded, ${s} ${s === 1 ? "sheet" : "sheets"} in total`,
+    historySaved: (f) => (f === 1 ? "Saved to history" : `Files saved to history: ${f}`),
+    historyTooBig: (n) => `Not saved to history (over 80 MB): ${n}. Keep the downloaded file`,
+    historyFailed: (n) => `Not saved to history (upload failed): ${n}. Keep the downloaded file`,
+    leftOutTitle: "Not in the PDF, still waiting:",
+    leftOut: {
+      changed: "already printing, done or changed while the window was open",
+      download: "the file did not download",
+      unreadable: "the file is damaged or not a picture",
+      compose: "the sheet could not be put together",
+    },
+    pdfFailed: "The PDF could not be built. Statuses did not change, try again",
+    statusesFailed: (n) =>
+      `The status of ${n} ${n === 1 ? "order" : "orders"} did not change: mark “Start printing” by hand, or they will print again`,
+    downloadAgain: "If a file did not download, press:",
+    reloadFailed: "Could not check the statuses on the board. Nothing was printed, try again",
   },
 };

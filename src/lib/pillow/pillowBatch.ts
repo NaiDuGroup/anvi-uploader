@@ -9,6 +9,7 @@ import {
   sublimationSideFromPaperType,
   type SublimationSide,
 } from "@/lib/sublimation/sublimationConstants";
+import { isLineHeldForLayout } from "@/lib/layoutIssue";
 import type { WorkshopBoardFile, WorkshopBoardLine, WorkshopBoardSection } from "@/lib/workshopBoard/types";
 import {
   MUG_BATCH_ELIGIBLE_STATUS,
@@ -16,6 +17,7 @@ import {
   splitMugTilesIntoSheets,
 } from "@/lib/workshopBoard/mugBatchFromSection";
 import { boardLineKey } from "@/lib/workshopBoard/lineStatusClient";
+import { isSheetImageFile } from "./pillowArtwork";
 import { PILLOW_MAX_PRINT_CM, pillowSheetCapacity, type PillowPrintSizeCm } from "./composePillowSheetPng";
 
 /** One print on a sheet. */
@@ -33,6 +35,10 @@ export interface PillowTile {
 export type PillowLineProblem =
   /** Dealer order waiting for its price: it cannot go to print (`orderPriceGuard.ts`). */
   | { code: "no_price" }
+  /** «Нужен макет»: the line waits for a new file from the client. */
+  | { code: "held" }
+  /** A PDF, TIF, archive or link: there is no picture to lay out. */
+  | { code: "unsupported_file"; fileName: string }
   | { code: "no_size" }
   | { code: "too_big"; widthCm: number; heightCm: number; maxWidthCm: number; maxHeightCm: number }
   | { code: "no_file" }
@@ -75,6 +81,7 @@ function sideCopies(files: readonly WorkshopBoardFile[], quantity: number): { fi
 export function pillowLineTiles(line: WorkshopBoardLine): { tiles: PillowTile[] } | { problem: PillowLineProblem } {
   if (line.facts.kind !== "sublimation") return { tiles: [] };
   const facts = line.facts.data;
+  if (isLineHeldForLayout(line)) return { problem: { code: "held" } };
   if (line.noPrice) return { problem: { code: "no_price" } };
   const size = facts.printSize;
   if (!size || !(size.widthCm > 0) || !(size.heightCm > 0)) return { problem: { code: "no_size" } };
@@ -89,6 +96,8 @@ export function pillowLineTiles(line: WorkshopBoardLine): { tiles: PillowTile[] 
     };
   }
   if (line.files.length === 0) return { problem: { code: "no_file" } };
+  const unsupported = line.files.find((f) => !isSheetImageFile(f));
+  if (unsupported) return { problem: { code: "unsupported_file", fileName: unsupported.fileName } };
   const bySide: { side: SublimationSide | null; files: WorkshopBoardFile[] }[] = facts.twoSided
     ? [
         { side: "front", files: line.files.filter((f) => sublimationSideFromPaperType(f.paperType) !== "back") },
@@ -140,7 +149,8 @@ export function pillowBatchFromSection(section: WorkshopBoardSection): PillowBat
   for (const line of section.groups.flatMap((g) => g.lines)) {
     if (!isPillowLine(line) || line.facts.kind !== "sublimation") continue;
     const res = pillowLineTiles(line);
-    if (statuses.get(boardLineKey(line.orderId, line.orderLineId)) !== MUG_BATCH_ELIGIBLE_STATUS) {
+    const held: boolean = isLineHeldForLayout(line);
+    if (!held && statuses.get(boardLineKey(line.orderId, line.orderLineId)) !== MUG_BATCH_ELIGIBLE_STATUS) {
       if ("tiles" in res) skippedCount += res.tiles.length;
       continue;
     }

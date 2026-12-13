@@ -4,60 +4,93 @@
  * Browser-side orchestrator shared by the sublimation sheet batchers of
  * `/admin/workshop-board` (mugs on A4, pillows on A3):
  *
- *   1. For each sheet (one print size, up to that size's slot count): fetch
- *      the original designs and compose the sheet PNG. All sheets are packed
- *      into ONE multi-page PDF, handed to the operator via `downloadBlob`, and
- *      best-effort POSTed into the 6-month history — one print job instead of
- *      N files.
- *   2. After all sheets: `PATCH /api/orders/:id/lines/status` → the batched
- *      lines PRINTING, per each unique `orderId` in the snapshot, so the same
- *      lines can't be sent to print twice.
+ *   1. Re-read the board: lines another worker has started (or that changed)
+ *      since the dialog opened are dropped. Again right before the file is
+ *      handed over.
+ *   2. Fetch and decode the designs. A line with a design that cannot be read
+ *      is left out completely — never printed in part.
+ *   3. Put the sheets together into a multi-page PDF (several files when one
+ *      would not fit the history limit and the product splits).
+ *   4. Hand the files to the operator, then mark the LINES «Печатается» at
+ *      once, then save the files to the 6-month history. History is last: a
+ *      slow upload or a closed tab must not leave printed lines waiting.
  *
- * All failures are isolated — one bad `fetch` doesn't kill the sheet, one bad
- * sheet doesn't kill the status update. Everything is tallied into the
- * returned {@link MugBatchRunResult} so the modal can render a summary.
+ * Nothing is handed over or marked until every file is ready. What was left
+ * out, and why, is in the returned {@link MugBatchRunResult}.
  */
 
+import { disposeBitmap, loadImageBitmap } from "@/lib/mug/composeMugSheetPng";
 import { downloadBlob } from "@/lib/notebook/composeNotebookBatchPng";
+import { WORKSHOP_BATCH_MAX_BYTES } from "@/lib/workshopBatches/limits";
 import { uploadWorkshopBatch, type WorkshopBatchKind } from "@/lib/workshopBatches/uploadClient";
 import type { WorkshopBoardFile } from "./types";
-import { markLinesPrinting } from "./lineStatusClient";
-import { mugOrderIdsToPromote, mugTilesOfPrintedLines } from "./mugBatchFromSection";
+import { boardLineKey, markLinesPrinting } from "./lineStatusClient";
+import { mugOrderIdsToPromote } from "./mugBatchFromSection";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export type MugBatchStage =
+  | "checking"
   | "fetching"
   | "composing"
   | "updating-status"
+  | "uploading"
   | "done";
 
 export interface MugBatchProgress {
   stage: MugBatchStage;
   /** 1-based position inside the stage (file index while fetching, sheet
-   *  index while composing, order index while updating status). */
+   *  index while composing, order index while updating status, PDF file while
+   *  uploading). */
   current: number;
   /** Total items for the current stage. */
   total: number;
 }
 
+/** Why a line is not in the PDF and keeps waiting. */
+export type LeftOutReason =
+  /** Started, finished, flagged or edited since the dialog opened. */
+  | "changed"
+  /** The file could not be downloaded. */
+  | "download"
+  /** Not a picture the browser can open, or damaged. */
+  | "unreadable"
+  /** Its sheet could not be put together. */
+  | "compose";
+
+export interface LeftOutLine {
+  orderNumber: number;
+  orderLineId: string;
+  /** The file at fault; null when it is about the line. */
+  fileName: string | null;
+  reason: LeftOutReason;
+}
+
+export interface SheetBatchFile {
+  fileName: string;
+  blob: Blob;
+  sheets: number;
+  /** In the 6-month history: «too_big» and «failed» were not saved. */
+  history: "saved" | "too_big" | "failed";
+}
+
 export interface MugBatchRunResult {
   /** Number of sheets (= PDF pages) the operator received on disk. */
   sheetsGenerated: number;
-  /** Sheets we failed to compose (counted separately from fetch failures). */
+  /** Sheets that were ready but whose PDF could not be built. */
   sheetsFailed: number;
   /** Total tiles the runner started with (= fresh snapshot size). */
   totalTiles: number;
-  /** Tiles skipped because their fetch failed. */
-  fetchFailures: number;
-  /** Tiles whose aspect ratio drifted from their mug's print area and were letterboxed. */
+  /** Tiles whose aspect ratio drifted from the print size and were letterboxed. */
   aspectWarnings: number;
   /** Orders whose batched lines were marked PRINTING. */
   statusesUpdated: number;
   /** Line status PATCHes (one per order) that returned non-2xx. */
   statusesFailed: number;
-  /** History uploads that failed (non-fatal; download still succeeded). */
-  uploadFailures: number;
+  /** PDF files handed to the operator. */
+  files: SheetBatchFile[];
+  /** Lines that are not in the PDF and keep waiting. */
+  leftOut: LeftOutLine[];
 }
 
 /** One print on a sheet with its origin, so the runner can roll line statuses. */
@@ -70,205 +103,247 @@ export interface SheetBatchTile {
   printSize?: { widthCm: number; heightCm: number };
 }
 
-/** What differs between products: the composer, the PDF paper and the history kind. */
+/** A PDF being put together, sheet by sheet. */
+export interface SheetBook<T extends SheetBatchTile> {
+  /** Adds one sheet; «full» = it does not fit this file any more, start another (never for an empty book). */
+  add: (files: readonly File[], sheet: readonly T[]) => Promise<{ aspectWarnings: number } | "full">;
+  build: () => Promise<Uint8Array>;
+}
+
+/** What differs between products: the sheet splitter, the PDF and the history kind. */
 export interface SheetBatchProduct<T extends SheetBatchTile> {
   historyKind: WorkshopBatchKind;
-  /** `files` are the sheet's designs that downloaded; `sheet` all its tiles (one print size). */
-  compose: (files: readonly File[], sheet: readonly T[]) => Promise<{ blob: Blob; aspectWarnings: number }>;
-  buildPdf: (pngPages: readonly Uint8Array[]) => Promise<Uint8Array>;
+  /** One print size per sheet, in board order. */
+  split: (tiles: readonly T[]) => T[][];
+  startBook: () => Promise<SheetBook<T>> | SheetBook<T>;
   pdfFileName: (orderNumbers: readonly (number | null)[], pageCount: number) => string;
 }
 
 export interface RunSheetSectionBatchArgs<T extends SheetBatchTile> {
   readonly product: SheetBatchProduct<T>;
-  /** Already filtered + split by the caller: every sheet holds one print size. */
-  readonly tilesInSheets: readonly (readonly T[])[];
+  /** Prints of the waiting lines, in board order. */
+  readonly tiles: readonly T[];
+  /** The same list from the board as it is now. Throws when it cannot be read: nothing is printed then. */
+  readonly rereadTiles: () => Promise<readonly T[]>;
   /** Progress callback — pure UI concern, called synchronously in-between
    *  async steps so modal animations stay responsive. */
   readonly onProgress: (p: MugBatchProgress) => void;
 }
 
+// ─── Helpers ────────────────────────────────────────────────────────────────
+
+const lineKey = (t: SheetBatchTile): string => boardLineKey(t.orderId, t.orderLineId);
+
+/** Per line: what would be printed. A line whose files, copies or size changed gets another signature. */
+export function sheetLineSignatures(tiles: readonly SheetBatchTile[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const t of tiles) {
+    const part = `${t.file.id}@${t.printSize?.widthCm ?? ""}x${t.printSize?.heightCm ?? ""}`;
+    out.set(lineKey(t), `${out.get(lineKey(t)) ?? ""}|${part}`);
+  }
+  return out;
+}
+
+/** Lines of `tiles` that no longer wait, or would print something else. Pure. */
+export function changedLineKeys(tiles: readonly SheetBatchTile[], now: readonly SheetBatchTile[]): Set<string> {
+  const current = sheetLineSignatures(now);
+  const out = new Set<string>();
+  for (const [key, signature] of sheetLineSignatures(tiles)) if (current.get(key) !== signature) out.add(key);
+  return out;
+}
+
+/** «a.pdf» → «a_part-2-of-3.pdf». */
+export function partFileName(fileName: string, part: number, parts: number): string {
+  return parts < 2 ? fileName : fileName.replace(/\.pdf$/i, "") + `_part-${part}-of-${parts}.pdf`;
+}
+
+/** Between two downloads: browsers drop files that are handed over in the same instant. */
+const DOWNLOAD_GAP_MS = 400;
+
+interface BuiltPart<T> {
+  sheets: T[][];
+  book: SheetBook<T & SheetBatchTile>;
+}
+
+// ─── Runner ─────────────────────────────────────────────────────────────────
+
 export async function runSheetSectionBatch<T extends SheetBatchTile>(
   args: RunSheetSectionBatchArgs<T>,
 ): Promise<MugBatchRunResult> {
-  const { tilesInSheets, onProgress, product } = args;
-  const flat = tilesInSheets.flat();
+  const { onProgress, product, rereadTiles } = args;
   const result: MugBatchRunResult = {
     sheetsGenerated: 0,
     sheetsFailed: 0,
-    totalTiles: flat.length,
-    fetchFailures: 0,
+    totalTiles: args.tiles.length,
     aspectWarnings: 0,
     statusesUpdated: 0,
     statusesFailed: 0,
-    uploadFailures: 0,
+    files: [],
+    leftOut: [],
   };
+  let tiles: T[] = [...args.tiles];
 
-  if (tilesInSheets.length === 0 || flat.length === 0) {
-    onProgress({ stage: "done", current: 0, total: 0 });
+  /** Takes whole lines out of the run and says why (one entry per line, the first reason). */
+  const leaveOut = (keys: ReadonlySet<string>, reason: LeftOutReason, fileAtFault?: (t: T) => boolean): void => {
+    const told = new Set<string>();
+    for (const t of tiles) {
+      if (!keys.has(lineKey(t)) || told.has(lineKey(t)) || (fileAtFault && !fileAtFault(t))) continue;
+      told.add(lineKey(t));
+      result.leftOut.push({
+        orderNumber: t.orderNumber,
+        orderLineId: t.orderLineId,
+        fileName: fileAtFault ? t.file.fileName : null,
+        reason,
+      });
+    }
+    tiles = tiles.filter((t) => !keys.has(lineKey(t)));
+  };
+  const dropChanged = async (): Promise<boolean> => {
+    const changed = changedLineKeys(tiles, await rereadTiles());
+    if (changed.size > 0) leaveOut(changed, "changed");
+    return changed.size > 0;
+  };
+  const done = (): MugBatchRunResult => {
+    onProgress({ stage: "done", current: result.totalTiles, total: result.totalTiles });
     return result;
-  }
+  };
+  if (tiles.length === 0) return done();
 
-  // ─ Stage 1: fetch all designs upfront. We keep the per-tile mapping so a
-  //   single fetch failure drops only that tile, not the whole sheet.
+  onProgress({ stage: "checking", current: 0, total: 1 });
+  await dropChanged();
+
+  // ─ Fetch and decode every design once (copies and sides share files).
   //
   // Route through `/api/download/:fileId` — it handles both local-dev (reads
   // from disk) and prod (presigns the R2 object), so we never have to care
   // about the raw storage key stored in `file.fileUrl`.
-  onProgress({ stage: "fetching", current: 0, total: flat.length });
-  const fetchedByTileIndex = new Map<number, File>();
-  /** Copies of one design are downloaded once. */
-  const fetchedById = new Map<string, File>();
-  /** Tiles that did not make it into the PDF (fetch or sheet failure). */
-  const failedTileIndexes = new Set<number>();
-  for (let i = 0; i < flat.length; i += 1) {
-    const tile = flat[i]!;
+  const files = new Map<string, File>();
+  const badFiles = new Map<string, "download" | "unreadable">();
+  const wanted: WorkshopBoardFile[] = [...new Map(tiles.map((t) => [t.file.id, t.file])).values()];
+  for (const [i, f] of wanted.entries()) {
+    onProgress({ stage: "fetching", current: i, total: wanted.length });
     try {
-      let file = fetchedById.get(tile.file.id);
-      if (!file) {
-        const res = await fetch(`/api/download/${tile.file.id}`, {
-          credentials: "include",
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        const name = tile.file.fileName || `${product.historyKind}-${i + 1}.png`;
-        file = new File([blob], name, { type: blob.type || "image/png" });
-        fetchedById.set(tile.file.id, file);
-      }
-      fetchedByTileIndex.set(i, file);
+      const res = await fetch(`/api/download/${f.id}`, { credentials: "include" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      files.set(f.id, new File([blob], f.fileName || `${product.historyKind}-${i + 1}.png`, { type: blob.type || "image/png" }));
     } catch (error) {
-      console.error(
-        `runSheetSectionBatch: fetch failed for fileId=${tile.file.id} (${tile.file.fileName}):`,
-        error,
-      );
-      result.fetchFailures += 1;
-      failedTileIndexes.add(i);
-    }
-    onProgress({ stage: "fetching", current: i + 1, total: flat.length });
-  }
-
-  // ─ Stage 2: compose each sheet into a PNG, then pack them all into one
-  //   PDF. We keep a running `cursor` into `flat` so the per-sheet tile
-  //   indices line up with `fetchedByTileIndex`.
-  const totalSheets = tilesInSheets.length;
-  const pagePngs: Uint8Array[] = [];
-  const pdfOrderNumbers: (number | null)[] = [];
-  let pdfTileCount = 0;
-  let cursor = 0;
-  /** Sheets already composed, by the files on them: copies of one design are not drawn again. */
-  const composedSheets = new Map<string, { png: Uint8Array; aspectWarnings: number }>();
-  for (let s = 0; s < totalSheets; s += 1) {
-    const sheet = tilesInSheets[s]!;
-    const files: File[] = [];
-    const orderNumbers: (number | null)[] = [];
-    const sheetStart = cursor;
-    for (let j = 0; j < sheet.length; j += 1) {
-      const tile = sheet[j]!;
-      const fetched = fetchedByTileIndex.get(cursor + j);
-      if (fetched) {
-        files.push(fetched);
-        orderNumbers.push(tile.orderNumber);
-      }
-    }
-    cursor += sheet.length;
-
-    onProgress({ stage: "composing", current: s + 1, total: totalSheets });
-
-    // Every tile on this sheet failed to download — nothing left to print.
-    if (files.length === 0) {
-      console.warn(
-        `runSheetSectionBatch: sheet ${s + 1} has no fetched files, skipping compose`,
-      );
-      for (let j = 0; j < sheet.length; j += 1) failedTileIndexes.add(sheetStart + j);
-      result.sheetsFailed += 1;
+      console.error(`runSheetSectionBatch: fetch failed for fileId=${f.id} (${f.fileName}):`, error);
+      badFiles.set(f.id, "download");
       continue;
     }
-
     try {
-      // One print size per sheet (the splitter guarantees it).
-      const sheetKey = JSON.stringify([
-        sheet[0]?.printSize ?? null,
-        sheet.flatMap((tile, j) => (fetchedByTileIndex.has(sheetStart + j) ? [tile.file.id] : [])),
-      ]);
-      let composed = composedSheets.get(sheetKey);
-      if (!composed) {
-        const fresh = await product.compose(files, sheet);
-        composed = {
-          png: new Uint8Array(await fresh.blob.arrayBuffer()),
-          aspectWarnings: fresh.aspectWarnings,
-        };
-        composedSheets.set(sheetKey, composed);
-      }
-      result.aspectWarnings += composed.aspectWarnings;
-      pagePngs.push(composed.png);
-      pdfOrderNumbers.push(...orderNumbers);
-      pdfTileCount += files.length;
-    } catch (composeError) {
-      console.error(
-        `runSheetSectionBatch: compose failed for sheet ${s + 1}:`,
-        composeError,
-      );
-      for (let j = 0; j < sheet.length; j += 1) failedTileIndexes.add(sheetStart + j);
-      result.sheetsFailed += 1;
+      disposeBitmap(await loadImageBitmap(files.get(f.id)!));
+    } catch (error) {
+      console.error(`runSheetSectionBatch: cannot read fileId=${f.id} (${f.fileName}):`, error);
+      badFiles.set(f.id, "unreadable");
     }
   }
+  for (const reason of ["download", "unreadable"] as const) {
+    const atFault = (t: T): boolean => badFiles.get(t.file.id) === reason;
+    leaveOut(new Set(tiles.filter(atFault).map(lineKey)), reason, atFault);
+  }
 
-  if (pagePngs.length > 0) {
-    let pdfBlob: Blob | null = null;
-    const fileName = product.pdfFileName(pdfOrderNumbers, pagePngs.length);
-    try {
-      const pdfBytes = await product.buildPdf(pagePngs);
-      const copy = new ArrayBuffer(pdfBytes.byteLength);
-      new Uint8Array(copy).set(pdfBytes);
-      pdfBlob = new Blob([copy], { type: "application/pdf" });
-      downloadBlob(pdfBlob, fileName);
-      result.sheetsGenerated = pagePngs.length;
-    } catch (pdfError) {
-      console.error("runSheetSectionBatch: PDF build failed:", pdfError);
-      result.sheetsFailed += pagePngs.length;
-    }
-
-    // History upload is best-effort: a failure here doesn't invalidate the
-    // download the operator already has.
-    if (pdfBlob) {
+  // ─ Put the sheets together. A failure takes its lines out and starts over,
+  //   so no line is ever in the PDF with only some of its prints.
+  let parts: BuiltPart<T>[] = [];
+  while (tiles.length > 0) {
+    const sheets: T[][] = product.split(tiles);
+    parts = [];
+    result.aspectWarnings = 0;
+    let failed: T[] | null = null;
+    for (const [s, sheet] of sheets.entries()) {
+      onProgress({ stage: "composing", current: s + 1, total: sheets.length });
+      const sheetFiles: File[] = sheet.map((t) => files.get(t.file.id)!);
       try {
-        await uploadWorkshopBatch({
-          kind: product.historyKind,
-          fileName,
-          tileCount: pdfTileCount,
-          blob: pdfBlob,
-        });
-      } catch (uploadError) {
-        console.error("runSheetSectionBatch: history upload failed:", uploadError);
-        result.uploadFailures += 1;
+        if (parts.length === 0) parts.push({ sheets: [], book: await product.startBook() });
+        let added = await parts[parts.length - 1]!.book.add(sheetFiles, sheet);
+        if (added === "full") {
+          parts.push({ sheets: [], book: await product.startBook() });
+          added = await parts[parts.length - 1]!.book.add(sheetFiles, sheet);
+        }
+        if (added === "full") throw new Error("The sheet does not fit an empty file");
+        parts[parts.length - 1]!.sheets.push(sheet);
+        result.aspectWarnings += added.aspectWarnings;
+      } catch (error) {
+        console.error(`runSheetSectionBatch: compose failed for sheet ${s + 1}:`, error);
+        failed = sheet;
+        break;
       }
     }
+    if (failed) {
+      const atFault = new Set<string>(failed.map(lineKey));
+      leaveOut(atFault, "compose");
+      continue;
+    }
+    // Another worker may have started some of these lines meanwhile.
+    onProgress({ stage: "checking", current: 0, total: 1 });
+    if (!(await dropChanged())) break;
+  }
+  if (tiles.length === 0) {
+    result.aspectWarnings = 0;
+    return done();
   }
 
-  // ─ Stage 3: mark the batched LINES «Печатается» (PRINTING), one call per
+  const sheetCount: number = parts.reduce((n, p) => n + p.sheets.length, 0);
+  const built: { fileName: string; blob: Blob; sheets: T[][] }[] = [];
+  try {
+    for (const [i, part] of parts.entries()) {
+      const bytes = await part.book.build();
+      const orderNumbers = part.sheets.flat().map((t) => t.orderNumber);
+      built.push({
+        fileName: partFileName(product.pdfFileName(orderNumbers, part.sheets.length), i + 1, parts.length),
+        blob: new Blob([bytes as unknown as BlobPart], { type: "application/pdf" }),
+        sheets: part.sheets,
+      });
+    }
+  } catch (pdfError) {
+    // No file, nothing printed: every line keeps waiting so the operator can retry.
+    console.error("runSheetSectionBatch: PDF build failed:", pdfError);
+    result.sheetsFailed = sheetCount;
+    result.aspectWarnings = 0;
+    return done();
+  }
+  parts = [];
+
+  for (const [i, f] of built.entries()) {
+    if (i > 0) await new Promise((r) => setTimeout(r, DOWNLOAD_GAP_MS));
+    downloadBlob(f.blob, f.fileName);
+  }
+  result.sheetsGenerated = sheetCount;
+
+  // ─ Mark the batched LINES «Печатается» (PRINTING) right away, one call per
   // order in parallel. Only these lines change: the order's other lines
   // (a banner, a mug in another batch…) keep their status, and the server
   // re-derives the order status from all of its lines.
-  //
-  // Only when at least one sheet actually landed on disk — otherwise we
-  // leave the statuses alone so the operator can retry. A line with a tile
-  // that is not in the PDF (download or sheet failed) keeps waiting too.
-  const promoted =
-    result.sheetsGenerated > 0 ? mugTilesOfPrintedLines(flat, failedTileIndexes) : [];
-  onProgress({
-    stage: "updating-status",
-    current: 0,
-    total: mugOrderIdsToPromote(promoted).length,
-  });
+  onProgress({ stage: "updating-status", current: 0, total: mugOrderIdsToPromote(tiles).length });
+  const marked = await markLinesPrinting(tiles, (current, total) =>
+    onProgress({ stage: "updating-status", current, total }),
+  );
+  result.statusesUpdated = marked.updated;
+  result.statusesFailed = marked.failed;
 
-  if (promoted.length > 0) {
-    const { updated, failed } = await markLinesPrinting(promoted, (current, total) =>
-      onProgress({ stage: "updating-status", current, total }),
-    );
-    result.statusesUpdated += updated;
-    result.statusesFailed += failed;
+  // ─ History, best effort: the operator already has the files. A file over the
+  //   limit is not uploaded at all — the server would refuse it afterwards.
+  for (const [i, f] of built.entries()) {
+    onProgress({ stage: "uploading", current: i, total: built.length });
+    let history: SheetBatchFile["history"] = "saved";
+    if (f.blob.size > WORKSHOP_BATCH_MAX_BYTES) {
+      history = "too_big";
+    } else {
+      try {
+        await uploadWorkshopBatch({
+          kind: product.historyKind,
+          fileName: f.fileName,
+          tileCount: f.sheets.flat().length,
+          blob: f.blob,
+        });
+      } catch (uploadError) {
+        console.error("runSheetSectionBatch: history upload failed:", uploadError);
+        history = "failed";
+      }
+    }
+    result.files.push({ fileName: f.fileName, blob: f.blob, sheets: f.sheets.length, history });
   }
-
-  onProgress({ stage: "done", current: flat.length, total: flat.length });
-  return result;
+  return done();
 }

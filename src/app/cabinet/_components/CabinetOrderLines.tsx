@@ -7,6 +7,7 @@
  * whitelisted `toCabinetOrderLineView` data and cabinet-scoped file endpoints.
  */
 
+import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { useState } from "react";
 import {
   Download,
@@ -255,6 +256,8 @@ export function CabinetOrderFileRow({
   size?: "sm" | "md";
 }) {
   const isLink = isExternalUrl(f.fileUrl);
+  /** Two-sided pillow: which side the file prints on. */
+  const side = sublimationSideFromPaperType(f.paperType);
   const open = () => onPreview({ id: f.id, fileName: f.fileName });
   const md = size === "md";
   const isImage = cabinetFileKind(f.fileName) === "image";
@@ -279,6 +282,11 @@ export function CabinetOrderFileRow({
         <FileThumb fileId={f.id} fileName={f.fileName} onClick={open} />
       )}
       <div className="min-w-0 flex-1">
+        {side ? (
+          <span className={cn("font-semibold text-gray-600", md ? "text-xs" : "text-[10px]")}>
+            {t.sublimation.editor.sides[side]}
+          </span>
+        ) : null}
         {isLink ? (
           <a
             href={f.fileUrl}

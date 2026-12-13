@@ -1,3 +1,4 @@
+import type { LeftOutReason } from "@/lib/workshopBoard/runSheetSectionBatch";
 import type { PillowLineProblem } from "@/lib/pillow/pillowBatch";
 
 /** Assembled stock items («Состав», second side) on the stock card and the pillow A3 sheets of the workshop board. */
@@ -42,9 +43,36 @@ export interface PillowsDictionary {
     start: string;
     aspectWarnings: (count: number) => string;
     problemsTitle: string;
+    /** Pictures that will print, but not well (dialog, before the run). */
+    qualityTitle: string;
     /** Why a line is left out of the sheets. */
     problem: (problem: PillowLineProblem) => string;
     historyTab: string;
     historyHint: string;
+  };
+  /** Artwork of one side against the print size (order form, A3 dialog). */
+  artwork: {
+    lowRes: (dpi: number, size: string) => string;
+    ratio: (size: string, whiteCm: string) => string;
+    edge: (whiteMm: string) => string;
+    /** Two-sided row without one file: allowed, but the sheets cannot be built yet. */
+    missingSide: { front: string; back: string };
+  };
+  /** Progress and result shared by the mug A4 and pillow A3 dialogs. */
+  run: {
+    checking: string;
+    uploading: (current: number, total: number) => string;
+    /** Said only about the download; the history has its own line. */
+    downloaded: (sheets: number, files: number) => string;
+    historySaved: (files: number) => string;
+    historyTooBig: (fileName: string) => string;
+    historyFailed: (fileName: string) => string;
+    leftOutTitle: string;
+    leftOut: Record<LeftOutReason, string>;
+    pdfFailed: string;
+    statusesFailed: (orders: number) => string;
+    /** Several files: a browser may block all but the first download. */
+    downloadAgain: string;
+    reloadFailed: string;
   };
 }

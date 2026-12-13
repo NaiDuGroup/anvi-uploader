@@ -43,10 +43,15 @@ export const pillowsRo: PillowsDictionary = {
     aspectWarnings: (n) =>
       `Verifică ${n} ${n === 1 ? "machetă" : "machete"}: proporțiile diferă de dimensiunea imprimării, va rămâne spațiu alb pe margini`,
     problemsTitle: "Nu intră în coli:",
+    qualityTitle: "Verificați imaginile:",
     problem: (p) => {
       switch (p.code) {
         case "no_price":
           return "comandă fără preț — stabiliți mai întâi prețul";
+        case "held":
+          return "așteaptă un fișier nou de la client";
+        case "unsupported_file":
+          return `fișierul „${p.fileName}” nu este imagine (e nevoie de PNG sau JPG)`;
         case "no_size":
           return "lipsește dimensiunea imprimării — indicați-o în fișa articolului și salvați din nou comanda";
         case "too_big":
@@ -63,5 +68,37 @@ export const pillowsRo: PillowsDictionary = {
     },
     historyTab: "Perne",
     historyHint: "Colile A3 pentru perne se asamblează pe panoul atelierului, la „Sublimare”. Aici sunt fișierele gata.",
+  },
+  artwork: {
+    lowRes: (dpi, size) => `Puțini pixeli: ${dpi} dpi la imprimarea de ${size} — va ieși neclar (minimum 150, mai bine 300)`,
+    ratio: (size, white) => `Proporțiile nu sunt ${size}: imaginea intră întreagă, dar rămân margini albe de câte ${white} cm pe două laturi`,
+    edge: (mm) => `Pe două laturi va rămâne o fâșie albă de circa ${mm} mm`,
+    missingSide: {
+      front: "Lipsește fișierul pentru față. Comanda se poate salva, dar atelierul nu va asambla colile fără fișier.",
+      back: "Lipsește fișierul pentru verso. Comanda se poate salva, dar atelierul nu va asambla colile fără fișier.",
+    },
+  },
+  run: {
+    checking: "Verificăm dacă pozițiile încă așteaptă tiparul…",
+    uploading: (c, n) => `Salvăm în istoric… ${c}/${n}. Fișierul este deja descărcat`,
+    downloaded: (s, f) =>
+      f === 1
+        ? `PDF cu ${s} ${s === 1 ? "coală" : "coli"} descărcat`
+        : `${f} fișiere PDF descărcate, în total ${s} ${s === 1 ? "coală" : "coli"}`,
+    historySaved: (f) => (f === 1 ? "Salvat în istoric" : `Fișiere salvate în istoric: ${f}`),
+    historyTooBig: (n) => `Nu s-a salvat în istoric (peste 80 MB): ${n}. Păstrați fișierul descărcat`,
+    historyFailed: (n) => `Nu s-a salvat în istoric (eroare la încărcare): ${n}. Păstrați fișierul descărcat`,
+    leftOutTitle: "Nu au intrat în PDF și așteaptă tiparul:",
+    leftOut: {
+      changed: "deja la tipar, gata sau modificată cât timp fereastra a fost deschisă",
+      download: "fișierul nu s-a descărcat",
+      unreadable: "fișierul este deteriorat sau nu este imagine",
+      compose: "coala nu s-a asamblat",
+    },
+    pdfFailed: "PDF-ul nu s-a asamblat. Statutele nu s-au schimbat, încercați din nou",
+    statusesFailed: (n) =>
+      `La ${n} ${n === 1 ? "comandă" : "comenzi"} statutul nu s-a schimbat: marcați manual „Începe tiparul”, altfel se vor tipări încă o dată`,
+    downloadAgain: "Dacă fișierul nu s-a descărcat, apăsați:",
+    reloadFailed: "Nu s-au putut verifica statutele pe panou. Nu s-a tipărit nimic, încercați din nou",
   },
 };

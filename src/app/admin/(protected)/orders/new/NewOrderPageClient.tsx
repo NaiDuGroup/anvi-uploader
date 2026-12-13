@@ -42,7 +42,7 @@ import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, ChevronLeft, Flame, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, Flame, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
@@ -240,6 +240,8 @@ import {
 } from "@/lib/uv/uvDraft";
 import { isUvErrorCode, type UvErrorCode } from "@/lib/uv/uvErrors";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
+import { PillowArtworkNotes } from "@/app/admin/_components/sublimation/PillowArtworkNotes";
+import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
 import { SublimationLineEditor } from "@/app/admin/_components/sublimation/SublimationLineEditor";
 import type { SublimationCatalogJson } from "@/lib/sublimation/dto";
 import type { SublimationLineInput } from "@/lib/sublimation/sublimationLineInput";
@@ -5472,6 +5474,61 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     );
   }
 
+  /** Pillow row: what is wrong with the picture of one side, or that a two-sided row has none. */
+  function renderPillowArtworkNotes(
+    s: AdminWizardSlot,
+    a: SlotAssign,
+    side: "front" | "back" | null,
+    size: { widthCm: number; heightCm: number },
+  ): ReactNode {
+    const ownSide: boolean = side === null || side === slotRowZoneId(a, s.existingFile?.paperType ?? null);
+    const zone = ownSide || side === null ? undefined : a.zoneFiles?.[side];
+    const hasFile: boolean = ownSide ? slotHasArtwork(s) : zoneFileHasArtwork(zone);
+    if (!hasFile) {
+      return side ? (
+        <p
+          data-testid={`pillow-missing-${side}`}
+          className="mt-1 flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-medium text-amber-900"
+        >
+          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+          {t.pillows.artwork.missingSide[side]}
+        </p>
+      ) : null;
+    }
+    return (
+      <PillowArtworkNotes
+        file={(ownSide ? s.file : zone?.file) ?? null}
+        fileId={(ownSide ? s.existingFile?.id : zone?.existing?.id) ?? null}
+        size={size}
+        metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
+      />
+    );
+  }
+
+  /** Confirmation step: «Сублимация · Подушка сатин 40×40 см · двусторонняя печать» and the file of each side. */
+  function sublimationConfirm(s: AdminWizardSlot, a: SlotAssign): Pick<ConfirmLine, "product" | "sideFiles"> {
+    const d = a.sublimation;
+    const item = d?.source === "stock" ? sublimationCatalog.items.find((i) => i.id === d.variantId) : undefined;
+    const name: string | undefined = item
+      ? sublimationItemDisplayName({ name: item.name, names: item.itemNames, variantLabel: item.variantLabel }, locale)
+      : d?.description.trim();
+    const sides = slotFileZones(a) as { id: "front" | "back" }[];
+    const ownSide = slotRowZoneId(a, s.existingFile?.paperType ?? null);
+    return {
+      product: [t.sublimation.productType, name, sides.length > 0 ? t.sublimation.workshop.twoSided : null]
+        .filter(Boolean)
+        .join(" · "),
+      ...(sides.length > 0
+        ? {
+            sideFiles: sides.map(({ id }) => ({
+              label: t.sublimation.editor.sides[id],
+              name: (id === ownSide ? slotArtworkName(s) : zoneFileName(a.zoneFiles?.[id])) ?? null,
+            })),
+          }
+        : {}),
+    };
+  }
+
   /** Whether a zone of a DTF / UV row may go (the row file keeps a zone without its own file). */
   function canRemoveSlotZone(s: AdminWizardSlot, a: SlotAssign, zoneId: string): boolean {
     return canRemoveFileZone(slotFileZones(a), slotRowZoneId(a, s.existingFile?.paperType ?? null), a.zoneFiles, zoneId);
@@ -6891,7 +6948,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           a.uv?.source === "stickers"
             ? t.productPicker.uvDtfStickers
             : [t.uv.productType, gs ? "" : uvConfirmItemText(a.uv, uvCatalog, locale, t.uv.editor.cm)].filter(Boolean).join(" · ");
-      else if (a?.productType === "sublimation_print") product = t.sublimation.productType;
+      else if (a?.productType === "sublimation_print") product = sublimationConfirm(s, a).product;
       else if (a?.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
         const name = a.customItem?.name.trim();
         product = name ? `${t.pricePending.customTypeLabel} · ${name}` : t.pricePending.customTypeLabel;
@@ -6912,6 +6969,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 : t.uv.productType
             : product,
         copies: cop,
+        ...(a?.productType === "sublimation_print" && !gs ? { sideFiles: sublimationConfirm(s, a).sideFiles } : {}),
         ...(setInfo
           ? {
               set: {
@@ -8880,6 +8938,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   catalog={sublimationCatalog}
                                   hideCosts={dealerMode}
                                   hideSecondSide={a.giftSet != null}
+                                  renderArtworkNotes={(side, size) => renderPillowArtworkNotes(s, a, side, size)}
                                   renderSideFile={a.giftSet ? undefined : (side) => renderSlotZoneFile(s, a, { id: side })}
                                   quote={
                                     sublimationSlotQuote(a, sublimationCatalog) ?? { ok: false, code: "subl_incomplete" }
@@ -9466,6 +9525,8 @@ interface ConfirmSetInfo {
 
 /** One row of the confirm table. */
 interface ConfirmLine {
+  /** Two-sided sublimation: the file of each side (null = missing); replaces `name`. */
+  sideFiles?: { label: string; name: string | null }[];
   id: string;
   name: string;
   product: string;
@@ -9545,7 +9606,14 @@ function MultiConfirmStep({
                 ) : null}
                 <tr className={cn("border-b border-gray-100", row.set && "bg-fuchsia-50/30")} data-testid={row.set?.box ? "confirm-set-box" : undefined}>
                   <td className={cn("max-w-xs truncate px-3 py-2", row.set && "border-l-4 border-l-fuchsia-300 pl-4", row.cutGroup && "border-l-4 border-l-sky-300 pl-4", row.set?.box && "text-gray-500")}>
-                    {row.name}
+                    {row.sideFiles
+                      ? row.sideFiles.map((f) => (
+                          <span key={f.label} className="block truncate" data-testid="confirm-side-file">
+                            <span className="text-gray-500">{f.label}: </span>
+                            {f.name ?? <span className="font-medium text-amber-700">{t.sublimation.workshop.sideFileMissing}</span>}
+                          </span>
+                        ))
+                      : row.name}
                   </td>
                   <td className="px-3 py-2">
                     {row.set ? (

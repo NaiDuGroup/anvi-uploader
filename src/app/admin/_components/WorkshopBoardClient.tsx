@@ -773,7 +773,7 @@ function BoardSection({
     <section className="mb-6">
       <div
         className={cn(
-          "mb-3 flex items-center justify-between rounded-xl border px-4 py-2.5",
+          "mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5",
           ui.sectionClass,
         )}
       >
