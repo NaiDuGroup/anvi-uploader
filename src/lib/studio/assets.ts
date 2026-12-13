@@ -95,6 +95,9 @@ export class StudioAssetStore {
   private pending = new Map<string, Promise<boolean>>();
   private missing = new Set<string>();
   private listeners = new Set<() => void>();
+  /** `memoryOnly`: photos are not kept in this browser (a shared computer), only while the page is open. */
+  constructor(private readonly memoryOnly = false) {}
+
   /** Bumps whenever a photo becomes available (redraw). */
   version = 0;
 
@@ -114,7 +117,7 @@ export class StudioAssetStore {
     const { w, h } = sizeOf(bmp);
     const localId: string = studioId("img");
     this.entries.set(localId, { original: file, preview: await downscale(bmp, PREVIEW_MAX_PX), naturalW: w, naturalH: h });
-    void putBlob(localId, file);
+    if (!this.memoryOnly) void putBlob(localId, file);
     this.emit();
     return { localId, naturalW: w, naturalH: h, mime: file.type || "image/jpeg" };
   }

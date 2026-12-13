@@ -1871,6 +1871,27 @@ export interface TranslationDictionary {
     penProductOtherLabel: string;
     penProductOtherHint: string;
   };
+  /** Walk-in thermos page (`/thermos`). */
+  thermos: {
+    productThermos: string;
+    stepDesign: string;
+    stepDetails: string;
+    stepProgressLine: (step: number, total: number, stepName: string) => string;
+    lead: string;
+    price: (mdl: number) => string;
+    design: string;
+    designContinue: string;
+    designHint: string;
+    ownFile: string;
+    ownFileHint: string;
+    color: string;
+    file: string;
+    total: string;
+    useDesign: string;
+    verifyLead: string;
+    previewAlt: string;
+    unavailable: string;
+  };
   approve: {
     title: string;
     subtitle: string;

@@ -29,6 +29,7 @@ import { studioApprovalChecks, studioVariantChoiceKind, studioVerifyNotes } from
 import { OptionPicker, QtyStepper } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
+import { useStudioHost } from "./StudioHost";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
 import { useStudioApproval } from "./useStudioApproval";
@@ -77,9 +78,11 @@ export async function exportStudioForCart(
   onProgress: (p: StudioCartProgress) => void,
   /** The product look: the cart thumbnail shows the design on the product. */
   look?: StudioProductLook,
+  /** Photo originals are uploaded too, to open the design again; `false`: the print file only. */
+  withPhotos = true,
 ): Promise<{ doc: StudioDoc; file: { fileKey: string; fileName: string; sizeBytes?: number }; thumb: string | null; preview: string | null }> {
   // 1. Photo originals → uploads (once; a reopened design keeps its keys).
-  const doc: StudioDoc = await uploadStudioPhotos(api, onProgress);
+  const doc: StudioDoc = withPhotos ? await uploadStudioPhotos(api, onProgress) : api.doc;
   // 2. The print file (fonts awaited inside), from the full-size originals.
   onProgress({ stage: "render", pct: null });
   const ex = await api.assets.exportAssets(doc);
@@ -283,6 +286,7 @@ export function StudioVerifyScreen({
 }) {
   const { t: shopT, lang } = useShopLang();
   const t = studioShopT(lang);
+  const host = useStudioHost();
   const { kind, product, variant } = api;
   const colorChoices = useMemo(() => studioColorChoices(product.variants), [product.variants]);
   const has3d = kind !== "pen";
@@ -319,10 +323,17 @@ export function StudioVerifyScreen({
   const add = async () => {
     if (!canAdd || !variant || !quoteLine) return;
     // A full cart refuses a new line: say so before exporting and uploading.
-    if (!editLine && refuseIfCartFull()) return;
+    if (!host && !editLine && refuseIfCartFull()) return;
     setError(null);
     setSaving({ stage: "render", pct: null });
     try {
+      if (host) {
+        await host.beforeUpload();
+        const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, false);
+        setSaving(null);
+        host.onDone({ variantId: variant.id, quantity: qty, file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, preview: made.preview ?? made.thumb });
+        return;
+      }
       const out = await exportStudioForCart(api, setSaving, productLook);
       const studio: ShopLineStudio = {
         v: 1,
@@ -376,7 +387,7 @@ export function StudioVerifyScreen({
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{t("verifyTitle")}</h1>
-          <p className="m-0 text-sm text-(--muted)">{t("verifyLead")}</p>
+          <p className="m-0 text-sm text-(--muted)">{host ? host.verifyLead : t("verifyLead")}</p>
         </div>
         {note ? (
           <p role="status" className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]">
@@ -472,6 +483,7 @@ export function StudioVerifyScreen({
             <span className="text-sm font-semibold text-(--warn)">{t("stockLeft", { n: variant?.stock ?? 0 })}</span>
           ) : null}
         </div>
+        {host?.hidePrice ? null : (
         <div className="flex flex-col gap-1 border-t border-(--line) pt-3">
           <div className="flex items-baseline justify-between text-sm" data-studio-unit-price>
             <span className="text-(--muted)">{vt("perPiece")}</span>
@@ -487,6 +499,7 @@ export function StudioVerifyScreen({
             </b>
           </div>
         </div>
+        )}
         {quote.status === "done" && !quote.line.ok ? (
           <span role="alert" className="text-sm text-(--err)">
             {t("priceUnavailable")}
@@ -585,7 +598,7 @@ export function StudioVerifyScreen({
           <StudioCartProgressLine p={saving} t={t} />
         ) : null}
         <button type="button" data-studio-add disabled={!canAdd} onClick={() => void add()} className="shop-btn-dark min-h-14 rounded-xl bg-(--ink) py-3 text-[17px] font-extrabold text-white disabled:opacity-40">
-          {editLine ? t("updateCart") : t("addToCart")}
+          {host ? host.submitLabel : editLine ? t("updateCart") : t("addToCart")}
         </button>
         <button type="button" disabled={saving != null} onClick={onBack} className="min-h-12 rounded-xl border-[1.5px] border-(--line2) font-semibold">
           {t("backToEdit")}

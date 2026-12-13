@@ -26,6 +26,7 @@ import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { OptionPicker } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
+import { useStudioHost } from "./StudioHost";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
@@ -68,6 +69,7 @@ export function StudioPersonalise({
   const ts = studioStartT(api.lang);
   const t = studioShopT(api.lang);
   const { t: shopT } = useShopLang();
+  const host = useStudioHost();
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
   const slots: StudioSlot[] = useMemo(() => personaliseSlots(api.doc), [api.doc]);
@@ -236,7 +238,7 @@ export function StudioPersonalise({
             className="shop-btn-dark flex min-h-13 items-center justify-center gap-2 rounded-xl bg-(--ink) px-5 py-3 text-[17px] font-extrabold text-white disabled:opacity-40"
           >
             <span>{ts("continue")}</span>
-            {price != null ? <span className="font-bold opacity-80">· {formatPrice(price, api.lang)}</span> : null}
+            {price != null && !host?.hidePrice ? <span className="font-bold opacity-80">· {formatPrice(price, api.lang)}</span> : null}
           </button>
           {q.blocks ? <span className="text-center text-xs font-bold text-[#a82e22]">{t("qualityBlocked")}</span> : null}
           <button

@@ -27,7 +27,10 @@ import {
   type StudioTemplate,
 } from "@/lib/studio/templates";
 import type { StudioEditorApi } from "./StudioApp";
+import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
+import { OptionPicker } from "../ProductBits";
 import { StudioDesignerCard } from "./StudioDesignerCard";
+import { useStudioHost } from "./StudioHost";
 import { PICTURE_ASPECT, PICTURE_BG, cachedPicture, pictureSize, queuePicture, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import { Icon, STUDIO_ICONS, inputCls } from "./StudioUi";
 
@@ -297,6 +300,9 @@ export function StudioStartScreen({
   const t = studioShopT(api.lang);
   const ts = studioStartT(api.lang);
   const thermos: boolean = api.kind === "thermos";
+  const host = useStudioHost();
+  // In the shop the colour is picked on the product page before; a host has no such page.
+  const colors = useMemo(() => (host ? studioColorChoices(api.product.variants) : []), [host, api.product.variants]);
   const [filter, setFilter] = useState<Filter>({});
   const [busy, setBusy] = useState<"photos" | "ready" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -457,6 +463,7 @@ export function StudioStartScreen({
           }
         }}
       />
+      {hasColorChoice(colors) ? <OptionPicker title={ts("color")} options={colors} value={api.variant?.id ?? ""} onChange={(k) => api.setVariant(k)} /> : null}
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{t("startTemplates")}</h2>
         {/* Few thermos templates, in two groups: nothing to filter. */}
@@ -470,7 +477,7 @@ export function StudioStartScreen({
           onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")}
           onPick={(tpl) => void pick(tpl)}
           last={
-            mug || thermos ? <StudioDesignerCard kind={thermos ? "thermos" : "mug"} slug={api.product.slug} variant={api.variant?.label ?? null} productName={api.product.name} className="h-full w-full" /> : undefined
+            (mug || thermos) && !host ? <StudioDesignerCard kind={thermos ? "thermos" : "mug"} slug={api.product.slug} variant={api.variant?.label ?? null} productName={api.product.name} className="h-full w-full" /> : undefined
           }
         />
       </section>

@@ -40,7 +40,8 @@ import { StudioCardShort } from "./StudioCardShort";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioAdded, type StudioAlsoProduct } from "./StudioAdded";
 import { StudioApparelBody, type ApparelPageData } from "./StudioApparel";
-import { StudioApp, type StudioCatalogItem, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
+import { useStudioHost } from "./StudioHost";
+import { STUDIO_TOOLS, StudioApp, type StudioCatalogItem, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
 import { StudioCrossSell, type StudioCrossSellTarget } from "./StudioCrossSell";
 import { StudioMyDataPanel } from "./StudioMyData";
 import { StudioPenForm } from "./StudioPenForm";
@@ -152,7 +153,7 @@ function StudioShopBody({
   product,
   variantId,
   fromId,
-  forceNew,
+  forceNew: askedNew,
   fromEdit = false,
   toVerify = false,
   crossSell,
@@ -175,6 +176,9 @@ function StudioShopBody({
   onStartOver: (edit: string | null, opts: { slug: string | null; variant: string | null }) => void;
 }) {
   const { lang, href } = useShopLang();
+  // Another page's order flow instead of the cart: nothing is read from or kept in this browser.
+  const host = useStudioHost();
+  const forceNew: boolean = askedNew || host != null;
   // The line the last «Adaugă în coș» put in the cart (the «added» screen).
   const [added, setAdded] = useState<CartLine | null>(null);
   const t = studioShopT(lang);
@@ -277,11 +281,13 @@ function StudioShopBody({
     return () => window.removeEventListener("popstate", onPop);
   }, [isSheet, depthOf, setPhase]);
   useEffect(() => {
+    if (host) return;
     let cancelled = false;
     void loadStudioFields().then((r) => !cancelled && setFields((cur) => ({ ...r.fields, ...cur })));
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once; the host never changes
   }, []);
 
   // Step of the draft offered on «Continui designul început?» (back to «Personalizează» when it was saved there).
@@ -301,6 +307,7 @@ function StudioShopBody({
   const timer = useRef<number | null>(null);
   useEffect(() => () => void (timer.current != null && window.clearTimeout(timer.current)), []);
   const onDocChange = (doc: StudioDoc, api: StudioEditorApi) => {
+    if (host) return;
     const p = phaseRef.current;
     if (p !== "edit" && p !== "verify" && p !== "form" && p !== "personalise" && p !== "cardShort") return;
     if (!doc.surfaces.some((s) => s.layers.length > 0)) return;
@@ -401,7 +408,8 @@ function StudioShopBody({
     ...(isSheet ? { surfaceBar: (api: StudioEditorApi) => (phase === "edit" ? <StudioCardSideBar api={api} fields={fields} /> : null) } : {}),
     initialDoc,
     onDocChange,
-    status: () => (saveState === "saving" ? t("saving") : t("saved")),
+    ...(host ? { tools: STUDIO_TOOLS.filter((x) => x !== "product" && x !== "mydata") } : {}),
+    status: () => (host ? null : saveState === "saving" ? t("saving") : t("saved")),
     panels: {
       templates: (api) => <StudioTemplatesPanel api={api} fields={fields} />,
       mydata: (api) => <StudioMyDataPanel api={api} fields={fields} onFields={setFields} />,
@@ -842,6 +850,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
       : quote.status === "loading" && quote.previous?.ok
         ? quote.previous.total
         : null;
+  const host = useStudioHost();
   const go = () => {
     if (q.blocks || q.yellow > 0) setDialog(true);
     else onContinue();
@@ -849,7 +858,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
   return (
     <>
       <StudioQualityChip q={q} lang={api.lang} onClick={() => setDialog(true)} compact={api.isPhone} />
-      {price != null && !hidePrice ? (
+      {price != null && !hidePrice && !host?.hidePrice ? (
         <span className="text-sm font-extrabold whitespace-nowrap md:text-base" data-studio-top-price>
           {isSheetKind(api.kind)
             ? studioCardT(api.lang)("priceTop", { price: formatPrice(price, api.lang), n: api.kind === "flyer" ? flyerProduct().defaultPack : SHOP_BC_DEFAULT_PACK })
@@ -865,7 +874,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
         aria-describedby={q.blocks ? "studio-blocked" : undefined}
         className="shop-btn-dark flex h-11 flex-none items-center rounded-[10px] bg-(--ink) px-3 text-sm font-extrabold whitespace-nowrap text-white disabled:opacity-40 md:px-4 md:text-[15px]"
       >
-        {api.isPhone ? t("inCart") : t("continue")}
+        {api.isPhone && !host ? t("inCart") : t("continue")}
       </button>
       <span id="studio-blocked" className="sr-only">
         {q.blocks ? t("qualityBlocked") : ""}

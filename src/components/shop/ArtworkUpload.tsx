@@ -26,6 +26,7 @@ export function ArtworkUpload({
   printLabel,
   bodyHex = null,
   lidEnd = false,
+  beforeUpload,
 }: {
   label: string;
   value: ArtworkState | null;
@@ -39,6 +40,8 @@ export function ArtworkUpload({
    * another shape than the long area is pointed out.
    */
   lidEnd?: boolean;
+  /** The page's anti-bot check (walk-in pages). */
+  beforeUpload?: () => Promise<void>;
 }) {
   const { t } = useShopLang();
   const inputId = useId();
@@ -56,6 +59,7 @@ export function ArtworkUpload({
     const pxPromise = readImageSize(file);
     const whitePromise = bodyHex ? readWhiteBackground(file) : Promise.resolve(false);
     try {
+      await beforeUpload?.();
       const ref = await uploadArtwork(file, (pct) => {
         if (token.current === my) onChange({ status: "uploading", name: file.name, pct });
       });

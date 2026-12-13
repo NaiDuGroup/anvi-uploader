@@ -53,6 +53,7 @@ import {
   useLayerActions,
   type StudioPanelCtx,
 } from "./StudioPanels";
+import { useStudioHost } from "./StudioHost";
 import { Icon, STUDIO_ICONS, StudioLangSwitch } from "./StudioUi";
 
 type StudioCanvasComponent = typeof import("./StudioCanvas").StudioCanvas;
@@ -236,6 +237,7 @@ export function StudioApp({
   colorOverride?: string | null;
 }) {
   const { lang, href } = useShopLang();
+  const host = useStudioHost();
   const t = useMemo(() => studioEditorT(lang), [lang]);
   const viewsT = studioViewsT(lang);
   const isPhone = useMedia("(max-width: 767px)");
@@ -342,7 +344,7 @@ export function StudioApp({
   }, [doc]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const assets = useRef<StudioAssetStore>(null as unknown as StudioAssetStore);
-  if (!assets.current) assets.current = new StudioAssetStore();
+  if (!assets.current) assets.current = new StudioAssetStore(host != null);
   const [assetsTick, setAssetsTick] = useState(0);
   useEffect(() => assets.current.subscribe(() => setAssetsTick((n) => n + 1)), []);
   const [fontsTick, setFontsTick] = useState(0);
@@ -771,7 +773,16 @@ export function StudioApp({
 
   const topBar = (
     <header className="flex h-14 flex-none items-center gap-2 border-b border-(--line) px-2 md:h-16 md:gap-3 md:px-4">
-      <Link href={backHref} className="flex min-h-11 items-center gap-2 no-underline" aria-label={t("back")}>
+      <Link
+        href={host ? "/" : backHref}
+        onClick={(e) => {
+          if (!host) return;
+          e.preventDefault();
+          host.onExit();
+        }}
+        className="flex min-h-11 items-center gap-2 no-underline"
+        aria-label={t("back")}
+      >
         <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-(--ink) text-[13px] font-extrabold text-[#e5c45a]">A</span>
         <span className="hidden text-base font-extrabold whitespace-nowrap sm:inline lg:hidden xl:inline">{t("brand")}</span>
       </Link>
@@ -784,7 +795,7 @@ export function StudioApp({
       </button>
       <span className="hidden text-[13px] whitespace-nowrap text-(--muted2) xl:inline">{extensions.status ? extensions.status(api) : t("autosaved")}</span>
       <span className="flex-1" />
-      <StudioLangSwitch />
+      {host ? host.langSwitch : <StudioLangSwitch />}
       <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline">{product.name}</span>
       {hasColorChoice(colorChoices) ? (
         <div className="hidden items-center gap-1 md:flex lg:gap-1.5" role="group" aria-label={t("productColor")}>

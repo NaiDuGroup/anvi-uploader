@@ -3,7 +3,7 @@
 import { OrderSuccessContact } from "@/components/upload/OrderSuccessContact";
 import type { OrderContactInfo } from "@/lib/studioInfo/orderContact";
 import { ensureTurnstilePass } from "@/lib/turnstile/client";
-import { useState, useCallback, useEffect, useMemo, useRef, useTransition } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef, useTransition, type ComponentType } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import {
   MenuSelect,
   type MenuSelectOption,
 } from "@/components/ui/MenuSelect";
+import { ThermosIcon } from "@/components/icons/ThermosIcon";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
@@ -40,7 +41,7 @@ import {
   Loader2,
 } from "lucide-react";
 
-type ProductRoute = "/mug" | "/notebook" | "/pen";
+type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos";
 
 type PaperType = "A0" | "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "other";
 
@@ -191,9 +192,11 @@ function ProductNavCard({
   isLoading,
   disabled,
   onSelect,
+  className = "",
 }: {
   target: ProductRoute;
-  icon: typeof Coffee;
+  className?: string;
+  icon: ComponentType<{ className?: string }>;
   label: string;
   loadingLabel: string;
   isLoading: boolean;
@@ -207,7 +210,7 @@ function ProductNavCard({
       disabled={disabled}
       aria-busy={isLoading}
       aria-label={isLoading ? `${label} — ${loadingLabel}` : label}
-      className={`flex flex-col items-center gap-2 rounded-xl border-2 p-3 sm:p-4 transition-colors ${
+      className={`flex min-w-0 flex-col items-center gap-2 rounded-xl border-2 px-1.5 py-3 sm:px-2 sm:py-4 transition-colors ${className} ${
         isLoading
           ? "border-gold bg-gold-light cursor-wait"
           : "border-gray-200 hover:border-gold hover:bg-gold-light/30"
@@ -682,12 +685,14 @@ export default function HomePageClient({
         {step === 1 && (
           <div className="space-y-4">
             {/* Product type picker */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-              <div className="flex flex-col items-center gap-2 rounded-xl border-2 border-gold bg-gold-light p-3 sm:p-4 cursor-default">
+            {/* Five tiles: 2 + 3, filling both rows on every width. */}
+            <div className="grid grid-cols-6 gap-2 sm:gap-3">
+              <div className="col-span-3 flex min-w-0 flex-col items-center gap-2 rounded-xl border-2 border-gold bg-gold-light px-1.5 py-3 sm:px-2 sm:py-4 cursor-default">
                 <Printer className="w-6 h-6 sm:w-7 sm:h-7 text-gold" />
                 <span className="text-xs sm:text-sm font-semibold text-gold-text text-center">{t.mug.productPaperPrint}</span>
               </div>
               <ProductNavCard
+                className="col-span-3"
                 target="/mug"
                 icon={Coffee}
                 label={t.mug.productMug}
@@ -697,6 +702,7 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
+                className="col-span-2"
                 target="/notebook"
                 icon={BookOpen}
                 label={t.notebook.productNotebook}
@@ -706,11 +712,22 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
+                className="col-span-2"
                 target="/pen"
                 icon={Pencil}
                 label={t.pen.productPen}
                 loadingLabel={t.common.loading}
                 isLoading={isNavPending && navTarget === "/pen"}
+                disabled={isNavPending}
+                onSelect={navigateToProduct}
+              />
+              <ProductNavCard
+                className="col-span-2"
+                target="/thermos"
+                icon={ThermosIcon}
+                label={t.thermos.productThermos}
+                loadingLabel={t.common.loading}
+                isLoading={isNavPending && navTarget === "/thermos"}
                 disabled={isNavPending}
                 onSelect={navigateToProduct}
               />
