@@ -249,7 +249,6 @@ export function DesignerHelpDialog({
       aria-labelledby={titleId}
       data-designer-help="dialog"
       className="fixed inset-0 z-[90] flex items-end justify-center bg-[rgba(20,33,61,0.45)] md:items-center"
-      onClick={onClose}
     >
       <div
         className="flex max-h-[92vh] w-full max-w-[520px] flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-2xl bg-white p-4 sm:p-5 md:rounded-2xl"

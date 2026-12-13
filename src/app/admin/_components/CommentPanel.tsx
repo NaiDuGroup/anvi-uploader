@@ -227,7 +227,7 @@ export default function CommentPanel({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 touch-none bg-black/30" onClick={onClose} />
+      <div className="absolute inset-0 touch-none bg-black/30" />
       <div className="relative w-full max-w-md bg-white shadow-2xl flex flex-col h-full">
         <div className="flex items-center justify-between px-4 py-3 border-b bg-gray-50">
           <div className="flex items-center gap-2">

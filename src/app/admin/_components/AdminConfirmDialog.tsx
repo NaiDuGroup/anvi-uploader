@@ -94,14 +94,9 @@ export function AdminConfirmDialog({
       aria-labelledby={titleId}
       aria-describedby={descId}
     >
-      <button
-        type="button"
-        tabIndex={-1}
-        className="absolute inset-0 z-0 cursor-default"
-        aria-label={cancelLabel}
-        onClick={() => {
-          if (!busy) onClose();
-        }}
+      <div
+        className="absolute inset-0 z-0"
+        aria-hidden
       />
       <div
         ref={cardRef}

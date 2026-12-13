@@ -246,7 +246,7 @@ export default function UsersPageClient({ currentUserId }: { currentUserId: stri
       {/* Create / Edit Form (slide-over panel) */}
       {formOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-end">
-          <div className="absolute inset-0 touch-none bg-black/20 backdrop-blur-sm" onClick={closeForm} />
+          <div className="absolute inset-0 touch-none bg-black/20 backdrop-blur-sm" />
           <div className="relative z-10 h-full w-full max-w-md overflow-y-auto overscroll-contain border-l border-gray-200 bg-white shadow-xl">
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-5 py-4">
               <h2 className="text-lg font-semibold text-gray-900">
@@ -355,7 +355,7 @@ export default function UsersPageClient({ currentUserId }: { currentUserId: stri
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="absolute inset-0 touch-none bg-black/20 backdrop-blur-sm" onClick={() => setDeleteTarget(null)} />
+          <div className="absolute inset-0 touch-none bg-black/20 backdrop-blur-sm" />
           <div className="relative z-10 w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-6 shadow-xl">
             <h3 className="text-lg font-semibold text-gray-900">{t.admin.usersDeleteConfirm}</h3>
             <p className="mt-2 text-sm text-gray-500">

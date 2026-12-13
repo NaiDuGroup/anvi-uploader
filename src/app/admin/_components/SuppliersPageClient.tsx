@@ -301,7 +301,7 @@ function SupplierPaymentsDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 touch-none bg-black/30" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 touch-none bg-black/30" aria-hidden />
       <aside className="relative flex h-full w-full max-w-xl flex-col overflow-y-auto overscroll-contain bg-white shadow-xl">
         <div className="sticky top-0 z-10 flex items-start justify-between gap-2 border-b border-gray-100 bg-white px-4 py-4 md:gap-0 md:px-5">
           <div className="min-w-0">

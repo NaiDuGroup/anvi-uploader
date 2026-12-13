@@ -153,7 +153,7 @@ export function ClientFormModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-      <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
+      <div className="absolute inset-0 touch-none bg-black/50" />
       <div ref={cardRef} className="relative max-h-[90vh] w-full max-w-md overflow-y-auto overscroll-contain rounded-2xl bg-white p-6 text-gray-900 shadow-xl">
         <button
           type="button"

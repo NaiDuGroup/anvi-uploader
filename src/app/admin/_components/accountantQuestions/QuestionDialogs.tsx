@@ -43,13 +43,9 @@ export function QuestionSheet({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4" role="dialog" aria-modal aria-label={title}>
-      <button
-        type="button"
-        className="absolute inset-0 cursor-default touch-none bg-black/40"
-        aria-label={closeLabel}
-        onClick={() => {
-          if (!busy) onClose();
-        }}
+      <div
+        className="absolute inset-0 touch-none bg-black/40"
+        aria-hidden
       />
       <div className="relative z-10 flex max-h-[92dvh] w-full flex-col rounded-t-2xl border border-gray-200 bg-white shadow-xl sm:max-w-lg sm:rounded-2xl">
         <div className="flex items-center justify-between gap-2 border-b border-gray-100 px-4 py-3">

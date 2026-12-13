@@ -50,10 +50,8 @@ export function LibrarySheet({
   return createPortal(
     <div
       className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
-      onClick={(e) => {
-        e.stopPropagation();
-        if (!busy) onClose();
-      }}
+      // A click beside the sheet does nothing, also not in the page under it.
+      onClick={(e) => e.stopPropagation()}
     >
       <div
         role="dialog"

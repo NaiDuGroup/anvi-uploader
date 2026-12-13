@@ -1432,7 +1432,7 @@ function InvitePortalModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="invite-portal-title">
-      <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
+      <div className="absolute inset-0 touch-none bg-black/50" />
       <div ref={cardRef} className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
         <button
           type="button"
@@ -1541,7 +1541,7 @@ function DeleteClientModal({
   useDialogFocus(cardRef, { initialFocus: "[data-delete-cancel]", busy }, returnFocusRef);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="delete-client-title">
-      <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
+      <div className="absolute inset-0 touch-none bg-black/50" />
       <div ref={cardRef} className="relative w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
         <h2 id="delete-client-title" className="text-lg font-bold">{t.admin.clientsConfirmDeleteTitle}</h2>
         <p className="mt-2 text-sm text-gray-600">{t.admin.clientsConfirmDeleteBody}</p>

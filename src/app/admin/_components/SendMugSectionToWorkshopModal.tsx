@@ -185,7 +185,7 @@ export default function SendMugSectionToWorkshopModal({
       aria-modal="true"
       aria-labelledby="send-mug-modal-title"
     >
-      <div className="absolute inset-0 touch-none bg-black/50" onClick={close} />
+      <div className="absolute inset-0 touch-none bg-black/50" />
       <div className="relative bg-white rounded-2xl shadow-xl max-w-md w-full p-6 text-gray-900">
         <button
           type="button"
