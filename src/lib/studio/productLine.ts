@@ -37,12 +37,17 @@ export function studioQuoteLine(
   return { kind, productId: variant.id, quantity: q };
 }
 
-/** A cart line the Studio of `kind` may reopen («Editează designul»): Studio-made, its own kind or a UV stock line. */
+/**
+ * A cart line the Studio of `kind` may work on: Studio-made, its own kind or a
+ * UV stock line. A repeated order's line has the Studio's print file without
+ * the design (`studioFile`): the Studio starts a new design for that line.
+ */
 export function isStudioCartLine(
-  line: { quote: ShopQuoteLine; design?: { editor: ShopEditorKind; studio?: unknown } | null },
+  line: { quote: ShopQuoteLine; design?: { editor: ShopEditorKind; studio?: unknown } | null; studioFile?: { editor: ShopEditorKind } },
   kind: ShopEditorKind,
 ): boolean {
-  return !!line.design?.studio && line.design.editor === kind && isStudioQuoteKind(kind, line.quote);
+  const editor: ShopEditorKind | undefined = line.design?.studio ? line.design.editor : line.studioFile?.editor;
+  return editor === kind && isStudioQuoteKind(kind, line.quote);
 }
 
 /** Pieces of a Studio line (every kind it may be has a `quantity`). */

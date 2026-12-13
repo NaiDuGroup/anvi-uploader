@@ -47,7 +47,9 @@ import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
 import { toDealerWizardBootstrap } from "@/lib/dealerWizardBootstrap";
 import { loadWizardBootstrap } from "@/lib/wizardBootstrap";
+import { repeatAccountOrder } from "@/lib/shop/account/data";
 import { runShopCheckout } from "@/lib/shop/checkout";
+import { checkoutLine } from "@/lib/storefront/cart";
 import { allShopSkus, mapShopCatalog } from "@/lib/storefront/catalogConfig";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { POST as createCabinetOrder } from "@/app/api/cabinet/orders/route";
@@ -423,12 +425,98 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
     }
   });
 
-  it("refuses another way of printing than the card's", async () => {
+  it("prints the way the card says now: an older cart and crafted values change nothing", async () => {
     const red = await variantOf(COLOURS.red);
-    for (const extra of [{ whiteLayers: 5 }, { varnish: true }, { primer: true }]) {
+    const card = await prisma.stockItem.findUniqueOrThrow({ where: { id: red.itemId } });
+    const attributes = card.attributes as object;
+    const printed = async (extra: object) => {
       const b = shopBody(red.id, 1, { widthCm: 17, heightCm: 2.5 });
       Object.assign(b.lines[0]!.quote.zones[0]!, extra);
-      expect(await runShopCheckout(b, SHOP_ENV, { payOnDelivery: true }), JSON.stringify(extra)).toMatchObject({ status: 422, body: { code: "uv_print_norms_mismatch" } });
+      const res = await runShopCheckout(b, SHOP_ENV, { payOnDelivery: true });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const { orderId, total } = res.body as { orderId: string; total: number };
+      orderIds.push(orderId);
+      expect(total).toBe(220);
+      const line = await prisma.orderLine.findFirstOrThrow({ where: { orderId } });
+      const uv = parseUvLineData(line.uvLineData)!;
+      const { whiteLayers, varnish, primer } = uv.zones[0]!;
+      const technique = uv.technique ?? "direct";
+      const kept = (line.shopLineData as { quote: { technique?: string; zones: object[] } }).quote;
+      expect(kept.technique ?? "direct").toBe(technique);
+      // (UV-DTF: the engine itself always adds the varnish film.)
+      expect(kept.zones[0]).toMatchObject(technique === "transfer" ? { whiteLayers, primer } : { whiteLayers, varnish, primer });
+      return { technique, whiteLayers, varnish, primer };
+    };
+    for (const extra of [{ whiteLayers: 5 }, { varnish: true }, { primer: true }]) {
+      expect(await printed(extra), JSON.stringify(extra)).toEqual({ technique: "direct", whiteLayers: 1, varnish: false, primer: false });
+    }
+    try {
+      await prisma.stockItem.update({ where: { id: card.id }, data: { attributes: { ...attributes, uvWhiteLayers: 2, uvPrimer: true } } });
+      expect(await printed({})).toEqual({ technique: "direct", whiteLayers: 2, varnish: false, primer: true });
+      await prisma.stockItem.update({ where: { id: card.id }, data: { attributes: { ...attributes, uvDtf: true } } });
+      expect(await printed({})).toMatchObject({ technique: "transfer", whiteLayers: 2 });
+    } finally {
+      await prisma.stockItem.update({ where: { id: card.id }, data: { attributes } });
+    }
+  });
+
+  it("«Repetă comanda»: the Studio's file is good for the colour it was made for only", async () => {
+    const red = await variantOf(COLOURS.red);
+    const black = await variantOf(COLOURS.black);
+    const customer = await prisma.shopCustomer.create({ data: { email: `it-thermos-${stamp}@example.test` } });
+    const run = (raw: unknown) => runShopCheckout(raw, SHOP_ENV, { payOnDelivery: true, customerId: customer.id });
+    const placed = async (raw: unknown): Promise<number> => {
+      const res = await run(raw);
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const b = res.body as { orderId: string; orderNumber: number };
+      orderIds.push(b.orderId);
+      return b.orderNumber;
+    };
+    try {
+      const bodyWithKey = (n: string) => {
+        const b = shopBody(red.id, 1, { widthCm: 17, heightCm: 2.5 });
+        b.lines[0]!.files[0]!.fileKey = `uploads/${Date.now()}-${n}${stamp}-thermos-layout.png`;
+        return b;
+      };
+      // An order from before the release: its approval has no variant.
+      const first = await placed(bodyWithKey("a"));
+      const line = (await repeatAccountOrder(customer.id, first, "ro"))!.lines[0]!;
+      expect(line).toMatchObject({ quote: { variantId: red.id }, studioFile: { editor: "thermos", variantId: red.id } });
+      expect(line.design).toBeUndefined();
+      const cart = (l: typeof line, change: object = {}) => ({
+        ...shopBody(red.id, 1, {}),
+        lines: [checkoutLine({ ...l, id: "x", addedAt: 1, quote: { ...l.quote, ...change } as typeof l.quote })],
+      });
+      const start = await balances();
+      // Another colour with the same file, with nothing in the request that says where the file comes from.
+      expect(JSON.stringify(cart(line))).not.toContain("studioFile");
+      expect(await run(cart(line, { variantId: black.id }))).toMatchObject({ status: 422, body: { error: "line_unavailable", index: 0, code: "studio_file_other_variant" } });
+      expect(await balances()).toEqual(start);
+      // Unchanged, and another quantity.
+      const again = await placed(cart(line));
+      await placed(cart(line, { quantity: 2 }));
+      // A repeat of the repeat knows it too, also one made before lines kept it.
+      for (const old of [false, true]) {
+        if (old) {
+          const ol = await prisma.orderLine.findFirstOrThrow({ where: { order: { orderNumber: again } } });
+          const data = { ...(ol.shopLineData as Record<string, unknown>) };
+          expect(data.studioFile).toEqual({ editor: "thermos", variantId: red.id });
+          delete data.studioFile;
+          await prisma.orderLine.update({ where: { id: ol.id }, data: { shopLineData: data as Prisma.InputJsonValue } });
+        }
+        const twice = (await repeatAccountOrder(customer.id, again, "ro"))!.lines[0]!;
+        expect(twice.studioFile).toEqual({ editor: "thermos", variantId: red.id });
+        expect(await run(cart(twice, { variantId: black.id }))).toMatchObject({ status: 422, body: { code: "studio_file_other_variant" } });
+      }
+      // The customer's own file goes on any colour.
+      const own = bodyWithKey("b");
+      delete (own.lines[0] as { design?: unknown }).design;
+      const ownLine = (await repeatAccountOrder(customer.id, await placed(own), "ro"))!.lines[0]!;
+      expect(ownLine.studioFile).toBeUndefined();
+      await placed(cart(ownLine, { variantId: black.id }));
+    } finally {
+      await prisma.order.updateMany({ where: { shopCustomerId: customer.id }, data: { shopCustomerId: null } });
+      await prisma.shopCustomer.delete({ where: { id: customer.id } });
     }
   });
 

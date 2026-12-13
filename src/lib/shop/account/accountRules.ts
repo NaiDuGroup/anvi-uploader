@@ -2,6 +2,7 @@ import { BUSINESS_CARD_BACK_PAPER_TYPE } from "@/lib/businessCard/businessCardCo
 import { dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
 import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
 import type { CartLine } from "@/lib/storefront/cart";
+import { studioFileOfOrderLine, type ShopStudioFile } from "@/lib/storefront/design";
 import type { ShopFileRef, ShopQuoteLine } from "@/lib/storefront/types";
 import { isShopPrintQuote } from "@/lib/storefront/printPrices";
 import { SHOP_ORDER_FILE_PREFIX } from "../constants";
@@ -72,6 +73,8 @@ export function groupCustomerFiles(rows: readonly CustomerFileRow[]): CustomerFi
 export interface RepeatSourceLine {
   shopLineData: unknown;
   files: { fileUrl: string; fileName: string; paperType: string | null; sizeBytes: number | null; metaStatus: string | null }[];
+  /** What an earlier order says its stored file was made for (a repeat of a repeat made before lines kept it). */
+  studioFile?: ShopStudioFile | null;
 }
 
 /** Line → product page / image, from the live catalog; null when the product is gone. */
@@ -88,7 +91,9 @@ function isObj(v: unknown): v is Record<string, unknown> {
  * «Repetă comanda»: cart lines with the same options and the same stored
  * files (`shop-orders/…` keys, reused at checkout for the signed-in owner).
  * Files already deleted (`metaStatus='missing'`) are left out and named in
- * `missingFiles`, so the cart asks for a new upload. Lines whose product the
+ * `missingFiles`, so the cart asks for a new upload. A Studio line says which
+ * colour / size its file was drawn for (`studioFile`): the design itself is not
+ * kept with the order, so the file is good for that one only. Lines whose product the
  * catalog no longer sells are skipped (counted in `skipped`).
  */
 export function buildRepeatLines(
@@ -133,6 +138,7 @@ export function buildRepeatLines(
       skipped++;
       continue;
     }
+    const studioFile: ShopStudioFile | null = studioFileOfOrderLine(d) ?? l.studioFile ?? null;
     const files: ShopFileRef[] = [];
     const missingFiles: string[] = [];
     for (const f of l.files) {
@@ -167,6 +173,7 @@ export function buildRepeatLines(
       ...(typeof d.note === "string" && d.note ? { note: d.note } : {}),
       lastTotal: null,
       ...(missingFiles.length ? { missingFiles } : {}),
+      ...(studioFile && files.length ? { studioFile } : {}),
     });
   }
   return { lines: out, skipped };

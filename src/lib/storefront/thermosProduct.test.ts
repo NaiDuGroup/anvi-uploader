@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseUvSettingsJson } from "@/lib/printMethods/uvSettings";
 import { parsePublicQuoteLine } from "@/lib/publicQuote/publicQuoteSchema";
-import { shopUvItemZoneError } from "@/lib/shop/uvItemZones";
+import { shopUvItemZoneError, withCardPrintNorms } from "@/lib/shop/uvItemZones";
 import { studioQuoteLine, studioUvItem } from "@/lib/studio/productLine";
 import { buildUvLineData } from "@/lib/uv/buildUvLineData";
 import { uvStockItemsFromStockItem } from "@/lib/uv/stockItems";
@@ -179,24 +179,34 @@ describe("thermos print size: the card's, nothing else", () => {
     expect(shopUvItemZoneError({ source: "stock", zones: [zone(17, 2.5)] }, { sku: "NEXT-THERMOS", attributes: attrs })).toBeNull();
   });
 
-  it("prints the way the card says: other white, varnish, primer or film is refused, for every UV item of the shop", () => {
-    const line = (extra: object, technique?: "direct" | "transfer") => ({ source: "stock" as const, ...(technique ? { technique } : {}), zones: [{ id: "main", placement: "front" as const, widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false, ...extra }] });
-    expect(shopUvItemZoneError(line({}), item)).toBeNull();
-    expect(shopUvItemZoneError(line({}, "direct"), item)).toBeNull();
-    for (const extra of [{ whiteLayers: 5 }, { whiteLayers: 0 }, { varnish: true }, { primer: true }]) expect(shopUvItemZoneError(line(extra), item)).toBe("uv_print_norms_mismatch");
-    expect(shopUvItemZoneError(line({}, "transfer"), item)).toBe("uv_print_norms_mismatch");
+  it("prints the way the card says now, whatever the cart holds, for every UV item of the shop", () => {
+    const ID = "7e000000-0000-4000-8000-000000000021";
+    const line = (extra: object, technique?: "direct" | "transfer") => ({ kind: "uv", source: "stock" as const, variantId: ID, quantity: 2, ...(technique ? { technique } : {}), zones: [{ id: "main", placement: "front" as const, widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false, ...extra }] });
+    const sent = [line({}), line({}, "direct"), line({}, "transfer"), ...[{ whiteLayers: 5 }, { whiteLayers: 0 }, { varnish: true }, { primer: true }].map((x) => line(x))];
+    const on = (raw: unknown, row: { sku: string; attributes: unknown }) => withCardPrintNorms(raw, new Map([[ID, row]]));
+    for (const raw of sent) {
+      expect(on(raw, item)).toEqual(line({}));
+      // The card changed after the cart was filled: the new way.
+      expect(on(raw, { sku: "LP-TERMOS-500", attributes: { ...SIZE, uvWhiteLayers: 3, uvVarnish: true, uvPrimer: true } })).toEqual(line({ whiteLayers: 3, varnish: true, primer: true }));
+      expect(on(raw, { sku: "LP-TERMOS-500", attributes: { ...SIZE, uvDtf: true } })).toEqual(line({ whiteLayers: 2 }, "transfer"));
+      // Not a shop product, an unknown variant: left as sent.
+      expect(on(raw, { sku: "OTHER", attributes: {} })).toBe(raw);
+      expect(withCardPrintNorms(raw, new Map())).toBe(raw);
+    }
+    // The size and the sides are checked as before.
+    expect(shopUvItemZoneError(uvLine(on(line({ widthCm: 20 }), item) as ShopQuoteLine), item)).toBe("uv_zone_size_mismatch");
     // What the shop itself sends passes for every UV product, whatever its card says.
     for (const lang of ["ro"] as const) {
       const all = mapShopCatalog(rows(), [], lang).products.filter((x) => x.simpleKind === "uvItem");
       expect(all.length).toBeGreaterThan(20);
       for (const x of all) for (const v of x.variants) {
         const prod = PROD_STOCK_ITEMS.find((i) => i.variants.some((y) => y.id === v.id))!;
-        expect(shopUvItemZoneError(uvLine(simpleQuoteLine("uvItem", v, 1)), { sku: prod.sku, attributes: prod.attributes }), prod.sku).toBeNull();
+        const own = simpleQuoteLine("uvItem", v, 1);
+        const row = { sku: prod.sku, attributes: prod.attributes };
+        expect(shopUvItemZoneError(uvLine(own), row), prod.sku).toBeNull();
+        expect(withCardPrintNorms(own, new Map([[v.id, row]])), prod.sku).toEqual(own);
       }
     }
-    const film = { sku: "LP-TERMOS-500", attributes: { ...SIZE, uvDtf: true } };
-    expect(shopUvItemZoneError(line({ whiteLayers: 2 }, "transfer"), film)).toBeNull();
-    expect(shopUvItemZoneError(line({}), film)).toBe("uv_print_norms_mismatch");
   });
 
   it("gives the Studio the colour, the gold paint and the size", () => {

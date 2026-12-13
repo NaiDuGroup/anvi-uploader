@@ -284,12 +284,15 @@ describe("account data is scoped to the customer", () => {
 
   it("checkout reuse: only the owner, only while the object exists", async () => {
     const key = "shop-orders/1762250000000-x.png";
+    const row = (metaStatus: string | null, shopCustomerId: string) => ({ fileUrl: key, metaStatus, order: { shopCustomerId }, orderLine: { shopLineData: null } });
     expect(await ownsReusableShopFile(null, key)).toBe(false);
-    db.file.findMany.mockResolvedValueOnce([{ metaStatus: null, order: { shopCustomerId: CID } }]);
+    db.file.findMany.mockResolvedValueOnce([row(null, CID)]);
     expect(await ownsReusableShopFile(CID, key)).toBe(true);
-    db.file.findMany.mockResolvedValueOnce([{ metaStatus: null, order: { shopCustomerId: "other" } }]);
+    db.file.findMany.mockResolvedValueOnce([row(null, "other")]);
     expect(await ownsReusableShopFile(CID, key)).toBe(false);
-    db.file.findMany.mockResolvedValueOnce([{ metaStatus: "missing", order: { shopCustomerId: CID } }]);
+    db.file.findMany.mockResolvedValueOnce([row(null, CID), row(null, "other")]);
+    expect(await ownsReusableShopFile(CID, key)).toBe(false);
+    db.file.findMany.mockResolvedValueOnce([row("missing", CID)]);
     expect(await ownsReusableShopFile(CID, key)).toBe(false);
   });
 });
@@ -354,5 +357,24 @@ describe("account rules", () => {
         missingFiles: ["back.png"],
       },
     ]);
+  });
+
+  it("repeat: a Studio line says which variant its file was made for; an own file and a garment say nothing", () => {
+    const uv = (variantId: string) => ({ kind: "uv", source: "stock", variantId, quantity: 1, zones: [{ id: "main", placement: "front", whiteLayers: 1, varnish: false, primer: false }] });
+    const studio = { approvedAt: "2026-12-12T10:00:00.000Z", checks: [], docId: "d1" };
+    const file = { fileUrl: "shop-orders/1762250000000-l.png", fileName: "l.png", paperType: null, sizeBytes: 5, metaStatus: null };
+    const one = (data: object, extra: object = {}, f: object = {}) =>
+      buildRepeatLines([{ shopLineData: { title: "X", ...data }, files: [{ ...file, ...f }], ...extra }], () => ({ slug: "x", image: null })).lines[0]!.studioFile;
+    // Orders made before the approval kept its variant: the ordered one.
+    expect(one({ quote: uv("red"), editor: "thermos", studio })).toEqual({ editor: "thermos", variantId: "red" });
+    expect(one({ quote: uv("red"), editor: "thermos", studio: { ...studio, variantId: "red" } })).toEqual({ editor: "thermos", variantId: "red" });
+    for (const kind of ["mug", "notebook", "pen"]) expect(one({ quote: { kind, productId: "v1", quantity: 3 }, editor: kind, studio })).toEqual({ editor: kind, variantId: "v1" });
+    // A repeat of a repeat: kept on the line, or found by the file.
+    expect(one({ quote: uv("red"), studioFile: { editor: "thermos", variantId: "red" } })).toEqual({ editor: "thermos", variantId: "red" });
+    expect(one({ quote: uv("red") }, { studioFile: { editor: "thermos", variantId: "red" } })).toEqual({ editor: "thermos", variantId: "red" });
+    expect(one({ quote: uv("red") })).toBeUndefined();
+    expect(one({ quote: { kind: "dtf", garmentId: "g", sizes: [], zones: [] }, editor: "apparel", studio })).toBeUndefined();
+    // The file is gone: a new one is asked for anyway.
+    expect(one({ quote: uv("red"), editor: "thermos", studio }, {}, { metaStatus: "missing" })).toBeUndefined();
   });
 });

@@ -12,6 +12,7 @@ import { shopCustomerStatus, type ShopCustomerStatus } from "../customerStatus";
 import { shopLineDescriber } from "../orders";
 import { buildShopOrderView, type ShopOrderView } from "../orderView";
 import { deleteShopOrderFiles } from "../shopFiles";
+import { studioFileOfOrderLine, type ShopStudioFile } from "@/lib/storefront/design";
 import { buildRepeatLines, groupCustomerFiles, orderNeedsFiles, type CustomerFile, type RepeatLine } from "./accountRules";
 
 /**
@@ -137,7 +138,10 @@ export async function repeatAccountOrder(
   // Print-shop products and business cards are not catalog items: their listing images.
   const images = new Map([...printShopListing(lang, { withHidden: true }), ...catalog.products].map((p) => [p.slug, p.image]));
   const t = shopT(lang);
-  return buildRepeatLines(o.orderLines, (quote: ShopQuoteLine) => {
+  // Repeats made before lines kept `studioFile`: the first order of the same file knows.
+  const origins = await loadReusableShopFiles(customerId, o.orderLines.flatMap((l) => l.files.map((f) => f.fileUrl)));
+  const source = o.orderLines.map((l) => ({ ...l, studioFile: l.files.map((f) => origins.get(f.fileUrl)?.[0]).find((x) => x != null) ?? null }));
+  return buildRepeatLines(source, (quote: ShopQuoteLine) => {
     let text = null;
     try {
       text = describeQuoteLine(quote, labels, t);
@@ -198,15 +202,37 @@ export async function deleteAccountFile(
 }
 
 /**
- * The checkout may reuse a stored `shop-orders/…` key («Repetă comanda»)
- * only for its owner, and only while the object is still there.
+ * The stored `shop-orders/…` keys («Repetă comanda») this account may reuse:
+ * its own only, and only while the object is still there. Each comes with what
+ * its orders say the file was made for (`studioFile`): the Studio's print for
+ * one colour / size, from the order itself, whatever the browser sends. Empty
+ * for a customer's own file.
  */
-export async function ownsReusableShopFile(customerId: string | null | undefined, key: string): Promise<boolean> {
-  if (!customerId || !key.startsWith(SHOP_ORDER_FILE_PREFIX)) return false;
+export async function loadReusableShopFiles(
+  customerId: string | null | undefined,
+  keys: readonly string[],
+): Promise<Map<string, ShopStudioFile[]>> {
+  const out = new Map<string, ShopStudioFile[]>();
+  const stored: string[] = [...new Set(keys)].filter((k) => k.startsWith(SHOP_ORDER_FILE_PREFIX));
+  if (!customerId || stored.length === 0) return out;
   const rows = await prisma.file.findMany({
-    where: { fileUrl: key },
-    select: { metaStatus: true, order: { select: { shopCustomerId: true } } },
-    take: 50,
+    where: { fileUrl: { in: stored } },
+    select: {
+      fileUrl: true,
+      metaStatus: true,
+      order: { select: { shopCustomerId: true } },
+      orderLine: { select: { shopLineData: true } },
+    },
   });
-  return rows.length > 0 && rows.every((r) => r.order.shopCustomerId === customerId) && rows.some((r) => r.metaStatus !== "missing");
+  for (const key of stored) {
+    const own = rows.filter((r) => r.fileUrl === key);
+    if (own.length === 0 || own.some((r) => r.order.shopCustomerId !== customerId)) continue;
+    if (own.every((r) => r.metaStatus === "missing")) continue;
+    out.set(key, own.flatMap((r) => studioFileOfOrderLine(r.orderLine.shopLineData) ?? []));
+  }
+  return out;
+}
+
+export async function ownsReusableShopFile(customerId: string | null | undefined, key: string): Promise<boolean> {
+  return (await loadReusableShopFiles(customerId, [key])).has(key);
 }

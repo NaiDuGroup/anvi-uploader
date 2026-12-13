@@ -129,6 +129,37 @@ export function designVariantMismatch(studio: Pick<ShopLineStudio, "variantId"> 
   return !!studio?.variantId && ordered != null && studio.variantId !== ordered;
 }
 
+/**
+ * A Studio print file carried on without its design («Repetă comanda» reuses
+ * the stored file only): the variant it was drawn and approved for, and the
+ * editor that can draw it again. The line may be ordered on that variant only.
+ */
+export interface ShopStudioFile {
+  editor: ShopEditorKind;
+  variantId: string;
+}
+
+/** A stored `studioFile`; null when absent or malformed. */
+export function parseStudioFile(v: unknown): ShopStudioFile | null {
+  if (!isObj(v) || !isShopEditorKind(v.editor)) return null;
+  if (typeof v.variantId !== "string" || v.variantId.length === 0 || v.variantId.length > 64) return null;
+  return { editor: v.editor, variantId: v.variantId };
+}
+
+/**
+ * What the file of an order line (`OrderLine.shopLineData`) was made for: a
+ * Studio line's approved variant — the ordered one for orders made before it
+ * was stored — or what a repeated line carried on. Null for an own file and
+ * for products without one variant (cards, flyers, garments).
+ */
+export function studioFileOfOrderLine(shopLineData: unknown): ShopStudioFile | null {
+  if (!isObj(shopLineData)) return null;
+  const d = shopLineData;
+  if (!isObj(d.studio) || !isShopEditorKind(d.editor)) return parseStudioFile(d.studioFile);
+  const ordered: string | null = isObj(d.quote) ? designLineVariantId(d.quote as unknown as ShopQuoteLine) : null;
+  return ordered ? parseStudioFile({ editor: d.editor, variantId: d.studio.variantId ?? ordered }) : null;
+}
+
 /** ANVI Studio link (written the `/shop/...` way; pass it through `href()`). */
 export function studioEditorPath(
   kind: ShopEditorKind,

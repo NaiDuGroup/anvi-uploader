@@ -19,7 +19,7 @@ vi.mock("@/lib/findClientByOrderPhone", () => ({ findClientIdByOrderPhone: vi.fn
 const files = vi.hoisted(() => ({ copyUploadToShopOrders: vi.fn(), readShopFileIfSmall: vi.fn() }));
 vi.mock("./shopFiles", () => files);
 vi.mock("./account/customers", () => ({ findOrCreateShopCustomer: vi.fn(async () => ({ id: "cust-1" })) }));
-vi.mock("./account/data", () => ({ ownsReusableShopFile: vi.fn(async () => false) }));
+vi.mock("./account/data", () => ({ loadReusableShopFiles: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/mug/mugVariant", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/mug/mugVariant")>()),
   loadMugVariant: vi.fn(async () => ({ id: "m-1", sellPrice: 100 })),

@@ -30,7 +30,7 @@ vi.mock("./shopFiles", () => files);
 
 const accounts = vi.hoisted(() => ({ findOrCreateShopCustomer: vi.fn() }));
 vi.mock("./account/customers", () => accounts);
-const accountData = vi.hoisted(() => ({ ownsReusableShopFile: vi.fn() }));
+const accountData = vi.hoisted(() => ({ loadReusableShopFiles: vi.fn() }));
 vi.mock("./account/data", () => accountData);
 const lineLabels = vi.hoisted(() => ({ loadShopLineLabels: vi.fn() }));
 vi.mock("@/lib/storefront/lineLabelsServer", () => lineLabels);
@@ -109,7 +109,7 @@ beforeEach(() => {
   }));
   clients.findClientIdByOrderPhone.mockResolvedValue("client-7");
   accounts.findOrCreateShopCustomer.mockResolvedValue({ id: "cust-by-email" });
-  accountData.ownsReusableShopFile.mockResolvedValue(false);
+  accountData.loadReusableShopFiles.mockResolvedValue(new Map());
   lineLabels.loadShopLineLabels.mockResolvedValue(null);
   // No balances found: every line is treated as available (the stock tests set their own).
   db.stockVariant.findMany.mockResolvedValue([]);
@@ -688,12 +688,12 @@ describe("runShopCheckout — storefront account", () => {
   });
 
   it("«Repetă comanda»: a stored shop-orders key is reused (no copy) for its signed-in owner", async () => {
-    accountData.ownsReusableShopFile.mockResolvedValue(true);
+    accountData.loadReusableShopFiles.mockResolvedValue(new Map([[STORED, []]]));
     const b = body();
     (b.lines[0] as { files: unknown[] }).files = [{ fileKey: STORED, fileName: "logo.png" }];
     const res = await runShopCheckout(b, DEV, { customerId: "cust-session" });
     expect(res.status).toBe(201);
-    expect(accountData.ownsReusableShopFile).toHaveBeenCalledWith("cust-session", STORED);
+    expect(accountData.loadReusableShopFiles).toHaveBeenCalledWith("cust-session", expect.arrayContaining([STORED]));
     expect(files.copyUploadToShopOrders).not.toHaveBeenCalled();
     expect(create.resolveOrderLines.mock.calls[0]![0][0].files[0].fileUrl).toBe(STORED);
   });

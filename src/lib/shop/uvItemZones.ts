@@ -1,5 +1,6 @@
-import type { PublicUvLineInput } from "@/lib/publicQuote/publicQuoteSchema";
+import { parsePublicQuoteLine, type PublicUvLineInput } from "@/lib/publicQuote/publicQuoteSchema";
 import { shopUvItemProductForSku } from "@/lib/storefront/catalogConfig";
+import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
 import { parseUvPrintNorms } from "@/lib/uv/uvPrintNorms";
 import { stockItemPrintArea, stockItemPrintSizeEditable } from "@/lib/uv/stockItems";
 
@@ -8,7 +9,7 @@ import { stockItemPrintArea, stockItemPrintSizeEditable } from "@/lib/uv/stockIt
  * not sell, or a print side it does not offer (a `uvItem` prints one side: the
  * shop's «main» front zone — a bottle's back is not sold).
  */
-export type ShopUvItemZoneCode = "uv_zone_size_mismatch" | "uv_zone_side_unavailable" | "uv_print_norms_mismatch";
+export type ShopUvItemZoneCode = "uv_zone_size_mismatch" | "uv_zone_side_unavailable";
 
 export interface ShopUvItemRow {
   sku: string;
@@ -17,13 +18,33 @@ export interface ShopUvItemRow {
 
 const near = (a: number | undefined, b: number): boolean => a != null && Math.abs(a - b) < 0.001;
 
-/** The line prints the way the item card says (as `simpleQuoteLine` builds it). */
-function asOnCard(line: Parameters<typeof shopUvItemZoneError>[0], attributes: unknown): boolean {
-  const n = parseUvPrintNorms(attributes);
-  const transfer: boolean = n.transfer === true;
-  if ((line.technique === "transfer") !== transfer) return false;
-  // UV-DTF: the engine fixes white and varnish itself.
-  return transfer || line.zones.every((z) => z.whiteLayers === n.whiteLayers && z.varnish === n.varnish && z.primer === n.primer);
+/**
+ * A raw cart quote with the item card's current print norms (white layers,
+ * varnish, primer, direct or UV-DTF), as `simpleQuoteLine` builds it. The
+ * customer never chooses them and the item price includes them, so the card
+ * always wins: a cart (or an order being repeated) older than a change of the
+ * card is printed the new way instead of refused, and crafted values do
+ * nothing. Lines of other kinds and items outside the shop's catalog are
+ * returned as they are. Pure.
+ */
+export function withCardPrintNorms(raw: unknown, items: ReadonlyMap<string, ShopUvItemRow>): unknown {
+  const p = parsePublicQuoteLine(raw);
+  if (!p.ok || p.line.kind !== "uv" || p.line.source !== "stock" || !p.line.variantId) return raw;
+  const item = items.get(p.line.variantId);
+  if (!item || !shopUvItemProductForSku(item.sku)) return raw;
+  const n = parseUvPrintNorms(item.attributes);
+  const line: PublicUvLineInput = {
+    ...p.line,
+    zones: p.line.zones.map((z) => ({
+      ...z,
+      whiteLayers: n.transfer ? UV_DTF_WHITE_LAYERS : n.whiteLayers,
+      varnish: n.varnish,
+      primer: n.primer,
+    })),
+  };
+  // Direct printing is the line without a technique, as the shop sends it.
+  delete line.technique;
+  return n.transfer ? { ...line, technique: "transfer" } : line;
 }
 
 /**
@@ -37,16 +58,14 @@ function asOnCard(line: Parameters<typeof shopUvItemZoneError>[0], attributes: u
  *   and dealers; from the shop it must be the card's own, whatever the item;
  * - no print area: the product's fallback zone (`fallbackPrintAreaCm`).
  *
- * How it is printed (white layers, varnish, primer, direct or UV-DTF) is the
- * card's too: the customer does not choose it and the item price includes it,
- * so a line asking for anything else is refused (`uv_print_norms_mismatch`).
+ * How it is printed is the card's too, set by `withCardPrintNorms`.
  *
  * Any zone beyond the one front zone the product offers is refused
  * (`uv_zone_side_unavailable`), whatever the card. Other SKUs pass (the public
  * quote prices any UV item). Pure.
  */
 export function shopUvItemZoneError(
-  line: Pick<PublicUvLineInput, "source" | "zones"> & { technique?: PublicUvLineInput["technique"] },
+  line: Pick<PublicUvLineInput, "source" | "zones">,
   item: ShopUvItemRow | null,
 ): ShopUvItemZoneCode | null {
   if (line.source !== "stock" || !item) return null;
@@ -54,7 +73,6 @@ export function shopUvItemZoneError(
   if (config?.mode === "simple" && (line.zones.length > 1 || line.zones.some((z) => z.placement !== "front"))) {
     return "uv_zone_side_unavailable";
   }
-  if (config && !asOnCard(line, item.attributes)) return "uv_print_norms_mismatch";
   const card = stockItemPrintArea(item.attributes);
   const editable: boolean = card != null && stockItemPrintSizeEditable(item.attributes);
   if (card && !editable) return null;

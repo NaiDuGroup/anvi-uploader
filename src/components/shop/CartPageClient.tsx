@@ -159,6 +159,8 @@ function CartRow({
   /** Made in the shop-mode editor: «Editează designul» reopens it and saves back into this line. */
   const editorOpts = { slug: line.slug, variant: designLineVariantId(line.quote), edit: line.id };
   const otherVariant: boolean = designVariantMismatch(line.design?.studio, line.quote);
+  /** «Repetă comanda»: the Studio's file of an earlier order on another colour / size than it was made for. */
+  const otherVariantFile: boolean = designVariantMismatch(line.studioFile, line.quote);
   const designHref: string | null =
     // (a UV mug / pen line carries a design only when the Studio made it — `parseLineDesign`)
     line.design && isStudioQuoteKind(line.design.editor, line.quote)
@@ -230,6 +232,14 @@ function CartRow({
             {t("designOtherVariant")}
             <Link href={designHref} className="underline">
               {t("designOtherVariantFix")}
+            </Link>
+          </span>
+        ) : null}
+        {otherVariantFile ? (
+          <span role="alert" className="flex flex-wrap items-center gap-x-2 rounded-lg bg-(--err-soft) px-3 py-2 text-sm font-semibold text-(--err)" data-cart-design-variant>
+            {t("studioFileOtherVariant")}
+            <Link href={editHref} className="underline">
+              {t("studioFileOtherVariantFix")}
             </Link>
           </span>
         ) : null}

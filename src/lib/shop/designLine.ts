@@ -7,6 +7,7 @@ import {
   STUDIO_APPROVAL_CHECKS,
   designVariantMismatch,
   type ShopEditorKind,
+  type ShopStudioFile,
 } from "@/lib/storefront/design";
 import type { ShopQuoteLine } from "@/lib/storefront/types";
 import type { AdminOrderLineInput, FileInput } from "@/lib/validations";
@@ -91,6 +92,14 @@ export function shopDesignApprovalProblem(design: ShopCheckoutDesign | undefined
   if (quote && designVariantMismatch(design.studio, quote)) return "studio_other_variant";
   if (!isStudioTemplateId(design.layout.templateId)) return null;
   return design.studio?.approvedAt ? null : "studio_not_approved";
+}
+
+/**
+ * A reused Studio print file («Repetă comanda», no design on the line) is good
+ * for the variant it was made for only (`studio_file_other_variant`).
+ */
+export function studioFileProblem(file: ShopStudioFile | undefined, quote: ShopQuoteLine): "studio_file_other_variant" | null {
+  return designVariantMismatch(file, quote) ? "studio_file_other_variant" : null;
 }
 
 export type ShopCheckoutDesign = z.infer<typeof shopLineDesignSchema>;
