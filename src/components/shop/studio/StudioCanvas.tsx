@@ -125,14 +125,34 @@ function touchAngle(a: Touch, b: Touch): number {
 }
 
 export function StudioCanvas(props: StudioCanvasProps) {
-  const { doc, spec, assets, redrawKey, selectedId, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, reserve, backdrop = null, viewArea = null } = props;
+  const { doc, spec, assets, redrawKey, selectedId, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, backdrop = null } = props;
   const surface: StudioSurface = doc.surfaces.find((s) => s.id === spec.id) ?? doc.surfaces[0]!;
   const W: number = surface.widthMm;
   const H: number = surface.heightMm;
 
   // ─── Size + view ───────────────────────────────────────────────────────
   const boxRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [liveSize, setSize] = useState({ w: 0, h: 0 });
+  // Picking a layer opens toolbars and panels beside the canvas. While a finger or the mouse button is down the view
+  // stays as it was at the press: resized under the pointer, the layer being dragged would jump by the difference.
+  const liveView = { size: liveSize, reserve: props.reserve, viewArea: props.viewArea ?? null };
+  const [held, setHeld] = useState<typeof liveView | null>(null);
+  const { size, reserve, viewArea } = held ?? liveView;
+  const hold = () => setHeld((h) => h ?? liveView);
+  const holding: boolean = held != null;
+  useEffect(() => {
+    if (!holding) return;
+    const release = (e: Event) => {
+      // Until the last finger is up.
+      if ("touches" in e && (e as TouchEvent).touches.length > 0) return;
+      setHeld(null);
+    };
+    const events = ["mouseup", "touchend", "touchcancel", "blur"] as const;
+    for (const e of events) window.addEventListener(e, release);
+    return () => {
+      for (const e of events) window.removeEventListener(e, release);
+    };
+  }, [holding]);
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
@@ -419,7 +439,11 @@ export function StudioCanvas(props: StudioCanvasProps) {
   return (
     <div
       ref={boxRef}
-      className="relative h-full w-full touch-none select-none"
+      className="relative h-full w-full touch-none overflow-hidden select-none"
+      onTouchStartCapture={hold}
+      onMouseDownCapture={(e) => {
+        if (e.button === 0) hold();
+      }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
       data-studio-canvas
