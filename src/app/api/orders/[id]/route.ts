@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runAfter } from "@/lib/runAfter";
+import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { adminUpdateShopEvents, notifyShopOrder } from "@/lib/email/shopNotify";
 import { prisma } from "@/lib/prisma";
 import { updateOrderSchema, type UpdateOrderInput } from "@/lib/validations";
@@ -388,6 +389,9 @@ export async function PATCH(
             })),
           }),
         );
+      }
+      if (validated.addFiles?.length || validated.removeFileIds?.length) {
+        await measure("fileMutations", () => renameGeneratedLayoutsInTx(tx, id));
       }
 
       let urgencyRemoved = false;
