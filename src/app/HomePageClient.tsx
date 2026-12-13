@@ -235,7 +235,7 @@ function PrivacyModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
+      <div className="absolute inset-0 touch-none bg-black/50" />
       <div className="relative bg-white rounded-2xl shadow-xl max-w-md w-full p-6 text-gray-900">
         <button
           onClick={onClose}

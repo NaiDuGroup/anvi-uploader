@@ -169,7 +169,6 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
   useBodyScrollLock();
   const { t } = useLanguageStore();
   const wb = t.workshopBoard;
-  const backdropRef = useRef<HTMLDivElement>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
@@ -393,15 +392,9 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
     }
   }, [canConfirmSheets, spec, filteredLines, sheetsCount, wb, onStockChanged]);
 
-  function handleBackdropClick(e: React.MouseEvent<HTMLDivElement>) {
-    if (e.target === backdropRef.current) onClose();
-  }
-
   return (
     <div
-      ref={backdropRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-      onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
       aria-label={wb.layoutModalTitle(group.label)}

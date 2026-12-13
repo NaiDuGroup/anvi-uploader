@@ -62,13 +62,9 @@ function CashPaidDialogBody({
       aria-modal
       aria-labelledby="cash-paid-title"
     >
-      <button
-        type="button"
-        className="absolute inset-0 z-0 cursor-default touch-none"
-        aria-label={C.cancel}
-        onClick={() => {
-          if (!busy) onClose();
-        }}
+      <div
+        className="absolute inset-0 z-0 touch-none"
+        aria-hidden
       />
       <div className="relative z-10 max-h-[92dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl border border-gray-200 bg-white p-4 shadow-xl sm:rounded-2xl sm:p-6">
         <div className="flex items-start gap-3">

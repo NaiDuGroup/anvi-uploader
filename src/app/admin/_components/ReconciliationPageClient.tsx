@@ -611,7 +611,7 @@ function CrossPayerModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
+      <div className="absolute inset-0 touch-none bg-black/50" />
       <div
         role="dialog"
         aria-labelledby="cross-payer-title"
@@ -1625,7 +1625,6 @@ function ActModal({
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-6">
       <div
         className="absolute inset-0 touch-none bg-black/40"
-        onClick={onClose}
         aria-hidden
       />
       <div
@@ -2161,7 +2160,7 @@ function PosSettleModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 touch-none bg-black/50" onClick={onClose} />
+      <div className="absolute inset-0 touch-none bg-black/50" />
       <div
         role="dialog"
         aria-labelledby="pos-settle-title"
@@ -3082,7 +3081,7 @@ function StatementDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 touch-none bg-black/30" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 touch-none bg-black/30" aria-hidden />
       <aside className="relative flex h-full w-full max-w-3xl flex-col overflow-y-auto overscroll-contain bg-white shadow-xl">
         <div className="sticky top-0 z-10 flex items-start justify-between border-b border-gray-100 bg-white px-5 py-4">
           <div className="min-w-0">

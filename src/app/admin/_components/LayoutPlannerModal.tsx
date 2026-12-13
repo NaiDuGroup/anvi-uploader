@@ -500,7 +500,6 @@ export function LayoutPlannerModal({
   useBodyScrollLock();
   const { t } = useLanguageStore();
   const wb = t.workshopBoard;
-  const backdropRef = useRef<HTMLDivElement>(null);
   const confirmInFlightRef = useRef(false);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -961,15 +960,9 @@ export function LayoutPlannerModal({
     wb,
   ]);
 
-  function handleBackdropClick(e: React.MouseEvent<HTMLDivElement>) {
-    if (e.target === backdropRef.current) onClose();
-  }
-
   return (
     <div
-      ref={backdropRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-      onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
       aria-label={wb.layoutModalTitle(group.label)}
