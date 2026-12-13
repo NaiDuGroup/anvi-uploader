@@ -333,6 +333,7 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
   let atStart: Record<string, number> = {};
 
   const variantOf = (sku: string) => prisma.stockVariant.findUniqueOrThrow({ where: { sku } });
+  let uvSettingsBefore: unknown;
   const balances = async () => Object.fromEntries(await Promise.all(Object.entries(COLOURS).map(async ([c, sku]) => [c, Number((await variantOf(sku)).stockQuantity)] as const)));
 
   beforeAll(async () => {
@@ -351,9 +352,14 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
       createdItems.push(made.id);
     }
     atStart = await balances();
+    // As on prod: with no price per m² a second zone is refused earlier, as «no price», and the side check never runs.
+    const uv = await prisma.printMethod.findUniqueOrThrow({ where: { code: "uv" } });
+    uvSettingsBefore = uv.settings;
+    await prisma.printMethod.update({ where: { code: "uv" }, data: { settings: { ...(uv.settings as object), retailPricePerSqmMdl: 500 } } });
   });
 
   afterAll(async () => {
+    if (uvSettingsBefore !== undefined) await prisma.printMethod.update({ where: { code: "uv" }, data: { settings: uvSettingsBefore as object } });
     const ids = (await prisma.stockVariant.findMany({ where: { sku: { in: Object.values(COLOURS) } }, select: { id: true } })).map((v) => v.id);
     // Items that were here before keep their balances: the test orders' write-offs go with the orders.
     await prisma.stockMovement.deleteMany({ where: { orderId: { in: orderIds } } });
