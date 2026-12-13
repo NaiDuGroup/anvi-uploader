@@ -45,6 +45,8 @@ const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl());
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
+import { orderConsentPayload } from "@/lib/orderConsent";
+import { loadWalkInThermos } from "@/lib/thermos/walkInProduct";
 import { toDealerWizardBootstrap } from "@/lib/dealerWizardBootstrap";
 import { loadWizardBootstrap } from "@/lib/wizardBootstrap";
 import { repeatAccountOrder } from "@/lib/shop/account/data";
@@ -52,6 +54,7 @@ import { runShopCheckout } from "@/lib/shop/checkout";
 import { checkoutLine } from "@/lib/storefront/cart";
 import { allShopSkus, mapShopCatalog } from "@/lib/storefront/catalogConfig";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
+import { POST as createPublicOrder } from "@/app/api/orders/route";
 import { POST as createCabinetOrder } from "@/app/api/cabinet/orders/route";
 import { GET as getCabinetOrder } from "@/app/api/cabinet/orders/[id]/route";
 import { POST as staffFileMeta } from "@/app/api/files/meta/route";
@@ -597,5 +600,198 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
     // With the stock switch on the shop stops it instead.
     const checked = await runShopCheckout(shopBody(black.id, 60, { widthCm: 17, heightCm: 2.5 }), { ...SHOP_ENV, SHOP_STOCK_CHECK: "1" }, { payOnDelivery: true });
     expect(checked).toMatchObject({ status: 422, body: { reason: "out_of_stock", available: start.black } });
+  });
+
+  describe("walk-in page (POST /api/orders, productType thermos)", () => {
+    const userIds: string[] = [];
+    const clientIds: string[] = [];
+    const tokens = { dealer: "", retail: "", staff: "" };
+    const KEY = "uploads/1778657608040-zAnrGJal-termos.png";
+    const walkIn = (variantId: string, over: Record<string, unknown> = {}) => ({
+      productType: "thermos",
+      phone: `+3736${stamp}9`,
+      thermosVariantId: variantId,
+      quantity: 1,
+      file: { fileName: "termos.png", fileUrl: KEY },
+      consent: orderConsentPayload(),
+      ...over,
+    });
+    // Each call from its own address: the limiter counts orders per IP.
+    let ip = 0;
+    const post = (body: unknown) => {
+      const r = req("/api/orders", "POST", body);
+      r.headers.set("x-forwarded-for", `198.51.100.${++ip}`);
+      return createPublicOrder(r);
+    };
+    const created = async (res: Response) => {
+      const body = (await res.json()) as { id: string };
+      expect(res.status, JSON.stringify(body)).toBe(201);
+      orderIds.push(body.id);
+      const order = await prisma.order.findUniqueOrThrow({ where: { id: body.id }, include: { orderLines: { include: { files: true } } } });
+      return { body, order, line: order.orderLines[0]!, uv: parseUvLineData(order.orderLines[0]!.uvLineData)! };
+    };
+
+    beforeAll(async () => {
+      for (const isDealer of [true, false]) {
+        const client = await prisma.studioCustomer.create({
+          data: { kind: "INDIVIDUAL", phone: `+3739${stamp}${isDealer ? 1 : 2}`, personName: `IT walk-in ${stamp}`, isDealer },
+        });
+        const user = await prisma.user.create({
+          data: { name: `it-walkin-${isDealer}-${stamp}@anvi.test`, role: "customer", password: hashPassword("x"), studioCustomerId: client.id },
+        });
+        clientIds.push(client.id);
+        userIds.push(user.id);
+        tokens[isDealer ? "dealer" : "retail"] = await createSession(user.id);
+      }
+      const staff = await prisma.user.create({ data: { name: `it-walkin-staff-${stamp}@anvi.test`, role: "admin", password: hashPassword("x") } });
+      userIds.push(staff.id);
+      tokens.staff = await createSession(staff.id);
+    });
+    afterAll(async () => {
+      await prisma.stockMovement.deleteMany({ where: { orderId: { in: orderIds } } });
+      await prisma.order.deleteMany({ where: { OR: [{ id: { in: orderIds } }, { createdBy: { in: userIds } }] } });
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+      await prisma.studioCustomer.deleteMany({ where: { id: { in: clientIds } } });
+    });
+    beforeEach(() => {
+      cookieJar.customer = null;
+      cookieJar.admin = null;
+    });
+
+    it("guest: 220 with the print, the line staff would make, stock written off and given back in the trash", async () => {
+      const gold = await variantOf(COLOURS.gold);
+      const start = await balances();
+      const { body, order, line, uv } = await created(await post(walkIn(gold.id, { quantity: 2, notes: "до пятницы" })));
+      expect(Object.keys(body).sort()).toEqual(["id", "orderNumber", "publicToken"]);
+      expect(await balances()).toEqual({ ...start, gold: start.gold - 2 });
+      expect(order).toMatchObject({ status: "NEW", isWorkshop: false, createdBy: null, needsProcurement: false, productType: "uv_print", notes: "до пятницы" });
+      expect(Number(order.price)).toBe(440);
+      expect(order.consentAt).not.toBeNull();
+      expect(order.consentVersion).toBe(orderConsentPayload().version);
+      expect(uv.quantity).toBe(2);
+      expect(uv.item).toMatchObject({ variantId: gold.id, categoryCode: "thermoses" });
+      expect(uv.zones).toHaveLength(1);
+      expect(uv.zones[0]).toMatchObject({ id: "main", widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, includedInItem: true });
+      expect(line.files).toMatchObject([{ fileUrl: KEY, copies: 2, color: "color", paperType: "uv:main" }]);
+
+      // Exactly the line of a staff order.
+      cookieJar.admin = tokens.staff;
+      const staff = await createAdminOrder(
+        req("/api/admin/orders", "POST", {
+          phone: `+3736${stamp}9`,
+          lines: [
+            {
+              productType: "uv_print",
+              uv: { source: "stock", variantId: gold.id, quantity: 2, zones: [{ id: "main", placement: "front", widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false }] },
+              files: [{ fileName: "termos.png", fileUrl: KEY, copies: 2, color: "color", paperType: "uv:main" }],
+            },
+          ],
+        }),
+      );
+      const made = await created(staff);
+      expect(made.line.uvLineData).toEqual(line.uvLineData);
+      expect(made.line.stockVariantId).toBe(line.stockVariantId);
+
+      for (const id of [order.id, made.order.id]) expect((await trashOrder(req(`/api/orders/${id}`, "DELETE"), ctx(id))).status).toBeLessThan(300);
+      expect(await balances()).toEqual(start);
+    });
+
+    it("more than the shelf holds waits for procurement, the balance untouched", async () => {
+      const black = await variantOf(COLOURS.black);
+      const start = await balances();
+      const { order } = await created(await post(walkIn(black.id, { quantity: 60 })));
+      expect(order.needsProcurement).toBe(true);
+      expect(JSON.stringify(order.procurementMeta)).toContain(black.id);
+      expect(await balances()).toEqual(start);
+    });
+
+    it("dealer 130 to the workshop, retail customer 220 — phone, client and price from the session", async () => {
+      const red = await variantOf(COLOURS.red);
+      const dealerPrice = Number(red.dealerPrice);
+      expect(dealerPrice).toBeLessThan(220);
+      cookieJar.customer = tokens.dealer;
+      const dealer = await created(await post(walkIn(red.id, { phone: "+37399999999" })));
+      expect(dealer.order).toMatchObject({ status: "SENT_TO_WORKSHOP", isWorkshop: true, clientId: clientIds[0], createdBy: userIds[0], phone: `+3739${stamp}1`, consentAt: null });
+      expect(Number(dealer.order.price)).toBe(dealerPrice);
+      cookieJar.customer = tokens.retail;
+      const retail = await created(await post(walkIn(red.id)));
+      expect(retail.order).toMatchObject({ status: "NEW", isWorkshop: false, clientId: clientIds[1] });
+      expect(Number(retail.order.price)).toBe(220);
+    });
+
+    it("forged bodies create nothing: another price, size, line, variant, file or amount", async () => {
+      const gold = await variantOf(COLOURS.gold);
+      const hidden = await variantOf(COLOURS.hidden);
+      const category = await prisma.stockCategory.findUniqueOrThrow({ where: { code: "thermoses" } });
+      const others = await prisma.stockCategory.create({ data: { code: `it-walkin-${stamp}`, kind: "product", nameRu: "x", nameRo: "x", nameEn: "x", unit: "pcs", printMethods: ["uv"] } });
+      const sku = (n: string) => `IT-WALKIN-${n}-${stamp}`;
+      // A UV item of another category, and a thermos the public product does not sell.
+      const made = await Promise.all(
+        [[others.id, sku("UV")], [category.id, sku("THERMOS")]].map(([categoryId, s]) =>
+          prisma.stockItem.create({
+            data: { categoryId: categoryId!, sku: s!, nameRu: "x", nameRo: "x", nameEn: "x", attributes: ATTRS, variants: { create: { sku: s!, sellPrice: 1, stockQuantity: 5 } } },
+            include: { variants: true },
+          }),
+        ),
+      );
+      const start = await balances();
+      const orders = await prisma.order.count();
+      try {
+        const zone = { id: "main", placement: "front", widthCm: 5, heightCm: 2, whiteLayers: 1, varnish: false, primer: false };
+        const uv = { source: "stock", variantId: gold.id, quantity: 1, zones: [zone] };
+        const bad: [string, unknown][] = [
+          ["price", walkIn(gold.id, { price: 1 })],
+          ["zones", walkIn(gold.id, { zones: [zone] })],
+          ["uv", walkIn(gold.id, { uv })],
+          ["size", walkIn(gold.id, { widthCm: 20, heightCm: 20 })],
+          ["customerType", walkIn(gold.id, { customerType: "dealer" })],
+          ["lines", walkIn(gold.id, { lines: [{ productType: "uv_print", uv, files: [] }] })],
+          ["hidden variant", walkIn(hidden.id)],
+          ["another category", walkIn(made[0]!.variants[0]!.id)],
+          ["another thermos", walkIn(made[1]!.variants[0]!.id)],
+          ["unknown variant", walkIn("7c9e6679-7425-40de-944b-e07fc1f90ae7")],
+          ["quantity 0", walkIn(gold.id, { quantity: 0 })],
+          ["quantity 1.5", walkIn(gold.id, { quantity: 1.5 })],
+          ["over the guest cap", walkIn(gold.id, { quantity: 1001 })],
+          ["phone", walkIn(gold.id, { phone: "Naddy Instagram" })],
+          ["no phone", walkIn(gold.id, { phone: undefined })],
+          ["file link", walkIn(gold.id, { file: { fileName: "a.png", fileUrl: "https://example.com/a.png" } })],
+          ["file of an order", walkIn(gold.id, { file: { fileName: "a.png", fileUrl: "shop-orders/1778657608040-zAnrGJal-a.png" } })],
+          ["no file", walkIn(gold.id, { file: undefined })],
+          ["plain uv_print", { phone: `+3736${stamp}9`, productType: "uv_print", uv, files: [{ fileName: "a.png", fileUrl: KEY, copies: 1, color: "color" }] }],
+        ];
+        for (const [what, body] of bad) {
+          const res = await post(body);
+          expect(res.status, what).toBe(400);
+          expect(await res.text(), what).not.toMatch(/cost|130/i);
+        }
+        expect(await prisma.order.count()).toBe(orders);
+        expect(await balances()).toEqual(start);
+      } finally {
+        await prisma.stockItem.deleteMany({ where: { id: { in: made.map((i) => i.id) } } });
+        await prisma.stockCategory.delete({ where: { id: others.id } });
+      }
+    });
+
+    it("the order limit per address covers it", async () => {
+      const body = walkIn("7c9e6679-7425-40de-944b-e07fc1f90ae7");
+      let last = 0;
+      for (let i = 0; i < 200 && last !== 429; i++) {
+        const r = req("/api/orders", "POST", body);
+        r.headers.set("x-forwarded-for", `203.0.113.${Number(stamp) % 250}`);
+        last = (await createPublicOrder(r)).status;
+      }
+      expect(last).toBe(429);
+    });
+
+    it("the page's product: four colours at 220 in each language, no cost, dealer price or internal name", async () => {
+      const products = (await loadWalkInThermos())!;
+      expect(products.ru.variants.map((v) => v.price)).toEqual([220, 220, 220, 220]);
+      expect(products.ro.variants.map((v) => v.label)).toEqual(["Alb", "Roșu", "Auriu", "Negru"]);
+      expect(products.en.variants).toHaveLength(4);
+      const text = JSON.stringify(products);
+      expect(text).not.toMatch(/cost|dealer|purchase|VALRIDI|LUNPRIM/i);
+      expect(text).not.toMatch(/\b(130|170)\b/);
+    });
   });
 });

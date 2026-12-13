@@ -72,7 +72,7 @@ describe("routeShopRequest", () => {
   });
 
   it("sends staff, cabinet and uploader pages to print.anvi.md with the same path", () => {
-    for (const p of ["/admin", "/admin/orders", "/cabinet", "/cabinet/login", "/approve/abc", "/track/abc", "/mug/x", "/notebook/a/b", "/pen/1"]) {
+    for (const p of ["/admin", "/admin/orders", "/cabinet", "/cabinet/login", "/approve/abc", "/track/abc", "/mug/x", "/notebook/a/b", "/pen/1", "/thermos"]) {
       expect(route(p, "anvi.md", "?q=1")).toEqual({ kind: "redirect", location: `https://print.anvi.md${p}?q=1`, status: 307 });
     }
     // Only whole segments: /administrare would be a storefront page.
