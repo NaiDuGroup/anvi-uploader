@@ -9,7 +9,6 @@ import {
 } from "@/lib/orderPriceDecimal";
 import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
-import { nanoid } from "nanoid";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { applyManualLinePriceToResolved } from "@/lib/orderLines/applyManualLinePrice";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
@@ -21,6 +20,7 @@ import {
   normalizeAdminOrderLineInputs,
   OrderLineLimitError,
 } from "@/lib/adminOrderCreateHelpers";
+import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import {
   createOrderWithResolvedLines,
   resolveOrderLines,
@@ -29,6 +29,9 @@ import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import { isStaffOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKeys";
 import { recordLibraryUse } from "@/lib/library/libraryUsage";
 
+const staffOrder: OrderAnswer = (o) => serializeOrderWithPrice(o);
+
+/** Order from the staff wizard. The same `submitId` sent again (the answer got lost) gives the order already made. */
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
@@ -42,6 +45,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const submission = new OrderSubmission();
   try {
     const body = await request.json();
     const validated = createAdminOrderSchema.parse(body);
@@ -56,6 +60,9 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+
+    const earlier = await submission.earlier(validated.submitId, { accountId: user.id, phone: validated.phone }, staffOrder);
+    if (earlier) return earlier;
 
     let clientId: string | null | undefined = validated.clientId ?? undefined;
     let phoneForOrder = validated.phone;
@@ -114,7 +121,7 @@ export async function POST(request: NextRequest) {
         createdBy: user.id,
         sentToWorkshopBy: user.id,
         assignedTo: user.id,
-        publicToken: nanoid(21),
+        publicToken: submission.publicToken,
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       },
       resolved,
@@ -129,12 +136,14 @@ export async function POST(request: NextRequest) {
           select: {
             id: true,
             orderId: true,
+            order: { select: { deletedAt: true } },
             invoice: { select: { clientId: true, status: true } },
           },
         });
         if (
           lineItem &&
-          lineItem.orderId == null &&
+          // Also when the order it was linked to is in the trash: this one takes its place.
+          (lineItem.orderId == null || lineItem.order?.deletedAt != null) &&
           (lineItem.invoice.status === "DRAFT" ||
             lineItem.invoice.status === "ISSUED") &&
           lineItem.invoice.clientId === clientId
@@ -147,8 +156,11 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(serializeOrderWithPrice(order), { status: 201 });
+    return NextResponse.json(staffOrder(order), { status: 201 });
   } catch (error) {
+    // The same submission was being saved at the same moment: its transaction won, this one left nothing.
+    const earlier = await submission.afterError(error);
+    if (earlier) return earlier;
     if (error instanceof OrderLineLimitError) {
       return NextResponse.json(
         { error: "Too many positions", code: error.code },

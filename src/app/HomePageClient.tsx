@@ -16,6 +16,8 @@ import { ThermosIcon } from "@/components/icons/ThermosIcon";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
+import { OrderSendError, orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
+import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
@@ -344,9 +346,10 @@ export default function HomePageClient({
   }, [cabinetSession.status, cabinetPhone]);
   const [notes, setNotes] = useState("");
   const [gdprAccepted, setGdprAccepted] = useState(false);
+  const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
   /** Reason the last submit failed, shown above the submit button. */
-  const [submitError, setSubmitError] = useState<"rateLimited" | "fileTooLarge" | "failed" | null>(null);
+  const [submitError, setSubmitError] = useState<"rateLimited" | "fileTooLarge" | "failed" | Exclude<OrderSendFailure, "rejected"> | null>(null);
   const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 });
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
@@ -501,6 +504,11 @@ export default function HomePageClient({
       // Anti-bot check (no-op unless TURNSTILE_PROTECT_UPLOADER=1).
       await ensureTurnstilePass();
       const resolvedFiles = getResolvedFiles();
+      const submitId = submitIds.for({
+        phone,
+        notes: notes.trim(),
+        files: resolvedFiles.map((f) => ({ file: f.linkUrl ?? f.file, copies: f.copies, color: f.color, paperType: f.paperType })),
+      });
       const total = resolvedFiles.length;
       setUploadProgress({ current: 0, total });
 
@@ -562,32 +570,14 @@ export default function HomePageClient({
         });
       }
 
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone,
-          notes: notes.trim() || undefined,
-          files: fileData,
-          consent: orderConsentPayload(),
-        }),
+      const order = await sendOrder<OrderResult>("/api/orders", {
+        submitId,
+        phone,
+        notes: notes.trim() || undefined,
+        files: fileData,
+        consent: orderConsentPayload(),
       });
-
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as {
-          error?: string;
-          detail?: string;
-        };
-        if (body.detail || body.error) {
-          console.error(
-            "[/api/orders] %s — %s",
-            body.error ?? `HTTP ${res.status}`,
-            body.detail ?? "(no detail)",
-          );
-        }
-        throw new Error(res.status === 429 ? "rate_limited" : (body.error ?? "Failed to create order"));
-      }
-      const order = await res.json();
+      submitIds.clear();
       setOrderResult({
         id: order.id,
         orderNumber: order.orderNumber,
@@ -596,8 +586,9 @@ export default function HomePageClient({
     } catch (err) {
       console.error("Submission error:", err);
       const message = err instanceof Error ? err.message : "";
+      const sent = orderSendFailure(err);
       setSubmitError(
-        message === "rate_limited" ? "rateLimited" : message === "file_too_large" ? "fileTooLarge" : "failed",
+        sent && sent !== "rejected" ? sent : message === "rate_limited" || (err instanceof OrderSendError && err.status === 429) ? "rateLimited" : message === "file_too_large" ? "fileTooLarge" : "failed",
       );
     } finally {
       setSubmitting(false);
@@ -1262,7 +1253,9 @@ export default function HomePageClient({
                   ? t.upload.errorRateLimited
                   : submitError === "fileTooLarge"
                     ? t.upload.errorFileTooLarge
-                    : t.upload.errorSubmitFailed}
+                    : submitError === "failed"
+                      ? t.upload.errorSubmitFailed
+                      : orderSendText(submitError, t.orderSend)}
               </p>
             )}
 

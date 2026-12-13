@@ -94,6 +94,9 @@ import {
   type SlotPaperPrint,
 } from "@/app/admin/_components/AdminPaperRowFields";
 import { getPdfPageCount } from "@/app/admin/_lib/pdfPageCount";
+import { orderSendFailure, orderSendText, sendOrder } from "@/lib/orderSubmit/sendOrder";
+import { useSubmitIds } from "@/hooks/useSubmitIds";
+import { pickedFileId } from "@/lib/orderSubmit/submitIds";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import {
   paperPrintFromStoredFile,
@@ -1395,22 +1398,16 @@ async function postDealerOrder(
   notes: string,
   dryRun: boolean,
   urgent?: boolean,
+  /** See `SubmitIds`; a price preview needs none. */
+  submitId?: string,
 ): Promise<DealerQuoteResponse> {
-  const res = await fetch("/api/cabinet/orders", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      notes: notes.trim() || undefined,
-      dryRun: dryRun || undefined,
-      urgent: urgent || undefined,
-      lines: lines.map(toDealerLine),
-    }),
+  return sendOrder<DealerQuoteResponse>("/api/cabinet/orders", {
+    submitId,
+    notes: notes.trim() || undefined,
+    dryRun: dryRun || undefined,
+    urgent: urgent || undefined,
+    lines: lines.map(toDealerLine),
   });
-  const body = (await res.json().catch(() => ({}))) as DealerQuoteResponse;
-  if (!res.ok) {
-    throw new Error(body.code ?? body.error ?? "Failed to create order");
-  }
-  return body;
 }
 
 /**
@@ -3217,6 +3214,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const submitIds = useSubmitIds();
+  // «Повторить заказ» of another order is a new submission.
+  useEffect(() => submitIds.clear(), [submitIds, sourceOrderId]);
   const [error, setError] = useState("");
   const [designsHydrating, setDesignsHydrating] = useState(false);
   // Per-file upload progress shown on the confirm step while submitting a NEW
@@ -6573,6 +6573,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     return withGiftSetBoxLines(lines, giftSetTemplates);
   }
 
+  /**
+   * The id of this order's content: the very lines that will be sent, with the
+   * picked files in place of their upload keys, and the rest of the form. The
+   * page count is read from the file in the background, so it is no change made
+   * in the form. Only a retry of the unchanged form finds it again — every
+   * opening of the wizard and every placed order starts anew.
+   */
+  async function contentSubmitId(form: Record<string, unknown>): Promise<string> {
+    const lines = await buildCreateLines(async (file) => ({ fileName: file.name, fileUrl: `picked:${pickedFileId(file)}` }));
+    return submitIds.for({
+      ...form,
+      lines: lines.map((l) => ({ ...l, files: l.files.map((f) => ({ ...f, pageCount: undefined })) })),
+    });
+  }
+
   async function handleSubmit(): Promise<void> {
     // Ref guard: the `submitting` state update is async, so a fast
     // double-click on the submit button can fire two `handleSubmit`
@@ -6680,6 +6695,17 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         >,
       );
 
+      const staffForm = {
+        phone: customer.phone,
+        clientName: customer.clientName.trim() || undefined,
+        clientId: customer.selectedClient?.id,
+        notes: customer.notes.trim() || undefined,
+        price: priceField,
+        fromInvoiceLineItemId: fromInvoiceLineItemId ?? undefined,
+      };
+      const submitId: string = await contentSubmitId(
+        dealerMode ? { notes: customer.notes.trim(), urgent: dealerUrgentForSubmit() === true } : staffForm,
+      );
       const lines: AdminOrderLineInput[] = await buildCreateLines(
         uploadFile,
         (slotId, status) => setUploadStatuses((prev) => ({ ...prev, [slotId]: status })),
@@ -6688,34 +6714,29 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
       setUploadPhase("creating");
       if (dealerMode) {
-        const created = await postDealerOrder(lines, customer.notes, false, dealerUrgentForSubmit());
+        const created = await postDealerOrder(lines, customer.notes, false, dealerUrgentForSubmit(), submitId);
+        submitIds.clear();
         router.push(created.id ? `/cabinet/orders/${created.id}` : backHref);
         router.refresh();
         navigated = true;
         return;
       }
-      await createAdminOrder({
-        phone: customer.phone,
-        clientName: customer.clientName.trim() || undefined,
-        clientId: customer.selectedClient?.id,
-        notes: customer.notes.trim() || undefined,
-        price: priceField,
-        lines,
-        fromInvoiceLineItemId: fromInvoiceLineItemId ?? undefined,
-      });
+      await createAdminOrder({ ...staffForm, submitId, lines });
+      submitIds.clear();
 
       router.push(backHref);
       router.refresh();
       navigated = true;
     } catch (err) {
       setError(
-        err instanceof Error && err.message === "artwork_larger_than_ordered"
+        orderSendText(orderSendFailure(err), t.orderSend, !dealerMode) ??
+        (err instanceof Error && err.message === "artwork_larger_than_ordered"
           ? t.fileMeta.check.blocked
           : err instanceof Error && err.message === DEALER_ORDER_LOCKED_CODE
             ? t.dealerOrder.lockedNow
             : err instanceof Error && err.message === "urgency_unavailable"
               ? t.dealerUrgency.unavailableError
-            : formatLfAdminOrderSaveError(err, t.admin.newOrderPage, t.dtf.errors, t.uv.errors, t.sublimation.errors),
+            : formatLfAdminOrderSaveError(err, t.admin.newOrderPage, t.dtf.errors, t.uv.errors, t.sublimation.errors)),
       );
       // Surface which file failed: flip any still-uploading entry to "error".
       setUploadStatuses((prev) => {

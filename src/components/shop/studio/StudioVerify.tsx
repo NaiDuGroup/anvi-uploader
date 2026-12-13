@@ -391,7 +391,7 @@ export function StudioVerifyScreen({
         await host.beforeUpload();
         const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, false);
         setSaving(null);
-        host.onDone({ variantId: variant.id, file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, backFile: made.backFile ? { fileKey: made.backFile.fileKey, fileName: made.backFile.fileName } : null, preview: made.preview ?? made.thumb });
+        host.onDone({ variantId: variant.id, design: JSON.stringify(api.doc.surfaces), file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, backFile: made.backFile ? { fileKey: made.backFile.fileKey, fileName: made.backFile.fileName } : null, preview: made.preview ?? made.thumb });
         return;
       }
       const out = await exportStudioForCart(api, setSaving, productLook);

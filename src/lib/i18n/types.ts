@@ -1922,6 +1922,14 @@ export interface TranslationDictionary {
     fileFront: string;
     fileBack: string;
   };
+  /** Why an order form was not sent (`lib/orderSubmit/sendOrder.ts`). */
+  orderSend: {
+    lost: string;
+    offline: string;
+    signedOut: string;
+    conflict: string;
+    staffConflict: string;
+  };
   approve: {
     title: string;
     subtitle: string;

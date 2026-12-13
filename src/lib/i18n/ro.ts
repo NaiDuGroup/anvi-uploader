@@ -1784,6 +1784,13 @@ export const ro: TranslationDictionary = {
     previewAlt: "Designul tău pe pernă",
     unavailable: "Momentan perna nu poate fi comandată. Încearcă mai târziu sau contactează studioul.",
   },
+  orderSend: {
+    lost: "Conexiunea s-a întrerupt și răspunsul nu a ajuns. Comanda poate fi deja creată. Nu schimbați nimic și apăsați butonul încă o dată: a doua comandă nu va apărea.",
+    offline: "Nu există conexiune cu serverul. Verificați internetul și încercați din nou.",
+    signedOut: "Sesiunea din cabinet s-a încheiat. Intrați din nou și verificați lista comenzilor: comanda poate fi deja creată.",
+    conflict: "Comanda poate fi deja creată. Dacă erați în cabinetul personal, intrați din nou și verificați lista comenzilor. Dacă nu aveți cabinet, sunați la studio.",
+    staffConflict: "Comanda poate fi deja creată din alt cont. Verificați lista comenzilor.",
+  },
   approve: {
     title: "Aprobați designul cănii",
     subtitle: "Vă rugăm să examinați designul de mai jos. Puteți roti previzualizarea 3D pentru a vedea toate laturile.",

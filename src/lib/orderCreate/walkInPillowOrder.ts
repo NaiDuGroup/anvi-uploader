@@ -1,5 +1,4 @@
 import "server-only";
-import { nanoid } from "nanoid";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { GUEST_PRODUCT_MAX_QUANTITY, isValidOrderPhone } from "@/lib/guestOrderLimits";
@@ -15,7 +14,7 @@ import {
 } from "@/lib/sublimation/sublimationConstants";
 import { SublimationLineError } from "@/lib/sublimation/sublimationLineCalc";
 import { AdminOrderResolveError, buildOrderDenormalizedScalars, computeOrderProductTypeForAdmin } from "@/lib/adminOrderCreateHelpers";
-import { isOrderUploadKey, orderConsentSchema, type AdminOrderLineInput } from "@/lib/validations";
+import { isOrderUploadKey, orderConsentSchema, submitIdSchema, type AdminOrderLineInput } from "@/lib/validations";
 import { createOrderWithResolvedLines, resolveOrderLines, type ResolvedOrderLines } from "./orderLines";
 import type { WalkInThermosContact } from "./walkInThermosOrder";
 
@@ -32,6 +31,7 @@ import type { WalkInThermosContact } from "./walkInThermosOrder";
 export const walkInPillowOrderSchema = z
   .object({
     productType: z.literal(WALK_IN_PILLOW_TYPE),
+    submitId: submitIdSchema.optional(),
     phone: z.string().trim().min(8).max(200).optional(),
     notes: z.string().max(500).optional(),
     pillowVariantId: z.string().uuid(),
@@ -118,7 +118,7 @@ export async function createWalkInPillowOrder(
         : {}),
       ...(contact.clientName ? { clientName: contact.clientName } : {}),
       clientId: contact.clientId ?? undefined,
-      publicToken: nanoid(21),
+      publicToken: contact.publicToken,
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       ...(contact.consent ?? {}),
     },

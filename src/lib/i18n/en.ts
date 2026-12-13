@@ -1775,6 +1775,13 @@ export const en: TranslationDictionary = {
     previewAlt: "Your design on the pillow",
     unavailable: "The pillow cannot be ordered right now. Try later or contact the studio.",
   },
+  orderSend: {
+    lost: "The connection was lost and the answer did not arrive. The order may already have been created. Change nothing and press the button again: a second order will not appear.",
+    offline: "No connection to the server. Check your internet and try again.",
+    signedOut: "Your sign-in has ended. Sign in again and check your orders: the order may already have been created.",
+    conflict: "This order may already have been created. If you were signed in, sign in again and check your orders. If you have no account, call the studio.",
+    staffConflict: "This order may already have been created under another account. Check the order list.",
+  },
   approve: {
     title: "Approve Mug Design",
     subtitle: "Please review the mug design below. You can rotate the 3D preview to see all sides.",

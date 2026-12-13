@@ -18,6 +18,9 @@ import { WIZARD_NAV_BUTTON_CLASS } from "@/components/ui/wizardNavButton";
 import { OrderConsentCheckbox } from "@/components/upload/OrderConsentCheckbox";
 import { OrderSuccessContact } from "@/components/upload/OrderSuccessContact";
 import { MAX_ADMIN_COPIES } from "@/app/admin/_components/orderForms";
+import { orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
+import { SubmitErrorNote } from "@/components/upload/SubmitErrorNote";
+import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
 import { useIdleReset } from "@/hooks/useIdleReset";
 import { useStepHistory } from "@/hooks/useStepHistory";
@@ -64,6 +67,8 @@ interface OrderResult {
 interface Artwork {
   source: "studio" | "file";
   variantId: string;
+  /** What is printed, whatever the upload is called: approving the same design again is the same order. */
+  content: string;
   file: { fileKey: string; fileName: string };
   /** Pillow printed on both sides. */
   backFile: { fileKey: string; fileName: string } | null;
@@ -115,8 +120,9 @@ export function WalkInProductPage({
   const [notes, setNotes] = useState("");
   const [copiesStr, setCopiesStr] = useState("1");
   const [gdprAccepted, setGdprAccepted] = useState(false);
+  const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
-  const [submitFailed, setSubmitFailed] = useState(false);
+  const [submitFailed, setSubmitFailed] = useState<{ kind: OrderSendFailure | null } | null>(null);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -158,7 +164,7 @@ export function WalkInProductPage({
       onBusy: setStudioBusy,
       beforeUpload: ensureTurnstilePass,
       onDone: (d: StudioHostDesign) => {
-        setArtwork({ source: "studio", variantId: d.variantId, file: d.file, backFile: d.backFile ?? null, preview: d.preview });
+        setArtwork({ source: "studio", variantId: d.variantId, content: d.design, file: d.file, backFile: d.backFile ?? null, preview: d.preview });
         setStudio("behind");
         setStep("details");
       },
@@ -212,6 +218,7 @@ export function WalkInProductPage({
   // The studio's own computer: what an earlier visitor left goes after five minutes, and when «back» brings the page from memory.
   const reset = () => {
     setVisit((n) => n + 1);
+    submitIds.clear();
     setStudio("off");
     setPhase("start");
     setStudioBusy(false);
@@ -227,7 +234,7 @@ export function WalkInProductPage({
     setCopiesStr("1");
     setGdprAccepted(false);
     setSubmitting(false);
-    setSubmitFailed(false);
+    setSubmitFailed(null);
     setOrderResult(null);
   };
   const resetRef = useRef(reset);
@@ -247,11 +254,13 @@ export function WalkInProductPage({
 
   const toDetails = () => {
     if (ownFile?.status !== "done" || !ownVariant || !ownReady) return;
+    const back = sides === 2 && ownBack?.status === "done" ? { fileKey: ownBack.ref.fileKey, fileName: ownBack.ref.fileName } : null;
     setArtwork({
       source: "file",
       variantId: ownVariant.id,
+      content: [ownFile.ref.fileKey, ...(back ? [back.fileKey] : [])].join("|"),
       file: { fileKey: ownFile.ref.fileKey, fileName: ownFile.ref.fileName },
-      backFile: sides === 2 && ownBack?.status === "done" ? { fileKey: ownBack.ref.fileKey, fileName: ownBack.ref.fileName } : null,
+      backFile: back,
       preview: null,
     });
     setStep("details");
@@ -270,29 +279,25 @@ export function WalkInProductPage({
   const submit = async () => {
     if (!gdprAccepted || !artwork || !copiesValid) return;
     setSubmitting(true);
-    setSubmitFailed(false);
+    setSubmitFailed(null);
     try {
       // Anti-bot check (no-op unless TURNSTILE_PROTECT_UPLOADER=1).
       await ensureTurnstilePass();
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productType: kind,
-          phone,
-          notes: notes.trim() || undefined,
-          quantity: copies,
-          ...(pillow
-            ? {
-                pillowVariantId: artwork.variantId,
-                files: [artwork.file, ...(artwork.backFile ? [artwork.backFile] : [])].map((f, i) => ({ side: i === 0 ? "front" : "back", fileName: f.fileName, fileUrl: f.fileKey })),
-              }
-            : { thermosVariantId: artwork.variantId, file: { fileName: artwork.file.fileName, fileUrl: artwork.file.fileKey } }),
-          consent: orderConsentPayload(),
-        }),
+      const order = await sendOrder<OrderResult>("/api/orders", {
+        productType: kind,
+        submitId: submitIds.for({ phone, notes: notes.trim(), quantity: copies, variantId: artwork.variantId, content: artwork.content }),
+        phone,
+        notes: notes.trim() || undefined,
+        quantity: copies,
+        ...(pillow
+          ? {
+              pillowVariantId: artwork.variantId,
+              files: [artwork.file, ...(artwork.backFile ? [artwork.backFile] : [])].map((f, i) => ({ side: i === 0 ? "front" : "back", fileName: f.fileName, fileUrl: f.fileKey })),
+            }
+          : { thermosVariantId: artwork.variantId, file: { fileName: artwork.file.fileName, fileUrl: artwork.file.fileKey } }),
+        consent: orderConsentPayload(),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const order = (await res.json()) as OrderResult;
+      submitIds.clear();
       setOrderResult({ id: order.id, orderNumber: order.orderNumber, publicToken: order.publicToken });
       // Nothing of the visitor stays on the page (it may be the studio's computer).
       setStudio("off");
@@ -301,7 +306,7 @@ export function WalkInProductPage({
       setOwnBack(null);
     } catch (err) {
       console.error(`Walk-in ${kind} submission error:`, err);
-      setSubmitFailed(true);
+      setSubmitFailed({ kind: orderSendFailure(err) });
     } finally {
       setSubmitting(false);
     }
@@ -577,10 +582,8 @@ export function WalkInProductPage({
               <p className="text-sm text-gray-600 text-center leading-relaxed">{t.pen.confirmHint}</p>
               <OrderConsentCheckbox checked={gdprAccepted} onChange={setGdprAccepted} />
               {submitFailed && !submitting && (
-                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-center text-sm text-red-700">
-                  {t.common.unexpectedError} — {t.common.tryAgain}
-                </p>
-              )}
+              <SubmitErrorNote text={orderSendText(submitFailed.kind, t.orderSend) ?? `${t.common.unexpectedError} — ${t.common.tryAgain}`} />
+            )}
               <div className="flex gap-3">
                 <Button variant="outline" onClick={back} className={WIZARD_NAV_BUTTON_CLASS} size="lg" disabled={submitting}>
                   <ChevronLeft className="w-4 h-4" /> {t.upload.back}

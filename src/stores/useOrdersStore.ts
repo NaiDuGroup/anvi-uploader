@@ -1,5 +1,6 @@
 "use client";
 
+import { OrderSendError, sendOrder } from "@/lib/orderSubmit/sendOrder";
 import { startTransition } from "react";
 import { create } from "zustand";
 import { orderPollFingerprint } from "@/lib/orderPollFingerprint";
@@ -944,30 +945,15 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
     },
 
     createAdminOrder: async (data: CreateAdminOrderInput) => {
-      const res = await fetch("/api/admin/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+      await sendOrder("/api/admin/orders", data).catch((err: unknown) => {
+        // The wizard words the server's reason by its `error`.
+        throw err instanceof OrderSendError && err.kind === "rejected" ? new Error(err.body.error ?? "Failed to create order") : err;
       });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as {
-          error?: string;
-          detail?: string;
-        };
-        // Surface the technical reason to the browser console so the team
-        // can read it from DevTools next time the wizard shows "Failed to
-        // create order" — the visible toast/banner stays human-friendly.
-        if (body.detail || body.error) {
-          console.error(
-            "[createAdminOrder] %s — %s",
-            body.error ?? `HTTP ${res.status}`,
-            body.detail ?? "(no detail)",
-          );
-        }
-        throw new Error(body.error ?? "Failed to create order");
-      }
+      // The order is placed: a list that did not reload is no failure of it.
       set({ page: 1 });
-      await get().fetchOrders(false, { replaceList: true });
+      await get()
+        .fetchOrders(false, { replaceList: true })
+        .catch((err: unknown) => console.error("[createAdminOrder] list reload failed:", err));
     },
   };
 });

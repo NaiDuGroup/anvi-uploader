@@ -50,6 +50,8 @@ export type StudioHostPhase = (typeof STUDIO_HOST_PHASES)[number];
 
 export interface StudioHostDesign {
   variantId: string;
+  /** The design itself as text: equal when the same one is approved again. */
+  design: string;
   file: { fileKey: string; fileName: string };
   /** Pillow printed on both sides: the print file of the back. */
   backFile?: { fileKey: string; fileName: string } | null;

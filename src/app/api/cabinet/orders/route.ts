@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDealerOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKeys";
-import { nanoid } from "nanoid";
 import { ZodError } from "zod";
 import { uvErrorCodeFromZodIssues } from "@/lib/uv/uvErrors";
 import { prisma } from "@/lib/prisma";
@@ -40,6 +39,7 @@ import {
   OrderLineLimitError,
 } from "@/lib/adminOrderCreateHelpers";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
+import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import { createOrderWithResolvedLines, resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import { cabinetLinesDoneSummary } from "@/lib/ownerLineFileReplace";
@@ -306,13 +306,25 @@ export async function GET(request: NextRequest) {
 }
 
 /**
+ * Only what the dealer wizard needs to open the new order: the created row
+ * carries raw line JSON with costs, so it is never echoed back.
+ */
+const wizardOrder: OrderAnswer = (o) => ({
+  id: o.id,
+  orderNumber: o.orderNumber,
+  price: serializeOrderPrice(o.price),
+  urgencyFeeMdl: toFeeMdl(o.urgencyFee),
+});
+
+/**
  * Order from the dealer cabinet's order wizard (same positions as the staff
  * wizard: DTF, UV, sublimation, stock items, large format, sheets, …).
  *
  * The contact is the logged-in dealer, every line is priced on the server at
  * the dealer tier, and the order goes straight to the workshop like other
  * dealer cabinet orders. `dryRun: true` only prices the lines (the confirm
- * step shows that total before the files are uploaded).
+ * step shows that total before the files are uploaded). The same `submitId`
+ * sent again (the answer got lost) gives the order already made.
  */
 export async function POST(request: NextRequest) {
   const user = await getCustomerSessionUser();
@@ -323,6 +335,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const submission = new OrderSubmission();
   try {
     const validated = dealerWizardOrderSchema.parse(await request.json());
     // Own uploads and links only: library / storefront keys are not the dealer's.
@@ -337,6 +350,11 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+
+    const earlier = validated.dryRun
+      ? null
+      : await submission.earlier(validated.submitId, { accountId: user.id, phone: contact.phone }, wizardOrder);
+    if (earlier) return earlier;
 
     const lineInputs: AdminOrderLineInput[] = expandToOneFilePerLine(
       validated.lines.map((line) => ({ ...line, customerType: "dealer" as const })),
@@ -394,7 +412,7 @@ export async function POST(request: NextRequest) {
         isWorkshop: true,
         createdBy: user.id,
         sentToWorkshopBy: user.id,
-        publicToken: nanoid(21),
+        publicToken: submission.publicToken,
         expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
         ...(urgencyFee !== null ? dealerUrgencyOnColumns(urgencyFee, user.id, new Date()) : {}),
       },
@@ -417,18 +435,11 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // Only what the dealer wizard needs to open the new order: the created row
-    // carries raw line JSON with costs, so it is never echoed back.
-    return NextResponse.json(
-      {
-        id: order.id,
-        orderNumber: order.orderNumber,
-        price: serializeOrderPrice(order.price),
-        urgencyFeeMdl: toFeeMdl(order.urgencyFee),
-      },
-      { status: 201 },
-    );
+    return NextResponse.json(wizardOrder(order), { status: 201 });
   } catch (error) {
+    // The same submission was being saved at the same moment: its transaction won, this one left nothing.
+    const earlier = await submission.afterError(error);
+    if (earlier) return earlier;
     if (error instanceof OrderLineLimitError) {
       return NextResponse.json({ error: "Too many positions", code: error.code }, { status: 400 });
     }

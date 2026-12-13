@@ -1,0 +1,71 @@
+/**
+ * Sending an order form (`POST /api/orders` and the order wizard's routes) and
+ * telling apart why it failed, for a message in plain words:
+ *
+ * - `lost`: the request went out and no answer of ours came back, so the order
+ *   may exist. The same form sent again gives that very order (`submitIds.ts`);
+ * - `offline`: no connection before the order was sent (a file upload);
+ * - `signedOut`: the cabinet or staff session is over;
+ * - `conflict`: the order was made by another account (a session that ended
+ *   between two tries) — trying again cannot help;
+ * - `rejected`: the server answered why it refused.
+ */
+export type OrderSendFailure = "lost" | "offline" | "signedOut" | "conflict" | "rejected";
+
+export interface OrderErrorBody {
+  error?: string;
+  detail?: string;
+  code?: string;
+}
+
+export class OrderSendError extends Error {
+  constructor(
+    readonly kind: OrderSendFailure,
+    readonly status = 0,
+    readonly body: OrderErrorBody = {},
+  ) {
+    super(body.code ?? body.error ?? kind);
+    this.name = "OrderSendError";
+  }
+}
+
+/** The platform's answer, not ours: the route may have finished its work. */
+const GATEWAY = new Set([502, 503, 504]);
+
+export async function sendOrder<T>(url: string, body: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  } catch {
+    throw new OrderSendError("lost");
+  }
+  // Null: cut on the way, or a page of the platform instead of our JSON.
+  const json = (await res.json().catch(() => null)) as (T & OrderErrorBody) | null;
+  if (GATEWAY.has(res.status) || (res.ok && json == null)) throw new OrderSendError("lost", res.status);
+  if (res.ok) return json!;
+  const answer: OrderErrorBody = json ?? {};
+  if (answer.error || answer.detail) console.error("[%s] %s — %s", url, answer.error ?? `HTTP ${res.status}`, answer.detail ?? "(no detail)");
+  throw new OrderSendError(res.status === 401 ? "signedOut" : answer.code === "submit_conflict" ? "conflict" : "rejected", res.status, answer);
+}
+
+/** What went wrong with any step of the submission; null for an error of another kind. */
+export function orderSendFailure(error: unknown): OrderSendFailure | null {
+  if (error instanceof OrderSendError) return error.kind;
+  // `fetch` without a connection: «Failed to fetch», «Load failed», «NetworkError when…».
+  if (error instanceof TypeError && /fetch|load failed|network|connection/i.test(error.message)) return "offline";
+  return null;
+}
+
+export interface OrderSendTexts {
+  lost: string;
+  offline: string;
+  signedOut: string;
+  conflict: string;
+  staffConflict: string;
+}
+
+/** The message for it; null = the form's own text (the server's reason, a wrong field…). */
+export function orderSendText(failure: OrderSendFailure | null, t: OrderSendTexts, staff = false): string | null {
+  if (failure == null || failure === "rejected") return null;
+  return failure === "conflict" && staff ? t.staffConflict : t[failure];
+}

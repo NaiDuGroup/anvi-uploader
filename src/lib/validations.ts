@@ -156,6 +156,9 @@ const SHARED_QUANTITY_MAX = Math.max(
   FLYER_MAX_QUANTITY,
 );
 
+/** Random id of one submission of an order form: a repeated request answers with the order already made (`orderReplay.ts`). Version 4 only: the public link is derived from it. */
+export const submitIdSchema = z.uuidv4();
+
 /** Mug / notebook / pen layout bounds: far above what the editors produce. */
 const LAYOUT_SHORT_STRING_MAX = 200;
 const LAYOUT_TEXT_MAX = 5000;
@@ -636,6 +639,7 @@ export const orderConsentSchema = z.object({
 
 export const createOrderSchema = z
   .object({
+    submitId: submitIdSchema.optional(),
     // Phone is optional at the schema level. The route-level handler is
     // responsible for either sourcing it from a logged-in customer session
     // (cabinet flow) or rejecting the request when anonymous and missing.
@@ -976,6 +980,7 @@ export const adminOrderLineSchema = z.object({
 
 export const createAdminOrderSchema = z
   .object({
+    submitId: submitIdSchema.optional(),
     phone: z.string().min(8, "Phone number must be at least 8 characters"),
     clientName: z.string().max(100).optional(),
     clientId: z.string().uuid().optional(),
@@ -1088,6 +1093,7 @@ export type CreateAdminOrderInput = z.infer<typeof createAdminOrderSchema>;
  */
 export const dealerWizardOrderSchema = z
   .object({
+    submitId: submitIdSchema.optional(),
     notes: z.string().max(500).optional(),
     /** When true, only price the lines (files may be placeholders); nothing is saved. */
     dryRun: z.boolean().optional(),
