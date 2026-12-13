@@ -75,3 +75,29 @@ export const CATALOG: SublimationCatalogJson = {
   settings: SETTINGS,
   consumableCosts: COSTS,
 };
+
+/** Finished pillow = satin cover (10 in stock, cost 50) + insert (4 in stock, cost 35); second side +50 retail. */
+export const SATIN_PILLOW: SublimationStockItemJson = {
+  ...PILLOW,
+  id: uuid(40),
+  itemId: uuid(41),
+  itemNames: { ro: "Pernă satin", ru: "Подушка сатин", en: "Satin pillow" },
+  name: "Pernă satin",
+  sku: "PILLOW-SATIN-40",
+  variantLabel: null,
+  stockQuantity: 4,
+  unitCostMdl: 85,
+  printArea: { widthCm: 27, heightCm: 27 },
+  component: {
+    variantId: uuid(42),
+    sku: "PILLOW-INSERT-40",
+    names: { ro: "Umplutură 40×40", ru: "Наполнитель 40×40", en: "Insert 40×40" },
+    variantLabel: null,
+    quantity: 1,
+    stockQuantity: 4,
+    unitCostMdl: 35,
+    ownStockQuantity: 10,
+  },
+  secondSidePriceMdl: 50,
+  secondSideDealerPriceMdl: null,
+};

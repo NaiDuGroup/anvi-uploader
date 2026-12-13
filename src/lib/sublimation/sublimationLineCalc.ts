@@ -20,6 +20,8 @@ export enum SublimationLineErrorCode {
   SizeInvalid = "subl_size_required",
   /** Client source without the client item. */
   ClientItemRequired = "subl_client_item_required",
+  /** Two sides asked for an item without a second-side price on its stock card. */
+  SecondSideNotOffered = "subl_second_side_not_offered",
 }
 
 export class SublimationLineError extends Error {
@@ -72,8 +74,54 @@ export function sublimationUnitPrice(
   return { tierMinQty: tier.minQty, priceSource: "tier", unitPriceMdl: tier.priceMdl };
 }
 
+/** What {@link sublimationStockLinePrice} reads of a blank. */
+export interface SublimationPricedItem {
+  priceTiers: readonly GarmentPriceTier[];
+  dealerPriceMdl: number | null;
+  component?: unknown;
+  secondSidePriceMdl?: number | null;
+  secondSideDealerPriceMdl?: number | null;
+}
+
+/** A dealer's line the stock card has no dealer price for: the studio prices it («Ждёт цены»). */
+export function sublimationDealerPriceMissing(item: SublimationPricedItem, twoSided: boolean): boolean {
+  return (
+    (item.component != null && item.dealerPriceMdl == null) || (twoSided && item.secondSideDealerPriceMdl == null)
+  );
+}
+
 /**
- * Epson use for `quantity` items: category norm × pieces × (1 + waste %).
+ * Price per piece of a stock line with its second side. Null when the blank
+ * has no price. Items that are whole by themselves keep the rule of
+ * {@link sublimationUnitPrice} (no dealer price → retail); an assembled item
+ * or a second side without its dealer price is not priced for a dealer at all
+ * (`priceNotSet`), never sold at a guessed price.
+ */
+export function sublimationStockLinePrice(
+  item: SublimationPricedItem,
+  quantity: number,
+  customerType: SublimationCustomerType,
+  twoSided: boolean,
+): Pick<
+  SublimationLinePricing,
+  "tierMinQty" | "priceSource" | "unitPriceMdl" | "secondSideUnitPriceMdl" | "priceNotSet"
+> | null {
+  if (twoSided && item.secondSidePriceMdl == null) {
+    throw new SublimationLineError(SublimationLineErrorCode.SecondSideNotOffered);
+  }
+  if (customerType === "dealer" && sublimationDealerPriceMissing(item, twoSided)) {
+    return { tierMinQty: 1, priceSource: "dealer", unitPriceMdl: 0, priceNotSet: true };
+  }
+  const base = sublimationUnitPrice(item, quantity, customerType);
+  if (!base || !twoSided) return base;
+  const retail: number = item.secondSidePriceMdl ?? 0;
+  // Like the piece price: a dealer never pays more than retail.
+  const second: number = customerType === "dealer" ? Math.min(item.secondSideDealerPriceMdl ?? retail, retail) : retail;
+  return { ...base, unitPriceMdl: roundMoney2(base.unitPriceMdl + second), secondSideUnitPriceMdl: second };
+}
+
+/**
+ * Epson use for `quantity` prints (pieces × printed sides): category norm × prints × (1 + waste %).
  * Paper is taken in whole sheets per line (rounded up: several small blanks
  * share a sheet); tape is converted to metres (the slot unit).
  */
@@ -104,14 +152,25 @@ export interface SublimationLineTotals {
 
 export function computeSublimationLineTotals(input: {
   quantity: number;
-  unitPrice: Pick<SublimationLinePricing, "tierMinQty" | "priceSource" | "unitPriceMdl">;
+  /** Printed sides per piece (1 by default): each takes its own paper, tape and ink. */
+  sides?: 1 | 2;
+  unitPrice: Pick<
+    SublimationLinePricing,
+    "tierMinQty" | "priceSource" | "unitPriceMdl" | "secondSideUnitPriceMdl" | "priceNotSet"
+  >;
   unitItemCostMdl: number;
+  /** Part of `unitItemCostMdl` that is the component. */
+  unitComponentCostMdl?: number;
   norm: SublimationNorm;
   wastePct: number;
   consumableCosts: SublimationConsumableCosts;
 }): SublimationLineTotals {
   const { quantity, consumableCosts: c } = input;
-  const consumption: SublimationConsumption = computeSublimationConsumption(input.norm, quantity, input.wastePct);
+  const consumption: SublimationConsumption = computeSublimationConsumption(
+    input.norm,
+    quantity * (input.sides ?? 1),
+    input.wastePct,
+  );
   const pricing: SublimationLinePricing = {
     ...input.unitPrice,
     totalSellPriceMdl: roundMoney2(quantity * input.unitPrice.unitPriceMdl),
@@ -122,6 +181,7 @@ export function computeSublimationLineTotals(input: {
   const inkCostMdl: number = roundMoney2(consumption.inkMl * c.inkPerMlMdl);
   const costs: SublimationLineCosts = {
     unitItemCostMdl: input.unitItemCostMdl,
+    ...(input.unitComponentCostMdl != null ? { unitComponentCostMdl: input.unitComponentCostMdl } : {}),
     itemCostMdl,
     paperCostMdl,
     tapeCostMdl,

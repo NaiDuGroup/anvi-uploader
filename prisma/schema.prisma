@@ -1219,7 +1219,7 @@ model User {
 /// "hide from list" toggle without racing the object storage sweeper.
 model WorkshopBatchLayout {
   id          String    @id @default(uuid())
-  /// "notebook" | "pen" | "freepack" | "mug"
+  /// "notebook" | "pen" | "freepack" | "mug" | "pillow"
   kind        String
   /// Object storage key (e.g. `uploads/workshop-batches/1738…-abcd1234-batch.png`).
   fileKey     String    @map("file_key")
@@ -1981,34 +1981,45 @@ model StockItem {
 
 /// Colour + size (or the single variant of a plain item). Holds the balance and cost.
 model StockVariant {
-  id            String   @id @default(uuid())
-  itemId        String   @map("item_id")
-  sku           String   @unique
+  id                    String   @id @default(uuid())
+  itemId                String   @map("item_id")
+  sku                   String   @unique
   /// Display label, e.g. «чёрный / M».
-  label         String?
+  label                 String?
   /// { color?, colorHex?, size? }
-  options       Json     @default("{}")
+  options               Json     @default("{}")
   /// Cached sum of movements, in the category unit.
-  stockQuantity Decimal  @default(0) @map("stock_quantity") @db.Decimal(16, 6)
+  stockQuantity         Decimal  @default(0) @map("stock_quantity") @db.Decimal(16, 6)
   /// Weighted-average purchase cost per unit (MDL).
-  avgCost       Decimal? @map("avg_cost") @db.Decimal(14, 4)
+  avgCost               Decimal? @map("avg_cost") @db.Decimal(14, 4)
   /// Manual cost hint used until the first receipt.
-  purchaseCost  Decimal? @map("purchase_cost") @db.Decimal(14, 4)
-  sellPrice     Decimal? @map("sell_price") @db.Decimal(12, 2)
-  dealerPrice   Decimal? @map("dealer_price") @db.Decimal(12, 2)
+  purchaseCost          Decimal? @map("purchase_cost") @db.Decimal(14, 4)
+  sellPrice             Decimal? @map("sell_price") @db.Decimal(12, 2)
+  dealerPrice           Decimal? @map("dealer_price") @db.Decimal(12, 2)
   /// Run-size prices [{ minQty, priceMdl }] for printed apparel (DTF); same format as the legacy garment tiers.
-  priceTiers    Json?    @map("price_tiers")
+  priceTiers            Json?    @map("price_tiers")
   /// Show «пора докупать» at or below this balance.
-  reorderLevel  Decimal? @map("reorder_level") @db.Decimal(14, 3)
-  sortOrder     Int      @default(0) @map("sort_order")
-  isActive      Boolean  @default(true) @map("is_active")
+  reorderLevel          Decimal? @map("reorder_level") @db.Decimal(14, 3)
+  sortOrder             Int      @default(0) @map("sort_order")
+  isActive              Boolean  @default(true) @map("is_active")
   /// Supplier article code (e.g. Gor Factory «NB8091S102»); import lines are matched by it.
-  supplierCode  String?  @map("supplier_code")
+  supplierCode          String?  @map("supplier_code")
   /// Storage key of this variant's own photo (catalog/stock/...); null = the item photo.
-  imageUrl      String?  @map("image_url")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  imageUrl              String?  @map("image_url")
+  /// Other variant taken from stock with every piece of this one (pillow cover → insert);
+  /// `src/lib/stock/unified/variantComponent.ts`. One level only, null = nothing else.
+  componentVariantId    String?  @map("component_variant_id")
+  /// How many of it per piece.
+  componentQuantity     Int      @default(1) @map("component_quantity")
+  /// Print on the second side, per piece: retail surcharge; null = the option is not offered.
+  secondSidePrice       Decimal? @map("second_side_price") @db.Decimal(12, 2)
+  /// Same for dealers; null = not set yet, the studio prices the line («Ждёт цены»).
+  secondSideDealerPrice Decimal? @map("second_side_dealer_price") @db.Decimal(12, 2)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
 
+  component    StockVariant?        @relation("variantComponent", fields: [componentVariantId], references: [id], onDelete: Restrict)
+  componentOf  StockVariant[]       @relation("variantComponent")
   item         StockItem            @relation(fields: [itemId], references: [id], onDelete: Cascade)
   receipts     StockReceipt[]
   movements    StockMovement[]
@@ -2021,6 +2032,7 @@ model StockVariant {
 
   @@index([itemId, sortOrder])
   @@index([supplierCode])
+  @@index([componentVariantId])
   @@map("stock_variants")
 }
 

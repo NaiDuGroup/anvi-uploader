@@ -103,6 +103,8 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
         source: s(d?.source),
         item: s(rec(d?.item)?.variantId),
         client: pick(rec(d?.clientItem), ["description", "widthCm", "heightCm"]),
+        // Only on two-sided lines, so one-sided keys stay what they were.
+        ...(d?.sides === 2 ? { sides: 2 } : {}),
       };
       return { spec: `subl:${JSON.stringify(spec)}`, qty: n(d?.quantity) };
     }

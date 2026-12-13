@@ -41,4 +41,11 @@ describe("stockPickerPrice", () => {
   it("is empty without prices", () => {
     expect(stockPickerPrice({ priceTiers: [] })).toBeNull();
   });
+
+  it("an assembled item without a dealer price shows none to dealers (the studio sets it)", () => {
+    const pillow = { priceTiers: [{ minQty: 1, priceMdl: 280 }], component: {}, dealerPriceMdl: null };
+    expect(stockPickerPrice(pillow, "dealer")).toBeNull();
+    expect(stockPickerPrice(pillow)?.minMdl).toBe(280);
+    expect(stockPickerPrice({ ...pillow, dealerPriceMdl: 200 }, "dealer")?.minMdl).toBe(200);
+  });
 });

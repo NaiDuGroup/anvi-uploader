@@ -25,7 +25,7 @@ import {
   returnSublimationStockForOrder,
   sublimationPrinterUses,
 } from "./sublimationOrderStock";
-import { COSTS, KEYCHAIN, PILLOW, SETTINGS } from "./sublimationTestFixtures";
+import { COSTS, KEYCHAIN, PILLOW, SATIN_PILLOW, SETTINGS } from "./sublimationTestFixtures";
 
 type Movement = { variantId: string; orderLineId: string | null; delta: number; kind: string };
 type GroupByArgs = {
@@ -98,6 +98,35 @@ describe("deductSublimationLineStock", () => {
       { kind: "stock_variant", variantId: PILLOW.id, label: "Pernă / Сатин", requestedQty: 2, stockAtOrder: 1 },
     ]);
     expect(printers.consumePrinterUse).toHaveBeenCalledTimes(3);
+  });
+
+  it("a pillow takes the cover and the insert; each short part is listed with its line", async () => {
+    const insertId = SATIN_PILLOW.component!.variantId;
+    const line = buildSublimationLineData({ variantId: SATIN_PILLOW.id, quantity: 3, sides: 2 }, "retail", {
+      item: { ...SATIN_PILLOW, component: { ...SATIN_PILLOW.component!, quantity: 2 } },
+      settings: SETTINGS,
+      consumableCosts: COSTS,
+    });
+    const tx = fakeTx([], [], [SATIN_PILLOW.id, insertId]);
+    expect(await deductSublimationLineStock(tx, line, params)).toEqual([]);
+    // Two sides change the print, not the goods: 3 covers, 3 × 2 inserts.
+    expect(ledger.consume.mock.calls.map((c) => [c[1].variantId, c[1].quantity, c[1].orderLineId])).toEqual([
+      [SATIN_PILLOW.id, 3, "l1"],
+      [insertId, 6, "l1"],
+    ]);
+
+    ledger.consume.mockResolvedValueOnce({ consumed: true, costMdl: 150 });
+    ledger.consume.mockResolvedValueOnce({ consumed: false, variantId: insertId, requested: 6, available: 1 });
+    expect(await deductSublimationLineStock(tx, line, params)).toEqual([
+      {
+        kind: "stock_variant",
+        variantId: insertId,
+        label: "Наполнитель 40×40 (к «Подушка сатин»)",
+        requestedQty: 6,
+        stockAtOrder: 1,
+        orderLineId: "l1",
+      },
+    ]);
   });
 
   it("a client's item takes no blank, only the Epson paper, tape and ink", async () => {

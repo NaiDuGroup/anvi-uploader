@@ -15,6 +15,8 @@ export type SublimationPublicSummary = {
   /** «20×30 cm» of the client's item; null for stock blanks. */
   sizeLabel: string | null;
   quantity: number;
+  /** Printed on both sides; absent = one side. */
+  sides?: 2;
 };
 
 /** Customer-safe by default; `production: true` (staff views) adds the SKU and staff notes. */
@@ -40,5 +42,6 @@ export function toSublimationPublicSummary(
     clientItemDescription: c?.description ?? null,
     sizeLabel: c ? `${c.widthCm}×${c.heightCm} cm` : null,
     quantity: data.quantity,
+    ...(data.sides === 2 ? { sides: 2 as const } : {}),
   };
 }

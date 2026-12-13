@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { toStockCategoryJson } from "@/lib/stock/unified/adminJson";
 import { requireStockManager, StockApiError, stockRoute } from "@/lib/stock/unified/apiRoute";
 import { stockCategoryUpdateSchema } from "@/lib/stock/unified/schemas";
+import { assertComponentLinksKept } from "@/lib/stock/unified/variantComponentDb";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -19,6 +20,15 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     if (!current) throw new StockApiError(404, "not_found");
     if (body.unit !== undefined && body.unit !== current.unit && current._count.items > 0) {
       throw new StockApiError(409, "unit_locked");
+    }
+    if (body.printMethods !== undefined || body.kind !== undefined) {
+      await assertComponentLinksKept(
+        { categoryId: id },
+        {
+          ...(body.printMethods !== undefined ? { categoryMethods: body.printMethods } : {}),
+          ...(body.kind !== undefined ? { categoryKind: body.kind } : {}),
+        },
+      );
     }
     const row = await prisma.stockCategory.update({
       where: { id },

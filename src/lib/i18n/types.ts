@@ -11,6 +11,7 @@ import type { SublimationDictionary } from "./sublimation/types";
 import type { PrintMethodsDictionary } from "./printMethods/types";
 import type { ImportsDictionary } from "./imports/types";
 import type { ShopListingDictionary } from "./shopListing/types";
+import type { PillowsDictionary } from "./pillows/types";
 import type { StockBulkDictionary } from "./stockBulk/types";
 import type { CorporateDictionary } from "./corporate/types";
 import type { ShopReportDictionary } from "./shopReport/types";
@@ -2956,7 +2957,7 @@ export interface TranslationDictionary {
     tabFreepack: string;
     tabMug: string;
     /** Section header above each history list. */
-    historyTitle: (kind: "notebook" | "pen" | "freepack" | "mug") => string;
+    historyTitle: (kind: "notebook" | "pen" | "freepack" | "mug" | "pillow") => string;
     /** Empty-state text under a history rail. */
     historyEmpty: string;
     /** Badge for a live entry with more than 24h left. */
@@ -3086,6 +3087,7 @@ export interface TranslationDictionary {
   imports: ImportsDictionary;
   stockBulk: StockBulkDictionary;
   shopListing: ShopListingDictionary;
+  pillows: PillowsDictionary;
   /** «Заявки компаний» + settings «Уведомления». */
   corporate: CorporateDictionary;
   /** Admin «Сайт: заказы и воронка» report (orders part, nav, sub-tabs). */

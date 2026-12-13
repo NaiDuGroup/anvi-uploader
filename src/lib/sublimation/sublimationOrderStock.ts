@@ -50,11 +50,43 @@ function itemLabel(item: NonNullable<SublimationLineData["item"]>): string {
   return [item.name, item.variantLabel].filter((p) => p).join(" / ");
 }
 
+/** «Наполнитель 40×40 см (к «Подушка, сатин»)»: what to buy and for which item. */
+function componentLabel(item: NonNullable<SublimationLineData["item"]>): string {
+  const c = item.component!;
+  const name: string = [c.names.ru || c.names.ro, c.variantLabel].filter((p) => p).join(" / ");
+  return `${name} (к «${[item.names.ru || item.name, item.variantLabel].filter((p) => p).join(" / ")}»)`;
+}
+
+/** Take one variant for the line; the procurement entry when it is short (nothing is taken then). */
+async function takeVariant(
+  tx: Tx,
+  take: { variantId: string; quantity: number; label: string; waitsForReceipt: boolean },
+  audit: Audit,
+): Promise<OrderProcurementMetaItem | null> {
+  const { variantId, quantity } = take;
+  const exists = await tx.stockVariant.findUnique({ where: { id: variantId }, select: { id: true } });
+  // A deleted variant cannot be taken: list it for procurement.
+  const res = exists
+    ? await consume(tx, { variantId, quantity, ...audit })
+    : { consumed: false as const, variantId, requested: quantity, available: 0 };
+  if (res.consumed) return null;
+  return {
+    kind: "stock_variant",
+    variantId,
+    label: take.label,
+    requestedQty: res.requested,
+    stockAtOrder: res.available,
+    ...(take.waitsForReceipt && audit.orderLineId ? { orderLineId: audit.orderLineId } : {}),
+  };
+}
+
 /**
  * Take the blank (unified ledger, never below zero) and the Epson consumables
  * for one line (frozen in the snapshot when the line was priced). A short blank
  * stays untouched and is reported for procurement; consumables never block.
- * A client's item takes no blank — only the Epson consumables.
+ * A client's item takes no blank — only the Epson consumables. An item with a
+ * component (pillow = cover + insert) takes both, each on its own: whichever
+ * is short waits for its receipt (`sublimationProcurementBacklog.ts`).
  */
 export async function deductSublimationLineStock(
   tx: Tx,
@@ -70,20 +102,30 @@ export async function deductSublimationLineStock(
   };
   const item = sublimationLineSource(data) === "stock" ? data.item : null;
   if (item && data.quantity > 0) {
-    const variantId: string = item.variantId;
-    const exists = await tx.stockVariant.findUnique({ where: { id: variantId }, select: { id: true } });
-    // A deleted variant cannot be taken: list it for procurement.
-    const res = exists
-      ? await consume(tx, { variantId, quantity: data.quantity, ...audit })
-      : { consumed: false as const, variantId, requested: data.quantity, available: 0 };
-    if (!res.consumed) {
-      issues.push({
-        kind: "stock_variant",
-        variantId,
+    const component = item.component;
+    const own = await takeVariant(
+      tx,
+      {
+        variantId: item.variantId,
+        quantity: data.quantity,
         label: itemLabel(item),
-        requestedQty: res.requested,
-        stockAtOrder: res.available,
-      });
+        waitsForReceipt: component != null,
+      },
+      audit,
+    );
+    if (own) issues.push(own);
+    if (component) {
+      const short = await takeVariant(
+        tx,
+        {
+          variantId: component.variantId,
+          quantity: data.quantity * component.quantity,
+          label: componentLabel(item),
+          waitsForReceipt: true,
+        },
+        audit,
+      );
+      if (short) issues.push(short);
     }
   }
   await consumeSublimationPrint(tx, data.consumption, audit);
@@ -91,7 +133,7 @@ export async function deductSublimationLineStock(
 }
 
 /**
- * Put back the blanks the order's sublimation lines took and every printer
+ * Put back the blanks (and their components) the order's sublimation lines took and every printer
  * consumable the order still holds — netted by order, so delete / edit /
  * restore never return twice (mug lines are settled by the mug path the same way).
  */

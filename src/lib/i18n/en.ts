@@ -11,6 +11,7 @@ import { sublimationEn } from "./sublimation/en";
 import { printMethodsEn } from "./printMethods/en";
 import { importsEn } from "./imports/en";
 import { shopListingEn } from "./shopListing/en";
+import { pillowsEn } from "./pillows/en";
 import { stockBulkEn } from "./stockBulk/en";
 import { corporateEn } from "./corporate/en";
 import { shopReportEn } from "./shopReport/en";
@@ -2659,6 +2660,7 @@ export const en: TranslationDictionary = {
       if (kind === "notebook") return "Notebook batches history";
       if (kind === "pen") return "Pen batches history";
       if (kind === "mug") return "Mug sheets history";
+      if (kind === "pillow") return "Pillow sheets history";
       return "Free-pack history";
     },
     historyEmpty:
@@ -2770,6 +2772,7 @@ export const en: TranslationDictionary = {
   imports: importsEn,
   stockBulk: stockBulkEn,
   shopListing: shopListingEn,
+  pillows: pillowsEn,
   corporate: corporateEn,
   shopReport: shopReportEn,
   workshopAnalytics: workshopAnalyticsEn,

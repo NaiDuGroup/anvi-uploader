@@ -25,6 +25,8 @@ export const sublimationLineInputSchema = z
     /** Client source. */
     clientItem: sublimationClientItemInputSchema.optional(),
     quantity: z.number().int().min(1).max(SUBLIMATION_MAX_PIECES),
+    /** 2 = the print goes on both sides (stock items that offer it); absent = one side. */
+    sides: z.union([z.literal(1), z.literal(2)]).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.source !== "client" && !data.variantId) {

@@ -65,6 +65,12 @@ const ACCENT: Record<WorkshopBatchKind, { border: string; bg: string; text: stri
     text: "text-amber-900",
     badge: "border-amber-300 bg-white/70 text-amber-800",
   },
+  pillow: {
+    border: "border-orange-200",
+    bg: "bg-orange-50/30",
+    text: "text-orange-900",
+    badge: "border-orange-300 bg-white/70 text-orange-800",
+  },
 };
 
 function formatCreatedAt(iso: string, locale: string): string {

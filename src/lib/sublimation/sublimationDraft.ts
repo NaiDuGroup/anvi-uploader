@@ -1,7 +1,11 @@
 import { buildSublimationLineData } from "@/lib/sublimation/buildSublimationLineData";
 import type { SublimationCatalogJson } from "@/lib/sublimation/dto";
 import { sublimationLineSource } from "@/lib/sublimation/parseSublimationLineData";
-import type { SublimationItemSource } from "@/lib/sublimation/sublimationConstants";
+import {
+  SUBLIMATION_SIDES,
+  type SublimationItemSource,
+  type SublimationSide,
+} from "@/lib/sublimation/sublimationConstants";
 import { isSublimationErrorCode, type SublimationErrorCode } from "@/lib/sublimation/sublimationErrors";
 import { SublimationLineError } from "@/lib/sublimation/sublimationLineCalc";
 import { sublimationLineInputSchema, type SublimationLineInput } from "@/lib/sublimation/sublimationLineInput";
@@ -18,6 +22,8 @@ export interface SublimationDraft {
   widthStr: string;
   heightStr: string;
   quantityStr: string;
+  /** «Печать на второй стороне» (stock items that offer it). */
+  twoSided?: boolean;
 }
 
 export type SublimationQuote =
@@ -46,9 +52,25 @@ export function withSublimationSource(
   catalog: SublimationCatalogJson,
   source: SublimationItemSource,
 ): SublimationDraft {
-  if (source === "client") return { ...draft, source: "client" };
+  if (source === "client") return { ...draft, source: "client", ...(draft.twoSided ? { twoSided: false } : {}) };
+  // The second side belongs to the item it was chosen for.
   const keep: boolean = draft.variantId != null && catalog.items.some((i) => i.id === draft.variantId);
   return { ...draft, source: "stock", variantId: keep ? draft.variantId : (catalog.items[0]?.id ?? null) };
+}
+
+/** Pick another blank: the second side stays only when the new item offers it. */
+export function withSublimationVariant(
+  draft: SublimationDraft,
+  catalog: SublimationCatalogJson,
+  variantId: string | null,
+): SublimationDraft {
+  const offered: boolean = catalog.items.find((i) => i.id === variantId)?.secondSidePriceMdl != null;
+  return { ...draft, variantId, ...(draft.twoSided && !offered ? { twoSided: false } : {}) };
+}
+
+/** Print sides of a row that each carry their own file; empty for a one-sided row. */
+export function sublimationDraftSides(draft: SublimationDraft | null | undefined): { id: SublimationSide }[] {
+  return draft?.source === "stock" && draft.twoSided ? SUBLIMATION_SIDES.map((id) => ({ id })) : [];
 }
 
 function parseCm(value: string): number | undefined {
@@ -83,6 +105,7 @@ export function sublimationDraftToInput(draft: SublimationDraft): SublimationLin
           }
         : undefined,
     quantity: sublimationDraftQuantity(draft),
+    ...(!isClient && draft.twoSided ? { sides: 2 } : {}),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -128,5 +151,6 @@ export function sublimationDraftFromLineData(data: SublimationLineData): Sublima
     widthStr: c ? cmText(c.widthCm) : "",
     heightStr: c ? cmText(c.heightCm) : "",
     quantityStr: String(data.quantity),
+    ...(data.sides === 2 ? { twoSided: true } : {}),
   };
 }

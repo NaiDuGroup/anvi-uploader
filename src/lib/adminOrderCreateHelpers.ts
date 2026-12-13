@@ -511,9 +511,14 @@ export async function resolveAdminOrderLineProducts(
     }
     try {
       sublimationExtras = {
-        sublimationLineData: await resolveSublimationLine(line.sublimation, line.customerType ?? "retail", {
-          allowUnpriced: opts?.allowUnpricedPrint,
-        }),
+        sublimationLineData: await resolveSublimationLine(
+          // «Набор»: the set price covers one side, so a second one is never taken for free.
+          line.set ? { ...line.sublimation, sides: undefined } : line.sublimation,
+          line.customerType ?? "retail",
+          {
+            allowUnpriced: opts?.allowUnpricedPrint,
+          },
+        ),
       };
     } catch (e) {
       if (e instanceof SublimationLineError) throw new AdminOrderResolveError(e.code);

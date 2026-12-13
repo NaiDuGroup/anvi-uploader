@@ -14,6 +14,7 @@ import {
 } from "@/lib/stock/unified/apiRoute";
 import { stockItemUpdateSchema } from "@/lib/stock/unified/schemas";
 import { parseStockItemDescription } from "@/lib/stock/unified/itemDescription";
+import { assertComponentLinksKept, assertNotComponent } from "@/lib/stock/unified/variantComponentDb";
 import { Prisma } from "@prisma/client";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -48,6 +49,9 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     const body = stockItemUpdateSchema.parse(await request.json());
     const exists = await prisma.stockItem.findUnique({ where: { id }, select: { id: true } });
     if (!exists) throw new StockApiError(404, "not_found");
+    if (body.printMethods !== undefined) {
+      await assertComponentLinksKept({ itemId: id }, { itemMethods: body.printMethods });
+    }
     if (body.sku !== undefined) await assertSkusFree({ itemSkus: [body.sku], excludeItemId: id });
     const item = await prisma.stockItem.update({
       where: { id },
@@ -89,6 +93,7 @@ export async function DELETE(_request: NextRequest, { params }: Ctx) {
     if (movements > 0 || receipts > 0) {
       throw new StockApiError(409, "has_movements", { movements, receipts, suggest: "deactivate" });
     }
+    await assertNotComponent({ itemId: id });
     await prisma.stockItem.delete({ where: { id } });
     return NextResponse.json({ ok: true });
   });

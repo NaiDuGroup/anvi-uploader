@@ -4,6 +4,7 @@ import { createContext, useContext, useState } from "react";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import type { WorkshopBoardFile } from "@/lib/workshopBoard/types";
+import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { lineFileCopiesSummary } from "@/lib/workshopBoard/fileCopiesSummary";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
@@ -65,15 +66,24 @@ export function FileThumbnailStrip({
       </div>
       {/* Full names, wrapped and selectable: people write print parameters into the file name. */}
       <ul className="space-y-1 text-[10px] leading-tight" data-testid="board-file-names">
-        {listed.map((f) => (
+        {listed.map((f) => {
+          // Two-sided sublimation (pillows): which side the file prints on.
+          const side = sublimationSideFromPaperType(f.paperType);
+          return (
           <li key={f.id} className="min-w-0">
             <p className="text-[11px] font-medium leading-snug text-gray-800 [overflow-wrap:anywhere]">
+              {side && (
+                <span className="mr-1 rounded bg-amber-100 px-1 font-semibold text-amber-900">
+                  {t.sublimation.editor.sides[side]}
+                </span>
+              )}
               {f.fileName}
               {copies && <span className="whitespace-nowrap font-semibold"> ×{f.copies}</span>}
             </p>
             {!isExternalUrl(f.fileUrl) && <FileMetaLine fileId={f.id} className="block truncate" />}
           </li>
-        ))}
+          );
+        })}
       </ul>
       {listed.length < files.length && (
         <button

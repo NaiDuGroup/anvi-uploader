@@ -34,18 +34,18 @@ export const maxDuration = 60;
 const MAX_COMMIT_SIZE_BYTES = 80 * 1024 * 1024; // 80 MB
 const HISTORY_LIMIT = 20;
 
-const KIND_VALUES = ["notebook", "pen", "freepack", "mug"] as const;
+const KIND_VALUES = ["notebook", "pen", "freepack", "mug", "pillow"] as const;
 type BatchKind = (typeof KIND_VALUES)[number];
 /**
  * Server-side `tileCount` bounds. Per-kind UI limits (notebook=8, pen=12,
- * freepack=20, mug=2) are enforced on the client; these are the absolute
- * bounds the DB column accepts. Keeps the server validator kind-agnostic.
+ * freepack=20, mug=2) are enforced on the client; a board run of mugs or
+ * pillows packs every waiting print into one PDF, hence the wide ceiling. Keeps the server validator kind-agnostic.
  *
  * The floor is 1 rather than 2 because an A4 mug sheet with an odd trailing
  * design is a legitimate single-tile layout.
  */
 const TILE_COUNT_MIN = 1;
-const TILE_COUNT_MAX = 20;
+const TILE_COUNT_MAX = 500;
 
 const listQuerySchema = z.object({
   kind: z.enum(KIND_VALUES).optional(),

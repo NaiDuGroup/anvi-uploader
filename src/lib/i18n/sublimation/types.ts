@@ -1,3 +1,4 @@
+import type { SublimationSide } from "@/lib/sublimation/sublimationConstants";
 import type { SublimationErrorCode } from "@/lib/sublimation/sublimationErrors";
 
 /** «Сублимация» order line: editor, order views and workshop board. */
@@ -31,6 +32,13 @@ export interface SublimationDictionary {
     heightCm: string;
     priceNotSet: string;
     priceNotSetLink: string;
+    /** Toggle on stock items that offer it; also the price row. */
+    secondSide: string;
+    sides: Record<SublimationSide, string>;
+    /** Dealer line of an item without its dealer price: goes in unpriced. */
+    dealerPricePending: string;
+    /** Assembled item (pillow): finished pieces possible, balance of the item and of its component. */
+    assembled: (total: number, own: number, component: number) => string;
     breakdown: {
       title: string;
       byArea: (sqm: string, rate: string) => string;
@@ -44,6 +52,7 @@ export interface SublimationDictionary {
       costsTitle: string;
       blank: string;
       blankCostMissing: string;
+      secondSide: string;
       clientItemCost: string;
       paper: (sheets: string) => string;
       tape: (m: string) => string;
@@ -58,6 +67,8 @@ export interface SublimationDictionary {
   workshop: {
     section: string;
     noFiles: string;
+    twoSided: string;
+    sideFileMissing: string;
     clientItem: string;
   };
 }

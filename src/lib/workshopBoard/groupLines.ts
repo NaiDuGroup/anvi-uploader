@@ -31,7 +31,12 @@ import { uvItemDisplayName } from "@/lib/uv/stockItems";
 import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
 import type { UvLineData } from "@/lib/uv/types";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
-import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
+import { sublimationComponentName, sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
+import {
+  PILLOWS_CATEGORY_CODE,
+  SUBLIMATION_SIDES,
+  sublimationSideFromPaperType,
+} from "@/lib/sublimation/sublimationConstants";
 import type {
   WorkshopBoardLine,
   WorkshopBoardGroup,
@@ -337,6 +342,17 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
       sizeLabel: client ? `${client.widthCm}×${client.heightCm} см` : null,
       clientItemNotes: client?.notes ?? null,
       quantity: data.quantity,
+      ...(data.sides === 2
+        ? {
+            twoSided: true,
+            sides: SUBLIMATION_SIDES.map((side) => ({
+              side,
+              fileId: line.files.find((f) => sublimationSideFromPaperType(f.paperType) === side)?.id ?? null,
+            })),
+          }
+        : {}),
+      ...(item?.component ? { componentName: sublimationComponentName(item.component, "ru") } : {}),
+      ...(item?.categoryCode === PILLOWS_CATEGORY_CODE && data.printSize ? { printSize: data.printSize } : {}),
       fileCount: line.files.length,
     };
     return { kind: "sublimation", data: facts };

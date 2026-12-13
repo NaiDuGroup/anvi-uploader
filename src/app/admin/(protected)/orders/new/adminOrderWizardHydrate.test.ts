@@ -152,6 +152,34 @@ describe("wizardLineZoneIds", () => {
     expect(wizardLineZoneIds({ productType: "paper_print" })).toEqual([]);
     expect(wizardLineZoneIds({ productType: "uv_print", uvLineData: null })).toEqual([]);
   });
+
+  it("a two-sided pillow comes back as one row with its back file; one-sided lines have no sides", () => {
+    const pillow = (sides?: 2) => ({
+      productType: "sublimation_print",
+      sublimationLineData: {
+        version: 1,
+        item: { variantId: "v" },
+        quantity: 2,
+        ...(sides ? { sides } : {}),
+        consumption: {},
+        pricing: {},
+        costs: {},
+      },
+    });
+    expect(wizardLineZoneIds(pillow())).toEqual([]);
+    const zoneIds = wizardLineZoneIds(pillow(2));
+    expect(zoneIds).toEqual(["front", "back"]);
+    const back = { id: "b", paperType: "sublimation:back" };
+    const front = { id: "a", paperType: "sublimation:front" };
+    expect(wizardRowFilesForLine("sublimation_print", [back, front], { zoneIds })).toMatchObject({
+      rowFiles: [front],
+      rowZoneId: "front",
+      zoneFiles: [{ zoneId: "back", file: back }],
+    });
+    // As before: a one-sided line with several files is one row per file.
+    const plain = [{ id: "1", paperType: "sublimation" }, { id: "2", paperType: "sublimation" }];
+    expect(wizardRowFilesForLine("sublimation_print", plain).rowFiles).toEqual(plain);
+  });
 });
 
 describe("large-format «Пакет файлов» lines", () => {

@@ -48,6 +48,7 @@ import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
 import { PRODUCT_TYPE_UI } from "./workshopBoard/productTypeUi";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
+import { pillowBatchFromSection, sectionHasPillows } from "@/lib/pillow/pillowBatch";
 import { FileThumbnailStrip, OpenFileContext, type LightboxFile } from "./workshopBoard/BoardFiles";
 import { BOARD_HIGHLIGHT_MS, BoardOrderPanelContext, useBoardOrderPanel, type BoardOrderHighlight } from "./workshopBoard/orderPanelContext";
 import { orderLinesOnBoard } from "@/lib/workshopBoard/orderOverviewAccess";
@@ -109,6 +110,10 @@ const LayoutPlannerModal = dynamic(
 );
 const SendNotebookSectionToWorkshopModal = dynamic(
   () => import("./SendNotebookSectionToWorkshopModal"),
+  { ssr: false },
+);
+const SendPillowSectionToWorkshopModal = dynamic(
+  () => import("./SendPillowSectionToWorkshopModal"),
   { ssr: false },
 );
 const SendMugSectionToWorkshopModal = dynamic(
@@ -707,6 +712,7 @@ function BoardSection({
   onAssembleLayout,
   onSendNotebookSection,
   onSendMugSection,
+  onSendPillowSection,
 }: {
   section: WorkshopBoardSection;
   isWorkshop: boolean;
@@ -720,6 +726,8 @@ function BoardSection({
   onSendNotebookSection: (section: WorkshopBoardSection) => void;
   /** Only fires for the mug section. Opens the A4 sheet auto-batcher modal. */
   onSendMugSection: (section: WorkshopBoardSection) => void;
+  /** Only fires for the sublimation section with pillows. Opens the A3 sheet auto-batcher modal. */
+  onSendPillowSection: (section: WorkshopBoardSection) => void;
 }) {
   const { t } = useLanguageStore();
   const [collapsed, setCollapsed] = useState(false);
@@ -750,6 +758,13 @@ function BoardSection({
     }
     return n;
   }, [pt, section.groups]);
+
+  // Pillows of the sublimation section: prints waiting for their A3 sheets (null = no pillows here).
+  const pillows = useMemo(
+    () => (pt === "sublimation_print" && sectionHasPillows(section) ? pillowBatchFromSection(section) : null),
+    [pt, section],
+  );
+  const pillowsNothing: boolean = pillows != null && pillows.tiles.length === 0 && pillows.problems.length === 0;
 
   const ui = PRODUCT_TYPE_UI[pt];
   const SectionIcon = ui.icon;
@@ -814,6 +829,20 @@ function BoardSection({
             >
               <Send className="h-3.5 w-3.5" aria-hidden />
               {t.workshopBoard.sendMugSectionCta(freshTileCount)}
+            </Button>
+          )}
+          {pillows && (
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={() => onSendPillowSection(section)}
+              disabled={pillowsNothing}
+              title={pillowsNothing ? t.pillows.sheets.nothing : undefined}
+              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden />
+              {t.pillows.sheets.cta(pillows.tiles.length)}
             </Button>
           )}
           <button
@@ -975,6 +1004,8 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
     useState<WorkshopBoardSection | null>(null);
 
   // Same idea for the mug section → A4 sheet auto-batcher.
+  const [sendPillowModalSection, setSendPillowModalSection] =
+    useState<WorkshopBoardSection | null>(null);
   const [sendMugModalSection, setSendMugModalSection] =
     useState<WorkshopBoardSection | null>(null);
 
@@ -1359,6 +1390,19 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
         />
       )}
 
+      {/* Pillow A3 sheet auto-batcher modal */}
+      {sendPillowModalSection && (
+        <SendPillowSectionToWorkshopModal
+          section={sendPillowModalSection}
+          onClose={(didWork) => {
+            setSendPillowModalSection(null);
+            if (didWork) {
+              fetchBoard(true).catch(() => {});
+            }
+          }}
+        />
+      )}
+
       {/* «Весь заказ» panel (comments and the file viewer open above it) */}
       {panelOrder && (
         <OrderOverviewDrawer
@@ -1483,6 +1527,7 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
             onAssembleLayout={setLayoutGroup}
             onSendNotebookSection={setSendModalSection}
             onSendMugSection={setSendMugModalSection}
+            onSendPillowSection={setSendPillowModalSection}
           />
         ))}
       </main>

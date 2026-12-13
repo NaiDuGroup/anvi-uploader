@@ -242,11 +242,12 @@ import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { SublimationLineEditor } from "@/app/admin/_components/sublimation/SublimationLineEditor";
 import type { SublimationCatalogJson } from "@/lib/sublimation/dto";
 import type { SublimationLineInput } from "@/lib/sublimation/sublimationLineInput";
-import { SUBLIMATION_FILE_PAPER_TYPE } from "@/lib/sublimation/sublimationConstants";
+import { SUBLIMATION_FILE_PAPER_TYPE, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
 import {
   quoteSublimationDraft,
   sublimationDraftFromLineData,
   sublimationDraftQuantity,
+  sublimationDraftSides,
   sublimationDraftToInput,
   withSublimationSource,
   type SublimationDraft,
@@ -1034,10 +1035,12 @@ function dtfFilePaperType(a: SlotAssign, existingPaperType: string | null): stri
   return dtfZoneFilePaperType(zoneId);
 }
 
-/** Print zones of a DTF / UV row (empty for other rows). */
+/** Print zones of a DTF / UV row, sides of a two-sided sublimation row (empty for other rows). */
 function slotFileZones(a: SlotAssign): readonly { id: string }[] {
   if (a.productType === "dtf_apparel") return a.dtf?.zones ?? [];
   if (a.productType === "uv_print") return a.uv?.zones ?? [];
+  // A two-sided pillow: front and back; inside a «Набор» the line is one-sided.
+  if (a.productType === "sublimation_print" && !a.giftSet) return sublimationDraftSides(a.sublimation);
   return [];
 }
 
@@ -1161,13 +1164,29 @@ function withSublimationDraft(a: SlotAssign, catalog: SublimationCatalogJson): S
   if (a.productType !== "sublimation_print") return a;
   const sublimation: SublimationDraft = a.sublimation ?? emptyWizardSublimationDraft(catalog);
   const copiesStr: string = String(Math.max(1, sublimationDraftQuantity(sublimation)));
-  return sublimation === a.sublimation && copiesStr === a.copiesStr ? a : { ...a, sublimation, copiesStr };
+  // Second side turned off: its file goes, the row file stays.
+  const zoneFix = reconcileZoneFiles(sublimationDraftSides(sublimation), a.rowZoneId, a.zoneFiles);
+  if (
+    sublimation === a.sublimation &&
+    copiesStr === a.copiesStr &&
+    zoneFix.zoneFiles === a.zoneFiles &&
+    zoneFix.rowZoneId === a.rowZoneId
+  ) {
+    return a;
+  }
+  return { ...a, sublimation, copiesStr, ...zoneFix };
 }
 
 function requireSublimationInput(a: SlotAssign): SublimationLineInput {
   const input: SublimationLineInput | null = a.sublimation ? sublimationDraftToInput(a.sublimation) : null;
   if (!input) throw new Error("subl_details_required");
-  return input;
+  return a.giftSet ? { ...input, sides: undefined } : input;
+}
+
+/** Artwork tag of a sublimation row's own file: its side on a two-sided row, else the plain tag. */
+function sublimationFilePaperType(a: SlotAssign, existingPaperType: string | null): string {
+  const side: string | null = slotRowZoneId(a, existingPaperType);
+  return side ? sublimationSideFilePaperType(side) : SUBLIMATION_FILE_PAPER_TYPE;
 }
 
 function newSlotId(): string {
@@ -2642,8 +2661,9 @@ async function buildAdminOrderUpdateLines(
             fileUrl,
             copies,
             color: "color",
-            paperType: SUBLIMATION_FILE_PAPER_TYPE,
+            paperType: sublimationFilePaperType(a, null),
           });
+          files.push(...(await zoneUpdateFiles(slot, a, null, copies, uploadArtwork, onFileStatus)));
         } else {
           throw new Error("Unknown product");
         }
@@ -2675,8 +2695,11 @@ async function buildAdminOrderUpdateLines(
             fileId: slot.existingFile.id,
             copies,
             color: "color",
-            paperType: SUBLIMATION_FILE_PAPER_TYPE,
+            paperType: sublimationFilePaperType(a, slot.existingFile.paperType),
           });
+          files.push(
+            ...(await zoneUpdateFiles(slot, a, slot.existingFile.paperType, copies, uploadArtwork, onFileStatus)),
+          );
         } else if (a.productType === "paper_print" && a.paperPrint) {
           files.push({
             fileId: slot.existingFile.id,
@@ -3734,6 +3757,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.sublimation = sublimationDraftFromLineData(sublData);
                 base.lfCustomerType = sublData.customerType;
               }
+              if (rowIdx === 0 && storedRowZoneId) {
+                base.rowZoneId = storedRowZoneId;
+                base.zoneFiles = storedZoneFileEntries();
+              }
               nextAssign[sid] = withSublimationDraft(base, sublimationCatalogRef.current);
               continue;
             }
@@ -4600,7 +4627,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       }
       if (a.productType === "sublimation_print") {
         const quote = sublimationSlotQuote(a, sublimationCatalog);
-        return quote != null && !quote.ok && quote.code === "subl_price_not_set";
+        // Pillow without a dealer price: a valid line the studio prices.
+        if (quote?.ok) return quote.data.pricing.priceNotSet === true;
+        return quote != null && quote.code === "subl_price_not_set";
       }
       if (a.productType === "mug" || a.productType === "notebook" || a.productType === "pen") {
         const pick = a.productType === "mug" ? a.mugPick : a.productType === "notebook" ? a.nbPick : a.penPick;
@@ -6310,6 +6339,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (sublCopies === null) throw new Error("Invalid copies");
         const sublimation: SublimationLineInput = requireSublimationInput(a);
         const { fileName, fileUrl } = await upload(localFile);
+        // Two-sided item: the other side's file rides on this line.
+        const zoneFiles = await slotZoneCreateFiles(a, sublCopies, upload);
         lines.push({
           productType: "sublimation_print",
           customerType: a.lfCustomerType,
@@ -6321,8 +6352,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               fileUrl,
               copies: sublCopies,
               color: "color",
-              paperType: SUBLIMATION_FILE_PAPER_TYPE,
+              paperType: sublimationFilePaperType(a, null),
             },
+            ...zoneFiles,
           ],
         });
       } else {
@@ -7380,7 +7412,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         }
                         if (a.productType === "sublimation_print") {
                           const sublQuote = sublimationSlotQuote(a, sublimationCatalog);
-                          pricePlaceholder = sublQuote?.ok
+                          pricePlaceholder = sublQuote?.ok && !sublQuote.data.pricing.priceNotSet
                             ? String(sublQuote.data.pricing.totalSellPriceMdl)
                             : "";
                         }
@@ -8824,6 +8856,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   onChange={(sublimation) => updateSlot(s.id, { sublimation })}
                                   catalog={sublimationCatalog}
                                   hideCosts={dealerMode}
+                                  hideSecondSide={a.giftSet != null}
+                                  renderSideFile={a.giftSet ? undefined : (side) => renderSlotZoneFile(s, a, { id: side })}
                                   quote={
                                     sublimationSlotQuote(a, sublimationCatalog) ?? { ok: false, code: "subl_incomplete" }
                                   }

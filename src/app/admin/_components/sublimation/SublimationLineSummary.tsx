@@ -52,6 +52,7 @@ export function SublimationLineSummaryView({
       </p>
       <p className="tabular-nums">
         {t.sublimation.editor.pieces(data.quantity)}
+        {data.sides === 2 && <span className="ml-1 text-violet-700">· {t.sublimation.workshop.twoSided}</span>}
         {item && data.sku && <span className="ml-1 font-mono text-gray-400">{data.sku}</span>}
         {!item && data.sizeLabel && (
           <span className="ml-1 text-gray-500">· {data.sizeLabel}</span>

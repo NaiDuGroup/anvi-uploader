@@ -45,6 +45,7 @@ import {
 import {
   StockRequestError,
   stockErrorMessage,
+  stockLinkErrorMessage,
   stockFetch,
   stockSwrFetcher,
 } from "@/app/admin/_components/stock/unified/stockApi";
@@ -165,7 +166,7 @@ export default function StockCategoryPageClient({ code }: { code: string }) {
       await stockFetch(`/api/admin/stock/items/${item.id}`, { method: "PATCH", body: { isActive } });
       await reload();
     } catch (e) {
-      setActionError(stockErrorMessage(e, s));
+      setActionError(stockLinkErrorMessage(e, t));
     } finally {
       setTogglingId(null);
     }
@@ -181,7 +182,7 @@ export default function StockCategoryPageClient({ code }: { code: string }) {
     } catch (e) {
       setPendingDelete(null);
       if (e instanceof StockRequestError && e.body.error === "has_movements") setBlockedDelete(item);
-      else setActionError(stockErrorMessage(e, s));
+      else setActionError(stockLinkErrorMessage(e, t));
     } finally {
       setBusy(false);
     }

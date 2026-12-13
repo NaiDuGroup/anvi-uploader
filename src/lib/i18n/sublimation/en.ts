@@ -12,6 +12,7 @@ export const sublimationEn: SublimationDictionary = {
     subl_size_required: "Enter the print size (width and height, cm)",
     subl_client_item_required: "Describe the client's item",
     subl_item_required: "Pick a stock item",
+    subl_second_side_not_offered: "This item has no print on the second side: set the surcharge on its stock card",
   },
   editor: {
     item: "Stock item",
@@ -38,6 +39,11 @@ export const sublimationEn: SublimationDictionary = {
     heightCm: "H, cm",
     priceNotSet: "No print price for a client's item yet.",
     priceNotSetLink: "Set the rate",
+    secondSide: "Print on the second side",
+    sides: { front: "Front", back: "Back" },
+    dealerPricePending: "No dealer price yet — the studio will set the price.",
+    assembled: (total, own, component) =>
+      `in stock ${component}, items themselves ${own} — can assemble ${total}`,
     breakdown: {
       title: "How the price is built",
       byArea: (sqm, rate) => `${sqm} m² × ${rate}/m²`,
@@ -51,6 +57,7 @@ export const sublimationEn: SublimationDictionary = {
       costsTitle: "Cost",
       blank: "Blank",
       blankCostMissing: "no purchase cost",
+      secondSide: "Print on the second side",
       clientItemCost: "Client's item — not purchased",
       paper: (sheets) => `Paper · ${sheets} sheets`,
       tape: (m) => `Heat tape · ${m} m`,
@@ -65,6 +72,8 @@ export const sublimationEn: SublimationDictionary = {
   workshop: {
     section: "Sublimation",
     noFiles: "no print file",
+    twoSided: "printed on both sides",
+    sideFileMissing: "no file",
     clientItem: "client's item",
   },
 };

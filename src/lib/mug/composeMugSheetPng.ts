@@ -243,7 +243,7 @@ interface MugSheetGrid {
   designHeightPx: number;
 }
 
-function fitCount(lengthPx: number, boxPx: number, gapPx: number): number {
+export function fitCount(lengthPx: number, boxPx: number, gapPx: number): number {
   if (boxPx > lengthPx) return 0;
   return Math.floor((lengthPx + gapPx) / (boxPx + gapPx));
 }
@@ -410,9 +410,9 @@ export function computeMugSheetLayout(params: {
   };
 }
 
-// ─── DOM helpers (mirrors composeNotebookBatchPng.ts) ───────────────────────
+// ─── DOM helpers (mirrors composeNotebookBatchPng.ts; shared with the pillow sheets) ───
 
-async function loadImageBitmap(
+export async function loadImageBitmap(
   file: File,
 ): Promise<ImageBitmap | HTMLImageElement> {
   if (typeof createImageBitmap === "function") {
@@ -430,13 +430,13 @@ async function loadImageBitmap(
   }
 }
 
-function disposeBitmap(bitmap: ImageBitmap | HTMLImageElement): void {
+export function disposeBitmap(bitmap: ImageBitmap | HTMLImageElement): void {
   if (typeof ImageBitmap !== "undefined" && bitmap instanceof ImageBitmap) {
     bitmap.close?.();
   }
 }
 
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+export function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (!blob) {
@@ -448,7 +448,7 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+export function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new ArrayBuffer(bytes.byteLength);
   new Uint8Array(copy).set(bytes);
   return copy;
@@ -549,10 +549,10 @@ export async function composeMugSheetPng(
  * designHeightPx)` and the artwork's top edge ends up along the right edge of
  * the sheet.
  */
-function drawRotatedContain(
+export function drawRotatedContain(
   ctx: CanvasRenderingContext2D,
   bitmap: ImageBitmap | HTMLImageElement,
-  slot: MugSheetSlot,
+  slot: Omit<MugSheetSlot, "index">,
   design: { width: number; height: number },
 ): void {
   const scale = Math.min(
@@ -572,10 +572,10 @@ function drawRotatedContain(
 }
 
 /** Draw `bitmap` unrotated into the slot's design area, contained and centred. */
-function drawUprightContain(
+export function drawUprightContain(
   ctx: CanvasRenderingContext2D,
   bitmap: ImageBitmap | HTMLImageElement,
-  slot: MugSheetSlot,
+  slot: Omit<MugSheetSlot, "index">,
 ): void {
   const scale = Math.min(
     slot.designWidthPx / bitmap.width,
@@ -596,9 +596,9 @@ function drawUprightContain(
  * Stroke the trim guide on the cut box boundary. The rect is inset by half a
  * pixel so the 1 px line renders crisp and sits entirely inside the box.
  */
-function drawCutOutline(
+export function drawCutOutline(
   ctx: CanvasRenderingContext2D,
-  slot: MugSheetSlot,
+  slot: Omit<MugSheetSlot, "index">,
 ): void {
   const half = MUG_CUT_LINE_PX / 2;
   ctx.save();

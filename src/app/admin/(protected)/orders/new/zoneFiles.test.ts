@@ -108,6 +108,9 @@ describe("zoneFileTagFor", () => {
   it("tags DTF and UV zone files, nothing else", () => {
     expect(zoneFileTagFor("dtf_apparel")?.paperType("z1")).toBe("dtf:z1");
     expect(zoneFileTagFor("uv_print")?.paperType("z1")).toBe("uv:z1");
+    expect(zoneFileTagFor("sublimation_print")?.paperType("back")).toBe("sublimation:back");
+    expect(zoneFileTagFor("sublimation_print")?.zoneIdOf("sublimation:front")).toBe("front");
+    expect(zoneFileTagFor("sublimation_print")?.zoneIdOf("sublimation")).toBeNull();
     expect(zoneFileTagFor("paper_print")).toBeNull();
   });
 

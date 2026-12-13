@@ -12,6 +12,7 @@ export const sublimationRo: SublimationDictionary = {
     subl_size_required: "Indicați dimensiunea imprimării (lățime și înălțime, cm)",
     subl_client_item_required: "Descrieți articolul clientului",
     subl_item_required: "Alegeți articolul din depozit",
+    subl_second_side_not_offered: "Acest articol nu are imprimare pe a doua parte: indicați suplimentul în fișa din stoc",
   },
   editor: {
     item: "Articol din depozit",
@@ -38,6 +39,11 @@ export const sublimationRo: SublimationDictionary = {
     heightCm: "Î, cm",
     priceNotSet: "Prețul imprimării pe articolul clientului nu este setat.",
     priceNotSetLink: "Setați tariful",
+    secondSide: "Imprimare pe a doua parte",
+    sides: { front: "Față", back: "Verso" },
+    dealerPricePending: "Încă nu există preț de dealer — prețul îl stabilește studioul.",
+    assembled: (total, own, component) =>
+      `în stoc ${component}, articole ${own} — se pot asambla ${total}`,
     breakdown: {
       title: "Cum s-a format prețul",
       byArea: (sqm, rate) => `${sqm} m² × ${rate}/m²`,
@@ -51,6 +57,7 @@ export const sublimationRo: SublimationDictionary = {
       costsTitle: "Cost",
       blank: "Semifabricat",
       blankCostMissing: "fără preț de achiziție",
+      secondSide: "Imprimare pe a doua parte",
       clientItemCost: "Articolul clientului — nu se cumpără",
       paper: (sheets) => `Hârtie · ${sheets} coli`,
       tape: (m) => `Bandă termică · ${m} m`,
@@ -65,6 +72,8 @@ export const sublimationRo: SublimationDictionary = {
   workshop: {
     section: "Sublimare",
     noFiles: "fără fișier de imprimare",
+    twoSided: "imprimare pe ambele părți",
+    sideFileMissing: "lipsește fișierul",
     clientItem: "articolul clientului",
   },
 };

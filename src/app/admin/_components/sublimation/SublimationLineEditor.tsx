@@ -8,8 +8,19 @@ import { PrintMethodCode, printMethodPagePath } from "@/lib/printMethods/methods
 import { sublimationNormFor, type SublimationSettings } from "@/lib/printMethods/sublimationSettings";
 import type { SublimationCatalogJson, SublimationStockItemJson } from "@/lib/sublimation/dto";
 import { sublimationLineSource } from "@/lib/sublimation/parseSublimationLineData";
-import { SUBLIMATION_MAX_DESCRIPTION, SUBLIMATION_MAX_NOTES } from "@/lib/sublimation/sublimationConstants";
-import { sublimationDraftQuantity, type SublimationDraft, type SublimationQuote } from "@/lib/sublimation/sublimationDraft";
+import { sublimationComponentName } from "@/lib/sublimation/stockItems";
+import {
+  SUBLIMATION_MAX_DESCRIPTION,
+  SUBLIMATION_MAX_NOTES,
+  SUBLIMATION_SIDES,
+  type SublimationSide,
+} from "@/lib/sublimation/sublimationConstants";
+import {
+  sublimationDraftQuantity,
+  withSublimationVariant,
+  type SublimationDraft,
+  type SublimationQuote,
+} from "@/lib/sublimation/sublimationDraft";
 import type { SublimationLineData } from "@/lib/sublimation/types";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +48,10 @@ export interface SublimationLineEditorProps {
   customerType?: "retail" | "dealer";
   /** Dealer cabinet: show how the price is built, without costs and margin. */
   hideCosts?: boolean;
+  /** «Набор» row: the set is one-sided, the toggle is not offered. */
+  hideSecondSide?: boolean;
+  /** File control of one side of a two-sided item. */
+  renderSideFile?: (side: SublimationSide) => React.ReactNode;
 }
 
 /**
@@ -56,6 +71,8 @@ export function SublimationLineEditor({
   onOpenItemPicker,
   customerType,
   hideCosts = false,
+  hideSecondSide = false,
+  renderSideFile,
 }: SublimationLineEditorProps) {
   const e = t.sublimation.editor;
   const isClient: boolean = value.source === "client";
@@ -66,6 +83,12 @@ export function SublimationLineEditor({
   const stock: number | undefined = item?.stockQuantity;
   const short: number = stock === undefined ? 0 : Math.max(0, qty - Math.max(0, stock));
   const data: SublimationLineData | null = quote.ok ? quote.data : null;
+  const component = item?.component ?? null;
+  const twoSided: boolean = !isClient && !hideSecondSide && value.twoSided === true;
+  const secondSidePrice: number | null =
+    customerType === "dealer" ? (item?.secondSideDealerPriceMdl ?? null) : (item?.secondSidePriceMdl ?? null);
+  // Kept while ticked, so a saved two-sided line can be unticked after the option went off the card.
+  const offersSecondSide: boolean = !isClient && !hideSecondSide && (item?.secondSidePriceMdl != null || twoSided);
 
   if (!isClient && catalog.items.length === 0) {
     return <p className="py-1 text-xs text-amber-700">{e.noItems}</p>;
@@ -104,7 +127,7 @@ export function SublimationLineEditor({
           className="w-full max-w-md"
           items={catalog.items}
           value={value.variantId}
-          onChange={(next) => onChange({ ...value, variantId: next })}
+          onChange={(next) => onChange(withSublimationVariant(value, catalog, next))}
           onOpen={onOpenItemPicker}
           t={t}
           locale={locale}
@@ -153,9 +176,45 @@ export function SublimationLineEditor({
             </span>
           )}
         </label>
+        {offersSecondSide && (
+          <label className="mt-4 inline-flex h-8 cursor-pointer items-center gap-1.5">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-gray-300"
+              checked={twoSided}
+              onChange={(ev) => onChange({ ...value, twoSided: ev.target.checked })}
+            />
+            {e.secondSide}
+            {secondSidePrice != null && (
+              <span className="text-gray-500">
+                +{formatMoney(secondSidePrice, locale)} {t.admin.currency}
+              </span>
+            )}
+          </label>
+        )}
       </div>
+      {component && !hideCosts && (
+        <p className={cn("text-[11px]", short > 0 ? "text-amber-700" : "text-gray-500")}>
+          {sublimationComponentName(component, locale)}:{" "}
+          {e.assembled(item!.stockQuantity, component.ownStockQuantity, component.stockQuantity)}
+        </p>
+      )}
+      {twoSided && renderSideFile && (
+        <div className="flex flex-col gap-1">
+          {SUBLIMATION_SIDES.map((side) => (
+            <div key={side} className="flex flex-wrap items-center gap-1.5" data-testid={`subl-side-${side}`}>
+              <span className="w-14 shrink-0 text-[12px] font-semibold text-gray-700">{e.sides[side]}</span>
+              <div className="min-w-0 flex-1">{renderSideFile(side)}</div>
+            </div>
+          ))}
+        </div>
+      )}
 
-      {data ? (
+      {data?.pricing.priceNotSet ? (
+        <p className={cn("text-xs", hideCosts ? "text-gray-600" : "text-amber-700")}>
+          {hideCosts ? t.cabinet.newOrder.studioPricesLine : e.dealerPricePending}
+        </p>
+      ) : data ? (
         <>
           <SublimationProfitPanel
             data={data}
@@ -264,6 +323,14 @@ export function SublimationProfitPanel({
   const small = (n: number): string =>
     n < 1 ? n.toLocaleString(locale, { maximumFractionDigits: 3 }) : fmt(n);
 
+  // An assembled item (pillow): the cover and the insert cost each on its own row.
+  const component = data.item?.component;
+  const componentCost: number = c.unitComponentCostMdl ?? 0;
+  const blankRows: { label: string; unit: number }[] = [
+    { label: b.blank, unit: Math.round((c.unitItemCostMdl - componentCost) * 100) / 100 },
+    ...(component ? [{ label: sublimationComponentName(component, locale), unit: componentCost }] : []),
+  ];
+
   const consumableRows: { label: string; cost: number; amount: number }[] = [
     { label: b.paper(fmt(data.consumption.paperSheets)), cost: c.paperCostMdl, amount: data.consumption.paperSheets },
     { label: b.tape(small(data.consumption.tapeM)), cost: c.tapeCostMdl, amount: data.consumption.tapeM },
@@ -307,9 +374,10 @@ export function SublimationProfitPanel({
               </span>
             </>
           }
-          value={money(p.unitPriceMdl)}
+          value={money(p.unitPriceMdl - (p.secondSideUnitPriceMdl ?? 0))}
         />
       )}
+      {p.secondSideUnitPriceMdl != null && <Row label={b.secondSide} value={plus(p.secondSideUnitPriceMdl)} />}
 
       <Divider />
       <Row className="font-medium text-gray-900" label={b.perPiece} value={money(p.unitPriceMdl)} />
@@ -338,15 +406,18 @@ export function SublimationProfitPanel({
       {isClient ? (
         <Row label={<span className="text-gray-500">{b.clientItemCost}</span>} value={money(0)} />
       ) : (
-        <Row
-          label={
-            <>
-              {b.blank} · {qty} × {fmt(c.unitItemCostMdl)}
-              {!(c.unitItemCostMdl > 0) && <span className="ml-1 text-amber-700">· {b.blankCostMissing}</span>}
-            </>
-          }
-          value={money(c.itemCostMdl)}
-        />
+        blankRows.map((r) => (
+          <Row
+            key={r.label}
+            label={
+              <>
+                {r.label} · {qty} × {fmt(r.unit)}
+                {!(r.unit > 0) && <span className="ml-1 text-amber-700">· {b.blankCostMissing}</span>}
+              </>
+            }
+            value={money(Math.round(qty * r.unit * 100) / 100)}
+          />
+        ))
       )}
       {consumableRows.map((r) => (
         <Row key={r.label} label={r.label} value={money(r.cost)} />

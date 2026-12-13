@@ -56,6 +56,12 @@ export type OrderProcurementMetaItem =
       label: string;
       requestedQty: number;
       stockAtOrder: number;
+      /**
+       * Set on assembled sublimation items (pillow = cover + insert): the line
+       * that waits. Its stock is taken when the variant is received
+       * (`sublimation/sublimationProcurementBacklog.ts`).
+       */
+      orderLineId?: string;
     }
   | {
       kind: "ink";
