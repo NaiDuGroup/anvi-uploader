@@ -632,15 +632,15 @@ export function StudioApp({
     selected,
     commit: setDoc,
     addLayer: (raw, opts) => {
-      let l = placeFree(raw, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface);
+      // Upright on the thermos a line has 2 cm: a new text is fitted to it first.
+      const sized = layout === "across" && raw.kind === "text" && extensions.fitText ? extensions.fitText(raw, api) : raw;
+      let l = placeFree(sized, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface);
       // A new text takes the ink that reads on what is under it (white on a dark template).
       if (opts?.autoInk && l.kind === "text") {
         const ink: string = studioInkFor(surface, layerBounds(l), productColor);
         // Thermos: the ink follows the body colour from here on, until the customer picks one.
         l = { ...l, color: ink, ...(kind === "thermos" ? { autoInk: { base: l.color, shown: ink } } : {}) };
       }
-      // Upright on the thermos a line has 2 cm: a new text is fitted to it at once.
-      if (layout === "across" && l.kind === "text" && extensions.fitText) l = extensions.fitText(l, api);
       setDoc(addLayerTo(doc, surface.id, l));
       setSelectedId(l.id);
       if (isPhone) setSheet(null);

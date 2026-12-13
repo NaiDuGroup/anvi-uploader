@@ -12,6 +12,8 @@ import { inkForProduct } from "@/lib/studio/productInk";
 import { adaptStudioDoc } from "@/lib/studio/adapt";
 import { emptyStudioDoc, studioId, type StudioDoc, type StudioKind, type StudioTextLayer } from "@/lib/studio/document";
 import { measureText } from "@/lib/studio/fonts";
+import { THERMOS_SMALL_PT } from "@/lib/studio/quality";
+import { fitTextInZone } from "@/lib/studio/textFit";
 import { INITIAL_MARK, LETTERS_MARK, fitThermosText } from "@/lib/studio/thermosText";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { loadStudioFields } from "@/lib/studio/fieldsStore";
@@ -410,9 +412,11 @@ function StudioShopBody({
       ? {
           fitText: (l: StudioTextLayer, api: StudioEditorApi) => {
             if (docThermosLayout(api.doc) !== "across") return l;
+            const surface = api.doc.surfaces[0]!;
+            if (l.name === LETTERS_MARK) return fitThermosText(l, measureText, surface, null);
+            // A monogram typed by hand no longer follows the name.
             const typed: StudioTextLayer = l.name === INITIAL_MARK ? { ...l, name: undefined } : l;
-            const f = fitThermosText(l.name === LETTERS_MARK ? typed : { ...typed, bind: undefined }, measureText, api.doc.surfaces[0]!, null);
-            return { ...f, ...(l.bind ? { bind: l.bind } : {}) };
+            return fitTextInZone(typed, measureText, { widthMm: surface.widthMm }, { marginMm: surface.safeMm + 0.5, minPt: THERMOS_SMALL_PT });
           },
         }
       : {}),
