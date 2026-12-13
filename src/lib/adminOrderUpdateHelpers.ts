@@ -1,4 +1,5 @@
 import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
+import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { isManualUnitPriceType } from "@/lib/orderLines/manualLinePrice";
 import type { File as DbFile, Order, OrderLine } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
@@ -795,6 +796,9 @@ export async function syncAdminOrderStructureInTx(
           : PrismaNs.JsonNull,
     },
   });
+
+  // Layout names follow the line's position and item (before the history reads them).
+  await renameGeneratedLayoutsInTx(tx, order.id);
 
   // History: what this save changed (lines, quantities, price, client…); nothing → no entry.
   const afterLines = await tx.orderLine.findMany({

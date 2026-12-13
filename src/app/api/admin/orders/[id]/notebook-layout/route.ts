@@ -11,6 +11,7 @@ import {
 import { loadNotebookVariant } from "@/lib/notebook/notebookVariant";
 import { notebookOrderStockQuantityFromFiles } from "@/lib/notebook/notebookOrderStockQuantity";
 import { layoutSaveStatusChange } from "@/lib/layoutSaveStatus";
+import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { orderLinesStatusSyncWrite } from "@/lib/orderLineStatusSync";
 import { LinesNeedLayoutError, lockOrders, prepareOrderStatusWriteInTx } from "@/lib/orderLineStatusUpdate";
 import { z } from "zod";
@@ -149,6 +150,7 @@ export async function PATCH(
         where: { id: targetLine.id },
         data: lineUpdate,
       });
+      await renameGeneratedLayoutsInTx(tx, order.id);
       await tx.order.update({
         where: { id },
         // Lines follow a status roll-back in the same write.

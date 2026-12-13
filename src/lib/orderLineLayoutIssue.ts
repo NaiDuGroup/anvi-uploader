@@ -16,6 +16,7 @@ import { layoutLinkAllowed } from "@/lib/layoutIssue";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { OWNER_REPLACE_ARCHIVE_REASON, ownerLineFileBlockReason } from "@/lib/ownerLineFileReplace";
+import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 
 /**
  * Server side of «Нужен макет» on an order line (step 3, `src/lib/layoutIssue.ts`):
@@ -854,6 +855,7 @@ async function swapOneLineFileInTx(
     },
     select: { id: true, fileName: true },
   });
+  created.fileName = (await renameGeneratedLayoutsInTx(tx, orderId)).get(created.id) ?? created.fileName;
 
   return {
     archivedFiles,

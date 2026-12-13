@@ -13,6 +13,7 @@ import {
   normalizeLibraryTags,
 } from "./libraryKeys";
 import { copyStoredObject, deleteLibraryObject, storedObjectSize } from "./libraryStorage";
+import { generatedLayoutOfKey } from "@/lib/files/generatedLayoutName";
 
 /** What the admin UI gets for one library item. */
 export interface LibraryFileJson {
@@ -188,7 +189,9 @@ export async function saveOrderFileToLibrary(input: {
     return { ok: false, error: "source_missing" };
   }
 
-  const storageKey = buildLibraryKey(input.clientId, file.fileName, nanoid(10));
+  // A generated layout keeps its browser name in the key: that is how orders recognise it.
+  const keyName = generatedLayoutOfKey(file.fileUrl)?.originalName ?? file.fileName;
+  const storageKey = buildLibraryKey(input.clientId, keyName, nanoid(10));
   const copied = await copyStoredObject(file.fileUrl, storageKey);
   if (!copied) return { ok: false, error: "source_missing" };
 

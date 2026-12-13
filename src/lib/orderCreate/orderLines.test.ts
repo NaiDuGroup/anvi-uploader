@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 const tx = vi.hoisted(() => ({
   order: { create: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn() },
   orderLine: { create: vi.fn() },
+  file: { findMany: vi.fn(async () => []) },
   orderLog: { create: vi.fn() },
 }));
 vi.mock("@/lib/prisma", () => ({

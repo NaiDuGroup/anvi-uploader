@@ -791,6 +791,16 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
       expect(await balances()).toEqual(start);
     });
 
+    it("the page's own layout is named by order, thermos, colour and SKU", async () => {
+      const gold = await variantOf(COLOURS.gold);
+      const fileUrl = "uploads/1778657608040-zAnrGJal-thermos-layout-1796997067130.png";
+      const { order, line } = await created(
+        await post(walkIn(gold.id, { file: { fileName: "thermos-layout-1796997067130.png", fileUrl } })),
+      );
+      expect(line.files[0]!.fileUrl).toBe(fileUrl);
+      expect(line.files[0]!.fileName).toMatch(new RegExp(`^${order.orderNumber}-1_[a-z0-9-]*termos[a-z0-9-]*-auriu_${COLOURS.gold}\\.png$`));
+    });
+
     it("more than the shelf holds waits for procurement, the balance untouched", async () => {
       const black = await variantOf(COLOURS.black);
       const start = await balances();
