@@ -5,6 +5,7 @@ import { StockItemPlate } from "@/components/orders/OrderLineSummaries";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
 import { isGiftSetSku } from "@/lib/giftSet/giftSet";
+import { quantityOnlyInName } from "@/lib/orderTypeHint/nameQuantity";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import type { WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -12,8 +13,35 @@ import { DtfBoardLineSummary } from "./DtfBoardParts";
 import { SublimationBoardLineSummary } from "./SublimationBoardParts";
 import { UvBoardLineSummary } from "./UvBoardParts";
 
-/** What a board line is (material, size, quantity…): the summary row of a board card and of the «Весь заказ» panel. */
+/**
+ * What a board line is (material, size, quantity…): the summary row of a board
+ * card and of the «Весь заказ» panel. «в имени 48 шт» next to it when the line
+ * is for 1 piece and its file name says more.
+ */
 export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
+  const { t } = useLanguageStore();
+  const named = quantityOnlyInName({
+    productType: line.productType,
+    quantity: line.facts.data.quantity,
+    fileNames: line.files.map((f) => f.fileName),
+    inGiftSet: Boolean(line.giftSet),
+  });
+  if (named == null) return <LineFactsSummary line={line} />;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <LineFactsSummary line={line} />
+      <span
+        data-testid="board-name-quantity"
+        title={t.workshopBoard.nameQuantityTitle(named)}
+        className="shrink-0 whitespace-nowrap rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium leading-none text-amber-900"
+      >
+        {t.workshopBoard.nameQuantity(named)}
+      </span>
+    </div>
+  );
+}
+
+function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
   const { t } = useLanguageStore();
   switch (line.facts.kind) {
     case "lf": {
