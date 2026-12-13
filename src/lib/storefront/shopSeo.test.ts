@@ -30,6 +30,7 @@ import {
   productJsonLd,
   shopFromPrice,
   shopLangAlternates,
+  shopLangPath,
   shopPageMetadata,
   shopSitemapPaths,
   splitStudioAddress,
@@ -333,7 +334,7 @@ describe("/printare and /carti-de-vizita: own metadata, duplicates under /p/", (
       // Canonical + hreflang come from the layout.
       expect(m.alternates).toBeUndefined();
       expect(m.robots).toBeUndefined();
-      expect(m.openGraph).toMatchObject({ url: "/printare", title: m.title, description: m.description });
+      expect(m.openGraph).toMatchObject({ url: shopLangPath("/printare", lang), title: m.title, description: m.description });
       // The segment's own opengraph-image applies only when the page sets no images.
       expect((m.openGraph as { images?: unknown }).images).toBeUndefined();
       titles.add(String(m.title));

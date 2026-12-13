@@ -87,7 +87,8 @@ export function shopPageMetadata(o: {
       siteName: SHOP_SITE_NAME,
       title: o.title,
       ...(o.description ? { description: o.description } : {}),
-      url: o.canonical ?? o.path,
+      // Link previews re-read this address without a cookie: it must name the language.
+      url: o.canonical ?? shopLangPath(o.path, o.lang),
       locale: SHOP_OG_LOCALE[o.lang],
       alternateLocale: SHOP_LANGS.filter((l) => l !== o.lang).map((l) => SHOP_OG_LOCALE[l]),
       ...(images ? { images } : {}),

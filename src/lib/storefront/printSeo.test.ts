@@ -35,4 +35,12 @@ describe("search texts of the printing pages", () => {
     expect(psProduct("menus")!.packs[0]).toBe(5);
     expect(psProduct("stickerSheets")!.packs[0]).toBe(1);
   });
+
+  it("the print-shop page names the longer lead time of invitations", () => {
+    const days = String(psProduct("invitations")!.leadDays);
+    for (const lang of SHOP_LANGS) {
+      const answers = PRINT_SEO.tipografie.faq.map((f) => printSeoText(f.a, lang)).join(" ");
+      expect(answers).toMatch(new RegExp(`(de la|от|from) ${days} `));
+    }
+  });
 });

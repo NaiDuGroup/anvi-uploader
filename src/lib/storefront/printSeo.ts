@@ -53,6 +53,14 @@ const DELIVERY_FAQ = {
   ),
 };
 
+/** The print-shop page also sells invitations, which take much longer than the rest. */
+const withInvitations = (a: Localized): Localized =>
+  L(
+    `${a.ro} Invitațiile se fac mai mult: de la {invitationDays} zile lucrătoare.`,
+    `${a.ru} Приглашения делаются дольше: от {invitationDays} рабочих дней.`,
+    `${a.en} Invitations take longer: from {invitationDays} working days.`,
+  );
+
 export const PRINT_SEO: Record<PrintSeoPageId, PrintSeoPage> = {
   tipografie: {
     title: L("Tipografie în Chișinău: cărți de vizită, flyere, stickere", "Типография в Кишинёве: визитки, листовки, наклейки", "Print shop in Chișinău: cards, flyers, stickers"),
@@ -86,7 +94,7 @@ export const PRINT_SEO: Record<PrintSeoPageId, PrintSeoPage> = {
           "You can make business cards and flyers yourself in the online editor. For other products, upload a ready file: PDF, PNG or JPG.",
         ),
       },
-      DELIVERY_FAQ,
+      { q: DELIVERY_FAQ.q, a: withInvitations(DELIVERY_FAQ.a) },
     ],
   },
   cards: {
@@ -242,6 +250,7 @@ export function printSeoVars(lang: ShopLang): Record<string, string> {
     courierChisinau: lei(DELIVERY_DISPLAY_PRICE.courier_chisinau),
     courierMoldova: lei(DELIVERY_DISPLAY_PRICE.courier_moldova),
     maxFiles: String(SHOP_PRINT_MAX_FILES),
+    invitationDays: String(psProduct("invitations")!.leadDays),
   };
 }
 
