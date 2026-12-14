@@ -819,7 +819,7 @@ export function StudioApp({
     <header className="flex h-14 flex-none items-center gap-1 border-b border-(--line) px-2 min-[400px]:gap-2 md:h-16 md:gap-3 md:px-4">
       {host ? null : (
         <>
-          <Link href={backHref} className="flex min-h-11 items-center gap-2 no-underline" aria-label={t("back")}>
+          <Link href={backHref} className={`flex min-h-11 items-center gap-2 no-underline ${kind === "pen" && !screen ? "max-[399px]:hidden" : ""}`} aria-label={t("back")}>
             <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-(--ink) text-[13px] font-extrabold text-[#e5c45a]">A</span>
             <span className="hidden text-base font-extrabold whitespace-nowrap sm:inline lg:hidden xl:inline">{t("brand")}</span>
           </Link>
@@ -835,7 +835,7 @@ export function StudioApp({
       {/* Cushion: three named covers take the room of the colour dots; on a small laptop the saved note gives way, not the name. */}
       <span className={`hidden text-[13px] whitespace-nowrap text-(--muted2) ${kind === "pillow" ? "min-[1480px]:inline" : "xl:inline"}`}>{extensions.status ? extensions.status(api) : t("autosaved")}</span>
       <span className="flex-1" />
-      {/* The narrowest phones: the language is chosen on the screens before, undo and the cart button need the room. */}
+      {/* The narrowest phones: the language is chosen on the screens before, undo and the cart button need the room (a pen also has its way back to the form). */}
       {host ? null : <StudioLangSwitch className={screen ? "" : "max-[359px]:hidden"} />}
       {host ? null : <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline" title={product.name}>{product.name}</span>}
       {/* In a host the colour is chosen on the first step only. */}
