@@ -53,8 +53,10 @@ export interface PillowsDictionary {
   /** Artwork of one side against the print size (order form, A3 dialog). */
   artwork: {
     lowRes: (dpi: number, size: string) => string;
-    ratio: (size: string, whiteCm: string) => string;
-    edge: (whiteMm: string) => string;
+    /** The size this picture prints at. */
+    size: (size: string) => string;
+    /** «макет до 29×36 см». */
+    max: string;
     /** Two-sided row without one file: allowed, but the sheets cannot be built yet. */
     missingSide: { front: string; back: string };
   };

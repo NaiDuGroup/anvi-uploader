@@ -1,6 +1,6 @@
 /**
  * Pillow lines of the workshop board → prints for the A3 sheets: which file,
- * which side, how many, at what size (all frozen in the order line). Pure; the
+ * which side, how many. The size comes from the picture (`pillowArtworkSize`). Pure; the
  * browser runner is `workshopBoard/runPillowSectionBatch.ts`.
  */
 
@@ -14,11 +14,9 @@ import type { WorkshopBoardFile, WorkshopBoardLine, WorkshopBoardSection } from 
 import {
   MUG_BATCH_ELIGIBLE_STATUS,
   mugLineStatusSnapshot,
-  splitMugTilesIntoSheets,
 } from "@/lib/workshopBoard/mugBatchFromSection";
 import { boardLineKey } from "@/lib/workshopBoard/lineStatusClient";
 import { isSheetImageFile } from "./pillowArtwork";
-import { PILLOW_MAX_PRINT_CM, pillowSheetCapacity, type PillowPrintSizeCm } from "./composePillowSheetPng";
 
 /** One print on a sheet. */
 export interface PillowTile {
@@ -28,7 +26,6 @@ export interface PillowTile {
   file: WorkshopBoardFile;
   /** Null on one-sided lines. */
   side: SublimationSide | null;
-  printSize: PillowPrintSizeCm;
 }
 
 /** Why a line is not printed on a sheet: said out loud, never cropped or guessed. */
@@ -39,8 +36,6 @@ export type PillowLineProblem =
   | { code: "held" }
   /** A PDF, TIF, archive or link: there is no picture to lay out. */
   | { code: "unsupported_file"; fileName: string }
-  | { code: "no_size" }
-  | { code: "too_big"; widthCm: number; heightCm: number; maxWidthCm: number; maxHeightCm: number }
   | { code: "no_file" }
   | { code: "no_front" }
   | { code: "no_back" }
@@ -83,18 +78,6 @@ export function pillowLineTiles(line: WorkshopBoardLine): { tiles: PillowTile[] 
   const facts = line.facts.data;
   if (isLineHeldForLayout(line)) return { problem: { code: "held" } };
   if (line.noPrice) return { problem: { code: "no_price" } };
-  const size = facts.printSize;
-  if (!size || !(size.widthCm > 0) || !(size.heightCm > 0)) return { problem: { code: "no_size" } };
-  if (pillowSheetCapacity(size) < 1) {
-    return {
-      problem: {
-        code: "too_big",
-        ...size,
-        maxWidthCm: PILLOW_MAX_PRINT_CM.widthCm,
-        maxHeightCm: PILLOW_MAX_PRINT_CM.heightCm,
-      },
-    };
-  }
   if (line.files.length === 0) return { problem: { code: "no_file" } };
   const unsupported = line.files.find((f) => !isSheetImageFile(f));
   if (unsupported) return { problem: { code: "unsupported_file", fileName: unsupported.fileName } };
@@ -117,7 +100,6 @@ export function pillowLineTiles(line: WorkshopBoardLine): { tiles: PillowTile[] 
           orderLineId: line.orderLineId,
           file,
           side,
-          printSize: size,
         });
       }
     }
@@ -125,19 +107,9 @@ export function pillowLineTiles(line: WorkshopBoardLine): { tiles: PillowTile[] 
   return { tiles };
 }
 
-/** Sheets of one print size each, in board order of their first print. */
+/** One print a sheet: 29 × 36 cm, or 29 × 29, takes the whole width of the A3. */
 export function splitPillowTilesIntoSheets(tiles: readonly PillowTile[]): PillowTile[][] {
-  const bySize = new Map<string, { size: PillowPrintSizeCm; items: { tile: PillowTile; at: number }[] }>();
-  tiles.forEach((tile, at) => {
-    const key = `${tile.printSize.widthCm}x${tile.printSize.heightCm}`;
-    const bucket = bySize.get(key) ?? { size: tile.printSize, items: [] };
-    bucket.items.push({ tile, at });
-    bySize.set(key, bucket);
-  });
-  return [...bySize.values()]
-    .flatMap(({ size, items }) => splitMugTilesIntoSheets(items, pillowSheetCapacity(size)))
-    .sort((a, b) => a[0]!.at - b[0]!.at)
-    .map((sheet) => sheet.map((x) => x.tile));
+  return tiles.map((tile) => [tile]);
 }
 
 /** Everything the «Подушки A3» dialog shows and prints, from the sublimation section of the board. */

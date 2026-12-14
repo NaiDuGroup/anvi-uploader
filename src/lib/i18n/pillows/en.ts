@@ -17,7 +17,7 @@ export const pillowsEn: PillowsDictionary = {
     dealerPending: "No dealer price: a dealer's order will wait for your price.",
     dealerSecondSidePending: "No dealer surcharge for the second side: such a dealer's order will wait for your price.",
     printSize: "Print size",
-    printSizeHint: "Artwork size on the item. The workshop builds the A3 sheets from it. Old orders do not change.",
+    printSizeHint: "Artwork size in the site editor. An own file prints whole, up to 29×36 cm, whatever is set here.",
     errors: {
       component_self: "An item cannot be a part of itself",
       component_not_found: "The second item was not found — reload the page",
@@ -37,7 +37,7 @@ export const pillowsEn: PillowsDictionary = {
     skipped: (n) => `Already printing / ready: ${n} ${n === 1 ? "print" : "prints"} — skipped`,
     sheetCount: (n) => `Will assemble: 1 PDF · ${n} A3 ${n === 1 ? "sheet" : "sheets"}`,
     geometryHint:
-      "A3 (29.7×42 cm), 300 DPI · artwork at the pillow's print size + 0.1 cm on every side, with a cut outline. The picture is not mirrored, same as the mug sheets. Print at 100% scale.",
+      "A3 (29.7×42 cm), 300 DPI · the whole artwork, up to 29×36 cm, + 0.1 cm on every side, with a cut outline. A wide picture lies sideways on the sheet. The picture is not mirrored, same as the mug sheets. Print at 100% scale.",
     start: "Assemble & send",
     aspectWarnings: (n) =>
       `Check ${n} ${n === 1 ? "design" : "designs"}: the aspect ratio differs from the print size, white margins will remain`,
@@ -51,10 +51,6 @@ export const pillowsEn: PillowsDictionary = {
           return "waiting for a new file from the client";
         case "unsupported_file":
           return `the file “${p.fileName}” is not a picture (PNG or JPG is needed)`;
-        case "no_size":
-          return "no print size — set it on the stock card and save the order again";
-        case "too_big":
-          return `${p.widthCm}×${p.heightCm} cm does not fit A3 (largest ${p.maxWidthCm}×${p.maxHeightCm} cm)`;
         case "no_file":
           return "no file";
         case "no_front":
@@ -70,8 +66,8 @@ export const pillowsEn: PillowsDictionary = {
   },
   artwork: {
     lowRes: (dpi, size) => `Too few pixels: ${dpi} dpi at ${size} — the print will be blurry (at least 150, better 300)`,
-    ratio: (size, white) => `Proportions are not ${size}: the whole picture fits, but ${white} cm white margins stay on two sides`,
-    edge: (mm) => `A white strip of about ${mm} mm will stay on two sides`,
+    size: (size) => `Print size: ${size}`,
+    max: "artwork up to 29×36 cm",
     missingSide: {
       front: "No file for the front. The order can be saved, but the workshop cannot build the sheets without it.",
       back: "No file for the back. The order can be saved, but the workshop cannot build the sheets without it.",

@@ -30,7 +30,7 @@ export const PILLOW_COVER_CM: Readonly<Record<PillowFabric, number>> = { satin: 
  */
 export const PILLOW_FABRIC_HEX: Readonly<Record<PillowFabric, string>> = { satin: "#ffffff", linen: "#dccdb2", sequin: "#f6f6f8" };
 
-/** Share of the flat cover the print takes (27 of 40 cm). */
+/** Share of the flat cover the print takes (29 of 40 cm). */
 export function pillowPrintShare(fabric: PillowFabric, printCm: number): number {
   return Math.min(1, Math.max(0.05, printCm / PILLOW_COVER_CM[fabric]));
 }

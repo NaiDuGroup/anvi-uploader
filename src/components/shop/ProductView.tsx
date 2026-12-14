@@ -655,7 +655,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                 <ArtworkUpload
                   key={z}
                   label={perZone ? t("zoneFile", { zone: sideLabelOf(printSides, z) }) : pillow && sides === 2 ? t(z === "back" ? "pillowFileBack" : "pillowFileFront") : t("uploadOwn")}
-                  square={pillow}
+                  pillow={pillow}
                   value={files[z] ?? null}
                   onChange={(next) => setFiles((m) => ({ ...m, [z]: next }))}
                   printCm={cm}

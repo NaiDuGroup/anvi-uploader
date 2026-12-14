@@ -170,7 +170,7 @@ export interface ShopVariant {
   studioPrintCm?: { widthCm: number; heightCm: number };
   /** Pillow: what the cover is made of (the 3D, the notes about white). */
   fabric?: PillowFabric;
-  /** Pillow: print size of this cover from its stock card (27 × 27 or 29 × 29 cm). */
+  /** Pillow: print size of this cover from its stock card (29 × 29 cm). */
   printCm?: { widthCm: number; heightCm: number };
   /** Pillow: retail surcharge for printing the back too (display only; the quote decides); null = one side only. */
   secondSidePrice?: number | null;

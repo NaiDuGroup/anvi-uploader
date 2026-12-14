@@ -21,7 +21,7 @@ import {
 /** Room for pages, outlines and the file index. */
 const PART_MAX_BYTES = WORKSHOP_BATCH_MAX_BYTES - 2 * 1024 * 1024;
 
-const imageKey = (t: PillowTile): string => `${t.file.id}@${t.printSize.widthCm}x${t.printSize.heightCm}`;
+const imageKey = (t: PillowTile): string => t.file.id;
 
 export function pillowSheetsProduct(partMaxBytes: number = PART_MAX_BYTES): SheetBatchProduct<PillowTile> {
   /** Pictures of the sheet that did not fit the previous file, so they are not prepared twice. */
@@ -38,7 +38,7 @@ export function pillowSheetsProduct(partMaxBytes: number = PART_MAX_BYTES): Shee
           const onSheet: PillowPdfImage[] = [];
           for (const [i, tile] of sheet.entries()) {
             const key = imageKey(tile);
-            const image = images.get(key) ?? (await preparePillowImage(files[i]!, tile.printSize));
+            const image = images.get(key) ?? (await preparePillowImage(files[i]!));
             images.set(key, image);
             onSheet.push(image);
           }
@@ -46,8 +46,8 @@ export function pillowSheetsProduct(partMaxBytes: number = PART_MAX_BYTES): Shee
             carried = new Map(sheet.map((t, i) => [imageKey(t), onSheet[i]!]));
             return "full";
           }
-          await pdf.addSheet(onSheet, sheet[0]!.printSize);
-          return { aspectWarnings: onSheet.filter((x) => x.aspectWarning).length };
+          await pdf.addSheet(onSheet);
+          return { aspectWarnings: 0 };
         },
         build: () => pdf.save(),
       };

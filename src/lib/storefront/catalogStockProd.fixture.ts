@@ -2116,7 +2116,7 @@ export const PROD_STOCK_ITEMS: ProdStockItem[] = [
     category: "pillows",
     printMethods: ["sublimation"],
     image: null,
-    attributes: { printWidthCm: 27, printHeightCm: 27 },
+    attributes: { printWidthCm: 29, printHeightCm: 29 },
     variants: [
       { id: "c0000000-0000-4000-8000-000000000200", sku: "PILLOW-SATIN-40", sellPrice: 280, secondSidePrice: 50, stock: 10, options: {}, label: null, sortOrder: 0 },
     ],
@@ -2138,7 +2138,7 @@ export const PROD_STOCK_ITEMS: ProdStockItem[] = [
     category: "pillows",
     printMethods: ["sublimation"],
     image: null,
-    attributes: { printWidthCm: 27, printHeightCm: 27 },
+    attributes: { printWidthCm: 29, printHeightCm: 29 },
     variants: [
       { id: "c0000000-0000-4000-8000-000000000202", sku: "PILLOW-SEQUIN-40", sellPrice: 380, secondSidePrice: 50, stock: 10, options: {}, label: null, sortOrder: 0 },
     ],

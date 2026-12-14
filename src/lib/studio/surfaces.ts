@@ -21,7 +21,7 @@ import type { StudioDoc, StudioKind, StudioSurface } from "./document";
  * `turned` into the file): `thermosPrint.ts`. The ink goes straight on the
  * body, nothing is trimmed — small margins only.
  *
- * Cushion (`pillow`): the square transfer in the middle of the cover, 27 × 27 or
+ * Cushion (`pillow`): the square transfer in the middle of the cover,
  * 29 × 29 cm (the stock card's size), «Față» always and «Spate» optional. The
  * workshop cuts the paper outside the design, so nothing of it is trimmed
  * (no bleed); the edge of the square bends away over the filling, letters and
@@ -47,8 +47,8 @@ export const STUDIO_DEFAULT_PRINT: Record<StudioKind, PrintSizeCm> = {
   apparel: { widthCm: 21, heightCm: 30, dpi: 300 },
   // Thermos: the band round the body (the item card's print size wins).
   thermos: { widthCm: 17, heightCm: 2.5, dpi: 300 },
-  // Cushion: the 40 × 40 cm covers (the stock card's print size wins).
-  pillow: { widthCm: 27, heightCm: 27, dpi: 300 },
+  // Cushion: 29 × 29 cm on every cover (the stock card's print size wins).
+  pillow: { widthCm: 29, heightCm: 29, dpi: 300 },
 };
 
 /** Business card: the vertical file (50 × 90 + bleed), for when the vertical layout is offered. */

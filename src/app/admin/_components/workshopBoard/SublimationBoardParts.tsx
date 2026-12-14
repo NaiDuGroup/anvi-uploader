@@ -49,7 +49,7 @@ export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineF
       {(facts.printSize || facts.componentName) && (
         <p className="text-gray-500">
           {[
-            facts.printSize ? `${facts.printSize.widthCm}×${facts.printSize.heightCm} ${t.uv.editor.cm}` : null,
+            facts.printSize ? t.pillows.artwork.max : null,
             facts.componentName ? `+ ${facts.componentName}` : null,
           ]
             .filter(Boolean)

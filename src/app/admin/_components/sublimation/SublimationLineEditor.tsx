@@ -53,8 +53,8 @@ export interface SublimationLineEditorProps {
   hideSecondSide?: boolean;
   /** File control of one side of a two-sided item. */
   renderSideFile?: (side: SublimationSide) => React.ReactNode;
-  /** Pillows: checks of the picture of one side (null = a one-sided row) against the print size of the card. */
-  renderArtworkNotes?: (side: SublimationSide | null, size: { widthCm: number; heightCm: number }) => React.ReactNode;
+  /** Pillows: checks of the picture of one side (null = a one-sided row). */
+  renderArtworkNotes?: (side: SublimationSide | null) => React.ReactNode;
 }
 
 /**
@@ -86,7 +86,7 @@ export function SublimationLineEditor({
   const qty: number = sublimationDraftQuantity(value);
   const stock: number | undefined = item?.stockQuantity;
   const short: number = stock === undefined ? 0 : Math.max(0, qty - Math.max(0, stock));
-  const pillowSize = item?.categoryCode === PILLOWS_CATEGORY_CODE ? item.printArea : null;
+  const isPillow: boolean = item?.categoryCode === PILLOWS_CATEGORY_CODE;
   const data: SublimationLineData | null = quote.ok ? quote.data : null;
   const component = item?.component ?? null;
   const twoSided: boolean = !isClient && !hideSecondSide && value.twoSided === true;
@@ -211,13 +211,13 @@ export function SublimationLineEditor({
               <span className="w-14 shrink-0 text-[12px] font-semibold text-gray-700">{e.sides[side]}</span>
               <div className="min-w-0 flex-1">
                 {renderSideFile(side)}
-                {pillowSize && renderArtworkNotes?.(side, pillowSize)}
+                {isPillow && renderArtworkNotes?.(side)}
               </div>
             </div>
           ))}
         </div>
       )}
-      {!twoSided && pillowSize && renderArtworkNotes?.(null, pillowSize)}
+      {!twoSided && isPillow && renderArtworkNotes?.(null)}
 
       {data?.pricing.priceNotSet ? (
         <p className={cn("text-xs", hideCosts ? "text-gray-600" : "text-amber-700")}>

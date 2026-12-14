@@ -339,7 +339,7 @@ export function WalkInConstructor({
   const modelRow = product ? modelFirstPrice(product, config.price) : null;
   const total: number | null = priceOf(variant, quantity, artwork ? (artwork.backFile ? 2 : 1) : sides)?.total ?? null;
   const size = variant?.printCm ?? product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
-  const box = { printCm: size, printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale), bodyHex: pillow ? null : (variant?.hex ?? null), lidEnd: kind === "thermos", square: pillow, beforeUpload: ensureTurnstilePass };
+  const box = { printCm: size, printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale), bodyHex: pillow ? null : (variant?.hex ?? null), lidEnd: kind === "thermos", pillow, beforeUpload: ensureTurnstilePass };
   const tPillow = studioPillowT(locale);
   /** Said at the upload already; the check must not promise «exactly so» after it. */
   const offShape: boolean = kind === "thermos" && file?.status === "done" && artworkOffShape(file.px, size);

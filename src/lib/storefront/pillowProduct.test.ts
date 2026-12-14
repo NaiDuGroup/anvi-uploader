@@ -50,9 +50,9 @@ describe("pillow on the shop: one product, three covers", () => {
   it("takes price, print size and second side from each stock card", () => {
     const p = product(undefined, { stockCheck: true })!;
     expect(p.variants.map((v) => [v.fabric, v.price, v.printCm?.widthCm, v.secondSidePrice, v.stock])).toEqual([
-      ["satin", 280, 27, 50, 10],
+      ["satin", 280, 29, 50, 10],
       ["linen", 320, 29, 50, 10],
-      ["sequin", 380, 27, 50, 10],
+      ["sequin", 380, 29, 50, 10],
     ]);
     expect(p).toMatchObject({ category: "cadouri", fromPrice: 280, simpleKind: "sublItem", available: true });
     expect(productStudioKind(p)).toBe("pillow");

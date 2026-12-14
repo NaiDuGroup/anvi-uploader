@@ -23,7 +23,7 @@ import {
   type PillowPrintSizeCm,
   type PillowSheetSlot,
 } from "./composePillowSheetPng";
-import { checkPillowArtwork } from "./pillowArtwork";
+import { checkPillowArtwork, pillowArtworkSize } from "./pillowArtwork";
 import { ordinaryJpegSize, rgbPngRows } from "./rawImages";
 
 const POINTS_PER_CM = 72 / 2.54;
@@ -43,22 +43,23 @@ export interface PillowPdfImage {
   height: number;
   kind: "jpeg" | "png";
   fill: boolean;
-  aspectWarning: boolean;
+  /** Print size: the proportions of the picture. */
+  size: PillowPrintSizeCm;
 }
 
 /** Decodes the file (throws when it is not a readable picture) and picks how it goes into the PDF. */
-export async function preparePillowImage(file: File, size: PillowPrintSizeCm): Promise<PillowPdfImage> {
-  const layout = computePillowSheetLayout({ count: 1, size });
+export async function preparePillowImage(file: File): Promise<PillowPdfImage> {
   const bitmap = await loadImageBitmap(file);
   try {
     if (bitmap.width === 0 || bitmap.height === 0) throw new Error("Picture decoded to zero dimensions");
-    const check = checkPillowArtwork(bitmap, size)!;
-    const aspectWarning: boolean = check.white === "ratio";
+    const size = pillowArtworkSize(bitmap)!;
+    const layout = computePillowSheetLayout({ count: 1, size });
+    const check = checkPillowArtwork(bitmap)!;
     if (!layout.rotated && check.dpi >= RAW_JPEG_MIN_DPI && check.dpi <= RAW_JPEG_MAX_DPI) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const jpeg = ordinaryJpegSize(bytes);
       if (jpeg && jpeg.width === bitmap.width && jpeg.height === bitmap.height) {
-        return { bytes, ...jpeg, kind: "jpeg", fill: false, aspectWarning };
+        return { bytes, ...jpeg, kind: "jpeg", fill: false, size };
       }
     }
     // The design area of the sheet, pixel for pixel as the sheet composer draws it.
@@ -79,8 +80,8 @@ export async function preparePillowImage(file: File, size: PillowPrintSizeCm): P
     canvas.width = 0;
     const rows = rgbPngRows(png);
     return rows
-      ? { bytes: rows.rows, width: rows.width, height: rows.height, kind: "png", fill: true, aspectWarning }
-      : { bytes: png, width: slot.designWidthPx, height: slot.designHeightPx, kind: "png", fill: true, aspectWarning };
+      ? { bytes: rows.rows, width: rows.width, height: rows.height, kind: "png", fill: true, size }
+      : { bytes: png, width: slot.designWidthPx, height: slot.designHeightPx, kind: "png", fill: true, size };
   } finally {
     disposeBitmap(bitmap);
   }
@@ -107,8 +108,8 @@ export class PillowPdf {
     return [...new Set(images)].reduce((n, i) => (this.refs.has(i) ? n : n + i.bytes.length), this.bytesTotal);
   }
 
-  async addSheet(images: readonly PillowPdfImage[], size: PillowPrintSizeCm): Promise<void> {
-    const layout = computePillowSheetLayout({ count: images.length, size });
+  async addSheet(images: readonly PillowPdfImage[]): Promise<void> {
+    const layout = computePillowSheetLayout({ count: images.length, size: images[0]!.size });
     const pageW: number = PILLOW_SHEET_WIDTH_CM * POINTS_PER_CM;
     const pageH: number = PILLOW_SHEET_HEIGHT_CM * POINTS_PER_CM;
     const sx: number = pageW / layout.sheetWidthPx;

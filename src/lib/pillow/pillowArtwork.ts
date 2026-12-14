@@ -1,38 +1,39 @@
 import { LOW_DPI } from "@/lib/files/artworkSizeCheck";
 
-/** How far a picture may drift from the print size before it counts as a wrong ratio (as the sheet composers). */
-export const PILLOW_ASPECT_TOLERANCE = 0.02;
-/** A thinner white strip is not worth a word (cm per side). */
-const MIN_EDGE_CM = 0.05;
+/**
+ * Largest print of a pillow, whatever its cover: what one A3 sheet holds with
+ * the cut outline (the workshop, 2026-12-14). Either way round.
+ */
+export const PILLOW_MAX_ARTWORK_CM = { widthCm: 29, heightCm: 36 } as const;
+
+type SizeCm = { widthCm: number; heightCm: number };
+
+/**
+ * Print size of a picture: its own proportions, as large as fits
+ * 29 × 36 cm (a wide one: 36 × 29). Never cropped, no white added: a square is
+ * 29 × 29. The size written in the file does not matter. Null = not a picture. Pure.
+ */
+export function pillowArtworkSize(px: { width: number; height: number } | null | undefined): SizeCm | null {
+  if (!px || !(px.width > 0 && px.height > 0)) return null;
+  const { widthCm: short, heightCm: long } = PILLOW_MAX_ARTWORK_CM;
+  const [maxW, maxH] = px.width > px.height ? [long, short] : [short, long];
+  const cmPerPx: number = Math.min(maxW / px.width, maxH / px.height);
+  const cm = (n: number): number => Math.max(0.1, Math.round(n * cmPerPx * 100) / 100);
+  return { widthCm: cm(px.width), heightCm: cm(px.height) };
+}
 
 export interface PillowArtworkCheck {
+  size: SizeCm;
   /** Resolution the picture gets on the pillow. */
   dpi: number;
   lowRes: boolean;
-  /** «ratio»: wrong proportions; «edge»: a thin white strip (up to 2 %); null = fills the print. */
-  white: "ratio" | "edge" | null;
-  /** White left on each of the two sides (cm). */
-  whiteCm: number;
 }
 
-/** A picture placed whole inside the print size (never cropped): its resolution and the white it leaves. Pure. */
-export function checkPillowArtwork(
-  px: { width: number; height: number },
-  size: { widthCm: number; heightCm: number },
-): PillowArtworkCheck | null {
-  if (!(px.width > 0 && px.height > 0 && size.widthCm > 0 && size.heightCm > 0)) return null;
-  const cmPerPx: number = Math.min(size.widthCm / px.width, size.heightCm / px.height);
-  const dpi: number = Math.round(2.54 / cmPerPx);
-  const whiteCm: number =
-    Math.max(size.widthCm - px.width * cmPerPx, size.heightCm - px.height * cmPerPx) / 2;
-  const target: number = size.widthCm / size.heightCm;
-  const drift: number = Math.abs(px.width / px.height - target) / target;
-  return {
-    dpi,
-    lowRes: dpi < LOW_DPI,
-    white: drift > PILLOW_ASPECT_TOLERANCE ? "ratio" : whiteCm >= MIN_EDGE_CM ? "edge" : null,
-    whiteCm: Math.round(whiteCm * 100) / 100,
-  };
+export function checkPillowArtwork(px: { width: number; height: number }): PillowArtworkCheck | null {
+  const size = pillowArtworkSize(px);
+  if (!size) return null;
+  const dpi: number = Math.round((Math.max(px.width, px.height) / Math.max(size.widthCm, size.heightCm)) * 2.54);
+  return { size, dpi, lowRes: dpi < LOW_DPI };
 }
 
 const PILLOW_FILE_EXTENSIONS: ReadonlySet<string> = new Set(["png", "jpg", "jpeg", "jfif", "webp"]);

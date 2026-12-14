@@ -25,7 +25,7 @@ describe("pillow surfaces", () => {
       expect(specs.map((s) => [s.id, s.pxW, s.pxH, s.dpi, s.optional ?? false])).toEqual([["front", px, px, 300, false], ["back", px, px, 300, true]]);
       // Nothing is trimmed off a cushion.
       expect(specs.every((s) => s.bleedMm === 0 && !s.trimmed && s.safeMm === 8)).toBe(true);
-      expect(checkPillowArtwork({ width: px, height: px }, { widthCm: cm, heightCm: cm })).toMatchObject({ dpi: 300, lowRes: false, white: null });
+      expect(checkPillowArtwork({ width: px, height: px })).toMatchObject({ size: { widthCm: 29, heightCm: 29 }, lowRes: false });
     }
   });
 
