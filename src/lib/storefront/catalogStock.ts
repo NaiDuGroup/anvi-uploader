@@ -1,4 +1,4 @@
-import { PILLOW_FABRIC_HEX, PILLOW_FABRIC_SKUS, pillowPhotos } from "@/lib/pillow/pillowFabric";
+import { PILLOW_BLANK_PHOTO_MARK, PILLOW_FABRIC_HEX, PILLOW_FABRIC_SKUS, pillowPhotos } from "@/lib/pillow/pillowFabric";
 import type { Localized } from "./i18n";
 import type { DtfItemZoneConfig, ShopProductConfig } from "./catalogConfig";
 
@@ -750,9 +750,9 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
     },
     badge: { ro: "Nou", ru: "Новинка", en: "New" },
     options: [
-      { sku: PILLOW_FABRIC_SKUS.satin, label: { ro: "Satin 40×40 cm", ru: "Сатин 40×40 см", en: "Satin 40×40 cm" }, hex: PILLOW_FABRIC_HEX.satin, images: pillowPhotos("satin") },
-      { sku: PILLOW_FABRIC_SKUS.linen, label: { ro: "In 43×43 cm", ru: "Лён 43×43 см", en: "Linen 43×43 cm" }, hex: PILLOW_FABRIC_HEX.linen, images: pillowPhotos("linen") },
-      { sku: PILLOW_FABRIC_SKUS.sequin, label: { ro: "Paiete 40×40 cm", ru: "Пайетки 40×40 см", en: "Sequins 40×40 cm" }, hex: PILLOW_FABRIC_HEX.sequin, images: pillowPhotos("sequin") },
+      { sku: PILLOW_FABRIC_SKUS.satin, label: { ro: "Satin 40×40 cm", ru: "Сатин 40×40 см", en: "Satin 40×40 cm" }, hex: PILLOW_FABRIC_HEX.satin, images: pillowPhotos("satin"), hideImages: [PILLOW_BLANK_PHOTO_MARK] },
+      { sku: PILLOW_FABRIC_SKUS.linen, label: { ro: "In 43×43 cm", ru: "Лён 43×43 см", en: "Linen 43×43 cm" }, hex: PILLOW_FABRIC_HEX.linen, images: pillowPhotos("linen"), hideImages: [PILLOW_BLANK_PHOTO_MARK] },
+      { sku: PILLOW_FABRIC_SKUS.sequin, label: { ro: "Paiete 40×40 cm", ru: "Пайетки 40×40 см", en: "Sequins 40×40 cm" }, hex: PILLOW_FABRIC_HEX.sequin, images: pillowPhotos("sequin"), hideImages: [PILLOW_BLANK_PHOTO_MARK] },
     ],
   },
   {
