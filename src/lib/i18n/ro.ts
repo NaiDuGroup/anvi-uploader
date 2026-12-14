@@ -2199,6 +2199,7 @@ export const ro: TranslationDictionary = {
     detailHistoryCancelled: "Cont anulat",
     detailValidUntil: "Valabil până la",
     detailExpired: "Termen expirat",
+    orderGoods: "produse personalizate",
     detailLinkedOrder: (n) => `Comanda Nr. ${n}`,
     detailLinkedOrderOpen: "Deschide comanda",
     detailNoLines: "Nu există articole.",

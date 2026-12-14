@@ -360,7 +360,7 @@ export function StudioVerifyScreen({
   const tPillow = studioPillowT(lang);
   const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
   /** The side on screen of a cushion (flat view, pictures in place of the 3D). */
-  const sideSpec: StudioSurfaceSpec = pillow ? (api.specs.find((s) => s.id === (views.viewRequest && views.viewRequest.u >= 0.5 ? PILLOW_BACK_ID : api.specs[0]!.id)) ?? api.spec) : api.spec;
+  const sideSpec: StudioSurfaceSpec = pillow ? (api.specs.find((s) => s.id === (views.back ? PILLOW_BACK_ID : api.specs[0]!.id)) ?? api.spec) : api.spec;
   const maxQty: number = maxOrderQty(variant?.stock, host?.maxQuantity ?? CART_MAX_QTY);
   const [ownQty, setOwnQty] = useState<number>(Math.max(1, Math.min(initialQty, Math.max(1, maxQty))));
   // The host's later steps change the quantity too: one number for both.
@@ -485,6 +485,7 @@ export function StudioVerifyScreen({
               version={api.version}
               interactive
               viewRequest={views.viewRequest}
+              onFacing={views.onFacing}
               magic={views.magic}
               thermosView={views.thermosView}
               className="h-full w-full"

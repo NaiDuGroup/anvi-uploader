@@ -2,6 +2,7 @@
 
 import { useId, useRef } from "react";
 import { artworkQuality, imageThumb, readImageSize, readWhiteBackground, ShopUploadError, uploadArtwork, type ArtworkQuality } from "@/lib/storefront/upload";
+import { withFileExtension } from "@/lib/storefront/fileExtension";
 import { shapeFarFrom, whiteBoxShows } from "@/lib/storefront/artworkCheck";
 import { PILLOW_ASPECT_TOLERANCE } from "@/lib/pillow/pillowArtwork";
 import type { ShopFileRef } from "@/lib/storefront/types";
@@ -58,9 +59,12 @@ export function ArtworkUpload({
   const uprightCm = lidEnd && printCm ? { widthCm: printCm.heightCm, heightCm: printCm.widthCm } : null;
   const isUpright = (px: { width: number; height: number } | null): boolean => !!uprightCm && !!px && !shapeFarFrom(px, uprightCm);
 
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
+  const onFile = async (picked: File | undefined) => {
+    if (!picked) return;
     const my = ++token.current;
+    // «IMG_0001» from a phone: the server and the workshop tell a file by its extension.
+    const file: File = await withFileExtension(picked);
+    if (token.current !== my) return;
     if (square && !SQUARE_TYPES.includes(file.type)) {
       onChange({ status: "error", name: file.name, message: t("pillowWrongType") });
       if (inputRef.current) inputRef.current.value = "";

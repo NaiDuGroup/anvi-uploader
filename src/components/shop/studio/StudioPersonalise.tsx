@@ -448,7 +448,8 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
           />
           {layer.src ? (
             <span aria-hidden="true" className="pointer-events-none absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-white">
-              ✥ {ts("photoDragShort")}
+              <Icon d={STUDIO_ICONS.move} size={12} />
+              {ts("photoDragShort")}
             </span>
           ) : null}
         </span>
@@ -496,7 +497,8 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
           data-studio-photo-adjust
           className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border-[1.5px] px-3 text-sm font-bold ${tools ? "border-(--ink) bg-(--soft)" : "border-(--line2)"}`}
         >
-          {tools ? tp("adjustClose") : `✦ ${tp("adjustOpen")}`}
+          {tools ? null : <Icon d={STUDIO_ICONS.adjust} size={18} />}
+          {tp(tools ? "adjustClose" : "adjustOpen")}
           {!tools && layer.src.edit ? <span className="rounded-full bg-[#e7f5ec] px-2 text-[11px] text-[#1f6b3c]">✓</span> : null}
         </button>
       ) : null}

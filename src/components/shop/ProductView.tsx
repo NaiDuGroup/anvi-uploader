@@ -32,6 +32,7 @@ import {
   SHOP_MADE_TO_ORDER_DAYS,
   showsLowStock,
 } from "@/lib/storefront/stock";
+import { pillowLinePicture, pillowLosesDesign } from "@/lib/storefront/pillowCartLine";
 import type {
   ShopAlsoIn,
   ShopDtfColor,
@@ -382,8 +383,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
    * Pillow: saving would leave a Studio design as bare print files (a side added or taken off here): say so
    * first, with the way to do the same in the editor.
    */
-  const losesDesign: boolean =
-    pillow && editLine?.design?.studio != null && !sameFiles && redoFrom == null && fileFor == null && doneFiles[0] != null && doneFiles[0].fileKey === editLine.files[0]?.fileKey;
+  const losesDesign: boolean = pillow && redoFrom == null && fileFor == null && pillowLosesDesign(editLine, doneFiles, sameFiles);
   const redesign = () => {
     if (!editLine || !keptStudioFile || !variant) return;
     const kind = extras.studioOn ? productStudioKind(product) : null;
@@ -425,7 +425,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
       setDrawing(true);
       const own: string | null = front.thumb ? await import("./pillowCartPicture").then((m) => m.pillowCartPicture(front.thumb!, variant.fabric!)).catch(() => null) : null;
       setDrawing(false);
-      picture = own ?? front.thumb ?? (front.fileKey === editLine?.files[0]?.fileKey ? editLine.image : picture);
+      picture = pillowLinePicture(front, own, editLine, picture);
     } else if (pillow && sameFiles && editLine && quoteVariantId(editLine.quote) === variant?.id) picture = editLine.image;
     const line: CartLine = {
       id: editLine?.id ?? newLineId(),

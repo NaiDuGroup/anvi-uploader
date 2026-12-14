@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 export type ShopConfirmDialogProps = {
@@ -46,6 +47,10 @@ export function ShopConfirmDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, busy, onClose]);
 
+  // Focus goes into the dialog (on the safe button when something is deleted), stays there and returns to the opener.
+  const cardRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(cardRef, { open, busy, initialFocus: destructive ? "[data-shop-confirm-cancel]" : "[data-shop-confirm-ok]" });
+
   useBodyScrollLock(open);
 
   if (!open || typeof document === "undefined") return null;
@@ -59,7 +64,7 @@ export function ShopConfirmDialog({
         aria-describedby="shop-confirm-desc"
         data-shop-confirm
       >
-        <div className="flex w-full max-w-[440px] flex-col gap-3 rounded-t-2xl bg-white p-5 text-(--ink) md:rounded-2xl">
+        <div ref={cardRef} className="flex w-full max-w-[440px] flex-col gap-3 rounded-t-2xl bg-white p-5 text-(--ink) md:rounded-2xl">
           <h2 id="shop-confirm-title" className="m-0 text-xl font-extrabold">
             {title}
           </h2>
@@ -76,6 +81,7 @@ export function ShopConfirmDialog({
               type="button"
               disabled={busy}
               onClick={onClose}
+              data-shop-confirm-cancel
               className="min-h-11 rounded-[10px] bg-(--soft) px-4 font-bold text-(--ink) disabled:opacity-60"
             >
               {cancelLabel}

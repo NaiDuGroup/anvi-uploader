@@ -11,6 +11,7 @@ import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import { shopSlugFromName } from "@/lib/storefront/shopListing";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
+import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { uvItemDisplayName } from "@/lib/uv/stockItems";
 
@@ -26,7 +27,7 @@ import { uvItemDisplayName } from "@/lib/uv/stockItems";
  * uploaded under their own name is left alone even when it looks like ours.
  */
 
-export type GeneratedLayoutKind = "mug" | "notebook" | "pen" | "thermos" | "card" | "flyer" | "apparel";
+export type GeneratedLayoutKind = "mug" | "notebook" | "pen" | "thermos" | "card" | "flyer" | "apparel" | "pillow";
 
 export interface GeneratedLayout {
   kind: GeneratedLayoutKind;
@@ -42,7 +43,7 @@ export interface GeneratedLayout {
  * Customer photos (`*-photo-<ms>`) do not match.
  */
 const GENERATED_KEY =
-  /^(?:(?:uploads|shop-orders)\/\d{13}-[\w-]{8}|library\/[^/]+\/[\w-]{10})-((?:(mug|notebook|pen|thermos)-layout|(card|flyer)-(front|back)|(apparel)-[a-z0-9-]+-(front|back))-\d{13}\.png)$/;
+  /^(?:(?:uploads|shop-orders)\/\d{13}-[\w-]{8}|library\/[^/]+\/[\w-]{10})-((?:(mug|notebook|pen|thermos|pillow)-layout|(card|flyer|pillow)-(front|back)|(apparel)-[a-z0-9-]+-(front|back))-\d{13}\.png)$/;
 
 export function generatedLayoutOfKey(fileUrl: string): GeneratedLayout | null {
   const m = GENERATED_KEY.exec(fileUrl.replace(/^\/+/, ""));
@@ -220,11 +221,13 @@ export async function renameGeneratedLayoutsInTx(
   const renamed = new Map<string, string>();
   const all = await tx.file.findMany({
     where: { orderId },
-    select: { id: true, fileName: true, fileUrl: true, orderLineId: true },
+    select: { id: true, fileName: true, fileUrl: true, orderLineId: true, paperType: true },
   });
   const layouts = all.flatMap((f) => {
     const layout = generatedLayoutOfKey(f.fileUrl);
-    return layout ? [{ ...f, layout }] : [];
+    if (!layout) return [];
+    // A one-sided pillow design that got a back later: the file's tag names its side.
+    return [{ ...f, layout: { ...layout, side: layout.side ?? sublimationSideFromPaperType(f.paperType) } }];
   });
   if (layouts.length === 0) return renamed;
 

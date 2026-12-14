@@ -89,6 +89,7 @@ export const orderHistoryRo: OrderHistoryDictionary = {
       ]
         .filter(Boolean)
         .join(", ")}`,
+    lineSides: (name, sides) => `${name}: ${sides === 2 ? "imprimare pe ambele fețe" : "imprimare pe o singură față"}`,
     lineOptions: (name) => `${name}: alte opțiuni`,
     price: (from, to) => `Preț: ${from} → ${to}`,
     client: (from, to) => `Client: ${from} → ${to}`,

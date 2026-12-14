@@ -10,6 +10,7 @@ import { PILLOW_KEY_LIGHT, pillowEnvironment, pillowFrame } from "@/lib/pillow/p
 import type { StudioDoc } from "@/lib/studio/document";
 import { renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { mugFacingRotation, nearestAngle } from "@/lib/studio/mugFocus";
+import { facingSide } from "@/lib/pillow/pillowFacing";
 import { PILLOW_BACK_ID, PILLOW_FRONT_ID } from "@/lib/studio/pillow";
 import { browserPreviewMaxSide, PREVIEW_SIDE_LARGE } from "@/lib/studio/previewSize";
 import type { StudioRenderAssets } from "@/lib/studio/render";
@@ -138,20 +139,31 @@ function useShadowTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function Turn({ back, n, children }: { back: boolean; n: number; children: React.ReactNode }) {
+type FacingListener = (side: "front" | "back") => void;
+
+function Turn({ back, openBack, n, onFacing, children }: { back: boolean; openBack: boolean; n: number; onFacing?: FacingListener; children: React.ReactNode }) {
   const group = useRef<THREE.Group>(null);
   const invalidate = useThree((s) => s.invalidate);
   const controls = useThree((s) => s.controls) as unknown as { getAzimuthalAngle?: () => number } | null;
   const goal = useRef<number | null>(null);
   const opened = useRef(false);
   const controlsRef = useRef(controls);
+  const openBackRef = useRef(openBack);
+  const onFacingRef = useRef(onFacing);
+  const facing = useRef<"front" | "back" | null>(null);
   useEffect(() => {
     controlsRef.current = controls;
+    openBackRef.current = openBack;
+    onFacingRef.current = onFacing;
   });
   useEffect(() => {
     const g = group.current;
     if (!g) return;
-    const want: number = mugFacingRotation(back ? Math.PI : 0, controlsRef.current?.getAzimuthalAngle?.() ?? 0) + RESTING_TURN;
+    // First drawn on the side the customer was looking at before.
+    const toBack: boolean = opened.current ? back : openBackRef.current;
+    // Asked for a side: whatever it shows at the end is reported afresh.
+    facing.current = null;
+    const want: number = mugFacingRotation(toBack ? Math.PI : 0, controlsRef.current?.getAzimuthalAngle?.() ?? 0) + RESTING_TURN;
     if (!opened.current) {
       opened.current = true;
       g.rotation.y = want;
@@ -160,11 +172,21 @@ function Turn({ back, n, children }: { back: boolean; n: number; children: React
   }, [back, n, invalidate]);
   useFrame((_, dt) => {
     const g = group.current;
-    if (!g || goal.current == null) return;
+    if (!g) return;
+    if (goal.current == null) {
+      // Turned by hand (or by itself): tell the other side once it clearly faces the viewer.
+      const next = facingSide(facing.current, (controlsRef.current?.getAzimuthalAngle?.() ?? 0) - g.rotation.y);
+      if (next !== facing.current) {
+        facing.current = next;
+        onFacingRef.current?.(next);
+      }
+      return;
+    }
     const d: number = goal.current - g.rotation.y;
     if (Math.abs(d) < 0.003) {
       g.rotation.y = goal.current;
       goal.current = null;
+      invalidate();
       return;
     }
     g.rotation.y += d * Math.min(1, dt * 5);
@@ -173,7 +195,7 @@ function Turn({ back, n, children }: { back: boolean; n: number; children: React
   return <group ref={group}>{children}</group>;
 }
 
-function Cushion({ fabric, share, fine, front, back, showBack, n }: { fabric: PillowFabric; share: number; fine: boolean; front: SideTexture; back: SideTexture; showBack: boolean; n: number }) {
+function Cushion({ fabric, share, fine, front, back, showBack, openBack, n, onFacing }: { fabric: PillowFabric; share: number; fine: boolean; front: SideTexture; back: SideTexture; showBack: boolean; openBack: boolean; n: number; onFacing?: FacingListener }) {
   const model: PillowModel = useMemo(() => buildPillow(fabric, share, { fine }), [fabric, share, fine]);
   useEffect(() => () => model.dispose(), [model]);
   const frame = useMemo(() => pillowFrame(), []);
@@ -184,7 +206,7 @@ function Cushion({ fabric, share, fine, front, back, showBack, n }: { fabric: Pi
       <Fit halfWidth={frame.halfWidth} halfHeight={frame.halfHeight} />
       <SideSync t={front} model={model} which="front" />
       <SideSync t={back} model={model} which="back" />
-      <Turn back={showBack} n={n}>
+      <Turn back={showBack} openBack={openBack} n={n} onFacing={onFacing}>
         <primitive object={model.group} />
         <mesh rotation-x={-Math.PI / 2} position={[0, frame.floorY + 0.006, 0]} scale={[frame.halfWidth * 2.5, frame.depth * 4.4, 1]} renderOrder={-1}>
           <planeGeometry />
@@ -213,6 +235,7 @@ function Live({
   style,
   onReady,
   viewRequest = null,
+  onFacing,
   pageScrolls = true,
   watch,
   lost,
@@ -264,6 +287,8 @@ function Live({
           front={front}
           back={back}
           showBack={showBack}
+          openBack={viewRequest?.openBack ?? showBack}
+          onFacing={interactive ? onFacing : undefined}
           n={viewRequest?.n ?? 0}
         />
         <OrbitControls

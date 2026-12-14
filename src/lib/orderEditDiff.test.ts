@@ -156,3 +156,29 @@ describe("orderLineHistorySnapshot", () => {
     expect(s).toMatchObject({ name: null, qty: null, optionsKey: null });
   });
 });
+
+describe("sides of a sublimation line", () => {
+  const FILE = { pageCount: 1, color: "color", copies: 2 };
+  const row = (sides: 1 | 2) => ({
+    id: "p",
+    productType: "sublimation_print",
+    sublimationLineData: {
+      version: 1, quantity: 2, consumption: {}, pricing: {}, costs: {}, source: "stock", sides,
+      item: { variantId: "v", sku: "P", categoryCode: "pillows", name: "Pernă", names: { ro: "Pernă", ru: "Подушка", en: "Pillow" }, variantLabel: null },
+    },
+    files: [
+      { ...FILE, id: "1", fileName: "front.png", fileUrl: "uploads/f", paperType: sides === 2 ? "sublimation:front" : "sublimation" },
+      ...(sides === 2 ? [{ ...FILE, id: "2", fileName: "back.png", fileUrl: "uploads/b", paperType: "sublimation:back" }] : []),
+    ],
+  });
+  const of = (sides: 1 | 2) => snap({ lines: [orderLineHistorySnapshot(row(sides))] });
+
+  it("a back added or removed: the sides and that file only, not the front again", () => {
+    const ref = { name: of(1).lines[0]!.name, type: "sublimation_print" };
+    expect(ref.name).toContain("Подушка");
+    expect(diffOrderEdit(of(1), of(2))).toEqual([{ kind: "line_sides", ...ref, to: 2 }, { kind: "line_files", ...ref, added: ["back.png"] }]);
+    expect(diffOrderEdit(of(2), of(1))).toEqual([{ kind: "line_sides", ...ref, to: 1 }, { kind: "line_files", ...ref, removed: ["back.png"] }]);
+    expect(diffOrderEdit(of(2), of(2))).toEqual([]);
+    expect(parseOrderEditChanges({ changes: diffOrderEdit(of(1), of(2)) })).toHaveLength(2);
+  });
+});

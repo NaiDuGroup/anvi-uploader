@@ -169,6 +169,7 @@ function PreviewModal({ api, mode, setMode, onClose }: { api: StudioEditorApi; m
             interactive
             pageScrolls={false}
             viewRequest={views.viewRequest}
+            onFacing={views.onFacing}
             magic={views.magic}
             thermosView={views.thermosView}
             className="h-full w-full"

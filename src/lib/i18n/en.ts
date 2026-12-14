@@ -2187,6 +2187,7 @@ export const en: TranslationDictionary = {
     detailHistoryCancelled: "Invoice cancelled",
     detailValidUntil: "Valid until",
     detailExpired: "Expired",
+    orderGoods: "printed goods",
     detailLinkedOrder: (n) => `Order No. ${n}`,
     detailLinkedOrderOpen: "Open order",
     detailNoLines: "No line items.",

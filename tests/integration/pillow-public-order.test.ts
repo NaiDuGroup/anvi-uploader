@@ -286,6 +286,23 @@ describe.skipIf(!isLocalDb)("integration: pillow ordered by a customer", () => {
     expect(await stock(old)).toBe(5);
   });
 
+  it("the Studio's print files are named by order, item, SKU and side", async () => {
+    const made = Date.now();
+    const studio = (name: string) => ({ fileName: `pillow-${name}-${made}.png`, fileUrl: `uploads/${made}-aB3_-xYz-pillow-${name}-${made}.png` });
+    const names = async (files: unknown[]) => {
+      const res = await createPublicOrder(post({ ...walkIn(SATIN, 1, ["front"]), files }));
+      expect(res.status).toBe(201);
+      const { id: orderId, orderNumber } = (await res.json()) as { id: string; orderNumber: number };
+      const rows = await prisma.file.findMany({ where: { orderId }, orderBy: { paperType: "desc" } });
+      return rows.map((f) => [f.paperType, f.fileName.replace(String(orderNumber), "N")]);
+    };
+    const both2 = await names([{ side: "front", ...studio("front") }, { side: "back", ...studio("back") }]);
+    expect(both2.map((r) => r[0])).toEqual(["sublimation:front", "sublimation:back"]);
+    expect(both2[0]![1]).toMatch(/^N-1_[a-z0-9-]+_PILLOW-SATIN[A-Z0-9-]*_front\.png$/);
+    expect(both2[1]![1]).toBe(both2[0]![1]!.replace("_front", "_back"));
+    expect(await names([{ side: "front", ...studio("layout") }])).toEqual([["sublimation", both2[0]![1]!.replace("_front", "")]]);
+  });
+
   it("one submission is one pillow order, also when it is sent twice", async () => {
     const submitId = crypto.randomUUID();
     const first = await (await createPublicOrder(post(walkIn(SATIN, 1, ["front", "back"], { submitId })))).json();

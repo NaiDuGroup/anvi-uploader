@@ -3,13 +3,16 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import type { OrderProductLabels } from "@/lib/invoice/orderProductLabel";
+import type { Locale } from "@/lib/i18n";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 export interface PickerOrder {
   id: string;
   orderNumber: number;
-  productType: string;
+  /** Products in plain words, per document language (`orderProductLabels`). */
+  productLabels: OrderProductLabels;
   price: number | null;
   status: string;
   createdAt: string;
@@ -26,24 +29,15 @@ export interface OrderPickerPickPayload {
   urgencyFeeMdl?: number | null;
 }
 
-const PRODUCT_LABELS: Record<string, { ro: string; ru: string; en: string }> = {
-  paper_print: { ro: "Imprimare hârtie", ru: "Печать на бумаге", en: "Paper print" },
-  mug: { ro: "Cană personalizată", ru: "Печать на кружке", en: "Custom mug" },
-  notebook: { ro: "Caiet personalizat", ru: "Печать на блокноте", en: "Custom notebook" },
-};
-
-function productLabel(productType: string, locale: string): string {
-  const entry = PRODUCT_LABELS[productType];
-  if (!entry) return productType;
-  return entry[locale as "ro" | "ru" | "en"] ?? entry.ro;
-}
-
 export default function OrderPickerModal({
   clientId,
+  docLocale,
   onClose,
   onPick,
 }: {
   clientId: string;
+  /** Language of the invoice: the picked line is written in it. */
+  docLocale: Locale;
   onClose: () => void;
   onPick: (payload: OrderPickerPickPayload) => void;
 }) {
@@ -112,7 +106,7 @@ export default function OrderPickerModal({
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-gray-900">
-                      № {o.orderNumber} — {productLabel(o.productType, locale)}
+                      № {o.orderNumber} — {o.productLabels[locale]}
                     </p>
                     <p className="truncate text-xs text-gray-500">
                       {o.notes ?? "—"}
@@ -128,7 +122,7 @@ export default function OrderPickerModal({
                         onPick({
                           id: o.id,
                           orderNumber: o.orderNumber,
-                          productLabel: productLabel(o.productType, locale),
+                          productLabel: o.productLabels[docLocale],
                           price: o.price,
                           urgencyFeeMdl: o.urgencyFeeMdl ?? null,
                         })

@@ -2251,6 +2251,7 @@ export const ru: TranslationDictionary = {
     detailHistoryCancelled: "Счёт отменён",
     detailValidUntil: "Действует до",
     detailExpired: "Срок истёк",
+    orderGoods: "изделия с печатью",
     detailLinkedOrder: (n) => `Заказ № ${n}`,
     detailLinkedOrderOpen: "Открыть заказ",
     detailNoLines: "Нет позиций.",

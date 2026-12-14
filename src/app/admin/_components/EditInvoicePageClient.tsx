@@ -6,7 +6,7 @@ import { ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
-import { LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n";
+import { getDictionary, LOCALES, LOCALE_LABELS, type Locale } from "@/lib/i18n";
 import type { SerializedCompanyProfile } from "@/lib/invoice/companyProfile";
 import type { SerializedInvoice } from "@/lib/invoice/invoiceSerialization";
 import { formatCurrency } from "@/lib/invoice/invoiceDisplay";
@@ -200,9 +200,11 @@ function EditInvoiceForm({
   }
 
   function handlePickOrder(order: PickedOrderForInvoice) {
+    // In the language of the document, not of the screen.
+    const doc = getDictionary(pdfLocale);
     const drafts = orderToInvoiceLines(order, {
-      orderLine: t.invoices.detailLinkedOrder,
-      urgencyLine: t.dealerUrgency.invoiceLine,
+      orderLine: doc.invoices.detailLinkedOrder,
+      urgencyLine: doc.dealerUrgency.invoiceLine,
     });
     setLines((prev) => [
       ...prev,
@@ -512,6 +514,7 @@ function EditInvoiceForm({
       {orderPickerOpen && client ? (
         <OrderPickerModal
           clientId={client.id}
+          docLocale={pdfLocale}
           onClose={() => setOrderPickerOpen(false)}
           onPick={handlePickOrder}
         />

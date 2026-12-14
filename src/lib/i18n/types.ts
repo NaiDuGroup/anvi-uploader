@@ -2406,6 +2406,8 @@ export interface TranslationDictionary {
     detailHistoryCancelled: string;
     detailValidUntil: string;
     detailExpired: string;
+    /** Goods of an order whose products cannot be named. */
+    orderGoods: string;
     detailLinkedOrder: (n: number) => string;
     detailLinkedOrderOpen: string;
     detailNoLines: string;
