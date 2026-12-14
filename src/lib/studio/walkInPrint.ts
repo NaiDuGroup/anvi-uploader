@@ -50,3 +50,9 @@ export function blockingPhotoSpots(surface: StudioSurface, layout: boolean): Stu
   const printed = printedSurface(surface).layers;
   return printed.some((l) => hasPhoto(l) || (l.kind === "text" && !l.hidden && l.text.trim() !== "")) ? [] : empty.slice(0, 1);
 }
+
+/** Ids of what a photo layout itself placed: photos, their cards and hearts, the caption while nobody moved it. Printed there always, so never «too close to the edge». */
+export function layoutOwnLayers(surface: StudioSurface): string[] {
+  const near = (l: StudioTextLayer): boolean => Math.hypot(l.x + l.w / 2 - l.room!.cx * surface.widthMm, l.y + l.h / 2 - l.room!.cy * surface.heightMm) < 0.6;
+  return surface.layers.filter((l) => l.kind === "image" || l.name === PHOTO_EDGE_SHAPE || (l.kind === "shape" && l.shape === "heart") || (l.kind === "text" && l.room != null && near(l))).map((l) => l.id);
+}

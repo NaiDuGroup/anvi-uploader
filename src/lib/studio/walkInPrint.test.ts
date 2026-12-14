@@ -7,7 +7,7 @@ import { initialSurfaceBases, specsForDoc, studioSurfaces } from "./surfaces";
 import { instantiateStudioTemplate, studioTemplatesFor, templateKinds } from "./templates";
 import { captionsAtHome, fitDocTexts, type MeasureText } from "./textFit";
 import { studioVerifyNotes } from "./verifyChecklist";
-import { neededSample, printedSurface } from "./walkInPrint";
+import { layoutOwnLayers, neededSample, printedSurface } from "./walkInPrint";
 
 const KINDS = ["mug", "notebook", "thermos", "pillow"] as const;
 const measure: MeasureText = (l) => {
@@ -131,6 +131,26 @@ describe("photo layouts without photos", () => {
     const gallery = make("mug", "love-two-photos");
     expect(codes(gallery, "mug")).toContain("photoEmpty");
     expect(codes(removePhotoSpot(withPhoto(gallery), photos(gallery)[1]!.id), "mug")).toEqual([]);
+  });
+});
+
+describe("«Слишком близко к краю»", () => {
+  it("is not said about an unchanged photo layout, and is about a caption pushed to the edge", () => {
+    for (const kind of ["mug", "notebook"] as const) {
+      for (const tpl of photoLayoutsFor(kind)) {
+        let d = make(kind, tpl.id);
+        if (text(d)) d = fitDocTexts(setSlotText(d, text(d).id, "Семья"), measure, "all");
+        for (let i = 0; i < photos(d).length; i++) d = withPhoto(d, i);
+        const own = new Set(d.surfaces.flatMap(layoutOwnLayers));
+        const left = evaluateStudioQuality(d, specsOf(kind), { productColorHex: "#ffffff" }).filter((i) => !(i.code === "safeZone" && own.has(i.layerId!)));
+        expect(left.map((i) => i.code), `${kind} ${tpl.id}`).toEqual([]);
+      }
+    }
+    const d = withPhoto(make("mug", "foto-photo-text"));
+    const t = text(d);
+    expect(layoutOwnLayers(d.surfaces[0]!)).toContain(t.id);
+    const moved = { ...d.surfaces[0]!, layers: d.surfaces[0]!.layers.map((l) => (l.id === t.id ? { ...l, y: 0.5 } : l)) };
+    expect(layoutOwnLayers(moved)).not.toContain(t.id);
   });
 });
 
