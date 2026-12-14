@@ -39,6 +39,9 @@ import {
   postCutFrame,
   useCutFrameTiles,
 } from "./workshopBoard/CutFramesOnRoll";
+import { FillerTileDialog, FillerTiles, FillersPanel } from "./workshopBoard/LayoutFillers";
+import { useLayoutFillers } from "./workshopBoard/useLayoutFillers";
+import { fillerErrorText } from "./library/fillers/fillersClient";
 
 // ─── Colour palette for tiles (cycled by order number) ────────────────────────
 
@@ -133,6 +136,8 @@ interface LayoutSvgPreviewProps {
   rotateHint?: string;
   /** «Белый край» on a canvas piece with white sides. */
   whiteEdgeLabel: string;
+  /** Drawn over the client tiles («Для остатков»). */
+  overlay?: (geometry: { leftMarginCm: number; baseFontCm: number }) => React.ReactNode;
 }
 
 function LayoutSvgPreview({
@@ -143,6 +148,7 @@ function LayoutSvgPreview({
   onTileClick,
   rotateHint,
   whiteEdgeLabel,
+  overlay,
 }: LayoutSvgPreviewProps) {
   const { placements, printableWidthCm, totalAlongCm, gapCm } = result;
   const tileMap = useMemo(
@@ -330,6 +336,8 @@ function LayoutSvgPreview({
             </g>
           );
         })}
+
+        {overlay?.({ leftMarginCm, baseFontCm })}
 
         {/* Roll-edge ticks (top + bottom) */}
         <line
@@ -806,11 +814,21 @@ export function LayoutPlannerModal({
   const partCount = layoutParts.length;
   const [busyPart, setBusyPart] = useState<number | "all" | null>(null);
 
+  // «Для остатков»: own pieces in the free spots (oracal and canvas rolls only).
+  const fillers = useLayoutFillers({
+    materialLabel: rollLabel,
+    result,
+    layoutParts,
+    orderLineIds: filteredLines.map((l) => l.orderLineId),
+  });
+  const [fillerTileId, setFillerTileId] = useState<string | null>(null);
+
   /** Downloads the given parts (all of them for a ≤ 5 m layout: one file). */
-  const downloadParts = useCallback(async (partIndexes: readonly number[]) => {
+  const downloadParts = async (partIndexes: readonly number[]) => {
     if (!canDownloadPdf) return;
     setPdfError(null);
     setPdfLoading(true);
+    const downloaded: number[] = [];
     try {
       const cutPlan = cutFrames.plan;
       const count = layoutParts.length;
@@ -836,6 +854,10 @@ export function LayoutPlannerModal({
         const part = layoutParts[index]!;
         const partInfo = count > 1 ? { index, count } : null;
         const mine = new Set(part.placements.map((p) => p.tileId));
+        const partFillers = fillers.onPart(index);
+        const placements = partFillers.length > 0
+          ? [...part.placements, ...partFillers]
+          : part.placements;
         const partTiles = tileFileEntries.filter((t) => mine.has(t.tileId));
         const partFrames = cutPlan
           ? cutPlan.frames.filter((f) => mine.has(`${CUT_FRAME_TILE_PREFIX}${f.index}`))
@@ -854,8 +876,11 @@ export function LayoutPlannerModal({
               orderNumbers,
               printableWidthCm,
               totalAlongCm: part.heightCm,
-              placements: part.placements,
+              placements,
               tiles: partTiles,
+              ...(partFillers.length > 0
+                ? { fillers: partFillers.map((f) => ({ tileId: f.tileId, designId: f.designId })) }
+                : {}),
               ...(partInfo ? { part: partInfo } : {}),
               ...(cutPlan && partFrames.length > 0
                 ? {
@@ -870,8 +895,14 @@ export function LayoutPlannerModal({
           });
           if (!res.ok) {
             const data = (await res.json().catch(() => null)) as
-              | { error?: string; message?: string }
+              | { error?: string; message?: string; fillerTitle?: string | null }
               | null;
+            if (data?.error?.startsWith("filler_")) {
+              const code = data.error.slice("filler_".length);
+              const title = data.fillerTitle;
+              if (code === "file_missing" && title) throw new Error(t.lfFillers.fileFailed(title));
+              throw new Error(`${title ? `«${title}»: ` : ""}${fillerErrorText(t.lfFillers, code)}`);
+            }
             throw new Error(
               data?.error === "cut_frames_not_ready"
                 ? wb.cutLayout.errFramesNotReady
@@ -880,19 +911,28 @@ export function LayoutPlannerModal({
           }
           const { downloadUrl } = (await res.json()) as { downloadUrl: string };
           clickDownload(downloadUrl);
+          downloaded.push(index);
           continue;
         }
 
-        const { buildRollLayoutPdfInBrowser } = await import(
+        const { buildRollLayoutPdfInBrowser, FillerFileLoadError } = await import(
           "@/lib/largeFormat/buildRollLayoutPdfClient"
         );
         const pdfBytes = await buildRollLayoutPdfInBrowser({
           printableWidthCm,
           totalAlongCm: part.heightCm,
-          placements: part.placements,
+          placements,
           tiles: partTiles,
           fileNamesById,
           borderCmByTileId,
+          fillers: partFillers.map((f) => ({
+            tileId: f.tileId,
+            designId: f.designId,
+            title: f.label,
+            fileName: fillers.designById.get(f.designId)!.fileName,
+          })),
+        }).catch((err: unknown) => {
+          throw err instanceof FillerFileLoadError ? new Error(t.lfFillers.fileFailed(err.title)) : err;
         });
         const fileName = buildRollLayoutPdfFileName(rollLabel, orderNumbers, new Date(), partInfo);
         const blob = new Blob([Uint8Array.from(pdfBytes)], { type: "application/pdf" });
@@ -902,41 +942,27 @@ export function LayoutPlannerModal({
         anchor.download = fileName;
         anchor.click();
         URL.revokeObjectURL(url);
+        downloaded.push(index);
       }
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : wb.layoutPdfError);
     } finally {
+      if (downloaded.length > 0) fillers.markDownloaded(downloaded);
       setPdfLoading(false);
       setPdfProgress(null);
       setBusyPart(null);
     }
-  }, [
-    canDownloadPdf,
-    cutFrames.plan,
-    cutFrames.cutLineIds,
-    layoutParts,
-    usesGalleryWrap,
-    rollLabel,
-    filteredLines,
-    printableWidthCm,
-    tileFileEntries,
-    fileNamesById,
-    borderCmByTileId,
-    wb,
-  ]);
+  };
 
-  const handleDownloadPdf = useCallback(() => {
+  const handleDownloadPdf = () => {
     setBusyPart("all");
     void downloadParts(layoutParts.map((_, i) => i));
-  }, [downloadParts, layoutParts]);
+  };
 
-  const handleDownloadPart = useCallback(
-    (index: number) => {
-      setBusyPart(index);
-      void downloadParts([index]);
-    },
-    [downloadParts],
-  );
+  const handleDownloadPart = (index: number) => {
+    setBusyPart(index);
+    void downloadParts([index]);
+  };
 
   // ── Confirm print: move stock attribution onto the actually used roll ─────
   const canConfirmRoll =
@@ -1068,6 +1094,9 @@ export function LayoutPlannerModal({
                 onTileClick={handleTileOrientClick}
                 rotateHint={wb.layoutRotateHint}
                 whiteEdgeLabel={t.canvasEdge.whiteBadge}
+                overlay={(geometry) => (
+                  <FillerTiles fillers={fillers} {...geometry} onSelect={setFillerTileId} />
+                )}
               />
             )}
           </div>
@@ -1161,6 +1190,7 @@ export function LayoutPlannerModal({
                 </div>
               </div>
             )}
+            <FillersPanel fillers={fillers} disabled={!canDownloadPdf || pdfLoading} />
             {materialBorderCm > 0 && (
               <label className="flex cursor-pointer select-none items-center gap-2 rounded-xl border border-gray-100 bg-gray-50 px-4 py-3">
                 <input
@@ -1307,6 +1337,9 @@ export function LayoutPlannerModal({
           </div>
         </div>
       </div>
+      {fillerTileId && (
+        <FillerTileDialog key={fillerTileId} fillers={fillers} tileId={fillerTileId} onClose={() => setFillerTileId(null)} />
+      )}
     </div>
   );
 }

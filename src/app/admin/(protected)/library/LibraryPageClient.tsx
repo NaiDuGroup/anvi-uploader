@@ -5,6 +5,7 @@ import { Archive, ArchiveRestore, BookMarked, Download, Loader2, Pencil, Search,
 import ClientPicker, { type ClientPickerValue } from "@/app/admin/_components/ClientPicker";
 import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
 import { EditLibraryItemDialog } from "@/app/admin/_components/library/EditLibraryItemDialog";
+import { LibrarySectionTabs } from "@/app/admin/_components/library/LibrarySectionTabs";
 import { LibraryThumb } from "@/app/admin/_components/library/LibraryThumb";
 import {
   libraryFetch,
@@ -222,6 +223,8 @@ export default function LibraryPageClient({
           </p>
         )}
       </div>
+
+      <LibrarySectionTabs active="files" />
 
       <div className="mb-4 space-y-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
         <div className="relative">

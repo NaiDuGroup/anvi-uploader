@@ -18,6 +18,7 @@ import { ensureCutFramePrint, readCachedCutFramePrint } from "@/lib/largeFormat/
 import { lfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
 import { cutFrameNumberLabel } from "@/lib/largeFormat/lfCutFrames";
 import { LayoutFileLoadError, layoutRouteErrorBody } from "@/lib/largeFormat/layoutRouteErrors";
+import { lfFillerLayoutErrorBody, loadLayoutFillers, type LayoutFillerAssets } from "@/lib/lfFillers/fillerLayoutServer";
 
 /** A layout call builds at most this many missing cut frames itself; the board pre-builds them one call each. */
 const LAYOUT_MAX_INLINE_CUT_FRAMES = 2;
@@ -72,6 +73,8 @@ const rollBodySchema = z.object({
   // Plain prints; may be empty when the layout holds cut frames only.
   tiles: z.array(z.object({ tileId: z.string().min(1), fileId: z.string().min(1) })),
   cutFrames: cutFramesSchema.optional(),
+  /** «Для остатков»: which own design lies on which tile; file and size come from the database. */
+  fillers: z.array(z.object({ tileId: z.string().min(1), designId: z.string().min(1) })).min(1).max(500).optional(),
   /** One part of a layout longer than a PDF page: named `…-part1of2.pdf`. */
   part: z
     .object({ index: z.number().int().min(0), count: z.number().int().min(1).max(100) })
@@ -127,6 +130,7 @@ export async function POST(request: NextRequest) {
     placements,
     tiles,
     cutFrames,
+    fillers,
     part,
   } = parsed.data;
   if (tiles.length === 0 && !cutFrames) {
@@ -225,6 +229,26 @@ export async function POST(request: NextRequest) {
     }
   }
 
+  let fillerAssets: LayoutFillerAssets | null = null;
+  if (fillers) {
+    const clientTileIds = new Set(uniqueTileIds);
+    if (fillers.some((f) => clientTileIds.has(f.tileId))) {
+      return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    }
+    try {
+      fillerAssets = await loadLayoutFillers(prisma, {
+        materialLabel,
+        page: { widthCm: printableWidthCm, heightCm: totalAlongCm },
+        placements,
+        fillers,
+      });
+    } catch (error) {
+      const known = lfFillerLayoutErrorBody(error);
+      if (known) return NextResponse.json(known.body, { status: known.status });
+      throw error;
+    }
+  }
+
   // Canvas ("Panza din bumbac") has a wrap margin on every side, already in the
   // placement footprint: mirrored or white as the order line says (read here,
   // never taken from the client). Other materials have none.
@@ -243,6 +267,7 @@ export async function POST(request: NextRequest) {
       getAsset: async (tileId) => {
         const frame = frameAssets.get(tileId);
         if (frame) return { tileId, fileName: frame.fileName, buffer: frame.buffer };
+        if (fillerAssets?.has(tileId)) return { tileId, ...(await fillerAssets.load(tileId)) };
         const fileId = tileToFileId.get(tileId);
         if (!fileId) {
           throw new Error(`No file mapped for tile ${tileId}`);
@@ -272,6 +297,7 @@ export async function POST(request: NextRequest) {
       releaseAssets: () => {
         bufferByFileId.clear();
         frameAssets.clear();
+        fillerAssets?.release();
       },
     });
 
@@ -281,7 +307,7 @@ export async function POST(request: NextRequest) {
     const stored = await storeRollLayoutPdf(pdfBytes, fileName);
     return NextResponse.json(stored);
   } catch (error) {
-    const known = layoutRouteErrorBody(error);
+    const known = layoutRouteErrorBody(error) ?? lfFillerLayoutErrorBody(error);
     if (known) return NextResponse.json(known.body, { status: known.status });
     console.error("POST /api/workshop-board/layout-pdf:", error);
     const message =

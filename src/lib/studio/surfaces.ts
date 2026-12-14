@@ -23,7 +23,7 @@ import type { StudioDoc, StudioKind, StudioSurface } from "./document";
  * body, nothing is trimmed — small margins only.
  *
  * Cushion (`pillow`): the square transfer in the middle of the cover,
- * 29 × 29 cm (the stock card's size) or 29 × 36 (`pillowSpecs`), «Față» always and «Spate» optional. The
+ * 29 × 29 cm (the stock card's size) or 29 × 36 / 36 × 29 (`pillowSpecs`), «Față» always and «Spate» optional. The
  * workshop cuts the paper outside the design, so nothing of it is trimmed
  * (no bleed); the edge of the square bends away over the filling, letters and
  * faces stay 8 mm inside.
@@ -122,19 +122,28 @@ export function thermosSpecs(specs: readonly StudioSurfaceSpec[], layout: "along
   return specs.map((s) => (s.id !== THERMOS_BAND_ID && s.id !== THERMOS_TALL_ID ? s : layout === "along" ? bandSpec(s) : s.turned ? s : tallSpec(s)));
 }
 
-/** Cushion: the square the stock card names, or the upright one, the largest an A3 sheet takes (29 × 36 cm). */
-export type PillowFormat = "square" | "tall";
+/** Cushion: the square the stock card names, or the largest an A3 sheet takes, upright (29 × 36 cm) or lying (36 × 29). */
+export const PILLOW_FORMATS = ["square", "tall", "wide"] as const;
+export type PillowFormat = (typeof PILLOW_FORMATS)[number];
 
-const PILLOW_TALL_RATIO: number = PILLOW_MAX_ARTWORK_CM.heightCm / PILLOW_MAX_ARTWORK_CM.widthCm;
+const PILLOW_LONG_RATIO: number = PILLOW_MAX_ARTWORK_CM.heightCm / PILLOW_MAX_ARTWORK_CM.widthCm;
 
 /** The format a cushion design (or its print area) has; both sides share it. */
 export function pillowFormatOf(surface: Pick<StudioSurface, "widthMm" | "heightMm"> | undefined): PillowFormat {
-  return surface != null && surface.heightMm > surface.widthMm * 1.05 ? "tall" : "square";
+  if (surface == null) return "square";
+  if (surface.heightMm > surface.widthMm * 1.05) return "tall";
+  return surface.widthMm > surface.heightMm * 1.05 ? "wide" : "square";
 }
 
+/** The same print areas in another format: the short side stays the card's. */
 export function pillowSpecs(specs: readonly StudioSurfaceSpec[], format: PillowFormat): StudioSurfaceSpec[] {
-  const ratio: number = format === "tall" ? PILLOW_TALL_RATIO : 1;
-  return specs.map((s) => (pillowFormatOf(s) === format ? s : { ...s, heightMm: Math.round(s.widthMm * ratio * 10) / 10, pxH: cmToPx((s.widthMm * ratio) / 10, s.dpi) }));
+  return specs.map((s) => {
+    if (pillowFormatOf(s) === format) return s;
+    const short: number = Math.min(s.widthMm, s.heightMm);
+    const long: number = Math.round(short * PILLOW_LONG_RATIO * 10) / 10;
+    const [widthMm, heightMm] = format === "tall" ? [short, long] : format === "wide" ? [long, short] : [short, short];
+    return { ...s, widthMm, heightMm, pxW: cmToPx(widthMm / 10, s.dpi), pxH: cmToPx(heightMm / 10, s.dpi) };
+  });
 }
 
 /** The surfaces this document is drawn on: the thermos area or the cushion format the design uses; other products unchanged. */

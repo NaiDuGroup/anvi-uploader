@@ -19,6 +19,7 @@ import { workshopAnalyticsEn } from "./workshopAnalytics/en";
 import { shopFunnelEn } from "./shopFunnel/en";
 import { shopPromoEn } from "./shopPromo/en";
 import { libraryEn } from "./library/en";
+import { lfFillersEn } from "./lfFillers/en";
 import { announcementsEn } from "./announcements/en";
 import { ProductPickerGroup } from "../productPickerGroup";
 
@@ -3344,6 +3345,7 @@ export const en: TranslationDictionary = {
     historyDerived: "(from lines)",
   },
   library: libraryEn,
+  lfFillers: lfFillersEn,
   announcements: announcementsEn,
   giftSet: {
     typeLabel: "Gift set",

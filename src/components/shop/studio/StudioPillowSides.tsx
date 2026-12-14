@@ -8,7 +8,7 @@ import { fitAllTextBoxes } from "@/lib/studio/fonts";
 import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { addLayer, studioId, type StudioDoc } from "@/lib/studio/document";
 import { pillowToFormat } from "@/lib/studio/pillowFormat";
-import { pillowFormatOf, pillowSpecs, type PillowFormat } from "@/lib/studio/surfaces";
+import { PILLOW_FORMATS, pillowFormatOf, pillowSpecs, type PillowFormat } from "@/lib/studio/surfaces";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
 import { PILLOW_BACK_ID, PILLOW_FRONT_ID, addPillowBack, pillowHasBack, removePillowBack } from "@/lib/studio/pillow";
 import { ShopConfirmDialog } from "../ShopConfirmDialog";
@@ -94,16 +94,17 @@ export function pillowSizeText(spec: { widthMm: number; heightMm: number }, lang
   return shopCmSizeText(spec.widthMm / 10, spec.heightMm / 10, lang);
 }
 
-/** Square or upright print, both sides alike. The upright one is the largest that can be printed, and says so. */
+/** Square, upright or lying print, both sides alike. The two long ones are the largest that can be printed, and say so. */
 export function StudioPillowFormat({ api, stacked = false }: { api: StudioEditorApi; /** One under the other (the narrow tool panel). */ stacked?: boolean }) {
   const t = studioPillowT(api.lang);
   const now: PillowFormat = pillowFormatOf(api.specs[0]);
   return (
     <div className="flex min-w-0 flex-col gap-1.5" data-studio-pillow-formats={now}>
       <b className="text-sm">{t("format")}</b>
-      <div role="group" aria-label={t("format")} className={`grid max-w-[420px] gap-1.5 ${stacked ? "" : "grid-cols-2"}`}>
-        {(["square", "tall"] as const).map((f) => {
+      <div role="group" aria-label={t("format")} className={`grid max-w-[460px] gap-1.5 ${stacked ? "" : "grid-cols-3"}`}>
+        {PILLOW_FORMATS.map((f) => {
           const specs = pillowSpecs(api.specs, f);
+          const { widthMm, heightMm } = specs[0]!;
           const on: boolean = f === now;
           return (
             <button
@@ -112,14 +113,16 @@ export function StudioPillowFormat({ api, stacked = false }: { api: StudioEditor
               aria-pressed={on}
               data-studio-pillow-format={f}
               onClick={() => (on ? undefined : api.setDoc(pillowToFormat(api.doc, specs)))}
-              className={`flex min-h-12 min-w-0 items-center gap-2.5 rounded-xl border-[1.5px] px-3 py-1.5 text-left text-sm font-bold ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink) hover:border-(--ink)"}`}
+              className={`flex min-h-12 min-w-0 items-center rounded-xl border-[1.5px] py-2 font-bold ${stacked ? "gap-2.5 px-3 text-left text-sm" : "flex-col gap-1 px-1 text-center text-xs min-[360px]:text-[13px]"} ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink) hover:border-(--ink)"}`}
             >
-              <span aria-hidden="true" className="w-4 flex-none rounded-[2px] border-2 border-current" style={{ aspectRatio: `${specs[0]!.widthMm} / ${specs[0]!.heightMm}` }} />
+              <span aria-hidden="true" className="flex h-5 w-5 flex-none items-center justify-center">
+                <span className="rounded-[2px] border-2 border-current" style={{ width: (20 * widthMm) / Math.max(widthMm, heightMm), height: (20 * heightMm) / Math.max(widthMm, heightMm) }} />
+              </span>
               <span className="flex min-w-0 flex-col leading-tight">
                 <span>{t(f)}</span>
                 <span className={`text-[11px] font-semibold ${on ? "text-white/80" : "text-(--muted)"}`}>
                   {pillowSizeText(specs[0]!, api.lang)}
-                  {f === "tall" ? ` · ${t("max")}` : ""}
+                  {f === "square" ? null : stacked ? ` · ${t("max")}` : <span className="block">{t("max")}</span>}
                 </span>
               </span>
             </button>
