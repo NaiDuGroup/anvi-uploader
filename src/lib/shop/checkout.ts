@@ -64,6 +64,8 @@ import { uvStickersFilesProblem, uvStickersStaffSummaryRu } from "@/lib/storefro
 import type { PsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import { psStaffShortRu, psStaffSummaryRu } from "@/lib/storefront/printShop/text";
 import { uvZoneFilePaperType } from "@/lib/uv/uvConstants";
+import { pillowFilesProblem } from "@/lib/pillow/pillowArtwork";
+import { PILLOWS_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, SUBLIMATION_SIDES, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
 import { resolveShopLfLine, ShopLfLineError } from "./largeFormatShop";
 import { shopLfStaffSummaryRu, type ShopLfQuote } from "@/lib/storefront/largeFormat";
 import { shopDeliveryPriceMdl } from "./delivery";
@@ -157,6 +159,12 @@ const DELIVERY_LABEL_RU: Record<ShopDeliveryMethod, string> = {
   courier_moldova: "Курьер по Молдове",
 };
 
+/** A sublimation file: the side it is for on a two-sided line (pillows), else the plain tag, as the studio wizard saves them. */
+function sublimationFilePaperType(zone: string | undefined): string {
+  const side = SUBLIMATION_SIDES.find((s) => s === zone);
+  return side ? sublimationSideFilePaperType(side) : SUBLIMATION_FILE_PAPER_TYPE;
+}
+
 /**
  * Order files of one line. For mug / notebook / pen the order pipeline reads
  * the piece count from the files' copies, so the first file carries the run
@@ -165,7 +173,9 @@ const DELIVERY_LABEL_RU: Record<ShopDeliveryMethod, string> = {
  * and the workshop show which transfer each file is; an unknown zone falls
  * back to the first one. Business-card files carry their face
  * (`business_card_front` / `business_card_back`, as the studio wizard saves
- * them) so the imposition puts the front on page 1.
+ * them) so the imposition puts the front on page 1. Pillow files of a
+ * two-sided line carry their side (`sublimation:front` / `sublimation:back`)
+ * for the A3 print sheets.
  */
 export function shopLineFiles(
   kind: PublicQuoteLineInput["kind"],
@@ -189,7 +199,9 @@ export function shopLineFiles(
           ? dtfZoneFilePaperType(zone)
           : uvZone
             ? uvZoneFilePaperType(uvZone)
-            : undefined;
+            : kind === "sublimation"
+              ? sublimationFilePaperType(f.zone)
+              : undefined;
     return {
       fileName: f.fileName,
       fileUrl: f.fileKey,
@@ -238,8 +250,10 @@ export function shopLineToAdminInput(
       // Sublimation blank (not a mug): the wizard's stock line, print included in the blank price.
       return {
         ...base,
+        // One side: nothing to tell apart, whatever the cart said.
+        ...(line.sides === 2 ? {} : { files: files.map((f) => ({ ...f, paperType: SUBLIMATION_FILE_PAPER_TYPE })) }),
         productType: "sublimation_print",
-        sublimation: { source: "stock", variantId: line.variantId, quantity: line.quantity },
+        sublimation: { source: "stock", variantId: line.variantId, quantity: line.quantity, ...(line.sides === 2 ? { sides: 2 as const } : {}) },
       };
     case "businessCard":
       if (line.pricing === "shopPack") {
@@ -648,6 +662,7 @@ export async function priceShopCheckout(
     req.lines.map((l) => l.quote),
     req.locale,
   );
+  const pillowVariants = await loadPillowVariantIds(req.lines.map((l) => l.quote));
   const lines: PreparedLine[] = [];
   for (let i = 0; i < req.lines.length; i++) {
     const q = quote.lines[i];
@@ -696,6 +711,16 @@ export async function priceShopCheckout(
     }
     if (p.line.kind === "sheetShop") {
       const problem = psFilesProblem(p.line as PsQuoteLine, req.lines[i]!.files ?? []);
+      if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
+    }
+    if (p.line.kind === "sublimation" && pillowVariants.has(p.line.variantId)) {
+      const problem = pillowFilesProblem(
+        p.line.sides ?? 1,
+        (req.lines[i]!.files ?? []).map((f) => ({ fileName: f.fileName, fileKey: f.fileKey, side: f.zone })),
+      );
+      if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
+    } else if (p.line.kind === "sublimation" && p.line.sides === 2) {
+      const problem = shopBcFilesProblem("two", req.lines[i]!.files ?? []);
       if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
     }
     if (p.line.kind === "uv" && p.line.source === "stickers") {
@@ -830,6 +855,20 @@ async function checkShopDtfItemLimits(
     if (code) return { index: d.index, code };
   }
   return null;
+}
+
+/** Which of the cart's sublimation blanks are pillows (a file per side, pictures only). */
+async function loadPillowVariantIds(quotes: readonly unknown[]): Promise<Set<string>> {
+  const ids: string[] = quotes.flatMap((raw) => {
+    const p = parsePublicQuoteLine(raw);
+    return p.ok && p.line.kind === "sublimation" ? [p.line.variantId] : [];
+  });
+  if (ids.length === 0) return new Set();
+  const rows = await prisma.stockVariant.findMany({
+    where: { id: { in: [...new Set(ids)] }, item: { category: { code: PILLOWS_CATEGORY_CODE } } },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
 }
 
 /** Item cards of the cart's UV stock lines, by variant id. */

@@ -18,6 +18,9 @@ import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { thermosTwinTemplateId } from "@/lib/studio/tallTemplates";
 import { instantiateStudioTemplate, studioTemplateById } from "@/lib/studio/templates";
 import { canBringBack, turnThermosDoc } from "@/lib/studio/turnThermos";
+import { studioPillowT } from "@/lib/studio/i18n.pillow";
+import { pillowSideDoc, pillowSides } from "@/lib/studio/pillow";
+import { photoDpiNorm } from "@/lib/studio/quality";
 import { STUDIO_TEXT_FIELD_KEYS } from "@/lib/studio/smartFields";
 import { plainSlotText } from "@/lib/studio/thermosText";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
@@ -26,6 +29,7 @@ import { OptionPicker } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
 import { useStudioHost, useStudioQuote } from "./StudioHost";
+import { StudioPillowNotes, StudioPillowSides } from "./StudioPillowSides";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
@@ -71,7 +75,9 @@ export function StudioPersonalise({
   const host = useStudioHost();
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
-  const slots: StudioSlot[] = useMemo(() => personaliseSlots(api.doc), [api.doc]);
+  const pillow: boolean = api.kind === "pillow";
+  // Cushion: the fields of the side on screen.
+  const slots: StudioSlot[] = useMemo(() => personaliseSlots(pillow ? pillowSideDoc(api.doc, api.spec.id) : api.doc), [pillow, api.doc, api.spec.id]);
   const q = useStudioQuality(api);
   const [dialog, setDialog] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -86,8 +92,9 @@ export function StudioPersonalise({
   const [view, setView] = useState<0 | 1 | 2 | null>(null);
   const colorChoices = useMemo(() => studioColorChoices(api.product.variants), [api.product.variants]);
   const tpl = studioTemplateById(api.doc.templateId);
-  const quoteLine = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, 1) : null), [api.kind, api.product, api.variant]);
-  const quote = useStudioQuote(quoteLine, api.lang, api.variant, 1);
+  const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
+  const quoteLine = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, 1, sides) : null), [api.kind, api.product, api.variant, sides]);
+  const quote = useStudioQuote(quoteLine, api.lang, api.variant, 1, sides);
   const price: number | null =
     quote.status === "done" && quote.line.ok ? quote.line.total : quote.status === "loading" && quote.previous?.ok ? quote.previous.total : null;
 
@@ -106,6 +113,15 @@ export function StudioPersonalise({
     if (!canTurn) return;
     const fresh = twin ? instantiateStudioTemplate(twin, api.kind, api.specs, api.lang, {}, api.productColor) : null;
     api.setDoc(fitAllTextBoxes(turnThermosDoc(api.doc, fresh, api.productColor), "all"));
+  };
+  /** A finding: to the editor, or — on a cushion — to the fields of the side it is on. */
+  const pickItem = (it: { layerId?: string; surfaceId?: string; code: string }) => {
+    if (pillow && it.surfaceId) {
+      const there: boolean = it.surfaceId === api.spec.id;
+      api.setSurface(it.surfaceId);
+      if (!there || it.code === "photoEmpty" || it.code === "textPlaceholder") return;
+    }
+    onEdit(it.layerId ?? null);
   };
   const layerOf = (id: string) => api.doc.surfaces.flatMap((s) => s.layers).find((l) => l.id === id);
 
@@ -157,7 +173,8 @@ export function StudioPersonalise({
         ) : null}
         {hasColorChoice(colorChoices) ? (
           <OptionPicker
-            title={ts("color")}
+            title={pillow ? studioPillowT(api.lang)("fabric") : ts("color")}
+            chips={pillow}
             options={colorChoices.map((c) => ({
               ...c,
               disabledLabel: shopT("optionOutOfStock", { name: c.label }),
@@ -166,10 +183,12 @@ export function StudioPersonalise({
             onChange={(k) => api.setVariant(k)}
           />
         ) : null}
+        {pillow ? <StudioPillowNotes api={api} /> : null}
       </div>
 
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
-        {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{ts("noSlots")}</p> : null}
+        {pillow ? <StudioPillowSides api={api} block /> : null}
+        {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : ts("noSlots")}</p> : null}
         {layout && (canTurn || keptKeys.length > 0) ? (
           <div className="flex flex-col gap-2" data-studio-layout-switch>
             {canTurn ? (
@@ -225,7 +244,7 @@ export function StudioPersonalise({
           )}
         </div>
 
-        {q.red || q.yellow ? <StudioQualityList q={q} lang={api.lang} onPick={(it) => onEdit(it.layerId ?? null)} /> : null}
+        {q.red || q.yellow ? <StudioQualityList q={q} lang={api.lang} onPick={(it) => pickItem(it)} /> : null}
 
         <div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t border-(--line) bg-white px-4 py-3 md:static md:mx-0 md:border-0 md:p-0">
           <button
@@ -258,7 +277,7 @@ export function StudioPersonalise({
           lang={api.lang}
           onPick={(it) => {
             setDialog(false);
-            onEdit(it.layerId ?? null);
+            pickItem(it);
           }}
           onAccept={() => {
             setDialog(false);
@@ -367,7 +386,7 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
   const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop">>, tag?: string) => api.setDoc(fitAllTextBoxes(setSlotPhoto(api.doc, layer.id, patch), patch.src ? "all" : "none"), tag);
   const zoomBy = (f: number) => set({ crop: { ...layer.crop, zoom: Math.max(1, Math.min(3, Math.round(layer.crop.zoom * f * 100) / 100)) } }, `zoom:${layer.id}`);
   const dpi: number | null = imageEffectiveDpi(layer);
-  const lowRes: boolean = dpi != null && dpiLevel(dpi, api.spec.dpi) === "low";
+  const lowRes: boolean = dpi != null && dpiLevel(dpi, photoDpiNorm(api.kind, api.spec.dpi)) === "low";
   const onFile = async (f: File | undefined) => {
     if (!f) return;
     setError(false);
@@ -429,7 +448,8 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
           />
           {layer.src ? (
             <span aria-hidden="true" className="pointer-events-none absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-white">
-              ✥ {ts("photoDragShort")}
+              <Icon d={STUDIO_ICONS.move} size={12} />
+              {ts("photoDragShort")}
             </span>
           ) : null}
         </span>
@@ -445,11 +465,12 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
             {layer.src ? ts("photoChange") : ts("photoPick")}
           </button>
           {layer.src ? (
-            <div className="flex items-end gap-1.5">
+            <div className="flex flex-wrap items-end gap-1.5">
               <button type="button" aria-label={tp("zoomOut")} onClick={() => zoomBy(1 / 1.15)} disabled={layer.crop.zoom <= 1} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl border-[1.5px] border-(--line2) text-lg font-bold disabled:opacity-40">
                 −
               </button>
-              <div className="min-w-0 flex-1">
+              {/* 320 px: no room between the buttons, so the slider takes its own row above them. */}
+              <div className="min-w-0 flex-1 max-[359px]:order-first max-[359px]:basis-full">
                 <Slider
                   label={ts("photoZoom")}
                   value={layer.crop.zoom}
@@ -476,7 +497,8 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
           data-studio-photo-adjust
           className={`flex min-h-11 items-center justify-center gap-2 rounded-xl border-[1.5px] px-3 text-sm font-bold ${tools ? "border-(--ink) bg-(--soft)" : "border-(--line2)"}`}
         >
-          {tools ? tp("adjustClose") : `✦ ${tp("adjustOpen")}`}
+          {tools ? null : <Icon d={STUDIO_ICONS.adjust} size={18} />}
+          {tp(tools ? "adjustClose" : "adjustOpen")}
           {!tools && layer.src.edit ? <span className="rounded-full bg-[#e7f5ec] px-2 text-[11px] text-[#1f6b3c]">✓</span> : null}
         </button>
       ) : null}

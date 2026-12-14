@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ZodError } from "zod";
+import { ZodError, type z } from "zod";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
@@ -79,7 +79,14 @@ import {
   isWalkInThermosBody,
   walkInThermosGuestIssues,
   walkInThermosOrderSchema,
+  type WalkInThermosContact,
 } from "@/lib/orderCreate/walkInThermosOrder";
+import {
+  createWalkInPillowOrder,
+  isWalkInPillowBody,
+  walkInPillowGuestIssues,
+  walkInPillowOrderSchema,
+} from "@/lib/orderCreate/walkInPillowOrder";
 
 export async function GET(request: NextRequest) {
   const handlerStartedAt = Date.now();
@@ -195,16 +202,37 @@ async function resolveOrderContact(
 const publicOrder: OrderAnswer = (o) => ({ id: o.id, orderNumber: o.orderNumber, publicToken: o.publicToken });
 const staffOrder: OrderAnswer = (o) => serializeOrderWithPrice(withoutConsent(o));
 
-/** `/thermos`: the caller is already rate-limited and checked (see `POST`). Zod errors go to its 400. */
-async function walkInThermosOrder(
+/** Products of the walk-in Studio pages (`/thermos`, `/pillow`): each checks and creates its own order. */
+interface WalkInProduct<T> {
+  parse: (body: unknown) => T;
+  guestIssues: (body: T) => string[];
+  create: (body: T, contact: WalkInThermosContact) => Promise<{ id: string } | null>;
+  invalid: string;
+}
+const WALK_IN_THERMOS: WalkInProduct<z.infer<typeof walkInThermosOrderSchema>> = {
+  parse: (b) => walkInThermosOrderSchema.parse(b),
+  guestIssues: walkInThermosGuestIssues,
+  create: createWalkInThermosOrder,
+  invalid: "Invalid thermos product",
+};
+const WALK_IN_PILLOW: WalkInProduct<z.infer<typeof walkInPillowOrderSchema>> = {
+  parse: (b) => walkInPillowOrderSchema.parse(b),
+  guestIssues: walkInPillowGuestIssues,
+  create: createWalkInPillowOrder,
+  invalid: "Invalid pillow product",
+};
+
+/** The caller is already rate-limited and checked (see `POST`). Zod errors go to its 400. */
+async function walkInProductOrder<T extends { phone?: string; submitId?: string; consent?: { version: string } }>(
+  product: WalkInProduct<T>,
   body: unknown,
   caller: { customer: OrderCustomer; isStaff: boolean },
   submission: OrderSubmission,
 ): Promise<NextResponse> {
-  const validated = walkInThermosOrderSchema.parse(body);
+  const validated = product.parse(body);
   const { customer } = caller;
   const isGuest = !caller.isStaff && !customer;
-  const fields = isGuest ? walkInThermosGuestIssues(validated) : [];
+  const fields = isGuest ? product.guestIssues(validated) : [];
   if (fields.length > 0) {
     console.warn("POST /api/orders: guest validation failed:", fields);
     return NextResponse.json({ error: "Validation failed", fields }, { status: 400 });
@@ -213,14 +241,14 @@ async function walkInThermosOrder(
   if (contact instanceof NextResponse) return contact;
   const earlier = await submission.earlier(validated.submitId, { accountId: customer?.id ?? null, phone: contact.phone }, publicOrder);
   if (earlier) return earlier;
-  const order = await createWalkInThermosOrder(validated, {
+  const order = await product.create(validated, {
     ...contact,
     publicToken: submission.publicToken,
     customerId: customer?.id ?? null,
     isDealer: customer?.studioCustomer?.isDealer === true,
     consent: isGuest && validated.consent ? { consentAt: new Date(), consentVersion: validated.consent.version } : null,
   });
-  if (!order) return NextResponse.json({ error: "Invalid thermos product" }, { status: 400 });
+  if (!order) return NextResponse.json({ error: product.invalid }, { status: 400 });
   return NextResponse.json(order, { status: 201 });
 }
 
@@ -250,7 +278,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
     }
     const customer = await getMaybeCustomerUser();
-    if (isWalkInThermosBody(body)) return await walkInThermosOrder(body, { customer, isStaff: staffUser !== null }, submission);
+    const caller = { customer, isStaff: staffUser !== null };
+    if (isWalkInThermosBody(body)) return await walkInProductOrder(WALK_IN_THERMOS, body, caller, submission);
+    if (isWalkInPillowBody(body)) return await walkInProductOrder(WALK_IN_PILLOW, body, caller, submission);
     const validated = createOrderSchema.parse(body);
 
     // Walk-in guest: no staff and no cabinet session.

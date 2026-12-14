@@ -18,6 +18,8 @@ export interface OrderLineHistorySnapshot {
   /** The line's files (key as in `filesKey`, name, copies) — for «added A.png, removed B.png». */
   files?: { key: string; name: string; copies: number }[];
   optionsKey: string | null;
+  /** Sublimation: printed sides (a file's side tag is not part of `files[].key` there). */
+  sides?: 1 | 2;
 }
 
 export interface OrderHistorySnapshot {
@@ -48,6 +50,7 @@ export type OrderEditChange =
       /** A line with several files: copies of a kept file changed (A.png 60 → 70). */
       copies?: { name: string; from: number; to: number }[];
     } & LineRef)
+  | ({ kind: "line_sides"; to: 1 | 2 } & LineRef)
   | ({ kind: "line_options" } & LineRef)
   | { kind: "price"; from: number | null; to: number | null }
   | { kind: "client"; from: string | null; to: string | null }
@@ -62,6 +65,7 @@ const KNOWN_KINDS = new Set<string>([
   "line_qty",
   "line_product",
   "line_files",
+  "line_sides",
   "line_options",
   "price",
   "client",
@@ -144,10 +148,12 @@ export function diffOrderEdit(before: OrderHistorySnapshot, after: OrderHistoryS
     const qtyChanged = a.qty != null && b.qty != null && a.qty !== b.qty;
     if (productChanged) changes.push({ kind: "line_product", ...ref(a), fromName: b.name });
     if (qtyChanged) changes.push({ kind: "line_qty", ...ref(a), from: b.qty!, to: a.qty! });
+    const sidesChanged = a.sides != null && b.sides != null && a.sides !== b.sides;
+    if (sidesChanged) changes.push({ kind: "line_sides", ...ref(a), to: a.sides! });
     const files = lineFilesChange(b, a);
     if (files) {
       changes.push({ kind: "line_files", ...ref(a), ...files });
-    } else if (!productChanged && !qtyChanged && a.optionsKey !== b.optionsKey) {
+    } else if (!productChanged && !qtyChanged && !sidesChanged && a.optionsKey !== b.optionsKey) {
       // Options derived from the quantity (sheets, metres) are covered by the qty change.
       changes.push({ kind: "line_options", ...ref(a) });
     }

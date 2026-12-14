@@ -1,5 +1,6 @@
 import { BUSINESS_CARD_BACK_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
 import { dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
+import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
 import type { CartLine } from "@/lib/storefront/cart";
 import { studioFileOfOrderLine, type ShopStudioFile } from "@/lib/storefront/design";
@@ -155,7 +156,9 @@ export function buildRepeatLines(
               : "front"
             : quote.kind === "uv"
               ? uvZoneIdFromPaperType(f.paperType)
-              : null;
+              : quote.kind === "sublimation"
+                ? sublimationSideFromPaperType(f.paperType)
+                : null;
       files.push({
         fileKey: f.fileUrl,
         fileName: f.fileName,
@@ -163,6 +166,8 @@ export function buildRepeatLines(
         ...(zone ? { zone } : {}),
       });
     }
+    // Pillow: the front first, as the cart had it.
+    if (quote.kind === "sublimation") files.sort((a, b) => Number(a.zone === "back") - Number(b.zone === "back"));
     out.push({
       slug: where.slug,
       title: d.title,

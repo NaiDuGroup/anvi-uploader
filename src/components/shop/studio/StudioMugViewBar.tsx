@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { studioViewsT } from "@/lib/studio/i18n.views";
 import { MUG_VIEWS, hasMugViews, isMagicMug, mugOpeningU, mugViewOfU, mugViewU, type MugView } from "@/lib/studio/mugViews";
 import type { ThermosView } from "@/lib/thermos/thermosGeometry";
 import { use3dAvailable } from "@/lib/studio/webgl";
+import { studioPillowT } from "@/lib/studio/i18n.pillow";
+import { PILLOW_BACK_ID } from "@/lib/studio/pillow";
 import { thermosLayoutOf } from "@/lib/thermos/thermosPrint";
 import type { StudioEditorApi } from "./StudioApp";
 
@@ -15,7 +17,7 @@ import type { StudioEditorApi } from "./StudioApp";
  * design along it, close up for an upright one. The hook keeps the state; the
  * 3D preview gets `viewRequest` and `magic`, the bar goes over or under it.
  * Automation: `data-studio-view="left|front|right|lying|close"`,
- * `data-studio-magic="cold|hot"`.
+ * `data-studio-magic="cold|hot"`. The cushion: «Față» / «Spate» (`front|back`).
  */
 
 const VIEW_KEY = {
@@ -47,7 +49,10 @@ export function useMugViewControls(
   api: Pick<StudioEditorApi, "kind" | "product" | "variant" | "item" | "spec" | "doc" | "lang">,
   opts: { size?: "sm" | "md" } = {},
 ): {
-  viewRequest: { u: number; n: number } | null;
+  viewRequest: { u: number; n: number; openBack?: boolean } | null;
+  /** Cushion: the side on screen, also after it was turned by hand. */
+  back?: boolean;
+  onFacing?: (side: "front" | "back") => void;
   magic: "cold" | "hot" | null;
   thermosView: ThermosView;
   bar: ReactNode;
@@ -59,6 +64,10 @@ export function useMugViewControls(
   const [req, setReq] = useState<{ view: MugView; n: number } | null>(null);
   const [opening] = useState<MugView>(() => mugViewOfU(api.spec, mugOpeningU(api.doc, api.spec)));
   const [magic, setMagic] = useState<"cold" | "hot">("hot");
+  /** Cushion: turned by hand to this side; holds for that request and edited side only. */
+  const [turned, setTurned] = useState<{ side: "front" | "back"; of: string } | null>(null);
+  const turnedOf: string = `${api.spec.id}:${req?.n ?? 0}`;
+  const onFacing = useCallback((side: "front" | "back") => setTurned({ side, of: turnedOf }), [turnedOf]);
   const [reading, setReading] = useState(false);
   const active: MugView = req?.view ?? opening;
   const viewRequest = useMemo(() => (req ? { u: mugViewU(api.spec, req.view), n: req.n } : null), [req, api.spec]);
@@ -88,6 +97,39 @@ export function useMugViewControls(
               className={seg(now === v)}
             >
               {t(v === "front" ? "viewStanding" : v === "lying" ? "viewLying" : "closeUp")}
+            </button>
+          ))}
+        </div>
+      ),
+    };
+  }
+  if (api.kind === "pillow") {
+    // The side being edited until one is asked for; flat pictures have two sides to show as well.
+    const asked: boolean = req ? req.view === "right" : api.spec.id === PILLOW_BACK_ID;
+    const back: boolean = turned?.of === turnedOf ? turned.side === "back" : asked;
+    const tp = studioPillowT(api.lang);
+    return {
+      // The request stays what was asked (a hand turn must not turn it again); `openBack` is for a 3D opened anew.
+      viewRequest: { u: asked ? 1 : 0, n: req?.n ?? 0, openBack: back },
+      back,
+      onFacing,
+      magic: null,
+      thermosView: "front",
+      bar: (
+        <div role="group" aria-label={t("views")} className="flex self-start rounded-[10px] bg-white/95 p-0.5 shadow-[0_2px_8px_rgba(20,33,61,0.12)]">
+          {(["front", "back"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              data-studio-view={v}
+              aria-pressed={back === (v === "back")}
+              onClick={(e) => {
+                e.stopPropagation();
+                setReq((r) => ({ view: v === "back" ? "right" : "left", n: (r?.n ?? 0) + 1 }));
+              }}
+              className={seg(back === (v === "back"))}
+            >
+              {tp(v === "back" ? "viewBack" : "viewFront")}
             </button>
           ))}
         </div>

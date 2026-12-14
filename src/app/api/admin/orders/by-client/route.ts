@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
+import { orderProductLabels } from "@/lib/invoice/orderProductLabel";
 import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
 import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
@@ -38,6 +39,10 @@ export async function GET(request: NextRequest) {
       notes: true,
       urgencyFee: true,
       urgencyByDealerAt: true,
+      orderLines: {
+        orderBy: { sortOrder: "asc" },
+        select: { productType: true, uvLineData: true, setData: true, sublimationLineData: true },
+      },
     },
   });
   return NextResponse.json({
@@ -45,6 +50,7 @@ export async function GET(request: NextRequest) {
       id: o.id,
       orderNumber: o.orderNumber,
       productType: o.productType,
+      productLabels: orderProductLabels(o.productType, o.orderLines),
       price: serializeOrderPrice(o.price),
       status: o.status,
       createdAt: o.createdAt.toISOString(),

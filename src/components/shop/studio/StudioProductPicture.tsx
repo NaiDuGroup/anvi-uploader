@@ -8,6 +8,9 @@ import { bestMugViewCenter, drawMugMockup, drawPenMockup } from "@/lib/studio/pr
 import { THERMOS_PICTURE_ASPECT, drawThermosMockup } from "@/lib/studio/thermosMockup";
 import { thermosContentRange, thermosLayoutOf } from "@/lib/thermos/thermosPrint";
 import { thermosLook, type ThermosLook } from "@/lib/thermos/thermosShape";
+import { PILLOW_BACK_ID } from "@/lib/studio/pillow";
+import { drawPillowMockup, loadPillowBlank, type PillowSide } from "@/lib/studio/pillowMockup";
+import { isPillowFabric, type PillowFabric } from "@/lib/pillow/pillowFabric";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioPenShape } from "@/lib/studio/penZone";
 import { specsForDoc, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
@@ -31,7 +34,10 @@ export const PICTURE_ASPECT: Record<StudioKind, number> = {
   // Apparel: a print zone (A4 ≈ 0.7); the garment mockup has its own picture (ApparelMockup).
   apparel: 0.8,
   thermos: THERMOS_PICTURE_ASPECT,
+  pillow: 1,
 };
+
+const pillowSideOf = (spec: Pick<StudioSurfaceSpec, "id">): PillowSide => (spec.id === PILLOW_BACK_ID ? "back" : "front");
 
 /**
  * A business card as it comes off the cutter: the file cropped to the cut
@@ -66,6 +72,8 @@ export interface StudioProductLook {
   kind: StudioKind;
   mug: StudioMugLook | null;
   thermos?: ThermosLook;
+  /** Cushion: what its cover is made of. */
+  fabric?: PillowFabric;
   /** Mugs: radius of the printed wall (mm), for turning the picture. */
   wrapRadiusMm?: number;
   /** Pen body / notebook cover colour. */
@@ -85,6 +93,10 @@ export function useStudioProductLook(api: Pick<StudioEditorApi, "kind" | "item" 
     if (kind === "thermos") {
       const thermos: ThermosLook = thermosLook(item, productColor);
       return { kind, mug: null, thermos, color, key: `thermos:${thermos.bodyHex}:${thermos.metallic}` };
+    }
+    if (kind === "pillow") {
+      const fabric: PillowFabric = isPillowFabric(item?.fabric) ? item.fabric : "satin";
+      return { kind, mug: null, fabric, color, key: `pillow:${fabric}` };
     }
     if (kind !== "mug") return { kind, mug: null, color, key: `${kind}:${color}` };
     const mug: StudioMugLook = studioMugLook(item, {
@@ -145,6 +157,11 @@ export function drawProductPicture(
   if (look.thermos) {
     const design = renderPreviewCanvas(doc, spec, assets, Math.min(1600, Math.ceil(w * 1.6)), scratch, false, true);
     drawThermosMockup(ctx, w, h, design, thermosLayoutOf(spec), thermosContentRange(doc.surfaces[0]!), look.thermos, background);
+    return;
+  }
+  if (look.fabric) {
+    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1000, Math.ceil(w * 0.7)), scratch, false, true);
+    drawPillowMockup(ctx, w, h, design, look.fabric, pillowSideOf(spec), background);
     return;
   }
   if (look.kind === "pen") {
@@ -220,6 +237,12 @@ export function productThumbnail(
       const ctx = c.getContext("2d");
       if (!ctx) return null;
       drawThermosMockup(ctx, c.width, c.height, design, thermosLayoutOf(spec), thermosContentRange(doc.surfaces[0]!), look.thermos, PICTURE_BG);
+    } else if (look.fabric) {
+      c.width = width;
+      c.height = width;
+      const ctx = c.getContext("2d");
+      if (!ctx) return null;
+      drawPillowMockup(ctx, width, width, design, look.fabric, pillowSideOf(spec), PICTURE_BG);
     } else {
       // A whole pen is too thin to read in a cart thumbnail: the print area on the barrel colour, like the magnified view.
       const pad: number = Math.round(width * 0.06);
@@ -301,6 +324,7 @@ export function queuePicture(
     await idle();
     if (opts.isCancelled()) return null;
     const doc: StudioDoc = await make();
+    if (opts.look.fabric) await loadPillowBlank(opts.look.fabric, pillowSideOf(opts.spec));
     if (opts.isCancelled()) return null;
     const out = document.createElement("canvas");
     scratchCanvas ??= document.createElement("canvas");
@@ -363,6 +387,18 @@ export function StudioLivePicture({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // Cushion: drawn once more when the picture of its bare cover has arrived.
+  const [blankN, setBlankN] = useState(0);
+  const { fabric } = look;
+  const side: PillowSide = pillowSideOf(spec);
+  useEffect(() => {
+    if (!fabric) return;
+    let gone = false;
+    void loadPillowBlank(fabric, side).then(() => !gone && setBlankN((n) => n + 1));
+    return () => {
+      gone = true;
+    };
+  }, [fabric, side]);
   useEffect(() => {
     const el = ref.current;
     if (!el || cssW <= 0) return;
@@ -372,7 +408,7 @@ export function StudioLivePicture({
       drawProductPicture(el, w, h, doc, spec, assets, look, scratch.current, PICTURE_BG, centerMm);
     });
     return () => window.cancelAnimationFrame(id);
-  }, [doc, spec, assets, look, version, cssW, centerMm]);
+  }, [doc, spec, assets, look, version, cssW, centerMm, blankN]);
   return (
     <canvas
       ref={ref}

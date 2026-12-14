@@ -9,10 +9,12 @@ import { printUnitPrice, shopPresetLabel } from "./dtfPrint";
 import { SHOP_STOCK_PRODUCTS } from "./catalogStock";
 import { compareSizes } from "./sizes";
 import { pickLocalized, type Localized, type ShopLang } from "./i18n";
+import { pillowFabricOfSku, type PillowFabric } from "@/lib/pillow/pillowFabric";
 import { colorInStock, inStock, isMadeToOrder, SHOP_MADE_TO_ORDER_DAYS, wholeStock } from "./stock";
 
 export { SHOP_MADE_TO_ORDER_DAYS } from "./stock";
 import type {
+  ShopAlsoIn,
   ShopCategory,
   ShopCategorySlug,
   ShopDtfColor,
@@ -60,6 +62,8 @@ export interface ShopOptionConfig {
   lifestyleImages?: string[];
   /** Metallic paint of this colour in the drawn and 3D product (gold thermos). */
   metallic?: boolean;
+  /** The shop's own pictures of this option (`public/`), shown after the photos of its stock card. */
+  images?: string[];
   /** Published from the stock item card («Показывать на сайте», `shopListing.ts`), not from this file. */
   fromStock?: true;
 }
@@ -71,6 +75,12 @@ interface BaseProductConfig {
   subtitle: Localized;
   description: Localized;
   badge?: Localized;
+  /**
+   * Also listed in other sections, with a picture and the Studio occasion that
+   * suit them. The product stays one: its page, address and main section are
+   * the same from everywhere.
+   */
+  alsoIn?: ShopAlsoIn[];
   options: ShopOptionConfig[];
 }
 
@@ -92,7 +102,7 @@ export interface SimpleProductConfig extends BaseProductConfig {
    * nothing changes for anyone else). Needed where there is no `editorHref`:
    * UV mugs / pens, thermoses and the mugs without the old editor.
    */
-  studioKind?: "mug" | "pen" | "thermos";
+  studioKind?: "mug" | "pen" | "thermos" | "pillow";
   /** Studio mug look: the option colour is the inside, the body is white (RADEK, AKEBIA). */
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (no clip / button, PARTAS) or a pen set printed on its case (KIOTO). Default: a pen. */
@@ -888,6 +898,8 @@ export interface CatalogVariantRow {
   sortOrder: number;
   /** Variant label: the DTF engine's size fallback when `options.size` is empty. */
   label?: string | null;
+  /** `StockVariant.secondSidePrice`: retail surcharge for the second printed side (pillows). */
+  secondSidePrice?: { toString(): string } | null;
   /** `StockVariant.stockQuantity`; null / absent = not tracked (always available). */
   stockQuantity?: number | null;
 }
@@ -979,7 +991,8 @@ function galleryFields(
   opt: ShopOptionConfig,
 ): { images: string[]; lifestyleImages?: string[] } {
   const g = itemGallery(item, opt);
-  return g.lifestyle.length ? { images: g.images, lifestyleImages: g.lifestyle } : { images: g.images };
+  const images: string[] = [...g.images, ...(opt.images ?? [])];
+  return g.lifestyle.length ? { images, lifestyleImages: g.lifestyle } : { images };
 }
 
 /**
@@ -1051,6 +1064,7 @@ export function mapShopProduct(
     subtitle: pickLocalized(config.subtitle, lang),
     description: pickLocalized(config.description, lang),
     badge: config.badge ? pickLocalized(config.badge, lang) : null,
+    ...(config.alsoIn ? { alsoIn: config.alsoIn } : {}),
   };
 
   if (config.mode === "simple") {
@@ -1065,7 +1079,15 @@ export function mapShopProduct(
       let uvZone: { widthCm: number; heightCm: number } | undefined;
       let uvPrintCm: { widthCm: number; heightCm: number } | undefined;
       let studioPrintCm: { widthCm: number; heightCm: number } | undefined;
-      if (config.kind === "uvItem") {
+      let pillow: Pick<ShopVariant, "fabric" | "printCm" | "secondSidePrice"> | undefined;
+      if (config.studioKind === "pillow") {
+        // Each cover has its own print size; the order line freezes the card's, so without one it is not sold.
+        const fabric: PillowFabric | null = pillowFabricOfSku(opt.sku);
+        const area = stockItemPrintArea(item.attributes);
+        if (!fabric || !area) continue;
+        pillow = { fabric, printCm: { widthCm: area.widthCm, heightCm: area.heightCm }, secondSidePrice: v.secondSidePrice == null ? null : Number(v.secondSidePrice.toString()) };
+        uvArea ??= pillow.printCm ?? null;
+      } else if (config.kind === "uvItem") {
         // The UV engine sizes the included main print from the item card; without it the line sends
         // the product's fallback zone. No zone at all: the line cannot be priced.
         const own = stockItemPrintArea(item.attributes);
@@ -1101,6 +1123,7 @@ export function mapShopProduct(
         ...(uvZone ? { uvZone } : {}),
         ...(uvPrintCm ? { uvPrintCm } : {}),
         ...(studioPrintCm ? { studioPrintCm } : {}),
+        ...(pillow ?? {}),
         ...(isMadeToOrder(v.stockQuantity) ? { madeToOrder: true } : {}),
       });
     }
@@ -1321,6 +1344,12 @@ export interface ShopCatalogOptions {
   products?: readonly ShopProductConfig[];
 }
 
+/** Products a section lists: its own, then the ones shown there too; sold-out ones keep their page but are not listed. */
+export function productsInCategory(products: readonly ShopProduct[], slug: ShopCategorySlug): ShopProduct[] {
+  const listed = products.filter((p) => p.available);
+  return [...listed.filter((p) => p.category === slug), ...listed.filter((p) => p.category !== slug && p.alsoIn?.some((a) => a.category === slug))];
+}
+
 export function mapShopCatalog(
   items: readonly CatalogItemRow[],
   presets: readonly CatalogPresetRow[],
@@ -1334,7 +1363,7 @@ export function mapShopCatalog(
   );
   // Sold-out products keep their page («Momentan indisponibil») but leave the listings and counts.
   const categories: ShopCategory[] = SHOP_CATEGORIES.map((c) => {
-    const inCat = products.filter((p) => p.category === c.slug && p.available);
+    const inCat = productsInCategory(products, c.slug);
     return {
       slug: c.slug,
       name: pickLocalized(c.name, lang),

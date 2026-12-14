@@ -41,6 +41,9 @@ export const STUDIO_QUALITY_CODES = [
   "seam",
   "handle",
   "safeZone",
+  // Pillow: the print is not trimmed, its edge bends away over the filling.
+  "printEdge",
+  "pillowEdge",
   "bleedShort",
   "textTiny",
   "textUprightSmall",
@@ -70,6 +73,8 @@ export interface StudioQualityItem {
   code: StudioQualityCode;
   layerId?: string;
   surfaceId?: string;
+  /** On the back of a cushion: the message says so. */
+  back?: true;
   vars?: Record<string, string | number>;
 }
 
@@ -107,6 +112,18 @@ export const THERMOS_UPRIGHT_SMALL_PT = 11;
 
 /** Share of the product's dpi below which a photo is red / yellow. */
 export const DPI_RED_SHARE = 0.5;
+
+/**
+ * Resolution a photo is judged against. A cushion is looked at from across the
+ * room and the cloth softens the picture: 150 dpi is sharp there (the same limit
+ * as the print sheets and the own-file check), 27 cm of 300 would turn down
+ * most photos sent by messenger.
+ */
+export const PILLOW_PHOTO_DPI = 150;
+export function photoDpiNorm(kind: StudioDoc["kind"], printDpi: number): number {
+  return kind === "pillow" ? Math.min(printDpi, PILLOW_PHOTO_DPI) : printDpi;
+}
+
 export const DPI_YELLOW_SHARE = 0.8;
 export const TEXT_RED_PT = 5;
 export const TEXT_YELLOW_PT = 7;
@@ -306,7 +323,7 @@ export function evaluateStudioQuality(
         if (!l.src) add(emptyLevel, "photoEmpty", l);
         else {
           const dpi: number | null = imageEffectiveDpi(l);
-          const norm: number = spec?.dpi ?? 300;
+          const norm: number = photoDpiNorm(doc.kind, spec?.dpi ?? 300);
           if (dpi != null && dpi < norm * DPI_YELLOW_SHARE) {
             add(dpi < norm * DPI_RED_SHARE ? "red" : "yellow", "photoDpi", l, { dpi: Math.round(dpi), norm });
           }
@@ -414,6 +431,12 @@ export function evaluateStudioQuality(
       );
     if (!printable) out.push({ id: `designEmpty:${surface.id}`, level: "red", code: "designEmpty", surfaceId: surface.id });
   }
+  if (doc.kind === "pillow") {
+    return out.map((i) => {
+      const code: StudioQualityCode = i.code === "trim" ? "printEdge" : i.code === "safeZone" ? "pillowEdge" : i.code;
+      return i.surfaceId === "back" ? { ...i, code, id: `back:${i.id}`, back: true as const } : { ...i, code };
+    });
+  }
   return out;
 }
 
@@ -455,6 +478,10 @@ const qualityStrings = defineStudioStrings({
     handle_fix: "Lângă mâner se vede greu. Mută-l mai spre centrul cănii.",
     safeZone_title: "Prea aproape de margine",
     safeZone_fix: "La margine se poate tăia. Mută-l în interiorul liniei albastre.",
+    printEdge_title: "Un element iese din design",
+    printEdge_fix: "Ce trece de margine nu se tipărește. Mută-l în interiorul liniei albastre.",
+    pillowEdge_title: "Prea aproape de margine",
+    pillowEdge_fix: "La margine perna se rotunjește și textul se vede mai greu. Mută-l în interiorul liniei albastre.",
     textTiny_title: "Textul e prea mic",
     textTiny_fix: "Are {pt} pt. Pentru tipar alege cel puțin {min} pt.",
     textUprightSmall_title: "Textul în picioare e prea mic",
@@ -522,6 +549,10 @@ const qualityStrings = defineStudioStrings({
     handle_fix: "У ручки его плохо видно. Сдвиньте ближе к центру кружки.",
     safeZone_title: "Слишком близко к краю",
     safeZone_fix: "У края может обрезаться. Сдвиньте внутрь синей линии.",
+    printEdge_title: "Элемент выходит за край рисунка",
+    printEdge_fix: "Всё, что за краем, не напечатается. Сдвиньте внутрь синей линии.",
+    pillowEdge_title: "Слишком близко к краю",
+    pillowEdge_fix: "У края подушка закругляется, и текст там хуже видно. Сдвиньте внутрь синей линии.",
     textTiny_title: "Текст слишком мелкий",
     textTiny_fix: "Сейчас {pt} pt. Для печати нужно не меньше {min} pt.",
     textUprightSmall_title: "Поперёк текст слишком мелкий",
@@ -589,6 +620,10 @@ const qualityStrings = defineStudioStrings({
     handle_fix: "It is hard to see by the handle. Move it towards the middle of the mug.",
     safeZone_title: "Too close to the edge",
     safeZone_fix: "Edges may be trimmed. Move it inside the blue line.",
+    printEdge_title: "Something goes past the edge of the design",
+    printEdge_fix: "Whatever is past the edge is not printed. Move it inside the blue line.",
+    pillowEdge_title: "Too close to the edge",
+    pillowEdge_fix: "The pillow curves away at the edge, so text is harder to see there. Move it inside the blue line.",
     textTiny_title: "The text is too small",
     textTiny_fix: "It is {pt} pt. Use at least {min} pt for print.",
     textUprightSmall_title: "The upright text is too small",
@@ -640,8 +675,11 @@ export function studioQualityT(lang: ShopLang) {
   return qualityStrings(lang);
 }
 
+const BACK_PREFIX: Readonly<Record<ShopLang, string>> = { ro: "Spate", ru: "Оборот", en: "Back" };
+
 /** Plain-language title and fix hint of an item. */
-export function studioQualityMessage(item: Pick<StudioQualityItem, "code" | "vars">, lang: ShopLang): { title: string; fix: string } {
+export function studioQualityMessage(item: Pick<StudioQualityItem, "code" | "vars" | "back">, lang: ShopLang): { title: string; fix: string } {
   const t = qualityStrings(lang);
-  return { title: t(`${item.code}_title`, item.vars), fix: t(`${item.code}_fix`, item.vars) };
+  const title: string = t(`${item.code}_title`, item.vars);
+  return { title: item.back ? `${BACK_PREFIX[lang]}: ${title}` : title, fix: t(`${item.code}_fix`, item.vars) };
 }

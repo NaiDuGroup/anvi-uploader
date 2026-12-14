@@ -112,6 +112,7 @@ function shopRows(): CatalogItemRow[] {
       isActive: v.isActive ?? true,
       options: v.options,
       sellPrice: v.sellPrice,
+      secondSidePrice: v.secondSidePrice ?? null,
       priceTiers: null,
       sortOrder: v.sortOrder,
       label: v.label,
@@ -175,9 +176,9 @@ describe("whole stock on the shop: catalog", () => {
     }
   });
 
-  it("adds 40 cards in the planned categories", () => {
+  it("adds 41 cards in the planned categories", () => {
     const count = (cat: string) => SHOP_STOCK_PRODUCTS.filter((p) => p.category === cat).length;
-    expect(SHOP_STOCK_PRODUCTS).toHaveLength(40);
+    expect(SHOP_STOCK_PRODUCTS).toHaveLength(41);
     expect({
       cani: count("cani"),
       caiete: count("caiete"),
@@ -190,7 +191,7 @@ describe("whole stock on the shop: catalog", () => {
       jocuri: count("jocuri"),
       craciun: count("craciun"),
       cadouri: count("cadouri"),
-    }).toEqual({ cani: 1, caiete: 1, pixuri: 5, tricouri: 2, genti: 6, jucarii: 1, sticle: 4, termosuri: 1, jocuri: 5, craciun: 6, cadouri: 8 });
+    }).toEqual({ cani: 1, caiete: 1, pixuri: 5, tricouri: 2, genti: 6, jucarii: 1, sticle: 4, termosuri: 1, jocuri: 5, craciun: 6, cadouri: 9 });
   });
 
   it("keeps off what the owner held back, duplicates and items without photos or a print method", () => {

@@ -1902,6 +1902,10 @@ export interface TranslationDictionary {
     stepDetails: string;
     stepProgressLine: (step: number, total: number, stepName: string) => string;
     lead: string;
+    /** Without the price sentence: a dealer sees no prices here, a pillow printed on both sides costs more. */
+    leadNoPrice: string;
+    /** Pieces of the product («Копии» is for paper). */
+    quantity: string;
     price: (mdl: number) => string;
     design: string;
     designContinue: string;
@@ -1915,6 +1919,12 @@ export interface TranslationDictionary {
     verifyLead: string;
     previewAlt: string;
     unavailable: string;
+  };
+  /** Walk-in pillow page (`/pillow`): the thermos page's texts and the pillow's own. */
+  pillow: Omit<TranslationDictionary["thermos"], "productThermos"> & {
+    productPillow: string;
+    fileFront: string;
+    fileBack: string;
   };
   /** Why an order form was not sent (`lib/orderSubmit/sendOrder.ts`). */
   orderSend: {
@@ -2396,6 +2406,8 @@ export interface TranslationDictionary {
     detailHistoryCancelled: string;
     detailValidUntil: string;
     detailExpired: string;
+    /** Goods of an order whose products cannot be named. */
+    orderGoods: string;
     detailLinkedOrder: (n: number) => string;
     detailLinkedOrderOpen: string;
     detailNoLines: string;

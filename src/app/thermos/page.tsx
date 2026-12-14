@@ -1,5 +1,5 @@
 import { TurnstileScope } from "@/components/turnstile/TurnstileScope";
-import ThermosPageClient from "./ThermosPageClient";
+import { WalkInProductPage } from "@/components/walkIn/WalkInProductPage";
 import { getOrCreateCompanyProfile, getShowPublicCabinetLoginCta } from "@/lib/invoice/companyProfile";
 import { toOrderContactInfo } from "@/lib/studioInfo/orderContact";
 import { resolveStudioInfo } from "@/lib/studioInfo/studioInfo";
@@ -15,7 +15,8 @@ export default async function ThermosPage() {
   ]);
   return (
     <>
-      <ThermosPageClient
+      <WalkInProductPage
+        kind="thermos"
         products={products}
         showPublicCabinetLoginCta={showPublicCabinetLoginCta}
         contactInfo={toOrderContactInfo(resolveStudioInfo(profile.studioInfo))}

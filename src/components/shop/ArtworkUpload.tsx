@@ -1,8 +1,10 @@
 "use client";
 
 import { useId, useRef } from "react";
-import { artworkQuality, readImageSize, readWhiteBackground, ShopUploadError, uploadArtwork, type ArtworkQuality } from "@/lib/storefront/upload";
+import { artworkQuality, imageThumb, readImageSize, readWhiteBackground, ShopUploadError, uploadArtwork, type ArtworkQuality } from "@/lib/storefront/upload";
+import { withFileExtension } from "@/lib/storefront/fileExtension";
 import { shapeFarFrom, whiteBoxShows } from "@/lib/storefront/artworkCheck";
+import { PILLOW_ASPECT_TOLERANCE } from "@/lib/pillow/pillowArtwork";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { UploadIcon } from "./ShopIcons";
 import { useShopLang } from "./ShopLangProvider";
@@ -11,6 +13,8 @@ export type ArtworkState =
   | { status: "uploading"; name: string; pct: number }
   | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null; whiteBg?: boolean }
   | { status: "error"; name: string; message: string };
+
+const SQUARE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
 
 export const SHOP_ARTWORK_ACCEPT = "image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf,.tif,.tiff,.svg";
 
@@ -26,6 +30,7 @@ export function ArtworkUpload({
   printLabel,
   bodyHex = null,
   lidEnd = false,
+  square = false,
   beforeUpload,
 }: {
   label: string;
@@ -40,6 +45,8 @@ export function ArtworkUpload({
    * another shape than the long area is pointed out.
    */
   lidEnd?: boolean;
+  /** Pillow: a square print laid out on the sheets by itself — pictures only, and one that is not square is pointed out. */
+  square?: boolean;
   /** The page's anti-bot check (walk-in pages). */
   beforeUpload?: () => Promise<void>;
 }) {
@@ -52,21 +59,31 @@ export function ArtworkUpload({
   const uprightCm = lidEnd && printCm ? { widthCm: printCm.heightCm, heightCm: printCm.widthCm } : null;
   const isUpright = (px: { width: number; height: number } | null): boolean => !!uprightCm && !!px && !shapeFarFrom(px, uprightCm);
 
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
+  const onFile = async (picked: File | undefined) => {
+    if (!picked) return;
     const my = ++token.current;
+    // «IMG_0001» from a phone: the server and the workshop tell a file by its extension.
+    const file: File = await withFileExtension(picked);
+    if (token.current !== my) return;
+    if (square && !SQUARE_TYPES.includes(file.type)) {
+      onChange({ status: "error", name: file.name, message: t("pillowWrongType") });
+      if (inputRef.current) inputRef.current.value = "";
+      return;
+    }
     onChange({ status: "uploading", name: file.name, pct: 0 });
     const pxPromise = readImageSize(file);
+    // Pillow: a small copy of the picture, for the cart (its own photo, not the shop's sample).
+    const thumbPromise = square ? imageThumb(file) : Promise.resolve(null);
     const whitePromise = bodyHex ? readWhiteBackground(file) : Promise.resolve(false);
     try {
       await beforeUpload?.();
       const ref = await uploadArtwork(file, (pct) => {
         if (token.current === my) onChange({ status: "uploading", name: file.name, pct });
       });
-      const [px, whiteBg] = await Promise.all([pxPromise, whitePromise]);
+      const [px, whiteBg, thumb] = await Promise.all([pxPromise, whitePromise, thumbPromise]);
       if (token.current !== my) return;
       const q = artworkQuality(px, isUpright(px) ? uprightCm : printCm);
-      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}) }, px, ...(whiteBg ? { whiteBg } : {}) });
+      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}) });
     } catch (e) {
       if (token.current !== my) return;
       onChange({
@@ -82,6 +99,8 @@ export function ArtworkUpload({
   const upright: boolean = value?.status === "done" && isUpright(value.px);
   const quality: ArtworkQuality | null = value?.status === "done" ? artworkQuality(value.px, upright ? uprightCm : printCm) : null;
 
+  const notSquare: boolean = square && value?.status === "done" && !!value.px && Math.abs(value.px.width / value.px.height - 1) > PILLOW_ASPECT_TOLERANCE;
+
   return (
     <div className="flex flex-col gap-2 rounded-[14px] border-[1.5px] border-(--line2) p-4">
       <div className="flex items-start gap-3">
@@ -90,7 +109,7 @@ export function ArtworkUpload({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <b>{label}</b>
-          {value == null ? <span className="text-sm leading-snug text-(--muted)">{t("uploadOwnText")}</span> : null}
+          {value == null ? <span className="text-sm leading-snug text-(--muted)">{t(square ? "pillowImagesOnly" : "uploadOwnText")}</span> : null}
           {lidEnd && value?.status !== "uploading" && !upright ? (
             <span className="text-sm leading-snug text-(--muted)" data-artwork-lid>
               {/* A PDF is not measured here: the rule for both ways it may lie. */}
@@ -131,6 +150,11 @@ export function ArtworkUpload({
               {t("fileOtherShape", { size: printLabel })}
             </span>
           ) : null}
+          {notSquare ? (
+            <span role="status" className="text-sm text-(--warn)" data-artwork-warning="square">
+              {t("pillowNotSquare")}
+            </span>
+          ) : null}
         </div>
       </div>
       {value?.status === "uploading" ? (
@@ -148,7 +172,7 @@ export function ArtworkUpload({
             ref={inputRef}
             id={inputId}
             type="file"
-            accept={SHOP_ARTWORK_ACCEPT}
+            accept={square ? SQUARE_TYPES.join(",") : SHOP_ARTWORK_ACCEPT}
             className="sr-only"
             onChange={(e) => void onFile(e.target.files?.[0])}
           />

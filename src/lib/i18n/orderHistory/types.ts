@@ -92,6 +92,8 @@ export interface OrderHistoryDictionary {
       name: string,
       d: { added: string[]; removed: string[]; copies: { name: string; from: string; to: string }[] },
     ) => string;
+    /** «Подушка: печать с двух сторон». */
+    lineSides: (name: string, sides: 1 | 2) => string;
     lineOptions: (name: string) => string;
     price: (from: string, to: string) => string;
     client: (from: string, to: string) => string;

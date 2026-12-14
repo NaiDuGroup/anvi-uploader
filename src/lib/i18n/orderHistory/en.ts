@@ -91,6 +91,7 @@ export const orderHistoryEn: OrderHistoryDictionary = {
       ]
         .filter(Boolean)
         .join(", ")}`,
+    lineSides: (name, sides) => `${name}: ${sides === 2 ? "printed on both sides" : "printed on one side"}`,
     lineOptions: (name) => `${name}: other options`,
     price: (from, to) => `Price: ${from} → ${to}`,
     client: (from, to) => `Client: ${from} → ${to}`,

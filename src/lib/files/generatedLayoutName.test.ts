@@ -50,6 +50,9 @@ describe("generatedLayoutOfKey", () => {
     [`thermos-layout-${T}.png`, "thermos", null],
     [`card-front-${T}.png`, "card", "front"],
     [`flyer-back-${T}.png`, "flyer", "back"],
+    [`pillow-layout-${T}.png`, "pillow", null],
+    [`pillow-front-${T}.png`, "pillow", "front"],
+    [`pillow-back-${T}.png`, "pillow", "back"],
     [`apparel-tricou-dogo-back-${T}.png`, "apparel", "back"],
   ])("%s in uploads/, shop-orders/ and library/", (name, kind, side) => {
     const expected = { kind, side, originalName: name };

@@ -301,7 +301,8 @@ export function StudioApp({
     let cancelled = false;
     // Business cards / flyers are not catalog items: their print size is fixed (or the page's format). Apparel: the page's zones.
     // Thermoses: size and colour come with the product (`studioUvItem`).
-    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos") {
+    // Cushions too (each cover has its own print size).
+    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos" || kind === "pillow") {
       setItems([]);
       return;
     }
@@ -383,6 +384,8 @@ export function StudioApp({
         const sp = specs.find((x) => x.id === s.id);
         return !sp || (s.widthMm === sp.widthMm && s.heightMm === sp.heightMm);
       });
+      // Cushion (27 ↔ 29 cm): every undo step follows, or undo would bring back a design of the other size.
+      if (h.present.kind === "pillow") return mapHistory(h, (d) => fitDocToSurfaces(d, docSurfaceBases(d, productSpecs)));
       if (same) return h;
       return replacePresent(h, fitDocToSurfaces(h.present, docSurfaceBases(h.present, specs)));
     });
@@ -399,6 +402,20 @@ export function StudioApp({
     },
     [kind, product.variants],
   );
+
+  // A host page with a picker of its own (pillow covers): one choice for both.
+  const hostVariant: string | undefined = host?.variantId;
+  const ownVariant: string | undefined = variant?.id;
+  const hostSync = useRef({ host, changeVariant, ownVariant });
+  useEffect(() => {
+    hostSync.current = { host, changeVariant, ownVariant };
+  });
+  useEffect(() => {
+    if (hostVariant && hostVariant !== hostSync.current.ownVariant) hostSync.current.changeVariant(hostVariant);
+  }, [hostVariant]);
+  useEffect(() => {
+    if (ownVariant) hostSync.current.host?.onVariant?.(ownVariant);
+  }, [ownVariant]);
 
   // ─── Edited surface (business cards: front / back) ─────────────────────
   const [surfaceKey, setSurfaceKey] = useState<string | null>(null);
@@ -794,17 +811,18 @@ export function StudioApp({
         <span className="hidden text-base font-extrabold whitespace-nowrap sm:inline lg:hidden xl:inline">{t("brand")}</span>
       </Link>
       <span className="hidden h-7 w-px bg-(--line) md:block" />
-      <button type="button" onClick={undo} disabled={!canUndo} aria-label={t("undo")} title={t("undo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) disabled:text-[#9aa6ba] md:h-10 md:w-10">
+      <button type="button" onClick={undo} disabled={!canUndo} aria-label={t("undo")} title={t("undo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) md:flex-none disabled:text-[#9aa6ba] md:h-10 md:w-10">
         <Icon d={STUDIO_ICONS.undo} />
       </button>
-      <button type="button" onClick={redo} disabled={!canRedo} aria-label={t("redo")} title={t("redo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) disabled:text-[#9aa6ba] md:h-10 md:w-10">
+      <button type="button" onClick={redo} disabled={!canRedo} aria-label={t("redo")} title={t("redo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) md:flex-none disabled:text-[#9aa6ba] md:h-10 md:w-10">
         <Icon d={STUDIO_ICONS.redo} />
       </button>
-      <span className="hidden text-[13px] whitespace-nowrap text-(--muted2) xl:inline">{extensions.status ? extensions.status(api) : t("autosaved")}</span>
+      {/* Cushion: three named covers take the room of the colour dots; on a small laptop the saved note gives way, not the name. */}
+      <span className={`hidden text-[13px] whitespace-nowrap text-(--muted2) ${kind === "pillow" ? "min-[1480px]:inline" : "xl:inline"}`}>{extensions.status ? extensions.status(api) : t("autosaved")}</span>
       <span className="flex-1" />
       {/* Walk-in page, phone editor: the bar has room for the long «Продолжить» only without it (it is on every other step). */}
       {!host ? <StudioLangSwitch /> : isPhone && !screen ? null : host.langSwitch}
-      <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline">{product.name}</span>
+      <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline" title={product.name}>{product.name}</span>
       {hasColorChoice(colorChoices) ? (
         <div className="hidden items-center gap-1 md:flex lg:gap-1.5" role="group" aria-label={t("productColor")}>
           {colorChoices.map((c) => (
@@ -823,7 +841,8 @@ export function StudioApp({
               }
               style={choiceKind === "color" ? { background: c.hex } : undefined}
             >
-              {choiceKind === "color" ? null : c.label}
+              {/* Cushion covers: «Satin», the size is in the tooltip — three long names push the buttons off the bar. */}
+              {choiceKind === "color" ? null : kind === "pillow" ? c.label.replace(/\s*\d+×\d+.*$/, "") : c.label}
             </button>
           ))}
         </div>

@@ -59,7 +59,9 @@ export interface StudioLive3DProps {
   style?: CSSProperties;
   onReady?: () => void;
   /** Mug: turn to this wrap position (0 = left edge … 1 = right edge); a new `n` turns again (view buttons). */
-  viewRequest?: { u: number; n: number } | null;
+  viewRequest?: { u: number; n: number; openBack?: boolean } | null;
+  /** Cushion: the side now facing the viewer, told when it changes (turned by hand), not per frame. */
+  onFacing?: (side: "front" | "back") => void;
   /** Magic mug: black when cold, the print when hot (null: an ordinary mug). */
   magic?: "cold" | "hot" | null;
   /**

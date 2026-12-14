@@ -54,7 +54,9 @@ describe("studio templates", () => {
             expect(parseStudioDoc(d), `${size} ${lang} parse`).not.toBeNull();
             expect(d.templateId).toBe(tpl.id);
             // No warning at all (small text included): a template opens clean.
-            const items = evaluateStudioQuality(d, specs).filter((i) => !PLACEHOLDER_CODES.has(i.code));
+            // Nothing but places for photos («Photo, full size»): «empty» says the same until one is put in.
+            const photosOnly: boolean = d.surfaces[0]!.layers.every((l) => l.kind === "image");
+            const items = evaluateStudioQuality(d, specs).filter((i) => !PLACEHOLDER_CODES.has(i.code) && !(photosOnly && i.code === "designEmpty"));
             expect(items, `${size} ${lang} quality`).toEqual([]);
             for (const t of texts(d)) expect(t.sizePt, `${size} ${lang} ${t.text}`).toBeGreaterThanOrEqual(TEXT_YELLOW_PT);
             // Pens stay simple.

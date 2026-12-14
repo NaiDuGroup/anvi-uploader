@@ -32,6 +32,9 @@ export const STUDIO_ICONS = {
   edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4",
   crop: "M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2",
   back: "M15 18l-6-6 6-6",
+  // Drawn, not typed: iOS fonts have no «✥» and «✦».
+  move: "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3",
+  adjust: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
 } as const;
 
 export function Icon({ d, size = 20, className = "", strokeWidth = 2 }: { d: string; size?: number; className?: string; strokeWidth?: number }) {
@@ -149,9 +152,10 @@ export function Slider({
 }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="flex items-center justify-between text-xs font-bold text-(--muted2)">
+      {/* A narrow phone: the value goes under the name instead of over it. */}
+      <span className="flex flex-wrap items-center justify-between gap-x-2 text-xs font-bold text-(--muted2)">
         <span>{label}</span>
-        <span className="text-(--ink)">{format ? format(value) : value}</span>
+        <span className="whitespace-nowrap text-(--ink)">{format ? format(value) : value}</span>
       </span>
       <input
         type="range"

@@ -395,7 +395,10 @@ export async function quoteSublimation(line: PublicSublimationLineInput, locale:
   if (!v) return fail("sublimation", "invalid", SublimationLineErrorCode.ItemNotFound);
   if (v.item.category.code === MUGS_CATEGORY_CODE) return fail("sublimation", "invalid", "subl_mug_use_mug_line");
   try {
-    const data = await resolveSublimationLine({ source: "stock", variantId: line.variantId, quantity: line.quantity }, RETAIL);
+    const data = await resolveSublimationLine(
+      { source: "stock", variantId: line.variantId, quantity: line.quantity, ...(line.sides === 2 ? { sides: 2 } : {}) },
+      RETAIL,
+    );
     return priced("sublimation", data.quantity, data.pricing.totalSellPriceMdl, locale);
   } catch (e) {
     if (e instanceof SublimationLineError) {

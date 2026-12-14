@@ -25,6 +25,8 @@ export function studioQuoteLine(
   product: Pick<ShopProduct, "simpleKind">,
   variant: Pick<ShopVariant, "id" | "uvNorms" | "uvZone">,
   quantity: number,
+  /** Pillow: printed sides of the design. */
+  sides: 1 | 2 = 1,
 ): ShopQuoteLine {
   const q: number = Math.max(1, Math.round(quantity));
   // Business cards: the default pack, front only (the card verify step builds the real line, `cardLine.ts`).
@@ -32,6 +34,7 @@ export function studioQuoteLine(
   // Flyers: the default A5 line, front only (the flyer verify step builds the real one, `flyer.ts`).
   if (kind === "flyer") return flyerQuoteLine({ surfaces: [] }, flyerDefaultOptions());
   if (kind === "thermos" || isStudioUvProduct(product)) return simpleQuoteLine("uvItem", variant, q);
+  if (kind === "pillow") return simpleQuoteLine("sublItem", variant, q, sides);
   // Apparel builds its DTF line from the picked colour, sizes and zones (`apparelQuoteLine`); never priced from here.
   if (kind === "apparel") return { kind: "dtf", garmentId: variant.id, sizes: [{ size: "—", quantity: q }], zones: [] };
   return { kind, productId: variant.id, quantity: q };
@@ -67,8 +70,10 @@ export { designLineVariantId };
  */
 export function studioUvPrintCm(
   product: Pick<ShopProduct, "simpleKind" | "printAreaCm">,
-  variant: Pick<ShopVariant, "uvPrintCm" | "uvZone" | "studioPrintCm"> | undefined,
+  variant: Pick<ShopVariant, "uvPrintCm" | "uvZone" | "studioPrintCm" | "printCm"> | undefined,
 ): { widthCm: number; heightCm: number } | null {
+  // Pillow: every cover has its own print size.
+  if (variant?.printCm) return variant.printCm;
   if (!isStudioUvProduct(product)) return null;
   const z = variant?.studioPrintCm ?? variant?.uvPrintCm ?? variant?.uvZone ?? product.printAreaCm;
   return z && z.widthCm > 0 && z.heightCm > 0 ? { widthCm: z.widthCm, heightCm: z.heightCm } : null;
@@ -89,14 +94,14 @@ export interface StudioItemLike {
  * `/api/mug-products`), always with the print size the UV line is priced at —
  * a listed pen card without print parameters is served as 4×1.5, which the
  * checkout would refuse. Thermoses: always a stand-in in the option colour
- * (`metallic` for the gold paint). Mugs: the option colour paints the body, or only the
+ * (`metallic` for the gold paint). Pillows: likewise, with the `fabric` of the cover. Mugs: the option colour paints the body, or only the
  * inside when `studioColorInside` (RADEK / AKEBIA: white outside). Other
  * products: the listed item unchanged.
  */
 export function studioUvItem(
   kind: ShopEditorKind,
   product: Pick<ShopProduct, "simpleKind" | "printAreaCm" | "studioColorInside" | "name" | "slug">,
-  variant: Pick<ShopVariant, "id" | "hex" | "metallic" | "uvPrintCm" | "uvZone" | "studioPrintCm"> | undefined,
+  variant: Pick<ShopVariant, "id" | "hex" | "metallic" | "uvPrintCm" | "uvZone" | "studioPrintCm" | "printCm" | "fabric"> | undefined,
   listed: StudioItemLike | null,
 ): StudioItemLike | null {
   const print = studioUvPrintCm(product, variant);
@@ -110,6 +115,7 @@ export function studioUvItem(
     name: product.name,
     slug: product.slug,
     ...(kind === "thermos" ? { bodyColorHex: variant.hex, metallic: variant.metallic === true } : {}),
+    ...(kind === "pillow" ? { bodyColorHex: variant.hex, fabric: variant.fabric } : {}),
     ...(kind === "mug"
       ? product.studioColorInside
         ? { bodyColorHex: "#ffffff", handleColorHex: "#ffffff", rimColorHex: "#ffffff", innerColorHex: variant.hex }

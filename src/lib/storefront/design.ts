@@ -20,9 +20,11 @@ import type { ShopProduct, ShopQuoteLine } from "./types";
  * with one PNG per printed side as `front` / `back` files. `apparel` (DTF
  * T-shirts / polos / caps, Studio only): the ordinary `dtf` line with one
  * transparent PNG per print zone (`front` / `back` zone files). `thermos`
- * (Studio only): the UV stock line of the thermos with one band PNG.
+ * (Studio only): the UV stock line of the thermos with one band PNG. `pillow`
+ * (Studio only): the sublimation stock line of the cushion with one PNG per
+ * printed side (`front` / `back` files).
  */
-export const SHOP_EDITOR_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos"] as const;
+export const SHOP_EDITOR_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos", "pillow"] as const;
 export type ShopEditorKind = (typeof SHOP_EDITOR_KINDS)[number];
 
 export function isShopEditorKind(v: unknown): v is ShopEditorKind {
@@ -163,7 +165,7 @@ export function studioFileOfOrderLine(shopLineData: unknown): ShopStudioFile | n
 /** ANVI Studio link (written the `/shop/...` way; pass it through `href()`). */
 export function studioEditorPath(
   kind: ShopEditorKind,
-  opts: { slug?: string | null; variant?: string | null; edit?: string | null; from?: string | null; step?: "edit" | "verify" | null; fresh?: boolean } = {},
+  opts: { slug?: string | null; variant?: string | null; edit?: string | null; from?: string | null; step?: "edit" | "verify" | null; fresh?: boolean; sides?: 1 | 2; occasion?: string | null } = {},
 ): string {
   const q = new URLSearchParams();
   if (opts.slug) q.set("slug", opts.slug);
@@ -173,6 +175,9 @@ export function studioEditorPath(
   if (opts.step) q.set("step", opts.step);
   // A new design (no «Continui designul început?»).
   if (opts.fresh) q.set("new", "1");
+  // Pillow: the product page's «both sides» opens with a back.
+  if (opts.sides === 2) q.set("sides", "2");
+  if (opts.occasion) q.set("occasion", opts.occasion);
   const s: string = q.toString();
   return `/shop/studio/${kind}${s ? `?${s}` : ""}`;
 }
@@ -201,6 +206,7 @@ export function productStudioKind(product: Pick<ShopProduct, "editorHref" | "sim
   if (own) return own;
   const k = product.studioKind;
   if (!k) return null;
+  if (k === "pillow") return product.simpleKind === "sublItem" ? k : null;
   return product.simpleKind === k || product.simpleKind === "uvItem" ? k : null;
 }
 
@@ -215,6 +221,8 @@ export function isStudioQuoteKind(editor: ShopEditorKind, quote: ShopQuoteLine):
   if (editor === "flyer") return quote.kind === "sheetShop" && quote.product === "flyers";
   // T-shirts / polos / caps: the ordinary DTF line (one transparent PNG per print zone as `front` / `back` files).
   if (editor === "apparel") return quote.kind === "dtf";
+  // Pillows: the sublimation stock line (one PNG per printed side as `front` / `back` files).
+  if (editor === "pillow") return quote.kind === "sublimation";
   return quote.kind === editor || (quote.kind === "uv" && quote.source === "stock");
 }
 
@@ -222,6 +230,7 @@ export function isStudioQuoteKind(editor: ShopEditorKind, quote: ShopQuoteLine):
 export function designLineVariantId(quote: ShopQuoteLine): string | null {
   if ("productId" in quote) return quote.productId;
   if (quote.kind === "uv" && quote.source === "stock") return quote.variantId;
+  if (quote.kind === "sublimation") return quote.variantId;
   return null;
 }
 
@@ -320,6 +329,8 @@ export function designCartLine(args: {
   variantId: string;
   quantity: number;
   file: { fileKey: string; fileName: string; sizeBytes?: number };
+  /** Pillow printed on both sides: the print file of the back (the line's files then name their side). */
+  backFile?: { fileKey: string; fileName: string; sizeBytes?: number } | null;
   layout: ShopDesignLayout;
   preview: string | null;
   title: string;
@@ -340,7 +351,7 @@ export function designCartLine(args: {
   optionsText: string;
   image: string | null;
   quote: ShopQuoteLine;
-  files: { fileKey: string; fileName: string; sizeBytes?: number }[];
+  files: { fileKey: string; fileName: string; sizeBytes?: number; zone?: string }[];
   lastTotal: number | null;
   addedAt: number;
   design: ShopLineDesign;
@@ -355,13 +366,12 @@ export function designCartLine(args: {
     image: preview ?? args.image,
     // Business cards always pass their pack line (`quote`).
     quote: args.quote ?? { kind: args.kind as LegacyEditorKind, productId: args.variantId, quantity: Math.max(1, Math.round(args.quantity)) },
-    files: [
-      {
-        fileKey: args.file.fileKey,
-        fileName: args.file.fileName,
-        ...(args.file.sizeBytes != null ? { sizeBytes: args.file.sizeBytes } : {}),
-      },
-    ],
+    files: [args.file, ...(args.backFile ? [args.backFile] : [])].map((f, i) => ({
+      fileKey: f.fileKey,
+      fileName: f.fileName,
+      ...(f.sizeBytes != null ? { sizeBytes: f.sizeBytes } : {}),
+      ...(args.backFile ? { zone: i === 0 ? "front" : "back" } : {}),
+    })),
     lastTotal: args.lastTotal,
     addedAt: args.addedAt,
     design: {

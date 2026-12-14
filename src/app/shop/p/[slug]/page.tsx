@@ -40,7 +40,7 @@ import { JsonLd } from "@/components/shop/JsonLd";
 
 export const dynamic = "force-dynamic";
 
-type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ edit?: string | string[] }> };
+type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ edit?: string | string[]; occasion?: string | string[] }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
@@ -78,7 +78,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ShopProductPage({ params, searchParams }: Props) {
   const { slug } = await params;
-  const rawEdit = (await searchParams).edit;
+  const { edit: rawEdit, occasion: rawOccasion } = await searchParams;
   const editId: string | null = typeof rawEdit === "string" && rawEdit.length <= 64 ? rawEdit : null;
   const lang = await getShopLang();
   const t = shopT(lang);
@@ -166,7 +166,7 @@ export default async function ShopProductPage({ params, searchParams }: Props) {
       {apparelStudio ? (
         <ApparelChoice product={product} editId={editId} extras={{ studioOn, designerPriceLei }} badge={!isStudioApparelEnabled()} />
       ) : (
-        <ProductView product={product} editId={editId} extras={{ studioOn, designerPriceLei }} />
+        <ProductView product={product} editId={editId} extras={{ studioOn, designerPriceLei, occasion: product.alsoIn?.find((a) => a.occasion === rawOccasion) ?? null }} />
       )}
     </main>
   );

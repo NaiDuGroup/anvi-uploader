@@ -38,11 +38,12 @@ import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 export const ADAPT_MIN_PT = 5.5;
 
 /** `band` / `tall`: the thermos print, along or upright; its content is scaled as a group, never stretched. */
-type Orientation = "landscape" | "portrait" | "strip" | "band" | "tall";
+type Orientation = "landscape" | "portrait" | "strip" | "band" | "tall" | "square";
 
 function orientation(kind: StudioKind, w: number, h: number): Orientation {
   if (kind === "pen") return "strip";
   if (kind === "thermos") return w >= h ? "band" : "tall";
+  if (kind === "pillow") return "square";
   return w >= h ? "landscape" : "portrait";
 }
 

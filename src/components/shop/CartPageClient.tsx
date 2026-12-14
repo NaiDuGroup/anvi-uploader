@@ -20,6 +20,7 @@ import type { QuoteLineResult } from "@/lib/storefront/quoteClient";
 import { useCartQuote } from "@/lib/storefront/useCartQuote";
 import { QtyStepper } from "./ProductBits";
 import { ShopImg } from "./ShopImg";
+import { cartFilesText } from "@/lib/storefront/pillowCartLine";
 import { shopSizeLabel } from "@/lib/storefront/sizes";
 import { useShopLang } from "./ShopLangProvider";
 
@@ -172,6 +173,7 @@ function CartRow({
             : shopEditorPath(line.design.editor, editorOpts),
         )
       : null;
+  const filesText = cartFilesText(line, designHref != null);
   const limit: number | null = lineStockLimit(line.quote, labels);
   const short = lineStockShortage(line.quote, labels);
   const mtoDays: number | null = lineMadeToOrderDays(line.quote, labels);
@@ -214,17 +216,7 @@ function CartRow({
           </span>
         ) : filesCountedInOptions ? null : (
           <span className={`text-sm ${line.files.length ? (lowRes ? "text-(--warn)" : "text-(--ok)") : "text-(--muted2)"}`}>
-            {line.files.length === 0
-              ? t("noFile")
-              : // A business card / flyer / garment made in the Studio: its print files (one per side / zone) are one design.
-                designHref && (line.design?.editor === "card" || line.design?.editor === "flyer" || line.design?.editor === "apparel")
-                ? t("designAttached")
-                : line.files.length === 1
-                ? // A design made in the editor: its generated file name means nothing to the customer.
-                  designHref
-                  ? t("designAttached")
-                  : t("fileAttached", { name: line.files[0]!.fileName })
-                : t("filesAttached", { n: line.files.length })}
+            {filesText === "fileAttached" ? t(filesText, { name: line.files[0]!.fileName }) : filesText === "filesAttached" ? t(filesText, { n: line.files.length }) : t(filesText)}
           </span>
         )}
         {otherVariant && designHref ? (

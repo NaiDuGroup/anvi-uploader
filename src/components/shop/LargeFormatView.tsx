@@ -439,8 +439,8 @@ function LfEditor({ data, editLine }: { data: ShopLfPageData; editLine: CartLine
                 {lt("legendEyelets")} ({eyeletPts.length})
               </li>
             ) : null}
-            {finishing?.pockets?.length ? <li>▧ {lt("legendPocket")}</li> : null}
-            {kit?.hiddenBottomCm ? <li>▧ {lt("legendHidden", { cm: kit.hiddenBottomCm })}</li> : null}
+            {finishing?.pockets?.length ? <li><HatchSwatch />{lt("legendPocket")}</li> : null}
+            {kit?.hiddenBottomCm ? <li><HatchSwatch />{lt("legendHidden", { cm: kit.hiddenBottomCm })}</li> : null}
           </ul>
         ) : null}
       </div>
@@ -758,6 +758,17 @@ function CmInput({ label, value, onChange }: { label: string; value: string; onC
 }
 
 /** The artwork: uploads right away, reads the pixel size (images) or the page size (PDF) for the checks. */
+/** Legend mark of the closed parts (pocket, hidden edge): a hatched square, drawn because iOS fonts have no «▧». */
+function HatchSwatch() {
+  return (
+    <span
+      aria-hidden
+      className="mr-2 inline-block h-3 w-3 border border-current align-middle"
+      style={{ background: "repeating-linear-gradient(45deg, currentColor 0 1px, transparent 1px 3px)" }}
+    />
+  );
+}
+
 function LfFileUpload({ value, onChange, lt }: { value: FileState | null; onChange: (next: FileState | null) => void; lt: LfT }) {
   const { t } = useShopLang();
   const inputId = useId();

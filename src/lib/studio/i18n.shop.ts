@@ -4,7 +4,7 @@ import { defineStudioStrings } from "./i18n";
 export const studioShopT = defineStudioStrings({
   ro: {
     startTitle: "Creează-ți designul",
-    startLead: "Alege un șablon pentru {product}. Vezi rezultatul în timp ce lucrezi.",
+    startLead: "Alege un șablon pentru „{product}”. Vezi rezultatul în timp ce lucrezi.",
     startUpload: "Încarcă designul tău",
     startUploadSub: "Fotografie sau logo: PNG, JPG, WEBP. Verificăm calitatea pe loc.",
     startUploadBusy: "Deschidem fișierul…",
@@ -234,7 +234,7 @@ export const studioShopT = defineStudioStrings({
   },
   en: {
     startTitle: "Create your design",
-    startLead: "Pick a template for {product}. See the result as you work.",
+    startLead: "Pick a template for “{product}”. See the result as you work.",
     startUpload: "Upload your design",
     startUploadSub: "Photo or logo: PNG, JPG, WEBP. We check the quality right away.",
     startUploadBusy: "Opening the file…",

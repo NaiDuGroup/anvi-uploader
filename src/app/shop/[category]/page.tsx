@@ -4,7 +4,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { CatalogError } from "@/components/shop/CatalogError";
 import { ProductCard } from "@/components/shop/ProductCard";
 import { tryLoadShopCatalog } from "@/lib/storefront/catalog";
-import { SHOP_CATEGORIES, isShopCategorySlug } from "@/lib/storefront/catalogConfig";
+import { SHOP_CATEGORIES, isShopCategorySlug, productsInCategory } from "@/lib/storefront/catalogConfig";
 import { itemsLabel, pickLocalized, shopT } from "@/lib/storefront/i18n";
 import { getShopLang } from "@/lib/storefront/lang";
 import { getShopBase } from "@/lib/storefront/shopBase";
@@ -41,7 +41,7 @@ export default async function ShopCategoryPage({ params }: Props) {
   const catalog = await tryLoadShopCatalog(lang);
   if (!catalog) return <CatalogError lang={lang} />;
   // Sold-out products keep their page but are not listed.
-  const products = catalog.products.filter((p) => p.category === category && p.available);
+  const products = productsInCategory(catalog.products, category);
 
   return (
     <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 pt-5 sm:px-6 sm:pt-6">
@@ -65,7 +65,7 @@ export default async function ShopCategoryPage({ params }: Props) {
       ) : (
         <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 lg:grid-cols-4 lg:gap-5">
           {products.map((p, i) => (
-            <ProductCard key={p.slug} product={p} lang={lang} base={base} eager={i < 4} />
+            <ProductCard key={p.slug} product={p} lang={lang} base={base} eager={i < 4} section={category} />
           ))}
         </div>
       )}

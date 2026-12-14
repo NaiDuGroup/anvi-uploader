@@ -4,6 +4,8 @@
  * history drawer does not load the workshop board code.
  */
 import { lineHistorySummary, type RawOrderLine } from "@/lib/workshopBoard/groupLines";
+import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
+import { isSublimationFilePaperType, SUBLIMATION_FILE_PAPER_TYPE } from "@/lib/sublimation/sublimationConstants";
 import type { OrderLineHistorySnapshot } from "@/lib/orderEditDiff";
 
 /** A Prisma `OrderLine` with its files (the board reads only the JSON columns + files). */
@@ -14,8 +16,11 @@ interface DbLineLike {
 }
 
 export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnapshot {
+  // Sublimation: «front» / «back» on a file only says where it goes. The front of a pillow that got a back is
+  // the same file, so the tag is left out of its key and the sides are compared on their own.
+  const sublimation = line.productType === "sublimation_print" ? parseSublimationLineData((line as { sublimationLineData?: unknown }).sublimationLineData) : null;
   const summary = lineHistorySummary(line as unknown as RawOrderLine);
-  const fileKey = (f: DbLineLike["files"][number]) => `${f.fileUrl}·${f.color}·${f.paperType ?? ""}`;
+  const fileKey = (f: DbLineLike["files"][number]) => `${f.fileUrl}·${f.color}·${sublimation && isSublimationFilePaperType(f.paperType) ? SUBLIMATION_FILE_PAPER_TYPE : (f.paperType ?? "")}`;
   const filesKey = line.files.map(fileKey).sort().join("|");
   return {
     id: line.id,
@@ -25,6 +30,7 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
     filesKey,
     files: line.files.map((f) => ({ key: fileKey(f), name: f.fileName, copies: f.copies })),
     optionsKey: summary?.optionsKey ?? null,
+    ...(sublimation ? { sides: sublimation.sides === 2 ? (2 as const) : (1 as const) } : {}),
   };
 }
 

@@ -62,7 +62,13 @@ export function isShopUvLine(v: Record<string, unknown>): boolean {
 
 /** A stored / sent sublimation blank line as the shop builds it. */
 export function isShopSublimationLine(v: Record<string, unknown>): boolean {
-  return v.kind === "sublimation" && typeof v.variantId === "string" && typeof v.quantity === "number" && v.quantity >= 1;
+  return (
+    v.kind === "sublimation" &&
+    typeof v.variantId === "string" &&
+    typeof v.quantity === "number" &&
+    v.quantity >= 1 &&
+    (v.sides === undefined || v.sides === 2)
+  );
 }
 
 /** Stock variant id of a simple / UV / sublimation quote line (null for DTF, business cards, printing, print shop, wide format). */

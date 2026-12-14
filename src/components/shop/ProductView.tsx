@@ -32,7 +32,9 @@ import {
   SHOP_MADE_TO_ORDER_DAYS,
   showsLowStock,
 } from "@/lib/storefront/stock";
+import { pillowLinePicture, pillowLosesDesign } from "@/lib/storefront/pillowCartLine";
 import type {
+  ShopAlsoIn,
   ShopDtfColor,
   ShopDtfItemZone,
   ShopFileRef,
@@ -87,6 +89,8 @@ function dtfFlags(product: ShopProduct) {
 /** Selection state of the product page, fresh or from a cart line being edited. */
 interface Initial {
   optionKey: string;
+  /** Pillow: printed sides. */
+  sides: 1 | 2;
   qty: number;
   sizeQty: Record<string, number>;
   printSel: ShirtPrintSelection;
@@ -129,6 +133,7 @@ function initialState(product: ShopProduct, line: CartLine | null): Initial {
     const start = startSize(firstColor);
     return {
       optionKey: firstKey,
+      sides: 1,
       qty: 1,
       sizeQty: start ? { [start]: 1 } : {},
       printSel: isItem ? defaultItemSelection(prints, zones) : { front: defaultFrontPreset(prints), back: null },
@@ -143,6 +148,12 @@ function initialState(product: ShopProduct, line: CartLine | null): Initial {
     const id: string | null = quoteVariantId(q);
     const v = product.variants.find((x) => x.id === id);
     if (!v) return fresh();
+    if (v.fabric && q.kind === "sublimation") {
+      // Pillow: a file per printed side.
+      const files: Record<string, ArtworkState | null> = {};
+      for (const f of line.files) files[f.zone === "back" ? "back" : "front"] ??= done(f);
+      return { ...fresh(), optionKey: v.id, sides: q.sides ?? 1, qty: Math.max(1, Math.min(q.quantity, optionMax(v, undefined, false))), files };
+    }
     return {
       ...fresh(),
       optionKey: v.id,
@@ -179,7 +190,7 @@ function initialState(product: ShopProduct, line: CartLine | null): Initial {
       files,
     };
   }
-  return { optionKey: color.key, qty: 1, sizeQty, printSel: { front, back }, files };
+  return { optionKey: color.key, sides: 1, qty: 1, sizeQty, printSel: { front, back }, files };
 }
 
 /**
@@ -192,6 +203,8 @@ export interface ProductViewExtras {
   studioOn?: boolean;
   /** «Помощь дизайнера» price (admin Settings), null = not set; mugs and pens only. */
   designerPriceLei?: number | null;
+  /** Opened from a seasonal section: its picture first, its templates first in the Studio. */
+  occasion?: ShopAlsoIn | null;
 }
 
 export function ProductView({
@@ -220,6 +233,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
     product.mode === "simple" ? product.variants.map((v) => v.id) : (product.dtf?.colors.map((c) => c.key) ?? []);
   const [optionKey, setOptionKeyRaw] = useState<string>(init.optionKey);
   const [qty, setQty] = useState(init.qty);
+  const [sidesPicked, setSides] = useState<1 | 2>(init.sides);
   const [sizeQty, setSizeQty] = useState<Record<string, number>>(init.sizeQty);
   const prints: ShopPrintOption[] = useMemo(() => product.dtf?.prints ?? [], [product.dtf]);
   const [printSel, setPrintSel] = useState<ShirtPrintSelection>(init.printSel);
@@ -231,6 +245,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   const variant = product.variants.find((v) => v.id === optionKey) ?? product.variants[0];
   const color = product.dtf?.colors.find((c) => c.key === optionKey) ?? product.dtf?.colors[0];
   const { isShirt, isCap, isItem, sized, oneSize } = dtfFlags(product);
+  const pillow: boolean = variant?.fabric != null;
+  /** The back is offered where its price is on the stock card. */
+  const sides: 1 | 2 = pillow && variant?.secondSidePrice != null ? sidesPicked : 1;
   const zonesOfItem: ShopDtfItemZone[] = useMemo(() => product.dtf?.itemZones ?? [], [product.dtf]);
   /** Print zones the visitor picks formats for: T-shirt front / back, or the item's own. */
   const printSides: { side: ShirtSide; label: string }[] = isItem
@@ -250,7 +267,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   const quoteLine: ShopQuoteLine | null = useMemo(() => {
     if (product.mode === "simple") {
       if (!variant || !product.simpleKind) return null;
-      return simpleQuoteLine(product.simpleKind, variant, qty);
+      return simpleQuoteLine(product.simpleKind, variant, qty, sides);
     }
     if (!color || !product.dtf) return null;
     if (isCap) {
@@ -267,7 +284,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
     const zones = shirtZones(printSel, prints);
     if (sizes.length === 0 || zones.length === 0) return null;
     return { kind: "dtf", garmentId: color.garmentId, sizes, zones };
-  }, [product, variant, color, isCap, isItem, sized, zonesOfItem, qty, sizeQty, printSel, prints]);
+  }, [product, variant, color, isCap, isItem, sized, zonesOfItem, qty, sides, sizeQty, printSel, prints]);
 
   const quote = useLiveQuote(quoteLine, lang);
 
@@ -306,6 +323,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         : oneSize
           ? (color.madeToOrderSizes ?? []).includes(color.sizes[0] ?? "")
           : color.sizes.some((sz) => (sizeQty[sz] ?? 0) > 0 && (color.madeToOrderSizes ?? []).includes(sz));
+  const soldOutNow: boolean = !product.available || optionSoldOut;
   const pieces: number = quoteLine ? lineQuantity(quoteLine) : sized ? sizesPicked : qty;
 
   // ─── Files ─────────────────────────────────────────────────────────────
@@ -313,19 +331,27 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   const perZone: boolean = isShirt || isItem;
   const zoneKeys: string[] = perZone
     ? (["front", "back"] as const).filter((z) => printSel[z] != null && printSides.some((s) => s.side === z))
-    : ["main"];
+    : pillow
+      ? sides === 2
+        ? ["front", "back"]
+        : ["front"]
+      : ["main"];
   const uploading: boolean = zoneKeys.some((z) => files[z]?.status === "uploading");
   const doneFiles: ShopFileRef[] = zoneKeys.flatMap((z) => {
     const f = files[z];
-    return f?.status === "done" ? [{ ...f.ref, ...(perZone ? { zone: z } : {}) }] : [];
+    return f?.status === "done" ? [{ ...f.ref, ...(perZone || (pillow && sides === 2) ? { zone: z } : {}) }] : [];
   });
 
-  const images: string[] = (product.mode === "simple" ? variant?.images : color?.images) ?? [];
+  const ownImages: string[] = (product.mode === "simple" ? variant?.images : color?.images) ?? [];
+  const seasonal: string | null = extras.occasion && optionKey === optionKeys[0] ? extras.occasion.image : null;
+  const images: string[] = seasonal ? [seasonal, ...ownImages] : ownImages;
   const lifestyleImages: string[] = (product.mode === "simple" ? variant?.lifestyleImages : color?.lifestyleImages) ?? [];
 
   /** Mug / notebook / pen / UV item: the order needs a design file (same rule as the checkout API). */
   const needsFile: boolean = product.simpleKind != null && kindNeedsFile(simpleQuoteKind(product.simpleKind));
-  const noFile: boolean = needsFile && doneFiles.length === 0;
+  const noFile: boolean = needsFile && (doneFiles.length === 0 || (pillow && doneFiles.length < zoneKeys.length));
+  /** The line's own files, untouched (its design / Studio file still belongs to it). */
+  const sameFiles: boolean = editLine != null && doneFiles.length > 0 && doneFiles.length === editLine.files.length && doneFiles.every((f, i) => f.fileKey === editLine.files[i]?.fileKey);
 
   // ─── Add to cart ───────────────────────────────────────────────────────
   /**
@@ -343,11 +369,21 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
    * Studio for this one, or an own upload.
    */
   const keptStudioFile: ShopStudioFile | null =
-    editLine?.studioFile && doneFiles.length === 1 && doneFiles[0]!.fileKey === editLine.files[0]?.fileKey ? editLine.studioFile : null;
+    editLine?.studioFile && (doneFiles.length === 1 || sameFiles) && doneFiles[0]!.fileKey === editLine.files[0]?.fileKey
+      ? editLine.studioFile
+      : // Pillow: the back was taken off or an own file added to a Studio front — its print still fits that cover only.
+        pillow && editLine?.design?.studio?.variantId && !sameFiles && doneFiles[0] != null && doneFiles[0].fileKey === editLine.files[0]?.fileKey
+        ? { editor: editLine.design.editor, variantId: editLine.design.studio.variantId }
+        : null;
   const fileFor: string | null =
     keptStudioFile && product.mode === "simple" && variant && keptStudioFile.variantId !== variant.id
       ? (product.variants.find((v) => v.id === keptStudioFile.variantId)?.label ?? editLine?.optionsText ?? "")
       : null;
+  /**
+   * Pillow: saving would leave a Studio design as bare print files (a side added or taken off here): say so
+   * first, with the way to do the same in the editor.
+   */
+  const losesDesign: boolean = pillow && redoFrom == null && fileFor == null && pillowLosesDesign(editLine, doneFiles, sameFiles);
   const redesign = () => {
     if (!editLine || !keptStudioFile || !variant) return;
     const kind = extras.studioOn ? productStudioKind(product) : null;
@@ -366,8 +402,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   };
   const canAdd: boolean =
     quoteLine != null && product.available && !optionSoldOut && !uploading && !(quote.status === "done" && !quote.line.ok);
-  const addToCart = () => {
-    if (!product.available || optionSoldOut) return;
+  const [drawing, setDrawing] = useState(false);
+  const addToCart = async () => {
+    if (!product.available || optionSoldOut || drawing) return;
     if (redoFrom) return redoDesign();
     if (fileFor != null) return redesign();
     if (!quoteLine) {
@@ -381,12 +418,21 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
       return;
     }
     const text = describeQuoteLine(quoteLine, labels, t);
+    let picture: string | null = images[0] ?? product.image;
+    if (pillow && variant?.fabric && doneFiles[0] && !sameFiles) {
+      // The customer's own front, never our sample photo; a Studio front keeps the picture it has.
+      const front: ShopFileRef = doneFiles[0];
+      setDrawing(true);
+      const own: string | null = front.thumb ? await import("./pillowCartPicture").then((m) => m.pillowCartPicture(front.thumb!, variant.fabric!)).catch(() => null) : null;
+      setDrawing(false);
+      picture = pillowLinePicture(front, own, editLine, picture);
+    } else if (pillow && sameFiles && editLine && quoteVariantId(editLine.quote) === variant?.id) picture = editLine.image;
     const line: CartLine = {
       id: editLine?.id ?? newLineId(),
       slug: product.slug,
       title: text?.title ?? product.name,
       optionsText: text?.optionsText ?? "",
-      image: images[0] ?? product.image,
+      image: picture,
       quote: quoteLine,
       files: doneFiles,
       ...(perZone && doneFiles.length
@@ -394,12 +440,10 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         : {}),
       lastTotal: quote.status === "done" && quote.line.ok ? quote.line.total : null,
       // An editor-made line keeps its design while its print file stays (a new upload replaces the design).
-      ...(editLine?.design && doneFiles.length === 1 && doneFiles[0]!.fileKey === editLine.files[0]?.fileKey
+      ...(editLine?.design && sameFiles
         ? { design: editLine.design, image: editLine.image }
         : {}),
       ...(keptStudioFile ? { studioFile: keptStudioFile } : {}),
-      // Runs in the click handler, not during render.
-      // eslint-disable-next-line react-hooks/purity
       addedAt: editLine?.addedAt ?? Date.now(),
     };
     setHint(null);
@@ -430,7 +474,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
       : hint === "zones" && noZones
         ? t("chooseAtLeastOneZone")
         : hint === "file" && noFile && !uploading
-          ? t("fileRequired")
+          ? t(pillow && sides === 2 ? "pillowFileNeeded" : "fileRequired")
           : null;
   /** Why there is no price yet (shown instead of «…»). */
   const idleHint: string | null = quoteLine ? null : noSizes ? t("chooseAtLeastOneSize") : noZones ? t("chooseWhereToPrint") : null;
@@ -450,6 +494,8 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         (studioKind ? studioEditorPath : shopEditorPath)(editorKind, {
           slug: product.slug,
           variant: product.mode === "simple" ? optionKey : null,
+          ...(sides === 2 ? { sides } : {}),
+          ...(extras.occasion ? { occasion: extras.occasion.occasion } : {}),
         }),
       )
     : null;
@@ -493,8 +539,11 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
 
         {optionKeys.length > 0 ? (
           <OptionPicker
+            chips={pillow}
             title={
-              product.mode === "simple" && new Set(product.variants.map((v) => v.hex)).size === 1 && product.variants.length > 1
+              pillow
+                ? t("pillowFabric", { name: variant?.label ?? "" })
+                : product.mode === "simple" && new Set(product.variants.map((v) => v.hex)).size === 1 && product.variants.length > 1
                 ? t("variantWithName", { name: variant?.label ?? "" })
                 : t("colorWithName", { name: (product.mode === "simple" ? variant?.label : color?.label) ?? "" })
             }
@@ -519,6 +568,8 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
             onChange={setOptionKey}
           />
         ) : null}
+
+        {pillow && variant ? <PillowOptions variant={variant} sides={sides} onSides={setSides} t={t} lang={lang} /> : null}
 
         {sized && color ? (
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
@@ -599,11 +650,12 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
             ) : null}
             {zoneKeys.map((z) => {
               const p = z === "back" ? prints.find((x) => x.presetId === printSel.back) : z === "front" ? frontPrint : null;
-              const cm = p ? { widthCm: p.widthCm, heightCm: p.heightCm } : isCap ? (product.dtf?.fixedZone ?? null) : product.printAreaCm;
+              const cm = p ? { widthCm: p.widthCm, heightCm: p.heightCm } : isCap ? (product.dtf?.fixedZone ?? null) : (variant?.printCm ?? product.printAreaCm);
               return (
                 <ArtworkUpload
                   key={z}
-                  label={perZone ? t("zoneFile", { zone: sideLabelOf(printSides, z) }) : t("uploadOwn")}
+                  label={perZone ? t("zoneFile", { zone: sideLabelOf(printSides, z) }) : pillow && sides === 2 ? t(z === "back" ? "pillowFileBack" : "pillowFileFront") : t("uploadOwn")}
+                  square={pillow}
                   value={files[z] ?? null}
                   onChange={(next) => setFiles((m) => ({ ...m, [z]: next }))}
                   printCm={cm}
@@ -632,7 +684,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
             // Shown until a file is uploaded.
             noFile ? (
               <span className={`text-sm ${hint === "file" ? "font-semibold text-(--err)" : "text-(--muted2)"}`}>
-                {hint === "file" ? t("fileRequired") : t("fileRequiredNote")}
+                {hint === "file" ? t(pillow && sides === 2 ? "pillowFileNeeded" : "fileRequired") : t("fileRequiredNote")}
               </span>
             ) : null
           ) : (
@@ -690,6 +742,14 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
               {t("redoDesignNote", { from: redoFrom.label, to: variant?.label ?? "" })}
             </p>
           ) : null}
+          {losesDesign && editLine?.design ? (
+            <p role="status" className="m-0 rounded-xl bg-(--warn-soft) px-4 py-2.5 text-sm font-semibold text-(--warn)" data-shop-loses-design>
+              {t("pillowDesignLost")}{" "}
+              <Link href={href(studioEditorPath(editLine.design.editor, { slug: product.slug, variant: variant?.id, edit: editLine.id }))} className="underline">
+                {t("pillowOpenEditor")}
+              </Link>
+            </p>
+          ) : null}
           {fileFor != null ? (
             <p role="status" className="m-0 rounded-xl bg-(--warn-soft) px-4 py-2.5 text-sm font-semibold text-(--warn)" data-shop-studio-file-note>
               {t("studioFileNote", { from: fileFor, to: variant?.label ?? "" })}
@@ -697,7 +757,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
           ) : null}
           <button
             type="button"
-            onClick={addToCart}
+            onClick={() => void addToCart()}
             data-shop-redo-design={redoFrom || fileFor != null ? "" : undefined}
             disabled={(!canAdd && quoteLine != null) || !product.available || optionSoldOut}
             className="shop-btn-dark hidden rounded-xl bg-(--ink) py-4 text-[17px] font-extrabold disabled:opacity-50 md:block"
@@ -707,8 +767,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
           <AddedNote added={added} t={t} />
           <AddedToast show={added} />
           <div className="flex flex-col gap-2 text-sm text-(--muted)">
-            <span>{madeToOrder ? leadTimeText(leadTimeWithExtra(mtoDays), t, "product") : t("readyIn")}</span>
-            {madeToOrder ? (
+            {/* Sold out: no term and no «we bring it in for you» next to «out of stock». */}
+            {soldOutNow ? null : <span>{madeToOrder ? leadTimeText(leadTimeWithExtra(mtoDays), t, "product") : t("readyIn")}</span>}
+            {madeToOrder && !soldOutNow ? (
               <span role="note" className="font-semibold text-(--warn)">
                 {t("madeToOrderNote", { days: mtoDays })}
               </span>
@@ -726,7 +787,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         ) : null}
         <button
           type="button"
-          onClick={addToCart}
+          onClick={() => void addToCart()}
           disabled={(!canAdd && quoteLine != null) || !product.available || optionSoldOut}
           className="shop-btn-dark @container min-h-12 flex-1 rounded-xl bg-(--ink) px-3 py-1 text-base font-extrabold disabled:opacity-50"
         >
@@ -812,6 +873,37 @@ export function TierTable({
         </tbody>
       </table>
       <span className="text-xs text-(--muted2)">{note}</span>
+    </div>
+  );
+}
+
+/** Pillow: one or both sides, the size of the print and what the cloth does to it. */
+function PillowOptions({ variant, sides, onSides, t, lang }: { variant: ShopVariant; sides: 1 | 2; onSides: (s: 1 | 2) => void; t: ShopT; lang: ShopLang }) {
+  const extra: number | null = variant.secondSidePrice ?? null;
+  const note: string | null = variant.fabric === "linen" ? t("pillowLinenNote") : variant.fabric === "sequin" ? t("pillowSequinNote") : null;
+  const chip = (on: boolean) => `min-h-11 rounded-[10px] border-[1.5px] px-4 font-bold ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white"}`;
+  return (
+    <div className="flex flex-col gap-3" data-shop-pillow={variant.fabric}>
+      {note ? <p className="m-0 rounded-xl bg-(--soft) px-4 py-2.5 text-sm">{note}</p> : null}
+      {extra != null ? (
+        <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
+          <legend className="mb-2.5 p-0 text-[15px] font-bold">{t("pillowSides")}</legend>
+          <div className="flex flex-wrap gap-2.5">
+            <button type="button" aria-pressed={sides === 1} className={chip(sides === 1)} onClick={() => onSides(1)}>
+              {t("pillowOneSide")}
+            </button>
+            <button type="button" aria-pressed={sides === 2} className={chip(sides === 2)} data-shop-both-sides onClick={() => onSides(2)}>
+              {t("pillowTwoSides")} <span className="font-semibold opacity-80">+{formatPrice(extra, lang)}</span>
+            </button>
+          </div>
+          {sides === 2 ? <span className="text-sm text-(--muted2)">{t("pillowSecondSide", { price: formatPrice(extra, lang) })}</span> : null}
+        </fieldset>
+      ) : null}
+      {variant.printCm ? (
+        <span className="text-sm text-(--muted2)">
+          {t("pillowPrintArea", { size: shopCmSizeText(variant.printCm.widthCm, variant.printCm.heightCm, lang) })} {t("pillowPhotoNote")}
+        </span>
+      ) : null}
     </div>
   );
 }

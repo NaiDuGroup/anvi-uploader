@@ -14,6 +14,7 @@ export const STUDIO_PRODUCT_PRINTS = {
     { widthCm: 21.4, heightCm: 30.1, dpi: 300 },
   ],
   thermos: [{ widthCm: 17, heightCm: 2.5, dpi: 300 }],
+  pillow: [{ widthCm: 29, heightCm: 29, dpi: 300 }],
   // Apparel has no templates (its zones are the DTF price-list formats, `apparel.ts`).
   apparel: [],
 } as const;

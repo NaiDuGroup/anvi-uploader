@@ -15,6 +15,17 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_BUILD_TIME: process.env.ANVI_BUILD_TIME ?? "",
   },
   poweredByHeader: false,
+  /**
+   * Vercel's 8 GB build machine ran out of memory on 2026-12-14: webpack kept and
+   * restored a 2 GB disk cache, most of it in memory. Production builds go without
+   * it. A custom `webpack` switches the build worker off, so it is asked for by name
+   * (server, edge and browser bundles each in a process of their own).
+   */
+  experimental: { webpackBuildWorker: true },
+  webpack: (config, { dev }) => {
+    if (!dev) config.cache = false;
+    return config;
+  },
   /** Baseline hardening for every response (no global CSP: inline scripts/styles in use). */
   async headers() {
     return [

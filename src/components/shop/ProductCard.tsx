@@ -3,7 +3,7 @@ import { formatPrice } from "@/lib/storefront/format";
 import { shopT, type ShopLang } from "@/lib/storefront/i18n";
 import { shopHref } from "@/lib/storefront/shopHost";
 import { SHOP_MADE_TO_ORDER_DAYS } from "@/lib/storefront/stock";
-import type { ShopProduct } from "@/lib/storefront/types";
+import type { ShopCategorySlug, ShopProduct } from "@/lib/storefront/types";
 import { ShopImg } from "./ShopImg";
 
 export function productPriceLabel(p: ShopProduct, lang: ShopLang): string {
@@ -33,21 +33,25 @@ export function ProductCard({
   lang,
   eager = false,
   base = "/shop",
+  section,
 }: {
   product: ShopProduct;
   lang: ShopLang;
   eager?: boolean;
   /** Link base: "" on the shop domain, "/shop" elsewhere. */
   base?: "" | "/shop";
+  /** The section page the card is on: a product listed there too has its own picture and templates for it. */
+  section?: ShopCategorySlug;
 }) {
   const href = (p: string) => shopHref(base, p);
   // The thermos fills its photo to the top edge: it starts under the badge, which else hides its lid on a phone.
   const underBadge: boolean = product.badge != null && product.studioKind === "thermos";
+  const guest = section && section !== product.category ? product.alsoIn?.find((a) => a.category === section) : undefined;
   return (
-    <Link href={href(`/shop/p/${product.slug}`)} className="group flex flex-col gap-2.5 no-underline">
+    <Link href={href(`/shop/p/${product.slug}${guest ? `?occasion=${guest.occasion}` : ""}`)} className="group flex flex-col gap-2.5 no-underline">
       <div className="relative">
         <ShopImg
-          src={product.image}
+          src={guest?.image ?? product.image}
           alt={product.name}
           eager={eager}
           fit={underBadge ? "contain" : "cover"}
