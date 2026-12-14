@@ -96,7 +96,7 @@ export function StudioHostChoice({ api }: { api: { lang: ShopLang; kind: StudioK
   if (!host || !variant) return null;
   const choice = studioVariantChoiceKind(product.variants);
   const sides: string[] = kind === "pillow" ? [constructorT(api.lang)(pillowSides(api.doc) === 2 ? "sides2" : "sides1")] : [];
-  return <ConstructorChoice lang={api.lang} hex={choice === "color" ? variant.hex : null} text={[product.variants.length > 1 ? variant.label : product.name, ...sides].join(" · ")} onChange={host.onChangeVariant} />;
+  return <ConstructorChoice lang={api.lang} hex={choice === "color" ? variant.hex : null} text={[product.variants.length > 1 || kind === "pillow" || kind === "thermos" ? variant.label : product.name, ...sides].join(" · ")} onChange={host.onChangeVariant} />;
 }
 
 /** The live price of the Studio's product: the shop's quote, or the host page's own price. */

@@ -187,7 +187,10 @@ test("the browser's «back» goes step by step and keeps the design; a sent orde
   // The same template again: the design as it was.
   await next(page).tap();
   await expect(nameField(page)).toHaveValue("Ana");
+  // The page's step follows the Studio's, and its history entry with it.
+  await expect(step(page)).toHaveText("Оформление");
   await page.goBack();
+  await expect(step(page)).toHaveText("Дизайн");
   await page.goBack();
   await expect(page.getByTestId("upload-step1-next")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");

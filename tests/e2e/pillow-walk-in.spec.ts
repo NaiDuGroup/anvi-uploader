@@ -73,7 +73,10 @@ const next = (page: Page) => page.locator("[data-constructor-next]");
 async function openLinen(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Подушка" }).tap();
-  await page.locator('[data-constructor-variant="linen"]').tap({ timeout: 30_000 });
+  // Asked only where there are several covers (CI has this one).
+  await expect(next(page)).toBeVisible({ timeout: 30_000 });
+  const linen = page.locator('[data-constructor-variant="linen"]');
+  if (await linen.count()) await linen.tap();
   await expect(next(page)).toHaveText(/320/);
 }
 

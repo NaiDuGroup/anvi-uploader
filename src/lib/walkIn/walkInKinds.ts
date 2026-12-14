@@ -54,6 +54,8 @@ export interface WalkInKindConfig {
   price: WalkInPrice;
   /** Someone signed in (a dealer) sees no prices: they are the retail ones. */
   hidePriceWhenSignedIn: boolean;
+  /** Most pieces someone signed in may order (the order's own check). */
+  maxSignedIn: number;
   /** A ready file goes to print as it is; otherwise it is opened in the Studio, which makes the print file. */
   ownFiles: boolean;
   /** Photo originals stay with the order (the old editors did so). */
@@ -73,7 +75,7 @@ const layoutOrder =
       files: [{ fileName: a.file.fileName, fileUrl: a.file.fileKey, copies: quantity, color: "color", paperType: `${kind}_layout` }],
     };
   };
-const studioMade = (kind: "mug" | "notebook" | "pen"): WalkInKindConfig => ({ price: kind === "mug" ? perPiece : perRun(kind), hidePriceWhenSignedIn: false, ownFiles: false, withPhotos: true, order: layoutOrder(kind) });
+const studioMade = (kind: "mug" | "notebook" | "pen"): WalkInKindConfig => ({ price: kind === "mug" ? perPiece : perRun(kind), hidePriceWhenSignedIn: false, maxSignedIn: Infinity, ownFiles: false, withPhotos: true, order: layoutOrder(kind) });
 
 export const WALK_IN: Record<WalkInKind, WalkInKindConfig> = {
   mug: studioMade("mug"),
@@ -82,6 +84,7 @@ export const WALK_IN: Record<WalkInKind, WalkInKindConfig> = {
   thermos: {
     price: walkInThermosPrice,
     hidePriceWhenSignedIn: true,
+    maxSignedIn: 5000,
     ownFiles: true,
     withPhotos: false,
     order: (a, quantity) => ({ quantity, thermosVariantId: a.variantId, file: { fileName: a.file.fileName, fileUrl: a.file.fileKey } }),
@@ -89,6 +92,7 @@ export const WALK_IN: Record<WalkInKind, WalkInKindConfig> = {
   pillow: {
     price: walkInPillowPrice,
     hidePriceWhenSignedIn: true,
+    maxSignedIn: 5000,
     ownFiles: true,
     withPhotos: false,
     order: (a, quantity) => ({

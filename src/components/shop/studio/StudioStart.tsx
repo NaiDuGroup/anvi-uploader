@@ -741,6 +741,8 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
   const t = studioShopT(api.lang);
   const [filter, setFilter] = useState<Filter>({});
   const [note, setNote] = useState(false);
+  /** In a host: the photo layouts are offered here too. */
+  const layouts: boolean = useStudioHost() != null && photoLayoutsFor(api.kind).length > 0;
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <h2 className="m-0 text-base font-extrabold">{t("templatesPanel")}</h2>
@@ -756,6 +758,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
         fields={fields}
         filter={filter}
         columns="grid-cols-2"
+        picked={layouts ? api.doc.templateId : undefined}
         ownWayFirst
         onPick={async (tpl) => {
           const { doc: fresh } = await studioDocFromTemplate(tpl, api.kind, api.specs, api.lang, fields, api.productColor);

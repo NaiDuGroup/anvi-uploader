@@ -92,7 +92,8 @@ export function WalkInConstructor({
   const router = useRouter();
 
   const models: ShopProduct[] = byLang[locale];
-  const choice: boolean = models.length > 1;
+  // «Другое» alone (nothing in stock) is said too: what is needed goes into the wishes.
+  const choice: boolean = models.length > 1 || models[0]?.slug === OTHER_MODEL;
   const first: Screen = choice ? "model" : kind === "pen" ? "form" : "start";
   const [slug, setSlug] = useState<string>(models[0]?.slug ?? "");
   const product: ShopProduct | undefined = models.find((m) => m.slug === slug) ?? models[0];
@@ -130,7 +131,7 @@ export function WalkInConstructor({
   const session = useCabinetSession();
   const signedIn: boolean = session.status === "authenticated";
   const cabinetPhone: string | null = session.session?.studioCustomer?.phone ?? null;
-  const maxQuantity: number = signedIn ? Math.min(MAX_ADMIN_COPIES, 5000) : GUEST_PRODUCT_MAX_QUANTITY;
+  const maxQuantity: number = signedIn ? Math.min(MAX_ADMIN_COPIES, config.maxSignedIn) : GUEST_PRODUCT_MAX_QUANTITY;
   const quantity: number = Math.min(quantityPicked, maxQuantity);
   useEffect(() => {
     if (signedIn && cabinetPhone) {
@@ -333,7 +334,7 @@ export function WalkInConstructor({
 
   const other: boolean = slug === OTHER_MODEL;
   const hex: string | null = product && studioVariantChoiceKind(product.variants) === "color" ? (variant?.hex ?? null) : null;
-  const variantText: string = product && product.variants.length > 1 ? (variant?.label ?? "") : "";
+  const variantText: string = product && (product.variants.length > 1 || config.ownFiles) ? (variant?.label ?? "") : "";
   const modelRow = product ? modelFirstPrice(product, config.price) : null;
   const total: number | null = priceOf(variant, quantity, artwork ? (artwork.backFile ? 2 : 1) : sides)?.total ?? null;
   const size = variant?.printCm ?? product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
