@@ -46,6 +46,7 @@ export const orderHistoryEn: OrderHistoryDictionary = {
   fileReplacedShort: (line) => `replaced the file of item ${line}`,
   layoutFlagged: (line, reason) => `reported a file problem on item ${line}: ${reason}`,
   layoutCleared: (line) => `removed the “Waiting for file” mark from item ${line}`,
+  canvasEdgeChanged: (line, white) => `changed the canvas edge of item ${line} to ${white ? "white" : "mirrored"}`,
   layoutFixed: (line) => `sent a new file for item ${line}`,
   deleted: "moved the order to the trash",
   restored: "restored the order from the trash",
@@ -92,6 +93,7 @@ export const orderHistoryEn: OrderHistoryDictionary = {
         .filter(Boolean)
         .join(", ")}`,
     lineSides: (name, sides) => `${name}: ${sides === 2 ? "printed on both sides" : "printed on one side"}`,
+    lineCanvasEdge: (name, white) => `${name}: canvas edge — ${white ? "white" : "mirrored"}`,
     lineOptions: (name) => `${name}: other options`,
     price: (from, to) => `Price: ${from} → ${to}`,
     client: (from, to) => `Client: ${from} → ${to}`,

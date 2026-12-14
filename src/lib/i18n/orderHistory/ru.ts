@@ -46,6 +46,7 @@ export const orderHistoryRu: OrderHistoryDictionary = {
   fileReplacedShort: (line) => `заменил(а) файл в позиции ${line}`,
   layoutFlagged: (line, reason) => `отметил(а) проблему с файлом в позиции ${line}: ${reason}`,
   layoutCleared: (line) => `снял(а) отметку «Ждёт файл» с позиции ${line}`,
+  canvasEdgeChanged: (line, white) => `сменил(а) край холста в позиции ${line}: ${white ? "белый" : "зеркальный"}`,
   layoutFixed: (line) => `прислал(а) новый файл для позиции ${line}`,
   deleted: "переместил(а) заказ в корзину",
   restored: "вернул(а) заказ из корзины",
@@ -92,6 +93,7 @@ export const orderHistoryRu: OrderHistoryDictionary = {
         .filter(Boolean)
         .join(", ")}`,
     lineSides: (name, sides) => `${name}: ${sides === 2 ? "печать с двух сторон" : "печать с одной стороны"}`,
+    lineCanvasEdge: (name, white) => `${name}: край холста — ${white ? "белый" : "зеркальный"}`,
     lineOptions: (name) => `${name}: другие параметры`,
     price: (from, to) => `Цена: ${from} → ${to}`,
     client: (from, to) => `Клиент: ${from} → ${to}`,

@@ -119,6 +119,9 @@ import { computeLargeFormatRollLayout } from "@/lib/largeFormat/largeFormatRollP
 import { lfSheetLayoutAsRollPreview, lfSheetSizeCmLabel, packLfSheets } from "@/lib/largeFormat/lfSheet";
 import type { LargeFormatRollPackResult } from "@/lib/largeFormat/largeFormatRollPack";
 import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
+import { isLfCanvasMaterial, type LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import { whiteEdgeReminder } from "@/lib/orderTypeHint/whiteEdgeHint";
+import { CanvasEdgeField } from "@/components/orders/CanvasEdgeChoice";
 import { cn } from "@/lib/utils";
 import { formatAmountMdl } from "@/lib/money";
 import type { TranslationDictionary } from "@/lib/i18n/types";
@@ -310,6 +313,8 @@ type LfFormValue = {
   widthStr: string;
   heightStr: string;
   quantityStr: string;
+  /** «Край холста» (canvas only). */
+  canvasEdge: LfCanvasEdge;
   /** Print-ready artwork, uploaded on submit (mirrors the paper flow). */
   file: File | null;
 };
@@ -320,6 +325,7 @@ const EMPTY_LF_VALUE: LfFormValue = {
   widthStr: "",
   heightStr: "",
   quantityStr: "1",
+  canvasEdge: "mirror",
   file: null,
 };
 
@@ -1077,6 +1083,8 @@ export default function CabinetNewOrderClient({
       printHeightCm: lfHeightCm,
       quantity: lfQty,
       lfSizePresetId: value.presetId ?? null,
+      // The server keeps it for canvas only.
+      ...(value.canvasEdge === "white" ? { canvasEdge: "white" } : {}),
       files: [
         {
           fileName,
@@ -1602,6 +1610,7 @@ export default function CabinetNewOrderClient({
             itemId={item.id}
             value={item.value}
             materials={lfMaterials}
+            notes={notes}
             onChange={(next) => patchLfItem(item.id, next)}
             onStatus={reportLfStatus}
             onSpawnFiles={(files, source) => {
@@ -2001,6 +2010,7 @@ function LfItemBody({
   itemId,
   value,
   materials,
+  notes,
   onChange,
   onStatus,
   onSpawnFiles,
@@ -2011,6 +2021,8 @@ function LfItemBody({
   itemId: string;
   value: LfFormValue;
   materials: PublicLargeFormatMaterial[];
+  /** Order note: read for the «white sides» reminder. */
+  notes: string;
   onChange: (next: LfFormValue) => void;
   onStatus: (id: string, status: LfItemStatus) => void;
   /** Extra files dropped on this card become sibling positions with the same size. */
@@ -2197,6 +2209,7 @@ function LfItemBody({
       materials={materials}
       material={material}
       value={value}
+      notes={notes}
       onChange={onChange}
       onExtraFiles={(files) => onSpawnFiles(files, value)}
       pack={pack}
@@ -2284,6 +2297,7 @@ function LargeFormatSection({
   materials,
   material,
   value,
+  notes,
   onChange,
   onExtraFiles,
   pack,
@@ -2293,6 +2307,7 @@ function LargeFormatSection({
   materials: PublicLargeFormatMaterial[];
   material: PublicLargeFormatMaterial | null;
   value: LfFormValue;
+  notes: string;
   onChange: (next: LfFormValue) => void;
   onExtraFiles: (files: File[]) => void;
   pack: LargeFormatRollPackResult | null;
@@ -2345,7 +2360,12 @@ function LargeFormatSection({
                 key={selectionValue}
                 selected={value.selectionValue === selectionValue}
                 onClick={() =>
-                  onChange({ ...value, selectionValue, presetId: null })
+                  onChange({
+                    ...value,
+                    selectionValue,
+                    presetId: null,
+                    canvasEdge: isLfCanvasMaterial(repr.name) ? value.canvasEdge : "mirror",
+                  })
                 }
                 name={displayName}
                 rateLabel={
@@ -2426,6 +2446,16 @@ function LargeFormatSection({
               onChange={(quantityStr) => onChange({ ...value, quantityStr })}
             />
           </div>
+
+          {isLfCanvasMaterial(material?.name) ? (
+            <div className="mt-3">
+              <CanvasEdgeField
+                value={value.canvasEdge}
+                reminder={whiteEdgeReminder(value.canvasEdge, [notes, value.file?.name])}
+                onChange={(canvasEdge) => onChange({ ...value, canvasEdge })}
+              />
+            </div>
+          ) : null}
 
           <LfRollPackPreview
             title={material?.materialForm === "sheet" ? tt.lfSheetPreviewTitle : tt.lfPreviewTitle}

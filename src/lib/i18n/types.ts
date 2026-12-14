@@ -3118,6 +3118,22 @@ export interface TranslationDictionary {
   uv: UvDictionary;
   /** «Нужен макет» on an order line (board, studio orders, cabinet). */
   layoutIssue: LayoutIssueDictionary;
+  /** «Край холста»: mirrored or white folded sides of a canvas print. */
+  canvasEdge: {
+    label: string;
+    mirror: string;
+    white: string;
+    hint: string;
+    /** Line badge, only for white. */
+    whiteBadge: string;
+    reminder: string;
+    setWhite: string;
+    /** Layout window: margin and number of white pieces. */
+    layoutWhite: (cm: number, pieces: number) => string;
+    /** Layout window, above the download: lines that ask for white but are mirrored. */
+    layoutReminder: (lines: number) => string;
+    saveFailed: string;
+  };
   orderPanel: OrderPanelDictionary;
   dealerUrgency: DealerUrgencyDictionary;
   orderHistory: OrderHistoryDictionary;

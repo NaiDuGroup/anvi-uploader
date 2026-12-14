@@ -1,3 +1,4 @@
+import { lfLineCanvasEdge, type LfCanvasEdge } from "./canvasEdge";
 import { lfContourCutSummaryRu } from "./lfContourCut";
 import { lfFinishingSummaryRu } from "./lfFinishing";
 import { lfKitTitleRu } from "./lfKits";
@@ -17,6 +18,8 @@ export interface LfLineSummaryParts {
   extrasRu: string | null;
   /** Sheet material line: «3 листа A1»; null for roll lines. */
   sheetsLabel?: string | null;
+  /** «Край холста»: set only for a canvas line with white sides (the mirror is the norm). */
+  canvasEdge?: LfCanvasEdge;
 }
 
 /** Compact LF line facts for admin order list rows (material + size + qty). */
@@ -33,6 +36,7 @@ export function lfLineSummaryPartsFromRaw(raw: unknown): LfLineSummaryParts | nu
     heightCm: data.printHeightCm,
     quantity: data.quantity,
     extrasRu: lfLineExtrasRu(data),
+    ...(lfLineCanvasEdge(data) === "white" ? { canvasEdge: "white" as const } : {}),
     ...(data.sheetLayout
       ? { sheetsLabel: lfSheetsCountRu(data.sheetLayout.sheetsCount, data.sheetLayout) }
       : {}),

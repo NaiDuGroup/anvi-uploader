@@ -151,6 +151,8 @@ export function summarizeOrderChanges(changes: readonly OrderEditChange[], t: T)
           : h.change.lineFiles(lineName(c, t));
       case "line_sides":
         return h.change.lineSides(lineName(c, t), c.to);
+      case "line_canvas_edge":
+        return h.change.lineCanvasEdge(lineName(c, t), c.to === "white");
       case "line_options":
         return h.change.lineOptions(lineName(c, t));
       case "price":
@@ -248,6 +250,8 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
     }
     case "line_layout_cleared":
       return plain("problem_cleared", h.layoutCleared(lineCode(entry)));
+    case "line_canvas_edge":
+      return plain("edit", h.canvasEdgeChanged(lineCode(entry), entry.newValue === "white"));
     case "line_layout_fixed": {
       const names = replacedFileNames(entry);
       return plain(

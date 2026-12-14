@@ -49,6 +49,8 @@ export interface OrderHistoryDictionary {
   layoutFlagged: (lineCode: string, reason: string) => string;
   layoutCleared: (lineCode: string) => string;
   layoutFixed: (lineCode: string) => string;
+  /** The workshop switched the canvas edge in the layout window. */
+  canvasEdgeChanged: (lineCode: string, white: boolean) => string;
   deleted: string;
   restored: string;
   paymentMismatch: (paid: string, total: string) => string;
@@ -94,6 +96,8 @@ export interface OrderHistoryDictionary {
     ) => string;
     /** «Подушка: печать с двух сторон». */
     lineSides: (name: string, sides: 1 | 2) => string;
+    /** «Pânză: белый край». */
+    lineCanvasEdge: (name: string, white: boolean) => string;
     lineOptions: (name: string) => string;
     price: (from: string, to: string) => string;
     client: (from: string, to: string) => string;

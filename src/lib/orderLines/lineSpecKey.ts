@@ -56,6 +56,7 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
     }
     case "large_format_print": {
       const d = rec(src.largeFormatLineData);
+      // `canvasEdge` is left out: white or mirrored canvas sides cost the same.
       const material = s(d?.materialFamilyKey) ?? s(rec(d?.materialSnapshot)?.id);
       const spec = {
         material,

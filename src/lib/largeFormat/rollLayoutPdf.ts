@@ -168,17 +168,72 @@ async function prepareGalleryWrapRaster(
   };
 }
 
+/**
+ * Raster of a canvas piece with white sides: the artwork alone, the PDF builder
+ * draws it on the face and leaves the margin white. EXIF rotation is baked in
+ * and colours go through sharp like the mirrored pieces, so both kinds match on
+ * one roll; transparency is flattened on white. Never enlarged, capped at
+ * 300 DPI of the face whichever way the source lies.
+ */
+export async function prepareWhiteEdgeRaster(
+  buffer: Buffer,
+  fileName: string,
+  faceWidthCm: number,
+  faceHeightCm: number,
+): Promise<{ kind: "png" | "jpeg"; buffer: Buffer }> {
+  const meta = await sharp(buffer, SHARP_OPTS).metadata();
+  if (!meta.width || !meta.height) {
+    throw new Error(`Unsupported raster for white edge: ${fileName}`);
+  }
+  const maxDim = Math.max(
+    cmToPx(faceWidthCm, ROLL_LAYOUT_MAX_EMBED_DPI),
+    cmToPx(faceHeightCm, ROLL_LAYOUT_MAX_EMBED_DPI),
+  );
+  const needsResize = meta.width > maxDim + 1 || meta.height > maxDim + 1;
+  const isTiff = meta.format === "tiff";
+  const plain =
+    (meta.format === "png" || meta.format === "jpeg") &&
+    (meta.orientation ?? 1) === 1 &&
+    meta.hasAlpha !== true &&
+    meta.icc == null &&
+    meta.space === "srgb";
+  if (plain && !needsResize) {
+    return { kind: meta.format === "png" ? "png" : "jpeg", buffer };
+  }
+
+  let pipeline = sharp(buffer, SHARP_OPTS).rotate();
+  if (meta.hasAlpha === true) pipeline = pipeline.flatten({ background: "#ffffff" });
+  if (isTiff) pipeline = pipeline.toColourspace("srgb");
+  if (needsResize) {
+    pipeline = pipeline.resize(maxDim, maxDim, { fit: "inside", withoutEnlargement: true });
+  }
+  if (meta.hasAlpha === true || isTiff || extensionKind(fileName) === "png") {
+    return { kind: "png", buffer: await pipeline.png().toBuffer() };
+  }
+  return { kind: "jpeg", buffer: await pipeline.jpeg({ quality: 90 }).toBuffer() };
+}
+
 function sharpPrepareRaster(
-  wrapMap: ReadonlyMap<string, number> | undefined,
+  input: Pick<RollLayoutPdfBuildInput, "galleryWrapCmByTileId" | "whiteEdgeCmByTileId">,
 ): NonNullable<RollLayoutPdfBuildInput["prepareRaster"]> {
   return async (asset, placement) => {
+    const galleryWrapCm = input.galleryWrapCmByTileId?.get(placement.tileId) ?? 0;
+    const whiteEdgeCm = input.whiteEdgeCmByTileId?.get(placement.tileId) ?? 0;
+    if (galleryWrapCm === 0 && whiteEdgeCm > 0) {
+      return prepareWhiteEdgeRaster(
+        Buffer.from(asset.buffer),
+        asset.fileName,
+        placement.widthCm - 2 * whiteEdgeCm,
+        placement.heightCm - 2 * whiteEdgeCm,
+      );
+    }
     const prepared = await prepareRollLayoutRaster(
       Buffer.from(asset.buffer),
       asset.fileName,
       placement.widthCm,
       placement.heightCm,
       placement.rotated,
-      wrapMap?.get(placement.tileId) ?? 0,
+      galleryWrapCm,
     );
     return { kind: prepared.kind, buffer: prepared.buffer };
   };
@@ -189,7 +244,7 @@ export async function buildRollLayoutPdfBuffer(
 ): Promise<Uint8Array> {
   return buildRollLayoutPdfBufferCore({
     ...input,
-    prepareRaster: sharpPrepareRaster(input.galleryWrapCmByTileId),
+    prepareRaster: sharpPrepareRaster(input),
   });
 }
 
@@ -199,6 +254,6 @@ export async function buildSheetLayoutPdfBuffer(
 ): Promise<Uint8Array> {
   return buildSheetLayoutPdfBufferCore({
     ...input,
-    prepareRaster: sharpPrepareRaster(input.galleryWrapCmByTileId),
+    prepareRaster: sharpPrepareRaster(input),
   });
 }

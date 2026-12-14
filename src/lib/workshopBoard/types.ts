@@ -1,5 +1,6 @@
 import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import type { ProductType } from "@/lib/validations";
+import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import type { LfRollOption } from "@/lib/largeFormat/lfRollChoice";
 import type { DtfGarmentSource, DtfPlacement, GarmentKind } from "@/lib/dtf/dtfConstants";
 import type { SublimationSide } from "@/lib/sublimation/sublimationConstants";
@@ -30,6 +31,8 @@ export interface LfLineFacts {
   quantity: number;
   /** Calculated linear meters consumed (from largeFormatLineData). */
   linearMeters: number;
+  /** «Край холста» of a canvas line; omitted for other materials. */
+  canvasEdge?: LfCanvasEdge;
   /** Banner finishing / roll-up set to do besides the print (Russian); omitted without extras. */
   extrasRu?: string;
   /**

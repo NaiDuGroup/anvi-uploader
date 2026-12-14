@@ -4,6 +4,8 @@
  * history drawer does not load the workshop board code.
  */
 import { lineHistorySummary, type RawOrderLine } from "@/lib/workshopBoard/groupLines";
+import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { isSublimationFilePaperType, SUBLIMATION_FILE_PAPER_TYPE } from "@/lib/sublimation/sublimationConstants";
 import type { OrderLineHistorySnapshot } from "@/lib/orderEditDiff";
@@ -19,6 +21,10 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
   // Sublimation: «front» / «back» on a file only says where it goes. The front of a pillow that got a back is
   // the same file, so the tag is left out of its key and the sides are compared on their own.
   const sublimation = line.productType === "sublimation_print" ? parseSublimationLineData((line as { sublimationLineData?: unknown }).sublimationLineData) : null;
+  const canvasEdge =
+    line.productType === "large_format_print"
+      ? lfLineCanvasEdge(parseLargeFormatLineData((line as { largeFormatLineData?: unknown }).largeFormatLineData))
+      : null;
   const summary = lineHistorySummary(line as unknown as RawOrderLine);
   const fileKey = (f: DbLineLike["files"][number]) => `${f.fileUrl}·${f.color}·${sublimation && isSublimationFilePaperType(f.paperType) ? SUBLIMATION_FILE_PAPER_TYPE : (f.paperType ?? "")}`;
   const filesKey = line.files.map(fileKey).sort().join("|");
@@ -30,6 +36,7 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
     filesKey,
     files: line.files.map((f) => ({ key: fileKey(f), name: f.fileName, copies: f.copies })),
     optionsKey: summary?.optionsKey ?? null,
+    ...(canvasEdge ? { canvasEdge } : {}),
     ...(sublimation ? { sides: sublimation.sides === 2 ? (2 as const) : (1 as const) } : {}),
   };
 }

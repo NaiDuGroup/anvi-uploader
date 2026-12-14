@@ -61,6 +61,9 @@ describe("pillow on the shop: one product, three covers", () => {
     const own = product(rows((r) => (r.sku === SKUS[0] ? { ...r, imageUrl: "catalog/stock/real.webp" } : r)))!;
     expect(own.variants[0]!.images[0]).toContain("real.webp");
     expect(own.variants[0]!.images).toHaveLength(4);
+    // The bare cushion on the stock card is for the staff: the shop shows what it showed without it.
+    const blank = product(rows((r) => (SKUS.includes(r.sku) ? { ...r, imageUrl: "catalog/stock/1797000000000-ab-pillow-blank-x.webp" } : r)))!;
+    expect(blank.variants.map((v) => v.images)).toEqual(p.variants.map((v) => v.images));
   });
 
   it("drops a cover that is off or has no print size, and the product with the last one", () => {

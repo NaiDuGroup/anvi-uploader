@@ -1,3 +1,4 @@
+import type { LfCanvasEdge } from "./canvasEdge";
 import type { LfContourCutInput } from "./lfContourCutTypes";
 import type { LfFinishingData } from "./lfFinishing";
 import type { LfKitSnapshot } from "./lfKits";
@@ -107,6 +108,11 @@ export interface LargeFormatLineData {
    * Omitted (or 0) for materials without a wrap.
    */
   galleryWrapCm?: number;
+  /**
+   * «Край холста» (canvas only): what fills the wrap margin. Stored only as
+   * "white"; absent = a mirror of the picture. Never changes size or price.
+   */
+  canvasEdge?: LfCanvasEdge;
   quantity: number;
   customerType: LargeFormatCustomerType;
   calculatedLinearMeters: number;

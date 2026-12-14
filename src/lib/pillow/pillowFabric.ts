@@ -44,3 +44,11 @@ export function pillowSideFabric(fabric: PillowFabric, side: "front" | "back"): 
 export function pillowPhotos(fabric: PillowFabric): string[] {
   return [1, 2, 3].map((n) => `/pillows/${fabric}-${n}.webp`);
 }
+
+/**
+ * The stock cards carry a render of the bare cushion, for the staff only: the
+ * shop has its own pictures above. Storage keys keep the uploaded file name, so
+ * files named `pillow-blank-…` stay out of the shop gallery; a real photo with
+ * any other name leads it.
+ */
+export const PILLOW_BLANK_PHOTO_MARK = "pillow-blank-";
