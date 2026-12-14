@@ -1,3 +1,4 @@
+import { pillowArtworkSize } from "@/lib/pillow/pillowArtwork";
 import type { PillowFabric } from "@/lib/pillow/pillowFabric";
 import { drawPillowMockup, loadPillowBlank } from "@/lib/studio/pillowMockup";
 
@@ -7,19 +8,20 @@ export async function pillowCartPicture(front: string, fabric: PillowFabric, sid
     const img = new Image();
     img.src = front;
     await Promise.all([img.decode(), loadPillowBlank(fabric)]);
-    // Placed whole, as the print sheets place it: bare cloth on two sides of a picture that is not square.
+    // At its true size on the cover: its own proportions, up to 29 × 36 cm.
+    const print = pillowArtworkSize({ width: img.naturalWidth, height: img.naturalHeight });
+    if (!print) return null;
+    const k: number = side / Math.max(img.naturalWidth, img.naturalHeight);
     const design = document.createElement("canvas");
-    design.width = side;
-    design.height = side;
-    const k: number = Math.min(side / img.naturalWidth, side / img.naturalHeight);
-    const [w, h] = [img.naturalWidth * k, img.naturalHeight * k];
-    design.getContext("2d")?.drawImage(img, (side - w) / 2, (side - h) / 2, w, h);
+    design.width = Math.max(1, Math.round(img.naturalWidth * k));
+    design.height = Math.max(1, Math.round(img.naturalHeight * k));
+    design.getContext("2d")?.drawImage(img, 0, 0, design.width, design.height);
     const out = document.createElement("canvas");
     out.width = side;
     out.height = side;
     const ctx = out.getContext("2d");
     if (!ctx) return null;
-    drawPillowMockup(ctx, side, side, design, fabric, "front", "#f3f1ee");
+    drawPillowMockup(ctx, side, side, design, fabric, "front", "#f3f1ee", print);
     return out.toDataURL("image/jpeg", 0.75);
   } catch {
     return null;

@@ -30,7 +30,7 @@ import type { StudioEditorApi } from "./StudioApp";
 import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { StudioHostAction, StudioHostChoice, StudioHostInkNote, useStudioHost, useStudioQuote } from "./StudioHost";
-import { StudioPillowNotes, StudioPillowSides } from "./StudioPillowSides";
+import { StudioPillowFormat, StudioPillowNotes, StudioPillowSides } from "./StudioPillowSides";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
@@ -198,6 +198,7 @@ export function StudioPersonalise({
       </div>
 
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
+        {pillow ? <StudioPillowFormat api={api} /> : null}
         {pillow ? <StudioPillowSides api={api} block /> : null}
         {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : host && q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
         {layout && (canTurn || api.doc.kept) ? null : keptNote}

@@ -1,6 +1,7 @@
 import { MUG_DEFAULT_PRINT, NOTEBOOK_DEFAULT_PRINT, PEN_DEFAULT_PRINT, cmToPx, type PrintSizeCm } from "@/lib/printDimensions";
 import { SHOP_BC_BLEED_MM, SHOP_BC_DPI, SHOP_BC_FILE_MM, SHOP_BC_SAFE_MM } from "@/lib/storefront/businessCards";
 import { PS_BLEED_MM, PS_DPI, PS_SAFE_MM } from "@/lib/storefront/printShop/config";
+import { PILLOW_MAX_ARTWORK_CM } from "@/lib/pillow/pillowArtwork";
 import { THERMOS_BAND_ID, THERMOS_TALL_ID } from "@/lib/thermos/thermosPrint";
 import type { StudioDoc, StudioKind, StudioSurface } from "./document";
 
@@ -22,7 +23,7 @@ import type { StudioDoc, StudioKind, StudioSurface } from "./document";
  * body, nothing is trimmed — small margins only.
  *
  * Cushion (`pillow`): the square transfer in the middle of the cover,
- * 29 × 29 cm (the stock card's size), «Față» always and «Spate» optional. The
+ * 29 × 29 cm (the stock card's size) or 29 × 36 (`pillowSpecs`), «Față» always and «Spate» optional. The
  * workshop cuts the paper outside the design, so nothing of it is trimmed
  * (no bleed); the edge of the square bends away over the filling, letters and
  * faces stay 8 mm inside.
@@ -121,8 +122,24 @@ export function thermosSpecs(specs: readonly StudioSurfaceSpec[], layout: "along
   return specs.map((s) => (s.id !== THERMOS_BAND_ID && s.id !== THERMOS_TALL_ID ? s : layout === "along" ? bandSpec(s) : s.turned ? s : tallSpec(s)));
 }
 
-/** The surfaces this document is drawn on: the thermos area the way the design uses it; other products unchanged. */
+/** Cushion: the square the stock card names, or the upright one, the largest an A3 sheet takes (29 × 36 cm). */
+export type PillowFormat = "square" | "tall";
+
+const PILLOW_TALL_RATIO: number = PILLOW_MAX_ARTWORK_CM.heightCm / PILLOW_MAX_ARTWORK_CM.widthCm;
+
+/** The format a cushion design (or its print area) has; both sides share it. */
+export function pillowFormatOf(surface: Pick<StudioSurface, "widthMm" | "heightMm"> | undefined): PillowFormat {
+  return surface != null && surface.heightMm > surface.widthMm * 1.05 ? "tall" : "square";
+}
+
+export function pillowSpecs(specs: readonly StudioSurfaceSpec[], format: PillowFormat): StudioSurfaceSpec[] {
+  const ratio: number = format === "tall" ? PILLOW_TALL_RATIO : 1;
+  return specs.map((s) => (pillowFormatOf(s) === format ? s : { ...s, heightMm: Math.round(s.widthMm * ratio * 10) / 10, pxH: cmToPx((s.widthMm * ratio) / 10, s.dpi) }));
+}
+
+/** The surfaces this document is drawn on: the thermos area or the cushion format the design uses; other products unchanged. */
 export function specsForDoc(specs: readonly StudioSurfaceSpec[], doc: Pick<StudioDoc, "kind" | "surfaces">): StudioSurfaceSpec[] {
+  if (doc.kind === "pillow") return pillowSpecs(specs, pillowFormatOf(doc.surfaces[0]));
   if (doc.kind !== "thermos") return [...specs];
   return thermosSpecs(specs, doc.surfaces[0]?.id === THERMOS_TALL_ID ? "across" : "along");
 }
@@ -202,7 +219,7 @@ export function initialSurfaceBases(specs: readonly StudioSurfaceSpec[]): Omit<S
  * Surfaces a document keeps when it is fitted to the product's print area:
  * every required one, and an optional one only when the document has it.
  */
-export function docSurfaceBases(doc: Pick<StudioDoc, "surfaces">, specs: readonly StudioSurfaceSpec[]): Omit<StudioSurface, "layers">[] {
-  const own: readonly StudioSurfaceSpec[] = thermosSpecs(specs, doc.surfaces[0]?.id === THERMOS_TALL_ID ? "across" : "along");
+export function docSurfaceBases(doc: Pick<StudioDoc, "kind" | "surfaces">, specs: readonly StudioSurfaceSpec[]): Omit<StudioSurface, "layers">[] {
+  const own: readonly StudioSurfaceSpec[] = doc.kind === "pillow" ? specsForDoc(specs, doc) : thermosSpecs(specs, doc.surfaces[0]?.id === THERMOS_TALL_ID ? "across" : "along");
   return own.filter((s, i) => i === 0 || !s.optional || doc.surfaces.some((d) => d.id === s.id)).map(surfaceBase);
 }

@@ -43,7 +43,7 @@ import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
 import { useStudioApproval } from "./useStudioApproval";
 import { useMugViewControls } from "./StudioMugViewBar";
-import { StudioPillowNotes } from "./StudioPillowSides";
+import { StudioPillowNotes, pillowSizeText } from "./StudioPillowSides";
 import { StudioLivePicture, PICTURE_BG, productThumbnail, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import type { StudioQualityState } from "./StudioQuality";
 
@@ -281,7 +281,7 @@ function FlatPreview({ api, magic, side }: { api: StudioEditorApi; magic: "cold"
             : spec.turned
             ? // An upright thermos design: a tall strip in the middle.
               { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", height: "60vh", width: "auto", alignSelf: "center" }
-            : { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh", ...(api.kind === "pillow" ? { width: "min(100%, 60vh)", alignSelf: "center" as const } : {}) }
+            : { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh", ...(api.kind === "pillow" ? { width: `min(100%, ${Math.round((60 * spec.widthMm) / spec.heightMm)}vh)`, alignSelf: "center" as const } : {}) }
         }>
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element -- generated data URL
@@ -553,7 +553,7 @@ export function StudioVerifyScreen({
           {variant ? <span className="text-sm text-(--muted)">{variant.label}</span> : null}
           {pillow ? (
             <span className="text-sm text-(--muted)" data-studio-verify-sides={sides}>
-              {tPillow(sides === 2 ? "twoSides" : "oneSide")}
+              {pillowSizeText(api.specs[0]!, lang)} · {tPillow(sides === 2 ? "twoSides" : "oneSide")}
             </span>
           ) : null}
         </div>

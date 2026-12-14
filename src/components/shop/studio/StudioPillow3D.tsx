@@ -36,6 +36,8 @@ const RESTING_TURN = -0.2;
 function useSideTexture(doc: StudioDoc, surfaceId: string, spec: StudioSurfaceSpec, assets: StudioRenderAssets, version: number, side: number) {
   const has: boolean = doc.surfaces.some((s) => s.id === surfaceId);
   const own: StudioSurfaceSpec = useMemo(() => ({ ...spec, id: surfaceId }), [spec, surfaceId]);
+  // A picture of another shape needs a texture of its own: the old one keeps its size on the GPU.
+  const shape: number = spec.heightMm / spec.widthMm;
   const [gpu, setGpu] = useState<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture } | null>(null);
   useEffect(() => {
     if (!has) return;
@@ -54,7 +56,7 @@ function useSideTexture(doc: StudioDoc, surfaceId: string, spec: StudioSurfaceSp
       canvas.height = 0;
       setGpu(null);
     };
-  }, [has, side]);
+  }, [has, side, shape]);
   return { gpu: has ? gpu : null, spec: own, doc, assets, version, side };
 }
 
@@ -195,8 +197,8 @@ function Turn({ back, openBack, n, onFacing, children }: { back: boolean; openBa
   return <group ref={group}>{children}</group>;
 }
 
-function Cushion({ fabric, share, fine, front, back, showBack, openBack, n, onFacing }: { fabric: PillowFabric; share: number; fine: boolean; front: SideTexture; back: SideTexture; showBack: boolean; openBack: boolean; n: number; onFacing?: FacingListener }) {
-  const model: PillowModel = useMemo(() => buildPillow(fabric, share, { fine }), [fabric, share, fine]);
+function Cushion({ fabric, share, shareH, fine, front, back, showBack, openBack, n, onFacing }: { fabric: PillowFabric; share: number; shareH: number; fine: boolean; front: SideTexture; back: SideTexture; showBack: boolean; openBack: boolean; n: number; onFacing?: FacingListener }) {
+  const model: PillowModel = useMemo(() => buildPillow(fabric, share, { fine, shareH }), [fabric, share, shareH, fine]);
   useEffect(() => () => model.dispose(), [model]);
   const frame = useMemo(() => pillowFrame(), []);
   const shadow = useShadowTexture();
@@ -283,6 +285,7 @@ function Live({
         <Cushion
           fabric={fabric}
           share={pillowPrintShare(fabric, spec.widthMm / 10)}
+          shareH={pillowPrintShare(fabric, spec.heightMm / 10)}
           fine={maxSide >= PREVIEW_SIDE_LARGE && interactive}
           front={front}
           back={back}

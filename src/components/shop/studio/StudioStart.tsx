@@ -21,7 +21,7 @@ import { type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { isNearWhite } from "@/lib/studio/contrast";
 import { evaluateStudioQuality } from "@/lib/studio/quality";
-import { initialSurfaceBases, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { initialSurfaceBases, pillowSpecs, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import {
   STUDIO_INDUSTRIES,
   STUDIO_INDUSTRY_LABELS,
@@ -39,7 +39,7 @@ import type { StudioEditorApi } from "./StudioApp";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { OptionPicker } from "../ProductBits";
 import { UploadIcon } from "../ShopIcons";
-import { StudioPillowNotes } from "./StudioPillowSides";
+import { StudioPillowFormat, StudioPillowNotes } from "./StudioPillowSides";
 import { StudioDesignerCard } from "./StudioDesignerCard";
 import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
 import { formatPrice } from "@/lib/storefront/format";
@@ -67,7 +67,13 @@ export async function studioDocFromTemplate(
 /** The customer's photos over the whole print area («cover»), ready to pan / zoom. */
 function photoOnlyDoc(kind: StudioKind, productSpecs: readonly StudioSurfaceSpec[], photo: StudioImageSrc, whole = false): StudioDoc {
   // Thermos: a tall picture stands on it, a wide one lies along it.
-  const specs = kind === "thermos" ? thermosSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.5 ? "across" : "along") : productSpecs;
+  // Cushion: a ready upright picture is shown whole, so it takes the upright format.
+  const specs =
+    kind === "thermos"
+      ? thermosSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.5 ? "across" : "along")
+      : kind === "pillow" && whole
+        ? pillowSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.05 ? "tall" : "square")
+        : productSpecs;
   const d = emptyStudioDoc(kind, initialSurfaceBases(specs));
   const s = d.surfaces[0]!;
   const layer = { ...newImageLayer(s, photo), x: 0, y: 0, w: s.widthMm, h: s.heightMm, rotation: 0, ...(whole ? { fit: "contain" as const } : {}) };
@@ -121,7 +127,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
   const [fontsEpoch, setFontsEpoch] = useState(0);
   const { kind, specs, lang, fields, photos, assets, look, productColor } = input;
   const size = cssW > 0 ? pictureSize(cssW, PICTURE_ASPECT[kind]) : null;
-  const key: string = [tpl?.id ?? "photo", inHost ? "h" : "", lang, look.key, photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
+  const key: string = [tpl?.id ?? "photo", inHost ? "h" : "", lang, look.key, kind === "pillow" ? specs[0]!.heightMm : "", photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
   const [shown, setShown] = useState<{ key: string; url: string } | null>(null);
   const url: string | null = (shown?.key === key ? shown.url : null) ?? cachedPicture(key) ?? shown?.url ?? null;
   useEffect(() => {
@@ -561,6 +567,7 @@ export function StudioStartScreen({
       {yours}
       {inputs}
       {pillow ? <StudioPillowNotes api={api} /> : null}
+      {pillow ? <StudioPillowFormat api={api} /> : null}
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{t("startTemplates")}</h2>
         {/* Few thermos templates, in two groups: nothing to filter. */}
@@ -688,12 +695,13 @@ function HostStart({
       <ConstructorTitle title={tc("designTitle")} lead={price != null ? tc("designLead", { product: product.name, price: formatPrice(price, api.lang) }) : product.name} />
       {hasColorChoice(colors) ? <HostVariants api={api} /> : null}
       {pillow ? <StudioPillowNotes api={api} /> : null}
+      {pillow ? <StudioPillowFormat api={api} /> : null}
       {inputs}
       <button type="button" disabled={busy} onClick={host.onOwnFile ?? onReady} data-constructor-own-file className="flex min-h-[64px] w-full items-center gap-3.5 rounded-2xl border-[1.5px] border-dashed border-(--line2) bg-white px-4 py-3 text-left hover:border-(--ink) md:max-w-[560px]">
         <UploadIcon size={22} />
         <span className="flex min-w-0 flex-col">
           <b className="text-[15px]">{tc("ownFile")}</b>
-          <span className="text-xs text-(--muted)" aria-live="polite">{readyBusy ? tc("fileBusy") : pillow ? tc("ownFileSquare") : tc("ownFileHint", { size: `${cm(band.w)} × ${cm(band.h)}` })}</span>
+          <span className="text-xs text-(--muted)" aria-live="polite">{readyBusy ? tc("fileBusy") : pillow ? tc("ownFilePillow") : tc("ownFileHint", { size: `${cm(band.w)} × ${cm(band.h)}` })}</span>
         </span>
       </button>
       {readyError ? (
@@ -801,6 +809,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
     <div className="flex min-w-0 flex-col gap-3">
       <h2 className="m-0 text-base font-extrabold">{t("templatesPanel")}</h2>
       <p className="m-0 text-xs text-(--muted)">{t("templatesKeep")}</p>
+      {api.kind === "pillow" ? <StudioPillowFormat api={api} stacked /> : null}
       {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
       {note ? (
         <p role="status" className="m-0 rounded-lg bg-[#e7f5ec] px-2 py-1.5 text-xs font-bold text-[#1f6b3c]">

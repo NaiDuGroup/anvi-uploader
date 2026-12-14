@@ -1,12 +1,13 @@
 import { PILLOW_FABRIC_HEX, pillowSideFabric, type PillowFabric } from "@/lib/pillow/pillowFabric";
-import { PILLOW_PRINT_GRID } from "@/lib/pillow/pillowPhotos.gen";
+import { PILLOW_MAX_ARTWORK_CM } from "@/lib/pillow/pillowArtwork";
+import { PILLOW_GRID_CELLS, PILLOW_GRID_CM, PILLOW_PRINT_GRID } from "@/lib/pillow/pillowPhotos.gen";
 
 /**
  * The design on a picture of the cushion, in 2D: template thumbnails, the
  * «Personalizează» picture, the cart, and the place of the 3D where there is
  * none. A bare cover (`public/pillows/blank-*.webp`, rendered from the same 3D
- * cushion) is multiplied with the design laid on the 9 × 9 points of its
- * print: white stays the colour of the cloth, the folds run through the print.
+ * cushion) is multiplied with the design laid on the points of the
+ * cover: white stays the colour of the cloth, the folds run through the print.
  */
 
 export type PillowSide = "front" | "back";
@@ -44,14 +45,32 @@ export function pillowBlank(fabric: PillowFabric, side: PillowSide = "front"): H
   return entry?.ok ? entry.img : null;
 }
 
-/** Where the print lies in the picture, 0…1. */
-export function pillowPrintBox(fabric: PillowFabric): { x: number; y: number; w: number; h: number } {
+export interface PillowPrintCm {
+  widthCm: number;
+  heightCm: number;
+}
+
+/** A point of the cover (cm from its middle, down and right) in the picture, 0…1. */
+function pillowPoint(fabric: PillowFabric, xCm: number, yCm: number): [number, number] {
   const g: readonly number[] = PILLOW_PRINT_GRID[fabric];
+  const n: number = PILLOW_GRID_CELLS;
+  const on = (cm: number): number => Math.min(n, Math.max(0, (cm / PILLOW_GRID_CM + 0.5) * n));
+  const [u, v] = [on(xCm), on(yCm)];
+  const i: number = Math.min(n - 1, Math.floor(u));
+  const j: number = Math.min(n - 1, Math.floor(v));
+  const [fu, fv] = [u - i, v - j];
+  const at = (di: number, dj: number, k: 0 | 1): number => g[((j + dj) * (n + 1) + i + di) * 2 + k]!;
+  const mix = (k: 0 | 1): number => (at(0, 0, k) * (1 - fu) + at(1, 0, k) * fu) * (1 - fv) + (at(0, 1, k) * (1 - fu) + at(1, 1, k) * fu) * fv;
+  return [mix(0), mix(1)];
+}
+
+/** Where the print lies in the picture, 0…1. */
+export function pillowPrintBox(fabric: PillowFabric, print: PillowPrintCm): { x: number; y: number; w: number; h: number } {
   // The middle of each side: the corners of the print are drawn a little outwards by the filling.
-  const at = (i: number, j: number): [number, number] => [g[(j * 9 + i) * 2]!, g[(j * 9 + i) * 2 + 1]!];
-  const x: number = at(0, 4)[0];
-  const y: number = at(4, 0)[1];
-  return { x, y, w: at(8, 4)[0] - x, h: at(4, 8)[1] - y };
+  const [w2, h2] = [print.widthCm / 2, print.heightCm / 2];
+  const x: number = pillowPoint(fabric, -w2, 0)[0];
+  const y: number = pillowPoint(fabric, 0, -h2)[1];
+  return { x, y, w: pillowPoint(fabric, w2, 0)[0] - x, h: pillowPoint(fabric, 0, h2)[1] - y };
 }
 
 type Ctx = CanvasRenderingContext2D;
@@ -90,9 +109,10 @@ let scratch: HTMLCanvasElement | null = null;
 /**
  * Draws the cushion with `design` (the print area, transparent where nothing
  * is printed) as a square in the middle of `w × h`; `background: null` leaves
- * what is around it transparent.
+ * what is around it transparent. `print`: its size on the cover (a Studio
+ * design is always 29 cm wide).
  */
-export function drawPillowMockup(ctx: Ctx, w: number, h: number, design: HTMLCanvasElement | null, fabric: PillowFabric, side: PillowSide, background: string | null): void {
+export function drawPillowMockup(ctx: Ctx, w: number, h: number, design: HTMLCanvasElement | null, fabric: PillowFabric, side: PillowSide, background: string | null, print?: PillowPrintCm): void {
   const size: number = Math.min(w, h);
   const ox: number = (w - size) / 2;
   const oy: number = (h - size) / 2;
@@ -116,10 +136,14 @@ export function drawPillowMockup(ctx: Ctx, w: number, h: number, design: HTMLCan
     scratch.height = h;
     const s = scratch.getContext("2d");
     if (s) {
-      const g: readonly number[] = PILLOW_PRINT_GRID[fabric];
+      const wide: number = PILLOW_MAX_ARTWORK_CM.widthCm;
+      const printed: PillowPrintCm = print ?? { widthCm: wide, heightCm: (wide * design.height) / design.width };
       const cw: number = design.width / 8;
       const ch: number = design.height / 8;
-      const at = (i: number, j: number): [number, number] => [ox + g[(j * 9 + i) * 2]! * size, oy + g[(j * 9 + i) * 2 + 1]! * size];
+      const at = (i: number, j: number): [number, number] => {
+        const [x, y] = pillowPoint(fabric, (i / 8 - 0.5) * printed.widthCm, (j / 8 - 0.5) * printed.heightCm);
+        return [ox + x * size, oy + y * size];
+      };
       for (let j = 0; j < 8; j++)
         for (let i = 0; i < 8; i++) {
           const [a, b, c, d] = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
@@ -149,10 +173,10 @@ export function drawPillowMockup(ctx: Ctx, w: number, h: number, design: HTMLCan
 }
 
 /** The bare cushion round the print on the editor's canvas, in mm of the print area (its top-left = 0, 0). */
-export function pillowBackdropBox(fabric: PillowFabric, printMm: number): { x: number; y: number; w: number; h: number; fit: { x: number; y: number; w: number; h: number } } {
-  const b = pillowPrintBox(fabric);
-  const w: number = printMm / b.w;
-  const h: number = printMm / b.h;
+export function pillowBackdropBox(fabric: PillowFabric, printMm: { widthMm: number; heightMm: number }): { x: number; y: number; w: number; h: number; fit: { x: number; y: number; w: number; h: number } } {
+  const b = pillowPrintBox(fabric, { widthCm: printMm.widthMm / 10, heightCm: printMm.heightMm / 10 });
+  const w: number = printMm.widthMm / b.w;
+  const h: number = printMm.heightMm / b.h;
   const x: number = -b.x * w;
   const y: number = -b.y * h;
   // The view fits the cushion without the empty rim of the picture, with room above for the sides switch.

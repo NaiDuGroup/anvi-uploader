@@ -29,6 +29,10 @@ export interface PhotoShot {
   samples: number;
 }
 
+/** Must match what `renderPillowPhotos.ts` writes. */
+export const GRID_CM = 36;
+export const GRID_CELLS = 12;
+
 const PRINT_CM: Record<PillowFabric, number> = { satin: 29, linen: 29, sequin: 29 };
 
 function printTexture(id: SampleId): THREE.CanvasTexture {
@@ -68,15 +72,15 @@ function blank(fabric: PillowFabric, size: number): { url: string; grid: number[
   cam.position.set(0, 0, half / Math.tan((5 * Math.PI) / 180));
   gl.render(scene, cam);
   const url: string = gl.domElement.toDataURL("image/png");
-  // Where the print lies in the picture: 9 × 9 points of it, 0…1 from the top-left corner.
+  // Where the largest print (36 cm either way) lies in the picture: 13 × 13 points, 0…1 from the top-left corner.
   const m = pillowMesh("front");
-  const share: number = pillowPrintShare(fabric, PRINT_CM[fabric]);
+  const share: number = pillowPrintShare(fabric, GRID_CM);
   const grid: number[] = [];
   const row: number = m.cells + 1;
-  for (let j = 0; j <= 8; j++)
-    for (let i = 0; i <= 8; i++) {
-      const u: number = (0.5 + (i / 8 - 0.5) * share) * m.cells;
-      const v: number = (0.5 + (0.5 - j / 8) * share) * m.cells;
+  for (let j = 0; j <= GRID_CELLS; j++)
+    for (let i = 0; i <= GRID_CELLS; i++) {
+      const u: number = (0.5 + (i / GRID_CELLS - 0.5) * share) * m.cells;
+      const v: number = (0.5 + (0.5 - j / GRID_CELLS) * share) * m.cells;
       const i0: number = Math.floor(u), j0: number = Math.floor(v), fu: number = u - i0, fv: number = v - j0;
       const p = new THREE.Vector3();
       for (const [di, dj, w] of [[0, 0, (1 - fu) * (1 - fv)], [1, 0, fu * (1 - fv)], [0, 1, (1 - fu) * fv], [1, 1, fu * fv]] as const) {

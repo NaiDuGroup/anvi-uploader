@@ -21,12 +21,12 @@ export function pillowCanvasBackdrop(api: StudioEditorApi): StudioCanvasBackdrop
   const fabric: PillowFabric = isPillowFabric(api.item?.fabric) ? api.item.fabric : "satin";
   const side: PillowSide = api.spec.id === PILLOW_BACK_ID ? "back" : "front";
   const image: HTMLImageElement | null = pillowBlank(fabric, side);
-  const box = pillowBackdropBox(fabric, api.spec.widthMm);
+  const box = pillowBackdropBox(fabric, api.spec);
   if (!image) return { ...box, image: null };
   const surface = api.doc.surfaces.find((s) => s.id === api.spec.id);
   const empty: boolean = !surface || surface.layers.some((l) => l.kind === "image" && !l.src && !l.hidden);
   if (empty || api.selectedId) return { ...box, image };
-  const key = `${api.doc.id}:${api.version}:${api.spec.id}:${api.spec.widthMm}:${fabric}`;
+  const key = `${api.doc.id}:${api.version}:${api.spec.id}:${api.spec.widthMm}x${api.spec.heightMm}:${fabric}`;
   if (last?.key !== key) {
     scratch ??= document.createElement("canvas");
     const design = renderPreviewCanvas(api.doc, api.spec, api.renderAssets, PICTURE_PX, scratch, false, true);

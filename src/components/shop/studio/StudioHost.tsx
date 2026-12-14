@@ -9,6 +9,7 @@ import type { ShopProduct, ShopQuoteLine, ShopVariant } from "@/lib/storefront/t
 import type { StudioDoc, StudioKind } from "@/lib/studio/document";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { pillowSides } from "@/lib/studio/pillow";
+import { shopCmSizeText } from "@/lib/storefront/sizes";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import type { WalkInVariant } from "@/lib/walkIn/walkInKinds";
 import { ConstructorAction, ConstructorChoice } from "@/components/constructor/ConstructorFrame";
@@ -96,7 +97,7 @@ export function StudioHostChoice({ api }: { api: { lang: ShopLang; kind: StudioK
   const { product, variant, kind } = api;
   if (!host || !variant) return null;
   const choice = studioVariantChoiceKind(product.variants);
-  const sides: string[] = kind === "pillow" ? [constructorT(api.lang)(pillowSides(api.doc) === 2 ? "sides2" : "sides1")] : [];
+  const sides: string[] = kind === "pillow" ? [shopCmSizeText(api.doc.surfaces[0]!.widthMm / 10, api.doc.surfaces[0]!.heightMm / 10, api.lang), constructorT(api.lang)(pillowSides(api.doc) === 2 ? "sides2" : "sides1")] : [];
   return <ConstructorChoice lang={api.lang} hex={choice === "color" ? variant.hex : null} text={[product.variants.length > 1 || kind === "pillow" || kind === "thermos" ? variant.label : product.name, ...((variant as WalkInVariant).heat ? [constructorT(api.lang)("heatShows")] : []), ...sides].join(" · ")} onChange={host.onChangeVariant} />;
 }
 

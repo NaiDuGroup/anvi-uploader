@@ -21,7 +21,8 @@ import { INK_DARK, isNearWhite, readableInk } from "./contrast";
 import { inkForSublimation } from "./mugInk";
 import type { StudioLocalized } from "./i18n";
 import { applyStudioFields, printedFields, type StudioColorFieldKey, type StudioFields } from "./smartFields";
-import { isSheetKind, surfaceBase, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
+import { pillowToFormat } from "./pillowFormat";
+import { isSheetKind, pillowFormatOf, pillowSpecs, surfaceBase, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
 import { CARD_TEMPLATES } from "./cardTemplates";
 import { CARD_SAMPLES as FLOW_SAMPLES, cardHasData, expandStack, logoOrFallback, type TplStack } from "./cardTemplates/stack";
 import { FLYER_TEMPLATES } from "./flyerTemplates";
@@ -1002,6 +1003,8 @@ export function instantiateStudioTemplate(
   fields: StudioFields = {},
   productColorHex?: string | null,
 ): StudioDoc {
+  // A cushion template is drawn for the square; the upright format shares its height out anew.
+  if (kind === "pillow" && pillowFormatOf(specs[0]) === "tall") return pillowToFormat(instantiateStudioTemplate(tpl, kind, pillowSpecs(specs, "square"), lang, fields, productColorHex), specs);
   // A thermos template brings its own way round (along / upright).
   const spec: StudioSurfaceSpec = (kind === "thermos" ? thermosSpecs(specs, isUprightTemplate(tpl) ? "across" : "along") : specs)[0]!;
   const doc: StudioDoc = {

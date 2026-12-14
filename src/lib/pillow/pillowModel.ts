@@ -62,10 +62,10 @@ function fabricMaterial(fabric: PillowFabric, hex: string, fine: boolean): { mat
 interface PrintUniforms {
   pillowPrint: { value: THREE.Texture | null };
   pillowPrintOn: { value: number };
-  pillowPrintShare: { value: number };
+  pillowPrintShare: { value: THREE.Vector2 };
 }
 
-function withPrint(material: THREE.MeshPhysicalMaterial, share: number): PrintUniforms {
+function withPrint(material: THREE.MeshPhysicalMaterial, share: THREE.Vector2): PrintUniforms {
   const uniforms: PrintUniforms = { pillowPrint: { value: null }, pillowPrintOn: { value: 0 }, pillowPrintShare: { value: share } };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -73,7 +73,7 @@ function withPrint(material: THREE.MeshPhysicalMaterial, share: number): PrintUn
       .replace("#include <common>", "#include <common>\nvarying vec2 vPillowUv;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPillowUv = uv;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vPillowUv;\nuniform sampler2D pillowPrint;\nuniform float pillowPrintOn;\nuniform float pillowPrintShare;")
+      .replace("#include <common>", "#include <common>\nvarying vec2 vPillowUv;\nuniform sampler2D pillowPrint;\nuniform float pillowPrintOn;\nuniform vec2 pillowPrintShare;")
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
@@ -101,14 +101,15 @@ function seamGeometry(): THREE.BufferGeometry {
   return new THREE.TubeGeometry(curve, 384, 0.0055, 5, true);
 }
 
-export function buildPillow(fabric: PillowFabric, printShare: number, opts: { fine?: boolean } = {}): PillowModel {
+/** `shareH`: the height's share when the print is not a square. */
+export function buildPillow(fabric: PillowFabric, printShare: number, opts: { fine?: boolean; shareH?: number } = {}): PillowModel {
   const group = new THREE.Group();
   const trash: { dispose: () => void }[] = [];
   const prints = {} as Record<PillowMeshSide, PrintUniforms>;
   for (const side of ["front", "back"] as const) {
     const own: PillowFabric = pillowSideFabric(fabric, side);
     const { material, textures } = fabricMaterial(own, PILLOW_FABRIC_HEX[own], opts.fine === true);
-    prints[side] = withPrint(material, printShare);
+    prints[side] = withPrint(material, new THREE.Vector2(printShare, opts.shareH ?? printShare));
     const geometry = geometryOf(pillowMesh(side));
     group.add(new THREE.Mesh(geometry, material));
     trash.push(geometry, material, ...textures);
