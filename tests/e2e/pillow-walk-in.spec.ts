@@ -102,7 +102,7 @@ test("design on both sides of a linen pillow → an order with a file per side",
   await page.locator('[data-studio-slot-photo] input[type="file"]').setInputFiles(await picture("#b3202a"));
   await expect(next(page)).toHaveText(/370/);
   await next(page).tap();
-  await expect(page.locator("[data-constructor-choice]")).toContainText("Печать с двух сторон");
+  await expect(page.locator("[data-constructor-choice]")).toContainText("2 стороны");
   await page.locator("[data-studio-approve]").check();
   await next(page).tap();
   const order = await send(page);

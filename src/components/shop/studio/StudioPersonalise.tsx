@@ -13,7 +13,7 @@ import { studioStartT, type StudioStartKey } from "@/lib/studio/i18n.start";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDraft";
 import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
-import { isTemplateDefaultText, personaliseSlots, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
+import { isTemplateDefaultText, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { thermosTwinTemplateId } from "@/lib/studio/tallTemplates";
 import { instantiateStudioTemplate, studioTemplateById } from "@/lib/studio/templates";
@@ -241,6 +241,7 @@ export function StudioPersonalise({
                 api={api}
                 assets={assets}
                 layer={layerOf(s.layerId) as StudioImageLayer}
+                slots={slots.length}
                 label={s.logo ? ts("slotLogo") : ts("slotPhoto", { n: s.index })}
               />
             ) : (
@@ -259,7 +260,7 @@ export function StudioPersonalise({
 
         {host ? (
           <StudioHostAction data-studio-personalise-continue onClick={go} disabled={q.blocks} note={q.blocks ? t("qualityBlocked") : undefined}>
-            {tc(api.kind === "mug" && api.item?.has3dPreview === false ? "toCheck" : "toCheck3d")}
+            {tc(api.item?.has3dPreview === false ? "toCheck" : "toCheck3d")}
             {price != null && !host.hidePrice ? ` · ${formatPrice(price, api.lang)}` : ""}
           </StudioHostAction>
         ) : null}
@@ -371,7 +372,8 @@ function TextSlot({ label, layer, upright, onChange }: { label: string; layer: S
 }
 
 /** A photo slot: picture with drag-to-frame, zoom, change. */
-function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets: StudioRenderAssets; layer: StudioImageLayer | undefined; label: string }) {
+function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi; assets: StudioRenderAssets; layer: StudioImageLayer | undefined; label: string; /** Fields of this design. */ slots: number }) {
+  const host = useStudioHost();
   const ts = studioStartT(api.lang);
   const input = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -483,6 +485,12 @@ function PhotoSlot({ api, assets, layer, label }: { api: StudioEditorApi; assets
             <Icon d={STUDIO_ICONS.images} size={18} />
             {layer.src ? ts("photoChange") : ts("photoPick")}
           </button>
+          {/* Walk-in: a layout for three photos with two of them prints too, as it always did there. */}
+          {host && !layer.src && slots > 1 ? (
+            <button type="button" data-studio-slot-remove onClick={() => api.setDoc(removePhotoSpot(api.doc, layer.id))} className="min-h-11 text-sm font-semibold text-(--muted) underline">
+              {constructorT(api.lang)("noPhoto")}
+            </button>
+          ) : null}
           {layer.src ? (
             <div className="flex flex-wrap items-end gap-1.5">
               <button type="button" aria-label={tp("zoomOut")} onClick={() => zoomBy(1 / 1.15)} disabled={layer.crop.zoom <= 1} className="flex h-11 w-11 flex-none items-center justify-center rounded-xl border-[1.5px] border-(--line2) text-lg font-bold disabled:opacity-40">

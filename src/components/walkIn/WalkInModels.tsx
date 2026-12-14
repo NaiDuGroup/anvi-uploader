@@ -6,10 +6,10 @@ import type { ShopLang } from "@/lib/storefront/i18n";
 import type { ShopProduct } from "@/lib/storefront/types";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
-import { OTHER_MODEL, modelPrice } from "@/lib/walkIn/walkInKinds";
+import { OTHER_MODEL, modelPrice, type WalkInPrice } from "@/lib/walkIn/walkInKinds";
 
 /** The models of a product as cards: photo, name, price, the colours inside. «Другое» is the last one. */
-export function WalkInModels({ lang, models, value, onPick, otherHint }: { lang: ShopLang; models: readonly ShopProduct[]; value: string; onPick: (slug: string) => void; otherHint: string }) {
+export function WalkInModels({ lang, models, value, onPick, otherHint, price }: { lang: ShopLang; models: readonly ShopProduct[]; value: string; onPick: (slug: string) => void; otherHint: string; price: WalkInPrice }) {
   return (
     <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-3 lg:grid-cols-4" data-walkin-models>
       {models.map((m) => (
@@ -23,7 +23,7 @@ export function WalkInModels({ lang, models, value, onPick, otherHint }: { lang:
           >
             {m.slug === OTHER_MODEL ? <OtherTile /> : <ModelPhoto src={m.image} />}
             <b className="text-[15px] leading-tight">{m.name}</b>
-            {m.slug === OTHER_MODEL ? <span className="text-xs text-(--muted)">{otherHint}</span> : <ModelFacts lang={lang} model={m} />}
+            {m.slug === OTHER_MODEL ? <span className="text-xs text-(--muted)">{otherHint}</span> : <ModelFacts lang={lang} model={m} price={price} />}
           </button>
         </li>
       ))}
@@ -31,9 +31,9 @@ export function WalkInModels({ lang, models, value, onPick, otherHint }: { lang:
   );
 }
 
-function ModelFacts({ lang, model }: { lang: ShopLang; model: ShopProduct }) {
+function ModelFacts({ lang, model, price }: { lang: ShopLang; model: ShopProduct; price: WalkInPrice }) {
   const t = constructorT(lang);
-  const p = modelPrice(model);
+  const p = modelPrice(model, price);
   const { variants } = model;
   const colors: boolean = variants.length > 1 && studioVariantChoiceKind(variants) === "color";
   return (
@@ -60,7 +60,7 @@ function ModelPhoto({ src }: { src: string | null }) {
     <span className={TILE}>
       {src && !failed ? (
         // eslint-disable-next-line @next/next/no-img-element -- catalog photo
-        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-contain mix-blend-multiply" />
+        <img src={src} alt="" loading="lazy" ref={(el) => void (el?.complete && el.naturalWidth === 0 && el.currentSrc && setFailed(true))} onError={() => setFailed(true)} className="h-full w-full object-contain mix-blend-multiply" />
       ) : (
         <span className="h-2/5 w-2/5 rounded-xl border-2 border-(--line2)" aria-hidden />
       )}

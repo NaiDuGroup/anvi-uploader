@@ -10,6 +10,8 @@ import {
   studioQualityMessage,
   type StudioQualityItem,
 } from "@/lib/studio/quality";
+import { PHOTO_EDGE_SHAPE } from "@/lib/studio/document";
+import { isPhotoLayoutId } from "@/lib/studio/photoLayouts";
 import { studioLogoSampler } from "@/lib/studio/logoSampler";
 import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import type { StudioEditorApi } from "./StudioApp";
@@ -34,7 +36,10 @@ export function useStudioQuality(api: Pick<StudioEditorApi, "doc" | "specs" | "p
   return useMemo(() => {
     const photoColorAt = renderAssets ? studioPhotoSampler(doc, specs, renderAssets) : null;
     const imageLostShare = renderAssets ? studioLogoSampler(renderAssets) : null;
-    const found = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
+    const all = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
+    // The photo layouts of print.anvi.md have their photos where they always were printed: not «too close to the edge».
+    const photos = isPhotoLayoutId(doc.templateId) ? new Set(doc.surfaces.flatMap((s) => s.layers).filter((l) => l.kind === "image" || l.name === PHOTO_EDGE_SHAPE || (l.kind === "shape" && l.shape === "heart")).map((l) => l.id)) : null;
+    const found = photos ? all.filter((i) => i.code !== "safeZone" || !i.layerId || !photos.has(i.layerId)) : all;
     // Cushion: an empty place for a photo says enough, the side is not «empty» on top of it.
     const items = doc.kind === "pillow" ? found.filter((i) => i.code !== "designEmpty" || !found.some((o) => o.code === "photoEmpty" && o.surfaceId === i.surfaceId)) : found;
     const c = studioQualityCounts(items);

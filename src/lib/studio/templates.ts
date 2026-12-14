@@ -1,6 +1,7 @@
 import type { ShopLang } from "@/lib/storefront/i18n";
 import {
   STUDIO_DOC_VERSION,
+  PHOTO_EDGE_SHAPE,
   STUDIO_SAMPLE_SHAPE,
   mmToPt,
   ptToMm,
@@ -195,6 +196,8 @@ export type TplText = {
   bindColor?: StudioColorFieldKey;
   /** Free-text slot the business-card short edit rewrites (`slot:<id>` layer name). */
   slot?: string;
+  /** The place it has, shares of the area's width and height: it breaks into lines and takes the largest size that fits (`StudioTextLayer.room`). */
+  room?: readonly [number, number];
   /** Upright thermos texts that follow the name: its letters one under another, or its first letters (`thermosText.ts`). */
   mark?: "letters" | "initial";
   /** Business cards: the initials of the company / name (a monogram in place of a missing logo). */
@@ -218,6 +221,8 @@ export type TplShape = {
   bindColor?: StudioColorFieldKey;
   /** A picture hint shown in the gallery and the editor, never printed (e.g. the «photo here» glyph). */
   sample?: boolean;
+  /** The card under a photo (polaroid): it goes with its photo (`removePhotoSpot`). */
+  photoEdge?: boolean;
   /** Dropped once the customer typed details but left this field empty. */
   showIf?: SmartTextKey;
 };
@@ -257,6 +262,12 @@ export interface StudioTemplate {
   style?: CardStyle;
   /** Flyer: what it is for (gallery chips). */
   purposes?: FlyerPurpose[];
+  /** The layout at this very print size (mm), when shares of the area do not carry it over (`photoLayouts.ts`). */
+  layoutFor?: (kind: StudioKind, widthMm: number, heightMm: number) => TplLayer[] | null;
+  /** Nothing under the design but the product's body: its inks are chosen for that colour. */
+  onBody?: boolean;
+  /** Its text stands on a see-through band over a photo: the template's own ink stays. */
+  keepInk?: boolean;
 }
 
 /** A pen print area lower than this (mm) takes the template's `stripThin` layout. */
@@ -919,6 +930,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.bindColor ? { bindColor: l.bindColor } : {}),
         ...(l.slot ? { name: `slot:${l.slot}` } : {}),
         ...(l.mark ? { name: l.mark } : {}),
+        ...(l.room ? { room: { w: l.room[0], h: l.room[1] } } : {}),
       };
       return t;
     }
@@ -935,6 +947,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.opacity != null ? { opacity: l.opacity } : {}),
         ...(l.bindColor ? { bindColor: l.bindColor } : {}),
         ...(l.sample ? { name: STUDIO_SAMPLE_SHAPE } : {}),
+        ...(l.photoEdge ? { name: PHOTO_EDGE_SHAPE } : {}),
       };
     }
     case "photo": {
@@ -989,10 +1002,13 @@ export function instantiateStudioTemplate(
     surfaces: [templateSurface(tpl, kind, spec, lang, fields, productColorHex), ...specs.slice(1).filter((s) => !s.optional).map((s) => ({ ...surfaceBase(s), layers: [] }))],
     updatedAt: 0,
   };
-  const filled: StudioDoc = applyStudioFields(doc, fields);
+  let filled: StudioDoc = applyStudioFields(doc, fields);
+  // A photo layout has one caption and no field of its own: a name given before the template is it.
+  const name: string = fields.name?.trim() ?? "";
+  if (tpl.onBody && name) filled = { ...filled, surfaces: filled.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.placeholder ? { ...l, text: name, placeholder: false } : l)) })) };
   // Thermos: readable on any body colour, and the template's own colours come back with a white one.
   if (kind === "thermos") return { ...filled, surfaces: filled.surfaces.map((s) => startSizes(startInkSurface(s, productColorHex ?? "#ffffff"))) };
-  if (kind !== "pen" && !isColouredMug(kind, productColorHex)) return filled;
+  if (tpl.keepInk || (kind !== "pen" && !isColouredMug(kind, productColorHex) && !tpl.onBody)) return filled;
   // On a pen / a coloured mug the body colour shows: texts that would vanish on it take white / navy.
   return { ...filled, surfaces: filled.surfaces.map((s) => recolorForProduct(s, productColorHex ?? "#ffffff")) };
 }
@@ -1015,7 +1031,7 @@ export function templateSurface(
   const H: number = spec.heightMm;
   const thin: TplLayer[] | undefined = kind === "pen" && H < PEN_THIN_MM ? tpl.stripThin : undefined;
   const tall: TplLayer[] | undefined = kind === "flyer" && isTallFlyer(W, H) ? tpl.layouts.flyerDl : undefined;
-  const layout: TplLayer[] = thin ?? tall ?? templateLayout(tpl, kind) ?? tpl.layouts.landscape ?? tpl.layouts.portrait ?? [];
+  const layout: TplLayer[] = thin ?? tall ?? tpl.layoutFor?.(kind, W, H) ?? templateLayout(tpl, kind) ?? tpl.layouts.landscape ?? tpl.layouts.portrait ?? [];
   const site: string = fields.site?.trim() ?? "";
   // An optional field left empty takes its decoration with it (once the customer typed anything).
   const typed: boolean = cardHasData(fields);

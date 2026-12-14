@@ -184,7 +184,7 @@ describe.skipIf(!shouldRun)("integration: pen stock", () => {
           }),
         });
         expect(res.status).toBe(201);
-        const row = await guestOrderRow(await res.json());
+        const row = await guestOrderRow(res);
         return row.price == null ? null : Number(row.price);
       };
       // One price on the card: as before.

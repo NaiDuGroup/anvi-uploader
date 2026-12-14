@@ -11,7 +11,8 @@ import { studioStartT } from "@/lib/studio/i18n.start";
 import { PILLOW_FRONT_ID, applyTemplateToSide, pillowSides } from "@/lib/studio/pillow";
 import { newImageLayer } from "@/lib/studio/layerFactory";
 import { photoEditKey } from "@/lib/studio/photoEdit";
-import { fillStarterPhotos, orderTemplatesForPhotos, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
+import { PHOTO_LAYOUTS, photoLayoutsFor } from "@/lib/studio/photoLayouts";
+import { fillStarterPhotos, orderTemplatesForPhotos, templatePhotoSlots, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { applyStudioFields, type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
@@ -94,6 +95,7 @@ async function starterDoc(tpl: StudioTemplate | null, i: Pick<ThumbInput, "kind"
  * the render queue, cached by template / photos / details / product look.
  */
 function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: ThumbInput }) {
+  const inHost: boolean = useStudioHost() != null;
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const [cssW, setCssW] = useState(0);
@@ -115,7 +117,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
   const [fontsEpoch, setFontsEpoch] = useState(0);
   const { kind, specs, lang, fields, photos, assets, look, productColor } = input;
   const size = cssW > 0 ? pictureSize(cssW, PICTURE_ASPECT[kind]) : null;
-  const key: string = [tpl?.id ?? "photo", lang, look.key, photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
+  const key: string = [tpl?.id ?? "photo", inHost ? "h" : "", lang, look.key, photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
   const [shown, setShown] = useState<{ key: string; url: string } | null>(null);
   const url: string | null = (shown?.key === key ? shown.url : null) ?? cachedPicture(key) ?? shown?.url ?? null;
   useEffect(() => {
@@ -129,7 +131,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
         if (!r.fontsReady && !cancelled) off = onStudioFontsLoaded(() => setFontsEpoch((n) => n + 1));
         return r.doc;
       },
-      { w: size.w, h: size.h, spec: specs[0]!, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0 },
+      { w: size.w, h: size.h, spec: specs[0]!, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, withWrap: kind === "mug" && tpl?.onBody === true },
     ).then((u) => {
       if (!cancelled && u) setShown({ key, url: u });
     });
@@ -158,7 +160,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
 /** `TemplateGrid.picked`: the customer's photo alone, no template. */
 export const PHOTO_ONLY = "photo";
 
-export type Filter = { occasion?: StudioOccasion; industry?: StudioIndustry };
+export type Filter = { photo?: boolean; occasion?: StudioOccasion; industry?: StudioIndustry };
 
 function TemplateFilters({ lang, filter, onFilter }: { lang: ShopLang; filter: Filter; onFilter: (f: Filter) => void }) {
   const t = studioShopT(lang);
@@ -229,9 +231,12 @@ export function TemplateGrid({
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
   const list = useMemo(() => {
-    const all = orderTemplatesForPhotos(studioTemplatesFor(api.kind, filter), api.kind, photos.length);
+    // In a host the old photo layouts come first (`photoLayouts.ts`); anvi.md's gallery does not have them.
+    const own: StudioTemplate[] = picked !== undefined && !filter.occasion ? photoLayoutsFor(api.kind) : [];
+    const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, filter)];
+    const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length);
     return occasion ? [...all.filter((x) => x.occasion === occasion), ...all.filter((x) => x.occasion !== occasion)] : all;
-  }, [api.kind, filter, photos.length, occasion]);
+  }, [api.kind, filter, photos.length, occasion, picked === undefined]);
   const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look, productColor: api.productColor };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const markCls: string = picked !== undefined ? "border-(--gold) shadow-[0_0_0_1px_var(--gold)]" : "border-(--ink)";
@@ -600,7 +605,7 @@ function HostStart({
   /** What the design on hand was started from; a blank or ready one has no template. */
   const own: string | null = made ? api.doc.templateId : null;
   const [filter, setFilter] = useState<Filter>({});
-  const list = useMemo(() => orderTemplatesForPhotos(studioTemplatesFor(api.kind), api.kind, photos.length), [api.kind, photos.length]);
+  const list = useMemo(() => orderTemplatesForPhotos([...photoLayoutsFor(api.kind), ...studioTemplatesFor(api.kind)], api.kind, photos.length), [api.kind, photos.length]);
   const [mark, setMark] = useState<string | null>(null);
   const picked: string | null = mark ?? (made ? own : (list[0]?.id ?? null));
   // Photo or name given here after the design was made go into it too: the same template is filled again.
@@ -614,7 +619,7 @@ function HostStart({
   const go = async () => {
     if (made && picked === own && given === givenBefore && sameBody) return onNext();
     if (picked === PHOTO_ONLY) return onPhotoOnly();
-    const tpl = studioTemplateById(picked);
+    const tpl = PHOTO_LAYOUTS.find((x) => x.id === picked) ?? studioTemplateById(picked);
     if (!tpl) return onNext();
     setGoing(true);
     try {
@@ -644,6 +649,7 @@ function HostStart({
       {yours}
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{tc("templates")}</h2>
+        {photoLayoutsFor(api.kind).length ? <HostFilter lang={api.lang} filter={filter} onFilter={setFilter} /> : null}
         <TemplateGrid
           api={api}
           fields={fields}
@@ -663,6 +669,22 @@ function HostStart({
         {tc("next")}
         {price != null ? ` · ${formatPrice(price, api.lang)}` : ""}
       </StudioHostAction>
+    </div>
+  );
+}
+
+/** One row of chips: all, with photos, the occasions. */
+function HostFilter({ lang, filter, onFilter }: { lang: ShopLang; filter: Filter; onFilter: (f: Filter) => void }) {
+  const chip = (on: boolean, label: string, f: Filter) => (
+    <button key={label} type="button" aria-pressed={on} onClick={() => onFilter(f)} className={`min-h-11 flex-none rounded-full border-[1.5px] px-3.5 text-[13px] font-bold whitespace-nowrap ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white"}`}>
+      {label}
+    </button>
+  );
+  return (
+    <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 shop-no-scrollbar">
+      {chip(!filter.photo && !filter.occasion, studioShopT(lang)("filterAll"), {})}
+      {chip(filter.photo === true, constructorT(lang)("filterPhoto"), { photo: true })}
+      {STUDIO_OCCASIONS.map((o) => chip(filter.occasion === o, STUDIO_OCCASION_LABELS[o][lang], { occasion: o }))}
     </div>
   );
 }

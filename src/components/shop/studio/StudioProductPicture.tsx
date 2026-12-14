@@ -141,6 +141,8 @@ export function drawProductPicture(
   centerMm?: number,
   /** Business card: share of the picture the cut card fills (1 = the card alone, edge to edge). */
   cardFill = 0.86,
+  /** Mug / notebook: mark the empty photo spots. */
+  placeholders = false,
 ): void {
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
@@ -150,7 +152,7 @@ export function drawProductPicture(
   const spec: StudioSurfaceSpec = specsForDoc([productSpec], doc)[0]!;
   const print = { widthMm: spec.widthMm, heightMm: spec.heightMm };
   if (look.kind === "mug" && look.mug) {
-    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1400, Math.ceil(w * 1.5)), scratch);
+    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1400, Math.ceil(w * 1.5)), scratch, false, placeholders);
     drawMugMockup(ctx, w, h, design, print, look.mug, background, centerMm);
     return;
   }
@@ -176,7 +178,7 @@ export function drawProductPicture(
     return;
   }
   // Notebook: the cover, flat, in its colour.
-  const design = renderPreviewCanvas(doc, spec, assets, Math.ceil(Math.max(w, h)), scratch);
+  const design = renderPreviewCanvas(doc, spec, assets, Math.ceil(Math.max(w, h)), scratch, false, placeholders);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = background ?? "#ffffff";
   ctx.fillRect(0, 0, w, h);
@@ -192,6 +194,35 @@ export function drawProductPicture(
   ctx.fillRect(x, y, dw, dh);
   ctx.shadowColor = "transparent";
   ctx.drawImage(design, x, y, dw, dh);
+}
+
+/**
+ * Mug with the whole wrap laid flat below it, the empty photo spots marked: a
+ * layout of three photos shows one of them on the mug.
+ */
+function drawMugWithWrap(canvas: HTMLCanvasElement, w: number, h: number, doc: StudioDoc, spec: StudioSurfaceSpec, assets: StudioRenderAssets, look: StudioProductLook, scratch: HTMLCanvasElement, centerMm: number | undefined): void {
+  const mugH: number = Math.round(h * 0.58);
+  const mugW: number = Math.min(w, Math.round(mugH * PICTURE_ASPECT.mug));
+  const mug = document.createElement("canvas");
+  drawProductPicture(mug, mugW, mugH, doc, spec, assets, look, scratch, PICTURE_BG, centerMm, undefined, true);
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = PICTURE_BG;
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(mug, Math.round((w - mugW) / 2), 0);
+  const k: number = Math.min((w * 0.86) / spec.widthMm, (h * 0.38) / spec.heightMm);
+  const sw: number = Math.round(spec.widthMm * k);
+  const sh: number = Math.round(spec.heightMm * k);
+  const x: number = Math.round((w - sw) / 2);
+  const y: number = h - sh - Math.round(h * 0.03);
+  const flat = renderPreviewCanvas(doc, spec, assets, sw, scratch, false, true);
+  ctx.fillStyle = look.color;
+  ctx.fillRect(x, y, sw, sh);
+  ctx.drawImage(flat, x, y, sw, sh);
+  ctx.strokeStyle = "rgba(20,33,61,0.18)";
+  ctx.strokeRect(x + 0.5, y + 0.5, sw - 1, sh - 1);
 }
 
 /**
@@ -315,6 +346,10 @@ export function queuePicture(
     cardFill?: number;
     /** Asked after drawing: false keeps the picture out of the cache (e.g. drawn before its fonts arrived). */
     cacheable?: () => boolean;
+    /** Mark the empty photo spots. */
+    placeholders?: boolean;
+    /** Mug: the whole wrap below it. */
+    withWrap?: boolean;
   },
 ): Promise<string | null> {
   const run = async (): Promise<string | null> => {
@@ -331,7 +366,8 @@ export function queuePicture(
     const radiusMm: number | undefined = opts.look.wrapRadiusMm;
     const center: number | undefined =
       radiusMm && opts.turnToContent ? bestMugViewCenter(doc.surfaces[0]?.layers ?? [], opts.spec.widthMm, radiusMm) : undefined;
-    drawProductPicture(out, opts.w, opts.h, doc, opts.spec, opts.assets, opts.look, scratchCanvas, PICTURE_BG, center, opts.cardFill);
+    if (opts.withWrap) drawMugWithWrap(out, opts.w, opts.h, doc, opts.spec, opts.assets, opts.look, scratchCanvas, center);
+    else drawProductPicture(out, opts.w, opts.h, doc, opts.spec, opts.assets, opts.look, scratchCanvas, PICTURE_BG, center, opts.cardFill, opts.placeholders);
     const url: string = out.toDataURL("image/jpeg", 0.86);
     if (photosReady(doc, opts.assets) && (opts.cacheable?.() ?? true)) remember(key, url);
     return url;

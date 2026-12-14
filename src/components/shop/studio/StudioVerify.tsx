@@ -34,6 +34,7 @@ import { studioApprovalChecks, studioVariantChoiceKind, studioVerifyNotes } from
 import { OptionPicker, QtyStepper } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
+import { runSizePrices } from "@/lib/walkIn/walkInKinds";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { StudioHostAction, StudioHostChoice, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
@@ -92,6 +93,8 @@ export async function exportStudioForCart(
   look?: StudioProductLook,
   /** Photo originals are uploaded too, to open the design again; `false`: the print file only. */
   withPhotos = true,
+  /** The approval picture of a notebook on its cover colour (white letters vanish on plain white). */
+  onCover = false,
 ): Promise<{ doc: StudioDoc; file: { fileKey: string; fileName: string; sizeBytes?: number }; backFile: { fileKey: string; fileName: string; sizeBytes?: number } | null; thumb: string | null; preview: string | null }> {
   // Cushion: the front is the line's file whichever side is being edited; the back, when there is one, goes beside it.
   const pillow: boolean = api.kind === "pillow";
@@ -125,7 +128,7 @@ export async function exportStudioForCart(
   // without a product look (notebooks), is that very preview (stored once, `storedCartLine`).
   // Thermos: white letters of a red or black one would vanish on a plain white thumbnail — the product picture instead.
   const preview: string | null =
-    (look?.thermos ? productThumbnail(canvas, mainSpec, look, doc, 480, [0.8, 0.65, 0.5]) : look?.fabric ? bothSidesJpeg(pillowPicture(canvas, mainSpec, look, doc, back ? 300 : 420), back?.picture ?? null) : null) ?? studioThumbnail(canvas, 240);
+    (look?.thermos ? productThumbnail(canvas, mainSpec, look, doc, 480, [0.8, 0.65, 0.5]) : look?.fabric ? bothSidesJpeg(pillowPicture(canvas, mainSpec, look, doc, back ? 300 : 420), back?.picture ?? null) : null) ?? (onCover && look?.kind === "notebook" ? studioThumbnail(canvas, 240, look.color) : studioThumbnail(canvas, 240));
   const thumb: string | null =
     (look ? productThumbnail(canvas, mainSpec, look, doc, CART_THUMB_PX, CART_THUMB_QUALITIES) : null) ??
     (preview && preview.length <= 60_000 ? preview : studioThumbnail(canvas, CART_THUMB_PX, "#ffffff", CART_THUMB_QUALITIES));
@@ -258,6 +261,7 @@ function DrawnMugView({ api, magic, bar }: { api: StudioEditorApi; magic: "cold"
 function FlatPreview({ api, magic, side }: { api: StudioEditorApi; magic: "cold" | "hot" | null; side?: StudioSurfaceSpec }) {
   const t = studioShopT(api.lang);
   const vt = studioViewsT(api.lang);
+  const inHost: boolean = useStudioHost() != null;
   const [url, setUrl] = useState<string | null>(null);
   const { doc, renderAssets, version } = api;
   const spec: StudioSurfaceSpec = side ?? api.spec;
@@ -269,7 +273,10 @@ function FlatPreview({ api, magic, side }: { api: StudioEditorApi; magic: "cold"
   return (
     <figure className="m-0 flex flex-col gap-2">
       <div className="relative w-full overflow-hidden rounded-xl border border-(--line)" style={
-          spec.turned
+          inHost && spec.heightMm > spec.widthMm && !spec.turned
+            ? // A cover: its own shape on the product's colour.
+              { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", height: "min(46vh, 420px)", width: "auto", alignSelf: "center" }
+            : spec.turned
             ? // An upright thermos design: a tall strip in the middle.
               { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", height: "60vh", width: "auto", alignSelf: "center" }
             : { aspectRatio: `${spec.widthMm} / ${spec.heightMm}`, background: api.productColor ?? "#ffffff", maxHeight: "60vh", ...(api.kind === "pillow" ? { width: "min(100%, 60vh)", alignSelf: "center" as const } : {}) }
@@ -346,7 +353,8 @@ export function StudioVerifyScreen({
   const host = useStudioHost();
   const { kind, product, variant } = api;
   const colorChoices = useMemo(() => studioColorChoices(product.variants), [product.variants]);
-  const has3d = kind !== "pen";
+  // Walk-in: a notebook without a 3D model (planners) is shown flat at once, not under a «3D» tab.
+  const has3d = kind !== "pen" && !(host && kind === "notebook" && api.item?.has3dPreview === false);
   // A mug without a 3D model gets the drawn mug under the first tab.
   const drawnMug: boolean = kind === "mug" && api.item?.has3dPreview === false;
   const productLook = useStudioProductLook(api);
@@ -396,11 +404,11 @@ export function StudioVerifyScreen({
     try {
       if (host) {
         await host.beforeUpload();
-        const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, host.withPhotos);
+        const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, host.withPhotos, true);
         // The photo keys stay in the design: approved again, only the print file is made anew.
         if (host.withPhotos) api.replaceDoc(made.doc);
         setSaving(null);
-        host.onDone({ variantId: variant.id, layout: toLegacyLayout(made.doc), design: studioDesignText(api.doc), file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, backFile: made.backFile ? { fileKey: made.backFile.fileKey, fileName: made.backFile.fileName } : null, preview: made.preview ?? made.thumb });
+        host.onDone({ variantId: variant.id, layout: toLegacyLayout(made.doc), design: studioDesignText(api.doc), file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, backFile: made.backFile ? { fileKey: made.backFile.fileKey, fileName: made.backFile.fileName } : null, preview: kind === "mug" || kind === "pen" ? (made.thumb ?? made.preview) : (made.preview ?? made.thumb) });
         return;
       }
       const out = await exportStudioForCart(api, setSaving, productLook);
@@ -482,7 +490,7 @@ export function StudioVerifyScreen({
           {/* A tall thermos fills the frame: its buttons go above it, not over the lid. */}
           {kind === "thermos" ? views.bar : null}
           <div
-            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${host ? (kind === "thermos" ? "h-[340px] md:h-[500px]" : "h-[290px] md:h-[460px]") : pillow ? "h-[360px] md:h-[520px]" : kind === "thermos" ? "h-[440px] md:h-[540px]" : "h-[340px] md:h-[460px]"}`}
+            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${host ? (kind === "thermos" ? "h-[260px] md:h-[500px]" : "h-[250px] md:h-[460px]") : pillow ? "h-[360px] md:h-[520px]" : kind === "thermos" ? "h-[440px] md:h-[540px]" : "h-[340px] md:h-[460px]"}`}
             data-studio-verify-3d
           >
             <StudioLive3DLazy
@@ -564,10 +572,15 @@ export function StudioVerifyScreen({
             <span className="text-sm font-semibold text-(--warn)">{t("stockLeft", { n: variant?.stock ?? 0 })}</span>
           ) : null}
         </div>
-        {host && !host.hidePrice && (variant?.tiers?.length ?? 0) > 1 ? (
-          <p className="m-0 text-xs text-(--muted)" data-constructor-tiers>
-            {variant!.tiers!.map((x) => tc("tierFrom", { n: x.minQty, price: formatPrice(x.price, lang) })).join(" · ")}
-          </p>
+        {host && !host.hidePrice && variant && runSizePrices(variant, host.priceOf).length > 1 ? (
+          <ul className="m-0 grid list-none grid-cols-4 gap-1 p-0 text-center text-[11px] leading-tight text-(--muted)" data-constructor-tiers>
+            {runSizePrices(variant, host.priceOf).map((x, i, all) => (
+              <li key={x.minQty} className={`rounded-lg px-1 py-1.5 ${qty >= x.minQty && !(all[i + 1] && qty >= all[i + 1]!.minQty) ? "bg-[#faf3dc]" : "bg-(--soft)"}`}>
+                {tc("tierFrom", { n: x.minQty })}
+                <b className="block text-[13px] text-(--ink)">{formatPrice(x.price, lang)}</b>
+              </li>
+            ))}
+          </ul>
         ) : null}
         {host?.hidePrice ? null : host && quote.status === "done" && !quote.line.ok ? (
           <p className="m-0 border-t border-(--line) pt-3 text-sm font-bold">{tc("noPrice")}</p>

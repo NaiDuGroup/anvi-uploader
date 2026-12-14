@@ -1,6 +1,6 @@
 import { layerBounds, ptToMm, type Rect, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
 import { MUG_HANDLE_ZONE_MM } from "./surfaces";
-import { INITIAL_MARK, fitThermosText, followName, settleLogo } from "./thermosText";
+import { INITIAL_MARK, fitThermosText, followName, lineBreaks, plainSlotText, settleLogo } from "./thermosText";
 
 /**
  * Text boxes after a re-measure (fonts loaded, «Datele mele» filled, template
@@ -143,6 +143,31 @@ function fitThermosSurface(s0: StudioSurface, measure: MeasureText, mode: TextBa
   return changed ? { ...s, layers } : s0;
 }
 
+/**
+ * A caption with a `room`: broken into up to three lines and as large as fits
+ * there, at most its template's size. One with its own line breaks keeps
+ * them; a size set by hand (no longer `autoSize.shown`) stays.
+ */
+function fitCaption(l: StudioTextLayer, measure: MeasureText, surface: StudioSurface, kind: StudioDoc["kind"]): StudioTextLayer {
+  if (l.autoSize && l.autoSize.shown !== l.sizePt) return fitTextLayer(l, measure, null);
+  const base: number = l.autoSize?.base ?? l.sizePt;
+  const w: number = Math.min(l.room!.w * surface.widthMm, textBandWidth(l, surface, kind) ?? Infinity);
+  const h: number = l.room!.h * surface.heightMm;
+  const plain: string = plainSlotText(l, false);
+  let best: { t: StudioTextLayer; k: number } | null = null;
+  for (const text of plain.includes("\n") ? [plain] : lineBreaks(plain)) {
+    const t: StudioTextLayer = { ...l, text, sizePt: base };
+    const m = measure(t);
+    const k: number = Math.min(1, w / m.w, h / m.h);
+    if (!best || k > best.k * 1.04) best = { t, k };
+  }
+  const sizePt: number = Math.max(TEXT_FIT_MIN_PT, Math.floor(base * best!.k * 10) / 10);
+  const { typed: _typed, ...t } = best!.t;
+  void _typed;
+  const next: StudioTextLayer = fitTextLayer({ ...t, sizePt, autoSize: { base, shown: sizePt }, ...(t.text !== plain ? { typed: plain } : {}) }, measure, null);
+  return JSON.stringify(next) === JSON.stringify(l) ? l : next;
+}
+
 /** Every text box of the document re-measured; same object when nothing changed. */
 export function fitDocTexts(doc: StudioDoc, measure: MeasureText, mode: TextBandMode = "none"): StudioDoc {
   let changed = false;
@@ -155,7 +180,7 @@ export function fitDocTexts(doc: StudioDoc, measure: MeasureText, mode: TextBand
     let sChanged = false;
     const layers = s.layers.map((l) => {
       if (l.kind !== "text") return l;
-      const f = fitTextLayer(l, measure, bandFor(l, mode, s, doc.kind));
+      const f = l.room && mode !== "none" ? fitCaption(l, measure, s, doc.kind) : fitTextLayer(l, measure, bandFor(l, mode, s, doc.kind));
       if (f !== l) sChanged = true;
       return f;
     });

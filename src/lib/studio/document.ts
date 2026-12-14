@@ -108,7 +108,9 @@ export const studioTextLayerSchema = z.object({
   autoInk,
   /** Automatic size (`thermosText.ts`): the template's size and the one fitted to the room. A size set by hand differs from `shown`. */
   autoSize: z.object({ base: num(2, 600), shown: num(2, 600), /** Line height of the template (accents may need more). */ lh: num(0.6, 3).optional() }).optional(),
-  /** Upright thermos texts: what the customer typed, when the Studio broke it into lines or wrote it in capitals (`plainSlotText`). */
+  /** The place a caption has (shares of the area): it breaks into lines and takes the largest size that fits (`fitCaption`). */
+  room: z.object({ w: num(0.01, 1), h: num(0.01, 1) }).optional(),
+  /** Upright thermos texts and captions with a `room`: what the customer typed, when the Studio broke it into lines or wrote it in capitals (`plainSlotText`). */
   typed: z.string().max(STUDIO_LIMITS.text).optional(),
 });
 
@@ -143,6 +145,8 @@ export const studioImageLayerSchema = z.object({
 /** Shapes; the `icon*` ones are the small contact pictograms of business-card templates. */
 /** Name of a template hint shape (the «photo here» glyph): drawn on screen, left out of the print file like a sample text. */
 export const STUDIO_SAMPLE_SHAPE = "sample";
+/** Name of the card under a photo (polaroid), drawn right below it. */
+export const PHOTO_EDGE_SHAPE = "photo-edge";
 
 export const STUDIO_SHAPES = [
   "rect",

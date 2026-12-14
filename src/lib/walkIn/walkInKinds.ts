@@ -2,6 +2,7 @@ import type { ShopDesignLayout } from "@/lib/storefront/design";
 import type { ShopProduct, ShopVariant } from "@/lib/storefront/types";
 import { walkInPillowPrice } from "@/lib/pillow/walkInPrice";
 import { walkInThermosPrice } from "@/lib/thermos/walkInPrice";
+import { designerRunTotalMdl } from "@/lib/uv/uvItemRunPrice";
 import { mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 
 /**
@@ -34,11 +35,20 @@ export type WalkInPrice = (variant: ShopVariant, quantity: number, sides: 1 | 2)
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
+/** Set by `walkInModels.ts` for a dealer only. */
+export type WalkInVariant = ShopVariant & { dealerPrice?: number };
+
 /** `price` / `tiers` are this visitor's (`walkInModels.ts`); counted as `POST /api/orders` counts the line. */
 const perPiece: WalkInPrice = (v, quantity) => {
   const unitPrice: number | null = mugUnitPriceMdl({ sellPrice: v.price, dealerPrice: null, priceTiers: v.tiers?.map((t) => ({ minQty: t.minQty, priceMdl: t.price })) }, quantity, "retail");
   return unitPrice == null ? null : { unitPrice, total: round2(unitPrice * quantity) };
 };
+
+/** Run-size prices of a notebook / pen card: the same rule as the server's. */
+const perRun =
+  (kind: "notebook" | "pen"): WalkInPrice =>
+  (v: WalkInVariant, quantity, sides) =>
+    designerRunTotalMdl(kind, { priceTiers: v.tiers?.map((t) => ({ minQty: t.minQty, priceMdl: t.price })), dealerPrice: v.dealerPrice ?? null }, quantity, v.dealerPrice != null ? "dealer" : "retail") ?? perPiece({ ...v, tiers: undefined }, quantity, sides);
 
 export interface WalkInKindConfig {
   price: WalkInPrice;
@@ -63,7 +73,7 @@ const layoutOrder =
       files: [{ fileName: a.file.fileName, fileUrl: a.file.fileKey, copies: quantity, color: "color", paperType: `${kind}_layout` }],
     };
   };
-const studioMade = (kind: "mug" | "notebook" | "pen"): WalkInKindConfig => ({ price: perPiece, hidePriceWhenSignedIn: false, ownFiles: false, withPhotos: true, order: layoutOrder(kind) });
+const studioMade = (kind: "mug" | "notebook" | "pen"): WalkInKindConfig => ({ price: kind === "mug" ? perPiece : perRun(kind), hidePriceWhenSignedIn: false, ownFiles: false, withPhotos: true, order: layoutOrder(kind) });
 
 export const WALK_IN: Record<WalkInKind, WalkInKindConfig> = {
   mug: studioMade("mug"),
@@ -89,10 +99,21 @@ export const WALK_IN: Record<WalkInKind, WalkInKindConfig> = {
   },
 };
 
+/** Price per piece at every run size of the card, as this visitor pays it; one entry without run-size prices. */
+export function runSizePrices(variant: ShopVariant, price: WalkInPrice): { minQty: number; price: number }[] {
+  const steps: number[] = variant.tiers?.length ? variant.tiers.map((t) => t.minQty) : [1];
+  const out: { minQty: number; price: number }[] = [];
+  for (const minQty of steps) {
+    const p = price(variant, minQty, 1);
+    if (p && out.at(-1)?.price !== p.unitPrice) out.push({ minQty, price: p.unitPrice });
+  }
+  return out;
+}
+
 /** Lowest price of a model and whether others of it cost more; null = no price on the card. */
-export function modelPrice(product: Pick<ShopProduct, "variants">): { price: number; from: boolean } | null {
-  const all: number[] = product.variants.flatMap((v) => [v.price, ...(v.tiers ?? []).map((t) => t.price)]).filter((p): p is number => p != null);
+export function modelPrice(product: Pick<ShopProduct, "variants">, price: WalkInPrice): { price: number; from: boolean } | null {
+  const all: number[] = product.variants.flatMap((v) => runSizePrices(v, price).map((x) => x.price));
   if (all.length === 0) return null;
-  const price: number = Math.min(...all);
-  return { price, from: all.some((p) => p !== price) };
+  const low: number = Math.min(...all);
+  return { price: low, from: all.some((p) => p !== low) };
 }

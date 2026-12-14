@@ -339,7 +339,7 @@ export function WalkInConstructor({
   const size = variant?.printCm ?? product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
   const box = { printCm: size, printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale), bodyHex: pillow ? null : (variant?.hex ?? null), lidEnd: kind === "thermos", square: pillow, beforeUpload: ensureTurnstilePass };
   const tPillow = studioPillowT(locale);
-  const sidesText: string[] = pillow ? [tPillow(sides === 2 ? "twoSides" : "oneSide")] : [];
+  const sidesText = (n: 1 | 2): string[] => (pillow ? [tc(n === 2 ? "sides2" : "sides1")] : []);
 
   const action =
     own === "model" ? (
@@ -401,6 +401,7 @@ export function WalkInConstructor({
               models={models}
               value={slug}
               otherHint={otherHint}
+              price={config.price}
               onPick={(s) => {
                 setSlug(s);
                 setVariantId(models.find((m) => m.slug === s)?.variants[0]?.id ?? "");
@@ -434,7 +435,7 @@ export function WalkInConstructor({
         {own === "check" && variant ? (
           <ConstructorStep title={tc("checkTitle")} lead={tc("checkLead")}>
             {[file, ...(sides === 2 ? [fileBack] : [])].map((f, i) => (f?.status === "done" ? <FilePicture key={i} file={f} hex={pillow ? "#ffffff" : variant.hex} noPicture={tc("filePdf")} alt={tc("previewAlt")} /> : null))}
-            <ConstructorChoice lang={locale} hex={hex} text={[variantText || product!.name, ...sidesText].filter(Boolean).join(", ")} onChange={() => show("start")} />
+            <ConstructorChoice lang={locale} hex={hex} text={[variantText || product!.name, ...sidesText(sides)].join(" · ")} onChange={() => show("start")} />
             <ShopLangProvider lang={locale}>
               <div className="flex items-center justify-between gap-4">
                 <b className="text-[15px]">{tc("quantity")}</b>
@@ -464,7 +465,7 @@ export function WalkInConstructor({
               ) : null}
               <span className="flex min-w-0 flex-1 flex-col">
                 <b className="text-[15px] leading-tight">{product!.name}</b>
-                <span className="text-xs text-(--muted)">{[[variantText, ...(pillow ? [tPillow(artwork.backFile ? "twoSides" : "oneSide")] : [])].filter(Boolean).join(", "), tc("pcs", { n: quantity })].filter(Boolean).join(" · ")}</span>
+                <span className="text-xs text-(--muted)">{[variantText, ...sidesText(artwork.backFile ? 2 : 1), tc("pcs", { n: quantity })].filter(Boolean).join(" · ")}</span>
                 {artwork.source === "file" ? <span className="truncate text-xs text-(--muted)">{[artwork.file, artwork.backFile].flatMap((f) => (f ? [f.fileName] : [])).join(", ")}</span> : null}
               </span>
               {total != null ? (

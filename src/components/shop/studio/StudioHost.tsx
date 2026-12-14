@@ -7,7 +7,7 @@ import type { ShopLang } from "@/lib/storefront/i18n";
 import { useLiveQuote, type LiveQuoteState } from "@/lib/storefront/quoteClient";
 import type { ShopProduct, ShopQuoteLine, ShopVariant } from "@/lib/storefront/types";
 import type { StudioDoc, StudioKind } from "@/lib/studio/document";
-import { studioPillowT } from "@/lib/studio/i18n.pillow";
+import { constructorT } from "@/lib/studio/i18n.constructor";
 import { pillowSides } from "@/lib/studio/pillow";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { ConstructorAction, ConstructorChoice } from "@/components/constructor/ConstructorFrame";
@@ -95,8 +95,8 @@ export function StudioHostChoice({ api }: { api: { lang: ShopLang; kind: StudioK
   const { product, variant, kind } = api;
   if (!host || !variant) return null;
   const choice = studioVariantChoiceKind(product.variants);
-  const sides: string[] = kind === "pillow" ? [studioPillowT(api.lang)(pillowSides(api.doc) === 2 ? "twoSides" : "oneSide")] : [];
-  return <ConstructorChoice lang={api.lang} hex={choice === "color" ? variant.hex : null} text={[product.variants.length > 1 ? variant.label : product.name, ...sides].join(", ")} onChange={host.onChangeVariant} />;
+  const sides: string[] = kind === "pillow" ? [constructorT(api.lang)(pillowSides(api.doc) === 2 ? "sides2" : "sides1")] : [];
+  return <ConstructorChoice lang={api.lang} hex={choice === "color" ? variant.hex : null} text={[product.variants.length > 1 ? variant.label : product.name, ...sides].join(" · ")} onChange={host.onChangeVariant} />;
 }
 
 /** The live price of the Studio's product: the shop's quote, or the host page's own price. */
