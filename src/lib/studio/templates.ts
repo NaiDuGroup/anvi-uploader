@@ -1,6 +1,7 @@
 import type { ShopLang } from "@/lib/storefront/i18n";
 import {
   STUDIO_DOC_VERSION,
+  PHOTO_BAND_SHAPE,
   PHOTO_EDGE_SHAPE,
   STUDIO_SAMPLE_SHAPE,
   mmToPt,
@@ -16,7 +17,8 @@ import {
   type StudioTextLayer,
 } from "./document";
 import { recolorForProduct } from "./adapt";
-import { isNearWhite } from "./contrast";
+import { INK_DARK, isNearWhite, readableInk } from "./contrast";
+import { inkForSublimation } from "./mugInk";
 import type { StudioLocalized } from "./i18n";
 import { applyStudioFields, printedFields, type StudioColorFieldKey, type StudioFields } from "./smartFields";
 import { isSheetKind, surfaceBase, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
@@ -198,6 +200,8 @@ export type TplText = {
   slot?: string;
   /** The place it has, shares of the area's width and height: it breaks into lines and takes the largest size that fits (`StudioTextLayer.room`). */
   room?: readonly [number, number];
+  /** The sentence needs it: an untouched sample here stops a walk-in order. */
+  needed?: boolean;
   /** Upright thermos texts that follow the name: its letters one under another, or its first letters (`thermosText.ts`). */
   mark?: "letters" | "initial";
   /** Business cards: the initials of the company / name (a monogram in place of a missing logo). */
@@ -223,6 +227,8 @@ export type TplShape = {
   sample?: boolean;
   /** The card under a photo (polaroid): it goes with its photo (`removePhotoSpot`). */
   photoEdge?: boolean;
+  /** The see-through band under a caption: nothing without a photo behind it. */
+  photoBand?: boolean;
   /** Dropped once the customer typed details but left this field empty. */
   showIf?: SmartTextKey;
 };
@@ -930,7 +936,8 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.bindColor ? { bindColor: l.bindColor } : {}),
         ...(l.slot ? { name: `slot:${l.slot}` } : {}),
         ...(l.mark ? { name: l.mark } : {}),
-        ...(l.room ? { room: { w: l.room[0], h: l.room[1] } } : {}),
+        ...(l.room ? { room: { w: l.room[0], h: l.room[1], cx: l.cx, cy: l.cy } } : {}),
+        ...(l.needed ? { needed: true } : {}),
       };
       return t;
     }
@@ -948,6 +955,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.bindColor ? { bindColor: l.bindColor } : {}),
         ...(l.sample ? { name: STUDIO_SAMPLE_SHAPE } : {}),
         ...(l.photoEdge ? { name: PHOTO_EDGE_SHAPE } : {}),
+        ...(l.photoBand ? { name: PHOTO_BAND_SHAPE } : {}),
       };
     }
     case "photo": {
@@ -1008,7 +1016,13 @@ export function instantiateStudioTemplate(
   if (tpl.onBody && name) filled = { ...filled, surfaces: filled.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.placeholder ? { ...l, text: name, placeholder: false } : l)) })) };
   // Thermos: readable on any body colour, and the template's own colours come back with a white one.
   if (kind === "thermos") return { ...filled, surfaces: filled.surfaces.map((s) => startSizes(startInkSurface(s, productColorHex ?? "#ffffff"))) };
-  if (tpl.keepInk || (kind !== "pen" && !isColouredMug(kind, productColorHex) && !tpl.onBody)) return filled;
+  if (tpl.keepInk) {
+    // Over a photo the template's own ink; without one the caption stands on the product itself.
+    const bare: string = spec.whiteAs ? INK_DARK : readableInk(productColorHex ?? "#ffffff");
+    return { ...filled, surfaces: filled.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.room ? { ...l, room: { ...l.room, inks: { photo: l.color, bare } } } : l)) })) };
+  }
+  if (spec.whiteAs) return { ...filled, surfaces: filled.surfaces.map((s) => inkForSublimation(s, spec.whiteAs!)) };
+  if (kind !== "pen" && !isColouredMug(kind, productColorHex) && !tpl.onBody) return filled;
   // On a pen / a coloured mug the body colour shows: texts that would vanish on it take white / navy.
   return { ...filled, surfaces: filled.surfaces.map((s) => recolorForProduct(s, productColorHex ?? "#ffffff")) };
 }

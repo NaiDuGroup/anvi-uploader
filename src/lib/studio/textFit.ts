@@ -148,7 +148,8 @@ function fitThermosSurface(s0: StudioSurface, measure: MeasureText, mode: TextBa
  * there, at most its template's size. One with its own line breaks keeps
  * them; a size set by hand (no longer `autoSize.shown`) stays.
  */
-function fitCaption(l: StudioTextLayer, measure: MeasureText, surface: StudioSurface, kind: StudioDoc["kind"]): StudioTextLayer {
+function fitCaption(l0: StudioTextLayer, measure: MeasureText, surface: StudioSurface, kind: StudioDoc["kind"], home = false): StudioTextLayer {
+  const l: StudioTextLayer = placeCaption(l0, surface, home);
   if (l.autoSize && l.autoSize.shown !== l.sizePt) return fitTextLayer(l, measure, null);
   const base: number = l.autoSize?.base ?? l.sizePt;
   const w: number = Math.min(l.room!.w * surface.widthMm, textBandWidth(l, surface, kind) ?? Infinity);
@@ -165,7 +166,30 @@ function fitCaption(l: StudioTextLayer, measure: MeasureText, surface: StudioSur
   const { typed: _typed, ...t } = best!.t;
   void _typed;
   const next: StudioTextLayer = fitTextLayer({ ...t, sizePt, autoSize: { base, shown: sizePt }, ...(t.text !== plain ? { typed: plain } : {}) }, measure, null);
-  return JSON.stringify(next) === JSON.stringify(l) ? l : next;
+  return JSON.stringify(next) === JSON.stringify(l0) ? l0 : next;
+}
+
+/**
+ * Where a caption stands: beside its photos, or in the middle of the area when
+ * there is no photo at all (owner, order #11437: not next to blank areas). One
+ * moved by hand stays where it was put.
+ */
+function placeCaption(l: StudioTextLayer, surface: StudioSurface, home: boolean): StudioTextLayer {
+  const { cx, cy, inks } = l.room!;
+  const at = (x: number, y: number) => ({ x: x * surface.widthMm, y: y * surface.heightMm });
+  const places = [at(cx, cy), at(0.5, 0.5)];
+  const bare: boolean = !home && !surface.layers.some((x) => x.kind === "image" && !x.hidden && x.src);
+  const now = { x: l.x + l.w / 2, y: l.y + l.h / 2 };
+  if (!places.some((p) => Math.hypot(p.x - now.x, p.y - now.y) < 0.6)) return l;
+  const to = places[bare ? 1 : 0]!;
+  const color: string = inks && l.color === (bare ? inks.photo : inks.bare) ? (bare ? inks.bare : inks.photo) : l.color;
+  return Math.hypot(to.x - now.x, to.y - now.y) < 0.01 && color === l.color ? l : { ...l, x: to.x - l.w / 2, y: to.y - l.h / 2, color };
+}
+
+/** The document with its captions beside the (still empty) photo spots: pictures of a template in the gallery. */
+export function captionsAtHome(doc: StudioDoc, measure: MeasureText): StudioDoc {
+  if (!doc.surfaces.some((s) => s.layers.some((l) => l.kind === "text" && l.room))) return doc;
+  return { ...doc, surfaces: doc.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.room ? fitCaption(l, measure, s, doc.kind, true) : l)) })) };
 }
 
 /** Every text box of the document re-measured; same object when nothing changed. */

@@ -1,5 +1,6 @@
 "use client";
 
+import { printableColors } from "@/lib/studio/mugInk";
 import { photoDpiNorm } from "@/lib/studio/quality";
 import { useEffect, useRef, useState } from "react";
 import { BG_COLOR_OPTIONS, FONT_OPTIONS, TEXT_COLOR_OPTIONS, filterPaletteByBase } from "@/lib/editor/editorPalette";
@@ -215,7 +216,7 @@ export function BackgroundToolPanel({ ctx }: { ctx: StudioPanelCtx }) {
     <div className="flex flex-col gap-3">
       <PanelTitle>{t("backgroundTitle")}</PanelTitle>
       <Swatches
-        colors={[...colors, "#14213d", "#faf3dc", "#f6eee3", "#c0392b", "#1f6b3a"]}
+        colors={printableColors([...colors, "#14213d", "#faf3dc", "#f6eee3", "#c0392b", "#1f6b3a"], ctx.spec)}
         value={surface.background}
         onChange={(c) => commit(mapSurface(doc, surface.id, (s) => ({ ...s, background: c })), "bg")}
         otherLabel={t("otherColor")}
@@ -378,7 +379,7 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
       ta.current?.select();
     }
   }, [editTextNonce]);
-  const colors = filterPaletteByBase([...(ctx.extraColors ?? []), "#14213d", "#c9a227", "#b5532f", "#3b2a20", ...TEXT_COLOR_OPTIONS], productColor);
+  const colors = printableColors(filterPaletteByBase([...(ctx.extraColors ?? []), "#14213d", "#c9a227", "#b5532f", "#3b2a20", ...TEXT_COLOR_OPTIONS], productColor), ctx.spec);
   const shadowMode: "off" | "light" | "strong" = !l.shadow ? "off" : l.shadow.blurMm > 1.2 ? "strong" : "light";
   return (
     <div className="flex flex-col gap-3">
@@ -468,7 +469,7 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
         />
         {l.stroke ? (
           <>
-            <Swatches colors={["#ffffff", "#14213d", "#000000", "#c9a227"]} value={l.stroke.color} onChange={(c) => c && patch({ stroke: { ...l.stroke!, color: c } }, "strokec")} otherLabel={t("otherColor")} />
+            <Swatches colors={printableColors(["#ffffff", "#14213d", "#000000", "#c9a227"], ctx.spec)} value={l.stroke.color} onChange={(c) => c && patch({ stroke: { ...l.stroke!, color: c } }, "strokec")} otherLabel={t("otherColor")} />
             <Slider label={t("outlineWidth")} value={l.stroke.widthMm} min={0.1} max={2} step={0.05} onChange={(v) => patch({ stroke: { ...l.stroke!, widthMm: v } }, "strokew")} format={(v) => v.toFixed(2)} />
           </>
         ) : null}
@@ -563,7 +564,7 @@ function ImageProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioImageLayer }) {
       <Toggle checked={!!l.frame} onChange={(v) => set({ frame: v ? { color: "#ffffff", widthMm: 1.5 } : undefined }, "frame")} label={t("frame")} />
       {l.frame ? (
         <>
-          <Swatches colors={["#ffffff", "#14213d", "#c9a227", "#000000"]} value={l.frame.color} onChange={(c) => c && set({ frame: { ...l.frame!, color: c } }, "framec")} otherLabel={t("otherColor")} />
+          <Swatches colors={printableColors(["#ffffff", "#14213d", "#c9a227", "#000000"], ctx.spec)} value={l.frame.color} onChange={(c) => c && set({ frame: { ...l.frame!, color: c } }, "framec")} otherLabel={t("otherColor")} />
           <Slider label={t("frameWidth")} value={l.frame.widthMm} min={0.3} max={8} step={0.1} onChange={(v) => set({ frame: { ...l.frame!, widthMm: v } }, "framew")} format={(v) => v.toFixed(1)} />
         </>
       ) : null}
@@ -574,7 +575,7 @@ function ImageProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioImageLayer }) {
 function ShapeProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioShapeLayer }) {
   const { t, doc, commit } = ctx;
   const set = (p: Partial<StudioShapeLayer>, f: string) => commit(updateLayer(doc, l.id, p), `shape:${l.id}:${f}`);
-  const palette = [...(ctx.extraColors ?? []), "#14213d", "#c9a227", "#c0392b", "#1f6b3a", "#2f6fed", "#ffffff", "#000000", "#f2bfcf"];
+  const palette = printableColors([...(ctx.extraColors ?? []), "#14213d", "#c9a227", "#c0392b", "#1f6b3a", "#2f6fed", "#ffffff", "#000000", "#f2bfcf"], ctx.spec);
   return (
     <div className="flex flex-col gap-3">
       <FieldLabel>{t("fill")}</FieldLabel>

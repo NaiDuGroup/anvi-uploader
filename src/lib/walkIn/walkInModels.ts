@@ -33,6 +33,8 @@ const OTHER_NAME: Record<WalkInModelKind, Record<ShopLang, string>> = {
   pen: { ro: "Alt pix", ru: "Другая ручка", en: "Another pen" },
 };
 
+const PLAIN_MUG = "cana-alba";
+
 function product(kind: WalkInModelKind, slug: string, name: string, variants: ShopVariant[], config: SimpleProductConfig | null): ShopProduct {
   return {
     slug,
@@ -67,7 +69,8 @@ export function buildWalkInModels(kind: WalkInModelKind, rows: readonly WalkInMo
     groups.set(key, g);
   }
   // In the order of the shop's catalogue, the cards it does not know after it.
-  const rank = (c: SimpleProductConfig | null): number => (c ? configs.indexOf(c) : configs.length);
+  // The plain white mug, bought most, is the first and so the one marked.
+  const rank = (c: SimpleProductConfig | null): number => (c ? (c.slug === PLAIN_MUG ? -1 : configs.indexOf(c)) : configs.length);
   const models: ShopProduct[] = [...groups].sort((a, b) => rank(a[1].config) - rank(b[1].config)).map(([slug, g]) =>
     product(
       kind,

@@ -5,6 +5,7 @@ import type { StudioKind } from "./document";
 import type { StudioLocalized } from "./i18n";
 import { parseCssColor } from "./legacy";
 import { STUDIO_DEFAULT_PRINT } from "./surfaces";
+import { PHOTO_LAYOUT_PREFIX } from "./walkInPrint";
 import type { StudioTemplate, TplLayer } from "./templates";
 
 /**
@@ -47,9 +48,6 @@ const WHITE = "#ffffff";
 const POLAROID_EDGE = "#d5d0c6";
 const DPI = 300;
 
-const ID_PREFIX = "foto-";
-export const isPhotoLayoutId = (id: string | null | undefined): boolean => id?.startsWith(ID_PREFIX) === true;
-
 /** An old layout at this print size, as template layers. */
 function layers(kind: LayoutKind, id: string, widthMm: number, heightMm: number): TplLayer[] {
   const W: number = cmToPx(widthMm / 10, DPI);
@@ -73,7 +71,7 @@ function layers(kind: LayoutKind, id: string, widthMm: number, heightMm: number)
     const opacity = c.alpha < 1 ? { opacity: c.alpha } : {};
     if (d.kind === "darkBand") {
       dark = true;
-      out.push({ k: "shape", shape: "rect", box: box(d.x, d.y, d.width, d.height), fill: c.hex, ...opacity });
+      out.push({ k: "shape", shape: "rect", box: box(d.x, d.y, d.width, d.height), fill: c.hex, ...opacity, photoBand: true });
     } else out.push({ k: "shape", shape: "heart", box: box(d.x, d.y, d.size, d.size), fill: c.hex, ...opacity });
   }
   if (!old.noText) {
@@ -105,7 +103,7 @@ function template(id: string): StudioTemplate {
   const landscape = at("mug");
   const portrait = at("notebook");
   return {
-    id: `${ID_PREFIX}${id.replace(/_/g, "-")}`,
+    id: `${PHOTO_LAYOUT_PREFIX}${id.replace(/_/g, "-")}`,
     occasion: "love",
     name: NAMES[id]!,
     background: null,

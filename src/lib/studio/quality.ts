@@ -18,7 +18,9 @@ import { defineStudioStrings } from "./i18n";
 import { QR_MIN_MODULE_MM, QR_QUIET_MODULES, layerQrMatrix } from "./qr";
 import type { StudioSurfaceSpec } from "./surfaces";
 import { isNeonRgb } from "./palette";
+import { surfaceOver } from "./mugInk";
 import { textInkBox } from "./textFit";
+import { blockingPhotoSpots, isPhotoLayoutId, neededSample, printedSurface } from "./walkInPrint";
 
 /**
  * «Semafor» — print checks of a Studio design, in plain words (ro / ru / en),
@@ -33,6 +35,10 @@ export const STUDIO_QUALITY_CODES = [
   "designEmpty",
   "photoDpi",
   "photoEmpty",
+  // Walk-in pages (`walkInPrint.ts`).
+  "photoBlurred",
+  "photoOrText",
+  "textNeeded",
   "textPlaceholder",
   "sampleNotPrinted",
   "qrEmpty",
@@ -198,7 +204,9 @@ export function studioColorAt(surface: StudioSurface, px: number, py: number, pr
  * Default colour of a new text placed at `box`: white or navy, whichever reads
  * on what is under its middle (navy over a photo, where nothing is known).
  */
-export function studioInkFor(surface: StudioSurface, box: Rect, productColorHex?: string | null): string {
+export function studioInkFor(surface: StudioSurface, box: Rect, productColorHex?: string | null, spec?: { whiteAs?: string }): string {
+  // White is not printed there: never picked for the customer.
+  if (spec?.whiteAs) return INK_DARK;
   const under: string | null = studioColorAt(surface, box.x + box.w / 2, box.y + box.h / 2, productColorHex);
   return under ? readableInk(under) : INK_DARK;
 }
@@ -276,8 +284,14 @@ export function evaluateStudioQuality(
   const thermos: boolean = doc.kind === "thermos";
   const smallPt: number = thermos ? THERMOS_SMALL_PT : TEXT_YELLOW_PT;
   const textRatio: number | undefined = thermos ? THERMOS_TEXT_RATIO : undefined;
-  for (const surface of doc.surfaces) {
-    const spec: StudioSurfaceSpec | undefined = specs.find((s) => s.id === surface.id) ?? specs[0];
+  for (const drawn of doc.surfaces) {
+    const spec: StudioSurfaceSpec | undefined = specs.find((s) => s.id === drawn.id) ?? specs[0];
+    // Judged as it is printed: the colours over the body of a coloured mug, a walk-in page without its samples.
+    const inked: StudioSurface = spec?.whiteAs ? surfaceOver(drawn, spec.whiteAs) : drawn;
+    const surface: StudioSurface = spec?.walkIn ? printedSurface(inked) : inked;
+    /** Walk-in: the empty photo spots that stop the order; null = every one does. */
+    const layout: boolean = isPhotoLayoutId(doc.templateId);
+    const stops: ReadonlySet<string> | null = spec?.walkIn ? new Set(blockingPhotoSpots(inked, layout).map((l) => l.id)) : null;
     const add = (level: StudioQualityLevel, code: StudioQualityCode, l: StudioLayer, vars?: StudioQualityItem["vars"]) => {
       const id = `${code}:${l.id}`;
       if (seen.has(id)) return;
@@ -320,12 +334,17 @@ export function evaluateStudioQuality(
       // Business cards: an empty logo / photo spot or QR is simply not printed (listed on «Verifică»), not a blocker.
       const emptyLevel: StudioQualityLevel = spec?.trimmed ? "yellow" : "red";
       if (l.kind === "image") {
-        if (!l.src) add(emptyLevel, "photoEmpty", l);
+        if (!l.src) {
+          if (!stops || stops.has(l.id)) add(emptyLevel, stops && layout ? "photoOrText" : "photoEmpty", l);
+        }
         else {
           const dpi: number | null = imageEffectiveDpi(l);
           const norm: number = photoDpiNorm(doc.kind, spec?.dpi ?? 300);
           if (dpi != null && dpi < norm * DPI_YELLOW_SHARE) {
-            add(dpi < norm * DPI_RED_SHARE ? "red" : "yellow", "photoDpi", l, { dpi: Math.round(dpi), norm });
+            // Walk-in: the visitor decides, the words say what comes out.
+            const poor: boolean = dpi < norm * DPI_RED_SHARE;
+            if (poor && spec?.walkIn) add("yellow", "photoBlurred", l, { dpi: Math.round(dpi), norm });
+            else add(poor ? "red" : "yellow", "photoDpi", l, { dpi: Math.round(dpi), norm });
           }
           // A cut-out logo in (nearly) the colour under it prints, but cannot be seen.
           const under: string | null = spec?.trimmed ? null : backgroundAt(surface, index, l.x + l.w / 2, l.y + l.h / 2, base);
@@ -429,7 +448,10 @@ export function evaluateStudioQuality(
             l.kind === "shape" ||
             (l.kind === "qr" && layerQrMatrix(l) != null)),
       );
-    if (!printable) out.push({ id: `designEmpty:${surface.id}`, level: "red", code: "designEmpty", surfaceId: surface.id });
+    const needed: StudioTextLayer | null = spec?.walkIn ? neededSample(inked, (l) => l.kind === "qr" && layerQrMatrix(l) != null) : null;
+    // A text is asked for where the photo is not already.
+    if (needed && !out.some((i) => (i.code === "photoEmpty" || i.code === "photoOrText") && i.surfaceId === surface.id)) add("red", "textNeeded", needed, { text: needed.text.replace(/\n/g, " ").slice(0, 40) });
+    else if (!printable && !out.some((i) => i.code === "photoOrText" && i.surfaceId === surface.id)) out.push({ id: `designEmpty:${surface.id}`, level: "red", code: "designEmpty", surfaceId: surface.id });
   }
   if (doc.kind === "pillow") {
     return out.map((i) => {
@@ -456,6 +478,12 @@ const qualityStrings = defineStudioStrings({
   ro: {
     designEmpty_title: "Designul e gol",
     designEmpty_fix: "Adaugă un text, o fotografie sau alege un șablon.",
+    photoBlurred_title: "Fotografia va ieși neclară la tipar",
+    photoBlurred_fix: "Are doar ~{dpi} dpi la această mărime. Încarcă originalul de pe telefon sau micșorează fotografia. Poți comanda și așa.",
+    photoOrText_title: "Încă nu e nimic de tipărit",
+    photoOrText_fix: "Adaugă o fotografie sau scrie textul.",
+    textNeeded_title: "Scrie textul tău",
+    textNeeded_fix: "„{text}” e doar un exemplu și nu se tipărește.",
     photoDpi_title: "Fotografia e prea mică pentru această mărime",
     photoDpi_fix: "Are ~{dpi} dpi la tipar (ideal {norm}). Micșorează fotografia sau încarcă una mai mare.",
     photoEmpty_title: "Un loc pentru fotografie a rămas gol",
@@ -527,6 +555,12 @@ const qualityStrings = defineStudioStrings({
   ru: {
     designEmpty_title: "Дизайн пустой",
     designEmpty_fix: "Добавьте текст, фото или выберите шаблон.",
+    photoBlurred_title: "Фото напечатается размытым",
+    photoBlurred_fix: "При этом размере всего ~{dpi} dpi. Загрузите оригинал с телефона или уменьшите фото. Заказать можно и так.",
+    photoOrText_title: "Пока нечего печатать",
+    photoOrText_fix: "Добавьте фото или напишите текст.",
+    textNeeded_title: "Напишите свой текст",
+    textNeeded_fix: "«{text}» — только пример, он не печатается.",
     photoDpi_title: "Фото слишком маленькое для этого размера",
     photoDpi_fix: "При печати ~{dpi} dpi (нужно {norm}). Уменьшите фото или загрузите побольше.",
     photoEmpty_title: "Место для фото осталось пустым",
@@ -598,6 +632,12 @@ const qualityStrings = defineStudioStrings({
   en: {
     designEmpty_title: "The design is empty",
     designEmpty_fix: "Add a text or a photo, or pick a template.",
+    photoBlurred_title: "The photo will print blurred",
+    photoBlurred_fix: "Only ~{dpi} dpi at this size. Upload the original from your phone or make the photo smaller. You can order it as it is.",
+    photoOrText_title: "Nothing to print yet",
+    photoOrText_fix: "Add a photo or type a text.",
+    textNeeded_title: "Type your text",
+    textNeeded_fix: "“{text}” is only an example, it is not printed.",
     photoDpi_title: "The photo is too small for this size",
     photoDpi_fix: "It prints at ~{dpi} dpi ({norm} is ideal). Make it smaller or upload a bigger photo.",
     photoEmpty_title: "A photo spot is still empty",

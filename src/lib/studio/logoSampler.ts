@@ -1,6 +1,7 @@
 import { PALETTE_MIN_DISTANCE, colorDistance } from "@/lib/editor/editorPalette";
 import { contrastRatio, relativeLuminance } from "./contrast";
 import type { StudioImageLayer } from "./document";
+import { inkOver } from "./mugInk";
 import { orientedSize, photoEditKey } from "./photoEdit";
 import { drawLayerLocal, type StudioRenderAssets } from "./render";
 
@@ -66,7 +67,7 @@ export function logoLostShare(p: LogoPixels, under: string): number {
 const cache = new WeakMap<object, Map<string, LogoPixels | null>>();
 
 /** `imageLostShare` of the quality check, from the editor's pictures (browser only). */
-export function studioLogoSampler(assets: StudioRenderAssets): ((layer: StudioImageLayer, under: string) => number | null) | null {
+export function studioLogoSampler(assets: StudioRenderAssets, /** Sublimation on this body: the picture's white is the body. */ whiteAs?: string): ((layer: StudioImageLayer, under: string) => number | null) | null {
   if (typeof document === "undefined") return null;
   return (layer, under) => {
     const raw = layer.src ? assets.image(layer) : null;
@@ -93,6 +94,7 @@ export function studioLogoSampler(assets: StudioRenderAssets): ((layer: StudioIm
       }
       byEdit.set(key, pixels);
     }
-    return pixels ? logoLostShare(pixels, under) : null;
+    if (!pixels) return null;
+    return logoLostShare(whiteAs ? { ...pixels, colors: pixels.colors.map((c) => ({ ...c, hex: inkOver(c.hex, whiteAs) })) } : pixels, under);
   };
 }

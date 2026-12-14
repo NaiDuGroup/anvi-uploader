@@ -221,7 +221,7 @@ function MugScene({
         bodyColorHex: magic === "cold" ? MAGIC_COLD_HEX : "#ffffff",
         handleColorHex: MAGIC_COLD_HEX,
         innerColorHex: typeof own.innerColorHex === "string" && own.innerColorHex ? base.innerColorHex : "#ffffff",
-        rimColorHex: typeof own.rimColorHex === "string" && own.rimColorHex ? base.rimColorHex : "#ffffff",
+        rimColorHex: typeof own.rimColorHex === "string" && own.rimColorHex ? base.rimColorHex : typeof own.innerColorHex === "string" && own.innerColorHex ? base.innerColorHex : "#ffffff",
       }
     : base;
   const shape = useMemo(() => parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(c.shape ?? {}) }), [c.shape]);

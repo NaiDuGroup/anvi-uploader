@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StudioDoc, StudioKind } from "@/lib/studio/document";
-import { renderPreviewCanvas } from "@/lib/studio/exportClient";
+import { overBody, renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { studioMugLook, mugLookKey, type StudioMugLook } from "@/lib/studio/mugLook";
 import { bestMugViewCenter, drawMugMockup, drawPenMockup } from "@/lib/studio/productMockup";
 import { THERMOS_PICTURE_ASPECT, drawThermosMockup } from "@/lib/studio/thermosMockup";
@@ -261,7 +261,7 @@ export function productThumbnail(
       c.height = Math.round(width / PICTURE_ASPECT.mug);
       const ctx = c.getContext("2d");
       if (!ctx) return null;
-      drawMugMockup(ctx, c.width, c.height, design, print, look.mug, "#ffffff", bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, look.wrapRadiusMm ?? 0));
+      drawMugMockup(ctx, c.width, c.height, spec.whiteAs ? overBody(design, spec.whiteAs) : design, print, look.mug, "#ffffff", bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, look.wrapRadiusMm ?? 0));
     } else if (look.thermos) {
       c.width = width;
       c.height = Math.round(width / PICTURE_ASPECT.thermos);

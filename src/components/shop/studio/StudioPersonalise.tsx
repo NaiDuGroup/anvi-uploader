@@ -20,7 +20,7 @@ import { instantiateStudioTemplate, studioTemplateById } from "@/lib/studio/temp
 import { canBringBack, turnThermosDoc } from "@/lib/studio/turnThermos";
 import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { pillowSideDoc, pillowSides } from "@/lib/studio/pillow";
-import { photoDpiNorm } from "@/lib/studio/quality";
+import { photoDpiNorm, studioQualityMessage } from "@/lib/studio/quality";
 import { STUDIO_TEXT_FIELD_KEYS } from "@/lib/studio/smartFields";
 import { plainSlotText } from "@/lib/studio/thermosText";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
@@ -36,7 +36,8 @@ import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./Stud
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
 import { dpiLevel } from "./StudioPanels";
-import { Icon, STUDIO_ICONS, Slider, inputCls } from "./StudioUi";
+import { isPhotoLayoutId } from "@/lib/studio/walkInPrint";
+import { Icon, STUDIO_ICONS, Segmented, Slider, inputCls } from "./StudioUi";
 
 /**
  * «Personalizează» (Studio v2): after a template, only its slots — photos
@@ -101,6 +102,8 @@ export function StudioPersonalise({
   const price: number | null =
     quote.status === "done" && quote.line.ok ? quote.line.total : quote.status === "loading" && quote.previous?.ok ? quote.previous.total : null;
 
+  /** What stops the order, said at the button itself. */
+  const red = q.items.find((i) => i.level === "red");
   const go = () => {
     if (q.blocks || q.yellow > 0) setDialog(true);
     else onContinue();
@@ -250,7 +253,7 @@ export function StudioPersonalise({
                 label={s.field === "text" || !FIELD_LABEL[s.field] ? ts("slotText", { n: s.index }) : ts(FIELD_LABEL[s.field]!)}
                 layer={layerOf(s.layerId) as StudioTextLayer}
                 upright={layout === "across"}
-                onChange={(v) => api.setDoc(fitAllTextBoxes(setSlotText(api.doc, s.layerId, v), "all"), `personalise:${s.layerId}`)}
+                onChange={(v) => api.updateDoc((d) => fitAllTextBoxes(setSlotText(d, s.layerId, v), "all"), `personalise:${s.layerId}`)}
               />
             ),
           )}
@@ -259,7 +262,7 @@ export function StudioPersonalise({
         {q.red || q.yellow ? <StudioQualityList q={q} lang={api.lang} onPick={(it) => pickItem(it)} /> : null}
 
         {host ? (
-          <StudioHostAction data-studio-personalise-continue onClick={go} disabled={q.blocks} note={q.blocks ? t("qualityBlocked") : undefined}>
+          <StudioHostAction data-studio-personalise-continue onClick={go} disabled={q.blocks} note={red ? studioQualityMessage(red, api.lang).title : undefined}>
             {tc(api.item?.has3dPreview === false ? "toCheck" : "toCheck3d")}
             {price != null && !host.hidePrice ? ` · ${formatPrice(price, api.lang)}` : ""}
           </StudioHostAction>
@@ -382,6 +385,7 @@ function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi;
   const [error, setError] = useState(false);
   const [tools, setTools] = useState(false);
   const tp = studioPhotoT(api.lang);
+  const tc = constructorT(api.lang);
   const BOX = 128;
   const ratio: number = layer ? layer.w / layer.h : 1;
   const boxW: number = ratio >= 1 ? BOX : Math.round(BOX * ratio);
@@ -404,7 +408,11 @@ function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi;
   }, [layer, assets, boxW, boxH, pxPerMm, api.version]);
 
   if (!layer) return null;
-  const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop">>, tag?: string) => api.setDoc(fitAllTextBoxes(setSlotPhoto(api.doc, layer.id, patch), patch.src ? "all" : "none"), tag);
+  const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop" | "fit">>, tag?: string) => api.updateDoc((d) => fitAllTextBoxes(setSlotPhoto(d, layer.id, patch), patch.src ? "all" : "none"), tag);
+  // The whole picture with the product round it, or the place filled and the rest cut.
+  const whole: boolean = layer.fit === "contain";
+  const ownFile: boolean = layer.w >= api.spec.widthMm - 0.5 && layer.h >= api.spec.heightMm - 0.5;
+  const offShape: boolean = ownFile && !!layer.src && Math.abs(orientedSize(layer.src).w / orientedSize(layer.src).h / (layer.w / layer.h) - 1) > 0.02;
   const zoomBy = (f: number) => set({ crop: { ...layer.crop, zoom: Math.max(1, Math.min(3, Math.round(layer.crop.zoom * f * 100) / 100)) } }, `zoom:${layer.id}`);
   const dpi: number | null = imageEffectiveDpi(layer);
   const lowRes: boolean = dpi != null && dpiLevel(dpi, photoDpiNorm(api.kind, api.spec.dpi)) === "low";
@@ -485,10 +493,10 @@ function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi;
             <Icon d={STUDIO_ICONS.images} size={18} />
             {layer.src ? ts("photoChange") : ts("photoPick")}
           </button>
-          {/* Walk-in: a layout for three photos with two of them prints too, as it always did there. */}
-          {host && !layer.src && slots > 1 ? (
+          {/* Walk-in: a template may go without one of its photos (a photo layout does by itself). */}
+          {host && !layer.src && slots > 1 && !isPhotoLayoutId(api.doc.templateId) ? (
             <button type="button" data-studio-slot-remove onClick={() => api.setDoc(removePhotoSpot(api.doc, layer.id))} className="min-h-11 text-sm font-semibold text-(--muted) underline">
-              {constructorT(api.lang)("noPhoto")}
+              {tc("noPhoto")}
             </button>
           ) : null}
           {layer.src ? (
@@ -515,6 +523,22 @@ function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi;
           ) : null}
         </div>
       </div>
+      {host && layer.src ? (
+        <Segmented
+          label={tc("photoFit")}
+          options={[
+            { value: "contain", label: tc("photoWhole") },
+            { value: "cover", label: tc("photoFill") },
+          ]}
+          value={whole ? "contain" : "cover"}
+          onChange={(v) => set({ fit: v === "contain" ? "contain" : undefined, crop: { zoom: 1, ox: 0, oy: 0 } })}
+        />
+      ) : null}
+      {host && offShape ? (
+        <p role="status" className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-[13px] font-semibold text-[#6b5910]" data-studio-offshape={whole ? "contain" : "cover"}>
+          {tc(whole ? "offShapeWhole" : "offShapeFill", { size: `${String(Math.round(api.spec.widthMm) / 10).replace(".", api.lang === "en" ? "." : ",")} × ${String(Math.round(api.spec.heightMm) / 10).replace(".", api.lang === "en" ? "." : ",")}` })}
+        </p>
+      ) : null}
       {layer.src ? <span className="text-xs text-(--muted)">{tp("frameHint")}</span> : null}
       {layer.src ? (
         <button

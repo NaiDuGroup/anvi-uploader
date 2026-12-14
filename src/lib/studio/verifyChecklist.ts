@@ -55,9 +55,9 @@ export interface StudioVerifyNotes {
  * business cards (`card`), where an untouched sample is not printed: it is
  * listed with the empty fields (`sampleText`). Flyers likewise.
  */
-export function studioVerifyNotes(doc: StudioDoc): StudioVerifyNotes {
-  // Business cards and flyers (trimmed sheets): untouched samples are not printed.
-  const card: boolean = isSheetKind(doc.kind);
+export function studioVerifyNotes(doc: StudioDoc, walkIn = false): StudioVerifyNotes {
+  // Business cards and flyers (trimmed sheets), walk-in pages: untouched samples are not printed.
+  const card: boolean = walkIn || isSheetKind(doc.kind);
   const out: StudioVerifyNotes = { samples: [], notPrinted: [] };
   for (const s of doc.surfaces) {
     for (const l of s.layers) {

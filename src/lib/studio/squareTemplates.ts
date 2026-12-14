@@ -233,7 +233,7 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
       square: [
         at("heart", 0.5, 0.2, 0.2, ROSE),
         text({ cy: 0.47, w: 0.9, size: 0.1, font: "Playfair Display", color: "#6b2239", text: L("Celei mai bune", "Самой лучшей", "To the best"), bold: false }),
-        text({ cy: 0.65, w: 0.92, size: 0.17, font: "Lobster", color: ROSE, text: L("mame", "маме", "mum ever"), ph: true, bold: false }),
+        text({ cy: 0.65, w: 0.92, size: 0.17, font: "Lobster", color: ROSE, text: L("mame", "маме", "mum ever"), ph: true, needed: true, bold: false }),
         text({ cy: 0.86, w: 0.8, size: 0.05, font: "Montserrat", color: "#6b2239", bind: "name", text: L("cu drag, Ana", "с любовью, Анна", "with love, Ana") }),
       ],
     },

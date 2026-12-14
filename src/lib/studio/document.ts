@@ -109,7 +109,19 @@ export const studioTextLayerSchema = z.object({
   /** Automatic size (`thermosText.ts`): the template's size and the one fitted to the room. A size set by hand differs from `shown`. */
   autoSize: z.object({ base: num(2, 600), shown: num(2, 600), /** Line height of the template (accents may need more). */ lh: num(0.6, 3).optional() }).optional(),
   /** The place a caption has (shares of the area): it breaks into lines and takes the largest size that fits (`fitCaption`). */
-  room: z.object({ w: num(0.01, 1), h: num(0.01, 1) }).optional(),
+  room: z
+    .object({
+      w: num(0.01, 1),
+      h: num(0.01, 1),
+      /** Its middle beside the photos (shares); without any photo the caption stands in the middle of the area. */
+      cx: num(0, 1),
+      cy: num(0, 1),
+      /** The ink over a photo, and the one straight on the product. */
+      inks: z.object({ photo: hex, bare: hex }).optional(),
+    })
+    .optional(),
+  /** A sample its template makes no sense without («Самой лучшей …»). */
+  needed: z.boolean().optional(),
   /** Upright thermos texts and captions with a `room`: what the customer typed, when the Studio broke it into lines or wrote it in capitals (`plainSlotText`). */
   typed: z.string().max(STUDIO_LIMITS.text).optional(),
 });
@@ -147,6 +159,8 @@ export const studioImageLayerSchema = z.object({
 export const STUDIO_SAMPLE_SHAPE = "sample";
 /** Name of the card under a photo (polaroid), drawn right below it. */
 export const PHOTO_EDGE_SHAPE = "photo-edge";
+/** Name of the see-through band that keeps a caption readable over a photo. */
+export const PHOTO_BAND_SHAPE = "photo-band";
 
 export const STUDIO_SHAPES = [
   "rect",

@@ -14,6 +14,7 @@ import {
 } from "@/lib/studio/document";
 import { orientedSize } from "@/lib/studio/photoEdit";
 import { readableInk } from "@/lib/studio/contrast";
+import { isSampleText } from "@/lib/studio/walkInPrint";
 import { fitTextBox } from "@/lib/studio/fonts";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { canvasMargin, fitCanvas, selectionPadding, type CanvasReserve } from "@/lib/studio/canvasFit";
@@ -492,8 +493,13 @@ export function StudioCanvas(props: StudioCanvasProps) {
             </Group>
           </Layer>
 
-          {/* Layers, clipped to the print area. */}
-          <Layer>
+          {/* Layers, clipped to the print area. On a coloured sublimation mug they lie over its colour: white is not printed. */}
+          <Layer
+            ref={(n) => {
+              const c: HTMLCanvasElement | undefined = n?.getCanvas()._canvas;
+              if (c) c.style.mixBlendMode = spec.whiteAs ? "multiply" : "";
+            }}
+          >
             <Group x={ox} y={oy} scaleX={scale} scaleY={scale} clipX={0} clipY={0} clipWidth={W} clipHeight={H}>
               {surface.layers.map((l) =>
                 l.hidden ? null : (
@@ -517,6 +523,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
                       const c = nativeOf(ctx);
                       const abs = shape.getAbsoluteScale();
                       c.save();
+                      // Walk-in: an untouched sample is a hint here, it is not printed.
+                      if (spec.walkIn && isSampleText(l, surface)) c.globalAlpha *= 0.35;
                       if (Math.abs(abs.x - abs.y) < 1e-3 && abs.x > 0) {
                         c.scale(1 / abs.x, 1 / abs.y);
                         drawLayerLocal(c, l, assets, { pxPerMm: abs.x, placeholders: true, placeholderLabel });

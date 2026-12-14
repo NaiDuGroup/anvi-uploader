@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { adaptStudioDoc, isBlankDesign } from "@/lib/studio/adapt";
+import { isMagicMug } from "@/lib/studio/mugLook";
 import type { StudioDoc, StudioKind } from "@/lib/studio/document";
 import { renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { studioPreviewT } from "@/lib/studio/i18n.preview";
@@ -187,6 +188,8 @@ function CrossCard({
 /** What shows through a transparent design: the pen / mug body or the notebook cover. */
 export function targetProductColor(item: StudioCatalogItem | null | undefined): string | null {
   if (!item) return null;
+  // A heat-changing mug is white under its coating.
+  if (isMagicMug(item)) return "#ffffff";
   const c: unknown = item.bodyColorHex ?? item.coverColorHex;
   return typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c) ? c : null;
 }

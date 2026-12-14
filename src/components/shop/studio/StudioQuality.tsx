@@ -11,7 +11,7 @@ import {
   type StudioQualityItem,
 } from "@/lib/studio/quality";
 import { PHOTO_EDGE_SHAPE } from "@/lib/studio/document";
-import { isPhotoLayoutId } from "@/lib/studio/photoLayouts";
+import { isPhotoLayoutId } from "@/lib/studio/walkInPrint";
 import { studioLogoSampler } from "@/lib/studio/logoSampler";
 import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import type { StudioEditorApi } from "./StudioApp";
@@ -35,7 +35,7 @@ export function useStudioQuality(api: Pick<StudioEditorApi, "doc" | "specs" | "p
   const { doc, specs, productColor, renderAssets, version } = api;
   return useMemo(() => {
     const photoColorAt = renderAssets ? studioPhotoSampler(doc, specs, renderAssets) : null;
-    const imageLostShare = renderAssets ? studioLogoSampler(renderAssets) : null;
+    const imageLostShare = renderAssets ? studioLogoSampler(renderAssets, specs[0]?.whiteAs) : null;
     const all = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
     // The photo layouts of print.anvi.md have their photos where they always were printed: not «too close to the edge».
     const photos = isPhotoLayoutId(doc.templateId) ? new Set(doc.surfaces.flatMap((s) => s.layers).filter((l) => l.kind === "image" || l.name === PHOTO_EDGE_SHAPE || (l.kind === "shape" && l.shape === "heart")).map((l) => l.id)) : null;

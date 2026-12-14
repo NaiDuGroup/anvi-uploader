@@ -13,6 +13,7 @@ import {
   type StudioSurface,
   type StudioTextLayer,
 } from "./document";
+import { inkForSublimation } from "./mugInk";
 import { INK_LIGHT, isHardToRead, isNearWhite, readableInk } from "./contrast";
 import { withoutAutoInk } from "./productInk";
 import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
@@ -295,7 +296,7 @@ export function adaptStudioDoc(
     id: studioId("d"),
     kind: toKind,
     surfaces: surfaces.map((s) => {
-      const r: StudioSurface = recolorForProduct(s, opts.productColorHex);
+      const r: StudioSurface = spec.whiteAs ? inkForSublimation(s, spec.whiteAs) : recolorForProduct(s, opts.productColorHex);
       return { ...r, layers: withNewIds(r.layers) };
     }),
   };

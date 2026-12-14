@@ -11,7 +11,7 @@ import { maxOrderQty, showsLowStock } from "@/lib/storefront/stock";
 import type { ShopQuoteLine } from "@/lib/storefront/types";
 import { uploadArtwork } from "@/lib/storefront/upload";
 import { updateLayer, type StudioDoc, type StudioImageLayer } from "@/lib/studio/document";
-import { CART_THUMB_PX, CART_THUMB_QUALITIES, exportStudioPng, renderPreviewCanvas, studioThumbnail } from "@/lib/studio/exportClient";
+import { CART_THUMB_PX, CART_THUMB_QUALITIES, exportStudioPng, overBody, renderPreviewCanvas, studioThumbnail } from "@/lib/studio/exportClient";
 import { studioPenT } from "@/lib/studio/i18n.pen";
 import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { PILLOW_BACK_ID, pillowSides } from "@/lib/studio/pillow";
@@ -128,7 +128,7 @@ export async function exportStudioForCart(
   // without a product look (notebooks), is that very preview (stored once, `storedCartLine`).
   // Thermos: white letters of a red or black one would vanish on a plain white thumbnail — the product picture instead.
   const preview: string | null =
-    (look?.thermos ? productThumbnail(canvas, mainSpec, look, doc, 480, [0.8, 0.65, 0.5]) : look?.fabric ? bothSidesJpeg(pillowPicture(canvas, mainSpec, look, doc, back ? 300 : 420), back?.picture ?? null) : null) ?? (onCover && look?.kind === "notebook" ? studioThumbnail(canvas, 240, look.color) : studioThumbnail(canvas, 240));
+    (look?.thermos ? productThumbnail(canvas, mainSpec, look, doc, 480, [0.8, 0.65, 0.5]) : look?.fabric ? bothSidesJpeg(pillowPicture(canvas, mainSpec, look, doc, back ? 300 : 420), back?.picture ?? null) : null) ?? (mainSpec.whiteAs ? studioThumbnail(overBody(canvas, mainSpec.whiteAs), 240, mainSpec.whiteAs) : onCover && look?.kind === "notebook" ? studioThumbnail(canvas, 240, look.color) : studioThumbnail(canvas, 240));
   const thumb: string | null =
     (look ? productThumbnail(canvas, mainSpec, look, doc, CART_THUMB_PX, CART_THUMB_QUALITIES) : null) ??
     (preview && preview.length <= 60_000 ? preview : studioThumbnail(canvas, CART_THUMB_PX, "#ffffff", CART_THUMB_QUALITIES));
@@ -364,7 +364,10 @@ export function StudioVerifyScreen({
   const pt = studioPenT(lang);
   const views = useMugViewControls(api);
   const choiceKind = useMemo(() => studioVariantChoiceKind(product.variants), [product.variants]);
-  const notes = useMemo(() => studioVerifyNotes(api.doc), [api.doc]);
+  const walkIn: boolean = host != null;
+  // The walk-in frame is low: two rows of buttons (a heat-changing mug) would cover the mug.
+  const barAbove: boolean = kind === "thermos" || (walkIn && views.magic != null);
+  const notes = useMemo(() => studioVerifyNotes(api.doc, walkIn), [api.doc, walkIn]);
   // In a host the design comes back from the last step with the upload keys of its photos: the same picture, still approved.
   const [approved, setApproved] = useStudioApproval([variant?.id, host ? studioDesignText(api.doc) : api.doc]);
   // The step opens at its top (title and preview), not where the form above was scrolled to.
@@ -489,7 +492,7 @@ export function StudioVerifyScreen({
         ) : view === "3d" && has3d ? (
           <>
           {/* A tall thermos fills the frame: its buttons go above it, not over the lid. */}
-          {kind === "thermos" ? views.bar : null}
+          {barAbove ? views.bar : null}
           <div
             className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${host ? (kind === "thermos" ? "h-[260px] md:h-[500px]" : "h-[250px] md:h-[460px]") : pillow ? "h-[360px] md:h-[520px]" : kind === "thermos" ? "h-[440px] md:h-[540px]" : "h-[340px] md:h-[460px]"}`}
             data-studio-verify-3d
@@ -508,7 +511,7 @@ export function StudioVerifyScreen({
               thermosView={views.thermosView}
               className="h-full w-full"
             />
-            {views.bar && kind !== "thermos" ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
+            {views.bar && !barAbove ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
             {can3d && kind === "mug" && api.item?.has3dPreview !== false ? (
               <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt("viewsHint")}</span>
             ) : null}
@@ -670,7 +673,7 @@ export function StudioVerifyScreen({
                 <span className="text-xs font-bold text-(--muted)">{vt("notPrintedTitle")}</span>
                 {notes.notPrinted.map((n) => (
                   <span key={n.layerId} className="text-xs">
-                    {vt(n.what === "photoSpot" ? "notPrintedPhoto" : n.what === "qrEmpty" ? "notPrintedQr" : "notPrintedHidden")}
+                    {n.what === "sampleText" ? `«${n.text}»` : vt(n.what === "photoSpot" ? "notPrintedPhoto" : n.what === "qrEmpty" ? "notPrintedQr" : "notPrintedHidden")}
                   </span>
                 ))}
               </div>

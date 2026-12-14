@@ -1,5 +1,6 @@
 "use client";
 
+import { printedSurface } from "./walkInPrint";
 import { exportCanvasAsBlob } from "@/lib/mug/exportLayout";
 import type { StudioDoc } from "./document";
 import { prepareStudioFonts } from "./fonts";
@@ -21,7 +22,27 @@ function paint(canvas: HTMLCanvasElement, doc: StudioDoc, spec: StudioSurfaceSpe
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const surface = doc.surfaces.find((s) => s.id === spec.id) ?? doc.surfaces[0]!;
-  drawPrintArea(ctx, surface, spec, assets, pxW, pxH, { placeholders, asPrinted });
+  // A walk-in page shows what it prints: no untouched samples, in no picture and not in the file.
+  drawPrintArea(ctx, spec.walkIn ? printedSurface(surface) : surface, spec, assets, pxW, pxH, { placeholders, asPrinted });
+}
+
+/**
+ * A design as sublimation lays it on a coloured body: white stays the body's
+ * colour, the other colours lie over it (`mugInk.ts`). Clear parts stay clear.
+ */
+export function overBody(design: HTMLCanvasElement, bodyHex: string): HTMLCanvasElement {
+  const out = document.createElement("canvas");
+  out.width = design.width;
+  out.height = design.height;
+  const ctx = out.getContext("2d");
+  if (!ctx) return design;
+  ctx.drawImage(design, 0, 0);
+  ctx.globalCompositeOperation = "multiply";
+  ctx.fillStyle = bodyHex;
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.globalCompositeOperation = "destination-in";
+  ctx.drawImage(design, 0, 0);
+  return out;
 }
 
 /**
@@ -43,6 +64,15 @@ export function renderPreviewCanvas(
   const canvas: HTMLCanvasElement = into ?? document.createElement("canvas");
   const k: number = maxSidePx / Math.max(spec.widthMm, spec.heightMm);
   paint(canvas, doc, spec, assets, Math.max(1, Math.round(spec.widthMm * k)), Math.max(1, Math.round(spec.heightMm * k)), placeholders, asPrinted);
+  if (spec.whiteAs) {
+    const seen: HTMLCanvasElement = overBody(canvas, spec.whiteAs);
+    const ctx = canvas.getContext("2d");
+    if (ctx && seen !== canvas) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(seen, 0, 0);
+    }
+  }
   return canvas;
 }
 

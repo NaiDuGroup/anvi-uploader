@@ -7,6 +7,7 @@ import { useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { studioEditorPath } from "@/lib/storefront/design";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopProduct, ShopVariant } from "@/lib/storefront/types";
+import { whiteOnMug } from "@/lib/studio/mugInk";
 import { inkForProduct } from "@/lib/studio/productInk";
 import { adaptStudioDoc } from "@/lib/studio/adapt";
 import { emptyStudioDoc, studioId, type StudioDoc, type StudioKind, type StudioTextLayer } from "@/lib/studio/document";
@@ -43,7 +44,7 @@ import { StudioAdded, type StudioAlsoProduct } from "./StudioAdded";
 import { StudioApparelBody, type ApparelPageData } from "./StudioApparel";
 import { STUDIO_HOST_PHASES, useStudioHost, useStudioQuote } from "./StudioHost";
 import { STUDIO_TOOLS, StudioApp, type StudioCatalogItem, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
-import { StudioCrossSell, type StudioCrossSellTarget } from "./StudioCrossSell";
+import { StudioCrossSell, targetProductColor, type StudioCrossSellTarget } from "./StudioCrossSell";
 import { StudioMyDataPanel } from "./StudioMyData";
 import { StudioPenForm } from "./StudioPenForm";
 import { addLayer } from "@/lib/studio/document";
@@ -385,7 +386,7 @@ function StudioShopBody({
           slug: p.slug,
           name: p.name,
           priceText: p.price != null ? formatPrice(p.price, lang) : null,
-          specs: studioSurfaces(p.kind, printOfItem(p.kind, item)),
+          specs: studioSurfaces(p.kind, printOfItem(p.kind, item)).map((s) => ({ ...s, whiteAs: whiteOnMug(p.kind, null, targetProductColor(item)) })),
           item,
         };
       }),

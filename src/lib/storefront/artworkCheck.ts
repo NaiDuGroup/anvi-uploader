@@ -41,3 +41,8 @@ export function shapeFarFrom(px: { width: number; height: number } | null, cm: {
   const r: number = px.width / px.height / (cm.widthCm / cm.heightCm);
   return r > 1.6 || r < 1 / 1.6;
 }
+
+/** A thermos file of another shape than its area, lying or standing: it comes out small or cropped. */
+export function artworkOffShape(px: { width: number; height: number } | null, printCm: { widthCm: number; heightCm: number }): boolean {
+  return shapeFarFrom(px, printCm) && shapeFarFrom(px, { widthCm: printCm.heightCm, heightCm: printCm.widthCm });
+}

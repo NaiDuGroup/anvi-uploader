@@ -4,11 +4,13 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { STUDIO_PHOTO_MAX_BYTES, STUDIO_PHOTO_TYPES } from "@/lib/studio/assets";
 import { addLayer, emptyStudioDoc, type StudioDoc, type StudioImageSrc, type StudioKind } from "@/lib/studio/document";
-import { fitAllTextBoxes, loadTextFonts, onStudioFontsLoaded } from "@/lib/studio/fonts";
+import { captionsAtHome } from "@/lib/studio/textFit";
+import { fitAllTextBoxes, loadTextFonts, measureText, onStudioFontsLoaded } from "@/lib/studio/fonts";
 import { studioShopT } from "@/lib/studio/i18n.shop";
 import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { studioStartT } from "@/lib/studio/i18n.start";
 import { PILLOW_FRONT_ID, applyTemplateToSide, pillowSides } from "@/lib/studio/pillow";
+import { pdfPagePicture } from "@/lib/studio/pdfPicture";
 import { newImageLayer } from "@/lib/studio/layerFactory";
 import { photoEditKey } from "@/lib/studio/photoEdit";
 import { PHOTO_LAYOUTS, photoLayoutsFor } from "@/lib/studio/photoLayouts";
@@ -17,6 +19,7 @@ import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { applyStudioFields, type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { isNearWhite } from "@/lib/studio/contrast";
+import { evaluateStudioQuality } from "@/lib/studio/quality";
 import { initialSurfaceBases, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import {
   STUDIO_INDUSTRIES,
@@ -61,12 +64,12 @@ export async function studioDocFromTemplate(
 }
 
 /** The customer's photos over the whole print area («cover»), ready to pan / zoom. */
-function photoOnlyDoc(kind: StudioKind, productSpecs: readonly StudioSurfaceSpec[], photo: StudioImageSrc): StudioDoc {
+function photoOnlyDoc(kind: StudioKind, productSpecs: readonly StudioSurfaceSpec[], photo: StudioImageSrc, whole = false): StudioDoc {
   // Thermos: a tall picture stands on it, a wide one lies along it.
   const specs = kind === "thermos" ? thermosSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.5 ? "across" : "along") : productSpecs;
   const d = emptyStudioDoc(kind, initialSurfaceBases(specs));
   const s = d.surfaces[0]!;
-  const layer = { ...newImageLayer(s, photo), x: 0, y: 0, w: s.widthMm, h: s.heightMm, rotation: 0 };
+  const layer = { ...newImageLayer(s, photo), x: 0, y: 0, w: s.widthMm, h: s.heightMm, rotation: 0, ...(whole ? { fit: "contain" as const } : {}) };
   return addLayer(d, s.id, layer);
 }
 
@@ -129,9 +132,10 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
       async () => {
         const r = await starterDoc(tpl, { kind, specs, lang, fields, photos, productColor });
         if (!r.fontsReady && !cancelled) off = onStudioFontsLoaded(() => setFontsEpoch((n) => n + 1));
-        return r.doc;
+        return photos.length ? r.doc : captionsAtHome(r.doc, measureText);
       },
-      { w: size.w, h: size.h, spec: specs[0]!, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, withWrap: kind === "mug" && tpl?.onBody === true },
+      // The gallery shows a template filled in with its samples, also where they are not printed.
+      { w: size.w, h: size.h, spec: { ...specs[0]!, walkIn: undefined }, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, withWrap: kind === "mug" && tpl?.onBody === true },
     ).then((u) => {
       if (!cancelled && u) setShown({ key, url: u });
     });
@@ -155,6 +159,15 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
       ) : null}
     </span>
   );
+}
+
+/** Where white is not printed (a gold mug): the templates whose texts cannot be read there come last. */
+function readableFirst(list: readonly StudioTemplate[], kind: StudioKind, specs: readonly StudioSurfaceSpec[], productColor: string | null): StudioTemplate[] {
+  if (!specs[0]?.whiteAs) return [...list];
+  const faint = (tpl: StudioTemplate): boolean =>
+    evaluateStudioQuality(instantiateStudioTemplate(tpl, kind, specs, "ro", {}, productColor), specs.map((s) => ({ ...s, walkIn: undefined })), { productColorHex: productColor }).some((i) => i.code === "lowContrast" || i.code === "qrContrast");
+  const marked = list.map((tpl) => ({ tpl, faint: faint(tpl) }));
+  return [...marked.filter((x) => !x.faint), ...marked.filter((x) => x.faint)].map((x) => x.tpl);
 }
 
 /** `TemplateGrid.picked`: the customer's photo alone, no template. */
@@ -236,8 +249,9 @@ export function TemplateGrid({
     const own: StudioTemplate[] = forHost && !filter.occasion ? photoLayoutsFor(api.kind) : [];
     const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, filter)];
     const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length);
-    return occasion ? [...all.filter((x) => x.occasion === occasion), ...all.filter((x) => x.occasion !== occasion)] : all;
-  }, [api.kind, filter, photos.length, occasion, forHost]);
+    const fit = readableFirst(all, api.kind, api.specs, api.productColor);
+    return occasion ? [...fit.filter((x) => x.occasion === occasion), ...fit.filter((x) => x.occasion !== occasion)] : fit;
+  }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost]);
   const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look, productColor: api.productColor };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const markCls: string = picked !== undefined ? "border-(--gold) shadow-[0_0_0_1px_var(--gold)]" : "border-(--ink)";
@@ -358,6 +372,20 @@ export function StudioStartScreen({
     for (const l of api.doc.surfaces.flatMap((s) => s.layers)) if (l.kind === "image" && l.src?.localId && l.src.edit) edited.set(l.src.localId, l.src);
     return starter.photos.map((p) => (p.localId ? (edited.get(p.localId) ?? p) : p));
   }, [api.doc, starter.photos]);
+
+  /** A ready layout on a walk-in page: shown whole, a PDF by its first page; anything else is said in words. */
+  const [readyError, setReadyError] = useState<string | null>(null);
+  const openReady = async (picked: File) => {
+    const pdf: boolean = picked.type === "application/pdf" || /\.pdf$/i.test(picked.name);
+    if (!pdf && (!(STUDIO_PHOTO_TYPES as readonly string[]).includes(picked.type) || picked.size > STUDIO_PHOTO_MAX_BYTES)) return setReadyError(api.t("uploadFailed"));
+    try {
+      const a = await api.assets.addFile(pdf ? await pdfPagePicture(picked, api.specs[0]!) : picked);
+      onStart(photoOnlyDoc(api.kind, api.specs, { localId: a.localId, naturalW: a.naturalW, naturalH: a.naturalH, mime: a.mime }, true), "personalise");
+    } catch (e) {
+      console.error("[studio] ready file:", e);
+      setReadyError(pdf ? constructorT(api.lang)("pdfHere") : api.t("uploadFailed"));
+    }
+  };
 
   const addPhotos = async (files: File[]) => {
     setError(null);
@@ -485,7 +513,7 @@ export function StudioStartScreen({
       <input
         ref={readyInput}
         type="file"
-        accept={STUDIO_PHOTO_TYPES.join(",")}
+        accept={host ? `${STUDIO_PHOTO_TYPES.join(",")},application/pdf,.pdf` : STUDIO_PHOTO_TYPES.join(",")}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
@@ -495,9 +523,11 @@ export function StudioStartScreen({
           e.target.value = "";
           if (!f) return;
           setBusy("ready");
+          setReadyError(null);
           try {
+            if (host) return await openReady(f);
             const a = await api.assets.addFile(f);
-            onStart(photoOnlyDoc(api.kind, api.specs, { localId: a.localId, naturalW: a.naturalW, naturalH: a.naturalH, mime: a.mime }), host ? "personalise" : "edit");
+            onStart(photoOnlyDoc(api.kind, api.specs, { localId: a.localId, naturalW: a.naturalW, naturalH: a.naturalH, mime: a.mime }), "edit");
           } finally {
             setBusy(null);
           }
@@ -505,7 +535,7 @@ export function StudioStartScreen({
       />
     </>
   );
-  if (host) return <HostStart api={api} starter={starter} fields={thumbFields} photos={photos} yours={yours} inputs={inputs} busy={busy != null} onPick={pick} onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")} onReady={() => readyInput.current?.click()} onBlank={() => onStart(blank(), "edit")} onNext={() => onNext?.()} />;
+  if (host) return <HostStart api={api} starter={starter} fields={thumbFields} photos={photos} yours={yours} inputs={inputs} busy={busy != null} onPick={pick} onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")} onReady={() => readyInput.current?.click()} readyBusy={busy === "ready"} readyError={readyError} onBlank={() => onStart(blank(), "edit")} onNext={() => onNext?.()} />;
 
   const big = "flex min-h-[64px] w-full items-center gap-3 rounded-2xl border-[1.5px] border-(--line) bg-white p-3 text-left hover:border-(--ink)";
   return (
@@ -581,6 +611,8 @@ function HostStart({
   onPick,
   onPhotoOnly,
   onReady,
+  readyBusy,
+  readyError,
   onBlank,
   onNext,
 }: {
@@ -594,6 +626,8 @@ function HostStart({
   onPick: (tpl: StudioTemplate) => Promise<void>;
   onPhotoOnly: () => void;
   onReady: () => void;
+  readyBusy: boolean;
+  readyError: string | null;
   onBlank: () => void;
   onNext: () => void;
 }) {
@@ -644,9 +678,14 @@ function HostStart({
         <UploadIcon size={22} />
         <span className="flex min-w-0 flex-col">
           <b className="text-[15px]">{tc("ownFile")}</b>
-          <span className="text-xs text-(--muted)">{pillow ? tc("ownFileSquare") : tc("ownFileHint", { size: `${cm(band.w)} × ${cm(band.h)}` })}</span>
+          <span className="text-xs text-(--muted)" aria-live="polite">{readyBusy ? tc("fileBusy") : pillow ? tc("ownFileSquare") : tc("ownFileHint", { size: `${cm(band.w)} × ${cm(band.h)}` })}</span>
         </span>
       </button>
+      {readyError ? (
+        <p role="alert" className="m-0 -mt-2 rounded-xl bg-(--err-soft) px-3 py-2 text-sm font-semibold text-(--err) md:max-w-[560px]">
+          {readyError}
+        </p>
+      ) : null}
       {yours}
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{tc("templates")}</h2>

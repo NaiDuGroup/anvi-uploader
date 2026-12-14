@@ -155,7 +155,7 @@ export function setSlotText(doc: StudioDoc, layerId: string, text: string): Stud
 }
 
 /** One photo slot's photo or crop. */
-export function setSlotPhoto(doc: StudioDoc, layerId: string, patch: Partial<Pick<StudioImageLayer, "src" | "crop">>): StudioDoc {
+export function setSlotPhoto(doc: StudioDoc, layerId: string, patch: Partial<Pick<StudioImageLayer, "src" | "crop" | "fit">>): StudioDoc {
   return {
     ...doc,
     surfaces: doc.surfaces.map((s) => ({
@@ -218,6 +218,7 @@ export function switchTemplateKeepTyped(oldDoc: StudioDoc, newDoc: StudioDoc): S
         // The monogram follows the name of the new template, the automatic line breaks stay behind.
         if (l.name === INITIAL_MARK) return { ...l, placeholder: true };
         if (tall && l.bind) return { ...l, text: plainSlotText(l, true), name: undefined, typed: undefined };
+        if (l.room) return { ...l, text: plainSlotText(l, false), typed: undefined, ...(isTemplateDefaultText(plainSlotText(l, false)) ? { placeholder: true } : {}) };
         return !l.bind && !l.placeholder && isTemplateDefaultText(l.text) ? { ...l, placeholder: true } : l;
       }),
     })),

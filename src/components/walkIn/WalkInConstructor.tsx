@@ -23,6 +23,7 @@ import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { GUEST_PRODUCT_MAX_QUANTITY, isValidOrderPhone } from "@/lib/guestOrderLimits";
 import { orderConsentPayload } from "@/lib/orderConsent";
 import { orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
+import { artworkOffShape } from "@/lib/storefront/artworkCheck";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
@@ -340,6 +341,8 @@ export function WalkInConstructor({
   const size = variant?.printCm ?? product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
   const box = { printCm: size, printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale), bodyHex: pillow ? null : (variant?.hex ?? null), lidEnd: kind === "thermos", square: pillow, beforeUpload: ensureTurnstilePass };
   const tPillow = studioPillowT(locale);
+  /** Said at the upload already; the check must not promise «exactly so» after it. */
+  const offShape: boolean = kind === "thermos" && file?.status === "done" && artworkOffShape(file.px, size);
   const sidesText = (n: 1 | 2): string[] => (pillow ? [tc(n === 2 ? "sides2" : "sides1")] : []);
 
   const action =
@@ -434,7 +437,12 @@ export function WalkInConstructor({
           </ConstructorStep>
         ) : null}
         {own === "check" && variant ? (
-          <ConstructorStep title={tc("checkTitle")} lead={tc("checkLead")}>
+          <ConstructorStep title={tc("checkTitle")} lead={offShape ? undefined : tc("checkLead")}>
+            {offShape ? (
+              <p role="status" className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#6b5910]" data-walkin-offshape>
+                {tc("fileOffShape", { size: box.printLabel })}
+              </p>
+            ) : null}
             {[file, ...(sides === 2 ? [fileBack] : [])].map((f, i) => (f?.status === "done" ? <FilePicture key={i} file={f} hex={pillow ? "#ffffff" : variant.hex} noPicture={tc("filePdf")} alt={tc("previewAlt")} /> : null))}
             <ConstructorChoice lang={locale} hex={hex} text={[variantText || product!.name, ...sidesText(sides)].join(" · ")} onChange={() => show("start")} />
             <ShopLangProvider lang={locale}>

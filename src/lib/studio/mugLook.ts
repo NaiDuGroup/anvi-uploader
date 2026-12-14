@@ -79,7 +79,8 @@ export function studioMugLook(
     handleHex: handle,
     // A magic mug is coated outside only: white ceramic inside and on the rim (the product photo).
     innerHex: hex(item?.innerColorHex) ?? (magic ? WHITE : body),
-    rimHex: hex(item?.rimColorHex) ?? (magic ? WHITE : body),
+    // One black inside (CNC, CMNMI) has a black rim.
+    rimHex: hex(item?.rimColorHex) ?? (magic ? (hex(item?.innerColorHex) ?? WHITE) : body),
     finish: surface.finish,
     gradientHex: magic ? null : surface.gradientColorHex,
     gradientPct: surface.gradientHeightPct,

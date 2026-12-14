@@ -29,6 +29,7 @@ import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, 
 import { studioEditorT, type StudioEditorKey } from "@/lib/studio/i18n.editor";
 import type { StudioT } from "@/lib/studio/i18n";
 import { newImageLayer, placeFree, placePhotoOnStrip } from "@/lib/studio/layerFactory";
+import { whiteOnMug } from "@/lib/studio/mugInk";
 import { studioInkFor } from "@/lib/studio/quality";
 import type { StudioFields } from "@/lib/studio/smartFields";
 import type { StudioRenderAssets } from "@/lib/studio/render";
@@ -132,6 +133,8 @@ export interface StudioEditorApi {
   doc: StudioDoc;
   /** Edit with an undo step (`tag` coalesces). */
   setDoc: (doc: StudioDoc, tag?: string) => void;
+  /** Edit the document as it is at that moment (after a photo was loaded: what was typed meanwhile stays). */
+  updateDoc: (change: (doc: StudioDoc) => StudioDoc, tag?: string) => void;
   /** Replace without an undo step (template applied on start, autosave restore → also `resetHistory`). */
   replaceDoc: (doc: StudioDoc, opts?: { resetHistory?: boolean }) => void;
   selectedId: string | null;
@@ -326,10 +329,15 @@ export function StudioApp({
     : item
       ? `${item.printWidthCm}x${item.printHeightCm}@${item.printDpi}`
       : "default";
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the print area numbers
-  const productSpecs: StudioSurfaceSpec[] = useMemo(() => specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item)), [kind, printKey]);
   // A magic mug prints on white ceramic (the black coating clears when hot): design on white.
-  const productColor = colorOverride ? colorOverride : kind === "mug" && isMagicMug(product.slug, typeof item?.sku === "string" ? item.sku : null) ? "#ffffff" : itemColor(kind, item, variant);
+  const productColor = colorOverride ? colorOverride : kind === "mug" && isMagicMug(product.slug, product.name, typeof item?.sku === "string" ? item.sku : null) ? "#ffffff" : itemColor(kind, item, variant);
+  const whiteAs: string | undefined = whiteOnMug(kind, product, productColor);
+  const walkIn: boolean = host != null;
+  const productSpecs: StudioSurfaceSpec[] = useMemo(() => {
+    const base: StudioSurfaceSpec[] = specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item));
+    return whiteAs || walkIn ? base.map((s) => ({ ...s, ...(whiteAs ? { whiteAs } : {}), ...(walkIn ? { walkIn } : {}) })) : base;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the print area numbers
+  }, [kind, printKey, whiteAs, walkIn]);
 
   // ─── Document + history ────────────────────────────────────────────────
   const [hist, setHist] = useState<History<StudioDoc> | null>(null);
@@ -423,6 +431,9 @@ export function StudioApp({
 
   const setDoc = useCallback((next: StudioDoc, tag?: string) => {
     setHist((h) => (h ? commitHistory(h, { ...next, updatedAt: Date.now() }, tag ?? null) : h));
+  }, []);
+  const updateDoc = useCallback((change: (doc: StudioDoc) => StudioDoc, tag?: string) => {
+    setHist((h) => (h ? commitHistory(h, { ...change(h.present), updatedAt: Date.now() }, tag ?? null) : h));
   }, []);
   const replaceDoc = useCallback((next: StudioDoc, opts?: { resetHistory?: boolean }) => {
     setHist((h) => (opts?.resetHistory || !h ? resetHistory(next) : replacePresent(h, next)));
@@ -640,6 +651,7 @@ export function StudioApp({
     },
     doc,
     setDoc,
+    updateDoc,
     replaceDoc,
     selectedId,
     select: setSelectedId,
@@ -671,7 +683,7 @@ export function StudioApp({
       let l = placeFree(sized, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface);
       // A new text takes the ink that reads on what is under it (white on a dark template).
       if (opts?.autoInk && l.kind === "text") {
-        const ink: string = studioInkFor(surface, layerBounds(l), productColor);
+        const ink: string = studioInkFor(surface, layerBounds(l), productColor, spec);
         // Thermos: the ink follows the body colour from here on, until the customer picks one.
         l = { ...l, color: ink, ...(kind === "thermos" ? { autoInk: { base: l.color, shown: ink } } : {}) };
       }

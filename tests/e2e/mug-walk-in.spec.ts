@@ -79,8 +79,6 @@ test("model → two photos → check → order: the old page's order and print f
   await page.locator('[data-studio-template="foto-classic"]').tap({ timeout: 30_000 });
   await next(page).tap();
   await expect(page.locator("[data-studio-slot-text]").first()).toHaveValue("Мама");
-  // The second spot waits for its photo.
-  await expect(next(page)).toBeDisabled();
   await page.locator('[data-studio-slot-photo] input[type="file"]').nth(1).setInputFiles(await picture("#b3202a"));
   await expect(next(page)).toBeEnabled();
   // The advanced editor belongs to this step and comes back to it.
@@ -124,7 +122,7 @@ test("model → two photos → check → order: the old page's order and print f
   expect((await at(10, 10))[3]).toBe(0);
 });
 
-test("«Другое»: no price, one photo of three, back to another model keeps the photo", async ({ page }) => {
+test("«Другое»: no price, one photo of three is enough, back to another model keeps the photo", async ({ page }) => {
   test.setTimeout(90_000);
   await page.goto("/mug");
   await page.locator(`[data-walkin-model="sku-${SKU.toLowerCase()}"]`).tap();
@@ -132,8 +130,6 @@ test("«Другое»: no price, one photo of three, back to another model keep
   await page.locator('[data-studio-template="foto-three-photos"]').tap({ timeout: 30_000 });
   await next(page).tap();
   await page.locator('[data-studio-slot-photo] input[type="file"]').first().setInputFiles(await picture("#1f8a4c"));
-  await page.locator("[data-studio-slot-remove]").first().tap();
-  await page.locator("[data-studio-slot-remove]").first().tap();
   await page.locator("[data-studio-slot-text]").fill("Анна");
   await expect(next(page)).toBeEnabled();
   // Another model: the photo and the text go with it.
@@ -142,7 +138,6 @@ test("«Другое»: no price, one photo of three, back to another model keep
   await next(page).tap();
   await expect(page.locator('[data-studio-template="foto-three-photos"]')).toHaveAttribute("aria-pressed", "true");
   await next(page).tap();
-  await expect(page.locator("[data-studio-slot-photo]")).toHaveCount(1);
   await next(page).tap();
   await expect(page.getByText("Цену назовём по телефону")).toBeVisible();
   await page.locator("[data-studio-approve]").check();
@@ -157,4 +152,88 @@ test("«Другое»: no price, one photo of three, back to another model keep
   expect(order.orderLines[0]!.stockVariantId).toBeNull();
   const bytes = readFileSync(path.resolve(__dirname, "../../.local-uploads", order.orderLines[0]!.files[0]!.fileUrl));
   expect(await sharp(bytes).metadata()).toMatchObject({ width: 2480, height: 1134, density: 300 });
+});
+
+/** Share of the print file that has ink, and the box it is in. */
+async function ink(orderPhoneOf: string) {
+  const order = await prisma.order.findFirstOrThrow({ where: { phone: orderPhoneOf }, orderBy: { createdAt: "desc" }, include: { orderLines: { include: { files: true } } } });
+  const { data, info } = await sharp(readFileSync(path.resolve(__dirname, "../../.local-uploads", order.orderLines[0]!.files[0]!.fileUrl))).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  let [x0, y0, x1, y1] = [info.width, info.height, -1, -1];
+  for (let y = 0; y < info.height; y++)
+    for (let x = 0; x < info.width; x++)
+      if (data[(y * info.width + x) * 4 + 3]! > 10) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+  return { x0, y0, x1, y1, w: info.width, h: info.height };
+}
+
+async function order(page: Page) {
+  await page.locator("[data-studio-approve]").check();
+  await next(page).tap();
+  await page.locator("#mug-phone").fill(orderPhone, { timeout: 45_000 });
+  await page.getByTestId("upload-gdpr-checkbox").check();
+  await next(page).tap();
+  await expect(page.locator('a[href^="/track/"]').first()).toBeVisible({ timeout: 30_000 });
+}
+
+test("an untouched sample text is a hint only: not asked about, not printed; alone it stops the order", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/mug");
+  await page.locator('[data-walkin-model="other"]').tap();
+  await next(page).tap();
+  await page.locator('[data-studio-template="foto-photo-text"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  await expect(next(page)).toBeDisabled();
+  await page.locator('[data-studio-slot-photo] input[type="file"]').setInputFiles(await picture("#1f8a4c"));
+  await expect(page.locator("[data-studio-slot-text]")).toHaveAttribute("placeholder", "Ваш текст");
+  await next(page).tap();
+  // Straight to the check, without a warning; what is left out is named there.
+  await expect(page.locator("[data-studio-not-printed]")).toContainText("Ваш");
+  await order(page);
+  // Photo of the old layout: 60 px from the edges, 1500 px wide; nothing on its right.
+  expect(await ink(orderPhone)).toEqual({ x0: 60, y0: 60, x1: 1559, y1: 1073, w: 2480, h: 1134 });
+});
+
+test("a ready layout is shown whole and can fill the place; a small one warns only; a text typed while a photo opens keeps both", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/mug");
+  await page.locator('[data-walkin-model="other"]').tap();
+  await next(page).tap();
+  await page.locator("[data-studio-start-photo]").setInputFiles({ name: "x.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a pdf") });
+  await expect(page.getByRole("alert").first()).toContainText("PDF", { timeout: 30_000 });
+  await page.locator("[data-studio-start-photo]").setInputFiles(await picture("#2f6fb5"));
+  await expect(page.locator('[data-studio-offshape="contain"]')).toContainText("целиком", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Заполнить" }).tap();
+  await expect(page.locator('[data-studio-offshape="cover"]')).toContainText("обрежутся");
+  await page.getByRole("button", { name: "Целиком" }).tap();
+  await next(page).tap();
+  await order(page);
+  // 1800 × 1800 on 2480 × 1134: whole, in the middle.
+  const box = await ink(orderPhone);
+  expect(box.y0).toBe(0);
+  expect(box.y1).toBe(1133);
+  expect(Math.abs(box.x0 - 673)).toBeLessThan(3);
+  expect(Math.abs(box.x1 - 1806)).toBeLessThan(3);
+
+  await page.goto("/mug");
+  await page.locator('[data-walkin-model="other"]').tap();
+  await next(page).tap();
+  await page.locator('[data-studio-template="foto-photo-text"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  const small = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#b3202a" } }).png().toBuffer();
+  // A slow phone: the photo takes two seconds to open, the caption is typed meanwhile.
+  await page.evaluate(() => {
+    const own = window.createImageBitmap.bind(window) as (...a: unknown[]) => Promise<ImageBitmap>;
+    window.createImageBitmap = (async (...a: unknown[]) => {
+      await new Promise((r) => setTimeout(r, 2000));
+      return own(...a);
+    }) as typeof window.createImageBitmap;
+  });
+  await page.locator('[data-studio-slot-photo] input[type="file"]').setInputFiles({ name: "s.png", mimeType: "image/png", buffer: small });
+  await page.locator("[data-studio-slot-text]").fill("Анна");
+  await expect(page.getByRole("button", { name: "Заменить" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("[data-studio-slot-text]")).toHaveValue("Анна");
+  await expect(next(page)).toBeEnabled();
+  await next(page).tap();
+  await expect(page.getByRole("dialog")).toContainText("размытым");
+  await page.getByRole("button", { name: /продолжить/i }).tap();
+  await expect(page.locator("[data-studio-approve]")).toBeVisible();
 });
