@@ -6,6 +6,7 @@ import {
   PaymentAlreadyPaidError,
   PaymentAttemptsExhaustedError,
   PaymentCheckFailedError,
+  PaymentNotOpenError,
   PaymentPendingError,
   paynetReturnUrl,
   startPaynetPayment,
@@ -115,6 +116,26 @@ describe("startPaynetPayment", () => {
     expect(r).toEqual({ provider: "paynet", redirectUrl: "https://pay/123401?s=stored", paymentRef: "paynet:123401:501" });
     expect(d.create).not.toHaveBeenCalled();
     expect(s.persist).not.toHaveBeenCalled();
+  });
+
+  it("openOnly (a repeated checkout): the open payment or none, never a POST or a write", async () => {
+    const ref = { previousRef: "paynet:123400:500", previousMeta: stored(123400), openOnly: true };
+    const run = (existing: Record<number, PaynetPayment>, over: Partial<StartPaymentInput> = ref) => {
+      const d = deps(existing);
+      const s = saver();
+      return {
+        answer: startPaynetPayment(CFG, input({ ...over, persist: s.persist }), ENV, d).finally(() => {
+          expect(d.create).not.toHaveBeenCalled();
+          expect(s.persist).not.toHaveBeenCalled();
+        }),
+      };
+    };
+    expect((await run({ 123400: pay(123400) }).answer).redirectUrl).toBe("https://pay/123400?s=stored");
+    await expect(run({ 123400: pay(123400, { status: 5 }) }).answer).rejects.toBeInstanceOf(PaymentNotOpenError);
+    await expect(run({ 123400: pay(123400) }, { ...ref, previousMeta: stored(123400, { expiresAt: NOW.toISOString() }) }).answer).rejects.toBeInstanceOf(PaymentNotOpenError);
+    await expect(run({ 123400: pay(123400, { status: 4 }) }).answer).rejects.toBeInstanceOf(PaymentAlreadyPaidError);
+    await expect(run({ 123400: pay(123400, { status: 3 }) }).answer).rejects.toBeInstanceOf(PaymentPendingError);
+    await expect(run({}, { openOnly: true }).answer).rejects.toBeInstanceOf(PaymentNotOpenError);
   });
 
   it("status 1 but our expiry passed (or within 5 min), or another amount → a new Order number", async () => {

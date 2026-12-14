@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { shopPhoneE164 } from "../checkoutSchema";
+import { shopPhoneE164 } from "../phone";
 import { SHOP_DELIVERY_METHODS } from "../constants";
 
 /** `PATCH /api/shop/account/profile` body: name, phone, saved delivery (all optional). */

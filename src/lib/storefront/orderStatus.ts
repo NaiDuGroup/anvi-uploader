@@ -28,6 +28,8 @@ export interface ShopOrderView {
   paymentPending?: boolean;
   /** Not paid yet, paid at hand-over (cash / card): no online payment (absent on older answers). */
   payOnDelivery?: boolean;
+  /** Placed to be paid online, unpaid, and online payment is off now: the studio agrees the payment with the buyer. */
+  paymentToAgree?: true;
   /** Files may still be added to DTF lines (absent on older answers). */
   canAddFiles?: boolean;
   /** Until it ships: the longest lead time of its lines, working days after payment. */
@@ -67,7 +69,7 @@ const REACHED: Record<ShopOrderView["status"], number> = {
 export function orderSteps(
   status: ShopOrderView["status"],
   method: ShopOrderView["delivery"]["method"],
-  opts: { payOnDelivery?: boolean } = {},
+  opts: { payOnDelivery?: boolean; paymentToAgree?: boolean } = {},
 ): OrderStep[] {
   const pickup: boolean = method === "pickup";
   const labels: ShopStringKey[] = [
@@ -79,7 +81,8 @@ export function orderSteps(
   const reached: number = REACHED[status] ?? -1;
   return labels.map((label, i) => ({
     label,
-    state: i <= reached ? "done" : i === reached + 1 && reached >= 0 ? "current" : "todo",
+    // Accepted with the payment still to be agreed: nothing is being printed yet.
+    state: i <= reached ? "done" : i === reached + 1 && reached >= 0 && !(opts.paymentToAgree && status === "accepted") ? "current" : "todo",
   }));
 }
 

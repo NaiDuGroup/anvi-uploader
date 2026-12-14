@@ -7,7 +7,9 @@ import {
   SHOP_ORDER_FILE_PREFIX,
   deliveryNeedsAddress,
 } from "./constants";
+import { submitIdSchema } from "@/lib/validations";
 import { SHOP_PRINT_MAX_FILES } from "@/lib/storefront/printPrices";
+import { shopPhoneE164 } from "./phone";
 import { shopLineDesignSchema } from "./designLine";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
 
@@ -26,20 +28,6 @@ import { hasDotSegment } from "@/lib/uploads/keyPath";
 export function isOrderUploadKey(key: string): boolean {
   if (!key.startsWith("uploads/") || hasDotSegment(key) || key.includes("\\")) return false;
   return parseOrderFileUploadedAt(key) != null;
-}
-
-/**
- * A customer phone as saved on the order: E.164 «+373XXXXXXXX». Moldovan
- * local forms («060000000», «60000000», «+373 060 000 000», «00373…») get the
- * country code; other numbers keep their digits with a «+».
- */
-export function shopPhoneE164(phone: string): string {
-  let d: string = phone.replace(/\D/g, "");
-  if (d.startsWith("00")) d = d.slice(2);
-  if (d.length === 12 && d.startsWith("3730")) d = `373${d.slice(4)}`;
-  else if (d.length === 9 && d.startsWith("0")) d = `373${d.slice(1)}`;
-  else if (d.length === 8) d = `373${d}`;
-  return `+${d}`;
 }
 
 /**
@@ -120,6 +108,8 @@ export const shopCheckoutRequestSchema = z
     acceptTerms: z.literal(true, { message: "terms_required" }),
     /** Promo code typed by the customer; checked and priced on the server only (`promo/promoServer.ts`). */
     promoCode: z.string().trim().max(60).optional(),
+    /** Same id = the same submission sent again (`storefront/checkoutSubmit.ts`): one order. */
+    submitId: submitIdSchema.optional(),
   });
 
 export type ShopCheckoutRequest = z.infer<typeof shopCheckoutRequestSchema>;

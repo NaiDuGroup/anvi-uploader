@@ -167,6 +167,18 @@ export function formatShopOrderOnDelivery(o: ShopOrderAlert): string {
   return [`🛒 <b>Новый заказ с сайта № ${o.orderNumber}</b> — оплата при получении`, ...shopOrderBody(o)].join("\n");
 }
 
+/** «⚠️ Заказ с сайта № 123: договоритесь об оплате» (an unpaid online order repeated while pay on delivery is on). */
+export function formatShopPaymentToAgree(o: ShopOrderAlert, checked: boolean): string {
+  return [
+    `⚠️ <b>Заказ с сайта № ${o.orderNumber}: договоритесь об оплате</b>`,
+    "Покупатель повторил заказ после включения «Оплата при получении».",
+    checked ? "Оплата картой не завершена." : "Оплату картой проверить не удалось: Paynet не ответил.",
+    "Договоритесь с покупателем об оплате. Прежде чем брать деньги, проверьте платёж в Paynet.",
+    "",
+    ...shopOrderBody(o),
+  ].join("\n");
+}
+
 export interface CorporateRequestAlert {
   number: number;
   companyName: string;

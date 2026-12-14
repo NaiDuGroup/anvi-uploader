@@ -18,10 +18,13 @@ vi.mock("@/lib/shop/shopFiles", () => ({
   copyUploadToShopOrders: async (k: string) => k.replace(/^uploads\//, "shop-orders/"),
   readShopFileIfSmall: async () => null,
 }));
-const cookieJar = vi.hoisted(() => ({ customer: null as string | null }));
+const cookieJar = vi.hoisted(() => ({ customer: null as string | null, admin: null as string | null }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
-    get: (name: string) => (name === "customer_session" && cookieJar.customer ? { name, value: cookieJar.customer } : undefined),
+    get: (name: string) => {
+      const value = name === "customer_session" ? cookieJar.customer : name === "admin_session" ? cookieJar.admin : null;
+      return value ? { name, value } : undefined;
+    },
   }),
   headers: async () => new Headers(),
 }));
@@ -48,6 +51,8 @@ import { EMPTY_SHOP_LISTING } from "@/lib/storefront/shopListing";
 import { mergeShopProducts } from "@/lib/storefront/shopPublished";
 import { SHOP_LISTING_ROW_SELECT, toShopListingRow } from "@/lib/storefront/shopConfigServer";
 import type { SublimationLineData } from "@/lib/sublimation/types";
+import { POST as createAdminOrder } from "@/app/api/admin/orders/route";
+import { POST as createCabinetOrder } from "@/app/api/cabinet/orders/route";
 import { POST as createPublicOrder } from "@/app/api/orders/route";
 
 const stamp = `${Date.now()}`.slice(-7);
@@ -111,6 +116,7 @@ describe.skipIf(!isLocalDb)("integration: pillow ordered by a customer", () => {
 
   beforeEach(async () => {
     cookieJar.customer = null;
+    cookieJar.admin = null;
     await prisma.stockVariant.updateMany({ where: { id: { in: [...Object.values(id), ...Object.values(insertOf)] } }, data: { stockQuantity: 20 } });
   });
 
@@ -309,6 +315,46 @@ describe.skipIf(!isLocalDb)("integration: pillow ordered by a customer", () => {
     const again = await (await createPublicOrder(post(walkIn(SATIN, 1, ["front", "back"], { submitId })))).json();
     expect(again).toEqual(first);
     expect(await both(SATIN)).toEqual([19, 19]);
+  });
+
+  it("shop checkout sent again after a lost answer, six at once: one order, cover and insert taken once; «Repetă comanda» is a new one", async () => {
+    const body = { ...checkoutBody(2, 2, ["front", "back"]), submitId: crypto.randomUUID() };
+    const all = await Promise.all(Array.from({ length: 6 }, () => checkout(body)));
+    for (const r of [...all, await checkout(body)]) expect(r).toEqual(all[0]);
+    expect(all[0]!.status, JSON.stringify(all[0]!.body)).toBe(201);
+    const first = await lineOf(String(all[0]!.body.orderId));
+    expect(first.line.files.map((f) => f.paperType)).toEqual(["sublimation:front", "sublimation:back"]);
+    expect(await both(LINEN)).toEqual([18, 18]);
+
+    const customerId = first.order.shopCustomerId!;
+    if (!shopCustomers.includes(customerId)) shopCustomers.push(customerId);
+    const { lines } = (await repeatAccountOrder(customerId, first.order.orderNumber, "ru"))!;
+    expect(lines[0]!.files.map((f) => f.zone)).toEqual(["front", "back"]);
+    const again = { ...body, submitId: crypto.randomUUID(), lines: lines.map((l) => ({ title: l.title, quote: l.quote, files: l.files })) };
+    const r = await runShopCheckout(again, { NODE_ENV: "test" }, { payOnDelivery: true, customerId });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.orderId).not.toBe(first.order.id);
+    expect(await both(LINEN)).toEqual([16, 16]);
+  });
+
+  it("staff and dealer wizard: a pillow sent twice is one order, cover and insert taken once", async () => {
+    const staff = await prisma.user.create({ data: { name: `it-pillow-staff-${stamp}@anvi.test`, role: "admin", password: hashPassword("x") } });
+    userIds.push(staff.id);
+    const line = { productType: "sublimation_print", sublimation: { source: "stock", variantId: id[SATIN], quantity: 2, sides: 2 }, files: ["front", "back"].map((s) => ({ fileName: `${s}.png`, fileUrl: key(s), copies: 1, color: "color", paperType: `sublimation:${s}` })) };
+    for (const [who, send] of [
+      ["staff", createAdminOrder],
+      ["dealer", createCabinetOrder],
+    ] as const) {
+      cookieJar.admin = who === "staff" ? await createSession(staff.id) : null;
+      cookieJar.customer = who === "dealer" ? await createSession(userIds[0]!) : null;
+      const [cover, insert] = await both(SATIN);
+      const body = { ...(who === "staff" ? { phone } : {}), lines: [line], submitId: crypto.randomUUID() };
+      const answers = await Promise.all([1, 2, 3].map(async () => (await send(post(body))).json()));
+      for (const a of answers) expect(a.id, `${who} ${JSON.stringify(a).slice(0, 200)}`).toBe(answers[0].id);
+      expect(answers[0].id, who).toBeTruthy();
+      expect(await both(SATIN), who).toEqual([cover - 2, insert - 2]);
+    }
+    await prisma.order.updateMany({ where: { createdBy: staff.id }, data: { createdBy: null } });
   });
 
   it("shop checkout refuses two sides with one file and a design made for another cover", async () => {

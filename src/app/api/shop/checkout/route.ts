@@ -53,6 +53,8 @@ export async function POST(request: NextRequest) {
     const account = await getShopCustomer();
     const payOnDelivery = await isShopPayOnDelivery();
     const { status, body } = await runShopCheckout(raw, process.env, { tester, payOnDelivery, customerId: account?.id ?? null });
+    // Also for an order placed by an earlier request whose answer was lost: each message goes out once
+    // (`claimOrderMessage`), so this sends only what that request did not.
     // «Comanda primită» (with a «Plătește» link and a one-time login link), after the response.
     const orderId = typeof body.orderId === "string" ? body.orderId : null;
     if (orderId) {

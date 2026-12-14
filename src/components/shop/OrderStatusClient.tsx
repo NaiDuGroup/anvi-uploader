@@ -159,7 +159,7 @@ export function OrderStatusClient({
   const o = state.order;
   const paid: boolean = isPaid(o);
   const onDelivery: boolean = o.payOnDelivery === true && !paid;
-  const steps = orderSteps(o.status, o.delivery.method, { payOnDelivery: onDelivery });
+  const steps = orderSteps(o.status, o.delivery.method, { payOnDelivery: onDelivery, paymentToAgree: o.paymentToAgree });
   const deliveryLabel: string =
     o.delivery.method === "pickup" ? t("pickup") : o.delivery.method === "courier_chisinau" ? t("courierCity") : t("courierCountry");
   const firstName: string = o.customerName.trim().split(/\s+/)[0] ?? "";
@@ -273,14 +273,14 @@ export function OrderStatusClient({
           </div>
         ) : null}
         {onDelivery ? (
-          <p className="m-0 rounded-xl bg-(--soft) px-4 py-3 font-semibold text-(--ink)">{t("payOnDeliveryNote")}</p>
+          <p className="m-0 rounded-xl bg-(--soft) px-4 py-3 font-semibold text-(--ink)">{t(o.paymentToAgree ? "payToAgreeNote" : "payOnDeliveryNote")}</p>
         ) : null}
         {o.status === "issue" ? (
           <p role="alert" className="m-0 rounded-xl bg-(--err-soft) px-4 py-3 font-semibold text-(--err)">
             {t("stIssue")}
           </p>
         ) : null}
-        {o.leadTime ? <p className="m-0 text-sm text-(--muted)">{leadTimeText(o.leadTime, t, "order", { payOnDelivery: onDelivery })}</p> : null}
+        {o.leadTime ? <p className="m-0 text-sm text-(--muted)">{leadTimeText(o.leadTime, t, "order", { payOnDelivery: onDelivery && !o.paymentToAgree })}</p> : null}
         <ol className="m-0 grid list-none gap-3 p-0 sm:grid-cols-4">
           {steps.map((s, i) => (
             <li
@@ -356,7 +356,7 @@ export function OrderStatusClient({
           </div>
         ) : null}
         <div className="flex justify-between border-t border-(--line) pt-3">
-          <b>{paid ? t("paidTotal") : onDelivery ? t("toPayOnDelivery") : t("toPay")}</b>
+          <b>{paid ? t("paidTotal") : onDelivery && !o.paymentToAgree ? t("toPayOnDelivery") : t("toPay")}</b>
           <b className="text-xl">{formatPrice(o.total, lang)}</b>
         </div>
       </section>

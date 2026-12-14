@@ -7,7 +7,8 @@ import { prisma } from "@/lib/prisma";
 
 /**
  * One order per `submitId` (`src/lib/orderSubmit/submitIds.ts`) of `POST /api/orders`
- * and of the order wizard: `POST /api/cabinet/orders` (dealers), `POST /api/admin/orders` (staff).
+ * and of the order wizard: `POST /api/cabinet/orders` (dealers), `POST /api/admin/orders` (staff),
+ * and of the storefront checkout (`src/lib/shop/checkout.ts`).
  * The order's `publicToken` is derived from it and unique in the database, so a
  * second order with the same id cannot be written, also not by two requests at
  * the same moment: its transaction rolls back with the stock and the history,
@@ -33,6 +34,13 @@ export interface OrderSubmitter {
   phone: string;
 }
 
+/** Buyer of the storefront checkout: the signed-in account, else the phone and the e-mail typed (null = none). */
+export interface ShopSubmitter {
+  shopCustomerId: string | null;
+  phone: string;
+  email: string | null;
+}
+
 const REPLAY_INCLUDE = {
   files: true,
   orderLines: { orderBy: { sortOrder: "asc" as const }, include: { files: true } },
@@ -42,21 +50,47 @@ export type ReplayedOrder = Prisma.OrderGetPayload<{ include: typeof REPLAY_INCL
 
 const digits = (phone: string): string => phone.replace(/\D/g, "");
 
+type OrderOwner = Pick<ReplayedOrder, "source" | "createdBy" | "phone" | "shopCustomerId" | "customerEmail">;
+
+function isOwn(o: OrderOwner, by: OrderSubmitter | ShopSubmitter): boolean {
+  const samePhone: boolean = digits(o.phone) === digits(by.phone);
+  if ("accountId" in by) return o.source !== "shop" && o.createdBy === by.accountId && (by.accountId !== null || samePhone);
+  if (o.source !== "shop") return false;
+  if (by.shopCustomerId && o.shopCustomerId) return o.shopCustomerId === by.shopCustomerId;
+  // A guest, also one who has signed in since: an order with his e-mail is already his account's, one left without an account is his by phone and e-mail.
+  return samePhone && o.customerEmail === by.email && !(by.shopCustomerId && !by.email);
+}
+
+/** Every token the orders of one submission can have. */
+export function submissionTokens(submitId: string): string[] {
+  return Array.from({ length: MAX_ATTEMPTS }, (_, n) => orderPublicToken(submitId, n));
+}
+
 /**
  * - `order`: the live order made from this `submitId`;
  * - `token`: none is live; a new order takes this token;
  * - `conflict`: an order of it, removed or not, is not this caller's (another
- *   account, or another phone for a guest) — nothing about it may be told.
+ *   account, or another phone / e-mail for a guest) — nothing about it may be told.
  */
-type Submitted = { order: ReplayedOrder } | { token: string } | "conflict";
+export type Submitted = { order: ReplayedOrder } | { token: string } | "conflict";
 
-async function findSubmittedOrder(submitId: string, by: OrderSubmitter): Promise<Submitted> {
-  const tokens: string[] = Array.from({ length: MAX_ATTEMPTS }, (_, n) => orderPublicToken(submitId, n));
+export async function findSubmittedOrder(submitId: string, by: OrderSubmitter | ShopSubmitter): Promise<Submitted> {
+  const tokens: string[] = submissionTokens(submitId);
   const rows = await prisma.order.findMany({
     where: { publicToken: { in: tokens } },
-    select: { id: true, publicToken: true, createdBy: true, phone: true, deletedAt: true, cancelledAt: true },
+    select: {
+      id: true,
+      publicToken: true,
+      source: true,
+      createdBy: true,
+      phone: true,
+      shopCustomerId: true,
+      customerEmail: true,
+      deletedAt: true,
+      cancelledAt: true,
+    },
   });
-  if (rows.some((o) => o.createdBy !== by.accountId || (by.accountId === null && digits(o.phone) !== digits(by.phone)))) return "conflict";
+  if (rows.some((o) => !isOwn(o, by))) return "conflict";
   const made = rows.map((o) => ({ ...o, attempt: tokens.indexOf(o.publicToken) })).sort((a, b) => b.attempt - a.attempt);
   // The latest live one: an earlier one may have been taken out of the trash beside it.
   const live = made.find((o) => !o.deletedAt && !o.cancelledAt);

@@ -2,6 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { round2 } from "@/lib/money";
 import { quotePublicLines } from "@/lib/publicQuote/publicQuote";
+import { submissionTokens } from "@/lib/orderCreate/orderReplay";
+import { submitIdSchema } from "@/lib/validations";
 import { SHOP_LANGS } from "@/lib/storefront/i18n";
 import { SHOP_CHECKOUT_MAX_LINES, SHOP_DELIVERY_METHODS } from "../constants";
 import { shopDeliveryPriceMdl } from "../delivery";
@@ -24,6 +26,8 @@ export const promoPreviewSchema = z.object({
     .union([z.string().trim().email().max(200), z.literal("")])
     .optional()
     .transform((v) => (v ? v.toLowerCase() : undefined)),
+  /** This very checkout was already sent with this code (its answer was lost): its order holds the code itself. */
+  submitId: submitIdSchema.optional(),
 });
 
 export type PromoPreviewAnswer =
@@ -55,7 +59,7 @@ export async function previewShopPromo(raw: unknown, env: Env = process.env): Pr
     priced.push({ quote: req.lines[i]!.quote, total: q.total });
   }
   const deliveryPrice: number = shopDeliveryPriceMdl(req.delivery.method, env);
-  const r = await applyShopPromo({ code: req.code, lines: priced, deliveryPrice, email: req.email ?? null });
+  const r = await applyShopPromo({ code: req.code, lines: priced, deliveryPrice, email: req.email ?? null, exceptTokens: req.submitId ? submissionTokens(req.submitId) : [] });
   if (!r.ok) return { ok: false, reason: r.reason, ...(r.minOrderMdl != null ? { minOrderMdl: r.minOrderMdl } : {}) };
   return {
     ok: true,

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { claimOrderMessage } from "@/lib/shop/orderMessageOnce";
 import { loadShopOrderView, shopLineDescriber } from "@/lib/shop/orders";
 import { loadShopLineLabels } from "@/lib/storefront/lineLabelsServer";
 import { PRINT_ORIGIN } from "@/lib/storefront/shopHost";
@@ -15,6 +16,7 @@ import {
   formatShopOrderCreated,
   formatShopOrderOnDelivery,
   formatShopOrderPaid,
+  formatShopPaymentToAgree,
   sendTelegram,
   telegramUnpaidOrdersEnabled,
   type ShopOrderAlert,
@@ -24,7 +26,7 @@ import {
  * Staff Telegram alerts for storefront events. Every function swallows its
  * errors (logged); call them after the response (`runAfter`). Duplicates are
  * prevented by the callers: «paid» fires only on the call that settled the
- * order (`markShopOrderPaid` → "paid"), «created» once per checkout.
+ * order (`markShopOrderPaid` → "paid"), «created» claims its one message.
  */
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -69,7 +71,7 @@ async function shopOrderAlert(
     promoCode: o.promoCode,
     promoDiscount: o.promoDiscountMdl == null ? null : Number(o.promoDiscountMdl),
     lines: view.lines.map((l) => ({ title: l.title, optionsText: l.optionsText, quantity: l.quantity, noQty: l.noQty })),
-    adminUrl: `${adminPublicOrigin()}/admin/orders/${o.id}`,
+    adminUrl: `${adminPublicOrigin()}/admin/orders?q=${o.orderNumber}`,
     payOnDelivery: o.paymentProvider === "on_delivery",
   };
 }
@@ -93,10 +95,35 @@ export async function alertShopOrderCreated(orderId: string, env: Env = process.
   try {
     const a = await shopOrderAlert({ id: orderId });
     if (!a) return;
-    if (a.payOnDelivery) await sendTelegram(formatShopOrderOnDelivery(a));
-    else if (telegramUnpaidOrdersEnabled(env)) await sendTelegram(formatShopOrderCreated(a));
+    if (!a.payOnDelivery && !telegramUnpaidOrdersEnabled(env)) return;
+    const id = await claimOrderMessage(orderId, { template: "staff_order_created", provider: "telegram", to: "staff", subject: `№ ${a.orderNumber}` });
+    if (!id) return;
+    const sent = await sendTelegram(a.payOnDelivery ? formatShopOrderOnDelivery(a) : formatShopOrderCreated(a));
+    await prisma.emailLog.update({ where: { id }, data: { status: sent.status, error: sent.error ?? null } });
   } catch (e) {
     console.error("[staff-alert] new order alert failed:", e);
+  }
+}
+
+/**
+ * The buyer sent an unpaid online order again after «Оплата только при
+ * получении» was turned on: one alert per order and one history entry, seen
+ * without Telegram too. `checked`: Paynet itself said the order is not paid.
+ */
+export async function alertShopPaymentToAgree(orderId: string, checked: boolean): Promise<void> {
+  try {
+    const o = await prisma.order.findUnique({ where: { id: orderId }, select: { isPaid: true, paymentStatus: true } });
+    const a = o && !o.isPaid && o.paymentStatus !== "paid" ? await shopOrderAlert({ id: orderId }) : null;
+    if (!a) return;
+    const id = await claimOrderMessage(orderId, { template: "staff_payment_to_agree", provider: "telegram", to: "staff", subject: `№ ${a.orderNumber}` });
+    if (!id) return;
+    // A failed alert is sent again with the next repeat; the entry is there already.
+    const noted = await prisma.orderLog.findFirst({ where: { orderId, action: "payment_to_agree" }, select: { id: true } });
+    if (!noted) await prisma.orderLog.create({ data: { orderId, userId: "client", action: "payment_to_agree", field: "paymentStatus", metadata: { checked } } });
+    const sent = await sendTelegram(formatShopPaymentToAgree(a, checked));
+    await prisma.emailLog.update({ where: { id }, data: { status: sent.status, error: sent.error ?? null } });
+  } catch (e) {
+    console.error("[staff-alert] payment-to-agree alert failed:", e);
   }
 }
 

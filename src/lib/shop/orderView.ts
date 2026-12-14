@@ -193,6 +193,7 @@ export function buildShopOrderView(o: ShopOrderViewInput, describe?: ShopLineDes
     customerName: o.customerName ?? o.clientName ?? "",
     canPay: status === "pending_payment",
     payOnDelivery: onDelivery,
+    ...(onDelivery && o.paymentProvider === "paynet" ? { paymentToAgree: true as const } : {}),
     canAddFiles: status !== "shipped" && status !== "delivered",
     ...(lead && (status === "pending_payment" || status === "accepted" || status === "paid" || status === "in_production") ? { leadTime: lead } : {}),
     lines: o.orderLines

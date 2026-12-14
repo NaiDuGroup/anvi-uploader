@@ -52,6 +52,8 @@ export const orderHistoryEn: OrderHistoryDictionary = {
   paymentMismatch: (paid, total) => `paid a different amount online: ${paid} instead of ${total}`,
   paymentBankPending: "paid online, the bank is still confirming it (Paynet status 3) — waiting for its answer",
   paymentNeedsCheck: "payment has been at the bank for over a day (Paynet status 3) — check manually with Paynet",
+  paymentToAgree: "repeated the order after pay on delivery was turned on, the card payment is not completed — agree on the payment, check Paynet before taking money",
+  paymentToAgreeUnchecked: "repeated the order after pay on delivery was turned on, the card payment could not be checked — agree on the payment, check Paynet before taking money",
   paymentAttemptsExhausted: "can no longer start an online payment (all Paynet attempts used) — contact the customer",
   dealerEdited: "changed the order",
   dealerCancelled: "cancelled the order",

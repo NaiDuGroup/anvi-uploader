@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { CART_MAX_LINES, cartCount, cartOverLimit, lineQuantity } from "@/lib/storefront/cart";
-import { dispatchCart, placeOrderFromCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
+import { cartLineIds, dispatchCart, placeOrderFromCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
 import {
   DELIVERY_DISPLAY_PRICE,
   applyPriceChange,
@@ -15,17 +16,23 @@ import {
   type CheckoutField,
   type CheckoutForm,
   type CheckoutLineProblem,
+  type CheckoutOutcome,
   type DeliveryMethod,
   lineUnavailableText,
 } from "@/lib/storefront/checkout";
 import {
   clearCheckoutDraft,
   EMPTY_CHECKOUT_DRAFT,
-  loadCheckoutDraft,
-  mergeAccountDraft,
+  finishCheckoutDraft,
+  guestDraft,
+  hasDraftData,
+  isAccountData,
   saveCheckoutDraft,
+  signedInDraft,
+  type AccountTag,
   type CheckoutDraft,
 } from "@/lib/storefront/checkoutDraft";
+import { checkoutContent, forgetSubmitId, markRefused, mayBePlaced, submitIdFor } from "@/lib/storefront/checkoutSubmit";
 import { lineMissingFile } from "@/lib/storefront/fileRules";
 import { formatPrice } from "@/lib/storefront/format";
 import { itemsLabel, type ShopStringKey, type ShopT } from "@/lib/storefront/i18n";
@@ -79,6 +86,9 @@ export function PickupInfo({ pickup }: { pickup: ShopPickupInfo }) {
   );
 }
 
+/** Answers of a checkout that made no order. */
+const NO_ORDER: ReadonlySet<CheckoutOutcome["kind"]> = new Set(["invalid", "line_unavailable", "price_changed", "payment_unavailable"]);
+
 /** One readable message per wrong line from the server's answer. */
 function lineProblemText(p: CheckoutLineProblem, title: string, t: ShopT): string {
   if (p.field === "files" && p.code === "required") return t("errLineFileRequired", { title });
@@ -87,13 +97,10 @@ function lineProblemText(p: CheckoutLineProblem, title: string, t: ShopT): strin
   return t("errLineInvalid", { title });
 }
 
-/**
- * Checkout form on first render: the signed-in account's details (gaps from
- * this browser's draft), else the saved draft; never the terms checkbox.
- */
-function initialForm(account: CheckoutDraft | null): CheckoutForm {
-  const draft = typeof window === "undefined" ? null : loadCheckoutDraft();
-  const base: CheckoutDraft = account ? mergeAccountDraft(account, draft) : (draft ?? EMPTY_CHECKOUT_DRAFT);
+/** Checkout form on first render: {@link signedInDraft} for an account, else the saved draft; never the terms checkbox. */
+function initialForm(account: CheckoutDraft | null, tag: AccountTag | null): CheckoutForm {
+  if (typeof window === "undefined") return { ...(account ?? EMPTY_CHECKOUT_DRAFT), acceptTerms: false };
+  const base: CheckoutDraft = account && tag ? signedInDraft(account, tag, cartLineIds()) : (guestDraft(cartLineIds()) ?? EMPTY_CHECKOUT_DRAFT);
   return { ...base, acceptTerms: false };
 }
 
@@ -103,6 +110,7 @@ export function CheckoutClient({
   labels = null,
   pickup = null,
   account = null,
+  accountTag = null,
 }: {
   paymentAvailable?: boolean;
   /** «Оплата только при получении» is on: no online payment, the order is paid at hand-over. */
@@ -111,15 +119,18 @@ export function CheckoutClient({
   pickup?: ShopPickupInfo | null;
   /** Signed-in storefront account: prefills the form. */
   account?: CheckoutDraft | null;
+  /** Comes with `account`. */
+  accountTag?: AccountTag | null;
 }) {
   const { t, lang, href } = useShopLang();
+  const router = useRouter();
   const lines = useCart();
   const hydrated = useHydrated();
   const quote = useCartQuote(lines, lang, hydrated);
-  const [form, setForm] = useState<CheckoutForm>(() => initialForm(account));
+  const [form, setForm] = useState<CheckoutForm>(() => initialForm(account, accountTag));
   /** The form was prefilled from the saved draft: offer «Nu sunt eu» (not for a signed-in account). */
   const [restored, setRestored] = useState<boolean>(
-    () => account == null && typeof window !== "undefined" && loadCheckoutDraft() != null,
+    () => account == null && typeof window !== "undefined" && guestDraft(cartLineIds()) != null,
   );
   const [errors, setErrors] = useState<Partial<Record<CheckoutField, true>>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -128,12 +139,36 @@ export function CheckoutClient({
   const [leaving, setLeaving] = useState(false);
   const [unavailable, setUnavailable] = useState(!paymentAvailable);
   // Promo code: previewed by the server, priced again by the checkout.
-  const promo = useCheckoutPromo(lines, form.method, form.email, lang, quote.status === "done" ? String(quote.subtotal) : "");
+  const promo = useCheckoutPromo(lines, form.method, form.email, lang, quote.status === "done" ? String(quote.subtotal) : "", (code) =>
+    checkoutContent(form, lines, code),
+  );
+
+  /** The form as it is now was sent and its answer never came (the page was opened again): say so. */
+  const [unplaced, setUnplaced] = useState(false);
+  const promoCode: string | null = promo.applied?.code ?? null;
+  useEffect(() => {
+    let current = true;
+    void mayBePlaced(checkoutContent(form, lines, promoCode)).then((yes) => {
+      if (current) setUnplaced(yes);
+    });
+    return () => {
+      current = false;
+    };
+  }, [form, lines, promoCode]);
+
+  // Back from another page through the browser's own copy of this one: the account may have changed there.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) router.refresh();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, [router]);
 
   const set = <K extends keyof CheckoutForm>(k: K, v: CheckoutForm[K]) => {
     const next: CheckoutForm = { ...form, [k]: v };
     setForm(next);
-    saveCheckoutDraft(next);
+    saveCheckoutDraft(next, { account: accountTag, cart: lines.map((l) => l.id) });
     // A message goes away as soon as its field is touched.
     setErrors((e) => clearFieldError(e, k));
   };
@@ -199,14 +234,29 @@ export function CheckoutClient({
 
   const notMe = () => {
     clearCheckoutDraft();
+    promo.remove();
     setForm({ ...EMPTY_CHECKOUT_DRAFT, acceptTerms: false });
     setErrors({});
     setRestored(false);
   };
+  const resetToAccount = () => {
+    if (!account) return;
+    clearCheckoutDraft();
+    setForm({ ...account, acceptTerms: form.acceptTerms });
+    setErrors({});
+  };
+  const fromAccount: boolean = account != null && isAccountData(form, account);
+  /** Something to go back to: an account may hold its e-mail only. */
+  const accountHasData: boolean = account != null && hasDraftData({ ...account, email: "" });
   const subtotal: number | null = quote.status === "done" ? quote.subtotal : null;
   const deliveryPrice: number = DELIVERY_DISPLAY_PRICE[form.method];
   const promoDiscount: number = promo.applied?.discount ?? 0;
   const total: number | null = subtotal != null ? Math.max(0, Math.round((subtotal + deliveryPrice - promoDiscount) * 100) / 100) : null;
+
+  const placed = () => {
+    forgetSubmitId();
+    finishCheckoutDraft(form, accountTag);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -229,19 +279,31 @@ export function CheckoutClient({
     setSubmitting(true);
     // Exactly these lines go into the order; anything added meanwhile stays in the cart.
     const sentIds: string[] = lines.map((l) => l.id);
+    saveCheckoutDraft(form, { account: accountTag, cart: sentIds, sent: true });
     try {
+      const content: string = checkoutContent(form, lines, promo.applied?.code ?? null);
+      const repeat: boolean = await mayBePlaced(content);
+      const submitId: string = await submitIdFor(content, promo.applied);
+      /** No order came of this submission: what was typed is an ordinary draft again, the account may change under it. */
+      const refused = () => {
+        markRefused(submitId);
+        saveCheckoutDraft(form, { account: accountTag, cart: sentIds });
+      };
       const res = await fetch("/api/shop/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await turnstileHeaders()) },
         body: JSON.stringify({
           ...buildCheckoutBody(form, lines, lang, texts),
           ...(promo.applied ? { promoCode: promo.applied.code } : {}),
+          submitId,
         }),
       });
       const body: unknown = await res.json().catch(() => null);
       if (res.status === 403 && (body as { error?: unknown } | null)?.error === TURNSTILE_ERROR) {
         // Anti-bot check failed: a fresh check starts now, the next «Plătește» retries.
         turnstileRejected();
+        // Stopped at the door: that says nothing about an earlier try whose answer was lost.
+        if (!repeat) refused();
         setFormError(turnstileText(lang, "failed"));
         setSubmitting(false);
         return;
@@ -249,6 +311,7 @@ export function CheckoutClient({
       const promoRejected = body as { error?: unknown; reason?: unknown; minOrderMdl?: unknown } | null;
       if (res.status === 422 && promoRejected?.error === "promo_invalid") {
         // The code stopped applying (expired, used up…): no order was placed; the customer decides.
+        refused();
         promo.rejectedByCheckout(
           typeof promoRejected.reason === "string" ? promoRejected.reason : "invalid",
           typeof promoRejected.minOrderMdl === "number" ? promoRejected.minOrderMdl : undefined,
@@ -257,9 +320,12 @@ export function CheckoutClient({
         return;
       }
       const out = checkoutOutcome(res.status, body);
+      // These come after the server looked for an order of this submission and found none.
+      if (NO_ORDER.has(out.kind) || (out.kind === "rate_limited" && !repeat)) refused();
       switch (out.kind) {
         case "redirect":
           setLeaving(true);
+          placed();
           placeOrderFromCart({ token: out.created.publicToken, number: out.created.orderNumber, lineIds: sentIds });
           // Pay on delivery: the order page, not a payment page.
           if (!out.onDelivery) trackPaymentStart(out.created.publicToken);
@@ -268,6 +334,7 @@ export function CheckoutClient({
           window.location.assign(href(out.url));
           return;
         case "payment_soon":
+          placed();
           placeOrderFromCart({ token: out.token, number: out.orderNumber, lineIds: sentIds });
           void trackPurchase(out.orderNumber, total);
           setSoon({ orderNumber: out.orderNumber, token: out.token });
@@ -307,6 +374,12 @@ export function CheckoutClient({
           );
           break;
         }
+        case "lost":
+          setFormError(t("errOrderLost"));
+          break;
+        case "conflict":
+          setFormError(t("errOrderConflict"));
+          break;
         case "rate_limited":
           setFormError(t("errRateLimit"));
           break;
@@ -314,7 +387,7 @@ export function CheckoutClient({
           setFormError(t("errServer"));
       }
     } catch {
-      setFormError(t("errNetwork"));
+      setFormError(t("errOrderLost"));
     }
     setSubmitting(false);
   };
@@ -345,7 +418,19 @@ export function CheckoutClient({
             <h2 id="co-h-contacts" className="m-0 text-xl font-extrabold">
               {t("contacts")}
             </h2>
-            {account ? <span className="text-sm text-(--muted2)">{t("accPrefilled")}</span> : null}
+            {account ? (
+              <span className="text-sm text-(--muted2)">
+                {t(!fromAccount ? "accTyped" : accountHasData ? "accPrefilled" : "accEmailOnly")}
+                {!fromAccount && accountHasData ? (
+                  <>
+                    {" "}
+                    <button type="button" onClick={resetToAccount} className="inline-flex min-h-10 items-center font-semibold text-(--ink) underline">
+                      {t("accUseData")}
+                    </button>
+                  </>
+                ) : null}
+              </span>
+            ) : null}
             {restored ? (
               <span className="text-sm text-(--muted2)">
                 {t("draftSaved")}{" "}
@@ -551,6 +636,11 @@ export function CheckoutClient({
             {total != null ? formatPrice(total, lang) : "…"}
           </b>
         </div>
+        {unplaced && !formError && !submitting ? (
+          <p role="status" data-testid="checkout-unplaced" className="m-0 rounded-[10px] bg-(--warn-soft) px-3.5 py-2.5 text-sm font-semibold text-(--warn)">
+            {t("orderUnplaced")}
+          </p>
+        ) : null}
         {formError ? (
           <p role="alert" className="m-0 rounded-[10px] bg-(--err-soft) px-3.5 py-2.5 text-sm font-semibold whitespace-pre-line text-(--err)">
             {formError}

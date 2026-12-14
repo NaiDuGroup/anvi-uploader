@@ -52,6 +52,8 @@ export const orderHistoryRo: OrderHistoryDictionary = {
   paymentMismatch: (paid, total) => `a plătit online altă sumă: ${paid} în loc de ${total}`,
   paymentBankPending: "a plătit online, banca încă confirmă plata (Paynet, status 3) — așteptăm răspunsul",
   paymentNeedsCheck: "plata stă la bancă de peste o zi (Paynet, status 3) — verificați manual cu Paynet",
+  paymentToAgree: "a repetat comanda după activarea «Plata la primire», plata cu cardul nu e finalizată — conveniți asupra plății, verificați Paynet înainte de a lua banii",
+  paymentToAgreeUnchecked: "a repetat comanda după activarea «Plata la primire», plata cu cardul nu a putut fi verificată — conveniți asupra plății, verificați Paynet înainte de a lua banii",
   paymentAttemptsExhausted: "nu mai poate porni plata online (toate încercările Paynet folosite) — contactați clientul",
   dealerEdited: "a modificat comanda",
   dealerCancelled: "a anulat comanda",

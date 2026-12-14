@@ -137,6 +137,10 @@ export type CheckoutOutcome =
   | { kind: "price_changed"; total: number | null; lines: CheckoutPriceChange[] }
   | { kind: "rate_limited" }
   | { kind: "payment_unavailable" }
+  /** No answer of ours: the order may exist; the same form sent again gives that one. */
+  | { kind: "lost" }
+  /** This checkout already made an order of another buyer (an account signed out in between): nothing is told about it. */
+  | { kind: "conflict" }
   | { kind: "server" };
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -253,6 +257,8 @@ export function lineUnavailableText(
 
 /** HTTP status + JSON body of the checkout → what the page shows. */
 export function checkoutOutcome(status: number, body: unknown): CheckoutOutcome {
+  // Cut on the way, or the platform's own page (time-out, crash): the checkout may have finished its work.
+  if (!isObj(body) && (status < 300 || status >= 500)) return { kind: "lost" };
   const b: Record<string, unknown> = isObj(body) ? body : {};
   if ((status === 201 || status === 200) && typeof b.publicToken === "string") {
     const created = b as unknown as CheckoutCreated;
@@ -281,6 +287,7 @@ export function checkoutOutcome(status: number, body: unknown): CheckoutOutcome 
       ...(typeof b.code === "string" ? { code: b.code } : {}),
     };
   }
+  if (status === 409 && b.error === "submit_conflict") return { kind: "conflict" };
   if (status === 409 && b.error === "price_changed") {
     return { kind: "price_changed", total: typeof b.total === "number" ? b.total : null, lines: parsePriceChanges(b.lines) };
   }

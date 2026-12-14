@@ -54,6 +54,8 @@ export interface OrderHistoryDictionary {
   paymentMismatch: (paid: string, total: string) => string;
   paymentBankPending: string;
   paymentNeedsCheck: string;
+  paymentToAgree: string;
+  paymentToAgreeUnchecked: string;
   paymentAttemptsExhausted: string;
   dealerEdited: string;
   dealerCancelled: string;

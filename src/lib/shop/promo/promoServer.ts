@@ -81,14 +81,16 @@ export async function loadPromoUses(
   promo: { id: string; usesCount: number; maxUsesTotal: number | null; maxUsesPerCustomer: number | null },
   now: Date,
   email?: string | null,
+  exceptTokens: readonly string[] = [],
 ): Promise<{ total: number; customer: number }> {
+  const others: Prisma.OrderWhereInput = exceptTokens.length ? { publicToken: { notIn: [...exceptTokens] } } : {};
   const pending: number =
     promo.maxUsesTotal != null
-      ? await prisma.order.count({ where: promoHeldOrdersWhere(promo.id, now) })
+      ? await prisma.order.count({ where: { ...promoHeldOrdersWhere(promo.id, now), ...others } })
       : 0;
   const customer: number =
     promo.maxUsesPerCustomer != null && email
-      ? await prisma.order.count({ where: promoHoldingOrdersWhere(promo.id, now, email) })
+      ? await prisma.order.count({ where: { ...promoHoldingOrdersWhere(promo.id, now, email), ...others } })
       : 0;
   return { total: promo.usesCount + pending, customer };
 }
@@ -100,6 +102,8 @@ export interface ApplyPromoInput {
   deliveryPrice: number;
   email?: string | null;
   now?: Date;
+  /** Orders of the submission being repeated (by public token): their own use does not refuse the code. */
+  exceptTokens?: readonly string[];
 }
 
 /** Load, check and price a promo code for a cart priced on the server. */
@@ -119,7 +123,7 @@ export async function applyShopPromo(input: ApplyPromoInput): Promise<PromoResul
     });
   }
   const email: string | null = input.email ? input.email.trim().toLowerCase() : null;
-  const uses = await loadPromoUses(row, now, email);
+  const uses = await loadPromoUses(row, now, email, input.exceptTokens);
   return evaluatePromo(rule, { lines, deliveryPrice: input.deliveryPrice, email, now, uses });
 }
 

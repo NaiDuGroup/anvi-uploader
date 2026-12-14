@@ -32,6 +32,7 @@ const MONEY_ACTIONS = new Set([
   "payment_mismatch",
   "payment_bank_pending",
   "payment_needs_check",
+  "payment_to_agree",
   "payment_attempts_exhausted",
   "urgency_fee_waived",
 ]);

@@ -12,6 +12,7 @@ import { dtfZoneFilePaperType } from "@/lib/dtf/dtfConstants";
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
 import { round2 } from "@/lib/money";
 import { createOrderWithResolvedLines, resolveOrderLines } from "@/lib/orderCreate/orderLines";
+import { findSubmittedOrder, isPublicTokenTaken, type Submitted } from "@/lib/orderCreate/orderReplay";
 import { toOrderPriceDecimal } from "@/lib/orderPriceDecimal";
 import { promoSnapshot, promoStaffNoteRu, type PromoApplied } from "./promo/promoCore";
 import { applyShopPromo } from "./promo/promoServer";
@@ -56,6 +57,7 @@ import {
   type ShopCheckoutLine,
   type ShopCheckoutRequest,
 } from "./checkoutSchema";
+import { replayShopCheckout } from "./checkoutReplay";
 import { resolveShopBusinessCardLine } from "./businessCardShop";
 import { psFilesProblem, psLinePath, psPaperFiles, resolveShopPrintSheetLine } from "./printShopLine";
 import { uvStickersFilesProblem, uvStickersStaffSummaryRu } from "@/lib/storefront/printShop/uvStickers";
@@ -950,12 +952,49 @@ async function resolveShopOrderLines(
   return lineInputs.map((_, i) => preResolved.get(i) ?? restResolved[rest.indexOf(i)]!);
 }
 
-/** Full checkout: price, copy files, create the order, start the payment. */
+/**
+ * Full checkout, one order per `submitId`: the same form sent again after a
+ * lost answer gets the order it already made ({@link replayShopCheckout}) —
+ * asked before prices, promo, stock, files and the account, which that order
+ * may have used up. 409 `submit_conflict`: it is another buyer's.
+ */
 export async function runShopCheckout(
   raw: unknown,
   env: Env = process.env,
   opts: ShopCheckoutOptions = {},
 ): Promise<ShopCheckoutResponse> {
+  const parsed = shopCheckoutRequestSchema.safeParse(raw);
+  const submitId: string | undefined = parsed.success ? parsed.data.submitId : undefined;
+  if (!parsed.success || !submitId) return placeShopOrder(raw, env, opts, nanoid(21));
+  const { customer } = parsed.data;
+  const find = () => findSubmittedOrder(submitId, { shopCustomerId: opts.customerId ?? null, phone: customer.phone, email: customer.email ?? null });
+  const replay = async (found: Submitted): Promise<ShopCheckoutResponse | null> =>
+    found !== "conflict" && "order" in found ? replayShopCheckout(found.order, env, opts) : null;
+  const conflict: ShopCheckoutResponse = { status: 409, body: { error: "submit_conflict" } };
+
+  const first = await find();
+  if (first === "conflict") return conflict;
+  if ("order" in first) return replayShopCheckout(first.order, env, opts);
+  let refused: ShopCheckoutResponse;
+  try {
+    refused = await placeShopOrder(raw, env, opts, first.token);
+    if (typeof refused.body.orderId === "string") return refused;
+  } catch (e) {
+    if (!isPublicTokenTaken(e)) throw e;
+    // The same submission was saved at the same moment: that order is the answer. The stored
+    // files stay: a copy has the key of its upload, so they are that order's own files.
+    const now = await find();
+    if (now === "conflict") return conflict;
+    const placed = await replay(now);
+    if (!placed) throw e;
+    return placed;
+  }
+  // Refused for what the same submission, saved meanwhile, has used up itself (the promo code, the last pieces).
+  return (await replay(await find())) ?? refused;
+}
+
+/** Price, copy files, create the order, start the payment. */
+async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions, publicToken: string): Promise<ShopCheckoutResponse> {
   const provider = resolvePaymentProvider(env, { tester: opts.tester, payOnDelivery: opts.payOnDelivery });
   if (!provider) return { status: 503, body: { error: "payment_unavailable" } };
 
@@ -1167,7 +1206,7 @@ export async function runShopCheckout(
       ...denorm,
       status: "NEW",
       isWorkshop: false,
-      publicToken: nanoid(21),
+      publicToken,
       expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
       source: "shop",
       paymentStatus: "pending",
