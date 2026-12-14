@@ -29,6 +29,7 @@ import {
   buildRollLayoutPdfBuffer,
   cmToPt,
   shouldRotateContentForPlacement,
+  shouldTurnArtworkInSlot,
 } from "./rollLayoutPdfCore";
 import {
   prepareRollLayoutRaster,
@@ -112,6 +113,35 @@ describe("shouldRotateContentForPlacement", () => {
         { ...rotatedPlacement, widthCm: 235, heightCm: 115, rotated: false },
       ),
     ).toBe(false);
+  });
+});
+
+describe("shouldTurnArtworkInSlot", () => {
+  const slot = (widthCm: number, heightCm: number, rotated = false) => ({
+    tileId: "a::1", label: "a", xCm: 0, yCm: 0, widthCm, heightCm, rotated,
+  });
+
+  it("turns a lying file ordered as standing, and the other way round", () => {
+    expect(shouldTurnArtworkInSlot(4961, 3543, slot(30, 42))).toBe(true);
+    expect(shouldTurnArtworkInSlot(3543, 4961, slot(42, 30))).toBe(true);
+    // Proportions a little off still mean a turned file.
+    expect(shouldTurnArtworkInSlot(6000, 4000, slot(30, 42))).toBe(true);
+  });
+
+  it("leaves a file that already fits its slot", () => {
+    expect(shouldTurnArtworkInSlot(3543, 4961, slot(30, 42))).toBe(false);
+    expect(shouldTurnArtworkInSlot(4000, 6000, slot(30, 42))).toBe(false);
+  });
+
+  it("does not put nearly square pictures on their side", () => {
+    expect(shouldTurnArtworkInSlot(1050, 1000, slot(30, 42))).toBe(false);
+    expect(shouldTurnArtworkInSlot(1000, 1000, slot(30, 42))).toBe(false);
+    expect(shouldTurnArtworkInSlot(1500, 1000, slot(50, 50))).toBe(false);
+  });
+
+  it("keeps the rule of tiles the packer rotated", () => {
+    expect(shouldTurnArtworkInSlot(13583, 27756, slot(115, 235, true))).toBe(false);
+    expect(shouldTurnArtworkInSlot(27756, 13583, slot(115, 235, true))).toBe(true);
   });
 });
 
