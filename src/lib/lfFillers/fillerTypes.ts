@@ -80,7 +80,7 @@ export const LF_FILLER_LOW_DPI = 100;
 const ASPECT_TOLERANCE = 0.03;
 
 export type LfFillerWarning =
-  | { code: "aspect"; fileRatio: string }
+  | { code: "aspect"; /** Size the file would fit without stretching. */ fitsWidthCm: number; fitsHeightCm: number }
   | { code: "lowres"; dpi: number }
   | { code: "pages"; pages: number };
 
@@ -115,7 +115,9 @@ export function lfFillerWarnings(
       const wouldBe = Math.round((short / long) * sizeLong * 10) / 10;
       out.push({
         code: "aspect",
-        fileRatio: size.widthCm >= size.heightCm ? `${sizeLong}×${wouldBe}` : `${wouldBe}×${sizeLong}`,
+        ...(size.widthCm >= size.heightCm
+          ? { fitsWidthCm: sizeLong, fitsHeightCm: wouldBe }
+          : { fitsWidthCm: wouldBe, fitsHeightCm: sizeLong }),
       });
     }
     if (file.pixelWidth && file.pixelHeight) {

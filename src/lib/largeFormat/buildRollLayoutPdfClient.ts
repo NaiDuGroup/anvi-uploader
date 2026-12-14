@@ -5,6 +5,22 @@ import {
   type RollLayoutPdfAssetInput,
 } from "./rollLayoutPdfCore";
 
+/** A piece of the studio's own artwork («Для остатков») on the layout. */
+export interface LayoutFillerTile {
+  tileId: string;
+  designId: string;
+  title: string;
+  fileName: string;
+}
+
+/** The file of a filler design is not in the storage (or cannot be read). */
+export class FillerFileLoadError extends Error {
+  constructor(readonly title: string) {
+    super(`Could not download filler: ${title}`);
+    this.name = "FillerFileLoadError";
+  }
+}
+
 export interface BuildRollLayoutPdfClientInput {
   printableWidthCm: number;
   totalAlongCm: number;
@@ -13,6 +29,7 @@ export interface BuildRollLayoutPdfClientInput {
   fileNamesById: ReadonlyMap<string, string>;
   /** White margin (cm) per tile id (e.g. BANNER MATT → 4 cm). */
   borderCmByTileId?: ReadonlyMap<string, number>;
+  fillers?: readonly LayoutFillerTile[];
 }
 
 /**
@@ -70,12 +87,30 @@ function browserAssetLoader(
 export async function buildRollLayoutPdfInBrowser(
   input: BuildRollLayoutPdfClientInput,
 ): Promise<Uint8Array> {
+  const client = browserAssetLoader(input.placements, input.tiles, input.fileNamesById);
+  const fillerByTile = new Map((input.fillers ?? []).map((f) => [f.tileId, f]));
+  const fillerFiles = new Map<string, Uint8Array>();
   return buildRollLayoutPdfBuffer({
     printableWidthCm: input.printableWidthCm,
     totalAlongCm: input.totalAlongCm,
     placements: input.placements,
     borderCmByTileId: input.borderCmByTileId,
-    ...browserAssetLoader(input.placements, input.tiles, input.fileNamesById),
+    getAsset: async (tileId) => {
+      const filler = fillerByTile.get(tileId);
+      if (!filler) return client.getAsset(tileId);
+      let buffer = fillerFiles.get(filler.designId);
+      if (!buffer) {
+        const res = await fetch(`/api/admin/library/fillers/${filler.designId}/file?download=1`).catch(() => null);
+        if (!res?.ok) throw new FillerFileLoadError(filler.title);
+        buffer = new Uint8Array(await res.arrayBuffer());
+        fillerFiles.set(filler.designId, buffer);
+      }
+      return { tileId, fileName: filler.fileName, buffer };
+    },
+    releaseAssets: () => {
+      client.releaseAssets();
+      fillerFiles.clear();
+    },
   });
 }
 

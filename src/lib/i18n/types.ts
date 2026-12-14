@@ -6,6 +6,7 @@ import type { OrderPanelDictionary } from "./orderPanel/types";
 import type { DealerUrgencyDictionary } from "./dealerUrgency/types";
 import type { OrderHistoryDictionary } from "./orderHistory/types";
 import type { LibraryDictionary } from "./library/types";
+import type { LfFillersDictionary } from "./lfFillers/types";
 import type { AnnouncementsDictionary } from "./announcements/types";
 import type { SublimationDictionary } from "./sublimation/types";
 import type { PrintMethodsDictionary } from "./printMethods/types";
@@ -3673,6 +3674,7 @@ export interface TranslationDictionary {
   /** «Набор» (gift set): wizard, settings «Шаблоны наборов», badges. */
   /** «Библиотека макетов». */
   library: LibraryDictionary;
+  lfFillers: LfFillersDictionary;
   /** «Что нового»: staff announcements (modal, list, hints). */
   announcements: AnnouncementsDictionary;
   giftSet: {

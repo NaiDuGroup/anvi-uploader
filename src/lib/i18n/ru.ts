@@ -19,6 +19,7 @@ import { workshopAnalyticsRu } from "./workshopAnalytics/ru";
 import { shopFunnelRu } from "./shopFunnel/ru";
 import { shopPromoRu } from "./shopPromo/ru";
 import { libraryRu } from "./library/ru";
+import { lfFillersRu } from "./lfFillers/ru";
 import { announcementsRu } from "./announcements/ru";
 import { ProductPickerGroup } from "../productPickerGroup";
 
@@ -3564,6 +3565,7 @@ export const ru: TranslationDictionary = {
     historyDerived: "(по позициям)",
   },
   library: libraryRu,
+  lfFillers: lfFillersRu,
   announcements: announcementsRu,
   giftSet: {
     typeLabel: "Набор",

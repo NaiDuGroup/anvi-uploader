@@ -19,6 +19,7 @@ import { workshopAnalyticsRo } from "./workshopAnalytics/ro";
 import { shopFunnelRo } from "./shopFunnel/ro";
 import { shopPromoRo } from "./shopPromo/ro";
 import { libraryRo } from "./library/ro";
+import { lfFillersRo } from "./lfFillers/ro";
 import { announcementsRo } from "./announcements/ro";
 import { ProductPickerGroup } from "../productPickerGroup";
 
@@ -3370,6 +3371,7 @@ export const ro: TranslationDictionary = {
     historyDerived: "(după poziții)",
   },
   library: libraryRo,
+  lfFillers: lfFillersRo,
   announcements: announcementsRo,
   giftSet: {
     typeLabel: "Set cadou",
