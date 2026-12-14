@@ -45,7 +45,8 @@ export default async function ShopCheckoutPage() {
           <Link href={href("/shop/cos")}>{t("cartTitle")}</Link> → <b className="text-(--ink)">{t("checkoutTitle")}</b>
         </span>
       </div>
-      <CheckoutClient paymentAvailable={paymentAvailable} payOnDelivery={payOnDelivery} labels={labels} pickup={pickup} account={account} accountTag={accountTag} />
+      {/* Other account details than the form was filled in with: filled in anew. */}
+      <CheckoutClient key={accountTag?.data ?? "guest"} paymentAvailable={paymentAvailable} payOnDelivery={payOnDelivery} labels={labels} pickup={pickup} account={account} accountTag={accountTag} />
       <TurnstileScope action="checkout" lang={lang} />
     </main>
   );

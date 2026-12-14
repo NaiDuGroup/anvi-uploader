@@ -98,6 +98,14 @@ test("after a reload, and in another tab, it is still the same order", async ({ 
   await tap(page, placed);
   await expect(page.getByRole("alert").filter({ hasText: LOST })).toBeVisible();
   await toCheckout(page, false);
+  // Opened again, the page says so, for exactly this order.
+  const unplaced = page.getByTestId("checkout-unplaced");
+  await expect(unplaced).toBeVisible();
+  const name: string = await page.locator("#co-name").inputValue();
+  await page.locator("#co-name").fill("Другой");
+  await expect(unplaced).toHaveCount(0);
+  await page.locator("#co-name").fill(name);
+  await expect(unplaced).toBeVisible();
   await tap(page, placed);
   const other = await context.newPage();
   const there = await cutAnswers(other, 0);
@@ -206,6 +214,32 @@ test.describe("signed-in buyer", () => {
     await expect(address(page)).toHaveValue("Своя 1");
     await open(page);
     await expect(address(page)).toHaveValue("Своя 1");
+  });
+
+  test("refused, then the address is corrected in the account: that one is used, also with «back»", async ({ page, context, baseURL }) => {
+    await signIn(context, baseURL!, ana);
+    await fillCart(page, "refused-1");
+    await open(page);
+    await address(page).fill("Ошибка 5");
+    await page.locator("#co-terms").check();
+    await page.route("**/api/shop/checkout", (r) => r.fulfill({ status: 422, json: { error: "line_unavailable", index: 0, reason: "invalid" } }));
+    await submit(page).click();
+    await expect(page.locator("form").getByRole("alert")).toBeVisible();
+    await expect(submit(page)).toBeEnabled();
+
+    // Within the shop: the account, its details, saved, and «back» twice.
+    await page.locator('header a[href$="/cont"]').first().click();
+    await page.locator('a[href$="/cont/date"]').click();
+    await page.locator("#acc-address").fill("Исправлено 6");
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/shop/account/profile"));
+    await page.getByRole("button", { name: "Сохранить" }).click();
+    expect((await saved).ok()).toBe(true);
+    await page.goBack();
+    await expect(page.locator('a[href$="/cont/date"]')).toBeVisible();
+    await page.goBack();
+    await expect(address(page)).toHaveValue("Исправлено 6");
+    await expect(page.getByTestId("checkout-unplaced")).toHaveCount(0);
+    await expect(fromAccount(page)).toBeVisible();
   });
 
   test("another account on this computer sees nothing of the first; signing out leaves nothing", async ({ page, context, baseURL }) => {

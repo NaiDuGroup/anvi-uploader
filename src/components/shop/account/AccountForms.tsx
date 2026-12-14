@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { CustomerFile } from "@/lib/shop/account/accountRules";
 import type { CheckoutDraft } from "@/lib/storefront/checkoutDraft";
@@ -121,6 +122,7 @@ export function AccountFilesClient({ initial }: { initial: CustomerFile[] }) {
 /** «Datele mele»: name, phone and the saved delivery (prefill the checkout). */
 export function AccountDetailsForm({ initial }: { initial: CheckoutDraft }) {
   const { t } = useShopLang();
+  const router = useRouter();
   const [f, setF] = useState<CheckoutDraft>(initial);
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<"idle" | "saved" | "error" | "invalid">("idle");
@@ -143,6 +145,8 @@ export function AccountDetailsForm({ initial }: { initial: CheckoutDraft }) {
       if (res.ok) {
         setState("saved");
         setBad([]);
+        // Pages kept for «back» (the checkout) have the old details.
+        router.refresh();
       } else if (res.status === 400) {
         setState("invalid");
         setBad(body?.fields ?? []);

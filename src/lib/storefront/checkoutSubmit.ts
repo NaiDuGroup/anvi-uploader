@@ -35,6 +35,8 @@ interface Sent {
   id: string;
   at: number;
   promo?: SubmitPromo;
+  /** The server answered that it made no order of it. The id stays: the same checkout sent again is still the same. */
+  refused?: true;
 }
 
 /**
@@ -109,6 +111,19 @@ export async function submitIdFor(content: string, promo: SubmitPromo | null): P
   return sent.id;
 }
 
+/** This very checkout was sent and the server has not said that there is no order of it. */
+export async function mayBePlaced(content: string): Promise<boolean> {
+  const open = sentBefore().filter((s) => !s.refused);
+  if (!open.length) return false;
+  const key = await keyOf(content);
+  return open.some((s) => s.key === key);
+}
+
+/** The server refused this submission before making an order. */
+export function markRefused(id: string): void {
+  keep(sentBefore().map((s) => (s.id === id ? { ...s, refused: true } : s)));
+}
+
 /**
  * The promo code this very checkout was sent with: the page reopened after a
  * lost answer has it applied again. Never for another cart or another buyer.
@@ -120,7 +135,7 @@ export async function sentPromo(contentWith: (code: string) => string): Promise<
 
 /** «Elimină» or «Nu sunt eu»: the code does not come back. The ids stay (no personal data): the same order is still found. */
 export function forgetSentPromo(): void {
-  keep(sentBefore().map((s) => ({ key: s.key, id: s.id, at: s.at })));
+  keep(sentBefore().map(({ promo: _promo, ...s }) => (void _promo, s)));
 }
 
 /** The order is placed. */

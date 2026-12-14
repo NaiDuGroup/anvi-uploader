@@ -6,10 +6,10 @@ import { parseCart, serializeCart } from "./cart";
 
 const store = new Map<string, string>();
 /** A new page: only the storage is left of the one before. */
-let { checkoutContent, forgetSentPromo, forgetSubmitId, sentPromo, sentSubmitId, submitIdFor } = first;
+let { checkoutContent, forgetSentPromo, forgetSubmitId, markRefused, mayBePlaced, sentPromo, sentSubmitId, submitIdFor } = first;
 const reload = async () => {
   vi.resetModules();
-  ({ checkoutContent, forgetSentPromo, forgetSubmitId, sentPromo, sentSubmitId, submitIdFor } = await import("./checkoutSubmit"));
+  ({ checkoutContent, forgetSentPromo, forgetSubmitId, markRefused, mayBePlaced, sentPromo, sentSubmitId, submitIdFor } = await import("./checkoutSubmit"));
 };
 beforeEach(async () => {
   store.clear();
@@ -133,6 +133,27 @@ describe("one submit id per checkout", () => {
     // Typed in again: the same checkout, and from here it is remembered again.
     expect(await submitIdFor(sent, code)).toBe(id);
     expect(await sentPromo((c) => content({}, [line()], c))).toEqual(code);
+  });
+
+  it("sent and unanswered may be placed; refused is not, until it is sent again — the id stays the same", async () => {
+    expect(await mayBePlaced(content())).toBe(false);
+    const id = await submitIdFor(content(), null);
+    await reload();
+    expect(await mayBePlaced(content())).toBe(true);
+    expect(await mayBePlaced(content({ name: "Ion" }))).toBe(false);
+    markRefused(id);
+    await reload();
+    expect(await mayBePlaced(content())).toBe(false);
+    expect(await submitIdFor(content(), null)).toBe(id);
+    expect(await mayBePlaced(content())).toBe(true);
+  });
+
+  it("a pillow: cover, sides and both files are part of it; «Repetă comanda» is another line", () => {
+    const pillow = (q: object = {}, files = ["f", "b"], over: Partial<CartLine> = {}) =>
+      content({}, [line({ quote: { kind: "sublimation", variantId: "linen", quantity: 1, sides: 2, ...q } as never, files: files.map((k, i) => ({ fileKey: `uploads/1762250000000-abcdefgh-${k}.png`, fileName: `${k}.png`, zone: i ? "back" : "front" })), ...over })]);
+    const all = [pillow(), pillow({ variantId: "satin" }), pillow({ quantity: 2 }), pillow({ sides: undefined }, ["f"]), pillow({}, ["f", "c"]), pillow({}, ["b", "f"]), pillow({}, ["f", "b"], { id: "repeat" })];
+    expect(new Set(all).size).toBe(all.length);
+    expect(pillow()).toBe(all[0]);
   });
 
   it("phone and e-mail count as the server saves them", () => {
