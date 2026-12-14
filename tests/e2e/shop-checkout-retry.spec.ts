@@ -261,7 +261,8 @@ test.describe("signed-in buyer", () => {
     await page.locator("#co-name").fill("Второй");
     await page.goto("/shop/cont");
     await page.getByRole("button", { name: "Выйти" }).click();
-    await expect.poll(() => page.evaluate(() => localStorage.getItem("anvi_shop_checkout_draft_v1"))).toBeNull();
+    // Signing out loads the page anew: a read in that very moment is simply tried again.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("anvi_shop_checkout_draft_v1")).catch(() => "loading")).toBeNull();
     await open(page);
     await expect(page.locator("#co-name")).toHaveValue("");
   });
