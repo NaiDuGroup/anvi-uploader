@@ -1,19 +1,23 @@
 import { TurnstileScope } from "@/components/turnstile/TurnstileScope";
-import PenPageClient from "./PenPageClient";
+import { WalkInConstructor } from "@/components/walkIn/WalkInConstructor";
 import { getOrCreateCompanyProfile, getShowPublicCabinetLoginCta } from "@/lib/invoice/companyProfile";
 import { toOrderContactInfo } from "@/lib/studioInfo/orderContact";
 import { resolveStudioInfo } from "@/lib/studioInfo/studioInfo";
+import { loadWalkInModels } from "@/lib/walkIn/loadWalkInModels";
 
 export const dynamic = "force-dynamic";
 
 export default async function PenPage() {
-  const [showPublicCabinetLoginCta, profile] = await Promise.all([
+  const [showPublicCabinetLoginCta, profile, models] = await Promise.all([
     getShowPublicCabinetLoginCta(),
     getOrCreateCompanyProfile(),
+    loadWalkInModels("pen"),
   ]);
   return (
     <>
-      <PenPageClient
+      <WalkInConstructor
+        kind="pen"
+        models={models}
         showPublicCabinetLoginCta={showPublicCabinetLoginCta}
         contactInfo={toOrderContactInfo(resolveStudioInfo(profile.studioInfo))}
       />

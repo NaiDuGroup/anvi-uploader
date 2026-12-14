@@ -33,6 +33,7 @@ import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { studioColorChoices } from "@/lib/studio/variantColors";
 import { QtyStepper } from "../ProductBits";
+import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import type { StudioEditorApi } from "./StudioApp";
 import { StudioHostAction, useStudioHost } from "./StudioHost";
@@ -156,17 +157,24 @@ export function StudioPenForm({
 
   return (
     <div className="mx-auto grid w-full max-w-[1180px] gap-x-8 gap-y-4 px-4 pt-3 pb-8 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:px-6 md:pt-6" data-studio-pen-form>
+      {host ? (
+        <div className="pt-2 md:col-span-2">
+          <ConstructorTitle title={constructorT(api.lang)("customiseTitle")} lead={t(shapeKey("lead"))} />
+        </div>
+      ) : null}
       {/* Preview: sticky on top on phones, left column on desktop. */}
       <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-2 bg-white px-4 pt-1 pb-2 md:top-4 md:mx-0 md:gap-4 md:self-start md:px-0 md:pt-0">
-        <h1 className="m-0 hidden text-3xl leading-tight font-extrabold md:block">{t(shapeKey("title"))}</h1>
+        {host ? null : <h1 className="m-0 hidden text-3xl leading-tight font-extrabold md:block">{t(shapeKey("title"))}</h1>}
         <StudioPenPreview doc={api.doc} spec={spec} assets={api.renderAssets} color={api.productColor ?? "#ffffff"} version={api.version} zoomLabel={t("zoom")} sizeLabel={t("zoneSize", { w: spec.widthMm, h: spec.heightMm })} alt={t(shapeKey("previewAlt"))} shape={shape} />
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl leading-tight font-extrabold md:hidden">{t(shapeKey("title"))}</h1>
-          <p className="m-0 text-sm text-(--muted)">{t(shapeKey("lead"))}</p>
-        </div>
+        {host ? null : (
+          <div className="flex flex-col gap-1">
+            <h1 className="m-0 text-2xl leading-tight font-extrabold md:hidden">{t(shapeKey("title"))}</h1>
+            <p className="m-0 text-sm text-(--muted)">{t(shapeKey("lead"))}</p>
+          </div>
+        )}
         {edited && !owned ? (
           <p role="status" className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]">
             {t("resetWarn")}

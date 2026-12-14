@@ -71,26 +71,30 @@ test("paper: a note added after the lost answer makes another order", async ({ p
   expect(numbers[1]).not.toBe(numbers[0]);
 });
 
-test("pen: the layout is exported and uploaded again, the order is the first one", async ({ page }) => {
+test("pen: approved again after a lost answer, the print file is a new upload, the order is the first one", async ({ page }) => {
   const numbers = await cutAnswers(page, 1);
   const keys = new Set<string>();
   page.on("request", (r) => r.method() === "POST" && r.url().endsWith("/api/orders") && keys.add((r.postDataJSON() as { files: { fileUrl: string }[] }).files[0]!.fileUrl));
   await page.goto("/pen");
-  const next = page.getByRole("button", { name: "Далее" }).last();
-  await page.locator("button:has(canvas)").first().click();
+  const next = page.locator("[data-constructor-next]");
+  // «Другое»: there on an empty stock too.
+  await page.locator('[data-walkin-model="other"]').click();
   await next.click();
+  await page.locator("[data-studio-pen-line1]").fill("ANVI");
   await next.click();
-  await page.getByPlaceholder("Введите текст здесь").fill("ANVI");
+  await page.locator("[data-studio-approve]").check();
   await next.click();
-  await page.getByRole("button", { name: "Подтвердить дизайн" }).click();
-  await page.locator("input[type=tel]").fill(`+3736${Date.now().toString().slice(-7)}`);
-  await next.click();
+  await page.locator("#pen-phone").fill(`+3736${Date.now().toString().slice(-7)}`);
   await page.getByTestId("upload-gdpr-checkbox").check();
   const submit = page.getByRole("button", { name: "Отправить заказ" });
   await submit.click();
   await expect.poll(() => numbers.length, { timeout: 30_000 }).toBe(1);
   await expect(submit).toBeEnabled();
   await expect(page.getByTestId("submit-error")).toContainText(LOST);
+  await page.locator("[data-constructor-back]").click();
+  if (!(await page.locator("[data-studio-approve]").isChecked())) await page.locator("[data-studio-approve]").check();
+  await next.click();
+  await expect(page.locator("#pen-phone")).toBeVisible({ timeout: 30_000 });
   await submit.click();
   await expect(page.locator('a[href^="/track/"]').first()).toBeVisible({ timeout: 30_000 });
   expect(keys.size).toBe(2);
