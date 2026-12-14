@@ -94,6 +94,11 @@ test("model → two photos → check → order: the old page's order and print f
   await next(page).tap();
   await expect(page.getByTestId("walkin-total")).toHaveText(/180/, { timeout: 45_000 });
   await page.locator("#mug-phone").fill(orderPhone);
+  // One look back: the same picture is still approved, the button works at the first tap.
+  await page.locator("[data-constructor-back]").tap();
+  await expect(page.locator("[data-studio-approve]")).toBeChecked();
+  await next(page).tap();
+  await expect(page.locator("#mug-phone")).toHaveValue(orderPhone, { timeout: 45_000 });
   await page.getByTestId("upload-gdpr-checkbox").check();
   await next(page).tap();
   await expect(page.locator('a[href^="/track/"]').first()).toBeVisible({ timeout: 30_000 });

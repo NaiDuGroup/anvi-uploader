@@ -198,9 +198,11 @@ test("the browser's «back» goes step by step and keeps the design; a sent orde
   // The phone and the pieces are there after another look at the design.
   await page.locator("[data-constructor-back]").tap();
   await expect(page.getByLabel("Количество", { exact: true })).toHaveValue("2");
-  if (!(await page.locator("[data-studio-approve]").isChecked())) await page.locator("[data-studio-approve]").check();
+  // The picture did not change: the tick is still there and the button works at the first tap. The print file is made
+  // again, which takes a computer without a graphics card (CI) longer than the usual five seconds.
+  await expect(page.locator("[data-studio-approve]")).toBeChecked();
   await page.locator("[data-studio-add]").tap();
-  await expect(page.locator("#thermos-phone")).toHaveValue(orderPhone);
+  await expect(page.locator("#thermos-phone")).toHaveValue(orderPhone, { timeout: 30_000 });
   expect(await page.evaluate(() => JSON.stringify({ ...window.history.state, url: location.href }))).not.toMatch(/Ion|6\d{7}/);
   await page.getByTestId("upload-gdpr-checkbox").check();
   await page.getByRole("button", { name: "Отправить заказ" }).tap();

@@ -365,7 +365,8 @@ export function StudioVerifyScreen({
   const views = useMugViewControls(api);
   const choiceKind = useMemo(() => studioVariantChoiceKind(product.variants), [product.variants]);
   const notes = useMemo(() => studioVerifyNotes(api.doc), [api.doc]);
-  const [approved, setApproved] = useStudioApproval([variant?.id, api.doc]);
+  // In a host the design comes back from the last step with the upload keys of its photos: the same picture, still approved.
+  const [approved, setApproved] = useStudioApproval([variant?.id, host ? studioDesignText(api.doc) : api.doc]);
   // The step opens at its top (title and preview), not where the form above was scrolled to.
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
