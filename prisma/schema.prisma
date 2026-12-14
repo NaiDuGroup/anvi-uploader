@@ -1104,6 +1104,83 @@ model LibraryFile {
   @@map("library_files")
 }
 
+/// «Для остатков»: the studio's own artwork printed in the empty spots of
+/// wide-format roll layouts (pictures on canvas, signs on oracal). The object
+/// lives under `library/fillers/…` (no lifecycle rule covers it). Finished
+/// pieces are counted here, not in stock (no prices, no roll write-off).
+model LfFillerDesign {
+  id           String              @id @default(uuid())
+  title        String
+  /// "oracal" | "canvas"
+  materialKind String              @map("material_kind")
+  storageKey   String              @unique @map("storage_key")
+  fileName     String              @map("file_name")
+  sizeBytes    Float?              @map("size_bytes")
+  pixelWidth   Int?                @map("pixel_width")
+  pixelHeight  Int?                @map("pixel_height")
+  dpi          Float?
+  /// Size of the file itself (PDF page, or raster px ÷ dpi).
+  widthMm      Float?              @map("width_mm")
+  heightMm     Float?              @map("height_mm")
+  pageCount    Int?                @map("page_count")
+  /// Finished size; canvas gets its wrap margin on top when it is laid out.
+  widthCm      Float               @map("width_cm")
+  heightCm     Float               @map("height_cm")
+  /// Never lay out more than `stockLimit - onShelf`.
+  stockLimit   Int                 @default(10) @map("stock_limit")
+  /// Pieces on the shelf now: grows with confirmed prints, corrected by hand.
+  onShelf      Int                 @default(0) @map("on_shelf")
+  printedTotal Int                 @default(0) @map("printed_total")
+  createdById  String?             @map("created_by_id")
+  createdAt    DateTime            @default(now()) @map("created_at")
+  updatedAt    DateTime            @updatedAt @map("updated_at")
+  archivedAt   DateTime?           @map("archived_at")
+  printItems   LfFillerPrintItem[]
+
+  @@index([materialKind, archivedAt])
+  @@map("lf_filler_designs")
+}
+
+/// One confirmed print («Напечатано») of fillers. The id comes from the
+/// browser, so a double click or a lost answer cannot count the pieces twice.
+model LfFillerPrint {
+  id            String              @id
+  /// "oracal" | "canvas"
+  materialKind  String              @map("material_kind")
+  /// Roll the layout was printed on, as shown in the layout window.
+  materialLabel String              @map("material_label")
+  /// Hash of the client pieces of the layout: warns when one layout is counted again.
+  layoutKey     String              @map("layout_key")
+  pieces        Int
+  areaM2        Float               @map("area_m2")
+  createdById   String?             @map("created_by_id")
+  createdByName String?             @map("created_by_name")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  items         LfFillerPrintItem[]
+
+  @@index([layoutKey, createdAt])
+  @@index([createdAt])
+  @@map("lf_filler_prints")
+}
+
+/// Pieces of one design in a confirmed print (title and size as printed).
+model LfFillerPrintItem {
+  id       String         @id @default(uuid())
+  printId  String         @map("print_id")
+  designId String         @map("design_id")
+  title    String
+  widthCm  Float          @map("width_cm")
+  heightCm Float          @map("height_cm")
+  pieces   Int
+  areaM2   Float          @map("area_m2")
+  print    LfFillerPrint  @relation(fields: [printId], references: [id], onDelete: Cascade)
+  design   LfFillerDesign @relation(fields: [designId], references: [id], onDelete: Restrict)
+
+  @@unique([printId, designId])
+  @@index([designId])
+  @@map("lf_filler_print_items")
+}
+
 model File {
   id          String    @id @default(uuid())
   orderId     String    @map("order_id")
