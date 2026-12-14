@@ -113,8 +113,8 @@ describe("pillowLineTiles", () => {
     expect(sidesOf(line({}, []))).toEqual({ code: "no_file" });
     expect(sidesOf(line({ twoSided: true }, [file("sublimation:front")]))).toEqual({ code: "no_back" });
     expect(sidesOf(line({ twoSided: true }, [file("sublimation:back")]))).toEqual({ code: "no_front" });
-    expect(sidesOf(line({ printSize: undefined }, f))).toEqual({ code: "no_size" });
-    expect(sidesOf(line({ printSize: square(45) }, f))).toMatchObject({ code: "too_big", widthCm: 45, maxWidthCm: 29.5 });
+    // The size comes from the picture: what the order froze (27 cm on older ones, or nothing) does not matter.
+    expect(sidesOf(line({ printSize: undefined }, [file("sublimation", 1, "s")]))).toEqual(["-:s"]);
     expect(sidesOf(line({}, f, { noPrice: true }))).toEqual({ code: "no_price" });
     expect(sidesOf(line({}, f, { lineStatus: "NEEDS_LAYOUT" }))).toEqual({ code: "held" });
     for (const fileName of ["a.pdf", "a.TIF", "a.rar", "a.psd"]) {
@@ -127,7 +127,7 @@ describe("pillowLineTiles", () => {
 });
 
 describe("pillowBatchFromSection", () => {
-  it("waiting pillows only, one size per sheet, problems apart, other blanks ignored", () => {
+  it("waiting pillows only, one print a sheet, problems apart, other blanks ignored", () => {
     const linen = line({ quantity: 2 }, [file("sublimation", 2, "linen")]);
     const small = line({ quantity: 3, printSize: square(20) }, [file("sublimation", 3, "small")]);
     const printing = line({ quantity: 4 }, [file("sublimation")], { lineStatus: "PRINTING", status: "WORKSHOP_PRINTING" });
@@ -135,7 +135,7 @@ describe("pillowBatchFromSection", () => {
     const held = line({ quantity: 5 }, [file("sublimation")], { lineStatus: "NEEDS_LAYOUT" });
     const keychain = line({ categoryCode: "keychains" }, [file("sublimation")]);
     const b = pillowBatchFromSection(section([linen, small, printing, noBack, held, keychain]));
-    expect(b.sheets.map((s) => s.map((t) => t.file.id))).toEqual([["linen"], ["linen"], ["small", "small"], ["small"]]);
+    expect(b.sheets.map((s) => s.map((t) => t.file.id))).toEqual([["linen"], ["linen"], ["small"], ["small"], ["small"]]);
     expect(b).toMatchObject({ orderCount: 2, skippedCount: 4 });
     expect(b.problems).toEqual([
       { orderNumber: noBack.orderNumber, orderLineId: noBack.orderLineId, itemName: "Подушка", problem: { code: "no_back" } },

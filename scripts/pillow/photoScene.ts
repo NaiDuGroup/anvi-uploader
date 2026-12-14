@@ -29,7 +29,7 @@ export interface PhotoShot {
   samples: number;
 }
 
-const PRINT_CM: Record<PillowFabric, number> = { satin: 27, linen: 29, sequin: 27 };
+const PRINT_CM: Record<PillowFabric, number> = { satin: 29, linen: 29, sequin: 29 };
 
 function printTexture(id: SampleId): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(drawSample(id, 2048));

@@ -10,45 +10,44 @@ import { checkPillowArtwork } from "@/lib/pillow/pillowArtwork";
 import type { PillowTile } from "@/lib/pillow/pillowBatch";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
-type Size = { widthCm: number; heightCm: number };
+type Px = Pick<FileMetaJson, "pixelWidth" | "pixelHeight"> | null | undefined;
 
-/** What is wrong with a picture at this print size, in words; empty = fine or not known. */
-export function pillowArtworkTexts(
-  meta: Pick<FileMetaJson, "pixelWidth" | "pixelHeight"> | null | undefined,
-  size: Size,
-  t: TranslationDictionary,
-  locale: string,
-): string[] {
-  const check = checkPillowArtwork({ width: meta?.pixelWidth ?? 0, height: meta?.pixelHeight ?? 0 }, size);
-  if (!check) return [];
-  const a = t.pillows.artwork;
+const checkOf = (meta: Px) => checkPillowArtwork({ width: meta?.pixelWidth ?? 0, height: meta?.pixelHeight ?? 0 });
+
+function sizeText(size: { widthCm: number; heightCm: number }, t: TranslationDictionary, locale: string): string {
   const num = (n: number): string => n.toLocaleString(locale, { maximumFractionDigits: 1 });
-  const sizeText = `${num(size.widthCm)}×${num(size.heightCm)} ${t.uv.editor.cm}`;
-  return [
-    ...(check.lowRes ? [a.lowRes(check.dpi, sizeText)] : []),
-    ...(check.white === "ratio" ? [a.ratio(sizeText, num(check.whiteCm))] : []),
-    ...(check.white === "edge" ? [a.edge(num(check.whiteCm * 10))] : []),
-  ];
+  return `${num(size.widthCm)}×${num(size.heightCm)} ${t.uv.editor.cm}`;
 }
 
-/** Order form: warnings under the picture of one side (picked file, or one already on the order). */
+/** What is wrong with a picture at the size it prints, in words; empty = fine or not known. */
+export function pillowArtworkTexts(meta: Px, t: TranslationDictionary, locale: string): string[] {
+  const check = checkOf(meta);
+  return check?.lowRes ? [t.pillows.artwork.lowRes(check.dpi, sizeText(check.size, t, locale))] : [];
+}
+
+/** Order form: the print size and warnings under the picture of one side (picked file, or one already on the order). */
 export function PillowArtworkNotes({
   file,
   fileId,
-  size,
   metaEndpoint,
 }: {
   file: File | null;
   fileId: string | null;
-  size: Size;
   metaEndpoint?: string;
 }) {
   const { t, locale } = useLanguageStore();
   const local = useLocalFileMeta(file);
   const stored = useFileMeta(file ? null : fileId, metaEndpoint);
+  const meta = file ? local : stored;
+  const check = checkOf(meta);
   return (
     <>
-      {pillowArtworkTexts(file ? local : stored, size, t, locale).map((text) => (
+      {check && (
+        <p className="text-[11px] leading-snug text-gray-500" data-testid="pillow-artwork-size">
+          {t.pillows.artwork.size(sizeText(check.size, t, locale))}
+        </p>
+      )}
+      {pillowArtworkTexts(meta, t, locale).map((text) => (
         <p key={text} className="flex items-start gap-1 text-[11px] leading-snug text-amber-700" data-testid="pillow-artwork-note">
           <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
           {text}
@@ -86,7 +85,7 @@ export function usePillowQualityNotes(
     const id = `${tile.orderLineId}:${tile.file.id}`;
     if (seen.has(id)) return [];
     seen.add(id);
-    return pillowArtworkTexts(metas[tile.file.id], tile.printSize, t, locale).map((text, i) => ({
+    return pillowArtworkTexts(metas[tile.file.id], t, locale).map((text, i) => ({
       key: `${id}:${i}`,
       orderNumber: tile.orderNumber,
       fileName: tile.file.fileName,

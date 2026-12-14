@@ -17,7 +17,7 @@ export const pillowsRo: PillowsDictionary = {
     dealerPending: "Nu există preț de dealer: comanda dealerului va aștepta prețul dvs.",
     dealerSecondSidePending: "Nu există supliment de dealer pentru a doua parte: o astfel de comandă va aștepta prețul dvs.",
     printSize: "Dimensiunea imprimării",
-    printSizeHint: "Dimensiunea machetei pe produs. După ea atelierul asamblează colile A3. Comenzile vechi nu se schimbă.",
+    printSizeHint: "Dimensiunea machetei în constructorul de pe site. Fișierul propriu se imprimă întreg, până la 29×36 cm, indiferent de valoarea de aici.",
     errors: {
       component_self: "Articolul nu poate face parte din propria componență",
       component_not_found: "Al doilea articol nu a fost găsit — reîncărcați pagina",
@@ -38,7 +38,7 @@ export const pillowsRo: PillowsDictionary = {
     skipped: (n) => `Deja la tipar / gata: ${n} ${n === 1 ? "imprimare" : "imprimări"} — se omit`,
     sheetCount: (n) => `Se vor asambla: 1 PDF · ${n} ${n === 1 ? "coală" : "coli"} A3`,
     geometryHint:
-      "A3 (29,7×42 cm), 300 DPI · macheta la dimensiunea de imprimare a pernei + 0,1 cm pe fiecare latură, cu chenar de tăiere. Imaginea nu este oglindită, la fel ca pe colile de căni. Imprimați la scara 100%.",
+      "A3 (29,7×42 cm), 300 DPI · macheta întreagă, până la 29×36 cm, fără chenar. O imagine lată stă culcată pe coală. Imaginea nu este oglindită, la fel ca pe colile de căni. Imprimați la scara 100%.",
     start: "Asamblează și trimite",
     aspectWarnings: (n) =>
       `Verifică ${n} ${n === 1 ? "machetă" : "machete"}: proporțiile diferă de dimensiunea imprimării, va rămâne spațiu alb pe margini`,
@@ -52,10 +52,6 @@ export const pillowsRo: PillowsDictionary = {
           return "așteaptă un fișier nou de la client";
         case "unsupported_file":
           return `fișierul „${p.fileName}” nu este imagine (e nevoie de PNG sau JPG)`;
-        case "no_size":
-          return "lipsește dimensiunea imprimării — indicați-o în fișa articolului și salvați din nou comanda";
-        case "too_big":
-          return `dimensiunea ${p.widthCm}×${p.heightCm} cm nu încape pe A3 (maximum ${p.maxWidthCm}×${p.maxHeightCm} cm)`;
         case "no_file":
           return "lipsește fișierul";
         case "no_front":
@@ -71,8 +67,8 @@ export const pillowsRo: PillowsDictionary = {
   },
   artwork: {
     lowRes: (dpi, size) => `Puțini pixeli: ${dpi} dpi la imprimarea de ${size} — va ieși neclar (minimum 150, mai bine 300)`,
-    ratio: (size, white) => `Proporțiile nu sunt ${size}: imaginea intră întreagă, dar rămân margini albe de câte ${white} cm pe două laturi`,
-    edge: (mm) => `Pe două laturi va rămâne o fâșie albă de circa ${mm} mm`,
+    size: (size) => `Dimensiunea imprimării: ${size}`,
+    max: "machetă până la 29×36 cm",
     missingSide: {
       front: "Lipsește fișierul pentru față. Comanda se poate salva, dar atelierul nu va asambla colile fără fișier.",
       back: "Lipsește fișierul pentru verso. Comanda se poate salva, dar atelierul nu va asambla colile fără fișier.",

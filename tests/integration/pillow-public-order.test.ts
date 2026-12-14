@@ -96,7 +96,7 @@ describe.skipIf(!isLocalDb)("integration: pillow ordered by a customer", () => {
     if (!inserts) {
       inserts = await prisma.stockCategory.create({ data: { code: "pillow_inserts", kind: "material", unit: "pcs", nameRo: "U", nameRu: "Н", nameEn: "I" } });
     }
-    for (const [sku, price, cm] of [[SATIN, 280, 27], [LINEN, 320, 29]] as const) {
+    for (const [sku, price, cm] of [[SATIN, 280, 29], [LINEN, 320, 29]] as const) {
       let v = await prisma.stockVariant.findUnique({ where: { sku } });
       if (!v) {
         const insert = await prisma.stockItem.create({ data: { categoryId: inserts.id, sku: `IT-INS-${sku}-${stamp}`, nameRo: "U", nameRu: "Н", nameEn: "I", variants: { create: { sku: `IT-INS-${sku}-${stamp}` } } }, include: { variants: true } });
@@ -142,7 +142,7 @@ describe.skipIf(!isLocalDb)("integration: pillow ordered by a customer", () => {
     expect(order.consentAt).not.toBeNull();
     expect(Number(order.price)).toBe(560);
     expect(line.productType).toBe("sublimation_print");
-    expect(data).toMatchObject({ source: "stock", quantity: 2, customerType: "retail", printSize: { widthCm: 27, heightCm: 27 }, item: { sku: SATIN, categoryCode: "pillows", component: { quantity: 1 } } });
+    expect(data).toMatchObject({ source: "stock", quantity: 2, customerType: "retail", printSize: { widthCm: 29, heightCm: 29 }, item: { sku: SATIN, categoryCode: "pillows", component: { quantity: 1 } } });
     expect(data.sides).toBeUndefined();
     expect(line.files.map((f) => [f.paperType, f.copies])).toEqual([["sublimation", 2]]);
     expect(await both(SATIN)).toEqual([18, 18]);

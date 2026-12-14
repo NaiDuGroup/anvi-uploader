@@ -1,22 +1,38 @@
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { pillowFilesProblem, checkPillowArtwork } from "./pillowArtwork";
+import { pillowSheetCapacity } from "./composePillowSheetPng";
+import { checkPillowArtwork, pillowArtworkSize, pillowFilesProblem } from "./pillowArtwork";
 import { ordinaryJpegSize, rgbPngRows } from "./rawImages";
 
-const S27 = { widthCm: 27, heightCm: 27 };
-
-describe("checkPillowArtwork", () => {
-  it("resolution at the print size, warned under 150 dpi", () => {
-    expect(checkPillowArtwork({ width: 3189, height: 3189 }, S27)).toEqual({ dpi: 300, lowRes: false, white: null, whiteCm: 0 });
-    expect(checkPillowArtwork({ width: 1000, height: 1000 }, S27)).toMatchObject({ dpi: 94, lowRes: true });
-    // A wide picture is limited by its long side.
-    expect(checkPillowArtwork({ width: 1200, height: 800 }, S27)).toMatchObject({ dpi: 113, lowRes: true, white: "ratio", whiteCm: 4.5 });
+describe("print size of a pillow picture", () => {
+  const size = (width: number, height: number) => {
+    const s = pillowArtworkSize({ width, height });
+    return s && [s.widthCm, s.heightCm];
+  };
+  it("its own proportions, as large as fits 29 × 36 cm either way round", () => {
+    expect(size(3425, 3425)).toEqual([29, 29]);
+    expect(size(3425, 4252)).toEqual([29, 36]);
+    expect(size(4252, 3425)).toEqual([36, 29]);
+    // A photo 3:4 is held by the height, A3 proportions by the height too, a 4:5 one by the width.
+    expect(size(3000, 4000)).toEqual([27, 36]);
+    expect(size(2000, 1000)).toEqual([36, 18]);
+    expect(size(4000, 4200)).toEqual([29, 30.45]);
+    expect(size(0, 10)).toBeNull();
   });
 
-  it("a 1–2 % drift leaves a thin white strip and says so; rounding does not", () => {
-    expect(checkPillowArtwork({ width: 3425, height: 3390 }, S27)).toMatchObject({ white: "edge", whiteCm: 0.14 });
-    expect(checkPillowArtwork({ width: 3189, height: 3187 }, S27)).toMatchObject({ white: null });
-    expect(checkPillowArtwork({ width: 0, height: 10 }, S27)).toBeNull();
+  it("every shape fits an A3 sheet with its margin", () => {
+    for (const [w, h] of [[1, 1], [29, 36], [36, 29], [9, 16], [16, 9], [1, 5], [5, 1], [100, 101]] as const) {
+      const s = pillowArtworkSize({ width: w * 100, height: h * 100 })!;
+      expect(pillowSheetCapacity(s), `${w}:${h}`).toBeGreaterThanOrEqual(1);
+      expect(s.widthCm / s.heightCm).toBeCloseTo(w / h, 1);
+    }
+  });
+
+  it("resolution at that size, warned under 150 dpi", () => {
+    // 40 × 40 cm of 300 dpi.
+    expect(checkPillowArtwork({ width: 4724, height: 4724 })).toEqual({ size: { widthCm: 29, heightCm: 29 }, dpi: 414, lowRes: false });
+    expect(checkPillowArtwork({ width: 1200, height: 800 })).toMatchObject({ dpi: 85, lowRes: true });
+    expect(checkPillowArtwork({ width: 0, height: 10 })).toBeNull();
   });
 });
 

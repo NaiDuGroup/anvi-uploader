@@ -258,7 +258,7 @@ import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
 import { SublimationLineEditor } from "@/app/admin/_components/sublimation/SublimationLineEditor";
 import type { SublimationCatalogJson } from "@/lib/sublimation/dto";
 import type { SublimationLineInput } from "@/lib/sublimation/sublimationLineInput";
-import { SUBLIMATION_FILE_PAPER_TYPE, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
+import { PILLOWS_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
 import {
   quoteSublimationDraft,
   sublimationDraftFromLineData,
@@ -3068,9 +3068,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       }).map((e) => ({
         ...e,
         methodLabel: e.methods.map(methodTitle).join(" / "),
-        note: e.methods[0] === "dtf_apparel" ? "" : undefined,
+        note: e.methods[0] === "dtf_apparel" ? "" : e.categoryCode === PILLOWS_CATEGORY_CODE ? t.pillows.artwork.max : undefined,
       })),
-    [uvCatalog, sublimationCatalog, dtfCatalog, methodTitle],
+    [uvCatalog, sublimationCatalog, dtfCatalog, methodTitle, t.pillows.artwork.max],
   );
   const stockMenuTiles: ProductMenuStockCategory[] = useMemo(
     () =>
@@ -5624,7 +5624,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     s: AdminWizardSlot,
     a: SlotAssign,
     side: "front" | "back" | null,
-    size: { widthCm: number; heightCm: number },
   ): ReactNode {
     const ownSide: boolean = side === null || side === slotRowZoneId(a, s.existingFile?.paperType ?? null);
     const zone = ownSide || side === null ? undefined : a.zoneFiles?.[side];
@@ -5644,7 +5643,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       <PillowArtworkNotes
         file={(ownSide ? s.file : zone?.file) ?? null}
         fileId={(ownSide ? s.existingFile?.id : zone?.existing?.id) ?? null}
-        size={size}
         metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
       />
     );
@@ -9205,7 +9203,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   catalog={sublimationCatalog}
                                   hideCosts={dealerMode}
                                   hideSecondSide={a.giftSet != null}
-                                  renderArtworkNotes={(side, size) => renderPillowArtworkNotes(s, a, side, size)}
+                                  renderArtworkNotes={(side) => renderPillowArtworkNotes(s, a, side)}
                                   renderSideFile={a.giftSet ? undefined : (side) => renderSlotZoneFile(s, a, { id: side })}
                                   quote={
                                     sublimationSlotQuote(a, sublimationCatalog) ?? { ok: false, code: "subl_incomplete" }

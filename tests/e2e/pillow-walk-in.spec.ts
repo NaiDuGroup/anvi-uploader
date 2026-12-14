@@ -131,6 +131,11 @@ test("own files: a picture for each side, a PDF is turned down; the cover is ask
   await expect(inputs).toHaveCount(2);
   await inputs.nth(0).setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
   await expect(page.getByText("нужна картинка")).toBeVisible();
+  // Any shape, printed whole in its own proportions up to 29 × 36 cm, also lying on its side.
+  const wide = await sharp({ create: { width: 4252, height: 3425, channels: 3, background: "#777777" } }).png().toBuffer();
+  await inputs.nth(0).setInputFiles({ name: "wide.png", mimeType: "image/png", buffer: wide });
+  await expect(page.getByText("✓ wide.png")).toBeVisible();
+  await expect(page.getByText("36×29 см (~300 dpi)")).toBeVisible();
   await inputs.nth(0).setInputFiles(await picture("#1f8a4c"));
   await expect(page.getByText("✓ 1f8a4c.png")).toBeVisible();
   await expect(next(page)).toBeDisabled();
