@@ -38,7 +38,7 @@ export const pillowsRo: PillowsDictionary = {
     skipped: (n) => `Deja la tipar / gata: ${n} ${n === 1 ? "imprimare" : "imprimări"} — se omit`,
     sheetCount: (n) => `Se vor asambla: 1 PDF · ${n} ${n === 1 ? "coală" : "coli"} A3`,
     geometryHint:
-      "A3 (29,7×42 cm), 300 DPI · macheta întreagă, până la 29×36 cm, + 0,1 cm pe fiecare latură, cu chenar de tăiere. O imagine lată stă culcată pe coală. Imaginea nu este oglindită, la fel ca pe colile de căni. Imprimați la scara 100%.",
+      "A3 (29,7×42 cm), 300 DPI · macheta întreagă, până la 29×36 cm, fără chenar. O imagine lată stă culcată pe coală. Imaginea nu este oglindită, la fel ca pe colile de căni. Imprimați la scara 100%.",
     start: "Asamblează și trimite",
     aspectWarnings: (n) =>
       `Verifică ${n} ${n === 1 ? "machetă" : "machete"}: proporțiile diferă de dimensiunea imprimării, va rămâne spațiu alb pe margini`,

@@ -37,7 +37,7 @@ export const pillowsEn: PillowsDictionary = {
     skipped: (n) => `Already printing / ready: ${n} ${n === 1 ? "print" : "prints"} — skipped`,
     sheetCount: (n) => `Will assemble: 1 PDF · ${n} A3 ${n === 1 ? "sheet" : "sheets"}`,
     geometryHint:
-      "A3 (29.7×42 cm), 300 DPI · the whole artwork, up to 29×36 cm, + 0.1 cm on every side, with a cut outline. A wide picture lies sideways on the sheet. The picture is not mirrored, same as the mug sheets. Print at 100% scale.",
+      "A3 (29.7×42 cm), 300 DPI · the whole artwork, up to 29×36 cm, no outline. A wide picture lies sideways on the sheet. The picture is not mirrored, same as the mug sheets. Print at 100% scale.",
     start: "Assemble & send",
     aspectWarnings: (n) =>
       `Check ${n} ${n === 1 ? "design" : "designs"}: the aspect ratio differs from the print size, white margins will remain`,

@@ -2,7 +2,7 @@ import { LOW_DPI } from "@/lib/files/artworkSizeCheck";
 
 /**
  * Largest print of a pillow, whatever its cover: what one A3 sheet holds with
- * the cut outline (the workshop, 2026-12-14). Either way round.
+ * a small margin (the workshop, 2026-12-14). Either way round.
  */
 export const PILLOW_MAX_ARTWORK_CM = { widthCm: 29, heightCm: 36 } as const;
 

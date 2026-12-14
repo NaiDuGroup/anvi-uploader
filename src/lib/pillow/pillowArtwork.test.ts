@@ -20,7 +20,7 @@ describe("print size of a pillow picture", () => {
     expect(size(0, 10)).toBeNull();
   });
 
-  it("every shape fits an A3 sheet with its cut outline", () => {
+  it("every shape fits an A3 sheet with its margin", () => {
     for (const [w, h] of [[1, 1], [29, 36], [36, 29], [9, 16], [16, 9], [1, 5], [5, 1], [100, 101]] as const) {
       const s = pillowArtworkSize({ width: w * 100, height: h * 100 })!;
       expect(pillowSheetCapacity(s), `${w}:${h}`).toBeGreaterThanOrEqual(1);

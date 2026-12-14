@@ -6,7 +6,7 @@
  * helpers it shares):
  *
  *   - sheet: A3 portrait, 29.7 x 42 cm, opaque white, 300 DPI
- *   - cut box: the design plus 0.1 cm on every side, 1 px black outline
+ *   - place of a design: its size plus 0.1 cm on every side, no outline
  *   - as many boxes of one size as fit, 0.2 cm apart, the grid centred;
  *     filled from the top left
  *   - the picture is contained and centred, never cropped or mirrored; a
@@ -25,7 +25,6 @@ import {
   MUG_SHEET_GAP_CM,
   canvasToPngBlob,
   disposeBitmap,
-  drawCutOutline,
   drawRotatedContain,
   drawUprightContain,
   fitCount,
@@ -187,7 +186,6 @@ export async function composePillowSheetPng(
       } else {
         drawUprightContain(ctx, bitmap, slot);
       }
-      drawCutOutline(ctx, slot);
     });
 
     const raw = new Uint8Array(await (await canvasToPngBlob(canvas)).arrayBuffer());

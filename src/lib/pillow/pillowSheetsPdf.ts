@@ -1,14 +1,13 @@
 "use strict";
 
 /**
- * Pillow A3 sheets as a PDF: every picture is its own image on a white page
- * and the cut outline is a vector line (1 px of the 300 dpi sheet), at exactly
- * the positions of `composePillowSheetPng`. An ordinary JPEG keeps its
+ * Pillow A3 sheets as a PDF: every picture is its own image on a white page, at
+ * exactly the positions of `composePillowSheetPng`. No cut outline (owner, 2026-12-14). An ordinary JPEG keeps its
  * original bytes, so a photo page weighs as much as the photo; everything else
  * is drawn on a canvas at 300 dpi, as the whole sheet was before.
  */
 
-import { PDFDocument, PDFName, type PDFRef, type PDFOperator, popGraphicsState, pushGraphicsState, concatTransformationMatrix, drawObject, setLineWidth, setStrokingRgbColor, rectangle, stroke } from "pdf-lib";
+import { PDFDocument, PDFName, type PDFRef, type PDFOperator, popGraphicsState, pushGraphicsState, concatTransformationMatrix, drawObject } from "pdf-lib";
 import {
   canvasToPngBlob,
   disposeBitmap,
@@ -103,7 +102,7 @@ export class PillowPdf {
     return this.pdf.getPageCount();
   }
 
-  /** Size of the file with these pictures added (pages and outlines take next to nothing). */
+  /** Size of the file with these pictures added (pages take next to nothing). */
   sizeWith(images: readonly PillowPdfImage[]): number {
     return [...new Set(images)].reduce((n, i) => (this.refs.has(i) ? n : n + i.bytes.length), this.bytesTotal);
   }
@@ -131,18 +130,10 @@ export class PillowPdf {
         h,
       );
       const name = page.node.newXObject("Pic", refs[i]!);
-      const half = 0.5;
-      const [cx, cy, cw, ch] = box(slot.cutXPx + half, slot.cutYPx + half, slot.cutWidthPx - 1, slot.cutHeightPx - 1);
       const ops: PDFOperator[] = [
         pushGraphicsState(),
         concatTransformationMatrix(dw, 0, 0, dh, x, y),
         drawObject(name),
-        popGraphicsState(),
-        pushGraphicsState(),
-        setStrokingRgbColor(0, 0, 0),
-        setLineWidth(sx),
-        rectangle(cx, cy, cw, ch),
-        stroke(),
         popGraphicsState(),
       ];
       page.pushOperators(...ops);
