@@ -835,7 +835,8 @@ export function StudioApp({
       {/* Cushion: three named covers take the room of the colour dots; on a small laptop the saved note gives way, not the name. */}
       <span className={`hidden text-[13px] whitespace-nowrap text-(--muted2) ${kind === "pillow" ? "min-[1480px]:inline" : "xl:inline"}`}>{extensions.status ? extensions.status(api) : t("autosaved")}</span>
       <span className="flex-1" />
-      {host ? null : <StudioLangSwitch />}
+      {/* The narrowest phones: the language is chosen on the screens before, undo and the cart button need the room. */}
+      {host ? null : <StudioLangSwitch className={screen ? "" : "max-[359px]:hidden"} />}
       {host ? null : <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline" title={product.name}>{product.name}</span>}
       {/* In a host the colour is chosen on the first step only. */}
       {!host && hasColorChoice(colorChoices) ? (

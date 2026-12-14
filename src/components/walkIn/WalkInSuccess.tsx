@@ -34,7 +34,7 @@ export function WalkInSuccess({ order, contactInfo }: { order: { orderNumber: nu
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
           }}
-          className="w-full"
+          className="h-auto min-h-11 w-full px-4 py-2 whitespace-normal"
           size="lg"
         >
           {copied ? (

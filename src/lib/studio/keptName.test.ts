@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { layerBounds, ptToMm, rectsIntersect, type StudioDoc, type StudioTextLayer } from "./document";
+import { layerBounds, ptToMm, rectsIntersect, type Rect, type StudioDoc, type StudioShapeLayer, type StudioTextLayer } from "./document";
 import { keepName, notShown, withKeptName } from "./keptName";
+import { studioStartT } from "./i18n.start";
 import { hasNamePlace, orderTemplatesForPhotos, renameInDoc, setSlotPhoto, setSlotText, switchTemplateKeepTyped } from "./personalise";
 import { photoLayoutsFor } from "./photoLayouts";
 import { evaluateStudioQuality } from "./quality";
@@ -60,6 +61,46 @@ describe("a name the template has no place for", () => {
     expect(withKeptName(open("mug", "foto-panorama-no-text", "Зина"), specs("mug")[0]!, measure, "#ffffff")).toBeNull();
   });
 
+  // Told by points, not by the code under test: some of the name on the shape and some off it, or the shape's line through the name.
+  const across = (l: StudioShapeLayer, r: Rect): boolean => {
+    const a = ((l.rotation ?? 0) * Math.PI) / 180;
+    const [cx, cy] = [l.x + l.w / 2, l.y + l.h / 2];
+    const on = (x: number, y: number): boolean => {
+      const u = ((x - cx) * Math.cos(a) + (y - cy) * Math.sin(a)) / (l.w / 2);
+      const v = (-(x - cx) * Math.sin(a) + (y - cy) * Math.cos(a)) / (l.h / 2);
+      return l.shape === "ellipse" ? u * u + v * v <= 1 : Math.abs(u) <= 1 && Math.abs(v) <= 1;
+    };
+    const seen = new Set<boolean>();
+    for (let i = 0; i <= 60; i++) for (let j = 0; j <= 20; j++) seen.add(on(r.x + (r.w * i) / 60, r.y + (r.h * j) / 20));
+    if (seen.size === 2) return true;
+    for (let i = 0; i < 400; i++) {
+      const t = (i / 400) * 4;
+      const [u, v] = l.shape === "ellipse" ? [Math.cos((t * Math.PI) / 2), Math.sin((t * Math.PI) / 2)] : t < 1 ? [2 * t - 1, -1] : t < 2 ? [1, 2 * t - 3] : t < 3 ? [5 - 2 * t, 1] : [-1, 7 - 2 * t];
+      const [dx, dy] = [(u * l.w) / 2, (v * l.h) / 2];
+      const [x, y] = [cx + dx * Math.cos(a) - dy * Math.sin(a), cy + dx * Math.sin(a) + dy * Math.cos(a)];
+      if (x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) return true;
+    }
+    return false;
+  };
+
+  it.each([["short", "Ян"], ["long", "Александра-Виктория Константинова"]])("a %s name never lies across the edge of a band, a frame or a figure, in any template", (_, name) => {
+    const bad: string[] = [];
+    let added = 0;
+    for (const kind of KINDS)
+      for (const t of all(kind)) {
+        const d = open(kind, t.id, name);
+        if (!d.kept) continue;
+        const next = withKeptName(d, specsForDoc(specs(kind), d)[0]!, measure, "#ffffff");
+        if (!next) continue;
+        added++;
+        const before = new Map(texts(d).map((l) => [l.id, l.text]));
+        const own = texts(next).find((l) => before.get(l.id) !== l.text && l.by === "visitor")!;
+        for (const l of next.surfaces[0]!.layers) if (l.kind === "shape" && !l.hidden && (l.fill || l.stroke) && across(l, layerBounds(own))) bad.push(`${kind} ${t.id}: ${l.shape}`);
+      }
+    expect(bad).toEqual([]);
+    expect(added).toBeGreaterThan(3);
+  });
+
   it("takes the sample of «Люблю тебя», and stands under «С Новым годом»", () => {
     const hearts = withKeptName(open("mug", "love-hearts", "Зина"), specs("mug")[0]!, measure, "#ffffff")!;
     expect(texts(hearts)).toHaveLength(texts(open("mug", "love-hearts")).length);
@@ -79,6 +120,11 @@ describe("a name the template has no place for", () => {
     expect(notShown(setSlotText(next, texts(next)[0]!.id, "Любимой маме Анна"))).toEqual([]);
     // Part of another word is not the name.
     expect(notShown(setSlotText(next, texts(next)[0]!.id, "Любимой Анначке"))).toHaveLength(1);
+  });
+
+  it("the customer's own file has no template to go back to", () => {
+    expect(studioStartT("ru")("keptNotPrinted", { what: "Имя: Зина" })).not.toContain("обратно");
+    expect(studioStartT("ro")("keptNotPrinted", { what: "" })).not.toContain("înapoi");
   });
 
   it("goes into the next template that has a place, and is gone when wiped out on «Дизайн»", () => {

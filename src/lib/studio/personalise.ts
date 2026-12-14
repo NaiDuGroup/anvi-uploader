@@ -190,12 +190,14 @@ export function removePhotoSpot(doc: StudioDoc, layerId: string): StudioDoc {
 }
 
 let defaults: Set<string> | null = null;
+/** Samples of templates as they were worded before: drafts of that time still hold them. */
+const OLD_SAMPLES: readonly string[] = ["Caietul lui / al ei"];
 const norm = (t: string): string => t.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Every sample text of every template, in every language (normalised). */
 function templateDefaultTexts(): Set<string> {
   if (defaults) return defaults;
-  const out = new Set<string>();
+  const out = new Set<string>(OLD_SAMPLES.map(norm));
   for (const tpl of STUDIO_TEMPLATES) {
     for (const layout of [...Object.values(tpl.layouts), tpl.stripThin ?? []]) {
       for (const l of layout ?? []) {

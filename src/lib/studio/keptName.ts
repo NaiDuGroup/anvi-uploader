@@ -1,6 +1,7 @@
-import { layerBounds, rectsIntersect, type Rect, type SmartTextKey, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
+import { layerBounds, rectsIntersect, type Rect, type SmartTextKey, type StudioDoc, type StudioShapeLayer, type StudioSurface, type StudioTextLayer } from "./document";
 import { newTextLayer } from "./layerFactory";
 import { evaluateStudioQuality, studioInkFor } from "./quality";
+import { crossesEdge, isSeen, shapeTakes } from "./shapeOutline";
 import type { StudioSurfaceSpec } from "./surfaces";
 import type { MeasureText } from "./textFit";
 import { fitDocTexts, fitTextLayer } from "./textFit";
@@ -41,6 +42,14 @@ export function notShown(doc: StudioDoc): { key: SmartTextKey; value: string }[]
 const SIZES = [1, 0.85, 0.7, 0.55] as const;
 const GAP_MM = 1.5;
 
+/** The text, as fitted, runs across no shape's edge. */
+function standsClear(doc: StudioDoc, id: string, gapMm: number): boolean {
+  const s: StudioSurface = doc.surfaces[0]!;
+  const b: Rect = layerBounds(s.layers.find((l) => l.id === id)!);
+  const r: Rect = { x: b.x - gapMm, y: b.y - gapMm, w: b.w + 2 * gapMm, h: b.h + 2 * gapMm };
+  return !s.layers.some((l) => l.kind === "shape" && isSeen(l) && crossesEdge(l, r));
+}
+
 /**
  * The kept name as a text of its own, in a free place near the middle: clear
  * of everything else and with nothing for the check to say about it. Null when
@@ -53,10 +62,12 @@ export function withKeptName(doc: StudioDoc, spec: StudioSurfaceSpec, measure: M
   const strip: boolean = doc.kind === "thermos";
   // «Аня и Ваня» nobody replaced: the place is there already, only without a field of its own.
   const sample = s.layers.find((l): l is StudioTextLayer => l.kind === "text" && !l.hidden && !l.bind && !l.name && l.placeholder === true && !["number", "date"].includes(textRole(l.text)));
-  if (sample) return fitDocTexts(keepName({ ...doc, surfaces: [{ ...s, layers: s.layers.map((l) => (l.id === sample.id ? typedText(sample, name) : l)) }, ...doc.surfaces.slice(1)] }, ""), measure, "all");
+  const filled: StudioDoc | null = !sample ? null : fitDocTexts(keepName({ ...doc, surfaces: [{ ...s, layers: s.layers.map((l) => (l.id === sample.id ? typedText(sample, name) : l)) }, ...doc.surfaces.slice(1)] }, ""), measure, "all");
+  if (filled && standsClear(filled, sample!.id, 0)) return filled;
   const font = s.layers.find((l): l is StudioTextLayer => l.kind === "text" && !l.hidden)?.fontFamily;
-  // Empty photo spots take their place too; a panel or a frame all over is what the design stands on.
-  const taken: Rect[] = s.layers.filter((l) => !l.hidden && !(l.kind === "shape" && (l.w >= s.widthMm * 0.8 || l.h >= s.heightMm * 0.8))).map((l) => layerBounds(l));
+  // Empty photo spots take their place too; shapes by their outline.
+  const taken: Rect[] = s.layers.filter((l) => !l.hidden && l.kind !== "shape").map((l) => layerBounds(l));
+  const shapes = s.layers.filter((l): l is StudioShapeLayer => l.kind === "shape");
   for (const k of SIZES) {
     const base: StudioTextLayer = { ...typedText(newTextLayer(s, "subtitle", name, font), name), bind: "name" };
     const at0: StudioTextLayer = fitTextLayer({ ...base, sizePt: Math.round(base.sizePt * k * 10) / 10 }, measure, null);
@@ -70,7 +81,7 @@ export function withKeptName(doc: StudioDoc, spec: StudioSurfaceSpec, measure: M
       for (const y of steps(s.safeMm, maxY, cy)) {
         const r: Rect = { x: x - GAP_MM, y: y - GAP_MM, w: at0.w + 2 * GAP_MM, h: at0.h + 2 * GAP_MM };
         // Under the words rather than beside or over them.
-        if (!taken.some((o) => rectsIntersect(o, r))) places.push({ x, y, far: Math.abs(x - cx) * (strip ? 1 : 4) + Math.abs(y - cy) + (y < cy ? s.heightMm * 0.4 : 0) });
+        if (!taken.some((o) => rectsIntersect(o, r)) && !shapes.some((o) => shapeTakes(o, r, s))) places.push({ x, y, far: Math.abs(x - cx) * (strip ? 1 : 4) + Math.abs(y - cy) + (y < cy ? s.heightMm * 0.4 : 0) });
       }
     places.sort((a, b) => a.far - b.far);
     for (const p of places.slice(0, 60)) {
@@ -80,7 +91,7 @@ export function withKeptName(doc: StudioDoc, spec: StudioSurfaceSpec, measure: M
       // As the page shows it: there the texts are fitted to their room, and a name shrunk for it was no place.
       const next: StudioDoc = fitDocTexts(keepName({ ...doc, surfaces: [{ ...s, layers: [...s.layers, layer] }, ...doc.surfaces.slice(1)] }, ""), measure, "all");
       const shown = next.surfaces[0]!.layers.find((l): l is StudioTextLayer => l.id === layer.id && l.kind === "text")!;
-      if (shown.sizePt < layer.sizePt * 0.95) continue;
+      if (shown.sizePt < layer.sizePt * 0.95 || !standsClear(next, layer.id, GAP_MM / 2)) continue;
       if (!evaluateStudioQuality(next, [spec], { productColorHex: bodyHex }).some((i) => i.layerId === layer.id)) return next;
     }
   }

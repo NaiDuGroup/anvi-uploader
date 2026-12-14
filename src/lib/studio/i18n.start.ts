@@ -55,6 +55,8 @@ export const studioStartT = defineStudioStrings({
     layoutLabel: "Cum stă textul",
     layoutTooSmall: "În picioare textul iese prea mic. De-a lungul termosului încape mare.",
     keptNoRoom: "Nu are loc în acest șablon și nu se tipărește: {what}. Îl păstrăm pentru când schimbi înapoi.",
+    /** The customer's own file, photo or blank page: no template to go back to. */
+    keptNotPrinted: "Nu se tipărește: {what}. Pe designul tău nu are un loc.",
     readyDesignThermos: "17 × 2,5 cm, marginea din stânga la capac; sau vertical, 2,5 × 17 cm, cu susul la capac.",
     yoursLeadThermos: "Scrie numele sau încarcă o fotografie: le vezi imediat pe fiecare șablon, pe termos.",
   },
@@ -111,6 +113,8 @@ export const studioStartT = defineStudioStrings({
     layoutLabel: "Как идёт надпись",
     layoutTooSmall: "Поперёк надпись выходит слишком мелкой. Вдоль термоса она поместится крупно.",
     keptNoRoom: "В этом шаблоне нет места, не печатается: {what}. Мы это сохранили — вернётся, когда переключите обратно.",
+    /** The customer's own file, photo or blank page: no template to go back to. */
+    keptNotPrinted: "Не печатается: {what}. На вашем макете для этого нет места.",
     readyDesignThermos: "17 × 2,5 см, левый край у крышки; или вертикально, 2,5 × 17 см, верхом к крышке.",
     yoursLeadThermos: "Напишите имя или загрузите фото — сразу увидите их в каждом шаблоне, на термосе.",
   },
@@ -167,6 +171,8 @@ export const studioStartT = defineStudioStrings({
     layoutLabel: "Which way the text runs",
     layoutTooSmall: "Upright, the text comes out too small. Along the thermos it fits large.",
     keptNoRoom: "No room in this template, not printed: {what}. We keep it for when you switch back.",
+    /** The customer's own file, photo or blank page: no template to go back to. */
+    keptNotPrinted: "Not printed: {what}. Your design has no place for it.",
     readyDesignThermos: "17 × 2.5 cm, left edge at the lid; or upright, 2.5 × 17 cm, top at the lid.",
     yoursLeadThermos: "Type a name or upload a photo: you see them right away in every template, on the thermos.",
   },

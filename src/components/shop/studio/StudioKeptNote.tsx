@@ -35,7 +35,7 @@ export function StudioKeptNote({ api }: { api: StudioEditorApi }) {
   if (left.length === 0) return null;
   return (
     <div role="status" className={host ? "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]" : "text-sm font-semibold text-(--muted)"} data-studio-kept>
-      <span>{ts("keptNoRoom", { what: left.map((x) => `${ts(FIELD_LABEL[x.key as keyof typeof FIELD_LABEL] ?? "slotName")}: ${x.value}`).join(" · ") })}</span>
+      <span>{ts(doc.templateId ? "keptNoRoom" : "keptNotPrinted", { what: left.map((x) => `${ts(FIELD_LABEL[x.key as keyof typeof FIELD_LABEL] ?? "slotName")}: ${x.value}`).join(" · ") })}</span>
       {added ? (
         <button type="button" data-studio-add-name onClick={() => api.setDoc(added)} className="min-h-11 rounded-lg font-extrabold underline">
           {constructorT(api.lang)("addName")}

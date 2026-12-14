@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseStudioDoc, ptToMm, removeLayer, updateLayer, type StudioDoc, type StudioTextLayer } from "./document";
 import { newTextLayer } from "./layerFactory";
-import { nameInDoc, personaliseSlots, renameInDoc, setSlotPhoto, setSlotText, switchTemplateKeepTyped } from "./personalise";
+import { isTemplateWords, nameInDoc, personaliseSlots, renameInDoc, setSlotPhoto, setSlotText, switchTemplateKeepTyped } from "./personalise";
 import { addPillowBack } from "./pillow";
 import { photoLayoutsFor } from "./photoLayouts";
 import { evaluateStudioQuality } from "./quality";
@@ -69,6 +69,11 @@ describe("the visitor's words stay his, whatever they are", () => {
     expect(printedWords(fit(switchTemplateKeepTyped(d, open("mug", "xmas-snow"))))).not.toContain(plain(hi.text));
     const own = { ...d, surfaces: d.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.id === hi.id ? { ...l, text: "Наши слова" } : l)) })) } as StudioDoc;
     expect(printedWords(fit(switchTemplateKeepTyped(own, open("mug", "xmas-snow"))))).toContain(plain("Наши слова"));
+    // «Caietul…» of a notebook draft, worded «Carnetul…» since.
+    const nb = old(open("notebook", "school-notebook"));
+    const was = texts(nb).find((l) => !l.bind)!;
+    expect(isTemplateWords({ ...was, text: "Caietul lui / al ei" })).toBe(true);
+    expect(isTemplateWords({ ...was, text: "Caietul meu de rețete" })).toBe(false);
     expect(neededSample(old(open("mug", "bday-balloons")).surfaces[0]!)?.bind).toBe("name");
   });
 
