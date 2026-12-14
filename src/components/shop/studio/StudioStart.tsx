@@ -230,13 +230,14 @@ export function TemplateGrid({
   const ts = studioStartT(api.lang);
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
+  const forHost: boolean = picked !== undefined;
   const list = useMemo(() => {
     // In a host the old photo layouts come first (`photoLayouts.ts`); anvi.md's gallery does not have them.
-    const own: StudioTemplate[] = picked !== undefined && !filter.occasion ? photoLayoutsFor(api.kind) : [];
+    const own: StudioTemplate[] = forHost && !filter.occasion ? photoLayoutsFor(api.kind) : [];
     const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, filter)];
     const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length);
     return occasion ? [...all.filter((x) => x.occasion === occasion), ...all.filter((x) => x.occasion !== occasion)] : all;
-  }, [api.kind, filter, photos.length, occasion, picked === undefined]);
+  }, [api.kind, filter, photos.length, occasion, forHost]);
   const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look, productColor: api.productColor };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const markCls: string = picked !== undefined ? "border-(--gold) shadow-[0_0_0_1px_var(--gold)]" : "border-(--ink)";
