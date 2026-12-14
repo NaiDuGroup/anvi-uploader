@@ -273,7 +273,7 @@ export function OrderStatusClient({
           </div>
         ) : null}
         {onDelivery ? (
-          <p className="m-0 rounded-xl bg-(--soft) px-4 py-3 font-semibold text-(--ink)">{t("payOnDeliveryNote")}</p>
+          <p className="m-0 rounded-xl bg-(--soft) px-4 py-3 font-semibold text-(--ink)">{t(o.paymentToAgree ? "payToAgreeNote" : "payOnDeliveryNote")}</p>
         ) : null}
         {o.status === "issue" ? (
           <p role="alert" className="m-0 rounded-xl bg-(--err-soft) px-4 py-3 font-semibold text-(--err)">

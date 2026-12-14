@@ -28,6 +28,8 @@ export interface ShopOrderView {
   paymentPending?: boolean;
   /** Not paid yet, paid at hand-over (cash / card): no online payment (absent on older answers). */
   payOnDelivery?: boolean;
+  /** Placed to be paid online, unpaid, and online payment is off now: the studio agrees the payment with the buyer. */
+  paymentToAgree?: true;
   /** Files may still be added to DTF lines (absent on older answers). */
   canAddFiles?: boolean;
   /** Until it ships: the longest lead time of its lines, working days after payment. */

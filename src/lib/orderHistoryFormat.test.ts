@@ -144,7 +144,7 @@ describe("describeHistoryEntry", () => {
       ...["status", "isPrio", "isPaid", "price", "notes", "phone", "clientName", "clientId", "issueReason",
         "approval_feedback", "trackingNumber", "shippedAt", "order_structure"].map((field) => ({ field, newValue: "x" })),
       ...["line_status_changed", "line_layout_flagged", "line_layout_cleared", "line_layout_fixed", "line_file_replaced",
-        "file_added", "file_removed", "file_updated", "deleted", "restored", "payment_mismatch", "payment_bank_pending", "payment_needs_check",
+        "file_added", "file_removed", "file_updated", "deleted", "restored", "payment_mismatch", "payment_bank_pending", "payment_needs_check", "payment_to_agree",
         "payment_attempts_exhausted", "dealer_edited",
         "cancelled_by_dealer", "urgency_dealer_on", "urgency_dealer_off", "urgency_staff_off", "urgency_fee_waived"].map(
         (action) => ({ action }),

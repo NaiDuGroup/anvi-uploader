@@ -281,6 +281,8 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
       return plain("payment_problem", h.paymentBankPending);
     case "payment_needs_check":
       return plain("payment_problem", h.paymentNeedsCheck);
+    case "payment_to_agree":
+      return plain("payment_problem", entry.metadata?.checked === false ? h.paymentToAgreeUnchecked : h.paymentToAgree);
     case "payment_attempts_exhausted":
       return plain("payment_problem", h.paymentAttemptsExhausted);
     case "dealer_edited": {

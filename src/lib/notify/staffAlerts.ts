@@ -16,6 +16,7 @@ import {
   formatShopOrderCreated,
   formatShopOrderOnDelivery,
   formatShopOrderPaid,
+  formatShopPaymentToAgree,
   sendTelegram,
   telegramUnpaidOrdersEnabled,
   type ShopOrderAlert,
@@ -101,6 +102,28 @@ export async function alertShopOrderCreated(orderId: string, env: Env = process.
     await prisma.emailLog.update({ where: { id }, data: { status: sent.status, error: sent.error ?? null } });
   } catch (e) {
     console.error("[staff-alert] new order alert failed:", e);
+  }
+}
+
+/**
+ * The buyer sent an unpaid online order again after «Оплата только при
+ * получении» was turned on: one alert per order and one history entry, seen
+ * without Telegram too. `checked`: Paynet itself said the order is not paid.
+ */
+export async function alertShopPaymentToAgree(orderId: string, checked: boolean): Promise<void> {
+  try {
+    const o = await prisma.order.findUnique({ where: { id: orderId }, select: { isPaid: true, paymentStatus: true } });
+    const a = o && !o.isPaid && o.paymentStatus !== "paid" ? await shopOrderAlert({ id: orderId }) : null;
+    if (!a) return;
+    const id = await claimOrderMessage(orderId, { template: "staff_payment_to_agree", provider: "telegram", to: "staff", subject: `№ ${a.orderNumber}` });
+    if (!id) return;
+    // A failed alert is sent again with the next repeat; the entry is there already.
+    const noted = await prisma.orderLog.findFirst({ where: { orderId, action: "payment_to_agree" }, select: { id: true } });
+    if (!noted) await prisma.orderLog.create({ data: { orderId, userId: "client", action: "payment_to_agree", field: "paymentStatus", metadata: { checked } } });
+    const sent = await sendTelegram(formatShopPaymentToAgree(a, checked));
+    await prisma.emailLog.update({ where: { id }, data: { status: sent.status, error: sent.error ?? null } });
+  } catch (e) {
+    console.error("[staff-alert] payment-to-agree alert failed:", e);
   }
 }
 

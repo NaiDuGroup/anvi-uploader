@@ -3,8 +3,10 @@ import { prisma } from "@/lib/prisma";
 import type { ReplayedOrder } from "@/lib/orderCreate/orderReplay";
 import { PaymentAlreadyPaidError, resolvePaymentProvider } from "./payment";
 import type { ShopPaymentOpts } from "./paymentMode";
-import { parsePaynetMeta } from "./paynet";
-import { syncPaynetOrderByToken } from "./paynetSettle";
+import { runAfter } from "@/lib/runAfter";
+import { alertShopPaymentToAgree } from "@/lib/notify/staffAlerts";
+import { parsePaynetMeta, paynetConfig } from "./paynet";
+import { syncPaynetOrderByToken, type PaynetSyncResult } from "./paynetSettle";
 import { parseShopLang } from "@/lib/storefront/i18n";
 import { round2 } from "@/lib/money";
 
@@ -40,8 +42,11 @@ function paymentStarting(o: Payable): boolean {
  * - paid, refunded, failed, at the bank, expired, pay on delivery → the order page;
  * - an open Paynet payment (checked with Paynet) → its page;
  * - the payment page never opened → the order page saying so.
+ * Pay on delivery turned on since, the order unpaid online: the order page, and a staff alert (`docs/paynet-before-live.md`).
  */
 export async function replayShopCheckout(order: ReplayedOrder, env: Env, opts: ShopPaymentOpts): Promise<{ status: 201; body: Record<string, unknown> }> {
+  // «Оплата только при получении» was turned on since: the order stays an online one, staff settle the payment with the buyer.
+  if (opts.payOnDelivery && order.paymentProvider === "paynet" && !order.isPaid && ["pending", "failed"].includes(order.paymentStatus)) runAfter(() => alertIfNotPaid(order, env));
   const total: number = num(order.price);
   const deliveryPrice: number = num(order.deliveryPriceMdl);
   const discount: number = num(order.promoDiscountMdl);
@@ -60,9 +65,24 @@ export async function replayShopCheckout(order: ReplayedOrder, env: Env, opts: S
   };
 }
 
+/** Staff alert, once per order, unless Paynet says it is paid (then it is settled as ever) or at the bank. */
+async function alertIfNotPaid(order: ReplayedOrder, env: Env): Promise<void> {
+  const config = paynetConfig(env);
+  let result: PaynetSyncResult | null = null;
+  try {
+    if (config) result = await syncPaynetOrderByToken(order.publicToken, { config });
+  } catch (e) {
+    console.error(`[shop-checkout] order ${order.orderNumber}: Paynet check failed:`, e);
+  }
+  if (result === "paid" || result === "already_paid" || result === "bank_pending") return;
+  // «not_found»: Paynet has no payment of this order at all.
+  await alertShopPaymentToAgree(order.id, result === "pending" || result === "not_found");
+}
+
 async function paymentUrl(order: ReplayedOrder, total: number, env: Env, opts: ShopPaymentOpts): Promise<string> {
   const page = `/shop/comanda/${encodeURIComponent(order.publicToken)}`;
   let o: Payable = order;
+  if (opts.payOnDelivery) return page;
   while (paymentStarting(o)) {
     await new Promise((r) => setTimeout(r, POLL_MS));
     const now = await prisma.order.findUnique({

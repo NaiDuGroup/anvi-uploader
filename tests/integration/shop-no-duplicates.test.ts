@@ -23,7 +23,8 @@ import { POST as checkoutRoute } from "@/app/api/shop/checkout/route";
 import { POST as promoRoute } from "@/app/api/shop/promo/route";
 import { clearPaynetTokenCache, paynetOrderNumber } from "@/lib/shop/paynet";
 import { restartShopPayment } from "@/lib/shop/payAgain";
-import { markShopOrderPaid } from "@/lib/shop/orders";
+import { loadShopOrderView, markShopOrderPaid } from "@/lib/shop/orders";
+import { syncPaynetOrderByPaynetOrder } from "@/lib/shop/paynetSettle";
 import { claimOrderMessage } from "@/lib/shop/orderMessageOnce";
 import { setShopPayOnDelivery } from "@/lib/shop/payOnDelivery";
 import { runShopCheckout } from "@/lib/shop/checkout";
@@ -60,6 +61,8 @@ const paynet = {
   orders: new Map<number, Record<string, unknown>>(),
   posts: [] as number[],
   down: false,
+  /** No answer to the status checks. */
+  deaf: false,
   slowMs: 0,
 };
 const sent = { telegram: [] as string[], mail: [] as string[], mailDown: false };
@@ -82,6 +85,7 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
     paynet.orders.set(body.Order, p);
     return reply(200, p);
   }
+  if (paynet.deaf) throw new TypeError("fetch failed");
   const p = paynet.orders.get(Number(url.pathname.split("/").pop()));
   return p ? reply(200, p) : reply(404, {});
 }
@@ -146,7 +150,7 @@ describe.skipIf(!isLocalDb)("integration: one storefront order per checkout", ()
     await saveLocalFile(key, Buffer.from("artwork"));
     jar.shop = null;
     clearPaynetTokenCache();
-    Object.assign(paynet, { posts: [], down: false, slowMs: 0 });
+    Object.assign(paynet, { posts: [], down: false, deaf: false, slowMs: 0 });
     Object.assign(sent, { telegram: [], mail: [], mailDown: false });
     await setShopPayOnDelivery(true);
   });
@@ -404,10 +408,79 @@ describe.skipIf(!isLocalDb)("integration: one storefront order per checkout", ()
       expect(paynet.posts).toHaveLength(1);
     });
 
-    it("«Оплата только при получении» turned on in between: no payment page", async () => {
-      const { body, o } = await first();
-      await setShopPayOnDelivery(true);
-      expect(ok(await post(body)).payment.redirectUrl).toBe(page(o));
+    describe("«Оплата только при получении» turned on before the repeat", () => {
+      const notes = (o: Json) => prisma.orderLog.findMany({ where: { orderId: o.orderId, action: "payment_to_agree" } });
+      const kept = async (o: Json) => {
+        const { paymentProvider, paymentStatus, paymentRef, paymentMeta } = await meta(o.orderId);
+        return { paymentProvider, paymentStatus, paymentRef, paymentMeta };
+      };
+      const view = async (o: Json) => (await loadShopOrderView(o.publicToken, undefined, { payOnDelivery: true }))!;
+
+      it("unpaid: the order stays as it is, one alert and one history entry for any number of repeats", async () => {
+        const { body, o } = await first();
+        const before = await kept(o);
+        await settle();
+        expect(sent.telegram).toEqual([]);
+        await setShopPayOnDelivery(true);
+        for (const r of await Promise.all(Array.from({ length: 6 }, () => post(body)))) {
+          expect(ok(r)).toMatchObject({ orderId: o.orderId, payment: { provider: "paynet", redirectUrl: page(o) } });
+        }
+        await settle();
+        ok(await post(body));
+        await settle();
+        expect(await kept(o)).toEqual(before);
+        expect(sent.telegram).toHaveLength(1);
+        for (const part of [`№ ${o.orderNumber}`, "договоритесь об оплате", "не завершена", "проверьте платёж в Paynet", "145 лей", "IT NoDup", PHONE]) expect(sent.telegram[0]).toContain(part);
+        expect((await notes(o)).map((n) => n.metadata)).toEqual([{ checked: true }]);
+        expect(paynet.posts).toHaveLength(1);
+        expect(await view(o)).toMatchObject({ payOnDelivery: true, paymentToAgree: true, canPay: false });
+        // A payment on the page still open is settled as ever.
+        paynet.orders.set(paynet.posts[0]!, { ...paynet.orders.get(paynet.posts[0]!)!, status: 4, amount: { requestAmount: 14500, paidAmount: 14500 } });
+        expect((await syncPaynetOrderByPaynetOrder(paynet.posts[0]!)).result).toBe("paid");
+        expect(await view(o)).toMatchObject({ paymentStatus: "paid", payOnDelivery: false });
+        expect(await view(o)).not.toHaveProperty("paymentToAgree");
+      });
+
+      it("Paynet does not answer: the alert says it could not be checked", async () => {
+        const { body, o } = await first();
+        await setShopPayOnDelivery(true);
+        paynet.deaf = true;
+        ok(await post(body));
+        await settle();
+        expect(sent.telegram).toHaveLength(1);
+        expect(sent.telegram[0]).toContain("проверить не удалось");
+        expect((await notes(o)).map((n) => n.metadata)).toEqual([{ checked: false }]);
+      });
+
+      it("paid (known here or only to Paynet) or at the bank: no such alert", async () => {
+        const known = await first();
+        await markShopOrderPaid(known.o.publicToken, "paynet", "paynet:1:1");
+        const late = await first();
+        late.at({ status: 4, amount: { requestAmount: 14500, paidAmount: 14500 } });
+        const bank = await first();
+        bank.at({ status: 3 });
+        await setShopPayOnDelivery(true);
+        for (const x of [known, late, bank]) {
+          ok(await post(x.body));
+          await settle();
+          expect(await notes(x.o)).toEqual([]);
+        }
+        expect((await meta(late.o.orderId)).paymentStatus).toBe("paid");
+        // Only the usual «paid» alert of the one settled now.
+        expect(sent.telegram).toHaveLength(1);
+        expect(sent.telegram[0]).toContain("Оплачен заказ");
+      });
+
+      it("an ordinary pay-on-delivery order: its own alert only, its own text", async () => {
+        await setShopPayOnDelivery(true);
+        const { body, o } = await first();
+        for (let i = 0; i < 2; i++) ok(await post(body));
+        await settle();
+        expect(sent.telegram).toHaveLength(1);
+        expect(sent.telegram[0]).toContain("— оплата при получении");
+        expect(await notes(o)).toEqual([]);
+        expect(await view(o)).not.toHaveProperty("paymentToAgree");
+      });
     });
   });
 });
