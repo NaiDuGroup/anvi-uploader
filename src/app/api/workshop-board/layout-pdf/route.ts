@@ -6,6 +6,8 @@ import { LF_ROLL_WIDTH_MAX_METERS } from "@/lib/largeFormat/lfSheet";
 import { buildRollLayoutPdfBuffer, buildSheetLayoutPdfBuffer } from "@/lib/largeFormat/rollLayoutPdf";
 import { loadLfSheetSpecs } from "@/lib/largeFormat/lfSheetSpecs";
 import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
+import { canvasEdgeTileMargins, lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { storeRollLayoutPdf } from "@/lib/largeFormat/storeRollLayoutPdf";
 import { buildRollLayoutPdfFileName } from "@/lib/largeFormat/rollLayoutPdfFileName";
@@ -23,6 +25,11 @@ const LAYOUT_MAX_INLINE_CUT_FRAMES = 2;
 export const runtime = "nodejs";
 /** Large 300 DPI banners can take minutes to assemble on the server. */
 export const maxDuration = 300;
+
+/** «Край холста» stored on the order line of a tile's file. */
+function fileCanvasEdge(file: { orderLine: { largeFormatLineData: unknown } } | undefined) {
+  return lfLineCanvasEdge(parseLargeFormatLineData(file?.orderLine.largeFormatLineData));
+}
 
 const placementSchema = z.object({
   tileId: z.string().min(1),
@@ -147,6 +154,7 @@ export async function POST(request: NextRequest) {
       orderLine: {
         select: {
           productionStatus: true,
+          largeFormatLineData: true,
           largeFormatMaterial: { select: { materialForm: true } },
           order: { select: { orderNumber: true } },
         },
@@ -217,21 +225,21 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  // Canvas ("Panza din bumbac") mirrors a gallery-wrap margin onto every side;
-  // the placement footprint already includes it, so every tile of this group
-  // gets the same wrap. Other materials get an empty map (no wrap).
-  const galleryWrapCm = resolveGalleryWrapCm(materialLabel);
-  const galleryWrapCmByTileId =
-    galleryWrapCm > 0
-      ? new Map(placements.map((p) => [p.tileId, galleryWrapCm]))
-      : undefined;
+  // Canvas ("Panza din bumbac") has a wrap margin on every side, already in the
+  // placement footprint: mirrored or white as the order line says (read here,
+  // never taken from the client). Other materials have none.
+  const canvasMargins = canvasEdgeTileMargins(
+    placements.map((p) => p.tileId),
+    resolveGalleryWrapCm(materialLabel),
+    (tileId) => fileCanvasEdge(fileMap.get(tileToFileId.get(tileId) ?? "")),
+  );
 
   try {
     const pdfBytes = await buildRollLayoutPdfBuffer({
       printableWidthCm,
       totalAlongCm,
       placements,
-      galleryWrapCmByTileId,
+      ...canvasMargins,
       getAsset: async (tileId) => {
         const frame = frameAssets.get(tileId);
         if (frame) return { tileId, fileName: frame.fileName, buffer: frame.buffer };
@@ -308,7 +316,7 @@ async function postSheetLayout(body: unknown) {
       fileName: true,
       fileUrl: true,
       orderLine: {
-        select: { productionStatus: true, largeFormatMaterialId: true, order: { select: { orderNumber: true } } },
+        select: { productionStatus: true, largeFormatLineData: true, largeFormatMaterialId: true, order: { select: { orderNumber: true } } },
       },
     },
   });
@@ -341,16 +349,18 @@ async function postSheetLayout(body: unknown) {
   const fileMap = new Map(files.map((f) => [f.id, f]));
   const tileToFileId = new Map(tiles.map((t) => [t.tileId, t.fileId]));
   const bufferByFileId = new Map<string, Buffer>();
-  const galleryWrapCm = resolveGalleryWrapCm(materialLabel);
-  const galleryWrapCmByTileId =
-    galleryWrapCm > 0 ? new Map(placements.map((p) => [p.tileId, galleryWrapCm])) : undefined;
+  const canvasMargins = canvasEdgeTileMargins(
+    placements.map((p) => p.tileId),
+    resolveGalleryWrapCm(materialLabel),
+    (tileId) => fileCanvasEdge(fileMap.get(tileToFileId.get(tileId) ?? "")),
+  );
 
   try {
     const pdfBytes = await buildSheetLayoutPdfBuffer({
       sheetWidthCm: spec.sheetWidthCm,
       sheetHeightCm: spec.sheetHeightCm,
       sheets,
-      galleryWrapCmByTileId,
+      ...canvasMargins,
       getAsset: async (tileId) => {
         const fileId = tileToFileId.get(tileId);
         if (!fileId) throw new Error(`No file mapped for tile ${tileId}`);

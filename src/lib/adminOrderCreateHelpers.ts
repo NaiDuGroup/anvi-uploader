@@ -49,6 +49,7 @@ import { computeLargeFormatLinePricing, roundMoneyMdl } from "@/lib/largeFormat/
 import { resolveLfSellRatesPerLinearMeterMdl } from "@/lib/largeFormat/lfResolveSellRates";
 import { computeLargeFormatRollLayout } from "@/lib/largeFormat/largeFormatRollPack";
 import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
+import { withLfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { resolveEffectivePrintableWidthMeters } from "@/lib/largeFormat/largeFormatRollConstants";
 import { largeFormatMaterialToSnapshot } from "@/lib/largeFormat/toLargeFormatSnapshot";
 import { applyLfLineExtras, hasLfLineExtras } from "@/lib/largeFormat/lfLineExtras";
@@ -1293,19 +1294,20 @@ async function resolveLargeFormatSheetLine(
 
 /**
  * Banner finishing / roll-up set of an order line on its resolved
- * large-format data (`lfLineExtras.ts`); unchanged without extras. Shared by
+ * large-format data (`lfLineExtras.ts`) and the canvas edge (free, canvas
+ * only: `canvasEdge.ts`); unchanged without extras. Shared by
  * the single-line and the same-material group paths.
  */
 export function withLfLineExtras(
   data: LargeFormatLineData,
-  line: Pick<AdminOrderLineInput, "lfFinishing" | "lfKit" | "contourCut">,
+  line: Pick<AdminOrderLineInput, "lfFinishing" | "lfKit" | "contourCut" | "canvasEdge">,
 ): LargeFormatLineData {
   const extras = { finishing: line.lfFinishing ?? null, kit: line.lfKit ?? null };
   // Cut stickers take no banner finishing / stand set.
   if (data.contourCut && hasLfLineExtras(extras)) throw new AdminOrderResolveError("lf_contour_cut_with_extras");
   const res = applyLfLineExtras(data, extras);
   if (!res.ok) throw new AdminOrderResolveError(res.code);
-  return withLfContourCut(res.data, line.contourCut ?? null);
+  return withLfCanvasEdge(withLfContourCut(res.data, line.contourCut ?? null), line.canvasEdge);
 }
 
 /**

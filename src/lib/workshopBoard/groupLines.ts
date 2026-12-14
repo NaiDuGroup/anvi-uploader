@@ -2,6 +2,7 @@ import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { stickerPreviewFromLineData, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
 import { postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
+import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { lfLineExtrasRu } from "@/lib/largeFormat/lfLineSummaryLabel";
 import { packTilesOnSheets } from "@/lib/largeFormat/lfSheetLayoutPack";
 import { prepareTiles } from "@/lib/largeFormat/layoutTiles";
@@ -164,6 +165,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     if (typeof name !== "string" || name.trim() === "") return null;
     // Sheet material (stored layout, or the material is a sheet now): no roll widths.
     const sheetLayout = lfLineSheetLayout(data, line.lfSheetSpec);
+    const canvasEdge = lfLineCanvasEdge(data);
     return {
       kind: "lf",
       data: {
@@ -180,6 +182,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         heightCm: data.printHeightCm,
         quantity: data.quantity,
         linearMeters: data.calculatedLinearMeters,
+        ...(canvasEdge ? { canvasEdge } : {}),
         ...(lfLineExtrasRu(data) ? { extrasRu: lfLineExtrasRu(data)! } : {}),
         ...(data.contourCut?.enabled === true && !sheetLayout
           ? {
@@ -920,8 +923,10 @@ export function lineHistorySummary(
     const garment = facts.data.garmentNames?.ru ?? facts.data.garmentName;
     name = garment ? `DTF · ${garment}` : DTF_GROUP_LABEL;
   } else name = groupLabel(facts);
-  const { quantity: _qty, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
+  // The canvas edge has its own history sentence (`line_canvas_edge`).
+  const { quantity: _qty, canvasEdge: _edge, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
   void _qty;
+  void _edge;
   // DTF / UV facts carry file ids (replaced files show up as a file change instead).
   const optionsKey = JSON.stringify(rest, (k, v) => (k === "fileId" || k === "fileIds" ? undefined : v));
   return { name, qty: factsQty(facts), optionsKey };

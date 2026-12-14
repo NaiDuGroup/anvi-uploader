@@ -101,6 +101,7 @@ export function dealerEditLargeFormatLineData(raw: unknown): Json | null {
     ...(finishing ? { finishing: pick(finishing, ["input"]) } : {}),
     ...(kit ? { kit: pick(kit, ["id"]) } : {}),
     ...(cut ? { contourCut: cut } : {}),
+    ...(d.canvasEdge === "white" ? { canvasEdge: "white" } : {}),
   };
 }
 

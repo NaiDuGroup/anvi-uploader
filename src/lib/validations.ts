@@ -53,6 +53,7 @@ import {
   BUSINESS_EXPENSE_TYPES,
   productionCostsConfigSchema,
 } from "@/lib/accounting/types";
+import { LF_CANVAS_EDGES } from "@/lib/largeFormat/canvasEdge";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
 
 /**
@@ -620,6 +621,8 @@ export const cabinetOrderLineSchema = z.object({
   printHeightCm: z.number().optional(),
   quantity: z.number().int().min(1).max(SHARED_QUANTITY_MAX).optional(),
   lfSizePresetId: z.string().uuid().nullable().optional(),
+  /** «Край холста»: canvas only (ignored for other materials); absent = mirror. */
+  canvasEdge: z.enum(LF_CANVAS_EDGES).optional(),
   sheetPaperId: z.string().uuid().optional(),
   cardSides: z.enum(BUSINESS_CARD_SIDES).optional(),
   cardPresetId: z.enum(SHEET_PRODUCT_PRESET_IDS).optional(),
@@ -944,6 +947,8 @@ export const adminOrderLineSchema = z.object({
   lfKit: z.enum(LF_KIT_IDS).nullable().optional(),
   /** «Резка по контуру» (ORACAL MATT / GLOSS, staff only); null/absent = no contour cut. */
   contourCut: lfContourCutInputSchema.nullable().optional(),
+  /** «Край холста»: canvas only (ignored for other materials); absent = mirror / kept on edit. */
+  canvasEdge: z.enum(LF_CANVAS_EDGES).optional(),
   /** «Пакет файлов»: every file of this large-format line is one print (not split into lines; staff only). */
   lfFileBatch: z.boolean().optional(),
   sheetPaperId: z.string().uuid().optional(),
@@ -1157,6 +1162,8 @@ export const adminOrderUpdateLineSchema = z.object({
   lfKit: z.enum(LF_KIT_IDS).nullable().optional(),
   /** «Резка по контуру» (ORACAL MATT / GLOSS, staff only); null/absent = no contour cut. */
   contourCut: lfContourCutInputSchema.nullable().optional(),
+  /** «Край холста»: canvas only (ignored for other materials); absent = mirror / kept on edit. */
+  canvasEdge: z.enum(LF_CANVAS_EDGES).optional(),
   /** «Пакет файлов»: every file of this large-format line is one print (not split into lines; staff only). */
   lfFileBatch: z.boolean().optional(),
   sheetPaperId: z.string().uuid().optional(),

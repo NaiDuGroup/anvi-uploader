@@ -7,6 +7,8 @@
  * the order price, client, phone. Never costs or purchase prices.
  */
 
+import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+
 /** A line as the history shows it. `name` null = legacy line the board cannot read. */
 export interface OrderLineHistorySnapshot {
   id: string;
@@ -20,6 +22,8 @@ export interface OrderLineHistorySnapshot {
   optionsKey: string | null;
   /** Sublimation: printed sides (a file's side tag is not part of `files[].key` there). */
   sides?: 1 | 2;
+  /** Canvas line: what fills the folded sides. */
+  canvasEdge?: LfCanvasEdge;
 }
 
 export interface OrderHistorySnapshot {
@@ -51,6 +55,7 @@ export type OrderEditChange =
       copies?: { name: string; from: number; to: number }[];
     } & LineRef)
   | ({ kind: "line_sides"; to: 1 | 2 } & LineRef)
+  | ({ kind: "line_canvas_edge"; to: LfCanvasEdge } & LineRef)
   | ({ kind: "line_options" } & LineRef)
   | { kind: "price"; from: number | null; to: number | null }
   | { kind: "client"; from: string | null; to: string | null }
@@ -66,6 +71,7 @@ const KNOWN_KINDS = new Set<string>([
   "line_product",
   "line_files",
   "line_sides",
+  "line_canvas_edge",
   "line_options",
   "price",
   "client",
@@ -150,6 +156,10 @@ export function diffOrderEdit(before: OrderHistorySnapshot, after: OrderHistoryS
     if (qtyChanged) changes.push({ kind: "line_qty", ...ref(a), from: b.qty!, to: a.qty! });
     const sidesChanged = a.sides != null && b.sides != null && a.sides !== b.sides;
     if (sidesChanged) changes.push({ kind: "line_sides", ...ref(a), to: a.sides! });
+    // A line that became canvas (another material) only names its edge when it is white.
+    if (a.canvasEdge != null && a.canvasEdge !== (b.canvasEdge ?? "mirror")) {
+      changes.push({ kind: "line_canvas_edge", ...ref(a), to: a.canvasEdge });
+    }
     const files = lineFilesChange(b, a);
     if (files) {
       changes.push({ kind: "line_files", ...ref(a), ...files });

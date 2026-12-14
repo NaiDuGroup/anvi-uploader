@@ -42,6 +42,7 @@ import { coerceNotebookPaperKind } from "@/lib/notebook/notebookPaperKind";
 import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import { penProductDisplayNameFromSnapshot } from "@/lib/pen/penProductLabels";
 import { penOrderStockQuantityFromFiles } from "@/lib/pen/penOrderStockQuantity";
+import { WhiteEdgeBadge } from "@/components/orders/CanvasEdgeChoice";
 import {
   lfLineSummaryPartsFromRaw,
   type LfLineSummaryParts,
@@ -406,6 +407,7 @@ export const LfLineSummaryView = memo(function LfLineSummaryView({
           <span className="shrink-0 tabular-nums font-medium text-sky-900">{parts.sheetsLabel}</span>
         </>
       ) : null}
+      {parts.canvasEdge === "white" ? <WhiteEdgeBadge /> : null}
       {showQuantity && parts.quantity > 1 && (
         <>
           <span className="text-gray-300" aria-hidden>·</span>

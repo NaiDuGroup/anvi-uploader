@@ -46,6 +46,7 @@ export const orderHistoryRo: OrderHistoryDictionary = {
   fileReplacedShort: (line) => `a înlocuit fișierul la poziția ${line}`,
   layoutFlagged: (line, reason) => `a semnalat o problemă cu fișierul la poziția ${line}: ${reason}`,
   layoutCleared: (line) => `a scos marcajul „Așteaptă fișier” la poziția ${line}`,
+  canvasEdgeChanged: (line, white) => `a schimbat marginea pânzei la poziția ${line}: ${white ? "albă" : "în oglindă"}`,
   layoutFixed: (line) => `a trimis un fișier nou la poziția ${line}`,
   deleted: "a mutat comanda în coș",
   restored: "a restabilit comanda din coș",
@@ -92,6 +93,7 @@ export const orderHistoryRo: OrderHistoryDictionary = {
         .filter(Boolean)
         .join(", ")}`,
     lineSides: (name, sides) => `${name}: ${sides === 2 ? "imprimare pe ambele fețe" : "imprimare pe o singură față"}`,
+    lineCanvasEdge: (name, white) => `${name}: marginea pânzei — ${white ? "albă" : "în oglindă"}`,
     lineOptions: (name) => `${name}: alte opțiuni`,
     price: (from, to) => `Preț: ${from} → ${to}`,
     client: (from, to) => `Client: ${from} → ${to}`,

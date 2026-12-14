@@ -1,6 +1,7 @@
 "use client";
 
 import { CreditCard, FileText, ScanLine, Scissors, Sticker } from "lucide-react";
+import { WhiteEdgeBadge } from "@/components/orders/CanvasEdgeChoice";
 import { StockItemPlate } from "@/components/orders/OrderLineSummaries";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
@@ -45,7 +46,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
   const { t } = useLanguageStore();
   switch (line.facts.kind) {
     case "lf": {
-      const { materialName, widthCm, heightCm, quantity, extrasRu, sheets, contourCut } = line.facts.data;
+      const { materialName, widthCm, heightCm, quantity, extrasRu, sheets, contourCut, canvasEdge } = line.facts.data;
       return (
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
           <ScanLine className="h-3 w-3 shrink-0 text-sky-600" aria-hidden />
@@ -68,6 +69,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
               {t.workshopBoard.cutLayout.lineBadge}
             </span>
           ) : null}
+          {canvasEdge === "white" ? <WhiteEdgeBadge /> : null}
           {sheets ? (
             // Sheet material (VATMAN A1): how many sheets to print.
             <span className="shrink-0 rounded-md border border-sky-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-sky-900 leading-none">

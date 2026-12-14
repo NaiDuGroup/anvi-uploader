@@ -27,6 +27,7 @@ import {
   buildOrderColorMap,
   buildTileFileEntries,
 } from "./LayoutPlannerModal";
+import { CanvasEdgePanel, canvasEdgeAskCount, useCanvasEdgeLines } from "./workshopBoard/CanvasEdgeLines";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 const MIN_LABEL_SIZE_CM = 8;
@@ -49,6 +50,7 @@ function SheetSvg({
   tiles,
   orientationPins,
   caption,
+  whiteEdgeLabel,
   onTileClick,
 }: {
   sheet: LfSheetLayoutSheet;
@@ -56,6 +58,7 @@ function SheetSvg({
   tiles: ReadonlyMap<string, PreparedTile>;
   orientationPins: ReadonlyMap<string, OrientationPin>;
   caption: string;
+  whiteEdgeLabel: string;
   onTileClick: (tileId: string) => void;
 }) {
   const W = spec.sheetWidthCm;
@@ -137,6 +140,7 @@ function SheetSvg({
                     {`${p.widthCm}×${p.heightCm}`}
                     {p.rotated ? " ↻" : ""}
                     {pinned ? " ✦" : ""}
+                    {tile?.canvasEdge === "white" ? ` · ${whiteEdgeLabel}` : ""}
                   </text>
                 </>
               )}
@@ -173,7 +177,10 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   const spec = useMemo(() => groupSheetSpec(group), [group]);
-  const lfLines = useMemo(() => lfPlannerLines(group.lines), [group.lines]);
+  const plannerLines = useMemo(() => lfPlannerLines(group.lines), [group.lines]);
+  // «Край холста» may be switched here, line by line.
+  const canvasEdges = useCanvasEdgeLines(plannerLines, onStockChanged);
+  const lfLines = canvasEdges.lines;
   const heldCount = useMemo(() => heldForLayoutCount(group.lines), [group.lines]);
   const orderColorMap = useMemo(() => buildOrderColorMap(lfLines), [lfLines]);
 
@@ -268,6 +275,8 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
     for (const tile of tiles) if (tile.borderCm > 0) map.set(tile.id, tile.borderCm);
     return map;
   }, [tiles]);
+  const whiteEdgeTiles = tiles.filter((tile) => tile.galleryWrapCm > 0 && tile.canvasEdge === "white");
+  const whiteEdgeAskCount = canvasEdgeAskCount(filteredLines);
   const usesGalleryWrap = tiles.some((tile) => tile.galleryWrapCm > 0);
   const fileNamesById = useMemo(() => {
     const map = new Map<string, string>();
@@ -277,7 +286,11 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
 
   const unplacedCount = result?.unplacedTileIds.length ?? 0;
   const canDownloadPdf =
-    spec != null && tiles.length > 0 && unplacedCount === 0 && tileFileEntries.length === tiles.length;
+    spec != null &&
+    tiles.length > 0 &&
+    canvasEdges.busyLineId === null &&
+    unplacedCount === 0 &&
+    tileFileEntries.length === tiles.length;
 
   const handleDownloadPdf = useCallback(async () => {
     if (!canDownloadPdf || !result || !spec) return;
@@ -287,7 +300,7 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
     const orderNumbers = filteredLines.map((l) => l.orderNumber);
     try {
       if (usesGalleryWrap) {
-        // Mirrored pixels need sharp: the server builds and stores the PDF.
+        // Canvas: mirrored pixels need sharp and the edge is read from the order — the server builds and stores the PDF.
         const res = await fetch("/api/workshop-board/layout-pdf", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -412,6 +425,11 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
                 </span>
               )}
               <span>{wb.layoutTilesCount(tiles.length)}</span>
+              {whiteEdgeTiles.length > 0 && (
+                <span className="font-medium text-gray-900" data-testid="lf-layout-white-edge">
+                  {t.canvasEdge.layoutWhite(whiteEdgeTiles[0]!.galleryWrapCm, whiteEdgeTiles.length)}
+                </span>
+              )}
               {heldCount > 0 && <span>{t.layoutIssue.heldInLayout(heldCount)}</span>}
             </div>
           </div>
@@ -443,6 +461,7 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
                       tiles={tileById}
                       orientationPins={orientationPins}
                       caption={wb.layoutSheetCaption(sheet.index + 1)}
+                      whiteEdgeLabel={t.canvasEdge.whiteBadge}
                       onTileClick={handleTileClick}
                     />
                   ))}
@@ -464,6 +483,12 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
                 onDeselectAll={deselectAllLines}
               />
             )}
+            <CanvasEdgePanel
+              lines={lfLines}
+              busyLineId={canvasEdges.busyLineId}
+              error={canvasEdges.error}
+              onSetEdge={canvasEdges.setEdge}
+            />
             {orientationPins.size > 0 && (
               <button
                 type="button"
@@ -516,6 +541,11 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
           {pdfError && (
             <p className="text-[12px] text-red-600" role="alert">
               {pdfError}
+            </p>
+          )}
+          {whiteEdgeAskCount > 0 && (
+            <p className="text-[12px] font-medium text-amber-700" data-testid="lf-layout-white-edge-reminder">
+              {t.canvasEdge.layoutReminder(whiteEdgeAskCount)}
             </p>
           )}
           {confirmError && (

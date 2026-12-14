@@ -30,6 +30,7 @@ import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { defaultPickedLineIds, heldForLayoutCount, lfPlannerLines } from "@/lib/workshopBoard/productionPick";
 import { buildRollLayoutPdfFileName } from "@/lib/largeFormat/rollLayoutPdfFileName";
 import { ROLL_LAYOUT_MAX_PAGE_CM, splitRollLayoutParts } from "@/lib/largeFormat/rollLayoutParts";
+import { CanvasEdgePanel, canvasEdgeAskCount, useCanvasEdgeLines } from "./workshopBoard/CanvasEdgeLines";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import {
   CUT_FRAME_TILE_PREFIX,
@@ -130,6 +131,8 @@ interface LayoutSvgPreviewProps {
   orientationPins: ReadonlyMap<string, OrientationPin>;
   onTileClick?: (tileId: string) => void;
   rotateHint?: string;
+  /** «Белый край» on a canvas piece with white sides. */
+  whiteEdgeLabel: string;
 }
 
 function LayoutSvgPreview({
@@ -139,6 +142,7 @@ function LayoutSvgPreview({
   orientationPins,
   onTileClick,
   rotateHint,
+  whiteEdgeLabel,
 }: LayoutSvgPreviewProps) {
   const { placements, printableWidthCm, totalAlongCm, gapCm } = result;
   const tileMap = useMemo(
@@ -220,10 +224,12 @@ function LayoutSvgPreview({
           const { fill, stroke, text } = TILE_COLORS[colorIdx % TILE_COLORS.length]!;
           const showLabel = Math.min(p.widthCm, p.heightCm) >= MIN_LABEL_WIDTH_CM;
           const px = p.xCm + leftMarginCm;
-          // Both the white border (BANNER MATT) and the mirrored gallery-wrap
-          // (canvas) inset the visible face by the same margin; show it dashed.
+          // Both the white border (BANNER MATT) and the gallery-wrap (canvas)
+          // inset the visible face by the same margin; show it dashed. A white
+          // canvas edge is drawn white around a coloured face.
           const marginCm = (tile?.borderCm ?? 0) + (tile?.galleryWrapCm ?? 0);
-          const isGalleryWrap = (tile?.galleryWrapCm ?? 0) > 0;
+          const isWhiteEdge = (tile?.galleryWrapCm ?? 0) > 0 && tile?.canvasEdge === "white";
+          const isGalleryWrap = (tile?.galleryWrapCm ?? 0) > 0 && !isWhiteEdge;
           const showPrintArea =
             marginCm > 0 &&
             p.widthCm - 2 * marginCm > 0 &&
@@ -256,7 +262,7 @@ function LayoutSvgPreview({
                 y={p.yCm}
                 width={p.widthCm}
                 height={p.heightCm}
-                fill={fill}
+                fill={isWhiteEdge ? "#ffffff" : fill}
                 stroke={stroke}
                 strokeWidth={0.35}
                 rx={0.4}
@@ -267,8 +273,8 @@ function LayoutSvgPreview({
                   y={p.yCm + marginCm}
                   width={p.widthCm - 2 * marginCm}
                   height={p.heightCm - 2 * marginCm}
-                  fill={isGalleryWrap ? "none" : "#ffffff"}
-                  fillOpacity={isGalleryWrap ? undefined : 0.55}
+                  fill={isWhiteEdge ? fill : isGalleryWrap ? "none" : "#ffffff"}
+                  fillOpacity={isGalleryWrap || isWhiteEdge ? undefined : 0.55}
                   stroke={stroke}
                   strokeWidth={0.3}
                   strokeDasharray="1 0.8"
@@ -304,6 +310,21 @@ function LayoutSvgPreview({
                     {p.rotated ? " ↻" : ""}
                     {pinned ? " ✦" : ""}
                   </text>
+                  {isWhiteEdge && showPrintArea && (
+                    <text
+                      x={px + p.widthCm / 2}
+                      y={p.yCm + marginCm / 2}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={Math.min(baseFontCm * 0.75, marginCm * 0.7, p.widthCm * 0.1)}
+                      fontFamily="system-ui, sans-serif"
+                      fontWeight="600"
+                      fill={text}
+                      style={{ userSelect: "none", pointerEvents: "none" }}
+                    >
+                      {whiteEdgeLabel}
+                    </text>
+                  )}
                 </>
               )}
             </g>
@@ -527,7 +548,10 @@ export function LayoutPlannerModal({
   }, [group.meta]);
 
   // «Нужен макет» lines are left out of the roll until their file is replaced.
-  const lfLines = useMemo(() => lfPlannerLines(group.lines), [group.lines]);
+  const plannerLines = useMemo(() => lfPlannerLines(group.lines), [group.lines]);
+  // «Край холста» may be switched here, line by line.
+  const canvasEdges = useCanvasEdgeLines(plannerLines, onStockChanged);
+  const lfLines = canvasEdges.lines;
   const heldCount = useMemo(() => heldForLayoutCount(group.lines), [group.lines]);
 
   // Colours are assigned from the full line list so they stay stable while
@@ -731,12 +755,22 @@ export function LayoutPlannerModal({
     [tiles],
   );
 
+  const whiteEdgePieces = useMemo(
+    () => tiles.filter((t) => t.galleryWrapCm > 0 && t.canvasEdge === "white").length,
+    [tiles],
+  );
+  const mirrorEdgePieces = useMemo(
+    () => tiles.filter((t) => t.galleryWrapCm > 0 && t.canvasEdge !== "white").length,
+    [tiles],
+  );
+  const whiteEdgeAskCount = canvasEdgeAskCount(filteredLines);
+
   const layoutGalleryWrapCm = useMemo(
     () => tiles.reduce((max, t) => Math.max(max, t.galleryWrapCm), 0),
     [tiles],
   );
 
-  /** Canvas needs real mirrored pixels (sharp) → build PDF on the server. */
+  /** Canvas (mirrored pixels need sharp, the edge is read from the order) → build PDF on the server. */
   const usesGalleryWrap = layoutGalleryWrapCm > 0;
 
   const fileNamesById = useMemo(() => {
@@ -752,6 +786,7 @@ export function LayoutPlannerModal({
   const canDownloadPdf =
     tiles.length > 0 &&
     cutFrames.ready &&
+    canvasEdges.busyLineId === null &&
     result.unplacedTileIds.length === 0 &&
     tileFileEntries.length + cutFrames.tiles.length === tiles.length;
   const [pdfProgress, setPdfProgress] = useState<string | null>(null);
@@ -985,9 +1020,14 @@ export function LayoutPlannerModal({
                   {wb.layoutWhiteBorder(layoutBorderCm)}
                 </span>
               )}
-              {layoutGalleryWrapCm > 0 && (
+              {mirrorEdgePieces > 0 && (
                 <span className="font-medium text-emerald-600">
                   {wb.layoutGalleryWrap(layoutGalleryWrapCm)}
+                </span>
+              )}
+              {whiteEdgePieces > 0 && (
+                <span className="font-medium text-gray-900" data-testid="lf-layout-white-edge">
+                  {t.canvasEdge.layoutWhite(layoutGalleryWrapCm, whiteEdgePieces)}
                 </span>
               )}
               {cutFrames.cutLineIds.length > 0 && !cutFrames.ready && !cutFrames.error && (
@@ -1027,6 +1067,7 @@ export function LayoutPlannerModal({
                 orientationPins={orientationPins}
                 onTileClick={handleTileOrientClick}
                 rotateHint={wb.layoutRotateHint}
+                whiteEdgeLabel={t.canvasEdge.whiteBadge}
               />
             )}
           </div>
@@ -1043,6 +1084,12 @@ export function LayoutPlannerModal({
                 onDeselectAll={deselectAllLines}
               />
             )}
+            <CanvasEdgePanel
+              lines={lfLines}
+              busyLineId={canvasEdges.busyLineId}
+              error={canvasEdges.error}
+              onSetEdge={canvasEdges.setEdge}
+            />
             {cutFrames.plan && cutFrames.plan.frames.length > 0 && (
               <CutFilesPanel
                 plan={cutFrames.plan}
@@ -1169,6 +1216,11 @@ export function LayoutPlannerModal({
           {pdfError && (
             <p className="text-[12px] text-red-600" role="alert">
               {pdfError}
+            </p>
+          )}
+          {whiteEdgeAskCount > 0 && (
+            <p className="text-[12px] font-medium text-amber-700" data-testid="lf-layout-white-edge-reminder">
+              {t.canvasEdge.layoutReminder(whiteEdgeAskCount)}
             </p>
           )}
           {partCount > 1 && (

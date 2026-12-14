@@ -24,6 +24,9 @@ export interface RollLayoutTileBorder {
 /** Roll layouts: thin black hairline. */
 const DEFAULT_TILE_BORDER: RollLayoutTileBorder = { widthPt: BORDER_WIDTH_PT, gray: 0 };
 
+/** Canvas with white sides: light-grey 0.2 mm line on the outer edge, inside the piece — where to cut. */
+export const WHITE_EDGE_CUT_LINE: RollLayoutTileBorder = { widthPt: (0.02 / CM_PER_INCH) * PT_PER_INCH, gray: 0.75 };
+
 export function cmToPt(cm: number): number {
   return (cm / CM_PER_INCH) * PT_PER_INCH;
 }
@@ -64,6 +67,13 @@ export interface RollLayoutPdfBuildInput {
    * default would merely stretch the face over the wrapped slot.
    */
   galleryWrapCmByTileId?: ReadonlyMap<string, number>;
+  /**
+   * Canvas with white sides: margin (cm) per tile id, part of the placement
+   * footprint like the wrap above. The artwork is drawn exactly on the face,
+   * the margin stays white, the outer edge gets {@link WHITE_EDGE_CUT_LINE}
+   * instead of `tileBorder`.
+   */
+  whiteEdgeCmByTileId?: ReadonlyMap<string, number>;
   /**
    * Cut-line around each placement. Defaults to a black 0.5 pt hairline (roll
    * layouts); business card sheets pass a grey 1 px line. `"none"` skips it.
@@ -195,6 +205,22 @@ function drawRotatedContent(
   }
 }
 
+/** {@link drawRotatedContent} for content that also needs its own quarter turns (counter-clockwise degrees). */
+function drawTurnedContent(
+  draw: (x: number, y: number, width: number, height: number, rotate: ReturnType<typeof degrees>) => void,
+  xPt: number,
+  yPt: number,
+  wPt: number,
+  hPt: number,
+  turnCcw: number,
+): void {
+  const turn = ((turnCcw % 360) + 360) % 360;
+  if (turn === 90) draw(xPt + wPt, yPt, hPt, wPt, degrees(90));
+  else if (turn === 180) draw(xPt + wPt, yPt + hPt, wPt, hPt, degrees(180));
+  else if (turn === 270) draw(xPt, yPt + hPt, hPt, wPt, degrees(270));
+  else draw(xPt, yPt, wPt, hPt, degrees(0));
+}
+
 /** @deprecated name — the parts as pages of one PDF; see {@link splitRollLayoutParts}. */
 export const splitRollLayoutPages = splitRollLayoutParts;
 
@@ -270,8 +296,10 @@ async function buildLayoutPdfPages(
       const galleryWrapCm = input.galleryWrapCmByTileId?.get(placement.tileId) ?? 0;
       // White border (e.g. BANNER MATT): paint the full slot white, then draw the
       // artwork inset by `borderCm` on every side so the band stays blank.
+      // Canvas with white sides is drawn the same way.
+      const whiteEdgeCm = galleryWrapCm > 0 ? 0 : input.whiteEdgeCmByTileId?.get(placement.tileId) ?? 0;
       const borderCm =
-        galleryWrapCm > 0 ? 0 : input.borderCmByTileId?.get(placement.tileId) ?? 0;
+        galleryWrapCm > 0 ? 0 : whiteEdgeCm || (input.borderCmByTileId?.get(placement.tileId) ?? 0);
       const borderPt = borderCm > 0 ? cmToPt(borderCm) : 0;
       const artXPt = xPt + borderPt;
       const artYPt = yPt + borderPt;
@@ -301,7 +329,28 @@ async function buildLayoutPdfPages(
         throw new Error(`Unsupported file type: ${asset.fileName}`);
       }
 
-      if (kind === "pdf") {
+      if (kind === "pdf" && whiteEdgeCm > 0) {
+        // The page as it is seen (its own /Rotate applied) fills the face.
+        const source = (await PDFDocument.load(asset.buffer)).getPage(0);
+        const embeddedPage = await pdfDoc.embedPage(source);
+        const pageTurn = source.getRotation().angle;
+        const turned = Math.abs(pageTurn) % 180 === 90;
+        const rotateContent = shouldRotateContentForPlacement(
+          turned ? embeddedPage.height : embeddedPage.width,
+          turned ? embeddedPage.width : embeddedPage.height,
+          artPlacement,
+        );
+        drawTurnedContent(
+          (x, y, width, height, rotate) => {
+            page.drawPage(embeddedPage, { x, y, width, height, rotate });
+          },
+          artXPt,
+          artYPt,
+          artWPt,
+          artHPt,
+          (rotateContent ? 90 : 0) - pageTurn,
+        );
+      } else if (kind === "pdf") {
         const [embeddedPage] = await pdfDoc.embedPdf(asset.buffer, [0]);
         const rotateContent = shouldRotateContentForPlacement(
           embeddedPage.width,
@@ -378,7 +427,18 @@ async function buildLayoutPdfPages(
         );
       }
 
-      if (border !== "none") {
+      if (whiteEdgeCm > 0) {
+        const { widthPt, gray } = WHITE_EDGE_CUT_LINE;
+        page.drawRectangle({
+          x: xPt + widthPt / 2,
+          y: yPt + widthPt / 2,
+          width: wPt - widthPt,
+          height: hPt - widthPt,
+          borderWidth: widthPt,
+          borderColor: rgb(gray, gray, gray),
+          borderOpacity: 1,
+        });
+      } else if (border !== "none") {
         page.drawRectangle({
           x: xPt,
           y: yPt,

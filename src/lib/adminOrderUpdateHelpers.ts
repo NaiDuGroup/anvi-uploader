@@ -278,6 +278,8 @@ export function buildAdminOrderUpdateLineInputs(
       lfKit: pl.lfKit !== undefined ? pl.lfKit : (prevLf?.kit?.id ?? null),
       // «Резка по контуру»: the payload's option when sent (`null` clears), else the stored one.
       contourCut: pl.contourCut !== undefined ? lineLfContourCut(pl) : storedLfContourCutInput(prevLf?.contourCut),
+      // «Край холста»: the payload's choice when sent, else the stored one (dropped when the material is no longer canvas).
+      canvasEdge: pl.canvasEdge ?? prevLf?.canvasEdge,
       lfFileBatch: pl.lfFileBatch,
       dtf:
         pl.productType === "dtf_apparel"

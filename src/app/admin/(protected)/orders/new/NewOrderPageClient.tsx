@@ -292,6 +292,9 @@ import {
   selectionValueFromMaterialOrFamily,
   type MaterialOrFamily,
 } from "@/lib/largeFormat/lfMaterialFamilyUi";
+import { isLfCanvasMaterial, type LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import { whiteEdgeReminder } from "@/lib/orderTypeHint/whiteEdgeHint";
+import { CanvasEdgeField } from "@/components/orders/CanvasEdgeChoice";
 import { lfMaterialFamilyKey } from "@/lib/largeFormat/lfMaterialFamily";
 import {
   LF_CUT_FRAME_DEFAULT_LENGTH_MM,
@@ -706,6 +709,16 @@ function typeHintInputForSlot(slot: AdminWizardSlot | undefined, notes: string, 
   };
 }
 
+/** File names of a «Пакет файлов» row. */
+function slotBulkNames(s: AdminWizardSlot): string[] {
+  return (
+    s.bulkFiles?.map((f) => f.name) ??
+    s.bulkExisting?.map((f) => f.fileName) ??
+    s.bulkReuse?.map((f) => f.fileName) ??
+    []
+  );
+}
+
 /** Names of every artwork of a row: its own file, the reverse side, the other DTF / UV zones. */
 function slotFileNames(s: AdminWizardSlot, a: SlotAssign): (string | null | undefined)[] {
   return [
@@ -827,6 +840,8 @@ interface SlotAssign {
   lfSizePresetId: string | null;
   /** Large format «Резка по контуру» (ORACAL MATT / GLOSS only); null / absent = off. */
   lfContourCut?: LfContourCutInput | null;
+  /** «Край холста» (canvas only); null / absent = mirror. */
+  lfCanvasEdge?: LfCanvasEdge | null;
   /**
    * Banner finishing / roll-up set of a loaded line (storefront orders): not
    * edited here, kept by the server on save; counted in the line price.
@@ -2787,7 +2802,9 @@ async function buildAdminOrderUpdateLines(
       orderLineId,
       productType: baseAssign.productType,
       ...designerUpdateLineFields(baseAssign),
-      ...(baseAssign.productType === "large_format_print" ? lfContourCutLineFields(baseAssign, bulkCount) : {}),
+      ...(baseAssign.productType === "large_format_print"
+        ? { ...lfContourCutLineFields(baseAssign, bulkCount), canvasEdge: baseAssign.lfCanvasEdge ?? "mirror" }
+        : {}),
       // Family selection → family key (billed on the min-sufficient roll, as on create);
       // sending its current billing roll instead would re-price the line on a concrete roll.
       ...(baseAssign.productType === "large_format_print" ? lfSelectionMaterialFields(baseAssign.lfSelectionValue, baseAssign.lfMaterialId) : {}),
@@ -3705,6 +3722,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   lfd.finishing || lfd.kit ? { finishing: lfd.finishing?.input ?? null, kit: lfd.kit?.id ?? null } : null;
                 // The cut as chosen only (no stored frames / metres / fee).
                 base.lfContourCut = storedLfContourCutInput(lfd.contourCut);
+                base.lfCanvasEdge = lfd.canvasEdge ?? null;
               }
               // «Пакет файлов»: one print per file still on the row (a repeat may have lost some).
               const bulkRow = nextSlots[nextSlots.length - 1];
@@ -6424,6 +6442,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           lfSizePresetId: a.lfSizePresetId ?? null,
           ...(hasLfLineExtras(a.lfExtras) ? { lfFinishing: a.lfExtras!.finishing ?? null, lfKit: a.lfExtras!.kit ?? null } : {}),
           ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
+          ...(a.lfCanvasEdge === "white" ? { canvasEdge: "white" } : {}),
           ...(bulkCount > 0 ? { lfFileBatch: true } : {}),
           files: lfFiles,
         });
@@ -7089,6 +7108,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             ? `${t.admin.productTypeLargeFormat} · ${lfSheet.lf.sheet.label}`
             : t.admin.productTypeLargeFormat;
         if (a.lfContourCut) product = `${product} · ${lfContourCutLabel(a.lfContourCut, t.admin.newOrderPage.lfContourCut)}`;
+        if (a.lfCanvasEdge === "white") product = `${product} · ${t.canvasEdge.whiteBadge}`;
         if (isBulkSlot(s)) cop = String(slotBulkCount(s));
       } else if (a?.productType === "business_card")
         product = t.admin.productTypeBusinessCard;
@@ -7797,12 +7817,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 </div>
                                 {isBulkSlot(s) ? (
                                   <LfBulkSlotNote
-                                    names={
-                                      s.bulkFiles?.map((f) => f.name) ??
-                                      s.bulkExisting?.map((f) => f.fileName) ??
-                                      s.bulkReuse?.map((f) => f.fileName) ??
-                                      []
-                                    }
+                                    names={slotBulkNames(s)}
                                     missingCount={s.bulkMissingCount ?? 0}
                                     notLargeFormat={a.productType !== "large_format_print"}
                                   />
@@ -8352,6 +8367,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                   !lfSelectionAllowsContourCut(selectionValue, matId, lfMaterialItems)
                                                     ? { lfContourCut: null }
                                                     : {}),
+                                                  // «Край холста» belongs to canvas: another material forgets it.
+                                                  ...(isLfCanvasMaterial(lfById.get(matId ?? "")?.name)
+                                                    ? {}
+                                                    : { lfCanvasEdge: null }),
                                                 });
                                               }}
                                             />
@@ -8362,6 +8381,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                             <LfContourCutFields
                                               value={a.lfContourCut ?? null}
                                               onChange={(lfContourCut) => updateSlot(s.id, { lfContourCut })}
+                                            />
+                                          ) : null}
+                                          {isLfCanvasMaterial(matForLayout.name) ? (
+                                            <CanvasEdgeField
+                                              value={a.lfCanvasEdge ?? "mirror"}
+                                              reminder={whiteEdgeReminder(a.lfCanvasEdge ?? "mirror", [
+                                                customer.notes,
+                                                ...(isBulkSlot(s) ? slotBulkNames(s) : slotFileNames(s, a)),
+                                              ])}
+                                              onChange={(lfCanvasEdge) => updateSlot(s.id, { lfCanvasEdge })}
                                             />
                                           ) : null}
                                           {hasLfLineExtras(a.lfExtras) ? (
