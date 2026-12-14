@@ -78,6 +78,27 @@ describe("the upright format, 29 × 36 cm, the largest an A3 sheet takes", () =>
     expect(pillowToFormat(doc, at(29)).surfaces.map((s) => s.heightMm)).toEqual([290, 290]);
   });
 
+  it("the lying format, 36 × 29 cm, and any way between the three", () => {
+    const wide = pillowSpecs(at(29), "wide");
+    expect(wide.map((s) => [s.widthMm, s.heightMm, s.pxW, s.pxH])).toEqual([[360, 290, 4252, 3425], [360, 290, 4252, 3425]]);
+    expect(pillowArtworkSize({ width: 4252, height: 3425 })).toEqual({ widthCm: 36, heightCm: 29 });
+    expect([pillowSpecs(wide, "tall"), pillowSpecs(wide, "square"), pillowSpecs(tall, "wide")]).toEqual([tall, at(29), wide]);
+    for (const t of SQUARE_TEMPLATES) {
+      const square = instantiateStudioTemplate(t, "pillow", at(29), "ru", {}, "#ffffff");
+      const lying = instantiateStudioTemplate(t, "pillow", wide, "ru", {}, "#ffffff");
+      for (const l of lying.surfaces[0]!.layers) expect([l.x >= -1, l.x + l.w <= 361, l.y + l.h <= 291], `${t.id} ${l.kind}`).toEqual([true, true, true]);
+      const home = pillowToFormat(pillowToFormat(pillowToFormat(square, wide), tall), at(29));
+      home.surfaces[0]!.layers.forEach((l, i) => {
+        const was = square.surfaces[0]!.layers[i]!;
+        for (const k of ["x", "y", "w", "h"] as const) expect(l[k], `${t.id} ${k}`).toBeCloseTo(was[k], 6);
+      });
+    }
+    const doc = pillowToFormat(tpl("sq-photo", 29), wide);
+    expect(specsForDoc(at(29), doc)[0]!.pxW).toBe(4252);
+    const full = doc.surfaces[0]!.layers[0]!;
+    expect([full.x, full.y, full.w, full.h].map(Math.round)).toEqual([0, 0, 360, 290]);
+  });
+
   it("takes its true share of the cover in the picture", () => {
     for (const f of PILLOW_FABRICS) {
       const box = pillowPrintBox(f, { widthCm: 29, heightCm: 36 });

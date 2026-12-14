@@ -1003,8 +1003,8 @@ export function instantiateStudioTemplate(
   fields: StudioFields = {},
   productColorHex?: string | null,
 ): StudioDoc {
-  // A cushion template is drawn for the square; the upright format shares its height out anew.
-  if (kind === "pillow" && pillowFormatOf(specs[0]) === "tall") return pillowToFormat(instantiateStudioTemplate(tpl, kind, pillowSpecs(specs, "square"), lang, fields, productColorHex), specs);
+  // A cushion template is drawn for the square; the other formats share the area out anew.
+  if (kind === "pillow" && pillowFormatOf(specs[0]) !== "square") return pillowToFormat(instantiateStudioTemplate(tpl, kind, pillowSpecs(specs, "square"), lang, fields, productColorHex), specs);
   // A thermos template brings its own way round (along / upright).
   const spec: StudioSurfaceSpec = (kind === "thermos" ? thermosSpecs(specs, isUprightTemplate(tpl) ? "across" : "along") : specs)[0]!;
   const doc: StudioDoc = {

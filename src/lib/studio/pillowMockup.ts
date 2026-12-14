@@ -110,7 +110,7 @@ let scratch: HTMLCanvasElement | null = null;
  * Draws the cushion with `design` (the print area, transparent where nothing
  * is printed) as a square in the middle of `w × h`; `background: null` leaves
  * what is around it transparent. `print`: its size on the cover (a Studio
- * design is always 29 cm wide).
+ * design has a short side of 29 cm).
  */
 export function drawPillowMockup(ctx: Ctx, w: number, h: number, design: HTMLCanvasElement | null, fabric: PillowFabric, side: PillowSide, background: string | null, print?: PillowPrintCm): void {
   const size: number = Math.min(w, h);
@@ -136,8 +136,8 @@ export function drawPillowMockup(ctx: Ctx, w: number, h: number, design: HTMLCan
     scratch.height = h;
     const s = scratch.getContext("2d");
     if (s) {
-      const wide: number = PILLOW_MAX_ARTWORK_CM.widthCm;
-      const printed: PillowPrintCm = print ?? { widthCm: wide, heightCm: (wide * design.height) / design.width };
+      const cmPerPx: number = PILLOW_MAX_ARTWORK_CM.widthCm / Math.min(design.width, design.height);
+      const printed: PillowPrintCm = print ?? { widthCm: design.width * cmPerPx, heightCm: design.height * cmPerPx };
       const cw: number = design.width / 8;
       const ch: number = design.height / 8;
       const at = (i: number, j: number): [number, number] => {

@@ -21,7 +21,7 @@ import { type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { isNearWhite } from "@/lib/studio/contrast";
 import { evaluateStudioQuality } from "@/lib/studio/quality";
-import { initialSurfaceBases, pillowSpecs, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { initialSurfaceBases, pillowFormatOf, pillowSpecs, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import {
   STUDIO_INDUSTRIES,
   STUDIO_INDUSTRY_LABELS,
@@ -67,12 +67,12 @@ export async function studioDocFromTemplate(
 /** The customer's photos over the whole print area («cover»), ready to pan / zoom. */
 function photoOnlyDoc(kind: StudioKind, productSpecs: readonly StudioSurfaceSpec[], photo: StudioImageSrc, whole = false): StudioDoc {
   // Thermos: a tall picture stands on it, a wide one lies along it.
-  // Cushion: a ready upright picture is shown whole, so it takes the upright format.
+  // Cushion: a ready picture is shown whole, so it takes the format of its shape.
   const specs =
     kind === "thermos"
       ? thermosSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.5 ? "across" : "along")
       : kind === "pillow" && whole
-        ? pillowSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.05 ? "tall" : "square")
+        ? pillowSpecs(productSpecs, pillowFormatOf({ widthMm: photo.naturalW, heightMm: photo.naturalH }))
         : productSpecs;
   const d = emptyStudioDoc(kind, initialSurfaceBases(specs));
   const s = d.surfaces[0]!;
@@ -127,7 +127,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
   const [fontsEpoch, setFontsEpoch] = useState(0);
   const { kind, specs, lang, fields, photos, assets, look, productColor } = input;
   const size = cssW > 0 ? pictureSize(cssW, PICTURE_ASPECT[kind]) : null;
-  const key: string = [tpl?.id ?? "photo", inHost ? "h" : "", lang, look.key, kind === "pillow" ? specs[0]!.heightMm : "", photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
+  const key: string = [tpl?.id ?? "photo", inHost ? "h" : "", lang, look.key, kind === "pillow" ? `${specs[0]!.widthMm}x${specs[0]!.heightMm}` : "", photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
   const [shown, setShown] = useState<{ key: string; url: string } | null>(null);
   const url: string | null = (shown?.key === key ? shown.url : null) ?? cachedPicture(key) ?? shown?.url ?? null;
   useEffect(() => {
