@@ -168,6 +168,41 @@ describe.skipIf(!shouldRun)("integration: pen stock", () => {
     await cleanupPenProduct(pen.id);
   });
 
+  it("POST /api/orders prices a walk-in pen order by the run-size prices of its card", async () => {
+    const pen = await createActivePenSku(500);
+    try {
+      const order = async (copies: number) => {
+        const res = await fetch(`${baseUrl()}/api/orders`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phone: `+3737${Date.now().toString().slice(-8)}`,
+            productType: "pen",
+            penProductId: pen.id,
+            penLayoutData: minimalPenLayout,
+            files: [{ fileName: "x.png", fileUrl: testUploadKey("it-run-pen"), copies, color: "color" }],
+          }),
+        });
+        expect(res.status).toBe(201);
+        const row = await guestOrderRow(await res.json());
+        return row.price == null ? null : Number(row.price);
+      };
+      // One price on the card: as before.
+      await prisma.stockVariant.update({ where: { id: pen.id }, data: { sellPrice: 100 } });
+      expect(await order(3)).toBe(300);
+      await prisma.stockVariant.update({
+        where: { id: pen.id },
+        data: { priceTiers: [{ minQty: 1, priceMdl: 100 }, { minQty: 10, priceMdl: 45 }, { minQty: 25, priceMdl: 35 }, { minQty: 100, priceMdl: 22 }] },
+      });
+      expect(await order(1)).toBe(100);
+      expect(await order(100)).toBe(2200);
+      // 24 pens are never dearer than 25, in whole lei.
+      expect(await order(24)).toBe(875);
+    } finally {
+      await cleanupPenProduct(pen.id);
+    }
+  });
+
   it("DELETE /api/orders/:id soft-delete restores pen stock", async () => {
     const pen = await createActivePenSku(50);
     const phone = `+3737${Date.now().toString().slice(-8)}`;

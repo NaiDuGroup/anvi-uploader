@@ -40,6 +40,7 @@ import {
 import { penOrderStockQuantityFromFiles } from "@/lib/pen/penOrderStockQuantity";
 import { consumePenLineStock } from "@/lib/pen/penOrderStock";
 import { pickProductPrice } from "@/lib/pricing";
+import { designerRunTotalMdl } from "@/lib/uv/uvItemRunPrice";
 import { mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 import {
   procurementMetaToJson,
@@ -367,6 +368,8 @@ export async function POST(request: NextRequest) {
     const isPen = validated.productType === "pen";
     const isLargeFormat = validated.productType === "large_format_print";
 
+    /** Notebook / pen with run-size prices: the line total at this quantity. */
+    let runTotalMdl: number | null = null;
     /** Mug: unified «Кружки» variant (null for «другая кружка») + frozen snapshot. */
     let mugExtras: {
       stockVariantId: string | null;
@@ -535,6 +538,14 @@ export async function POST(request: NextRequest) {
         if (tier.displayPrice != null) {
           resolvedPrice = tier.displayPrice;
         }
+        // A card with run-size prices: the run's total, as the shop and the order wizard count it.
+        runTotalMdl =
+          designerRunTotalMdl(
+            "notebook",
+            { priceTiers: p.priceTiers, dealerPrice: p.dealerPrice == null ? null : Number(p.dealerPrice.toString()) },
+            notebookOrderStockQuantityFromFiles(flatFiles),
+            isDealer ? "dealer" : "retail",
+          )?.total ?? null;
       }
     }
 
@@ -570,6 +581,14 @@ export async function POST(request: NextRequest) {
         if (tier.displayPrice != null) {
           resolvedPrice = tier.displayPrice;
         }
+        // A card with run-size prices: the run's total, as the shop and the order wizard count it.
+        runTotalMdl =
+          designerRunTotalMdl(
+            "pen",
+            { priceTiers: p.priceTiers, dealerPrice: p.dealerPrice == null ? null : Number(p.dealerPrice.toString()) },
+            penOrderStockQuantityFromFiles(flatFiles),
+            isDealer ? "dealer" : "retail",
+          )?.total ?? null;
       }
     }
 
@@ -598,7 +617,9 @@ export async function POST(request: NextRequest) {
         ? penOrderStockQuantityFromFiles(flatFiles)
         : 0;
 
-    if (typeof resolvedPrice === "number") {
+    if (runTotalMdl != null) {
+      resolvedPrice = runTotalMdl;
+    } else if (typeof resolvedPrice === "number") {
       if (isMug && mugVariantIdForStock != null) {
         resolvedPrice = round2(resolvedPrice * mugStockQty);
       } else if (isNotebook && notebookVariantIdForStock != null) {

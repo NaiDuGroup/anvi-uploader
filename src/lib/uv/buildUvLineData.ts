@@ -1,12 +1,11 @@
-import { cappedTierTotal, tierPriceForQuantity } from "@/lib/dtf/garmentPriceTiers";
 import type { UvSettings } from "@/lib/printMethods/uvSettings";
 import type { UvStockItemJson } from "@/lib/uv/dto";
+import { uvItemRunPrice } from "@/lib/uv/uvItemRunPrice";
 import { uvItemSnapshot } from "@/lib/uv/stockItems";
 import { UV_EDITABLE_PRINT_MAX_CM } from "@/lib/uv/uvConstants";
 import {
   computeUvLineTotals,
   resolveUvZones,
-  roundMoney2,
   UV_CLIENT_MAIN_ZONE,
   UvLineError,
   UvLineErrorCode,
@@ -81,25 +80,13 @@ export function buildUvLineData(
     if (!ctx.item || ctx.item.id !== input.variantId) {
       throw new UvLineError(UvLineErrorCode.ItemNotFound);
     }
-    const tier = tierPriceForQuantity(ctx.item.priceTiers, input.quantity);
-    if (!tier) throw new UvLineError(UvLineErrorCode.ItemNoPrice);
+    const price = uvItemRunPrice(ctx.item.priceTiers, ctx.item.dealerPriceMdl, input.quantity, customerType, ctx.item.categoryCode === PENS_CATEGORY_CODE);
+    if (!price) throw new UvLineError(UvLineErrorCode.ItemNoPrice);
     item = uvItemSnapshot(ctx.item);
-    tierMinQty = tier.minQty;
-    const dealer: number | null = ctx.item.dealerPriceMdl;
-    if (customerType === "dealer" && dealer != null && dealer < tier.priceMdl) {
-      unitItemPriceMdl = dealer;
-      itemPriceSource = "dealer";
-    } else {
-      unitItemPriceMdl = tier.priceMdl;
-      itemPriceSource = "tier";
-      if (ctx.item.categoryCode === PENS_CATEGORY_CODE && input.quantity > 0) {
-        const capped: number = cappedTierTotal(ctx.item.priceTiers, input.quantity, tier.priceMdl);
-        if (capped < roundMoney2(input.quantity * tier.priceMdl)) {
-          itemSellTotalMdl = capped;
-          unitItemPriceMdl = roundMoney2(capped / input.quantity);
-        }
-      }
-    }
+    tierMinQty = price.tierMinQty;
+    unitItemPriceMdl = price.unitMdl;
+    itemPriceSource = price.source;
+    itemSellTotalMdl = price.cappedTotalMdl;
     unitItemCostMdl = ctx.item.unitCostMdl ?? 0;
   } else if (input.source === "client") {
     const ci = input.clientItem;
