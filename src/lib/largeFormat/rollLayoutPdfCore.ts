@@ -184,6 +184,37 @@ export function shouldRotateContentForPlacement(
   );
 }
 
+/** Aspect (log) from which a picture or slot clearly lies or stands; closer to square it is ambiguous. */
+const CLEAR_ORIENTATION_LOG = 0.1;
+
+/**
+ * Roll / sheet layouts: does the artwork need a quarter turn to fill its slot?
+ * Unlike {@link shouldRotateContentForPlacement} (business cards) it also turns
+ * the file in a tile the packer did NOT rotate: a lying 42×30 file ordered as
+ * 30×42 would otherwise be squeezed into the standing slot. Nearly square files
+ * stay as they are in such a tile, so no picture is put on its side for a few percent.
+ */
+export function shouldTurnArtworkInSlot(
+  pixelWidth: number,
+  pixelHeight: number,
+  placement: GroupTilePackPlacement,
+): boolean {
+  if (placement.rotated) return shouldRotateContentForPlacement(pixelWidth, pixelHeight, placement);
+
+  const imgAspect = aspectRatio(pixelWidth, pixelHeight);
+  const slotAspect = aspectRatio(placement.widthCm, placement.heightCm);
+  if (aspectsClose(imgAspect, slotAspect)) return false;
+  if (aspectsClose(imgAspect, 1 / slotAspect)) return true;
+
+  const img = Math.log(imgAspect);
+  const slot = Math.log(slotAspect);
+  return (
+    Math.abs(img) > CLEAR_ORIENTATION_LOG &&
+    Math.abs(slot) > CLEAR_ORIENTATION_LOG &&
+    Math.sign(img) !== Math.sign(slot)
+  );
+}
+
 function drawRotatedContent(
   draw: (
     x: number,
@@ -335,7 +366,7 @@ async function buildLayoutPdfPages(
         const embeddedPage = await pdfDoc.embedPage(source);
         const pageTurn = source.getRotation().angle;
         const turned = Math.abs(pageTurn) % 180 === 90;
-        const rotateContent = shouldRotateContentForPlacement(
+        const rotateContent = shouldTurnArtworkInSlot(
           turned ? embeddedPage.height : embeddedPage.width,
           turned ? embeddedPage.width : embeddedPage.height,
           artPlacement,
@@ -352,7 +383,7 @@ async function buildLayoutPdfPages(
         );
       } else if (kind === "pdf") {
         const [embeddedPage] = await pdfDoc.embedPdf(asset.buffer, [0]);
-        const rotateContent = shouldRotateContentForPlacement(
+        const rotateContent = shouldTurnArtworkInSlot(
           embeddedPage.width,
           embeddedPage.height,
           artPlacement,
@@ -377,7 +408,7 @@ async function buildLayoutPdfPages(
           tiffImages.set(asset.buffer, image);
         }
         const { ref } = image;
-        const rotateContent = shouldRotateContentForPlacement(
+        const rotateContent = shouldTurnArtworkInSlot(
           image.width,
           image.height,
           artPlacement,
@@ -410,7 +441,7 @@ async function buildLayoutPdfPages(
           prepared.kind === "png"
             ? await pdfDoc.embedPng(prepared.buffer)
             : await pdfDoc.embedJpg(prepared.buffer);
-        const rotateContent = shouldRotateContentForPlacement(
+        const rotateContent = shouldTurnArtworkInSlot(
           image.width,
           image.height,
           artPlacement,

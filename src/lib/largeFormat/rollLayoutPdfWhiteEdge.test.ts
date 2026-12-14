@@ -243,3 +243,28 @@ describe("mirror raster", () => {
     expect(data.equals(want)).toBe(true);
   });
 });
+
+describe("file lying the other way than the ordered size, tile not rotated", () => {
+  // 8 × 12 cm file on a 12 × 8 cm face: a quarter turn counter-clockwise puts
+  // its top-right (green) into the top-left; squeezed, red would stay there.
+  it.each(["white", "mirror", "plain", "border"])("turns the picture instead of squeezing it: %s", async (mode) => {
+    const buffer = await quadrants(160, 240);
+    const tile = mode === "plain" ? { ...placement("a", 0, 0), widthCm: 12, heightCm: 8 } : placement("a", 0, 0);
+    const margin = new Map([["a", WRAP]]);
+    const pdf = await buildRollLayoutPdfBuffer({
+      printableWidthCm: 30,
+      totalAlongCm: 30,
+      placements: [tile],
+      ...(mode === "white" ? { whiteEdgeCmByTileId: margin } : {}),
+      ...(mode === "mirror" ? { galleryWrapCmByTileId: margin } : {}),
+      ...(mode === "border" ? { borderCmByTileId: margin } : {}),
+      getAsset: async (tileId) => ({ tileId, fileName: "a.png", buffer }),
+    });
+    const { at } = await render(pdf);
+    const o = mode === "plain" ? 0 : WRAP;
+    near(at(o + 1.5, o + 1.5), GREEN, "top-left");
+    near(at(o + 10.5, o + 1.5), YELLOW, "top-right");
+    near(at(o + 1.5, o + 6.5), RED, "bottom-left");
+    near(at(o + 10.5, o + 6.5), BLUE, "bottom-right");
+  });
+});
