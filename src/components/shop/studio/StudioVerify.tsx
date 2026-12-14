@@ -17,6 +17,7 @@ import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { PILLOW_BACK_ID, pillowSides } from "@/lib/studio/pillow";
 import { drawPillowMockup, loadPillowBlank } from "@/lib/studio/pillowMockup";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { quoted } from "@/lib/studio/i18n";
 import { studioStartT } from "@/lib/studio/i18n.start";
 import { studioShopT } from "@/lib/studio/i18n.shop";
 import { studioCartPercent, studioCartProgressText, type StudioCartProgress } from "@/lib/studio/cartProgress";
@@ -36,6 +37,7 @@ import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
 import { runSizePrices } from "@/lib/walkIn/walkInKinds";
 import { constructorT } from "@/lib/studio/i18n.constructor";
+import { StudioKeptNote } from "./StudioKeptNote";
 import { StudioHostAction, StudioHostChoice, StudioHostInkNote, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
@@ -541,6 +543,7 @@ export function StudioVerifyScreen({
           </>
         )}
         <StudioHostInkNote api={api} />
+        {host ? <StudioKeptNote api={api} /> : null}
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
@@ -664,7 +667,7 @@ export function StudioVerifyScreen({
                 <span className="text-xs font-bold text-(--muted)">{vt("samplesTitle")}</span>
                 {notes.samples.map((n) => (
                   <span key={n.layerId} className="text-xs">
-                    «{n.text}»
+                    {quoted(n.text, lang)}
                   </span>
                 ))}
               </div>
@@ -674,7 +677,7 @@ export function StudioVerifyScreen({
                 <span className="text-xs font-bold text-(--muted)">{vt("notPrintedTitle")}</span>
                 {notes.notPrinted.map((n) => (
                   <span key={n.layerId} className="text-xs">
-                    {n.what === "sampleText" ? `«${n.text}»` : vt(n.what === "photoSpot" ? "notPrintedPhoto" : n.what === "qrEmpty" ? "notPrintedQr" : "notPrintedHidden")}
+                    {n.what === "sampleText" ? quoted(n.text ?? "", lang) : vt(n.what === "photoSpot" ? "notPrintedPhoto" : n.what === "qrEmpty" ? "notPrintedQr" : "notPrintedHidden")}
                   </span>
                 ))}
               </div>

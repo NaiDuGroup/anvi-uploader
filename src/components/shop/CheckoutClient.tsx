@@ -158,11 +158,16 @@ export function CheckoutClient({
 
   // Back from another page through the browser's own copy of this one: the account may have changed there.
   useEffect(() => {
+    let later = 0;
     const onShow = (e: PageTransitionEvent) => {
-      if (e.persisted) router.refresh();
+      // After Next's own handler of this event: it restores the page as it was and would drop a refresh started now.
+      if (e.persisted) later = window.setTimeout(() => router.refresh(), 0);
     };
     window.addEventListener("pageshow", onShow);
-    return () => window.removeEventListener("pageshow", onShow);
+    return () => {
+      window.clearTimeout(later);
+      window.removeEventListener("pageshow", onShow);
+    };
   }, [router]);
 
   const set = <K extends keyof CheckoutForm>(k: K, v: CheckoutForm[K]) => {

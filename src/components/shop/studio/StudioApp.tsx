@@ -13,6 +13,7 @@ import {
   emptyStudioDoc,
   fitDocToSurfaces,
   layerBounds,
+  rectsIntersect,
   removeLayer,
   updateLayer,
   type StudioDoc,
@@ -41,6 +42,8 @@ import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioViewsT } from "@/lib/studio/i18n.views";
 import { hasMugViews, isMagicMug } from "@/lib/studio/mugViews";
+import { readableInk } from "@/lib/studio/contrast";
+import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import type { StudioCanvasBackdrop, StudioCanvasLabels } from "./StudioCanvas";
 import {
   BackgroundToolPanel,
@@ -683,7 +686,10 @@ export function StudioApp({
       let l = placeFree(sized, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface);
       // A new text takes the ink that reads on what is under it (white on a dark template).
       if (opts?.autoInk && l.kind === "text") {
-        const ink: string = studioInkFor(surface, layerBounds(l), productColor, spec);
+        // Over a photo: by its colour there (white is never picked where it is not printed).
+        const box = layerBounds(l);
+        const photo: string | null = spec.whiteAs || !surface.layers.some((x) => x.kind === "image" && x.src && !x.hidden && rectsIntersect(layerBounds(x), box)) ? null : (studioPhotoSampler({ ...doc, surfaces: [{ ...surface, layers: [...surface.layers, l] }] }, [spec], renderAssets)?.(surface.id, box.x + box.w / 2, box.y + box.h / 2) ?? null);
+        const ink: string = photo ? readableInk(photo) : studioInkFor(surface, box, productColor, spec);
         // Thermos: the ink follows the body colour from here on, until the customer picks one.
         l = { ...l, color: ink, ...(kind === "thermos" ? { autoInk: { base: l.color, shown: ink } } : {}) };
       }
@@ -810,7 +816,7 @@ export function StudioApp({
   // Inside a host's frame (header, step bar, footer) the Studio fills what is left; its own bar is the editor's tools only.
   const root: string = host ? "absolute inset-0 flex flex-col overflow-hidden bg-white" : "fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white";
   const topBar = (
-    <header className="flex h-14 flex-none items-center gap-2 border-b border-(--line) px-2 md:h-16 md:gap-3 md:px-4">
+    <header className="flex h-14 flex-none items-center gap-1 border-b border-(--line) px-2 min-[400px]:gap-2 md:h-16 md:gap-3 md:px-4">
       {host ? null : (
         <>
           <Link href={backHref} className="flex min-h-11 items-center gap-2 no-underline" aria-label={t("back")}>

@@ -242,6 +242,18 @@ test.describe("signed-in buyer", () => {
     await expect(fromAccount(page)).toBeVisible();
   });
 
+  test("a page the browser brings back from memory takes the account of now", async ({ page, context, baseURL }) => {
+    await signIn(context, baseURL!, ana);
+    await fillCart(page, "memory-1");
+    await open(page);
+    await expect(address(page)).toHaveValue("Своя 1");
+    // Meanwhile, on another page: another buyer. Safari then shows this very page again.
+    await signIn(context, baseURL!, { ...ana, name: "Вера", delivery: { method: "courier_chisinau", address: "Другая 2" } });
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await expect(address(page)).toHaveValue("Другая 2");
+    await expect(page.locator("#co-name")).toHaveValue("Вера");
+  });
+
   test("another account on this computer sees nothing of the first; signing out leaves nothing", async ({ page, context, baseURL }) => {
     await signIn(context, baseURL!, ana);
     await fillCart(page, "shared-1");

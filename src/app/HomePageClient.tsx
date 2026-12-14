@@ -19,6 +19,7 @@ import CabinetLoginCta from "@/components/CabinetLoginCta";
 import { OrderSendError, orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
 import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useCabinetSession } from "@/hooks/useCabinetSession";
+import { walkInText } from "@/lib/walkIn/walkInText";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
   Upload,
@@ -287,7 +288,7 @@ export default function HomePageClient({
   companyLogoSrc: string | null;
   contactInfo?: OrderContactInfo;
 }) {
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
   const [step, setStep] = useState(1);
   const cardRef = useRef<HTMLDivElement>(null);
 
@@ -695,7 +696,7 @@ export default function HomePageClient({
               <ProductNavCard
                 target="/notebook"
                 icon={BookOpen}
-                label={t.notebook.productNotebook}
+                label={walkInText(t, locale).notebook.productNotebook}
                 loadingLabel={t.common.loading}
                 isLoading={isNavPending && navTarget === "/notebook"}
                 disabled={isNavPending}

@@ -197,7 +197,7 @@ export const studioApparelT = defineStudioStrings({
     noSizes: "Pick at least one piece.",
     soldOut: "sold out",
     stockLeft: "{n} left",
-    emptyZone: "The «{zone}» zone is empty",
+    emptyZone: "The “{zone}” zone is empty",
     emptyZoneLead: "Add a text or upload your logo. Only what you draw is printed, no background.",
     addText: "Text",
     addImage: "Logo / image",

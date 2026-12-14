@@ -9,7 +9,7 @@ import { studioPhotoT } from "@/lib/studio/i18n.photo";
 import { orientedSize } from "@/lib/studio/photoEdit";
 import { fitAllTextBoxes } from "@/lib/studio/fonts";
 import { studioShopT } from "@/lib/studio/i18n.shop";
-import { studioStartT, type StudioStartKey } from "@/lib/studio/i18n.start";
+import { studioStartT } from "@/lib/studio/i18n.start";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDraft";
 import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
@@ -21,7 +21,6 @@ import { canBringBack, turnThermosDoc } from "@/lib/studio/turnThermos";
 import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { pillowSideDoc, pillowSides } from "@/lib/studio/pillow";
 import { photoDpiNorm, studioQualityMessage } from "@/lib/studio/quality";
-import { STUDIO_TEXT_FIELD_KEYS } from "@/lib/studio/smartFields";
 import { plainSlotText } from "@/lib/studio/thermosText";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
@@ -37,6 +36,7 @@ import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./Stud
 import { StudioPhotoTools } from "./StudioPhotoTools";
 import { dpiLevel } from "./StudioPanels";
 import { isPhotoLayoutId } from "@/lib/studio/walkInPrint";
+import { FIELD_LABEL, StudioKeptNote } from "./StudioKeptNote";
 import { Icon, STUDIO_ICONS, Segmented, Slider, inputCls } from "./StudioUi";
 
 /**
@@ -46,18 +46,6 @@ import { Icon, STUDIO_ICONS, Segmented, Slider, inputCls } from "./StudioUi";
  * items block it, yellow ones are accepted in the dialog); «Editare avansată»
  * opens the full editor. One column on phones, actions pinned at the bottom.
  */
-
-// Flyer-only fields (headline, body…) never reach «Personalizează» (flyers have their own short edit): shown as «Text N».
-const FIELD_LABEL: Partial<Record<Exclude<Extract<StudioSlot, { kind: "text" }>["field"], "text">, StudioStartKey>> = {
-  name: "slotName",
-  title: "slotTitle",
-  company: "slotCompany",
-  phone: "slotPhone",
-  email: "slotEmail",
-  site: "slotSite",
-  address: "slotAddress",
-  date: "slotDate",
-};
 
 export function StudioPersonalise({
   api,
@@ -116,7 +104,6 @@ export function StudioPersonalise({
   const twin = layout ? studioTemplateById(thermosTwinTemplateId(api.doc.templateId)) : null;
   const canTurn: boolean = twin != null || canBringBack(api.doc);
   /** Typed, but this way round has no place for it. */
-  const keptKeys = layout || host ? STUDIO_TEXT_FIELD_KEYS.filter((k) => api.doc.kept?.[k]) : [];
   const tooSmall: boolean = layout === "across" && q.items.some((it) => it.code === "textUprightSmall");
   const turn = () => {
     if (!canTurn) return;
@@ -132,11 +119,7 @@ export function StudioPersonalise({
     }
     onEdit(it.layerId ?? null);
   };
-  const keptNote: ReactNode = keptKeys.length ? (
-    <p role="status" className="m-0 text-sm font-semibold text-(--muted)" data-studio-kept>
-      {ts("keptNoRoom", { what: keptKeys.map((k) => `${ts(FIELD_LABEL[k]!)}: ${api.doc.kept![k]}`).join(" · ") })}
-    </p>
-  ) : null;
+  const keptNote: ReactNode = layout || host ? <StudioKeptNote api={api} /> : null;
   const layerOf = (id: string) => api.doc.surfaces.flatMap((s) => s.layers).find((l) => l.id === id);
 
   return (
@@ -217,8 +200,8 @@ export function StudioPersonalise({
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {pillow ? <StudioPillowSides api={api} block /> : null}
         {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : host && q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
-        {layout && (canTurn || keptKeys.length > 0) ? null : keptNote}
-        {layout && (canTurn || keptKeys.length > 0) ? (
+        {layout && (canTurn || api.doc.kept) ? null : keptNote}
+        {layout && (canTurn || api.doc.kept) ? (
           <div className="flex flex-col gap-2" data-studio-layout-switch>
             {canTurn ? (
             <div role="group" aria-label={ts("layoutLabel")} className="flex gap-1 rounded-[11px] bg-(--soft) p-1">

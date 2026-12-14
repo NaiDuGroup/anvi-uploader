@@ -24,3 +24,6 @@ export function defineStudioStrings<K extends string>(dict: {
 
 /** Localized value given inline (template names, quality messages). */
 export type StudioLocalized = Record<ShopLang, string>;
+
+/** Words of the customer in the quotation marks of the language. */
+export const quoted = (text: string, lang: ShopLang): string => (lang === "ru" ? `«${text}»` : lang === "ro" ? `„${text}”` : `“${text}”`);

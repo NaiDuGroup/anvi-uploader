@@ -820,7 +820,7 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
     id: "school-notebook",
     occasion: "school",
     industries: ["education"],
-    name: L("Caietul meu", "Моя тетрадь", "My notebook"),
+    name: L("Carnetul meu", "Моя тетрадь", "My notebook"),
     background: "#e8f1ff",
     layouts: {
       landscape: [
@@ -831,7 +831,7 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
       ],
       portrait: [
         { k: "shape", shape: "rounded", box: [0.12, 0.3, 0.76, 0.24], fill: WHITE, stroke: "#2f6fed", strokeMm: 1 },
-        { k: "text", cx: 0.5, cy: 0.37, w: 0.7, size: 0.06, font: "Comfortaa", color: "#5b6880", text: L("Caietul lui / al ei", "Тетрадь", "This notebook belongs to") },
+        { k: "text", cx: 0.5, cy: 0.37, w: 0.7, size: 0.06, font: "Comfortaa", color: "#5b6880", text: L("Carnetul lui / al ei", "Тетрадь", "This notebook belongs to") },
         { k: "text", cx: 0.5, cy: 0.46, w: 0.7, size: 0.1, font: "Comfortaa", color: "#1d4fbf", bind: "name", text: L("Maria", "Мария", "Mary") },
         star(0.2, 0.12, 0.16, GOLD),
         star(0.8, 0.8, 0.2, "#e5484d"),

@@ -6,11 +6,13 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { Button } from "@/components/ui/button";
 import { OrderSuccessContact } from "@/components/upload/OrderSuccessContact";
 import type { OrderContactInfo } from "@/lib/studioInfo/orderContact";
+import { walkInText } from "@/lib/walkIn/walkInText";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
 /** «Заказ отправлен»: the number, the tracking link, the studio's contacts. */
 export function WalkInSuccess({ order, contactInfo }: { order: { orderNumber: number; publicToken: string }; contactInfo?: OrderContactInfo }) {
-  const { t } = useLanguageStore();
+  const { t: shared, locale } = useLanguageStore();
+  const t = walkInText(shared, locale);
   const [copied, setCopied] = useState(false);
   const number: string = String(order.orderNumber).padStart(4, "0");
   return (
@@ -48,7 +50,7 @@ export function WalkInSuccess({ order, contactInfo }: { order: { orderNumber: nu
         <a href={`/track/${order.publicToken}`} className="block mt-4 text-sm text-gold hover:underline">
           {t.success.viewStatus}
         </a>
-        <OrderSuccessContact orderNumber={number} publicToken={order.publicToken} info={contactInfo} />
+        <OrderSuccessContact orderNumber={number} publicToken={order.publicToken} info={contactInfo} texts={t.success.contact} />
         <div className="mt-6 flex items-center gap-2 justify-center text-xs text-gray-400">
           <Clock className="w-3.5 h-3.5" />
           <span>{t.privacy.successReminder}</span>

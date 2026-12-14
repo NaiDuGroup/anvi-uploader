@@ -63,7 +63,7 @@ export function ConstructorFrame({
           <nav aria-label={t("steps")}>
             <ol className="m-0 flex list-none gap-1.5 p-0 md:gap-2" data-constructor-steps>
               {steps.map((s, i) => (
-                <li key={s.key} className={`min-w-0 ${steps.length > 4 ? "flex-auto md:flex-1" : "flex-1"}`} aria-current={i === current ? "step" : undefined}>
+                <li key={s.key} className={i === current ? "flex-none md:min-w-0 md:flex-1" : `min-w-0 ${steps.length > 4 ? "flex-auto md:flex-1" : "flex-1"}`} aria-current={i === current ? "step" : undefined}>
                   <button type="button" disabled={i >= current || locked} onClick={() => onStep(s.key)} data-constructor-step={s.key} className="flex w-full flex-col gap-1.5 pt-1 text-left">
                     <span className={`h-[5px] w-full rounded-full ${i <= current ? "bg-(--gold)" : "bg-(--line)"}`} />
                     <span className={`w-full truncate text-[11px] leading-tight tracking-tight sm:text-[13px] sm:tracking-normal ${i === current ? "font-extrabold text-(--ink)" : "font-semibold text-(--muted2)"}`}>{s.label}</span>

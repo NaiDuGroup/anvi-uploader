@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Camera, MessageCircle, Moon, Phone, Send } from "lucide-react";
+import type { TranslationDictionary } from "@/lib/i18n";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { DEFAULT_STUDIO_INFO } from "@/lib/studioInfo/studioInfo";
 import {
@@ -54,14 +55,17 @@ export function OrderSuccessContact({
   orderNumber,
   publicToken,
   info,
+  texts,
 }: {
   /** Already padded, e.g. `0042`. */
   orderNumber: string;
   publicToken: string;
   info?: OrderContactInfo;
+  /** The page's own wording. */
+  texts?: TranslationDictionary["success"]["contact"];
 }) {
   const { t } = useLanguageStore();
-  const c = t.success.contact;
+  const c = texts ?? t.success.contact;
   const { hours, timezone, chat } = info ?? FALLBACK;
 
   // Success screen renders only after a client-side submit, so `window` / `Date` are safe here.

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Group, Image as KonvaImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from "react-konva";
 import {
   PHOTO_EDGE_SHAPE,
+  rectsIntersect,
   layerBounds,
   panCrop,
   updateLayer,
@@ -135,6 +136,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
     // (A card waiting for its photo is drawn with the empty spot.)
     return new Set(surface.layers.filter((l) => !ink.has(l.id) && l.name !== PHOTO_EDGE_SHAPE).map((l) => l.id));
   }, [spec.walkIn, surface]);
+  /** A faint hint would be lost on a picture. */
+  const overPhoto = (l: StudioLayer): boolean => surface.layers.some((x) => x.kind === "image" && x.src != null && !x.hidden && rectsIntersect(layerBounds(x), layerBounds(l)));
   const W: number = surface.widthMm;
   const H: number = surface.heightMm;
 
@@ -531,7 +534,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
                       const abs = shape.getAbsoluteScale();
                       c.save();
                       // Walk-in: an untouched sample (and the band of no caption) is a hint here, it is not printed.
-                      if (unprinted.has(l.id)) c.globalAlpha *= 0.35;
+                      if (unprinted.has(l.id)) c.globalAlpha *= l.id === selectedId || overPhoto(l) ? 0.8 : 0.35;
                       if (Math.abs(abs.x - abs.y) < 1e-3 && abs.x > 0) {
                         c.scale(1 / abs.x, 1 / abs.y);
                         drawLayerLocal(c, l, assets, { pxPerMm: abs.x, placeholders: true, placeholderLabel });

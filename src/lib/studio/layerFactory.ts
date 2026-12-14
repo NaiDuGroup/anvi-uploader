@@ -148,6 +148,15 @@ export function placeFree<L extends Pick<StudioSurface["layers"][number], "x" | 
   others: readonly Rect[],
   area: Area,
 ): L {
+  return freePlace(layer, others, area) ?? layer;
+}
+
+/** The first free spot as `placeFree` looks for it; null when there is none. */
+export function freePlace<L extends Pick<StudioSurface["layers"][number], "x" | "y" | "w" | "h">>(
+  layer: L,
+  others: readonly Rect[],
+  area: Area,
+): L | null {
   const gap = 2;
   const cands: [number, number][] = [
     [0, 0],
@@ -161,8 +170,7 @@ export function placeFree<L extends Pick<StudioSurface["layers"][number], "x" | 
   // The thermos strip: the free place nearest to the middle, all along it.
   const strip: boolean = isBand(area) || isTall(area);
   if (strip) {
-    const spot = freeOnStrip(layer, others, area);
-    return spot ?? layer;
+    return freeOnStrip(layer, others, area);
   }
   for (const [dx, dy] of cands) {
     const x = layer.x + dx;
@@ -171,7 +179,7 @@ export function placeFree<L extends Pick<StudioSurface["layers"][number], "x" | 
     const r: Rect = { x, y, w: layer.w, h: layer.h };
     if (!others.some((o) => rectsIntersect(o, r))) return { ...layer, x, y };
   }
-  return layer;
+  return null;
 }
 
 /** Margin kept from the ends and sides of the thermos strip, and the air to what is there (mm). */

@@ -6,6 +6,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), prefetch:
 
 import { getDictionary, type Locale } from "@/lib/i18n";
 import { ServerLocaleProvider } from "@/stores/useLanguageStore";
+import { walkInText } from "@/lib/walkIn/walkInText";
 import HomePageClient from "./HomePageClient";
 
 function tiles(locale: Locale): { label: string; cls: string }[] {
@@ -17,7 +18,7 @@ function tiles(locale: Locale): { label: string; cls: string }[] {
 
 describe("walk-in home: product tiles", () => {
   it.each(["ro", "ru", "en"] as const)("%s: paper, mug, notebook, pen, thermos, pillow in two full rows", (locale) => {
-    const t = getDictionary(locale);
+    const t = walkInText(getDictionary(locale), locale);
     const all = tiles(locale);
     expect(all.map((x) => x.label).slice(1)).toEqual([t.mug.productMug, t.notebook.productNotebook, t.pen.productPen, t.thermos.productThermos, t.pillow.productPillow]);
     expect(all.some((x) => /col-span/.test(x.cls))).toBe(false);

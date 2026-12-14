@@ -238,6 +238,25 @@ test("a ready layout is shown whole and can fill the place; a small one warns on
   await expect(page.locator("[data-studio-approve]")).toBeVisible();
 });
 
+test("a name the template has no place for is said, and put there by one tap", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/mug");
+  await page.locator('[data-walkin-model="other"]').tap();
+  await next(page).tap();
+  await page.locator("[data-studio-start-name]").fill("Зина");
+  await page.locator('[data-studio-template="ny-gold"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  const note = page.locator("[data-studio-kept]");
+  await expect(note).toContainText("не печатается: Имя: Зина");
+  await next(page).tap();
+  await expect(page.locator("[data-studio-approve]")).toBeVisible();
+  await expect(note).toContainText("Зина");
+  await page.locator("[data-constructor-back]").tap();
+  await page.locator("[data-studio-add-name]").tap();
+  await expect(note).toHaveCount(0);
+  await expect(page.locator('[data-studio-slot-text="name"]')).toHaveValue("Зина");
+});
+
 test("the visitor's words stay his and go when he wipes them; a text left as the editor put it is not printed", async ({ page }) => {
   test.setTimeout(120_000);
   const name = page.locator('[data-studio-slot-text="name"]');

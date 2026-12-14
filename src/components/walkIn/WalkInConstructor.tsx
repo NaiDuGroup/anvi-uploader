@@ -33,6 +33,7 @@ import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import type { OrderContactInfo } from "@/lib/studioInfo/orderContact";
 import { ensureTurnstilePass } from "@/lib/turnstile/client";
+import { walkInText } from "@/lib/walkIn/walkInText";
 import { OTHER_MODEL, WALK_IN, type WalkInArtwork, type WalkInKind } from "@/lib/walkIn/walkInKinds";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { WalkInModels } from "./WalkInModels";
@@ -85,7 +86,8 @@ export function WalkInConstructor({
   showPublicCabinetLoginCta: boolean;
   contactInfo?: OrderContactInfo;
 }) {
-  const { t, locale } = useLanguageStore();
+  const { t: shared, locale } = useLanguageStore();
+  const t = walkInText(shared, locale);
   const tc = constructorT(locale);
   const config = WALK_IN[kind];
   const pillow: boolean = kind === "pillow";

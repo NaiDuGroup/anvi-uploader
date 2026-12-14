@@ -1,7 +1,7 @@
 import { INITIAL_MARK, plainSlotText } from "./thermosText";
 import { z } from "zod";
 import { qrPayload } from "./qr";
-import { placeFree } from "./layerFactory";
+import { freePlace, placeFree } from "./layerFactory";
 import { flowText, parseFlowName } from "./flow";
 import { textRole, type StudioTextRole } from "./textRole";
 import { formatPhoneForPrint } from "./phone";
@@ -236,7 +236,10 @@ export function carryOverTemplate(oldDoc: StudioDoc, newDoc: StudioDoc): StudioD
       const placed: StudioLayer[] = [...layers];
       for (const l of extra) {
         const others: Rect[] = placed.filter((o) => !o.hidden && !isBackdrop(o, s)).map((o) => layerBounds(o));
-        placed.push(l.rotation ? l : placeFree(l, others, s));
+        // Beside the photos, however large; over one only when there is nowhere else.
+        const photosToo: Rect[] = placed.filter((o) => !o.hidden && (o.kind === "image" || !isBackdrop(o, s))).map((o) => layerBounds(o));
+        const clear = l.rotation || l.kind !== "text" ? null : freePlace(l, photosToo, s);
+        placed.push(l.rotation ? l : (clear ?? placeFree(l, others, s)));
       }
       return { ...s, layers: placed };
     }),
@@ -264,14 +267,23 @@ function matchTextSlots(texts: readonly StudioTextLayer[], newLayers: readonly S
     return slot ? slot.id : null;
   };
   const wordsSlot = (r: StudioTextRole) => r === "words" || r === "name";
+  const numbers: StudioTextLayer[] = [];
   for (const t of texts) {
     const role: StudioTextRole = textRole(t.text);
     let id: string | null = null;
-    if (role === "number") id = take((r) => r === "number");
+    if (role === "number") {
+      id = take((r) => r === "number");
+      if (!id) numbers.push(t);
+    }
     else if (role === "date") id = take((r) => r === "date") ?? take(wordsSlot);
     else if (role === "name") id = nameOpen && !out.has(NAME_SLOT) ? NAME_SLOT : take(wordsSlot);
     else id = take(wordsSlot);
     if (id) out.set(id, t);
+  }
+  // A number as the caption («30»): a sample still to be written takes it; a greeting is not replaced by it.
+  for (const t of numbers) {
+    const slot = newLayers.find((l) => isFreeText(l) && l.name !== INITIAL_MARK && !out.has(l.id) && (l.placeholder || l.room != null) && textRole(l.text) !== "date");
+    if (slot) out.set(slot.id, t);
   }
   return out;
 }

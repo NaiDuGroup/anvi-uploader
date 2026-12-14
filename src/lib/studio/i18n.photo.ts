@@ -27,7 +27,7 @@ export const studioPhotoT = defineStudioStrings({
     reset: "Resetează",
     resetHint: "Fotografia ca la încărcare",
     lowRes:
-      "Fotografia are rezoluție mică. «Auto-îmbunătățire» o face mai clară, dar nu adaugă pixeli: verificarea rezoluției rămâne aceeași.",
+      "Fotografia are rezoluție mică. „Auto-îmbunătățire” o face mai clară, dar nu adaugă pixeli: verificarea rezoluției rămâne aceeași.",
     frameHint: "Trage fotografia ca s-o încadrezi; mărește cu + / −.",
     zoomIn: "Mărește fotografia",
     zoomOut: "Micșorează fotografia",
@@ -86,7 +86,7 @@ export const studioPhotoT = defineStudioStrings({
     autoHint: "Fixes colours and contrast and makes the photo a little sharper.",
     reset: "Reset",
     resetHint: "The photo as uploaded",
-    lowRes: "The photo is low resolution. «Auto-enhance» makes it clearer but adds no pixels: the resolution check stays the same.",
+    lowRes: "The photo is low resolution. “Auto-enhance” makes it clearer but adds no pixels: the resolution check stays the same.",
     frameHint: "Drag the photo to frame it; zoom with + / −.",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",

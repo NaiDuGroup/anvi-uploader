@@ -918,7 +918,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
   return (
     <>
       <StudioQualityChip q={q} lang={api.lang} onClick={() => setDialog(true)} compact={api.isPhone} />
-      {price != null && !hidePrice && !host ? (
+      {price != null && !hidePrice && !host && !api.isPhone ? (
         <span className="text-sm font-extrabold whitespace-nowrap md:text-base" data-studio-top-price>
           {isSheetKind(api.kind)
             ? studioCardT(api.lang)("priceTop", { price: formatPrice(price, api.lang), n: api.kind === "flyer" ? flyerProduct().defaultPack : SHOP_BC_DEFAULT_PACK })
@@ -934,7 +934,21 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
         aria-describedby={q.blocks && !host ? "studio-blocked" : undefined}
         className="shop-btn-dark flex h-11 flex-none items-center rounded-[10px] bg-(--ink) px-3 text-sm font-extrabold whitespace-nowrap text-white disabled:opacity-40 md:px-4 md:text-[15px]"
       >
-        {host ? constructorT(api.lang)("done") : api.isPhone ? t("inCart") : t("continue")}
+        {host ? (
+          constructorT(api.lang)("done")
+        ) : api.isPhone ? (
+          // A phone has no room for the price beside the button: it stands in it.
+          <span className="flex flex-col items-center leading-tight">
+            <span>{t("inCart")}</span>
+            {price != null && !hidePrice ? (
+              <span className="text-[11px] font-bold opacity-85" data-studio-top-price>
+                {formatPrice(price, api.lang)}
+              </span>
+            ) : null}
+          </span>
+        ) : (
+          t("continue")
+        )}
       </button>
       <span id="studio-blocked" className="sr-only">
         {q.blocks ? t("qualityBlocked") : ""}

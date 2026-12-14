@@ -14,6 +14,7 @@ import { pdfPagePicture } from "@/lib/studio/pdfPicture";
 import { newImageLayer } from "@/lib/studio/layerFactory";
 import { photoEditKey } from "@/lib/studio/photoEdit";
 import { PHOTO_LAYOUTS, photoLayoutsFor } from "@/lib/studio/photoLayouts";
+import { keepName, withKeptName } from "@/lib/studio/keptName";
 import { fillStarterPhotos, nameInDoc, renameInDoc, orderTemplatesForPhotos, templatePhotoSlots, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { type StudioFields } from "@/lib/studio/smartFields";
@@ -248,10 +249,10 @@ export function TemplateGrid({
     // In a host the old photo layouts come first (`photoLayouts.ts`); anvi.md's gallery does not have them.
     const own: StudioTemplate[] = forHost && !filter.occasion ? photoLayoutsFor(api.kind) : [];
     const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, filter)];
-    const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length);
+    const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length, forHost && !!fields.name);
     const fit = readableFirst(all, api.kind, api.specs, api.productColor);
     return occasion ? [...fit.filter((x) => x.occasion === occasion), ...fit.filter((x) => x.occasion !== occasion)] : fit;
-  }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost]);
+  }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost, fields.name]);
   const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look, productColor: api.productColor };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const markCls: string = picked !== undefined ? "border-(--gold) shadow-[0_0_0_1px_var(--gold)]" : "border-(--ink)";
@@ -333,7 +334,7 @@ export function StudioStartScreen({
   fields,
   starter: starterNow,
   onStarter,
-  onStart,
+  onStart: start,
   onNext,
   occasion = null,
 }: {
@@ -376,6 +377,8 @@ export function StudioStartScreen({
   const nameNow: string = starter.name.trim();
   const pickFields: StudioFields = nameNow ? { ...fields, name: nameNow } : fields;
   const mug: boolean = api.kind === "mug";
+  /** On with a design; in a host a name it has no place for is kept and said there. */
+  const onStart: typeof start = (doc, next, note) => start(host ? keepName(doc, nameNow) : doc, next, note);
   // Photos as the customer adjusted them in the design (turn, colours, filter): thumbnails show the same.
   const photos: StudioImageSrc[] = useMemo(() => {
     const edited = new Map<string, StudioImageSrc>();
@@ -433,6 +436,8 @@ export function StudioStartScreen({
     const used = new Set(doc.surfaces.flatMap((s) => s.layers).flatMap((l) => (l.kind === "image" && l.src?.localId ? [l.src.localId] : [])));
     doc = fillStarterPhotos(doc, photos.filter((p) => !p.localId || !used.has(p.localId)), { hasLogo: !!fields.logo });
     doc = fitAllTextBoxes(doc, "all");
+    // The same template filled again: a name put on it by «Добавить имя» is put there again.
+    if (host && nameNow && cur.templateId === doc.templateId && nameNow === nameBefore && cur.kept?.name == null) doc = withKeptName(keepName(doc, nameNow), api.specs.find((s) => s.id === doc.surfaces[0]!.id) ?? api.specs[0]!, measureText, api.productColor) ?? doc;
     // Cushion: the template is the front's, a back already made stays.
     if (api.kind === "pillow") doc = { ...doc, surfaces: [...doc.surfaces, ...cur.surfaces.filter((s) => !doc.surfaces.some((x) => x.id === s.id))] };
     onStart(doc, "personalise");
@@ -650,7 +655,7 @@ function HostStart({
   /** What the design on hand was started from; a blank or ready one has no template. */
   const own: string | null = made ? api.doc.templateId : null;
   const [filter, setFilter] = useState<Filter>({});
-  const list = useMemo(() => orderTemplatesForPhotos([...photoLayoutsFor(api.kind), ...studioTemplatesFor(api.kind)], api.kind, photos.length), [api.kind, photos.length]);
+  const list = useMemo(() => orderTemplatesForPhotos([...photoLayoutsFor(api.kind), ...studioTemplatesFor(api.kind)], api.kind, photos.length, !!fields.name), [api.kind, photos.length, fields.name]);
   const [mark, setMark] = useState<string | null>(null);
   const picked: string | null = mark ?? (made ? own : (list[0]?.id ?? null));
   // Photo or name given here after the design was made go into it too: the same template is filled again.

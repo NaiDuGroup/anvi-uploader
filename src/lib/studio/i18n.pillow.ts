@@ -25,7 +25,7 @@ export const studioPillowT = defineStudioStrings({
     viewBack: "Spate",
     alt3d: "Perna în 3D cu designul curent",
     approx: "Previzualizarea e aproximativă: culorile și cutele reale diferă puțin.",
-    linenWhite: "Inul e bej, iar cerneală albă nu există: ce e alb în design rămâne de culoarea țesăturii. Celelalte culori ies mai calde.",
+    linenWhite: "Inul e bej, iar cerneala albă nu există: ce e alb în design rămâne de culoarea țesăturii. Celelalte culori ies mai calde.",
     sequinNote: "Pe paiete designul strălucește, dar e mai puțin clar decât pe satin. Spatele e din țesătură albă, fără paiete.",
     fabric: "Materialul",
     oneSide: "Imprimare pe o față",

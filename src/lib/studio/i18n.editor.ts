@@ -29,7 +29,7 @@ export const studioEditorT = defineStudioStrings({
     printZone: "Imprimare {size} cm",
     soon: "În curând.",
     // Canvas overlays
-    bleed: "Fond până la margine ({mm} mm)",
+    bleed: "Fundal până la margine ({mm} mm)",
     cutLine: "Linie de tăiere",
     safeZone: "Zonă sigură",
     handle: "Mâner",

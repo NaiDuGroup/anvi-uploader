@@ -103,13 +103,20 @@ export function templatePhotoSlots(tpl: StudioTemplate, kind: StudioKind): { pho
   return { photos, logos };
 }
 
-/** With the customer's photos: templates with photo spots first (else the order stays). */
-export function orderTemplatesForPhotos(list: readonly StudioTemplate[], kind: StudioKind, photos: number): StudioTemplate[] {
-  if (photos <= 0) return [...list];
+/** A place for a name: its own field, or the one caption of a photo layout. */
+export function hasNamePlace(tpl: StudioTemplate, kind: StudioKind): boolean {
+  return (templateLayout(tpl, kind) ?? []).some((l) => l.k === "text" && (l.bind === "name" || (tpl.onBody === true && l.ph === true)));
+}
+
+/** With the customer's photos: templates with photo spots first; with a name too: those with a place for it before the others. Else the order stays. */
+export function orderTemplatesForPhotos(list: readonly StudioTemplate[], kind: StudioKind, photos: number, named = false): StudioTemplate[] {
+  if (photos <= 0 && !named) return [...list];
+  const nameless = (t: StudioTemplate): number => (named && !hasNamePlace(t, kind) ? 1 : 0);
   const score = (t: StudioTemplate): number => {
+    if (photos <= 0) return nameless(t);
     const s = templatePhotoSlots(t, kind);
     // Enough spots for every photo first, then any photo spot, then logo spots, then the rest.
-    return s.photos >= photos ? 0 : s.photos > 0 ? 1 : s.logos > 0 ? 2 : 3;
+    return (s.photos >= photos ? 0 : s.photos > 0 ? 1 : s.logos > 0 ? 2 : 3) * 2 + nameless(t);
   };
   return list
     .map((t, i) => ({ t, i, s: score(t) }))

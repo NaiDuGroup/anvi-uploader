@@ -19,7 +19,7 @@ export const studioPreviewT = defineStudioStrings({
     flatOnly: "Pixul se vede în 2D: gravura UV pe corp.",
     mugAlt: "Cana în 3D cu designul curent",
     thermosAlt: "Termosul în 3D cu designul curent",
-    notebookAlt: "Agenda în 3D cu designul curent",
+    notebookAlt: "Carnetul în 3D cu designul curent",
     flatAlt: "Designul desfășurat",
     crossTitle: "Designul tău pe alte produse",
     crossSub: "Același design, potrivit automat pe fiecare produs. Datele tale se păstrează.",
