@@ -2785,6 +2785,8 @@ export const en: TranslationDictionary = {
       nodpi: "The file has no dpi — only proportions can be checked",
       blocked: "The artwork is larger than the ordered size. Fix the size or upload a file of that size.",
       neither: (print, item) => `The artwork matches neither the print size ${print} nor the item size ${item}`,
+      exactSize: (needed, file) => `The artwork must be ${needed}, this one is ${file}`,
+      exactProportions: (needed) => `The artwork must be ${needed} — this one has other proportions`,
     },
     card: {
       dpi: (dpi, size) => `~${dpi} dpi at ${size} mm`,

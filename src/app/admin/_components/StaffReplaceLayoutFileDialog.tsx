@@ -7,6 +7,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
+import { thermosArtworkProblem, thermosArtworkText, ThermosArtworkError, thermosRuleCoversFile, type ThermosArtworkRule } from "@/lib/files/thermosArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { readLocalFileMetaCached, useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { layoutLinkAllowed } from "@/lib/layoutIssue";
@@ -24,8 +25,10 @@ export interface StaffReplaceTarget {
   productType: string;
   /** Ordered print size of a large-format line (a bigger artwork cannot be saved); null otherwise. */
   declared: PrintSizeCm | null;
+  /** Thermos line: the size its main print file must have. */
+  thermosRule?: ThermosArtworkRule | null;
   /** The line's current files (shown with their size line; with several, the one to replace is picked). */
-  currentFiles: readonly { id: string; fileName: string }[];
+  currentFiles: readonly { id: string; fileName: string; paperType?: string | null }[];
   /** Pre-selected file to replace (e.g. a per-file button); otherwise the only file, or none until picked. */
   initialFileId?: string | null;
 }
@@ -62,9 +65,8 @@ export default function StaffReplaceLayoutFileDialog({
   onClose: () => void;
 }) {
   useBodyScrollLock();
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
   const L = t.layoutIssue;
-  const { declared } = target;
   const linkAllowed = layoutLinkAllowed(target.productType);
   const multiFile = target.currentFiles.length > 1;
   const [fileId, setFileId] = useState<string | null>(() => initialReplaceFileId(target));
@@ -73,10 +75,18 @@ export default function StaffReplaceLayoutFileDialog({
   const [phase, setPhase] = useState<"idle" | "uploading" | "saving">("idle");
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const rule = target.thermosRule ?? null;
+  const exactFor = (f: { paperType?: string | null } | undefined): boolean => rule !== null && thermosRuleCoversFile(rule, f?.paperType);
+  const declaredFor = (f: { paperType?: string | null } | undefined) => (exactFor(f) ? rule!.size : target.declared);
+  const replaced = target.currentFiles.find((f) => f.id === fileId);
+  const exact = exactFor(replaced);
+  const declared = declaredFor(replaced);
   const busy = phase !== "idle";
 
   const meta = useLocalFileMeta(file);
-  const tooLarge = Boolean(file && declared && checkArtworkSize(meta, declared)?.issues.includes("larger"));
+  const tooLarge = Boolean(
+    file && declared && (exact ? thermosArtworkProblem(meta, declared) : checkArtworkSize(meta, declared)?.issues.includes("larger")),
+  );
   const trimmedLink = link.trim();
   const linkInvalid = !file && trimmedLink.length > 0 && !isHttpLink(trimmedLink);
   const needsPick = multiFile && fileId === null;
@@ -100,7 +110,13 @@ export default function StaffReplaceLayoutFileDialog({
     let artwork: { fileName: string; fileUrl: string };
     if (file) {
       if (declared) {
-        const check = checkArtworkSize(await readLocalFileMetaCached(file), declared);
+        const facts = await readLocalFileMetaCached(file);
+        const problem = exact ? thermosArtworkProblem(facts, declared) : null;
+        if (problem) {
+          setError(thermosArtworkText(problem, t.fileMeta, locale));
+          return;
+        }
+        const check = checkArtworkSize(facts, declared);
         if (check?.issues.includes("larger")) {
           setError(L.replaceTooLarge);
           return;
@@ -140,6 +156,7 @@ export default function StaffReplaceLayoutFileDialog({
         return;
       }
       setError(
+        e instanceof ThermosArtworkError ? thermosArtworkText(e.problem, t.fileMeta, locale) :
         code === "file_id_required" ? L.staffReplacePickFileRequired :
         code === "artwork_larger_than_ordered"
           ? L.replaceTooLarge
@@ -212,7 +229,7 @@ export default function StaffReplaceLayoutFileDialog({
                     <span className="block truncate text-sm text-gray-800" title={f.fileName}>
                       {f.fileName}
                     </span>
-                    <ArtworkSizeCheckLine fileId={f.id} declared={declared} />
+                    <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} />
                   </span>
                 </label>
               ))}
@@ -226,7 +243,7 @@ export default function StaffReplaceLayoutFileDialog({
                 <p className="truncate text-sm text-gray-800" title={f.fileName}>
                   {f.fileName}
                 </p>
-                <ArtworkSizeCheckLine fileId={f.id} declared={declared} />
+                <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} />
               </div>
             ))}
           </div>
@@ -253,7 +270,7 @@ export default function StaffReplaceLayoutFileDialog({
             <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
               {file.name}
             </p>
-            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} />
+            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} />
             <div className="mt-2 flex gap-3">
               <button
                 type="button"
@@ -316,7 +333,7 @@ export default function StaffReplaceLayoutFileDialog({
           </div>
         ) : null}
 
-        {tooLarge ? <p className="mt-2 text-sm font-semibold text-red-700">{L.replaceTooLarge}</p> : null}
+        {tooLarge && !exact ? <p className="mt-2 text-sm font-semibold text-red-700">{L.replaceTooLarge}</p> : null}
         {error && !(tooLarge && error === L.replaceTooLarge) ? (
           <p role="alert" className="mt-2 text-sm text-red-700" data-testid="staff-replace-error">
             {error}

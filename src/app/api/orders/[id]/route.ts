@@ -1,3 +1,5 @@
+import { assertThermosArtwork, thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
+import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
 import { NextRequest, NextResponse } from "next/server";
 import { runAfter } from "@/lib/runAfter";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
@@ -298,6 +300,16 @@ export async function PATCH(
       }
     }
 
+    if (validated.addFiles?.length) {
+      // Added files go to the first line (below): a thermos takes its print size only.
+      const anchor = await prisma.orderLine.findFirst({
+        where: { orderId: id },
+        orderBy: { sortOrder: "asc" },
+        select: { uvLineData: true },
+      });
+      await assertThermosArtwork(anchor?.uvLineData, validated.addFiles);
+    }
+
     // One transaction: the order row is locked, the «Нужен макет» lines are
     // read and the status planned against them (`planOrderStatusWrite`), then
     // files, order + lines and the log are written. A refused status writes nothing.
@@ -503,6 +515,7 @@ export async function PATCH(
     );
     return response;
   } catch (error) {
+    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
     if (error instanceof LinesNeedLayoutError) {
       return NextResponse.json({ error: "lines_need_layout", lines: error.lineCodes }, { status: 409 });
     }

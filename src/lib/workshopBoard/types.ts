@@ -1,3 +1,4 @@
+import type { ThermosArtworkRule } from "@/lib/files/thermosArtwork";
 import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import type { ProductType } from "@/lib/validations";
 import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
@@ -199,6 +200,8 @@ export interface UvLineFacts {
   giftSetItem?: boolean;
   /** Our thermos: its files say which end goes at the lid. */
   thermos?: boolean;
+  /** Our thermos: the size a replaced file must have. */
+  thermosRule?: ThermosArtworkRule;
   quantity: number;
   zones: UvZoneFacts[];
   /** UV-DTF: printed on film (A + B), laminated and stuck on / handed over as stickers. */

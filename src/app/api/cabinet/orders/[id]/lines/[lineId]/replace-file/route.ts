@@ -1,3 +1,5 @@
+import { thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
+import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
 import { NextRequest, NextResponse } from "next/server";
 import { isDealerOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKeys";
 import { z, ZodError } from "zod";
@@ -84,6 +86,7 @@ export async function POST(
       replaced: result.replaced,
     });
   } catch (error) {
+    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
     if (error instanceof LayoutIssueError) {
       if (error.code === "order_not_found" || error.code === "line_not_in_order") {
         return NextResponse.json({ error: "Not found" }, { status: 404 });

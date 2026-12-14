@@ -2807,6 +2807,8 @@ export const ro: TranslationDictionary = {
       nodpi: "Fișierul nu are dpi — mărimea fizică nu poate fi verificată, doar proporțiile",
       blocked: "Macheta e mai mare decât mărimea comandată. Corectați mărimea sau încărcați fișierul potrivit.",
       neither: (print, item) => `Macheta nu corespunde nici mărimii imprimării ${print}, nici mărimii articolului ${item}`,
+      exactSize: (needed, file) => `E nevoie de o machetă ${needed}, iar aceasta are ${file}`,
+      exactProportions: (needed) => `E nevoie de o machetă ${needed} — aceasta are alte proporții`,
     },
     card: {
       dpi: (dpi, size) => `~${dpi} dpi la ${size} mm`,

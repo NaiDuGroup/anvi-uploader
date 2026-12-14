@@ -1,5 +1,6 @@
 "use client";
 
+import { ThermosArtworkError, thermosArtworkProblemOf } from "@/lib/files/thermosArtwork";
 import { OrderSendError, sendOrder } from "@/lib/orderSubmit/sendOrder";
 import { startTransition } from "react";
 import { create } from "zustand";
@@ -946,6 +947,8 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
 
     createAdminOrder: async (data: CreateAdminOrderInput) => {
       await sendOrder("/api/admin/orders", data).catch((err: unknown) => {
+        const artwork = err instanceof OrderSendError ? thermosArtworkProblemOf(err.body) : null;
+        if (artwork) throw new ThermosArtworkError(artwork);
         // The wizard words the server's reason by its `error`.
         throw err instanceof OrderSendError && err.kind === "rejected" ? new Error(err.body.error ?? "Failed to create order") : err;
       });

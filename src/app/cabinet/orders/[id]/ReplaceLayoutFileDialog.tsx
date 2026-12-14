@@ -9,6 +9,8 @@ import { CABINET_UNREAD_KEY } from "@/lib/swr";
 import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
+import { useLanguageStore } from "@/stores/useLanguageStore";
+import { thermosArtworkProblem, thermosArtworkProblemOf, thermosArtworkText, } from "@/lib/files/thermosArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { readLocalFileMetaCached, useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { cn } from "@/lib/utils";
@@ -55,6 +57,7 @@ export function ReplaceLayoutFileDialog({
   lineCode,
   mode = "layout",
   declared,
+  exact = false,
   t,
   onDone,
   onClose,
@@ -71,12 +74,15 @@ export function ReplaceLayoutFileDialog({
   mode?: "layout" | "replace";
   /** Ordered print size of a large-format line (blocks a bigger artwork); null otherwise. */
   declared: PrintSizeCm | null;
+  /** Main print of a thermos: the artwork must be exactly `declared`. */
+  exact?: boolean;
   t: TranslationDictionary;
   /** After a successful save (or when the line turned out not flagged any more): refresh the order. */
   onDone: () => void | Promise<unknown>;
   onClose: () => void;
 }) {
   useBodyScrollLock();
+  const { locale } = useLanguageStore();
   const L = t.layoutIssue;
   const isReplace = mode === "replace";
   const [file, setFile] = useState<File | null>(null);
@@ -86,7 +92,8 @@ export function ReplaceLayoutFileDialog({
   const busy = phase !== "idle";
 
   const meta = useLocalFileMeta(file);
-  const tooLarge = Boolean(file && declared && checkArtworkSize(meta, declared)?.issues.includes("larger"));
+  const wrongSize = Boolean(file && declared && exact && thermosArtworkProblem(meta, declared));
+  const tooLarge = Boolean(file && declared && !exact && checkArtworkSize(meta, declared)?.issues.includes("larger"));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -105,7 +112,13 @@ export function ReplaceLayoutFileDialog({
     setError(null);
     // The meta may still be reading when the button is pressed: check on the real facts.
     if (declared) {
-      const check = checkArtworkSize(await readLocalFileMetaCached(file), declared);
+      const facts = await readLocalFileMetaCached(file);
+      const problem = exact ? thermosArtworkProblem(facts, declared) : null;
+      if (problem) {
+        setError(thermosArtworkText(problem, t.fileMeta, locale));
+        return;
+      }
+      const check = checkArtworkSize(facts, declared);
       if (check?.issues.includes("larger")) {
         setError(L.replaceTooLarge);
         return;
@@ -154,6 +167,11 @@ export function ReplaceLayoutFileDialog({
         toast.info(L.replaceNotFlagged);
         await refreshAll();
         onClose();
+        return;
+      }
+      const artwork = thermosArtworkProblemOf(body);
+      if (artwork) {
+        setError(thermosArtworkText(artwork, t.fileMeta, locale));
         return;
       }
       setError(
@@ -222,13 +240,13 @@ export function ReplaceLayoutFileDialog({
           <div
             className={cn(
               "rounded-lg border p-3",
-              tooLarge ? "border-red-300 bg-red-50" : "border-gray-200 bg-gray-50",
+              tooLarge || wrongSize ? "border-red-300 bg-red-50" : "border-gray-200 bg-gray-50",
             )}
           >
             <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
               {file.name}
             </p>
-            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} />
+            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} />
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
@@ -271,7 +289,7 @@ export function ReplaceLayoutFileDialog({
             type="button"
             data-testid="replace-file-confirm"
             onClick={() => void handleSave()}
-            disabled={!file || busy || tooLarge}
+            disabled={!file || busy || tooLarge || wrongSize}
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
             {phase === "uploading" ? L.replaceUploading : phase === "saving" ? L.replaceSaving : L.replaceConfirm}

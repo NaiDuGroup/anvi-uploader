@@ -3,6 +3,8 @@ import { uvErrorCodeFromZodIssues } from "@/lib/uv/uvErrors";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createAdminOrderSchema } from "@/lib/validations";
+import { assertThermosArtworkOfLines, thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
+import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
 import {
   serializeOrderWithPrice,
   toOrderPriceDecimal,
@@ -98,6 +100,7 @@ export async function POST(request: NextRequest) {
 
     const lineInputs = normalizeAdminOrderLineInputs(validated);
     const { resolved } = await resolveOrderLines(lineInputs);
+    await assertThermosArtworkOfLines(resolved);
     // Staff «ручная цена» of non-sheet lines (sheet lines: in the resolver).
     for (const r of resolved) {
       if (!isSheetProductType(r.input.productType)) applyManualLinePriceToResolved(r, r.input, null);
@@ -161,6 +164,7 @@ export async function POST(request: NextRequest) {
     // The same submission was being saved at the same moment: its transaction won, this one left nothing.
     const earlier = await submission.afterError(error);
     if (earlier) return earlier;
+    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
     if (error instanceof OrderLineLimitError) {
       return NextResponse.json(
         { error: "Too many positions", code: error.code },

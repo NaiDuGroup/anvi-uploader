@@ -16,6 +16,8 @@ export interface OrderErrorBody {
   error?: string;
   detail?: string;
   code?: string;
+  /** Sizes of a refused thermos file (`thermosArtwork.ts`). */
+  artwork?: unknown;
 }
 
 export class OrderSendError extends Error {
