@@ -7,6 +7,9 @@ import { formatPrice } from "@/lib/storefront/format";
 import { fitAllTextBoxes } from "@/lib/studio/fonts";
 import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { addLayer, studioId, type StudioDoc } from "@/lib/studio/document";
+import { pillowToFormat } from "@/lib/studio/pillowFormat";
+import { pillowFormatOf, pillowSpecs, type PillowFormat } from "@/lib/studio/surfaces";
+import { shopCmSizeText } from "@/lib/storefront/sizes";
 import { PILLOW_BACK_ID, PILLOW_FRONT_ID, addPillowBack, pillowHasBack, removePillowBack } from "@/lib/studio/pillow";
 import { ShopConfirmDialog } from "../ShopConfirmDialog";
 import type { StudioEditorApi } from "./StudioApp";
@@ -83,6 +86,48 @@ export function StudioPillowSides({ api, block = false }: { api: StudioEditorApi
       />
       {choosing ? <BackChooser title={t("backTitle")} lead={price ? t("backLead", { price }) : t("backLeadNoPrice")} t={t} onPick={add} onClose={() => setChoosing(false)} /> : null}
     </>
+  );
+}
+
+/** «29×36 см» of a print area, in the language of the page. */
+export function pillowSizeText(spec: { widthMm: number; heightMm: number }, lang: StudioEditorApi["lang"]): string {
+  return shopCmSizeText(spec.widthMm / 10, spec.heightMm / 10, lang);
+}
+
+/** Square or upright print, both sides alike. The upright one is the largest that can be printed, and says so. */
+export function StudioPillowFormat({ api, stacked = false }: { api: StudioEditorApi; /** One under the other (the narrow tool panel). */ stacked?: boolean }) {
+  const t = studioPillowT(api.lang);
+  const now: PillowFormat = pillowFormatOf(api.specs[0]);
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5" data-studio-pillow-formats={now}>
+      <b className="text-sm">{t("format")}</b>
+      <div role="group" aria-label={t("format")} className={`grid max-w-[420px] gap-1.5 ${stacked ? "" : "grid-cols-2"}`}>
+        {(["square", "tall"] as const).map((f) => {
+          const specs = pillowSpecs(api.specs, f);
+          const on: boolean = f === now;
+          return (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={on}
+              data-studio-pillow-format={f}
+              onClick={() => (on ? undefined : api.setDoc(pillowToFormat(api.doc, specs)))}
+              className={`flex min-h-12 min-w-0 items-center gap-2.5 rounded-xl border-[1.5px] px-3 py-1.5 text-left text-sm font-bold ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink) hover:border-(--ink)"}`}
+            >
+              <span aria-hidden="true" className="w-4 flex-none rounded-[2px] border-2 border-current" style={{ aspectRatio: `${specs[0]!.widthMm} / ${specs[0]!.heightMm}` }} />
+              <span className="flex min-w-0 flex-col leading-tight">
+                <span>{t(f)}</span>
+                <span className={`text-[11px] font-semibold ${on ? "text-white/80" : "text-(--muted)"}`}>
+                  {pillowSizeText(specs[0]!, api.lang)}
+                  {f === "tall" ? ` · ${t("max")}` : ""}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="m-0 text-xs leading-snug text-(--muted)">{t("formatNote")}</p>
+    </div>
   );
 }
 

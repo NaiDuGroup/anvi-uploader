@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pillowLineTiles } from "@/lib/pillow/pillowBatch";
-import { checkPillowArtwork } from "@/lib/pillow/pillowArtwork";
+import { checkPillowArtwork, pillowArtworkSize } from "@/lib/pillow/pillowArtwork";
 import { PILLOW_FABRICS, PILLOW_FABRIC_HEX, pillowPrintShare, pillowSideFabric } from "@/lib/pillow/pillowFabric";
 import { pillowHalfExtents, pillowMesh } from "@/lib/pillow/pillowMesh";
 import { PILLOW_PRINT_GRID } from "@/lib/pillow/pillowPhotos.gen";
@@ -10,7 +10,8 @@ import { pillowPrintBox, pillowBackdropBox } from "./pillowMockup";
 import { addPillowBack, applyTemplateToSide, pillowHasBack, pillowSides, removePillowBack } from "./pillow";
 import { studioUvItem } from "./productLine";
 import { evaluateStudioQuality, studioQualityMessage } from "./quality";
-import { docSurfaceBases, initialSurfaceBases, studioSurfaces } from "./surfaces";
+import { pillowToFormat } from "./pillowFormat";
+import { docSurfaceBases, initialSurfaceBases, pillowSpecs, specsForDoc, studioSurfaces } from "./surfaces";
 import { SQUARE_TEMPLATES } from "./squareTemplates";
 import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
 
@@ -41,6 +42,50 @@ describe("pillow surfaces", () => {
     expect(initialSurfaceBases(at(27)).map((s) => s.id)).toEqual(["front"]);
     const item = studioUvItem("pillow", { simpleKind: "sublItem", printAreaCm: null, name: "P", slug: "p" }, { id: "v", hex: "#dccdb2", fabric: "linen", printCm: { widthCm: 29, heightCm: 29 } }, null);
     expect(item).toMatchObject({ printWidthCm: 29, printHeightCm: 29, printDpi: 300, fabric: "linen", bodyColorHex: "#dccdb2" });
+  });
+});
+
+describe("the upright format, 29 × 36 cm, the largest an A3 sheet takes", () => {
+  const tall = pillowSpecs(at(29), "tall");
+  it("both sides are 290 × 360 mm, the file prints at exactly that size", () => {
+    expect(tall.map((s) => [s.id, s.widthMm, s.heightMm, s.pxW, s.pxH])).toEqual([["front", 290, 360, 3425, 4252], ["back", 290, 360, 3425, 4252]]);
+    expect(pillowArtworkSize({ width: 3425, height: 4252 })).toEqual({ widthCm: 29, heightCm: 36 });
+    expect(pillowSpecs(tall, "square")).toEqual(at(29));
+  });
+
+  it("every template: full photos still fill it, nothing leaves the print, there and back changes nothing", () => {
+    for (const t of SQUARE_TEMPLATES) {
+      const square = instantiateStudioTemplate(t, "pillow", at(29), "ru", {}, "#ffffff");
+      const up = instantiateStudioTemplate(t, "pillow", tall, "ru", {}, "#ffffff");
+      expect([up.surfaces[0]!.widthMm, up.surfaces[0]!.heightMm], t.id).toEqual([290, 360]);
+      for (const l of up.surfaces[0]!.layers) expect([l.y >= -1, l.y + l.h <= 361], `${t.id} ${l.kind}`).toEqual([true, true]);
+      const there = pillowToFormat(square, tall);
+      const home = pillowToFormat(there, at(29));
+      home.surfaces[0]!.layers.forEach((l, i) => {
+        const was = square.surfaces[0]!.layers[i]!;
+        for (const k of ["x", "y", "w", "h"] as const) expect(l[k], `${t.id} ${k}`).toBeCloseTo(was[k], 6);
+      });
+    }
+    const full = instantiateStudioTemplate(studioTemplateById("sq-photo")!, "pillow", tall, "ru").surfaces[0]!.layers[0]!;
+    expect([full.x, full.y, full.w, full.h].map(Math.round)).toEqual([0, 0, 290, 360]);
+  });
+
+  it("a saved upright design stays upright on any cover, and so does each undo step", () => {
+    const doc = addPillowBack(pillowToFormat(tpl("sq-photo-names", 29), tall), tall, "copy");
+    expect(docSurfaceBases(doc, at(29)).map((s) => s.heightMm)).toEqual([360, 360]);
+    expect(specsForDoc(at(29), doc)[0]!.pxH).toBe(4252);
+    expect(docSurfaceBases(tpl("sq-text", 29), at(29))[0]!.heightMm).toBe(290);
+    expect(pillowToFormat(doc, at(29)).surfaces.map((s) => s.heightMm)).toEqual([290, 290]);
+  });
+
+  it("takes its true share of the cover in the picture", () => {
+    for (const f of PILLOW_FABRICS) {
+      const box = pillowPrintBox(f, { widthCm: 29, heightCm: 36 });
+      expect(box.h / box.w, f).toBeGreaterThan(1.12);
+      expect(box.h / box.w, f).toBeLessThan(1.3);
+      expect(box.y, f).toBeGreaterThan(0.04);
+      expect(box.y + box.h, f).toBeLessThan(0.96);
+    }
   });
 });
 
@@ -152,11 +197,11 @@ describe("the cushion itself", () => {
     expect(pillowPrintShare("satin", 27)).toBeCloseTo(0.675);
     expect(pillowPrintShare("linen", 29)).toBeCloseTo(29 / 43);
     for (const f of PILLOW_FABRICS) {
-      expect(PILLOW_PRINT_GRID[f]).toHaveLength(162);
-      const box = pillowPrintBox(f);
+      expect(PILLOW_PRINT_GRID[f]).toHaveLength(338);
+      const box = pillowPrintBox(f, { widthCm: 27, heightCm: 27 });
       expect(box.w / box.h).toBeGreaterThan(0.93);
       expect(box.w / box.h).toBeLessThan(1.07);
-      const bd = pillowBackdropBox(f, 270);
+      const bd = pillowBackdropBox(f, { widthMm: 270, heightMm: 270 });
       expect(-bd.x / bd.w).toBeCloseTo(box.x);
     }
     expect(pillowSideFabric("sequin", "back")).toBe("satin");

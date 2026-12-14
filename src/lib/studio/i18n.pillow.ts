@@ -3,6 +3,11 @@ import { defineStudioStrings } from "./i18n";
 /** Strings of the cushion in the Studio: its two sides, the 3D views, what the cloth does to white. */
 export const studioPillowT = defineStudioStrings({
   ro: {
+    format: "Dimensiunea imprimării",
+    square: "Pătrat",
+    tall: "Vertical",
+    max: "maximum",
+    formatNote: "29×36 cm e cea mai mare imprimare posibilă. Se potrivește pentru fotografii verticale; în jur rămâne țesătura pernei.",
     sides: "Fețele pernei",
     front: "Față",
     back: "Spate",
@@ -32,6 +37,11 @@ export const studioPillowT = defineStudioStrings({
     twoSides: "Imprimare pe ambele fețe",
   },
   ru: {
+    format: "Размер печати",
+    square: "Квадрат",
+    tall: "Вертикальный",
+    max: "максимум",
+    formatNote: "29×36 см — самая большая печать, больше нельзя. Подходит для вертикальных фото, вокруг остаётся ткань подушки.",
     sides: "Стороны подушки",
     front: "Лицо",
     back: "Оборот",
@@ -61,6 +71,11 @@ export const studioPillowT = defineStudioStrings({
     twoSides: "Печать с двух сторон",
   },
   en: {
+    format: "Print size",
+    square: "Square",
+    tall: "Upright",
+    max: "maximum",
+    formatNote: "29×36 cm is the largest print we can make. It suits upright photos; plain pillow fabric stays around it.",
     sides: "Sides of the pillow",
     front: "Front",
     back: "Back",

@@ -81,8 +81,8 @@ async function openLinen(page: Page) {
 }
 
 /** «Проверка» is ticked already: phone, consent, send. */
-async function send(page: Page) {
-  await expect(page.getByTestId("walkin-total")).toHaveText(/370/, { timeout: 45_000 });
+async function send(page: Page, total = /370/) {
+  await expect(page.getByTestId("walkin-total")).toHaveText(total, { timeout: 45_000 });
   await page.locator("#pillow-phone").fill(orderPhone);
   await page.getByTestId("upload-gdpr-checkbox").check();
   const answer = page.waitForResponse((r) => r.url().endsWith("/api/orders") && r.request().method() === "POST");
@@ -119,6 +119,45 @@ test("design on both sides of a linen pillow → an order with a file per side",
     expect(await sharp(bytes).metadata()).toMatchObject({ format: "png", width: 3425, height: 3425, density: 300 });
     const middle = await sharp(bytes).extract({ left: 1700, top: 1700, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     rgb.forEach((c, i) => expect(Math.abs(middle[i]! - c), side).toBeLessThan(4));
+  }
+});
+
+test("the upright format says it is the largest, keeps the photo and makes a 29 × 36 cm file", async ({ page }) => {
+  test.setTimeout(120_000);
+  await openLinen(page);
+  const formats = page.locator("[data-studio-pillow-formats]:visible");
+  await expect(formats).toContainText("29×36 см · максимум");
+  await page.locator("[data-studio-photos]").setInputFiles(await picture("#2f6fb5"));
+  await page.locator('[data-studio-template="sq-photo"]').tap({ timeout: 30_000 });
+  await formats.locator('[data-studio-pillow-format="tall"]').tap();
+  await expect(formats).toHaveAttribute("data-studio-pillow-formats", "tall");
+  if (process.env.SHOTS) {
+    await page.waitForTimeout(4000);
+    await page.screenshot({ path: `${process.env.SHOTS}/phone-start.png`, fullPage: true });
+  }
+  await next(page).tap();
+  const form = page.locator("[data-studio-personalise]");
+  await expect(form.locator("[data-studio-pillow-formats]")).toHaveAttribute("data-studio-pillow-formats", "tall");
+  // There and back on the next step: the photo stays.
+  await form.locator('[data-studio-pillow-format="square"]').tap();
+  await form.locator('[data-studio-pillow-format="tall"]').tap();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/phone-form.png`, fullPage: true });
+  await next(page).tap();
+  if (process.env.SHOTS) {
+    await page.waitForTimeout(2500);
+    await page.screenshot({ path: `${process.env.SHOTS}/phone-verify.png`, fullPage: true });
+  }
+  await expect(page.getByText(/29×36 см/).first()).toBeVisible();
+  await page.locator("[data-studio-approve]").check();
+  await next(page).tap();
+  const order = await send(page, /320/);
+  const file = order.orderLines[0]!.files[0]!;
+  const bytes = readFileSync(path.resolve(__dirname, "../../.local-uploads", file.fileUrl));
+  expect(await sharp(bytes).metadata()).toMatchObject({ format: "png", width: 3425, height: 4252, density: 300 });
+  // The photo fills the whole print, corners included.
+  for (const [left, top] of [[5, 5], [3415, 4240], [1700, 2100]] as const) {
+    const px = await sharp(bytes).extract({ left, top, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+    expect(Math.abs(px[0]! - 0x2f) + Math.abs(px[1]! - 0x6f) + Math.abs(px[2]! - 0xb5)).toBeLessThan(30);
   }
 });
 

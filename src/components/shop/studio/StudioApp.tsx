@@ -37,7 +37,7 @@ import type { StudioRenderAssets } from "@/lib/studio/render";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { studioUvItem } from "@/lib/studio/productLine";
 import type { PrintSizeCm } from "@/lib/printDimensions";
-import { docSurfaceBases, initialSurfaceBases, isSheetKind, printOfItem, specsForDoc, studioSurfaces, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { docSurfaceBases, initialSurfaceBases, isSheetKind, pillowFormatOf, pillowSpecs, printOfItem, specsForDoc, studioSurfaces, thermosSpecs, type PillowFormat, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioViewsT } from "@/lib/studio/i18n.views";
@@ -347,7 +347,12 @@ export function StudioApp({
   const doc: StudioDoc | null = hist?.present ?? null;
   // Thermos: the same print area lies along it or stands upright, as the design does (undo may turn it back).
   const layout: ThermosLayout | null = doc ? docThermosLayout(doc) : null;
-  const specs: StudioSurfaceSpec[] = useMemo(() => (layout ? thermosSpecs(productSpecs, layout) : productSpecs), [layout, productSpecs]);
+  // Cushion: square or upright, as the design is.
+  const pillowFormat: PillowFormat | null = doc?.kind === "pillow" ? pillowFormatOf(doc.surfaces[0]) : null;
+  const specs: StudioSurfaceSpec[] = useMemo(
+    () => (layout ? thermosSpecs(productSpecs, layout) : pillowFormat ? pillowSpecs(productSpecs, pillowFormat) : productSpecs),
+    [layout, pillowFormat, productSpecs],
+  );
   /** The first surface (print size checks); the edited one is `spec` further down. */
   const firstSpec: StudioSurfaceSpec = specs[0]!;
   const docRef = useRef<StudioDoc | null>(null);
