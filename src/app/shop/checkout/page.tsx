@@ -1,4 +1,5 @@
 import { TurnstileScope } from "@/components/turnstile/TurnstileScope";
+import { createHash } from "node:crypto";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CheckoutClient } from "@/components/shop/CheckoutClient";
@@ -33,6 +34,9 @@ export default async function ShopCheckoutPage() {
   const paymentAvailable = shopPaymentState(process.env, { tester: await hasShopTesterAccess(), payOnDelivery }) !== "unavailable";
   const me = await getShopCustomer();
   const account = me ? accountCheckoutDraft(me) : null;
+  // The browser keeps whose details a draft was typed over: hashes only, salted by the account's random id.
+  const hash = (text: string): string => createHash("sha256").update(text).digest("base64url");
+  const accountTag = me ? { id: hash(me.id), data: hash(`${me.id}:${JSON.stringify(account)}`) } : null;
   return (
     <main className="mx-auto flex max-w-[1320px] flex-col gap-5 px-4 pt-5 pb-10 sm:px-6 sm:pt-8">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -41,7 +45,7 @@ export default async function ShopCheckoutPage() {
           <Link href={href("/shop/cos")}>{t("cartTitle")}</Link> → <b className="text-(--ink)">{t("checkoutTitle")}</b>
         </span>
       </div>
-      <CheckoutClient paymentAvailable={paymentAvailable} payOnDelivery={payOnDelivery} labels={labels} pickup={pickup} account={account} />
+      <CheckoutClient paymentAvailable={paymentAvailable} payOnDelivery={payOnDelivery} labels={labels} pickup={pickup} account={account} accountTag={accountTag} />
       <TurnstileScope action="checkout" lang={lang} />
     </main>
   );

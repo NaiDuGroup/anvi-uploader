@@ -199,6 +199,11 @@ export function useCartFullNotice(): boolean {
   return useCartNotice() === "full";
 }
 
+/** The cart's line ids right now, also before hydration (`useCart` is empty then). */
+export function cartLineIds(): string[] {
+  return typeof window === "undefined" ? [] : snapshot().map((l) => l.id);
+}
+
 export function useCart(): CartLine[] {
   return useSyncExternalStore(subscribe, snapshot, () => EMPTY);
 }

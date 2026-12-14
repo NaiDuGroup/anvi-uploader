@@ -6,10 +6,10 @@ import { parseCart, serializeCart } from "./cart";
 
 const store = new Map<string, string>();
 /** A new page: only the storage is left of the one before. */
-let { checkoutContent, forgetSentPromo, forgetSubmitId, hasSentCheckout, sentPromo, sentSubmitId, submitIdFor } = first;
+let { checkoutContent, forgetSentPromo, forgetSubmitId, sentPromo, sentSubmitId, submitIdFor } = first;
 const reload = async () => {
   vi.resetModules();
-  ({ checkoutContent, forgetSentPromo, forgetSubmitId, hasSentCheckout, sentPromo, sentSubmitId, submitIdFor } = await import("./checkoutSubmit"));
+  ({ checkoutContent, forgetSentPromo, forgetSubmitId, sentPromo, sentSubmitId, submitIdFor } = await import("./checkoutSubmit"));
 };
 beforeEach(async () => {
   store.clear();
@@ -130,7 +130,6 @@ describe("one submit id per checkout", () => {
     forgetSentPromo();
     await reload();
     expect(await sentPromo((c) => content({}, [line()], c))).toBeNull();
-    expect(hasSentCheckout()).toBe(true);
     // Typed in again: the same checkout, and from here it is remembered again.
     expect(await submitIdFor(sent, code)).toBe(id);
     expect(await sentPromo((c) => content({}, [line()], c))).toEqual(code);

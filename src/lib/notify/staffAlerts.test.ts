@@ -51,7 +51,7 @@ describe("shop order alerts", () => {
     const text = (tg.sendTelegram.mock.calls[0] as unknown as [string])[0];
     expect(text).toContain("Оплачен заказ с сайта № 501");
     expect(text).toContain("• Кружка белая (330 мл) × 3");
-    expect(text).toContain("https://print.anvi.md/admin/orders/o1");
+    expect(text).toContain("https://print.anvi.md/admin/orders?q=501");
   });
 
   it("paid with a promo code: the code and the discount from the order", async () => {

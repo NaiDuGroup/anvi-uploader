@@ -3,7 +3,9 @@
  * the order; the buyer taps again (also after a reload, or in another tab) →
  * that very order, and an empty cart. Whatever he changed is an order of its own.
  */
+import { createHmac, randomUUID } from "node:crypto";
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
 
 const LOST = "Заказ, возможно, уже оформлен";
 const CART = "anvi_shop_cart_v1";
@@ -151,4 +153,82 @@ test("an HTML error page is a lost answer too; a version sent before is found ag
   await tap(page, placed);
   await onOrderPage(page, placed[0]!);
   expect(placed.map((p) => p.token)).toEqual([placed[0]!.token, expect.not.stringMatching(placed[0]!.token), placed[0]!.token]);
+});
+
+test.describe("signed-in buyer", () => {
+  const secret: string = process.env.SHOP_SESSION_SECRET ?? "";
+  const local: boolean = /@(localhost|127\.0\.0\.1)[:/]/.test(process.env.DATABASE_URL ?? "");
+  test.skip(!secret || !local, "needs SHOP_SESSION_SECRET of the server and its local DATABASE_URL");
+  let prisma: PrismaClient;
+  const made: string[] = [];
+  test.beforeAll(() => {
+    prisma = new PrismaClient();
+  });
+  test.afterAll(async () => {
+    await prisma?.shopCustomer.deleteMany({ where: { id: { in: made } } });
+    await prisma?.$disconnect();
+  });
+
+  async function signIn(context: BrowserContext, baseURL: string, details: { name?: string; phone?: string; delivery?: object }) {
+    const id: string = randomUUID();
+    made.push(id);
+    await prisma.shopCustomer.create({ data: { id, email: `e2e-${id}@example.test`, ...details } });
+    const exp: number = Date.now() + 3_600_000;
+    const mac: string = createHmac("sha256", secret).update(`shop-session:v1:${id}:${exp}`).digest("base64url");
+    await context.addCookies([{ name: "shop_session", value: `v1.${id}.${exp}.${mac}`, url: baseURL }]);
+    return id;
+  }
+  const ana = { name: "Ана", phone: "+37369000333", delivery: { method: "courier_chisinau", address: "Своя 1" } };
+  const open = async (page: Page) => {
+    await page.goto("/shop/checkout");
+    await expect(page.locator("#co-name")).toBeVisible();
+  };
+  const address = (page: Page) => page.locator("#co-address");
+  const fromAccount = (page: Page) => page.getByText("Данные заполнены из вашего аккаунта.");
+
+  test("a gift address typed once stays with its cart; another cart, or the buyer, gets the account back", async ({ page, context, baseURL }) => {
+    await signIn(context, baseURL!, ana);
+    await fillCart(page, "gift-1");
+    await open(page);
+    await expect(fromAccount(page)).toBeVisible();
+    await address(page).fill("Подарок 7");
+    await expect(fromAccount(page)).toHaveCount(0);
+    await open(page);
+    await expect(address(page)).toHaveValue("Подарок 7");
+    await expect(page.getByText("Показаны введённые вами данные.")).toBeVisible();
+    await fillCart(page, "other-cart");
+    await open(page);
+    await expect(address(page)).toHaveValue("Своя 1");
+    await expect(fromAccount(page)).toBeVisible();
+
+    await address(page).fill("Подарок 8");
+    await page.getByRole("button", { name: "Взять данные из аккаунта" }).click();
+    await expect(address(page)).toHaveValue("Своя 1");
+    await open(page);
+    await expect(address(page)).toHaveValue("Своя 1");
+  });
+
+  test("another account on this computer sees nothing of the first; signing out leaves nothing", async ({ page, context, baseURL }) => {
+    await signIn(context, baseURL!, ana);
+    await fillCart(page, "shared-1");
+    await open(page);
+    await page.locator("#co-name").fill("Чужое Имя");
+    await address(page).fill("Чужая 9");
+    await page.locator("#co-note").fill("домофон 5");
+    await signIn(context, baseURL!, {});
+    await open(page);
+    await expect(page.locator("#co-name")).toHaveValue("");
+    await expect(page.locator("#co-method-pickup")).toBeChecked();
+    await page.locator("#co-method-courier_chisinau").check();
+    await expect(address(page)).toHaveValue("");
+    await expect(page.locator("#co-note")).toHaveValue("");
+    await expect(page.locator("#co-phone")).not.toHaveValue(/333/);
+
+    await page.locator("#co-name").fill("Второй");
+    await page.goto("/shop/cont");
+    await page.getByRole("button", { name: "Выйти" }).click();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("anvi_shop_checkout_draft_v1"))).toBeNull();
+    await open(page);
+    await expect(page.locator("#co-name")).toHaveValue("");
+  });
 });

@@ -589,6 +589,9 @@ const ro = {
   accSave: "Salvează",
   accSaving: "Se salvează…",
   accDeliveryTitle: "Livrarea preferată",
+  accTyped: "Sunt afișate datele introduse de tine.",
+  accUseData: "Folosește datele din cont",
+  accEmailOnly: "Contul tău nu are încă date salvate.",
   accPrefilled: "Datele sunt completate din contul tău.",
   // QA round 3 (parent)
   capLogoSize: "logo {size} cm",
@@ -1200,6 +1203,9 @@ const ru: Record<ShopStringKey, string> = {
   accSave: "Сохранить",
   accSaving: "Сохраняем…",
   accDeliveryTitle: "Предпочитаемая доставка",
+  accTyped: "Показаны введённые вами данные.",
+  accUseData: "Взять данные из аккаунта",
+  accEmailOnly: "В вашем аккаунте пока нет сохранённых данных.",
   accPrefilled: "Данные заполнены из вашего аккаунта.",
   // QA round 3 (parent)
   capLogoSize: "лого {size} см",
@@ -1806,6 +1812,9 @@ const en: Record<ShopStringKey, string> = {
   accSave: "Save",
   accSaving: "Saving…",
   accDeliveryTitle: "Preferred delivery",
+  accTyped: "Showing the details you entered.",
+  accUseData: "Use my account details",
+  accEmailOnly: "Your account has no saved details yet.",
   accPrefilled: "Filled in from your account.",
   // QA round 3 (parent)
   capLogoSize: "logo {size} cm",

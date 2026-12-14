@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { CART_MAX_LINES, cartCount, cartOverLimit, lineQuantity } from "@/lib/storefront/cart";
-import { dispatchCart, placeOrderFromCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
+import { cartLineIds, dispatchCart, placeOrderFromCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
 import {
   DELIVERY_DISPLAY_PRICE,
   applyPriceChange,
@@ -21,14 +21,16 @@ import {
 import {
   clearCheckoutDraft,
   EMPTY_CHECKOUT_DRAFT,
-  loadCheckoutDraft,
-  mergeAccountDraft,
-  releaseTypedDraft,
+  finishCheckoutDraft,
+  guestDraft,
+  hasDraftData,
+  isAccountData,
   saveCheckoutDraft,
-  typedDraft,
+  signedInDraft,
+  type AccountTag,
   type CheckoutDraft,
 } from "@/lib/storefront/checkoutDraft";
-import { checkoutContent, forgetSubmitId, hasSentCheckout, submitIdFor } from "@/lib/storefront/checkoutSubmit";
+import { checkoutContent, forgetSubmitId, submitIdFor } from "@/lib/storefront/checkoutSubmit";
 import { lineMissingFile } from "@/lib/storefront/fileRules";
 import { formatPrice } from "@/lib/storefront/format";
 import { itemsLabel, type ShopStringKey, type ShopT } from "@/lib/storefront/i18n";
@@ -90,14 +92,10 @@ function lineProblemText(p: CheckoutLineProblem, title: string, t: ShopT): strin
   return t("errLineInvalid", { title });
 }
 
-/**
- * Checkout form on first render: what the buyer typed over the signed-in
- * account's details, else those details (gaps from this browser's draft), else the saved draft; never the terms checkbox.
- */
-function initialForm(account: CheckoutDraft | null): CheckoutForm {
-  const draft = typeof window === "undefined" ? null : loadCheckoutDraft();
-  const typed = account && typeof window !== "undefined" ? typedDraft(account, hasSentCheckout()) : null;
-  const base: CheckoutDraft = account ? (typed ?? mergeAccountDraft(account, draft)) : (draft ?? EMPTY_CHECKOUT_DRAFT);
+/** Checkout form on first render: {@link signedInDraft} for an account, else the saved draft; never the terms checkbox. */
+function initialForm(account: CheckoutDraft | null, tag: AccountTag | null): CheckoutForm {
+  if (typeof window === "undefined") return { ...(account ?? EMPTY_CHECKOUT_DRAFT), acceptTerms: false };
+  const base: CheckoutDraft = account && tag ? signedInDraft(account, tag, cartLineIds()) : (guestDraft(cartLineIds()) ?? EMPTY_CHECKOUT_DRAFT);
   return { ...base, acceptTerms: false };
 }
 
@@ -107,6 +105,7 @@ export function CheckoutClient({
   labels = null,
   pickup = null,
   account = null,
+  accountTag = null,
 }: {
   paymentAvailable?: boolean;
   /** «Оплата только при получении» is on: no online payment, the order is paid at hand-over. */
@@ -115,15 +114,17 @@ export function CheckoutClient({
   pickup?: ShopPickupInfo | null;
   /** Signed-in storefront account: prefills the form. */
   account?: CheckoutDraft | null;
+  /** Comes with `account`. */
+  accountTag?: AccountTag | null;
 }) {
   const { t, lang, href } = useShopLang();
   const lines = useCart();
   const hydrated = useHydrated();
   const quote = useCartQuote(lines, lang, hydrated);
-  const [form, setForm] = useState<CheckoutForm>(() => initialForm(account));
+  const [form, setForm] = useState<CheckoutForm>(() => initialForm(account, accountTag));
   /** The form was prefilled from the saved draft: offer «Nu sunt eu» (not for a signed-in account). */
   const [restored, setRestored] = useState<boolean>(
-    () => account == null && typeof window !== "undefined" && loadCheckoutDraft() != null,
+    () => account == null && typeof window !== "undefined" && guestDraft(cartLineIds()) != null,
   );
   const [errors, setErrors] = useState<Partial<Record<CheckoutField, true>>>({});
   const [submitting, setSubmitting] = useState(false);
@@ -139,7 +140,7 @@ export function CheckoutClient({
   const set = <K extends keyof CheckoutForm>(k: K, v: CheckoutForm[K]) => {
     const next: CheckoutForm = { ...form, [k]: v };
     setForm(next);
-    saveCheckoutDraft(next, account);
+    saveCheckoutDraft(next, { account: accountTag, cart: lines.map((l) => l.id) });
     // A message goes away as soon as its field is touched.
     setErrors((e) => clearFieldError(e, k));
   };
@@ -210,6 +211,15 @@ export function CheckoutClient({
     setErrors({});
     setRestored(false);
   };
+  const resetToAccount = () => {
+    if (!account) return;
+    clearCheckoutDraft();
+    setForm({ ...account, acceptTerms: form.acceptTerms });
+    setErrors({});
+  };
+  const fromAccount: boolean = account != null && isAccountData(form, account);
+  /** Something to go back to: an account may hold its e-mail only. */
+  const accountHasData: boolean = account != null && hasDraftData({ ...account, email: "" });
   const subtotal: number | null = quote.status === "done" ? quote.subtotal : null;
   const deliveryPrice: number = DELIVERY_DISPLAY_PRICE[form.method];
   const promoDiscount: number = promo.applied?.discount ?? 0;
@@ -217,7 +227,7 @@ export function CheckoutClient({
 
   const placed = () => {
     forgetSubmitId();
-    releaseTypedDraft();
+    finishCheckoutDraft(form, accountTag);
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -241,6 +251,7 @@ export function CheckoutClient({
     setSubmitting(true);
     // Exactly these lines go into the order; anything added meanwhile stays in the cart.
     const sentIds: string[] = lines.map((l) => l.id);
+    saveCheckoutDraft(form, { account: accountTag, cart: sentIds, sent: true });
     try {
       const submitId: string = await submitIdFor(checkoutContent(form, lines, promo.applied?.code ?? null), promo.applied);
       const res = await fetch("/api/shop/checkout", {
@@ -367,7 +378,19 @@ export function CheckoutClient({
             <h2 id="co-h-contacts" className="m-0 text-xl font-extrabold">
               {t("contacts")}
             </h2>
-            {account ? <span className="text-sm text-(--muted2)">{t("accPrefilled")}</span> : null}
+            {account ? (
+              <span className="text-sm text-(--muted2)">
+                {t(!fromAccount ? "accTyped" : accountHasData ? "accPrefilled" : "accEmailOnly")}
+                {!fromAccount && accountHasData ? (
+                  <>
+                    {" "}
+                    <button type="button" onClick={resetToAccount} className="inline-flex min-h-10 items-center font-semibold text-(--ink) underline">
+                      {t("accUseData")}
+                    </button>
+                  </>
+                ) : null}
+              </span>
+            ) : null}
             {restored ? (
               <span className="text-sm text-(--muted2)">
                 {t("draftSaved")}{" "}

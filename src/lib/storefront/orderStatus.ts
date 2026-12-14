@@ -69,7 +69,7 @@ const REACHED: Record<ShopOrderView["status"], number> = {
 export function orderSteps(
   status: ShopOrderView["status"],
   method: ShopOrderView["delivery"]["method"],
-  opts: { payOnDelivery?: boolean } = {},
+  opts: { payOnDelivery?: boolean; paymentToAgree?: boolean } = {},
 ): OrderStep[] {
   const pickup: boolean = method === "pickup";
   const labels: ShopStringKey[] = [
@@ -81,7 +81,8 @@ export function orderSteps(
   const reached: number = REACHED[status] ?? -1;
   return labels.map((label, i) => ({
     label,
-    state: i <= reached ? "done" : i === reached + 1 && reached >= 0 ? "current" : "todo",
+    // Accepted with the payment still to be agreed: nothing is being printed yet.
+    state: i <= reached ? "done" : i === reached + 1 && reached >= 0 && !(opts.paymentToAgree && status === "accepted") ? "current" : "todo",
   }));
 }
 

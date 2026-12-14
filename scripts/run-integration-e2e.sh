@@ -14,6 +14,8 @@ fi
 PORT="${PORT:-3100}"
 export PORT
 export R2_ACCOUNT_ID="${R2_ACCOUNT_ID:-local-dev}"
+# Storefront accounts (the server and the e2e that signs a buyer in).
+export SHOP_SESSION_SECRET="${SHOP_SESSION_SECRET:-local-e2e-shop-session-secret}"
 export TEST_BASE_URL="http://127.0.0.1:${PORT}"
 export PLAYWRIGHT_BASE_URL="$TEST_BASE_URL"
 

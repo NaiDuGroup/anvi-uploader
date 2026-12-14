@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { newLineId } from "@/lib/storefront/cart";
+import { forgetAccountDraft } from "@/lib/storefront/checkoutDraft";
 import { dispatchCart } from "@/lib/storefront/cartStore";
 import type { RepeatLine } from "@/lib/shop/account/accountRules";
 import { useShopLang } from "../ShopLangProvider";
@@ -212,6 +213,7 @@ export function LogoutButton() {
       onClick={async () => {
         setBusy(true);
         await fetch("/api/shop/account/logout", { method: "POST" }).catch(() => null);
+        forgetAccountDraft();
         window.location.assign(href("/shop/cont"));
       }}
       className="inline-flex min-h-11 items-center self-start rounded-xl bg-(--soft) px-5 font-bold"

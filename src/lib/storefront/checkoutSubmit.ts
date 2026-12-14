@@ -109,11 +109,6 @@ export async function submitIdFor(content: string, promo: SubmitPromo | null): P
   return sent.id;
 }
 
-/** Some checkout was sent and none is placed yet: its answer was lost or refused. */
-export function hasSentCheckout(): boolean {
-  return typeof window !== "undefined" && sentBefore().length > 0;
-}
-
 /**
  * The promo code this very checkout was sent with: the page reopened after a
  * lost answer has it applied again. Never for another cart or another buyer.

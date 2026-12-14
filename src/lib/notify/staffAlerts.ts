@@ -71,7 +71,7 @@ async function shopOrderAlert(
     promoCode: o.promoCode,
     promoDiscount: o.promoDiscountMdl == null ? null : Number(o.promoDiscountMdl),
     lines: view.lines.map((l) => ({ title: l.title, optionsText: l.optionsText, quantity: l.quantity, noQty: l.noQty })),
-    adminUrl: `${adminPublicOrigin()}/admin/orders/${o.id}`,
+    adminUrl: `${adminPublicOrigin()}/admin/orders?q=${o.orderNumber}`,
     payOnDelivery: o.paymentProvider === "on_delivery",
   };
 }
