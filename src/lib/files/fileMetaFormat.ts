@@ -49,6 +49,9 @@ export interface FileMetaText {
     blocked: string;
     /** UV on a client's item: the file is neither the print size nor the item size. */
     neither: (print: string, item: string) => string;
+    /** Thermos (one print size only): the file's own size differs; without a known size, its proportions. */
+    exactSize: (needed: string, file: string) => string;
+    exactProportions: (needed: string) => string;
   };
   /** Business-card artwork, measured against the card size. */
   card: {

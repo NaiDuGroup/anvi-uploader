@@ -1,4 +1,5 @@
 import { isLayoutIssueReason, layoutIssueWaitParts, type LayoutIssueReason } from "@/lib/layoutIssue";
+import { ThermosArtworkError, thermosArtworkProblemOf } from "@/lib/files/thermosArtwork";
 import type { LayoutIssueDictionary } from "@/lib/i18n/layoutIssue/types";
 
 /**
@@ -78,6 +79,8 @@ export async function staffReplaceLineFile(
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
+    const artwork = thermosArtworkProblemOf(body);
+    if (artwork) throw new ThermosArtworkError(artwork);
     throw new Error(body.detail === "link_not_allowed" ? "link_not_allowed" : body.error || `HTTP ${res.status}`);
   }
 }

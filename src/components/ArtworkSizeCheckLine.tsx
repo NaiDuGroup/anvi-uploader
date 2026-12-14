@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
+import { thermosArtworkProblem, thermosArtworkText } from "@/lib/files/thermosArtwork";
 import { checkArtworkSizeForItem, type ArtworkSizeIssue } from "@/lib/files/artworkSizeCheck";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { formatFileMeta, sizeCm, type FileMetaJson } from "@/lib/files/fileMetaFormat";
@@ -21,6 +22,7 @@ export function ArtworkSizeCheckLine({
   className,
   metaEndpoint,
   itemSize,
+  exact = false,
 }: {
   file?: File | null;
   fileId?: string | null;
@@ -33,6 +35,8 @@ export function ArtworkSizeCheckLine({
    * (print placed on the material) is as good as one made to the print size.
    */
   itemSize?: PrintSizeCm | null;
+  /** Thermos: the file must be `declared`, another size is refused (`thermosArtwork.ts`). */
+  exact?: boolean;
 }) {
   const { t, locale } = useLanguageStore();
   const local = useLocalFileMeta(file ?? null);
@@ -60,11 +64,22 @@ export function ArtworkSizeCheckLine({
     return text.check.nodpi;
   };
   // Neither the print nor the item size: one warning instead of «larger» / «aspect» (UV is not blocked).
-  const issues = (check?.issues ?? []).filter((i) => against !== "neither" || (i !== "larger" && i !== "aspect"));
+  const refused = exact && declared ? thermosArtworkProblem(meta, declared) : null;
+  const issues = (check?.issues ?? []).filter((i) => (against !== "neither" && !refused) || (i !== "larger" && i !== "aspect"));
 
   return (
     <div className={`text-[11px] leading-tight ${className ?? ""}`}>
       {line && <p className="tabular-nums text-gray-500">{line}</p>}
+      {refused && (
+        // A picked file is refused; one already on the order stays until its line changes.
+        <p
+          data-testid="thermos-artwork-size"
+          className={`mt-0.5 flex items-start gap-1 ${file ? "font-semibold text-red-600" : "text-amber-700"}`}
+        >
+          <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
+          {thermosArtworkText(refused, text, locale)}
+        </p>
+      )}
       {against === "neither" && (
         <p className="mt-0.5 flex items-start gap-1 text-amber-700">
           <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />

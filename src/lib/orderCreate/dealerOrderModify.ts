@@ -16,6 +16,7 @@ import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
+import { assertThermosArtworkOfEdit } from "@/lib/files/thermosArtworkServer";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
 import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl } from "@/lib/orderCreate/dealerLinePrices";
@@ -260,6 +261,7 @@ export async function dealerEditOrder(params: {
     // A saved set keeps its price (and a staff set price) when the template price changed since.
     storedGiftSetPrices: storedGiftSetPrices(preOrder.orderLines),
   });
+  if (!input.dryRun) await assertThermosArtworkOfEdit(preOrder, structure.lines, resolved);
   // The studio's prices on kept lines («ручная цена», a sold sheet run) survive
   // the dealer's edit while the line is what the studio priced (a new spec → «Ждёт цены»).
   applyStoredLinePricesToResolved(preOrder, structure.lines, resolved, { dealerEdit: true });

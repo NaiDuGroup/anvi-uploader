@@ -207,6 +207,16 @@ import type { DtfCatalogJson } from "@/lib/dtf/dtfDto";
 import type { DtfLineInput } from "@/lib/dtf/dtfLineInput";
 import { dtfZoneFilePaperType, dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
+import {
+  thermosArtworkErrorText,
+  thermosArtworkProblem,
+  ThermosArtworkError,
+  thermosArtworkProblemOf,
+  thermosArtworkText,
+  thermosDraftArtworkRule,
+  thermosRuleCoversFile,
+  type ThermosArtworkProblem,
+} from "@/lib/files/thermosArtwork";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import { paperPrintSizeCm, sizeFromStrings, type PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import {
@@ -1121,6 +1131,8 @@ function slotRowFilePaperType(a: SlotAssign, existingPaperType: string | null): 
   return zoneId ? tag.paperType(zoneId) : existingPaperType;
 }
 
+const thermosSizeKey = (size: PrintSizeCm): string => `${size.widthCm}x${size.heightCm}`;
+
 /** Print size of one DTF / UV zone (cm), for the artwork check of its file. */
 function zoneDeclaredSize(a: SlotAssign, zoneId: string, dtfCatalog: DtfCatalogJson): PrintSizeCm | null {
   const tag = zoneFileTagFor(a.productType);
@@ -1457,6 +1469,8 @@ async function putDealerOrderEdit(
   });
   const body = (await res.json().catch(() => ({}))) as DealerQuoteResponse;
   if (!res.ok) {
+    const artwork = thermosArtworkProblemOf(body);
+    if (artwork) throw new ThermosArtworkError(artwork);
     throw new Error(body.code ?? body.error ?? "Failed to update order");
   }
   return body;
@@ -3265,6 +3279,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const [mixedTierBanner, setMixedTierBanner] = useState<
     LargeFormatCustomerType | null
   >(null);
+  /** Picked thermos files measured against the print size (`key`) they were read for. */
+  const [thermosFit, setThermosFit] = useState<ReadonlyMap<File, { key: string; problem: ThermosArtworkProblem | null }>>(new Map());
   const [mugUploadOk, setMugUploadOk] = useState<
     Record<string, SizeValidationResult | null>
   >({});
@@ -5591,7 +5607,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         file={entry?.file ?? null}
         fileId={entry?.file ? null : (entry?.existing?.id ?? null)}
         metaText={entry?.reuse?.metaText ?? null}
-        declared={zoneDeclaredSize(a, zone.id, dtfCatalog)}
+        declared={thermosExactSize(a, uvZoneFilePaperType(zone.id)) ?? zoneDeclaredSize(a, zone.id, dtfCatalog)}
+        exact={thermosExactSize(a, uvZoneFilePaperType(zone.id)) !== null}
         metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
         candidates={zoneFileCandidates(s.id, a.productType)}
         onUpload={(file) => setSlotZoneFile(s.id, zone.id, { file })}
@@ -5964,6 +5981,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         return !quote || quote.code === "dtf_incomplete" ? np.blockIncomplete : t.dtf.errors[quote.code];
       }
     }
+    const thermos = thermosMainFile(s, a);
+    if (thermos) {
+      // Every file of a thermos is its one print size.
+      const fit = thermosFit.get(thermos.file);
+      const key = thermosSizeKey(thermos.size);
+      if (fit?.key !== key) return np.blockLayoutChecking;
+      if (fit.problem) return thermosArtworkText(fit.problem, t.fileMeta, locale);
+    }
     if (a.productType === "uv_print") {
       const quote = uvSlotQuote(a, uvCatalog);
       // Dealers: no rate yet → the line goes in unpriced (the studio prices it).
@@ -6000,6 +6025,44 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   useEffect(() => {
     firstOpenQuantityRef.current = openQuantityRows[0]?.id ?? null;
   });
+
+  /** A picked (not stored) file of a thermos' main print and the size it must have; null for other rows. */
+  function thermosMainFile(s: AdminWizardSlot, a: SlotAssign): { file: File; size: PrintSizeCm } | null {
+    const rule = a.productType === "uv_print" ? thermosDraftArtworkRule(a.uv, uvCatalog.items) : null;
+    if (!rule) return null;
+    const file =
+      s.file && thermosRuleCoversFile(rule, slotRowFilePaperType(a, s.existingFile?.paperType ?? null))
+        ? s.file
+        : (a.zoneFiles?.[a.uv!.zones[0]!.id]?.file ?? null);
+    return file ? { file, size: rule.size } : null;
+  }
+
+  /** Same rule for the size line of one file: the size to show and whether another one is refused. */
+  function thermosExactSize(a: SlotAssign, paperType: string | null): PrintSizeCm | null {
+    const rule = a.productType === "uv_print" ? thermosDraftArtworkRule(a.uv, uvCatalog.items) : null;
+    return rule && thermosRuleCoversFile(rule, paperType) ? rule.size : null;
+  }
+
+  useEffect(() => {
+    let alive = true;
+    for (const s of slots) {
+      const a = assignBySlot[s.id];
+      const main = a ? thermosMainFile(s, a) : null;
+      if (!main) continue;
+      const key = thermosSizeKey(main.size);
+      if (thermosFit.get(main.file)?.key === key) continue;
+      void readLocalFileMetaCached(main.file)
+        // Not readable here: the server has its say.
+        .catch(() => null)
+        .then((meta) => {
+          if (alive) setThermosFit((prev) => new Map(prev).set(main.file, { key, problem: thermosArtworkProblem(meta, main.size) }));
+        });
+    }
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slots, assignBySlot, uvCatalog, thermosFit]);
 
   function canAdvance(): boolean {
     return advanceBlockers().length === 0;
@@ -6690,6 +6753,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             error?: string;
             detail?: string;
           };
+          const artwork = thermosArtworkProblemOf(body);
+          if (artwork) throw new ThermosArtworkError(artwork);
           if (body.detail || body.error) {
             console.error(
               "[PATCH /api/admin/orders/:id] %s — %s",
@@ -6749,6 +6814,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     } catch (err) {
       setError(
         orderSendText(orderSendFailure(err), t.orderSend, !dealerMode) ??
+        thermosArtworkErrorText(err, t.fileMeta, locale) ??
         (err instanceof Error && err.message === "artwork_larger_than_ordered"
           ? t.fileMeta.check.blocked
           : err instanceof Error && err.message === DEALER_ORDER_LOCKED_CODE
@@ -7828,10 +7894,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     file={s.file ?? null}
                                     fileId={s.existingFile?.id ?? null}
                                     metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
+                                    exact={thermosExactSize(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) !== null}
                                     declared={
-                                      a.giftSet
+                                      thermosExactSize(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) ??
+                                      (a.giftSet
                                         ? giftSetDeclaredSize(a)
-                                        : slotDeclaredSize(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null), dtfCatalog)
+                                        : slotDeclaredSize(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null), dtfCatalog))
                                     }
                                     itemSize={!a.giftSet && a.productType === "uv_print" && a.uv ? uvDraftItemSize(a.uv) : null}
                                   />

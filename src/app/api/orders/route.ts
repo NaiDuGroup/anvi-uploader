@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { ZodError, type z } from "zod";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
+import { thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
+import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
@@ -899,6 +901,7 @@ export async function POST(request: NextRequest) {
     // The same submission was being saved at the same moment: its transaction won, this one left nothing.
     const earlier = await submission.afterError(error);
     if (earlier) return earlier;
+    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
     console.error("Failed to create order:", error);
     if (error instanceof ZodError) {
       // Field paths only: the issues carry the submitted values.

@@ -1,3 +1,4 @@
+import { thermosArtworkRule } from "@/lib/files/thermosArtwork";
 import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { stickerPreviewFromLineData, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
 import { postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu } from "@/lib/postcard/postcard";
@@ -448,6 +449,7 @@ function uvLineFacts(data: UvLineData, files: readonly WorkshopBoardFile[]): UvL
     const zoneId: string | null = uvZoneIdFromPaperType(f.paperType);
     if (zoneId && !fileIdByZone.has(zoneId)) fileIdByZone.set(zoneId, f.id);
   }
+  const thermosRule = thermosArtworkRule(data);
   return {
     source: data.source,
     variantId: data.item?.variantId ?? null,
@@ -461,6 +463,7 @@ function uvLineFacts(data: UvLineData, files: readonly WorkshopBoardFile[]): UvL
       : {}),
     ...(data.clientItem?.photo ? { clientItemPhoto: data.clientItem.photo } : {}),
     ...(isThermosUvLine(data) ? { thermos: true } : {}),
+    ...(thermosRule ? { thermosRule } : {}),
     quantity: data.quantity,
     ...(data.technique === "transfer"
       ? { transfer: true, filmMeters: data.consumption.filmMeters ?? 0 }

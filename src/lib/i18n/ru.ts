@@ -2999,6 +2999,8 @@ export const ru: TranslationDictionary = {
       nodpi: "В файле нет dpi — физический размер не проверить, сверены только пропорции",
       blocked: "Макет больше заказанного размера. Исправьте размер в заказе или загрузите файл нужного размера.",
       neither: (print, item) => `Макет не совпадает ни с размером печати ${print}, ни с размером изделия ${item}`,
+      exactSize: (needed, file) => `Нужен макет ${needed}, а этот — ${file}`,
+      exactProportions: (needed) => `Нужен макет ${needed} — у этого другие пропорции`,
     },
     card: {
       dpi: (dpi, size) => `~${dpi} dpi на ${size} мм`,

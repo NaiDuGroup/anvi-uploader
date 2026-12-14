@@ -1,3 +1,5 @@
+import { assertThermosArtworkOfEdit, thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
+import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
 import { NextRequest, NextResponse } from "next/server";
 import { uvErrorCodeFromZodIssues } from "@/lib/uv/uvErrors";
 import { giftSetStockHeldForOrder } from "@/lib/giftSet/giftSetStock";
@@ -222,6 +224,7 @@ export async function PATCH(
       lines: expandToOneFilePerLine(validated.lines),
     };
     const resolved = await resolveLinesForAdminOrderUpdate(oldOrder, structure);
+    await assertThermosArtworkOfEdit(oldOrder, structure.lines, resolved);
     const scalarPatch = scalarPatchFromValidated(
       validated,
       oldOrder,
@@ -286,6 +289,7 @@ export async function PATCH(
 
     return NextResponse.json(serializeOrderWithPrice(out));
   } catch (error) {
+    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
     if (error instanceof OrderLineLimitError) {
       return NextResponse.json(
         { error: "Too many positions", code: error.code },

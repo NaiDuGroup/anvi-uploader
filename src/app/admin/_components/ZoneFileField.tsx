@@ -28,6 +28,7 @@ export function ZoneFileField({
   fileId,
   metaText,
   declared,
+  exact = false,
   metaEndpoint,
   candidates,
   onUpload,
@@ -41,6 +42,8 @@ export function ZoneFileField({
   /** Library / repeat reuse: «12 МБ · 300 dpi · 9×5 см» when known. */
   metaText?: string | null;
   declared: PrintSizeCm | null;
+  /** Main print of a thermos: another size is refused. */
+  exact?: boolean;
   metaEndpoint?: string;
   candidates: readonly ZoneFileCandidate[];
   onUpload: (file: File) => void;
@@ -88,7 +91,7 @@ export function ZoneFileField({
           </button>
         </div>
         {file || fileId ? (
-          <ArtworkSizeCheckLine file={file} fileId={fileId} declared={declared} metaEndpoint={metaEndpoint} />
+          <ArtworkSizeCheckLine file={file} fileId={fileId} declared={declared} exact={exact} metaEndpoint={metaEndpoint} />
         ) : metaText ? (
           <p className="text-[11px] tabular-nums text-gray-500">{metaText}</p>
         ) : null}
