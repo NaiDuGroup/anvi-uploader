@@ -27,7 +27,7 @@ export function ConstructorFrame({
   children,
 }: {
   lang: ShopLang;
-  title: string;
+  title: ReactNode;
   /** Right side of the header: language, account, cart. */
   tools: ReactNode;
   steps: readonly { key: string; label: string }[];

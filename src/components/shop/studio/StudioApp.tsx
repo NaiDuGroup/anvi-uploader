@@ -145,6 +145,8 @@ export interface StudioEditorApi {
   assets: StudioAssetStore;
   /** Editor assets (working copies), for previews / 3D textures. */
   renderAssets: StudioRenderAssets;
+  /** Undo steps, for the screens without the editor's bar. */
+  history: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void };
   /** Bumps on every document / photo / font change: refresh a 3D texture only when it changes. */
   version: number;
   productColor: string | null;
@@ -335,7 +337,7 @@ export function StudioApp({
   // A magic mug prints on white ceramic (the black coating clears when hot): design on white.
   const productColor = colorOverride ? colorOverride : kind === "mug" && isMagicMug(product.slug, product.name, typeof item?.sku === "string" ? item.sku : null) ? "#ffffff" : itemColor(kind, item, variant);
   const whiteAs: string | undefined = whiteOnMug(kind, product, productColor);
-  const walkIn: boolean = host != null;
+  const walkIn: boolean = host?.walkIn != null;
   const productSpecs: StudioSurfaceSpec[] = useMemo(() => {
     const base: StudioSurfaceSpec[] = specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item));
     return whiteAs || walkIn ? base.map((s) => ({ ...s, ...(whiteAs ? { whiteAs } : {}), ...(walkIn ? { walkIn } : {}) })) : base;
@@ -361,7 +363,7 @@ export function StudioApp({
   }, [doc]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const assets = useRef<StudioAssetStore>(null as unknown as StudioAssetStore);
-  if (!assets.current) assets.current = new StudioAssetStore(host != null);
+  if (!assets.current) assets.current = new StudioAssetStore(host?.walkIn != null);
   const [assetsTick, setAssetsTick] = useState(0);
   useEffect(() => assets.current.subscribe(() => setAssetsTick((n) => n + 1)), []);
   const [fontsTick, setFontsTick] = useState(0);
@@ -419,8 +421,8 @@ export function StudioApp({
     [kind, product.variants],
   );
 
-  // A host page: one choice for all its steps.
-  const hostVariant: string | undefined = host?.variantId;
+  // A walk-in page: one choice for all its steps.
+  const hostVariant: string | undefined = host?.walkIn?.variantId;
   const ownVariant: string | undefined = variant?.id;
   const hostSync = useRef({ host, changeVariant, ownVariant });
   useEffect(() => {
@@ -430,7 +432,7 @@ export function StudioApp({
     if (hostVariant && hostVariant !== hostSync.current.ownVariant) hostSync.current.changeVariant(hostVariant);
   }, [hostVariant]);
   useEffect(() => {
-    if (ownVariant) hostSync.current.host?.onVariant?.(ownVariant);
+    if (ownVariant) hostSync.current.host?.walkIn?.onVariant(ownVariant);
   }, [ownVariant]);
 
   // ─── Edited surface (business cards: front / back) ─────────────────────
@@ -641,6 +643,8 @@ export function StudioApp({
   const selected: StudioLayer | null = surface.layers.find((l) => l.id === selectedId) ?? null;
   const renderAssets = assets.current.editorAssets();
 
+  const canUndo = (hist?.past.length ?? 0) > 0;
+  const canRedo = (hist?.future.length ?? 0) > 0;
   const api: StudioEditorApi = {
     kind,
     lang,
@@ -665,6 +669,7 @@ export function StudioApp({
     select: setSelectedId,
     assets: assets.current,
     renderAssets,
+    history: { canUndo, canRedo, undo, redo },
     version,
     productColor,
     openTool,
@@ -815,8 +820,6 @@ export function StudioApp({
   ) : null;
 
   const backHref = href(`/shop/p/${product.slug}`);
-  const canUndo = (hist?.past.length ?? 0) > 0;
-  const canRedo = (hist?.future.length ?? 0) > 0;
 
   // Inside a host's frame (header, step bar, footer) the Studio fills what is left; its own bar is the editor's tools only.
   const root: string = host ? "absolute inset-0 flex flex-col overflow-hidden bg-white" : "fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white";

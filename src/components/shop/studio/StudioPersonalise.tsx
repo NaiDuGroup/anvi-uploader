@@ -8,7 +8,6 @@ import { imageEffectiveDpi } from "@/lib/studio/document";
 import { studioPhotoT } from "@/lib/studio/i18n.photo";
 import { orientedSize } from "@/lib/studio/photoEdit";
 import { fitAllTextBoxes } from "@/lib/studio/fonts";
-import { studioShopT } from "@/lib/studio/i18n.shop";
 import { studioStartT } from "@/lib/studio/i18n.start";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDraft";
@@ -23,14 +22,11 @@ import { pillowSideDoc, pillowSides } from "@/lib/studio/pillow";
 import { photoDpiNorm, studioQualityMessage } from "@/lib/studio/quality";
 import { plainSlotText } from "@/lib/studio/thermosText";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
-import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
-import { OptionPicker } from "../ProductBits";
-import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
 import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
 import { constructorT } from "@/lib/studio/i18n.constructor";
-import { StudioHostAction, StudioHostChoice, StudioHostInkNote, useStudioHost, useStudioQuote } from "./StudioHost";
-import { StudioPillowFormat, StudioPillowNotes, StudioPillowSides } from "./StudioPillowSides";
+import { StudioHostAction, StudioHostChoice, StudioHostInkNote, StudioHostUndo, useStudioHost, useStudioQuote } from "./StudioHost";
+import { StudioPillowFormat, StudioPillowSides } from "./StudioPillowSides";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
@@ -51,23 +47,18 @@ export function StudioPersonalise({
   api,
   onEdit,
   onContinue,
-  onBack,
   note = null,
 }: {
   api: StudioEditorApi;
   /** Full editor (optionally with a layer selected). */
   onEdit: (layerId?: string | null) => void;
   onContinue: () => void;
-  /** Back to the templates. */
-  onBack: () => void;
   /** Said once about the file just opened (a PDF of several pages). */
   note?: string | null;
 }) {
   const ts = studioStartT(api.lang);
   const tc = constructorT(api.lang);
-  const t = studioShopT(api.lang);
-  const { t: shopT } = useShopLang();
-  const host = useStudioHost();
+  const walkIn = useStudioHost()?.walkIn;
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
   const pillow: boolean = api.kind === "pillow";
@@ -85,8 +76,6 @@ export function StudioPersonalise({
   // Opens turned like the template thumbnail (towards the photos); the buttons turn it a quarter at a time.
   const [auto] = useState<number>(() => (radiusMm ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
   const [view, setView] = useState<0 | 1 | 2 | null>(null);
-  const colorChoices = useMemo(() => studioColorChoices(api.product.variants), [api.product.variants]);
-  const tpl = studioTemplateById(api.doc.templateId);
   const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
   const quoteLine = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, 1, sides) : null), [api.kind, api.product, api.variant, sides]);
   const quote = useStudioQuote(quoteLine, api.lang, api.variant, 1, sides);
@@ -119,7 +108,7 @@ export function StudioPersonalise({
     }
     onEdit(it.layerId ?? null);
   };
-  const keptNote: ReactNode = layout || host ? <StudioKeptNote api={api} /> : null;
+  const keptNote: ReactNode = <StudioKeptNote api={api} />;
   const layerOf = (id: string) => api.doc.surfaces.flatMap((s) => s.layers).find((l) => l.id === id);
 
   return (
@@ -129,24 +118,13 @@ export function StudioPersonalise({
       data-studio-personalise
     >
       <div className="flex min-w-0 flex-col gap-1 md:col-start-2 md:row-start-1">
-        {host ? (
-          <>
-            <ConstructorTitle title={tc("customiseTitle")} lead={tc("customiseLead")} />
+        
+            <div className="flex items-start justify-between gap-3">
+              <ConstructorTitle title={tc("customiseTitle")} lead={tc("customiseLead")} />
+              <StudioHostUndo api={api} />
+            </div>
             {note ? <p role="status" className="m-0 mt-1 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]">{note}</p> : null}
-          </>
-        ) : (
-          <>
-            <button type="button" onClick={onBack} className="flex min-h-11 items-center gap-1 self-start text-sm font-bold text-(--muted)">
-              <Icon d={STUDIO_ICONS.back} size={18} />
-              {ts("otherTemplate")}
-            </button>
-            <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{ts("personaliseTitle")}</h1>
-            <p className="m-0 text-sm text-(--muted)">
-              {tpl ? `${ts("templateFor", { name: tpl.name[api.lang] })} · ` : ""}
-              {ts("personaliseLead")}
-            </p>
-          </>
-        )}
+          
       </div>
       {/* Phones: title, a compact picture, then the form; desktop: picture on the left, sticky. */}
       <div className="flex min-w-0 flex-col gap-3 md:sticky md:top-4 md:col-start-1 md:row-span-2 md:row-start-1">
@@ -177,30 +155,17 @@ export function StudioPersonalise({
             ))}
           </div>
         ) : null}
-        {host ? (
-          <>
+        
             <StudioHostInkNote api={api} />
             <StudioHostChoice api={api} />
-          </>
-        ) : hasColorChoice(colorChoices) ? (
-          <OptionPicker
-            title={pillow ? studioPillowT(api.lang)("fabric") : ts("color")}
-            chips={pillow}
-            options={colorChoices.map((c) => ({
-              ...c,
-              disabledLabel: shopT("optionOutOfStock", { name: c.label }),
-            }))}
-            value={api.variant?.id ?? ""}
-            onChange={(k) => api.setVariant(k)}
-          />
-        ) : null}
-        {pillow && !host ? <StudioPillowNotes api={api} /> : null}
+          
+        
       </div>
 
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {pillow ? <StudioPillowFormat api={api} /> : null}
         {pillow ? <StudioPillowSides api={api} block /> : null}
-        {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : host && q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
+        {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
         {layout && (canTurn || api.doc.kept) ? null : keptNote}
         {layout && (canTurn || api.doc.kept) ? (
           <div className="flex flex-col gap-2" data-studio-layout-switch>
@@ -248,7 +213,7 @@ export function StudioPersonalise({
                 label={s.field === "text" || !FIELD_LABEL[s.field] ? ts("slotText", { n: s.index }) : ts(FIELD_LABEL[s.field]!)}
                 layer={layerOf(s.layerId) as StudioTextLayer}
                 upright={layout === "across"}
-                hint={host ? tc("writeHere") : undefined}
+                hint={tc("writeHere")}
                 onChange={(v) => api.updateDoc((d) => fitAllTextBoxes(setSlotText(d, s.layerId, v), "all"), `personalise:${s.layerId}`)}
               />
             ),
@@ -257,32 +222,17 @@ export function StudioPersonalise({
 
         {q.red || q.yellow ? <StudioQualityList q={q} lang={api.lang} onPick={(it) => pickItem(it)} /> : null}
 
-        {host ? (
-          <StudioHostAction data-studio-personalise-continue onClick={go} disabled={q.blocks} note={red ? studioQualityMessage(red, api.lang).title : undefined}>
+        <StudioHostAction data-studio-personalise-continue onClick={go} disabled={q.blocks} note={red ? studioQualityMessage(red, api.lang).title : undefined}>
             {tc(api.item?.has3dPreview === false ? "toCheck" : "toCheck3d")}
-            {price != null && !host.hidePrice ? ` · ${formatPrice(price, api.lang)}` : ""}
+            {price != null && !walkIn?.hidePrice ? ` · ${formatPrice(price, api.lang)}` : ""}
           </StudioHostAction>
-        ) : null}
-        <div className={host ? "" : "sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t border-(--line) bg-white px-4 py-3 md:static md:mx-0 md:border-0 md:p-0"}>
-          {host ? null : (<>
-          <button
-            type="button"
-            data-studio-personalise-continue
-            onClick={go}
-            disabled={q.blocks}
-            title={q.blocks ? t("qualityBlocked") : undefined}
-            className="shop-btn-dark flex min-h-13 items-center justify-center gap-2 rounded-xl bg-(--ink) px-5 py-3 text-[17px] font-extrabold text-white disabled:opacity-40"
-          >
-            <span>{ts("continue")}</span>
-            {price != null ? <span className="font-bold opacity-80">· {formatPrice(price, api.lang)}</span> : null}
-          </button>
-          {q.blocks ? <span className="text-center text-xs font-bold text-[#a82e22]">{t("qualityBlocked")}</span> : null}
-          </>)}
+        <div className="">
+          
           <button
             type="button"
             data-studio-personalise-edit
             onClick={() => onEdit(null)}
-            className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 py-1.5 font-bold ${host ? "mb-4 w-full" : ""}`}
+            className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 py-1.5 font-bold ${"mb-4 w-full"}`}
           >
             <span>{ts("editMore")}</span>
             <span className="text-xs font-semibold text-(--muted)">{ts("editMoreSub")}</span>
@@ -372,7 +322,6 @@ function TextSlot({ label, layer, upright, hint, onChange }: { label: string; /*
 
 /** A photo slot: picture with drag-to-frame, zoom, change. */
 function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi; assets: StudioRenderAssets; layer: StudioImageLayer | undefined; label: string; /** Fields of this design. */ slots: number }) {
-  const host = useStudioHost();
   const ts = studioStartT(api.lang);
   const input = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -490,7 +439,7 @@ function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi;
             {layer.src ? ts("photoChange") : ts("photoPick")}
           </button>
           {/* Walk-in: a template may go without one of its photos (a photo layout does by itself). */}
-          {host && !layer.src && slots > 1 && !isPhotoLayoutId(api.doc.templateId) ? (
+          {!layer.src && slots > 1 && !isPhotoLayoutId(api.doc.templateId) ? (
             <button type="button" data-studio-slot-remove onClick={() => api.setDoc(removePhotoSpot(api.doc, layer.id))} className="min-h-11 text-sm font-semibold text-(--muted) underline">
               {tc("noPhoto")}
             </button>
@@ -519,7 +468,7 @@ function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi;
           ) : null}
         </div>
       </div>
-      {host && layer.src ? (
+      {layer.src ? (
         <Segmented
           label={tc("photoFit")}
           options={[
@@ -530,7 +479,7 @@ function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi;
           onChange={(v) => set({ fit: v === "contain" ? "contain" : undefined, crop: { zoom: 1, ox: 0, oy: 0 } })}
         />
       ) : null}
-      {host && offShape ? (
+      {offShape ? (
         <p role="status" className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-[13px] font-semibold text-[#6b5910]" data-studio-offshape={whole ? "contain" : "cover"}>
           {tc(whole ? "offShapeWhole" : "offShapeFill", { size: `${String(Math.round(api.spec.widthMm) / 10).replace(".", api.lang === "en" ? "." : ",")} × ${String(Math.round(api.spec.heightMm) / 10).replace(".", api.lang === "en" ? "." : ",")}` })}
         </p>

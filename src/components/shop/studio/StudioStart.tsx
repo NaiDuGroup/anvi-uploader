@@ -46,7 +46,9 @@ import { formatPrice } from "@/lib/storefront/format";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { studioViewsT } from "@/lib/studio/i18n.views";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
-import { StudioHostAction, useStudioHost } from "./StudioHost";
+import { studioQuoteLine } from "@/lib/studio/productLine";
+import { useShopLang } from "../ShopLangProvider";
+import { StudioHostAction, useStudioHost, useStudioQuote } from "./StudioHost";
 import { PICTURE_ASPECT, PICTURE_BG, cachedPicture, pictureSize, queuePicture, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import { Icon, STUDIO_ICONS, inputCls } from "./StudioUi";
 
@@ -227,6 +229,7 @@ export function TemplateGrid({
   ownWayFirst = false,
   occasion = null,
   picked,
+  layouts = false,
 }: {
   api: StudioEditorApi;
   fields: StudioFields;
@@ -245,6 +248,8 @@ export function TemplateGrid({
   occasion?: StudioOccasion | null;
   /** In a host: the template marked for «Далее» (`PHOTO_ONLY`: the photo alone), not only the one the document is made of. */
   picked?: string | null;
+  /** On a walk-in page: the old photo layouts first (`photoLayouts.ts`); anvi.md's gallery does not have them. */
+  layouts?: boolean;
 }) {
   const t = studioShopT(api.lang);
   const ts = studioStartT(api.lang);
@@ -252,13 +257,12 @@ export function TemplateGrid({
   const assets = useStableAssets(api.renderAssets);
   const forHost: boolean = picked !== undefined;
   const list = useMemo(() => {
-    // In a host the old photo layouts come first (`photoLayouts.ts`); anvi.md's gallery does not have them.
-    const own: StudioTemplate[] = forHost && !filter.occasion ? photoLayoutsFor(api.kind) : [];
+    const own: StudioTemplate[] = layouts && !filter.occasion ? photoLayoutsFor(api.kind) : [];
     const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, filter)];
     const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length, forHost && !!fields.name);
     const fit = readableFirst(all, api.kind, api.specs, api.productColor);
     return occasion ? [...fit.filter((x) => x.occasion === occasion), ...fit.filter((x) => x.occasion !== occasion)] : fit;
-  }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost, fields.name]);
+  }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost, layouts, fields.name]);
   const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look, productColor: api.productColor };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const markCls: string = picked !== undefined ? "border-(--gold) shadow-[0_0_0_1px_var(--gold)]" : "border-(--ink)";
@@ -352,17 +356,14 @@ export function StudioStartScreen({
   onStarter: (update: (s: StudioStarter) => StudioStarter) => void;
   /** The document to work on (fresh id) and where to go: the short form after a template, else the editor. */
   onStart: (doc: StudioDoc, next: "personalise" | "edit", /** Said on the next screen. */ note?: string) => void;
-  /** In a host: on with the design as it is (its template was not changed). */
-  onNext?: () => void;
+  /** On with the design as it is (its template was not changed). */
+  onNext: () => void;
   occasion?: StudioOccasion | null;
 }) {
-  const t = studioShopT(api.lang);
   const ts = studioStartT(api.lang);
   const thermos: boolean = api.kind === "thermos";
-  const pillow: boolean = api.kind === "pillow";
-  const host = useStudioHost();
-  // In a host the customer comes back here: a name changed or wiped out in the design since is the field's too.
-  const [nameDoc] = useState<string | null>(() => (host ? nameInDoc(api.doc) : null));
+  // The customer comes back here: a name changed or wiped out in the design since is the field's too.
+  const [nameDoc] = useState<string | null>(() => (nameInDoc(api.doc)));
   const stale: boolean = nameDoc != null && nameDoc !== starterNow.inDoc;
   const starter: StudioStarter = stale ? { ...starterNow, name: nameDoc!, inDoc: nameDoc! } : starterNow;
   useEffect(() => {
@@ -371,7 +372,6 @@ export function StudioStartScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [nameBefore] = useState<string>(() => nameDoc ?? starter.name.trim());
-  const [filter, setFilter] = useState<Filter>({});
   const [busy, setBusy] = useState<"photos" | "ready" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -382,9 +382,8 @@ export function StudioStartScreen({
   const thumbFields: StudioFields = useMemo(() => (name ? { ...fields, name } : fields), [fields, name]);
   const nameNow: string = starter.name.trim();
   const pickFields: StudioFields = nameNow ? { ...fields, name: nameNow } : fields;
-  const mug: boolean = api.kind === "mug";
-  /** On with a design; in a host a name it has no place for is kept and said there. */
-  const onStart: typeof start = (doc, next, note) => start(host ? keepName(doc, nameNow) : doc, next, note);
+  /** On with a design; a name it has no place for is kept and said there. */
+  const onStart: typeof start = (doc, next, note) => start(keepName(doc, nameNow), next, note);
   // Photos as the customer adjusted them in the design (turn, colours, filter): thumbnails show the same.
   const photos: StudioImageSrc[] = useMemo(() => {
     const edited = new Map<string, StudioImageSrc>();
@@ -432,31 +431,30 @@ export function StudioStartScreen({
     }
   };
 
-  // In a host the customer comes back here: a name changed meanwhile wins over the one in the design.
+  // A name changed here meanwhile wins over the one in the design.
   const pick = async (tpl: StudioTemplate) => {
     const { doc: fresh0 } = await starterDoc(tpl, { kind: api.kind, specs: api.specs, lang: api.lang, fields: pickFields, photos: [], productColor: api.productColor });
     // Back from «Personalizează»: keep what the customer typed, drop the old theme's own texts.
-    const cur: StudioDoc = host && nameNow !== nameBefore ? renameInDoc(api.doc, nameBefore, nameNow) : api.doc;
+    const cur: StudioDoc = nameNow !== nameBefore ? renameInDoc(api.doc, nameBefore, nameNow) : api.doc;
     const back: boolean = cur.templateId != null && cur.surfaces.some((s) => s.layers.length > 0);
     let doc: StudioDoc = back ? switchTemplateKeepTyped(cur, fresh0) : fresh0;
     const used = new Set(doc.surfaces.flatMap((s) => s.layers).flatMap((l) => (l.kind === "image" && l.src?.localId ? [l.src.localId] : [])));
     doc = fillStarterPhotos(doc, photos.filter((p) => !p.localId || !used.has(p.localId)), { hasLogo: !!fields.logo });
     doc = fitAllTextBoxes(doc, "all");
     // The same template filled again: a name put on it by «Добавить имя» is put there again.
-    if (host && nameNow && cur.templateId === doc.templateId && nameNow === nameBefore && cur.kept?.name == null) doc = withKeptName(keepName(doc, nameNow), api.specs.find((s) => s.id === doc.surfaces[0]!.id) ?? api.specs[0]!, measureText, api.productColor) ?? doc;
+    if (nameNow && cur.templateId === doc.templateId && nameNow === nameBefore && cur.kept?.name == null) doc = withKeptName(keepName(doc, nameNow), api.specs.find((s) => s.id === doc.surfaces[0]!.id) ?? api.specs[0]!, measureText, api.productColor) ?? doc;
     // Cushion: the template is the front's, a back already made stays.
     if (api.kind === "pillow") doc = { ...doc, surfaces: [...doc.surfaces, ...cur.surfaces.filter((s) => !doc.surfaces.some((x) => x.id === s.id))] };
     onStart(doc, "personalise");
   };
 
   const yours: ReactNode = (
-      <section aria-labelledby="studio-yours" data-studio-yours className={host ? "flex flex-wrap items-center gap-2 rounded-2xl bg-[#faf3dc] p-3 md:max-w-[560px]" : "flex flex-col gap-3 rounded-2xl bg-[#faf3dc] p-3 md:flex-row md:items-end md:gap-4 md:p-4"}>
-        <div className={host ? "contents" : "flex min-w-0 flex-1 flex-col gap-2"}>
-          {/* In a host: one line, the templates start on the first screen of a phone. */}
-          <h2 id="studio-yours" className={host ? "m-0 w-full text-[13px] leading-snug font-bold text-[#5c4c10]" : "m-0 text-lg font-extrabold"}>
-            {host ? constructorT(api.lang)("yours") : ts(thermos ? "yoursTitleThermos" : "yoursTitle")}
+      <section aria-labelledby="studio-yours" data-studio-yours className="flex flex-wrap items-center gap-2 rounded-2xl bg-[#faf3dc] p-3 md:max-w-[560px]">
+        <div className="contents">
+          {/* One line: the templates start on the first screen of a phone. */}
+          <h2 id="studio-yours" className="m-0 w-full text-[13px] leading-snug font-bold text-[#5c4c10]">
+            {constructorT(api.lang)("yours")}
           </h2>
-          <p hidden={host != null} className="m-0 text-[13px] text-[#5c4c10]">{mug ? ts("yoursLead") : thermos ? ts("yoursLeadThermos") : ts("yoursLeadOther")}</p>
           <div className="flex flex-wrap items-center gap-2">
             {photos.map((p, i) => (
               <span key={p.localId ?? i} className="relative h-14 w-14 flex-none overflow-hidden rounded-xl border-2 border-white bg-white shadow-sm">
@@ -477,7 +475,7 @@ export function StudioStartScreen({
               disabled={busy != null}
               aria-busy={busy === "photos"}
               onClick={() => photoInput.current?.click()}
-              className={host ? "flex min-h-11 items-center gap-2 rounded-xl border-[1.5px] border-(--line2) bg-white px-3.5 text-sm font-bold disabled:opacity-60" : "shop-btn-dark flex min-h-12 items-center gap-2 rounded-xl bg-(--ink) px-4 font-extrabold text-white disabled:opacity-60"}
+              className="flex min-h-11 items-center gap-2 rounded-xl border-[1.5px] border-(--line2) bg-white px-3.5 text-sm font-bold disabled:opacity-60"
             >
               {busy === "photos" ? (
                 <span className="h-5 w-5 animate-spin rounded-full border-[3px] border-current border-t-transparent" aria-hidden="true" />
@@ -487,15 +485,15 @@ export function StudioStartScreen({
               <span aria-live="polite">{busy === "photos" ? ts("photosBusy") : starter.photos.length ? ts("photosAddMore") : ts("photosAdd")}</span>
             </button>
           </div>
-          {host ? null : <span className="text-xs text-[#5c4c10]">{ts("photosHint")}</span>}
+          
           {error ? (
             <span role="alert" className="text-xs font-bold text-[#a82e22]">
               {error}
             </span>
           ) : null}
         </div>
-        <label className={host ? "flex min-w-[130px] flex-1 flex-col" : "flex min-w-0 flex-col gap-1 md:w-[300px]"}>
-          <span className={host ? "sr-only" : "text-xs font-bold text-[#5c4c10]"}>{ts("nameLabel")}</span>
+        <label className="flex min-w-[130px] flex-1 flex-col">
+          <span className="sr-only">{ts("nameLabel")}</span>
           <input
             type="text"
             ref={nameInput}
@@ -503,7 +501,7 @@ export function StudioStartScreen({
             value={starter.name}
             maxLength={60}
             autoComplete="given-name"
-            placeholder={host ? ts("slotName") : ts("namePlaceholder")}
+            placeholder={ts("slotName")}
             onChange={(e) => {
               const name = e.target.value;
               onStarter((s) => ({ ...s, name }));
@@ -533,7 +531,7 @@ export function StudioStartScreen({
       <input
         ref={readyInput}
         type="file"
-        accept={host ? `${STUDIO_PHOTO_TYPES.join(",")},application/pdf,.pdf` : STUDIO_PHOTO_TYPES.join(",")}
+        accept={`${STUDIO_PHOTO_TYPES.join(",")},application/pdf,.pdf`}
         className="sr-only"
         tabIndex={-1}
         aria-hidden="true"
@@ -545,9 +543,7 @@ export function StudioStartScreen({
           setBusy("ready");
           setReadyError(null);
           try {
-            if (host) return await openReady(f);
-            const a = await api.assets.addFile(f);
-            onStart(photoOnlyDoc(api.kind, api.specs, { localId: a.localId, naturalW: a.naturalW, naturalH: a.naturalH, mime: a.mime }), "edit");
+            await openReady(f);
           } finally {
             setBusy(null);
           }
@@ -555,65 +551,7 @@ export function StudioStartScreen({
       />
     </>
   );
-  if (host) return <HostStart api={api} fields={thumbFields} photos={photos} yours={yours} inputs={inputs} busy={busy != null} onPick={pick} onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")} onReady={() => readyInput.current?.click()} readyBusy={busy === "ready"} readyError={readyError} onBlank={() => onStart(blank(), "edit")} onNext={() => onNext?.()} renamed={nameNow !== nameBefore} />;
-
-  const big = "flex min-h-[64px] w-full items-center gap-3 rounded-2xl border-[1.5px] border-(--line) bg-white p-3 text-left hover:border-(--ink)";
-  return (
-    <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-5 md:px-6">
-      <div className="flex flex-col gap-1">
-        <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{t("startTitle")}</h1>
-        <p className="m-0 text-sm text-(--muted)">{t("startLead", { product: api.product.name })}</p>
-      </div>
-      {yours}
-      {inputs}
-      {pillow ? <StudioPillowNotes api={api} /> : null}
-      {pillow ? <StudioPillowFormat api={api} /> : null}
-      <section className="flex min-w-0 flex-col gap-3">
-        <h2 className="m-0 text-lg font-extrabold">{t("startTemplates")}</h2>
-        {/* Few thermos templates, in two groups: nothing to filter. */}
-        {thermos || pillow ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
-        <TemplateGrid
-          api={api}
-          fields={thumbFields}
-          filter={filter}
-          occasion={occasion}
-          photos={photos}
-          columns={api.kind === "notebook" ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" : api.kind === "pen" ? "grid-cols-2 lg:grid-cols-3" : "grid-cols-2 lg:grid-cols-4"}
-          onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")}
-          onPick={(tpl) => void pick(tpl)}
-          last={
-            mug || thermos ? <StudioDesignerCard kind={thermos ? "thermos" : "mug"} slug={api.product.slug} variant={api.variant?.label ?? null} productName={api.product.name} className="h-full w-full" /> : undefined
-          }
-        />
-      </section>
-      <div className={`grid gap-2 sm:grid-cols-2 ${thermos ? "lg:grid-cols-3" : ""}`}>
-        <button type="button" className={big} disabled={busy != null} aria-busy={busy === "ready"} onClick={() => readyInput.current?.click()}>
-          <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-(--soft)">
-            {busy === "ready" ? (
-              <span className="h-5 w-5 animate-spin rounded-full border-[3px] border-current border-t-transparent" aria-hidden="true" />
-            ) : (
-              <Icon d={STUDIO_ICONS.crop} size={22} />
-            )}
-          </span>
-          <span className="flex min-w-0 flex-col">
-            <b className="text-[15px]">{ts("readyDesign")}</b>
-            <span className="text-xs text-(--muted)">{thermos ? ts("readyDesignThermos") : t("startUploadSub")}</span>
-          </span>
-        </button>
-        {(thermos ? (["along", "across"] as const) : (["along"] as const)).map((way) => (
-          <button key={way} type="button" className={big} data-studio-blank={way} onClick={() => onStart(blank(way), "edit")}>
-            <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-(--soft)">
-              <Icon d={STUDIO_ICONS.text} size={22} />
-            </span>
-            <span className="flex min-w-0 flex-col">
-              <b className="text-[15px]">{t("startBlank")}</b>
-              <span className="text-xs text-(--muted)">{thermos ? ts(way === "along" ? "groupAlong" : "groupAcross") : t("startBlankSub")}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+  return <HostStart api={api} fields={thumbFields} photos={photos} yours={yours} inputs={inputs} busy={busy != null} onPick={pick} onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")} onReady={() => readyInput.current?.click()} readyBusy={busy === "ready"} readyError={readyError} onBlank={(way) => onStart(blank(way), "edit")} onNext={onNext} renamed={nameNow !== nameBefore} occasion={occasion} />;
 }
 
 /**
@@ -636,6 +574,7 @@ function HostStart({
   onBlank,
   onNext,
   renamed,
+  occasion,
 }: {
   api: StudioEditorApi;
   fields: StudioFields;
@@ -648,12 +587,17 @@ function HostStart({
   onReady: () => void;
   readyBusy: boolean;
   readyError: string | null;
-  onBlank: () => void;
+  onBlank: (way: "along" | "across") => void;
   onNext: () => void;
   /** The name was changed here since the design was made. */
   renamed: boolean;
+  occasion: StudioOccasion | null;
 }) {
   const host = useStudioHost()!;
+  const walkIn = host.walkIn;
+  const ts = studioStartT(api.lang);
+  const thermos: boolean = api.kind === "thermos";
+  const layouts: boolean = walkIn != null;
   const tc = constructorT(api.lang);
   const pillow: boolean = api.kind === "pillow";
   const { product, variant } = api;
@@ -662,7 +606,10 @@ function HostStart({
   /** What the design on hand was started from; a blank or ready one has no template. */
   const own: string | null = made ? api.doc.templateId : null;
   const [filter, setFilter] = useState<Filter>({});
-  const list = useMemo(() => orderTemplatesForPhotos([...photoLayoutsFor(api.kind), ...studioTemplatesFor(api.kind)], api.kind, photos.length, !!fields.name), [api.kind, photos.length, fields.name]);
+  const list = useMemo(() => {
+    const all = orderTemplatesForPhotos([...(layouts ? photoLayoutsFor(api.kind) : []), ...studioTemplatesFor(api.kind)], api.kind, photos.length, !!fields.name);
+    return occasion ? [...all.filter((x) => x.occasion === occasion), ...all.filter((x) => x.occasion !== occasion)] : all;
+  }, [api.kind, layouts, photos.length, fields.name, occasion]);
   const [mark, setMark] = useState<string | null>(null);
   const picked: string | null = mark ?? (made ? own : (list[0]?.id ?? null));
   // Photo or name given here after the design was made go into it too: the same template is filled again.
@@ -686,7 +633,9 @@ function HostStart({
     }
   };
   const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
-  const price: number | null = variant && !host.hidePrice ? (host.priceOf(variant, 1, sides)?.total ?? null) : null;
+  const quoteLine = useMemo(() => (variant ? studioQuoteLine(api.kind, product, variant, 1, sides) : null), [api.kind, product, variant, sides]);
+  const quote = useStudioQuote(quoteLine, api.lang, variant, 1, sides);
+  const price: number | null = walkIn?.hidePrice ? null : quote.status === "done" && quote.line.ok ? quote.line.total : quote.status === "loading" && quote.previous?.ok ? quote.previous.total : null;
   const size = api.specs[0]!;
   const cm = (mm: number) => String(Math.round(mm) / 10).replace(".", api.lang === "en" ? "." : ",");
   const band = size.turned ? { w: size.heightMm, h: size.widthMm } : { w: size.widthMm, h: size.heightMm };
@@ -698,10 +647,12 @@ function HostStart({
       {pillow ? <StudioPillowFormat api={api} /> : null}
       {inputs}
       <button type="button" disabled={busy} onClick={host.onOwnFile ?? onReady} data-constructor-own-file className="flex min-h-[64px] w-full items-center gap-3.5 rounded-2xl border-[1.5px] border-dashed border-(--line2) bg-white px-4 py-3 text-left hover:border-(--ink) md:max-w-[560px]">
-        <UploadIcon size={22} />
+        <span className="flex-none">
+          <UploadIcon size={22} />
+        </span>
         <span className="flex min-w-0 flex-col">
           <b className="text-[15px]">{tc("ownFile")}</b>
-          <span className="text-xs text-(--muted)" aria-live="polite">{readyBusy ? tc("fileBusy") : pillow ? tc("ownFilePillow") : tc("ownFileHint", { size: `${cm(band.w)} × ${cm(band.h)}` })}</span>
+          <span className="text-xs text-(--muted)" aria-live="polite">{readyBusy ? tc("fileBusy") : pillow ? tc("ownFilePillow") : thermos && !walkIn ? ts("readyDesignThermos") : tc("ownFileHint", { size: `${cm(band.w)} × ${cm(band.h)}` })}</span>
         </span>
       </button>
       {readyError ? (
@@ -712,21 +663,35 @@ function HostStart({
       {yours}
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{tc("templates")}</h2>
-        {photoLayoutsFor(api.kind).length ? <HostFilter lang={api.lang} filter={filter} onFilter={setFilter} /> : null}
+        {walkIn ? (
+          photoLayoutsFor(api.kind).length ? <HostFilter lang={api.lang} filter={filter} onFilter={setFilter} /> : null
+        ) : thermos || pillow ? null : (
+          <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />
+        )}
         <TemplateGrid
           api={api}
           fields={fields}
           filter={filter}
           photos={photos}
           picked={picked}
+          layouts={layouts}
+          occasion={occasion}
           columns={api.kind === "notebook" ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" : "grid-cols-2 lg:grid-cols-4"}
           onPhotoOnly={() => setMark(PHOTO_ONLY)}
           onPick={(tpl) => setMark(tpl.id)}
+          last={
+            !walkIn && (api.kind === "mug" || thermos) ? <StudioDesignerCard kind={thermos ? "thermos" : "mug"} slug={product.slug} variant={variant?.label ?? null} productName={product.name} className="h-full w-full" /> : undefined
+          }
         />
       </section>
-      <button type="button" data-studio-blank="along" onClick={onBlank} className="flex min-h-12 items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 font-bold md:self-start">
-        {tc("blank")}
-      </button>
+      <div className="flex flex-col gap-2 md:flex-row">
+        {(thermos && !walkIn ? (["along", "across"] as const) : (["along"] as const)).map((way) => (
+          <button key={way} type="button" data-studio-blank={way} onClick={() => onBlank(way)} className="flex min-h-12 flex-col items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 py-1 font-bold md:self-start">
+            {tc("blank")}
+            {thermos && !walkIn ? <span className="text-xs font-semibold text-(--muted)">{ts(way === "along" ? "groupAlong" : "groupAcross")}</span> : null}
+          </button>
+        ))}
+      </div>
       {host.startNote}
       <StudioHostAction onClick={() => void go()} disabled={busy || going || (picked == null && !made)}>
         {tc("next")}
@@ -754,12 +719,15 @@ function HostFilter({ lang, filter, onFilter }: { lang: ShopLang; filter: Filter
 
 /** The one place the colour / cover / volume is asked. */
 function HostVariants({ api }: { api: StudioEditorApi }) {
-  const host = useStudioHost()!;
+  const walkIn = useStudioHost()!.walkIn;
+  const { t: shopT } = useShopLang();
   const { variants } = api.product;
+  // Sold out on anvi.md: named, not to be picked. On a walk-in page the order waits for the stock.
+  const gone = new Map<string, string>(walkIn ? [] : studioColorChoices(variants).flatMap((c) => (c.disabled ? [[c.key, shopT("optionOutOfStock", { name: c.label })] as const] : [])));
   const kind = studioVariantChoiceKind(variants);
   const title: string = api.kind === "pillow" ? studioPillowT(api.lang)("fabric") : kind === "volume" ? studioViewsT(api.lang)("volume") : kind === "variant" ? studioViewsT(api.lang)("variant") : studioShopT(api.lang)("color");
   if (kind === "color")
-    return <OptionPicker title={`${title}: ${api.variant?.label ?? ""}`} options={studioColorChoices(variants)} value={api.variant?.id ?? ""} onChange={api.setVariant} />;
+    return <OptionPicker title={`${title}: ${api.variant?.label ?? ""}`} options={studioColorChoices(variants).map((c) => ({ ...c, ...(gone.has(c.key) ? { disabledLabel: gone.get(c.key) } : {}) }))} value={api.variant?.id ?? ""} onChange={api.setVariant} />;
   return (
     <div className="flex flex-col gap-2.5" role="group" aria-label={title}>
       <b className="text-[15px]">{title}</b>
@@ -768,9 +736,9 @@ function HostVariants({ api }: { api: StudioEditorApi }) {
           const on: boolean = v.id === api.variant?.id;
           // «Сатин 40×40 см»: the size on its own line.
           const [, name, size] = /^(.*?)(?:,?\s+(\d+\s*[×x]\s*\d+.*))?$/.exec(v.label) ?? [null, v.label, undefined];
-          const price: number | null = host.hidePrice ? null : (host.priceOf(v, 1, 1)?.total ?? null);
+          const price: number | null = !walkIn ? v.price : walkIn.hidePrice ? null : (walkIn.priceOf(v, 1, 1)?.total ?? null);
           return (
-            <button key={v.id} type="button" aria-pressed={on} data-constructor-variant={v.fabric ?? v.id} onClick={() => api.setVariant(v.id)} className={`flex min-h-14 flex-col items-center justify-center rounded-xl border-[1.5px] px-1 py-2 text-center text-[13px] leading-snug ${on ? "border-(--gold) bg-[#faf3dc]" : "border-(--line2) bg-white"}`}>
+            <button key={v.id} type="button" aria-pressed={on} data-constructor-variant={v.fabric ?? v.id} disabled={gone.has(v.id)} aria-label={gone.get(v.id)} onClick={() => api.setVariant(v.id)} className={`flex min-h-14 flex-col items-center justify-center rounded-xl border-[1.5px] px-1 py-2 text-center text-[13px] leading-snug disabled:opacity-40 ${on ? "border-(--gold) bg-[#faf3dc]" : "border-(--line2) bg-white"}`}>
               <b>{name}</b>
               {size ? <span className="text-[11px]">{size}</span> : null}
               {price != null ? <span className="text-[11px]">{formatPrice(price, api.lang)}</span> : null}
@@ -803,8 +771,8 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
   const t = studioShopT(api.lang);
   const [filter, setFilter] = useState<Filter>({});
   const [note, setNote] = useState(false);
-  /** In a host: the photo layouts are offered here too. */
-  const layouts: boolean = useStudioHost() != null && photoLayoutsFor(api.kind).length > 0;
+  /** On a walk-in page: the photo layouts are offered here too. */
+  const layouts: boolean = useStudioHost()?.walkIn != null && photoLayoutsFor(api.kind).length > 0;
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <h2 className="m-0 text-base font-extrabold">{t("templatesPanel")}</h2>
@@ -822,6 +790,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
         filter={filter}
         columns="grid-cols-2"
         picked={layouts ? api.doc.templateId : undefined}
+        layouts={layouts}
         ownWayFirst
         onPick={async (tpl) => {
           const { doc: fresh } = await studioDocFromTemplate(tpl, api.kind, api.specs, api.lang, fields, api.productColor);

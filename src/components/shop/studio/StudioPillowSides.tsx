@@ -27,7 +27,7 @@ export function StudioPillowSides({ api, block = false }: { api: StudioEditorApi
   const extra: number | null = api.variant?.secondSidePrice ?? null;
   // A cover without a second-side price is printed on the front only.
   if (extra == null && !hasBack) return null;
-  const price: string | null = extra != null && !host?.hidePrice ? formatPrice(extra, api.lang) : null;
+  const price: string | null = extra != null && !host?.walkIn?.hidePrice ? formatPrice(extra, api.lang) : null;
   const tab = (on: boolean) => `flex min-h-11 items-center justify-center gap-1.5 rounded-[9px] px-3.5 text-sm font-bold whitespace-nowrap md:min-h-10 ${block ? "flex-1" : ""} ${on ? "bg-(--ink) text-white" : "text-(--ink)"}`;
   const add = (start: "copy" | "blank") => {
     let next: StudioDoc = addPillowBack(api.doc, api.specs, start);
@@ -195,8 +195,8 @@ function BackChooser({ title, lead, t, onPick, onClose }: { title: string; lead:
 export function StudioPillowNotes({ api, approx = false }: { api: StudioEditorApi; approx?: boolean }) {
   const t = studioPillowT(api.lang);
   const fabric = api.variant?.fabric;
-  // In a host it was said where the cover was chosen.
-  const said: boolean = useStudioHost() != null && approx;
+  // On a walk-in page it was said where the cover was chosen (the shop opens a design here directly too).
+  const said: boolean = useStudioHost()?.walkIn != null && approx;
   const note: string | null = said ? null : fabric === "linen" ? t("linenWhite") : fabric === "sequin" ? t("sequinNote") : null;
   if (!note && !approx) return null;
   return (
