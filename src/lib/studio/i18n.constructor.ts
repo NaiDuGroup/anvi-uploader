@@ -70,6 +70,10 @@ export const constructorT = defineStudioStrings({
     otherNotes: "Scrie ce produs vrei: forma, culoarea, mărimea.",
     fileOffShape: "Fișierul are altă formă decât zona de tipar ({size}): va ieși mic sau tăiat.",
     filePdf: "Fișierul nu se poate arăta aici. Îl verificăm înainte de tipar.",
+    heatShows: "apare la cald",
+    writeHere: "Scrie textul tău",
+    pdfFirst: "Din PDF folosim doar prima pagină din {n}.",
+    whiteNote: "Albul nu se tipărește: locurile deschise iau culoarea cănii, fotografia arată mai închisă.",
   },
   ru: {
     stepModel: "Модель",
@@ -139,6 +143,10 @@ export const constructorT = defineStudioStrings({
     otherNotes: "Напишите, какое изделие нужно: форма, цвет, размер.",
     fileOffShape: "Файл другой формы, чем зона печати ({size}): выйдет мелко или обрежется.",
     filePdf: "Этот файл нельзя показать здесь. Мы проверим его перед печатью.",
+    heatShows: "проявляется от горячего",
+    writeHere: "Напишите свой текст",
+    pdfFirst: "Из PDF берём только первую страницу, всего их {n}.",
+    whiteNote: "Белый не печатается: светлые места станут цвета кружки, фото будет темнее.",
   },
   en: {
     stepModel: "Model",
@@ -208,5 +216,9 @@ export const constructorT = defineStudioStrings({
     otherNotes: "Tell us which product you need: shape, colour, size.",
     fileOffShape: "The file has another shape than the print area ({size}): it will come out small or cropped.",
     filePdf: "This file cannot be shown here. We check it before printing.",
+    heatShows: "shows when hot",
+    writeHere: "Type your text",
+    pdfFirst: "We use only the first page of the PDF (it has {n}).",
+    whiteNote: "White is not printed: light places take the colour of the mug, the photo looks darker.",
   },
 });

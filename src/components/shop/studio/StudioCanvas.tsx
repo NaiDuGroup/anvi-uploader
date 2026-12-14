@@ -4,6 +4,7 @@ import Konva from "konva";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Group, Image as KonvaImage, Layer, Line, Rect, Shape, Stage, Text, Transformer } from "react-konva";
 import {
+  PHOTO_EDGE_SHAPE,
   layerBounds,
   panCrop,
   updateLayer,
@@ -14,7 +15,7 @@ import {
 } from "@/lib/studio/document";
 import { orientedSize } from "@/lib/studio/photoEdit";
 import { readableInk } from "@/lib/studio/contrast";
-import { isSampleText } from "@/lib/studio/walkInPrint";
+import { printedSurface } from "@/lib/studio/walkInPrint";
 import { fitTextBox } from "@/lib/studio/fonts";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { canvasMargin, fitCanvas, selectionPadding, type CanvasReserve } from "@/lib/studio/canvasFit";
@@ -128,6 +129,12 @@ function touchAngle(a: Touch, b: Touch): number {
 export function StudioCanvas(props: StudioCanvasProps) {
   const { doc, spec, assets, redrawKey, selectedId, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, backdrop = null } = props;
   const surface: StudioSurface = doc.surfaces.find((s) => s.id === spec.id) ?? doc.surfaces[0]!;
+  const unprinted: ReadonlySet<string> = useMemo(() => {
+    if (!spec.walkIn) return new Set<string>();
+    const ink = new Set(printedSurface(surface).layers.map((l) => l.id));
+    // (A card waiting for its photo is drawn with the empty spot.)
+    return new Set(surface.layers.filter((l) => !ink.has(l.id) && l.name !== PHOTO_EDGE_SHAPE).map((l) => l.id));
+  }, [spec.walkIn, surface]);
   const W: number = surface.widthMm;
   const H: number = surface.heightMm;
 
@@ -523,8 +530,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
                       const c = nativeOf(ctx);
                       const abs = shape.getAbsoluteScale();
                       c.save();
-                      // Walk-in: an untouched sample is a hint here, it is not printed.
-                      if (spec.walkIn && isSampleText(l, surface)) c.globalAlpha *= 0.35;
+                      // Walk-in: an untouched sample (and the band of no caption) is a hint here, it is not printed.
+                      if (unprinted.has(l.id)) c.globalAlpha *= 0.35;
                       if (Math.abs(abs.x - abs.y) < 1e-3 && abs.x > 0) {
                         c.scale(1 / abs.x, 1 / abs.y);
                         drawLayerLocal(c, l, assets, { pxPerMm: abs.x, placeholders: true, placeholderLabel });

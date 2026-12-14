@@ -104,5 +104,4 @@ export function isMagicMug(...texts: readonly (string | null | undefined)[]): bo
   return isMagicMugText(...texts);
 }
 
-/** Colour of a cold magic mug (the coating; same black as the catalog's «Neagră mată»). */
-export const MAGIC_COLD_HEX = "#1c1c1c";
+export { MAGIC_COLD_HEX } from "./magicMug";

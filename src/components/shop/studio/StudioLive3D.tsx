@@ -116,11 +116,8 @@ function TextureSync({
     renderPreviewCanvas(doc, spec, renderAssets, maxSide, canvas);
     if (cold) {
       // A cold magic mug: the coating hides the print.
-      const ctx = canvas.getContext("2d");
-      if (ctx) {
-        ctx.fillStyle = MAGIC_COLD_HEX;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }
+      // Nothing is drawn over the body, so its own finish shows (the glitter of CTMS-320).
+      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
     }
     markUploaded(texture);
     invalidate();
@@ -218,6 +215,8 @@ function MugScene({
   const c = magic
     ? {
         ...base,
+        // The glitter is in the coating: hot, the body is plain white ceramic.
+        ...(magic === "hot" && base.surface?.finish === "glitter" ? { surface: { ...base.surface, finish: "glossy" as const } } : {}),
         bodyColorHex: magic === "cold" ? MAGIC_COLD_HEX : "#ffffff",
         handleColorHex: MAGIC_COLD_HEX,
         innerColorHex: typeof own.innerColorHex === "string" && own.innerColorHex ? base.innerColorHex : "#ffffff",

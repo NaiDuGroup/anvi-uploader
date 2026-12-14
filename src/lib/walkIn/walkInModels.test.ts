@@ -22,7 +22,13 @@ describe("buildWalkInModels", () => {
     const models = buildWalkInModels("mug", rows, SHOP_PRODUCTS, "en");
     expect(WALK_IN.mug.price(models[2]!.variants[0]!, 2, 1)).toBeNull();
     expect(modelPrice(models[3]!, WALK_IN.mug.price)).toBeNull();
-    expect(modelPrice(models[0]!, WALK_IN.mug.price)).toEqual({ price: 130, from: true });
+    expect(modelPrice(models[0]!, WALK_IN.mug.price)).toEqual({ price: 130, from: true, run: null });
+  });
+
+  it("a heat-changing mug says so, whatever its name", () => {
+    const models = buildWalkInModels("mug", [...rows, row("S1-KB-321", { name: { ro: "Cană magică", ru: "Кружка-хамелеон", en: "Magic mug" } })], SHOP_PRODUCTS, "ru");
+    const heat = models.flatMap((m) => m.variants as WalkInVariant[]).filter((v) => v.heat).map((v) => v.id);
+    expect(heat.sort()).toEqual(["id-CNC-320", "id-S1-KB-321"]);
   });
 
   it("nothing in stock management: only «Другое»", () => {
@@ -47,6 +53,12 @@ describe("prices on screen", () => {
   it("one price per piece; run-size prices of a mug", () => {
     expect(WALK_IN.notebook.price({ ...pen(), tiers: undefined, price: 139 }, 3, 1)).toEqual({ unitPrice: 139, total: 417 });
     expect(WALK_IN.mug.price(pen(), 10, 1)).toEqual({ unitPrice: 45, total: 450 });
+  });
+
+  it("a card shows what one piece costs, the run-size price apart", () => {
+    expect(modelPrice({ variants: [pen()] }, WALK_IN.pen.price)).toEqual({ price: 100, from: false, run: { minQty: 100, price: 22 } });
+    expect(modelPrice({ variants: [pen(), pen(40)] }, WALK_IN.pen.price)).toEqual({ price: 40, from: true, run: { minQty: 100, price: 22 } });
+    expect(modelPrice({ variants: [{ ...pen(), tiers: undefined }] }, WALK_IN.pen.price)).toEqual({ price: 100, from: false, run: null });
   });
 
   it("the steps a dealer sees are the ones he pays", () => {

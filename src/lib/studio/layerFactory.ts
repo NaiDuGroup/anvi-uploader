@@ -61,6 +61,9 @@ export function newTextLayer(area: Area, preset: TextPreset, text: string, fontF
     h,
     rotation: 0,
     text,
+    // A sample until the customer types.
+    placeholder: true,
+    by: "template",
     fontFamily: preset === "title" ? "Playfair Display" : fontFamily,
     bold: preset !== "body",
     sizePt,

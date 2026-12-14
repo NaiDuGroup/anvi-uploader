@@ -36,7 +36,7 @@ import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
 import { runSizePrices } from "@/lib/walkIn/walkInKinds";
 import { constructorT } from "@/lib/studio/i18n.constructor";
-import { StudioHostAction, StudioHostChoice, useStudioHost, useStudioQuote } from "./StudioHost";
+import { StudioHostAction, StudioHostChoice, StudioHostInkNote, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
 import { useStudioApproval } from "./useStudioApproval";
@@ -540,6 +540,7 @@ export function StudioVerifyScreen({
             <FlatPreview api={api} magic={views.magic} side={sideSpec} />
           </>
         )}
+        <StudioHostInkNote api={api} />
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">

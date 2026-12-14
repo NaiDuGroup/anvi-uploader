@@ -202,6 +202,8 @@ export type TplText = {
   room?: readonly [number, number];
   /** The sentence needs it: an untouched sample here stops a walk-in order. */
   needed?: boolean;
+  /** The beginning of a sentence the next text ends (one that ends in a comma is known by it). */
+  half?: boolean;
   /** Upright thermos texts that follow the name: its letters one under another, or its first letters (`thermosText.ts`). */
   mark?: "letters" | "initial";
   /** Business cards: the initials of the company / name (a monogram in place of a missing logo). */
@@ -933,6 +935,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.shadow ? { shadow: { color: "#000000", blurMm: 0.8, dxMm: 0.4, dyMm: 0.4 } } : {}),
         ...(l.bind ? { bind: l.bind } : {}),
         ...(l.bind || l.ph ? { placeholder: true } : {}),
+        by: "template",
         ...(l.bindColor ? { bindColor: l.bindColor } : {}),
         ...(l.slot ? { name: `slot:${l.slot}` } : {}),
         ...(l.mark ? { name: l.mark } : {}),
@@ -1013,7 +1016,7 @@ export function instantiateStudioTemplate(
   let filled: StudioDoc = applyStudioFields(doc, fields);
   // A photo layout has one caption and no field of its own: a name given before the template is it.
   const name: string = fields.name?.trim() ?? "";
-  if (tpl.onBody && name) filled = { ...filled, surfaces: filled.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.placeholder ? { ...l, text: name, placeholder: false } : l)) })) };
+  if (tpl.onBody && name) filled = { ...filled, surfaces: filled.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.placeholder ? { ...l, text: name, placeholder: false, by: "visitor" as const } : l)) })) };
   // Thermos: readable on any body colour, and the template's own colours come back with a white one.
   if (kind === "thermos") return { ...filled, surfaces: filled.surfaces.map((s) => startSizes(startInkSurface(s, productColorHex ?? "#ffffff"))) };
   if (tpl.keepInk) {
@@ -1061,7 +1064,18 @@ export function templateSurface(
     if (built.kind === "image" && built.bind === "logo" && !isSheetKind(kind)) return { ...built, fit: "contain" as const };
     return built.kind === "qr" && site && !built.bind ? { ...built, qr: { type: "url", data: { url: site } } } : built;
   });
+  if (!isSheetKind(kind)) linkHalves(flat, layers, lang);
   return { ...surfaceBase(spec), background: templateBackground(kind, tpl.background, productColorHex), layers };
+}
+
+/** Unfinished words know the text that ends them: the next one, else the one before («Мария, сладких снов!»). `flat` and `layers` match one to one (no flows here). */
+function linkHalves(flat: readonly TplLayer[], layers: StudioLayer[], lang: ShopLang): void {
+  const texts: number[] = flat.flatMap((l, i) => (l.k === "text" && !l.mark ? [i] : []));
+  texts.forEach((i, n) => {
+    const l = flat[i]!;
+    const other: number | undefined = texts[n + 1] ?? texts[n - 1];
+    if (l.k === "text" && other != null && (l.half || /[,:]$/.test(l.text[lang]))) layers[i] = { ...(layers[i] as StudioTextLayer), half: layers[other]!.id };
+  });
 }
 
 /**
@@ -1108,6 +1122,7 @@ function expandFlow(fl: TplFlow, group: string, fields: StudioFields, W: number,
       ...(it.bind ? { bind: it.bind } : {}),
       ...(it.bind && !value ? { placeholder: true } : {}),
       ...(!it.bind && it.slot ? { placeholder: true } : {}),
+      by: value ? "visitor" : "template",
       ...(it.bindColor ? { bindColor: it.bindColor } : {}),
       // A slot keeps its id in the flow name (`cardSlotOf` reads it).
       name: flowName({ group, anchor: fl.anchor ?? "top", top, bottom, gap, list: it.list ?? null, ...(it.slot ? { slot: it.slot } : {}) }),

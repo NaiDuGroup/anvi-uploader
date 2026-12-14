@@ -219,8 +219,8 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
         at("star", 0.2, 0.83, 0.1, "#9fe0ff", -8),
         at("star", 0.52, 0.13, 0.06, "#9fe0ff", 10),
         at("star", 0.82, 0.84, 0.14, "#ffd25e", 12),
-        text({ cy: 0.47, w: 0.86, size: 0.2, font: "Comfortaa", color: "#ffe9a8", bind: "name", text: L("Maria", "Мария", "Maria") }),
-        text({ cy: 0.67, w: 0.8, size: 0.065, font: "Comfortaa", color: "#cfe0ff", text: L("vise frumoase!", "сладких снов!", "sweet dreams!") }),
+        text({ cy: 0.47, w: 0.86, size: 0.2, font: "Comfortaa", color: "#ffe9a8", bind: "name", text: L("Maria", "Мария", "Maria"), needed: true }),
+        text({ cy: 0.67, w: 0.8, size: 0.065, font: "Comfortaa", color: "#cfe0ff", text: L("vise frumoase!", "сладких снов!", "sweet dreams!"), half: true }),
       ],
     },
   },
@@ -232,7 +232,7 @@ export const SQUARE_TEMPLATES: readonly StudioTemplate[] = [
     layouts: {
       square: [
         at("heart", 0.5, 0.2, 0.2, ROSE),
-        text({ cy: 0.47, w: 0.9, size: 0.1, font: "Playfair Display", color: "#6b2239", text: L("Celei mai bune", "Самой лучшей", "To the best"), bold: false }),
+        text({ cy: 0.47, w: 0.9, size: 0.1, font: "Playfair Display", color: "#6b2239", text: L("Celei mai bune", "Самой лучшей", "To the best"), half: true, bold: false }),
         text({ cy: 0.65, w: 0.92, size: 0.17, font: "Lobster", color: ROSE, text: L("mame", "маме", "mum ever"), ph: true, needed: true, bold: false }),
         text({ cy: 0.86, w: 0.8, size: 0.05, font: "Montserrat", color: "#6b2239", bind: "name", text: L("cu drag, Ana", "с любовью, Анна", "with love, Ana") }),
       ],

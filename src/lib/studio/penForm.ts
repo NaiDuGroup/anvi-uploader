@@ -92,6 +92,7 @@ function textLayer(id: string, text: string, state: PenFormState, ink: string, s
     h: 1,
     rotation: 0,
     text,
+    by: "visitor",
     fontFamily: font.family,
     bold: font.bold,
     sizePt: Math.max(2, Math.floor(mmToPt(sizeMm) * 10) / 10),

@@ -237,3 +237,44 @@ test("a ready layout is shown whole and can fill the place; a small one warns on
   await page.getByRole("button", { name: /продолжить/i }).tap();
   await expect(page.locator("[data-studio-approve]")).toBeVisible();
 });
+
+test("the visitor's words stay his and go when he wipes them; a text left as the editor put it is not printed", async ({ page }) => {
+  test.setTimeout(120_000);
+  const name = page.locator('[data-studio-slot-text="name"]');
+  await page.goto("/mug");
+  await page.locator('[data-walkin-model="other"]').tap();
+  await next(page).tap();
+  // A phrase that templates have too goes with him to another template.
+  await page.locator('[data-studio-template="foto-photo-text"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  await page.locator("[data-studio-slot-text]").fill("Люблю тебя");
+  await expect(next(page)).toBeEnabled();
+  await page.locator("[data-constructor-back]").tap();
+  await page.locator('[data-studio-template="foto-text-photo"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  await expect(page.locator("[data-studio-slot-text]")).toHaveValue("Люблю тебя");
+  await page.locator("[data-studio-slot-text]").fill("");
+  await expect(next(page)).toBeDisabled();
+  // «С днём рождения,» with the name written and wiped out again: half a sentence does not go on.
+  await page.locator("[data-constructor-back]").tap();
+  await page.locator('[data-studio-template="bday-balloons"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  await name.fill("Мария");
+  await expect(next(page)).toBeEnabled();
+  await name.fill("");
+  await expect(next(page)).toBeDisabled();
+  await expect(page.getByText("Напишите свой текст").first()).toBeVisible();
+  // «Дизайн» knows the name is gone; a new one given there is in the design.
+  await page.locator("[data-constructor-back]").tap();
+  await expect(page.locator("[data-studio-start-name]")).toHaveValue("");
+  await page.locator("[data-studio-start-name]").fill("Анна");
+  await next(page).tap();
+  await expect(name).toHaveValue("Анна");
+  // «Ваш текст здесь» of the editor.
+  await page.locator("[data-studio-personalise-edit]").tap();
+  await page.getByRole("button", { name: "Текст", exact: true }).first().tap();
+  await page.getByRole("button", { name: "Добавить текст" }).first().tap();
+  await page.locator("[data-studio-continue]").tap();
+  await next(page).tap();
+  await expect(page.locator("[data-studio-not-printed]")).toContainText("Ваш текст здесь");
+});

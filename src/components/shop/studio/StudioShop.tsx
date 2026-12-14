@@ -608,10 +608,10 @@ function StudioShopBody({
                 onStarter={setStarter}
                 occasion={occasion}
                 onNext={() => setPhase("personalise")}
-                onStart={(doc, next) => {
+                onStart={(doc, next, said) => {
                   api.replaceDoc(withAskedBack(doc, api, next), { resetHistory: true });
                   api.select(null);
-                  setNote(null);
+                  setNote(said ?? null);
                   setPhase(next);
                 }}
               />
@@ -678,7 +678,11 @@ function StudioShopBody({
           return (
             <StudioPersonalise
               api={api}
-              onBack={() => setPhase("start")}
+              note={host ? note : null}
+              onBack={() => {
+                setNote(null);
+                setPhase("start");
+              }}
               onEdit={(layerId) => {
                 api.select(layerId ?? null);
                 setPhase("edit");

@@ -36,7 +36,7 @@ export type WalkInPrice = (variant: ShopVariant, quantity: number, sides: 1 | 2)
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /** Set by `walkInModels.ts` for a dealer only. */
-export type WalkInVariant = ShopVariant & { dealerPrice?: number };
+export type WalkInVariant = ShopVariant & { dealerPrice?: number; /** A heat-changing mug: its print shows when hot. */ heat?: boolean };
 
 /** `price` / `tiers` are this visitor's (`walkInModels.ts`); counted as `POST /api/orders` counts the line. */
 const perPiece: WalkInPrice = (v, quantity) => {
@@ -114,10 +114,12 @@ export function runSizePrices(variant: ShopVariant, price: WalkInPrice): { minQt
   return out;
 }
 
-/** Lowest price of a model and whether others of it cost more; null = no price on the card. */
-export function modelPrice(product: Pick<ShopProduct, "variants">, price: WalkInPrice): { price: number; from: boolean } | null {
-  const all: number[] = product.variants.flatMap((v) => runSizePrices(v, price).map((x) => x.price));
-  if (all.length === 0) return null;
-  const low: number = Math.min(...all);
-  return { price: low, from: all.some((p) => p !== low) };
+/** The price of one piece of a model (`from`: others of it cost more) and, as on anvi.md, the lowest run-size price under it; null = no price on the card. */
+export function modelPrice(product: Pick<ShopProduct, "variants">, price: WalkInPrice): { price: number; from: boolean; run: { minQty: number; price: number } | null } | null {
+  const runs = product.variants.map((v) => runSizePrices(v, price)).filter((r) => r.length > 0);
+  if (runs.length === 0) return null;
+  const ones: number[] = runs.map((r) => r[0]!.price);
+  const one: number = Math.min(...ones);
+  const run = runs.flat().reduce((a, b) => (b.price < a.price || (b.price === a.price && b.minQty < a.minQty) ? b : a));
+  return { price: one, from: ones.some((p) => p !== one), run: run.price < one ? run : null };
 }

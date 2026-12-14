@@ -82,13 +82,21 @@ describe("white on mugs", () => {
 
 describe("heat-changing mugs", () => {
   it("are told by name or SKU, in one place", () => {
-    for (const t of ["CTMM-320", "CNC-320", "CMNMI-320", "cnc-320", "Cană termo-magică", "Кружка-хамелеон", "cana-magica"]) expect(isMagicMugText(t), t).toBe(true);
-    for (const t of ["CTMS-320", "CAU-320", "Полностью чёрная кружка", "CNC-3201", "S1-KB-320", null]) expect(isMagicMugText(t), String(t)).toBe(false);
+    for (const t of ["CTMM-320", "CNC-320", "CMNMI-320", "CTMS-320", "cnc-320", "Cană termo-magică", "Кружка-хамелеон", "cana-magica"]) expect(isMagicMugText(t), t).toBe(true);
+    for (const t of ["CAU-320", "Полностью чёрная кружка", "CNC-3201", "S1-KB-320", null]) expect(isMagicMugText(t), String(t)).toBe(false);
   });
 
   it("the black one shows the design on white when hot, its coating when cold", () => {
     const item = { sku: "CNC-320", bodyColorHex: "#1c1c1c", handleColorHex: "#1c1c1c", innerColorHex: "#1c1c1c" };
     expect(studioMugLook(item)).toMatchObject({ bodyHex: "#ffffff", magic: true, coldBodyHex: "#1c1c1c", innerHex: "#1c1c1c", handleHex: "#1c1c1c" });
     expect(studioMugLook(item, { state: "cold" }).bodyHex).toBe("#1c1c1c");
+  });
+
+  it("the glitter thermo mug is black when cold and white when hot, whichever of the two its card says", () => {
+    for (const card of ["#ffffff", "#1c1c1c"]) {
+      const item = { sku: "CTMS-320", finish: "glitter", bodyColorHex: card, handleColorHex: card, innerColorHex: null, rimColorHex: null };
+      expect(studioMugLook(item), card).toMatchObject({ magic: true, finish: "glitter", bodyHex: "#ffffff", handleHex: "#1c1c1c", innerHex: "#ffffff", coldBodyHex: "#1c1c1c" });
+      expect(studioMugLook(item, { state: "cold" }), card).toMatchObject({ bodyHex: "#1c1c1c", handleHex: "#1c1c1c", innerHex: "#ffffff" });
+    }
   });
 });

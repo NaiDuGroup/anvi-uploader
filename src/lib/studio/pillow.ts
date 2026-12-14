@@ -1,4 +1,4 @@
-import { studioId, surfaceOf, type StudioDoc, type StudioLayer, type StudioSurface } from "./document";
+import { copyLayers, surfaceOf, type StudioDoc, type StudioSurface } from "./document";
 import { CARD_BACK_ID, CARD_FRONT_ID, surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 import { switchTemplateKeepTyped } from "./personalise";
 
@@ -26,7 +26,7 @@ export function addPillowBack(doc: StudioDoc, specs: readonly StudioSurfaceSpec[
   const front: StudioSurface = doc.surfaces[0]!;
   const back: StudioSurface =
     start === "copy"
-      ? { ...surfaceBase(spec), background: front.background, layers: front.layers.map((l) => ({ ...l, id: studioId() }) as StudioLayer) }
+      ? { ...surfaceBase(spec), background: front.background, layers: copyLayers(front.layers) }
       : { ...surfaceBase(spec), layers: [] };
   return { ...doc, surfaces: [...doc.surfaces, back] };
 }
@@ -42,9 +42,13 @@ export function pillowSideDoc(doc: StudioDoc, surfaceId: string): StudioDoc {
 
 /** A template (`fresh`, a new front) put on one side, keeping what was typed and the photos there; the other side stays. */
 export function applyTemplateToSide(doc: StudioDoc, fresh: StudioDoc, surfaceId: string): StudioDoc {
-  const next: StudioSurface = switchTemplateKeepTyped(pillowSideDoc(doc, surfaceId), { ...fresh, surfaces: [fresh.surfaces[0]!] }).surfaces[0]!;
+  const side: StudioDoc = switchTemplateKeepTyped(pillowSideDoc(doc, surfaceId), { ...fresh, surfaces: [fresh.surfaces[0]!] });
+  const next: StudioSurface = side.surfaces[0]!;
+  const { kept: _kept, ...rest } = doc;
+  void _kept;
   return {
-    ...doc,
+    ...rest,
+    ...(side.kept ? { kept: side.kept } : {}),
     templateId: surfaceId === PILLOW_FRONT_ID ? fresh.templateId : doc.templateId,
     surfaces: doc.surfaces.map((s) => (s.id === surfaceId ? { ...next, id: s.id } : s)),
   };

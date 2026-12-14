@@ -39,6 +39,7 @@ export const STUDIO_QUALITY_CODES = [
   "photoBlurred",
   "photoOrText",
   "textNeeded",
+  "textUnfinished",
   "textPlaceholder",
   "sampleNotPrinted",
   "qrEmpty",
@@ -450,7 +451,7 @@ export function evaluateStudioQuality(
       );
     const needed: StudioTextLayer | null = spec?.walkIn ? neededSample(inked, (l) => l.kind === "qr" && layerQrMatrix(l) != null) : null;
     // A text is asked for where the photo is not already.
-    if (needed && !out.some((i) => (i.code === "photoEmpty" || i.code === "photoOrText") && i.surfaceId === surface.id)) add("red", "textNeeded", needed, { text: needed.text.replace(/\n/g, " ").slice(0, 40) });
+    if (needed && !out.some((i) => (i.code === "photoEmpty" || i.code === "photoOrText") && i.surfaceId === surface.id)) add("red", needed.placeholder && needed.text.trim() ? "textNeeded" : "textUnfinished", needed, { text: needed.text.replace(/\n/g, " ").slice(0, 40) });
     else if (!printable && !out.some((i) => i.code === "photoOrText" && i.surfaceId === surface.id)) out.push({ id: `designEmpty:${surface.id}`, level: "red", code: "designEmpty", surfaceId: surface.id });
   }
   if (doc.kind === "pillow") {
@@ -484,6 +485,8 @@ const qualityStrings = defineStudioStrings({
     photoOrText_fix: "Adaugă o fotografie sau scrie textul.",
     textNeeded_title: "Scrie textul tău",
     textNeeded_fix: "„{text}” e doar un exemplu și nu se tipărește.",
+    textUnfinished_title: "Scrie textul tău",
+    textUnfinished_fix: "Fără el, designul rămâne neterminat.",
     photoDpi_title: "Fotografia e prea mică pentru această mărime",
     photoDpi_fix: "Are ~{dpi} dpi la tipar (ideal {norm}). Micșorează fotografia sau încarcă una mai mare.",
     photoEmpty_title: "Un loc pentru fotografie a rămas gol",
@@ -561,6 +564,8 @@ const qualityStrings = defineStudioStrings({
     photoOrText_fix: "Добавьте фото или напишите текст.",
     textNeeded_title: "Напишите свой текст",
     textNeeded_fix: "«{text}» — только пример, он не печатается.",
+    textUnfinished_title: "Напишите свой текст",
+    textUnfinished_fix: "Без него дизайн не закончен.",
     photoDpi_title: "Фото слишком маленькое для этого размера",
     photoDpi_fix: "При печати ~{dpi} dpi (нужно {norm}). Уменьшите фото или загрузите побольше.",
     photoEmpty_title: "Место для фото осталось пустым",
@@ -638,6 +643,8 @@ const qualityStrings = defineStudioStrings({
     photoOrText_fix: "Add a photo or type a text.",
     textNeeded_title: "Type your text",
     textNeeded_fix: "“{text}” is only an example, it is not printed.",
+    textUnfinished_title: "Type your text",
+    textUnfinished_fix: "The design is not finished without it.",
     photoDpi_title: "The photo is too small for this size",
     photoDpi_fix: "It prints at ~{dpi} dpi ({norm} is ideal). Make it smaller or upload a bigger photo.",
     photoEmpty_title: "A photo spot is still empty",

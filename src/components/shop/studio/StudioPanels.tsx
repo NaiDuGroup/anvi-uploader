@@ -370,7 +370,7 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
   const patch = (p: Partial<StudioTextLayer>, field: string) => {
     let next = fitTextBox({ ...l, ...p });
     if (ctx.fitText && (field === "text" || field === "font" || field === "spacing")) next = ctx.fitText(next);
-    commit(updateLayer(doc, l.id, { ...next, placeholder: p.text != null ? false : l.placeholder }), `text:${l.id}:${field}`);
+    commit(updateLayer(doc, l.id, p.text != null ? { ...next, by: "visitor", placeholder: p.text.trim() === "" } : next), `text:${l.id}:${field}`);
   };
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {

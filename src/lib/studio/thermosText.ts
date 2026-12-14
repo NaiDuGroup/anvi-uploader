@@ -41,14 +41,14 @@ export function initialsOf(name: string): string {
   return words.slice(0, 2).map((w) => [...w].find((c) => /\p{L}/u.test(c))!.toLocaleUpperCase()).join("");
 }
 
-/** The `initial` texts of a surface follow its name. */
+/** The `initial` texts of a surface follow its name; no name, no letters. */
 export function followName(surface: StudioSurface): StudioSurface {
   const name = surface.layers.find((l): l is StudioTextLayer => l.kind === "text" && l.bind === "name" && !l.hidden);
   if (!name || !surface.layers.some((l) => l.kind === "text" && l.name === INITIAL_MARK)) return surface;
   const want: string = initialsOf(plainSlotText(name, true));
   let changed = false;
   const layers = surface.layers.map((l) => {
-    if (l.kind !== "text" || l.name !== INITIAL_MARK || !want || l.text === want) return l;
+    if (l.kind !== "text" || l.name !== INITIAL_MARK || l.text === want) return l;
     changed = true;
     return { ...l, text: want };
   });

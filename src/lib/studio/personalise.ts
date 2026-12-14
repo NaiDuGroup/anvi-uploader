@@ -4,6 +4,8 @@ import { applyStudioFields, carryOverTemplate, fieldsFromDoc, STUDIO_TEXT_FIELD_
 import { looksLikeDate } from "./textRole";
 import { placeFree } from "./layerFactory";
 import { STUDIO_TEMPLATES, templateLayout, type StudioTemplate } from "./templates";
+import { isSheetKind } from "./surfaces";
+import { typedText } from "./typedText";
 import { INITIAL_MARK, plainSlotText } from "./thermosText";
 
 /**
@@ -22,6 +24,8 @@ import { INITIAL_MARK, plainSlotText } from "./thermosText";
 export interface StudioStarter {
   photos: StudioImageSrc[];
   name: string;
+  /** The name the design had when the field last took it over (`nameInDoc`). */
+  inDoc?: string;
 }
 
 export type StudioSlot =
@@ -149,7 +153,7 @@ export function setSlotText(doc: StudioDoc, layerId: string, text: string): Stud
     ...doc,
     surfaces: doc.surfaces.map((s) => ({
       ...s,
-      layers: s.layers.map((l) => (l.kind === "text" && (l.id === layerId || (bind && l.bind === bind)) ? { ...l, text: v, typed: undefined, placeholder: false } : l)),
+      layers: s.layers.map((l) => (l.kind === "text" && (l.id === layerId || (bind && l.bind === bind)) ? typedText(l, v) : l)),
     })),
   };
 }
@@ -202,6 +206,41 @@ export function isTemplateDefaultText(text: string): boolean {
   return templateDefaultTexts().has(norm(text));
 }
 
+/** The template's own words, as the customer left them. Documents saved before the mark (`by`): told by the words. */
+export function isTemplateWords(l: StudioTextLayer, tall = false): boolean {
+  return l.by != null ? l.by === "template" : isTemplateDefaultText(plainSlotText(l, tall));
+}
+
+/** The name a design shows (or keeps), as the customer left it: "" when not written or wiped out, null when it has no place for one. */
+export function nameInDoc(doc: StudioDoc): string | null {
+  const s = doc.surfaces[0];
+  if (!s) return null;
+  const at = s.layers.find((l): l is StudioTextLayer => l.kind === "text" && !l.hidden && l.bind === "name");
+  if (at) return at.placeholder ? "" : plainSlotText(at, s.heightMm > s.widthMm).trim();
+  if (doc.kept?.name) return doc.kept.name;
+  // The one caption of a photo layout took the name: wiped out there, it is gone.
+  return s.layers.some((l) => l.kind === "text" && !l.hidden && l.room != null && l.by === "visitor" && l.text.trim() === "") ? "" : null;
+}
+
+/** The name changed (or wiped out) outside the form: its own field, and the caption that took it. */
+export function renameInDoc(doc: StudioDoc, was: string, now: string): StudioDoc {
+  const { name: _name, ...kept } = doc.kept ?? {};
+  void _name;
+  const tall = (s: StudioDoc["surfaces"][number]): boolean => s.heightMm > s.widthMm;
+  return {
+    ...doc,
+    ...(doc.kept ? { kept: { ...kept, ...(now && doc.kept.name ? { name: now } : {}) } } : {}),
+    surfaces: doc.surfaces.map((s) => ({
+      ...s,
+      layers: s.layers.map((l) => {
+        if (l.kind !== "text") return l;
+        if (l.bind === "name") return now || !l.placeholder ? typedText(l, now) : l;
+        return was && !l.bind && l.by === "visitor" && plainSlotText(l, tall(s)).trim() === was ? typedText(l, now) : l;
+      }),
+    })),
+  };
+}
+
 /**
  * Switch template keeping what the customer made (see `carryOverTemplate`),
  * except the old template's untouched theme texts: those are not carried, so
@@ -218,16 +257,17 @@ export function switchTemplateKeepTyped(oldDoc: StudioDoc, newDoc: StudioDoc): S
         // The monogram follows the name of the new template, the automatic line breaks stay behind.
         if (l.name === INITIAL_MARK) return { ...l, placeholder: true };
         if (tall && l.bind) return { ...l, text: plainSlotText(l, true), name: undefined, typed: undefined };
-        if (l.room) return { ...l, text: plainSlotText(l, false), typed: undefined, ...(isTemplateDefaultText(plainSlotText(l, false)) ? { placeholder: true } : {}) };
-        return !l.bind && !l.placeholder && isTemplateDefaultText(l.text) ? { ...l, placeholder: true } : l;
+        if (l.room) return { ...l, text: plainSlotText(l, false), typed: undefined, ...(isTemplateWords(l) ? { placeholder: true } : {}) };
+        return !l.bind && !l.placeholder && isTemplateWords(l) ? { ...l, placeholder: true } : l;
       }),
     })),
   };
-  if (oldDoc.kind !== "thermos") return carryOverTemplate(marked, newDoc);
-  // Thermos: values an earlier template had no place for come along, and what this one has none for is kept.
+  // Cards and flyers have «Datele mele» for that.
+  if (isSheetKind(oldDoc.kind)) return carryOverTemplate(marked, newDoc);
+  // Values an earlier template had no place for come along, and what this one has none for is kept.
   const typed = { ...(oldDoc.kept ?? {}), ...typedTexts(marked) };
   const next: StudioDoc = carryOverTemplate(marked, applyStudioFields(newDoc, typed));
-  const settled: StudioDoc = oldDoc.surfaces[0]?.id !== newDoc.surfaces[0]?.id ? settleExtras(next, newDoc) : next;
+  const settled: StudioDoc = oldDoc.kind === "thermos" && oldDoc.surfaces[0]?.id !== newDoc.surfaces[0]?.id ? settleExtras(next, newDoc) : next;
   return withKept(settled, typed);
 }
 

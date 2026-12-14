@@ -5,6 +5,7 @@ import {
   mmToPt,
   ptToMm,
   studioId,
+  copyLayers,
   type Rect,
   type StudioDoc,
   type StudioImageLayer,
@@ -49,7 +50,7 @@ function orientation(kind: StudioKind, w: number, h: number): Orientation {
 }
 
 function withNewIds(layers: readonly StudioLayer[]): StudioLayer[] {
-  return layers.map((l) => ({ ...l, id: studioId() }) as StudioLayer);
+  return copyLayers(layers);
 }
 
 /** Uniform scale of a layer around the target origin: new = o + (old − from) · k. */

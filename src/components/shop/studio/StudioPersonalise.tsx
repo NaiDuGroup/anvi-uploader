@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { startTransition, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { formatPrice } from "@/lib/storefront/format";
 import { STUDIO_PHOTO_MAX_BYTES, STUDIO_PHOTO_TYPES } from "@/lib/studio/assets";
 import { panCrop, type StudioImageLayer, type StudioTextLayer } from "@/lib/studio/document";
@@ -13,7 +13,7 @@ import { studioStartT, type StudioStartKey } from "@/lib/studio/i18n.start";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDraft";
 import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
-import { isTemplateDefaultText, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
+import { isTemplateWords, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { thermosTwinTemplateId } from "@/lib/studio/tallTemplates";
 import { instantiateStudioTemplate, studioTemplateById } from "@/lib/studio/templates";
@@ -30,7 +30,7 @@ import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
 import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
 import { constructorT } from "@/lib/studio/i18n.constructor";
-import { StudioHostAction, StudioHostChoice, useStudioHost, useStudioQuote } from "./StudioHost";
+import { StudioHostAction, StudioHostChoice, StudioHostInkNote, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioPillowNotes, StudioPillowSides } from "./StudioPillowSides";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
@@ -64,6 +64,7 @@ export function StudioPersonalise({
   onEdit,
   onContinue,
   onBack,
+  note = null,
 }: {
   api: StudioEditorApi;
   /** Full editor (optionally with a layer selected). */
@@ -71,6 +72,8 @@ export function StudioPersonalise({
   onContinue: () => void;
   /** Back to the templates. */
   onBack: () => void;
+  /** Said once about the file just opened (a PDF of several pages). */
+  note?: string | null;
 }) {
   const ts = studioStartT(api.lang);
   const tc = constructorT(api.lang);
@@ -113,7 +116,7 @@ export function StudioPersonalise({
   const twin = layout ? studioTemplateById(thermosTwinTemplateId(api.doc.templateId)) : null;
   const canTurn: boolean = twin != null || canBringBack(api.doc);
   /** Typed, but this way round has no place for it. */
-  const keptKeys = layout ? STUDIO_TEXT_FIELD_KEYS.filter((k) => api.doc.kept?.[k]) : [];
+  const keptKeys = layout || host ? STUDIO_TEXT_FIELD_KEYS.filter((k) => api.doc.kept?.[k]) : [];
   const tooSmall: boolean = layout === "across" && q.items.some((it) => it.code === "textUprightSmall");
   const turn = () => {
     if (!canTurn) return;
@@ -129,6 +132,11 @@ export function StudioPersonalise({
     }
     onEdit(it.layerId ?? null);
   };
+  const keptNote: ReactNode = keptKeys.length ? (
+    <p role="status" className="m-0 text-sm font-semibold text-(--muted)" data-studio-kept>
+      {ts("keptNoRoom", { what: keptKeys.map((k) => `${ts(FIELD_LABEL[k]!)}: ${api.doc.kept![k]}`).join(" · ") })}
+    </p>
+  ) : null;
   const layerOf = (id: string) => api.doc.surfaces.flatMap((s) => s.layers).find((l) => l.id === id);
 
   return (
@@ -139,7 +147,10 @@ export function StudioPersonalise({
     >
       <div className="flex min-w-0 flex-col gap-1 md:col-start-2 md:row-start-1">
         {host ? (
-          <ConstructorTitle title={tc("customiseTitle")} lead={tc("customiseLead")} />
+          <>
+            <ConstructorTitle title={tc("customiseTitle")} lead={tc("customiseLead")} />
+            {note ? <p role="status" className="m-0 mt-1 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]">{note}</p> : null}
+          </>
         ) : (
           <>
             <button type="button" onClick={onBack} className="flex min-h-11 items-center gap-1 self-start text-sm font-bold text-(--muted)">
@@ -184,7 +195,10 @@ export function StudioPersonalise({
           </div>
         ) : null}
         {host ? (
-          <StudioHostChoice api={api} />
+          <>
+            <StudioHostInkNote api={api} />
+            <StudioHostChoice api={api} />
+          </>
         ) : hasColorChoice(colorChoices) ? (
           <OptionPicker
             title={pillow ? studioPillowT(api.lang)("fabric") : ts("color")}
@@ -203,6 +217,7 @@ export function StudioPersonalise({
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {pillow ? <StudioPillowSides api={api} block /> : null}
         {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : host && q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
+        {layout && (canTurn || keptKeys.length > 0) ? null : keptNote}
         {layout && (canTurn || keptKeys.length > 0) ? (
           <div className="flex flex-col gap-2" data-studio-layout-switch>
             {canTurn ? (
@@ -221,11 +236,7 @@ export function StudioPersonalise({
               ))}
             </div>
             ) : null}
-            {keptKeys.length ? (
-              <p role="status" className="m-0 text-sm font-semibold text-(--muted)" data-studio-kept>
-                {ts("keptNoRoom", { what: keptKeys.map((k) => `${ts(FIELD_LABEL[k]!)}: ${api.doc.kept![k]}`).join(" · ") })}
-              </p>
-            ) : null}
+            {keptNote}
             {tooSmall && canTurn ? (
               <p role="status" className="m-0 flex flex-wrap items-center gap-x-2 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]" data-studio-layout-advice>
                 {ts("layoutTooSmall")}
@@ -253,6 +264,7 @@ export function StudioPersonalise({
                 label={s.field === "text" || !FIELD_LABEL[s.field] ? ts("slotText", { n: s.index }) : ts(FIELD_LABEL[s.field]!)}
                 layer={layerOf(s.layerId) as StudioTextLayer}
                 upright={layout === "across"}
+                hint={host ? tc("writeHere") : undefined}
                 onChange={(v) => api.updateDoc((d) => fitAllTextBoxes(setSlotText(d, s.layerId, v), "all"), `personalise:${s.layerId}`)}
               />
             ),
@@ -313,7 +325,7 @@ export function StudioPersonalise({
   );
 }
 
-function TextSlot({ label, layer, upright, onChange }: { label: string; layer: StudioTextLayer | undefined; upright: boolean; onChange: (v: string) => void }) {
+function TextSlot({ label, layer, upright, hint, onChange }: { label: string; /** In a field wiped out again. */ hint?: string; layer: StudioTextLayer | undefined; upright: boolean; onChange: (v: string) => void }) {
   // Upright on a thermos the Studio breaks the lines of a name itself: the field shows what was typed.
   const own: string = layer ? plainSlotText(layer, upright) : "";
   // A box that started with several lines stays a textarea: switching to an
@@ -342,7 +354,7 @@ function TextSlot({ label, layer, upright, onChange }: { label: string; layer: S
   const selectSample = (e: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) => {
     const el = e.currentTarget;
     // After the click's own caret placement (a select() right away is undone by mouseup).
-    if (isTemplateDefaultText(el.value)) window.requestAnimationFrame(() => el.select());
+    if (isTemplateWords(layer, upright)) window.requestAnimationFrame(() => el.select());
   };
   return (
     <label className="flex flex-col gap-1">
@@ -351,7 +363,7 @@ function TextSlot({ label, layer, upright, onChange }: { label: string; layer: S
         <textarea
           data-studio-slot-text={layer.bind ?? layer.id}
           value={value}
-          placeholder={own}
+          placeholder={own.trim() ? own : hint}
           rows={Math.max(2, Math.min(4, own.split("\n").length))}
           maxLength={400}
           onFocus={selectSample}
@@ -363,7 +375,7 @@ function TextSlot({ label, layer, upright, onChange }: { label: string; layer: S
           type="text"
           data-studio-slot-text={layer.bind ?? layer.id}
           value={value}
-          placeholder={own}
+          placeholder={own.trim() ? own : hint}
           maxLength={400}
           onFocus={selectSample}
           onChange={(e) => type(e.target.value)}

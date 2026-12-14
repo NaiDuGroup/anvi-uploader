@@ -284,7 +284,7 @@ function withSlots(surface: StudioSurface, side: "front" | "back", texts: Readon
     const slot: string | null = cardSlotOf(l);
     if (slot != null) {
       const v: string | undefined = texts[`${side}:${slot}`];
-      if (v != null && v.trim() !== "") return { ...(l as StudioTextLayer), text: flowText(v, parseFlowName(l.name)?.list).slice(0, 400), placeholder: false };
+      if (v != null && v.trim() !== "") return { ...(l as StudioTextLayer), text: flowText(v, parseFlowName(l.name)?.list).slice(0, 400), placeholder: false, by: "visitor" };
       return l;
     }
     if (photo && l.kind === "image" && l.bind !== "logo" && !l.src) return { ...l, src: photo };

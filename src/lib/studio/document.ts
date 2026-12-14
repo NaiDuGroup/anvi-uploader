@@ -103,6 +103,8 @@ export const studioTextLayerSchema = z.object({
   bind: z.enum(SMART_FIELD_KEYS).optional(),
   /** Template sample text the customer has not replaced yet (quality: empty placeholder). */
   placeholder: z.boolean().optional(),
+  /** Who wrote these words (`typedText.ts`). Absent in documents saved before the mark: judged by the words then. */
+  by: z.enum(["template", "visitor"]).optional(),
   /** Brand colour this text takes («Datele mele», business-card templates). */
   bindColor: z.enum(["brandColor1", "brandColor2", "brandColor3"]).optional(),
   autoInk,
@@ -122,6 +124,8 @@ export const studioTextLayerSchema = z.object({
     .optional(),
   /** A sample its template makes no sense without («Самой лучшей …»). */
   needed: z.boolean().optional(),
+  /** The template's unfinished words («С днём рождения,»): id of the text they make no sense without. */
+  half: z.string().max(80).optional(),
   /** Upright thermos texts and captions with a `room`: what the customer typed, when the Studio broke it into lines or wrote it in capitals (`plainSlotText`). */
   typed: z.string().max(STUDIO_LIMITS.text).optional(),
 });
@@ -247,7 +251,7 @@ export const studioDocSchema = z.object({
       pairs: z.array(z.object({ here: z.string().max(40), there: z.string().max(40) })).max(STUDIO_LIMITS.layers),
     })
     .optional(),
-  /** Thermos: «Datele mele» values the customer typed that this template has no place for, by field. */
+  /** Values of fields the customer typed that this template has no place for, by field. */
   kept: z.partialRecord(z.enum(["name", "title", "company", "phone", "email", "site", "address"]), z.string().max(STUDIO_LIMITS.text)).optional(),
 });
 
@@ -475,6 +479,12 @@ export function fitDocToSurfaces(doc: StudioDoc, surfaces: readonly Omit<StudioS
       };
     }),
   };
+}
+
+/** Copies of layers with ids of their own; what points at a copied layer points at its copy. */
+export function copyLayers(layers: readonly StudioLayer[]): StudioLayer[] {
+  const ids = new Map<string, string>(layers.map((l) => [l.id, studioId()]));
+  return layers.map((l) => ({ ...l, id: ids.get(l.id)!, ...(l.kind === "text" && l.half ? { half: ids.get(l.half) ?? l.half } : {}) }) as StudioLayer);
 }
 
 /**

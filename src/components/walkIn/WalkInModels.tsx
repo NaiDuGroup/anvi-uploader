@@ -6,7 +6,7 @@ import type { ShopLang } from "@/lib/storefront/i18n";
 import type { ShopProduct } from "@/lib/storefront/types";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
-import { OTHER_MODEL, modelPrice, type WalkInPrice } from "@/lib/walkIn/walkInKinds";
+import { OTHER_MODEL, modelPrice, type WalkInPrice, type WalkInVariant } from "@/lib/walkIn/walkInKinds";
 
 /** The models of a product as cards: photo, name, price, the colours inside. «Другое» is the last one. */
 export function WalkInModels({ lang, models, value, onPick, otherHint, price }: { lang: ShopLang; models: readonly ShopProduct[]; value: string; onPick: (slug: string) => void; otherHint: string; price: WalkInPrice }) {
@@ -47,7 +47,13 @@ function ModelFacts({ lang, model, price }: { lang: ShopLang; model: ShopProduct
       ) : variants.length > 1 ? (
         <span className="text-xs text-(--muted)">{variants.length <= 3 ? variants.map((v) => v.label).join(" · ") : t("modelVariants", { n: variants.length })}</span>
       ) : null}
+      {variants.some((v: WalkInVariant) => v.heat) ? <span className="text-xs font-semibold text-(--gold-ink)">{t("heatShows")}</span> : null}
       {p ? <span className="text-sm font-bold">{p.from ? t("from", { price: formatPrice(p.price, lang) }) : formatPrice(p.price, lang)}</span> : null}
+      {p?.run ? (
+        <span className="-mt-1 text-xs text-(--muted)">
+          {t("tierFrom", { n: p.run.minQty })} {formatPrice(p.run.price, lang)}
+        </span>
+      ) : null}
     </span>
   );
 }

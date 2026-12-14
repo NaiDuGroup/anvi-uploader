@@ -1,7 +1,8 @@
 import { qrPayload } from "./qr";
-import { isTemplateDefaultText, settleExtras, switchTemplateKeepTyped, typedTexts, withKept } from "./personalise";
-import { studioId, type SmartTextKey, type StudioDoc, type StudioImageLayer, type StudioLayer, type StudioQrLayer, type StudioSurface } from "./document";
+import { isTemplateWords, settleExtras, switchTemplateKeepTyped, typedTexts, withKept } from "./personalise";
+import { studioId, type SmartTextKey, type StudioDoc, type StudioImageLayer, type StudioLayer, type StudioQrLayer, type StudioSurface, type StudioTextLayer } from "./document";
 import { inkForProduct } from "./productInk";
+import { typedText } from "./typedText";
 import { plainSlotText } from "./thermosText";
 
 /**
@@ -20,7 +21,7 @@ const photoOf = (l: StudioImageLayer): string | null => l.src?.localId ?? l.src?
 const qrOf = (l: StudioQrLayer): string => `${l.qr.type}:${qrPayload(l.qr.type, l.qr.data)}`;
 
 /** A template's own words («La mulți ani!») the customer left as they were. */
-const isGreeting = (l: StudioLayer): boolean => l.kind === "text" && !l.bind && !l.name && isTemplateDefaultText(l.text);
+const isGreeting = (l: StudioLayer): boolean => l.kind === "text" && !l.bind && !l.name && isTemplateWords(l);
 
 /** What a layer says, to find it again on the other side right after a turn; null for nothing of the customer's. */
 function content(l: StudioLayer, tall: boolean): string | null {
@@ -41,12 +42,17 @@ function pairUp(here: StudioSurface, there: StudioSurface): Turned["pairs"] {
   });
 }
 
+/** The customer wrote these very words here already. */
+const written = (l: StudioTextLayer, text: string, tall: boolean): boolean => !l.placeholder && l.by !== "template" && plainSlotText(l, tall).trim() === text.trim();
+
 /** `to` with what its counterpart `from` holds now; itself when that is nothing new. */
 function rewrite(to: StudioLayer, from: StudioLayer, fromTall: boolean, toTall: boolean): StudioLayer {
   if (to.kind === "text" && from.kind === "text") {
     if (isGreeting(from)) return to;
     const text: string = plainSlotText(from, fromTall);
-    return from.placeholder || !text.trim() || text.trim() === plainSlotText(to, toTall).trim() ? to : { ...to, text, typed: undefined, placeholder: false };
+    // Wiped out meanwhile: wiped out here too, not back again.
+    if (!text.trim()) return typedText(to, "");
+    return from.placeholder || written(to, text, toTall) ? to : typedText(to, text);
   }
   if (to.kind === "image" && from.kind === "image") {
     if (!from.src) return to;
@@ -66,7 +72,9 @@ function bringBack(doc: StudioDoc, t: Turned, bodyHex: string | null): StudioDoc
   const layers: StudioLayer[] = t.surface.layers.map((l) => {
     if (l.kind === "text" && l.bind) {
       const v: string | undefined = (typed as Partial<Record<SmartTextKey, string>>)[l.bind as SmartTextKey];
-      return !v || v === plainSlotText(l, backTall).trim() ? l : { ...l, text: v, typed: undefined, placeholder: false };
+      if (v) return written(l, v, backTall) ? l : typedText(l, v);
+      const wiped: boolean = !l.placeholder && cur.layers.some((x) => x.kind === "text" && x.bind === l.bind && !x.hidden && x.placeholder);
+      return wiped ? typedText(l, "") : l;
     }
     const from = fromOf.get(l.id);
     if (from) return rewrite(l, from, tall, backTall);

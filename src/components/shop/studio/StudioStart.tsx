@@ -14,9 +14,9 @@ import { pdfPagePicture } from "@/lib/studio/pdfPicture";
 import { newImageLayer } from "@/lib/studio/layerFactory";
 import { photoEditKey } from "@/lib/studio/photoEdit";
 import { PHOTO_LAYOUTS, photoLayoutsFor } from "@/lib/studio/photoLayouts";
-import { fillStarterPhotos, orderTemplatesForPhotos, templatePhotoSlots, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
+import { fillStarterPhotos, nameInDoc, renameInDoc, orderTemplatesForPhotos, templatePhotoSlots, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
-import { applyStudioFields, type StudioFields } from "@/lib/studio/smartFields";
+import { type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { isNearWhite } from "@/lib/studio/contrast";
 import { evaluateStudioQuality } from "@/lib/studio/quality";
@@ -331,7 +331,7 @@ function useDebounced<T>(value: T, ms: number): T {
 export function StudioStartScreen({
   api,
   fields,
-  starter,
+  starter: starterNow,
   onStarter,
   onStart,
   onNext,
@@ -344,7 +344,7 @@ export function StudioStartScreen({
   /** Updates from the current value (an upload finishing must not undo a name typed meanwhile). */
   onStarter: (update: (s: StudioStarter) => StudioStarter) => void;
   /** The document to work on (fresh id) and where to go: the short form after a template, else the editor. */
-  onStart: (doc: StudioDoc, next: "personalise" | "edit") => void;
+  onStart: (doc: StudioDoc, next: "personalise" | "edit", /** Said on the next screen. */ note?: string) => void;
   /** In a host: on with the design as it is (its template was not changed). */
   onNext?: () => void;
   occasion?: StudioOccasion | null;
@@ -354,6 +354,16 @@ export function StudioStartScreen({
   const thermos: boolean = api.kind === "thermos";
   const pillow: boolean = api.kind === "pillow";
   const host = useStudioHost();
+  // In a host the customer comes back here: a name changed or wiped out in the design since is the field's too.
+  const [nameDoc] = useState<string | null>(() => (host ? nameInDoc(api.doc) : null));
+  const stale: boolean = nameDoc != null && nameDoc !== starterNow.inDoc;
+  const starter: StudioStarter = stale ? { ...starterNow, name: nameDoc!, inDoc: nameDoc! } : starterNow;
+  useEffect(() => {
+    if (stale) onStarter((s) => ({ ...s, name: nameDoc!, inDoc: nameDoc! }));
+    // Once, on the way in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [nameBefore] = useState<string>(() => nameDoc ?? starter.name.trim());
   const [filter, setFilter] = useState<Filter>({});
   const [busy, setBusy] = useState<"photos" | "ready" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -379,8 +389,9 @@ export function StudioStartScreen({
     const pdf: boolean = picked.type === "application/pdf" || /\.pdf$/i.test(picked.name);
     if (!pdf && (!(STUDIO_PHOTO_TYPES as readonly string[]).includes(picked.type) || picked.size > STUDIO_PHOTO_MAX_BYTES)) return setReadyError(api.t("uploadFailed"));
     try {
-      const a = await api.assets.addFile(pdf ? await pdfPagePicture(picked, api.specs[0]!) : picked);
-      onStart(photoOnlyDoc(api.kind, api.specs, { localId: a.localId, naturalW: a.naturalW, naturalH: a.naturalH, mime: a.mime }, true), "personalise");
+      const page = pdf ? await pdfPagePicture(picked, api.specs[0]!) : null;
+      const a = await api.assets.addFile(page?.picture ?? picked);
+      onStart(photoOnlyDoc(api.kind, api.specs, { localId: a.localId, naturalW: a.naturalW, naturalH: a.naturalH, mime: a.mime }, true), "personalise", page && page.pages > 1 ? constructorT(api.lang)("pdfFirst", { n: page.pages }) : undefined);
     } catch (e) {
       console.error("[studio] ready file:", e);
       setReadyError(pdf ? constructorT(api.lang)("pdfHere") : api.t("uploadFailed"));
@@ -413,16 +424,14 @@ export function StudioStartScreen({
   };
 
   // In a host the customer comes back here: a name changed meanwhile wins over the one in the design.
-  const [nameAtOpen] = useState<string>(nameNow);
   const pick = async (tpl: StudioTemplate) => {
     const { doc: fresh0 } = await starterDoc(tpl, { kind: api.kind, specs: api.specs, lang: api.lang, fields: pickFields, photos: [], productColor: api.productColor });
     // Back from «Personalizează»: keep what the customer typed, drop the old theme's own texts.
-    const cur: StudioDoc = api.doc;
+    const cur: StudioDoc = host && nameNow !== nameBefore ? renameInDoc(api.doc, nameBefore, nameNow) : api.doc;
     const back: boolean = cur.templateId != null && cur.surfaces.some((s) => s.layers.length > 0);
     let doc: StudioDoc = back ? switchTemplateKeepTyped(cur, fresh0) : fresh0;
     const used = new Set(doc.surfaces.flatMap((s) => s.layers).flatMap((l) => (l.kind === "image" && l.src?.localId ? [l.src.localId] : [])));
     doc = fillStarterPhotos(doc, photos.filter((p) => !p.localId || !used.has(p.localId)), { hasLogo: !!fields.logo });
-    if (host && nameNow && nameNow !== nameAtOpen) doc = applyStudioFields(doc, { name: nameNow });
     doc = fitAllTextBoxes(doc, "all");
     // Cushion: the template is the front's, a back already made stays.
     if (api.kind === "pillow") doc = { ...doc, surfaces: [...doc.surfaces, ...cur.surfaces.filter((s) => !doc.surfaces.some((x) => x.id === s.id))] };
@@ -535,7 +544,7 @@ export function StudioStartScreen({
       />
     </>
   );
-  if (host) return <HostStart api={api} starter={starter} fields={thumbFields} photos={photos} yours={yours} inputs={inputs} busy={busy != null} onPick={pick} onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")} onReady={() => readyInput.current?.click()} readyBusy={busy === "ready"} readyError={readyError} onBlank={() => onStart(blank(), "edit")} onNext={() => onNext?.()} />;
+  if (host) return <HostStart api={api} fields={thumbFields} photos={photos} yours={yours} inputs={inputs} busy={busy != null} onPick={pick} onPhotoOnly={() => onStart(photoOnlyDoc(api.kind, api.specs, photos[0]!), "personalise")} onReady={() => readyInput.current?.click()} readyBusy={busy === "ready"} readyError={readyError} onBlank={() => onStart(blank(), "edit")} onNext={() => onNext?.()} renamed={nameNow !== nameBefore} />;
 
   const big = "flex min-h-[64px] w-full items-center gap-3 rounded-2xl border-[1.5px] border-(--line) bg-white p-3 text-left hover:border-(--ink)";
   return (
@@ -602,7 +611,6 @@ export function StudioStartScreen({
  */
 function HostStart({
   api,
-  starter,
   fields,
   photos,
   yours,
@@ -615,9 +623,9 @@ function HostStart({
   readyError,
   onBlank,
   onNext,
+  renamed,
 }: {
   api: StudioEditorApi;
-  starter: StudioStarter;
   fields: StudioFields;
   photos: readonly StudioImageSrc[];
   yours: ReactNode;
@@ -630,6 +638,8 @@ function HostStart({
   readyError: string | null;
   onBlank: () => void;
   onNext: () => void;
+  /** The name was changed here since the design was made. */
+  renamed: boolean;
 }) {
   const host = useStudioHost()!;
   const tc = constructorT(api.lang);
@@ -644,7 +654,7 @@ function HostStart({
   const [mark, setMark] = useState<string | null>(null);
   const picked: string | null = mark ?? (made ? own : (list[0]?.id ?? null));
   // Photo or name given here after the design was made go into it too: the same template is filled again.
-  const given: string = `${starter.name.trim()}|${photos.map((p) => p.localId ?? p.key).join(",")}`;
+  const given: string = photos.map((p) => p.localId ?? p.key).join(",");
   const [givenBefore] = useState(given);
   // From a white body to a coloured one or back: the template's inks are chosen again (the thermos and the pen do it by themselves).
   const white: boolean = isNearWhite(api.productColor);
@@ -652,7 +662,7 @@ function HostStart({
   const sameBody: boolean = white === whiteBefore || (api.kind !== "mug" && api.kind !== "notebook");
   const [going, setGoing] = useState(false);
   const go = async () => {
-    if (made && picked === own && given === givenBefore && sameBody) return onNext();
+    if (made && picked === own && given === givenBefore && !renamed && sameBody) return onNext();
     if (picked === PHOTO_ONLY) return onPhotoOnly();
     const tpl = PHOTO_LAYOUTS.find((x) => x.id === picked) ?? studioTemplateById(picked);
     if (!tpl) return onNext();

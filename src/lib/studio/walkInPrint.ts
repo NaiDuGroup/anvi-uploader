@@ -1,4 +1,4 @@
-import { PHOTO_BAND_SHAPE, PHOTO_EDGE_SHAPE, type StudioImageLayer, type StudioLayer, type StudioSurface, type StudioTextLayer } from "./document";
+import { PHOTO_BAND_SHAPE, PHOTO_EDGE_SHAPE, layerBounds, type Rect, type StudioImageLayer, type StudioLayer, type StudioSurface, type StudioTextLayer } from "./document";
 import { INITIAL_MARK } from "./thermosText";
 
 /**
@@ -14,33 +14,47 @@ export const isPhotoLayoutId = (id: string | null | undefined): boolean => id?.s
 
 const hasPhoto = (l: StudioLayer | undefined): boolean => l?.kind === "image" && !l.hidden && l.src != null;
 
-/** A sample nobody replaced; the monogram of a sample name is one too. */
+/** A sample nobody replaced, or words wiped out again (the same thing); the monogram of no name is one too. */
 export function isSampleText(l: StudioLayer, surface: Pick<StudioSurface, "layers">): l is StudioTextLayer {
   if (l.kind !== "text" || l.hidden) return false;
-  return l.placeholder === true || (l.name === INITIAL_MARK && surface.layers.some((x) => x.kind === "text" && x.bind === "name" && x.placeholder === true));
+  return l.placeholder === true || l.text.trim() === "" || (l.name === INITIAL_MARK && !surface.layers.some((x) => x.kind === "text" && x.bind === "name" && !x.hidden && x.placeholder !== true && x.text.trim() !== ""));
 }
 
-/** The surface as printed: without samples, and without what only serves a photo that is not there (the polaroid card, the band under a caption). */
+/** The surface as printed: without samples, and without what only serves something that is not there (the polaroid card of no photo, the band of no caption or no photo). */
 export function printedSurface(surface: StudioSurface): StudioSurface {
   const anyPhoto: boolean = surface.layers.some(hasPhoto);
-  const layers = surface.layers.filter((l, i) => !isSampleText(l, surface) && !(l.name === PHOTO_EDGE_SHAPE && !hasPhoto(surface.layers[i + 1])) && !(l.name === PHOTO_BAND_SHAPE && !anyPhoto));
+  const words: Rect[] = surface.layers.filter((l) => l.kind === "text" && !l.hidden && !isSampleText(l, surface)).map((l) => layerBounds(l));
+  const captioned: boolean = surface.layers.some((l) => l.kind === "text" && l.room != null && !l.hidden && !isSampleText(l, surface));
+  const serves = (band: StudioLayer): boolean => {
+    const b: Rect = layerBounds(band);
+    if (anyPhoto && captioned) return true;
+    return anyPhoto && words.some((w) => w.x < b.x + b.w && b.x < w.x + w.w && w.y < b.y + b.h && b.y < w.y + w.h);
+  };
+  const layers = surface.layers.filter((l, i) => !isSampleText(l, surface) && !(l.name === PHOTO_EDGE_SHAPE && !hasPhoto(surface.layers[i + 1])) && !(l.name === PHOTO_BAND_SHAPE && !serves(l)));
   return layers.length === surface.layers.length ? surface : { ...surface, layers };
 }
 
+/** Documents saved before the marks: template words that end in a comma wait for the next text. */
+const oldHalf = (l: StudioTextLayer): boolean => l.by == null && l.bind == null && /[,:]$/.test(l.text.trim());
+
 /**
- * The sample that must be replaced: without it nothing of the customer's is
+ * The text that must be written: without it nothing of the customer's is
  * printed (a bare pattern), or what stays is half a sentence («С днём
- * рождения,»). Null when the design is fine without.
+ * рождения,»). Null when the design is fine without. Words whose ending was
+ * deleted altogether are returned themselves.
  */
 export function neededSample(surface: StudioSurface, hasQr: (l: StudioLayer) => boolean = (l) => l.kind === "qr"): StudioTextLayer | null {
-  const samples = surface.layers.filter((l): l is StudioTextLayer => isSampleText(l, surface));
-  const first: StudioTextLayer | undefined = samples.find((l) => l.needed) ?? samples[0];
-  if (!first) return null;
+  const samples = surface.layers.filter((l): l is StudioTextLayer => isSampleText(l, surface) && l.name !== INITIAL_MARK);
+  const needed: StudioTextLayer | undefined = samples.find((l) => l.needed);
+  if (needed) return needed;
   const printed: StudioLayer[] = printedSurface(surface).layers.filter((l) => !l.hidden);
   const words = printed.filter((l): l is StudioTextLayer => l.kind === "text" && l.text.trim() !== "");
+  for (const l of words) {
+    if (l.by === "template" && l.half && !words.some((x) => x.id === l.half)) return samples.find((x) => x.id === l.half) ?? l;
+    if (oldHalf(l) && samples.length) return samples[0]!;
+  }
   const content: boolean = words.length > 0 || printed.some((l) => hasPhoto(l) || hasQr(l));
-  const half: boolean = first.needed === true || words.some((l) => /[,:]$/.test(l.text.trim()) && l.bind == null);
-  return !content || half ? first : null;
+  return content ? null : (samples[0] ?? null);
 }
 
 /** Empty photo spots that stop the order: none where a caption or another photo is printed anyway (photo layouts). */

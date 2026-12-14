@@ -1,6 +1,7 @@
 import { MUG_SHAPE_DEFAULTS, parseMugShape, type MugShape } from "@/lib/mug/mugShape";
 import { parseMugSurface, type MugFinish } from "@/lib/mug/mugSurface";
-import { isMagicMugText } from "./magicMug";
+import { isNearWhite } from "./contrast";
+import { MAGIC_COLD_HEX, isMagicMugText } from "./magicMug";
 
 /**
  * How a mug looks, from its catalog item (variant / stock item attributes):
@@ -67,10 +68,13 @@ export function studioMugLook(
   opts: { variantHex?: string | null; state?: "hot" | "cold" } = {},
 ): StudioMugLook {
   const state: "hot" | "cold" = opts.state ?? "hot";
-  const body: string = hex(item?.bodyColorHex) ?? hex(opts.variantHex) ?? DEFAULT_BODY;
-  const handle: string = hex(item?.handleColorHex) ?? (item ? body : DEFAULT_HANDLE);
-  const surface = parseMugSurface(item ?? {});
   const magic: boolean = isMagicMug(item);
+  const given: string = hex(item?.bodyColorHex) ?? hex(opts.variantHex) ?? DEFAULT_BODY;
+  // A card may carry the white ceramic as the body of a magic mug (CTMS-320): its coating is black all the same.
+  const bare: boolean = magic && isNearWhite(given);
+  const body: string = bare ? MAGIC_COLD_HEX : given;
+  const handle: string = bare ? MAGIC_COLD_HEX : (hex(item?.handleColorHex) ?? (item ? body : DEFAULT_HANDLE));
+  const surface = parseMugSurface(item ?? {});
   const w: number | null = num(item?.printWidthCm);
   const h: number | null = num(item?.printHeightCm);
   return {

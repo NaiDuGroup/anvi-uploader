@@ -1,6 +1,7 @@
 import { shopSimpleOptionForSku, type ShopProductConfig, type SimpleProductConfig } from "@/lib/storefront/catalogConfig";
 import type { ShopCategorySlug, ShopPriceTier, ShopProduct, ShopVariant } from "@/lib/storefront/types";
 import type { ShopLang } from "@/lib/storefront/i18n";
+import { isMagicMugText } from "@/lib/studio/magicMug";
 import { OTHER_MODEL } from "./walkInKinds";
 
 /**
@@ -79,7 +80,7 @@ export function buildWalkInModels(kind: WalkInModelKind, rows: readonly WalkInMo
       g.items
         .sort((a, b) => a.order - b.order)
         // Short stock does not hide a colour: the order waits for procurement.
-        .map(({ row, label, hex }) => ({ id: row.id, label, hex, images: row.images, price: row.price, ...(row.tiers.length > 0 ? { tiers: row.tiers } : {}), ...(row.dealerPrice != null ? { dealerPrice: row.dealerPrice } : {}), stock: null })),
+        .map(({ row, label, hex }) => ({ id: row.id, label, hex, images: row.images, price: row.price, ...(row.tiers.length > 0 ? { tiers: row.tiers } : {}), ...(row.dealerPrice != null ? { dealerPrice: row.dealerPrice } : {}), ...(kind === "mug" && isMagicMugText(row.sku, ...Object.values(row.name)) ? { heat: true } : {}), stock: null })),
       g.config,
     ),
   );

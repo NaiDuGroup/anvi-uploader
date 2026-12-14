@@ -1,4 +1,4 @@
-import { plainSlotText } from "./thermosText";
+import { INITIAL_MARK, plainSlotText } from "./thermosText";
 import { z } from "zod";
 import { qrPayload } from "./qr";
 import { placeFree } from "./layerFactory";
@@ -132,7 +132,7 @@ export function applyStudioFields(doc: StudioDoc, fields: StudioFields): StudioD
     if (l.kind === "text" && l.bind && l.bind !== "logo" && !l.bind.startsWith("brandColor")) {
       const v: string | undefined = f[l.bind as SmartTextKey];
       const colored: StudioTextLayer = l.bindColor && f[l.bindColor] ? { ...l, color: f[l.bindColor]! } : l;
-      if (v) return { ...colored, text: flowText(v, parseFlowName(l.name)?.list).slice(0, 400), placeholder: false };
+      if (v) return { ...colored, text: flowText(v, parseFlowName(l.name)?.list).slice(0, 400), placeholder: false, by: "visitor" };
       return colored;
     }
     if (l.kind === "text" && l.bindColor && f[l.bindColor]) return { ...l, color: f[l.bindColor]! };
@@ -216,7 +216,7 @@ export function carryOverTemplate(oldDoc: StudioDoc, newDoc: StudioDoc): StudioD
       if (si !== 0) return s;
       const layers: StudioLayer[] = s.layers.map((l) => {
         const from: StudioTextLayer | undefined = l.kind === "text" ? (l.bind === "name" ? nameFrom : !l.bind ? textInto.get(l.id) : undefined) : undefined;
-        if (from && l.kind === "text") return { ...l, text: from.text, placeholder: false };
+        if (from && l.kind === "text") return { ...l, text: from.text, placeholder: false, by: "visitor" };
         if (isPhotoSlot(l) && !l.src && pi < photos.length) {
           const from: StudioImageLayer = photos[pi++]!;
           return { ...l, src: from.src, crop: { zoom: 1, ox: 0, oy: 0 } };
@@ -256,7 +256,7 @@ const NAME_SLOT = "\u0000name";
  * «Fotografie și vârstă»); what finds no spot is kept on top.
  */
 function matchTextSlots(texts: readonly StudioTextLayer[], newLayers: readonly StudioLayer[]): Map<string, StudioTextLayer> {
-  const free: { id: string; role: StudioTextRole }[] = newLayers.filter(isFreeText).map((l) => ({ id: l.id, role: textRole(l.text) }));
+  const free: { id: string; role: StudioTextRole }[] = newLayers.filter(isFreeText).filter((l) => l.name !== INITIAL_MARK).map((l) => ({ id: l.id, role: textRole(l.text) }));
   const nameOpen: boolean = newLayers.some((l) => l.kind === "text" && l.bind === "name" && l.placeholder);
   const out = new Map<string, StudioTextLayer>();
   const take = (ok: (r: StudioTextRole) => boolean): string | null => {

@@ -10,6 +10,7 @@ import type { StudioDoc, StudioKind } from "@/lib/studio/document";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { pillowSides } from "@/lib/studio/pillow";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
+import type { WalkInVariant } from "@/lib/walkIn/walkInKinds";
 import { ConstructorAction, ConstructorChoice } from "@/components/constructor/ConstructorFrame";
 
 /**
@@ -96,7 +97,17 @@ export function StudioHostChoice({ api }: { api: { lang: ShopLang; kind: StudioK
   if (!host || !variant) return null;
   const choice = studioVariantChoiceKind(product.variants);
   const sides: string[] = kind === "pillow" ? [constructorT(api.lang)(pillowSides(api.doc) === 2 ? "sides2" : "sides1")] : [];
-  return <ConstructorChoice lang={api.lang} hex={choice === "color" ? variant.hex : null} text={[product.variants.length > 1 || kind === "pillow" || kind === "thermos" ? variant.label : product.name, ...sides].join(" · ")} onChange={host.onChangeVariant} />;
+  return <ConstructorChoice lang={api.lang} hex={choice === "color" ? variant.hex : null} text={[product.variants.length > 1 || kind === "pillow" || kind === "thermos" ? variant.label : product.name, ...((variant as WalkInVariant).heat ? [constructorT(api.lang)("heatShows")] : []), ...sides].join(" · ")} onChange={host.onChangeVariant} />;
+}
+
+/** Sublimation on a gold / silver / glitter / marble mug, said once under the preview: what happens to white. */
+export function StudioHostInkNote({ api }: { api: { lang: ShopLang; spec: { whiteAs?: string } } }) {
+  const host = useStudioHost();
+  return host && api.spec.whiteAs ? (
+    <p className="m-0 text-[13px] text-(--muted)" data-studio-white-note>
+      {constructorT(api.lang)("whiteNote")}
+    </p>
+  ) : null;
 }
 
 /** The live price of the Studio's product: the shop's quote, or the host page's own price. */
