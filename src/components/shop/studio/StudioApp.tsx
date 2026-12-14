@@ -403,7 +403,7 @@ export function StudioApp({
     [kind, product.variants],
   );
 
-  // A host page with a picker of its own (pillow covers): one choice for both.
+  // A host page: one choice for all its steps.
   const hostVariant: string | undefined = host?.variantId;
   const ownVariant: string | undefined = variant?.id;
   const hostSync = useRef({ host, changeVariant, ownVariant });
@@ -608,7 +608,7 @@ export function StudioApp({
 
   if (!doc) {
     return (
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white">
+      <div className={host ? "absolute inset-0 flex items-center justify-center bg-white" : "fixed inset-0 z-[60] flex items-center justify-center bg-white"}>
         <p className="m-0 text-(--muted2)" aria-busy="true">
           {t("loading")}
         </p>
@@ -795,22 +795,19 @@ export function StudioApp({
   const canUndo = (hist?.past.length ?? 0) > 0;
   const canRedo = (hist?.future.length ?? 0) > 0;
 
+  // Inside a host's frame (header, step bar, footer) the Studio fills what is left; its own bar is the editor's tools only.
+  const root: string = host ? "absolute inset-0 flex flex-col overflow-hidden bg-white" : "fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white";
   const topBar = (
     <header className="flex h-14 flex-none items-center gap-2 border-b border-(--line) px-2 md:h-16 md:gap-3 md:px-4">
-      <Link
-        href={host ? "/" : backHref}
-        onClick={(e) => {
-          if (!host) return;
-          e.preventDefault();
-          host.onExit();
-        }}
-        className="flex min-h-11 items-center gap-2 no-underline"
-        aria-label={t("back")}
-      >
-        <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-(--ink) text-[13px] font-extrabold text-[#e5c45a]">A</span>
-        <span className="hidden text-base font-extrabold whitespace-nowrap sm:inline lg:hidden xl:inline">{t("brand")}</span>
-      </Link>
-      <span className="hidden h-7 w-px bg-(--line) md:block" />
+      {host ? null : (
+        <>
+          <Link href={backHref} className="flex min-h-11 items-center gap-2 no-underline" aria-label={t("back")}>
+            <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-(--ink) text-[13px] font-extrabold text-[#e5c45a]">A</span>
+            <span className="hidden text-base font-extrabold whitespace-nowrap sm:inline lg:hidden xl:inline">{t("brand")}</span>
+          </Link>
+          <span className="hidden h-7 w-px bg-(--line) md:block" />
+        </>
+      )}
       <button type="button" onClick={undo} disabled={!canUndo} aria-label={t("undo")} title={t("undo")} className="flex h-11 w-11 items-center justify-center rounded-[10px] bg-(--soft) md:flex-none disabled:text-[#9aa6ba] md:h-10 md:w-10">
         <Icon d={STUDIO_ICONS.undo} />
       </button>
@@ -820,10 +817,10 @@ export function StudioApp({
       {/* Cushion: three named covers take the room of the colour dots; on a small laptop the saved note gives way, not the name. */}
       <span className={`hidden text-[13px] whitespace-nowrap text-(--muted2) ${kind === "pillow" ? "min-[1480px]:inline" : "xl:inline"}`}>{extensions.status ? extensions.status(api) : t("autosaved")}</span>
       <span className="flex-1" />
-      {/* Walk-in page, phone editor: the bar has room for the long «Продолжить» only without it (it is on every other step). */}
-      {!host ? <StudioLangSwitch /> : isPhone && !screen ? null : host.langSwitch}
-      <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline" title={product.name}>{product.name}</span>
-      {hasColorChoice(colorChoices) ? (
+      {host ? null : <StudioLangSwitch />}
+      {host ? null : <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline" title={product.name}>{product.name}</span>}
+      {/* In a host the colour is chosen on the first step only. */}
+      {!host && hasColorChoice(colorChoices) ? (
         <div className="hidden items-center gap-1 md:flex lg:gap-1.5" role="group" aria-label={t("productColor")}>
           {colorChoices.map((c) => (
             <button
@@ -871,9 +868,9 @@ export function StudioApp({
   // ─── Phone ─────────────────────────────────────────────────────────────
   if (isPhone) {
     return (
-      <div className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white" data-studio-root>
+      <div className={root} data-studio-root>
         {fileField}
-        {topBar}
+        {host && screen ? null : topBar}
         {errorNote}
         {screen ? (
           <div className="min-h-0 flex-1 overflow-y-auto">{screen}</div>
@@ -935,9 +932,9 @@ export function StudioApp({
 
   // ─── Desktop / tablet ──────────────────────────────────────────────────
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-white" data-studio-root>
+    <div className={root} data-studio-root>
       {fileField}
-      {topBar}
+      {host && screen ? null : topBar}
       {errorNote}
       {screen ? (
         <div className="min-h-0 flex-1 overflow-y-auto">{screen}</div>

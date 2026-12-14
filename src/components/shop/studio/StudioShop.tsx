@@ -32,6 +32,7 @@ import { cardQuoteLine } from "@/lib/studio/cardLine";
 import { cardShortStart, parseCardShortState, type CardShortState } from "@/lib/studio/cardFlow";
 import { cardShortDocMeasured } from "@/lib/studio/cardFlowClient";
 import { CARD_BACK_ID, CARD_FRONT_ID } from "@/lib/studio/surfaces";
+import { constructorT } from "@/lib/studio/i18n.constructor";
 import { studioCardT } from "@/lib/studio/i18n.card";
 import { SHOP_BC_DEFAULT_PACK } from "@/lib/storefront/businessCards";
 import { StudioCardSideBar, StudioCardVerify, cardWithFields } from "./StudioCard";
@@ -349,11 +350,7 @@ function StudioShopBody({
   const timer = useRef<number | null>(null);
   useEffect(() => () => void (timer.current != null && window.clearTimeout(timer.current)), []);
   const onDocChange = (doc: StudioDoc, api: StudioEditorApi) => {
-    if (host) {
-      // Before a template is picked the document is an empty front: no design, no sides.
-      if (isPillow && doc.surfaces.some((s) => s.layers.length > 0 || s.background)) host.onSides?.(pillowSides(doc));
-      return;
-    }
+    if (host) return;
     const p = phaseRef.current;
     if (p !== "edit" && p !== "verify" && p !== "form" && p !== "personalise" && p !== "cardShort") return;
     if (!doc.surfaces.some((s) => s.layers.length > 0)) return;
@@ -498,7 +495,7 @@ function StudioShopBody({
     primaryAction: (api) =>
       phase === "edit" ? (
         <>
-          {isPen ? (
+          {isPen && !host ? (
             <button
               type="button"
               data-studio-pen-back-form
@@ -512,8 +509,10 @@ function StudioShopBody({
           ) : null}
           <PrimaryAction
             api={api}
-            hidePrice={(isPen || isSheet || isPillow || host != null) && api.isPhone}
+            hidePrice={(isPen || isSheet || isPillow) && api.isPhone}
             onContinue={() => {
+              // In a host the editor belongs to the step it was opened from: «Готово» goes back there.
+              if (host) return setPhase(isPen ? "form" : "personalise");
               setFromForm(false);
               setVerifyBack("edit");
               setPhase("verify");
@@ -607,6 +606,7 @@ function StudioShopBody({
                 starter={starter}
                 onStarter={setStarter}
                 occasion={occasion}
+                onNext={() => setPhase("personalise")}
                 onStart={(doc, next) => {
                   api.replaceDoc(withAskedBack(doc, api, next), { resetHistory: true });
                   api.select(null);
@@ -907,13 +907,13 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
         : null;
   const host = useStudioHost();
   const go = () => {
-    if (q.blocks || q.yellow > 0) setDialog(true);
+    if (!host && (q.blocks || q.yellow > 0)) setDialog(true);
     else onContinue();
   };
   return (
     <>
       <StudioQualityChip q={q} lang={api.lang} onClick={() => setDialog(true)} compact={api.isPhone} />
-      {price != null && !hidePrice && !host?.hidePrice ? (
+      {price != null && !hidePrice && !host ? (
         <span className="text-sm font-extrabold whitespace-nowrap md:text-base" data-studio-top-price>
           {isSheetKind(api.kind)
             ? studioCardT(api.lang)("priceTop", { price: formatPrice(price, api.lang), n: api.kind === "flyer" ? flyerProduct().defaultPack : SHOP_BC_DEFAULT_PACK })
@@ -924,12 +924,12 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
         type="button"
         data-studio-continue
         onClick={go}
-        disabled={q.blocks}
-        title={q.blocks ? t("qualityBlocked") : undefined}
-        aria-describedby={q.blocks ? "studio-blocked" : undefined}
+        disabled={q.blocks && !host}
+        title={q.blocks && !host ? t("qualityBlocked") : undefined}
+        aria-describedby={q.blocks && !host ? "studio-blocked" : undefined}
         className="shop-btn-dark flex h-11 flex-none items-center rounded-[10px] bg-(--ink) px-3 text-sm font-extrabold whitespace-nowrap text-white disabled:opacity-40 md:px-4 md:text-[15px]"
       >
-        {api.isPhone && !host ? t("inCart") : t("continue")}
+        {host ? constructorT(api.lang)("done") : api.isPhone ? t("inCart") : t("continue")}
       </button>
       <span id="studio-blocked" className="sr-only">
         {q.blocks ? t("qualityBlocked") : ""}

@@ -1,42 +1,50 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import type { ShopDesignLayout } from "@/lib/storefront/design";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { useLiveQuote, type LiveQuoteState } from "@/lib/storefront/quoteClient";
-import type { ShopQuoteLine, ShopVariant } from "@/lib/storefront/types";
+import type { ShopProduct, ShopQuoteLine, ShopVariant } from "@/lib/storefront/types";
+import type { StudioDoc, StudioKind } from "@/lib/studio/document";
+import { studioPillowT } from "@/lib/studio/i18n.pillow";
+import { pillowSides } from "@/lib/studio/pillow";
+import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
+import { ConstructorAction, ConstructorChoice } from "@/components/constructor/ConstructorFrame";
 
 /**
- * ANVI Studio outside the storefront: the walk-in page `/thermos` uses the same
- * templates, editor, checks and print export, but the approved design becomes
- * an order there instead of a cart line. Without a host (the default) the
- * Studio is the shop's: cart, drafts in this browser, «Datele mele».
+ * ANVI Studio inside another page's steps (`ConstructorFrame`): the walk-in
+ * pages use the same templates, editor, checks and print export, but the frame
+ * has the header, the step bar and the buttons, and the approved design
+ * becomes an order there instead of a cart line. Without a host (the default)
+ * the Studio is the shop's: cart, drafts in this browser, «Datele mele».
  *
  * With a host nothing of the visitor stays in the browser — it may be the
  * studio's own computer: no drafts, no saved details, photos in memory only.
  */
 export interface StudioHostApi {
-  /** «ANVI» in the top bar: back to the page the Studio was opened from. */
-  onExit: () => void;
-  /** The page's own language switch, in place of the storefront's. */
-  langSwitch: ReactNode;
-  /** Label of the last step's button, in place of «Adaugă în coș». */
-  submitLabel: string;
-  /** The line under «Verifică designul» (the shop's talks of the cart). */
-  verifyLead: string;
+  /** Where the step's main button goes; null while another step of the page is on screen. */
+  footer: HTMLElement | null;
+  /** The choice made on an earlier step («изменить» beside it). */
+  onChangeVariant: () => void;
+  /** The page takes ready files itself (thermos, pillow); without it a ready file is opened in the Studio. */
+  onOwnFile?: () => void;
+  /** Under the first step (cabinet login, how long files are kept). */
+  startNote?: ReactNode;
+  /** Photo originals are uploaded with the design (the order keeps them, as the old editors did). */
+  withPhotos: boolean;
   /** The retail price is not this visitor's (a dealer): shown nowhere. */
   hidePrice: boolean;
-  /** Price of a run: the page has its own (the shop's quote refuses items hidden from anvi.md). */
+  /** Price of a run; null = told later, the order is taken without it. */
   priceOf: (variant: ShopVariant, quantity: number, sides: 1 | 2) => { unitPrice: number; total: number } | null;
-  /** The variant, shared with the page when it has its own picker (pillow covers). */
-  variantId?: string;
-  onVariant?: (variantId: string) => void;
-  /** Printed sides of the design, once there is one (pillow). */
-  onSides?: (sides: 1 | 2) => void;
-  /** Pieces, shared with the page's later steps, and the most this visitor may order. */
+  /** The variant, shared with the page's other steps. */
+  variantId: string;
+  onVariant: (variantId: string) => void;
+  /** Pieces, and the most this visitor may order. */
   quantity: number;
   onQuantity: (n: number) => void;
   maxQuantity: number;
-  /** The Studio's step on screen, for the browser's «back»; `bindPhase` gives the page the way to change it. */
+  /** The Studio's step on screen; `bindPhase` gives the page the way to change it. */
   onPhase: (phase: StudioHostPhase) => void;
   bindPhase: (show: (phase: StudioHostPhase) => void) => void;
   /** The print file is being made and uploaded. */
@@ -47,7 +55,7 @@ export interface StudioHostApi {
   onDone: (design: StudioHostDesign) => void;
 }
 
-export const STUDIO_HOST_PHASES = ["start", "personalise", "edit", "verify"] as const;
+export const STUDIO_HOST_PHASES = ["start", "personalise", "form", "edit", "verify"] as const;
 export type StudioHostPhase = (typeof STUDIO_HOST_PHASES)[number];
 
 export interface StudioHostDesign {
@@ -57,6 +65,8 @@ export interface StudioHostDesign {
   file: { fileKey: string; fileName: string };
   /** Pillow printed on both sides: the print file of the back. */
   backFile?: { fileKey: string; fileName: string } | null;
+  /** The design as the order line keeps it (caption, photo keys): see `toLegacyLayout`. */
+  layout: ShopDesignLayout;
   /** The design on the product, small JPEG data URL. */
   preview: string | null;
 }
@@ -65,6 +75,28 @@ export const StudioHostContext = createContext<StudioHostApi | null>(null);
 
 export function useStudioHost(): StudioHostApi | null {
   return useContext(StudioHostContext);
+}
+
+/** The main button of a step, in the footer of the host's frame; `note` (why it waits, the upload) stands above it. */
+export function StudioHostAction({ note, children, ...button }: { note?: ReactNode } & ComponentProps<"button">) {
+  const footer = useStudioHost()?.footer;
+  if (!footer) return null;
+  return createPortal(
+    <ConstructorAction note={note} {...button}>
+      {children}
+    </ConstructorAction>,
+    footer,
+  );
+}
+
+/** The variant chosen on the first step, as text (the model's name where it has one variant). */
+export function StudioHostChoice({ api }: { api: { lang: ShopLang; kind: StudioKind; product: ShopProduct; variant: ShopVariant | undefined; doc: StudioDoc } }) {
+  const host = useStudioHost();
+  const { product, variant, kind } = api;
+  if (!host || !variant) return null;
+  const choice = studioVariantChoiceKind(product.variants);
+  const sides: string[] = kind === "pillow" ? [studioPillowT(api.lang)(pillowSides(api.doc) === 2 ? "twoSides" : "oneSide")] : [];
+  return <ConstructorChoice lang={api.lang} hex={choice === "color" ? variant.hex : null} text={[product.variants.length > 1 ? variant.label : product.name, ...sides].join(", ")} onChange={host.onChangeVariant} />;
 }
 
 /** The live price of the Studio's product: the shop's quote, or the host page's own price. */

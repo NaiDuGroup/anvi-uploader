@@ -70,20 +70,22 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("print-upload-lang", "ru"));
 });
 
-const design = (page: Page) => page.getByTestId("thermos-design");
+const step = (page: Page) => page.locator('[data-constructor-steps] [aria-current="step"]');
+const next = (page: Page) => page.locator("[data-constructor-next]");
 const nameField = (page: Page) => page.locator("[data-studio-slot-text]").first();
 
-/** Home → «Термос» → «Создать дизайн» → «Только имя» with a name. */
+/** Home → «Термос» → «Только имя» with a name. */
 async function personalise(page: Page, name: string) {
   await page.goto("/");
   await page.getByRole("button", { name: "Термос" }).tap();
-  await design(page).tap({ timeout: 30_000 });
   await page.locator('[data-studio-template="band-name"]').tap({ timeout: 30_000 });
+  await next(page).tap();
   await nameField(page).fill(name);
 }
 
-async function toDetails(page: Page) {
+async function toOrder(page: Page, pieces = 1) {
   await page.locator("[data-studio-personalise-continue]").tap();
+  await page.getByLabel("Количество", { exact: true }).fill(String(pieces));
   await page.locator("[data-studio-approve]").check();
   await page.locator("[data-studio-add]").tap();
   await expect(page.locator("#thermos-phone")).toBeVisible({ timeout: 30_000 });
@@ -166,17 +168,11 @@ test("the browser's «back» goes step by step and keeps the design; a sent orde
   const posts: string[] = [];
   page.on("request", (r) => r.method() === "POST" && r.url().endsWith("/api/orders") && posts.push(r.url()));
   await personalise(page, "Ana");
-  await toDetails(page);
+  await toOrder(page, 3);
+  await expect(step(page)).toHaveText("Заказ");
+  await expect(page.getByTestId("walkin-total")).toHaveText(/660/);
   await page.locator("#thermos-phone").fill(orderPhone);
-  await page.locator("#thermos-copies").fill("3");
-  await page.getByRole("button", { name: "Далее" }).tap();
-  await expect(page.getByTestId("upload-gdpr-checkbox")).toBeVisible();
 
-  await page.goBack();
-  await expect(page.locator("#thermos-phone")).toHaveValue(orderPhone);
-  await page.goForward();
-  await expect(page.getByTestId("upload-gdpr-checkbox")).toBeVisible();
-  await page.goBack();
   await page.goBack();
   await expect(page.locator("[data-studio-approve]")).toBeVisible();
   // The design may change from here: forward does not bring the old picture back.
@@ -186,24 +182,26 @@ test("the browser's «back» goes step by step and keeps the design; a sent orde
   await page.goBack();
   await expect(nameField(page)).toHaveValue("Ana");
   await page.goBack();
-  await expect(page.locator('[data-studio-template="band-name"]')).toBeVisible();
+  await expect(step(page)).toHaveText("Дизайн");
+  await expect(page.locator('[data-studio-template="band-name"]')).toHaveAttribute("aria-pressed", "true");
+  // The same template again: the design as it was.
+  await next(page).tap();
+  await expect(nameField(page)).toHaveValue("Ana");
   await page.goBack();
-  await expect(design(page)).toContainText("Продолжить дизайн");
   await page.goBack();
   await expect(page.getByTestId("upload-step1-next")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
 
   await personalise(page, "Ion");
-  await toDetails(page);
+  await toOrder(page, 2);
   await page.locator("#thermos-phone").fill(orderPhone);
-  // The number of pieces given here comes back after another look at the design.
-  await page.locator("#thermos-copies").fill("2");
-  await page.getByRole("button", { name: "Назад" }).last().tap();
+  // The phone and the pieces are there after another look at the design.
+  await page.locator("[data-constructor-back]").tap();
+  await expect(page.getByLabel("Количество", { exact: true })).toHaveValue("2");
   if (!(await page.locator("[data-studio-approve]").isChecked())) await page.locator("[data-studio-approve]").check();
   await page.locator("[data-studio-add]").tap();
-  await expect(page.locator("#thermos-copies")).toHaveValue("2");
+  await expect(page.locator("#thermos-phone")).toHaveValue(orderPhone);
   expect(await page.evaluate(() => JSON.stringify({ ...window.history.state, url: location.href }))).not.toMatch(/Ion|6\d{7}/);
-  await page.getByRole("button", { name: "Далее" }).tap();
   await page.getByTestId("upload-gdpr-checkbox").check();
   await page.getByRole("button", { name: "Отправить заказ" }).tap();
   await expect(page.locator('a[href^="/track/"]').first()).toBeVisible({ timeout: 30_000 });
@@ -212,7 +210,7 @@ test("the browser's «back» goes step by step and keeps the design; a sent orde
   await page.goBack();
   await expect(page.getByTestId("upload-step1-next")).toBeVisible();
   await page.goForward();
-  await expect(design(page)).toContainText("Создать дизайн");
+  await expect(page.locator("[data-studio-start-name]")).toHaveValue("");
   expect(posts).toHaveLength(1);
 });
 
@@ -243,10 +241,8 @@ test("an abandoned page warns and starts over; «Продолжить» keeps it
   await expect(nameField(page)).toHaveValue("Ana");
   await page.clock.runFor(5 * 60_000 + 2000);
   await expect(warning).toBeHidden();
-  await expect(design(page)).toContainText("Создать дизайн");
-  await design(page).tap();
+  await expect(step(page)).toHaveText("Дизайн");
   await expect(page.locator("[data-studio-start-name]")).toHaveValue("");
-  await page.goBack();
   await page.goBack();
   await expect(page.getByTestId("upload-step1-next")).toBeVisible();
 });

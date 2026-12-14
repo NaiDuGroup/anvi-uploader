@@ -1890,38 +1890,11 @@ export interface TranslationDictionary {
     penProductOtherLabel: string;
     penProductOtherHint: string;
   };
-  /** Walk-in thermos page (`/thermos`). */
+  /** Walk-in thermos and pillow: their pages are the constructor (`i18n.constructor.ts`). */
   thermos: {
-    notesPlaceholder: string;
-    /** The warning before an abandoned page starts over. */
-    idleTitle: string;
-    idleText: (seconds: number) => string;
-    idleStay: string;
     productThermos: string;
-    stepDesign: string;
-    stepDetails: string;
-    stepProgressLine: (step: number, total: number, stepName: string) => string;
-    lead: string;
-    /** Without the price sentence: a dealer sees no prices here, a pillow printed on both sides costs more. */
-    leadNoPrice: string;
-    /** Pieces of the product («Копии» is for paper). */
-    quantity: string;
-    price: (mdl: number) => string;
-    design: string;
-    designContinue: string;
-    designHint: string;
-    ownFile: string;
-    ownFileHint: string;
-    color: string;
-    file: string;
-    total: string;
-    useDesign: string;
-    verifyLead: string;
-    previewAlt: string;
-    unavailable: string;
   };
-  /** Walk-in pillow page (`/pillow`): the thermos page's texts and the pillow's own. */
-  pillow: Omit<TranslationDictionary["thermos"], "productThermos"> & {
+  pillow: {
     productPillow: string;
     fileFront: string;
     fileBack: string;

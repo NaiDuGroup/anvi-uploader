@@ -150,7 +150,9 @@ function BackChooser({ title, lead, t, onPick, onClose }: { title: string; lead:
 export function StudioPillowNotes({ api, approx = false }: { api: StudioEditorApi; approx?: boolean }) {
   const t = studioPillowT(api.lang);
   const fabric = api.variant?.fabric;
-  const note: string | null = fabric === "linen" ? t("linenWhite") : fabric === "sequin" ? t("sequinNote") : null;
+  // In a host it was said where the cover was chosen.
+  const said: boolean = useStudioHost() != null && approx;
+  const note: string | null = said ? null : fabric === "linen" ? t("linenWhite") : fabric === "sequin" ? t("sequinNote") : null;
   if (!note && !approx) return null;
   return (
     <div className="flex flex-col gap-1 text-[13px] leading-snug text-(--muted)" data-studio-pillow-note={fabric}>

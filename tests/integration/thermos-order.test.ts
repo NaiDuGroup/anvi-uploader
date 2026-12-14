@@ -672,7 +672,7 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
 
     it("the walk-in page goes by the stock card: hidden on anvi.md still sells there, a switched-off item does not", async () => {
       for (const sku of ["VR-TERMOS-TEMP", "LP-TERMOS-500"]) await show(sku, false);
-      expect((await loadWalkInThermos())!.ru.variants).toHaveLength(4);
+      expect((await loadWalkInThermos()).ru[0]!.variants).toHaveLength(4);
       const red = await variantOf(COLOURS.red);
       const body = {
         productType: "thermos",
@@ -689,7 +689,7 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
       expect(Number((await prisma.order.findUniqueOrThrow({ where: { id: made.id } })).price)).toBe(220);
       await prisma.stockItem.update({ where: { sku: "LP-TERMOS-500" }, data: { isActive: false } });
       try {
-        expect((await loadWalkInThermos())!.ru.variants).toHaveLength(1);
+        expect((await loadWalkInThermos()).ru[0]!.variants).toHaveLength(1);
         expect((await createPublicOrder(req("/api/orders", "POST", body))).status).toBe(400);
       } finally {
         await prisma.stockItem.update({ where: { sku: "LP-TERMOS-500" }, data: { isActive: true } });
@@ -890,10 +890,10 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
     });
 
     it("the page's product: four colours at 220 in each language, no cost, dealer price or internal name", async () => {
-      const products = (await loadWalkInThermos())!;
-      expect(products.ru.variants.map((v) => v.price)).toEqual([220, 220, 220, 220]);
-      expect(products.ro.variants.map((v) => v.label)).toEqual(["Alb", "Roșu", "Auriu", "Negru"]);
-      expect(products.en.variants).toHaveLength(4);
+      const products = await loadWalkInThermos();
+      expect(products.ru[0]!.variants.map((v) => v.price)).toEqual([220, 220, 220, 220]);
+      expect(products.ro[0]!.variants.map((v) => v.label)).toEqual(["Alb", "Roșu", "Auriu", "Negru"]);
+      expect(products.en[0]!.variants).toHaveLength(4);
       const text = JSON.stringify(products);
       expect(text).not.toMatch(/cost|dealer|purchase|VALRIDI|LUNPRIM/i);
       expect(text).not.toMatch(/\b(130|170)\b/);

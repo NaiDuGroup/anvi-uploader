@@ -11,7 +11,7 @@ import { useShopLang } from "./ShopLangProvider";
 
 export type ArtworkState =
   | { status: "uploading"; name: string; pct: number }
-  | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null; whiteBg?: boolean }
+  | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null; whiteBg?: boolean; picture?: string | null }
   | { status: "error"; name: string; message: string };
 
 const SQUARE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
@@ -32,6 +32,7 @@ export function ArtworkUpload({
   lidEnd = false,
   square = false,
   beforeUpload,
+  withPicture = false,
 }: {
   label: string;
   value: ArtworkState | null;
@@ -49,6 +50,8 @@ export function ArtworkUpload({
   square?: boolean;
   /** The page's anti-bot check (walk-in pages). */
   beforeUpload?: () => Promise<void>;
+  /** The page shows the file later itself: `picture`, see-through where the file is (null: a PDF). */
+  withPicture?: boolean;
 }) {
   const { t } = useShopLang();
   const inputId = useId();
@@ -75,15 +78,16 @@ export function ArtworkUpload({
     // Pillow: a small copy of the picture, for the cart (its own photo, not the shop's sample).
     const thumbPromise = square ? imageThumb(file) : Promise.resolve(null);
     const whitePromise = bodyHex ? readWhiteBackground(file) : Promise.resolve(false);
+    const picturePromise = withPicture ? imageThumb(file, 900, true) : Promise.resolve(undefined);
     try {
       await beforeUpload?.();
       const ref = await uploadArtwork(file, (pct) => {
         if (token.current === my) onChange({ status: "uploading", name: file.name, pct });
       });
-      const [px, whiteBg, thumb] = await Promise.all([pxPromise, whitePromise, thumbPromise]);
+      const [px, whiteBg, thumb, picture] = await Promise.all([pxPromise, whitePromise, thumbPromise, picturePromise]);
       if (token.current !== my) return;
       const q = artworkQuality(px, isUpright(px) ? uprightCm : printCm);
-      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}) });
+      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}), ...(picture !== undefined ? { picture } : {}) });
     } catch (e) {
       if (token.current !== my) return;
       onChange({

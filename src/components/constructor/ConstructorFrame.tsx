@@ -1,0 +1,141 @@
+"use client";
+
+import type { ComponentProps, ReactNode, Ref } from "react";
+import { ArrowLeft } from "lucide-react";
+import type { ShopLang } from "@/lib/storefront/i18n";
+import { constructorT } from "@/lib/studio/i18n.constructor";
+
+/**
+ * The frame of the constructor, the same on every step and for every product:
+ * header, step bar, the step itself, and a footer with «Назад» and one main
+ * button. The page owns the steps; `footerRef` is where a step that lives
+ * elsewhere (ANVI Studio) puts its button. Needs the shop's styles (`shop.css`).
+ */
+export function ConstructorFrame({
+  lang,
+  title,
+  tools,
+  steps,
+  current,
+  onStep,
+  onBack,
+  backInFooter,
+  noFooter = false,
+  locked = false,
+  footerRef,
+  action,
+  children,
+}: {
+  lang: ShopLang;
+  title: string;
+  /** Right side of the header: language, account, cart. */
+  tools: ReactNode;
+  steps: readonly { key: string; label: string }[];
+  /** Index of the step on screen. */
+  current: number;
+  /** An earlier step tapped in the bar. */
+  onStep: (key: string) => void;
+  onBack: () => void;
+  /** «Назад» in the footer too (every step but the first). */
+  backInFooter: boolean;
+  /** The advanced editor: its own tools are at the bottom. */
+  noFooter?: boolean;
+  /** Uploading or sending: the step stays. */
+  locked?: boolean;
+  footerRef?: Ref<HTMLDivElement>;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const t = constructorT(lang);
+  return (
+    <div className="shop-root fixed inset-0 z-[60] flex flex-col bg-white" data-constructor>
+      <header className="flex-none border-b border-(--line) px-4 pt-2 pb-2.5 md:px-6">
+        <div className="mx-auto flex max-w-[1180px] flex-col gap-2">
+          <div className="flex min-h-11 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <button type="button" onClick={onBack} disabled={locked} aria-label={t("back")} className="-ml-2.5 flex h-11 w-11 flex-none items-center justify-center rounded-[10px] disabled:opacity-40">
+                <ArrowLeft className="h-5 w-5" aria-hidden />
+              </button>
+              <span className="truncate text-[17px] font-extrabold">{title}</span>
+            </div>
+            <div className="flex min-w-0 flex-none items-center gap-2">{tools}</div>
+          </div>
+          <nav aria-label={t("steps")}>
+            <ol className="m-0 flex list-none gap-1.5 p-0 md:gap-2" data-constructor-steps>
+              {steps.map((s, i) => (
+                <li key={s.key} className="min-w-0 flex-1" aria-current={i === current ? "step" : undefined}>
+                  <button type="button" disabled={i >= current || locked} onClick={() => onStep(s.key)} data-constructor-step={s.key} className="flex w-full flex-col gap-1.5 pt-1 text-left">
+                    <span className={`h-[5px] w-full rounded-full ${i <= current ? "bg-(--gold)" : "bg-(--line)"}`} />
+                    <span className={`w-full truncate text-[11px] leading-tight tracking-tight sm:text-[13px] sm:tracking-normal ${i === current ? "font-extrabold text-(--ink)" : "font-semibold text-(--muted2)"}`}>{s.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </nav>
+          <span className="sr-only" aria-live="polite">
+            {t("stepOf", { n: current + 1, total: steps.length, name: steps[current]?.label ?? "" })}
+          </span>
+        </div>
+      </header>
+      <main className="relative min-h-0 flex-1">{children}</main>
+      <footer hidden={noFooter} className="flex-none border-t border-(--line) bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] md:px-6">
+        <div className="mx-auto flex max-w-[1180px] items-end gap-2.5 md:justify-end">
+          {backInFooter ? (
+            <button type="button" onClick={onBack} disabled={locked} data-constructor-back className="min-h-[50px] flex-none rounded-xl border-[1.5px] border-(--line2) px-5 font-bold disabled:opacity-40">
+              {t("back")}
+            </button>
+          ) : null}
+          <div ref={footerRef} className="min-w-0 flex-1 md:max-w-[440px]">
+            {action}
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+/** The main button of a step; `note` stands above it. */
+export function ConstructorAction({ note, children, ...button }: { note?: ReactNode } & ComponentProps<"button">) {
+  return (
+    <div className="flex flex-col gap-2">
+      {note ? <div className="text-center text-xs font-semibold text-(--muted)">{note}</div> : null}
+      <button type="button" data-constructor-next {...button} className="shop-btn-dark min-h-[50px] w-full rounded-xl bg-(--ink) px-4 text-[16px] font-extrabold text-white disabled:opacity-40">
+        {children}
+      </button>
+    </div>
+  );
+}
+
+/** A step of the page itself: scrolls inside the frame. */
+export function ConstructorStep({ title, lead, wide = false, children }: { title: string; lead?: string; wide?: boolean; children: ReactNode }) {
+  return (
+    <div className="absolute inset-0 overflow-y-auto">
+      <div className={`mx-auto flex w-full flex-col gap-4 px-4 py-5 md:px-6 ${wide ? "max-w-[1180px]" : "max-w-[640px]"}`}>
+        <ConstructorTitle title={title} lead={lead} />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function ConstructorTitle({ title, lead }: { title: string; lead?: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{title}</h1>
+      {lead ? <p className="m-0 text-sm text-(--muted)">{lead}</p> : null}
+    </div>
+  );
+}
+
+/** What was chosen on an earlier step, with the way back to it. */
+export function ConstructorChoice({ lang, hex, text, onChange }: { lang: ShopLang; hex?: string | null; text: string; onChange: () => void }) {
+  return (
+    <p className="m-0 flex min-h-11 flex-wrap items-center gap-x-2 text-sm font-bold" data-constructor-choice>
+      {hex ? <span className="h-[18px] w-[18px] flex-none rounded-full border border-black/15" style={{ background: hex }} aria-hidden /> : null}
+      <span>{text}</span>
+      <button type="button" onClick={onChange} className="min-h-11 px-1 font-bold text-(--gold-ink) underline">
+        {constructorT(lang)("change")}
+      </button>
+    </p>
+  );
+}

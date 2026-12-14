@@ -179,7 +179,7 @@ describe.skipIf(!isLocalDb)("integration: pillow ordered by a customer", () => {
       expect((await createPublicOrder(post(walkIn(SATIN, 1, ["front"])))).status).toBe(201);
       const q = await quotePublicLines([{ kind: "sublimation", variantId: id[SATIN], quantity: 1, sides: 2 }], "ro");
       expect(q.lines[0]!.ok).toBe(false);
-      expect((await loadWalkInPillow())!.ru.variants.find((v) => v.id === id[SATIN])!.secondSidePrice).toBeNull();
+      expect((await loadWalkInPillow()).ru[0]!.variants.find((v) => v.id === id[SATIN])!.secondSidePrice).toBeNull();
     } finally {
       await prisma.stockVariant.update({ where: { id: id[SATIN]! }, data: { secondSidePrice: 50 } });
     }
@@ -322,6 +322,6 @@ describe.skipIf(!isLocalDb)("integration: pillow ordered by a customer", () => {
     const item = await prisma.stockItem.findUniqueOrThrow({ where: { sku: LINEN }, select: { ...SHOP_LISTING_ROW_SELECT } });
     const merged = mergeShopProducts([{ ...toShopListingRow(item), shopListing: { ...EMPTY_SHOP_LISTING, visible: false } }]);
     expect(merged.products.find((p) => p.slug === "perna-cu-fotografie")!.options.map((o) => o.sku)).not.toContain(LINEN);
-    expect((await loadWalkInPillow())!.ro.variants.map((v) => v.fabric)).toContain("linen");
+    expect((await loadWalkInPillow()).ro[0]!.variants.map((v) => v.fabric)).toContain("linen");
   });
 });

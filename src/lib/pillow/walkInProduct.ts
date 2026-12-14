@@ -10,11 +10,11 @@ const num = (v: { toString(): string } | null): number | null => (v == null ? nu
 
 /**
  * The pillow as anvi.md shows it (covers, retail prices, print sizes), in the
- * three languages: the page switches language in place. Null when it cannot be
+ * three languages: the page switches language in place. Empty when it cannot be
  * ordered now. Short stock does not hide a cover — the order waits for
  * procurement, as for mugs and pens here. No costs, no internal names.
  */
-export async function loadWalkInPillow(): Promise<Record<ShopLang, ShopProduct> | null> {
+export async function loadWalkInPillow(): Promise<Record<ShopLang, ShopProduct[]>> {
   const items = await prisma.stockItem.findMany({
     where: { sku: { in: walkInPillowItemSkus() }, category: { code: PILLOWS_CATEGORY_CODE, isActive: true } },
     select: {
@@ -35,6 +35,7 @@ export async function loadWalkInPillow(): Promise<Record<ShopLang, ShopProduct> 
   }));
   const of = (lang: ShopLang): ShopProduct | undefined =>
     mapShopCatalog(rows, [], lang, undefined, { products: WALK_IN_PILLOW_PRODUCTS }).products.find((p) => p.slug === WALK_IN_PILLOW_SLUG);
-  const out = Object.fromEntries(SHOP_LANGS.map((l) => [l, of(l)])) as Record<ShopLang, ShopProduct | undefined>;
-  return SHOP_LANGS.every((l) => out[l]?.available && out[l]!.variants.length > 0) ? (out as Record<ShopLang, ShopProduct>) : null;
+  const products = SHOP_LANGS.map((l) => [l, of(l)] as const);
+  const ok: boolean = products.every(([, p]) => p?.available && p.variants.length > 0);
+  return Object.fromEntries(products.map(([l, p]) => [l, ok ? [p!] : []])) as Record<ShopLang, ShopProduct[]>;
 }

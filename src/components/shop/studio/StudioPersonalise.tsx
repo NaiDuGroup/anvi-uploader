@@ -28,7 +28,9 @@ import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { OptionPicker } from "../ProductBits";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
-import { useStudioHost, useStudioQuote } from "./StudioHost";
+import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
+import { constructorT } from "@/lib/studio/i18n.constructor";
+import { StudioHostAction, StudioHostChoice, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioPillowNotes, StudioPillowSides } from "./StudioPillowSides";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
@@ -70,6 +72,7 @@ export function StudioPersonalise({
   onBack: () => void;
 }) {
   const ts = studioStartT(api.lang);
+  const tc = constructorT(api.lang);
   const t = studioShopT(api.lang);
   const { t: shopT } = useShopLang();
   const host = useStudioHost();
@@ -132,15 +135,21 @@ export function StudioPersonalise({
       data-studio-personalise
     >
       <div className="flex min-w-0 flex-col gap-1 md:col-start-2 md:row-start-1">
-        <button type="button" onClick={onBack} className="flex min-h-11 items-center gap-1 self-start text-sm font-bold text-(--muted)">
-          <Icon d={STUDIO_ICONS.back} size={18} />
-          {ts("otherTemplate")}
-        </button>
-        <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{ts("personaliseTitle")}</h1>
-        <p className="m-0 text-sm text-(--muted)">
-          {tpl ? `${ts("templateFor", { name: tpl.name[api.lang] })} · ` : ""}
-          {ts("personaliseLead")}
-        </p>
+        {host ? (
+          <ConstructorTitle title={tc("customiseTitle")} lead={tc("customiseLead")} />
+        ) : (
+          <>
+            <button type="button" onClick={onBack} className="flex min-h-11 items-center gap-1 self-start text-sm font-bold text-(--muted)">
+              <Icon d={STUDIO_ICONS.back} size={18} />
+              {ts("otherTemplate")}
+            </button>
+            <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{ts("personaliseTitle")}</h1>
+            <p className="m-0 text-sm text-(--muted)">
+              {tpl ? `${ts("templateFor", { name: tpl.name[api.lang] })} · ` : ""}
+              {ts("personaliseLead")}
+            </p>
+          </>
+        )}
       </div>
       {/* Phones: title, a compact picture, then the form; desktop: picture on the left, sticky. */}
       <div className="flex min-w-0 flex-col gap-3 md:sticky md:top-4 md:col-start-1 md:row-span-2 md:row-start-1">
@@ -171,7 +180,9 @@ export function StudioPersonalise({
             ))}
           </div>
         ) : null}
-        {hasColorChoice(colorChoices) ? (
+        {host ? (
+          <StudioHostChoice api={api} />
+        ) : hasColorChoice(colorChoices) ? (
           <OptionPicker
             title={pillow ? studioPillowT(api.lang)("fabric") : ts("color")}
             chips={pillow}
@@ -183,12 +194,12 @@ export function StudioPersonalise({
             onChange={(k) => api.setVariant(k)}
           />
         ) : null}
-        {pillow ? <StudioPillowNotes api={api} /> : null}
+        {pillow && !host ? <StudioPillowNotes api={api} /> : null}
       </div>
 
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {pillow ? <StudioPillowSides api={api} block /> : null}
-        {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : ts("noSlots")}</p> : null}
+        {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : host && q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
         {layout && (canTurn || keptKeys.length > 0) ? (
           <div className="flex flex-col gap-2" data-studio-layout-switch>
             {canTurn ? (
@@ -246,7 +257,14 @@ export function StudioPersonalise({
 
         {q.red || q.yellow ? <StudioQualityList q={q} lang={api.lang} onPick={(it) => pickItem(it)} /> : null}
 
-        <div className="sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t border-(--line) bg-white px-4 py-3 md:static md:mx-0 md:border-0 md:p-0">
+        {host ? (
+          <StudioHostAction data-studio-personalise-continue onClick={go} disabled={q.blocks} note={q.blocks ? t("qualityBlocked") : undefined}>
+            {tc(api.kind === "mug" && api.item?.has3dPreview === false ? "toCheck" : "toCheck3d")}
+            {price != null && !host.hidePrice ? ` · ${formatPrice(price, api.lang)}` : ""}
+          </StudioHostAction>
+        ) : null}
+        <div className={host ? "" : "sticky bottom-0 z-10 -mx-4 flex flex-col gap-2 border-t border-(--line) bg-white px-4 py-3 md:static md:mx-0 md:border-0 md:p-0"}>
+          {host ? null : (<>
           <button
             type="button"
             data-studio-personalise-continue
@@ -256,14 +274,15 @@ export function StudioPersonalise({
             className="shop-btn-dark flex min-h-13 items-center justify-center gap-2 rounded-xl bg-(--ink) px-5 py-3 text-[17px] font-extrabold text-white disabled:opacity-40"
           >
             <span>{ts("continue")}</span>
-            {price != null && !host?.hidePrice ? <span className="font-bold opacity-80">· {formatPrice(price, api.lang)}</span> : null}
+            {price != null ? <span className="font-bold opacity-80">· {formatPrice(price, api.lang)}</span> : null}
           </button>
           {q.blocks ? <span className="text-center text-xs font-bold text-[#a82e22]">{t("qualityBlocked")}</span> : null}
+          </>)}
           <button
             type="button"
             data-studio-personalise-edit
             onClick={() => onEdit(null)}
-            className="flex min-h-12 flex-col items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 py-1.5 font-bold"
+            className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 py-1.5 font-bold ${host ? "mb-4 w-full" : ""}`}
           >
             <span>{ts("editMore")}</span>
             <span className="text-xs font-semibold text-(--muted)">{ts("editMoreSub")}</span>

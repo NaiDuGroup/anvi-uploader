@@ -1,19 +1,15 @@
 "use client";
 
 import { ArtworkUpload, type ArtworkState } from "@/components/shop/ArtworkUpload";
-import { OptionPicker, type SwatchOption } from "@/components/shop/ProductBits";
 import { ShopLangProvider } from "@/components/shop/ShopLangProvider";
 import type { ShopLang } from "@/lib/storefront/i18n";
 
 /** «Загрузить свой файл» of a walk-in page: the shop's upload boxes, loaded with that step. */
 export default function WalkInFiles({
   lang,
-  colors,
   boxes,
 }: {
   lang: ShopLang;
-  /** Thermos: the colour picker above the file. */
-  colors?: { title: string; options: SwatchOption[]; value: string; onChange: (key: string) => void };
   boxes: {
     key: string;
     label: string;
@@ -29,9 +25,8 @@ export default function WalkInFiles({
 }) {
   return (
     <ShopLangProvider lang={lang}>
-      {colors ? <OptionPicker {...colors} /> : null}
       {boxes.map(({ key, ...box }) => (
-        <ArtworkUpload key={key} {...box} />
+        <ArtworkUpload key={key} withPicture {...box} />
       ))}
     </ShopLangProvider>
   );

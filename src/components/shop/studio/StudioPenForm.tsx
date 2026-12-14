@@ -33,7 +33,9 @@ import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { studioColorChoices } from "@/lib/studio/variantColors";
 import { QtyStepper } from "../ProductBits";
+import { constructorT } from "@/lib/studio/i18n.constructor";
 import type { StudioEditorApi } from "./StudioApp";
+import { StudioHostAction, useStudioHost } from "./StudioHost";
 import { DesignerHelpButton } from "./DesignerHelp";
 
 const QUICK_QTY = [1, 10, 50, 100, 300] as const;
@@ -66,6 +68,7 @@ export function StudioPenForm({
   onAdvanced: () => void;
 }) {
   const t = studioPenT(api.lang);
+  const host = useStudioHost();
   const [form, setForm] = useState<PenFormState>(() => readPenForm(api.doc) ?? PEN_FORM_EMPTY);
   // The document was changed in the advanced editor: the form rebuilds it only once the customer changes something here.
   const [edited] = useState<boolean>(() => {
@@ -292,9 +295,16 @@ export function StudioPenForm({
           </ul>
         ) : null}
 
-        <PenPricePanel api={api} qty={qty} onQty={onQty} />
+        {/* In a host the pieces and the price are on the next step. */}
+        {host ? (
+          <StudioHostAction data-studio-pen-continue disabled={!hasContent} onClick={onContinue}>
+            {hasContent ? constructorT(api.lang)("toCheck") : t("needText")}
+          </StudioHostAction>
+        ) : (
+          <PenPricePanel api={api} qty={qty} onQty={onQty} />
+        )}
 
-        <button
+        {host ? null : <button
           type="button"
           data-studio-pen-continue
           disabled={!hasContent}
@@ -302,12 +312,12 @@ export function StudioPenForm({
           className="shop-btn-dark min-h-13 rounded-xl bg-(--ink) px-5 text-base font-extrabold text-white disabled:opacity-40"
         >
           {hasContent ? t("continue") : t("needText")}
-        </button>
+        </button>}
         <button type="button" data-studio-pen-advanced onClick={onAdvanced} className="flex min-h-12 flex-col items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 py-1.5 hover:border-(--ink)">
           <b className="text-sm">{t("advanced")}</b>
           <span className="text-xs text-(--muted)">{t("advancedSub")}</span>
         </button>
-        <DesignerHelpButton target={{ kind: "pen", slug: api.product.slug, variant: api.variant?.label ?? null, productName: api.product.name, source: "studio" }} />
+        {host ? host.startNote : <DesignerHelpButton target={{ kind: "pen", slug: api.product.slug, variant: api.variant?.label ?? null, productName: api.product.name, source: "studio" }} />}
       </div>
     </div>
   );

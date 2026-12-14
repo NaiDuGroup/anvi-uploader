@@ -68,19 +68,20 @@ const picture = async (color: string) => ({
   buffer: await sharp({ create: { width: 1800, height: 1800, channels: 3, background: color } }).png().toBuffer(),
 });
 
-async function openLinenBothSides(page: Page) {
+const next = (page: Page) => page.locator("[data-constructor-next]");
+
+async function openLinen(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Подушка" }).tap();
-  await page.locator('[data-pillow-fabric="linen"]').tap({ timeout: 30_000 });
-  await page.locator('[data-pillow-sides="2"]').tap();
-  await expect(page.getByTestId("pillow-price")).toHaveText(/370/);
+  await page.locator('[data-constructor-variant="linen"]').tap({ timeout: 30_000 });
+  await expect(next(page)).toHaveText(/320/);
 }
 
+/** «Проверка» is ticked already: phone, consent, send. */
 async function send(page: Page) {
+  await expect(page.getByTestId("walkin-total")).toHaveText(/370/, { timeout: 45_000 });
   await page.locator("#pillow-phone").fill(orderPhone);
-  await page.getByRole("button", { name: "Далее" }).tap();
-  await expect(page.getByRole("definition").filter({ hasText: "370" })).toBeVisible();
-  await page.getByRole("checkbox").last().check();
+  await page.getByTestId("upload-gdpr-checkbox").check();
   const answer = page.waitForResponse((r) => r.url().endsWith("/api/orders") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Отправить заказ" }).tap();
   expect((await answer).status()).toBe(201);
@@ -90,20 +91,20 @@ async function send(page: Page) {
 
 test("design on both sides of a linen pillow → an order with a file per side", async ({ page }) => {
   test.setTimeout(120_000);
-  await openLinenBothSides(page);
-  await page.getByTestId("pillow-design").tap();
+  await openLinen(page);
   await page.locator("[data-studio-photos]").setInputFiles(await picture("#2f6fb5"));
   await page.locator('[data-studio-template="sq-photo"]').tap({ timeout: 30_000 });
-  // The back was asked for on the page before: it waits for its photo.
-  await expect(page.locator("[data-studio-personalise-continue]")).toBeDisabled();
-  await page.locator('[data-studio-side="back"]').tap();
+  await next(page).tap();
+  await page.locator("[data-studio-add-back]").tap();
+  await page.locator('[data-studio-back-option="blank"]').tap();
+  // The new back waits for its photo.
+  await expect(next(page)).toBeDisabled();
   await page.locator('[data-studio-slot-photo] input[type="file"]').setInputFiles(await picture("#b3202a"));
-  await page.locator("[data-studio-personalise-continue]").tap();
-  await expect(page.locator("[data-studio-verify-sides='2']")).toBeVisible();
+  await expect(next(page)).toHaveText(/370/);
+  await next(page).tap();
+  await expect(page.locator("[data-constructor-choice]")).toContainText("Печать с двух сторон");
   await page.locator("[data-studio-approve]").check();
-
-  await page.locator("[data-studio-add]").tap();
-  await expect(page.locator("#pillow-phone")).toBeVisible({ timeout: 45_000 });
+  await next(page).tap();
   const order = await send(page);
   expect(Number(order.price)).toBe(370);
   expect(order.orderLines[0]!.productType).toBe("sublimation_print");
@@ -118,37 +119,26 @@ test("design on both sides of a linen pillow → an order with a file per side",
   }
 });
 
-test("a back added in the Studio counts on the first step and for own files", async ({ page }) => {
-  await page.goto("/pillow");
-  await page.locator('[data-pillow-fabric="linen"]').tap({ timeout: 30_000 });
-  await expect(page.getByTestId("pillow-price")).toHaveText(/320/);
-  await page.getByTestId("pillow-design").tap();
-  await page.locator('[data-studio-template="sq-text"]').tap({ timeout: 30_000 });
-  await page.locator("[data-studio-add-back]").tap();
-  await page.locator('[data-studio-back-option="copy"]').tap();
-  await expect(page.locator("[data-studio-personalise-continue]")).toContainText("370");
-  // The browser's «back»: the templates, then the page's first step.
-  await page.goBack();
-  await page.goBack();
-  await expect(page.getByTestId("pillow-price")).toHaveText(/370/);
-  await page.getByTestId("pillow-own-file").tap();
-  await expect(page.locator('[data-pillow-sides="2"]')).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator('label:has(input[type="file"])')).toHaveCount(2);
-});
-
-test("own files: a picture for each side, a PDF is turned down", async ({ page }) => {
-  await openLinenBothSides(page);
-  await page.getByTestId("pillow-own-file").tap();
-  const inputs = page.locator('input[type="file"]');
+test("own files: a picture for each side, a PDF is turned down; the cover is asked once", async ({ page }) => {
+  await openLinen(page);
+  await page.locator("[data-constructor-own-file]").tap();
+  await expect(page.locator("[data-constructor-choice]")).toContainText("Лён");
+  await page.locator('[data-pillow-sides="2"]').tap();
+  const inputs = page.locator('main label input[type="file"]');
+  await expect(inputs).toHaveCount(2);
   await inputs.nth(0).setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
   await expect(page.getByText("нужна картинка")).toBeVisible();
-  const next = page.getByRole("button", { name: "Далее" });
   await inputs.nth(0).setInputFiles(await picture("#1f8a4c"));
   await expect(page.getByText("✓ 1f8a4c.png")).toBeVisible();
-  await expect(next).toBeDisabled();
+  await expect(next(page)).toBeDisabled();
   await inputs.nth(1).setInputFiles(await picture("#e0932a"));
-  await expect(next).toBeEnabled();
-  await next.tap();
+  await expect(next(page)).toBeEnabled();
+  await next(page).tap();
+  // The files as they are, the total, the tick.
+  await expect(page.locator("[data-walkin-file] img")).toHaveCount(2);
+  await expect(next(page)).toBeDisabled();
+  await page.locator("[data-studio-approve]").last().check();
+  await next(page).tap();
   const order = await send(page);
   expect(order.orderLines[0]!.files.map((f) => `${f.paperType} ${f.fileName}`).sort()).toEqual(["sublimation:back e0932a.png", "sublimation:front 1f8a4c.png"]);
 });
