@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { clearCutTraceCache, prepareCutArtwork, traceArtworkContours, traceCutFile } from "./artwork";
@@ -325,8 +327,39 @@ describe("cut by shape: file types", () => {
   });
 });
 
+/** Farthest any point of the cut lies outside the art (alpha ≥ visible), in mm. */
+async function maxOutsideArtMm(png: Buffer, widthMm: number, loops: TracePoint[][]): Promise<number> {
+  const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const { width: W, height: H } = info;
+  const pxPerMm = W / widthMm;
+  const art = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && data[(y * W + x) * 4 + 3]! >= CUT_VISIBLE_ALPHA;
+  const r = Math.ceil(0.5 * pxPerMm) + 2;
+  let worst = 0;
+  for (const loop of loops) {
+    for (let k = 0; k < loop.length; k++) {
+      const a = loop[k]!;
+      const b = loop[(k + 1) % loop.length]!;
+      const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * pxPerMm * 2) + 1;
+      for (let s = 0; s < n; s++) {
+        // Pixel centres at (i + 0.5) / pxPerMm mm.
+        const x = (a.x + ((b.x - a.x) * s) / n) * pxPerMm - 0.5;
+        const y = (a.y + ((b.y - a.y) * s) / n) * pxPerMm - 0.5;
+        let best = Number.POSITIVE_INFINITY;
+        for (let yy = Math.floor(y) - r; yy <= Math.ceil(y) + r; yy++) {
+          for (let xx = Math.floor(x) - r; xx <= Math.ceil(x) + r; xx++) {
+            if (art(xx, yy)) best = Math.min(best, Math.hypot(xx - x, yy - y));
+          }
+        }
+        // A pixel covers ±0.5 px around its centre.
+        worst = Math.max(worst, Math.max(0, best - 0.5) / pxPerMm);
+      }
+    }
+  }
+  return worst;
+}
+
 describe("cut by shape: the thin-parts note", () => {
-  it("not for sharp corners (a 5-point star), yes for a 0.6 mm × 3 mm stub", async () => {
+  it("not for sharp corners (a 5-point star); a 0.6 mm × 3 mm stub on a square is trimmed, not flagged", async () => {
     const PX = 20;
     const star = Array.from({ length: 10 }, (_, i) => {
       const r = i % 2 ? 10 : 20; // tips ≈ 53°: under 1 mm wide for only ~1 mm
@@ -341,6 +374,55 @@ describe("cut by shape: the thin-parts note", () => {
       `<rect x="${10 * PX}" y="${10 * PX}" width="${20 * PX}" height="${20 * PX}" fill="#000"/><rect x="${30 * PX}" y="${19.7 * PX}" width="${3 * PX}" height="${0.6 * PX}" fill="#000"/>`,
     );
     const t = await traceArtworkContours(stub, 50, 50, { offsetMm: 0.3 });
-    expect(t.ok && t.contours.thinPartsWidened).toBe(true);
+    expect(t.ok).toBe(true);
+    if (!t.ok) return;
+    // Attached at one place: a protrusion, trimmed (a white flap outside the art would be worse).
+    expect(t.contours.thinPartsWidened).toBe(false);
+    expect(t.contours.cut).toHaveLength(1);
+    expect(bbox(t.contours.cut).x1).toBeLessThan(30);
+  });
+});
+
+describe("cut by shape: tips attached to the shape are trimmed, never hooked outward", () => {
+  it("real ribbon #11669.5 (90×20 mm): the cut stays inside the art at the sharp tips, no note", async () => {
+    // Alpha of the client's PNG (rebuilt from the print file), 1063×236.
+    const png = await readFile(path.join(__dirname, "__fixtures__/ribbon-11669-5-alpha.png"));
+    const res = await traceArtworkContours(png, 90, 20, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.cut).toHaveLength(1);
+    expect(res.contours.thinPartsWidened).toBe(false);
+    // Was 0.56 mm (a hook of white film at both upper tips).
+    expect(await maxOutsideArtMm(png, 90, res.contours.cut)).toBeLessThanOrEqual(0.1);
+  });
+
+  it("an 8-point star with 18° spikes: trimmed inside the art, one loop, no note", async () => {
+    const PX = 20;
+    const star = Array.from({ length: 16 }, (_, i) => {
+      const r = i % 2 ? 6 : 20; // tip ≈ 18° (< 28°): under 1 mm wide for ~3 mm
+      const a = (Math.PI / 8) * i - Math.PI / 2;
+      return `${(25 + r * Math.cos(a)) * PX},${(25 + r * Math.sin(a)) * PX}`;
+    }).join(" ");
+    const png = await alphaPng(50 * PX, 50 * PX, `<polygon points="${star}" fill="#000"/>`);
+    const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.cut).toHaveLength(1);
+    expect(res.contours.thinPartsWidened).toBe(false);
+    expect(await maxOutsideArtMm(png, 50, res.contours.cut)).toBeLessThanOrEqual(0.1);
+    // Still a star: the cut reaches well into the spikes (not a disc of the core).
+    const b = bbox(res.contours.cut);
+    expect(b.y0).toBeLessThan(25 - 14);
+  });
+
+  it("a thin neck still gets its white border (outside the art)", async () => {
+    const PX = 20;
+    const neck = await alphaPng(
+      50 * PX,
+      50 * PX,
+      `<circle cx="${15 * PX}" cy="${25 * PX}" r="${10 * PX}" fill="#000"/><rect x="${15 * PX}" y="${24.6 * PX}" width="${33 * PX}" height="${0.8 * PX}" fill="#000"/><circle cx="${45 * PX}" cy="${25 * PX}" r="${3 * PX}" fill="#000"/>`,
+    );
+    const n = await traceArtworkContours(neck, 50, 50, { offsetMm: 0.3 });
+    expect(n.ok && (await maxOutsideArtMm(neck, 50, n.contours.cut))).toBeGreaterThan(0.2);
   });
 });

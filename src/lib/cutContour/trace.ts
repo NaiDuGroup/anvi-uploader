@@ -9,7 +9,8 @@
  * only invisible specks dropped. A signed Euclidean distance field
  * (Felzenszwalb) gives sub-pixel offsets: the cut is the edge moved inward
  * by `offsetMm` (negative = outward, a white border), never narrower than
- * 1 mm — thinner parts get a white border instead. Marching squares on
+ * 1 mm — thin detached parts and necks get a white border instead, thin tips
+ * attached to the shape are trimmed (never a hook outside the art). Marching squares on
  * that field; EVERY outer loop is kept (each island its own cut), loops
  * inside another loop dropped; Ramer–Douglas–Peucker at ~0.1 mm.
  * Coordinates: mm, piece-local (artwork top-left, y down), scaled so the
@@ -274,6 +275,12 @@ export const CUT_THIN_HALO_MM = 0.55;
  * (a 90° corner loses 0.6 mm, a 60° one 1.1 mm) and are rounded as before.
  */
 export const CUT_THIN_REACH_MM = 1;
+/**
+ * Ink within this many px beyond the "near" band touches the ≥ 1 mm cut region: a lost
+ * part touching it in one place is a protrusion (trimmed), in two or more a neck (widened),
+ * nowhere a detached part (widened).
+ */
+const CUT_THIN_CONTACT_BAND_PX = 2;
 /** A widened part counts as a thin part (board note) when its sub-1 mm stretch is at least this long (mm). */
 export const CUT_THIN_NOTE_LENGTH_MM = 2;
 /** An island with less ink than this (mm², alpha-weighted) is invisible noise, not cut. */
@@ -437,9 +444,11 @@ export type TraceAlphaResult =
  * joined (closing), holes filled, invisible specks dropped. The cut region:
  * the edge moved inward by `offsetMm`, opened by a 0.5 mm disc (so it is
  * ≥ 1 mm wide everywhere), plus — where ink lies farther than
- * {@link CUT_THIN_REACH_MM} beyond that region (thin bars, necks, hairlines,
- * dots) — that ink grown by {@link CUT_THIN_HALO_MM}: thin parts are cut
- * with a white border, never sliced or dropped.
+ * {@link CUT_THIN_REACH_MM} beyond that region and it is detached (thin bars,
+ * hairlines, dots) or a neck touching the region in two places — that ink
+ * grown by {@link CUT_THIN_HALO_MM}: such thin parts are cut with a white
+ * border, never sliced or dropped. A protrusion touching it in one place
+ * (sharp tip, spike, serif) is trimmed: the cut stays inside the art.
  */
 export function traceAlphaMask(
   alpha: Uint8Array,
@@ -522,11 +531,42 @@ export function traceAlphaMask(
   const candidates = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) candidates[i] = mask[i] && dOpened[i]! > nearPx ? 1 : 0;
   const thin = new Uint8Array(w * h);
+  // Which lost parts are widened (cut around with a white border):
+  // - detached ones (no ≥ 1 mm region of their own: a lone hairline, a thin bar, a dot);
+  // - necks: touching the ≥ 1 mm region in two or more places (a thin bar joining two parts).
+  // A protrusion touching it in ONE place (a sharp tip, spike, serif, curl at the edge)
+  // is trimmed instead: widening it would put a hook of white film outside the art
+  // (#11669.5, ribbon tips). The opened region already rounds it off inside the art.
   // Flag only real thin parts (the note on the board): ink narrower than 1 mm over
-  // ≥ 2 mm (a bar, neck, hairline), or a part not attached to the ≥ 1 mm region at
-  // all (it would be dropped). Sharp corners (ribbon tails, star tips) are widened
-  // too, but quietly: their sub-1 mm stretch is shorter.
+  // ≥ 2 mm, or a detached part (it would be dropped).
   const noteLenPx = CUT_THIN_NOTE_LENGTH_MM * pxPerMm;
+  const contactPx = nearPx + CUT_THIN_CONTACT_BAND_PX;
+  const contactSeen = new Uint8Array(w * h);
+  /** 8-connected pieces of the component's band next to the opened region (stops at 2). */
+  const contactPieces = (comp: readonly number[]): number => {
+    let pieces = 0;
+    const stack: number[] = [];
+    for (const s of comp) {
+      if (contactSeen[s] || dOpened[s]! > contactPx) continue;
+      if (++pieces >= 2) break;
+      contactSeen[s] = 1;
+      stack.push(s);
+      while (stack.length) {
+        const i = stack.pop()!;
+        const x = i % w;
+        for (let dy = -w; dy <= w; dy += w) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if ((x === 0 && dx < 0) || (x === w - 1 && dx > 0)) continue;
+            const j = i + dy + dx;
+            if (j < 0 || j >= w * h || contactSeen[j] || !candidates[j] || dOpened[j]! > contactPx) continue;
+            contactSeen[j] = 1;
+            stack.push(j);
+          }
+        }
+      }
+    }
+    return pieces;
+  };
   let realThin = false;
   const thinPx = filterComponents(
     candidates,
@@ -553,8 +593,11 @@ export function traceAlphaMask(
         }
       }
       if (max <= farPx) return false;
+      const detached = min > contactPx;
+      // Attached at one place only: a tip / spike / serif → trimmed (stays inside the art).
+      if (!detached && contactPieces(comp) < 2) return false;
       const thinLen = x1 >= 0 ? Math.hypot(x1 - x0 + 1, y1 - y0 + 1) : 0;
-      if (thinLen >= noteLenPx || min > nearPx + 2) realThin = true;
+      if (thinLen >= noteLenPx || detached) realThin = true;
       return true;
     },
     thin,
