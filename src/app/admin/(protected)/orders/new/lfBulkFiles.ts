@@ -166,12 +166,15 @@ export async function sevenZipExtractWith(factory: SevenZipFactory, bytes: Uint8
   const sz = await factory({
     print: (s: string) => log.push(s),
     printErr: (s: string) => log.push(s),
+    // No stdin: 7-Zip must never ask (emscripten would open a browser prompt()).
+    stdin: () => null,
     locateFile: (p: string, dir: string) => (p.endsWith(".wasm") && typeof window !== "undefined" ? "/vendor/7z/7zz.wasm" : dir + p),
   });
   sz.FS.writeFile("/in.7z", bytes);
   sz.FS.mkdir("/out");
   try {
-    sz.callMain(["x", "/in.7z", "-o/out", "-y", "-bd"]);
+    // `-p` = empty password: an encrypted archive fails («Wrong password») instead of asking for one.
+    sz.callMain(["x", "/in.7z", "-o/out", "-y", "-bd", "-p"]);
   } catch {
     // 7-Zip «exits» by throwing; an archive it could not read has no files below.
   }
