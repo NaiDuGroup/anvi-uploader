@@ -1,0 +1,102 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { getSessionUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { businessCardFaces } from "@/lib/businessCard/businessCardConstants";
+import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
+import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
+import { storeLayoutFile } from "@/lib/largeFormat/storeRollLayoutPdf";
+import { StickerSheetPdfError, buildStickerSheetPdf } from "@/lib/stickerSheet/stickerSheetCutPdf";
+
+export const runtime = "nodejs";
+/** One artwork at 300 ppi (+ its trace), N identical pages. */
+export const maxDuration = 300;
+
+const bodySchema = z.object({
+  orderLineId: z.string().min(1),
+  /** «print» = Ricoh sheets (one page per sheet); «cut» = CameraCut file (one page, all sheets alike). */
+  kind: z.enum(["print", "cut"]),
+});
+
+/**
+ * «Наклейки на листе»: PRINT / CUT pdf of one sticker line for the Ricoh and
+ * the Purcell (CameraCut), built from the stored line and its artwork.
+ * Workshop and super admin only, like the Oracal cut frames.
+ */
+export async function POST(request: NextRequest) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (user.role !== "workshop" && user.role !== "superadmin") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+  const parsed = bodySchema.safeParse(raw);
+  if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  const { orderLineId, kind } = parsed.data;
+
+  const line = await prisma.orderLine.findUnique({
+    where: { id: orderLineId },
+    select: {
+      id: true,
+      orderId: true,
+      sortOrder: true,
+      productType: true,
+      productionStatus: true,
+      businessCardLineData: true,
+      order: { select: { orderNumber: true } },
+      files: { select: { id: true, fileName: true, fileUrl: true, paperType: true } },
+    },
+  });
+  if (!line || line.productType !== "sticker_sheet") return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (line.productionStatus === "NEEDS_LAYOUT") return NextResponse.json({ error: "line_needs_layout" }, { status: 409 });
+  const data = parseBusinessCardLineData(line.businessCardLineData);
+  if (!data?.stickerSheet) return NextResponse.json({ error: "sticker_line_data_missing" }, { status: 409 });
+  const file = businessCardFaces(line.files).front;
+  if (!file) return NextResponse.json({ error: "sticker_no_artwork" }, { status: 409 });
+
+  // 1-based position of the line in its order («#11669.2»).
+  const siblings = await prisma.orderLine.findMany({
+    where: { orderId: line.orderId },
+    select: { id: true },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+  });
+  const lineNumber = Math.max(1, siblings.findIndex((s) => s.id === line.id) + 1);
+  const orderNumber = line.order.orderNumber;
+
+  const buffer = await readOrderFileBuffer(file.fileUrl).catch(() => null);
+  if (!buffer || buffer.byteLength === 0) {
+    return NextResponse.json(
+      { error: "file_load_failed", message: `Не удалось загрузить файл «${file.fileName}» заказа №${orderNumber} — перезагрузите файл` },
+      { status: 422 },
+    );
+  }
+
+  try {
+    const built = await buildStickerSheetPdf({
+      data,
+      orderNumber,
+      lineNumber,
+      orderLineId: line.id,
+      file: { id: file.id, fileName: file.fileName, buffer },
+      kind,
+    });
+    const stored = await storeLayoutFile(built.bytes, built.fileName, "application/pdf");
+    return NextResponse.json({
+      ...stored,
+      sheets: built.sheets,
+      perSheet: built.perSheet,
+      perSheetChanged: built.perSheetChanged,
+      tracedFallback: built.tracedFallback,
+    });
+  } catch (error) {
+    if (error instanceof StickerSheetPdfError) return NextResponse.json({ error: error.code }, { status: 409 });
+    console.error("POST /api/workshop-board/sticker-sheet-pdf:", error);
+    const message = error instanceof Error ? error.message : "Failed to build sticker sheet PDF";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
