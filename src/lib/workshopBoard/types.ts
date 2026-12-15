@@ -228,8 +228,12 @@ export interface SublimationLineFacts {
   /** Printed on both sides: the artwork of each side (null = its file is missing). */
   sides?: { side: SublimationSide; fileId: string | null }[];
   twoSided?: boolean;
-  /** Pillows: artwork size on the A3 sheets (`src/lib/pillow`). */
+  /** Pillows: largest artwork on the A3 sheets (`src/lib/pillow`); puzzles: the print file (blank + bleed). */
   printSize?: { widthCm: number; heightCm: number };
+  /** Puzzles: the real size of the blank. */
+  blankSize?: { widthCm: number; heightCm: number };
+  /** Puzzles: the sheet the stock card prints them on now; absent = A3. */
+  sheet?: "a3" | "a3plus";
   /** Put together with another stock item (pillow insert), e.g. «Наполнитель 40×40 см». */
   componentName?: string;
   /** Artwork files attached to the line. */

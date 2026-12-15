@@ -36,10 +36,10 @@ import type { UvLineData } from "@/lib/uv/types";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { sublimationComponentName, sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
 import {
-  PILLOWS_CATEGORY_CODE,
   SUBLIMATION_SIDES,
   sublimationSideFromPaperType,
 } from "@/lib/sublimation/sublimationConstants";
+import { isFlatSheetCategory, type FlatSheetFormat } from "@/lib/sublimation/flatSheet";
 import type {
   WorkshopBoardLine,
   WorkshopBoardGroup,
@@ -84,6 +84,8 @@ export interface RawOrderLine {
   dtfLineData?: unknown;
   uvLineData?: unknown;
   sublimationLineData?: unknown;
+  /** Puzzles: the sheet (A3 / A3+) the line's stock card says now (`loadPuzzleSheetFormats`). */
+  sublimationSheet?: FlatSheetFormat | null;
   /** Storefront cart line (`OrderLine.shopLineData`): names a print-shop paper product. */
   shopLineData?: unknown;
   /** «Другое изделие» (`OrderLine.customItemData`): name, comment, pieces. */
@@ -357,7 +359,10 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
           }
         : {}),
       ...(item?.component ? { componentName: sublimationComponentName(item.component, "ru") } : {}),
-      ...(item?.categoryCode === PILLOWS_CATEGORY_CODE && data.printSize ? { printSize: data.printSize } : {}),
+      // Pillows and puzzles: the print size on the flat sheets; puzzles also the blank and the sheet.
+      ...(isFlatSheetCategory(item?.categoryCode) && data.printSize ? { printSize: data.printSize } : {}),
+      ...(isFlatSheetCategory(item?.categoryCode) && data.blankSize ? { blankSize: data.blankSize } : {}),
+      ...(isFlatSheetCategory(item?.categoryCode) && line.sublimationSheet ? { sheet: line.sublimationSheet } : {}),
       fileCount: line.files.length,
     };
     return { kind: "sublimation", data: facts };

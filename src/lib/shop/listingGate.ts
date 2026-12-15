@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { allShopSkus } from "@/lib/storefront/catalogConfig";
-import { PILLOWS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { FLAT_SHEET_CATEGORY_CODES } from "@/lib/sublimation/flatSheet";
 import { loadShopProductConfigs } from "@/lib/storefront/shopConfigServer";
 
 /** Quote failure code of a line whose item is switched off on its stock card. */
@@ -23,8 +23,9 @@ export function shopLineStockIds(line: unknown): string[] {
  * Which of the lines sell an item that is not on the site although its card
  * says something about it: hidden, or published but no longer sellable. A
  * direct API call or a stale cart cannot order it. Items without a listing
- * are not touched (as before the switch existed) — except pillows: only the
- * covers the shop sells, never an old card that has no insert to fill it.
+ * are not touched (as before the switch existed) — except pillows and puzzles:
+ * only the items the shop sells, never an old card (a cover without its insert,
+ * an old puzzle format sold by staff only).
  */
 export async function hiddenShopLines(lines: readonly unknown[]): Promise<boolean[]> {
   const ids: string[][] = lines.map(shopLineStockIds);
@@ -33,7 +34,7 @@ export async function hiddenShopLines(lines: readonly unknown[]): Promise<boolea
   const items = await prisma.stockItem.findMany({
     where: {
       AND: [
-        { OR: [{ shopListing: { not: Prisma.AnyNull } }, { category: { code: PILLOWS_CATEGORY_CODE } }] },
+        { OR: [{ shopListing: { not: Prisma.AnyNull } }, { category: { code: { in: [...FLAT_SHEET_CATEGORY_CODES] } } }] },
         { OR: [{ id: { in: all } }, { legacyId: { in: all } }, { variants: { some: { id: { in: all } } } }] },
       ],
     },

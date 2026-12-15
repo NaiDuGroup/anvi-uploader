@@ -76,6 +76,9 @@ export function buildSublimationLineData(
     ...(ctx.item.printArea
       ? { printSize: { widthCm: ctx.item.printArea.widthCm, heightCm: ctx.item.printArea.heightCm } }
       : {}),
+    ...(ctx.item.puzzle?.blank
+      ? { blankSize: { widthCm: ctx.item.puzzle.blank.widthCm, heightCm: ctx.item.puzzle.blank.heightCm } }
+      : {}),
     ...totals,
   };
 }

@@ -11,7 +11,8 @@ import {
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import { assemblableQuantity } from "@/lib/stock/unified/variantComponent";
 import type { SublimationComponentJson, SublimationStockItemJson } from "@/lib/sublimation/dto";
-import { SUBLIMATION_PRINT_METHOD } from "@/lib/sublimation/sublimationConstants";
+import { PUZZLES_CATEGORY_CODE, SUBLIMATION_PRINT_METHOD } from "@/lib/sublimation/sublimationConstants";
+import { flatSheetCardSpec, flatSheetProfile } from "@/lib/sublimation/flatSheet";
 import type { SublimationComponentSnapshot, SublimationItemSnapshot } from "@/lib/sublimation/types";
 
 /**
@@ -69,6 +70,8 @@ function withSublimationFields(item: SublimationStockItemRow, json: UvStockItemJ
     dealerPriceMdl: nonNegative(variant?.dealerPrice),
     secondSidePriceMdl: nonNegative(variant?.secondSidePrice),
     secondSideDealerPriceMdl: nonNegative(variant?.secondSideDealerPrice),
+    ...(flatSheetProfile(json.categoryCode)?.dealerPriceRequired ? { dealerPriceRequired: true } : {}),
+    ...(json.categoryCode === PUZZLES_CATEGORY_CODE ? { puzzle: flatSheetCardSpec(item.attributes) } : {}),
   };
   const component = variant ? componentJson(variant, json.stockQuantity) : null;
   if (!component) return out;

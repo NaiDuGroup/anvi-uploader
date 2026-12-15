@@ -21,7 +21,7 @@ import { buildBatchStorageKey } from "@/lib/workshopBatches/storageKey";
 
 export const runtime = "nodejs";
 
-const KIND_VALUES = ["notebook", "pen", "freepack", "mug", "pillow"] as const;
+const KIND_VALUES = ["notebook", "pen", "freepack", "mug", "pillow", "puzzle"] as const;
 
 const bodySchema = z.object({
   kind: z.enum(KIND_VALUES),
