@@ -509,7 +509,7 @@ export interface TranslationDictionary {
       perSheetChanged: (perSheet: number, sheets: number) => string;
       /** Traced cut: parts thinner than 1 mm cut with a white border around them. */
       thinPartsWidened: string;
-      /** Traced cut: an opaque white / uniform background was keyed out. */
+      /** Traced cut: an opaque near-white background was keyed out. */
       backgroundRemoved: string;
       /** The file's proportions differ from the ordered size (> 3 %): it is stretched. */
       aspectMismatch: string;

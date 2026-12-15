@@ -3,7 +3,7 @@
  * «Наклейки на листе»): the cut line follows the artwork's alpha channel
  * (PNG / TIFF / WebP with transparency). Shared, server-only (sharp).
  *
- * alpha ≥ 10 % (visible ink) → inside; an opaque white / uniform background
+ * alpha ≥ 10 % (visible ink) → inside; an opaque near-white background
  * connected to the border is keyed out. Islands closer than ~1 mm are joined (a closing
  * on the distance field), holes are filled (never cut out of a sticker),
  * only invisible specks dropped. A signed Euclidean distance field
@@ -272,6 +272,8 @@ export const CUT_THIN_HALO_MM = 0.55;
  * (a 90° corner loses 0.6 mm, a 60° one 1.1 mm) and are rounded as before.
  */
 export const CUT_THIN_REACH_MM = 1;
+/** A widened part counts as a thin part (board note) when its sub-1 mm stretch is at least this long (mm). */
+export const CUT_THIN_NOTE_LENGTH_MM = 2;
 /** An island with less ink than this (mm², alpha-weighted) is invisible noise, not cut. */
 export const CUT_INK_SPECK_MM2 = 0.01;
 /** Kept for callers / tests that pass it: islands are no longer dropped by area (all printed ink is cut). */
@@ -294,7 +296,7 @@ export interface TracedContours {
   cut: TracePoint[][];
   /** Parts thinner than {@link CUT_MIN_WIDTH_MM} are cut around with a white border. */
   thinPartsWidened: boolean;
-  /** An opaque white / uniform background connected to the image border was keyed out. */
+  /** An opaque near-white background connected to the image border was keyed out. */
   backgroundRemoved: boolean;
 }
 
@@ -518,13 +520,40 @@ export function traceAlphaMask(
   const candidates = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) candidates[i] = mask[i] && dOpened[i]! > nearPx ? 1 : 0;
   const thin = new Uint8Array(w * h);
+  // Flag only real thin parts (the note on the board): ink narrower than 1 mm over
+  // ≥ 2 mm (a bar, neck, hairline), or a part not attached to the ≥ 1 mm region at
+  // all (it would be dropped). Sharp corners (ribbon tails, star tips) are widened
+  // too, but quietly: their sub-1 mm stretch is shorter.
+  const noteLenPx = CUT_THIN_NOTE_LENGTH_MM * pxPerMm;
+  let realThin = false;
   const thinPx = filterComponents(
     candidates,
     w,
     h,
     (comp) => {
-      for (const i of comp) if (dOpened[i]! > farPx) return true;
-      return false;
+      let max = 0;
+      let min = Number.POSITIVE_INFINITY;
+      let x0 = Number.POSITIVE_INFINITY;
+      let y0 = Number.POSITIVE_INFINITY;
+      let x1 = -1;
+      let y1 = -1;
+      for (const i of comp) {
+        const d = dOpened[i]!;
+        if (d > max) max = d;
+        if (d < min) min = d;
+        if (g[i]! <= openR) {
+          const x = i % w;
+          const y = (i - x) / w;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+      if (max <= farPx) return false;
+      const thinLen = x1 >= 0 ? Math.hypot(x1 - x0 + 1, y1 - y0 + 1) : 0;
+      if (thinLen >= noteLenPx || min > nearPx + 2) realThin = true;
+      return true;
     },
     thin,
   );
@@ -540,32 +569,16 @@ export function traceAlphaMask(
   const edgeArea = edge.reduce((s, l) => s + Math.abs(polygonArea(l)), 0);
   return {
     ok: true,
-    contours: { edge, cut, thinPartsWidened: thinPx > 0, backgroundRemoved: false },
+    contours: { edge, cut, thinPartsWidened: realThin, backgroundRemoved: false },
     frameShare: edgeArea / (widthMm * heightMm),
   };
 }
 
-/** sRGB byte → linear light. */
-const SRGB_LINEAR = Array.from({ length: 256 }, (_, i) => {
-  const c = i / 255;
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-});
-
-/** CIE L*a*b* (D65) of an sRGB colour. */
-export function srgbToLab(r: number, g: number, b: number): [number, number, number] {
-  const R = SRGB_LINEAR[r]!;
-  const G = SRGB_LINEAR[g]!;
-  const B = SRGB_LINEAR[b]!;
-  const f = (t: number) => (t > 216 / 24389 ? Math.cbrt(t) : (t * 24389) / 27 / 116 + 16 / 116);
-  const fx = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047);
-  const fy = f(0.2126 * R + 0.7152 * G + 0.0722 * B);
-  const fz = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
-  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
-}
-
-/** Background colour tolerance (CIE76 ΔE): JPEG noise on white stays under ~5. */
-export const BG_KEY_DELTA_E = 12;
-/** Share of the outer ring that must be one colour (or white) for the border to count as a background. */
+/** Near-white background pixel: every channel ≥ this… */
+export const BG_KEY_MIN_CHANNEL = 230;
+/** …and channels within this of each other (low saturation; JPEG noise on white stays well inside). */
+export const BG_KEY_MAX_SPREAD = 20;
+/** Share of the outer ring that must be near-white for the border to count as a background. */
 export const BG_KEY_UNIFORM_SHARE = 0.85;
 /** Keying must remove at least this share of the image (else nothing to key). */
 export const BG_KEY_MIN_REMOVED = 0.03;
@@ -573,12 +586,12 @@ export const BG_KEY_MIN_REMOVED = 0.03;
 export const BG_KEY_MIN_LEFT = 0.02;
 
 /**
- * Key out an opaque background: flood-fill from the image border over
- * transparent pixels and over pixels near white or near the border colour
- * (when the outer ring of visible pixels is one colour, ≥ 85 % within
- * ΔE 12). Only regions connected to the border are background — inner
- * whites stay. Returns the new alpha (background = 0), or null when the
- * border is not uniform (a photo) or keying removes / leaves too little.
+ * Key out an opaque near-white background: flood-fill from the image border
+ * over transparent and near-white pixels (all channels ≥ 230, spread ≤ 20),
+ * when ≥ 85 % of the outer ring of visible pixels is near-white. Only regions
+ * connected to the border are background — inner whites stay. A coloured
+ * border (full-bleed sticker, photo) is never keyed. Returns the new alpha
+ * (background = 0), or null when not keyable or keying removes / leaves too little.
  */
 export function keyBackground(rgba: Uint8Array, w: number, h: number): Uint8Array | null {
   const n = w * h;
@@ -628,23 +641,24 @@ export function keyBackground(rgba: Uint8Array, w: number, h: number): Uint8Arra
     }
   }
   if (ring.length === 0) return null;
-  const lab = (i: number) => srgbToLab(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!);
-  const step = Math.max(1, Math.floor(ring.length / 4000));
-  const sample: Array<[number, number, number]> = [];
-  for (let k = 0; k < ring.length; k += step) sample.push(lab(ring[k]!));
-  const median = (idx: 0 | 1 | 2) => {
-    const v = sample.map((c) => c[idx]).sort((a, b) => a - b);
-    return v[Math.floor(v.length / 2)]!;
+  // Only a near-white background is keyed: a coloured full-bleed sticker keeps its rectangle.
+  const nearWhite = (i: number) => {
+    const r = rgba[i * 4]!;
+    const g = rgba[i * 4 + 1]!;
+    const b = rgba[i * 4 + 2]!;
+    return Math.min(r, g, b) >= BG_KEY_MIN_CHANNEL && Math.max(r, g, b) - Math.min(r, g, b) <= BG_KEY_MAX_SPREAD;
   };
-  const key: [number, number, number] = [median(0), median(1), median(2)];
-  const dE = (c: readonly number[], k: readonly number[]) => Math.hypot(c[0]! - k[0]!, c[1]! - k[1]!, c[2]! - k[2]!);
-  const white = [100, 0, 0];
-  const bgLike = (c: readonly number[]) => dE(c, key) <= BG_KEY_DELTA_E || dE(c, white) <= BG_KEY_DELTA_E;
-  const uniform = sample.filter((c) => bgLike(c)).length / sample.length;
-  if (uniform < BG_KEY_UNIFORM_SHARE) return null;
+  const step = Math.max(1, Math.floor(ring.length / 4000));
+  let sampled = 0;
+  let white = 0;
+  for (let k = 0; k < ring.length; k += step) {
+    sampled++;
+    if (nearWhite(ring[k]!)) white++;
+  }
+  if (white / sampled < BG_KEY_UNIFORM_SHARE) return null;
   // 3. Flood from the outside / border over background-like pixels.
   const bg = new Uint8Array(n);
-  const ok = (j: number) => !visible(j) || bgLike(lab(j));
+  const ok = (j: number) => !visible(j) || nearWhite(j);
   for (const i of border) seed(i, ok, bg);
   for (const i of ring) seed(i, ok, bg);
   flood(ok, bg);
@@ -666,7 +680,7 @@ export function keyBackground(rgba: Uint8Array, w: number, h: number): Uint8Arra
 /**
  * Trace an RGBA raster (`w × h`): by its alpha; when that gives no shape
  * (no transparency, opaque, or ≈ the whole rectangle) by keying out a white /
- * uniform background ({@link keyBackground}); else the fallback reason.
+ * background ({@link keyBackground}); else the fallback reason.
  */
 export function traceRgbaRaster(
   rgba: Uint8Array,

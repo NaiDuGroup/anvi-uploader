@@ -32,6 +32,8 @@ describe("cut by shape: tracer", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.contours.cut).toHaveLength(1);
+    // Sharp tail tips are rounded quietly: no «тонкие места» note.
+    expect(res.contours.thinPartsWidened).toBe(false);
     const cut = res.contours.cut[0]!;
     const area = Math.abs(polygonArea(cut));
     // Much less than the 90×20 rectangle (the corners and notches are transparent).
@@ -280,10 +282,20 @@ describe("cut by shape: opaque white background keyed out", () => {
     expect(Math.abs(polygonArea(res.contours.cut[0]!))).toBeLessThan(1000);
   });
 
-  it("a uniform coloured background is keyed by the border colour", async () => {
+  it("a coloured background is never keyed (only near-white)", async () => {
     const png = await sharp(Buffer.from(logoSvg("#f5e6c8"))).jpeg({ quality: 90 }).toBuffer();
-    const res = await traceArtworkContours(png, 60, 40, { offsetMm: 0.3 });
-    expect(res.ok && res.contours.backgroundRemoved).toBe(true);
+    expect(await traceArtworkContours(png, 60, 40, { offsetMm: 0.3 })).toEqual({ ok: false, reason: "no_alpha" });
+  });
+
+  it("full-bleed solid blue 50×33 PNG keeps its rectangle (fallback, colour not removed)", async () => {
+    const blue = await sharp({ create: { width: 591, height: 390, channels: 4, background: { r: 29, g: 78, b: 216, alpha: 1 } } }).png().toBuffer();
+    expect(await traceArtworkContours(blue, 50, 33, { offsetMm: 0.3 })).toEqual({ ok: false, reason: "opaque" });
+  });
+
+  it("full-bleed coloured design with a 1 px transparent border keeps its rectangle", async () => {
+    const design = await sharp(Buffer.from(logoSvg("#16a34a"))).png().toBuffer();
+    const framed = await sharp(design).extend({ top: 1, bottom: 1, left: 1, right: 1, background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+    expect(await traceArtworkContours(framed, 50, 33, { offsetMm: 0.3 })).toEqual({ ok: false, reason: "opaque" });
   });
 
   it("a photo (no uniform border) falls back to the line's shape, flagged; ≈ full rectangle never counts as traced", async () => {
@@ -310,5 +322,25 @@ describe("cut by shape: file types", () => {
     const shape = { analyticCut: roundedRectPath(0, 0, 90, 20, 0), analyticEdge: roundedRectPath(0, 0, 90, 20, 0), trace: null };
     expect((await prepareCutArtwork(png, "r.png", { widthMm: 90, heightMm: 20 }, shape, { needArtwork: false })).aspectMismatch).toBe(false);
     expect((await prepareCutArtwork(png, "r.png", { widthMm: 90, heightMm: 30 }, shape, { needArtwork: false })).aspectMismatch).toBe(true);
+  });
+});
+
+describe("cut by shape: the thin-parts note", () => {
+  it("not for sharp corners (a 5-point star), yes for a 0.6 mm × 3 mm stub", async () => {
+    const PX = 20;
+    const star = Array.from({ length: 10 }, (_, i) => {
+      const r = i % 2 ? 10 : 20; // tips ≈ 53°: under 1 mm wide for only ~1 mm
+      const a = (Math.PI / 5) * i - Math.PI / 2;
+      return `${(25 + r * Math.cos(a)) * PX},${(25 + r * Math.sin(a)) * PX}`;
+    }).join(" ");
+    const s = await traceArtworkContours(await alphaPng(50 * PX, 50 * PX, `<polygon points="${star}" fill="#000"/>`), 50, 50, { offsetMm: 0.3 });
+    expect(s.ok && s.contours.thinPartsWidened).toBe(false);
+    const stub = await alphaPng(
+      50 * PX,
+      50 * PX,
+      `<rect x="${10 * PX}" y="${10 * PX}" width="${20 * PX}" height="${20 * PX}" fill="#000"/><rect x="${30 * PX}" y="${19.7 * PX}" width="${3 * PX}" height="${0.6 * PX}" fill="#000"/>`,
+    );
+    const t = await traceArtworkContours(stub, 50, 50, { offsetMm: 0.3 });
+    expect(t.ok && t.contours.thinPartsWidened).toBe(true);
   });
 });

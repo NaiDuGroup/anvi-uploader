@@ -33,7 +33,7 @@ export interface CutFilePreview {
   fallbackReason: TraceFallbackReason | "unreadable" | null;
   /** Traced: parts thinner than 1 mm cut with a white border. */
   thinPartsWidened: boolean;
-  /** Traced: an opaque white / uniform background was keyed out. */
+  /** Traced: an opaque near-white background was keyed out. */
   backgroundRemoved: boolean;
   /** The file's proportions differ from the ordered size (> 3 %): stretched. */
   aspectMismatch: boolean;

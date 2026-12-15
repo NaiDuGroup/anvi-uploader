@@ -80,7 +80,7 @@ export interface StickerSheetPdfResult {
   tracedFallback: boolean;
   /** «по контуру»: parts thinner than 1 mm cut with a white border. */
   thinPartsWidened: boolean;
-  /** «по контуру»: an opaque white / uniform background was keyed out. */
+  /** «по контуру»: an opaque near-white background was keyed out. */
   backgroundRemoved: boolean;
   /** The file's proportions differ from the sticker size (> 3 %): stretched. */
   aspectMismatch: boolean;
