@@ -1,6 +1,6 @@
 import { lineArtworkRule } from "@/lib/files/lineArtwork";
 import { isThermosUvLine } from "@/lib/uv/thermosLine";
-import { stickerPreviewFromLineData, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
+import { stickerPreviewFromLineData, stickerSheetPrintLayout, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
 import { postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
@@ -228,6 +228,8 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     const data = parseBusinessCardLineData(line.businessCardLineData);
     if (!data) return null;
     const trim = businessCardTrimSize(data);
+    const stickerPreview = data.stickerSheet ? stickerPreviewFromLineData(data) : null;
+    const stickerPrint = data.stickerSheet ? stickerSheetPrintLayout(data) : null;
     return {
       kind: "sheet_product",
       data: {
@@ -243,11 +245,14 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         sheetsUsed: data.sheetsUsed,
         sides: data.sides,
         ...(sheetFinishingRu(data) ? { finishingRu: sheetFinishingRu(data)! } : {}),
-        ...(data.stickerSheet && stickerPreviewFromLineData(data)
+        ...(data.stickerSheet && stickerPreview && stickerPrint
           ? {
               sticker: {
-                ...stickerPreviewFromLineData(data)!,
+                ...stickerPreview,
                 summaryRu: stickerSheetSummaryRu(data.stickerSheet),
+                printPerSheet: stickerPrint.layout.cardsPerSheet,
+                printSheets: stickerPrint.sheets,
+                perSheetChanged: stickerPrint.perSheetChanged,
               },
             }
           : {}),

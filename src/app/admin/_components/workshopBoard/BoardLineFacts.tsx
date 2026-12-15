@@ -13,6 +13,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { DtfBoardLineSummary } from "./DtfBoardParts";
 import { SublimationBoardLineSummary } from "./SublimationBoardParts";
 import { UvBoardLineSummary } from "./UvBoardParts";
+import { StickerSheetBoardPreview } from "./StickerSheetBoardParts";
 
 /**
  * What a board line is (material, size, quantity…): the summary row of a board
@@ -150,7 +151,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
             <span className="max-w-[12rem] truncate text-gray-400" title={paperName}>
               {paperName}
             </span>
-            <StickerSheetPreview data={sticker} maxHeightPx={96} className="basis-full" />
+            <StickerSheetBoardPreview line={line} sticker={sticker} />
             {sticker.format === "A4+" ? (
               <span className="basis-full text-[10px] text-gray-500">
                 {t.admin.stickerSheet.a4PairCaption} · {sheetsUsed} A4+ = {Math.ceil(sheetsUsed / 2)} A3+

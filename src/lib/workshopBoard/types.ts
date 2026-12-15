@@ -128,7 +128,14 @@ export interface SheetProductLineFacts {
   /** Storefront product and finishing in Russian («Приглашения · ламинация мат», «скруглённые углы»). */
   finishingRu?: string;
   /** Sticker sheets: what to print / cut and the sheet grid for the small preview. */
-  sticker?: StickerSheetPreviewData & { summaryRu: string };
+  sticker?: StickerSheetPreviewData & {
+    summaryRu: string;
+    /** What the PRINT pdf holds (marks kept clear): per sheet and sheets. */
+    printPerSheet: number;
+    printSheets: number;
+    /** The stored per-sheet count is no longer what is printed (line saved before the marks rule). */
+    perSheetChanged: boolean;
+  };
   /** Postcards: «Приглашение · A5 · A4+», workshop steps in order and the sheet preview. */
   postcard?: { summaryRu: string; stepsRu: string[]; preview: StickerSheetPreviewData };
 }

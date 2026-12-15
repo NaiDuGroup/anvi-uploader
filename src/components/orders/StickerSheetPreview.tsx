@@ -1,20 +1,32 @@
 import type { ReactElement } from "react";
-import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
+import {
+  FRAME_NUMBER_BASELINE_MM,
+  MARK_CIRCLE_DIAMETER_MM,
+  MARK_SQUARE_MM,
+  markCentresMm,
+} from "@/lib/cutContour/marks";
+import { stickerCornerRadiusMm, type StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 
 /**
- * Sticker sheet to scale: the sheet, the 4 corner camera marks (black dot in a
- * yellow square, as Camera Cut draws them) and the sticker grid with its real
- * shapes, margins and gap. Optional artwork fills every sticker.
+ * Sticker sheet to scale: the sheet, the 4 CameraCut marks where the PRINT
+ * pdf puts them (yellow 9 mm square under a black Ø5 mm circle, centres
+ * 10 mm from the edges) with the sheet number bottom-centre, and the sticker
+ * grid with its real shapes, margins and gap — cells kept clear of the marks
+ * stay empty. Optional artwork fills every sticker (turned like on the
+ * sheet); `cutPathD` (piece-local mm) draws the traced cut line.
  */
 export function StickerSheetPreview({
   data,
   imageUrl,
+  cutPathD,
   className,
   maxHeightPx = 180,
   fillColor = "#ecfccb",
 }: {
   data: StickerSheetPreviewData;
   imageUrl?: string | null;
+  /** Traced cut line of one sticker, SVG `d` in its own mm (artwork orientation). */
+  cutPathD?: string | null;
   className?: string;
   maxHeightPx?: number;
   /** Piece fill without artwork (postcards use their own tint). */
@@ -24,80 +36,94 @@ export function StickerSheetPreview({
   const W = data.sheetWidthCm * 10;
   const H = data.sheetHeightCm * 10;
   const margin = Math.max(0, data.marginMm);
-  const markSide = Math.max(4, Math.min(margin * 0.7, 9));
-  const markOffset = Math.max(0.5, (margin - markSide) / 2);
   const slotW = data.slotWidthCm * 10;
   const slotH = data.slotHeightCm * 10;
   const gap = data.gapCm * 10;
   const x0 = data.marginXCm * 10;
   const y0 = data.marginYCm * 10;
+  const rotated = data.rotated === true;
+  // Sticker as ordered (artwork orientation).
+  const artW = rotated ? slotH : slotW;
+  const artH = rotated ? slotW : slotH;
+  const skipped = new Set(data.skippedCells ?? []);
   const clipId = `sticker-clip-${data.shape}-${Math.round(slotW * 10)}-${Math.round(slotH * 10)}`;
-  const radius = data.shape === "rounded" ? Math.min(slotW, slotH) * 0.15 : data.shape === "contour" ? Math.min(slotW, slotH) * 0.3 : 0;
+  const radius =
+    data.shape === "rounded"
+      ? stickerCornerRadiusMm(slotW, slotH)
+      : data.shape === "contour" && !cutPathD && !imageUrl
+        ? Math.min(slotW, slotH) * 0.3
+        : 0;
+  const stroke = data.cut ? "#e11d48" : "#9ca3af";
+  const traced = data.shape === "contour" && !!cutPathD;
+  // Contour without a traced line: the artwork's own transparency shows the shape.
+  const clipArt = data.shape !== "contour";
 
-  const shapes: ReactElement[] = [];
+  const cells: Array<{ key: string; x: number; y: number }> = [];
   for (let r = 0; r < data.rows; r++) {
     for (let c = 0; c < data.columns; c++) {
-      const x = x0 + c * (slotW + gap);
-      const y = y0 + r * (slotH + gap);
-      const key = `${r}-${c}`;
-      const stroke = data.cut ? "#e11d48" : "#9ca3af";
-      const common = { fill: imageUrl ? "none" : fillColor, stroke, strokeWidth: 0.6 } as const;
-      shapes.push(
-        <g key={key}>
-          {imageUrl ? (
-            <image
-              href={imageUrl}
-              x={x}
-              y={y}
-              width={slotW}
-              height={slotH}
-              preserveAspectRatio="xMidYMid slice"
-              clipPath={`url(#${clipId}-${key})`}
-            />
-          ) : null}
-          {data.shape === "circle" ? (
-            <ellipse cx={x + slotW / 2} cy={y + slotH / 2} rx={slotW / 2} ry={slotH / 2} {...common} />
-          ) : (
-            <rect x={x} y={y} width={slotW} height={slotH} rx={radius} {...common} />
-          )}
-        </g>,
-      );
+      if (skipped.has(r * data.columns + c)) continue;
+      cells.push({ key: `${r}-${c}`, x: x0 + c * (slotW + gap), y: y0 + r * (slotH + gap) });
     }
   }
 
-  const clips: ReactElement[] = [];
-  if (imageUrl) {
-    for (let r = 0; r < data.rows; r++) {
-      for (let c = 0; c < data.columns; c++) {
-        const x = x0 + c * (slotW + gap);
-        const y = y0 + r * (slotH + gap);
-        clips.push(
-          <clipPath key={`${r}-${c}`} id={`${clipId}-${r}-${c}`}>
-            {data.shape === "circle" ? (
-              <ellipse cx={x + slotW / 2} cy={y + slotH / 2} rx={slotW / 2} ry={slotH / 2} />
-            ) : (
-              <rect x={x} y={y} width={slotW} height={slotH} rx={radius} />
-            )}
-          </clipPath>,
-        );
-      }
-    }
-  }
+  const slotShape = (x: number, y: number, props: Record<string, unknown>) =>
+    data.shape === "circle" ? (
+      <ellipse cx={x + slotW / 2} cy={y + slotH / 2} rx={slotW / 2} ry={slotH / 2} {...props} />
+    ) : (
+      <rect x={x} y={y} width={slotW} height={slotH} rx={radius} {...props} />
+    );
+  // Artwork (u, v) → sheet: turned 90° clockwise when the grid is rotated.
+  const artTransform = (x: number, y: number) => (rotated ? `translate(${x + slotW} ${y}) rotate(90)` : `translate(${x} ${y})`);
 
-  const marks = [
-    [markOffset, markOffset],
-    [W - markOffset - markSide, markOffset],
-    [markOffset, H - markOffset - markSide],
-    [W - markOffset - markSide, H - markOffset - markSide],
-  ] as const;
+  const shapes = cells.map(({ key, x, y }) => (
+    <g key={key}>
+      {imageUrl ? (
+        <g clipPath={clipArt ? `url(#${clipId}-${key})` : undefined}>
+          <image
+            href={imageUrl}
+            x={0}
+            y={0}
+            width={artW}
+            height={artH}
+            preserveAspectRatio="none"
+            transform={artTransform(x, y)}
+          />
+        </g>
+      ) : null}
+      {traced ? (
+        <path
+          d={cutPathD!}
+          transform={artTransform(x, y)}
+          fill={imageUrl ? "none" : fillColor}
+          stroke={stroke}
+          strokeWidth={0.6}
+          vectorEffect="non-scaling-stroke"
+        />
+      ) : data.shape === "contour" && imageUrl ? (
+        <rect x={x} y={y} width={slotW} height={slotH} fill="none" stroke="#d1d5db" strokeWidth={0.4} strokeDasharray="2 2" />
+      ) : (
+        slotShape(x, y, { fill: imageUrl ? "none" : fillColor, stroke, strokeWidth: 0.6 })
+      )}
+    </g>
+  ));
 
+  const clips =
+    imageUrl && clipArt
+      ? cells.map(({ key, x, y }) => (
+          <clipPath key={key} id={`${clipId}-${key}`}>
+            {slotShape(x, y, {})}
+          </clipPath>
+        ))
+      : [];
+
+  const half = MARK_SQUARE_MM / 2;
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
       className={className}
       style={{ maxHeight: maxHeightPx, height: maxHeightPx, width: "auto" }}
       role="img"
-      aria-label={`${data.format}: ${data.columns * data.rows}`}
+      aria-label={`${data.format}: ${cells.length}`}
     >
       {clips.length > 0 ? <defs>{clips}</defs> : null}
       <rect x={0} y={0} width={W} height={H} fill="#ffffff" stroke="#6b7280" strokeWidth={1} />
@@ -114,14 +140,18 @@ export function StickerSheetPreview({
         />
       ) : null}
       {shapes}
-      {margin > 0
-        ? marks.map(([mx, my], i) => (
+      {margin > 0 && data.cut
+        ? markCentresMm(W, H).map((c, i) => (
             <g key={i}>
-              <rect x={mx} y={my} width={markSide} height={markSide} fill="#facc15" />
-              <circle cx={mx + markSide / 2} cy={my + markSide / 2} r={markSide * 0.28} fill="#111827" />
+              <rect x={c.x - half} y={c.y - half} width={MARK_SQUARE_MM} height={MARK_SQUARE_MM} fill="#facc15" />
+              <circle cx={c.x} cy={c.y} r={MARK_CIRCLE_DIAMETER_MM / 2} fill="#111827" />
             </g>
           ))
         : null}
+      {margin > 0 && data.cut ? (
+        // The sheet number «11669-2 1/10» is printed here.
+        <rect x={W / 2 - 10} y={H - FRAME_NUMBER_BASELINE_MM - 2.2} width={20} height={2.6} rx={0.6} fill="#9ca3af" />
+      ) : null}
     </svg>
   );
 }

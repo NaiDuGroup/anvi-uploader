@@ -6,7 +6,8 @@ import { businessCardFaces } from "@/lib/businessCard/businessCardConstants";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { storeLayoutFile } from "@/lib/largeFormat/storeRollLayoutPdf";
-import { StickerSheetPdfError, buildStickerSheetPdf } from "@/lib/stickerSheet/stickerSheetCutPdf";
+import { cutFilePreview } from "@/lib/cutContour/previewServer";
+import { STICKER_CUT_INSET_MM, StickerSheetPdfError, buildStickerSheetPdf } from "@/lib/stickerSheet/stickerSheetCutPdf";
 
 export const runtime = "nodejs";
 /** One artwork at 300 ppi (+ its trace), N identical pages. */
@@ -14,8 +15,12 @@ export const maxDuration = 300;
 
 const bodySchema = z.object({
   orderLineId: z.string().min(1),
-  /** «print» = Ricoh sheets (one page per sheet); «cut» = CameraCut file (one page, all sheets alike). */
-  kind: z.enum(["print", "cut"]),
+  /**
+   * «print» = Ricoh sheets (one page per sheet); «cut» = CameraCut file (one
+   * page, all sheets alike); «preview» = artwork thumbnail + traced cut line
+   * of the sticker for the board card (JSON, cached).
+   */
+  kind: z.enum(["print", "cut", "preview"]),
 });
 
 /**
@@ -53,11 +58,23 @@ export async function POST(request: NextRequest) {
     },
   });
   if (!line || line.productType !== "sticker_sheet") return NextResponse.json({ error: "not_found" }, { status: 404 });
-  if (line.productionStatus === "NEEDS_LAYOUT") return NextResponse.json({ error: "line_needs_layout" }, { status: 409 });
+  if (line.productionStatus === "NEEDS_LAYOUT" && kind !== "preview") {
+    return NextResponse.json({ error: "line_needs_layout" }, { status: 409 });
+  }
   const data = parseBusinessCardLineData(line.businessCardLineData);
   if (!data?.stickerSheet) return NextResponse.json({ error: "sticker_line_data_missing" }, { status: 409 });
   const file = businessCardFaces(line.files).front;
   if (!file) return NextResponse.json({ error: "sticker_no_artwork" }, { status: 409 });
+
+  if (kind === "preview") {
+    const st = data.stickerSheet;
+    const preview = await cutFilePreview(
+      file,
+      { widthMm: st.widthMm, heightMm: st.heightMm },
+      st.shape === "contour" ? { offsetMm: STICKER_CUT_INSET_MM } : null,
+    );
+    return NextResponse.json(preview);
+  }
 
   // 1-based position of the line in its order («#11669.2»).
   const siblings = await prisma.orderLine.findMany({

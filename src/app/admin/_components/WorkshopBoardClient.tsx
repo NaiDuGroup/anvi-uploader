@@ -48,6 +48,7 @@ import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
 import { PRODUCT_TYPE_UI } from "./workshopBoard/productTypeUi";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
+import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
 import { pillowBatchFromSection, sectionHasPillows } from "@/lib/pillow/pillowBatch";
 import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBatch";
 import { puzzlesDict } from "@/lib/i18n/puzzles";
@@ -170,6 +171,7 @@ function BoardLineCard({
   onComment: (orderId: string) => void;
 }) {
   const { t } = useLanguageStore();
+  const { setLineStatus } = useLineStatus();
   const ref = formatOrderLineItemRef(line.orderNumber, line.lineIndex, line.totalLines);
   const isSaving = saving?.orderId === line.orderId;
   const isPrioSaving = isSaving && saving?.kind === "prio";
@@ -326,6 +328,24 @@ function BoardLineCard({
       {line.facts.kind === "sheet_product" && !line.facts.data.sticker && (
         <div className="mb-2">
           <BusinessCardLayoutButton line={line} onStatusChange={onStatusChange} />
+        </div>
+      )}
+
+      {/* Sticker sheets: Ricoh PRINT (one page per sheet) + CameraCut CUT. */}
+      {line.facts.kind === "sheet_product" && line.facts.data.sticker && (
+        <div className="mb-2">
+          <StickerSheetDownloadButtons
+            line={line}
+            cut={line.facts.data.sticker.cut}
+            held={!canDownloadSheetLayout(line)}
+            onPrinted={async () => {
+              if (isLegacyBoardLine(line.orderLineId)) {
+                if (line.status === "SENT_TO_WORKSHOP") await onStatusChange(line.orderId, "WORKSHOP_PRINTING");
+              } else if (lineStatusEditable(line) && shownLineStatus(line) === "WAITING") {
+                await setLineStatus(line, "PRINTING");
+              }
+            }}
+          />
         </div>
       )}
 

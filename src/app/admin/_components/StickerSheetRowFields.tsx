@@ -85,8 +85,8 @@ export function StickerSheetRowFields({
   paper: AdminSheetPaperJson | null;
   /** Null while the row is not priceable (size / run missing, does not fit). */
   pricing: StickerSheetRowPricing | null;
-  /** Grid for the current size even before a run is typed. */
-  layout: BusinessCardSheetLayout | null;
+  /** Grid for the current size even before a run is typed (`skippedCells`: kept clear of the marks). */
+  layout: (BusinessCardSheetLayout & { skippedCells?: readonly number[] }) | null;
   settings: StickerSheetSettings;
   /** Fresh upload: drawn into every sticker of the preview. */
   artworkFile?: File | null;
@@ -240,6 +240,8 @@ export function StickerSheetRowFields({
                 gapCm: layout.gapCm,
                 marginXCm: layout.marginXCm,
                 marginYCm: layout.marginYCm,
+                skippedCells: layout.skippedCells,
+                rotated: layout.rotated,
               }}
               imageUrl={artUrl}
               maxHeightPx={150}
