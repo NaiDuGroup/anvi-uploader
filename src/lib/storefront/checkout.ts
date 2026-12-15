@@ -1,3 +1,4 @@
+import { shopCmSizeText } from "@/lib/storefront/sizes";
 import { checkoutLine, type CartLine } from "./cart";
 import { shopLangOfT, type ShopLang, type ShopT } from "./i18n";
 import { shopSizeLabel } from "./sizes";
@@ -125,6 +126,8 @@ export type CheckoutOutcome =
       size?: string;
       /** Machine code of the refusal (`dtf_zone_too_large_for_item`, …). */
       code?: string;
+      /** `artwork_size`: the size the file must have and why it was refused (`lineArtwork.ts`). */
+      artwork?: { needed: { widthCm: number; heightCm: number }; reason?: string };
     }
   | {
       kind: "invalid";
@@ -252,6 +255,10 @@ export function lineUnavailableText(
   if (out.code === "studio_other_variant") return t("errLineDesignOtherVariant", { title });
   if (out.code === "studio_file_other_variant") return t("errLineStudioFileOtherVariant", { title });
   if (out.code === "uv_zone_side_unavailable") return t("errLineUvOneSide", { title });
+  if ((out.code === "artwork_size" || out.code === "thermos_artwork_size") && out.artwork) {
+    const size: string = shopCmSizeText(out.artwork.needed.widthCm, out.artwork.needed.heightCm, shopLangOfT(t));
+    return t(out.artwork.reason === "unreadable" ? "errLineArtworkUnreadable" : "errLineArtworkSize", { title, size });
+  }
   return t("errLineUnavailable", { title });
 }
 
@@ -285,6 +292,14 @@ export function checkoutOutcome(status: number, body: unknown): CheckoutOutcome 
       ...(typeof b.available === "number" ? { available: b.available } : {}),
       ...(typeof b.size === "string" ? { size: b.size } : {}),
       ...(typeof b.code === "string" ? { code: b.code } : {}),
+      ...(isObj(b.artwork) && isObj(b.artwork.needed) && typeof b.artwork.needed.widthCm === "number" && typeof b.artwork.needed.heightCm === "number"
+        ? {
+            artwork: {
+              needed: { widthCm: b.artwork.needed.widthCm, heightCm: b.artwork.needed.heightCm },
+              ...(typeof b.artwork.reason === "string" ? { reason: b.artwork.reason } : {}),
+            },
+          }
+        : {}),
     };
   }
   if (status === 409 && b.error === "submit_conflict") return { kind: "conflict" };

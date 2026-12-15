@@ -21,6 +21,8 @@ export default function WalkInFiles({
     lidEnd?: boolean;
     square?: boolean;
     beforeUpload: () => Promise<void>;
+    exactCm?: { widthCm: number; heightCm: number } | null;
+    onFit?: () => void;
   }[];
 }) {
   return (

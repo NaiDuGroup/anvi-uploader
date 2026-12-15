@@ -489,6 +489,15 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   // mug / pen it can design (`studioKind` too) — everyone else the old editor, only where it exists.
   const studioKind = extras.studioOn ? productStudioKind(product) : null;
   const editorKind = studioKind ?? productEditorKind(product);
+  /** One exact layout size of this product (`lineArtwork.ts`): mugs, notebooks, pens; UV items whose card fixes the print. */
+  const exactLayoutCm: { widthCm: number; heightCm: number } | null =
+    product.mode !== "simple" || pillow
+      ? null
+      : product.simpleKind === "mug" || product.simpleKind === "notebook" || product.simpleKind === "pen"
+        ? (variant?.printCm ?? product.printAreaCm)
+        : product.simpleKind === "uvItem" && variant && !variant.uvZone
+          ? (variant.uvPrintCm ?? null)
+          : null;
   const editorLink: string | null = editorKind
     ? href(
         (studioKind ? studioEditorPath : shopEditorPath)(editorKind, {
@@ -664,6 +673,10 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   // Also a thermos published from its stock card: a long print runs from the lid.
                   lidEnd={product.studioKind === "thermos" || (product.category === "termosuri" && cm != null && cm.widthCm >= cm.heightCm * 3)}
                   printLabel={p ? p.label : cm ? shopCmSizeText(cm.widthCm, cm.heightCm, lang) : ""}
+                  // One exact layout size (the server refuses another): mugs, notebooks, pens and UV items whose
+                  // card fixes the print (`lineArtwork.ts`); the editor fits a picture that is not.
+                  exactCm={z === zoneKeys[0] ? exactLayoutCm : null}
+                  onFit={editorLink ? () => window.location.assign(editorLink) : undefined}
                 />
               );
             })}

@@ -6,6 +6,8 @@ import { withFileExtension } from "@/lib/storefront/fileExtension";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
 import { shapeFarFrom, whiteBoxShows } from "@/lib/storefront/artworkCheck";
 import { pillowArtworkSize } from "@/lib/pillow/pillowArtwork";
+import { artworkProblem } from "@/lib/files/lineArtwork";
+import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { UploadIcon } from "./ShopIcons";
 import { useShopLang } from "./ShopLangProvider";
@@ -13,7 +15,8 @@ import { useShopLang } from "./ShopLangProvider";
 export type ArtworkState =
   | { status: "uploading"; name: string; pct: number }
   | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null; whiteBg?: boolean; picture?: string | null }
-  | { status: "error"; name: string; message: string };
+  /** `fit`: refused for its size (`exactCm`): the editor can make it fit. */
+  | { status: "error"; name: string; message: string; fit?: boolean };
 
 const PILLOW_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
 
@@ -34,6 +37,8 @@ export function ArtworkUpload({
   pillow = false,
   beforeUpload,
   withPicture = false,
+  exactCm = null,
+  onFit,
 }: {
   label: string;
   value: ArtworkState | null;
@@ -53,6 +58,13 @@ export function ArtworkUpload({
   beforeUpload?: () => Promise<void>;
   /** The page shows the file later itself: `picture`, see-through where the file is (null: a PDF). */
   withPicture?: boolean;
+  /**
+   * An exact layout size (`lineArtwork.ts`): a file of another size or shape, or one whose size
+   * cannot be read, is refused before it is uploaded — the server refuses it too.
+   */
+  exactCm?: { widthCm: number; heightCm: number } | null;
+  /** «Подогнать»: opens the editor, where the picture is fitted to the print area. */
+  onFit?: () => void;
 }) {
   const { t, lang } = useShopLang();
   const inputId = useId();
@@ -73,6 +85,25 @@ export function ArtworkUpload({
       onChange({ status: "error", name: file.name, message: t("pillowWrongType") });
       if (inputRef.current) inputRef.current.value = "";
       return;
+    }
+    if (exactCm && !pillow) {
+      const meta = await readLocalFileMetaCached(file).catch(() => null);
+      if (token.current !== my) return;
+      // A PDF too big to read here is measured by the server.
+      const bigPdf: boolean = /\.pdf$/i.test(file.name) || file.type === "application/pdf";
+      const problem = meta ? artworkProblem(meta, exactCm, {}, { strict: !bigPdf }) : null;
+      if (problem) {
+        const size: string = shopCmSizeText(exactCm.widthCm, exactCm.heightCm, lang);
+        const message: string =
+          problem.reason === "unreadable"
+            ? t("fileExactUnreadable", { size })
+            : problem.actual
+              ? t("fileExactSize", { size, actual: shopCmSizeText(problem.actual.widthCm, problem.actual.heightCm, lang) })
+              : t("fileExactShape", { size });
+        onChange({ status: "error", name: file.name, message, fit: problem.reason !== "unreadable" });
+        if (inputRef.current) inputRef.current.value = "";
+        return;
+      }
     }
     onChange({ status: "uploading", name: file.name, pct: 0 });
     const pxPromise = readImageSize(file);
@@ -135,9 +166,19 @@ export function ArtworkUpload({
             <span className="truncate text-sm font-semibold text-(--ok)">✓ {value.ref.fileName}</span>
           ) : null}
           {value?.status === "error" ? (
-            <span role="alert" className="text-sm text-(--err)">
+            <span role="alert" className="text-sm text-(--err)" {...(value.fit !== undefined ? { "data-artwork-exact": "" } : {})}>
               {value.message}
             </span>
+          ) : null}
+          {value?.status === "error" && value.fit && onFit ? (
+            <button
+              type="button"
+              onClick={onFit}
+              data-artwork-fit
+              className="inline-flex min-h-11 w-fit items-center rounded-[10px] bg-(--ink) px-4 text-sm font-bold text-white"
+            >
+              {t("fileFitInEditor")}
+            </button>
           ) : null}
           {quality ? (
             <span className={`text-sm ${quality.low ? "text-(--warn)" : "text-(--muted)"}`}>

@@ -10,6 +10,7 @@ import { IdleResetDialog } from "@/components/IdleResetDialog";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ConstructorAction, ConstructorChoice, ConstructorFrame, ConstructorStep } from "@/components/constructor/ConstructorFrame";
 import type { ArtworkState } from "@/components/shop/ArtworkUpload";
+import { artworkErrorText } from "@/lib/files/lineArtwork";
 import { ShopLangProvider } from "@/components/shop/ShopLangProvider";
 import { QtyStepper } from "@/components/shop/ProductBits";
 import { STUDIO_HOST_PHASES, type StudioHostApi, type StudioHostPhase } from "@/components/shop/studio/StudioHost";
@@ -128,7 +129,7 @@ export function WalkInConstructor({
   const [consent, setConsent] = useState(false);
   const submitIds = useSubmitIds();
   const [submitting, setSubmitting] = useState(false);
-  const [submitFailed, setSubmitFailed] = useState<{ kind: OrderSendFailure | null } | null>(null);
+  const [submitFailed, setSubmitFailed] = useState<{ kind: OrderSendFailure | null; text?: string | null } | null>(null);
   const [order, setOrder] = useState<{ orderNumber: number; publicToken: string } | null>(null);
 
   const session = useCabinetSession();
@@ -329,7 +330,7 @@ export function WalkInConstructor({
       setOrder(done);
     } catch (err) {
       console.error(`Walk-in ${kind} submission error:`, err);
-      setSubmitFailed({ kind: orderSendFailure(err) });
+      setSubmitFailed({ kind: orderSendFailure(err), text: artworkErrorText(err, t.fileMeta, locale) });
     } finally {
       setSubmitting(false);
     }
@@ -345,7 +346,8 @@ export function WalkInConstructor({
   const modelRow = product ? modelFirstPrice(product, config.price) : null;
   const total: number | null = priceOf(variant, quantity, artwork ? (artwork.backFile ? 2 : 1) : sides)?.total ?? null;
   const size = variant?.printCm ?? product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
-  const box = { printCm: size, printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale), bodyHex: pillow ? null : (variant?.hex ?? null), lidEnd: kind === "thermos", pillow, beforeUpload: ensureTurnstilePass };
+  // A thermos takes one layout size (the server refuses another); «Подогнать» goes back to the Studio, which fits a picture.
+  const box = { printCm: size, printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale), bodyHex: pillow ? null : (variant?.hex ?? null), lidEnd: kind === "thermos", pillow, beforeUpload: ensureTurnstilePass, ...(kind === "thermos" ? { exactCm: size, onFit: () => show("start") } : {}) };
   const tPillow = studioPillowT(locale);
   /** Said at the upload already; the check must not promise «exactly so» after it. */
   const offShape: boolean = kind === "thermos" && file?.status === "done" && artworkOffShape(file.px, size);
@@ -519,7 +521,7 @@ export function WalkInConstructor({
             <div className={`rounded-xl p-3 ${consent ? "bg-[#e8f5ec]" : "bg-[#faf3dc]"}`}>
               <OrderConsentCheckbox checked={consent} onChange={setConsent} />
             </div>
-            {submitFailed && !submitting ? <SubmitErrorNote text={orderSendText(submitFailed.kind, t.orderSend) ?? `${t.common.unexpectedError} — ${t.common.tryAgain}`} /> : null}
+            {submitFailed && !submitting ? <SubmitErrorNote text={submitFailed.text ?? orderSendText(submitFailed.kind, t.orderSend) ?? `${t.common.unexpectedError} — ${t.common.tryAgain}`} /> : null}
             <DataNotice text={t.upload.dataNotice} />
           </ConstructorStep>
         ) : null}
