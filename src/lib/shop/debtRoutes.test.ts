@@ -182,17 +182,84 @@ describe("invoice order picker", () => {
 });
 
 describe("admin order wizard", () => {
-  it("refuses to re-save a storefront order (price includes the paid delivery)", async () => {
-    db.order.findFirst.mockResolvedValue({ ...order({ id: "s", source: "shop" }), files: [], orderLines: [] });
-    const res = await patchAdminOrder(
+  const patch = (id: string) =>
+    patchAdminOrder(
       new NextRequest("http://x/api", {
         method: "PATCH",
         body: JSON.stringify({ phone: "+37369123456", lines: [] }),
       }),
+      params(id),
+    );
+
+  it("refuses to re-save a storefront order paid online (the price was charged)", async () => {
+    db.order.findFirst.mockResolvedValue({
+      ...order({ id: "s", source: "shop", paymentProvider: "paynet", paymentStatus: "paid" }),
+      files: [],
+      orderLines: [],
+    });
+    const res = await patch("s");
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe("shop_order_not_editable");
+    expect(body.reason).toBe("paid_online");
+    expect(body.error).toMatch(/оплачен клиентом онлайн/);
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a storefront order already in the workshop", async () => {
+    db.order.findFirst.mockResolvedValue({
+      ...order({ id: "s", source: "shop", paymentProvider: "on_delivery", paymentStatus: "pending", status: "SENT_TO_WORKSHOP", isWorkshop: true }),
+      files: [],
+      orderLines: [],
+    });
+    const res = await patch("s");
+    expect(res.status).toBe(409);
+    expect((await res.json()).reason).toBe("in_workshop");
+  });
+
+  it("refuses a storefront line without a price (the buyer would see 0 lei)", async () => {
+    db.order.findFirst.mockResolvedValue({
+      ...order({ id: "s", source: "shop", paymentProvider: "on_delivery", paymentStatus: "pending", isWorkshop: false }),
+      files: [],
+      orderLines: [{ productionStatus: "WAITING" }],
+    });
+    const res = await patchAdminOrder(
+      new NextRequest("http://x/api", {
+        method: "PATCH",
+        body: JSON.stringify({
+          phone: "+37369123456",
+          price: 100,
+          lines: [{ productType: "paper_print", shopTotalMdl: null, files: [{ fileName: "a.pdf", fileUrl: "uploads/a.pdf", copies: 1, color: "color" }] }],
+        }),
+      }),
       params("s"),
     );
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe("shop_order_not_editable");
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe("shop_line_price_required");
+    expect(body.error).toMatch(/нет цены — укажите цену вручную/);
     expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a pay-on-delivery order already marked paid", async () => {
+    db.order.findFirst.mockResolvedValue({
+      ...order({ id: "s", source: "shop", paymentProvider: "on_delivery", paymentStatus: "pending", isPaid: true, isWorkshop: false }),
+      files: [],
+      orderLines: [],
+    });
+    const res = await patch("s");
+    expect(res.status).toBe(409);
+    expect((await res.json()).reason).toBe("paid_on_delivery");
+  });
+
+  it("lets a pay-on-delivery storefront order through to the normal save checks", async () => {
+    db.order.findFirst.mockResolvedValue({
+      ...order({ id: "s", source: "shop", paymentProvider: "on_delivery", paymentStatus: "pending", isWorkshop: false }),
+      files: [],
+      orderLines: [{ productionStatus: "WAITING" }],
+    });
+    const res = await patch("s");
+    // No lines in the body: refused by validation, not by the storefront guard.
+    expect(res.status).toBe(400);
   });
 });

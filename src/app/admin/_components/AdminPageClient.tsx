@@ -45,7 +45,7 @@ import {
 import { LibraryCompletionHint, type LibraryHintOrder } from "@/app/admin/_components/library/LibraryCompletionHint";
 import { LIBRARY_HINT_STATUSES, libraryHintCandidateIds } from "@/lib/library/libraryHint";
 import { isShopOrder, ShopAutoNotes, ShopOrderBadge, ShopOrderRow } from "@/app/admin/_components/ShopOrderPanel";
-import { splitShopOrderNotes } from "@/lib/shop/orderFlags";
+import { shopOrderEditBlock, splitShopOrderNotes } from "@/lib/shop/orderFlags";
 import { playNotificationSound } from "@/lib/notificationSound";
 import {
   RefreshCw,
@@ -2487,8 +2487,8 @@ function AdminOrderCard({
           onClick={() => onEdit(order.id)}
           disabled={pendingEditId === order.id}
           className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white text-xs font-medium text-gray-600 transition-colors hover:bg-gray-50 disabled:cursor-wait disabled:opacity-70"
-          title={t.admin.editOrder}
-          aria-label={t.admin.editOrder}
+          title={editOrderTitle(order, t)}
+          aria-label={editOrderTitle(order, t)}
         >
           {pendingEditId === order.id ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -2500,6 +2500,18 @@ function AdminOrderCard({
       </div>
     </li>
   );
+}
+
+/**
+ * Tooltip of «Редактировать»: a storefront order says whether the wizard will
+ * take it (pay on delivery, not in the workshop) or why not.
+ */
+function editOrderTitle(
+  order: Parameters<typeof shopOrderEditBlock>[0],
+  t: TranslationDictionary,
+): string {
+  if (order.source !== "shop") return t.admin.editOrder;
+  return shopOrderEditBlock(order)?.message ?? t.shopOrderEdit.editTitle;
 }
 
 const OrderTable = memo(function OrderTable({
@@ -2921,7 +2933,9 @@ const OrderTable = memo(function OrderTable({
                           onClick={() => onEdit(order.id)}
                           disabled={pendingEditId === order.id}
                           className="p-1.5 rounded-md text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors disabled:cursor-wait disabled:opacity-70"
-                          title={t.admin.editOrder}
+                          title={editOrderTitle(order, t)}
+                          aria-label={editOrderTitle(order, t)}
+                          data-testid="edit-order"
                         >
                           {pendingEditId === order.id ? (
                             <Loader2 className="w-4 h-4 animate-spin" />

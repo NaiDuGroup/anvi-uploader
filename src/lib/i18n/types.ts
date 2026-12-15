@@ -13,6 +13,7 @@ import type { PrintMethodsDictionary } from "./printMethods/types";
 import type { ImportsDictionary } from "./imports/types";
 import type { ShopListingDictionary } from "./shopListing/types";
 import type { PillowsDictionary } from "./pillows/types";
+import type { ShopOrderEditDictionary } from "./shopOrderEdit/types";
 import type { StockBulkDictionary } from "./stockBulk/types";
 import type { CorporateDictionary } from "./corporate/types";
 import type { ShopReportDictionary } from "./shopReport/types";
@@ -3150,6 +3151,8 @@ export interface TranslationDictionary {
   stockBulk: StockBulkDictionary;
   shopListing: ShopListingDictionary;
   pillows: PillowsDictionary;
+  /** Staff edit of a storefront order in the order wizard. */
+  shopOrderEdit: ShopOrderEditDictionary;
   /** «Заявки компаний» + settings «Уведомления». */
   corporate: CorporateDictionary;
   /** Admin «Сайт: заказы и воронка» report (orders part, nav, sub-tabs). */

@@ -68,6 +68,11 @@ export interface AdminCustomerFormProps {
   urgencyFeeMdl?: number;
   /** Some lines have no price yet («Цену назначит студия»): «Сумма неполная» under the price. */
   partialPrice?: boolean;
+  /**
+   * Storefront order edit: the price field is the lines' price; the server adds
+   * the delivery and takes the promo off (hint «+ доставка … = к оплате …»).
+   */
+  shopPrice?: { extrasMdl: number; deliveryMdl: number; discountMdl: number; promoCode: string | null } | null;
 }
 
 /**
@@ -81,6 +86,7 @@ export function AdminCustomerForm({
   hideClientPicker = false,
   urgencyFeeMdl = 0,
   partialPrice = false,
+  shopPrice = null,
 }: AdminCustomerFormProps) {
   const registryClientLocked = value.selectedClient != null;
 
@@ -202,8 +208,20 @@ export function AdminCustomerForm({
             inputMode="decimal"
             autoComplete="off"
             placeholder={t.admin.pricePlaceholder}
-            title={urgencyFeeMdl ? t.dealerUrgency.priceFieldIsGoods : undefined}
+            title={
+              shopPrice ? t.shopOrderEdit.priceFieldIsLines : urgencyFeeMdl ? t.dealerUrgency.priceFieldIsGoods : undefined
+            }
           />
+          {shopPrice ? (
+            <p data-testid="wizard-shop-price-hint" className="mt-1 text-xs text-gray-600">
+              {t.shopOrderEdit.priceHint({
+                deliveryMdl: shopPrice.deliveryMdl,
+                discountMdl: shopPrice.discountMdl,
+                promoCode: shopPrice.promoCode,
+                totalMdl: Math.round(((parseAmountMdl(value.priceStr) ?? 0) + shopPrice.extrasMdl) * 100) / 100,
+              })}
+            </p>
+          ) : null}
           {urgencyFeeMdl && urgencyFeeMdl > 0 ? (
             <p data-testid="wizard-urgency-price-hint" className="mt-1 text-xs text-gray-600">
               {t.dealerUrgency.priceHint(

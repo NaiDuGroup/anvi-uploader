@@ -12,6 +12,7 @@ import { printMethodsEn } from "./printMethods/en";
 import { importsEn } from "./imports/en";
 import { shopListingEn } from "./shopListing/en";
 import { pillowsEn } from "./pillows/en";
+import { shopOrderEditEn } from "./shopOrderEdit/en";
 import { stockBulkEn } from "./stockBulk/en";
 import { corporateEn } from "./corporate/en";
 import { shopReportEn } from "./shopReport/en";
@@ -2828,6 +2829,7 @@ export const en: TranslationDictionary = {
   stockBulk: stockBulkEn,
   shopListing: shopListingEn,
   pillows: pillowsEn,
+  shopOrderEdit: shopOrderEditEn,
   corporate: corporateEn,
   shopReport: shopReportEn,
   workshopAnalytics: workshopAnalyticsEn,

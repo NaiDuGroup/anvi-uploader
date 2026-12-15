@@ -9,7 +9,8 @@ import { round2 } from "@/lib/money";
 import { fillDealerOrderPrice, keepOrClearDealerPrice } from "@/lib/orderCreate/dealerPriceFill";
 import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
-import { SHOP_ORDER_EDIT_BLOCKED_MESSAGE } from "@/lib/shop/orderFlags";
+import { shopOrderEditBlock, shopOrderPriceExtrasMdl, shopOrderPriceFromLines } from "@/lib/shop/orderFlags";
+import { applyShopLineViewsInTx } from "@/lib/shop/shopOrderEdit";
 import {
   updateAdminOrderSchema,
   type UpdateAdminOrderInput,
@@ -85,7 +86,25 @@ export async function GET(
     ...serializeOrderWithPrice(rest),
     dealerUrgencyFeeMdl: chargedUrgencyFeeMdl(order),
     giftSetStockHeld: await giftSetStockHeldForOrder(prisma, order.id),
+    ...(order.source === "shop" ? { shopEdit: shopEditInfo(order) } : {}),
   });
+}
+
+/** A storefront order line the studio list cannot price: the buyer would see 0 lei. */
+const SHOP_LINE_PRICE_REQUIRED_MESSAGE = "У позиции заказа сайта нет цены — укажите цену вручную.";
+
+/** Storefront order in the wizard: why it cannot be edited, and what its price holds besides the lines. */
+function shopEditInfo(order: OrderWithLinesAndFiles) {
+  const num = (v: { toString(): string } | null): number => (v == null ? 0 : Number(v.toString()) || 0);
+  return {
+    block: shopOrderEditBlock(order),
+    deliveryMdl: num(order.deliveryPriceMdl),
+    discountMdl: num(order.promoDiscountMdl),
+    promoCode: order.promoCode,
+    /** Order price − this = the lines' price (the wizard's price field). */
+    extrasMdl: shopOrderPriceExtrasMdl(order),
+    paymentProvider: order.paymentProvider,
+  };
 }
 
 function scalarPatchFromValidated(
@@ -103,9 +122,15 @@ function scalarPatchFromValidated(
       validated.notes !== undefined ? validated.notes : oldOrder.notes,
     // Price contract: with a charged dealer urgency fee the wizard's price is
     // the goods price (prefilled price − fee); the stored price is goods + fee.
+    // A storefront order likewise: the wizard's price is the lines' price, the
+    // stored one adds the delivery and takes the promo discount off.
     price:
       validated.price !== undefined
-        ? staffPriceToStored(validated.price, chargedUrgencyFeeMdl(oldOrder))
+        ? oldOrder.source === "shop"
+          ? validated.price == null
+            ? null
+            : shopOrderPriceFromLines(validated.price, oldOrder).priceMdl
+          : staffPriceToStored(validated.price, chargedUrgencyFeeMdl(oldOrder))
         : serializeOrderPrice(oldOrder.price),
   };
 }
@@ -130,17 +155,30 @@ export async function PATCH(
     if (!oldOrder) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
-    // Storefront orders: the price is what the customer paid online (lines +
-    // delivery, `deliveryPriceMdl`); the wizard would re-price the lines and
-    // drop the delivery, and re-deduct stock (also for test orders). Blocked;
-    // status, notes, payment and tracking are edited from the orders list.
-    if (oldOrder.source === "shop") {
+    // Storefront orders: editable while nobody paid online and the work has not
+    // started (`shopOrderEditBlock`); paid online, test orders (no stock taken)
+    // and orders in the workshop stay out. See `src/lib/shop/shopOrderEdit.ts`.
+    const isShop = oldOrder.source === "shop";
+    const shopBlock = shopOrderEditBlock(oldOrder);
+    if (shopBlock) {
       return NextResponse.json(
-        { error: SHOP_ORDER_EDIT_BLOCKED_MESSAGE, code: "shop_order_not_editable" },
+        { error: shopBlock.message, code: "shop_order_not_editable", reason: shopBlock.code },
         { status: 409 },
       );
     }
     const validated = updateAdminOrderSchema.parse(body);
+    if (isShop && validated.lines.some((l) => l.shopTotalMdl === null || (l.shopTotalMdl != null && !(l.shopTotalMdl > 0)))) {
+      return NextResponse.json(
+        { error: SHOP_LINE_PRICE_REQUIRED_MESSAGE, code: "shop_line_price_required" },
+        { status: 400 },
+      );
+    }
+    if (isShop && validated.price === null) {
+      return NextResponse.json(
+        { error: "У заказа сайта должна быть цена: клиент платит эту сумму.", code: "shop_order_price_required" },
+        { status: 400 },
+      );
+    }
     const badFileUrls = orderFileUrlIssues(validated.lines, isStaffOrderFileUrl);
     if (badFileUrls.length > 0) {
       return NextResponse.json(
@@ -219,9 +257,12 @@ export async function PATCH(
       }
     }
 
+    // A storefront line stays one line with all its files (the buyer's photo set
+    // is one cart line); studio lines split one file per line as usual.
+    const shopLineIds = new Set(oldOrder.orderLines.filter((l) => isShop && l.shopLineData != null).map((l) => l.id));
     const structure: UpdateAdminOrderInput = {
       ...validated,
-      lines: expandToOneFilePerLine(validated.lines),
+      lines: expandToOneFilePerLine(validated.lines, (l) => l.orderLineId != null && shopLineIds.has(l.orderLineId)),
     };
     const resolved = await resolveLinesForAdminOrderUpdate(oldOrder, structure);
     await assertArtworkOfEdit(oldOrder, structure.lines, resolved);
@@ -232,7 +273,10 @@ export async function PATCH(
       clientNameForOrder,
       nextClientId,
     );
-    const isDealerClient = nextClientId
+    // A storefront order is a retail sale: the dealer price rules do not apply.
+    const isDealerClient = isShop
+      ? false
+      : nextClientId
       ? (await prisma.studioCustomer.findUnique({ where: { id: nextClientId }, select: { isDealer: true } }))
           ?.isDealer === true
       : false;
@@ -264,7 +308,26 @@ export async function PATCH(
         include: { files: true, orderLines: { orderBy: { sortOrder: "asc" }, include: { files: true } } },
       });
       if (!locked) throw new AdminOrderUpdateError("Order not found");
+      // Sent to the workshop or paid while the staff edited: not saved over.
+      const lockedShopBlock = shopOrderEditBlock(locked);
+      if (lockedShopBlock) throw new AdminOrderUpdateError(lockedShopBlock.message);
       await syncAdminOrderStructureInTx(tx, locked, structure, resolved, user.id, scalarPatch);
+      // What the buyer sees on anvi.md follows the edited lines.
+      if (isShop) {
+        // A fixed promo larger than the new lines: applied only up to them (price 0, not negative).
+        if (validated.price != null) {
+          const { discountMdl } = shopOrderPriceFromLines(validated.price, locked);
+          const storedDiscount = locked.promoDiscountMdl == null ? null : Number(locked.promoDiscountMdl);
+          if (storedDiscount != null && Math.abs(storedDiscount - discountMdl) >= 0.005) {
+            await tx.order.update({ where: { id }, data: { promoDiscountMdl: discountMdl } });
+          }
+        }
+        await applyShopLineViewsInTx(tx, {
+          orderId: id,
+          locale: oldOrder.shopLocale,
+          totals: structure.lines.map((l) => l.shopTotalMdl),
+        });
+      }
       // The dealer learns the price in the order chat.
       await notifyDealerPriceSetInTx(tx, {
         orderId: id,

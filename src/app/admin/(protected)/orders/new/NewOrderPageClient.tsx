@@ -1,7 +1,7 @@
 "use client";
 
 import { marginPercentOnCostBasis, sellOnCostBasis } from "@/lib/accounting/vatBasis";
-import { SHOP_ORDER_EDIT_BLOCKED_MESSAGE } from "@/lib/shop/orderFlags";
+import { shopPriceSignature, shopRowPrices } from "./shopEditPrices";
 import { GIFT_SET_CATEGORY_CODE } from "@/lib/giftSet/giftSetCategory";
 import {
   isGiftSetBoxLineType,
@@ -2477,6 +2477,13 @@ async function buildAdminOrderUpdateLines(
   setBoxLineIds: ReadonlyMap<string, string> = new Map(),
   /** «Пакет файлов»: files uploaded so far of a bulk row. */
   onBulkProgress?: (slotId: string, done: number, total: number) => void,
+  /**
+   * Storefront order edit: every line tells the server the price the wizard
+   * shows (`shopTotalMdl`, for the buyer's view on anvi.md). A row still at
+   * the buyer's price sends it as its «ручная цена», so the line keeps the
+   * price that was agreed (the studio list may differ).
+   */
+  shopPricing?: { rowTotal: (slotId: string) => number | null },
 ): Promise<AdminOrderUpdateLineInput[]> {
   const out: AdminOrderUpdateLineInput[] = [];
   // «Резка по контуру»: rows with the same cut line settings are one line (`lfCutMergeRows.ts`).
@@ -2901,12 +2908,31 @@ async function buildAdminOrderUpdateLines(
       ...(baseAssign.giftSet
         ? { set: giftSetLineInput(baseAssign.giftSet), customerType: baseAssign.lfCustomerType }
         : manualPriceLineFields(baseAssign.productType, baseAssign.linePriceStr)),
+      // A row without a price sends null: the server refuses rather than show the buyer 0 lei.
+      ...(shopPricing
+        ? {
+            shopTotalMdl: group.some((g) => shopPricing.rowTotal(g.id) == null)
+              ? null
+              : Math.round(group.reduce((sum, g) => sum + (shopPricing.rowTotal(g.id) ?? 0), 0) * 100) / 100,
+          }
+        : {}),
       designId: baseAssign.designId ?? undefined,
       files,
     });
   }
   // «Набор»: each assembled set's box as its own line (no file), after the set's lines.
   return withGiftSetBoxLines(out, giftSetTemplates, setBoxLineIds);
+}
+
+/** Storefront order in the edit wizard: what its price holds besides the lines. */
+interface WizardShopEdit {
+  /** Delivery − promo discount: order price = lines + this. */
+  extrasMdl: number;
+  deliveryMdl: number;
+  discountMdl: number;
+  promoCode: string | null;
+  paymentProvider: string | null;
+  orderNumber: number | null;
 }
 
 function NewOrderWizard(props: NewOrderPageClientProps) {
@@ -3283,6 +3309,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const [bulkPickState, setBulkPickState] = useState<{ busy: boolean; error: string }>({ busy: false, error: "" });
   const [editLoading, setEditLoading] = useState(Boolean(sourceOrderId));
   const [editLoadError, setEditLoadError] = useState("");
+  /**
+   * Storefront (anvi.md) order being edited: the price field is the lines'
+   * price, the server adds the delivery and takes the promo off (`extrasMdl`).
+   */
+  const [shopEdit, setShopEdit] = useState<WizardShopEdit | null>(null);
+  /**
+   * Storefront order edit: rows still at the buyer's price — row id → the
+   * price field text it was given and what the row sold then
+   * (`shopPriceSignature`). A change of what the row sells drops the price.
+   */
+  const [shopPricedRows, setShopPricedRows] = useState<ReadonlyMap<string, { price: string; total: number; sig: string }>>(
+    () => new Map(),
+  );
   /** The edited order does not exist (or was deleted): show «Заказ не найден» instead of an empty form. */
   const [editNotFound, setEditNotFound] = useState(false);
   /**
@@ -3393,8 +3432,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           throw new Error(body || res.statusText);
         }
         return res.json() as Promise<{
-          /** "shop" for storefront orders (not editable here). */
+          /** "shop" for storefront orders (see `shopEdit`). */
           source?: string;
+          orderNumber?: number;
+          /** Storefront orders: why they cannot be edited, and what the price holds besides the lines. */
+          shopEdit?: Omit<WizardShopEdit, "orderNumber"> & { block: { code: string; message: string } | null };
           phone: string;
           clientName: string | null;
           clientId: string | null;
@@ -3435,8 +3477,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             /** «Набор»: set group id + set data. */
             setGroupId?: string | null;
             setData?: unknown;
+            /** Storefront line as the buyer saw it (price, quantity). */
+            shopLineData?: unknown;
             files: Array<{
               id: string;
+              fileUrl?: string;
               fileName: string;
               copies: number;
               color: string;
@@ -3448,8 +3493,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       })
       .then((order) => {
         if (cancelled || !order) return;
-        if (order.source === "shop") {
-          setEditLoadError(SHOP_ORDER_EDIT_BLOCKED_MESSAGE);
+        // Storefront orders: editable until paid online or sent to the workshop
+        // (the server says why not). A repeat of one is a new studio order.
+        const shopInfo = order.source === "shop" && editOrderId && !dealerMode ? (order.shopEdit ?? null) : null;
+        if (order.source === "shop" && editOrderId && (dealerMode || !shopInfo || shopInfo.block)) {
+          setEditLoadError(shopInfo?.block?.message ?? "Заказ сайта нельзя редактировать в мастере.");
           setEditLoading(false);
           return;
         }
@@ -3908,23 +3956,59 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           .filter((a) => a.productType === "large_format_print")
           .map((a) => a.lfCustomerType);
         const hadMixedTiers = new Set(lfTiers).size > 1;
+        // A storefront order is a retail sale, whoever the phone belongs to.
         const chosenTier: LargeFormatCustomerType = dealerMode
           ? "dealer"
+          : shopInfo
+          ? "retail"
           : order.studioClient
           ? order.studioClient.isDealer
             ? "dealer"
             : "retail"
           : lfTiers[0] ?? "retail";
 
+        // Storefront order: every row starts at the buyer's price.
+        const shopPriced = new Map<string, { price: string; total: number; sig: string }>();
+        if (shopInfo) {
+          for (const line of lines) {
+            const rows = nextSlots
+              .filter((x) => x.sourceOrderLineId === line.id)
+              .map((x) => ({
+                slotId: x.id,
+                fileId: x.existingFile?.id ?? null,
+                copies: Number(nextAssign[x.id]?.copiesStr) || 0,
+              }));
+            for (const [sid, { price, total }] of shopRowPrices(line, rows)) {
+              const a = nextAssign[sid];
+              if (!a || a.giftSet) continue;
+              a.linePriceStr = price;
+              shopPriced.set(sid, { price, total, sig: shopPriceSignature(a) });
+            }
+          }
+        }
+        setShopPricedRows(shopPriced);
+        setShopEdit(
+          shopInfo
+            ? {
+                extrasMdl: shopInfo.extrasMdl,
+                deliveryMdl: shopInfo.deliveryMdl,
+                discountMdl: shopInfo.discountMdl,
+                promoCode: shopInfo.promoCode,
+                paymentProvider: shopInfo.paymentProvider,
+                orderNumber: order.orderNumber ?? null,
+              }
+            : null,
+        );
         setSlots(nextSlots);
         setAssignBySlot(nextAssign);
         const staffFee = dealerMode || repeatFiles ? 0 : (order.dealerUrgencyFeeMdl ?? 0);
         setStaffUrgencyFeeMdl(staffFee);
         // Dealer urgency fee still charged: the field is the goods price (price − fee);
         // the server adds the fee back on save. A repeat starts with a calculated price.
+        // Storefront order: the field is the lines' price (price − delivery + promo discount).
         const loadedPriceStr: string =
           !repeatFiles && order.price != null && Number.isFinite(Number(order.price))
-            ? round2(Number(order.price) - staffFee).toFixed(2)
+            ? round2(Number(order.price) - staffFee - (shopInfo?.extrasMdl ?? 0)).toFixed(2)
             : "";
         setCustomer({
           ...EMPTY_CUSTOMER_VALUE,
@@ -4652,6 +4736,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     (slotId: string): number => {
       const a = assignBySlot[slotId];
       if (!a) return 0;
+      // Storefront row still at the buyer's price: their exact row total (not per piece × pieces).
+      const shopRow = shopPricedRows.get(slotId);
+      if (shopRow && a.linePriceStr === shopRow.price) return shopRow.total;
       const setTotal: number | undefined = giftSetTotals.get(slotId);
       if (setTotal !== undefined) return setTotal;
       const cutGroup = lfCutGroupData.get(slotId);
@@ -4703,6 +4790,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       bcPaperById,
       bcMinimumLineTotalMdlEffective,
       giftSetTotals,
+      shopPricedRows,
     ],
   );
 
@@ -4710,6 +4798,46 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     () => slots.reduce((sum, s) => sum + slotLineTotalMdl(s.id), 0),
     [slots, slotLineTotalMdl],
   );
+
+  // Storefront order edit: a row keeps the buyer's price while it sells the same
+  // thing. Until the staff touch a row its baseline follows the wizard's own
+  // fill-ins (catalogs loading); a changed item / quantity / option drops the
+  // price to the studio price list, a price typed by the staff is theirs.
+  useEffect(() => {
+    if (shopPricedRows.size === 0) return;
+    let changed = false;
+    const next = new Map(shopPricedRows);
+    const drop: string[] = [];
+    const slotIds = new Set(slots.map((x) => x.id));
+    for (const [sid, st] of shopPricedRows) {
+      const a = assignBySlot[sid];
+      if (!a || !slotIds.has(sid) || a.linePriceStr !== st.price) {
+        next.delete(sid);
+        changed = true;
+        continue;
+      }
+      const sig = shopPriceSignature(a);
+      if (sig === st.sig) continue;
+      if (!touchedSlotIds.has(sid)) {
+        next.set(sid, { ...st, sig });
+      } else {
+        next.delete(sid);
+        drop.push(sid);
+      }
+      changed = true;
+    }
+    if (drop.length > 0) {
+      setAssignBySlot((prev) => {
+        const out = { ...prev };
+        for (const sid of drop) {
+          const row = out[sid];
+          if (row && row.linePriceStr === shopPricedRows.get(sid)?.price) out[sid] = { ...row, linePriceStr: "" };
+        }
+        return out;
+      });
+    }
+    if (changed) setShopPricedRows(next);
+  }, [shopPricedRows, assignBySlot, slots, touchedSlotIds]);
 
   /**
    * Row the catalog cannot price (the studio sets its price): paper print,
@@ -5862,7 +5990,22 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       }
     });
     if (!dealerMode && customer.phone.length < 8) out.push(np.blockPhone);
+    // Storefront order: every line needs a price — the buyer sees it on anvi.md.
+    if (shopEdit) {
+      slots.forEach((s, index) => {
+        if (shopRowTotalOrNull(s.id) != null) return;
+        const name = slotArtworkName(s) ?? s.missingFileName ?? np.fileNotChosenPlaceholder;
+        out.push(np.advanceBlockerRow(index + 1, name, t.shopOrderEdit.blockNoPrice));
+      });
+    }
     return out;
+  }
+
+  /** Storefront order edit: the row's price, or null when it has none (the studio list cannot price it). */
+  function shopRowTotalOrNull(slotId: string): number | null {
+    if (slotHasNoPrice(slotId)) return null;
+    const total = slotLineTotalMdl(slotId);
+    return total > 0 ? total : null;
   }
 
   /** First reason one row blocks «Далее», or null. */
@@ -6751,6 +6894,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           storedLineTypesRef.current,
           setBoxLineIdsRef.current,
           onBulkProgress,
+          shopEdit ? { rowTotal: shopRowTotalOrNull } : undefined,
         );
         setUploadPhase("creating");
         const trimmedPrice = customer.priceStr.trim();
@@ -7536,6 +7680,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               </div>
 
               <div className="lg:col-span-9">
+                {shopEdit ? (
+                  <div
+                    data-testid="wizard-shop-order-banner"
+                    className="mb-4 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950"
+                  >
+                    <p className="font-medium">
+                      {t.shopOrderEdit.bannerTitle(shopEdit.orderNumber)}
+                      {shopEdit.paymentProvider === "on_delivery" ? ` · ${t.shopOrderEdit.payOnDelivery}` : ""}
+                    </p>
+                    <p className="mt-0.5 text-xs text-sky-900">{t.shopOrderEdit.bannerText}</p>
+                  </div>
+                ) : null}
                 {mixedTierBanner ? (
                   <div className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
                     <p>
@@ -7576,6 +7732,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     t={t}
                     urgencyFeeMdl={staffUrgencyFeeMdl}
                     partialPrice={partialLineSum}
+                    shopPrice={shopEdit}
                   />
                 )}
               </div>
@@ -9347,7 +9504,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   }
                                 />
                                 )}
+                                {shopPricedRows.has(s.id) && (
+                                  <span
+                                    data-testid="wizard-row-shop-price"
+                                    className="text-[10px] font-medium leading-tight text-sky-800"
+                                  >
+                                    {t.shopOrderEdit.rowShopPrice}
+                                  </span>
+                                )}
                                 {!dealerMode &&
+                                  !shopPricedRows.has(s.id) &&
                                   !isSheetProductType(a.productType) &&
                                   parsedLinePriceMdl(a.linePriceStr) != null && (
                                     // Manual price kept on qty / size changes: show the calculated one next to it.
@@ -9544,6 +9710,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             dealerQuote={dealerMode ? dealerQuote : null}
             dealerUrgent={dealerUrgent}
             onDealerUrgentChange={setDealerUrgent}
+            shopPrice={shopEdit}
           />
         )}
 
@@ -9880,8 +10047,11 @@ function MultiConfirmStep({
   dealerQuote = null,
   dealerUrgent = false,
   onDealerUrgentChange,
+  shopPrice = null,
 }: {
   t: ReturnType<typeof useLanguageStore.getState>["t"];
+  /** Storefront order edit: the price is the lines' price; delivery / promo are added on save. */
+  shopPrice?: WizardShopEdit | null;
   /** Edit mode: the button says «Сохранить», not «Создать заказ». */
   editing?: boolean;
   customer: CustomerFormValue;
@@ -10086,6 +10256,16 @@ function MultiConfirmStep({
           <dd className="mt-1 text-sm font-medium text-gray-800">
             {customer.priceStr || "—"}
           </dd>
+          {shopPrice && customer.priceStr ? (
+            <dd data-testid="confirm-shop-price-hint" className="mt-0.5 text-xs text-gray-600">
+              {t.shopOrderEdit.priceHint({
+                deliveryMdl: shopPrice.deliveryMdl,
+                discountMdl: shopPrice.discountMdl,
+                promoCode: shopPrice.promoCode,
+                totalMdl: Math.round(((parseAmountMdl(customer.priceStr) ?? 0) + shopPrice.extrasMdl) * 100) / 100,
+              })}
+            </dd>
+          ) : null}
         </div>
         {customer.notes && (
           <div className="sm:col-span-2">

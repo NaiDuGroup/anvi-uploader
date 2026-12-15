@@ -206,6 +206,8 @@ export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
         ...("orderLineId" in line && i > 0 ? { orderLineId: undefined } : {}),
         // A manual line total belongs to the line once, not to every split part.
         ...("manualLineTotalMdl" in line && i > 0 ? { manualLineTotalMdl: null } : {}),
+        // Same for the storefront line price the buyer sees.
+        ...("shopTotalMdl" in line && i > 0 ? { shopTotalMdl: null } : {}),
         quantity:
           line.productType === "large_format_print" && copies != null
             ? copies
