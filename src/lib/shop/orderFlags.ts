@@ -72,12 +72,89 @@ export function countsTowardClientDebt(order: {
   return !order.isPaid && !isUnpaidShopOrder(order);
 }
 
+/** Why a storefront order cannot be opened in the admin order wizard (null = it can). */
+export type ShopOrderEditBlockCode =
+  | "test_order"
+  | "paid_online"
+  | "payment_pending_online"
+  | "in_workshop"
+  | "finished";
+
+export interface ShopOrderEditBlock {
+  code: ShopOrderEditBlockCode;
+  /** Staff text (admin UI, Russian). */
+  message: string;
+}
+
+/** Studio statuses in which a storefront order may still be edited in the wizard. */
+const SHOP_EDITABLE_ORDER_STATUSES: ReadonlySet<string> = new Set(["NEW", "IN_PROGRESS", "ISSUE"]);
+/** Line production statuses of work not yet started. */
+const SHOP_EDITABLE_LINE_STATUSES: ReadonlySet<string> = new Set(["WAITING", "NEEDS_LAYOUT"]);
+
+const SHOP_EDIT_TAIL = "Статус, оплату, заметки и трек-номер меняйте в списке заказов.";
+
+export const SHOP_ORDER_EDIT_BLOCK_MESSAGES: Readonly<Record<ShopOrderEditBlockCode, string>> = {
+  test_order: `Тестовый заказ сайта нельзя редактировать в мастере: он не списывал склад. ${SHOP_EDIT_TAIL}`,
+  paid_online: `Заказ сайта оплачен клиентом онлайн: сумма уже списана с карты, мастер её изменил бы. ${SHOP_EDIT_TAIL}`,
+  payment_pending_online:
+    `Заказ сайта ждёт онлайн-оплаты: у клиента открыта ссылка на оплату прежней суммы. Дождитесь оплаты или отказа. ${SHOP_EDIT_TAIL}`,
+  in_workshop: `Заказ сайта уже в работе в цеху: позиции отправлены в печать. ${SHOP_EDIT_TAIL}`,
+  finished: `Заказ сайта уже готов или выдан. ${SHOP_EDIT_TAIL}`,
+};
+
 /**
- * Storefront orders cannot be re-saved in the admin order wizard: it would
- * re-price the lines and drop the paid delivery from `Order.price`.
+ * Whether the staff may open a storefront order in the admin order wizard.
+ * Allowed while nobody paid for it online (pay on delivery, or an online
+ * payment that never started / failed) and the work has not started: order in
+ * a studio status (NEW / IN_PROGRESS / ISSUE), not sent to the workshop, and
+ * every line still WAITING / NEEDS_LAYOUT. The save keeps the delivery and
+ * the promo discount in the price and takes stock by delta
+ * (`src/lib/shop/shopOrderEdit.ts`). Non-shop orders: always null.
  */
-export const SHOP_ORDER_EDIT_BLOCKED_MESSAGE =
-  "Заказ с сайта нельзя редактировать в мастере: цена (позиции + доставка) оплачена клиентом онлайн. Статус, оплату, заметки и трек-номер меняйте в списке заказов.";
+export function shopOrderEditBlock(order: {
+  source?: string | null;
+  paymentProvider?: string | null;
+  paymentStatus?: string | null;
+  notes?: string | null;
+  status?: string | null;
+  isWorkshop?: boolean | null;
+  /** Leave out when not loaded (list rows): only the order status is checked then. */
+  orderLines?: readonly { productionStatus?: string | null }[];
+}): ShopOrderEditBlock | null {
+  if (order.source !== "shop") return null;
+  const block = (code: ShopOrderEditBlockCode): ShopOrderEditBlock => ({ code, message: SHOP_ORDER_EDIT_BLOCK_MESSAGES[code] });
+  if (isShopTestOrder(order)) return block("test_order");
+  if (order.paymentProvider !== SHOP_ON_DELIVERY_PROVIDER) {
+    if (order.paymentStatus === "paid" || order.paymentStatus === "refunded") return block("paid_online");
+    if (order.paymentStatus === "pending") return block("payment_pending_online");
+  }
+  const status = order.status ?? "NEW";
+  if (status === "READY_IN_STUDIO" || status === "RETURNED_TO_STUDIO" || status === "DELIVERED") return block("finished");
+  if (!SHOP_EDITABLE_ORDER_STATUSES.has(status) || order.isWorkshop === true) return block("in_workshop");
+  if ((order.orderLines ?? []).some((l) => !SHOP_EDITABLE_LINE_STATUSES.has(l.productionStatus ?? "WAITING"))) {
+    return block("in_workshop");
+  }
+  return null;
+}
+
+/**
+ * What a storefront order's price holds besides its lines: delivery − promo
+ * discount (`price = lines + delivery − discount`). The admin wizard edits the
+ * lines' price; the server adds this back on save.
+ */
+export function shopOrderPriceExtrasMdl(order: {
+  source?: string | null;
+  deliveryPriceMdl?: number | string | { toString(): string } | null;
+  promoDiscountMdl?: number | string | { toString(): string } | null;
+}): number {
+  if (order.source !== "shop") return 0;
+  const num = (v: number | string | { toString(): string } | null | undefined): number => {
+    if (v == null) return 0;
+    const n = Number(typeof v === "number" ? v : v.toString());
+    return Number.isFinite(n) ? n : 0;
+  };
+  return Math.round((num(order.deliveryPriceMdl) - num(order.promoDiscountMdl)) * 100) / 100;
+}
 
 /** Head of the storefront checkout's auto notes (see `buildShopStaffNotes`): «Сайт · Самовывоз…». */
 const SHOP_AUTO_NOTE_HEAD = "Сайт · ";

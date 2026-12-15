@@ -20,6 +20,7 @@ import type {
 } from "@/lib/validations";
 import type { MugLayoutData, NotebookLayoutData, PenLayoutData } from "@/lib/validations";
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
+import { carryShopSheetFields } from "@/lib/shop/shopOrderEdit";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
 import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
@@ -399,6 +400,7 @@ export async function resolveLinesForAdminOrderUpdate(
   }
 
   applyStoredLinePricesToResolved(order, validated.lines, resolved);
+  carryShopSheetFieldsToResolved(order, validated.lines, resolved);
 
   // «Набор»: the set price wins over a line's manual price (staff may set the price of one set).
   // A saved set keeps its stored price when the template price changed since (season prices).
@@ -460,6 +462,31 @@ export function applyStoredLinePricesToResolved(
       }
     }
     applyManualLinePriceToResolved(r, pl, dbLine ?? null);
+  });
+}
+
+/**
+ * Storefront sheet lines (flyers, cards): an edit keeps the checkout's
+ * `artworkFit` / `shopPrint` in the line data (`carryShopSheetFields`).
+ */
+export function carryShopSheetFieldsToResolved(
+  order: Pick<OrderWithLinesAndFiles, "orderLines">,
+  lines: readonly { orderLineId?: string }[],
+  resolved: ResolvedAdminOrderLine[],
+): void {
+  const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
+  lines.forEach((pl, i) => {
+    const r = resolved[i];
+    if (!r?.businessCardExtras || !pl.orderLineId) return;
+    const dbLine = lineById.get(pl.orderLineId);
+    if (!dbLine || dbLine.productType !== r.input.productType) return;
+    r.businessCardExtras = {
+      ...r.businessCardExtras,
+      businessCardLineData: carryShopSheetFields(
+        dbLine.businessCardLineData,
+        r.businessCardExtras.businessCardLineData,
+      ) as Prisma.InputJsonValue,
+    };
   });
 }
 

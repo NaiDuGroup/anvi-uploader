@@ -1182,6 +1182,12 @@ export const adminOrderUpdateLineSchema = z.object({
   manualLineTotalMdl: manualLineTotalMdlSchema,
   /** Paper / mug / notebook / pen: staff price per piece (MDL); same rules as above. Not for dealers. */
   manualUnitPriceMdl: manualLineTotalMdlSchema,
+  /**
+   * Storefront order edit: the line's price as the wizard shows it (MDL). Only
+   * updates what the buyer sees on anvi.md (`OrderLine.shopLineData`); the
+   * money is `price`. Ignored for studio orders. Not for dealers.
+   */
+  shopTotalMdl: manualLineTotalMdlSchema,
   dtf: dtfLineInputSchema.optional(),
   uv: uvLineInputSchema.optional(),
   sublimation: sublimationLineInputSchema.optional(),
@@ -1249,7 +1255,7 @@ export const dealerOrderUpdateSchema = z
     /** «Срочно» on / off; omitted = unchanged. Staff urgency is never removed by the dealer. */
     urgent: z.boolean().optional(),
     lines: z
-      .array(adminOrderUpdateLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, contourCut: true, lfFileBatch: true }))
+      .array(adminOrderUpdateLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, shopTotalMdl: true, contourCut: true, lfFileBatch: true }))
       .min(1)
       .max(50),
   })

@@ -12,6 +12,7 @@ import { printMethodsRo } from "./printMethods/ro";
 import { importsRo } from "./imports/ro";
 import { shopListingRo } from "./shopListing/ro";
 import { pillowsRo } from "./pillows/ro";
+import { shopOrderEditRo } from "./shopOrderEdit/ro";
 import { stockBulkRo } from "./stockBulk/ro";
 import { corporateRo } from "./corporate/ro";
 import { shopReportRo } from "./shopReport/ro";
@@ -2850,6 +2851,7 @@ export const ro: TranslationDictionary = {
   stockBulk: stockBulkRo,
   shopListing: shopListingRo,
   pillows: pillowsRo,
+  shopOrderEdit: shopOrderEditRo,
   corporate: corporateRo,
   shopReport: shopReportRo,
   workshopAnalytics: workshopAnalyticsRo,

@@ -12,6 +12,7 @@ import { printMethodsRu } from "./printMethods/ru";
 import { importsRu } from "./imports/ru";
 import { shopListingRu } from "./shopListing/ru";
 import { pillowsRu } from "./pillows/ru";
+import { shopOrderEditRu } from "./shopOrderEdit/ru";
 import { stockBulkRu } from "./stockBulk/ru";
 import { corporateRu } from "./corporate/ru";
 import { shopReportRu } from "./shopReport/ru";
@@ -3042,6 +3043,7 @@ export const ru: TranslationDictionary = {
   stockBulk: stockBulkRu,
   shopListing: shopListingRu,
   pillows: pillowsRu,
+  shopOrderEdit: shopOrderEditRu,
   corporate: corporateRu,
   shopReport: shopReportRu,
   workshopAnalytics: workshopAnalyticsRu,

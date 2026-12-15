@@ -1,0 +1,226 @@
+/**
+ * Staff edit of a storefront (anvi.md) order in the admin order wizard: a
+ * pay-on-delivery order placed through the real checkout is re-saved through
+ * the admin PATCH — the delivery stays in the price, stock moves only by the
+ * difference, the buyer's line data follows, history gets an entry; an order
+ * paid online stays blocked.
+ *
+ * Route handlers in-process against a LOCAL database (refuses any other).
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("server-only", () => ({}));
+const jar = vi.hoisted(() => ({ admin: null as string | null }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (name === "admin_session" && jar.admin ? { name, value: jar.admin } : undefined),
+  }),
+  headers: async () => new Headers(),
+}));
+
+function databaseUrl(): string {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  try {
+    const env = readFileSync(path.resolve(__dirname, "../../.env"), "utf8");
+    return /^DATABASE_URL="?([^"\n]+)"?/m.exec(env)?.[1] ?? "";
+  } catch {
+    return "";
+  }
+}
+const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl());
+
+import { prisma } from "@/lib/prisma";
+import { createSession, hashPassword } from "@/lib/auth";
+import { saveLocalFile } from "@/lib/local-storage";
+import { runShopCheckout } from "@/lib/shop/checkout";
+import { buildShopOrderView } from "@/lib/shop/orderView";
+import { GET as getAdminOrder, PATCH as patchAdminOrder } from "@/app/api/admin/orders/[id]/route";
+import { cleanupTestMugs, createTestMug, mugStock } from "./mugSeed";
+
+const STAMP = `${Date.now()}`.slice(-7);
+const PHONE = `+3736${STAMP}`;
+const req = (url: string, method: string, body?: unknown) =>
+  new NextRequest(`http://localhost${url}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
+
+describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin wizard", () => {
+  const saved: Record<string, string | undefined> = {};
+  let mug = "";
+  let mug2 = "";
+  let staffId = "";
+  let orderId = "";
+
+  beforeAll(async () => {
+    for (const [k, v] of Object.entries({ R2_ACCOUNT_ID: "local-dev", TURNSTILE_SECRET_KEY: "", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "" })) {
+      saved[k] = process.env[k];
+      process.env[k] = v;
+    }
+    // Nothing leaves the machine.
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      throw new Error(`unexpected fetch ${String(input)}`);
+    });
+    mug = (await createTestMug(20, { sellPrice: 100 })).id;
+    mug2 = (await createTestMug(20, { sellPrice: 120 })).id;
+    const staff = await prisma.user.create({
+      data: { name: `it-shop-edit-${STAMP}@anvi.test`, role: "admin", password: hashPassword("x-not-used") },
+    });
+    staffId = staff.id;
+    jar.admin = await createSession(staff.id);
+  });
+
+  afterAll(async () => {
+    await prisma.order.deleteMany({ where: { phone: PHONE } });
+    await cleanupTestMugs([mug, mug2]);
+    await prisma.user.deleteMany({ where: { id: staffId } });
+    await prisma.shopCustomer.deleteMany({ where: { email: `it-shop-edit-${STAMP}@example.test` } });
+    vi.unstubAllGlobals();
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    await prisma.$disconnect();
+  });
+
+  const loadOrder = () =>
+    prisma.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: { orderLines: { orderBy: { sortOrder: "asc" }, include: { files: true } } },
+    });
+
+  it("checkout: a pay-on-delivery mug order with a courier fee", async () => {
+    const key = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-shopedit.png`;
+    await saveLocalFile(key, Buffer.from("artwork"));
+    const res = await runShopCheckout(
+      {
+        locale: "ro",
+        customer: { name: "IT ShopEdit", phone: PHONE, email: `it-shop-edit-${STAMP}@example.test` },
+        delivery: { method: "courier_chisinau", address: "Mare 1" },
+        lines: [{ quote: { kind: "mug", productId: mug, quantity: 1 }, files: [{ fileKey: key, fileName: "raw.png" }], title: "Cană" }],
+        acceptTerms: true,
+        submitId: randomUUID(),
+      },
+      process.env,
+      { payOnDelivery: true },
+    );
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    orderId = res.body.orderId as string;
+    const o = await loadOrder();
+    expect(o.paymentProvider).toBe("on_delivery");
+    expect(Number(o.deliveryPriceMdl)).toBeGreaterThan(0);
+    expect(Number(o.price)).toBe(100 + Number(o.deliveryPriceMdl));
+    expect(await mugStock(mug)).toBe(19);
+  });
+
+  it("GET tells the wizard the order is editable and what the price holds", async () => {
+    const res = await getAdminOrder(req(`/api/admin/orders/${orderId}`, "GET"), ctx(orderId));
+    const body = (await res.json()) as { shopEdit: { block: unknown; extrasMdl: number; deliveryMdl: number } };
+    expect(body.shopEdit.block).toBeNull();
+    expect(body.shopEdit.extrasMdl).toBe(body.shopEdit.deliveryMdl);
+  });
+
+  it("an unchanged re-save keeps price, stock and the buyer's line", async () => {
+    const before = await loadOrder();
+    const line = before.orderLines[0]!;
+    const delivery = Number(before.deliveryPriceMdl);
+    const res = await patchAdminOrder(
+      req(`/api/admin/orders/${orderId}`, "PATCH", {
+        phone: PHONE,
+        price: 100,
+        lines: [
+          {
+            orderLineId: line.id,
+            productType: "mug",
+            mugProductId: mug,
+            shopTotalMdl: 100,
+            files: [{ fileId: line.files[0]!.id, copies: 1, color: "color" }],
+          },
+        ],
+      }),
+      ctx(orderId),
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    const after = await loadOrder();
+    expect(Number(after.price)).toBe(100 + delivery);
+    expect(await mugStock(mug)).toBe(19);
+    expect(after.orderLines[0]!.shopLineData).toEqual(line.shopLineData);
+    expect(after.orderLines[0]!.manualUnitPriceMdl).toBeNull();
+    // The wizard always gives a mug line its layout data.
+    expect(after.orderLines[0]!.mugLayoutData).not.toBeNull();
+  });
+
+  it("new file, 3 pieces and an added line: delivery kept, stock by delta, buyer view and history follow", async () => {
+    const before = await loadOrder();
+    const line = before.orderLines[0]!;
+    const delivery = Number(before.deliveryPriceMdl);
+    const newKey = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-fixed.png`;
+    await saveLocalFile(newKey, Buffer.from("fixed artwork"));
+    const res = await patchAdminOrder(
+      req(`/api/admin/orders/${orderId}`, "PATCH", {
+        phone: PHONE,
+        price: 420,
+        lines: [
+          {
+            orderLineId: line.id,
+            productType: "mug",
+            mugProductId: mug,
+            shopTotalMdl: 300,
+            files: [{ fileName: "mug-21x9.6.png", fileUrl: newKey, copies: 3, color: "color" }],
+          },
+          {
+            productType: "mug",
+            mugProductId: mug2,
+            shopTotalMdl: 120,
+            files: [{ fileName: "extra.png", fileUrl: newKey, copies: 1, color: "color" }],
+          },
+        ],
+      }),
+      ctx(orderId),
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    const after = await loadOrder();
+    expect(Number(after.price)).toBe(420 + delivery);
+    expect(await mugStock(mug)).toBe(17);
+    expect(await mugStock(mug2)).toBe(19);
+    // Shop columns untouched.
+    expect([after.source, after.paymentProvider, after.deliveryMethod, after.deliveryAddress, after.shopCustomerId, after.customerName]).toEqual([
+      before.source,
+      before.paymentProvider,
+      before.deliveryMethod,
+      before.deliveryAddress,
+      before.shopCustomerId,
+      before.customerName,
+    ]);
+    expect(after.orderLines[0]!.shopLineData).toMatchObject({ kind: "mug", title: "Cană", quantity: 3, total: 300, staffEdited: true });
+    expect(after.orderLines[1]!.shopLineData).toMatchObject({ kind: "studio", title: "Poziție adăugată de studio", total: 120 });
+    const view = buildShopOrderView(after);
+    expect(view.total).toBe(420 + delivery);
+    expect(view.subtotal).toBe(420);
+    expect(view.lines.map((l) => [l.quantity, l.total])).toEqual([
+      [3, 300],
+      [1, 120],
+    ]);
+    const log = await prisma.orderLog.findFirst({ where: { orderId, field: "order_structure" }, orderBy: { createdAt: "desc" } });
+    expect(log?.userId).toBe(staffId);
+  });
+
+  it("is blocked once paid online, and once in the workshop", async () => {
+    const body = { phone: PHONE, price: 420, lines: [{ productType: "mug", mugProductId: mug, files: [{ fileName: "x.png", fileUrl: "uploads/x.png", copies: 1, color: "color" }] }] };
+    await prisma.order.update({ where: { id: orderId }, data: { paymentProvider: "paynet", paymentStatus: "paid" } });
+    let res = await patchAdminOrder(req(`/api/admin/orders/${orderId}`, "PATCH", body), ctx(orderId));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "shop_order_not_editable", reason: "paid_online" });
+    await prisma.order.update({ where: { id: orderId }, data: { paymentProvider: "on_delivery", paymentStatus: "pending", status: "SENT_TO_WORKSHOP", isWorkshop: true } });
+    res = await patchAdminOrder(req(`/api/admin/orders/${orderId}`, "PATCH", body), ctx(orderId));
+    expect(res.status).toBe(409);
+    expect((await res.json()).reason).toBe("in_workshop");
+    expect(await mugStock(mug)).toBe(17);
+  });
+});
