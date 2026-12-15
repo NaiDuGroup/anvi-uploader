@@ -3,6 +3,7 @@
  * on: answered as 422 JSON `{ error: <code>, message: <Russian text> }` (the
  * board modals show `message`) instead of an empty / English 500.
  */
+import { CutArtworkUnsupportedError } from "@/lib/cutContour/artwork";
 import { LF_CUT_MAX_FRAMES } from "./lfCutFrames";
 
 /** An order file could not be read from storage (missing / empty / unreadable). */
@@ -43,6 +44,9 @@ export function layoutRouteErrorBody(error: unknown): { status: number; body: La
         ...(error.orderNumber != null ? { orderNumber: error.orderNumber } : {}),
       },
     };
+  }
+  if (error instanceof CutArtworkUnsupportedError) {
+    return { status: 422, body: { error: "file_unsupported", message: error.message, fileName: error.fileName } };
   }
   if (error instanceof Error && error.message === "cut_frames_too_many") {
     return { status: 422, body: { error: "cut_frames_too_many", message: CUT_FRAMES_TOO_MANY_MESSAGE_RU } };

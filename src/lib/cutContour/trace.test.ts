@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { clearCutTraceCache, prepareCutArtwork, traceCutFile } from "./artwork";
 import { roundedRectPath } from "@/lib/largeFormat/contourGeometry";
-import { polygonArea, traceArtworkContours, type TracePoint } from "./trace";
+import { CUT_VISIBLE_ALPHA, polygonArea, traceArtworkContours, type TracePoint } from "./trace";
 import { alphaPng, ribbonBannerPng } from "./testShapes";
 
 const bbox = (loops: TracePoint[][]) => {
@@ -56,18 +56,27 @@ describe("cut by shape: tracer", () => {
     expect(b.ok && b.contours.cut.length).toBe(1);
   });
 
-  it("a shape with a hole is cut along its outside only; specks are dropped", async () => {
-    const ring = await alphaPng(1000, 1000, `<circle cx="500" cy="500" r="300" fill="none" stroke="#000" stroke-width="200"/><rect x="20" y="20" width="8" height="8" fill="#000"/>`);
+  it("a shape with a hole is cut along its outside only; a visible speck is kept, an invisible one dropped", async () => {
+    const ring = await alphaPng(
+      1000,
+      1000,
+      `<circle cx="500" cy="500" r="300" fill="none" stroke="#000" stroke-width="200"/><rect x="20" y="20" width="8" height="8" fill="#000"/><rect x="960" y="960" width="1" height="1" fill="#000" fill-opacity="0.15"/>`,
+    );
     const res = await traceArtworkContours(ring, 100, 100, { offsetMm: 0.3 });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    // One outer loop (no cut around the hole, the 0.8×0.8 mm speck is not cut).
-    expect(res.contours.cut).toHaveLength(1);
-    expect(res.contours.edge).toHaveLength(1);
-    const b = bbox(res.contours.cut);
+    // The ring: one outer loop (no cut around the hole). The 0.8×0.8 mm speck is printed ink:
+    // its own loop with a white border (≥ 1 mm). The 0.1 mm 15 % dot is not.
+    expect(res.contours.cut).toHaveLength(2);
+    const [ringLoop, speck] = [...res.contours.cut].sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)));
+    const b = bbox([ringLoop!]);
     expect(b.x0).toBeGreaterThan(9.5);
     expect(b.x1).toBeLessThan(90.5);
-    expect(inside({ x: 50, y: 50 }, res.contours.cut[0]!)).toBe(true);
+    expect(inside({ x: 50, y: 50 }, ringLoop!)).toBe(true);
+    expect(inside({ x: 2.4, y: 2.4 }, speck!)).toBe(true);
+    const sb = bbox([speck!]);
+    expect(sb.x1 - sb.x0).toBeGreaterThanOrEqual(1.5);
+    expect(res.contours.thinPartsWidened).toBe(true);
   });
 
   it("negative offset = outward white border", async () => {
@@ -88,6 +97,7 @@ describe("cut by shape: tracer", () => {
     const opaque = await sharp({ create: { width: 200, height: 100, channels: 4, background: { r: 9, g: 9, b: 9, alpha: 1 } } }).png().toBuffer();
     expect(await traceArtworkContours(opaque, 100, 50, { offsetMm: 0.3 })).toEqual({ ok: false, reason: "opaque" });
     const jpeg = await sharp({ create: { width: 200, height: 100, channels: 3, background: { r: 9, g: 9, b: 9 } } }).jpeg().toBuffer();
+    // One colour all over: keying would remove everything → the line's shape, flagged.
     expect(await traceCutFile(jpeg, "a.jpg", { widthMm: 100, heightMm: 50 }, 0.3)).toEqual({ ok: false, reason: "no_alpha" });
     const analytic = roundedRectPath(0.3, 0.3, 99.7, 49.7, 5);
     const art = await prepareCutArtwork(
@@ -116,5 +126,189 @@ describe("cut by shape: tracer", () => {
     expect(t2 - t1).toBeLessThan(t1 - t0);
     const c = await traceCutFile(png, "r.png", { widthMm: 90, heightMm: 20 }, -1);
     expect(c).not.toBe(a);
+  });
+});
+
+/** Extent of the loop along a vertical (or horizontal) line through `at` (mm). */
+function crossSpan(loop: readonly TracePoint[], at: number, axis: "x" | "y" = "x"): number {
+  const hits: number[] = [];
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const a = loop[i]!;
+    const b = loop[j]!;
+    const [a0, a1, b0, b1] = axis === "x" ? [a.x, a.y, b.x, b.y] : [a.y, a.x, b.y, b.x];
+    if (a0 > at !== b0 > at) hits.push(a1 + ((at - a0) * (b1 - a1)) / (b0 - a0));
+  }
+  return hits.length >= 2 ? Math.max(...hits) - Math.min(...hits) : 0;
+}
+
+describe("cut by shape: thin parts are never sliced or dropped (≥ 1 mm cut)", () => {
+  // 50×50 mm at 20 px/mm.
+  const PX = 20;
+  for (const w of [0.5, 0.8, 1.0, 1.2]) {
+    it(`a lone ${w} mm bar → its own cut ≥ 1 mm wide around the whole bar`, async () => {
+      const png = await alphaPng(50 * PX, 50 * PX, `<rect x="${5 * PX}" y="${25 * PX}" width="${40 * PX}" height="${w * PX}" fill="#000"/>`);
+      const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0.3 });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.contours.cut).toHaveLength(1);
+      const loop = res.contours.cut[0]!;
+      expect(loop.length).toBeGreaterThanOrEqual(3);
+      expect(Math.abs(polygonArea(loop))).toBeGreaterThan(40 * w);
+      for (const x of [6, 15, 25, 35, 44]) expect(crossSpan(loop, x), `x=${x}`).toBeGreaterThanOrEqual(1);
+      // The whole bar (ends included) is inside the cut.
+      for (const x of [5.1, 25, 44.9]) expect(inside({ x, y: 25 + w / 2 }, loop)).toBe(true);
+      expect(res.contours.thinPartsWidened).toBe(true);
+    });
+  }
+
+  it("0.5 / 0.65 / 0.7 mm hairlines are not dropped", async () => {
+    const body = [0.5, 0.65, 0.7]
+      .map((w, i) => `<rect x="${5 * PX}" y="${(10 + i * 10) * PX}" width="${40 * PX}" height="${w * PX}" fill="#000"/>`)
+      .join("");
+    const res = await traceArtworkContours(await alphaPng(50 * PX, 50 * PX, body), 50, 50, { offsetMm: 0.3 });
+    expect(res.ok && res.contours.cut.length).toBe(3);
+  });
+
+  it("a 0.8 mm neck between two discs: one piece, the neck cut ≥ 1 mm wide", async () => {
+    const png = await alphaPng(
+      50 * PX,
+      50 * PX,
+      `<circle cx="${15 * PX}" cy="${25 * PX}" r="${10 * PX}" fill="#c00"/><rect x="${15 * PX}" y="${24.6 * PX}" width="${33 * PX}" height="${0.8 * PX}" fill="#000"/><circle cx="${45 * PX}" cy="${25 * PX}" r="${3 * PX}" fill="#c00"/>`,
+    );
+    const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.cut).toHaveLength(1);
+    const loop = res.contours.cut[0]!;
+    expect(inside({ x: 32, y: 25 }, loop)).toBe(true);
+    expect(crossSpan(loop, 32)).toBeGreaterThanOrEqual(1);
+    expect(res.contours.thinPartsWidened).toBe(true);
+  });
+
+  it("a plain wide shape keeps the exact 0.3 mm inset and is not flagged", async () => {
+    const png = await alphaPng(50 * PX, 50 * PX, `<rect x="${10 * PX}" y="${10 * PX}" width="${30 * PX}" height="${20 * PX}" fill="#000"/>`);
+    const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.thinPartsWidened).toBe(false);
+    const b = bbox(res.contours.cut);
+    expect(b.x0).toBeCloseTo(10.3, 1);
+    expect(b.x1).toBeCloseTo(39.7, 1);
+    // 20 − 2 × 0.3, within the 0.1 mm simplification.
+    expect(Math.abs(crossSpan(res.contours.cut[0]!, 25) - 19.4)).toBeLessThan(0.15);
+  });
+});
+
+describe("cut by shape: the visible edge (shadows, glows)", () => {
+  const PX = 20;
+  it(`alpha threshold ≈ 10 % (${CUT_VISIBLE_ALPHA}/255)`, () => {
+    expect(CUT_VISIBLE_ALPHA / 255).toBeGreaterThan(0.09);
+    expect(CUT_VISIBLE_ALPHA / 255).toBeLessThan(0.11);
+  });
+
+  it("a 60 % drop shadow is inside the cut (was cut through)", async () => {
+    const png = await alphaPng(
+      50 * PX,
+      50 * PX,
+      `<rect x="${13 * PX}" y="${13 * PX}" width="${30 * PX}" height="${30 * PX}" fill="#000" fill-opacity="0.6"/><rect x="${10 * PX}" y="${10 * PX}" width="${30 * PX}" height="${30 * PX}" fill="#c00"/>`,
+    );
+    const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.cut).toHaveLength(1);
+    const b = bbox(res.contours.cut);
+    expect(b.x1).toBeCloseTo(42.7, 1);
+    expect(b.y1).toBeCloseTo(42.7, 1);
+  });
+
+  it("a 30 % glow around a shape is inside the cut (was dropped)", async () => {
+    const png = await alphaPng(
+      50 * PX,
+      50 * PX,
+      `<circle cx="${25 * PX}" cy="${25 * PX}" r="${15 * PX}" fill="#fc0" fill-opacity="0.3"/><circle cx="${25 * PX}" cy="${25 * PX}" r="${10 * PX}" fill="#c00"/>`,
+    );
+    const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const b = bbox(res.contours.cut);
+    expect(b.x1 - b.x0).toBeCloseTo(29.4, 0);
+  });
+
+  it("antialiasing moves a hard edge by < 0.1 mm", async () => {
+    // A 20.05 mm square at 20 px/mm: its right / bottom edge is a half-covered pixel.
+    const png = await alphaPng(50 * PX, 50 * PX, `<rect x="${10 * PX}" y="${10 * PX}" width="${20.05 * PX}" height="${20.05 * PX}" fill="#000"/>`);
+    const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const b = bbox(res.contours.edge);
+    expect(Math.abs(b.x0 - 10)).toBeLessThan(0.1);
+    expect(Math.abs(b.x1 - 30.05)).toBeLessThan(0.1);
+  });
+});
+
+describe("cut by shape: opaque white background keyed out", () => {
+  const PX = 12;
+  const logoSvg = (bg: string, inset = 0) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${60 * PX}" height="${40 * PX}">` +
+    `<rect x="${inset}" y="${inset}" width="${60 * PX - 2 * inset}" height="${40 * PX - 2 * inset}" fill="${bg}"/>` +
+    `<ellipse cx="${30 * PX}" cy="${20 * PX}" rx="${22 * PX}" ry="${14 * PX}" fill="#1d4ed8"/>` +
+    // White text inside: an inner white, not background.
+    `<rect x="${24 * PX}" y="${17 * PX}" width="${12 * PX}" height="${6 * PX}" fill="#fff"/></svg>`;
+
+  it("white-background JPEG → traced by its shape, flagged backgroundRemoved; inner white stays", async () => {
+    const jpeg = await sharp(Buffer.from(logoSvg("#ffffff"))).flatten({ background: "#fff" }).jpeg({ quality: 80 }).toBuffer();
+    clearCutTraceCache();
+    const res = await traceCutFile(jpeg, "logo.jpg", { widthMm: 60, heightMm: 40 }, 0.3);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.backgroundRemoved).toBe(true);
+    expect(res.contours.cut).toHaveLength(1);
+    const area = Math.abs(polygonArea(res.contours.cut[0]!));
+    // Ellipse 22×14 inset 0.3: π·21.7·13.7 ≈ 934 mm² (the rectangle would be 2400).
+    expect(area).toBeGreaterThan(880);
+    expect(area).toBeLessThan(990);
+    expect(inside({ x: 30, y: 20 }, res.contours.cut[0]!)).toBe(true);
+    expect(inside({ x: 2, y: 2 }, res.contours.cut[0]!)).toBe(false);
+  });
+
+  it("white art on a PNG with a 1 px transparent border → keyed too (was a silent rectangle)", async () => {
+    const png = await sharp(Buffer.from(logoSvg("#ffffff", 1))).png().toBuffer();
+    const res = await traceArtworkContours(png, 60, 40, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.backgroundRemoved).toBe(true);
+    expect(Math.abs(polygonArea(res.contours.cut[0]!))).toBeLessThan(1000);
+  });
+
+  it("a uniform coloured background is keyed by the border colour", async () => {
+    const png = await sharp(Buffer.from(logoSvg("#f5e6c8"))).jpeg({ quality: 90 }).toBuffer();
+    const res = await traceArtworkContours(png, 60, 40, { offsetMm: 0.3 });
+    expect(res.ok && res.contours.backgroundRemoved).toBe(true);
+  });
+
+  it("a photo (no uniform border) falls back to the line's shape, flagged; ≈ full rectangle never counts as traced", async () => {
+    const noise = Buffer.alloc(300 * 200 * 3);
+    for (let i = 0; i < noise.length; i++) noise[i] = (i * 2654435761) % 251;
+    const photo = await sharp(noise, { raw: { width: 300, height: 200, channels: 3 } }).jpeg().toBuffer();
+    expect(await traceArtworkContours(photo, 60, 40, { offsetMm: 0.3 })).toEqual({ ok: false, reason: "no_alpha" });
+    // The same photo with a 1 px transparent border: alpha gives the whole rectangle → fallback, not «traced».
+    const framed = await sharp(photo).extend({ top: 1, bottom: 1, left: 1, right: 1, background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+    expect(await traceArtworkContours(framed, 60, 40, { offsetMm: 0.3 })).toEqual({ ok: false, reason: "opaque" });
+  });
+});
+
+describe("cut by shape: file types", () => {
+  it("WebP (with alpha) traces like PNG; unknown bytes → Russian unsupported error", async () => {
+    const webp = await sharp(await ribbonBannerPng()).webp({ lossless: true }).toBuffer();
+    const res = await traceCutFile(webp, "ribbon.webp", { widthMm: 90, heightMm: 20 }, 0.3);
+    expect(res.ok && res.contours.cut.length).toBe(1);
+    await expect(traceCutFile(Buffer.from("hello"), "a.cdr", { widthMm: 90, heightMm: 20 }, 0.3)).rejects.toThrow(/не читается как картинка/);
+  });
+
+  it("prepareCutArtwork reports stretched art (> 3 % off the ordered size)", async () => {
+    const png = await ribbonBannerPng(1063, 236);
+    const shape = { analyticCut: roundedRectPath(0, 0, 90, 20, 0), analyticEdge: roundedRectPath(0, 0, 90, 20, 0), trace: null };
+    expect((await prepareCutArtwork(png, "r.png", { widthMm: 90, heightMm: 20 }, shape, { needArtwork: false })).aspectMismatch).toBe(false);
+    expect((await prepareCutArtwork(png, "r.png", { widthMm: 90, heightMm: 30 }, shape, { needArtwork: false })).aspectMismatch).toBe(true);
   });
 });

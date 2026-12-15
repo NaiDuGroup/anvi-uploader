@@ -125,6 +125,9 @@ export async function POST(request: NextRequest) {
         frameCount: plan.frames.length,
         cached: p.cached,
         tracedFallbackFiles: p.tracedFallbackFiles,
+        thinPartsWidenedFiles: p.thinPartsWidenedFiles,
+        backgroundRemovedFiles: p.backgroundRemovedFiles,
+        aspectMismatchFiles: p.aspectMismatchFiles,
       });
     }
     const built = await buildCutFramePdfBytes(plan, lines, frameIndex, "cut");
@@ -133,6 +136,9 @@ export async function POST(request: NextRequest) {
       ...stored,
       frameCount: plan.frames.length,
       tracedFallbackFiles: built.tracedFallbackFiles,
+      thinPartsWidenedFiles: built.thinPartsWidenedFiles,
+      backgroundRemovedFiles: built.backgroundRemovedFiles,
+      aspectMismatchFiles: built.aspectMismatchFiles,
     });
   } catch (error) {
     const known = layoutRouteErrorBody(error);

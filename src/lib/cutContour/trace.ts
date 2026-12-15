@@ -3,11 +3,13 @@
  * «Наклейки на листе»): the cut line follows the artwork's alpha channel
  * (PNG / TIFF / WebP with transparency). Shared, server-only (sharp).
  *
- * alpha ≥ 50 % → inside. Islands closer than ~1 mm are joined (a closing
+ * alpha ≥ 10 % (visible ink) → inside; an opaque white / uniform background
+ * connected to the border is keyed out. Islands closer than ~1 mm are joined (a closing
  * on the distance field), holes are filled (never cut out of a sticker),
- * specks under ~2 mm² dropped. A signed Euclidean distance field
+ * only invisible specks dropped. A signed Euclidean distance field
  * (Felzenszwalb) gives sub-pixel offsets: the cut is the edge moved inward
- * by `offsetMm` (negative = outward, a white border). Marching squares on
+ * by `offsetMm` (negative = outward, a white border), never narrower than
+ * 1 mm — thinner parts get a white border instead. Marching squares on
  * that field; EVERY outer loop is kept (each island its own cut), loops
  * inside another loop dropped; Ramer–Douglas–Peucker at ~0.1 mm.
  * Coordinates: mm, piece-local (artwork top-left, y down), scaled so the
@@ -253,21 +255,47 @@ function rdp(pts: readonly TracePoint[], eps: number): TracePoint[] {
 
 /** Islands closer than this are cut as one piece (mm). */
 export const CUT_CONTOUR_MERGE_GAP_MM = 1;
-/** Islands smaller than this are not cut (mm²). */
-export const CUT_CONTOUR_MIN_ISLAND_MM2 = 2;
+/**
+ * Visible edge: alpha ≥ 26 / 255 (≈ 10 %). Soft shadows and 30 % glows are
+ * printed, so they are inside the cut; an antialiased edge pixel counts from
+ * ~10 % coverage, which moves a hard edge outward by < 0.5 px (≤ 0.05 mm at
+ * the trace resolution, 0.04 mm at 300 ppi) — well under the 0.3 mm inset.
+ */
+export const CUT_VISIBLE_ALPHA = 26;
+/** No cut line is narrower than this (mm): thinner parts are cut with a white border around them. */
+export const CUT_MIN_WIDTH_MM = 1;
+/** White border around a thin part (mm): a 0.5 mm line → a ~1.6 mm wide cut. */
+export const CUT_THIN_HALO_MM = 0.55;
+/**
+ * Ink farther than this beyond the inset line from the ≥ 1 mm wide cut
+ * region counts as a lost thin part (mm). Smaller losses are corners
+ * (a 90° corner loses 0.6 mm, a 60° one 1.1 mm) and are rounded as before.
+ */
+export const CUT_THIN_REACH_MM = 1;
+/** An island with less ink than this (mm², alpha-weighted) is invisible noise, not cut. */
+export const CUT_INK_SPECK_MM2 = 0.01;
+/** Kept for callers / tests that pass it: islands are no longer dropped by area (all printed ink is cut). */
+export const CUT_CONTOUR_MIN_ISLAND_MM2 = CUT_INK_SPECK_MM2;
+/** A traced shape covering this share of the image rectangle is no shape (the rectangle): fallback. */
+export const CUT_FULL_FRAME_SHARE = 0.97;
 
 export interface TraceOptions {
   /** Cut line offset from the sticker edge (mm): + inward, − outward (white border). */
   offsetMm: number;
   mergeGapMm?: number;
-  minIslandMm2?: number;
+  /** Alpha-weighted ink (mm²) below which an island is noise. */
+  minInkMm2?: number;
 }
 
 export interface TracedContours {
-  /** The sticker edge (alpha 50 %, gaps closed, holes filled): one loop per island. */
+  /** The sticker edge (visible alpha, gaps closed, holes filled): one loop per island. */
   edge: TracePoint[][];
   /** The cut lines, `offsetMm` from the edge: one closed loop per island. */
   cut: TracePoint[][];
+  /** Parts thinner than {@link CUT_MIN_WIDTH_MM} are cut around with a white border. */
+  thinPartsWidened: boolean;
+  /** An opaque white / uniform background connected to the image border was keyed out. */
+  backgroundRemoved: boolean;
 }
 
 /** Why a file has no traced contour (the line's analytic shape is cut instead). */
@@ -312,17 +340,25 @@ function fillHoles(mask: Uint8Array, w: number, h: number): void {
   for (let i = 0; i < w * h; i++) if (!mask[i] && !seen[i]) mask[i] = 1;
 }
 
-/** Remove 8-connected components smaller than `minPx` pixels. In place; returns pixels left. */
-function dropSpecks(mask: Uint8Array, w: number, h: number, minPx: number): number {
-  const label = new Int32Array(w * h);
+/**
+ * 8-connected components of `mask`; `keep(component)` decides per component.
+ * Removes the others in place (or, with `out`, writes the kept ones there
+ * and leaves `mask` alone). Returns the pixels kept.
+ */
+function filterComponents(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  keep: (pixels: readonly number[]) => boolean,
+  out?: Uint8Array,
+): number {
+  const label = new Uint8Array(w * h);
   let left = 0;
-  let next = 0;
   const stack: number[] = [];
   const comp: number[] = [];
   for (let s = 0; s < w * h; s++) {
     if (!mask[s] || label[s]) continue;
-    next++;
-    label[s] = next;
+    label[s] = 1;
     stack.push(s);
     comp.length = 0;
     while (stack.length) {
@@ -338,21 +374,68 @@ function dropSpecks(mask: Uint8Array, w: number, h: number, minPx: number): numb
           if (xx < 0 || xx >= w) continue;
           const j = yy * w + xx;
           if (mask[j] && !label[j]) {
-            label[j] = next;
+            label[j] = 1;
             stack.push(j);
           }
         }
       }
     }
-    if (comp.length < minPx) for (const i of comp) mask[i] = 0;
-    else left += comp.length;
+    if (keep(comp)) {
+      left += comp.length;
+      if (out) for (const i of comp) out[i] = 1;
+    } else if (!out) {
+      for (const i of comp) mask[i] = 0;
+    }
   }
   return left;
 }
 
+/** Euclidean distance (px) of every pixel to the nearest set pixel; +∞-ish (1e10) when the set is empty. */
+function distanceTo(set: Uint8Array, w: number, h: number): Float32Array {
+  const d2 = edt2d(set, w, h);
+  const out = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) out[i] = Math.sqrt(d2[i]!);
+  return out;
+}
+
+/** Closed loops of `field` at 0 → mm, simplified, holes (loops inside a bigger one) dropped. */
+function outerLoopsMm(
+  field: Float32Array,
+  w: number,
+  h: number,
+  toMm: (p: TracePoint) => TracePoint,
+): TracePoint[][] {
+  const loops = marchingSquares(field, w, h, 0)
+    .map((l) => simplifyClosed(l.map(toMm), CONTOUR_TRACE_RDP_MM))
+    .filter((l) => l.length >= 3)
+    .map((l) => ({ l, a: Math.abs(polygonArea(l)) }))
+    // Degenerate slivers only: every real island holds ink and is ≥ 1 mm wide.
+    .filter((x) => x.a > 1e-3)
+    .sort((a, b) => b.a - a.a);
+  const kept: TracePoint[][] = [];
+  for (const { l } of loops) {
+    // A loop inside a bigger one is a hole (an outward line can enclose one): never cut it.
+    if (kept.some((k) => pointInPolygon(l[0]!, k))) continue;
+    kept.push(l);
+  }
+  return kept;
+}
+
+export type TraceAlphaResult =
+  | { ok: true; contours: TracedContours; frameShare: number }
+  | { ok: false; reason: TraceFallbackReason };
+
 /**
  * Pure tracer on an alpha raster (`iw × ih`, one byte per pixel) spanning
  * `widthMm × heightMm`. Null + reason when there is nothing to trace.
+ *
+ * Inside = alpha ≥ {@link CUT_VISIBLE_ALPHA}; islands closer than ~1 mm
+ * joined (closing), holes filled, invisible specks dropped. The cut region:
+ * the edge moved inward by `offsetMm`, opened by a 0.5 mm disc (so it is
+ * ≥ 1 mm wide everywhere), plus — where ink lies farther than
+ * {@link CUT_THIN_REACH_MM} beyond that region (thin bars, necks, hairlines,
+ * dots) — that ink grown by {@link CUT_THIN_HALO_MM}: thin parts are cut
+ * with a white border, never sliced or dropped.
  */
 export function traceAlphaMask(
   alpha: Uint8Array,
@@ -361,24 +444,31 @@ export function traceAlphaMask(
   widthMm: number,
   heightMm: number,
   opts: TraceOptions,
-): { ok: true; contours: TracedContours } | { ok: false; reason: TraceFallbackReason } {
+): TraceAlphaResult {
   const sx = widthMm / iw;
   const sy = heightMm / ih;
   const pxPerMm = 1 / Math.min(sx, sy);
+  const pxAreaMm2 = sx * sy;
   const mergeGapMm = Math.max(0, opts.mergeGapMm ?? CUT_CONTOUR_MERGE_GAP_MM);
-  const minIslandMm2 = Math.max(0, opts.minIslandMm2 ?? CUT_CONTOUR_MIN_ISLAND_MM2);
+  const minInkMm2 = Math.max(0, opts.minInkMm2 ?? CUT_INK_SPECK_MM2);
   const offsetPx = opts.offsetMm * pxPerMm;
   const closeR = (mergeGapMm / 2) * pxPerMm;
-  // Room for an outward cut line and for the closing to work at the border.
-  const pad = Math.ceil(Math.max(0, -offsetPx) + closeR) + 3;
+  const openR = (CUT_MIN_WIDTH_MM / 2) * pxPerMm;
+  const haloR = Math.max(CUT_THIN_HALO_MM * pxPerMm, openR + 0.5);
+  // Room for an outward cut line / thin-part border and for the closing to work at the border.
+  const pad = Math.ceil(Math.max(0, -offsetPx) + closeR + haloR) + 3;
   const w = iw + 2 * pad;
   const h = ih + 2 * pad;
   let mask = new Uint8Array(w * h);
+  const ink = new Uint8Array(w * h);
   let count = 0;
   for (let y = 0; y < ih; y++) {
     for (let x = 0; x < iw; x++) {
-      if (alpha[y * iw + x]! >= 128) {
-        mask[(y + pad) * w + x + pad] = 1;
+      const a = alpha[y * iw + x]!;
+      if (a >= CUT_VISIBLE_ALPHA) {
+        const i = (y + pad) * w + x + pad;
+        mask[i] = 1;
+        ink[i] = a;
         count++;
       }
     }
@@ -397,34 +487,212 @@ export function traceAlphaMask(
     mask = closed;
   }
   fillHoles(mask, w, h);
-  const minPx = minIslandMm2 / (sx * sy);
-  if (dropSpecks(mask, w, h, minPx) === 0) return { ok: false, reason: "too_small" };
+  // Drop only islands without visible ink (alpha-weighted area under ~0.1 × 0.1 mm).
+  const left = filterComponents(mask, w, h, (comp) => {
+    let sum = 0;
+    for (const i of comp) sum += ink[i]!;
+    return (sum / 255) * pxAreaMm2 >= minInkMm2;
+  });
+  if (left === 0) return { ok: false, reason: "too_small" };
 
-  const field = signedDistanceField(mask, w, h);
+  const g = signedDistanceField(mask, w, h);
+  // Opened inset region O: the inset line, its parts narrower than 1 mm removed.
+  const core = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) core[i] = g[i]! > offsetPx + openR ? 1 : 0;
+  const dCore = distanceTo(core, w, h);
+  // Distance to the core, sub-pixel: g is 1-Lipschitz, so (off + r) − g is a lower bound that is
+  // exact along straight edges; the pixel distance (≤ ~0.7 px off) wins at corners and necks.
+  // The field is then the exact inset line where it is wide, the opening where it narrows.
+  const field = new Float32Array(w * h);
+  const opened = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const dSub = Math.max(dCore[i]! - 0.7, offsetPx + openR - g[i]!);
+    field[i] = Math.min(g[i]! - offsetPx, openR - dSub);
+    opened[i] = field[i]! > 0 ? 1 : 0;
+  }
+  // Ink the opened region misses: near it (≤ inset + 1 px) is the inset by design; a
+  // component reaching farther than CUT_THIN_REACH_MM is a thin part to keep.
+  const dOpened = distanceTo(opened, w, h);
+  const nearPx = Math.max(0, offsetPx) + 1;
+  const farPx = Math.max(0, offsetPx) + CUT_THIN_REACH_MM * pxPerMm;
+  const candidates = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) candidates[i] = mask[i] && dOpened[i]! > nearPx ? 1 : 0;
+  const thin = new Uint8Array(w * h);
+  const thinPx = filterComponents(
+    candidates,
+    w,
+    h,
+    (comp) => {
+      for (const i of comp) if (dOpened[i]! > farPx) return true;
+      return false;
+    },
+    thin,
+  );
+  if (thinPx > 0) {
+    const dThin = distanceTo(thin, w, h);
+    for (let i = 0; i < w * h; i++) field[i] = Math.max(field[i]!, haloR - dThin[i]!);
+  }
+
   const toMm = (p: TracePoint): TracePoint => ({ x: (p.x - pad + 0.5) * sx, y: (p.y - pad + 0.5) * sy });
-  const outerLoops = (level: number, minAreaMm2: number): TracePoint[][] => {
-    const loops = marchingSquares(field, w, h, level)
-      .map((l) => l.map(toMm))
-      .map((l) => ({ l, a: Math.abs(polygonArea(l)) }))
-      .filter((x) => x.a >= minAreaMm2)
-      .sort((a, b) => b.a - a.a);
-    const kept: TracePoint[][] = [];
-    for (const { l } of loops) {
-      // A loop inside a bigger one is a hole (an outward line can enclose one): never cut it.
-      if (kept.some((k) => pointInPolygon(l[0]!, k))) continue;
-      kept.push(l);
-    }
-    return kept.map((l) => simplifyClosed(l, CONTOUR_TRACE_RDP_MM));
-  };
-  const edge = outerLoops(0, minIslandMm2 / 4);
-  const cut = outerLoops(offsetPx, Math.min(minIslandMm2 / 4, 0.25));
+  const edge = outerLoopsMm(g, w, h, toMm);
+  const cut = outerLoopsMm(field, w, h, toMm);
   if (edge.length === 0 || cut.length === 0) return { ok: false, reason: "too_small" };
-  return { ok: true, contours: { edge, cut } };
+  const edgeArea = edge.reduce((s, l) => s + Math.abs(polygonArea(l)), 0);
+  return {
+    ok: true,
+    contours: { edge, cut, thinPartsWidened: thinPx > 0, backgroundRemoved: false },
+    frameShare: edgeArea / (widthMm * heightMm),
+  };
+}
+
+/** sRGB byte → linear light. */
+const SRGB_LINEAR = Array.from({ length: 256 }, (_, i) => {
+  const c = i / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+});
+
+/** CIE L*a*b* (D65) of an sRGB colour. */
+export function srgbToLab(r: number, g: number, b: number): [number, number, number] {
+  const R = SRGB_LINEAR[r]!;
+  const G = SRGB_LINEAR[g]!;
+  const B = SRGB_LINEAR[b]!;
+  const f = (t: number) => (t > 216 / 24389 ? Math.cbrt(t) : (t * 24389) / 27 / 116 + 16 / 116);
+  const fx = f((0.4124 * R + 0.3576 * G + 0.1805 * B) / 0.95047);
+  const fy = f(0.2126 * R + 0.7152 * G + 0.0722 * B);
+  const fz = f((0.0193 * R + 0.1192 * G + 0.9505 * B) / 1.08883);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+
+/** Background colour tolerance (CIE76 ΔE): JPEG noise on white stays under ~5. */
+export const BG_KEY_DELTA_E = 12;
+/** Share of the outer ring that must be one colour (or white) for the border to count as a background. */
+export const BG_KEY_UNIFORM_SHARE = 0.85;
+/** Keying must remove at least this share of the image (else nothing to key). */
+export const BG_KEY_MIN_REMOVED = 0.03;
+/** …and leave at least this share as the sticker. */
+export const BG_KEY_MIN_LEFT = 0.02;
+
+/**
+ * Key out an opaque background: flood-fill from the image border over
+ * transparent pixels and over pixels near white or near the border colour
+ * (when the outer ring of visible pixels is one colour, ≥ 85 % within
+ * ΔE 12). Only regions connected to the border are background — inner
+ * whites stay. Returns the new alpha (background = 0), or null when the
+ * border is not uniform (a photo) or keying removes / leaves too little.
+ */
+export function keyBackground(rgba: Uint8Array, w: number, h: number): Uint8Array | null {
+  const n = w * h;
+  const visible = (i: number) => rgba[i * 4 + 3]! >= CUT_VISIBLE_ALPHA;
+  // 1. Transparent pixels connected to the border.
+  const outside = new Uint8Array(n);
+  const stack: number[] = [];
+  const seed = (i: number, ok: (j: number) => boolean, set: Uint8Array) => {
+    if (!set[i] && ok(i)) {
+      set[i] = 1;
+      stack.push(i);
+    }
+  };
+  const flood = (ok: (j: number) => boolean, set: Uint8Array) => {
+    while (stack.length) {
+      const i = stack.pop()!;
+      const x = i % w;
+      if (x > 0) seed(i - 1, ok, set);
+      if (x < w - 1) seed(i + 1, ok, set);
+      if (i >= w) seed(i - w, ok, set);
+      if (i < n - w) seed(i + w, ok, set);
+    }
+  };
+  const border: number[] = [];
+  for (let x = 0; x < w; x++) border.push(x, n - w + x);
+  for (let y = 1; y < h - 1; y++) border.push(y * w, y * w + w - 1);
+  const transparent = (j: number) => !visible(j);
+  for (const i of border) seed(i, transparent, outside);
+  flood(transparent, outside);
+  // 2. The outer ring: visible pixels on the border or next to the transparent outside.
+  const ring: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!visible(i)) continue;
+    const x = i % w;
+    const y = (i - x) / w;
+    if (
+      x === 0 ||
+      y === 0 ||
+      x === w - 1 ||
+      y === h - 1 ||
+      outside[i - 1] ||
+      outside[i + 1] ||
+      outside[i - w] ||
+      outside[i + w]
+    ) {
+      ring.push(i);
+    }
+  }
+  if (ring.length === 0) return null;
+  const lab = (i: number) => srgbToLab(rgba[i * 4]!, rgba[i * 4 + 1]!, rgba[i * 4 + 2]!);
+  const step = Math.max(1, Math.floor(ring.length / 4000));
+  const sample: Array<[number, number, number]> = [];
+  for (let k = 0; k < ring.length; k += step) sample.push(lab(ring[k]!));
+  const median = (idx: 0 | 1 | 2) => {
+    const v = sample.map((c) => c[idx]).sort((a, b) => a - b);
+    return v[Math.floor(v.length / 2)]!;
+  };
+  const key: [number, number, number] = [median(0), median(1), median(2)];
+  const dE = (c: readonly number[], k: readonly number[]) => Math.hypot(c[0]! - k[0]!, c[1]! - k[1]!, c[2]! - k[2]!);
+  const white = [100, 0, 0];
+  const bgLike = (c: readonly number[]) => dE(c, key) <= BG_KEY_DELTA_E || dE(c, white) <= BG_KEY_DELTA_E;
+  const uniform = sample.filter((c) => bgLike(c)).length / sample.length;
+  if (uniform < BG_KEY_UNIFORM_SHARE) return null;
+  // 3. Flood from the outside / border over background-like pixels.
+  const bg = new Uint8Array(n);
+  const ok = (j: number) => !visible(j) || bgLike(lab(j));
+  for (const i of border) seed(i, ok, bg);
+  for (const i of ring) seed(i, ok, bg);
+  flood(ok, bg);
+  let removed = 0;
+  let leftVisible = 0;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!visible(i)) continue;
+    if (bg[i]) removed++;
+    else {
+      out[i] = rgba[i * 4 + 3]!;
+      leftVisible++;
+    }
+  }
+  if (removed < BG_KEY_MIN_REMOVED * n || leftVisible < BG_KEY_MIN_LEFT * n) return null;
+  return out;
 }
 
 /**
- * Trace a raster's alpha: edge and cut lines (mm, piece-local). Fallback
- * reason when the file has no transparency, is fully opaque, or empty.
+ * Trace an RGBA raster (`w × h`): by its alpha; when that gives no shape
+ * (no transparency, opaque, or ≈ the whole rectangle) by keying out a white /
+ * uniform background ({@link keyBackground}); else the fallback reason.
+ */
+export function traceRgbaRaster(
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  widthMm: number,
+  heightMm: number,
+  opts: TraceOptions,
+  hasAlpha = true,
+): { ok: true; contours: TracedContours } | { ok: false; reason: TraceFallbackReason } {
+  const alpha = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) alpha[i] = rgba[i * 4 + 3]!;
+  const byAlpha = traceAlphaMask(alpha, w, h, widthMm, heightMm, opts);
+  if (byAlpha.ok && byAlpha.frameShare < CUT_FULL_FRAME_SHARE) return { ok: true, contours: byAlpha.contours };
+  if (!byAlpha.ok && byAlpha.reason !== "opaque") return byAlpha;
+  const fallback: TraceFallbackReason = hasAlpha ? "opaque" : "no_alpha";
+  const keyed = keyBackground(rgba, w, h);
+  if (!keyed) return { ok: false, reason: fallback };
+  const byKey = traceAlphaMask(keyed, w, h, widthMm, heightMm, opts);
+  if (!byKey.ok || byKey.frameShare >= CUT_FULL_FRAME_SHARE) return { ok: false, reason: fallback };
+  return { ok: true, contours: { ...byKey.contours, backgroundRemoved: true } };
+}
+
+/**
+ * Trace a raster: edge and cut lines (mm, piece-local) by its alpha, or by
+ * its keyed-out background. Fallback reason when neither gives a shape.
  */
 export async function traceArtworkContours(
   buffer: Buffer | Uint8Array,
@@ -433,13 +701,13 @@ export async function traceArtworkContours(
   opts: TraceOptions,
 ): Promise<{ ok: true; contours: TracedContours } | { ok: false; reason: TraceFallbackReason }> {
   const meta = await sharp(buffer, { limitInputPixels: false, failOn: "none" }).metadata();
-  if (!meta.hasAlpha) return { ok: false, reason: "no_alpha" };
   const { data, info } = await sharp(buffer, { limitInputPixels: false, failOn: "none" })
     .rotate()
     .resize(CONTOUR_TRACE_MAX_PX, CONTOUR_TRACE_MAX_PX, { fit: "inside", withoutEnlargement: true })
+    .toColourspace("srgb")
     .ensureAlpha()
-    .extractChannel(3)
     .raw()
     .toBuffer({ resolveWithObject: true });
-  return traceAlphaMask(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), info.width, info.height, widthMm, heightMm, opts);
+  const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  return traceRgbaRaster(rgba, info.width, info.height, widthMm, heightMm, opts, meta.hasAlpha === true);
 }

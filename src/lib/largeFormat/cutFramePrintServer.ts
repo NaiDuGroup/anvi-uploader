@@ -18,7 +18,7 @@ import { readStoredLayoutFile, storeLayoutFile, storedLayoutFileExists } from ".
 /** Files of one frame read from storage at once. */
 const FILE_READ_CONCURRENCY = 8;
 /** Bump when the PRINT output changes for the same plan (invalidates cached frames). */
-const PRINT_CACHE_VERSION = 1;
+const PRINT_CACHE_VERSION = 2;
 
 export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
@@ -63,7 +63,7 @@ export async function buildCutFramePdfBytes(
   lines: Map<string, CutFrameServerLine>,
   frameIndex: number,
   kind: "print" | "cut",
-): Promise<{ bytes: Uint8Array; tracedFallbackFiles: number }> {
+): Promise<{ bytes: Uint8Array } & CutFrameFileNotes> {
   const frame = plan.frames[frameIndex]!;
   const lineOf = (p: CutFramePlacement): CutFrameServerLine => lines.get(p.orderLineId)!;
   const artworkSizeMm = (p: CutFramePlacement) => {
@@ -108,7 +108,44 @@ export async function buildCutFramePdfBytes(
           },
         })
       : await buildCutFrameCutPdf(common);
-  return { bytes, tracedFallbackFiles: [...prepared.values()].filter((a) => a.tracedFallback).length };
+  const all = [...prepared.values()];
+  return {
+    bytes,
+    tracedFallbackFiles: all.filter((a) => a.tracedFallback).length,
+    thinPartsWidenedFiles: all.filter((a) => a.thinPartsWidened).length,
+    backgroundRemovedFiles: all.filter((a) => a.backgroundRemoved).length,
+    aspectMismatchFiles: all.filter((a) => a.aspectMismatch).length,
+  };
+}
+
+/** What the workshop is warned about for a frame's files (kept next to the cached PRINT). */
+export interface CutFrameFileNotes {
+  /** «По контуру картинки» files cut with the analytic shape (no transparency, background not keyable). */
+  tracedFallbackFiles: number;
+  thinPartsWidenedFiles: number;
+  backgroundRemovedFiles: number;
+  /** Files whose proportions differ from the ordered size (stretched). */
+  aspectMismatchFiles: number;
+}
+
+function notesKey(pdfKey: string): string {
+  return pdfKey.replace(/\.pdf$/, ".notes.json");
+}
+
+function parseNotes(raw: Buffer | null): CutFrameFileNotes | null {
+  if (!raw) return null;
+  try {
+    const o = JSON.parse(raw.toString("utf8")) as Partial<CutFrameFileNotes>;
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+    return {
+      tracedFallbackFiles: n(o.tracedFallbackFiles),
+      thinPartsWidenedFiles: n(o.thinPartsWidenedFiles),
+      backgroundRemovedFiles: n(o.backgroundRemovedFiles),
+      aspectMismatchFiles: n(o.aspectMismatchFiles),
+    };
+  } catch {
+    return null;
+  }
 }
 
 
@@ -121,18 +158,29 @@ export async function readCachedCutFramePrint(
   return readStoredLayoutFile(cutFramePrintCacheKey(plan, lines, frameIndex));
 }
 
-/** PRINT pdf of a frame: from the cache, else built now and cached. */
+/**
+ * PRINT pdf of a frame: from the cache, else built now and cached. The file
+ * notes (fallbacks, white borders, keyed backgrounds, stretched files) are
+ * stored next to it, so a cached answer warns like a fresh one.
+ */
 export async function ensureCutFramePrint(
   plan: CutFramePlan,
   lines: Map<string, CutFrameServerLine>,
   frameIndex: number,
-): Promise<{ key: string; fileName: string; cached: boolean; tracedFallbackFiles: number; bytes: Uint8Array | null }> {
+): Promise<{ key: string; fileName: string; cached: boolean; bytes: Uint8Array | null } & CutFrameFileNotes> {
   const key = cutFramePrintCacheKey(plan, lines, frameIndex);
   const fileName = `${cutFrameNumberLabel(plan, frameIndex)}-PRINT.pdf`;
-  if (await storedLayoutFileExists(key)) return { key, fileName, cached: true, tracedFallbackFiles: 0, bytes: null };
-  const built = await buildCutFramePdfBytes(plan, lines, frameIndex, "print");
-  await storeLayoutFile(built.bytes, fileName, "application/pdf", { key });
-  return { key, fileName, cached: false, tracedFallbackFiles: built.tracedFallbackFiles, bytes: built.bytes };
+  if (await storedLayoutFileExists(key)) {
+    const notes = parseNotes(await readStoredLayoutFile(notesKey(key)).catch(() => null));
+    if (notes) return { key, fileName, cached: true, bytes: null, ...notes };
+    // A PRINT cached without its notes: rebuilt once so the warnings are right.
+  }
+  const { bytes, ...notes } = await buildCutFramePdfBytes(plan, lines, frameIndex, "print");
+  await storeLayoutFile(bytes, fileName, "application/pdf", { key });
+  await storeLayoutFile(Buffer.from(JSON.stringify(notes)), "notes.json", "application/json", { key: notesKey(key) }).catch(
+    (error: unknown) => console.error("[cut-frame-pdf] notes write failed", error),
+  );
+  return { key, fileName, cached: false, bytes, ...notes };
 }
 
 function round2(n: number): number {
