@@ -10,6 +10,7 @@ import { thermosContentRange, thermosLayoutOf } from "@/lib/thermos/thermosPrint
 import { thermosLook, type ThermosLook } from "@/lib/thermos/thermosShape";
 import { PILLOW_BACK_ID } from "@/lib/studio/pillow";
 import { drawPillowMockup, loadPillowBlank, type PillowSide } from "@/lib/studio/pillowMockup";
+import { drawPuzzleMockup } from "@/lib/studio/puzzleMockup";
 import { isPillowFabric, type PillowFabric } from "@/lib/pillow/pillowFabric";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioPenShape } from "@/lib/studio/penZone";
@@ -35,6 +36,8 @@ export const PICTURE_ASPECT: Record<StudioKind, number> = {
   apparel: 0.8,
   thermos: THERMOS_PICTURE_ASPECT,
   pillow: 1,
+  // Puzzle: lying (41 × 30) fills it, an upright one stands in the middle.
+  puzzle: 1.25,
 };
 
 const pillowSideOf = (spec: Pick<StudioSurfaceSpec, "id">): PillowSide => (spec.id === PILLOW_BACK_ID ? "back" : "front");
@@ -171,6 +174,12 @@ export function drawProductPicture(
     drawPenMockup(ctx, w, h, design, print, look.color, background, look.penShape ?? "pen");
     return;
   }
+  if (look.kind === "puzzle") {
+    // The empty photo spots are marked (a template of photos alone is nothing but them).
+    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1600, Math.ceil(Math.max(w, h) * 1.1)), scratch, false, true);
+    drawPuzzleMockup(ctx, w, h, design, spec, background);
+    return;
+  }
   if (look.kind === "card" || look.kind === "flyer") {
     // Template thumbnails show the samples (what the layout looks like filled in).
     const design = renderPreviewCanvas(doc, spec, assets, Math.ceil(Math.max(w, h) * 1.1), scratch);
@@ -249,6 +258,20 @@ export function productThumbnail(
       const ctx = c.getContext("2d");
       if (!ctx) return null;
       drawTrimmedCard(ctx, c.width, c.height, design, spec, "#ffffff", 0.92);
+      for (const q of qualities) {
+        const url: string = c.toDataURL("image/jpeg", q);
+        if (url.length <= 75_000) return url;
+      }
+      return null;
+    }
+    if (look.kind === "puzzle") {
+      // The puzzle as it comes out, lying or upright, on the cart's white.
+      const ratio: number = spec.widthMm / spec.heightMm;
+      c.width = width;
+      c.height = Math.round(ratio >= 1 ? width / Math.min(ratio * 1.04, 1.6) : width);
+      const ctx = c.getContext("2d");
+      if (!ctx) return null;
+      drawPuzzleMockup(ctx, c.width, c.height, design, spec, "#ffffff", 0.94);
       for (const q of qualities) {
         const url: string = c.toDataURL("image/jpeg", q);
         if (url.length <= 75_000) return url;

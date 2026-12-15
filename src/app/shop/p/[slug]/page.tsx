@@ -166,7 +166,7 @@ export default async function ShopProductPage({ params, searchParams }: Props) {
       {apparelStudio ? (
         <ApparelChoice product={product} editId={editId} extras={{ studioOn, designerPriceLei }} badge={!isStudioApparelEnabled()} />
       ) : (
-        <ProductView product={product} editId={editId} extras={{ studioOn, designerPriceLei, occasion: product.alsoIn?.find((a) => a.occasion === rawOccasion) ?? null }} />
+        <ProductView product={product} editId={editId} extras={{ studioOn, designerPriceLei, occasion: (rawOccasion ? product.alsoIn?.find((a) => a.occasion != null && a.occasion === rawOccasion) : null) ?? null }} />
       )}
     </main>
   );

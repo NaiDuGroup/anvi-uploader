@@ -12,7 +12,8 @@ import { studioStartT } from "@/lib/studio/i18n.start";
 import { PILLOW_FRONT_ID, applyTemplateToSide, pillowSides } from "@/lib/studio/pillow";
 import { pdfPagePicture } from "@/lib/studio/pdfPicture";
 import { newImageLayer } from "@/lib/studio/layerFactory";
-import { photoEditKey } from "@/lib/studio/photoEdit";
+import { orientedSize, photoEditKey } from "@/lib/studio/photoEdit";
+import { pillowToFormat } from "@/lib/studio/pillowFormat";
 import { PHOTO_LAYOUTS, photoLayoutsFor } from "@/lib/studio/photoLayouts";
 import { keepName, withKeptName } from "@/lib/studio/keptName";
 import { fillStarterPhotos, nameInDoc, renameInDoc, orderTemplatesForPhotos, templatePhotoSlots, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
@@ -21,7 +22,7 @@ import { type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { isNearWhite } from "@/lib/studio/contrast";
 import { evaluateStudioQuality } from "@/lib/studio/quality";
-import { initialSurfaceBases, pillowFormatOf, pillowSpecs, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { initialSurfaceBases, pillowFormatOf, pillowSpecs, puzzleSpecs, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import {
   STUDIO_INDUSTRIES,
   STUDIO_INDUSTRY_LABELS,
@@ -40,6 +41,8 @@ import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { OptionPicker } from "../ProductBits";
 import { UploadIcon } from "../ShopIcons";
 import { StudioPillowFormat, StudioPillowNotes } from "./StudioPillowSides";
+import { StudioPuzzleFormat } from "./StudioPuzzleFormat";
+import { studioPuzzleT } from "@/lib/studio/i18n.puzzle";
 import { StudioDesignerCard } from "./StudioDesignerCard";
 import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
 import { formatPrice } from "@/lib/storefront/format";
@@ -70,15 +73,19 @@ export async function studioDocFromTemplate(
 function photoOnlyDoc(kind: StudioKind, productSpecs: readonly StudioSurfaceSpec[], photo: StudioImageSrc, whole = false): StudioDoc {
   // Thermos: a tall picture stands on it, a wide one lies along it.
   // Cushion: a ready picture is shown whole, so it takes the format of its shape.
+  // Puzzle: lying or upright as the photo is, and the photo fills it (a puzzle has no white edge).
+  const portrait: boolean = orientedSize(photo).h > orientedSize(photo).w;
   const specs =
     kind === "thermos"
       ? thermosSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.5 ? "across" : "along")
       : kind === "pillow" && whole
         ? pillowSpecs(productSpecs, pillowFormatOf({ widthMm: photo.naturalW, heightMm: photo.naturalH }))
-        : productSpecs;
+        : kind === "puzzle"
+          ? puzzleSpecs(productSpecs, portrait ? "tall" : "wide")
+          : productSpecs;
   const d = emptyStudioDoc(kind, initialSurfaceBases(specs));
   const s = d.surfaces[0]!;
-  const layer = { ...newImageLayer(s, photo), x: 0, y: 0, w: s.widthMm, h: s.heightMm, rotation: 0, ...(whole ? { fit: "contain" as const } : {}) };
+  const layer = { ...newImageLayer(s, photo), x: 0, y: 0, w: s.widthMm, h: s.heightMm, rotation: 0, ...(whole && kind !== "puzzle" ? { fit: "contain" as const } : {}) };
   return addLayer(d, s.id, layer);
 }
 
@@ -129,7 +136,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
   const [fontsEpoch, setFontsEpoch] = useState(0);
   const { kind, specs, lang, fields, photos, assets, look, productColor } = input;
   const size = cssW > 0 ? pictureSize(cssW, PICTURE_ASPECT[kind]) : null;
-  const key: string = [tpl?.id ?? "photo", inHost ? "h" : "", lang, look.key, kind === "pillow" ? `${specs[0]!.widthMm}x${specs[0]!.heightMm}` : "", photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
+  const key: string = [tpl?.id ?? "photo", inHost ? "h" : "", lang, look.key, kind === "pillow" || kind === "puzzle" ? `${specs[0]!.widthMm}x${specs[0]!.heightMm}` : "", photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
   const [shown, setShown] = useState<{ key: string; url: string } | null>(null);
   const url: string | null = (shown?.key === key ? shown.url : null) ?? cachedPicture(key) ?? shown?.url ?? null;
   useEffect(() => {
@@ -267,8 +274,8 @@ export function TemplateGrid({
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const markCls: string = picked !== undefined ? "border-(--gold) shadow-[0_0_0_1px_var(--gold)]" : "border-(--ink)";
   const photoOnly: ReactNode =
-    // Cushion: «Photo, full size» is the first template already.
-    photos.length && onPhotoOnly && api.kind !== "pillow" && !filter.occasion && !filter.industry ? (
+    // Cushion / puzzle: «Photo, full size» is the first template already.
+    photos.length && onPhotoOnly && api.kind !== "pillow" && api.kind !== "puzzle" && !filter.occasion && !filter.industry ? (
       <li className="min-w-0">
         <button type="button" onClick={onPhotoOnly} data-studio-template="photo" {...(picked !== undefined ? { "aria-pressed": picked === PHOTO_ONLY } : {})} className={`flex w-full flex-col gap-1.5 rounded-xl border-[1.5px] p-1.5 text-left ${picked === PHOTO_ONLY ? markCls : "border-transparent hover:border-(--line2)"}`}>
           <TemplateThumb tpl={null} input={input} />
@@ -425,6 +432,13 @@ export function StudioStartScreen({
       setBusy(null);
     }
     if (added.length) {
+      // Puzzle: the first photo turns it its way (lying or upright); the switch above can turn it back.
+      if (api.kind === "puzzle" && photos.length === 0) {
+        const size = orientedSize(added[0]!);
+        const want = size.h > size.w ? "tall" : "wide";
+        const specs = puzzleSpecs(api.specs, want);
+        if (specs[0]!.widthMm !== api.specs[0]!.widthMm) api.setDoc(pillowToFormat(api.doc, specs));
+      }
       onStarter((s) => ({ ...s, photos: [...s.photos, ...added].slice(0, 6) }));
       // The next step is the name: no extra tap to get there.
       if (!nameInput.current?.value.trim()) nameInput.current?.focus();
@@ -600,6 +614,7 @@ function HostStart({
   const layouts: boolean = walkIn != null;
   const tc = constructorT(api.lang);
   const pillow: boolean = api.kind === "pillow";
+  const puzzle: boolean = api.kind === "puzzle";
   const { product, variant } = api;
   const colors = useMemo(() => studioColorChoices(product.variants), [product.variants]);
   const made: boolean = api.doc.surfaces.some((s) => s.layers.length > 0 || s.background != null);
@@ -645,6 +660,7 @@ function HostStart({
       {hasColorChoice(colors) ? <HostVariants api={api} /> : null}
       {pillow ? <StudioPillowNotes api={api} /> : null}
       {pillow ? <StudioPillowFormat api={api} /> : null}
+      {puzzle ? <StudioPuzzleFormat api={api} /> : null}
       {inputs}
       <button type="button" disabled={busy} onClick={host.onOwnFile ?? onReady} data-constructor-own-file className="flex min-h-[64px] w-full items-center gap-3.5 rounded-2xl border-[1.5px] border-dashed border-(--line2) bg-white px-4 py-3 text-left hover:border-(--ink) md:max-w-[560px]">
         <span className="flex-none">
@@ -652,7 +668,7 @@ function HostStart({
         </span>
         <span className="flex min-w-0 flex-col">
           <b className="text-[15px]">{tc("ownFile")}</b>
-          <span className="text-xs text-(--muted)" aria-live="polite">{readyBusy ? tc("fileBusy") : pillow ? tc("ownFilePillow") : thermos && !walkIn ? ts("readyDesignThermos") : tc("ownFileHint", { size: `${cm(band.w)} × ${cm(band.h)}` })}</span>
+          <span className="text-xs text-(--muted)" aria-live="polite">{readyBusy ? tc("fileBusy") : pillow ? tc("ownFilePillow") : puzzle ? studioPuzzleT(api.lang)("ownFile") : thermos && !walkIn ? ts("readyDesignThermos") : tc("ownFileHint", { size: `${cm(band.w)} × ${cm(band.h)}` })}</span>
         </span>
       </button>
       {readyError ? (
@@ -665,7 +681,7 @@ function HostStart({
         <h2 className="m-0 text-lg font-extrabold">{tc("templates")}</h2>
         {walkIn ? (
           photoLayoutsFor(api.kind).length ? <HostFilter lang={api.lang} filter={filter} onFilter={setFilter} /> : null
-        ) : thermos || pillow ? null : (
+        ) : thermos || pillow || puzzle ? null : (
           <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />
         )}
         <TemplateGrid
@@ -778,7 +794,8 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
       <h2 className="m-0 text-base font-extrabold">{t("templatesPanel")}</h2>
       <p className="m-0 text-xs text-(--muted)">{t("templatesKeep")}</p>
       {api.kind === "pillow" ? <StudioPillowFormat api={api} stacked /> : null}
-      {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
+      {api.kind === "puzzle" ? <StudioPuzzleFormat api={api} stacked /> : null}
+      {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" || api.kind === "puzzle" ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
       {note ? (
         <p role="status" className="m-0 rounded-lg bg-[#e7f5ec] px-2 py-1.5 text-xs font-bold text-[#1f6b3c]">
           {t("templateApplied")}

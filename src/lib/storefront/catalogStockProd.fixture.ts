@@ -2143,6 +2143,18 @@ export const PROD_STOCK_ITEMS: ProdStockItem[] = [
       { id: "c0000000-0000-4000-8000-000000000202", sku: "PILLOW-SEQUIN-40", sellPrice: 380, secondSidePrice: 50, stock: 10, options: {}, label: null, sortOrder: 0 },
     ],
   },
+  {
+    // PROMO puzzle (scripts/seed-puzzles.ts): the print file is the blank plus 3 mm on every side.
+    sku: "PUZZLE-PROMO-A3-300",
+    itemId: "c0000000-0000-4000-8000-000000000110",
+    category: "puzzles",
+    printMethods: ["sublimation"],
+    image: "catalog/stock/1797310000000-PUZZLE-PROMO-A3-300.jpg",
+    attributes: { printWidthCm: 29.6, printHeightCm: 41.1, blankWidthCm: 29, blankHeightCm: 40.5, bleedMm: 3, sheetFormat: "a3" },
+    variants: [
+      { id: "c0000000-0000-4000-8000-000000000210", sku: "PUZZLE-PROMO-A3-300", sellPrice: 220, stock: 7, options: {}, label: null, sortOrder: 0 },
+    ],
+  },
 ];
 
 /** [slug, item SKU, pieces, live total, DTF size]. */

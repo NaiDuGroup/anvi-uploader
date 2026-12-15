@@ -58,10 +58,11 @@ import { isTallFlyer } from "./flyer";
 /**
  * - `band` — along the thermos (170 × 25 mm, `bandTemplates.ts`): shares of the area, sizes of its height;
  *   `tall` — upright on it (25 × 170 mm, `tallTemplates.ts`), sizes of its width.
- * - `square` — the cushion (270 or 290 mm a side, `squareTemplates.ts`).
+ * - `square` — the cushion (270 or 290 mm a side, `squareTemplates.ts`); the puzzle takes them too,
+ *   drawn on the square of its short side and shared out over its print file (`pillowToFormat`).
  */
 export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl" | "band" | "tall" | "square";
-export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait", thermos: "band", pillow: "square" };
+export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait", thermos: "band", pillow: "square", puzzle: "square" };
 
 /** Flyer gallery: what the flyer is for (Moldova). */
 export const FLYER_PURPOSES = [
@@ -852,7 +853,7 @@ const TEXT_PAD = 0.08;
 export const TEMPLATE_MIN_PT = 7;
 
 export function templateKinds(tpl: StudioTemplate): StudioKind[] {
-  return (["mug", "notebook", "pen", "card", "flyer", "thermos", "pillow"] as const).filter((k) => templateLayout(tpl, k) != null);
+  return (["mug", "notebook", "pen", "card", "flyer", "thermos", "pillow", "puzzle"] as const).filter((k) => templateLayout(tpl, k) != null);
 }
 
 /** The template's layout for this product; a thermos one lies along it (`band`) or stands upright (`tall`). */
@@ -1005,6 +1006,13 @@ export function instantiateStudioTemplate(
 ): StudioDoc {
   // A cushion template is drawn for the square; the other formats share the area out anew.
   if (kind === "pillow" && pillowFormatOf(specs[0]) !== "square") return pillowToFormat(instantiateStudioTemplate(tpl, kind, pillowSpecs(specs, "square"), lang, fields, productColorHex), specs);
+  // A puzzle likewise: the square of its short side, then its print file lying or upright.
+  if (kind === "puzzle" && specs[0] && specs[0].widthMm !== specs[0].heightMm) {
+    const side: number = Math.min(specs[0].widthMm, specs[0].heightMm);
+    const px: number = Math.min(specs[0].pxW, specs[0].pxH);
+    const square: StudioSurfaceSpec[] = specs.map((s) => ({ ...s, widthMm: side, heightMm: side, pxW: px, pxH: px }));
+    return pillowToFormat(instantiateStudioTemplate(tpl, kind, square, lang, fields, productColorHex), specs);
+  }
   // A thermos template brings its own way round (along / upright).
   const spec: StudioSurfaceSpec = (kind === "thermos" ? thermosSpecs(specs, isUprightTemplate(tpl) ? "across" : "along") : specs)[0]!;
   const doc: StudioDoc = {

@@ -333,6 +333,8 @@ export function configListingKind(c: ShopProductConfig): ShopListingKind | null 
   if (c.mode === "dtf") return c.garment === "item" ? "dtfItem" : c.garment;
   // The pillow knows its three covers (print size, 3D, insert): another item is a product of its own, never one more cover.
   if (c.studioKind === "pillow") return null;
+  // The puzzle likewise: one exact print file, its own Studio; another puzzle card is never one more option of it.
+  if (c.studioKind === "puzzle") return null;
   if (c.kind !== "uvItem") return c.kind;
   if (c.studioKind === "mug") return "uvMug";
   if (c.studioKind === "thermos") return "thermos";

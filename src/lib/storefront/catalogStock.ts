@@ -756,6 +756,29 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
     ],
   },
   {
+    // The one puzzle for the public: PROMO 29 × 40,5 cm, 300 pieces. The other «Пазлы» cards are sold by staff and dealers only.
+    slug: "puzzle-cu-fotografie",
+    category: "cadouri",
+    mode: "simple",
+    kind: "sublItem",
+    studioKind: "puzzle",
+    // The sheets lay out pictures only (the checkout refuses a PDF for a puzzle too).
+    imagesOnly: true,
+    alsoIn: [
+      { category: "craciun", occasion: "xmas" },
+      { category: "jocuri" },
+    ],
+    name: { ro: "Puzzle cu fotografia ta", ru: "Пазл с вашим фото", en: "Puzzle with your photo" },
+    subtitle: { ro: "300 de piese · 29 × 40,5 cm", ru: "300 деталей · 29 × 40,5 см", en: "300 pieces · 29 × 40.5 cm" },
+    description: {
+      ro: "Puzzle de 300 de piese, 29 × 40,5 cm, cu fotografia ta: familia, copiii, vacanța sau animalul de companie. Imprimăm prin sublimare pe toată suprafața, culorile sunt vii și nu se șterg. Încarci o fotografie, o așezi cum vrei pe puzzle și vezi rezultatul înainte de comandă. Vine în cutie — un cadou de pus împreună.",
+      ru: "Пазл на 300 деталей, 29 × 40,5 см, с вашим фото: семья, дети, отпуск или питомец. Печатаем сублимацией на всю поверхность — цвета яркие и не стираются. Загрузите фото, расположите его на пазле как нравится и посмотрите результат до заказа. В коробке — подарок, который собирают вместе.",
+      en: "A 300-piece puzzle, 29 × 40.5 cm, with your photo: family, kids, a holiday or your pet. We print it by sublimation over the whole surface, so the colours are bright and do not rub off. Upload a photo, place it on the puzzle the way you like and see the result before you order. Comes in a box — a gift to put together.",
+    },
+    badge: { ro: "Nou", ru: "Новинка", en: "New" },
+    options: [{ sku: "PUZZLE-PROMO-A3-300", label: { ro: "29 × 40,5 cm, 300 piese", ru: "29 × 40,5 см, 300 деталей", en: "29 × 40.5 cm, 300 pieces" }, hex: "#ffffff" }],
+  },
+  {
     slug: "figurina-nika",
     category: "cadouri",
     mode: "simple",

@@ -19,8 +19,9 @@ export const STUDIO_DOC_VERSION = 1 as const;
  * `flyer`: flyers (A6 / A5 / DL / A4), front + optional back, own gate (`isStudioFlyerEnabled`).
  * `apparel`: DTF T-shirts / polos / caps, one transparent surface per print zone, own gate (`isStudioApparelEnabled`).
  * `pillow`: cushions (sublimation), the square front + optional back.
+ * `puzzle`: photo puzzles (sublimation), one exact print file (blank + bleed), lying or upright.
  */
-export const STUDIO_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos", "pillow"] as const;
+export const STUDIO_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos", "pillow", "puzzle"] as const;
 export type StudioKind = (typeof STUDIO_KINDS)[number];
 
 export const MM_PER_PT = 25.4 / 72;

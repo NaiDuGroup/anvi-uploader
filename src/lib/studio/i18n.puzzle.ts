@@ -1,0 +1,44 @@
+import { defineStudioStrings } from "./i18n";
+
+/** Strings of the photo puzzle in the Studio: lying or upright, the edge that is cut, the drawn puzzle. */
+export const studioPuzzleT = defineStudioStrings({
+  ro: {
+    format: "Așezarea",
+    wide: "Orizontal",
+    tall: "Vertical",
+    formatNote: "Alege după fotografie. Puzzle-ul e același, doar se întoarce.",
+    ownFile: "O fotografie sau un design gata, pe tot puzzle-ul",
+    edgeNote: "Câte {mm} mm de la fiecare margine a imaginii trec peste muchia puzzle-ului și nu se văd: nu pune fețele și textele chiar la margine.",
+    onPuzzle: "Pe puzzle",
+    printFile: "Fișierul de tipar",
+    flatCaption: "Fișierul de tipar {w} × {h} cm: puzzle-ul {bw} × {bh} cm și câte {mm} mm de margine pe fiecare parte.",
+    approx: "Imaginea e aproximativă: liniile pieselor arată doar cum se taie puzzle-ul.",
+    alt: "Puzzle-ul cu designul tău",
+  },
+  ru: {
+    format: "Расположение",
+    wide: "Горизонтально",
+    tall: "Вертикально",
+    formatNote: "Выберите по фото. Пазл тот же, он просто поворачивается.",
+    ownFile: "Фото или готовый дизайн на весь пазл",
+    edgeNote: "По {mm} мм с каждого края картинки уходят за край пазла и не видны: не ставьте лица и надписи к самому краю.",
+    onPuzzle: "На пазле",
+    printFile: "Файл для печати",
+    flatCaption: "Файл для печати {w} × {h} см: пазл {bw} × {bh} см и по {mm} мм поля с каждой стороны.",
+    approx: "Изображение примерное: линии деталей только показывают, как режется пазл.",
+    alt: "Пазл с вашим дизайном",
+  },
+  en: {
+    format: "Orientation",
+    wide: "Landscape",
+    tall: "Portrait",
+    formatNote: "Pick it by the photo. The puzzle is the same, only turned.",
+    ownFile: "A photo or a ready design over the whole puzzle",
+    edgeNote: "{mm} mm at every edge of the picture goes past the edge of the puzzle and is not seen: keep faces and text away from the very edge.",
+    onPuzzle: "On the puzzle",
+    printFile: "Print file",
+    flatCaption: "Print file {w} × {h} cm: the puzzle is {bw} × {bh} cm, plus {mm} mm on every side.",
+    approx: "The picture is approximate: the lines only show how the puzzle is cut into pieces.",
+    alt: "The puzzle with your design",
+  },
+});

@@ -6,6 +6,7 @@ import { withFileExtension } from "@/lib/storefront/fileExtension";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
 import { shapeFarFrom, whiteBoxShows } from "@/lib/storefront/artworkCheck";
 import { pillowArtworkSize } from "@/lib/pillow/pillowArtwork";
+import { checkExactArtwork, type ExactArtworkCheck } from "@/lib/puzzle/puzzleArtwork";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { UploadIcon } from "./ShopIcons";
 import { useShopLang } from "./ShopLangProvider";
@@ -16,6 +17,12 @@ export type ArtworkState =
   | { status: "error"; name: string; message: string };
 
 const PILLOW_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
+
+/** Puzzle: the resolution of the picture at the print file it fills (turned when it lies the other way). */
+function exactQuality(px: { width: number; height: number } | null, printCm: { widthCm: number; heightCm: number } | null): ArtworkQuality | null {
+  const c: ExactArtworkCheck | null = printCm ? checkExactArtwork(px, printCm) : null;
+  return c ? { dpi: c.dpi, low: c.lowRes } : null;
+}
 
 export const SHOP_ARTWORK_ACCEPT = "image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf,.tif,.tiff,.svg";
 
@@ -33,6 +40,7 @@ export function ArtworkUpload({
   lidEnd = false,
   pillow = false,
   imagesOnly = false,
+  exact = false,
   beforeUpload,
   withPicture = false,
 }: {
@@ -52,6 +60,12 @@ export function ArtworkUpload({
   pillow?: boolean;
   /** Pictures only (puzzles): no PDF; the size check stays the product's own. */
   imagesOnly?: boolean;
+  /**
+   * Puzzle: the print file has exactly `printCm` and the picture is turned to lie as it does
+   * (`checkExactArtwork`, the same answer the «Пазлы» sheets use): its resolution at that size,
+   * and what a picture of other proportions loses (edges cut or white fields) is said.
+   */
+  exact?: boolean;
   /** The page's anti-bot check (walk-in pages). */
   beforeUpload?: () => Promise<void>;
   /** The page shows the file later itself: `picture`, see-through where the file is (null: a PDF). */
@@ -90,7 +104,7 @@ export function ArtworkUpload({
       });
       const [px, whiteBg, thumb, picture] = await Promise.all([pxPromise, whitePromise, thumbPromise, picturePromise]);
       if (token.current !== my) return;
-      const q = artworkQuality(px, pillow ? pillowArtworkSize(px) : isUpright(px) ? uprightCm : printCm);
+      const q = exact ? exactQuality(px, printCm) : artworkQuality(px, pillow ? pillowArtworkSize(px) : isUpright(px) ? uprightCm : printCm);
       onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}), ...(picture !== undefined ? { picture } : {}) });
     } catch (e) {
       if (token.current !== my) return;
@@ -106,7 +120,8 @@ export function ArtworkUpload({
 
   const upright: boolean = value?.status === "done" && isUpright(value.px);
   const pillowCm = pillow && value?.status === "done" ? pillowArtworkSize(value.px) : null;
-  const quality: ArtworkQuality | null = value?.status === "done" ? artworkQuality(value.px, pillowCm ?? (upright ? uprightCm : printCm)) : null;
+  const fit: ExactArtworkCheck | null = exact && printCm && value?.status === "done" ? checkExactArtwork(value.px, printCm) : null;
+  const quality: ArtworkQuality | null = value?.status === "done" ? (exact ? exactQuality(value.px, printCm) : artworkQuality(value.px, pillowCm ?? (upright ? uprightCm : printCm))) : null;
 
   return (
     <div className="flex flex-col gap-2 rounded-[14px] border-[1.5px] border-(--line2) p-4">
@@ -116,7 +131,7 @@ export function ArtworkUpload({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <b>{label}</b>
-          {value == null ? <span className="text-sm leading-snug text-(--muted)">{t(pillow ? "pillowImagesOnly" : imagesOnly ? "imagesOnlyText" : "uploadOwnText")}</span> : null}
+          {value == null ? <span className="text-sm leading-snug text-(--muted)">{t(pillow ? "pillowImagesOnly" : exact ? "puzzleImagesOnly" : imagesOnly ? "imagesOnlyText" : "uploadOwnText")}</span> : null}
           {lidEnd && value?.status !== "uploading" && !upright ? (
             <span className="text-sm leading-snug text-(--muted)" data-artwork-lid>
               {/* A PDF is not measured here: the rule for both ways it may lie. */}
@@ -145,6 +160,11 @@ export function ArtworkUpload({
           {quality ? (
             <span className={`text-sm ${quality.low ? "text-(--warn)" : "text-(--muted)"}`}>
               {t(quality.low ? "fileLowRes" : "fileGoodRes", { size: pillowCm ? shopCmSizeText(Math.round(pillowCm.widthCm * 10) / 10, Math.round(pillowCm.heightCm * 10) / 10, lang) : printLabel, dpi: quality.dpi })}
+            </span>
+          ) : null}
+          {fit && fit.fit !== "exact" ? (
+            <span role="status" className="text-sm text-(--warn)" data-artwork-warning={fit.fit === "cover" ? "cut" : "fields"}>
+              {t(fit.fit === "cover" ? "puzzleFitCut" : "puzzleFitFields", { pct: Math.max(1, Math.round(fit.crop * 100)) })}
             </span>
           ) : null}
           {value?.status === "done" && whiteBoxShows(value.whiteBg, bodyHex) ? (

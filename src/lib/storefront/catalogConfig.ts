@@ -10,6 +10,7 @@ import { SHOP_STOCK_PRODUCTS } from "./catalogStock";
 import { compareSizes } from "./sizes";
 import { pickLocalized, type Localized, type ShopLang } from "./i18n";
 import { pillowFabricOfSku, type PillowFabric } from "@/lib/pillow/pillowFabric";
+import { flatSheetCardSpec } from "@/lib/sublimation/flatSheet";
 import { colorInStock, inStock, isMadeToOrder, SHOP_MADE_TO_ORDER_DAYS, wholeStock } from "./stock";
 
 export { SHOP_MADE_TO_ORDER_DAYS } from "./stock";
@@ -102,7 +103,7 @@ export interface SimpleProductConfig extends BaseProductConfig {
    * nothing changes for anyone else). Needed where there is no `editorHref`:
    * UV mugs / pens, thermoses and the mugs without the old editor.
    */
-  studioKind?: "mug" | "pen" | "thermos" | "pillow";
+  studioKind?: "mug" | "pen" | "thermos" | "pillow" | "puzzle";
   /** Studio mug look: the option colour is the inside, the body is white (RADEK, AKEBIA). */
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (no clip / button, PARTAS) or a pen set printed on its case (KIOTO). Default: a pen. */
@@ -1082,7 +1083,19 @@ export function mapShopProduct(
       let uvPrintCm: { widthCm: number; heightCm: number } | undefined;
       let studioPrintCm: { widthCm: number; heightCm: number } | undefined;
       let pillow: Pick<ShopVariant, "fabric" | "printCm" | "secondSidePrice"> | undefined;
-      if (config.studioKind === "pillow") {
+      let puzzle: Pick<ShopVariant, "printCm" | "blankCm" | "bleedMm"> | undefined;
+      if (config.studioKind === "puzzle") {
+        // The exact print file of the card (blank + bleed); without one the puzzle cannot be printed, so it is not sold.
+        const area = stockItemPrintArea(item.attributes);
+        if (!area) continue;
+        const card = flatSheetCardSpec(item.attributes);
+        puzzle = {
+          printCm: { widthCm: area.widthCm, heightCm: area.heightCm },
+          ...(card.blank ? { blankCm: card.blank } : {}),
+          ...(card.bleedMm != null ? { bleedMm: card.bleedMm } : {}),
+        };
+        uvArea ??= puzzle.printCm ?? null;
+      } else if (config.studioKind === "pillow") {
         // Each cover has its own print size; the order line freezes the card's, so without one it is not sold.
         const fabric: PillowFabric | null = pillowFabricOfSku(opt.sku);
         const area = stockItemPrintArea(item.attributes);
@@ -1126,6 +1139,7 @@ export function mapShopProduct(
         ...(uvPrintCm ? { uvPrintCm } : {}),
         ...(studioPrintCm ? { studioPrintCm } : {}),
         ...(pillow ?? {}),
+        ...(puzzle ?? {}),
         ...(isMadeToOrder(v.stockQuantity) ? { madeToOrder: true } : {}),
       });
     }
