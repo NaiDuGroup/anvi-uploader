@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, Loader2, RefreshCw, Scissors, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
-import { analyticContourPath, pathToSvgD, placePath } from "@/lib/largeFormat/contourGeometry";
+import { analyticContourPath, pathToSvgD } from "@/lib/largeFormat/contourGeometry";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import {
   defaultPickedLineIds,
@@ -38,7 +38,16 @@ interface PlanFrame {
   /** This frame's page length (the last frame is cut short). */
   lengthMm: number;
   groups: Array<{ orderNumber: number; xMm: number; yMm: number; widthMm: number; heightMm: number }>;
-  placements: Array<{ orderLineId: string; xMm: number; yMm: number; widthMm: number; heightMm: number; rotated: boolean }>;
+  placements: Array<{ orderLineId: string; fileId?: string; xMm: number; yMm: number; widthMm: number; heightMm: number; rotated: boolean }>;
+}
+
+/** Per file of the plan (lazy «contours» request): thumbnail + traced cut line (piece-local mm). */
+interface FilePreview {
+  fileId: string;
+  fileName: string;
+  thumb: string | null;
+  cutD: string | null;
+  fallbackReason: string | null;
 }
 
 interface CutPlan {
@@ -87,21 +96,34 @@ function clickDownload(url: string): void {
   a.remove();
 }
 
-/** SVG preview of one frame: keep-out, marks, order boxes and the cut contours. */
-function FramePreview({ plan, frame, lines, c }: { plan: CutPlan; frame: PlanFrame; lines: Map<string, PlanLine>; c: CutT }) {
+/**
+ * SVG preview of one frame: keep-out, marks, order boxes, every piece's
+ * artwork thumbnail and its real cut line — traced (from the «contours»
+ * request) or the analytic rectangle / rounded one. A traced line whose file
+ * has no transparency is cut as a rectangle: drawn with an amber frame.
+ */
+function FramePreview({
+  plan,
+  frame,
+  lines,
+  previews,
+  c,
+}: {
+  plan: CutPlan;
+  frame: PlanFrame;
+  lines: Map<string, PlanLine>;
+  previews: Map<string, FilePreview> | null;
+  c: CutT;
+}) {
   const W = plan.frameWidthMm;
   const H = frame.lengthMm;
   const k = plan.keepOutMm;
-  const d = useMemo(() => {
-    const parts: string[] = [];
-    for (const p of frame.placements) {
-      const line = lines.get(p.orderLineId);
-      if (!line) continue;
-      const local = analyticContourPath(line.widthMm, line.heightMm, line.cut, "cut");
-      parts.push(pathToSvgD(placePath(local, { xMm: p.xMm, yMm: p.yMm, rotated: p.rotated, artworkHeightMm: line.heightMm })));
-    }
-    return parts.join("");
-  }, [frame, lines]);
+  // Analytic cut line per line (piece-local), computed once.
+  const analytic = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const l of lines.values()) m.set(l.id, pathToSvgD(analyticContourPath(l.widthMm, l.heightMm, l.cut, "cut")));
+    return m;
+  }, [lines]);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label={c.frameAria(frame.label)}>
       <rect x={0} y={0} width={W} height={H} fill="#fff" stroke="#9ca3af" strokeWidth={1} />
@@ -125,7 +147,36 @@ function FramePreview({ plan, frame, lines, c }: { plan: CutPlan; frame: PlanFra
           </text>
         </g>
       ))}
-      <path d={d} fill="#fde2e4" stroke="#e30613" strokeWidth={1} />
+      {frame.placements.map((p, i) => {
+        const line = lines.get(p.orderLineId);
+        if (!line) return null;
+        const pv = p.fileId ? previews?.get(p.fileId) : undefined;
+        const traced = line.cut.shape === "traced";
+        const fallback = traced && pv != null && pv.cutD == null;
+        // Piece-local (artwork) → page: rotated = turned 90° clockwise, (u, v) → (x + H − v, y + u).
+        const transform = p.rotated
+          ? `translate(${p.xMm + line.heightMm} ${p.yMm}) rotate(90)`
+          : `translate(${p.xMm} ${p.yMm})`;
+        const d = pv?.cutD ?? analytic.get(line.id) ?? "";
+        return (
+          <g key={i} transform={transform} data-testid={fallback ? "cut-layout-piece-fallback" : undefined}>
+            {pv?.thumb ? (
+              <image href={pv.thumb} x={0} y={0} width={line.widthMm} height={line.heightMm} preserveAspectRatio="none" />
+            ) : null}
+            {fallback ? (
+              <rect x={-1.5} y={-1.5} width={line.widthMm + 3} height={line.heightMm + 3} fill="none" stroke="#f59e0b" strokeWidth={1.2} strokeDasharray="3 2" />
+            ) : null}
+            <path
+              d={d}
+              fill={pv?.thumb ? "none" : "#fde2e4"}
+              stroke="#e30613"
+              strokeWidth={1}
+              strokeDasharray={traced && !pv ? "3 2" : undefined}
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
+        );
+      })}
       <text x={W / 2} y={H - 8} fontSize={10} textAnchor="middle" fontWeight={700} fill="#111827">
         {frame.label}
       </text>
@@ -240,6 +291,38 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
     lengthText.trim() !== "" && Number.isFinite(lengthMm) ? lengthMm : appliedLengthRef.current;
 
   const lineMap = useMemo(() => new Map((plan?.lines ?? []).map((l) => [l.id, l])), [plan]);
+
+  // Thumbnails + traced lines of the shown plan, loaded after it (the plan stays fast).
+  const [previews, setPreviews] = useState<Map<string, FilePreview> | null>(null);
+  const [previewsLoading, setPreviewsLoading] = useState(false);
+  const previewSeq = useRef(0);
+  useEffect(() => {
+    const seq = ++previewSeq.current;
+    setPreviews(null);
+    if (!plan || plan.frames.length === 0) {
+      setPreviewsLoading(false);
+      return;
+    }
+    setPreviewsLoading(true);
+    void postCutFrame<{ files: FilePreview[] }>({ kind: "contours", orderLineIds: lineIds, frameLengthMm: plan.frameLengthMm }, c)
+      .then((r) => {
+        if (seq === previewSeq.current) setPreviews(new Map(r.files.map((f) => [f.fileId, f])));
+      })
+      .catch(() => {
+        /* the preview keeps the analytic shapes */
+      })
+      .finally(() => {
+        if (seq === previewSeq.current) setPreviewsLoading(false);
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per shown plan
+  }, [plan]);
+  const fallbackFiles = useMemo(() => {
+    if (!previews || !plan) return [];
+    const tracedLineIds = new Set(plan.lines.filter((l) => l.cut.shape === "traced").map((l) => l.id));
+    const ids = new Set<string>();
+    for (const f of plan.frames) for (const p of f.placements) if (p.fileId && tracedLineIds.has(p.orderLineId)) ids.add(p.fileId);
+    return [...ids].map((id) => previews.get(id)).filter((p): p is FilePreview => p != null && p.cutD == null);
+  }, [previews, plan]);
   const pieces = plan?.frames.reduce((s, f) => s + f.placements.length, 0) ?? 0;
 
   async function downloadOne(frameIndex: number, kind: "print" | "cut"): Promise<void> {
@@ -396,6 +479,24 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
             {c.tracedNote}
           </p>
         )}
+        {previewsLoading && (
+          <p className="mb-2 flex items-center gap-1.5 text-[11px] text-gray-500">
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+            {c.contoursLoading}
+          </p>
+        )}
+        {fallbackFiles.length > 0 && (
+          <div
+            className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900"
+            data-testid="cut-layout-traced-fallback"
+          >
+            {fallbackFiles.map((f) => (
+              <p key={f.fileId} className="[overflow-wrap:anywhere]">
+                «{f.fileName}»: {c.tracedFallback}
+              </p>
+            ))}
+          </div>
+        )}
         {differsFromRoll && (
           <div
             className="mb-2 flex flex-wrap items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800"
@@ -434,7 +535,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
                   </span>
                   <span>{c.pieces(f.placements.length)}</span>
                 </div>
-                <FramePreview plan={plan} frame={f} lines={lineMap} c={c} />
+                <FramePreview plan={plan} frame={f} lines={lineMap} previews={previews} c={c} />
                 <div className="mt-2 grid grid-cols-2 gap-1.5">
                   <Button
                     variant="outline"

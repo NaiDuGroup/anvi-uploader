@@ -8,12 +8,13 @@ import {
 } from "@/lib/r2";
 import { readOrderFileBuffer } from "./readOrderFileBuffer";
 
-export type LayoutFileContentType = "application/pdf" | "image/png" | "application/zip";
+export type LayoutFileContentType = "application/pdf" | "image/png" | "application/zip" | "application/json";
 
 const EXTENSION_BY_CONTENT_TYPE: Record<LayoutFileContentType, string> = {
   "application/pdf": "pdf",
   "image/png": "png",
   "application/zip": "zip",
+  "application/json": "json",
 };
 
 export interface StoredLayoutFile {

@@ -5,8 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { getOrCreateAccountingSettings } from "@/lib/accounting/accountingSettings";
 import { parseProductionCostsJson } from "@/lib/accounting/types";
 import { loadCutFramePlan } from "@/lib/largeFormat/cutFramePlanServer";
-import { buildCutFramePdfBytes, ensureCutFramePrint } from "@/lib/largeFormat/cutFramePrintServer";
-import { lfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
+import { buildCutFramePdfBytes, ensureCutFramePrint, mapLimit } from "@/lib/largeFormat/cutFramePrintServer";
+import type { CutFrameServerLine } from "@/lib/largeFormat/cutFramePlanServer";
+import { lfContourCutGeometry, lfContourCutSettings } from "@/lib/largeFormat/lfContourCut";
+import { cutFilePreview } from "@/lib/cutContour/previewServer";
 import { cutFrameNumberLabel } from "@/lib/largeFormat/lfCutFrames";
 import { storeLayoutFile, storedLayoutFileUrl } from "@/lib/largeFormat/storeRollLayoutPdf";
 import { layoutRouteErrorBody } from "@/lib/largeFormat/layoutRouteErrors";
@@ -21,10 +23,11 @@ const bodySchema = z.object({
   frameLengthMm: z.number().int().min(200).max(5000).optional(),
   frameIndex: z.number().int().min(0).optional(),
   /**
-   * «plan» = frames as JSON (board preview, roll layout tiles); «print» /
-   * «cut» = that frame's PDF (PRINT cached for the roll layout).
+   * «plan» = frames as JSON (board preview, roll layout tiles); «contours» =
+   * per file of the plan: thumbnail + traced cut line for the board preview;
+   * «print» / «cut» = that frame's PDF (PRINT cached for the roll layout).
    */
-  kind: z.enum(["plan", "print", "cut"]),
+  kind: z.enum(["plan", "contours", "print", "cut"]),
 });
 
 /**
@@ -84,6 +87,7 @@ export async function POST(request: NextRequest) {
         groups: f.groups,
         placements: f.placements.map((p) => ({
           orderLineId: p.orderLineId,
+          fileId: p.fileId,
           xMm: round2(p.xMm),
           yMm: round2(p.yMm),
           widthMm: round2(p.widthMm),
@@ -92,6 +96,19 @@ export async function POST(request: NextRequest) {
         })),
       })),
     });
+  }
+
+  if (body.kind === "contours") {
+    // Every file of the plan once: its thumbnail and, for «по контуру картинки», the traced line.
+    const lineOfFile = new Map<string, CutFrameServerLine>();
+    for (const f of plan.frames) for (const p of f.placements) if (!lineOfFile.has(p.fileId)) lineOfFile.set(p.fileId, lines.get(p.orderLineId)!);
+    const files = await mapLimit([...lineOfFile], 6, async ([fileId, line]) => {
+      const file = line.files.get(fileId);
+      if (!file) return null;
+      const trace = line.cut.shape === "traced" ? { offsetMm: lfContourCutGeometry(line.cut).insetMm } : null;
+      return cutFilePreview(file, { widthMm: line.widthMm, heightMm: line.heightMm }, trace);
+    });
+    return NextResponse.json({ files: files.filter((f) => f !== null) });
   }
 
   try {
