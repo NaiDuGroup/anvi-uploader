@@ -10,7 +10,7 @@ export const lfFillersEn: LfFillersDictionary = {
   add: "Add",
   archiveToggle: "Archive",
   filterAll: "All",
-  kinds: { oracal: "Oracal", canvas: "Canvas" },
+  kinds: { oracal: "Oracal", canvas: "Canvas", photo: "Photo paper" },
   empty: "Nothing here yet. Press “Add” and upload the first design.",
   emptyArchive: "The archive is empty.",
   size: (w, h) => `${w}×${h} cm`,
@@ -40,6 +40,7 @@ export const lfFillersEn: LfFillersDictionary = {
   sizeHint: {
     oracal: "Finished size after cutting.",
     canvas: "Size of the picture on its stretcher. 4 cm for the fold is added on every side, mirrored.",
+    photo: "Finished size of the print, trimmed after printing.",
   },
   limit: "Shelf limit, pcs",
   limitHint: "The layout never adds more than this.",

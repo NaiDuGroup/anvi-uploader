@@ -814,7 +814,7 @@ export function LayoutPlannerModal({
   const partCount = layoutParts.length;
   const [busyPart, setBusyPart] = useState<number | "all" | null>(null);
 
-  // «Для остатков»: own pieces in the free spots (oracal and canvas rolls only).
+  // «Для остатков»: own pieces in the free spots (oracal, canvas and photo paper rolls only).
   const fillers = useLayoutFillers({
     materialLabel: rollLabel,
     result,

@@ -4,24 +4,27 @@
  */
 import { resolveGalleryWrapCm, LF_CANVAS_GALLERY_WRAP_CM } from "@/lib/largeFormat/lfLayoutBorder";
 
-/** Pilot: only oracal and canvas rolls take fillers. */
-export const LF_FILLER_KINDS = ["oracal", "canvas"] as const;
+/** Only oracal, canvas and photo paper rolls take fillers. */
+export const LF_FILLER_KINDS = ["oracal", "canvas", "photo"] as const;
 export type LfFillerKind = (typeof LF_FILLER_KINDS)[number];
 
 export function isLfFillerKind(value: unknown): value is LfFillerKind {
-  return value === "oracal" || value === "canvas";
+  return typeof value === "string" && (LF_FILLER_KINDS as readonly string[]).includes(value);
 }
 
 const ORACAL_PATTERN = /oracal|оракал/i;
+/** «PHOTO PAPER 200G 1.07*75m», «Photo Paper SOL WB Prime Art 200g …», «фотобумага 230 г», «hârtie foto». */
+const PHOTO_PAPER_PATTERN = /photo\s*paper|фото\s*бумаг|fotopapier|h[âa]rtie\s*foto/i;
 
 /** Filler material of a roll by its catalog name; null = no fillers on it (banner, paper, …). */
 export function lfFillerKindOfMaterial(materialName: string | null | undefined): LfFillerKind | null {
   if (!materialName) return null;
   if (resolveGalleryWrapCm(materialName) > 0) return "canvas";
-  return ORACAL_PATTERN.test(materialName) ? "oracal" : null;
+  if (ORACAL_PATTERN.test(materialName)) return "oracal";
+  return PHOTO_PAPER_PATTERN.test(materialName) ? "photo" : null;
 }
 
-/** Margin on every side of a filler on the roll: canvas wraps like client canvas, oracal has none. */
+/** Margin on every side of a filler on the roll: canvas wraps like client canvas, oracal and photo paper have none. */
 export function lfFillerMarginCm(kind: LfFillerKind): number {
   return kind === "canvas" ? LF_CANVAS_GALLERY_WRAP_CM : 0;
 }

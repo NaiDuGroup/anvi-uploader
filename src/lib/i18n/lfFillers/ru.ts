@@ -18,7 +18,7 @@ export const lfFillersRu: LfFillersDictionary = {
   add: "Добавить",
   archiveToggle: "Архив",
   filterAll: "Все",
-  kinds: { oracal: "Oracal", canvas: "Холст" },
+  kinds: { oracal: "Oracal", canvas: "Холст", photo: "Фотобумага" },
   empty: "Пока пусто. Нажмите «Добавить» и загрузите первый макет.",
   emptyArchive: "В архиве пусто.",
   size: (w, h) => `${w}×${h} см`,
@@ -48,6 +48,7 @@ export const lfFillersRu: LfFillersDictionary = {
   sizeHint: {
     oracal: "Готовый размер после обрезки.",
     canvas: "Размер картины на подрамнике. По 4 см на загиб с каждой стороны добавятся сами, зеркально.",
+    photo: "Готовый размер отпечатка после обрезки.",
   },
   limit: "Лимит на полке, шт.",
   limitHint: "Больше этого количества раскладка не добавит.",

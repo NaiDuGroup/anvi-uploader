@@ -1,14 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { isLfFillerFileName, lfFillerFootprint, lfFillerKindOfMaterial, lfFillerWarnings } from "./fillerTypes";
+import {
+  isLfFillerFileName,
+  isLfFillerKind,
+  lfFillerFootprint,
+  lfFillerKindOfMaterial,
+  lfFillerMarginCm,
+  lfFillerWarnings,
+} from "./fillerTypes";
 
 const raster = (pixelWidth: number, pixelHeight: number) => ({ pixelWidth, pixelHeight, widthMm: null, heightMm: null, pageCount: null });
 
 describe("filler materials", () => {
-  it("oracal and canvas only", () => {
+  it("oracal, canvas and photo paper only", () => {
     expect(lfFillerKindOfMaterial("ORACAL MATT 1.27*50m")).toBe("oracal");
     expect(lfFillerKindOfMaterial("ORACAL GLOSS")).toBe("oracal");
     expect(lfFillerKindOfMaterial("Panza din bumbac 1.07*20m")).toBe("canvas");
-    for (const other of ["BANNER MATT 1.37*50m", "PHOTO PAPER 200G 1.07*75m", "VATMAN A1", "", null]) {
+    for (const photo of [
+      "PHOTO PAPER 200G 1.07*75m",
+      "PHOTO PAPER 230g 1.27*30m",
+      "Photo Paper SOL WB Prime Art 200g 1.067*75m (80.025 m2)",
+      "photopaper 200",
+      "Фотобумага матовая 230 г",
+      "Hârtie foto 200 g",
+      "Fotopapier 260g",
+    ]) {
+      expect(lfFillerKindOfMaterial(photo)).toBe("photo");
+    }
+    for (const other of [
+      "BANNER MATT 1.37*50m",
+      "Foto banner 1.37*50m",
+      "Photo banner",
+      "BACKLIT 1.27*30m",
+      "Paper 100g 1.07*50m",
+      "VATMAN A1",
+      "",
+      null,
+    ]) {
       expect(lfFillerKindOfMaterial(other)).toBeNull();
     }
   });
@@ -16,6 +43,13 @@ describe("filler materials", () => {
   it("canvas takes 4 cm more on every side", () => {
     expect(lfFillerFootprint({ materialKind: "canvas", widthCm: 30, heightCm: 40 })).toEqual({ widthCm: 38, heightCm: 48 });
     expect(lfFillerFootprint({ materialKind: "oracal", widthCm: 10, heightCm: 15 })).toEqual({ widthCm: 10, heightCm: 15 });
+    expect(lfFillerFootprint({ materialKind: "photo", widthCm: 30, heightCm: 40 })).toEqual({ widthCm: 30, heightCm: 40 });
+    expect(lfFillerMarginCm("photo")).toBe(0);
+  });
+
+  it("knows every kind and nothing else", () => {
+    for (const k of ["oracal", "canvas", "photo"]) expect(isLfFillerKind(k)).toBe(true);
+    for (const no of ["banner", "Photo", "", null, undefined, 1]) expect(isLfFillerKind(no)).toBe(false);
   });
 
   it("accepts what the layout PDF embeds", () => {

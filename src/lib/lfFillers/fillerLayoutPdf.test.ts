@@ -96,6 +96,25 @@ describe("server path", () => {
     });
   }
 
+  it("photo paper filler: the file as it is, no margin, no mirrored edge", async () => {
+    const design = row({ materialKind: "photo", widthCm: 20, heightCm: 28 });
+    const bytes = await halves(200, 280);
+    stored.set(design.storageKey, bytes);
+    const filler = at("filler::1", 22, 1, 20, 28);
+    const assets = await loadLayoutFillers(db([design]), {
+      materialLabel: "PHOTO PAPER 200G 1.07*75m", page, placements: [client, filler], fillers: [{ tileId: "filler::1", designId: "d1" }],
+    });
+    const loaded = await assets.load("filler::1");
+    expect(loaded.fileName).toBe("a.png");
+    expect(Buffer.from(loaded.buffer).equals(bytes)).toBe(true);
+    // The canvas footprint (12+8 × 20+8) would not fit a photo design of 20 × 28.
+    await expect(
+      loadLayoutFillers(db([design]), {
+        materialLabel: CANVAS, page, placements: [client, filler], fillers: [{ tileId: "filler::1", designId: "d1" }],
+      }),
+    ).rejects.toMatchObject({ code: "design_wrong_material" });
+  });
+
   it("names the design whose file is missing", async () => {
     const assets = await loadLayoutFillers(db([row()]), {
       materialLabel: CANVAS, page, placements: [client, at("filler::1", 22, 1, 20, 28)], fillers: [{ tileId: "filler::1", designId: "d1" }],
@@ -125,6 +144,7 @@ describe("server path", () => {
     expect(check({ placements: [client, at("filler::1", 22, 15, 20, 28)] })).toBe("filler_layout_invalid");
     expect(check({ placements: [client] })).toBe("filler_layout_invalid");
     expect(check({ materialLabel: "ORACAL MATT 1.27*50m" })).toBe("filler_design_wrong_material");
+    expect(check({ materialLabel: "PHOTO PAPER 230g 1.27*30m" })).toBe("filler_design_wrong_material");
     expect(check({ materialLabel: "BANNER MATT 1.37*50m" })).toBe("filler_material_not_supported");
     expect(check({ designs: [] })).toBe("filler_design_not_found");
     expect(check({ designs: [row({ archivedAt: new Date() })] })).toBe("filler_design_archived");
@@ -168,7 +188,7 @@ describe("file check at upload", () => {
       ["a.tif", await sharp(png).tiff({ compression: "lzw" }).toBuffer()],
       ["a.pdf", await halvesPdf(100, 150)],
     ];
-    for (const kind of ["oracal", "canvas"] as const) {
+    for (const kind of ["oracal", "canvas", "photo"] as const) {
       for (const [name, bytes] of files) expect(await fillerFilePrints(bytes, name, kind), `${kind} ${name}`).toBe(true);
       for (const name of ["x.png", "x.pdf", "x.tif"]) expect(await fillerFilePrints(Buffer.from("not a picture"), name, kind)).toBe(false);
     }

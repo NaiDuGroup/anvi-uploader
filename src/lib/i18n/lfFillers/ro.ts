@@ -15,7 +15,7 @@ export const lfFillersRo: LfFillersDictionary = {
   add: "Adaugă",
   archiveToggle: "Arhivă",
   filterAll: "Toate",
-  kinds: { oracal: "Oracal", canvas: "Pânză" },
+  kinds: { oracal: "Oracal", canvas: "Pânză", photo: "Hârtie foto" },
   empty: "Deocamdată e gol. Apăsați «Adaugă» și încărcați prima machetă.",
   emptyArchive: "Arhiva e goală.",
   size: (w, h) => `${w}×${h} cm`,
@@ -45,6 +45,7 @@ export const lfFillersRo: LfFillersDictionary = {
   sizeHint: {
     oracal: "Mărimea finală după tăiere.",
     canvas: "Mărimea tabloului pe șasiu. Câte 4 cm de pliere pe fiecare latură se adaugă automat, în oglindă.",
+    photo: "Mărimea finală a imprimării, tăiată după tipar.",
   },
   limit: "Limita pe raft, buc.",
   limitHint: "Așezarea nu adaugă peste acest număr.",

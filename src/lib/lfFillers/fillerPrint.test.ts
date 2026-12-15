@@ -24,6 +24,8 @@ describe("resolvePrintItems", () => {
     expect(resolvePrintItems("canvas", [{ designId: "a", pieces: 1 }], [row("a")])).toMatchObject({
       ok: false, error: "design_wrong_material", title: "T-a",
     });
+    expect(resolvePrintItems("photo", [{ designId: "a", pieces: 1 }], [row("a")])).toMatchObject({ ok: false, error: "design_wrong_material" });
+    expect(resolvePrintItems("photo", [{ designId: "p", pieces: 2 }], [row("p", "photo")])).toMatchObject({ ok: true });
   });
 });
 

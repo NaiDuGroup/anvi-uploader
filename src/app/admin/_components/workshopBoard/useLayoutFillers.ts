@@ -66,7 +66,7 @@ function countItems(pieces: readonly FillerPiece[]): LfFillerPrintRequest["items
 /**
  * «Заполнить остатки» of the roll layout window: own pieces in the free spots,
  * their place in the part PDFs and the count after printing. Off (`kind` null)
- * on every material but oracal and canvas.
+ * on every material but oracal, canvas and photo paper.
  */
 export function useLayoutFillers({
   materialLabel,
