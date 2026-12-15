@@ -497,7 +497,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
     product.mode !== "simple" || pillow
       ? null
       : product.simpleKind === "mug" || product.simpleKind === "notebook" || product.simpleKind === "pen"
-        ? (variant?.printCm ?? product.printAreaCm)
+        ? (variant?.layoutCm ?? product.printAreaCm)
         : product.simpleKind === "uvItem" && variant && !variant.uvZone
           ? (variant.uvPrintCm ?? null)
           : null;
@@ -664,7 +664,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
             ) : null}
             {zoneKeys.map((z) => {
               const p = z === "back" ? prints.find((x) => x.presetId === printSel.back) : z === "front" ? frontPrint : null;
-              const cm = p ? { widthCm: p.widthCm, heightCm: p.heightCm } : isCap ? (product.dtf?.fixedZone ?? null) : (variant?.printCm ?? product.printAreaCm);
+              const cm = p ? { widthCm: p.widthCm, heightCm: p.heightCm } : isCap ? (product.dtf?.fixedZone ?? null) : (variant?.layoutCm ?? variant?.printCm ?? product.printAreaCm);
               return (
                 <ArtworkUpload
                   key={z}

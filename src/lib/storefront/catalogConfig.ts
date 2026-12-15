@@ -1,3 +1,6 @@
+import { parseMugAttributes } from "@/lib/mug/mugVariantAttributes";
+import { parseNotebookAttributes } from "@/lib/notebook/notebookVariantAttributes";
+import { parsePenAttributes } from "@/lib/pen/penVariantAttributes";
 import { dtfPrintFitsItem } from "@/lib/dtf/dtfLineCalc";
 import { parseGarmentPriceTiers } from "@/lib/dtf/garmentPriceTiers";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
@@ -1039,6 +1042,18 @@ export interface CatalogDtfPricing {
   pressFeeMdl: number;
 }
 
+/**
+ * Exact layout size of a catalog mug / notebook / pen: what the order snapshot
+ * stores (`mugVariantToSnapshot` & co. read the card through `parse*Attributes`,
+ * defaults included) and the server rule checks the file against. Null for
+ * other kinds. Not the display `printAreaCm` (a rounded 20 × 9 for mugs).
+ */
+export function catalogLayoutCm(kind: string | undefined, attributes: unknown): { widthCm: number; heightCm: number } | null {
+  const a =
+    kind === "mug" ? parseMugAttributes(attributes) : kind === "notebook" ? parseNotebookAttributes(attributes) : kind === "pen" ? parsePenAttributes(attributes) : null;
+  return a ? { widthCm: a.printWidthCm, heightCm: a.printHeightCm } : null;
+}
+
 const NO_DTF_PRICING: CatalogDtfPricing = { printDiscount: null, pressFeeMdl: 0 };
 
 /** Lowest price of a tier table (its last row), or null without tiers. */
@@ -1082,6 +1097,7 @@ export function mapShopProduct(
       let uvZone: { widthCm: number; heightCm: number } | undefined;
       let uvPrintCm: { widthCm: number; heightCm: number } | undefined;
       let studioPrintCm: { widthCm: number; heightCm: number } | undefined;
+      const layoutCm = catalogLayoutCm(config.kind, item.attributes);
       let pillow: Pick<ShopVariant, "fabric" | "printCm" | "secondSidePrice"> | undefined;
       let puzzle: Pick<ShopVariant, "printCm" | "blankCm" | "bleedMm"> | undefined;
       if (config.studioKind === "puzzle") {
@@ -1138,6 +1154,7 @@ export function mapShopProduct(
         ...(uvZone ? { uvZone } : {}),
         ...(uvPrintCm ? { uvPrintCm } : {}),
         ...(studioPrintCm ? { studioPrintCm } : {}),
+        ...(layoutCm ? { layoutCm } : {}),
         ...(pillow ?? {}),
         ...(puzzle ?? {}),
         ...(isMadeToOrder(v.stockQuantity) ? { madeToOrder: true } : {}),

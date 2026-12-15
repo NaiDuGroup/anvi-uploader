@@ -168,6 +168,12 @@ export interface ShopVariant {
    * to the product's barrel zone). The checkout accepts it.
    */
   studioPrintCm?: { widthCm: number; heightCm: number };
+  /**
+   * Mug / notebook / pen of the catalog: the exact layout size of this item, read
+   * from its stock card the way the order snapshot reads it (`parse*Attributes`),
+   * so the page, the upload check and the server rule (`lineArtwork.ts`) agree.
+   */
+  layoutCm?: { widthCm: number; heightCm: number };
   /** Pillow: what the cover is made of (the 3D, the notes about white). */
   fabric?: PillowFabric;
   /** Pillow: print size of this cover from its stock card (29 × 29 cm). Puzzle: the print file (29,6 × 41,1 cm). */
