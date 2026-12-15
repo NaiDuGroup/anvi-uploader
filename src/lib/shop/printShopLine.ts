@@ -2,7 +2,10 @@ import { AdminOrderResolveError, resolveSheetProductLine } from "@/lib/adminOrde
 import { prisma } from "@/lib/prisma";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 import { psFormat, psProduct, type PsFormat, type PsProduct } from "@/lib/storefront/printShop/config";
-import { psLinePrice, type PsPrice, type PsQuoteLine } from "@/lib/storefront/printShop/pricing";
+import { psLinePrice, type PsPrice, type PsPriceContext, type PsQuoteLine } from "@/lib/storefront/printShop/pricing";
+import { getOrCreateAccountingSettings } from "@/lib/accounting/accountingSettings";
+import { parseProductionCostsJson } from "@/lib/accounting/types";
+import { parsePostcardSettings } from "@/lib/postcard/postcard";
 import { psFinishingRu } from "@/lib/storefront/printShop/text";
 import type { FileInput } from "@/lib/validations";
 import type { ShopPaperRow } from "./businessCardShop";
@@ -42,8 +45,41 @@ export function pickShopPaperByGsm(papers: readonly ShopPaperRow[], gsm: number)
   return papers.find((p) => paperGsm(p) === gsm && !isA3NativePaper(p)) ?? null;
 }
 
-function lineParts(line: PsQuoteLine): { p: PsProduct; f: PsFormat; price: PsPrice } {
-  const price = psLinePrice(line);
+type ShopPaperPriceRow = ShopPaperRow & { retailPricePerSheet: number | { toString(): string } };
+
+async function activeShopPapers(): Promise<ShopPaperPriceRow[]> {
+  return prisma.sheetPaper.findMany({
+    where: { isActive: true },
+    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, gsm: true, sheetWidthCm: true, sheetHeightCm: true, retailPricePerSheet: true },
+  });
+}
+
+/**
+ * The database side of a print-shop price ({@link PsPriceContext}): the
+ * retail rate of the paper each weight resolves to (the one the order is
+ * printed on), the production minimum and the postcard settings — the same
+ * numbers the staff wizard prices with.
+ */
+export async function loadPsPriceContext(papers?: readonly ShopPaperPriceRow[]): Promise<PsPriceContext> {
+  const rows = papers ?? (await activeShopPapers());
+  const paperRetailRate: Record<number, number> = {};
+  for (const gsm of [...new Set(rows.map(paperGsm).filter((g): g is number => g != null))]) {
+    const paper = pickShopPaperByGsm(rows, gsm) as ShopPaperPriceRow | null;
+    const rate = paper ? Number(paper.retailPricePerSheet) : NaN;
+    if (Number.isFinite(rate) && rate > 0) paperRetailRate[gsm] = rate;
+  }
+  const acct = await getOrCreateAccountingSettings();
+  const prod = parseProductionCostsJson(acct.productionCosts);
+  return {
+    paperRetailRate,
+    minimumLineTotalMdl: prod.bcMinimumLineTotalMdl,
+    postcard: parsePostcardSettings((acct.productionCosts as Record<string, unknown> | null)?.postcard),
+  };
+}
+
+function lineParts(line: PsQuoteLine, ctx?: PsPriceContext): { p: PsProduct; f: PsFormat; price: PsPrice } {
+  const price = psLinePrice(line, ctx);
   const p = psProduct(line.product);
   const f = p ? psFormat(p, line.format) : null;
   if (!price || !p || !f) throw new AdminOrderResolveError("ps_invalid");
@@ -61,15 +97,13 @@ export function psLinePath(line: PsQuoteLine): "sheet" | "paper" {
  * `bc_paper_not_found` (no active paper of that weight) and the sheet engine's codes.
  */
 export async function resolveShopPrintSheetLine(line: PsQuoteLine) {
-  const { p, f, price } = lineParts(line);
-  if (p.path !== "sheet" || line.paper == null) throw new AdminOrderResolveError("ps_invalid");
-  const papers = await prisma.sheetPaper.findMany({
-    where: { isActive: true },
-    orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    select: { id: true, name: true, gsm: true, sheetWidthCm: true, sheetHeightCm: true },
-  });
+  const p0 = psProduct(line.product);
+  if (p0?.path !== "sheet" || line.paper == null) throw new AdminOrderResolveError("ps_invalid");
+  const papers = await activeShopPapers();
   const paper = pickShopPaperByGsm(papers, line.paper);
   if (!paper) throw new AdminOrderResolveError("bc_paper_not_found");
+  // Priced with the database's paper rate and settings: the wizard's engine and numbers.
+  const { p, f, price } = lineParts(line, await loadPsPriceContext(papers));
   const resolved = await resolveSheetProductLine({
     productType: "flyer",
     sheetPaperId: paper.id,
@@ -78,6 +112,7 @@ export async function resolveShopPrintSheetLine(line: PsQuoteLine) {
     cardPresetId: f.presetId ?? "custom",
     ...(f.presetId ? {} : { cardTrimWidthCm: f.trimMm.width / 10, cardTrimHeightCm: f.trimMm.height / 10 }),
     customerType: "retail",
+    // The run stays the buyer's (50, or 52 to fill the sheet); the total is the engine's whole-sheet price.
     shopPack: { totalSellPriceMdl: price.total, pricePerCardMdl: price.unitPrice },
   });
   const shopPrint: ShopPrintLineInfo = {

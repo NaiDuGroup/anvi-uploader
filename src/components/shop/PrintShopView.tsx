@@ -12,16 +12,17 @@ import { readImageSize, ShopUploadError, uploadArtwork } from "@/lib/storefront/
 import { psFormat, psProduct, type PsFormat, type PsLamination, type PsProduct, type PsProductId, type PsSides } from "@/lib/storefront/printShop/config";
 import {
   isPsQuoteLine,
+  psAllowedQuantities,
   psBleedMm,
   psCheckArtwork,
   psExpectedPx,
   psFileMm,
   psFitRect,
-  psLaminationPerPiece,
   psLinePrice,
   psRequiredZones,
   psSafeMm,
   psTemplateSvg,
+  psWholeSheetOffer,
   type PsArtworkCheck,
   type PsFit,
   type PsQuoteLine,
@@ -33,6 +34,7 @@ import { AddedToast } from "./AddedToast";
 import { UploadIcon } from "./ShopIcons";
 import { useShopLang } from "./ShopLangProvider";
 import { StickyCtaLabel } from "./ProductBits";
+import { WholeSheetOffer } from "./WholeSheetOffer";
 
 const ACCEPT_ANY = "application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg";
 const ACCEPT_PDF = "application/pdf,.pdf";
@@ -206,6 +208,16 @@ function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: 
   );
   const quote = useLiveQuote(quoteLine as ShopQuoteLine, lang);
   const local = psLinePrice(quoteLine);
+  // The run rounded up to whole sheets for the same price (the engine prices whole sheets).
+  const offer = psWholeSheetOffer(quoteLine);
+  /** The line's total with a lamination finish minus without (flyers: pouch per piece; postcards: per sheet). */
+  const lamExtra = (l: PsLamination): number | null => {
+    const { lamination: _drop, ...plain } = quoteLine;
+    void _drop;
+    const a = psLinePrice({ ...plain, lamination: l })?.total;
+    const b = psLinePrice(plain)?.total;
+    return a != null && b != null ? a - b : null;
+  };
   const total: number | null = quote.status === "done" ? (quote.line.ok ? quote.line.total : null) : (local?.total ?? null);
   const failed: boolean = (quote.status === "done" && !quote.line.ok) || quote.status === "error";
 
@@ -349,6 +361,10 @@ function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: 
                   onClick={() => {
                     setFormatId(f.id);
                     recheck(f);
+                    // A run filled for the old format's sheet (52 A6) may not fit the new one: back to its pack.
+                    if (!psAllowedQuantities(product, f).includes(pack)) {
+                      setPack([...product.packs].reverse().find((n) => n <= pack) ?? product.defaultPack);
+                    }
                   }}
                   className={choiceClass(format.id === f.id)}
                 >
@@ -440,6 +456,12 @@ function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: 
                 {sheets ? psSheetsText(n, lang) : t("packPcs", { n })}
               </button>
             ))}
+            {product.packs.includes(pack) ? null : (
+              // The run filled to whole sheets (52 for 50 A6), taken from the offer below.
+              <button type="button" aria-pressed className="min-h-11 rounded-[10px] border-[1.5px] border-(--ink) bg-(--ink) px-4 font-bold text-white">
+                {t("packPcs", { n: pack })}
+              </button>
+            )}
           </div>
         </fieldset>
 
@@ -454,7 +476,7 @@ function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: 
                 <button key={l} type="button" aria-pressed={lam === l} onClick={() => setLamination(l)} className={choiceClass(lam === l)}>
                   <span className="font-bold">{l === "matte" ? t("laminationMatte") : t("laminationGloss")}</span>
                   <span className="text-xs opacity-80">
-                    {t("laminationExtra", { price: formatPrice(psLaminationPerPiece(product, format, l) ?? 0, lang) })}
+                    {t("laminationExtra", { price: formatPrice(lamExtra(l) ?? 0, lang) })}
                   </span>
                 </button>
               ))}
@@ -516,6 +538,9 @@ function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: 
             </div>
             {total != null ? (
               <span className="self-end text-sm text-(--muted2)">{psPerPieceText(total, pack, sheets, lang, (a) => formatPrice(a, lang))}</span>
+            ) : null}
+            {offer && total != null && total === offer.total ? (
+              <WholeSheetOffer lang={lang} quantity={pack} more={offer.quantity} onTake={() => setPack(offer.quantity)} />
             ) : null}
             {quote.status === "done" && !quote.line.ok ? <span className="text-sm text-(--err)">{shopTr("priceUnavailable")}</span> : null}
             {quote.status === "error" ? <span className="text-sm text-(--err)">{shopTr("priceError")}</span> : null}

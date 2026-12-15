@@ -1,11 +1,14 @@
 import { checkBusinessCardArtwork } from "@/lib/businessCard/businessCardArtworkCheck";
+import { computeSheetProductSellPricing } from "@/lib/businessCard/businessCardLinePricing";
 import { computeBusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
+import { computePostcardLayout, computePostcardPricing, POSTCARD_DEFAULTS, type PostcardSettings } from "@/lib/postcard/postcard";
+import { sheetProductConfig } from "@/lib/sheetProduct/sheetProductConfig";
 import { effectiveDpi } from "../dtfPrint";
 import {
   PS_BLEED_MM,
   PS_DPI,
   PS_LAMINATION_MDL,
-  PS_PAPER_SIDE_PRICE_MDL,
+  PS_PAPER_RETAIL_RATE_FALLBACK,
   PS_PRODUCT_IDS,
   PS_SAFE_MM,
   PS_SHEET_CM,
@@ -22,7 +25,9 @@ import {
  * Print shop («Tipografie») line: the shape the cart keeps, the quote and the
  * checkout accept (`kind: "sheetShop"`), its validation and its price. Pure,
  * client-safe — the page's live price and the server re-price are the same
- * function ({@link psLinePrice}).
+ * function ({@link psLinePrice}); sheet products are priced by the platform's
+ * own engines (see `PsPricing` in `config.ts`), the server with the database's
+ * paper rates and settings ({@link PsPriceContext}).
  */
 
 export type PsFit = "cover" | "contain";
@@ -34,7 +39,11 @@ export interface PsQuoteLine {
   /** Paper weight (g/m²); only for `sheet` products. */
   paper?: number;
   sides: PsSides;
-  /** Pieces (sticker sheets: sheets; desk calendars: calendars). One of the product's packs. */
+  /**
+   * Pieces (sticker sheets: sheets; desk calendars: calendars). One of the
+   * product's packs, or (sheet-priced products) a pack rounded up to whole
+   * sheets ({@link psAllowedQuantities}).
+   */
   quantity: number;
   lamination?: PsLamination;
   /** Sticker sheets: contour cut («decupat»). */
@@ -71,7 +80,7 @@ export function psLineProblem(v: unknown): PsInvalidCode | "invalid_input" | nul
   } else if (v.paper != null) return "ps_paper";
   if (v.sides !== "one" && v.sides !== "two") return "ps_sides";
   if (!p.sides.includes(v.sides)) return "ps_sides";
-  if (typeof v.quantity !== "number" || !p.packs.includes(v.quantity)) return "ps_pack";
+  if (typeof v.quantity !== "number" || !psAllowedQuantities(p, f).includes(v.quantity)) return "ps_pack";
   if (v.lamination != null) {
     if (v.lamination !== "gloss" && v.lamination !== "matte") return "ps_lamination";
     if (!p.lamination?.finishes.includes(v.lamination) || !f.laminationSize) return "ps_lamination";
@@ -102,8 +111,20 @@ export function psFileMm(p: PsProduct, f: PsFormat): { width: number; height: nu
   return { width: f.trimMm.width + 2 * b, height: f.trimMm.height + 2 * b };
 }
 
-/** Pieces of a format on one A4+ sheet (the studio imposition: trim + 2 mm bleed, no gap). */
+/**
+ * Pieces of a format on one A4+ sheet (the studio imposition: trim + 2 mm
+ * bleed, no gap) — postcards by the postcard engine's own grid.
+ */
 export function psPiecesPerSheet(p: PsProduct, f: PsFormat): number {
+  if (p.pricing.kind === "perSheet" && p.pricing.engine === "postcard") {
+    return computePostcardLayout({
+      format: "A4+",
+      trimWidthCm: f.trimMm.width / 10,
+      trimHeightCm: f.trimMm.height / 10,
+      wholeSheet: false,
+      figuredCut: false,
+    }).cardsPerSheet;
+  }
   const file = psFileMm(p, f);
   return computeBusinessCardSheetLayout({
     sheetWidthCm: PS_SHEET_CM.widthCm,
@@ -111,6 +132,19 @@ export function psPiecesPerSheet(p: PsProduct, f: PsFormat): number {
     cardWidthCm: file.width / 10,
     cardHeightCm: file.height / 10,
   }).cardsPerSheet;
+}
+
+/**
+ * Quantities a line may take: the product's packs and — for sheet-priced
+ * products — each pack rounded up to fill its last sheet (50 A6 → 52), the
+ * run the page offers for the same price.
+ */
+export function psAllowedQuantities(p: PsProduct, f: PsFormat): number[] {
+  if (p.pricing.kind !== "perSheet") return [...p.packs];
+  const per: number = psPiecesPerSheet(p, f);
+  const out = new Set<number>(p.packs);
+  if (per > 0) for (const n of p.packs) out.add(Math.ceil(n / per) * per);
+  return [...out].sort((a, b) => a - b);
 }
 
 /** Files of a line: `front` (+ `back` when two-sided). Paper products take one file. */
@@ -121,67 +155,180 @@ export function psRequiredZones(line: Pick<PsQuoteLine, "sides">): PsZone[] {
 
 // ─── Price ───────────────────────────────────────────────────────────────────
 
+/**
+ * What a sheet price reads from the database: the retail rate per A4+ side of
+ * the paper the order is printed on (by weight, `pickShopPaperByGsm`), the
+ * production minimum (`bcMinimumLineTotalMdl`) and the postcard settings
+ * (`productionCosts.postcard`). The server builds it from the database
+ * (`loadPsPriceContext`); {@link PS_DEFAULT_PRICE_CONTEXT} mirrors it for the
+ * page's first paint and the listings.
+ */
+export interface PsPriceContext {
+  paperRetailRate: Readonly<Record<number, number>>;
+  minimumLineTotalMdl: number;
+  postcard: PostcardSettings;
+}
+
+export const PS_DEFAULT_PRICE_CONTEXT: PsPriceContext = {
+  paperRetailRate: PS_PAPER_RETAIL_RATE_FALLBACK,
+  minimumLineTotalMdl: 0,
+  postcard: POSTCARD_DEFAULTS,
+};
+
 export interface PsPrice {
   quantity: number;
   /** Pieces per A4+ sheet and sheets used (sheet products); pages for the desk calendar. */
   piecesPerSheet: number | null;
   sheets: number | null;
-  /** Print per piece (sides and cut included), lei — before lamination. */
+  /** Print per piece (sides and cut included), lei — before lamination (line ÷ run, informational). */
   printPerPiece: number;
   laminationPerPiece: number;
-  /** Whole line, lei (rounded to whole lei — ⚠ ASSUMPTION for non-round per-piece prices such as DL 3.33). */
+  /** Whole line, lei (whole lei). */
   total: number;
   unitPrice: number;
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-/** Lamination price per piece for a finish, or null when not offered. */
+/** Pouch lamination price per piece (flyers) for a finish, or null when not offered. */
 export function psLaminationPerPiece(p: PsProduct, f: PsFormat, finish: PsLamination): number | null {
   if (!p.lamination?.finishes.includes(finish) || !f.laminationSize) return null;
   return p.lamination.override?.[finish] ?? PS_LAMINATION_MDL[f.laminationSize][finish];
 }
 
-/** Print price per piece (lei) for the options; null when not offered. */
-export function psPrintPerPiece(p: PsProduct, f: PsFormat, paper: number | null, sides: PsSides, cut: boolean): number | null {
-  if (!p.sides.includes(sides)) return null;
-  if (cut) return p.cut ? p.cut.perPiece : null;
-  if (p.pricing.kind === "fixed") return p.pricing.perPiece[sides] ?? null;
-  const side: number | undefined = paper != null ? PS_PAPER_SIDE_PRICE_MDL[paper] : undefined;
+/**
+ * Print and lamination of a run of a sheet-priced product (lei), by the
+ * platform engine of its product type — the same call the staff wizard
+ * makes. Any run (not only the page's packs). Null when the product is not
+ * sheet-priced, the paper has no rate or the size does not fit the sheet.
+ */
+export function psSheetRunPrice(
+  p: PsProduct,
+  f: PsFormat,
+  line: Pick<PsQuoteLine, "paper" | "sides" | "quantity" | "lamination">,
+  ctx: PsPriceContext = PS_DEFAULT_PRICE_CONTEXT,
+): { sheets: number; per: number; print: number; lamination: number } | null {
+  if (p.pricing.kind !== "perSheet" || !(line.quantity >= 1)) return null;
+  const engine = p.pricing.engine;
+  const rate: number | undefined = line.paper != null ? ctx.paperRetailRate[line.paper] : undefined;
   const per: number = psPiecesPerSheet(p, f);
-  if (side == null || per < 1) return null;
-  return (side * (sides === "two" ? 2 : 1)) / per;
+  if (rate == null || !(rate > 0) || per < 1) return null;
+  const sheets: number = Math.ceil(line.quantity / per);
+  if (engine === "postcard") {
+    const r = computePostcardPricing({
+      paper: { retailPricePerSheet: rate, dealerPricePerSheet: rate },
+      sheets,
+      format: "A4+",
+      sides: line.sides,
+      quantity: line.quantity,
+      options: {
+        purpose: "postcard",
+        format: "A4+",
+        wholeSheet: false,
+        lamination: line.lamination ?? "none",
+        creaseLines: 0,
+        roundedCorners: false,
+        figuredCut: false,
+      },
+      customerType: "retail",
+      settings: ctx.postcard,
+    });
+    const lamination: number = Math.round(r.breakdown.laminationMdl);
+    return { sheets, per, print: r.totalSellPriceMdl - lamination, lamination };
+  }
+  const print: number = computeSheetProductSellPricing({
+    productType: "flyer",
+    paperSnapshot: { retailPricePerSheet: rate, dealerPricePerSheet: rate, costPerSheet: 0 },
+    avgPaperCostPerSheet: null,
+    sheetsUsed: sheets,
+    quantity: line.quantity,
+    sides: line.sides,
+    customerType: "retail",
+    appliesMinimumLineTotal: sheetProductConfig("flyer").appliesMinimumLineTotal,
+    minimumLineTotalMdl: ctx.minimumLineTotalMdl,
+  }).pricing.totalSellPriceMdl;
+  // The wizard's flyer has no lamination: the shop's pouch per piece (price list page 8).
+  const lamPer: number = line.lamination ? (psLaminationPerPiece(p, f, line.lamination) ?? NaN) : 0;
+  if (!Number.isFinite(lamPer)) return null;
+  return { sheets, per, print, lamination: Math.round(line.quantity * lamPer) };
 }
 
 /** Price of a line, or null when it is not a valid print-shop line. */
-export function psLinePrice(line: unknown): PsPrice | null {
+export function psLinePrice(line: unknown, ctx: PsPriceContext = PS_DEFAULT_PRICE_CONTEXT): PsPrice | null {
   if (!isPsQuoteLine(line)) return null;
   const p = psProduct(line.product)!;
   const f = psFormat(p, line.format)!;
-  const print = psPrintPerPiece(p, f, line.paper ?? null, line.sides, line.cut === true);
+  const q: number = line.quantity;
+  if (p.pricing.kind === "perSheet") {
+    const r = psSheetRunPrice(p, f, line, ctx);
+    if (!r) return null;
+    const total: number = r.print + r.lamination;
+    return {
+      quantity: q,
+      piecesPerSheet: r.per,
+      sheets: r.sheets,
+      printPerPiece: round2(r.print / q),
+      laminationPerPiece: round2(r.lamination / q),
+      total,
+      unitPrice: round2(total / q),
+    };
+  }
+  if (!p.sides.includes(line.sides)) return null;
+  const print: number | null = line.cut ? (p.cut?.perPiece ?? null) : (p.pricing.perPiece[line.sides] ?? null);
   if (print == null) return null;
   const lam: number = line.lamination ? (psLaminationPerPiece(p, f, line.lamination) ?? NaN) : 0;
   if (!Number.isFinite(lam)) return null;
-  const total: number = Math.round(line.quantity * (print + lam));
+  const total: number = Math.round(q * (print + lam));
   const per: number | null = p.path === "sheet" ? psPiecesPerSheet(p, f) : null;
   return {
-    quantity: line.quantity,
+    quantity: q,
     piecesPerSheet: per,
-    sheets: per ? Math.ceil(line.quantity / per) : p.id === "stickerSheets" ? line.quantity : null,
+    sheets: per ? Math.ceil(q / per) : p.id === "stickerSheets" ? q : null,
     printPerPiece: round2(print),
     laminationPerPiece: lam,
     total,
-    unitPrice: round2(total / line.quantity),
+    unitPrice: round2(total / q),
   };
 }
 
-/** Lowest price per piece of a product (its cheapest format, paper and one side), for listings. */
-export function psFromPerPiece(p: PsProduct): number {
+/**
+ * The run that fills the line's last sheet when it costs the same — «52
+ * instead of 50 for the same price» — or null (sheet full already, not a
+ * sheet-priced product, or the larger run would cost more, e.g. per-piece
+ * lamination).
+ */
+export function psWholeSheetOffer(
+  line: unknown,
+  ctx: PsPriceContext = PS_DEFAULT_PRICE_CONTEXT,
+): { quantity: number; total: number } | null {
+  if (!isPsQuoteLine(line)) return null;
+  const p = psProduct(line.product)!;
+  if (p.pricing.kind !== "perSheet") return null;
+  const now = psLinePrice(line, ctx);
+  if (!now?.piecesPerSheet || !now.sheets) return null;
+  const fill: number = now.sheets * now.piecesPerSheet;
+  if (fill <= line.quantity) return null;
+  const more = psLinePrice({ ...line, quantity: fill }, ctx);
+  return more && more.total === now.total ? { quantity: fill, total: more.total } : null;
+}
+
+/**
+ * Lowest price per piece of a product, for listings: fixed products their
+ * list price, sheet products the largest pack on full sheets (cheapest
+ * format, paper and one side).
+ */
+export function psFromPerPiece(p: PsProduct, ctx: PsPriceContext = PS_DEFAULT_PRICE_CONTEXT): number {
   let best = Infinity;
   for (const f of p.formats) {
     for (const paper of p.papers.length ? p.papers : [null]) {
       for (const s of p.sides) {
-        const v = psPrintPerPiece(p, f, paper, s, false);
+        let v: number | null;
+        if (p.pricing.kind === "fixed") v = p.pricing.perPiece[s] ?? null;
+        else {
+          const qs = psAllowedQuantities(p, f);
+          const line: PsQuoteLine = { kind: "sheetShop", product: p.id, format: f.id, ...(paper != null ? { paper } : {}), sides: s, quantity: qs[qs.length - 1]! };
+          v = psLinePrice(line, ctx)?.unitPrice ?? null;
+        }
         if (v != null && v < best) best = v;
       }
     }

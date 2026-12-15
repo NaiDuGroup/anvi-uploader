@@ -2,7 +2,7 @@ import type { PrintSizeCm } from "@/lib/printDimensions";
 import type { ShopDesignLayout, ShopLineDesign, ShopLineStudio } from "@/lib/storefront/design";
 import { SHOP_DESIGN_PREVIEW_MAX } from "@/lib/storefront/design";
 import { PS_DPI, psProduct, type PsFormat, type PsLamination, type PsProduct } from "@/lib/storefront/printShop/config";
-import { psFileMm, psLinePrice, type PsQuoteLine } from "@/lib/storefront/printShop/pricing";
+import { psAllowedQuantities, psFileMm, psLinePrice, type PsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import type { ShopFileRef, ShopQuoteLine } from "@/lib/storefront/types";
 import type { StudioDoc } from "./document";
 import { CARD_BACK_ID, type StudioSurfaceSpec } from "./surfaces";
@@ -80,7 +80,10 @@ export function flyerQuoteLine(doc: Pick<StudioDoc, "surfaces">, opts: FlyerOrde
   const p = flyerProduct();
   const f = flyerFormat(opts.format);
   const paper: number = p.papers.includes(opts.paper) ? opts.paper : (p.defaultPaper ?? p.papers[0]!);
-  const pack: number = p.packs.includes(opts.pack) ? opts.pack : p.defaultPack;
+  // A pack, or a pack filled to whole sheets (52 A6, taken from the cart's offer); another format's fill → its pack.
+  const pack: number = psAllowedQuantities(p, f).includes(opts.pack)
+    ? opts.pack
+    : ([...p.packs].reverse().find((n) => n <= opts.pack) ?? p.defaultPack);
   const lam: PsLamination | null = opts.lamination && f.laminationSize && p.lamination?.finishes.includes(opts.lamination) ? opts.lamination : null;
   return {
     kind: "sheetShop",

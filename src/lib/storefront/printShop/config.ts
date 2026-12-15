@@ -30,18 +30,22 @@ export const PS_SAFE_MM = 4;
 export const PS_DPI = 300;
 
 /**
- * Price per printed side of one A4+ sheet, by paper weight (g/m²) — price
- * list page 6 / 12: 105–150 g = 10, 200–300 g = 12.
- * ⚠ ASSUMPTION (owner 2026-11-05: «use the price list value»): 350 g = 12 as in
- * the price list (page 6 «200–350 g»), NOT the 14 of `sheet_papers` in prod.
+ * Retail rate per printed side of one A4+ sheet, by paper weight (g/m²) — a
+ * MIRROR of `sheet_papers.retail_price_per_sheet` (2026-12-15), used only
+ * where no database is at hand: the page's first paint before the live quote,
+ * the listing «from» prices and the SEO titles. Every quote, cart total and
+ * order price reads the paper's rate from the database ({@link
+ * import("./pricing").PsPriceContext}), so the shop and the staff wizard charge
+ * the same (owner 2026-12-15). 350 g follows the paper card (14), no longer the
+ * price list's 12.
  */
-export const PS_PAPER_SIDE_PRICE_MDL: Readonly<Record<number, number>> = {
+export const PS_PAPER_RETAIL_RATE_FALLBACK: Readonly<Record<number, number>> = {
   105: 10,
   150: 10,
   200: 12,
   250: 12,
   300: 12,
-  350: 12,
+  350: 14,
 };
 
 export type PsSides = "one" | "two";
@@ -92,13 +96,18 @@ export interface PsFormat {
 }
 
 /**
- * How a pack is priced:
- * - `perSheet`: the paper's side price (`PS_PAPER_SIDE_PRICE_MDL`) ÷ pieces per
- *   A4+ sheet, × sides — what the sheet engine gives (flyers «A6 = A4 / 4»).
+ * How a line is priced:
+ * - `perSheet`: on WHOLE A4+ sheets by the platform's own engine — the very
+ *   function the staff wizard prices that product type with (owner
+ *   2026-12-15: one engine, shop price = wizard price):
+ *   `flyer` → `computeSheetProductSellPricing` (sheets × sides × paper rate),
+ *   `postcard` → `computePostcardPricing` (rate − run step, lamination per
+ *   sheet, line minimum). A run that does not fill the last sheet costs as
+ *   the full sheet; the page offers the larger run for the same price.
  * - `fixed`: a price per piece from the price list, by sides.
  */
 export type PsPricing =
-  | { kind: "perSheet" }
+  | { kind: "perSheet"; engine: "flyer" | "postcard" }
   | { kind: "fixed"; perPiece: Partial<Record<PsSides, number>> };
 
 /**
@@ -163,9 +172,9 @@ export const PS_PRODUCTS: readonly PsProduct[] = [
     name: L("Flyere și pliante", "Листовки и флаеры", "Flyers and leaflets"),
     subtitle: L("A6, A5, DL, A4 · 105–350 g/m² · de la 50 buc.", "A6, A5, DL, A4 · 105–350 г/м² · от 50 шт.", "A6, A5, DL, A4 · 105–350 g/m² · from 50 pcs"),
     description: L(
-      "Flyere color pe o față sau pe ambele, pe hârtie de 105 până la 350 g/m². Tipărim pe Ricoh Pro C5200s și tăiem pe ghilotina automată. Prețul pe foaie — ca în lista de prețuri: A5 5–6 lei, A4 10–12 lei, A6 = A4 / 4.",
-      "Цветные листовки, одна или две стороны, бумага от 105 до 350 г/м². Печатаем на Ricoh Pro C5200s и режем на автоматической гильотине. Цена — по прайсу: A5 5–6 лей, A4 10–12 лей, A6 = A4 / 4.",
-      "Colour flyers, one or both sides, on 105 to 350 g/m² paper. Printed on a Ricoh Pro C5200s and cut on an automatic guillotine. Prices follow our price list: A5 5–6 lei, A4 10–12 lei, A6 = A4 / 4.",
+      "Flyere color pe o față sau pe ambele, pe hârtie de 105 până la 350 g/m². Tipărim pe Ricoh Pro C5200s și tăiem pe ghilotina automată. Prețul — pe foi A4+ întregi: 10–14 lei foaia pe o față, A6 = foaia / 4.",
+      "Цветные листовки, одна или две стороны, бумага от 105 до 350 г/м². Печатаем на Ricoh Pro C5200s и режем на автоматической гильотине. Цена — по целым листам A4+: 10–14 лей за лист с одной стороны, A6 = лист / 4.",
+      "Colour flyers, one or both sides, on 105 to 350 g/m² paper. Printed on a Ricoh Pro C5200s and cut on an automatic guillotine. Priced by whole A4+ sheets: 10–14 lei a sheet per side, A6 = a sheet / 4.",
     ),
     staffRu: "Листовки",
     image: "/print-shop/flyers.svg",
@@ -175,10 +184,10 @@ export const PS_PRODUCTS: readonly PsProduct[] = [
     defaultPaper: 150,
     // Owner 2026-11-05: two sides = both sides charged per the price list (× 2).
     sides: ["one", "two"],
-    // ⚠ ASSUMPTION: no run discount — the list says «from 500 / 1000 pcs the price changes» without numbers.
+    // No run discount: the wizard's flyer rate is flat per sheet side (whole sheets).
     packs: [50, 100, 250, 500, 1000],
     defaultPack: 100,
-    pricing: { kind: "perSheet" },
+    pricing: { kind: "perSheet", engine: "flyer" },
     lamination: { finishes: ["gloss", "matte"] },
     productionRu: "Печать на листах A4+, резка на гильотине",
   },
@@ -205,8 +214,8 @@ export const PS_PRODUCTS: readonly PsProduct[] = [
     sides: ["one", "two"],
     packs: [10, 25, 50, 100, 250],
     defaultPack: 25,
-    // ⚠ ASSUMPTION: postcards are not in the price list — priced by the sheet like flyers (A6 = 3 lei a side).
-    pricing: { kind: "perSheet" },
+    // Priced as the wizard's «Открытки и карточки» (postcard engine): lamination per A4+ sheet there.
+    pricing: { kind: "perSheet", engine: "postcard" },
     lamination: { finishes: ["gloss", "matte"] },
     productionRu: "Печать на листах A4+, резка на гильотине",
   },

@@ -107,7 +107,11 @@ describe("flyer quote line and options", () => {
     expect(one).toEqual({ kind: "sheetShop", product: "flyers", format: "a5", paper: 150, sides: "one", quantity: 100 });
     const two = flyerQuoteLine(flyerDoc("a4", true), { format: "a4", paper: 300, pack: 250, lamination: "matte" });
     expect(two).toEqual({ kind: "sheetShop", product: "flyers", format: "a4", paper: 300, sides: "two", quantity: 250, lamination: "matte" });
-    expect(flyerQuoteLine(flyerDoc("a5", false), { format: "a5", paper: 999, pack: 75 })).toMatchObject({ paper: 150, quantity: 100 });
+    // An unknown run falls back to the pack below it (52 is A6's filled 50; on DL it is 50 again).
+    expect(flyerQuoteLine(flyerDoc("a5", false), { format: "a5", paper: 999, pack: 75 })).toMatchObject({ paper: 150, quantity: 50 });
+    expect(flyerQuoteLine(flyerDoc("a5", false), { format: "a5", paper: 150, pack: 10 })).toMatchObject({ quantity: 100 });
+    expect(flyerQuoteLine(flyerDoc("a6", false), { format: "a6", paper: 150, pack: 52 })).toMatchObject({ quantity: 52 });
+    expect(flyerQuoteLine(flyerDoc("dl", false), { format: "dl", paper: 150, pack: 52 })).toMatchObject({ quantity: 50 });
     // Priced by the existing list (no new prices): two sides × 2.
     const p1 = psLinePrice(one)!;
     const p2 = psLinePrice({ ...one, sides: "two" })!;

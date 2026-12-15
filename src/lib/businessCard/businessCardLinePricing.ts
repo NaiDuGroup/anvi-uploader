@@ -53,8 +53,11 @@ export function isBusinessCardPackRun(
   return productType === "business_card" && customerType === "retail" && isShopBcPack(quantity);
 }
 
+/** What the sell price reads of a paper: its per-sheet rates and its catalogue cost. */
+export type SheetPaperRates = Pick<SheetPaperSnapshot, "retailPricePerSheet" | "dealerPricePerSheet" | "costPerSheet">;
+
 export interface BusinessCardPricingInput {
-  paperSnapshot: SheetPaperSnapshot;
+  paperSnapshot: SheetPaperSnapshot | SheetPaperRates;
   /** Weighted-average purchase cost per sheet (MDL); falls back to the catalog hint. */
   avgPaperCostPerSheet: number | null;
   sheetsUsed: number;
@@ -76,7 +79,7 @@ export interface BusinessCardPricingResult {
 }
 
 export function sheetRateMdl(
-  paper: SheetPaperSnapshot,
+  paper: Pick<SheetPaperSnapshot, "retailPricePerSheet" | "dealerPricePerSheet">,
   customerType: BusinessCardCustomerType,
 ): number {
   return roundMoneyMdl(
@@ -86,7 +89,7 @@ export function sheetRateMdl(
 
 /** Effective paper COGS per sheet: weighted average when available, else catalog hint. */
 export function effectivePaperCostPerSheet(
-  paper: SheetPaperSnapshot,
+  paper: Pick<SheetPaperSnapshot, "costPerSheet">,
   avgPaperCostPerSheet: number | null,
 ): number {
   if (
@@ -161,4 +164,42 @@ export function applyBusinessCardMinimumLineTotal(
     },
     upliftMdl,
   };
+}
+
+/**
+ * THE sell price of a business-card / flyer line on whole sheets — the staff
+ * wizard (`resolveSheetProductLine`) and the storefront print shop
+ * (`printShop/pricing.ts`, flyers) both call this, so the same paper, size,
+ * sides and run cost the same everywhere (owner 2026-12-15): retail business
+ * cards per card ({@link businessCardPerCardRateMdl}), everything else
+ * `sheets × sides × paper rate`, then the production minimum when the product
+ * applies it (`appliesMinimumLineTotal`, `bcMinimumLineTotalMdl`).
+ */
+export function computeSheetProductSellPricing(input: {
+  productType: SheetProductType;
+  paperSnapshot: SheetPaperRates;
+  avgPaperCostPerSheet: number | null;
+  sheetsUsed: number;
+  quantity: number;
+  sides: BusinessCardSides;
+  customerType: BusinessCardCustomerType;
+  /** `sheetProductConfig(productType).appliesMinimumLineTotal`. */
+  appliesMinimumLineTotal: boolean;
+  /** Production setting `bcMinimumLineTotalMdl` (0 = none). */
+  minimumLineTotalMdl: number;
+}): { pricing: BusinessCardPricingResult; upliftMdl: number; perCardRateMdl: number | null } {
+  const perCardRateMdl = businessCardPerCardRateMdl(input.productType, input.sides, input.customerType);
+  const base = computeBusinessCardLinePricing({
+    paperSnapshot: input.paperSnapshot,
+    avgPaperCostPerSheet: input.avgPaperCostPerSheet,
+    sheetsUsed: input.sheetsUsed,
+    sides: input.sides,
+    customerType: input.customerType,
+    perCard: perCardRateMdl != null ? { quantity: input.quantity, rateMdl: perCardRateMdl } : null,
+  });
+  const { pricing, upliftMdl } =
+    input.appliesMinimumLineTotal && perCardRateMdl == null
+      ? applyBusinessCardMinimumLineTotal(base, input.minimumLineTotalMdl)
+      : { pricing: base, upliftMdl: 0 };
+  return { pricing, upliftMdl, perCardRateMdl };
 }

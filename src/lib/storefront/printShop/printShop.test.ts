@@ -44,27 +44,29 @@ const line = (product: PsProductId, over: Partial<PsQuoteLine> = {}): PsQuoteLin
 const total = (l: PsQuoteLine): number | null => psLinePrice(l)?.total ?? null;
 
 describe("prices = the price list", () => {
-  it("flyers: per sheet side 10 (105–150 g) / 12 (200–350 g), A6 = A4 / 4, two sides × 2", () => {
-    // Price list page 12: A5 5–6, A4 10–12 per sheet; A6 = A4 / 4.
+  it("flyers: per sheet side 10 (105–150 g) / 12 (200–300 g) / 14 (350 g, the paper card), A6 = A4 / 4, two sides × 2", () => {
+    // Full sheets (100 = 25 A6 / 50 A5 / 100 A4 sheets): the per-piece price is the sheet rate ÷ pieces.
     const per = (format: string, paper: number, sides: "one" | "two") =>
       psLinePrice(line("flyers", { format, paper, sides, quantity: 100 }))!.unitPrice;
-    expect([per("a6", 105, "one"), per("a6", 150, "one"), per("a6", 200, "one"), per("a6", 350, "one")]).toEqual([2.5, 2.5, 3, 3]);
+    expect([per("a6", 105, "one"), per("a6", 150, "one"), per("a6", 200, "one"), per("a6", 350, "one")]).toEqual([2.5, 2.5, 3, 3.5]);
     expect([per("a5", 150, "one"), per("a5", 300, "one")]).toEqual([5, 6]);
     expect([per("a4", 105, "one"), per("a4", 250, "one")]).toEqual([10, 12]);
-    expect([per("dl", 150, "one"), per("dl", 200, "one")]).toEqual([3.33, 4]);
+    // DL: 3 a sheet, 100 → 34 whole sheets.
+    expect([per("dl", 150, "one"), per("dl", 200, "one")]).toEqual([3.4, 4.08]);
     expect([per("a6", 150, "two"), per("a5", 300, "two"), per("a4", 300, "two")]).toEqual([5, 12, 24]);
   });
 
-  it("flyers: pack totals (whole lei), no run discount", () => {
-    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50 }))).toBe(125);
+  it("flyers: whole sheets (the last one charged in full), no run discount", () => {
+    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50 }))).toBe(130);
+    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 52 }))).toBe(130);
     expect(total(line("flyers", { format: "a6", paper: 150, quantity: 1000 }))).toBe(2500);
     expect(total(line("flyers", { format: "a5", paper: 200, sides: "two", quantity: 500 }))).toBe(6000);
-    expect(total(line("flyers", { format: "dl", paper: 150, quantity: 50 }))).toBe(167);
-    expect(total(line("flyers", { format: "dl", paper: 150, quantity: 1000 }))).toBe(3333);
+    expect(total(line("flyers", { format: "dl", paper: 150, quantity: 50 }))).toBe(170);
+    expect(total(line("flyers", { format: "dl", paper: 150, quantity: 1000 }))).toBe(3340);
   });
 
-  it("350 g is priced like the price list (12 a side), not the catalog's 14", () => {
-    expect(psLinePrice(line("flyers", { format: "a4", paper: 350, quantity: 50 }))!.unitPrice).toBe(12);
+  it("350 g is priced at the paper card's 14 a side (as the wizard), no longer the price list's 12", () => {
+    expect(psLinePrice(line("flyers", { format: "a4", paper: 350, quantity: 50 }))!.unitPrice).toBe(14);
   });
 
   it("invitations and menus: Clasic Mat 10 one side / 25 both sides per piece, every size", () => {
@@ -89,14 +91,14 @@ describe("prices = the price list", () => {
     expect(total(line("stickerSheets", { quantity: 10, cut: true }))).toBe(250);
   });
 
-  it("lamination per piece by pouch: A6 5/10, A5 10/20, A4 15/25 (gloss / matte)", () => {
+  it("flyer lamination per piece by pouch: A6 5/10, A5 10/20, A4 15/25 (gloss / matte)", () => {
     const lam = (id: PsProductId, format: string, l: "gloss" | "matte") =>
       psLinePrice(line(id, { format, lamination: l, quantity: psProduct(id)!.packs[0]! }))!.laminationPerPiece;
     expect([lam("flyers", "a6", "gloss"), lam("flyers", "a6", "matte")]).toEqual([5, 10]);
     expect([lam("flyers", "a5", "gloss"), lam("flyers", "a5", "matte")]).toEqual([10, 20]);
     expect([lam("flyers", "a4", "gloss"), lam("flyers", "a4", "matte")]).toEqual([15, 25]);
     expect(lam("calendarPoster", "a4", "matte")).toBe(25);
-    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50, lamination: "gloss" }))).toBe(375);
+    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50, lamination: "gloss" }))).toBe(380);
   });
 
   it("business cards: rounded corners +0.5 / card, laminated card 4.5", () => {

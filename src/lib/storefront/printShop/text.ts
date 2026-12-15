@@ -23,7 +23,8 @@ export const PS_TEXT = {
   laminationNone: L("Fără", "Без ламинации", "None"),
   laminationGloss: L("Lucioasă", "Глянцевая", "Gloss"),
   laminationMatte: L("Mată", "Матовая", "Matte"),
-  laminationExtra: L("+{price} / buc.", "+{price} / шт.", "+{price} / pc"),
+  /** The lamination's extra on the whole line (flyers: pouch per piece; postcards: per sheet). */
+  laminationExtra: L("+{price} la tiraj", "+{price} к тиражу", "+{price} for the run"),
   cut: L("Tăiere", "Резка", "Cutting"),
   cutNo: L("Simplu (foaia întreagă)", "Простые (лист целиком)", "Plain (whole sheet)"),
   cutYes: L("Decupat pe contur", "С вырезкой по контуру", "Die-cut along the outline"),
@@ -78,6 +79,13 @@ export const PS_TEXT = {
   pricePerPiece: L("{price} / buc. · {n} buc.", "{price} / шт. · {n} шт.", "{price} / pc · {n} pcs"),
   /** Pack price not a whole number of lei per piece (DL flyers 167 / 50): the pack total is the price, this is a hint. */
   pricePerPieceApprox: L("≈ {price} / buc. · {n} buc.", "≈ {price} / шт. · {n} шт.", "≈ {price} / pc · {n} pcs"),
+  /** The run rounded up to whole sheets costs the same (owner 2026-12-15). */
+  wholeSheetOffer: L(
+    "Pentru același preț — {more} buc. în loc de {n} (foaia se tipărește întreagă)",
+    "За ту же цену — {more} шт. вместо {n} (лист печатается целиком)",
+    "For the same price — {more} pcs instead of {n} (the sheet is printed whole)",
+  ),
+  wholeSheetTake: L("Ia {more} buc.", "Взять {more} шт.", "Take {more} pcs"),
   pricePerSheet: L("{price} / foaie · {n}", "{price} / лист · {n}", "{price} / sheet · {n}"),
   fromPerPiece: L("de la {price} / buc.", "от {price} / шт.", "from {price} / pc"),
   onRequestTitle: L("La cerere", "По запросу", "On request"),

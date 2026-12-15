@@ -92,9 +92,8 @@ import {
   sheetsForQuantity,
 } from "@/lib/businessCard/businessCardSheetLayout";
 import {
-  applyBusinessCardMinimumLineTotal,
-  businessCardPerCardRateMdl,
   computeBusinessCardLinePricing,
+  computeSheetProductSellPricing,
   isBusinessCardPackRun,
 } from "@/lib/businessCard/businessCardLinePricing";
 import { sheetPaperToSnapshot } from "@/lib/businessCard/toSheetPaperSnapshot";
@@ -675,23 +674,37 @@ export async function resolveSheetProductLine(input: {
   const acct = await getOrCreateAccountingSettings();
   const prod = parseProductionCostsJson(acct.productionCosts);
 
-  // Retail business cards: the storefront's per-card price, same as the shop.
-  const perCardRateMdl = input.shopPack
-    ? null
-    : businessCardPerCardRateMdl(input.productType, input.sides, input.customerType);
-  const base = computeBusinessCardLinePricing({
+  // One engine with the storefront print shop (`computeSheetProductSellPricing`):
+  // retail business cards per card, the rest per sheet side (+ the minimum).
+  const engine = computeSheetProductSellPricing({
+    productType: input.productType,
     paperSnapshot,
     avgPaperCostPerSheet: paper.avgCostPerSheet,
     sheetsUsed,
+    quantity,
     sides: input.sides,
     customerType: input.customerType,
-    perCard: perCardRateMdl != null ? { quantity, rateMdl: perCardRateMdl } : null,
+    appliesMinimumLineTotal: config.appliesMinimumLineTotal,
+    minimumLineTotalMdl: prod.bcMinimumLineTotalMdl,
   });
+  const perCardRateMdl = input.shopPack ? null : engine.perCardRateMdl;
   const { pricing, upliftMdl } = input.shopPack
-    ? { pricing: shopPackPricing(base, input.shopPack.totalSellPriceMdl, sheetsUsed, input.sides), upliftMdl: 0 }
-    : config.appliesMinimumLineTotal && perCardRateMdl == null
-      ? applyBusinessCardMinimumLineTotal(base, prod.bcMinimumLineTotalMdl)
-      : { pricing: base, upliftMdl: 0 };
+    ? {
+        pricing: shopPackPricing(
+          computeBusinessCardLinePricing({
+            paperSnapshot,
+            avgPaperCostPerSheet: paper.avgCostPerSheet,
+            sheetsUsed,
+            sides: input.sides,
+            customerType: input.customerType,
+          }),
+          input.shopPack.totalSellPriceMdl,
+          sheetsUsed,
+          input.sides,
+        ),
+        upliftMdl: 0,
+      }
+    : { pricing: engine.pricing, upliftMdl: engine.upliftMdl };
 
   const businessCardLineData: BusinessCardLineData = {
     paperSnapshot,

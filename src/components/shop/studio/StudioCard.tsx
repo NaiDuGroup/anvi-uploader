@@ -822,6 +822,12 @@ function FlyerOptions({
               {ft("packOption", { n })}
             </button>
           ))}
+          {p.packs.includes(pack) ? null : (
+            // A run filled to whole sheets (52 A6, from the cart's same-price offer).
+            <button type="button" aria-pressed data-studio-flyer-pack={pack} className={chip(true)}>
+              {ft("packOption", { n: pack })}
+            </button>
+          )}
         </div>
       </fieldset>
       {canLaminate ? (

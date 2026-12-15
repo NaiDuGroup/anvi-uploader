@@ -46,7 +46,7 @@ import { resolveShopBusinessCardLine } from "./businessCardShop";
 const GSMS = [105, 150, 200, 250, 300, 350] as const;
 const RETAIL: Record<number, number> = { 105: 10, 150: 10, 200: 12, 250: 12, 300: 12, 350: 14 };
 const idOf = (g: number) => `00000000-0000-4000-8000-000000000${g}`;
-const PAPERS = GSMS.map((g) => ({ id: idOf(g), name: `A4+ ${g}gr`, gsm: g }));
+const PAPERS = GSMS.map((g) => ({ id: idOf(g), name: `A4+ ${g}gr`, gsm: g, retailPricePerSheet: RETAIL[g]! }));
 
 function pricing(id: string) {
   const g = GSMS.find((x) => idOf(x) === id)!;
@@ -119,9 +119,17 @@ describe("quote = config price = stored flyer line, every product", () => {
     }
   });
 
-  it("the 350 g line keeps the price-list 12, though the catalog paper says 14", async () => {
+  it("the 350 g line is priced at the paper card's rate (14 a side), as in the wizard", async () => {
     const line = ps({ product: "flyers", format: "a4", paper: 350, quantity: 50 });
-    expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: 600 });
+    expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: 700 });
+  });
+
+  it("the paper card's rate in the database wins over the code mirror (one source with the wizard)", async () => {
+    db.sheetPaper.findMany.mockResolvedValue(PAPERS.map((p) => (p.gsm === 300 ? { ...p, retailPricePerSheet: 13 } : p)));
+    const line = ps({ product: "flyers", format: "a6", paper: 300, quantity: 50 });
+    // 50 A6 → 13 sheets × 13 lei.
+    expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: 169 });
+    expect((await resolveShopPrintSheetLine(line)).totalSellPriceMdl).toBe(169);
   });
 
   it("no paper of that weight → price unavailable (never 0)", async () => {

@@ -9,6 +9,8 @@ import { designLineVariantId, designVariantMismatch, isStudioQuoteKind, shopEdit
 import { formatPrice } from "@/lib/storefront/format";
 import { itemsLabel, type ShopLang, type ShopT } from "@/lib/storefront/i18n";
 import { psSheetsText } from "@/lib/storefront/printShop/text";
+import { psWholeSheetOffer } from "@/lib/storefront/printShop/pricing";
+import { WholeSheetOffer } from "./WholeSheetOffer";
 import {
   cartLineText,
   lineMadeToOrderDays,
@@ -177,6 +179,9 @@ function CartRow({
   const limit: number | null = lineStockLimit(line.quote, labels);
   const short = lineStockShortage(line.quote, labels);
   const mtoDays: number | null = lineMadeToOrderDays(line.quote, labels);
+  // Print shop: the run that fills the last sheet for the same price (shown when the live total agrees).
+  const sheetOffer = line.quote.kind === "sheetShop" ? psWholeSheetOffer(line.quote) : null;
+  const showSheetOffer: boolean = sheetOffer != null && total != null && total === sheetOffer.total && !loading;
   return (
     <li className="grid grid-cols-[88px_minmax(0,1fr)] gap-4 border-b border-(--line) pb-4 sm:grid-cols-[120px_minmax(0,1fr)_auto] sm:gap-5">
       <Link href={href(`/shop/p/${text.slug}`)} aria-label={text.title}>
@@ -234,6 +239,18 @@ function CartRow({
               {t("studioFileOtherVariantFix")}
             </Link>
           </span>
+        ) : null}
+        {showSheetOffer && sheetOffer && line.quote.kind === "sheetShop" ? (
+          <WholeSheetOffer
+            compact
+            lang={lang}
+            quantity={line.quote.quantity}
+            more={sheetOffer.quantity}
+            onTake={() =>
+              line.quote.kind === "sheetShop" &&
+              dispatchCart({ type: "update", line: { ...line, quote: { ...line.quote, quantity: sheetOffer.quantity }, lastTotal: null } })
+            }
+          />
         ) : null}
         {result && !result.ok ? (
           <span role="alert" className="text-sm text-(--err)">
