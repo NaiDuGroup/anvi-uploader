@@ -13,7 +13,10 @@ import {
   stickerRoundSheets,
   stickerSheetSummaryRu,
   stickerSheetsForQuantity,
+  stickerPreviewFromLineData,
+  stickerSheetPrintLayout,
 } from "./stickerSheet";
+import { rectsOverlap, sheetMarkKeepOutRectsMm } from "@/lib/cutContour/marks";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { stickerLineInputSchema } from "@/lib/validations";
 import { keepStoredSheetLinePricing } from "@/lib/businessCard/keepStoredSheetLinePricing";
@@ -28,7 +31,8 @@ describe("sticker sheet layout (A3+ 320×450, 12 mm marks, 3 mm gap)", () => {
     expect(perSheet(70, 70)).toBe(20);
   });
   it("counts the sample sizes", () => {
-    expect(perSheet(30, 30)).toBe(117);
+    // 9 × 13 grid; 5 cells next to the marks / sheet number stay empty (was 117).
+    expect(perSheet(30, 30)).toBe(112);
     expect(perSheet(50, 50)).toBe(40);
     expect(perSheet(90, 50)).toBe(24);
     expect(perSheet(50, 90)).toBe(24);
@@ -40,7 +44,7 @@ describe("sticker sheet layout (A3+ 320×450, 12 mm marks, 3 mm gap)", () => {
   });
   it("A4+ (225×320, own 12 mm marks) holds fewer", () => {
     expect(perSheet(65, 65, "A4+")).toBe(12);
-    expect(perSheet(30, 30, "A4+")).toBe(54);
+    expect(perSheet(30, 30, "A4+")).toBe(48);
     expect(perSheet(50, 50, "A4+")).toBe(15);
   });
   it("keeps the grid inside the mark margin", () => {
@@ -54,6 +58,70 @@ describe("sticker sheet layout (A3+ 320×450, 12 mm marks, 3 mm gap)", () => {
   });
   it("0 when it does not fit", () => {
     expect(perSheet(300, 300)).toBe(0);
+  });
+});
+
+describe("sticker sheet layout keeps the CameraCut marks and the sheet number clear", () => {
+  it("prod lines: #11669 90×20 → 54 (3 × 18), #11637 50×33 → 64 turned", () => {
+    const a = computeStickerSheetLayout({ format: "A3+", widthMm: 90, heightMm: 20, marginMm: 12, gapMm: 3 });
+    expect(a.cardsPerSheet).toBe(54);
+    expect(a.skippedCells).toEqual([]);
+    const b = computeStickerSheetLayout({ format: "A3+", widthMm: 50, heightMm: 33, marginMm: 12, gapMm: 3 });
+    expect(b.cardsPerSheet).toBe(64);
+    expect(b.rotated).toBe(true);
+  });
+
+  it("no sticker touches a mark square (+1 mm) or the number zone, for many sizes", () => {
+    for (const format of ["A3+", "A4+"] as const) {
+      const W = format === "A3+" ? 320 : 225;
+      const H = format === "A3+" ? 450 : 320;
+      const zones = sheetMarkKeepOutRectsMm(W, H);
+      // Corner squares 4.5–15.5 mm from the edges.
+      expect(zones[0]).toEqual({ x0: 4.5, y0: 4.5, x1: 15.5, y1: 15.5 });
+      for (let w = 10; w <= 160; w += 7) {
+        for (let h = 10; h <= 160; h += 11) {
+          const l = computeStickerSheetLayout({ format, widthMm: w, heightMm: h, marginMm: 12, gapMm: 3 });
+          expect(l.placements).toHaveLength(l.cardsPerSheet);
+          expect(l.cardsPerSheet).toBe(l.columns * l.rows - l.skippedCells.length);
+          for (const p of l.placements) {
+            const r = { x0: p.xCm * 10, y0: p.yCm * 10, x1: (p.xCm + p.widthCm) * 10, y1: (p.yCm + p.heightCm) * 10 };
+            for (const z of zones) expect(rectsOverlap(r, z), `${format} ${w}×${h} at ${r.x0},${r.y0}`).toBe(false);
+            expect(r.x0).toBeGreaterThanOrEqual(12 - 1e-6);
+            expect(r.x1).toBeLessThanOrEqual(W - 12 + 1e-6);
+          }
+        }
+      }
+    }
+  });
+
+  it("the stored line, the board preview and the print agree; old lines are re-laid", () => {
+    const built = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "contour",
+      widthMm: 30,
+      heightMm: 30,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 500,
+      customerType: "retail",
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.data.cardsPerSheet).toBe(112);
+    expect(built.data.stickerSheet!.skippedCells).toHaveLength(5);
+    expect(built.data.sheetsUsed).toBe(5);
+    const printed = stickerSheetPrintLayout(built.data)!;
+    expect(printed.layout.cardsPerSheet).toBe(112);
+    expect(printed.sheets).toBe(5);
+    expect(printed.perSheetChanged).toBe(false);
+    expect(stickerPreviewFromLineData(built.data)!.skippedCells).toEqual(built.data.stickerSheet!.skippedCells);
+    // A line saved with the old 117-per-sheet grid: 4.27 → 5 sheets stored; 500 / 112 → 5 still.
+    const old = { ...built.data, cardsPerSheet: 117, sheetsUsed: 5, quantity: 585 };
+    const p2 = stickerSheetPrintLayout(old)!;
+    expect(p2.perSheetChanged).toBe(true);
+    expect(p2.sheets).toBe(6);
   });
 });
 

@@ -24,7 +24,8 @@
  * ({@link normalizeStickerSheetFormat}).
  */
 
-import { computeBusinessCardSheetLayout, type BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
+import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
+import { rectsOverlap, sheetMarkKeepOutEdgeMm, sheetMarkKeepOutRectsMm } from "@/lib/cutContour/marks";
 import {
   BUSINESS_CARD_LAYOUT_ALGORITHM_VERSION,
   type BusinessCardCustomerType,
@@ -160,10 +161,27 @@ export function stickerFootprintMm(
   return shape === "circle" ? { widthMm, heightMm: widthMm } : { widthMm, heightMm };
 }
 
+/** Sticker grid on a sheet: a business-card style grid minus the cells kept clear of the marks. */
+export interface StickerSheetLayout extends BusinessCardSheetLayout {
+  /** Grid cells left empty (row × columns + column): they would touch a camera mark or the sheet number. */
+  skippedCells: number[];
+}
+
+const FIT_EPS = 1e-6;
+
+function fitCount(availableMm: number, slotMm: number, gapMm: number): number {
+  if (!(slotMm > 0) || !(availableMm > 0)) return 0;
+  return Math.max(0, Math.floor((availableMm + gapMm + FIT_EPS) / (slotMm + gapMm)));
+}
+
 /**
  * Grid of identical stickers on one sheet: the usable area (sheet minus the
- * camera-mark margin) packed with the gap, both orientations tried. Placements
- * are in full-sheet coordinates.
+ * margin) packed with the gap, both orientations tried. Stickers never touch
+ * the CameraCut marks (squares 5.5–14.5 mm from the edges at the corners) nor
+ * the sheet number bottom-centre, +1 mm: grid cells that would are left
+ * empty, or the grid moves up / the margin grows to 15.5 mm — whichever fits
+ * the most. Placements are in full-sheet coordinates (reading order). The
+ * ONE per-sheet count of a sticker line: wizard, pricing, board and PDFs.
  */
 export function computeStickerSheetLayout(input: {
   format: StickerSheetFormat;
@@ -171,24 +189,119 @@ export function computeStickerSheetLayout(input: {
   heightMm: number;
   marginMm: number;
   gapMm: number;
-}): BusinessCardSheetLayout {
+}): StickerSheetLayout {
   const spec = STICKER_SHEET_FORMAT_SPECS[input.format];
-  const marginCm = Math.max(0, input.marginMm) / 10;
-  const usable = computeBusinessCardSheetLayout({
-    sheetWidthCm: spec.widthCm - 2 * marginCm,
-    sheetHeightCm: spec.heightCm - 2 * marginCm,
-    cardWidthCm: input.widthMm / 10,
-    cardHeightCm: input.heightMm / 10,
-    gapCm: Math.max(0, input.gapMm) / 10,
-  });
+  const W = spec.widthCm * 10;
+  const H = spec.heightCm * 10;
+  const gap = Math.max(0, input.gapMm);
+  const baseMargin = Math.max(0, input.marginMm);
+  const keepOut = sheetMarkKeepOutRectsMm(W, H);
+  const margins = [...new Set([baseMargin, Math.max(baseMargin, sheetMarkKeepOutEdgeMm())])];
+
+  type Cand = {
+    rotated: boolean;
+    slotW: number;
+    slotH: number;
+    columns: number;
+    rows: number;
+    x0: number;
+    y0: number;
+    skipped: number[];
+    count: number;
+  };
+  let best: Cand | null = null;
+  for (const rotated of [false, true]) {
+    const slotW = rotated ? input.heightMm : input.widthMm;
+    const slotH = rotated ? input.widthMm : input.heightMm;
+    for (const m of margins) {
+      const columns = fitCount(W - 2 * m, slotW, gap);
+      const rows = fitCount(H - 2 * m, slotH, gap);
+      if (columns === 0 || rows === 0) continue;
+      const blockW = columns * slotW + (columns - 1) * gap;
+      const blockH = rows * slotH + (rows - 1) * gap;
+      const x0 = m + (W - 2 * m - blockW) / 2;
+      const centred = m + (H - 2 * m - blockH) / 2;
+      // Centred first; else the block pushed to the top margin (clears the number), or the bottom.
+      for (const y0 of [...new Set([centred, m, H - m - blockH])]) {
+        const skipped: number[] = [];
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < columns; c++) {
+            const cell = {
+              x0: x0 + c * (slotW + gap),
+              y0: y0 + r * (slotH + gap),
+              x1: x0 + c * (slotW + gap) + slotW,
+              y1: y0 + r * (slotH + gap) + slotH,
+            };
+            if (keepOut.some((k) => rectsOverlap(cell, k))) skipped.push(r * columns + c);
+          }
+        }
+        const count = columns * rows - skipped.length;
+        if (
+          !best ||
+          count > best.count ||
+          (count === best.count && skipped.length < best.skipped.length)
+        ) {
+          best = { rotated, slotW, slotH, columns, rows, x0, y0, skipped, count };
+        }
+      }
+    }
+  }
+
+  if (!best || best.count === 0) {
+    return {
+      sheetWidthCm: spec.widthCm,
+      sheetHeightCm: spec.heightCm,
+      slotWidthCm: input.widthMm / 10,
+      slotHeightCm: input.heightMm / 10,
+      rotated: false,
+      columns: 0,
+      rows: 0,
+      cardsPerSheet: 0,
+      gapCm: gap / 10,
+      marginXCm: 0,
+      marginYCm: 0,
+      placements: [],
+      skippedCells: [],
+    };
+  }
+  const b = best;
+  const skip = new Set(b.skipped);
+  const placements: StickerSheetLayout["placements"][number][] = [];
+  for (let r = 0; r < b.rows; r++) {
+    for (let c = 0; c < b.columns; c++) {
+      if (skip.has(r * b.columns + c)) continue;
+      const index = placements.length + 1;
+      placements.push({
+        tileId: `card-${index}`,
+        label: `${index}/${b.count}`,
+        xCm: (b.x0 + c * (b.slotW + gap)) / 10,
+        yCm: (b.y0 + r * (b.slotH + gap)) / 10,
+        widthCm: b.slotW / 10,
+        heightCm: b.slotH / 10,
+        rotated: b.rotated,
+      });
+    }
+  }
   return {
-    ...usable,
     sheetWidthCm: spec.widthCm,
     sheetHeightCm: spec.heightCm,
-    marginXCm: usable.marginXCm + marginCm,
-    marginYCm: usable.marginYCm + marginCm,
-    placements: usable.placements.map((p) => ({ ...p, xCm: p.xCm + marginCm, yCm: p.yCm + marginCm })),
+    slotWidthCm: b.slotW / 10,
+    slotHeightCm: b.slotH / 10,
+    rotated: b.rotated,
+    columns: b.columns,
+    rows: b.rows,
+    cardsPerSheet: b.count,
+    gapCm: gap / 10,
+    marginXCm: b.x0 / 10,
+    marginYCm: b.y0 / 10,
+    placements,
+    skippedCells: b.skipped,
   };
+}
+
+/** Corner radius (mm) of a «rounded» sticker — the preview and the cut line agree. */
+export function stickerCornerRadiusMm(widthMm: number, heightMm: number): number {
+  return Math.min(widthMm, heightMm) * 0.15;
 }
 
 /** Sheets for a run in pieces (whole sheets, rounded up; A4+ to an even count). */
@@ -261,6 +374,8 @@ export interface StickerSheetLineInfo {
   /** A3+ sticker sheets written off (one per A4+ pair). */
   paperSheetsUsed: number;
   tierMinSheets: number | null;
+  /** Grid cells left empty next to the camera marks / sheet number (absent on lines saved before 2026-12). */
+  skippedCells?: number[];
 }
 
 export const STICKER_SHAPE_LABEL_RU: Record<StickerShape, string> = {
@@ -437,6 +552,7 @@ export function buildStickerSheetLineData(
       gapMm: settings.gapMm,
       paperSheetsUsed,
       tierMinSheets: pricing.tierMinSheets,
+      ...(layout.skippedCells.length > 0 ? { skippedCells: layout.skippedCells } : {}),
     },
   };
   return { ok: true, data };
@@ -457,13 +573,53 @@ export interface StickerSheetPreviewData {
   gapCm: number;
   marginXCm: number;
   marginYCm: number;
+  /** Grid cells left empty (row × columns + column). */
+  skippedCells?: readonly number[];
+  /** Stickers turned 90° on the sheet (artwork width runs down). */
+  rotated?: boolean;
+  /** Sticker size as ordered (mm), for the corner radius / artwork. */
+  stickerWidthMm?: number;
+  stickerHeightMm?: number;
 }
 
-/** Preview data from a stored sticker line (null for other sheet lines). */
-export function stickerPreviewFromLineData(data: BusinessCardLineData): StickerSheetPreviewData | null {
+/**
+ * What the workshop prints for a stored sticker line: the layout recomputed
+ * with the current rule (marks kept clear — lines saved before it may hold
+ * fewer per sheet now) and the sheets that takes (never fewer than stored).
+ */
+export function stickerSheetPrintLayout(data: BusinessCardLineData): {
+  layout: StickerSheetLayout;
+  format: StickerSheetFormat;
+  sheets: number;
+  /** The stored per-sheet count no longer fits (old line, stickers on the marks). */
+  perSheetChanged: boolean;
+} | null {
   const st = data.stickerSheet;
   if (!st) return null;
   const format = normalizeStickerSheetFormat(st.format) ?? "A3+";
+  const layout = computeStickerSheetLayout({
+    format,
+    widthMm: st.widthMm,
+    heightMm: st.heightMm,
+    marginMm: st.marginMm,
+    gapMm: st.gapMm,
+  });
+  if (layout.cardsPerSheet === 0) return null;
+  const needed = stickerSheetsForQuantity(data.quantity, layout.cardsPerSheet, format);
+  return {
+    layout,
+    format,
+    sheets: Math.max(data.sheetsUsed, needed),
+    perSheetChanged: layout.cardsPerSheet !== data.cardsPerSheet,
+  };
+}
+
+/** Preview data of a stored sticker line — the layout the workshop prints (null for other sheet lines). */
+export function stickerPreviewFromLineData(data: BusinessCardLineData): StickerSheetPreviewData | null {
+  const st = data.stickerSheet;
+  const printed = stickerSheetPrintLayout(data);
+  if (!st || !printed) return null;
+  const { layout, format } = printed;
   const spec = STICKER_SHEET_FORMAT_SPECS[format];
   return {
     shape: st.shape,
@@ -472,12 +628,16 @@ export function stickerPreviewFromLineData(data: BusinessCardLineData): StickerS
     sheetWidthCm: spec.widthCm,
     sheetHeightCm: spec.heightCm,
     marginMm: st.marginMm,
-    columns: data.layout.columns,
-    rows: data.layout.rows,
-    slotWidthCm: data.layout.slotWidthCm,
-    slotHeightCm: data.layout.slotHeightCm,
-    gapCm: data.layout.gapCm,
-    marginXCm: data.layout.marginXCm,
-    marginYCm: data.layout.marginYCm,
+    columns: layout.columns,
+    rows: layout.rows,
+    slotWidthCm: layout.slotWidthCm,
+    slotHeightCm: layout.slotHeightCm,
+    gapCm: layout.gapCm,
+    marginXCm: layout.marginXCm,
+    marginYCm: layout.marginYCm,
+    ...(layout.skippedCells.length ? { skippedCells: layout.skippedCells } : {}),
+    rotated: layout.rotated,
+    stickerWidthMm: st.widthMm,
+    stickerHeightMm: st.heightMm,
   };
 }
