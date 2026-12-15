@@ -211,8 +211,43 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
     expect(log?.userId).toBe(staffId);
   });
 
+  it("a fixed promo larger than the new lines: price 0, the discount applied only up to it", async () => {
+    const before = await loadOrder();
+    const delivery = Number(before.deliveryPriceMdl);
+    await prisma.order.update({ where: { id: orderId }, data: { promoCode: "IT500", promoDiscountMdl: 500 } });
+    const res = await patchAdminOrder(
+      req(`/api/admin/orders/${orderId}`, "PATCH", {
+        phone: PHONE,
+        price: 300,
+        lines: [
+          {
+            orderLineId: before.orderLines[0]!.id,
+            productType: "mug",
+            mugProductId: mug,
+            shopTotalMdl: 300,
+            files: [{ fileId: before.orderLines[0]!.files[0]!.id, copies: 3, color: "color" }],
+          },
+        ],
+      }),
+      ctx(orderId),
+    );
+    expect(res.status, await res.clone().text()).toBe(200);
+    const after = await loadOrder();
+    expect(Number(after.price)).toBe(0);
+    expect(Number(after.promoDiscountMdl)).toBe(300 + delivery);
+    const view = buildShopOrderView(after);
+    expect([view.total, view.subtotal, view.discount]).toEqual([0, 300, 300 + delivery]);
+  });
+
   it("is blocked once paid online, and once in the workshop", async () => {
     const body = { phone: PHONE, price: 420, lines: [{ productType: "mug", mugProductId: mug, files: [{ fileName: "x.png", fileUrl: "uploads/x.png", copies: 1, color: "color" }] }] };
+    await prisma.order.update({ where: { id: orderId }, data: { isPaid: true } });
+    let paid = await patchAdminOrder(req(`/api/admin/orders/${orderId}`, "PATCH", body), ctx(orderId));
+    expect(paid.status).toBe(409);
+    expect((await paid.json()).reason).toBe("paid_on_delivery");
+    await prisma.order.update({ where: { id: orderId }, data: { isPaid: false, paymentProvider: "paynet", paymentStatus: "failed" } });
+    paid = await patchAdminOrder(req(`/api/admin/orders/${orderId}`, "PATCH", body), ctx(orderId));
+    expect((await paid.json()).reason).toBe("online_payment");
     await prisma.order.update({ where: { id: orderId }, data: { paymentProvider: "paynet", paymentStatus: "paid" } });
     let res = await patchAdminOrder(req(`/api/admin/orders/${orderId}`, "PATCH", body), ctx(orderId));
     expect(res.status).toBe(409);
@@ -222,5 +257,60 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
     expect(res.status).toBe(409);
     expect((await res.json()).reason).toBe("in_workshop");
     expect(await mugStock(mug)).toBe(17);
+  });
+
+  it("flyers sold as a pack of 50: a re-save keeps 50 and the pack price, even if the wizard sends 52", async () => {
+    const key = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-flyer.png`;
+    await saveLocalFile(key, Buffer.from("flyer"));
+    const res = await runShopCheckout(
+      {
+        locale: "ro",
+        customer: { name: "IT ShopEdit", phone: PHONE, email: `it-shop-edit-${STAMP}@example.test` },
+        delivery: { method: "pickup" },
+        lines: [
+          {
+            quote: { kind: "sheetShop", product: "flyers", format: "a6", paper: 300, sides: "one", quantity: 50 },
+            files: [{ fileKey: key, fileName: "flyer.png" }],
+            title: "Flyere",
+          },
+        ],
+        acceptTerms: true,
+        submitId: randomUUID(),
+      },
+      process.env,
+      { payOnDelivery: true },
+    );
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const id = res.body.orderId as string;
+    const line = await prisma.orderLine.findFirstOrThrow({ where: { orderId: id }, include: { files: true } });
+    const data = line.businessCardLineData as { quantity: number; totalSellPriceMdl: number; presetId: string; sides: string };
+    expect(data.quantity).toBe(50);
+    const shopTotal = (line.shopLineData as { total: number }).total;
+    const patch = await patchAdminOrder(
+      req(`/api/admin/orders/${id}`, "PATCH", {
+        phone: PHONE,
+        price: shopTotal,
+        lines: [
+          {
+            orderLineId: line.id,
+            productType: "flyer",
+            sheetPaperId: line.sheetPaperId,
+            cardSides: data.sides,
+            cardPresetId: data.presetId,
+            quantity: 52,
+            manualLineTotalMdl: shopTotal,
+            shopTotalMdl: shopTotal,
+            files: [{ fileId: line.files[0]!.id, copies: 52, color: "color" }],
+          },
+        ],
+      }),
+      ctx(id),
+    );
+    expect(patch.status, await patch.clone().text()).toBe(200);
+    const after = await prisma.orderLine.findFirstOrThrow({ where: { orderId: id } });
+    const afterData = after.businessCardLineData as { quantity: number; totalSellPriceMdl: number; pricingSource?: string; artworkFit?: string };
+    expect(afterData).toMatchObject({ quantity: 50, totalSellPriceMdl: shopTotal, pricingSource: "shop_pack", artworkFit: "cover" });
+    expect(after.shopLineData).toEqual(line.shopLineData);
+    expect(Number((await prisma.order.findUniqueOrThrow({ where: { id } })).price)).toBe(shopTotal);
   });
 });

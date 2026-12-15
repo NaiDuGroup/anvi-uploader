@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { carryShopSheetFields, shopLineDataAfterEdit } from "./shopOrderEdit";
+import { carryShopSheetFields, shopLineDataAfterEdit, shopPackRunToKeep } from "./shopOrderEdit";
 
 describe("carryShopSheetFields", () => {
   it("keeps the checkout's artwork fit and shop product on a re-resolved sheet line", () => {
@@ -59,5 +59,43 @@ describe("shopLineDataAfterEdit", () => {
     });
     expect(shopLineDataAfterEdit(null, { quantity: null, total: 90 }, null)).toMatchObject({ title: "Poziție adăugată de studio", quantity: 1 });
     expect(shopLineDataAfterEdit(null, { quantity: 1, total: null }, "ru")).toBeNull();
+  });
+});
+
+describe("shopPackRunToKeep", () => {
+  const stored = {
+    productType: "flyer",
+    sheetPaperId: "p300",
+    businessCardLineData: {
+      pricingSource: "shop_pack",
+      quantity: 50,
+      cardsPerSheet: 4,
+      sides: "one",
+      presetId: "flyer_a6",
+      totalSellPriceMdl: 150,
+      pricePerCardMdl: 3,
+      paperSnapshot: { id: "p300" },
+    },
+  };
+  const input = { productType: "flyer", sheetPaperId: "p300", cardSides: "one", cardPresetId: "flyer_a6" };
+
+  it("keeps the buyer's run and pack price, also when the wizard rounded it up to whole sheets", () => {
+    const keep = { quantity: 50, shopPack: { totalSellPriceMdl: 150, pricePerCardMdl: 3 } };
+    expect(shopPackRunToKeep(stored, { ...input, quantity: 50 })).toEqual(keep);
+    expect(shopPackRunToKeep(stored, { ...input, quantity: 52 })).toEqual(keep);
+  });
+
+  it("uses the calculated pack price under a staff manual price", () => {
+    const manual = { ...stored, businessCardLineData: { ...stored.businessCardLineData, totalSellPriceMdl: 120, computedTotalSellPriceMdl: 150 } };
+    expect(shopPackRunToKeep(manual, { ...input, quantity: 50 })?.shopPack.totalSellPriceMdl).toBe(150);
+  });
+
+  it("lets go once the staff change the run, paper, sides or size, and for studio lines", () => {
+    expect(shopPackRunToKeep(stored, { ...input, quantity: 100 })).toBeNull();
+    expect(shopPackRunToKeep(stored, { ...input, quantity: 50, sheetPaperId: "p250" })).toBeNull();
+    expect(shopPackRunToKeep(stored, { ...input, quantity: 50, cardSides: "two" })).toBeNull();
+    expect(shopPackRunToKeep(stored, { ...input, quantity: 50, cardPresetId: "flyer_a5" })).toBeNull();
+    const studio = { ...stored, businessCardLineData: { ...stored.businessCardLineData, pricingSource: undefined } };
+    expect(shopPackRunToKeep(studio, { ...input, quantity: 52 })).toBeNull();
   });
 });

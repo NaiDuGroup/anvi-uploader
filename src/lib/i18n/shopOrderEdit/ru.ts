@@ -15,5 +15,6 @@ export const shopOrderEditRu: ShopOrderEditDictionary = {
     ].join(" "),
   priceFieldIsLines: "Цена позиций; доставка и промокод сайта добавятся сами",
   rowShopPrice: "цена сайта",
+  blockNoPrice: "у позиции нет цены — укажите цену вручную",
   editTitle: "Редактировать заказ сайта",
 };

@@ -76,7 +76,8 @@ export function countsTowardClientDebt(order: {
 export type ShopOrderEditBlockCode =
   | "test_order"
   | "paid_online"
-  | "payment_pending_online"
+  | "online_payment"
+  | "paid_on_delivery"
   | "in_workshop"
   | "finished";
 
@@ -96,16 +97,20 @@ const SHOP_EDIT_TAIL = "Статус, оплату, заметки и трек-�
 export const SHOP_ORDER_EDIT_BLOCK_MESSAGES: Readonly<Record<ShopOrderEditBlockCode, string>> = {
   test_order: `Тестовый заказ сайта нельзя редактировать в мастере: он не списывал склад. ${SHOP_EDIT_TAIL}`,
   paid_online: `Заказ сайта оплачен клиентом онлайн: сумма уже списана с карты, мастер её изменил бы. ${SHOP_EDIT_TAIL}`,
-  payment_pending_online:
-    `Заказ сайта ждёт онлайн-оплаты: у клиента открыта ссылка на оплату прежней суммы. Дождитесь оплаты или отказа. ${SHOP_EDIT_TAIL}`,
+  online_payment:
+    `Заказ сайта с онлайн-оплатой: клиент может в любой момент оплатить прежнюю сумму по ссылке, поэтому в мастере его не меняют. ${SHOP_EDIT_TAIL}`,
+  paid_on_delivery:
+    `Заказ сайта уже отмечен оплаченным: деньги получены, мастер изменил бы сумму. Если заказ нужно исправить, сначала снимите отметку «Оплачен». ${SHOP_EDIT_TAIL}`,
   in_workshop: `Заказ сайта уже в работе в цеху: позиции отправлены в печать. ${SHOP_EDIT_TAIL}`,
   finished: `Заказ сайта уже готов или выдан. ${SHOP_EDIT_TAIL}`,
 };
 
 /**
  * Whether the staff may open a storefront order in the admin order wizard.
- * Allowed while nobody paid for it online (pay on delivery, or an online
- * payment that never started / failed) and the work has not started: order in
+ * Allowed only for a pay-on-delivery order not yet marked paid, while the work
+ * has not started. An online-payment order is never edited, paid or not: the
+ * buyer may pay the old amount at any moment (`restartShopPayment` reads the
+ * price without a lock), so a new price could never be trusted. Order in
  * a studio status (NEW / IN_PROGRESS / ISSUE), not sent to the workshop, and
  * every line still WAITING / NEEDS_LAYOUT. The save keeps the delivery and
  * the promo discount in the price and takes stock by delta
@@ -115,6 +120,7 @@ export function shopOrderEditBlock(order: {
   source?: string | null;
   paymentProvider?: string | null;
   paymentStatus?: string | null;
+  isPaid?: boolean | null;
   notes?: string | null;
   status?: string | null;
   isWorkshop?: boolean | null;
@@ -125,9 +131,9 @@ export function shopOrderEditBlock(order: {
   const block = (code: ShopOrderEditBlockCode): ShopOrderEditBlock => ({ code, message: SHOP_ORDER_EDIT_BLOCK_MESSAGES[code] });
   if (isShopTestOrder(order)) return block("test_order");
   if (order.paymentProvider !== SHOP_ON_DELIVERY_PROVIDER) {
-    if (order.paymentStatus === "paid" || order.paymentStatus === "refunded") return block("paid_online");
-    if (order.paymentStatus === "pending") return block("payment_pending_online");
+    return block(order.paymentStatus === "paid" || order.paymentStatus === "refunded" ? "paid_online" : "online_payment");
   }
+  if (order.isPaid === true || order.paymentStatus === "paid") return block("paid_on_delivery");
   const status = order.status ?? "NEW";
   if (status === "READY_IN_STUDIO" || status === "RETURNED_TO_STUDIO" || status === "DELIVERED") return block("finished");
   if (!SHOP_EDITABLE_ORDER_STATUSES.has(status) || order.isWorkshop === true) return block("in_workshop");
@@ -203,4 +209,29 @@ export function splitShopOrderNotes(notes: string | null | undefined): ShopOrder
     }
   }
   return { auto: true, summary: summary.join("\n"), comments, extra };
+}
+
+/**
+ * Storefront order price after a staff edit of its lines: lines + delivery −
+ * promo discount, never below 0. A fixed promo bigger than what is left is
+ * applied only up to it (`discountMdl` is what the order then records, so the
+ * buyer's page still adds up: subtotal = price − delivery + discount).
+ */
+export function shopOrderPriceFromLines(
+  linesMdl: number,
+  order: {
+    deliveryPriceMdl?: number | string | { toString(): string } | null;
+    promoDiscountMdl?: number | string | { toString(): string } | null;
+  },
+): { priceMdl: number; discountMdl: number } {
+  const num = (v: number | string | { toString(): string } | null | undefined): number => {
+    if (v == null) return 0;
+    const n = Number(typeof v === "number" ? v : v.toString());
+    return Number.isFinite(n) ? n : 0;
+  };
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const delivery = num(order.deliveryPriceMdl);
+  const discount = Math.max(0, num(order.promoDiscountMdl));
+  const applied = r2(Math.min(discount, Math.max(0, linesMdl + delivery)));
+  return { priceMdl: Math.max(0, r2(linesMdl + delivery - applied)), discountMdl: applied };
 }

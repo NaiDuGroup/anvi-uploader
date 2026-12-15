@@ -15,5 +15,6 @@ export const shopOrderEditRo: ShopOrderEditDictionary = {
     ].join(" "),
   priceFieldIsLines: "Prețul pozițiilor; livrarea și codul promo de pe site se adaugă automat",
   rowShopPrice: "preț site",
+  blockNoPrice: "poziția nu are preț — introduceți prețul manual",
   editTitle: "Editează comanda de pe site",
 };

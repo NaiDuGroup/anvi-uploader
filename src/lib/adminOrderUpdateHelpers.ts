@@ -20,7 +20,7 @@ import type {
 } from "@/lib/validations";
 import type { MugLayoutData, NotebookLayoutData, PenLayoutData } from "@/lib/validations";
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
-import { carryShopSheetFields } from "@/lib/shop/shopOrderEdit";
+import { carryShopSheetFields, shopPackRunToKeep } from "@/lib/shop/shopOrderEdit";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
 import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
@@ -32,6 +32,7 @@ import {
   deductStockForAdminOrderLines,
   adminOrderDtfRunQuantities,
   resolveAdminOrderLineProducts,
+  resolveSheetProductLine,
   resolvedLineStockVariantId,
   type ResolvedAdminOrderLine,
 } from "@/lib/adminOrderCreateHelpers";
@@ -392,6 +393,36 @@ export async function resolveLinesForAdminOrderUpdate(
         },
       };
     });
+  }
+  // Storefront pack lines (flyers / cards) re-saved as they were: the buyer's run and pack price.
+  const storedById = new Map(order.orderLines.map((l) => [l.id, l]));
+  for (let i = 0; i < lineInputs.length; i++) {
+    if (resolved[i]) continue;
+    const pl = validated.lines[i];
+    const dbLine = pl?.orderLineId ? storedById.get(pl.orderLineId) : undefined;
+    const li = lineInputs[i]!;
+    const keep = dbLine ? shopPackRunToKeep(dbLine, li) : null;
+    if (!keep || !li.sheetPaperId) continue;
+    const res = await resolveSheetProductLine({
+      productType: li.productType as "flyer" | "business_card",
+      sheetPaperId: li.sheetPaperId,
+      quantity: keep.quantity,
+      sides: li.cardSides ?? "one",
+      cardPresetId: li.cardPresetId,
+      cardTrimWidthCm: li.cardTrimWidthCm,
+      cardTrimHeightCm: li.cardTrimHeightCm,
+      customerType: "retail",
+      shopPack: keep.shopPack,
+    });
+    // A staff «ручная цена» is applied below (`applyStoredLinePricesToResolved`).
+    resolved[i] = {
+      input: { ...li, quantity: keep.quantity },
+      businessCardExtras: {
+        sheetPaperId: res.sheetPaperId,
+        businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
+        sheetsUsed: res.sheetsUsed,
+      },
+    };
   }
   const dtfRuns = adminOrderDtfRunQuantities(lineInputs);
   for (let i = 0; i < lineInputs.length; i++) {

@@ -19,9 +19,15 @@ export function shopRowPriceStr(productType: string, rowTotalMdl: number, copies
   return String(round2(rowTotalMdl));
 }
 
+/** A row at the buyer's price: the price field text and the exact row total. */
+export interface ShopRowPrice {
+  price: string;
+  /** The buyer's row total as sold (a per-piece price × pieces may be off by a ban). */
+  total: number;
+}
+
 /**
- * Shop price of each wizard row of one stored line (slot id → price field
- * text). One row: the line total. Several rows (a photo / document set, one
+ * Shop price of each wizard row of one stored line (slot id → price). One row: the line total. Several rows (a photo / document set, one
  * row per file): each file's own price from `printItems`, matched by key, else
  * by name; nothing when a file has no price. Not a shop line: empty.
  */
@@ -32,15 +38,15 @@ export function shopRowPrices(
     files: readonly { id: string; fileName: string; fileUrl?: string | null }[];
   },
   rows: readonly { slotId: string; fileId: string | null; copies: number }[],
-): Map<string, string> {
-  const out = new Map<string, string>();
+): Map<string, ShopRowPrice> {
+  const out = new Map<string, ShopRowPrice>();
   const d = line.shopLineData;
   if (d == null || typeof d !== "object" || rows.length === 0) return out;
   const data = d as { total?: unknown; printItems?: unknown };
   if (typeof data.total !== "number") return out;
   if (rows.length === 1) {
     const s = shopRowPriceStr(line.productType, data.total, rows[0]!.copies);
-    if (s != null) out.set(rows[0]!.slotId, s);
+    if (s != null) out.set(rows[0]!.slotId, { price: s, total: round2(data.total) });
     return out;
   }
   const items = Array.isArray(data.printItems)
@@ -64,9 +70,10 @@ export function shopRowPrices(
     found.set(r.slotId, items[k]!.total);
   }
   for (const r of rows) {
-    const s = shopRowPriceStr(line.productType, found.get(r.slotId)!, r.copies);
+    const total = found.get(r.slotId)!;
+    const s = shopRowPriceStr(line.productType, total, r.copies);
     if (s == null) return new Map();
-    out.set(r.slotId, s);
+    out.set(r.slotId, { price: s, total: round2(total) });
   }
   return out;
 }

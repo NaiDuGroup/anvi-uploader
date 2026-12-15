@@ -2483,7 +2483,7 @@ async function buildAdminOrderUpdateLines(
    * the buyer's price sends it as its «ручная цена», so the line keeps the
    * price that was agreed (the studio list may differ).
    */
-  shopPricing?: { rowTotal: (slotId: string) => number },
+  shopPricing?: { rowTotal: (slotId: string) => number | null },
 ): Promise<AdminOrderUpdateLineInput[]> {
   const out: AdminOrderUpdateLineInput[] = [];
   // «Резка по контуру»: rows with the same cut line settings are one line (`lfCutMergeRows.ts`).
@@ -2908,8 +2908,13 @@ async function buildAdminOrderUpdateLines(
       ...(baseAssign.giftSet
         ? { set: giftSetLineInput(baseAssign.giftSet), customerType: baseAssign.lfCustomerType }
         : manualPriceLineFields(baseAssign.productType, baseAssign.linePriceStr)),
+      // A row without a price sends null: the server refuses rather than show the buyer 0 lei.
       ...(shopPricing
-        ? { shopTotalMdl: Math.round(group.reduce((sum, g) => sum + shopPricing.rowTotal(g.id), 0) * 100) / 100 }
+        ? {
+            shopTotalMdl: group.some((g) => shopPricing.rowTotal(g.id) == null)
+              ? null
+              : Math.round(group.reduce((sum, g) => sum + (shopPricing.rowTotal(g.id) ?? 0), 0) * 100) / 100,
+          }
         : {}),
       designId: baseAssign.designId ?? undefined,
       files,
@@ -3314,7 +3319,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
    * price field text it was given and what the row sold then
    * (`shopPriceSignature`). A change of what the row sells drops the price.
    */
-  const [shopPricedRows, setShopPricedRows] = useState<ReadonlyMap<string, { price: string; sig: string }>>(
+  const [shopPricedRows, setShopPricedRows] = useState<ReadonlyMap<string, { price: string; total: number; sig: string }>>(
     () => new Map(),
   );
   /** The edited order does not exist (or was deleted): show «Заказ не найден» instead of an empty form. */
@@ -3963,7 +3968,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           : lfTiers[0] ?? "retail";
 
         // Storefront order: every row starts at the buyer's price.
-        const shopPriced = new Map<string, { price: string; sig: string }>();
+        const shopPriced = new Map<string, { price: string; total: number; sig: string }>();
         if (shopInfo) {
           for (const line of lines) {
             const rows = nextSlots
@@ -3973,11 +3978,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 fileId: x.existingFile?.id ?? null,
                 copies: Number(nextAssign[x.id]?.copiesStr) || 0,
               }));
-            for (const [sid, price] of shopRowPrices(line, rows)) {
+            for (const [sid, { price, total }] of shopRowPrices(line, rows)) {
               const a = nextAssign[sid];
               if (!a || a.giftSet) continue;
               a.linePriceStr = price;
-              shopPriced.set(sid, { price, sig: shopPriceSignature(a) });
+              shopPriced.set(sid, { price, total, sig: shopPriceSignature(a) });
             }
           }
         }
@@ -4731,6 +4736,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     (slotId: string): number => {
       const a = assignBySlot[slotId];
       if (!a) return 0;
+      // Storefront row still at the buyer's price: their exact row total (not per piece × pieces).
+      const shopRow = shopPricedRows.get(slotId);
+      if (shopRow && a.linePriceStr === shopRow.price) return shopRow.total;
       const setTotal: number | undefined = giftSetTotals.get(slotId);
       if (setTotal !== undefined) return setTotal;
       const cutGroup = lfCutGroupData.get(slotId);
@@ -4782,6 +4790,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       bcPaperById,
       bcMinimumLineTotalMdlEffective,
       giftSetTotals,
+      shopPricedRows,
     ],
   );
 
@@ -5981,7 +5990,22 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       }
     });
     if (!dealerMode && customer.phone.length < 8) out.push(np.blockPhone);
+    // Storefront order: every line needs a price — the buyer sees it on anvi.md.
+    if (shopEdit) {
+      slots.forEach((s, index) => {
+        if (shopRowTotalOrNull(s.id) != null) return;
+        const name = slotArtworkName(s) ?? s.missingFileName ?? np.fileNotChosenPlaceholder;
+        out.push(np.advanceBlockerRow(index + 1, name, t.shopOrderEdit.blockNoPrice));
+      });
+    }
     return out;
+  }
+
+  /** Storefront order edit: the row's price, or null when it has none (the studio list cannot price it). */
+  function shopRowTotalOrNull(slotId: string): number | null {
+    if (slotHasNoPrice(slotId)) return null;
+    const total = slotLineTotalMdl(slotId);
+    return total > 0 ? total : null;
   }
 
   /** First reason one row blocks «Далее», or null. */
@@ -6870,7 +6894,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           storedLineTypesRef.current,
           setBoxLineIdsRef.current,
           onBulkProgress,
-          shopEdit ? { rowTotal: slotLineTotalMdl } : undefined,
+          shopEdit ? { rowTotal: shopRowTotalOrNull } : undefined,
         );
         setUploadPhase("creating");
         const trimmedPrice = customer.priceStr.trim();

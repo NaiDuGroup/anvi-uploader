@@ -9,7 +9,7 @@ import { round2 } from "@/lib/money";
 import { fillDealerOrderPrice, keepOrClearDealerPrice } from "@/lib/orderCreate/dealerPriceFill";
 import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
-import { shopOrderEditBlock, shopOrderPriceExtrasMdl } from "@/lib/shop/orderFlags";
+import { shopOrderEditBlock, shopOrderPriceExtrasMdl, shopOrderPriceFromLines } from "@/lib/shop/orderFlags";
 import { applyShopLineViewsInTx } from "@/lib/shop/shopOrderEdit";
 import {
   updateAdminOrderSchema,
@@ -90,6 +90,9 @@ export async function GET(
   });
 }
 
+/** A storefront order line the studio list cannot price: the buyer would see 0 lei. */
+const SHOP_LINE_PRICE_REQUIRED_MESSAGE = "У позиции заказа сайта нет цены — укажите цену вручную.";
+
 /** Storefront order in the wizard: why it cannot be edited, and what its price holds besides the lines. */
 function shopEditInfo(order: OrderWithLinesAndFiles) {
   const num = (v: { toString(): string } | null): number => (v == null ? 0 : Number(v.toString()) || 0);
@@ -126,7 +129,7 @@ function scalarPatchFromValidated(
         ? oldOrder.source === "shop"
           ? validated.price == null
             ? null
-            : round2(validated.price + shopOrderPriceExtrasMdl(oldOrder))
+            : shopOrderPriceFromLines(validated.price, oldOrder).priceMdl
           : staffPriceToStored(validated.price, chargedUrgencyFeeMdl(oldOrder))
         : serializeOrderPrice(oldOrder.price),
   };
@@ -164,6 +167,12 @@ export async function PATCH(
       );
     }
     const validated = updateAdminOrderSchema.parse(body);
+    if (isShop && validated.lines.some((l) => l.shopTotalMdl === null || (l.shopTotalMdl != null && !(l.shopTotalMdl > 0)))) {
+      return NextResponse.json(
+        { error: SHOP_LINE_PRICE_REQUIRED_MESSAGE, code: "shop_line_price_required" },
+        { status: 400 },
+      );
+    }
     if (isShop && validated.price === null) {
       return NextResponse.json(
         { error: "У заказа сайта должна быть цена: клиент платит эту сумму.", code: "shop_order_price_required" },
@@ -305,6 +314,14 @@ export async function PATCH(
       await syncAdminOrderStructureInTx(tx, locked, structure, resolved, user.id, scalarPatch);
       // What the buyer sees on anvi.md follows the edited lines.
       if (isShop) {
+        // A fixed promo larger than the new lines: applied only up to them (price 0, not negative).
+        if (validated.price != null) {
+          const { discountMdl } = shopOrderPriceFromLines(validated.price, locked);
+          const storedDiscount = locked.promoDiscountMdl == null ? null : Number(locked.promoDiscountMdl);
+          if (storedDiscount != null && Math.abs(storedDiscount - discountMdl) >= 0.005) {
+            await tx.order.update({ where: { id }, data: { promoDiscountMdl: discountMdl } });
+          }
+        }
         await applyShopLineViewsInTx(tx, {
           orderId: id,
           locale: oldOrder.shopLocale,

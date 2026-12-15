@@ -132,3 +132,51 @@ export async function applyShopLineViewsInTx(
     });
   }
 }
+
+/**
+ * A storefront sheet line (flyers, cards sold as a pack) re-saved as it was:
+ * the run stays the buyer's (50 flyers, not the 52 whole sheets the wizard
+ * rounds up to) and the price stays the shop's pack price. Returns the run and
+ * the pack to resolve the line with, or null when the line is not a shop pack
+ * line or the staff changed its paper, sides, size or run.
+ */
+export function shopPackRunToKeep(
+  stored: { productType: string; sheetPaperId: string | null; businessCardLineData: unknown },
+  input: {
+    productType: string;
+    sheetPaperId?: string | null;
+    cardSides?: string | null;
+    cardPresetId?: string | null;
+    cardTrimWidthCm?: number | null;
+    cardTrimHeightCm?: number | null;
+    quantity?: number | null;
+  },
+): { quantity: number; shopPack: { totalSellPriceMdl: number; pricePerCardMdl: number } } | null {
+  if (stored.productType !== input.productType) return null;
+  if (input.productType !== "flyer" && input.productType !== "business_card") return null;
+  const d = asRecord(stored.businessCardLineData);
+  if (!d || d.pricingSource !== "shop_pack") return null;
+  const quantity = typeof d.quantity === "number" ? d.quantity : null;
+  const perCard = typeof d.pricePerCardMdl === "number" ? d.pricePerCardMdl : null;
+  const total =
+    typeof d.computedTotalSellPriceMdl === "number"
+      ? d.computedTotalSellPriceMdl
+      : typeof d.totalSellPriceMdl === "number"
+        ? d.totalSellPriceMdl
+        : null;
+  const cardsPerSheet = typeof d.cardsPerSheet === "number" ? d.cardsPerSheet : 0;
+  if (quantity == null || perCard == null || total == null) return null;
+  const paperId = stored.sheetPaperId ?? asRecord(d.paperSnapshot)?.id ?? null;
+  if (input.sheetPaperId != null && input.sheetPaperId !== paperId) return null;
+  if (input.cardSides != null && input.cardSides !== d.sides) return null;
+  const preset = typeof d.presetId === "string" ? d.presetId : "custom";
+  if (input.cardPresetId != null && input.cardPresetId !== preset) return null;
+  if (preset === "custom") {
+    const same = (a: number | null | undefined, b: unknown) => a == null || (typeof b === "number" && Math.abs(a - b) < 0.001);
+    if (!same(input.cardTrimWidthCm, d.cardTrimWidthCm) || !same(input.cardTrimHeightCm, d.cardTrimHeightCm)) return null;
+  }
+  // The wizard shows a shop run rounded up to whole sheets: that is still the buyer's run.
+  const roundedUp = cardsPerSheet > 0 ? Math.ceil(quantity / cardsPerSheet) * cardsPerSheet : quantity;
+  if (input.quantity != null && input.quantity !== quantity && input.quantity !== roundedUp) return null;
+  return { quantity, shopPack: { totalSellPriceMdl: total, pricePerCardMdl: perCard } };
+}

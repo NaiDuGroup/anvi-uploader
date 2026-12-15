@@ -12,6 +12,8 @@ export interface ShopOrderEditDictionary {
   priceFieldIsLines: string;
   /** Next to a row's price: still the buyer's price. */
   rowShopPrice: string;
+  /** «Далее» blocked: a row of a storefront order without a price. */
+  blockNoPrice: string;
   /** Tooltip of «Редактировать» on a storefront order in the orders list. */
   editTitle: string;
 }

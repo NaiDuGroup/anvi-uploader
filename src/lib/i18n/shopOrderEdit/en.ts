@@ -15,5 +15,6 @@ export const shopOrderEditEn: ShopOrderEditDictionary = {
     ].join(" "),
   priceFieldIsLines: "Items price; website delivery and promo are added automatically",
   rowShopPrice: "website price",
+  blockNoPrice: "the item has no price — enter it by hand",
   editTitle: "Edit website order",
 };
