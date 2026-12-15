@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
+import { expectNarrowLayoutFits } from "./narrowLayout";
 
 function databaseUrl(): string {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -292,4 +293,26 @@ test("pen: no «Дизайн»; the run-size prices are on the check, the words 
   await next(page).tap();
   await toCart(page);
   expect((await lines(page))[0]!.quote.quantity).toBe(50);
+});
+
+test.describe("a 320 px phone", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+  for (const lang of ["ru", "ro", "en"] as const) {
+    test(`${lang}: the steps, the long names and the editor's tabs fit`, async ({ page, context, baseURL }) => {
+      test.setTimeout(90_000);
+      await context.addCookies([{ name: "shop_lang", value: lang, url: baseURL! }]);
+      await page.goto("/shop/studio/pen?slug=pix-ardenes&new=1");
+      await expect(page.locator("[data-studio-pen-form]")).toBeVisible();
+      await expectNarrowLayoutFits(page);
+      await page.goto(`${studio}&new=1`);
+      await page.locator("[data-studio-template]").first().waitFor();
+      await expectNarrowLayoutFits(page);
+      await next(page).tap();
+      await expect(page.locator("[data-studio-personalise]")).toBeVisible();
+      await expectNarrowLayoutFits(page);
+      await page.locator("[data-studio-personalise-edit]").tap();
+      await expect(page.locator("[data-studio-continue]")).toBeVisible();
+      await expectNarrowLayoutFits(page);
+    });
+  }
 });

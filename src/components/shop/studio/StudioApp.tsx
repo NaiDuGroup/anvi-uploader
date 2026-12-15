@@ -937,14 +937,14 @@ export function StudioApp({
               </section>
             ) : null}
             {selected && sheet !== "props" ? <PhoneContextStrip ctx={ctx} onEdit={() => setSheet("props")} /> : null}
-            <nav aria-label={t("tools")} className="flex flex-none items-stretch justify-between border-t border-(--line) bg-white px-1 pb-[env(safe-area-inset-bottom)]">
+            <nav aria-label={t("tools")} className="flex flex-none items-stretch justify-between border-t border-(--line) bg-white px-1 max-[359px]:px-0.5 pb-[env(safe-area-inset-bottom)]">
               {(extensions.tools ?? DEFAULT_TOOLS).map((tl) => (
                 <button
                   key={tl}
                   type="button"
                   onClick={() => setSheet((s) => (s === tl ? null : tl))}
                   aria-pressed={sheet === tl}
-                  className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold ${sheet === tl ? "bg-(--ink) text-white" : tl === "mydata" ? "text-[#7a6512]" : "text-(--ink)"}`}
+                  className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold max-[359px]:text-[9px] max-[359px]:tracking-[-0.02em] ${sheet === tl ? "bg-(--ink) text-white" : tl === "mydata" ? "text-[#7a6512]" : "text-(--ink)"}`}
                 >
                   <Icon d={STUDIO_ICONS[tl]} size={20} />
                   <span className="max-w-full truncate tracking-tight">{t(PHONE_TOOL_LABEL[tl] ?? TOOL_LABEL[tl])}</span>

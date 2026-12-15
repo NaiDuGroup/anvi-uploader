@@ -9,6 +9,7 @@ import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
+import { expectNarrowLayoutFits } from "./narrowLayout";
 
 function databaseUrl(): string {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -296,4 +297,26 @@ test("the visitor's words stay his and go when he wipes them; a text left as the
   await page.locator("[data-studio-continue]").tap();
   await next(page).tap();
   await expect(page.locator("[data-studio-not-printed]")).toContainText("Ваш текст здесь");
+});
+
+test.describe("a 320 px phone", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+  for (const lang of ["ru", "ro", "en"] as const) {
+    test(`${lang}: the five steps and the editor's tabs fit`, async ({ page }) => {
+      test.setTimeout(90_000);
+      await page.addInitScript((l) => localStorage.setItem("print-upload-lang", l), lang);
+      await page.goto("/mug");
+      await page.locator('[data-walkin-model="other"]').tap();
+      await expectNarrowLayoutFits(page);
+      await next(page).tap();
+      await page.locator("[data-studio-template]").first().waitFor({ timeout: 30_000 });
+      await expectNarrowLayoutFits(page);
+      await next(page).tap();
+      await expect(page.locator("[data-studio-personalise]")).toBeVisible();
+      await expectNarrowLayoutFits(page);
+      await page.locator("[data-studio-personalise-edit]").tap();
+      await expect(page.locator("[data-studio-continue]")).toBeVisible();
+      await expectNarrowLayoutFits(page);
+    });
+  }
 });

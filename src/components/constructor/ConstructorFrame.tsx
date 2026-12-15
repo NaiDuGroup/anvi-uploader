@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps, ReactNode, Ref } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { constructorT } from "@/lib/studio/i18n.constructor";
@@ -56,25 +56,11 @@ export function ConstructorFrame({
               <button type="button" onClick={onBack} disabled={locked} aria-label={t("back")} className="-ml-2.5 flex h-11 w-11 flex-none items-center justify-center rounded-[10px] disabled:opacity-40">
                 <ArrowLeft className="h-5 w-5" aria-hidden />
               </button>
-              <span className="truncate text-[17px] font-extrabold">{title}</span>
+              <span className={`min-w-0 text-[17px] font-extrabold ${typeof title === "string" ? "truncate" : ""}`}>{title}</span>
             </div>
             <div className="flex min-w-0 flex-none items-center gap-2">{tools}</div>
           </div>
-          <nav aria-label={t("steps")}>
-            <ol className="m-0 flex list-none gap-1.5 p-0 md:gap-2" data-constructor-steps>
-              {steps.map((s, i) => (
-                <li key={s.key} className={i === current ? "flex-none md:min-w-0 md:flex-1" : `min-w-0 ${steps.length > 4 ? "flex-auto md:flex-1" : "flex-1"}`} aria-current={i === current ? "step" : undefined}>
-                  <button type="button" disabled={i >= current || locked} onClick={() => onStep(s.key)} data-constructor-step={s.key} className="flex w-full flex-col gap-1.5 pt-1 text-left">
-                    <span className={`h-[5px] w-full rounded-full ${i <= current ? "bg-(--gold)" : "bg-(--line)"}`} />
-                    <span className={`w-full truncate text-[11px] leading-tight tracking-tight sm:text-[13px] sm:tracking-normal ${i === current ? "font-extrabold text-(--ink)" : "font-semibold text-(--muted2)"}`}>{s.label}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </nav>
-          <span className="sr-only" aria-live="polite">
-            {t("stepOf", { n: current + 1, total: steps.length, name: steps[current]?.label ?? "" })}
-          </span>
+          <StepBar lang={lang} steps={steps} current={current} onStep={onStep} locked={locked} />
         </div>
       </header>
       <main className="relative min-h-0 flex-1">{children}</main>
@@ -137,5 +123,60 @@ export function ConstructorChoice({ lang, hex, text, onChange }: { lang: ShopLan
         {constructorT(lang)("change")}
       </button>
     </p>
+  );
+}
+
+/**
+ * The steps: bars of one width with air between them, the names under them.
+ * Where a name has no room under its bar (a narrow phone, a long word in
+ * Romanian) the names give way to one line for the step on screen: «Шаг 2 из
+ * 4: Оформление» — a name is never cut nor run into the next one.
+ */
+function StepBar({ lang, steps, current, onStep, locked }: { lang: ShopLang; steps: readonly { key: string; label: string }[]; current: number; onStep: (key: string) => void; locked: boolean }) {
+  const t = constructorT(lang);
+  const ghost = useRef<HTMLOListElement>(null);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const el = ghost.current;
+    if (!el) return;
+    // The names as they would stand, each in its own cell (the bold one is the widest case).
+    const check = () => setCompact([...el.querySelectorAll("span")].some((s) => s.scrollWidth > s.clientWidth + 0.5));
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [steps]);
+  const cell = "min-w-0 flex-1 basis-0";
+  const label = "block w-full overflow-hidden text-[11px] leading-tight whitespace-nowrap sm:text-[13px]";
+  return (
+    <nav aria-label={t("steps")} className="relative">
+      <ol className="m-0 flex list-none gap-2.5 p-0 md:gap-3" data-constructor-steps data-compact={compact || undefined}>
+        {steps.map((s, i) => (
+          <li key={s.key} className={cell} aria-current={i === current ? "step" : undefined}>
+            <button type="button" disabled={i >= current || locked} onClick={() => onStep(s.key)} data-constructor-step={s.key} aria-label={s.label} className={`flex w-full flex-col gap-1.5 pt-1 text-left ${compact ? "min-h-6" : ""}`}>
+              <span className={`h-[5px] w-full rounded-full ${i <= current ? "bg-(--gold)" : "bg-(--line)"}`} />
+              <span className={`${label} ${compact ? "sr-only" : ""} ${i === current ? "font-extrabold text-(--ink)" : "font-semibold text-(--muted2)"}`}>{s.label}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      {compact ? (
+        <p className="m-0 mt-1 truncate text-[12px] leading-tight font-semibold text-(--muted2)" aria-hidden="true" data-constructor-step-line>
+          {t("stepOf", { n: current + 1, total: steps.length, name: "" })}
+          <b className="text-(--ink)">{steps[current]?.label}</b>
+        </p>
+      ) : null}
+      <span className="sr-only" aria-live="polite">
+        {t("stepOf", { n: current + 1, total: steps.length, name: steps[current]?.label ?? "" })}
+      </span>
+      <ol ref={ghost} aria-hidden="true" className="pointer-events-none invisible absolute inset-x-0 top-0 m-0 flex list-none gap-2.5 p-0 md:gap-3">
+        {steps.map((s) => (
+          <li key={s.key} className={cell}>
+            <span className={`${label} font-extrabold`}>{s.label}</span>
+          </li>
+        ))}
+      </ol>
+    </nav>
   );
 }

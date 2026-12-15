@@ -107,14 +107,14 @@ export function StudioShopFrame({
       <ConstructorFrame
         lang={lang}
         title={
-          <Link href={productHref} className="line-clamp-2 text-[14px] leading-tight whitespace-normal no-underline md:text-[17px]" data-studio-to-product>
+          <Link href={productHref} className="line-clamp-2 text-[13px] leading-tight [overflow-wrap:normal] [word-break:normal] whitespace-normal no-underline min-[360px]:text-[14px] md:text-[17px]" data-studio-to-product>
             {product.name}
           </Link>
         }
         tools={
           <>
             <StudioLangSwitch />
-            <CartButton />
+            <CartButton compact />
           </>
         }
         steps={steps}
