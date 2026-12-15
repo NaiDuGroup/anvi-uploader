@@ -12,7 +12,7 @@ import {
   withLfContourCutShape,
 } from "./lfContourCutWizard";
 
-const SHAPES: readonly LfContourCutShape[] = ["rect", "rounded", "traced"];
+const SHAPES: readonly LfContourCutShape[] = ["traced", "rect", "rounded"];
 
 /** Last cut settings used in this browser session (any row): a re-ticked box starts from them. */
 let sessionLastCut: LfContourCutInput | null = null;
@@ -121,6 +121,11 @@ export function LfContourCutFields({
             />
             {c.outline}
           </label>
+          {value.shape === "traced" ? (
+            <p className="text-[11px] leading-snug text-gray-600" data-testid="lf-contour-cut-traced-hint">
+              {c.tracedHint}
+            </p>
+          ) : null}
           <p className="text-[11px] leading-snug text-gray-500">{c.hint}</p>
         </>
       ) : null}

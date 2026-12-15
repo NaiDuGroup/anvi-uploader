@@ -488,6 +488,19 @@ export interface TranslationDictionary {
       a4PairNote: (raw: number, rounded: number) => string;
       /** Under the A4+ preview: two A4+ are printed on one A3+. */
       a4PairCaption: string;
+      /** Board: «Печать» (PDF, one page per sheet). */
+      downloadPrint: string;
+      /** Board: «Рез» (CameraCut PDF, one page). */
+      downloadCut: string;
+      printTitle: string;
+      /** Tooltip: all sheets alike, so one cut page serves every sheet. */
+      cutTitle: string;
+      building: string;
+      downloadFailed: string;
+      /** «по контуру» without transparency: cut with rounded corners. */
+      tracedFallback: string;
+      /** Old line: fewer per sheet now that the marks are kept clear. */
+      perSheetChanged: (perSheet: number, sheets: number) => string;
     };
     /** Sheet line with a staff manual price: shown under the row's total. */
     sheetManualPriceNote: (computedMdl: number | null) => string;
@@ -755,6 +768,8 @@ export interface TranslationDictionary {
         shapeRect: string;
         shapeRounded: string;
         shapeTraced: string;
+        /** Under the shape picker when «по контуру картинки» is chosen. */
+        tracedHint: string;
         radiusSuffix: string;
         radiusAria: string;
         inset: string;
@@ -2750,6 +2765,10 @@ export interface TranslationDictionary {
       recalcToDownload: string;
       unplaced: (n: number) => string;
       tracedNote: string;
+      /** A file of a traced line has no transparent background: cut as a rectangle. */
+      tracedFallback: string;
+      /** Artwork thumbnails / traced contours still loading. */
+      contoursLoading: string;
       noLines: string;
       computing: string;
       pieces: (n: number) => string;

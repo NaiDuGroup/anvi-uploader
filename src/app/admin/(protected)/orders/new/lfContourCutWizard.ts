@@ -63,9 +63,13 @@ export function lfSelectionAllowsContourCut(
   return key != null && isLfContourCutFamily(key);
 }
 
-/** A freshly ticked «Резка по контуру»: rectangle, no outline. */
+/**
+ * A freshly ticked «Резка по контуру»: along the artwork's outline (its
+ * transparent background; a file without one is cut as a rectangle), no
+ * outline. Lines saved earlier keep their own shape.
+ */
 export function defaultLfContourCut(): LfContourCutInput {
-  return { enabled: true, shape: "rect", outline: false };
+  return { enabled: true, shape: "traced", outline: false };
 }
 
 /**

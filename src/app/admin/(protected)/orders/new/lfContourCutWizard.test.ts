@@ -29,9 +29,9 @@ describe("contour cut availability", () => {
 });
 
 describe("contour cut draft", () => {
-  it("starts as a rectangle without outline and keeps a radius only for rounded", () => {
+  it("starts along the artwork outline without outline and keeps a radius only for rounded", () => {
     const d = defaultLfContourCut();
-    expect(d).toEqual({ enabled: true, shape: "rect", outline: false });
+    expect(d).toEqual({ enabled: true, shape: "traced", outline: false });
     const r = withLfContourCutShape({ ...d, outline: true }, "rounded");
     expect(r).toEqual({ enabled: true, shape: "rounded", radiusMm: 3, outline: true });
     expect(withLfContourCutShape(r, "traced")).toEqual({ enabled: true, shape: "traced", outline: true });

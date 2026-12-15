@@ -34,10 +34,10 @@ describe("wizard: cut-specific size messages (QA C / bug 3)", () => {
 });
 
 describe("wizard: re-ticking the cut keeps the last settings (QA D)", () => {
-  it("row's last settings, else the session's, else the default rectangle", () => {
+  it("row's last settings, else the session's, else the default (along the artwork outline)", () => {
     const rounded = { enabled: true as const, shape: "rounded" as const, radiusMm: 7, insetMm: 1, outline: true };
     expect(reTickedLfContourCut(rounded, null)).toEqual(rounded);
     expect(reTickedLfContourCut(null, rounded)).toEqual(rounded);
-    expect(reTickedLfContourCut(null, null)).toEqual(cut);
+    expect(reTickedLfContourCut(null, null)).toEqual({ ...cut, shape: "traced" });
   });
 });
