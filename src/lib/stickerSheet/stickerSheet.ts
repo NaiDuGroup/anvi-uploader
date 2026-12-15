@@ -25,7 +25,7 @@
  */
 
 import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
-import { rectsOverlap, sheetMarkKeepOutEdgeMm, sheetMarkKeepOutRectsMm } from "@/lib/cutContour/marks";
+import { rectsOverlap, sheetMarkKeepOutEdgeMm, sheetMarkKeepOutRectsMm, type RectMm } from "@/lib/cutContour/marks";
 import {
   BUSINESS_CARD_LAYOUT_ALGORITHM_VERSION,
   type BusinessCardCustomerType,
@@ -88,7 +88,10 @@ export interface StickerPriceTier {
 }
 
 export interface StickerSheetSettings {
-  /** Blank edge on every side for the cutter's camera marks (mm). */
+  /**
+   * Blank edge inside the layout page (A3 / A4, see {@link STICKER_LAYOUT_PAGE_MM}) on every side (mm).
+   * The marks are kept clear on their own (corner cells skipped), so this can be small.
+   */
   marginMm: number;
   /** Gap between neighbouring stickers (mm). */
   gapMm: number;
@@ -102,7 +105,8 @@ export interface StickerSheetSettings {
 }
 
 export const STICKER_SHEET_DEFAULTS: StickerSheetSettings = {
-  marginMm: 12,
+  // Inside the A3 / A4 layout page, which itself sits inside the SRA3+ paper (2026-12-15).
+  marginMm: 5,
   gapMm: 3,
   retailTiers: [
     { minSheets: 1, pricePerSheetMdl: 50 },
@@ -161,6 +165,19 @@ export function stickerFootprintMm(
   return shape === "circle" ? { widthMm, heightMm: widthMm } : { widthMm, heightMm };
 }
 
+/**
+ * The page the workshop lays a sticker sheet out on (mm, portrait). The Ricoh
+ * Pro C5200s cannot print near the paper edge, so marks 10 mm from the SRA3+
+ * edge get lost: the layout is built on plain A3 (297 × 420) and that page is
+ * printed at 100 % centred on the SRA3+ (320 × 450) sticker paper — the
+ * owner's own CameraCut files are A3 with the marks 10 mm from the A3 edges.
+ * A4+ (half an SRA3+, 225 × 320) by analogy: an A4 page (210 × 297).
+ */
+export const STICKER_LAYOUT_PAGE_MM: Record<StickerSheetFormat, { widthMm: number; heightMm: number; name: "A3" | "A4" }> = {
+  "A3+": { widthMm: 297, heightMm: 420, name: "A3" },
+  "A4+": { widthMm: 210, heightMm: 297, name: "A4" },
+};
+
 /** Sticker grid on a sheet: a business-card style grid minus the cells kept clear of the marks. */
 export interface StickerSheetLayout extends BusinessCardSheetLayout {
   /** Grid cells left empty (row × columns + column): they would touch a camera mark or the sheet number. */
@@ -174,14 +191,23 @@ function fitCount(availableMm: number, slotMm: number, gapMm: number): number {
   return Math.max(0, Math.floor((availableMm + gapMm + FIT_EPS) / (slotMm + gapMm)));
 }
 
+function uniq(values: number[]): number[] {
+  const out: number[] = [];
+  for (const v of values) if (!out.some((o) => Math.abs(o - v) < 1e-6)) out.push(v);
+  return out;
+}
+
 /**
- * Grid of identical stickers on one sheet: the usable area (sheet minus the
- * margin) packed with the gap, both orientations tried. Stickers never touch
- * the CameraCut marks (squares 5.5–14.5 mm from the edges at the corners) nor
- * the sheet number bottom-centre, +1 mm: grid cells that would are left
- * empty, or the grid moves up / the margin grows to 15.5 mm — whichever fits
- * the most. Placements are in full-sheet coordinates (reading order). The
- * ONE per-sheet count of a sticker line: wizard, pricing, board and PDFs.
+ * Grid of identical stickers on one layout page ({@link STICKER_LAYOUT_PAGE_MM}:
+ * A3 for «A3+», A4 for «A4+»): the page minus the margin packed with the gap,
+ * both orientations tried. With contour cut (`cut`) stickers never touch the
+ * CameraCut marks (squares 5.5–14.5 mm from the page edges at the corners)
+ * nor the sheet number bottom-centre, +1 mm: per axis the margin is the
+ * setting or the marks' 15.5 mm, the block centred or pushed to either side,
+ * cells that would still touch a mark are left empty — whichever fits the
+ * most. Print only (`cut: false`): no marks, no number, nothing kept clear.
+ * Placements are in page coordinates (reading order). The ONE per-sheet
+ * count of a sticker line: wizard, pricing, board and PDFs.
  */
 export function computeStickerSheetLayout(input: {
   format: StickerSheetFormat;
@@ -189,14 +215,19 @@ export function computeStickerSheetLayout(input: {
   heightMm: number;
   marginMm: number;
   gapMm: number;
+  /** Contour cut: marks + number printed, kept clear. */
+  cut: boolean;
+  /** A circle is tested by its real outline against the marks (its cell corners may cover them). */
+  shape?: StickerShape;
 }): StickerSheetLayout {
-  const spec = STICKER_SHEET_FORMAT_SPECS[input.format];
-  const W = spec.widthCm * 10;
-  const H = spec.heightCm * 10;
+  const page = STICKER_LAYOUT_PAGE_MM[input.format];
+  const W = page.widthMm;
+  const H = page.heightMm;
   const gap = Math.max(0, input.gapMm);
   const baseMargin = Math.max(0, input.marginMm);
-  const keepOut = sheetMarkKeepOutRectsMm(W, H);
-  const margins = [...new Set([baseMargin, Math.max(baseMargin, sheetMarkKeepOutEdgeMm())])];
+  const keepOut = input.cut ? sheetMarkKeepOutRectsMm(W, H) : [];
+  const edge = sheetMarkKeepOutEdgeMm();
+  const margins = input.cut ? uniq([baseMargin, Math.max(baseMargin, edge)]) : [baseMargin];
 
   type Cand = {
     rotated: boolean;
@@ -210,38 +241,60 @@ export function computeStickerSheetLayout(input: {
     count: number;
   };
   let best: Cand | null = null;
+  const circle = input.shape === "circle";
+  const touches = (cell: RectMm, k: RectMm): boolean => {
+    if (!rectsOverlap(cell, k)) return false;
+    if (!circle) return true;
+    const cx = (cell.x0 + cell.x1) / 2;
+    const cy = (cell.y0 + cell.y1) / 2;
+    const r = Math.min(cell.x1 - cell.x0, cell.y1 - cell.y0) / 2;
+    const dx = Math.max(k.x0 - cx, 0, cx - k.x1);
+    const dy = Math.max(k.y0 - cy, 0, cy - k.y1);
+    return dx * dx + dy * dy < r * r - 1e-9;
+  };
+  const positions = (m: number, size: number, block: number): number[] => {
+    const centred = m + (size - 2 * m - block) / 2;
+    const list = [centred, m, size - m - block];
+    // Clear the marks on this axis when there is room for it.
+    if (input.cut) list.push(Math.max(m, edge), size - Math.max(m, edge) - block);
+    return uniq(list).filter((v) => v >= m - FIT_EPS && v + block <= size - m + FIT_EPS);
+  };
   for (const rotated of [false, true]) {
     const slotW = rotated ? input.heightMm : input.widthMm;
     const slotH = rotated ? input.widthMm : input.heightMm;
-    for (const m of margins) {
-      const columns = fitCount(W - 2 * m, slotW, gap);
-      const rows = fitCount(H - 2 * m, slotH, gap);
-      if (columns === 0 || rows === 0) continue;
+    for (const mx of margins) {
+      const columns = fitCount(W - 2 * mx, slotW, gap);
+      if (columns === 0) continue;
       const blockW = columns * slotW + (columns - 1) * gap;
-      const blockH = rows * slotH + (rows - 1) * gap;
-      const x0 = m + (W - 2 * m - blockW) / 2;
-      const centred = m + (H - 2 * m - blockH) / 2;
-      // Centred first; else the block pushed to the top margin (clears the number), or the bottom.
-      for (const y0 of [...new Set([centred, m, H - m - blockH])]) {
-        const skipped: number[] = [];
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < columns; c++) {
-            const cell = {
-              x0: x0 + c * (slotW + gap),
-              y0: y0 + r * (slotH + gap),
-              x1: x0 + c * (slotW + gap) + slotW,
-              y1: y0 + r * (slotH + gap) + slotH,
-            };
-            if (keepOut.some((k) => rectsOverlap(cell, k))) skipped.push(r * columns + c);
+      for (const my of margins) {
+        const rows = fitCount(H - 2 * my, slotH, gap);
+        if (rows === 0) continue;
+        const blockH = rows * slotH + (rows - 1) * gap;
+        for (const x0 of positions(mx, W, blockW)) {
+          for (const y0 of positions(my, H, blockH)) {
+            const skipped: number[] = [];
+            if (keepOut.length > 0) {
+              for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < columns; c++) {
+                  const cell = {
+                    x0: x0 + c * (slotW + gap),
+                    y0: y0 + r * (slotH + gap),
+                    x1: x0 + c * (slotW + gap) + slotW,
+                    y1: y0 + r * (slotH + gap) + slotH,
+                  };
+                  if (keepOut.some((k) => touches(cell, k))) skipped.push(r * columns + c);
+                }
+              }
+            }
+            const count = columns * rows - skipped.length;
+            if (
+              !best ||
+              count > best.count ||
+              (count === best.count && skipped.length < best.skipped.length)
+            ) {
+              best = { rotated, slotW, slotH, columns, rows, x0, y0, skipped, count };
+            }
           }
-        }
-        const count = columns * rows - skipped.length;
-        if (
-          !best ||
-          count > best.count ||
-          (count === best.count && skipped.length < best.skipped.length)
-        ) {
-          best = { rotated, slotW, slotH, columns, rows, x0, y0, skipped, count };
         }
       }
     }
@@ -249,8 +302,8 @@ export function computeStickerSheetLayout(input: {
 
   if (!best || best.count === 0) {
     return {
-      sheetWidthCm: spec.widthCm,
-      sheetHeightCm: spec.heightCm,
+      sheetWidthCm: W / 10,
+      sheetHeightCm: H / 10,
       slotWidthCm: input.widthMm / 10,
       slotHeightCm: input.heightMm / 10,
       rotated: false,
@@ -283,8 +336,8 @@ export function computeStickerSheetLayout(input: {
     }
   }
   return {
-    sheetWidthCm: spec.widthCm,
-    sheetHeightCm: spec.heightCm,
+    sheetWidthCm: W / 10,
+    sheetHeightCm: H / 10,
     slotWidthCm: b.slotW / 10,
     slotHeightCm: b.slotH / 10,
     rotated: b.rotated,
@@ -297,6 +350,43 @@ export function computeStickerSheetLayout(input: {
     placements,
     skippedCells: b.skipped,
   };
+}
+
+/**
+ * Why a sticker does not fit its layout page, in Russian, for the wizard and
+ * the PDF route (instead of «0 на листе» / a raw code).
+ */
+export function stickerDoesNotFitMessageRu(input: {
+  format: StickerSheetFormat;
+  widthMm: number;
+  heightMm: number;
+  cut: boolean;
+  marginMm: number;
+}): string {
+  const page = STICKER_LAYOUT_PAGE_MM[input.format];
+  const size = `${mmLabel(input.widthMm)}×${mmLabel(input.heightMm)} мм`;
+  const where = `на страницу ${page.name} (${page.widthMm}×${page.heightMm} мм)`;
+  const why = input.cut
+    ? `вместе с метками резки (по углам ${mmLabel(sheetMarkKeepOutEdgeMm())} мм от края) и номером листа`
+    : `с полями ${mmLabel(input.marginMm)} мм`;
+  const hint = input.format === "A4+" ? " Уменьшите размер или выберите A3+." : " Уменьшите размер.";
+  return `Наклейка ${size} не помещается ${where} ${why}.${hint}`;
+}
+
+/**
+ * The artwork's proportions differ from the sticker size by more than 3 %
+ * (either orientation): it is stretched to the size. Client-safe twin of
+ * `isAspectMismatch` in `@/lib/cutContour/artwork`.
+ */
+export function stickerArtAspectMismatch(imgW: number, imgH: number, wMm: number, hMm: number): boolean {
+  if (!(imgW > 0 && imgH > 0 && wMm > 0 && hMm > 0)) return false;
+  const a = imgW / imgH;
+  const off = Math.min(Math.abs(Math.log(a / (wMm / hMm))), Math.abs(Math.log(a / (hMm / wMm))));
+  return off > Math.log(1.03);
+}
+
+function mmLabel(v: number): string {
+  return String(Math.round(v * 10) / 10);
 }
 
 /** Corner radius (mm) of a «rounded» sticker — the preview and the cut line agree. */
@@ -369,8 +459,14 @@ export interface StickerSheetLineInfo {
   heightMm: number;
   /** How staff typed the run; the stored `quantity` is always pieces. */
   quantityMode: StickerQuantityMode;
+  /** Margin inside the layout page (mm); lines without `layoutPage` stored it from the SRA3+ paper edge. */
   marginMm: number;
   gapMm: number;
+  /**
+   * Page the sheet is laid out on (A3 for A3+, A4 for A4+), printed at 100 % on the
+   * sticker paper. Absent on lines saved before 2026-12-15 (laid out on the whole SRA3+).
+   */
+  layoutPage?: "A3" | "A4";
   /** A3+ sticker sheets written off (one per A4+ pair). */
   paperSheetsUsed: number;
   tierMinSheets: number | null;
@@ -494,6 +590,8 @@ export function buildStickerSheetLineData(
     heightMm: fp.heightMm,
     marginMm: settings.marginMm,
     gapMm: settings.gapMm,
+    cut: input.cut,
+    shape: input.shape,
   });
   if (layout.cardsPerSheet === 0) return { ok: false, code: "sticker_does_not_fit_sheet" };
 
@@ -550,6 +648,7 @@ export function buildStickerSheetLineData(
       quantityMode: input.quantityMode,
       marginMm: settings.marginMm,
       gapMm: settings.gapMm,
+      layoutPage: STICKER_LAYOUT_PAGE_MM[input.format].name,
       paperSheetsUsed,
       tierMinSheets: pricing.tierMinSheets,
       ...(layout.skippedCells.length > 0 ? { skippedCells: layout.skippedCells } : {}),
@@ -558,11 +657,12 @@ export function buildStickerSheetLineData(
   return { ok: true, data };
 }
 
-/** What the small sheet preview draws (sheet to scale, camera marks, sticker grid). */
+/** What the small sheet preview draws (layout page to scale, camera marks, sticker grid). */
 export interface StickerSheetPreviewData {
   shape: StickerShape;
   format: StickerSheetFormat;
   cut: boolean;
+  /** The layout page (A3 / A4), not the paper. */
   sheetWidthCm: number;
   sheetHeightCm: number;
   marginMm: number;
@@ -583,15 +683,25 @@ export interface StickerSheetPreviewData {
 }
 
 /**
+ * Margin of a stored line inside its layout page. Lines saved before the A3
+ * page (no `layoutPage`) stored 12 mm from the SRA3+ paper edge; the A3 page
+ * itself sits 11.5 / 15 mm inside that paper, so they get today's default.
+ */
+export function stickerLineLayoutMarginMm(st: Pick<StickerSheetLineInfo, "marginMm" | "layoutPage">): number {
+  return st.layoutPage ? st.marginMm : STICKER_SHEET_DEFAULTS.marginMm;
+}
+
+/**
  * What the workshop prints for a stored sticker line: the layout recomputed
- * with the current rule (marks kept clear — lines saved before it may hold
- * fewer per sheet now) and the sheets that takes (never fewer than stored).
+ * with the current rule (A3 / A4 page, marks kept clear — lines saved before
+ * it may hold another count per sheet now) and the sheets that takes (never
+ * fewer than stored, never fewer than needed).
  */
 export function stickerSheetPrintLayout(data: BusinessCardLineData): {
   layout: StickerSheetLayout;
   format: StickerSheetFormat;
   sheets: number;
-  /** The stored per-sheet count no longer fits (old line, stickers on the marks). */
+  /** The stored per-sheet count is not what is printed now (old line, re-laid on the A3 page). */
   perSheetChanged: boolean;
 } | null {
   const st = data.stickerSheet;
@@ -601,8 +711,10 @@ export function stickerSheetPrintLayout(data: BusinessCardLineData): {
     format,
     widthMm: st.widthMm,
     heightMm: st.heightMm,
-    marginMm: st.marginMm,
+    marginMm: stickerLineLayoutMarginMm(st),
     gapMm: st.gapMm,
+    cut: st.cut !== false,
+    shape: st.shape,
   });
   if (layout.cardsPerSheet === 0) return null;
   const needed = stickerSheetsForQuantity(data.quantity, layout.cardsPerSheet, format);
@@ -620,14 +732,13 @@ export function stickerPreviewFromLineData(data: BusinessCardLineData): StickerS
   const printed = stickerSheetPrintLayout(data);
   if (!st || !printed) return null;
   const { layout, format } = printed;
-  const spec = STICKER_SHEET_FORMAT_SPECS[format];
   return {
     shape: st.shape,
     format,
     cut: st.cut,
-    sheetWidthCm: spec.widthCm,
-    sheetHeightCm: spec.heightCm,
-    marginMm: st.marginMm,
+    sheetWidthCm: layout.sheetWidthCm,
+    sheetHeightCm: layout.sheetHeightCm,
+    marginMm: stickerLineLayoutMarginMm(st),
     columns: layout.columns,
     rows: layout.rows,
     slotWidthCm: layout.slotWidthCm,

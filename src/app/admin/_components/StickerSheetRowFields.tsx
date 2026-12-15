@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactElement } from "react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import type { TranslationDictionary } from "@/lib/i18n/types";
@@ -13,6 +13,8 @@ import {
   STICKER_MAX_QUANTITY,
   STICKER_MAX_SIDE_MM,
   STICKER_MIN_SIDE_MM,
+  stickerArtAspectMismatch,
+  stickerDoesNotFitMessageRu,
   stickerRoundSheets,
   type StickerShape,
   type StickerSheetSettings,
@@ -106,6 +108,14 @@ export function StickerSheetRowFields({
   useEffect(() => () => {
     if (artUrl) URL.revokeObjectURL(artUrl);
   }, [artUrl]);
+  // Pixel size of a fresh upload: its proportions vs the ordered size (stretched when > 3 % off).
+  const [artPx, setArtPx] = useState<{ url: string; w: number; h: number } | null>(null);
+  useEffect(() => {
+    if (!artUrl) return;
+    const img = new Image();
+    img.onload = () => setArtPx({ url: artUrl, w: img.naturalWidth, h: img.naturalHeight });
+    img.src = artUrl;
+  }, [artUrl]);
 
   if (!paper) {
     return <p className="max-w-md py-0.5 text-xs text-amber-800">{s.noPaper}</p>;
@@ -154,8 +164,25 @@ export function StickerSheetRowFields({
   const tooManyPieces = typedPieces > STICKER_MAX_QUANTITY;
   const stockShort =
     pricing != null && paper.stockSheets < pricing.sheetsUsed * STICKER_SHEET_FORMAT_SPECS[draft.format].paperShare;
-  const spec = STICKER_SHEET_FORMAT_SPECS[draft.format];
   const sizeIssue = stickerDraftSizeIssue(draft);
+  const typedW = Number.parseFloat(draft.widthStr.replace(",", "."));
+  const typedH = draft.shape === "circle" ? typedW : Number.parseFloat(draft.heightStr.replace(",", "."));
+  const artAspectOff =
+    artPx != null &&
+    artPx.url === artUrl &&
+    Number.isFinite(typedW) &&
+    Number.isFinite(typedH) &&
+    stickerArtAspectMismatch(artPx.w, artPx.h, typedW, typedH);
+  const doesNotFitText =
+    Number.isFinite(typedW) && Number.isFinite(typedH)
+      ? stickerDoesNotFitMessageRu({
+          format: draft.format,
+          widthMm: typedW,
+          heightMm: typedH,
+          cut: draft.cut,
+          marginMm: settings.marginMm,
+        })
+      : s.doesNotFit;
 
   return (
     <div className="max-w-md space-y-2 py-0.5 text-sm">
@@ -230,8 +257,8 @@ export function StickerSheetRowFields({
                 shape: draft.shape,
                 format: draft.format,
                 cut: draft.cut,
-                sheetWidthCm: spec.widthCm,
-                sheetHeightCm: spec.heightCm,
+                sheetWidthCm: layout.sheetWidthCm,
+                sheetHeightCm: layout.sheetHeightCm,
                 marginMm: settings.marginMm,
                 columns: layout.columns,
                 rows: layout.rows,
@@ -265,7 +292,7 @@ export function StickerSheetRowFields({
                 ? s.sizeMissing
                 : sizeIssue === "out_of_range"
                   ? s.sizeOutOfRange(STICKER_MIN_SIDE_MM, STICKER_MAX_SIDE_MM)
-                  : s.doesNotFit}
+                  : doesNotFitText}
             </p>
           )}
           {pricing ? (
@@ -294,6 +321,9 @@ export function StickerSheetRowFields({
                 </p>
               ) : null}
             </>
+          ) : null}
+          {artAspectOff ? (
+            <p className="font-medium text-amber-800" data-testid="sticker-aspect-mismatch">{s.aspectMismatch}</p>
           ) : null}
           <p className="text-[10px] text-gray-500">{s.marginsHint(settings.marginMm, settings.gapMm)}</p>
           {!dealerView && manualTotalMdl == null ? (

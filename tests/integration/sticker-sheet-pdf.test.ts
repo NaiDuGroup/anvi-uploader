@@ -58,7 +58,7 @@ function lineData(cut: boolean) {
     cut,
     format: "A3+",
     quantityMode: "pieces",
-    quantity: 108,
+    quantity: 102,
     customerType: "retail",
   });
   if (!r.ok) throw new Error(r.code);
@@ -78,6 +78,7 @@ describe.skipIf(!isLocalDb)("integration: sticker sheet PDFs", () => {
   let orderNumber = 0;
   let cutLineId = "";
   let printOnlyLineId = "";
+  let bannerKey = "";
 
   beforeAll(async () => {
     for (const role of ["workshop", "superadmin", "admin"]) {
@@ -92,6 +93,7 @@ describe.skipIf(!isLocalDb)("integration: sticker sheet PDFs", () => {
     orderNumber = order.orderNumber;
     const key = `uploads/1700000000000-itSticker-${stamp}-banner.png`;
     await saveLocalFile(key, await ribbonBannerPng());
+    bannerKey = key;
     for (const [i, cut] of [true, false].entries()) {
       const l = await prisma.orderLine.create({
         data: { orderId, productType: "sticker_sheet", sortOrder: i, businessCardLineData: lineData(cut) as never },
@@ -118,17 +120,17 @@ describe.skipIf(!isLocalDb)("integration: sticker sheet PDFs", () => {
     expect((await stickerPdf(req({ orderLineId: cutLineId, kind: "cut" }))).status).toBe(200);
   });
 
-  it("PRINT: 2 sheets of 54, page = A3+; CUT: one page, red paths only", async () => {
+  it("PRINT: 2 sheets of 51, page = A3 (printed 100 % on SRA3+); CUT: one page, same page, red paths only", async () => {
     jar.admin = sessions.workshop!;
     const p = await stickerPdf(req({ orderLineId: cutLineId, kind: "print" }));
     expect(p.status, await p.clone().text()).toBe(200);
     const pj = (await p.json()) as { downloadUrl: string; fileName: string; sheets: number; perSheet: number; tracedFallback: boolean };
     expect(pj.fileName).toBe(`stickers-${orderNumber}-1-A3plus-2sheets-print.pdf`);
     expect(pj.sheets).toBe(2);
-    expect(pj.perSheet).toBe(54);
+    expect(pj.perSheet).toBe(51);
     const pdf = (await downloaded(pj.downloadUrl)).toString("latin1");
     expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
-    expect(pdf).toMatch(/\/MediaBox \[ 0 0 907\.08\d* 1275\.59\d* \]/);
+    expect(pdf).toMatch(/\/MediaBox \[ 0 0 841\.88\d* 1190\.55\d* \]/);
 
     const c = await stickerPdf(req({ orderLineId: cutLineId, kind: "cut" }));
     const cj = (await c.json()) as { downloadUrl: string; fileName: string; tracedFallback: boolean };
@@ -137,6 +139,7 @@ describe.skipIf(!isLocalDb)("integration: sticker sheet PDFs", () => {
     const cutPdf = (await downloaded(cj.downloadUrl)).toString("latin1");
     expect(cutPdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
     expect(cutPdf).not.toMatch(/\/Subtype\s*\/Image/);
+    expect(cutPdf).toMatch(/\/MediaBox \[ 0 0 841\.88\d* 1190\.55\d* \]/);
   });
 
   it("preview: thumbnail + traced line; print-only line has no CUT", async () => {
@@ -146,11 +149,37 @@ describe.skipIf(!isLocalDb)("integration: sticker sheet PDFs", () => {
     expect(j.thumb).toMatch(/^data:image\/webp;base64,/);
     expect(j.cutD).toMatch(/^M[\d.]+ [\d.]+L/);
     expect(j.fallbackReason).toBeNull();
-    expect((await stickerPdf(req({ orderLineId: printOnlyLineId, kind: "cut" }))).status).toBe(409);
+    const noCut = await stickerPdf(req({ orderLineId: printOnlyLineId, kind: "cut" }));
+    expect(noCut.status).toBe(422);
+    expect(((await noCut.json()) as { message: string }).message).toMatch(/без резки/);
     const p = await stickerPdf(req({ orderLineId: printOnlyLineId, kind: "print" }));
     expect(p.status).toBe(200);
     const pdf = (await downloaded(((await p.json()) as { downloadUrl: string }).downloadUrl)).toString("latin1");
     expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
+  });
+
+  it("a line with 2 files is refused with a Russian message (only one artwork per sticker line)", async () => {
+    jar.admin = sessions.workshop!;
+    const extra = await prisma.file.create({
+      data: { orderId, orderLineId: printOnlyLineId, fileUrl: "uploads/none.png", fileName: "second.png" },
+    });
+    const r = await stickerPdf(req({ orderLineId: printOnlyLineId, kind: "print" }));
+    expect(r.status).toBe(422);
+    expect(((await r.json()) as { message: string }).message).toMatch(/^На позиции 2 файла: .*разделите на отдельные строки/);
+    await prisma.file.delete({ where: { id: extra.id } });
+  });
+
+  it("a stored line that no longer fits the A3 page: Russian message, not a raw code", async () => {
+    jar.admin = sessions.workshop!;
+    const data = lineData(true);
+    const big = { ...data, stickerSheet: { ...data.stickerSheet!, widthMm: 295, heightMm: 415 } };
+    const l = await prisma.orderLine.create({ data: { orderId, productType: "sticker_sheet", sortOrder: 5, businessCardLineData: big as never } });
+    await prisma.file.create({ data: { orderId, orderLineId: l.id, fileUrl: bannerKey, fileName: "big.png" } });
+    const r = await stickerPdf(req({ orderLineId: l.id, kind: "print" }));
+    const j = (await r.json()) as { error: string; message: string };
+    expect(r.status).toBe(422);
+    expect(j.error).toBe("sticker_does_not_fit_sheet");
+    expect(j.message).toMatch(/^Наклейка 295×415 мм не помещается на страницу A3 \(297×420 мм\)/);
   });
 
   it("«Нужен макет» lines are not printed", async () => {

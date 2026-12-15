@@ -6,6 +6,7 @@ import { buildPostcardLineData, parsePostcardSettings, type PostcardPresetId } f
 import {
   buildStickerSheetLineData,
   parseStickerSheetSettings,
+  stickerDoesNotFitMessageRu,
   sheetLinePaperSheets,
   sheetLineTonerClicks,
 } from "@/lib/stickerSheet/stickerSheet";
@@ -817,7 +818,20 @@ export async function resolveStickerSheetLine(input: {
     customerType: input.customerType,
     settings,
   });
-  if (!built.ok) throw new AdminOrderResolveError(built.code);
+  if (!built.ok) {
+    if (built.code === "sticker_does_not_fit_sheet") {
+      throw new AdminOrderResolveError(
+        stickerDoesNotFitMessageRu({
+          format: input.sticker.format,
+          widthMm: input.sticker.widthMm,
+          heightMm: input.sticker.heightMm,
+          cut: input.sticker.cut,
+          marginMm: settings.marginMm,
+        }),
+      );
+    }
+    throw new AdminOrderResolveError(built.code);
+  }
   return {
     sheetPaperId: paper.id,
     businessCardLineData: built.data,

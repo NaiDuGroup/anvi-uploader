@@ -1924,6 +1924,8 @@ function bcSlotLayout(
       heightMm: trim.trimHeightCm * 10,
       marginMm: wizardStickerSettings.marginMm,
       gapMm: wizardStickerSettings.gapMm,
+      cut: a.sticker?.cut ?? true,
+      shape: a.sticker?.shape,
     });
     return layout.cardsPerSheet > 0 ? { paper, trim, layout } : null;
   }

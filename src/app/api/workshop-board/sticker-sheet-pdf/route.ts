@@ -6,6 +6,7 @@ import { businessCardFaces } from "@/lib/businessCard/businessCardConstants";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { storeLayoutFile } from "@/lib/largeFormat/storeRollLayoutPdf";
+import { CutArtworkUnsupportedError } from "@/lib/cutContour/artwork";
 import { cutFilePreview } from "@/lib/cutContour/previewServer";
 import { STICKER_CUT_INSET_MM, StickerSheetPdfError, buildStickerSheetPdf } from "@/lib/stickerSheet/stickerSheetCutPdf";
 
@@ -59,12 +60,19 @@ export async function POST(request: NextRequest) {
   });
   if (!line || line.productType !== "sticker_sheet") return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (line.productionStatus === "NEEDS_LAYOUT" && kind !== "preview") {
-    return NextResponse.json({ error: "line_needs_layout" }, { status: 409 });
+    return NextResponse.json({ error: "line_needs_layout", message: "Позиция ждёт новый макет — сначала замените файл" }, { status: 409 });
   }
   const data = parseBusinessCardLineData(line.businessCardLineData);
-  if (!data?.stickerSheet) return NextResponse.json({ error: "sticker_line_data_missing" }, { status: 409 });
+  if (!data?.stickerSheet) {
+    return NextResponse.json(
+      { error: "sticker_line_data_missing", message: "У позиции нет данных наклеек — откройте заказ и сохраните позицию заново" },
+      { status: 409 },
+    );
+  }
   const file = businessCardFaces(line.files).front;
-  if (!file) return NextResponse.json({ error: "sticker_no_artwork" }, { status: 409 });
+  if (!file) {
+    return NextResponse.json({ error: "sticker_no_artwork", message: "У позиции нет файла макета — загрузите файл" }, { status: 409 });
+  }
 
   if (kind === "preview") {
     const st = data.stickerSheet;
@@ -74,6 +82,19 @@ export async function POST(request: NextRequest) {
       st.shape === "contour" ? { offsetMm: STICKER_CUT_INSET_MM } : null,
     );
     return NextResponse.json(preview);
+  }
+
+  // One artwork per sticker line: with several files the PDFs would silently use only one of them.
+  if (line.files.length > 1) {
+    const n = line.files.length;
+    const word = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "файла" : "файлов";
+    return NextResponse.json(
+      {
+        error: "sticker_multiple_files",
+        message: `На позиции ${n} ${word}: наклейки печатаются из одного файла — разделите на отдельные строки или удалите лишний`,
+      },
+      { status: 422 },
+    );
   }
 
   // 1-based position of the line in its order («#11669.2»).
@@ -109,9 +130,19 @@ export async function POST(request: NextRequest) {
       perSheet: built.perSheet,
       perSheetChanged: built.perSheetChanged,
       tracedFallback: built.tracedFallback,
+      thinPartsWidened: built.thinPartsWidened,
+      backgroundRemoved: built.backgroundRemoved,
+      aspectMismatch: built.aspectMismatch,
+      pageWidthMm: built.pageWidthMm,
+      pageHeightMm: built.pageHeightMm,
     });
   } catch (error) {
-    if (error instanceof StickerSheetPdfError) return NextResponse.json({ error: error.code }, { status: 409 });
+    if (error instanceof StickerSheetPdfError) {
+      return NextResponse.json({ error: error.code, message: error.messageRu }, { status: 422 });
+    }
+    if (error instanceof CutArtworkUnsupportedError) {
+      return NextResponse.json({ error: "file_unsupported", message: error.message, fileName: error.fileName }, { status: 422 });
+    }
     console.error("POST /api/workshop-board/sticker-sheet-pdf:", error);
     const message = error instanceof Error ? error.message : "Failed to build sticker sheet PDF";
     return NextResponse.json({ error: message }, { status: 500 });

@@ -15,80 +15,136 @@ import {
   stickerSheetsForQuantity,
   stickerPreviewFromLineData,
   stickerSheetPrintLayout,
+  STICKER_LAYOUT_PAGE_MM,
+  stickerDoesNotFitMessageRu,
+  stickerArtAspectMismatch,
 } from "./stickerSheet";
 import { rectsOverlap, sheetMarkKeepOutRectsMm } from "@/lib/cutContour/marks";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { stickerLineInputSchema } from "@/lib/validations";
 import { keepStoredSheetLinePricing } from "@/lib/businessCard/keepStoredSheetLinePricing";
 
-const perSheet = (w: number, h: number, format: "A3+" | "A4+" = "A3+") =>
-  computeStickerSheetLayout({ format, widthMm: w, heightMm: h, marginMm: 12, gapMm: 3 }).cardsPerSheet;
+const perSheet = (
+  w: number,
+  h: number,
+  format: "A3+" | "A4+" = "A3+",
+  opts: { cut?: boolean; shape?: "circle" | "rect" } = {},
+) =>
+  computeStickerSheetLayout({
+    format,
+    widthMm: w,
+    heightMm: h,
+    marginMm: STICKER_SHEET_DEFAULTS.marginMm,
+    gapMm: 3,
+    cut: opts.cut ?? true,
+    shape: opts.shape,
+  }).cardsPerSheet;
 
-describe("sticker sheet layout (A3+ 320×450, 12 mm marks, 3 mm gap)", () => {
-  it("fits the owner's photo: Ø65–68 circles → 24 (4 × 6)", () => {
-    expect(perSheet(65, 65)).toBe(24);
-    expect(perSheet(68, 68)).toBe(24);
-    expect(perSheet(70, 70)).toBe(20);
+describe("sticker sheet layout page: A3 297×420 (A4 210×297 for A4+), 5 mm margin, 3 mm gap", () => {
+  it("lays out on the A3 / A4 page, not the SRA3+ paper; default margin 5 mm", () => {
+    expect(STICKER_SHEET_DEFAULTS.marginMm).toBe(5);
+    expect(STICKER_LAYOUT_PAGE_MM["A3+"]).toMatchObject({ widthMm: 297, heightMm: 420 });
+    expect(STICKER_LAYOUT_PAGE_MM["A4+"]).toMatchObject({ widthMm: 210, heightMm: 297 });
+    const l = computeStickerSheetLayout({ format: "A3+", widthMm: 30, heightMm: 30, marginMm: 5, gapMm: 3, cut: true });
+    expect([l.sheetWidthCm, l.sheetHeightCm]).toEqual([29.7, 42]);
+    const a4 = computeStickerSheetLayout({ format: "A4+", widthMm: 30, heightMm: 30, marginMm: 5, gapMm: 3, cut: true });
+    expect([a4.sheetWidthCm, a4.sheetHeightCm]).toEqual([21, 29.7]);
   });
-  it("counts the sample sizes", () => {
-    // 9 × 13 grid; 5 cells next to the marks / sheet number stay empty (was 117).
-    expect(perSheet(30, 30)).toBe(112);
-    expect(perSheet(50, 50)).toBe(40);
-    expect(perSheet(90, 50)).toBe(24);
-    expect(perSheet(50, 90)).toBe(24);
+  it("counts the sample sizes (after → before on SRA3+)", () => {
+    expect(perSheet(90, 20)).toBe(51); // #11669: 54 → 51, 50 pcs still one sheet
+    expect(perSheet(50, 33)).toBe(56); // #11637: 64 → 56
+    expect(perSheet(30, 30)).toBe(96); // 112
+    expect(perSheet(50, 50)).toBe(35); // 40
+    expect(perSheet(70, 70)).toBe(15); // 20
+    expect(perSheet(65, 65, "A3+", { shape: "circle" })).toBe(23); // 24
+    expect(perSheet(100, 35)).toBe(27); // 28
+    expect(perSheet(145, 210)).toBe(2); // 2
+    expect(perSheet(30, 30, "A4+")).toBe(48); // 48
+  });
+  it("a circle is tested by its outline: its cell corner may cover a mark", () => {
+    expect(perSheet(65, 65, "A3+", { shape: "circle" })).toBeGreaterThan(perSheet(65, 65));
   });
   it("tries both orientations", () => {
-    // 140×60: upright 2 cols × 6 rows = 12; turned 4 cols × 2 rows = 8.
-    const l = computeStickerSheetLayout({ format: "A3+", widthMm: 140, heightMm: 60, marginMm: 12, gapMm: 3 });
-    expect(l.cardsPerSheet).toBe(12);
+    // 140×60: upright 2 cols × 6 rows = 12.
+    expect(perSheet(140, 60)).toBe(12);
+    expect(perSheet(90, 50)).toBe(perSheet(50, 90));
   });
-  it("A4+ (225×320, own 12 mm marks) holds fewer", () => {
-    expect(perSheet(65, 65, "A4+")).toBe(12);
-    expect(perSheet(30, 30, "A4+")).toBe(48);
-    expect(perSheet(50, 50, "A4+")).toBe(15);
-  });
-  it("keeps the grid inside the mark margin", () => {
-    const l = computeStickerSheetLayout({ format: "A3+", widthMm: 65, heightMm: 65, marginMm: 12, gapMm: 3 });
+  it("keeps the grid inside the page margin", () => {
+    const l = computeStickerSheetLayout({ format: "A3+", widthMm: 65, heightMm: 65, marginMm: 5, gapMm: 3, cut: true });
     for (const p of l.placements) {
-      expect(p.xCm).toBeGreaterThanOrEqual(1.2 - 1e-9);
-      expect(p.yCm).toBeGreaterThanOrEqual(1.2 - 1e-9);
-      expect(p.xCm + p.widthCm).toBeLessThanOrEqual(32 - 1.2 + 1e-9);
-      expect(p.yCm + p.heightCm).toBeLessThanOrEqual(45 - 1.2 + 1e-9);
+      expect(p.xCm).toBeGreaterThanOrEqual(0.5 - 1e-9);
+      expect(p.yCm).toBeGreaterThanOrEqual(0.5 - 1e-9);
+      expect(p.xCm + p.widthCm).toBeLessThanOrEqual(29.7 - 0.5 + 1e-9);
+      expect(p.yCm + p.heightCm).toBeLessThanOrEqual(42 - 0.5 + 1e-9);
     }
   });
-  it("0 when it does not fit", () => {
+  it("0 when it does not fit; A4+ 200×295 does not fit A4 with or without marks", () => {
     expect(perSheet(300, 300)).toBe(0);
+    expect(perSheet(200, 295, "A4+")).toBe(0);
+    expect(perSheet(200, 295, "A4+", { cut: false })).toBe(0);
+    expect(
+      stickerDoesNotFitMessageRu({ format: "A4+", widthMm: 200, heightMm: 295, cut: true, marginMm: 5 }),
+    ).toBe(
+      "Наклейка 200×295 мм не помещается на страницу A4 (210×297 мм) вместе с метками резки (по углам 15.5 мм от края) и номером листа. Уменьшите размер или выберите A3+.",
+    );
+    expect(stickerDoesNotFitMessageRu({ format: "A3+", widthMm: 300, heightMm: 300, cut: false, marginMm: 5 })).toContain(
+      "с полями 5 мм",
+    );
+  });
+  it("print only (cut: false): no keep-out — nothing is skipped for marks that are not printed", () => {
+    expect(perSheet(100, 35, "A3+", { cut: false })).toBe(28);
+    expect(perSheet(65, 65, "A3+", { cut: false, shape: "circle" })).toBe(24);
+    const l = computeStickerSheetLayout({ format: "A3+", widthMm: 100, heightMm: 35, marginMm: 5, gapMm: 3, cut: false });
+    expect(l.skippedCells).toEqual([]);
   });
 });
 
 describe("sticker sheet layout keeps the CameraCut marks and the sheet number clear", () => {
-  it("prod lines: #11669 90×20 → 54 (3 × 18), #11637 50×33 → 64 turned", () => {
-    const a = computeStickerSheetLayout({ format: "A3+", widthMm: 90, heightMm: 20, marginMm: 12, gapMm: 3 });
-    expect(a.cardsPerSheet).toBe(54);
+  it("prod lines: #11669 90×20 → 51 (3 × 17, none skipped), #11637 50×33 → 56 turned", () => {
+    const a = computeStickerSheetLayout({ format: "A3+", widthMm: 90, heightMm: 20, marginMm: 5, gapMm: 3, cut: true });
+    expect(a.cardsPerSheet).toBe(51);
     expect(a.skippedCells).toEqual([]);
-    const b = computeStickerSheetLayout({ format: "A3+", widthMm: 50, heightMm: 33, marginMm: 12, gapMm: 3 });
-    expect(b.cardsPerSheet).toBe(64);
+    expect(stickerSheetsForQuantity(50, a.cardsPerSheet)).toBe(1);
+    const b = computeStickerSheetLayout({ format: "A3+", widthMm: 50, heightMm: 33, marginMm: 5, gapMm: 3, cut: true });
+    expect(b.cardsPerSheet).toBe(56);
     expect(b.rotated).toBe(true);
   });
 
-  it("no sticker touches a mark square (+1 mm) or the number zone, for many sizes", () => {
+  it("no sticker touches a mark square (+1 mm) or the number zone of the page, for many sizes", () => {
     for (const format of ["A3+", "A4+"] as const) {
-      const W = format === "A3+" ? 320 : 225;
-      const H = format === "A3+" ? 450 : 320;
+      const W = format === "A3+" ? 297 : 210;
+      const H = format === "A3+" ? 420 : 297;
       const zones = sheetMarkKeepOutRectsMm(W, H);
-      // Corner squares 4.5–15.5 mm from the edges.
+      // Corner squares 4.5–15.5 mm from the page edges.
       expect(zones[0]).toEqual({ x0: 4.5, y0: 4.5, x1: 15.5, y1: 15.5 });
       for (let w = 10; w <= 160; w += 7) {
         for (let h = 10; h <= 160; h += 11) {
-          const l = computeStickerSheetLayout({ format, widthMm: w, heightMm: h, marginMm: 12, gapMm: 3 });
+          const l = computeStickerSheetLayout({ format, widthMm: w, heightMm: h, marginMm: 5, gapMm: 3, cut: true });
           expect(l.placements).toHaveLength(l.cardsPerSheet);
           expect(l.cardsPerSheet).toBe(l.columns * l.rows - l.skippedCells.length);
           for (const p of l.placements) {
             const r = { x0: p.xCm * 10, y0: p.yCm * 10, x1: (p.xCm + p.widthCm) * 10, y1: (p.yCm + p.heightCm) * 10 };
             for (const z of zones) expect(rectsOverlap(r, z), `${format} ${w}×${h} at ${r.x0},${r.y0}`).toBe(false);
-            expect(r.x0).toBeGreaterThanOrEqual(12 - 1e-6);
-            expect(r.x1).toBeLessThanOrEqual(W - 12 + 1e-6);
+            expect(r.x0).toBeGreaterThanOrEqual(5 - 1e-6);
+            expect(r.x1).toBeLessThanOrEqual(W - 5 + 1e-6);
+            expect(r.y1).toBeLessThanOrEqual(H - 5 + 1e-6);
           }
+        }
+      }
+    }
+  });
+
+  it("circles: the outline never touches a keep-out zone", () => {
+    const zones = sheetMarkKeepOutRectsMm(297, 420);
+    for (let d = 10; d <= 140; d += 3) {
+      const l = computeStickerSheetLayout({ format: "A3+", widthMm: d, heightMm: d, marginMm: 5, gapMm: 3, cut: true, shape: "circle" });
+      for (const p of l.placements) {
+        const cx = (p.xCm + p.widthCm / 2) * 10;
+        const cy = (p.yCm + p.heightCm / 2) * 10;
+        for (const z of zones) {
+          const dx = Math.max(z.x0 - cx, 0, cx - z.x1);
+          const dy = Math.max(z.y0 - cy, 0, cy - z.y1);
+          expect(Math.hypot(dx, dy), `Ø${d}`).toBeGreaterThanOrEqual(d / 2 - 1e-6);
         }
       }
     }
@@ -109,19 +165,53 @@ describe("sticker sheet layout keeps the CameraCut marks and the sheet number cl
     });
     expect(built.ok).toBe(true);
     if (!built.ok) return;
-    expect(built.data.cardsPerSheet).toBe(112);
-    expect(built.data.stickerSheet!.skippedCells).toHaveLength(5);
-    expect(built.data.sheetsUsed).toBe(5);
+    expect(built.data.cardsPerSheet).toBe(96);
+    expect(built.data.stickerSheet!.layoutPage).toBe("A3");
+    expect(built.data.stickerSheet!.marginMm).toBe(5);
+    expect(built.data.sheetsUsed).toBe(6);
     const printed = stickerSheetPrintLayout(built.data)!;
-    expect(printed.layout.cardsPerSheet).toBe(112);
-    expect(printed.sheets).toBe(5);
+    expect(printed.layout.cardsPerSheet).toBe(96);
+    expect(printed.sheets).toBe(6);
     expect(printed.perSheetChanged).toBe(false);
-    expect(stickerPreviewFromLineData(built.data)!.skippedCells).toEqual(built.data.stickerSheet!.skippedCells);
-    // A line saved with the old 117-per-sheet grid: 4.27 → 5 sheets stored; 500 / 112 → 5 still.
-    const old = { ...built.data, cardsPerSheet: 117, sheetsUsed: 5, quantity: 585 };
+    const preview = stickerPreviewFromLineData(built.data)!;
+    expect([preview.sheetWidthCm, preview.sheetHeightCm]).toEqual([29.7, 42]);
+    // A line saved on the whole SRA3+ (12 mm margin, 112 per sheet, 5 sheets for 500): re-laid on A3 →
+    // 96 per sheet, 6 sheets printed (never fewer than needed), the board notes the change.
+    const st = { ...built.data.stickerSheet! };
+    delete st.layoutPage;
+    const old = { ...built.data, cardsPerSheet: 112, sheetsUsed: 5, stickerSheet: { ...st, marginMm: 12, skippedCells: [0, 8, 112, 113, 116] } };
     const p2 = stickerSheetPrintLayout(old)!;
+    expect(p2.layout.cardsPerSheet).toBe(96);
     expect(p2.perSheetChanged).toBe(true);
     expect(p2.sheets).toBe(6);
+    // …and never fewer than stored.
+    expect(stickerSheetPrintLayout({ ...old, sheetsUsed: 9 })!.sheets).toBe(9);
+  });
+
+  it("print-only lines are laid out without the keep-out in the wizard, the line and the print", () => {
+    const built = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "rect",
+      widthMm: 100,
+      heightMm: 35,
+      cut: false,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 28,
+      customerType: "retail",
+    });
+    if (!built.ok) throw new Error(built.code);
+    expect(built.data.cardsPerSheet).toBe(28);
+    expect(built.data.sheetsUsed).toBe(1);
+    expect(stickerSheetPrintLayout(built.data)!.layout.cardsPerSheet).toBe(28);
+  });
+
+  it("art proportions vs the ordered size: > 3 % (either orientation) is stretched", () => {
+    expect(stickerArtAspectMismatch(900, 200, 90, 20)).toBe(false);
+    expect(stickerArtAspectMismatch(200, 900, 90, 20)).toBe(false);
+    expect(stickerArtAspectMismatch(920, 200, 90, 20)).toBe(false); // 2.2 %
+    expect(stickerArtAspectMismatch(1000, 200, 90, 20)).toBe(true); // 11 %
   });
 });
 
@@ -214,15 +304,15 @@ describe("sticker sheet line data", () => {
       cut: true,
       format: "A3+",
       quantityMode: "pieces",
-      quantity: 240,
+      quantity: 230,
       customerType: "retail",
       ...over,
     });
 
-  it("240 × Ø65 → 24/sheet, 10 sheets, 400 lei, paper 10 × 1.77", () => {
+  it("230 × Ø65 → 23/sheet (A3 page), 10 sheets, 400 lei, paper 10 × 1.77", () => {
     const r = build();
     if (!r.ok) throw new Error(r.code);
-    expect(r.data.cardsPerSheet).toBe(24);
+    expect(r.data.cardsPerSheet).toBe(23);
     expect(r.data.sheetsUsed).toBe(10);
     expect(r.data.totalSellPriceMdl).toBe(400);
     expect(r.data.paperCostMdl).toBeCloseTo(17.7, 5);
@@ -234,8 +324,9 @@ describe("sticker sheet line data", () => {
     expect(r.ok && r.data.sheetsUsed).toBe(2);
   });
   it("A4+ writes off one whole A3+ sticker sheet per pair", () => {
-    const r = build({ format: "A4+", quantity: 36 });
+    const r = build({ format: "A4+", quantity: 24 });
     if (!r.ok) throw new Error(r.code);
+    expect(r.data.cardsPerSheet).toBe(8); // A4 page
     expect(r.data.sheetsUsed).toBe(4); // 3 → 4 (pairs)
     expect(sheetLinePaperSheets(r.data)).toBe(2);
     expect(r.data.totalSellPriceMdl).toBe(100);

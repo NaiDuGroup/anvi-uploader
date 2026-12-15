@@ -493,6 +493,12 @@ export interface TranslationDictionary {
       /** Board: «Рез» (CameraCut PDF, one page). */
       downloadCut: string;
       printTitle: string;
+      /** «Печать» tooltip of a print-only line (no marks). */
+      printTitleNoCut: string;
+      /** Line without an artwork file: buttons disabled. */
+      noFile: string;
+      /** Line with several files: PRINT / CUT refused. */
+      multipleFiles: (n: number) => string;
       /** Tooltip: all sheets alike, so one cut page serves every sheet. */
       cutTitle: string;
       building: string;
@@ -501,6 +507,12 @@ export interface TranslationDictionary {
       tracedFallback: string;
       /** Old line: fewer per sheet now that the marks are kept clear. */
       perSheetChanged: (perSheet: number, sheets: number) => string;
+      /** Traced cut: parts thinner than 1 mm cut with a white border around them. */
+      thinPartsWidened: string;
+      /** Traced cut: an opaque white / uniform background was keyed out. */
+      backgroundRemoved: string;
+      /** The file's proportions differ from the ordered size (> 3 %): it is stretched. */
+      aspectMismatch: string;
     };
     /** Sheet line with a staff manual price: shown under the row's total. */
     sheetManualPriceNote: (computedMdl: number | null) => string;
@@ -2767,6 +2779,9 @@ export interface TranslationDictionary {
       tracedNote: string;
       /** A file of a traced line has no transparent background: cut as a rectangle. */
       tracedFallback: string;
+      thinPartsWidened: string;
+      backgroundRemoved: string;
+      aspectMismatch: string;
       /** Artwork thumbnails / traced contours still loading. */
       contoursLoading: string;
       noLines: string;

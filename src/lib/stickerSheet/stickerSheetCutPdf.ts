@@ -3,13 +3,15 @@
  * line (Ricoh print + Purcell ZD350 / CameraCut), same rules as the Oracal
  * cut frames (`cutFramePdf.ts`) on a synthetic one-frame plan:
  *
- * PRINT — page = the sheet exactly (A3+ 320×450 / A4+ 225×320), one page per
- * sheet; the artwork in every slot of `computeStickerSheetLayout`, the four
- * registration marks (only with contour cut), the sheet number
- * «order-line n/N» bottom-centre. No red.
+ * PRINT — page = the layout page (A3 297×420 for A3+, A4 210×297 for A4+:
+ * the Ricoh cannot print near the paper edge, so the operator prints this
+ * page at 100 %, no scaling, centred on the SRA3+ sticker paper), one page
+ * per sheet; the artwork in every slot of `computeStickerSheetLayout`, the
+ * four registration marks 10 mm from the page edges and the sheet number
+ * «order-line n/N» bottom-centre (both only with contour cut). No red.
  *
- * CUT — the same page size, ONLY closed red 1 pt paths, one page: every sheet
- * is identical, so one cut file serves all of them.
+ * CUT — the same page and coordinates, ONLY closed red 1 pt paths, one page:
+ * every sheet is identical, so one cut file serves all of them.
  *
  * Shapes: «по контуру» → traced from the artwork's alpha (fallback: rounded
  * corners), circle → circle, rect, rounded (radius = the preview's).
@@ -22,8 +24,10 @@ import { ellipsePath, roundedRectPath, type PathOp } from "@/lib/largeFormat/con
 import { buildCutFrameCutPdf, buildCutFramePrintPdf } from "@/lib/largeFormat/cutFramePdf";
 import type { CutFramePlan } from "@/lib/largeFormat/lfCutFrames";
 import {
-  STICKER_SHEET_FORMAT_SPECS,
+  normalizeStickerSheetFormat,
   stickerCornerRadiusMm,
+  stickerDoesNotFitMessageRu,
+  stickerLineLayoutMarginMm,
   stickerSheetPrintLayout,
   type StickerShape,
   type StickerSheetFormat,
@@ -74,24 +78,51 @@ export interface StickerSheetPdfResult {
   perSheetChanged: boolean;
   /** «по контуру» cut with the rounded rectangle (no transparency / vector file). */
   tracedFallback: boolean;
+  /** «по контуру»: parts thinner than 1 mm cut with a white border. */
+  thinPartsWidened: boolean;
+  /** «по контуру»: an opaque white / uniform background was keyed out. */
+  backgroundRemoved: boolean;
+  /** The file's proportions differ from the sticker size (> 3 %): stretched. */
+  aspectMismatch: boolean;
+  /** Layout page (mm). */
+  pageWidthMm: number;
+  pageHeightMm: number;
 }
 
+export type StickerSheetPdfErrorCode = "sticker_line_data_missing" | "sticker_does_not_fit_sheet" | "sticker_sheet_no_cut";
+
 export class StickerSheetPdfError extends Error {
-  constructor(readonly code: "sticker_line_data_missing" | "sticker_does_not_fit_sheet" | "sticker_sheet_no_cut") {
+  constructor(
+    readonly code: StickerSheetPdfErrorCode,
+    /** Russian text for the board. */
+    readonly messageRu: string,
+  ) {
     super(code);
   }
 }
 
 export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise<StickerSheetPdfResult> {
   const st = input.data.stickerSheet;
-  if (!st) throw new StickerSheetPdfError("sticker_line_data_missing");
+  if (!st) throw new StickerSheetPdfError("sticker_line_data_missing", "У позиции нет данных наклеек — откройте заказ и сохраните позицию заново");
   const printed = stickerSheetPrintLayout(input.data);
-  if (!printed) throw new StickerSheetPdfError("sticker_does_not_fit_sheet");
-  if (input.kind === "cut" && !st.cut) throw new StickerSheetPdfError("sticker_sheet_no_cut");
+  if (!printed) {
+    throw new StickerSheetPdfError(
+      "sticker_does_not_fit_sheet",
+      stickerDoesNotFitMessageRu({
+        format: normalizeStickerSheetFormat(st.format) ?? "A3+",
+        widthMm: st.widthMm,
+        heightMm: st.heightMm,
+        cut: st.cut !== false,
+        marginMm: stickerLineLayoutMarginMm(st),
+      }),
+    );
+  }
+  if (input.kind === "cut" && !st.cut) {
+    throw new StickerSheetPdfError("sticker_sheet_no_cut", "Позиция без резки — файла «Рез» для неё нет");
+  }
   const { layout, format, sheets } = printed;
-  const spec = STICKER_SHEET_FORMAT_SPECS[format];
-  const W = spec.widthCm * 10;
-  const H = spec.heightCm * 10;
+  const W = layout.sheetWidthCm * 10;
+  const H = layout.sheetHeightCm * 10;
   const art = { widthMm: st.widthMm, heightMm: st.heightMm };
 
   const prepared: PreparedCutArtwork = await prepareCutArtwork(
@@ -146,7 +177,8 @@ export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise
           ...common,
           getArtwork: async () => prepared.artwork,
           marks: st.cut,
-          pageLabels: Array.from({ length: sheets }, (_, i) => `${base} ${i + 1}/${sheets}`),
+          // Print only: no marks, no number (nothing is kept clear for them).
+          pageLabels: Array.from({ length: sheets }, (_, i) => (st.cut ? `${base} ${i + 1}/${sheets}` : "")),
           labelMaxWidthMm: SHEET_NUMBER_MAX_WIDTH_MM,
         })
       : await buildCutFrameCutPdf(common);
@@ -157,5 +189,10 @@ export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise
     perSheet: layout.cardsPerSheet,
     perSheetChanged: printed.perSheetChanged,
     tracedFallback: prepared.tracedFallback,
+    thinPartsWidened: prepared.thinPartsWidened,
+    backgroundRemoved: prepared.backgroundRemoved,
+    aspectMismatch: prepared.aspectMismatch,
+    pageWidthMm: W,
+    pageHeightMm: H,
   };
 }

@@ -142,11 +142,12 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
             <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-teal-800">
               {t.admin.bcOrderLineRunLabel(quantity)}
             </span>
-            <span className="shrink-0 text-gray-500">
-              {t.admin.bcOrderLinePerSheetLabel(cardsPerSheet)}
+            {/* What the PRINT pdf holds now (old lines may differ from the stored count: amber note below). */}
+            <span className={sticker.perSheetChanged ? "shrink-0 font-medium text-amber-800" : "shrink-0 text-gray-500"}>
+              {t.admin.bcOrderLinePerSheetLabel(sticker.printPerSheet)}
             </span>
-            <span className="shrink-0 font-medium text-gray-700">
-              {t.admin.bcOrderLineSheetsLabel(sheetsUsed)}
+            <span className={sticker.perSheetChanged ? "shrink-0 font-medium text-amber-800" : "shrink-0 font-medium text-gray-700"}>
+              {t.admin.bcOrderLineSheetsLabel(sticker.printSheets)}
             </span>
             <span className="max-w-[12rem] truncate text-gray-400" title={paperName}>
               {paperName}
@@ -154,7 +155,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
             <StickerSheetBoardPreview line={line} sticker={sticker} />
             {sticker.format === "A4+" ? (
               <span className="basis-full text-[10px] text-gray-500">
-                {t.admin.stickerSheet.a4PairCaption} · {sheetsUsed} A4+ = {Math.ceil(sheetsUsed / 2)} A3+
+                {t.admin.stickerSheet.a4PairCaption} · {sticker.printSheets} A4+ = {Math.ceil(sticker.printSheets / 2)} A3+
               </span>
             ) : null}
           </div>

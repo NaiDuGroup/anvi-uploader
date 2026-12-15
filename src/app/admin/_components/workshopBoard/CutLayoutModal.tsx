@@ -48,6 +48,9 @@ interface FilePreview {
   thumb: string | null;
   cutD: string | null;
   fallbackReason: string | null;
+  thinPartsWidened?: boolean;
+  backgroundRemoved?: boolean;
+  aspectMismatch?: boolean;
 }
 
 interface CutPlan {
@@ -316,13 +319,28 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per shown plan
   }, [plan]);
-  const fallbackFiles = useMemo(() => {
+  // Per file of the plan: what the workshop should look at (fallback, keyed background, white borders, stretched).
+  const fileNotes = useMemo(() => {
     if (!previews || !plan) return [];
     const tracedLineIds = new Set(plan.lines.filter((l) => l.cut.shape === "traced").map((l) => l.id));
-    const ids = new Set<string>();
-    for (const f of plan.frames) for (const p of f.placements) if (p.fileId && tracedLineIds.has(p.orderLineId)) ids.add(p.fileId);
-    return [...ids].map((id) => previews.get(id)).filter((p): p is FilePreview => p != null && p.cutD == null);
-  }, [previews, plan]);
+    const fileTraced = new Map<string, boolean>();
+    for (const f of plan.frames) {
+      for (const p of f.placements) if (p.fileId) fileTraced.set(p.fileId, (fileTraced.get(p.fileId) ?? false) || tracedLineIds.has(p.orderLineId));
+    }
+    const out: Array<{ fileId: string; fileName: string; texts: string[]; fallback: boolean }> = [];
+    for (const [id, traced] of fileTraced) {
+      const p = previews.get(id);
+      if (!p) continue;
+      const texts: string[] = [];
+      const fallback = traced && p.cutD == null;
+      if (fallback) texts.push(c.tracedFallback);
+      if (traced && p.backgroundRemoved) texts.push(c.backgroundRemoved);
+      if (traced && p.thinPartsWidened) texts.push(c.thinPartsWidened);
+      if (p.aspectMismatch) texts.push(c.aspectMismatch);
+      if (texts.length) out.push({ fileId: id, fileName: p.fileName, texts, fallback });
+    }
+    return out;
+  }, [previews, plan, c]);
   const pieces = plan?.frames.reduce((s, f) => s + f.placements.length, 0) ?? 0;
 
   async function downloadOne(frameIndex: number, kind: "print" | "cut"): Promise<void> {
@@ -485,14 +503,14 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
             {c.contoursLoading}
           </p>
         )}
-        {fallbackFiles.length > 0 && (
+        {fileNotes.length > 0 && (
           <div
             className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900"
-            data-testid="cut-layout-traced-fallback"
+            data-testid={fileNotes.some((f) => f.fallback) ? "cut-layout-traced-fallback" : "cut-layout-file-notes"}
           >
-            {fallbackFiles.map((f) => (
+            {fileNotes.map((f) => (
               <p key={f.fileId} className="[overflow-wrap:anywhere]">
-                «{f.fileName}»: {c.tracedFallback}
+                «{f.fileName}»: {f.texts.join("; ")}
               </p>
             ))}
           </div>
