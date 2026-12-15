@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { CartLine } from "@/lib/storefront/cart";
 import { addedLineView, cartSummary } from "@/lib/studio/addedScreen";
 import { useCart } from "@/lib/storefront/cartStore";
@@ -9,6 +10,7 @@ import { formatPrice } from "@/lib/storefront/format";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { studioShopT } from "@/lib/studio/i18n.shop";
 import { useShopLang } from "../ShopLangProvider";
+import { useStudioHost } from "./StudioHost";
 
 /** Another sheet product offered after a card / flyer («Cărți de vizită» after flyers and back). */
 export interface StudioAlsoProduct {
@@ -51,12 +53,24 @@ export function StudioAdded({
   const t = studioShopT(lang);
   const { href } = useShopLang();
   const cart = useCart();
+  // In the constructor's frame the two main ways on are in its footer.
+  const host = useStudioHost();
   const v = addedLineView(line);
   const sum = cartSummary(cart);
   const pics: { src: string; label: string | null }[] = [
     ...(v.front ? [{ src: v.front, label: v.back ? (sideLabels?.front ?? t("doneFront")) : null }] : []),
     ...(v.back ? [{ src: v.back, label: sideLabels?.back ?? t("doneBack") }] : []),
   ];
+  const toCart: ReactNode = (
+    <Link href={href("/shop/cos")} className="shop-btn-dark flex min-h-12 items-center justify-center rounded-xl bg-(--ink) px-3 text-center font-extrabold text-white no-underline" data-studio-added-cart-link>
+      {t("viewCart")}
+    </Link>
+  );
+  const again: ReactNode = (
+    <button type="button" onClick={onAgain} className="min-h-12 rounded-xl border-[1.5px] border-(--ink) bg-white px-3 font-bold text-(--ink)" data-studio-added-again>
+      {t("doneAgain")}
+    </button>
+  );
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-6 md:px-6 md:py-8" data-studio-added>
       <section className="flex flex-col gap-4 rounded-2xl border border-(--line) bg-white p-4 md:p-6" aria-labelledby="studio-added-title">
@@ -91,15 +105,14 @@ export function StudioAdded({
             </div>
           </div>
           <div className="flex flex-col gap-2.5">
-            <Link
-              href={href("/shop/cos")}
-              className="shop-btn-dark flex min-h-12 items-center justify-center rounded-xl bg-(--ink) px-5 font-extrabold text-white no-underline"
-            >
-              {t("viewCart")}
-            </Link>
-            <button type="button" onClick={onAgain} className="min-h-12 rounded-xl border-[1.5px] border-(--ink) bg-white px-5 font-bold text-(--ink)" data-studio-added-again>
-              {t("doneAgain")}
-            </button>
+            {host ? (
+              host.footer ? createPortal(<div className="flex gap-2.5 [&>*]:flex-1">{again}{toCart}</div>, host.footer) : null
+            ) : (
+              <>
+                {toCart}
+                {again}
+              </>
+            )}
             <Link href={href("/shop")} className="flex min-h-11 items-center justify-center text-sm font-semibold text-(--ink) underline">
               {t("doneShopping")}
             </Link>

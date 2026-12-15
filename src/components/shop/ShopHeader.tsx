@@ -8,7 +8,8 @@ import { ShopCategoryBar } from "./ShopCatalogNav";
 import { useShopLang } from "./ShopLangProvider";
 import { LangMenu } from "./ShopLangSwitch";
 
-export function CartButton() {
+/** `compact`: a narrow header (the Studio's steps): no room kept for an empty count. */
+export function CartButton({ compact = false }: { compact?: boolean } = {}) {
   const { t, href } = useShopLang();
   const lines = useCart();
   const hydrated = useHydrated();
@@ -17,14 +18,14 @@ export function CartButton() {
     <Link
       href={href("/shop/cos")}
       aria-label={`${t("cart")}${count ? ` (${count})` : ""}`}
-      className="relative flex h-11 items-center gap-2 rounded-[10px] bg-(--soft) px-3.5 text-[15px] font-bold no-underline"
+      className={`relative flex h-11 flex-none items-center gap-2 rounded-[10px] bg-(--soft) text-[15px] font-bold no-underline ${compact ? "px-3 max-[399px]:gap-1 max-[399px]:px-2.5" : "px-3.5"}`}
     >
       <CartIcon size={20} />
       <span className="hidden md:inline">{t("cart")}</span>
       <span
         aria-hidden
         className={`grid h-5 min-w-5 place-items-center rounded-full px-1 text-xs font-extrabold ${
-          count ? "bg-(--gold) text-(--ink)" : "invisible"
+          count ? "bg-(--gold) text-(--ink)" : compact ? "hidden" : "invisible"
         }`}
       >
         {count || 0}

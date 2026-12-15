@@ -1,0 +1,318 @@
+/**
+ * E2E: the shop Studio (`/shop/studio/<kind>`) in the steps of the
+ * constructor on a phone — Дизайн → Оформление → Проверка → Корзина, the
+ * browser's «back» inside it, and drafts / cart lines saved before the steps.
+ * Makes its thermos and pen in the LOCAL database when they are not there and
+ * removes them after.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { test, expect, type Page } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
+import { expectNarrowLayoutFits } from "./narrowLayout";
+
+function databaseUrl(): string {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  try {
+    const env = readFileSync(path.resolve(__dirname, "../../.env"), "utf8");
+    return /^DATABASE_URL="?([^"\n]+)"?/m.exec(env)?.[1] ?? "";
+  } catch {
+    return "";
+  }
+}
+const DB_URL = databaseUrl();
+const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(DB_URL);
+const THERMOS = "VR-TERMOS-TEMP";
+const PEN = "ARDENES_BLUE";
+const SLUG = "termos-afisaj-temperatura";
+const CART = "anvi_shop_cart_v1";
+
+let prisma: PrismaClient;
+const items: string[] = [];
+const categories: string[] = [];
+let variantId = "";
+
+async function category(code: string, name: string): Promise<string> {
+  const there = await prisma.stockCategory.findUnique({ where: { code } });
+  if (there) return there.id;
+  const made = await prisma.stockCategory.create({ data: { code, kind: "product", nameRu: name, nameRo: name, nameEn: name, unit: "pcs", sortOrder: 9, printMethods: ["uv"] } });
+  categories.push(made.id);
+  return made.id;
+}
+
+test.use({ viewport: { width: 375, height: 780 }, hasTouch: true, isMobile: true });
+
+test.beforeAll(async () => {
+  test.skip(!isLocalDb || process.env.SHOP_STUDIO_EDITOR !== "1", "local database and SHOP_STUDIO_EDITOR=1 only");
+  prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+  if (!(await prisma.stockItem.findUnique({ where: { sku: THERMOS } }))) {
+    const item = await prisma.stockItem.create({
+      data: {
+        categoryId: await category("thermoses", "Термосы"),
+        sku: THERMOS,
+        nameRu: "Термос",
+        nameRo: "Termos",
+        nameEn: "Thermos",
+        attributes: { uvPrimer: false, uvVarnish: false, printWidthCm: 17, printHeightCm: 2.5, uvWhiteLayers: 1, printSizeEditable: true },
+        variants: { create: { sku: `${THERMOS}-WHITE`, options: { color: "белый", colorHex: "#ffffff" }, sellPrice: 220, stockQuantity: 10 } },
+      },
+    });
+    items.push(item.id);
+  }
+  if (!(await prisma.stockItem.findUnique({ where: { sku: PEN } }))) {
+    const item = await prisma.stockItem.create({
+      data: {
+        categoryId: await category("pens", "Ручки"),
+        sku: PEN,
+        nameRu: "Ручка",
+        nameRo: "Pix",
+        nameEn: "Pen",
+        attributes: { printWidthCm: 5, printHeightCm: 0.6, printDpi: 300, bodyColorHex: "#1d4f9c" },
+        variants: { create: { sku: PEN, sellPrice: 100, stockQuantity: 500, priceTiers: [{ minQty: 1, priceMdl: 100 }, { minQty: 50, priceMdl: 30 }] } },
+      },
+    });
+    items.push(item.id);
+  }
+  variantId = (await prisma.stockVariant.findUniqueOrThrow({ where: { sku: `${THERMOS}-WHITE` } })).id;
+});
+
+test.afterAll(async () => {
+  if (!prisma) return;
+  await prisma.stockItem.deleteMany({ where: { id: { in: items } } });
+  await prisma.stockCategory.deleteMany({ where: { id: { in: categories }, items: { none: {} } } });
+  await prisma.$disconnect();
+});
+
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.addCookies([{ name: "shop_lang", value: "ru", url: baseURL! }]);
+});
+
+interface Line {
+  id: string;
+  quote: { quantity: number };
+  files: { fileKey: string }[];
+  design: { layout: { text: string } };
+}
+const step = (page: Page) => page.locator('[data-constructor-steps] [aria-current="step"]');
+const next = (page: Page) => page.locator("[data-constructor-next]");
+const name = (page: Page) => page.locator('[data-studio-slot-text="name"]');
+const lines = (page: Page): Promise<Line[]> => page.evaluate((k) => (JSON.parse(localStorage.getItem(k) ?? '{"lines":[]}') as { lines: Line[] }).lines, CART);
+const studio = `/shop/studio/thermos?slug=${SLUG}`;
+
+/** Puts the approved design into the cart. */
+async function toCart(page: Page) {
+  await page.locator("[data-studio-approve]").check();
+  await next(page).tap();
+  await expect(page.locator("[data-studio-added]")).toBeVisible({ timeout: 45_000 });
+  await expect(step(page)).toHaveText("Корзина");
+}
+
+test("thermos: four steps, «back» one at a time, the line added is opened again and not added twice", async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.goto(`/shop/p/${SLUG}`);
+  await page.goto(`${studio}&new=1`);
+  await expect(page.locator("[data-constructor-steps] li")).toHaveText(["Дизайн", "Оформление", "Проверка", "Корзина"]);
+  await page.locator("[data-studio-start-name]").fill("Анна");
+  await page.locator('[data-studio-template="band-name"]').tap({ timeout: 30_000 });
+  await expect(next(page)).toHaveText(/Далее · /);
+  await next(page).tap();
+  await expect(step(page)).toHaveText("Оформление");
+  await name(page).fill("Мария");
+  // The browser's «back» and «forward»: the design stays.
+  await page.goBack();
+  await expect(step(page)).toHaveText("Дизайн");
+  await expect(page.locator("[data-studio-start-name]")).toHaveValue("Мария");
+  await page.goForward();
+  await expect(name(page)).toHaveValue("Мария");
+  // The advanced editor is a part of this step.
+  await page.locator("[data-studio-personalise-edit]").tap();
+  await expect(page.locator("[data-studio-continue]")).toContainText("Готово");
+  await expect(step(page)).toHaveText("Оформление");
+  await page.goBack();
+  await expect(name(page)).toHaveValue("Мария");
+  await page.locator("[data-studio-personalise-edit]").tap();
+  await page.locator("[data-studio-continue]").tap();
+  await expect(name(page)).toHaveValue("Мария");
+
+  await next(page).tap();
+  await expect(step(page)).toHaveText("Проверка");
+  await expect(page.locator("[data-constructor-choice]")).toContainText("изменить");
+  await page.getByLabel("Количество", { exact: true }).fill("3");
+  // One step back and here again: the pieces are asked once.
+  await page.locator("[data-constructor-back]").tap();
+  await next(page).tap();
+  await expect(page.getByLabel("Количество", { exact: true })).toHaveValue("3");
+  await toCart(page);
+  const [line] = await lines(page);
+  expect(line).toMatchObject({ quote: { quantity: 3 }, design: { layout: { text: "Мария" } } });
+
+  // «Back» from the cart step: that line again, to be updated.
+  await page.goBack();
+  await expect(step(page)).toHaveText("Проверка");
+  await expect(next(page)).toHaveText("Обновить в корзине");
+  await toCart(page);
+  expect((await lines(page)).map((l) => l.id)).toEqual([line!.id]);
+  // Another one: a new design from the first step.
+  await page.locator("[data-studio-added-again]").tap();
+  await expect(step(page)).toHaveText("Дизайн");
+  await expect(page.locator("[data-studio-start-name]")).toHaveValue("");
+});
+
+test("left right after the last letter: the draft has it; the arrow of the first step leads to the product", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto(`${studio}&new=1`);
+  await page.locator("[data-studio-start-name]").fill("Анна");
+  await next(page).tap();
+  await name(page).fill("Последнее");
+  await expect(name(page)).toHaveValue("Последнее");
+  await page.locator('[data-constructor] header a[href$="/cos"]').first().tap();
+  await page.waitForURL(/\/cos/);
+  await page.goto(studio);
+  await page.getByRole("button", { name: "Да, продолжить" }).tap();
+  await expect(step(page)).toHaveText("Оформление");
+  await expect(name(page)).toHaveValue("Последнее");
+  await page.goBack();
+  await expect(step(page)).toHaveText("Дизайн");
+  await page.locator("[data-constructor] header button").first().tap();
+  await page.waitForURL(new RegExp(`/p/${SLUG}`));
+});
+
+/** A document as the Studio saved it before the steps (and before the marks of who wrote the words). */
+const oldDoc = (id: string, text: string) => ({
+  v: 1,
+  id,
+  kind: "thermos",
+  templateId: "band-name",
+  surfaces: [
+    {
+      id: "band",
+      widthMm: 170,
+      heightMm: 25,
+      bleedMm: 0.3,
+      safeMm: 1.5,
+      background: null,
+      layers: [{ id: "l1", kind: "text", x: 60.1, y: 0.9, w: 49.8, h: 23.1, rotation: 0, text, fontFamily: "Lobster", bold: false, sizePt: 48.2, color: "#14213d", align: "center", lineHeight: 1.2, bind: "name", placeholder: false }],
+    },
+  ],
+  updatedAt: 1,
+});
+
+/** What the live version left in the browser: designs (IndexedDB) and the cart. */
+async function keep(page: Page, rows: object[], cart: object[]) {
+  await page.evaluate(
+    async (kept) => {
+      const db = await new Promise<IDBDatabase>((ok, no) => {
+        const q = indexedDB.open("anvi_studio", 1);
+        q.onupgradeneeded = () => {
+          for (const n of ["blobs", "docs"]) if (!q.result.objectStoreNames.contains(n)) q.result.createObjectStore(n, { keyPath: "id" });
+        };
+        q.onsuccess = () => ok(q.result);
+        q.onerror = () => no(q.error);
+      });
+      await new Promise((ok) => {
+        const tx = db.transaction("docs", "readwrite");
+        for (const r of kept.rows) tx.objectStore("docs").put(r);
+        tx.oncomplete = ok;
+      });
+      db.close();
+      localStorage.setItem(kept.key, JSON.stringify({ v: 1, lines: kept.cart }));
+    },
+    { rows, cart, key: CART },
+  );
+}
+
+test("a draft and a cart line saved before the steps open with their words; the line is updated, not added", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/shop/cos");
+  const at = Date.now() - 60_000;
+  const quote = { kind: "uv", source: "stock", variantId, quantity: 2, zones: [{ id: "main", placement: "front", widthCm: 17, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false }] };
+  const line = {
+    id: "old-line",
+    slug: SLUG,
+    title: "Термос",
+    optionsText: "Белый",
+    image: null,
+    quote,
+    files: [{ fileKey: "uploads/1797290422945-NUDzoN3p-old.png", fileName: "old.png", sizeBytes: 1000 }],
+    lastTotal: 440,
+    addedAt: at,
+    design: {
+      editor: "thermos",
+      layout: { templateId: "studio:band-name", text: "Из корзины", fontFamily: "Lobster", textColor: "#14213d", backgroundColor: "transparent", photoUrls: [], photoSettings: [] },
+      studio: { v: 1, docId: "dcart", approvedAt: "2026-12-01T10:00:00.000Z", checks: ["text", "edges", "quality", "product"], variantId },
+    },
+  };
+  await keep(
+    page,
+    [
+      { id: "dcart", kind: "thermos", doc: oldDoc("dcart", "Из корзины"), slug: SLUG, variantId, cartedAt: at, at },
+      { id: "ddraft", kind: "thermos", doc: oldDoc("ddraft", "Черновик"), slug: SLUG, variantId, step: "verify", at },
+    ],
+    [line],
+  );
+  await page.goto(studio);
+  await page.getByRole("button", { name: "Да, продолжить" }).tap();
+  await expect(step(page)).toHaveText("Оформление");
+  await expect(name(page)).toHaveValue("Черновик");
+
+  await page.goto(`${studio}&variant=${variantId}&edit=old-line`);
+  await expect(step(page)).toHaveText("Оформление");
+  await expect(name(page)).toHaveValue("Из корзины");
+  await next(page).tap();
+  await expect(page.getByLabel("Количество", { exact: true })).toHaveValue("2");
+  await expect(next(page)).toHaveText("Обновить в корзине");
+  await toCart(page);
+  const after = await lines(page);
+  expect(after).toHaveLength(1);
+  expect(after[0]).toMatchObject({ id: "old-line", quote, design: { layout: { text: "Из корзины" } } });
+  expect(after[0]!.files[0]!.fileKey).not.toBe(line.files[0]!.fileKey);
+
+  // Another colour picked on the product page or in the cart: straight to the check.
+  await page.goto(`${studio}&variant=${variantId}&edit=old-line&step=verify`);
+  await expect(step(page)).toHaveText("Проверка");
+  // Opened on a later step: «back» goes through the ones before it, then to where the buyer came from.
+  await page.goBack();
+  await expect(step(page)).toHaveText("Оформление");
+  await page.goBack();
+  await expect(step(page)).toHaveText("Дизайн");
+  await page.goBack();
+  await expect(page.locator("[data-constructor-steps]")).toHaveCount(page.url().includes("/studio/") ? 1 : 0);
+});
+
+test("pen: no «Дизайн»; the run-size prices are on the check, the words stay in the form", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto("/shop/studio/pen?slug=pix-ardenes&new=1");
+  await expect(page.locator("[data-constructor-steps] li")).toHaveText(["Оформление", "Проверка", "Корзина"]);
+  await page.locator("[data-studio-pen-line1]").fill("ANVI");
+  await next(page).tap();
+  await expect(step(page)).toHaveText("Проверка");
+  await page.locator("[data-studio-pen-price]").getByRole("button", { name: "50", exact: true }).tap();
+  await expect(page.locator("[data-studio-pen-total]")).toHaveText(/\d/);
+  await page.goBack();
+  await expect(page.locator("[data-studio-pen-line1]")).toHaveValue("ANVI");
+  await next(page).tap();
+  await toCart(page);
+  expect((await lines(page))[0]!.quote.quantity).toBe(50);
+});
+
+test.describe("a 320 px phone", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+  for (const lang of ["ru", "ro", "en"] as const) {
+    test(`${lang}: the steps, the long names and the editor's tabs fit`, async ({ page, context, baseURL }) => {
+      test.setTimeout(90_000);
+      await context.addCookies([{ name: "shop_lang", value: lang, url: baseURL! }]);
+      await page.goto("/shop/studio/pen?slug=pix-ardenes&new=1");
+      await expect(page.locator("[data-studio-pen-form]")).toBeVisible();
+      await expectNarrowLayoutFits(page);
+      await page.goto(`${studio}&new=1`);
+      await page.locator("[data-studio-template]").first().waitFor();
+      await expectNarrowLayoutFits(page);
+      await next(page).tap();
+      await expect(page.locator("[data-studio-personalise]")).toBeVisible();
+      await expectNarrowLayoutFits(page);
+      await page.locator("[data-studio-personalise-edit]").tap();
+      await expect(page.locator("[data-studio-continue]")).toBeVisible();
+      await expectNarrowLayoutFits(page);
+    });
+  }
+});

@@ -15,6 +15,12 @@ function readMark(): Mark | null {
   return m && typeof m.run === "string" && typeof m.pos === "number" ? { run: m.run, pos: m.pos } : null;
 }
 
+/** State for a `replaceState` of the page's own (another address): the entry stays one of these steps. */
+export function withStepMark(state: Record<string, unknown> | null): Record<string, unknown> | null {
+  const mark: Mark | null = readMark();
+  return mark ? { ...state, [FIELD]: mark } : state;
+}
+
 /**
  * «Back» and «forward» of the browser move between the steps of the page (see
  * `planStep`). A step that can no longer be shown (its design is gone, the
@@ -29,6 +35,8 @@ export function useStepHistory(opts: {
   /** Uploading or sending: the page stays on its step. */
   busy: boolean;
   onStep: (key: string) => void;
+  /** Opened on a later step: the steps before it, the first one first. «Back» leads to them. */
+  before?: readonly string[];
 }): void {
   const latest = useRef(opts);
   useEffect(() => {
@@ -47,9 +55,13 @@ export function useStepHistory(opts: {
       moving = true;
       window.history.go(by);
     };
+    let before: readonly string[] = latest.current.before ?? [];
     const adoptBase = () => {
-      stack = { keys: [latest.current.step], pos: 0 };
+      const keys: string[] = [...before, latest.current.step];
+      before = [];
+      stack = { keys, pos: keys.length - 1 };
       window.history.replaceState(stateAt(0), "");
+      for (let pos = 1; pos < keys.length; pos++) window.history.pushState(stateAt(pos), "");
     };
     const sync = () => {
       if (moving) return;

@@ -17,7 +17,6 @@ import { fitTextInZone } from "@/lib/studio/textFit";
 import { INITIAL_MARK, LETTERS_MARK, fitThermosText, lineHeightFor } from "@/lib/studio/thermosText";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { loadStudioFields } from "@/lib/studio/fieldsStore";
-import { studioPenT } from "@/lib/studio/i18n.pen";
 import { studioShopT } from "@/lib/studio/i18n.shop";
 import { studioStartT } from "@/lib/studio/i18n.start";
 import { isPenFormDoc } from "@/lib/studio/penForm";
@@ -42,7 +41,9 @@ import { StudioCardShort } from "./StudioCardShort";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioAdded, type StudioAlsoProduct } from "./StudioAdded";
 import { StudioApparelBody, type ApparelPageData } from "./StudioApparel";
-import { STUDIO_HOST_PHASES, useStudioHost, useStudioQuote } from "./StudioHost";
+import { withStepMark } from "@/hooks/useStepHistory";
+import { STUDIO_HOST_PHASES, useStudioHost, useStudioQuote, type StudioHostPhase } from "./StudioHost";
+import { StudioShopFrame, isFramedKind } from "./StudioShopFrame";
 import { STUDIO_TOOLS, StudioApp, type StudioCatalogItem, type StudioEditorApi, type StudioExtensions } from "./StudioApp";
 import { StudioCrossSell, targetProductColor, type StudioCrossSellTarget } from "./StudioCrossSell";
 import { StudioMyDataPanel } from "./StudioMyData";
@@ -57,7 +58,6 @@ import { StudioPreviewDock } from "./StudioPreviewDock";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityChip, StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioStartScreen, StudioTemplatesPanel } from "./StudioStart";
-import { Icon, STUDIO_ICONS } from "./StudioUi";
 import { StudioVerifyScreen } from "./StudioVerify";
 
 /** Another product the design can go on (cross-sell), picked on the server from the catalog. */
@@ -78,7 +78,9 @@ type Phase = "loading" | "resume" | "start" | "personalise" | "form" | "cardShor
 /**
  * ANVI Studio in the shop: the editor (`StudioApp`) with the start screen,
  * templates, «Datele mele», the quality traffic light, «Verifică designul»,
- * the cart line, autosave and «Designul tău pe alte produse».
+ * the cart line, autosave and «Designul tău pe alte produse». Mugs,
+ * notebooks, pens, thermoses and cushions are made in the constructor's steps
+ * (`StudioShopFrame`); cards, flyers and apparel have their own flows.
  */
 export function StudioShop(props: {
   kind: StudioKind;
@@ -106,18 +108,19 @@ export function StudioShop(props: {
   // The «added» screen's «Creează încă unul» / «Continuă să editezi»: a fresh Studio (or the cart line just added)
   // without a page load — the URL follows (`replaceState`), the server props stay as they were.
   const propsSig: string = `${props.editId}|${props.fromId}|${props.forceNew}`;
-  const [restart, setRestart] = useState<{ round: number; edit: string | null; sig: string } | null>(null);
+  const [restart, setRestart] = useState<{ round: number; edit: string | null; sig: string; path: string; openAt: StudioHostPhase | null } | null>(null);
   const live = restart && restart.sig === propsSig ? restart : null;
+  const walkIn: boolean = useStudioHost()?.walkIn != null;
   const startOver = useCallback(
-    (edit: string | null, opts: { slug: string | null; variant: string | null }) => {
-      const path: string = studioEditorPath(props.kind, edit ? { ...opts, edit } : { ...opts, fresh: true });
+    (edit: string | null, opts: { slug: string | null; variant: string | null }, openAt: StudioHostPhase | null = null) => {
+      const path: string = href(studioEditorPath(props.kind, edit ? { ...opts, edit } : { ...opts, fresh: true }));
       try {
-        window.history.replaceState(null, "", href(path));
+        window.history.replaceState(withStepMark(null), "", path);
       } catch {
         /* the URL only */
       }
       window.scrollTo({ top: 0 });
-      setRestart((r) => ({ round: (r?.round ?? 0) + 1, edit, sig: propsSig }));
+      setRestart((r) => ({ round: (r?.round ?? 0) + 1, edit, sig: propsSig, path, openAt }));
     },
     [props.kind, href, propsSig],
   );
@@ -144,9 +147,10 @@ export function StudioShop(props: {
       />
     );
   }
-  return (
+  const round: string = `${live?.round ?? 0}:${editLine?.id ?? fromId ?? "new"}`;
+  const body = (
     <StudioShopBody
-      key={`${live?.round ?? 0}:${editLine?.id ?? fromId ?? "new"}`}
+      key={round}
       {...props}
       fromId={fromId}
       forceNew={live ? live.edit == null : props.forceNew}
@@ -155,7 +159,14 @@ export function StudioShop(props: {
       editLine={editLine}
       cartDocIds={lines.map((l) => l.design?.studio?.docId).filter((x): x is string => !!x)}
       onStartOver={startOver}
+      openAt={live?.openAt ?? null}
     />
+  );
+  if (walkIn || !isFramedKind(props.kind)) return body;
+  return (
+    <StudioShopFrame kind={props.kind} product={props.product} round={round} startQty={editLine ? studioLineQuantity(editLine.quote) : 1} path={live?.path ?? null}>
+      {body}
+    </StudioShopFrame>
   );
 }
 
@@ -174,6 +185,7 @@ function StudioShopBody({
   cartDocIds,
   also = null,
   onStartOver,
+  openAt = null,
 }: {
   kind: StudioKind;
   product: ShopProduct;
@@ -188,12 +200,16 @@ function StudioShopBody({
   editLine: CartLine | null;
   cartDocIds: string[];
   also?: StudioAlsoProduct | null;
-  onStartOver: (edit: string | null, opts: { slug: string | null; variant: string | null }) => void;
+  onStartOver: (edit: string | null, opts: { slug: string | null; variant: string | null }, openAt?: StudioHostPhase | null) => void;
+  /** The step the cart line just added is opened again on. */
+  openAt?: StudioHostPhase | null;
 }) {
   const { lang, href } = useShopLang();
-  // Another page's order flow instead of the cart: nothing is read from or kept in this browser.
+  // In the constructor's steps (mug, notebook, pen, thermos, pillow).
   const host = useStudioHost();
-  const forceNew: boolean = askedNew || host != null;
+  // Another page's order flow instead of the cart: nothing is read from or kept in this browser.
+  const walkIn: boolean = host?.walkIn != null;
+  const forceNew: boolean = askedNew || walkIn;
   // The line the last «Adaugă în coș» put in the cart (the «added» screen).
   const [added, setAdded] = useState<CartLine | null>(null);
   const t = studioShopT(lang);
@@ -208,16 +224,28 @@ function StudioShopBody({
     setPhaseState(p);
   }, []);
   useEffect(() => {
-    const step = STUDIO_HOST_PHASES.find((x) => x === phase);
+    const step = phase === "resume" || phase === "done" ? phase : STUDIO_HOST_PHASES.find((x) => x === phase);
     if (step) host?.onPhase(step);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the step, not every new host object
   }, [phase]);
   useEffect(() => {
-    host?.bindPhase(setPhase);
+    host?.bindPhase((p) => goTo.current(p));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once
   }, []);
+  // A step asked for by the frame. After «В корзину» the design is the cart line's: that line is opened again.
+  const goTo = useRef<(p: StudioHostPhase) => void>(setPhase);
+  useEffect(() => {
+    goTo.current = (p) => {
+      if (phaseRef.current === "done" && added) onStartOver(added.id, { slug: product.slug, variant: added.design?.studio?.variantId ?? variantId }, p);
+      else {
+        // What was said about the file just opened, or the line being changed, is not about another design.
+        if (p === "start") setNote(null);
+        setPhase(p);
+      }
+    };
+  });
   const [note, setNote] = useState<string | null>(editLine ? t("editingLine") : null);
-  // Pen form: chosen quantity (goes to the verify step), signature of the last document it wrote, came to verify from it.
+  // Pen form: signature of the last document it wrote (`penSig`).
   const isPen: boolean = kind === "pen";
   const isCard: boolean = kind === "card";
   // Flyers: the business card's flow (start → gallery → short edit → verify) plus the format.
@@ -266,14 +294,11 @@ function StudioShopBody({
   const flyerPrintArea = useMemo(() => (isFlyer && flyerFormat ? flyerPrint(flyerFormat) : null), [isFlyer, flyerFormat]);
   // Flyers: the one photo of the start screen (every gallery tile and the picked template show it).
   const [flyerPhoto, setFlyerPhoto] = useState<CardShortState["photo"]>(null);
-  const [penQty, setPenQty] = useState<number>(editLine ? studioLineQuantity(editLine.quote) : 1);
   const penSig = useRef<string | null>(null);
-  const [fromForm, setFromForm] = useState(false);
   const startPhase: Phase = isPen ? "form" : "start";
   const [fields, setFields] = useState<StudioFields>({});
-  // Studio v2: photos and name from the start screen; where «Înapoi» on the verify step goes.
+  // Photos and name from the start screen.
   const [starter, setStarter] = useState<StudioStarter>({ photos: [], name: "" });
-  const [verifyBack, setVerifyBack] = useState<"edit" | "personalise">("edit");
   // Business cards / flyers: the short edit's picks (null once the full editor owns the card) and the start screen's step.
   const [cardShort, setCardShortState] = useState<CardShortState | null>(null);
   const cardShortRef = useRef<CardShortState | null>(null);
@@ -325,7 +350,7 @@ function StudioShopBody({
     return () => window.removeEventListener("popstate", onPop);
   }, [isSheet, depthOf, setPhase]);
   useEffect(() => {
-    if (host) return;
+    if (walkIn) return;
     let cancelled = false;
     void loadStudioFields().then((r) => !cancelled && setFields((cur) => ({ ...r.fields, ...cur })));
     return () => {
@@ -349,21 +374,39 @@ function StudioShopBody({
     setSaveStateRaw(s);
   }, []);
   const timer = useRef<number | null>(null);
-  useEffect(() => () => void (timer.current != null && window.clearTimeout(timer.current)), []);
+  const save = useRef<(() => void) | null>(null);
+  // Leaving within the pause after the last change (a link, «back», the tab put away): saved at once, not lost.
+  useEffect(() => {
+    const now = () => {
+      if (timer.current == null) return;
+      window.clearTimeout(timer.current);
+      save.current?.();
+    };
+    const onHide = () => document.visibilityState === "hidden" && now();
+    window.addEventListener("pagehide", now);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", now);
+      document.removeEventListener("visibilitychange", onHide);
+      now();
+    };
+  }, []);
   const onDocChange = (doc: StudioDoc, api: StudioEditorApi) => {
-    if (host) return;
+    if (walkIn) return;
     const p = phaseRef.current;
     if (p !== "edit" && p !== "verify" && p !== "form" && p !== "personalise" && p !== "cardShort") return;
     if (!doc.surfaces.some((s) => s.layers.length > 0)) return;
     if (timer.current != null) window.clearTimeout(timer.current);
     setSaveState("saving");
-    timer.current = window.setTimeout(() => {
+    save.current = () => {
+      timer.current = null;
       // A card still in the short edit keeps its picks (resume goes back there; verify too, while they last).
       const short: CardShortState | null = isSheet && (p === "cardShort" || p === "verify") ? cardShortRef.current : null;
       void saveDoc({ id: doc.id, kind, doc, slug: product.slug, variantId: api.variant?.id ?? null, step: short && p === "verify" ? "cardShort" : p, ...(short ? { cardShort: short } : {}) }).then(() =>
         setSaveState("saved"),
       );
-    }, 800);
+    };
+    timer.current = window.setTimeout(() => save.current?.(), 800);
   };
 
   // ─── Cross-sell targets: print area of each product's first known variant ─
@@ -414,7 +457,9 @@ function StudioShopBody({
           setPhase("cardShort");
           return stored.doc;
         }
-        setPhase(toVerify ? "verify" : isPen && isPenFormDoc(stored.doc) ? "form" : "edit");
+        // In the constructor's steps the design is changed on «Оформление»; a pen made in the editor opens there (the form would lay it out anew).
+        const inSteps: Phase = host && !isPen ? "personalise" : "edit";
+        setPhase(openAt ?? (toVerify ? "verify" : isPen && isPenFormDoc(stored.doc) ? "form" : inSteps));
         return asked && kind === "thermos" ? inkForProduct(stored.doc, asked.hex) : stored.doc;
       }
       setNote(t("photosMissing"));
@@ -459,8 +504,8 @@ function StudioShopBody({
     ...(isSheet ? { surfaceBar: (api: StudioEditorApi) => (phase === "edit" ? <StudioCardSideBar api={api} fields={fields} /> : null) } : {}),
     initialDoc,
     onDocChange,
-    ...(host ? { tools: STUDIO_TOOLS.filter((x) => x !== "product" && x !== "mydata") } : {}),
-    status: () => (host ? null : saveState === "saving" ? t("saving") : t("saved")),
+    ...(walkIn ? { tools: STUDIO_TOOLS.filter((x) => x !== "product" && x !== "mydata") } : {}),
+    status: () => (walkIn ? null : saveState === "saving" ? t("saving") : t("saved")),
     panels: {
       templates: (api) => <StudioTemplatesPanel api={api} fields={fields} />,
       mydata: (api) => <StudioMyDataPanel api={api} fields={fields} onFields={setFields} />,
@@ -495,31 +540,12 @@ function StudioShopBody({
     ...(isSheet ? {} : { canvasOverlay: (api: StudioEditorApi) => <StudioPreviewDock api={api} /> }),
     primaryAction: (api) =>
       phase === "edit" ? (
-        <>
-          {isPen && !host ? (
-            <button
-              type="button"
-              data-studio-pen-back-form
-              onClick={() => setPhase("form")}
-              aria-label={studioPenT(api.lang)("backToForm")}
-              title={studioPenT(api.lang)("backToForm")}
-              className="flex h-11 flex-none items-center justify-center rounded-[10px] border-[1.5px] border-(--line2) px-2.5 text-sm font-bold whitespace-nowrap md:px-3"
-            >
-              {api.isPhone ? <Icon d={STUDIO_ICONS.back} size={18} /> : studioPenT(api.lang)("backToForm")}
-            </button>
-          ) : null}
-          <PrimaryAction
-            api={api}
-            hidePrice={(isPen || isSheet || isPillow) && api.isPhone}
-            onContinue={() => {
-              // In a host the editor belongs to the step it was opened from: «Готово» goes back there.
-              if (host) return setPhase(isPen ? "form" : "personalise");
-              setFromForm(false);
-              setVerifyBack("edit");
-              setPhase("verify");
-            }}
-          />
-        </>
+        <PrimaryAction
+          api={api}
+          hidePrice={(isPen || isSheet || isPillow) && api.isPhone}
+          // In the steps the editor belongs to «Оформление»: «Готово» goes back there.
+          onContinue={() => setPhase(host ? (isPen ? "form" : "personalise") : "verify")}
+        />
       ) : null,
     screen: (api) => {
       switch (phase) {
@@ -541,7 +567,8 @@ function StudioShopBody({
                     setPhase("cardShort");
                     return;
                   }
-                  setPhase(isPen && isPenFormDoc(api.doc) ? "form" : resumeStep.current === "personalise" ? "personalise" : "edit");
+                  const onForm: boolean = resumeStep.current === "personalise" || (host != null && !isPen && resumeStep.current !== "edit");
+                  setPhase(isPen && isPenFormDoc(api.doc) ? "form" : onForm ? "personalise" : "edit");
                 }}
               >
                 {t("resumeYes")}
@@ -623,8 +650,6 @@ function StudioShopBody({
               {note ? <p className="m-0 bg-[#faf3dc] px-4 py-2 text-sm font-semibold text-[#7a6512]">{note}</p> : null}
               <StudioPenForm
                 api={api}
-                qty={penQty}
-                onQty={setPenQty}
                 lastSignature={penSig.current}
                 onSignature={(sig) => {
                   penSig.current = sig;
@@ -632,7 +657,6 @@ function StudioShopBody({
                 onContinue={() => {
                   api.select(null);
                   setNote(null);
-                  setFromForm(true);
                   setPhase("verify");
                 }}
                 onAdvanced={() => {
@@ -678,20 +702,12 @@ function StudioShopBody({
           return (
             <StudioPersonalise
               api={api}
-              note={host ? note : null}
-              onBack={() => {
-                setNote(null);
-                setPhase("start");
-              }}
+              note={note}
               onEdit={(layerId) => {
                 api.select(layerId ?? null);
                 setPhase("edit");
               }}
-              onContinue={() => {
-                setFromForm(false);
-                setVerifyBack("personalise");
-                setPhase("verify");
-              }}
+              onContinue={() => setPhase("verify")}
             />
           );
         case "verify":
@@ -729,11 +745,6 @@ function StudioShopBody({
               api={api}
               editLine={editLine}
               note={note}
-              initialQty={fromForm ? penQty : undefined}
-              onBack={() => {
-                setNote(null);
-                setPhase(fromForm ? "form" : verifyBack);
-              }}
               onAdded={(_doc, line) => {
                 // The cross-sell copy this page opened from is in the cart now: not a draft to resume.
                 if (fromId) void deleteDoc(fromId);
@@ -865,16 +876,14 @@ function CardVerifyStep(props: {
   );
 }
 
-function VerifyStep(props: { api: StudioEditorApi; editLine: CartLine | null; note: string | null; initialQty?: number; onBack: () => void; onAdded: (doc: StudioDoc, line: CartLine) => void }) {
+function VerifyStep(props: { api: StudioEditorApi; editLine: CartLine | null; note: string | null; onAdded: (doc: StudioDoc, line: CartLine) => void }) {
   const q = useStudioQuality(props.api);
   return (
     <StudioVerifyScreen
       api={props.api}
       quality={q}
       editLine={props.editLine}
-      initialQty={props.initialQty ?? (props.editLine ? studioLineQuantity(props.editLine.quote) : 1)}
       note={props.note}
-      onBack={props.onBack}
       onAdded={props.onAdded}
     />
   );
@@ -911,6 +920,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
         ? quote.previous.total
         : null;
   const host = useStudioHost();
+  const walkIn: boolean = host?.walkIn != null;
   const go = () => {
     if (!host && (q.blocks || q.yellow > 0)) setDialog(true);
     else onContinue();
@@ -918,7 +928,7 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
   return (
     <>
       <StudioQualityChip q={q} lang={api.lang} onClick={() => setDialog(true)} compact={api.isPhone} />
-      {price != null && !hidePrice && !host && !api.isPhone ? (
+      {price != null && !hidePrice && !walkIn && !api.isPhone ? (
         <span className="text-sm font-extrabold whitespace-nowrap md:text-base" data-studio-top-price>
           {isSheetKind(api.kind)
             ? studioCardT(api.lang)("priceTop", { price: formatPrice(price, api.lang), n: api.kind === "flyer" ? flyerProduct().defaultPack : SHOP_BC_DEFAULT_PACK })
@@ -934,18 +944,20 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
         aria-describedby={q.blocks && !host ? "studio-blocked" : undefined}
         className="shop-btn-dark flex h-11 flex-none items-center rounded-[10px] bg-(--ink) px-3 text-sm font-extrabold whitespace-nowrap text-white disabled:opacity-40 md:px-4 md:text-[15px]"
       >
-        {host ? (
+        {walkIn ? (
           constructorT(api.lang)("done")
         ) : api.isPhone ? (
           // A phone has no room for the price beside the button: it stands in it.
           <span className="flex flex-col items-center leading-tight">
-            <span>{t("inCart")}</span>
+            <span>{host ? constructorT(api.lang)("done") : t("inCart")}</span>
             {price != null && !hidePrice ? (
               <span className="text-[11px] font-bold opacity-85" data-studio-top-price>
                 {formatPrice(price, api.lang)}
               </span>
             ) : null}
           </span>
+        ) : host ? (
+          constructorT(api.lang)("done")
         ) : (
           t("continue")
         )}

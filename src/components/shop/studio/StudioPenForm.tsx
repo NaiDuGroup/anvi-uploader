@@ -36,7 +36,7 @@ import { QtyStepper } from "../ProductBits";
 import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import type { StudioEditorApi } from "./StudioApp";
-import { StudioHostAction, useStudioHost } from "./StudioHost";
+import { StudioHostAction, StudioHostUndo, useStudioHost } from "./StudioHost";
 import { DesignerHelpButton } from "./DesignerHelp";
 
 const QUICK_QTY = [1, 10, 50, 100, 300] as const;
@@ -52,16 +52,12 @@ const CSS_VAR_BY_FAMILY = new Map<string, string>(FONT_OPTIONS.map((f) => [f.fam
  */
 export function StudioPenForm({
   api,
-  qty,
-  onQty,
   lastSignature,
   onSignature,
   onContinue,
   onAdvanced,
 }: {
   api: StudioEditorApi;
-  qty: number;
-  onQty: (n: number) => void;
   /** Signature of the last document the form wrote (null = none this session). */
   lastSignature: string | null;
   onSignature: (sig: string) => void;
@@ -69,7 +65,7 @@ export function StudioPenForm({
   onAdvanced: () => void;
 }) {
   const t = studioPenT(api.lang);
-  const host = useStudioHost();
+  const host = useStudioHost()!;
   const [form, setForm] = useState<PenFormState>(() => readPenForm(api.doc) ?? PEN_FORM_EMPTY);
   // The document was changed in the advanced editor: the form rebuilds it only once the customer changes something here.
   const [edited] = useState<boolean>(() => {
@@ -130,6 +126,11 @@ export function StudioPenForm({
   const logoBmp = form.logo?.localId ? api.assets.preview(form.logo.localId) : null;
   const logoBox: boolean = useMemo(() => !!logoBmp && !isNearWhite(api.productColor) && opaqueWhiteCorners(logoBmp as CanvasImageSource), [logoBmp, api.productColor]);
 
+  // In the shop's frame the button has the price of one piece; the runs are on the next step.
+  const { product, variant } = api;
+  const oneLine = useMemo(() => (!host.walkIn && variant ? studioQuoteLine("pen", product, variant, 1) : null), [host, product, variant]);
+  const one = useLiveQuote(oneLine, api.lang);
+  const price: number | null = !oneLine ? null : one.status === "done" && one.line.ok ? one.line.total : one.status === "loading" && one.previous?.ok ? one.previous.total : null;
   const hasContent: boolean = !!(form.line1.trim() || form.line2.trim() || form.logo) || (!owned && api.doc.surfaces.some((s) => s.layers.length > 0));
   const choices = useMemo(() => studioColorChoices(api.product.variants), [api.product.variants]);
   const spec = api.spec;
@@ -157,24 +158,20 @@ export function StudioPenForm({
 
   return (
     <div className="mx-auto grid w-full max-w-[1180px] gap-x-8 gap-y-4 px-4 pt-3 pb-8 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] md:px-6 md:pt-6" data-studio-pen-form>
-      {host ? (
-        <div className="pt-2 md:col-span-2">
-          <ConstructorTitle title={constructorT(api.lang)("customiseTitle")} lead={t(shapeKey("lead"))} />
+      <div className="pt-2 md:col-span-2">
+          <div className="flex items-start justify-between gap-3">
+            <ConstructorTitle title={constructorT(api.lang)("customiseTitle")} lead={t(shapeKey("lead"))} />
+            <StudioHostUndo api={api} />
+          </div>
         </div>
-      ) : null}
       {/* Preview: sticky on top on phones, left column on desktop. */}
       <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-2 bg-white px-4 pt-1 pb-2 md:top-4 md:mx-0 md:gap-4 md:self-start md:px-0 md:pt-0">
-        {host ? null : <h1 className="m-0 hidden text-3xl leading-tight font-extrabold md:block">{t(shapeKey("title"))}</h1>}
+        
         <StudioPenPreview doc={api.doc} spec={spec} assets={api.renderAssets} color={api.productColor ?? "#ffffff"} version={api.version} zoomLabel={t("zoom")} sizeLabel={t("zoneSize", { w: spec.widthMm, h: spec.heightMm })} alt={t(shapeKey("previewAlt"))} shape={shape} />
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
-        {host ? null : (
-          <div className="flex flex-col gap-1">
-            <h1 className="m-0 text-2xl leading-tight font-extrabold md:hidden">{t(shapeKey("title"))}</h1>
-            <p className="m-0 text-sm text-(--muted)">{t(shapeKey("lead"))}</p>
-          </div>
-        )}
+        
         {edited && !owned ? (
           <p role="status" className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]">
             {t("resetWarn")}
@@ -303,29 +300,18 @@ export function StudioPenForm({
           </ul>
         ) : null}
 
-        {/* In a host the pieces and the price are on the next step. */}
-        {host ? (
-          <StudioHostAction data-studio-pen-continue disabled={!hasContent} onClick={onContinue}>
+        {/* The pieces and the run-size prices are on the next step. */}
+        <StudioHostAction data-studio-pen-continue disabled={!hasContent} onClick={onContinue}>
             {hasContent ? constructorT(api.lang)("toCheck") : t("needText")}
+            {hasContent && price != null ? ` · ${formatPrice(price, api.lang)}` : ""}
           </StudioHostAction>
-        ) : (
-          <PenPricePanel api={api} qty={qty} onQty={onQty} />
-        )}
 
-        {host ? null : <button
-          type="button"
-          data-studio-pen-continue
-          disabled={!hasContent}
-          onClick={onContinue}
-          className="shop-btn-dark min-h-13 rounded-xl bg-(--ink) px-5 text-base font-extrabold text-white disabled:opacity-40"
-        >
-          {hasContent ? t("continue") : t("needText")}
-        </button>}
+        
         <button type="button" data-studio-pen-advanced onClick={onAdvanced} className="flex min-h-12 flex-col items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 py-1.5 hover:border-(--ink)">
           <b className="text-sm">{t("advanced")}</b>
           <span className="text-xs text-(--muted)">{t("advancedSub")}</span>
         </button>
-        {host ? host.startNote : <DesignerHelpButton target={{ kind: "pen", slug: api.product.slug, variant: api.variant?.label ?? null, productName: api.product.name, source: "studio" }} />}
+        {host.walkIn ? host.startNote : <DesignerHelpButton target={{ kind: "pen", slug: api.product.slug, variant: api.variant?.label ?? null, productName: api.product.name, source: "studio" }} />}
       </div>
     </div>
   );
@@ -343,7 +329,7 @@ function opaqueWhiteCorners(img: CanvasImageSource): boolean {
 }
 
 /** Quantity (stepper + quick picks), the run-size table and the live price for that quantity. */
-function PenPricePanel({ api, qty, onQty }: { api: StudioEditorApi; qty: number; onQty: (n: number) => void }) {
+export function PenPricePanel({ api, qty, onQty }: { api: StudioEditorApi; qty: number; onQty: (n: number) => void }) {
   const t = studioPenT(api.lang);
   const max: number = Math.max(1, maxOrderQty(api.variant?.stock, CART_MAX_QTY));
   const line = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, qty) : null), [api.kind, api.product, api.variant, qty]);

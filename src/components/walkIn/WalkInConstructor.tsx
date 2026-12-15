@@ -229,15 +229,12 @@ export function WalkInConstructor({
     onChangeVariant: () => show(kind === "pen" ? customise : product && product.variants.length > 1 ? "start" : choice ? "model" : "start"),
     ...(config.ownFiles ? { onOwnFile: () => show("file") } : {}),
     startNote: start,
-    withPhotos: config.withPhotos,
-    hidePrice,
-    priceOf: config.price,
-    variantId: variant?.id ?? "",
-    onVariant: setVariantId,
     quantity,
     onQuantity: setQuantity,
     maxQuantity,
     onPhase: (p) => {
+      // (Nothing to resume and no cart here.)
+      if (p === "resume" || p === "done") return;
       setPhase(p);
       if (p !== "start") setHasDesign(true);
     },
@@ -245,10 +242,17 @@ export function WalkInConstructor({
       showPhase.current = fn;
     },
     onBusy: setStudioBusy,
-    beforeUpload: ensureTurnstilePass,
-    onDone: (d) => {
-      setArtwork({ source: "studio", variantId: d.variantId, content: d.design, file: d.file, backFile: d.backFile ?? null, layout: d.layout, preview: d.preview });
-      reach.current("order");
+    walkIn: {
+      withPhotos: config.withPhotos,
+      hidePrice,
+      priceOf: config.price,
+      variantId: variant?.id ?? "",
+      onVariant: setVariantId,
+      beforeUpload: ensureTurnstilePass,
+      onDone: (d) => {
+        setArtwork({ source: "studio", variantId: d.variantId, content: d.design, file: d.file, backFile: d.backFile ?? null, layout: d.layout, preview: d.preview });
+        reach.current("order");
+      },
     },
   };
 

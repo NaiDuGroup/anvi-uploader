@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { blobToFile } from "@/lib/mug/exportLayout";
-import { CART_MAX_QTY, newLineId, type CartLine } from "@/lib/storefront/cart";
+import { newLineId, type CartLine } from "@/lib/storefront/cart";
 import { dispatchCart, refuseIfCartFull } from "@/lib/storefront/cartStore";
 import { designCartLine, type ShopLineStudio } from "@/lib/storefront/design";
 import { formatPrice } from "@/lib/storefront/format";
@@ -13,7 +13,6 @@ import { uploadArtwork } from "@/lib/storefront/upload";
 import { updateLayer, type StudioDoc, type StudioImageLayer } from "@/lib/studio/document";
 import { CART_THUMB_PX, CART_THUMB_QUALITIES, exportStudioPng, overBody, renderPreviewCanvas, studioThumbnail } from "@/lib/studio/exportClient";
 import { studioPenT } from "@/lib/studio/i18n.pen";
-import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { PILLOW_BACK_ID, pillowSides } from "@/lib/studio/pillow";
 import { drawPillowMockup, loadPillowBlank } from "@/lib/studio/pillowMockup";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
@@ -23,7 +22,6 @@ import { studioShopT } from "@/lib/studio/i18n.shop";
 import { studioCartPercent, studioCartProgressText, type StudioCartProgress } from "@/lib/studio/cartProgress";
 import { toLegacyLayout } from "@/lib/studio/legacy";
 import { saveDoc } from "@/lib/studio/storage";
-import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioPreviewT } from "@/lib/studio/i18n.preview";
 import { studioViewsT } from "@/lib/studio/i18n.views";
 import { use3dAvailable } from "@/lib/studio/webgl";
@@ -31,24 +29,24 @@ import { MAGIC_COLD_HEX, hasMugViews, mugViewZones } from "@/lib/studio/mugViews
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { studioQualityMessage } from "@/lib/studio/quality";
 import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
-import { studioApprovalChecks, studioVariantChoiceKind, studioVerifyNotes } from "@/lib/studio/verifyChecklist";
-import { OptionPicker, QtyStepper } from "../ProductBits";
+import { studioApprovalChecks, studioVerifyNotes } from "@/lib/studio/verifyChecklist";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
 import { runSizePrices } from "@/lib/walkIn/walkInKinds";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { StudioKeptNote } from "./StudioKeptNote";
+import { QtyStepper } from "../ProductBits";
+import { PenPricePanel } from "./StudioPenForm";
 import { StudioHostAction, StudioHostChoice, StudioHostInkNote, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
 import { useStudioApproval } from "./useStudioApproval";
 import { useMugViewControls } from "./StudioMugViewBar";
-import { StudioPillowNotes, pillowSizeText } from "./StudioPillowSides";
+import { StudioPillowNotes } from "./StudioPillowSides";
 import { StudioLivePicture, PICTURE_BG, productThumbnail, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import type { StudioQualityState } from "./StudioQuality";
 
 /** The read-only checklist of «Verifică designul» (one approval covers it all). */
-const LOOK_ITEMS = (mug: boolean) => ["lookText", mug ? "lookEdgesMug" : "lookEdges", "lookQuality", "lookProduct"] as const;
 
 export class StudioPhotosMissing extends Error {}
 
@@ -335,28 +333,23 @@ export function StudioVerifyScreen({
   api,
   quality,
   editLine,
-  initialQty,
   note,
-  onBack,
   onAdded,
 }: {
   api: StudioEditorApi;
   quality: StudioQualityState;
   editLine: CartLine | null;
-  initialQty: number;
   note?: string | null;
-  onBack: () => void;
   /** The line now in the cart (the «added» screen shows it). */
   onAdded: (doc: StudioDoc, line: CartLine) => void;
 }) {
   const { t: shopT, lang } = useShopLang();
   const t = studioShopT(lang);
   const tc = constructorT(lang);
-  const host = useStudioHost();
+  const host = useStudioHost()!;
   const { kind, product, variant } = api;
-  const colorChoices = useMemo(() => studioColorChoices(product.variants), [product.variants]);
   // Walk-in: a notebook without a 3D model (planners) is shown flat at once, not under a «3D» tab.
-  const has3d = kind !== "pen" && !(host && kind === "notebook" && api.item?.has3dPreview === false);
+  const has3d = kind !== "pen" && !(kind === "notebook" && api.item?.has3dPreview === false);
   // A mug without a 3D model gets the drawn mug under the first tab.
   const drawnMug: boolean = kind === "mug" && api.item?.has3dPreview === false;
   const productLook = useStudioProductLook(api);
@@ -365,28 +358,27 @@ export function StudioVerifyScreen({
   const can3d: boolean = use3dAvailable();
   const pt = studioPenT(lang);
   const views = useMugViewControls(api);
-  const choiceKind = useMemo(() => studioVariantChoiceKind(product.variants), [product.variants]);
-  const walkIn: boolean = host != null;
-  // The walk-in frame is low: two rows of buttons (a heat-changing mug) would cover the mug.
-  const barAbove: boolean = kind === "thermos" || (walkIn && views.magic != null);
-  const notes = useMemo(() => studioVerifyNotes(api.doc, walkIn), [api.doc, walkIn]);
-  // In a host the design comes back from the last step with the upload keys of its photos: the same picture, still approved.
-  const [approved, setApproved] = useStudioApproval([variant?.id, host ? studioDesignText(api.doc) : api.doc]);
+  const walkIn = host.walkIn;
+  const orderOnly: boolean = walkIn != null;
+  // The constructor's frame is low: two rows of buttons (a heat-changing mug) would cover the mug.
+  const barAbove: boolean = kind === "thermos" || (views.magic != null);
+  const notes = useMemo(() => studioVerifyNotes(api.doc, orderOnly), [api.doc, orderOnly]);
+  // On a walk-in page the design comes back from the last step with the upload keys of its photos: the same picture, still approved.
+  const [approved, setApproved] = useStudioApproval([variant?.id, walkIn ? studioDesignText(api.doc) : api.doc]);
   // The step opens at its top (title and preview), not where the form above was scrolled to.
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     root.current?.scrollIntoView({ block: "start" });
   }, []);
   const pillow: boolean = kind === "pillow";
-  const tPillow = studioPillowT(lang);
   const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
   /** The side on screen of a cushion (flat view, pictures in place of the 3D). */
   const sideSpec: StudioSurfaceSpec = pillow ? (api.specs.find((s) => s.id === (views.back ? PILLOW_BACK_ID : api.specs[0]!.id)) ?? api.spec) : api.spec;
-  const maxQty: number = maxOrderQty(variant?.stock, host?.maxQuantity ?? CART_MAX_QTY);
-  const [ownQty, setOwnQty] = useState<number>(Math.max(1, Math.min(initialQty, Math.max(1, maxQty))));
+  const maxQty: number = maxOrderQty(variant?.stock, host.maxQuantity);
   // The host's later steps change the quantity too: one number for both.
-  const qty: number = host?.quantity ?? ownQty;
-  const setQty = host?.onQuantity ?? setOwnQty;
+  // (A colour with less in stock picked since: no more than there is.)
+  const qty: number = Math.min(host.quantity, Math.max(1, maxQty));
+  const setQty = host.onQuantity;
   const quoteLine: ShopQuoteLine | null = useMemo(() => (variant ? studioQuoteLine(kind, product, variant, qty, sides) : null), [kind, product, variant, qty, sides]);
   const quote = useStudioQuote(quoteLine, lang, variant, qty, sides);
   const total: number | null =
@@ -398,23 +390,26 @@ export function StudioVerifyScreen({
   const unitPrice: number | null =
     quote.status === "done" && quote.line.ok ? quote.line.unitPrice : quote.status === "loading" && quote.previous?.ok ? quote.previous.unitPrice : null;
 
-  const canAdd = approved && !quality.blocks && !soldOut && saving == null && !!variant && (host != null || !(quote.status === "done" && !quote.line.ok));
+  /** Price per piece at every run size. */
+  const tiers: { minQty: number; price: number }[] = !variant || walkIn?.hidePrice ? [] : walkIn ? runSizePrices(variant, walkIn.priceOf) : (variant.tiers ?? []);
+
+  const canAdd = approved && !quality.blocks && !soldOut && saving == null && !!variant && (walkIn != null || !(quote.status === "done" && !quote.line.ok));
 
   const add = async () => {
     if (!canAdd || !variant || !quoteLine) return;
     // A full cart refuses a new line: say so before exporting and uploading.
-    if (!host && !editLine && refuseIfCartFull()) return;
+    if (!walkIn && !editLine && refuseIfCartFull()) return;
     setError(null);
     setSaving({ stage: "render", pct: null });
-    host?.onBusy(true);
+    host.onBusy(true);
     try {
-      if (host) {
-        await host.beforeUpload();
-        const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, host.withPhotos, true);
+      if (walkIn) {
+        await walkIn.beforeUpload();
+        const made = await exportStudioForCart(api, (p) => p.stage !== "save" && setSaving(p), productLook, walkIn.withPhotos, true);
         // The photo keys stay in the design: approved again, only the print file is made anew.
-        if (host.withPhotos) api.replaceDoc(made.doc);
+        if (walkIn.withPhotos) api.replaceDoc(made.doc);
         setSaving(null);
-        host.onDone({ variantId: variant.id, layout: toLegacyLayout(made.doc), design: studioDesignText(api.doc), file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, backFile: made.backFile ? { fileKey: made.backFile.fileKey, fileName: made.backFile.fileName } : null, preview: kind === "mug" || kind === "pen" ? (made.thumb ?? made.preview) : (made.preview ?? made.thumb) });
+        walkIn.onDone({ variantId: variant.id, layout: toLegacyLayout(made.doc), design: studioDesignText(api.doc), file: { fileKey: made.file.fileKey, fileName: made.file.fileName }, backFile: made.backFile ? { fileKey: made.backFile.fileKey, fileName: made.backFile.fileName } : null, preview: kind === "mug" || kind === "pen" ? (made.thumb ?? made.preview) : (made.preview ?? made.thumb) });
         return;
       }
       const out = await exportStudioForCart(api, setSaving, productLook);
@@ -462,7 +457,7 @@ export function StudioVerifyScreen({
       setError(e instanceof StudioPhotosMissing ? t("photosMissing") : t("saveFailed"));
       setSaving(null);
     } finally {
-      host?.onBusy(false);
+      host.onBusy(false);
     }
   };
 
@@ -471,8 +466,8 @@ export function StudioVerifyScreen({
     <div ref={root} className="mx-auto grid w-full max-w-[1180px] items-start gap-5 px-4 py-5 md:px-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-8">
       <div className="flex min-w-0 flex-col gap-3">
         <div className="flex flex-col gap-1">
-          <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{host ? tc("checkTitle") : t("verifyTitle")}</h1>
-          <p className="m-0 text-sm text-(--muted)">{host ? tc("checkLead") : t("verifyLead")}</p>
+          <h1 className="m-0 text-2xl leading-tight font-extrabold md:text-3xl">{tc("checkTitle")}</h1>
+          <p className="m-0 text-sm text-(--muted)">{tc("checkLead")}</p>
         </div>
         {note ? (
           <p role="status" className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-sm font-semibold text-[#7a6512]">
@@ -496,7 +491,7 @@ export function StudioVerifyScreen({
           {/* A tall thermos fills the frame: its buttons go above it, not over the lid. */}
           {barAbove ? views.bar : null}
           <div
-            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${host ? (kind === "thermos" ? "h-[260px] md:h-[500px]" : "h-[250px] md:h-[460px]") : pillow ? "h-[360px] md:h-[520px]" : kind === "thermos" ? "h-[440px] md:h-[540px]" : "h-[340px] md:h-[460px]"}`}
+            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${kind === "thermos" ? "h-[260px] md:h-[500px]" : "h-[250px] md:h-[460px]"}`}
             data-studio-verify-3d
           >
             <StudioLive3DLazy
@@ -543,35 +538,20 @@ export function StudioVerifyScreen({
           </>
         )}
         <StudioHostInkNote api={api} />
-        {host ? <StudioKeptNote api={api} /> : null}
+        <StudioKeptNote api={api} />
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
-        {host ? <StudioHostChoice api={api} /> : (
-        <div className="flex flex-col gap-0.5">
-          <b className="text-lg">{product.name}</b>
-          {variant ? <span className="text-sm text-(--muted)">{variant.label}</span> : null}
-          {pillow ? (
-            <span className="text-sm text-(--muted)" data-studio-verify-sides={sides}>
-              {pillowSizeText(api.specs[0]!, lang)} · {tPillow(sides === 2 ? "twoSides" : "oneSide")}
-            </span>
-          ) : null}
-        </div>
-        )}
-        {!host && hasColorChoice(colorChoices) ? (
-          <OptionPicker
-            chips={pillow}
-            title={pillow ? tPillow("fabric") : choiceKind === "volume" ? vt("volume") : choiceKind === "variant" ? vt("variant") : t("color")}
-            options={colorChoices.map((c) => ({ ...c, disabledLabel: shopT("optionOutOfStock", { name: c.label }) }))}
-            value={variant?.id ?? ""}
-            onChange={(k) => {
-              api.setVariant(k);
-              const max = maxOrderQty(product.variants.find((v) => v.id === k)?.stock, CART_MAX_QTY);
-              if (max > 0 && qty > max) setQty(max);
-            }}
-          />
-        ) : null}
-        <div className={`flex flex-wrap items-center gap-4 ${host ? "justify-between" : ""}`}>
+        <StudioHostChoice api={api} />
+        
+        {!walkIn && kind === "pen" ? (
+          // Pens: the quick quantities and the run-size table, with the live price.
+          <>
+            <PenPricePanel api={api} qty={qty} onQty={setQty} />
+            {soldOut ? <span className="text-sm font-semibold text-(--err)">{t("outOfStock")}</span> : null}
+          </>
+        ) : (<>
+        <div className={`flex flex-wrap items-center gap-4 ${"justify-between"}`}>
           <b className="text-[15px]">{t("quantity")}</b>
           <QtyStepper value={qty} onChange={setQty} max={Math.max(1, maxQty)} label={t("quantity")} />
           {soldOut ? (
@@ -580,9 +560,9 @@ export function StudioVerifyScreen({
             <span className="text-sm font-semibold text-(--warn)">{t("stockLeft", { n: variant?.stock ?? 0 })}</span>
           ) : null}
         </div>
-        {host && !host.hidePrice && variant && runSizePrices(variant, host.priceOf).length > 1 ? (
+        {tiers.length > 1 ? (
           <ul className="m-0 grid list-none grid-cols-4 gap-1 p-0 text-center text-[11px] leading-tight text-(--muted)" data-constructor-tiers>
-            {runSizePrices(variant, host.priceOf).map((x, i, all) => (
+            {tiers.map((x, i, all) => (
               <li key={x.minQty} className={`rounded-lg px-1 py-1.5 ${qty >= x.minQty && !(all[i + 1] && qty >= all[i + 1]!.minQty) ? "bg-[#faf3dc]" : "bg-(--soft)"}`}>
                 {tc("tierFrom", { n: x.minQty })}
                 <b className="block text-[13px] text-(--ink)">{formatPrice(x.price, lang)}</b>
@@ -590,7 +570,7 @@ export function StudioVerifyScreen({
             ))}
           </ul>
         ) : null}
-        {host?.hidePrice ? null : host && quote.status === "done" && !quote.line.ok ? (
+        {walkIn?.hidePrice ? null : walkIn && quote.status === "done" && !quote.line.ok ? (
           <p className="m-0 border-t border-(--line) pt-3 text-sm font-bold">{tc("noPrice")}</p>
         ) : (
         <div className="flex flex-col gap-1 border-t border-(--line) pt-3">
@@ -609,30 +589,17 @@ export function StudioVerifyScreen({
           </div>
         </div>
         )}
-        {!host && quote.status === "done" && !quote.line.ok ? (
+        </>)}
+        {!walkIn && quote.status === "done" && !quote.line.ok ? (
           <span role="alert" className="text-sm text-(--err)">
             {t("priceUnavailable")}
           </span>
         ) : null}
 
-        <section className={host ? "m-0 flex flex-col gap-3" : "m-0 flex flex-col gap-2 rounded-2xl border-[1.5px] border-(--line) p-3"} aria-labelledby="studio-look-title" data-studio-checklist>
-          {host ? null : (<>
-          <h2 id="studio-look-title" className="m-0 text-sm font-extrabold">
-            {vt("checklistTitle")}
-          </h2>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
-            {LOOK_ITEMS(kind === "mug").map((k) => (
-              <li key={k} className="flex items-start gap-2">
-                <span aria-hidden="true" className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-(--soft) text-[11px] font-extrabold text-(--muted)">
-                  ●
-                </span>
-                <span>{vt(k)}</span>
-              </li>
-            ))}
-          </ul>
-          </>)}
+        <section className="m-0 flex flex-col gap-3" aria-labelledby="studio-look-title" data-studio-checklist>
+          
           {/* In a host: only when there is something to say. */}
-          {host && quality.items.length === 0 && notes.samples.length === 0 && notes.notPrinted.length === 0 ? null : (
+          {quality.items.length === 0 && notes.samples.length === 0 && notes.notPrinted.length === 0 ? null : (
           <div className="flex flex-col gap-1.5 border-t border-(--line) pt-2 text-sm" data-studio-findings>
             <b className="text-xs font-extrabold tracking-wide text-(--muted2) uppercase">{vt("autoCheck")}</b>
             {quality.items.length === 0 ? (
@@ -687,7 +654,7 @@ export function StudioVerifyScreen({
           <label className={`mt-1 flex min-h-12 cursor-pointer items-start gap-3 rounded-xl p-3 text-sm font-bold ${approved ? "bg-[#e8f5ec]" : "bg-[#faf3dc]"}`}>
             <input type="checkbox" data-studio-approve className="mt-0.5 h-6 w-6 flex-none accent-(--ink)" checked={approved} onChange={(e) => setApproved(e.target.checked)} aria-describedby="studio-approve-req" />
             <span className="flex flex-col gap-0.5">
-              <span>{host ? tc(pillow ? "approveMaterial" : "approve") : t("approve")}</span>
+              <span>{tc(pillow ? "approveMaterial" : "approve")}</span>
               {/* The red «Obligatoriu» only while it is still to be ticked. */}
               <span id="studio-approve-req" className={`text-xs font-extrabold text-[#a82e22] ${approved ? "sr-only" : ""}`}>
                 {t("required")}
@@ -700,29 +667,15 @@ export function StudioVerifyScreen({
           <p role="alert" className="m-0 rounded-xl bg-[#fdecea] px-3 py-2 text-sm font-bold text-[#a82e22]">
             {t("qualityBlocked")}
           </p>
-        ) : !approved && !host ? (
-          <p className="m-0 text-xs text-(--muted2)">{t("approveNeeded")}</p>
         ) : null}
         {error ? (
           <p role="alert" className="m-0 text-sm font-semibold text-(--err)">
             {error}
           </p>
         ) : null}
-        {host ? (
-          <StudioHostAction data-studio-add disabled={!canAdd} onClick={() => void add()} note={saving ? <StudioCartProgressLine p={saving} t={t} /> : !approved && !quality.blocks ? t("approveNeeded") : undefined}>
-            {tc("next")}
+        <StudioHostAction data-studio-add disabled={!canAdd} onClick={() => void add()} note={saving ? <StudioCartProgressLine p={saving} t={t} /> : !approved && !quality.blocks ? t("approveNeeded") : undefined}>
+            {walkIn ? tc("next") : editLine ? t("updateCart") : t("addToCart")}
           </StudioHostAction>
-        ) : (<>
-        {saving ? (
-          <StudioCartProgressLine p={saving} t={t} />
-        ) : null}
-        <button type="button" data-studio-add disabled={!canAdd} onClick={() => void add()} className="shop-btn-dark min-h-14 rounded-xl bg-(--ink) py-3 text-[17px] font-extrabold text-white disabled:opacity-40">
-          {editLine ? t("updateCart") : t("addToCart")}
-        </button>
-        <button type="button" disabled={saving != null} onClick={onBack} className="min-h-12 rounded-xl border-[1.5px] border-(--line2) font-semibold">
-          {t("backToEdit")}
-        </button>
-        </>)}
       </div>
     </div>
   );
