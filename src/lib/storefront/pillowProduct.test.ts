@@ -92,9 +92,10 @@ describe("pillow on the New Year page", () => {
     const { products, categories } = mapShopCatalog(rows(), [], "ru");
     expect(products.filter((p) => p.slug === SLUG)).toHaveLength(1);
     const xmas = productsInCategory(products, "craciun");
-    expect(xmas.at(-1)!.slug).toBe(SLUG);
+    // The guests of the New Year page come after its own products (the pillow, then the puzzle).
+    expect(xmas.slice(-2).map((p) => p.slug)).toEqual([SLUG, "puzzle-cu-fotografie"]);
     expect(new Set(xmas.map((p) => p.slug)).size).toBe(xmas.length);
-    expect(xmas.at(-1)!.alsoIn).toEqual([{ category: "craciun", image: "/pillows/new-year.webp", occasion: "xmas" }]);
+    expect(xmas.find((p) => p.slug === SLUG)!.alsoIn).toEqual([{ category: "craciun", image: "/pillows/new-year.webp", occasion: "xmas" }]);
     expect(productsInCategory(products, "cadouri").map((p) => p.slug)).toContain(SLUG);
     expect(products.find((p) => p.slug === SLUG)!.category).toBe("cadouri");
     expect(categories.find((c) => c.slug === "craciun")!.productCount).toBe(xmas.length);
