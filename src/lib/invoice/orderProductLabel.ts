@@ -2,7 +2,7 @@ import { getDictionary, LOCALES, type Locale, type TranslationDictionary } from 
 import { lineTypeKey, lineTypeLabel } from "@/lib/productTypeIcons";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
-import { PILLOWS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { isFlatSheetCategory } from "@/lib/sublimation/flatSheet";
 
 /** What the goods line of an invoice says after «Заказ № 9049 — », in each document language. */
 export type OrderProductLabels = Record<Locale, string>;
@@ -26,9 +26,9 @@ const MAX_LABELS = 4;
 function lineLabel(line: InvoiceLabelLine, locale: Locale, t: TranslationDictionary): string | null {
   const own = INVOICE_TYPE_LABELS[line.productType];
   if (own) return own[locale];
-  // A pillow is goods, not a print job: named by its item.
+  // A pillow or a puzzle is goods, not a print job: named by its item.
   const item = line.productType === "sublimation_print" ? parseSublimationLineData(line.sublimationLineData)?.item : null;
-  if (item?.categoryCode === PILLOWS_CATEGORY_CODE) return sublimationItemDisplayName(item, locale);
+  if (item && isFlatSheetCategory(item.categoryCode)) return sublimationItemDisplayName(item, locale);
   const key = lineTypeKey(line.productType, line.uvLineData, line.setData);
   return key ? lineTypeLabel(key, t) : null;
 }

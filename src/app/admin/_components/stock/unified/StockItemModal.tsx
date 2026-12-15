@@ -56,7 +56,8 @@ import { StockTierEditor } from "./StockTierEditor";
 import { ShopListingSection, type ShopListingHandle } from "./ShopListingSection";
 import { isStockPhotoKey } from "@/lib/stock/unified/photoKey";
 import { itemTakesComponent, MAX_COMPONENT_QUANTITY } from "@/lib/stock/unified/variantComponent";
-import { MUGS_CATEGORY_CODE, PILLOWS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { MUGS_CATEGORY_CODE, PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { PuzzleCardSection, applyPuzzleCard, puzzleCardDraft, puzzleCardDraftChanged, type PuzzleCardDraft } from "./PuzzleCardSection";
 import { VariantComponentSection } from "./VariantComponentSection";
 import { VariantPhotoCell } from "./VariantPhotoCell";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -221,6 +222,9 @@ export function StockItemModal({
   const [uvH, setUvH] = useState<string>(() => attrNumberStr(item?.attributes, UV_PRINT_HEIGHT_KEY));
   const [uvSizeEditable, setUvSizeEditable] = useState<boolean>(() => item?.attributes?.[UV_PRINT_SIZE_EDITABLE_KEY] === true);
   const [uvDtf, setUvDtf] = useState<boolean>(() => item?.attributes?.[UV_NORM_KEYS.transfer] === true);
+  // Puzzles: blank size + bleed give the print file (stored as the print size), and the sheet.
+  const isPuzzle: boolean = category.code === PUZZLES_CATEGORY_CODE;
+  const [puzzleDraft, setPuzzleDraft] = useState<PuzzleCardDraft>(() => puzzleCardDraft(item?.attributes));
   const [imageKey, setImageKey] = useState<string | null>(item?.imageUrl ?? null);
   const [preview, setPreview] = useState<string | null>(item?.imagePublicUrl ?? null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -352,6 +356,7 @@ export function StockItemModal({
       delete next[UV_PRINT_WIDTH_KEY];
       delete next[UV_PRINT_HEIGHT_KEY];
     }
+    if (isPuzzle) applyPuzzleCard(next, puzzleDraft);
     if (uvSizeEditable) next[UV_PRINT_SIZE_EDITABLE_KEY] = true;
     else delete next[UV_PRINT_SIZE_EDITABLE_KEY];
     if (uvDtf) next[UV_NORM_KEYS.transfer] = true;
@@ -381,7 +386,8 @@ export function StockItemModal({
       uvW !== attrNumberStr(item?.attributes, UV_PRINT_WIDTH_KEY) ||
       uvH !== attrNumberStr(item?.attributes, UV_PRINT_HEIGHT_KEY) ||
       uvSizeEditable !== (item?.attributes?.[UV_PRINT_SIZE_EDITABLE_KEY] === true) ||
-      uvDtf !== (item?.attributes?.[UV_NORM_KEYS.transfer] === true)
+      uvDtf !== (item?.attributes?.[UV_NORM_KEYS.transfer] === true) ||
+      (isPuzzle && puzzleCardDraftChanged(puzzleDraft, item?.attributes))
     );
   }
 
@@ -679,7 +685,15 @@ export function StockItemModal({
                       <p className="mt-0.5 text-[11px] text-gray-400">{s.dtfIncludedPrintHint}</p>
                     </div>
                   )}
-                  {asksSitePrintSize && (
+                  {isPuzzle && (
+                    <PuzzleCardSection
+                      draft={puzzleDraft}
+                      onChange={setPuzzleDraft}
+                      disabled={saving}
+                      dealerPriceMissing={drafts.some((d) => d.isActive && parseAmountMdl(d.dealerPrice) == null)}
+                    />
+                  )}
+                  {asksSitePrintSize && !isPuzzle && (
                     <div className="mt-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-medium">{isPillow ? t.pillows.stock.printSize : s.sitePrintSize}</span>

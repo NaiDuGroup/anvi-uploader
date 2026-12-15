@@ -218,6 +218,8 @@ export interface SublimationLineFacts {
   variantId: string | null;
   /** Blank name with its variant, or «изделие клиента: <описание>» (Russian, like the other board labels). */
   itemName: string;
+  /** Stock blank: the same name in each UI language (dialog lists follow the UI language). */
+  itemNames?: { ro: string; ru: string; en: string };
   sku: string | null;
   colorHex: string | null;
   categoryCode: string | null;
@@ -228,8 +230,12 @@ export interface SublimationLineFacts {
   /** Printed on both sides: the artwork of each side (null = its file is missing). */
   sides?: { side: SublimationSide; fileId: string | null }[];
   twoSided?: boolean;
-  /** Pillows: artwork size on the A3 sheets (`src/lib/pillow`). */
+  /** Pillows: largest artwork on the A3 sheets (`src/lib/pillow`); puzzles: the print file (blank + bleed). */
   printSize?: { widthCm: number; heightCm: number };
+  /** Puzzles: the real size of the blank. */
+  blankSize?: { widthCm: number; heightCm: number };
+  /** Puzzles: the sheet the stock card prints them on now; absent = A3. */
+  sheet?: "a3" | "a3plus";
   /** Put together with another stock item (pillow insert), e.g. «Наполнитель 40×40 см». */
   componentName?: string;
   /** Artwork files attached to the line. */

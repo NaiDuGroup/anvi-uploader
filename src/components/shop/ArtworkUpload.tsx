@@ -32,6 +32,7 @@ export function ArtworkUpload({
   bodyHex = null,
   lidEnd = false,
   pillow = false,
+  imagesOnly = false,
   beforeUpload,
   withPicture = false,
 }: {
@@ -49,6 +50,8 @@ export function ArtworkUpload({
   lidEnd?: boolean;
   /** Pillow: laid out on the sheets by itself — pictures only, printed whole in their own proportions (`pillowArtworkSize`). */
   pillow?: boolean;
+  /** Pictures only (puzzles): no PDF; the size check stays the product's own. */
+  imagesOnly?: boolean;
   /** The page's anti-bot check (walk-in pages). */
   beforeUpload?: () => Promise<void>;
   /** The page shows the file later itself: `picture`, see-through where the file is (null: a PDF). */
@@ -69,8 +72,8 @@ export function ArtworkUpload({
     // «IMG_0001» from a phone: the server and the workshop tell a file by its extension.
     const file: File = await withFileExtension(picked);
     if (token.current !== my) return;
-    if (pillow && !PILLOW_TYPES.includes(file.type)) {
-      onChange({ status: "error", name: file.name, message: t("pillowWrongType") });
+    if ((pillow || imagesOnly) && !PILLOW_TYPES.includes(file.type)) {
+      onChange({ status: "error", name: file.name, message: t(pillow ? "pillowWrongType" : "imagesWrongType") });
       if (inputRef.current) inputRef.current.value = "";
       return;
     }
@@ -113,7 +116,7 @@ export function ArtworkUpload({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <b>{label}</b>
-          {value == null ? <span className="text-sm leading-snug text-(--muted)">{t(pillow ? "pillowImagesOnly" : "uploadOwnText")}</span> : null}
+          {value == null ? <span className="text-sm leading-snug text-(--muted)">{t(pillow ? "pillowImagesOnly" : imagesOnly ? "imagesOnlyText" : "uploadOwnText")}</span> : null}
           {lidEnd && value?.status !== "uploading" && !upright ? (
             <span className="text-sm leading-snug text-(--muted)" data-artwork-lid>
               {/* A PDF is not measured here: the rule for both ways it may lie. */}
@@ -171,7 +174,7 @@ export function ArtworkUpload({
             ref={inputRef}
             id={inputId}
             type="file"
-            accept={pillow ? PILLOW_TYPES.join(",") : SHOP_ARTWORK_ACCEPT}
+            accept={pillow || imagesOnly ? PILLOW_TYPES.join(",") : SHOP_ARTWORK_ACCEPT}
             className="sr-only"
             onChange={(e) => void onFile(e.target.files?.[0])}
           />

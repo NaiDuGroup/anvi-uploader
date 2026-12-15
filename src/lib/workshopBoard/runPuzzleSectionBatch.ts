@@ -1,0 +1,91 @@
+"use strict";
+
+/**
+ * «Пазлы» on the sublimation section of `/admin/workshop-board`: the same flow
+ * as the mug and pillow sheets (`runSheetSectionBatch`). Each print file is
+ * laid at its exact size (`puzzle/puzzleBatch.ts`), several to a sheet when
+ * they fit, pages of A3 and A3+ in one PDF. A batch over the history limit
+ * becomes several files.
+ */
+
+import { sheetPagesPdfFileName } from "@/lib/mug/buildMugSheetsPdf";
+import {
+  PUZZLE_SHEET_DPI,
+  puzzleBatchFromSection,
+  puzzleSheetGeometry,
+  splitPuzzleTilesIntoSheets,
+  type PuzzleTile,
+} from "@/lib/puzzle/puzzleBatch";
+import { checkExactArtwork } from "@/lib/puzzle/puzzleArtwork";
+import { FlatSheetPdf, prepareFlatSheetImage, type FlatSheetPdfImage } from "@/lib/sublimation/flatSheetPdf";
+import { WORKSHOP_BATCH_MAX_BYTES } from "@/lib/workshopBatches/limits";
+import { fetchBoardSection } from "./fetchBoardSection";
+import {
+  runSheetSectionBatch,
+  type MugBatchProgress,
+  type MugBatchRunResult,
+  type SheetBatchProduct,
+} from "./runSheetSectionBatch";
+
+/** Room for pages and the file index. */
+const PART_MAX_BYTES = WORKSHOP_BATCH_MAX_BYTES - 2 * 1024 * 1024;
+
+/** One prepared picture per file, size and sheet (the same file on two sizes is two pictures). */
+const imageKey = (t: PuzzleTile): string => `${t.file.id}|${t.sheet}|${t.printSize.widthCm}x${t.printSize.heightCm}`;
+
+export function puzzleSheetsProduct(partMaxBytes: number = PART_MAX_BYTES): SheetBatchProduct<PuzzleTile> {
+  let carried = new Map<string, FlatSheetPdfImage>();
+  return {
+    historyKind: "puzzle",
+    split: splitPuzzleTilesIntoSheets,
+    startBook: async () => {
+      const pdf = await FlatSheetPdf.create("Puzzle sheets", puzzleSheetGeometry("a3"), PUZZLE_SHEET_DPI);
+      const images = carried;
+      carried = new Map();
+      return {
+        add: async (files, sheet) => {
+          const geometry = puzzleSheetGeometry(sheet[0]!.sheet);
+          const onSheet: FlatSheetPdfImage[] = [];
+          for (const [i, tile] of sheet.entries()) {
+            const key = imageKey(tile);
+            const image =
+              images.get(key) ??
+              (await prepareFlatSheetImage(files[i]!, {
+                sizeOf: () => tile.printSize,
+                geometry,
+                dpi: PUZZLE_SHEET_DPI,
+                placement: (px) => {
+                  const check = checkExactArtwork(px, tile.printSize);
+                  return { turned: check?.turned ?? false, fit: check?.fit ?? "contain" };
+                },
+              }));
+            images.set(key, image);
+            onSheet.push(image);
+          }
+          if (pdf.pageCount > 0 && pdf.sizeWith(onSheet) > partMaxBytes) {
+            carried = new Map(sheet.map((t, i) => [imageKey(t), onSheet[i]!]));
+            return "full";
+          }
+          await pdf.addSheet(onSheet, geometry);
+          return { aspectWarnings: onSheet.filter((im) => im.aspectOff).length };
+        },
+        build: () => pdf.save(),
+      };
+    },
+    pdfFileName: (orderNumbers, pageCount) => sheetPagesPdfFileName("puzzle-sheets", orderNumbers, pageCount),
+  };
+}
+
+export function runPuzzleSectionBatch(args: {
+  readonly tiles: readonly PuzzleTile[];
+  readonly onProgress: (p: MugBatchProgress) => void;
+}): Promise<MugBatchRunResult> {
+  return runSheetSectionBatch({
+    ...args,
+    product: puzzleSheetsProduct(),
+    rereadTiles: async () => {
+      const section = await fetchBoardSection("sublimation_print");
+      return section ? puzzleBatchFromSection(section).tiles : [];
+    },
+  });
+}

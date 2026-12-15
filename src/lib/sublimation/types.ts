@@ -108,8 +108,10 @@ export interface SublimationLineData {
   quantity: number;
   /** Printed on both sides; absent = one side. */
   sides?: 2;
-  /** Artwork size from the stock card (cm), for the print sheets; absent when the card has none. */
+  /** Artwork size from the stock card (cm), for the print sheets; absent when the card has none. Puzzles: the print file (blank + bleed). */
   printSize?: { widthCm: number; heightCm: number };
+  /** Puzzles: real size of the blank from the stock card; absent when the card has none. */
+  blankSize?: { widthCm: number; heightCm: number };
   consumption: SublimationConsumption;
   pricing: SublimationLinePricing;
   costs: SublimationLineCosts;

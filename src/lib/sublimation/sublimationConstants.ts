@@ -10,6 +10,9 @@ export const MUGS_CATEGORY_CODE = "mugs";
 /** Category of the pillow covers: square artwork on A3 sheets (`src/lib/pillow`). */
 export const PILLOWS_CATEGORY_CODE = "pillows";
 
+/** Category of the puzzle blanks: print file = blank + bleed, laid at its size on A3 / A3+ sheets (`flatSheet.ts`). */
+export const PUZZLES_CATEGORY_CODE = "puzzles";
+
 export const SUBLIMATION_MAX_PIECES = 5000;
 
 /**

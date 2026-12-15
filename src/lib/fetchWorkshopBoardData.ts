@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { loadLfSheetSpecs } from "@/lib/largeFormat/lfSheetSpecs";
+import { loadPuzzleSheetFormats, sublimationLineVariantId } from "@/lib/sublimation/flatSheetSheets";
 import { prisma } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
 import { fillDtfGarmentNames } from "./dtf/dtfGarmentNames";
@@ -304,6 +305,12 @@ export async function fetchWorkshopBoardData(
     orders.flatMap((o) => o.orderLines.map((l) => l.largeFormatMaterialId)),
   );
 
+  // Puzzles: the sheet each stock card prints them on now.
+  const puzzleSheets = await loadPuzzleSheetFormats(
+    prisma,
+    orders.flatMap((o) => o.orderLines.map(sublimationLineVariantId)),
+  );
+
   const rawOrders = orders.map((o) => ({
     id: o.id,
     orderNumber: o.orderNumber,
@@ -349,6 +356,7 @@ export async function fetchWorkshopBoardData(
       dtfLineData: line.dtfLineData,
       uvLineData: line.uvLineData,
       sublimationLineData: line.sublimationLineData,
+      sublimationSheet: puzzleSheets.get(sublimationLineVariantId(line) ?? "") ?? null,
       shopLineData: line.shopLineData,
       customItemData: line.customItemData,
       setData: line.setData,

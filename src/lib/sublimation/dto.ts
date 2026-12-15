@@ -20,6 +20,16 @@ export interface SublimationStockItemJson extends UvStockItemJson {
   secondSidePriceMdl?: number | null;
   /** Same for dealers; null = not set yet, the studio prices a dealer's two-sided line. */
   secondSideDealerPriceMdl?: number | null;
+  /** A dealer's line without `dealerPriceMdl` waits for the studio's price (puzzles; `flatSheet.ts`). */
+  dealerPriceRequired?: boolean;
+  /** Puzzles: the blank and its sheet from the card; `printArea` is the print file (blank + bleed). */
+  puzzle?: SublimationPuzzleJson;
+}
+
+export interface SublimationPuzzleJson {
+  blank: { widthCm: number; heightCm: number } | null;
+  bleedMm: number | null;
+  sheet: "a3" | "a3plus";
 }
 
 export interface SublimationComponentJson {

@@ -4,6 +4,7 @@ import { dtfIncludedPrintFor, garmentKindForStockItem } from "@/lib/dtf/stockGar
 import { effectivePrintMethods, PrintMethod } from "@/lib/stock/unified/printMethods";
 import { PEN_BARREL_MAX_HEIGHT_CM } from "@/lib/studio/penZone";
 import { stockItemPrintArea } from "@/lib/uv/stockItems";
+import { PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 import type { DtfItemZoneConfig, ShopOptionConfig, ShopProductConfig } from "./catalogConfig";
 import type { Localized } from "./i18n";
 import type { ShopCategorySlug } from "./types";
@@ -559,7 +560,15 @@ export function listingProductConfig(
     case "uvItem":
       return { ...base, mode: "simple", kind: "uvItem", showTiers: true };
     case "sublItem":
-      return { ...base, mode: "simple", kind: "sublItem", ...(areaCm ? { printAreaCm: areaCm } : {}), showTiers: true };
+      return {
+        ...base,
+        mode: "simple",
+        kind: "sublItem",
+        ...(areaCm ? { printAreaCm: areaCm } : {}),
+        showTiers: true,
+        // Puzzles go on the sheets by themselves: pictures only.
+        ...(f.category.code === PUZZLES_CATEGORY_CODE ? { imagesOnly: true as const } : {}),
+      };
     case "tshirt":
       return { ...base, mode: "dtf", garment: "tshirt" };
     case "cap":

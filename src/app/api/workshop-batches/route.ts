@@ -29,7 +29,7 @@ export const maxDuration = 60;
 
 const HISTORY_LIMIT = 20;
 
-const KIND_VALUES = ["notebook", "pen", "freepack", "mug", "pillow"] as const;
+const KIND_VALUES = ["notebook", "pen", "freepack", "mug", "pillow", "puzzle"] as const;
 type BatchKind = (typeof KIND_VALUES)[number];
 /**
  * Server-side `tileCount` bounds. Per-kind UI limits (notebook=8, pen=12,

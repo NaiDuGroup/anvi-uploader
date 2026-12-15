@@ -109,6 +109,8 @@ export interface SimpleProductConfig extends BaseProductConfig {
   studioPenShape?: "pencil" | "case";
   /** Products published from the stock card: the run-size price table is shown for every kind. */
   showTiers?: true;
+  /** Own file must be a picture (puzzles: laid out on the sheets by themselves, a PDF is not). */
+  imagesOnly?: true;
 }
 
 /** A print zone of a DTF `item` product (bag side, the toy's T-shirt). */
@@ -1145,6 +1147,7 @@ export function mapShopProduct(
       ...(config.studioKind ? { studioKind: config.studioKind } : {}),
       ...(config.studioColorInside ? { studioColorInside: true } : {}),
       ...(config.studioPenShape ? { studioPenShape: config.studioPenShape } : {}),
+      ...(config.imagesOnly ? { imagesOnly: true as const } : {}),
       printAreaCm: config.printAreaCm ?? uvArea,
       madeToOrder: shown.every((v) => v.madeToOrder === true),
       madeToOrderDays: SHOP_MADE_TO_ORDER_DAYS,

@@ -16,7 +16,14 @@
  * one: one side per sheet. At 300 DPI the sheet is 3508 x 4961 px.
  */
 
-import { DEFAULT_DPI, cmToPx } from "@/lib/printDimensions";
+import { DEFAULT_DPI } from "@/lib/printDimensions";
+import {
+  computeFlatSheetLayout,
+  flatSheetCapacity,
+  type FlatSheetGeometry,
+  type FlatSheetLayout,
+  type FlatSheetSlot,
+} from "@/lib/sublimation/flatSheetLayout";
 import { dpiToPixelsPerMeter, injectPngPhysChunk } from "@/lib/notebook/pngPhysChunk";
 import {
   MUG_ASPECT_TOLERANCE,
@@ -27,7 +34,6 @@ import {
   disposeBitmap,
   drawRotatedContain,
   drawUprightContain,
-  fitCount,
   loadImageBitmap,
   toArrayBuffer,
 } from "@/lib/mug/composeMugSheetPng";
@@ -53,58 +59,19 @@ export const PILLOW_MAX_PRINT_CM: PillowPrintSizeCm = {
   heightCm: Math.round((PILLOW_SHEET_HEIGHT_CM - 2 * PILLOW_CUT_ALLOWANCE_CM) * 10) / 10,
 };
 
-export interface PillowSheetSlot {
-  cutXPx: number;
-  cutYPx: number;
-  cutWidthPx: number;
-  cutHeightPx: number;
-  designXPx: number;
-  designYPx: number;
-  designWidthPx: number;
-  designHeightPx: number;
-}
+export type PillowSheetSlot = FlatSheetSlot;
+export type PillowSheetLayout = FlatSheetLayout;
 
-export interface PillowSheetLayout {
-  dpi: number;
-  sheetWidthPx: number;
-  sheetHeightPx: number;
-  /** The design is turned 90° (a wide design that only fits along the sheet). */
-  rotated: boolean;
-  /** Boxes on a full sheet. */
-  capacity: number;
-  slots: PillowSheetSlot[];
-}
-
-function grid(size: PillowPrintSizeCm, dpi: number, rotated: boolean) {
-  const w: number = rotated ? size.heightCm : size.widthCm;
-  const h: number = rotated ? size.widthCm : size.heightCm;
-  const gapPx = cmToPx(PILLOW_SHEET_GAP_CM, dpi);
-  const cutWidthPx = cmToPx(w + 2 * PILLOW_CUT_ALLOWANCE_CM, dpi);
-  const cutHeightPx = cmToPx(h + 2 * PILLOW_CUT_ALLOWANCE_CM, dpi);
-  return {
-    rotated,
-    gapPx,
-    cutWidthPx,
-    cutHeightPx,
-    designWidthPx: cmToPx(w, dpi),
-    designHeightPx: cmToPx(h, dpi),
-    columns: fitCount(cmToPx(PILLOW_SHEET_WIDTH_CM, dpi), cutWidthPx, gapPx),
-    rows: fitCount(cmToPx(PILLOW_SHEET_HEIGHT_CM, dpi), cutHeightPx, gapPx),
-  };
-}
-
-/** Upright unless the turned design fits more (always upright for a square). */
-function pickGrid(size: PillowPrintSizeCm, dpi: number) {
-  const upright = grid(size, dpi, false);
-  const turned = grid(size, dpi, true);
-  return turned.columns * turned.rows > upright.columns * upright.rows ? turned : upright;
-}
+/** A3 portrait, 0.1 cm round each picture, 0.2 cm between boxes. */
+export const PILLOW_SHEET_GEOMETRY: FlatSheetGeometry = {
+  sheet: { widthCm: PILLOW_SHEET_WIDTH_CM, heightCm: PILLOW_SHEET_HEIGHT_CM },
+  allowanceCm: PILLOW_CUT_ALLOWANCE_CM,
+  gapCm: PILLOW_SHEET_GAP_CM,
+};
 
 /** How many designs of this size one A3 sheet holds; 0 = does not fit (or not a size). */
 export function pillowSheetCapacity(size: PillowPrintSizeCm, dpi: number = PILLOW_SHEET_DPI): number {
-  if (!(size.widthCm > 0) || !(size.heightCm > 0)) return 0;
-  const g = pickGrid(size, dpi);
-  return g.columns * g.rows;
+  return flatSheetCapacity(size, PILLOW_SHEET_GEOMETRY, dpi);
 }
 
 /** Slot positions for `count` designs of one size. Pure. */
@@ -114,38 +81,12 @@ export function computePillowSheetLayout(params: {
   dpi?: number;
 }): PillowSheetLayout {
   const dpi = params.dpi ?? PILLOW_SHEET_DPI;
-  const { count, size } = params;
-  const capacity = pillowSheetCapacity(size, dpi);
-  if (capacity < 1) {
+  if (pillowSheetCapacity(params.size, dpi) < 1) {
     throw new Error(
-      `Pillow print size ${size.widthCm}x${size.heightCm} cm does not fit an A3 sheet (${PILLOW_SHEET_WIDTH_CM}x${PILLOW_SHEET_HEIGHT_CM} cm)`,
+      `Pillow print size ${params.size.widthCm}x${params.size.heightCm} cm does not fit an A3 sheet (${PILLOW_SHEET_WIDTH_CM}x${PILLOW_SHEET_HEIGHT_CM} cm)`,
     );
   }
-  if (!Number.isInteger(count) || count < 1 || count > capacity) {
-    throw new Error(`Pillow count must be between 1 and ${capacity}, got ${count}`);
-  }
-  const g = pickGrid(size, dpi);
-  const sheetWidthPx = cmToPx(PILLOW_SHEET_WIDTH_CM, dpi);
-  const sheetHeightPx = cmToPx(PILLOW_SHEET_HEIGHT_CM, dpi);
-  // Margins of a full sheet, whatever the count: every sheet is trimmed the same way.
-  const marginXPx = Math.floor((sheetWidthPx - (g.columns * (g.cutWidthPx + g.gapPx) - g.gapPx)) / 2);
-  const marginYPx = Math.floor((sheetHeightPx - (g.rows * (g.cutHeightPx + g.gapPx) - g.gapPx)) / 2);
-  const slots: PillowSheetSlot[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const cutXPx = marginXPx + (i % g.columns) * (g.cutWidthPx + g.gapPx);
-    const cutYPx = marginYPx + Math.floor(i / g.columns) * (g.cutHeightPx + g.gapPx);
-    slots.push({
-      cutXPx,
-      cutYPx,
-      cutWidthPx: g.cutWidthPx,
-      cutHeightPx: g.cutHeightPx,
-      designXPx: cutXPx + Math.floor((g.cutWidthPx - g.designWidthPx) / 2),
-      designYPx: cutYPx + Math.floor((g.cutHeightPx - g.designHeightPx) / 2),
-      designWidthPx: g.designWidthPx,
-      designHeightPx: g.designHeightPx,
-    });
-  }
-  return { dpi, sheetWidthPx, sheetHeightPx, rotated: g.rotated, capacity, slots };
+  return computeFlatSheetLayout({ count: params.count, size: params.size, geometry: PILLOW_SHEET_GEOMETRY, dpi });
 }
 
 export interface ComposePillowSheetResult {
