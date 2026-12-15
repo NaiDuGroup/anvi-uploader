@@ -6,6 +6,21 @@ import { expect, type Page } from "@playwright/test";
  * screen), no word of the header title wider than its place, the editor's
  * bottom tabs whole.
  */
+/**
+ * A phone whose font runs wider than ours (another system font, larger
+ * letters): every letter of the editor's tab labels takes more room, from the
+ * first paint.
+ */
+export async function widerFont(page: Page) {
+  await page.addInitScript(() =>
+    document.addEventListener("DOMContentLoaded", () => {
+      const st = document.createElement("style");
+      st.textContent = "[data-studio-root] nav, [data-studio-root] nav * { letter-spacing: 0.15em !important; }";
+      document.head.appendChild(st);
+    }),
+  );
+}
+
 export async function expectNarrowLayoutFits(page: Page) {
   const m = await page.evaluate(() => {
     const visible = [...document.querySelectorAll<HTMLElement>("[data-constructor-steps] li button > span:last-child")].filter((s) => !s.classList.contains("sr-only"));
