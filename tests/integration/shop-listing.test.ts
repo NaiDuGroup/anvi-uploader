@@ -125,7 +125,7 @@ describe.skipIf(!shouldRun)("integration: show a stock item on the site", () => 
       body: JSON.stringify({ fileName: "poza.png", contentType: "image/png", fileSize: png.byteLength, scope: "order" }),
     });
     const { uploadUrl, fileKey } = (await up.json()) as { uploadUrl: string; fileKey: string };
-    await fetch(new URL(uploadUrl, baseUrl()), { method: "PUT", headers: { "Content-Type": "image/png", Cookie: staff }, body: png });
+    await fetch(new URL(uploadUrl, baseUrl()), { method: "PUT", headers: { "Content-Type": "image/png", Cookie: staff }, body: new Uint8Array(png) });
     const res = await fetch(`${baseUrl()}/api/shop/checkout`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: staff },
