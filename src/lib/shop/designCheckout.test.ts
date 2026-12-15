@@ -20,8 +20,14 @@ vi.mock("@/lib/findClientByOrderPhone", () => ({ findClientIdByOrderPhone: vi.fn
 const files = vi.hoisted(() => ({ copyUploadToShopOrders: vi.fn() }));
 vi.mock("./shopFiles", () => files);
 vi.mock("./account/customers", () => ({ findOrCreateShopCustomer: vi.fn(async () => null) }));
-vi.mock("./account/data", () => ({ loadReusableShopFiles: vi.fn(async () => new Map()) }));
+const accountData = vi.hoisted(() => ({ loadReusableShopFiles: vi.fn(async (): Promise<Map<string, unknown[]>> => new Map()) }));
+vi.mock("./account/data", () => accountData);
 vi.mock("@/lib/storefront/lineLabelsServer", () => ({ loadShopLineLabels: vi.fn(async () => null) }));
+const sizeCheck = vi.hoisted(() => ({ assertLineArtwork: vi.fn(async (...args: unknown[]): Promise<void> => void args) }));
+vi.mock("@/lib/files/lineArtworkServer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/lineArtworkServer")>()),
+  assertLineArtwork: sizeCheck.assertLineArtwork,
+}));
 
 import { mugLayoutDataSchema, notebookLayoutDataSchema, penLayoutDataSchema } from "@/lib/validations";
 import { checkoutLine, parseCart, serializeCart, type CartLine } from "@/lib/storefront/cart";
@@ -29,6 +35,7 @@ import { designCartLine, type ShopDesignLayout } from "@/lib/storefront/design";
 import { runShopCheckout } from "./checkout";
 import { shopCheckoutRequestSchema } from "./checkoutSchema";
 import { applyShopDesign, designFilePaperType, shopLineDesignSchema } from "./designLine";
+import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 
 const FILE = "uploads/1762250000000-abcdefgh-mug-layout-1.png";
 const PHOTO = "uploads/1762250000001-ijklmnop-mug-photo-1.jpg";
@@ -73,6 +80,7 @@ function checkoutBody(lines: unknown[]) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sizeCheck.assertLineArtwork.mockResolvedValue(undefined);
   quote.quotePublicLines.mockResolvedValue({
     currency: "MDL",
     lines: [{ ok: true, kind: "mug", quantity: 2, unitPrice: 150, total: 300, currency: "MDL" }],
@@ -189,6 +197,32 @@ describe("runShopCheckout with an editor line", () => {
     expect(args.shopLineData[0]).toMatchObject({ kind: "mug", editor: "mug" });
   });
 
+  it("a design line of a mug is measured like any other (the editor drew the print area itself)", async () => {
+    const res = await runShopCheckout(checkoutBody([checkoutLine(editorLine())]), { NODE_ENV: "development" });
+    expect(res.status).toBe(201);
+    expect(sizeCheck.assertLineArtwork).toHaveBeenCalledTimes(1);
+    expect(sizeCheck.assertLineArtwork.mock.calls[0]![2]).toEqual({ strict: true });
+  });
+
+  it("«Repetă comanda» of a Studio file is measured too, on the stored file itself", async () => {
+    const STORED = "shop-orders/1762250000000-abcdefgh-mug-layout-1.png";
+    accountData.loadReusableShopFiles.mockResolvedValueOnce(new Map([[STORED, [{ editor: "mug", variantId: "11111111-2222-4333-8444-555555555555" }]]]));
+    const { design: _d, ...plain } = checkoutLine(editorLine());
+    void _d;
+    const res = await runShopCheckout(checkoutBody([{ ...plain, files: [{ fileKey: STORED, fileName: "mug-layout-1.png" }] }]), { NODE_ENV: "development" }, { customerId: "c-1" });
+    expect(res.status).toBe(201);
+    expect(files.copyUploadToShopOrders).not.toHaveBeenCalled();
+    expect(sizeCheck.assertLineArtwork).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ fileUrl: STORED })], { strict: true });
+  });
+
+  it("a raw file sent with a made-up old-editor design is refused for its size (no bypass)", async () => {
+    sizeCheck.assertLineArtwork.mockRejectedValueOnce(new ArtworkSizeError({ fileName: "Marius.jpg", needed: { widthCm: 21, heightCm: 9.6 }, actual: null, reason: "proportions" }));
+    const raw = { ...checkoutLine(editorLine()), files: [{ fileKey: FILE, fileName: "Marius.jpg" }], design: { editor: "mug", layout: { ...LAYOUT, templateId: "photo-text" } } };
+    const res = await runShopCheckout(checkoutBody([raw]), { NODE_ENV: "development" });
+    expect(res).toMatchObject({ status: 422, body: { error: "line_unavailable", index: 0, code: "artwork_size", artwork: { needed: { widthCm: 21, heightCm: 9.6 } } } });
+    expect(create.createOrderWithResolvedLines).not.toHaveBeenCalled();
+  });
+
   it("a made-up design (another kind, or a Studio one never approved) is refused: it would skip the size check", async () => {
     const forged = { ...checkoutLine(editorLine()), design: { editor: "pen", layout: LAYOUT } };
     expect(await runShopCheckout(checkoutBody([forged]), { NODE_ENV: "development" })).toMatchObject({
@@ -208,5 +242,17 @@ describe("runShopCheckout with an editor line", () => {
     const [input] = create.resolveOrderLines.mock.calls[0]![0];
     expect(input.mugLayoutData).toBeUndefined();
     expect(input.files[0].paperType).toBeUndefined();
+  });
+});
+
+describe("withMainUvZone", () => {
+  it("measures a UV pen's Studio file against the barrel the Studio draws, other zones kept", async () => {
+    const { withMainUvZone } = await import("./checkout");
+    const src = { productType: "uv_print", uvLineData: { source: "stock", zones: [{ id: "main", widthCm: 4, heightCm: 1.5, customSize: false }, { id: "back", widthCm: 3, heightCm: 1 }] } };
+    expect(withMainUvZone(src, { widthCm: 4, heightCm: 0.6 })).toEqual({
+      productType: "uv_print",
+      uvLineData: { source: "stock", zones: [{ id: "main", widthCm: 4, heightCm: 0.6, customSize: false }, { id: "back", widthCm: 3, heightCm: 1 }] },
+    });
+    expect(withMainUvZone({ productType: "mug" }, { widthCm: 4, heightCm: 0.6 })).toEqual({ productType: "mug" });
   });
 });

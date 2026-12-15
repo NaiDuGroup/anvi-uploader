@@ -435,7 +435,7 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
     expect(p.variants.map((v) => v.price)).toEqual([220, 220, 220, 220]);
   });
 
-  it("an own file: the print area's shape only, and one whose size can be read; a Studio file is not measured again", async () => {
+  it("an own file: the print area's shape only, and one whose size can be read; a design line is measured too", async () => {
     const gold = await variantOf(COLOURS.gold);
     const own = (name: string, bytes: Buffer) => ({ key: `uploads/1762252${stamp.slice(-6)}-abcdefgh-own-${name}`, name, bytes });
     const files = [
@@ -466,8 +466,13 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
       const ok = await runShopCheckout(body(2), SHOP_ENV, { payOnDelivery: true });
       expect(ok.status, JSON.stringify(ok.body)).toBe(201);
       orderIds.push((ok.body as { orderId: string }).orderId);
-      // The Studio's own file is drawn on its zone: not measured again.
-      const studio = await runShopCheckout(body(0, true), SHOP_ENV, { payOnDelivery: true });
+      // A design does not let a file of another shape through (a hand-made request with a raw upload)…
+      expect(await runShopCheckout(body(0, true), SHOP_ENV, { payOnDelivery: true })).toMatchObject({
+        status: 422,
+        body: { code: "artwork_size", artwork: { reason: "proportions" } },
+      });
+      // …while the Studio's own file, drawn on the print area, is ordered.
+      const studio = await runShopCheckout(body(2, true), SHOP_ENV, { payOnDelivery: true });
       expect(studio.status, JSON.stringify(studio.body)).toBe(201);
       orderIds.push((studio.body as { orderId: string }).orderId);
     } finally {

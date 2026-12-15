@@ -445,6 +445,10 @@ function StudioShopBody({
   const initialDoc: StudioExtensions["initialDoc"] = async ({ specs, setVariant, assets }) => {
     // «Ajustează în editor» on the product page: the refused file over the whole print area, to frame and approve.
     const own: File | null = walkIn ? null : takeOwnFileForStudio(kind, product.slug);
+    // The link says a file was handed over, but none is here (the page was reloaded, it waited too long) or the
+    // editor could not open it: said on the first screen, with the way to upload it here.
+    const ownAsked: string | null = walkIn || own ? null : new URLSearchParams(window.location.search).get("own");
+    if (ownAsked === "1" || ownAsked === "type") setNote(shopT(ownAsked === "type" ? "ownFileWrongType" : "ownFileLost"));
     if (own) {
       try {
         const pdf = isOwnFilePdf(own) ? await pdfPagePicture(own, specs[0]!) : null;

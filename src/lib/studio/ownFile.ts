@@ -19,17 +19,29 @@ import type { OwnFileStudioKind } from "@/lib/storefront/ownFileLine";
 
 export { OWN_FILE_STUDIO_KINDS, isOwnFileStudioKind, type OwnFileStudioKind } from "@/lib/storefront/ownFileLine";
 
-/** What the product page's picker takes: the Studio's pictures, and a PDF (its first page). */
-export const OWN_FILE_STUDIO_ACCEPT = `${STUDIO_PHOTO_TYPES.join(",")},application/pdf,.jpg,.jpeg,.png,.webp,.pdf`;
-
 export function isOwnFilePdf(file: { type: string; name: string }): boolean {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 }
 
-/** The Studio can open it: a JPG / PNG / WEBP or a PDF, at most 40 MB. */
+const TYPE_BY_EXTENSION: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", pdf: "application/pdf" };
+
+/** The type the Studio reads the file as: its own, else by its extension (a phone's «.jpg» without a type). */
+export function ownFileType(file: { type: string; name: string }): string | null {
+  if ((STUDIO_PHOTO_TYPES as readonly string[]).includes(file.type) || file.type === "application/pdf") return file.type;
+  if (file.type) return null;
+  return TYPE_BY_EXTENSION[/\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase() ?? ""] ?? null;
+}
+
+/** The Studio can open it: a JPG / PNG / WEBP or a PDF (also without a type, by its extension), at most 40 MB. */
 export function ownFileOpens(file: { type: string; name: string; size: number }): boolean {
-  if (file.size > STUDIO_PHOTO_MAX_BYTES) return false;
-  return isOwnFilePdf(file) || (STUDIO_PHOTO_TYPES as readonly string[]).includes(file.type);
+  return file.size <= STUDIO_PHOTO_MAX_BYTES && ownFileType(file) != null;
+}
+
+/** The file as the Studio takes it (its type filled in from the extension); null when it cannot open it. */
+export function ownFileForStudio(file: File): File | null {
+  if (!ownFileOpens(file)) return null;
+  const type = ownFileType(file)!;
+  return file.type === type ? file : new File([file], file.name, { type, lastModified: file.lastModified });
 }
 
 /** A hand-off older than this is not taken (the customer went elsewhere meanwhile). */

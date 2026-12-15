@@ -13,6 +13,10 @@ import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@
 import { round2 } from "@/lib/money";
 import { createOrderWithResolvedLines, resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { artworkSourceOfResolved, assertLineArtwork } from "@/lib/files/lineArtworkServer";
+import type { LineArtworkSource } from "@/lib/files/lineArtwork";
+import { studioPenZoneCm } from "@/lib/studio/penZone";
+import { stockItemPrintArea } from "@/lib/uv/stockItems";
+import type { OwnFileStudioKind } from "@/lib/storefront/ownFileLine";
 import { ARTWORK_SIZE_CODE, ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { findSubmittedOrder, isPublicTokenTaken, type Submitted } from "@/lib/orderCreate/orderReplay";
 import { toOrderPriceDecimal } from "@/lib/orderPriceDecimal";
@@ -580,6 +584,13 @@ interface PreparedLine {
   source: ShopCheckoutLine;
   /** Print documents: how each item's page count was set (after `checkPrintPages`). */
   pageSources?: PrintPagesSource[];
+  /** Mug / notebook / pen / thermos: the kind its design must be; its files are measured even when an editor made them. */
+  studioEditor?: OwnFileStudioKind;
+  /**
+   * UV pens: the zone ANVI Studio draws (`studioPenZoneCm`) when it is not the card's print area (a card of
+   * 4 × 1.5 cm on a pen is drawn on the 4 × 0.6 barrel): a file the Studio made is measured against it.
+   */
+  studioZoneCm?: { widthCm: number; heightCm: number };
 }
 
 /** A document line whose real page count changed its price (the 409 `price_changed` answer). */
@@ -694,11 +705,14 @@ export async function priceShopCheckout(
       return { ok: false, response: { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: approval } } };
     }
     // Mug / notebook / pen / thermos: a design skips the size check of its file, so it must be a real one.
-    const uvStudioKind: string | null =
-      p.line.kind === "uv" && p.line.source === "stock" && p.line.variantId
-        ? (shopUvItemProductForSku(uvItems.get(p.line.variantId)?.sku ?? "", products)?.studioKind ?? null)
+    const uvItem = p.line.kind === "uv" && p.line.source === "stock" && p.line.variantId ? uvItems.get(p.line.variantId) : undefined;
+    const uvConfig = uvItem ? shopUvItemProductForSku(uvItem.sku, products) : null;
+    const studioEditor: OwnFileStudioKind | null = studioOnlyEditor(p.line.kind, uvConfig?.studioKind ?? null);
+    const studioZoneCm =
+      uvItem && uvConfig?.studioKind === "pen"
+        ? studioPenZoneCm(uvConfig.studioPenShape ?? "pen", stockItemPrintArea(uvItem.attributes), uvConfig.fallbackPrintAreaCm)
         : null;
-    const forged = ownFileProblem({ editor: studioOnlyEditor(p.line.kind, uvStudioKind), quoteKind: p.line.kind, design: req.lines[i]!.design });
+    const forged = ownFileProblem({ editor: studioEditor, quoteKind: p.line.kind, design: req.lines[i]!.design });
     if (forged) {
       return { ok: false, response: { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: forged } } };
     }
@@ -746,7 +760,13 @@ export async function priceShopCheckout(
       const problem = uvStickersFilesProblem(p.line.zones, req.lines[i]!.files ?? []);
       if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
     }
-    lines.push({ input: p.line, priced: q, source: req.lines[i]! });
+    lines.push({
+      input: p.line,
+      priced: q,
+      source: req.lines[i]!,
+      ...(studioEditor ? { studioEditor } : {}),
+      ...(studioZoneCm ? { studioZoneCm: { widthCm: studioZoneCm.widthCm, heightCm: studioZoneCm.heightCm } } : {}),
+    });
   }
 
   const limitError =
@@ -957,6 +977,13 @@ export async function resolveCheckoutCustomerId(req: ShopCheckoutRequest, sessio
     console.error("[shop-checkout] account link failed:", e);
     return null;
   }
+}
+
+/** The line's rule view with its main UV zone of another size (a UV pen's Studio barrel). Pure. */
+export function withMainUvZone(source: LineArtworkSource, size: { widthCm: number; heightCm: number }): LineArtworkSource {
+  const d = source.uvLineData as { zones?: Record<string, unknown>[] } | null | undefined;
+  if (!d || !Array.isArray(d.zones) || d.zones.length === 0) return source;
+  return { ...source, uvLineData: { ...d, zones: [{ ...d.zones[0], widthCm: size.widthCm, heightCm: size.heightCm }, ...d.zones.slice(1)] } };
 }
 
 /** Order pipeline for every line not already resolved (business-card packs), in cart order. */
@@ -1209,13 +1236,18 @@ async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions,
   }
   // Exact layout sizes (mugs, notebooks, pens, thermoses and other UV items, cards…): the file must be the
   // print's own size and readable (PDF, PNG, JPG), as on every other way in (`lineArtwork.ts`).
-  // A file our own editor made (Studio, card / flyer editors) is drawn on the editor's zone: not measured again.
+  // A file the card / flyer / garment editors made is drawn on the editor's zone: not measured again. Mugs,
+  // notebooks, pens and thermoses are measured whatever made them (a design sent with a raw file must not
+  // bypass the rule): their editors draw the print area itself — a UV pen's Studio barrel (`studioZoneCm`).
   for (let i = 0; i < resolved.length; i++) {
-    if (lines[i]?.source.design || studioFiles[i]) continue;
+    const line = lines[i];
+    const editorMade: boolean = !!(line?.source.design || studioFiles[i]);
+    if (editorMade && !line?.studioEditor) continue;
     try {
       // Measured on the upload itself: the same submission sent twice at once writes the same copy meanwhile.
       const files = resolved[i]!.input.files.map((f) => ({ ...f, fileUrl: uploadOfCopy.get(f.fileUrl) ?? f.fileUrl }));
-      await assertLineArtwork(artworkSourceOfResolved(resolved[i]!), files, { strict: true });
+      const source = artworkSourceOfResolved(resolved[i]!);
+      await assertLineArtwork(editorMade && line?.studioZoneCm ? withMainUvZone(source, line.studioZoneCm) : source, files, { strict: true });
     } catch (e) {
       if (e instanceof ArtworkSizeError) {
         return { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: ARTWORK_SIZE_CODE, artwork: e.problem } };

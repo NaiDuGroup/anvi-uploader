@@ -16,7 +16,7 @@ import {
   type ShirtSide,
 } from "@/lib/storefront/dtfPrint";
 import { kindNeedsFile, simpleQuoteKind } from "@/lib/storefront/fileRules";
-import { handOwnFileToStudio, isOwnFileStudioKind, ownFileOpens } from "@/lib/studio/ownFile";
+import { handOwnFileToStudio, isOwnFileStudioKind, ownFileForStudio } from "@/lib/studio/ownFile";
 import { productEditorKind, productStudioKind, shopEditorPath, studioEditorPath, type ShopStudioFile } from "@/lib/storefront/design";
 import { designRequestKindOf } from "@/lib/studio/designerHelp";
 import { DesignerHelpButton } from "./studio/DesignerHelp";
@@ -519,13 +519,26 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
    */
   const openToFit = (file: File | null) => {
     if (!editorLink) return;
-    if (studioKind && isOwnFileStudioKind(studioKind) && file && ownFileOpens(file)) {
-      handOwnFileToStudio(studioKind, product.slug, file);
-      router.push(href(studioEditorPath(studioKind, { slug: product.slug, variant: product.mode === "simple" ? optionKey : null, fresh: true })));
+    if (studioKind && isOwnFileStudioKind(studioKind)) {
+      // A file the editor cannot open (or none): the Studio opens and says to upload it again there.
+      const ready: File | null = file ? ownFileForStudio(file) : null;
+      if (ready) handOwnFileToStudio(studioKind, product.slug, ready);
+      router.push(
+        href(
+          studioEditorPath(studioKind, {
+            slug: product.slug,
+            variant: product.mode === "simple" ? optionKey : null,
+            fresh: true,
+            own: ready || !file ? "1" : "type",
+            ...(extras.occasion ? { occasion: extras.occasion.occasion } : {}),
+          }),
+        ),
+      );
       return;
     }
     window.location.assign(editorLink);
   };
+
   // «Помощь дизайнера» stays with the Studio flag (staff / testers) until the owner switches Studio on for everyone.
   const designerKind = extras.studioOn ? designRequestKindOf(product) : null;
 

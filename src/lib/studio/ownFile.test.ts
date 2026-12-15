@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handOwnFileToStudio, ownFileDoc, ownFileOpens, takeOwnFileForStudio } from "./ownFile";
+import { handOwnFileToStudio, ownFileDoc, ownFileForStudio, ownFileOpens, takeOwnFileForStudio } from "./ownFile";
 import { studioSurfaces } from "./surfaces";
 
 const photo = (w: number, h: number) => ({ localId: "p1", naturalW: w, naturalH: h, mime: "image/jpeg" });
@@ -50,5 +50,15 @@ describe("ownFileOpens", () => {
     expect(ownFileOpens({ type: "image/tiff", name: "a.tif", size: 1000 })).toBe(false);
     expect(ownFileOpens({ type: "image/svg+xml", name: "a.svg", size: 1000 })).toBe(false);
     expect(ownFileOpens({ type: "image/png", name: "a.png", size: 41 * 1024 * 1024 })).toBe(false);
+  });
+
+  it("a phone's «.jpg» without a type opens, with the type filled in; an unknown type does not", () => {
+    expect(ownFileOpens({ type: "", name: "IMG_0001.JPG", size: 1000 })).toBe(true);
+    expect(ownFileOpens({ type: "", name: "IMG_0001.heic", size: 1000 })).toBe(false);
+    expect(ownFileOpens({ type: "", name: "IMG_0001", size: 1000 })).toBe(false);
+    const fixed = ownFileForStudio(new File([new Uint8Array([1, 2, 3])], "photo.jpg", { type: "" }));
+    expect(fixed?.type).toBe("image/jpeg");
+    expect(fixed?.name).toBe("photo.jpg");
+    expect(ownFileForStudio(new File([new Uint8Array([1])], "logo.svg", { type: "image/svg+xml" }))).toBeNull();
   });
 });
