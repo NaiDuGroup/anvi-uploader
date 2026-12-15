@@ -20,7 +20,7 @@ import { loadStudioFields } from "@/lib/studio/fieldsStore";
 import { studioShopT } from "@/lib/studio/i18n.shop";
 import { studioStartT } from "@/lib/studio/i18n.start";
 import { PEN_FORM_EMPTY, isPenFormDoc, penFormDoc, penFormLayout } from "@/lib/studio/penForm";
-import { isOwnFilePdf, ownFileDoc, takeOwnFileForStudio } from "@/lib/studio/ownFile";
+import { isOwnFilePdf, ownFileDoc, ownFileZoneMatches, takeOwnFileForStudio } from "@/lib/studio/ownFile";
 import { pdfPagePicture } from "@/lib/studio/pdfPicture";
 import { isStudioCartLine, studioLineQuantity, studioQuoteLine } from "@/lib/studio/productLine";
 import type { StudioStarter } from "@/lib/studio/personalise";
@@ -444,7 +444,12 @@ function StudioShopBody({
   // ─── First document ──────────────────────────────────────────────────
   const initialDoc: StudioExtensions["initialDoc"] = async ({ specs, setVariant, assets }) => {
     // «Ajustează în editor» on the product page: the refused file over the whole print area, to frame and approve.
-    const own: File | null = walkIn ? null : takeOwnFileForStudio(kind, product.slug);
+    const handed = walkIn ? null : takeOwnFileForStudio(kind, product.slug);
+    const own: File | null = handed?.file ?? null;
+    // The same size as the product page's check: anything else is a catalog fault (logged; the Studio's zone prints).
+    if (handed && specs[0] && !ownFileZoneMatches(handed.layoutCm, specs[0])) {
+      console.warn("[studio] own file: page size", handed.layoutCm, "≠ Studio zone", specs[0].widthMm, "×", specs[0].heightMm, "mm");
+    }
     // The link says a file was handed over, but none is here (the page was reloaded, it waited too long) or the
     // editor could not open it: said on the first screen, with the way to upload it here.
     const ownAsked: string | null = walkIn || own ? null : new URLSearchParams(window.location.search).get("own");

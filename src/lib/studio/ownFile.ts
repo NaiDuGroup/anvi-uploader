@@ -47,19 +47,34 @@ export function ownFileForStudio(file: File): File | null {
 /** A hand-off older than this is not taken (the customer went elsewhere meanwhile). */
 const HANDOFF_TTL_MS = 10 * 60 * 1000;
 
-let pending: { kind: string; slug: string; file: File; at: number } | null = null;
+/** The print area the product page checked the file against (`variant.layoutCm`), when it had one. */
+export type OwnFileLayoutCm = { widthCm: number; heightCm: number } | null;
 
-/** The product page: this file goes to the Studio page of `kind` / `slug` opened next. */
-export function handOwnFileToStudio(kind: OwnFileStudioKind, slug: string, file: File, now: number = Date.now()): void {
-  pending = { kind, slug, file, at: now };
+let pending: { kind: string; slug: string; file: File; layoutCm: OwnFileLayoutCm; at: number } | null = null;
+
+/** The product page: this file goes to the Studio page of `kind` / `slug` opened next, with the size it was checked against. */
+export function handOwnFileToStudio(kind: OwnFileStudioKind, slug: string, file: File, layoutCm: OwnFileLayoutCm = null, now: number = Date.now()): void {
+  pending = { kind, slug, file, layoutCm, at: now };
 }
 
-/** The Studio page: the file handed to it (once), or null. */
-export function takeOwnFileForStudio(kind: string, slug: string, now: number = Date.now()): File | null {
+/** The Studio page: the file handed to it (once) and the page's size, or null. */
+export function takeOwnFileForStudio(kind: string, slug: string, now: number = Date.now()): { file: File; layoutCm: OwnFileLayoutCm } | null {
   const p = pending;
   if (!p || p.kind !== kind || p.slug !== slug) return null;
   pending = null;
-  return now - p.at <= HANDOFF_TTL_MS ? p.file : null;
+  return now - p.at <= HANDOFF_TTL_MS ? { file: p.file, layoutCm: p.layoutCm } : null;
+}
+
+/**
+ * The Studio's print area is the size the product page refused the file for (either way round, 1 %): the
+ * page and the Studio read the same card (`catalogLayoutCm` / `printOfItem`). Pure.
+ */
+export function ownFileZoneMatches(layoutCm: OwnFileLayoutCm, spec: { widthMm: number; heightMm: number }): boolean {
+  if (!layoutCm) return true;
+  const near = (a: number, b: number): boolean => Math.abs(a - b) <= b * 0.01;
+  const w: number = layoutCm.widthCm * 10;
+  const h: number = layoutCm.heightCm * 10;
+  return (near(spec.widthMm, w) && near(spec.heightMm, h)) || (near(spec.widthMm, h) && near(spec.heightMm, w));
 }
 
 /**

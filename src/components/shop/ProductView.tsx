@@ -522,7 +522,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
     if (studioKind && isOwnFileStudioKind(studioKind)) {
       // A file the editor cannot open (or none): the Studio opens and says to upload it again there.
       const ready: File | null = file ? ownFileForStudio(file) : null;
-      if (ready) handOwnFileToStudio(studioKind, product.slug, ready);
+      if (ready) handOwnFileToStudio(studioKind, product.slug, ready, exactLayoutCm);
       router.push(
         href(
           studioEditorPath(studioKind, {

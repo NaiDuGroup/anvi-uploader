@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { handOwnFileToStudio, ownFileDoc, ownFileForStudio, ownFileOpens, takeOwnFileForStudio } from "./ownFile";
+import { handOwnFileToStudio, ownFileDoc, ownFileForStudio, ownFileOpens, ownFileZoneMatches, takeOwnFileForStudio } from "./ownFile";
 import { studioSurfaces } from "./surfaces";
 
 const photo = (w: number, h: number) => ({ localId: "p1", naturalW: w, naturalH: h, mime: "image/jpeg" });
@@ -31,14 +31,14 @@ describe("own file hand-off (product page → Studio)", () => {
   const file = { name: "a.jpg" } as unknown as File;
 
   it("is taken once, by the same product only", () => {
-    handOwnFileToStudio("mug", "cana", file, 1000);
+    handOwnFileToStudio("mug", "cana", file, null, 1000);
     expect(takeOwnFileForStudio("mug", "other", 1000)).toBeNull();
-    expect(takeOwnFileForStudio("mug", "cana", 2000)).toBe(file);
+    expect(takeOwnFileForStudio("mug", "cana", 2000)).toEqual({ file, layoutCm: null });
     expect(takeOwnFileForStudio("mug", "cana", 2000)).toBeNull();
   });
 
   it("is dropped after ten minutes", () => {
-    handOwnFileToStudio("thermos", "t", file, 0);
+    handOwnFileToStudio("thermos", "t", file, null, 0);
     expect(takeOwnFileForStudio("thermos", "t", 11 * 60 * 1000)).toBeNull();
   });
 });
@@ -60,5 +60,32 @@ describe("ownFileOpens", () => {
     expect(fixed?.type).toBe("image/jpeg");
     expect(fixed?.name).toBe("photo.jpg");
     expect(ownFileForStudio(new File([new Uint8Array([1])], "logo.svg", { type: "image/svg+xml" }))).toBeNull();
+  });
+});
+
+describe("the Studio's zone is the product page's size (`variant.layoutCm`)", () => {
+  it("mug / notebook / pen: the Studio's print area from the same card as `catalogLayoutCm`", async () => {
+    const { catalogLayoutCm } = await import("@/lib/storefront/catalogConfig");
+    const { parseMugAttributes } = await import("@/lib/mug/mugVariantAttributes");
+    const { parseNotebookAttributes } = await import("@/lib/notebook/notebookVariantAttributes");
+    const { parsePenAttributes } = await import("@/lib/pen/penVariantAttributes");
+    const { printOfItem } = await import("./surfaces");
+    const parse = { mug: parseMugAttributes, notebook: parseNotebookAttributes, pen: parsePenAttributes } as const;
+    const cards: Record<string, unknown>[] = [{}, { printWidthCm: 19.5, printHeightCm: 8.2, printDpi: 300 }, { printWidthCm: "5", printHeightCm: "0.6" }, { printWidthCm: 14.5, printHeightCm: 21 }];
+    for (const kind of ["mug", "notebook", "pen"] as const) {
+      for (const card of cards) {
+        const spec = studioSurfaces(kind, printOfItem(kind, parse[kind](card)))[0]!;
+        const page = catalogLayoutCm(kind, card);
+        expect(page, `${kind} ${JSON.stringify(card)}`).not.toBeNull();
+        expect(ownFileZoneMatches(page, spec), `${kind} ${JSON.stringify(card)}: ${JSON.stringify(page)} vs ${spec.widthMm}×${spec.heightMm}`).toBe(true);
+      }
+    }
+  });
+
+  it("another size is told apart; turned is the same; no page size is no question", () => {
+    expect(ownFileZoneMatches({ widthCm: 21, heightCm: 9.6 }, { widthMm: 210, heightMm: 96 })).toBe(true);
+    expect(ownFileZoneMatches({ widthCm: 2.5, heightCm: 17 }, { widthMm: 170, heightMm: 25 })).toBe(true);
+    expect(ownFileZoneMatches({ widthCm: 20, heightCm: 9 }, { widthMm: 210, heightMm: 96 })).toBe(false);
+    expect(ownFileZoneMatches(null, { widthMm: 210, heightMm: 96 })).toBe(true);
   });
 });
