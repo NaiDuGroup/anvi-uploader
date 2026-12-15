@@ -53,8 +53,10 @@ export type PsLamination = "gloss" | "matte";
 export const PS_LAMINATIONS: readonly PsLamination[] = ["gloss", "matte"];
 
 /**
- * Lamination (pouch, per finished piece) — price list page 8 «Laminare
- * (luci/mat)»: A6 5/10 · A5 10/20 · A4 15/25 (A3 25/35 not offered: no SRA3).
+ * Lamination (pouch, per finished piece) of the fixed-price products
+ * (invitations, menus, calendars) — price list page 8 «Laminare (luci/mat)»:
+ * A6 5/10 · A5 10/20 · A4 15/25 (A3 25/35 not offered: no SRA3). Flyers and
+ * postcards laminate per printed A4+ sheet by their engine (owner 2026-12-15).
  * ⚠ ASSUMPTION (open question 14): the two numbers are gloss / matte, as the
  * heading «LUCI/MAT» reads (not 80 / 150 µm).
  */
@@ -100,7 +102,8 @@ export interface PsFormat {
  * - `perSheet`: on WHOLE A4+ sheets by the platform's own engine — the very
  *   function the staff wizard prices that product type with (owner
  *   2026-12-15: one engine, shop price = wizard price):
- *   `flyer` → `computeSheetProductSellPricing` (sheets × sides × paper rate),
+ *   `flyer` → `computeSheetProductSellPricing` (sheets × sides × paper rate,
+ *   lamination per sheet at the postcard rates),
  *   `postcard` → `computePostcardPricing` (rate − run step, lamination per
  *   sheet, line minimum). A run that does not fill the last sheet costs as
  *   the full sheet; the page offers the larger run for the same price.
@@ -136,7 +139,11 @@ export interface PsProduct {
   packs: readonly number[];
   defaultPack: number;
   pricing: PsPricing;
-  /** Lamination finishes offered (per piece, by the format's pouch); `lamination.override` replaces the pouch price. */
+  /**
+   * Lamination finishes offered. Sheet-priced products: per printed sheet by
+   * their engine; fixed products: per piece by the format's pouch
+   * (`lamination.override` replaces the pouch price).
+   */
   lamination?: { finishes: readonly PsLamination[]; override?: Partial<Record<PsLamination, number>> };
   /** Sticker sheets: «decupat» (contour cut) option, price per sheet with cut. */
   cut?: { perPiece: number };

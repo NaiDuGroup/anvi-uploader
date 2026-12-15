@@ -210,7 +210,7 @@ function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: 
   const local = psLinePrice(quoteLine);
   // The run rounded up to whole sheets for the same price (the engine prices whole sheets).
   const offer = psWholeSheetOffer(quoteLine);
-  /** The line's total with a lamination finish minus without (flyers: pouch per piece; postcards: per sheet). */
+  /** The line's total with a lamination finish minus without (flyers and postcards: per printed sheet; other products: pouch per piece). */
   const lamExtra = (l: PsLamination): number | null => {
     const { lamination: _drop, ...plain } = quoteLine;
     void _drop;

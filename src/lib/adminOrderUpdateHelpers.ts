@@ -270,6 +270,12 @@ export function buildAdminOrderUpdateLineInputs(
               figuredCut: prevBc.postcard.figuredCut,
             }
           : undefined),
+      // Flyer lamination: the payload's choice when sent (`null` clears), else the stored one
+      // (a storefront line's `shopPrint.lamination` counts — the buyer paid for it).
+      flyerLamination:
+        pl.flyerLamination !== undefined
+          ? pl.flyerLamination
+          : (prevBc?.flyerLamination?.finish ?? prevBc?.shopPrint?.lamination ?? null),
       /** Honour explicit `null` (custom size) over previous preset; `undefined` keeps previous. */
       lfSizePresetId:
         pl.lfSizePresetId !== undefined
@@ -413,6 +419,7 @@ export async function resolveLinesForAdminOrderUpdate(
       cardTrimHeightCm: li.cardTrimHeightCm,
       customerType: "retail",
       shopPack: keep.shopPack,
+      lamination: li.productType === "flyer" ? (li.flyerLamination ?? null) : null,
     });
     // A staff «ручная цена» is applied below (`applyStoredLinePricesToResolved`).
     resolved[i] = {

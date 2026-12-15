@@ -12,6 +12,7 @@ import {
   POSTCARD_PURPOSES,
   POSTCARD_SHEET_FORMATS,
   POSTCARD_SHEET_FORMAT_SPECS,
+  type PostcardLamination,
   type PostcardLineInfo,
   type PostcardSettings,
   type PostcardSheetFormat,
@@ -308,6 +309,34 @@ export function PostcardFinishingFields({
           ) : null}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Flyers: lamination per printed A4+ sheet at the postcard rates (owner
+ * 2026-12-15) — the same choice and labels as the postcard finishing.
+ */
+export function FlyerLaminationField({
+  value,
+  onChange,
+  t,
+}: {
+  value: PostcardLamination;
+  onChange: (next: PostcardLamination) => void;
+  t: TranslationDictionary;
+}): ReactElement {
+  const p = t.admin.postcard;
+  return (
+    <div className="max-w-md py-0.5 text-sm">
+      <Label>{p.laminationLabel}</Label>
+      <Toggle
+        value={value}
+        options={POSTCARD_LAMINATIONS.map(
+          (l) => [l, l === "gloss" ? p.laminationGloss : l === "matte" ? p.laminationMatte : p.laminationNone] as const,
+        )}
+        onChange={onChange}
+      />
     </div>
   );
 }

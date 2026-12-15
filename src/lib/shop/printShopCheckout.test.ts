@@ -168,8 +168,10 @@ describe("the order line production reads", () => {
       cardsPerSheet: 2,
       sheetsUsed: 50,
       pricingSource: "shop_pack",
-      totalSellPriceMdl: 3000,
-      pricePerCardMdl: 30,
+      // 50 sheets × 2 sides × 10 + matte 50 sheets × 25.
+      totalSellPriceMdl: 2250,
+      pricePerCardMdl: 22.5,
+      flyerLamination: { finish: "matte", perSheetMdl: 25, laminationMdl: 1250 },
       artworkFit: "cover",
       shopPrint: { product: "flyers", format: "a5", lamination: "matte", finishingRu: "Листовки · ламинация мат" },
     });

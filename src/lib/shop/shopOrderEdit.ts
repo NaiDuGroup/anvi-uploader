@@ -138,7 +138,7 @@ export async function applyShopLineViewsInTx(
  * the run stays the buyer's (50 flyers, not the 52 whole sheets the wizard
  * rounds up to) and the price stays the shop's pack price. Returns the run and
  * the pack to resolve the line with, or null when the line is not a shop pack
- * line or the staff changed its paper, sides, size or run.
+ * line or the staff changed its paper, sides, size, run or lamination.
  */
 export function shopPackRunToKeep(
   stored: { productType: string; sheetPaperId: string | null; businessCardLineData: unknown },
@@ -150,6 +150,8 @@ export function shopPackRunToKeep(
     cardTrimWidthCm?: number | null;
     cardTrimHeightCm?: number | null;
     quantity?: number | null;
+    /** Flyer lamination as edited (absent = kept). */
+    flyerLamination?: string | null;
   },
 ): { quantity: number; shopPack: { totalSellPriceMdl: number; pricePerCardMdl: number } } | null {
   if (stored.productType !== input.productType) return null;
@@ -174,6 +176,10 @@ export function shopPackRunToKeep(
   if (preset === "custom") {
     const same = (a: number | null | undefined, b: unknown) => a == null || (typeof b === "number" && Math.abs(a - b) < 0.001);
     if (!same(input.cardTrimWidthCm, d.cardTrimWidthCm) || !same(input.cardTrimHeightCm, d.cardTrimHeightCm)) return null;
+  }
+  if (input.flyerLamination !== undefined) {
+    const storedLam = asRecord(d.flyerLamination)?.finish ?? asRecord(d.shopPrint)?.lamination ?? null;
+    if ((input.flyerLamination ?? null) !== (storedLam ?? null)) return null;
   }
   // The wizard shows a shop run rounded up to whole sheets: that is still the buyer's run.
   const roundedUp = cardsPerSheet > 0 ? Math.ceil(quantity / cardsPerSheet) * cardsPerSheet : quantity;

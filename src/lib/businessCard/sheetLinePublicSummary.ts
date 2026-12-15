@@ -22,7 +22,7 @@ export type SheetLinePublicSummary = {
   artworkFit?: "cover" | "contain";
   /** Storefront print shop: the product id (`printShop/config.ts`) — flyers, invitations, calendars… */
   shopProduct?: string;
-  /** Storefront finishing: lamination (print shop, business cards) and rounded corners (business cards). */
+  /** Finishing: lamination (print shop, flyers, business cards) and rounded corners (business cards). */
   lamination?: "gloss" | "matte";
   roundedCorners?: boolean;
   /** Sticker sheets: «A3+ · круг Ø65 · с резкой». */
@@ -39,7 +39,7 @@ export function toSheetLinePublicSummary(
   const data = parseBusinessCardLineData(raw);
   if (!data) return null;
   const trim = businessCardTrimSize(data);
-  const lamination = data.shopPrint?.lamination ?? data.shopFinishing?.lamination;
+  const lamination = data.shopPrint?.lamination ?? data.flyerLamination?.finish ?? data.shopFinishing?.lamination;
   return {
     paperName: sheetPaperDisplayName(data.paperSnapshot),
     widthCm: trim.widthCm,

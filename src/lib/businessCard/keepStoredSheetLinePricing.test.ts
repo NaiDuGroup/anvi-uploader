@@ -82,9 +82,17 @@ describe("keepStoredSheetLinePricing", () => {
     ["paper", { paperSnapshot: { ...REPRICED.paperSnapshot, id: "paper-2" } }],
     ["tier", { customerType: "dealer" as const, totalSellPriceMdl: 90 }],
     ["size", { cardTrimWidthCm: 8.5, cardTrimHeightCm: 5.5, cardWidthCm: 8.9, cardHeightCm: 5.9 }],
+    ["flyer lamination", { flyerLamination: { finish: "gloss" as const, perSheetMdl: 15, laminationMdl: 135 } }],
   ])("re-prices when the %s changes", (_label, patch) => {
     const next = { ...REPRICED, ...patch } as BusinessCardLineData;
     expect(keepStoredSheetLinePricing(next, OLD)).toBe(next);
+  });
+
+  it("a storefront line's lamination (`shopPrint`) = the same flyer lamination: price kept", () => {
+    const shop: BusinessCardLineData = { ...OLD, shopPrint: { product: "flyers", format: "a6", lamination: "matte", finishingRu: "Листовки · ламинация мат" } };
+    const next: BusinessCardLineData = { ...REPRICED, flyerLamination: { finish: "matte", perSheetMdl: 25, laminationMdl: 225 } };
+    expect(keepStoredSheetLinePricing(next, shop).totalSellPriceMdl).toBe(126);
+    expect(keepStoredSheetLinePricing({ ...next, flyerLamination: { finish: "gloss", perSheetMdl: 15, laminationMdl: 135 } }, shop).totalSellPriceMdl).toBe(162);
   });
 
   it("prices a new line as resolved", () => {

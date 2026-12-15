@@ -100,6 +100,70 @@ describe("flyers: shop price = the wizard's flyer price", () => {
     expect(shop.per).toBe(wizard.businessCardLineData.cardsPerSheet);
   });
 
+  // Owner 2026-12-15: flyer lamination per printed sheet, as postcards (gloss 15 / matt 25 a sheet).
+  const lamCases = flyers.formats.flatMap((f) =>
+    (["gloss", "matte"] as const).flatMap((lam) =>
+      SIDES.flatMap((sides) => ([1, 50, 52, 100, 500] as const).map((q) => [f.id, lam, sides, q] as const)),
+    ),
+  );
+  it.each(lamCases)("laminated %s %s %s × %i: shop = wizard", async (formatId, lam, sides, q) => {
+    const f = psFormat(flyers, formatId)!;
+    const shop = psSheetRunPrice(flyers, f, { paper: 300, sides, quantity: q, lamination: lam })!;
+    const wizard = await resolveSheetProductLine({
+      productType: "flyer",
+      sheetPaperId: idOf(300),
+      quantity: q,
+      snapQuantity: true,
+      sides,
+      cardPresetId: f.presetId!,
+      customerType: "retail",
+      lamination: lam,
+    });
+    expect(shop.print + shop.lamination).toBe(wizard.totalSellPriceMdl);
+    expect(shop.lamination).toBe(shop.sheets * (lam === "gloss" ? 15 : 25));
+    expect(wizard.businessCardLineData.flyerLamination).toEqual({
+      finish: lam,
+      perSheetMdl: lam === "gloss" ? 15 : 25,
+      laminationMdl: shop.lamination,
+    });
+    // The page's runs (50, 52…) priced, quoted and stored at the same total.
+    const line: PsQuoteLine = { kind: "sheetShop", product: "flyers", format: f.id, paper: 300, sides, quantity: q, lamination: lam };
+    if (psAllowedQuantities(flyers, f).includes(q)) {
+      const want = psLinePrice(line)!.total;
+      expect(want).toBe(wizard.totalSellPriceMdl);
+      expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: want });
+      const stored = await resolveShopPrintSheetLine(line);
+      expect(stored.totalSellPriceMdl).toBe(want);
+      expect(stored.businessCardLineData.flyerLamination?.finish).toBe(lam);
+    }
+  });
+
+  it("dealer flyer lamination: the postcard dealer rates (gloss 10 / matt 16 a sheet)", async () => {
+    const r = await resolveSheetProductLine({
+      productType: "flyer",
+      sheetPaperId: idOf(300),
+      quantity: 52,
+      sides: "two",
+      cardPresetId: "flyer_a6",
+      customerType: "dealer",
+      lamination: "matte",
+    });
+    expect(r.totalSellPriceMdl).toBe(13 * 2 * 8 + 13 * 16);
+  });
+
+  it("lamination only for flyers", async () => {
+    await expect(
+      resolveSheetProductLine({
+        productType: "business_card",
+        sheetPaperId: idOf(300),
+        quantity: 100,
+        sides: "one",
+        customerType: "retail",
+        lamination: "gloss",
+      }),
+    ).rejects.toThrow("bc_lamination_invalid");
+  });
+
   it("every run the page offers: quote = stored line = wizard", async () => {
     for (const f of flyers.formats) {
       for (const q of psAllowedQuantities(flyers, f)) {
@@ -193,8 +257,14 @@ describe("order #11608: A6 flyers, A4+ 300 g, one side, 50 pcs", () => {
     expect(psWholeSheetOffer({ ...line, quantity: 52 })).toBeNull();
   });
 
-  it("no offer when the larger run costs more (per-piece flyer lamination) or the sheet is full", () => {
-    expect(psWholeSheetOffer({ ...line, lamination: "gloss" })).toBeNull();
+  it("laminated: 13 sheets × (12 + 15) = 351, and 52 for the same price", () => {
+    const lam: PsQuoteLine = { ...line, lamination: "gloss" };
+    expect(psLinePrice(lam)!.total).toBe(13 * (12 + 15));
+    expect(psWholeSheetOffer(lam)).toEqual({ quantity: 52, total: 351 });
+    expect(psLinePrice({ ...line, lamination: "matte" })!.total).toBe(13 * (12 + 25));
+  });
+
+  it("no offer when the sheet is full", () => {
     expect(psWholeSheetOffer({ ...line, quantity: 100 })).toBeNull();
     expect(psWholeSheetOffer({ ...line, format: "a4" })).toBeNull();
   });

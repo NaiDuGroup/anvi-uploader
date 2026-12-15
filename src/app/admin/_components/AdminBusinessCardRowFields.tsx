@@ -49,6 +49,8 @@ export interface AdminBusinessCardRowPricing {
   totalSellPriceMdl: number;
   /** Run after rounding up to fill whole sheets. */
   quantity: number;
+  /** Flyers: lamination per sheet included in the total (0 / absent = none). */
+  laminationMdl?: number;
 }
 
 /** Bleed check of one artwork face, as far as the wizard has got with it. */
@@ -417,6 +419,14 @@ export function AdminBusinessCardRowFields({
                   {pricing.pricePerSheetMdl} {tt.currency} / {t.cabinet.newOrder.bcPerSheet}
                 </span>
               )}
+              {pricing.laminationMdl ? (
+                <>
+                  <span className="tabular-nums text-gray-600">{tt.postcard.laminationLine(pricing.sheetsUsed)}</span>
+                  <span className="text-right tabular-nums text-gray-600">
+                    {pricing.laminationMdl} {tt.currency}
+                  </span>
+                </>
+              ) : null}
               <span className="font-semibold">{tt.newOrderPage.lfTotal}</span>
               <span className="text-right font-semibold tabular-nums">
                 {pricing.totalSellPriceMdl} {tt.currency}

@@ -187,7 +187,20 @@ export function computeSheetProductSellPricing(input: {
   appliesMinimumLineTotal: boolean;
   /** Production setting `bcMinimumLineTotalMdl` (0 = none). */
   minimumLineTotalMdl: number;
-}): { pricing: BusinessCardPricingResult; upliftMdl: number; perCardRateMdl: number | null } {
+  /**
+   * Flyers: lamination per printed sheet, both sides — the postcard rates
+   * (`productionCosts.postcard.laminationRetail / laminationDealer`, gloss 15 /
+   * matt 25, dealer 10 / 16), owner 2026-12-15. Absent / null = none.
+   */
+  lamination?: { finish: SheetLaminationFinish; rates: SheetLaminationRates } | null;
+}): {
+  pricing: BusinessCardPricingResult;
+  upliftMdl: number;
+  perCardRateMdl: number | null;
+  /** Lamination share of the total (0 = none) and its rate per sheet. */
+  laminationMdl: number;
+  laminationPerSheetMdl: number;
+} {
   const perCardRateMdl = businessCardPerCardRateMdl(input.productType, input.sides, input.customerType);
   const base = computeBusinessCardLinePricing({
     paperSnapshot: input.paperSnapshot,
@@ -197,9 +210,39 @@ export function computeSheetProductSellPricing(input: {
     customerType: input.customerType,
     perCard: perCardRateMdl != null ? { quantity: input.quantity, rateMdl: perCardRateMdl } : null,
   });
+  const laminationPerSheetMdl: number = input.lamination
+    ? sheetLaminationPerSheetMdl(input.lamination.rates, input.lamination.finish, input.customerType)
+    : 0;
+  const laminationMdl: number = roundMoneyMdl(Math.max(0, Math.ceil(input.sheetsUsed)) * laminationPerSheetMdl);
+  const withLamination: BusinessCardPricingResult =
+    laminationMdl > 0
+      ? {
+          ...base,
+          totalSellPriceMdl: roundMoneyMdl(base.totalSellPriceMdl + laminationMdl),
+          estimatedProfitMdl: roundMoneyMdl(base.estimatedProfitMdl + laminationMdl),
+        }
+      : base;
   const { pricing, upliftMdl } =
     input.appliesMinimumLineTotal && perCardRateMdl == null
-      ? applyBusinessCardMinimumLineTotal(base, input.minimumLineTotalMdl)
-      : { pricing: base, upliftMdl: 0 };
-  return { pricing, upliftMdl, perCardRateMdl };
+      ? applyBusinessCardMinimumLineTotal(withLamination, input.minimumLineTotalMdl)
+      : { pricing: withLamination, upliftMdl: 0 };
+  return { pricing, upliftMdl, perCardRateMdl, laminationMdl, laminationPerSheetMdl };
+}
+
+export type SheetLaminationFinish = "gloss" | "matte";
+/** Lamination rates per A4+ sheet (both sides) — the postcard settings' pair. */
+export interface SheetLaminationRates {
+  laminationRetail: { gloss: number; matte: number };
+  laminationDealer: { gloss: number; matte: number };
+}
+
+/** Lamination per printed A4+ sheet for a finish and tier (MDL). */
+export function sheetLaminationPerSheetMdl(
+  rates: SheetLaminationRates,
+  finish: SheetLaminationFinish,
+  customerType: BusinessCardCustomerType,
+): number {
+  const pair = customerType === "dealer" ? rates.laminationDealer : rates.laminationRetail;
+  const v = pair[finish];
+  return Number.isFinite(v) && v > 0 ? v : 0;
 }

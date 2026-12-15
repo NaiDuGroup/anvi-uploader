@@ -114,6 +114,8 @@ export async function resolveShopPrintSheetLine(line: PsQuoteLine) {
     customerType: "retail",
     // The run stays the buyer's (50, or 52 to fill the sheet); the total is the engine's whole-sheet price.
     shopPack: { totalSellPriceMdl: price.total, pricePerCardMdl: price.unitPrice },
+    // Flyers: lamination per sheet by the same engine (recorded on the line as the wizard's).
+    lamination: p.pricing.kind === "perSheet" && p.pricing.engine === "flyer" ? (line.lamination ?? null) : null,
   });
   const shopPrint: ShopPrintLineInfo = {
     product: p.id,

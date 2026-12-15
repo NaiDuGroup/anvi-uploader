@@ -25,6 +25,7 @@ const PRICING_KEYS = [
   "pricePerCardMdl",
   "minimumLineTotalSettingMdl",
   "minimumLineUpliftMdl",
+  "flyerLamination",
 ] as const satisfies readonly (keyof BusinessCardLineData)[];
 
 const sameCm = (a: number, b: number): boolean => Math.abs(a - b) < 0.001;
@@ -36,6 +37,11 @@ function sameSticker(
 ): boolean {
   if (!a || !b) return !a && !b;
   return a.shape === b.shape && a.cut === b.cut && a.format === b.format;
+}
+
+/** Flyers: the lamination finish (a storefront line's `shopPrint.lamination` counts). */
+function laminationOf(d: BusinessCardLineData): string | null {
+  return d.flyerLamination?.finish ?? d.shopPrint?.lamination ?? null;
 }
 
 /** True when nothing that drives the price differs between the stored and the re-resolved line. */
@@ -53,7 +59,8 @@ export function sheetLineRunUnchanged(
     sameCm(nt.widthCm, pt.widthCm) &&
     sameCm(nt.heightCm, pt.heightCm) &&
     sameSticker(next.stickerSheet, prev.stickerSheet) &&
-    samePostcardPricing(next.postcard, prev.postcard)
+    samePostcardPricing(next.postcard, prev.postcard) &&
+    laminationOf(next) === laminationOf(prev)
   );
 }
 

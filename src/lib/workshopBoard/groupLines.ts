@@ -914,12 +914,15 @@ export function groupLines(
   return sections;
 }
 
-/** Storefront finishing of a sheet line in Russian (print shop product + lamination; business-card lamination / corners), or null. */
+/** Finishing of a sheet line in Russian (print shop product + lamination; flyer lamination; business-card lamination / corners), or null. */
 export function sheetFinishingRu(data: {
   shopPrint?: { finishingRu?: string };
   shopFinishing?: { lamination?: string; roundedCorners?: boolean };
+  flyerLamination?: { finish?: string };
 }): string | null {
   if (data.shopPrint?.finishingRu) return data.shopPrint.finishingRu;
+  const fl = data.flyerLamination?.finish;
+  if (fl) return `ламинация ${fl === "matte" ? "мат" : "глянец"}`;
   const f = data.shopFinishing;
   if (!f) return null;
   const parts: string[] = [];

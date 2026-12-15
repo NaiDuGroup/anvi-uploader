@@ -91,14 +91,16 @@ describe("prices = the price list", () => {
     expect(total(line("stickerSheets", { quantity: 10, cut: true }))).toBe(250);
   });
 
-  it("flyer lamination per piece by pouch: A6 5/10, A5 10/20, A4 15/25 (gloss / matte)", () => {
+  it("flyer lamination per printed A4+ sheet (gloss 15 / matte 25, as postcards); fixed products by pouch", () => {
     const lam = (id: PsProductId, format: string, l: "gloss" | "matte") =>
       psLinePrice(line(id, { format, lamination: l, quantity: psProduct(id)!.packs[0]! }))!.laminationPerPiece;
-    expect([lam("flyers", "a6", "gloss"), lam("flyers", "a6", "matte")]).toEqual([5, 10]);
-    expect([lam("flyers", "a5", "gloss"), lam("flyers", "a5", "matte")]).toEqual([10, 20]);
+    // 50 A6 = 13 sheets: 195 / 325 for the run.
+    expect([lam("flyers", "a6", "gloss"), lam("flyers", "a6", "matte")]).toEqual([3.9, 6.5]);
+    // 50 A5 = 25 sheets; 50 A4 = 50 sheets.
+    expect([lam("flyers", "a5", "gloss"), lam("flyers", "a5", "matte")]).toEqual([7.5, 12.5]);
     expect([lam("flyers", "a4", "gloss"), lam("flyers", "a4", "matte")]).toEqual([15, 25]);
     expect(lam("calendarPoster", "a4", "matte")).toBe(25);
-    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50, lamination: "gloss" }))).toBe(380);
+    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50, lamination: "gloss" }))).toBe(13 * 10 + 13 * 15);
   });
 
   it("business cards: rounded corners +0.5 / card, laminated card 4.5", () => {

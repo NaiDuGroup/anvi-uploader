@@ -960,6 +960,8 @@ export const adminOrderLineSchema = z.object({
   sticker: stickerLineInputSchema.optional(),
   /** Postcards: purpose, sheet, whole sheets, finishing. */
   postcard: postcardLineInputSchema.optional(),
+  /** Flyers: lamination per printed sheet (postcard rates); null / absent = none (edit: absent keeps the stored one). */
+  flyerLamination: z.enum(["gloss", "matte"]).nullable().optional(),
   /**
    * Staff «ручная цена» — the line total (MDL) of a sheet, large-format, DTF, UV or
    * sublimation line; null/absent = calculated. Not for dealers.
@@ -1173,6 +1175,8 @@ export const adminOrderUpdateLineSchema = z.object({
   cardTrimHeightCm: z.number().optional(),
   sticker: stickerLineInputSchema.optional(),
   postcard: postcardLineInputSchema.optional(),
+  /** Flyers: lamination per printed sheet; null clears it, absent keeps the stored one. */
+  flyerLamination: z.enum(["gloss", "matte"]).nullable().optional(),
   /**
    * Staff «ручная цена» (line total, MDL) of a sheet, large-format, DTF, UV or
    * sublimation line. A number sets it, null clears it (back to the calculated

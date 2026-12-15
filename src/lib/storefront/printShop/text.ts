@@ -23,7 +23,7 @@ export const PS_TEXT = {
   laminationNone: L("Fără", "Без ламинации", "None"),
   laminationGloss: L("Lucioasă", "Глянцевая", "Gloss"),
   laminationMatte: L("Mată", "Матовая", "Matte"),
-  /** The lamination's extra on the whole line (flyers: pouch per piece; postcards: per sheet). */
+  /** The lamination's extra on the whole line (flyers and postcards: per printed sheet; other products: pouch per piece). */
   laminationExtra: L("+{price} la tiraj", "+{price} к тиражу", "+{price} for the run"),
   cut: L("Tăiere", "Резка", "Cutting"),
   cutNo: L("Simplu (foaia întreagă)", "Простые (лист целиком)", "Plain (whole sheet)"),

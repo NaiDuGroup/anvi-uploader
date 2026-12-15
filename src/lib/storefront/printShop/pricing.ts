@@ -190,7 +190,7 @@ export interface PsPrice {
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-/** Pouch lamination price per piece (flyers) for a finish, or null when not offered. */
+/** Pouch lamination price per piece (fixed-price products: invitations, menus, calendars) for a finish, or null when not offered. */
 export function psLaminationPerPiece(p: PsProduct, f: PsFormat, finish: PsLamination): number | null {
   if (!p.lamination?.finishes.includes(finish) || !f.laminationSize) return null;
   return p.lamination.override?.[finish] ?? PS_LAMINATION_MDL[f.laminationSize][finish];
@@ -236,7 +236,8 @@ export function psSheetRunPrice(
     const lamination: number = Math.round(r.breakdown.laminationMdl);
     return { sheets, per, print: r.totalSellPriceMdl - lamination, lamination };
   }
-  const print: number = computeSheetProductSellPricing({
+  // Flyers: the wizard's flyer engine, lamination per printed sheet at the postcard rates (owner 2026-12-15).
+  const r = computeSheetProductSellPricing({
     productType: "flyer",
     paperSnapshot: { retailPricePerSheet: rate, dealerPricePerSheet: rate, costPerSheet: 0 },
     avgPaperCostPerSheet: null,
@@ -246,11 +247,10 @@ export function psSheetRunPrice(
     customerType: "retail",
     appliesMinimumLineTotal: sheetProductConfig("flyer").appliesMinimumLineTotal,
     minimumLineTotalMdl: ctx.minimumLineTotalMdl,
-  }).pricing.totalSellPriceMdl;
-  // The wizard's flyer has no lamination: the shop's pouch per piece (price list page 8).
-  const lamPer: number = line.lamination ? (psLaminationPerPiece(p, f, line.lamination) ?? NaN) : 0;
-  if (!Number.isFinite(lamPer)) return null;
-  return { sheets, per, print, lamination: Math.round(line.quantity * lamPer) };
+    lamination: line.lamination ? { finish: line.lamination, rates: ctx.postcard } : null,
+  });
+  const lamination: number = r.laminationMdl;
+  return { sheets, per, print: r.pricing.totalSellPriceMdl - lamination, lamination };
 }
 
 /** Price of a line, or null when it is not a valid print-shop line. */
@@ -294,8 +294,7 @@ export function psLinePrice(line: unknown, ctx: PsPriceContext = PS_DEFAULT_PRIC
 /**
  * The run that fills the line's last sheet when it costs the same — «52
  * instead of 50 for the same price» — or null (sheet full already, not a
- * sheet-priced product, or the larger run would cost more, e.g. per-piece
- * lamination).
+ * sheet-priced product, or the larger run would cost more).
  */
 export function psWholeSheetOffer(
   line: unknown,

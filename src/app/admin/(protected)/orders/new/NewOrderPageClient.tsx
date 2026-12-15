@@ -355,9 +355,8 @@ import {
   type BusinessCardSheetLayout,
 } from "@/lib/businessCard/businessCardSheetLayout";
 import {
-  applyBusinessCardMinimumLineTotal,
   businessCardPerCardRateMdl,
-  computeBusinessCardLinePricing,
+  computeSheetProductSellPricing,
   isBusinessCardPackRun,
 } from "@/lib/businessCard/businessCardLinePricing";
 import { SHOP_BC_PACKS } from "@/lib/storefront/businessCards";
@@ -390,7 +389,11 @@ import {
 } from "@/lib/orderTypeHint/orderTypeHint";
 import { namedPaperFormat, namedQuantity, type NamedPaperFormat } from "@/lib/orderTypeHint/nameQuantity";
 import { carriedQuantity, withCarriedDraftQuantity, withRowQuantity } from "./rowQuantity";
-import { PostcardFinishingFields, PostcardPurposeFields } from "@/app/admin/_components/PostcardRowFields";
+import {
+  FlyerLaminationField,
+  PostcardFinishingFields,
+  PostcardPurposeFields,
+} from "@/app/admin/_components/PostcardRowFields";
 import { isRegularSheetPaper } from "@/lib/businessCard/a3NativePaper";
 import {
   POSTCARD_DEFAULTS,
@@ -399,6 +402,7 @@ import {
   POSTCARD_SHEET_FORMAT_SPECS,
   buildPostcardLineData,
   resolvePostcardLayout,
+  type PostcardLamination,
   type PostcardLineInfo,
   type PostcardSettings,
   type PostcardSheetFormat,
@@ -892,6 +896,8 @@ interface SlotAssign {
   sticker?: StickerDraft | null;
   /** Postcards: purpose, sheet, whole sheets, finishing (null until the row becomes postcards). */
   postcard?: PostcardDraft | null;
+  /** Flyers: lamination per printed sheet at the postcard rates (absent = none). */
+  flyerLamination?: PostcardLamination;
   /** DTF on apparel: garment, sizes and print zones (null until the row becomes DTF). */
   dtf: DtfDraft | null;
   /**
@@ -944,6 +950,8 @@ interface BcStoredPricing {
   sticker?: { shape: string; cut: boolean; format: string } | null;
   /** Postcards: what drove the sold price (`postcardPricingKey`). */
   postcardKey?: string | null;
+  /** Flyers: the lamination the price was sold with. */
+  flyerLamination?: PostcardLamination;
 }
 
 /** Large-format print size of a new row (cm) until the user or the file sets it. */
@@ -1035,6 +1043,11 @@ function withPostcardDraft(
       : a0;
   if (a.productType === "postcard") return a.postcard ? a : { ...a, postcard: defaultPostcardDraft() };
   return a.postcard == null ? a : { ...a, postcard: null };
+}
+
+/** Flyers: the `flyerLamination` of an order line (null = none). */
+function flyerLaminationInput(a: Pick<SlotAssign, "flyerLamination">): "gloss" | "matte" | null {
+  return a.flyerLamination === "gloss" || a.flyerLamination === "matte" ? a.flyerLamination : null;
 }
 
 /** The `postcard` block of an order line. */
@@ -2116,6 +2129,8 @@ function bcSlotPricing(
   quantity: number;
   /** Postcards: the calculated breakdown (absent while the stored sold price is shown). */
   postcard?: PostcardLineInfo | null;
+  /** Flyers: lamination share of the total. */
+  laminationMdl?: number;
 } | null {
   const geo = bcSlotGeometry(a, paperById);
   if (!geo || !isSheetProductType(a.productType)) return null;
@@ -2142,7 +2157,8 @@ function bcSlotPricing(
     (a.productType !== "postcard" ||
       (st.postcardKey != null &&
         a.postcard != null &&
-        st.postcardKey === postcardPricingKey({ ...a.postcard, format: postcardSlotLayout(a, geo.trim, paper).format })))
+        st.postcardKey === postcardPricingKey({ ...a.postcard, format: postcardSlotLayout(a, geo.trim, paper).format }))) &&
+    (a.productType !== "flyer" || (st.flyerLamination ?? "none") === (a.flyerLamination ?? "none"))
   ) {
     return {
       layout,
@@ -2226,26 +2242,26 @@ function bcSlotPricing(
     };
   }
 
-  const base = computeBusinessCardLinePricing({
+  // One engine with the server and the storefront (`computeSheetProductSellPricing`):
+  // retail business cards per card, the rest per sheet side (+ minimum), flyers' lamination per sheet.
+  const flyerLam = a.productType === "flyer" && a.flyerLamination && a.flyerLamination !== "none" ? a.flyerLamination : null;
+  const engine = computeSheetProductSellPricing({
+    productType: a.productType,
     paperSnapshot: {
-      id: paper.id,
-      name: paper.name,
-      sheetWidthCm: paper.sheetWidthCm,
-      sheetHeightCm: paper.sheetHeightCm,
-      costPerSheet: paper.costPerSheet,
       retailPricePerSheet: paper.retailPricePerSheet,
       dealerPricePerSheet: paper.dealerPricePerSheet,
+      costPerSheet: paper.costPerSheet,
     },
     avgPaperCostPerSheet: paper.avgPurchaseCostPerSheet,
     sheetsUsed,
+    quantity,
     sides: a.bcSides,
     customerType: a.lfCustomerType,
-    perCard: perCardRateMdl != null ? { quantity, rateMdl: perCardRateMdl } : null,
+    appliesMinimumLineTotal: sheetProductConfig(a.productType).appliesMinimumLineTotal,
+    minimumLineTotalMdl: bcMinimumLineTotalMdl,
+    lamination: flyerLam ? { finish: flyerLam, rates: wizardPostcardSettings } : null,
   });
-  // Per-card (shop-priced) lines carry no minimum, as on the storefront.
-  const { pricing } = sheetProductConfig(a.productType).appliesMinimumLineTotal && perCardRateMdl == null
-    ? applyBusinessCardMinimumLineTotal(base, bcMinimumLineTotalMdl)
-    : { pricing: base };
+  const { pricing } = engine;
 
   return {
     layout,
@@ -2255,6 +2271,7 @@ function bcSlotPricing(
     pricePerSheetMdl: pricing.pricePerSheetMdl,
     pricePerCardMdl: perCardRateMdl,
     totalSellPriceMdl: pricing.totalSellPriceMdl,
+    ...(engine.laminationMdl > 0 ? { laminationMdl: engine.laminationMdl } : {}),
   };
 }
 
@@ -2904,6 +2921,7 @@ async function buildAdminOrderUpdateLines(
         baseAssign.productType === "postcard" && baseAssign.postcard
           ? postcardLineInput(baseAssign.postcard)
           : undefined,
+      flyerLamination: baseAssign.productType === "flyer" ? flyerLaminationInput(baseAssign) : undefined,
       // Staff «ручная цена» (null clears it); stripped for dealers. A set line is priced by its set.
       ...(baseAssign.giftSet
         ? { set: giftSetLineInput(baseAssign.giftSet), customerType: baseAssign.lfCustomerType }
@@ -3826,6 +3844,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.copiesStr = pt === "sticker_sheet" ? stickerCopiesStrFromLineData(bcd) : String(bcd.quantity);
                 if (pt === "sticker_sheet") base.sticker = stickerDraftFromLineData(bcd);
                 if (pt === "postcard") base.postcard = postcardDraftFromLineData(bcd);
+                // Flyers: the wizard's lamination, or the one a storefront buyer paid for.
+                if (pt === "flyer") base.flyerLamination = bcd.flyerLamination?.finish ?? bcd.shopPrint?.lamination ?? "none";
                 base.bcSides = bcd.sides;
                 base.lfCustomerType = bcd.customerType;
                 const trim = businessCardTrimSize(bcd);
@@ -3856,6 +3876,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     ? { shape: bcd.stickerSheet.shape, cut: bcd.stickerSheet.cut, format: bcd.stickerSheet.format }
                     : null,
                   postcardKey: postcardPricingKey(bcd.postcard),
+                  flyerLamination: bcd.flyerLamination?.finish ?? bcd.shopPrint?.lamination ?? "none",
                 };
               }
             }
@@ -6725,6 +6746,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           sticker:
             a.productType === "sticker_sheet" && a.sticker ? stickerLineInput(a.sticker, trim) : undefined,
           postcard: a.productType === "postcard" && a.postcard ? postcardLineInput(a.postcard) : undefined,
+          flyerLamination: a.productType === "flyer" ? flyerLaminationInput(a) : undefined,
           customerType: a.lfCustomerType,
           files: [
             {
@@ -9316,6 +9338,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         hideStock={dealerMode}
                                         dealerView={dealerMode}
                                         manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
+                                      />
+                                    ) : a.productType === "flyer" ? (
+                                      <FlyerLaminationField
+                                        value={a.flyerLamination ?? "none"}
+                                        onChange={(flyerLamination) => updateSlot(s.id, { flyerLamination })}
+                                        t={t}
                                       />
                                     ) : null
                                   }

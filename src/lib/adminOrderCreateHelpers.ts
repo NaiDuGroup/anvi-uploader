@@ -455,6 +455,7 @@ export async function resolveAdminOrderLineProducts(
       cardTrimWidthCm: line.cardTrimWidthCm,
       cardTrimHeightCm: line.cardTrimHeightCm,
       customerType: line.customerType ?? "retail",
+      lamination: sheetProductType === "flyer" ? (line.flyerLamination ?? null) : null,
     });
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
@@ -604,6 +605,11 @@ export async function resolveSheetProductLine(input: {
    * per-sheet rate; no minimum-line uplift.
    */
   shopPack?: { totalSellPriceMdl: number; pricePerCardMdl: number };
+  /**
+   * Flyers only: lamination per printed sheet at the postcard rates
+   * (`productionCosts.postcard`), owner 2026-12-15. Null / absent = none.
+   */
+  lamination?: "gloss" | "matte" | null;
 }): Promise<{
   sheetPaperId: string;
   businessCardLineData: BusinessCardLineData;
@@ -670,9 +676,18 @@ export async function resolveSheetProductLine(input: {
   }
 
   const sheetsUsed = sheetsForQuantity(quantity, layout.cardsPerSheet);
+  if (input.lamination && input.productType !== "flyer") {
+    throw new AdminOrderResolveError("bc_lamination_invalid");
+  }
 
   const acct = await getOrCreateAccountingSettings();
   const prod = parseProductionCostsJson(acct.productionCosts);
+  const lamination = input.lamination
+    ? {
+        finish: input.lamination,
+        rates: parsePostcardSettings((acct.productionCosts as Record<string, unknown> | null)?.postcard),
+      }
+    : null;
 
   // One engine with the storefront print shop (`computeSheetProductSellPricing`):
   // retail business cards per card, the rest per sheet side (+ the minimum).
@@ -686,6 +701,7 @@ export async function resolveSheetProductLine(input: {
     customerType: input.customerType,
     appliesMinimumLineTotal: config.appliesMinimumLineTotal,
     minimumLineTotalMdl: prod.bcMinimumLineTotalMdl,
+    lamination,
   });
   const perCardRateMdl = input.shopPack ? null : engine.perCardRateMdl;
   const { pricing, upliftMdl } = input.shopPack
@@ -738,6 +754,15 @@ export async function resolveSheetProductLine(input: {
     estimatedProfitMdl: pricing.estimatedProfitMdl,
     ...(input.shopPack ? { pricingSource: "shop_pack" as const, pricePerCardMdl: input.shopPack.pricePerCardMdl } : {}),
     ...(perCardRateMdl != null ? { pricePerCardMdl: perCardRateMdl } : {}),
+    ...(lamination
+      ? {
+          flyerLamination: {
+            finish: lamination.finish,
+            perSheetMdl: engine.laminationPerSheetMdl,
+            laminationMdl: engine.laminationMdl,
+          },
+        }
+      : {}),
     ...(upliftMdl > 0
       ? {
           minimumLineTotalSettingMdl: prod.bcMinimumLineTotalMdl,

@@ -114,6 +114,15 @@ export interface BusinessCardLineData {
    */
   postcard?: PostcardLineInfo;
   /**
+   * Flyers: lamination per printed A4+ sheet, both sides, at the postcard
+   * rates (owner 2026-12-15) — included in `totalSellPriceMdl`.
+   */
+  flyerLamination?: {
+    finish: "gloss" | "matte";
+    perSheetMdl: number;
+    laminationMdl: number;
+  };
+  /**
    * Staff «ручная цена» (`manualSheetLinePrice.ts`): the line total typed in the
    * wizard. When set, `totalSellPriceMdl` equals it and the calculated total is
    * kept in `computedTotalSellPriceMdl`.
