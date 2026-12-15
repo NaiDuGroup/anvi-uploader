@@ -12,6 +12,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import sharp from "sharp";
 
 vi.mock("server-only", () => ({}));
 const jar = vi.hoisted(() => ({ admin: null as string | null }));
@@ -50,6 +51,9 @@ const req = (url: string, method: string, body?: unknown) =>
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
+/** A PNG of the given pixels at 300 dpi (mug print: 2480 × 1134 = 21 × 9.6 cm). */
+const png = (width: number, height: number) =>
+  sharp({ create: { width, height, channels: 3, background: "#3060c0" } }).withMetadata({ density: 300 }).png().toBuffer();
 
 describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin wizard", () => {
   const saved: Record<string, string | undefined> = {};
@@ -97,7 +101,7 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
 
   it("checkout: a pay-on-delivery mug order with a courier fee", async () => {
     const key = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-shopedit.png`;
-    await saveLocalFile(key, Buffer.from("artwork"));
+    await saveLocalFile(key, await png(2480, 1134));
     const res = await runShopCheckout(
       {
         locale: "ro",
@@ -126,7 +130,12 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
     expect(body.shopEdit.extrasMdl).toBe(body.shopEdit.deliveryMdl);
   });
 
-  it("an unchanged re-save keeps price, stock and the buyer's line", async () => {
+  it("an unchanged re-save keeps price, stock and the buyer's line (an old raw file is kept as is)", async () => {
+    // Like #11605: the buyer's raw file from before the size rule — an untouched line keeps it.
+    const rawKey = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-raw.png`;
+    await saveLocalFile(rawKey, await png(1600, 581));
+    const first = await loadOrder();
+    await prisma.file.update({ where: { id: first.orderLines[0]!.files[0]!.id }, data: { fileUrl: rawKey } });
     const before = await loadOrder();
     const line = before.orderLines[0]!;
     const delivery = Number(before.deliveryPriceMdl);
@@ -160,8 +169,31 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
     const before = await loadOrder();
     const line = before.orderLines[0]!;
     const delivery = Number(before.deliveryPriceMdl);
+    // A new file on an exact-size line must pass the size rule.
+    const wrongKey = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-wrong.png`;
+    await saveLocalFile(wrongKey, await png(1600, 581));
+    const wrong = await patchAdminOrder(
+      req(`/api/admin/orders/${orderId}`, "PATCH", {
+        phone: PHONE,
+        price: 100,
+        lines: [
+          {
+            orderLineId: line.id,
+            productType: "mug",
+            mugProductId: mug,
+            shopTotalMdl: 100,
+            files: [{ fileName: "still-raw.png", fileUrl: wrongKey, copies: 1, color: "color" }],
+          },
+        ],
+      }),
+      ctx(orderId),
+    );
+    expect(wrong.status).toBe(422);
+    expect((await wrong.json()).code).toBe("artwork_size");
+    expect(await mugStock(mug)).toBe(19);
+
     const newKey = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-fixed.png`;
-    await saveLocalFile(newKey, Buffer.from("fixed artwork"));
+    await saveLocalFile(newKey, await png(2480, 1134));
     const res = await patchAdminOrder(
       req(`/api/admin/orders/${orderId}`, "PATCH", {
         phone: PHONE,
