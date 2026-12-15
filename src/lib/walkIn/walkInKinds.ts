@@ -10,7 +10,7 @@ import { mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
  * (`WalkInConstructor`): how each is priced on screen and what its order says.
  * Client-safe, pure.
  */
-export const WALK_IN_KINDS = ["mug", "notebook", "pen", "thermos", "pillow"] as const;
+export const WALK_IN_KINDS = ["mug", "notebook", "pen", "thermos", "pillow", "puzzle"] as const;
 export type WalkInKind = (typeof WALK_IN_KINDS)[number];
 
 /** The model (and its only variant) «Другое»: not in our stock, described in the wishes. */
@@ -100,6 +100,15 @@ export const WALK_IN: Record<WalkInKind, WalkInKindConfig> = {
       pillowVariantId: a.variantId,
       files: [a.file, ...(a.backFile ? [a.backFile] : [])].map((f, i) => ({ side: i === 0 ? "front" : "back", fileName: f.fileName, fileUrl: f.fileKey })),
     }),
+  },
+  // A photo is always framed in the constructor (it makes the exact print file): no «own file» step that skips it.
+  puzzle: {
+    price: (v, n) => walkInPillowPrice(v, n, 1),
+    hidePriceWhenSignedIn: true,
+    maxSignedIn: 5000,
+    ownFiles: false,
+    withPhotos: false,
+    order: (a, quantity) => ({ quantity, puzzleVariantId: a.variantId, file: { fileName: a.file.fileName, fileUrl: a.file.fileKey } }),
   },
 };
 
