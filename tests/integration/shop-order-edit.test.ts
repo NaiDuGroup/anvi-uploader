@@ -61,6 +61,7 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
   let mug2 = "";
   let staffId = "";
   let orderId = "";
+  let flyerPaperId = "";
 
   beforeAll(async () => {
     for (const [k, v] of Object.entries({ R2_ACCOUNT_ID: "local-dev", TURNSTILE_SECRET_KEY: "", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "" })) {
@@ -82,6 +83,7 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
 
   afterAll(async () => {
     await prisma.order.deleteMany({ where: { phone: PHONE } });
+    if (flyerPaperId) await prisma.sheetPaper.deleteMany({ where: { id: flyerPaperId } });
     await cleanupTestMugs([mug, mug2]);
     await prisma.user.deleteMany({ where: { id: staffId } });
     await prisma.shopCustomer.deleteMany({ where: { email: `it-shop-edit-${STAMP}@example.test` } });
@@ -292,6 +294,21 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
   });
 
   it("flyers sold as a pack of 50: a re-save keeps 50 and the pack price, even if the wizard sends 52", async () => {
+    // Its own A4+ 300 g paper, sorted first so the checkout picks it (an empty CI database has none).
+    flyerPaperId = (
+      await prisma.sheetPaper.create({
+        data: {
+          name: `IT-SHOP-EDIT A4+ 300gr ${STAMP}`,
+          gsm: 300,
+          sheetWidthCm: 22.5,
+          sheetHeightCm: 32,
+          costPerSheet: 1,
+          retailPricePerSheet: 12,
+          dealerPricePerSheet: 7,
+          sortOrder: -1_000_000,
+        },
+      })
+    ).id;
     const key = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-flyer.png`;
     await saveLocalFile(key, Buffer.from("flyer"));
     const res = await runShopCheckout(
@@ -316,6 +333,7 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
     const id = res.body.orderId as string;
     const line = await prisma.orderLine.findFirstOrThrow({ where: { orderId: id }, include: { files: true } });
     const data = line.businessCardLineData as { quantity: number; totalSellPriceMdl: number; presetId: string; sides: string };
+    expect(line.sheetPaperId).toBe(flyerPaperId);
     expect(data.quantity).toBe(50);
     const shopTotal = (line.shopLineData as { total: number }).total;
     const patch = await patchAdminOrder(
