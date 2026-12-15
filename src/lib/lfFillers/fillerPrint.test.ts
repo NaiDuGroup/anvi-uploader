@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillerLayoutKey, resolvePrintItems, type PrintDesignRow } from "./fillerPrint";
+import { confirmFillerPrint, fillerLayoutKey, resolvePrintItems, type PrintDesignRow } from "./fillerPrint";
 
 const row = (id: string, materialKind = "oracal"): PrintDesignRow => ({ id, title: `T-${id}`, materialKind, widthCm: 20, heightCm: 10 });
 
@@ -33,5 +33,37 @@ describe("fillerLayoutKey", () => {
     expect(fillerLayoutKey(["l2", "l1", "l1"], ["l2::1", "l1::1"])).toBe(key);
     expect(fillerLayoutKey(["l1", "l2"], ["l1::1", "l2::1", "l2::2"])).not.toBe(key);
     expect(fillerLayoutKey(["l1"], ["cutframe::0"])).not.toBe(fillerLayoutKey(["l2"], ["cutframe::0"]));
+  });
+});
+
+describe("confirmFillerPrint: the same print sent twice at once", () => {
+  it("the click that finds the other one's print already saved answers with it, not «already printed»", async () => {
+    const printId = "p-1";
+    const saved = {
+      id: printId,
+      pieces: 2,
+      areaM2: 0.252,
+      createdAt: new Date("2026-12-15T00:00:00Z"),
+      createdByName: "op",
+      items: [{ designId: "d1", title: "IT", pieces: 2, design: { onShelf: 2, stockLimit: 3 } }],
+    };
+    // The other click commits between this one's first look and its «same layout?» look.
+    let looks = 0;
+    const prisma = {
+      lfFillerDesign: { findMany: async () => [{ id: "d1", title: "IT", materialKind: "canvas", widthCm: 30, heightCm: 42 }] },
+      lfFillerPrint: {
+        findUnique: async () => (looks++ === 0 ? null : saved),
+        findFirst: async () => saved,
+      },
+      $transaction: async () => {
+        throw new Error("must not count again");
+      },
+    } as unknown as Parameters<typeof confirmFillerPrint>[0];
+    const r = await confirmFillerPrint(
+      prisma,
+      { printId, materialLabel: "Panza din bumbac", orderLineIds: ["l"], tileIds: ["l::1"], items: [{ designId: "d1", pieces: 2 }] },
+      { id: "u", name: "op" },
+    );
+    expect(r).toMatchObject({ ok: true, result: { printId, alreadyCounted: true, pieces: 2 } });
   });
 });

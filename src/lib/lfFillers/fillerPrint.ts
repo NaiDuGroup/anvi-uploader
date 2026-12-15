@@ -136,6 +136,11 @@ export async function confirmFillerPrint(
   const layoutKey = fillerLayoutKey(req.orderLineIds, req.tileIds);
   if (!req.confirmRepeat) {
     const last = await prisma.lfFillerPrint.findFirst({ where: { layoutKey }, orderBy: { createdAt: "desc" } });
+    // This very print, saved by a click sent at the same moment since the look above: it is that answer, not a repeat.
+    if (last?.id === req.printId) {
+      const same = await countedPrint(prisma, req.printId, resolved.items);
+      if (same) return same;
+    }
     if (last) {
       return {
         ok: false,
