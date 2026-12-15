@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
+import { movedShopSlug } from "@/lib/storefront/shopMovedSlug";
 import { BusinessCardPage } from "@/components/shop/BusinessCardPage";
 import { PrintPage } from "@/components/shop/PrintPage";
 import { LargeFormatPage } from "@/components/shop/LargeFormatPage";
@@ -117,8 +118,13 @@ export default async function ShopProductPage({ params, searchParams }: Props) {
   const found = await findShopProduct(lang, slug);
   if (!found) return <CatalogError lang={lang} />;
   const { product, catalog } = found;
-  // Unknown (or unpublished) slug: a real 404, not a 200 page.
-  if (!product) notFound();
+  if (!product) {
+    // A card published on its own before the code catalog took it in (the PROMO puzzle): its old link leads to the product.
+    const moved: string | null = await movedShopSlug(slug);
+    if (moved && catalog.products.some((p) => p.slug === moved)) permanentRedirect(href(`/shop/p/${moved}`));
+    // Unknown (or unpublished) slug: a real 404, not a 200 page.
+    notFound();
+  }
   const category = catalog.categories.find((c) => c.slug === product.category);
   const path = `/p/${product.slug}`;
   // Studio v2: the Studio flag (staff / tester / env) and the «Помощь дизайнера» price (mugs, pens).

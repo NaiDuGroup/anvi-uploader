@@ -427,6 +427,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
       setDrawing(false);
       picture = pillowLinePicture(front, own, editLine, picture);
     } else if (pillow && sameFiles && editLine && quoteVariantId(editLine.quote) === variant?.id) picture = editLine.image;
+    // Puzzle: the customer's own picture in the cart, not our sample photo.
+    else if (product.studioKind === "puzzle" && doneFiles[0]?.thumb && !sameFiles) picture = doneFiles[0].thumb;
+    else if (product.studioKind === "puzzle" && sameFiles && editLine) picture = editLine.image;
     const line: CartLine = {
       id: editLine?.id ?? newLineId(),
       slug: product.slug,

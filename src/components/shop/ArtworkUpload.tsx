@@ -93,8 +93,8 @@ export function ArtworkUpload({
     }
     onChange({ status: "uploading", name: file.name, pct: 0 });
     const pxPromise = readImageSize(file);
-    // Pillow: a small copy of the picture, for the cart (its own photo, not the shop's sample).
-    const thumbPromise = pillow ? imageThumb(file) : Promise.resolve(null);
+    // Pillow / puzzle: a small copy of the picture, for the cart (its own photo, not the shop's sample).
+    const thumbPromise = pillow || exact ? imageThumb(file) : Promise.resolve(null);
     const whitePromise = bodyHex ? readWhiteBackground(file) : Promise.resolve(false);
     const picturePromise = withPicture ? imageThumb(file, 900, true) : Promise.resolve(undefined);
     try {
@@ -159,7 +159,7 @@ export function ArtworkUpload({
           ) : null}
           {quality ? (
             <span className={`text-sm ${quality.low ? "text-(--warn)" : "text-(--muted)"}`}>
-              {t(quality.low ? "fileLowRes" : "fileGoodRes", { size: pillowCm ? shopCmSizeText(Math.round(pillowCm.widthCm * 10) / 10, Math.round(pillowCm.heightCm * 10) / 10, lang) : printLabel, dpi: quality.dpi })}
+              {t(quality.low ? "fileLowRes" : "fileGoodRes", { size: pillowCm ? shopCmSizeText(Math.round(pillowCm.widthCm * 10) / 10, Math.round(pillowCm.heightCm * 10) / 10, lang) : fit?.turned && printCm ? shopCmSizeText(printCm.heightCm, printCm.widthCm, lang) : printLabel, dpi: quality.dpi })}
             </span>
           ) : null}
           {fit && fit.fit !== "exact" ? (

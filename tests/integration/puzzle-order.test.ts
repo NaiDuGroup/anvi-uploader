@@ -346,8 +346,10 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
     });
     try {
       const catalog = await loadShopCatalog("ru");
-      const product = catalog.products.find((p) => p.slug === slug);
-      expect(product).toMatchObject({ simpleKind: "sublItem", imagesOnly: true });
+      // The PROMO card is the code catalog's «Пазл с вашим фото» since: its own published slug adds no second product.
+      expect(catalog.products.some((p) => p.slug === slug)).toBe(false);
+      const product = catalog.products.find((p) => p.slug === "puzzle-cu-fotografie");
+      expect(product).toMatchObject({ simpleKind: "sublItem", imagesOnly: true, studioKind: "puzzle" });
       const body = (name: string) => ({
         customer: { name: `IT puzzle ${stamp}`, phone, email: `it-puzzle-${stamp}@example.test` },
         delivery: { method: "pickup" },
