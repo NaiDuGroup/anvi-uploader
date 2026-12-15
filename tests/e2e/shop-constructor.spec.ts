@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
-import { expectNarrowLayoutFits } from "./narrowLayout";
+import { expectNarrowLayoutFits, widerFont } from "./narrowLayout";
 
 function databaseUrl(): string {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -315,4 +315,16 @@ test.describe("a 320 px phone", () => {
       await expectNarrowLayoutFits(page);
     });
   }
+});
+
+test.describe("a 320 px phone with a wider font", () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+  test("the editor's tabs still fit: their labels get smaller, not cut", async ({ page }) => {
+    test.setTimeout(60_000);
+    await widerFont(page);
+    await page.goto("/shop/studio/pen?slug=pix-ardenes&new=1");
+    await page.locator("[data-studio-pen-advanced]").tap();
+    await expect(page.locator("[data-studio-continue]")).toBeVisible();
+    await expectNarrowLayoutFits(page);
+  });
 });

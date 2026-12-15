@@ -81,12 +81,15 @@ export interface SublimationPricedItem {
   component?: unknown;
   secondSidePriceMdl?: number | null;
   secondSideDealerPriceMdl?: number | null;
+  /** Never sold to a dealer at the retail price (puzzles): no dealer price = the studio prices it. */
+  dealerPriceRequired?: boolean;
 }
 
 /** A dealer's line the stock card has no dealer price for: the studio prices it («Ждёт цены»). */
 export function sublimationDealerPriceMissing(item: SublimationPricedItem, twoSided: boolean): boolean {
   return (
-    (item.component != null && item.dealerPriceMdl == null) || (twoSided && item.secondSideDealerPriceMdl == null)
+    ((item.component != null || item.dealerPriceRequired === true) && item.dealerPriceMdl == null) ||
+    (twoSided && item.secondSideDealerPriceMdl == null)
   );
 }
 

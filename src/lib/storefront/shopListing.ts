@@ -4,6 +4,7 @@ import { dtfIncludedPrintFor, garmentKindForStockItem } from "@/lib/dtf/stockGar
 import { effectivePrintMethods, PrintMethod } from "@/lib/stock/unified/printMethods";
 import { PEN_BARREL_MAX_HEIGHT_CM } from "@/lib/studio/penZone";
 import { stockItemPrintArea } from "@/lib/uv/stockItems";
+import { PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 import type { DtfItemZoneConfig, ShopOptionConfig, ShopProductConfig } from "./catalogConfig";
 import type { Localized } from "./i18n";
 import type { ShopCategorySlug } from "./types";
@@ -332,6 +333,8 @@ export function configListingKind(c: ShopProductConfig): ShopListingKind | null 
   if (c.mode === "dtf") return c.garment === "item" ? "dtfItem" : c.garment;
   // The pillow knows its three covers (print size, 3D, insert): another item is a product of its own, never one more cover.
   if (c.studioKind === "pillow") return null;
+  // The puzzle likewise: one exact print file, its own Studio; another puzzle card is never one more option of it.
+  if (c.studioKind === "puzzle") return null;
   if (c.kind !== "uvItem") return c.kind;
   if (c.studioKind === "mug") return "uvMug";
   if (c.studioKind === "thermos") return "thermos";
@@ -559,7 +562,15 @@ export function listingProductConfig(
     case "uvItem":
       return { ...base, mode: "simple", kind: "uvItem", showTiers: true };
     case "sublItem":
-      return { ...base, mode: "simple", kind: "sublItem", ...(areaCm ? { printAreaCm: areaCm } : {}), showTiers: true };
+      return {
+        ...base,
+        mode: "simple",
+        kind: "sublItem",
+        ...(areaCm ? { printAreaCm: areaCm } : {}),
+        showTiers: true,
+        // Puzzles go on the sheets by themselves: pictures only.
+        ...(f.category.code === PUZZLES_CATEGORY_CODE ? { imagesOnly: true as const } : {}),
+      };
     case "tshirt":
       return { ...base, mode: "dtf", garment: "tshirt" };
     case "cap":

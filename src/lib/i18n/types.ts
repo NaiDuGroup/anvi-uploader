@@ -1900,6 +1900,10 @@ export interface TranslationDictionary {
     fileFront: string;
     fileBack: string;
   };
+  /** Walk-in photo puzzle (`/puzzle`): the constructor. */
+  puzzle: {
+    productPuzzle: string;
+  };
   /** Why an order form was not sent (`lib/orderSubmit/sendOrder.ts`). */
   orderSend: {
     lost: string;

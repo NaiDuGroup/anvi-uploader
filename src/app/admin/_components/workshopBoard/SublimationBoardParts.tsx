@@ -3,13 +3,17 @@
 import { Gift } from "lucide-react";
 import type { SublimationLineFacts } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { puzzleSizesText } from "@/lib/puzzle/puzzleText";
+import { FLAT_SHEET_SIZES } from "@/lib/sublimation/flatSheet";
+import { PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 
 /**
  * Board line summary of a sublimation line: blank and SKU (or the client's item
  * with its print size and note) and quantity; artwork shows as the line's files.
  */
 export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineFacts }) {
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
+  const puzzle: boolean = facts.categoryCode === PUZZLES_CATEGORY_CODE;
   return (
     <div className="space-y-1 text-[11px] text-gray-600">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -49,7 +53,11 @@ export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineF
       {(facts.printSize || facts.componentName) && (
         <p className="text-gray-500">
           {[
-            facts.printSize ? t.pillows.artwork.max : null,
+            facts.printSize
+              ? puzzle
+                ? `${puzzleSizesText(facts.blankSize, facts.printSize, locale)} · ${FLAT_SHEET_SIZES[facts.sheet ?? "a3"].label}`
+                : t.pillows.artwork.max
+              : null,
             facts.componentName ? `+ ${facts.componentName}` : null,
           ]
             .filter(Boolean)

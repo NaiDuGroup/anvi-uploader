@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { SHOP_LANGS, type ShopLang } from "@/lib/storefront/i18n";
 import { SHOP_LANG_NAMES } from "@/lib/storefront/langSuggest";
 import { useShopLang } from "../ShopLangProvider";
@@ -283,3 +283,41 @@ export function StudioLangSwitch({ className = "" }: { className?: string }) {
   );
 }
 
+
+/**
+ * A one-line label that never runs past its box: drawn at `max` px, made
+ * smaller (down to `min`) as far as the font in this browser needs — a phone
+ * with another font, a longer word in another language. Below `min` it ends
+ * with «…».
+ */
+export function FitLabel({ text, max, min, className = "" }: { text: string; max: number; min: number; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      let size: number = max;
+      el.style.fontSize = `${size}px`;
+      for (let i = 0; i < 12 && el.scrollWidth > el.clientWidth && size > min; i++) {
+        size = Math.max(min, Math.floor(((size * el.clientWidth) / el.scrollWidth) * 10) / 10 - 0.1);
+        el.style.fontSize = `${size}px`;
+      }
+    };
+    fit();
+    // A webfont arriving later changes the width of the same letters; the box changes with the screen.
+    const fonts: FontFaceSet | undefined = document.fonts;
+    void fonts?.ready.then(fit);
+    fonts?.addEventListener("loadingdone", fit);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    ro?.observe(el);
+    return () => {
+      fonts?.removeEventListener("loadingdone", fit);
+      ro?.disconnect();
+    };
+  }, [text, max, min]);
+  return (
+    <span ref={ref} className={`block w-full min-w-0 overflow-hidden text-center text-ellipsis whitespace-nowrap ${className}`} style={{ fontSize: max }}>
+      {text}
+    </span>
+  );
+}

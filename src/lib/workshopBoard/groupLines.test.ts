@@ -877,6 +877,7 @@ describe("groupLines (sublimation)", () => {
         source: "stock",
         variantId: PILLOW.id,
         itemName: "Подушка · Сатин",
+        itemNames: { ro: "Pernă · Сатин", ru: "Подушка · Сатин", en: "Pillow · Сатин" },
         sku: "PILLOW-SATIN",
         colorHex: null,
         categoryCode: "pillows",

@@ -36,6 +36,8 @@ export type StockPickerItem = Pick<
   dealerPriceMdl?: number | null;
   /** Assembled item (pillow): a dealer without a dealer price gets no price here, the studio sets it. */
   component?: unknown;
+  /** Same without a component (puzzles): never the retail price for a dealer. */
+  dealerPriceRequired?: boolean;
   /** Garments: the 1-piece price of each size (card shows a range). */
   sizePricesMdl?: number[];
   /**
@@ -66,7 +68,7 @@ export interface StockPickerPrice {
  * garments use their per-size dealer prices (DTF: the fixed dealer price).
  */
 export function stockPickerPrice(
-  item: Pick<StockPickerItem, "priceTiers" | "dealerPriceMdl" | "component" | "sizePricesMdl" | "sizeDealerPricesMdl">,
+  item: Pick<StockPickerItem, "priceTiers" | "dealerPriceMdl" | "component" | "dealerPriceRequired" | "sizePricesMdl" | "sizeDealerPricesMdl">,
   customerType: StockPickerCustomerType = "retail",
 ): StockPickerPrice | null {
   const dealerSizes: number[] | undefined =
@@ -75,7 +77,7 @@ export function stockPickerPrice(
   if (sizes.length > 0) {
     return { minMdl: Math.min(...sizes), maxMdl: Math.max(...sizes), bulk: null };
   }
-  if (customerType === "dealer" && item.component != null && item.dealerPriceMdl == null) return null;
+  if (customerType === "dealer" && (item.component != null || item.dealerPriceRequired === true) && item.dealerPriceMdl == null) return null;
   const tiers = [...item.priceTiers].sort((a, b) => a.minQty - b.minQty);
   if (tiers.length === 0) return null;
   const dealer: number | null =

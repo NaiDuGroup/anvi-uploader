@@ -170,8 +170,12 @@ export interface ShopVariant {
   studioPrintCm?: { widthCm: number; heightCm: number };
   /** Pillow: what the cover is made of (the 3D, the notes about white). */
   fabric?: PillowFabric;
-  /** Pillow: print size of this cover from its stock card (29 × 29 cm). */
+  /** Pillow: print size of this cover from its stock card (29 × 29 cm). Puzzle: the print file (29,6 × 41,1 cm). */
   printCm?: { widthCm: number; heightCm: number };
+  /** Puzzle: the blank itself (29 × 40,5 cm); the print file is it plus `bleedMm` on every side. */
+  blankCm?: { widthCm: number; heightCm: number };
+  /** Puzzle: bleed of the print file past the blank, every side (mm). */
+  bleedMm?: number;
   /** Pillow: retail surcharge for printing the back too (display only; the quote decides); null = one side only. */
   secondSidePrice?: number | null;
   /** Balance 0 (whatever the stock-check switch): sold «made to order», `madeToOrderDays` longer. */
@@ -256,8 +260,10 @@ export interface ShopDtfConfig {
 /** Another section a product is listed in, the picture of its card there and the templates its page starts with. */
 export interface ShopAlsoIn {
   category: ShopCategorySlug;
-  image: string;
-  occasion: string;
+  /** The card's picture on that section's page; absent: the product's own. */
+  image?: string;
+  /** Templates of this occasion first when opened from there (`xmas`); absent: none. */
+  occasion?: string;
 }
 
 export interface ShopProduct {
@@ -288,11 +294,13 @@ export interface ShopProduct {
    * the Studio flag is on (`studioEditorAllowed`); customers without it see
    * the product exactly as before. See `productStudioKind` (design.ts).
    */
-  studioKind?: "mug" | "pen" | "thermos" | "pillow";
+  studioKind?: "mug" | "pen" | "thermos" | "pillow" | "puzzle";
   /** Studio mug look: the option colour is the inside (body stays white), e.g. RADEK / AKEBIA. */
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (PARTAS) or a pen set printed on its case (KIOTO); default a pen. */
   studioPenShape?: "pencil" | "case";
+  /** Own file must be a picture: PNG, JPG or WEBP (puzzles). */
+  imagesOnly?: true;
   /** Print size the artwork check uses for simple products (cm). */
   printAreaCm: { widthCm: number; heightCm: number } | null;
   /** Every option has a balance of 0: the card says «made to order · +N days». */

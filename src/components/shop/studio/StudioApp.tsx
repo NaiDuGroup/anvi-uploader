@@ -37,7 +37,7 @@ import type { StudioRenderAssets } from "@/lib/studio/render";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { studioUvItem } from "@/lib/studio/productLine";
 import type { PrintSizeCm } from "@/lib/printDimensions";
-import { docSurfaceBases, initialSurfaceBases, isSheetKind, pillowFormatOf, pillowSpecs, printOfItem, specsForDoc, studioSurfaces, thermosSpecs, type PillowFormat, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { docSurfaceBases, initialSurfaceBases, isSheetKind, pillowFormatOf, pillowSpecs, printOfItem, puzzleBleedSpecs, puzzleFormatOf, puzzleSpecs, specsForDoc, studioSurfaces, thermosSpecs, type PillowFormat, type PuzzleFormat, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioViewsT } from "@/lib/studio/i18n.views";
@@ -58,7 +58,7 @@ import {
   type StudioPanelCtx,
 } from "./StudioPanels";
 import { useStudioHost } from "./StudioHost";
-import { Icon, STUDIO_ICONS, StudioLangSwitch } from "./StudioUi";
+import { FitLabel, Icon, STUDIO_ICONS, StudioLangSwitch } from "./StudioUi";
 
 type StudioCanvasComponent = typeof import("./StudioCanvas").StudioCanvas;
 /** The canvas component once its code is here (preloaded while the start screen shows). */
@@ -309,8 +309,8 @@ export function StudioApp({
     let cancelled = false;
     // Business cards / flyers are not catalog items: their print size is fixed (or the page's format). Apparel: the page's zones.
     // Thermoses: size and colour come with the product (`studioUvItem`).
-    // Cushions too (each cover has its own print size).
-    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos" || kind === "pillow") {
+    // Cushions too (each cover has its own print size). Puzzles: the card's print file.
+    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos" || kind === "pillow" || kind === "puzzle") {
       setItems([]);
       return;
     }
@@ -332,14 +332,16 @@ export function StudioApp({
     : printOverride
     ? `override:${printOverride.widthCm}x${printOverride.heightCm}@${printOverride.dpi}`
     : item
-      ? `${item.printWidthCm}x${item.printHeightCm}@${item.printDpi}`
+      ? `${item.printWidthCm}x${item.printHeightCm}@${item.printDpi}${typeof item.bleedMm === "number" ? `+${item.bleedMm}` : ""}`
       : "default";
   // A magic mug prints on white ceramic (the black coating clears when hot): design on white.
   const productColor = colorOverride ? colorOverride : kind === "mug" && isMagicMug(product.slug, product.name, typeof item?.sku === "string" ? item.sku : null) ? "#ffffff" : itemColor(kind, item, variant);
   const whiteAs: string | undefined = whiteOnMug(kind, product, productColor);
   const walkIn: boolean = host?.walkIn != null;
   const productSpecs: StudioSurfaceSpec[] = useMemo(() => {
-    const base: StudioSurfaceSpec[] = specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item));
+    const own: StudioSurfaceSpec[] = specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item));
+    // Puzzle: the bleed its card says (the print file is the blank plus it).
+    const base: StudioSurfaceSpec[] = kind === "puzzle" && typeof item?.bleedMm === "number" ? puzzleBleedSpecs(own, item.bleedMm) : own;
     return whiteAs || walkIn ? base.map((s) => ({ ...s, ...(whiteAs ? { whiteAs } : {}), ...(walkIn ? { walkIn } : {}) })) : base;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the print area numbers
   }, [kind, printKey, whiteAs, walkIn]);
@@ -351,9 +353,11 @@ export function StudioApp({
   const layout: ThermosLayout | null = doc ? docThermosLayout(doc) : null;
   // Cushion: square or upright, as the design is.
   const pillowFormat: PillowFormat | null = doc?.kind === "pillow" ? pillowFormatOf(doc.surfaces[0]) : null;
+  // Puzzle: lying or upright, as the design is.
+  const puzzleFormat: PuzzleFormat | null = doc?.kind === "puzzle" ? puzzleFormatOf(doc.surfaces[0]) : null;
   const specs: StudioSurfaceSpec[] = useMemo(
-    () => (layout ? thermosSpecs(productSpecs, layout) : pillowFormat ? pillowSpecs(productSpecs, pillowFormat) : productSpecs),
-    [layout, pillowFormat, productSpecs],
+    () => (layout ? thermosSpecs(productSpecs, layout) : pillowFormat ? pillowSpecs(productSpecs, pillowFormat) : puzzleFormat ? puzzleSpecs(productSpecs, puzzleFormat) : productSpecs),
+    [layout, pillowFormat, puzzleFormat, productSpecs],
   );
   /** The first surface (print size checks); the edited one is `spec` further down. */
   const firstSpec: StudioSurfaceSpec = specs[0]!;
@@ -937,17 +941,17 @@ export function StudioApp({
               </section>
             ) : null}
             {selected && sheet !== "props" ? <PhoneContextStrip ctx={ctx} onEdit={() => setSheet("props")} /> : null}
-            <nav aria-label={t("tools")} className="flex flex-none items-stretch justify-between border-t border-(--line) bg-white px-1 max-[359px]:px-0.5 pb-[env(safe-area-inset-bottom)]">
+            <nav aria-label={t("tools")} className="flex flex-none items-stretch justify-between border-t border-(--line) bg-white px-1 max-[399px]:px-0 pb-[env(safe-area-inset-bottom)]">
               {(extensions.tools ?? DEFAULT_TOOLS).map((tl) => (
                 <button
                   key={tl}
                   type="button"
                   onClick={() => setSheet((s) => (s === tl ? null : tl))}
                   aria-pressed={sheet === tl}
-                  className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-bold max-[359px]:text-[9px] max-[359px]:tracking-[-0.02em] ${sheet === tl ? "bg-(--ink) text-white" : tl === "mydata" ? "text-[#7a6512]" : "text-(--ink)"}`}
+                  className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 font-bold max-[399px]:px-0 ${sheet === tl ? "bg-(--ink) text-white" : tl === "mydata" ? "text-[#7a6512]" : "text-(--ink)"}`}
                 >
                   <Icon d={STUDIO_ICONS[tl]} size={20} />
-                  <span className="max-w-full truncate tracking-tight">{t(PHONE_TOOL_LABEL[tl] ?? TOOL_LABEL[tl])}</span>
+                  <FitLabel text={t(PHONE_TOOL_LABEL[tl] ?? TOOL_LABEL[tl])} max={10} min={6} className="leading-[13px] tracking-tight" />
                 </button>
               ))}
             </nav>

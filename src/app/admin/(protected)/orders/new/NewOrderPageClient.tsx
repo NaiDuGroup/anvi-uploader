@@ -256,11 +256,13 @@ import {
 import { isUvErrorCode, type UvErrorCode } from "@/lib/uv/uvErrors";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { PillowArtworkNotes } from "@/app/admin/_components/sublimation/PillowArtworkNotes";
+import { PuzzleArtworkNotes } from "@/app/admin/_components/sublimation/PuzzleArtworkNotes";
+import { puzzleSizesText } from "@/lib/puzzle/puzzleText";
 import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
 import { SublimationLineEditor } from "@/app/admin/_components/sublimation/SublimationLineEditor";
 import type { SublimationCatalogJson } from "@/lib/sublimation/dto";
 import type { SublimationLineInput } from "@/lib/sublimation/sublimationLineInput";
-import { PILLOWS_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
+import { PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
 import {
   quoteSublimationDraft,
   sublimationDraftFromLineData,
@@ -3067,12 +3069,22 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         uv: uvCatalog.items,
         sublimation: sublimationCatalog.items,
         dtf: dtfCatalog.garments,
-      }).map((e) => ({
-        ...e,
-        methodLabel: e.methods.map(methodTitle).join(" / "),
-        note: e.methods[0] === "dtf_apparel" ? "" : e.categoryCode === PILLOWS_CATEGORY_CODE ? t.pillows.artwork.max : undefined,
-      })),
-    [uvCatalog, sublimationCatalog, dtfCatalog, methodTitle, t.pillows.artwork.max],
+      }).map((e) => {
+        const puzzle = e.categoryCode === PUZZLES_CATEGORY_CODE ? sublimationCatalog.items.find((i) => i.id === e.id) : undefined;
+        return {
+          ...e,
+          methodLabel: e.methods.map(methodTitle).join(" / "),
+          note:
+            e.methods[0] === "dtf_apparel"
+              ? ""
+              : e.categoryCode === PILLOWS_CATEGORY_CODE
+                ? t.pillows.artwork.max
+                : puzzle?.printArea
+                  ? puzzleSizesText(puzzle.puzzle?.blank, puzzle.printArea, locale)
+                  : undefined,
+        };
+      }),
+    [uvCatalog, sublimationCatalog, dtfCatalog, methodTitle, t.pillows.artwork.max, locale],
   );
   const stockMenuTiles: ProductMenuStockCategory[] = useMemo(
     () =>
@@ -5630,6 +5642,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     const ownSide: boolean = side === null || side === slotRowZoneId(a, s.existingFile?.paperType ?? null);
     const zone = ownSide || side === null ? undefined : a.zoneFiles?.[side];
     const hasFile: boolean = ownSide ? slotHasArtwork(s) : zoneFileHasArtwork(zone);
+    const d = a.sublimation;
+    const puzzle =
+      d?.source === "stock" ? sublimationCatalog.items.find((i) => i.id === d.variantId && i.categoryCode === PUZZLES_CATEGORY_CODE) : undefined;
+    if (puzzle?.printArea) {
+      // Puzzle: the sizes always; the picture against the print file once there is one.
+      return (
+        <PuzzleArtworkNotes
+          file={hasFile ? ((ownSide ? s.file : zone?.file) ?? null) : null}
+          fileId={hasFile ? ((ownSide ? s.existingFile?.id : zone?.existing?.id) ?? null) : null}
+          metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
+          printSize={puzzle.printArea}
+          blankSize={puzzle.puzzle?.blank ?? null}
+        />
+      );
+    }
     if (!hasFile) {
       return side ? (
         <p

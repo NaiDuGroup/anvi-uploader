@@ -127,8 +127,16 @@ export const DPI_RED_SHARE = 0.5;
  * most photos sent by messenger.
  */
 export const PILLOW_PHOTO_DPI = 150;
+/**
+ * A puzzle the same: 41 cm of 300 dpi would turn down a good phone photo
+ * (4032 px give ~250 dpi there); 150 dpi is the limit the order form and the
+ * «Пазлы» sheets warn at for a puzzle file too.
+ */
+export const PUZZLE_PHOTO_DPI = 150;
 export function photoDpiNorm(kind: StudioDoc["kind"], printDpi: number): number {
-  return kind === "pillow" ? Math.min(printDpi, PILLOW_PHOTO_DPI) : printDpi;
+  if (kind === "pillow") return Math.min(printDpi, PILLOW_PHOTO_DPI);
+  if (kind === "puzzle") return Math.min(printDpi, PUZZLE_PHOTO_DPI);
+  return printDpi;
 }
 
 export const DPI_YELLOW_SHARE = 0.8;

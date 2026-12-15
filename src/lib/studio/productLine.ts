@@ -35,6 +35,8 @@ export function studioQuoteLine(
   if (kind === "flyer") return flyerQuoteLine({ surfaces: [] }, flyerDefaultOptions());
   if (kind === "thermos" || isStudioUvProduct(product)) return simpleQuoteLine("uvItem", variant, q);
   if (kind === "pillow") return simpleQuoteLine("sublItem", variant, q, sides);
+  // Puzzle: the sublimation stock line, one printed side.
+  if (kind === "puzzle") return simpleQuoteLine("sublItem", variant, q);
   // Apparel builds its DTF line from the picked colour, sizes and zones (`apparelQuoteLine`); never priced from here.
   if (kind === "apparel") return { kind: "dtf", garmentId: variant.id, sizes: [{ size: "—", quantity: q }], zones: [] };
   return { kind, productId: variant.id, quantity: q };
@@ -72,7 +74,7 @@ export function studioUvPrintCm(
   product: Pick<ShopProduct, "simpleKind" | "printAreaCm">,
   variant: Pick<ShopVariant, "uvPrintCm" | "uvZone" | "studioPrintCm" | "printCm"> | undefined,
 ): { widthCm: number; heightCm: number } | null {
-  // Pillow: every cover has its own print size.
+  // Pillow: every cover has its own print size. Puzzle: the card's print file.
   if (variant?.printCm) return variant.printCm;
   if (!isStudioUvProduct(product)) return null;
   const z = variant?.studioPrintCm ?? variant?.uvPrintCm ?? variant?.uvZone ?? product.printAreaCm;
@@ -101,7 +103,7 @@ export interface StudioItemLike {
 export function studioUvItem(
   kind: ShopEditorKind,
   product: Pick<ShopProduct, "simpleKind" | "printAreaCm" | "studioColorInside" | "name" | "slug">,
-  variant: Pick<ShopVariant, "id" | "hex" | "metallic" | "uvPrintCm" | "uvZone" | "studioPrintCm" | "printCm" | "fabric"> | undefined,
+  variant: Pick<ShopVariant, "id" | "hex" | "metallic" | "uvPrintCm" | "uvZone" | "studioPrintCm" | "printCm" | "fabric" | "bleedMm"> | undefined,
   listed: StudioItemLike | null,
 ): StudioItemLike | null {
   const print = studioUvPrintCm(product, variant);
@@ -116,6 +118,9 @@ export function studioUvItem(
     slug: product.slug,
     ...(kind === "thermos" ? { bodyColorHex: variant.hex, metallic: variant.metallic === true } : {}),
     ...(kind === "pillow" ? { bodyColorHex: variant.hex, fabric: variant.fabric } : {}),
+    // Puzzle: white cardboard; the card's bleed (the print file is the blank plus it).
+    // No 3D model: drawn flat with its pieces («Проверка», not «Проверка в 3D»).
+    ...(kind === "puzzle" ? { bodyColorHex: "#ffffff", has3dPreview: false, ...(variant.bleedMm != null ? { bleedMm: variant.bleedMm } : {}) } : {}),
     ...(kind === "mug"
       ? product.studioColorInside
         ? { bodyColorHex: "#ffffff", handleColorHex: "#ffffff", rimColorHex: "#ffffff", innerColorHex: variant.hex }

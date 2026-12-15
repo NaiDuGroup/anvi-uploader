@@ -27,6 +27,7 @@ import { ConstructorTitle } from "@/components/constructor/ConstructorFrame";
 import { constructorT } from "@/lib/studio/i18n.constructor";
 import { StudioHostAction, StudioHostChoice, StudioHostInkNote, StudioHostUndo, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioPillowFormat, StudioPillowSides } from "./StudioPillowSides";
+import { StudioPuzzleEdgeNote, StudioPuzzleFormat } from "./StudioPuzzleFormat";
 import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
@@ -157,6 +158,7 @@ export function StudioPersonalise({
         ) : null}
         
             <StudioHostInkNote api={api} />
+            {api.kind === "puzzle" ? <StudioPuzzleEdgeNote api={api} /> : null}
             <StudioHostChoice api={api} />
           
         
@@ -165,6 +167,7 @@ export function StudioPersonalise({
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {pillow ? <StudioPillowFormat api={api} /> : null}
         {pillow ? <StudioPillowSides api={api} block /> : null}
+        {api.kind === "puzzle" ? <StudioPuzzleFormat api={api} /> : null}
         {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
         {layout && (canTurn || api.doc.kept) ? null : keptNote}
         {layout && (canTurn || api.doc.kept) ? (

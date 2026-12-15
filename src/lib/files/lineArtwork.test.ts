@@ -130,6 +130,8 @@ describe("lineArtworkRule", () => {
     const data = (categoryCode: string, source = "stock") => ({ source, item: { itemId: "s", categoryCode }, printSize: { widthCm: 20, heightCm: 8 } });
     expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: data("mugs") })?.size).toEqual({ widthCm: 20, heightCm: 8 });
     expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: data("pillows") })).toBeNull();
+    // Puzzles fit any picture themselves (cut to fill or white fields, said to the customer).
+    expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: data("puzzles") })).toBeNull();
     expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: { ...data("mugs", "client"), item: null } })).toBeNull();
   });
 
@@ -165,6 +167,7 @@ describe("rules while the wizard is filled in", () => {
   it("sublimation: the card's size, not on pillows", () => {
     expect(sublimationDraftArtworkRule({ source: "stock", variantId: "v" }, items(SIZE, "mugs"))?.size).toEqual(SIZE);
     expect(sublimationDraftArtworkRule({ source: "stock", variantId: "v" }, items(SIZE, "pillows"))).toBeNull();
+    expect(sublimationDraftArtworkRule({ source: "stock", variantId: "v" }, items(SIZE, "puzzles"))).toBeNull();
   });
 });
 

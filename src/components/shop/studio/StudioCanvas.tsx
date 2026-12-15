@@ -600,8 +600,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
           {/* Guides: print area, trim margin, safe zone, mug handle + seam, snapping lines. */}
           <Layer listening={false}>
             <Group x={ox} y={oy} scaleX={scale} scaleY={scale}>
-              {spec.trimmed && surface.bleedMm > 0 ? (
-                // Business cards: the band outside the cut line is shaded — it is printed, then cut off.
+              {(spec.trimmed || spec.bleedShade) && surface.bleedMm > 0 ? (
+                // Business cards: the band outside the cut line is shaded — it is printed, then cut off (a puzzle: runs past its edge).
                 <Shape
                   sceneFunc={(c, shape) => {
                     const b: number = surface.bleedMm;

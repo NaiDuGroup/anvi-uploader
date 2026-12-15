@@ -343,7 +343,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
   });
 
   const ownImages: string[] = (product.mode === "simple" ? variant?.images : color?.images) ?? [];
-  const seasonal: string | null = extras.occasion && optionKey === optionKeys[0] ? extras.occasion.image : null;
+  const seasonal: string | null = extras.occasion && optionKey === optionKeys[0] ? (extras.occasion.image ?? null) : null;
   const images: string[] = seasonal ? [seasonal, ...ownImages] : ownImages;
   const lifestyleImages: string[] = (product.mode === "simple" ? variant?.lifestyleImages : color?.lifestyleImages) ?? [];
 
@@ -427,6 +427,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
       setDrawing(false);
       picture = pillowLinePicture(front, own, editLine, picture);
     } else if (pillow && sameFiles && editLine && quoteVariantId(editLine.quote) === variant?.id) picture = editLine.image;
+    // Puzzle: the customer's own picture in the cart, not our sample photo.
+    else if (product.studioKind === "puzzle" && doneFiles[0]?.thumb && !sameFiles) picture = doneFiles[0].thumb;
+    else if (product.studioKind === "puzzle" && sameFiles && editLine) picture = editLine.image;
     const line: CartLine = {
       id: editLine?.id ?? newLineId(),
       slug: product.slug,
@@ -552,6 +555,8 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
             title={
               pillow
                 ? t("pillowFabric", { name: variant?.label ?? "" })
+                : product.studioKind === "puzzle"
+                ? t("puzzleSize", { name: variant?.label ?? "" })
                 : product.mode === "simple" && new Set(product.variants.map((v) => v.hex)).size === 1 && product.variants.length > 1
                 ? t("variantWithName", { name: variant?.label ?? "" })
                 : t("colorWithName", { name: (product.mode === "simple" ? variant?.label : color?.label) ?? "" })
@@ -651,7 +656,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                 <b className="flex items-center gap-2">
                   <CubeIcon size={20} /> {t("createInEditor")}
                 </b>
-                <span className="text-sm leading-snug text-(--muted)">{t("createInEditorText")}</span>
+                <span className="text-sm leading-snug text-(--muted)">{t(product.studioKind === "puzzle" ? "puzzleEditorText" : "createInEditorText")}</span>
                 <span id="shop-editor-note" className="text-xs leading-snug text-(--muted2)">
                   {t("editorNote")}
                 </span>
@@ -665,6 +670,8 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   key={z}
                   label={perZone ? t("zoneFile", { zone: sideLabelOf(printSides, z) }) : pillow && sides === 2 ? t(z === "back" ? "pillowFileBack" : "pillowFileFront") : t("uploadOwn")}
                   pillow={pillow}
+                  imagesOnly={product.imagesOnly === true}
+                  exact={product.studioKind === "puzzle"}
                   value={files[z] ?? null}
                   onChange={(next) => setFiles((m) => ({ ...m, [z]: next }))}
                   printCm={cm}

@@ -71,7 +71,7 @@ interface Artwork extends WalkInArtwork {
 
 /**
  * The one constructor of print.anvi.md (`/mug`, `/notebook`, `/pen`,
- * `/thermos`, `/pillow`): model, design, customising, check, order in one
+ * `/thermos`, `/pillow`, `/puzzle`): model, design, customising, check, order in one
  * frame. The middle steps are ANVI Studio's (`StudioHostContext`), or the
  * visitor's own file; the order is the product's (`WALK_IN`).
  */
@@ -336,8 +336,8 @@ export function WalkInConstructor({
     }
   };
 
-  const title: string = { mug: t.mug.productMug, notebook: t.notebook.productNotebook, pen: t.pen.productPen, thermos: t.thermos.productThermos, pillow: t.pillow.productPillow }[kind];
-  const otherHint: string = { mug: t.mug.mugProductOtherHint, notebook: t.notebook.notebookProductOtherHint, pen: t.pen.penProductOtherHint, thermos: "", pillow: "" }[kind];
+  const title: string = { mug: t.mug.productMug, notebook: t.notebook.productNotebook, pen: t.pen.productPen, thermos: t.thermos.productThermos, pillow: t.pillow.productPillow, puzzle: t.puzzle.productPuzzle }[kind];
+  const otherHint: string = { mug: t.mug.mugProductOtherHint, notebook: t.notebook.notebookProductOtherHint, pen: t.pen.penProductOtherHint, thermos: "", pillow: "", puzzle: "" }[kind];
   if (order) return <WalkInSuccess order={order} contactInfo={contactInfo} />;
 
   const other: boolean = slug === OTHER_MODEL;

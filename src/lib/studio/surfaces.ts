@@ -28,6 +28,12 @@ import type { StudioDoc, StudioKind, StudioSurface } from "./document";
  * (no bleed); the edge of the square bends away over the filling, letters and
  * faces stay 8 mm inside.
  *
+ * Puzzle (`puzzle`): one surface, the exact print file of the stock card (the
+ * blank plus its bleed on every side, 29,6 × 41,1 cm for the 29 × 40,5 puzzle),
+ * lying (the default) or upright (`puzzleSpecs`). The band outside the blank is
+ * printed and runs past the edge, so it is shaded as a business card's
+ * (`bleedShade`); faces and letters stay `PUZZLE_SAFE_INSIDE_MM` inside the blank.
+ *
  * Business cards (`card`): the canvas is the whole file the workshop imposes,
  * trim + bleed (94 × 54 mm at 300 dpi = 1110 × 638 px, the same file the
  * upload page asks for). `bleedMm` is the band outside the cut line (drawn
@@ -50,7 +56,14 @@ export const STUDIO_DEFAULT_PRINT: Record<StudioKind, PrintSizeCm> = {
   thermos: { widthCm: 17, heightCm: 2.5, dpi: 300 },
   // Cushion: 29 × 29 cm on every cover (the stock card's print size wins).
   pillow: { widthCm: 29, heightCm: 29, dpi: 300 },
+  // Puzzle: the 29 × 40,5 cm puzzle with 3 mm bleed, lying (the stock card's print file wins).
+  puzzle: { widthCm: 41.1, heightCm: 29.6, dpi: 300 },
 };
+
+/** Puzzle: bleed of the print file when the card does not say (mm, every side). */
+export const PUZZLE_DEFAULT_BLEED_MM = 3;
+/** Puzzle: faces and letters stay this far inside the blank's edge (the outer pieces, the cut). */
+export const PUZZLE_SAFE_INSIDE_MM = 5;
 
 /** Business card: the vertical file (50 × 90 + bleed), for when the vertical layout is offered. */
 export const CARD_PORTRAIT_PRINT: PrintSizeCm = { widthCm: SHOP_BC_FILE_MM.height / 10, heightCm: SHOP_BC_FILE_MM.width / 10, dpi: SHOP_BC_DPI };
@@ -59,9 +72,9 @@ export const CARD_PORTRAIT_PRINT: PrintSizeCm = { widthCm: SHOP_BC_FILE_MM.heigh
 export const CARD_FRONT_ID = "front";
 export const CARD_BACK_ID = "back";
 
-const SURFACE_ID: Record<StudioKind, string> = { mug: "wrap", notebook: "cover", pen: "barrel", card: CARD_FRONT_ID, flyer: CARD_FRONT_ID, apparel: CARD_FRONT_ID, thermos: THERMOS_BAND_ID, pillow: CARD_FRONT_ID };
-const BLEED_MM: Record<StudioKind, number> = { mug: 1, notebook: 2, pen: 0.3, card: SHOP_BC_BLEED_MM, flyer: PS_BLEED_MM, apparel: 0, thermos: 0.3, pillow: 0 };
-const SAFE_MM: Record<StudioKind, number> = { mug: 4, notebook: 5, pen: 1, card: SHOP_BC_BLEED_MM + SHOP_BC_SAFE_MM, flyer: PS_BLEED_MM + PS_SAFE_MM, apparel: 0, thermos: 1.5, pillow: 8 };
+const SURFACE_ID: Record<StudioKind, string> = { mug: "wrap", notebook: "cover", pen: "barrel", card: CARD_FRONT_ID, flyer: CARD_FRONT_ID, apparel: CARD_FRONT_ID, thermos: THERMOS_BAND_ID, pillow: CARD_FRONT_ID, puzzle: CARD_FRONT_ID };
+const BLEED_MM: Record<StudioKind, number> = { mug: 1, notebook: 2, pen: 0.3, card: SHOP_BC_BLEED_MM, flyer: PS_BLEED_MM, apparel: 0, thermos: 0.3, pillow: 0, puzzle: PUZZLE_DEFAULT_BLEED_MM };
+const SAFE_MM: Record<StudioKind, number> = { mug: 4, notebook: 5, pen: 1, card: SHOP_BC_BLEED_MM + SHOP_BC_SAFE_MM, flyer: PS_BLEED_MM + PS_SAFE_MM, apparel: 0, thermos: 1.5, pillow: 8, puzzle: PUZZLE_DEFAULT_BLEED_MM + PUZZLE_SAFE_INSIDE_MM };
 
 /** Trimmed sheet products (front + optional back, printed edge to edge and cut): business cards and flyers. */
 export const SHEET_STUDIO_KINDS = ["card", "flyer"] as const satisfies readonly StudioKind[];
@@ -102,6 +115,11 @@ export interface StudioSurfaceSpec extends Omit<StudioSurface, "layers"> {
   walkIn?: boolean;
   /** Thermos, upright design: the print file is this surface turned 90° counter-clockwise (its top at the file's left). */
   turned?: boolean;
+  /**
+   * Puzzle: the band outside the blank (`bleedMm`) is shaded in the editor as a business card's is —
+   * it is printed and runs past the edge — but, unlike `trimmed`, samples print and the checks are the cushion's.
+   */
+  bleedShade?: boolean;
 }
 
 /** The thermos print area as an upright design stands on it: the band on its end. */
@@ -146,9 +164,32 @@ export function pillowSpecs(specs: readonly StudioSurfaceSpec[], format: PillowF
   });
 }
 
-/** The surfaces this document is drawn on: the thermos area or the cushion format the design uses; other products unchanged. */
+/** Puzzle: lying (the default, as most photos are taken) or upright; the print file is the same, turned. */
+export const PUZZLE_FORMATS = ["wide", "tall"] as const;
+export type PuzzleFormat = (typeof PUZZLE_FORMATS)[number];
+
+/** The way a puzzle design (or its print file) lies; a square one counts as lying. */
+export function puzzleFormatOf(surface: Pick<StudioSurface, "widthMm" | "heightMm"> | undefined): PuzzleFormat {
+  return surface != null && surface.heightMm > surface.widthMm ? "tall" : "wide";
+}
+
+/** The same print file lying or standing: only the sides change places. */
+export function puzzleSpecs(specs: readonly StudioSurfaceSpec[], format: PuzzleFormat): StudioSurfaceSpec[] {
+  return specs.map((s) =>
+    puzzleFormatOf(s) === format || s.widthMm === s.heightMm ? s : { ...s, widthMm: s.heightMm, heightMm: s.widthMm, pxW: s.pxH, pxH: s.pxW },
+  );
+}
+
+/** Puzzle: the card's bleed (blank + bleed = the print file) and the safe band inside the blank. */
+export function puzzleBleedSpecs(specs: readonly StudioSurfaceSpec[], bleedMm: number | null | undefined): StudioSurfaceSpec[] {
+  if (bleedMm == null || !Number.isFinite(bleedMm) || bleedMm < 0) return [...specs];
+  return specs.map((s) => ({ ...s, bleedMm, safeMm: bleedMm + PUZZLE_SAFE_INSIDE_MM }));
+}
+
+/** The surfaces this document is drawn on: the thermos area or the cushion / puzzle format the design uses; other products unchanged. */
 export function specsForDoc(specs: readonly StudioSurfaceSpec[], doc: Pick<StudioDoc, "kind" | "surfaces">): StudioSurfaceSpec[] {
   if (doc.kind === "pillow") return pillowSpecs(specs, pillowFormatOf(doc.surfaces[0]));
+  if (doc.kind === "puzzle") return puzzleSpecs(specs, puzzleFormatOf(doc.surfaces[0]));
   if (doc.kind !== "thermos") return [...specs];
   return thermosSpecs(specs, doc.surfaces[0]?.id === THERMOS_TALL_ID ? "across" : "along");
 }
@@ -158,6 +199,25 @@ export function studioSurfaces(kind: StudioKind, print: PrintSizeCm = STUDIO_DEF
   const widthMm: number = Math.round(print.widthCm * 100) / 10;
   const heightMm: number = Math.round(print.heightCm * 100) / 10;
   const handle: number = Math.min(MUG_HANDLE_ZONE_MM, widthMm / 6);
+  if (kind === "puzzle") {
+    // One print file, lying by default whichever way the card keeps it.
+    const lying: boolean = widthMm >= heightMm;
+    const spec: StudioSurfaceSpec = {
+      id: SURFACE_ID.puzzle,
+      widthMm: lying ? widthMm : heightMm,
+      heightMm: lying ? heightMm : widthMm,
+      bleedMm: BLEED_MM.puzzle,
+      safeMm: SAFE_MM.puzzle,
+      background: null,
+      dpi: print.dpi,
+      pxW: cmToPx(lying ? print.widthCm : print.heightCm, print.dpi),
+      pxH: cmToPx(lying ? print.heightCm : print.widthCm, print.dpi),
+      zones: [],
+      seams: [],
+      bleedShade: true,
+    };
+    return [spec];
+  }
   if (isSheetKind(kind) || kind === "pillow") {
     const side = (id: string, optional: boolean): StudioSurfaceSpec => ({
       id,
@@ -229,6 +289,6 @@ export function initialSurfaceBases(specs: readonly StudioSurfaceSpec[]): Omit<S
  * every required one, and an optional one only when the document has it.
  */
 export function docSurfaceBases(doc: Pick<StudioDoc, "kind" | "surfaces">, specs: readonly StudioSurfaceSpec[]): Omit<StudioSurface, "layers">[] {
-  const own: readonly StudioSurfaceSpec[] = doc.kind === "pillow" ? specsForDoc(specs, doc) : thermosSpecs(specs, doc.surfaces[0]?.id === THERMOS_TALL_ID ? "across" : "along");
+  const own: readonly StudioSurfaceSpec[] = doc.kind === "pillow" || doc.kind === "puzzle" ? specsForDoc(specs, doc) : thermosSpecs(specs, doc.surfaces[0]?.id === THERMOS_TALL_ID ? "across" : "along");
   return own.filter((s, i) => i === 0 || !s.optional || doc.surfaces.some((d) => d.id === s.id)).map(surfaceBase);
 }

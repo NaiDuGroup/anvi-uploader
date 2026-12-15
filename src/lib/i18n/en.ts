@@ -1734,6 +1734,9 @@ export const en: TranslationDictionary = {
     fileFront: "File for the front",
     fileBack: "File for the back",
   },
+  puzzle: {
+    productPuzzle: "Puzzle",
+  },
   orderSend: {
     lost: "The connection was lost and the answer did not arrive. The order may already have been created. Change nothing and press the button again: a second order will not appear.",
     offline: "No connection to the server. Check your internet and try again.",

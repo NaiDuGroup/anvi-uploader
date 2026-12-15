@@ -17,10 +17,13 @@ function tiles(locale: Locale): { label: string; cls: string }[] {
 }
 
 describe("walk-in home: product tiles", () => {
-  it.each(["ro", "ru", "en"] as const)("%s: paper, mug, notebook, pen, thermos, pillow in two full rows", (locale) => {
+  it.each(["ro", "ru", "en"] as const)("%s: paper, mug, notebook, pen, thermos, pillow, puzzle in full rows", (locale) => {
     const t = walkInText(getDictionary(locale), locale);
     const all = tiles(locale);
-    expect(all.map((x) => x.label).slice(1)).toEqual([t.mug.productMug, t.notebook.productNotebook, t.pen.productPen, t.thermos.productThermos, t.pillow.productPillow]);
-    expect(all.some((x) => /col-span/.test(x.cls))).toBe(false);
+    expect(all.map((x) => x.label).slice(1)).toEqual([t.mug.productMug, t.notebook.productNotebook, t.pen.productPen, t.thermos.productThermos, t.pillow.productPillow, t.puzzle.productPuzzle]);
+    // Paper print (this page) across the three columns, then the products 3 + 3.
+    expect(all[0]!.cls).toMatch(/\bcol-span-3\b/);
+    expect(all.slice(1).some((x) => /col-span/.test(x.cls))).toBe(false);
+    expect((all.length - 1) % 3).toBe(0);
   });
 });

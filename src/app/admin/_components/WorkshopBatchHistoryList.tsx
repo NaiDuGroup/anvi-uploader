@@ -11,6 +11,7 @@
  * `createdAt + 180 days`. See `src/lib/workshopBatches/lifecycle.ts`.
  */
 
+import { puzzlesDict } from "@/lib/i18n/puzzles";
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Download, FileText, History, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -70,6 +71,12 @@ const ACCENT: Record<WorkshopBatchKind, { border: string; bg: string; text: stri
     bg: "bg-orange-50/30",
     text: "text-orange-900",
     badge: "border-orange-300 bg-white/70 text-orange-800",
+  },
+  puzzle: {
+    border: "border-teal-200",
+    bg: "bg-teal-50/30",
+    text: "text-teal-900",
+    badge: "border-teal-300 bg-white/70 text-teal-800",
   },
 };
 
@@ -174,7 +181,7 @@ export function WorkshopBatchHistoryList({ kind, refreshKey }: Props) {
         <div className={cn("flex items-center gap-2 min-w-0", accent.text)}>
           <History className="h-4 w-4 shrink-0" aria-hidden />
           <h2 className="text-sm font-semibold truncate">
-            {s.historyTitle(kind)}
+            {kind === "puzzle" ? puzzlesDict(locale).sheets.historyListTitle : s.historyTitle(kind)}
           </h2>
           {count > 0 && (
             <span

@@ -67,7 +67,7 @@ import type { PsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import { psStaffShortRu, psStaffSummaryRu } from "@/lib/storefront/printShop/text";
 import { uvZoneFilePaperType } from "@/lib/uv/uvConstants";
 import { pillowFilesProblem } from "@/lib/pillow/pillowArtwork";
-import { PILLOWS_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, SUBLIMATION_SIDES, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
+import { PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, SUBLIMATION_SIDES, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
 import { resolveShopLfLine, ShopLfLineError } from "./largeFormatShop";
 import { shopLfStaffSummaryRu, type ShopLfQuote } from "@/lib/storefront/largeFormat";
 import { shopDeliveryPriceMdl } from "./delivery";
@@ -665,6 +665,8 @@ export async function priceShopCheckout(
     req.locale,
   );
   const pillowVariants = await loadPillowVariantIds(req.lines.map((l) => l.quote));
+  // Puzzles: one picture, never a PDF (the sheets lay out pictures only).
+  const puzzleVariants = await loadPillowVariantIds(req.lines.map((l) => l.quote), PUZZLES_CATEGORY_CODE);
   const lines: PreparedLine[] = [];
   for (let i = 0; i < req.lines.length; i++) {
     const q = quote.lines[i];
@@ -719,6 +721,12 @@ export async function priceShopCheckout(
       const problem = pillowFilesProblem(
         p.line.sides ?? 1,
         (req.lines[i]!.files ?? []).map((f) => ({ fileName: f.fileName, fileKey: f.fileKey, side: f.zone })),
+      );
+      if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
+    } else if (p.line.kind === "sublimation" && puzzleVariants.has(p.line.variantId)) {
+      const problem = pillowFilesProblem(
+        1,
+        (req.lines[i]!.files ?? []).map((f) => ({ fileName: f.fileName, fileKey: f.fileKey })),
       );
       if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
     } else if (p.line.kind === "sublimation" && p.line.sides === 2) {
@@ -859,15 +867,15 @@ async function checkShopDtfItemLimits(
   return null;
 }
 
-/** Which of the cart's sublimation blanks are pillows (a file per side, pictures only). */
-async function loadPillowVariantIds(quotes: readonly unknown[]): Promise<Set<string>> {
+/** Which of the cart's sublimation blanks are pillows (a file per side, pictures only), or of `code` (puzzles). */
+async function loadPillowVariantIds(quotes: readonly unknown[], code: string = PILLOWS_CATEGORY_CODE): Promise<Set<string>> {
   const ids: string[] = quotes.flatMap((raw) => {
     const p = parsePublicQuoteLine(raw);
     return p.ok && p.line.kind === "sublimation" ? [p.line.variantId] : [];
   });
   if (ids.length === 0) return new Set();
   const rows = await prisma.stockVariant.findMany({
-    where: { id: { in: [...new Set(ids)] }, item: { category: { code: PILLOWS_CATEGORY_CODE } } },
+    where: { id: { in: [...new Set(ids)] }, item: { category: { code } } },
     select: { id: true },
   });
   return new Set(rows.map((r) => r.id));
@@ -1027,6 +1035,8 @@ async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions,
   const priceChanges: ShopPriceChange[] = [];
   /** PDF bytes read for page counts in this checkout. */
   const countBudget = { left: SHOP_PRINT_COUNT_BUDGET_BYTES };
+  /** `shop-orders/` copy made here → the buyer's upload it was copied from (the size check reads the upload). */
+  const uploadOfCopy = new Map<string, string>();
   for (let i = 0; i < lines.length; i++) {
     const { source } = lines[i]!;
     const copied: { fileKey: string; fileName: string; zone?: string }[] = [];
@@ -1047,6 +1057,7 @@ async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions,
         const f = batch[j]!;
         const key = keys[j];
         if (!key) return { status: 400, body: { error: "file_not_found", index: i, fileKey: f.fileKey } };
+        if (key !== f.fileKey) uploadOfCopy.set(key, f.fileKey);
         copied.push({ fileKey: key, fileName: f.fileName, ...(f.zone ? { zone: f.zone } : {}) });
       }
     }
@@ -1193,7 +1204,9 @@ async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions,
   for (let i = 0; i < resolved.length; i++) {
     if (lines[i]?.source.design || studioFiles[i]) continue;
     try {
-      await assertLineArtwork(artworkSourceOfResolved(resolved[i]!), resolved[i]!.input.files, { strict: true });
+      // Measured on the upload itself: the same submission sent twice at once writes the same copy meanwhile.
+      const files = resolved[i]!.input.files.map((f) => ({ ...f, fileUrl: uploadOfCopy.get(f.fileUrl) ?? f.fileUrl }));
+      await assertLineArtwork(artworkSourceOfResolved(resolved[i]!), files, { strict: true });
     } catch (e) {
       if (e instanceof ArtworkSizeError) {
         return { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: ARTWORK_SIZE_CODE, artwork: e.problem } };

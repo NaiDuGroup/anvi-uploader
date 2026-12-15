@@ -537,7 +537,8 @@ function StudioShopBody({
     },
     rightPanelTop: (api) => <QualityPanel api={api} />,
     // Business cards: no product preview over the canvas (flat card; the sides switch sits on top).
-    ...(isSheet ? {} : { canvasOverlay: (api: StudioEditorApi) => <StudioPreviewDock api={api} /> }),
+    // Puzzles neither: flat as the canvas, no 3D (the drawn puzzle is on «Оформление» and «Проверка»).
+    ...(isSheet || kind === "puzzle" ? {} : { canvasOverlay: (api: StudioEditorApi) => <StudioPreviewDock api={api} /> }),
     primaryAction: (api) =>
       phase === "edit" ? (
         <PrimaryAction

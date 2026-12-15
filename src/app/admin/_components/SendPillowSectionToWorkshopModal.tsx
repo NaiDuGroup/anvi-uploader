@@ -16,6 +16,7 @@ import type { WorkshopBoardSection } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { usePillowQualityNotes } from "./sublimation/PillowArtworkNotes";
 import { SheetSectionBatchModal } from "./SheetSectionBatchModal";
+import { itemNameIn } from "@/lib/sublimation/flatSheetBatch";
 
 interface Props {
   section: WorkshopBoardSection;
@@ -23,7 +24,7 @@ interface Props {
 }
 
 export default function SendPillowSectionToWorkshopModal({ section, onClose }: Props) {
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
   const s = t.pillows.sheets;
   // Once at mount: new orders show up on the next click.
   const [batch] = useState<PillowBatch>(() => pillowBatchFromSection(section));
@@ -73,7 +74,7 @@ export default function SendPillowSectionToWorkshopModal({ section, onClose }: P
             <ul className="mt-1 space-y-0.5">
               {batch.problems.map((p) => (
                 <li key={`${p.orderNumber}-${p.orderLineId}`}>
-                  №{p.orderNumber} · {p.itemName}: {s.problem(p.problem)}
+                  №{p.orderNumber} · {itemNameIn(p, locale)}: {s.problem(p.problem)}
                 </li>
               ))}
             </ul>

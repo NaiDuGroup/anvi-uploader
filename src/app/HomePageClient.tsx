@@ -43,9 +43,10 @@ import {
   Pencil,
   Link2,
   Loader2,
+  Puzzle,
 } from "lucide-react";
 
-type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos" | "/pillow";
+type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos" | "/pillow" | "/puzzle";
 
 type PaperType = "A0" | "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "other";
 
@@ -678,9 +679,9 @@ export default function HomePageClient({
         {step === 1 && (
           <div className="space-y-4">
             {/* Product type picker */}
-            {/* Six tiles: 3 + 3, filling both rows on every width. */}
+            {/* Seven tiles, full rows on every width: paper print (this page) across, then the six products 3 + 3. */}
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <div className="flex min-w-0 flex-col items-center gap-2 rounded-xl border-2 border-gold bg-gold-light px-1.5 py-3 sm:px-2 sm:py-4 cursor-default">
+              <div className="col-span-3 flex min-w-0 flex-row items-center justify-center gap-2 rounded-xl border-2 border-gold bg-gold-light px-1.5 py-2.5 sm:px-2 sm:py-3 cursor-default">
                 <Printer className="w-6 h-6 sm:w-7 sm:h-7 text-gold" />
                 <span className="text-xs sm:text-sm font-semibold text-gold-text text-center">{t.mug.productPaperPrint}</span>
               </div>
@@ -726,6 +727,15 @@ export default function HomePageClient({
                 label={t.pillow.productPillow}
                 loadingLabel={t.common.loading}
                 isLoading={isNavPending && navTarget === "/pillow"}
+                disabled={isNavPending}
+                onSelect={navigateToProduct}
+              />
+              <ProductNavCard
+                target="/puzzle"
+                icon={Puzzle}
+                label={t.puzzle.productPuzzle}
+                loadingLabel={t.common.loading}
+                isLoading={isNavPending && navTarget === "/puzzle"}
                 disabled={isNavPending}
                 onSelect={navigateToProduct}
               />

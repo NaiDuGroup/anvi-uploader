@@ -1743,6 +1743,9 @@ export const ro: TranslationDictionary = {
     fileFront: "Fișierul pentru față",
     fileBack: "Fișierul pentru spate",
   },
+  puzzle: {
+    productPuzzle: "Puzzle",
+  },
   orderSend: {
     lost: "Conexiunea s-a întrerupt și răspunsul nu a ajuns. Comanda poate fi deja creată. Nu schimbați nimic și apăsați butonul încă o dată: a doua comandă nu va apărea.",
     offline: "Nu există conexiune cu serverul. Verificați internetul și încercați din nou.",

@@ -1,5 +1,6 @@
 "use client";
 
+import { isFlatSheetCategory } from "@/lib/sublimation/flatSheet";
 import Link from "next/link";
 import { UvItemPicker } from "@/app/admin/_components/uv/UvItemPicker";
 import { marginPercentOnCostBasis, sellOnCostBasis } from "@/lib/accounting/vatBasis";
@@ -10,7 +11,6 @@ import type { SublimationCatalogJson, SublimationStockItemJson } from "@/lib/sub
 import { sublimationLineSource } from "@/lib/sublimation/parseSublimationLineData";
 import { sublimationComponentName } from "@/lib/sublimation/stockItems";
 import {
-  PILLOWS_CATEGORY_CODE,
   SUBLIMATION_MAX_DESCRIPTION,
   SUBLIMATION_MAX_NOTES,
   SUBLIMATION_SIDES,
@@ -53,7 +53,7 @@ export interface SublimationLineEditorProps {
   hideSecondSide?: boolean;
   /** File control of one side of a two-sided item. */
   renderSideFile?: (side: SublimationSide) => React.ReactNode;
-  /** Pillows: checks of the picture of one side (null = a one-sided row). */
+  /** Pillows, puzzles: checks of the picture of one side (null = a one-sided row). */
   renderArtworkNotes?: (side: SublimationSide | null) => React.ReactNode;
 }
 
@@ -86,7 +86,8 @@ export function SublimationLineEditor({
   const qty: number = sublimationDraftQuantity(value);
   const stock: number | undefined = item?.stockQuantity;
   const short: number = stock === undefined ? 0 : Math.max(0, qty - Math.max(0, stock));
-  const isPillow: boolean = item?.categoryCode === PILLOWS_CATEGORY_CODE;
+  // Pillows and puzzles: the picture is checked against the print size of the flat sheet.
+  const isFlatSheet: boolean = isFlatSheetCategory(item?.categoryCode);
   const data: SublimationLineData | null = quote.ok ? quote.data : null;
   const component = item?.component ?? null;
   const twoSided: boolean = !isClient && !hideSecondSide && value.twoSided === true;
@@ -211,13 +212,13 @@ export function SublimationLineEditor({
               <span className="w-14 shrink-0 text-[12px] font-semibold text-gray-700">{e.sides[side]}</span>
               <div className="min-w-0 flex-1">
                 {renderSideFile(side)}
-                {isPillow && renderArtworkNotes?.(side)}
+                {isFlatSheet && renderArtworkNotes?.(side)}
               </div>
             </div>
           ))}
         </div>
       )}
-      {!twoSided && isPillow && renderArtworkNotes?.(null)}
+      {!twoSided && isFlatSheet && renderArtworkNotes?.(null)}
 
       {data?.pricing.priceNotSet ? (
         <p className={cn("text-xs", hideCosts ? "text-gray-600" : "text-amber-700")}>

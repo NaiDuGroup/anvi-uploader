@@ -15,6 +15,8 @@ export const STUDIO_PRODUCT_PRINTS = {
   ],
   thermos: [{ widthCm: 17, heightCm: 2.5, dpi: 300 }],
   pillow: [{ widthCm: 29, heightCm: 29, dpi: 300 }],
+  // The PROMO puzzle's print file as its stock card keeps it (upright); the Studio lays it down.
+  puzzle: [{ widthCm: 29.6, heightCm: 41.1, dpi: 300 }],
   // Apparel has no templates (its zones are the DTF price-list formats, `apparel.ts`).
   apparel: [],
 } as const;

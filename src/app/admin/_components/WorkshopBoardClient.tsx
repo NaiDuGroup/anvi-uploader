@@ -49,6 +49,8 @@ import { PRODUCT_TYPE_UI } from "./workshopBoard/productTypeUi";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { pillowBatchFromSection, sectionHasPillows } from "@/lib/pillow/pillowBatch";
+import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBatch";
+import { puzzlesDict } from "@/lib/i18n/puzzles";
 import { FileThumbnailStrip, OpenFileContext, type LightboxFile } from "./workshopBoard/BoardFiles";
 import { BOARD_HIGHLIGHT_MS, BoardOrderPanelContext, useBoardOrderPanel, type BoardOrderHighlight } from "./workshopBoard/orderPanelContext";
 import { orderLinesOnBoard } from "@/lib/workshopBoard/orderOverviewAccess";
@@ -110,6 +112,10 @@ const LayoutPlannerModal = dynamic(
 );
 const SendNotebookSectionToWorkshopModal = dynamic(
   () => import("./SendNotebookSectionToWorkshopModal"),
+  { ssr: false },
+);
+const SendPuzzleSectionToWorkshopModal = dynamic(
+  () => import("./SendPuzzleSectionToWorkshopModal"),
   { ssr: false },
 );
 const SendPillowSectionToWorkshopModal = dynamic(
@@ -713,6 +719,7 @@ function BoardSection({
   onSendNotebookSection,
   onSendMugSection,
   onSendPillowSection,
+  onSendPuzzleSection,
 }: {
   section: WorkshopBoardSection;
   isWorkshop: boolean;
@@ -728,8 +735,10 @@ function BoardSection({
   onSendMugSection: (section: WorkshopBoardSection) => void;
   /** Only fires for the sublimation section with pillows. Opens the A3 sheet auto-batcher modal. */
   onSendPillowSection: (section: WorkshopBoardSection) => void;
+  /** Only fires for the sublimation section with puzzles. Opens the puzzle sheet auto-batcher modal. */
+  onSendPuzzleSection: (section: WorkshopBoardSection) => void;
 }) {
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
   const [collapsed, setCollapsed] = useState(false);
   const { highlight } = useBoardOrderPanel();
   useEffect(() => {
@@ -765,6 +774,13 @@ function BoardSection({
     [pt, section],
   );
   const pillowsNothing: boolean = pillows != null && pillows.tiles.length === 0 && pillows.problems.length === 0;
+  // Puzzles of the sublimation section: prints waiting for their sheets (null = no puzzles here).
+  const puzzles = useMemo(
+    () => (pt === "sublimation_print" && sectionHasPuzzles(section) ? puzzleBatchFromSection(section) : null),
+    [pt, section],
+  );
+  const puzzlesNothing: boolean = puzzles != null && puzzles.tiles.length === 0 && puzzles.problems.length === 0;
+  const puzzleText = puzzlesDict(locale).sheets;
 
   const ui = PRODUCT_TYPE_UI[pt];
   const SectionIcon = ui.icon;
@@ -843,6 +859,21 @@ function BoardSection({
             >
               <Send className="h-3.5 w-3.5" aria-hidden />
               {t.pillows.sheets.cta(pillows.tiles.length)}
+            </Button>
+          )}
+          {puzzles && (
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              data-testid="puzzle-sheets-cta"
+              onClick={() => onSendPuzzleSection(section)}
+              disabled={puzzlesNothing}
+              title={puzzlesNothing ? puzzleText.nothing : undefined}
+              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden />
+              {puzzleText.cta(puzzles.tiles.length)}
             </Button>
           )}
           <button
@@ -1005,6 +1036,8 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
 
   // Same idea for the mug section → A4 sheet auto-batcher.
   const [sendPillowModalSection, setSendPillowModalSection] =
+    useState<WorkshopBoardSection | null>(null);
+  const [sendPuzzleModalSection, setSendPuzzleModalSection] =
     useState<WorkshopBoardSection | null>(null);
   const [sendMugModalSection, setSendMugModalSection] =
     useState<WorkshopBoardSection | null>(null);
@@ -1404,6 +1437,19 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
         />
       )}
 
+      {/* Puzzle sheet auto-batcher modal */}
+      {sendPuzzleModalSection && (
+        <SendPuzzleSectionToWorkshopModal
+          section={sendPuzzleModalSection}
+          onClose={(didWork) => {
+            setSendPuzzleModalSection(null);
+            if (didWork) {
+              fetchBoard(true).catch(() => {});
+            }
+          }}
+        />
+      )}
+
       {/* «Весь заказ» panel (comments and the file viewer open above it) */}
       {panelOrder && (
         <OrderOverviewDrawer
@@ -1529,6 +1575,7 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
             onSendNotebookSection={setSendModalSection}
             onSendMugSection={setSendMugModalSection}
             onSendPillowSection={setSendPillowModalSection}
+            onSendPuzzleSection={setSendPuzzleModalSection}
           />
         ))}
       </main>

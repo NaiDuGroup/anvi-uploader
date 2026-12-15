@@ -9,7 +9,7 @@ import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
-import { expectNarrowLayoutFits } from "./narrowLayout";
+import { expectNarrowLayoutFits, widerFont } from "./narrowLayout";
 
 function databaseUrl(): string {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -301,9 +301,10 @@ test("the visitor's words stay his and go when he wipes them; a text left as the
 
 test.describe("a 320 px phone", () => {
   test.use({ viewport: { width: 320, height: 640 } });
-  for (const lang of ["ru", "ro", "en"] as const) {
-    test(`${lang}: the five steps and the editor's tabs fit`, async ({ page }) => {
+  for (const [lang, wide] of [["ru", false], ["ro", false], ["en", false], ["ru", true]] as const) {
+    test(`${lang}${wide ? ", a wider font" : ""}: the five steps and the editor's tabs fit`, async ({ page }) => {
       test.setTimeout(90_000);
+      if (wide) await widerFont(page);
       await page.addInitScript((l) => localStorage.setItem("print-upload-lang", l), lang);
       await page.goto("/mug");
       await page.locator('[data-walkin-model="other"]').tap();

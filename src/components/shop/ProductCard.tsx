@@ -48,7 +48,7 @@ export function ProductCard({
   const underBadge: boolean = product.badge != null && product.studioKind === "thermos";
   const guest = section && section !== product.category ? product.alsoIn?.find((a) => a.category === section) : undefined;
   return (
-    <Link href={href(`/shop/p/${product.slug}${guest ? `?occasion=${guest.occasion}` : ""}`)} className="group flex flex-col gap-2.5 no-underline">
+    <Link href={href(`/shop/p/${product.slug}${guest?.occasion ? `?occasion=${guest.occasion}` : ""}`)} className="group flex flex-col gap-2.5 no-underline">
       <div className="relative">
         <ShopImg
           src={guest?.image ?? product.image}
