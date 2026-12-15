@@ -82,12 +82,12 @@ import {
 import { findOrCreateShopCustomer } from "./account/customers";
 import { loadReusableShopFiles } from "./account/data";
 import { copyUploadToShopOrders, readShopFileIfSmall } from "./shopFiles";
-import { applyShopDesign, shopDesignApprovalProblem, studioFileProblem } from "./designLine";
+import { applyShopDesign, ownFileProblem, shopDesignApprovalProblem, studioFileProblem, studioOnlyEditor } from "./designLine";
 import { shopStockCheckEnabled } from "./stockSwitch";
 import { dtfGarmentStockItemId, shopDtfItemLimitError, type ShopDtfItemRow } from "./dtfItemLimits";
 import { shopUvItemZoneError, withCardPrintNorms, type ShopUvItemRow } from "./uvItemZones";
 import type { ShopEditorKind, ShopStudioFile } from "@/lib/storefront/design";
-import type { ShopProductConfig } from "@/lib/storefront/catalogConfig";
+import { shopUvItemProductForSku, type ShopProductConfig } from "@/lib/storefront/catalogConfig";
 import { loadShopProductConfigs } from "@/lib/storefront/shopConfigServer";
 import {
   dtfStockItemIds,
@@ -692,6 +692,15 @@ export async function priceShopCheckout(
     const approval = shopDesignApprovalProblem(req.lines[i]!.design, p.line as ShopQuoteLine);
     if (approval) {
       return { ok: false, response: { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: approval } } };
+    }
+    // Mug / notebook / pen / thermos: a design skips the size check of its file, so it must be a real one.
+    const uvStudioKind: string | null =
+      p.line.kind === "uv" && p.line.source === "stock" && p.line.variantId
+        ? (shopUvItemProductForSku(uvItems.get(p.line.variantId)?.sku ?? "", products)?.studioKind ?? null)
+        : null;
+    const forged = ownFileProblem({ editor: studioOnlyEditor(p.line.kind, uvStudioKind), quoteKind: p.line.kind, design: req.lines[i]!.design });
+    if (forged) {
+      return { ok: false, response: { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: forged } } };
     }
     if (kindNeedsFile(p.line.kind) && !(req.lines[i]!.files?.length)) {
       return { ok: false, response: invalid({ [`lines.${i}.files`]: "required" }) };

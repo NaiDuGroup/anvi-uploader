@@ -16,6 +16,7 @@ import {
   type ShirtSide,
 } from "@/lib/storefront/dtfPrint";
 import { kindNeedsFile, simpleQuoteKind } from "@/lib/storefront/fileRules";
+import { handOwnFileToStudio, isOwnFileStudioKind, ownFileOpens } from "@/lib/studio/ownFile";
 import { productEditorKind, productStudioKind, shopEditorPath, studioEditorPath, type ShopStudioFile } from "@/lib/storefront/design";
 import { designRequestKindOf } from "@/lib/studio/designerHelp";
 import { DesignerHelpButton } from "./studio/DesignerHelp";
@@ -511,6 +512,20 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         }),
       )
     : null;
+  /**
+   * «Ajustează în editor» on a refused file: a mug / notebook / pen / thermos opens the Studio with that file over
+   * the whole print area, to frame it, see it in 3D and approve it (`ownFile.ts`). The page is left in-app (a full
+   * load would lose the file); other products open their editor as before.
+   */
+  const openToFit = (file: File | null) => {
+    if (!editorLink) return;
+    if (studioKind && isOwnFileStudioKind(studioKind) && file && ownFileOpens(file)) {
+      handOwnFileToStudio(studioKind, product.slug, file);
+      router.push(href(studioEditorPath(studioKind, { slug: product.slug, variant: product.mode === "simple" ? optionKey : null, fresh: true })));
+      return;
+    }
+    window.location.assign(editorLink);
+  };
   // «Помощь дизайнера» stays with the Studio flag (staff / testers) until the owner switches Studio on for everyone.
   const designerKind = extras.studioOn ? designRequestKindOf(product) : null;
 
@@ -683,7 +698,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   // One exact layout size (the server refuses another): mugs, notebooks, pens and UV items whose
                   // card fixes the print (`lineArtwork.ts`); the editor fits a picture that is not.
                   exactCm={z === zoneKeys[0] ? exactLayoutCm : null}
-                  onFit={editorLink ? () => window.location.assign(editorLink) : undefined}
+                  onFit={editorLink ? (file) => openToFit(file) : undefined}
                 />
               );
             })}

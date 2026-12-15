@@ -19,7 +19,9 @@ import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { loadStudioFields } from "@/lib/studio/fieldsStore";
 import { studioShopT } from "@/lib/studio/i18n.shop";
 import { studioStartT } from "@/lib/studio/i18n.start";
-import { isPenFormDoc } from "@/lib/studio/penForm";
+import { PEN_FORM_EMPTY, isPenFormDoc, penFormDoc, penFormLayout } from "@/lib/studio/penForm";
+import { isOwnFilePdf, ownFileDoc, takeOwnFileForStudio } from "@/lib/studio/ownFile";
+import { pdfPagePicture } from "@/lib/studio/pdfPicture";
 import { isStudioCartLine, studioLineQuantity, studioQuoteLine } from "@/lib/studio/productLine";
 import type { StudioStarter } from "@/lib/studio/personalise";
 import { STUDIO_COLOR_FIELD_KEYS, fieldsFromDoc, type StudioFields } from "@/lib/studio/smartFields";
@@ -204,7 +206,7 @@ function StudioShopBody({
   /** The step the cart line just added is opened again on. */
   openAt?: StudioHostPhase | null;
 }) {
-  const { lang, href } = useShopLang();
+  const { lang, href, t: shopT } = useShopLang();
   // In the constructor's steps (mug, notebook, pen, thermos, pillow).
   const host = useStudioHost();
   // Another page's order flow instead of the cart: nothing is read from or kept in this browser.
@@ -440,7 +442,30 @@ function StudioShopBody({
   }, [phase, crossSell, targets.length, lang]);
 
   // ─── First document ──────────────────────────────────────────────────
-  const initialDoc: StudioExtensions["initialDoc"] = async ({ specs, setVariant }) => {
+  const initialDoc: StudioExtensions["initialDoc"] = async ({ specs, setVariant, assets }) => {
+    // «Ajustează în editor» on the product page: the refused file over the whole print area, to frame and approve.
+    const own: File | null = walkIn ? null : takeOwnFileForStudio(kind, product.slug);
+    if (own) {
+      try {
+        const pdf = isOwnFilePdf(own) ? await pdfPagePicture(own, specs[0]!) : null;
+        const a = await assets.addFile(pdf?.picture ?? own);
+        const photo = { localId: a.localId, naturalW: a.naturalW, naturalH: a.naturalH, mime: a.mime };
+        setNote(pdf && pdf.pages > 1 ? constructorT(lang)("pdfFirst", { n: pdf.pages }) : null);
+        if (isPen) {
+          // Pens: the file is the logo of the form (laid out whole on the barrel).
+          const base: StudioDoc = emptyStudioDoc(kind, initialSurfaceBases(specs));
+          setPhase("form");
+          return penFormDoc(base, penFormLayout(specs[0]!, { ...PEN_FORM_EMPTY, logo: photo }, "#000000", measureText));
+        }
+        setPhase("personalise");
+        return ownFileDoc(kind, specs, photo);
+      } catch (e) {
+        console.error("[studio] own file:", e);
+        setNote(isOwnFilePdf(own) ? constructorT(lang)("pdfHere") : shopT("uploadFailed"));
+        setPhase(startPhase);
+        return null;
+      }
+    }
     if (editLine?.design?.studio) {
       const stored = await loadDoc(editLine.design.studio.docId);
       if (stored) {

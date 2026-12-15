@@ -80,13 +80,15 @@ export function ArtworkUpload({
    * cannot be read, is refused before it is uploaded — the server refuses it too.
    */
   exactCm?: { widthCm: number; heightCm: number } | null;
-  /** «Подогнать»: opens the editor, where the picture is fitted to the print area. */
-  onFit?: () => void;
+  /** «Подогнать»: opens the editor, where the picture is fitted to the print area (the refused file goes along). */
+  onFit?: (file: File | null) => void;
 }) {
   const { t, lang } = useShopLang();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const token = useRef(0);
+  /** The file just refused for its size: «Ajustează în editor» takes it to the editor. */
+  const refused = useRef<File | null>(null);
 
   /** A file standing on its end (2.5 × 17): measured and described as such, never taken for a wrong shape. */
   const uprightCm = lidEnd && printCm ? { widthCm: printCm.heightCm, heightCm: printCm.widthCm } : null;
@@ -117,6 +119,7 @@ export function ArtworkUpload({
             : problem.actual
               ? t("fileExactSize", { size, actual: shopCmSizeText(problem.actual.widthCm, problem.actual.heightCm, lang) })
               : t("fileExactShape", { size });
+        refused.current = file;
         onChange({ status: "error", name: file.name, message, fit: problem.reason !== "unreadable" });
         if (inputRef.current) inputRef.current.value = "";
         return;
@@ -191,7 +194,7 @@ export function ArtworkUpload({
           {value?.status === "error" && value.fit && onFit ? (
             <button
               type="button"
-              onClick={onFit}
+              onClick={() => onFit(refused.current)}
               data-artwork-fit
               className="inline-flex min-h-11 w-fit items-center rounded-[10px] bg-(--ink) px-4 text-sm font-bold text-white"
             >

@@ -254,6 +254,7 @@ export function lineUnavailableText(
   }
   if (out.code === "studio_other_variant") return t("errLineDesignOtherVariant", { title });
   if (out.code === "studio_file_other_variant") return t("errLineStudioFileOtherVariant", { title });
+  if (out.code === "own_file_needs_design") return t("errLineOwnFileStudio", { title });
   if (out.code === "uv_zone_side_unavailable") return t("errLineUvOneSide", { title });
   if ((out.code === "artwork_size" || out.code === "thermos_artwork_size") && out.artwork) {
     const size: string = shopCmSizeText(out.artwork.needed.widthCm, out.artwork.needed.heightCm, shopLangOfT(t));

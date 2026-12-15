@@ -189,6 +189,18 @@ describe("runShopCheckout with an editor line", () => {
     expect(args.shopLineData[0]).toMatchObject({ kind: "mug", editor: "mug" });
   });
 
+  it("a made-up design (another kind, or a Studio one never approved) is refused: it would skip the size check", async () => {
+    const forged = { ...checkoutLine(editorLine()), design: { editor: "pen", layout: LAYOUT } };
+    expect(await runShopCheckout(checkoutBody([forged]), { NODE_ENV: "development" })).toMatchObject({
+      status: 422,
+      body: { error: "line_unavailable", index: 0, code: "own_file_needs_design" },
+    });
+    const unapproved = { ...checkoutLine(editorLine()), design: { editor: "mug", layout: { ...LAYOUT, templateId: "studio:foto" } } };
+    expect((await runShopCheckout(checkoutBody([unapproved]), { NODE_ENV: "development" })).status).toBe(422);
+    expect(files.copyUploadToShopOrders).not.toHaveBeenCalled();
+    expect(create.createOrderWithResolvedLines).not.toHaveBeenCalled();
+  });
+
   it("an uploaded-file line stays as before (no layout, no paper type)", async () => {
     const { design: _d, ...plain } = editorLine();
     void _d;

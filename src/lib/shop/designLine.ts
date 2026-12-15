@@ -12,6 +12,7 @@ import {
 import type { ShopQuoteLine } from "@/lib/storefront/types";
 import type { AdminOrderLineInput, FileInput } from "@/lib/validations";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
+import { isOwnFileStudioKind, type OwnFileStudioKind } from "@/lib/storefront/ownFileLine";
 
 /**
  * Checkout side of a storefront design line (made in the shop-mode editor):
@@ -132,4 +133,35 @@ export function applyShopDesign(input: AdminOrderLineInput, design: ShopCheckout
     case "pen":
       return { ...input, files, penLayoutData: layout };
   }
+}
+
+/**
+ * The kind a design of this line must be: mug / notebook / pen lines by their quote kind, UV stock lines by
+ * their product's Studio kind (UV mugs, pens, thermoses); null for the rest. Pure.
+ */
+export function studioOnlyEditor(quoteKind: string, uvProductStudioKind?: string | null): OwnFileStudioKind | null {
+  if (quoteKind === "mug" || quoteKind === "notebook" || quoteKind === "pen") return quoteKind;
+  return quoteKind === "uv" && isOwnFileStudioKind(uvProductStudioKind) ? uvProductStudioKind : null;
+}
+
+/**
+ * A design sent with a mug / notebook / pen / thermos line skips the exact-size check of its file (the
+ * editor drew it on the zone), so it must be a real one (`own_file_needs_design` otherwise): of this very
+ * product kind; one made in ANVI Studio approved by the customer; a UV item (UV mug / pen, thermos) has no
+ * older editor, so its design is a Studio one. A file without a design is measured like any other. Pure.
+ */
+export function ownFileProblem(args: {
+  editor: OwnFileStudioKind | null;
+  /** The line's quote kind (`mug` / `notebook` / `pen` may carry a design of the old editor). */
+  quoteKind: string;
+  design?: ShopCheckoutDesign;
+}): "own_file_needs_design" | null {
+  const { editor, design } = args;
+  if (!editor || !design) return null;
+  if (design.editor !== editor) return "own_file_needs_design";
+  const studio: boolean = isStudioTemplateId(design.layout.templateId);
+  const oldEditor: boolean = args.quoteKind === editor && editor !== "thermos";
+  if (!studio && !oldEditor) return "own_file_needs_design";
+  if (studio && !design.studio?.approvedAt) return "own_file_needs_design";
+  return null;
 }
