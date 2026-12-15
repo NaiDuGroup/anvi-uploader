@@ -50,6 +50,9 @@ import type { SublimationLineData } from "@/lib/sublimation/types";
 import type { SublimationLineFacts } from "@/lib/workshopBoard/types";
 import type { WorkshopOrderOverview } from "@/lib/workshopBoard/orderOverviewTypes";
 import { OPENING_NOTE_PREFIX, PUZZLES, seedPuzzles } from "../../scripts/seed-puzzles";
+import { runShopCheckout } from "@/lib/shop/checkout";
+import { EMPTY_SHOP_LISTING } from "@/lib/storefront/shopListing";
+import { loadShopCatalog } from "@/lib/storefront/catalog";
 
 function req(url: string, method: string, body?: unknown): NextRequest {
   return new NextRequest(`http://localhost${url}`, {
@@ -70,6 +73,8 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
   let dealerToken: string;
   const orderIds: string[] = [];
   const variant = new Map<string, string>();
+  /** Stock of the seeded puzzles before the tests changed it: put back at the end. */
+  const stockBefore = new Map<string, string>();
   const promo = () => variant.get("PUZZLE-PROMO-A3-300")!;
 
   const stock = async (id: string): Promise<number> =>
@@ -116,6 +121,8 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
     cookieJar.admin = staffToken;
     for (const id of orderIds) await deleteOrder(req(`/api/orders/${id}`, "DELETE"), ctx(id)).catch(() => {});
     await prisma.order.deleteMany({ where: { OR: [{ id: { in: orderIds } }, { clientId: dealerCustomerId }] } });
+    // The tests set the shelf counts by hand: back to what they were.
+    for (const [id, qty] of stockBefore) await prisma.stockVariant.update({ where: { id }, data: { stockQuantity: qty } });
     await prisma.user.deleteMany({ where: { id: { in: [dealerUserId, staffId] } } });
     await prisma.studioCustomer.deleteMany({ where: { id: dealerCustomerId } });
     await prisma.$disconnect();
@@ -131,6 +138,7 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
     });
     expect(rows).toHaveLength(5);
     for (const r of rows) variant.set(r.sku, r.id);
+    for (const r of rows) stockBefore.set(r.id, r.stockQuantity.toString());
     const before = new Map<string, number>();
     for (const r of rows) before.set(r.sku, Number(r.stockQuantity));
 
@@ -163,8 +171,13 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
       null,
       "SB-PZ29-40",
     ]);
+    // Old cards of the first migration (no print size): switched off, never offered.
+    const old = await prisma.stockItem.findMany({ where: { sku: { in: ["PUZZLE", "PUZZLE-MAGNET"] } } });
+    expect(old.every((o) => !o.isActive)).toBe(true);
+    expect(rows.find((r) => r.sku === "PUZZLE-A3-42X30")!.item.attributes).toMatchObject({ sheetFormat: "a3plus" });
     // The wizard catalog: print file as the print area, the blank and sheet, dealer price required.
     const { items } = await loadSublimationCatalog();
+    expect(items.filter((i) => i.categoryCode === "puzzles").every((i) => i.printArea != null)).toBe(true);
     expect(items.find((i) => i.id === promo())).toMatchObject({
       printArea: { widthCm: 29.6, heightCm: 41.1 },
       puzzle: { blank: { widthCm: 29, heightCm: 40.5 }, bleedMm: 3, sheet: "a3" },
@@ -311,6 +324,51 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
       expect(JSON.stringify(overview)).toContain('"sheet":"a3plus"');
     } finally {
       await prisma.stockItem.update({ where: { id: item.itemId }, data: { attributes: attrs as object } });
+    }
+  });
+
+  it("anvi.md: a published puzzle takes pictures only — a PDF is refused at checkout", async () => {
+    const v = await prisma.stockVariant.findUniqueOrThrow({ where: { id: promo() }, include: { item: true } });
+    const slug = `pazl-it-${stamp}`;
+    await prisma.stockItem.update({
+      where: { id: v.itemId },
+      data: {
+        imageUrl: "catalog/stock/it-puzzle.png",
+        shopListing: {
+          ...EMPTY_SHOP_LISTING,
+          visible: true,
+          category: "jocuri",
+          slug,
+          name: { ro: "Puzzle IT", ru: "Пазл IT", en: "" },
+          optionLabel: { ro: "A3", ru: "A3", en: "" },
+        },
+      },
+    });
+    try {
+      const catalog = await loadShopCatalog("ru");
+      const product = catalog.products.find((p) => p.slug === slug);
+      expect(product).toMatchObject({ simpleKind: "sublItem", imagesOnly: true });
+      const body = (name: string) => ({
+        customer: { name: `IT puzzle ${stamp}`, phone, email: `it-puzzle-${stamp}@example.test` },
+        delivery: { method: "pickup" },
+        locale: "ru",
+        acceptTerms: true,
+        total: 1,
+        lines: [
+          {
+            title: "Пазл",
+            quote: { kind: "sublimation", variantId: promo(), quantity: 1 },
+            files: [{ fileKey: `uploads/1700000000000-itPzl${stamp}-${name}`, fileName: name }],
+          },
+        ],
+      });
+      const before = await prisma.order.count();
+      const r = await runShopCheckout(body("a.pdf"), { NODE_ENV: "test" }, { payOnDelivery: true });
+      expect([r.status, JSON.stringify(r.body)]).toEqual([400, expect.stringContaining("not_image")]);
+      expect(await prisma.order.count()).toBe(before);
+    } finally {
+      await prisma.stockItem.update({ where: { id: v.itemId }, data: { imageUrl: v.item.imageUrl, shopListing: v.item.shopListing ?? undefined } });
+      if (v.item.shopListing == null) await prisma.$executeRaw`UPDATE stock_items SET shop_listing = NULL WHERE id = ${v.itemId}`;
     }
   });
 });

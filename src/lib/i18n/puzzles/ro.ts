@@ -21,8 +21,9 @@ export const puzzlesRo: PuzzlesDictionary = {
   sizes: (blank, file) => (blank ? `puzzle ${blank}, fișier ${file}` : `fișier ${file}`),
   artwork: {
     ratioOff: (file) => `Proporțiile fișierului diferă de puzzle (fișier ${file}): pe margini vor rămâne câmpuri albe`,
+    cropped: (file, pct) => `Proporțiile fișierului diferă de puzzle (fișier ${file}): imaginea acoperă tot puzzle-ul, pe margini se taie ${pct} %`,
     lowRes: (dpi, size) => `Prea puțini pixeli: ${dpi} dpi la ${size} — va ieși neclar (minim 150, ideal 300)`,
-    turned: "Imaginea este culcată: pe coală va fi rotită",
+    turned: "Imaginea este culcată — rotită, pe puzzle stă după dimensiunea fișierului",
   },
   sheets: {
     cta: (n) => (n === 0 ? "Puzzle: coli" : `Puzzle · ${prints(n)}`),
@@ -38,7 +39,7 @@ export const puzzlesRo: PuzzlesDictionary = {
     },
     geometryHint:
       "Fișierul puzzle-ului (puzzle + margini) în mărime naturală, 300 DPI, fără contur și linii de tăiere: marginea este câmpul. Puzzle-urile mici — câteva pe coală, rotite dacă așa încap mai multe. Nu se oglindește, ca și colile de căni. Tipăriți la scara 100%.",
-    aspectWarnings: (n) => `Verificați ${n} ${n === 1 ? "fișier" : "fișiere"}: proporțiile diferă de puzzle, pe margini vor rămâne câmpuri albe`,
+    aspectWarnings: (n) => `Verificați ${n} ${n === 1 ? "fișier" : "fișiere"}: proporțiile diferă de puzzle: se taie marginea sau rămân câmpuri albe`,
     problemsTitle: "Nu intră în coli:",
     qualityTitle: "Verificați imaginile:",
     problem: (p) => {

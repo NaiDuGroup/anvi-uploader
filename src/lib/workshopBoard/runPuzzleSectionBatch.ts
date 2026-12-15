@@ -16,6 +16,7 @@ import {
   splitPuzzleTilesIntoSheets,
   type PuzzleTile,
 } from "@/lib/puzzle/puzzleBatch";
+import { checkExactArtwork } from "@/lib/puzzle/puzzleArtwork";
 import { FlatSheetPdf, prepareFlatSheetImage, type FlatSheetPdfImage } from "@/lib/sublimation/flatSheetPdf";
 import { WORKSHOP_BATCH_MAX_BYTES } from "@/lib/workshopBatches/limits";
 import { fetchBoardSection } from "./fetchBoardSection";
@@ -49,7 +50,15 @@ export function puzzleSheetsProduct(partMaxBytes: number = PART_MAX_BYTES): Shee
             const key = imageKey(tile);
             const image =
               images.get(key) ??
-              (await prepareFlatSheetImage(files[i]!, { sizeOf: () => tile.printSize, geometry, dpi: PUZZLE_SHEET_DPI }));
+              (await prepareFlatSheetImage(files[i]!, {
+                sizeOf: () => tile.printSize,
+                geometry,
+                dpi: PUZZLE_SHEET_DPI,
+                placement: (px) => {
+                  const check = checkExactArtwork(px, tile.printSize);
+                  return { turned: check?.turned ?? false, fit: check?.fit ?? "contain" };
+                },
+              }));
             images.set(key, image);
             onSheet.push(image);
           }

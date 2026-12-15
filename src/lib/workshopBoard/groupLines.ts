@@ -343,6 +343,15 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
       source: item ? "stock" : "client",
       variantId: item?.variantId ?? null,
       itemName: item ? sublimationItemDisplayName(item, "ru") : `изделие клиента: ${client?.description ?? "—"}`,
+      ...(item
+        ? {
+            itemNames: {
+              ro: sublimationItemDisplayName(item, "ro"),
+              ru: sublimationItemDisplayName(item, "ru"),
+              en: sublimationItemDisplayName(item, "en"),
+            },
+          }
+        : {}),
       sku: item?.sku ?? null,
       colorHex: item?.colorHex ?? null,
       categoryCode: item?.categoryCode ?? null,

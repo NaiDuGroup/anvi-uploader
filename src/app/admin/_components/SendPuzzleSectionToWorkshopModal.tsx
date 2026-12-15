@@ -17,6 +17,7 @@ import type { WorkshopBoardSection } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { usePuzzleQualityNotes } from "./sublimation/usePuzzleQualityNotes";
 import { SheetSectionBatchModal } from "./SheetSectionBatchModal";
+import { itemNameIn } from "@/lib/sublimation/flatSheetBatch";
 
 interface Props {
   section: WorkshopBoardSection;
@@ -73,7 +74,7 @@ export default function SendPuzzleSectionToWorkshopModal({ section, onClose }: P
               <ul className="mt-1 space-y-0.5">
                 {batch.problems.map((p) => (
                   <li key={`${p.orderNumber}-${p.orderLineId}`}>
-                    №{p.orderNumber} · {p.itemName}: {s.problem(p.problem)}
+                    №{p.orderNumber} · {itemNameIn(p, locale)}: {s.problem(p.problem)}
                   </li>
                 ))}
               </ul>

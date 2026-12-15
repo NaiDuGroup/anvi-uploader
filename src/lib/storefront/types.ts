@@ -293,6 +293,8 @@ export interface ShopProduct {
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (PARTAS) or a pen set printed on its case (KIOTO); default a pen. */
   studioPenShape?: "pencil" | "case";
+  /** Own file must be a picture: PNG, JPG or WEBP (puzzles). */
+  imagesOnly?: true;
   /** Print size the artwork check uses for simple products (cm). */
   printAreaCm: { widthCm: number; heightCm: number } | null;
   /** Every option has a balance of 0: the card says «made to order · +N days». */

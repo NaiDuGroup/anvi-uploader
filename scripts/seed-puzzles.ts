@@ -16,12 +16,16 @@
  * supplier price with VAT, only a cost hint until the first receipt. Dealer
  * prices stay empty: a dealer's puzzle waits for the studio's price. The old
  * formats are sold by staff and dealers only (never on the shop); switch
- * their card off when they run out.
+ * their card off when they run out. The 42 × 30 one prints on A3+ (its file
+ * does not fit A3). Other active cards of «Пазлы» without a print size (the
+ * «Пазл» / «Пазл магнитный» of the first migration) are switched off.
  */
 import { Prisma, PrismaClient } from "@prisma/client";
 import { UV_PRINT_HEIGHT_KEY, UV_PRINT_WIDTH_KEY } from "../src/lib/uv/uvConstants";
 import { PUZZLES_CATEGORY_CODE, SUBLIMATION_PRINT_METHOD } from "../src/lib/sublimation/sublimationConstants";
-import { FLAT_SHEET_ATTR, printFileSizeCm } from "../src/lib/sublimation/flatSheet";
+import { FLAT_SHEET_ATTR, FLAT_SHEET_SIZES, printFileSizeCm, type FlatSheetFormat } from "../src/lib/sublimation/flatSheet";
+import { puzzleSheetCapacity } from "../src/lib/puzzle/puzzleSheet";
+import { stockItemPrintArea } from "../src/lib/uv/stockItems";
 import { adjustToActual } from "../src/lib/stock/unified/ledger";
 
 type Names = { nameRo: string; nameRu: string; nameEn: string };
@@ -40,12 +44,15 @@ export interface PuzzleSeedRow extends Names {
   onShelf: number;
   /** Will be published on anvi.md later (with a photo, through «Показывать на сайте»). */
   forShop: boolean;
+  /** Sublimation paper it prints on (A3 unless its file is larger). */
+  sheet: FlatSheetFormat;
   note: string;
 }
 
 export const PUZZLES: readonly PuzzleSeedRow[] = [
   {
     sku: "PUZZLE-PROMO-A3-300",
+    sheet: "a3",
     supplierCode: "SB-PZ29-40",
     blankWidthCm: 29,
     blankHeightCm: 40.5,
@@ -61,6 +68,7 @@ export const PUZZLES: readonly PuzzleSeedRow[] = [
   },
   {
     sku: "PUZZLE-A3-42X30",
+    sheet: "a3plus",
     supplierCode: null,
     blankWidthCm: 42,
     blankHeightCm: 30,
@@ -76,6 +84,7 @@ export const PUZZLES: readonly PuzzleSeedRow[] = [
   },
   {
     sku: "PUZZLE-INPRINT-A4",
+    sheet: "a3",
     supplierCode: null,
     blankWidthCm: 29.7,
     blankHeightCm: 21,
@@ -91,6 +100,7 @@ export const PUZZLES: readonly PuzzleSeedRow[] = [
   },
   {
     sku: "PUZZLE-MAGNET-185X275",
+    sheet: "a3",
     supplierCode: null,
     blankWidthCm: 18.5,
     blankHeightCm: 27.5,
@@ -106,6 +116,7 @@ export const PUZZLES: readonly PuzzleSeedRow[] = [
   },
   {
     sku: "PUZZLE-MAGNET-A3-277X307",
+    sheet: "a3",
     supplierCode: null,
     blankWidthCm: 27.7,
     blankHeightCm: 30.7,
@@ -136,7 +147,7 @@ export function puzzleAttributes(row: PuzzleSeedRow): Prisma.InputJsonObject {
     [FLAT_SHEET_ATTR.blankWidth]: row.blankWidthCm,
     [FLAT_SHEET_ATTR.blankHeight]: row.blankHeightCm,
     [FLAT_SHEET_ATTR.bleedMm]: row.bleedMm,
-    [FLAT_SHEET_ATTR.sheet]: "a3",
+    [FLAT_SHEET_ATTR.sheet]: row.sheet,
   };
 }
 
@@ -186,8 +197,10 @@ export async function seedPuzzles(prisma: PrismaClient, apply: boolean, now: Dat
             select: { variants: { select: { id: true } } },
           });
           const variantId: string = item.variants[0]!.id;
+          const fits: number = puzzleSheetCapacity(stockItemPrintArea(attrs)!, row.sheet);
+          if (fits < 1) log.push(`! warning  ${row.sku}: its file does not fit a ${FLAT_SHEET_SIZES[row.sheet].label} sheet even once`);
           log.push(
-            `+ create  ${row.sku} «${row.nameRu}», ${row.sellPrice} lei, file ${String(attrs[UV_PRINT_WIDTH_KEY])} × ${String(attrs[UV_PRINT_HEIGHT_KEY])} cm (bleed ${row.bleedMm} mm), sheet A3, cost hint ${row.purchaseCost ?? "—"}, dealer price empty${row.forShop ? "" : ", staff and dealers only"}`,
+            `+ create  ${row.sku} «${row.nameRu}», ${row.sellPrice} lei, file ${String(attrs[UV_PRINT_WIDTH_KEY])} × ${String(attrs[UV_PRINT_HEIGHT_KEY])} cm (bleed ${row.bleedMm} mm), sheet ${FLAT_SHEET_SIZES[row.sheet].label}, cost hint ${row.purchaseCost ?? "—"}, dealer price empty${row.forShop ? "" : ", staff and dealers only"}`,
           );
           const already = await tx.stockMovement.count({
             where: { variantId, note: { startsWith: OPENING_NOTE_PREFIX } },
@@ -203,10 +216,16 @@ export async function seedPuzzles(prisma: PrismaClient, apply: boolean, now: Dat
         const own: string[] = PUZZLES.map((p) => p.sku);
         const others = await tx.stockItem.findMany({
           where: { categoryId: category.id, isActive: true, sku: { notIn: own } },
-          select: { sku: true, nameRu: true },
+          select: { id: true, sku: true, nameRu: true, attributes: true },
         });
         for (const o of others) {
-          log.push(`! warning  «${o.nameRu}» (${o.sku}) is also active in «Пазлы»: it has no print size, disable it if it is an old card`);
+          if (stockItemPrintArea(o.attributes) == null) {
+            // An old card without a print size cannot be printed as a puzzle: off (its rows and history stay).
+            await tx.stockItem.update({ where: { id: o.id }, data: { isActive: false } });
+            log.push(`- switch off  «${o.nameRu}» (${o.sku}): old card without a print size`);
+          } else {
+            log.push(`! warning  «${o.nameRu}» (${o.sku}) is also active in «Пазлы»: check it is not a duplicate`);
+          }
         }
         if (!apply) throw new DryRun();
       },

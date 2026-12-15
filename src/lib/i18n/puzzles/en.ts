@@ -21,8 +21,9 @@ export const puzzlesEn: PuzzlesDictionary = {
   sizes: (blank, file) => (blank ? `puzzle ${blank}, file ${file}` : `file ${file}`),
   artwork: {
     ratioOff: (file) => `The file's proportions differ from the puzzle (file ${file}): white fields will stay at the edges`,
+    cropped: (file, pct) => `The file's proportions differ from the puzzle (file ${file}): the picture fills the whole puzzle, ${pct} % is cut off at the edges`,
     lowRes: (dpi, size) => `Too few pixels: ${dpi} dpi at ${size} — it will look blurry (150 minimum, 300 best)`,
-    turned: "The picture lies sideways: it will be turned on the sheet",
+    turned: "The picture lies sideways — turned, it goes on the puzzle at the file size",
   },
   sheets: {
     cta: (n) => (n === 0 ? "Puzzles: sheets" : `Puzzles · ${prints(n)}`),
@@ -38,7 +39,7 @@ export const puzzlesEn: PuzzlesDictionary = {
     },
     geometryHint:
       "The puzzle's print file (puzzle + bleed) at full size, 300 DPI, no outline or cut lines: the bleed is the margin. Small puzzles go several to a sheet, turned when more fit that way. Not mirrored, like the mug sheets. Print at 100% scale.",
-    aspectWarnings: (n) => `Check ${n} ${n === 1 ? "file" : "files"}: proportions differ from the puzzle, white fields will stay at the edges`,
+    aspectWarnings: (n) => `Check ${n} ${n === 1 ? "file" : "files"}: proportions differ from the puzzle: edges cut off or white fields left`,
     problemsTitle: "Left out of the sheets:",
     qualityTitle: "Check the pictures:",
     problem: (p) => {

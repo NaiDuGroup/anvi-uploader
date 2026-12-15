@@ -24,6 +24,8 @@ export interface PuzzlesDictionary {
   sizes: (blank: string | null, file: string) => string;
   artwork: {
     ratioOff: (file: string) => string;
+    /** Filled to the edges, `pct` of one side cut off. */
+    cropped: (file: string, pct: string) => string;
     lowRes: (dpi: number, size: string) => string;
     turned: string;
   };

@@ -88,15 +88,25 @@ function withSublimationFields(item: SublimationStockItemRow, json: UvStockItemJ
   };
 }
 
+/**
+ * A puzzle is printed at its exact file size: a card without a print size
+ * (the old «Пазл» / «Пазл магнитный» of the first migration) is never offered.
+ */
+function offered(j: { categoryCode: string; printArea: unknown }): boolean {
+  return j.categoryCode !== PUZZLES_CATEGORY_CODE || j.printArea != null;
+}
+
 export function sublimationStockItemsFromStockItem(item: SublimationStockItemRow): SublimationStockItemJson[] {
-  return printableStockItemsFromStockItem(item, SUBLIMATION_PRINT_METHOD).map((j) => withSublimationFields(item, j));
+  return printableStockItemsFromStockItem(item, SUBLIMATION_PRINT_METHOD)
+    .filter(offered)
+    .map((j) => withSublimationFields(item, j));
 }
 
 export function sublimationStockItemsFromStockItems(
   items: readonly SublimationStockItemRow[],
 ): SublimationStockItemJson[] {
   const byId = new Map<string, SublimationStockItemRow>(items.map((i) => [i.id, i]));
-  return printableStockItemsFromStockItems(items, SUBLIMATION_PRINT_METHOD).map((j) =>
+  return printableStockItemsFromStockItems(items, SUBLIMATION_PRINT_METHOD).filter(offered).map((j) =>
     withSublimationFields(byId.get(j.itemId)!, j),
   );
 }

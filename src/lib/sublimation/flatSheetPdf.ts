@@ -21,7 +21,7 @@ import { DEFAULT_DPI } from "@/lib/printDimensions";
 import { ordinaryJpegSize, rgbPngRows } from "@/lib/pillow/rawImages";
 import { MUG_ASPECT_TOLERANCE } from "@/lib/mug/composeMugSheetPng";
 import type { SizeCm } from "./flatSheet";
-import { computeFlatSheetLayout, type FlatSheetGeometry, type FlatSheetSlot } from "./flatSheetLayout";
+import { computeFlatSheetLayout, drawPlan, type FlatSheetFit, type FlatSheetGeometry, type FlatSheetSlot } from "./flatSheetLayout";
 
 const POINTS_PER_CM = 72 / 2.54;
 
@@ -51,6 +51,12 @@ export interface FlatSheetImageOptions {
   sizeOf: (px: { width: number; height: number }) => SizeCm;
   geometry: FlatSheetGeometry;
   dpi?: number;
+  /**
+   * Puzzles: how the picture goes into its exact-size print — turned when it
+   * lies the other way round, and filling (cover) or fitted whole (contain).
+   * Absent (pillows): the print has the picture's own proportions.
+   */
+  placement?: (px: { width: number; height: number }) => { turned: boolean; fit: FlatSheetFit };
 }
 
 /** Decodes the file (throws when it is not a readable picture) and picks how it goes into the PDF. */
@@ -61,6 +67,7 @@ export async function prepareFlatSheetImage(file: File, opts: FlatSheetImageOpti
     if (bitmap.width === 0 || bitmap.height === 0) throw new Error("Picture decoded to zero dimensions");
     const size = opts.sizeOf(bitmap);
     const layout = computeFlatSheetLayout({ count: 1, size, geometry: opts.geometry, dpi });
+    if (opts.placement) return await placedImage(file, bitmap, size, layout, opts.placement(bitmap));
     // Upright on the sheet the picture is compared with the print as it lies there.
     const want: number = size.widthCm / size.heightCm;
     const aspectOff: boolean = Math.abs(bitmap.width / bitmap.height - want) / want > MUG_ASPECT_TOLERANCE;
@@ -95,6 +102,57 @@ export async function prepareFlatSheetImage(file: File, opts: FlatSheetImageOpti
   } finally {
     disposeBitmap(bitmap);
   }
+}
+
+/**
+ * A picture placed by `placement` (puzzles): turned on the sheet when the
+ * layout or the picture lies the other way (both = upright again), drawn to
+ * cover or contain the print, clipped to it. Raw JPEG bytes only when nothing
+ * is turned or cut.
+ */
+async function placedImage(
+  file: File,
+  bitmap: ImageBitmap | HTMLImageElement,
+  size: SizeCm,
+  layout: ReturnType<typeof computeFlatSheetLayout>,
+  place: { turned: boolean; fit: FlatSheetFit },
+): Promise<FlatSheetPdfImage> {
+  const rotate: boolean = layout.rotated !== place.turned;
+  const aspectOff: boolean = place.fit !== "exact";
+  const picDpi: number = Math.round((Math.max(bitmap.width, bitmap.height) / Math.max(size.widthCm, size.heightCm)) * 2.54);
+  if (!rotate && !aspectOff && picDpi >= RAW_JPEG_MIN_DPI && picDpi <= RAW_JPEG_MAX_DPI) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const jpeg = ordinaryJpegSize(bytes);
+    if (jpeg && jpeg.width === bitmap.width && jpeg.height === bitmap.height) {
+      // An exact JPEG is drawn over the whole print (`fill: false` contains it, the proportions match).
+      return { bytes, ...jpeg, kind: "jpeg", fill: false, size, aspectOff };
+    }
+  }
+  const slot = layout.slots[0]!;
+  const canvas = document.createElement("canvas");
+  canvas.width = slot.designWidthPx;
+  canvas.height = slot.designHeightPx;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) throw new Error("2D canvas context is unavailable");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const plan = drawPlan(bitmap, { width: canvas.width, height: canvas.height }, rotate, place.fit === "contain" ? "contain" : "cover");
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, canvas.width, canvas.height);
+  ctx.clip();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  if (plan.rotate) ctx.rotate(Math.PI / 2);
+  ctx.drawImage(bitmap, -plan.drawWidth / 2, -plan.drawHeight / 2, plan.drawWidth, plan.drawHeight);
+  ctx.restore();
+  const png = new Uint8Array(await (await canvasToPngBlob(canvas)).arrayBuffer());
+  canvas.width = 0;
+  const rows = rgbPngRows(png);
+  return rows
+    ? { bytes: rows.rows, width: rows.width, height: rows.height, kind: "png", fill: true, size, aspectOff }
+    : { bytes: png, width: slot.designWidthPx, height: slot.designHeightPx, kind: "png", fill: true, size, aspectOff };
 }
 
 /** A PDF being put together; a picture used on several pages is stored once. */

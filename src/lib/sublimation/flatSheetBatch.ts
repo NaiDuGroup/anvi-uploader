@@ -48,7 +48,14 @@ export interface FlatSheetBatch<T extends FlatSheetTile, P> {
   orderCount: number;
   /** Prints of lines already printing or done. */
   skippedCount: number;
-  problems: { orderNumber: number; orderLineId: string; itemName: string; problem: P }[];
+  problems: {
+    orderNumber: number;
+    orderLineId: string;
+    /** Russian (board labels); `itemNames` in each UI language when it is a stock blank. */
+    itemName: string;
+    itemNames?: { ro: string; ru: string; en: string };
+    problem: P;
+  }[];
 }
 
 /**
@@ -126,6 +133,7 @@ export function flatSheetBatchFromSection<T extends FlatSheetTile, P>(
         orderNumber: line.orderNumber,
         orderLineId: line.orderLineId,
         itemName: line.facts.data.itemName,
+        ...(line.facts.data.itemNames ? { itemNames: line.facts.data.itemNames } : {}),
         problem: res.problem,
       });
     }
@@ -137,4 +145,9 @@ export function flatSheetBatchFromSection<T extends FlatSheetTile, P>(
     skippedCount,
     problems,
   };
+}
+
+/** A problem line's item in the UI language (Russian when only that is known). */
+export function itemNameIn(p: { itemName: string; itemNames?: { ro: string; ru: string; en: string } }, locale: string): string {
+  return (locale === "ro" || locale === "ru" || locale === "en" ? p.itemNames?.[locale] : undefined) ?? p.itemName;
 }

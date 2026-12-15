@@ -20,7 +20,12 @@ export function puzzleArtworkTexts(meta: Px, printSize: SizeCm, p: PuzzlesDictio
   const check = checkExactArtwork({ width: meta?.pixelWidth ?? 0, height: meta?.pixelHeight ?? 0 }, printSize);
   if (!check) return [];
   const out: string[] = [];
-  if (check.ratioOff) out.push(p.artwork.ratioOff(puzzleCmText(printSize, locale)));
+  if (check.turned) out.push(p.artwork.turned);
+  if (check.fit === "cover") {
+    const pct: string = (Math.max(1, Math.round(check.crop * 100))).toLocaleString(locale);
+    out.push(p.artwork.cropped(puzzleCmText(printSize, locale), pct));
+  }
+  if (check.fit === "contain") out.push(p.artwork.ratioOff(puzzleCmText(printSize, locale)));
   if (check.lowRes) out.push(p.artwork.lowRes(check.dpi, puzzleCmText(check.printedCm, locale)));
   return out;
 }

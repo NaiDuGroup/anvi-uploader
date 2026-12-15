@@ -218,6 +218,8 @@ export interface SublimationLineFacts {
   variantId: string | null;
   /** Blank name with its variant, or «изделие клиента: <описание>» (Russian, like the other board labels). */
   itemName: string;
+  /** Stock blank: the same name in each UI language (dialog lists follow the UI language). */
+  itemNames?: { ro: string; ru: string; en: string };
   sku: string | null;
   colorHex: string | null;
   categoryCode: string | null;

@@ -119,3 +119,37 @@ export function computeFlatSheetLayout(params: {
   }
   return { dpi, sheetWidthPx, sheetHeightPx, rotated: p.rotated, capacity, slots };
 }
+
+/** How a picture fills its print: as it is, filling it (edges cut off) or whole (white fields). */
+export type FlatSheetFit = "exact" | "cover" | "contain";
+
+/** Where a picture is drawn in a box (sheet pixels): turned 90° clockwise or not, cover or contain. */
+export interface DrawPlan {
+  rotate: boolean;
+  /** Size of the drawn picture before rotation (its own axes). */
+  drawWidth: number;
+  drawHeight: number;
+  /** Footprint on the sheet after rotation, centred in the box; may overflow on `cover` (clipped). */
+  footprint: { x: number; y: number; width: number; height: number };
+}
+
+/** The drawing of a `px` picture into a `box`, turned when `rotate`, fitted by `fit`. Pure. */
+export function drawPlan(
+  px: { width: number; height: number },
+  box: { width: number; height: number },
+  rotate: boolean,
+  fit: FlatSheetFit,
+): DrawPlan {
+  const fw: number = rotate ? px.height : px.width;
+  const fh: number = rotate ? px.width : px.height;
+  const scale: number =
+    fit === "contain" ? Math.min(box.width / fw, box.height / fh) : Math.max(box.width / fw, box.height / fh);
+  const w: number = fw * scale;
+  const h: number = fh * scale;
+  return {
+    rotate,
+    drawWidth: px.width * scale,
+    drawHeight: px.height * scale,
+    footprint: { x: (box.width - w) / 2, y: (box.height - h) / 2, width: w, height: h },
+  };
+}
