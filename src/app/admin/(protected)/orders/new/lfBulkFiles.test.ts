@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { strToU8, zipSync } from "fflate";
+import SevenZip from "7z-wasm";
 import { en } from "@/lib/i18n/en";
 import { ro } from "@/lib/i18n/ro";
 import { ru } from "@/lib/i18n/ru";
@@ -10,7 +13,36 @@ import {
   lfBulkErrorText,
   naturalCompare,
   runUploadPool,
+  sevenZipExtractWith,
+  STICKER_BULK_INPUT_ACCEPT,
 } from "./lfBulkFiles";
+
+type Factory = Parameters<typeof sevenZipExtractWith>[0];
+const factory = SevenZip as unknown as Factory;
+
+/** A real .7z built with 7-Zip (WASM) from `path → text` entries. */
+async function sevenZipFile(name: string, entries: Record<string, string>): Promise<File> {
+  const sz = (await SevenZip({ print: () => {}, printErr: () => {} })) as unknown as {
+    FS: { mkdir(p: string): void; writeFile(p: string, d: Uint8Array): void; readFile(p: string): Uint8Array; chdir(p: string): void };
+    callMain(args: string[]): void;
+  };
+  sz.FS.mkdir("/src");
+  for (const [p, text] of Object.entries(entries)) {
+    const parts = p.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      try {
+        sz.FS.mkdir(`/src/${parts.slice(0, i).join("/")}`);
+      } catch {
+        // exists
+      }
+    }
+    sz.FS.writeFile(`/src/${p}`, strToU8(text));
+  }
+  sz.FS.chdir("/src");
+  sz.callMain(["a", "-t7z", "/out.7z", ".", "-bd"]);
+  return new File([new Uint8Array(sz.FS.readFile("/out.7z"))], name, { type: "application/x-7z-compressed" });
+}
+const sevenZipBytes = (b: Uint8Array) => sevenZipExtractWith(factory, b);
 
 const f = (name: string, type = "image/png"): File => new File(["x"], name, { type });
 
@@ -80,10 +112,71 @@ describe("expandLfBulkSelection", () => {
     expect(res.ok && res.files.map((x) => x.name)).toEqual(["b1.png", "b2.png", "b3.png"]);
   });
 
-  it("refuses .7z with the explanation", async () => {
-    const res = await expandLfBulkSelection([f("a.png"), f("pack.7z", "application/x-7z-compressed")]);
+  it("keeps the zip entry paths (folders carry the copies) parallel to the files", async () => {
+    const zip = zipFile("batch.zip", {
+      "10x9cm, 2 buc de fiecare/b.jpg": "b",
+      "10x9cm, 1 buc fiecare/a.jpg": "a",
+      "10x9cm, 1 buc fiecare/Thumbs.db": "t",
+      "desktop.ini": "d",
+    });
+    const res = await expandLfBulkSelection([zip, f("loose.png")]);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.paths).toEqual(["10x9cm, 1 buc fiecare/a.jpg", "10x9cm, 2 buc de fiecare/b.jpg", "loose.png"]);
+    expect(res.files.map((x) => x.name)).toEqual(["a.jpg", "b.jpg", "loose.png"]);
+    expect(res.skipped).toBe(0);
+  });
+
+  it("unpacks a .7z with folders, skipping junk (prod #11669 layout)", async () => {
+    const archive = await sevenZipFile("comanda.7z", {
+      "10x9cm, 1 buc fiecare, 15 modele/m10.jpg": "10",
+      "10x9cm, 1 buc fiecare, 15 modele/m2.jpg": "2",
+      "10x9cm, 4 buc fiecare/z.png": "z",
+      "10x9cm, 4 buc fiecare/Thumbs.db": "t",
+      "__MACOSX/10x9cm, 4 buc fiecare/._z.png": "x",
+      ".hidden.png": "h",
+      "notes.txt": "n",
+      "Desktop.ini": "d",
+    });
+    const res = await expandLfBulkSelection([archive], { sevenZipBytes, extraImages: true });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.paths).toEqual([
+      "10x9cm, 1 buc fiecare, 15 modele/m2.jpg",
+      "10x9cm, 1 buc fiecare, 15 modele/m10.jpg",
+      "10x9cm, 4 buc fiecare/z.png",
+    ]);
+    expect(res.files.map((x) => [x.name, x.type])).toEqual([
+      ["m2.jpg", "image/jpeg"],
+      ["m10.jpg", "image/jpeg"],
+      ["z.png", "image/png"],
+    ]);
+    expect(await res.files[1]!.text()).toBe("10");
+    expect(res.skipped).toBe(1);
+  });
+
+  it("reports a .7z it cannot unpack", async () => {
+    const res = await expandLfBulkSelection([new File(["not a 7z"], "pack.7z")], { sevenZipBytes });
     expect(res).toEqual({ ok: false, code: "sevenZip" });
-    expect(lfBulkErrorText("sevenZip", ru.admin.newOrderPage.lfBulk)).toBe("Архив .7z не поддерживается — загрузите .zip или выберите файлы");
+    expect(lfBulkErrorText("sevenZip", ru.admin.newOrderPage.lfBulk)).toBe(
+      "Не удалось распаковать .7z — распакуйте архив и выберите файлы",
+    );
+  });
+
+  it("sticker picks also take WebP / TIFF; large format does not", async () => {
+    const picked = [f("a.webp", "image/webp"), f("b.tif", "image/tiff"), f("c.png")];
+    const lf = await expandLfBulkSelection(picked);
+    expect(lf.ok && lf.files.map((x) => x.name)).toEqual(["c.png"]);
+    const st = await expandLfBulkSelection(picked, { extraImages: true });
+    expect(st.ok && st.files.map((x) => x.name)).toEqual(["a.webp", "b.tif", "c.png"]);
+    expect(STICKER_BULK_INPUT_ACCEPT).toContain(".7z");
+  });
+
+  it("uses the picked folder path of loose files", async () => {
+    const a = f("a.png");
+    Object.defineProperty(a, "webkitRelativePath", { value: "pack/3 шт/a.png" });
+    const res = await expandLfBulkSelection([a]);
+    expect(res.ok && res.paths).toEqual(["pack/3 шт/a.png"]);
   });
 
   it("reports a broken zip and an empty pick", async () => {
@@ -94,6 +187,17 @@ describe("expandLfBulkSelection", () => {
   it("caps the number of files", async () => {
     const many = Array.from({ length: LF_BULK_MAX_FILES + 1 }, (_, i) => f(`${i}.png`));
     expect(await expandLfBulkSelection(many)).toEqual({ ok: false, code: "tooMany" });
+  });
+});
+
+describe("7-Zip in the browser", () => {
+  it("public/vendor/7z holds the installed 7z-wasm (run `npm run vendor:7z` after an upgrade)", () => {
+    const root = process.cwd();
+    for (const name of ["7zz.es6.js", "7zz.wasm"]) {
+      const vendored = readFileSync(path.join(root, "public", "vendor", "7z", name));
+      const installed = readFileSync(path.join(root, "node_modules", "7z-wasm", name));
+      expect(vendored.equals(installed), name).toBe(true);
+    }
   });
 });
 

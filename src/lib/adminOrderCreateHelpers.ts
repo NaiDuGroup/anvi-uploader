@@ -193,6 +193,8 @@ export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
       line.productType === "sublimation_print" ||
       line.productType === CUSTOM_ITEM_PRODUCT_TYPE ||
       (line.productType === "large_format_print" && (line.lfFileBatch === true || line.contourCut != null)) ||
+      // «Наклейки на листе» · «Пакет файлов»: the designs of one pooled run.
+      (line.productType === "sticker_sheet" && (line as { sticker?: { pooled?: boolean } | null }).sticker?.pooled === true) ||
       keepWhole?.(line) === true
     ) {
       out.push(line);
@@ -817,6 +819,9 @@ export async function resolveStickerSheetLine(input: {
     quantity: input.quantity,
     customerType: input.customerType,
     settings,
+    cutModeChoice: input.sticker.cutMode,
+    cutModeResolved: input.sticker.cutModeResolved,
+    pooled: input.sticker.pooled === true,
   });
   if (!built.ok) {
     if (built.code === "sticker_does_not_fit_sheet") {

@@ -6,12 +6,15 @@
  */
 
 import type { BusinessCardLineData } from "@/lib/businessCard/types";
+import type { StickerLineInput } from "@/lib/validations";
 import {
   STICKER_MAX_SIDE_MM,
   STICKER_MIN_SIDE_MM,
   normalizeStickerSheetFormat,
   stickerFootprintMm,
   stickerRoundSheets,
+  type StickerCutMode,
+  type StickerCutModeChoice,
   type StickerQuantityMode,
   type StickerShape,
   type StickerSheetFormat,
@@ -25,10 +28,18 @@ export interface StickerDraft {
   cut: boolean;
   format: StickerSheetFormat;
   quantityMode: StickerQuantityMode;
+  /** «Резка» of a «по контуру» sticker (ignored for other shapes / no cut). */
+  cutMode: StickerCutModeChoice;
+  /** What «Авто» resolved to from the artwork(s); null / absent = not known yet («по форме»). */
+  cutModeResolved?: StickerCutMode | null;
+  /** «Авто»: separate parts found in the artwork (the most of a pooled row's files). */
+  cutModeParts?: number | null;
+  /** «Пакет файлов»: several designs on the line, each with its own copies (pieces only). */
+  pooled?: boolean;
 }
 
 export function defaultStickerDraft(): StickerDraft {
-  return { shape: "circle", widthStr: "65", heightStr: "65", cut: true, format: "A3+", quantityMode: "pieces" };
+  return { shape: "circle", widthStr: "65", heightStr: "65", cut: true, format: "A3+", quantityMode: "pieces", cutMode: "auto" };
 }
 
 /** Edit mode: the draft a stored line was made from. */
@@ -41,13 +52,47 @@ export function stickerDraftFromLineData(data: BusinessCardLineData): StickerDra
     heightStr: String(st.heightMm),
     cut: st.cut,
     format: normalizeStickerSheetFormat(st.format) ?? "A3+",
-    quantityMode: st.quantityMode,
+    quantityMode: st.pooled ? "pieces" : st.quantityMode,
+    // Lines saved before «Резка» have no choice: they keep the cut by shape.
+    cutMode: st.cutModeChoice ?? (st.cutMode === "outline" ? "outline" : "shape"),
+    cutModeResolved: st.cutMode ?? null,
+    ...(st.pooled ? { pooled: true } : {}),
+  };
+}
+
+/** The `cutMode` / `cutModeResolved` / `pooled` fields of the order line's `sticker` block. */
+export function stickerDraftCutFields(d: StickerDraft): {
+  cutMode?: StickerCutModeChoice;
+  cutModeResolved?: StickerCutMode;
+  pooled?: true;
+} {
+  const contourCut = d.shape === "contour" && d.cut;
+  return {
+    ...(contourCut ? { cutMode: d.cutMode } : {}),
+    ...(contourCut && d.cutMode === "auto" && d.cutModeResolved ? { cutModeResolved: d.cutModeResolved } : {}),
+    ...(d.pooled ? { pooled: true as const } : {}),
   };
 }
 
 /** Typed run of a stored line in its own mode (sheets or pieces). */
 export function stickerCopiesStrFromLineData(data: BusinessCardLineData): string {
   return data.stickerSheet?.quantityMode === "sheets" ? String(data.sheetsUsed) : String(data.quantity);
+}
+
+/** The `sticker` block of an order line from the row draft and its resolved size (cm). */
+export function stickerDraftLineInput(
+  d: StickerDraft,
+  trim: { trimWidthCm: number; trimHeightCm: number },
+): StickerLineInput {
+  return {
+    shape: d.shape,
+    widthMm: Math.round(trim.trimWidthCm * 100) / 10,
+    heightMm: Math.round(trim.trimHeightCm * 100) / 10,
+    cut: d.cut,
+    format: d.format,
+    quantityMode: d.pooled ? "pieces" : d.quantityMode,
+    ...stickerDraftCutFields(d),
+  };
 }
 
 function parseMm(raw: string): number | null {

@@ -513,6 +513,39 @@ export interface TranslationDictionary {
       backgroundRemoved: string;
       /** The file's proportions differ from the ordered size (> 3 %): it is stretched. */
       aspectMismatch: string;
+      /** «Резка» of a «по контуру» sticker. */
+      cutModeLabel: string;
+      cutModeAuto: string;
+      cutModeShape: string;
+      cutModeOutline: string;
+      cutModeHint: (kaymaMm: number) => string;
+      /** «Авто» resolved from the artwork: parts found and the mode chosen. */
+      cutModeAutoParts: (parts: number, outline: boolean) => string;
+      /** «Пакет файлов» of a sticker line. */
+      pooledPick: string;
+      pooledPickTitle: string;
+      /** Wizard: the sticker «Пакет файлов» pick button and the hint under it. */
+      pooledPickButton: string;
+      pooledPickHint: string;
+      pooledColFile: string;
+      pooledColCopies: string;
+      pooledCheckCopies: string;
+      pooledTotal: (designs: number, pieces: number) => string;
+      pooledSizeFromNames: (widthMm: number, heightMm: number) => string;
+      pooledApplySize: string;
+      pooledClear: string;
+      pooledBusy: string;
+      pooledSkipped: (n: number) => string;
+      pooledError: string;
+      pooledSevenZipError: string;
+      /** Board: page arrows of a pooled line. */
+      pagePrev: string;
+      pageNext: string;
+      pageOf: (page: number, pages: number) => string;
+      pooledSummary: (designs: number, pieces: number, sheets: number) => string;
+      filesShowAll: (n: number) => string;
+      filesCollapse: string;
+      cutTitlePooled: string;
     };
     /** Sheet line with a staff manual price: shown under the row's total. */
     sheetManualPriceNote: (computedMdl: number | null) => string;

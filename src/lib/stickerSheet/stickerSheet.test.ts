@@ -16,6 +16,9 @@ import {
   stickerPreviewFromLineData,
   stickerSheetPrintLayout,
   STICKER_LAYOUT_PAGE_MM,
+  stickerPagesForSheets,
+  stickerCutModeOf,
+  stickerAutoCutMode,
   stickerDoesNotFitMessageRu,
   stickerArtAspectMismatch,
 } from "./stickerSheet";
@@ -40,15 +43,30 @@ const perSheet = (
     shape: opts.shape,
   }).cardsPerSheet;
 
-describe("sticker sheet layout page: A3 297×420 (A4 210×297 for A4+), 5 mm margin, 3 mm gap", () => {
-  it("lays out on the A3 / A4 page, not the SRA3+ paper; default margin 5 mm", () => {
+describe("sticker sheet layout page: A3 297×420 (A4+ = its halves), 5 mm margin, 3 mm gap", () => {
+  it("lays out on the A3 page, not the SRA3+ paper; A4+ on the same page, two halves; default margin 5 mm", () => {
     expect(STICKER_SHEET_DEFAULTS.marginMm).toBe(5);
     expect(STICKER_LAYOUT_PAGE_MM["A3+"]).toMatchObject({ widthMm: 297, heightMm: 420 });
-    expect(STICKER_LAYOUT_PAGE_MM["A4+"]).toMatchObject({ widthMm: 210, heightMm: 297 });
+    expect(STICKER_LAYOUT_PAGE_MM["A4+"]).toMatchObject({ widthMm: 297, heightMm: 420 });
     const l = computeStickerSheetLayout({ format: "A3+", widthMm: 30, heightMm: 30, marginMm: 5, gapMm: 3, cut: true });
     expect([l.sheetWidthCm, l.sheetHeightCm]).toEqual([29.7, 42]);
+    expect(l.pagePlacements).toHaveLength(l.cardsPerSheet);
     const a4 = computeStickerSheetLayout({ format: "A4+", widthMm: 30, heightMm: 30, marginMm: 5, gapMm: 3, cut: true });
-    expect([a4.sheetWidthCm, a4.sheetHeightCm]).toEqual([21, 29.7]);
+    expect([a4.sheetWidthCm, a4.sheetHeightCm]).toEqual([29.7, 42]);
+    expect(a4.pagePlacements).toHaveLength(2 * a4.cardsPerSheet);
+    expect(stickerPagesForSheets(6, "A4+")).toBe(3);
+    expect(stickerPagesForSheets(6, "A3+")).toBe(6);
+  });
+  it("A4+: no sticker within 3 mm of the middle line; the halves mirror each other", () => {
+    for (const [w, h] of [[30, 30], [90, 20], [50, 33], [65, 65], [100, 90]] as const) {
+      const l = computeStickerSheetLayout({ format: "A4+", widthMm: w, heightMm: h, marginMm: 5, gapMm: 3, cut: true });
+      const top = l.pagePlacements.filter((p) => p.yMm < 210);
+      const bottom = l.pagePlacements.filter((p) => p.yMm >= 210);
+      expect(top).toHaveLength(l.cardsPerSheet);
+      expect(bottom).toHaveLength(l.cardsPerSheet);
+      for (const p of top) expect(p.yMm + p.heightMm).toBeLessThanOrEqual(207 + 1e-6);
+      for (const p of bottom) expect(p.yMm).toBeGreaterThanOrEqual(213 - 1e-6);
+    }
   });
   it("counts the sample sizes (after → before on SRA3+)", () => {
     expect(perSheet(90, 20)).toBe(51); // #11669: 54 → 51, 50 pcs still one sheet
@@ -59,7 +77,7 @@ describe("sticker sheet layout page: A3 297×420 (A4 210×297 for A4+), 5 mm mar
     expect(perSheet(65, 65, "A3+", { shape: "circle" })).toBe(23); // 24
     expect(perSheet(100, 35)).toBe(27); // 28
     expect(perSheet(145, 210)).toBe(2); // 2
-    expect(perSheet(30, 30, "A4+")).toBe(48); // 48
+    expect(perSheet(30, 30, "A4+")).toBe(46); // 48 (own A4+ page) → 46 per half of the A3 page
   });
   it("a circle is tested by its outline: its cell corner may cover a mark", () => {
     expect(perSheet(65, 65, "A3+", { shape: "circle" })).toBeGreaterThan(perSheet(65, 65));
@@ -78,14 +96,14 @@ describe("sticker sheet layout page: A3 297×420 (A4 210×297 for A4+), 5 mm mar
       expect(p.yCm + p.heightCm).toBeLessThanOrEqual(42 - 0.5 + 1e-9);
     }
   });
-  it("0 when it does not fit; A4+ 200×295 does not fit A4 with or without marks", () => {
+  it("0 when it does not fit; A4+ 200×295 does not fit a half A3 with or without marks", () => {
     expect(perSheet(300, 300)).toBe(0);
     expect(perSheet(200, 295, "A4+")).toBe(0);
     expect(perSheet(200, 295, "A4+", { cut: false })).toBe(0);
     expect(
       stickerDoesNotFitMessageRu({ format: "A4+", widthMm: 200, heightMm: 295, cut: true, marginMm: 5 }),
     ).toBe(
-      "Наклейка 200×295 мм не помещается на страницу A4 (210×297 мм) вместе с метками резки (по углам 15.5 мм от края) и номером листа. Уменьшите размер или выберите A3+.",
+      "Наклейка 200×295 мм не помещается на половину страницы A3 (297×210 мм, лист A4+) вместе с метками резки (по углам 15.5 мм от края) и номером листа. Уменьшите размер или выберите A3+.",
     );
     expect(stickerDoesNotFitMessageRu({ format: "A3+", widthMm: 300, heightMm: 300, cut: false, marginMm: 5 })).toContain(
       "с полями 5 мм",
@@ -110,28 +128,48 @@ describe("sticker sheet layout keeps the CameraCut marks and the sheet number cl
     expect(b.rotated).toBe(true);
   });
 
-  it("no sticker touches a mark square (+1 mm) or the number zone of the page, for many sizes", () => {
+  it("no sticker touches a mark square (+1 mm) or the number zone of the page, for many sizes (A4+: both halves)", () => {
+    const zones = sheetMarkKeepOutRectsMm(297, 420);
+    // Corner squares 4.5–15.5 mm from the page edges.
+    expect(zones[0]).toEqual({ x0: 4.5, y0: 4.5, x1: 15.5, y1: 15.5 });
     for (const format of ["A3+", "A4+"] as const) {
-      const W = format === "A3+" ? 297 : 210;
-      const H = format === "A3+" ? 420 : 297;
-      const zones = sheetMarkKeepOutRectsMm(W, H);
-      // Corner squares 4.5–15.5 mm from the page edges.
-      expect(zones[0]).toEqual({ x0: 4.5, y0: 4.5, x1: 15.5, y1: 15.5 });
       for (let w = 10; w <= 160; w += 7) {
         for (let h = 10; h <= 160; h += 11) {
-          const l = computeStickerSheetLayout({ format, widthMm: w, heightMm: h, marginMm: 5, gapMm: 3, cut: true });
-          expect(l.placements).toHaveLength(l.cardsPerSheet);
-          expect(l.cardsPerSheet).toBe(l.columns * l.rows - l.skippedCells.length);
-          for (const p of l.placements) {
-            const r = { x0: p.xCm * 10, y0: p.yCm * 10, x1: (p.xCm + p.widthCm) * 10, y1: (p.yCm + p.heightCm) * 10 };
-            for (const z of zones) expect(rectsOverlap(r, z), `${format} ${w}×${h} at ${r.x0},${r.y0}`).toBe(false);
-            expect(r.x0).toBeGreaterThanOrEqual(5 - 1e-6);
-            expect(r.x1).toBeLessThanOrEqual(W - 5 + 1e-6);
-            expect(r.y1).toBeLessThanOrEqual(H - 5 + 1e-6);
+          for (const kaymaMm of [0, 2]) {
+            const l = computeStickerSheetLayout({ format, widthMm: w, heightMm: h, marginMm: 5, gapMm: 3, cut: true, kaymaMm });
+            expect(l.placements).toHaveLength(l.cardsPerSheet);
+            expect(l.pagePlacements).toHaveLength(format === "A4+" ? 2 * l.cardsPerSheet : l.cardsPerSheet);
+            expect(l.cardsPerSheet).toBe(l.columns * l.rows - l.skippedCells.length);
+            for (const p of l.pagePlacements) {
+              // The cut footprint: the artwork + the kayma.
+              const r = { x0: p.xMm - kaymaMm, y0: p.yMm - kaymaMm, x1: p.xMm + p.widthMm + kaymaMm, y1: p.yMm + p.heightMm + kaymaMm };
+              for (const z of zones) expect(rectsOverlap(r, z), `${format} ${w}×${h} k${kaymaMm} at ${r.x0},${r.y0}`).toBe(false);
+              expect(r.x0).toBeGreaterThanOrEqual(5 - 1e-6);
+              expect(r.x1).toBeLessThanOrEqual(297 - 5 + 1e-6);
+              expect(r.y1).toBeLessThanOrEqual(420 - 5 + 1e-6);
+            }
           }
         }
       }
     }
+  });
+
+  it("kayma: artworks ≥ 2 × kayma + 1 mm apart, the count drops accordingly", () => {
+    const l = computeStickerSheetLayout({ format: "A3+", widthMm: 90, heightMm: 20, marginMm: 5, gapMm: 3, cut: true, kaymaMm: 2 });
+    expect(l.kaymaMm).toBe(2);
+    expect(l.cardsPerSheet).toBe(46);
+    const ps = l.pagePlacements;
+    for (let i = 0; i < ps.length; i++) {
+      for (let j = i + 1; j < ps.length; j++) {
+        const a = ps[i]!;
+        const b = ps[j]!;
+        const dx = Math.max(b.xMm - (a.xMm + a.widthMm), a.xMm - (b.xMm + b.widthMm));
+        const dy = Math.max(b.yMm - (a.yMm + a.heightMm), a.yMm - (b.yMm + b.heightMm));
+        expect(Math.max(dx, dy)).toBeGreaterThanOrEqual(5 - 1e-6);
+      }
+    }
+    // The artwork keeps the ordered size.
+    expect(ps[0]).toMatchObject({ widthMm: 90, heightMm: 20 });
   });
 
   it("circles: the outline never touches a keep-out zone", () => {
@@ -326,7 +364,7 @@ describe("sticker sheet line data", () => {
   it("A4+ writes off one whole A3+ sticker sheet per pair", () => {
     const r = build({ format: "A4+", quantity: 24 });
     if (!r.ok) throw new Error(r.code);
-    expect(r.data.cardsPerSheet).toBe(8); // A4 page
+    expect(r.data.cardsPerSheet).toBe(10); // one half of the A3 page
     expect(r.data.sheetsUsed).toBe(4); // 3 → 4 (pairs)
     expect(sheetLinePaperSheets(r.data)).toBe(2);
     expect(r.data.totalSellPriceMdl).toBe(100);
@@ -386,5 +424,49 @@ describe("Ricoh toner clicks of a sheet line", () => {
   it("unknown size counts 1, no sheets counts 0", () => {
     expect(sheetLineClicksPerSide({})).toBe(1);
     expect(sheetLineTonerClicks({ sheetsUsed: 0, sides: "two", paperSnapshot: a3plus })).toBe(0);
+  });
+});
+
+describe("sticker «Резка»: by shape / one outline with a white border / auto", () => {
+  const paper = { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never;
+  const build = (over: Partial<Parameters<typeof buildStickerSheetLineData>[0]>) =>
+    buildStickerSheetLineData({
+      paperSnapshot: paper,
+      avgPaperCostPerSheet: null,
+      shape: "contour",
+      widthMm: 90,
+      heightMm: 20,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 100,
+      customerType: "retail",
+      ...over,
+    });
+  it("auto: ≥ 3 parts → one outline, else by shape", () => {
+    expect(stickerAutoCutMode(1)).toBe("shape");
+    expect(stickerAutoCutMode(2)).toBe("shape");
+    expect(stickerAutoCutMode(3)).toBe("outline");
+    expect(stickerAutoCutMode(null)).toBe("shape");
+  });
+  it("outline lays out with the kayma (2 mm default, setting 1–5) and the summary says so", () => {
+    const shape = build({ cutModeChoice: "shape" });
+    const outline = build({ cutModeChoice: "outline" });
+    if (!shape.ok || !outline.ok) throw new Error("build");
+    expect(shape.data.cardsPerSheet).toBe(51);
+    expect(outline.data.cardsPerSheet).toBe(46);
+    expect(outline.data.stickerSheet).toMatchObject({ cutModeChoice: "outline", cutMode: "outline", kaymaMm: 2 });
+    expect(stickerSheetSummaryRu(outline.data.stickerSheet!)).toBe("A3+ · по контуру 90×20 мм · резка: одним контуром, кайма 2 мм");
+    expect(stickerSheetSummaryRu(shape.data.stickerSheet!)).toBe("A3+ · по контуру 90×20 мм · резка: по форме");
+    const auto = build({ cutModeChoice: "auto", cutModeResolved: "outline" });
+    expect(auto.ok && stickerSheetSummaryRu(auto.data.stickerSheet!)).toBe("A3+ · по контуру 90×20 мм · резка: одним контуром, кайма 2 мм (авто)");
+    // The print agrees with the stored count.
+    expect(stickerSheetPrintLayout(outline.data)!.layout.cardsPerSheet).toBe(46);
+    expect(parseStickerSheetSettings({ kaymaMm: 9 }).kaymaMm).toBe(2);
+    expect(parseStickerSheetSettings({ kaymaMm: 3 }).kaymaMm).toBe(3);
+  });
+  it("not a contour / no cut: no mode, no kayma", () => {
+    expect(stickerCutModeOf({ shape: "circle", cut: true, cutModeChoice: "outline", kaymaMm: 2 })).toEqual({ choice: null, mode: "shape", kaymaMm: 0 });
+    expect(stickerCutModeOf({ shape: "contour", cut: false, cutModeChoice: "outline", kaymaMm: 2 })).toEqual({ choice: null, mode: "shape", kaymaMm: 0 });
   });
 });

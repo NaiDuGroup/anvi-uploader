@@ -98,7 +98,18 @@ export interface CutFramePrintPdfInput extends CutFramePdfInput {
   pageLabels?: readonly string[];
   /** Page number shortened to this width (mm). */
   labelMaxWidthMm?: number;
+  /**
+   * Several frames of the plan as pages of one file, each with its label
+   * (sticker «Пакет файлов»: every page holds other designs). Overrides
+   * `frameIndex` / `pageLabels`; artwork is embedded once for all pages.
+   */
+  pages?: ReadonlyArray<{ frameIndex: number; label: string }>;
+  /** Short grey trim ticks at both page edges at these heights (mm from the top): A4+ halves. */
+  trimTicksYMm?: readonly number[];
 }
+
+/** Trim tick length at the page edge (mm). */
+export const TRIM_TICK_MM = 5;
 
 /** Frame page: 370 mm × this frame's own length (the last frame may be short). */
 function pageOf(doc: PDFDocument, plan: CutFramePlan, frame: CutFrame): PDFPage {
@@ -155,15 +166,17 @@ function unitSquareMatrix(
 /** PRINT pdf of one frame (or, with `pageLabels`, that frame repeated once per label). */
 export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promise<Uint8Array> {
   const { plan } = input;
-  const frame = plan.frames[input.frameIndex];
-  if (!frame) throw new Error(`cut frame ${input.frameIndex} not in plan`);
-  const H = frame.lengthMm;
+  const pages =
+    input.pages ??
+    (input.pageLabels ?? [input.frameLabel]).map((label) => ({ frameIndex: input.frameIndex, label }));
+  for (const pg of pages) if (!plan.frames[pg.frameIndex]) throw new Error(`cut frame ${pg.frameIndex} not in plan`);
   const doc = await PDFDocument.create();
 
   // Artwork: embedded once per file, drawn for every copy on every page.
   type Embedded = { ref: PDFRef; formSize?: { w: number; h: number }; swapped?: boolean };
   const embedded = new Map<string, Embedded>();
-  for (const fileId of frame.fileIds) {
+  const fileIds = [...new Set(pages.flatMap((pg) => plan.frames[pg.frameIndex]!.fileIds))];
+  for (const fileId of fileIds) {
     const art = await input.getArtwork(fileId);
     if (art.kind === "pdf") {
       const [ep] = await doc.embedPdf(art.bytes, [0]);
@@ -177,10 +190,15 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
   const helv = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 
-  for (const pageLabel of input.pageLabels ?? [input.frameLabel]) {
+  for (const { frameIndex, label: pageLabel } of pages) {
+    const frame = plan.frames[frameIndex]!;
+    const H = frame.lengthMm;
     const page = pageOf(doc, plan, frame);
     const names = new Map<string, PDFName>();
-    for (const [fileId, e] of embedded) names.set(fileId, page.node.newXObject("CutArt", e.ref));
+    for (const fileId of frame.fileIds) {
+      const e = embedded.get(fileId);
+      if (e) names.set(fileId, page.node.newXObject("CutArt", e.ref));
+    }
     const ops: PDFOperator[] = [];
     for (const p of frame.placements) {
       const e = embedded.get(p.fileId);
@@ -238,6 +256,19 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
         );
       }
     }
+    // A4+ halves: short grey ticks at the page edges where the sheet is cut apart.
+    if (input.trimTicksYMm && input.trimTicksYMm.length > 0) {
+      const tick: PDFOperator[] = [];
+      for (const y of input.trimTicksYMm) {
+        tick.push(
+          ...pathOperators([{ op: "M", x: 0, y }, { op: "L", x: TRIM_TICK_MM, y }], H),
+          stroke(),
+          ...pathOperators([{ op: "M", x: plan.frameWidthMm - TRIM_TICK_MM, y }, { op: "L", x: plan.frameWidthMm, y }], H),
+          stroke(),
+        );
+      }
+      ops.push(pushGraphicsState(), setStrokingRgbColor(0.6, 0.6, 0.6), setLineWidth(0.5), ...tick, popGraphicsState());
+    }
     page.pushOperators(...ops);
 
     // Order boxes (grey 0.25 pt) + «#order» labels (Helvetica 6 pt) above the top-left corner.
@@ -278,27 +309,32 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
   return doc.save({ useObjectStreams: false });
 }
 
-/** CUT pdf of one frame: closed red 1 pt strokes only. */
-export async function buildCutFrameCutPdf(input: CutFramePdfInput): Promise<Uint8Array> {
+/**
+ * CUT pdf of one frame: closed red 1 pt strokes only. `frameIndexes`: those
+ * frames as pages of one file (sticker «Пакет файлов»: page N = PRINT page N).
+ */
+export async function buildCutFrameCutPdf(input: CutFramePdfInput & { frameIndexes?: readonly number[] }): Promise<Uint8Array> {
   const { plan } = input;
-  const frame = plan.frames[input.frameIndex];
-  if (!frame) throw new Error(`cut frame ${input.frameIndex} not in plan`);
-  const H = frame.lengthMm;
   const doc = await PDFDocument.create();
-  const page = pageOf(doc, plan, frame);
-  const ops: PDFOperator[] = [
-    pushGraphicsState(),
-    setStrokingRgbColor(CUT_RED.r, CUT_RED.g, CUT_RED.b),
-    setLineWidth(CUT_STROKE_PT),
-  ];
-  for (const p of frame.placements) {
-    const local = input.cutPath(p);
-    if (local.length === 0) continue;
-    const closed = local[local.length - 1]!.op === "Z" ? local : [...local, { op: "Z" as const }];
-    ops.push(...pathOperators(toPage(closed, p, input.artworkSizeMm(p).heightMm), H), stroke());
+  for (const frameIndex of input.frameIndexes ?? [input.frameIndex]) {
+    const frame = plan.frames[frameIndex];
+    if (!frame) throw new Error(`cut frame ${frameIndex} not in plan`);
+    const H = frame.lengthMm;
+    const page = pageOf(doc, plan, frame);
+    const ops: PDFOperator[] = [
+      pushGraphicsState(),
+      setStrokingRgbColor(CUT_RED.r, CUT_RED.g, CUT_RED.b),
+      setLineWidth(CUT_STROKE_PT),
+    ];
+    for (const p of frame.placements) {
+      const local = input.cutPath(p);
+      if (local.length === 0) continue;
+      const closed = local[local.length - 1]!.op === "Z" ? local : [...local, { op: "Z" as const }];
+      ops.push(...pathOperators(toPage(closed, p, input.artworkSizeMm(p).heightMm), H), stroke());
+    }
+    ops.push(popGraphicsState());
+    page.pushOperators(...ops);
   }
-  ops.push(popGraphicsState());
-  page.pushOperators(...ops);
   return doc.save({ useObjectStreams: false });
 }
 

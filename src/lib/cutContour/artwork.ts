@@ -17,7 +17,14 @@ import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { polygonPath, type PathOp } from "@/lib/largeFormat/contourGeometry";
 import type { CutFrameArtwork } from "@/lib/largeFormat/cutFramePdf";
-import { CONTOUR_TRACE_MAX_PX, traceArtworkContours, type TraceFallbackReason, type TracedContours, type TracePoint } from "./trace";
+import {
+  CONTOUR_TRACE_MAX_PX,
+  traceRgbaRaster,
+  type TraceFallbackReason,
+  type TraceOptions,
+  type TracedContours,
+  type TracePoint,
+} from "./trace";
 import { cutPixelBudget } from "./pixelBudget";
 
 const SHARP_OPTS = { limitInputPixels: false, failOn: "none" as const };
@@ -95,8 +102,12 @@ export interface CutShapeRequest {
   /** The line's analytic cut line / sticker edge (piece-local mm): used as is, or as the fallback of a trace. */
   analyticCut: PathOp[];
   analyticEdge: PathOp[];
-  /** Trace the artwork's alpha with this offset (mm, + inward); null = analytic shape only. */
-  trace: { offsetMm: number } | null;
+  /**
+   * Trace the artwork with this offset (mm, + inward, − outward = white border);
+   * `mergeGapMm` bridges parts closer than that into one outline (default 1 mm).
+   * Null = analytic shape only.
+   */
+  trace: { offsetMm: number; mergeGapMm?: number } | null;
 }
 
 export interface PreparedCutArtwork {
@@ -139,9 +150,10 @@ export function clearCutTraceCache(): void {
   traceCache.clear();
 }
 
-export function traceCacheKey(buffer: Uint8Array, widthMm: number, heightMm: number, offsetMm: number): string {
+export function traceCacheKey(buffer: Uint8Array, widthMm: number, heightMm: number, offsetMm: number, mergeGapMm?: number): string {
   const h = createHash("sha1").update(buffer).digest("hex");
-  return `v${TRACE_VERSION}|${h}|${round3(widthMm)}|${round3(heightMm)}|${round3(offsetMm)}`;
+  const gap = mergeGapMm != null ? `|g${round3(mergeGapMm)}` : "";
+  return `v${TRACE_VERSION}|${h}|${round3(widthMm)}|${round3(heightMm)}|${round3(offsetMm)}${gap}`;
 }
 
 /** Loops → one path (several closed subpaths). */
@@ -207,10 +219,11 @@ export async function traceCutFile(
   fileName: string,
   sizeMm: { widthMm: number; heightMm: number },
   offsetMm: number,
+  opts: { mergeGapMm?: number } = {},
 ): Promise<TraceResult> {
   const kind = await readableKind(buffer, fileName);
   if (kind === "pdf") return { ok: false, reason: "vector" };
-  const key = traceCacheKey(buffer, sizeMm.widthMm, sizeMm.heightMm, offsetMm);
+  const key = traceCacheKey(buffer, sizeMm.widthMm, sizeMm.heightMm, offsetMm, opts.mergeGapMm);
   const hit = cacheGet(key);
   if (hit) return hit;
   const src = await rasterSize(buffer, kind).catch(() => null);
@@ -220,7 +233,7 @@ export async function traceCutFile(
       await normalizedRaster(buffer, kind, src, sizeMm.widthMm, sizeMm.heightMm, CONTOUR_TRACE_MAX_PX).png().toBuffer(),
       sizeMm.widthMm,
       sizeMm.heightMm,
-      { offsetMm },
+      { offsetMm, ...(opts.mergeGapMm != null ? { mergeGapMm: opts.mergeGapMm } : {}) },
     ),
   );
   cachePut(key, result);
@@ -249,7 +262,7 @@ export async function prepareCutArtwork(
   let thinPartsWidened = false;
   let backgroundRemoved = false;
   if (shape.trace) {
-    const t = await traceCutFile(buffer, fileName, sizeMm, shape.trace.offsetMm);
+    const t = await traceCutFile(buffer, fileName, sizeMm, shape.trace.offsetMm, { mergeGapMm: shape.trace.mergeGapMm });
     if (t.ok) {
       cutPath = loopsPath(t.contours.cut);
       edgePath = loopsPath(t.contours.edge);
@@ -292,4 +305,26 @@ export async function prepareCutArtwork(
 
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
+}
+
+/**
+ * Trace a raster: edge and cut lines (mm, piece-local) by its alpha, or by
+ * its keyed-out background. Fallback reason when neither gives a shape.
+ */
+export async function traceArtworkContours(
+  buffer: Buffer | Uint8Array,
+  widthMm: number,
+  heightMm: number,
+  opts: TraceOptions,
+): Promise<{ ok: true; contours: TracedContours } | { ok: false; reason: TraceFallbackReason }> {
+  const meta = await sharp(buffer, SHARP_OPTS).metadata();
+  const { data, info } = await sharp(buffer, SHARP_OPTS)
+    .rotate()
+    .resize(CONTOUR_TRACE_MAX_PX, CONTOUR_TRACE_MAX_PX, { fit: "inside", withoutEnlargement: true })
+    .toColourspace("srgb")
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  return traceRgbaRaster(rgba, info.width, info.height, widthMm, heightMm, opts, meta.hasAlpha === true);
 }

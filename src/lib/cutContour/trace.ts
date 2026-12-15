@@ -14,8 +14,10 @@
  * inside another loop dropped; Ramer–Douglas–Peucker at ~0.1 mm.
  * Coordinates: mm, piece-local (artwork top-left, y down), scaled so the
  * image spans `widthMm × heightMm`.
+ *
+ * Pure (no sharp): the wizard runs it in the browser on a small raster to
+ * count an artwork's parts («Резка: авто»). File decoding lives in `artwork.ts`.
  */
-import sharp from "sharp";
 
 export interface TracePoint {
   x: number;
@@ -702,26 +704,4 @@ export function traceRgbaRaster(
   const byKey = traceAlphaMask(keyed, w, h, widthMm, heightMm, opts);
   if (!byKey.ok || byKey.frameShare >= CUT_FULL_FRAME_SHARE) return { ok: false, reason: fallback };
   return { ok: true, contours: { ...byKey.contours, backgroundRemoved: true } };
-}
-
-/**
- * Trace a raster: edge and cut lines (mm, piece-local) by its alpha, or by
- * its keyed-out background. Fallback reason when neither gives a shape.
- */
-export async function traceArtworkContours(
-  buffer: Buffer | Uint8Array,
-  widthMm: number,
-  heightMm: number,
-  opts: TraceOptions,
-): Promise<{ ok: true; contours: TracedContours } | { ok: false; reason: TraceFallbackReason }> {
-  const meta = await sharp(buffer, { limitInputPixels: false, failOn: "none" }).metadata();
-  const { data, info } = await sharp(buffer, { limitInputPixels: false, failOn: "none" })
-    .rotate()
-    .resize(CONTOUR_TRACE_MAX_PX, CONTOUR_TRACE_MAX_PX, { fit: "inside", withoutEnlargement: true })
-    .toColourspace("srgb")
-    .ensureAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-  return traceRgbaRaster(rgba, info.width, info.height, widthMm, heightMm, opts, meta.hasAlpha === true);
 }

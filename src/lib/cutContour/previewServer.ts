@@ -41,8 +41,8 @@ export interface CutFilePreview {
 
 type CachedPreview = Omit<CutFilePreview, "fileId" | "fileName">;
 
-function cacheKey(fileUrl: string, widthMm: number, heightMm: number, offsetMm: number | null): string {
-  const payload = JSON.stringify([PREVIEW_CACHE_VERSION, fileUrl, widthMm, heightMm, offsetMm]);
+function cacheKey(fileUrl: string, widthMm: number, heightMm: number, offsetMm: number | null, mergeGapMm?: number): string {
+  const payload = JSON.stringify([PREVIEW_CACHE_VERSION, fileUrl, widthMm, heightMm, offsetMm, ...(mergeGapMm != null ? [mergeGapMm] : [])]);
   return `layouts/cut-previews/${createHash("sha256").update(payload).digest("hex").slice(0, 40)}.json`;
 }
 
@@ -83,9 +83,9 @@ async function thumbDataUrl(
 export async function cutFilePreview(
   file: { id: string; fileName: string; fileUrl: string },
   sizeMm: { widthMm: number; heightMm: number },
-  trace: { offsetMm: number } | null,
+  trace: { offsetMm: number; mergeGapMm?: number } | null,
 ): Promise<CutFilePreview> {
-  const key = cacheKey(file.fileUrl, sizeMm.widthMm, sizeMm.heightMm, trace?.offsetMm ?? null);
+  const key = cacheKey(file.fileUrl, sizeMm.widthMm, sizeMm.heightMm, trace?.offsetMm ?? null, trace?.mergeGapMm);
   const cached = await readStoredLayoutFile(key).catch(() => null);
   if (cached) {
     try {
@@ -105,7 +105,7 @@ export async function cutFilePreview(
   let thinPartsWidened = false;
   let backgroundRemoved = false;
   if (trace) {
-    const t = await traceCutFile(buffer, file.fileName, sizeMm, trace.offsetMm).catch(() => null);
+    const t = await traceCutFile(buffer, file.fileName, sizeMm, trace.offsetMm, { mergeGapMm: trace.mergeGapMm }).catch(() => null);
     if (t?.ok) {
       cutD = t.contours.cut.map((l) => pathToSvgD(polygonPath(simplifyClosed(l, CUT_PREVIEW_SIMPLIFY_MM)))).join("");
       thinPartsWidened = t.contours.thinPartsWidened;

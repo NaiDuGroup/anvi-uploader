@@ -9,6 +9,7 @@ import { zoneFileTagFor } from "./zoneFiles";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { naturalCompare } from "./lfBulkFiles";
+import { stickerNaturalCompare } from "@/lib/stickerSheet/stickerSheetFiles";
 
 /**
  * Zones whose files ride on one wizard row when a stored line comes back
@@ -47,7 +48,10 @@ export function wizardLineZoneIds(line: {
  *   stay separate rows;
  * - a large-format «Пакет файлов» line (several files, one print each — new
  *   orders never store a multi-file large-format line otherwise): one row
- *   holding every file (`lfBatchFiles`, natural name order).
+ *   holding every file (`lfBatchFiles`, natural name order);
+ * - a pooled sticker line («Наклейки на листе» · «Пакет файлов», even with
+ *   one file): one row holding every file with its copies (`lfBatchFiles`,
+ *   print order).
  */
 export function wizardRowFilesForLine<
   T extends { id: string; paperType: string | null; fileName?: string },
@@ -58,6 +62,8 @@ export function wizardRowFilesForLine<
     zoneIds?: readonly string[];
     /** Large format: the line is a «Пакет файлов» (all files one row); see {@link isLfFileBatchLine}. */
     lfFileBatch?: boolean;
+    /** Sticker sheet: the line is pooled (`stickerSheet.pooled`). */
+    stickerPooled?: boolean;
   } = {},
 ): {
   rowFiles: T[];
@@ -66,7 +72,7 @@ export function wizardRowFilesForLine<
   zoneFiles?: { zoneId: string; file: T }[];
   /** DTF / UV: zone the row's own file prints in. */
   rowZoneId?: string | null;
-  /** Large-format «Пакет файлов»: every file of the line (the row file is the first). */
+  /** Large-format / pooled sticker «Пакет файлов»: every file of the line (the row file is the first). */
   lfBatchFiles?: T[];
 } {
   const zoneIds: readonly string[] = opts.zoneIds ?? [];
@@ -76,6 +82,10 @@ export function wizardRowFilesForLine<
   }
   if (productType === "large_format_print" && opts.lfFileBatch && files.length > 1) {
     const sorted = [...files].sort((a, b) => naturalCompare(a.fileName ?? "", b.fileName ?? ""));
+    return { rowFiles: [sorted[0]!], businessCardBack: null, lfBatchFiles: sorted };
+  }
+  if (productType === "sticker_sheet" && opts.stickerPooled && files.length > 0) {
+    const sorted = [...files].sort((a, b) => stickerNaturalCompare(a.fileName ?? "", b.fileName ?? "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return { rowFiles: [sorted[0]!], businessCardBack: null, lfBatchFiles: sorted };
   }
   if (!isSheetProductType(productType)) {

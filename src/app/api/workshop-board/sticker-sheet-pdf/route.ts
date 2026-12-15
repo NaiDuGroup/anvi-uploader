@@ -8,10 +8,12 @@ import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { storeLayoutFile } from "@/lib/largeFormat/storeRollLayoutPdf";
 import { CutArtworkUnsupportedError } from "@/lib/cutContour/artwork";
 import { cutFilePreview } from "@/lib/cutContour/previewServer";
-import { STICKER_CUT_INSET_MM, StickerSheetPdfError, buildStickerSheetPdf } from "@/lib/stickerSheet/stickerSheetCutPdf";
+import { StickerSheetPdfError, buildStickerSheetPdf, stickerTraceRequest } from "@/lib/stickerSheet/stickerSheetCutPdf";
+import { stickerPooledFileOrder } from "@/lib/stickerSheet/stickerSheetFiles";
+import { mapLimit } from "@/lib/largeFormat/cutFramePrintServer";
 
 export const runtime = "nodejs";
-/** One artwork at 300 ppi (+ its trace), N identical pages. */
+/** Artwork at 300 ppi (+ its trace): one design on N identical pages, or a «Пакет файлов» pooled over N pages. */
 export const maxDuration = 300;
 
 const bodySchema = z.object({
@@ -55,7 +57,7 @@ export async function POST(request: NextRequest) {
       productionStatus: true,
       businessCardLineData: true,
       order: { select: { orderNumber: true } },
-      files: { select: { id: true, fileName: true, fileUrl: true, paperType: true } },
+      files: { select: { id: true, fileName: true, fileUrl: true, paperType: true, copies: true } },
     },
   });
   if (!line || line.productType !== "sticker_sheet") return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -69,23 +71,28 @@ export async function POST(request: NextRequest) {
       { status: 409 },
     );
   }
-  const file = businessCardFaces(line.files).front;
+  const st = data.stickerSheet;
+  // «Пакет файлов»: every file is a design with its own copies, in name order (as picked).
+  const pooled = st.pooled === true;
+  const lineFiles = pooled ? stickerPooledFileOrder(line.files) : [];
+  const file = pooled ? lineFiles[0] : businessCardFaces(line.files).front;
   if (!file) {
     return NextResponse.json({ error: "sticker_no_artwork", message: "У позиции нет файла макета — загрузите файл" }, { status: 409 });
   }
 
   if (kind === "preview") {
-    const st = data.stickerSheet;
-    const preview = await cutFilePreview(
-      file,
-      { widthMm: st.widthMm, heightMm: st.heightMm },
-      st.shape === "contour" ? { offsetMm: STICKER_CUT_INSET_MM } : null,
-    );
-    return NextResponse.json(preview);
+    const size = { widthMm: st.widthMm, heightMm: st.heightMm };
+    const trace = stickerTraceRequest(st);
+    if (!pooled) return NextResponse.json(await cutFilePreview(file, size, trace));
+    const previews = await mapLimit(lineFiles, 4, (f) => cutFilePreview(f, size, trace));
+    return NextResponse.json({
+      ...previews[0]!,
+      files: previews.map((p, i) => ({ ...p, copies: lineFiles[i]!.copies })),
+    });
   }
 
-  // One artwork per sticker line: with several files the PDFs would silently use only one of them.
-  if (line.files.length > 1) {
+  // One artwork per (non-pooled) sticker line: with several files the PDFs would silently use only one of them.
+  if (!pooled && line.files.length > 1) {
     const n = line.files.length;
     const word = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "файла" : "файлов";
     return NextResponse.json(
@@ -106,10 +113,12 @@ export async function POST(request: NextRequest) {
   const lineNumber = Math.max(1, siblings.findIndex((s) => s.id === line.id) + 1);
   const orderNumber = line.order.orderNumber;
 
-  const buffer = await readOrderFileBuffer(file.fileUrl).catch(() => null);
-  if (!buffer || buffer.byteLength === 0) {
+  const wanted = pooled ? lineFiles : [file];
+  const buffers = await mapLimit(wanted, 6, async (f) => ({ f, buffer: await readOrderFileBuffer(f.fileUrl).catch(() => null) }));
+  const missing = buffers.find((b) => !b.buffer || b.buffer.byteLength === 0);
+  if (missing) {
     return NextResponse.json(
-      { error: "file_load_failed", message: `Не удалось загрузить файл «${file.fileName}» заказа №${orderNumber} — перезагрузите файл` },
+      { error: "file_load_failed", message: `Не удалось загрузить файл «${missing.f.fileName}» заказа №${orderNumber} — перезагрузите файл` },
       { status: 422 },
     );
   }
@@ -120,13 +129,14 @@ export async function POST(request: NextRequest) {
       orderNumber,
       lineNumber,
       orderLineId: line.id,
-      file: { id: file.id, fileName: file.fileName, buffer },
+      files: buffers.map(({ f, buffer }) => ({ id: f.id, fileName: f.fileName, buffer: buffer!, copies: f.copies })),
       kind,
     });
     const stored = await storeLayoutFile(built.bytes, built.fileName, "application/pdf");
     return NextResponse.json({
       ...stored,
       sheets: built.sheets,
+      pages: built.pages,
       perSheet: built.perSheet,
       perSheetChanged: built.perSheetChanged,
       tracedFallback: built.tracedFallback,

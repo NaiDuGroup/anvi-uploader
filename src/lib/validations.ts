@@ -27,12 +27,14 @@ import {
 } from "@/lib/sheetProduct/sheetProductConfig";
 import { FLYER_MAX_QUANTITY } from "@/lib/flyer/flyerConstants";
 import {
+  STICKER_CUT_MODES,
   STICKER_MAX_SIDE_MM,
   STICKER_MIN_SIDE_MM,
   STICKER_QUANTITY_MODES,
   STICKER_SHAPES,
   STICKER_SHEET_FORMATS,
 } from "@/lib/stickerSheet/stickerSheet";
+import { STICKER_POOLED_MAX_FILES } from "@/lib/stickerSheet/stickerSheetFiles";
 import {
   POSTCARD_LAMINATIONS,
   POSTCARD_MAX_CREASE_LINES,
@@ -419,6 +421,12 @@ export const stickerLineInputSchema = z.object({
   // "A4" = the pre-rename A4+ (old drafts / stored lines).
   format: z.preprocess((v) => (v === "A4" ? "A4+" : v), z.enum(STICKER_SHEET_FORMATS)),
   quantityMode: z.enum(STICKER_QUANTITY_MODES).default("pieces"),
+  /** «Резка» of a «по контуру» sticker; absent = «auto». */
+  cutMode: z.enum(STICKER_CUT_MODES).optional(),
+  /** What «auto» resolved to from the artwork(s) in the wizard. */
+  cutModeResolved: z.enum(["shape", "outline"]).optional(),
+  /** «Пакет файлов»: several designs, each file with its own copies; quantity = Σ copies. */
+  pooled: z.boolean().optional(),
 });
 export type StickerLineInput = z.infer<typeof stickerLineInputSchema>;
 
@@ -486,7 +494,22 @@ function refineSheetProductLineAtPath(
     if (data.sticker == null) {
       ctx.addIssue({ code: "custom", message: "sticker_details_required", path: [...pathPrefix, "sticker"] });
     }
-    if (data.files != null && data.files.length !== 1) {
+    const pooled = (data.sticker as { pooled?: boolean } | null | undefined)?.pooled === true;
+    if (pooled && data.files != null) {
+      // «Пакет файлов»: every file states its copies; the run is their sum.
+      if (data.files.length < 1 || data.files.length > STICKER_POOLED_MAX_FILES) {
+        ctx.addIssue({ code: "custom", message: "sticker_pooled_files", path: [...pathPrefix, "files"] });
+      }
+      let sum = 0;
+      data.files.forEach((f, j) => {
+        const copies = (f as { copies?: unknown }).copies;
+        if (typeof copies === "number" && Number.isInteger(copies) && copies >= 1) sum += copies;
+        else ctx.addIssue({ code: "custom", message: "sticker_pooled_copies", path: [...pathPrefix, "files", j, "copies"] });
+      });
+      if (data.quantity != null && data.quantity !== sum) {
+        ctx.addIssue({ code: "custom", message: "sticker_pooled_quantity", path: [...pathPrefix, "quantity"] });
+      }
+    } else if (data.files != null && data.files.length !== 1) {
       ctx.addIssue({ code: "custom", message: "bc_one_file_required", path: [...pathPrefix, "files"] });
     }
     return;

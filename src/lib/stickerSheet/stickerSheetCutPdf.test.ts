@@ -5,7 +5,9 @@ import { MM_TO_PT } from "@/lib/largeFormat/cutFramePdf";
 import { ribbonBannerPng } from "@/lib/cutContour/testShapes";
 import { buildStickerSheetLineData, type StickerShape } from "./stickerSheet";
 import { CutArtworkUnsupportedError } from "@/lib/cutContour/artwork";
-import { StickerSheetPdfError, buildStickerSheetPdf, stickerSheetPdfFileName } from "./stickerSheetCutPdf";
+import { StickerSheetPdfError, buildStickerSheetPdf, stickerSheetPdfFileName, stickerTraceRequest } from "./stickerSheetCutPdf";
+import { stickerOutlineCloseRadiusMm } from "./stickerSheet";
+import { traceCutFile } from "@/lib/cutContour/artwork";
 
 /** Raw PDF + every inflated stream (`contentOnly`: the inflated streams alone). */
 function pdfText(bytes: Uint8Array, contentOnly = false): string {
@@ -62,7 +64,7 @@ describe("sticker sheet PDFs", () => {
     const data = line("rect", 50, 33, 200); // 56 per sheet → 4 sheets
     expect(data.sheetsUsed).toBe(4);
     const file = { id: "f1", fileName: "a.png", buffer: await opaquePng(591, 390) };
-    const common = { data, orderNumber: 11637, lineNumber: 1, orderLineId: "l1", file };
+    const common = { data, orderNumber: 11637, lineNumber: 1, orderLineId: "l1", files: [file] };
     const print = await buildStickerSheetPdf({ ...common, kind: "print" });
     const cut = await buildStickerSheetPdf({ ...common, kind: "cut" });
     expect(print.sheets).toBe(4);
@@ -125,7 +127,7 @@ describe("sticker sheet PDFs", () => {
   it("«по контуру» traces the ribbon (many points per piece); JPEG falls back to rounded corners, flagged", async () => {
     const data = line("contour", 90, 20, 51);
     const file = { id: "f1", fileName: "banner.png", buffer: await ribbonBannerPng() };
-    const cut = await buildStickerSheetPdf({ data, orderNumber: 11669, lineNumber: 2, orderLineId: "l", file, kind: "cut" });
+    const cut = await buildStickerSheetPdf({ data, orderNumber: 11669, lineNumber: 2, orderLineId: "l", files: [file], kind: "cut" });
     expect(cut.tracedFallback).toBe(false);
     expect(cut.perSheet).toBe(51);
     expect(cut.sheets).toBe(1);
@@ -134,7 +136,7 @@ describe("sticker sheet PDFs", () => {
     expect((ct.match(/ l\n/g) ?? []).length / 51).toBeGreaterThan(20);
 
     const jpeg = await sharp({ create: { width: 300, height: 67, channels: 3, background: { r: 1, g: 2, b: 3 } } }).jpeg().toBuffer();
-    const fb = await buildStickerSheetPdf({ data, orderNumber: 11669, lineNumber: 2, orderLineId: "l", file: { id: "j", fileName: "b.jpg", buffer: jpeg }, kind: "cut" });
+    const fb = await buildStickerSheetPdf({ data, orderNumber: 11669, lineNumber: 2, orderLineId: "l", files: [{ id: "j", fileName: "b.jpg", buffer: jpeg }], kind: "cut" });
     expect(fb.tracedFallback).toBe(true);
     expect((pdfText(fb.bytes, true).match(/ c\n/g) ?? []).length).toBe(51 * 4);
   });
@@ -142,40 +144,143 @@ describe("sticker sheet PDFs", () => {
   it("circle → circle path; print only (no cut) → no marks, no CUT file", async () => {
     const data = line("circle", 65, 65, 24, false);
     const file = { id: "f1", fileName: "a.png", buffer: await opaquePng(300, 300) };
-    const print = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", file, kind: "print" });
+    const print = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "print" });
     const pt = pdfText(print.bytes);
     expect(pt).not.toContain("1 1 0 rg");
     // No marks → no sheet number either, and nothing kept clear: 24 Ø65 on the A3 page.
     expect(print.perSheet).toBe(24);
     expect(pt).not.toMatch(/\bTj\b/);
-    await expect(buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", file, kind: "cut" })).rejects.toThrow(
+    await expect(buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "cut" })).rejects.toThrow(
       "sticker_sheet_no_cut",
     );
     const withCut = line("circle", 65, 65, 23, true);
-    const cut = await buildStickerSheetPdf({ data: withCut, orderNumber: 1, lineNumber: 1, orderLineId: "l", file, kind: "cut" });
+    const cut = await buildStickerSheetPdf({ data: withCut, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "cut" });
     expect(cut.perSheet).toBe(23);
     const ct = pdfText(cut.bytes, true);
     expect((ct.match(/ c\n/g) ?? []).length).toBe(23 * 4);
     expect((ct.match(/ l\n/g) ?? []).length).toBe(0);
   });
 
-  it("A4+ page is A4 210 × 297 mm, marks 10 mm from the A4 edges", async () => {
-    const data = line("rect", 40, 40, 48, true, "A4+");
+  it("A4+: two halves on one A3 page (pages = pairs), shared marks, grey trim ticks in PRINT only", async () => {
+    const data = line("rect", 40, 40, 60, true, "A4+");
+    expect(data.cardsPerSheet).toBe(24);
+    expect(data.sheetsUsed).toBe(4); // 60 / 24 → 3 → pairs: 4 A4+
     const file = { id: "f1", fileName: "a.png", buffer: await opaquePng(200, 200) };
-    const print = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", file, kind: "print" });
+    const print = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "print" });
+    expect(print.pages).toBe(2);
+    expect(pageCount(print.bytes)).toBe(2);
     const [, , w, h] = mediaBoxes(print.bytes)[0]!;
-    expect(w).toBeCloseTo(210 * MM_TO_PT, 2);
-    expect(h).toBeCloseTo(297 * MM_TO_PT, 2);
-    expect(pageCount(print.bytes)).toBe(print.sheets);
-    const moves = [...pdfText(print.bytes, true).matchAll(/([\d.]+) ([\d.]+) m\n/g)].map((m) => [Number(m[1]), Number(m[2])]);
-    expect(moves.some(([a, b]) => Math.abs(a! - (210 - 14.5) * MM_TO_PT) < 1e-2 && Math.abs(b! - 14.5 * MM_TO_PT) < 1e-2)).toBe(true);
+    expect(w).toBeCloseTo(297 * MM_TO_PT, 2);
+    expect(h).toBeCloseTo(420 * MM_TO_PT, 2);
+    const pt = pdfText(print.bytes, true);
+    expect((pt.match(/ Do\n/g) ?? []).length).toBe(2 * 2 * 24);
+    // Marks at the A3 corners; the trim tick at the middle (y = 210 mm) at both edges, grey.
+    const moves = [...pt.matchAll(/([\d.]+) ([\d.]+) m\n/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    expect(moves.some(([a, b]) => Math.abs(a! - (297 - 14.5) * MM_TO_PT) < 1e-2 && Math.abs(b! - 14.5 * MM_TO_PT) < 1e-2)).toBe(true);
+    expect(moves.some(([a, b]) => Math.abs(a!) < 1e-2 && Math.abs(b! - 210 * MM_TO_PT) < 1e-2)).toBe(true);
+    expect(pt).toContain("0.6 0.6 0.6 RG");
+    const cut = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "cut" });
+    const ct = pdfText(cut.bytes, true);
+    expect(ct).not.toContain("0.6 0.6 0.6 RG");
+    expect((ct.match(/\bh\n/g) ?? []).length).toBe(2 * 24);
+  });
+
+  it("«одним контуром»: the cut runs the kayma outside the artwork, letters bridged into one outline", async () => {
+    // Three letters 2 mm apart on a transparent 60×20 mm artwork.
+    const PX = 10;
+    const letters = await sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${60 * PX}" height="${20 * PX}">` +
+          [0, 1, 2].map((i) => `<rect x="${(4 + i * 18) * PX}" y="${4 * PX}" width="${16 * PX}" height="${12 * PX}" fill="#111"/>`).join("") +
+          `</svg>`,
+      ),
+    )
+      .png()
+      .toBuffer();
+    const r = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "contour",
+      widthMm: 60,
+      heightMm: 20,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 10,
+      customerType: "retail",
+      cutModeChoice: "outline",
+    });
+    if (!r.ok) throw new Error(r.code);
+    const file = { id: "f", fileName: "abc.png", buffer: letters };
+    const cut = await buildStickerSheetPdf({ data: r.data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "cut" });
+    expect(cut.tracedFallback).toBe(false);
+    const ct = pdfText(cut.bytes, true);
+    // One closed loop per sticker (the 3 letters are one outline).
+    expect((ct.match(/\bh\n/g) ?? []).length).toBe(cut.perSheet);
+    const shapeData = { ...r.data, stickerSheet: { ...r.data.stickerSheet!, cutModeChoice: "shape" as const, cutMode: "shape" as const, kaymaMm: undefined } };
+    const byShape = await buildStickerSheetPdf({ data: shapeData, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "cut" });
+    // By shape: each letter its own loop.
+    expect((pdfText(byShape.bytes, true).match(/\bh\n/g) ?? []).length).toBe(3 * byShape.perSheet);
+  });
+
+  it("«одним контуром»: gaps between letters are filled — one smooth die-cut outline, no deep notches", async () => {
+    // Three bars 10 mm wide, 3 mm apart, 30 mm tall on a 60×40 mm sticker (like «ANVI» letters).
+    const PX = 10;
+    const bars = await sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${60 * PX}" height="${40 * PX}">` +
+          [0, 1, 2].map((i) => `<rect x="${(11 + i * 13) * PX}" y="${5 * PX}" width="${10 * PX}" height="${30 * PX}" fill="#111"/>`).join("") +
+          `</svg>`,
+      ),
+    )
+      .png()
+      .toBuffer();
+    const req = stickerTraceRequest({ shape: "contour", cut: true, cutMode: "outline", kaymaMm: 2, widthMm: 60, heightMm: 40 });
+    expect(req).toEqual({ offsetMm: -2, mergeGapMm: 12 });
+    expect(stickerOutlineCloseRadiusMm(30, 12)).toBe(4);
+    const r = await traceCutFile(bars, "bars.png", { widthMm: 60, heightMm: 40 }, req!.offsetMm, { mergeGapMm: req!.mergeGapMm });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.contours.cut).toHaveLength(1);
+    const loop = r.contours.cut[0]!;
+    // The block 36 × 30 mm grown by the 2 mm kayma ≈ 40 × 34 (rounded corners): the notches are gone.
+    const area = Math.abs(loop.reduce((a, p, i) => a + p.x * loop[(i + 1) % loop.length]!.y - loop[(i + 1) % loop.length]!.x * p.y, 0) / 2);
+    expect(area).toBeGreaterThan(40 * 34 * 0.95);
+    // The cut passes above the gap between bars at the kayma, not down into it.
+    const ysAtGap = loop.filter((p) => Math.abs(p.x - 22) < 1).map((p) => p.y);
+    expect(Math.max(...ysAtGap.filter((y) => y < 20))).toBeLessThan(4);
+  });
+
+  it("«Пакет файлов»: designs pooled over the pages (copies consecutive); CUT has a page per PRINT page", async () => {
+    const colours = ["#c00", "#0a0", "#00c"];
+    const files = await Promise.all(
+      colours.map(async (c, i) => ({
+        id: `f${i}`,
+        fileName: `design${i + 1}.png`,
+        buffer: await sharp({ create: { width: 300, height: 270, channels: 4, background: c } }).png().toBuffer(),
+        copies: [5, 4, 3][i]!,
+      })),
+    );
+    const data = { ...line("rect", 100, 90, 12), stickerSheet: { ...line("rect", 100, 90, 12).stickerSheet!, pooled: true } };
+    expect(data.cardsPerSheet).toBe(9);
+    expect(data.sheetsUsed).toBe(2);
+    const print = await buildStickerSheetPdf({ data, orderNumber: 7, lineNumber: 1, orderLineId: "l", files, kind: "print" });
+    expect(print.pages).toBe(2);
+    const pt = pdfText(print.bytes);
+    // 3 images, embedded once each; 12 pieces drawn in all.
+    expect((pt.match(/\/Subtype\s*\/Image/g) ?? []).length).toBe(3);
+    expect((pdfText(print.bytes, true).match(/ Do\n/g) ?? []).length).toBe(12);
+    expect(pt).toContain(Buffer.from("7-1 2/2").toString("hex").toUpperCase());
+    const cut = await buildStickerSheetPdf({ data, orderNumber: 7, lineNumber: 1, orderLineId: "l", files, kind: "cut" });
+    expect(pageCount(cut.bytes)).toBe(2);
+    expect((pdfText(cut.bytes, true).match(/\bh\n/g) ?? []).length).toBe(12);
   });
 
   it("a sticker that does not fit: Russian message, not a raw code", async () => {
     const data = line("rect", 100, 100, 10);
     const bad = { ...data, stickerSheet: { ...data.stickerSheet!, widthMm: 295, heightMm: 410 } };
     const file = { id: "f1", fileName: "a.png", buffer: await opaquePng(100, 100) };
-    const err = await buildStickerSheetPdf({ data: bad, orderNumber: 1, lineNumber: 1, orderLineId: "l", file, kind: "print" }).catch((e: unknown) => e);
+    const err = await buildStickerSheetPdf({ data: bad, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "print" }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(StickerSheetPdfError);
     expect((err as StickerSheetPdfError).messageRu).toMatch(/^Наклейка 295×410 мм не помещается на страницу A3/);
   });
@@ -184,12 +289,12 @@ describe("sticker sheet PDFs", () => {
     const data = line("contour", 90, 20, 51);
     const webp = await sharp(await ribbonBannerPng()).webp({ lossless: true }).toBuffer();
     const file = { id: "w", fileName: "banner.webp", buffer: webp };
-    const cut = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", file, kind: "cut" });
+    const cut = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "cut" });
     expect(cut.tracedFallback).toBe(false);
-    const print = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", file, kind: "print" });
+    const print = await buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [file], kind: "print" });
     expect(pageCount(print.bytes)).toBe(1);
     const junk = { id: "x", fileName: "a.cdr", buffer: Buffer.from("not an image at all") };
-    await expect(buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", file: junk, kind: "print" })).rejects.toBeInstanceOf(
+    await expect(buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [junk], kind: "print" })).rejects.toBeInstanceOf(
       CutArtworkUnsupportedError,
     );
   });

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { defaultStickerDraft, stickerDraftPieces, stickerDraftSizeIssue } from "./stickerSheetDraft";
+import {
+  defaultStickerDraft,
+  stickerDraftFromLineData,
+  stickerDraftLineInput,
+  stickerDraftPieces,
+  stickerDraftSizeIssue,
+} from "./stickerSheetDraft";
+import { buildStickerSheetLineData } from "./stickerSheet";
+import { stickerLineInputSchema } from "@/lib/validations";
 
 describe("stickerDraftSizeIssue", () => {
   const circle = (w: string) => ({ ...defaultStickerDraft(), widthStr: w });
@@ -37,5 +45,83 @@ describe("stickerDraftPieces", () => {
     expect(stickerDraftPieces(a4, 6, 12)).toBe(72);
     expect(stickerDraftPieces({ ...a4, format: "A3+" }, 5, 24)).toBe(120);
     expect(stickerDraftPieces({ ...a4, quantityMode: "pieces" }, 50, 12)).toBe(50);
+  });
+});
+
+describe("«Резка» and «Пакет файлов» ↔ line data", () => {
+  const build = (extra: Partial<Parameters<typeof buildStickerSheetLineData>[0]>) => {
+    const r = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "contour",
+      widthMm: 100,
+      heightMm: 90,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 85,
+      customerType: "retail",
+      ...extra,
+    });
+    if (!r.ok) throw new Error(r.code);
+    return r.data;
+  };
+
+  it("a new draft cuts «Авто»", () => {
+    expect(defaultStickerDraft().cutMode).toBe("auto");
+  });
+
+  it("restores the choice and the resolved cut; pooled lines count pieces", () => {
+    const d = stickerDraftFromLineData(build({ cutModeChoice: "auto", cutModeResolved: "outline", pooled: true }))!;
+    expect(d.cutMode).toBe("auto");
+    expect(d.cutModeResolved).toBe("outline");
+    expect(d.pooled).toBe(true);
+    expect(d.quantityMode).toBe("pieces");
+    const shape = stickerDraftFromLineData(build({ cutModeChoice: "shape" }))!;
+    expect([shape.cutMode, shape.cutModeResolved, shape.pooled]).toEqual(["shape", "shape", undefined]);
+  });
+
+  it("a line saved before «Резка» keeps cutting by shape", () => {
+    const data = build({});
+    const st = { ...data.stickerSheet! };
+    delete st.cutModeChoice;
+    delete st.cutMode;
+    const d = stickerDraftFromLineData({ ...data, stickerSheet: st })!;
+    expect(d.cutMode).toBe("shape");
+    expect(d.cutModeResolved).toBeNull();
+    expect(stickerDraftFromLineData({ ...data, stickerSheet: { ...st, cutMode: "outline" } })!.cutMode).toBe("outline");
+  });
+
+  it("the line input carries the cut and «pooled»", () => {
+    const trim = { trimWidthCm: 10, trimHeightCm: 9 };
+    const d = { ...defaultStickerDraft(), shape: "contour" as const, cutModeResolved: "outline" as const, pooled: true };
+    expect(stickerDraftLineInput(d, trim)).toEqual({
+      shape: "contour",
+      widthMm: 100,
+      heightMm: 90,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      cutMode: "auto",
+      cutModeResolved: "outline",
+      pooled: true,
+    });
+    // Chosen by hand: no resolved value sent; sheets mode is not used by a pooled line.
+    expect(stickerDraftLineInput({ ...d, cutMode: "shape", quantityMode: "sheets" }, trim)).toMatchObject({
+      cutMode: "shape",
+      quantityMode: "pieces",
+    });
+    expect(stickerDraftLineInput({ ...d, cutMode: "shape" }, trim).cutModeResolved).toBeUndefined();
+    // Other shapes / no cut: no «Резка» fields; not pooled: no flag.
+    const circle = stickerDraftLineInput({ ...defaultStickerDraft() }, trim);
+    expect(circle).not.toHaveProperty("cutMode");
+    expect(circle).not.toHaveProperty("pooled");
+    expect(stickerDraftLineInput({ ...d, cut: false }, trim)).not.toHaveProperty("cutMode");
+  });
+
+  it("the input passes the order-line schema (pooled quantity = Σ copies)", () => {
+    const trim = { trimWidthCm: 10, trimHeightCm: 9 };
+    const sticker = stickerDraftLineInput({ ...defaultStickerDraft(), shape: "contour", pooled: true }, trim);
+    expect(stickerLineInputSchema.safeParse(sticker).success).toBe(true);
   });
 });

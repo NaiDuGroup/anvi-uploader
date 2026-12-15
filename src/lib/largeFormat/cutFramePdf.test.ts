@@ -2,7 +2,7 @@ import { inflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { analyticContourPath, polygonPath } from "./contourGeometry";
-import { traceArtworkContours } from "@/lib/cutContour/trace";
+import { traceArtworkContours } from "@/lib/cutContour/artwork";
 import { prepareCutArtwork } from "./cutFrameArtwork";
 import { MM_TO_PT, buildCutFrameCutPdf, buildCutFramePrintPdf, cutFrameMarkCentresMm } from "./cutFramePdf";
 import { planCutFrames, type CutFrameTile } from "./lfCutFrames";

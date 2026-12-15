@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Third-party builds served as static files (7-Zip WASM, `npm run vendor:7z`).
+    "public/vendor/**",
   ]),
 ]);
 

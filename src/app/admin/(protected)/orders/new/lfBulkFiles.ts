@@ -3,8 +3,13 @@
  * (e.g. 1000 unique stickers, one print each). The row's quantity is the
  * number of files; every file is printed once at the line's single size.
  *
- * Pure helpers (no React): picking / unzipping, natural sort, and the upload
- * pool. A `.zip` is unpacked in the browser (fflate); `.7z` is refused.
+ * «Наклейки на листе» use the same pick (`kind: "sticker"`): many designs on
+ * one pooled sticker line, copies read from the archive paths.
+ *
+ * Pure helpers (no React): picking / unpacking, natural sort, and the upload
+ * pool. A `.zip` is unpacked in the browser (fflate); a `.7z` with 7-Zip
+ * compiled to WASM (`7z-wasm`), loaded only when a .7z is picked from
+ * `/vendor/7z/` (see {@link loadSevenZipFromPublic}).
  */
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { unzip, type Unzipped } from "fflate";
@@ -26,9 +31,20 @@ const ACCEPTED_EXT_MIME: Readonly<Record<string, string>> = {
   pdf: "application/pdf",
 };
 
-/** `accept` of the bulk file input: artworks plus archives (`.7z` only to explain the refusal). */
+/** Sticker rows also take these (printed from the raster as is). */
+const STICKER_EXTRA_EXT_MIME: Readonly<Record<string, string>> = {
+  webp: "image/webp",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+};
+
+/** `accept` of the bulk file input: artworks plus archives. */
 export const LF_BULK_INPUT_ACCEPT = ".png,.jpg,.jpeg,.pdf,.zip,.7z,image/png,image/jpeg,application/pdf,application/zip";
 
+/** `accept` of the sticker «Пакет файлов» input (WebP / TIFF too). */
+export const STICKER_BULK_INPUT_ACCEPT = `${LF_BULK_INPUT_ACCEPT},.webp,.tif,.tiff,image/webp,image/tiff`;
+
+/** `sevenZip`: a .7z that could not be unpacked. */
 export type LfBulkErrorCode = "sevenZip" | "badZip" | "empty" | "tooMany";
 
 /** Error text of a refused batch pick, in the admin language (`t.admin.newOrderPage.lfBulk`). */
@@ -64,28 +80,118 @@ function baseName(path: string): string {
   return path.split(/[/\\]/).pop() ?? path;
 }
 
-/** An artwork the bulk row takes (PNG / JPG / PDF). */
-export function isLfBulkArtworkName(name: string): boolean {
-  return extOf(name) in ACCEPTED_EXT_MIME;
+function mimeTable(extraImages: boolean): Readonly<Record<string, string>> {
+  return extraImages ? { ...ACCEPTED_EXT_MIME, ...STICKER_EXTRA_EXT_MIME } : ACCEPTED_EXT_MIME;
 }
 
-/** Archive entries that are not artwork: folders, macOS resource forks, hidden files. */
+/** An artwork the bulk row takes (PNG / JPG / PDF; sticker rows also WebP / TIFF). */
+export function isLfBulkArtworkName(name: string, extraImages = false): boolean {
+  return extOf(name) in mimeTable(extraImages);
+}
+
+/** Archive entries that are not artwork: folders, macOS resource forks, hidden files, Windows thumbnails. */
 function isJunkZipEntry(path: string): boolean {
   if (path.endsWith("/")) return true;
   if (path.startsWith("__MACOSX/") || path.includes("/__MACOSX/")) return true;
-  return baseName(path).startsWith(".");
+  const base = baseName(path);
+  return base.startsWith(".") || /^(thumbs\.db|desktop\.ini)$/i.test(base);
+}
+
+/** An artwork of a bulk row with the path it came from (archive entry path / picked folder path). */
+export interface LfBulkEntry {
+  file: File;
+  path: string;
+}
+
+/** Artworks among archive entries (`path → bytes`) as Files named by the base name, path kept. */
+export function entriesFromArchive(
+  entries: Iterable<readonly [string, Uint8Array]>,
+  extraImages = false,
+): { entries: LfBulkEntry[]; skipped: number } {
+  const mime = mimeTable(extraImages);
+  const out: LfBulkEntry[] = [];
+  let skipped = 0;
+  for (const [rawPath, bytes] of entries) {
+    const path = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (isJunkZipEntry(path)) continue;
+    const ext = extOf(path);
+    if (!(ext in mime)) {
+      skipped += 1;
+      continue;
+    }
+    // Copy into a fresh ArrayBuffer-backed view (the File constructor wants BlobPart).
+    out.push({ file: new File([new Uint8Array(bytes)], baseName(path), { type: mime[ext] }), path });
+  }
+  return { entries: out, skipped };
 }
 
 /** Artworks inside an unpacked zip as Files (folders flattened to the base name). */
-export function filesFromUnzipped(entries: Unzipped): File[] {
-  const out: File[] = [];
-  for (const [path, bytes] of Object.entries(entries)) {
-    if (isJunkZipEntry(path) || !isLfBulkArtworkName(path)) continue;
-    const name = baseName(path);
-    // Copy into a fresh ArrayBuffer-backed view (the File constructor wants BlobPart).
-    out.push(new File([new Uint8Array(bytes)], name, { type: ACCEPTED_EXT_MIME[extOf(name)] }));
+export function filesFromUnzipped(entries: Unzipped, extraImages = false): File[] {
+  return entriesFromArchive(Object.entries(entries), extraImages).entries.map((e) => e.file);
+}
+
+/** Unpacks a .7z: every file entry `path → bytes` (folders left out). Throws when 7-Zip fails. */
+export type SevenZipExtract = (bytes: Uint8Array) => Promise<Array<[string, Uint8Array]>>;
+
+/** The part of the 7z-wasm module the unpacking uses. */
+interface SevenZipModuleLike {
+  FS: {
+    writeFile(path: string, data: Uint8Array): void;
+    readFile(path: string): Uint8Array;
+    readdir(path: string): string[];
+    stat(path: string): { mode: number };
+    isDir(mode: number): boolean;
+    mkdir(path: string): void;
+  };
+  callMain(args: string[]): void;
+}
+type SevenZipFactory = (opts?: Record<string, unknown>) => Promise<SevenZipModuleLike>;
+
+/**
+ * 7-Zip in the browser: the emscripten module and its wasm are served as
+ * static files from `public/vendor/7z/` (copies of `node_modules/7z-wasm`,
+ * refreshed by `npm run vendor:7z`) and loaded only when a .7z is picked —
+ * nothing of it is in the JS bundles. `webpackIgnore` keeps the bundler away
+ * from the module (it would try to resolve its Node-only branch).
+ */
+async function loadSevenZipFromPublic(): Promise<SevenZipFactory> {
+  const url = "/vendor/7z/7zz.es6.js";
+  const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url)) as { default: SevenZipFactory };
+  return mod.default;
+}
+
+/** `.7z` → file entries with a fresh 7-Zip instance (its memory goes with it). */
+export async function sevenZipExtractWith(factory: SevenZipFactory, bytes: Uint8Array): Promise<Array<[string, Uint8Array]>> {
+  const log: string[] = [];
+  const sz = await factory({
+    print: (s: string) => log.push(s),
+    printErr: (s: string) => log.push(s),
+    locateFile: (p: string, dir: string) => (p.endsWith(".wasm") && typeof window !== "undefined" ? "/vendor/7z/7zz.wasm" : dir + p),
+  });
+  sz.FS.writeFile("/in.7z", bytes);
+  sz.FS.mkdir("/out");
+  try {
+    sz.callMain(["x", "/in.7z", "-o/out", "-y", "-bd"]);
+  } catch {
+    // 7-Zip «exits» by throwing; an archive it could not read has no files below.
   }
+  const out: Array<[string, Uint8Array]> = [];
+  const walk = (dir: string, rel: string): void => {
+    for (const name of sz.FS.readdir(dir)) {
+      if (name === "." || name === "..") continue;
+      const abs = `${dir}/${name}`;
+      const relPath = rel ? `${rel}/${name}` : name;
+      if (sz.FS.isDir(sz.FS.stat(abs).mode)) walk(abs, relPath);
+      else out.push([relPath, sz.FS.readFile(abs)]);
+    }
+  };
+  walk("/out", "");
+  if (out.length === 0 && log.some((l) => /error|can(?:not|'t) open/i.test(l))) throw new Error("7z_failed");
   return out;
+}
+
+async function sevenZipExtractBrowser(bytes: Uint8Array): Promise<Array<[string, Uint8Array]>> {
+  return sevenZipExtractWith(await loadSevenZipFromPublic(), bytes);
 }
 
 function unzipAsync(bytes: Uint8Array): Promise<Unzipped> {
@@ -95,43 +201,65 @@ function unzipAsync(bytes: Uint8Array): Promise<Unzipped> {
 }
 
 export type LfBulkExpandResult =
-  | { ok: true; files: File[]; skipped: number }
+  | {
+      ok: true;
+      files: File[];
+      /** Path of each file (parallel to `files`): archive entry path, else the picked folder path / name. */
+      paths: string[];
+      skipped: number;
+    }
   | { ok: false; code: LfBulkErrorCode };
 
 /**
  * Picked files (and dropped archives) → the artworks of one bulk row, naturally
- * sorted by file name. `.zip` is unpacked; `.7z` refuses the whole pick; other
- * types are skipped and counted.
+ * sorted by path (then name). `.zip` and `.7z` are unpacked with their folder
+ * paths kept (folder names may carry the copies); junk entries (folders,
+ * `__MACOSX`, dotfiles, Thumbs.db, desktop.ini) are dropped, other types
+ * skipped and counted.
  */
 export async function expandLfBulkSelection(
   picked: readonly File[],
-  unzipBytes: (bytes: Uint8Array) => Promise<Unzipped> = unzipAsync,
+  opts: {
+    unzipBytes?: (bytes: Uint8Array) => Promise<Unzipped>;
+    sevenZipBytes?: SevenZipExtract;
+    /** Sticker rows: WebP / TIFF too. */
+    extraImages?: boolean;
+  } = {},
 ): Promise<LfBulkExpandResult> {
-  if (picked.some((f) => extOf(f.name) === "7z")) return { ok: false, code: "sevenZip" };
-  const files: File[] = [];
+  const unzipBytes = opts.unzipBytes ?? unzipAsync;
+  const sevenZipBytes = opts.sevenZipBytes ?? sevenZipExtractBrowser;
+  const extraImages = opts.extraImages === true;
+  const mime = mimeTable(extraImages);
+  const entries: LfBulkEntry[] = [];
   let skipped = 0;
   for (const f of picked) {
     const ext = extOf(f.name);
-    if (ext === "zip") {
-      let entries: Unzipped;
+    if (ext === "zip" || ext === "7z") {
+      let raw: Array<readonly [string, Uint8Array]>;
       try {
-        entries = await unzipBytes(new Uint8Array(await f.arrayBuffer()));
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        raw = ext === "zip" ? Object.entries(await unzipBytes(bytes)) : await sevenZipBytes(bytes);
       } catch {
-        return { ok: false, code: "badZip" };
+        return { ok: false, code: ext === "zip" ? "badZip" : "sevenZip" };
       }
-      const inside = filesFromUnzipped(entries);
-      skipped += Object.keys(entries).filter((p) => !p.endsWith("/") && !isJunkZipEntry(p)).length - inside.length;
-      files.push(...inside);
-    } else if (ext in ACCEPTED_EXT_MIME) {
-      files.push(f);
+      const inside = entriesFromArchive(raw, extraImages);
+      skipped += inside.skipped;
+      entries.push(...inside.entries);
+    } else if (isJunkZipEntry(f.name)) {
+      continue;
+    } else if (ext in mime) {
+      const rel = (f as File & { webkitRelativePath?: string }).webkitRelativePath;
+      entries.push({ file: f, path: rel && rel.length > 0 ? rel : f.name });
     } else {
       skipped += 1;
     }
   }
-  if (files.length === 0) return { ok: false, code: "empty" };
-  if (files.length > LF_BULK_MAX_FILES) return { ok: false, code: "tooMany" };
-  files.sort((a, b) => naturalCompare(a.name, b.name));
-  return { ok: true, files, skipped };
+  if (entries.length === 0) return { ok: false, code: "empty" };
+  if (entries.length > LF_BULK_MAX_FILES) return { ok: false, code: "tooMany" };
+  // By file name (then path): the order the server prints a pooled sticker line in
+  // (it only stores names), so the wizard table and the PDF pages agree.
+  entries.sort((a, b) => naturalCompare(a.file.name, b.file.name) || naturalCompare(a.path, b.path));
+  return { ok: true, files: entries.map((e) => e.file), paths: entries.map((e) => e.path), skipped };
 }
 
 /**

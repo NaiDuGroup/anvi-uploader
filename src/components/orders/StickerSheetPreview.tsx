@@ -22,11 +22,14 @@ export function StickerSheetPreview({
   className,
   maxHeightPx = 180,
   fillColor = "#ecfccb",
+  cellArt,
 }: {
   data: StickerSheetPreviewData;
   imageUrl?: string | null;
   /** Traced cut line of one sticker, SVG `d` in its own mm (artwork orientation). */
   cutPathD?: string | null;
+  /** «Пакет файлов»: the artwork / cut line of the sticker at page index `i` (overrides the single one; null = empty cell). */
+  cellArt?: (index: number) => { imageUrl: string | null; cutPathD: string | null } | null;
   className?: string;
   maxHeightPx?: number;
   /** Piece fill without artwork (postcards use their own tint). */
@@ -54,17 +57,22 @@ export function StickerSheetPreview({
         ? Math.min(slotW, slotH) * 0.3
         : 0;
   const stroke = data.cut ? "#e11d48" : "#9ca3af";
-  const traced = data.shape === "contour" && !!cutPathD;
   // Contour without a traced line: the artwork's own transparency shows the shape.
   const clipArt = data.shape !== "contour";
 
-  const cells: Array<{ key: string; x: number; y: number }> = [];
-  for (let r = 0; r < data.rows; r++) {
-    for (let c = 0; c < data.columns; c++) {
-      if (skipped.has(r * data.columns + c)) continue;
-      cells.push({ key: `${r}-${c}`, x: x0 + c * (slotW + gap), y: y0 + r * (slotH + gap) });
+  const cells: Array<{ key: string; x: number; y: number; index: number }> = [];
+  if (data.pagePlacements && data.pagePlacements.length > 0) {
+    data.pagePlacements.forEach((p, i) => cells.push({ key: `p${i}`, x: p.xMm, y: p.yMm, index: i }));
+  } else {
+    for (let r = 0; r < data.rows; r++) {
+      for (let c = 0; c < data.columns; c++) {
+        if (skipped.has(r * data.columns + c)) continue;
+        cells.push({ key: `${r}-${c}`, x: x0 + c * (slotW + gap), y: y0 + r * (slotH + gap), index: cells.length });
+      }
     }
   }
+  const halves = data.format === "A4+";
+  const kayma = Math.max(0, data.kaymaMm ?? 0);
 
   const slotShape = (x: number, y: number, props: Record<string, unknown>) =>
     data.shape === "circle" ? (
@@ -75,8 +83,16 @@ export function StickerSheetPreview({
   // Artwork (u, v) → sheet: turned 90° clockwise when the grid is rotated.
   const artTransform = (x: number, y: number) => (rotated ? `translate(${x + slotW} ${y}) rotate(90)` : `translate(${x} ${y})`);
 
-  const shapes = cells.map(({ key, x, y }) => (
-    <g key={key}>
+  const shapes = cells.map(({ key, x, y, index }) => {
+    const art = cellArt ? cellArt(index) : { imageUrl: imageUrl ?? null, cutPathD: cutPathD ?? null };
+    if (!art) return null;
+    return <g key={key}>{cellShape(key, x, y, art.imageUrl, art.cutPathD)}</g>;
+  });
+
+  function cellShape(key: string, x: number, y: number, imageUrl: string | null, cutPathD: string | null): ReactElement {
+    const traced = data.shape === "contour" && !!cutPathD;
+    return (
+    <>
       {imageUrl ? (
         <g clipPath={clipArt ? `url(#${clipId}-${key})` : undefined}>
           <image
@@ -104,11 +120,26 @@ export function StickerSheetPreview({
       ) : (
         slotShape(x, y, { fill: imageUrl ? "none" : fillColor, stroke, strokeWidth: 0.6 })
       )}
-    </g>
-  ));
+      {kayma > 0 && !traced ? (
+        // «Одним контуром»: the cut runs outside the artwork by the kayma.
+        <rect
+          x={x - kayma}
+          y={y - kayma}
+          width={slotW + 2 * kayma}
+          height={slotH + 2 * kayma}
+          rx={kayma}
+          fill="none"
+          stroke={stroke}
+          strokeWidth={0.6}
+          strokeDasharray="2 1.5"
+        />
+      ) : null}
+    </>
+    );
+  }
 
   const clips =
-    imageUrl && clipArt
+    (imageUrl || cellArt) && clipArt
       ? cells.map(({ key, x, y }) => (
           <clipPath key={key} id={`${clipId}-${key}`}>
             {slotShape(x, y, {})}
@@ -140,6 +171,10 @@ export function StickerSheetPreview({
         />
       ) : null}
       {shapes}
+      {halves ? (
+        // A4+: two sheets per A3 page, cut apart on the middle line.
+        <line x1={0} y1={H / 2} x2={W} y2={H / 2} stroke="#9ca3af" strokeWidth={0.6} strokeDasharray="4 3" />
+      ) : null}
       {margin > 0 && data.cut
         ? markCentresMm(W, H).map((c, i) => (
             <g key={i}>

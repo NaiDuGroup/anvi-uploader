@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
 import type { WorkshopBoardLine, SheetProductLineFacts } from "@/lib/workshopBoard/types";
 import { isLegacyBoardLine } from "@/lib/workshopBoard/lineStatusClient";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { stickerPooledFileOrder, stickerPooledPages, stickerPooledPieces } from "@/lib/stickerSheet/stickerSheetFiles";
 
 const STICKER_PDF_URL = "/api/workshop-board/sticker-sheet-pdf";
 
@@ -20,6 +21,8 @@ interface StickerPreviewJson {
   thinPartsWidened?: boolean;
   backgroundRemoved?: boolean;
   aspectMismatch?: boolean;
+  /** «Пакет файлов»: every design of the line. */
+  files?: Array<Omit<StickerPreviewJson, "files"> & { fileName?: string; copies?: number }>;
 }
 
 /**
@@ -40,11 +43,12 @@ export function stickerPreviewCacheKey(orderLineId: string, fileId: string, stic
     sticker.cut ? "cut" : "nocut",
     sticker.marginMm,
     sticker.gapCm,
+    sticker.kaymaMm ?? 0,
+    sticker.pooled ? "pooled" : "",
   ].join(":");
 }
 
-function loadPreview(orderLineId: string, fileId: string, sticker: StickerFacts): Promise<StickerPreviewJson | null> {
-  const key = stickerPreviewCacheKey(orderLineId, fileId, sticker);
+function loadPreview(orderLineId: string, key: string): Promise<StickerPreviewJson | null> {
   let p = previewCache.get(key);
   if (!p) {
     p = fetch(STICKER_PDF_URL, {
@@ -67,13 +71,19 @@ function loadPreview(orderLineId: string, fileId: string, sticker: StickerFacts)
 export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoardLine; sticker: StickerFacts }) {
   const { t } = useLanguageStore();
   const s = t.admin.stickerSheet;
-  const fileId = line.files[0]?.id ?? null;
-  const cacheKey = fileId ? stickerPreviewCacheKey(line.orderLineId, fileId, sticker) : null;
+  const pooled = sticker.pooled === true;
+  const ordered = pooled ? stickerPooledFileOrder(line.files) : line.files;
+  const fileId = ordered[0]?.id ?? null;
+  // Pooled: the files and their copies are part of the key (an edit re-orders / re-counts).
+  const filesKey = pooled ? ordered.map((f) => `${f.id}*${f.copies}`).join(",") : "";
+  const cacheKey = fileId ? `${stickerPreviewCacheKey(line.orderLineId, fileId, sticker)}:${filesKey}` : null;
   const [preview, setPreview] = useState<{ key: string; data: StickerPreviewJson | null } | null>(null);
+  const [page, setPage] = useState(0);
+  const [showAllFiles, setShowAllFiles] = useState(false);
   useEffect(() => {
     if (!fileId || !cacheKey || isLegacyBoardLine(line.orderLineId)) return;
     let alive = true;
-    void loadPreview(line.orderLineId, fileId, sticker).then((p) => {
+    void loadPreview(line.orderLineId, cacheKey).then((p) => {
       if (alive) setPreview({ key: cacheKey, data: p });
     });
     return () => {
@@ -83,21 +93,81 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
   }, [cacheKey]);
   const current = preview && preview.key === cacheKey ? preview.data : null;
   const traced = sticker.shape === "contour" && sticker.cut;
+  const perFile = current?.files ?? (current ? [current] : []);
   const notes: Array<{ id: string; text: string }> = [];
-  if (line.files.length > 1) notes.push({ id: "files", text: s.multipleFiles(line.files.length) });
-  if (current?.aspectMismatch) notes.push({ id: "aspect", text: s.aspectMismatch });
-  if (traced && current?.fallbackReason) notes.push({ id: "fallback", text: s.tracedFallback });
-  if (traced && current?.backgroundRemoved) notes.push({ id: "bg", text: s.backgroundRemoved });
-  if (traced && current?.thinPartsWidened) notes.push({ id: "thin", text: s.thinPartsWidened });
+  if (!pooled && line.files.length > 1) notes.push({ id: "files", text: s.multipleFiles(line.files.length) });
+  if (perFile.some((f) => f.aspectMismatch)) notes.push({ id: "aspect", text: s.aspectMismatch });
+  if (traced && perFile.some((f) => f.fallbackReason)) notes.push({ id: "fallback", text: s.tracedFallback });
+  if (traced && perFile.some((f) => f.backgroundRemoved)) notes.push({ id: "bg", text: s.backgroundRemoved });
+  if (traced && perFile.some((f) => f.thinPartsWidened)) notes.push({ id: "thin", text: s.thinPartsWidened });
+
+  // Pooled: which design sits in each slot of the shown page.
+  const slots = sticker.pagePlacements?.length ?? 0;
+  const pageFiles = pooled ? stickerPooledPages(ordered, slots, sticker.pages ?? 0) : [];
+  const pages = pooled ? Math.max(1, pageFiles.length) : 1;
+  const shownPage = Math.min(page, pages - 1);
+  const artById = new Map(perFile.map((f) => [f.fileId, { imageUrl: f.thumb, cutPathD: f.cutD }]));
+  const cellArt = pooled
+    ? (i: number) => {
+        const id = pageFiles[shownPage]?.[i];
+        return id ? (artById.get(id) ?? { imageUrl: null, cutPathD: null }) : null;
+      }
+    : undefined;
+  const pieces = pooled ? stickerPooledPieces(ordered) : 0;
+  const listed = showAllFiles ? ordered : ordered.slice(0, 5);
   return (
     <>
       <StickerSheetPreview
         data={sticker}
         imageUrl={current?.thumb ?? null}
         cutPathD={current?.cutD ?? null}
+        cellArt={cellArt}
         maxHeightPx={96}
         className="basis-full"
       />
+      {pooled && pages > 1 ? (
+        <span className="flex basis-full items-center gap-1 text-[11px] text-gray-600" data-testid={`sticker-pages-${line.orderLineId}`}>
+          <button
+            type="button"
+            className="rounded px-1 hover:bg-gray-100 disabled:opacity-30"
+            disabled={shownPage === 0}
+            onClick={() => setPage(shownPage - 1)}
+            aria-label={s.pagePrev}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden />
+          </button>
+          {s.pageOf(shownPage + 1, pages)}
+          <button
+            type="button"
+            className="rounded px-1 hover:bg-gray-100 disabled:opacity-30"
+            disabled={shownPage >= pages - 1}
+            onClick={() => setPage(shownPage + 1)}
+            aria-label={s.pageNext}
+          >
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </span>
+      ) : null}
+      {pooled ? (
+        <div className="basis-full text-[11px] text-gray-700" data-testid={`sticker-pooled-files-${line.orderLineId}`}>
+          <p className="font-medium">{s.pooledSummary(ordered.length, pieces, sticker.printSheets)}</p>
+          <ul className="mt-0.5 space-y-0.5">
+            {listed.map((f) => (
+              <li key={f.id} className="flex gap-1">
+                <span className="min-w-0 flex-1 truncate" title={f.fileName}>
+                  {f.fileName}
+                </span>
+                <span className="shrink-0 tabular-nums">× {f.copies}</span>
+              </li>
+            ))}
+          </ul>
+          {ordered.length > 5 ? (
+            <button type="button" className="mt-0.5 text-[11px] text-teal-700 underline" onClick={() => setShowAllFiles(!showAllFiles)}>
+              {showAllFiles ? s.filesCollapse : s.filesShowAll(ordered.length)}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {notes.length > 0 ? (
         <div
           className="basis-full rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-900"
@@ -176,10 +246,11 @@ export function StickerSheetDownloadButtons({
   }
 
   // Why the buttons cannot be used (shown as the tooltip and under them).
+  const pooled = line.facts.kind === "sheet_product" && line.facts.data.sticker?.pooled === true;
   const blocked =
     line.files.length === 0
       ? s.noFile
-      : line.files.length > 1
+      : !pooled && line.files.length > 1
         ? s.multipleFiles(line.files.length)
         : held
           ? t.layoutIssue.sheetDownloadHeld
@@ -207,7 +278,7 @@ export function StickerSheetDownloadButtons({
     <>
       <div className="flex flex-wrap gap-1.5">
         {btn("print", s.downloadPrint, cut ? s.printTitle : s.printTitleNoCut)}
-        {cut ? btn("cut", s.downloadCut, s.cutTitle) : null}
+        {cut ? btn("cut", s.downloadCut, pooled ? s.cutTitlePooled : s.cutTitle) : null}
       </div>
       {blocked ? <p className="mt-1 text-[11px] text-amber-800">{blocked}</p> : null}
       {error ? <p className="mt-1 text-[11px] text-red-600">{error}</p> : null}

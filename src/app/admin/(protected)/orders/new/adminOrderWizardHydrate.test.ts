@@ -202,3 +202,20 @@ describe("large-format «Пакет файлов» lines", () => {
     expect(wizardRowFilesForLine("large_format_print", files).rowFiles).toHaveLength(3);
   });
 });
+
+describe("wizardRowFilesForLine · pooled stickers", () => {
+  const f = (id: string, fileName: string) => ({ id, fileName, paperType: "business_card_front" });
+  it("a pooled sticker line is one row holding every file in print order (even one file)", () => {
+    const files = [f("1", "m10.jpg"), f("2", "m2.jpg"), f("3", "a.png")];
+    const r = wizardRowFilesForLine("sticker_sheet", files, { stickerPooled: true });
+    expect(r.lfBatchFiles?.map((x) => x.fileName)).toEqual(["a.png", "m2.jpg", "m10.jpg"]);
+    expect(r.rowFiles.map((x) => x.id)).toEqual(["3"]);
+    expect(r.businessCardBack).toBeNull();
+    expect(wizardRowFilesForLine("sticker_sheet", [files[0]!], { stickerPooled: true }).lfBatchFiles).toHaveLength(1);
+  });
+  it("a non-pooled sticker line keeps today's single front row", () => {
+    const r = wizardRowFilesForLine("sticker_sheet", [f("1", "a.png")]);
+    expect(r.lfBatchFiles).toBeUndefined();
+    expect(r.rowFiles.map((x) => x.id)).toEqual(["1"]);
+  });
+});

@@ -182,6 +182,28 @@ describe.skipIf(!isLocalDb)("integration: sticker sheet PDFs", () => {
     expect(j.message).toMatch(/^Наклейка 295×415 мм не помещается на страницу A3 \(297×420 мм\)/);
   });
 
+  it("«Пакет файлов»: a pooled line prints every design with its copies; preview lists the files", async () => {
+    jar.admin = sessions.workshop!;
+    const data = lineData(true);
+    const pooled = { ...data, quantity: 60, sheetsUsed: 2, stickerSheet: { ...data.stickerSheet!, pooled: true } };
+    const l = await prisma.orderLine.create({ data: { orderId, productType: "sticker_sheet", sortOrder: 6, businessCardLineData: pooled as never } });
+    await prisma.file.create({ data: { orderId, orderLineId: l.id, fileUrl: bannerKey, fileName: "b-design.png", copies: 40 } });
+    await prisma.file.create({ data: { orderId, orderLineId: l.id, fileUrl: bannerKey, fileName: "a-design.png", copies: 20 } });
+    const p = await stickerPdf(req({ orderLineId: l.id, kind: "print" }));
+    expect(p.status, await p.clone().text()).toBe(200);
+    const pj = (await p.json()) as { pages: number; perSheet: number };
+    expect(pj.perSheet).toBe(51);
+    expect(pj.pages).toBe(2);
+    const c = await stickerPdf(req({ orderLineId: l.id, kind: "cut" }));
+    const cutPdf = (await downloaded(((await c.json()) as { downloadUrl: string }).downloadUrl)).toString("latin1");
+    expect(cutPdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
+    const pv = (await (await stickerPdf(req({ orderLineId: l.id, kind: "preview" }))).json()) as { files: Array<{ fileName: string; copies: number }> };
+    expect(pv.files.map((f) => [f.fileName, f.copies])).toEqual([
+      ["a-design.png", 20],
+      ["b-design.png", 40],
+    ]);
+  });
+
   it("«Нужен макет» lines are not printed", async () => {
     jar.admin = sessions.workshop!;
     await prisma.orderLine.update({ where: { id: cutLineId }, data: { productionStatus: "NEEDS_LAYOUT" } });

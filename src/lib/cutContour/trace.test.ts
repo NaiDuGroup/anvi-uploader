@@ -1,8 +1,8 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { clearCutTraceCache, prepareCutArtwork, traceCutFile } from "./artwork";
+import { clearCutTraceCache, prepareCutArtwork, traceArtworkContours, traceCutFile } from "./artwork";
 import { roundedRectPath } from "@/lib/largeFormat/contourGeometry";
-import { CUT_VISIBLE_ALPHA, polygonArea, traceArtworkContours, type TracePoint } from "./trace";
+import { CUT_VISIBLE_ALPHA, polygonArea, type TracePoint } from "./trace";
 import { alphaPng, ribbonBannerPng } from "./testShapes";
 
 const bbox = (loops: TracePoint[][]) => {
