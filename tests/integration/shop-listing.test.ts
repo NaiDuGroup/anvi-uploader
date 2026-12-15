@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import sharp from "sharp";
 import { prisma } from "@/lib/prisma";
 import { MUG_ATTRIBUTE_DEFAULTS } from "@/lib/mug/mugVariantAttributes";
 import { createMugCatalogItem } from "@/lib/mug/mugCatalogWrite";
@@ -116,16 +117,14 @@ describe.skipIf(!shouldRun)("integration: show a stock item on the site", () => 
   }
 
   async function checkout(variantId: string, quantity: number) {
+    // A layout of the mug's print area (17 × 7 cm): the checkout measures own files (`lineArtwork.ts`).
+    const png = await sharp({ create: { width: 2008, height: 827, channels: 3, background: "#fff" } }).png().toBuffer();
     const up = await fetch(`${baseUrl()}/api/upload-url`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: staff },
-      body: JSON.stringify({ fileName: "poza.png", contentType: "image/png", fileSize: 68, scope: "order" }),
+      body: JSON.stringify({ fileName: "poza.png", contentType: "image/png", fileSize: png.byteLength, scope: "order" }),
     });
     const { uploadUrl, fileKey } = (await up.json()) as { uploadUrl: string; fileKey: string };
-    const png = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-      "base64",
-    );
     await fetch(new URL(uploadUrl, baseUrl()), { method: "PUT", headers: { "Content-Type": "image/png", Cookie: staff }, body: png });
     const res = await fetch(`${baseUrl()}/api/shop/checkout`, {
       method: "POST",
