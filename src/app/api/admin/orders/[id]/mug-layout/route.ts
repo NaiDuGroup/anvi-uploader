@@ -1,3 +1,5 @@
+import { artworkResponse, assertLineArtwork } from "@/lib/files/lineArtworkServer";
+import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -92,6 +94,12 @@ export async function PATCH(
       };
     }
 
+    // The layout must be the mug's exact print size (`lineArtwork.ts`), read outside the transaction.
+    await assertLineArtwork(
+      { productType: "mug", mugProductSnapshot: mugProductPatch?.mugProductSnapshot ?? targetLine.mugProductSnapshot },
+      [{ fileName: validated.fileName, fileUrl: validated.fileUrl }],
+    );
+
     const oldFileIds = targetLine.files.map((f) => f.id);
     const preservedQty = mugOrderStockQuantityFromFiles(targetLine.files);
     const layoutCopies = validated.copies ?? preservedQty;
@@ -166,6 +174,7 @@ export async function PATCH(
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof ArtworkSizeError) return artworkResponse(error.problem);
     if (error instanceof LinesNeedLayoutError) {
       return NextResponse.json({ error: "lines_need_layout", lines: error.lineCodes }, { status: 409 });
     }

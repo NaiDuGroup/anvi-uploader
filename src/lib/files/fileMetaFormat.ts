@@ -9,6 +9,9 @@ export interface FileMetaJson {
   pageCount: number | null;
   /** "ok" | "unsupported" | "missing" */
   metaStatus: string | null;
+  /** PDF whose media box is larger than its trim box: the page with its bleed. */
+  mediaWidthMm?: number;
+  mediaHeightMm?: number;
   /**
    * Set for business-card artwork (file tagged `business_card_front/back`):
    * the card file size (trim + bleed) and the trim, in mm. The line is then
@@ -52,6 +55,12 @@ export interface FileMetaText {
     /** Thermos (one print size only): the file's own size differs; without a known size, its proportions. */
     exactSize: (needed: string, file: string) => string;
     exactProportions: (needed: string) => string;
+    /** Card / flyer drawn at the finished size: the bleed is missing. */
+    exactBleed: (needed: string, trim: string) => string;
+    /** Customers: a file whose size cannot be read (CDR, EPS, a link). */
+    unreadable: (needed: string) => string;
+    /** Staff and dealers: such a file goes through, unmeasured. */
+    notChecked: (needed: string) => string;
   };
   /** Business-card artwork, measured against the card size. */
   card: {

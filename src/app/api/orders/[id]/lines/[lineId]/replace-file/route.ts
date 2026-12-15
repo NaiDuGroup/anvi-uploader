@@ -1,5 +1,5 @@
-import { thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
-import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
+import { artworkResponse } from "@/lib/files/lineArtworkServer";
+import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { NextRequest, NextResponse } from "next/server";
 import { z, ZodError } from "zod";
 import { getSessionUser } from "@/lib/auth";
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest, { params }: Ctx) {
       replaced: result.replaced,
     });
   } catch (error) {
-    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
+    if (error instanceof ArtworkSizeError) return artworkResponse(error.problem);
     if (error instanceof LayoutIssueError) {
       return NextResponse.json({ error: error.code, detail: error.detail }, { status: error.httpStatus });
     }

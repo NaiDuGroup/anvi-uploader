@@ -1,3 +1,4 @@
+import { lineArtworkRule, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import { toDtfPublicSummary, type DtfPublicSummary } from "@/lib/dtf/dtfPublicSummary";
 import { toUvPublicSummary, type UvPublicSummary } from "@/lib/uv/uvPublicSummary";
 import {
@@ -67,6 +68,8 @@ export type CabinetOrderLineView = {
   sheetSummary: SheetLinePublicSummary | null;
   /** «Другое изделие»: the customer's own name, comment and pieces. */
   customItem?: CustomItemLineData | null;
+  /** An exact layout size (`lineArtwork.ts`): what a replaced file must be. */
+  artworkRule?: LineArtworkRule | null;
   /** A line of an order without a price that the studio has not priced yet: «Цену назначит студия». */
   pricePending?: boolean;
   /** «Другое изделие» / paper print with the studio's price: the line total (price per piece × pieces). Sell price only. */
@@ -116,9 +119,11 @@ export function toCabinetOrderLineView(
   const k = line.productType;
   const pieces = custom ? custom.quantity : k === "paper_print" ? (opts.fileCopies ?? 0) : 0;
   const linePriceMdl = unit != null && pieces > 0 ? Math.round(unit * pieces * 100) / 100 : null;
+  const artworkRule = lineArtworkRule(line);
   return {
     id: line.id,
     productType: k,
+    ...(artworkRule ? { artworkRule } : {}),
     mugProductSnapshot: k === "mug" ? toPublicProductSnapshot(line.mugProductSnapshot) : null,
     notebookProductSnapshot:
       k === "notebook" ? toPublicProductSnapshot(line.notebookProductSnapshot) : null,

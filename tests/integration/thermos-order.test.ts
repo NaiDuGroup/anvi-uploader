@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import sharp from "sharp";
 
 vi.mock("server-only", () => ({}));
 // No object storage in the test: the upload is «copied» by renaming its key.
@@ -44,6 +45,7 @@ const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl());
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { deleteLocalFile, saveLocalFile } from "@/lib/local-storage";
 import { createSession, hashPassword } from "@/lib/auth";
 import { orderConsentPayload } from "@/lib/orderConsent";
 import { loadWalkInThermos } from "@/lib/thermos/walkInProduct";
@@ -431,6 +433,46 @@ describe.skipIf(!isLocalDb)("integration: thermos from the storefront", () => {
     const ids = await Promise.all([COLOURS.white, COLOURS.red, COLOURS.gold, COLOURS.black].map(async (s) => (await variantOf(s)).id));
     expect(p.variants.map((v) => v.id)).toEqual(ids);
     expect(p.variants.map((v) => v.price)).toEqual([220, 220, 220, 220]);
+  });
+
+  it("an own file: the print area's shape only, and one whose size can be read; a Studio file is not measured again", async () => {
+    const gold = await variantOf(COLOURS.gold);
+    const own = (name: string, bytes: Buffer) => ({ key: `uploads/1762252${stamp.slice(-6)}-abcdefgh-own-${name}`, name, bytes });
+    const files = [
+      own("wide.png", await sharp({ create: { width: 1600, height: 581, channels: 3, background: "#fff" } }).withMetadata({ density: 96 }).png().toBuffer()),
+      own("logo.cdr", Buffer.from("RIFF\u0000\u0000\u0000\u0000CDR9vrsn")),
+      own("band.png", await sharp({ create: { width: 1600, height: 235, channels: 3, background: "#fff" } }).withMetadata({ density: 72 }).png().toBuffer()),
+    ];
+    // The upload is «copied» by renaming its key (mock above): the bytes are where the order reads them.
+    const stored = (k: string) => [k, k.replace(/^uploads\//, "shop-orders/")];
+    for (const f of files) for (const k of stored(f.key)) await saveLocalFile(k, f.bytes);
+    try {
+      const body = (i: number, studio = false) => {
+        const b = shopBody(gold.id, 1, { widthCm: 17, heightCm: 2.5 });
+        const line = { ...b.lines[0]!, files: [{ fileKey: files[i]!.key, fileName: files[i]!.name }] };
+        return { ...b, lines: [studio ? line : { ...line, design: undefined }] };
+      };
+      const before = await balances();
+      expect(await runShopCheckout(body(0), SHOP_ENV, { payOnDelivery: true })).toMatchObject({
+        status: 422,
+        body: { error: "line_unavailable", index: 0, code: "artwork_size", artwork: { needed: { widthCm: 17, heightCm: 2.5 }, reason: "proportions" } },
+      });
+      expect(await runShopCheckout(body(1), SHOP_ENV, { payOnDelivery: true })).toMatchObject({
+        status: 422,
+        body: { code: "artwork_size", artwork: { reason: "unreadable" } },
+      });
+      expect(await balances()).toEqual(before);
+      // 72 dpi of the right shape: a picture is judged by its pixels.
+      const ok = await runShopCheckout(body(2), SHOP_ENV, { payOnDelivery: true });
+      expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+      orderIds.push((ok.body as { orderId: string }).orderId);
+      // The Studio's own file is drawn on its zone: not measured again.
+      const studio = await runShopCheckout(body(0, true), SHOP_ENV, { payOnDelivery: true });
+      expect(studio.status, JSON.stringify(studio.body)).toBe(201);
+      orderIds.push((studio.body as { orderId: string }).orderId);
+    } finally {
+      for (const f of files) for (const k of stored(f.key)) await deleteLocalFile(k);
+    }
   });
 
   it("orders gold × 2: gold alone is written off, the line is UV 17 × 2.5, white × 1, with the band file", async () => {

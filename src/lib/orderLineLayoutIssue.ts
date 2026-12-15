@@ -15,7 +15,8 @@ import { isHttpLink, isOrderUploadKey } from "@/lib/validations";
 import { layoutLinkAllowed } from "@/lib/layoutIssue";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
-import { assertThermosArtwork } from "@/lib/files/thermosArtworkServer";
+import { assertLineArtwork } from "@/lib/files/lineArtworkServer";
+import type { ArtworkCheckOptions, LineArtworkSource } from "@/lib/files/lineArtwork";
 import { OWNER_REPLACE_ARCHIVE_REASON, ownerLineFileBlockReason } from "@/lib/ownerLineFileReplace";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 
@@ -354,10 +355,11 @@ export async function ownerReplaceLayoutFile(
   // transaction, on the line as it is now; the line itself is re-checked under the lock.
   const pre = await db.orderLine.findFirst({
     where: { id: lineId, orderId, order: { clientId: actor.studioCustomerId, deletedAt: null } },
-    select: { productType: true, largeFormatLineData: true, uvLineData: true, files: { select: { id: true, paperType: true } } },
+    select: { ...ARTWORK_LINE_SELECT, order: { select: { studioClient: { select: { isDealer: true } } } } },
   });
   if (!pre) throw new LayoutIssueError("order_not_found");
-  await assertArtworkFits(pre, [file], params.fileId);
+  // Clients must send a file whose size can be read; dealers may send any.
+  await assertArtworkFits(pre, [file], params.fileId, { strict: pre.order.studioClient?.isDealer !== true });
 
   const at = params.at ?? new Date();
   return db.$transaction(async (tx) => {
@@ -469,10 +471,11 @@ export async function ownerReplaceLineFile(
   // Large-format size guard: outside the transaction (reads storage); the line is re-checked under the lock.
   const pre = await db.orderLine.findFirst({
     where: { id: lineId, orderId, order: { clientId: actor.studioCustomerId, deletedAt: null, cancelledAt: null } },
-    select: { productType: true, largeFormatLineData: true, uvLineData: true, files: { select: { id: true, paperType: true } } },
+    select: { ...ARTWORK_LINE_SELECT, order: { select: { studioClient: { select: { isDealer: true } } } } },
   });
   if (!pre) throw new LayoutIssueError("order_not_found");
-  await assertArtworkFits(pre, [file], params.fileId);
+  // Clients must send a file whose size can be read; dealers may send any.
+  await assertArtworkFits(pre, [file], params.fileId, { strict: pre.order.studioClient?.isDealer !== true });
 
   const at = params.at ?? new Date();
   return db.$transaction(async (tx) => {
@@ -595,25 +598,40 @@ function replacedFileMetadata(r: ReplacedFileInfo) {
   };
 }
 
-/** Size guards of large format and thermoses (read file headers from storage, outside any transaction). */
+/** What the size guards read of a line. */
+const ARTWORK_LINE_SELECT = {
+  productType: true,
+  largeFormatLineData: true,
+  uvLineData: true,
+  sublimationLineData: true,
+  businessCardLineData: true,
+  mugProductSnapshot: true,
+  notebookProductSnapshot: true,
+  penProductSnapshot: true,
+  setData: true,
+  files: { select: { id: true, paperType: true } },
+} as const;
+
+/**
+ * Size guards: large format bigger than ordered; an exact layout size
+ * (`lineArtwork.ts`). Reads file headers from storage, outside any transaction.
+ */
 async function assertArtworkFits(
-  line: {
-    productType: string;
+  line: LineArtworkSource & {
     largeFormatLineData: unknown;
-    uvLineData: unknown;
     files: readonly { id: string; paperType: string | null }[];
   },
   files: readonly ReplacementFileInput[],
   /** The file being replaced: the new one takes its print place. */
   fileId: string | null | undefined,
+  opts: ArtworkCheckOptions = {},
 ): Promise<void> {
-  if (line.productType === "uv_print") {
+  if (line.productType !== "large_format_print") {
     const replaced = fileId ? line.files.find((f) => f.id === fileId) : line.files.length === 1 ? line.files[0] : undefined;
     // Which file goes is refused later (gone, or not named on a line with several): nothing to measure against.
     if (!replaced && line.files.length > 0) return;
-    return assertThermosArtwork(line.uvLineData, files.map((f) => ({ ...f, paperType: replaced?.paperType })));
+    return assertLineArtwork(line, files.map((f) => ({ ...f, paperType: replaced?.paperType })), opts);
   }
-  if (line.productType !== "large_format_print") return;
   const lf = parseLargeFormatLineData(line.largeFormatLineData);
   if (!lf) return;
   const tooLarge = await findArtworkLargerThanOrdered([
@@ -650,7 +668,7 @@ export async function staffReplaceLayoutFile(
   const file = singleReplacement(params.files);
   const pre = await db.orderLine.findFirst({
     where: { id: lineId, orderId, order: { deletedAt: null } },
-    select: { productType: true, largeFormatLineData: true, uvLineData: true, files: { select: { id: true, paperType: true } } },
+    select: ARTWORK_LINE_SELECT,
   });
   if (!pre) {
     const exists = await db.orderLine.findFirst({ where: { orderId }, select: { id: true } });

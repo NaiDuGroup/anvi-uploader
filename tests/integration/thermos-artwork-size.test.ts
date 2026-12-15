@@ -1,8 +1,8 @@
 /**
  * A stock thermos takes its print size only: a file of another size or other
- * proportions is refused (422 `thermos_artwork_size`) wherever it is attached —
+ * proportions is refused (422 `artwork_size`, `lineArtwork.ts`) wherever it is attached —
  * staff and dealer create, edit, «Заменить файл», added files. An old order whose
- * file and size were not touched still saves; other products only get a warning.
+ * file and size were not touched still saves; a client's own thermos takes any size.
  *
  * Route handlers run in-process against a LOCAL database, files in `.local-uploads`.
  */
@@ -56,7 +56,7 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const lineCtx = (id: string, lineId: string) => ({ params: Promise.resolve({ id, lineId }) });
 const stamp = `${Date.now()}`.slice(-7);
 const PHONE = `+3736${stamp}2`;
-const FILES = { good: [17, 2.5], turned: [2.5, 17], wrong: [10, 5], big: [34, 5], fits10: [10, 3.5] } as const;
+const FILES = { good: [17, 2.5], turned: [2.5, 17], wrong: [10, 5], big: [30, 6], fits10: [10, 3.5] } as const;
 type FileKind = keyof typeof FILES | "missing";
 const keyOf = (kind: FileKind): string => `uploads/1762250${stamp.slice(-6)}-abcdefgh-size-${kind}.png`;
 
@@ -102,13 +102,13 @@ describe.skipIf(!isLocalDb)("integration: thermos artwork size", () => {
     const { id } = (await res.json()) as { id: string };
     return prisma.order.findUniqueOrThrow({ where: { id }, include: { orderLines: { include: { files: true } } } });
   };
-  const refused = async (res: Response, actual: readonly [number, number] = [10, 5]) => {
-    const body = (await res.json()) as { code?: string; artwork?: { needed: unknown; actual: { widthCm: number; heightCm: number } } };
+  /** Pictures are judged by their proportions: the answer names the size needed, not the file's. */
+  const refused = async (res: Response) => {
+    const body = (await res.json()) as { code?: string; artwork?: { needed: unknown; actual: unknown; reason?: string } };
     expect(res.status, JSON.stringify(body)).toBe(422);
-    expect(body.code).toBe("thermos_artwork_size");
+    expect(body.code).toBe("artwork_size");
     expect(body.artwork!.needed).toEqual({ widthCm: 17, heightCm: 2.5 });
-    expect(body.artwork!.actual.widthCm).toBeCloseTo(actual[0], 1);
-    expect(body.artwork!.actual.heightCm).toBeCloseTo(actual[1], 1);
+    expect(body.artwork).toMatchObject({ actual: null, reason: "proportions" });
   };
   /** The order as one placed before the rule: its file is of the wrong size. */
   const makeOld = async (who: "staff" | "dealer", size?: readonly [number, number]) => {
@@ -192,7 +192,7 @@ describe.skipIf(!isLocalDb)("integration: thermos artwork size", () => {
     const stock = async () => Number((await prisma.stockVariant.findUniqueOrThrow({ where: { id: variant.thermos } })).stockQuantity);
     const had = await stock();
     await refused(await create(who, [line(variant.thermos, [file("wrong")])]));
-    await refused(await create(who, [line(variant.thermos, [file("good")]), line(variant.thermos, [file("big")])]), [34, 5]);
+    await refused(await create(who, [line(variant.thermos, [file("good")]), line(variant.thermos, [file("big")])]));
     // Typing the file's size does not help: the card's size is fixed.
     await refused(await create(who, [line(variant.thermos, [file("wrong")], [10, 5])]));
     expect(await prisma.order.count()).toBe(before);
@@ -206,8 +206,9 @@ describe.skipIf(!isLocalDb)("integration: thermos artwork size", () => {
     expect(res.status).toBe(200);
   });
 
-  it("other UV products and a client's own thermos keep taking any size", async () => {
-    await created(await create("staff", [line(variant.bottle, [file("wrong")])]));
+  it("another UV item whose card fixes the print is held to it too; a client's own thermos takes any size", async () => {
+    await refused(await create("staff", [line(variant.bottle, [file("wrong")])]));
+    await created(await create("staff", [line(variant.bottle, [file("good")])]));
     const own = line(variant.thermos, [file("wrong")]);
     const uv = { ...own.uv, source: "client", variantId: undefined, clientItem: { description: "Термос" } };
     const before = await prisma.printMethod.findUniqueOrThrow({ where: { code: "uv" } });
@@ -259,9 +260,11 @@ describe.skipIf(!isLocalDb)("integration: thermos artwork size", () => {
     expect(parseUvLineData(now.uvLineData)!.zones[0]).toMatchObject({ widthCm: 17, heightCm: 2.5 });
   });
 
-  it("a kept file is checked when its line becomes a thermos", async () => {
-    const order = await created(await create("staff", [line(variant.bottle, [file("wrong")])]));
+  it("a kept file is checked when its line becomes another item", async () => {
+    const order = await created(await create("staff", [line(variant.bottle, [file("good")])]));
     const l = order.orderLines[0]!;
+    // Placed before the rule: the file is of another shape.
+    await prisma.file.update({ where: { id: l.files[0]!.id }, data: { fileUrl: keyOf("wrong") } });
     await refused(
       await save("staff", order.id, [{ ...line(variant.thermos, [{ fileId: l.files[0]!.id, copies: 1, color: "color" }]), orderLineId: l.id }]),
     );

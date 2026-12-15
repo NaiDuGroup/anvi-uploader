@@ -7,7 +7,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
-import { thermosArtworkProblem, thermosArtworkText, ThermosArtworkError, thermosRuleCoversFile, type ThermosArtworkRule } from "@/lib/files/thermosArtwork";
+import { artworkProblem, artworkProblemText, ArtworkSizeError, ruleSizeForFile, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { readLocalFileMetaCached, useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { layoutLinkAllowed } from "@/lib/layoutIssue";
@@ -25,8 +25,8 @@ export interface StaffReplaceTarget {
   productType: string;
   /** Ordered print size of a large-format line (a bigger artwork cannot be saved); null otherwise. */
   declared: PrintSizeCm | null;
-  /** Thermos line: the size its main print file must have. */
-  thermosRule?: ThermosArtworkRule | null;
+  /** Line with an exact layout size (`lineArtwork.ts`): the size its files must have. */
+  artworkRule?: LineArtworkRule | null;
   /** The line's current files (shown with their size line; with several, the one to replace is picked). */
   currentFiles: readonly { id: string; fileName: string; paperType?: string | null }[];
   /** Pre-selected file to replace (e.g. a per-file button); otherwise the only file, or none until picked. */
@@ -75,9 +75,10 @@ export default function StaffReplaceLayoutFileDialog({
   const [phase, setPhase] = useState<"idle" | "uploading" | "saving">("idle");
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const rule = target.thermosRule ?? null;
-  const exactFor = (f: { paperType?: string | null } | undefined): boolean => rule !== null && thermosRuleCoversFile(rule, f?.paperType);
-  const declaredFor = (f: { paperType?: string | null } | undefined) => (exactFor(f) ? rule!.size : target.declared);
+  const rule = target.artworkRule ?? null;
+  const exactFor = (f: { paperType?: string | null } | undefined): boolean => rule !== null && ruleSizeForFile(rule, f?.paperType) !== null;
+  const declaredFor = (f: { paperType?: string | null } | undefined) => (rule ? (ruleSizeForFile(rule, f?.paperType) ?? target.declared) : target.declared);
+  const card = rule?.card;
   const replaced = target.currentFiles.find((f) => f.id === fileId);
   const exact = exactFor(replaced);
   const declared = declaredFor(replaced);
@@ -85,7 +86,7 @@ export default function StaffReplaceLayoutFileDialog({
 
   const meta = useLocalFileMeta(file);
   const tooLarge = Boolean(
-    file && declared && (exact ? thermosArtworkProblem(meta, declared) : checkArtworkSize(meta, declared)?.issues.includes("larger")),
+    file && declared && (exact ? artworkProblem(meta, declared, { card }) : checkArtworkSize(meta, declared)?.issues.includes("larger")),
   );
   const trimmedLink = link.trim();
   const linkInvalid = !file && trimmedLink.length > 0 && !isHttpLink(trimmedLink);
@@ -111,9 +112,9 @@ export default function StaffReplaceLayoutFileDialog({
     if (file) {
       if (declared) {
         const facts = await readLocalFileMetaCached(file);
-        const problem = exact ? thermosArtworkProblem(facts, declared) : null;
+        const problem = exact ? artworkProblem(facts, declared, { card }) : null;
         if (problem) {
-          setError(thermosArtworkText(problem, t.fileMeta, locale));
+          setError(artworkProblemText(problem, t.fileMeta, locale));
           return;
         }
         const check = checkArtworkSize(facts, declared);
@@ -156,7 +157,7 @@ export default function StaffReplaceLayoutFileDialog({
         return;
       }
       setError(
-        e instanceof ThermosArtworkError ? thermosArtworkText(e.problem, t.fileMeta, locale) :
+        e instanceof ArtworkSizeError ? artworkProblemText(e.problem, t.fileMeta, locale) :
         code === "file_id_required" ? L.staffReplacePickFileRequired :
         code === "artwork_larger_than_ordered"
           ? L.replaceTooLarge
@@ -229,7 +230,7 @@ export default function StaffReplaceLayoutFileDialog({
                     <span className="block truncate text-sm text-gray-800" title={f.fileName}>
                       {f.fileName}
                     </span>
-                    <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} />
+                    <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} />
                   </span>
                 </label>
               ))}
@@ -243,7 +244,7 @@ export default function StaffReplaceLayoutFileDialog({
                 <p className="truncate text-sm text-gray-800" title={f.fileName}>
                   {f.fileName}
                 </p>
-                <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} />
+                <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} />
               </div>
             ))}
           </div>
@@ -270,7 +271,7 @@ export default function StaffReplaceLayoutFileDialog({
             <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
               {file.name}
             </p>
-            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} />
+            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} />
             <div className="mt-2 flex gap-3">
               <button
                 type="button"

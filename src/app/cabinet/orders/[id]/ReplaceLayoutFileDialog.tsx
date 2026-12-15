@@ -10,7 +10,7 @@ import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
 import { useLanguageStore } from "@/stores/useLanguageStore";
-import { thermosArtworkProblem, thermosArtworkProblemOf, thermosArtworkText, } from "@/lib/files/thermosArtwork";
+import { artworkProblem, artworkProblemOf, artworkProblemText, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { readLocalFileMetaCached, useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { cn } from "@/lib/utils";
@@ -58,6 +58,7 @@ export function ReplaceLayoutFileDialog({
   mode = "layout",
   declared,
   exact = false,
+  card,
   t,
   onDone,
   onClose,
@@ -74,8 +75,10 @@ export function ReplaceLayoutFileDialog({
   mode?: "layout" | "replace";
   /** Ordered print size of a large-format line (blocks a bigger artwork); null otherwise. */
   declared: PrintSizeCm | null;
-  /** Main print of a thermos: the artwork must be exactly `declared`. */
+  /** An exact layout size (`lineArtwork.ts`): the artwork must be exactly `declared`. */
   exact?: boolean;
+  /** Cards / flyers: `declared` is the trim, the file must carry this bleed. */
+  card?: LineArtworkRule["card"];
   t: TranslationDictionary;
   /** After a successful save (or when the line turned out not flagged any more): refresh the order. */
   onDone: () => void | Promise<unknown>;
@@ -92,7 +95,7 @@ export function ReplaceLayoutFileDialog({
   const busy = phase !== "idle";
 
   const meta = useLocalFileMeta(file);
-  const wrongSize = Boolean(file && declared && exact && thermosArtworkProblem(meta, declared));
+  const wrongSize = Boolean(file && declared && exact && artworkProblem(meta, declared, { card }));
   const tooLarge = Boolean(file && declared && !exact && checkArtworkSize(meta, declared)?.issues.includes("larger"));
 
   useEffect(() => {
@@ -113,9 +116,9 @@ export function ReplaceLayoutFileDialog({
     // The meta may still be reading when the button is pressed: check on the real facts.
     if (declared) {
       const facts = await readLocalFileMetaCached(file);
-      const problem = exact ? thermosArtworkProblem(facts, declared) : null;
+      const problem = exact ? artworkProblem(facts, declared, { card }) : null;
       if (problem) {
-        setError(thermosArtworkText(problem, t.fileMeta, locale));
+        setError(artworkProblemText(problem, t.fileMeta, locale));
         return;
       }
       const check = checkArtworkSize(facts, declared);
@@ -169,9 +172,9 @@ export function ReplaceLayoutFileDialog({
         onClose();
         return;
       }
-      const artwork = thermosArtworkProblemOf(body);
+      const artwork = artworkProblemOf(body);
       if (artwork) {
-        setError(thermosArtworkText(artwork, t.fileMeta, locale));
+        setError(artworkProblemText(artwork, t.fileMeta, locale));
         return;
       }
       setError(
@@ -246,7 +249,7 @@ export function ReplaceLayoutFileDialog({
             <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
               {file.name}
             </p>
-            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} />
+            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} />
             <button
               type="button"
               onClick={() => inputRef.current?.click()}

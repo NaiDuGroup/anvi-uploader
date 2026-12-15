@@ -6,7 +6,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { canFlagLayoutIssue, isLayoutRecentlyFixed, isLineNeedsLayout } from "@/lib/layoutIssue";
 import { formatLayoutFixedTime, layoutIssueReasonLabel, layoutIssueWaitLabel } from "@/lib/layoutIssueClient";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
-import { thermosArtworkRule } from "@/lib/files/thermosArtwork";
+import { lineArtworkRule } from "@/lib/files/lineArtwork";
 import type { StaffReplaceTarget } from "./StaffReplaceLayoutFileDialog";
 import { isOwnerReplaceMarkerVisible } from "@/lib/ownerLineFileReplace";
 import { OwnerReplacedBadge } from "./OwnerReplacedBadge";
@@ -50,6 +50,12 @@ interface LayoutIssueLineFields {
   productType?: string;
   largeFormatLineData?: unknown;
   uvLineData?: unknown;
+  sublimationLineData?: unknown;
+  businessCardLineData?: unknown;
+  mugProductSnapshot?: unknown;
+  notebookProductSnapshot?: unknown;
+  penProductSnapshot?: unknown;
+  setData?: unknown;
   files?: readonly { id: string; fileName: string; paperType?: string | null }[];
 }
 
@@ -62,7 +68,7 @@ export function staffReplaceTargetOf(orderId: string, line: LayoutIssueLineField
     lineCode,
     productType: line.productType ?? "",
     declared: lf ? { widthCm: lf.printWidthCm, heightCm: lf.printHeightCm } : null,
-    thermosRule: thermosArtworkRule(line.uvLineData),
+    artworkRule: lineArtworkRule({ ...line, productType: line.productType ?? "" }),
     currentFiles: (line.files ?? []).map((f) => ({ id: f.id, fileName: f.fileName, paperType: f.paperType ?? null })),
   };
 }

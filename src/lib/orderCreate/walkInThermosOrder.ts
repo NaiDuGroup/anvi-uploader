@@ -11,7 +11,7 @@ import { uvLineInputSchema } from "@/lib/uv/uvLineInput";
 import { parseUvPrintNorms } from "@/lib/uv/uvPrintNorms";
 import { buildOrderDenormalizedScalars, computeOrderProductTypeForAdmin } from "@/lib/adminOrderCreateHelpers";
 import { isOrderUploadKey, orderConsentSchema, submitIdSchema, type AdminOrderLineInput } from "@/lib/validations";
-import { assertThermosArtworkOfLines } from "@/lib/files/thermosArtworkServer";
+import { assertArtworkOfLines } from "@/lib/files/lineArtworkServer";
 import { createOrderWithResolvedLines, resolveOrderLines } from "./orderLines";
 
 /**
@@ -93,7 +93,7 @@ export async function createWalkInThermosOrder(
     files: [{ ...body.file, copies: body.quantity, color: "color", paperType: uvZoneFilePaperType("main") }],
   };
   const { resolved } = await resolveOrderLines([line]);
-  await assertThermosArtworkOfLines(resolved);
+  await assertArtworkOfLines(resolved, { strict: !contact.isDealer });
   const pricing = resolved[0]!.uvExtras!.uvLineData.pricing;
   // No price on the card: the studio sets it, as for a pen without one.
   const total: number | null = !pricing.priceNotSet && pricing.totalSellPriceMdl > 0 ? pricing.totalSellPriceMdl : null;

@@ -2810,6 +2810,9 @@ export const ro: TranslationDictionary = {
       neither: (print, item) => `Macheta nu corespunde nici mărimii imprimării ${print}, nici mărimii articolului ${item}`,
       exactSize: (needed, file) => `E nevoie de o machetă ${needed}, iar aceasta are ${file}`,
       exactProportions: (needed) => `E nevoie de o machetă ${needed} — aceasta are alte proporții`,
+      exactBleed: (needed, trim) => `E nevoie de o machetă ${needed} cu margini de tăiere (mărimea finală ${trim}), iar aceasta nu le are`,
+      unreadable: (needed) => `Mărimea acestui fișier nu se poate citi. E nevoie de un fișier PDF, PNG sau JPG — macheta ${needed}`,
+      notChecked: (needed) => `Mărime neverificată (e nevoie de ${needed}) — formatul fișierului nu se citește`,
     },
     card: {
       dpi: (dpi, size) => `~${dpi} dpi la ${size} mm`,

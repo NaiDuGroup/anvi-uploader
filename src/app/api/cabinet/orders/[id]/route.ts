@@ -16,8 +16,8 @@ import { toLayoutIssueView } from "@/lib/layoutIssue";
 import { canOwnerReplaceLineFile } from "@/lib/ownerLineFileReplace";
 import { dealerOrderUpdateSchema, getCabinetVisibleStatus } from "@/lib/validations";
 import { DealerOrderModifyError, dealerEditOrder } from "@/lib/orderCreate/dealerOrderModify";
-import { thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
-import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
+import { artworkResponse } from "@/lib/files/lineArtworkServer";
+import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { dealerModifyErrorResponse } from "@/lib/orderCreate/dealerOrderModifyHttp";
 import { AdminOrderResolveError, OrderLineLimitError } from "@/lib/adminOrderCreateHelpers";
 import { AdminOrderUpdateError } from "@/lib/adminOrderUpdateHelpers";
@@ -256,7 +256,7 @@ export async function PUT(
       urgencyFeeMdl: result.urgency.orderFeeMdl,
     });
   } catch (error) {
-    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
+    if (error instanceof ArtworkSizeError) return artworkResponse(error.problem);
     if (error instanceof DealerOrderModifyError) return dealerModifyErrorResponse(error);
     if (error instanceof OrderLineLimitError) {
       return NextResponse.json({ error: "Too many positions", code: error.code }, { status: 400 });

@@ -1334,7 +1334,7 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
               replaceLayoutLine.facts.kind === "lf"
                 ? { widthCm: replaceLayoutLine.facts.data.widthCm, heightCm: replaceLayoutLine.facts.data.heightCm }
                 : null,
-            thermosRule: replaceLayoutLine.facts.kind === "uv" ? (replaceLayoutLine.facts.data.thermosRule ?? null) : null,
+            artworkRule: replaceLayoutLine.facts.kind === "uv" ? (replaceLayoutLine.facts.data.artworkRule ?? null) : null,
             currentFiles: replaceLayoutLine.files.map((f) => ({ id: f.id, fileName: f.fileName, paperType: f.paperType })),
           }}
           onDone={() => fetchBoard(true).catch(() => {})}

@@ -1,6 +1,6 @@
 "use client";
 
-import { thermosRuleCoversFile } from "@/lib/files/thermosArtwork";
+import { ruleSizeForFile } from "@/lib/files/lineArtwork";
 import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCabinetOrderDetail, FetchError } from "@/lib/swr";
@@ -346,8 +346,8 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
       ? (lines[replaceIndex]!.files.find((f) => f.id === replaceTarget.fileId) ?? null)
       : null;
   // A flagged position keeps the «Нужен макет» dialog; a waiting one gets the plain replace.
-  const thermosRule = replaceLine?.uvSummary?.thermosRule ?? null;
-  const replaceThermosRule = thermosRule && thermosRuleCoversFile(thermosRule, replaceFile?.paperType) ? thermosRule : null;
+  const artworkRule = replaceLine?.artworkRule ?? null;
+  const replaceArtworkSize = artworkRule ? ruleSizeForFile(artworkRule, replaceFile?.paperType) : null;
   const replaceMode = replaceLine && layoutByLine.get(replaceLine.id)?.issue ? "layout" : "replace";
 
   return (
@@ -651,11 +651,10 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
                   widthCm: replaceLine.largeFormatSummary.widthCm,
                   heightCm: replaceLine.largeFormatSummary.heightCm,
                 }
-              : replaceThermosRule
-                ? replaceThermosRule.size
-                : null
+              : replaceArtworkSize
           }
-          exact={replaceThermosRule !== null}
+          exact={replaceArtworkSize !== null}
+          card={artworkRule?.card}
           t={t}
           onDone={() => mutateOrder()}
           onClose={() => setReplaceTarget(null)}

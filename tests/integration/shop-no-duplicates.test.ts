@@ -19,6 +19,7 @@ vi.mock("react", async (original) => ({ ...(await original<typeof import("react"
 
 import { prisma } from "@/lib/prisma";
 import { readLocalFile, saveLocalFile } from "@/lib/local-storage";
+import sharp from "sharp";
 import { POST as checkoutRoute } from "@/app/api/shop/checkout/route";
 import { POST as promoRoute } from "@/app/api/shop/promo/route";
 import { clearPaynetTokenCache, paynetOrderNumber } from "@/lib/shop/paynet";
@@ -93,6 +94,8 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<
 type Json = Record<string, unknown> & { orderNumber: number; orderId: string; publicToken: string; payment: { provider: string; redirectUrl: string } };
 const uploadKey = () => `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-nodup.png`;
 
+const ARTWORK: Buffer = await sharp({ create: { width: 2480, height: 1134, channels: 3, background: "#fff" } }).png().toBuffer();
+
 describe.skipIf(!isLocalDb)("integration: one storefront order per checkout", () => {
   const saved: Record<string, string | undefined> = {};
   let mug: string;
@@ -147,7 +150,8 @@ describe.skipIf(!isLocalDb)("integration: one storefront order per checkout", ()
   });
   beforeEach(async () => {
     key = uploadKey();
-    await saveLocalFile(key, Buffer.from("artwork"));
+    // A layout of the mug's print area (21 × 9.6 cm): the checkout measures own files (`lineArtwork.ts`).
+    await saveLocalFile(key, ARTWORK);
     jar.shop = null;
     clearPaynetTokenCache();
     Object.assign(paynet, { posts: [], down: false, deaf: false, slowMs: 0 });
@@ -185,7 +189,7 @@ describe.skipIf(!isLocalDb)("integration: one storefront order per checkout", ()
     expect([await orders(), await mugStock(mug)]).toEqual([before + 1, stock - 1]);
     expect([sent.mail.length, sent.telegram.length]).toEqual([1, 1]);
     const file = await prisma.file.findFirstOrThrow({ where: { orderId: first.orderId } });
-    expect((await readLocalFile(file.fileUrl))?.toString()).toBe("artwork");
+    expect((await readLocalFile(file.fileUrl))?.equals(ARTWORK)).toBe(true);
   });
 
   it("six at the same moment: one order, one set of messages, the stored file stays", async () => {

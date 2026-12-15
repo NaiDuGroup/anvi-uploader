@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { ZodError, type z } from "zod";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
-import { thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
-import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
+import { artworkResponse, assertArtworkOfLines, assertLineArtwork } from "@/lib/files/lineArtworkServer";
+import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
@@ -633,6 +633,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // An exact layout size (mug / notebook / pen of the catalog): another file is refused.
+    // Guests and clients must send a file whose size can be read; staff and dealers may send any.
+    if (isMug || isNotebook || isPen) {
+      await assertLineArtwork(
+        {
+          productType: validated.productType,
+          mugProductSnapshot: mugExtras?.mugProductSnapshot,
+          notebookProductSnapshot: notebookExtras?.notebookProductSnapshot,
+          penProductSnapshot: penExtras?.penProductSnapshot,
+        },
+        flatFiles,
+        { strict: !staffUser && !isDealer },
+      );
+    }
+
     let orderStatusOverride: OrderStatus | undefined;
     let isWorkshopOverride: boolean | undefined;
     if (isLoggedInCustomer) {
@@ -901,7 +916,7 @@ export async function POST(request: NextRequest) {
     // The same submission was being saved at the same moment: its transaction won, this one left nothing.
     const earlier = await submission.afterError(error);
     if (earlier) return earlier;
-    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
+    if (error instanceof ArtworkSizeError) return artworkResponse(error.problem);
     console.error("Failed to create order:", error);
     if (error instanceof ZodError) {
       // Field paths only: the issues carry the submitted values.
@@ -1099,6 +1114,9 @@ async function createCabinetMultiLineOrder(params: {
   const orderProductType = computeOrderProductTypeForAdmin(resolved);
   const denorm = buildOrderDenormalizedScalars(orderProductType, resolved);
   const resolvedPrice = allLinesPriced && priceSum > 0 ? round2(priceSum) : undefined;
+
+  // An exact layout size: another file is refused (clients must send one whose size can be read).
+  await assertArtworkOfLines(resolved, { strict: !params.isDealer });
 
   const orderStatusOverride: OrderStatus = params.isDealer ? "SENT_TO_WORKSHOP" : "NEW";
 

@@ -1,5 +1,5 @@
-import { assertThermosArtwork, thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
-import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
+import { assertLineArtwork, artworkResponse } from "@/lib/files/lineArtworkServer";
+import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { NextRequest, NextResponse } from "next/server";
 import { runAfter } from "@/lib/runAfter";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
@@ -301,13 +301,22 @@ export async function PATCH(
     }
 
     if (validated.addFiles?.length) {
-      // Added files go to the first line (below): a thermos takes its print size only.
+      // Added files go to the first line (below): one with an exact layout size takes that size only.
       const anchor = await prisma.orderLine.findFirst({
         where: { orderId: id },
         orderBy: { sortOrder: "asc" },
-        select: { uvLineData: true },
+        select: {
+          productType: true,
+          uvLineData: true,
+          sublimationLineData: true,
+          businessCardLineData: true,
+          mugProductSnapshot: true,
+          notebookProductSnapshot: true,
+          penProductSnapshot: true,
+          setData: true,
+        },
       });
-      await assertThermosArtwork(anchor?.uvLineData, validated.addFiles);
+      await assertLineArtwork(anchor, validated.addFiles);
     }
 
     // One transaction: the order row is locked, the «Нужен макет» lines are
@@ -515,7 +524,7 @@ export async function PATCH(
     );
     return response;
   } catch (error) {
-    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
+    if (error instanceof ArtworkSizeError) return artworkResponse(error.problem);
     if (error instanceof LinesNeedLayoutError) {
       return NextResponse.json({ error: "lines_need_layout", lines: error.lineCodes }, { status: 409 });
     }

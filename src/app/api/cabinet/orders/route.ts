@@ -39,8 +39,8 @@ import {
   OrderLineLimitError,
 } from "@/lib/adminOrderCreateHelpers";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
-import { assertThermosArtworkOfLines, thermosArtworkResponse } from "@/lib/files/thermosArtworkServer";
-import { ThermosArtworkError } from "@/lib/files/thermosArtwork";
+import { assertArtworkOfLines, artworkResponse } from "@/lib/files/lineArtworkServer";
+import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import { createOrderWithResolvedLines, resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
@@ -375,7 +375,7 @@ export async function POST(request: NextRequest) {
 
     // A print without a rate goes in unpriced: the studio prices it (order total null).
     const { resolved, lfLineTotalsMdl } = await resolveOrderLines(lineInputs, { allowUnpricedPrint: true, dealerCabinet: true });
-    if (!validated.dryRun) await assertThermosArtworkOfLines(resolved);
+    if (!validated.dryRun) await assertArtworkOfLines(resolved);
     const lineTotals = await dealerLineTotalsMdl(resolved, lfLineTotalsMdl);
     const goodsTotal = dealerOrderTotalMdl(lineTotals, dealerFreeLines(resolved));
 
@@ -443,7 +443,7 @@ export async function POST(request: NextRequest) {
     // The same submission was being saved at the same moment: its transaction won, this one left nothing.
     const earlier = await submission.afterError(error);
     if (earlier) return earlier;
-    if (error instanceof ThermosArtworkError) return thermosArtworkResponse(error.problem);
+    if (error instanceof ArtworkSizeError) return artworkResponse(error.problem);
     if (error instanceof OrderLineLimitError) {
       return NextResponse.json({ error: "Too many positions", code: error.code }, { status: 400 });
     }

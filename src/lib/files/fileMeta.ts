@@ -28,6 +28,9 @@ export interface FileMeta {
   heightMm: number | null;
   pageCount: number | null;
   metaStatus: FileMetaStatus;
+  /** PDF whose media box is larger than its trim box: the page with its bleed (`pdfPageMeta`). */
+  mediaWidthMm?: number;
+  mediaHeightMm?: number;
 }
 
 const EMPTY: Omit<FileMeta, "metaStatus"> = {
@@ -96,7 +99,7 @@ function psdMeta(bytes: Buffer): Pick<FileMeta, "pixelWidth" | "pixelHeight"> | 
 }
 
 /** First page size (trim box, page rotation applied) and page count. */
-export async function pdfMeta(bytes: Buffer): Promise<Pick<FileMeta, "widthMm" | "heightMm" | "pageCount">> {
+export async function pdfMeta(bytes: Buffer): Promise<Pick<FileMeta, "widthMm" | "heightMm" | "pageCount" | "mediaWidthMm" | "mediaHeightMm">> {
   return pdfPageMeta(bytes);
 }
 

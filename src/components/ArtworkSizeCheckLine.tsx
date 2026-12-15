@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
-import { thermosArtworkProblem, thermosArtworkText } from "@/lib/files/thermosArtwork";
+import { artworkProblem, artworkProblemText, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import { checkArtworkSizeForItem, type ArtworkSizeIssue } from "@/lib/files/artworkSizeCheck";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { formatFileMeta, sizeCm, type FileMetaJson } from "@/lib/files/fileMetaFormat";
@@ -23,6 +23,8 @@ export function ArtworkSizeCheckLine({
   metaEndpoint,
   itemSize,
   exact = false,
+  card,
+  strict = false,
 }: {
   file?: File | null;
   fileId?: string | null;
@@ -35,8 +37,12 @@ export function ArtworkSizeCheckLine({
    * (print placed on the material) is as good as one made to the print size.
    */
   itemSize?: PrintSizeCm | null;
-  /** Thermos: the file must be `declared`, another size is refused (`thermosArtwork.ts`). */
+  /** An exact layout size: the file must be `declared`, another size is refused (`lineArtwork.ts`). */
   exact?: boolean;
+  /** Cards / flyers: `declared` is the trim, the file must carry this bleed. */
+  card?: LineArtworkRule["card"];
+  /** Customers: a file whose size cannot be read is refused too. */
+  strict?: boolean;
 }) {
   const { t, locale } = useLanguageStore();
   const local = useLocalFileMeta(file ?? null);
@@ -48,6 +54,9 @@ export function ArtworkSizeCheckLine({
     return file ? <p className={`text-[11px] text-gray-400 ${className ?? ""}`}>{text.check.reading}</p> : null;
   }
   if (!meta || meta.metaStatus === "missing") return null;
+  const refused = exact && declared ? artworkProblem(meta, declared, { card }, { strict }) : null;
+  // Staff and dealers: a file whose size cannot be read goes through, said so.
+  const notChecked: boolean = exact && !!declared && !refused && meta.metaStatus !== "ok";
 
   const line = formatFileMeta(meta, text, locale);
   const { check, against } = checkArtworkSizeForItem(meta, declared, itemSize);
@@ -64,8 +73,10 @@ export function ArtworkSizeCheckLine({
     return text.check.nodpi;
   };
   // Neither the print nor the item size: one warning instead of «larger» / «aspect» (UV is not blocked).
-  const refused = exact && declared ? thermosArtworkProblem(meta, declared) : null;
-  const issues = (check?.issues ?? []).filter((i) => (against !== "neither" && !refused) || (i !== "larger" && i !== "aspect"));
+  // An exact size judges the size itself (above); only the resolution warning stays.
+  const issues = (check?.issues ?? []).filter((i) =>
+    exact ? i === "lowres" : against !== "neither" || (i !== "larger" && i !== "aspect"),
+  );
 
   return (
     <div className={`text-[11px] leading-tight ${className ?? ""}`}>
@@ -73,14 +84,20 @@ export function ArtworkSizeCheckLine({
       {refused && (
         // A picked file is refused; one already on the order stays until its line changes.
         <p
-          data-testid="thermos-artwork-size"
+          data-testid="artwork-exact-size"
           className={`mt-0.5 flex items-start gap-1 ${file ? "font-semibold text-red-600" : "text-amber-700"}`}
         >
           <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
-          {thermosArtworkText(refused, text, locale)}
+          {artworkProblemText(refused, text, locale)}
         </p>
       )}
-      {against === "neither" && (
+      {notChecked && declared && (
+        <p data-testid="artwork-not-checked" className="mt-0.5 flex items-start gap-1 text-amber-700">
+          <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
+          {text.check.notChecked(sizeCm(declared.widthCm * 10, declared.heightCm * 10, text, locale))}
+        </p>
+      )}
+      {against === "neither" && !exact && (
         <p className="mt-0.5 flex items-start gap-1 text-amber-700">
           <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
           {text.check.neither(declaredText, itemText)}

@@ -208,15 +208,17 @@ import type { DtfLineInput } from "@/lib/dtf/dtfLineInput";
 import { dtfZoneFilePaperType, dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
 import {
-  thermosArtworkErrorText,
-  thermosArtworkProblem,
-  ThermosArtworkError,
-  thermosArtworkProblemOf,
-  thermosArtworkText,
-  thermosDraftArtworkRule,
-  thermosRuleCoversFile,
-  type ThermosArtworkProblem,
-} from "@/lib/files/thermosArtwork";
+  artworkErrorText,
+  artworkProblem,
+  ArtworkSizeError,
+  artworkProblemOf,
+  artworkProblemText,
+  ruleSizeForFile,
+  sublimationDraftArtworkRule,
+  uvDraftArtworkRule,
+  type ArtworkProblem,
+  type LineArtworkRule,
+} from "@/lib/files/lineArtwork";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import { paperPrintSizeCm, sizeFromStrings, type PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import {
@@ -1131,7 +1133,7 @@ function slotRowFilePaperType(a: SlotAssign, existingPaperType: string | null): 
   return zoneId ? tag.paperType(zoneId) : existingPaperType;
 }
 
-const thermosSizeKey = (size: PrintSizeCm): string => `${size.widthCm}x${size.heightCm}`;
+const exactSizeKey = (size: PrintSizeCm): string => `${size.widthCm}x${size.heightCm}`;
 
 /** Print size of one DTF / UV zone (cm), for the artwork check of its file. */
 function zoneDeclaredSize(a: SlotAssign, zoneId: string, dtfCatalog: DtfCatalogJson): PrintSizeCm | null {
@@ -1469,8 +1471,8 @@ async function putDealerOrderEdit(
   });
   const body = (await res.json().catch(() => ({}))) as DealerQuoteResponse;
   if (!res.ok) {
-    const artwork = thermosArtworkProblemOf(body);
-    if (artwork) throw new ThermosArtworkError(artwork);
+    const artwork = artworkProblemOf(body);
+    if (artwork) throw new ArtworkSizeError(artwork);
     throw new Error(body.code ?? body.error ?? "Failed to update order");
   }
   return body;
@@ -3279,8 +3281,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const [mixedTierBanner, setMixedTierBanner] = useState<
     LargeFormatCustomerType | null
   >(null);
-  /** Picked thermos files measured against the print size (`key`) they were read for. */
-  const [thermosFit, setThermosFit] = useState<ReadonlyMap<File, { key: string; problem: ThermosArtworkProblem | null }>>(new Map());
+  /** Picked exact-size files measured against the print size (`key`) they were read for. */
+  const [exactFit, setExactFit] = useState<ReadonlyMap<File, { key: string; problem: ArtworkProblem | null }>>(new Map());
   const [mugUploadOk, setMugUploadOk] = useState<
     Record<string, SizeValidationResult | null>
   >({});
@@ -5607,8 +5609,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         file={entry?.file ?? null}
         fileId={entry?.file ? null : (entry?.existing?.id ?? null)}
         metaText={entry?.reuse?.metaText ?? null}
-        declared={thermosExactSize(a, uvZoneFilePaperType(zone.id)) ?? zoneDeclaredSize(a, zone.id, dtfCatalog)}
-        exact={thermosExactSize(a, uvZoneFilePaperType(zone.id)) !== null}
+        declared={exactSizeFor(a, uvZoneFilePaperType(zone.id)) ?? zoneDeclaredSize(a, zone.id, dtfCatalog)}
+        exact={exactSizeFor(a, uvZoneFilePaperType(zone.id)) !== null}
         metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
         candidates={zoneFileCandidates(s.id, a.productType)}
         onUpload={(file) => setSlotZoneFile(s.id, zone.id, { file })}
@@ -5979,13 +5981,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         return !quote || quote.code === "dtf_incomplete" ? np.blockIncomplete : t.dtf.errors[quote.code];
       }
     }
-    const thermos = thermosMainFile(s, a);
-    if (thermos) {
-      // Every file of a thermos is its one print size.
-      const fit = thermosFit.get(thermos.file);
-      const key = thermosSizeKey(thermos.size);
+    const exact = exactMainFile(s, a);
+    if (exact) {
+      const fit = exactFit.get(exact.file);
+      const key = exactSizeKey(exact.size);
       if (fit?.key !== key) return np.blockLayoutChecking;
-      if (fit.problem) return thermosArtworkText(fit.problem, t.fileMeta, locale);
+      if (fit.problem) return artworkProblemText(fit.problem, t.fileMeta, locale);
     }
     if (a.productType === "uv_print") {
       const quote = uvSlotQuote(a, uvCatalog);
@@ -6024,43 +6025,53 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     firstOpenQuantityRef.current = openQuantityRows[0]?.id ?? null;
   });
 
-  /** A picked (not stored) file of a thermos' main print and the size it must have; null for other rows. */
-  function thermosMainFile(s: AdminWizardSlot, a: SlotAssign): { file: File; size: PrintSizeCm } | null {
-    const rule = a.productType === "uv_print" ? thermosDraftArtworkRule(a.uv, uvCatalog.items) : null;
+  /**
+   * An exact layout size of the row (`lineArtwork.ts`): UV stock items with a card print area (and
+   * thermoses), sublimation stock items (not pillows). Mugs, notebooks, pens and cards keep their own checks.
+   */
+  function exactDraftRule(a: SlotAssign): LineArtworkRule | null {
+    if (a.giftSet) return null;
+    if (a.productType === "uv_print") return uvDraftArtworkRule(a.uv, uvCatalog.items);
+    if (a.productType === "sublimation_print") return sublimationDraftArtworkRule(a.sublimation, sublimationCatalog.items);
+    return null;
+  }
+
+  /** A picked (not stored) file of the row's exact-size print and the size it must have; null for other rows. */
+  function exactMainFile(s: AdminWizardSlot, a: SlotAssign): { file: File; size: PrintSizeCm } | null {
+    const rule = exactDraftRule(a);
     if (!rule) return null;
-    const file =
-      s.file && thermosRuleCoversFile(rule, slotRowFilePaperType(a, s.existingFile?.paperType ?? null))
-        ? s.file
-        : (a.zoneFiles?.[a.uv!.zones[0]!.id]?.file ?? null);
-    return file ? { file, size: rule.size } : null;
+    const rowSize = s.file ? ruleSizeForFile(rule, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) : null;
+    if (s.file && rowSize) return { file: s.file, size: rowSize };
+    const zoneFile = a.productType === "uv_print" ? (a.zoneFiles?.[a.uv!.zones[0]!.id]?.file ?? null) : null;
+    return zoneFile ? { file: zoneFile, size: rule.size } : null;
   }
 
   /** Same rule for the size line of one file: the size to show and whether another one is refused. */
-  function thermosExactSize(a: SlotAssign, paperType: string | null): PrintSizeCm | null {
-    const rule = a.productType === "uv_print" ? thermosDraftArtworkRule(a.uv, uvCatalog.items) : null;
-    return rule && thermosRuleCoversFile(rule, paperType) ? rule.size : null;
+  function exactSizeFor(a: SlotAssign, paperType: string | null): PrintSizeCm | null {
+    const rule = exactDraftRule(a);
+    return rule ? ruleSizeForFile(rule, paperType) : null;
   }
 
   useEffect(() => {
     let alive = true;
     for (const s of slots) {
       const a = assignBySlot[s.id];
-      const main = a ? thermosMainFile(s, a) : null;
+      const main = a ? exactMainFile(s, a) : null;
       if (!main) continue;
-      const key = thermosSizeKey(main.size);
-      if (thermosFit.get(main.file)?.key === key) continue;
+      const key = exactSizeKey(main.size);
+      if (exactFit.get(main.file)?.key === key) continue;
       void readLocalFileMetaCached(main.file)
         // Not readable here: the server has its say.
         .catch(() => null)
         .then((meta) => {
-          if (alive) setThermosFit((prev) => new Map(prev).set(main.file, { key, problem: thermosArtworkProblem(meta, main.size) }));
+          if (alive) setExactFit((prev) => new Map(prev).set(main.file, { key, problem: artworkProblem(meta, main.size, {}) }));
         });
     }
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slots, assignBySlot, uvCatalog, thermosFit]);
+  }, [slots, assignBySlot, uvCatalog, sublimationCatalog, exactFit]);
 
   function canAdvance(): boolean {
     return advanceBlockers().length === 0;
@@ -6751,8 +6762,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             error?: string;
             detail?: string;
           };
-          const artwork = thermosArtworkProblemOf(body);
-          if (artwork) throw new ThermosArtworkError(artwork);
+          const artwork = artworkProblemOf(body);
+          if (artwork) throw new ArtworkSizeError(artwork);
           if (body.detail || body.error) {
             console.error(
               "[PATCH /api/admin/orders/:id] %s — %s",
@@ -6812,7 +6823,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     } catch (err) {
       setError(
         orderSendText(orderSendFailure(err), t.orderSend, !dealerMode) ??
-        thermosArtworkErrorText(err, t.fileMeta, locale) ??
+        artworkErrorText(err, t.fileMeta, locale) ??
         (err instanceof Error && err.message === "artwork_larger_than_ordered"
           ? t.fileMeta.check.blocked
           : err instanceof Error && err.message === DEALER_ORDER_LOCKED_CODE
@@ -7892,9 +7903,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     file={s.file ?? null}
                                     fileId={s.existingFile?.id ?? null}
                                     metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
-                                    exact={thermosExactSize(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) !== null}
+                                    exact={exactSizeFor(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) !== null}
                                     declared={
-                                      thermosExactSize(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) ??
+                                      exactSizeFor(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) ??
                                       (a.giftSet
                                         ? giftSetDeclaredSize(a)
                                         : slotDeclaredSize(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null), dtfCatalog))

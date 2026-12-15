@@ -1,5 +1,5 @@
 import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
-import { thermosArtworkRule, type ThermosArtworkRule } from "@/lib/files/thermosArtwork";
+import { lineArtworkRule, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import { parseUvLineData } from "./parseUvLineData";
 import type { UvLineData } from "./types";
 
@@ -17,7 +17,7 @@ export type UvPublicSummary = {
   /** Photo of the client's item (the customer's own upload, so shown in the cabinet too). */
   clientItemPhoto?: { fileUrl: string; fileName: string } | null;
   /** Our thermos: the size a replaced file must have. */
-  thermosRule?: ThermosArtworkRule;
+  artworkRule?: LineArtworkRule;
   quantity: number;
   zones: {
     placement: UvLineData["zones"][number]["placement"];
@@ -44,7 +44,7 @@ export function toUvPublicSummary(
 ): UvPublicSummary | null {
   const data: UvLineData | null = parseUvLineData(raw);
   if (!data) return null;
-  const thermosRule = thermosArtworkRule(data);
+  const artworkRule = lineArtworkRule({ productType: "uv_print", uvLineData: data, setData: opts.setData });
   const production: boolean = opts.production === true;
   const set = opts.setData != null ? parseOrderLineSetData(opts.setData) : null;
   return {
@@ -68,7 +68,7 @@ export function toUvPublicSummary(
     ...(data.clientItem?.photo
       ? { clientItemPhoto: { fileUrl: data.clientItem.photo.fileUrl, fileName: data.clientItem.photo.fileName } }
       : {}),
-    ...(thermosRule ? { thermosRule } : {}),
+    ...(artworkRule ? { artworkRule } : {}),
     quantity: data.quantity,
     zones: data.zones.map((z) => ({
       placement: z.placement,

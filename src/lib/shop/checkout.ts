@@ -12,6 +12,8 @@ import { dtfZoneFilePaperType } from "@/lib/dtf/dtfConstants";
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
 import { round2 } from "@/lib/money";
 import { createOrderWithResolvedLines, resolveOrderLines } from "@/lib/orderCreate/orderLines";
+import { artworkSourceOfResolved, assertLineArtwork } from "@/lib/files/lineArtworkServer";
+import { ARTWORK_SIZE_CODE, ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { findSubmittedOrder, isPublicTokenTaken, type Submitted } from "@/lib/orderCreate/orderReplay";
 import { toOrderPriceDecimal } from "@/lib/orderPriceDecimal";
 import { promoSnapshot, promoStaffNoteRu, type PromoApplied } from "./promo/promoCore";
@@ -1184,6 +1186,20 @@ async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions,
       return { status: 422, body: { error: "line_unavailable", index: null, reason: "invalid", code: e.message } };
     }
     throw e;
+  }
+  // Exact layout sizes (mugs, notebooks, pens, thermoses and other UV items, cards…): the file must be the
+  // print's own size and readable (PDF, PNG, JPG), as on every other way in (`lineArtwork.ts`).
+  // A file our own editor made (Studio, card / flyer editors) is drawn on the editor's zone: not measured again.
+  for (let i = 0; i < resolved.length; i++) {
+    if (lines[i]?.source.design || studioFiles[i]) continue;
+    try {
+      await assertLineArtwork(artworkSourceOfResolved(resolved[i]!), resolved[i]!.input.files, { strict: true });
+    } catch (e) {
+      if (e instanceof ArtworkSizeError) {
+        return { status: 422, body: { error: "line_unavailable", index: i, reason: "invalid", code: ARTWORK_SIZE_CODE, artwork: e.problem } };
+      }
+      throw e;
+    }
   }
 
   const isTest = provider.name === "test";

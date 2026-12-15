@@ -1,6 +1,7 @@
 "use client";
 
 import { OrderSendError, orderSendFailure, orderSendText, sendOrder } from "@/lib/orderSubmit/sendOrder";
+import { artworkErrorText } from "@/lib/files/lineArtwork";
 import { useSubmitIds } from "@/hooks/useSubmitIds";
 import type { GarmentPriceTier } from "@/lib/dtf/garmentPriceTiers";
 import { mugPickerPriceLabel, mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
@@ -925,7 +926,8 @@ export default function CabinetNewOrderClient({
         photoSettings: value.photoSettings,
       };
 
-      const blob = await exportCanvasAsBlob(canvas);
+      // The PNG says the catalog item's own print dpi, so the file reads as the print size.
+      const blob = await exportCanvasAsBlob(canvas, mugProductItems.find((p) => p.id === mugCatId)?.printDpi);
       mugFile = blobToFile(blob, `mug-layout-${Date.now()}.png`);
     }
 
@@ -981,7 +983,8 @@ export default function CabinetNewOrderClient({
         photoSettings: value.photoSettings,
       };
 
-      const blob = await exportCanvasAsBlob(canvas);
+      // The PNG says the catalog item's own print dpi, so the file reads as the print size.
+      const blob = await exportCanvasAsBlob(canvas, notebookProductItems.find((p) => p.id === notebookCatId)?.printDpi);
       notebookFile = blobToFile(blob, `notebook-layout-${Date.now()}.png`);
     }
 
@@ -1037,7 +1040,8 @@ export default function CabinetNewOrderClient({
         photoSettings: value.photoSettings,
       };
 
-      const blob = await exportCanvasAsBlob(canvas);
+      // The PNG says the catalog item's own print dpi, so the file reads as the print size.
+      const blob = await exportCanvasAsBlob(canvas, penProductItems.find((p) => p.id === penCatId)?.printDpi);
       penFile = blobToFile(blob, `pen-layout-${Date.now()}.png`);
     }
 
@@ -1213,6 +1217,7 @@ export default function CabinetNewOrderClient({
         kind: "generic",
         message:
           orderSendText(orderSendFailure(err), t.orderSend) ??
+          artworkErrorText(err, t.fileMeta, locale) ??
           (code === "artwork_larger_than_ordered" ? t.fileMeta.check.blocked : null) ??
           lfErrorMessage(code, t) ??
           bcErrorMessage(code, t) ??
