@@ -2,7 +2,7 @@
  * Cut contours as vector paths (mm, piece-local: origin at the artwork's
  * top-left corner, y down). Pure — shared by the cut-frame PDFs and the board
  * preview. Analytic rectangle / rounded rectangle here; the alpha tracer
- * (sharp) lives in `contourTrace.ts`.
+ * (sharp) lives in `@/lib/cutContour/trace.ts`.
  */
 import { lfContourCutGeometry, lfContourCutMaxInsetMm } from "./lfContourCut";
 import type { LfContourCutInput } from "./lfContourCutTypes";
@@ -39,6 +39,24 @@ export function roundedRectPath(l: number, t: number, r: number, b: number, radi
     { op: "C", x1: l + rad - k, y1: b, x2: l, y2: b - rad + k, x: l, y: b - rad },
     { op: "L", x: l, y: t + rad },
     { op: "C", x1: l, y1: t + rad - k, x2: l + rad - k, y2: t, x: l + rad, y: t },
+    { op: "Z" },
+  ];
+}
+
+/** Ellipse inscribed in l,t → r,b (a circle when square), four beziers clockwise from the right. */
+export function ellipsePath(l: number, t: number, r: number, b: number): PathOp[] {
+  const cx = (l + r) / 2;
+  const cy = (t + b) / 2;
+  const rx = Math.max(0, (r - l) / 2);
+  const ry = Math.max(0, (b - t) / 2);
+  const kx = BEZIER_K * rx;
+  const ky = BEZIER_K * ry;
+  return [
+    { op: "M", x: cx + rx, y: cy },
+    { op: "C", x1: cx + rx, y1: cy + ky, x2: cx + kx, y2: cy + ry, x: cx, y: cy + ry },
+    { op: "C", x1: cx - kx, y1: cy + ry, x2: cx - rx, y2: cy + ky, x: cx - rx, y: cy },
+    { op: "C", x1: cx - rx, y1: cy - ky, x2: cx - kx, y2: cy - ry, x: cx, y: cy - ry },
+    { op: "C", x1: cx + kx, y1: cy - ry, x2: cx + rx, y2: cy - ky, x: cx + rx, y: cy },
     { op: "Z" },
   ];
 }

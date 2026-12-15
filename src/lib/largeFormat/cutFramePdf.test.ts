@@ -2,7 +2,7 @@ import { inflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { analyticContourPath, polygonPath } from "./contourGeometry";
-import { traceAlphaContours } from "./contourTrace";
+import { traceArtworkContours } from "@/lib/cutContour/trace";
 import { prepareCutArtwork } from "./cutFrameArtwork";
 import { MM_TO_PT, buildCutFrameCutPdf, buildCutFramePrintPdf, cutFrameMarkCentresMm } from "./cutFramePdf";
 import { planCutFrames, type CutFrameTile } from "./lfCutFrames";
@@ -191,8 +191,12 @@ describe("short last frame + roll PDF", () => {
 describe("traced contour", () => {
   it("rect PNG with a transparent margin → rectangle inset by 0.3 mm", async () => {
     const png = await stickerPng();
-    const traced = await traceAlphaContours(png, 100, 35, 0.3);
-    expect(traced).not.toBeNull();
+    const res = await traceArtworkContours(png, 100, 35, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.edge).toHaveLength(1);
+    expect(res.contours.cut).toHaveLength(1);
+    const traced = { edge: res.contours.edge[0]!, cut: res.contours.cut[0]! };
     const bbox = (pts: { x: number; y: number }[]) => ({
       x0: Math.min(...pts.map((p) => p.x)),
       x1: Math.max(...pts.map((p) => p.x)),
@@ -215,7 +219,7 @@ describe("traced contour", () => {
 
   it("opaque artwork → no trace (rectangle fallback)", async () => {
     const jpg = await sharp({ create: { width: 100, height: 35, channels: 3, background: { r: 1, g: 2, b: 3 } } }).jpeg().toBuffer();
-    expect(await traceAlphaContours(jpg, 100, 35, 0.3)).toBeNull();
+    expect(await traceArtworkContours(jpg, 100, 35, { offsetMm: 0.3 })).toEqual({ ok: false, reason: "no_alpha" });
     const art = await prepareCutArtwork(jpg, "a.jpg", { widthMm: 100, heightMm: 35 }, { shape: "traced" }, { needArtwork: false });
     expect(art.tracedFallback).toBe(true);
     expect(art.cutPath).toEqual(analyticContourPath(100, 35, { shape: "rect" }, "cut"));

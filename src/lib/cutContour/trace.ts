@@ -1,13 +1,17 @@
 /**
- * «Резка по контуру», shape «traced»: the cut line follows the artwork's
- * alpha channel (PNG / TIFF with transparency). Server-only (sharp).
+ * Cut by the artwork's shape (Oracal «Резка по контуру» frames and
+ * «Наклейки на листе»): the cut line follows the artwork's alpha channel
+ * (PNG / TIFF / WebP with transparency). Shared, server-only (sharp).
  *
- * alpha ≥ 50 % → inside; a signed Euclidean distance field (Felzenszwalb)
- * gives sub-pixel offsets, so the contour at level `insetMm` is the edge
- * moved inward by the inset; marching squares on that field, the longest
- * loop kept (separate islands / holes are not cut), Ramer–Douglas–Peucker
- * at ~0.1 mm. Coordinates: mm, piece-local (artwork top-left, y down),
- * scaled so the image spans `widthMm × heightMm`.
+ * alpha ≥ 50 % → inside. Islands closer than ~1 mm are joined (a closing
+ * on the distance field), holes are filled (never cut out of a sticker),
+ * specks under ~2 mm² dropped. A signed Euclidean distance field
+ * (Felzenszwalb) gives sub-pixel offsets: the cut is the edge moved inward
+ * by `offsetMm` (negative = outward, a white border). Marching squares on
+ * that field; EVERY outer loop is kept (each island its own cut), loops
+ * inside another loop dropped; Ramer–Douglas–Peucker at ~0.1 mm.
+ * Coordinates: mm, piece-local (artwork top-left, y down), scaled so the
+ * image spans `widthMm × heightMm`.
  */
 import sharp from "sharp";
 
@@ -247,70 +251,195 @@ function rdp(pts: readonly TracePoint[], eps: number): TracePoint[] {
   return pts.filter((_, i) => keep[i]);
 }
 
+/** Islands closer than this are cut as one piece (mm). */
+export const CUT_CONTOUR_MERGE_GAP_MM = 1;
+/** Islands smaller than this are not cut (mm²). */
+export const CUT_CONTOUR_MIN_ISLAND_MM2 = 2;
+
+export interface TraceOptions {
+  /** Cut line offset from the sticker edge (mm): + inward, − outward (white border). */
+  offsetMm: number;
+  mergeGapMm?: number;
+  minIslandMm2?: number;
+}
+
 export interface TracedContours {
-  /** The sticker edge (alpha 50 %). */
-  edge: TracePoint[];
-  /** The cut line, `insetMm` inside the edge. */
-  cut: TracePoint[];
+  /** The sticker edge (alpha 50 %, gaps closed, holes filled): one loop per island. */
+  edge: TracePoint[][];
+  /** The cut lines, `offsetMm` from the edge: one closed loop per island. */
+  cut: TracePoint[][];
+}
+
+/** Why a file has no traced contour (the line's analytic shape is cut instead). */
+export type TraceFallbackReason = "no_alpha" | "opaque" | "empty" | "vector" | "too_small";
+
+function pointInPolygon(pt: TracePoint, poly: readonly TracePoint[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]!;
+    const b = poly[j]!;
+    if (a.y > pt.y !== b.y > pt.y && pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/** Fill every outside region not connected to the border (holes → inside). In place. */
+function fillHoles(mask: Uint8Array, w: number, h: number): void {
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  const push = (i: number) => {
+    if (!mask[i] && !seen[i]) {
+      seen[i] = 1;
+      stack.push(i);
+    }
+  };
+  for (let x = 0; x < w; x++) {
+    push(x);
+    push((h - 1) * w + x);
+  }
+  for (let y = 0; y < h; y++) {
+    push(y * w);
+    push(y * w + w - 1);
+  }
+  while (stack.length) {
+    const i = stack.pop()!;
+    const x = i % w;
+    if (x > 0) push(i - 1);
+    if (x < w - 1) push(i + 1);
+    if (i >= w) push(i - w);
+    if (i < (h - 1) * w) push(i + w);
+  }
+  for (let i = 0; i < w * h; i++) if (!mask[i] && !seen[i]) mask[i] = 1;
+}
+
+/** Remove 8-connected components smaller than `minPx` pixels. In place; returns pixels left. */
+function dropSpecks(mask: Uint8Array, w: number, h: number, minPx: number): number {
+  const label = new Int32Array(w * h);
+  let left = 0;
+  let next = 0;
+  const stack: number[] = [];
+  const comp: number[] = [];
+  for (let s = 0; s < w * h; s++) {
+    if (!mask[s] || label[s]) continue;
+    next++;
+    label[s] = next;
+    stack.push(s);
+    comp.length = 0;
+    while (stack.length) {
+      const i = stack.pop()!;
+      comp.push(i);
+      const x = i % w;
+      const y = (i - x) / w;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const j = yy * w + xx;
+          if (mask[j] && !label[j]) {
+            label[j] = next;
+            stack.push(j);
+          }
+        }
+      }
+    }
+    if (comp.length < minPx) for (const i of comp) mask[i] = 0;
+    else left += comp.length;
+  }
+  return left;
 }
 
 /**
- * Trace the artwork's alpha: edge and cut line (mm, piece-local). Null when
- * the file has no transparency (fully opaque → use the rectangle) or no
- * opaque pixel at all.
+ * Pure tracer on an alpha raster (`iw × ih`, one byte per pixel) spanning
+ * `widthMm × heightMm`. Null + reason when there is nothing to trace.
  */
-export async function traceAlphaContours(
+export function traceAlphaMask(
+  alpha: Uint8Array,
+  iw: number,
+  ih: number,
+  widthMm: number,
+  heightMm: number,
+  opts: TraceOptions,
+): { ok: true; contours: TracedContours } | { ok: false; reason: TraceFallbackReason } {
+  const sx = widthMm / iw;
+  const sy = heightMm / ih;
+  const pxPerMm = 1 / Math.min(sx, sy);
+  const mergeGapMm = Math.max(0, opts.mergeGapMm ?? CUT_CONTOUR_MERGE_GAP_MM);
+  const minIslandMm2 = Math.max(0, opts.minIslandMm2 ?? CUT_CONTOUR_MIN_ISLAND_MM2);
+  const offsetPx = opts.offsetMm * pxPerMm;
+  const closeR = (mergeGapMm / 2) * pxPerMm;
+  // Room for an outward cut line and for the closing to work at the border.
+  const pad = Math.ceil(Math.max(0, -offsetPx) + closeR) + 3;
+  const w = iw + 2 * pad;
+  const h = ih + 2 * pad;
+  let mask = new Uint8Array(w * h);
+  let count = 0;
+  for (let y = 0; y < ih; y++) {
+    for (let x = 0; x < iw; x++) {
+      if (alpha[y * iw + x]! >= 128) {
+        mask[(y + pad) * w + x + pad] = 1;
+        count++;
+      }
+    }
+  }
+  if (count === 0) return { ok: false, reason: "empty" };
+  if (count === iw * ih) return { ok: false, reason: "opaque" };
+
+  // Closing (dilate, then erode by the same radius): islands closer than the gap join.
+  if (closeR >= 0.5) {
+    const g = signedDistanceField(mask, w, h);
+    const dil = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) dil[i] = g[i]! > -closeR ? 1 : 0;
+    const g2 = signedDistanceField(dil, w, h);
+    const closed = new Uint8Array(w * h);
+    for (let i = 0; i < w * h; i++) closed[i] = mask[i] || g2[i]! > closeR ? 1 : 0;
+    mask = closed;
+  }
+  fillHoles(mask, w, h);
+  const minPx = minIslandMm2 / (sx * sy);
+  if (dropSpecks(mask, w, h, minPx) === 0) return { ok: false, reason: "too_small" };
+
+  const field = signedDistanceField(mask, w, h);
+  const toMm = (p: TracePoint): TracePoint => ({ x: (p.x - pad + 0.5) * sx, y: (p.y - pad + 0.5) * sy });
+  const outerLoops = (level: number, minAreaMm2: number): TracePoint[][] => {
+    const loops = marchingSquares(field, w, h, level)
+      .map((l) => l.map(toMm))
+      .map((l) => ({ l, a: Math.abs(polygonArea(l)) }))
+      .filter((x) => x.a >= minAreaMm2)
+      .sort((a, b) => b.a - a.a);
+    const kept: TracePoint[][] = [];
+    for (const { l } of loops) {
+      // A loop inside a bigger one is a hole (an outward line can enclose one): never cut it.
+      if (kept.some((k) => pointInPolygon(l[0]!, k))) continue;
+      kept.push(l);
+    }
+    return kept.map((l) => simplifyClosed(l, CONTOUR_TRACE_RDP_MM));
+  };
+  const edge = outerLoops(0, minIslandMm2 / 4);
+  const cut = outerLoops(offsetPx, Math.min(minIslandMm2 / 4, 0.25));
+  if (edge.length === 0 || cut.length === 0) return { ok: false, reason: "too_small" };
+  return { ok: true, contours: { edge, cut } };
+}
+
+/**
+ * Trace a raster's alpha: edge and cut lines (mm, piece-local). Fallback
+ * reason when the file has no transparency, is fully opaque, or empty.
+ */
+export async function traceArtworkContours(
   buffer: Buffer | Uint8Array,
   widthMm: number,
   heightMm: number,
-  insetMm: number,
-): Promise<TracedContours | null> {
-  const img = sharp(buffer, { limitInputPixels: false, failOn: "none" }).rotate();
+  opts: TraceOptions,
+): Promise<{ ok: true; contours: TracedContours } | { ok: false; reason: TraceFallbackReason }> {
   const meta = await sharp(buffer, { limitInputPixels: false, failOn: "none" }).metadata();
-  if (!meta.hasAlpha) return null;
-  const { data, info } = await img
+  if (!meta.hasAlpha) return { ok: false, reason: "no_alpha" };
+  const { data, info } = await sharp(buffer, { limitInputPixels: false, failOn: "none" })
+    .rotate()
     .resize(CONTOUR_TRACE_MAX_PX, CONTOUR_TRACE_MAX_PX, { fit: "inside", withoutEnlargement: true })
     .ensureAlpha()
     .extractChannel(3)
     .raw()
     .toBuffer({ resolveWithObject: true });
-  const iw = info.width;
-  const ih = info.height;
-  const pad = 2;
-  const w = iw + 2 * pad;
-  const h = ih + 2 * pad;
-  const inside = new Uint8Array(w * h);
-  let insideCount = 0;
-  for (let y = 0; y < ih; y++) {
-    for (let x = 0; x < iw; x++) {
-      if (data[y * iw + x]! >= 128) {
-        inside[(y + pad) * w + x + pad] = 1;
-        insideCount++;
-      }
-    }
-  }
-  if (insideCount === 0) return null;
-  if (insideCount === iw * ih) return null;
-  const field = signedDistanceField(inside, w, h);
-  const sx = widthMm / iw;
-  const sy = heightMm / ih;
-  const pxPerMm = 1 / Math.min(sx, sy);
-  const toMm = (p: TracePoint): TracePoint => ({ x: (p.x - pad + 0.5) * sx, y: (p.y - pad + 0.5) * sy });
-  const largest = (level: number): TracePoint[] | null => {
-    const loops = marchingSquares(field, w, h, level);
-    let best: TracePoint[] | null = null;
-    let bestA = 0;
-    for (const l of loops) {
-      const a = Math.abs(polygonArea(l));
-      if (a > bestA) {
-        bestA = a;
-        best = l;
-      }
-    }
-    return best ? simplifyClosed(best.map(toMm), CONTOUR_TRACE_RDP_MM) : null;
-  };
-  const edge = largest(0);
-  const cut = largest(Math.max(0, insetMm) * pxPerMm);
-  if (!edge || !cut) return null;
-  return { edge, cut };
+  return traceAlphaMask(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), info.width, info.height, widthMm, heightMm, opts);
 }

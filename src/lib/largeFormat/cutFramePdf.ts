@@ -38,7 +38,15 @@ import {
   type PDFName,
   type PDFOperator,
   type PDFPage,
+  type PDFRef,
 } from "pdf-lib";
+import {
+  FRAME_NUMBER_BASELINE_MM,
+  FRAME_NUMBER_FONT_PT,
+  MARK_CIRCLE_DIAMETER_MM,
+  MARK_SQUARE_MM,
+  markCentresMm,
+} from "@/lib/cutContour/marks";
 import { BEZIER_K, type PathOp } from "./contourGeometry";
 import type { CutFrame, CutFramePlacement, CutFramePlan } from "./lfCutFrames";
 
@@ -46,24 +54,20 @@ export const MM_TO_PT = 72 / 25.4;
 /** CameraCut cut colour #E30613. */
 export const CUT_RED = { r: 0.89, g: 0.024, b: 0.075 } as const;
 export const CUT_STROKE_PT = 1;
-export const MARK_CENTRE_FROM_EDGE_MM = 10;
-export const MARK_SQUARE_MM = 9;
-export const MARK_CIRCLE_DIAMETER_MM = 5;
+export {
+  FRAME_NUMBER_BASELINE_MM,
+  FRAME_NUMBER_FONT_PT,
+  MARK_CENTRE_FROM_EDGE_MM,
+  MARK_CIRCLE_DIAMETER_MM,
+  MARK_SQUARE_MM,
+} from "@/lib/cutContour/marks";
 export const MARK_YELLOW = { r: 1, g: 1, b: 0 } as const;
 export const MARK_BLACK = { r: 0.114, g: 0.114, b: 0.106 } as const;
-export const FRAME_NUMBER_BASELINE_MM = 11.1;
-export const FRAME_NUMBER_FONT_PT = 8;
 export const GROUP_LABEL_FONT_PT = 6;
 
 /** Registration mark centres (mm, top-left origin) of a frame page. */
 export function cutFrameMarkCentresMm(frameWidthMm: number, frameLengthMm: number): Array<{ x: number; y: number }> {
-  const d = MARK_CENTRE_FROM_EDGE_MM;
-  return [
-    { x: d, y: d },
-    { x: frameWidthMm - d, y: d },
-    { x: d, y: frameLengthMm - d },
-    { x: frameWidthMm - d, y: frameLengthMm - d },
-  ];
+  return markCentresMm(frameWidthMm, frameLengthMm);
 }
 
 /** Prepared artwork of one file, drawn in the piece's own frame (ordered width × height). */
@@ -88,6 +92,12 @@ export interface CutFramePdfInput {
 export interface CutFramePrintPdfInput extends CutFramePdfInput {
   /** Artwork of a file id (prepared once per file, reused for every copy). */
   getArtwork: (fileId: string) => Promise<CutFrameArtwork>;
+  /** Registration marks (default true); false for a print-only sheet. */
+  marks?: boolean;
+  /** One identical page per label (sticker sheets: «11669-2 3/10»); default = one page, `frameLabel`. */
+  pageLabels?: readonly string[];
+  /** Page number shortened to this width (mm). */
+  labelMaxWidthMm?: number;
 }
 
 /** Frame page: 370 mm × this frame's own length (the last frame may be short). */
@@ -142,118 +152,128 @@ function unitSquareMatrix(
   return [W * k, 0, 0, H * k, p.xMm * k, (pageHeightMm - p.yMm - H) * k];
 }
 
-/** PRINT pdf of one frame. */
+/** PRINT pdf of one frame (or, with `pageLabels`, that frame repeated once per label). */
 export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promise<Uint8Array> {
   const { plan } = input;
   const frame = plan.frames[input.frameIndex];
   if (!frame) throw new Error(`cut frame ${input.frameIndex} not in plan`);
   const H = frame.lengthMm;
   const doc = await PDFDocument.create();
-  const page = pageOf(doc, plan, frame);
 
-  // Artwork: one XObject per file, drawn for every copy.
-  type Embedded = { name: PDFName; formSize?: { w: number; h: number }; swapped?: boolean };
+  // Artwork: embedded once per file, drawn for every copy on every page.
+  type Embedded = { ref: PDFRef; formSize?: { w: number; h: number }; swapped?: boolean };
   const embedded = new Map<string, Embedded>();
   for (const fileId of frame.fileIds) {
     const art = await input.getArtwork(fileId);
     if (art.kind === "pdf") {
       const [ep] = await doc.embedPdf(art.bytes, [0]);
       if (!ep) throw new Error(`empty PDF artwork ${fileId}`);
-      const name = page.node.newXObject("CutArt", ep.ref);
-      embedded.set(fileId, { name, formSize: { w: ep.width, h: ep.height }, swapped: art.swapped });
+      embedded.set(fileId, { ref: ep.ref, formSize: { w: ep.width, h: ep.height }, swapped: art.swapped });
     } else {
       const img = art.kind === "png" ? await doc.embedPng(art.bytes) : await doc.embedJpg(art.bytes);
-      const name = page.node.newXObject("CutArt", img.ref);
-      embedded.set(fileId, { name });
+      embedded.set(fileId, { ref: img.ref });
     }
   }
-  const ops: PDFOperator[] = [];
-  for (const p of frame.placements) {
-    const e = embedded.get(p.fileId);
-    if (!e) continue;
-    const art = input.artworkSizeMm(p);
-    ops.push(pushGraphicsState(), concatTransformationMatrix(...unitSquareMatrix(p, art, H)));
-    if (e.formSize) {
-      const { w, h } = e.formSize;
-      if (e.swapped) {
-        // Form turned 90° clockwise into the unit square: s = q / h, t = 1 − p / w.
-        ops.push(concatTransformationMatrix(0, -1 / w, 1 / h, 0, 0, 1));
-      } else {
-        ops.push(concatTransformationMatrix(1 / w, 0, 0, 1 / h, 0, 0));
+  const helv = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+
+  for (const pageLabel of input.pageLabels ?? [input.frameLabel]) {
+    const page = pageOf(doc, plan, frame);
+    const names = new Map<string, PDFName>();
+    for (const [fileId, e] of embedded) names.set(fileId, page.node.newXObject("CutArt", e.ref));
+    const ops: PDFOperator[] = [];
+    for (const p of frame.placements) {
+      const e = embedded.get(p.fileId);
+      const name = names.get(p.fileId);
+      if (!e || !name) continue;
+      const art = input.artworkSizeMm(p);
+      ops.push(pushGraphicsState(), concatTransformationMatrix(...unitSquareMatrix(p, art, H)));
+      if (e.formSize) {
+        const { w, h } = e.formSize;
+        if (e.swapped) {
+          // Form turned 90° clockwise into the unit square: s = q / h, t = 1 − p / w.
+          ops.push(concatTransformationMatrix(0, -1 / w, 1 / h, 0, 0, 1));
+        } else {
+          ops.push(concatTransformationMatrix(1 / w, 0, 0, 1 / h, 0, 0));
+        }
+      }
+      ops.push(drawObject(name), popGraphicsState());
+    }
+
+    // Optional black outline on the sticker edge.
+    if (input.outlinePath) {
+      const outline: PDFOperator[] = [];
+      for (const p of frame.placements) {
+        const local = input.outlinePath(p);
+        if (!local || local.length === 0) continue;
+        outline.push(...pathOperators(toPage(local, p, input.artworkSizeMm(p).heightMm), H), stroke());
+      }
+      if (outline.length) {
+        ops.push(pushGraphicsState(), setStrokingRgbColor(0, 0, 0), setLineWidth(0.25), ...outline, popGraphicsState());
       }
     }
-    ops.push(drawObject(e.name), popGraphicsState());
-  }
 
-  // Optional black outline on the sticker edge.
-  if (input.outlinePath) {
-    const outline: PDFOperator[] = [];
-    for (const p of frame.placements) {
-      const local = input.outlinePath(p);
-      if (!local || local.length === 0) continue;
-      outline.push(...pathOperators(toPage(local, p, input.artworkSizeMm(p).heightMm), H), stroke());
+    // Registration marks: yellow square under a black circle, no stroke.
+    if (input.marks !== false) {
+      for (const c of cutFrameMarkCentresMm(plan.frameWidthMm, H)) {
+        const half = MARK_SQUARE_MM / 2;
+        ops.push(
+          pushGraphicsState(),
+          setFillingRgbColor(MARK_YELLOW.r, MARK_YELLOW.g, MARK_YELLOW.b),
+          ...pathOperators(
+            [
+              { op: "M", x: c.x - half, y: c.y - half },
+              { op: "L", x: c.x + half, y: c.y - half },
+              { op: "L", x: c.x + half, y: c.y + half },
+              { op: "L", x: c.x - half, y: c.y + half },
+              { op: "Z" },
+            ],
+            H,
+          ),
+          fill(),
+          setFillingRgbColor(MARK_BLACK.r, MARK_BLACK.g, MARK_BLACK.b),
+          ...pathOperators(circlePath(c.x, c.y, MARK_CIRCLE_DIAMETER_MM / 2), H),
+          fill(),
+          popGraphicsState(),
+        );
+      }
     }
-    if (outline.length) {
-      ops.push(pushGraphicsState(), setStrokingRgbColor(0, 0, 0), setLineWidth(0.25), ...outline, popGraphicsState());
+    page.pushOperators(...ops);
+
+    // Order boxes (grey 0.25 pt) + «#order» labels (Helvetica 6 pt) above the top-left corner.
+    for (const g of frame.groups) {
+      page.drawRectangle({
+        x: g.xMm * MM_TO_PT,
+        y: (H - g.yMm - g.heightMm) * MM_TO_PT,
+        width: g.widthMm * MM_TO_PT,
+        height: g.heightMm * MM_TO_PT,
+        borderColor: rgb(0.5, 0.5, 0.5),
+        borderWidth: 0.25,
+      });
+      page.drawText(`#${g.orderNumber}`, {
+        x: g.xMm * MM_TO_PT,
+        y: (H - g.yMm + 0.8) * MM_TO_PT,
+        size: GROUP_LABEL_FONT_PT,
+        font: helv,
+        color: rgb(0, 0, 0),
+      });
+    }
+
+    // Frame / sheet number bottom-centre, shortened to the reserved width.
+    let label = pageLabel.replace(/[^\x20-\x7e]/g, "?");
+    const maxW = input.labelMaxWidthMm != null ? input.labelMaxWidthMm * MM_TO_PT : Number.POSITIVE_INFINITY;
+    while (label.length > 1 && bold.widthOfTextAtSize(label, FRAME_NUMBER_FONT_PT) > maxW) label = label.slice(0, -1);
+    if (label.trim() !== "") {
+      const tw = bold.widthOfTextAtSize(label, FRAME_NUMBER_FONT_PT);
+      page.drawText(label, {
+        x: (plan.frameWidthMm * MM_TO_PT) / 2 - tw / 2,
+        y: FRAME_NUMBER_BASELINE_MM * MM_TO_PT,
+        size: FRAME_NUMBER_FONT_PT,
+        font: bold,
+        color: rgb(0, 0, 0),
+      });
     }
   }
-
-  // Registration marks: yellow square under a black circle, no stroke.
-  for (const c of cutFrameMarkCentresMm(plan.frameWidthMm, H)) {
-    const half = MARK_SQUARE_MM / 2;
-    ops.push(
-      pushGraphicsState(),
-      setFillingRgbColor(MARK_YELLOW.r, MARK_YELLOW.g, MARK_YELLOW.b),
-      ...pathOperators(
-        [
-          { op: "M", x: c.x - half, y: c.y - half },
-          { op: "L", x: c.x + half, y: c.y - half },
-          { op: "L", x: c.x + half, y: c.y + half },
-          { op: "L", x: c.x - half, y: c.y + half },
-          { op: "Z" },
-        ],
-        H,
-      ),
-      fill(),
-      setFillingRgbColor(MARK_BLACK.r, MARK_BLACK.g, MARK_BLACK.b),
-      ...pathOperators(circlePath(c.x, c.y, MARK_CIRCLE_DIAMETER_MM / 2), H),
-      fill(),
-      popGraphicsState(),
-    );
-  }
-  page.pushOperators(...ops);
-
-  // Order boxes (grey 0.25 pt) + «#order» labels (Helvetica 6 pt) above the top-left corner.
-  const helv = await doc.embedFont(StandardFonts.Helvetica);
-  for (const g of frame.groups) {
-    page.drawRectangle({
-      x: g.xMm * MM_TO_PT,
-      y: (H - g.yMm - g.heightMm) * MM_TO_PT,
-      width: g.widthMm * MM_TO_PT,
-      height: g.heightMm * MM_TO_PT,
-      borderColor: rgb(0.5, 0.5, 0.5),
-      borderWidth: 0.25,
-    });
-    page.drawText(`#${g.orderNumber}`, {
-      x: g.xMm * MM_TO_PT,
-      y: (H - g.yMm + 0.8) * MM_TO_PT,
-      size: GROUP_LABEL_FONT_PT,
-      font: helv,
-      color: rgb(0, 0, 0),
-    });
-  }
-
-  // Frame number bottom-centre.
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const label = input.frameLabel.replace(/[^\x20-\x7e]/g, "?");
-  const tw = bold.widthOfTextAtSize(label, FRAME_NUMBER_FONT_PT);
-  page.drawText(label, {
-    x: (plan.frameWidthMm * MM_TO_PT) / 2 - tw / 2,
-    y: FRAME_NUMBER_BASELINE_MM * MM_TO_PT,
-    size: FRAME_NUMBER_FONT_PT,
-    font: bold,
-    color: rgb(0, 0, 0),
-  });
 
   return doc.save({ useObjectStreams: false });
 }
