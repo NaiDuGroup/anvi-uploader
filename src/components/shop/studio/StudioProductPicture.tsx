@@ -83,7 +83,27 @@ export interface StudioProductLook {
   color: string;
   /** Pen products: a pen, a pencil (PARTAS) or a set printed on its case (KIOTO). */
   penShape?: StudioPenShape;
+  /** Notebook template gallery: the design on a light sheet of paper, not on the cover colour. */
+  sheet?: boolean;
   key: string;
+}
+
+/**
+ * Notebook template gallery (owner 2026-12-16): calm light thumbnails like the
+ * old print.anvi.md layout picker — the design on a white sheet with dark inks
+ * and grey photo spots, never filled with the cover colour (a wall of red or
+ * black cards). The real colour comes back on «Оформление» / «Проверка» / 3D.
+ */
+export const NOTEBOOK_SHEET = "#ffffff";
+
+/** The look a gallery thumbnail is drawn with: notebooks on a light sheet, other products as they are. */
+export function galleryLook(look: StudioProductLook): StudioProductLook {
+  return look.kind === "notebook" ? { ...look, color: NOTEBOOK_SHEET, sheet: true, key: "notebook:sheet" } : look;
+}
+
+/** The body colour a gallery thumbnail's automatic inks are picked for (notebooks: the light sheet, dark text). */
+export function galleryInkColor(kind: StudioKind, productColor: string | null): string | null {
+  return kind === "notebook" ? NOTEBOOK_SHEET : productColor;
 }
 
 /** The product look of the editor's current variant (mug parts / finish, pen or cover colour). */
@@ -186,8 +206,8 @@ export function drawProductPicture(
     drawTrimmedCard(ctx, w, h, design, spec, background, cardFill);
     return;
   }
-  // Notebook: the cover, flat, in its colour.
-  const design = renderPreviewCanvas(doc, spec, assets, Math.ceil(Math.max(w, h)), scratch, false, placeholders);
+  // Notebook: the cover, flat, in its colour; in the gallery a light sheet with its photo spots marked.
+  const design = renderPreviewCanvas(doc, spec, assets, Math.ceil(Math.max(w, h)), scratch, false, placeholders || !!look.sheet);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = background ?? "#ffffff";
   ctx.fillRect(0, 0, w, h);
@@ -196,6 +216,20 @@ export function drawProductPicture(
   const dh: number = design.height * k;
   const x: number = (w - dw) / 2;
   const y: number = (h - dh) / 2;
+  if (look.sheet) {
+    // A sheet of paper: white, a soft shadow and a hairline edge.
+    ctx.shadowColor = "rgba(20,33,61,0.12)";
+    ctx.shadowBlur = Math.round(w * 0.025);
+    ctx.shadowOffsetY = Math.round(w * 0.006);
+    ctx.fillStyle = NOTEBOOK_SHEET;
+    ctx.fillRect(x, y, dw, dh);
+    ctx.shadowColor = "transparent";
+    ctx.drawImage(design, x, y, dw, dh);
+    ctx.strokeStyle = "rgba(20,33,61,0.14)";
+    ctx.lineWidth = Math.max(1, Math.round(w / 320));
+    ctx.strokeRect(x + 0.5, y + 0.5, dw - 1, dh - 1);
+    return;
+  }
   ctx.shadowColor = "rgba(20,33,61,0.25)";
   ctx.shadowBlur = Math.round(w * 0.03);
   ctx.shadowOffsetY = Math.round(w * 0.01);
