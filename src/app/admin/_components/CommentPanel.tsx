@@ -14,6 +14,7 @@ import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import { resolvedLineIds, threadSummaries, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
+import { notifyLineThreadsChanged } from "@/lib/comments/openThreadEvent";
 import {
   ResolveThreadButton,
   ThreadChips,
@@ -360,6 +361,18 @@ export default function CommentPanel({
   ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
   const activeResolved = effectiveActive ? resolvedLines.has(effectiveActive) : false;
 
+  // Line cards (orders list, ЦЕХ column, board, «Весь заказ» drawer) follow the panel at once.
+  const threadsLoadedRef = useRef(false);
+  if (lines.length > 0 || messages.length > 0) threadsLoadedRef.current = true;
+  const summaryKey = summaries.map((x) => `${x.orderLineId}:${x.count}:${x.resolved ? 1 : 0}`).join("|");
+  useEffect(() => {
+    if (!threadsLoadedRef.current) return;
+    const map: Record<string, { count: number; resolved: boolean }> = {};
+    for (const x of summaries) map[x.orderLineId] = { count: x.count, resolved: x.resolved };
+    notifyLineThreadsChanged({ orderId, lineThreads: map });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- summaryKey stands for summaries
+  }, [orderId, summaryKey]);
+
   const chooseThread = (lineId: string | null) => {
     setActiveLine(lineId);
     setTargetLine(lineId);
@@ -569,8 +582,9 @@ export default function CommentPanel({
               const evLine = lineById.get(item.event.orderLineId);
               return (
                 <ThreadEventNote
-                  key={`ev-${item.event.orderLineId}-${item.event.createdAt}`}
+                  key={item.event.id ?? `ev-${item.event.orderLineId}-${item.event.createdAt}-${item.event.kind}`}
                   t={t}
+                  lang={lang}
                   event={item.event}
                   label={!effectiveActive && evLine ? lineLabel(evLine, t, lang) : null}
                 />
@@ -592,12 +606,12 @@ export default function CommentPanel({
                       onClick={() => chooseThread(msgLine.id)}
                       title={t.inbox.showThread}
                       data-testid="message-line-label"
-                      className="min-w-0 max-w-[12rem] truncate rounded bg-blue-50 px-1.5 text-[10px] font-medium text-blue-800 hover:bg-blue-100"
+                      className="min-w-0 max-w-[9rem] truncate rounded bg-blue-50 px-1.5 text-[10px] font-medium text-blue-800 hover:bg-blue-100 sm:max-w-[12rem]"
                     >
                       {lineLabel(msgLine, t, lang)}
                     </button>
                   ) : null}
-                  <span className="text-[11px] font-medium text-gray-600">{msg.userName}</span>
+                  <span className="whitespace-nowrap text-[11px] font-medium text-gray-600">{msg.userName}</span>
                   <Badge
                     variant={msg.userRole === "workshop" ? "warning" : "secondary"}
                     className="text-[9px] px-1 py-0"
@@ -808,9 +822,12 @@ export default function CommentPanel({
               t={t}
               lang={lang}
               lines={lines}
-              value={replyDraft ? replyDraft.orderLineId : targetLine}
-              onChange={setTargetLine}
+              value={replyDraft ? replyDraft.orderLineId : effectiveActive ? effectiveActive : targetLine}
+              // In a line thread the picker IS the view: choosing another line opens its thread
+              // (so a sent message never disappears). In «Весь заказ» it only picks the target.
+              onChange={(id) => (effectiveActive ? chooseThread(id) : setTargetLine(id))}
               disabled={replyDraft !== null}
+              resolved={resolvedLines}
             />
             {effectiveActive ? (
               <ResolveThreadButton t={t} resolved={activeResolved} busy={threadBusy} onClick={toggleResolved} />

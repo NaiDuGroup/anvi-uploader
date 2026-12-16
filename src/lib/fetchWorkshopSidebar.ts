@@ -1,3 +1,4 @@
+import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
 import { Prisma } from "@prisma/client";
 import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
@@ -236,7 +237,7 @@ export async function fetchWorkshopSidebarData(
     return { workshopOrders: [] };
   }
 
-  const [orders, commentCounts, unreadRows, usersMap] = await Promise.all([
+  const [orders, commentCounts, unreadRows, usersMap, lineThreadsByOrder] = await Promise.all([
     prisma.order.findMany({
       where: { id: { in: wsIds } },
       select: {
@@ -263,6 +264,8 @@ export async function fetchWorkshopSidebarData(
       GROUP BY c.order_id
     `,
     getStaffUsersMap(),
+    // «Ветка · N» / «Решено» chips on the ЦЕХ column line cards.
+    lineThreadInfoForOrders(wsIds),
   ]);
 
   const totalMap = new Map(commentCounts.map((c) => [c.orderId, c._count.id]));
@@ -297,6 +300,7 @@ export async function fetchWorkshopSidebarData(
       sentToWorkshopByName: actorName(o.sentToWorkshopBy),
       commentCount: totalMap.get(o.id) ?? 0,
       unreadCommentCount: unreadCounts.get(o.id) ?? 0,
+      lineThreads: lineThreadsByOrder.get(o.id),
       comments: [],
       invoiceLinks: uniqueByInvoice(invoiceLineItems).map((li) => ({
         id: li.id,

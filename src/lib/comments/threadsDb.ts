@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { lineTypeKey } from "@/lib/productTypeIcons";
 import { prisma } from "@/lib/prisma";
 import {
   isThreadResolved,
@@ -32,8 +33,6 @@ export async function loadThreadLinesForOrders(
       penProductSnapshot: true,
       customItemData: true,
       stockVariant: { select: { item: { select: { nameRu: true, nameRo: true, nameEn: true } } } },
-      largeFormatMaterial: { select: { name: true } },
-      sheetPaper: { select: { name: true } },
     },
   });
   const byOrder = new Map<string, typeof rows>();
@@ -49,16 +48,13 @@ export async function loadThreadLinesForOrders(
         id: l.id,
         position: i + 1,
         total: lines.length,
-        productType: l.productType,
-        uvLineData: l.uvLineData ?? undefined,
-        setData: l.setData ?? undefined,
+        typeKey: lineTypeKey(l.productType, l.uvLineData, l.setData) ?? l.productType,
         name: lineProductName({
           stockItem: l.stockVariant?.item ?? null,
           mugProductSnapshot: l.mugProductSnapshot,
           notebookProductSnapshot: l.notebookProductSnapshot,
           penProductSnapshot: l.penProductSnapshot,
           customItemData: l.customItemData,
-          materialName: l.largeFormatMaterial?.name ?? l.sheetPaper?.name ?? null,
         }),
       })),
     );
@@ -77,6 +73,7 @@ export async function loadThreadEvents(orderId: string, db: Db = prisma): Promis
     where: { orderId },
     orderBy: { createdAt: "asc" },
     select: {
+      id: true,
       orderLineId: true,
       kind: true,
       auto: true,
@@ -85,12 +82,22 @@ export async function loadThreadEvents(orderId: string, db: Db = prisma): Promis
     },
   });
   return rows.map((r) => ({
+    id: r.id,
     orderLineId: r.orderLineId,
     kind: r.kind as ThreadEventKind,
     auto: r.auto,
     byName: r.byUser ? (r.byUser.displayName ?? r.byUser.name) : null,
     createdAt: r.createdAt.toISOString(),
   }));
+}
+
+/**
+ * Serialise resolve / reopen / auto-reopen of one line thread inside the
+ * current transaction (released at commit), so two presses at once can never
+ * both read «open» and log two events.
+ */
+export async function lockLineThread(tx: Prisma.TransactionClient, orderLineId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${orderLineId}))`;
 }
 
 export async function isLineThreadResolved(orderLineId: string, db: Db = prisma): Promise<boolean> {

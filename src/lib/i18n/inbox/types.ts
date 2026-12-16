@@ -45,6 +45,8 @@ export type InboxDictionary = {
   threadAll: string;
   /** «Строка 2» */
   lineWord: (n: number) => string;
+  /** «Стр. 2» in the chips. */
+  lineWordShort: (n: number) => string;
   /** «Ветка · 3» chip on a line card. */
   threadCount: (n: number) => string;
   /** «решено» inside a chip. */

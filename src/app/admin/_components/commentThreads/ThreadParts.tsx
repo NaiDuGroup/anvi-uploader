@@ -1,21 +1,39 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { CheckCircle2, GitBranch, RotateCcw } from "lucide-react";
+import { Check, CheckCircle2, GitBranch, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import type { TranslationDictionary } from "@/lib/i18n/types";
-import { lineTypeKey, lineTypeLabel } from "@/lib/productTypeIcons";
+import { PRODUCT_TYPE_ICONS, lineTypeLabel, type LineTypeKey } from "@/lib/productTypeIcons";
 import { threadLineLabel, type ThreadEvent, type ThreadLine, type ThreadSummary } from "@/lib/comments/threads";
 
 type T = TranslationDictionary;
 export type Lang = "ru" | "ro" | "en";
 
-/** «Строка 2 · Кружка MC001» in the reader's language. */
+function typeLabelOf(line: ThreadLine, t: T): string {
+  const key = line.typeKey;
+  return key && key in PRODUCT_TYPE_ICONS ? lineTypeLabel(key as LineTypeKey, t) : (key ?? "");
+}
+
+/** «Строка 2 · Кружка MC001» in the reader's language (picker, message labels, inbox). */
 export function lineLabel(line: ThreadLine, t: T, lang: Lang): string {
-  const key = lineTypeKey(line.productType, line.uvLineData, line.setData);
-  const typeLabel = key ? lineTypeLabel(key, t) : line.productType;
-  return threadLineLabel(line, lang, typeLabel, t.inbox.lineWord);
+  return threadLineLabel(line, lang, typeLabelOf(line, t), t.inbox.lineWord);
+}
+
+/** «Стр. 2 · Кружка MC…» for the chips (the full label is their tooltip). */
+export function lineChipLabel(line: ThreadLine, t: T, lang: Lang): string {
+  return threadLineLabel(line, lang, typeLabelOf(line, t), t.inbox.lineWordShort, 14);
+}
+
+/** Note time in the app language; the date too when it is not today («15.12 18:37»). */
+export function eventTime(iso: string, lang: Lang, now = new Date()): string {
+  const d = new Date(iso);
+  const loc = lang === "ru" ? "ru-RU" : lang === "ro" ? "ro-RO" : "en-GB";
+  const time = d.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return time;
+  const date = d.toLocaleDateString(loc, { day: "2-digit", month: "2-digit" });
+  return `${date} ${time}`;
 }
 
 /**
@@ -69,7 +87,13 @@ export function ThreadChips({
       role="tablist"
       aria-label={t.inbox.toThread}
       data-testid="thread-chips"
-      className="flex scroll-px-4 gap-1.5 overflow-x-auto border-b bg-white px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className={cn(
+        "flex scroll-px-4 gap-1.5 border-b bg-white px-4 py-2",
+        // Phone: one row that scrolls sideways (the spacer at the end keeps the last chip whole).
+        "overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        // Wider: chips wrap, up to about four rows, then the box scrolls down (thin scrollbar).
+        "sm:max-h-[10rem] sm:flex-wrap sm:overflow-x-visible sm:overflow-y-auto sm:[scrollbar-width:thin] sm:[&::-webkit-scrollbar]:block",
+      )}
     >
       <button type="button" role="tab" aria-selected={active === null} onClick={() => onChange(null)} className={chip(active === null, false)}>
         {t.inbox.threadAll}
@@ -90,7 +114,9 @@ export function ThreadChips({
             data-testid="thread-chip"
           >
             <GitBranch className="h-3 w-3 shrink-0" aria-hidden />
-            <span className="max-w-[11rem] truncate">{lineLabel(line, t, lang)}</span>
+            <span className="whitespace-nowrap" title={lineLabel(line, t, lang)}>
+              {lineChipLabel(line, t, lang)}
+            </span>
             {s.count > 0 ? <span className="text-[10px] font-semibold text-gray-500">{s.count}</span> : null}
             {s.resolved ? (
               <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700">
@@ -101,6 +127,7 @@ export function ThreadChips({
           </button>
         );
       })}
+      <span className="w-2 shrink-0 sm:hidden" aria-hidden />
     </div>
   );
 }
@@ -113,6 +140,7 @@ export function ThreadPicker({
   value,
   onChange,
   disabled,
+  resolved,
 }: {
   t: T;
   lang: Lang;
@@ -120,6 +148,8 @@ export function ThreadPicker({
   value: string | null;
   onChange: (lineId: string | null) => void;
   disabled?: boolean;
+  /** Resolved line threads: «· решено» after their name. */
+  resolved?: ReadonlySet<string>;
 }) {
   if (lines.length === 0) return null;
   const ALL = "__all__";
@@ -135,7 +165,10 @@ export function ThreadPicker({
         buttonClassName="h-7 min-w-0 max-w-[14rem] text-xs"
         options={[
           { value: ALL, label: t.inbox.threadAll },
-          ...lines.map((l) => ({ value: l.id, label: lineLabel(l, t, lang) })),
+          ...lines.map((l) => ({
+            value: l.id,
+            label: resolved?.has(l.id) ? `${lineLabel(l, t, lang)} · ${t.inbox.threadResolvedChip}` : lineLabel(l, t, lang),
+          })),
         ]}
       />
     </div>
@@ -160,14 +193,9 @@ export function ResolveThreadButton({
       onClick={onClick}
       disabled={busy}
       data-testid="resolve-thread"
-      className={cn(
-        "inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors disabled:opacity-60",
-        resolved
-          ? "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
-          : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100",
-      )}
+      className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg border border-gray-300 bg-white px-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-60"
     >
-      {resolved ? <RotateCcw className="h-3.5 w-3.5" aria-hidden /> : <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />}
+      {resolved ? <RotateCcw className="h-3.5 w-3.5" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
       {resolved ? t.inbox.reopenThread : t.inbox.resolveThread}
     </button>
   );
@@ -176,15 +204,17 @@ export function ResolveThreadButton({
 /** System-style line in the timeline: «Ветка решена — Анна · 15:40». */
 export function ThreadEventNote({
   t,
+  lang,
   event,
   label,
 }: {
   t: T;
+  lang: Lang;
   event: ThreadEvent;
   /** Line label, shown in «Весь заказ». */
   label: string | null;
 }) {
-  const time = new Date(event.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const time = eventTime(event.createdAt, lang);
   const name = event.byName ?? "—";
   const text =
     event.kind === "resolved"

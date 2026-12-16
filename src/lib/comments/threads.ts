@@ -10,6 +10,8 @@
 export type ThreadEventKind = "resolved" | "reopened";
 
 export type ThreadEvent = {
+  /** Row id (stable React key). */
+  id?: string;
   orderLineId: string;
   kind: ThreadEventKind;
   auto: boolean;
@@ -23,10 +25,9 @@ export type ThreadLine = {
   /** 1-based, by the line order of the order (the app's `#14950.2/3`). */
   position: number;
   total: number;
-  productType: string;
-  uvLineData?: unknown;
-  setData?: unknown;
-  /** Product name in each language when the line has one (stock card, custom item, material…). */
+  /** `lineTypeKey()` of the line, computed on the server (the panel maps it to «Визитки», «Кружка»…). */
+  typeKey: string | null;
+  /** Product name in each language when the line has one (stock card, snapshot, custom item). */
   name: { ru: string; ro: string; en: string } | null;
 };
 
@@ -99,16 +100,18 @@ export function shortLineName(name: string, max = MAX_NAME): string {
 
 /**
  * «Строка 2 · Кружка MC001»: the line position + the short product name
- * (or the product type when the line has no name of its own).
+ * (or the product type when the line has no name of its own). `max` cuts the
+ * name (chips use a shorter one with the short line word «Стр. 2»).
  */
 export function threadLineLabel(
   line: Pick<ThreadLine, "position" | "name">,
   lang: "ru" | "ro" | "en",
   typeLabel: string,
   lineWord: (n: number) => string,
+  max = MAX_NAME,
 ): string {
   const name = line.name?.[lang]?.trim() || typeLabel;
-  return `${lineWord(line.position)} · ${shortLineName(name)}`;
+  return `${lineWord(line.position)} · ${shortLineName(name, max)}`;
 }
 
 function str(v: unknown): string | null {
@@ -124,7 +127,9 @@ export function snapshotName(raw: unknown): string | null {
 
 /**
  * The line's own product name, from the richest source it has: the stock card
- * (all three languages), else a snapshot / custom item / material name.
+ * (all three languages), else a snapshot / custom item name. Never the paper
+ * or roll material («Menaj Lux 300 g» is not the product): those lines show
+ * their type («Визитки», «Широкоформатная печать»).
  */
 export function lineProductName(line: {
   stockItem?: { nameRu: string; nameRo: string; nameEn: string } | null;
@@ -132,7 +137,6 @@ export function lineProductName(line: {
   notebookProductSnapshot?: unknown;
   penProductSnapshot?: unknown;
   customItemData?: unknown;
-  materialName?: string | null;
 }): ThreadLine["name"] {
   const s = line.stockItem;
   if (s && (s.nameRu || s.nameRo || s.nameEn)) {
@@ -143,7 +147,6 @@ export function lineProductName(line: {
     snapshotName(line.mugProductSnapshot) ??
     snapshotName(line.notebookProductSnapshot) ??
     snapshotName(line.penProductSnapshot) ??
-    snapshotName(line.customItemData) ??
-    str(line.materialName);
+    snapshotName(line.customItemData);
   return one ? { ru: one, ro: one, en: one } : null;
 }

@@ -11,8 +11,8 @@ const shouldRun = Boolean(process.env.TEST_BASE_URL ?? process.env.PLAYWRIGHT_BA
 type Comment = { id: string; orderLineId: string | null };
 type Threads = {
   comments: Comment[];
-  lines: { id: string; position: number; total: number; name: { ru: string } | null }[];
-  events: { orderLineId: string; kind: string; auto: boolean; byName: string | null }[];
+  lines: { id: string; position: number; total: number; typeKey: string | null; name: { ru: string } | null }[];
+  events: { id: string; orderLineId: string; kind: string; auto: boolean; byName: string | null }[];
 };
 
 describe.skipIf(!shouldRun)("integration: staff discussion threads per order line", () => {
@@ -184,5 +184,60 @@ describe.skipIf(!shouldRun)("integration: staff discussion threads per order lin
     );
     expect(row?.orderLineId).toBe(a.lines[1]);
     expect(row?.line?.position).toBe(2);
+  });
+
+  it("parallel presses and messages log one event each, never duplicates", async () => {
+    const a = await seedOrder();
+    const line = a.lines[1];
+    await post(admin, a.orderId, { text: "q", orderLineId: line });
+    const presses = await Promise.all(Array.from({ length: 8 }, () => act(admin, a.orderId, line, "resolve")));
+    expect(presses.every((r) => r.status === 200)).toBe(true);
+    expect(await prisma.commentThreadEvent.count({ where: { orderLineId: line } })).toBe(1);
+
+    // Several messages at once into the resolved thread: one auto-reopen.
+    const msgs = await Promise.all(
+      Array.from({ length: 5 }, (_, i) => post(workshop, a.orderId, { text: `m${i}`, orderLineId: line })),
+    );
+    expect(msgs.every((r) => r.status === 201)).toBe(true);
+    const ev = await prisma.commentThreadEvent.findMany({ where: { orderLineId: line }, orderBy: { createdAt: "asc" } });
+    expect(ev.map((e) => [e.kind, e.auto])).toEqual([
+      ["resolved", false],
+      ["reopened", true],
+    ]);
+    // Mixed resolve / reopen storm: the log always alternates.
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) => act(i % 2 ? workshop : admin, a.orderId, line, i % 2 ? "reopen" : "resolve")),
+    );
+    const all = await prisma.commentThreadEvent.findMany({ where: { orderLineId: line }, orderBy: { createdAt: "asc" } });
+    for (let i = 1; i < all.length; i++) expect(all[i].kind).not.toBe(all[i - 1].kind);
+    // Events carry ids (stable keys in the panel).
+    const th = await threads(admin, a.orderId);
+    expect(new Set(th.events.map((e) => e.id)).size).toBe(th.events.length);
+  });
+
+  it("sheet products are labelled by their type, never by the paper", async () => {
+    const a = await seedOrder();
+    const paper = await prisma.sheetPaper.findFirst({ select: { id: true, name: true } });
+    const bc = await prisma.orderLine.create({
+      data: {
+        orderId: a.orderId,
+        sortOrder: 5,
+        productType: "business_card",
+        ...(paper ? { sheetPaperId: paper.id } : {}),
+        ...newLineProductionFields("NEW"),
+      },
+    });
+    const th = await threads(admin, a.orderId);
+    const line = th.lines.find((l) => l.id === bc.id);
+    expect(line?.typeKey).toBe("business_card");
+    expect(line?.name).toBeNull();
+    // The poll answer carries no raw line JSON.
+    expect(Object.keys(line ?? {}).sort()).toEqual(["id", "name", "position", "total", "typeKey"]);
+  });
+
+  it("a message to a line that was just removed gets a clean 400", async () => {
+    const a = await seedOrder();
+    await prisma.orderLine.delete({ where: { id: a.lines[2] } });
+    expect((await post(admin, a.orderId, { text: "x", orderLineId: a.lines[2] })).status).toBe(400);
   });
 });

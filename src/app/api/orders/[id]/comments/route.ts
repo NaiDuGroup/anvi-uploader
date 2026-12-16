@@ -13,7 +13,16 @@ import {
 import { attachmentsInputSchema, messageHasContent } from "@/lib/discussions/photos";
 import { attachPendingPhotos, checkMessageAttachments, PhotoAlreadySentError } from "@/lib/discussions/photosServer";
 import { reopenOnNewMessage } from "@/lib/comments/threads";
-import { addThreadEvent, isLineThreadResolved, loadThreadEvents, loadThreadLines } from "@/lib/comments/threadsDb";
+import {
+  addThreadEvent,
+  isLineThreadResolved,
+  loadThreadEvents,
+  loadThreadLines,
+  lockLineThread,
+} from "@/lib/comments/threadsDb";
+
+/** The thread's line was deleted between the check and the write. */
+class LineGoneError extends Error {}
 
 const commentSchema = z.object({
   /** May be empty when photos come with the message. */
@@ -122,6 +131,7 @@ export async function POST(
         return NextResponse.json({ error: "Line not found" }, { status: 400 });
       }
     }
+    const threadLineId = orderLineId;
 
     const staff = await listMentionableStaff();
     const mentionIds = resolveMentionUserIds({
@@ -133,6 +143,13 @@ export async function POST(
     });
 
     const comment = await prisma.$transaction(async (tx) => {
+      if (threadLineId) {
+        // Same lock as «Отметить решённой»: the auto-reopen below cannot race a press.
+        await lockLineThread(tx, threadLineId);
+        // The line may have been removed since the check above (order edited meanwhile).
+        const still = await tx.orderLine.findUnique({ where: { id: threadLineId }, select: { orderId: true } });
+        if (!still || still.orderId !== orderId) throw new LineGoneError();
+      }
       const created = await tx.comment.create({
         data: { orderId, userId: user.id, text, replyToId: replyToId ?? null, replyToUserId, orderLineId },
       });
@@ -155,6 +172,9 @@ export async function POST(
   } catch (error) {
     if (error instanceof PhotoAlreadySentError) {
       return NextResponse.json({ error: "photo_already_sent" }, { status: 409 });
+    }
+    if (error instanceof LineGoneError) {
+      return NextResponse.json({ error: "Line not found" }, { status: 400 });
     }
     console.error("Failed to create comment:", error);
     if (error instanceof z.ZodError) {

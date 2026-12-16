@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { LineThreadChip } from "../commentThreads/ThreadParts";
-import { requestOpenLineThread } from "@/lib/comments/openThreadEvent";
+import { onLineThreadsChanged, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -105,6 +105,25 @@ export function OrderOverviewDrawer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [escSuspended, onClose]);
+
+  // The comment panel above changed a line thread: the line chips follow at once.
+  useEffect(
+    () =>
+      onLineThreadsChanged(({ orderId: changed, lineThreads }) => {
+        setState((s) =>
+          s.kind === "ok" && s.data.order.id === changed
+            ? {
+                ...s,
+                data: {
+                  ...s.data,
+                  lines: s.data.lines.map((l) => ({ ...l, lineThread: lineThreads[l.orderLineId] ?? null })),
+                },
+              }
+            : s,
+        );
+      }),
+    [],
+  );
 
   const loaded = state.kind === "ok" ? state.data : null;
   useEffect(() => {

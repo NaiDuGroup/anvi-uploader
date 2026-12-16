@@ -143,7 +143,7 @@ import type { LayoutIssueReason } from "@/lib/layoutIssue";
 import { DealerEditedBadge } from "./DealerEditedBadge";
 import { MentionChip } from "./MentionChip";
 import { LineThreadChip } from "./commentThreads/ThreadParts";
-import { onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
+import { onLineThreadsChanged, onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
 import { DealerOrderBadge, NoPriceOrderBadge } from "./DealerOrderBadge";
 import { orderStatusRequiresPrice } from "@/lib/orderPriceGuard";
 import { DealerUrgencyBadge, DealerUrgencyWaiveContext } from "./DealerUrgencyBadge";
@@ -364,6 +364,16 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
       onOpenLineThread((d) => {
         setCommentOrderIdRaw(d.orderId);
         setCommentLineId(d.lineId);
+      }),
+    [],
+  );
+  // The comment panel changed a line thread (message / resolve / reopen): line chips follow at once.
+  useEffect(
+    () =>
+      onLineThreadsChanged(({ orderId, lineThreads }) => {
+        const patch = <O extends { id: string; lineThreads?: Record<string, { count: number; resolved: boolean }> }>(list: O[]) =>
+          list.map((o) => (o.id === orderId ? { ...o, lineThreads } : o));
+        useOrdersStore.setState((s) => ({ orders: patch(s.orders), workshopOrders: patch(s.workshopOrders) }));
       }),
     [],
   );
@@ -3297,6 +3307,16 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                   <span className="contents normal-case tracking-normal">
                     <AdminLineHeaderBadges line={line} />
                   </span>
+                  {order.lineThreads?.[line.id] ? (
+                    <LineThreadChip
+                      t={t}
+                      count={order.lineThreads[line.id].count}
+                      resolved={order.lineThreads[line.id].resolved}
+                      onOpen={() =>
+                        requestOpenLineThread({ orderId: order.id, orderNumber: order.orderNumber, lineId: line.id })
+                      }
+                    />
+                  ) : null}
                 </>
               }
               actions={

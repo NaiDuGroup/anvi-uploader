@@ -74,7 +74,8 @@ describe("labels", () => {
     });
     expect(lineProductName({ mugProductSnapshot: { name: "MC001 белая" } })?.ru).toBe("MC001 белая");
     expect(lineProductName({ customItemData: { name: "Подушка", quantity: 2 } })?.en).toBe("Подушка");
-    expect(lineProductName({ materialName: "Баннер 440" })?.ro).toBe("Баннер 440");
+    // A paper / roll material is never the product name (sheet products show their type).
+    expect(lineProductName({ materialName: "Menaj Lux 300 g" } as never)).toBeNull();
     expect(lineProductName({})).toBeNull();
     expect(snapshotName("x")).toBeNull();
     expect(snapshotName({ title: " T " })).toBe("T");

@@ -4,7 +4,7 @@ import { notebookPieceFiles } from "@/lib/notebook/notebookSides";
 import { GiftSetBadge } from "@/components/orders/GiftSetBadge";
 import { MentionChip } from "./MentionChip";
 import { LineThreadChip } from "./commentThreads/ThreadParts";
-import { onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
+import { onLineThreadsChanged, onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
 import React, {
   useCallback,
   useEffect,
@@ -1061,6 +1061,31 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   // «Ветка · 3» chips (board cards, «Весь заказ» drawer) open the panel on that line's thread.
   useEffect(
     () => onOpenLineThread((d) => setCommentOrder({ id: d.orderId, orderNumber: d.orderNumber, lineId: d.lineId })),
+    [],
+  );
+  // The comment panel changed a line thread: board card chips follow at once.
+  useEffect(
+    () =>
+      onLineThreadsChanged(({ orderId, lineThreads }) => {
+        useWorkshopBoardStore.setState((s) =>
+          s.data
+            ? {
+                data: {
+                  ...s.data,
+                  sections: s.data.sections.map((sec) => ({
+                    ...sec,
+                    groups: sec.groups.map((g) => ({
+                      ...g,
+                      lines: g.lines.map((l) =>
+                        l.orderId === orderId ? { ...l, lineThread: lineThreads[l.orderLineId] ?? null } : l,
+                      ),
+                    })),
+                  })),
+                },
+              }
+            : s,
+        );
+      }),
     [],
   );
   // «Весь заказ» panel (opened from a card's line code) and «Показать на доске».

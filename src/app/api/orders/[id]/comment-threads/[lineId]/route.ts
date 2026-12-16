@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { eventForAction } from "@/lib/comments/threads";
-import { addThreadEvent, isLineThreadResolved, loadThreadEvents } from "@/lib/comments/threadsDb";
+import { addThreadEvent, isLineThreadResolved, loadThreadEvents, lockLineThread } from "@/lib/comments/threadsDb";
 
 const bodySchema = z.object({ action: z.enum(["resolve", "reopen"]) });
 
@@ -33,7 +33,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     return NextResponse.json({ error: "Line not found" }, { status: 404 });
   }
 
-  const kind = eventForAction(action, await isLineThreadResolved(lineId));
-  if (kind) await addThreadEvent(prisma, { orderId, orderLineId: lineId, kind, byUserId: user.id });
+  // Read + write under a per-line lock: parallel presses log one event, not several.
+  const kind = await prisma.$transaction(async (tx) => {
+    await lockLineThread(tx, lineId);
+    const next = eventForAction(action, await isLineThreadResolved(lineId, tx));
+    if (next) await addThreadEvent(tx, { orderId, orderLineId: lineId, kind: next, byUserId: user.id });
+    return next;
+  });
   return NextResponse.json({ changed: kind !== null, events: await loadThreadEvents(orderId) });
 }
