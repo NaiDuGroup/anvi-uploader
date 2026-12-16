@@ -106,10 +106,14 @@ export async function getPresignedUploadUrl(
 export async function getPresignedDownloadUrl(
   key: string,
   kind: BucketKind = "uploads",
+  /** Override the served Content-Type / Content-Disposition (e.g. chat photos). */
+  response?: { contentType?: string; contentDisposition?: string },
 ): Promise<string> {
   const command = new GetObjectCommand({
     Bucket: getObjectStorageBucket(kind),
     Key: key,
+    ...(response?.contentType ? { ResponseContentType: response.contentType } : {}),
+    ...(response?.contentDisposition ? { ResponseContentDisposition: response.contentDisposition } : {}),
   });
   return getSignedUrl(getS3Client(), command, { expiresIn: 3600 });
 }

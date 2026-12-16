@@ -1,9 +1,16 @@
 import { z } from "zod";
+import { attachmentsInputSchema, messageHasContent, toAttachmentDto, type AttachmentDTO } from "@/lib/discussions/photos";
 
-/** Shared validation for posting a client-channel message (staff or cabinet). */
-export const clientMessageSchema = z.object({
-  text: z.string().min(1).max(1000),
-});
+/**
+ * Shared validation for posting a client-channel message (staff or cabinet):
+ * text, photos (already uploaded via `/api/discussions/photos/upload-url`), or both.
+ */
+export const clientMessageSchema = z
+  .object({
+    text: z.string().max(1000).default(""),
+    attachments: attachmentsInputSchema,
+  })
+  .refine((v) => messageHasContent(v.text, v.attachments.length), { message: "empty_message" });
 
 export type ClientMessageDTO = {
   id: string;
@@ -16,6 +23,8 @@ export type ClientMessageDTO = {
   isOwn: boolean;
   /** Author's display name. The cabinet UI hides this for staff (shows "Studio"). */
   authorName: string;
+  /** Photos (the message may be photo-only: `text` is then ""). */
+  attachments: AttachmentDTO[];
 };
 
 type RawClientMessage = {
@@ -25,11 +34,16 @@ type RawClientMessage = {
   editedAt: Date | null;
   userId: string;
   user: { name: string; displayName: string | null; role: string };
+  attachments?: { id: string; fileName: string; mime: string; sizeBytes: number; width: number | null; height: number | null }[];
 };
 
 /** Prisma `include` shared by both message routes so author fields stay in sync. */
 export const clientMessageUserInclude = {
   user: { select: { name: true, displayName: true, role: true } },
+  attachments: {
+    orderBy: { sortOrder: "asc" },
+    select: { id: true, fileName: true, mime: true, sizeBytes: true, width: true, height: true },
+  },
 } as const;
 
 export function serializeClientMessage(
@@ -44,5 +58,6 @@ export function serializeClientMessage(
     isStaff: m.user.role !== "customer",
     isOwn: m.userId === currentUserId,
     authorName: m.user.displayName ?? m.user.name,
+    attachments: (m.attachments ?? []).map(toAttachmentDto),
   };
 }

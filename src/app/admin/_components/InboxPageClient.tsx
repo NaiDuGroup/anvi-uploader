@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AtSign, ExternalLink, Inbox, MessageCircle, MessagesSquare, Clock } from "lucide-react";
+import { AtSign, ExternalLink, Image as ImageIcon, Inbox, MessageCircle, MessagesSquare, Clock } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { cn } from "@/lib/utils";
@@ -51,7 +51,12 @@ export default function InboxPageClient() {
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [error, setError] = useState(false);
   const [counts, setCounts] = useState<InboxCounts | null>(null);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  /**
+   * The open row, kept even when a refresh drops it from the list (e.g. it was
+   * read in «Все непрочитанные»), so the thread and a half-written message stay.
+   */
+  const [selected, setSelected] = useState<InboxItem | null>(null);
+  const selectedKey = selected?.key ?? null;
   const [staffNames, setStaffNames] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
 
@@ -63,11 +68,15 @@ export default function InboxPageClient() {
     void loadMentionableStaff().then((d) => setStaffNames((d.staff ?? []).map((s) => s.name)));
   }, []);
 
+  // A slow answer for a tab the user already left must not replace the list.
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   const loadItems = useCallback(async (which: InboxTab) => {
     try {
       const res = await fetch(`/api/inbox?tab=${which}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as { items: InboxItem[] };
+      if (tabRef.current !== which) return;
       setItems(data.items);
       setError(false);
       setNow(Date.now());
@@ -107,16 +116,12 @@ export default function InboxPageClient() {
   const switchTab = (next: InboxTab) => {
     if (next === tab) return;
     setTab(next);
-    setSelectedKey(null);
+    setSelected(null);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
     window.history.replaceState(null, "", url.toString());
   };
 
-  const selected = useMemo(
-    () => items?.find((i) => i.key === selectedKey) ?? null,
-    [items, selectedKey],
-  );
 
   /** The open thread was loaded = read: grey out its rows right away. */
   const markSelectedRead = useCallback(() => {
@@ -168,7 +173,7 @@ export default function InboxPageClient() {
             variant={desktop ? "inline" : "drawer"}
             headerExtra={openOrderLink}
             onLoaded={markSelectedRead}
-            onClose={() => setSelectedKey(null)}
+            onClose={() => setSelected(null)}
           />
         )
       : (
@@ -180,7 +185,7 @@ export default function InboxPageClient() {
             variant={desktop ? "inline" : "drawer"}
             headerExtra={openOrderLink}
             onLoaded={markSelectedRead}
-            onClose={() => setSelectedKey(null)}
+            onClose={() => setSelected(null)}
           />
         )
     : null;
@@ -261,7 +266,7 @@ export default function InboxPageClient() {
                   <li key={item.key}>
                     <button
                       type="button"
-                      onClick={() => setSelectedKey(item.key)}
+                      onClick={() => setSelected(item)}
                       aria-current={active ? "true" : undefined}
                       data-inbox-row={item.key}
                       className={cn(
@@ -338,6 +343,12 @@ export default function InboxPageClient() {
                             <span className="text-[11px] font-normal text-gray-400"> · {roleLabel(item.authorRole, t)}</span>
                           ) : null}
                           {": "}
+                          {item.photoCount > 0 ? (
+                            <span className="mr-1 inline-flex items-center gap-0.5 rounded bg-gray-100 px-1 text-[11px] font-medium text-gray-600 align-middle">
+                              <ImageIcon className="h-3 w-3" aria-hidden />
+                              {t.inbox.photo(item.photoCount)}
+                            </span>
+                          ) : null}
                           {item.channel === "comments" ? (
                             <MentionText text={item.snippet} names={staffNames} />
                           ) : (

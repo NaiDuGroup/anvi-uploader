@@ -30,6 +30,15 @@ import {
 import type { CabinetOrderLineView } from "@/lib/cabinetOrderLineView";
 import type { CabinetStatusStep } from "@/lib/cabinetOrderTimeline";
 import type { ClientMessageDTO } from "@/lib/clientMessages";
+import type { AttachmentDTO } from "@/lib/discussions/photos";
+import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
+import {
+  AttachPhotoButton,
+  DropOverlay,
+  PhotoDraftStrip,
+  PhotoGrid,
+  PhotoViewer,
+} from "@/components/discussions/PhotoParts";
 import type { TranslationDictionary } from "@/lib/i18n";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
@@ -1154,22 +1163,31 @@ function OrderMessagesSection({
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages?.length]);
 
+  const photos = usePhotoDrafts({ orderId, channel: "client", t: t.inbox });
+  const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
+  const canSend =
+    (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
+
   const handleSend = async (e?: FormEvent) => {
     e?.preventDefault();
     const trimmed = text.trim();
-    if (!trimmed || sending) return;
+    if (!canSend) {
+      if (photos.uploading) setSendError(t.inbox.photoUploading);
+      return;
+    }
     setSending(true);
     setSendError(null);
     try {
       const res = await fetch(`/api/cabinet/orders/${orderId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed }),
+        body: JSON.stringify({ text: trimmed, attachments: photos.payload() }),
       });
       if (res.ok) {
         const msg = (await res.json()) as ClientMessageDTO;
         setMessages((prev) => [...(prev ?? []), msg]);
         setText("");
+        photos.clear();
       } else {
         setSendError(await friendlyErrorText(res, errorLocale, "customer"));
       }
@@ -1183,8 +1201,14 @@ function OrderMessagesSection({
   return (
     <section
       id={ORDER_CHAT_SECTION_ID}
-      className="scroll-mt-24 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
+      className="relative scroll-mt-24 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
+      {...photos.dropProps}
+      data-testid="cabinet-order-chat"
     >
+      <DropOverlay show={photos.dragging} t={t.inbox} />
+      {viewer ? (
+        <PhotoViewer photos={viewer.photos} index={viewer.index} t={t.inbox} onClose={() => setViewer(null)} />
+      ) : null}
       <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-gray-500">
         <MessageCircle className="h-4 w-4" />
         {t.cabinet.orderDetailMessages}
@@ -1207,14 +1231,29 @@ function OrderMessagesSection({
               message={m}
               t={t}
               time={timeFormatter.format(new Date(m.createdAt))}
+              onOpenPhoto={(index) => setViewer({ photos: m.attachments ?? [], index })}
             />
           ))
         )}
         <div ref={bottomRef} />
       </div>
 
+      <PhotoDraftStrip
+        drafts={photos.drafts}
+        t={t.inbox}
+        onRemove={photos.remove}
+        onRetry={photos.retry}
+        className="mb-2"
+      />
+      {photos.error ? (
+        <p role="alert" className="mb-2 text-xs text-red-600" data-testid="photo-error">
+          {photos.error}
+        </p>
+      ) : null}
       <form onSubmit={handleSend} className="flex items-end gap-2">
+        <AttachPhotoButton t={t.inbox} onFiles={photos.addFiles} className="h-10 w-10" />
         <textarea
+          onPaste={photos.onPaste}
           id={ORDER_CHAT_INPUT_ID}
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -1230,7 +1269,7 @@ function OrderMessagesSection({
         />
         <Button
           type="submit"
-          disabled={!text.trim() || sending}
+          disabled={!canSend}
           className="shrink-0"
         >
           {sending ? (
@@ -1256,10 +1295,12 @@ function MessageBubble({
   message,
   t,
   time,
+  onOpenPhoto,
 }: {
   message: ClientMessageDTO;
   t: T;
   time: string;
+  onOpenPhoto: (index: number) => void;
 }) {
   const mine = message.isOwn;
   const author = mine
@@ -1280,7 +1321,15 @@ function MessageBubble({
         <p className="mb-0.5 text-[11px] font-semibold text-gray-500">
           {author}
         </p>
-        <p className="whitespace-pre-line break-words">{message.text}</p>
+        {message.attachments?.length ? (
+          <PhotoGrid
+            photos={message.attachments}
+            t={t.inbox}
+            onOpen={onOpenPhoto}
+            className={message.text ? "mb-1.5 mt-1" : "mt-1"}
+          />
+        ) : null}
+        {message.text ? <p className="whitespace-pre-line break-words">{message.text}</p> : null}
       </div>
       <p className="mt-1 px-1 text-[10px] text-gray-400">
         {time}

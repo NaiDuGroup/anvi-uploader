@@ -11,6 +11,15 @@ import type { ClientMessageDTO } from "@/lib/clientMessages";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
+import type { AttachmentDTO } from "@/lib/discussions/photos";
+import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
+import {
+  AttachPhotoButton,
+  DropOverlay,
+  PhotoDraftStrip,
+  PhotoGrid,
+  PhotoViewer,
+} from "@/components/discussions/PhotoParts";
 
 /** Slide-over for the client-facing message channel (separate from internal comments). */
 type ClientMessage = Omit<ClientMessageDTO, "createdAt" | "editedAt"> & {
@@ -98,21 +107,30 @@ export default function ClientMessagePanel({
     prevCountRef.current = messages.length;
   }, [messages.length]);
 
+  const photos = usePhotoDrafts({ orderId, channel: "client", t: t.inbox });
+  const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
+  const canSend =
+    (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
+
   const handleSend = async () => {
     const trimmed = text.trim();
-    if (!trimmed || sending) return;
+    if (!canSend) {
+      if (photos.uploading) setSendError(t.inbox.photoUploading);
+      return;
+    }
     setSending(true);
     setSendError(null);
     try {
       const res = await fetch(`/api/orders/${orderId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed }),
+        body: JSON.stringify({ text: trimmed, attachments: photos.payload() }),
       });
       if (res.ok) {
         const msg = (await res.json()) as ClientMessage;
         setMessages((prev) => [...prev, msg]);
         setText("");
+        photos.clear();
       } else {
         setSendError(await friendlyErrorText(res, locale));
       }
@@ -129,7 +147,13 @@ export default function ClientMessagePanel({
           "relative flex h-full flex-col bg-white",
           inline ? "min-h-0 w-full" : "w-full max-w-md shadow-2xl",
         )}
+        {...photos.dropProps}
+        data-testid="client-chat-panel"
       >
+        <DropOverlay show={photos.dragging} t={t.inbox} />
+        {viewer ? (
+          <PhotoViewer photos={viewer.photos} index={viewer.index} t={t.inbox} onClose={() => setViewer(null)} />
+        ) : null}
         <div className="flex items-center justify-between gap-2 border-b bg-gray-50 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
             <MessageCircle className="h-5 w-5 shrink-0 text-blue-500" />
@@ -175,6 +199,14 @@ export default function ClientMessagePanel({
                     : "rounded-bl-md bg-gray-100 text-gray-900"
                 }`}
               >
+                {msg.attachments?.length ? (
+                  <PhotoGrid
+                    photos={msg.attachments}
+                    t={t.inbox}
+                    onOpen={(index) => setViewer({ photos: msg.attachments, index })}
+                    className={msg.text ? "mb-1.5" : ""}
+                  />
+                ) : null}
                 {msg.text}
               </div>
               <span className="mt-0.5 text-[10px] text-gray-400">
@@ -195,8 +227,20 @@ export default function ClientMessagePanel({
             {sendError}
           </p>
         ) : null}
+        {photos.drafts.length > 0 || photos.error ? (
+          <div className="border-t px-4 pt-2">
+            <PhotoDraftStrip drafts={photos.drafts} t={t.inbox} onRemove={photos.remove} onRetry={photos.retry} />
+            {photos.error ? (
+              <p role="alert" className="pb-1 text-xs text-red-600" data-testid="photo-error">
+                {photos.error}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="flex gap-2 border-t px-4 py-3">
+          <AttachPhotoButton t={t.inbox} onFiles={photos.addFiles} />
           <input
+            onPaste={photos.onPaste}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
@@ -209,7 +253,7 @@ export default function ClientMessagePanel({
             maxLength={1000}
             className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gold"
           />
-          <Button size="sm" onClick={handleSend} disabled={!text.trim() || sending}>
+          <Button size="sm" onClick={handleSend} disabled={!canSend}>
             <Send className="h-4 w-4" />
           </Button>
         </div>

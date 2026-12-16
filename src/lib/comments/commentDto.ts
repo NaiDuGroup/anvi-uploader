@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { replySnippet } from "./mentions";
+import { toAttachmentDto, type AttachmentDTO } from "@/lib/discussions/photos";
 
 /** What the comment routes load for every message. */
 export const COMMENT_DTO_INCLUDE = {
@@ -9,7 +10,12 @@ export const COMMENT_DTO_INCLUDE = {
       id: true,
       text: true,
       user: { select: { name: true, displayName: true } },
+      _count: { select: { attachments: true } },
     },
+  },
+  attachments: {
+    orderBy: { sortOrder: "asc" },
+    select: { id: true, fileName: true, mime: true, sizeBytes: true, width: true, height: true },
   },
   mentions: {
     select: {
@@ -32,7 +38,16 @@ export type CommentDTO = {
   userRole: string;
   isOwn: boolean;
   /** Quote of the answered message; `deleted` when it is gone. Null = not a reply. */
-  replyTo: { id: string | null; userName: string | null; snippet: string | null; deleted: boolean } | null;
+  replyTo: {
+    id: string | null;
+    userName: string | null;
+    snippet: string | null;
+    deleted: boolean;
+    /** Photos of the answered message (a photo-only message quotes as «Фото»). */
+    photoCount?: number;
+  } | null;
+  /** Photos of this message (may be the only content: `text` is then ""). */
+  attachments: AttachmentDTO[];
   /** Mentioned staff (ids + shown names) — the composer keeps them when editing, bubbles chip them. */
   mentions: { userId: string; name: string }[];
   /** This message mentions the reader. */
@@ -51,6 +66,7 @@ export function toCommentDto(
       userName: c.replyTo.user.displayName ?? c.replyTo.user.name,
       snippet: replySnippet(c.replyTo.text),
       deleted: false,
+      photoCount: c.replyTo._count.attachments,
     };
   } else if (c.replyToUserId) {
     replyTo = {
@@ -72,5 +88,6 @@ export function toCommentDto(
     replyTo,
     mentions: c.mentions.map((m) => ({ userId: m.userId, name: m.user.displayName ?? m.user.name })),
     mentionsMe: c.mentions.some((m) => m.userId === viewerId),
+    attachments: c.attachments.map(toAttachmentDto),
   };
 }

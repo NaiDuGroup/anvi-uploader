@@ -31,7 +31,10 @@ export type InboxItem = {
   channel: "comments" | "client";
   authorName: string;
   authorRole: string;
+  /** Message text (may be "" for a photo-only message: show «Фото · N» then). */
   snippet: string;
+  /** Photos in the message shown. */
+  photoCount: number;
   /** ISO time of the message shown. */
   at: string;
   /** Mention not seen yet / client message not read by me / anything unread. */
@@ -62,6 +65,7 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
         select: {
           text: true,
           createdAt: true,
+          _count: { select: { attachments: true } },
           user: { select: { name: true, displayName: true, role: true } },
           order: {
             select: { id: true, orderNumber: true, clientName: true, studioClient: { select: { isDealer: true } } },
@@ -81,6 +85,7 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
     authorName: m.comment.user.displayName ?? m.comment.user.name,
     authorRole: m.comment.user.role,
     snippet: replySnippet(m.comment.text, 140),
+    photoCount: m.comment._count.attachments,
     at: m.comment.createdAt.toISOString(),
     unread: m.seenAt == null,
     unreadComments: 0,
@@ -90,6 +95,7 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
 
 type DealerRow = {
   message_id: string;
+  photo_count: number;
   order_id: string;
   text: string;
   created_at: Date;
@@ -106,7 +112,8 @@ function dealersWaitingSql(userId: string, now: Date, countOnly: boolean): Prism
     : Prisma.sql`SELECT l.id AS message_id, l.order_id, l.text, l.created_at,
              COALESCE(u.display_name, u.name) AS author_name,
              o.order_number, o.client_name, sc.is_dealer,
-             (r.read_at IS NULL OR l.created_at > r.read_at) AS unread`;
+             (r.read_at IS NULL OR l.created_at > r.read_at) AS unread,
+             (SELECT COUNT(*)::int FROM message_attachments a WHERE a.client_message_id = l.id) AS photo_count`;
   const tail = countOnly
     ? Prisma.sql`AND (r.read_at IS NULL OR l.created_at > r.read_at)`
     : Prisma.sql`ORDER BY l.created_at ASC LIMIT ${INBOX_LIMIT}`;
@@ -141,6 +148,7 @@ export async function inboxDealersWaiting(userId: string, now = new Date()): Pro
     authorName: r.author_name,
     authorRole: "customer",
     snippet: replySnippet(r.text, 140),
+    photoCount: Number(r.photo_count ?? 0),
     at: r.created_at.toISOString(),
     unread: r.unread,
     unreadComments: 0,
@@ -160,6 +168,7 @@ type UnreadRow = {
 
 type LastMessageRow = {
   order_id: string;
+  photo_count: number;
   text: string;
   created_at: Date;
   author_name: string;
@@ -206,14 +215,16 @@ export async function inboxUnread(userId: string, now = new Date()): Promise<Inb
   const [lastComments, lastClient] = await Promise.all([
     prisma.$queryRaw<LastMessageRow[]>`
       SELECT DISTINCT ON (c.order_id) c.order_id, c.text, c.created_at,
-             COALESCE(u.display_name, u.name) AS author_name, u.role AS author_role
+             COALESCE(u.display_name, u.name) AS author_name, u.role AS author_role,
+             (SELECT COUNT(*)::int FROM message_attachments a WHERE a.comment_id = c.id) AS photo_count
       FROM comments c JOIN users u ON u.id = c.user_id
       WHERE c.order_id = ANY(${ids}) AND c.user_id <> ${userId}
       ORDER BY c.order_id, c.created_at DESC
     `,
     prisma.$queryRaw<LastMessageRow[]>`
       SELECT DISTINCT ON (m.order_id) m.order_id, m.text, m.created_at,
-             COALESCE(u.display_name, u.name) AS author_name, u.role AS author_role
+             COALESCE(u.display_name, u.name) AS author_name, u.role AS author_role,
+             (SELECT COUNT(*)::int FROM message_attachments a WHERE a.client_message_id = m.id) AS photo_count
       FROM client_messages m JOIN users u ON u.id = m.user_id AND u.role = 'customer'
       WHERE m.order_id = ANY(${ids})
       ORDER BY m.order_id, m.created_at DESC
@@ -242,6 +253,7 @@ export async function inboxUnread(userId: string, now = new Date()): Promise<Inb
       authorName: last.author_name,
       authorRole: last.author_role,
       snippet: replySnippet(last.text, 140),
+      photoCount: Number(last.photo_count ?? 0),
       at: last.created_at.toISOString(),
       unread: true,
       unreadComments: commentsCnt,

@@ -8,6 +8,7 @@ import {
   serializeClientMessage,
 } from "@/lib/clientMessages";
 import { z } from "zod";
+import { createClientMessageWithPhotos } from "@/lib/discussions/photosServer";
 
 /**
  * Cabinet (customer) side of the client-message channel. The customer can only
@@ -69,12 +70,13 @@ export async function POST(
 
   try {
     const body = await request.json();
-    const { text } = clientMessageSchema.parse(body);
+    const { text, attachments } = clientMessageSchema.parse(body);
 
-    const message = await prisma.clientMessage.create({
-      data: { orderId, userId: user.id, text },
-      include: clientMessageUserInclude,
-    });
+    const created = await createClientMessageWithPhotos({ orderId, userId: user.id, text, attachments });
+    if (!created.ok) {
+      return NextResponse.json({ error: created.error }, { status: created.status });
+    }
+    const message = created.message;
 
     await prisma.clientMessageRead.upsert({
       where: { orderId_userId: { orderId, userId: user.id } },

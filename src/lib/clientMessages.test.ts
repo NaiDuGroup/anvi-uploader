@@ -56,7 +56,7 @@ describe("serializeClientMessage", () => {
 
 describe("clientMessageSchema", () => {
   it("accepts a normal message", () => {
-    expect(clientMessageSchema.parse({ text: "hi" })).toEqual({ text: "hi" });
+    expect(clientMessageSchema.parse({ text: "hi" })).toEqual({ text: "hi", attachments: [] });
   });
 
   it("rejects an empty message", () => {

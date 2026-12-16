@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { deleteDiscussionObjects, discussionKeysForOrders } from "@/lib/discussions/photosServer";
 
 const TRASH_RETENTION_DAYS = 31;
 
@@ -14,13 +15,16 @@ export async function POST(request: NextRequest) {
   try {
     const cutoff = new Date(Date.now() - TRASH_RETENTION_DAYS * 86_400_000);
 
-    const { count } = await prisma.order.deleteMany({
-      where: {
-        deletedAt: { not: null, lt: cutoff },
-        // Dealer-cancelled orders stay: the dealer's cabinet keeps showing them as «Отменён».
-        cancelledAt: null,
-      },
-    });
+    const where = {
+      deletedAt: { not: null, lt: cutoff },
+      // Dealer-cancelled orders stay: the dealer's cabinet keeps showing them as «Отменён».
+      cancelledAt: null,
+    };
+    // Chat photos are permanent objects (`discussions/`): remove them with the orders.
+    const doomed = await prisma.order.findMany({ where, select: { id: true } });
+    const photoKeys = await discussionKeysForOrders(doomed.map((o) => o.id));
+    const { count } = await prisma.order.deleteMany({ where });
+    await deleteDiscussionObjects(photoKeys);
 
     return NextResponse.json({ ok: true, purged: count });
   } catch (error) {

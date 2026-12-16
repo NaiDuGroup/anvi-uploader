@@ -5,9 +5,11 @@ import { z } from "zod";
 import { COMMENT_DTO_INCLUDE, toCommentDto } from "@/lib/comments/commentDto";
 import { resolveMentionUserIds } from "@/lib/comments/mentions";
 import { deletedReplyAuthorNames, listMentionableStaff, syncCommentMentions } from "@/lib/comments/mentionsDb";
+import { deleteDiscussionObjects } from "@/lib/discussions/photosServer";
 
 const updateCommentSchema = z.object({
-  text: z.string().min(1).max(1000),
+  /** Empty only for a message that has photos. */
+  text: z.string().max(1000),
   /** Mentions after the edit (kept + newly picked); removed ones lose their row. */
   mentionedUserIds: z.array(z.string().max(64)).max(50).optional(),
 });
@@ -42,10 +44,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   const existing = await prisma.comment.findUnique({
     where: { id: commentId },
-    select: { id: true, orderId: true, userId: true, replyToUserId: true },
+    select: { id: true, orderId: true, userId: true, replyToUserId: true, _count: { select: { attachments: true } } },
   });
   if (!existing || existing.orderId !== orderId) {
     return NextResponse.json({ error: "Comment not found" }, { status: 404 });
+  }
+  parsed.text = parsed.text.trim();
+  if (!parsed.text && existing._count.attachments === 0) {
+    return NextResponse.json({ error: "Validation failed" }, { status: 400 });
   }
 
   try {
@@ -74,7 +80,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 }
 
 /**
- * DELETE — remove a comment. Same permission model as PATCH: any
+ * DELETE — remove a comment (and its photos, rows and storage objects). Same permission model as PATCH: any
  * authenticated user. CommentRead rows reference `orderId+userId`,
  * not the comment itself, so they survive the delete and unread
  * counters self-correct on next list refresh.
@@ -89,7 +95,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
   const existing = await prisma.comment.findUnique({
     where: { id: commentId },
-    select: { id: true, orderId: true },
+    select: { id: true, orderId: true, attachments: { select: { storageKey: true } } },
   });
   if (!existing || existing.orderId !== orderId) {
     return NextResponse.json({ error: "Comment not found" }, { status: 404 });
@@ -97,6 +103,8 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
   try {
     await prisma.comment.delete({ where: { id: commentId } });
+    // Rows go with the comment (cascade); the photos are permanent objects, so remove them too.
+    await deleteDiscussionObjects(existing.attachments.map((a) => a.storageKey));
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("Failed to delete comment:", error);

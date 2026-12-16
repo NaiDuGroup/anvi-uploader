@@ -9,6 +9,15 @@ import { MessageCircle, X, Send, Pencil, Trash2, Check, Reply } from "lucide-rea
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
+import { messagePreviewText, type AttachmentDTO } from "@/lib/discussions/photos";
+import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
+import {
+  AttachPhotoButton,
+  DropOverlay,
+  PhotoDraftStrip,
+  PhotoGrid,
+  PhotoViewer,
+} from "@/components/discussions/PhotoParts";
 import { roleLabel as roleLabelFor } from "@/lib/roleLabel";
 import { cn } from "@/lib/utils";
 import {
@@ -32,7 +41,15 @@ interface CommentMessage {
   userRole: string;
   isOwn: boolean;
   /** Quote of the answered message (null = not a reply). */
-  replyTo?: { id: string | null; userName: string | null; snippet: string | null; deleted: boolean } | null;
+  replyTo?: {
+    id: string | null;
+    userName: string | null;
+    snippet: string | null;
+    deleted: boolean;
+    photoCount?: number;
+  } | null;
+  /** Photos of the message (`text` may be "" then). */
+  attachments?: AttachmentDTO[];
   mentions?: { userId: string; name: string }[];
   /** This message mentions the reader. */
   mentionsMe?: boolean;
@@ -274,7 +291,11 @@ export default function CommentPanel({
     setEditingId(null);
     setConfirmDeleteId(null);
     setActionError(null);
-    setReplyDraft({ id: msg.id, userName: msg.userName, snippet: replySnippet(msg.text) });
+    setReplyDraft({
+      id: msg.id,
+      userName: msg.userName,
+      snippet: replySnippet(messagePreviewText(msg.text, msg.attachments?.length ?? 0, t.inbox.photo)),
+    });
     requestAnimationFrame(() => inputRef.current?.focus());
   };
 
@@ -304,9 +325,17 @@ export default function CommentPanel({
     }
   }, [editingId]);
 
+  const photos = usePhotoDrafts({ orderId, channel: "comments", t: t.inbox });
+  const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
+  const canSend =
+    (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
+
   const handleSend = async () => {
     const trimmed = text.trim();
-    if (!trimmed || sending) return;
+    if (!canSend) {
+      if (photos.uploading) setActionError(t.inbox.photoUploading);
+      return;
+    }
     setSending(true);
     setActionError(null);
     try {
@@ -317,6 +346,7 @@ export default function CommentPanel({
           text: trimmed,
           mentionedUserIds: mentionedIdsIn(trimmed, staff),
           replyToId: replyDraft?.id ?? null,
+          attachments: photos.payload(),
         }),
       });
       if (res.ok) {
@@ -325,6 +355,7 @@ export default function CommentPanel({
         setText("");
         setReplyDraft(null);
         setMention(null);
+        photos.clear();
       } else {
         setActionError(await friendlyErrorText(res, locale));
       }
@@ -351,8 +382,8 @@ export default function CommentPanel({
   const handleSaveEdit = async () => {
     if (!editingId) return;
     const trimmed = editText.trim();
-    if (!trimmed || savingEdit) return;
     const original = messages.find((m) => m.id === editingId);
+    if ((!trimmed && !original?.attachments?.length) || savingEdit) return;
     if (original && original.text === trimmed) {
       cancelEdit();
       return;
@@ -410,7 +441,13 @@ export default function CommentPanel({
           "relative flex h-full flex-col bg-white",
           inline ? "min-h-0 w-full" : "w-full max-w-md shadow-2xl",
         )}
+        {...photos.dropProps}
+        data-testid="comment-panel"
       >
+        <DropOverlay show={photos.dragging} t={t.inbox} />
+        {viewer ? (
+          <PhotoViewer photos={viewer.photos} index={viewer.index} t={t.inbox} onClose={() => setViewer(null)} />
+        ) : null}
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-gray-50">
           <div className="flex min-w-0 items-center gap-2">
             <MessageCircle className="w-5 h-5 shrink-0 text-gray-500" />
@@ -487,7 +524,7 @@ export default function CommentPanel({
                       <Button
                         size="sm"
                         onClick={handleSaveEdit}
-                        disabled={!editText.trim() || savingEdit}
+                        disabled={(!editText.trim() && !msg.attachments?.length) || savingEdit}
                         className="h-7 text-xs px-2 gap-1"
                       >
                         <Check className="w-3 h-3" />
@@ -534,14 +571,24 @@ export default function CommentPanel({
                           {msg.replyTo.deleted ? (
                             <span className="italic">{t.inbox.replyDeleted}</span>
                           ) : (
-                            msg.replyTo.snippet
+                            msg.replyTo.snippet || (msg.replyTo.photoCount ? t.inbox.photo(msg.replyTo.photoCount) : "")
                           )}
                         </div>
                       ) : null}
-                      <MentionText
-                        text={msg.text}
-                        names={[...staffNames, ...(msg.mentions ?? []).map((m) => m.name)]}
-                      />
+                      {msg.attachments?.length ? (
+                        <PhotoGrid
+                          photos={msg.attachments}
+                          t={t.inbox}
+                          onOpen={(index) => setViewer({ photos: msg.attachments!, index })}
+                          className={msg.text ? "mb-1.5" : ""}
+                        />
+                      ) : null}
+                      {msg.text ? (
+                        <MentionText
+                          text={msg.text}
+                          names={[...staffNames, ...(msg.mentions ?? []).map((m) => m.name)]}
+                        />
+                      ) : null}
                     </div>
                     {!msg.isOwn && !isConfirmingDelete && (
                       <CommentActions
@@ -630,7 +677,18 @@ export default function CommentPanel({
             </button>
           </div>
         ) : null}
+        {photos.drafts.length > 0 || photos.error ? (
+          <div className="border-t px-4 pt-2">
+            <PhotoDraftStrip drafts={photos.drafts} t={t.inbox} onRemove={photos.remove} onRetry={photos.retry} />
+            {photos.error ? (
+              <p role="alert" className="pb-1 text-xs text-red-600" data-testid="photo-error">
+                {photos.error}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="relative border-t px-4 py-3 flex gap-2">
+          <AttachPhotoButton t={t.inbox} onFiles={photos.addFiles} />
           {mentionOpen ? (
             <div
               id={`mention-list-${orderId}`}
@@ -676,6 +734,7 @@ export default function CommentPanel({
           ) : null}
           <input
             ref={inputRef}
+            onPaste={photos.onPaste}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
@@ -728,11 +787,13 @@ export default function CommentPanel({
             aria-controls={mentionOpen ? `mention-list-${orderId}` : undefined}
             className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gold"
           />
-          <Button size="sm" onClick={handleSend} disabled={!text.trim() || sending}>
+          <Button size="sm" onClick={handleSend} disabled={!canSend}>
             <Send className="w-4 h-4" />
           </Button>
         </div>
-        <p className="-mt-2 px-4 pb-2 text-[11px] text-gray-400">{t.inbox.mentionHint}</p>
+        <p className="-mt-2 truncate px-4 pb-2 text-[11px] text-gray-400">
+          {t.inbox.mentionHint} · {t.inbox.photoPasteHint}
+        </p>
       </div>
   );
 

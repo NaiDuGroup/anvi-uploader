@@ -1,3 +1,4 @@
+import { deleteDiscussionObjects, discussionKeysForOrders } from "@/lib/discussions/photosServer";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
@@ -33,7 +34,10 @@ export async function DELETE(
       );
     }
 
+    // Chat photos are permanent objects (`discussions/`): remove them with the order.
+    const photoKeys = await discussionKeysForOrders([id]);
     await prisma.order.delete({ where: { id } });
+    await deleteDiscussionObjects(photoKeys);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

@@ -39,4 +39,24 @@ export type InboxDictionary = {
   mentionsYou: string;
   /** Red «@» chip on order rows / board cards. */
   mentionChipTitle: string;
+  // ── photos in conversations ──
+  /** «Фото» / «Фото · 3» for a photo-only message. */
+  photo: (n: number) => string;
+  attachPhoto: string;
+  photoPasteHint: string;
+  dropPhotos: string;
+  photoTooLarge: (maxMb: number) => string;
+  photoBadType: string;
+  photoTooMany: (max: number) => string;
+  photoUploadFailed: string;
+  photoRetry: string;
+  photoRemove: string;
+  photoUploading: string;
+  photoOpen: string;
+  viewerClose: string;
+  viewerPrev: string;
+  viewerNext: string;
+  viewerDownload: string;
+  viewerOriginal: string;
+  viewerCounter: (i: number, n: number) => string;
 };

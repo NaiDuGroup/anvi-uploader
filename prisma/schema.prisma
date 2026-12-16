@@ -116,6 +116,7 @@ model Order {
   comments                 Comment[]
   commentReads             CommentRead[]
   clientMessages           ClientMessage[]
+  messageAttachments       MessageAttachment[]
   clientMessageReads       ClientMessageRead[]
   logs                     OrderLog[]
   creator                  User?                     @relation("createdOrders", fields: [createdBy], references: [id])
@@ -1327,28 +1328,60 @@ model Session {
 }
 
 model Comment {
-  id            String           @id @default(uuid())
-  orderId       String           @map("order_id")
-  userId        String           @map("user_id")
+  id            String              @id @default(uuid())
+  orderId       String              @map("order_id")
+  userId        String              @map("user_id")
   text          String
-  createdAt     DateTime         @default(now()) @map("created_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
   /// Set whenever a user updates `text` after creation. Drives the
   /// "(edited)" badge in the comment panel; `null` means the message
   /// has been displayed exactly as posted.
-  editedAt      DateTime?        @map("edited_at")
+  editedAt      DateTime?           @map("edited_at")
   /// «Ответить»: the message this one answers. Set to null when that message is deleted;
   /// `replyToUserId` stays, so the bubble can still say «сообщение удалено».
-  replyToId     String?          @map("reply_to_id")
+  replyToId     String?             @map("reply_to_id")
   /// Author of the answered message (no FK: survives the deletion of the original).
-  replyToUserId String?          @map("reply_to_user_id")
-  order         Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  user          User             @relation(fields: [userId], references: [id])
-  replyTo       Comment?         @relation("CommentReplies", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies       Comment[]        @relation("CommentReplies")
+  replyToUserId String?             @map("reply_to_user_id")
+  order         Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user          User                @relation(fields: [userId], references: [id])
+  replyTo       Comment?            @relation("CommentReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies       Comment[]           @relation("CommentReplies")
   mentions      CommentMention[]
+  attachments   MessageAttachment[]
 
   @@index([orderId, createdAt(sort: Desc)])
   @@map("comments")
+}
+
+/// Photo in an order conversation: the staff-internal thread (`commentId`) or
+/// the client chat (`clientMessageId`). The object lives in the main bucket
+/// under `discussions/<orderId>/<channel>/…` — outside the `uploads/` and
+/// `layouts/` lifecycle rules, so it is kept for good. Served only through
+/// `/api/discussions/photos/<id>` (staff: any; client: own order's client chat).
+model MessageAttachment {
+  id              String         @id @default(uuid())
+  orderId         String         @map("order_id")
+  /// "comments" (staff only) | "client" (staff + the order's client)
+  channel         String
+  commentId       String?        @map("comment_id")
+  clientMessageId String?        @map("client_message_id")
+  storageKey      String         @unique @map("storage_key")
+  fileName        String         @map("file_name")
+  mime            String
+  sizeBytes       Int            @map("size_bytes")
+  width           Int?
+  height          Int?
+  sortOrder       Int            @default(0) @map("sort_order")
+  uploadedById    String?        @map("uploaded_by_id")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  order           Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  comment         Comment?       @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  clientMessage   ClientMessage? @relation(fields: [clientMessageId], references: [id], onDelete: Cascade)
+
+  @@index([commentId])
+  @@index([clientMessageId])
+  @@index([orderId])
+  @@map("message_attachments")
 }
 
 /// «@Имя» in the staff-internal order thread: one row per mentioned staff user
@@ -1384,14 +1417,15 @@ model CommentRead {
 /// fully separate from the staff-internal `Comment` thread. `userId` may be a
 /// staff user OR a customer-portal user — both are rows in `User`.
 model ClientMessage {
-  id        String    @id @default(uuid())
-  orderId   String    @map("order_id")
-  userId    String    @map("user_id")
-  text      String
-  createdAt DateTime  @default(now()) @map("created_at")
-  editedAt  DateTime? @map("edited_at")
-  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id])
+  id          String              @id @default(uuid())
+  orderId     String              @map("order_id")
+  userId      String              @map("user_id")
+  text        String
+  createdAt   DateTime            @default(now()) @map("created_at")
+  editedAt    DateTime?           @map("edited_at")
+  order       Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user        User                @relation(fields: [userId], references: [id])
+  attachments MessageAttachment[]
 
   @@index([orderId, createdAt(sort: Desc)])
   /// «Входящие → Дилеры ждут ответа»: recent messages across all orders.

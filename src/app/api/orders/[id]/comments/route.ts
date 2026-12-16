@@ -10,9 +10,14 @@ import {
   markOrderMentionsSeen,
   syncCommentMentions,
 } from "@/lib/comments/mentionsDb";
+import { attachmentsInputSchema, messageHasContent } from "@/lib/discussions/photos";
+import { checkMessageAttachments } from "@/lib/discussions/photosServer";
 
 const commentSchema = z.object({
-  text: z.string().min(1).max(1000),
+  /** May be empty when photos come with the message. */
+  text: z.string().max(1000).default(""),
+  /** Photos uploaded via `/api/discussions/photos/upload-url` (channel `comments`). */
+  attachments: attachmentsInputSchema,
   /** Staff picked in the «@» list; the server keeps only real staff still named in the text. */
   mentionedUserIds: z.array(z.string().max(64)).max(50).optional(),
   /** «Ответить»: a message of the same order. */
@@ -74,7 +79,16 @@ export async function POST(
 
   try {
     const body = await request.json();
-    const { text, mentionedUserIds, replyToId } = commentSchema.parse(body);
+    const parsed = commentSchema.parse(body);
+    const { mentionedUserIds, replyToId, attachments } = parsed;
+    const text = parsed.text.trim();
+    if (!messageHasContent(text, attachments.length)) {
+      return NextResponse.json({ error: "Validation failed" }, { status: 400 });
+    }
+    const photos = await checkMessageAttachments(attachments, orderId, "comments", user.id);
+    if (!photos.ok) {
+      return NextResponse.json({ error: photos.error }, { status: photos.status });
+    }
 
     let replyToUserId: string | null = null;
     if (replyToId) {
@@ -102,6 +116,11 @@ export async function POST(
         data: { orderId, userId: user.id, text, replyToId: replyToId ?? null, replyToUserId },
       });
       await syncCommentMentions(tx, created.id, mentionIds);
+      if (photos.rows.length > 0) {
+        await tx.messageAttachment.createMany({
+          data: photos.rows.map((r) => ({ ...r, commentId: created.id })),
+        });
+      }
       await tx.commentRead.upsert({
         where: { orderId_userId: { orderId, userId: user.id } },
         update: { readAt: new Date() },
