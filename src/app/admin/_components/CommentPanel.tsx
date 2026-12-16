@@ -12,6 +12,7 @@ import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import { messagePreviewText, type AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
+import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import { resolvedLineIds, threadSummaries, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
 import { notifyLineThreadsChanged } from "@/lib/comments/openThreadEvent";
@@ -203,6 +204,8 @@ export default function CommentPanel({
   const inline = variant === "inline";
   useBodyScrollLock(!inline);
   const [messages, setMessages] = useState<CommentMessage[]>(initialComments ?? []);
+  /** The first answer arrived: only then «no messages yet» may show (not while loading). */
+  const [loadedOnce, setLoadedOnce] = useState(initialComments !== undefined);
   // Threads: one per order line; null = «Весь заказ».
   const [lines, setLines] = useState<ThreadLine[]>([]);
   const [events, setEvents] = useState<ThreadEvent[]>([]);
@@ -257,6 +260,7 @@ export default function CommentPanel({
       if (res.ok) {
         const data = (await res.json()) as { comments: CommentMessage[]; lines: ThreadLine[]; events: ThreadEvent[] };
         setMessages(data.comments);
+        setLoadedOnce(true);
         setLines(data.lines);
         setEvents(data.events);
         onLoadedRef.current?.();
@@ -276,6 +280,7 @@ export default function CommentPanel({
     if (firstOrderRef.current !== orderId) {
       firstOrderRef.current = orderId;
       setMessages([]);
+      setLoadedOnce(false);
     }
     setReplyDraft(null);
     setMention(null);
@@ -572,7 +577,8 @@ export default function CommentPanel({
         />
 
         <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-3">
-          {timeline.length === 0 && (
+          {!loadedOnce ? <ChatLoadingSkeleton /> : null}
+          {loadedOnce && timeline.length === 0 && (
             <p className="text-center text-sm text-gray-400 py-8">
               {effectiveActive ? t.inbox.threadEmpty : t.admin.noComments}
             </p>

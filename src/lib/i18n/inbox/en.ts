@@ -41,7 +41,7 @@ export const inboxEn: InboxDictionary = {
   threadCount: (n) => `Thread · ${n}`,
   threadResolvedChip: "resolved",
   threadResolvedBadge: "Resolved",
-  toThread: "To thread",
+  toThread: "Post to",
   resolveThread: "Mark resolved",
   reopenThread: "Reopen",
   resolvedNote: (name, time) => `Thread resolved — ${name} · ${time}`,

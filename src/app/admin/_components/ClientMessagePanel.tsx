@@ -15,6 +15,7 @@ import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import type { AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
+import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -53,6 +54,8 @@ export default function ClientMessagePanel({
   const inline = variant === "inline";
   useBodyScrollLock(!inline);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
+  /** The first answer arrived: only then «no messages yet» may show (not while loading). */
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const locale = useLanguageStore((s) => s.locale);
@@ -72,6 +75,7 @@ export default function ClientMessagePanel({
     if (firstOrderRef.current === orderId) return;
     firstOrderRef.current = orderId;
     setMessages([]);
+    setLoadedOnce(false);
     setSendError(null);
   }, [orderId]);
 
@@ -80,6 +84,7 @@ export default function ClientMessagePanel({
       const res = await fetch(`/api/orders/${orderId}/messages`);
       if (res.ok) {
         setMessages((await res.json()) as ClientMessage[]);
+        setLoadedOnce(true);
         onLoadedRef.current?.();
         if (notifiedOrderRef.current !== orderId) {
           notifiedOrderRef.current = orderId;
@@ -170,7 +175,8 @@ export default function ClientMessagePanel({
         </div>
 
         <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
-          {messages.length === 0 && (
+          {!loadedOnce ? <ChatLoadingSkeleton /> : null}
+          {loadedOnce && messages.length === 0 && (
             <p className="py-8 text-center text-sm text-gray-400">
               {t.admin.clientChatEmpty}
             </p>

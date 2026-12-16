@@ -294,6 +294,9 @@ export default function InboxPageClient({ role }: { role: string }) {
                           <span className="font-mono text-sm font-semibold text-gray-900">
                             #{String(item.orderNumber).padStart(4, "0")}
                           </span>
+                          {item.clientName ? (
+                            <span className="max-w-[14rem] truncate text-sm text-gray-700">{item.clientName}</span>
+                          ) : null}
                           {item.line ? (
                             <span
                               className="max-w-[12rem] truncate rounded bg-blue-50 px-1.5 text-[11px] font-medium text-blue-800"
@@ -301,9 +304,6 @@ export default function InboxPageClient({ role }: { role: string }) {
                             >
                               {lineLabel(item.line, t, lang)}
                             </span>
-                          ) : null}
-                          {item.clientName ? (
-                            <span className="max-w-[14rem] truncate text-sm text-gray-700">{item.clientName}</span>
                           ) : null}
                           {item.isDealerOrder ? (
                             <span className="rounded-md bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 ring-1 ring-violet-200">

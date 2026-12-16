@@ -238,12 +238,6 @@ function BoardLineCard({
           {line.dealerUrgency ? (
             <DealerUrgencyBadge orderId={line.orderId} urgency={line.dealerUrgency} t={t} allowWaive={false} />
           ) : null}
-          {line.unreadCommentCount > 0 && (
-            <span className="inline-flex items-center gap-0.5 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700 leading-none animate-pulse">
-              <MessageCircle className="h-2.5 w-2.5" aria-hidden />
-              {line.unreadCommentCount}
-            </span>
-          )}
           {line.hasUnseenMention ? <MentionChip t={t} /> : null}
           {line.lineThread ? (
             <LineThreadChip
@@ -294,12 +288,24 @@ function BoardLineCard({
             type="button"
             title={t.admin.comments}
             onClick={() => onComment(line.orderId)}
-            className="relative inline-flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-400 transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600"
+            className={cn(
+              "relative inline-flex h-7 w-7 items-center justify-center rounded-lg border bg-white transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600",
+              line.unreadCommentCount > 0 ? "border-blue-200 text-blue-600" : "border-gray-200 text-gray-400",
+            )}
           >
             <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+            {/* Same as the orders list: red = unread (the old blue unread chip next to the number duplicated it), grey = all. */}
             {line.commentCount > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-blue-500 text-[8px] font-bold text-white">
-                {line.commentCount > 9 ? "9+" : line.commentCount}
+              <span
+                className={cn(
+                  "absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-0.5 text-[9px] font-bold",
+                  line.unreadCommentCount > 0 ? "bg-red-500 text-white" : "bg-gray-200 text-gray-600",
+                )}
+              >
+                {(() => {
+                  const n = line.unreadCommentCount > 0 ? line.unreadCommentCount : line.commentCount;
+                  return n > 9 ? "9+" : n;
+                })()}
               </span>
             )}
           </button>
