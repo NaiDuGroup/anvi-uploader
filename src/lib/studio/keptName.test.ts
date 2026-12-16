@@ -6,7 +6,7 @@ import { hasNamePlace, orderTemplatesForPhotos, renameInDoc, setSlotPhoto, setSl
 import { photoLayoutsFor } from "./photoLayouts";
 import { evaluateStudioQuality } from "./quality";
 import { specsForDoc, studioSurfaces } from "./surfaces";
-import { instantiateStudioTemplate, studioTemplatesFor } from "./templates";
+import { instantiateStudioTemplate, notebookTemplateTier, studioTemplatesFor } from "./templates";
 import { fitDocTexts, type MeasureText } from "./textFit";
 import { printedSurface } from "./walkInPrint";
 
@@ -137,9 +137,16 @@ describe("a name the template has no place for", () => {
 
   it("templates with a place for it come first, after what the photos ask for", () => {
     for (const kind of KINDS) {
-      const order = orderTemplatesForPhotos(all(kind), kind, 0, true).map((t) => hasNamePlace(t, kind));
-      expect(order, kind).toEqual([...order].sort((a, b) => Number(b) - Number(a)));
-      expect(orderTemplatesForPhotos(all(kind), kind, 0)).toEqual(all(kind));
+      // A notebook keeps its tiers (cover designs, others, full-cover photos): the name sorts within each.
+      const tiers = kind === "notebook" ? ([0, 1, 2] as const) : ([0] as const);
+      const named = orderTemplatesForPhotos(all(kind), kind, 0, true);
+      for (const tier of tiers) {
+        const order = named.filter((t) => notebookTemplateTier(t, kind) === tier).map((t) => hasNamePlace(t, kind));
+        expect(order, `${kind} ${tier}`).toEqual([...order].sort((a, b) => Number(b) - Number(a)));
+      }
+      expect(named.map((t) => notebookTemplateTier(t, kind))).toEqual(named.map((t) => notebookTemplateTier(t, kind)).sort());
+      const plainOrder = [...all(kind)].map((t, i) => ({ t, i })).sort((a, b) => notebookTemplateTier(a.t, kind) - notebookTemplateTier(b.t, kind) || a.i - b.i).map((x) => x.t);
+      expect(orderTemplatesForPhotos(all(kind), kind, 0)).toEqual(plainOrder);
       const plain = orderTemplatesForPhotos(all(kind), kind, 1).length;
       expect(orderTemplatesForPhotos(all(kind), kind, 1, true)).toHaveLength(plain);
     }

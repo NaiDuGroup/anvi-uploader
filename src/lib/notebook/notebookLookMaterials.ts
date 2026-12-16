@@ -169,7 +169,9 @@ export function applyNotebookLookMaterials(root: THREE.Object3D, o: NotebookLook
         child.material = new THREE.MeshStandardMaterial({ color: PAPER_HEX, roughness: 0.95 });
         return;
       case NB_MESH_STRAP:
-        child.material = new THREE.MeshStandardMaterial({ color: o.strapColorHex, roughness: 0.8 });
+        // The strap lies 0.25 mm over the print: pulled towards the camera so the print (itself offset -1)
+        // never wins the depth test at a grazing angle and shows through the band.
+        child.material = new THREE.MeshStandardMaterial({ color: o.strapColorHex, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
         return;
       case NB_MESH_BOOKMARK:
         child.material = new THREE.MeshStandardMaterial({ color: o.bookmarkColorHex, roughness: 0.6 });

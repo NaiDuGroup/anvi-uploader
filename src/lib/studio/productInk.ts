@@ -94,6 +94,16 @@ export function startInkSurface(surface: StudioSurface, bodyHex: string): Studio
   return { ...surface, layers: surface.layers.map((l, i) => (onBody(surface, i) ? startInk(l, bodyHex) : l)) };
 }
 
+/**
+ * A design moved to another product (`adaptStudioDoc`): the layers whose ink
+ * was automatic on the old body (`ids`) are started again on the new one, so
+ * the white of a black notebook turns navy on a white mug. Others stay.
+ */
+export function restartInk(surface: StudioSurface, ids: ReadonlySet<string>, bodyHex: string): StudioSurface {
+  if (ids.size === 0) return surface;
+  return { ...surface, layers: surface.layers.map((l, i) => (ids.has(l.id) && onBody(surface, i) ? startInk(l, bodyHex) : l)) };
+}
+
 /** A surface moved to this body colour: its automatic inks follow; the same object when nothing changes. */
 export function inkSurface(surface: StudioSurface, bodyHex: string | null | undefined): StudioSurface {
   if (!bodyHex) return surface;

@@ -29,10 +29,11 @@ import { FLYER_TEMPLATES } from "./flyerTemplates";
 import { BAND_TEMPLATES } from "./bandTemplates";
 import { SQUARE_TEMPLATES } from "./squareTemplates";
 import { TALL_TEMPLATES } from "./tallTemplates";
-import { startSizes } from "./thermosText";
+import { followName, startSizes } from "./thermosText";
 import { startInkSurface } from "./productInk";
 import { flowName, flowText, hasField, type TplFlow } from "./flow";
 import { isTallFlyer } from "./flyer";
+import { NOTEBOOK_COVER_PREFIX, NOTEBOOK_COVER_TEMPLATES } from "./notebookCoverTemplates";
 
 /**
  * Studio templates by occasion and industry, drawn with shapes and text (no
@@ -843,8 +844,8 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
   },
 ];
 
-/** Every template: the occasion / industry ones, the business-card families (`cardTemplates/`), flyers and the thermos band. */
-export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES, ...BAND_TEMPLATES, ...TALL_TEMPLATES, ...SQUARE_TEMPLATES];
+/** Every template: the notebook covers (`notebookCoverTemplates.ts`), the occasion / industry ones, the business-card families (`cardTemplates/`), flyers and the thermos band. */
+export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...NOTEBOOK_COVER_TEMPLATES, ...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES, ...BAND_TEMPLATES, ...TALL_TEMPLATES, ...SQUARE_TEMPLATES];
 
 // ─── Instantiation ────────────────────────────────────────────────────────
 
@@ -1036,6 +1037,8 @@ export function instantiateStudioTemplate(
     return { ...filled, surfaces: filled.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.room ? { ...l, room: { ...l.room, inks: { photo: l.color, bare } } } : l)) })) };
   }
   if (spec.whiteAs) return { ...filled, surfaces: filled.surfaces.map((s) => inkForSublimation(s, spec.whiteAs!)) };
+  // A notebook: the design stands on the cover colour; its inks read on it and follow another colour (`productInk.ts`).
+  if (kind === "notebook") return { ...filled, surfaces: filled.surfaces.map((s) => startInkSurface(followName(s), productColorHex ?? "#ffffff")) };
   if (kind !== "pen" && !isColouredMug(kind, productColorHex) && !tpl.onBody) return filled;
   // On a pen / a coloured mug the body colour shows: texts that would vanish on it take white / navy.
   return { ...filled, surfaces: filled.surfaces.map((s) => recolorForProduct(s, productColorHex ?? "#ffffff")) };
@@ -1067,6 +1070,7 @@ export function templateSurface(
   // Business cards: columns laid out from the details, a monogram for a missing logo. Flyers: flows of wrapped texts.
   const flat: TplLayer[] = layout
     .filter(shown)
+    .filter((l) => kind !== "notebook" || !isCoverBackdrop(l, W, H))
     .flatMap((l) => (l.k === "stack" ? expandStack(l, fields, W, H) : l.k === "photo" && l.logo ? logoOrFallback(l, fields) : [l]))
     .filter(shown);
   let flowNo = 0;
@@ -1143,6 +1147,38 @@ function expandFlow(fl: TplFlow, group: string, fields: StudioFields, W: number,
   });
 }
 
+/** A shape that would cover half the notebook or more, or a band from edge to edge: a backdrop, not a design on the cover. */
+function isCoverBackdrop(l: TplLayer, W: number, H: number): boolean {
+  if (l.k !== "shape" || l.sample || l.photoEdge || l.photoBand || !l.fill) return false;
+  const band: boolean = (l.shape === "rect" || l.shape === "rounded") && l.box != null && l.box[2] >= 0.9;
+  return band || layerShare(l, W, H) >= 0.5;
+}
+
+/** Share of the area a shape / photo box takes. */
+function layerShare(l: TplShape | TplPhoto, W: number, H: number): number {
+  if (l.box) return l.box[2] * l.box[3];
+  return l.sq ? (l.sq[2] * Math.min(W, H)) ** 2 / (W * H) : 0;
+}
+
+/** Photos and filled figures of a notebook layout cover this much or more: a full-cover design. */
+export const NOTEBOOK_FULL_COVER_SHARE = 0.5;
+
+/**
+ * Notebook gallery tiers: 0 — the cover designs on the notebook colour
+ * (`notebookCoverTemplates.ts`), 1 — the other designs, 2 — photos all over
+ * the cover (panorama, collage, grid…), offered last. Other products: 0.
+ */
+export function notebookTemplateTier(tpl: StudioTemplate, kind: StudioKind): 0 | 1 | 2 {
+  if (kind !== "notebook") return 0;
+  if (tpl.id.startsWith(NOTEBOOK_COVER_PREFIX)) return 0;
+  const W = 140;
+  const H = 214;
+  const layout: TplLayer[] = tpl.layoutFor?.(kind, W, H) ?? templateLayout(tpl, kind) ?? [];
+  let share = 0;
+  for (const l of layout) if (l.k === "photo" || (l.k === "shape" && l.fill && !l.sample)) share += layerShare(l, W, H);
+  return share >= NOTEBOOK_FULL_COVER_SHARE ? 2 : 1;
+}
+
 /** A mug whose body is not white (BUKS black / navy / red / green…): UV prints on the body colour. */
 export function isColouredMug(kind: StudioKind, productColorHex: string | null | undefined): boolean {
   return kind === "mug" && !!productColorHex && !isNearWhite(productColorHex);
@@ -1153,9 +1189,11 @@ export function isColouredMug(kind: StudioKind, productColorHex: string | null |
  * background» on a white mug, but on a pen it would print a white band over
  * the body colour: dropped there. On a coloured mug (UV on the body colour)
  * every template background is dropped — an opaque full wrap would turn a
- * black mug white or navy; the design sits on the real body colour.
+ * black mug white or navy; the design sits on the real body colour. A
+ * notebook never takes one: the cover colour is the background.
  */
 export function templateBackground(kind: StudioKind, background: string | null, productColorHex?: string | null): string | null {
-  if (isColouredMug(kind, productColorHex)) return null;
+  // A notebook keeps its own colour: a red notebook under a red background makes no sense (owner, 2026-12-16).
+  if (kind === "notebook" || isColouredMug(kind, productColorHex)) return null;
   return kind === "pen" && isNearWhite(background) ? null : background;
 }

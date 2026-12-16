@@ -16,7 +16,7 @@ import {
 } from "./document";
 import { inkForSublimation } from "./mugInk";
 import { INK_LIGHT, isHardToRead, isNearWhite, readableInk } from "./contrast";
-import { withoutAutoInk } from "./productInk";
+import { restartInk, withoutAutoInk } from "./productInk";
 import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 
 /**
@@ -276,6 +276,8 @@ export function adaptStudioDoc(
 ): StudioDoc {
   // Automatic ink belongs to the body it was picked for (white on the red thermos): start from the design's own colours.
   const src: StudioSurface = withoutAutoInk(doc.surfaces[0]!);
+  // …and picks it again on the new body (white on a black notebook, navy on a white mug).
+  const autoIds = new Set<string>(doc.surfaces[0]!.layers.flatMap((l) => ((l.kind === "text" || l.kind === "shape") && l.autoInk ? [l.id] : [])));
   const spec: StudioSurfaceSpec = toSpecs[0]!;
   const from: Orientation = orientation(doc.kind, src.widthMm, src.heightMm);
   const to: Orientation = orientation(toKind, spec.widthMm, spec.heightMm);
@@ -297,7 +299,7 @@ export function adaptStudioDoc(
     id: studioId("d"),
     kind: toKind,
     surfaces: surfaces.map((s) => {
-      const r: StudioSurface = spec.whiteAs ? inkForSublimation(s, spec.whiteAs) : recolorForProduct(s, opts.productColorHex);
+      const r: StudioSurface = spec.whiteAs ? inkForSublimation(s, spec.whiteAs) : recolorForProduct(restartInk(s, autoIds, opts.productColorHex ?? "#ffffff"), opts.productColorHex);
       return { ...r, layers: withNewIds(r.layers) };
     }),
   };

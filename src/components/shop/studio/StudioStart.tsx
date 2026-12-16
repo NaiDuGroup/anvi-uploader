@@ -630,10 +630,10 @@ function HostStart({
   // Photo or name given here after the design was made go into it too: the same template is filled again.
   const given: string = photos.map((p) => p.localId ?? p.key).join(",");
   const [givenBefore] = useState(given);
-  // From a white body to a coloured one or back: the template's inks are chosen again (the thermos and the pen do it by themselves).
+  // From a white body to a coloured one or back: the template's inks are chosen again (the thermos, the notebook and the pen do it by themselves).
   const white: boolean = isNearWhite(api.productColor);
   const [whiteBefore] = useState(white);
-  const sameBody: boolean = white === whiteBefore || (api.kind !== "mug" && api.kind !== "notebook");
+  const sameBody: boolean = white === whiteBefore || api.kind !== "mug";
   const [going, setGoing] = useState(false);
   const go = async () => {
     if (made && picked === own && given === givenBefore && !renamed && sameBody) return onNext();

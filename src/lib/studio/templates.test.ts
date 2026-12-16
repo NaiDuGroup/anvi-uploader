@@ -24,7 +24,9 @@ describe("studio templates", () => {
   it("has about 20 templates with unique ids, Christmas first, every product covered", () => {
     expect(STUDIO_TEMPLATES.length).toBeGreaterThanOrEqual(20);
     expect(new Set(STUDIO_TEMPLATES.map((t) => t.id)).size).toBe(STUDIO_TEMPLATES.length);
-    expect(STUDIO_TEMPLATES[0]!.occasion).toBe("xmas");
+    // The notebook covers lead (notebook only); every other product starts with Christmas.
+    expect(STUDIO_TEMPLATES.find((t) => !t.id.startsWith("nb-"))!.occasion).toBe("xmas");
+    for (const k of ["mug", "pen"] as const) expect(studioTemplatesFor(k)[0]!.occasion, k).toBe("xmas");
     expect(studioTemplatesFor("mug").length).toBeGreaterThanOrEqual(20);
     expect(studioTemplatesFor("notebook").length).toBeGreaterThanOrEqual(20);
     expect(studioTemplatesFor("pen").length).toBeGreaterThanOrEqual(8);
@@ -101,10 +103,14 @@ describe("studio templates", () => {
     const d = instantiateStudioTemplate(studioTemplateById("cafe-beans-qr")!, "mug", studioSurfaces("mug"), "ru", { site: "dordecafea.md" });
     const q = d.surfaces[0]!.layers.find((l): l is StudioQrLayer => l.kind === "qr")!;
     expect(q.qr.data.url).toBe("dordecafea.md");
-    const e = instantiateStudioTemplate(studioTemplateById("corp-logo-band")!, "notebook", studioSurfaces("notebook"), "en", { logo, brandColor1: "#00aa55" });
+    // On a mug the brand band takes the brand colour (a notebook drops edge-to-edge bands: the cover colour shows).
+    const e = instantiateStudioTemplate(studioTemplateById("corp-logo-band")!, "mug", studioSurfaces("mug"), "en", { logo, brandColor1: "#00aa55" });
     expect(e.surfaces[0]!.layers.find((l): l is StudioImageLayer => l.kind === "image")!.src).toEqual(logo);
     expect(e.surfaces[0]!.layers.find((l): l is StudioShapeLayer => l.kind === "shape")!.fill).toBe("#00aa55");
-    expect(evaluateStudioQuality(e, studioSurfaces("notebook")).filter((i) => i.level === "red")).toEqual([]);
+    expect(evaluateStudioQuality(e, studioSurfaces("mug")).filter((i) => i.level === "red")).toEqual([]);
+    const nb = instantiateStudioTemplate(studioTemplateById("corp-logo-band")!, "notebook", studioSurfaces("notebook"), "en", { logo, brandColor1: "#00aa55" }, "#9b1c2c");
+    expect(nb.surfaces[0]!.layers.some((l) => l.kind === "shape" && l.w >= nb.surfaces[0]!.widthMm * 0.9)).toBe(false);
+    expect(nb.surfaces[0]!.layers.find((l): l is StudioImageLayer => l.kind === "image")!.src).toEqual(logo);
   });
 
   it("on a pen a white template background is dropped and the texts read on the pen colour", () => {

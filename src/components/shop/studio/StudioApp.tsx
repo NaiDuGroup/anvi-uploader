@@ -389,7 +389,7 @@ export function StudioApp({
       };
       const saved = extRef.current.initialDoc ? await extRef.current.initialDoc({ kind, specs: productSpecs, editId, assets: assets.current, setVariant }) : null;
       // Saved in a colour no longer sold: it opens on the one in view, so its automatic inks must read on that.
-      const fromExt = saved && gone && kind === "thermos" ? inkForProduct(saved, startVariant?.hex) : saved;
+      const fromExt = saved && gone && (kind === "thermos" || kind === "notebook") ? inkForProduct(saved, startVariant?.hex) : saved;
       const d: StudioDoc = fromExt ? fitDocToSurfaces(fromExt, docSurfaceBases(fromExt, productSpecs)) : emptyStudioDoc(kind, initialSurfaceBases(productSpecs));
       setHist(initHistory(d));
     };
@@ -420,7 +420,7 @@ export function StudioApp({
     (id: string) => {
       setVariantKey(id);
       const hex: string | undefined = product.variants.find((v) => v.id === id)?.hex;
-      if (kind === "thermos" && hex) setHist((h) => (h ? mapHistory(h, (d) => inkForProduct(d, hex)) : h));
+      if ((kind === "thermos" || kind === "notebook") && hex) setHist((h) => (h ? mapHistory(h, (d) => inkForProduct(d, hex)) : h));
     },
     [kind, product.variants],
   );

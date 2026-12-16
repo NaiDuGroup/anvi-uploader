@@ -494,7 +494,7 @@ function StudioShopBody({
         // In the constructor's steps the design is changed on «Оформление»; a pen made in the editor opens there (the form would lay it out anew).
         const inSteps: Phase = host && !isPen ? "personalise" : "edit";
         setPhase(openAt ?? (toVerify ? "verify" : isPen && isPenFormDoc(stored.doc) ? "form" : inSteps));
-        return asked && kind === "thermos" ? inkForProduct(stored.doc, asked.hex) : stored.doc;
+        return asked && (kind === "thermos" || kind === "notebook") ? inkForProduct(stored.doc, asked.hex) : stored.doc;
       }
       setNote(t("photosMissing"));
       setPhase(startPhase);

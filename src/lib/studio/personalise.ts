@@ -3,7 +3,7 @@ import type { SmartTextKey, StudioDoc, StudioImageLayer, StudioImageSrc, StudioK
 import { applyStudioFields, carryOverTemplate, fieldsFromDoc, STUDIO_TEXT_FIELD_KEYS } from "./smartFields";
 import { looksLikeDate } from "./textRole";
 import { placeFree } from "./layerFactory";
-import { STUDIO_TEMPLATES, templateLayout, type StudioTemplate } from "./templates";
+import { STUDIO_TEMPLATES, notebookTemplateTier, templateLayout, type StudioTemplate } from "./templates";
 import { isSheetKind } from "./surfaces";
 import { typedText } from "./typedText";
 import { INITIAL_MARK, plainSlotText } from "./thermosText";
@@ -108,8 +108,21 @@ export function hasNamePlace(tpl: StudioTemplate, kind: StudioKind): boolean {
   return (templateLayout(tpl, kind) ?? []).some((l) => l.k === "text" && (l.bind === "name" || (tpl.onBody === true && l.ph === true)));
 }
 
-/** With the customer's photos: templates with photo spots first; with a name too: those with a place for it before the others. Else the order stays. */
+/**
+ * With the customer's photos: templates with photo spots first; with a name too: those with a place for it before the others. Else the order stays.
+ * On a notebook the cover designs stay first and the full-cover photo layouts last whatever the photos (`notebookTemplateTier`).
+ */
 export function orderTemplatesForPhotos(list: readonly StudioTemplate[], kind: StudioKind, photos: number, named = false): StudioTemplate[] {
+  if (kind === "notebook") {
+    const tiered = list.map((t, i) => ({ t, i, tier: notebookTemplateTier(t, kind) }));
+    const byTier = tiered.sort((a, b) => a.tier - b.tier || a.i - b.i).map((x) => x.t);
+    if (photos <= 0 && !named) return byTier;
+    return [0, 1, 2].flatMap((tier) => orderWithin(byTier.filter((t) => notebookTemplateTier(t, kind) === tier), kind, photos, named));
+  }
+  return orderWithin(list, kind, photos, named);
+}
+
+function orderWithin(list: readonly StudioTemplate[], kind: StudioKind, photos: number, named: boolean): StudioTemplate[] {
   if (photos <= 0 && !named) return [...list];
   const nameless = (t: StudioTemplate): number => (named && !hasNamePlace(t, kind) ? 1 : 0);
   const score = (t: StudioTemplate): number => {

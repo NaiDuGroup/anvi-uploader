@@ -195,13 +195,15 @@ export function captionsAtHome(doc: StudioDoc, measure: MeasureText): StudioDoc 
 /** Every text box of the document re-measured; same object when nothing changed. */
 export function fitDocTexts(doc: StudioDoc, measure: MeasureText, mode: TextBandMode = "none"): StudioDoc {
   let changed = false;
-  const surfaces = doc.surfaces.map((s) => {
+  const surfaces = doc.surfaces.map((s0) => {
     if (doc.kind === "thermos") {
-      const f = fitThermosSurface(s, measure, mode);
-      if (f !== s) changed = true;
+      const f = fitThermosSurface(s0, measure, mode);
+      if (f !== s0) changed = true;
       return f;
     }
-    let sChanged = false;
+    // A notebook monogram (`nb-monogram`) follows the name as on the thermos.
+    const s: StudioSurface = doc.kind === "notebook" ? followName(s0) : s0;
+    let sChanged: boolean = s !== s0;
     const layers = s.layers.map((l) => {
       if (l.kind !== "text") return l;
       const f = l.room && mode !== "none" ? fitCaption(l, measure, s, doc.kind) : fitTextLayer(l, measure, bandFor(l, mode, s, doc.kind));
