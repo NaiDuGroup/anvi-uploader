@@ -16,7 +16,7 @@ import { detectCutArtworkKind, isAspectMismatch, isSwapped, traceCutFile } from 
 import { cutPixelBudget } from "./pixelBudget";
 import { simplifyClosed, type TraceFallbackReason } from "./trace";
 
-const PREVIEW_CACHE_VERSION = 2;
+const PREVIEW_CACHE_VERSION = 3;
 export const CUT_PREVIEW_THUMB_PX = 320;
 /** Screen simplification of the traced line (mm). */
 export const CUT_PREVIEW_SIMPLIFY_MM = 0.4;

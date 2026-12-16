@@ -18,7 +18,7 @@ import { readStoredLayoutFile, storeLayoutFile, storedLayoutFileExists } from ".
 /** Files of one frame read from storage at once. */
 const FILE_READ_CONCURRENCY = 8;
 /** Bump when the PRINT output changes for the same plan (invalidates cached frames). */
-const PRINT_CACHE_VERSION = 2;
+const PRINT_CACHE_VERSION = 3;
 
 export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);

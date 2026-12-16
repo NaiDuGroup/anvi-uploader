@@ -29,7 +29,7 @@ import { cutPixelBudget } from "./pixelBudget";
 
 const SHARP_OPTS = { limitInputPixels: false, failOn: "none" as const };
 /** Bump when the tracer's output changes (in-memory trace cache key). */
-const TRACE_VERSION = 2;
+const TRACE_VERSION = 3;
 /** Art proportions this far from the ordered size (3 %) are reported as stretched. */
 export const CUT_ASPECT_TOLERANCE = 0.03;
 
