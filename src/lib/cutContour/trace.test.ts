@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { clearCutTraceCache, prepareCutArtwork, traceArtworkContours, traceCutFile } from "./artwork";
 import { roundedRectPath } from "@/lib/largeFormat/contourGeometry";
-import { CUT_VISIBLE_ALPHA, polygonArea, type TracePoint } from "./trace";
+import { CUT_THIN_HALO_MM, CUT_VISIBLE_ALPHA, polygonArea, type TracePoint } from "./trace";
 import { alphaPng, ribbonBannerPng } from "./testShapes";
 
 const bbox = (loops: TracePoint[][]) => {
@@ -430,6 +430,26 @@ describe("cut by shape: tips attached to the shape are trimmed, never hooked out
     expect(inside({ x: 35.9, y: 20 }, res.contours.cut[0]!)).toBe(true);
     expect(crossSpan(res.contours.cut[0]!, 34)).toBeGreaterThanOrEqual(1);
   });
+
+  for (const wMm of [0.9, 1.2]) {
+    it(`a ${wMm} × 6 mm attached stroke (inset cut would be < 1 mm): widened, ≥ 1 mm everywhere, within the border`, async () => {
+      const PX = 20;
+      const png = await alphaPng(
+        50 * PX,
+        50 * PX,
+        `<rect x="${10 * PX}" y="${10 * PX}" width="${20 * PX}" height="${20 * PX}" fill="#000"/><rect x="${30 * PX}" y="${(20 - wMm / 2) * PX}" width="${6 * PX}" height="${wMm * PX}" fill="#000"/>`,
+      );
+      const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0.3 });
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.contours.thinPartsWidened).toBe(true);
+      expect(res.contours.cut).toHaveLength(1);
+      const loop = res.contours.cut[0]!;
+      for (const x of [30.5, 31, 32, 33, 34, 35, 35.9]) expect(crossSpan(loop, x), `x=${x}`).toBeGreaterThanOrEqual(1);
+      expect(inside({ x: 35.9, y: 20 }, loop)).toBe(true);
+      expect(await maxOutsideArtMm(png, 50, res.contours.cut)).toBeLessThanOrEqual(CUT_THIN_HALO_MM + 0.1);
+    });
+  }
 
   it("a thin neck still gets its white border (outside the art)", async () => {
     const PX = 20;
