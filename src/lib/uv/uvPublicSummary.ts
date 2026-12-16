@@ -7,6 +7,10 @@ import type { UvLineData } from "./types";
 export type UvPublicSummary = {
   source: UvLineData["source"];
   item: Pick<NonNullable<UvLineData["item"]>, "name" | "names" | "variantLabel" | "colorHex"> | null;
+  /** Catalog code of the stock item; production views only. */
+  sku?: string | null;
+  /** Storage key of the stock item's photo (`fillStockLinePhotoKeys`); absent when unknown or no stock item. */
+  photoKey?: string | null;
   clientItemDescription: string | null;
   /** «Набор» C: the item is the set's («Термос из набора · чёрный»), not the client's. */
   giftSetItem?: boolean;
@@ -40,7 +44,7 @@ export type UvPublicSummary = {
  */
 export function toUvPublicSummary(
   raw: unknown,
-  opts: { production?: boolean; setData?: unknown } = {},
+  opts: { production?: boolean; setData?: unknown; photoKey?: string | null } = {},
 ): UvPublicSummary | null {
   const data: UvLineData | null = parseUvLineData(raw);
   if (!data) return null;
@@ -57,6 +61,8 @@ export function toUvPublicSummary(
           colorHex: data.item.colorHex ?? null,
         }
       : null,
+    ...(production && data.item ? { sku: data.item.sku ?? null } : {}),
+    ...(data.item && opts.photoKey ? { photoKey: opts.photoKey } : {}),
     clientItemDescription: data.clientItem?.description ?? null,
     ...(set?.kind === "ready" && set.zoneId && data.source === "client" ? { giftSetItem: true } : {}),
     ...(production ? { clientItemNotes: data.clientItem?.notes ?? null } : {}),

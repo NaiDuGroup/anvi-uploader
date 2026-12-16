@@ -23,6 +23,8 @@ export type AdminOrderLineGroup = {
   dtfLineData?: unknown;
   uvLineData?: unknown;
   sublimationLineData?: unknown;
+  /** Sublimation / UV stock item: storage key of its photo on the stock card (`fillStockLinePhotoKeys`). */
+  stockItemPhotoKey?: string | null;
   /** Storefront line snapshot (`ShopPrintLineSummary` reads photo / document print options). */
   shopLineData?: unknown;
   /** «Набор» (`OrderLine.setData`). */

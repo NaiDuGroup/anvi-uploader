@@ -208,6 +208,8 @@ export interface UvLineFacts {
   /** Stock item name with its variant (Russian, like the other board labels). */
   itemName: string | null;
   sku: string | null;
+  /** Stock item: storage key of its photo on the stock card; absent = none / client item. */
+  imageUrl?: string | null;
   colorHex: string | null;
   /** Client item: what the client brought. */
   clientItemDescription: string | null;
@@ -241,6 +243,8 @@ export interface SublimationLineFacts {
   /** Stock blank: the same name in each UI language (dialog lists follow the UI language). */
   itemNames?: { ro: string; ru: string; en: string };
   sku: string | null;
+  /** Stock blank: storage key of its photo on the stock card; absent = none / client item. */
+  imageUrl?: string | null;
   colorHex: string | null;
   categoryCode: string | null;
   /** Client's item: print size («20×30 см») and note. */

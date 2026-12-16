@@ -86,6 +86,8 @@ export interface RawOrderLine {
   sublimationLineData?: unknown;
   /** Puzzles: the sheet (A3 / A3+) the line's stock card says now (`loadPuzzleSheetFormats`). */
   sublimationSheet?: FlatSheetFormat | null;
+  /** Sublimation / UV stock item: storage key of its photo on the stock card (`fillStockLinePhotoKeys`). */
+  stockItemPhotoKey?: string | null;
   /** Storefront cart line (`OrderLine.shopLineData`): names a print-shop paper product. */
   shopLineData?: unknown;
   /** «Другое изделие» (`OrderLine.customItemData`): name, comment, pieces. */
@@ -333,6 +335,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     const data = parseUvLineData(line.uvLineData);
     if (!data) return null;
     const facts = uvLineFacts(data, line.files);
+    if (data.item && line.stockItemPhotoKey) facts.imageUrl = line.stockItemPhotoKey;
     // «Набор» C: the thermos is the set's (written off by the set), not a client item.
     const set = parseOrderLineSetData(line.setData);
     if (set?.kind === "ready" && set.zoneId && data.source === "client") facts.giftSetItem = true;
@@ -358,6 +361,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
           }
         : {}),
       sku: item?.sku ?? null,
+      ...(item && line.stockItemPhotoKey ? { imageUrl: line.stockItemPhotoKey } : {}),
       colorHex: item?.colorHex ?? null,
       categoryCode: item?.categoryCode ?? null,
       sizeLabel: client ? `${client.widthCm}×${client.heightCm} см` : null,

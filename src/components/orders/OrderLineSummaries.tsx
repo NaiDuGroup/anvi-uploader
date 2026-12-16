@@ -56,6 +56,8 @@ import {
 const NotebookIcon = PRODUCT_TYPE_ICONS.notebook;
 const MugIcon = PRODUCT_TYPE_ICONS.mug;
 const PenIcon = PRODUCT_TYPE_ICONS.pen;
+const SublimationIcon = PRODUCT_TYPE_ICONS.sublimation_print;
+const UvIcon = PRODUCT_TYPE_ICONS.uv_print;
 const LargeFormatPrintIcon = PRODUCT_TYPE_ICONS.large_format_print;
 
 function isExternalUrl(fileUrl: string): boolean {
@@ -146,7 +148,7 @@ export function AdminNotebookPaperKindBadge({
   );
 }
 
-type StockPlateKind = "mug" | "notebook" | "pen";
+export type StockPlateKind = "mug" | "notebook" | "pen" | "sublimation" | "uv";
 
 const STOCK_PLATE_STYLES: Record<
   StockPlateKind,
@@ -174,11 +176,29 @@ const STOCK_PLATE_STYLES: Record<
     icon: "text-pink-500/80",
     Icon: PenIcon,
   },
+  sublimation: {
+    plate: "border-orange-100 bg-orange-50/60",
+    // `contain`: jugs, bottles, keychains — any shape; a square crop can cut it off.
+    img: "border-orange-100/80 bg-white object-contain p-0.5",
+    empty: "border-orange-200",
+    icon: "text-orange-500/80",
+    Icon: SublimationIcon,
+  },
+  uv: {
+    plate: "border-indigo-100 bg-indigo-50/60",
+    // `contain`: a thermos or a pen is long and thin.
+    img: "border-indigo-100/80 bg-white object-contain p-0.5",
+    empty: "border-indigo-200",
+    icon: "text-indigo-500/80",
+    Icon: UvIcon,
+  },
 };
 
 /**
  * Tinted plate of a stock item on an order line: photo (click = big view with
- * the item's gallery), name, SKU. Used by the orders list, the customer
+ * the item's gallery), name, SKU. Mug / notebook / pen lines read the photo
+ * from their snapshot; sublimation / UV lines from the stock card
+ * (`fillStockLinePhotoKeys`). Used by the orders list, the customer
  * cabinet, the workshop board card and its «Весь заказ» panel.
  */
 export function StockItemPlate({

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
+import { fillStockLinePhotoKeys } from "@/lib/orders/stockLinePhoto";
 import { prisma, prismaCachesPreparedStatements } from "./prisma";
 import { orderListFilterSql } from "./orderListFilterSql";
 import {
@@ -495,6 +496,8 @@ export async function fetchOrdersData(
   const [usersMap] = await Promise.all([
     measure("staffUsersMap", () => getStaffUsersMap()),
     measure("dtfGarmentNames", () => fillDtfGarmentNames(orders.flatMap((o) => o.orderLines))),
+    // Sublimation / UV stock items: photo for the item plate (from the stock card; old orders too).
+    measure("stockLinePhotos", () => fillStockLinePhotoKeys(prisma, orders.flatMap((o) => o.orderLines))),
   ]);
 
   // `getStaffUsersMap()` intentionally excludes customer-portal users, so orders

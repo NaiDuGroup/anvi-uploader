@@ -9,6 +9,8 @@ export type SublimationPublicSummary = {
   item: Pick<SublimationItemSnapshot, "name" | "names" | "variantLabel" | "colorHex"> | null;
   /** Catalog code of the blank; production views only. */
   sku?: string | null;
+  /** Storage key of the blank's photo (`fillStockLinePhotoKeys`); absent when unknown or no stock blank. */
+  photoKey?: string | null;
   clientItemDescription: string | null;
   /** Staff notes on the client's item; production views only. */
   clientItemNotes?: string | null;
@@ -22,7 +24,7 @@ export type SublimationPublicSummary = {
 /** Customer-safe by default; `production: true` (staff views) adds the SKU and staff notes. */
 export function toSublimationPublicSummary(
   raw: unknown,
-  opts: { production?: boolean } = {},
+  opts: { production?: boolean; photoKey?: string | null } = {},
 ): SublimationPublicSummary | null {
   const data: SublimationLineData | null = parseSublimationLineData(raw);
   if (!data) return null;
@@ -39,6 +41,7 @@ export function toSublimationPublicSummary(
         }
       : null,
     ...(production ? { sku: data.item?.sku ?? null, clientItemNotes: c?.notes ?? null } : {}),
+    ...(data.item && opts.photoKey ? { photoKey: opts.photoKey } : {}),
     clientItemDescription: c?.description ?? null,
     sizeLabel: c ? `${c.widthCm}×${c.heightCm} cm` : null,
     quantity: data.quantity,

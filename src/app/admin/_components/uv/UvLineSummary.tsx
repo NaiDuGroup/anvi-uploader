@@ -4,6 +4,8 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import { uvItemDisplayName } from "@/lib/uv/stockItems";
 import { uvSizeCmLabel } from "@/lib/uv/uvSizeLabel";
 import { toUvPublicSummary, type UvPublicSummary } from "@/lib/uv/uvPublicSummary";
+import { StockItemPlate } from "@/components/orders/OrderLineSummaries";
+import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { UvItemPhotoThumb } from "./UvItemPhotoThumb";
@@ -49,16 +51,19 @@ export function uvLineSummaryText(
 export function UvLineSummary({
   dataRaw,
   setData,
+  photoKey,
   t,
   className,
 }: {
   dataRaw: unknown;
+  /** Stock item's photo (`OrderLine.stockItemPhotoKey` from the server payload). */
+  photoKey?: string | null;
   /** The line's «Набор» data: a ready set's zone line names the set's item, not a client item. */
   setData?: unknown;
   t: TranslationDictionary;
   className?: string;
 }) {
-  const data: UvPublicSummary | null = toUvPublicSummary(dataRaw, { production: true, setData });
+  const data: UvPublicSummary | null = toUvPublicSummary(dataRaw, { production: true, setData, photoKey });
   if (!data) return null;
   return <UvLineSummaryView data={data} t={t} className={className} />;
 }
@@ -75,18 +80,34 @@ export function UvLineSummaryView({
 }) {
   const locale: string = useLanguageStore((s) => s.locale);
   const { item, itemSize, notes, quantity, zones } = uvLineSummaryText(data, t, locale);
+  const colorDot = data.item?.colorHex ? (
+    <span
+      className="inline-block h-3 w-3 shrink-0 rounded-full border border-gray-300"
+      style={{ backgroundColor: data.item.colorHex }}
+      aria-hidden
+    />
+  ) : null;
+  if (data.item) {
+    // Our stock item (thermos, pen…): the same item plate as mugs (photo from the stock card, click = big view).
+    return (
+      <div className={cn("space-y-1 text-xs leading-snug text-gray-700", className)}>
+        <StockItemPlate
+          kind="uv"
+          name={item}
+          sku={data.sku ?? null}
+          imageUrl={publicAssetUrlFromStorageKey(data.photoKey ?? null)}
+          trailing={colorDot}
+        />
+        <p className="tabular-nums">{quantity}</p>
+        <p className="text-gray-500">{zones}</p>
+      </div>
+    );
+  }
   return (
     <div className={cn("flex items-start gap-2 text-xs leading-snug text-gray-700", className)}>
       {data.clientItemPhoto && <UvItemPhotoThumb photo={data.clientItemPhoto} label={t.uv.workshop.itemPhoto} size="md" />}
       <div className="min-w-0">
       <p className="flex items-center gap-1.5 font-medium text-gray-900">
-        {data.item?.colorHex && (
-          <span
-            className="inline-block h-3 w-3 shrink-0 rounded-full border border-gray-300"
-            style={{ backgroundColor: data.item.colorHex }}
-            aria-hidden
-          />
-        )}
         {item}
       </p>
       {itemSize && <p className="tabular-nums text-gray-600">{itemSize}</p>}

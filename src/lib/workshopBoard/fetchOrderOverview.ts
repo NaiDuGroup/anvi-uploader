@@ -6,6 +6,7 @@ import { loadDtfSettings } from "@/lib/dtf/resolveDtfLine";
 import { giftSetBoardFlags, giftSetBoardSkus, procurementVariantIds } from "@/lib/giftSet/giftSetBoard";
 import { loadLfSheetSpecs } from "@/lib/largeFormat/lfSheetSpecs";
 import { loadPuzzleSheetFormats, sublimationLineVariantId } from "@/lib/sublimation/flatSheetSheets";
+import { fillStockLinePhotoKeys, stockLinePhotoKeyOf } from "@/lib/orders/stockLinePhoto";
 import { lineStatusForOrderStatus } from "@/lib/orderLineProductionStatus";
 import type { HistoryEntry } from "@/lib/orderHistoryFormat";
 import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
@@ -108,7 +109,11 @@ export async function fetchOrderOverview(
       )
     : new Map();
   const lfSheetSpecs = await loadLfSheetSpecs(prisma, o.orderLines.map((l) => l.largeFormatMaterialId));
-  const puzzleSheets = await loadPuzzleSheetFormats(prisma, o.orderLines.map(sublimationLineVariantId));
+  const [puzzleSheets] = await Promise.all([
+    loadPuzzleSheetFormats(prisma, o.orderLines.map(sublimationLineVariantId)),
+    // Sublimation / UV stock items: photo for the item plate (photos only, no prices).
+    fillStockLinePhotoKeys(prisma, o.orderLines),
+  ]);
 
   const logUserIds = logs.map((l) => l.userId).filter((id) => id !== "client");
   const actorName = await buildActorNameResolver(usersMap, [o.createdBy, o.sentToWorkshopBy, ...logUserIds]);
@@ -167,6 +172,7 @@ export async function fetchOrderOverview(
       uvLineData: line.uvLineData,
       sublimationLineData: line.sublimationLineData,
       sublimationSheet: puzzleSheets.get(sublimationLineVariantId(line) ?? "") ?? null,
+      stockItemPhotoKey: stockLinePhotoKeyOf(line),
       shopLineData: line.shopLineData,
       customItemData: line.customItemData,
       setData: line.setData,

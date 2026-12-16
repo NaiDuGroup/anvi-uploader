@@ -1750,10 +1750,10 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   <DtfNoFileBadge t={t} className="mb-2" />
                 )}
                 {line.productType === "uv_print" && (
-                  <UvLineSummary dataRaw={line.uvLineData} setData={line.setData} t={t} className="mb-2" />
+                  <UvLineSummary dataRaw={line.uvLineData} setData={line.setData} photoKey={line.stockItemPhotoKey} t={t} className="mb-2" />
                 )}
                 {line.productType === "sublimation_print" && (
-                  <SublimationLineSummary dataRaw={line.sublimationLineData} t={t} className="mb-2" />
+                  <SublimationLineSummary dataRaw={line.sublimationLineData} photoKey={line.stockItemPhotoKey} t={t} className="mb-2" />
                 )}
                 {line.productType === "mug" && (
                   <AdminMugProductSnapshotRow
@@ -3281,10 +3281,10 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                 <DtfNoFileBadge t={t} className="mb-2" />
               )}
               {line.productType === "uv_print" && (
-                <UvLineSummary dataRaw={line.uvLineData} setData={line.setData} t={t} className="mb-2" />
+                <UvLineSummary dataRaw={line.uvLineData} setData={line.setData} photoKey={line.stockItemPhotoKey} t={t} className="mb-2" />
               )}
               {line.productType === "sublimation_print" && (
-                <SublimationLineSummary dataRaw={line.sublimationLineData} t={t} className="mb-2" />
+                <SublimationLineSummary dataRaw={line.sublimationLineData} photoKey={line.stockItemPhotoKey} t={t} className="mb-2" />
               )}
               {line.productType === "mug" && (
                 <AdminMugProductSnapshotRow

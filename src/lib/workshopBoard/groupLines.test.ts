@@ -890,6 +890,26 @@ describe("groupLines (sublimation)", () => {
     expect(sections[0]!.totals.totalQty).toBe(14);
   });
 
+  it("stock blank carries the stock card photo key; client items never do", () => {
+    const client = buildSublimationLineData(
+      { source: "client", clientItem: { description: "коврик", notes: null, widthCm: 20, heightCm: 30 }, quantity: 1 },
+      "retail",
+      { item: null, settings: SUBL_SETTINGS, consumableCosts: SUBL_COSTS },
+    );
+    const sections = groupLines([
+      makeOrder({
+        orderLines: [
+          makeLine({ id: "l1", productType: "sublimation_print", sublimationLineData: data(), stockItemPhotoKey: "catalog/stock/pillow.jpg" }),
+          makeLine({ id: "l2", sortOrder: 1, productType: "sublimation_print", sublimationLineData: client, stockItemPhotoKey: "x.jpg" }),
+        ],
+      }),
+    ]);
+    const lines = sections[0]!.groups.flatMap((g) => g.lines);
+    const byId = new Map(lines.map((l) => [l.orderLineId, l.facts]));
+    expect(byId.get("l1")).toMatchObject({ kind: "sublimation", data: { imageUrl: "catalog/stock/pillow.jpg" } });
+    expect((byId.get("l2")!.data as { imageUrl?: unknown }).imageUrl).toBeUndefined();
+  });
+
   it("client items share one card labelled «изделие клиента: …» with the print size", () => {
     const client = buildSublimationLineData(
       { source: "client", clientItem: { description: "коврик", notes: "резина", widthCm: 20, heightCm: 30 }, quantity: 3 },

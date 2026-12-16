@@ -5,6 +5,7 @@ import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { loadLfSheetSpecs } from "@/lib/largeFormat/lfSheetSpecs";
 import { loadPuzzleSheetFormats, sublimationLineVariantId } from "@/lib/sublimation/flatSheetSheets";
+import { fillStockLinePhotoKeys, stockLinePhotoKeyOf } from "@/lib/orders/stockLinePhoto";
 import { prisma } from "./prisma";
 import { orderSearchSql } from "./orderSearchSql";
 import { fillDtfGarmentNames } from "./dtf/dtfGarmentNames";
@@ -306,10 +307,14 @@ export async function fetchWorkshopBoardData(
   );
 
   // Puzzles: the sheet each stock card prints them on now.
-  const puzzleSheets = await loadPuzzleSheetFormats(
-    prisma,
-    orders.flatMap((o) => o.orderLines.map(sublimationLineVariantId)),
-  );
+  const [puzzleSheets] = await Promise.all([
+    loadPuzzleSheetFormats(
+      prisma,
+      orders.flatMap((o) => o.orderLines.map(sublimationLineVariantId)),
+    ),
+    // Sublimation / UV stock items: photo for the item plate (photos only, no prices).
+    fillStockLinePhotoKeys(prisma, orders.flatMap((o) => o.orderLines)),
+  ]);
 
   const rawOrders = orders.map((o) => ({
     id: o.id,
@@ -357,6 +362,7 @@ export async function fetchWorkshopBoardData(
       uvLineData: line.uvLineData,
       sublimationLineData: line.sublimationLineData,
       sublimationSheet: puzzleSheets.get(sublimationLineVariantId(line) ?? "") ?? null,
+      stockItemPhotoKey: stockLinePhotoKeyOf(line),
       shopLineData: line.shopLineData,
       customItemData: line.customItemData,
       setData: line.setData,

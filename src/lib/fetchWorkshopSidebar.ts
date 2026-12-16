@@ -11,6 +11,7 @@ import { EMPTY_ORDER_EXTRA_FILTERS, type OrderExtraFilters } from "./orderExtraF
 import { getStaffUsersMap } from "./staffUsersCache";
 import { LAYOUT_ISSUE_LINE_SELECT } from "./layoutIssue";
 import { buildActorNameResolver } from "./resolveActorNames";
+import { fillStockLinePhotoKeys } from "./orders/stockLinePhoto";
 import { ORDER_STATUSES } from "./validations";
 import type { OrderStatus } from "./validations";
 
@@ -271,10 +272,14 @@ export async function fetchWorkshopSidebarData(
   const idIndex = new Map(wsIds.map((id, i) => [id, i]));
   orders.sort((a, b) => (idIndex.get(a.id) ?? 0) - (idIndex.get(b.id) ?? 0));
 
-  const actorName = await buildActorNameResolver(
-    usersMap,
-    orders.flatMap((o) => [o.createdBy, o.sentToWorkshopBy, o.assignedTo]),
-  );
+  const [actorName] = await Promise.all([
+    buildActorNameResolver(
+      usersMap,
+      orders.flatMap((o) => [o.createdBy, o.sentToWorkshopBy, o.assignedTo]),
+    ),
+    // Sublimation / UV stock items: photo for the item plate (photos only, no prices).
+    fillStockLinePhotoKeys(prisma, orders.flatMap((o) => o.orderLines)),
+  ]);
 
   const enriched = orders.map((o) => {
     // Same `invoiceLinks` reshape as in `fetchOrdersData` so the public

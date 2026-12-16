@@ -21,6 +21,7 @@ import { getUnreadClientMessageCountMap } from "@/lib/clientMessagesUnread";
 import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
 import { CABINET_VISIBLE_ORDER_WHERE } from "@/lib/cabinetOrderScope";
 import { lineFileCopies, toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
+import { fillStockLinePhotoKeys } from "@/lib/orders/stockLinePhoto";
 import { cabinetUnpricedLineTotals } from "@/lib/cabinetLinePrices";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { toLayoutIssueView } from "@/lib/layoutIssue";
@@ -258,7 +259,11 @@ export async function GET(request: NextRequest) {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const orders = pageIds.map((id) => byId.get(id)).filter((o) => o != null);
 
-  await fillDtfGarmentNames(orders.flatMap((o) => o.orderLines));
+  await Promise.all([
+    fillDtfGarmentNames(orders.flatMap((o) => o.orderLines)),
+    // Sublimation / UV stock items: catalog photo for the item plate.
+    fillStockLinePhotoKeys(prisma, orders.flatMap((o) => o.orderLines)),
+  ]);
   // «Ждёт цены»: which lines of an unpriced dealer order the studio still prices.
   const lineTotals = await cabinetUnpricedLineTotals(orders, user.studioCustomer?.isDealer === true);
   const unreadMap = await getUnreadClientMessageCountMap(

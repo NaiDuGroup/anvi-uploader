@@ -6,6 +6,7 @@ import { getCustomerSessionUser } from "@/lib/auth";
 import { serializeOrderWithPrice } from "@/lib/orderPriceDecimal";
 import { getUnreadClientMessageCountMap } from "@/lib/clientMessagesUnread";
 import { lineFileCopies, toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
+import { fillStockLinePhotoKeys } from "@/lib/orders/stockLinePhoto";
 import { cabinetUnpricedLineTotals } from "@/lib/cabinetLinePrices";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { toCabinetStatusTimeline } from "@/lib/cabinetOrderTimeline";
@@ -127,7 +128,11 @@ export async function GET(
   if (!order) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
-  await fillDtfGarmentNames(order.orderLines);
+  await Promise.all([
+    fillDtfGarmentNames(order.orderLines),
+    // Sublimation / UV stock items: catalog photo for the item plate.
+    fillStockLinePhotoKeys(prisma, order.orderLines),
+  ]);
   // «Ждёт цены»: which lines of an unpriced dealer order the studio still prices.
   const lineTotals = await cabinetUnpricedLineTotals([order], user.studioCustomer?.isDealer === true);
 

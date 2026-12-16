@@ -1,6 +1,8 @@
 "use client";
 
 import { Gift } from "lucide-react";
+import { StockItemPlate } from "@/components/orders/OrderLineSummaries";
+import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import type { SublimationLineFacts } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { puzzleSizesText } from "@/lib/puzzle/puzzleText";
@@ -14,17 +16,45 @@ import { PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineFacts }) {
   const { t, locale } = useLanguageStore();
   const puzzle: boolean = facts.categoryCode === PUZZLES_CATEGORY_CODE;
+  const colorDot = facts.colorHex ? (
+    <span
+      className="inline-block h-3 w-3 shrink-0 rounded-full border border-gray-300"
+      style={{ backgroundColor: facts.colorHex }}
+      aria-hidden
+    />
+  ) : null;
+  const piecesBadge = (
+    <span className="inline-flex shrink-0 items-center rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-amber-800">
+      {t.admin.orderSkuPiecesBadge(facts.quantity)}
+    </span>
+  );
+  const twoSidedBadge = facts.twoSided ? (
+    <span className="inline-flex shrink-0 items-center rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-violet-800">
+      {t.sublimation.workshop.twoSided}
+    </span>
+  ) : null;
+  // Stock blank (facts before client items have no `source`): item plate with the stock card photo.
+  const stock: boolean = facts.source !== "client" && facts.variantId != null;
   return (
     <div className="space-y-1 text-[11px] text-gray-600">
+      {stock ? (
+        <StockItemPlate
+          kind="sublimation"
+          name={facts.itemName}
+          sku={facts.sku}
+          imageUrl={publicAssetUrlFromStorageKey(facts.imageUrl ?? null)}
+          trailing={
+            <>
+              {colorDot}
+              {piecesBadge}
+              {twoSidedBadge}
+            </>
+          }
+        />
+      ) : (
       <div className="flex flex-wrap items-center gap-1.5">
         <Gift className="h-3 w-3 shrink-0 text-amber-600" aria-hidden />
-        {facts.colorHex && (
-          <span
-            className="inline-block h-3 w-3 shrink-0 rounded-full border border-gray-300"
-            style={{ backgroundColor: facts.colorHex }}
-            aria-hidden
-          />
-        )}
+        {colorDot}
         <span className="max-w-[16rem] truncate font-medium text-gray-800" title={facts.itemName}>
           {facts.itemName}
         </span>
@@ -41,15 +71,10 @@ export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineF
           </>
         )}
         <span className="text-gray-300" aria-hidden>·</span>
-        <span className="inline-flex shrink-0 items-center rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-semibold leading-none text-amber-800">
-          {t.admin.orderSkuPiecesBadge(facts.quantity)}
-        </span>
-        {facts.twoSided && (
-          <span className="inline-flex shrink-0 items-center rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 font-semibold leading-none text-violet-800">
-            {t.sublimation.workshop.twoSided}
-          </span>
-        )}
+        {piecesBadge}
+        {twoSidedBadge}
       </div>
+      )}
       {(facts.printSize || facts.componentName) && (
         <p className="text-gray-500">
           {[

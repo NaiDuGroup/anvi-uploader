@@ -89,6 +89,8 @@ export type CabinetOrderLineSource = {
   dtfLineData: unknown;
   uvLineData: unknown;
   sublimationLineData: unknown;
+  /** Sublimation / UV stock item photo (`fillStockLinePhotoKeys`): a public catalog picture, safe for customers. */
+  stockItemPhotoKey?: string | null;
   /** «Набор»: a ready set's zone line names the set's item, not a client item. */
   setData?: unknown;
   /** «Другое изделие» (`OrderLine.customItemData`) and the studio's price per piece. */
@@ -129,9 +131,14 @@ export function toCabinetOrderLineView(
       k === "notebook" ? toPublicProductSnapshot(line.notebookProductSnapshot) : null,
     penProductSnapshot: k === "pen" ? toPublicProductSnapshot(line.penProductSnapshot) : null,
     dtfSummary: k === "dtf_apparel" ? toDtfPublicSummary(line.dtfLineData) : null,
-    uvSummary: k === "uv_print" ? toUvPublicSummary(line.uvLineData, { setData: line.setData }) : null,
+    uvSummary:
+      k === "uv_print"
+        ? toUvPublicSummary(line.uvLineData, { setData: line.setData, photoKey: line.stockItemPhotoKey })
+        : null,
     sublimationSummary:
-      k === "sublimation_print" ? toSublimationPublicSummary(line.sublimationLineData) : null,
+      k === "sublimation_print"
+        ? toSublimationPublicSummary(line.sublimationLineData, { photoKey: line.stockItemPhotoKey })
+        : null,
     largeFormatSummary:
       k === "large_format_print" ? lfLineSummaryPartsFromRaw(line.largeFormatLineData) : null,
     sheetSummary:
