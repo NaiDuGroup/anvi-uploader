@@ -85,25 +85,52 @@ export interface StudioProductLook {
   penShape?: StudioPenShape;
   /** Notebook template gallery: the design on a light sheet of paper, not on the cover colour. */
   sheet?: boolean;
+  /** A template gallery thumbnail (`galleryLook`): the empty photo / logo spots are marked. */
+  gallery?: boolean;
   key: string;
 }
 
 /**
- * Notebook template gallery (owner 2026-12-16): calm light thumbnails like the
- * old print.anvi.md layout picker — the design on a white sheet with dark inks
- * and grey photo spots, never filled with the cover colour (a wall of red or
- * black cards). The real colour comes back on «Оформление» / «Проверка» / 3D.
+ * Template galleries (owner 2026-12-16): calm light thumbnails like the old
+ * print.anvi.md layout picker — never repainted in the product colour (a wall
+ * of red or black cards). A notebook: the design on a white sheet; a mug, a
+ * pen, a thermos: the same product in white. Inks are picked for the light
+ * surface (dark text), empty photo / logo spots grey with «+», and a template's
+ * own printed background stays. The real colour comes back on «Оформление» /
+ * «Проверка» / 3D, in the cart and in the print files.
  */
-export const NOTEBOOK_SHEET = "#ffffff";
+export const GALLERY_SURFACE = "#ffffff";
+/** @deprecated same as `GALLERY_SURFACE` (the notebook's sheet). */
+export const NOTEBOOK_SHEET = GALLERY_SURFACE;
 
-/** The look a gallery thumbnail is drawn with: notebooks on a light sheet, other products as they are. */
-export function galleryLook(look: StudioProductLook): StudioProductLook {
-  return look.kind === "notebook" ? { ...look, color: NOTEBOOK_SHEET, sheet: true, key: "notebook:sheet" } : look;
+/** Products whose template thumbnails used to stand on the product colour. */
+const PRODUCT_COLOURED: ReadonlySet<StudioKind> = new Set<StudioKind>(["notebook", "mug", "pen", "thermos"]);
+
+/** A mug in white (body, inside, rim, handle), glossy, the same shape. */
+function whiteMug(m: StudioMugLook): StudioMugLook {
+  return { ...m, bodyHex: GALLERY_SURFACE, handleHex: GALLERY_SURFACE, innerHex: GALLERY_SURFACE, rimHex: GALLERY_SURFACE, finish: "glossy", gradientHex: null, magic: false, coldBodyHex: null };
 }
 
-/** The body colour a gallery thumbnail's automatic inks are picked for (notebooks: the light sheet, dark text). */
+/** The look a gallery thumbnail is drawn with: a white sheet / the product in white; pillows, puzzles, cards as they are. */
+export function galleryLook(look: StudioProductLook): StudioProductLook {
+  if (look.kind === "notebook") return { ...look, color: GALLERY_SURFACE, sheet: true, gallery: true, key: "notebook:sheet" };
+  if (look.kind === "mug" && look.mug) {
+    const mug: StudioMugLook = whiteMug(look.mug);
+    return { ...look, mug, color: GALLERY_SURFACE, gallery: true, key: `mug:gallery:${mugLookKey(mug)}` };
+  }
+  if (look.kind === "thermos") return { ...look, thermos: { bodyHex: GALLERY_SURFACE, metallic: false }, color: GALLERY_SURFACE, gallery: true, key: "thermos:gallery" };
+  if (look.kind === "pen") return { ...look, color: GALLERY_SURFACE, gallery: true, key: `pen:${look.penShape ?? "pen"}:gallery` };
+  return look;
+}
+
+/** The body colour a gallery thumbnail's automatic inks are picked for (the light surface: dark text). */
 export function galleryInkColor(kind: StudioKind, productColor: string | null): string | null {
-  return kind === "notebook" ? NOTEBOOK_SHEET : productColor;
+  return PRODUCT_COLOURED.has(kind) ? GALLERY_SURFACE : productColor;
+}
+
+/** The print areas a gallery thumbnail is made for: on the white surface white prints as white (no gold-mug `whiteAs`). */
+export function gallerySpecs(kind: StudioKind, specs: readonly StudioSurfaceSpec[]): readonly StudioSurfaceSpec[] {
+  return PRODUCT_COLOURED.has(kind) && specs.some((s) => s.whiteAs) ? specs.map((s) => ({ ...s, whiteAs: undefined })) : specs;
 }
 
 /** The product look of the editor's current variant (mug parts / finish, pen or cover colour). */
@@ -175,7 +202,7 @@ export function drawProductPicture(
   const spec: StudioSurfaceSpec = specsForDoc([productSpec], doc)[0]!;
   const print = { widthMm: spec.widthMm, heightMm: spec.heightMm };
   if (look.kind === "mug" && look.mug) {
-    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1400, Math.ceil(w * 1.5)), scratch, false, placeholders);
+    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1400, Math.ceil(w * 1.5)), scratch, false, placeholders || !!look.gallery);
     drawMugMockup(ctx, w, h, design, print, look.mug, background, centerMm);
     return;
   }
@@ -190,7 +217,7 @@ export function drawProductPicture(
     return;
   }
   if (look.kind === "pen") {
-    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1400, Math.ceil(w * 0.7)), scratch);
+    const design = renderPreviewCanvas(doc, spec, assets, Math.min(1400, Math.ceil(w * 0.7)), scratch, false, placeholders || !!look.gallery);
     drawPenMockup(ctx, w, h, design, print, look.color, background, look.penShape ?? "pen");
     return;
   }
@@ -207,7 +234,7 @@ export function drawProductPicture(
     return;
   }
   // Notebook: the cover, flat, in its colour; in the gallery a light sheet with its photo spots marked.
-  const design = renderPreviewCanvas(doc, spec, assets, Math.ceil(Math.max(w, h)), scratch, false, placeholders || !!look.sheet);
+  const design = renderPreviewCanvas(doc, spec, assets, Math.ceil(Math.max(w, h)), scratch, false, placeholders || !!look.gallery);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = background ?? "#ffffff";
   ctx.fillRect(0, 0, w, h);
@@ -221,7 +248,7 @@ export function drawProductPicture(
     ctx.shadowColor = "rgba(20,33,61,0.12)";
     ctx.shadowBlur = Math.round(w * 0.025);
     ctx.shadowOffsetY = Math.round(w * 0.006);
-    ctx.fillStyle = NOTEBOOK_SHEET;
+    ctx.fillStyle = GALLERY_SURFACE;
     ctx.fillRect(x, y, dw, dh);
     ctx.shadowColor = "transparent";
     ctx.drawImage(design, x, y, dw, dh);

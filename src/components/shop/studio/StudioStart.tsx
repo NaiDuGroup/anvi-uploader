@@ -52,7 +52,7 @@ import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioHostAction, useStudioHost, useStudioQuote } from "./StudioHost";
-import { PICTURE_ASPECT, PICTURE_BG, cachedPicture, galleryInkColor, galleryLook, pictureSize, queuePicture, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
+import { PICTURE_ASPECT, PICTURE_BG, cachedPicture, galleryInkColor, galleryLook, gallerySpecs, pictureSize, queuePicture, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import { Icon, STUDIO_ICONS, inputCls } from "./StudioUi";
 
 /** A template as a fresh document for this product, with the customer's details and measured text boxes. */
@@ -270,8 +270,8 @@ export function TemplateGrid({
     const fit = readableFirst(all, api.kind, api.specs, api.productColor);
     return occasion ? [...fit.filter((x) => x.occasion === occasion), ...fit.filter((x) => x.occasion !== occasion)] : fit;
   }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost, layouts, fields.name]);
-  // Notebooks: thumbnails on a light sheet, inks for a light cover (the pick still takes the real colour).
-  const input: ThumbInput = { kind: api.kind, specs: api.specs, lang: api.lang, fields, photos, assets, look: galleryLook(look), productColor: galleryInkColor(api.kind, api.productColor) };
+  // Notebook / mug / pen / thermos: thumbnails on a white sheet / product, inks for a light surface (the pick still takes the real colour).
+  const input: ThumbInput = { kind: api.kind, specs: gallerySpecs(api.kind, api.specs), lang: api.lang, fields, photos, assets, look: galleryLook(look), productColor: galleryInkColor(api.kind, api.productColor) };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const markCls: string = picked !== undefined ? "border-(--gold) shadow-[0_0_0_1px_var(--gold)]" : "border-(--ink)";
   const photoOnly: ReactNode =

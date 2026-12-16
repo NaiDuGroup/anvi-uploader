@@ -58,11 +58,7 @@ describe("notebook gallery thumbnails", () => {
     expect(grey).toBeGreaterThan(500);
   });
 
-  it("outside the gallery the cover keeps its colour; other products are untouched", () => {
+  it("outside the gallery the cover keeps its colour (other products: galleryThumb.test.ts)", () => {
     expect(px(thumb("nb-signature", RED, false), 30, 40)).toBe(RED);
-    const pen: StudioProductLook = { kind: "pen", mug: null, color: RED, key: "pen:pen:" + RED };
-    expect(galleryLook(pen)).toBe(pen);
-    expect(galleryInkColor("mug", RED)).toBe(RED);
-    expect(galleryInkColor("thermos", null)).toBeNull();
   });
 });
