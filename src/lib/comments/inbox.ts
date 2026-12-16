@@ -8,6 +8,9 @@ import { replySnippet } from "./mentions";
  * - mentions — «Меня упомянули»: unseen first, then recently seen (30 days);
  * - dealers  — «Дилеры ждут ответа»: the order's latest client-chat message is
  *              from the client (no studio reply after it), oldest wait first;
+ *              live orders only (not delivered, cancelled or deleted). Any
+ *              cabinet client, dealers get a chip. Not for the workshop role
+ *              (they do not answer clients);
  * - unread   — «Все непрочитанные»: orders with internal comments or client
  *              messages newer than the reader's read watermark (same rule as
  *              the orders list: closed orders do not count).
@@ -127,7 +130,10 @@ function dealersWaitingSql(userId: string, now: Date, countOnly: boolean): Prism
     ${head}
     FROM latest l
     JOIN users u ON u.id = l.user_id AND u.role = 'customer'
-    JOIN orders o ON o.id = l.order_id AND o.deleted_at IS NULL
+    JOIN orders o ON o.id = l.order_id
+      AND o.deleted_at IS NULL
+      AND o.cancelled_at IS NULL
+      AND o.status <> 'DELIVERED'
     LEFT JOIN clients sc ON sc.id = o.client_id
     LEFT JOIN client_message_reads r ON r.order_id = l.order_id AND r.user_id = ${userId}
     WHERE TRUE
@@ -263,13 +269,23 @@ export async function inboxUnread(userId: string, now = new Date()): Promise<Inb
   return out;
 }
 
-/** Nav counter: unseen mentions + client messages that wait for an answer and I have not read. */
-export async function inboxCounts(userId: string, now = new Date()): Promise<InboxCounts> {
+/** The workshop does not answer clients: no «Дилеры ждут ответа» tab or count for them. */
+export function seesWaitingClients(role: string): boolean {
+  return role !== "workshop";
+}
+
+/**
+ * Nav counter: unseen mentions + client messages that wait for an answer and I
+ * have not read (the latter not for the workshop role).
+ */
+export async function inboxCounts(userId: string, role: string, now = new Date()): Promise<InboxCounts> {
   const [mentions, dealerRows] = await Promise.all([
     prisma.commentMention.count({
       where: { userId, seenAt: null, comment: { order: { deletedAt: null } } },
     }),
-    prisma.$queryRaw<Array<{ n: bigint }>>(dealersWaitingSql(userId, now, true)),
+    seesWaitingClients(role)
+      ? prisma.$queryRaw<Array<{ n: bigint }>>(dealersWaitingSql(userId, now, true))
+      : Promise.resolve([{ n: BigInt(0) }]),
   ]);
   return { mentions, dealers: Number(dealerRows[0]?.n ?? 0) };
 }

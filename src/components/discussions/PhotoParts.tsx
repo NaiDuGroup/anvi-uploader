@@ -73,47 +73,64 @@ export function PhotoDraftStrip({
   return (
     <div className={cn("flex gap-2 overflow-x-auto pb-1", className)} data-testid="photo-draft-strip">
       {drafts.map((d) => (
-        <div
-          key={d.localId}
-          className={cn(
-            "relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border bg-gray-50",
-            d.status === "error" ? "border-red-300" : "border-gray-200",
-          )}
-          data-status={d.status}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
-          <img src={d.previewUrl} alt={d.fileName} className="h-full w-full object-cover" />
-          {d.status === "preparing" || d.status === "uploading" ? (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/35 text-white">
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-              <div className="h-1 w-10 overflow-hidden rounded-full bg-white/40">
-                <div className="h-full bg-white" style={{ width: `${Math.round(d.progress * 100)}%` }} />
+        <div key={d.localId} className="flex w-16 shrink-0 flex-col items-center gap-0.5" data-status={d.status}>
+          <div
+            className={cn(
+              "relative h-16 w-16 overflow-hidden rounded-lg border bg-gray-50",
+              d.status === "error" ? "border-red-400" : "border-gray-200",
+            )}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
+            <img src={d.previewUrl} alt={d.fileName} className="h-full w-full object-cover" />
+            {d.status === "preparing" || d.status === "uploading" ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/35 text-white">
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                <div className="h-1 w-10 overflow-hidden rounded-full bg-white/40">
+                  <div className="h-full bg-white" style={{ width: `${Math.round(d.progress * 100)}%` }} />
+                </div>
               </div>
-            </div>
-          ) : null}
-          {d.status === "error" ? (
+            ) : null}
+            {d.status === "error" ? (
+              <button
+                type="button"
+                onClick={() => onRetry(d.localId)}
+                title={t.photoRetry}
+                data-testid="photo-retry"
+                className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-red-50/85 text-[10px] font-semibold text-red-700"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden />
+                {t.photoRetry}
+              </button>
+            ) : null}
             <button
               type="button"
-              onClick={() => onRetry(d.localId)}
-              title={t.photoRetry}
-              className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 bg-red-50/85 text-[10px] font-semibold text-red-700"
+              onClick={() => onRemove(d.localId)}
+              aria-label={t.photoRemove}
+              title={t.photoRemove}
+              data-testid="photo-remove"
+              className="absolute right-0.5 top-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
             >
-              <RotateCcw className="h-4 w-4" aria-hidden />
-              {t.photoRetry}
+              <X className="h-3 w-3" aria-hidden />
             </button>
+          </div>
+          {d.status === "error" ? (
+            <span className="w-full break-words text-center text-[10px] font-medium leading-tight text-red-600" role="alert">
+              {t.photoUploadFailed}
+            </span>
           ) : null}
-          <button
-            type="button"
-            onClick={() => onRemove(d.localId)}
-            aria-label={t.photoRemove}
-            title={t.photoRemove}
-            className="absolute right-0.5 top-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
-          >
-            <X className="h-3 w-3" aria-hidden />
-          </button>
         </div>
       ))}
     </div>
+  );
+}
+
+/** Why Send is disabled because of photos (uploading / failed). */
+export function SendBlockedHint({ reason, className }: { reason: string | null; className?: string }) {
+  if (!reason) return null;
+  return (
+    <p className={cn("text-[11px] text-amber-700", className)} data-testid="send-blocked-hint" aria-live="polite">
+      {reason}
+    </p>
   );
 }
 

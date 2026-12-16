@@ -4,8 +4,7 @@
  * The message text keeps plain `@Имя` (what people typed and read). The
  * composer sends the picked user ids beside the text; the server keeps only
  * ids of real staff whose `@Имя` is still in the text, so a mention removed
- * while editing disappears with its row. `@цех` (or `@atelier` / `@workshop`)
- * mentions every workshop user.
+ * while editing disappears with its row. `@цех` mentions every workshop user.
  *
  * Rendering never builds HTML: {@link splitMentionSegments} returns plain
  * segments that React renders as text nodes / chips.
@@ -14,8 +13,11 @@
 /** Staff roles that can read this thread, so the only ones that can be mentioned. */
 export const MENTIONABLE_ROLES = ["admin", "superadmin", "workshop"] as const;
 
-/** Group tokens (any language) that mention every workshop user. */
-export const WORKSHOP_GROUP_TOKENS = ["цех", "atelier", "workshop"] as const;
+/**
+ * Group token that mentions every workshop user. The same «@цех» in every
+ * language, so it can never collide with a person's name.
+ */
+export const WORKSHOP_GROUP_TOKENS = ["цех"] as const;
 
 export type MentionCandidate = {
   id: string;
@@ -83,10 +85,11 @@ export function resolveMentionUserIds(input: {
   const byId = new Map(
     input.staff.filter((s) => isMentionableRole(s.role)).map((s) => [s.id, s]),
   );
+  const named = mentionedNamesIn(input.text, [...byId.values()].map((s) => s.name));
   const out = new Set<string>();
   for (const id of input.requestedIds) {
     const s = byId.get(id);
-    if (s && textMentionsName(input.text, s.name)) out.add(id);
+    if (s && named.has(s.name.trim().toLocaleLowerCase())) out.add(id);
   }
   if (textMentionsWorkshop(input.text)) {
     for (const s of byId.values()) if (s.role === "workshop") out.add(s.id);
@@ -94,6 +97,25 @@ export function resolveMentionUserIds(input: {
   if (input.replyToUserId && byId.has(input.replyToUserId)) out.add(input.replyToUserId);
   out.delete(input.authorId);
   return [...out].sort();
+}
+
+/**
+ * Names (lower-case) actually mentioned in the text, read the way the chips
+ * are drawn: longest name first, each «@…» used once — so «@Анна Петрова»
+ * mentions «Анна Петрова» only, not also «Анна».
+ */
+export function mentionedNamesIn(text: string, names: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  for (const seg of splitMentionSegments(text, names)) {
+    if (seg.kind === "mention") out.add(seg.value.slice(1).trim().toLocaleLowerCase());
+  }
+  return out;
+}
+
+/** Ids of candidates whose «@Имя» is in the text (same reading as {@link mentionedNamesIn}). */
+export function mentionedIdsIn<T extends { id: string; name: string }>(text: string, candidates: readonly T[]): string[] {
+  const named = mentionedNamesIn(text, candidates.map((c) => c.name));
+  return candidates.filter((c) => named.has(c.name.trim().toLocaleLowerCase())).map((c) => c.id);
 }
 
 export type MentionSegment = { kind: "text"; value: string } | { kind: "mention"; value: string };

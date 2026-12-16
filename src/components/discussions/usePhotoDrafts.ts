@@ -32,11 +32,45 @@ export function imageFilesOf(list: FileList | readonly File[] | null | undefined
   return { images, others: files.length - images.length };
 }
 
-/** Why a file cannot be attached, or null. */
+/**
+ * Why a file cannot be attached, or null — before preparing it. The size
+ * limit is checked here only for GIFs (sent as they are); other photos are
+ * checked after {@link preparePhoto} drew them smaller, so a 20 MB camera
+ * JPEG that shrinks below 15 MB is fine.
+ */
 export function photoRejectReason(file: File, t: InboxDictionary): string | null {
   if (!discussionPhotoExt(file.type)) return t.photoBadType;
-  if (file.size > DISCUSSION_PHOTO_MAX_BYTES) return t.photoTooLarge(DISCUSSION_PHOTO_MAX_BYTES / 1024 / 1024);
+  if (file.type === "image/gif" && file.size > DISCUSSION_PHOTO_MAX_BYTES) {
+    return t.photoTooLarge(DISCUSSION_PHOTO_MAX_BYTES / 1024 / 1024);
+  }
   return null;
+}
+
+/** Size check after preparing (the bytes that will actually be uploaded). */
+export function preparedPhotoRejectReason(size: number, t: InboxDictionary): string | null {
+  return size > DISCUSSION_PHOTO_MAX_BYTES ? t.photoTooLarge(DISCUSSION_PHOTO_MAX_BYTES / 1024 / 1024) : null;
+}
+
+/**
+ * Paste rule: when the clipboard carries text (Excel / Word / Sheets put both
+ * the text and a picture of the cells), paste the text only — attach images
+ * only for a pure image paste (screenshot, copied photo).
+ */
+export function clipboardImagesToAttach(data: Pick<DataTransfer, "files" | "getData"> | null | undefined): File[] {
+  if (!data) return [];
+  const text = (data.getData("text/plain") || "").trim() || (data.getData("text/html") || "").trim();
+  if (text) return [];
+  return imageFilesOf(data.files).images;
+}
+
+/** Discard an uploaded-but-unsent photo on the server (fire and forget). */
+function discardOnServer(orderId: string, channel: DiscussionChannel, key: string): void {
+  void fetch("/api/discussions/photos/discard", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ orderId, channel, key }),
+    keepalive: true,
+  }).catch(() => {});
 }
 
 function putWithProgress(url: string, file: File, contentType: string, onProgress: (p: number) => void): Promise<void> {
@@ -87,7 +121,7 @@ export function usePhotoDrafts({
         const res = await fetch("/api/discussions/photos/upload-url", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orderId, channel, contentType: file.type, fileSize: file.size }),
+          body: JSON.stringify({ orderId, channel, contentType: file.type, fileSize: file.size, fileName: file.name }),
         });
         if (!res.ok) throw new Error(String(res.status));
         const { uploadUrl, key, contentType } = (await res.json()) as { uploadUrl: string; key: string; contentType: string };
@@ -120,8 +154,9 @@ export function usePhotoDrafts({
         setDrafts((prev) => [...prev, { localId, previewUrl, fileName: original.name || "photo", status: "preparing", progress: 0 }]);
         void (async () => {
           const prepared = await preparePhoto(original).catch(() => ({ file: original, width: null, height: null }));
-          if (prepared.file.size > DISCUSSION_PHOTO_MAX_BYTES) {
-            setError(t.photoTooLarge(DISCUSSION_PHOTO_MAX_BYTES / 1024 / 1024));
+          const tooBig = preparedPhotoRejectReason(prepared.file.size, t);
+          if (tooBig) {
+            setError(tooBig);
             setDrafts((prev) => prev.filter((d) => d.localId !== localId));
             URL.revokeObjectURL(previewUrl);
             return;
@@ -139,12 +174,15 @@ export function usePhotoDrafts({
     [t, patch, upload],
   );
 
+  const orderChannelRef = useRef({ orderId, channel });
   const remove = useCallback((localId: string) => {
-    setDrafts((prev) => {
-      const d = prev.find((x) => x.localId === localId);
-      if (d) URL.revokeObjectURL(d.previewUrl);
-      return prev.filter((x) => x.localId !== localId);
-    });
+    const d = draftsRef.current.find((x) => x.localId === localId);
+    if (d) {
+      URL.revokeObjectURL(d.previewUrl);
+      // Uploaded but never sent: delete it now instead of leaving it for the cron.
+      if (d.key) discardOnServer(orderChannelRef.current.orderId, orderChannelRef.current.channel, d.key);
+    }
+    setDrafts((prev) => prev.filter((x) => x.localId !== localId));
     setError(null);
   }, []);
 
@@ -159,24 +197,33 @@ export function usePhotoDrafts({
   /** After a successful send (the photos now belong to the message). */
   const clear = useCallback(() => {
     for (const d of draftsRef.current) URL.revokeObjectURL(d.previewUrl);
+    draftsRef.current = [];
     setDrafts([]);
     setError(null);
   }, []);
 
-  useEffect(
-    () => () => {
-      for (const d of draftsRef.current) URL.revokeObjectURL(d.previewUrl);
-    },
-    [],
-  );
+  /** Drop unsent drafts and delete their uploads (panel closed, another order opened). */
+  const discardAll = useCallback(() => {
+    const { orderId: o, channel: c } = orderChannelRef.current;
+    for (const d of draftsRef.current) {
+      URL.revokeObjectURL(d.previewUrl);
+      if (d.key) discardOnServer(o, c, d.key);
+    }
+    draftsRef.current = [];
+    setDrafts([]);
+    setError(null);
+  }, []);
 
-  // Another order in the same panel (Входящие): drop the drafts.
-  const orderRef = useRef(orderId);
+  // Panel closed with unsent photos: delete their uploads.
+  useEffect(() => () => discardAll(), [discardAll]);
+
+  // Another order in the same panel (Входящие): drop the drafts of the old one.
   useEffect(() => {
-    if (orderRef.current === orderId) return;
-    orderRef.current = orderId;
-    clear();
-  }, [orderId, clear]);
+    const prev = orderChannelRef.current;
+    if (prev.orderId === orderId && prev.channel === channel) return;
+    discardAll();
+    orderChannelRef.current = { orderId, channel };
+  }, [orderId, channel, discardAll]);
 
   const payload = useCallback((): AttachmentInput[] => {
     return draftsRef.current
@@ -194,10 +241,9 @@ export function usePhotoDrafts({
   /** Ctrl+V / Cmd+V: images are attached; plain text still pastes as usual. */
   const onPaste = useCallback(
     (e: ClipboardEvent) => {
-      const { images } = imageFilesOf(e.clipboardData?.files);
-      if (images.length === 0) return;
-      const hasText = Array.from(e.clipboardData.types ?? []).includes("text/plain");
-      if (!hasText) e.preventDefault();
+      const images = clipboardImagesToAttach(e.clipboardData);
+      if (images.length === 0) return; // text (or nothing) — the browser pastes it as usual
+      e.preventDefault();
       addFiles(images);
     },
     [addFiles],
@@ -231,6 +277,24 @@ export function usePhotoDrafts({
   const uploading = drafts.some((d) => d.status === "preparing" || d.status === "uploading");
   const failed = drafts.some((d) => d.status === "error");
   const readyCount = drafts.filter((d) => d.status === "done").length;
+  /** Why «Send» is disabled because of photos (shown next to it), or null. */
+  const blockedReason = uploading ? t.photoUploading : failed ? t.photoFixFailed : null;
 
-  return { drafts, error, setError, addFiles, remove, retry, clear, payload, onPaste, dropProps, dragging, uploading, failed, readyCount };
+  return {
+    drafts,
+    error,
+    setError,
+    addFiles,
+    remove,
+    retry,
+    clear,
+    payload,
+    onPaste,
+    dropProps,
+    dragging,
+    uploading,
+    failed,
+    readyCount,
+    blockedReason,
+  };
 }

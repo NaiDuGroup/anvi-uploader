@@ -3,6 +3,8 @@ import {
   activeMentionQuery,
   filterMentionCandidates,
   insertMention,
+  mentionedIdsIn,
+  mentionedNamesIn,
   replySnippet,
   resolveMentionUserIds,
   splitMentionSegments,
@@ -63,7 +65,8 @@ describe("resolveMentionUserIds", () => {
     expect(
       resolveMentionUserIds({ text: "@цех срочно", requestedIds: [], staff, authorId: "ivan" }),
     ).toEqual(["oleg"]);
-    expect(textMentionsWorkshop("@atelier")).toBe(true);
+    expect(textMentionsWorkshop("@atelier")).toBe(false);
+    expect(textMentionsWorkshop("@workshop")).toBe(false);
     expect(textMentionsWorkshop("цех без @")).toBe(false);
   });
   it("a reply mentions the author of the original, not myself", () => {
@@ -81,6 +84,25 @@ describe("resolveMentionUserIds", () => {
     expect(
       resolveMentionUserIds({ text: "уже не нужно", requestedIds: ["anna"], staff, authorId: "ivan" }),
     ).toEqual([]);
+  });
+});
+
+describe("longest name wins", () => {
+  it("«@Анна Петрова» mentions only Анна Петрова, «@Анна» only Анна", () => {
+    expect(
+      resolveMentionUserIds({ text: "@Анна Петрова глянь", requestedIds: ["anna", "annap"], staff, authorId: "ivan" }),
+    ).toEqual(["annap"]);
+    expect(
+      resolveMentionUserIds({ text: "@Анна глянь", requestedIds: ["anna", "annap"], staff, authorId: "ivan" }),
+    ).toEqual(["anna"]);
+    expect(
+      resolveMentionUserIds({ text: "@Анна Петрова и @Анна", requestedIds: ["anna", "annap"], staff, authorId: "ivan" }),
+    ).toEqual(["anna", "annap"]);
+  });
+  it("client-side ids use the same reading", () => {
+    expect(mentionedIdsIn("@Анна Петрова привет", staff)).toEqual(["annap"]);
+    expect(mentionedIdsIn("@анна, @Иван", staff)).toEqual(["anna", "ivan"]);
+    expect(mentionedNamesIn("@Анна Петрова", ["Анна", "Анна Петрова"])).toEqual(new Set(["анна петрова"]));
   });
 });
 

@@ -29,6 +29,8 @@ const TEN_MINUTES = 10 * 60 * 1000;
  */
 export const RATE_LIMITS = {
   uploadUrl: { name: "upload-url", limit: 600, windowMs: TEN_MINUTES },
+  /** Chat photos from a cabinet client, per user (10 per message, a few messages). */
+  discussionPhotoUpload: { name: "discussion-photo", limit: 60, windowMs: TEN_MINUTES },
   createOrder: { name: "orders", limit: 60, windowMs: TEN_MINUTES },
   publicQuote: { name: "public-quote", limit: 1500, windowMs: TEN_MINUTES },
   /** Storefront checkout (creates an order) and the test-payment button. */

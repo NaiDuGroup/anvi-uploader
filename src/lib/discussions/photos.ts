@@ -37,6 +37,49 @@ export function discussionPhotoExt(mime: string): string | null {
   return DISCUSSION_PHOTO_TYPES[mime.toLowerCase()] ?? null;
 }
 
+/** An upload never sent in a message is removed after this long (daily cron). */
+export const PENDING_PHOTO_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Stored / shown file name: no path, no control characters (CR/LF, tabs…),
+ * at most 120 characters (the extension kept).
+ */
+export function cleanPhotoFileName(name: unknown): string {
+  const raw = typeof name === "string" ? name : "";
+  const base = (raw.split(/[/\\]/).pop() ?? "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!base) return "photo";
+  if (base.length <= 120) return base;
+  const dot = base.lastIndexOf(".");
+  const ext = dot > 0 && base.length - dot <= 8 ? base.slice(dot) : "";
+  return base.slice(0, 120 - ext.length) + ext;
+}
+
+/**
+ * Cron: objects under `discussions/` older than `maxAgeMs` that no row knows
+ * (neither sent nor pending). Never anything outside the prefix; at most `limit`.
+ */
+export function selectOrphanObjects(
+  objects: readonly { key: string; lastModified: Date }[],
+  knownKeys: ReadonlySet<string>,
+  now: Date,
+  maxAgeMs: number,
+  limit: number,
+): string[] {
+  const cutoff = now.getTime() - maxAgeMs;
+  const out: string[] = [];
+  for (const o of objects) {
+    if (out.length >= limit) break;
+    if (!o.key.startsWith(`${DISCUSSION_PHOTO_PREFIX}/`) || o.key.includes("..")) continue;
+    if (o.lastModified.getTime() >= cutoff) continue;
+    if (knownKeys.has(o.key)) continue;
+    out.push(o.key);
+  }
+  return out;
+}
+
 /** Order ids are UUIDs (uuid() default); anything else is refused before it reaches a key. */
 const ORDER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_ID_RE = "[0-9]{10,16}-[A-Za-z0-9_-]{12}";
@@ -96,7 +139,7 @@ export function checkDiscussionPhoto(contentType: unknown, fileSize: unknown): P
 /** One photo in a message POST (after a successful upload). */
 export const attachmentInputSchema = z.object({
   key: z.string().min(1).max(300),
-  fileName: z.string().max(200).default("photo"),
+  fileName: z.string().max(500).default("photo"),
   mime: z.string().max(50),
   size: z.number().int().positive().max(DISCUSSION_PHOTO_MAX_BYTES),
   width: z.number().int().positive().max(100_000).nullish(),

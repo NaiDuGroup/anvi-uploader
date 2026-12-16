@@ -5,13 +5,20 @@ import {
   attachmentsInputSchema,
   buildDiscussionPhotoKey,
   checkDiscussionPhoto,
+  cleanPhotoFileName,
   isValidDiscussionPhotoKey,
+  selectOrphanObjects,
   messageHasContent,
   messagePreviewText,
   toAttachmentDto,
 } from "./photos";
 import { clientMessageSchema, serializeClientMessage } from "@/lib/clientMessages";
-import { imageFilesOf, photoRejectReason } from "@/components/discussions/usePhotoDrafts";
+import {
+  clipboardImagesToAttach,
+  imageFilesOf,
+  photoRejectReason,
+  preparedPhotoRejectReason,
+} from "@/components/discussions/usePhotoDrafts";
 import { inboxRu } from "@/lib/i18n/inbox/ru";
 
 const ORDER = "0b6f3c1e-9a7d-4c3e-8f21-1a2b3c4d5e6f";
@@ -124,7 +131,63 @@ describe("composer file checks", () => {
   });
   it("explains why a photo is refused", () => {
     expect(photoRejectReason(f("a.heic", "image/heic"), inboxRu)).toBe(inboxRu.photoBadType);
-    expect(photoRejectReason(f("a.jpg", "image/jpeg", DISCUSSION_PHOTO_MAX_BYTES + 1), inboxRu)).toContain("15 МБ");
     expect(photoRejectReason(f("a.jpg", "image/jpeg"), inboxRu)).toBeNull();
+  });
+  it("the 15 MB limit applies after downscaling; a GIF is checked as it is", () => {
+    // A 20 MB camera JPEG may shrink: not refused up front.
+    expect(photoRejectReason(f("a.jpg", "image/jpeg", 20 * 1024 * 1024), inboxRu)).toBeNull();
+    expect(photoRejectReason(f("a.gif", "image/gif", DISCUSSION_PHOTO_MAX_BYTES + 1), inboxRu)).toContain("15 МБ");
+    expect(preparedPhotoRejectReason(DISCUSSION_PHOTO_MAX_BYTES + 1, inboxRu)).toContain("15 МБ");
+    expect(preparedPhotoRejectReason(3 * 1024 * 1024, inboxRu)).toBeNull();
+  });
+  it("paste: text from Excel / Word wins over the picture of the cells", () => {
+    const img = f("image.png", "image/png");
+    const clip = (types: Record<string, string>, files: File[]) => ({
+      files: files as unknown as FileList,
+      getData: (t: string) => types[t] ?? "",
+    });
+    expect(clipboardImagesToAttach(clip({}, [img]))).toHaveLength(1);
+    expect(clipboardImagesToAttach(clip({ "text/plain": "A1\tB1" }, [img]))).toHaveLength(0);
+    expect(clipboardImagesToAttach(clip({ "text/html": "<table><tr><td>1</td></tr></table>" }, [img]))).toHaveLength(0);
+    expect(clipboardImagesToAttach(clip({ "text/plain": "   " }, [img]))).toHaveLength(1);
+    expect(clipboardImagesToAttach(clip({ "text/plain": "hi" }, []))).toHaveLength(0);
+    expect(clipboardImagesToAttach(null)).toEqual([]);
+  });
+});
+
+describe("file names", () => {
+  it("strips paths and control characters, caps the length", () => {
+    expect(cleanPhotoFileName("a\r\nb\u0000c.jpg")).toBe("a b c.jpg");
+    expect(cleanPhotoFileName("../../etc/passwd")).toBe("passwd");
+    expect(cleanPhotoFileName("C:\\x\\Фото 1.png")).toBe("Фото 1.png");
+    expect(cleanPhotoFileName("")).toBe("photo");
+    expect(cleanPhotoFileName(42)).toBe("photo");
+    const long = cleanPhotoFileName(`${"я".repeat(300)}.jpeg`);
+    expect(long).toHaveLength(120);
+    expect(long.endsWith(".jpeg")).toBe(true);
+  });
+});
+
+describe("orphan sweep selection", () => {
+  const now = new Date("2026-12-17T03:40:00Z");
+  const day = 24 * 60 * 60 * 1000;
+  const at = (h: number) => new Date(now.getTime() - h * 60 * 60 * 1000);
+  const objs = [
+    { key: `discussions/${ORDER}/client/1-a.jpg`, lastModified: at(30) }, // old, unknown → delete
+    { key: `discussions/${ORDER}/client/2-b.jpg`, lastModified: at(30) }, // old, known → keep
+    { key: `discussions/${ORDER}/client/3-c.jpg`, lastModified: at(2) }, // fresh upload → keep
+    { key: `uploads/4-d.jpg`, lastModified: at(99) }, // other prefix → never
+    { key: `discussions/../uploads/5-e.jpg`, lastModified: at(99) }, // traversal → never
+    { key: `discussions/${ORDER}/comments/6-f.png`, lastModified: at(25) }, // old, unknown → delete
+  ];
+  it("old, unknown, inside the prefix only", () => {
+    const known = new Set([`discussions/${ORDER}/client/2-b.jpg`]);
+    expect(selectOrphanObjects(objs, known, now, day, 100)).toEqual([
+      `discussions/${ORDER}/client/1-a.jpg`,
+      `discussions/${ORDER}/comments/6-f.png`,
+    ]);
+  });
+  it("respects the batch limit", () => {
+    expect(selectOrphanObjects(objs, new Set(), now, day, 1)).toEqual([`discussions/${ORDER}/client/1-a.jpg`]);
   });
 });

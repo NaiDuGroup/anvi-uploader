@@ -10,5 +10,5 @@ export default async function AdminInboxPage() {
   const user = await getSessionUser();
   if (!user) redirect("/admin/login");
   if (!isAdmin(user.role)) redirect("/admin/orders");
-  return <InboxPageClient />;
+  return <InboxPageClient role={user.role} />;
 }

@@ -52,6 +52,10 @@ export type InboxDictionary = {
   photoRetry: string;
   photoRemove: string;
   photoUploading: string;
+  /** Why Send is disabled: a photo failed to upload. */
+  photoFixFailed: string;
+  /** Sent twice at the same moment (409). */
+  photoAlreadySent: string;
   photoOpen: string;
   viewerClose: string;
   viewerPrev: string;

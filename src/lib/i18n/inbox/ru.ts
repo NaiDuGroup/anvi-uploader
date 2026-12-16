@@ -53,6 +53,8 @@ export const inboxRu: InboxDictionary = {
   photoRetry: "Повторить",
   photoRemove: "Убрать фото",
   photoUploading: "Фото ещё загружаются…",
+  photoFixFailed: "Одно фото не загрузилось — нажмите «Повторить» или уберите его",
+  photoAlreadySent: "Эти фото уже отправлены",
   photoOpen: "Открыть фото",
   viewerClose: "Закрыть",
   viewerPrev: "Предыдущее фото",

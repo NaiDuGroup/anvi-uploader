@@ -26,6 +26,30 @@ export async function deleteLocalFile(key: string): Promise<void> {
   }
 }
 
+/** Every local file under a prefix (dev stand-in for an object listing). */
+export async function listLocalFiles(prefix: string): Promise<{ key: string; lastModified: Date }[]> {
+  const root = path.join(STORAGE_DIR, prefix);
+  const out: { key: string; lastModified: Date }[] = [];
+  async function walk(dir: string): Promise<void> {
+    let entries: import("fs").Dirent[];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) await walk(full);
+      else if (e.isFile()) {
+        const st = await fs.stat(full);
+        out.push({ key: path.relative(STORAGE_DIR, full).split(path.sep).join("/"), lastModified: st.mtime });
+      }
+    }
+  }
+  await walk(root);
+  return out;
+}
+
 /** Size of a stored local file, or null when it does not exist. */
 export async function statLocalFile(key: string): Promise<{ size: number } | null> {
   try {

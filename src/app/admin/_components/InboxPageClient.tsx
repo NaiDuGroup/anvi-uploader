@@ -13,7 +13,11 @@ import { ordersListSearchHref } from "@/lib/workshopBoard/orderOverviewAccess";
 import CommentPanel, { loadMentionableStaff, MentionText } from "./CommentPanel";
 import ClientMessagePanel from "./ClientMessagePanel";
 
-const TABS: InboxTab[] = ["mentions", "dealers", "unread"];
+const ALL_TABS: InboxTab[] = ["mentions", "dealers", "unread"];
+/** The workshop does not answer clients (same rule as `seesWaitingClients`). */
+function tabsFor(role: string): InboxTab[] {
+  return role === "workshop" ? ALL_TABS.filter((t) => t !== "dealers") : ALL_TABS;
+}
 /** A client waiting longer than this gets a red «ждёт» chip. */
 const LONG_WAIT_MS = 4 * 60 * 60 * 1000;
 
@@ -29,10 +33,10 @@ function useIsDesktop(): boolean {
   return desktop;
 }
 
-function initialTab(): InboxTab {
+function initialTab(tabs: InboxTab[]): InboxTab {
   if (typeof window === "undefined") return "mentions";
   const tab = new URLSearchParams(window.location.search).get("tab");
-  return TABS.includes(tab as InboxTab) ? (tab as InboxTab) : "mentions";
+  return tabs.includes(tab as InboxTab) ? (tab as InboxTab) : "mentions";
 }
 
 function shortTime(iso: string, locale: string): string {
@@ -44,7 +48,8 @@ function shortTime(iso: string, locale: string): string {
     : d.toLocaleDateString(locale, { day: "2-digit", month: "2-digit" });
 }
 
-export default function InboxPageClient() {
+export default function InboxPageClient({ role }: { role: string }) {
+  const TABS = tabsFor(role);
   const { t, locale } = useLanguageStore();
   const desktop = useIsDesktop();
   const [tab, setTab] = useState<InboxTab>("mentions");
@@ -61,8 +66,8 @@ export default function InboxPageClient() {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    setTab(initialTab());
-  }, []);
+    setTab(initialTab(tabsFor(role)));
+  }, [role]);
 
   useEffect(() => {
     void loadMentionableStaff().then((d) => setStaffNames((d.staff ?? []).map((s) => s.name)));
@@ -81,7 +86,7 @@ export default function InboxPageClient() {
       setError(false);
       setNow(Date.now());
     } catch {
-      setError(true);
+      if (tabRef.current === which) setError(true);
     }
   }, []);
 

@@ -8,5 +8,5 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  return NextResponse.json(await inboxCounts(user.id), { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(await inboxCounts(user.id, user.role), { headers: { "Cache-Control": "no-store" } });
 }

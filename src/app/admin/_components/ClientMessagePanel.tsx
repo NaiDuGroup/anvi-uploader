@@ -19,6 +19,7 @@ import {
   PhotoDraftStrip,
   PhotoGrid,
   PhotoViewer,
+  SendBlockedHint,
 } from "@/components/discussions/PhotoParts";
 
 /** Slide-over for the client-facing message channel (separate from internal comments). */
@@ -130,6 +131,9 @@ export default function ClientMessagePanel({
         const msg = (await res.json()) as ClientMessage;
         setMessages((prev) => [...prev, msg]);
         setText("");
+        photos.clear();
+      } else if (res.status === 409) {
+        setSendError(t.inbox.photoAlreadySent);
         photos.clear();
       } else {
         setSendError(await friendlyErrorText(res, locale));
@@ -257,6 +261,7 @@ export default function ClientMessagePanel({
             <Send className="h-4 w-4" />
           </Button>
         </div>
+        <SendBlockedHint reason={photos.blockedReason} className="-mt-2 px-4 pb-2 text-right" />
       </div>
   );
 

@@ -2,7 +2,9 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomBytes } from "crypto";
 import { nanoid } from "nanoid";
 import { prisma } from "@/lib/prisma";
-import { readLocalFile } from "@/lib/local-storage";
+import { readLocalFile, saveLocalFile } from "@/lib/local-storage";
+import fs from "fs/promises";
+import path from "path";
 import { baseUrl, login, TEST_ADMIN, TEST_WORKSHOP } from "./helpers";
 import { seedOrderWithFiles } from "./orderSeed";
 
@@ -71,14 +73,14 @@ describe.skipIf(!shouldRun)("integration: photos in order conversations", () => 
   }
 
   /** Upload URL + PUT; returns the attachment payload for a message. */
-  async function upload(cookie: string, orderId: string, channel: "comments" | "client", bytes = PNG) {
-    const res = await urlReq(cookie, { orderId, channel, contentType: "image/png", fileSize: bytes.length });
+  async function upload(cookie: string, orderId: string, channel: "comments" | "client", bytes = PNG, fileName = "shot.png") {
+    const res = await urlReq(cookie, { orderId, channel, contentType: "image/png", fileSize: bytes.length, fileName });
     expect(res.status).toBe(200);
     const { uploadUrl, key, contentType } = await res.json();
     expect(key.startsWith(`discussions/${orderId}/${channel}/`)).toBe(true);
     const put = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": contentType }, body: new Uint8Array(bytes) });
     expect(put.status).toBe(200);
-    return { key, fileName: "shot.png", mime: "image/png", size: bytes.length, width: 1, height: 1 };
+    return { key, fileName, mime: "image/png", size: bytes.length, width: 1, height: 1 };
   }
 
   const postComment = (cookie: string, orderId: string, body: Record<string, unknown>) =>
@@ -165,7 +167,7 @@ describe.skipIf(!shouldRun)("integration: photos in order conversations", () => 
     expect((await getPhoto(stranger.cookie, photo.url)).status).toBe(404);
 
     // «Дилеры ждут ответа» says how many photos the photo-only message has.
-    const waiting = (await (await fetch(`${baseUrl()}/api/inbox?tab=dealers`, { headers: { Cookie: workshop } })).json()).items as Array<{
+    const waiting = (await (await fetch(`${baseUrl()}/api/inbox?tab=dealers`, { headers: { Cookie: staff } })).json()).items as Array<{
       orderId: string;
       snippet: string;
       photoCount: number;
@@ -214,9 +216,14 @@ describe.skipIf(!shouldRun)("integration: photos in order conversations", () => 
     const eleven = Array.from({ length: 11 }, () => staffKey);
     expect((await postComment(staff, orderId, { text: "x", attachments: eleven })).status).toBe(400);
 
-    // A key attaches once.
+    // Another staff member's pending upload cannot be sent by me.
+    expect((await postComment(workshop, orderId, { text: "x", attachments: [staffKey] })).status).toBe(400);
+
+    // A key attaches once: the second send is 409.
     expect((await postComment(staff, orderId, { text: "ok", attachments: [staffKey] })).status).toBe(201);
-    expect((await postComment(staff, orderId, { text: "again", attachments: [staffKey] })).status).toBe(400);
+    const again = await postComment(staff, orderId, { text: "again", attachments: [staffKey] });
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toBe("photo_already_sent");
   });
 
   it("deleting a message removes its photos (rows and stored objects)", async () => {
@@ -249,5 +256,116 @@ describe.skipIf(!shouldRun)("integration: photos in order conversations", () => 
     // The quote of a photo-only message carries its photo count.
     const r2 = await (await postComment(staff, orderId, { text: "Спасибо", replyToId: (await reply.json()).id })).json();
     expect(r2.replyTo.photoCount).toBe(2);
+  });
+
+  it("the same photo sent twice at the same moment: one message, one 409 (no 500)", async () => {
+    const orderId = await seedOrder();
+    const a = await upload(staff, orderId, "comments");
+    const results = await Promise.all(
+      [1, 2, 3].map((n) => postComment(staff, orderId, { text: `race ${n}`, attachments: [a] })),
+    );
+    const codes = results.map((r) => r.status).sort();
+    expect(codes.filter((c) => c === 201)).toHaveLength(1);
+    expect(codes.filter((c) => c === 409)).toHaveLength(2);
+    expect(await prisma.messageAttachment.count({ where: { storageKey: a.key } })).toBe(1);
+    // The messages of the losing sends were rolled back.
+    expect(await prisma.comment.count({ where: { orderId } })).toBe(1);
+  });
+
+  it("file names are stored without control characters and capped", async () => {
+    const orderId = await seedOrder();
+    const a = await upload(staff, orderId, "comments", PNG, `evil\r\nname\u0000${"x".repeat(300)}.png`);
+    const msg = await (await postComment(staff, orderId, { text: "", attachments: [a] })).json();
+    const name: string = msg.attachments[0].fileName;
+    expect(name).not.toMatch(/[\u0000-\u001f]/);
+    expect(name.length).toBeLessThanOrEqual(120);
+    expect(name.endsWith(".png")).toBe(true);
+  });
+
+  it("× on an unsent draft deletes it — only the uploader's own, never a sent photo", async () => {
+    const orderId = await seedOrder(owner.customerId);
+    const discard = (cookie: string, body: Record<string, unknown>) =>
+      fetch(`${baseUrl()}/api/discussions/photos/discard`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify(body),
+      });
+    const mine = await upload(staff, orderId, "comments");
+    // Someone else (another staff member, a client) cannot remove it.
+    expect((await discard(workshop, { orderId, channel: "comments", key: mine.key })).status).toBe(404);
+    expect((await discard(owner.cookie, { orderId, channel: "comments", key: mine.key })).status).toBe(404);
+    // Wrong order / channel.
+    const other = await seedOrder();
+    expect((await discard(staff, { orderId: other, channel: "comments", key: mine.key })).status).toBe(404);
+    expect((await discard(staff, { orderId, channel: "client", key: mine.key })).status).toBe(404);
+    // The uploader can.
+    expect((await discard(staff, { orderId, channel: "comments", key: mine.key })).status).toBe(200);
+    expect(await readLocalFile(mine.key)).toBeNull();
+    expect(await prisma.messageAttachment.count({ where: { storageKey: mine.key } })).toBe(0);
+
+    // A client discards their own draft in their own order's chat.
+    const cDraft = await upload(owner.cookie, orderId, "client");
+    expect((await discard(stranger.cookie, { orderId, channel: "client", key: cDraft.key })).status).toBe(404);
+    expect((await discard(owner.cookie, { orderId, channel: "client", key: cDraft.key })).status).toBe(200);
+
+    // A sent photo is never removed this way.
+    const sent = await upload(staff, orderId, "comments");
+    expect((await postComment(staff, orderId, { text: "", attachments: [sent] })).status).toBe(201);
+    expect((await discard(staff, { orderId, channel: "comments", key: sent.key })).status).toBe(404);
+    expect(await readLocalFile(sent.key)).not.toBeNull();
+  });
+
+  it("daily cron removes unsent uploads older than a day and stray objects, keeps the rest", async () => {
+    const orderId = await seedOrder();
+    const oldPending = await upload(staff, orderId, "comments");
+    const freshPending = await upload(staff, orderId, "comments");
+    const sent = await upload(staff, orderId, "comments");
+    expect((await postComment(staff, orderId, { text: "", attachments: [sent] })).status).toBe(201);
+    const dayAgo = new Date(Date.now() - 25 * 60 * 60 * 1000);
+    await prisma.messageAttachment.updateMany({ where: { storageKey: { in: [oldPending.key, sent.key] } }, data: { createdAt: dayAgo } });
+    // A stray object (no row), old, and a fresh one.
+    const strayOld = `discussions/${orderId}/comments/1700000000000-STRAYOLDxxxx.png`;
+    const strayFresh = `discussions/${orderId}/comments/1700000000001-STRAYNEWxxxx.png`;
+    await saveLocalFile(strayOld, PNG);
+    await saveLocalFile(strayFresh, PNG);
+    const full = path.join(process.cwd(), ".local-uploads", strayOld);
+    await fs.utimes(full, dayAgo, dayAgo);
+    for (const k of [sent.key]) await fs.utimes(path.join(process.cwd(), ".local-uploads", k), dayAgo, dayAgo);
+
+    const res = await fetch(`${baseUrl()}/api/cron/discussion-photos`, {
+      headers: process.env.CRON_SECRET ? { Authorization: `Bearer ${process.env.CRON_SECRET}` } : {},
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.pendingRemoved).toBeGreaterThanOrEqual(1);
+    expect(body.strayObjectsRemoved).toBeGreaterThanOrEqual(1);
+
+    expect(await readLocalFile(oldPending.key)).toBeNull();
+    expect(await prisma.messageAttachment.count({ where: { storageKey: oldPending.key } })).toBe(0);
+    expect(await readLocalFile(strayOld)).toBeNull();
+    // Kept: a fresh unsent upload, a fresh stray object, and an old but sent photo.
+    expect(await readLocalFile(freshPending.key)).not.toBeNull();
+    expect(await readLocalFile(strayFresh)).not.toBeNull();
+    expect(await readLocalFile(sent.key)).not.toBeNull();
+    await fs.rm(path.join(process.cwd(), ".local-uploads", strayFresh), { force: true });
+  });
+
+  it("«Дилеры ждут ответа»: live orders only; the workshop has no such tab or count", async () => {
+    const live = await seedOrder(owner.customerId);
+    const delivered = await seedOrder(owner.customerId);
+    for (const id of [live, delivered]) {
+      expect((await postCabinetMsg(owner.cookie, id, { text: "Есть вопрос" })).status).toBe(201);
+    }
+    await prisma.order.update({ where: { id: delivered }, data: { status: "DELIVERED" } });
+    const items = (await (await fetch(`${baseUrl()}/api/inbox?tab=dealers`, { headers: { Cookie: staff } })).json()).items as Array<{
+      orderId: string;
+    }>;
+    expect(items.some((i) => i.orderId === live)).toBe(true);
+    expect(items.some((i) => i.orderId === delivered)).toBe(false);
+
+    const ws = await (await fetch(`${baseUrl()}/api/inbox/counts`, { headers: { Cookie: workshop } })).json();
+    expect(ws.dealers).toBe(0);
+    const wsItems = (await (await fetch(`${baseUrl()}/api/inbox?tab=dealers`, { headers: { Cookie: workshop } })).json()).items;
+    expect(wsItems).toEqual([]);
   });
 });

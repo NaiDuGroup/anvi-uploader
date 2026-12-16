@@ -17,6 +17,7 @@ import {
   PhotoDraftStrip,
   PhotoGrid,
   PhotoViewer,
+  SendBlockedHint,
 } from "@/components/discussions/PhotoParts";
 import { roleLabel as roleLabelFor } from "@/lib/roleLabel";
 import { cn } from "@/lib/utils";
@@ -25,8 +26,8 @@ import {
   filterMentionCandidates,
   insertMention,
   replySnippet,
+  mentionedIdsIn,
   splitMentionSegments,
-  textMentionsName,
   type MentionCandidate,
 } from "@/lib/comments/mentions";
 
@@ -72,10 +73,6 @@ export function loadMentionableStaff() {
   return staffCache;
 }
 
-/** Ids of staff whose «@Имя» (typed or picked) is in the text; the server checks them again. */
-function mentionedIdsIn(text: string, staff: readonly MentionCandidate[]): string[] {
-  return staff.filter((s) => textMentionsName(text, s.name)).map((s) => s.id);
-}
 
 /** Message text with «@Имя» as gold chips. Plain React text nodes only — never HTML. */
 export function MentionText({ text, names }: { text: string; names: readonly string[] }) {
@@ -269,6 +266,8 @@ export default function CommentPanel({
 
   const updateMentionFromCaret = (value: string, caret: number | null) => {
     const q = caret == null ? null : activeMentionQuery(value, caret);
+    // React fires onSelect on key-up too (↑/↓ in the list): same query keeps the highlighted row.
+    if (q && mention && q.start === mention.start && q.query === mention.query) return;
     setMention(q);
     setMentionIndex(0);
   };
@@ -355,6 +354,9 @@ export default function CommentPanel({
         setText("");
         setReplyDraft(null);
         setMention(null);
+        photos.clear();
+      } else if (res.status === 409) {
+        setActionError(t.inbox.photoAlreadySent);
         photos.clear();
       } else {
         setActionError(await friendlyErrorText(res, locale));
@@ -791,6 +793,7 @@ export default function CommentPanel({
             <Send className="w-4 h-4" />
           </Button>
         </div>
+        <SendBlockedHint reason={photos.blockedReason} className="-mt-2 px-4 pb-1 text-right" />
         <p className="-mt-2 truncate px-4 pb-2 text-[11px] text-gray-400">
           {t.inbox.mentionHint} · {t.inbox.photoPasteHint}
         </p>

@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   CopyObjectCommand,
   DeleteObjectsCommand,
+  ListObjectsV2Command,
   HeadObjectCommand,
   NoSuchKey,
 } from "@aws-sdk/client-s3";
@@ -250,6 +251,28 @@ export async function copyObject(
     if (error instanceof NoSuchKey || name === "NoSuchKey" || name === "NotFound") return false;
     throw error;
   }
+}
+
+/** One page (up to 1000) of the objects under a prefix. */
+export async function listObjectsPage(
+  prefix: string,
+  continuationToken?: string,
+  kind: BucketKind = "uploads",
+): Promise<{ objects: { key: string; lastModified: Date }[]; next: string | null }> {
+  const res = await getS3Client().send(
+    new ListObjectsV2Command({
+      Bucket: getObjectStorageBucket(kind),
+      Prefix: prefix,
+      ContinuationToken: continuationToken,
+      MaxKeys: 1000,
+    }),
+  );
+  return {
+    objects: (res.Contents ?? [])
+      .filter((o) => o.Key)
+      .map((o) => ({ key: o.Key!, lastModified: o.LastModified ?? new Date(0) })),
+    next: res.IsTruncated ? (res.NextContinuationToken ?? null) : null,
+  };
 }
 
 /** Delete up to 1000 objects in one request; missing keys are not an error. */

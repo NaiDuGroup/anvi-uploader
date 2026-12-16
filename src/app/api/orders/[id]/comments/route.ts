@@ -11,7 +11,7 @@ import {
   syncCommentMentions,
 } from "@/lib/comments/mentionsDb";
 import { attachmentsInputSchema, messageHasContent } from "@/lib/discussions/photos";
-import { checkMessageAttachments } from "@/lib/discussions/photosServer";
+import { attachPendingPhotos, checkMessageAttachments, PhotoAlreadySentError } from "@/lib/discussions/photosServer";
 
 const commentSchema = z.object({
   /** May be empty when photos come with the message. */
@@ -116,11 +116,7 @@ export async function POST(
         data: { orderId, userId: user.id, text, replyToId: replyToId ?? null, replyToUserId },
       });
       await syncCommentMentions(tx, created.id, mentionIds);
-      if (photos.rows.length > 0) {
-        await tx.messageAttachment.createMany({
-          data: photos.rows.map((r) => ({ ...r, commentId: created.id })),
-        });
-      }
+      await attachPendingPhotos(tx, photos.rows, { commentId: created.id });
       await tx.commentRead.upsert({
         where: { orderId_userId: { orderId, userId: user.id } },
         update: { readAt: new Date() },
@@ -131,6 +127,9 @@ export async function POST(
 
     return NextResponse.json(toCommentDto(comment, user.id), { status: 201 });
   } catch (error) {
+    if (error instanceof PhotoAlreadySentError) {
+      return NextResponse.json({ error: "photo_already_sent" }, { status: 409 });
+    }
     console.error("Failed to create comment:", error);
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Validation failed" }, { status: 400 });

@@ -38,6 +38,7 @@ import {
   PhotoDraftStrip,
   PhotoGrid,
   PhotoViewer,
+  SendBlockedHint,
 } from "@/components/discussions/PhotoParts";
 import type { TranslationDictionary } from "@/lib/i18n";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -1188,6 +1189,9 @@ function OrderMessagesSection({
         setMessages((prev) => [...(prev ?? []), msg]);
         setText("");
         photos.clear();
+      } else if (res.status === 409) {
+        setSendError(t.inbox.photoAlreadySent);
+        photos.clear();
       } else {
         setSendError(await friendlyErrorText(res, errorLocale, "customer"));
       }
@@ -1250,8 +1254,8 @@ function OrderMessagesSection({
           {photos.error}
         </p>
       ) : null}
-      <form onSubmit={handleSend} className="flex items-end gap-2">
-        <AttachPhotoButton t={t.inbox} onFiles={photos.addFiles} className="h-10 w-10" />
+      {/* Text on its own line; photo button + send below, so the placeholder is never squeezed. */}
+      <form onSubmit={handleSend} className="flex flex-col gap-2">
         <textarea
           onPaste={photos.onPaste}
           id={ORDER_CHAT_INPUT_ID}
@@ -1265,22 +1269,26 @@ function OrderMessagesSection({
           }}
           rows={1}
           placeholder={t.cabinet.messagePlaceholder}
-          className="max-h-32 min-h-[40px] flex-1 resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 placeholder:text-gray-400 focus:border-gold focus:outline-none focus:ring-1 focus:ring-gold"
+          className="max-h-32 min-h-[40px] w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 placeholder:text-gray-400 focus:border-gold focus:outline-none focus:ring-1 focus:ring-gold"
         />
-        <Button
-          type="submit"
-          disabled={!canSend}
-          className="shrink-0"
-        >
-          {sending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Send className="h-4 w-4" />
-          )}
-          <span className="hidden sm:inline">
-            {sending ? t.cabinet.messageSending : t.cabinet.messageSend}
-          </span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <AttachPhotoButton t={t.inbox} onFiles={photos.addFiles} className="h-10 w-10" />
+          <SendBlockedHint reason={photos.blockedReason} className="min-w-0 flex-1 text-right" />
+          <Button
+            type="submit"
+            disabled={!canSend}
+            className="ml-auto shrink-0"
+          >
+            {sending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Send className="h-4 w-4" />
+            )}
+            <span className="hidden sm:inline">
+              {sending ? t.cabinet.messageSending : t.cabinet.messageSend}
+            </span>
+          </Button>
+        </div>
       </form>
       {sendError ? (
         <p role="alert" className="mt-2 text-sm text-red-600">
