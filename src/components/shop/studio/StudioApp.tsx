@@ -704,8 +704,8 @@ export function StudioApp({
         const box = layerBounds(l);
         const photo: string | null = spec.whiteAs || !surface.layers.some((x) => x.kind === "image" && x.src && !x.hidden && rectsIntersect(layerBounds(x), box)) ? null : (studioPhotoSampler({ ...doc, surfaces: [{ ...surface, layers: [...surface.layers, l] }] }, [spec], renderAssets)?.(surface.id, box.x + box.w / 2, box.y + box.h / 2) ?? null);
         const ink: string = photo ? readableInk(photo) : studioInkFor(surface, box, productColor, spec);
-        // Thermos: the ink follows the body colour from here on, until the customer picks one.
-        l = { ...l, color: ink, ...(kind === "thermos" ? { autoInk: { base: l.color, shown: ink } } : {}) };
+        // Thermos and notebook: the ink follows the body/cover colour from here on, until the customer picks one.
+        l = { ...l, color: ink, ...(kind === "thermos" || kind === "notebook" ? { autoInk: { base: l.color, shown: ink } } : {}) };
       }
       setDoc(addLayerTo(doc, surface.id, l));
       setSelectedId(l.id);
