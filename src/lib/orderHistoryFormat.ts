@@ -8,7 +8,7 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { Locale } from "@/lib/i18n";
 import { layoutIssueReasonLabel } from "@/lib/layoutIssueClient";
 import { lineTypeKey, lineTypeLabel } from "@/lib/productTypeIcons";
-import { parseOrderEditChanges, type OrderEditChange } from "@/lib/orderEditDiff";
+import { parseOrderEditChanges, type FileSide, type OrderEditChange } from "@/lib/orderEditDiff";
 import { NAME_HINTS_LEFT_ACTION, parseNameHintFindings, type NameHintFinding } from "@/lib/orderTypeHint/nameHintTrace";
 
 export interface HistoryEntry {
@@ -141,14 +141,29 @@ export function summarizeOrderChanges(changes: readonly OrderEditChange[], t: T)
         return h.change.lineQty(lineName(c, t), String(c.from), h.pcs(c.to));
       case "line_product":
         return h.change.lineProduct(c.fromName ?? h.empty, lineName(c, t));
-      case "line_files":
-        return c.added?.length || c.removed?.length || c.copies?.length
-          ? h.change.lineFilesDetail(lineName(c, t), {
-              added: c.added ?? [],
-              removed: c.removed ?? [],
-              copies: (c.copies ?? []).map((x) => ({ name: x.name, from: String(x.from), to: h.pcs(x.to) })),
-            })
-          : h.change.lineFiles(lineName(c, t));
+      case "line_files": {
+        // Entries saved before 2026-12-16 told a re-tagged file (same name) as removed + added: drop such pairs.
+        const removed = [...(c.removed ?? [])];
+        const added = (c.added ?? []).filter((n) => {
+          const i = removed.indexOf(n);
+          if (i < 0) return true;
+          removed.splice(i, 1);
+          return false;
+        });
+        const side = (s: FileSide | null) => (s ? t.sublimation.editor.sides[s] : null);
+        const d = {
+          added,
+          removed,
+          copies: (c.copies ?? []).map((x) => ({ name: x.name, from: String(x.from), to: h.pcs(x.to) })),
+          sides: (c.sides ?? []).map((x) => ({ name: x.name, side: t.sublimation.editor.sides[x.to] })),
+          moved: (c.moved ?? []).map((x) => ({ name: x.name, from: lineName(x.from, t), side: side(x.side) })),
+        };
+        if (d.added.length || d.removed.length || d.copies.length || d.sides.length || d.moved.length) {
+          return h.change.lineFilesDetail(lineName(c, t), d);
+        }
+        // Only a same-name pair of an old entry: the files stayed, nothing to tell.
+        return c.added?.length ? null : h.change.lineFiles(lineName(c, t));
+      }
       case "line_sides":
         return h.change.lineSides(lineName(c, t), c.to);
       case "line_canvas_edge":
@@ -165,7 +180,7 @@ export function summarizeOrderChanges(changes: readonly OrderEditChange[], t: T)
         return h.change.notes;
     }
   });
-  return parts.join(" · ");
+  return parts.filter((p): p is string => p != null).join(" · ");
 }
 
 function describeField(entry: HistoryEntry, t: T): DescribedHistoryEntry {
@@ -210,7 +225,8 @@ function describeField(entry: HistoryEntry, t: T): DescribedHistoryEntry {
       return base("shipping", to ? h.shippedOn : h.shippedOff);
     case "order_structure": {
       const changes = parseOrderEditChanges(entry.metadata);
-      return base("edit", h.edited, changes.length > 0 ? [summarizeOrderChanges(changes, t)] : []);
+      const summary = summarizeOrderChanges(changes, t);
+      return base("edit", h.edited, summary ? [summary] : []);
     }
     default:
       return base("edit", h.edited);

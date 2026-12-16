@@ -9,6 +9,9 @@
 
 import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 
+/** Print side a file's tag names (two-sided notebook / pillow). */
+export type FileSide = "front" | "back";
+
 /** A line as the history shows it. `name` null = legacy line the board cannot read. */
 export interface OrderLineHistorySnapshot {
   id: string;
@@ -17,8 +20,12 @@ export interface OrderLineHistorySnapshot {
   qty: number | null;
   /** Sorted file keys (url · color · paper); copies count as quantity, not as a file change. */
   filesKey: string;
-  /** The line's files (key as in `filesKey`, name, copies) — for «added A.png, removed B.png». */
-  files?: { key: string; name: string; copies: number }[];
+  /**
+   * The line's files (key as in `filesKey`, name, copies) — for «added A.png, removed B.png».
+   * `identity` = the stored upload + colour (same upload ⇒ same file even when its tag changed or it moved
+   * to another line); `side` = the print side its tag names (two-sided notebook / pillow), if any.
+   */
+  files?: { key: string; name: string; copies: number; identity?: string; side?: FileSide | null }[];
   optionsKey: string | null;
   /** Sublimation: printed sides (a file's side tag is not part of `files[].key` there). */
   sides?: 1 | 2;
@@ -53,6 +60,10 @@ export type OrderEditChange =
       removed?: string[];
       /** A line with several files: copies of a kept file changed (A.png 60 → 70). */
       copies?: { name: string; from: number; to: number }[];
+      /** Kept files whose print side changed (the same upload re-tagged, e.g. → back cover). */
+      sides?: { name: string; to: FileSide }[];
+      /** Files moved in from another line of the order (`from` = that line), `side` = where they print now. */
+      moved?: ({ name: string; side: FileSide | null } & { from: LineRef })[];
     } & LineRef)
   | ({ kind: "line_sides"; to: 1 | 2 } & LineRef)
   | ({ kind: "line_canvas_edge"; to: LfCanvasEdge } & LineRef)
@@ -87,34 +98,57 @@ const norm = (s: string | null | undefined): string | null => {
 const money = (n: number | null | undefined): number | null =>
   n == null || !Number.isFinite(n) ? null : Math.round(n * 100) / 100;
 
+type SnapFile = NonNullable<OrderLineHistorySnapshot["files"]>[number];
+
+interface FilesDelta {
+  added: SnapFile[];
+  removed: SnapFile[];
+  copies: { name: string; from: number; to: number }[];
+  sides: { name: string; to: FileSide }[];
+}
+
 /**
- * Files of a kept line: names added / removed, and — on a line with several
+ * Files of a kept line: files added / removed, and — on a line with several
  * files — copies of a kept file (a single file's copies are the line quantity,
- * covered by `line_qty`). Null when nothing changed.
+ * covered by `line_qty`). A file whose key changed but whose upload (`identity`)
+ * stayed on the line is the same file re-tagged: never «removed + added»; only
+ * a change of its print side is told. Null when nothing changed.
  */
-function lineFilesChange(
-  b: OrderLineHistorySnapshot,
-  a: OrderLineHistorySnapshot,
-): { added?: string[]; removed?: string[]; copies?: { name: string; from: number; to: number }[] } | null {
-  if (!b.files || !a.files) return a.filesKey !== b.filesKey ? {} : null;
+function lineFilesDelta(b: OrderLineHistorySnapshot, a: OrderLineHistorySnapshot): FilesDelta | null {
+  if (!b.files || !a.files) return null;
   const count = (list: { key: string }[]) => {
     const m = new Map<string, number>();
     for (const f of list) m.set(f.key, (m.get(f.key) ?? 0) + 1);
     return m;
   };
   const left = count(b.files);
-  const added: string[] = [];
+  let added: SnapFile[] = [];
   for (const f of a.files) {
     const n = left.get(f.key) ?? 0;
     if (n > 0) left.set(f.key, n - 1);
-    else added.push(f.name);
+    else added.push(f);
   }
   const right = count(a.files);
-  const removed: string[] = [];
+  const removed: SnapFile[] = [];
   for (const f of b.files) {
     const n = right.get(f.key) ?? 0;
     if (n > 0) right.set(f.key, n - 1);
-    else removed.push(f.name);
+    else removed.push(f);
+  }
+  // Same upload on both sides of the save = re-tagged, not replaced.
+  const sides: { name: string; to: FileSide }[] = [];
+  const keptRemoved: SnapFile[] = [];
+  for (const r of removed) {
+    const i = r.identity ? added.findIndex((x) => x.identity === r.identity) : -1;
+    if (i < 0) {
+      keptRemoved.push(r);
+      continue;
+    }
+    const now = added[i]!;
+    added = [...added.slice(0, i), ...added.slice(i + 1)];
+    // «Front» of a line that got a back is where the file already printed: only a real move is told.
+    const from = r.side ?? "front";
+    if (now.side && now.side !== from) sides.push({ name: now.name, to: now.side });
   }
   const copies: { name: string; from: number; to: number }[] = [];
   // Zone files (DTF/UV front/back) each print the line qty: their copies just
@@ -127,13 +161,35 @@ function lineFilesChange(
       if (prev && prev.copies !== f.copies) copies.push({ name: f.name, from: prev.copies, to: f.copies });
     }
   }
-  if (added.length === 0 && removed.length === 0 && copies.length === 0) {
-    return a.filesKey !== b.filesKey ? {} : null;
+  if (added.length === 0 && keptRemoved.length === 0 && copies.length === 0 && sides.length === 0) return null;
+  return { added, removed: keptRemoved, copies, sides };
+}
+
+type LineFilesFields = Omit<Extract<OrderEditChange, { kind: "line_files" }>, "kind" | "name" | "type">;
+
+/** The stored `line_files` fields of a kept line, or null when its files did not change. */
+function lineFilesChangeOf(
+  b: OrderLineHistorySnapshot,
+  a: OrderLineHistorySnapshot,
+  d: FilesDelta | null,
+  moved: { name: string; side: FileSide | null; from: LineRef }[],
+  movedOut: ReadonlySet<SnapFile>,
+): LineFilesFields | null {
+  if (!b.files || !a.files) return a.filesKey !== b.filesKey ? {} : null;
+  const added = (d?.added ?? []).map((f) => f.name);
+  const removed = (d?.removed ?? []).filter((f) => !movedOut.has(f)).map((f) => f.name);
+  const copies = d?.copies ?? [];
+  const sides = d?.sides ?? [];
+  if (added.length === 0 && removed.length === 0 && copies.length === 0 && sides.length === 0 && moved.length === 0) {
+    // Only a moved-out file left (told on the line it went to), or an internal tag changed.
+    return null;
   }
   return {
     ...(added.length ? { added } : {}),
     ...(removed.length ? { removed } : {}),
     ...(copies.length ? { copies } : {}),
+    ...(sides.length ? { sides } : {}),
+    ...(moved.length ? { moved } : {}),
   };
 }
 
@@ -143,6 +199,33 @@ export function diffOrderEdit(before: OrderHistorySnapshot, after: OrderHistoryS
   const afterById = new Map(after.lines.map((l) => [l.id, l]));
   const beforeIds = new Set(before.lines.map((l) => l.id));
   const ref = (l: OrderLineHistorySnapshot): LineRef => ({ name: l.name, type: l.productType });
+
+  // Pass 1: per kept line, what happened to its files (moves across lines are matched below).
+  const deltas = new Map<string, FilesDelta | null>();
+  for (const b of before.lines) {
+    const a = afterById.get(b.id);
+    if (a) deltas.set(b.id, lineFilesDelta(b, a));
+  }
+  // Uploads that left a line (removed line, or removed from a kept one) → where they came from.
+  const leftFrom = new Map<string, { line: OrderLineHistorySnapshot; file: SnapFile }>();
+  for (const b of before.lines) {
+    const gone = afterById.has(b.id) ? (deltas.get(b.id)?.removed ?? []) : (b.files ?? []);
+    for (const f of gone) if (f.identity && !leftFrom.has(f.identity)) leftFrom.set(f.identity, { line: b, file: f });
+  }
+  const movedIn = new Map<string, { name: string; side: FileSide | null; from: LineRef }[]>();
+  const movedOut = new Set<SnapFile>();
+  for (const b of before.lines) {
+    const d = deltas.get(b.id);
+    if (!d) continue;
+    d.added = d.added.filter((f) => {
+      const src = f.identity ? leftFrom.get(f.identity) : undefined;
+      if (!src || src.line.id === b.id) return true;
+      leftFrom.delete(f.identity!);
+      movedOut.add(src.file);
+      movedIn.set(b.id, [...(movedIn.get(b.id) ?? []), { name: f.name, side: f.side ?? null, from: ref(src.line) }]);
+      return false;
+    });
+  }
 
   for (const b of before.lines) {
     const a = afterById.get(b.id);
@@ -160,7 +243,7 @@ export function diffOrderEdit(before: OrderHistorySnapshot, after: OrderHistoryS
     if (a.canvasEdge != null && a.canvasEdge !== (b.canvasEdge ?? "mirror")) {
       changes.push({ kind: "line_canvas_edge", ...ref(a), to: a.canvasEdge });
     }
-    const files = lineFilesChange(b, a);
+    const files = lineFilesChangeOf(b, a, deltas.get(b.id) ?? null, movedIn.get(b.id) ?? [], movedOut);
     if (files) {
       changes.push({ kind: "line_files", ...ref(a), ...files });
     } else if (!productChanged && !qtyChanged && !sidesChanged && a.optionsKey !== b.optionsKey) {

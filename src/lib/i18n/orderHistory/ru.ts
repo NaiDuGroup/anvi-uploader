@@ -88,6 +88,8 @@ export const orderHistoryRu: OrderHistoryDictionary = {
       `${name}: ${[
         d.added.length ? `${d.added.length > 1 ? "добавлены файлы" : "добавлен файл"} ${d.added.join(", ")}` : null,
         d.removed.length ? `${d.removed.length > 1 ? "удалены файлы" : "удалён файл"} ${d.removed.join(", ")}` : null,
+        ...d.sides.map((x) => `файл ${x.name} — теперь «${x.side}»`),
+        ...d.moved.map((x) => `файл ${x.name} перенесён из «${x.from}»${x.side ? ` как «${x.side}»` : ""}`),
         ...d.copies.map((c) => `${c.name} ${c.from} → ${c.to}`),
       ]
         .filter(Boolean)

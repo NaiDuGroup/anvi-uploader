@@ -243,6 +243,39 @@ describe("summary + status labels", () => {
     );
     expect(s).toBe("Наклейки: удалён файл B.png · Наклейки: добавлены файлы D.png, E.png, A.png 60 → 70 шт");
   });
+  it("re-tagged / moved files (#11717): side change and move in plain words, ru/ro/en", () => {
+    const changes = [
+      { kind: "line_sides" as const, name: "Блокнот A5", type: "notebook", to: 2 as const },
+      {
+        kind: "line_files" as const,
+        name: "Блокнот A5",
+        type: "notebook",
+        sides: [{ name: "a.jpg", to: "back" as const }],
+        moved: [{ name: "verso.jpg", side: "back" as const, from: { name: "A4", type: "paper_print" } }],
+      },
+      { kind: "line_removed" as const, name: "A4", type: "paper_print", qty: 1 },
+    ];
+    expect(summarizeOrderChanges(changes, ru)).toBe(
+      "Блокнот A5: печать с двух сторон · Блокнот A5: файл a.jpg — теперь «Оборот», файл verso.jpg перенесён из «A4» как «Оборот» · − A4, 1 шт",
+    );
+    expect(summarizeOrderChanges(changes.slice(1, 2), ro)).toContain("fișierul verso.jpg mutat din «A4» ca «Verso»");
+    expect(summarizeOrderChanges(changes.slice(1, 2), en)).toContain("file a.jpg — now «Back»");
+  });
+  it("old entries: a file both «removed» and «added» on one line was re-tagged, not replaced", () => {
+    const old = [
+      { kind: "line_files" as const, name: "Блокнот", type: "notebook", added: ["fatta.jpg", "verso.jpg"], removed: ["fatta.jpg"] },
+      { kind: "line_removed" as const, name: "A4", type: "paper_print", qty: 1 },
+    ];
+    expect(summarizeOrderChanges(old, ru)).toBe("Блокнот: добавлен файл verso.jpg · − A4, 1 шт");
+    // Only the re-tag pair: nothing left to tell about files.
+    expect(summarizeOrderChanges([{ ...old[0]!, added: ["fatta.jpg"] }], ru)).toBe("");
+    expect(
+      describeHistoryEntry(e({ action: "order_updated", field: "order_structure", metadata: { changes: [{ ...old[0]!, added: ["fatta.jpg"] }] } }), ru)
+        .details,
+    ).toEqual([]);
+    // A real replace (different names) still reads as removed + added.
+    expect(summarizeOrderChanges([{ ...old[0]!, added: ["new.jpg"] }], ru)).toBe("Блокнот: добавлен файл new.jpg, удалён файл fatta.jpg");
+  });
   it("Russian board names: product type in ro, kept in ru; Latin names stay", () => {
     const changes = [
       { kind: "line_qty" as const, name: "Классическая белая кружка", type: "mug", from: 10, to: 12 },

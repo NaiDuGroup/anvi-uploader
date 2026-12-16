@@ -92,7 +92,15 @@ export interface OrderHistoryDictionary {
     /** «Наклейки: + D.png, − B.png, A.png 60 → 70 шт». */
     lineFilesDetail: (
       name: string,
-      d: { added: string[]; removed: string[]; copies: { name: string; from: string; to: string }[] },
+      d: {
+        added: string[];
+        removed: string[];
+        copies: { name: string; from: string; to: string }[];
+        /** Same file, new print side («файл X — теперь «Оборот»»); `side` already translated. */
+        sides: { name: string; side: string }[];
+        /** File moved in from another line (`from` = that line's name, `side` translated or null). */
+        moved: { name: string; from: string; side: string | null }[];
+      },
     ) => string;
     /** «Подушка: печать с двух сторон». */
     lineSides: (name: string, sides: 1 | 2) => string;

@@ -182,3 +182,94 @@ describe("sides of a sublimation line", () => {
     expect(parseOrderEditChanges({ changes: diffOrderEdit(of(1), of(2)) })).toHaveLength(2);
   });
 });
+
+describe("files kept by identity (re-tag, move between lines)", () => {
+  const F = { pageCount: 1, color: "color", copies: 1 };
+  const notebook = (files: { id: string; fileName: string; fileUrl: string; paperType: string }[]) => ({
+    id: "nb",
+    productType: "notebook",
+    notebookProductSnapshot: null,
+    files: files.map((f) => ({ ...F, ...f })),
+  });
+  const paper = { id: "pp", productType: "paper_print", files: [{ ...F, id: "v0", fileName: "verso.jpg", fileUrl: "uploads/verso", paperType: "A4" }] };
+  const fatta = { id: "f0", fileName: "fatta.jpg", fileUrl: "uploads/fatta", paperType: "notebook_layout" };
+
+  it("re-tag only (notebook_layout → notebook:front): no removed + added", () => {
+    const before = snap({ lines: [orderLineHistorySnapshot(notebook([fatta]))] });
+    const after = snap({ lines: [orderLineHistorySnapshot(notebook([{ ...fatta, id: "f1", paperType: "notebook:front" }]))] });
+    expect(diffOrderEdit(before, after)).toEqual([]);
+  });
+
+  it("re-tag to the other side is told as a side change", () => {
+    const front = { ...fatta, paperType: "notebook:front" };
+    const other = { id: "o", fileName: "o.jpg", fileUrl: "uploads/o", paperType: "notebook:back" };
+    const before = snap({ lines: [orderLineHistorySnapshot(notebook([front, other]))] });
+    const after = snap({
+      lines: [orderLineHistorySnapshot(notebook([{ ...front, paperType: "notebook:back" }, { ...other, paperType: "notebook:front" }]))],
+    });
+    expect(diffOrderEdit(before, after)).toEqual([
+      {
+        kind: "line_files",
+        name: null,
+        type: "notebook",
+        sides: [
+          { name: "fatta.jpg", to: "back" },
+          { name: "o.jpg", to: "front" },
+        ],
+      },
+    ]);
+  });
+
+  it("#11717: front re-tagged, back moved in from a removed paper line", () => {
+    const before = snap({ lines: [orderLineHistorySnapshot(notebook([fatta])), orderLineHistorySnapshot(paper)] });
+    const after = snap({
+      lines: [
+        orderLineHistorySnapshot(
+          notebook([
+            { ...fatta, id: "f1", paperType: "notebook:front" },
+            { id: "v1", fileName: "verso.jpg", fileUrl: "uploads/verso", paperType: "notebook:back" },
+          ]),
+        ),
+      ],
+    });
+    const paperName = before.lines[1]!.name;
+    expect(diffOrderEdit(before, after)).toEqual([
+      { kind: "line_sides", name: null, type: "notebook", to: 2 },
+      {
+        kind: "line_files",
+        name: null,
+        type: "notebook",
+        moved: [{ name: "verso.jpg", side: "back", from: { name: paperName, type: "paper_print" } }],
+      },
+      { kind: "line_removed", name: paperName, type: "paper_print", qty: 1 },
+    ]);
+  });
+
+  it("move between two kept lines: told once, on the line it went to", () => {
+    const pp2 = { ...paper, files: [...paper.files, { ...F, id: "k", fileName: "keep.pdf", fileUrl: "uploads/keep", paperType: "A4" }] };
+    const before = snap({ lines: [orderLineHistorySnapshot(notebook([fatta])), orderLineHistorySnapshot(pp2)] });
+    const after = snap({
+      lines: [
+        orderLineHistorySnapshot(notebook([fatta, { id: "v1", fileName: "verso.jpg", fileUrl: "uploads/verso", paperType: "notebook:back" }])),
+        orderLineHistorySnapshot({ ...pp2, files: [pp2.files[1]!] }),
+      ],
+    });
+    const files = diffOrderEdit(before, after).filter((c) => c.kind === "line_files");
+    expect(files).toEqual([
+      expect.objectContaining({ type: "notebook", moved: [expect.objectContaining({ name: "verso.jpg", side: "back" })] }),
+    ]);
+  });
+
+  it("a real delete and a real add are still told", () => {
+    const one = snap({ lines: [orderLineHistorySnapshot(notebook([fatta]))] });
+    const other = { id: "n", fileName: "new.jpg", fileUrl: "uploads/new", paperType: "notebook_layout" };
+    const two = snap({ lines: [orderLineHistorySnapshot(notebook([fatta, other]))] });
+    expect(diffOrderEdit(one, two)).toEqual([{ kind: "line_files", name: null, type: "notebook", added: ["new.jpg"] }]);
+    expect(diffOrderEdit(two, one)).toEqual([{ kind: "line_files", name: null, type: "notebook", removed: ["new.jpg"] }]);
+    // A new upload in place of the old one (other url) is a replace, not a re-tag.
+    const replaced = snap({ lines: [orderLineHistorySnapshot(notebook([other]))] });
+    expect(diffOrderEdit(one, replaced)).toEqual([
+      { kind: "line_files", name: null, type: "notebook", added: ["new.jpg"], removed: ["fatta.jpg"] },
+    ]);
+  });
+});

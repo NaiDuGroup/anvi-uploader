@@ -9,6 +9,8 @@ import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLine
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { isSublimationFilePaperType, SUBLIMATION_FILE_PAPER_TYPE } from "@/lib/sublimation/sublimationConstants";
 import type { OrderLineHistorySnapshot } from "@/lib/orderEditDiff";
+import { notebookLineTwoSided } from "@/lib/notebook/notebookSides";
+import { printSideFromPaperType } from "@/lib/printSides";
 
 /** A Prisma `OrderLine` with its files (the board reads only the JSON columns + files). */
 interface DbLineLike {
@@ -34,10 +36,19 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
     name: summary?.name ?? null,
     qty: summary?.qty ?? null,
     filesKey,
-    files: line.files.map((f) => ({ key: fileKey(f), name: f.fileName, copies: f.copies })),
+    files: line.files.map((f) => ({
+      key: fileKey(f),
+      name: f.fileName,
+      copies: f.copies,
+      // Same upload + colour = the same file, whatever its tag says (re-tag, move to another line).
+      identity: `${f.fileUrl}·${f.color}`,
+      side: printSideFromPaperType(f.paperType),
+    })),
     optionsKey: summary?.optionsKey ?? null,
     ...(canvasEdge ? { canvasEdge } : {}),
     ...(sublimation ? { sides: sublimation.sides === 2 ? (2 as const) : (1 as const) } : {}),
+    // Notebook: two-sided exactly when a back-cover file is on the line.
+    ...(line.productType === "notebook" ? { sides: notebookLineTwoSided(line.files) ? (2 as const) : (1 as const) } : {}),
   };
 }
 
