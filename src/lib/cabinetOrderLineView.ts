@@ -1,4 +1,5 @@
 import { lineArtworkRule, type LineArtworkRule } from "@/lib/files/lineArtwork";
+import { isNotebookBackFile } from "@/lib/notebook/notebookSides";
 import { toDtfPublicSummary, type DtfPublicSummary } from "@/lib/dtf/dtfPublicSummary";
 import { toUvPublicSummary, type UvPublicSummary } from "@/lib/uv/uvPublicSummary";
 import {
@@ -160,7 +161,10 @@ export function toCabinetOrderLineView(
   };
 }
 
-/** Copies of one line's files, out of the order's files. */
-export function lineFileCopies(files: readonly { orderLineId: string | null; copies: number }[], lineId: string): number {
-  return files.reduce((sum, f) => (f.orderLineId === lineId ? sum + f.copies : sum), 0);
+/** Copies of one line's files, out of the order's files (a notebook's back cover prints the same pieces: not counted). */
+export function lineFileCopies(
+  files: readonly { orderLineId: string | null; copies: number; paperType?: string | null }[],
+  lineId: string,
+): number {
+  return files.reduce((sum, f) => (f.orderLineId === lineId && !isNotebookBackFile(f) ? sum + f.copies : sum), 0);
 }

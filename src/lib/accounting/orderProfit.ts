@@ -2,6 +2,7 @@ import { mugOrderStockQuantityFromFiles } from "@/lib/mug/mugOrderStockQuantity"
 import { parseMugProductSnapshot } from "@/lib/mug/mugProductSnapshot";
 import { notebookOrderStockQuantityFromFiles } from "@/lib/notebook/notebookOrderStockQuantity";
 import { parseNotebookProductSnapshot } from "@/lib/notebook/notebookProductSnapshot";
+import { notebookLineTwoSided } from "@/lib/notebook/notebookSides";
 import { penOrderStockQuantityFromFiles } from "@/lib/pen/penOrderStockQuantity";
 import {
   parsePenProductSnapshot,
@@ -50,7 +51,8 @@ export type ProfitOrderLineInput = {
   setData?: unknown;
   /** «Набор»: the set group of the line (set profit breakdown). */
   setGroupId?: string | null;
-  files: readonly { copies: number }[];
+  /** `paperType` tells the back cover of a two-sided notebook (`notebook:back`) apart. */
+  files: readonly { copies: number; paperType?: string | null }[];
 };
 
 /** Current unit COGS per catalog SKU id, used when an order snapshot predates cost capture. */
@@ -307,7 +309,9 @@ function linePrintCost(
   };
   if (line.productType === "mug") return cfg.mugPrintPerUnit * mugOrderStockQuantityFromFiles(line.files);
   if (line.productType === "notebook") {
-    return uvPerPiece(parseNotebookProductSnapshot(line.notebookProductSnapshot)) * notebookOrderStockQuantityFromFiles(line.files);
+    // «Печать с двух сторон»: the back cover is a second print of the same area and norms.
+    const prints: number = notebookLineTwoSided(line.files) ? 2 : 1;
+    return uvPerPiece(parseNotebookProductSnapshot(line.notebookProductSnapshot)) * notebookOrderStockQuantityFromFiles(line.files) * prints;
   }
   if (line.productType === "pen") {
     return uvPerPiece(parsePenProductSnapshot(line.penProductSnapshot)) * penOrderStockQuantityFromFiles(line.files);

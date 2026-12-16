@@ -1690,6 +1690,17 @@ export const ro: TranslationDictionary = {
     productNotebook: "Caiet",
   },
   notebook: {
+    backSide: {
+      checkbox: "Imprimare pe ambele părți",
+      perPiece: "per buc.",
+      dealerPricePending: "Nu există preț de dealer pentru partea din spate — prețul îl stabilește studioul.",
+      sides: { front: "Fața", back: "Spatele" },
+      missingBack: "Adăugați fișierul pentru spatele caietului (sau debifați «Imprimare pe ambele părți»).",
+      twoSided: "imprimare pe ambele părți",
+      stockTitle: "Imprimare pe partea a doua",
+      stockHint:
+        "Suprapreț pentru imprimarea pe coperta din spate, lei per buc. (la prețul caietului cu imprimare pe față). Gol — nu oferim coperta din spate.",
+    },
     productNotebook: "Caiet",
     notebookDesignerHint: "Creează cu șabloane și fotografii",
     notebookUploadHint: "Încarcă designul tău finalizat",

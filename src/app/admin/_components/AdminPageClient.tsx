@@ -1,5 +1,7 @@
 "use client";
 
+import { notebookLineTwoSided } from "@/lib/notebook/notebookSides";
+import { printSideFromPaperType } from "@/lib/printSides";
 import { StatusWriteNotice, useStatusWriteNotice } from "./StatusWriteNotice";
 import { orderStatusWriteNotice } from "@/lib/orderStatusWriteClient";
 import React, {
@@ -1565,6 +1567,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
 
   const renderFileRow = (f: AdminOrderFileRow, lfQuantity?: number, thermos = false) => {
     const isLink = isExternalUrl(f.fileUrl);
+    const side = printSideFromPaperType(f.paperType);
     // Wide-format copies badge: beside the name on a roomy cell, under the
     // name when the files cell is narrow so the right icons never clip.
     const lfCopiesBadge = (className: string) =>
@@ -1614,6 +1617,12 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   className="text-blue-600 hover:underline truncate block max-w-full text-left"
                   title={f.fileName}
                 >
+                  {/* Two-sided pillow / notebook: which side the file prints on. */}
+                  {side && (
+                    <span className="mr-1 rounded bg-amber-100 px-1 font-semibold text-amber-900">
+                      {t.sublimation.editor.sides[side]}
+                    </span>
+                  )}
                   {f.fileName}
                 </button>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -1765,6 +1774,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                 {line.productType === "notebook" && (
                   <AdminNotebookProductSnapshotRow
                     snapshotRaw={line.notebookProductSnapshot}
+                    twoSided={notebookLineTwoSided(line.files)}
                     className="mb-2"
                   />
                 )}
@@ -1805,7 +1815,10 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   }
                 />
                 <div className="text-xs text-gray-500 space-y-1 mt-1.5">
-                  {(line.files ?? []).map((f) =>
+                  {/* Front before back (two-sided pillows / notebooks); otherwise as stored. */}
+                  {[...(line.files ?? [])]
+                    .sort((a, b) => Number(printSideFromPaperType(a.paperType) === "back") - Number(printSideFromPaperType(b.paperType) === "back"))
+                    .map((f) =>
                     renderFileRow(
                       f,
                       // A cut line with several artworks: each file prints its own copies (A 60, B 40).
@@ -3298,6 +3311,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               {line.productType === "notebook" && (
                 <AdminNotebookProductSnapshotRow
                   snapshotRaw={line.notebookProductSnapshot}
+                  twoSided={notebookLineTwoSided(line.files)}
                   className="mb-2"
                 />
               )}

@@ -49,6 +49,10 @@ export interface UvStockItemJson {
   printSizeEditable?: boolean;
   /** How the item is usually printed (underbase layers, varnish, primer); the main zone starts with these. */
   printNorms: UvPrintNorms;
+  /** Notebooks: retail surcharge per piece for the back cover (`StockVariant.secondSidePrice`); absent = not offered. */
+  secondSidePriceMdl?: number | null;
+  /** Notebooks: dealer surcharge for the back cover; absent = the studio prices a dealer's two-sided line. */
+  secondSideDealerPriceMdl?: number | null;
 }
 
 /** Everything the order editor needs to build a UV line. */

@@ -1,6 +1,7 @@
 import { dtfZoneFilePaperType, dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
 import { sublimationSideFilePaperType, sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { uvZoneFilePaperType, uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
+import { notebookSideFilePaperType, notebookSideFromPaperType } from "@/lib/notebook/notebookSides";
 import type { WizardReusedFile } from "@/app/admin/_components/library/wizardReuse";
 
 /**
@@ -44,11 +45,18 @@ export const SUBLIMATION_ZONE_FILE_TAG: ZoneFileTag = {
   zoneIdOf: sublimationSideFromPaperType,
 };
 
-/** Zone tag of a product whose line may carry a file per zone (DTF, UV, sublimation sides); null otherwise. */
+/** Notebook «Печать с двух сторон»: the «zones» are the front and back cover; a one-sided row has none. */
+export const NOTEBOOK_ZONE_FILE_TAG: ZoneFileTag = {
+  paperType: notebookSideFilePaperType,
+  zoneIdOf: notebookSideFromPaperType,
+};
+
+/** Zone tag of a product whose line may carry a file per zone (DTF, UV, sublimation / notebook sides); null otherwise. */
 export function zoneFileTagFor(productType: string): ZoneFileTag | null {
   if (productType === "dtf_apparel") return DTF_ZONE_FILE_TAG;
   if (productType === "uv_print") return UV_ZONE_FILE_TAG;
   if (productType === "sublimation_print") return SUBLIMATION_ZONE_FILE_TAG;
+  if (productType === "notebook") return NOTEBOOK_ZONE_FILE_TAG;
   return null;
 }
 

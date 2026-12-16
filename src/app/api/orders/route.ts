@@ -778,7 +778,7 @@ export async function POST(request: NextRequest) {
         const printedMugLines = await tx.orderLine.findMany({
           where: { orderId: o.id },
           orderBy: { sortOrder: "asc" },
-          select: { id: true, files: { select: { copies: true } } },
+          select: { id: true, files: { select: { copies: true, paperType: true } } },
         });
         for (const line of printedMugLines) {
           await consumeMugPrintStock(tx, {
@@ -796,7 +796,7 @@ export async function POST(request: NextRequest) {
         const mugLines = await tx.orderLine.findMany({
           where: { orderId: o.id },
           orderBy: { sortOrder: "asc" },
-          select: { id: true, files: { select: { copies: true } } },
+          select: { id: true, files: { select: { copies: true, paperType: true } } },
         });
         const mugIssues: OrderProcurementMetaItem[] = [];
         for (const line of mugLines) {
@@ -822,7 +822,7 @@ export async function POST(request: NextRequest) {
         const nbLines = await tx.orderLine.findMany({
           where: { orderId: o.id },
           orderBy: { sortOrder: "asc" },
-          select: { id: true, files: { select: { copies: true } } },
+          select: { id: true, files: { select: { copies: true, paperType: true } } },
         });
         const nbIssues: OrderProcurementMetaItem[] = [];
         for (const line of nbLines) {
@@ -848,7 +848,7 @@ export async function POST(request: NextRequest) {
         const penLines = await tx.orderLine.findMany({
           where: { orderId: o.id },
           orderBy: { sortOrder: "asc" },
-          select: { id: true, files: { select: { copies: true } } },
+          select: { id: true, files: { select: { copies: true, paperType: true } } },
         });
         const penIssues: OrderProcurementMetaItem[] = [];
         for (const line of penLines) {

@@ -25,7 +25,7 @@ import {
   flattenNotebookSectionTiles,
   filterTilesReadyForBatch,
   notebookLineStatusSnapshot,
-  splitNotebookTilesIntoBatches,
+  splitNotebookTilesBySide,
   type NotebookBatchTileFromSection,
 } from "@/lib/workshopBoard/notebookBatchFromSection";
 import {
@@ -65,7 +65,8 @@ function buildSnapshot(section: WorkshopBoardSection): Snapshot {
   const fresh = filterTilesReadyForBatch(allTiles, statusByLineKey);
   const freshIds = new Set(fresh.map((t) => t.orderLineId));
   const stale = allTiles.filter((t) => !freshIds.has(t.orderLineId));
-  const batches = splitNotebookTilesIntoBatches(
+  // Back covers of two-sided notebooks go on PNGs of their own.
+  const batches = splitNotebookTilesBySide(
     fresh,
     NOTEBOOK_BATCH_MAX_FILES,
   );

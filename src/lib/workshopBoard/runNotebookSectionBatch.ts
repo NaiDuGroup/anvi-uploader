@@ -148,6 +148,9 @@ export async function runNotebookSectionBatch(
 
     onProgress({ stage: "composing", current: b + 1, total: totalBatches });
 
+    // A lone back cover (one two-sided notebook): printed from its own file, no PNG.
+    if (batch.length === 1 && batch[0]!.side === "back") continue;
+
     // Composer min is 2 — if too many tiles dropped out, skip the batch.
     if (files.length < 2) {
       console.warn(
@@ -159,7 +162,7 @@ export async function runNotebookSectionBatch(
 
     try {
       const composed = await composeNotebookBatchPng(files);
-      const fileName = buildNotebookBatchFileName(batchParsed);
+      const fileName = buildNotebookBatchFileName(batchParsed, new Date(), batch[0]?.side ?? "front");
       downloadBlob(composed.blob, fileName);
       result.batchesGenerated += 1;
 

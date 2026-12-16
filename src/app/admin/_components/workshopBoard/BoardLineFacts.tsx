@@ -218,7 +218,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
       );
     }
     case "notebook": {
-      const { displayName, sku, imageUrl, quantity, paperKind } = line.facts.data;
+      const { displayName, sku, imageUrl, quantity, paperKind, twoSided } = line.facts.data;
       return (
         <StockItemPlate
           kind="notebook"
@@ -227,9 +227,19 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
           imageUrl={publicAssetUrlFromStorageKey(imageUrl)}
           paperKind={paperKind ?? undefined}
           trailing={
-            <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 leading-none">
-              {t.admin.orderSkuPiecesBadge(quantity)}
-            </span>
+            <>
+              <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800 leading-none">
+                {t.admin.orderSkuPiecesBadge(quantity)}
+              </span>
+              {twoSided && (
+                <span
+                  className="shrink-0 inline-flex items-center rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold text-violet-800 leading-none"
+                  data-testid="board-notebook-two-sided"
+                >
+                  {t.notebook.backSide.twoSided}
+                </span>
+              )}
+            </>
           }
         />
       );

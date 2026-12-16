@@ -1681,6 +1681,17 @@ export const en: TranslationDictionary = {
     productNotebook: "Notebook",
   },
   notebook: {
+    backSide: {
+      checkbox: "Print on both sides",
+      perPiece: "per pc",
+      dealerPricePending: "No dealer price for the back cover yet — the studio prices it.",
+      sides: { front: "Front cover", back: "Back cover" },
+      missingBack: "Add the file for the notebook's back cover (or untick «Print on both sides»).",
+      twoSided: "two-sided print",
+      stockTitle: "Print on the second side",
+      stockHint:
+        "Surcharge for printing the back cover, lei per piece (on top of the notebook price with the front print). Empty — the back cover is not offered.",
+    },
     productNotebook: "Notebook",
     notebookDesignerHint: "Design with templates and photos",
     notebookUploadHint: "Upload your finished design",

@@ -4,6 +4,7 @@ import type { SlotPaperPrint } from "@/app/admin/_components/AdminPaperRowFields
 import { businessCardFaces } from "@/lib/businessCard/businessCardConstants";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { SUBLIMATION_SIDES } from "@/lib/sublimation/sublimationConstants";
+import { NOTEBOOK_SIDES, notebookLineTwoSided } from "@/lib/notebook/notebookSides";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { zoneFileTagFor } from "./zoneFiles";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
@@ -14,7 +15,7 @@ import { stickerNaturalCompare } from "@/lib/stickerSheet/stickerSheetFiles";
 /**
  * Zones whose files ride on one wizard row when a stored line comes back
  * (edit, «Повторить заказ»): the DTF / UV line's own zones, the two sides of
- * a two-sided sublimation line. Empty for every
+ * a two-sided sublimation line, the two covers of a two-sided notebook. Empty for every
  * other line — and for a «Набор» line: a ready gift set keeps one row per
  * print place (its files are the set's zones, each its own row).
  */
@@ -24,8 +25,11 @@ export function wizardLineZoneIds(line: {
   dtfLineData?: unknown;
   uvLineData?: unknown;
   sublimationLineData?: unknown;
+  /** Notebook: a back cover file (`notebook:back`) makes the line two-sided. */
+  files?: readonly { paperType: string | null }[];
 }): string[] {
   if (line.setGroupId) return [];
+  if (line.productType === "notebook") return notebookLineTwoSided(line.files ?? []) ? [...NOTEBOOK_SIDES] : [];
   if (line.productType === "dtf_apparel") return parseDtfLineData(line.dtfLineData)?.zones.map((z) => z.id) ?? [];
   if (line.productType === "uv_print") return parseUvLineData(line.uvLineData)?.zones.map((z) => z.id) ?? [];
   if (line.productType === "sublimation_print") {

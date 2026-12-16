@@ -20,6 +20,7 @@ import type {
   WorkshopBoardSection,
 } from "./types";
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
+import { isNotebookBackFile } from "@/lib/notebook/notebookSides";
 import { isLineHeldForLayout } from "@/lib/layoutIssue";
 import { boardLineKey } from "./lineStatusClient";
 
@@ -50,6 +51,12 @@ export interface NotebookBatchTileFromSection {
   orderLineId: string;
   /** The underlying board file (for `fileUrl`, `fileName`, `copies`). */
   file: WorkshopBoardFile;
+  /**
+   * Cover the tile prints: a two-sided notebook's back cover (`notebook:back`)
+   * is printed in its own pass (the notebooks turned over), never on the same
+   * PNG as front covers.
+   */
+  side: "front" | "back";
   /** Color + orderNumber parsed from `file.fileName`; `orderNumber` is
    *  always overridden to `line.orderNumber` (which is authoritative). */
   parsed: ParsedNotebookFileName;
@@ -67,24 +74,28 @@ export interface NotebookBatchTileFromSection {
 export function flattenNotebookSectionTiles(
   section: WorkshopBoardSection,
 ): NotebookBatchTileFromSection[] {
-  const tiles: NotebookBatchTileFromSection[] = [];
+  const fronts: NotebookBatchTileFromSection[] = [];
+  // Back covers of two-sided notebooks: after every front, in the same order.
+  const backs: NotebookBatchTileFromSection[] = [];
   for (const group of section.groups) {
     for (const line of group.lines) {
       for (const file of line.files) {
         // Guard against bad data (negative or non-integer copies).
         const copies = Math.max(1, Math.floor(file.copies || 1));
+        const back: boolean = isNotebookBackFile(file);
         for (let i = 0; i < copies; i += 1) {
-          tiles.push(buildTile(line, file));
+          (back ? backs : fronts).push(buildTile(line, file, back ? "back" : "front"));
         }
       }
     }
   }
-  return tiles;
+  return [...fronts, ...backs];
 }
 
 function buildTile(
   line: WorkshopBoardLine,
   file: WorkshopBoardFile,
+  side: "front" | "back",
 ): NotebookBatchTileFromSection {
   const parsed = parseNotebookColorFromFileName(file.fileName);
   // Override `orderNumber` with the authoritative value from the line —
@@ -98,6 +109,7 @@ function buildTile(
     orderNumber: line.orderNumber,
     orderLineId: line.orderLineId,
     file,
+    side,
     parsed: parsedWithOrder,
   };
 }
@@ -199,4 +211,19 @@ export function splitNotebookTilesIntoBatches<T>(
     last.unshift(stolen);
   }
   return batches;
+}
+
+/**
+ * {@link splitNotebookTilesIntoBatches} per cover: front covers fill their
+ * PNGs, back covers of two-sided notebooks get PNGs of their own (printed
+ * after the notebooks are turned over).
+ */
+export function splitNotebookTilesBySide(
+  tiles: readonly NotebookBatchTileFromSection[],
+  max: number,
+): NotebookBatchTileFromSection[][] {
+  return [
+    ...splitNotebookTilesIntoBatches(tiles.filter((t) => t.side !== "back"), max),
+    ...splitNotebookTilesIntoBatches(tiles.filter((t) => t.side === "back"), max),
+  ];
 }

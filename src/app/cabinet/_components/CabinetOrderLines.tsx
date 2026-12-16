@@ -7,7 +7,8 @@
  * whitelisted `toCabinetOrderLineView` data and cabinet-scoped file endpoints.
  */
 
-import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
+import { notebookLineTwoSided } from "@/lib/notebook/notebookSides";
+import { printSideFromPaperType } from "@/lib/printSides";
 import { useState } from "react";
 import {
   Download,
@@ -184,7 +185,9 @@ function CabinetLineDigestBody({
     case "mug":
       return <AdminMugProductSnapshotRow snapshotRaw={line.mugProductSnapshot} hideSku />;
     case "notebook":
-      return <AdminNotebookProductSnapshotRow snapshotRaw={line.notebookProductSnapshot} hideSku />;
+      return (
+        <AdminNotebookProductSnapshotRow snapshotRaw={line.notebookProductSnapshot} hideSku twoSided={notebookLineTwoSided(files)} />
+      );
     case "pen":
       return <AdminPenProductSnapshotRow snapshotRaw={line.penProductSnapshot} hideSku />;
     case "dtf_apparel":
@@ -256,8 +259,8 @@ export function CabinetOrderFileRow({
   size?: "sm" | "md";
 }) {
   const isLink = isExternalUrl(f.fileUrl);
-  /** Two-sided pillow: which side the file prints on. */
-  const side = sublimationSideFromPaperType(f.paperType);
+  /** Two-sided pillow / notebook: which side the file prints on. */
+  const side = printSideFromPaperType(f.paperType);
   const open = () => onPreview({ id: f.id, fileName: f.fileName });
   const md = size === "md";
   const isImage = cabinetFileKind(f.fileName) === "image";

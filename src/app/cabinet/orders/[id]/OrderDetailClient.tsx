@@ -1,7 +1,7 @@
 "use client";
 
 import { ruleSizeForFile } from "@/lib/files/lineArtwork";
-import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
+import { printSideFromPaperType } from "@/lib/printSides";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useCabinetOrderDetail, FetchError } from "@/lib/swr";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
@@ -762,11 +762,11 @@ function PositionFrame({
   timeFormat: (iso: string) => string;
 }) {
   const { line } = productLine;
-  // Two-sided pillows: the front, then the back.
+  // Two-sided pillows / notebooks: the front, then the back.
   const files = [...productLine.files].sort(
     (a, b) =>
-      Number(sublimationSideFromPaperType(a.paperType) === "back") -
-      Number(sublimationSideFromPaperType(b.paperType) === "back"),
+      Number(printSideFromPaperType(a.paperType) === "back") -
+      Number(printSideFromPaperType(b.paperType) === "back"),
   );
   const issue = layout?.issue ?? null;
   const fixedAt =

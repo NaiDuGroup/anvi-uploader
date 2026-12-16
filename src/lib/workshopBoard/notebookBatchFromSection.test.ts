@@ -6,6 +6,7 @@ import {
   flattenNotebookSectionTiles,
   notebookLineStatusSnapshot,
   orderIdsToPromote,
+  splitNotebookTilesBySide,
   splitNotebookTilesIntoBatches,
   type NotebookBatchTileFromSection,
 } from "./notebookBatchFromSection";
@@ -179,6 +180,7 @@ describe("filterTilesReadyForBatch (idempotency boundary)", () => {
       orderNumber,
       orderLineId: `${orderId}-line`,
       file: file({ fileName: `${orderNumber}.png` }),
+      side: "front",
       parsed: {
         orderNumber,
         baseName: `${orderNumber}`,
@@ -270,6 +272,7 @@ describe("orderIdsToPromote", () => {
       orderNumber: 1,
       orderLineId: "l",
       file: file(),
+      side: "front",
       parsed: {
         orderNumber: 1,
         baseName: "x",
@@ -341,5 +344,36 @@ describe("splitNotebookTilesIntoBatches (max=8)", () => {
     expect(() => splitNotebookTilesIntoBatches([1, 2], 1)).toThrow(/max/);
     expect(() => splitNotebookTilesIntoBatches([1, 2], 0)).toThrow(/max/);
     expect(() => splitNotebookTilesIntoBatches([1, 2], 2.5)).toThrow(/max/);
+  });
+});
+
+describe("two-sided notebooks (back cover)", () => {
+  const sec = (): WorkshopBoardSection =>
+    section([
+      group("black", [
+        line({
+          orderId: "o1",
+          orderLineId: "l1",
+          orderNumber: 11717,
+          files: [
+            file({ id: "f1", fileName: "fata.jpg", copies: 2, paperType: "notebook:front" }),
+            file({ id: "b1", fileName: "verso.jpg", copies: 2, paperType: "notebook:back" }),
+          ],
+        }),
+        line({ orderId: "o2", orderLineId: "l2", orderNumber: 11718, files: [file({ id: "f2", fileName: "x.png", copies: 1 })] }),
+      ]),
+    ]);
+
+  it("lists every front cover first, then the back covers", () => {
+    const tiles = flattenNotebookSectionTiles(sec());
+    expect(tiles.map((t) => `${t.file.id}:${t.side}`)).toEqual(["f1:front", "f1:front", "f2:front", "b1:back", "b1:back"]);
+  });
+
+  it("never puts back covers on the same PNG as front covers", () => {
+    const batches = splitNotebookTilesBySide(flattenNotebookSectionTiles(sec()), 8);
+    expect(batches.map((b) => b.map((t) => t.side))).toEqual([
+      ["front", "front", "front"],
+      ["back", "back"],
+    ]);
   });
 });

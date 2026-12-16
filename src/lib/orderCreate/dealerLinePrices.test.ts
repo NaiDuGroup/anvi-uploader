@@ -2,6 +2,26 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/uv/uvCatalog", async () => {
+  const f = await import("@/lib/uv/uvTestFixtures");
+  // A notebook in the UV catalog: 250 retail / 180 dealer, back cover +70 / +40; a second one without a dealer back price.
+  const notebook = {
+    ...f.PEN,
+    id: "nb-1",
+    categoryCode: "notebooks",
+    priceTiers: [{ minQty: 1, priceMdl: 250 }],
+    dealerPriceMdl: 180,
+    printArea: { widthCm: 14.8, heightCm: 21 },
+    secondSidePriceMdl: 70,
+    secondSideDealerPriceMdl: 40,
+  };
+  return {
+    loadUvCatalog: async () => ({
+      ...f.CATALOG,
+      items: [notebook, { ...notebook, id: "nb-2", secondSideDealerPriceMdl: null }],
+    }),
+  };
+});
 
 
 
@@ -161,5 +181,32 @@ describe("dealerStoredLineTotalsMdl (cabinet: which stored lines wait for the st
       { productType: "uv_print", uvLineData: { pricing: { totalSellPriceMdl: 120 } }, files: [] },
     ]);
     expect(totals).toEqual([240, null, null, 120]);
+  });
+});
+
+describe("notebook «Печать с двух сторон» (dealer)", () => {
+  const nb = (variantId: string, copies: number, twoSided: boolean, manualUnitPriceMdl?: number) =>
+    ({
+      input: {
+        productType: "notebook",
+        files: [
+          { fileName: "f.png", fileUrl: "u", copies, ...(twoSided ? { paperType: "notebook:front" } : {}) },
+          ...(twoSided ? [{ fileName: "b.png", fileUrl: "u2", copies, paperType: "notebook:back" }] : []),
+        ],
+      },
+      notebookExtras: { stockVariantId: variantId, notebookProductSnapshot: {} },
+      ...(manualUnitPriceMdl != null ? { manualUnitPriceMdl } : {}),
+    }) as unknown as ResolvedAdminOrderLine;
+
+  it("one-sided: dealer price × pieces; two-sided: +40 per notebook, the back file not counted as pieces", async () => {
+    expect(await dealerLineTotalsMdl([nb("nb-1", 3, false), nb("nb-1", 3, true)], new Map())).toEqual([540, 660]);
+  });
+
+  it("no dealer back price on the card: the studio prices the line", async () => {
+    expect(await dealerLineTotalsMdl([nb("nb-2", 3, true), nb("nb-2", 3, false)], new Map())).toEqual([null, 540]);
+  });
+
+  it("a staff «ручная цена» per piece wins (× pieces, not × files)", async () => {
+    expect(await dealerLineTotalsMdl([nb("nb-2", 3, true, 200)], new Map())).toEqual([600]);
   });
 });

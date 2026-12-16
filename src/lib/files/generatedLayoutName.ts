@@ -11,7 +11,7 @@ import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import { shopSlugFromName } from "@/lib/storefront/shopListing";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
-import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
+import { printSideFromPaperType } from "@/lib/printSides";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { uvItemDisplayName } from "@/lib/uv/stockItems";
 
@@ -226,8 +226,8 @@ export async function renameGeneratedLayoutsInTx(
   const layouts = all.flatMap((f) => {
     const layout = generatedLayoutOfKey(f.fileUrl);
     if (!layout) return [];
-    // A one-sided pillow design that got a back later: the file's tag names its side.
-    return [{ ...f, layout: { ...layout, side: layout.side ?? sublimationSideFromPaperType(f.paperType) } }];
+    // A one-sided pillow design that got a back later (or a two-sided notebook): the file's tag names its side.
+    return [{ ...f, layout: { ...layout, side: layout.side ?? printSideFromPaperType(f.paperType) } }];
   });
   if (layouts.length === 0) return renamed;
 

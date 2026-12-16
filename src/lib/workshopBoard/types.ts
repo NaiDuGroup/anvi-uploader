@@ -88,6 +88,8 @@ export interface NotebookLineFacts {
   coverColorHex: string | null;
   paperKind: string | null;
   quantity: number;
+  /** «Печать с двух сторон»: a back cover file (`notebook:back`) goes with the front. */
+  twoSided?: true;
 }
 
 export interface PenLineFacts {

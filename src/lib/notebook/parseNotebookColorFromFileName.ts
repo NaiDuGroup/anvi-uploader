@@ -268,10 +268,14 @@ export function buildBatchFileName(
   return `${prefix}_${slots.join("_")}_${isoDateStampLocal(date)}.png`;
 }
 
-/** Full output file name — `notebook-batch_<slot1>_..._<slotN>_<YYYYMMDD>.png`. */
+/**
+ * Full output file name — `notebook-batch_<slot1>_..._<slotN>_<YYYYMMDD>.png`;
+ * a PNG of back covers (two-sided notebooks) is `notebook-batch-back_…`.
+ */
 export function buildNotebookBatchFileName(
   parsed: readonly ParsedNotebookFileName[],
   date: Date = new Date(),
+  side: "front" | "back" = "front",
 ): string {
-  return buildBatchFileName(parsed, "notebook-batch", date);
+  return buildBatchFileName(parsed, side === "back" ? "notebook-batch-back" : "notebook-batch", date);
 }

@@ -285,14 +285,18 @@ export function StockItemPlate({
 export const AdminNotebookProductSnapshotRow = memo(function AdminNotebookProductSnapshotRow({
   snapshotRaw,
   hideSku = false,
+  twoSided = false,
   className,
 }: {
   snapshotRaw: unknown;
   /** Customer views: the catalog code means nothing to the client. */
   hideSku?: boolean;
+  /** «Печать с двух сторон»: the line has a back cover file. */
+  twoSided?: boolean;
   className?: string;
 }) {
   const locale = useLanguageStore((s) => s.locale);
+  const t = useLanguageStore((s) => s.t);
   const snap = parseNotebookProductSnapshot(snapshotRaw);
   if (!snap) return null;
 
@@ -304,6 +308,16 @@ export const AdminNotebookProductSnapshotRow = memo(function AdminNotebookProduc
       sku={showSku ? (snap.sku ?? null) : null}
       imageUrl={publicAssetUrlFromStorageKey(snap.imageUrl)}
       paperKind={snap.paperKind}
+      trailing={
+        twoSided ? (
+          <span
+            className="inline-flex shrink-0 items-center rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-violet-800"
+            data-testid="notebook-two-sided"
+          >
+            {t.notebook.backSide.twoSided}
+          </span>
+        ) : undefined
+      }
       className={className}
     />
   );
@@ -579,7 +593,7 @@ export const SheetLineSummaryView = memo(function SheetLineSummaryView({
 
 export function skuLinePiecesQty(line: {
   productType: string;
-  files: readonly { copies: number }[];
+  files: readonly { copies: number; paperType?: string | null }[];
 }): number {
   if (line.files.length === 0) return 0;
   if (line.productType === "mug") {

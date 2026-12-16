@@ -31,6 +31,9 @@ export interface UvStockVariantRow {
   priceTiers: unknown;
   /** Dealer price per piece (print included); null = dealers pay the retail tier. */
   dealerPrice?: DecimalLike;
+  /** Print on the second side (notebook back cover), per piece: retail / dealer surcharge; null = not offered / not set. */
+  secondSidePrice?: DecimalLike;
+  secondSideDealerPrice?: DecimalLike;
   /** Storage key of the variant's own photo (colour shot); null = the item photo. */
   imageUrl?: string | null;
 }
@@ -145,6 +148,8 @@ export function printableStockItemsFromStockItem(item: UvStockItemRow, method: s
     .map((v): UvStockItemJson => {
       const unit: number | null = toNumber(v.avgCost) ?? toNumber(v.purchaseCost);
       const dealer: number | null = toNumber(v.dealerPrice);
+      const second: number | null = toNumber(v.secondSidePrice);
+      const secondDealer: number | null = toNumber(v.secondSideDealerPrice);
       return {
         id: v.id,
         itemId: item.id,
@@ -164,6 +169,8 @@ export function printableStockItemsFromStockItem(item: UvStockItemRow, method: s
         ...(fallback ? { fallbackPrintArea: fallback } : {}),
         ...(sizeEditable ? { printSizeEditable: true } : {}),
         printNorms,
+        ...(second != null && second >= 0 ? { secondSidePriceMdl: second } : {}),
+        ...(secondDealer != null && secondDealer >= 0 ? { secondSideDealerPriceMdl: secondDealer } : {}),
       };
     });
 }

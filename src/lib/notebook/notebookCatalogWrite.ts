@@ -35,6 +35,9 @@ export type NotebookCatalogFields = {
   stockQuantity: number;
   sellPrice: number | null;
   dealerPrice: number | null;
+  /** «Печать с двух сторон»: back cover surcharge per piece, retail / dealer; null = not offered / studio prices. */
+  secondSidePrice?: number | null;
+  secondSideDealerPrice?: number | null;
   purchaseCost: number | null;
   imageUrl: string | null;
   coverColorHex: string;
@@ -121,6 +124,8 @@ export async function createNotebookCatalogItem(
           options: { colorHex: f.coverColorHex },
           sellPrice: priceDecimal(f.sellPrice),
           dealerPrice: priceDecimal(f.dealerPrice),
+          secondSidePrice: priceDecimal(f.secondSidePrice ?? null),
+          secondSideDealerPrice: priceDecimal(f.secondSideDealerPrice ?? null),
           purchaseCost: priceDecimal(f.purchaseCost),
           isActive: f.isActive,
         },
@@ -184,6 +189,10 @@ export async function updateNotebookCatalogItem(
   }
   if (patch.sellPrice !== undefined) variantData.sellPrice = priceDecimal(patch.sellPrice);
   if (patch.dealerPrice !== undefined) variantData.dealerPrice = priceDecimal(patch.dealerPrice);
+  if (patch.secondSidePrice !== undefined) variantData.secondSidePrice = priceDecimal(patch.secondSidePrice);
+  if (patch.secondSideDealerPrice !== undefined) {
+    variantData.secondSideDealerPrice = priceDecimal(patch.secondSideDealerPrice);
+  }
   if (patch.purchaseCost !== undefined) variantData.purchaseCost = priceDecimal(patch.purchaseCost);
   if (patch.coverColorHex !== undefined) {
     variantData.options = {
@@ -226,6 +235,8 @@ export async function duplicateNotebookCatalogItem(
       stockQuantity: 0,
       sellPrice: num(source.sellPrice),
       dealerPrice: num(source.dealerPrice),
+      secondSidePrice: num(source.secondSidePrice),
+      secondSideDealerPrice: num(source.secondSideDealerPrice),
       purchaseCost: num(source.purchaseCost),
       imageUrl: source.item.imageUrl,
       ...a,

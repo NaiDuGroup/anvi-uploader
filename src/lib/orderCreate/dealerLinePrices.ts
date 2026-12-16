@@ -12,6 +12,8 @@ import { buildUvLineData } from "@/lib/uv/buildUvLineData";
 import { loadMugVariant } from "@/lib/mug/mugVariant";
 import { mugUnitPriceMdl } from "@/lib/mug/mugUnitPrice";
 import { loadNotebookVariant } from "@/lib/notebook/notebookVariant";
+import { notebookLineTwoSided, notebookPieceFiles } from "@/lib/notebook/notebookSides";
+import { notebookUnitPriceMdl } from "@/lib/notebook/notebookSecondSide";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
 import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
@@ -23,7 +25,9 @@ import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLine
 function lineCopies(r: ResolvedAdminOrderLine): number {
   // «Другое изделие»: files are optional, the pieces are on the line.
   if (r.customItemExtras) return r.customItemExtras.customItemData.quantity;
-  return r.input.files.reduce((sum, f) => sum + (Number.isFinite(f.copies) ? f.copies : 0), 0);
+  // A two-sided notebook: the back cover file prints the same notebooks.
+  const files = r.input.productType === "notebook" ? notebookPieceFiles(r.input.files) : r.input.files;
+  return files.reduce((sum, f) => sum + (Number.isFinite(f.copies) ? f.copies : 0), 0);
 }
 
 /**
@@ -174,7 +178,15 @@ export async function dealerLineTotalsMdl(
       out.push(unit == null ? null : sellOrNull(round2(unit * qty)));
     } else if (pt === "notebook" && r.notebookExtras?.stockVariantId && qty > 0) {
       const variantId = r.notebookExtras.stockVariantId;
-      let unit = designerUvUnit(variantId, qty, await uv());
+      const uvCatalog = await uv();
+      let unit = designerUvUnit(variantId, qty, uvCatalog);
+      // «Печать с двух сторон»: the back cover's dealer surcharge; none on the card → the studio prices the line.
+      if (notebookLineTwoSided(r.input.files)) {
+        const item = uvCatalog.items.find((i) => i.id === variantId) ?? null;
+        const twoSidedUnit = notebookUnitPriceMdl(unit, item, "dealer", true);
+        out.push(twoSidedUnit == null ? null : sellOrNull(round2(twoSidedUnit * qty)));
+        continue;
+      }
       if (unit == null) {
         const v = await loadNotebookVariant(prisma, variantId);
         unit = dealerUnit(

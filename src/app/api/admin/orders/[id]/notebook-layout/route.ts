@@ -12,6 +12,7 @@ import {
 } from "@/lib/notebook/notebookProductSnapshot";
 import { loadNotebookVariant } from "@/lib/notebook/notebookVariant";
 import { notebookOrderStockQuantityFromFiles } from "@/lib/notebook/notebookOrderStockQuantity";
+import { notebookLineTwoSided, notebookPieceFiles, notebookSideFilePaperType } from "@/lib/notebook/notebookSides";
 import { layoutSaveStatusChange } from "@/lib/layoutSaveStatus";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { orderLinesStatusSyncWrite } from "@/lib/orderLineStatusSync";
@@ -54,7 +55,7 @@ export async function PATCH(
           where: { productType: "notebook" },
           orderBy: { sortOrder: "asc" },
           include: {
-            files: { select: { id: true, copies: true } },
+            files: { select: { id: true, copies: true, paperType: true } },
           },
         },
       },
@@ -106,7 +107,9 @@ export async function PATCH(
       [{ fileName: validated.fileName, fileUrl: validated.fileUrl }],
     );
 
-    const oldFileIds = targetLine.files.map((f) => f.id);
+    // A two-sided notebook keeps its back cover: the layout replaces the front only.
+    const twoSided: boolean = notebookLineTwoSided(targetLine.files);
+    const oldFileIds = notebookPieceFiles(targetLine.files).map((f) => f.id);
     const preservedQty = notebookOrderStockQuantityFromFiles(targetLine.files);
     const layoutCopies = validated.copies ?? preservedQty;
 
@@ -152,6 +155,7 @@ export async function PATCH(
           fileName: validated.fileName,
           copies: layoutCopies,
           color: "color",
+          ...(twoSided ? { paperType: notebookSideFilePaperType("front") } : {}),
         },
       });
       await tx.orderLine.update({

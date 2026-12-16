@@ -78,6 +78,9 @@ type Row = {
   stockQuantity: number;
   sellPrice: number | null;
   dealerPrice: number | null;
+  /** «Печать с двух сторон»: back cover surcharge per piece (retail / dealer). */
+  secondSidePrice?: number | null;
+  secondSideDealerPrice?: number | null;
   purchaseCost: number | null;
   avgPurchaseCost: number | null;
   imageUrl: string | null;
@@ -897,6 +900,8 @@ function NotebookCatalogEditModal({
   const [purchaseStr, setPurchaseStr] = useState(
     formatAmountInput(initialRow?.purchaseCost ?? null),
   );
+  const [backStr, setBackStr] = useState(formatAmountInput(initialRow?.secondSidePrice ?? null));
+  const [backDealerStr, setBackDealerStr] = useState(formatAmountInput(initialRow?.secondSideDealerPrice ?? null));
   const [cover, setCover] = useState(initialRow?.coverColorHex ?? "#1f1f1f");
   const [strap, setStrap] = useState(initialRow?.strapColorHex ?? "#1f1f1f");
   const [bookmark, setBookmark] = useState(initialRow?.bookmarkColorHex ?? "#c0392b");
@@ -1002,6 +1007,8 @@ function NotebookCatalogEditModal({
       stockQuantity: stock,
       sellPrice: parseOptionalPrice(sellStr),
       dealerPrice: parseOptionalPrice(dealerStr),
+      secondSidePrice: parseOptionalPrice(backStr),
+      secondSideDealerPrice: parseOptionalPrice(backDealerStr),
       purchaseCost: parseOptionalPrice(purchaseStr),
       coverColorHex: cover,
       strapColorHex: strap,
@@ -1162,6 +1169,34 @@ function NotebookCatalogEditModal({
                     disabled={busy}
                   />
                 </div>
+              </div>
+
+              <div data-testid="notebook-back-side-prices">
+                <p className="mb-1 text-xs font-semibold text-gray-700">{tAll.notebook.backSide.stockTitle}</p>
+                <p className="mb-2 text-[11px] text-gray-500">{tAll.notebook.backSide.stockHint}</p>
+                <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+                  {(
+                    [
+                      [tAll.pillows.stock.secondSide, backStr, setBackStr],
+                      [tAll.pillows.stock.secondSideDealer, backDealerStr, setBackDealerStr],
+                    ] as const
+                  ).map(([label, value, set]) => (
+                    <label key={label} className="block text-xs font-medium text-gray-600">
+                      {label}
+                      <Input
+                        value={value}
+                        onChange={(e) => set(sanitizeMoneyInput(e.target.value, { maxIntegerDigits: 8 }))}
+                        inputMode="decimal"
+                        className="mt-1"
+                        placeholder="—"
+                        disabled={busy}
+                      />
+                    </label>
+                  ))}
+                </div>
+                {parseAmountMdl(backStr) != null && parseAmountMdl(backDealerStr) == null && (
+                  <p className="mt-1 text-[11px] text-amber-700">{tAll.pillows.stock.dealerSecondSidePending}</p>
+                )}
               </div>
 
               <div>

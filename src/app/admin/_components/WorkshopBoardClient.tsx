@@ -1,5 +1,6 @@
 "use client";
 
+import { notebookPieceFiles } from "@/lib/notebook/notebookSides";
 import { GiftSetBadge } from "@/components/orders/GiftSetBadge";
 import { MentionChip } from "./MentionChip";
 import React, {
@@ -782,7 +783,8 @@ function BoardSection({
       for (const l of g.lines) {
         if (boardLineStatus(l.status, l.lineStatus) !== "SENT_TO_WORKSHOP") continue;
         if (isLineHeldForLayout(l)) continue; // «Нужен макет»: not batched
-        for (const f of l.files) {
+        // Pieces: a two-sided notebook's back cover file is the same notebooks.
+        for (const f of notebookPieceFiles(l.files)) {
           n += Math.max(1, Math.floor(f.copies || 1));
         }
       }

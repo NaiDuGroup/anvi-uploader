@@ -81,6 +81,38 @@ describe.skipIf(!shouldRun)("integration: notebook stock", () => {
     await cleanupTestNotebook(nb.id);
   });
 
+  it("two-sided notebook («Печать с двух сторон»): one line with front + back files, stock taken once", async () => {
+    const nb = await createTestNotebook(30);
+    const res = await fetch(`${baseUrl()}/api/admin/orders`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: adminCookie },
+      body: JSON.stringify({
+        phone: `+3737${Date.now().toString().slice(-8)}`,
+        lines: [
+          {
+            productType: "notebook",
+            notebookProductId: nb.id,
+            notebookLayoutData: minimalNotebookLayout,
+            files: [
+              { fileName: "fata.png", fileUrl: testUploadKey("it-nb-front"), copies: 3, color: "color", paperType: "notebook:front" },
+              { fileName: "verso.png", fileUrl: testUploadKey("it-nb-back"), copies: 3, color: "color", paperType: "notebook:back" },
+            ],
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(201);
+    const order = await res.json();
+    const lines = await prisma.orderLine.findMany({ where: { orderId: order.id }, include: { files: true } });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.files.map((f) => f.paperType).sort()).toEqual(["notebook:back", "notebook:front"]);
+    expect(await notebookStock(nb.id)).toBe(27);
+
+    await fetch(`${baseUrl()}/api/orders/${order.id}`, { method: "DELETE", headers: { Cookie: adminCookie } });
+    expect(await notebookStock(nb.id)).toBe(30);
+    await cleanupTestNotebook(nb.id);
+  });
+
   it("DELETE /api/orders/:id soft-delete restores notebook stock once", async () => {
     const nb = await createTestNotebook(50);
     const createRes = await adminNotebookOrder(nb.id, 4);

@@ -50,6 +50,8 @@ const patchBody = z.object({
   stockQuantity: z.number().int().min(0).max(999_999).optional(),
   sellPrice: mdlPriceSchema.nullable().optional(),
   dealerPrice: mdlPriceSchema.nullable().optional(),
+  secondSidePrice: mdlPriceSchema.nullable().optional(),
+  secondSideDealerPrice: mdlPriceSchema.nullable().optional(),
   purchaseCost: mdlPriceSchema.nullable().optional(),
   imageUrl: z.string().max(2000).nullable().optional(),
   coverColorHex: hex.optional(),

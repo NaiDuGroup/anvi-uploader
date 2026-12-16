@@ -20,6 +20,9 @@ export function toAdminNotebookProductJson(v: NotebookVariantWithItem) {
     stockQuantity: f.stockQuantity,
     sellPrice: f.sellPrice,
     dealerPrice: f.dealerPrice,
+    /** «Печать с двух сторон»: back cover surcharge per piece (retail / dealer); null = not offered / not set. */
+    secondSidePrice: v.secondSidePrice == null ? null : Number(v.secondSidePrice.toString()),
+    secondSideDealerPrice: v.secondSideDealerPrice == null ? null : Number(v.secondSideDealerPrice.toString()),
     purchaseCost: f.purchaseCost,
     avgPurchaseCost: f.avgCost,
     imageUrl: f.imageUrl,

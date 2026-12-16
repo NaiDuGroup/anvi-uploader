@@ -1,4 +1,5 @@
 import { lineArtworkRule } from "@/lib/files/lineArtwork";
+import { notebookLineTwoSided, notebookPieceFiles } from "@/lib/notebook/notebookSides";
 import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { stickerPreviewFromLineData, stickerSheetPrintLayout, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
 import { postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu } from "@/lib/postcard/postcard";
@@ -296,7 +297,8 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
   if (pt === "notebook") {
     const snap = parseNotebookProductSnapshot(line.notebookProductSnapshot);
     if (!snap) return null;
-    const qty = line.files.reduce((s, f) => s + f.copies, 0);
+    // A two-sided notebook: the back cover file prints the same notebooks.
+    const qty = notebookPieceFiles(line.files).reduce((s, f) => s + f.copies, 0);
     return {
       kind: "notebook",
       data: {
@@ -306,6 +308,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         coverColorHex: snap.coverColorHex ?? null,
         paperKind: snap.paperKind ?? null,
         quantity: qty,
+        ...(notebookLineTwoSided(line.files) ? { twoSided: true as const } : {}),
       },
     };
   }

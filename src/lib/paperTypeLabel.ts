@@ -1,6 +1,7 @@
 import { dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
 import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
-import { isSublimationFilePaperType, sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
+import { isSublimationFilePaperType } from "@/lib/sublimation/sublimationConstants";
+import { printSideFromPaperType } from "@/lib/printSides";
 import {
   BUSINESS_CARD_BACK_PAPER_TYPE,
   BUSINESS_CARD_FRONT_PAPER_TYPE,
@@ -53,7 +54,7 @@ export function formatPaperTypeLabel(
     default: {
       if (dtfZoneIdFromPaperType(paper)) return "DTF";
       if (uvZoneIdFromPaperType(paper)) return "UV";
-      const side = sublimationSideFromPaperType(paper);
+      const side = printSideFromPaperType(paper);
       if (side) return side === "back" ? upload.fileKindBack : upload.fileKindFront;
       if (isSublimationFilePaperType(paper)) return "SUBL";
       const otherMatch = paper.match(/^other:(.+)x(.+)$/);

@@ -17,3 +17,14 @@ describe("notebookOrderStockQuantityFromFiles", () => {
     expect(notebookOrderStockQuantityFromFiles([{ copies: -2 }, { copies: 3 }])).toBe(3);
   });
 });
+
+describe("notebookOrderStockQuantityFromFiles — two-sided", () => {
+  it("does not count the back cover file", () => {
+    expect(
+      notebookOrderStockQuantityFromFiles([
+        { copies: 10, paperType: "notebook:front" },
+        { copies: 10, paperType: "notebook:back" },
+      ]),
+    ).toBe(10);
+  });
+});

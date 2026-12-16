@@ -57,6 +57,7 @@ import { ShopListingSection, type ShopListingHandle } from "./ShopListingSection
 import { isStockPhotoKey } from "@/lib/stock/unified/photoKey";
 import { itemTakesComponent, MAX_COMPONENT_QUANTITY } from "@/lib/stock/unified/variantComponent";
 import { MUGS_CATEGORY_CODE, PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { NOTEBOOKS_CATEGORY_CODE } from "@/lib/notebook/notebookVariant";
 import { PuzzleCardSection, applyPuzzleCard, puzzleCardDraft, puzzleCardDraftChanged, type PuzzleCardDraft } from "./PuzzleCardSection";
 import { VariantComponentSection } from "./VariantComponentSection";
 import { VariantPhotoCell } from "./VariantPhotoCell";
@@ -512,9 +513,12 @@ export function StockItemModal({
 
   // «Состав» and «Печать на второй стороне»: sublimation items (mugs have their own order line).
   // Also shown while a variant still has either, so it can be taken off.
+  // Notebooks: only the second side (the back cover, «Печать с двух сторон» in the order).
+  const isNotebookCategory: boolean = category.code === NOTEBOOKS_CATEGORY_CODE;
   const showComponents: boolean =
     category.kind === StockCategoryKind.Product &&
-    ((methods.includes(PrintMethod.Sublimation) && category.code !== MUGS_CATEGORY_CODE) ||
+    (isNotebookCategory ||
+      (methods.includes(PrintMethod.Sublimation) && category.code !== MUGS_CATEGORY_CODE) ||
       drafts.some((d) => d.componentVariantId || d.secondSidePrice));
   const isPillow: boolean = category.code === PILLOWS_CATEGORY_CODE;
 
@@ -1210,6 +1214,7 @@ export function StockItemModal({
               drafts={drafts}
               saved={item?.variants ?? []}
               canLink={itemTakesComponent({ printMethods: methods, category })}
+              secondSideOnly={isNotebookCategory && !drafts.some((d) => d.componentVariantId)}
               disabled={saving}
               onPatch={patchDraft}
             />

@@ -81,6 +81,20 @@ const lfFile = {
 };
 
 describe("expandToOneFilePerLine", () => {
+  it("keeps a two-sided notebook whole (front + back cover), splits other notebook files", () => {
+    const nbFile = { fileName: "f.png", fileUrl: "uploads/f", copies: 5, color: "color" as const };
+    const twoSided = {
+      productType: "notebook" as const,
+      files: [
+        { ...nbFile, paperType: "notebook:front" },
+        { ...nbFile, fileName: "b.png", paperType: "notebook:back" },
+      ],
+    };
+    expect(expandToOneFilePerLine([twoSided])).toEqual([twoSided]);
+    const twoDesigns = { productType: "notebook" as const, files: [nbFile, { ...nbFile, fileName: "g.png" }] };
+    expect(expandToOneFilePerLine([twoDesigns])).toHaveLength(2);
+  });
+
   it("keeps a large-format «Пакет файлов» line whole (one print per file)", () => {
     const files = Array.from({ length: 120 }, (_, i) => ({ ...lfFile, fileName: `${i}.png`, copies: 1 }));
     const line = {

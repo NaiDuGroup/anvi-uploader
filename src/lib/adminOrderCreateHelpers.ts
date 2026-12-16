@@ -25,6 +25,7 @@ import {
 } from "@/lib/orderProcurement";
 import { mugOrderStockQuantityFromFiles } from "@/lib/mug/mugOrderStockQuantity";
 import { notebookOrderStockQuantityFromFiles } from "@/lib/notebook/notebookOrderStockQuantity";
+import { notebookLineTwoSided, notebookPieceFiles, notebookSideFromPaperType } from "@/lib/notebook/notebookSides";
 import { penOrderStockQuantityFromFiles } from "@/lib/pen/penOrderStockQuantity";
 import { consumeMugLineStock } from "@/lib/mug/mugOrderStock";
 import { consumeNotebookLineStock } from "@/lib/notebook/notebookOrderStock";
@@ -172,7 +173,8 @@ function fileCopies(file: object): number | undefined {
  * Sheet products (business cards, flyers) are exempt: a double-sided run
  * carries front and back in the same line and splitting them would bill (and
  * impose) two separate runs. DTF, UV and sublimation lines are exempt too:
- * their files are the print zones / transfers of one run. A large-format
+ * their files are the print zones / transfers of one run; so is a two-sided
+ * notebook (front and back cover files, `notebook:<side>`). A large-format
  * «Пакет файлов» line (`lfFileBatch`) is exempt as well: its files are the
  * unique artworks of one run (e.g. 1000 stickers, one print each). So is a
  * large-format «Резка по контуру» line: its files are the artworks of one
@@ -191,6 +193,9 @@ export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
       line.productType === "dtf_apparel" ||
       line.productType === "uv_print" ||
       line.productType === "sublimation_print" ||
+      // A two-sided notebook: front and back cover of the same notebooks.
+      (line.productType === "notebook" &&
+        line.files.some((f) => notebookSideFromPaperType((f as { paperType?: string | null }).paperType) != null)) ||
       line.productType === CUSTOM_ITEM_PRODUCT_TYPE ||
       (line.productType === "large_format_print" && (line.lfFileBatch === true || line.contourCut != null)) ||
       // «Наклейки на листе» · «Пакет файлов»: the designs of one pooled run.
@@ -360,6 +365,10 @@ export async function resolveAdminOrderLineProducts(
   }
 
   if (isNotebook) {
+    // «Печать с двух сторон»: the back cover goes with the front of the same notebooks.
+    if (notebookLineTwoSided(line.files) && notebookPieceFiles(line.files).length === 0) {
+      throw new AdminOrderResolveError("notebook_front_file_required");
+    }
     if (line.notebookOther) {
       notebookExtras = {
         stockVariantId: null,

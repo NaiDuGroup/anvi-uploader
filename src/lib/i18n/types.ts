@@ -1862,6 +1862,20 @@ export interface TranslationDictionary {
   };
   notebook: {
     productNotebook: string;
+    /** «Печать с двух сторон»: back cover of a notebook (order wizard, stock card). */
+    backSide: {
+      checkbox: string;
+      /** After the surcharge: «за шт.». */
+      perPiece: string;
+      /** Staff view of a dealer row whose card has no dealer back-cover price. */
+      dealerPricePending: string;
+      sides: { front: string; back: string };
+      missingBack: string;
+      /** Order summary: «двусторонняя печать». */
+      twoSided: string;
+      stockTitle: string;
+      stockHint: string;
+    };
     notebookDesignerHint: string;
     notebookUploadHint: string;
     chooseTemplate: string;

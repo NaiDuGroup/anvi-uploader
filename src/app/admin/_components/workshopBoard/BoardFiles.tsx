@@ -5,7 +5,7 @@ import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import { ThermosLidHint } from "@/components/ThermosLidHint";
 import type { WorkshopBoardFile } from "@/lib/workshopBoard/types";
-import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
+import { printSideFromPaperType } from "@/lib/printSides";
 import { lineFileCopiesSummary } from "@/lib/workshopBoard/fileCopiesSummary";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
@@ -71,8 +71,8 @@ export function FileThumbnailStrip({
       {/* Full names, wrapped and selectable: people write print parameters into the file name. */}
       <ul className="space-y-1 text-[10px] leading-tight" data-testid="board-file-names">
         {listed.map((f) => {
-          // Two-sided sublimation (pillows): which side the file prints on.
-          const side = sublimationSideFromPaperType(f.paperType);
+          // Two-sided pillows and notebooks: which side the file prints on.
+          const side = printSideFromPaperType(f.paperType);
           return (
           <li key={f.id} className="min-w-0">
             <p className="text-[11px] font-medium leading-snug text-gray-800 [overflow-wrap:anywhere]">

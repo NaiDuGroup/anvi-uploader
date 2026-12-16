@@ -263,6 +263,8 @@ import { SublimationLineEditor } from "@/app/admin/_components/sublimation/Subli
 import type { SublimationCatalogJson } from "@/lib/sublimation/dto";
 import type { SublimationLineInput } from "@/lib/sublimation/sublimationLineInput";
 import { PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
+import { NOTEBOOK_LAYOUT_PAPER_TYPE, NOTEBOOK_SIDES, notebookSideFilePaperType, notebookSideFromPaperType } from "@/lib/notebook/notebookSides";
+import { notebookOffersSecondSide, notebookSecondSideUnitMdl, withNotebookSecondSide } from "@/lib/notebook/notebookSecondSide";
 import {
   quoteSublimationDraft,
   sublimationDraftFromLineData,
@@ -904,6 +906,11 @@ interface SlotAssign {
   paperPrint: SlotPaperPrint | null;
   /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `copiesStr`. */
   customItem?: { name: string; comment: string } | null;
+  /**
+   * Notebook «Печать с двух сторон» (variants with a second-side price): the
+   * front cover is the row file, the back one rides in `zoneFiles.back`.
+   */
+  nbTwoSided?: boolean;
   /** Preserved layout JSON for mug/notebook/pen rows (esp. edit mode). */
   mugLayoutData?: MugLayoutData | null;
   notebookLayoutData?: NotebookLayoutData | null;
@@ -1196,6 +1203,8 @@ function slotFileZones(a: SlotAssign): readonly { id: string }[] {
   if (a.productType === "uv_print") return a.uv?.zones ?? [];
   // A two-sided pillow: front and back; inside a «Набор» the line is one-sided.
   if (a.productType === "sublimation_print" && !a.giftSet) return sublimationDraftSides(a.sublimation);
+  // A two-sided notebook: front and back cover (a «Набор» notebook is one-sided).
+  if (a.productType === "notebook" && !a.giftSet && a.nbTwoSided) return NOTEBOOK_SIDES.map((id) => ({ id }));
   return [];
 }
 
@@ -1367,7 +1376,7 @@ function designerUvLine(a: SlotAssign, uvCatalog: UvCatalogJson): UvLineData | n
   if (!item) return null;
   const quantity: number = Math.max(1, parseAdminCopiesInput(a.copiesStr) ?? 1);
   try {
-    return buildUvLineData(
+    const data = buildUvLineData(
       {
         source: "stock",
         variantId: item.id,
@@ -1385,9 +1394,53 @@ function designerUvLine(a: SlotAssign, uvCatalog: UvCatalogJson): UvLineData | n
       a.lfCustomerType,
       { item, settings: uvCatalog.settings, inkCosts: uvCatalog.inkCosts },
     );
+    // «Печать с двух сторон»: the back cover's surcharge and its print.
+    return notebookRowTwoSided(a) ? withNotebookSecondSide(data, item, a.lfCustomerType) : data;
   } catch {
     return null;
   }
+}
+
+/**
+ * Tag of a notebook row's own file: its cover on a two-sided row; a file that
+ * named a cover before (the back was switched off) becomes a plain notebook
+ * layout; else none (the stored tag stays).
+ */
+function notebookFilePaperType(a: SlotAssign, existingPaperType: string | null): string | undefined {
+  if (notebookRowTwoSided(a)) {
+    const side: string | null = slotRowZoneId(a, existingPaperType);
+    return side ? notebookSideFilePaperType(side) : undefined;
+  }
+  return notebookSideFromPaperType(existingPaperType) ? NOTEBOOK_LAYOUT_PAPER_TYPE : undefined;
+}
+
+/** A notebook row printed on both covers (outside a «Набор»). */
+function notebookRowTwoSided(a: SlotAssign): boolean {
+  return a.productType === "notebook" && !a.giftSet && Boolean(a.nbTwoSided);
+}
+
+/**
+ * Notebook row: the back cover stays only while the picked variant offers it
+ * (or the row already carries a stored back file); otherwise it goes with its
+ * file. A variant missing from the catalog keeps the row as it is.
+ */
+function withNotebookSides(a: SlotAssign, uvCatalog: UvCatalogJson): SlotAssign {
+  if (!a.nbTwoSided) return a;
+  let keep: boolean = a.productType === "notebook" && !a.giftSet;
+  if (keep && a.nbPick?.type === "catalog") {
+    const pickId: string = a.nbPick.productId;
+    const item = uvCatalog.items.find((i) => i.id === pickId);
+    if (item && !notebookOffersSecondSide(item) && !a.zoneFiles?.back?.existing) keep = false;
+  } else if (keep) {
+    keep = Boolean(a.zoneFiles?.back?.existing);
+  }
+  if (keep) return a;
+  const zoneFix = reconcileZoneFiles([], a.rowZoneId, a.productType === "notebook" ? a.zoneFiles : null);
+  return {
+    ...a,
+    nbTwoSided: false,
+    ...(a.productType === "notebook" ? { zoneFiles: zoneFix.zoneFiles ?? null, rowZoneId: zoneFix.rowZoneId ?? null } : {}),
+  };
 }
 
 /** Catalog price per piece: notebooks / pens by run size and customer type (UV catalog), else the dealer price for dealers or the retail sell price. */
@@ -1399,7 +1452,10 @@ function catalogUnitMdl(
   uvCatalog: UvCatalogJson,
 ): number | null {
   const uvLine: UvLineData | null = designerUvLine(a, uvCatalog);
-  if (uvLine) return round2(uvLine.pricing.unitItemPriceMdl);
+  // A dealer's back cover without a dealer price: the studio prices the row.
+  if (uvLine) return uvLine.pricing.priceNotSet ? null : round2(uvLine.pricing.unitItemPriceMdl);
+  // Not in the UV catalog: the back cover has no price here.
+  if (notebookRowTwoSided(a)) return null;
   const pick =
     a.productType === "mug"
       ? a.mugPick
@@ -2812,11 +2868,14 @@ async function buildAdminOrderUpdateLines(
             color: "color",
             paperType: "large_format",
           });
-        } else if (
-          a.productType === "mug" ||
-          a.productType === "notebook" ||
-          a.productType === "pen"
-        ) {
+        } else if (a.productType === "notebook") {
+          const copies = parseAdminCopiesInput(a.copiesStr);
+          if (copies === null) throw new Error("Invalid copies");
+          const paperType: string | undefined = notebookFilePaperType(a, null);
+          files.push({ fileName, fileUrl, copies, color: "color", ...(paperType ? { paperType } : {}) });
+          // «Печать с двух сторон»: the back cover file.
+          files.push(...(await zoneUpdateFiles(slot, a, null, copies, uploadArtwork, onFileStatus)));
+        } else if (a.productType === "mug" || a.productType === "pen") {
           const copies = parseAdminCopiesInput(a.copiesStr);
           if (copies === null) throw new Error("Invalid copies");
           files.push({ fileName, fileUrl, copies, color: "color" });
@@ -2904,11 +2963,18 @@ async function buildAdminOrderUpdateLines(
             color: "color",
             paperType: "large_format",
           });
-        } else if (
-          a.productType === "mug" ||
-          a.productType === "notebook" ||
-          a.productType === "pen"
-        ) {
+        } else if (a.productType === "notebook") {
+          const paperType: string | undefined = notebookFilePaperType(a, slot.existingFile.paperType);
+          files.push({
+            fileId: slot.existingFile.id,
+            copies,
+            color: "color",
+            ...(paperType ? { paperType } : {}),
+          });
+          files.push(
+            ...(await zoneUpdateFiles(slot, a, slot.existingFile.paperType, copies, uploadArtwork, onFileStatus)),
+          );
+        } else if (a.productType === "mug" || a.productType === "pen") {
           files.push({
             fileId: slot.existingFile.id,
             copies,
@@ -3909,6 +3975,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 typeof line.notebookProductSnapshot === "object"
                   ? (line.notebookProductSnapshot as Record<string, unknown>)
                   : null;
+              // «Печать с двух сторон»: the back cover file rides on the row.
+              if (rowIdx === 0 && storedRowZoneId) {
+                base.nbTwoSided = true;
+                base.rowZoneId = storedRowZoneId;
+                base.zoneFiles = storedZoneFileEntries();
+              }
             }
             if (pt === "pen") {
               // Pen ids are unified variant ids.
@@ -5287,6 +5359,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       next = withCarriedDraftQuantity(withSublimationDraft(next, sublimationCatalog), carried);
       // A pen / notebook (UV) or mug (sublimation) picked → that product's own line.
       next = convertPickedDesignerItem(prevRow, next, designerCatalogs);
+      next = withNotebookSides(next, uvCatalog);
       return { ...prev, [id]: next };
     });
   }
@@ -5872,11 +5945,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     removeSlotIds([sourceSlotId]);
   }
 
-  /** Other rows of the same product (DTF / UV) whose only file may move into a zone of `selfId`. */
-  function zoneFileCandidates(selfId: string, productType: ProductType): ZoneFileCandidate[] {
+  /**
+   * Other rows of the same product (DTF / UV) whose only file may move into a zone of `selfId`;
+   * `productType` null = a row of any product (a notebook's back cover often comes in as a paper row).
+   */
+  function zoneFileCandidates(selfId: string, productType: ProductType | null): ZoneFileCandidate[] {
     return slots.flatMap((o, oi) => {
       const oa = assignBySlot[o.id];
-      if (o.id === selfId || oa?.productType !== productType || oa.giftSet) return [];
+      if (o.id === selfId || !oa || (productType != null && oa.productType !== productType) || oa.giftSet) return [];
       if (o.linkUrl || !(o.file || o.existingFile || o.reuse)) return [];
       if (Object.values(oa.zoneFiles ?? {}).some(zoneFileHasArtwork)) return [];
       return [
@@ -5904,21 +5980,88 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       );
     }
     const entry = a.zoneFiles?.[zone.id];
+    // A notebook's back cover: the same exact print size as the front.
+    const nbSize: PrintSizeCm | null = a.productType === "notebook" ? notebookRowPrintSize(a) : null;
     return (
       <ZoneFileField
         fileName={zoneFileHasArtwork(entry) ? zoneFileName(entry) : null}
         file={entry?.file ?? null}
         fileId={entry?.file ? null : (entry?.existing?.id ?? null)}
         metaText={entry?.reuse?.metaText ?? null}
-        declared={exactSizeFor(a, uvZoneFilePaperType(zone.id)) ?? zoneDeclaredSize(a, zone.id, dtfCatalog)}
-        exact={exactSizeFor(a, uvZoneFilePaperType(zone.id)) !== null}
+        declared={nbSize ?? exactSizeFor(a, uvZoneFilePaperType(zone.id)) ?? zoneDeclaredSize(a, zone.id, dtfCatalog)}
+        exact={nbSize != null || exactSizeFor(a, uvZoneFilePaperType(zone.id)) !== null}
         metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
-        candidates={zoneFileCandidates(s.id, a.productType)}
+        candidates={zoneFileCandidates(s.id, a.productType === "notebook" ? null : a.productType)}
         onUpload={(file) => setSlotZoneFile(s.id, zone.id, { file })}
         onPick={(sourceId) => moveSlotFileToZone(s.id, zone.id, sourceId)}
         onClear={() => setSlotZoneFile(s.id, zone.id, null)}
         t={t}
       />
+    );
+  }
+
+  /** Print size of a catalog notebook row's covers (cm); null off the catalog. */
+  function notebookRowPrintSize(a: SlotAssign): PrintSizeCm | null {
+    if (a.nbPick?.type !== "catalog") return null;
+    const p = nbById.get(a.nbPick.productId);
+    const w = Number(p?.printWidthCm);
+    const h = Number(p?.printHeightCm);
+    return w > 0 && h > 0 ? { widthCm: w, heightCm: h } : null;
+  }
+
+  /** Turns the notebook back cover on / off; off drops the back file. */
+  function setNotebookTwoSided(slotId: string, on: boolean): void {
+    updateSlot(slotId, on ? { nbTwoSided: true } : { nbTwoSided: false, zoneFiles: null, rowZoneId: null });
+  }
+
+  /**
+   * «Печать с двух сторон» of a catalog notebook whose card offers it: the
+   * checkbox with the surcharge, then the front (row file) and back cover files.
+   */
+  function renderNotebookSides(s: AdminWizardSlot, a: SlotAssign): ReactNode {
+    if (a.giftSet || a.nbPick?.type !== "catalog") return null;
+    const pickId: string = a.nbPick.productId;
+    const item = uvCatalog.items.find((i) => i.id === pickId);
+    if (!a.nbTwoSided && !notebookOffersSecondSide(item)) return null;
+    const nt = t.notebook.backSide;
+    const surcharge: number | null = notebookSecondSideUnitMdl(item, a.lfCustomerType === "dealer" ? "dealer" : "retail");
+    const backMissing: boolean = Boolean(a.nbTwoSided) && !zoneFileHasArtwork(a.zoneFiles?.back);
+    return (
+      <div className="space-y-1" data-testid="nb-two-sided">
+        <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-gray-800">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-gray-300"
+            checked={Boolean(a.nbTwoSided)}
+            onChange={(ev) => setNotebookTwoSided(s.id, ev.target.checked)}
+            data-testid="nb-two-sided-toggle"
+          />
+          {nt.checkbox}
+          {surcharge != null ? (
+            <span className="text-gray-500">
+              +{formatAmountMdl(surcharge, t.admin.currency)} {nt.perPiece}
+            </span>
+          ) : (
+            <span className="text-amber-700">{dealerMode ? t.cabinet.newOrder.studioPricesLine : nt.dealerPricePending}</span>
+          )}
+        </label>
+        {a.nbTwoSided &&
+          NOTEBOOK_SIDES.map((side) => (
+            <div key={side} className="flex flex-wrap items-center gap-1.5" data-testid={`nb-side-${side}`}>
+              <span className="w-28 shrink-0 text-[12px] font-semibold text-gray-700">{nt.sides[side]}</span>
+              <div className="min-w-0 flex-1">{renderSlotZoneFile(s, a, { id: side })}</div>
+            </div>
+          ))}
+        {backMissing && (
+          <p
+            data-testid="nb-missing-back"
+            className="flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-medium text-amber-900"
+          >
+            <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+            {nt.missingBack}
+          </p>
+        )}
+      </div>
     );
   }
 
@@ -6212,6 +6355,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (a.productType !== kind) continue;
       if (!pick) return np.blockPickItem;
       if (pick.type === "catalog" && !pick.productId) return np.blockPickItem;
+      // «Печать с двух сторон» needs the back cover file (without it the line is one-sided).
+      if (kind === "notebook" && notebookRowTwoSided(a) && !zoneFileHasArtwork(a.zoneFiles?.back)) {
+        return t.notebook.backSide.missingBack;
+      }
       const v = uploadOk[s.id];
       if (pick.type === "catalog" && !s.linkUrl) {
         if (v === null || v === undefined) return np.blockLayoutChecking;
@@ -6795,7 +6942,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         const designerCopies = parseAdminCopiesInput(a.copiesStr);
         if (designerCopies === null) throw new Error("Invalid copies");
         const uploaded = await upload(localFile);
-        lines.push(designerCreateLine(a, uploaded, designerCopies));
+        const line = designerCreateLine(a, uploaded, designerCopies);
+        if (notebookRowTwoSided(a)) {
+          // «Печать с двух сторон»: the front cover is the row file, the back one rides on the line.
+          line.files = [
+            { ...line.files[0]!, paperType: notebookFilePaperType(a, null) },
+            ...(await slotZoneCreateFiles(a, designerCopies, upload)),
+          ];
+        }
+        lines.push(line);
       } else if (a.productType === "large_format_print") {
         const bulkCount: number = slotBulkCount(slot);
         const qty =
@@ -7607,7 +7762,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       let product = "—";
       if (a?.productType === "paper_print") product = t.mug.productPaperPrint;
       else if (a?.productType === "mug") product = `${t.sublimation.productType} · ${t.mug.productMug}`;
-      else if (a?.productType === "notebook") product = `${t.uv.productType} · ${t.notebook.productNotebook}`;
+      else if (a?.productType === "notebook")
+        product = [t.uv.productType, t.notebook.productNotebook, notebookRowTwoSided(a) ? t.notebook.backSide.twoSided : null]
+          .filter(Boolean)
+          .join(" · ");
       else if (a?.productType === "pen") product = `${t.uv.productType} · ${t.admin.productTypePen}`;
       else if (a?.productType === "large_format_print") {
         // Sheet material: «Широкий формат · 2 листа A1», as on step 1.
@@ -7653,6 +7811,17 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             : product,
         copies: cop,
         ...(a?.productType === "sublimation_print" && !gs ? { sideFiles: sublimationConfirm(s, a).sideFiles } : {}),
+        ...(a && notebookRowTwoSided(a)
+          ? {
+              sideFiles: NOTEBOOK_SIDES.map((side) => ({
+                label: t.notebook.backSide.sides[side],
+                name:
+                  (side === slotRowZoneId(a, s.existingFile?.paperType ?? null)
+                    ? slotArtworkName(s)
+                    : zoneFileName(a.zoneFiles?.[side])) ?? null,
+              })),
+            }
+          : {}),
         ...(setInfo
           ? {
               set: {
@@ -8177,8 +8346,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                           uvCatalog,
                         );
                         const designerUv: UvLineData | null = designerUvLine(a, uvCatalog);
+                        // A dealer's back cover without a dealer price: no sum to show (the studio prices it; said by the checkbox).
+                        const designerUvUnpriced: boolean =
+                          designerUv?.pricing.priceNotSet === true && !a.giftSet && parsedLinePriceMdl(a.linePriceStr) == null;
                         const designerUvPanel =
-                          designerUv && (a.productType === "notebook" || a.productType === "pen") ? (
+                          designerUv && !designerUvUnpriced && (a.productType === "notebook" || a.productType === "pen") ? (
                             <UvProfitPanel
                               data={designerUv}
                               t={t}
@@ -8699,6 +8871,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         )}
                                       </div>
                                     ) : null}
+                                    {renderNotebookSides(s, a)}
                                   </div>
                                 </div>
                               )}
