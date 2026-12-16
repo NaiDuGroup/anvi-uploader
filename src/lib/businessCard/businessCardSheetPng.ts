@@ -54,6 +54,12 @@ export interface BusinessCardSheetPngInput {
    * studio lines), `cover` crops the overflow, `contain` fits it inside on white.
    */
   artworkFit?: BusinessCardArtworkFit;
+  /**
+   * Grey guillotine line around the block (default true). Off for sheets cut
+   * on the Purcell: the plotter cuts every card, a printed frame would only
+   * show beside the cut.
+   */
+  outline?: boolean;
 }
 
 export type BusinessCardArtworkFit = "fill" | "cover" | "contain";
@@ -126,6 +132,7 @@ async function buildSideSheet(
   side: BusinessCardSheetSide,
   generateMissingBleed: BusinessCardSheetPngInput["generateMissingBleed"],
   artworkFit: BusinessCardArtworkFit = "fill",
+  outline = true,
 ): Promise<Buffer> {
   const source = isPdfArtwork(side.buffer)
     ? await pdfArtworkToPng(side.buffer, BUSINESS_CARD_SHEET_DPI)
@@ -194,11 +201,15 @@ async function buildSideSheet(
   })
     .composite([
       ...cards,
-      {
-        input: outlineSvg(sheetWidthPx, sheetHeightPx, businessCardBlockRectPx(layout)),
-        left: 0,
-        top: 0,
-      },
+      ...(outline
+        ? [
+            {
+              input: outlineSvg(sheetWidthPx, sheetHeightPx, businessCardBlockRectPx(layout)),
+              left: 0,
+              top: 0,
+            },
+          ]
+        : []),
     ])
     .png()
     .toBuffer();
@@ -228,7 +239,7 @@ export async function buildBusinessCardSheetPngs(
   return Promise.all(
     input.sides.map(async (side) => ({
       label: side.label,
-      png: await buildSideSheet(input.layout, side, input.generateMissingBleed, input.artworkFit),
+      png: await buildSideSheet(input.layout, side, input.generateMissingBleed, input.artworkFit, input.outline !== false),
     })),
   );
 }

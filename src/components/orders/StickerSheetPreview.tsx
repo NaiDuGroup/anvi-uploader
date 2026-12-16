@@ -71,7 +71,7 @@ export function StickerSheetPreview({
       }
     }
   }
-  const halves = data.format === "A4+";
+  const halves = data.format === "A4+" && data.halves !== false;
   const kayma = Math.max(0, data.kaymaMm ?? 0);
 
   const slotShape = (x: number, y: number, props: Record<string, unknown>) =>

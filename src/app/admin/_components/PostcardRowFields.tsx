@@ -7,6 +7,7 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { AdminSheetPaperJson } from "@/lib/businessCard/toAdminSheetPaperJson";
 import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
 import {
+  POSTCARD_BLEED_CM,
   POSTCARD_LAMINATIONS,
   POSTCARD_MAX_CREASE_LINES,
   POSTCARD_PURPOSES,
@@ -16,6 +17,7 @@ import {
   type PostcardLineInfo,
   type PostcardSettings,
   type PostcardSheetFormat,
+  postcardSheetPreview,
 } from "@/lib/postcard/postcard";
 import type { PostcardDraft } from "@/lib/postcard/postcardDraft";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
@@ -164,7 +166,6 @@ export function PostcardFinishingFields({
     pricing && pricing.quantity > 0 ? (Math.round((pricing.totalSellPriceMdl / pricing.quantity) * 100) / 100).toFixed(2) : null;
   const stockShort = paper != null && pricing != null && paper.stockSheets < paperSheetsNeeded;
   const unpriced = pc != null && !(pc.printRatePerPassMdl > 0);
-  const marginMm = draft.figuredCut && !draft.wholeSheet ? settings.figuredCutMarginMm : 0;
 
   const lines: [string, number][] = pc
     ? ([
@@ -228,21 +229,17 @@ export function PostcardFinishingFields({
       <div className="flex gap-2 rounded-lg border border-gray-100 bg-gray-50/80 p-2 text-[11px] leading-relaxed text-gray-800">
         {layout && layout.cardsPerSheet > 0 ? (
           <StickerSheetPreview
-            data={{
-              shape: draft.roundedCorners && !draft.wholeSheet ? "rounded" : "rect",
+            data={postcardSheetPreview({
               format: effectiveFormat,
-              cut: draft.figuredCut && !draft.wholeSheet,
-              sheetWidthCm: spec.widthCm,
-              sheetHeightCm: spec.heightCm,
-              marginMm,
-              columns: layout.columns,
-              rows: layout.rows,
-              slotWidthCm: layout.slotWidthCm,
-              slotHeightCm: layout.slotHeightCm,
-              gapCm: layout.gapCm,
-              marginXCm: layout.marginXCm,
-              marginYCm: layout.marginYCm,
-            }}
+              // The grid's footprint is trim + bleed (turned with the grid).
+              trimWidthCm: (layout.rotated ? layout.slotHeightCm : layout.slotWidthCm) - 2 * POSTCARD_BLEED_CM,
+              trimHeightCm: (layout.rotated ? layout.slotWidthCm : layout.slotHeightCm) - 2 * POSTCARD_BLEED_CM,
+              wholeSheet: draft.wholeSheet,
+              figuredCut: draft.figuredCut,
+              roundedCorners: draft.roundedCorners,
+              layout,
+              settings,
+            })}
             imageUrl={artUrl}
             fillColor="#ffe4e6"
             maxHeightPx={140}

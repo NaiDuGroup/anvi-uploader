@@ -13,13 +13,18 @@
 import sharp from "sharp";
 import {
   PDFDocument,
+  StandardFonts,
+  type PDFOperator,
   type PDFRef,
   concatTransformationMatrix,
+  degrees,
   drawObject,
   popGraphicsState,
   pushGraphicsState,
+  rgb,
 } from "pdf-lib";
 import { cmToPt } from "@/lib/largeFormat/rollLayoutPdfCore";
+import { registrationMarkOperators } from "@/lib/largeFormat/cutFramePdf";
 
 export interface BusinessCardSheetPdfPage {
   /** The sheet raster for one printed side (already turned for duplex if needed). */
@@ -124,6 +129,128 @@ function embedPngPassThrough(doc: PDFDocument, p: ParsedPng): PDFRef {
   return doc.context.register(stream);
 }
 
+/** Ricoh slug line: ASCII text in Helvetica, sheet coordinates (mm, top-left origin). */
+export interface SheetPdfSlug {
+  text: string;
+  /** Baseline start (mm from the sheet's left / top edge). */
+  xMm: number;
+  yMm: number;
+  sizePt: number;
+  /** 90 = reads bottom-to-top (a slug in a side margin). */
+  rotateDeg?: 0 | 90;
+}
+
+export interface SheetPdfPage {
+  /** Index into the raster list: a raster used by many pages is embedded once. */
+  image: number;
+  /** Physical sheet the raster covers. */
+  widthCm: number;
+  heightCm: number;
+  /**
+   * The page shows only this window of the sheet (mm, top-left origin) — the
+   * Purcell cut plane, printed at 100 % centred on the paper. Default: the
+   * whole sheet.
+   */
+  windowMm?: { xMm: number; yMm: number; widthMm: number; heightMm: number };
+  /** CameraCut marks 10 mm inside this rectangle of the sheet (mm, top-left origin). */
+  marksMm?: { xMm: number; yMm: number; widthMm: number; heightMm: number };
+  slug?: SheetPdfSlug | null;
+}
+
+const MM = 72 / 25.4;
+
+/**
+ * Sheet pages for the Ricoh from 300 DPI sheet rasters. Each raster is embedded
+ * ONCE (lossless PNG pass-through) and drawn on every page that uses it, so a
+ * run of N identical sheets costs one raster. Pages may carry CameraCut marks
+ * and a slug line, drawn as vectors over the raster; with `landscape` a
+ * portrait page is turned 90° clockwise (top of the sheet → right edge), every
+ * page alike so duplex registration is unchanged.
+ */
+export async function buildSheetPdf(
+  images: readonly Buffer[],
+  pages: readonly SheetPdfPage[],
+  meta?: { title?: string; landscape?: boolean },
+): Promise<Uint8Array> {
+  if (pages.length === 0) throw new Error("business_card_layout_no_sides");
+  const doc = await PDFDocument.create();
+  if (meta?.title) doc.setTitle(meta.title);
+  doc.setProducer("anvi print");
+  doc.setCreator("anvi print");
+
+  const refs = new Map<number, PDFRef>();
+  const refOf = async (i: number): Promise<PDFRef> => {
+    let ref = refs.get(i);
+    if (!ref) {
+      const png = images[i];
+      if (!png) throw new Error("business_card_layout_no_sides");
+      ref = embedPngPassThrough(doc, await passThroughPng(png));
+      refs.set(i, ref);
+    }
+    return ref;
+  };
+  const font = pages.some((p) => p.slug) ? await doc.embedFont(StandardFonts.Helvetica) : null;
+
+  for (const page of pages) {
+    if (!(page.widthCm > 0) || !(page.heightCm > 0)) {
+      throw new Error("business_card_layout_bad_sheet_size");
+    }
+    const ref = await refOf(page.image);
+    const sheetW = cmToPt(page.widthCm);
+    const sheetH = cmToPt(page.heightCm);
+    const sheetHmm = page.heightCm * 10;
+    const win = page.windowMm ?? { xMm: 0, yMm: 0, widthMm: page.widthCm * 10, heightMm: sheetHmm };
+    const winW = win.widthMm * MM;
+    const winH = win.heightMm * MM;
+    const turn = Boolean(meta?.landscape) && winH > winW;
+    const pageW = turn ? winH : winW;
+    const pageH = turn ? winW : winH;
+    const pdfPage = doc.addPage([pageW, pageH]);
+    const name = pdfPage.node.newXObject("Sheet", ref);
+    // Sheet space (pt, bottom-left origin) → page: window to the origin, then the turn.
+    const ops: PDFOperator[] = [pushGraphicsState()];
+    if (turn) ops.push(concatTransformationMatrix(0, -1, 1, 0, 0, winW));
+    if (page.windowMm) ops.push(concatTransformationMatrix(1, 0, 0, 1, -win.xMm * MM, -(sheetHmm - win.yMm - win.heightMm) * MM));
+    ops.push(
+      pushGraphicsState(),
+      concatTransformationMatrix(sheetW, 0, 0, sheetH, 0, 0),
+      drawObject(name),
+      popGraphicsState(),
+    );
+    if (page.marksMm) {
+      const m = page.marksMm;
+      ops.push(
+        pushGraphicsState(),
+        concatTransformationMatrix(1, 0, 0, 1, m.xMm * MM, (sheetHmm - m.yMm - m.heightMm) * MM),
+        ...registrationMarkOperators(m.widthMm, m.heightMm),
+        popGraphicsState(),
+      );
+    }
+    pdfPage.pushOperators(...ops);
+    if (page.slug && font) {
+      const sl = page.slug;
+      pdfPage.drawText(asciiSlug(sl.text), {
+        x: sl.xMm * MM,
+        y: (sheetHmm - sl.yMm) * MM,
+        size: sl.sizePt,
+        font,
+        color: rgb(0, 0, 0),
+        ...(sl.rotateDeg === 90 ? { rotate: degrees(90) } : {}),
+      });
+    }
+    pdfPage.pushOperators(popGraphicsState());
+    // The page is the finished print size (no extra margins).
+    pdfPage.setTrimBox(0, 0, pageW, pageH);
+  }
+
+  return doc.save({ useObjectStreams: false });
+}
+
+/** Helvetica (WinAnsi) only: anything outside printable ASCII becomes «?». */
+export function asciiSlug(text: string): string {
+  return text.replace(/[^\x20-\x7e]/g, "?");
+}
+
 /**
  * One page per sheet side, in the given order. Each page's MediaBox is the
  * physical sheet, the raster stretched over the whole page (its pixel size is
@@ -133,39 +260,9 @@ export async function buildBusinessCardSheetPdf(
   pages: readonly BusinessCardSheetPdfPage[],
   meta?: { title?: string; landscape?: boolean },
 ): Promise<Uint8Array> {
-  if (pages.length === 0) throw new Error("business_card_layout_no_sides");
-  const doc = await PDFDocument.create();
-  if (meta?.title) doc.setTitle(meta.title);
-  doc.setProducer("anvi print");
-  doc.setCreator("anvi print");
-
-  for (const page of pages) {
-    if (!(page.widthCm > 0) || !(page.heightCm > 0)) {
-      throw new Error("business_card_layout_bad_sheet_size");
-    }
-    const parsed = await passThroughPng(page.png);
-    const ref = embedPngPassThrough(doc, parsed);
-    const widthPt = cmToPt(page.widthCm);
-    const heightPt = cmToPt(page.heightCm);
-    // Workshop wants landscape pages: a portrait sheet is laid on its side,
-    // turned 90° clockwise (top of the sheet → right edge of the page). Every
-    // side turns the same way, so front/back registration is unchanged.
-    const turn = Boolean(meta?.landscape) && heightPt > widthPt;
-    const pageW = turn ? heightPt : widthPt;
-    const pageH = turn ? widthPt : heightPt;
-    const pdfPage = doc.addPage([pageW, pageH]);
-    const name = pdfPage.node.newXObject("Sheet", ref);
-    pdfPage.pushOperators(
-      pushGraphicsState(),
-      turn
-        ? concatTransformationMatrix(0, -widthPt, heightPt, 0, 0, widthPt)
-        : concatTransformationMatrix(widthPt, 0, 0, heightPt, 0, 0),
-      drawObject(name),
-      popGraphicsState(),
-    );
-    // The whole sheet is the finished print size (no extra margins).
-    pdfPage.setTrimBox(0, 0, pageW, pageH);
-  }
-
-  return doc.save({ useObjectStreams: false });
+  return buildSheetPdf(
+    pages.map((p) => p.png),
+    pages.map((p, image) => ({ image, widthCm: p.widthCm, heightCm: p.heightCm })),
+    meta,
+  );
 }

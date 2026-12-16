@@ -70,6 +70,39 @@ export function cutFrameMarkCentresMm(frameWidthMm: number, frameLengthMm: numbe
   return markCentresMm(frameWidthMm, frameLengthMm);
 }
 
+/**
+ * CameraCut registration marks of a `widthMm × heightMm` page (pdf points,
+ * origin bottom-left of that page): a yellow 9 mm square under a black Ø5 mm
+ * circle, centres 10 mm from both edges. Shared by the cut frames, sticker
+ * sheets and the Purcell postcard sheets (drawn there under a translation).
+ */
+export function registrationMarkOperators(widthMm: number, heightMm: number): PDFOperator[] {
+  const ops: PDFOperator[] = [];
+  const half = MARK_SQUARE_MM / 2;
+  for (const c of cutFrameMarkCentresMm(widthMm, heightMm)) {
+    ops.push(
+      pushGraphicsState(),
+      setFillingRgbColor(MARK_YELLOW.r, MARK_YELLOW.g, MARK_YELLOW.b),
+      ...pathOperators(
+        [
+          { op: "M", x: c.x - half, y: c.y - half },
+          { op: "L", x: c.x + half, y: c.y - half },
+          { op: "L", x: c.x + half, y: c.y + half },
+          { op: "L", x: c.x - half, y: c.y + half },
+          { op: "Z" },
+        ],
+        heightMm,
+      ),
+      fill(),
+      setFillingRgbColor(MARK_BLACK.r, MARK_BLACK.g, MARK_BLACK.b),
+      ...pathOperators(circlePath(c.x, c.y, MARK_CIRCLE_DIAMETER_MM / 2), heightMm),
+      fill(),
+      popGraphicsState(),
+    );
+  }
+  return ops;
+}
+
 /** Prepared artwork of one file, drawn in the piece's own frame (ordered width × height). */
 export type CutFrameArtwork =
   | { kind: "jpeg" | "png"; bytes: Uint8Array }
@@ -232,30 +265,7 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
     }
 
     // Registration marks: yellow square under a black circle, no stroke.
-    if (input.marks !== false) {
-      for (const c of cutFrameMarkCentresMm(plan.frameWidthMm, H)) {
-        const half = MARK_SQUARE_MM / 2;
-        ops.push(
-          pushGraphicsState(),
-          setFillingRgbColor(MARK_YELLOW.r, MARK_YELLOW.g, MARK_YELLOW.b),
-          ...pathOperators(
-            [
-              { op: "M", x: c.x - half, y: c.y - half },
-              { op: "L", x: c.x + half, y: c.y - half },
-              { op: "L", x: c.x + half, y: c.y + half },
-              { op: "L", x: c.x - half, y: c.y + half },
-              { op: "Z" },
-            ],
-            H,
-          ),
-          fill(),
-          setFillingRgbColor(MARK_BLACK.r, MARK_BLACK.g, MARK_BLACK.b),
-          ...pathOperators(circlePath(c.x, c.y, MARK_CIRCLE_DIAMETER_MM / 2), H),
-          fill(),
-          popGraphicsState(),
-        );
-      }
-    }
+    if (input.marks !== false) ops.push(...registrationMarkOperators(plan.frameWidthMm, H));
     // A4+ halves: short grey ticks at the page edges where the sheet is cut apart.
     if (input.trimTicksYMm && input.trimTicksYMm.length > 0) {
       const tick: PDFOperator[] = [];

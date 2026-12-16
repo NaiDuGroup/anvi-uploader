@@ -2,7 +2,7 @@ import { lineArtworkRule } from "@/lib/files/lineArtwork";
 import { notebookLineTwoSided, notebookPieceFiles } from "@/lib/notebook/notebookSides";
 import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { stickerPreviewFromLineData, stickerSheetPrintLayout, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
-import { postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu } from "@/lib/postcard/postcard";
+import { postcardCutPrintLayout, postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { lfLineExtrasRu } from "@/lib/largeFormat/lfLineSummaryLabel";
@@ -269,6 +269,14 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
                 summaryRu: postcardSummaryRu(data),
                 stepsRu: postcardStepsRu(data),
                 preview: postcardPreviewFromLineData(data)!,
+                format: data.postcard.format,
+                ...(data.postcard.wholeSheet ? { wholeSheet: true } : {}),
+                ...(postcardCutPrintLayout(data)
+                  ? (() => {
+                      const cp = postcardCutPrintLayout(data)!;
+                      return { purcell: { perSheet: cp.cut.layout.cardsPerSheet, sheets: cp.sheets, perSheetChanged: cp.perSheetChanged } };
+                    })()
+                  : {}),
               },
             }
           : {}),
@@ -555,7 +563,8 @@ function groupKey(facts: LineFacts): string {
 function groupLabel(facts: LineFacts): string {
   switch (facts.kind) {
     case "lf": return facts.data.materialName;
-    case "sheet_product": return facts.data.paperName;
+    // Cards of one paper are split by sides: say so, or two cards read «A4+ 300gr» alike.
+    case "sheet_product": return `${facts.data.paperName} · ${facts.data.sides === "two" ? "2 стороны" : "1 сторона"}`;
     case "mug": return facts.data.displayName;
     case "notebook": return facts.data.displayName;
     case "pen": return facts.data.displayName;

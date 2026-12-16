@@ -145,7 +145,17 @@ export interface SheetProductLineFacts {
     perSheetChanged: boolean;
   };
   /** Postcards: «Приглашение · A5 · A4+», workshop steps in order and the sheet preview. */
-  postcard?: { summaryRu: string; stepsRu: string[]; preview: StickerSheetPreviewData };
+  postcard?: {
+    summaryRu: string;
+    stepsRu: string[];
+    preview: StickerSheetPreviewData;
+    /** Sheet printed on (A3+ when the item does not fit A4+). Absent on facts built before 2026-12-16. */
+    format?: "A4+" | "A3+";
+    /** «Лист целиком»: the client cuts, no cards. */
+    wholeSheet?: boolean;
+    /** «Резка на Purcell»: what the PRINT pdf holds (marks rule) — per sheet and sheets. */
+    purcell?: { perSheet: number; sheets: number; perSheetChanged: boolean };
+  };
 }
 
 /** One transfer printed per garment of a DTF line. */

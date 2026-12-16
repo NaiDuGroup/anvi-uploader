@@ -53,6 +53,7 @@ import { PRODUCT_TYPE_UI } from "./workshopBoard/productTypeUi";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
+import { PaperGangLayoutButton, PostcardPurcellButtons } from "./workshopBoard/PaperGangBoardParts";
 import { pillowBatchFromSection, sectionHasPillows } from "@/lib/pillow/pillowBatch";
 import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBatch";
 import { puzzlesDict } from "@/lib/i18n/puzzles";
@@ -345,8 +346,21 @@ function BoardLineCard({
       {/* Line summary */}
       <div className="mb-2">{lineSummary}</div>
 
+      {/* Postcards cut on the Purcell: PRINT (marks) + CUT instead of the guillotine sheet. */}
+      {line.facts.kind === "sheet_product" && line.facts.data.postcard?.purcell && (
+        <div className="mb-2">
+          <PostcardPurcellButtons
+            line={line}
+            held={!canDownloadSheetLayout(line)}
+            onPrinted={async () => {
+              if (lineStatusEditable(line) && shownLineStatus(line) === "WAITING") await setLineStatus(line, "PRINTING");
+            }}
+          />
+        </div>
+      )}
+
       {/* Business cards and flyers: build the imposed sheet the workshop prints from. */}
-      {line.facts.kind === "sheet_product" && !line.facts.data.sticker && (
+      {line.facts.kind === "sheet_product" && !line.facts.data.sticker && !line.facts.data.postcard?.purcell && (
         <div className="mb-2">
           <BusinessCardLayoutButton line={line} onStatusChange={onStatusChange} />
         </div>
@@ -710,6 +724,7 @@ function BoardGroupCard({
               {t.workshopBoard.assembleLayoutCta}
             </Button>
           )}
+          {sectionKey === "postcard" && <PaperGangLayoutButton group={group} />}
           {productType === "dtf_apparel" && <DtfFilmLayoutButton group={group} />}
           {sectionKey === "uv_dtf" && <UvDtfFilmLayoutButton group={group} />}
           {/* Collapse toggle */}

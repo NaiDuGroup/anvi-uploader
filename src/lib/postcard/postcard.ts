@@ -17,8 +17,10 @@
  *  - lamination per A4+ sheet, always both sides: gloss 15 / matt 25 (dealer 10 / 16);
  *  - creasing 1 lei per line per piece (dealer 0.7), at least 20 lei per line;
  *  - rounded corners 0.5 per piece (dealer 0.35);
- *  - figured cut on the Purcell +10 per A4+ sheet (dealer 5), with 12 mm
- *    camera-mark margins and a 3 mm gap (as sticker sheets);
+ *  - figured cut on the Purcell +10 per A4+ sheet (dealer 5), with camera
+ *    marks and a 3 mm gap (as sticker sheets); since 2026-12-16 laid out on
+ *    the printable A4 / A3 cut plane ({@link POSTCARD_CUT_PLANE_MM}), cards
+ *    3 mm (bleed) from its edges and clear of the marks;
  *  - line minimum 30 lei retail / 20 dealer when the studio cuts; «лист
  *    целиком» (the client cuts) — no cutting, no minimum;
  *  - whole-lei line totals.
@@ -39,7 +41,7 @@ import {
   type SheetPaperSnapshot,
 } from "@/lib/businessCard/types";
 import type { BusinessCardSides } from "@/lib/businessCard/businessCardConstants";
-import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
+import { computeStickerSheetLayout, type StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 
 export const POSTCARD_PRODUCT_TYPE = "postcard" as const;
@@ -154,7 +156,11 @@ export interface PostcardSettings {
   /** Line minimum when the studio cuts (not for whole sheets). */
   minimumLineRetailMdl: number;
   minimumLineDealerMdl: number;
-  /** Figured cut: camera-mark margin and gap (mm). */
+  /**
+   * Figured cut: margin of the card footprints (trim + bleed) from the cut
+   * plane edge, and the gap between footprints (mm). Before 2026-12-16 the
+   * margin was 12 mm from the PAPER edge.
+   */
   figuredCutMarginMm: number;
   figuredCutGapMm: number;
 }
@@ -176,7 +182,7 @@ export const POSTCARD_DEFAULTS: PostcardSettings = {
   figuredCutDealerMdl: 5,
   minimumLineRetailMdl: 30,
   minimumLineDealerMdl: 20,
-  figuredCutMarginMm: 12,
+  figuredCutMarginMm: 3,
   figuredCutGapMm: 3,
 };
 
@@ -271,21 +277,102 @@ export function computePostcardLayout(input: {
   if (!input.figuredCut) {
     return computeBusinessCardSheetLayout({ sheetWidthCm: spec.widthCm, sheetHeightCm: spec.heightCm, cardWidthCm, cardHeightCm });
   }
-  const marginCm = s.figuredCutMarginMm / 10;
-  const usable = computeBusinessCardSheetLayout({
-    sheetWidthCm: spec.widthCm - 2 * marginCm,
-    sheetHeightCm: spec.heightCm - 2 * marginCm,
-    cardWidthCm,
-    cardHeightCm,
-    gapCm: s.figuredCutGapMm / 10,
+  return computePostcardCutLayout({ ...input, settings: s }).layout;
+}
+
+/**
+ * Purcell (CameraCut) layout page of a postcard sheet (mm, portrait): the
+ * Ricoh cannot print near the paper edge, so — as sticker sheets — the cut
+ * sheet is laid out on a plain page printed at 100 % centred on the paper,
+ * with the 4 camera marks 10 mm from THAT page's edges. A3+ → A3 297 × 420
+ * on SRA3+ 320 × 450 (as stickers). A4+ → A4 210 × 297 on the real A4+
+ * 225 × 320 paper (postcards are not cut from A3+ halves) — ASSUMPTION
+ * 2026-12-16, to be checked by a workshop test print + cut.
+ */
+export const POSTCARD_CUT_PLANE_MM: Record<PostcardSheetFormat, { widthMm: number; heightMm: number; name: "A4" | "A3" }> = {
+  "A4+": { widthMm: 210, heightMm: 297, name: "A4" },
+  "A3+": { widthMm: 297, heightMm: 420, name: "A3" },
+};
+
+/** Top-left of the cut plane on the paper sheet (mm): the plane is centred. */
+export function postcardCutPlaneOffsetMm(format: PostcardSheetFormat): { xMm: number; yMm: number } {
+  const spec = POSTCARD_SHEET_FORMAT_SPECS[format];
+  const plane = POSTCARD_CUT_PLANE_MM[format];
+  return { xMm: (spec.widthCm * 10 - plane.widthMm) / 2, yMm: (spec.heightCm * 10 - plane.heightMm) / 2 };
+}
+
+export interface PostcardCutLayout {
+  format: PostcardSheetFormat;
+  plane: { widthMm: number; heightMm: number };
+  /** Plane top-left on the paper (mm). */
+  offset: { xMm: number; yMm: number };
+  /** Card footprints (trim + bleed) on the PLANE (mm, reading order); the trim is `bleedMm` inside. */
+  planePlacements: Array<{ xMm: number; yMm: number; widthMm: number; heightMm: number; rotated: boolean }>;
+  /** Grid cells left empty: they would touch a camera mark or the sheet number. */
+  skippedCells: number[];
+  /** The same cards on the paper sheet (cm) — what the sheet raster, the count and the price use. */
+  layout: BusinessCardSheetLayout;
+}
+
+/**
+ * Grid of a figured-cut (Purcell) postcard: card footprints (trim + 2 mm
+ * bleed) `figuredCutGapMm` apart on the cut plane ({@link POSTCARD_CUT_PLANE_MM}),
+ * `figuredCutMarginMm` from the plane edges, never touching the camera marks
+ * nor the sheet number (the sticker-sheet rule, `computeStickerSheetLayout`).
+ * The ONE per-sheet count of a figured-cut postcard: wizard, pricing, board and PDFs.
+ */
+export function computePostcardCutLayout(input: {
+  format: PostcardSheetFormat;
+  trimWidthCm: number;
+  trimHeightCm: number;
+  settings?: PostcardSettings;
+}): PostcardCutLayout {
+  const s = input.settings ?? POSTCARD_DEFAULTS;
+  const plane = POSTCARD_CUT_PLANE_MM[input.format];
+  const offset = postcardCutPlaneOffsetMm(input.format);
+  const spec = POSTCARD_SHEET_FORMAT_SPECS[input.format];
+  const grow = (cm: number): number => Math.round((cm + 2 * POSTCARD_BLEED_CM) * 1000) / 1000;
+  const cardWmm = grow(input.trimWidthCm) * 10;
+  const cardHmm = grow(input.trimHeightCm) * 10;
+  const st = computeStickerSheetLayout({
+    format: "A3+",
+    pageMm: plane,
+    widthMm: cardWmm,
+    heightMm: cardHmm,
+    marginMm: s.figuredCutMarginMm,
+    gapMm: s.figuredCutGapMm,
+    cut: true,
+    shape: "rect",
+    // Two-sided cards: the back (printed 180°) must land on the same cards.
+    symmetric: true,
   });
-  return {
-    ...usable,
+  const r4 = (n: number) => Math.round(n * 10000) / 10000;
+  const toSheetCm = (mm: number, off: number) => r4((mm + off) / 10);
+  const layout: BusinessCardSheetLayout = {
     sheetWidthCm: spec.widthCm,
     sheetHeightCm: spec.heightCm,
-    marginXCm: usable.marginXCm + marginCm,
-    marginYCm: usable.marginYCm + marginCm,
-    placements: usable.placements.map((p) => ({ ...p, xCm: p.xCm + marginCm, yCm: p.yCm + marginCm })),
+    slotWidthCm: st.slotWidthCm,
+    slotHeightCm: st.slotHeightCm,
+    rotated: st.rotated,
+    columns: st.columns,
+    rows: st.rows,
+    cardsPerSheet: st.cardsPerSheet,
+    gapCm: st.gapCm,
+    marginXCm: st.cardsPerSheet > 0 ? toSheetCm(st.marginXCm * 10, offset.xMm) : 0,
+    marginYCm: st.cardsPerSheet > 0 ? toSheetCm(st.marginYCm * 10, offset.yMm) : 0,
+    placements: st.placements.map((p) => ({
+      ...p,
+      xCm: toSheetCm(p.xCm * 10, offset.xMm),
+      yCm: toSheetCm(p.yCm * 10, offset.yMm),
+    })),
+  };
+  return {
+    format: input.format,
+    plane: { widthMm: plane.widthMm, heightMm: plane.heightMm },
+    offset,
+    planePlacements: st.pagePlacements,
+    skippedCells: st.skippedCells,
+    layout,
   };
 }
 
@@ -627,23 +714,110 @@ export function samePostcardPricing(a: PostcardOptions | undefined | null, b: Po
   );
 }
 
-/** The small sheet preview (to scale; camera marks only for a figured cut). */
+/**
+ * The small sheet preview (to scale). Figured cut: the cut plane (A4 / A3)
+ * with its camera marks and the cards as the PRINT pdf lays them out;
+ * otherwise the paper sheet with the stored grid.
+ */
+export function postcardSheetPreview(input: {
+  format: PostcardSheetFormat;
+  trimWidthCm: number;
+  trimHeightCm: number;
+  wholeSheet: boolean;
+  figuredCut: boolean;
+  roundedCorners: boolean;
+  /** The guillotine grid (paper sheet, cm). */
+  layout: Pick<
+    BusinessCardSheetLayout,
+    "columns" | "rows" | "slotWidthCm" | "slotHeightCm" | "gapCm" | "marginXCm" | "marginYCm"
+  >;
+  settings?: PostcardSettings;
+}): StickerSheetPreviewData {
+  const shape = input.roundedCorners && !input.wholeSheet ? "rounded" : "rect";
+  if (input.figuredCut && !input.wholeSheet) {
+    const s = input.settings ?? POSTCARD_DEFAULTS;
+    const cut = computePostcardCutLayout({ format: input.format, trimWidthCm: input.trimWidthCm, trimHeightCm: input.trimHeightCm, settings: s });
+    const first = cut.planePlacements[0];
+    return {
+      shape,
+      format: input.format,
+      halves: false,
+      cut: true,
+      sheetWidthCm: cut.plane.widthMm / 10,
+      sheetHeightCm: cut.plane.heightMm / 10,
+      marginMm: Math.max(0.1, s.figuredCutMarginMm),
+      columns: cut.layout.columns,
+      rows: cut.layout.rows,
+      slotWidthCm: cut.layout.slotWidthCm,
+      slotHeightCm: cut.layout.slotHeightCm,
+      gapCm: cut.layout.gapCm,
+      marginXCm: first ? first.xMm / 10 : 0,
+      marginYCm: first ? first.yMm / 10 : 0,
+      pagePlacements: cut.planePlacements,
+    };
+  }
+  const spec = POSTCARD_SHEET_FORMAT_SPECS[input.format];
+  return {
+    shape,
+    format: input.format,
+    halves: false,
+    cut: false,
+    sheetWidthCm: spec.widthCm,
+    sheetHeightCm: spec.heightCm,
+    marginMm: 0,
+    columns: input.layout.columns,
+    rows: input.layout.rows,
+    slotWidthCm: input.layout.slotWidthCm,
+    slotHeightCm: input.layout.slotHeightCm,
+    gapCm: input.layout.gapCm,
+    marginXCm: input.layout.marginXCm,
+    marginYCm: input.layout.marginYCm,
+  };
+}
+
+/** The board preview of a stored line ({@link postcardSheetPreview}). */
 export function postcardPreviewFromLineData(data: BusinessCardLineData): StickerSheetPreviewData | null {
   const pc = data.postcard;
   if (!pc) return null;
-  return {
-    shape: pc.roundedCorners ? "rounded" : "rect",
+  return postcardSheetPreview({
     format: pc.format,
-    cut: pc.figuredCut,
-    sheetWidthCm: pc.sheetWidthCm,
-    sheetHeightCm: pc.sheetHeightCm,
-    marginMm: pc.marginMm,
-    columns: data.layout.columns,
-    rows: data.layout.rows,
-    slotWidthCm: data.layout.slotWidthCm,
-    slotHeightCm: data.layout.slotHeightCm,
-    gapCm: data.layout.gapCm,
-    marginXCm: data.layout.marginXCm,
-    marginYCm: data.layout.marginYCm,
+    trimWidthCm: data.cardTrimWidthCm ?? data.cardWidthCm - 2 * (data.bleedCm ?? POSTCARD_BLEED_CM),
+    trimHeightCm: data.cardTrimHeightCm ?? data.cardHeightCm - 2 * (data.bleedCm ?? POSTCARD_BLEED_CM),
+    wholeSheet: pc.wholeSheet,
+    figuredCut: pc.figuredCut,
+    roundedCorners: pc.roundedCorners,
+    layout: data.layout,
+    settings: { ...POSTCARD_DEFAULTS, figuredCutGapMm: pc.gapMm || POSTCARD_DEFAULTS.figuredCutGapMm },
+  });
+}
+
+/**
+ * What the workshop prints for a stored figured-cut postcard line: the cut
+ * layout recomputed with today's rule (lines saved before 2026-12-16 were
+ * laid out 12 mm from the paper edge, partly outside the printable plane —
+ * they may hold fewer per sheet now) and the sheets that takes (never fewer
+ * than stored). Null for guillotine / whole-sheet lines.
+ */
+export function postcardCutPrintLayout(data: BusinessCardLineData): {
+  cut: PostcardCutLayout;
+  sheets: number;
+  perSheetChanged: boolean;
+} | null {
+  const pc = data.postcard;
+  if (!pc || !pc.figuredCut || pc.wholeSheet) return null;
+  const trimW = data.cardTrimWidthCm ?? data.cardWidthCm - 2 * (data.bleedCm ?? POSTCARD_BLEED_CM);
+  const trimH = data.cardTrimHeightCm ?? data.cardHeightCm - 2 * (data.bleedCm ?? POSTCARD_BLEED_CM);
+  const cut = computePostcardCutLayout({
+    format: pc.format,
+    trimWidthCm: trimW,
+    trimHeightCm: trimH,
+    settings: { ...POSTCARD_DEFAULTS, figuredCutGapMm: pc.gapMm || POSTCARD_DEFAULTS.figuredCutGapMm },
+  });
+  if (cut.layout.cardsPerSheet === 0) return null;
+  const needed = sheetsForQuantity(data.quantity, cut.layout.cardsPerSheet);
+  return {
+    cut,
+    sheets: Math.max(data.sheetsUsed, needed),
+    perSheetChanged: cut.layout.cardsPerSheet !== data.cardsPerSheet,
   };
 }

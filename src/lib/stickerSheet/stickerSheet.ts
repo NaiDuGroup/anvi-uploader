@@ -284,18 +284,39 @@ export function computeStickerSheetLayout(input: {
   shape?: StickerShape;
   /** White border outside the artwork (cut «одним контуром»), mm. */
   kaymaMm?: number;
+  /**
+   * Another layout page (mm, portrait) laid out whole — no A4+ halves
+   * (postcards on the Purcell: an A4 plane on real A4+ paper). Default: the
+   * sticker page of `format`.
+   */
+  pageMm?: { widthMm: number; heightMm: number };
+  /**
+   * Duplex-safe: the block is always centred and the keep-out zones are
+   * mirrored both ways (the sheet number also kept clear at the top), so the
+   * set of pieces maps onto itself when the sheet is turned or flipped and a
+   * back printed 180° registers with the front (postcards on the Purcell).
+   */
+  symmetric?: boolean;
 }): StickerSheetLayout {
-  const page = STICKER_LAYOUT_PAGE_MM[input.format];
+  const page = input.pageMm ?? STICKER_LAYOUT_PAGE_MM[input.format];
   const W = page.widthMm;
   const PH = page.heightMm;
-  const half = input.format === "A4+";
+  const half = input.format === "A4+" && !input.pageMm;
   // Region laid out: the page, or one A4+ half (outer edge at y = 0).
   const H = half ? PH / 2 : PH;
   const k = Math.max(0, input.kaymaMm ?? 0);
   const artGap = Math.max(0, input.gapMm);
   const gap = k > 0 ? Math.max(artGap - 2 * k, 1) : artGap;
   const baseMargin = Math.max(0, input.marginMm);
-  const pageKeepOut = input.cut ? sheetMarkKeepOutRectsMm(W, PH) : [];
+  const ownKeepOut = input.cut ? sheetMarkKeepOutRectsMm(W, PH) : [];
+  const pageKeepOut = input.symmetric
+    ? ownKeepOut.flatMap((r) => [
+        r,
+        { x0: W - r.x1, x1: W - r.x0, y0: r.y0, y1: r.y1 },
+        { x0: r.x0, x1: r.x1, y0: PH - r.y1, y1: PH - r.y0 },
+        { x0: W - r.x1, x1: W - r.x0, y0: PH - r.y1, y1: PH - r.y0 },
+      ])
+    : ownKeepOut;
   // A4+: the top half's zones as they are, the bottom half's mirrored onto it.
   const keepOut: RectMm[] = half
     ? pageKeepOut.map((r) => (r.y0 >= PH / 2 ? { x0: r.x0, x1: r.x1, y0: PH - r.y1, y1: PH - r.y0 } : r))
@@ -329,6 +350,7 @@ export function computeStickerSheetLayout(input: {
   };
   const positions = (lo: number, hi: number, size: number, block: number): number[] => {
     const centred = lo + (size - lo - hi - block) / 2;
+    if (input.symmetric) return centred >= lo - FIT_EPS ? [centred] : [];
     const list = [centred, lo, size - hi - block];
     // Clear the marks on this axis when there is room for it.
     if (input.cut) list.push(Math.max(lo, edge), size - Math.max(hi, edge) - block);
@@ -830,6 +852,8 @@ export interface StickerSheetPreviewData {
   pooled?: boolean;
   /** Printed A3 pages (A4+: two sheets a page). */
   pages?: number;
+  /** false: an A4+ page that is NOT two sticker halves (postcards) — no middle line. */
+  halves?: boolean;
 }
 
 /**

@@ -2788,6 +2788,44 @@ export interface TranslationDictionary {
     /** Sheet materials (VATMAN A1): layout of the group's pieces on whole sheets. */
     sheetLayoutCta: string;
     /** «Раскладка резки» (ORACAL contour-cut frames for the Purcell / CameraCut). */
+    paperGang: {
+      cta: string;
+      title: string;
+      subtitle: (paper: string) => string;
+      pickTitle: string;
+      selectedCount: (n: number, total: number) => string;
+      selectAll: string;
+      selectNone: string;
+      pickHint: string;
+      colLine: string;
+      colClient: string;
+      colSize: string;
+      colQty: string;
+      colSides: string;
+      colSheets: string;
+      colCut: string;
+      sidesOne: string;
+      sidesTwo: string;
+      cutGuillotine: string;
+      cutPurcell: string;
+      wholeSheet: string;
+      filesTitle: string;
+      planning: string;
+      noFiles: string;
+      fileSummary: (format: string, sides: string, lines: number, sheets: number, pages: number) => string;
+      download: string;
+      building: string;
+      downloaded: string;
+      failed: string;
+      purcellCutNote: string;
+      cutButton: (label: string) => string;
+      problemsTitle: string;
+      perSheetChanged: (perSheet: number, sheets: number) => string;
+      close: string;
+    };
+    purcellPrintTitle: string;
+    purcellCutTitle: string;
+    purcellPerSheetChanged: (perSheet: number, sheets: number) => string;
     cutLayout: {
       cta: string;
       title: string;
