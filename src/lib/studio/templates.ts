@@ -1040,7 +1040,7 @@ export function instantiateStudioTemplate(
   }
   if (spec.whiteAs) return { ...filled, surfaces: filled.surfaces.map((s) => inkForSublimation(s, spec.whiteAs!)) };
   // A notebook: the design stands on the cover colour; its inks read on it and follow another colour (`productInk.ts`).
-  if (kind === "notebook") return { ...filled, surfaces: filled.surfaces.map((s) => clearOfStrap(startInkSurface(followName(s), productColorHex ?? "#ffffff", true))) };
+  if (kind === "notebook") return { ...filled, surfaces: filled.surfaces.map((s) => clearOfStrap(startInkSurface(followName(s), productColorHex ?? "#ffffff"))) };
   if (kind !== "pen" && !isColouredMug(kind, productColorHex) && !tpl.onBody) return filled;
   // On a pen / a coloured mug the body colour shows: texts that would vanish on it take white / navy.
   return { ...filled, surfaces: filled.surfaces.map((s) => recolorForProduct(s, productColorHex ?? "#ffffff")) };

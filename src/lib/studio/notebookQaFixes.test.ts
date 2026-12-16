@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { nodeMeasure } from "./cardTestKit";
 import { layerBounds, type StudioShapeLayer, type StudioTextLayer } from "./document";
 import { STUDIO_PRODUCT_PRINTS } from "./productPrints.testdata";
+import { contrastRatio } from "./contrast";
 import { evaluateStudioQuality } from "./quality";
 import { notebookStrapZoneMm, studioSurfaces } from "./surfaces";
 import { instantiateStudioTemplate, studioTemplateById } from "./templates";
@@ -107,23 +108,38 @@ describe("monogram initials", () => {
   });
 });
 
-describe("auto-ink keeps multicolour decorations that still show (notebook)", () => {
-  const fills = (cover: string): string[] =>
-    instantiateStudioTemplate(studioTemplateById("bday-balloons")!, "notebook", studioSurfaces("notebook"), "ro", {}, cover)
-      .surfaces[0]!.layers.filter((l): l is StudioShapeLayer => l.kind === "shape" && l.shape === "balloon")
-      .map((l) => l.fill!.toLowerCase());
+describe("notebook auto-ink: a decoration keeps its colour only while it reads (≥ 3:1, text ≥ 4.5:1)", () => {
+  const surface = (id: string, cover: string) => instantiateStudioTemplate(studioTemplateById(id)!, "notebook", studioSurfaces("notebook"), "ro", {}, cover).surfaces[0]!;
+  /** Every automatic ink on the bare cover reads on it. */
+  const allRead = (id: string, cover: string) => {
+    for (const l of surface(id, cover).layers) {
+      if ((l.kind !== "text" && l.kind !== "shape") || !l.autoInk) continue;
+      const c: string = l.kind === "text" ? l.color : (l.fill ?? l.stroke)!;
+      expect(contrastRatio(c, cover), `${id} on ${cover}: ${l.kind} ${c}`).toBeGreaterThanOrEqual(l.kind === "text" ? 4.5 : 3);
+    }
+  };
 
-  it("light FRUTI covers: red, blue and green balloons keep their colours", () => {
-    for (const cover of ["#e8d1a6", "#d5baa7", "#ece8dd", "#eae4e8"]) {
-      const f = fills(cover);
-      expect(f, cover).toContain("#e5484d");
-      expect(f, cover).toContain("#2f6fed");
-      expect(f, cover).toContain("#1f8a4c");
-      expect(new Set(f).size, cover).toBeGreaterThanOrEqual(3);
+  it("red cover: the round frames of beauty-salon and wedding-gold are not gold (white / readable)", () => {
+    for (const cover of ["#b63935", "#a3202a", "#dc002e"]) {
+      for (const id of ["beauty-salon", "wedding-gold"]) {
+        allRead(id, cover);
+        const frames = surface(id, cover).layers.filter((l): l is StudioShapeLayer => l.kind === "shape" && l.shape === "ellipse");
+        expect(frames.length, id).toBeGreaterThan(0);
+        for (const f of frames) expect(contrastRatio((f.stroke ?? f.fill)!, cover), `${id} ${cover}`).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 
-  it("a balloon in the cover's own colour family still changes (red on cherry)", () => {
-    expect(fills("#a6443e")).not.toContain("#e5484d");
+  it("turquoise cover: medical-cross does not melt into the cover", () => {
+    for (const cover of ["#1fa5a5", "#17a2b8", "#40c4c4"]) allRead("medical-cross", cover);
+  });
+
+  it("light FRUTI covers: the balloons stay several colours", () => {
+    for (const cover of ["#ece8dd", "#eae4e8"]) {
+      const f = surface("bday-balloons", cover).layers.filter((l): l is StudioShapeLayer => l.kind === "shape" && l.shape === "balloon").map((l) => l.fill!.toLowerCase());
+      expect(new Set(f).size, cover).toBeGreaterThanOrEqual(3);
+      expect(f, cover).toContain("#e5484d");
+      allRead("bday-balloons", cover);
+    }
   });
 });

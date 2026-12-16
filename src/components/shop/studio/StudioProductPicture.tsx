@@ -15,6 +15,7 @@ import { isPillowFabric, type PillowFabric } from "@/lib/pillow/pillowFabric";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioPenShape } from "@/lib/studio/penZone";
 import { specsForDoc, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { layerQrMatrix } from "@/lib/studio/qr";
 import type { StudioEditorApi } from "./StudioApp";
 
 /**
@@ -126,6 +127,20 @@ export function galleryLook(look: StudioProductLook): StudioProductLook {
 /** The body colour a gallery thumbnail's automatic inks are picked for (the light surface: dark text). */
 export function galleryInkColor(kind: StudioKind, productColor: string | null): string | null {
   return PRODUCT_COLOURED.has(kind) ? GALLERY_SURFACE : productColor;
+}
+
+/** What an empty QR shows in a gallery thumbnail: a real-looking sample code, not an empty dashed spot. */
+export const GALLERY_SAMPLE_QR_URL = "https://anvi.md";
+
+/** A gallery thumbnail's document: empty QR codes drawn as a sample (only photo / logo spots stay grey «+»). */
+export function withGallerySampleQr(doc: StudioDoc): StudioDoc {
+  let changed = false;
+  const surfaces = doc.surfaces.map((s) => {
+    if (!s.layers.some((l) => l.kind === "qr" && !layerQrMatrix(l))) return s;
+    changed = true;
+    return { ...s, layers: s.layers.map((l) => (l.kind === "qr" && !layerQrMatrix(l) ? { ...l, qr: { type: "url" as const, data: { url: GALLERY_SAMPLE_QR_URL } } } : l)) };
+  });
+  return changed ? { ...doc, surfaces } : doc;
 }
 
 /** The print areas a gallery thumbnail is made for: on the white surface white prints as white (no gold-mug `whiteAs`). */

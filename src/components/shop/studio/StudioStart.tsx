@@ -52,7 +52,7 @@ import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioHostAction, useStudioHost, useStudioQuote } from "./StudioHost";
-import { PICTURE_ASPECT, PICTURE_BG, cachedPicture, galleryInkColor, galleryLook, gallerySpecs, pictureSize, queuePicture, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
+import { PICTURE_ASPECT, PICTURE_BG, cachedPicture, galleryInkColor, galleryLook, gallerySpecs, pictureSize, withGallerySampleQr, queuePicture, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import { Icon, STUDIO_ICONS, inputCls } from "./StudioUi";
 
 /** A template as a fresh document for this product, with the customer's details and measured text boxes. */
@@ -148,7 +148,8 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
       async () => {
         const r = await starterDoc(tpl, { kind, specs, lang, fields, photos, productColor });
         if (!r.fontsReady && !cancelled) off = onStudioFontsLoaded(() => setFontsEpoch((n) => n + 1));
-        return photos.length ? r.doc : captionsAtHome(r.doc, measureText);
+        // An empty QR shows a sample code; only photo / logo spots are grey «+».
+        return withGallerySampleQr(photos.length ? r.doc : captionsAtHome(r.doc, measureText));
       },
       // The gallery shows a template filled in with its samples, also where they are not printed.
       { w: size.w, h: size.h, spec: { ...specs[0]!, walkIn: false }, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, withWrap: kind === "mug" && tpl?.onBody === true },

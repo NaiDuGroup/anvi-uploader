@@ -6,9 +6,10 @@ import { contrastRatio } from "@/lib/studio/contrast";
 import type { StudioDoc, StudioKind, StudioTextLayer } from "@/lib/studio/document";
 import { studioMugLook } from "@/lib/studio/mugLook";
 import { photoLayoutsFor } from "@/lib/studio/photoLayouts";
+import { layerQrMatrix } from "@/lib/studio/qr";
 import { studioSurfaces, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { STUDIO_TEMPLATES, instantiateStudioTemplate, studioTemplateById, studioTemplatesFor, templateKinds } from "@/lib/studio/templates";
-import { GALLERY_SURFACE, PICTURE_ASPECT, drawProductPicture, galleryInkColor, galleryLook, gallerySpecs, type StudioProductLook } from "./StudioProductPicture";
+import { GALLERY_SURFACE, PICTURE_ASPECT, drawProductPicture, galleryInkColor, galleryLook, gallerySpecs, withGallerySampleQr, type StudioProductLook } from "./StudioProductPicture";
 
 /**
  * Owner 2026-12-16: template galleries are never repainted in the product
@@ -132,6 +133,29 @@ describe("template gallery thumbnails: no product colour", () => {
     expect(greySpots(picture("notebook", "nb-photo-title", BLACK, true).c)).toBeGreaterThan(300);
     // Outside the gallery (the cart, Проверка) an empty spot stays blank.
     expect(greySpots(picture("mug", mugPhoto!.id, BLACK, false).c)).toBe(0);
+  });
+
+  it("an empty QR shows a sample code in the thumbnail (not a dashed grey spot); the real document keeps it empty", () => {
+    const tpl = studioTemplateById("corp-contact-qr")!;
+    const specs = gallerySpecs("mug", mugSpecs(RED));
+    const doc = instantiateStudioTemplate(tpl, "mug", specs, "ru", {}, galleryInkColor("mug", RED));
+    const qrs = doc.surfaces[0]!.layers.filter((l) => l.kind === "qr");
+    expect(qrs.length).toBeGreaterThan(0);
+    expect(qrs.every((l) => l.kind === "qr" && layerQrMatrix(l) == null)).toBe(true);
+    const shown = withGallerySampleQr(doc);
+    expect(shown.surfaces[0]!.layers.filter((l) => l.kind === "qr").every((l) => l.kind === "qr" && layerQrMatrix(l) != null)).toBe(true);
+    expect(doc.surfaces[0]!.layers.filter((l) => l.kind === "qr").every((l) => l.kind === "qr" && layerQrMatrix(l) == null)).toBe(true);
+    // Drawn: many navy modules on the flat print.
+    registerCardFonts();
+    const draw = (d: StudioDoc) => {
+      const out = createCanvas(600, 280);
+      drawProductPicture(out as unknown as HTMLCanvasElement, 600, 280, d, { ...specs[0]!, walkIn: false }, nodeAssets, { kind: "card", mug: null, color: "#fff", key: "x" }, createCanvas(10, 10) as unknown as HTMLCanvasElement, "#ffffff", undefined, 1);
+      return near(out, "#14213d", 30);
+    };
+    expect(draw(shown)).toBeGreaterThan(draw(doc) + 500);
+    // A design with no empty QR is returned as it is.
+    const plain = instantiateStudioTemplate(studioTemplateById("corp-minimal")!, "mug", specs, "ru", {}, "#ffffff");
+    expect(withGallerySampleQr(plain)).toBe(plain);
   });
 
   it("a gold mug's «white is not printed» is left out of the gallery only", () => {
