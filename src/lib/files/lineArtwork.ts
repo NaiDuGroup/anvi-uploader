@@ -3,7 +3,7 @@ import { checkBusinessCardArtwork } from "@/lib/businessCard/businessCardArtwork
 import { BUSINESS_CARD_BLEED_CM } from "@/lib/businessCard/businessCardConstants";
 import { MUG_DEFAULT_PRINT, NOTEBOOK_DEFAULT_PRINT } from "@/lib/printDimensions";
 import { isSheetProductType, sheetFootprintFromTrim, sheetProductConfig } from "@/lib/sheetProduct/sheetProductConfig";
-import { PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { isFlatSheetCategory } from "@/lib/sublimation/flatSheet";
 import { uvZoneFilePaperType } from "@/lib/uv/uvConstants";
 import type { PrintSizeCm } from "./declaredPrintSize";
 import type { FileMetaJson, FileMetaText } from "./fileMetaFormat";
@@ -135,10 +135,10 @@ function sublimationRule(data: unknown): LineArtworkRule | null {
   const d = obj(data);
   if (!d || (d.source != null && d.source !== "stock")) return null;
   const item = obj(d.item);
-  // Pillows: any picture is fitted to the A3 sheet (never cropped); puzzles: a picture of other
+  // Pillows: any picture is fitted to the A3 sheet (never cropped); puzzles, Christmas balls: a picture of other
   // proportions is cut to fill or fitted whole with white fields, and the customer is told
   // (`checkExactArtwork`). Their shape is free.
-  if (!item || item.categoryCode === PILLOWS_CATEGORY_CODE || item.categoryCode === PUZZLES_CATEGORY_CODE) return null;
+  if (!item || isFlatSheetCategory(item.categoryCode as string | undefined)) return null;
   const ps = obj(d.printSize);
   const size = ps ? sizeOf(ps.widthCm, ps.heightCm) : null;
   if (!size) return null;
@@ -314,7 +314,7 @@ export function sublimationDraftArtworkRule(
 ): LineArtworkRule | null {
   if (!draft || (draft.source != null && draft.source !== "stock")) return null;
   const item = items.find((i) => i.id === draft.variantId);
-  if (!item?.printArea || item.categoryCode === PILLOWS_CATEGORY_CODE || item.categoryCode === PUZZLES_CATEGORY_CODE) return null;
+  if (!item?.printArea || isFlatSheetCategory(item.categoryCode)) return null;
   return { size: item.printArea, otherZoneTags: [], key: `subl:${item.id}:${sizeKey(item.printArea)}` };
 }
 

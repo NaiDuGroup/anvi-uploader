@@ -13,8 +13,8 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, Coffee, Layers, Package, Pencil, Puzzle, Square } from "lucide-react";
-import { puzzlesDict } from "@/lib/i18n/puzzles";
+import { ArrowLeft, BookOpen, Coffee, Layers, Package, Pencil, Puzzle, Square, TreePine } from "lucide-react";
+import { exactSheetDict, puzzlesDict } from "@/lib/i18n/puzzles";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { WorkshopBatchHistoryList } from "./WorkshopBatchHistoryList";
@@ -39,9 +39,9 @@ const MugSheetLayoutTool = dynamic(
   { ssr: false },
 );
 
-type Tab = "notebook" | "pen" | "freepack" | "mug" | "pillow" | "puzzle";
+type Tab = "notebook" | "pen" | "freepack" | "mug" | "pillow" | "puzzle" | "xmas_ball";
 
-const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "pillow", "puzzle"];
+const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "pillow", "puzzle", "xmas_ball"];
 
 const TAB_ACCENT: Record<
   Tab,
@@ -74,12 +74,17 @@ const TAB_ACCENT: Record<
     icon: Puzzle,
     active: "border-teal-500 bg-teal-50 text-teal-900",
   },
+  xmas_ball: {
+    icon: TreePine,
+    active: "border-red-500 bg-red-50 text-red-900",
+  },
 };
 
 export default function WorkshopBatchesClient() {
   const { t, locale } = useLanguageStore();
   const s = t.workshopBatches;
   const puzzleText = puzzlesDict(locale).sheets;
+  const ballText = exactSheetDict("xmas_ball", locale).sheets;
 
   const [activeTab, setActiveTab] = useState<Tab>("notebook");
 
@@ -97,6 +102,7 @@ export default function WorkshopBatchesClient() {
     mug: s.tabMug,
     pillow: t.pillows.sheets.historyTab,
     puzzle: puzzleText.historyTab,
+    xmas_ball: ballText.historyTab,
   };
 
   return (
@@ -234,6 +240,17 @@ export default function WorkshopBatchesClient() {
       >
         <p className="mb-4 max-w-[70ch] text-sm text-gray-600">{puzzleText.historyHint}</p>
         <WorkshopBatchHistoryList kind="puzzle" refreshKey={0} />
+      </section>
+
+      {/* Christmas ball panel: the A4 sheets are assembled on the workshop board, here is their history */}
+      <section
+        role="tabpanel"
+        id="workshop-batches-panel-xmas_ball"
+        aria-labelledby="workshop-batches-tab-xmas_ball"
+        hidden={activeTab !== "xmas_ball"}
+      >
+        <p className="mb-4 max-w-[70ch] text-sm text-gray-600">{ballText.historyHint}</p>
+        <WorkshopBatchHistoryList kind="xmas_ball" refreshKey={0} />
       </section>
     </main>
   );

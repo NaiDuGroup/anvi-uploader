@@ -8,7 +8,13 @@
  * `workshopBoard/runPuzzleSectionBatch.ts`.
  */
 
-import { DEFAULT_FLAT_SHEET_FORMAT, type FlatSheetFormat, type SizeCm } from "@/lib/sublimation/flatSheet";
+import {
+  DEFAULT_FLAT_SHEET_FORMAT,
+  exactFlatSheetCategoryCode,
+  type ExactFlatSheetKind,
+  type FlatSheetFormat,
+  type SizeCm,
+} from "@/lib/sublimation/flatSheet";
 import {
   flatSheetBatchFromSection,
   flatSheetLineTiles,
@@ -17,7 +23,6 @@ import {
   type FlatSheetTile,
 } from "@/lib/sublimation/flatSheetBatch";
 import { puzzleSheetCapacity } from "./puzzleSheet";
-import { PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 export { PUZZLE_SHEET_DPI, PUZZLE_SHEET_GAP_CM, puzzleSheetCapacity, puzzleSheetGeometry } from "./puzzleSheet";
 import type { WorkshopBoardLine, WorkshopBoardSection } from "@/lib/workshopBoard/types";
 
@@ -35,12 +40,16 @@ export type PuzzleLineProblem =
 
 export type PuzzleBatch = FlatSheetBatch<PuzzleTile, PuzzleLineProblem>;
 
-export function isPuzzleLine(line: Pick<WorkshopBoardLine, "facts">): boolean {
-  return line.facts.kind === "sublimation" && line.facts.data.categoryCode === PUZZLES_CATEGORY_CODE;
+/**
+ * A line of this exact-size product: puzzles by default; Christmas balls
+ * (`xmas_ball`) go through the same rules on their own A4 sheets.
+ */
+export function isPuzzleLine(line: Pick<WorkshopBoardLine, "facts">, kind: ExactFlatSheetKind = "puzzle"): boolean {
+  return line.facts.kind === "sublimation" && line.facts.data.categoryCode === exactFlatSheetCategoryCode(kind);
 }
 
-export function sectionHasPuzzles(section: WorkshopBoardSection): boolean {
-  return section.groups.some((g) => g.lines.some(isPuzzleLine));
+export function sectionHasPuzzles(section: WorkshopBoardSection, kind: ExactFlatSheetKind = "puzzle"): boolean {
+  return section.groups.some((g) => g.lines.some((l) => isPuzzleLine(l, kind)));
 }
 
 /** Prints of one puzzle line, or why it cannot be laid out. */
@@ -78,10 +87,10 @@ export function splitPuzzleTilesIntoSheets(tiles: readonly PuzzleTile[]): Puzzle
   return sheets;
 }
 
-/** Everything the «Пазлы» dialog shows and prints, from the sublimation section of the board. */
-export function puzzleBatchFromSection(section: WorkshopBoardSection): PuzzleBatch {
+/** Everything the «Пазлы» («Ёлочные шары») dialog shows and prints, from the sublimation section of the board. */
+export function puzzleBatchFromSection(section: WorkshopBoardSection, kind: ExactFlatSheetKind = "puzzle"): PuzzleBatch {
   return flatSheetBatchFromSection(section, {
-    isLine: isPuzzleLine,
+    isLine: (l) => isPuzzleLine(l, kind),
     lineTiles: puzzleLineTiles,
     split: splitPuzzleTilesIntoSheets,
   });

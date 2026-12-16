@@ -14,9 +14,12 @@
  * the sheet in the attributes below.
  */
 
-import { PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE } from "./sublimationConstants";
+import { PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE, XMAS_BALLS_CATEGORY_CODE } from "./sublimationConstants";
 
-export type FlatSheetKind = "pillow" | "puzzle";
+export type FlatSheetKind = "pillow" | "puzzle" | "xmas_ball";
+
+/** Flat-sheet products printed at the exact size of their print file (`sizing: "exact"`). */
+export type ExactFlatSheetKind = Exclude<FlatSheetKind, "pillow">;
 
 export interface FlatSheetProfile {
   categoryCode: string;
@@ -33,6 +36,8 @@ export interface FlatSheetProfile {
 const PROFILES: readonly FlatSheetProfile[] = [
   { categoryCode: PILLOWS_CATEGORY_CODE, kind: "pillow", sizing: "artwork", dealerPriceRequired: false },
   { categoryCode: PUZZLES_CATEGORY_CODE, kind: "puzzle", sizing: "exact", dealerPriceRequired: true },
+  // Christmas balls: insert Ø 50 + 2 mm bleed = 54 × 54 file on A4 (owner 2026-12-16).
+  { categoryCode: XMAS_BALLS_CATEGORY_CODE, kind: "xmas_ball", sizing: "exact", dealerPriceRequired: true },
 ];
 
 /** Flat-sheet profile of a stock category; null = not printed on a flat sheet (mugs, client items…). */
@@ -44,12 +49,32 @@ export function isFlatSheetCategory(categoryCode: string | null | undefined): bo
   return flatSheetProfile(categoryCode) != null;
 }
 
+/** Puzzles, Christmas balls: the print file has the card's size (blank + bleed). */
+export function exactFlatSheetKind(categoryCode: string | null | undefined): ExactFlatSheetKind | null {
+  const p = flatSheetProfile(categoryCode);
+  return p && p.sizing === "exact" && p.kind !== "pillow" ? p.kind : null;
+}
+
+export function isExactFlatSheetCategory(categoryCode: string | null | undefined): boolean {
+  return exactFlatSheetKind(categoryCode) != null;
+}
+
+/** Categories printed at the exact size of their print file. */
+export const EXACT_FLAT_SHEET_CATEGORY_CODES: readonly string[] = PROFILES.filter((p) => p.sizing === "exact").map(
+  (p) => p.categoryCode,
+);
+
+/** Category of an exact-size kind. */
+export function exactFlatSheetCategoryCode(kind: ExactFlatSheetKind): string {
+  return PROFILES.find((p) => p.kind === kind)!.categoryCode;
+}
+
 /** Categories whose order lines go on flat sheets. */
 export const FLAT_SHEET_CATEGORY_CODES: readonly string[] = PROFILES.map((p) => p.categoryCode);
 
 // ─── Sheet formats ──────────────────────────────────────────────────────────
 
-export const FLAT_SHEET_FORMATS = ["a3", "a3plus"] as const;
+export const FLAT_SHEET_FORMATS = ["a4", "a3", "a3plus"] as const;
 export type FlatSheetFormat = (typeof FLAT_SHEET_FORMATS)[number];
 
 export interface SizeCm {
@@ -59,6 +84,7 @@ export interface SizeCm {
 
 /** Portrait sizes of the sublimation paper. A3+ = SRA3-like 32.9 × 48.3 cm. */
 export const FLAT_SHEET_SIZES: Readonly<Record<FlatSheetFormat, SizeCm & { label: string }>> = {
+  a4: { widthCm: 21, heightCm: 29.7, label: "A4" },
   a3: { widthCm: 29.7, heightCm: 42, label: "A3" },
   a3plus: { widthCm: 32.9, heightCm: 48.3, label: "A3+" },
 };

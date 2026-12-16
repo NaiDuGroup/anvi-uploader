@@ -11,8 +11,8 @@ import {
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import { assemblableQuantity } from "@/lib/stock/unified/variantComponent";
 import type { SublimationComponentJson, SublimationStockItemJson } from "@/lib/sublimation/dto";
-import { PUZZLES_CATEGORY_CODE, SUBLIMATION_PRINT_METHOD } from "@/lib/sublimation/sublimationConstants";
-import { flatSheetCardSpec, flatSheetProfile } from "@/lib/sublimation/flatSheet";
+import { SUBLIMATION_PRINT_METHOD } from "@/lib/sublimation/sublimationConstants";
+import { flatSheetCardSpec, flatSheetProfile, isExactFlatSheetCategory } from "@/lib/sublimation/flatSheet";
 import type { SublimationComponentSnapshot, SublimationItemSnapshot } from "@/lib/sublimation/types";
 
 /**
@@ -71,7 +71,7 @@ function withSublimationFields(item: SublimationStockItemRow, json: UvStockItemJ
     secondSidePriceMdl: nonNegative(variant?.secondSidePrice),
     secondSideDealerPriceMdl: nonNegative(variant?.secondSideDealerPrice),
     ...(flatSheetProfile(json.categoryCode)?.dealerPriceRequired ? { dealerPriceRequired: true } : {}),
-    ...(json.categoryCode === PUZZLES_CATEGORY_CODE ? { puzzle: flatSheetCardSpec(item.attributes) } : {}),
+    ...(isExactFlatSheetCategory(json.categoryCode) ? { puzzle: flatSheetCardSpec(item.attributes) } : {}),
   };
   const component = variant ? componentJson(variant, json.stockQuantity) : null;
   if (!component) return out;
@@ -89,11 +89,11 @@ function withSublimationFields(item: SublimationStockItemRow, json: UvStockItemJ
 }
 
 /**
- * A puzzle is printed at its exact file size: a card without a print size
+ * A puzzle (or a Christmas ball) is printed at its exact file size: a card without a print size
  * (the old «Пазл» / «Пазл магнитный» of the first migration) is never offered.
  */
 function offered(j: { categoryCode: string; printArea: unknown }): boolean {
-  return j.categoryCode !== PUZZLES_CATEGORY_CODE || j.printArea != null;
+  return !isExactFlatSheetCategory(j.categoryCode) || j.printArea != null;
 }
 
 export function sublimationStockItemsFromStockItem(item: SublimationStockItemRow): SublimationStockItemJson[] {

@@ -29,7 +29,7 @@ export interface SublimationStockItemJson extends UvStockItemJson {
 export interface SublimationPuzzleJson {
   blank: { widthCm: number; heightCm: number } | null;
   bleedMm: number | null;
-  sheet: "a3" | "a3plus";
+  sheet: "a4" | "a3" | "a3plus";
 }
 
 export interface SublimationComponentJson {

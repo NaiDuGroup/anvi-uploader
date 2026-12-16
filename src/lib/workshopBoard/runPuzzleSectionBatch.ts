@@ -17,6 +17,7 @@ import {
   type PuzzleTile,
 } from "@/lib/puzzle/puzzleBatch";
 import { checkExactArtwork } from "@/lib/puzzle/puzzleArtwork";
+import type { ExactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 import { FlatSheetPdf, prepareFlatSheetImage, type FlatSheetPdfImage } from "@/lib/sublimation/flatSheetPdf";
 import { WORKSHOP_BATCH_MAX_BYTES } from "@/lib/workshopBatches/limits";
 import { fetchBoardSection } from "./fetchBoardSection";
@@ -33,13 +34,23 @@ const PART_MAX_BYTES = WORKSHOP_BATCH_MAX_BYTES - 2 * 1024 * 1024;
 /** One prepared picture per file, size and sheet (the same file on two sizes is two pictures). */
 const imageKey = (t: PuzzleTile): string => `${t.file.id}|${t.sheet}|${t.printSize.widthCm}x${t.printSize.heightCm}`;
 
-export function puzzleSheetsProduct(partMaxBytes: number = PART_MAX_BYTES): SheetBatchProduct<PuzzleTile> {
+/** File name stem and PDF title of each exact-size product. */
+const PRODUCT_NAMES: Record<ExactFlatSheetKind, { stem: string; title: string }> = {
+  puzzle: { stem: "puzzle-sheets", title: "Puzzle sheets" },
+  xmas_ball: { stem: "xmas-ball-sheets", title: "Christmas ball sheets" },
+};
+
+export function puzzleSheetsProduct(
+  partMaxBytes: number = PART_MAX_BYTES,
+  kind: ExactFlatSheetKind = "puzzle",
+): SheetBatchProduct<PuzzleTile> {
   let carried = new Map<string, FlatSheetPdfImage>();
+  const names = PRODUCT_NAMES[kind];
   return {
-    historyKind: "puzzle",
+    historyKind: kind,
     split: splitPuzzleTilesIntoSheets,
     startBook: async () => {
-      const pdf = await FlatSheetPdf.create("Puzzle sheets", puzzleSheetGeometry("a3"), PUZZLE_SHEET_DPI);
+      const pdf = await FlatSheetPdf.create(names.title, puzzleSheetGeometry(kind === "xmas_ball" ? "a4" : "a3"), PUZZLE_SHEET_DPI);
       const images = carried;
       carried = new Map();
       return {
@@ -72,20 +83,23 @@ export function puzzleSheetsProduct(partMaxBytes: number = PART_MAX_BYTES): Shee
         build: () => pdf.save(),
       };
     },
-    pdfFileName: (orderNumbers, pageCount) => sheetPagesPdfFileName("puzzle-sheets", orderNumbers, pageCount),
+    pdfFileName: (orderNumbers, pageCount) => sheetPagesPdfFileName(names.stem, orderNumbers, pageCount),
   };
 }
 
 export function runPuzzleSectionBatch(args: {
   readonly tiles: readonly PuzzleTile[];
   readonly onProgress: (p: MugBatchProgress) => void;
+  /** Puzzles by default; Christmas balls on their own A4 sheets. */
+  readonly kind?: ExactFlatSheetKind;
 }): Promise<MugBatchRunResult> {
+  const { kind = "puzzle", ...rest } = args;
   return runSheetSectionBatch({
-    ...args,
-    product: puzzleSheetsProduct(),
+    ...rest,
+    product: puzzleSheetsProduct(PART_MAX_BYTES, kind),
     rereadTiles: async () => {
       const section = await fetchBoardSection("sublimation_print");
-      return section ? puzzleBatchFromSection(section).tiles : [];
+      return section ? puzzleBatchFromSection(section, kind).tiles : [];
     },
   });
 }

@@ -1,12 +1,12 @@
 import type { PrismaClient } from "@prisma/client";
-import { flatSheetCardSpec, type FlatSheetFormat } from "./flatSheet";
-import { PUZZLES_CATEGORY_CODE, SUBLIMATION_PRODUCT_TYPE } from "./sublimationConstants";
+import { EXACT_FLAT_SHEET_CATEGORY_CODES, flatSheetCardSpec, type FlatSheetFormat } from "./flatSheet";
+import { SUBLIMATION_PRODUCT_TYPE } from "./sublimationConstants";
 import { parseSublimationLineData } from "./parseSublimationLineData";
 
 type Db = Pick<PrismaClient, "stockVariant">;
 
 /**
- * Sheet format of each puzzle variant as its stock card says now (A3 / A3+):
+ * Sheet format of each puzzle / Christmas-ball variant as its stock card says now (A4 / A3 / A3+):
  * the owner may switch it while lines wait, so it is never frozen on the line.
  * Variants of other categories are left out.
  */
@@ -18,7 +18,7 @@ export async function loadPuzzleSheetFormats(
   const out = new Map<string, FlatSheetFormat>();
   if (unique.length === 0) return out;
   const rows = await db.stockVariant.findMany({
-    where: { id: { in: unique }, item: { category: { code: PUZZLES_CATEGORY_CODE } } },
+    where: { id: { in: unique }, item: { category: { code: { in: [...EXACT_FLAT_SHEET_CATEGORY_CODES] } } } },
     select: { id: true, item: { select: { attributes: true } } },
   });
   for (const r of rows) out.set(r.id, flatSheetCardSpec(r.item.attributes).sheet);

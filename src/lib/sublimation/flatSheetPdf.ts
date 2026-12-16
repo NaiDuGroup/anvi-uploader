@@ -195,19 +195,23 @@ export class FlatSheetPdf {
     const refs: PDFRef[] = [];
     for (const image of images) refs.push(await this.imageRef(image));
     const page = this.pdf.addPage([pageW, pageH]);
-    /** Sheet pixels (from the top left) → PDF points (from the bottom left). */
-    const box = (x: number, y: number, w: number, h: number) => [x * sx, pageH - (y + h) * sy, w * sx, h * sy] as const;
+    // The print's true size in points (as it lies on the sheet): whole pixels at 300 dpi would make a
+    // 54 mm ball 54,02 mm; the picture is drawn at the exact size, centred on its slot.
+    const size = images[0]!.size;
+    const designWPt: number = (layout.rotated ? size.heightCm : size.widthCm) * POINTS_PER_CM;
+    const designHPt: number = (layout.rotated ? size.widthCm : size.heightCm) * POINTS_PER_CM;
     images.forEach((image, i) => {
       const slot = layout.slots[i]!;
       const scale: number = image.fill ? 1 : Math.min(slot.designWidthPx / image.width, slot.designHeightPx / image.height);
       const w: number = image.fill ? slot.designWidthPx : image.width * scale;
       const h: number = image.fill ? slot.designHeightPx : image.height * scale;
-      const [x, y, dw, dh] = box(
-        slot.designXPx + (slot.designWidthPx - w) / 2,
-        slot.designYPx + (slot.designHeightPx - h) / 2,
-        w,
-        h,
-      );
+      const dw: number = (w / slot.designWidthPx) * designWPt;
+      const dh: number = (h / slot.designHeightPx) * designHPt;
+      // Slot centre: sheet pixels (from the top left) → PDF points (from the bottom left).
+      const cx: number = (slot.designXPx + slot.designWidthPx / 2) * sx;
+      const cy: number = pageH - (slot.designYPx + slot.designHeightPx / 2) * sy;
+      const x: number = cx - dw / 2;
+      const y: number = cy - dh / 2;
       const name = page.node.newXObject("Pic", refs[i]!);
       const ops: PDFOperator[] = [
         pushGraphicsState(),

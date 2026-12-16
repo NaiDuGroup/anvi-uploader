@@ -6,8 +6,7 @@ import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import type { SublimationLineFacts } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { puzzleSizesText } from "@/lib/puzzle/puzzleText";
-import { FLAT_SHEET_SIZES } from "@/lib/sublimation/flatSheet";
-import { PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { FLAT_SHEET_SIZES, exactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 
 /**
  * Board line summary of a sublimation line: blank and SKU (or the client's item
@@ -15,7 +14,8 @@ import { PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
  */
 export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineFacts }) {
   const { t, locale } = useLanguageStore();
-  const puzzle: boolean = facts.categoryCode === PUZZLES_CATEGORY_CODE;
+  // Puzzles, Christmas balls: blank, print file and sheet.
+  const exactKind = exactFlatSheetKind(facts.categoryCode);
   const colorDot = facts.colorHex ? (
     <span
       className="inline-block h-3 w-3 shrink-0 rounded-full border border-gray-300"
@@ -79,8 +79,8 @@ export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineF
         <p className="text-gray-500">
           {[
             facts.printSize
-              ? puzzle
-                ? `${puzzleSizesText(facts.blankSize, facts.printSize, locale)} · ${FLAT_SHEET_SIZES[facts.sheet ?? "a3"].label}`
+              ? exactKind
+                ? `${puzzleSizesText(facts.blankSize, facts.printSize, locale, exactKind)} · ${FLAT_SHEET_SIZES[facts.sheet ?? "a3"].label}`
                 : t.pillows.artwork.max
               : null,
             facts.componentName ? `+ ${facts.componentName}` : null,

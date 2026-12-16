@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
 import { STAFF_FILE_META_ENDPOINT } from "@/lib/files/useFileMeta";
-import { puzzlesDict } from "@/lib/i18n/puzzles";
+import { exactSheetDict } from "@/lib/i18n/puzzles";
+import type { ExactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 import type { PuzzleTile } from "@/lib/puzzle/puzzleBatch";
 import { puzzleArtworkTexts } from "@/lib/puzzle/puzzleText";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -11,9 +12,10 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 /** «Пазлы» dialog: the same warnings for every picture of the batch, loaded once when it opens. */
 export function usePuzzleQualityNotes(
   tiles: readonly PuzzleTile[],
+  kind: ExactFlatSheetKind = "puzzle",
 ): { key: string; orderNumber: number; fileName: string; text: string }[] {
   const { locale } = useLanguageStore();
-  const p = puzzlesDict(locale);
+  const p = exactSheetDict(kind, locale);
   const [metas, setMetas] = useState<Record<string, FileMetaJson>>({});
   const ids: string = [...new Set(tiles.map((x) => x.file.id))].join(",");
   useEffect(() => {

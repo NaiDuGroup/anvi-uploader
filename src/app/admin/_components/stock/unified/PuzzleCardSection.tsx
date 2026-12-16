@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
-import { puzzlesDict } from "@/lib/i18n/puzzles";
+import { exactSheetDict } from "@/lib/i18n/puzzles";
 import { puzzleSheetCapacity } from "@/lib/puzzle/puzzleSheet";
 import {
   FLAT_SHEET_ATTR,
@@ -10,6 +10,7 @@ import {
   flatSheetCardSpec,
   printFileSizeCm,
   sizeNumbersText,
+  type ExactFlatSheetKind,
   type FlatSheetFormat,
   type SizeCm,
 } from "@/lib/sublimation/flatSheet";
@@ -69,20 +70,23 @@ export function puzzleCardDraftChanged(d: PuzzleCardDraft, attributes: unknown):
   return d.blankW !== was.blankW || d.blankH !== was.blankH || d.bleedMm !== was.bleedMm || d.sheet !== was.sheet;
 }
 
-/** «Пазл: размер и лист» on the stock card of a puzzle. Sheet buttons, no native select. */
+/** «Пазл: размер и лист» («Ёлочный шар: вставка и лист») on the stock card. Sheet buttons, no native select. */
 export function PuzzleCardSection({
   draft,
   onChange,
   disabled,
   dealerPriceMissing,
+  kind = "puzzle",
 }: {
   draft: PuzzleCardDraft;
   onChange: (d: PuzzleCardDraft) => void;
   disabled: boolean;
   dealerPriceMissing: boolean;
+  /** Puzzles (default) or Christmas balls: whose words. */
+  kind?: ExactFlatSheetKind;
 }) {
   const { locale } = useLanguageStore();
-  const p = puzzlesDict(locale).stock;
+  const p = exactSheetDict(kind, locale).stock;
   const sizes = typedSizes(draft);
   const file: SizeCm | null = sizes ? printFileSizeCm(sizes.blank, sizes.bleedMm) : null;
   const unit: string = locale === "ru" ? "см" : "cm";

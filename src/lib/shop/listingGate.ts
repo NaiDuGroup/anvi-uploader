@@ -23,7 +23,7 @@ export function shopLineStockIds(line: unknown): string[] {
  * Which of the lines sell an item that is not on the site although its card
  * says something about it: hidden, or published but no longer sellable. A
  * direct API call or a stale cart cannot order it. Items without a listing
- * are not touched (as before the switch existed) — except pillows and puzzles:
+ * are not touched (as before the switch existed) — except pillows, puzzles and Christmas balls:
  * only the items the shop sells, never an old card (a cover without its insert,
  * an old puzzle format sold by staff only).
  */

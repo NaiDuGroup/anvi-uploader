@@ -56,7 +56,8 @@ import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardPa
 import { PaperGangLayoutButton, PostcardPurcellButtons } from "./workshopBoard/PaperGangBoardParts";
 import { pillowBatchFromSection, sectionHasPillows } from "@/lib/pillow/pillowBatch";
 import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBatch";
-import { puzzlesDict } from "@/lib/i18n/puzzles";
+import { exactSheetDict } from "@/lib/i18n/puzzles";
+import type { ExactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 import { FileThumbnailStrip, OpenFileContext, type LightboxFile } from "./workshopBoard/BoardFiles";
 import { BOARD_HIGHLIGHT_MS, BoardOrderPanelContext, useBoardOrderPanel, type BoardOrderHighlight } from "./workshopBoard/orderPanelContext";
 import { orderLinesOnBoard } from "@/lib/workshopBoard/orderOverviewAccess";
@@ -791,8 +792,8 @@ function BoardSection({
   onSendMugSection: (section: WorkshopBoardSection) => void;
   /** Only fires for the sublimation section with pillows. Opens the A3 sheet auto-batcher modal. */
   onSendPillowSection: (section: WorkshopBoardSection) => void;
-  /** Only fires for the sublimation section with puzzles. Opens the puzzle sheet auto-batcher modal. */
-  onSendPuzzleSection: (section: WorkshopBoardSection) => void;
+  /** Only fires for the sublimation section with puzzles / Christmas balls. Opens their sheet auto-batcher modal. */
+  onSendPuzzleSection: (open: { section: WorkshopBoardSection; kind: ExactFlatSheetKind }) => void;
 }) {
   const { t, locale } = useLanguageStore();
   const [collapsed, setCollapsed] = useState(false);
@@ -837,7 +838,15 @@ function BoardSection({
     [pt, section],
   );
   const puzzlesNothing: boolean = puzzles != null && puzzles.tiles.length === 0 && puzzles.problems.length === 0;
-  const puzzleText = puzzlesDict(locale).sheets;
+  const puzzleText = exactSheetDict("puzzle", locale).sheets;
+  // Christmas balls: the same flow on their own A4 sheets.
+  const balls = useMemo(
+    () =>
+      pt === "sublimation_print" && sectionHasPuzzles(section, "xmas_ball") ? puzzleBatchFromSection(section, "xmas_ball") : null,
+    [pt, section],
+  );
+  const ballsNothing: boolean = balls != null && balls.tiles.length === 0 && balls.problems.length === 0;
+  const ballText = exactSheetDict("xmas_ball", locale).sheets;
 
   const ui = PRODUCT_TYPE_UI[pt];
   const SectionIcon = ui.icon;
@@ -924,13 +933,28 @@ function BoardSection({
               size="sm"
               type="button"
               data-testid="puzzle-sheets-cta"
-              onClick={() => onSendPuzzleSection(section)}
+              onClick={() => onSendPuzzleSection({ section, kind: "puzzle" })}
               disabled={puzzlesNothing}
               title={puzzlesNothing ? puzzleText.nothing : undefined}
               className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
             >
               <Send className="h-3.5 w-3.5" aria-hidden />
               {puzzleText.cta(puzzles.tiles.length)}
+            </Button>
+          )}
+          {balls && (
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              data-testid="xmas-ball-sheets-cta"
+              onClick={() => onSendPuzzleSection({ section, kind: "xmas_ball" })}
+              disabled={ballsNothing}
+              title={ballsNothing ? ballText.nothing : undefined}
+              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden />
+              {ballText.cta(balls.tiles.length)}
             </Button>
           )}
           <button
@@ -1125,7 +1149,7 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   const [sendPillowModalSection, setSendPillowModalSection] =
     useState<WorkshopBoardSection | null>(null);
   const [sendPuzzleModalSection, setSendPuzzleModalSection] =
-    useState<WorkshopBoardSection | null>(null);
+    useState<{ section: WorkshopBoardSection; kind: ExactFlatSheetKind } | null>(null);
   const [sendMugModalSection, setSendMugModalSection] =
     useState<WorkshopBoardSection | null>(null);
 
@@ -1524,10 +1548,12 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
         />
       )}
 
-      {/* Puzzle sheet auto-batcher modal */}
+      {/* Puzzle / Christmas ball sheet auto-batcher modal */}
       {sendPuzzleModalSection && (
         <SendPuzzleSectionToWorkshopModal
-          section={sendPuzzleModalSection}
+          key={sendPuzzleModalSection.kind}
+          section={sendPuzzleModalSection.section}
+          kind={sendPuzzleModalSection.kind}
           onClose={(didWork) => {
             setSendPuzzleModalSection(null);
             if (didWork) {

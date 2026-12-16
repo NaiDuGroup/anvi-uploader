@@ -271,7 +271,7 @@ export interface SublimationLineFacts {
   /** Puzzles: the real size of the blank. */
   blankSize?: { widthCm: number; heightCm: number };
   /** Puzzles: the sheet the stock card prints them on now; absent = A3. */
-  sheet?: "a3" | "a3plus";
+  sheet?: "a4" | "a3" | "a3plus";
   /** Put together with another stock item (pillow insert), e.g. «Наполнитель 40×40 см». */
   componentName?: string;
   /** Artwork files attached to the line. */

@@ -70,7 +70,7 @@ describe("a picture lying the other way from the puzzle file", () => {
 
 describe("sheet PDF: prints at their exact size", () => {
   /** Image draw matrices (a = width, d = height, e/f = position) of each page, in cm. */
-  async function draws(bytes: Uint8Array) {
+  async function draws(bytes: Uint8Array, digits = 2) {
     const doc = await PDFDocument.load(bytes);
     return doc.getPages().map((page) => {
       const contents = page.node.Contents();
@@ -78,7 +78,7 @@ describe("sheet PDF: prints at their exact size", () => {
       const text = streams
         .map((s) => (s instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(s).decode()).toString("latin1") : ""))
         .join("\n");
-      const cm = (n: string) => Math.round((Number(n) / 72) * 2.54 * 100) / 100;
+      const cm = (n: string) => Math.round((Number(n) / 72) * 2.54 * 10 ** digits) / 10 ** digits;
       return {
         page: [cm(String(page.getWidth())), cm(String(page.getHeight()))],
         images: [...text.matchAll(/([\d.]+) 0 0 ([\d.]+) ([\d.-]+) ([\d.-]+) cm/g)].map((m) => [cm(m[1]!), cm(m[2]!), cm(m[3]!), cm(m[4]!)]),
@@ -118,5 +118,23 @@ describe("sheet PDF: prints at their exact size", () => {
     const [[w, h]] = promo!.images as [number[]];
     expect(Math.abs(w! - 29.6)).toBeLessThan(0.02);
     expect(Math.abs(h! - 41.1)).toBeLessThan(0.02);
+  });
+
+  it("15 Christmas balls on an A4: each drawn at exactly 5.4 × 5.4 cm (not 54.02 mm of whole pixels), inside the page", async () => {
+    const BALL: SizeCm = { widthCm: 5.4, heightCm: 5.4 };
+    const pdf = await FlatSheetPdf.create("t", puzzleSheetGeometry("a4"), 300);
+    const layout = computeFlatSheetLayout({ count: 15, size: BALL, geometry: puzzleSheetGeometry("a4"), dpi: 300 });
+    const b = image(BALL, layout.slots[0]!);
+    await pdf.addSheet(Array(15).fill(b), puzzleSheetGeometry("a4"));
+    const [sheet] = await draws(await pdf.save(), 4);
+    expect(sheet!.page).toEqual([21, 29.7]);
+    expect(sheet!.images).toHaveLength(15);
+    for (const [w, h, x, y] of sheet!.images) {
+      expect([w, h]).toEqual([5.4, 5.4]);
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(x! + w!).toBeLessThanOrEqual(21);
+      expect(y! + h!).toBeLessThanOrEqual(29.7);
+    }
   });
 });

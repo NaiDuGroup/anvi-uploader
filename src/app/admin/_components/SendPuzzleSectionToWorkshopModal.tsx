@@ -10,7 +10,8 @@
 
 import { useState } from "react";
 import { AlertTriangle } from "lucide-react";
-import { puzzlesDict } from "@/lib/i18n/puzzles";
+import { exactSheetDict } from "@/lib/i18n/puzzles";
+import type { ExactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 import { puzzleBatchFromSection, puzzleSheetCounts, type PuzzleBatch } from "@/lib/puzzle/puzzleBatch";
 import { runPuzzleSectionBatch } from "@/lib/workshopBoard/runPuzzleSectionBatch";
 import type { WorkshopBoardSection } from "@/lib/workshopBoard/types";
@@ -22,18 +23,20 @@ import { itemNameIn } from "@/lib/sublimation/flatSheetBatch";
 interface Props {
   section: WorkshopBoardSection;
   onClose: (didWork: boolean) => void;
+  /** Puzzles (default) or Christmas balls: same flow, own lines, texts and history. */
+  kind?: ExactFlatSheetKind;
 }
 
-export default function SendPuzzleSectionToWorkshopModal({ section, onClose }: Props) {
+export default function SendPuzzleSectionToWorkshopModal({ section, onClose, kind = "puzzle" }: Props) {
   const { locale } = useLanguageStore();
-  const s = puzzlesDict(locale).sheets;
+  const s = exactSheetDict(kind, locale).sheets;
   // Once at mount: new orders show up on the next click.
-  const [batch] = useState<PuzzleBatch>(() => puzzleBatchFromSection(section));
-  const quality = usePuzzleQualityNotes(batch.tiles);
+  const [batch] = useState<PuzzleBatch>(() => puzzleBatchFromSection(section, kind));
+  const quality = usePuzzleQualityNotes(batch.tiles, kind);
 
   return (
     <SheetSectionBatchModal
-      titleId="send-puzzle-modal-title"
+      titleId={`send-${kind}-modal-title`}
       copy={{
         title: s.title,
         fresh: s.fresh(batch.tiles.length, batch.orderCount),
@@ -82,7 +85,7 @@ export default function SendPuzzleSectionToWorkshopModal({ section, onClose }: P
           ) : null}
         </>
       }
-      run={(onProgress) => runPuzzleSectionBatch({ tiles: batch.tiles, onProgress })}
+      run={(onProgress) => runPuzzleSectionBatch({ tiles: batch.tiles, onProgress, kind })}
       onClose={onClose}
     />
   );

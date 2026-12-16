@@ -13,6 +13,13 @@ export const PILLOWS_CATEGORY_CODE = "pillows";
 /** Category of the puzzle blanks: print file = blank + bleed, laid at its size on A3 / A3+ sheets (`flatSheet.ts`). */
 export const PUZZLES_CATEGORY_CODE = "puzzles";
 
+/**
+ * Category of the photo Christmas balls (INPRINT, plastic 8 cm, round insert Ø 50 mm):
+ * print file = insert + 2 mm bleed, laid at its size on A4 sheets, like puzzles (`flatSheet.ts`).
+ * Not the `christmas` category: that one is UV (Stamina).
+ */
+export const XMAS_BALLS_CATEGORY_CODE = "xmas_balls";
+
 export const SUBLIMATION_MAX_PIECES = 5000;
 
 /**
