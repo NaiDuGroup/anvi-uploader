@@ -210,7 +210,7 @@ export default function InboxPageClient({ role }: { role: string }) {
       <div
         role="tablist"
         aria-label={t.inbox.title}
-        className="mb-4 flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="-mx-1 -mt-1 mb-3 flex gap-1.5 overflow-x-auto px-1 pb-1.5 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {TABS.map((k) => {
           const active = k === tab;
