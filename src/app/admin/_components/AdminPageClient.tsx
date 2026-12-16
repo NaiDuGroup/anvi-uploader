@@ -142,6 +142,8 @@ import { clearLineLayoutIssue, flagLineLayoutIssue } from "@/lib/layoutIssueClie
 import type { LayoutIssueReason } from "@/lib/layoutIssue";
 import { DealerEditedBadge } from "./DealerEditedBadge";
 import { MentionChip } from "./MentionChip";
+import { LineThreadChip } from "./commentThreads/ThreadParts";
+import { onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
 import { DealerOrderBadge, NoPriceOrderBadge } from "./DealerOrderBadge";
 import { orderStatusRequiresPrice } from "@/lib/orderPriceGuard";
 import { DealerUrgencyBadge, DealerUrgencyWaiveContext } from "./DealerUrgencyBadge";
@@ -350,7 +352,21 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     tableTopRef.current?.scrollIntoView({ behavior: "instant", block: "start" });
   }, [rawSetPage]);
   const [issueOrderId, setIssueOrderId] = useState<string | null>(null);
-  const [commentOrderId, setCommentOrderId] = useState<string | null>(null);
+  const [commentOrderId, setCommentOrderIdRaw] = useState<string | null>(null);
+  /** Thread the comment panel opens on (a line's «Ветка» chip); null = «Весь заказ». */
+  const [commentLineId, setCommentLineId] = useState<string | null>(null);
+  const setCommentOrderId = useCallback((id: string | null) => {
+    setCommentLineId(null);
+    setCommentOrderIdRaw(id);
+  }, []);
+  useEffect(
+    () =>
+      onOpenLineThread((d) => {
+        setCommentOrderIdRaw(d.orderId);
+        setCommentLineId(d.lineId);
+      }),
+    [],
+  );
   const [clientChatOrderId, setClientChatOrderId] = useState<string | null>(
     null,
   );
@@ -1322,8 +1338,10 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
 
       {commentOrderId && commentOrder && (
         <CommentPanel
+          key={`${commentOrderId}:${commentLineId ?? ""}`}
           orderId={commentOrderId}
           orderNumber={commentOrder.orderNumber}
+          initialLineId={commentLineId}
           t={t}
           onClose={() => {
             setCommentOrderId(null);
@@ -1554,6 +1572,8 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
     notebookLayoutData?: unknown;
     files: AdminOrderFileRow[];
     orderLines?: AdminOrderLineGroup[];
+    /** Staff discussion per line: «Ветка · 3» / «Решено» chips. */
+    lineThreads?: Record<string, { count: number; resolved: boolean }>;
   };
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   setLightboxFile: (f: { id: string; name: string }) => void;
@@ -1732,6 +1752,16 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                     <span className="contents normal-case tracking-normal">
                       <AdminLineHeaderBadges line={line} />
                     </span>
+                    {order.lineThreads?.[line.id] ? (
+                      <LineThreadChip
+                        t={t}
+                        count={order.lineThreads[line.id].count}
+                        resolved={order.lineThreads[line.id].resolved}
+                        onOpen={() =>
+                          requestOpenLineThread({ orderId: order.id, orderNumber: order.orderNumber, lineId: line.id })
+                        }
+                      />
+                    ) : null}
                   </>
                 }
                 actions={

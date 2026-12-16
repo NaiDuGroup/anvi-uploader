@@ -1,4 +1,5 @@
 import { getUnseenMentionOrderIds } from "@/lib/comments/mentionsDb";
+import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
 import { Prisma } from "@prisma/client";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
@@ -414,6 +415,7 @@ export async function fetchOrdersData(
     procurementTodayCount,
     sidebarResult,
     unseenMentionOrderIds,
+    lineThreadsByOrder,
   ] =
     await Promise.all([
       measure("ordersFindMany", () =>
@@ -490,6 +492,7 @@ export async function fetchOrdersData(
           )
         : Promise.resolve(null as { workshopOrders: Record<string, unknown>[] } | null),
       measure("unseenMentions", () => getUnseenMentionOrderIds(orderedIds, user.id)),
+      measure("lineThreads", () => lineThreadInfoForOrders(orderedIds)),
     ]);
   timings.batchTotal = Date.now() - batchStartedAt;
 
@@ -575,6 +578,7 @@ export async function fetchOrdersData(
       // comment notifications on closed orders.
       unreadCommentCount: o.status === "DELIVERED" ? 0 : (unreadCounts.get(o.id) ?? 0),
       hasUnseenMention: unseenMentionOrderIds.has(o.id),
+      lineThreads: lineThreadsByOrder.get(o.id),
       clientMessageCount: clientMessageTotalMap.get(o.id) ?? 0,
       unreadClientMessageCount: o.status === "DELIVERED" ? 0 : (unreadClientMessageCounts.get(o.id) ?? 0),
       comments: [],

@@ -303,6 +303,8 @@ export interface WorkshopBoardLine {
   uid: string;
   orderId: string;
   orderLineId: string;
+  /** Staff discussion of this line: «Ветка · 3» / «Решено» (null = no messages). */
+  lineThread?: { count: number; resolved: boolean } | null;
   orderNumber: number;
   /** 1-based index of this line within the order */
   lineIndex: number;

@@ -127,6 +127,8 @@ export interface RawOrder {
   unreadCommentCount: number;
   /** Red «@» chip: the reader has an unseen mention in this order's comments. */
   hasUnseenMention?: boolean;
+  /** Staff discussion per line id: «Ветка · 3» / «Решено». */
+  lineThreads?: Record<string, { count: number; resolved: boolean }>;
   commentCount: number;
   createdAt: string;
   notes: string | null;
@@ -826,6 +828,7 @@ export function groupLines(
         uid: `${order.id}::${rawLine.id}`,
         orderId: order.id,
         orderLineId: rawLine.id,
+        lineThread: order.lineThreads?.[rawLine.id] ?? null,
         orderNumber: order.orderNumber,
         lineIndex: idx + 1,
         totalLines,

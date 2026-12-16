@@ -15,6 +15,8 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
+import { LineThreadChip } from "../commentThreads/ThreadParts";
+import { requestOpenLineThread } from "@/lib/comments/openThreadEvent";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -201,6 +203,7 @@ export function OrderOverviewDrawer({
                     <OverviewLine
                       key={line.orderLineId}
                       line={line}
+                      orderId={loaded.order.id}
                       orderNumber={loaded.order.orderNumber}
                       focused={line.orderLineId === focusLineId}
                       onBoard={linesOnBoard.has(line.orderLineId)}
@@ -340,12 +343,14 @@ function OrderHeaderFacts({ data }: { data: WorkshopOrderOverview }) {
 
 function OverviewLine({
   line,
+  orderId,
   orderNumber,
   focused,
   onBoard,
   itemRef,
 }: {
   line: WorkshopOrderOverviewLine;
+  orderId: string;
   orderNumber: number;
   focused: boolean;
   onBoard: boolean;
@@ -370,6 +375,14 @@ function OverviewLine({
         <span className="font-mono text-[10px] font-bold uppercase tracking-wide text-gray-500">
           {formatOrderLineItemRef(orderNumber, line.lineIndex, line.totalLines)}
         </span>
+        {line.lineThread && line.orderLineId !== "legacy" ? (
+          <LineThreadChip
+            t={t}
+            count={line.lineThread.count}
+            resolved={line.lineThread.resolved}
+            onOpen={() => requestOpenLineThread({ orderId, orderNumber, lineId: line.orderLineId })}
+          />
+        ) : null}
         {TypeIcon && key ? (
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-700">
             <TypeIcon className="h-3 w-3 shrink-0 text-gray-500" aria-hidden />

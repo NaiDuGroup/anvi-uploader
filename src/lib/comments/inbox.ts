@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { replySnippet } from "./mentions";
+import type { ThreadLine } from "./threads";
+import { loadThreadLinesForOrders } from "./threadsDb";
 
 /**
  * «Входящие» (/admin/inbox): what needs the reader's attention across orders.
@@ -46,6 +48,10 @@ export type InboxItem = {
   unreadClientMessages: number;
   /** «Меня упомянули»: mentions of the reader in this order (one row per order). */
   mentionCount?: number;
+  /** Thread of the message shown (a line of the order) — the row opens it. */
+  orderLineId?: string | null;
+  /** That line, for «#14950 · Строка 2 · Кружка». */
+  line?: ThreadLine | null;
 };
 
 export type InboxCounts = { mentions: number; dealers: number };
@@ -70,6 +76,7 @@ type MentionRow = {
   comment: {
     text: string;
     createdAt: Date;
+    orderLineId?: string | null;
     _count: { attachments: number };
     user: { name: string; displayName: string | null; role: string };
     order: {
@@ -118,6 +125,7 @@ export function groupMentionRows(rows: readonly MentionRow[]): InboxItem[] {
       unreadComments: 0,
       unreadClientMessages: 0,
       mentionCount: count,
+      orderLineId: m.comment.orderLineId ?? null,
     }));
 }
 
@@ -136,6 +144,7 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
         select: {
           text: true,
           createdAt: true,
+          orderLineId: true,
           _count: { select: { attachments: true } },
           user: { select: { name: true, displayName: true, role: true } },
           order: {
@@ -150,7 +159,14 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
       },
     },
   });
-  return groupMentionRows(rows).slice(0, INBOX_LIMIT);
+  const items = groupMentionRows(rows).slice(0, INBOX_LIMIT);
+  // «#14950 · Строка 2 · Кружка»: the line of the newest mention.
+  const withLine = items.filter((i) => i.orderLineId);
+  if (withLine.length > 0) {
+    const lines = await loadThreadLinesForOrders([...new Set(withLine.map((i) => i.orderId))]);
+    for (const i of withLine) i.line = lines.get(i.orderId)?.find((l) => l.id === i.orderLineId) ?? null;
+  }
+  return items;
 }
 
 type DealerRow = {

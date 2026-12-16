@@ -16,6 +16,8 @@ export interface PollFingerprintOrder {
   unreadCommentCount?: number | null;
   /** Red «@» chip: an unseen mention of the reader. */
   hasUnseenMention?: boolean | null;
+  /** «Ветка · N» / «Решено» chips on line cards. */
+  lineThreads?: Record<string, { count: number; resolved: boolean }> | null;
   notes?: string | null;
   issueReason?: string | null;
   price?: number | string | null;
@@ -45,6 +47,15 @@ function linesPart(order: PollFingerprintOrder): string {
     .join(",");
 }
 
+function threadsPart(order: PollFingerprintOrder): string {
+  const lt = order.lineThreads;
+  if (!lt) return "";
+  return Object.keys(lt)
+    .sort()
+    .map((id) => `${id}=${lt[id].count}${lt[id].resolved ? "r" : ""}`)
+    .join(",");
+}
+
 function dealerPart(order: PollFingerprintOrder): string {
   const u = order.dealerUrgency;
   return `${order.isDealerOrder ? 1 : 0}/${order.dealerEditedAt ?? ""}/${u ? `${u.feeMdl}${u.waived ? "w" : ""}` : ""}`;
@@ -54,7 +65,7 @@ export function orderPollFingerprint(list: readonly PollFingerprintOrder[]): str
   return list
     .map(
       (o) =>
-        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}${o.hasUnseenMention ? "@" : ""}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}`,
+        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}${o.hasUnseenMention ? "@" : ""}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}:${threadsPart(o)}`,
     )
     .join("|");
 }

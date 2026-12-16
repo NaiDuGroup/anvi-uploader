@@ -117,6 +117,7 @@ model Order {
   commentReads             CommentRead[]
   clientMessages           ClientMessage[]
   messageAttachments       MessageAttachment[]
+  commentThreadEvents      CommentThreadEvent[]
   clientMessageReads       ClientMessageRead[]
   logs                     OrderLog[]
   creator                  User?                     @relation("createdOrders", fields: [createdBy], references: [id])
@@ -985,6 +986,8 @@ model OrderLine {
   sheetPaperStockMovements SheetPaperStockMovement[]
   garmentStockMovements    GarmentStockMovement[]
   dtfConsumableMovements   DtfConsumableMovement[]
+  comments                 Comment[]
+  commentThreadEvents      CommentThreadEvent[]
 
   @@index([orderId, sortOrder])
   /// «Тип продукции» filter: EXISTS per order / orders by a rare type.
@@ -1252,6 +1255,7 @@ model User {
   sessions                        Session[]
   comments                        Comment[]
   commentMentions                 CommentMention[]
+  commentThreadEvents             CommentThreadEvent[]
   clientMessages                  ClientMessage[]
   createdOrders                   Order[]                     @relation("createdOrders")
   sentToWorkshopOrders            Order[]                     @relation("sentToWorkshopOrders")
@@ -1342,6 +1346,9 @@ model Comment {
   replyToId     String?             @map("reply_to_id")
   /// Author of the answered message (no FK: survives the deletion of the original).
   replyToUserId String?             @map("reply_to_user_id")
+  /// Thread of one order line (null = «Весь заказ»). A deleted line's messages fall back to «Весь заказ».
+  orderLineId   String?             @map("order_line_id")
+  orderLine     OrderLine?          @relation(fields: [orderLineId], references: [id], onDelete: SetNull)
   order         Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
   user          User                @relation(fields: [userId], references: [id])
   replyTo       Comment?            @relation("CommentReplies", fields: [replyToId], references: [id], onDelete: SetNull)
@@ -1350,7 +1357,32 @@ model Comment {
   attachments   MessageAttachment[]
 
   @@index([orderId, createdAt(sort: Desc)])
+  @@index([orderId, orderLineId, createdAt])
   @@map("comments")
+}
+
+/// «Решено» of an order line's thread in the staff discussion: a log of
+/// resolve / reopen events. The thread is resolved when its latest event is
+/// `resolved`. A new message in a resolved thread adds a `reopened` event with
+/// `auto = true` (who wrote it). «Весь заказ» has no state, so there is no
+/// NULL line id here. Removed with the line or the order.
+model CommentThreadEvent {
+  id          String    @id @default(uuid())
+  orderId     String    @map("order_id")
+  orderLineId String    @map("order_line_id")
+  /// "resolved" | "reopened"
+  kind        String
+  /// Reopened by a new message (not by the button).
+  auto        Boolean   @default(false)
+  byUserId    String?   @map("by_user_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderLine   OrderLine @relation(fields: [orderLineId], references: [id], onDelete: Cascade)
+  byUser      User?     @relation(fields: [byUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([orderLineId, createdAt])
+  @@map("comment_thread_events")
 }
 
 /// Photo in an order conversation: the staff-internal thread (`commentId`) or

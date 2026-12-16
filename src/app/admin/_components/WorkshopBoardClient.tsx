@@ -3,6 +3,8 @@
 import { notebookPieceFiles } from "@/lib/notebook/notebookSides";
 import { GiftSetBadge } from "@/components/orders/GiftSetBadge";
 import { MentionChip } from "./MentionChip";
+import { LineThreadChip } from "./commentThreads/ThreadParts";
+import { onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
 import React, {
   useCallback,
   useEffect,
@@ -243,6 +245,16 @@ function BoardLineCard({
             </span>
           )}
           {line.hasUnseenMention ? <MentionChip t={t} /> : null}
+          {line.lineThread ? (
+            <LineThreadChip
+              t={t}
+              count={line.lineThread.count}
+              resolved={line.lineThread.resolved}
+              onOpen={() =>
+                requestOpenLineThread({ orderId: line.orderId, orderNumber: line.orderNumber, lineId: line.orderLineId })
+              }
+            />
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
@@ -1045,7 +1057,12 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
 
   const [saving, setSaving] = useState<SavingState>(null);
   const [savingLineKey, setSavingLineKey] = useState<string | null>(null);
-  const [commentOrder, setCommentOrder] = useState<{ id: string; orderNumber: number } | null>(null);
+  const [commentOrder, setCommentOrder] = useState<{ id: string; orderNumber: number; lineId?: string | null } | null>(null);
+  // «Ветка · 3» chips (board cards, «Весь заказ» drawer) open the panel on that line's thread.
+  useEffect(
+    () => onOpenLineThread((d) => setCommentOrder({ id: d.orderId, orderNumber: d.orderNumber, lineId: d.lineId })),
+    [],
+  );
   // «Весь заказ» panel (opened from a card's line code) and «Показать на доске».
   const [panelOrder, setPanelOrder] = useState<{ orderId: string; orderLineId: string } | null>(null);
   const [highlight, setHighlight] = useState<BoardOrderHighlight | null>(null);
@@ -1490,8 +1507,10 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
       {/* Comment panel */}
       {commentOrder && (
         <CommentPanel
+          key={`${commentOrder.id}:${commentOrder.lineId ?? ""}`}
           orderId={commentOrder.id}
           orderNumber={commentOrder.orderNumber}
+          initialLineId={commentOrder.lineId ?? null}
           t={t}
           onClose={() => {
             setCommentOrder(null);

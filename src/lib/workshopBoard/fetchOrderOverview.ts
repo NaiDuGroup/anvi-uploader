@@ -23,6 +23,7 @@ import {
 } from "./orderOverviewAccess";
 import type { WorkshopOrderOverview, WorkshopOrderOverviewLine } from "./orderOverviewTypes";
 import type { WorkshopBoardFile, WorkshopBoardLine } from "./types";
+import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
 
 /** Compact history in the panel: the newest entries only. */
 export const OVERVIEW_HISTORY_LIMIT = 12;
@@ -135,7 +136,11 @@ export async function fetchOrderOverview(
     orderLineId: f.orderLineId,
   }));
 
+  // Staff discussion per line: «Ветка · 3» / «Решено» on the panel's line rows and board cards.
+  const lineThreads = (await lineThreadInfoForOrders([o.id])).get(o.id);
+
   const raw: RawOrder = {
+    lineThreads,
     id: o.id,
     orderNumber: o.orderNumber,
     phone: o.phone,
@@ -206,6 +211,7 @@ export async function fetchOrderOverview(
           totalLines: o.orderLines.length,
           productType: line.productType,
           lineStatus: line.productionStatus ?? lineStatusForOrderStatus(o.status),
+          lineThread: lineThreads?.[line.id] ?? null,
           board: boardById.get(line.id) ?? null,
           files: files.filter((f) => f.orderLineId === line.id),
         }))

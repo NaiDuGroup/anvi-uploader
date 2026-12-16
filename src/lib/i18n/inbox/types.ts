@@ -41,6 +41,28 @@ export type InboxDictionary = {
   mentionsYou: string;
   /** Red «@» chip on order rows / board cards. */
   mentionChipTitle: string;
+  // ── line threads (stage 2) ──
+  threadAll: string;
+  /** «Строка 2» */
+  lineWord: (n: number) => string;
+  /** «Ветка · 3» chip on a line card. */
+  threadCount: (n: number) => string;
+  /** «решено» inside a chip. */
+  threadResolvedChip: string;
+  /** «Решено» chip on a line card. */
+  threadResolvedBadge: string;
+  /** «В ветку:» before the picker. */
+  toThread: string;
+  resolveThread: string;
+  reopenThread: string;
+  resolvedNote: (name: string, time: string) => string;
+  reopenedNote: (name: string, time: string) => string;
+  autoReopenedNote: (name: string, time: string) => string;
+  threadEmpty: string;
+  openThread: string;
+  threadResolvedHint: string;
+  /** Title of the line label above a message (click filters to the thread). */
+  showThread: string;
   // ── photos in conversations ──
   /** «Фото» / «Фото · 3» for a photo-only message. */
   photo: (n: number) => string;

@@ -12,6 +12,7 @@ import { formatWait, INBOX_COUNT_CHANGED_EVENT } from "@/lib/comments/inboxEvent
 import { ordersListSearchHref } from "@/lib/workshopBoard/orderOverviewAccess";
 import CommentPanel, { loadMentionableStaff, MentionText } from "./CommentPanel";
 import ClientMessagePanel from "./ClientMessagePanel";
+import { lineLabel, type Lang } from "./commentThreads/ThreadParts";
 
 const ALL_TABS: InboxTab[] = ["mentions", "dealers", "unread"];
 /** The workshop does not answer clients (same rule as `seesWaitingClients`). */
@@ -51,6 +52,7 @@ function shortTime(iso: string, locale: string): string {
 export default function InboxPageClient({ role }: { role: string }) {
   const TABS = tabsFor(role);
   const { t, locale } = useLanguageStore();
+  const lang = (["ru", "ro", "en"].includes(locale) ? locale : "ru") as Lang;
   const desktop = useIsDesktop();
   const [tab, setTab] = useState<InboxTab>("mentions");
   const [items, setItems] = useState<InboxItem[] | null>(null);
@@ -183,8 +185,9 @@ export default function InboxPageClient({ role }: { role: string }) {
         )
       : (
           <CommentPanel
-            key={`comments:${selected.orderId}`}
+            key={`comments:${selected.orderId}:${selected.orderLineId ?? ""}`}
             orderId={selected.orderId}
+            initialLineId={selected.orderLineId ?? null}
             orderNumber={selected.orderNumber}
             t={t}
             variant={desktop ? "inline" : "drawer"}
@@ -291,6 +294,14 @@ export default function InboxPageClient({ role }: { role: string }) {
                           <span className="font-mono text-sm font-semibold text-gray-900">
                             #{String(item.orderNumber).padStart(4, "0")}
                           </span>
+                          {item.line ? (
+                            <span
+                              className="max-w-[12rem] truncate rounded bg-blue-50 px-1.5 text-[11px] font-medium text-blue-800"
+                              data-testid="inbox-row-line"
+                            >
+                              {lineLabel(item.line, t, lang)}
+                            </span>
+                          ) : null}
                           {item.clientName ? (
                             <span className="max-w-[14rem] truncate text-sm text-gray-700">{item.clientName}</span>
                           ) : null}

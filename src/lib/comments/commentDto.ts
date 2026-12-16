@@ -48,6 +48,8 @@ export type CommentDTO = {
   } | null;
   /** Photos of this message (may be the only content: `text` is then ""). */
   attachments: AttachmentDTO[];
+  /** Thread: the order line it belongs to; null = «Весь заказ». */
+  orderLineId: string | null;
   /** Mentioned staff (ids + shown names) — the composer keeps them when editing, bubbles chip them. */
   mentions: { userId: string; name: string }[];
   /** This message mentions the reader. */
@@ -89,5 +91,6 @@ export function toCommentDto(
     mentions: c.mentions.map((m) => ({ userId: m.userId, name: m.user.displayName ?? m.user.name })),
     mentionsMe: c.mentions.some((m) => m.userId === viewerId),
     attachments: c.attachments.map(toAttachmentDto),
+    orderLineId: c.orderLineId,
   };
 }

@@ -12,6 +12,8 @@ import {
 } from "@/lib/comments/mentionsDb";
 import { attachmentsInputSchema, messageHasContent } from "@/lib/discussions/photos";
 import { attachPendingPhotos, checkMessageAttachments, PhotoAlreadySentError } from "@/lib/discussions/photosServer";
+import { reopenOnNewMessage } from "@/lib/comments/threads";
+import { addThreadEvent, isLineThreadResolved, loadThreadEvents, loadThreadLines } from "@/lib/comments/threadsDb";
 
 const commentSchema = z.object({
   /** May be empty when photos come with the message. */
@@ -22,10 +24,17 @@ const commentSchema = z.object({
   mentionedUserIds: z.array(z.string().max(64)).max(50).optional(),
   /** «Ответить»: a message of the same order. */
   replyToId: z.string().max(64).nullish(),
+  /** Thread: a line of this order; null / omitted = «Весь заказ». A reply takes the original's line. */
+  orderLineId: z.string().max(64).nullish(),
 });
 
+/**
+ * GET — the order's staff discussion. `?threads=1` answers
+ * `{ comments, lines, events }` (line threads, «Решено» log) instead of the
+ * bare list of messages.
+ */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   // Staff only: customers (and the accountant) never get a session here.
@@ -58,7 +67,10 @@ export async function GET(
     markOrderMentionsSeen(orderId, user.id),
   ]);
 
-  return NextResponse.json(comments.map((c) => toCommentDto(c, user.id, deletedNames)));
+  const dtos = comments.map((c) => toCommentDto(c, user.id, deletedNames));
+  if (request.nextUrl.searchParams.get("threads") !== "1") return NextResponse.json(dtos);
+  const [lines, events] = await Promise.all([loadThreadLines(orderId), loadThreadEvents(orderId)]);
+  return NextResponse.json({ comments: dtos, lines, events });
 }
 
 export async function POST(
@@ -91,15 +103,24 @@ export async function POST(
     }
 
     let replyToUserId: string | null = null;
+    let orderLineId: string | null = parsed.orderLineId ?? null;
     if (replyToId) {
       const original = await prisma.comment.findUnique({
         where: { id: replyToId },
-        select: { orderId: true, userId: true },
+        select: { orderId: true, userId: true, orderLineId: true },
       });
       if (!original || original.orderId !== orderId) {
         return NextResponse.json({ error: "Reply target not found" }, { status: 400 });
       }
       replyToUserId = original.userId;
+      // A reply stays in the thread of the message it answers.
+      orderLineId = original.orderLineId;
+    }
+    if (orderLineId) {
+      const line = await prisma.orderLine.findUnique({ where: { id: orderLineId }, select: { orderId: true } });
+      if (!line || line.orderId !== orderId) {
+        return NextResponse.json({ error: "Line not found" }, { status: 400 });
+      }
     }
 
     const staff = await listMentionableStaff();
@@ -113,8 +134,13 @@ export async function POST(
 
     const comment = await prisma.$transaction(async (tx) => {
       const created = await tx.comment.create({
-        data: { orderId, userId: user.id, text, replyToId: replyToId ?? null, replyToUserId },
+        data: { orderId, userId: user.id, text, replyToId: replyToId ?? null, replyToUserId, orderLineId },
       });
+      // A new message in a resolved line thread reopens it (logged as by its author).
+      if (orderLineId) {
+        const reopen = reopenOnNewMessage(await isLineThreadResolved(orderLineId, tx));
+        if (reopen) await addThreadEvent(tx, { orderId, orderLineId, ...reopen, byUserId: user.id });
+      }
       await syncCommentMentions(tx, created.id, mentionIds);
       await attachPendingPhotos(tx, photos.rows, { commentId: created.id });
       await tx.commentRead.upsert({

@@ -48,6 +48,8 @@ export interface WorkshopOrderOverviewLine {
   productType: string;
   /** `OrderLine.productionStatus` (or the order status's line status for legacy rows). */
   lineStatus: string;
+  /** Staff discussion of this line: «Ветка · 3» / «Решено» (null = none). */
+  lineThread?: { count: number; resolved: boolean } | null;
   /** The line as the board would show it; null when the board cannot describe it. */
   board: WorkshopBoardLine | null;
   files: WorkshopBoardFile[];

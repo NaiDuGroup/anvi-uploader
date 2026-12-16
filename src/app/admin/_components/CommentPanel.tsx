@@ -13,6 +13,15 @@ import { messagePreviewText, type AttachmentDTO } from "@/lib/discussions/photos
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
+import { resolvedLineIds, threadSummaries, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
+import {
+  ResolveThreadButton,
+  ThreadChips,
+  ThreadEventNote,
+  ThreadPicker,
+  lineLabel,
+  type Lang,
+} from "./commentThreads/ThreadParts";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -56,9 +65,11 @@ interface CommentMessage {
   mentions?: { userId: string; name: string }[];
   /** This message mentions the reader. */
   mentionsMe?: boolean;
+  /** Thread: the order line (null = «Весь заказ»). */
+  orderLineId?: string | null;
 }
 
-type ReplyDraft = { id: string; userName: string; snippet: string };
+type ReplyDraft = { id: string; userName: string; snippet: string; orderLineId: string | null };
 
 /** Mentionable staff, loaded once per page (the list rarely changes). */
 let staffCache: Promise<{ staff: MentionCandidate[]; meId: string | null }> | null = null;
@@ -172,9 +183,12 @@ export default function CommentPanel({
   variant = "drawer",
   headerExtra,
   onLoaded,
+  initialLineId = null,
 }: {
   orderId: string;
   orderNumber: number;
+  /** Open on this order line's thread (line cards, board, inbox). */
+  initialLineId?: string | null;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   onClose: () => void;
   initialComments?: CommentMessage[];
@@ -188,6 +202,12 @@ export default function CommentPanel({
   const inline = variant === "inline";
   useBodyScrollLock(!inline);
   const [messages, setMessages] = useState<CommentMessage[]>(initialComments ?? []);
+  // Threads: one per order line; null = «Весь заказ».
+  const [lines, setLines] = useState<ThreadLine[]>([]);
+  const [events, setEvents] = useState<ThreadEvent[]>([]);
+  const [activeLine, setActiveLine] = useState<string | null>(initialLineId);
+  const [targetLine, setTargetLine] = useState<string | null>(initialLineId);
+  const [threadBusy, setThreadBusy] = useState(false);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const locale = useLanguageStore((s) => s.locale);
@@ -232,10 +252,12 @@ export default function CommentPanel({
 
   const fetchComments = useCallback(async () => {
     try {
-      const res = await fetch(`/api/orders/${orderId}/comments`);
+      const res = await fetch(`/api/orders/${orderId}/comments?threads=1`);
       if (res.ok) {
-        const data: CommentMessage[] = await res.json();
-        setMessages(data);
+        const data = (await res.json()) as { comments: CommentMessage[]; lines: ThreadLine[]; events: ThreadEvent[] };
+        setMessages(data.comments);
+        setLines(data.lines);
+        setEvents(data.events);
         onLoadedRef.current?.();
         if (notifiedOrderRef.current !== orderId) {
           notifiedOrderRef.current = orderId;
@@ -304,6 +326,7 @@ export default function CommentPanel({
     setActionError(null);
     setReplyDraft({
       id: msg.id,
+      orderLineId: msg.orderLineId ?? null,
       userName: msg.userName,
       snippet: replySnippet(messagePreviewText(msg.text, msg.attachments?.length ?? 0, t.inbox.photo)),
     });
@@ -321,7 +344,47 @@ export default function CommentPanel({
   useIdlePolling(fetchComments, 5000, { enabled: !editingId && !confirmDeleteId });
 
   // Opens at the newest message and stays there while photos load (unless the reader scrolled up).
-  const stick = useStickToBottom(scrollRef, messages.length, orderId);
+  const lang = (["ru", "ro", "en"].includes(locale) ? locale : "ru") as Lang;
+  const lineById = new Map(lines.map((l) => [l.id, l]));
+  const resolvedLines = resolvedLineIds(events);
+  const summaries = threadSummaries(lines, messages.map((m) => m.orderLineId ?? null), resolvedLines);
+  const activeLineObj = activeLine ? lineById.get(activeLine) ?? null : null;
+  // A line that no longer exists (deleted) falls back to «Весь заказ».
+  const effectiveActive = activeLineObj ? activeLine : null;
+  const visibleMessages = effectiveActive ? messages.filter((m) => m.orderLineId === effectiveActive) : messages;
+  const visibleEvents = effectiveActive ? events.filter((e) => e.orderLineId === effectiveActive) : events;
+  type TimelineItem = { kind: "msg"; at: string; msg: CommentMessage } | { kind: "event"; at: string; event: ThreadEvent };
+  const timeline: TimelineItem[] = [
+    ...visibleMessages.map((msg) => ({ kind: "msg" as const, at: msg.createdAt, msg })),
+    ...visibleEvents.map((event) => ({ kind: "event" as const, at: event.createdAt, event })),
+  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const activeResolved = effectiveActive ? resolvedLines.has(effectiveActive) : false;
+
+  const chooseThread = (lineId: string | null) => {
+    setActiveLine(lineId);
+    setTargetLine(lineId);
+  };
+
+  const toggleResolved = async () => {
+    if (!effectiveActive || threadBusy) return;
+    setThreadBusy(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/orders/${orderId}/comment-threads/${effectiveActive}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: activeResolved ? "reopen" : "resolve" }),
+      });
+      if (res.ok) setEvents(((await res.json()) as { events: ThreadEvent[] }).events);
+      else setActionError(await friendlyErrorText(res, locale));
+    } catch {
+      setActionError(await friendlyErrorText(null, locale));
+    } finally {
+      setThreadBusy(false);
+    }
+  };
+
+  const stick = useStickToBottom(scrollRef, timeline.length, `${orderId}:${effectiveActive ?? ""}`);
 
   useEffect(() => {
     if (editingId && editInputRef.current) {
@@ -354,6 +417,8 @@ export default function CommentPanel({
           mentionedUserIds: mentionedIdsIn(trimmed, staff),
           replyToId: replyDraft?.id ?? null,
           attachments: photos.payload(),
+          // A reply stays in the original's thread (the server enforces it too).
+          orderLineId: replyDraft ? replyDraft.orderLineId : targetLine,
         }),
       });
       if (res.ok) {
@@ -364,6 +429,8 @@ export default function CommentPanel({
         setReplyDraft(null);
         setMention(null);
         photos.clear();
+        // A message in a resolved line thread reopened it: pick up the new state.
+        if (msg.orderLineId && resolvedLines.has(msg.orderLineId)) void fetchComments();
       } else if (res.status === 409) {
         setActionError(t.inbox.photoAlreadySent);
         photos.clear();
@@ -481,11 +548,36 @@ export default function CommentPanel({
           </div>
         </div>
 
+        <ThreadChips
+          t={t}
+          lang={lang}
+          lines={lines}
+          summaries={summaries}
+          total={messages.length}
+          active={effectiveActive}
+          onChange={chooseThread}
+        />
+
         <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-3">
-          {messages.length === 0 && (
-            <p className="text-center text-sm text-gray-400 py-8">{t.admin.noComments}</p>
+          {timeline.length === 0 && (
+            <p className="text-center text-sm text-gray-400 py-8">
+              {effectiveActive ? t.inbox.threadEmpty : t.admin.noComments}
+            </p>
           )}
-          {messages.map((msg) => {
+          {timeline.map((item) => {
+            if (item.kind === "event") {
+              const evLine = lineById.get(item.event.orderLineId);
+              return (
+                <ThreadEventNote
+                  key={`ev-${item.event.orderLineId}-${item.event.createdAt}`}
+                  t={t}
+                  event={item.event}
+                  label={!effectiveActive && evLine ? lineLabel(evLine, t, lang) : null}
+                />
+              );
+            }
+            const msg = item.msg;
+            const msgLine = msg.orderLineId ? lineById.get(msg.orderLineId) : undefined;
             const isEditing = editingId === msg.id;
             const isConfirmingDelete = confirmDeleteId === msg.id;
             return (
@@ -493,7 +585,18 @@ export default function CommentPanel({
                 key={msg.id}
                 className={`flex flex-col ${msg.isOwn ? "items-end" : "items-start"}`}
               >
-                <div className="flex items-center gap-1.5 mb-0.5">
+                <div className="flex max-w-full items-center gap-1.5 mb-0.5">
+                  {!effectiveActive && msgLine ? (
+                    <button
+                      type="button"
+                      onClick={() => chooseThread(msgLine.id)}
+                      title={t.inbox.showThread}
+                      data-testid="message-line-label"
+                      className="min-w-0 max-w-[12rem] truncate rounded bg-blue-50 px-1.5 text-[10px] font-medium text-blue-800 hover:bg-blue-100"
+                    >
+                      {lineLabel(msgLine, t, lang)}
+                    </button>
+                  ) : null}
                   <span className="text-[11px] font-medium text-gray-600">{msg.userName}</span>
                   <Badge
                     variant={msg.userRole === "workshop" ? "warning" : "secondary"}
@@ -696,6 +799,24 @@ export default function CommentPanel({
               <p role="alert" className="pb-1 text-xs text-red-600" data-testid="photo-error">
                 {photos.error}
               </p>
+            ) : null}
+          </div>
+        ) : null}
+        {lines.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-1.5" data-testid="thread-composer-row">
+            <ThreadPicker
+              t={t}
+              lang={lang}
+              lines={lines}
+              value={replyDraft ? replyDraft.orderLineId : targetLine}
+              onChange={setTargetLine}
+              disabled={replyDraft !== null}
+            />
+            {effectiveActive ? (
+              <ResolveThreadButton t={t} resolved={activeResolved} busy={threadBusy} onClick={toggleResolved} />
+            ) : null}
+            {activeResolved ? (
+              <p className="w-full text-[11px] text-emerald-800">{t.inbox.threadResolvedHint}</p>
             ) : null}
           </div>
         ) : null}

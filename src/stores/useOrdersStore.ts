@@ -125,6 +125,8 @@ interface Order {
   unreadCommentCount: number;
   /** Red «@» chip: the reader has an unseen mention in this order's comments. */
   hasUnseenMention?: boolean;
+  /** Staff discussion per order line: «Ветка · 3» / «Решено» chips on line cards. */
+  lineThreads?: Record<string, { count: number; resolved: boolean }>;
   /** Total messages in the separate client-facing channel. */
   clientMessageCount: number;
   /** Client (customer-authored) messages unread by the current staff user. */
