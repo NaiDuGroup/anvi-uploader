@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { groupLines } from "./groupLines";
+import { groupLines, lineHistorySummary } from "./groupLines";
+import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcard";
 import type { RawOrder, RawOrderLine } from "./groupLines";
 import * as uvModules from "@/lib/uv/buildUvLineData";
 import { CATALOG, PEN } from "@/lib/uv/uvTestFixtures";
@@ -963,5 +964,60 @@ describe("groupLines (paper)", () => {
       kind: "paper",
       data: { paperType: "other:21x14.8", label: "Календарь настольный на пружине · 21×14,8 см", quantity: 10 },
     });
+  });
+});
+
+describe("postcard workshop cut on the board", () => {
+  const data = (() => {
+    const r = buildPostcardLineData({
+      paperSnapshot: { id: "p300", name: "A4+ 300gr", gsm: 300, sheetWidthCm: 22.5, sheetHeightCm: 32, costPerSheet: 0, retailPricePerSheet: 12, dealerPricePerSheet: 8 },
+      avgPaperCostPerSheet: 0.6,
+      presetId: "pc_a6",
+      trimWidthCm: 10.5,
+      trimHeightCm: 14.8,
+      sides: "one",
+      quantity: 100,
+      options: { purpose: "postcard", format: "A4+", wholeSheet: false, lamination: "none", creaseLines: 0, roundedCorners: false, figuredCut: false },
+      customerType: "retail",
+      settings: POSTCARD_DEFAULTS,
+    });
+    if (!r.ok) throw new Error(r.code);
+    return r.data;
+  })();
+  const facts = (over: Partial<RawOrderLine>) => {
+    const sections = groupLines([
+      makeOrder({ orderLines: [makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data, ...over })] }),
+    ]);
+    const line = sections.flatMap((s) => s.groups.flatMap((g) => g.lines))[0]!;
+    if (line.facts.kind !== "sheet_product") throw new Error("not a sheet line");
+    return line.facts.data.postcard!;
+  };
+
+  it("default guillotine: no Purcell block", () => {
+    const pc = facts({});
+    expect(pc.cut).toBe("guillotine");
+    expect(pc.purcell).toBeUndefined();
+    expect(pc.preview.cut).toBe(false);
+  });
+
+  it("workshopCut = purcell: Purcell sheets vs the ordered ones", () => {
+    const pc = facts({ workshopCut: "purcell" });
+    expect(pc.cut).toBe("purcell");
+    expect(pc.purcell!.orderSheets).toBe(data.sheetsUsed);
+    expect(pc.purcell!.sheets).toBeGreaterThan(data.sheetsUsed);
+    expect(pc.preview.cut).toBe(true);
+    expect(pc.stepsRu.some((s) => s.startsWith("Резка Purcell"))).toBe(true);
+  });
+
+  it("an old figuredCut line defaults to Purcell", () => {
+    const old = { ...data, postcard: { ...data.postcard!, figuredCut: true } };
+    expect(facts({ businessCardLineData: old }).cut).toBe("purcell");
+    expect(facts({ businessCardLineData: old, workshopCut: "guillotine" }).cut).toBe("guillotine");
+  });
+
+  it("the cut is not an order option in the history diff", () => {
+    const a = lineHistorySummary(makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data }))!;
+    const b = lineHistorySummary(makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data, workshopCut: "purcell" }))!;
+    expect(b.optionsKey).toBe(a.optionsKey);
   });
 });

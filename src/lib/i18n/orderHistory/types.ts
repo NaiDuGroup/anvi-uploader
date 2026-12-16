@@ -51,6 +51,8 @@ export interface OrderHistoryDictionary {
   layoutFixed: (lineCode: string) => string;
   /** The workshop switched the canvas edge in the layout window. */
   canvasEdgeChanged: (lineCode: string, white: boolean) => string;
+  /** Postcards: the workshop's «Рез: Гильотина | Purcell» on the board. */
+  workshopCutChanged: (lineCode: string, purcell: boolean) => string;
   deleted: string;
   restored: string;
   paymentMismatch: (paid: string, total: string) => string;

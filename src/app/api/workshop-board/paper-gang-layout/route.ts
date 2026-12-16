@@ -80,6 +80,7 @@ export async function POST(request: NextRequest) {
       productType: true,
       productionStatus: true,
       businessCardLineData: true,
+      workshopCut: true,
       order: { select: { orderNumber: true } },
       files: { select: { id: true, fileName: true, fileUrl: true, paperType: true } },
     },
@@ -114,6 +115,7 @@ export async function POST(request: NextRequest) {
       lineNumber: lineNumbers.get(row.id) ?? 1,
       data,
       files: row.files,
+      workshopCut: row.workshopCut,
     };
     try {
       sheetLineArtwork(line);
@@ -164,6 +166,7 @@ export async function POST(request: NextRequest) {
         ...o.info,
         perSheet: o.geometry.layout.cardsPerSheet,
         perSheetChanged: o.geometry.perSheetChanged,
+        orderSheets: o.line.data.sheetsUsed,
       })),
     });
   }

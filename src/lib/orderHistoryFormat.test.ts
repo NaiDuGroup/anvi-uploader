@@ -29,6 +29,13 @@ const e = (over: Partial<HistoryEntry>): HistoryEntry => ({
 });
 
 describe("describeHistoryEntry", () => {
+  it("workshop cut of a postcard line («Рез»)", () => {
+    const row = e({ action: "line_workshop_cut", field: "workshopCut", oldValue: "guillotine", newValue: "purcell", metadata: { lineCode: "#120.2" } });
+    expect(describeHistoryEntry(row, ru)).toMatchObject({ kind: "edit", text: "сменил(а) рез в позиции #120.2: Purcell" });
+    expect(describeHistoryEntry({ ...row, newValue: "guillotine" }, ru).text).toBe("сменил(а) рез в позиции #120.2: гильотина");
+    for (const dict of [ro, en]) expect(describeHistoryEntry(row, dict).text).toContain("Purcell");
+  });
+
   it("urgency on / off", () => {
     expect(describeHistoryEntry(e({ field: "isPrio", oldValue: "false", newValue: "true" }), ro)).toMatchObject({
       kind: "urgency",

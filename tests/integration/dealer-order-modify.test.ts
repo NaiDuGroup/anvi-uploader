@@ -667,6 +667,31 @@ describe.skipIf(!isLocalDb)("integration: dealer edit / cancel own orders", () =
         const third = await prefill();
         expect(third.map((l) => l.sheetSoldPrice?.totalMdl)).toEqual([POSTCARD_80, STICKER_60]);
         expect((await save(third, [40, 60], "fewer")).price).toBe(POSTCARD_40 + 10 * 2 + STICKER_60);
+
+        // An old line ordered with «Резка на Purcell» (2026-12-16: the workshop decides now). Re-saved
+        // unchanged — even by a stale form that still sends figuredCut — it keeps its sold price and Purcell.
+        const pcLine = await prisma.orderLine.findFirstOrThrow({ where: { orderId, productType: "postcard" } });
+        const pcData = pcLine.businessCardLineData as { postcard: Record<string, unknown>; totalSellPriceMdl: number };
+        const OLD_PURCELL = 777;
+        await prisma.orderLine.update({
+          where: { id: pcLine.id },
+          data: {
+            workshopCut: "purcell",
+            businessCardLineData: { ...pcData, totalSellPriceMdl: OLD_PURCELL, postcard: { ...pcData.postcard, figuredCut: true } } as never,
+          },
+        });
+        const fourth = await prefill();
+        expect((fourth[0]!.businessCardLineData.postcard as { figuredCut: boolean }).figuredCut).toBe(true);
+        const stale = fourth.map((l, i) =>
+          i === 0 ? { ...l, businessCardLineData: { ...l.businessCardLineData, postcard: { ...(l.businessCardLineData.postcard as object), figuredCut: true } } } : l,
+        );
+        expect((await save(stale, [40, 60], "unchanged old purcell")).price).toBe(OLD_PURCELL + STICKER_60);
+        const kept = await prisma.orderLine.findUniqueOrThrow({ where: { id: pcLine.id } });
+        expect(kept.workshopCut).toBe("purcell");
+        expect((kept.businessCardLineData as { postcard: { figuredCut: boolean } }).postcard.figuredCut).toBe(false);
+        // A changed run is priced for the guillotine (no Purcell fee), the workshop choice stays.
+        expect((await save(await prefill(), [80, 60], "more again")).price).toBe(9 * 20 + 10 * 20 + 80 * 1.05 + STICKER_60);
+        expect((await prisma.orderLine.findUniqueOrThrow({ where: { id: pcLine.id } })).workshopCut).toBe("purcell");
       } finally {
         // The order lines point at the papers: they go first.
         await prisma.order.deleteMany({ where: { orderLines: { some: { sheetPaperId: { in: paperIds } } } } });

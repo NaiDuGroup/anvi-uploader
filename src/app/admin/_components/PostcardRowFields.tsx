@@ -174,7 +174,6 @@ export function PostcardFinishingFields({
           pc.breakdown.printMdl,
         ],
         [p.laminationLine(a4Sheets), pc.breakdown.laminationMdl],
-        [p.figuredCutLine, pc.breakdown.figuredCutMdl],
         [p.creaseLine, pc.breakdown.creaseMdl],
         [p.cornersLine, pc.breakdown.cornersMdl],
         [p.minimumLine, pc.breakdown.minimumUpliftMdl],
@@ -219,10 +218,6 @@ export function PostcardFinishingFields({
       {!draft.wholeSheet ? (
         <div className="flex flex-col gap-1">
           <Check checked={draft.roundedCorners} label={p.roundedCorners} onChange={(roundedCorners) => set({ roundedCorners })} />
-          <Check checked={draft.figuredCut} label={p.figuredCut} onChange={(figuredCut) => set({ figuredCut })} />
-          {draft.figuredCut ? (
-            <p className="text-[10px] text-gray-500">{p.figuredCutHint(settings.figuredCutMarginMm, settings.figuredCutGapMm)}</p>
-          ) : null}
         </div>
       ) : null}
 
@@ -235,7 +230,8 @@ export function PostcardFinishingFields({
               trimWidthCm: (layout.rotated ? layout.slotHeightCm : layout.slotWidthCm) - 2 * POSTCARD_BLEED_CM,
               trimHeightCm: (layout.rotated ? layout.slotWidthCm : layout.slotHeightCm) - 2 * POSTCARD_BLEED_CM,
               wholeSheet: draft.wholeSheet,
-              figuredCut: draft.figuredCut,
+              // Guillotine / Purcell is the workshop's choice on the board, not the order's.
+              figuredCut: false,
               roundedCorners: draft.roundedCorners,
               layout,
               settings,

@@ -86,6 +86,7 @@ export async function POST(request: NextRequest) {
       orderId: true,
       productType: true,
       businessCardLineData: true,
+      workshopCut: true,
       productionStatus: true,
       order: { select: { orderNumber: true } },
       files: {
@@ -131,6 +132,7 @@ export async function POST(request: NextRequest) {
       lineNumber: lineNumbersByOrder(siblings).get(line.id) ?? 1,
       data,
       files: line.files,
+      workshopCut: line.workshopCut,
     };
     const geometry = sheetLineGeometry(printLine);
     const purcell = geometry.cut != null;

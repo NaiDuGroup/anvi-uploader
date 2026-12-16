@@ -27,6 +27,7 @@ import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import {
   POSTCARD_BLEED_CM,
   postcardCutPrintLayout,
+  postcardWorkshopCut,
   type PostcardCutLayout,
   type PostcardSheetFormat,
 } from "@/lib/postcard/postcard";
@@ -53,6 +54,8 @@ export interface SheetPrintLine {
   lineNumber: number;
   data: BusinessCardLineData;
   files: ReadonlyArray<{ id: string; fileName: string; fileUrl: string; paperType: string | null }>;
+  /** Postcards: `OrderLine.workshopCut` (the board's «Рез»); null / absent = the line's default. */
+  workshopCut?: string | null;
 }
 
 export class SheetPrintError extends Error {
@@ -80,10 +83,11 @@ export interface SheetLineGeometry {
 }
 
 /** What one sheet of the line holds and how many sheets are printed. */
-export function sheetLineGeometry(line: Pick<SheetPrintLine, "data">): SheetLineGeometry {
+export function sheetLineGeometry(line: Pick<SheetPrintLine, "data" | "workshopCut">): SheetLineGeometry {
   const data = line.data;
   const sides: PostcardSides = data.sides === "two" ? "two" : "one";
-  const cutPrint = postcardCutPrintLayout(data);
+  // Purcell or guillotine is the workshop's choice on the board, not the order's.
+  const cutPrint = postcardCutPrintLayout(data, postcardWorkshopCut(data, line.workshopCut));
   if (cutPrint) {
     return {
       layout: cutPrint.cut.layout,

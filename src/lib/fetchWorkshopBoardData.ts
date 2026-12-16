@@ -75,6 +75,7 @@ export const ORDER_LINE_SELECT = {
   layoutFixedAt: true,
   ownerReplacedAt: true,
   ownerReplacedRole: true,
+  workshopCut: true,
 } as const satisfies Prisma.OrderLineSelect;
 
 export const ORDER_FILE_SELECT = {
@@ -380,6 +381,7 @@ export async function fetchWorkshopBoardData(
       layoutFixedAt: line.layoutFixedAt?.toISOString() ?? null,
       ownerReplacedAt: line.ownerReplacedAt?.toISOString() ?? null,
       ownerReplacedRole: line.ownerReplacedRole ?? null,
+      workshopCut: line.workshopCut ?? null,
       files: [], // will be populated in groupLines via order.files filter
     })),
   }));

@@ -42,6 +42,7 @@ import { createSession, hashPassword } from "@/lib/auth";
 import { readLocalFile, saveLocalFile } from "@/lib/local-storage";
 import { POST as gang } from "@/app/api/workshop-board/paper-gang-layout/route";
 import { POST as sheetLayout } from "@/app/api/workshop-board/sheet-product-layout/route";
+import { PATCH as postcardCut } from "@/app/api/workshop-board/postcard-cut/route";
 import { buildPostcardLineData, POSTCARD_PRESETS, type PostcardOptions } from "@/lib/postcard/postcard";
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
 
@@ -125,8 +126,10 @@ describe.skipIf(!isLocalDb)("integration: postcard paper layout + Purcell", () =
       ],
       [
         ["a3plus", "pc_a5", 24, "two", { format: "A3+" }],
-        ["dlPurcell", "pc_dl", 3, "one", { figuredCut: true }],
-        ["a6PurcellDuplex", "pc_a6", 6, "two", { figuredCut: true }],
+        // Purcell by the workshop's board choice (`workshopCut`).
+        ["dlPurcell", "pc_dl", 3, "one", {}],
+        // Purcell as an old line ordered with «Резка на Purcell» (figuredCut in the JSON, no choice stored).
+        ["a6PurcellDuplex", "pc_a6", 6, "two", {}],
       ],
     ];
     for (const lines of specs) {
@@ -135,8 +138,16 @@ describe.skipIf(!isLocalDb)("integration: postcard paper layout + Purcell", () =
       });
       orderIds.push(order.id);
       for (const [i, [name, preset, qty, sides, o]] of lines.entries()) {
+        const data = lineData(preset, qty, sides, o);
+        if (name === "a6PurcellDuplex") data.postcard = { ...data.postcard!, figuredCut: true };
         const l = await prisma.orderLine.create({
-          data: { orderId: order.id, productType: "postcard", sortOrder: i, businessCardLineData: lineData(preset, qty, sides, o) as never },
+          data: {
+            orderId: order.id,
+            productType: "postcard",
+            sortOrder: i,
+            businessCardLineData: data as never,
+            ...(name === "dlPurcell" ? { workshopCut: "purcell" } : {}),
+          },
         });
         ids[name] = l.id;
         await prisma.file.create({ data: { orderId: order.id, orderLineId: l.id, fileUrl: frontKey, fileName: "front.png", paperType: BUSINESS_CARD_FRONT_PAPER_TYPE } });
@@ -250,6 +261,81 @@ describe.skipIf(!isLocalDb)("integration: postcard paper layout + Purcell", () =
     const gb = (await g.json()) as { downloadUrl: string; fileName: string };
     const gdoc = await PDFDocument.load(await downloaded(gb.downloadUrl));
     expect(gdoc.getPageCount()).toBe(2);
+  });
+
+  it("«Рез» switch: workshop / super admin only, saved on the line, logged once, price untouched", async () => {
+    const orderId = (await prisma.orderLine.findUniqueOrThrow({ where: { id: ids.a6 } })).orderId;
+    const patch = (body: unknown) =>
+      postcardCut(
+        new NextRequest("http://localhost/api/workshop-board/postcard-cut", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    jar.admin = null;
+    expect((await patch({ orderId, lineId: ids.a6, cut: "purcell" })).status).toBe(401);
+    jar.admin = sessions.admin!;
+    expect((await patch({ orderId, lineId: ids.a6, cut: "purcell" })).status).toBe(403);
+    jar.admin = sessions.workshop!;
+    expect((await patch({ orderId, lineId: ids.a6, cut: "laser" })).status).toBe(400);
+    expect((await patch({ orderId, lineId: ids.a3plus, cut: "purcell" })).status).toBe(404);
+
+    const before = await prisma.orderLine.findUniqueOrThrow({ where: { id: ids.a6 } });
+    const res = await patch({ orderId, lineId: ids.a6, cut: "purcell" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ cut: "purcell", changed: true });
+    const again = await patch({ orderId, lineId: ids.a6, cut: "purcell" });
+    expect(await again.json()).toMatchObject({ changed: false });
+    const after = await prisma.orderLine.findUniqueOrThrow({ where: { id: ids.a6 } });
+    expect(after.workshopCut).toBe("purcell");
+    expect(after.businessCardLineData).toEqual(before.businessCardLineData);
+    const logs = await prisma.orderLog.findMany({ where: { orderId, action: "line_workshop_cut" } });
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({ oldValue: "guillotine", newValue: "purcell" });
+
+    // A whole sheet is not cut.
+    const whole = await prisma.orderLine.create({
+      data: { orderId, productType: "postcard", sortOrder: 9, businessCardLineData: lineData("pc_a6", 2, "one", { wholeSheet: true }) as never },
+    });
+    expect((await patch({ orderId, lineId: whole.id, cut: "purcell" })).status).toBe(409);
+    await prisma.orderLine.delete({ where: { id: whole.id } });
+  });
+
+  it("the layout routes follow the switch (and an old Purcell line can go back to the guillotine)", async () => {
+    jar.admin = sessions.workshop!;
+    const orderOf = async (id: string) => (await prisma.orderLine.findUniqueOrThrow({ where: { id } })).orderId;
+    const patch = async (id: string, cut: string) =>
+      postcardCut(
+        new NextRequest("http://localhost/api/workshop-board/postcard-cut", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderId: await orderOf(id), lineId: id, cut }),
+        }),
+      );
+    // a6 was switched to Purcell above: 40 at 2 per sheet on the A4 plane = 20 sheets (ordered 10).
+    const plan1 = (await (await gang(req("/gang", { mode: "plan", orderLineIds: [ids.a6, ids.a6PurcellDuplex] }))).json()) as {
+      lines: Array<{ orderLineId: string; purcell: boolean; sheets: number; orderSheets: number }>;
+    };
+    const a6 = plan1.lines.find((l) => l.orderLineId === ids.a6)!;
+    expect(a6).toMatchObject({ purcell: true, orderSheets: 10 });
+    expect(a6.sheets).toBeGreaterThan(10);
+    const print = await sheetLayout(req("/l", { orderLineId: ids.a6, kind: "print" }));
+    expect(((await print.json()) as { fileName: string }).fileName).toMatch(/-print\.pdf$/);
+    expect((await sheetLayout(req("/l", { orderLineId: ids.a6, kind: "cut" }))).status).toBe(200);
+
+    expect((await patch(ids.a6, "guillotine")).status).toBe(200);
+    expect((await patch(ids.a6PurcellDuplex, "guillotine")).status).toBe(200);
+    const plan2 = (await (await gang(req("/gang", { mode: "plan", orderLineIds: [ids.a6, ids.a6PurcellDuplex] }))).json()) as {
+      lines: Array<{ orderLineId: string; purcell: boolean; sheets: number }>;
+      files: Array<{ purcellLineIds: string[] }>;
+    };
+    expect(plan2.lines.every((l) => !l.purcell)).toBe(true);
+    expect(plan2.lines.find((l) => l.orderLineId === ids.a6)!.sheets).toBe(10);
+    expect(plan2.files.flatMap((f) => f.purcellLineIds)).toEqual([]);
+    expect((await sheetLayout(req("/l", { orderLineId: ids.a6PurcellDuplex, kind: "cut" }))).status).toBe(409);
+    const layout = await sheetLayout(req("/l", { orderLineId: ids.a6 }));
+    expect(((await layout.json()) as { fileName: string }).fileName).not.toMatch(/-print\.pdf$/);
   });
 
   it("leaves out lines waiting for a new layout and refuses mixed papers", async () => {

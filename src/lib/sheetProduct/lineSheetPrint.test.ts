@@ -78,8 +78,8 @@ describe("sheet line PDF pages", () => {
   });
 
   it("Purcell: marks + slug on the fronts, the plane as the window when asked", () => {
-    const data = postcard({ figuredCut: true }, 9, "two");
-    const line = { orderNumber: 7, lineNumber: 1, data };
+    const data = postcard({}, 9, "two");
+    const line = { orderNumber: 7, lineNumber: 1, data, workshopCut: "purcell" };
     const geometry = sheetLineGeometry(line);
     expect(geometry.cut).not.toBeNull();
     expect(geometry.layout.cardsPerSheet).toBe(2);
@@ -94,8 +94,8 @@ describe("sheet line PDF pages", () => {
   });
 
   it("builds landscape A4+ pages, one raster object per distinct image, marks 10 mm from the plane", async () => {
-    const data = postcard({ figuredCut: true }, 6, "one");
-    const line = { orderNumber: 7, lineNumber: 1, data };
+    const data = postcard({}, 6, "one");
+    const line = { orderNumber: 7, lineNumber: 1, data, workshopCut: "purcell" };
     const geometry = sheetLineGeometry(line);
     const { pages } = sheetLinePdfPages({ line, geometry, imageBase: 0 });
     const bytes = await buildSheetPdf([await png()], pages, { landscape: true });
@@ -120,8 +120,8 @@ describe("sheet line PDF pages", () => {
   });
 
   it("windowed page = the cut plane (A4 210 × 297), portrait", async () => {
-    const data = postcard({ figuredCut: true }, 2, "one");
-    const line = { orderNumber: 7, lineNumber: 1, data };
+    const data = postcard({}, 2, "one");
+    const line = { orderNumber: 7, lineNumber: 1, data, workshopCut: "purcell" };
     const geometry = sheetLineGeometry(line);
     const { pages } = sheetLinePdfPages({ line, geometry, imageBase: 0, window: true });
     const doc = await PDFDocument.load(await buildSheetPdf([await png()], pages));
@@ -133,8 +133,8 @@ describe("sheet line PDF pages", () => {
   });
 
   it("CUT: one plane page, only closed red 1 pt strokes (no image, no text, no fill)", async () => {
-    const data = postcard({ figuredCut: true, format: "A3+" }, 40, "one");
-    const geometry = sheetLineGeometry({ data });
+    const data = postcard({ format: "A3+" }, 40, "one");
+    const geometry = sheetLineGeometry({ data, workshopCut: "purcell" });
     const bytes = await buildPostcardCutPdf({ cut: geometry.cut!, orderNumber: 7, orderLineId: "x" });
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBe(1);

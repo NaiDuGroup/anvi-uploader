@@ -32,12 +32,14 @@ export function postcardDraftFromLineData(data: BusinessCardLineData): PostcardD
     lamination: pc.lamination,
     creaseLines: pc.creaseLines,
     roundedCorners: pc.roundedCorners,
-    figuredCut: pc.figuredCut,
+    // No longer an order option: an old «Резка на Purcell» line keeps Purcell on the board
+    // (`OrderLine.workshopCut`), the form never offers it.
+    figuredCut: false,
   };
 }
 
 /** What drives the price (purpose is only a label) — compared with the stored line in edit mode. */
 export function postcardPricingKey(d: PostcardOptions | null | undefined): string | null {
   if (!d) return null;
-  return [d.format, d.wholeSheet ? "whole" : "cut", d.lamination, d.creaseLines, d.roundedCorners ? "r" : "-", d.figuredCut ? "f" : "-"].join("|");
+  return [d.format, d.wholeSheet ? "whole" : "cut", d.lamination, d.creaseLines, d.roundedCorners ? "r" : "-"].join("|");
 }

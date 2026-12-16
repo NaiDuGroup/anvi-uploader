@@ -240,12 +240,42 @@ export interface PostcardOptions {
   figuredCut: boolean;
 }
 
-/** Whole sheets carry no cutting work: rounded corners and figured cut are dropped. */
+/**
+ * Whole sheets carry no cutting work: rounded corners are dropped. The figured
+ * cut is never an order option any more (owner, 2026-12-16): the workshop picks
+ * guillotine / Purcell on the board ({@link postcardWorkshopCut}), so a line is
+ * always priced and laid out for the guillotine. `figuredCut` stays on the type
+ * only for lines stored before that.
+ */
 export function normalizePostcardOptions(o: PostcardOptions): PostcardOptions {
   const creaseLines = Math.max(0, Math.min(POSTCARD_MAX_CREASE_LINES, Math.round(o.creaseLines || 0)));
   return o.wholeSheet
     ? { ...o, creaseLines, roundedCorners: false, figuredCut: false }
-    : { ...o, creaseLines };
+    : { ...o, creaseLines, figuredCut: false };
+}
+
+/** How the workshop cuts a postcard line (production only, never the price). */
+export const POSTCARD_WORKSHOP_CUTS = ["guillotine", "purcell"] as const;
+export type PostcardWorkshopCut = (typeof POSTCARD_WORKSHOP_CUTS)[number];
+
+export function isPostcardWorkshopCut(v: unknown): v is PostcardWorkshopCut {
+  return v === "guillotine" || v === "purcell";
+}
+
+/**
+ * The workshop's cut of a stored postcard line: the board choice
+ * (`OrderLine.workshopCut`) when set, else Purcell for a line ordered with
+ * «Резка на Purcell» before 2026-12-16, else the guillotine. Null for lines
+ * that are not cut at all (whole sheet) or not postcards.
+ */
+export function postcardWorkshopCut(
+  data: Pick<BusinessCardLineData, "postcard"> | null | undefined,
+  stored: string | null | undefined,
+): PostcardWorkshopCut | null {
+  const pc = data?.postcard;
+  if (!pc || pc.wholeSheet) return null;
+  if (isPostcardWorkshopCut(stored)) return stored;
+  return pc.figuredCut ? "purcell" : "guillotine";
 }
 
 /**
@@ -671,11 +701,10 @@ export function postcardSummaryRu(data: Pick<BusinessCardLineData, "postcard" | 
   return [POSTCARD_PURPOSE_LABEL_RU[pc.purpose] ?? pc.purpose, size, pc.wholeSheet ? null : pc.format].filter(Boolean).join(" · ");
 }
 
-/** Finishing only, short: «ламинация мат · биговка 1 · скругление · фигурная резка». */
+/** Finishing only, short: «ламинация мат · биговка 1 · скругление» (the cut is the workshop's, see the steps). */
 export function postcardFinishingRu(pc: PostcardLineInfo): string {
   return [
     pc.lamination === "gloss" ? "ламинация глянец" : pc.lamination === "matte" ? "ламинация мат" : null,
-    pc.figuredCut ? "фигурная резка" : null,
     pc.creaseLines > 0 ? `биговка ${pc.creaseLines}` : null,
     pc.roundedCorners ? "скругление углов" : null,
   ]
@@ -687,14 +716,23 @@ export function postcardFinishingRu(pc: PostcardLineInfo): string {
  * Workshop steps in order: печать → ламинация → резка / фигурная резка →
  * биговка → скругление (a whole sheet is not cut).
  */
-export function postcardStepsRu(data: Pick<BusinessCardLineData, "postcard" | "sheetsUsed" | "sides" | "quantity" | "cardsPerSheet" | "paperSnapshot">): string[] {
+export function postcardStepsRu(
+  data: Pick<BusinessCardLineData, "postcard" | "sheetsUsed" | "sides" | "quantity" | "cardsPerSheet" | "paperSnapshot">,
+  /** The workshop's cut ({@link postcardWorkshopCut}); omitted → the stored line's default. */
+  workshopCut?: PostcardWorkshopCut | null,
+  /** Purcell: what the PRINT holds (marks rule), when it differs from the order. */
+  purcellPrint?: { sheets: number; perSheet: number } | null,
+): string[] {
   const pc = data.postcard;
   if (!pc) return [];
-  const sheets = `${data.sheetsUsed} л. ${pc.format}`;
+  const cutBy = workshopCut === undefined ? postcardWorkshopCut(data, null) : workshopCut;
+  const purcell = cutBy === "purcell" && !pc.wholeSheet;
+  const printSheets = purcell && purcellPrint ? purcellPrint.sheets : data.sheetsUsed;
+  const sheets = `${printSheets} л. ${pc.format}`;
   const steps = [`Печать Ricoh: ${sheets}, ${data.sides === "two" ? "2 стор." : "1 стор."}`];
   if (pc.lamination !== "none") steps.push(`Ламинация ${pc.lamination === "gloss" ? "глянец" : "мат"} (2 стор.): ${sheets}`);
   if (pc.wholeSheet) steps.push("Не резать — клиент режет сам");
-  else if (pc.figuredCut) steps.push(`Фигурная резка Purcell: ${sheets}, ${data.cardsPerSheet} на листе`);
+  else if (purcell) steps.push(`Резка Purcell: ${sheets}, ${purcellPrint?.perSheet ?? data.cardsPerSheet} на листе`);
   else steps.push(`Гильотина: ${data.cardsPerSheet} на листе → ${data.quantity} шт`);
   if (pc.creaseLines > 0) steps.push(`Биговка: ${pc.creaseLines} ${pc.creaseLines === 1 ? "линия" : "линии"} × ${data.quantity}`);
   if (pc.roundedCorners) steps.push(`Скругление углов: ${data.quantity} шт`);
@@ -709,8 +747,9 @@ export function samePostcardPricing(a: PostcardOptions | undefined | null, b: Po
     a.wholeSheet === b.wholeSheet &&
     a.lamination === b.lamination &&
     a.creaseLines === b.creaseLines &&
-    a.roundedCorners === b.roundedCorners &&
-    a.figuredCut === b.figuredCut
+    a.roundedCorners === b.roundedCorners
+    // `figuredCut` is not compared: it is no longer an order option (always false now), so an
+    // old Purcell line re-saved without other changes keeps its stored price.
   );
 }
 
@@ -776,15 +815,20 @@ export function postcardSheetPreview(input: {
 }
 
 /** The board preview of a stored line ({@link postcardSheetPreview}). */
-export function postcardPreviewFromLineData(data: BusinessCardLineData): StickerSheetPreviewData | null {
+export function postcardPreviewFromLineData(
+  data: BusinessCardLineData,
+  /** The workshop's cut ({@link postcardWorkshopCut}); omitted → the stored line's default. */
+  workshopCut?: PostcardWorkshopCut | null,
+): StickerSheetPreviewData | null {
   const pc = data.postcard;
   if (!pc) return null;
+  const cutBy = workshopCut === undefined ? postcardWorkshopCut(data, null) : workshopCut;
   return postcardSheetPreview({
     format: pc.format,
     trimWidthCm: data.cardTrimWidthCm ?? data.cardWidthCm - 2 * (data.bleedCm ?? POSTCARD_BLEED_CM),
     trimHeightCm: data.cardTrimHeightCm ?? data.cardHeightCm - 2 * (data.bleedCm ?? POSTCARD_BLEED_CM),
     wholeSheet: pc.wholeSheet,
-    figuredCut: pc.figuredCut,
+    figuredCut: cutBy === "purcell",
     roundedCorners: pc.roundedCorners,
     layout: data.layout,
     settings: { ...POSTCARD_DEFAULTS, figuredCutGapMm: pc.gapMm || POSTCARD_DEFAULTS.figuredCutGapMm },
@@ -792,19 +836,23 @@ export function postcardPreviewFromLineData(data: BusinessCardLineData): Sticker
 }
 
 /**
- * What the workshop prints for a stored figured-cut postcard line: the cut
- * layout recomputed with today's rule (lines saved before 2026-12-16 were
- * laid out 12 mm from the paper edge, partly outside the printable plane —
- * they may hold fewer per sheet now) and the sheets that takes (never fewer
- * than stored). Null for guillotine / whole-sheet lines.
+ * What the workshop prints for a postcard line it cuts on the Purcell: the cut
+ * layout computed with today's marks rule and the sheets that takes (never
+ * fewer than stored — the order is priced for the guillotine grid, Purcell
+ * usually needs more). Null for guillotine / whole-sheet lines.
  */
-export function postcardCutPrintLayout(data: BusinessCardLineData): {
+export function postcardCutPrintLayout(
+  data: BusinessCardLineData,
+  /** The workshop's cut ({@link postcardWorkshopCut}); omitted → the stored line's default. */
+  workshopCut?: PostcardWorkshopCut | null,
+): {
   cut: PostcardCutLayout;
   sheets: number;
   perSheetChanged: boolean;
 } | null {
   const pc = data.postcard;
-  if (!pc || !pc.figuredCut || pc.wholeSheet) return null;
+  const cutBy = workshopCut === undefined ? postcardWorkshopCut(data, null) : workshopCut;
+  if (!pc || cutBy !== "purcell" || pc.wholeSheet) return null;
   const trimW = data.cardTrimWidthCm ?? data.cardWidthCm - 2 * (data.bleedCm ?? POSTCARD_BLEED_CM);
   const trimH = data.cardTrimHeightCm ?? data.cardHeightCm - 2 * (data.bleedCm ?? POSTCARD_BLEED_CM);
   const cut = computePostcardCutLayout({

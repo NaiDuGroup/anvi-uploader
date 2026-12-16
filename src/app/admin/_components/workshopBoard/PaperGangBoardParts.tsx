@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Layers, Loader2, Scissors, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { useWorkshopBoardStore } from "@/stores/useWorkshopBoardStore";
+import { POSTCARD_WORKSHOP_CUTS, type PostcardWorkshopCut } from "@/lib/postcard/postcard";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { isLegacyBoardLine } from "@/lib/workshopBoard/lineStatusClient";
@@ -19,6 +22,7 @@ import { lineStatusEditable, shownLineStatus, useLineStatus } from "./LineStatus
 
 const GANG_URL = "/api/workshop-board/paper-gang-layout";
 const SHEET_URL = "/api/workshop-board/sheet-product-layout";
+const CUT_URL = "/api/workshop-board/postcard-cut";
 
 interface GangFile {
   key: string;
@@ -35,7 +39,15 @@ interface GangPlan {
   paperName: string | null;
   files: GangFile[];
   problems: Array<{ orderLineId: string; code: string; message: string }>;
-  lines: Array<{ orderLineId: string; sheets: number; perSheet: number; perSheetChanged: boolean; purcell: boolean }>;
+  lines: Array<{
+    orderLineId: string;
+    sheets: number;
+    perSheet: number;
+    perSheetChanged: boolean;
+    purcell: boolean;
+    /** Sheets the order was priced with (guillotine grid). */
+    orderSheets: number;
+  }>;
 }
 
 function clickDownload(url: string, fileName: string): void {
@@ -63,6 +75,127 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 /** Lines the modal offers: real lines, not waiting for a new file. */
 export function paperGangChoices(lines: readonly WorkshopBoardLine[]): WorkshopBoardLine[] {
   return lines.filter((l) => !isLegacyBoardLine(l.orderLineId) && canDownloadSheetLayout(l) && l.facts.kind === "sheet_product");
+}
+
+/** The workshop's cut of a postcard line as the board facts say (null: whole sheet / not a postcard). */
+export function postcardLineCut(line: WorkshopBoardLine): PostcardWorkshopCut | null {
+  if (line.facts.kind !== "sheet_product") return null;
+  const pc = line.facts.data.postcard;
+  if (!pc || pc.wholeSheet) return null;
+  return pc.cut ?? (pc.purcell ? "purcell" : "guillotine");
+}
+
+/**
+ * Saves «Рез: Гильотина | Purcell» of a line, then reloads the board (the
+ * facts — buttons, sheets, preview — are built on the server from the line).
+ */
+export function useSetPostcardCut(onSaved?: () => void) {
+  const saveFailed = useLanguageStore((st) => st.t.workshopBoard.postcardCut.saveFailed);
+  const [busyLineId, setBusyLineId] = useState<string | null>(null);
+  const [pending, setPending] = useState<ReadonlyMap<string, PostcardWorkshopCut>>(() => new Map());
+  const [error, setError] = useState<string | null>(null);
+  const setCut = useCallback(
+    async (line: WorkshopBoardLine, cut: PostcardWorkshopCut) => {
+      setBusyLineId(line.orderLineId);
+      setError(null);
+      setPending((prev) => new Map(prev).set(line.orderLineId, cut));
+      try {
+        const res = await fetch(CUT_URL, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ orderId: line.orderId, lineId: line.orderLineId, cut }),
+        });
+        if (!res.ok) throw new Error(String(res.status));
+        await useWorkshopBoardStore.getState().fetch(true).catch(() => {});
+        onSaved?.();
+      } catch {
+        setError(saveFailed);
+      } finally {
+        setPending((prev) => {
+          const next = new Map(prev);
+          next.delete(line.orderLineId);
+          return next;
+        });
+        setBusyLineId(null);
+      }
+    },
+    [saveFailed, onSaved],
+  );
+  const cutOf = (line: WorkshopBoardLine): PostcardWorkshopCut | null => pending.get(line.orderLineId) ?? postcardLineCut(line);
+  return { setCut, cutOf, busyLineId, error };
+}
+
+/** «Рез: Гильотина | Purcell» — small segmented control (board card, «Общий макет»). */
+export function PostcardCutToggle({
+  lineId,
+  value,
+  onChange,
+  disabled = false,
+  compact = false,
+}: {
+  lineId: string;
+  value: PostcardWorkshopCut;
+  onChange: (cut: PostcardWorkshopCut) => void;
+  disabled?: boolean;
+  /** Table cell: no «Рез:» label. */
+  compact?: boolean;
+}) {
+  const c = useLanguageStore((st) => st.t.workshopBoard.postcardCut);
+  return (
+    <div className="inline-flex items-center gap-1.5" title={c.title}>
+      {compact ? null : <span className="text-[11px] text-gray-500">{c.label}:</span>}
+      <div
+        className="inline-flex overflow-hidden rounded-md border border-gray-200"
+        role="group"
+        aria-label={c.label}
+        data-testid={`postcard-cut-${lineId}`}
+      >
+        {POSTCARD_WORKSHOP_CUTS.map((cut) => (
+          <button
+            key={cut}
+            type="button"
+            aria-pressed={value === cut}
+            disabled={disabled}
+            data-testid={`postcard-cut-${cut}-${lineId}`}
+            onClick={() => {
+              if (value !== cut) onChange(cut);
+            }}
+            className={cn(
+              "px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-60",
+              cut === "purcell" ? "border-l border-gray-200" : "",
+              value === cut
+                ? cut === "purcell"
+                  ? "bg-rose-50 text-rose-800"
+                  : "bg-gray-100 text-gray-900"
+                : "bg-white text-gray-500 hover:bg-gray-50",
+            )}
+          >
+            {cut === "purcell" ? c.purcell : c.guillotine}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Card under the line summary: the cut toggle of a postcard line that is cut. */
+export function PostcardCutControl({ line }: { line: WorkshopBoardLine }) {
+  const { setCut, cutOf, busyLineId, error } = useSetPostcardCut();
+  const cut = cutOf(line);
+  if (cut === null || isLegacyBoardLine(line.orderLineId)) return null;
+  return (
+    <div className="mb-1.5">
+      <PostcardCutToggle
+        lineId={line.orderLineId}
+        value={cut}
+        disabled={busyLineId !== null}
+        onChange={(next) => void setCut(line, next)}
+      />
+      {busyLineId === line.orderLineId ? <Loader2 className="ml-1.5 inline h-3 w-3 animate-spin text-gray-400" aria-hidden /> : null}
+      {error ? <p className="mt-1 text-[11px] text-red-600">{error}</p> : null}
+    </div>
+  );
 }
 
 /** «Общий макет» on a postcard paper card. */
@@ -107,6 +240,10 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
+  // Bumped after a «Рез» switch: the files list is planned again.
+  const [planNonce, setPlanNonce] = useState(0);
+  const bumpPlan = useCallback(() => setPlanNonce((n) => n + 1), []);
+  const cutCtl = useSetPostcardCut(bumpPlan);
 
   useEffect(() => {
     const ids = lineIdsFromKey(key);
@@ -127,7 +264,7 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
       alive = false;
       clearTimeout(timer);
     };
-  }, [key, g.failed]);
+  }, [key, g.failed, planNonce]);
 
   const byId = new Map(group.lines.map((l) => [l.orderLineId, l]));
   const planLine = new Map((plan?.lines ?? []).map((l) => [l.orderLineId, l]));
@@ -240,7 +377,11 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
                   const pc = d.postcard;
                   const on = selected.has(l.orderLineId);
                   const purcell = pc?.purcell;
-                  const sheets = planLine.get(l.orderLineId)?.sheets ?? purcell?.sheets ?? d.sheetsUsed;
+                  const planned = planLine.get(l.orderLineId);
+                  const sheets = planned?.sheets ?? purcell?.sheets ?? d.sheetsUsed;
+                  const orderSheets = planned?.orderSheets ?? purcell?.orderSheets ?? d.sheetsUsed;
+                  const cut = cutCtl.cutOf(l);
+                  const perSheet = planned?.perSheet ?? purcell?.perSheet ?? d.cardsPerSheet;
                   const whole = pc?.wholeSheet === true;
                   return (
                     <tr
@@ -278,16 +419,21 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
                       <td className="px-2 py-1 text-center">{d.sides === "two" ? g.sidesTwo : g.sidesOne}</td>
                       <td className="px-2 py-1 text-right tabular-nums">{sheets}</td>
                       <td className="whitespace-nowrap px-2 py-1">
-                        {purcell ? (
-                          <span className="inline-flex items-center gap-0.5 font-medium text-rose-700">
-                            <Scissors className="h-3 w-3" aria-hidden />
-                            {g.cutPurcell}
-                          </span>
+                        {cut === null ? (
+                          <span className="text-gray-400">—</span>
                         ) : (
-                          g.cutGuillotine
+                          <PostcardCutToggle
+                            compact
+                            lineId={l.orderLineId}
+                            value={cut}
+                            disabled={cutCtl.busyLineId !== null}
+                            onChange={(next) => void cutCtl.setCut(l, next)}
+                          />
                         )}
-                        {purcell?.perSheetChanged ? (
-                          <span className="block text-[10px] text-amber-800">{g.perSheetChanged(purcell.perSheet, purcell.sheets)}</span>
+                        {cut === "purcell" && sheets > orderSheets ? (
+                          <span className="block text-[10px] text-amber-800" data-testid={`paper-gang-more-sheets-${l.orderLineId}`}>
+                            {t.workshopBoard.purcellMoreSheets(sheets, orderSheets, perSheet)}
+                          </span>
                         ) : null}
                       </td>
                     </tr>
@@ -296,6 +442,7 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
               </tbody>
             </table>
           </div>
+          {cutCtl.error ? <p className="border-t border-gray-100 px-3 py-1.5 text-[11px] text-red-600">{cutCtl.error}</p> : null}
           <p className="border-t border-gray-100 px-3 py-1.5 text-[10px] text-gray-400">{g.pickHint}</p>
         </div>
 
@@ -447,8 +594,10 @@ export function PostcardPurcellButtons({
         {btn("print", s.downloadPrint, w.purcellPrintTitle)}
         {btn("cut", s.downloadCut, w.purcellCutTitle)}
       </div>
-      {purcell?.perSheetChanged ? (
-        <p className="mt-1 text-[10px] text-amber-800">{w.purcellPerSheetChanged(purcell.perSheet, purcell.sheets)}</p>
+      {purcell && purcell.orderSheets != null && purcell.sheets > purcell.orderSheets ? (
+        <p className="mt-1 text-[10px] text-amber-800" data-testid={`postcard-purcell-more-sheets-${line.orderLineId}`}>
+          {w.purcellMoreSheets(purcell.sheets, purcell.orderSheets, purcell.perSheet)}
+        </p>
       ) : null}
       {blocked ? <p className="mt-1 text-[11px] text-amber-800">{blocked}</p> : null}
       {error ? <p className="mt-1 text-[11px] text-red-600">{error}</p> : null}

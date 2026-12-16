@@ -1135,7 +1135,8 @@ function postcardLineInput(d: PostcardDraft): NonNullable<AdminOrderLineInput["p
     lamination: d.lamination,
     creaseLines: d.creaseLines,
     roundedCorners: d.roundedCorners,
-    figuredCut: d.figuredCut,
+    // Never chosen in the order (owner, 2026-12-16): the workshop picks guillotine / Purcell on the board.
+    figuredCut: false,
   };
 }
 
@@ -2090,7 +2091,7 @@ function postcardSlotLayout(
     trimWidthCm: trim.trimWidthCm,
     trimHeightCm: trim.trimHeightCm,
     wholeSheet: d.wholeSheet,
-    figuredCut: d.figuredCut && !d.wholeSheet,
+    figuredCut: false,
     settings: wizardPostcardSettings,
   });
 }

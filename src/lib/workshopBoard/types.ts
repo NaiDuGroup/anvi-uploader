@@ -153,8 +153,13 @@ export interface SheetProductLineFacts {
     format?: "A4+" | "A3+";
     /** «Лист целиком»: the client cuts, no cards. */
     wholeSheet?: boolean;
-    /** «Резка на Purcell»: what the PRINT pdf holds (marks rule) — per sheet and sheets. */
-    purcell?: { perSheet: number; sheets: number; perSheetChanged: boolean };
+    /** «Рез: Гильотина | Purcell» — the workshop's choice (absent for a whole sheet / old facts). */
+    cut?: "guillotine" | "purcell";
+    /**
+     * Cut on the Purcell: what the PRINT pdf holds (marks rule) — per sheet and
+     * sheets; `orderSheets` = the sheets the order was priced with (guillotine grid).
+     */
+    purcell?: { perSheet: number; sheets: number; perSheetChanged: boolean; orderSheets?: number };
   };
 }
 

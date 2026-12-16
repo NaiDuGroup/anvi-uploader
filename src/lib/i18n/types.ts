@@ -435,8 +435,6 @@ export interface TranslationDictionary {
       laminationMatte: string;
       creaseLabel: string;
       roundedCorners: string;
-      figuredCut: string;
-      figuredCutHint: (marginMm: number, gapMm: number) => string;
       perSheetSummary: (perSheet: number, sheets: number, format: string) => string;
       wholeSheetsSummary: (sheets: number, format: string, a4Sheets: number) => string;
       perPiece: (price: string) => string;
@@ -444,7 +442,6 @@ export interface TranslationDictionary {
       laminationLine: (sheets: number) => string;
       creaseLine: string;
       cornersLine: string;
-      figuredCutLine: string;
       minimumLine: string;
       doesNotFit: string;
       stockNeed: (a4Sheets: number) => string;
@@ -2820,12 +2817,20 @@ export interface TranslationDictionary {
       purcellCutNote: string;
       cutButton: (label: string) => string;
       problemsTitle: string;
-      perSheetChanged: (perSheet: number, sheets: number) => string;
       close: string;
     };
     purcellPrintTitle: string;
     purcellCutTitle: string;
-    purcellPerSheetChanged: (perSheet: number, sheets: number) => string;
+    /** Purcell needs more sheets than the order (priced for the guillotine grid). */
+    purcellMoreSheets: (sheets: number, orderSheets: number, perSheet: number) => string;
+    /** Postcards: «Рез: Гильотина | Purcell» — the workshop's choice per line. */
+    postcardCut: {
+      label: string;
+      guillotine: string;
+      purcell: string;
+      title: string;
+      saveFailed: string;
+    };
     cutLayout: {
       cta: string;
       title: string;

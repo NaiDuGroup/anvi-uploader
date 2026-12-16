@@ -2,7 +2,7 @@ import { lineArtworkRule } from "@/lib/files/lineArtwork";
 import { notebookLineTwoSided, notebookPieceFiles } from "@/lib/notebook/notebookSides";
 import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { stickerPreviewFromLineData, stickerSheetPrintLayout, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
-import { postcardCutPrintLayout, postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu } from "@/lib/postcard/postcard";
+import { postcardCutPrintLayout, postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu, postcardWorkshopCut } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { lfLineExtrasRu } from "@/lib/largeFormat/lfLineSummaryLabel";
@@ -106,6 +106,8 @@ export interface RawOrderLine {
   layoutFixedAt?: string | null;
   ownerReplacedAt?: string | null;
   ownerReplacedRole?: string | null;
+  /** Postcards: `OrderLine.workshopCut` (the board's «Рез»); null / absent = the line's default. */
+  workshopCut?: string | null;
   files: WorkshopBoardFile[];
 }
 
@@ -237,6 +239,9 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     const trim = businessCardTrimSize(data);
     const stickerPreview = data.stickerSheet ? stickerPreviewFromLineData(data) : null;
     const stickerPrint = data.stickerSheet ? stickerSheetPrintLayout(data) : null;
+    // Postcards: guillotine / Purcell is the workshop's choice on the board.
+    const postcardCut = data.postcard ? postcardWorkshopCut(data, line.workshopCut) : null;
+    const postcardPurcell = data.postcard ? postcardCutPrintLayout(data, postcardCut) : null;
     return {
       kind: "sheet_product",
       data: {
@@ -263,19 +268,28 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
               },
             }
           : {}),
-        ...(data.postcard && postcardPreviewFromLineData(data)
+        ...(data.postcard && postcardPreviewFromLineData(data, postcardCut)
           ? {
               postcard: {
                 summaryRu: postcardSummaryRu(data),
-                stepsRu: postcardStepsRu(data),
-                preview: postcardPreviewFromLineData(data)!,
+                stepsRu: postcardStepsRu(
+                  data,
+                  postcardCut,
+                  postcardPurcell ? { sheets: postcardPurcell.sheets, perSheet: postcardPurcell.cut.layout.cardsPerSheet } : null,
+                ),
+                preview: postcardPreviewFromLineData(data, postcardCut)!,
                 format: data.postcard.format,
                 ...(data.postcard.wholeSheet ? { wholeSheet: true } : {}),
-                ...(postcardCutPrintLayout(data)
-                  ? (() => {
-                      const cp = postcardCutPrintLayout(data)!;
-                      return { purcell: { perSheet: cp.cut.layout.cardsPerSheet, sheets: cp.sheets, perSheetChanged: cp.perSheetChanged } };
-                    })()
+                ...(postcardCut ? { cut: postcardCut } : {}),
+                ...(postcardPurcell
+                  ? {
+                      purcell: {
+                        perSheet: postcardPurcell.cut.layout.cardsPerSheet,
+                        sheets: postcardPurcell.sheets,
+                        perSheetChanged: postcardPurcell.perSheetChanged,
+                        orderSheets: data.sheetsUsed,
+                      },
+                    }
                   : {}),
               },
             }
@@ -978,6 +992,15 @@ export function lineHistorySummary(
   const { quantity: _qty, canvasEdge: _edge, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
   void _qty;
   void _edge;
+  // Postcards: the workshop's cut (and what follows from it) is production, with its own sentence (`line_workshop_cut`).
+  if (rest.postcard && typeof rest.postcard === "object") {
+    const { cut: _cut, purcell: _purcell, stepsRu: _steps, preview: _preview, ...pc } = rest.postcard as Record<string, unknown>;
+    void _cut;
+    void _purcell;
+    void _steps;
+    void _preview;
+    rest.postcard = pc;
+  }
   // DTF / UV facts carry file ids (replaced files show up as a file change instead).
   const optionsKey = JSON.stringify(rest, (k, v) => (k === "fileId" || k === "fileIds" ? undefined : v));
   return { name, qty: factsQty(facts), optionsKey };

@@ -268,6 +268,8 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
       return plain("problem_cleared", h.layoutCleared(lineCode(entry)));
     case "line_canvas_edge":
       return plain("edit", h.canvasEdgeChanged(lineCode(entry), entry.newValue === "white"));
+    case "line_workshop_cut":
+      return plain("edit", h.workshopCutChanged(lineCode(entry), entry.newValue === "purcell"));
     case "line_layout_fixed": {
       const names = replacedFileNames(entry);
       return plain(

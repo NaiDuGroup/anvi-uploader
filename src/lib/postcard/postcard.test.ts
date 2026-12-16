@@ -5,8 +5,11 @@ import {
   buildPostcardLineData,
   computePostcardLayout,
   parsePostcardSettings,
+  postcardCutPrintLayout,
+  postcardPreviewFromLineData,
   postcardStepsRu,
   postcardSummaryRu,
+  postcardWorkshopCut,
   resolvePostcardLayout,
   samePostcardPricing,
   type PostcardOptions,
@@ -150,13 +153,16 @@ describe("postcard prices (owner's examples, 2026-11-07)", () => {
     expect(line({ preset: "pc_a6", qty: 1 }).totalSellPriceMdl).toBe(30);
     expect(line({ preset: "pc_a6", qty: 1, dealer: true }).totalSellPriceMdl).toBe(20);
   });
-  it("rounded corners per piece, figured cut per A4+ sheet", () => {
+  it("rounded corners per piece; a stray figuredCut is ignored (guillotine grid, no Purcell fee)", () => {
     expect(line({ preset: "pc_a6", qty: 100, o: { roundedCorners: true } }).totalSellPriceMdl).toBe(350);
     const fc = line({ preset: "pc_a6", qty: 8, o: { figuredCut: true, format: "A3+" } });
-    expect(fc.cardsPerSheet).toBe(4);
-    expect(fc.sheetsUsed).toBe(2);
-    expect(fc.postcard!.paperSheetsUsed).toBe(4);
-    expect(fc.totalSellPriceMdl).toBe(4 * 12 + 4 * 10);
+    const plain = line({ preset: "pc_a6", qty: 8, o: { format: "A3+" } });
+    expect(fc.postcard!.figuredCut).toBe(false);
+    expect(fc.postcard!.breakdown.figuredCutMdl).toBe(0);
+    expect(fc.postcard!.marginMm).toBe(0);
+    expect(fc.cardsPerSheet).toBe(plain.cardsPerSheet);
+    expect(fc.sheetsUsed).toBe(plain.sheetsUsed);
+    expect(fc.totalSellPriceMdl).toBe(plain.totalSellPriceMdl);
   });
   it("paper tiers: 150 g −2, 350 g 14 / 12 / 11", () => {
     expect(line({ preset: "pc_a4", gsm: 150, qty: 10 }).postcard!.printRatePerPassMdl).toBe(10);
@@ -297,5 +303,57 @@ describe("A3+-only paper (textured, 32×45)", () => {
     ];
     expect(pickShopPaperByGsm(rows, 300)?.id).toBe("a4");
     expect(pickShopBusinessCardPaper(rows)).toBeNull();
+  });
+});
+
+describe("workshop cut (board «Рез», owner 2026-12-16)", () => {
+  /** A line stored before 2026-12-16 with «Резка на Purcell». */
+  const oldPurcell = () => {
+    const d = line({ preset: "pc_a6", qty: 100 });
+    return { ...d, postcard: { ...d.postcard!, figuredCut: true, marginMm: 3, gapMm: 3 } };
+  };
+
+  it("default: guillotine; an old figuredCut line: Purcell; the stored choice wins; whole sheet: none", () => {
+    const d = line({ preset: "pc_a6", qty: 100 });
+    expect(postcardWorkshopCut(d, null)).toBe("guillotine");
+    expect(postcardWorkshopCut(d, "purcell")).toBe("purcell");
+    expect(postcardWorkshopCut(d, "nonsense")).toBe("guillotine");
+    expect(postcardWorkshopCut(oldPurcell(), null)).toBe("purcell");
+    expect(postcardWorkshopCut(oldPurcell(), "guillotine")).toBe("guillotine");
+    expect(postcardWorkshopCut(line({ preset: "pc_a6", qty: 5, o: { wholeSheet: true } }), "purcell")).toBeNull();
+    expect(postcardWorkshopCut({ postcard: undefined }, "purcell")).toBeNull();
+  });
+
+  it("Purcell print layout follows the choice, never fewer sheets than ordered, price untouched", () => {
+    const d = line({ preset: "pc_a6", qty: 100 });
+    expect(postcardCutPrintLayout(d, "guillotine")).toBeNull();
+    expect(postcardCutPrintLayout(d)).toBeNull();
+    const p = postcardCutPrintLayout(d, "purcell")!;
+    expect(p.cut.layout.cardsPerSheet).toBeLessThan(d.cardsPerSheet);
+    expect(p.sheets).toBeGreaterThan(d.sheetsUsed);
+    expect(p.perSheetChanged).toBe(true);
+    expect(postcardCutPrintLayout(oldPurcell())).not.toBeNull();
+    expect(postcardCutPrintLayout(oldPurcell(), "guillotine")).toBeNull();
+  });
+
+  it("preview and steps follow the choice", () => {
+    const d = line({ preset: "pc_a6", qty: 100 });
+    expect(postcardPreviewFromLineData(d, "guillotine")!.cut).toBe(false);
+    expect(postcardPreviewFromLineData(d, "purcell")!.cut).toBe(true);
+    const p = postcardCutPrintLayout(d, "purcell")!;
+    const steps = postcardStepsRu(d, "purcell", { sheets: p.sheets, perSheet: p.cut.layout.cardsPerSheet });
+    expect(steps.some((x) => x.startsWith(`Резка Purcell: ${p.sheets} л. A4+`))).toBe(true);
+    expect(steps[0]).toContain(`${p.sheets} л.`);
+    expect(postcardStepsRu(d, "guillotine").some((x) => x.startsWith("Гильотина"))).toBe(true);
+  });
+
+  it("an old Purcell line re-saved without changes keeps its stored price; a real change re-prices as guillotine", () => {
+    const stored = { ...oldPurcell(), totalSellPriceMdl: 999 };
+    const resaved = line({ preset: "pc_a6", qty: 100 });
+    expect(samePostcardPricing(resaved.postcard, stored.postcard)).toBe(true);
+    expect(keepStoredSheetLinePricing(resaved, stored).totalSellPriceMdl).toBe(999);
+    const changed = line({ preset: "pc_a6", qty: 120 });
+    expect(keepStoredSheetLinePricing(changed, stored).totalSellPriceMdl).toBe(changed.totalSellPriceMdl);
+    expect(changed.postcard!.breakdown.figuredCutMdl).toBe(0);
   });
 });

@@ -189,6 +189,7 @@ export async function fetchOrderOverview(
       layoutFixedAt: line.layoutFixedAt?.toISOString() ?? null,
       ownerReplacedAt: line.ownerReplacedAt?.toISOString() ?? null,
       ownerReplacedRole: line.ownerReplacedRole ?? null,
+      workshopCut: line.workshopCut ?? null,
       files: [],
     })),
   };

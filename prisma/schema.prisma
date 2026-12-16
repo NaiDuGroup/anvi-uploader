@@ -972,6 +972,10 @@ model OrderLine {
   ownerReplacedAt          DateTime?                 @map("owner_replaced_at")
   ownerReplacedById        String?                   @map("owner_replaced_by_id")
   ownerReplacedRole        String?                   @map("owner_replaced_role")
+  /// Postcards: how the workshop cuts the line — "guillotine" | "purcell", chosen on the board
+  /// (`src/lib/postcard/postcardWorkshopCutUpdate.ts`). Production only, never the price.
+  /// Null = default: guillotine, or Purcell for a line ordered with «Резка на Purcell» before 2026-12-16.
+  workshopCut              String?                   @map("workshop_cut")
   order                    Order                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   mugProduct               MugProduct?               @relation(fields: [mugProductId], references: [id], onDelete: SetNull)
   notebookProduct          NotebookProduct?          @relation(fields: [notebookProductId], references: [id], onDelete: SetNull)

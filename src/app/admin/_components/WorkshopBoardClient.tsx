@@ -53,7 +53,7 @@ import { PRODUCT_TYPE_UI } from "./workshopBoard/productTypeUi";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
-import { PaperGangLayoutButton, PostcardPurcellButtons } from "./workshopBoard/PaperGangBoardParts";
+import { PaperGangLayoutButton, PostcardCutControl, PostcardPurcellButtons } from "./workshopBoard/PaperGangBoardParts";
 import { pillowBatchFromSection, sectionHasPillows } from "@/lib/pillow/pillowBatch";
 import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBatch";
 import { exactSheetDict } from "@/lib/i18n/puzzles";
@@ -346,6 +346,11 @@ function BoardLineCard({
 
       {/* Line summary */}
       <div className="mb-2">{lineSummary}</div>
+
+      {/* Postcards: the workshop picks guillotine / Purcell here (never the order form). */}
+      {line.facts.kind === "sheet_product" && line.facts.data.postcard && !line.facts.data.postcard.wholeSheet && (
+        <PostcardCutControl line={line} />
+      )}
 
       {/* Postcards cut on the Purcell: PRINT (marks) + CUT instead of the guillotine sheet. */}
       {line.facts.kind === "sheet_product" && line.facts.data.postcard?.purcell && (
