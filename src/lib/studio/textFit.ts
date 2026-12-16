@@ -1,5 +1,5 @@
 import { layerBounds, ptToMm, type Rect, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
-import { MUG_HANDLE_ZONE_MM } from "./surfaces";
+import { MUG_HANDLE_ZONE_MM, notebookStrapZoneMm } from "./surfaces";
 import { INITIAL_MARK, fitThermosText, followName, lineBreaks, plainSlotText, settleLogo } from "./thermosText";
 
 /**
@@ -78,7 +78,8 @@ function anchoredX(layer: StudioTextLayer, w: number): number {
  */
 export function textBandWidth(l: StudioTextLayer, surface: Pick<StudioSurface, "widthMm" | "safeMm">, kind: StudioDoc["kind"]): number | null {
   if (Math.abs(Math.sin(((l.rotation ?? 0) * Math.PI) / 180)) > 1e-6) return null;
-  const handle: number = kind === "mug" ? Math.min(MUG_HANDLE_ZONE_MM, surface.widthMm / 6) : 0;
+  // Mug: the handle strips; notebook: the elastic band, kept out of on both sides so a centred text stays centred.
+  const handle: number = kind === "mug" ? Math.min(MUG_HANDLE_ZONE_MM, surface.widthMm / 6) : kind === "notebook" ? notebookStrapZoneMm(surface.widthMm) : 0;
   const margin: number = Math.max(surface.safeMm, handle) + 0.5;
   if (Math.abs(l.arcDeg ?? 0) < 1 && l.align === "left") {
     const room: number = surface.widthMm - margin - l.x;

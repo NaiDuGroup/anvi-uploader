@@ -1,6 +1,7 @@
 import type { ShopLang } from "@/lib/storefront/i18n";
 import {
   STUDIO_DOC_VERSION,
+  layerBounds,
   PHOTO_BAND_SHAPE,
   PHOTO_EDGE_SHAPE,
   STUDIO_SAMPLE_SHAPE,
@@ -22,7 +23,7 @@ import { inkForSublimation } from "./mugInk";
 import type { StudioLocalized } from "./i18n";
 import { applyStudioFields, printedFields, type StudioColorFieldKey, type StudioFields } from "./smartFields";
 import { pillowToFormat } from "./pillowFormat";
-import { isSheetKind, pillowFormatOf, pillowSpecs, surfaceBase, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
+import { isSheetKind, notebookStrapZoneMm, pillowFormatOf, pillowSpecs, surfaceBase, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
 import { CARD_TEMPLATES } from "./cardTemplates";
 import { CARD_SAMPLES as FLOW_SAMPLES, cardHasData, expandStack, logoOrFallback, type TplStack } from "./cardTemplates/stack";
 import { FLYER_TEMPLATES } from "./flyerTemplates";
@@ -1034,14 +1035,33 @@ export function instantiateStudioTemplate(
   if (tpl.keepInk) {
     // Over a photo the template's own ink; without one the caption stands on the product itself.
     const bare: string = spec.whiteAs ? INK_DARK : readableInk(productColorHex ?? "#ffffff");
+    if (kind === "notebook") filled = { ...filled, surfaces: filled.surfaces.map(clearOfStrap) };
     return { ...filled, surfaces: filled.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.room ? { ...l, room: { ...l.room, inks: { photo: l.color, bare } } } : l)) })) };
   }
   if (spec.whiteAs) return { ...filled, surfaces: filled.surfaces.map((s) => inkForSublimation(s, spec.whiteAs!)) };
   // A notebook: the design stands on the cover colour; its inks read on it and follow another colour (`productInk.ts`).
-  if (kind === "notebook") return { ...filled, surfaces: filled.surfaces.map((s) => startInkSurface(followName(s), productColorHex ?? "#ffffff")) };
+  if (kind === "notebook") return { ...filled, surfaces: filled.surfaces.map((s) => clearOfStrap(startInkSurface(followName(s), productColorHex ?? "#ffffff", true))) };
   if (kind !== "pen" && !isColouredMug(kind, productColorHex) && !tpl.onBody) return filled;
   // On a pen / a coloured mug the body colour shows: texts that would vanish on it take white / navy.
   return { ...filled, surfaces: filled.surfaces.map((s) => recolorForProduct(s, productColorHex ?? "#ffffff")) };
+}
+
+/**
+ * Notebook: a template's small figures (hearts, snowflakes, balloons) that
+ * would lie under the elastic band move left, clear of it (owner QA
+ * 2026-12-16). Wide shapes (bands, frames) and photos stay as they are.
+ */
+function clearOfStrap(s: StudioDoc["surfaces"][number]): StudioDoc["surfaces"][number] {
+  const edge: number = s.widthMm - notebookStrapZoneMm(s.widthMm);
+  let changed = false;
+  const layers: StudioLayer[] = s.layers.map((l) => {
+    if (l.kind !== "shape" || l.hidden) return l;
+    const b = layerBounds(l);
+    if (b.w >= s.widthMm * 0.3 || b.x + b.w <= edge) return l;
+    changed = true;
+    return { ...l, x: l.x - (b.x + b.w - edge) };
+  });
+  return changed ? { ...s, layers } : s;
 }
 
 /**

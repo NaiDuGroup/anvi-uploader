@@ -58,7 +58,9 @@ describe("studio templates", () => {
             // No warning at all (small text included): a template opens clean.
             // Nothing but places for photos («Photo, full size»): «empty» says the same until one is put in.
             const photosOnly: boolean = d.surfaces[0]!.layers.every((l) => l.kind === "image");
-            const items = evaluateStudioQuality(d, specs).filter((i) => !PLACEHOLDER_CODES.has(i.code) && !(photosOnly && i.code === "designEmpty"));
+            // Notebook covers (`nb-*`) print no untouched sample: a bare one asks for the text, like a walk-in page.
+            const asks: boolean = tpl.id.startsWith("nb-") && kind === "notebook";
+            const items = evaluateStudioQuality(d, specs).filter((i) => !PLACEHOLDER_CODES.has(i.code) && !(photosOnly && i.code === "designEmpty") && !(asks && (i.code === "textNeeded" || i.code === "designEmpty")));
             expect(items, `${size} ${lang} quality`).toEqual([]);
             for (const t of texts(d)) expect(t.sizePt, `${size} ${lang} ${t.text}`).toBeGreaterThanOrEqual(TEXT_YELLOW_PT);
             // Pens stay simple.

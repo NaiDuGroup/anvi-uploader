@@ -20,7 +20,7 @@ import type { StudioSurfaceSpec } from "./surfaces";
 import { isNeonRgb } from "./palette";
 import { surfaceOver } from "./mugInk";
 import { textInkBox } from "./textFit";
-import { blockingPhotoSpots, isPhotoLayoutId, neededSample, printedSurface } from "./walkInPrint";
+import { blockingPhotoSpots, isPhotoLayoutId, neededSample, printedSurface, samplesNotPrinted } from "./walkInPrint";
 
 /**
  * «Semafor» — print checks of a Studio design, in plain words (ro / ru / en),
@@ -297,7 +297,8 @@ export function evaluateStudioQuality(
     const spec: StudioSurfaceSpec | undefined = specs.find((s) => s.id === drawn.id) ?? specs[0];
     // Judged as it is printed: the colours over the body of a coloured mug, a walk-in page without its samples.
     const inked: StudioSurface = spec?.whiteAs ? surfaceOver(drawn, spec.whiteAs) : drawn;
-    const surface: StudioSurface = spec?.walkIn ? printedSurface(inked) : inked;
+    const hideSamples: boolean = samplesNotPrinted(spec, doc.templateId);
+    const surface: StudioSurface = hideSamples ? printedSurface(inked) : inked;
     /** Walk-in: the empty photo spots that stop the order; null = every one does. */
     const layout: boolean = isPhotoLayoutId(doc.templateId);
     const stops: ReadonlySet<string> | null = spec?.walkIn ? new Set(blockingPhotoSpots(inked, layout).map((l) => l.id)) : null;
@@ -457,7 +458,7 @@ export function evaluateStudioQuality(
             l.kind === "shape" ||
             (l.kind === "qr" && layerQrMatrix(l) != null)),
       );
-    const needed: StudioTextLayer | null = spec?.walkIn ? neededSample(inked, (l) => l.kind === "qr" && layerQrMatrix(l) != null) : null;
+    const needed: StudioTextLayer | null = hideSamples ? neededSample(inked, (l) => l.kind === "qr" && layerQrMatrix(l) != null) : null;
     // A text is asked for where the photo is not already.
     if (needed && !out.some((i) => (i.code === "photoEmpty" || i.code === "photoOrText") && i.surfaceId === surface.id)) add("red", needed.placeholder && needed.text.trim() ? "textNeeded" : "textUnfinished", needed, { text: needed.text.replace(/\n/g, " ").slice(0, 40) });
     else if (!printable && !out.some((i) => i.code === "photoOrText" && i.surfaceId === surface.id)) out.push({ id: `designEmpty:${surface.id}`, level: "red", code: "designEmpty", surfaceId: surface.id });

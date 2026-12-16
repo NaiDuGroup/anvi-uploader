@@ -3,6 +3,7 @@ import type { ShopVariant } from "@/lib/storefront/types";
 import type { StudioDoc } from "./document";
 import { layerQrMatrix } from "./qr";
 import { isSheetKind } from "./surfaces";
+import { samplesNotPrinted } from "./walkInPrint";
 
 /**
  * «Verifică designul» helpers. Pure.
@@ -57,7 +58,7 @@ export interface StudioVerifyNotes {
  */
 export function studioVerifyNotes(doc: StudioDoc, walkIn = false): StudioVerifyNotes {
   // Business cards and flyers (trimmed sheets), walk-in pages: untouched samples are not printed.
-  const card: boolean = walkIn || isSheetKind(doc.kind);
+  const card: boolean = walkIn || isSheetKind(doc.kind) || samplesNotPrinted(undefined, doc.templateId);
   const out: StudioVerifyNotes = { samples: [], notPrinted: [] };
   for (const s of doc.surfaces) {
     for (const l of s.layers) {

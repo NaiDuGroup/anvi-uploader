@@ -1,4 +1,6 @@
 import { PHOTO_BAND_SHAPE, PHOTO_EDGE_SHAPE, layerBounds, type Rect, type StudioImageLayer, type StudioLayer, type StudioSurface, type StudioTextLayer } from "./document";
+import { NOTEBOOK_COVER_PREFIX } from "./notebookCoverTemplates";
+import type { StudioSurfaceSpec } from "./surfaces";
 import { INITIAL_MARK } from "./thermosText";
 
 /**
@@ -7,6 +9,16 @@ import { INITIAL_MARK } from "./thermosText";
  * and nothing else — not in the picture, the 3D or the print file. Greetings
  * of a template («С Новым годом!») are its point and stay. Pure.
  */
+
+/**
+ * Untouched samples are left out of the picture, the 3D and the print file:
+ * on a walk-in page, and on anvi.md for the notebook covers (`nb-*`, owner QA
+ * 2026-12-16: «MEDIC STOMATOLOG» must not print under a typed name). An
+ * explicit `walkIn: false` (gallery thumbnails) keeps them.
+ */
+export function samplesNotPrinted(spec: Pick<StudioSurfaceSpec, "walkIn"> | null | undefined, templateId: string | null | undefined): boolean {
+  return spec?.walkIn ?? templateId?.startsWith(NOTEBOOK_COVER_PREFIX) === true;
+}
 
 /** Template ids of the old photo layouts (`photoLayouts.ts`). */
 export const PHOTO_LAYOUT_PREFIX = "foto-";

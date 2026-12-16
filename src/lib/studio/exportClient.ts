@@ -1,6 +1,6 @@
 "use client";
 
-import { printedSurface } from "./walkInPrint";
+import { printedSurface, samplesNotPrinted } from "./walkInPrint";
 import { exportCanvasAsBlob } from "@/lib/mug/exportLayout";
 import type { StudioDoc } from "./document";
 import { prepareStudioFonts } from "./fonts";
@@ -23,7 +23,7 @@ function paint(canvas: HTMLCanvasElement, doc: StudioDoc, spec: StudioSurfaceSpe
   if (!ctx) return;
   const surface = doc.surfaces.find((s) => s.id === spec.id) ?? doc.surfaces[0]!;
   // A walk-in page shows what it prints: no untouched samples, in no picture and not in the file.
-  drawPrintArea(ctx, spec.walkIn ? printedSurface(surface) : surface, spec, assets, pxW, pxH, { placeholders, asPrinted });
+  drawPrintArea(ctx, samplesNotPrinted(spec, doc.templateId) ? printedSurface(surface) : surface, spec, assets, pxW, pxH, { placeholders, asPrinted });
 }
 
 /**

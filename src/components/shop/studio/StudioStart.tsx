@@ -151,7 +151,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
         return photos.length ? r.doc : captionsAtHome(r.doc, measureText);
       },
       // The gallery shows a template filled in with its samples, also where they are not printed.
-      { w: size.w, h: size.h, spec: { ...specs[0]!, walkIn: undefined }, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, withWrap: kind === "mug" && tpl?.onBody === true },
+      { w: size.w, h: size.h, spec: { ...specs[0]!, walkIn: false }, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, withWrap: kind === "mug" && tpl?.onBody === true },
     ).then((u) => {
       if (!cancelled && u) setShown({ key, url: u });
     });
@@ -181,7 +181,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
 function readableFirst(list: readonly StudioTemplate[], kind: StudioKind, specs: readonly StudioSurfaceSpec[], productColor: string | null): StudioTemplate[] {
   if (!specs[0]?.whiteAs) return [...list];
   const faint = (tpl: StudioTemplate): boolean =>
-    evaluateStudioQuality(instantiateStudioTemplate(tpl, kind, specs, "ro", {}, productColor), specs.map((s) => ({ ...s, walkIn: undefined })), { productColorHex: productColor }).some((i) => i.code === "lowContrast" || i.code === "qrContrast");
+    evaluateStudioQuality(instantiateStudioTemplate(tpl, kind, specs, "ro", {}, productColor), specs.map((s) => ({ ...s, walkIn: false })), { productColorHex: productColor }).some((i) => i.code === "lowContrast" || i.code === "qrContrast");
   const marked = list.map((tpl) => ({ tpl, faint: faint(tpl) }));
   return [...marked.filter((x) => !x.faint), ...marked.filter((x) => x.faint)].map((x) => x.tpl);
 }

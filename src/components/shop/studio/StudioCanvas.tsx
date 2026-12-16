@@ -16,7 +16,7 @@ import {
 } from "@/lib/studio/document";
 import { orientedSize } from "@/lib/studio/photoEdit";
 import { readableInk } from "@/lib/studio/contrast";
-import { printedSurface } from "@/lib/studio/walkInPrint";
+import { printedSurface, samplesNotPrinted } from "@/lib/studio/walkInPrint";
 import { fitTextBox } from "@/lib/studio/fonts";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { canvasMargin, fitCanvas, selectionPadding, type CanvasReserve } from "@/lib/studio/canvasFit";
@@ -131,11 +131,11 @@ export function StudioCanvas(props: StudioCanvasProps) {
   const { doc, spec, assets, redrawKey, selectedId, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, backdrop = null } = props;
   const surface: StudioSurface = doc.surfaces.find((s) => s.id === spec.id) ?? doc.surfaces[0]!;
   const unprinted: ReadonlySet<string> = useMemo(() => {
-    if (!spec.walkIn) return new Set<string>();
+    if (!samplesNotPrinted(spec, doc.templateId)) return new Set<string>();
     const ink = new Set(printedSurface(surface).layers.map((l) => l.id));
     // (A card waiting for its photo is drawn with the empty spot.)
     return new Set(surface.layers.filter((l) => !ink.has(l.id) && l.name !== PHOTO_EDGE_SHAPE).map((l) => l.id));
-  }, [spec.walkIn, surface]);
+  }, [spec, doc.templateId, surface]);
   /** A faint hint would be lost on a picture. */
   const overPhoto = (l: StudioLayer): boolean => surface.layers.some((x) => x.kind === "image" && x.src != null && !x.hidden && rectsIntersect(layerBounds(x), layerBounds(l)));
   const W: number = surface.widthMm;

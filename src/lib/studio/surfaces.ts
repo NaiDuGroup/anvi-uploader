@@ -85,6 +85,18 @@ export function isSheetKind(kind: StudioKind | string | null | undefined): kind 
 /** Width of the strip at each end of the mug wrap that sits beside the handle. */
 export const MUG_HANDLE_ZONE_MM = 15;
 
+/**
+ * Notebook cover: the strip at its right edge that the elastic band covers,
+ * plus 2 mm of air (mm from the right edge). The band lies as in the 3D
+ * (`notebookGeometry.ts`): its middle max(8 mm, 7 % of the width) in from the
+ * edge, 5.5 mm wide on small notebooks, 7 mm on others. ≈ 15 mm on A5: what
+ * the staff files keep free (owner QA 2026-12-16: nothing under the band).
+ */
+export function notebookStrapZoneMm(widthMm: number): number {
+  const band: number = widthMm < 110 ? 5.5 : 7;
+  return Math.max(8, widthMm * 0.07) + band / 2 + 2;
+}
+
 export interface StudioZone {
   kind: "handle";
   x: number;

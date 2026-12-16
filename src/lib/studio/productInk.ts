@@ -55,24 +55,36 @@ const FIGURE_MIN = 3;
 /** Lighter twin of a template colour for the bodies that swallow it: gold stays gold on red. */
 const LIGHT_TWIN: Readonly<Record<string, string>> = { "#b98a14": "#ffd25e" };
 
+/**
+ * A decoration of its own colour (red / blue / green balloons) keeps it while it
+ * still stands out from the body: a clearly other colour (`DECOR_DISTANCE`)
+ * with some contrast (`DECOR_MIN`). Owner QA 2026-12-16: on a light FRUTI
+ * notebook all four balloons turned the same navy.
+ */
+const DECOR_DISTANCE = 200;
+/** (Notebooks only — `decor`: the thermos keeps its stricter figure contrast.) */
+const DECOR_MIN = 1.8;
+
 /** True when `color` would be lost on the body: same colour family, or too little contrast. */
-function lost(color: string, body: string, kind: Inked["kind"]): boolean {
-  return colorDistance(color, body) < PALETTE_MIN_DISTANCE || isHardToRead(color, body, kind === "text" ? TEXT_MIN : FIGURE_MIN);
+function lost(color: string, body: string, kind: Inked["kind"], decor: boolean): boolean {
+  if (colorDistance(color, body) < PALETTE_MIN_DISTANCE) return true;
+  if (decor && kind !== "text" && colorDistance(color, body) >= DECOR_DISTANCE && !isHardToRead(color, body, DECOR_MIN)) return false;
+  return isHardToRead(color, body, kind === "text" ? TEXT_MIN : FIGURE_MIN);
 }
 
 /** The colour `base` takes on this body: itself, its lighter twin, else white or navy. */
-function inkOn(base: string, body: string, kind: Inked["kind"]): string {
-  if (!lost(base, body, kind)) return base;
+function inkOn(base: string, body: string, kind: Inked["kind"], decor: boolean): string {
+  if (!lost(base, body, kind, decor)) return base;
   const twin: string | undefined = LIGHT_TWIN[base.toLowerCase()];
-  return twin && !lost(twin, body, kind) ? twin : readableInk(body);
+  return twin && !lost(twin, body, kind, decor) ? twin : readableInk(body);
 }
 
-function inkLayer(l: StudioLayer, body: string): StudioLayer {
+function inkLayer(l: StudioLayer, body: string, decor: boolean): StudioLayer {
   if (l.kind !== "text" && l.kind !== "shape") return l;
   const shown: string | null = shownColor(l);
   if (!shown || !isAuto(l, shown)) return l;
   const base: string = l.autoInk!.base;
-  const want: string = inkOn(base, body, l.kind);
+  const want: string = inkOn(base, body, l.kind, decor);
   return want === shown ? l : withInk(l, base, want);
 }
 
@@ -83,15 +95,15 @@ function withInk(l: Inked, base: string, shown: string): Inked {
 }
 
 /** A layer the Studio colours itself (template, text just added): marked, in the ink of this body. */
-export function startInk<L extends StudioLayer>(l: L, body: string): L {
+export function startInk<L extends StudioLayer>(l: L, body: string, decor = false): L {
   if (l.kind !== "text" && l.kind !== "shape") return l;
   const base: string | null = shownColor(l);
-  return base ? (withInk(l, base, inkOn(base, body, l.kind)) as L) : l;
+  return base ? (withInk(l, base, inkOn(base, body, l.kind, decor)) as L) : l;
 }
 
 /** A template's surface on this body: every text and figure on the bare body gets its automatic ink. */
-export function startInkSurface(surface: StudioSurface, bodyHex: string): StudioSurface {
-  return { ...surface, layers: surface.layers.map((l, i) => (onBody(surface, i) ? startInk(l, bodyHex) : l)) };
+export function startInkSurface(surface: StudioSurface, bodyHex: string, decor = false): StudioSurface {
+  return { ...surface, layers: surface.layers.map((l, i) => (onBody(surface, i) ? startInk(l, bodyHex, decor) : l)) };
 }
 
 /**
@@ -105,12 +117,12 @@ export function restartInk(surface: StudioSurface, ids: ReadonlySet<string>, bod
 }
 
 /** A surface moved to this body colour: its automatic inks follow; the same object when nothing changes. */
-export function inkSurface(surface: StudioSurface, bodyHex: string | null | undefined): StudioSurface {
+export function inkSurface(surface: StudioSurface, bodyHex: string | null | undefined, decor = false): StudioSurface {
   if (!bodyHex) return surface;
   let changed = false;
   const layers: StudioLayer[] = surface.layers.map((l, i) => {
     if (!onBody(surface, i)) return l;
-    const next: StudioLayer = inkLayer(l, bodyHex);
+    const next: StudioLayer = inkLayer(l, bodyHex, decor);
     if (next !== l) changed = true;
     return next;
   });
@@ -119,7 +131,7 @@ export function inkSurface(surface: StudioSurface, bodyHex: string | null | unde
 
 /** The whole design moved to this body colour; the same object when nothing changes. */
 export function inkForProduct(doc: StudioDoc, bodyHex: string | null | undefined): StudioDoc {
-  const surfaces: StudioSurface[] = doc.surfaces.map((s) => inkSurface(s, bodyHex));
+  const surfaces: StudioSurface[] = doc.surfaces.map((s) => inkSurface(s, bodyHex, doc.kind === "notebook"));
   return surfaces.some((s, i) => s !== doc.surfaces[i]) ? { ...doc, surfaces } : doc;
 }
 

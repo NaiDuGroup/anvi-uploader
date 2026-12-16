@@ -35,10 +35,13 @@ export function plainSlotText(l: Pick<StudioTextLayer, "text" | "name" | "bind" 
   return tall && l.bind ? oneLine(l.text) : l.text;
 }
 
-/** «Ana Maria» → AM, «Ana & Mihai» → AM. */
+/** «Ana Maria» → AM, «Ana & Mihai» → AM, «Ana Maria Popescu» → AP. */
 export function initialsOf(name: string): string {
   const words: string[] = name.split(/[\s\-&+]+/).filter((w) => /\p{L}/u.test(w));
-  return words.slice(0, 2).map((w) => [...w].find((c) => /\p{L}/u.test(c))!.toLocaleUpperCase()).join("");
+  // Three names and more (first names + surname): the first and the last, «Ana Maria Popescu» → «AP»; «Ana-Maria» stays «AM».
+  const names: string[] = name.split(/[\s&+]+/).filter((w) => /\p{L}/u.test(w));
+  const two: string[] = names.length > 2 ? [names[0]!, names[names.length - 1]!] : words.slice(0, 2);
+  return two.map((w) => [...w].find((c) => /\p{L}/u.test(c))!.toLocaleUpperCase()).join("");
 }
 
 /** The `initial` texts of a surface follow its name; no name, no letters. */
