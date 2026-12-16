@@ -415,6 +415,22 @@ describe("cut by shape: tips attached to the shape are trimmed, never hooked out
     expect(b.y0).toBeLessThan(25 - 14);
   });
 
+  it("a long attached stroke (0.6 × 6 mm) is a design element: widened with the note, not trimmed", async () => {
+    const PX = 20;
+    const png = await alphaPng(
+      50 * PX,
+      50 * PX,
+      `<rect x="${10 * PX}" y="${10 * PX}" width="${20 * PX}" height="${20 * PX}" fill="#000"/><rect x="${30 * PX}" y="${19.7 * PX}" width="${6 * PX}" height="${0.6 * PX}" fill="#000"/>`,
+    );
+    const res = await traceArtworkContours(png, 50, 50, { offsetMm: 0.3 });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.contours.thinPartsWidened).toBe(true);
+    expect(res.contours.cut).toHaveLength(1);
+    expect(inside({ x: 35.9, y: 20 }, res.contours.cut[0]!)).toBe(true);
+    expect(crossSpan(res.contours.cut[0]!, 34)).toBeGreaterThanOrEqual(1);
+  });
+
   it("a thin neck still gets its white border (outside the art)", async () => {
     const PX = 20;
     const neck = await alphaPng(

@@ -281,6 +281,13 @@ export const CUT_THIN_REACH_MM = 1;
  * nowhere a detached part (widened).
  */
 const CUT_THIN_CONTACT_BAND_PX = 2;
+/** An attached protrusion is trimmed only when its sub-1 mm stretch is at most this long (mm); longer → widened. */
+export const CUT_THIN_TRIM_MAX_MM = 4;
+/**
+ * A lost part whose ink fills less than this share of (sub-1 mm stretch × its widest width)
+ * tapers to a point (a spike: ≈ 0.4–0.5); a stroke of even width fills ≈ 0.75–1.
+ */
+const CUT_TIP_TAPER_FILL = 0.6;
 /** A widened part counts as a thin part (board note) when its sub-1 mm stretch is at least this long (mm). */
 export const CUT_THIN_NOTE_LENGTH_MM = 2;
 /** An island with less ink than this (mm², alpha-weighted) is invisible noise, not cut. */
@@ -540,6 +547,7 @@ export function traceAlphaMask(
   // Flag only real thin parts (the note on the board): ink narrower than 1 mm over
   // ≥ 2 mm, or a detached part (it would be dropped).
   const noteLenPx = CUT_THIN_NOTE_LENGTH_MM * pxPerMm;
+  const trimLenPx = CUT_THIN_TRIM_MAX_MM * pxPerMm;
   const contactPx = nearPx + CUT_THIN_CONTACT_BAND_PX;
   const contactSeen = new Uint8Array(w * h);
   /** 8-connected pieces of the component's band next to the opened region (stops at 2). */
@@ -574,6 +582,7 @@ export function traceAlphaMask(
     h,
     (comp) => {
       let max = 0;
+      let maxG = 0;
       let min = Number.POSITIVE_INFINITY;
       let x0 = Number.POSITIVE_INFINITY;
       let y0 = Number.POSITIVE_INFINITY;
@@ -581,6 +590,7 @@ export function traceAlphaMask(
       let y1 = -1;
       for (const i of comp) {
         const d = dOpened[i]!;
+        if (g[i]! > maxG) maxG = g[i]!;
         if (d > max) max = d;
         if (d < min) min = d;
         if (g[i]! <= openR) {
@@ -594,9 +604,14 @@ export function traceAlphaMask(
       }
       if (max <= farPx) return false;
       const detached = min > contactPx;
-      // Attached at one place only: a tip / spike / serif → trimmed (stays inside the art).
-      if (!detached && contactPieces(comp) < 2) return false;
       const thinLen = x1 >= 0 ? Math.hypot(x1 - x0 + 1, y1 - y0 + 1) : 0;
+      // Attached at one place only and short — a tip / spike / serif → trimmed (stays inside
+      // the art). A sharp tapering spike (ink fills < 60 % of its length × width) is a tip up
+      // to twice that length. A longer attached stroke (underline, stem, flourish) is a
+      // design element: widened.
+      const fill = thinLen > 0 ? comp.length / (thinLen * (2 * maxG + 1)) : 1;
+      const tip = thinLen <= trimLenPx || (fill < CUT_TIP_TAPER_FILL && thinLen <= 2 * trimLenPx);
+      if (!detached && tip && contactPieces(comp) < 2) return false;
       if (thinLen >= noteLenPx || detached) realThin = true;
       return true;
     },
