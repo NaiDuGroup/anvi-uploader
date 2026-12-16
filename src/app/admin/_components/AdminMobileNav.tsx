@@ -17,6 +17,8 @@ export type AdminMobileNavEntry = {
   active: boolean;
   /** Small counter on the menu item (e.g. new company requests). */
   badge?: number;
+  /** Badge colour: amber (default) or red («Входящие»). */
+  badgeTone?: "amber" | "red";
 };
 
 /**
@@ -31,6 +33,7 @@ export function AdminMobileNav({
   newOrder,
   showBar,
   ordersUnread,
+  menuAlert = 0,
   ordersLayoutIssues = 0,
   menuOpen,
   onMenuOpenChange,
@@ -52,6 +55,8 @@ export function AdminMobileNav({
   showBar: boolean;
   /** Unread comments badge on the orders tab. */
   ordersUnread: number;
+  /** Red dot on «Меню»: something in «Входящие» (which lives in the menu sheet). */
+  menuAlert?: number;
   /** Orders waiting for a new file («Ждёт файл»): soft amber badge on the orders tab. */
   ordersLayoutIssues?: number;
   menuOpen: boolean;
@@ -108,6 +113,16 @@ export function AdminMobileNav({
                 {ordersUnread}
               </span>
             ) : null}
+            {item.href !== "/admin/orders" && item.badge ? (
+              <span
+                className={cn(
+                  "absolute -right-2 -top-1.5 inline-flex min-w-[15px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-[15px] text-white",
+                  item.badgeTone === "red" ? "bg-red-500" : "bg-amber-500",
+                )}
+              >
+                {item.badge}
+              </span>
+            ) : null}
           </span>
           <span className="max-w-[4.75rem] truncate">{item.label}</span>
         </Link>
@@ -151,7 +166,17 @@ export function AdminMobileNav({
                     menuActive || menuOpen ? "text-amber-700" : "text-gray-500 hover:text-gray-800",
                   )}
                 >
-                  <Menu className="h-5 w-5" aria-hidden />
+                  <span className="relative">
+                    <Menu className="h-5 w-5" aria-hidden />
+                    {menuAlert > 0 ? (
+                      <span
+                        data-testid="admin-mobile-nav-menu-alert"
+                        className="absolute -right-2 -top-1.5 inline-flex min-w-[15px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold leading-[15px] text-white"
+                      >
+                        {menuAlert}
+                      </span>
+                    ) : null}
+                  </span>
                   <span>{t.admin.mobileNavMenu}</span>
                 </button>
               </Dialog.Trigger>
@@ -217,7 +242,12 @@ export function AdminMobileNav({
                       />
                       <span className="flex-1">{item.label}</span>
                       {item.badge ? (
-                        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-bold leading-[18px] text-white">
+                        <span
+                          className={cn(
+                            "inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-[18px] text-white",
+                            item.badgeTone === "red" ? "bg-red-500" : "bg-amber-500",
+                          )}
+                        >
                           {item.badge}
                         </span>
                       ) : null}

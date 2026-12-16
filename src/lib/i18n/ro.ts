@@ -17,6 +17,7 @@ import { stockBulkRo } from "./stockBulk/ro";
 import { corporateRo } from "./corporate/ro";
 import { shopReportRo } from "./shopReport/ro";
 import { workshopAnalyticsRo } from "./workshopAnalytics/ro";
+import { inboxRo } from "./inbox/ro";
 import { shopFunnelRo } from "./shopFunnel/ro";
 import { shopPromoRo } from "./shopPromo/ro";
 import { libraryRo } from "./library/ro";
@@ -2903,6 +2904,7 @@ export const ro: TranslationDictionary = {
   corporate: corporateRo,
   shopReport: shopReportRo,
   workshopAnalytics: workshopAnalyticsRo,
+  inbox: inboxRo,
   shopFunnel: shopFunnelRo,
   shopPromo: shopPromoRo,
   purchases: {

@@ -124,6 +124,8 @@ export interface RawOrder {
   /** Dealer urgency request (fee + waived), if any. */
   dealerUrgency?: { feeMdl: number; waived: boolean } | null;
   unreadCommentCount: number;
+  /** Red «@» chip: the reader has an unseen mention in this order's comments. */
+  hasUnseenMention?: boolean;
   commentCount: number;
   createdAt: string;
   notes: string | null;
@@ -845,6 +847,7 @@ export function groupLines(
         noPrice: order.noPrice === true,
         dealerUrgency: order.dealerUrgency ?? null,
         unreadCommentCount: order.unreadCommentCount,
+        hasUnseenMention: order.hasUnseenMention === true,
         commentCount: order.commentCount,
         createdAt: order.createdAt,
         productType: pt,

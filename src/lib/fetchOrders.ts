@@ -1,3 +1,4 @@
+import { getUnseenMentionOrderIds } from "@/lib/comments/mentionsDb";
 import { Prisma } from "@prisma/client";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
@@ -412,6 +413,7 @@ export async function fetchOrdersData(
     unreadClientMessageRows,
     procurementTodayCount,
     sidebarResult,
+    unseenMentionOrderIds,
   ] =
     await Promise.all([
       measure("ordersFindMany", () =>
@@ -487,6 +489,7 @@ export async function fetchOrdersData(
             }),
           )
         : Promise.resolve(null as { workshopOrders: Record<string, unknown>[] } | null),
+      measure("unseenMentions", () => getUnseenMentionOrderIds(orderedIds, user.id)),
     ]);
   timings.batchTotal = Date.now() - batchStartedAt;
 
@@ -571,6 +574,7 @@ export async function fetchOrdersData(
       // admins who open the app infrequently should not be flooded with old
       // comment notifications on closed orders.
       unreadCommentCount: o.status === "DELIVERED" ? 0 : (unreadCounts.get(o.id) ?? 0),
+      hasUnseenMention: unseenMentionOrderIds.has(o.id),
       clientMessageCount: clientMessageTotalMap.get(o.id) ?? 0,
       unreadClientMessageCount: o.status === "DELIVERED" ? 0 : (unreadClientMessageCounts.get(o.id) ?? 0),
       comments: [],

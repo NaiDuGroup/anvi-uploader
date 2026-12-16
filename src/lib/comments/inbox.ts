@@ -1,0 +1,263 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { replySnippet } from "./mentions";
+
+/**
+ * «Входящие» (/admin/inbox): what needs the reader's attention across orders.
+ *
+ * - mentions — «Меня упомянули»: unseen first, then recently seen (30 days);
+ * - dealers  — «Дилеры ждут ответа»: the order's latest client-chat message is
+ *              from the client (no studio reply after it), oldest wait first;
+ * - unread   — «Все непрочитанные»: orders with internal comments or client
+ *              messages newer than the reader's read watermark (same rule as
+ *              the orders list: closed orders do not count).
+ *
+ * Every query is bounded by {@link INBOX_DAYS} and the indexes on
+ * comment_mentions(user_id, …) / client_messages(created_at).
+ */
+export const INBOX_DAYS = 30;
+export const INBOX_LIMIT = 100;
+
+export type InboxTab = "mentions" | "dealers" | "unread";
+
+export type InboxItem = {
+  key: string;
+  tab: InboxTab;
+  orderId: string;
+  orderNumber: number;
+  clientName: string | null;
+  isDealerOrder: boolean;
+  /** Which thread the row opens. */
+  channel: "comments" | "client";
+  authorName: string;
+  authorRole: string;
+  snippet: string;
+  /** ISO time of the message shown. */
+  at: string;
+  /** Mention not seen yet / client message not read by me / anything unread. */
+  unread: boolean;
+  unreadComments: number;
+  unreadClientMessages: number;
+};
+
+export type InboxCounts = { mentions: number; dealers: number };
+
+function since(now: Date): Date {
+  return new Date(now.getTime() - INBOX_DAYS * 24 * 60 * 60 * 1000);
+}
+
+export async function inboxMentions(userId: string, now = new Date()): Promise<InboxItem[]> {
+  const rows = await prisma.commentMention.findMany({
+    where: {
+      userId,
+      createdAt: { gte: since(now) },
+      comment: { order: { deletedAt: null } },
+    },
+    orderBy: [{ seenAt: { sort: "asc", nulls: "first" } }, { createdAt: "desc" }],
+    take: INBOX_LIMIT,
+    select: {
+      id: true,
+      seenAt: true,
+      comment: {
+        select: {
+          text: true,
+          createdAt: true,
+          user: { select: { name: true, displayName: true, role: true } },
+          order: {
+            select: { id: true, orderNumber: true, clientName: true, studioClient: { select: { isDealer: true } } },
+          },
+        },
+      },
+    },
+  });
+  return rows.map((m) => ({
+    key: `mention:${m.id}`,
+    tab: "mentions" as const,
+    orderId: m.comment.order.id,
+    orderNumber: m.comment.order.orderNumber,
+    clientName: m.comment.order.clientName,
+    isDealerOrder: m.comment.order.studioClient?.isDealer === true,
+    channel: "comments" as const,
+    authorName: m.comment.user.displayName ?? m.comment.user.name,
+    authorRole: m.comment.user.role,
+    snippet: replySnippet(m.comment.text, 140),
+    at: m.comment.createdAt.toISOString(),
+    unread: m.seenAt == null,
+    unreadComments: 0,
+    unreadClientMessages: 0,
+  }));
+}
+
+type DealerRow = {
+  message_id: string;
+  order_id: string;
+  text: string;
+  created_at: Date;
+  author_name: string;
+  order_number: number;
+  client_name: string | null;
+  is_dealer: boolean | null;
+  unread: boolean;
+};
+
+function dealersWaitingSql(userId: string, now: Date, countOnly: boolean): Prisma.Sql {
+  const head = countOnly
+    ? Prisma.sql`SELECT COUNT(*)::bigint AS n`
+    : Prisma.sql`SELECT l.id AS message_id, l.order_id, l.text, l.created_at,
+             COALESCE(u.display_name, u.name) AS author_name,
+             o.order_number, o.client_name, sc.is_dealer,
+             (r.read_at IS NULL OR l.created_at > r.read_at) AS unread`;
+  const tail = countOnly
+    ? Prisma.sql`AND (r.read_at IS NULL OR l.created_at > r.read_at)`
+    : Prisma.sql`ORDER BY l.created_at ASC LIMIT ${INBOX_LIMIT}`;
+  return Prisma.sql`
+    WITH latest AS (
+      SELECT DISTINCT ON (m.order_id) m.id, m.order_id, m.user_id, m.text, m.created_at
+      FROM client_messages m
+      WHERE m.created_at >= ${since(now)}
+      ORDER BY m.order_id, m.created_at DESC
+    )
+    ${head}
+    FROM latest l
+    JOIN users u ON u.id = l.user_id AND u.role = 'customer'
+    JOIN orders o ON o.id = l.order_id AND o.deleted_at IS NULL
+    LEFT JOIN clients sc ON sc.id = o.client_id
+    LEFT JOIN client_message_reads r ON r.order_id = l.order_id AND r.user_id = ${userId}
+    WHERE TRUE
+    ${tail}
+  `;
+}
+
+export async function inboxDealersWaiting(userId: string, now = new Date()): Promise<InboxItem[]> {
+  const rows = await prisma.$queryRaw<DealerRow[]>(dealersWaitingSql(userId, now, false));
+  return rows.map((r) => ({
+    key: `dealer:${r.message_id}`,
+    tab: "dealers" as const,
+    orderId: r.order_id,
+    orderNumber: r.order_number,
+    clientName: r.client_name,
+    isDealerOrder: r.is_dealer === true,
+    channel: "client" as const,
+    authorName: r.author_name,
+    authorRole: "customer",
+    snippet: replySnippet(r.text, 140),
+    at: r.created_at.toISOString(),
+    unread: r.unread,
+    unreadComments: 0,
+    unreadClientMessages: 0,
+  }));
+}
+
+type UnreadRow = {
+  order_id: string;
+  order_number: number;
+  client_name: string | null;
+  is_dealer: boolean | null;
+  comments_cnt: bigint;
+  client_cnt: bigint;
+  last_at: Date;
+};
+
+type LastMessageRow = {
+  order_id: string;
+  text: string;
+  created_at: Date;
+  author_name: string;
+  author_role: string;
+};
+
+export async function inboxUnread(userId: string, now = new Date()): Promise<InboxItem[]> {
+  const from = since(now);
+  const rows = await prisma.$queryRaw<UnreadRow[]>`
+    WITH c AS (
+      SELECT c.order_id, COUNT(*)::bigint AS cnt, MAX(c.created_at) AS last_at
+      FROM comments c
+      LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${userId}
+      WHERE c.created_at >= ${from}
+        AND c.user_id <> ${userId}
+        AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
+      GROUP BY c.order_id
+    ),
+    m AS (
+      SELECT m.order_id, COUNT(*)::bigint AS cnt, MAX(m.created_at) AS last_at
+      FROM client_messages m
+      JOIN users u ON u.id = m.user_id AND u.role = 'customer'
+      LEFT JOIN client_message_reads r ON r.order_id = m.order_id AND r.user_id = ${userId}
+      WHERE m.created_at >= ${from}
+        AND (r.read_at IS NULL OR m.created_at > r.read_at)
+      GROUP BY m.order_id
+    )
+    SELECT o.id AS order_id, o.order_number, o.client_name, sc.is_dealer,
+           COALESCE(c.cnt, 0)::bigint AS comments_cnt,
+           COALESCE(m.cnt, 0)::bigint AS client_cnt,
+           GREATEST(c.last_at, m.last_at) AS last_at
+    FROM orders o
+    LEFT JOIN c ON c.order_id = o.id
+    LEFT JOIN m ON m.order_id = o.id
+    LEFT JOIN clients sc ON sc.id = o.client_id
+    WHERE (c.order_id IS NOT NULL OR m.order_id IS NOT NULL)
+      AND o.deleted_at IS NULL
+      AND o.status <> 'DELIVERED'
+    ORDER BY last_at DESC
+    LIMIT ${INBOX_LIMIT}
+  `;
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.order_id);
+  const [lastComments, lastClient] = await Promise.all([
+    prisma.$queryRaw<LastMessageRow[]>`
+      SELECT DISTINCT ON (c.order_id) c.order_id, c.text, c.created_at,
+             COALESCE(u.display_name, u.name) AS author_name, u.role AS author_role
+      FROM comments c JOIN users u ON u.id = c.user_id
+      WHERE c.order_id = ANY(${ids}) AND c.user_id <> ${userId}
+      ORDER BY c.order_id, c.created_at DESC
+    `,
+    prisma.$queryRaw<LastMessageRow[]>`
+      SELECT DISTINCT ON (m.order_id) m.order_id, m.text, m.created_at,
+             COALESCE(u.display_name, u.name) AS author_name, u.role AS author_role
+      FROM client_messages m JOIN users u ON u.id = m.user_id AND u.role = 'customer'
+      WHERE m.order_id = ANY(${ids})
+      ORDER BY m.order_id, m.created_at DESC
+    `,
+  ]);
+  const commentBy = new Map(lastComments.map((r) => [r.order_id, r]));
+  const clientBy = new Map(lastClient.map((r) => [r.order_id, r]));
+  const out: InboxItem[] = [];
+  for (const r of rows) {
+    const commentsCnt = Number(r.comments_cnt);
+    const clientCnt = Number(r.client_cnt);
+    const c = commentsCnt > 0 ? commentBy.get(r.order_id) : undefined;
+    const m = clientCnt > 0 ? clientBy.get(r.order_id) : undefined;
+    // The newer of the two unread threads is the one the row opens.
+    const useClient = m && (!c || m.created_at > c.created_at);
+    const last = useClient ? m : c;
+    if (!last) continue;
+    out.push({
+      key: `unread:${r.order_id}`,
+      tab: "unread",
+      orderId: r.order_id,
+      orderNumber: r.order_number,
+      clientName: r.client_name,
+      isDealerOrder: r.is_dealer === true,
+      channel: useClient ? "client" : "comments",
+      authorName: last.author_name,
+      authorRole: last.author_role,
+      snippet: replySnippet(last.text, 140),
+      at: last.created_at.toISOString(),
+      unread: true,
+      unreadComments: commentsCnt,
+      unreadClientMessages: clientCnt,
+    });
+  }
+  return out;
+}
+
+/** Nav counter: unseen mentions + client messages that wait for an answer and I have not read. */
+export async function inboxCounts(userId: string, now = new Date()): Promise<InboxCounts> {
+  const [mentions, dealerRows] = await Promise.all([
+    prisma.commentMention.count({
+      where: { userId, seenAt: null, comment: { order: { deletedAt: null } } },
+    }),
+    prisma.$queryRaw<Array<{ n: bigint }>>(dealersWaitingSql(userId, now, true)),
+  ]);
+  return { mentions, dealers: Number(dealerRows[0]?.n ?? 0) };
+}

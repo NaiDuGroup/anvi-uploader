@@ -14,6 +14,8 @@ export interface PollFingerprintOrder {
   needsProcurement?: boolean | null;
   commentCount?: number | null;
   unreadCommentCount?: number | null;
+  /** Red «@» chip: an unseen mention of the reader. */
+  hasUnseenMention?: boolean | null;
   notes?: string | null;
   issueReason?: string | null;
   price?: number | string | null;
@@ -52,7 +54,7 @@ export function orderPollFingerprint(list: readonly PollFingerprintOrder[]): str
   return list
     .map(
       (o) =>
-        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}`,
+        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}${o.hasUnseenMention ? "@" : ""}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}`,
     )
     .join("|");
 }

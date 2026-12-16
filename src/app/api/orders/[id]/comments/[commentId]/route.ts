@@ -2,9 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { z } from "zod";
+import { COMMENT_DTO_INCLUDE, toCommentDto } from "@/lib/comments/commentDto";
+import { resolveMentionUserIds } from "@/lib/comments/mentions";
+import { deletedReplyAuthorNames, listMentionableStaff, syncCommentMentions } from "@/lib/comments/mentionsDb";
 
 const updateCommentSchema = z.object({
   text: z.string().min(1).max(1000),
+  /** Mentions after the edit (kept + newly picked); removed ones lose their row. */
+  mentionedUserIds: z.array(z.string().max(64)).max(50).optional(),
 });
 
 type RouteParams = { params: Promise<{ id: string; commentId: string }> };
@@ -14,6 +19,8 @@ type RouteParams = { params: Promise<{ id: string; commentId: string }> };
  * so the UI can show an "(edited)" badge. Per product decision any
  * authenticated user (admin / superadmin / workshop) may edit any
  * comment on the order — there is no per-author restriction.
+ * Mentions are computed again from the new text (the author of the message,
+ * not the editor, is the one who never mentions themself).
  */
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   const user = await getSessionUser();
@@ -35,30 +42,31 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   const existing = await prisma.comment.findUnique({
     where: { id: commentId },
-    select: { id: true, orderId: true },
+    select: { id: true, orderId: true, userId: true, replyToUserId: true },
   });
   if (!existing || existing.orderId !== orderId) {
     return NextResponse.json({ error: "Comment not found" }, { status: 404 });
   }
 
   try {
-    const updated = await prisma.comment.update({
-      where: { id: commentId },
-      data: { text: parsed.text, editedAt: new Date() },
-      include: {
-        user: { select: { id: true, name: true, displayName: true, role: true } },
-      },
+    const staff = await listMentionableStaff();
+    const mentionIds = resolveMentionUserIds({
+      text: parsed.text,
+      requestedIds: parsed.mentionedUserIds ?? [],
+      staff,
+      authorId: existing.userId,
+      replyToUserId: existing.replyToUserId,
+    });
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.comment.update({
+        where: { id: commentId },
+        data: { text: parsed.text, editedAt: new Date() },
+      });
+      await syncCommentMentions(tx, commentId, mentionIds);
+      return tx.comment.findUniqueOrThrow({ where: { id: commentId }, include: COMMENT_DTO_INCLUDE });
     });
 
-    return NextResponse.json({
-      id: updated.id,
-      text: updated.text,
-      createdAt: updated.createdAt,
-      editedAt: updated.editedAt,
-      userName: updated.user.displayName ?? updated.user.name,
-      userRole: updated.user.role,
-      isOwn: updated.userId === user.id,
-    });
+    return NextResponse.json(toCommentDto(updated, user.id, await deletedReplyAuthorNames([updated])));
   } catch (error) {
     console.error("Failed to update comment:", error);
     return NextResponse.json({ error: "Failed to update comment" }, { status: 500 });

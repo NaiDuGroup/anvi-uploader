@@ -2,15 +2,28 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { z } from "zod";
+import { COMMENT_DTO_INCLUDE, toCommentDto } from "@/lib/comments/commentDto";
+import { resolveMentionUserIds } from "@/lib/comments/mentions";
+import {
+  deletedReplyAuthorNames,
+  listMentionableStaff,
+  markOrderMentionsSeen,
+  syncCommentMentions,
+} from "@/lib/comments/mentionsDb";
 
 const commentSchema = z.object({
   text: z.string().min(1).max(1000),
+  /** Staff picked in the «@» list; the server keeps only real staff still named in the text. */
+  mentionedUserIds: z.array(z.string().max(64)).max(50).optional(),
+  /** «Ответить»: a message of the same order. */
+  replyToId: z.string().max(64).nullish(),
 });
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  // Staff only: customers (and the accountant) never get a session here.
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -18,34 +31,29 @@ export async function GET(
 
   const { id: orderId } = await params;
 
-  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, deletedAt: true } });
   if (!order || order.deletedAt) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
   const comments = await prisma.comment.findMany({
     where: { orderId },
-    include: { user: { select: { id: true, name: true, displayName: true, role: true } } },
+    include: COMMENT_DTO_INCLUDE,
     orderBy: { createdAt: "asc" },
   });
+  const deletedNames = await deletedReplyAuthorNames(comments);
 
-  await prisma.commentRead.upsert({
-    where: { orderId_userId: { orderId, userId: user.id } },
-    update: { readAt: new Date() },
-    create: { orderId, userId: user.id },
-  });
+  // Opening the thread = reading it, mentions of me included.
+  await Promise.all([
+    prisma.commentRead.upsert({
+      where: { orderId_userId: { orderId, userId: user.id } },
+      update: { readAt: new Date() },
+      create: { orderId, userId: user.id },
+    }),
+    markOrderMentionsSeen(orderId, user.id),
+  ]);
 
-  return NextResponse.json(
-    comments.map((c) => ({
-      id: c.id,
-      text: c.text,
-      createdAt: c.createdAt,
-      editedAt: c.editedAt,
-      userName: c.user.displayName ?? c.user.name,
-      userRole: c.user.role,
-      isOwn: c.userId === user.id,
-    }))
-  );
+  return NextResponse.json(comments.map((c) => toCommentDto(c, user.id, deletedNames)));
 }
 
 export async function POST(
@@ -59,38 +67,50 @@ export async function POST(
 
   const { id: orderId } = await params;
 
-  const order = await prisma.order.findUnique({ where: { id: orderId } });
+  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, deletedAt: true } });
   if (!order || order.deletedAt) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
   try {
     const body = await request.json();
-    const { text } = commentSchema.parse(body);
+    const { text, mentionedUserIds, replyToId } = commentSchema.parse(body);
 
-    const comment = await prisma.comment.create({
-      data: { orderId, userId: user.id, text },
-      include: { user: { select: { id: true, name: true, displayName: true, role: true } } },
+    let replyToUserId: string | null = null;
+    if (replyToId) {
+      const original = await prisma.comment.findUnique({
+        where: { id: replyToId },
+        select: { orderId: true, userId: true },
+      });
+      if (!original || original.orderId !== orderId) {
+        return NextResponse.json({ error: "Reply target not found" }, { status: 400 });
+      }
+      replyToUserId = original.userId;
+    }
+
+    const staff = await listMentionableStaff();
+    const mentionIds = resolveMentionUserIds({
+      text,
+      requestedIds: mentionedUserIds ?? [],
+      staff,
+      authorId: user.id,
+      replyToUserId,
     });
 
-    await prisma.commentRead.upsert({
-      where: { orderId_userId: { orderId, userId: user.id } },
-      update: { readAt: new Date() },
-      create: { orderId, userId: user.id },
+    const comment = await prisma.$transaction(async (tx) => {
+      const created = await tx.comment.create({
+        data: { orderId, userId: user.id, text, replyToId: replyToId ?? null, replyToUserId },
+      });
+      await syncCommentMentions(tx, created.id, mentionIds);
+      await tx.commentRead.upsert({
+        where: { orderId_userId: { orderId, userId: user.id } },
+        update: { readAt: new Date() },
+        create: { orderId, userId: user.id },
+      });
+      return tx.comment.findUniqueOrThrow({ where: { id: created.id }, include: COMMENT_DTO_INCLUDE });
     });
 
-    return NextResponse.json(
-      {
-        id: comment.id,
-        text: comment.text,
-        createdAt: comment.createdAt,
-        editedAt: null,
-        userName: comment.user.displayName ?? comment.user.name,
-        userRole: comment.user.role,
-        isOwn: true,
-      },
-      { status: 201 }
-    );
+    return NextResponse.json(toCommentDto(comment, user.id), { status: 201 });
   } catch (error) {
     console.error("Failed to create comment:", error);
     if (error instanceof z.ZodError) {

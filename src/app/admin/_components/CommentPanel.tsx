@@ -1,14 +1,25 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageCircle, X, Send, Pencil, Trash2, Check } from "lucide-react";
+import { MessageCircle, X, Send, Pencil, Trash2, Check, Reply } from "lucide-react";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
+import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import { roleLabel as roleLabelFor } from "@/lib/roleLabel";
+import { cn } from "@/lib/utils";
+import {
+  activeMentionQuery,
+  filterMentionCandidates,
+  insertMention,
+  replySnippet,
+  splitMentionSegments,
+  textMentionsName,
+  type MentionCandidate,
+} from "@/lib/comments/mentions";
 
 interface CommentMessage {
   id: string;
@@ -16,9 +27,59 @@ interface CommentMessage {
   createdAt: string;
   /** ISO string set by PATCH; `null` for never-edited messages. */
   editedAt: string | null;
+  userId?: string;
   userName: string;
   userRole: string;
   isOwn: boolean;
+  /** Quote of the answered message (null = not a reply). */
+  replyTo?: { id: string | null; userName: string | null; snippet: string | null; deleted: boolean } | null;
+  mentions?: { userId: string; name: string }[];
+  /** This message mentions the reader. */
+  mentionsMe?: boolean;
+}
+
+type ReplyDraft = { id: string; userName: string; snippet: string };
+
+/** Mentionable staff, loaded once per page (the list rarely changes). */
+let staffCache: Promise<{ staff: MentionCandidate[]; meId: string | null }> | null = null;
+export function loadMentionableStaff() {
+  if (!staffCache) {
+    staffCache = fetch("/api/comments/mentionable")
+      .then((r) => (r.ok ? r.json() : { staff: [], meId: null }))
+      .catch(() => ({ staff: [], meId: null }));
+    // A failed load is retried on the next panel open.
+    void staffCache.then((d) => {
+      if (!d.staff?.length) staffCache = null;
+    });
+  }
+  return staffCache;
+}
+
+/** Ids of staff whose «@Имя» (typed or picked) is in the text; the server checks them again. */
+function mentionedIdsIn(text: string, staff: readonly MentionCandidate[]): string[] {
+  return staff.filter((s) => textMentionsName(text, s.name)).map((s) => s.id);
+}
+
+/** Message text with «@Имя» as gold chips. Plain React text nodes only — never HTML. */
+export function MentionText({ text, names }: { text: string; names: readonly string[] }) {
+  const segments = splitMentionSegments(text, names);
+  return (
+    <>
+      {segments.map((seg, i) =>
+        seg.kind === "mention" ? (
+          <span
+            key={i}
+            className="rounded bg-[#fbf3cf] px-1 font-medium text-[#5c4a05]"
+            data-mention=""
+          >
+            {seg.value}
+          </span>
+        ) : (
+          <span key={i}>{seg.value}</span>
+        ),
+      )}
+    </>
+  );
 }
 
 /**
@@ -27,18 +88,31 @@ interface CommentMessage {
  * the workshop tablet, where `:hover` never fires.
  */
 function CommentActions({
+  replyLabel,
   editLabel,
   deleteLabel,
+  onReply,
   onEdit,
   onDelete,
 }: {
+  replyLabel: string;
   editLabel: string;
   deleteLabel: string;
+  onReply: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   return (
     <div className="flex flex-col gap-0.5 opacity-60 hover:opacity-100 transition-opacity">
+      <button
+        type="button"
+        onClick={onReply}
+        title={replyLabel}
+        aria-label={replyLabel}
+        className="p-1 rounded hover:bg-amber-50 text-gray-500 hover:text-amber-800"
+      >
+        <Reply className="w-3.5 h-3.5" />
+      </button>
       <button
         type="button"
         onClick={onEdit}
@@ -67,14 +141,24 @@ export default function CommentPanel({
   t,
   onClose,
   initialComments,
+  variant = "drawer",
+  headerExtra,
+  onLoaded,
 }: {
   orderId: string;
   orderNumber: number;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   onClose: () => void;
   initialComments?: CommentMessage[];
+  /** `inline`: fills its parent (Входящие on desktop) instead of a right-side drawer. */
+  variant?: "drawer" | "inline";
+  /** Extra header controls (e.g. «Открыть заказ»). */
+  headerExtra?: ReactNode;
+  /** After each successful load (the thread is read, mentions are seen). */
+  onLoaded?: () => void;
 }) {
-  useBodyScrollLock();
+  const inline = variant === "inline";
+  useBodyScrollLock(!inline);
   const [messages, setMessages] = useState<CommentMessage[]>(initialComments ?? []);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -93,6 +177,31 @@ export default function CommentPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(initialComments?.length ?? 0);
   const editInputRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // «Ответить» + «@» autocomplete.
+  const [replyDraft, setReplyDraft] = useState<ReplyDraft | null>(null);
+  const [staff, setStaff] = useState<MentionCandidate[]>([]);
+  const [meId, setMeId] = useState<string | null>(null);
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
+  const [mentionIndex, setMentionIndex] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    void loadMentionableStaff().then((d) => {
+      if (!alive) return;
+      setStaff(d.staff ?? []);
+      setMeId(d.meId ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
+  /** The first load of an order reads it: the «Входящие» counter refreshes once. */
+  const notifiedOrderRef = useRef<string | null>(null);
 
   const fetchComments = useCallback(async () => {
     try {
@@ -100,11 +209,74 @@ export default function CommentPanel({
       if (res.ok) {
         const data: CommentMessage[] = await res.json();
         setMessages(data);
+        onLoadedRef.current?.();
+        if (notifiedOrderRef.current !== orderId) {
+          notifiedOrderRef.current = orderId;
+          notifyInboxCountChanged();
+        }
       }
     } catch {
       /* ignore polling errors */
     }
   }, [orderId]);
+
+  // Another order opened in the same panel (Входящие): start clean.
+  const firstOrderRef = useRef(orderId);
+  useEffect(() => {
+    if (firstOrderRef.current !== orderId) {
+      firstOrderRef.current = orderId;
+      setMessages([]);
+      prevCountRef.current = 0;
+    }
+    setReplyDraft(null);
+    setMention(null);
+    setEditingId(null);
+    setConfirmDeleteId(null);
+    setActionError(null);
+  }, [orderId]);
+
+  const workshopToken = t.inbox.workshopToken;
+  type MentionOption = { kind: "group"; name: string } | { kind: "user"; user: MentionCandidate };
+  const mentionOptions: MentionOption[] = mention
+    ? [
+        ...(workshopToken.startsWith(mention.query.toLocaleLowerCase())
+          ? [{ kind: "group" as const, name: workshopToken }]
+          : []),
+        ...filterMentionCandidates(
+          staff.filter((s) => s.id !== meId),
+          mention.query,
+        ).map((user) => ({ kind: "user" as const, user })),
+      ]
+    : [];
+  const mentionOpen = mention !== null;
+
+  const updateMentionFromCaret = (value: string, caret: number | null) => {
+    const q = caret == null ? null : activeMentionQuery(value, caret);
+    setMention(q);
+    setMentionIndex(0);
+  };
+
+  const pickMention = (opt: MentionOption) => {
+    const el = inputRef.current;
+    if (!mention || !el) return;
+    const caret = el.selectionStart ?? text.length;
+    const name = opt.kind === "group" ? opt.name : opt.user.name;
+    const next = insertMention(text, mention.start, caret, name);
+    setText(next.text);
+    setMention(null);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+    });
+  };
+
+  const beginReply = (msg: CommentMessage) => {
+    setEditingId(null);
+    setConfirmDeleteId(null);
+    setActionError(null);
+    setReplyDraft({ id: msg.id, userName: msg.userName, snippet: replySnippet(msg.text) });
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
 
   useEffect(() => {
     fetchComments();
@@ -141,12 +313,18 @@ export default function CommentPanel({
       const res = await fetch(`/api/orders/${orderId}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed }),
+        body: JSON.stringify({
+          text: trimmed,
+          mentionedUserIds: mentionedIdsIn(trimmed, staff),
+          replyToId: replyDraft?.id ?? null,
+        }),
       });
       if (res.ok) {
         const msg: CommentMessage = await res.json();
         setMessages((prev) => [...prev, msg]);
         setText("");
+        setReplyDraft(null);
+        setMention(null);
       } else {
         setActionError(await friendlyErrorText(res, locale));
       }
@@ -185,7 +363,7 @@ export default function CommentPanel({
       const res = await fetch(`/api/orders/${orderId}/comments/${editingId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed }),
+        body: JSON.stringify({ text: trimmed, mentionedUserIds: mentionedIdsIn(trimmed, staff) }),
       });
       if (res.ok) {
         const updated: CommentMessage = await res.json();
@@ -224,21 +402,35 @@ export default function CommentPanel({
   };
 
   const roleLabel = (role: string) => roleLabelFor(role, t);
+  const staffNames = staff.map((s) => s.name);
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 touch-none bg-black/30" />
-      <div className="relative w-full max-w-md bg-white shadow-2xl flex flex-col h-full">
-        <div className="flex items-center justify-between px-4 py-3 border-b bg-gray-50">
-          <div className="flex items-center gap-2">
-            <MessageCircle className="w-5 h-5 text-gray-500" />
-            <h2 className="font-semibold text-gray-900">
+  const body = (
+      <div
+        className={cn(
+          "relative flex h-full flex-col bg-white",
+          inline ? "min-h-0 w-full" : "w-full max-w-md shadow-2xl",
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-gray-50">
+          <div className="flex min-w-0 items-center gap-2">
+            <MessageCircle className="w-5 h-5 shrink-0 text-gray-500" />
+            <h2 className="truncate font-semibold text-gray-900">
               {t.admin.comments} — #{String(orderNumber).padStart(4, "0")}
             </h2>
           </div>
-          <button type="button" onClick={onClose} className="shrink-0 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600">
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {headerExtra}
+            {!inline ? (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t.inbox.back}
+                className="shrink-0 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-3">
@@ -307,8 +499,10 @@ export default function CommentPanel({
                   <div className="flex items-end gap-1">
                     {msg.isOwn && !isConfirmingDelete && (
                       <CommentActions
+                        replyLabel={t.inbox.reply}
                         editLabel={t.admin.commentEdit}
                         deleteLabel={t.admin.commentDelete}
+                        onReply={() => beginReply(msg)}
                         onEdit={() => beginEdit(msg)}
                         onDelete={() => {
                           setEditingId(null);
@@ -318,18 +512,43 @@ export default function CommentPanel({
                       />
                     )}
                     <div
-                      className={`rounded-2xl px-3.5 py-2 max-w-[85%] text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                      data-comment-id={msg.id}
+                      className={cn(
+                        "rounded-2xl px-3.5 py-2 max-w-[85%] text-sm leading-relaxed whitespace-pre-wrap break-words",
                         msg.isOwn
                           ? "bg-gold text-white rounded-br-md"
-                          : "bg-gray-100 text-gray-900 rounded-bl-md"
-                      }`}
+                          : "bg-gray-100 text-gray-900 rounded-bl-md",
+                        msg.mentionsMe && !msg.isOwn && "ring-2 ring-[#fbf3cf]",
+                      )}
                     >
-                      {msg.text}
+                      {msg.replyTo ? (
+                        <div
+                          className={cn(
+                            "mb-1 border-l-2 pl-2 text-xs leading-snug",
+                            msg.isOwn ? "border-white/60 text-white/85" : "border-gray-300 text-gray-500",
+                          )}
+                        >
+                          {msg.replyTo.userName ? (
+                            <span className="font-medium">{msg.replyTo.userName}: </span>
+                          ) : null}
+                          {msg.replyTo.deleted ? (
+                            <span className="italic">{t.inbox.replyDeleted}</span>
+                          ) : (
+                            msg.replyTo.snippet
+                          )}
+                        </div>
+                      ) : null}
+                      <MentionText
+                        text={msg.text}
+                        names={[...staffNames, ...(msg.mentions ?? []).map((m) => m.name)]}
+                      />
                     </div>
                     {!msg.isOwn && !isConfirmingDelete && (
                       <CommentActions
+                        replyLabel={t.inbox.reply}
                         editLabel={t.admin.commentEdit}
                         deleteLabel={t.admin.commentDelete}
+                        onReply={() => beginReply(msg)}
                         onEdit={() => beginEdit(msg)}
                         onDelete={() => {
                           setEditingId(null);
@@ -393,25 +612,135 @@ export default function CommentPanel({
             {actionError}
           </p>
         ) : null}
-        <div className="border-t px-4 py-3 flex gap-2">
+        {replyDraft ? (
+          <div className="flex items-center gap-2 border-t border-amber-100 bg-[#fdf9e8] px-4 py-2">
+            <Reply className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden />
+            <p className="min-w-0 flex-1 truncate text-xs text-gray-700">
+              <span className="font-semibold text-amber-900">{t.inbox.replyingTo(replyDraft.userName)}:</span>{" "}
+              {replyDraft.snippet}
+            </p>
+            <button
+              type="button"
+              onClick={() => setReplyDraft(null)}
+              aria-label={t.inbox.cancelReply}
+              title={t.inbox.cancelReply}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-amber-100 hover:text-gray-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        ) : null}
+        <div className="relative border-t px-4 py-3 flex gap-2">
+          {mentionOpen ? (
+            <div
+              id={`mention-list-${orderId}`}
+              role="listbox"
+              aria-label={t.inbox.mentionHint}
+              className="absolute bottom-full left-4 right-4 z-10 mb-1 max-h-64 overflow-y-auto rounded-xl border border-gray-200 bg-white py-1 shadow-lg"
+            >
+              {mentionOptions.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-gray-400">{t.inbox.mentionNoMatch}</p>
+              ) : (
+                mentionOptions.map((opt, i) => (
+                  <button
+                    key={opt.kind === "group" ? "group" : opt.user.id}
+                    type="button"
+                    role="option"
+                    aria-selected={i === mentionIndex}
+                    onMouseDown={(e) => {
+                      // Keep the caret in the input.
+                      e.preventDefault();
+                      pickMention(opt);
+                    }}
+                    onMouseEnter={() => setMentionIndex(i)}
+                    className={cn(
+                      "flex min-h-10 w-full items-center gap-2 px-3 py-1.5 text-left text-sm",
+                      i === mentionIndex ? "bg-amber-50" : "hover:bg-gray-50",
+                    )}
+                  >
+                    <span className="font-medium text-gray-900">@{opt.kind === "group" ? opt.name : opt.user.name}</span>
+                    {opt.kind === "group" ? (
+                      <span className="text-xs text-gray-500">{t.inbox.mentionWorkshopGroupHint}</span>
+                    ) : (
+                      <Badge
+                        variant={opt.user.role === "workshop" ? "warning" : "secondary"}
+                        className="px-1 py-0 text-[9px]"
+                      >
+                        {roleLabel(opt.user.role)}
+                      </Badge>
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          ) : null}
           <input
+            ref={inputRef}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              updateMentionFromCaret(e.target.value, e.target.selectionStart);
+            }}
+            onSelect={(e) => {
+              const el = e.currentTarget;
+              if (mentionOpen) updateMentionFromCaret(el.value, el.selectionStart);
+            }}
+            onBlur={() => setMention(null)}
             onKeyDown={(e) => {
+              if (mentionOpen) {
+                if (e.key === "ArrowDown" && mentionOptions.length > 0) {
+                  e.preventDefault();
+                  setMentionIndex((i) => (i + 1) % mentionOptions.length);
+                  return;
+                }
+                if (e.key === "ArrowUp" && mentionOptions.length > 0) {
+                  e.preventDefault();
+                  setMentionIndex((i) => (i - 1 + mentionOptions.length) % mentionOptions.length);
+                  return;
+                }
+                if ((e.key === "Enter" || e.key === "Tab") && mentionOptions.length > 0) {
+                  e.preventDefault();
+                  pickMention(mentionOptions[Math.min(mentionIndex, mentionOptions.length - 1)]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setMention(null);
+                  return;
+                }
+              }
+              if (e.key === "Escape" && replyDraft) {
+                e.preventDefault();
+                setReplyDraft(null);
+                return;
+              }
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 handleSend();
               }
             }}
             placeholder={t.admin.commentPlaceholder}
+            title={t.inbox.mentionHint}
             maxLength={1000}
-            className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gold"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={mentionOpen}
+            aria-controls={mentionOpen ? `mention-list-${orderId}` : undefined}
+            className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gold"
           />
           <Button size="sm" onClick={handleSend} disabled={!text.trim() || sending}>
             <Send className="w-4 h-4" />
           </Button>
         </div>
+        <p className="-mt-2 px-4 pb-2 text-[11px] text-gray-400">{t.inbox.mentionHint}</p>
       </div>
+  );
+
+  if (inline) return body;
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="absolute inset-0 touch-none bg-black/30" />
+      {body}
     </div>
   );
 }

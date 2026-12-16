@@ -17,6 +17,7 @@ import { stockBulkRu } from "./stockBulk/ru";
 import { corporateRu } from "./corporate/ru";
 import { shopReportRu } from "./shopReport/ru";
 import { workshopAnalyticsRu } from "./workshopAnalytics/ru";
+import { inboxRu } from "./inbox/ru";
 import { shopFunnelRu } from "./shopFunnel/ru";
 import { shopPromoRu } from "./shopPromo/ru";
 import { libraryRu } from "./library/ru";
@@ -3096,6 +3097,7 @@ export const ru: TranslationDictionary = {
   corporate: corporateRu,
   shopReport: shopReportRu,
   workshopAnalytics: workshopAnalyticsRu,
+  inbox: inboxRu,
   shopFunnel: shopFunnelRu,
   shopPromo: shopPromoRu,
   purchases: {

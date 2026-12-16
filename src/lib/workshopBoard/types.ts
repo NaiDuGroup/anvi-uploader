@@ -338,6 +338,8 @@ export interface WorkshopBoardLine {
   /** «срочно по заявке дилера · +50 лей» (null = no dealer request). */
   dealerUrgency?: { feeMdl: number; waived: boolean } | null;
   unreadCommentCount: number;
+  /** Red «@» chip: the reader has an unseen mention in this order's comments. */
+  hasUnseenMention?: boolean;
   commentCount: number;
   createdAt: string;
   productType: ProductType;

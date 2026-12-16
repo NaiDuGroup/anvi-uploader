@@ -1,3 +1,4 @@
+import { getUnseenMentionOrderIds } from "@/lib/comments/mentionsDb";
 import { giftSetBoardFlags, giftSetBoardSkus, procurementVariantIds, type GiftSetBoardFlags } from "@/lib/giftSet/giftSetBoard";
 import { isUnpricedDealerOrder } from "@/lib/orderPriceGuard";
 import { Prisma } from "@prisma/client";
@@ -223,7 +224,7 @@ export async function fetchWorkshopBoardData(
     return { sections: [], lfRollCandidates: [], fetchedAt: new Date().toISOString() };
   }
 
-  const [orders, commentCounts, unreadRows, usersMap, lfRollCandidates, dtfSettings] = await Promise.all([
+  const [orders, commentCounts, unreadRows, usersMap, lfRollCandidates, dtfSettings, unseenMentionOrderIds] = await Promise.all([
     prisma.order.findMany({
       where: { id: { in: orderIds } },
       select: {
@@ -273,6 +274,7 @@ export async function fetchWorkshopBoardData(
     getStaffUsersMap(),
     fetchLfRollCandidates(),
     loadDtfSettings(),
+    getUnseenMentionOrderIds(orderIds, user.id),
   ]);
 
   const totalMap = new Map(commentCounts.map((c) => [c.orderId, c._count.id]));
@@ -328,6 +330,7 @@ export async function fetchWorkshopBoardData(
     noPrice: isUnpricedDealerOrder({ price: o.price, isDealerClient: o.studioClient?.isDealer === true }),
     dealerUrgency: adminDealerUrgencyView(o),
     unreadCommentCount: unreadCounts.get(o.id) ?? 0,
+    hasUnseenMention: unseenMentionOrderIds.has(o.id),
     commentCount: totalMap.get(o.id) ?? 0,
     createdAt: o.createdAt.toISOString(),
     notes: o.notes,

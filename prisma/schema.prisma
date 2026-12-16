@@ -1250,6 +1250,7 @@ model User {
   seenAnnouncements               String[]                    @default([]) @map("seen_announcements")
   sessions                        Session[]
   comments                        Comment[]
+  commentMentions                 CommentMention[]
   clientMessages                  ClientMessage[]
   createdOrders                   Order[]                     @relation("createdOrders")
   sentToWorkshopOrders            Order[]                     @relation("sentToWorkshopOrders")
@@ -1326,20 +1327,46 @@ model Session {
 }
 
 model Comment {
-  id        String    @id @default(uuid())
-  orderId   String    @map("order_id")
-  userId    String    @map("user_id")
-  text      String
-  createdAt DateTime  @default(now()) @map("created_at")
+  id            String           @id @default(uuid())
+  orderId       String           @map("order_id")
+  userId        String           @map("user_id")
+  text          String
+  createdAt     DateTime         @default(now()) @map("created_at")
   /// Set whenever a user updates `text` after creation. Drives the
   /// "(edited)" badge in the comment panel; `null` means the message
   /// has been displayed exactly as posted.
-  editedAt  DateTime? @map("edited_at")
-  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  user      User      @relation(fields: [userId], references: [id])
+  editedAt      DateTime?        @map("edited_at")
+  /// «Ответить»: the message this one answers. Set to null when that message is deleted;
+  /// `replyToUserId` stays, so the bubble can still say «сообщение удалено».
+  replyToId     String?          @map("reply_to_id")
+  /// Author of the answered message (no FK: survives the deletion of the original).
+  replyToUserId String?          @map("reply_to_user_id")
+  order         Order            @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user          User             @relation(fields: [userId], references: [id])
+  replyTo       Comment?         @relation("CommentReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies       Comment[]        @relation("CommentReplies")
+  mentions      CommentMention[]
 
   @@index([orderId, createdAt(sort: Desc)])
   @@map("comments")
+}
+
+/// «@Имя» in the staff-internal order thread: one row per mentioned staff user
+/// per message. `seenAt` is set when that user opens the message (Входящие /
+/// the order's comment panel). Customers are never mentioned.
+model CommentMention {
+  id        String    @id @default(uuid())
+  commentId String    @map("comment_id")
+  userId    String    @map("user_id")
+  createdAt DateTime  @default(now()) @map("created_at")
+  seenAt    DateTime? @map("seen_at")
+  comment   Comment   @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, userId])
+  @@index([userId, seenAt])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("comment_mentions")
 }
 
 model CommentRead {
@@ -1367,6 +1394,8 @@ model ClientMessage {
   user      User      @relation(fields: [userId], references: [id])
 
   @@index([orderId, createdAt(sort: Desc)])
+  /// «Входящие → Дилеры ждут ответа»: recent messages across all orders.
+  @@index([createdAt])
   @@map("client_messages")
 }
 

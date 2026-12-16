@@ -139,6 +139,7 @@ import type { StaffReplaceTarget } from "./StaffReplaceLayoutFileDialog";
 import { clearLineLayoutIssue, flagLineLayoutIssue } from "@/lib/layoutIssueClient";
 import type { LayoutIssueReason } from "@/lib/layoutIssue";
 import { DealerEditedBadge } from "./DealerEditedBadge";
+import { MentionChip } from "./MentionChip";
 import { DealerOrderBadge, NoPriceOrderBadge } from "./DealerOrderBadge";
 import { orderStatusRequiresPrice } from "@/lib/orderPriceGuard";
 import { DealerUrgencyBadge, DealerUrgencyWaiveContext } from "./DealerUrgencyBadge";
@@ -2456,6 +2457,7 @@ function AdminOrderCard({
               {order.unreadCommentCount > 0 ? order.unreadCommentCount : order.commentCount}
             </span>
           )}
+          {order.hasUnseenMention ? <MentionChip t={t} /> : null}
         </button>
         <button
           type="button"
@@ -2711,6 +2713,7 @@ const OrderTable = memo(function OrderTable({
                         {order.unreadCommentCount}
                       </span>
                     )}
+                    {order.hasUnseenMention ? <MentionChip t={t} /> : null}
                     <span className="font-mono text-sm font-semibold">
                       #{String(order.orderNumber).padStart(4, "0")}
                     </span>

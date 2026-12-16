@@ -1,6 +1,7 @@
 "use client";
 
 import { GiftSetBadge } from "@/components/orders/GiftSetBadge";
+import { MentionChip } from "./MentionChip";
 import React, {
   useCallback,
   useEffect,
@@ -240,6 +241,7 @@ function BoardLineCard({
               {line.unreadCommentCount}
             </span>
           )}
+          {line.hasUnseenMention ? <MentionChip t={t} /> : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">

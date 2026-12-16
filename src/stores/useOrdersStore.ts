@@ -123,6 +123,8 @@ interface Order {
   files: OrderFile[];
   commentCount: number;
   unreadCommentCount: number;
+  /** Red «@» chip: the reader has an unseen mention in this order's comments. */
+  hasUnseenMention?: boolean;
   /** Total messages in the separate client-facing channel. */
   clientMessageCount: number;
   /** Client (customer-authored) messages unread by the current staff user. */

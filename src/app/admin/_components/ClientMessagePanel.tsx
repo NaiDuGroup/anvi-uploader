@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import { MessageCircle, X, Send } from "lucide-react";
 import type { ClientMessageDTO } from "@/lib/clientMessages";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
+import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 
 /** Slide-over for the client-facing message channel (separate from internal comments). */
 type ClientMessage = Omit<ClientMessageDTO, "createdAt" | "editedAt"> & {
@@ -21,13 +23,23 @@ export default function ClientMessagePanel({
   orderNumber,
   t,
   onClose,
+  variant = "drawer",
+  headerExtra,
+  onLoaded,
 }: {
   orderId: string;
   orderNumber: number;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   onClose: () => void;
+  /** `inline`: fills its parent (Входящие on desktop) instead of a right-side drawer. */
+  variant?: "drawer" | "inline";
+  /** Extra header controls (e.g. «Открыть заказ»). */
+  headerExtra?: ReactNode;
+  /** After each successful load (the chat is read). */
+  onLoaded?: () => void;
 }) {
-  useBodyScrollLock();
+  const inline = variant === "inline";
+  useBodyScrollLock(!inline);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -38,11 +50,31 @@ export default function ClientMessagePanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef(0);
 
+  const onLoadedRef = useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
+  /** The first load of an order reads it: the «Входящие» counter refreshes once. */
+  const notifiedOrderRef = useRef<string | null>(null);
+
+  // Another order opened in the same panel (Входящие): start clean.
+  const firstOrderRef = useRef(orderId);
+  useEffect(() => {
+    if (firstOrderRef.current === orderId) return;
+    firstOrderRef.current = orderId;
+    setMessages([]);
+    prevCountRef.current = 0;
+    setSendError(null);
+  }, [orderId]);
+
   const fetchMessages = useCallback(async () => {
     try {
       const res = await fetch(`/api/orders/${orderId}/messages`);
       if (res.ok) {
         setMessages((await res.json()) as ClientMessage[]);
+        onLoadedRef.current?.();
+        if (notifiedOrderRef.current !== orderId) {
+          notifiedOrderRef.current = orderId;
+          notifyInboxCountChanged();
+        }
       }
     } catch {
       /* ignore polling errors */
@@ -91,20 +123,28 @@ export default function ClientMessagePanel({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 touch-none bg-black/30" />
-      <div className="relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b bg-gray-50 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <MessageCircle className="h-5 w-5 text-blue-500" />
-            <h2 className="font-semibold text-gray-900">
+  const body = (
+      <div
+        className={cn(
+          "relative flex h-full flex-col bg-white",
+          inline ? "min-h-0 w-full" : "w-full max-w-md shadow-2xl",
+        )}
+      >
+        <div className="flex items-center justify-between gap-2 border-b bg-gray-50 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <MessageCircle className="h-5 w-5 shrink-0 text-blue-500" />
+            <h2 className="truncate font-semibold text-gray-900">
               {t.admin.clientChat} — #{String(orderNumber).padStart(4, "0")}
             </h2>
           </div>
-          <button type="button" onClick={onClose} className="shrink-0 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600">
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {headerExtra}
+            {!inline ? (
+              <button type="button" onClick={onClose} className="shrink-0 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600">
+                <X className="h-5 w-5" />
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
@@ -174,6 +214,13 @@ export default function ClientMessagePanel({
           </Button>
         </div>
       </div>
+  );
+
+  if (inline) return body;
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="absolute inset-0 touch-none bg-black/30" />
+      {body}
     </div>
   );
 }

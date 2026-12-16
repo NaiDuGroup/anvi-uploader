@@ -7,6 +7,7 @@ import {
   Calculator,
   ClipboardList,
   FileText,
+  Inbox,
   Landmark,
   LayoutGrid,
   LogOut,
@@ -36,6 +37,7 @@ import { useIdlePolling } from "@/hooks/useIdlePolling";
 import AdminFooter, { hasFixedBottomBar, isFullScreenPage } from "./AdminFooter";
 import { AdminMobileNav, type AdminMobileNavEntry } from "./AdminMobileNav";
 import { CORPORATE_COUNT_CHANGED_EVENT } from "../(protected)/shop/corporate-requests/corporateUi";
+import { INBOX_COUNT_CHANGED_EVENT } from "@/lib/comments/inboxEvents";
 import { WhatsNewAvatarDot, WhatsNewButton } from "./announcements/WhatsNewButton";
 
 export type AdminShellUser = {
@@ -46,6 +48,7 @@ export type AdminShellUser = {
 
 type NavLabelKey =
   | "navOrders"
+  | "navInbox"
   | "navWorkshopBoard"
   | "navWorkshopBatches"
   | "navInvoices"
@@ -73,6 +76,7 @@ const SHOW_DESIGN_STUDIO_NAV = false;
 
 const NAV_ITEMS: NavItem[] = [
   { href: "/admin/orders", labelKey: "navOrders", Icon: ClipboardList },
+  { href: "/admin/inbox", labelKey: "navInbox", Icon: Inbox, roles: ["admin", "superadmin", "workshop"] },
   { href: "/admin/design-studio", labelKey: "navDesignStudio", Icon: Palette },
   { href: "/admin/workshop-board", labelKey: "navWorkshopBoard", Icon: LayoutGrid, roles: ["workshop", "superadmin"] },
   { href: "/admin/invoices", labelKey: "navInvoices", Icon: FileText, roles: ["admin", "superadmin", "workshop"] },
@@ -130,6 +134,7 @@ export default function AdminAppShell({
 
   const navLabels: Record<NavItem["labelKey"], string> = {
     navOrders: t.admin.navOrders,
+    navInbox: t.inbox.nav,
     navWorkshopBoard: t.workshopBoard.navLink,
     navWorkshopBatches: t.admin.navWorkshopBatches,
     navInvoices: t.admin.navInvoices,
@@ -182,7 +187,35 @@ export default function AdminAppShell({
     };
   }, [canSeeCorporate, pathname, loadCorporateNew]);
   useIdlePolling(loadCorporateNew, 60_000, { enabled: canSeeCorporate });
-  const navBadge = (href: string) => (href === "/admin/shop" ? corporateNew : 0);
+
+  // «Входящие» red counter: unseen mentions + unread client messages waiting for an answer.
+  // Refreshed like the corporate badge, plus whenever a thread is opened (window event).
+  const canSeeInbox = !accountant;
+  const [inboxCounts, setInboxCounts] = useState({ mentions: 0, dealers: 0 });
+  const loadInboxCounts = useCallback(() => {
+    void fetch("/api/inbox/counts", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ mentions?: number; dealers?: number }>) : null))
+      .then((d) => {
+        if (d) setInboxCounts({ mentions: Number(d.mentions) || 0, dealers: Number(d.dealers) || 0 });
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!canSeeInbox) return;
+    loadInboxCounts();
+    window.addEventListener(INBOX_COUNT_CHANGED_EVENT, loadInboxCounts);
+    window.addEventListener("focus", loadInboxCounts);
+    return () => {
+      window.removeEventListener(INBOX_COUNT_CHANGED_EVENT, loadInboxCounts);
+      window.removeEventListener("focus", loadInboxCounts);
+    };
+  }, [canSeeInbox, pathname, loadInboxCounts]);
+  useIdlePolling(loadInboxCounts, 60_000, { enabled: canSeeInbox });
+  const inboxTotal = inboxCounts.mentions + inboxCounts.dealers;
+
+  const navBadge = (href: string) =>
+    href === "/admin/shop" ? corporateNew : href === "/admin/inbox" ? inboxTotal : 0;
+  const navBadgeTone = (href: string): "amber" | "red" => (href === "/admin/inbox" ? "red" : "amber");
 
   const visibleNav = NAV_ITEMS.filter((item) => {
     if (item.labelKey === "navDesignStudio" && !SHOW_DESIGN_STUDIO_NAV) return false;
@@ -214,6 +247,7 @@ export default function AdminAppShell({
       Icon: item.Icon,
       active: isNavItemActive(item.href),
       badge: navBadge(item.href),
+      badgeTone: navBadgeTone(item.href),
     })),
     ...(showStockNav
       ? [{ href: "/admin/stock", label: t.admin.navStock, Icon: Package, active: stockNavActive }]
@@ -361,7 +395,18 @@ export default function AdminAppShell({
                       />
                       <span>{navLabels[item.labelKey]}</span>
                       {navBadge(item.href) > 0 ? (
-                        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-amber-500 px-1.5 text-[10px] font-bold leading-[18px] text-white">
+                        <span
+                          data-testid={item.href === "/admin/inbox" ? "admin-nav-inbox-badge" : undefined}
+                          title={
+                            item.href === "/admin/inbox"
+                              ? t.inbox.navTitle(inboxCounts.mentions, inboxCounts.dealers)
+                              : undefined
+                          }
+                          className={cn(
+                            "inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-[18px] text-white",
+                            navBadgeTone(item.href) === "red" ? "bg-red-500" : "bg-amber-500",
+                          )}
+                        >
                           {navBadge(item.href)}
                         </span>
                       ) : null}
@@ -432,6 +477,7 @@ export default function AdminAppShell({
         }
         showBar={!isFullScreenPage(pathname) && !hasFixedBottomBar(pathname)}
         ordersUnread={ordersUnread}
+        menuAlert={mobileTabs.some((e) => e.href === "/admin/inbox") ? 0 : inboxTotal}
         ordersLayoutIssues={ordersLayoutIssues}
         menuOpen={mobileMenuOpen}
         onMenuOpenChange={setMobileMenuOpen}
