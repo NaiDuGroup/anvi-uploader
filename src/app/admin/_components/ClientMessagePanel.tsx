@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import type { AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
+import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -58,7 +60,6 @@ export default function ClientMessagePanel({
   const [sendError, setSendError] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const prevCountRef = useRef(0);
 
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
@@ -71,7 +72,6 @@ export default function ClientMessagePanel({
     if (firstOrderRef.current === orderId) return;
     firstOrderRef.current = orderId;
     setMessages([]);
-    prevCountRef.current = 0;
     setSendError(null);
   }, [orderId]);
 
@@ -98,15 +98,8 @@ export default function ClientMessagePanel({
   // Pauses in a hidden/idle tab so the database can sleep.
   useIdlePolling(fetchMessages, 5000);
 
-  useEffect(() => {
-    if (messages.length > prevCountRef.current) {
-      scrollRef.current?.scrollTo({
-        top: scrollRef.current.scrollHeight,
-        behavior: "smooth",
-      });
-    }
-    prevCountRef.current = messages.length;
-  }, [messages.length]);
+  // Opens at the newest message and stays there while photos load (unless the reader scrolled up).
+  const stick = useStickToBottom(scrollRef, messages.length, orderId);
 
   const photos = usePhotoDrafts({ orderId, channel: "client", t: t.inbox });
   const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
@@ -129,6 +122,7 @@ export default function ClientMessagePanel({
       });
       if (res.ok) {
         const msg = (await res.json()) as ClientMessage;
+        stick.forceNext();
         setMessages((prev) => [...prev, msg]);
         setText("");
         photos.clear();
@@ -199,7 +193,7 @@ export default function ClientMessagePanel({
               <div
                 className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
                   msg.isStaff
-                    ? "rounded-br-md bg-gold text-white"
+                    ? `rounded-br-md ${OWN_BUBBLE_CLASS}`
                     : "rounded-bl-md bg-gray-100 text-gray-900"
                 }`}
               >

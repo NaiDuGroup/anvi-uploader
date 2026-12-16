@@ -30,6 +30,7 @@ export const inboxRu: InboxDictionary = {
   durUnits: { d: "д", h: "ч", m: "мин" },
   unreadComments: (n) => `${n} ${plural(n, "комментарий", "комментария", "комментариев")}`,
   unreadClient: (n) => `${n} от клиента`,
+  mentionsCount: (n) => `${n} ${plural(n, "упоминание", "упоминания", "упоминаний")}`,
   navTitle: (m, d) => `Упоминаний: ${m} · клиенты ждут: ${d}`,
   reply: "Ответить",
   replyingTo: (name) => `Ответ · ${name}`,

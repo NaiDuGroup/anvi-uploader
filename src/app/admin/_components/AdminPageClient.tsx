@@ -2720,66 +2720,64 @@ const OrderTable = memo(function OrderTable({
                         {t.admin.prio}
                       </span>
                     )}
-                    {!order.isPrio && order.unreadCommentCount > 0 && (
-                      <span className="inline-flex items-center gap-0.5 rounded-md bg-blue-100 text-blue-700 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide animate-pulse">
-                        <MessageCircle className="w-3 h-3" />
-                        {order.unreadCommentCount}
-                      </span>
-                    )}
-                    {order.hasUnseenMention ? <MentionChip t={t} /> : null}
                     <span className="font-mono text-sm font-semibold">
                       #{String(order.orderNumber).padStart(4, "0")}
+                    </span>
+                    {/* Chat indicators stay together on one line next to the number (the red
+                        badge is the unread count; the old blue unread-count chip duplicated it). */}
+                    <span className="inline-flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => onComment(order.id)}
+                        className={`relative p-1 rounded transition-colors ${
+                          order.unreadCommentCount > 0
+                            ? "hover:bg-blue-100 animate-bounce"
+                            : "hover:bg-gray-100"
+                        }`}
+                        title={t.admin.comments}
+                      >
+                        <MessageCircle className={`w-4 h-4 ${
+                          order.unreadCommentCount > 0 ? "text-blue-600" : "text-gray-400"
+                        }`} />
+                        {order.commentCount > 0 && (
+                          <span className={`absolute -top-1 -right-1 text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1 ${
+                            order.unreadCommentCount > 0
+                              ? "bg-red-500 text-white animate-pulse"
+                              : "bg-gray-200 text-gray-600"
+                          }`}>
+                            {order.unreadCommentCount > 0 ? order.unreadCommentCount : order.commentCount}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onClientChat(order.id)}
+                        className={`relative p-1 rounded transition-colors ${
+                          order.unreadClientMessageCount > 0
+                            ? "hover:bg-emerald-100 animate-bounce"
+                            : "hover:bg-gray-100"
+                        }`}
+                        title={t.admin.clientChatButton}
+                      >
+                        <MessagesSquare className={`w-4 h-4 ${
+                          order.unreadClientMessageCount > 0 ? "text-emerald-600" : "text-gray-400"
+                        }`} />
+                        {order.clientMessageCount > 0 && (
+                          <span className={`absolute -top-1 -right-1 text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1 ${
+                            order.unreadClientMessageCount > 0
+                              ? "bg-emerald-600 text-white animate-pulse"
+                              : "bg-gray-200 text-gray-600"
+                          }`}>
+                            {order.unreadClientMessageCount > 0 ? order.unreadClientMessageCount : order.clientMessageCount}
+                          </span>
+                        )}
+                      </button>
+                      {order.hasUnseenMention ? <MentionChip t={t} className="ml-0.5" /> : null}
                     </span>
                     {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
                     {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
                     <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
                     <ShopOrderBadge order={order} />
-                    <button
-                      type="button"
-                      onClick={() => onComment(order.id)}
-                      className={`relative p-1 rounded transition-colors ${
-                        order.unreadCommentCount > 0
-                          ? "hover:bg-blue-100 animate-bounce"
-                          : "hover:bg-gray-100"
-                      }`}
-                      title={t.admin.comments}
-                    >
-                      <MessageCircle className={`w-4 h-4 ${
-                        order.unreadCommentCount > 0 ? "text-blue-600" : "text-gray-400"
-                      }`} />
-                      {order.commentCount > 0 && (
-                        <span className={`absolute -top-1 -right-1 text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1 ${
-                          order.unreadCommentCount > 0
-                            ? "bg-red-500 text-white animate-pulse"
-                            : "bg-gray-200 text-gray-600"
-                        }`}>
-                          {order.unreadCommentCount > 0 ? order.unreadCommentCount : order.commentCount}
-                        </span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onClientChat(order.id)}
-                      className={`relative p-1 rounded transition-colors ${
-                        order.unreadClientMessageCount > 0
-                          ? "hover:bg-emerald-100 animate-bounce"
-                          : "hover:bg-gray-100"
-                      }`}
-                      title={t.admin.clientChatButton}
-                    >
-                      <MessagesSquare className={`w-4 h-4 ${
-                        order.unreadClientMessageCount > 0 ? "text-emerald-600" : "text-gray-400"
-                      }`} />
-                      {order.clientMessageCount > 0 && (
-                        <span className={`absolute -top-1 -right-1 text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1 ${
-                          order.unreadClientMessageCount > 0
-                            ? "bg-emerald-600 text-white animate-pulse"
-                            : "bg-gray-200 text-gray-600"
-                        }`}>
-                          {order.unreadClientMessageCount > 0 ? order.unreadClientMessageCount : order.clientMessageCount}
-                        </span>
-                      )}
-                    </button>
                   </div>
                 </td>
                 <td className="px-3 py-3 align-middle text-sm overflow-hidden">

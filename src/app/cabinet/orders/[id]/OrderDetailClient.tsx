@@ -32,6 +32,7 @@ import type { CabinetStatusStep } from "@/lib/cabinetOrderTimeline";
 import type { ClientMessageDTO } from "@/lib/clientMessages";
 import type { AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
+import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -1133,7 +1134,7 @@ function OrderMessagesSection({
   /** Why the last send failed; the typed text stays in the box. */
   const [sendError, setSendError] = useState<string | null>(null);
   const errorLocale = useLanguageStore((s) => s.locale);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const timeFormatter = useMemo(
     () =>
@@ -1160,9 +1161,9 @@ function OrderMessagesSection({
   // Pauses in a hidden/idle tab so the database can sleep.
   useIdlePolling(fetchMessages, 15000);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages?.length]);
+  // Scrolls the chat box only (never the page): opens at the newest message,
+  // follows new ones and loading photos unless the reader scrolled up.
+  const stick = useStickToBottom(listRef, messages?.length ?? 0, orderId);
 
   const photos = usePhotoDrafts({ orderId, channel: "client", t: t.inbox });
   const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
@@ -1186,6 +1187,7 @@ function OrderMessagesSection({
       });
       if (res.ok) {
         const msg = (await res.json()) as ClientMessageDTO;
+        stick.forceNext();
         setMessages((prev) => [...(prev ?? []), msg]);
         setText("");
         photos.clear();
@@ -1218,7 +1220,7 @@ function OrderMessagesSection({
         {t.cabinet.orderDetailMessages}
       </p>
 
-      <div className="mb-3 max-h-96 space-y-3 overflow-y-auto lg:max-h-[60vh]">
+      <div ref={listRef} className="mb-3 max-h-96 space-y-3 overflow-y-auto overscroll-contain lg:max-h-[60vh]">
         {messages === null ? (
           <div className="space-y-2">
             <div className="h-10 w-2/3 animate-pulse rounded-lg bg-gray-100" />
@@ -1239,7 +1241,6 @@ function OrderMessagesSection({
             />
           ))
         )}
-        <div ref={bottomRef} />
       </div>
 
       <PhotoDraftStrip

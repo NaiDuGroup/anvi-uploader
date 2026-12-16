@@ -319,6 +319,12 @@ export default function InboxPageClient({ role }: { role: string }) {
                               {t.inbox.newChip}
                             </span>
                           ) : null}
+                          {item.tab === "mentions" && (item.mentionCount ?? 0) > 1 ? (
+                            <span className="inline-flex items-center gap-0.5 rounded-md bg-[#fbf3cf] px-1.5 py-0.5 text-[10px] font-semibold text-[#5c4a05]">
+                              <AtSign className="h-3 w-3" aria-hidden />
+                              {t.inbox.mentionsCount(item.mentionCount!)}
+                            </span>
+                          ) : null}
                           {item.tab === "dealers" ? (
                             <span
                               className={cn(

@@ -22,6 +22,7 @@ export const inboxEn: InboxDictionary = {
   durUnits: { d: "d", h: "h", m: "min" },
   unreadComments: (n) => `${n} ${n === 1 ? "comment" : "comments"}`,
   unreadClient: (n) => `${n} from client`,
+  mentionsCount: (n) => `${n} ${n === 1 ? "mention" : "mentions"}`,
   navTitle: (m, d) => `Mentions: ${m} · clients waiting: ${d}`,
   reply: "Reply",
   replyingTo: (name) => `Reply to ${name}`,

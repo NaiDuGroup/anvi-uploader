@@ -44,12 +44,81 @@ export type InboxItem = {
   unread: boolean;
   unreadComments: number;
   unreadClientMessages: number;
+  /** «Меня упомянули»: mentions of the reader in this order (one row per order). */
+  mentionCount?: number;
 };
 
 export type InboxCounts = { mentions: number; dealers: number };
 
 function since(now: Date): Date {
   return new Date(now.getTime() - INBOX_DAYS * 24 * 60 * 60 * 1000);
+}
+
+/** Client shown on a row: the order's own name, else the linked client card (company, then person). */
+export function orderClientName(
+  clientName: string | null,
+  studioClient: { companyName: string | null; personName: string | null } | null | undefined,
+): string | null {
+  return clientName?.trim() || studioClient?.companyName?.trim() || studioClient?.personName?.trim() || null;
+}
+
+/** SQL twin of {@link orderClientName} (`o` = orders, `sc` = clients). */
+const CLIENT_NAME_SQL = Prisma.sql`COALESCE(NULLIF(TRIM(o.client_name), ''), NULLIF(TRIM(sc.company_name), ''), NULLIF(TRIM(sc.person_name), ''))`;
+
+type MentionRow = {
+  seenAt: Date | null;
+  comment: {
+    text: string;
+    createdAt: Date;
+    _count: { attachments: number };
+    user: { name: string; displayName: string | null; role: string };
+    order: {
+      id: string;
+      orderNumber: number;
+      clientName: string | null;
+      studioClient: { isDealer: boolean; companyName: string | null; personName: string | null } | null;
+    };
+  };
+};
+
+/**
+ * «Меня упомянули»: one row per order (the thread), newest mention first. The
+ * row shows the newest mention, how many there are and whether any is unseen.
+ * The order never depends on seen / unseen, so a row does not jump away
+ * while the reader looks at it.
+ */
+export function groupMentionRows(rows: readonly MentionRow[]): InboxItem[] {
+  const byOrder = new Map<string, { newest: MentionRow; count: number; unseen: number }>();
+  for (const m of rows) {
+    const g = byOrder.get(m.comment.order.id);
+    if (!g) {
+      byOrder.set(m.comment.order.id, { newest: m, count: 1, unseen: m.seenAt ? 0 : 1 });
+    } else {
+      g.count += 1;
+      if (!m.seenAt) g.unseen += 1;
+      if (m.comment.createdAt > g.newest.comment.createdAt) g.newest = m;
+    }
+  }
+  return [...byOrder.values()]
+    .sort((a, b) => b.newest.comment.createdAt.getTime() - a.newest.comment.createdAt.getTime())
+    .map(({ newest: m, count, unseen }) => ({
+      key: `mention:${m.comment.order.id}`,
+      tab: "mentions" as const,
+      orderId: m.comment.order.id,
+      orderNumber: m.comment.order.orderNumber,
+      clientName: orderClientName(m.comment.order.clientName, m.comment.order.studioClient),
+      isDealerOrder: m.comment.order.studioClient?.isDealer === true,
+      channel: "comments" as const,
+      authorName: m.comment.user.displayName ?? m.comment.user.name,
+      authorRole: m.comment.user.role,
+      snippet: replySnippet(m.comment.text, 140),
+      photoCount: m.comment._count.attachments,
+      at: m.comment.createdAt.toISOString(),
+      unread: unseen > 0,
+      unreadComments: 0,
+      unreadClientMessages: 0,
+      mentionCount: count,
+    }));
 }
 
 export async function inboxMentions(userId: string, now = new Date()): Promise<InboxItem[]> {
@@ -59,10 +128,9 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
       createdAt: { gte: since(now) },
       comment: { order: { deletedAt: null } },
     },
-    orderBy: [{ seenAt: { sort: "asc", nulls: "first" } }, { createdAt: "desc" }],
-    take: INBOX_LIMIT,
+    orderBy: { createdAt: "desc" },
+    take: INBOX_LIMIT * 3,
     select: {
-      id: true,
       seenAt: true,
       comment: {
         select: {
@@ -71,29 +139,18 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
           _count: { select: { attachments: true } },
           user: { select: { name: true, displayName: true, role: true } },
           order: {
-            select: { id: true, orderNumber: true, clientName: true, studioClient: { select: { isDealer: true } } },
+            select: {
+              id: true,
+              orderNumber: true,
+              clientName: true,
+              studioClient: { select: { isDealer: true, companyName: true, personName: true } },
+            },
           },
         },
       },
     },
   });
-  return rows.map((m) => ({
-    key: `mention:${m.id}`,
-    tab: "mentions" as const,
-    orderId: m.comment.order.id,
-    orderNumber: m.comment.order.orderNumber,
-    clientName: m.comment.order.clientName,
-    isDealerOrder: m.comment.order.studioClient?.isDealer === true,
-    channel: "comments" as const,
-    authorName: m.comment.user.displayName ?? m.comment.user.name,
-    authorRole: m.comment.user.role,
-    snippet: replySnippet(m.comment.text, 140),
-    photoCount: m.comment._count.attachments,
-    at: m.comment.createdAt.toISOString(),
-    unread: m.seenAt == null,
-    unreadComments: 0,
-    unreadClientMessages: 0,
-  }));
+  return groupMentionRows(rows).slice(0, INBOX_LIMIT);
 }
 
 type DealerRow = {
@@ -114,7 +171,7 @@ function dealersWaitingSql(userId: string, now: Date, countOnly: boolean): Prism
     ? Prisma.sql`SELECT COUNT(*)::bigint AS n`
     : Prisma.sql`SELECT l.id AS message_id, l.order_id, l.text, l.created_at,
              COALESCE(u.display_name, u.name) AS author_name,
-             o.order_number, o.client_name, sc.is_dealer,
+             o.order_number, ${CLIENT_NAME_SQL} AS client_name, sc.is_dealer,
              (r.read_at IS NULL OR l.created_at > r.read_at) AS unread,
              (SELECT COUNT(*)::int FROM message_attachments a WHERE a.client_message_id = l.id) AS photo_count`;
   const tail = countOnly
@@ -202,7 +259,7 @@ export async function inboxUnread(userId: string, now = new Date()): Promise<Inb
         AND (r.read_at IS NULL OR m.created_at > r.read_at)
       GROUP BY m.order_id
     )
-    SELECT o.id AS order_id, o.order_number, o.client_name, sc.is_dealer,
+    SELECT o.id AS order_id, o.order_number, ${CLIENT_NAME_SQL} AS client_name, sc.is_dealer,
            COALESCE(c.cnt, 0)::bigint AS comments_cnt,
            COALESCE(m.cnt, 0)::bigint AS client_cnt,
            GREATEST(c.last_at, m.last_at) AS last_at

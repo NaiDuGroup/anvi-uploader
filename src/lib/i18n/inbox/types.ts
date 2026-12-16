@@ -23,6 +23,8 @@ export type InboxDictionary = {
   /** «3 комментария · 1 от клиента» chips in «Все непрочитанные». */
   unreadComments: (n: number) => string;
   unreadClient: (n: number) => string;
+  /** «3 упоминания» on a grouped «Меня упомянули» row. */
+  mentionsCount: (n: number) => string;
   navTitle: (mentions: number, dealers: number) => string;
   // ── comment panel ──
   reply: string;

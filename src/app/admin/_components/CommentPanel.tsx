@@ -11,6 +11,8 @@ import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import { messagePreviewText, type AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
+import { useStickToBottom } from "@/components/discussions/useStickToBottom";
+import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -75,7 +77,16 @@ export function loadMentionableStaff() {
 
 
 /** Message text with «@Имя» as gold chips. Plain React text nodes only — never HTML. */
-export function MentionText({ text, names }: { text: string; names: readonly string[] }) {
+export function MentionText({
+  text,
+  names,
+  onOwn = false,
+}: {
+  text: string;
+  names: readonly string[];
+  /** Inside an own (light gold) bubble: white chip so it stands out (#5c4a05 on white ≈ 9:1). */
+  onOwn?: boolean;
+}) {
   const segments = splitMentionSegments(text, names);
   return (
     <>
@@ -83,7 +94,10 @@ export function MentionText({ text, names }: { text: string; names: readonly str
         seg.kind === "mention" ? (
           <span
             key={i}
-            className="rounded bg-[#fbf3cf] px-1 font-medium text-[#5c4a05]"
+            className={cn(
+              "rounded px-1 font-medium text-[#5c4a05]",
+              onOwn ? "bg-white ring-1 ring-[#e3cf7c]" : "bg-[#fbf3cf]",
+            )}
             data-mention=""
           >
             {seg.value}
@@ -189,7 +203,6 @@ export default function CommentPanel({
   const [deleting, setDeleting] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const prevCountRef = useRef(initialComments?.length ?? 0);
   const editInputRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -240,7 +253,6 @@ export default function CommentPanel({
     if (firstOrderRef.current !== orderId) {
       firstOrderRef.current = orderId;
       setMessages([]);
-      prevCountRef.current = 0;
     }
     setReplyDraft(null);
     setMention(null);
@@ -308,12 +320,8 @@ export default function CommentPanel({
   // in a hidden/idle tab so the database can sleep.
   useIdlePolling(fetchComments, 5000, { enabled: !editingId && !confirmDeleteId });
 
-  useEffect(() => {
-    if (messages.length > prevCountRef.current) {
-      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-    }
-    prevCountRef.current = messages.length;
-  }, [messages.length]);
+  // Opens at the newest message and stays there while photos load (unless the reader scrolled up).
+  const stick = useStickToBottom(scrollRef, messages.length, orderId);
 
   useEffect(() => {
     if (editingId && editInputRef.current) {
@@ -350,6 +358,7 @@ export default function CommentPanel({
       });
       if (res.ok) {
         const msg: CommentMessage = await res.json();
+        stick.forceNext();
         setMessages((prev) => [...prev, msg]);
         setText("");
         setReplyDraft(null);
@@ -555,7 +564,7 @@ export default function CommentPanel({
                       className={cn(
                         "rounded-2xl px-3.5 py-2 max-w-[85%] text-sm leading-relaxed whitespace-pre-wrap break-words",
                         msg.isOwn
-                          ? "bg-gold text-white rounded-br-md"
+                          ? `${OWN_BUBBLE_CLASS} rounded-br-md`
                           : "bg-gray-100 text-gray-900 rounded-bl-md",
                         msg.mentionsMe && !msg.isOwn && "ring-2 ring-[#fbf3cf]",
                       )}
@@ -564,7 +573,7 @@ export default function CommentPanel({
                         <div
                           className={cn(
                             "mb-1 border-l-2 pl-2 text-xs leading-snug",
-                            msg.isOwn ? "border-white/60 text-white/85" : "border-gray-300 text-gray-500",
+                            msg.isOwn ? "border-[#cdac21] text-gray-600" : "border-gray-300 text-gray-500",
                           )}
                         >
                           {msg.replyTo.userName ? (
@@ -589,6 +598,7 @@ export default function CommentPanel({
                         <MentionText
                           text={msg.text}
                           names={[...staffNames, ...(msg.mentions ?? []).map((m) => m.name)]}
+                          onOwn={msg.isOwn}
                         />
                       ) : null}
                     </div>

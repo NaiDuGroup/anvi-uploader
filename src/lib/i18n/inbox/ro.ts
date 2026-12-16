@@ -22,6 +22,7 @@ export const inboxRo: InboxDictionary = {
   durUnits: { d: "z", h: "h", m: "min" },
   unreadComments: (n) => `${n} ${n === 1 ? "comentariu" : "comentarii"}`,
   unreadClient: (n) => `${n} de la client`,
+  mentionsCount: (n) => (n === 1 ? "1 mențiune" : n % 100 >= 20 || n % 100 === 0 ? `${n} de mențiuni` : `${n} mențiuni`),
   navTitle: (m, d) => `Mențiuni: ${m} · clienți în așteptare: ${d}`,
   reply: "Răspunde",
   replyingTo: (name) => `Răspuns · ${name}`,
