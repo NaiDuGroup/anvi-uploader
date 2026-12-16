@@ -156,8 +156,9 @@ describe("dtfDraft price list 2026-11", () => {
     };
     draft.zones = draft.zones.map((z) => ({ ...z, noPress: true }));
     expect(dtfDraftToInput(draft)?.zones[0]?.noPress).toBe(true);
-    // The fixture A4 has no no-press price, so the quote refuses it.
-    expect(quoteDtfDraft(draft, "dealer", CATALOG)).toEqual({ ok: false, code: "dtf_no_press_unavailable" });
+    // The fixture A4 has no no-press price: the dealer pays the pressed price (+ press fee).
+    const quote = quoteDtfDraft(draft, "dealer", CATALOG);
+    expect(quote.ok && quote.data.zones[0]?.noPress).toBe(true);
   });
 });
 
@@ -204,14 +205,19 @@ describe("dtfDraft caps and socks take a logo only", () => {
     const clientShirt = withDtfGarment(emptyDtfDraft(CATALOG), CATALOG, "client", null);
     const fromShirt = withDtfGarment(clientShirt, capCatalog, "stock", capCatalog.garments[0]!.id);
     expect(fromShirt.zones.map((z) => z.placement)).toEqual(["other"]);
+    // Back on the client's item: nothing preselected («место по согласованию»).
     const client = withDtfGarment(fromShirt, capCatalog, "client", null);
-    expect(client.zones.map((z) => z.placement)).toEqual(["front_mid"]);
+    expect(client.zones.map((z) => [z.placement, z.unplaced])).toEqual([["other", true]]);
     // A described «other» place stays.
     const noted = { ...fromShirt, zones: fromShirt.zones.map((z) => ({ ...z, placementNote: "манжета" })) };
     expect(withDtfGarment(noted, capCatalog, "client", null).zones[0]?.placement).toBe("other");
-    // A T-shirt keeps a chosen zone.
+    // The untouched default «Средний перед» is not preselected on the client's item…
     const shirt = emptyDtfDraft(CATALOG);
-    expect(withDtfGarment(shirt, CATALOG, "client", null).zones[0]?.placement).toBe("front_mid");
+    expect(withDtfGarment(shirt, CATALOG, "client", null).zones[0]?.unplaced).toBe(true);
+    // …a place the operator chose stays, and says the item is a top.
+    const back = { ...shirt, zones: shirt.zones.map((z) => ({ ...z, placement: "back" as const })) };
+    const kept = withDtfGarment(back, CATALOG, "client", null);
+    expect([kept.zones[0]?.placement, kept.zones[0]?.unplaced, kept.clientItemKind]).toEqual(["back", undefined, "top"]);
   });
 
   it("offers only the formats that fit and moves an A4 to the logo", () => {

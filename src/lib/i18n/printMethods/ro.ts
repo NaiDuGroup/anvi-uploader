@@ -12,6 +12,8 @@ export const printMethodsRo: PrintMethodsDictionary = {
   presetRetail: "Preț, lei",
   presetDealer: "Dealer, lei",
   presetDealerNoPress: "Dealer fără presare, lei",
+  presetRetailNoPress: "Retail fără presare, lei",
+  presetRetailNoPressHint: "«Doar film» pentru clientul obișnuit. Gol — ca și cu presare (preț retail + presare).",
   presetActive: "Activ",
   presetInvalid: "Indicați denumirea, lățimea, înălțimea și prețul formatului",
   addPreset: "Adaugă format",
@@ -38,7 +40,7 @@ export const printMethodsRo: PrintMethodsDictionary = {
       subtitle:
         "Articolul din depozit + imprimarea după listă (tricou 100 + A4 180 = 280). Șepcile și ciorapii se vând în set: logo (șapcă până la 5×9, ciorapi până la 10×10) e inclus în preț, altă mărime — plus diferența din listă (se schimbă în fișa articolului). Retail cu reducere de tiraj, dealerii — la prețul lor. Normele dau costul.",
       presetsTitle: "Formate transfer",
-      presetsHint: "Prețul unei imprimări cu presare. «Dealer fără presare» — transferul copt, predat fără presare (doar dealeri, doar pe articolul clientului).",
+      presetsHint: "Prețul unei imprimări cu presare. «Fără presare» — transferul copt, predat fără presare («Doar film», doar pe articolul clientului); preț gol = ca și cu presare.",
       settingsTitle: "Reduceri, minime și norme de consum",
     },
     uv: {

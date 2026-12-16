@@ -3,7 +3,13 @@ import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import type { ProductType } from "@/lib/validations";
 import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import type { LfRollOption } from "@/lib/largeFormat/lfRollChoice";
-import type { DtfGarmentSource, DtfPlacement, GarmentKind } from "@/lib/dtf/dtfConstants";
+import type {
+  DtfClientItemKind,
+  DtfClientMode,
+  DtfGarmentSource,
+  DtfPlacement,
+  GarmentKind,
+} from "@/lib/dtf/dtfConstants";
 import type { SublimationSide } from "@/lib/sublimation/sublimationConstants";
 import type { UvItemSource, UvPlacement } from "@/lib/uv/uvConstants";
 
@@ -153,8 +159,10 @@ export interface DtfTransferFacts {
   heightCm: number;
   /** Artwork uploaded for this zone (`File.paperType = "dtf:<zoneId>"`); null when missing. */
   fileId: string | null;
-  /** Dealer takes the baked transfer: print, do not press. */
+  /** The baked transfer is handed over: print, do not press. */
   noPress?: boolean;
+  /** Client garment: no place picked («место по согласованию»). */
+  unplaced?: boolean;
 }
 
 export interface DtfLineFacts {
@@ -170,6 +178,11 @@ export interface DtfLineFacts {
   sizes: { size: string; quantity: number }[];
   transfers: DtfTransferFacts[];
   filmLinearMeters: number;
+  /** Client garment: «film» = film only, nothing goes to the press; absent = pressed. */
+  clientMode?: DtfClientMode;
+  /** Client garment: what the client brought. */
+  clientItemKind?: DtfClientItemKind;
+  clientItemNote?: string;
 }
 
 /** One print zone of a UV line, printed on every piece. */

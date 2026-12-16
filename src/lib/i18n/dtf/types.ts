@@ -1,4 +1,10 @@
-import type { DtfGarmentSource, DtfPlacement, GarmentKind } from "@/lib/dtf/dtfConstants";
+import type {
+  DtfClientItemKind,
+  DtfClientMode,
+  DtfGarmentSource,
+  DtfPlacement,
+  GarmentKind,
+} from "@/lib/dtf/dtfConstants";
 import type { DtfErrorCode } from "@/lib/dtf/dtfErrors";
 
 export interface DtfDictionary {
@@ -12,6 +18,34 @@ export interface DtfDictionary {
   placementTiles: Partial<Record<DtfPlacement, string>>;
   sources: Record<DtfGarmentSource, string>;
   errors: Record<DtfErrorCode, string>;
+
+  /** Client's own garment line: press on it or film only, what it is, where (all optional). */
+  clientItem: {
+    /** «Что делаем». */
+    mode: string;
+    modes: Record<DtfClientMode, { title: string; subtitle: string }>;
+    /** «Что за изделие». */
+    kind: string;
+    /** Chip texts («Другое…»). */
+    kinds: Record<DtfClientItemKind, string>;
+    /** Names in summaries («Другое»). */
+    kindNames: Record<DtfClientItemKind, string>;
+    kindHint: string;
+    kindNote: string;
+    kindNotePlaceholder: string;
+    /** Place chips per item (stored as typed text). */
+    placeSuggestions: Partial<Record<DtfClientItemKind, readonly string[]>>;
+    place: string;
+    ownPlace: string;
+    pickPlace: string;
+    placeTbd: string;
+    /** Button in the T-shirt picker that clears the place. */
+    placeTbdButton: string;
+    summaryApply: string;
+    summaryFilm: string;
+    filmHint: string;
+    addTransfer: string;
+  };
 
   editor: {
     source: string;

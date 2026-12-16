@@ -24,7 +24,7 @@ export enum DtfLineErrorCode {
   GarmentNotFound = "dtf_garment_not_found",
   GarmentNoPrice = "dtf_garment_no_price",
   SizeUnknown = "dtf_size_unknown",
-  /** «Без прессовки» only for dealers, on a format that has such a price, without a stock garment. */
+  /** «Без прессовки» / «Только плёнка» only on the client's garment (never on our stock item). */
   NoPressUnavailable = "dtf_no_press_unavailable",
 }
 
@@ -43,8 +43,10 @@ export interface DtfPresetOption {
   heightCm: number;
   retailPrice: number;
   dealerPrice: number | null;
-  /** Dealer price of the transfer handed over unpressed (null = not offered). */
+  /** Dealer price of the transfer handed over unpressed (null = the dealer's pressed price). */
   dealerNoPressPrice?: number | null;
+  /** Retail price of the transfer handed over unpressed (null = the retail pressed price). */
+  retailNoPressPrice?: number | null;
 }
 
 export interface DtfZoneRequest {
@@ -56,8 +58,10 @@ export interface DtfZoneRequest {
   presetId: string | null;
   widthCm?: number;
   heightCm?: number;
-  /** Dealer takes the baked transfer without pressing. */
+  /** The baked transfer is handed over without pressing (client garment only). */
   noPress?: boolean;
+  /** Client garment: no place picked yet. */
+  unplaced?: boolean;
 }
 
 /** Print size already paid for in a stock item's price (caps, socks: a logo). */
@@ -181,6 +185,35 @@ function zonePreset(
 }
 
 /**
+ * Price of one transfer handed over unpressed («Только плёнка», dealer
+ * «без прессовки»). Uses the format's no-press price — retail with the run
+ * discount, dealer as set. Until the owner sets one, it is the pressed price
+ * with the press fee, so a film-only line is never cheaper than a pressed one.
+ */
+export function presetNoPressUnitPrice(
+  preset: DtfPresetOption,
+  customerType: DtfCustomerType,
+  settings: DtfSettings,
+  quantity: number,
+): { unitListPriceMdl: number; ownPrice: boolean } {
+  const own: number | null | undefined =
+    customerType === "dealer" ? preset.dealerNoPressPrice : preset.retailNoPressPrice;
+  if (own != null) {
+    const price: number =
+      customerType === "dealer"
+        ? own
+        : discountedPrice(own, dtfRunDiscountPct(settings, quantity), settings.runDiscountRoundToMdl);
+    return { unitListPriceMdl: price, ownPrice: true };
+  }
+  return {
+    unitListPriceMdl: roundMoney2(
+      presetUnitPrice(preset, customerType, settings, quantity) + settings.pressFeePerZoneMdl,
+    ),
+    ownPrice: false,
+  };
+}
+
+/**
  * Turn zone requests into priced zones; throws {@link DtfLineError}.
  * Format prices take the retail run-size discount (dealers pay their own
  * price). A stock item's price already includes its standard print (A4 on
@@ -210,13 +243,13 @@ export function resolveDtfZones(
       throw new DtfLineError(DtfLineErrorCode.ZoneTooLargeForItem);
     }
     const noPress: boolean = req.noPress === true;
-    if (
-      noPress &&
-      (customerType !== "dealer" || ctx.garmentSource !== "client" || preset.dealerNoPressPrice == null)
-    ) {
+    if (noPress && ctx.garmentSource !== "client") {
       throw new DtfLineError(DtfLineErrorCode.NoPressUnavailable);
     }
-    const unitListPriceMdl: number = noPress ? (preset.dealerNoPressPrice as number) : priceOf(preset);
+    const unitListPriceMdl: number = noPress
+      ? presetNoPressUnitPrice(preset, customerType, settings, quantity).unitListPriceMdl
+      : priceOf(preset);
+    const unplaced: boolean = ctx.garmentSource === "client" && req.unplaced === true;
     let unitIncludedCreditMdl = 0;
     if (index === 0 && ctx.includedPrint && !noPress) {
       // The item price already holds its standard print: another size moves the
@@ -226,10 +259,11 @@ export function resolveDtfZones(
     }
     return {
       id: req.id,
-      placement: req.placement,
-      ...(req.placement === "other" && req.placementNote?.trim()
+      placement: unplaced ? "other" : req.placement,
+      ...(!unplaced && req.placement === "other" && req.placementNote?.trim()
         ? { placementNote: req.placementNote.trim() }
         : {}),
+      ...(unplaced ? { unplaced: true } : {}),
       presetId: preset.id,
       presetLabel: preset.label,
       customSize: req.presetId == null,

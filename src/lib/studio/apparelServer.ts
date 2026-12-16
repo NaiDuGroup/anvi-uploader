@@ -21,7 +21,7 @@ export async function loadApparelPricing(product: Pick<ShopProduct, "dtf">): Pro
     ]);
     return {
       settings,
-      presets: presets.map((p) => ({ id: p.id, label: p.label, widthCm: p.widthCm, heightCm: p.heightCm, retailPrice: p.retailPrice, dealerPrice: null, dealerNoPressPrice: null })),
+      presets: presets.map((p) => ({ id: p.id, label: p.label, widthCm: p.widthCm, heightCm: p.heightCm, retailPrice: p.retailPrice, dealerPrice: null, dealerNoPressPrice: null, retailNoPressPrice: null })),
       garments: garments.filter((g): g is DtfGarmentJson => g != null).map(publicGarment),
     };
   } catch (e) {

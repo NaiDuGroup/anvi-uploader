@@ -6,7 +6,7 @@ import { DtfZoneIcon } from "@/app/admin/_components/dtf/GarmentZoneSchema";
 import { formatNumber } from "@/lib/dtf/dtfClientApi";
 import { dtfGarmentTitle } from "@/lib/dtf/dtfGarmentTitle";
 import { dtfSizesText } from "@/lib/dtf/dtfSizesText";
-import { dtfZoneLabel } from "@/lib/dtf/dtfZones";
+import { dtfClientLineHead, dtfClientLineOnShirt, dtfLineZonePlaceText, isDtfFilmOnly } from "@/lib/dtf/dtfClientItem";
 import {
   collectDtfFilmTransfers,
   collectUvDtfFilmTransfers,
@@ -33,6 +33,14 @@ import { Button } from "@/components/ui/button";
 const DTF_FILM_URL = "/api/workshop-board/dtf-film";
 
 function garmentText(facts: DtfLineFacts, t: TranslationDictionary, locale: string): string {
+  if (facts.garmentSource === "client") {
+    const head = dtfClientLineHead(
+      { ...facts, zones: facts.transfers },
+      t.dtf.clientItem,
+    );
+    // A film-only line says so in its own badge.
+    return isDtfFilmOnly(facts) || !head ? t.dtf.workshop.clientGarment : `${t.dtf.workshop.clientGarment} · ${head}`;
+  }
   if (!facts.garmentKind || !facts.garmentName) return t.dtf.workshop.clientGarment;
   return dtfGarmentTitle(
     { name: facts.garmentName, names: facts.garmentNames ?? undefined, colorName: facts.colorName ?? "" },
@@ -44,6 +52,8 @@ function garmentText(facts: DtfLineFacts, t: TranslationDictionary, locale: stri
 /** Board line summary: garment, size run and the transfers pressed on each piece. */
 export function DtfBoardLineSummary({ facts }: { facts: DtfLineFacts }) {
   const { t, locale } = useLanguageStore();
+  const film: boolean = isDtfFilmOnly(facts);
+  const onShirt: boolean = dtfClientLineOnShirt(facts);
   return (
     <div className="space-y-1 text-[11px] text-gray-600">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -62,6 +72,14 @@ export function DtfBoardLineSummary({ facts }: { facts: DtfLineFacts }) {
         <span className="inline-flex shrink-0 items-center rounded-md border border-fuchsia-200 bg-fuchsia-50 px-1.5 py-0.5 font-semibold leading-none text-fuchsia-800">
           {t.dtf.workshop.summary(facts.quantity, facts.transfers.length)}
         </span>
+        {film && (
+          <span
+            className="inline-flex shrink-0 items-center rounded-md border border-red-300 bg-red-50 px-1.5 py-0.5 font-semibold leading-none text-red-700"
+            data-testid="dtf-film-only-badge"
+          >
+            {t.dtf.clientItem.summaryFilm}
+          </span>
+        )}
       </div>
       {facts.garmentSource === "stock" && (
         <p className="tabular-nums text-gray-700">
@@ -78,9 +96,17 @@ export function DtfBoardLineSummary({ facts }: { facts: DtfLineFacts }) {
                 : "inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 py-0.5 pl-0.5 pr-1.5 text-amber-800"
             }
           >
-            <DtfZoneIcon placement={tr.placement} placementNote={tr.placementNote} className="h-8 w-8" />
-            {dtfZoneLabel(tr, t.dtf.placements)} · {tr.customSize ? `${tr.widthCm}×${tr.heightCm}` : tr.presetLabel}
-            {tr.noPress && <span className="ml-1 font-semibold text-red-700">· {t.dtf.editor.noPress}</span>}
+            <DtfZoneIcon
+              placement={tr.placement}
+              placementNote={tr.placementNote}
+              unplaced={tr.unplaced}
+              neutral={!onShirt}
+              film={film}
+              className="h-8 w-8"
+            />
+            {!film && <>{dtfLineZonePlaceText(facts, tr, t.dtf.placements, t.dtf.clientItem.placeTbd)} · </>}
+            {tr.customSize ? `${tr.widthCm}×${tr.heightCm}` : tr.presetLabel}
+            {tr.noPress && !film && <span className="ml-1 font-semibold text-red-700">· {t.dtf.editor.noPress}</span>}
           </li>
         ))}
       </ul>

@@ -7,9 +7,15 @@ export type DtfPublicSummary = {
   garment: Pick<NonNullable<DtfLineData["garment"]>, "kind" | "name" | "names" | "colorName" | "colorHex"> | null;
   quantity: number;
   sizes: { size: string; quantity: number }[];
+  /** Client garment: «film» = film only (not pressed); absent = pressed on the item. */
+  clientMode?: DtfLineData["clientMode"];
+  clientItemKind?: DtfLineData["clientItemKind"];
+  clientItemNote?: string;
   zones: {
     placement: DtfLineData["zones"][number]["placement"];
     placementNote?: string;
+    /** No place picked («место по согласованию»). */
+    unplaced?: boolean;
     presetLabel: string;
     /** Typed size (a cap logo 9×5) priced as `presetLabel`; absent = the format's own size. */
     customSize?: { widthCm: number; heightCm: number };
@@ -32,9 +38,13 @@ export function toDtfPublicSummary(raw: unknown): DtfPublicSummary | null {
       : null,
     quantity: data.quantity,
     sizes: data.sizes.map((s) => ({ size: s.size, quantity: s.quantity })),
+    ...(data.clientMode ? { clientMode: data.clientMode } : {}),
+    ...(data.clientItemKind ? { clientItemKind: data.clientItemKind } : {}),
+    ...(data.clientItemNote ? { clientItemNote: data.clientItemNote } : {}),
     zones: data.zones.map((z) => ({
       placement: z.placement,
       ...(z.placementNote ? { placementNote: z.placementNote } : {}),
+      ...(z.unplaced ? { unplaced: true } : {}),
       presetLabel: z.presetLabel,
       ...(z.customSize ? { customSize: { widthCm: z.widthCm, heightCm: z.heightCm } } : {}),
     })),

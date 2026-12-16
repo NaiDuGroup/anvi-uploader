@@ -658,7 +658,10 @@ export function OrderFileSpecs({
   const paperLabel = (paper: string | null): string => {
     const zoneId = dtfZoneIdFromPaperType(paper);
     const zone = zoneId ? dtfZones.find((z) => z.id === zoneId) : undefined;
-    if (zone) return t.dtf.editor.zoneFile.fileTag(dtfZoneLabel(zone, t.dtf.placements));
+    if (zone) {
+      // No place (film only / «по согласованию»): the transfer's format names it.
+      return t.dtf.editor.zoneFile.fileTag(zone.unplaced ? zone.presetLabel : dtfZoneLabel(zone, t.dtf.placements));
+    }
     const uvZoneId = uvZones.length > 0 ? uvZoneIdFromPaperType(paper) : null;
     const uvZone = uvZoneId ? uvZones.find((z) => z.id === uvZoneId) : undefined;
     if (uvZone) return t.uv.editor.zoneFileTag(uvZone.placementLabel ?? t.uv.placements[uvZone.placement]);

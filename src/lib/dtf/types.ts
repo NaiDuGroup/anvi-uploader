@@ -1,4 +1,6 @@
 import type {
+  DtfClientItemKind,
+  DtfClientMode,
   DtfGarmentSource,
   DtfPlacement,
   GarmentKind,
@@ -61,8 +63,13 @@ export interface DtfLineZone {
   unitFormatPriceMdl?: number;
   /** Retail run-size discount applied to the format price (%). */
   runDiscountPct?: number;
-  /** Dealer takes the transfer unpressed (priced at the format's no-press price). */
+  /**
+   * Transfer handed over unpressed (client garment lines only): a dealer's
+   * no-press line, or a «film only» line. Priced at the format's no-press price.
+   */
   noPress?: boolean;
+  /** Client garment: no place picked («место по согласованию»); `placement` is «other». */
+  unplaced?: boolean;
   /** Price per transfer after the run-size discount / dealer price. */
   unitListPriceMdl: number;
   /** Price of the print already in the item price (first zone; A4 on T-shirts, a logo on caps / socks). */
@@ -116,6 +123,15 @@ export interface DtfLineData {
   /** Pieces of this layout across the order's lines, when more than `quantity`; run prices use it. */
   runQuantity?: number;
   zones: DtfLineZone[];
+  /**
+   * Client garment lines from 2026-12-16: «apply» (pressed on the client's
+   * item) or «film» (film only, every zone unpressed). Absent = «apply».
+   */
+  clientMode?: DtfClientMode;
+  /** Client garment: what the client brought; absent = not said. */
+  clientItemKind?: DtfClientItemKind;
+  /** Client garment of kind «other»: its name («трусы»). */
+  clientItemNote?: string;
   filmPrintableWidthCm: number;
   filmGapCm: number;
   consumption: DtfConsumption;

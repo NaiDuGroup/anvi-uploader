@@ -128,14 +128,52 @@ describe("resolveDtfZones", () => {
     expect([z.noPress, z.unitPrintPriceMdl, z.unitPressFeeMdl]).toEqual([true, 90, 0]);
   });
 
-  it("refuses «no press» for retail, on our garment, or a format without that price", () => {
+  it("refuses «no press» on our garment", () => {
     const noPress = (presetId: string, over: Partial<DtfZonePricingContext>) => () =>
       resolveDtfZones([zone(presetId, { noPress: true })], PRESETS, ctx(over));
-    expect(noPress("a3", {})).toThrowError(DtfLineErrorCode.NoPressUnavailable);
     expect(noPress("a3", { customerType: "dealer", garmentSource: "stock" })).toThrowError(
       DtfLineErrorCode.NoPressUnavailable,
     );
-    expect(noPress("a4", { customerType: "dealer" })).toThrowError(DtfLineErrorCode.NoPressUnavailable);
+    expect(noPress("a3", { garmentSource: "stock" })).toThrowError(DtfLineErrorCode.NoPressUnavailable);
+  });
+
+  it("«no press» without a no-press price costs the pressed price with the press fee (never cheaper)", () => {
+    const settings = { ...DEFAULT_DTF_SETTINGS, pressFeePerZoneMdl: 10 };
+    const pressed = resolveDtfZones([zone("a4")], PRESETS, ctx({ settings }))[0]!;
+    const [film] = resolveDtfZones([zone("a4", { noPress: true })], PRESETS, ctx({ settings }));
+    expect([film.noPress, film.unitPrintPriceMdl, film.unitPressFeeMdl]).toEqual([true, 190, 0]);
+    expect(film.unitPrintPriceMdl + film.unitPressFeeMdl).toBe(pressed.unitPrintPriceMdl + pressed.unitPressFeeMdl);
+    // Dealer: an A4 has no dealer no-press price → the dealer pressed price + press.
+    const [dealer] = resolveDtfZones([zone("a4", { noPress: true })], PRESETS, ctx({ customerType: "dealer", settings }));
+    expect([dealer.unitPrintPriceMdl, dealer.unitPressFeeMdl]).toEqual([90, 0]);
+  });
+
+  it("uses the retail no-press price when the owner set it, with the run discount", () => {
+    const withRetail: DtfPresetOption[] = PRESETS.map((p) => (p.id === "a4" ? { ...p, retailNoPressPrice: 120 } : p));
+    const settings = { ...DEFAULT_DTF_SETTINGS, pressFeePerZoneMdl: 10 };
+    const [one] = resolveDtfZones([zone("a4", { noPress: true })], withRetail, ctx({ settings }));
+    expect([one.unitPrintPriceMdl, one.unitPressFeeMdl]).toEqual([120, 0]);
+    const pct = dtfRunDiscountPct(settings, 100);
+    const [run] = resolveDtfZones([zone("a4", { noPress: true })], withRetail, ctx({ settings, quantity: 100 }));
+    expect(run.unitPrintPriceMdl).toBe(discountedPrice(120, pct, settings.runDiscountRoundToMdl));
+    // Dealers keep their own no-press price (A3 90), the retail one does not touch them.
+    const [dealerA3] = resolveDtfZones([zone("a3", { noPress: true })], withRetail, ctx({ customerType: "dealer" }));
+    expect(dealerA3.unitPrintPriceMdl).toBe(90);
+  });
+
+  it("keeps a client zone without a place as «other», unplaced, with no note", () => {
+    const [z] = resolveDtfZones(
+      [{ id: "u", placement: "front_mid", placementNote: "x", presetId: "a4", unplaced: true }],
+      PRESETS,
+      ctx(),
+    );
+    expect([z.placement, z.unplaced, z.placementNote]).toEqual(["other", true, undefined]);
+    const [stock] = resolveDtfZones(
+      [{ id: "u", placement: "front_mid", presetId: "a4", unplaced: true }],
+      PRESETS,
+      ctx({ garmentSource: "stock" }),
+    );
+    expect([stock.placement, stock.unplaced]).toEqual(["front_mid", undefined]);
   });
 
   it("classifies a custom size into the price list", () => {

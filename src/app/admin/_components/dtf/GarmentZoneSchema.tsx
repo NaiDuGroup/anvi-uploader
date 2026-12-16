@@ -1,5 +1,5 @@
 import type { DtfPlacement } from "@/lib/dtf/dtfConstants";
-import { Shapes } from "lucide-react";
+import { Layers, Shapes } from "lucide-react";
 import { dtfZoneShape, type GarmentView } from "@/lib/dtf/dtfZones";
 import { cn } from "@/lib/utils";
 
@@ -69,13 +69,29 @@ export function GarmentZoneSchema({
 export function DtfZoneIcon({
   placement,
   placementNote,
+  unplaced,
+  neutral = false,
+  film = false,
   className,
 }: {
   placement: DtfPlacement;
   placementNote?: string | null;
+  /** No place picked (client's garment). */
+  unplaced?: boolean;
+  /** Not a top (client's shorts, bag…): never the T-shirt. */
+  neutral?: boolean;
+  /** Film only: a transfer, not a garment. */
+  film?: boolean;
   className?: string;
 }) {
-  if (placement === "other" && placementNote?.trim()) {
+  if (film) {
+    return (
+      <span className={cn("inline-flex shrink-0 items-center justify-center text-amber-600", className)} aria-hidden>
+        <Layers className="h-1/2 w-1/2" />
+      </span>
+    );
+  }
+  if (neutral || unplaced || (placement === "other" && placementNote?.trim())) {
     return (
       <span className={cn("inline-flex shrink-0 items-center justify-center text-gray-400", className)} aria-hidden>
         <Shapes className="h-1/2 w-1/2" />

@@ -60,3 +60,18 @@ export const DTF_MAX_SIZES = 20;
 export const DTF_MAX_PIECES = 5000;
 /** Larger runs are packed per zone and scaled, keeping the packer fast. */
 export const DTF_PACK_TILE_LIMIT = 240;
+
+/**
+ * What is done with a client's garment line: press the transfer on the item
+ * the client brought («apply»), or hand over the baked film only («film»).
+ * Lines saved before 2026-12-16 have no mode and read as «apply».
+ */
+export const DTF_CLIENT_MODES = ["apply", "film"] as const;
+export type DtfClientMode = (typeof DTF_CLIENT_MODES)[number];
+
+/** What the client brought (optional, does not change the price). */
+export const DTF_CLIENT_ITEM_KINDS = ["top", "hoodie", "bottoms", "bag", "other"] as const;
+export type DtfClientItemKind = (typeof DTF_CLIENT_ITEM_KINDS)[number];
+
+/** Free-text name of an «other» client item («трусы», «шторы»). */
+export const DTF_MAX_CLIENT_ITEM_NOTE = 40;

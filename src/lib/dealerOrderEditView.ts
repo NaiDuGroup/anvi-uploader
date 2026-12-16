@@ -33,7 +33,7 @@ function pick(src: Json | null, keys: readonly string[]): Json {
 /** Placeholders for the keys the client parsers require (never the real figures). */
 const EMPTY_FIGURES = { consumption: {}, pricing: {}, costs: {} } as const;
 
-const DTF_ZONE_KEYS = ["id", "placement", "placementNote", "presetId", "customSize", "widthCm", "heightCm", "noPress"] as const;
+const DTF_ZONE_KEYS = ["id", "placement", "placementNote", "presetId", "customSize", "widthCm", "heightCm", "noPress", "unplaced"] as const;
 const UV_ZONE_KEYS = ["id", "placement", "placementLabel", "widthCm", "heightCm", "whiteLayers", "varnish", "primer"] as const;
 
 export function dealerEditDtfLineData(raw: unknown): Json | null {
@@ -41,7 +41,7 @@ export function dealerEditDtfLineData(raw: unknown): Json | null {
   if (!d || !Array.isArray(d.sizes) || !Array.isArray(d.zones)) return null;
   const garment = obj(d.garment);
   return {
-    ...pick(d, ["version", "garmentSource", "customerType", "quantity", "layoutKey"]),
+    ...pick(d, ["version", "garmentSource", "customerType", "quantity", "layoutKey", "clientMode", "clientItemKind", "clientItemNote"]),
     garment: garment ? pick(garment, ["garmentProductId"]) : null,
     sizes: (d.sizes as unknown[]).map((s) => pick(obj(s), ["size", "quantity"])),
     zones: (d.zones as unknown[]).map((z) => pick(obj(z), DTF_ZONE_KEYS)),

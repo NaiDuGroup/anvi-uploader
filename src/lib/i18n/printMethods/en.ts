@@ -12,6 +12,8 @@ export const printMethodsEn: PrintMethodsDictionary = {
   presetRetail: "Price, MDL",
   presetDealer: "Dealer, MDL",
   presetDealerNoPress: "Dealer, no press, MDL",
+  presetRetailNoPress: "Retail, no press, MDL",
+  presetRetailNoPressHint: "«Film only» for a retail client. Empty — same as pressed (retail price + press).",
   presetActive: "Active",
   presetInvalid: "Enter the format's name, width, height and price",
   addPreset: "Add format",
@@ -38,7 +40,7 @@ export const printMethodsEn: PrintMethodsDictionary = {
       subtitle:
         "Stock item + print by the price list (T-shirt 100 + A4 180 = 280). Caps and socks are sold as a set: a logo (up to 5×9 on caps, 10×10 on socks) is in the price, another size adds the list difference (set on the item card). Retail gets a run-size discount, dealers their own price. Norms drive the cost.",
       presetsTitle: "Transfer formats",
-      presetsHint: "Price of one pressed print. «Dealer, no press» — a baked transfer handed over unpressed (dealers only, client items only).",
+      presetsHint: "Price of one pressed print. «No press» — a baked transfer handed over unpressed («Film only», client items only); empty price = same as pressed.",
       settingsTitle: "Discounts, minimums and usage norms",
     },
     uv: {

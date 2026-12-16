@@ -150,17 +150,55 @@ export function dtfRunCapTotal(
 }
 
 /**
+ * The input as it is priced and stored: the client-item fields only on a
+ * client's garment line; a «film only» line has every transfer unpressed and
+ * no item or place; the item name only for an «other» item.
+ */
+export function normalizeDtfClientInput(input: DtfLineInput): DtfLineInput {
+  const { clientMode, clientItemKind, clientItemNote, ...rest } = input;
+  if (input.garmentSource !== "client") {
+    return {
+      ...rest,
+      zones: rest.zones.map((z) => {
+        const out = { ...z };
+        delete out.unplaced;
+        return out;
+      }),
+    };
+  }
+  if (clientMode === "film") {
+    return {
+      ...rest,
+      clientMode,
+      zones: rest.zones.map((z) => {
+        const out = { ...z, placement: "other" as const, unplaced: true, noPress: true };
+        delete out.placementNote;
+        return out;
+      }),
+    };
+  }
+  const note: string = clientItemKind === "other" ? (clientItemNote ?? "").trim() : "";
+  return {
+    ...rest,
+    ...(clientMode ? { clientMode } : {}),
+    ...(clientItemKind ? { clientItemKind } : {}),
+    ...(note ? { clientItemNote: note } : {}),
+  };
+}
+
+/**
  * Price one DTF line and produce the persisted snapshot. Pure: the server and
  * the order wizard run the same code. `layoutRunQuantity` — pieces of the same
  * layout across the order's lines (see `dtfLayoutRunQuantities`); run-size
  * prices use it instead of the line's own count. Throws {@link DtfLineError}.
  */
 export function buildDtfLineData(
-  input: DtfLineInput,
+  rawInput: DtfLineInput,
   customerType: DtfCustomerType,
   ctx: DtfPricingContext,
   layoutRunQuantity?: number,
 ): DtfLineData {
+  const input: DtfLineInput = normalizeDtfClientInput(rawInput);
   const totalQuantity: number = input.sizes.reduce((sum, s) => sum + s.quantity, 0);
   const runQuantity: number = Math.max(totalQuantity, layoutRunQuantity ?? 0);
   const isStock: boolean = input.garmentSource === "stock";
@@ -214,6 +252,9 @@ export function buildDtfLineData(
     ...(input.layoutKey ? { layoutKey: input.layoutKey } : {}),
     ...(runQuantity > totalQuantity ? { runQuantity } : {}),
     zones,
+    ...(input.clientMode ? { clientMode: input.clientMode } : {}),
+    ...(input.clientItemKind ? { clientItemKind: input.clientItemKind } : {}),
+    ...(input.clientItemNote ? { clientItemNote: input.clientItemNote } : {}),
     filmPrintableWidthCm: ctx.settings.printableWidthCm,
     filmGapCm: ctx.settings.gapCm,
     ...totals,

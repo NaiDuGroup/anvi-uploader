@@ -22,6 +22,7 @@ type PresetDraft = {
   retailPrice: string;
   dealerPrice: string;
   dealerNoPressPrice: string;
+  retailNoPressPrice: string;
   isActive: boolean;
   sortOrder: number;
 };
@@ -35,6 +36,7 @@ function toPresetDraft(p: PrintPresetJson): PresetDraft {
     retailPrice: String(p.retailPrice),
     dealerPrice: p.dealerPrice == null ? "" : String(p.dealerPrice),
     dealerNoPressPrice: p.dealerNoPressPrice == null ? "" : String(p.dealerNoPressPrice),
+    retailNoPressPrice: p.retailNoPressPrice == null ? "" : String(p.retailNoPressPrice),
     isActive: p.isActive,
     sortOrder: p.sortOrder,
   };
@@ -51,7 +53,12 @@ function presetBody(d: PresetDraft, withNoPress: boolean): PrintPresetInput | nu
     heightCm,
     retailPrice,
     dealerPrice: parseDecimal(d.dealerPrice),
-    ...(withNoPress ? { dealerNoPressPrice: parseDecimal(d.dealerNoPressPrice) } : {}),
+    ...(withNoPress
+      ? {
+          dealerNoPressPrice: parseDecimal(d.dealerNoPressPrice),
+          retailNoPressPrice: parseDecimal(d.retailNoPressPrice),
+        }
+      : {}),
     isActive: d.isActive,
     sortOrder: d.sortOrder,
   };
@@ -77,7 +84,7 @@ export default function PrintPresetsEditor({
   /** Saved format waiting for «Удалить формат?», and why its delete failed. */
   const [deleting, setDeleting] = useState<{ index: number; id: string; label: string } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  /** DTF transfers can be handed to dealers unpressed. */
+  /** DTF transfers can be handed over unpressed («Только плёнка»): own retail / dealer prices. */
   const withNoPress: boolean = code === PrintMethodCode.Dtf;
 
   function update(index: number, patch: Partial<PresetDraft>): void {
@@ -143,6 +150,7 @@ export default function PrintPresetsEditor({
         retailPrice: "",
         dealerPrice: "",
         dealerNoPressPrice: "",
+        retailNoPressPrice: "",
         isActive: true,
         sortOrder: prev.reduce((max, r) => Math.max(max, r.sortOrder + 1), 0),
       },
@@ -155,13 +163,14 @@ export default function PrintPresetsEditor({
       <h2 className="font-semibold text-gray-900">{text.presetsTitle}</h2>
       <p className="mb-3 text-xs text-gray-500">{text.presetsHint}</p>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
+        <table className="w-full min-w-[740px] text-sm">
           <thead>
             <tr className="text-left text-xs text-gray-500">
               <th className="pb-1 pr-2 font-medium">{p.presetLabel}</th>
               <th className="pb-1 pr-2 font-medium">{p.presetWidth}</th>
               <th className="pb-1 pr-2 font-medium">{p.presetHeight}</th>
               <th className="pb-1 pr-2 font-medium">{p.presetRetail}</th>
+              {withNoPress && <th className="pb-1 pr-2 font-medium">{p.presetRetailNoPress}</th>}
               <th className="pb-1 pr-2 font-medium">{p.presetDealer}</th>
               {withNoPress && <th className="pb-1 pr-2 font-medium">{p.presetDealerNoPress}</th>}
               <th className="pb-1 pr-2 font-medium">{p.presetActive}</th>
@@ -183,6 +192,19 @@ export default function PrintPresetsEditor({
                 <td className="py-1 pr-2">
                   <Input className={`${cell} w-24`} inputMode="decimal" value={row.retailPrice} onChange={(e) => update(i, { retailPrice: e.target.value })} />
                 </td>
+                {withNoPress && (
+                  <td className="py-1 pr-2">
+                    <Input
+                      className={`${cell} w-24`}
+                      inputMode="decimal"
+                      aria-label={p.presetRetailNoPress}
+                      title={p.presetRetailNoPressHint}
+                      placeholder={row.retailPrice || "—"}
+                      value={row.retailNoPressPrice}
+                      onChange={(e) => update(i, { retailNoPressPrice: e.target.value })}
+                    />
+                  </td>
+                )}
                 <td className="py-1 pr-2">
                   <Input className={`${cell} w-24`} inputMode="decimal" placeholder="—" value={row.dealerPrice} onChange={(e) => update(i, { dealerPrice: e.target.value })} />
                 </td>

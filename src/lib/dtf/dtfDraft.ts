@@ -1,5 +1,10 @@
 import { buildDtfLineData } from "@/lib/dtf/buildDtfLineData";
-import type { DtfGarmentSource, DtfPlacement } from "@/lib/dtf/dtfConstants";
+import type {
+  DtfClientItemKind,
+  DtfClientMode,
+  DtfGarmentSource,
+  DtfPlacement,
+} from "@/lib/dtf/dtfConstants";
 import type { DtfCatalogJson, DtfGarmentJson } from "@/lib/dtf/dtfDto";
 import { isDtfErrorCode, type DtfErrorCode } from "@/lib/dtf/dtfErrors";
 import { DtfLineError, dtfPrintFitsItem, type DtfPresetOption } from "@/lib/dtf/dtfLineCalc";
@@ -21,6 +26,8 @@ export interface DtfZoneDraft {
   noPress?: boolean;
   /** Format picked by hand (or saved): choosing a zone no longer suggests one. */
   presetManual?: boolean;
+  /** Client garment: no place picked («место по согласованию»); `placement` is then «other». */
+  unplaced?: boolean;
 }
 
 export interface DtfSizeDraft {
@@ -38,6 +45,12 @@ export interface DtfDraft {
   layoutKey?: string;
   /** Pieces of this layout across the order's lines; the wizard keeps it in sync. */
   layoutRunQuantity?: number;
+  /** Client garment: press on the item («apply», default) or film only. */
+  clientMode?: DtfClientMode;
+  /** Client garment: what the client brought (optional). */
+  clientItemKind?: DtfClientItemKind;
+  /** Name of an «other» client item. */
+  clientItemNote?: string;
 }
 
 export type DtfQuote =
@@ -121,8 +134,10 @@ function zonesForGarmentShape(
   if (!isShirt) return zones.map((z) => (z.placement === "other" ? z : { ...z, placement: "other" }));
   const out: DtfZoneDraft[] = [];
   for (const z of zones) {
-    const keep: boolean = z.placement !== "other" || (z.placementNote ?? "").trim() !== "";
-    out.push(keep ? z : { ...z, placement: nextDtfPlacement(out.map((o) => o.placement)) });
+    const keep: boolean = !z.unplaced && (z.placement !== "other" || (z.placementNote ?? "").trim() !== "");
+    const moved: DtfZoneDraft = { ...z, placement: nextDtfPlacement(out.map((o) => o.placement)) };
+    delete moved.unplaced;
+    out.push(keep ? z : moved);
   }
   return out;
 }
@@ -139,8 +154,53 @@ function sizesForGarment(
   }));
 }
 
+/** Client garment kinds that take the T-shirt zones. */
+export function dtfClientKindTakesShirtZones(kind: DtfClientItemKind | undefined): boolean {
+  return kind === "top" || kind === "hoodie";
+}
+
+/** A zone with no place picked: printed where agreed with the client. */
+export function unplacedDtfZone(zone: DtfZoneDraft): DtfZoneDraft {
+  const out: DtfZoneDraft = { ...zone, placement: "other", unplaced: true };
+  delete out.placementNote;
+  return out;
+}
+
+/**
+ * Zones of a line that just became the client's garment: the untouched
+ * default (one «Средний перед») loses its place — nothing is preselected —
+ * while places the operator set stay (and say the item is a top).
+ */
+function clientZonesFromStock(zones: readonly DtfZoneDraft[]): {
+  zones: DtfZoneDraft[];
+  kind?: DtfClientItemKind;
+} {
+  const only = zones.length === 1 ? zones[0] : undefined;
+  if (only && only.placement === "front_mid") return { zones: [unplacedDtfZone(only)] };
+  const shirt: boolean = zones.some((z) => !z.unplaced && z.placement !== "other");
+  return { zones: [...zones], ...(shirt ? { kind: "top" as const } : {}) };
+}
+
 export function emptyDtfDraft(catalog: DtfCatalogJson): DtfDraft {
   const garment: DtfGarmentJson | undefined = catalog.garments[0];
+  if (!garment) {
+    return {
+      garmentSource: "client",
+      garmentProductId: null,
+      sizes: sizesForGarment(undefined),
+      clientMode: "apply",
+      zones: [
+        {
+          id: newDtfZoneId(),
+          placement: "other",
+          unplaced: true,
+          presetId: defaultDtfPresetId(catalog),
+          widthStr: "",
+          heightStr: "",
+        },
+      ],
+    };
+  }
   return {
     garmentSource: garment ? "stock" : "client",
     garmentProductId: garment?.id ?? null,
@@ -173,12 +233,19 @@ export function withDtfGarment(
   const wasShirt: boolean = dtfGarmentTakesShirtZones(previous);
   if (source === "client") {
     const total: number = dtfDraftTotalPieces(draft);
+    const sizes: DtfSizeDraft[] = [{ size: CLIENT_GARMENT_SIZE, quantityStr: total > 0 ? String(total) : "1" }];
+    if (draft.garmentSource === "client") {
+      return { ...draft, garmentProductId: null, sizes, clientMode: draft.clientMode ?? "apply" };
+    }
+    const fromStock = clientZonesFromStock(zonesForGarmentShape(draft.zones, wasShirt, true));
     return {
       ...draft,
       garmentSource: "client",
       garmentProductId: null,
-      sizes: [{ size: CLIENT_GARMENT_SIZE, quantityStr: total > 0 ? String(total) : "1" }],
-      zones: zonesForGarmentShape(draft.zones, wasShirt, true),
+      sizes,
+      zones: fromStock.zones,
+      clientMode: draft.clientMode ?? "apply",
+      ...(fromStock.kind && !draft.clientItemKind ? { clientItemKind: fromStock.kind } : {}),
     };
   }
   const garment = catalog.garments.find((g) => g.id === garmentProductId) ?? catalog.garments[0];
@@ -190,6 +257,35 @@ export function withDtfGarment(
     sizes: sizesForGarment(garment, draft.garmentSource === "stock" ? draft.sizes : []),
     zones: fitZonesToGarment(zones, catalog, garment),
   };
+}
+
+/** «Нанести на изделие» / «Только плёнка» on a client's garment line. */
+export function withDtfClientMode(draft: DtfDraft, mode: DtfClientMode): DtfDraft {
+  return { ...draft, clientMode: mode };
+}
+
+/**
+ * Pick (or clear) what the client brought. A top / hoodie keeps the T-shirt
+ * places; any other item turns them into «место по согласованию», and places
+ * suggested for the previous item (`previousSuggestions`, as stored) go too.
+ */
+export function withDtfClientItemKind(
+  draft: DtfDraft,
+  kind: DtfClientItemKind | undefined,
+  previousSuggestions: readonly string[] = [],
+): DtfDraft {
+  const rest: DtfDraft = { ...draft };
+  delete rest.clientItemKind;
+  const shirt: boolean = dtfClientKindTakesShirtZones(kind);
+  const dropped = new Set(previousSuggestions.map((n) => n.trim().toLowerCase()));
+  const zones: DtfZoneDraft[] = draft.zones.map((z) => {
+    if (z.unplaced) return z;
+    if (z.placement === "other") {
+      return dropped.has((z.placementNote ?? "").trim().toLowerCase()) ? unplacedDtfZone(z) : z;
+    }
+    return shirt || kind === undefined ? z : unplacedDtfZone(z);
+  });
+  return { ...rest, ...(kind ? { clientItemKind: kind } : {}), zones };
 }
 
 function parsePositiveInt(value: string): number {
@@ -208,6 +304,8 @@ export function dtfDraftTotalPieces(draft: DtfDraft): number {
 
 /** API input for the draft, or null while required fields are missing. */
 export function dtfDraftToInput(draft: DtfDraft): DtfLineInput | null {
+  const client: boolean = draft.garmentSource === "client";
+  const itemNote: string = draft.clientItemKind === "other" ? (draft.clientItemNote ?? "").trim() : "";
   const candidate = {
     garmentSource: draft.garmentSource,
     garmentProductId: draft.garmentProductId ?? undefined,
@@ -216,14 +314,20 @@ export function dtfDraftToInput(draft: DtfDraft): DtfLineInput | null {
       .filter((s) => s.quantity > 0),
     zones: draft.zones.map((z) => ({
       id: z.id,
-      placement: z.placement,
-      ...(z.placement === "other" && z.placementNote?.trim() ? { placementNote: z.placementNote.trim() } : {}),
+      placement: client && z.unplaced ? ("other" as const) : z.placement,
+      ...(client && z.unplaced ? { unplaced: true } : {}),
+      ...(!(client && z.unplaced) && z.placement === "other" && z.placementNote?.trim()
+        ? { placementNote: z.placementNote.trim() }
+        : {}),
       presetId: z.presetId,
       widthCm: z.presetId ? undefined : parseCm(z.widthStr),
       heightCm: z.presetId ? undefined : parseCm(z.heightStr),
       ...(z.noPress ? { noPress: true } : {}),
     })),
     ...(draft.layoutKey ? { layoutKey: draft.layoutKey } : {}),
+    ...(client && draft.clientMode ? { clientMode: draft.clientMode } : {}),
+    ...(client && draft.clientMode !== "film" && draft.clientItemKind ? { clientItemKind: draft.clientItemKind } : {}),
+    ...(client && draft.clientMode !== "film" && itemNote ? { clientItemNote: itemNote } : {}),
   };
   const parsed = dtfLineInputSchema.safeParse(candidate);
   return parsed.success ? parsed.data : null;
@@ -264,6 +368,7 @@ export function dtfDraftFromLineData(data: DtfLineData, catalog: DtfCatalogJson)
     widthStr: z.customSize ? String(z.widthCm) : "",
     heightStr: z.customSize ? String(z.heightCm) : "",
     ...(z.noPress ? { noPress: true } : {}),
+    ...(z.unplaced ? { unplaced: true } : {}),
     presetManual: true,
   }));
   if (data.garmentSource === "client" || !data.garment) {
@@ -273,6 +378,9 @@ export function dtfDraftFromLineData(data: DtfLineData, catalog: DtfCatalogJson)
       sizes: data.sizes.map((s) => ({ size: s.size, quantityStr: String(s.quantity) })),
       zones,
       ...(data.layoutKey ? { layoutKey: data.layoutKey } : {}),
+      ...(data.clientMode ? { clientMode: data.clientMode } : {}),
+      ...(data.clientItemKind ? { clientItemKind: data.clientItemKind } : {}),
+      ...(data.clientItemNote ? { clientItemNote: data.clientItemNote } : {}),
     };
   }
   const garment = catalog.garments.find((g) => g.id === data.garment?.garmentProductId);

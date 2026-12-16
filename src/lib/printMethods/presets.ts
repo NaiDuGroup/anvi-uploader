@@ -11,6 +11,8 @@ export const printPresetSchema = z.object({
   dealerPrice: money.nullable().optional(),
   /** DTF: dealer price of the transfer without pressing; null = not offered. */
   dealerNoPressPrice: money.nullable().optional(),
+  /** DTF: retail price of the transfer without pressing («Только плёнка»); null = the pressed price. */
+  retailNoPressPrice: money.nullable().optional(),
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().min(0).max(100_000).optional(),
 });
@@ -29,6 +31,8 @@ export interface PrintPresetOption {
   dealerPrice: number | null;
   /** DTF: dealer price of the transfer without pressing; null = not offered. */
   dealerNoPressPrice: number | null;
+  /** DTF: retail price of the transfer without pressing; null = the pressed retail price. */
+  retailNoPressPrice: number | null;
 }
 
 /** Price list entry as the admin page edits it. */

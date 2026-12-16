@@ -31,6 +31,9 @@ export interface PrintMethodsDictionary {
   presetDealer: string;
   /** DTF only: dealer price without pressing. */
   presetDealerNoPress: string;
+  /** DTF «Только плёнка»: retail price of a transfer handed over unpressed. */
+  presetRetailNoPress: string;
+  presetRetailNoPressHint: string;
   presetActive: string;
   presetInvalid: string;
   addPreset: string;

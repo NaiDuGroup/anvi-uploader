@@ -82,8 +82,9 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
           .map((z) => `${s(z.size)}:${n(z.quantity)}`)
           .sort(),
         zones: arr(d?.zones).map((z) =>
-          pick(z, ["placement", "placementNote", "presetId", "widthCm", "heightCm", "noPress"]),
+          pick(z, ["placement", "placementNote", "presetId", "widthCm", "heightCm", "noPress", "unplaced"]),
         ),
+        mode: s(d?.clientMode),
       };
       return { spec: `dtf:${JSON.stringify(spec)}`, qty: n(d?.quantity) };
     }

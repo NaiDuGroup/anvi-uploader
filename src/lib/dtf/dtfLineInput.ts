@@ -1,6 +1,9 @@
 import { z } from "zod";
 import {
+  DTF_CLIENT_ITEM_KINDS,
+  DTF_CLIENT_MODES,
   DTF_GARMENT_SOURCES,
+  DTF_MAX_CLIENT_ITEM_NOTE,
   DTF_MAX_PIECES,
   DTF_MAX_PLACEMENT_NOTE,
   DTF_MAX_SIZES,
@@ -19,6 +22,8 @@ export const dtfZoneInputSchema = z.object({
   heightCm: z.number().positive().max(200).optional(),
   /** Dealer takes the baked transfer without pressing (formats with a no-press price). */
   noPress: z.boolean().optional(),
+  /** Client garment: no place picked yet («место по согласованию»); `placement` is then «other». */
+  unplaced: z.boolean().optional(),
 });
 
 export const dtfSizeInputSchema = z.object({
@@ -39,6 +44,12 @@ export const dtfLineInputSchema = z
      * prices count their pieces together («Ofertă»: one layout on all pieces).
      */
     layoutKey: z.string().trim().min(1).max(40).optional(),
+    /** Client garment: press it on the item («apply», default) or hand over the film only («film»). */
+    clientMode: z.enum(DTF_CLIENT_MODES).optional(),
+    /** Client garment: what the client brought (optional, price does not depend on it). */
+    clientItemKind: z.enum(DTF_CLIENT_ITEM_KINDS).optional(),
+    /** Name of an «other» client item. */
+    clientItemNote: z.string().trim().max(DTF_MAX_CLIENT_ITEM_NOTE).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.garmentSource === "stock" && !data.garmentProductId) {

@@ -16,7 +16,11 @@ export function dtfInputFromLineData(data: DtfLineData | null): DtfLineInput | u
       widthCm: z.customSize ? z.widthCm : undefined,
       heightCm: z.customSize ? z.heightCm : undefined,
       ...(z.noPress ? { noPress: true } : {}),
+      ...(z.unplaced ? { unplaced: true } : {}),
     })),
     ...(data.layoutKey ? { layoutKey: data.layoutKey } : {}),
+    ...(data.clientMode ? { clientMode: data.clientMode } : {}),
+    ...(data.clientItemKind ? { clientItemKind: data.clientItemKind } : {}),
+    ...(data.clientItemNote ? { clientItemNote: data.clientItemNote } : {}),
   };
 }

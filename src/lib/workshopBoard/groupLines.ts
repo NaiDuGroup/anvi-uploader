@@ -447,8 +447,12 @@ function dtfLineFacts(data: DtfLineData, files: readonly WorkshopBoardFile[]): D
       heightCm: z.heightCm,
       fileId: fileIdByZone.get(z.id) ?? null,
       ...(z.noPress ? { noPress: true } : {}),
+      ...(z.unplaced ? { unplaced: true } : {}),
     })),
     filmLinearMeters: data.consumption.filmLinearMeters,
+    ...(data.clientMode ? { clientMode: data.clientMode } : {}),
+    ...(data.clientItemKind ? { clientItemKind: data.clientItemKind } : {}),
+    ...(data.clientItemNote ? { clientItemNote: data.clientItemNote } : {}),
   };
 }
 

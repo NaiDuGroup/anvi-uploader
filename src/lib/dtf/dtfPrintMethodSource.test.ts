@@ -29,6 +29,7 @@ function presetRows(): PrintPricePreset[] {
     retailPrice: new Prisma.Decimal(p.retailPrice.toFixed(2)),
     dealerPrice: p.dealerPrice == null ? null : new Prisma.Decimal(p.dealerPrice.toFixed(2)),
     dealerNoPressPrice: null,
+    retailNoPressPrice: null,
     isActive: p.isActive,
     sortOrder: p.sortOrder,
     createdAt: new Date(0),
@@ -73,7 +74,7 @@ describe("DTF reads PrintMethod('dtf') and its PrintPricePreset rows", () => {
   });
 
   it("presets are filtered by method and mapped to the same JSON as before", async () => {
-    expect(await loadDtfPresets(false)).toEqual(CATALOG.presets.map((p) => ({ ...p, dealerNoPressPrice: null })));
+    expect(await loadDtfPresets(false)).toEqual(CATALOG.presets.map((p) => ({ ...p, dealerNoPressPrice: null, retailNoPressPrice: null })));
     expect(db.printPricePreset.findMany).toHaveBeenCalledWith({
       where: { methodCode: "dtf" },
       orderBy: [{ sortOrder: "asc" }, { label: "asc" }],

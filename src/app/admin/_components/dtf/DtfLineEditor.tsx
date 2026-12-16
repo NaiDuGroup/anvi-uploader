@@ -11,8 +11,10 @@ import {
 } from "@/lib/dtf/dtfConstants";
 import type { DtfCatalogJson, DtfGarmentJson } from "@/lib/dtf/dtfDto";
 import {
+  dtfClientKindTakesShirtZones,
   dtfPresetsForGarment,
   newDtfZoneId,
+  unplacedDtfZone,
   withDtfGarment,
   type DtfDraft,
   type DtfQuote,
@@ -24,6 +26,7 @@ import {
   suggestDtfPresetForPlacement,
 } from "@/lib/dtf/dtfZones";
 import { localizedDtfName } from "@/lib/dtf/stockGarments";
+import { presetNoPressUnitPrice } from "@/lib/dtf/dtfLineCalc";
 import type { DtfCustomerType } from "@/lib/dtf/types";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { MenuSelect, type MenuSelectOption } from "@/components/ui/MenuSelect";
@@ -31,6 +34,7 @@ import { UvItemPicker } from "@/app/admin/_components/uv/UvItemPicker";
 import type { StockPickerItem } from "@/app/admin/_components/uv/StockItemPickerModal";
 import { cn } from "@/lib/utils";
 import { GarmentZoneSelect } from "./GarmentZonePicker";
+import { DtfClientModeFields, DtfClientPlaceField } from "./DtfClientItemFields";
 
 const CUSTOM_PRESET = "custom";
 
@@ -139,6 +143,12 @@ export function DtfLineEditor({
   );
   // Caps, socks, bags, underwear: a new zone is «other» described by a note.
   const takesShirtZones: boolean = dtfGarmentTakesShirtZones(garment);
+  // Client's garment: press on it (item + place, both optional) or hand over the film only.
+  const isClient: boolean = value.garmentSource === "client";
+  const filmOnly: boolean = isClient && value.clientMode === "film";
+  const clientKind = isClient ? value.clientItemKind : undefined;
+  /** Client's top / hoodie: the T-shirt places, none preselected. */
+  const clientShirt: boolean = isClient && dtfClientKindTakesShirtZones(clientKind);
   /** Zone whose note field takes focus once it appears (just switched to «other»). */
   const focusNoteZoneId = useRef<string | null>(null);
 
@@ -158,6 +168,17 @@ export function DtfLineEditor({
   }
 
   function addZone(): void {
+    if (isClient && (filmOnly || !clientShirt)) {
+      // Client's non-top / film: one more transfer, its place (if any) said by the operator.
+      onChange({
+        ...value,
+        zones: [
+          ...value.zones,
+          unplacedDtfZone({ id: newDtfZoneId(), placement: "other", presetId: fittingPresets[0]?.id ?? null, widthStr: "", heightStr: "" }),
+        ],
+      });
+      return;
+    }
     const placement: DtfPlacement = takesShirtZones
       ? nextDtfPlacement(value.zones.map((z) => z.placement))
       : "other";
@@ -196,7 +217,14 @@ export function DtfLineEditor({
   const presetOptions: MenuSelectOption<string>[] = [
     ...fittingPresets.map((p) => ({
       value: p.id,
-      label: `${p.label} · ${formatMoney(isDealer && p.dealerPrice != null ? p.dealerPrice : p.retailPrice, locale)}`,
+      label: `${p.label} · ${formatMoney(
+        filmOnly
+          ? presetNoPressUnitPrice(p, customerType, catalog.settings, 1).unitListPriceMdl
+          : isDealer && p.dealerPrice != null
+            ? p.dealerPrice
+            : p.retailPrice,
+        locale,
+      )}`,
     })),
     { value: CUSTOM_PRESET, label: e.customSize },
   ];
@@ -252,6 +280,8 @@ export function DtfLineEditor({
           ))}
       </div>
 
+      {isClient && <DtfClientModeFields value={value} onChange={onChange} t={t} />}
+
       <div className="flex flex-wrap gap-1.5" aria-label={e.sizes}>
         {value.sizes.map((s, i) => {
           const qty: number = Number.parseInt(s.quantityStr, 10) || 0;
@@ -282,19 +312,62 @@ export function DtfLineEditor({
       <div className="flex flex-col gap-1" aria-label={e.zones}>
         {value.zones.map((z, i) => {
           const zoneData = data?.zones.find((dz) => dz.id === z.id);
-          const zonePreset = catalog.presets.find((p) => p.id === (zoneData?.presetId ?? z.presetId));
-          const canNoPress: boolean =
-            isDealer && value.garmentSource === "client" && zonePreset?.dealerNoPressPrice != null;
+          // Client's garment: the place is optional; a top / hoodie (or an old line
+          // with a T-shirt place) picks it on the T-shirt, other items by chips / text.
+          const clientLegacyShirt: boolean =
+            isClient && !filmOnly && clientKind === undefined && !z.unplaced && z.placement !== "other";
+          const shirtSelect: boolean = !isClient || ((clientShirt || clientLegacyShirt) && !filmOnly);
+          const clientPlaceText: boolean = isClient && !filmOnly && !shirtSelect;
           return (
-            <div key={z.id} className="flex flex-wrap items-center gap-1">
-              <GarmentZoneSelect
-                className="w-44"
-                value={z.placement}
-                onChange={(next) => setPlacement(i, next)}
-                taken={new Set(value.zones.filter((_, j) => j !== i).map((other) => other.placement))}
-                t={t}
-              />
-              {z.placement === "other" && (
+            <div key={z.id} className="flex flex-wrap items-center gap-1" data-testid="dtf-zone-row">
+              {clientPlaceText && (
+                <DtfClientPlaceField
+                  zone={z}
+                  kind={clientKind}
+                  onChange={(next) =>
+                    onChange({ ...value, zones: value.zones.map((o, j) => (j === i ? next : o)) })
+                  }
+                  t={t}
+                />
+              )}
+              {shirtSelect && (
+                <GarmentZoneSelect
+                  className="w-44"
+                  value={isClient && z.unplaced ? null : z.placement}
+                  onChange={(next) => {
+                    if (isClient && z.unplaced) {
+                      const rest: DtfZoneDraft = { ...z };
+                      delete rest.unplaced;
+                      const suggested = rest.presetManual ? null : suggestDtfPresetForPlacement(next, fittingPresets);
+                      onChange({
+                        ...value,
+                        zones: value.zones.map((o, j) =>
+                          j === i
+                            ? { ...rest, placement: next, ...(suggested ? { presetId: suggested.id, widthStr: "", heightStr: "" } : {}) }
+                            : o,
+                        ),
+                      });
+                      if (next === "other") focusNoteZoneId.current = z.id;
+                      return;
+                    }
+                    setPlacement(i, next);
+                  }}
+                  onClear={
+                    isClient
+                      ? () => onChange({ ...value, zones: value.zones.map((o, j) => (j === i ? unplacedDtfZone(o) : o)) })
+                      : undefined
+                  }
+                  taken={
+                    new Set(
+                      value.zones
+                        .filter((o, j) => j !== i && !(isClient && o.unplaced))
+                        .map((other) => other.placement),
+                    )
+                  }
+                  t={t}
+                />
+              )}
+              {shirtSelect && z.placement === "other" && !(isClient && z.unplaced) && (
                 <input
                   ref={(el) => {
                     if (el && focusNoteZoneId.current === z.id) {
@@ -307,7 +380,7 @@ export function DtfLineEditor({
                   maxLength={DTF_MAX_PLACEMENT_NOTE}
                   className={cn(
                     "h-8 min-w-0 flex-1 basis-56 rounded-lg border bg-white px-2 text-[13px] shadow-sm placeholder:text-gray-400 focus:border-gray-300 focus:outline-none",
-                    z.placementNote?.trim() ? "border-gray-200" : "border-amber-300",
+                    z.placementNote?.trim() || isClient ? "border-gray-200" : "border-amber-300",
                   )}
                   value={z.placementNote ?? ""}
                   onChange={(ev) => setZone(i, { placementNote: ev.target.value })}
@@ -345,7 +418,8 @@ export function DtfLineEditor({
                   />
                 </>
               )}
-              {(canNoPress || z.noPress) && (
+              {/* Old dealer lines priced per transfer «без прессовки»; new ones use «Только плёнка». */}
+              {isClient && !filmOnly && z.noPress && (
                 <label className="inline-flex items-center gap-1 text-[11px] text-gray-600">
                   <input
                     type="checkbox"
@@ -377,7 +451,7 @@ export function DtfLineEditor({
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
-              {z.placement === "other" && !z.placementNote?.trim() && (
+              {!isClient && z.placement === "other" && !z.placementNote?.trim() && (
                 <p className="basis-full text-[11px] text-amber-700">{e.placementNoteHint}</p>
               )}
               {renderZoneFile?.(z, i)}
@@ -396,7 +470,7 @@ export function DtfLineEditor({
             onClick={addZone}
           >
             <Plus className="h-3.5 w-3.5" />
-            {e.addZone}
+            {filmOnly ? t.dtf.clientItem.addTransfer : e.addZone}
           </button>
         )}
       </div>

@@ -22,8 +22,11 @@ const FRONT_ZONES: readonly DtfPlacement[] = [
 const BACK_ZONES: readonly DtfPlacement[] = ["back", "back_mid", "nape"];
 
 export interface GarmentZonePickerProps {
-  value: DtfPlacement;
+  /** Null: no place picked yet (client's garment, «место по согласованию»). */
+  value: DtfPlacement | null;
   onChange: (next: DtfPlacement) => void;
+  /** Shows «По согласованию», which clears the place (client's garment). */
+  onClear?: () => void;
   /** Zones other rows of the line already print on. */
   taken?: ReadonlySet<DtfPlacement>;
   t: TranslationDictionary;
@@ -33,6 +36,7 @@ export interface GarmentZonePickerProps {
 export function GarmentZonePicker({
   value,
   onChange,
+  onClear,
   taken,
   t,
 }: GarmentZonePickerProps) {
@@ -94,6 +98,22 @@ export function GarmentZonePicker({
       >
         {t.dtf.placements.other}
       </button>
+      {onClear && (
+        <button
+          type="button"
+          aria-pressed={value === null}
+          onClick={onClear}
+          className={cn(
+            "w-fit rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500",
+            value === null
+              ? "border-fuchsia-500 bg-fuchsia-50 text-fuchsia-900"
+              : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50",
+          )}
+        >
+          {t.dtf.clientItem.placeTbdButton}
+        </button>
+      )}
     </div>
   );
 }
@@ -113,7 +133,7 @@ export function GarmentZoneSelect({
     maxHeightPx: 560,
     swallowOutsideTap: true,
   });
-  const label: string = t.dtf.placements[value];
+  const label: string = value === null ? t.dtf.clientItem.pickPlace : t.dtf.placements[value];
 
   // The picker sits at the end of <body>: move focus into it, so the keyboard can reach the zones.
   const shown: boolean = mounted && open && popoverStyle !== null;
@@ -138,7 +158,7 @@ export function GarmentZoneSelect({
         )}
       >
         <GarmentZoneSchema placement={value} className="h-7 w-7" />
-        <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+        <span className={cn("min-w-0 flex-1 truncate text-left", value === null && "text-gray-500")}>{label}</span>
         <ChevronDown
           className={cn("h-4 w-4 shrink-0 text-gray-500 opacity-70 transition-transform", open && "rotate-180")}
           aria-hidden
@@ -167,6 +187,15 @@ export function GarmentZoneSelect({
                 triggerRef.current?.focus({ preventScroll: true });
                 picker.onChange(next);
               }}
+              onClear={
+                picker.onClear
+                  ? () => {
+                      close();
+                      triggerRef.current?.focus({ preventScroll: true });
+                      picker.onClear?.();
+                    }
+                  : undefined
+              }
             />
           </div>,
           document.body,

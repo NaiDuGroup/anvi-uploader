@@ -16,6 +16,7 @@ export function toPrintPresetOption(p: PrintPricePreset): PrintPresetOption {
     retailPrice: Number(p.retailPrice),
     dealerPrice: p.dealerPrice == null ? null : Number(p.dealerPrice),
     dealerNoPressPrice: p.dealerNoPressPrice == null ? null : Number(p.dealerNoPressPrice),
+    retailNoPressPrice: p.retailNoPressPrice == null ? null : Number(p.retailNoPressPrice),
   };
 }
 
@@ -38,6 +39,7 @@ export function printPresetCreateData(
     retailPrice: money2(input.retailPrice),
     dealerPrice: input.dealerPrice == null ? null : money2(input.dealerPrice),
     dealerNoPressPrice: input.dealerNoPressPrice == null ? null : money2(input.dealerNoPressPrice),
+    retailNoPressPrice: input.retailNoPressPrice == null ? null : money2(input.retailNoPressPrice),
     isActive: input.isActive ?? true,
     sortOrder: input.sortOrder ?? 0,
   };
@@ -58,6 +60,12 @@ export function printPresetUpdateData(input: PrintPresetPatch): Prisma.PrintPric
         : input.dealerNoPressPrice === null
           ? null
           : money2(input.dealerNoPressPrice),
+    retailNoPressPrice:
+      input.retailNoPressPrice === undefined
+        ? undefined
+        : input.retailNoPressPrice === null
+          ? null
+          : money2(input.retailNoPressPrice),
     isActive: input.isActive,
     sortOrder: input.sortOrder,
   };
