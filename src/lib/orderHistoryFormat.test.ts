@@ -262,19 +262,17 @@ describe("summary + status labels", () => {
     expect(summarizeOrderChanges(changes.slice(1, 2), en)).toContain("file a.jpg — now «Back»");
   });
   it("old entries: a file both «removed» and «added» on one line was re-tagged, not replaced", () => {
-    const old = [
-      { kind: "line_files" as const, name: "Блокнот", type: "notebook", added: ["fatta.jpg", "verso.jpg"], removed: ["fatta.jpg"] },
-      { kind: "line_removed" as const, name: "A4", type: "paper_print", qty: 1 },
-    ];
+    const files = { kind: "line_files" as const, name: "Блокнот", type: "notebook", added: ["fatta.jpg", "verso.jpg"], removed: ["fatta.jpg"] };
+    const old = [files, { kind: "line_removed" as const, name: "A4", type: "paper_print", qty: 1 }];
     expect(summarizeOrderChanges(old, ru)).toBe("Блокнот: добавлен файл verso.jpg · − A4, 1 шт");
     // Only the re-tag pair: nothing left to tell about files.
-    expect(summarizeOrderChanges([{ ...old[0]!, added: ["fatta.jpg"] }], ru)).toBe("");
+    expect(summarizeOrderChanges([{ ...files, added: ["fatta.jpg"] }], ru)).toBe("");
     expect(
-      describeHistoryEntry(e({ action: "order_updated", field: "order_structure", metadata: { changes: [{ ...old[0]!, added: ["fatta.jpg"] }] } }), ru)
+      describeHistoryEntry(e({ action: "order_updated", field: "order_structure", metadata: { changes: [{ ...files, added: ["fatta.jpg"] }] } }), ru)
         .details,
     ).toEqual([]);
     // A real replace (different names) still reads as removed + added.
-    expect(summarizeOrderChanges([{ ...old[0]!, added: ["new.jpg"] }], ru)).toBe("Блокнот: добавлен файл new.jpg, удалён файл fatta.jpg");
+    expect(summarizeOrderChanges([{ ...files, added: ["new.jpg"] }], ru)).toBe("Блокнот: добавлен файл new.jpg, удалён файл fatta.jpg");
   });
   it("Russian board names: product type in ro, kept in ru; Latin names stay", () => {
     const changes = [
