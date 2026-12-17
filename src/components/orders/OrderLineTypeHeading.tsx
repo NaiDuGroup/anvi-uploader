@@ -4,12 +4,14 @@ import { lineTypeKey, lineTypeLabel, PRODUCT_TYPE_ICONS } from "@/lib/productTyp
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { cn } from "@/lib/utils";
 import { GiftSetLineBadge } from "./GiftSetBadge";
+import { isUvDtfNotebookSnapshot } from "@/lib/notebook/notebookProductSnapshot";
 
 /** «☐ НАКЛЕЙКИ НА ЛИСТЕ» — product type icon + label at the top of an order line card. */
 export function OrderLineTypeHeading({
   productType,
   uvLineData,
   setData,
+  notebookSnapshot,
   t,
   className,
 }: {
@@ -17,6 +19,8 @@ export function OrderLineTypeHeading({
   uvLineData?: unknown;
   /** «Набор»: `OrderLine.setData` — badge next to the type. */
   setData?: unknown;
+  /** Notebook line: `OrderLine.notebookProductSnapshot` — «· UV-DTF» for spiral notebooks printed on film. */
+  notebookSnapshot?: unknown;
   t: TranslationDictionary;
   className?: string;
 }) {
@@ -32,6 +36,7 @@ export function OrderLineTypeHeading({
     >
       <Icon className="h-4 w-4 shrink-0 text-gray-600" aria-hidden />
       {lineTypeLabel(key, t)}
+      {key === "notebook" && isUvDtfNotebookSnapshot(notebookSnapshot) ? " · UV-DTF" : null}
       <GiftSetLineBadge setData={setData} t={t} className="normal-case tracking-normal" />
     </p>
   );

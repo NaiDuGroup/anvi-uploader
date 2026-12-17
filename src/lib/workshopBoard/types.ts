@@ -90,6 +90,13 @@ export interface NotebookLineFacts {
   quantity: number;
   /** «Печать с двух сторон»: a back cover file (`notebook:back`) goes with the front. */
   twoSided?: true;
+  /** Printed as UV-DTF (spiral notebooks): the line sits in the UV-DTF section and its layouts go on the film. */
+  transfer?: true;
+  /** Print area of one cover layout (cm), from the snapshot; the film size of each layout file. */
+  printWidthCm?: number;
+  printHeightCm?: number;
+  /** UV-DTF: film metres of the covers (default film settings), for the section volume. */
+  filmMeters?: number;
 }
 
 export interface PenLineFacts {

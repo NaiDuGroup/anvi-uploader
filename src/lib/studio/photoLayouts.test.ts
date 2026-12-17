@@ -19,7 +19,7 @@ const measure: MeasureText = (l) => {
   return { w: Math.max(...lines.map((x) => x.length)) * 0.6 * s, h: lines.length * s * l.lineHeight };
 };
 /** Every print size on the stock cards: mugs, A5, mini and square notebooks. */
-const PRINTS = { mug: [[21, 9.6], [18.6, 7.2]], notebook: [[14.5, 21], [14, 21], [13.8, 18.2], [9.3, 14.3], [9.3, 7.2], [8, 17.7]] } as const;
+const PRINTS = { mug: [[21, 9.6], [18.6, 7.2]], notebook: [[14.5, 21], [14, 21], [13.8, 18.2], [13.8, 18], [9.3, 14.3], [9.3, 7.2], [8, 17.7]] } as const;
 const KINDS = ["mug", "notebook"] as const;
 
 describe("photo layouts of the old /mug and /notebook pages", () => {

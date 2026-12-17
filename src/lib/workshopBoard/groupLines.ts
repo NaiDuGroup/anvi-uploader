@@ -33,6 +33,8 @@ import type { DtfLineData } from "@/lib/dtf/types";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { uvItemDisplayName } from "@/lib/uv/stockItems";
 import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
+import { DEFAULT_UV_SETTINGS } from "@/lib/printMethods/uvSettings";
+import { estimateDtfFilmLinearMeters } from "@/lib/dtf/dtfLineCalc";
 import type { UvLineData } from "@/lib/uv/types";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { sublimationComponentName, sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
@@ -333,6 +335,10 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         paperKind: snap.paperKind ?? null,
         quantity: qty,
         ...(notebookLineTwoSided(line.files) ? { twoSided: true as const } : {}),
+        ...(snap.uvDtf === true ? { transfer: true as const, filmMeters: notebookFilmMeters(line.files, snap.printWidthCm, snap.printHeightCm) } : {}),
+        ...(snap.printWidthCm != null && snap.printHeightCm != null
+          ? { printWidthCm: snap.printWidthCm, printHeightCm: snap.printHeightCm }
+          : {}),
       },
     };
   }
@@ -580,7 +586,7 @@ function groupLabel(facts: LineFacts): string {
     // Cards of one paper are split by sides: say so, or two cards read «A4+ 300gr» alike.
     case "sheet_product": return `${facts.data.paperName} · ${facts.data.sides === "two" ? "2 стороны" : "1 сторона"}`;
     case "mug": return facts.data.displayName;
-    case "notebook": return facts.data.displayName;
+    case "notebook": return facts.data.transfer ? `UV-DTF · ${facts.data.displayName}` : facts.data.displayName;
     case "pen": return facts.data.displayName;
     case "dtf": return DTF_GROUP_LABEL;
     case "uv":
@@ -616,9 +622,25 @@ function sectionSortKey(key: BoardSectionKey): number {
   return SECTION_ORDER.indexOf(key);
 }
 
-/** Board section of a line: UV-DTF stickers (UV technique «transfer») apart from direct UV. */
+/** Film (m) of a UV-DTF notebook line: every cover file × copies on the default UV-DTF film (board summary only). */
+function notebookFilmMeters(files: readonly { copies: number }[], widthCm: number | undefined, heightCm: number | undefined): number {
+  if (widthCm == null || heightCm == null) return 0;
+  const { uvDtfPrintableWidthCm, uvDtfGapCm } = DEFAULT_UV_SETTINGS;
+  const covers: number = files.reduce((s, f) => s + f.copies, 0);
+  const m: number = estimateDtfFilmLinearMeters([{ id: "cover", widthCm, heightCm }], covers, {
+    printableWidthCm: uvDtfPrintableWidthCm + uvDtfGapCm,
+    gapCm: uvDtfGapCm,
+  });
+  return m > 0 ? Math.round(Math.max(0, m - uvDtfGapCm / 100) * 1000) / 1000 : 0;
+}
+
+/**
+ * Board section of a line: UV-DTF stickers (UV technique «transfer») apart from direct UV;
+ * a notebook printed as UV-DTF (spiral covers) joins them.
+ */
 export function boardSectionKey(pt: ProductType, facts: LineFacts): BoardSectionKey {
   if (pt === "uv_print" && facts.kind === "uv" && facts.data.transfer) return "uv_dtf";
+  if (pt === "notebook" && facts.kind === "notebook" && facts.data.transfer) return "uv_dtf";
   return pt;
 }
 
@@ -747,7 +769,8 @@ function makeAggregate(lines: WorkshopBoardLine[]): WorkshopBoardAggregate {
   const hasLf = lines.every((l) => l.facts.kind === "lf");
   // UV-DTF stickers are sold per linear metre of film.
   const hasUvDtf =
-    lines.length > 0 && lines.every((l) => l.facts.kind === "uv" && l.facts.data.transfer === true);
+    lines.length > 0 &&
+    lines.every((l) => (l.facts.kind === "uv" || l.facts.kind === "notebook") && l.facts.data.transfer === true);
   // Sheet-material group: total whole sheets instead of metres.
   const sheetLines = hasLf ? lines.filter((l) => l.facts.kind === "lf" && l.facts.data.sheets) : [];
   if (hasLf && sheetLines.length === lines.length && lines.length > 0) {
@@ -769,7 +792,7 @@ function makeAggregate(lines: WorkshopBoardLine[]): WorkshopBoardAggregate {
         0,
       )
     : hasUvDtf
-      ? lines.reduce((s, l) => s + (l.facts.kind === "uv" ? (l.facts.data.filmMeters ?? 0) : 0), 0)
+      ? lines.reduce((s, l) => s + (l.facts.kind === "uv" || l.facts.kind === "notebook" ? (l.facts.data.filmMeters ?? 0) : 0), 0)
       : undefined;
   return {
     lineCount: lines.length,

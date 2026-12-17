@@ -61,6 +61,18 @@ export function collectUvDtfFilmTransfers(lines: readonly WorkshopBoardLine[]): 
   let missingArtworkCount = 0;
 
   for (const line of lines) {
+    // A UV-DTF notebook: every cover layout file (front, back) once per copy, at the print size.
+    const nb = notebookTransferSize(line);
+    if (nb) {
+      orderNumbers.add(line.orderNumber);
+      for (const f of line.files) {
+        for (let copy = 0; copy < f.copies; copy++) {
+          transfers.push({ tileId: `${line.orderLineId}::${f.id}::${copy}`, fileId: f.id, widthCm: nb.widthCm, heightCm: nb.heightCm });
+        }
+      }
+      if (line.files.length === 0) missingArtworkCount += line.facts.kind === "notebook" ? line.facts.data.quantity : 0;
+      continue;
+    }
     if (line.facts.kind !== "uv" || !line.facts.data.transfer) continue;
     const { quantity, zones } = line.facts.data;
     orderNumbers.add(line.orderNumber);
@@ -83,9 +95,16 @@ export function collectUvDtfFilmTransfers(lines: readonly WorkshopBoardLine[]): 
   return { transfers, missingArtworkCount, orderNumbers: [...orderNumbers] };
 }
 
+/** Cover size of a notebook line printed as UV-DTF (spiral notebooks), else null. */
+function notebookTransferSize(line: WorkshopBoardLine): { widthCm: number; heightCm: number } | null {
+  if (line.facts.kind !== "notebook" || !line.facts.data.transfer) return null;
+  const { printWidthCm, printHeightCm } = line.facts.data;
+  return printWidthCm != null && printHeightCm != null ? { widthCm: printWidthCm, heightCm: printHeightCm } : null;
+}
+
 /** True when the lines hold at least one UV-DTF line (the board offers its film). */
 export function hasUvDtfLines(lines: readonly WorkshopBoardLine[]): boolean {
-  return lines.some((l) => l.facts.kind === "uv" && l.facts.data.transfer === true);
+  return lines.some((l) => (l.facts.kind === "uv" && l.facts.data.transfer === true) || notebookTransferSize(l) != null);
 }
 
 /** One board line the operator can tick into the film layout. */
@@ -123,6 +142,10 @@ export function filmLineChoices(
       quantity = line.facts.data.quantity;
     } else if (method === "uv_dtf" && line.facts.kind === "uv" && line.facts.data.transfer) {
       sizes = line.facts.data.zones.map((z) => sizeText(z.widthCm, z.heightCm));
+      quantity = line.facts.data.quantity;
+    } else if (method === "uv_dtf" && line.facts.kind === "notebook" && notebookTransferSize(line)) {
+      const nb = notebookTransferSize(line)!;
+      sizes = line.files.map(() => sizeText(nb.widthCm, nb.heightCm));
       quantity = line.facts.data.quantity;
     } else {
       continue;

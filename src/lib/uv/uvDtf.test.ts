@@ -230,4 +230,72 @@ describe("UV-DTF on the workshop board", () => {
     expect(film.transfers.every((t) => t.fileId === "f1" && t.widthCm === 6 && t.heightCm === 4)).toBe(true);
     expect(film.orderNumbers).toEqual([9100]);
   });
+
+  it("puts a UV-DTF notebook (spiral LEYNAX) into the UV-DTF section with its covers on the film", async () => {
+    const { groupLines } = await import("@/lib/workshopBoard/groupLines");
+    const { collectUvDtfFilmTransfers, hasUvDtfLines, filmLineChoices } = await import("@/lib/dtf/dtfFilmLayout");
+    const { notebookVariantToSnapshot } = await import("@/lib/notebook/notebookProductSnapshot");
+    const lineId = "o2-line";
+    const variant = {
+      id: "11111111-1111-4111-8111-111111111111",
+      sellPrice: 99,
+      avgCost: null,
+      purchaseCost: null,
+      item: {
+        sku: "NB7994S102",
+        nameRo: "Blocnotes LEYNAX negru",
+        nameRu: "Блокнот LEYNAX чёрный",
+        nameEn: "Notebook LEYNAX Black",
+        imageUrl: null,
+        attributes: { printWidthCm: 13.8, printHeightCm: 18, printDpi: 300, binding: "spiral", uvDtf: true },
+      },
+    };
+    const snap = notebookVariantToSnapshot(variant);
+    expect(snap.uvDtf).toBe(true);
+    expect(notebookVariantToSnapshot({ ...variant, item: { ...variant.item, attributes: { printWidthCm: 14, printHeightCm: 21 } } }).uvDtf).toBeUndefined();
+    const order = {
+      id: "o2",
+      orderNumber: 9101,
+      phone: "+37300000000",
+      clientName: null,
+      status: "SENT_TO_WORKSHOP",
+      isPrio: false,
+      unreadCommentCount: 0,
+      commentCount: 0,
+      createdAt: "2026-12-17T00:00:00.000Z",
+      notes: null,
+      orderLines: [
+        {
+          id: lineId,
+          sortOrder: 0,
+          productType: "notebook",
+          mugProductSnapshot: null,
+          notebookProductSnapshot: JSON.parse(JSON.stringify(snap)) as unknown,
+          penProductSnapshot: null,
+          largeFormatLineData: null,
+          files: [],
+        },
+      ],
+      files: [
+        { id: "nb1", fileName: "cover.png", fileUrl: "/cover.png", copies: 2, color: "color", paperType: null, pageCount: null, orderLineId: lineId },
+      ],
+      productType: "notebook",
+      createdByName: null,
+      sentToWorkshopByName: null,
+    };
+    const [section] = groupLines([order as Parameters<typeof groupLines>[0][number]]);
+    expect(section!.key).toBe("uv_dtf");
+    expect(section!.groups[0]!.label).toContain("UV-DTF");
+    const lines = section!.groups.flatMap((g) => g.lines);
+    expect(hasUvDtfLines(lines)).toBe(true);
+    const film = collectUvDtfFilmTransfers(lines);
+    expect(film.transfers).toHaveLength(2);
+    expect(film.transfers.every((t) => t.fileId === "nb1" && t.widthCm === 13.8 && t.heightCm === 18)).toBe(true);
+    expect(section!.totals.totalLinearMeters).toBeGreaterThan(0.17);
+    expect(filmLineChoices(lines, "uv_dtf")).toHaveLength(1);
+    // Without the flag the notebook stays in its own section.
+    const plain = { ...order, orderLines: [{ ...order.orderLines[0]!, notebookProductSnapshot: { ...snap, uvDtf: undefined } }] };
+    const [plainSection] = groupLines([plain as Parameters<typeof groupLines>[0][number]]);
+    expect(plainSection!.key).toBe("notebook");
+  });
 });

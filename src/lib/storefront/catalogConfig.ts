@@ -268,13 +268,13 @@ export const SHOP_PRODUCTS: ShopProductConfig[] = [
     mode: "simple",
     kind: "notebook",
     editorHref: "/notebook",
-    printAreaCm: { widthCm: 13.8, heightCm: 18.2 },
+    printAreaCm: { widthCm: 13.8, heightCm: 18 },
     name: { ro: "Carnet LEYNAX cu pix", ru: "Блокнот LEYNAX с ручкой", en: "LEYNAX notebook with pen" },
     subtitle: { ro: "Pixul inclus · 6 culori", ru: "Ручка в комплекте · 6 цветов", en: "Pen included · 6 colours" },
     description: {
-      ro: "Carnet cu spirală și copertă din carton reciclat, 70 de file. Pixul cu bilă vine în aceeași culoare. Imprimare UV pe copertă.",
-      ru: "Блокнот на спирали с обложкой из переработанного картона, 70 листов. Шариковая ручка в тон обложки. УФ-печать на обложке.",
-      en: "Spiral notebook with a recycled cardboard cover, 70 sheets. Comes with a ballpoint pen in the same colour. UV print on the cover.",
+      ro: "Carnet cu spirală și copertă din carton reciclat, 70 de file. Pixul cu bilă vine în aceeași culoare. Imprimare UV-DTF pe copertă.",
+      ru: "Блокнот на спирали с обложкой из переработанного картона, 70 листов. Шариковая ручка в тон обложки. Печать UV-DTF на обложке.",
+      en: "Spiral notebook with a recycled cardboard cover, 70 sheets. Comes with a ballpoint pen in the same colour. UV-DTF print on the cover.",
     },
     options: [
       { sku: "NB7994S102", label: { ro: "Negru", ru: "Чёрный", en: "Black" }, hex: "#1b1b1f" },

@@ -8,6 +8,7 @@ import {
 } from "./notebookPaperKind";
 import { parseNotebookAttributes, type NotebookAttributes } from "./notebookVariantAttributes";
 import { notebookLookJson, notebookLookPartialSchema } from "./notebookLook";
+import { parseUvPrintNorms } from "@/lib/uv/uvPrintNorms";
 
 function randomUuid(): string {
   const c = globalThis.crypto;
@@ -40,6 +41,8 @@ const notebookProductSnapshotSchema = z.object({
   // 3D-preview availability frozen at order creation. Defaults to true when
   // missing from older snapshots.
   has3dPreview: z.boolean().optional(),
+  /** Printed as UV-DTF (a sticker on film), e.g. spiral notebooks; frozen from the item's «UV-DTF». Absent = direct UV. */
+  uvDtf: z.boolean().optional(),
   /** Client chose «Other» — notebook not from catalog */
   isOther: z.boolean().optional(),
   /**
@@ -143,6 +146,7 @@ export function notebookVariantToSnapshot(v: NotebookVariantSnapshotSource): Not
     printHeightCm: a.printHeightCm,
     printDpi: a.printDpi,
     has3dPreview: a.has3dPreview,
+    ...(parseUvPrintNorms(v.item.attributes).transfer ? { uvDtf: true } : {}),
     ...notebookLookJson(a),
     sellPrice: numberOrNull(v.sellPrice),
     purchaseCost: effectiveUnitCost(numberOrNull(v.avgCost), numberOrNull(v.purchaseCost)),
@@ -175,4 +179,9 @@ export function parseNotebookProductSnapshot(
   const r = notebookProductSnapshotSchema.safeParse(raw);
   if (!r.success) return null;
   return normalizeSnapshot(r.data);
+}
+
+/** The notebook line is printed as UV-DTF (frozen `uvDtf` on its snapshot). */
+export function isUvDtfNotebookSnapshot(raw: unknown): boolean {
+  return raw != null && typeof raw === "object" && (raw as Record<string, unknown>).uvDtf === true;
 }
