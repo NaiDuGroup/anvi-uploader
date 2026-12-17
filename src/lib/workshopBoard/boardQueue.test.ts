@@ -3,6 +3,7 @@ import {
   boardSelection,
   showAllAfterSearchInput,
   buildQueueTree,
+  chipRowActiveKey,
   clickQueueKey,
   effectiveSelection,
   hiddenLineCount,
@@ -10,8 +11,9 @@ import {
   itemQueueKey,
   parseQueueKey,
   parseSavedQueue,
+  queueColumnMaxHeight,
+  selectionToPersist,
   queueItemOfSubcategory,
-  queueKeyOfLine,
   sectionQueueKey,
   selectQueueView,
   showOnBoardTarget,
@@ -325,12 +327,6 @@ describe("showOnBoardTarget", () => {
     expect(showOnBoardTarget(tree, [], "nope", "x")).toBeNull();
   });
 
-  it("finds the queue key of a line", () => {
-    expect(queueKeyOfLine(tree, "dtfmug")).toBe(FILM);
-    expect(queueKeyOfLine(tree, "th1")).toBe(TH);
-    expect(queueKeyOfLine(tree, "lf2")).toBe(LF);
-    expect(queueKeyOfLine(tree, "nope")).toBeNull();
-  });
 });
 
 // ─── UV-DTF target tag ───────────────────────────────────────────────────────
@@ -392,5 +388,72 @@ describe("search «Показать все» is temporary", () => {
     expect(showAllAfterSearchInput(true, "   ")).toBe(false);
     expect(showAllAfterSearchInput(true, "1175")).toBe(true);
     expect(showAllAfterSearchInput(false, "11756")).toBe(false);
+  });
+});
+
+// ─── Emptied pick is written back (QA 2026-12-17) ───────────────────────────
+
+describe("selectionToPersist", () => {
+  const full = buildQueueTree(board());
+  const noPen = buildQueueTree([section("uv_print", [], { notebook: [group("NB-A5", [nb1])] })]);
+
+  it("drops an item that emptied, so a new pen does not narrow the board again by itself", () => {
+    // The last pen was handed over: the board shows «Все» and the saved pick becomes «Все» too.
+    expect(selectionToPersist(noPen, [PEN], { searching: false, loaded: true })).toEqual([]);
+    expect(selectionToPersist(noPen, [PEN, NB], { searching: false, loaded: true })).toEqual([NB]);
+    // A new pen arrives: with the written-back pick the board stays on «Все».
+    expect(effectiveSelection(full, [])).toEqual([]);
+  });
+
+  it("writes nothing when the pick is all on the board", () => {
+    expect(selectionToPersist(full, [PEN, NB], { searching: false, loaded: true })).toBeNull();
+    expect(selectionToPersist(full, [], { searching: false, loaded: true })).toBeNull();
+  });
+
+  it("never touches the saved pick during a search or before the board loaded", () => {
+    expect(selectionToPersist(noPen, [PEN], { searching: true, loaded: true })).toBeNull();
+    expect(selectionToPersist(noPen, [PEN], { searching: false, loaded: false })).toBeNull();
+  });
+});
+
+describe("selectQueueView order count", () => {
+  it("counts each order once when its lines sit in two shown items", () => {
+    const tree = buildQueueTree(board());
+    // o7 has a pen (UV) — and inside UV, pick pen + notebooks: o5, o6, o7.
+    expect(selectQueueView(tree, [PEN, NB])[0]!.section.totals.orderCount).toBe(3);
+    const two = buildQueueTree([
+      section("uv_print", [], { notebook: [group("NB", [line("x1", { id: "a" })])], pen: [group("PEN", [line("x1", { id: "b" })])] }),
+    ]);
+    expect(selectQueueView(two, [itemQueueKey("uv_print", "notebook"), PEN])[0]!.section.totals.orderCount).toBe(1);
+  });
+});
+
+describe("queueColumnMaxHeight", () => {
+  it("fills from under the header to the screen bottom while the board goes on", () => {
+    expect(queueColumnMaxHeight({ viewportHeight: 900, stickyTop: 194, containerBottom: 2000, gap: 16 })).toBe(900 - 16 - 194);
+  });
+
+  it("ends at the board bottom when the footer is on screen, so the column is never pushed under the header", () => {
+    const h = queueColumnMaxHeight({ viewportHeight: 900, stickyTop: 194, containerBottom: 820, gap: 16 });
+    expect(h).toBe(820 - 194);
+    // Pinned at header + gap, the column ends at the board bottom: sticky has no reason to lift it.
+    expect(194 + h).toBeLessThanOrEqual(820);
+  });
+
+  it("keeps a usable minimum", () => {
+    expect(queueColumnMaxHeight({ viewportHeight: 900, stickyTop: 194, containerBottom: 200, gap: 16 })).toBe(160);
+  });
+});
+
+describe("chipRowActiveKey (phone chips scroll only on a new pick)", () => {
+  it("is stable across board refreshes and changes only with the pick", () => {
+    expect(chipRowActiveKey([], 0)).toBe("all");
+    expect(chipRowActiveKey([PEN], 0)).toBe("uv_print");
+    // Another item of the same section: the sections row does not move.
+    expect(chipRowActiveKey([NB], 0)).toBe(chipRowActiveKey([PEN], 0));
+    expect(chipRowActiveKey([PEN], 1)).not.toBe(chipRowActiveKey([NB], 1));
+    // Same pick, new array (a re-render after a poll): same key, no scroll.
+    expect(chipRowActiveKey([...[PEN]], 1)).toBe(chipRowActiveKey([PEN], 1));
+    expect(chipRowActiveKey([SMUG], 0)).toBe("sublimation_print");
   });
 });

@@ -152,6 +152,10 @@ export interface UvDictionary {
     vectorPdfBlocked: (count: number) => string;
     filmLayout: string;
     filmLayoutTitle: string;
+    /** After the film PNG was built: waiting lines moved to «Печатается». */
+    filmLinesPrinting: (lines: number) => string;
+    /** Orders whose lines could not be moved to «Печатается». */
+    filmStatusesFailed: (orders: number) => string;
     stickers: string;
     transfer: (meters: string) => string;
     section: string;

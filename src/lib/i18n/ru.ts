@@ -2526,6 +2526,9 @@ export const ru: TranslationDictionary = {
     navLink: "Доска цеха",
     refresh: "Обновить",
     emptyBoard: "Очередь цеха пуста — нет активных работ",
+    searchNothingFound: (query) => `Ничего не найдено по «${query}»`,
+    groupCollapse: "Свернуть группу",
+    groupExpand: "Развернуть группу",
     emptySection: "Нет работ",
     sectionLf: "Широкоформатная печать",
     sectionBusinessCard: "Визитки",
@@ -2893,13 +2896,9 @@ export const ru: TranslationDictionary = {
       `Обновляем статусы заказов ${current}/${total}`,
     sendNotebookSectionDone: "Готово",
     sendNotebookSectionFailedTitle: "Не удалось отправить в печать",
-    sendNotebookSectionResultGenerated: (count) => {
-      const w =
-        count % 10 === 1 && count % 100 !== 11
-          ? "PNG скачан и сохранён в историю"
-          : "PNG скачано и сохранено в историю";
-      return `${count} ${w}`;
-    },
+    sendNotebookSectionResultGenerated: (count) =>
+      `${count} PNG ${count % 10 === 1 && count % 100 !== 11 ? "скачан" : "скачано"}`,
+    sendNotebookSectionResultHistorySaved: (count) => `Сохранено в историю: ${count} PNG`,
     sendNotebookSectionResultStatuses: (count) => {
       // Impersonal form: "N заказов переведено" (except 1 → "переведён").
       const noun =
@@ -2912,13 +2911,13 @@ export const ru: TranslationDictionary = {
         count % 10 === 1 && count % 100 !== 11 ? "переведён" : "переведено";
       return `${count} ${noun} ${verb} в «В печати»`;
     },
-    sendNotebookSectionResultWarnings: (composeOrFetch, statuses, uploads) => {
-      const parts: string[] = [];
-      if (composeOrFetch > 0) parts.push(`ошибок сборки: ${composeOrFetch}`);
-      if (statuses > 0) parts.push(`статусов не обновлено: ${statuses}`);
-      if (uploads > 0) parts.push(`не сохранено в историю: ${uploads}`);
-      return `Внимание: ${parts.join(", ")}`;
-    },
+    sendNotebookSectionResultFilesFailed: (count) => `Не загрузилось файлов: ${count}`,
+    sendNotebookSectionResultLayoutsFailed: (count) => `Не собрано макетов: ${count}`,
+    sendNotebookSectionResultStatusesFailed: (count) => `Статусов не обновлено: ${count}`,
+    sendNotebookSectionResultHistoryFailed: (count) =>
+      count === 1
+        ? "В историю не сохранён (ошибка загрузки): 1 PNG. Сохраните скачанный файл у себя"
+        : `В историю не сохранены (ошибка загрузки): ${count} PNG. Сохраните скачанные файлы у себя`,
     sendMugSectionCta: (fresh) => {
       if (fresh === 0) return "Собрать макеты";
       const mod10 = fresh % 10;

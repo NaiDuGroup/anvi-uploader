@@ -1,6 +1,7 @@
 "use client";
 
 import { marginPercentOnCostBasis, sellOnCostBasis } from "@/lib/accounting/vatBasis";
+import { notebookRowUvDtf } from "./notebookRowUvDtf";
 import { shopPriceSignature, shopRowPrices } from "./shopEditPrices";
 import { GIFT_SET_CATEGORY_CODE } from "@/lib/giftSet/giftSetCategory";
 import {
@@ -7778,7 +7779,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       else if (a?.productType === "notebook")
         product = [
           // Spiral notebooks (stock card «UV-DTF») are printed on film: «UV-DTF · Блокнот».
-          uvCatalog.items.find((i) => i.id === designerRowVariantId(a))?.printNorms.transfer
+          notebookRowUvDtf(a, designerRowVariantId(a), uvCatalog.items)
             ? UV_DTF_METHOD_LABEL
             : t.uv.productType,
           t.notebook.productNotebook,

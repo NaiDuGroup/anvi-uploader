@@ -56,6 +56,7 @@ import {
   boardSelection,
   buildQueueTree,
   effectiveSelection,
+  selectionToPersist,
   showAllAfterSearchInput,
   hiddenLineCount,
   selectQueueView,
@@ -71,7 +72,7 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import { BoardQueueChips, BoardQueueSidebar } from "./workshopBoard/BoardQueue";
 import { PRODUCT_TYPE_UI, SUBCATEGORY_UI, boardSectionLabel } from "./workshopBoard/productTypeUi";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
-import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
+import { DtfFilmLayoutButton, UvDtfFilmLayoutButton, UvDtfFilmLayoutModal } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
 import { PaperGangLayoutButton, PostcardCutControl, PostcardPurcellButtons } from "./workshopBoard/PaperGangBoardParts";
@@ -780,7 +781,9 @@ function BoardGroupCard({
           type="button"
           onClick={() => setCollapsed((v) => !v)}
           className="order-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-400 hover:bg-gray-50 hover:text-gray-600 sm:order-3"
-          title={collapsed ? "Развернуть" : "Свернуть"}
+          title={collapsed ? t.workshopBoard.groupExpand : t.workshopBoard.groupCollapse}
+          aria-label={collapsed ? t.workshopBoard.groupExpand : t.workshopBoard.groupCollapse}
+          aria-expanded={!collapsed}
         >
           {collapsed
             ? <ChevronDown className="h-4 w-4" aria-hidden />
@@ -828,6 +831,19 @@ interface BoardHandlers {
   onSendPillowSection: (section: WorkshopBoardSection) => void;
   /** Sublimation puzzles / Christmas balls on screen: their sheet auto-batcher. */
   onSendPuzzleSection: (open: { section: WorkshopBoardSection; kind: ExactFlatSheetKind }) => void;
+  /** «Раскладка UV-DTF» of a section's film item: the modal sits at the board root. */
+  onOpenUvDtfFilm: (section: BoardSectionKey) => void;
+}
+
+/** One film for every UV-DTF line of the item: the layout modal picks from all of them. */
+function uvDtfFilmGroup(item: QueueItemNode, label: string): WorkshopBoardGroup {
+  return {
+    key: "uvdtf::film",
+    label,
+    aggregate: item.totals,
+    lines: item.groups.flatMap((g) => g.lines),
+    meta: {},
+  };
 }
 
 function queueItemLabel(item: QueueItemKey, t: TranslationDictionary): string {
@@ -987,23 +1003,13 @@ function QueueItemActions({
         : 0,
     [notebookBatch, mugBatch, item.groups],
   );
-  // One film for every UV-DTF line: the layout modal picks from all of them.
   const filmGroup: WorkshopBoardGroup | null = useMemo(
-    () =>
-      item.item === "uv_dtf"
-        ? {
-            key: "uvdtf::film",
-            label: t.workshopBoard.queueFilm,
-            aggregate: item.totals,
-            lines: item.groups.flatMap((g) => g.lines),
-            meta: {},
-          }
-        : null,
+    () => (item.item === "uv_dtf" ? uvDtfFilmGroup(item, t.workshopBoard.queueFilm) : null),
     [item, t.workshopBoard.queueFilm],
   );
   return (
     <>
-      {filmGroup && <UvDtfFilmLayoutButton group={filmGroup} />}
+      {filmGroup && <UvDtfFilmLayoutButton group={filmGroup} onOpen={() => handlers.onOpenUvDtfFilm(section.key)} />}
       {notebookBatch && (
         <Button
           variant="outline"
@@ -1128,35 +1134,37 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
 
       {items.length === 0 ? (
         <div className="space-y-4">{section.groups.map(renderGroup)}</div>
-      ) : single ? (
-        <div className="space-y-4">{single.groups.map(renderGroup)}</div>
       ) : (
-        <div className="space-y-6">
+        // One tree for one item or several: a refresh that adds / removes an item only shows or
+        // hides the item sub-headers — the group cards keep their place (and their collapsed state).
+        <div className={single ? "space-y-4" : "space-y-6"}>
           {items.map((item) => {
             const sub = item.item === "uv_dtf" ? null : SUBCATEGORY_UI[item.item];
             const ItemIcon = sub ? sub.icon : UvDtfIcon;
             return (
-              <div key={item.key} data-board-item={item.item}>
-                <div
-                  data-board-item-header
-                  className="sticky top-[var(--board-chips-h,0px)] z-10 -mx-1 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gray-50 px-1 py-1.5 lg:top-[var(--admin-header-h,4rem)]"
-                >
-                  <div className="flex min-w-0 flex-1 basis-32 flex-wrap items-center gap-x-2 gap-y-1 sm:basis-48">
-                    <span
-                      className={cn(
-                        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
-                        sub ? sub.iconClass : "bg-cyan-100 text-cyan-700",
-                      )}
-                    >
-                      <ItemIcon className="h-3.5 w-3.5" />
-                    </span>
-                    <h3 className="text-sm font-semibold text-gray-800">{queueItemLabel(item.item, t)}</h3>
-                    <QueueItemChips item={item} />
+              <div key={item.key} data-board-item={single ? undefined : item.item}>
+                {!single && (
+                  <div
+                    data-board-item-header
+                    className="sticky top-[var(--board-chips-h,0px)] z-10 -mx-1 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gray-50 px-1 py-1.5 lg:top-[var(--admin-header-h,4rem)]"
+                  >
+                    <div className="flex min-w-0 flex-1 basis-32 flex-wrap items-center gap-x-2 gap-y-1 sm:basis-48">
+                      <span
+                        className={cn(
+                          "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
+                          sub ? sub.iconClass : "bg-cyan-100 text-cyan-700",
+                        )}
+                      >
+                        <ItemIcon className="h-3.5 w-3.5" />
+                      </span>
+                      <h3 className="text-sm font-semibold text-gray-800">{queueItemLabel(item.item, t)}</h3>
+                      <QueueItemChips item={item} />
+                    </div>
+                    <div className="ml-auto flex flex-wrap items-center gap-2 empty:hidden">
+                      <QueueItemActions node={node} item={item} handlers={handlers} />
+                    </div>
                   </div>
-                  <div className="ml-auto flex flex-wrap items-center gap-2 empty:hidden">
-                    <QueueItemActions node={node} item={item} handlers={handlers} />
-                  </div>
-                </div>
+                )}
                 <div className="space-y-4">{item.groups.map(renderGroup)}</div>
               </div>
             );
@@ -1347,6 +1355,9 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
     useState<{ section: WorkshopBoardSection; kind: ExactFlatSheetKind } | null>(null);
   const [sendMugModalSection, setSendMugModalSection] =
     useState<WorkshopBoardSection | null>(null);
+  // «Раскладка UV-DTF»: the section whose film is laid out. Kept here, not in the button, so a
+  // board refresh that moves the button (one item ↔ several) keeps the modal and its ticks.
+  const [uvDtfFilmSection, setUvDtfFilmSection] = useState<BoardSectionKey | null>(null);
 
   // Initial fetch
   useEffect(() => {
@@ -1373,6 +1384,13 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     };
   }, [searchInput, setSearch]);
+  /** «Очистить поиск» under «Ничего не найдено»: the box and the board at once. */
+  const clearBoardSearch = useCallback(() => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    setSearchInput("");
+    setSearchShowAll(false);
+    setSearch("");
+  }, [setSearch]);
 
   // ── Mutation handlers ──────────────────────────────────────────────────────
 
@@ -1550,6 +1568,24 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   );
   const showingAllForSearch: boolean = searchShowAll && filters.search.trim() !== "" && effectiveSelection(queueTree, savedQueue).length > 0;
   const queueView: QueueViewSection[] = useMemo(() => selectQueueView(queueTree, selection), [queueTree, selection]);
+  // An item emptied (e.g. the last pen handed over): the board shows «Все» — write that back, so a
+  // new pen does not narrow the board to «Ручки» again without a click. Never during a search.
+  useEffect(() => {
+    const next = selectionToPersist(queueTree, savedQueue, {
+      searching: filters.search.trim() !== "",
+      loaded: data !== null && !loading,
+    });
+    if (next) setQueueSelection(next);
+  }, [queueTree, savedQueue, filters.search, data, loading, setQueueSelection]);
+  // «Раскладка UV-DTF»: the film of the current board (follows refreshes; closes when the film item is gone).
+  const uvDtfFilm: WorkshopBoardGroup | null = useMemo(() => {
+    if (!uvDtfFilmSection) return null;
+    const item = queueTree.sections.find((n) => n.section.key === uvDtfFilmSection)?.items.find((i) => i.item === "uv_dtf");
+    return item ? uvDtfFilmGroup(item, t.workshopBoard.queueFilm) : null;
+  }, [uvDtfFilmSection, queueTree, t.workshopBoard.queueFilm]);
+  useEffect(() => {
+    if (uvDtfFilmSection && !uvDtfFilm && !loading) setUvDtfFilmSection(null);
+  }, [uvDtfFilmSection, uvDtfFilm, loading]);
   const hiddenBySelection: number = selection.length > 0 ? hiddenLineCount(queueTree, queueView) : 0;
   const pickQueue = useCallback(
     (keys: QueueKey[]) => {
@@ -1641,6 +1677,7 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
       onSendMugSection: setSendMugModalSection,
       onSendPillowSection: setSendPillowModalSection,
       onSendPuzzleSection: setSendPuzzleModalSection,
+      onOpenUvDtfFilm: setUvDtfFilmSection,
     }),
     [isWorkshop, saving, lfRollCandidates, handleStatusChange, handleTogglePrio, openComment],
   );
@@ -1742,6 +1779,17 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
             fetchBoard(true).catch(() => {});
           }}
           onClose={() => setLayoutGroup(null)}
+        />
+      )}
+
+      {/* «Раскладка UV-DTF» (opened from the film item's header) */}
+      {uvDtfFilm && (
+        <UvDtfFilmLayoutModal
+          group={uvDtfFilm}
+          onClose={() => setUvDtfFilmSection(null)}
+          onLinesMoved={() => {
+            fetchBoard(true).catch(() => {});
+          }}
         />
       )}
 
@@ -1905,7 +1953,18 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
         {isEmpty && (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 bg-gray-50/50 py-20 text-center">
             <Package className="mb-3 h-10 w-10 text-gray-300" aria-hidden />
-            <p className="text-sm font-medium text-gray-500">{t.workshopBoard.emptyBoard}</p>
+            {filters.search.trim() !== "" ? (
+              <>
+                <p data-testid="board-search-nothing" className="text-sm font-medium text-gray-500 [overflow-wrap:anywhere]">
+                  {t.workshopBoard.searchNothingFound(filters.search.trim())}
+                </p>
+                <Button variant="outline" size="sm" type="button" className="mt-3" onClick={clearBoardSearch}>
+                  {t.admin.clearSearch}
+                </Button>
+              </>
+            ) : (
+              <p className="text-sm font-medium text-gray-500">{t.workshopBoard.emptyBoard}</p>
+            )}
           </div>
         )}
 

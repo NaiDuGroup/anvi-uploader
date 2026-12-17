@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -10,9 +10,11 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import { ORDER_STATUSES, type OrderStatus } from "@/lib/validations";
 import { BOARD_STATUS_ORDER } from "@/lib/workshopBoard/sectionSummary";
 import {
+  chipRowActiveKey,
   clickQueueKey,
   isQueueKeySelected,
   parseQueueKey,
+  queueColumnMaxHeight,
   sectionQueueKey,
   type QueueItemKey,
   type QueueItemNode,
@@ -261,6 +263,50 @@ function QueueCard({
   );
 }
 
+/**
+ * Keeps the pinned column between the admin header and the end of the board:
+ * near the page bottom (footer on screen) the column gets shorter and scrolls
+ * inside, instead of the sticky box being pushed up under the header (QA
+ * 2026-12-17: at 1440×900 with a short right side its top rows were hidden).
+ */
+function useQueueColumnFit(navRef: RefObject<HTMLElement | null>): void {
+  useEffect(() => {
+    const nav = navRef.current;
+    const grid = nav?.parentElement;
+    if (!nav || !grid) return;
+    let frame = 0;
+    const fit = () => {
+      frame = 0;
+      if (getComputedStyle(nav).display === "none") return; // phones / tablets: chips instead
+      const stickyTop = Number.parseFloat(getComputedStyle(nav).top) || 0;
+      const h = queueColumnMaxHeight({
+        viewportHeight: window.innerHeight,
+        stickyTop,
+        containerBottom: grid.getBoundingClientRect().bottom,
+        gap: 16,
+      });
+      const next = `${h}px`;
+      if (nav.style.maxHeight !== next) nav.style.maxHeight = next;
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(fit);
+    };
+    fit();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    const ro = new ResizeObserver(schedule);
+    ro.observe(grid);
+    const header = document.querySelector<HTMLElement>("[data-admin-header]");
+    if (header) ro.observe(header);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      ro.disconnect();
+    };
+  }, [navRef]);
+}
+
 export function BoardQueueSidebar({
   tree,
   selection,
@@ -277,9 +323,12 @@ export function BoardQueueSidebar({
   const all = selection.length === 0;
 
   const columns: OrderStatus[] = statusSegments(tree.byStatus).map((x) => x.status);
+  const navRef = useRef<HTMLElement>(null);
+  useQueueColumnFit(navRef);
   return (
     <StatusColumnsContext.Provider value={columns}>
     <nav
+      ref={navRef}
       aria-label={t.workshopBoard.queueTitle}
       data-testid="board-queue"
       className={cn(
@@ -410,9 +459,10 @@ function Chip({
   );
 }
 
-function ChipRow({ children, label }: { children: ReactNode; label: string }) {
+function ChipRow({ children, label, activeKey }: { children: ReactNode; label: string; activeKey: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Keep the picked chip in view inside the row (never scroll the page sideways).
+  // Keep the picked chip in view inside the row (never scroll the page sideways) — only when the
+  // pick changes: a board refresh or typing in the search must not pull a row the operator swiped back.
   useEffect(() => {
     const row = ref.current;
     const active = row?.querySelector<HTMLElement>('[data-active="true"]');
@@ -421,7 +471,7 @@ function ChipRow({ children, label }: { children: ReactNode; label: string }) {
     if (left < row.scrollLeft || left + active.offsetWidth > row.scrollLeft + row.clientWidth) {
       row.scrollTo({ left: Math.max(0, left - 16) });
     }
-  });
+  }, [activeKey]);
   return (
     <div
       ref={ref}
@@ -482,7 +532,7 @@ export function BoardQueueChips({
       ref={barRef}
       className="sticky top-0 z-20 -mx-4 mb-4 border-b border-gray-200 bg-gray-50 px-4 py-1.5 lg:hidden"
     >
-      <ChipRow label={t.workshopBoard.queueTitle}>
+      <ChipRow label={t.workshopBoard.queueTitle} activeKey={chipRowActiveKey(selection, 0)}>
         <Chip
           testId="queue-chip-all"
           active={selection.length === 0}
@@ -508,7 +558,10 @@ export function BoardQueueChips({
         })}
       </ChipRow>
       {open && open.items.length > 1 && (
-        <ChipRow label={boardSectionLabel(PRODUCT_TYPE_UI[open.section.key], t)}>
+        <ChipRow
+          label={boardSectionLabel(PRODUCT_TYPE_UI[open.section.key], t)}
+          activeKey={chipRowActiveKey(selection, 1)}
+        >
           <Chip
             testId={`queue-chip-whole-${open.key}`}
             sub

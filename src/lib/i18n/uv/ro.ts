@@ -163,6 +163,8 @@ export const uvRo: UvDictionary = {
     vectorPdfBlocked: (n) => `${n} machete PDF — pentru mașina UV încărcați-le în PNG`,
     filmLayout: "Așezare UV-DTF",
     filmLayoutTitle: "Așezarea filmului UV-DTF",
+    filmLinesPrinting: (n) => `Trecute în „La tipar”: ${n} ${n === 1 ? "linie" : "linii"}`,
+    filmStatusesFailed: (n) => `Statut neactualizat la ${n} ${n === 1 ? "comandă" : "comenzi"}. Treceți-le manual în „La tipar”`,
     stickers: "Autocolante UV-DTF",
     transfer: (m) => `UV-DTF · film ${m} m`,
     section: "Imprimare UV",

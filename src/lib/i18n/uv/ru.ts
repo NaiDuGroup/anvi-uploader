@@ -163,6 +163,9 @@ export const uvRu: UvDictionary = {
     vectorPdfBlocked: (n) => `${n} макет(ов) в PDF — для UV-машины загрузите их в PNG`,
     filmLayout: "Раскладка UV-DTF",
     filmLayoutTitle: "Раскладка UV-DTF плёнки",
+    filmLinesPrinting: (n) =>
+      `В «Печатается»: ${n} ${n % 10 === 1 && n % 100 !== 11 ? "строка" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "строки" : "строк"}`,
+    filmStatusesFailed: (n) => `Статус не обновлён у заказов: ${n}. Переведите их в «Печатается» вручную`,
     stickers: "UV-DTF наклейки",
     transfer: (m) => `UV-DTF · плёнка ${m} м`,
     section: "UV-печать",

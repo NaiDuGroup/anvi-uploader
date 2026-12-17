@@ -103,7 +103,7 @@ export async function patchBoardLineStatus(
 export async function markLinesPrinting(
   lines: readonly { orderId: string; orderLineId: string }[],
   onEach?: (done: number, total: number) => void,
-): Promise<{ updated: number; failed: number }> {
+): Promise<{ updated: number; failed: number; linesUpdated: number }> {
   const { items, legacyOrderIds } = groupLinesByOrder(lines);
   const total = items.length + legacyOrderIds.length;
   let done = 0;
@@ -134,9 +134,13 @@ export async function markLinesPrinting(
   ]);
   let updated = 0;
   let failed = 0;
-  for (const s of settlements) {
-    if (s.status === "fulfilled") updated += 1;
-    else failed += 1;
-  }
-  return { updated, failed };
+  let linesUpdated = 0;
+  settlements.forEach((s, i) => {
+    if (s.status === "fulfilled") {
+      updated += 1;
+      // Lines moved: the order's lines (a legacy order is one line).
+      linesUpdated += i < items.length ? items[i]!.lineIds.length : 1;
+    } else failed += 1;
+  });
+  return { updated, failed, linesUpdated };
 }

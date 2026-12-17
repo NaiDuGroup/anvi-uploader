@@ -2472,6 +2472,9 @@ export const ro: TranslationDictionary = {
     navLink: "Tablou atelier",
     refresh: "Reîmprospătare",
     emptyBoard: "Coada atelierului este goală — nicio lucrare activă",
+    searchNothingFound: (query) => `Nu s-a găsit nimic pentru „${query}”`,
+    groupCollapse: "Restrânge grupul",
+    groupExpand: "Extinde grupul",
     emptySection: "Nicio lucrare",
     sectionLf: "Imprimare format mare",
     sectionBusinessCard: "Cărți de vizită",
@@ -2771,16 +2774,17 @@ export const ro: TranslationDictionary = {
     sendNotebookSectionDone: "Gata",
     sendNotebookSectionFailedTitle: "N-am putut trimite la tipar",
     sendNotebookSectionResultGenerated: (count) =>
-      `${count} ${count === 1 ? "PNG descărcat și salvat în istoric" : "PNG-uri descărcate și salvate în istoric"}`,
+      `${count} ${count === 1 ? "PNG descărcat" : "PNG-uri descărcate"}`,
+    sendNotebookSectionResultHistorySaved: (count) => `Salvate în istoric: ${count} PNG`,
     sendNotebookSectionResultStatuses: (count) =>
       `${count} ${count === 1 ? "comandă trecută în „La tipar”" : "comenzi trecute în „La tipar”"}`,
-    sendNotebookSectionResultWarnings: (composeOrFetch, statuses, uploads) => {
-      const parts: string[] = [];
-      if (composeOrFetch > 0) parts.push(`erori de asamblare: ${composeOrFetch}`);
-      if (statuses > 0) parts.push(`statusuri neactualizate: ${statuses}`);
-      if (uploads > 0) parts.push(`nesalvate în istoric: ${uploads}`);
-      return `Atenție: ${parts.join(", ")}`;
-    },
+    sendNotebookSectionResultFilesFailed: (count) => `Fișiere nedescărcate: ${count}`,
+    sendNotebookSectionResultLayoutsFailed: (count) => `Machete neasamblate: ${count}`,
+    sendNotebookSectionResultStatusesFailed: (count) => `Statusuri neactualizate: ${count}`,
+    sendNotebookSectionResultHistoryFailed: (count) =>
+      count === 1
+        ? "Nu s-a salvat în istoric (eroare la încărcare): 1 PNG. Păstrați fișierul descărcat la dvs."
+        : `Nu s-au salvat în istoric (eroare la încărcare): ${count} PNG. Păstrați fișierele descărcate la dvs.`,
     sendMugSectionCta: (fresh) =>
       fresh === 0
         ? "Asamblează machetele"
