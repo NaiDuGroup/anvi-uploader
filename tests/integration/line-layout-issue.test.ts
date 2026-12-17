@@ -58,6 +58,7 @@ import { GET as cabinetUnread } from "@/app/api/cabinet/unread/route";
 import { clearLineLayoutIssue, LayoutIssueError, ownerReplaceLayoutFile } from "@/lib/orderLineLayoutIssue";
 import { deriveWorkshopOrderStatus } from "@/lib/orderStatusFromLines";
 import { checkLineStatusSync } from "@/lib/orderLineStatusCheck";
+import { subcategorySection } from "@/lib/workshopBoard/types";
 import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
 import {
   filterMugTilesReadyForBatch,
@@ -1197,7 +1198,8 @@ describe.skipIf(!isLocalDb)("integration: «Нужен макет» on an order 
     const other = await mixedOrder();
     await flag(o.id, o.mug2, { reason: "lowQuality", note: "x" });
     const board = await fetchWorkshopBoardData({ id: staff.workshop.id, name: "w", role: "workshop" }, { search: phone });
-    const mugSection = board.sections.find((s) => s.productType === "mug")!;
+    // Mugs are the «Кружки» subcategory of «Сублимация» (2026-12-17).
+    const mugSection = subcategorySection(board.sections.find((s) => s.key === "sublimation_print")!, "mug", "mug", "mug")!;
     const boardLines = mugSection.groups.flatMap((g) => g.lines);
     const held = boardLines.find((l) => l.orderLineId === o.mug2)!;
     expect(held.lineStatus).toBe("NEEDS_LAYOUT");
@@ -1220,7 +1222,8 @@ describe.skipIf(!isLocalDb)("integration: «Нужен макет» on an order 
     // After the clear it is batchable again.
     await clear(o.id, o.mug2);
     const board2 = await fetchWorkshopBoardData({ id: staff.workshop.id, name: "w", role: "workshop" }, { search: phone });
-    const sec2 = board2.sections.find((s) => s.productType === "mug")!;
+    // Mugs are the «Кружки» subcategory of «Сублимация» (2026-12-17).
+    const sec2 = subcategorySection(board2.sections.find((s) => s.key === "sublimation_print")!, "mug", "mug", "mug")!;
     const fresh2 = new Set(filterMugTilesReadyForBatch(flattenMugSectionTiles(sec2), mugLineStatusSnapshot(sec2)).map((t) => t.orderLineId));
     expect(fresh2.has(o.mug2)).toBe(true);
   });

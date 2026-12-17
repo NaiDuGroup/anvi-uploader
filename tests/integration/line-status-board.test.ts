@@ -58,6 +58,7 @@ import {
   flattenMugSectionTiles,
   mugLineStatusSnapshot,
 } from "@/lib/workshopBoard/mugBatchFromSection";
+import { subcategorySection } from "@/lib/workshopBoard/types";
 import {
   filterTilesReadyForBatch,
   flattenNotebookSectionTiles,
@@ -572,7 +573,8 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     });
 
     const full = await fetchWorkshopBoardData({ id: users.workshop.id, name: "w", role: "workshop" }, { search: phone });
-    const mugSection = full.sections.find((s) => s.productType === "mug")!;
+    // Mugs are the «Кружки» subcategory of «Сублимация» (2026-12-17).
+    const mugSection = subcategorySection(full.sections.find((s) => s.key === "sublimation_print")!, "mug", "mug", "mug")!;
     const fresh = filterMugTilesReadyForBatch(flattenMugSectionTiles(mugSection), mugLineStatusSnapshot(mugSection));
     const freshLines = new Set(fresh.map((t) => t.orderLineId));
     expect(freshLines.has(o.mug)).toBe(true); // order WORKSHOP_PRINTING, its mug still waits
@@ -593,7 +595,8 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     const o2 = await threeLineOrder();
     await setLines(o.id, [o.banner, o.mug], "DONE");
     const full = await fetchWorkshopBoardData({ id: users.workshop.id, name: "w", role: "workshop" }, { search: phone });
-    const nbSection = full.sections.find((s) => s.productType === "notebook")!;
+    // Notebooks are the «Блокноты» subcategory of «UV» (2026-12-17).
+    const nbSection = subcategorySection(full.sections.find((s) => s.key === "uv_print")!, "notebook", "notebook", "notebook")!;
     const fresh = filterTilesReadyForBatch(flattenNotebookSectionTiles(nbSection), notebookLineStatusSnapshot(nbSection)).filter(
       (t) => t.orderId === o.id || t.orderId === o2.id,
     );
