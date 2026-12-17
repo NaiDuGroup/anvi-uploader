@@ -49,6 +49,7 @@ import type {
 import { AddedToast } from "./AddedToast";
 import { ArtworkUpload, type ArtworkState } from "./ArtworkUpload";
 import { OptionPicker, ProductGallery, QtyStepper, StickyCtaLabel } from "./ProductBits";
+import { PuzzleFormatCards, PuzzleOutlinePicture } from "./PuzzleFormatCards";
 import { CubeIcon } from "./ShopIcons";
 import { leadTimeText, leadTimeWithExtra } from "@/lib/storefront/leadTime";
 import { shopCmSizeText, shopSizeLabel } from "@/lib/storefront/sizes";
@@ -463,7 +464,13 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
 
   // ─── Print frame on the T-shirt photo ──────────────────────────────────
   const frontPrint = prints.find((p) => p.presetId === printSel.front);
-  const overlay = isShirt && frontPrint ? <PrintFrame print={frontPrint} side="front" /> : null;
+  // A puzzle format without photos yet (the heart, the magnetic one): its outline to scale, not an empty square.
+  const overlay =
+    isShirt && frontPrint ? (
+      <PrintFrame print={frontPrint} side="front" />
+    ) : product.studioKind === "puzzle" && images.length === 0 && variant ? (
+      <PuzzleOutlinePicture variant={variant} />
+    ) : null;
 
   const priceTotal: number | null =
     quote.status === "done" && quote.line.ok
@@ -577,7 +584,22 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
           ) : null}
         </div>
 
-        {optionKeys.length > 0 ? (
+        {product.studioKind === "puzzle" && product.mode === "simple" && product.variants.length > 1 ? (
+          // Puzzle formats: a card each with the blank to scale, size, pieces and price.
+          <PuzzleFormatCards
+            title={t("puzzleSize", { name: variant?.label ?? "" })}
+            choices={product.variants.map((v) => ({
+              key: v.id,
+              label: v.label,
+              blankCm: v.blankCm ?? v.printCm ?? null,
+              shape: v.shape ?? null,
+              price: v.price != null ? formatPrice(v.price, lang) : null,
+              ...(inStock(v.stock) ? {} : { disabled: true, disabledLabel: t("optionOutOfStock", { name: v.label }) }),
+            }))}
+            value={optionKey}
+            onChange={setOptionKey}
+          />
+        ) : optionKeys.length > 0 ? (
           <OptionPicker
             chips={pillow}
             title={
@@ -609,6 +631,12 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
             value={optionKey}
             onChange={setOptionKey}
           />
+        ) : null}
+
+        {variant?.shape === "heart" ? (
+          <p className="m-0 rounded-xl bg-(--warn-soft) px-4 py-2.5 text-sm leading-snug font-semibold text-(--warn)" data-shop-puzzle-heart>
+            {t("puzzleHeartNote")}
+          </p>
         ) : null}
 
         {pillow && variant ? <PillowOptions variant={variant} sides={sides} onSides={setSides} t={t} lang={lang} /> : null}

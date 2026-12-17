@@ -756,7 +756,9 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
     ],
   },
   {
-    // The one puzzle for the public: PROMO 29 × 40,5 cm, 300 pieces. The other «Пазлы» cards are sold by staff and dealers only.
+    // The puzzles for the public, three formats of one product: PROMO 29 × 40,5 cm (300 pieces), the heart
+    // 24 × 20 cm (52) and the magnetic one 18,5 × 27,5 cm (126). Print file, blank and bleed come from each card;
+    // pieces and the heart shape from here. The other «Пазлы» cards are sold by staff and dealers only.
     slug: "puzzle-cu-fotografie",
     category: "cadouri",
     mode: "simple",
@@ -769,14 +771,34 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
       { category: "jocuri" },
     ],
     name: { ro: "Puzzle cu fotografia ta", ru: "Пазл с вашим фото", en: "Puzzle with your photo" },
-    subtitle: { ro: "300 de piese · 29 × 40,5 cm", ru: "300 деталей · 29 × 40,5 см", en: "300 pieces · 29 × 40.5 cm" },
+    subtitle: { ro: "3 formate · clasic, inimă sau magnetic", ru: "3 формата · классический, сердце или магнитный", en: "3 formats · classic, heart or magnetic" },
     description: {
-      ro: "Puzzle de 300 de piese, 29 × 40,5 cm, cu fotografia ta: familia, copiii, vacanța sau animalul de companie. Imprimăm prin sublimare pe toată suprafața, culorile sunt vii și nu se șterg. Încarci o fotografie, o așezi cum vrei pe puzzle și vezi rezultatul înainte de comandă. Vine în cutie — un cadou de pus împreună.",
-      ru: "Пазл на 300 деталей, 29 × 40,5 см, с вашим фото: семья, дети, отпуск или питомец. Печатаем сублимацией на всю поверхность — цвета яркие и не стираются. Загрузите фото, расположите его на пазле как нравится и посмотрите результат до заказа. В коробке — подарок, который собирают вместе.",
-      en: "A 300-piece puzzle, 29 × 40.5 cm, with your photo: family, kids, a holiday or your pet. We print it by sublimation over the whole surface, so the colours are bright and do not rub off. Upload a photo, place it on the puzzle the way you like and see the result before you order. Comes in a box — a gift to put together.",
+      ro: "Puzzle cu fotografia ta: familia, copiii, vacanța sau animalul de companie. Alege formatul: clasic de 300 de piese (29 × 40,5 cm), inimă de 52 de piese (24 × 20 cm) sau magnetic de 126 de piese (18,5 × 27,5 cm), care se lipește pe frigider. Imprimăm prin sublimare pe toată suprafața, culorile sunt vii și nu se șterg. Încarci o fotografie, o așezi cum vrei pe puzzle și vezi rezultatul înainte de comandă. Un cadou de pus împreună.",
+      ru: "Пазл с вашим фото: семья, дети, отпуск или питомец. Выберите формат: классический на 300 деталей (29 × 40,5 см), сердце на 52 детали (24 × 20 см) или магнитный на 126 деталей (18,5 × 27,5 см) — он держится на холодильнике. Печатаем сублимацией на всю поверхность — цвета яркие и не стираются. Загрузите фото, расположите его на пазле как нравится и посмотрите результат до заказа. Подарок, который собирают вместе.",
+      en: "A puzzle with your photo: family, kids, a holiday or your pet. Choose the format: classic with 300 pieces (29 × 40.5 cm), a heart with 52 pieces (24 × 20 cm) or a magnetic one with 126 pieces (18.5 × 27.5 cm) that sticks to the fridge. We print it by sublimation over the whole surface, so the colours are bright and do not rub off. Upload a photo, place it on the puzzle the way you like and see the result before you order. A gift to put together.",
     },
     badge: { ro: "Nou", ru: "Новинка", en: "New" },
-    options: [{ sku: "PUZZLE-PROMO-A3-300", label: { ro: "29 × 40,5 cm, 300 piese", ru: "29 × 40,5 см, 300 деталей", en: "29 × 40.5 cm, 300 pieces" }, hex: "#ffffff" }],
+    // The label: the format's name, then its size and pieces (the format cards show the name apart, `puzzleFormatLabel`).
+    options: [
+      {
+        sku: "PUZZLE-PROMO-A3-300",
+        label: { ro: "Clasic 29 × 40,5 cm, 300 piese", ru: "Классический 29 × 40,5 см, 300 деталей", en: "Classic 29 × 40.5 cm, 300 pieces" },
+        hex: "#ffffff",
+        puzzle: { pieces: 300 },
+      },
+      {
+        sku: "PUZZLE-HEART-24X20",
+        label: { ro: "Inimă 24 × 20 cm, 52 piese", ru: "Сердце 24 × 20 см, 52 детали", en: "Heart 24 × 20 cm, 52 pieces" },
+        hex: "#ffffff",
+        puzzle: { pieces: 52, shape: "heart" },
+      },
+      {
+        sku: "PUZZLE-MAGNET-185X275",
+        label: { ro: "Magnetic 18,5 × 27,5 cm, 126 piese", ru: "Магнитный 18,5 × 27,5 см, 126 деталей", en: "Magnetic 18.5 × 27.5 cm, 126 pieces" },
+        hex: "#ffffff",
+        puzzle: { pieces: 126 },
+      },
+    ],
   },
   {
     slug: "figurina-nika",

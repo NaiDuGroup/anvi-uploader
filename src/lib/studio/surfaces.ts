@@ -3,6 +3,7 @@ import { SHOP_BC_BLEED_MM, SHOP_BC_DPI, SHOP_BC_FILE_MM, SHOP_BC_SAFE_MM } from 
 import { PS_BLEED_MM, PS_DPI, PS_SAFE_MM } from "@/lib/storefront/printShop/config";
 import { PILLOW_MAX_ARTWORK_CM } from "@/lib/pillow/pillowArtwork";
 import { THERMOS_BAND_ID, THERMOS_TALL_ID } from "@/lib/thermos/thermosPrint";
+import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import type { StudioDoc, StudioKind, StudioSurface } from "./document";
 
 /**
@@ -132,6 +133,10 @@ export interface StudioSurfaceSpec extends Omit<StudioSurface, "layers"> {
    * it is printed and runs past the edge — but, unlike `trimmed`, samples print and the checks are the cushion's.
    */
   bleedShade?: boolean;
+  /** Puzzle: pieces of this format (the drawn puzzle); absent = `PUZZLE_PIECES`. */
+  pieces?: number;
+  /** Puzzle: cut out in this shape (the heart) from the rectangle of the print file; absent = the rectangle. */
+  shape?: PuzzleShape;
 }
 
 /** The thermos print area as an upright design stands on it: the band on its end. */
@@ -185,10 +190,15 @@ export function puzzleFormatOf(surface: Pick<StudioSurface, "widthMm" | "heightM
   return surface != null && surface.heightMm > surface.widthMm ? "tall" : "wide";
 }
 
-/** The same print file lying or standing: only the sides change places. */
+/** Whether the puzzle may stand upright: a heart only lies (its tip down). */
+export function puzzleCanTurn(spec: Pick<StudioSurfaceSpec, "shape"> | undefined): boolean {
+  return spec?.shape == null;
+}
+
+/** The same print file lying or standing: only the sides change places. A heart stays as it is. */
 export function puzzleSpecs(specs: readonly StudioSurfaceSpec[], format: PuzzleFormat): StudioSurfaceSpec[] {
   return specs.map((s) =>
-    puzzleFormatOf(s) === format || s.widthMm === s.heightMm ? s : { ...s, widthMm: s.heightMm, heightMm: s.widthMm, pxW: s.pxH, pxH: s.pxW },
+    puzzleFormatOf(s) === format || s.widthMm === s.heightMm || !puzzleCanTurn(s) ? s : { ...s, widthMm: s.heightMm, heightMm: s.widthMm, pxW: s.pxH, pxH: s.pxW },
   );
 }
 
@@ -196,6 +206,23 @@ export function puzzleSpecs(specs: readonly StudioSurfaceSpec[], format: PuzzleF
 export function puzzleBleedSpecs(specs: readonly StudioSurfaceSpec[], bleedMm: number | null | undefined): StudioSurfaceSpec[] {
   if (bleedMm == null || !Number.isFinite(bleedMm) || bleedMm < 0) return [...specs];
   return specs.map((s) => ({ ...s, bleedMm, safeMm: bleedMm + PUZZLE_SAFE_INSIDE_MM }));
+}
+
+/** Puzzle: the format's bleed (`puzzleBleedSpecs`), its pieces and its shape. */
+export function puzzleFormatSpecs(
+  specs: readonly StudioSurfaceSpec[],
+  format: { bleedMm?: number | null; pieces?: number | null; shape?: PuzzleShape | null },
+): StudioSurfaceSpec[] {
+  return puzzleBleedSpecs(specs, format.bleedMm).map((s) => {
+    const { pieces: _p, shape: _s, ...rest } = s;
+    void _p;
+    void _s;
+    return {
+      ...rest,
+      ...(format.pieces != null && format.pieces > 1 ? { pieces: Math.round(format.pieces) } : {}),
+      ...(format.shape ? { shape: format.shape } : {}),
+    };
+  });
 }
 
 /** The surfaces this document is drawn on: the thermos area or the cushion / puzzle format the design uses; other products unchanged. */

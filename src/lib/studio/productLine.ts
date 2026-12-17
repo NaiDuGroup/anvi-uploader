@@ -103,7 +103,7 @@ export interface StudioItemLike {
 export function studioUvItem(
   kind: ShopEditorKind,
   product: Pick<ShopProduct, "simpleKind" | "printAreaCm" | "studioColorInside" | "name" | "slug">,
-  variant: Pick<ShopVariant, "id" | "hex" | "metallic" | "uvPrintCm" | "uvZone" | "studioPrintCm" | "printCm" | "fabric" | "bleedMm"> | undefined,
+  variant: Pick<ShopVariant, "id" | "hex" | "metallic" | "uvPrintCm" | "uvZone" | "studioPrintCm" | "printCm" | "fabric" | "bleedMm" | "pieces" | "shape"> | undefined,
   listed: StudioItemLike | null,
 ): StudioItemLike | null {
   const print = studioUvPrintCm(product, variant);
@@ -118,9 +118,17 @@ export function studioUvItem(
     slug: product.slug,
     ...(kind === "thermos" ? { bodyColorHex: variant.hex, metallic: variant.metallic === true } : {}),
     ...(kind === "pillow" ? { bodyColorHex: variant.hex, fabric: variant.fabric } : {}),
-    // Puzzle: white cardboard; the card's bleed (the print file is the blank plus it).
+    // Puzzle: white cardboard; the card's bleed (the print file is the blank plus it), the format's pieces and shape.
     // No 3D model: drawn flat with its pieces («Проверка», not «Проверка в 3D»).
-    ...(kind === "puzzle" ? { bodyColorHex: "#ffffff", has3dPreview: false, ...(variant.bleedMm != null ? { bleedMm: variant.bleedMm } : {}) } : {}),
+    ...(kind === "puzzle"
+      ? {
+          bodyColorHex: "#ffffff",
+          has3dPreview: false,
+          ...(variant.bleedMm != null ? { bleedMm: variant.bleedMm } : {}),
+          ...(variant.pieces != null ? { puzzlePieces: variant.pieces } : {}),
+          ...(variant.shape ? { puzzleShape: variant.shape } : {}),
+        }
+      : {}),
     ...(kind === "mug"
       ? product.studioColorInside
         ? { bodyColorHex: "#ffffff", handleColorHex: "#ffffff", rimColorHex: "#ffffff", innerColorHex: variant.hex }

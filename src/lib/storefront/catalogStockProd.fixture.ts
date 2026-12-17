@@ -2155,6 +2155,29 @@ export const PROD_STOCK_ITEMS: ProdStockItem[] = [
       { id: "c0000000-0000-4000-8000-000000000210", sku: "PUZZLE-PROMO-A3-300", sellPrice: 220, stock: 7, options: {}, label: null, sortOrder: 0 },
     ],
   },
+  {
+    // The heart and the magnetic puzzle as on production 2026-12-17 (read-only; ids made up): no photos yet.
+    sku: "PUZZLE-HEART-24X20",
+    itemId: "c0000000-0000-4000-8000-000000000111",
+    category: "puzzles",
+    printMethods: ["sublimation"],
+    image: null,
+    attributes: { printWidthCm: 24.6, printHeightCm: 20.6, blankWidthCm: 24, blankHeightCm: 20, bleedMm: 3, sheetFormat: "a3" },
+    variants: [
+      { id: "c0000000-0000-4000-8000-000000000211", sku: "PUZZLE-HEART-24X20", sellPrice: 130, stock: 20, options: {}, label: null, sortOrder: 0 },
+    ],
+  },
+  {
+    sku: "PUZZLE-MAGNET-185X275",
+    itemId: "c0000000-0000-4000-8000-000000000112",
+    category: "puzzles",
+    printMethods: ["sublimation"],
+    image: null,
+    attributes: { printWidthCm: 19.5, printHeightCm: 28.5, blankWidthCm: 18.5, blankHeightCm: 27.5, bleedMm: 5, sheetFormat: "a3" },
+    variants: [
+      { id: "c0000000-0000-4000-8000-000000000212", sku: "PUZZLE-MAGNET-185X275", sellPrice: 170, stock: 23, options: {}, label: null, sortOrder: 0 },
+    ],
+  },
 ];
 
 /** [slug, item SKU, pieces, live total, DTF size]. */

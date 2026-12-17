@@ -1,8 +1,13 @@
 import { defineStudioStrings } from "./i18n";
 
-/** Strings of the photo puzzle in the Studio: lying or upright, the edge that is cut, the drawn puzzle. */
+/** Strings of the photo puzzle in the Studio: the format, lying or upright, the edge that is cut, the drawn puzzle. */
 export const studioPuzzleT = defineStudioStrings({
   ro: {
+    size: "Formatul",
+    sizeNote: "Designul se așază din nou pe formatul ales.",
+    heartCut: "Ce e în afara inimii se taie",
+    heartNote: "Puzzle-ul e o inimă: tot ce e în afara liniei roșii se taie și nu se vede. Pune fețele și textele în inima albastră.",
+    heartCaption: "Inima se taie din acest fișier: ce e în afara ei nu ajunge pe puzzle.",
     format: "Așezarea",
     wide: "Orizontal",
     tall: "Vertical",
@@ -16,6 +21,11 @@ export const studioPuzzleT = defineStudioStrings({
     alt: "Puzzle-ul cu designul tău",
   },
   ru: {
+    size: "Формат",
+    sizeNote: "Дизайн заново ляжет на выбранный формат.",
+    heartCut: "Всё вне сердца отрезается",
+    heartNote: "Пазл в форме сердца: всё за красной линией отрезается и не видно. Лица и надписи держите внутри синего сердца.",
+    heartCaption: "Сердце вырезается из этого файла: что вне его, на пазл не попадёт.",
     format: "Расположение",
     wide: "Горизонтально",
     tall: "Вертикально",
@@ -29,6 +39,11 @@ export const studioPuzzleT = defineStudioStrings({
     alt: "Пазл с вашим дизайном",
   },
   en: {
+    size: "Format",
+    sizeNote: "The design is laid out again on the format you pick.",
+    heartCut: "Everything outside the heart is cut off",
+    heartNote: "The puzzle is a heart: everything outside the red line is cut off and not seen. Keep faces and text inside the blue heart.",
+    heartCaption: "The heart is cut out of this file: what is outside it does not reach the puzzle.",
     format: "Orientation",
     wide: "Landscape",
     tall: "Portrait",

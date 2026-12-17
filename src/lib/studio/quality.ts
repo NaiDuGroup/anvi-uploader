@@ -1,4 +1,5 @@
 import { colorDistance } from "@/lib/editor/editorPalette";
+import { boxInsideHeart } from "@/lib/puzzle/puzzleShape";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import {
   STUDIO_SAMPLE_SHAPE,
@@ -256,6 +257,17 @@ function positionItem(
   // Business cards: a background (band, full photo) that ends just short of the file edge leaves a white sliver after the cut.
   if (spec?.trimmed && (isBand(b, W, H) && (l.kind === "shape" || l.kind === "image"))) {
     return sides.some((d) => d > EPS_MM && d < s - EPS_MM) ? { level: "yellow", code: "bleedShort" } : null;
+  }
+  // The heart puzzle: the cut line is the heart. A photo over it all is meant to be cut. Anything else reaching past
+  // it is warned about (its box is a rectangle, the heart is not: a box corner out is not yet a letter out); a text
+  // or code whose middle is out of the heart is lost.
+  if (spec?.shape === "heart" && !isBand(b, W, H)) {
+    const inset = (m: number) => ({ x: m, y: m, w: W - m * 2, h: H - m * 2 });
+    const words: boolean = l.kind === "text" || l.kind === "qr";
+    const middle = { x: b.x + b.w / 2, y: b.y + b.h / 2, w: 0, h: 0 };
+    if (words && !boxInsideHeart(middle, inset(bleed))) return { level: "red", code: "trim" };
+    if (!boxInsideHeart(b, inset(words ? s : bleed))) return { level: "yellow", code: "safeZone" };
+    return null;
   }
   if (l.kind === "shape") {
     // Bands and backdrops are meant to run into the bleed; a figure across the cut line gets cut.

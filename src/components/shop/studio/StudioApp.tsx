@@ -37,7 +37,10 @@ import type { StudioRenderAssets } from "@/lib/studio/render";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { studioUvItem } from "@/lib/studio/productLine";
 import type { PrintSizeCm } from "@/lib/printDimensions";
-import { docSurfaceBases, initialSurfaceBases, isSheetKind, pillowFormatOf, pillowSpecs, printOfItem, puzzleBleedSpecs, puzzleFormatOf, puzzleSpecs, specsForDoc, studioSurfaces, thermosSpecs, type PillowFormat, type PuzzleFormat, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { puzzleToSize } from "@/lib/studio/pillowFormat";
+import { isPuzzleShape } from "@/lib/puzzle/puzzleShape";
+import { studioPuzzleT } from "@/lib/studio/i18n.puzzle";
+import { docSurfaceBases, initialSurfaceBases, isSheetKind, pillowFormatOf, pillowSpecs, printOfItem, puzzleFormatOf, puzzleFormatSpecs, puzzleSpecs, specsForDoc, studioSurfaces, thermosSpecs, type PillowFormat, type PuzzleFormat, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioViewsT } from "@/lib/studio/i18n.views";
@@ -332,7 +335,7 @@ export function StudioApp({
     : printOverride
     ? `override:${printOverride.widthCm}x${printOverride.heightCm}@${printOverride.dpi}`
     : item
-      ? `${item.printWidthCm}x${item.printHeightCm}@${item.printDpi}${typeof item.bleedMm === "number" ? `+${item.bleedMm}` : ""}`
+      ? `${item.printWidthCm}x${item.printHeightCm}@${item.printDpi}${typeof item.bleedMm === "number" ? `+${item.bleedMm}` : ""}${kind === "puzzle" ? `:${String(item.puzzlePieces ?? "")}${String(item.puzzleShape ?? "")}` : ""}`
       : "default";
   // A magic mug prints on white ceramic (the black coating clears when hot): design on white.
   const productColor = colorOverride ? colorOverride : kind === "mug" && isMagicMug(product.slug, product.name, typeof item?.sku === "string" ? item.sku : null) ? "#ffffff" : itemColor(kind, item, variant);
@@ -340,8 +343,15 @@ export function StudioApp({
   const walkIn: boolean = host?.walkIn != null;
   const productSpecs: StudioSurfaceSpec[] = useMemo(() => {
     const own: StudioSurfaceSpec[] = specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item));
-    // Puzzle: the bleed its card says (the print file is the blank plus it).
-    const base: StudioSurfaceSpec[] = kind === "puzzle" && typeof item?.bleedMm === "number" ? puzzleBleedSpecs(own, item.bleedMm) : own;
+    // Puzzle: the bleed its card says (the print file is the blank plus it), the pieces and the shape of the format.
+    const base: StudioSurfaceSpec[] =
+      kind === "puzzle" && item
+        ? puzzleFormatSpecs(own, {
+            bleedMm: typeof item.bleedMm === "number" ? item.bleedMm : null,
+            pieces: typeof item.puzzlePieces === "number" ? item.puzzlePieces : null,
+            shape: isPuzzleShape(item.puzzleShape) ? item.puzzleShape : null,
+          })
+        : own;
     return whiteAs || walkIn ? base.map((s) => ({ ...s, ...(whiteAs ? { whiteAs } : {}), ...(walkIn ? { walkIn } : {}) })) : base;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the print area numbers
   }, [kind, printKey, whiteAs, walkIn]);
@@ -408,6 +418,9 @@ export function StudioApp({
       });
       // Cushion (27 ↔ 29 cm): every undo step follows, or undo would bring back a design of the other size.
       if (h.present.kind === "pillow") return mapHistory(h, (d) => fitDocToSurfaces(d, docSurfaceBases(d, productSpecs)));
+      // Puzzle of another format (the heart, the magnetic one): the design is laid out on the new print file anew
+      // (a full photo still fills it), in every undo step too.
+      if (h.present.kind === "puzzle") return same ? h : mapHistory(h, (d) => puzzleToSize(d, specsForDoc(productSpecs, d)));
       if (same) return h;
       return replacePresent(h, fitDocToSurfaces(h.present, docSurfaceBases(h.present, specs)));
     });
@@ -729,7 +742,7 @@ export function StudioApp({
   // Apparel: the zone edge is the transfer's edge (no safe band). Thermos: the ink ends there, nothing is cut. Both name the zone and its size.
   const sizeText: string = `${String(surface.widthMm / 10).replace(".", lang === "en" ? "." : ",")}×${String(surface.heightMm / 10).replace(".", lang === "en" ? "." : ",")}`;
   const labels: StudioCanvasLabels = {
-    bleed: kind === "thermos" ? t("printZone", { size: sizeText }) : t("bleed", { mm: String(surface.bleedMm).replace(".", lang === "en" ? "." : ",") }),
+    bleed: kind === "thermos" ? t("printZone", { size: sizeText }) : spec.shape === "heart" ? studioPuzzleT(lang)("heartCut") : t("bleed", { mm: String(surface.bleedMm).replace(".", lang === "en" ? "." : ",") }),
     ...(kind === "thermos" ? { lid: t("lidEnd") } : { cutLine: t("cutLine") }),
     safeZone: kind === "apparel" ? t("printZone", { size: sizeText }) : t("safeZone"),
     handle: t("handle"),
@@ -851,7 +864,8 @@ export function StudioApp({
       {host ? null : <StudioLangSwitch className={screen ? "" : "max-[359px]:hidden"} />}
       {host ? null : <span className="hidden max-w-[220px] truncate text-sm font-bold xl:inline" title={product.name}>{product.name}</span>}
       {/* In a host the colour is chosen on the first step only. */}
-      {!host && hasColorChoice(colorChoices) ? (
+      {/* A puzzle's formats are cards with size, pieces and price in its own panel (`StudioPuzzleFormat`). */}
+      {!host && kind !== "puzzle" && hasColorChoice(colorChoices) ? (
         <div className="hidden items-center gap-1 md:flex lg:gap-1.5" role="group" aria-label={t("productColor")}>
           {colorChoices.map((c) => (
             <button

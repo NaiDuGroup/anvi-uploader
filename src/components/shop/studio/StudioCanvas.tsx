@@ -23,6 +23,7 @@ import { canvasMargin, fitCanvas, selectionPadding, type CanvasReserve } from "@
 import { mugViewZones } from "@/lib/studio/mugViews";
 import { snapBox, snapTargets, type SnapLine } from "@/lib/studio/snap";
 import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
+import { traceHeart } from "@/lib/puzzle/puzzleShape";
 
 /**
  * The Studio canvas (react-konva). The world group is in millimetres of the
@@ -129,6 +130,8 @@ function touchAngle(a: Touch, b: Touch): number {
 
 export function StudioCanvas(props: StudioCanvasProps) {
   const { doc, spec, assets, redrawKey, selectedId, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, backdrop = null } = props;
+  /** The heart puzzle: its cut line and the dimmed corners instead of the rectangles. */
+  const heart: boolean = spec.shape === "heart";
   const surface: StudioSurface = doc.surfaces.find((s) => s.id === spec.id) ?? doc.surfaces[0]!;
   const unprinted: ReadonlySet<string> = useMemo(() => {
     if (!samplesNotPrinted(spec, doc.templateId)) return new Set<string>();
@@ -600,7 +603,24 @@ export function StudioCanvas(props: StudioCanvasProps) {
           {/* Guides: print area, trim margin, safe zone, mug handle + seam, snapping lines. */}
           <Layer listening={false}>
             <Group x={ox} y={oy} scaleX={scale} scaleY={scale}>
-              {(spec.trimmed || spec.bleedShade) && surface.bleedMm > 0 ? (
+              {heart ? (
+                // The heart puzzle: everything outside the heart is cut off with the cardboard (the file stays a rectangle).
+                <Shape
+                  sceneFunc={(c, shape) => {
+                    const b: number = Math.max(0, surface.bleedMm);
+                    c.beginPath();
+                    // The file edge the other way round from the heart: the heart is left out of the fill.
+                    c.moveTo(0, 0);
+                    c.lineTo(0, H);
+                    c.lineTo(W, H);
+                    c.lineTo(W, 0);
+                    c.closePath();
+                    traceHeart(c, b, b, W - b * 2, H - b * 2);
+                    c.fillShape(shape);
+                  }}
+                  fill="rgba(255,255,255,0.62)"
+                />
+              ) : (spec.trimmed || spec.bleedShade) && surface.bleedMm > 0 ? (
                 // Business cards: the band outside the cut line is shaded — it is printed, then cut off (a puzzle: runs past its edge).
                 <Shape
                   sceneFunc={(c, shape) => {
@@ -668,17 +688,33 @@ export function StudioCanvas(props: StudioCanvasProps) {
                   </Group>
                 )
               ) : null}
+              {heart ? (
+                // The cut line is the heart; it is the edge whatever the bleed.
+                <Shape
+                  sceneFunc={(c, shape) => {
+                    const b: number = Math.max(0, surface.bleedMm);
+                    c.beginPath();
+                    traceHeart(c, b, b, W - b * 2, H - b * 2);
+                    c.strokeShape(shape);
+                  }}
+                  stroke={RED}
+                  strokeWidth={px(1.4)}
+                  dash={[px(5), px(4)]}
+                />
+              ) : null}
               {surface.bleedMm > 0 ? (
                 <>
-                  <Rect
-                    x={surface.bleedMm}
-                    y={surface.bleedMm}
-                    width={W - surface.bleedMm * 2}
-                    height={H - surface.bleedMm * 2}
-                    stroke={RED}
-                    strokeWidth={px(1.2)}
-                    dash={[px(5), px(4)]}
-                  />
+                  {heart ? null : (
+                    <Rect
+                      x={surface.bleedMm}
+                      y={surface.bleedMm}
+                      width={W - surface.bleedMm * 2}
+                      height={H - surface.bleedMm * 2}
+                      stroke={RED}
+                      strokeWidth={px(1.2)}
+                      dash={[px(5), px(4)]}
+                    />
+                  )}
                   {labels.lid && H > W ? (
                     // Beside the upright strip: above it is the lid.
                     <Text visible={ox > 100} text={labels.bleed} x={-px(98)} y={Math.max(0, (34 - oy) / scale)} width={px(88)} align="right" fontSize={px(11)} fontStyle="600" fill="rgba(20,33,61,0.6)" />
@@ -690,16 +726,31 @@ export function StudioCanvas(props: StudioCanvasProps) {
                   ) : null}
                 </>
               ) : null}
-              <Rect
-                x={surface.safeMm}
-                y={surface.safeMm}
-                width={W - surface.safeMm * 2}
-                height={H - surface.safeMm * 2}
-                stroke={BLUE}
-                strokeWidth={px(1.2)}
-                dash={[px(6), px(4)]}
-              />
-              {labels.lid ? null : <Text
+              {heart ? (
+                // Faces and letters: inside a smaller heart, the safe band in from the cut all round.
+                <Shape
+                  sceneFunc={(c, shape) => {
+                    const m: number = Math.max(0, surface.safeMm);
+                    c.beginPath();
+                    traceHeart(c, m, m, W - m * 2, H - m * 2);
+                    c.strokeShape(shape);
+                  }}
+                  stroke={BLUE}
+                  strokeWidth={px(1.2)}
+                  dash={[px(6), px(4)]}
+                />
+              ) : (
+                <Rect
+                  x={surface.safeMm}
+                  y={surface.safeMm}
+                  width={W - surface.safeMm * 2}
+                  height={H - surface.safeMm * 2}
+                  stroke={BLUE}
+                  strokeWidth={px(1.2)}
+                  dash={[px(6), px(4)]}
+                />
+              )}
+              {labels.lid || heart ? null : <Text
                 text={labels.safeZone}
                 x={surface.safeMm + px(4)}
                 // A low strip (pen): the label under the area (and its left / centre / right names) instead of over the design.

@@ -1,21 +1,28 @@
+import { puzzleShapeArea, tracePuzzleShape, type PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import type { StudioSurfaceSpec } from "./surfaces";
 
 /**
  * A photo puzzle drawn in 2D (Studio pictures, cart thumbnail, approval
  * preview): the print file cut to the blank (the bleed off every side), on
  * the background with a soft shadow, and the lines of its pieces over it.
- * No 3D: a flat puzzle on a table is what the customer gets. Client-safe
+ * A shaped puzzle (the heart) is drawn as that shape alone: what is outside
+ * it is cut off with the cardboard. No 3D: a flat puzzle on a table is what the customer gets. Client-safe
  * (canvas only), no assets to load.
  */
 
-/** Pieces of the puzzle sold on the shop (PROMO 29 × 40,5 cm). */
+/** Pieces when the format does not say (the PROMO 29 × 40,5 cm puzzle); each format names its own (`ShopOptionConfig.puzzle`). */
 export const PUZZLE_PIECES = 300;
 
-/** Columns × rows of `pieces` on a blank of this shape: pieces close to square. */
-export function puzzleGrid(widthMm: number, heightMm: number, pieces: number = PUZZLE_PIECES): { cols: number; rows: number } {
+/**
+ * Columns × rows of `pieces` on a blank of this size: pieces close to square.
+ * A shaped puzzle has its pieces inside the shape only, so the grid over its
+ * box has as many more cells as the box is larger than the shape.
+ */
+export function puzzleGrid(widthMm: number, heightMm: number, pieces: number = PUZZLE_PIECES, shape?: PuzzleShape | null): { cols: number; rows: number } {
   if (!(widthMm > 0 && heightMm > 0) || !(pieces > 1)) return { cols: 1, rows: 1 };
-  const cols: number = Math.max(1, Math.round(Math.sqrt((pieces * widthMm) / heightMm)));
-  const rows: number = Math.max(1, Math.round(pieces / cols));
+  const cells: number = pieces / puzzleShapeArea(shape);
+  const cols: number = Math.max(1, Math.round(Math.sqrt((cells * widthMm) / heightMm)));
+  const rows: number = Math.max(1, Math.round(cells / cols));
   return { cols, rows };
 }
 
@@ -39,9 +46,9 @@ function tabEdge(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: numb
   ctx.lineTo(x1, y1);
 }
 
-/** The cut lines of the pieces over a blank drawn at (x, y, w × h). */
-export function drawPuzzlePieces(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pieces: number = PUZZLE_PIECES): void {
-  const { cols, rows } = puzzleGrid(w, h, pieces);
+/** The cut lines of the pieces over a blank drawn at (x, y, w × h), inside its shape. */
+export function drawPuzzlePieces(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, pieces: number = PUZZLE_PIECES, shape?: PuzzleShape | null): void {
+  const { cols, rows } = puzzleGrid(w, h, pieces, shape);
   const cw: number = w / cols;
   const rh: number = h / rows;
   const line: number = Math.max(0.6, Math.min(cw, rh) * 0.035);
@@ -58,7 +65,7 @@ export function drawPuzzlePieces(ctx: CanvasRenderingContext2D, x: number, y: nu
   };
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x, y, w, h);
+  tracePuzzleShape(ctx, shape, x, y, w, h);
   ctx.clip();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -78,18 +85,20 @@ export function drawPuzzlePieces(ctx: CanvasRenderingContext2D, x: number, y: nu
 
 /**
  * The puzzle as it comes out: `design` (the whole print file of `spec`)
- * without its bleed, `fill` of the picture, centred, shadowed, with its pieces.
+ * without its bleed, `fill` of the picture, centred, shadowed, with the
+ * pieces of its format; a heart cut out of it.
  */
 export function drawPuzzleMockup(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   design: HTMLCanvasElement,
-  spec: Pick<StudioSurfaceSpec, "widthMm" | "heightMm" | "bleedMm">,
+  spec: Pick<StudioSurfaceSpec, "widthMm" | "heightMm" | "bleedMm" | "pieces" | "shape">,
   background: string | null,
   fill = 0.88,
-  pieces: number = PUZZLE_PIECES,
 ): void {
+  const pieces: number = spec.pieces ?? PUZZLE_PIECES;
+  const shape: PuzzleShape | null = spec.shape ?? null;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = background ?? "#ffffff";
   ctx.fillRect(0, 0, w, h);
@@ -108,14 +117,24 @@ export function drawPuzzleMockup(
   ctx.shadowBlur = Math.round(Math.max(w, h) * 0.025);
   ctx.shadowOffsetY = Math.round(Math.max(w, h) * 0.008);
   ctx.fillStyle = "#ffffff";
-  ctx.fillRect(x, y, dw, dh);
+  // The shadow follows the shape (a heart casts a heart).
+  ctx.beginPath();
+  tracePuzzleShape(ctx, shape, x, y, dw, dh);
+  ctx.fill();
   ctx.shadowColor = "transparent";
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
+  ctx.save();
+  ctx.beginPath();
+  tracePuzzleShape(ctx, shape, x, y, dw, dh);
+  ctx.clip();
   ctx.drawImage(design, sx, sy, sw, sh, x, y, dw, dh);
-  drawPuzzlePieces(ctx, x, y, dw, dh, pieces);
+  ctx.restore();
+  drawPuzzlePieces(ctx, x, y, dw, dh, pieces, shape);
   // The cardboard edge.
   ctx.strokeStyle = "rgba(20,33,61,0.18)";
   ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, dw - 1, dh - 1);
+  ctx.beginPath();
+  tracePuzzleShape(ctx, shape, x + 0.5, y + 0.5, dw - 1, dh - 1);
+  ctx.stroke();
 }

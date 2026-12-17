@@ -262,7 +262,10 @@ function DrawnMugView({ api, magic, bar }: { api: StudioEditorApi; magic: "cold"
 function puzzleFlatCaption(spec: StudioSurfaceSpec, lang: StudioEditorApi["lang"]): string {
   const n = (mm: number): string => String(Math.round(mm) / 10).replace(".", lang === "en" ? "." : ",");
   const b: number = Math.max(0, spec.bleedMm);
-  return studioPuzzleT(lang)("flatCaption", { w: n(spec.widthMm), h: n(spec.heightMm), bw: n(spec.widthMm - 2 * b), bh: n(spec.heightMm - 2 * b), mm: String(Math.round(b * 10) / 10).replace(".", lang === "en" ? "." : ",") });
+  const t = studioPuzzleT(lang);
+  const caption: string = t("flatCaption", { w: n(spec.widthMm), h: n(spec.heightMm), bw: n(spec.widthMm - 2 * b), bh: n(spec.heightMm - 2 * b), mm: String(Math.round(b * 10) / 10).replace(".", lang === "en" ? "." : ",") });
+  // The heart: the file is a rectangle, the puzzle is cut out of it.
+  return spec.shape === "heart" ? `${caption} ${t("heartCaption")}` : caption;
 }
 
 /** The puzzle drawn with its pieces, the bleed cut off: what comes out of the box. */

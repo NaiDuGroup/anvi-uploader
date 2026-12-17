@@ -1,4 +1,4 @@
-import type { StudioDoc } from "./document";
+import { scaleLayer, type StudioDoc } from "./document";
 import { surfaceBase, type StudioSurfaceSpec } from "./surfaces";
 
 /**
@@ -30,4 +30,27 @@ export function pillowToFormat(doc: StudioDoc, specs: readonly StudioSurfaceSpec
       return { ...surfaceBase(spec), background: s.background, layers };
     }),
   };
+}
+
+/**
+ * Puzzle: the design on another format (another print file: the heart, the
+ * magnetic one). Everything first grows or shrinks by the same factor, so the
+ * design fits the new file as it fitted the old; then it is shared out over
+ * the new proportions as `pillowToFormat` does — a photo over the whole file
+ * still fills it, texts and figures keep their (scaled) size. Turning the same
+ * file (lying / upright) is `pillowToFormat` alone: there nothing changes size.
+ */
+export function puzzleToSize(doc: StudioDoc, specs: readonly StudioSurfaceSpec[]): StudioDoc {
+  const scaled: StudioDoc = {
+    ...doc,
+    surfaces: doc.surfaces.map((s) => {
+      const spec: StudioSurfaceSpec | undefined = specs.find((x) => x.id === s.id);
+      if (!spec) return s;
+      const k: number = Math.min(spec.widthMm / s.widthMm, spec.heightMm / s.heightMm);
+      if (!(k > 0) || Math.abs(k - 1) < 1e-9) return s;
+      const to = { widthMm: s.widthMm * k, heightMm: s.heightMm * k };
+      return { ...s, ...to, layers: s.layers.map((l) => scaleLayer(l, s, to)) };
+    }),
+  };
+  return pillowToFormat(scaled, specs);
 }

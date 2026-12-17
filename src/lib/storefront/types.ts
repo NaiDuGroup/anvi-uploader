@@ -8,6 +8,7 @@ import type { ShopLfQuote } from "./largeFormat";
 import type { ShopPrintQuote } from "./printPrices";
 import type { PsQuoteLine } from "./printShop/pricing";
 import type { PillowFabric } from "@/lib/pillow/pillowFabric";
+import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 
 export type ShopCategorySlug =
   | "caiete"
@@ -182,6 +183,10 @@ export interface ShopVariant {
   blankCm?: { widthCm: number; heightCm: number };
   /** Puzzle: bleed of the print file past the blank, every side (mm). */
   bleedMm?: number;
+  /** Puzzle: pieces of this format (the drawn puzzle). */
+  pieces?: number;
+  /** Puzzle: cut out in this shape (the heart) from the rectangular print file. */
+  shape?: PuzzleShape;
   /** Pillow: retail surcharge for printing the back too (display only; the quote decides); null = one side only. */
   secondSidePrice?: number | null;
   /** Balance 0 (whatever the stock-check switch): sold «made to order», `madeToOrderDays` longer. */

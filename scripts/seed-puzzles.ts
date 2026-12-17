@@ -1,5 +1,5 @@
 /**
- * Puzzles on the stock: five formats in «Пазлы» (category `puzzles`, sublimation).
+ * Puzzles on the stock: six formats in «Пазлы» (category `puzzles`, sublimation).
  * The print file is the blank plus its bleed on every side and is kept as the
  * item's print size; the blank, the bleed and the sheet (A3) are in the
  * attributes (`src/lib/sublimation/flatSheet.ts`).
@@ -108,8 +108,8 @@ export const PUZZLES: readonly PuzzleSeedRow[] = [
     sellPrice: 170,
     purchaseCost: null,
     onShelf: 3,
-    forShop: false,
-    note: "Старый остаток. Только для студии и дилеров; выключить карточку, когда закончится.",
+    forShop: true,
+    note: "Магнитный пазл, 126 деталей. Продаётся и на anvi.md (формат товара «Пазл с вашим фото»).",
     nameRo: "Puzzle magnetic 18,5 × 27,5 cm",
     nameRu: "Пазл магнитный 18,5 × 27,5 см",
     nameEn: "Magnetic puzzle 18.5 × 27.5 cm",
@@ -129,6 +129,22 @@ export const PUZZLES: readonly PuzzleSeedRow[] = [
     nameRo: "Puzzle magnetic A3 27,7 × 30,7 cm",
     nameRu: "Пазл магнитный A3 27,7 × 30,7 см",
     nameEn: "Magnetic puzzle A3 27.7 × 30.7 cm",
+  },
+  {
+    sku: "PUZZLE-HEART-24X20",
+    sheet: "a3",
+    supplierCode: null,
+    blankWidthCm: 24,
+    blankHeightCm: 20,
+    bleedMm: 3,
+    sellPrice: 130,
+    purchaseCost: null,
+    onShelf: 0,
+    forShop: true,
+    note: "Пазл-сердце 24 × 20 см, 52 детали (PROMO, проформа 15724). Два на листе A3. Продаётся и на anvi.md.",
+    nameRo: "Puzzle inimă 24 × 20 cm, 52 piese",
+    nameRu: "Пазл сердце 24 × 20 см, 52 детали",
+    nameEn: "Heart puzzle 24 × 20 cm, 52 pieces",
   },
 ];
 

@@ -659,7 +659,8 @@ function HostStart({
   return (
     <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5 px-4 py-5 md:px-6">
       <ConstructorTitle title={tc("designTitle")} lead={price != null ? tc("designLead", { product: product.name, price: formatPrice(price, api.lang) }) : product.name} />
-      {hasColorChoice(colors) ? <HostVariants api={api} /> : null}
+      {/* A puzzle's formats are cards of their own (`StudioPuzzleFormat`), with the size, pieces and price. */}
+      {hasColorChoice(colors) && !puzzle ? <HostVariants api={api} /> : null}
       {pillow ? <StudioPillowNotes api={api} /> : null}
       {pillow ? <StudioPillowFormat api={api} /> : null}
       {puzzle ? <StudioPuzzleFormat api={api} /> : null}

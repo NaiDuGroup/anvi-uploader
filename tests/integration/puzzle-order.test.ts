@@ -1,5 +1,5 @@
 /**
- * Puzzles: the seed (five formats, opening stock once), staff and dealer
+ * Puzzles: the seed (six formats, opening stock once), staff and dealer
  * orders of a format (sizes frozen on the line, stock taken from the item,
  * a dealer without a dealer price waits for the studio), a dealer's
  * «Другое изделие» turned into a puzzle by staff with its file kept, and the
@@ -128,7 +128,7 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
     await prisma.$disconnect();
   });
 
-  it("seed: five formats with sizes and prices, the opening stock written once", async () => {
+  it("seed: six formats with sizes and prices, the opening stock written once", async () => {
     const dry = await seedPuzzles(prisma, false);
     expect(dry.some((l) => l.startsWith("= exists  category puzzles"))).toBe(true);
     await seedPuzzles(prisma, true);
@@ -136,7 +136,7 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
       where: { sku: { in: PUZZLES.map((p) => p.sku) } },
       include: { item: { include: { category: true } } },
     });
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(PUZZLES.length);
     for (const r of rows) variant.set(r.sku, r.id);
     for (const r of rows) stockBefore.set(r.id, r.stockQuantity.toString());
     const before = new Map<string, number>();
@@ -150,6 +150,11 @@ describe.skipIf(!isLocalDb)("integration: puzzles", () => {
       const opening = await prisma.stockMovement.findMany({
         where: { variantId: id, note: { startsWith: OPENING_NOTE_PREFIX } },
       });
+      // Nothing on the shelf (the heart): no movement to write.
+      if (p.onShelf === 0) {
+        expect(opening).toHaveLength(0);
+        continue;
+      }
       expect(opening).toHaveLength(1);
       expect(opening[0]!.kind).toBe("INVENTORY_ADJUSTMENT");
       expect(Number(opening[0]!.delta)).toBe(p.onShelf);

@@ -2,7 +2,7 @@ import { SHOP_PRODUCTS, type ShopProductConfig } from "@/lib/storefront/catalogC
 
 /**
  * The puzzle of the walk-in page («Загрузка на печать» → «Пазл», `/puzzle`):
- * the same PROMO puzzle and constructor as on anvi.md. Like `/pillow` it is the
+ * the same formats (classic PROMO, heart, magnetic) and constructor as on anvi.md. Like `/pillow` it is the
  * studio's own service: it follows the stock card (active item and variant),
  * not «Показывать на сайте», which is about anvi.md only. The other puzzle
  * cards (staff and dealers) are never offered here. Pure.

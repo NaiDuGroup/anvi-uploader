@@ -3,8 +3,9 @@
  * lying and an upright photo, the cart and the checkout (pay at pickup, the
  * fake payment of the local run), the print file the workshop gets; a tiny
  * photo stopped; the page and the steps on a 320 px phone in ro / ru / en; the
- * walk-in page /puzzle. Makes the PROMO puzzle card in the LOCAL database when
- * it has none and removes what it made after.
+ * walk-in page /puzzle. The heart and the magnetic formats: the picker, the
+ * heart's mask, their print files on both sites. Makes the three puzzle cards
+ * in the LOCAL database when it has none and puts back what it changed after.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -25,39 +26,51 @@ function databaseUrl(): string {
 const DB_URL = databaseUrl();
 const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(DB_URL);
 const SKU = "PUZZLE-PROMO-A3-300";
+const HEART = "PUZZLE-HEART-24X20";
+const MAGNET = "PUZZLE-MAGNET-185X275";
 const SLUG = "puzzle-cu-fotografie";
 const CART = "anvi_shop_cart_v1";
 const phoneDigits = Date.now().toString().slice(-7);
 const orderPhone = `+3736${phoneDigits}`;
 let prisma: PrismaClient;
-let itemId: string | null = null;
-let stockBefore: unknown = null;
+/** Cards this run made (removed after) and the stock / price of the ones it found (put back). */
+const madeItems: string[] = [];
+const before = new Map<string, { stockQuantity: unknown; sellPrice: unknown }>();
+
+/** The three formats as on production (2026-12-17). */
+const CARDS = [
+  { sku: SKU, price: 220, names: ["Puzzle A3 29 × 40,5 cm, 300 piese", "Пазл A3 29 × 40,5 см, 300 деталей", "Puzzle A3 29 × 40.5 cm, 300 pieces"], attributes: { printWidthCm: 29.6, printHeightCm: 41.1, blankWidthCm: 29, blankHeightCm: 40.5, bleedMm: 3, sheetFormat: "a3" } },
+  { sku: HEART, price: 130, names: ["Puzzle inimă 24 × 20 cm, 52 piese", "Пазл сердце 24 × 20 см, 52 детали", "Heart puzzle 24 × 20 cm, 52 pieces"], attributes: { printWidthCm: 24.6, printHeightCm: 20.6, blankWidthCm: 24, blankHeightCm: 20, bleedMm: 3, sheetFormat: "a3" } },
+  { sku: MAGNET, price: 170, names: ["Puzzle magnetic 18,5 × 27,5 cm", "Пазл магнитный 18,5 × 27,5 см", "Magnetic puzzle 18.5 × 27.5 cm"], attributes: { printWidthCm: 19.5, printHeightCm: 28.5, blankWidthCm: 18.5, blankHeightCm: 27.5, bleedMm: 5, sheetFormat: "a3" } },
+] as const;
 
 test.use({ viewport: { width: 375, height: 780 }, hasTouch: true, isMobile: true });
 
 test.beforeAll(async () => {
   test.skip(!isLocalDb || process.env.SHOP_STUDIO_EDITOR !== "1", "local database and SHOP_STUDIO_EDITOR=1 only");
   prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
-  const there = await prisma.stockVariant.findUnique({ where: { sku: SKU } });
-  if (there) {
-    stockBefore = there.stockQuantity;
-    await prisma.stockVariant.update({ where: { id: there.id }, data: { stockQuantity: 20, sellPrice: 220 } });
-    return;
-  }
   const category = await prisma.stockCategory.findUniqueOrThrow({ where: { code: "puzzles" } });
-  const item = await prisma.stockItem.create({
-    data: {
-      categoryId: category.id,
-      sku: SKU,
-      nameRo: "Puzzle A3 29 × 40,5 cm, 300 piese",
-      nameRu: "Пазл A3 29 × 40,5 см, 300 деталей",
-      nameEn: "Puzzle A3 29 × 40.5 cm, 300 pieces",
-      isSellable: true,
-      attributes: { printWidthCm: 29.6, printHeightCm: 41.1, blankWidthCm: 29, blankHeightCm: 40.5, bleedMm: 3, sheetFormat: "a3" },
-      variants: { create: { sku: SKU, sellPrice: 220, stockQuantity: 20 } },
-    },
-  });
-  itemId = item.id;
+  for (const c of CARDS) {
+    const there = await prisma.stockVariant.findUnique({ where: { sku: c.sku } });
+    if (there) {
+      before.set(there.id, { stockQuantity: there.stockQuantity, sellPrice: there.sellPrice });
+      await prisma.stockVariant.update({ where: { id: there.id }, data: { stockQuantity: 20, sellPrice: c.price } });
+      continue;
+    }
+    const item = await prisma.stockItem.create({
+      data: {
+        categoryId: category.id,
+        sku: c.sku,
+        nameRo: c.names[0],
+        nameRu: c.names[1],
+        nameEn: c.names[2],
+        isSellable: true,
+        attributes: c.attributes,
+        variants: { create: { sku: c.sku, sellPrice: c.price, stockQuantity: 20 } },
+      },
+    });
+    madeItems.push(item.id);
+  }
 });
 
 test.afterAll(async () => {
@@ -68,8 +81,8 @@ test.afterAll(async () => {
   await prisma.order.deleteMany({ where: { id: { in: ids } } });
   const customers = orders.flatMap((o) => (o.shopCustomerId ? [o.shopCustomerId] : []));
   if (customers.length) await prisma.shopCustomer.deleteMany({ where: { id: { in: customers } } }).catch(() => undefined);
-  if (itemId) await prisma.stockItem.deleteMany({ where: { id: itemId } });
-  else if (stockBefore != null) await prisma.stockVariant.update({ where: { sku: SKU }, data: { stockQuantity: stockBefore as never } });
+  if (madeItems.length) await prisma.stockItem.deleteMany({ where: { id: { in: madeItems } } });
+  for (const [id, was] of before) await prisma.stockVariant.update({ where: { id }, data: { stockQuantity: was.stockQuantity as never, sellPrice: was.sellPrice as never } });
   await prisma.$disconnect();
 });
 
@@ -111,11 +124,11 @@ async function designWith(page: Page, file: Awaited<ReturnType<typeof photo>>) {
 }
 
 /** «Проверка», approval, the cart; the checkout at pickup; the order as stored. */
-async function orderIt(page: Page) {
+async function orderIt(page: Page, price = 220) {
   await next(page).tap();
   await expect(step(page)).toHaveText("Проверка");
   await expect(page.locator("[data-studio-verify-puzzle]")).toBeVisible();
-  await expect(page.locator("[data-studio-total]")).toHaveText(/220/, { timeout: 30_000 });
+  await expect(page.locator("[data-studio-total]")).toHaveText(new RegExp(String(price)), { timeout: 30_000 });
   await page.locator("[data-studio-approve]").check();
   await next(page).tap();
   await expect(page.locator("[data-studio-added]")).toBeVisible({ timeout: 60_000 });
@@ -134,7 +147,7 @@ async function orderIt(page: Page) {
   expect((await answer).status()).toBeLessThan(300);
   await expect(page).toHaveURL(/\/comanda\//, { timeout: 30_000 });
   const order = await prisma.order.findFirstOrThrow({ where: { phone: { contains: phoneDigits }, source: "shop" }, orderBy: { createdAt: "desc" }, include: { orderLines: { include: { files: true } } } });
-  expect(Number(order.price)).toBe(220);
+  expect(Number(order.price)).toBe(price);
   expect(order.orderLines[0]!.productType).toBe("sublimation_print");
   const file = order.orderLines[0]!.files[0]!;
   return readFileSync(path.resolve(__dirname, "../../.local-uploads", file.fileUrl));
@@ -226,4 +239,61 @@ test("print.anvi.md /puzzle: the tile, the steps and an order on the walk-in pag
   expect(Number(order.price)).toBe(220);
   const bytes = readFileSync(path.resolve(__dirname, "../../.local-uploads", order.orderLines[0]!.files[0]!.fileUrl));
   expect(await sharp(bytes).metadata()).toMatchObject({ width: 3496, height: 4854 });
+});
+
+test("the heart from anvi.md: the format cards, the heart's mask and note, a lying 24,6 × 20,6 cm file even from an upright photo", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.goto(`/shop/p/${SLUG}?lang=ru`);
+  const sizes = page.locator("[data-puzzle-sizes]").first();
+  await expect(sizes.locator("[data-puzzle-size]")).toHaveCount(3);
+  await expect(sizes).toContainText("Сердце");
+  await expect(sizes).toContainText("52 детали");
+  await expect(sizes).toContainText("126 деталей");
+  await sizes.locator('[data-puzzle-size="heart"]').tap();
+  await expect(sizes.locator('[data-puzzle-size="heart"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-shop-puzzle-heart]")).toBeVisible();
+  // No photos on the card yet: the heart is drawn.
+  await expect(page.locator('[data-shop-puzzle-outline="heart"]')).toBeVisible();
+  await page.getByRole("link", { name: /Создать в редакторе/ }).tap();
+  await expect(step(page)).toHaveText("Дизайн", { timeout: 30_000 });
+  // The heart only lies: no lying / upright switch, its note instead.
+  await expect(page.locator('[data-puzzle-size="heart"]').first()).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-studio-puzzle-heart]").first()).toBeVisible();
+  await expect(page.locator("[data-studio-puzzle-formats]")).toHaveCount(0);
+  await page.locator("[data-studio-start-photo]").setInputFiles(await photo(2100, 2800, "heart.jpg"));
+  await expect(step(page)).toHaveText("Оформление", { timeout: 30_000 });
+  await expect(page.locator("[data-studio-personalise] [data-studio-puzzle-edge]")).toContainText("сердц");
+  const bytes = await orderIt(page, 130);
+  expect(await sharp(bytes).metadata()).toMatchObject({ format: "png", width: 2906, height: 2433, density: 300 });
+  const order = await prisma.order.findFirstOrThrow({ where: { phone: { contains: phoneDigits }, source: "shop" }, orderBy: { createdAt: "desc" }, include: { orderLines: true } });
+  expect((order.orderLines[0]!.sublimationLineData as { item?: { sku?: string } }).item?.sku).toBe(HEART);
+});
+
+test("print.anvi.md /puzzle: the magnetic format picked on the first step, an upright 19,5 × 28,5 cm file at 170", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => localStorage.setItem("print-upload-lang", "ru"));
+  await page.goto("/puzzle");
+  await expect(next(page)).toBeVisible({ timeout: 30_000 });
+  const cards = page.locator("[data-puzzle-sizes] [data-puzzle-size]");
+  await expect(cards).toHaveCount(3);
+  await cards.nth(2).tap();
+  await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-studio-puzzle-formats]").first()).toBeVisible();
+  await page.locator("[data-studio-start-photo]").setInputFiles(await photo(2100, 2900, "magnet.jpg"));
+  await expect(page.locator("[data-studio-personalise]")).toBeVisible({ timeout: 30_000 });
+  await next(page).tap();
+  await page.locator("[data-studio-approve]").check();
+  await next(page).tap();
+  await expect(page.getByTestId("walkin-summary")).toContainText("Магнитный");
+  await page.locator('input[type="tel"]').first().fill(`069${phoneDigits.slice(-6)}`);
+  await page.getByTestId("upload-gdpr-checkbox").check();
+  const answer = page.waitForResponse((r) => r.url().endsWith("/api/orders") && r.request().method() === "POST");
+  await page.getByTestId("walkin-submit").tap();
+  expect((await answer).status()).toBe(201);
+  await expect(page.getByText("Заказ отправлен")).toBeVisible({ timeout: 15_000 });
+  const order = await prisma.order.findFirstOrThrow({ where: { phone: { contains: phoneDigits.slice(-6) } }, orderBy: { createdAt: "desc" }, include: { orderLines: { include: { files: true } } } });
+  expect(Number(order.price)).toBe(170);
+  expect((order.orderLines[0]!.sublimationLineData as { item?: { sku?: string } }).item?.sku).toBe(MAGNET);
+  const bytes = readFileSync(path.resolve(__dirname, "../../.local-uploads", order.orderLines[0]!.files[0]!.fileUrl));
+  expect(await sharp(bytes).metadata()).toMatchObject({ width: 2303, height: 3366 });
 });

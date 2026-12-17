@@ -28,11 +28,12 @@ const OLD_A3: SizeCm = { widthCm: 43, heightCm: 31 };
 const A4: SizeCm = { widthCm: 30.7, heightCm: 22 };
 const MAGNET: SizeCm = { widthCm: 19.5, heightCm: 28.5 };
 const MAGNET_A3: SizeCm = { widthCm: 28.7, heightCm: 31.7 };
+const HEART: SizeCm = { widthCm: 24.6, heightCm: 20.6 };
 
 describe("puzzle sizes", () => {
-  it("print file = blank + bleed on every side, for the five formats of the seed", () => {
+  it("print file = blank + bleed on every side, for the six formats of the seed", () => {
     const files = PUZZLES.map((p) => printFileSizeCm({ widthCm: p.blankWidthCm, heightCm: p.blankHeightCm }, p.bleedMm));
-    expect(files).toEqual([PROMO, OLD_A3, A4, MAGNET, MAGNET_A3]);
+    expect(files).toEqual([PROMO, OLD_A3, A4, MAGNET, MAGNET_A3, HEART]);
   });
 
   it("card attributes: blank, bleed and sheet (A3 when not set or unknown)", () => {
@@ -79,10 +80,24 @@ describe("artwork proportions and resolution", () => {
 
 describe("puzzle sheet layout (300 DPI, no allowance, 0.2 cm apart)", () => {
   it("how many of each format fit A3 and A3+", () => {
-    const a3 = [PROMO, OLD_A3, A4, MAGNET, MAGNET_A3].map((s) => puzzleSheetCapacity(s, "a3"));
-    const a3plus = [PROMO, OLD_A3, A4, MAGNET, MAGNET_A3].map((s) => puzzleSheetCapacity(s, "a3plus"));
-    expect(a3).toEqual([1, 0, 1, 2, 1]);
-    expect(a3plus).toEqual([1, 1, 2, 2, 1]);
+    const a3 = [PROMO, OLD_A3, A4, MAGNET, MAGNET_A3, HEART].map((s) => puzzleSheetCapacity(s, "a3"));
+    const a3plus = [PROMO, OLD_A3, A4, MAGNET, MAGNET_A3, HEART].map((s) => puzzleSheetCapacity(s, "a3plus"));
+    expect(a3).toEqual([1, 0, 1, 2, 1, 2]);
+    expect(a3plus).toEqual([1, 1, 2, 2, 1, 2]);
+  });
+
+  it("two hearts share an A3 at their exact (rectangular) file size, one above the other, apart", () => {
+    const l = computeFlatSheetLayout({ count: 2, size: HEART, geometry: puzzleSheetGeometry("a3"), dpi: PUZZLE_SHEET_DPI });
+    const [a, b] = l.slots;
+    expect(l.slots).toHaveLength(2);
+    expect([a!.designWidthPx, a!.designHeightPx].sort()).toEqual([cmToPx(24.6, 300), cmToPx(20.6, 300)].sort());
+    for (const s of [a!, b!]) {
+      expect(s.designXPx).toBeGreaterThanOrEqual(0);
+      expect(s.designYPx).toBeGreaterThanOrEqual(0);
+      expect(s.designXPx + s.designWidthPx).toBeLessThanOrEqual(l.sheetWidthPx);
+      expect(s.designYPx + s.designHeightPx).toBeLessThanOrEqual(l.sheetHeightPx);
+    }
+    expect(b!.designYPx).toBeGreaterThanOrEqual(a!.designYPx + a!.designHeightPx + cmToPx(0.2, 300));
   });
 
   it("two magnetic puzzles share an A3, turned, at their exact size, inside the sheet and apart", () => {
@@ -152,6 +167,15 @@ describe("puzzleLineTiles / puzzleBatchFromSection", () => {
     expect(puzzleLineTiles(line({}, []))).toEqual({ problem: { code: "no_file" } });
     expect(puzzleLineTiles(line({}, [file()], { noPrice: true }))).toEqual({ problem: { code: "no_price" } });
     expect(puzzlesDict("ru").sheets.problem({ code: "too_big", sheet: "a3", size: OLD_A3 })).toContain("не помещается на лист A3");
+  });
+
+  it("heart lines from the shop: three hearts make one A3 of two and one of one", () => {
+    const hearts = line({ quantity: 3, printSize: HEART, sheet: "a3", itemName: "Пазл сердце 24 × 20 см, 52 детали" }, [file(1, "h")]);
+    const b = puzzleBatchFromSection(section([hearts]));
+    expect(b.problems).toEqual([]);
+    expect(b.sheets.map((s) => s.map((t) => t.file.id))).toEqual([["h", "h"], ["h"]]);
+    expect(b.sheets.flat().every((t) => t.printSize === HEART && t.sheet === "a3")).toBe(true);
+    expect(puzzleSheetCounts(b.sheets)).toEqual({ a3: 2 });
   });
 
   it("sheets: one size and sheet each, as many as fit, in board order", () => {

@@ -167,7 +167,7 @@ export function StudioPersonalise({
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {pillow ? <StudioPillowFormat api={api} /> : null}
         {pillow ? <StudioPillowSides api={api} block /> : null}
-        {api.kind === "puzzle" ? <StudioPuzzleFormat api={api} /> : null}
+        {api.kind === "puzzle" ? <StudioPuzzleFormat api={api} heartNote={false} /> : null}
         {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
         {layout && (canTurn || api.doc.kept) ? null : keptNote}
         {layout && (canTurn || api.doc.kept) ? (

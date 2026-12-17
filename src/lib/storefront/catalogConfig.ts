@@ -13,6 +13,7 @@ import { SHOP_STOCK_PRODUCTS } from "./catalogStock";
 import { compareSizes } from "./sizes";
 import { pickLocalized, type Localized, type ShopLang } from "./i18n";
 import { pillowFabricOfSku, type PillowFabric } from "@/lib/pillow/pillowFabric";
+import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import { flatSheetCardSpec } from "@/lib/sublimation/flatSheet";
 import { colorInStock, inStock, isMadeToOrder, SHOP_MADE_TO_ORDER_DAYS, wholeStock } from "./stock";
 
@@ -70,6 +71,12 @@ export interface ShopOptionConfig {
   images?: string[];
   /** Published from the stock item card («Показывать на сайте», `shopListing.ts`), not from this file. */
   fromStock?: true;
+  /**
+   * Puzzle format: its pieces (the drawn puzzle; the label says them too) and
+   * its shape — a heart is cut out of the card's rectangular print file. The
+   * print file, blank and bleed come from the card.
+   */
+  puzzle?: { pieces: number; shape?: PuzzleShape };
 }
 
 interface BaseProductConfig {
@@ -1099,7 +1106,7 @@ export function mapShopProduct(
       let studioPrintCm: { widthCm: number; heightCm: number } | undefined;
       const layoutCm = catalogLayoutCm(config.kind, item.attributes);
       let pillow: Pick<ShopVariant, "fabric" | "printCm" | "secondSidePrice"> | undefined;
-      let puzzle: Pick<ShopVariant, "printCm" | "blankCm" | "bleedMm"> | undefined;
+      let puzzle: Pick<ShopVariant, "printCm" | "blankCm" | "bleedMm" | "pieces" | "shape"> | undefined;
       if (config.studioKind === "puzzle") {
         // The exact print file of the card (blank + bleed); without one the puzzle cannot be printed, so it is not sold.
         const area = stockItemPrintArea(item.attributes);
@@ -1109,6 +1116,8 @@ export function mapShopProduct(
           printCm: { widthCm: area.widthCm, heightCm: area.heightCm },
           ...(card.blank ? { blankCm: card.blank } : {}),
           ...(card.bleedMm != null ? { bleedMm: card.bleedMm } : {}),
+          ...(opt.puzzle ? { pieces: opt.puzzle.pieces } : {}),
+          ...(opt.puzzle?.shape ? { shape: opt.puzzle.shape } : {}),
         };
         uvArea ??= puzzle.printCm ?? null;
       } else if (config.studioKind === "pillow") {
