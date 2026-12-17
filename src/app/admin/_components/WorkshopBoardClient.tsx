@@ -62,6 +62,7 @@ import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBa
 import { exactSheetDict } from "@/lib/i18n/puzzles";
 import type { ExactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 import { FileThumbnailStrip, OpenFileContext, type LightboxFile } from "./workshopBoard/BoardFiles";
+import { firstVisibleBoardCard, waitForElement } from "@/lib/workshopBoard/waitForElement";
 import { BOARD_HIGHLIGHT_MS, BoardOrderPanelContext, useBoardOrderPanel, type BoardOrderHighlight } from "./workshopBoard/orderPanelContext";
 import { orderLinesOnBoard } from "@/lib/workshopBoard/orderOverviewAccess";
 import { TypeOverviewGrid } from "./workshopBoard/TypeOverviewGrid";
@@ -1555,16 +1556,32 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
     setHighlight({ orderId, nonce: Date.now() });
   }, [panelOrder, sections, activeTypes, setActiveTypes]);
   // After the groups expanded: scroll to the first card of the order, then let the highlight fade.
+  // A collapsed section / UV-DTF block / subcategory opens in the same moment and React may
+  // render it over several frames, so wait until the card is really in the page (up to 5 s).
   useEffect(() => {
     if (!highlight) return;
-    const frame = requestAnimationFrame(() => {
-      const el = document.querySelector(`[data-board-order="${CSS.escape(highlight.orderId)}"]`);
-      el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
-    const timer = setTimeout(() => setHighlight(null), BOARD_HIGHLIGHT_MS);
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const selector = `[data-board-order="${CSS.escape(highlight.orderId)}"]`;
+    const cancel = waitForElement(
+      () => firstVisibleBoardCard(document.querySelectorAll<HTMLElement>(selector)),
+      (el) => {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        // A long smooth scroll can be cut short by cards still growing above: check and jump.
+        timers.push(
+          setTimeout(() => {
+            const r = el.getBoundingClientRect();
+            if (el.isConnected && (r.bottom < 0 || r.top > window.innerHeight)) {
+              el.scrollIntoView({ block: "center" });
+            }
+          }, 1200),
+        );
+        timers.push(setTimeout(() => setHighlight(null), BOARD_HIGHLIGHT_MS));
+      },
+      { timeoutMs: 5000, onTimeout: () => setHighlight(null) },
+    );
     return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(timer);
+      cancel();
+      timers.forEach(clearTimeout);
     };
   }, [highlight]);
   const orderPanelApi = useMemo(
