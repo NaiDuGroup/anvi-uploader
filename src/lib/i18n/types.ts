@@ -2717,6 +2717,11 @@ export interface TranslationDictionary {
     navLink: string;
     refresh: string;
     emptyBoard: string;
+    /** The search found nothing: «Ничего не найдено по «…»». */
+    searchNothingFound: (query: string) => string;
+    /** Group card collapse toggle (aria-label / title). */
+    groupCollapse: string;
+    groupExpand: string;
     emptySection: string;
     /** Section header labels by product type. */
     sectionLf: string;
@@ -3084,16 +3089,20 @@ export interface TranslationDictionary {
     sendNotebookSectionDone: string;
     /** Red-panel headline shown when batchesGenerated===0 && statusesUpdated===0. */
     sendNotebookSectionFailedTitle: string;
-    /** Result bullet: "M PNG скачано / сохранено в историю". */
+    /** Result bullet: "M PNG скачано" (the download only). */
     sendNotebookSectionResultGenerated: (count: number) => string;
+    /** Result bullet: PNGs also saved to the 6-month history. */
+    sendNotebookSectionResultHistorySaved: (count: number) => string;
     /** Result bullet: "K заказов переведено в WORKSHOP_PRINTING". */
     sendNotebookSectionResultStatuses: (count: number) => string;
-    /** Warning bullet when something misfired. */
-    sendNotebookSectionResultWarnings: (
-      composeOrFetch: number,
-      statuses: number,
-      uploads: number,
-    ) => string;
+    /** Warning: source files that did not download. */
+    sendNotebookSectionResultFilesFailed: (count: number) => string;
+    /** Warning: layouts (PNGs) that were not built. */
+    sendNotebookSectionResultLayoutsFailed: (count: number) => string;
+    /** Warning: order status updates that failed. */
+    sendNotebookSectionResultStatusesFailed: (count: number) => string;
+    /** Warning: downloaded PNGs not saved to the history (like the mug sheets). */
+    sendNotebookSectionResultHistoryFailed: (count: number) => string;
     /**
      * Auto-batcher CTA on the mug section header + modal copy. Same flow as
      * the notebook one, but the output is an A4 sublimation sheet holding two

@@ -20,3 +20,20 @@ describe("line status client errors", () => {
     await expect(patchOrderLineStatus("o1", ["l1"], "PRINTING")).rejects.toMatchObject({ status: 500, serverMessage: null });
   });
 });
+
+describe("markLinesPrinting counts the lines moved (UV-DTF film result)", () => {
+  it("counts lines of the orders that answered OK, not the failed ones", async () => {
+    const { markLinesPrinting } = await import("./lineStatusClient");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => new Response("{}", { status: String(url).includes("/o2/") ? 500 : 200 })),
+    );
+    const r = await markLinesPrinting([
+      { orderId: "o1", orderLineId: "a" },
+      { orderId: "o1", orderLineId: "b" },
+      { orderId: "o2", orderLineId: "c" },
+      { orderId: "o3", orderLineId: "d" },
+    ]);
+    expect(r).toEqual({ updated: 2, failed: 1, linesUpdated: 3 });
+  });
+});

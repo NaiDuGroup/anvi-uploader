@@ -17,6 +17,7 @@ import {
   hasUvDtfLines,
   parseFilmGapMm,
   pickFilmLines,
+  uvDtfLinesToMarkPrinting,
   type DtfFilmTransfers,
   type FilmLineChoice,
 } from "@/lib/dtf/dtfFilmLayout";
@@ -27,8 +28,10 @@ import type {
   DtfFilmSpec,
   DtfLineFacts,
   WorkshopBoardGroup,
+  WorkshopBoardLine,
 } from "@/lib/workshopBoard/types";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { markLinesPrinting } from "@/lib/workshopBoard/lineStatusClient";
 import { Button } from "@/components/ui/button";
 
 const DTF_FILM_URL = "/api/workshop-board/dtf-film";
@@ -268,10 +271,13 @@ function DtfFilmLayoutModal({
   group,
   onClose,
   method = "dtf",
+  onLinesMoved,
 }: {
   group: WorkshopBoardGroup;
   onClose: () => void;
   method?: FilmMethod;
+  /** UV-DTF: some lines went to «Печатается» (the board refreshes). */
+  onLinesMoved?: () => void;
 }) {
   useBodyScrollLock();
   const { t, locale } = useLanguageStore();
@@ -374,9 +380,15 @@ function DtfFilmLayoutModal({
     film.missingArtworkCount === 0 &&
     !vectorBlocked;
 
+  // UV-DTF: the result of the last download — lines moved to «Печатается», orders that failed.
+  const [moved, setMoved] = useState<{ lines: number; failedOrders: number } | null>(null);
+
   async function download(): Promise<void> {
     setBusy(true);
     setError(null);
+    setMoved(null);
+    // The waiting lines on this film, taken now (a refresh during the build must not change them).
+    const toPrinting: WorkshopBoardLine[] = uvDtf ? uvDtfLinesToMarkPrinting(group.lines, appliedSelected) : [];
     try {
       const { files } = await postDtfFilm<{ files: { downloadUrl: string }[] }>(
         "pdf",
@@ -394,6 +406,15 @@ function DtfFilmLayoutModal({
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();
+      }
+      // Built and stored: like «Собрать», the ticked waiting lines go to «Печатается» (owner, 2026-12-18).
+      if (toPrinting.length > 0) {
+        // Keep the film's ticks as laid out: the moved lines must not untick themselves on the refresh
+        // (a line already printing is unticked by default) and ask for a new layout.
+        setOverrides((prev) => ({ ...prev, ...Object.fromEntries([...appliedSelected].map((id) => [id, true])) }));
+        const r = await markLinesPrinting(toPrinting);
+        setMoved({ lines: r.linesUpdated, failedOrders: r.failed });
+        if (r.updated > 0) onLinesMoved?.();
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : copy.downloadFailed);
@@ -516,6 +537,12 @@ function DtfFilmLayoutModal({
           <p className="mt-2 text-[11px] text-amber-700">{t.workshopBoard.layoutPartsNotice(preview.partCount)}</p>
         )}
         {error && <p className="mt-2 text-[11px] text-red-600">{error}</p>}
+        {moved && (
+          <div data-testid="uv-dtf-film-moved" className="mt-2 space-y-0.5 text-[11px]">
+            {moved.lines > 0 && <p className="text-emerald-700">{t.uv.workshop.filmLinesPrinting(moved.lines)}</p>}
+            {moved.failedOrders > 0 && <p className="text-red-600">{t.uv.workshop.filmStatusesFailed(moved.failedOrders)}</p>}
+          </div>
+        )}
 
         <div className="mt-3 flex justify-end">
           <Button
@@ -556,24 +583,32 @@ export function DtfFilmLayoutButton({ group }: { group: WorkshopBoardGroup }) {
   );
 }
 
-/** UV section action: nests the UV-DTF stickers of the board onto the 30 cm film. */
-export function UvDtfFilmLayoutButton({ group }: { group: WorkshopBoardGroup }) {
+/**
+ * UV section action: nests the UV-DTF stickers of the board onto the 30 cm film.
+ * Only the button: the modal lives at the board root (`UvDtfFilmLayoutModal`),
+ * so a board refresh that moves this button (one item ↔ several items shown)
+ * never closes it or drops the operator's ticks (QA 2026-12-17).
+ */
+export function UvDtfFilmLayoutButton({ group, onOpen }: { group: WorkshopBoardGroup; onOpen: () => void }) {
   const { t } = useLanguageStore();
-  const [open, setOpen] = useState<boolean>(false);
   if (!hasUvDtfLines(group.lines)) return null;
   return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        type="button"
-        onClick={() => setOpen(true)}
-        className="h-7 px-2 text-xs"
-      >
-        <ScanLine className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        {t.uv.workshop.filmLayout}
-      </Button>
-      {open && <DtfFilmLayoutModal group={group} method="uv_dtf" onClose={() => setOpen(false)} />}
-    </>
+    <Button variant="outline" size="sm" type="button" onClick={onOpen} className="h-7 px-2 text-xs">
+      <ScanLine className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      {t.uv.workshop.filmLayout}
+    </Button>
   );
+}
+
+/** «Раскладка UV-DTF»: every UV-DTF line of the film group; kept open across board refreshes. */
+export function UvDtfFilmLayoutModal({
+  group,
+  onClose,
+  onLinesMoved,
+}: {
+  group: WorkshopBoardGroup;
+  onClose: () => void;
+  onLinesMoved?: () => void;
+}) {
+  return <DtfFilmLayoutModal group={group} method="uv_dtf" onClose={onClose} onLinesMoved={onLinesMoved} />;
 }

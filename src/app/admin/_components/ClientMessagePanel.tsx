@@ -39,6 +39,7 @@ export default function ClientMessagePanel({
   variant = "drawer",
   headerExtra,
   onLoaded,
+  topSlot,
 }: {
   orderId: string;
   orderNumber: number;
@@ -50,6 +51,8 @@ export default function ClientMessagePanel({
   headerExtra?: ReactNode;
   /** After each successful load (the chat is read). */
   onLoaded?: () => void;
+  /** Shown under the header (Входящие: «О заказе»). */
+  topSlot?: ReactNode;
 }) {
   const inline = variant === "inline";
   useBodyScrollLock(!inline);
@@ -174,6 +177,7 @@ export default function ClientMessagePanel({
           </div>
         </div>
 
+        {topSlot}
         <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
           {!loadedOnce ? <ChatLoadingSkeleton /> : null}
           {loadedOnce && messages.length === 0 && (

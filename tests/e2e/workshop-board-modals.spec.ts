@@ -30,6 +30,12 @@ const UV_DTF_LINE = JSON.parse(
   readFileSync(path.resolve(__dirname, "../fixtures/uv-dtf-stickers-line.json"), "utf8"),
 ) as object;
 
+function directUvLine(): object {
+  const { technique: _technique, ...rest } = UV_DTF_LINE as Record<string, unknown>;
+  void _technique;
+  return { ...rest, source: "client", clientItem: { notes: null, description: "E2E оргстекло", itemWidthCm: 10, itemHeightCm: 10 } };
+}
+
 async function loginAs(page: Page, user: { name: string; password: string }) {
   await page.context().clearCookies();
   await page.addInitScript(() => {
@@ -83,10 +89,12 @@ test.describe("workshop board: header modals on screen", () => {
 
   const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
   const orderIds: string[] = [];
+  let runId = "";
 
   test.beforeAll(async () => {
     const workshop = await prisma.user.findFirst({ where: { name: WORKSHOP.name }, select: { id: true } });
     const run = `8${Math.floor(100000 + Math.random() * 900000)}`;
+    runId = run;
     for (let i = 0; i < 3; i++) {
       const order = await prisma.order.create({
         data: {
@@ -179,6 +187,71 @@ test.describe("workshop board: header modals on screen", () => {
       await expect(page.locator("[data-board-section-header]", { hasText: "Плёнка UV-DTF" })).toBeVisible();
     }
     await checkFilmModal(page);
+  });
+
+  test("«Раскладка UV-DTF» stays open with its ticks when a refresh adds a second UV item", async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAs(page, WORKSHOP);
+    await page.goto("/admin/workshop-board");
+    // Only this run's orders: UV holds just the film, its actions sit in the section header.
+    await page.getByPlaceholder(/Поиск по телефону/).first().fill(runId);
+    const header = page.locator("[data-board-section-header]", { hasText: "Плёнка UV-DTF" });
+    await expect(header).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("[data-board-item-header]")).toHaveCount(0);
+    await header.getByRole("button", { name: "Раскладка UV-DTF" }).click();
+    const dialog = page.getByRole("dialog", { name: /UV-DTF/ });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    const boxes = dialog.getByRole("checkbox");
+    await expect(boxes).toHaveCount(3);
+    await boxes.nth(1).uncheck();
+    await expect(boxes.nth(1)).not.toBeChecked();
+
+    // A direct-UV line of the same run arrives: «Прочие» joins the film in UV.
+    const workshop = await prisma.user.findFirst({ where: { name: WORKSHOP.name }, select: { id: true } });
+    const order = await prisma.order.create({
+      data: {
+        phone: `+373${runId}7`,
+        clientName: `E2E UV-DTF ${runId}-direct`,
+        productType: "uv_print",
+        status: "SENT_TO_WORKSHOP",
+        isWorkshop: true,
+        sentToWorkshopBy: workshop?.id ?? null,
+        publicToken: `e2e-uvdirect-${runId}-${Math.random().toString(36).slice(2)}`,
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      },
+    });
+    orderIds.push(order.id);
+    await prisma.orderLine.create({
+      data: {
+        orderId: order.id,
+        sortOrder: 0,
+        productType: "uv_print",
+        // Direct UV on the client's item (no «technique»): the «Прочие» item.
+        uvLineData: directUvLine(),
+      },
+    });
+    // The 10 s board poll brings it: item sub-headers appear, the modal is still there with the same ticks.
+    await expect(page.locator("[data-board-item-header]")).toHaveCount(2, { timeout: 40_000 });
+    await expect(dialog).toBeVisible();
+    await expect(boxes).toHaveCount(3);
+    await expect(boxes.nth(1)).not.toBeChecked();
+    await expect(boxes.nth(0)).toBeChecked();
+  });
+
+  test("a search with no results says so and clears in one click", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await loginAs(page, WORKSHOP);
+    await page.goto("/admin/workshop-board");
+    await expect(page.getByTestId("queue-row-all")).toBeVisible({ timeout: 60_000 });
+    const box = page.getByPlaceholder(/Поиск по телефону/).first();
+    await box.fill("zz-nothing-e2e-qq");
+    const nothing = page.getByTestId("board-search-nothing");
+    await expect(nothing).toHaveText("Ничего не найдено по «zz-nothing-e2e-qq»", { timeout: 30_000 });
+    await expect(page.getByText(/Очередь цеха пуста/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Очистить поиск" }).last().click();
+    await expect(box).toHaveValue("");
+    await expect(page.getByTestId("queue-row-all")).toBeVisible({ timeout: 30_000 });
   });
 
   test("phone 375: «Собрать» close button sits beside the title, never on it", async ({ page }) => {

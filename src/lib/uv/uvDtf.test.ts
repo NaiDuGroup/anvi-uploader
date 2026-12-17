@@ -302,5 +302,45 @@ describe("UV-DTF on the workshop board", () => {
     // A plain notebook is printed by direct UV: «Блокноты» inside «UV-печать».
     expect(plainSection!.key).toBe("uv_print");
     expect(plainSection!.subcategories?.map((c) => c.key)).toEqual(["notebook"]);
+
+    // QA 2026-12-17: a UV-DTF notebook without a print size, or without cover files,
+    // is not dropped silently — it counts as «нет макета» so the film modal warns.
+    const noSize = {
+      ...order,
+      orderLines: [{ ...order.orderLines[0]!, notebookProductSnapshot: { ...snap, printWidthCm: undefined, printHeightCm: undefined } }],
+    };
+    const noSizeLines = groupLines([noSize as Parameters<typeof groupLines>[0][number]]).flatMap((s) => s.groups.flatMap((g) => g.lines));
+    expect(hasUvDtfLines(noSizeLines)).toBe(true);
+    expect(filmLineChoices(noSizeLines, "uv_dtf")).toHaveLength(1);
+    const noSizeFilm = collectUvDtfFilmTransfers(noSizeLines);
+    expect(noSizeFilm.transfers).toHaveLength(0);
+    // Its 2 copies (the cover file's copies) are missing.
+    expect(noSizeFilm.missingArtworkCount).toBe(2);
+    const noFiles = { ...order, files: [] };
+    const noFilesLines = groupLines([noFiles as Parameters<typeof groupLines>[0][number]]).flatMap((s) => s.groups.flatMap((g) => g.lines));
+    expect(filmLineChoices(noFilesLines, "uv_dtf")).toHaveLength(1);
+    const noFilesFilm = collectUvDtfFilmTransfers(noFilesLines);
+    expect(noFilesFilm.transfers).toHaveLength(0);
+    // No files → quantity 0 on the board: still at least one missing notebook.
+    expect(noFilesFilm.missingArtworkCount).toBe(1);
+  });
+});
+
+describe("UV-DTF film download → «Печатается» (owner 2026-12-18)", () => {
+  it("moves only the ticked waiting UV-DTF lines; printing / done / unticked / «Нужен макет» stay", async () => {
+    const { uvDtfLinesToMarkPrinting } = await import("@/lib/dtf/dtfFilmLayout");
+    const mk = (id: string, lineStatus: string, facts: unknown = { kind: "uv", data: { transfer: true, zones: [], quantity: 1 } }) =>
+      ({ orderId: `o-${id}`, orderLineId: id, status: "SENT_TO_WORKSHOP", lineStatus, facts }) as unknown as import("@/lib/workshopBoard/types").WorkshopBoardLine;
+    const lines = [
+      mk("wait", "WAITING"),
+      mk("printing", "PRINTING"),
+      mk("done", "DONE"),
+      mk("unticked", "WAITING"),
+      mk("held", "NEEDS_LAYOUT"),
+      mk("direct", "WAITING", { kind: "uv", data: { transfer: false, zones: [], quantity: 1 } }),
+      mk("nb", "WAITING", { kind: "notebook", data: { transfer: true, quantity: 1 } }),
+    ];
+    const ticked = new Set(["wait", "printing", "done", "held", "direct", "nb"]);
+    expect(uvDtfLinesToMarkPrinting(lines, ticked).map((l) => l.orderLineId)).toEqual(["wait", "nb"]);
   });
 });

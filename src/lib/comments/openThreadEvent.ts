@@ -26,6 +26,8 @@ export type LineThreadsChangedDetail = {
   orderId: string;
   /** Lines with messages only; a line missing here has no thread chip. */
   lineThreads: Record<string, { count: number; resolved: boolean }>;
+  /** All messages of the order («Весь заказ · N»). */
+  total?: number;
 };
 
 export function notifyLineThreadsChanged(detail: LineThreadsChangedDetail): void {

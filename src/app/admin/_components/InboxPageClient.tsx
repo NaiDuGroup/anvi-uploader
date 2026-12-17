@@ -13,6 +13,7 @@ import { ordersListSearchHref } from "@/lib/workshopBoard/orderOverviewAccess";
 import CommentPanel, { loadMentionableStaff, MentionText } from "./CommentPanel";
 import ClientMessagePanel from "./ClientMessagePanel";
 import { lineLabel, type Lang } from "./commentThreads/ThreadParts";
+import { InboxOrderSummary, OrderStatusPill } from "./InboxOrderSummary";
 
 const ALL_TABS: InboxTab[] = ["mentions", "dealers", "unread"];
 /** The workshop does not answer clients (same rule as `seesWaitingClients`). */
@@ -64,6 +65,9 @@ export default function InboxPageClient({ role }: { role: string }) {
    */
   const [selected, setSelected] = useState<InboxItem | null>(null);
   const selectedKey = selected?.key ?? null;
+  // «О заказе» ↔ the comment panel: the thread shown (highlighted line) and line clicks.
+  const [panelLine, setPanelLine] = useState<string | null>(null);
+  const [lineRequest, setLineRequest] = useState<{ lineId: string | null; n: number } | null>(null);
   const [staffNames, setStaffNames] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
 
@@ -181,6 +185,7 @@ export default function InboxPageClient({ role }: { role: string }) {
             headerExtra={openOrderLink}
             onLoaded={markSelectedRead}
             onClose={() => setSelected(null)}
+            topSlot={<InboxOrderSummary key={selected.orderId} orderId={selected.orderId} activeLineId={null} />}
           />
         )
       : (
@@ -194,6 +199,17 @@ export default function InboxPageClient({ role }: { role: string }) {
             headerExtra={openOrderLink}
             onLoaded={markSelectedRead}
             onClose={() => setSelected(null)}
+            onActiveLineChange={setPanelLine}
+            lineRequest={lineRequest}
+            hideThreadChips
+            topSlot={
+              <InboxOrderSummary
+                key={selected.orderId}
+                orderId={selected.orderId}
+                activeLineId={panelLine}
+                onPickLine={(lineId) => setLineRequest({ lineId, n: Date.now() })}
+              />
+            }
           />
         )
     : null;
@@ -377,6 +393,22 @@ export default function InboxPageClient({ role }: { role: string }) {
                             item.snippet
                           )}
                         </span>
+                        {item.orderMeta ? (
+                          <span
+                            className="mt-0.5 flex flex-wrap items-center gap-x-1 text-[11px] text-gray-500"
+                            data-testid="inbox-row-meta"
+                          >
+                            {item.orderMeta.lineCount > 0 ? <span>{t.inbox.positions(item.orderMeta.lineCount)}</span> : null}
+                            {item.orderMeta.lineCount > 0 ? <span aria-hidden>·</span> : null}
+                            <OrderStatusPill status={item.orderMeta.status} />
+                            {item.orderMeta.urgent ? (
+                              <>
+                                <span aria-hidden>·</span>
+                                <span className="font-semibold text-red-700">{t.inbox.urgent}</span>
+                              </>
+                            ) : null}
+                          </span>
+                        ) : null}
                       </span>
                     </button>
                   </li>

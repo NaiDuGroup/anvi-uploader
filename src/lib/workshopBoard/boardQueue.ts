@@ -220,9 +220,37 @@ export function boardSelection(tree: QueueTree, saved: readonly QueueKey[], sear
   return effectiveSelection(tree, saved);
 }
 
+/**
+ * The saved pick to write back once the board shows that some of it emptied
+ * (e.g. the last pen was handed over): otherwise «Ручки» would come back by
+ * itself when a new pen arrives. Null = nothing to write. Never during a
+ * search (the search hides rows only for a while) or before the board loaded.
+ */
+export function selectionToPersist(
+  tree: QueueTree,
+  saved: readonly QueueKey[],
+  board: { searching: boolean; loaded: boolean },
+): QueueKey[] | null {
+  if (board.searching || !board.loaded) return null;
+  const trimmed = effectiveSelection(tree, saved);
+  return trimmed.length === saved.length ? null : trimmed;
+}
+
 /** The «Показать все» flag after the search box changed: clearing the search ends it. */
 export function showAllAfterSearchInput(showAll: boolean, searchText: string): boolean {
   return searchText.trim() === "" ? false : showAll;
+}
+
+/**
+ * What a phone chip row scrolls to: the first row (sections) follows the
+ * picked sections, the second (items) the exact pick. The row scrolls only
+ * when this changes — never on a board refresh or a keystroke.
+ */
+export function chipRowActiveKey(selection: readonly QueueKey[], row: 0 | 1): string {
+  if (row === 1) return selection.join(",");
+  if (selection.length === 0) return "all";
+  const sections = new Set(selection.map((k) => parseQueueKey(k)?.section ?? k));
+  return [...sections].join(",");
 }
 
 /** Is the row picked (directly, or as an item of a picked section)? `selection` must be effective. */
@@ -254,11 +282,13 @@ function viewSection(node: QueueSectionNode, items: QueueItemNode[], whole: bool
   const subcategories = (node.section.subcategories ?? []).filter((c) => keys.has(c.key));
   const groups = subcategories.flatMap((c) => c.groups);
   const film = items.find((i) => i.item === "uv_dtf");
+  // Orders: each once, even when its lines sit in two shown items.
+  const orderCount = new Set(groups.flatMap((g) => g.lines.map((l) => l.orderId))).size;
   return {
     ...node.section,
     groups,
     subcategories,
-    totals: sumAggregates(items.map((i) => i.totals)),
+    totals: { ...sumAggregates(items.map((i) => i.totals)), orderCount },
     ...(film && node.section.uvDtf ? { uvDtf: node.section.uvDtf } : { uvDtf: undefined }),
   };
 }
@@ -279,6 +309,27 @@ export function selectQueueView(tree: QueueTree, selection: readonly QueueKey[])
 export function hiddenLineCount(tree: QueueTree, view: readonly QueueViewSection[]): number {
   const shown = view.reduce((n, v) => n + v.section.totals.lineCount, 0);
   return Math.max(0, tree.lineCount - shown);
+}
+
+// ─── Desktop column height ───────────────────────────────────────────────────
+
+/**
+ * Max height of the pinned queue column (desktop): from below the admin
+ * header to the screen bottom, or to the end of the board when the page
+ * footer is already on screen — so the end of the board never pushes the
+ * column up under the header; the column scrolls inside instead.
+ */
+export function queueColumnMaxHeight(m: {
+  viewportHeight: number;
+  /** Where the column is pinned: under the admin header (its resolved sticky `top`, px). */
+  stickyTop: number;
+  /** Bottom of the board grid (the sticky column's container). */
+  containerBottom: number;
+  /** Space kept at the screen bottom (px). */
+  gap: number;
+}): number {
+  const bottom = Math.min(m.viewportHeight - m.gap, m.containerBottom);
+  return Math.max(160, Math.floor(bottom - m.stickyTop));
 }
 
 // ─── Saved selection ─────────────────────────────────────────────────────────
@@ -373,18 +424,6 @@ export function showOnBoardTarget(
   const sel = effectiveSelection(tree, selection);
   const shown = sel.length === 0 || isQueueKeySelected(sel, target.key);
   return { selection: shown ? [...sel] : [target.key], orderLineId: target.line.orderLineId };
-}
-
-/** The queue key holding a line (its item, or its section when not split). */
-export function queueKeyOfLine(tree: QueueTree, orderLineId: string): QueueKey | null {
-  for (const s of tree.sections) {
-    if (s.items.length > 0) {
-      for (const i of s.items) if (linesOf(i.groups).some((l) => l.orderLineId === orderLineId)) return i.key;
-    } else if (linesOf(s.section.groups).some((l) => l.orderLineId === orderLineId)) {
-      return s.key;
-    }
-  }
-  return null;
 }
 
 // ─── UV-DTF: what the film goes on ───────────────────────────────────────────

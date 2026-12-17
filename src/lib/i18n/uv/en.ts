@@ -163,6 +163,8 @@ export const uvEn: UvDictionary = {
     vectorPdfBlocked: (n) => `${n} artwork(s) are PDF — upload them as PNG for the UV printer`,
     filmLayout: "UV-DTF layout",
     filmLayoutTitle: "UV-DTF film layout",
+    filmLinesPrinting: (n) => `Moved to “Printing”: ${n} ${n === 1 ? "line" : "lines"}`,
+    filmStatusesFailed: (n) => `Status not updated for ${n} ${n === 1 ? "order" : "orders"}. Set “Printing” by hand`,
     stickers: "UV-DTF stickers",
     transfer: (m) => `UV-DTF · film ${m} m`,
     section: "UV print",

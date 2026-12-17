@@ -2453,6 +2453,9 @@ export const en: TranslationDictionary = {
     navLink: "Workshop Board",
     refresh: "Refresh",
     emptyBoard: "Workshop queue is empty — no active jobs",
+    searchNothingFound: (query) => `Nothing found for “${query}”`,
+    groupCollapse: "Collapse group",
+    groupExpand: "Expand group",
     emptySection: "No jobs",
     sectionLf: "Wide-format print",
     sectionBusinessCard: "Business cards",
@@ -2752,16 +2755,17 @@ export const en: TranslationDictionary = {
     sendNotebookSectionDone: "Done",
     sendNotebookSectionFailedTitle: "Could not send to printer",
     sendNotebookSectionResultGenerated: (count) =>
-      `${count} ${count === 1 ? "PNG downloaded & saved to history" : "PNGs downloaded & saved to history"}`,
+      `${count} ${count === 1 ? "PNG downloaded" : "PNGs downloaded"}`,
+    sendNotebookSectionResultHistorySaved: (count) => `Saved to history: ${count} PNG`,
     sendNotebookSectionResultStatuses: (count) =>
       `${count} ${count === 1 ? "order moved to “Printing”" : "orders moved to “Printing”"}`,
-    sendNotebookSectionResultWarnings: (composeOrFetch, statuses, uploads) => {
-      const parts: string[] = [];
-      if (composeOrFetch > 0) parts.push(`compose errors: ${composeOrFetch}`);
-      if (statuses > 0) parts.push(`status updates failed: ${statuses}`);
-      if (uploads > 0) parts.push(`history saves failed: ${uploads}`);
-      return `Warning: ${parts.join(", ")}`;
-    },
+    sendNotebookSectionResultFilesFailed: (count) => `Files not downloaded: ${count}`,
+    sendNotebookSectionResultLayoutsFailed: (count) => `Layouts not built: ${count}`,
+    sendNotebookSectionResultStatusesFailed: (count) => `Status updates failed: ${count}`,
+    sendNotebookSectionResultHistoryFailed: (count) =>
+      count === 1
+        ? "Not saved to history (upload error): 1 PNG. Keep the downloaded file yourself"
+        : `Not saved to history (upload error): ${count} PNGs. Keep the downloaded files yourself`,
     sendMugSectionCta: (fresh) =>
       fresh === 0
         ? "Assemble sheets"

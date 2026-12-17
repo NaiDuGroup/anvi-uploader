@@ -186,11 +186,23 @@ export default function CommentPanel({
   headerExtra,
   onLoaded,
   initialLineId = null,
+  topSlot,
+  onActiveLineChange,
+  lineRequest,
+  hideThreadChips = false,
 }: {
   orderId: string;
   orderNumber: number;
   /** Open on this order line's thread (line cards, board, inbox). */
   initialLineId?: string | null;
+  /** Shown under the header (Входящие: «О заказе»). */
+  topSlot?: ReactNode;
+  /** The thread shown changed (chip / picker / deleted line → «Весь заказ»). */
+  onActiveLineChange?: (lineId: string | null) => void;
+  /** Входящие: «О заказе» lists the threads itself, so the chip row would only repeat it. */
+  hideThreadChips?: boolean;
+  /** Switch to a thread from outside (Входящие «О заказе» line); `n` changes per request. */
+  lineRequest?: { lineId: string | null; n: number } | null;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   onClose: () => void;
   initialComments?: CommentMessage[];
@@ -374,14 +386,27 @@ export default function CommentPanel({
     if (!threadsLoadedRef.current) return;
     const map: Record<string, { count: number; resolved: boolean }> = {};
     for (const x of summaries) map[x.orderLineId] = { count: x.count, resolved: x.resolved };
-    notifyLineThreadsChanged({ orderId, lineThreads: map });
+    notifyLineThreadsChanged({ orderId, lineThreads: map, total: messages.length });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- summaryKey stands for summaries
-  }, [orderId, summaryKey]);
+  }, [orderId, summaryKey, messages.length]);
+
+  const onActiveLineChangeRef = useRef(onActiveLineChange);
+  onActiveLineChangeRef.current = onActiveLineChange;
+  useEffect(() => {
+    onActiveLineChangeRef.current?.(effectiveActive);
+  }, [effectiveActive]);
 
   const chooseThread = (lineId: string | null) => {
     setActiveLine(lineId);
     setTargetLine(lineId);
   };
+  const lastRequestRef = useRef(lineRequest?.n ?? 0);
+  useEffect(() => {
+    if (!lineRequest || lineRequest.n === lastRequestRef.current) return;
+    lastRequestRef.current = lineRequest.n;
+    setActiveLine(lineRequest.lineId);
+    setTargetLine(lineRequest.lineId);
+  }, [lineRequest]);
 
   const toggleResolved = async () => {
     if (!effectiveActive || threadBusy) return;
@@ -566,15 +591,18 @@ export default function CommentPanel({
           </div>
         </div>
 
-        <ThreadChips
-          t={t}
-          lang={lang}
-          lines={lines}
-          summaries={summaries}
-          total={messages.length}
-          active={effectiveActive}
-          onChange={chooseThread}
-        />
+        {topSlot}
+        {hideThreadChips ? null : (
+          <ThreadChips
+            t={t}
+            lang={lang}
+            lines={lines}
+            summaries={summaries}
+            total={messages.length}
+            active={effectiveActive}
+            onChange={chooseThread}
+          />
+        )}
 
         <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-3">
           {!loadedOnce ? <ChatLoadingSkeleton /> : null}

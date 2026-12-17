@@ -53,6 +53,7 @@ import { canDealerModifyOrder, dealerOrderActionsState } from "@/lib/dealerOrder
 import { checkLineStatusSync } from "@/lib/orderLineStatusCheck";
 import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
 import { markLinesPrinting } from "@/lib/workshopBoard/lineStatusClient";
+import { uvDtfLinesToMarkPrinting } from "@/lib/dtf/dtfFilmLayout";
 import {
   filterMugTilesReadyForBatch,
   flattenMugSectionTiles,
@@ -584,7 +585,7 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     const calls = stubFetchToRoutes();
     const batch = fresh.filter((t) => t.orderId === o.id || t.orderId === other.id);
     const res = await markLinesPrinting(batch);
-    expect(res).toEqual({ updated: 1, failed: 0 });
+    expect(res).toEqual({ updated: 1, failed: 0, linesUpdated: 1 });
     expect(calls).toEqual([{ url: `/api/orders/${o.id}/lines/status`, body: { lineIds: [o.mug], status: "PRINTING" } }]);
     await expectState(o.id, "WORKSHOP_PRINTING", ["PRINTING", "WAITING", "PRINTING"]);
     await expectState(other.id, "WORKSHOP_PRINTING", ["PRINTING", "WAITING", "WAITING"]);
@@ -602,12 +603,55 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     );
     expect(fresh.map((t) => t.orderLineId).sort()).toEqual([o.notebook, o2.notebook].sort());
     stubFetchToRoutes();
-    expect(await markLinesPrinting(fresh)).toEqual({ updated: 2, failed: 0 });
+    expect(await markLinesPrinting(fresh)).toEqual({ updated: 2, failed: 0, linesUpdated: 2 });
     await expectState(o.id, "WORKSHOP_PRINTING", ["DONE", "PRINTING", "DONE"]);
     await expectState(o2.id, "WORKSHOP_PRINTING", ["WAITING", "PRINTING", "WAITING"]);
     // Finishing the notebook completes order 1.
     await setLines(o.id, [o.notebook], "DONE");
     await expectState(o.id, "WORKSHOP_READY", ["DONE", "DONE", "DONE"]);
+  });
+
+  it("UV-DTF film downloaded: the ticked waiting lines go to «Печатается» with history; printing / unticked stay (owner 2026-12-18)", async () => {
+    const uvLine = JSON.parse(readFileSync(path.resolve(__dirname, "../fixtures/uv-dtf-stickers-line.json"), "utf8")) as object;
+    async function uvDtfOrder(i: number, lineStatus: "WAITING" | "PRINTING"): Promise<{ id: string; line: string }> {
+      const order = await prisma.order.create({
+        data: {
+          phone,
+          clientName: `IT lsb UV-DTF ${stamp}-${i}`,
+          productType: "uv_print",
+          status: lineStatus === "PRINTING" ? "WORKSHOP_PRINTING" : "SENT_TO_WORKSHOP",
+          isWorkshop: true,
+          sentToWorkshopBy: users.workshop.id,
+          publicToken: `it-lsb-uvdtf-${stamp}-${i}-${Math.random().toString(36).slice(2)}`,
+          expiresAt: new Date(Date.now() + 7 * 86_400_000),
+        },
+      });
+      const line = await prisma.orderLine.create({
+        data: { orderId: order.id, sortOrder: 0, productType: "uv_print", uvLineData: uvLine, productionStatus: lineStatus },
+      });
+      return { id: order.id, line: line.id };
+    }
+    const waiting = await uvDtfOrder(1, "WAITING");
+    const printing = await uvDtfOrder(2, "PRINTING");
+    const unticked = await uvDtfOrder(3, "WAITING");
+    const board = await fetchWorkshopBoardData({ id: users.workshop.id, name: "w", role: "workshop" }, { search: phone });
+    const uv = board.sections.find((s) => s.key === "uv_print")!;
+    const filmLines = (uv.subcategories ?? [])
+      .filter((c) => c.key.startsWith("uv_dtf"))
+      .flatMap((c) => c.groups.flatMap((g) => g.lines))
+      .filter((l) => [waiting.id, printing.id, unticked.id].includes(l.orderId));
+    expect(filmLines).toHaveLength(3);
+    const toPrinting = uvDtfLinesToMarkPrinting(filmLines, new Set([waiting.line, printing.line]));
+    expect(toPrinting.map((l) => l.orderLineId)).toEqual([waiting.line]);
+    const calls = stubFetchToRoutes();
+    expect(await markLinesPrinting(toPrinting)).toEqual({ updated: 1, failed: 0, linesUpdated: 1 });
+    expect(calls).toEqual([{ url: `/api/orders/${waiting.id}/lines/status`, body: { lineIds: [waiting.line], status: "PRINTING" } }]);
+    await expectState(waiting.id, "WORKSHOP_PRINTING", ["PRINTING"]);
+    await expectState(printing.id, "WORKSHOP_PRINTING", ["PRINTING"]);
+    await expectState(unticked.id, "SENT_TO_WORKSHOP", ["WAITING"]);
+    // Written to the order history like the «Собрать» batchers (same endpoint).
+    expect((await logs(waiting.id)).length).toBeGreaterThan(0);
+    expect(await logs(unticked.id)).toEqual([]);
   });
 
   it("business-card style download on the board: marking one line PRINTING leaves the rest", async () => {

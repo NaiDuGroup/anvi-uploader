@@ -33,6 +33,7 @@ import {
   type BatchProgress,
   type BatchRunResult,
 } from "@/lib/workshopBoard/runNotebookSectionBatch";
+import { notebookBatchResultText } from "@/lib/workshopBoard/notebookBatchResultText";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 interface Props {
@@ -271,6 +272,7 @@ export default function SendNotebookSectionToWorkshopModal({
           const headline = fullyFailed
             ? t.workshopBoard.sendNotebookSectionFailedTitle
             : t.workshopBoard.sendNotebookSectionDone;
+          const text = notebookBatchResultText(phase.result, t.workshopBoard);
           return (
             <div className={`mb-5 rounded-xl border p-3 text-sm ${panelClass}`}>
               <div className="flex items-start gap-2">
@@ -278,33 +280,20 @@ export default function SendNotebookSectionToWorkshopModal({
                 <div>
                   <p className={`font-medium ${headlineClass}`}>{headline}</p>
                   <ul className={`mt-1 space-y-0.5 text-xs ${bulletsClass}`}>
-                    <li>
-                      {t.workshopBoard.sendNotebookSectionResultGenerated(
-                        phase.result.batchesGenerated,
-                      )}
-                    </li>
-                    <li>
-                      {t.workshopBoard.sendNotebookSectionResultStatuses(
-                        phase.result.statusesUpdated,
-                      )}
-                    </li>
-                    {(phase.result.batchesFailed > 0 ||
-                      phase.result.fetchFailures > 0 ||
-                      phase.result.statusesFailed > 0 ||
-                      phase.result.uploadFailures > 0) && (
-                      <li className="flex items-start gap-1 pt-1 text-amber-700">
-                        <AlertTriangle className="mt-0.5 w-3 h-3 shrink-0" />
-                        <span>
-                          {t.workshopBoard.sendNotebookSectionResultWarnings(
-                            phase.result.batchesFailed +
-                              phase.result.fetchFailures,
-                            phase.result.statusesFailed,
-                            phase.result.uploadFailures,
-                          )}
-                        </span>
-                      </li>
-                    )}
+                    {text.done.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
                   </ul>
+                  {text.warnings.length > 0 && (
+                    <ul className="mt-1.5 space-y-0.5 text-xs text-amber-700">
+                      {text.warnings.map((w) => (
+                        <li key={w} className="flex items-start gap-1 [overflow-wrap:anywhere]">
+                          <AlertTriangle className="mt-0.5 w-3 h-3 shrink-0" aria-hidden />
+                          <span>{w}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
             </div>

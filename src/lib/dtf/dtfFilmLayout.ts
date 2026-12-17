@@ -62,15 +62,21 @@ export function collectUvDtfFilmTransfers(lines: readonly WorkshopBoardLine[]): 
 
   for (const line of lines) {
     // A UV-DTF notebook: every cover layout file (front, back) once per copy, at the print size.
-    const nb = notebookTransferSize(line);
-    if (nb) {
+    if (isUvDtfNotebook(line)) {
+      const nb = notebookTransferSize(line);
+      const quantity: number = line.facts.kind === "notebook" ? line.facts.data.quantity : 0;
+      // No print size frozen on the line, or no cover files: it cannot go on the film —
+      // count it as missing (at least one notebook) so the modal warns instead of dropping it.
+      if (!nb || line.files.length === 0) {
+        missingArtworkCount += Math.max(1, quantity);
+        continue;
+      }
       orderNumbers.add(line.orderNumber);
       for (const f of line.files) {
         for (let copy = 0; copy < f.copies; copy++) {
           transfers.push({ tileId: `${line.orderLineId}::${f.id}::${copy}`, fileId: f.id, widthCm: nb.widthCm, heightCm: nb.heightCm });
         }
       }
-      if (line.files.length === 0) missingArtworkCount += line.facts.kind === "notebook" ? line.facts.data.quantity : 0;
       continue;
     }
     if (line.facts.kind !== "uv" || !line.facts.data.transfer) continue;
@@ -95,7 +101,12 @@ export function collectUvDtfFilmTransfers(lines: readonly WorkshopBoardLine[]): 
   return { transfers, missingArtworkCount, orderNumbers: [...orderNumbers] };
 }
 
-/** Cover size of a notebook line printed as UV-DTF (spiral notebooks), else null. */
+/** A notebook line printed as UV-DTF (spiral notebooks). */
+function isUvDtfNotebook(line: WorkshopBoardLine): boolean {
+  return line.facts.kind === "notebook" && line.facts.data.transfer === true;
+}
+
+/** Cover size of a notebook line printed as UV-DTF (spiral notebooks), else null (also when the size is missing). */
 function notebookTransferSize(line: WorkshopBoardLine): { widthCm: number; heightCm: number } | null {
   if (line.facts.kind !== "notebook" || !line.facts.data.transfer) return null;
   const { printWidthCm, printHeightCm } = line.facts.data;
@@ -104,7 +115,7 @@ function notebookTransferSize(line: WorkshopBoardLine): { widthCm: number; heigh
 
 /** True when the lines hold at least one UV-DTF line (the board offers its film). */
 export function hasUvDtfLines(lines: readonly WorkshopBoardLine[]): boolean {
-  return lines.some((l) => (l.facts.kind === "uv" && l.facts.data.transfer === true) || notebookTransferSize(l) != null);
+  return lines.some((l) => (l.facts.kind === "uv" && l.facts.data.transfer === true) || isUvDtfNotebook(l));
 }
 
 /** One board line the operator can tick into the film layout. */
@@ -143,9 +154,10 @@ export function filmLineChoices(
     } else if (method === "uv_dtf" && line.facts.kind === "uv" && line.facts.data.transfer) {
       sizes = line.facts.data.zones.map((z) => sizeText(z.widthCm, z.heightCm));
       quantity = line.facts.data.quantity;
-    } else if (method === "uv_dtf" && line.facts.kind === "notebook" && notebookTransferSize(line)) {
-      const nb = notebookTransferSize(line)!;
-      sizes = line.files.map(() => sizeText(nb.widthCm, nb.heightCm));
+    } else if (method === "uv_dtf" && line.facts.kind === "notebook" && isUvDtfNotebook(line)) {
+      // Offered even without a print size / files: ticked, it shows up in «нет макета».
+      const nb = notebookTransferSize(line);
+      sizes = nb ? line.files.map(() => sizeText(nb.widthCm, nb.heightCm)) : [];
       quantity = line.facts.data.quantity;
     } else {
       continue;
@@ -170,6 +182,22 @@ export function pickFilmLines(
   selected: ReadonlySet<string>,
 ): WorkshopBoardLine[] {
   return lines.filter((l) => selected.has(l.orderLineId) && !isLineHeldForLayout(l));
+}
+
+/**
+ * UV-DTF film downloaded (owner, 2026-12-18): the ticked lines that were
+ * waiting («Ждёт») go to «Печатается», like the notebook / mug «Собрать».
+ * Lines already printing / done, unticked lines and «Нужен макет» stay as they are.
+ */
+export function uvDtfLinesToMarkPrinting(
+  lines: readonly WorkshopBoardLine[],
+  selected: ReadonlySet<string>,
+): WorkshopBoardLine[] {
+  return pickFilmLines(lines, selected).filter(
+    (l) =>
+      ((l.facts.kind === "uv" && l.facts.data.transfer === true) || isUvDtfNotebook(l)) &&
+      boardLineStatus(l.status, l.lineStatus) === "SENT_TO_WORKSHOP",
+  );
 }
 
 /** Gap between transfer outlines the operator may choose (mm). */

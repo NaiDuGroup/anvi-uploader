@@ -50,6 +50,10 @@ export interface WorkshopOrderOverviewLine {
   lineStatus: string;
   /** Staff discussion of this line: «Ветка · 3» / «Решено» (null = none). */
   lineThread?: { count: number; resolved: boolean } | null;
+  /** «Входящие» card only: the line's product name (stock card / snapshot / custom item). */
+  name?: { ru: string; ro: string; en: string } | null;
+  /** «Входящие» card only: pieces / copies when the line has a quantity. */
+  quantity?: number | null;
   /** The line as the board would show it; null when the board cannot describe it. */
   board: WorkshopBoardLine | null;
   files: WorkshopBoardFile[];
