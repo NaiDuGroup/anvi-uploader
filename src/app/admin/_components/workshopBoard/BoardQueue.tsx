@@ -123,75 +123,125 @@ function StatusLegend({ byStatus, t }: { byStatus: StatusCounts; t: TranslationD
 
 // ─── Desktop: the queue column ───────────────────────────────────────────────
 
-function QueueRow({
+/**
+ * Picked = the app's own selection look (the active top-menu tab «Доска цеха»):
+ * light amber fill, amber ring, dark text — not a dark block (owner, 2026-12-17).
+ */
+const PICKED_ROW = "bg-amber-50 text-gray-900 ring-1 ring-inset ring-amber-200";
+const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400";
+
+/** The head row of a card: «Все» or a section (name, count, statuses under the name). */
+function CardHeadRow({
   testId,
-  selected,
-  implied,
-  depth,
+  picked,
   icon,
   iconClass,
   label,
   count,
-  title,
   byStatus,
   onClick,
 }: {
   testId: string;
-  selected: boolean;
-  /** Picked through its section (lighter than a direct pick). */
-  implied: boolean;
-  depth: 0 | 1;
+  picked: boolean;
   icon: ReactNode;
   iconClass: string;
   label: string;
   count: number;
-  title: string;
   byStatus: StatusCounts;
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const { t } = useLanguageStore();
+  const title = statusTitle(byStatus, t);
   return (
     <button
       type="button"
       data-testid={testId}
-      aria-pressed={selected}
+      aria-pressed={picked}
       title={title ? `${label} — ${title}` : label}
       onClick={onClick}
       className={cn(
-        "group flex w-full flex-col items-stretch rounded-lg px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400",
-        depth === 0 ? "py-1.5" : "py-1 pl-9",
-        selected && !implied
-          ? "bg-gray-900 text-white"
-          : implied
-            ? "bg-gray-100 text-gray-900"
-            : "text-gray-700 hover:bg-gray-100",
+        "flex w-full flex-col items-stretch px-2.5 py-1.5 text-left transition-colors",
+        FOCUS_RING,
+        picked ? "bg-amber-50 text-gray-900" : "text-gray-800 hover:bg-gray-50",
       )}
     >
       <span className="flex w-full items-center gap-2">
-        <span
-          className={cn(
-            "inline-flex shrink-0 items-center justify-center rounded-md",
-            depth === 0 ? "h-6 w-6" : "h-5 w-5",
-            selected && !implied ? "bg-white/15 text-white" : iconClass,
-          )}
-        >
-          {icon}
+        <span className={cn("inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md", iconClass)}>{icon}</span>
+        <span className="min-w-0 flex-1 break-words text-[13px] font-semibold leading-tight">{label}</span>
+        <span className={cn("shrink-0 text-xs font-bold tabular-nums", picked ? "text-amber-800" : "text-gray-500")}>{count}</span>
+      </span>
+      <StatusCountsLine byStatus={byStatus} inverted={false} indent="section" t={t} />
+    </button>
+  );
+}
+
+/** A section's item row: lighter, inside its section card. */
+function ItemRow({
+  item,
+  picked,
+  pressed,
+  onClick,
+}: {
+  item: QueueItemNode;
+  /** Picked directly (filled). */
+  picked: boolean;
+  /** Shown on the right: picked directly or with its whole section. */
+  pressed: boolean;
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  const { t } = useLanguageStore();
+  const label = itemLabel(item.item, t);
+  const title = statusTitle(item.byStatus, t);
+  // Up to two statuses fit beside the name; more (with «Показать завершённые») go on a line below it.
+  const statusesBelow: boolean = statusSegments(item.byStatus).length > 2;
+  return (
+    <button
+      type="button"
+      data-testid={`queue-row-${item.key}`}
+      aria-pressed={pressed}
+      title={title ? `${label} — ${title}` : label}
+      onClick={onClick}
+      className={cn(
+        "flex w-full flex-col items-stretch rounded-lg py-1 pl-7 pr-2 text-left transition-colors",
+        FOCUS_RING,
+        picked ? cn(PICKED_ROW, "font-medium") : "text-gray-700 hover:bg-gray-50",
+      )}
+    >
+      <span className="flex w-full items-center gap-2">
+        <span className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md", itemIconClass(item.item))}>
+          <ItemIcon item={item.item} className="h-3 w-3" />
         </span>
-        <span className={cn("min-w-0 flex-1 break-words leading-tight", depth === 0 ? "text-[13px] font-semibold" : "text-[13px]")}>
-          {label}
-        </span>
-        {depth === 1 && <StatusCountsLine byStatus={byStatus} inverted={selected && !implied} indent="inline" t={t} />}
-        <span
-          className={cn(
-            "shrink-0 text-xs font-bold tabular-nums",
-            selected && !implied ? "text-white" : "text-gray-500",
-          )}
-        >
-          {count}
+        <span className="min-w-0 flex-1 text-[13px] leading-tight">{label}</span>
+        {!statusesBelow && <StatusCountsLine byStatus={item.byStatus} inverted={false} indent="inline" t={t} />}
+        <span className={cn("shrink-0 text-xs font-bold tabular-nums", picked ? "text-amber-800" : "text-gray-500")}>
+          {item.totals.lineCount}
         </span>
       </span>
-      {depth === 0 && <StatusCountsLine byStatus={byStatus} inverted={selected && !implied} indent="section" t={t} />}
+      {statusesBelow && <StatusCountsLine byStatus={item.byStatus} inverted={false} indent="section" t={t} />}
     </button>
+  );
+}
+
+/** A card of the queue column: «Все» or one section with its items. */
+function QueueCard({
+  state,
+  children,
+}: {
+  /** picked = the whole card is picked; inside = one of its items is picked. */
+  state: "picked" | "inside" | "none";
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "overflow-hidden rounded-xl border bg-white shadow-sm transition-colors",
+        state === "picked" && "border-amber-300 ring-1 ring-amber-200/90",
+        state === "inside" && "border-amber-200",
+        state === "none" && "border-gray-200 hover:border-gray-300",
+      )}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -208,36 +258,41 @@ export function BoardQueueSidebar({
   const { t } = useLanguageStore();
   const click = (key: QueueKey | null) => (e: MouseEvent<HTMLButtonElement>) =>
     onPick(clickQueueKey(tree, selection, key, key !== null && (e.ctrlKey || e.metaKey)));
+  const all = selection.length === 0;
 
   return (
     <nav
       aria-label={t.workshopBoard.queueTitle}
       data-testid="board-queue"
-      className="sticky top-[calc(var(--admin-header-h,4rem)+1rem)] hidden max-h-[calc(100dvh-var(--admin-header-h,4rem)-2rem)] overflow-y-auto rounded-xl border border-gray-200 bg-white p-2 shadow-sm lg:block"
+      className={cn(
+        "sticky top-[calc(var(--admin-header-h,4rem)+1rem)] hidden max-h-[calc(100dvh-var(--admin-header-h,4rem)-2rem)] overflow-y-auto lg:block",
+        // A thin scrollbar in its own gutter, never over the cards (only when the list is taller than the screen).
+        "pr-1.5 [scrollbar-gutter:stable] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-track]:bg-transparent",
+      )}
     >
-      <p className="px-2 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+      <p className="px-1 pb-1 text-[11px] font-semibold uppercase leading-none tracking-wide text-gray-400">
         {t.workshopBoard.queueTitle}
       </p>
-      <QueueRow
-        testId="queue-row-all"
-        selected={selection.length === 0}
-        implied={false}
-        depth={0}
-        icon={<Layers className="h-3.5 w-3.5" aria-hidden />}
-        iconClass="bg-gray-100 text-gray-700"
-        label={t.workshopBoard.queueAll}
-        count={tree.lineCount}
-        title={statusTitle(tree.byStatus, t)}
-        byStatus={tree.byStatus}
-        onClick={click(null)}
-      />
-      <div className="my-1.5 border-t border-gray-100" />
-      <ul className="space-y-0.5">
+      <ul className="space-y-1.5 pb-1">
+        <li>
+          <QueueCard state={all ? "picked" : "none"}>
+            <CardHeadRow
+              testId="queue-row-all"
+              picked={all}
+              icon={<Layers className="h-3.5 w-3.5" aria-hidden />}
+              iconClass="bg-gray-100 text-gray-700"
+              label={t.workshopBoard.queueAll}
+              count={tree.lineCount}
+              byStatus={tree.byStatus}
+              onClick={click(null)}
+            />
+          </QueueCard>
+        </li>
         {tree.sections.map((node) => (
           <SidebarSection key={node.key} node={node} selection={selection} click={click} />
         ))}
       </ul>
-      <div className="mt-2 space-y-1.5 border-t border-gray-100 pb-1 pt-2">
+      <div className="mt-2 space-y-1.5 px-1 pb-1">
         <StatusLegend byStatus={tree.byStatus} t={t} />
         {tree.sections.length > 1 && (
           <p className="px-2 text-[11px] leading-snug text-gray-400">{t.workshopBoard.queueMultiSelectHint}</p>
@@ -259,61 +314,38 @@ function SidebarSection({
   const { t } = useLanguageStore();
   const ui = PRODUCT_TYPE_UI[node.section.key];
   const Icon = ui.icon;
-  const sectionSelected = selection.includes(node.key);
+  const sectionPicked = selection.includes(node.key);
+  const itemPicked = node.items.some((i) => selection.includes(i.key));
   return (
-    <li>
-      <QueueRow
-        testId={`queue-row-${node.key}`}
-        selected={sectionSelected}
-        implied={false}
-        depth={0}
-        icon={<Icon className="h-3.5 w-3.5" aria-hidden />}
-        iconClass={ui.accentTextClass}
-        label={boardSectionLabel(ui, t)}
-        count={node.section.totals.lineCount}
-        title={statusTitle(node.byStatus, t)}
-        byStatus={node.byStatus}
-        onClick={click(node.key)}
-      />
-      {node.items.length > 0 && (
-        <ul className="mt-0.5 space-y-0.5">
-          {node.items.map((item) => (
-            <li key={item.key}>
-              <SidebarItem item={item} selection={selection} sectionSelected={sectionSelected} click={click} />
-            </li>
-          ))}
-        </ul>
-      )}
+    <li data-queue-card={node.section.key}>
+      <QueueCard state={sectionPicked ? "picked" : itemPicked ? "inside" : "none"}>
+        <CardHeadRow
+          testId={`queue-row-${node.key}`}
+          picked={sectionPicked}
+          icon={<Icon className="h-3.5 w-3.5" aria-hidden />}
+          iconClass={ui.accentTextClass}
+          label={boardSectionLabel(ui, t)}
+          count={node.section.totals.lineCount}
+          byStatus={node.byStatus}
+          onClick={click(node.key)}
+        />
+        {node.items.length > 0 && (
+          <ul className="space-y-0.5 border-t border-gray-100 p-1">
+            {node.items.map((item) => (
+              <li key={item.key}>
+                <ItemRow
+                  item={item}
+                  // Items of a picked section are shown too (aria); the card shows it, only a direct pick is filled.
+                  picked={selection.includes(item.key)}
+                  pressed={isQueueKeySelected(selection, item.key)}
+                  onClick={click(item.key)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </QueueCard>
     </li>
-  );
-}
-
-function SidebarItem({
-  item,
-  selection,
-  sectionSelected,
-  click,
-}: {
-  item: QueueItemNode;
-  selection: readonly QueueKey[];
-  sectionSelected: boolean;
-  click: (key: QueueKey) => (e: MouseEvent<HTMLButtonElement>) => void;
-}) {
-  const { t } = useLanguageStore();
-  return (
-    <QueueRow
-      testId={`queue-row-${item.key}`}
-      selected={isQueueKeySelected(selection, item.key)}
-      implied={sectionSelected}
-      depth={1}
-      icon={<ItemIcon item={item.item} className="h-3 w-3" />}
-      iconClass={itemIconClass(item.item)}
-      label={itemLabel(item.item, t)}
-      count={item.totals.lineCount}
-      title={statusTitle(item.byStatus, t)}
-      byStatus={item.byStatus}
-      onClick={click(item.key)}
-    />
   );
 }
 
@@ -347,14 +379,14 @@ function Chip({
       className={cn(
         "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border text-xs font-medium transition-colors",
         sub ? "h-7 px-2.5" : "h-8 px-3",
-        active && !sub && "border-gray-900 bg-gray-900 text-white",
-        active && sub && "border-gray-900 bg-white text-gray-900 ring-1 ring-gray-900",
+        active && !sub && "border-amber-300 bg-amber-50 text-gray-900 ring-1 ring-amber-200/90",
+        active && sub && "border-amber-300 bg-white text-gray-900",
         !active && "border-gray-200 bg-white text-gray-700 hover:bg-gray-50",
       )}
     >
       {icon}
       {label}
-      <span className={cn("tabular-nums font-bold", active && !sub ? "text-white/80" : "text-gray-400")}>{count}</span>
+      <span className={cn("tabular-nums font-bold", active ? "text-amber-800" : "text-gray-400")}>{count}</span>
     </button>
   );
 }
