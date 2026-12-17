@@ -1,7 +1,7 @@
 "use client";
 
 import { studioPuzzleT } from "@/lib/studio/i18n.puzzle";
-import { pillowToFormat } from "@/lib/studio/pillowFormat";
+import { pillowToFormat, puzzleIntoSafe } from "@/lib/studio/pillowFormat";
 import { PUZZLE_FORMATS, puzzleCanTurn, puzzleFormatOf, puzzleSpecs, type PuzzleFormat } from "@/lib/studio/surfaces";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
 import { formatPrice } from "@/lib/storefront/format";
@@ -84,7 +84,8 @@ export function StudioPuzzleFormat({
                   type="button"
                   aria-pressed={on}
                   data-studio-puzzle-format={f}
-                  onClick={() => (on ? undefined : api.setDoc(pillowToFormat(api.doc, specs)))}
+                  // A template design stays inside the safe line of the file turned (the magnetic card's is wide).
+                  onClick={() => (on ? undefined : api.setDoc(api.doc.templateId ? puzzleIntoSafe(pillowToFormat(api.doc, specs), specs) : pillowToFormat(api.doc, specs)))}
                   className={`flex min-h-12 min-w-0 items-center gap-2.5 rounded-xl border-[1.5px] px-3 py-2 text-left text-sm font-bold ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink) hover:border-(--ink)"}`}
                 >
                   <span aria-hidden="true" className="flex h-5 w-5 flex-none items-center justify-center">

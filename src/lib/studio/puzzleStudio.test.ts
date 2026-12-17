@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generatedLayoutOfKey } from "@/lib/files/generatedLayoutName";
 import { addLayer, emptyStudioDoc, parseStudioDoc, type StudioDoc, type StudioImageLayer } from "./document";
-import { pillowToFormat, puzzleToSize } from "./pillowFormat";
+import { pillowToFormat, puzzleIntoSafe, puzzleToSize } from "./pillowFormat";
 import { HEART_AREA, HEART_CUBICS, HEART_DIP_Y, boxInsideHeart, heartPolygon, heartSvgPath, insideHeart, isPuzzleShape, traceHeart } from "@/lib/puzzle/puzzleShape";
 import { puzzleFormatLabel } from "@/lib/puzzle/puzzleFormats";
 import { PUZZLE_PIECES, puzzleGrid } from "./puzzleMockup";
@@ -17,6 +17,7 @@ import {
   puzzleSpecs,
   specsForDoc,
   studioSurfaces,
+  type StudioSurfaceSpec,
 } from "./surfaces";
 import { SQUARE_TEMPLATES } from "./squareTemplates";
 import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
@@ -81,6 +82,42 @@ describe("puzzle templates: the cushion's, shared out over the print file", () =
         const was = wide.surfaces[0]!.layers[i]!;
         for (const k of ["x", "y", "w", "h"] as const) expect(l[k], `${t.id} ${k}`).toBeCloseTo(was[k], 6);
       });
+    }
+  });
+});
+
+describe("every template on every puzzle format, either way round: nothing cut or near the cut", () => {
+  const FORMATS = { classic: card, "classic upright": tall, magnetic: magnet, "magnetic upright": puzzleSpecs(magnet, "tall") } as const;
+  const placed = (d: StudioDoc, specs: readonly StudioSurfaceSpec[]) =>
+    evaluateStudioQuality(d, specs).filter((i) => !["photoEmpty", "designEmpty", "textPlaceholder"].includes(i.code)).map((i) => `${i.level}:${i.code}`);
+
+  it("each opens clean in ro, ru and en (the heart has its own test above)", () => {
+    for (const [name, specs] of Object.entries(FORMATS)) {
+      for (const t of studioTemplatesFor("puzzle")) {
+        for (const lang of ["ro", "ru", "en"] as const) expect(placed(instantiateStudioTemplate(t, "puzzle", specs, lang), specs), `${t.id} ${name} ${lang}`).toEqual([]);
+      }
+    }
+  });
+
+  it("the classic layouts already fit and are not shrunk; the magnetic ones are pulled in, keeping a full photo full", () => {
+    for (const specs of [card, tall]) {
+      for (const t of studioTemplatesFor("puzzle")) {
+        const d = instantiateStudioTemplate(t, "puzzle", specs, "ru");
+        expect(puzzleIntoSafe(d, specs), t.id).toBe(d);
+      }
+    }
+    const full = instantiateStudioTemplate(studioTemplateById("sq-photo")!, "puzzle", magnet, "ru").surfaces[0]!.layers[0]!;
+    expect([full.x, full.y, full.w, full.h].map(Math.round)).toEqual([0, 0, 285, 195]);
+    // The 4-photo collage keeps its grid, smaller, inside the 10 mm safe line.
+    const grid = instantiateStudioTemplate(studioTemplateById("sq-collage-4")!, "puzzle", magnet, "ru").surfaces[0]!.layers;
+    for (const l of grid) expect([l.x >= 10, l.y >= 10, l.x + l.w <= 275, l.y + l.h <= 185], l.id).toEqual([true, true, true, true]);
+  });
+
+  it("a template design turned on the magnetic card stays inside its safe line", () => {
+    for (const t of studioTemplatesFor("puzzle")) {
+      const lying = instantiateStudioTemplate(t, "puzzle", magnet, "ru");
+      const up = puzzleSpecs(magnet, "tall");
+      expect(placed(puzzleIntoSafe(pillowToFormat(lying, up), up), up), t.id).toEqual([]);
     }
   });
 });
@@ -212,8 +249,8 @@ describe("the heart's own templates", () => {
     expect(back.surfaces[0]!.layers.find((l) => l.kind === "text")).toMatchObject({ text: "Мария" });
     const free = withPhoto(4032, 3024);
     expect(puzzleToFormat(free, heart, undefined, "ru")).toEqual(puzzleToSize(free, heart));
-    // The same layout either way (the magnetic one and the classic share the square one): only shared out.
-    expect(puzzleToFormat(filled, magnet, undefined, "ru")).toEqual(puzzleToSize(filled, magnet));
+    // The same layout either way (the magnetic one and the classic share the square one): shared out, inside the safe line.
+    expect(puzzleToFormat(filled, magnet, undefined, "ru")).toEqual(puzzleIntoSafe(puzzleToSize(filled, magnet), magnet));
   });
 
   it("a round photo or a little heart is judged by what it prints, not by its box", () => {

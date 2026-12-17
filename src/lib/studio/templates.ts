@@ -22,7 +22,7 @@ import { INK_DARK, isNearWhite, readableInk } from "./contrast";
 import { inkForSublimation } from "./mugInk";
 import type { StudioLocalized } from "./i18n";
 import { applyStudioFields, printedFields, type StudioColorFieldKey, type StudioFields } from "./smartFields";
-import { pillowToFormat } from "./pillowFormat";
+import { pillowToFormat, puzzleIntoSafe } from "./pillowFormat";
 import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import { isSheetKind, notebookStrapZoneMm, pillowFormatOf, pillowSpecs, surfaceBase, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
 import { CARD_TEMPLATES } from "./cardTemplates";
@@ -1030,7 +1030,8 @@ export function instantiateStudioTemplate(
     const side: number = Math.min(specs[0].widthMm, specs[0].heightMm);
     const px: number = Math.min(specs[0].pxW, specs[0].pxH);
     const square: StudioSurfaceSpec[] = specs.map((s) => ({ ...s, widthMm: side, heightMm: side, pxW: px, pxH: px }));
-    return pillowToFormat(instantiateStudioTemplate(tpl, kind, square, lang, fields, productColorHex), specs);
+    // Then inside this file's safe line (the magnetic card's is wider than the square layouts' margins).
+    return puzzleIntoSafe(pillowToFormat(instantiateStudioTemplate(tpl, kind, square, lang, fields, productColorHex), specs), specs);
   }
   // A thermos template brings its own way round (along / upright).
   const spec: StudioSurfaceSpec = (kind === "thermos" ? thermosSpecs(specs, isUprightTemplate(tpl) ? "across" : "along") : specs)[0]!;

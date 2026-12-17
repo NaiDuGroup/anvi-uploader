@@ -5,7 +5,7 @@ import { looksLikeDate } from "./textRole";
 import { placeFree } from "./layerFactory";
 import { STUDIO_TEMPLATES, instantiateStudioTemplate, notebookTemplateTier, studioTemplateById, templateLayout, type StudioTemplate } from "./templates";
 import { isSheetKind, type StudioSurfaceSpec } from "./surfaces";
-import { puzzleToSize } from "./pillowFormat";
+import { puzzleIntoSafe, puzzleToSize } from "./pillowFormat";
 import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { typedText } from "./typedText";
@@ -274,8 +274,9 @@ export function renameInDoc(doc: StudioDoc, was: string, now: string): StudioDoc
 /**
  * Puzzle of another format. A design made from a template whose layout changes with it (the heart has its own,
  * the rectangles the square one) is made from that template again on the new file, keeping the customer's photos
- * and words (`switchTemplateKeepTyped`): on the heart a square layout would lose its bottom line to the cut.
- * Anything else is shared out over the new file as it is (`puzzleToSize`).
+ * and words (`switchTemplateKeepTyped`): on the heart a square layout would lose its bottom line to the cut; with
+ * the same layout it is shared out and pulled inside the new safe line (`puzzleIntoSafe`). A design of no template
+ * is shared out over the new file as it is (`puzzleToSize`).
  */
 export function puzzleToFormat(
   doc: StudioDoc,
@@ -285,7 +286,9 @@ export function puzzleToFormat(
 ): StudioDoc {
   const tpl: StudioTemplate | null = doc.kind === "puzzle" ? studioTemplateById(doc.templateId) : null;
   const to: PuzzleShape | null | undefined = specs[0]?.shape;
-  if (!tpl || templateLayout(tpl, "puzzle", to) == null || templateLayout(tpl, "puzzle", to) === templateLayout(tpl, "puzzle", from)) return puzzleToSize(doc, specs);
+  if (!tpl) return puzzleToSize(doc, specs);
+  // The same layout: shared out, then inside the new file's safe line (the magnetic card has a wider one).
+  if (templateLayout(tpl, "puzzle", to) == null || templateLayout(tpl, "puzzle", to) === templateLayout(tpl, "puzzle", from)) return puzzleIntoSafe(puzzleToSize(doc, specs), specs);
   return switchTemplateKeepTyped(puzzleToSize(doc, specs), instantiateStudioTemplate(tpl, "puzzle", specs, lang));
 }
 
