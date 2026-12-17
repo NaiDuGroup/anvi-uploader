@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { uvDtfNotebookLineSql } from "@/lib/notebook/uvDtfNotebookSql";
 import { prisma } from "@/lib/prisma";
 import type { ShopReportPeriod } from "@/lib/shop/report/period";
 import { SHOP_TEST_ORDER_NOTE_PREFIX } from "@/lib/shop/orderFlags";
@@ -59,8 +60,12 @@ async function computeWorkshopAnalytics(period: ShopReportPeriod, includeTest: b
     ? Prisma.empty
     : Prisma.sql`AND NOT (o.source = 'shop' AND (COALESCE(o.payment_provider, '') = 'test' OR COALESCE(o.notes, '') LIKE ${`${SHOP_TEST_ORDER_NOTE_PREFIX}%`}))`;
   const live = Prisma.sql`o.deleted_at IS NULL ${notTest}`;
+  // Sections are workshop sections (by technique): a notebook printed as UV-DTF counts as UV-DTF.
   const orderSection = Prisma.sql`(CASE WHEN o.product_type = 'uv_print' AND EXISTS (
       SELECT 1 FROM order_lines ul WHERE ul.order_id = o.id AND ul.uv_line_data->>'technique' = 'transfer'
+    ) THEN 'uv_dtf'
+    WHEN o.product_type = 'notebook' AND EXISTS (
+      SELECT 1 FROM order_lines nl WHERE nl.order_id = o.id AND ${uvDtfNotebookLineSql("nl")}
     ) THEN 'uv_dtf' ELSE o.product_type END)`;
   const urgent = Prisma.sql`(o.is_prio OR o.urgency_by_dealer_at IS NOT NULL OR EXISTS (
       SELECT 1 FROM order_logs ug WHERE ug.order_id = o.id AND ug.action = 'field_updated' AND ug.field = 'isPrio' AND ug.new_value = 'true'
@@ -118,7 +123,8 @@ async function computeWorkshopAnalytics(period: ShopReportPeriod, includeTest: b
     prisma.$queryRaw<{ day: string; section: string; lines: Num }[]>(Prisma.sql`
       WITH ${po}
       SELECT to_char(${local(Prisma.sql`po.created_at`)}, 'YYYY-MM-DD') AS day,
-        CASE WHEN l.product_type = 'uv_print' AND l.uv_line_data->>'technique' = 'transfer' THEN 'uv_dtf' ELSE l.product_type END AS section,
+        CASE WHEN l.product_type = 'uv_print' AND l.uv_line_data->>'technique' = 'transfer' THEN 'uv_dtf'
+          WHEN ${uvDtfNotebookLineSql("l")} THEN 'uv_dtf' ELSE l.product_type END AS section,
         count(*) AS lines
       FROM po JOIN order_lines l ON l.order_id = po.id
       GROUP BY 1, 2`),
@@ -178,6 +184,7 @@ async function computeWorkshopAnalytics(period: ShopReportPeriod, includeTest: b
         SELECT seq.old_value AS status,
           CASE WHEN ol.id IS NULL THEN o.product_type
             WHEN ol.product_type = 'uv_print' AND ol.uv_line_data->>'technique' = 'transfer' THEN 'uv_dtf'
+            WHEN ${uvDtfNotebookLineSql("ol")} THEN 'uv_dtf'
             ELSE ol.product_type END AS section,
           GREATEST(0, EXTRACT(EPOCH FROM seq.created_at - COALESCE(seq.prev_at, o.created_at))) AS dur
         FROM seq JOIN orders o ON o.id = seq.order_id

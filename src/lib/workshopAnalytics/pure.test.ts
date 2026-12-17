@@ -197,6 +197,12 @@ describe("misc", () => {
     expect(analyticsSectionKey("uv_print", null)).toBe("uv_print");
     expect(analyticsSectionKey("dtf_apparel")).toBe("dtf_apparel");
   });
+  it("analyticsSectionKey: notebook printed as UV-DTF goes to UV-DTF, other notebooks stay", () => {
+    expect(analyticsSectionKey("notebook", null, { uvDtf: true, name: "LEYNAX" })).toBe("uv_dtf");
+    expect(analyticsSectionKey("notebook", null, { name: "A5" })).toBe("notebook");
+    expect(analyticsSectionKey("notebook")).toBe("notebook");
+    expect(analyticsSectionKey("mug", null, { uvDtf: true })).toBe("mug");
+  });
   it("formatDurationSec", () => {
     const u = { d: "д", h: "ч", m: "мин" };
     expect(formatDurationSec(null, u)).toBe("—");

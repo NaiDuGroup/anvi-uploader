@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import type { OrderExtraFilters } from "./orderExtraFilterParams";
+import { uvDtfNotebookLineSql } from "./notebook/uvDtfNotebookSql";
 
 /**
  * UV-DTF stickers inside `order_lines` (alias `ol`): the same rule as the line
@@ -29,6 +30,7 @@ export function orderTypesFilterSql(types: readonly string[]): Prisma.Sql {
         : Prisma.sql`(ol.product_type = 'uv_print' AND NOT ${UV_DTF_LINE_SQL})`,
     );
   }
+  if (uvDtf) parts.push(uvDtfNotebookLineSql("ol"));
   return Prisma.sql`AND EXISTS (SELECT 1 FROM order_lines ol WHERE ol.order_id = orders.id AND (${Prisma.join(parts, " OR ")}))`;
 }
 

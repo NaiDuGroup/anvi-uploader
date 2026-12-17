@@ -5,6 +5,7 @@
  * heatmap grid, slowest status).
  */
 import { ISSUE_REASON_CODES, isIssueReasonCode, type IssueReasonCode } from "@/lib/issueReasonCode";
+import { isUvDtfNotebookSnapshot } from "@/lib/notebook/notebookProductSnapshot";
 
 export const ANALYTICS_TZ = "Europe/Chisinau";
 
@@ -286,9 +287,14 @@ export function flagResolveSeconds(events: readonly FlagEvent[]): number[] {
   return out;
 }
 
-/** Board section of a line: UV-DTF (UV technique «transfer») apart from direct UV. */
-export function analyticsSectionKey(productType: string, uvTechnique?: string | null): string {
-  return productType === "uv_print" && uvTechnique === "transfer" ? "uv_dtf" : productType;
+/**
+ * Board section of a line: UV-DTF (UV technique «transfer») apart from direct UV;
+ * a notebook printed as UV-DTF (snapshot `uvDtf`) is UV-DTF too. Mirrors the SQL in server.ts.
+ */
+export function analyticsSectionKey(productType: string, uvTechnique?: string | null, notebookSnapshot?: unknown): string {
+  if (productType === "uv_print" && uvTechnique === "transfer") return "uv_dtf";
+  if (productType === "notebook" && isUvDtfNotebookSnapshot(notebookSnapshot)) return "uv_dtf";
+  return productType;
 }
 
 export interface DurationUnits {

@@ -9,6 +9,7 @@ import {
   orderExtraFiltersKey,
 } from "./orderExtraFilterParams";
 import { orderExtraFilterSql, orderTypesFilterSql } from "./orderExtraFilterSql";
+import { uvDtfNotebookLineSql } from "./notebook/uvDtfNotebookSql";
 
 const USER = "03c5febd-e391-4fa7-a4d1-779e8e7359aa";
 const OTHER = "556BA21E-BCB5-4E33-B37E-3717055EBC7E";
@@ -85,6 +86,17 @@ describe("orderExtraFilterSql", () => {
     expect(flat(mixed.text)).toContain("(ol.product_type = ANY($1) OR (ol.product_type = 'uv_print' AND (");
   });
 
+  it("UV-DTF also finds notebooks printed as UV-DTF; «Блокнот» still finds them", () => {
+    const nb = "(ol.product_type = 'notebook' AND COALESCE(ol.notebook_product_snapshot->>'uvDtf', '') = 'true')";
+    expect(flat(orderTypesFilterSql(["uv_dtf"]).text)).toContain(`OR ${nb}`);
+    expect(flat(orderTypesFilterSql(["uv_print", "uv_dtf"]).text)).toContain(`ol.product_type = ANY($1) OR ${nb}`);
+    // Direct UV alone and «Блокнот» alone do not add the notebook check (plain notebook type covers it).
+    expect(flat(orderTypesFilterSql(["uv_print"]).text)).not.toContain("notebook_product_snapshot");
+    const notebook = orderTypesFilterSql(["notebook"]);
+    expect(flat(notebook.text)).not.toContain("notebook_product_snapshot");
+    expect(notebook.values).toEqual([["notebook"]]);
+  });
+
   it("urgent / paid / delivery / sentBy", () => {
     const sql = orderExtraFilterSql(USER, {
       types: [],
@@ -100,5 +112,14 @@ describe("orderExtraFilterSql", () => {
       "AND is_paid = true AND (delivery_method IS NULL OR delivery_method NOT IN ('courier_chisinau', 'courier_moldova')) AND sent_to_workshop_by = $1",
     );
     expect(pickup.values).toEqual([OTHER.toLowerCase()]);
+  });
+});
+
+describe("uvDtfNotebookLineSql", () => {
+  it("uses the given alias and refuses unsafe ones", () => {
+    expect(flat(uvDtfNotebookLineSql("nl").text)).toBe(
+      "(nl.product_type = 'notebook' AND COALESCE(nl.notebook_product_snapshot->>'uvDtf', '') = 'true')",
+    );
+    expect(() => uvDtfNotebookLineSql("x; drop")).toThrow();
   });
 });
