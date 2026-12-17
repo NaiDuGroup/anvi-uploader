@@ -1,5 +1,5 @@
 import { colorDistance } from "@/lib/editor/editorPalette";
-import { boxInsideHeart } from "@/lib/puzzle/puzzleShape";
+import { boxEdgePoints, boxInsideHeart, pointsInsideHeart } from "@/lib/puzzle/puzzleShape";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import {
   STUDIO_SAMPLE_SHAPE,
@@ -240,6 +240,37 @@ function isBackdrop(l: StudioLayer, b: Rect, W: number, H: number): boolean {
   return l.kind === "image" && isBand(b, W, H);
 }
 
+/** The little heart of a photo mask / figure (`buildLocalMaskPath`, 100 × 100): its tip, sides, lobe tops and bellies. */
+const MASK_HEART_EDGE: readonly (readonly [number, number])[] = [[50, 95], [0, 30], [100, 30], [17.5, 10.3], [82.5, 10.3], [25, 65], [75, 65]];
+
+/**
+ * Points on the edge of what a photo or a figure really prints — a round photo its circle, a heart its heart,
+ * a star / snowflake the circle its points reach — turned with the layer. Anything else: its box.
+ */
+function printedEdge(l: StudioLayer, b: Rect): [number, number][] {
+  if (l.kind !== "image" && l.kind !== "shape") return boxEdgePoints(b);
+  const form: string = l.kind === "image" ? l.mask : l.shape;
+  const m: number = Math.min(l.w, l.h);
+  const cx: number = l.x + l.w / 2;
+  const cy: number = l.y + l.h / 2;
+  let local: [number, number][];
+  if (form === "circle" || form === "star" || form === "snowflake" || form === "ellipse") {
+    const [rx, ry] = form === "ellipse" ? [l.w / 2, l.h / 2] : [m / 2, m / 2];
+    local = Array.from({ length: 16 }, (_, i) => [rx * Math.cos((i * Math.PI) / 8), ry * Math.sin((i * Math.PI) / 8)] as [number, number]);
+  } else if (form === "heart") {
+    local = MASK_HEART_EDGE.map(([u, v]) => [(u / 100 - 0.5) * l.w, (v / 100 - 0.5) * l.h]);
+  } else if (form === "rounded" && l.kind === "image") {
+    // The photo's corners are rounded by 18 % of its shorter side.
+    const k: number = m * 0.18 * (1 - Math.SQRT1_2);
+    local = boxEdgePoints({ x: -l.w / 2, y: -l.h / 2, w: l.w, h: l.h }).map(([x, y]) => [x === 0 ? 0 : x - Math.sign(x) * k, y === 0 ? 0 : y - Math.sign(y) * k]);
+  } else {
+    local = boxEdgePoints({ x: -l.w / 2, y: -l.h / 2, w: l.w, h: l.h });
+  }
+  const r: number = ((l.rotation ?? 0) * Math.PI) / 180;
+  const [c, sn] = [Math.cos(r), Math.sin(r)];
+  return local.map(([x, y]) => [cx + x * c - y * sn, cy + x * sn + y * c]);
+}
+
 function positionItem(
   l: StudioLayer,
   b: Rect,
@@ -266,7 +297,8 @@ function positionItem(
     const words: boolean = l.kind === "text" || l.kind === "qr";
     const middle = { x: b.x + b.w / 2, y: b.y + b.h / 2, w: 0, h: 0 };
     if (words && !boxInsideHeart(middle, inset(bleed))) return { level: "red", code: "trim" };
-    if (!boxInsideHeart(b, inset(words ? s : bleed))) return { level: "yellow", code: "safeZone" };
+    // A photo or a figure: what it prints (a round photo, a little heart), not its box.
+    if (words ? !boxInsideHeart(b, inset(s)) : !pointsInsideHeart(printedEdge(l, b), inset(bleed))) return { level: "yellow", code: "safeZone" };
     return null;
   }
   if (l.kind === "shape") {

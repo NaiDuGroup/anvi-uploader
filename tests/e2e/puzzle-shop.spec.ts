@@ -259,10 +259,15 @@ test("the heart from anvi.md: the format cards, the heart's mask and note, a lyi
   // The heart only lies: no lying / upright switch, its note instead.
   await expect(page.locator('[data-puzzle-size="heart"]').first()).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("[data-studio-puzzle-heart]").first()).toBeVisible();
+  // No cut or safe lines are drawn on this step: the note does not send the customer to them.
+  await expect(page.locator("[data-studio-puzzle-heart]").first()).not.toContainText("красн");
   await expect(page.locator("[data-studio-puzzle-formats]")).toHaveCount(0);
+  // The heart's own templates (laid out inside the heart), the one made for it alone among them.
+  await expect(page.locator('[data-studio-template="heart-love"]').first()).toBeAttached();
   await page.locator("[data-studio-start-photo]").setInputFiles(await photo(2100, 2800, "heart.jpg"));
   await expect(step(page)).toHaveText("Оформление", { timeout: 30_000 });
   await expect(page.locator("[data-studio-personalise] [data-studio-puzzle-edge]")).toContainText("сердц");
+  await expect(page.locator("[data-studio-personalise] [data-studio-puzzle-edge]")).not.toContainText("красн");
   const bytes = await orderIt(page, 130);
   expect(await sharp(bytes).metadata()).toMatchObject({ format: "png", width: 2906, height: 2433, density: 300 });
   const order = await prisma.order.findFirstOrThrow({ where: { phone: { contains: phoneDigits }, source: "shop" }, orderBy: { createdAt: "desc" }, include: { orderLines: true } });

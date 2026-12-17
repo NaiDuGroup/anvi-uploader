@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generatedLayoutOfKey } from "@/lib/files/generatedLayoutName";
 import { addLayer, emptyStudioDoc, parseStudioDoc, type StudioDoc, type StudioImageLayer } from "./document";
 import { pillowToFormat, puzzleToSize } from "./pillowFormat";
-import { HEART_AREA, boxInsideHeart, heartPolygon, heartSvgPath, insideHeart, isPuzzleShape, traceHeart } from "@/lib/puzzle/puzzleShape";
+import { HEART_AREA, HEART_CUBICS, HEART_DIP_Y, boxInsideHeart, heartPolygon, heartSvgPath, insideHeart, isPuzzleShape, traceHeart } from "@/lib/puzzle/puzzleShape";
 import { puzzleFormatLabel } from "@/lib/puzzle/puzzleFormats";
 import { PUZZLE_PIECES, puzzleGrid } from "./puzzleMockup";
 import { evaluateStudioQuality, photoDpiNorm } from "./quality";
@@ -20,6 +20,7 @@ import {
 } from "./surfaces";
 import { SQUARE_TEMPLATES } from "./squareTemplates";
 import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
+import { puzzleToFormat } from "./personalise";
 
 /** The PROMO card: print file 29,6 × 41,1 cm (kept upright on the card), 3 mm bleed. */
 const card = puzzleBleedSpecs(studioSurfaces("puzzle", { widthCm: 29.6, heightCm: 41.1, dpi: 300 }), 3);
@@ -55,7 +56,8 @@ describe("puzzle surface", () => {
 
 describe("puzzle templates: the cushion's, shared out over the print file", () => {
   it("offers them all, New Year ones too", () => {
-    expect(studioTemplatesFor("puzzle").map((t) => t.id)).toEqual(SQUARE_TEMPLATES.map((t) => t.id));
+    expect(studioTemplatesFor("puzzle").map((t) => t.id)).toEqual(SQUARE_TEMPLATES.filter((t) => t.layouts.square).map((t) => t.id));
+    expect(studioTemplatesFor("pillow").map((t) => t.id)).toEqual(studioTemplatesFor("puzzle").map((t) => t.id));
     expect(studioTemplatesFor("puzzle", { occasion: "xmas" }).length).toBeGreaterThan(1);
   });
 
@@ -65,12 +67,12 @@ describe("puzzle templates: the cushion's, shared out over the print file", () =
       const full = instantiateStudioTemplate(studioTemplateById("sq-photo")!, "puzzle", specs, "ro").surfaces[0]!;
       expect([full.widthMm, full.heightMm]).toEqual([W, H]);
       expect([full.layers[0]!.x, full.layers[0]!.y, full.layers[0]!.w, full.layers[0]!.h].map(Math.round)).toEqual([0, 0, W, H]);
-      for (const t of SQUARE_TEMPLATES) {
+      for (const t of studioTemplatesFor("puzzle")) {
         const d = instantiateStudioTemplate(t, "puzzle", specs, "ru");
         for (const l of d.surfaces[0]!.layers) expect([l.x >= -1, l.y >= -1, l.x + l.w <= W + 1, l.y + l.h <= H + 1], `${t.id} ${l.kind}`).toEqual([true, true, true, true]);
       }
     }
-    for (const t of SQUARE_TEMPLATES) {
+    for (const t of studioTemplatesFor("puzzle")) {
       const wide = instantiateStudioTemplate(t, "puzzle", card, "ru");
       const home = pillowToFormat(pillowToFormat(wide, tall), card);
       home.surfaces[0]!.layers.forEach((l, i) => {
@@ -158,6 +160,71 @@ describe("puzzle formats: the heart and the magnetic one", () => {
   });
 });
 
+describe("the heart's own templates", () => {
+  const onHeart = studioTemplatesFor("puzzle", {}, "heart");
+  /** What a template opens with may still ask for photos and words; nothing of it may be cut or near the cut. */
+  const placed = (d: StudioDoc) => evaluateStudioQuality(d, heart).filter((i) => !["photoEmpty", "designEmpty", "textPlaceholder"].includes(i.code)).map((i) => `${i.level}:${i.code}`);
+
+  it("every square template has a heart layout, and three are for the heart alone", () => {
+    for (const t of studioTemplatesFor("puzzle")) expect(t.layouts.heart, t.id).toBeDefined();
+    expect(onHeart.map((t) => t.id)).toEqual([...studioTemplatesFor("puzzle").map((t) => t.id), "heart-photo-names", "heart-two-photos", "heart-love"]);
+    // Not on the cushion, nor on the rectangles.
+    for (const id of ["heart-photo-names", "heart-two-photos", "heart-love"]) {
+      expect(studioTemplatesFor("puzzle").some((t) => t.id === id)).toBe(false);
+      expect(studioTemplatesFor("pillow").some((t) => t.id === id)).toBe(false);
+    }
+  });
+
+  it("each opens on the heart's own file with nothing cut or near the cut, in every language", () => {
+    for (const t of onHeart) {
+      for (const lang of ["ro", "ru", "en"] as const) {
+        const d = instantiateStudioTemplate(t, "puzzle", heart, lang);
+        expect([d.surfaces[0]!.widthMm, d.surfaces[0]!.heightMm], t.id).toEqual([246, 206]);
+        expect(placed(d), `${t.id} ${lang}`).toEqual([]);
+      }
+    }
+    // The square layout shared out over the heart (what it was before) loses its bottom line to the cut.
+    const square = puzzleToSize(instantiateStudioTemplate(studioTemplateById("sq-photo-names")!, "puzzle", card, "ru"), heart);
+    expect(placed(square).length).toBeGreaterThan(0);
+  });
+
+  it("another format makes a template design again from its template, keeping the photo and the name", () => {
+    const named = instantiateStudioTemplate(studioTemplateById("sq-round")!, "puzzle", card, "ru");
+    const s0 = named.surfaces[0]!;
+    const filled: StudioDoc = {
+      ...named,
+      surfaces: [{ ...s0, layers: s0.layers.map((l) => (l.kind === "image" ? { ...l, src: { localId: "a", naturalW: 4032, naturalH: 3024 } } : l.kind === "text" ? { ...l, text: "Мария", placeholder: false } : l)) }],
+    };
+    const toHeart = puzzleToFormat(filled, heart, undefined, "ru");
+    const h = toHeart.surfaces[0]!;
+    expect([h.widthMm, h.heightMm]).toEqual([246, 206]);
+    expect(toHeart.id).toBe(named.id);
+    expect(h.layers.find((l) => l.kind === "image")).toMatchObject({ src: { localId: "a" } });
+    expect(h.layers.find((l) => l.kind === "text")).toMatchObject({ text: "Мария" });
+    // The heart's layout: the name inside the heart, nothing cut.
+    expect(placed(toHeart)).toEqual([]);
+    const fresh = instantiateStudioTemplate(studioTemplateById("sq-round")!, "puzzle", heart, "ru").surfaces[0]!;
+    expect(h.layers.map((l) => Math.round(l.y))).toEqual(fresh.layers.map((l) => Math.round(l.y)));
+    // Back to the magnetic one: the square layout again; a design of no template is only shared out.
+    const back = puzzleToFormat(toHeart, magnet, "heart", "ru");
+    expect(back.surfaces[0]!.layers.find((l) => l.kind === "text")).toMatchObject({ text: "Мария" });
+    const free = withPhoto(4032, 3024);
+    expect(puzzleToFormat(free, heart, undefined, "ru")).toEqual(puzzleToSize(free, heart));
+    // The same layout either way (the magnetic one and the classic share the square one): only shared out.
+    expect(puzzleToFormat(filled, magnet, undefined, "ru")).toEqual(puzzleToSize(filled, magnet));
+  });
+
+  it("a round photo or a little heart is judged by what it prints, not by its box", () => {
+    const base = emptyStudioDoc("puzzle", initialSurfaceBases(heart));
+    const round = (x: number, y: number, size: number): StudioImageLayer => ({ ...photo(4032, 3024, size, size), x, y, mask: "circle" });
+    // A 150 mm circle in the middle: its lower box corners are past the heart, the circle is not.
+    expect(levels(addLayer(base, "front", round(48, 33, 150)), heart).filter((x) => x.endsWith(":safeZone"))).toEqual([]);
+    expect(levels(addLayer(base, "front", { ...round(48, 33, 150), mask: "rect" }), heart)).toContain("yellow:safeZone");
+    // The same circle at the side crosses the cut.
+    expect(levels(addLayer(base, "front", round(0, 33, 150)), heart)).toContain("yellow:safeZone");
+  });
+});
+
 describe("the heart outline", () => {
   const poly = heartPolygon(64);
 
@@ -185,6 +252,31 @@ describe("the heart outline", () => {
     for (const corner of [[0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98]]) expect(insideHeart(corner[0]!, corner[1]!)).toBe(false);
     expect(HEART_AREA).toBeGreaterThan(0.6);
     expect(HEART_AREA).toBeLessThan(0.8);
+  });
+
+  it("follows the PROMO blank (fitted to the supplier's photo): broad lobes, a V dip, a blunt tip", () => {
+    const widthAt = (v: number): number => {
+      let n = 0;
+      for (let u = 0; u <= 1; u += 0.001) if (insideHeart(u, v)) n++;
+      return n / 1000;
+    };
+    // Widest at about 42 % of the height, not up in the lobes.
+    const rows = Array.from({ length: 81 }, (_, i) => 0.1 + i * 0.01);
+    const widest = rows.reduce((a, b) => (widthAt(b) > widthAt(a) ? b : a));
+    expect(widest).toBeGreaterThan(0.36);
+    expect(widest).toBeLessThan(0.48);
+    // A blunt tip: at 90 % of the height still almost half as wide as the blank, near the tip still a sixth.
+    expect(widthAt(0.9)).toBeGreaterThan(0.4);
+    expect(widthAt(0.975)).toBeGreaterThan(0.14);
+    // The dip: 24 mm of the 200, reached at about 52° (a V, not a rounded notch).
+    expect(HEART_DIP_Y * 200).toBeCloseTo(24.2, 0);
+    const [c2, dip] = [HEART_CUBICS[2]![1], HEART_CUBICS[2]![2]];
+    const deg = (Math.atan2((dip[1] - c2[1]) * 200, (dip[0] - c2[0]) * 240) * 180) / Math.PI;
+    expect(deg).toBeGreaterThan(45);
+    expect(deg).toBeLessThan(60);
+    // The tip leaves almost level (a pointed heart leaves at 45°).
+    const tip = HEART_CUBICS[0]![0];
+    expect((Math.atan2((1 - tip[1]) * 200, (0.5 - tip[0]) * 240) * 180) / Math.PI).toBeLessThan(20);
   });
 
   it("draws into any box: canvas path, SVG path and the box check agree", () => {

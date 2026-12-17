@@ -192,7 +192,8 @@ describe("pillow checks", () => {
 describe("pillow templates", () => {
   it("cover photos, text, a collage and the New Year, for the cushion only", () => {
     expect(SQUARE_TEMPLATES.length).toBeGreaterThanOrEqual(10);
-    expect(studioTemplatesFor("pillow").map((t) => t.id)).toEqual(SQUARE_TEMPLATES.map((t) => t.id));
+    // The heart puzzle's own templates are not for the cushion.
+    expect(studioTemplatesFor("pillow").map((t) => t.id)).toEqual(SQUARE_TEMPLATES.filter((t) => t.layouts.square).map((t) => t.id));
     expect(studioTemplatesFor("pillow", { occasion: "xmas" }).length).toBeGreaterThanOrEqual(2);
     expect(studioTemplatesFor("mug").some((t) => t.id.startsWith("sq-"))).toBe(false);
   });

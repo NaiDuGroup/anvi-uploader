@@ -54,12 +54,15 @@ export function StudioPuzzleFormat({
   api,
   stacked = false,
   heartNote = true,
+  heartLines = false,
 }: {
   api: StudioEditorApi;
   /** One under the other (the narrow tool panel). */
   stacked?: boolean;
   /** The heart's note here (off where `StudioPuzzleEdgeNote` says it already). */
   heartNote?: boolean;
+  /** Beside the editor, which draws the cut (red) and the safe heart (blue): the note names them. Elsewhere it does not. */
+  heartLines?: boolean;
 }) {
   const t = studioPuzzleT(api.lang);
   const now: PuzzleFormat = puzzleFormatOf(api.specs[0]);
@@ -99,20 +102,20 @@ export function StudioPuzzleFormat({
         </div>
       ) : heartNote ? (
         <p className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-xs leading-snug font-semibold text-[#6b5910]" data-studio-puzzle-heart>
-          {t("heartNote")}
+          {t(heartLines ? "heartNote" : "heartNoteQuick")}
         </p>
       ) : null}
     </div>
   );
 }
 
-/** What is cut off at the edge of the puzzle (start, form and «Проверка»); a heart: everything outside it. */
+/** What is cut off at the edge of the puzzle (start, form and «Проверка»); a heart: everything outside it (no lines drawn there). */
 export function StudioPuzzleEdgeNote({ api }: { api: StudioEditorApi }) {
   const mm: number = Math.round(Math.max(0, api.spec.bleedMm) * 10) / 10;
   if (api.spec.shape === "heart") {
     return (
       <p className="m-0 text-xs leading-snug text-(--muted)" data-studio-puzzle-edge>
-        {studioPuzzleT(api.lang)("heartNote")}
+        {studioPuzzleT(api.lang)("heartNoteQuick")}
       </p>
     );
   }

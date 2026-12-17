@@ -3,8 +3,11 @@ import type { SmartTextKey, StudioDoc, StudioImageLayer, StudioImageSrc, StudioK
 import { applyStudioFields, carryOverTemplate, fieldsFromDoc, STUDIO_TEXT_FIELD_KEYS } from "./smartFields";
 import { looksLikeDate } from "./textRole";
 import { placeFree } from "./layerFactory";
-import { STUDIO_TEMPLATES, notebookTemplateTier, templateLayout, type StudioTemplate } from "./templates";
-import { isSheetKind } from "./surfaces";
+import { STUDIO_TEMPLATES, instantiateStudioTemplate, notebookTemplateTier, studioTemplateById, templateLayout, type StudioTemplate } from "./templates";
+import { isSheetKind, type StudioSurfaceSpec } from "./surfaces";
+import { puzzleToSize } from "./pillowFormat";
+import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
+import type { ShopLang } from "@/lib/storefront/i18n";
 import { typedText } from "./typedText";
 import { INITIAL_MARK, plainSlotText } from "./thermosText";
 
@@ -268,6 +271,24 @@ export function renameInDoc(doc: StudioDoc, was: string, now: string): StudioDoc
  * except the old template's untouched theme texts: those are not carried, so
  * the new template shows its own (no «La mulți ani!» on a Christmas mug).
  */
+/**
+ * Puzzle of another format. A design made from a template whose layout changes with it (the heart has its own,
+ * the rectangles the square one) is made from that template again on the new file, keeping the customer's photos
+ * and words (`switchTemplateKeepTyped`): on the heart a square layout would lose its bottom line to the cut.
+ * Anything else is shared out over the new file as it is (`puzzleToSize`).
+ */
+export function puzzleToFormat(
+  doc: StudioDoc,
+  specs: readonly StudioSurfaceSpec[],
+  from: PuzzleShape | null | undefined,
+  lang: ShopLang,
+): StudioDoc {
+  const tpl: StudioTemplate | null = doc.kind === "puzzle" ? studioTemplateById(doc.templateId) : null;
+  const to: PuzzleShape | null | undefined = specs[0]?.shape;
+  if (!tpl || templateLayout(tpl, "puzzle", to) == null || templateLayout(tpl, "puzzle", to) === templateLayout(tpl, "puzzle", from)) return puzzleToSize(doc, specs);
+  return switchTemplateKeepTyped(puzzleToSize(doc, specs), instantiateStudioTemplate(tpl, "puzzle", specs, lang));
+}
+
 export function switchTemplateKeepTyped(oldDoc: StudioDoc, newDoc: StudioDoc): StudioDoc {
   const tall: boolean = oldDoc.kind === "thermos" && (oldDoc.surfaces[0]?.heightMm ?? 0) > (oldDoc.surfaces[0]?.widthMm ?? 0);
   const marked: StudioDoc = {

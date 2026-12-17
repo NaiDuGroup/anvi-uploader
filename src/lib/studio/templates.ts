@@ -23,6 +23,7 @@ import { inkForSublimation } from "./mugInk";
 import type { StudioLocalized } from "./i18n";
 import { applyStudioFields, printedFields, type StudioColorFieldKey, type StudioFields } from "./smartFields";
 import { pillowToFormat } from "./pillowFormat";
+import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import { isSheetKind, notebookStrapZoneMm, pillowFormatOf, pillowSpecs, surfaceBase, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
 import { CARD_TEMPLATES } from "./cardTemplates";
 import { CARD_SAMPLES as FLOW_SAMPLES, cardHasData, expandStack, logoOrFallback, type TplStack } from "./cardTemplates/stack";
@@ -63,7 +64,11 @@ import { NOTEBOOK_COVER_PREFIX, NOTEBOOK_COVER_TEMPLATES } from "./notebookCover
  * - `square` — the cushion (270 or 290 mm a side, `squareTemplates.ts`); the puzzle takes them too,
  *   drawn on the square of its short side and shared out over its print file (`pillowToFormat`).
  */
-export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl" | "band" | "tall" | "square";
+/**
+ * - `heart` — the heart puzzle (print file 246 × 206 mm, the heart cut out of it, `squareTemplates.ts`): shares of the
+ *   whole file, sizes of its height; texts and faces inside the safe heart, nothing for the cut to take.
+ */
+export type StudioOrientation = "landscape" | "portrait" | "strip" | "card" | "flyer" | "flyerDl" | "band" | "tall" | "square" | "heart";
 export const KIND_ORIENTATION: Record<StudioKind, StudioOrientation> = { mug: "landscape", notebook: "portrait", pen: "strip", card: "card", flyer: "flyer", apparel: "portrait", thermos: "band", pillow: "square", puzzle: "square" };
 
 /** Flyer gallery: what the flyer is for (Moldova). */
@@ -858,8 +863,17 @@ export function templateKinds(tpl: StudioTemplate): StudioKind[] {
   return (["mug", "notebook", "pen", "card", "flyer", "thermos", "pillow", "puzzle"] as const).filter((k) => templateLayout(tpl, k) != null);
 }
 
-/** The template's layout for this product; a thermos one lies along it (`band`) or stands upright (`tall`). */
-export function templateLayout(tpl: StudioTemplate, kind: StudioKind): TplLayer[] | undefined {
+/** Puzzle: the template is laid out for the heart — the puzzle is one (or the template has no other layout). */
+function onHeart(tpl: StudioTemplate, kind: StudioKind, shape: PuzzleShape | null | undefined): boolean {
+  return kind === "puzzle" && tpl.layouts.heart != null && (shape === "heart" || tpl.layouts.square == null);
+}
+
+/**
+ * The template's layout for this product; a thermos one lies along it (`band`) or stands upright (`tall`), a heart
+ * puzzle takes the heart's own (`shape`).
+ */
+export function templateLayout(tpl: StudioTemplate, kind: StudioKind, shape?: PuzzleShape | null): TplLayer[] | undefined {
+  if (onHeart(tpl, kind, shape)) return tpl.layouts.heart;
   return tpl.layouts[KIND_ORIENTATION[kind]] ?? (kind === "thermos" ? tpl.layouts.tall : undefined);
 }
 
@@ -873,11 +887,14 @@ export interface StudioTemplateFilter {
   industry?: StudioIndustry | null;
 }
 
-/** Templates for a product, optionally filtered by occasion / industry (seasonal ones first). */
-export function studioTemplatesFor(kind: StudioKind, filter: StudioTemplateFilter = {}): StudioTemplate[] {
+/**
+ * Templates for a product, optionally filtered by occasion / industry (seasonal ones first). The heart puzzle
+ * (`shape`) has only those laid out for the heart; the other puzzles only the square ones.
+ */
+export function studioTemplatesFor(kind: StudioKind, filter: StudioTemplateFilter = {}, shape?: PuzzleShape | null): StudioTemplate[] {
   return STUDIO_TEMPLATES.filter(
     (t) =>
-      templateLayout(t, kind) != null &&
+      (kind === "puzzle" ? (shape === "heart" ? t.layouts.heart : t.layouts.square) != null : templateLayout(t, kind) != null) &&
       t.side !== "back" &&
       (!filter.occasion || t.occasion === filter.occasion) &&
       (!filter.industry || (t.industries ?? []).includes(filter.industry)),
@@ -1008,8 +1025,8 @@ export function instantiateStudioTemplate(
 ): StudioDoc {
   // A cushion template is drawn for the square; the other formats share the area out anew.
   if (kind === "pillow" && pillowFormatOf(specs[0]) !== "square") return pillowToFormat(instantiateStudioTemplate(tpl, kind, pillowSpecs(specs, "square"), lang, fields, productColorHex), specs);
-  // A puzzle likewise: the square of its short side, then its print file lying or upright.
-  if (kind === "puzzle" && specs[0] && specs[0].widthMm !== specs[0].heightMm) {
+  // A puzzle likewise: the square of its short side, then its print file lying or upright. The heart has its own layout.
+  if (kind === "puzzle" && specs[0] && specs[0].widthMm !== specs[0].heightMm && !onHeart(tpl, kind, specs[0].shape)) {
     const side: number = Math.min(specs[0].widthMm, specs[0].heightMm);
     const px: number = Math.min(specs[0].pxW, specs[0].pxH);
     const square: StudioSurfaceSpec[] = specs.map((s) => ({ ...s, widthMm: side, heightMm: side, pxW: px, pxH: px }));
@@ -1082,7 +1099,7 @@ export function templateSurface(
   const H: number = spec.heightMm;
   const thin: TplLayer[] | undefined = kind === "pen" && H < PEN_THIN_MM ? tpl.stripThin : undefined;
   const tall: TplLayer[] | undefined = kind === "flyer" && isTallFlyer(W, H) ? tpl.layouts.flyerDl : undefined;
-  const layout: TplLayer[] = thin ?? tall ?? tpl.layoutFor?.(kind, W, H) ?? templateLayout(tpl, kind) ?? tpl.layouts.landscape ?? tpl.layouts.portrait ?? [];
+  const layout: TplLayer[] = thin ?? tall ?? tpl.layoutFor?.(kind, W, H) ?? templateLayout(tpl, kind, spec.shape) ?? tpl.layouts.landscape ?? tpl.layouts.portrait ?? [];
   const site: string = fields.site?.trim() ?? "";
   // An optional field left empty takes its decoration with it (once the customer typed anything).
   const typed: boolean = cardHasData(fields);

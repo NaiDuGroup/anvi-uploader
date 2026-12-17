@@ -5,10 +5,13 @@
  * preview mask only: the editor shows the cut line and dims what is cut off,
  * the drawn puzzle shows the heart alone.
  *
- * One heart for everything: a classic symmetric heart filling its box (the
- * blank, 240 × 200 mm lying), described in that box from 0 to 1 — the tip at
- * the bottom middle, the dip between the lobes at the top middle. Drawn into
- * any box, it is stretched with it.
+ * One heart for everything: the PROMO STOCK blank SB-PZ20-24HRT (240 × 200 mm,
+ * lying), described in its box from 0 to 1 — the tip at the bottom middle, the
+ * dip between the lobes at the top middle. Drawn into any box, it is stretched
+ * with it. The curve is fitted to the supplier's photo of the blank (within
+ * about 1 mm, 2026-12-17): broad round lobes, widest at 42 % of the height, a
+ * V-shaped dip 24 mm deep and a blunt, rounded tip — not the pointed heart of a
+ * drawing.
  */
 
 /** Shaped puzzles; a puzzle without a shape is a rectangle. */
@@ -26,7 +29,7 @@ type Cubic = readonly [Pt, Pt, Pt];
 /** Where the outline starts: the tip of the heart. */
 export const HEART_START: Pt = [0.5, 1];
 /** The dip between the lobes (top middle). */
-export const HEART_DIP_Y = 0.114;
+export const HEART_DIP_Y = 0.121;
 
 /**
  * The heart from its tip, round the left lobe, the dip and the right lobe, back
@@ -34,16 +37,16 @@ export const HEART_DIP_Y = 0.114;
  * box, so the whole outline is; it touches all four sides.
  */
 export const HEART_CUBICS: readonly Cubic[] = [
-  // Left side up to the widest point.
-  [[0.17, 0.674], [0, 0.507], [0, 0.3]],
-  // Over the left lobe to its top.
-  [[0, 0.131], [0.121, 0], [0.275, 0]],
-  // Down into the dip.
-  [[0.362, 0], [0.446, 0.044], [0.5, HEART_DIP_Y]],
+  // Left side up to the widest point: it leaves the blunt tip almost level (13°).
+  [[0.155, 0.92], [0, 0.609], [0, 0.417]],
+  // Over the broad left lobe to its top.
+  [[0, 0.199], [0.128, 0], [0.289, 0]],
+  // Down into the dip, which it meets at about 52° (a V, not a round notch).
+  [[0.333, 0], [0.45, 0.046], [0.5, HEART_DIP_Y]],
   // The right half, mirrored.
-  [[0.554, 0.044], [0.638, 0], [0.725, 0]],
-  [[0.879, 0], [1, 0.131], [1, 0.3]],
-  [[1, 0.507], [0.83, 0.674], HEART_START],
+  [[0.55, 0.046], [0.667, 0], [0.711, 0]],
+  [[0.872, 0], [1, 0.199], [1, 0.417]],
+  [[1, 0.609], [0.845, 0.92], HEART_START],
 ];
 
 /** The drawing calls a heart needs: a 2D canvas or a Konva context. */
@@ -100,7 +103,7 @@ export function insideHeart(u: number, v: number): boolean {
   return inside;
 }
 
-/** Share of its box the heart covers (≈ 0.69). */
+/** Share of its box the heart covers (≈ 0.77). */
 export const HEART_AREA: number = (() => {
   let s = 0;
   for (let i = 0, j = POLYGON.length - 1; i < POLYGON.length; j = i++) s += POLYGON[j]![0] * POLYGON[i]![1] - POLYGON[i]![0] * POLYGON[j]![1];
@@ -119,19 +122,23 @@ export function heartSvgPath(x: number, y: number, w: number, h: number): string
   return `M${px(HEART_START)}${HEART_CUBICS.map(([c1, c2, end]) => `C${px(c1)} ${px(c2)} ${px(end)}`).join("")}Z`;
 }
 
+/** Whether every point (x, y) lies inside the heart filling `heart`. */
+export function pointsInsideHeart(points: readonly (readonly [number, number])[], heart: { x: number; y: number; w: number; h: number }): boolean {
+  if (!(heart.w > 0 && heart.h > 0)) return false;
+  return points.every(([x, y]) => insideHeart((x - heart.x) / heart.w, (y - heart.y) / heart.h));
+}
+
+/** The corners of a box and the middles of its sides. */
+export function boxEdgePoints(box: { x: number; y: number; w: number; h: number }): [number, number][] {
+  const out: [number, number][] = [];
+  for (const fy of [0, 0.5, 1]) for (const fx of [0, 0.5, 1]) if (fx !== 0.5 || fy !== 0.5) out.push([box.x + box.w * fx, box.y + box.h * fy]);
+  return out;
+}
+
 /** Whether the box (x, y, w × h) lies inside the heart filling `heart`: its corners and the middles of its sides. */
 export function boxInsideHeart(
   box: { x: number; y: number; w: number; h: number },
   heart: { x: number; y: number; w: number; h: number },
 ): boolean {
-  if (!(heart.w > 0 && heart.h > 0)) return false;
-  for (const fy of [0, 0.5, 1]) {
-    for (const fx of [0, 0.5, 1]) {
-      if (fx === 0.5 && fy === 0.5) continue;
-      const u: number = (box.x + box.w * fx - heart.x) / heart.w;
-      const v: number = (box.y + box.h * fy - heart.y) / heart.h;
-      if (!insideHeart(u, v)) return false;
-    }
-  }
-  return true;
+  return pointsInsideHeart(boxEdgePoints(box), heart);
 }

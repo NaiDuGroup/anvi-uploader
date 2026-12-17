@@ -264,13 +264,15 @@ export function TemplateGrid({
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
   const forHost: boolean = picked !== undefined;
+  const shape = api.specs[0]?.shape;
   const list = useMemo(() => {
     const own: StudioTemplate[] = layouts && !filter.occasion ? photoLayoutsFor(api.kind) : [];
-    const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, filter)];
+    // The heart puzzle: only the templates laid out for the heart.
+    const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, filter, shape)];
     const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length, forHost && !!fields.name);
     const fit = readableFirst(all, api.kind, api.specs, api.productColor);
     return occasion ? [...fit.filter((x) => x.occasion === occasion), ...fit.filter((x) => x.occasion !== occasion)] : fit;
-  }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost, layouts, fields.name]);
+  }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost, layouts, fields.name, shape]);
   // Notebook / mug / pen / thermos: thumbnails on a white sheet / product, inks for a light surface (the pick still takes the real colour).
   const input: ThumbInput = { kind: api.kind, specs: gallerySpecs(api.kind, api.specs), lang: api.lang, fields, photos, assets, look: galleryLook(look), productColor: galleryInkColor(api.kind, api.productColor) };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
@@ -623,10 +625,12 @@ function HostStart({
   /** What the design on hand was started from; a blank or ready one has no template. */
   const own: string | null = made ? api.doc.templateId : null;
   const [filter, setFilter] = useState<Filter>({});
+  /** The heart puzzle has templates of its own. */
+  const shape = api.specs[0]?.shape;
   const list = useMemo(() => {
-    const all = orderTemplatesForPhotos([...(layouts ? photoLayoutsFor(api.kind) : []), ...studioTemplatesFor(api.kind)], api.kind, photos.length, !!fields.name);
+    const all = orderTemplatesForPhotos([...(layouts ? photoLayoutsFor(api.kind) : []), ...studioTemplatesFor(api.kind, {}, shape)], api.kind, photos.length, !!fields.name);
     return occasion ? [...all.filter((x) => x.occasion === occasion), ...all.filter((x) => x.occasion !== occasion)] : all;
-  }, [api.kind, layouts, photos.length, fields.name, occasion]);
+  }, [api.kind, layouts, photos.length, fields.name, occasion, shape]);
   const [mark, setMark] = useState<string | null>(null);
   const picked: string | null = mark ?? (made ? own : (list[0]?.id ?? null));
   // Photo or name given here after the design was made go into it too: the same template is filled again.
@@ -797,7 +801,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
       <h2 className="m-0 text-base font-extrabold">{t("templatesPanel")}</h2>
       <p className="m-0 text-xs text-(--muted)">{t("templatesKeep")}</p>
       {api.kind === "pillow" ? <StudioPillowFormat api={api} stacked /> : null}
-      {api.kind === "puzzle" ? <StudioPuzzleFormat api={api} stacked /> : null}
+      {api.kind === "puzzle" ? <StudioPuzzleFormat api={api} stacked heartLines /> : null}
       {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" || api.kind === "puzzle" ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
       {note ? (
         <p role="status" className="m-0 rounded-lg bg-[#e7f5ec] px-2 py-1.5 text-xs font-bold text-[#1f6b3c]">

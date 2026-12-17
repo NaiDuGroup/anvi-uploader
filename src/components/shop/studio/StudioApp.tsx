@@ -37,8 +37,8 @@ import type { StudioRenderAssets } from "@/lib/studio/render";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
 import { studioUvItem } from "@/lib/studio/productLine";
 import type { PrintSizeCm } from "@/lib/printDimensions";
-import { puzzleToSize } from "@/lib/studio/pillowFormat";
-import { isPuzzleShape } from "@/lib/puzzle/puzzleShape";
+import { puzzleToFormat } from "@/lib/studio/personalise";
+import { isPuzzleShape, type PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import { studioPuzzleT } from "@/lib/studio/i18n.puzzle";
 import { docSurfaceBases, initialSurfaceBases, isSheetKind, pillowFormatOf, pillowSpecs, printOfItem, puzzleFormatOf, puzzleFormatSpecs, puzzleSpecs, specsForDoc, studioSurfaces, thermosSpecs, type PillowFormat, type PuzzleFormat, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
@@ -407,7 +407,11 @@ export function StudioApp({
   }, [items, kind, productSpecs, editId, restoreVariant, product.variants, startVariant?.hex]);
 
   // Another variant with another print size: layers follow the area.
+  const puzzleShapeRef = useRef<PuzzleShape | undefined>(productSpecs[0]?.shape);
   useEffect(() => {
+    // The heart puzzle and the rectangles lay a template out differently (`puzzleToFormat`).
+    const fromShape: PuzzleShape | undefined = puzzleShapeRef.current;
+    puzzleShapeRef.current = productSpecs[0]?.shape;
     setHist((h) => {
       if (!h) return h;
       const specs: StudioSurfaceSpec[] = specsForDoc(productSpecs, h.present);
@@ -420,10 +424,13 @@ export function StudioApp({
       if (h.present.kind === "pillow") return mapHistory(h, (d) => fitDocToSurfaces(d, docSurfaceBases(d, productSpecs)));
       // Puzzle of another format (the heart, the magnetic one): the design is laid out on the new print file anew
       // (a full photo still fills it), in every undo step too.
-      if (h.present.kind === "puzzle") return same ? h : mapHistory(h, (d) => puzzleToSize(d, specsForDoc(productSpecs, d)));
+      // A template design whose layout changes with the format (the heart has its own) is made from it again.
+      if (h.present.kind === "puzzle") return same ? h : mapHistory(h, (d) => puzzleToFormat(d, specsForDoc(productSpecs, d), fromShape, lang));
       if (same) return h;
       return replacePresent(h, fitDocToSurfaces(h.present, docSurfaceBases(h.present, specs)));
     });
+    // Only another print size lays the design out again; the language of the page does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productSpecs]);
 
   // The customer picks another colour. Thermos: printed straight on the coloured body, so the automatic inks follow
