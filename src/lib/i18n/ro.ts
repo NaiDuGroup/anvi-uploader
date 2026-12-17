@@ -2482,6 +2482,7 @@ export const ro: TranslationDictionary = {
     sectionNotebook: "Caiete",
     sectionPaper: "Imprimare hârtie",
     sectionPen: "Pixuri",
+    subcategory: { notebook: "Caiete", thermos: "Termosuri", pen: "Pixuri", mug: "Căni", other: "Alte articole" },
     groupLinesCount: (n) => (n === 1 ? "1 linie" : `${n} linii`),
     groupOrdersCount: (n) => (n === 1 ? "1 comandă" : `${n} comenzi`),
     groupTotalQty: (n) => `${n} buc.`,

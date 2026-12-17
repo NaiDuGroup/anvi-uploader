@@ -16,4 +16,10 @@ describe("parseSavedBoardSections", () => {
     expect(parseSavedBoardSections(null, "mug,uv_print")).toEqual(["mug", "uv_print", "uv_dtf"]);
     expect(parseSavedBoardSections(null, "mug")).toEqual(["mug"]);
   });
+
+  it("a saved notebook / pen filter turns into UV print (notebooks are its subcategory)", () => {
+    expect(parseSavedBoardSections("notebook,mug", null)).toEqual(["mug", "uv_print"]);
+    expect(parseSavedBoardSections("uv_print,notebook", null)).toEqual(["uv_print"]);
+    expect(parseSavedBoardSections("pen", null)).toEqual(["uv_print"]);
+  });
 });

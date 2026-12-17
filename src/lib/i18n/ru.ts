@@ -2536,6 +2536,7 @@ export const ru: TranslationDictionary = {
     sectionNotebook: "Блокноты",
     sectionPaper: "Печать на бумаге",
     sectionPen: "Ручки",
+    subcategory: { notebook: "Блокноты", thermos: "Термосы", pen: "Ручки", mug: "Кружки", other: "Прочие изделия" },
     groupLinesCount: (n) => {
       const mod10 = n % 10;
       const mod100 = n % 100;

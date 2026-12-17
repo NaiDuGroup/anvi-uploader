@@ -1,6 +1,8 @@
 import { lineArtworkRule } from "@/lib/files/lineArtwork";
 import { notebookLineTwoSided, notebookPieceFiles } from "@/lib/notebook/notebookSides";
 import { isThermosUvLine } from "@/lib/uv/thermosLine";
+import { PENS_CATEGORY_CODE } from "@/lib/pen/penVariant";
+import { MUGS_CATEGORY_CODE } from "@/lib/mug/mugVariant";
 import { stickerPreviewFromLineData, stickerSheetPrintLayout, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
 import { postcardCutPrintLayout, postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu, postcardWorkshopCut } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
@@ -48,6 +50,8 @@ import type {
   WorkshopBoardGroup,
   WorkshopBoardSection,
   BoardSectionKey,
+  BoardSubcategoryKey,
+  WorkshopBoardSubcategory,
   WorkshopBoardFile,
   LineFacts,
   WorkshopBoardAggregate,
@@ -56,7 +60,7 @@ import type {
   UvLineFacts,
   SublimationLineFacts,
 } from "./types";
-import { SECTION_ORDER } from "./types";
+import { SECTION_ORDER, SUBCATEGORY_ORDER } from "./types";
 import { giftSetBadgeLabel, giftSetPackNote, isLegacyReadySetLine, parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { paperLineLabelRu } from "./paperLineLabel";
 import { lineStatusForOrderStatus } from "@/lib/orderLineProductionStatus";
@@ -525,6 +529,7 @@ function uvLineFacts(data: UvLineData, files: readonly WorkshopBoardFile[]): UvL
       : {}),
     ...(data.clientItem?.photo ? { clientItemPhoto: data.clientItem.photo } : {}),
     ...(isThermosUvLine(data) ? { thermos: true } : {}),
+    ...(data.item?.categoryCode ? { categoryCode: data.item.categoryCode } : {}),
     ...(artworkRule ? { artworkRule } : {}),
     quantity: data.quantity,
     ...(data.technique === "transfer"
@@ -641,7 +646,29 @@ function notebookFilmMeters(files: readonly { copies: number }[], widthCm: numbe
 export function boardSectionKey(pt: ProductType, facts: LineFacts): BoardSectionKey {
   if (pt === "uv_print" && facts.kind === "uv" && facts.data.transfer) return "uv_dtf";
   if (pt === "notebook" && facts.kind === "notebook" && facts.data.transfer) return "uv_dtf";
+  // Notebooks and pens are printed on the UV printer: subcategories of «UV-печать» (owner, 2026-12-17).
+  if (pt === "notebook" || pt === "pen") return "uv_print";
   return pt;
+}
+
+/**
+ * Subcategory of a line inside its section: notebooks, thermoses, pens and UV
+ * mugs are done in one go on the UV printer, apart from the other UV items. Same key in UV-DTF.
+ */
+export function boardSubcategoryKey(facts: LineFacts): BoardSubcategoryKey {
+  if (facts.kind === "notebook") return "notebook";
+  // Pen product lines and UV lines on a stock pen.
+  if (facts.kind === "pen" || (facts.kind === "uv" && facts.data.categoryCode === PENS_CATEGORY_CODE)) return "pen";
+  // Mugs printed by UV (a UV line on a stock mug); sublimation mugs keep their own section.
+  if (facts.kind === "uv" && facts.data.categoryCode === MUGS_CATEGORY_CODE) return "mug";
+  // «Набор» C: the set's own item is its thermos.
+  if (facts.kind === "uv" && (facts.data.thermos === true || facts.data.giftSetItem === true)) return "thermos";
+  return "other";
+}
+
+/** The product type a section stands for (UV-DTF is UV print with film). */
+function sectionProductType(key: BoardSectionKey): ProductType {
+  return key === "uv_dtf" ? "uv_print" : key;
 }
 
 /** Sort lines within a group: prio → unread → line status bucket → createdAt desc */
@@ -964,11 +991,34 @@ export function groupLines(
       return bLm - aLm;
     });
 
-    const allLines = groups.flatMap((g) => g.lines);
+    // Subcategories: groups split by the kind of item (each group has one kind:
+    // its key is per SKU / variant). Only when something other than «other» is there.
+    const bySub = new Map<BoardSubcategoryKey, WorkshopBoardGroup[]>();
+    for (const g of groups) {
+      const sub = boardSubcategoryKey(g.lines[0]!.facts);
+      const list = bySub.get(sub) ?? [];
+      list.push(g);
+      bySub.set(sub, list);
+    }
+    const hasNamedSub = [...bySub.keys()].some((k) => k !== "other");
+    const subcategories: WorkshopBoardSubcategory[] | undefined = hasNamedSub
+      ? SUBCATEGORY_ORDER.filter((k) => bySub.has(k)).map((k) => {
+          const subGroups = bySub.get(k)!;
+          return { key: k, groups: subGroups, totals: makeAggregate(subGroups.flatMap((g) => g.lines)) };
+        })
+      : undefined;
+    const orderedGroups = subcategories ? subcategories.flatMap((s) => s.groups) : groups;
+
+    const allLines = orderedGroups.flatMap((g) => g.lines);
     const totals = makeAggregate(allLines);
 
-    const productType: ProductType = groups[0]!.lines[0]!.productType;
-    sections.push({ key: sectionKey, productType, groups, totals });
+    sections.push({
+      key: sectionKey,
+      productType: sectionProductType(sectionKey),
+      groups: orderedGroups,
+      totals,
+      ...(subcategories ? { subcategories } : {}),
+    });
   }
 
   // Sort sections in canonical order

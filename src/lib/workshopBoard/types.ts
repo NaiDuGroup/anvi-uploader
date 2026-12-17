@@ -246,6 +246,8 @@ export interface UvLineFacts {
   giftSetItem?: boolean;
   /** Our thermos: its files say which end goes at the lid. */
   thermos?: boolean;
+  /** Stock item: its stock category code («pens», «mugs», «thermoses» …); picks the board subcategory. */
+  categoryCode?: string;
   /** Our thermos: the size a replaced file must have. */
   artworkRule?: LineArtworkRule;
   quantity: number;
@@ -457,7 +459,30 @@ export type BoardSectionKey = ProductType | "uv_dtf";
 export interface WorkshopBoardSection {
   /** Section identity; equals `productType` except for UV-DTF («uv_dtf»). */
   key: BoardSectionKey;
+  /** The section's own product type («uv_print» for UV-DTF; lines inside may differ, e.g. notebooks under UV). */
   productType: ProductType;
+  /** Every group of the section (in `subcategories` order when there are any). */
+  groups: WorkshopBoardGroup[];
+  totals: WorkshopBoardAggregate;
+  /**
+   * Subcategories of the section («Блокноты», «Термосы», «Ручки», «Кружки», «Прочие изделия» inside
+   * «UV-печать»): the same groups as `groups`, split; each group is in exactly
+   * one. Absent when the section has only «other» lines (drawn as before).
+   */
+  subcategories?: WorkshopBoardSubcategory[];
+}
+
+/**
+ * Subcategory of a board section: kinds of item done together on one printer
+ * (`boardSubcategoryKey`). Generic, so the board can later be split by printer.
+ */
+export type BoardSubcategoryKey = "notebook" | "thermos" | "pen" | "mug" | "other";
+
+/** Display order of subcategories inside a section. */
+export const SUBCATEGORY_ORDER: readonly BoardSubcategoryKey[] = ["notebook", "thermos", "pen", "mug", "other"];
+
+export interface WorkshopBoardSubcategory {
+  key: BoardSubcategoryKey;
   groups: WorkshopBoardGroup[];
   totals: WorkshopBoardAggregate;
 }

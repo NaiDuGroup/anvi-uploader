@@ -497,7 +497,7 @@ describe("groupLines", () => {
     };
 
     const sections = groupLines([mkPenOrder("p1", 1, 10), mkPenOrder("p2", 2, 15)]);
-    const penSection = sections.find((s) => s.productType === "pen")!;
+    const penSection = sections.find((s) => s.key === "uv_print")!;
     expect(penSection.groups).toHaveLength(1);
 
     const group = penSection.groups[0];
@@ -525,7 +525,7 @@ describe("groupLines", () => {
       ],
       files: [penFile],
     });
-    const line = groupLines([order]).find((s) => s.productType === "pen")!.groups[0].lines[0];
+    const line = groupLines([order]).find((s) => s.key === "uv_print")!.groups[0].lines[0];
     expect(line.facts.kind).toBe("pen");
     if (line.facts.kind !== "pen") return;
     expect(line.facts.data.imageUrl).toBe("catalog/stock/pen.jpg");
@@ -585,11 +585,9 @@ describe("groupLines", () => {
     };
 
     const sections = groupLines([mkPen(), mkNotebook(), mkLf()]);
-    expect(sections.map((s) => s.productType)).toEqual([
-      "large_format_print",
-      "notebook",
-      "pen",
-    ]);
+    // Notebooks and pens are subcategories of «UV-печать» (2026-12-17).
+    expect(sections.map((s) => s.key)).toEqual(["large_format_print", "uv_print"]);
+    expect(sections[1]!.subcategories!.map((c) => c.key)).toEqual(["notebook", "pen"]);
   });
 
   it("prio lines appear first in a group", () => {
@@ -842,6 +840,87 @@ describe("groupLines (UV print)", () => {
     expect(uvDtf!.groups[0]!.lines[0]).toMatchObject({ orderLineId: "l2", lineIndex: 2, totalLines: 2 });
     expect(uvDtf!.totals.totalLinearMeters).toBeCloseTo(stickers.consumption.filmMeters ?? 0, 5);
     expect(uvDtf!.totals.totalLinearMeters).toBeGreaterThan(0);
+  });
+
+  it("puts notebooks, thermoses, pens and UV mugs as subcategories of «UV-печать»; UV-DTF notebooks stay in UV-DTF", () => {
+    const { buildUvLineData } = uvModules;
+    const stockUv = (item: typeof PEN, quantity: number) =>
+      buildUvLineData(
+        { source: "stock", variantId: item.id, quantity, zones: [{ id: "z1", placement: "front", widthCm: 5, heightCm: 2.5, whiteLayers: 1, varnish: false, primer: false }] },
+        "retail",
+        { item, settings: CATALOG.settings, inkCosts: CATALOG.inkCosts },
+      );
+    const THERMOS = { ...PEN, id: "12345678-1234-4234-8234-0000000000aa", categoryCode: "thermoses", sku: "LUNPRIM" };
+    const BOTTLE = { ...PEN, id: "12345678-1234-4234-8234-0000000000bb", categoryCode: "bottles", sku: "BOTTLE" };
+    const MUG = { ...PEN, id: "12345678-1234-4234-8234-0000000000cc", categoryCode: "mugs", sku: "MC001" };
+    const uvDtfMug = buildUvLineData(
+      { source: "stock", technique: "transfer", variantId: MUG.id, quantity: 1, zones: [{ id: "z1", placement: "front", widthCm: 8, heightCm: 8, whiteLayers: 2, varnish: true, primer: false }] },
+      "retail",
+      { item: MUG, settings: CATALOG.settings, inkCosts: { ...CATALOG.inkCosts, uvDtfFilmPerMeterMdl: 19.8 } },
+    );
+    const thermos = stockUv(THERMOS, 3);
+    const penFile = file("pf", "penl", 7, { fileName: "pen.png" });
+    const nbFile = file("nbf", "nb", 5, { fileName: "cover.pdf" });
+    const spiralFile = file("spf", "nbdtf", 2, { fileName: "spiral.pdf" });
+    const sections = groupLines([
+      makeOrder({
+        id: "o1",
+        orderNumber: 1,
+        orderLines: [
+          makeLine({ id: "uvpen", productType: "uv_print", uvLineData: uvData("stock") }),
+          makeLine({ id: "th", sortOrder: 1, productType: "uv_print", uvLineData: thermos }),
+          makeLine({ id: "nb", sortOrder: 2, productType: "notebook", notebookProductSnapshot: notebookSnap("NB-BLK-A5"), files: [nbFile] }),
+          makeLine({ id: "bottle", sortOrder: 3, productType: "uv_print", uvLineData: stockUv(BOTTLE, 2) }),
+          makeLine({ id: "penl", sortOrder: 4, productType: "pen", penProductSnapshot: penSnap("PEN-BLK-01"), files: [penFile] }),
+          makeLine({ id: "uvmug", sortOrder: 5, productType: "uv_print", uvLineData: stockUv(MUG, 6) }),
+          makeLine({ id: "dtfmug", sortOrder: 6, productType: "uv_print", uvLineData: uvDtfMug }),
+        ],
+        files: [nbFile, penFile],
+      }),
+      makeOrder({
+        id: "o2",
+        orderNumber: 2,
+        orderLines: [
+          makeLine({
+            id: "nbdtf",
+            productType: "notebook",
+            notebookProductSnapshot: { ...notebookSnap("LEYNAX"), uvDtf: true, printWidthCm: 12, printHeightCm: 18 },
+            files: [spiralFile],
+          }),
+        ],
+        files: [spiralFile],
+      }),
+    ]);
+    expect(sections.map((s) => [s.key, s.productType])).toEqual([
+      ["uv_print", "uv_print"],
+      ["uv_dtf", "uv_print"],
+    ]);
+    const [uv, uvDtf] = sections;
+    expect(uv!.subcategories!.map((c) => [c.key, c.groups.map((g) => g.key)])).toEqual([
+      ["notebook", ["nb::NB-BLK-A5"]],
+      ["thermos", [`uv::${THERMOS.id}`]],
+      // A pen product line and a UV line on a stock pen: both «Ручки».
+      ["pen", ["pen::PEN-BLK-01", `uv::${PEN.id}`]],
+      ["mug", [`uv::${MUG.id}`]],
+      ["other", [`uv::${BOTTLE.id}`]],
+    ]);
+    // Flat groups follow the subcategories; no line twice; totals add up.
+    expect(uv!.groups.map((g) => g.key)).toEqual(uv!.subcategories!.flatMap((c) => c.groups.map((g) => g.key)));
+    expect(uv!.subcategories!.map((c) => [c.totals.lineCount, c.totals.totalQty])).toEqual([[1, 5], [1, 3], [2, 4 + 7], [1, 6], [1, 2]]);
+    expect(uv!.totals).toMatchObject({ lineCount: 6, orderCount: 1, totalQty: 27 });
+    expect(new Set(uv!.groups.flatMap((g) => g.lines.map((l) => l.orderLineId))).size).toBe(6);
+    // The spiral notebook: UV-DTF, its own subcategory there, film metres kept.
+    // UV-DTF mug (card checkbox → technique «transfer») stays in UV-DTF, as its own subcategory.
+    expect(uvDtf!.subcategories!.map((c) => [c.key, c.groups.flatMap((g) => g.lines.map((l) => l.orderLineId))])).toEqual([
+      ["notebook", ["nbdtf"]],
+      ["mug", ["dtfmug"]],
+    ]);
+    expect(uvDtf!.totals.totalLinearMeters).toBeGreaterThan(0);
+  });
+
+  it("a section of only plain UV items has no subcategories", () => {
+    const sections = groupLines([makeOrder({ orderLines: [makeLine({ id: "l1", productType: "uv_print", uvLineData: uvData("client") })] })]);
+    expect(sections[0]!.subcategories).toBeUndefined();
   });
 
   it("skips UV lines without a readable snapshot", () => {

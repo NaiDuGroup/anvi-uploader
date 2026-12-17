@@ -2463,6 +2463,7 @@ export const en: TranslationDictionary = {
     sectionNotebook: "Notebooks",
     sectionPaper: "Paper print",
     sectionPen: "Pens",
+    subcategory: { notebook: "Notebooks", thermos: "Thermoses", pen: "Pens", mug: "Mugs", other: "Other items" },
     groupLinesCount: (n) => (n === 1 ? "1 line" : `${n} lines`),
     groupOrdersCount: (n) => (n === 1 ? "1 order" : `${n} orders`),
     groupTotalQty: (n) => `${n} pcs`,

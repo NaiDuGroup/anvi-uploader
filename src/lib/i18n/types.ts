@@ -2728,6 +2728,8 @@ export interface TranslationDictionary {
     sectionNotebook: string;
     sectionPaper: string;
     sectionPen: string;
+    /** Subcategories inside a section (notebooks / thermoses / pens / UV mugs under UV print). */
+    subcategory: { notebook: string; thermos: string; pen: string; mug: string; other: string };
     /** Aggregate badges on group headers. */
     groupLinesCount: (n: number) => string;
     groupOrdersCount: (n: number) => string;

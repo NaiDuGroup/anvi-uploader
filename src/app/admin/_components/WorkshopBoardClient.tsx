@@ -47,6 +47,7 @@ import type {
   WorkshopBoardLine,
   LfRollCandidate,
   BoardSectionKey,
+  WorkshopBoardSubcategory,
 } from "@/lib/workshopBoard/types";
 import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
 import { PRODUCT_TYPE_UI } from "./workshopBoard/productTypeUi";
@@ -611,7 +612,7 @@ function BoardGroupCard({
                 title="Цвет кружки"
               />
             )}
-            {productType === "notebook" && meta.coverColorHex && (
+            {group.lines[0]?.facts.kind === "notebook" && meta.coverColorHex && (
               <span
                 className="inline-block h-4 w-4 shrink-0 rounded border border-gray-300 shadow-sm"
                 style={{ backgroundColor: meta.coverColorHex }}
@@ -791,7 +792,7 @@ function BoardSection({
   onTogglePrio: (orderId: string, currentPrio: boolean) => Promise<void>;
   onComment: (orderId: string) => void;
   onAssembleLayout: (group: WorkshopBoardGroup) => void;
-  /** Only fires for the notebook section. Opens the auto-batcher modal. */
+  /** Only fires for the «Блокноты» subcategory of UV print (with the notebooks only). Opens the auto-batcher modal. */
   onSendNotebookSection: (section: WorkshopBoardSection) => void;
   /** Only fires for the mug section. Opens the A4 sheet auto-batcher modal. */
   onSendMugSection: (section: WorkshopBoardSection) => void;
@@ -811,25 +812,8 @@ function BoardSection({
   }, [highlight]);
   const pt = section.key;
 
-  // Count tiles whose LINE is still waiting (SENT_TO_WORKSHOP in order-status
-  // words; the order may already print something else) — the notebook and mug
-  // CTAs use this both for the label ("Assemble · N notebooks") and the
-  // disable gate. Notebooks need 2 to fill a grid; a mug sheet accepts one.
-  const freshTileCount = useMemo(() => {
-    if (pt !== "notebook" && pt !== "mug") return 0;
-    let n = 0;
-    for (const g of section.groups) {
-      for (const l of g.lines) {
-        if (boardLineStatus(l.status, l.lineStatus) !== "SENT_TO_WORKSHOP") continue;
-        if (isLineHeldForLayout(l)) continue; // «Нужен макет»: not batched
-        // Pieces: a two-sided notebook's back cover file is the same notebooks.
-        for (const f of notebookPieceFiles(l.files)) {
-          n += Math.max(1, Math.floor(f.copies || 1));
-        }
-      }
-    }
-    return n;
-  }, [pt, section.groups]);
+  // Mug CTA: tiles still waiting (a mug sheet accepts one).
+  const freshTileCount = useMemo(() => (pt === "mug" ? freshTileCountOf(section.groups) : 0), [pt, section.groups]);
 
   // Pillows of the sublimation section: prints waiting for their A3 sheets (null = no pillows here).
   const pillows = useMemo(
@@ -855,6 +839,20 @@ function BoardSection({
 
   const ui = PRODUCT_TYPE_UI[pt];
   const SectionIcon = ui.icon;
+  const renderGroup = (group: WorkshopBoardGroup) => (
+    <BoardGroupCard
+      key={group.key}
+      group={group}
+      sectionKey={pt}
+      isWorkshop={isWorkshop}
+      saving={saving}
+      lfRollCandidates={lfRollCandidates}
+      onStatusChange={onStatusChange}
+      onTogglePrio={onTogglePrio}
+      onComment={onComment}
+      onAssembleLayout={onAssembleLayout}
+    />
+  );
 
   return (
     <section className="mb-6">
@@ -882,24 +880,6 @@ function BoardSection({
           )}
         </div>
         <div className="flex items-center gap-2">
-          {pt === "notebook" && (
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              onClick={() => onSendNotebookSection(section)}
-              disabled={freshTileCount < 2}
-              title={
-                freshTileCount < 2
-                  ? t.workshopBoard.sendNotebookSectionNeedMore
-                  : undefined
-              }
-              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden />
-              {t.workshopBoard.sendNotebookSectionCta(freshTileCount)}
-            </Button>
-          )}
           {pt === "mug" && (
             <Button
               variant="outline"
@@ -977,23 +957,106 @@ function BoardSection({
 
       {!collapsed && (
         <div className="space-y-4">
-          {section.groups.map((group) => (
-            <BoardGroupCard
-              key={group.key}
-              group={group}
-              sectionKey={pt}
-              isWorkshop={isWorkshop}
-              saving={saving}
-              lfRollCandidates={lfRollCandidates}
-              onStatusChange={onStatusChange}
-              onTogglePrio={onTogglePrio}
-              onComment={onComment}
-              onAssembleLayout={onAssembleLayout}
-            />
-          ))}
+          {section.subcategories
+            ? section.subcategories.map((sub) => (
+                <BoardSubcategoryBlock
+                  key={sub.key}
+                  sub={sub}
+                  section={section}
+                  onSendNotebookSection={onSendNotebookSection}
+                  renderGroup={renderGroup}
+                />
+              ))
+            : section.groups.map(renderGroup)}
         </div>
       )}
     </section>
+  );
+}
+
+/** Waiting covers / mugs of the groups: lines still waiting, not held for a layout; pieces by file copies. */
+function freshTileCountOf(groups: readonly WorkshopBoardGroup[]): number {
+  let n = 0;
+  for (const g of groups) {
+    for (const l of g.lines) {
+      if (boardLineStatus(l.status, l.lineStatus) !== "SENT_TO_WORKSHOP") continue;
+      if (isLineHeldForLayout(l)) continue; // «Нужен макет»: not batched
+      // Pieces: a two-sided notebook's back cover file is the same notebooks.
+      for (const f of notebookPieceFiles(l.files)) {
+        n += Math.max(1, Math.floor(f.copies || 1));
+      }
+    }
+  }
+  return n;
+}
+
+// ─── Subcategory (e.g. «Блокноты» / «Термосы» inside «UV-печать») ────────────
+
+function BoardSubcategoryBlock({
+  sub,
+  section,
+  onSendNotebookSection,
+  renderGroup,
+}: {
+  sub: WorkshopBoardSubcategory;
+  section: WorkshopBoardSection;
+  onSendNotebookSection: (section: WorkshopBoardSection) => void;
+  renderGroup: (group: WorkshopBoardGroup) => React.ReactNode;
+}) {
+  const { t } = useLanguageStore();
+  const [collapsed, setCollapsed] = useState(false);
+  const { highlight } = useBoardOrderPanel();
+  useEffect(() => {
+    if (highlight && sub.groups.some((g) => g.lines.some((l) => l.orderId === highlight.orderId))) setCollapsed(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new highlight
+  }, [highlight]);
+  // Direct-UV notebooks go on the notebook sheet batcher (UV-DTF ones go on the film).
+  const notebookBatch: boolean = sub.key === "notebook" && section.key === "uv_print";
+  const fresh: number = useMemo(() => (notebookBatch ? freshTileCountOf(sub.groups) : 0), [notebookBatch, sub.groups]);
+  const film: boolean = section.key === "uv_dtf" && sub.totals.totalLinearMeters !== undefined;
+  const ui = PRODUCT_TYPE_UI[section.key];
+
+  return (
+    <div data-board-subcategory={sub.key} className="space-y-3">
+      <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-l-4 border-gray-200 py-1 pl-2", ui.groupBorderClass)}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-[13px] font-semibold text-gray-800">{t.workshopBoard.subcategory[sub.key]}</h3>
+          <span className="rounded-full border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none text-gray-600">
+            {sub.totals.lineCount}
+          </span>
+          <span className="text-[11px] text-gray-500">{t.workshopBoard.groupTotalQty(sub.totals.totalQty)}</span>
+          {film && (
+            <span className="text-[11px] text-gray-500">{t.workshopBoard.groupTotalLm(sub.totals.totalLinearMeters!)}</span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {notebookBatch && (
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              // The batcher takes the notebooks only, as a section of their own.
+              onClick={() => onSendNotebookSection({ key: "notebook", productType: "notebook", groups: sub.groups, totals: sub.totals })}
+              disabled={fresh < 2}
+              title={fresh < 2 ? t.workshopBoard.sendNotebookSectionNeedMore : undefined}
+              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden />
+              {t.workshopBoard.sendNotebookSectionCta(fresh)}
+            </Button>
+          )}
+          <button
+            type="button"
+            onClick={() => setCollapsed((v) => !v)}
+            className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-gray-400 hover:text-gray-600"
+            title={collapsed ? "Развернуть" : "Свернуть"}
+          >
+            {collapsed ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
+          </button>
+        </div>
+      </div>
+      {!collapsed && <div className="space-y-4">{sub.groups.map(renderGroup)}</div>}
+    </div>
   );
 }
 

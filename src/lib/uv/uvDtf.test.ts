@@ -296,6 +296,8 @@ describe("UV-DTF on the workshop board", () => {
     // Without the flag the notebook stays in its own section.
     const plain = { ...order, orderLines: [{ ...order.orderLines[0]!, notebookProductSnapshot: { ...snap, uvDtf: undefined } }] };
     const [plainSection] = groupLines([plain as Parameters<typeof groupLines>[0][number]]);
-    expect(plainSection!.key).toBe("notebook");
+    // A plain notebook is printed by direct UV: «Блокноты» inside «UV-печать».
+    expect(plainSection!.key).toBe("uv_print");
+    expect(plainSection!.subcategories?.map((c) => c.key)).toEqual(["notebook"]);
   });
 });
