@@ -66,3 +66,22 @@ export function firstVisibleBoardCard<E extends CardLike>(cards: Iterable<E>): E
   }
   return null;
 }
+
+/**
+ * Page scroll that shows a found card below the sticky admin header (and the
+ * board's own sticky bars): centred in the free area when it fits, else its
+ * top just under the bars, so the card's code and status are seen first.
+ */
+export function cardScrollTop(m: {
+  cardTop: number;
+  cardHeight: number;
+  scrollY: number;
+  viewportHeight: number;
+  /** Height covered at the top by sticky bars (admin header, queue chips, item header). */
+  coveredTop: number;
+}): number {
+  const free = Math.max(1, m.viewportHeight - m.coveredTop);
+  const absTop = m.cardTop + m.scrollY;
+  const offset = m.cardHeight + 24 <= free ? (free - m.cardHeight) / 2 : 12;
+  return Math.max(0, Math.round(absTop - m.coveredTop - offset));
+}

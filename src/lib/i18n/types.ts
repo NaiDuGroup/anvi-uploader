@@ -2740,8 +2740,11 @@ export interface TranslationDictionary {
       mug: string;
       other: string;
     };
-    /** «UV» section: header of its UV-DTF block (one film layout for all UV-DTF lines). */
-    uvDtfBlock: string;
+    /** Queue item «Плёнка UV-DTF» of the «UV» section (one film layout for all UV-DTF lines). */
+    queueFilm: string;
+    /** UV-DTF line card: what the film goes on («→ блокнот»); `other` when the item has no name. */
+    uvDtfTarget: { notebook: string; mug: string; sticker: string; other: string };
+    uvDtfTargetTitle: string;
     /** Aggregate badges on group headers. */
     groupLinesCount: (n: number) => string;
     groupOrdersCount: (n: number) => string;
@@ -2751,9 +2754,15 @@ export interface TranslationDictionary {
     /** Filter: show RETURNED + DELIVERED in addition to active pipeline */
     includeDelivered: string;
     pollingPaused: string;
-    /** Overview tiles above the sections. */
-    overviewAll: string;
-    overviewMultiSelectHint: string;
+    /** Queue (left column on desktop, chips on phones). */
+    queueTitle: string;
+    queueAll: string;
+    queueMultiSelectHint: string;
+    /** «Ещё N строк в других очередях» under the search, with «Показать все». */
+    queueHidden: (n: number) => string;
+    queueShowAll: string;
+    /** Phone chip «Все» inside a picked section («Все в UV»). */
+    queueWholeSection: string;
     volumeSheets: (n: number) => string;
     /** Phase 2 placeholder button on LF group header */
     assembleLayoutCta: string;

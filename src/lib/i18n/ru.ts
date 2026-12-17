@@ -2547,7 +2547,9 @@ export const ru: TranslationDictionary = {
       mug: "Кружки",
       other: "Прочие изделия",
     },
-    uvDtfBlock: "UV-DTF · плёнка",
+    queueFilm: "Плёнка UV-DTF",
+    uvDtfTarget: { notebook: "блокнот", mug: "кружка", sticker: "наклейки", other: "изделие" },
+    uvDtfTargetTitle: "UV-DTF: на что наносится плёнка",
     groupLinesCount: (n) => {
       const mod10 = n % 10;
       const mod100 = n % 100;
@@ -2576,8 +2578,17 @@ export const ru: TranslationDictionary = {
     rollWidth: (m) => `Рулон ${m} м`,
     includeDelivered: "Показать завершённые",
     pollingPaused: "Обновление на паузе — пошевелите мышью",
-    overviewAll: "Все типы",
-    overviewMultiSelectHint: "Ctrl/⌘ + клик — выбрать несколько типов",
+    queueTitle: "Очередь",
+    queueAll: "Все",
+    queueMultiSelectHint: "Ctrl/⌘ + клик — выбрать несколько",
+    queueHidden: (n) => {
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      const w = mod100 >= 11 && mod100 <= 14 ? "строк" : mod10 === 1 ? "строка" : mod10 >= 2 && mod10 <= 4 ? "строки" : "строк";
+      return `Ещё ${n} ${w} — в других очередях`;
+    },
+    queueShowAll: "Показать все",
+    queueWholeSection: "Все",
     volumeSheets: (n) => {
       const mod10 = n % 10;
       const mod100 = n % 100;

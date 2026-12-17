@@ -47,11 +47,25 @@ import type {
   WorkshopBoardLine,
   LfRollCandidate,
   BoardSectionKey,
-  WorkshopBoardSubcategory,
 } from "@/lib/workshopBoard/types";
-import { isUvDtfSubcategory, subcategorySection } from "@/lib/workshopBoard/types";
+import { subcategorySection } from "@/lib/workshopBoard/types";
 import { isUvDtfFacts } from "@/lib/workshopBoard/groupLines";
 import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
+import {
+  buildQueueTree,
+  effectiveSelection,
+  hiddenLineCount,
+  selectQueueView,
+  showOnBoardTarget,
+  uvDtfTarget,
+  type QueueItemKey,
+  type QueueItemNode,
+  type QueueKey,
+  type QueueSectionNode,
+  type QueueViewSection,
+} from "@/lib/workshopBoard/boardQueue";
+import type { TranslationDictionary } from "@/lib/i18n/types";
+import { BoardQueueChips, BoardQueueSidebar } from "./workshopBoard/BoardQueue";
 import { PRODUCT_TYPE_UI, SUBCATEGORY_UI, boardSectionLabel } from "./workshopBoard/productTypeUi";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
@@ -63,10 +77,9 @@ import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBa
 import { exactSheetDict } from "@/lib/i18n/puzzles";
 import type { ExactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 import { FileThumbnailStrip, OpenFileContext, type LightboxFile } from "./workshopBoard/BoardFiles";
-import { firstVisibleBoardCard, waitForElement } from "@/lib/workshopBoard/waitForElement";
+import { cardScrollTop, firstVisibleBoardCard, waitForElement } from "@/lib/workshopBoard/waitForElement";
 import { BOARD_HIGHLIGHT_MS, BoardOrderPanelContext, useBoardOrderPanel, type BoardOrderHighlight } from "./workshopBoard/orderPanelContext";
 import { orderLinesOnBoard } from "@/lib/workshopBoard/orderOverviewAccess";
-import { TypeOverviewGrid } from "./workshopBoard/TypeOverviewGrid";
 import { prepareTiles } from "@/lib/largeFormat/layoutTiles";
 import { evaluateLfRollOptions } from "@/lib/largeFormat/lfRollChoice";
 import { lfSheetSizeCmLabel } from "@/lib/largeFormat/lfSheet";
@@ -188,7 +201,11 @@ function BoardLineCard({
   const isPrioSaving = isSaving && saving?.kind === "prio";
   const isStatusSaving = isSaving && saving?.kind === "status";
   const { openOrder, highlight } = useBoardOrderPanel();
-  const highlighted = highlight?.orderId === line.orderId;
+  // «Показать на доске»: the exact line opened in «Весь заказ» pulses; other lines of the order get a light ring.
+  const highlighted = highlight?.orderLineId === line.orderLineId;
+  const sameOrderHighlighted = !highlighted && highlight?.orderId === line.orderId;
+  // UV-DTF: what the film goes on («→ блокнот», «→ кружка», «→ наклейки», «→ <изделие>»).
+  const filmTarget = uvDtfTarget(line);
 
   const lineSummary = <BoardLineFacts line={line} />;
 
@@ -206,6 +223,7 @@ function BoardLineCard({
       className={cn(
         "rounded-lg border border-gray-200 bg-white p-3 shadow-sm transition-colors",
         highlighted && "animate-pulse ring-2 ring-amber-400 ring-offset-2",
+        sameOrderHighlighted && "ring-1 ring-amber-300",
         line.isPrio && !done && !needsLayout && "border-l-4 border-l-red-400 bg-red-50/30",
         line.unreadCommentCount > 0 && !line.isPrio && !done && !needsLayout && "border-l-4 border-l-blue-400",
         needsLayout && "border-amber-200 border-l-4 border-l-amber-400 bg-amber-50/40",
@@ -225,6 +243,20 @@ function BoardLineCard({
           >
             {ref}
           </button>
+          {filmTarget ? (
+            <span
+              data-testid={`board-line-film-target-${line.orderLineId}`}
+              title={t.workshopBoard.uvDtfTargetTitle}
+              className="inline-flex max-w-[14rem] items-center gap-1 rounded-md border border-cyan-200 bg-cyan-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-cyan-800"
+            >
+              <span aria-hidden>→</span>
+              <span className="truncate">
+                {filmTarget.kind === "other"
+                  ? (filmTarget.name ?? t.workshopBoard.uvDtfTarget.other)
+                  : t.workshopBoard.uvDtfTarget[filmTarget.kind]}
+              </span>
+            </span>
+          ) : null}
           {line.isDealerOrder ? <DealerOrderBadge name={line.clientName} t={t} /> : null}
           {line.noPrice ? <NoPriceOrderBadge t={t} /> : null}
           {line.isPrio && (
@@ -755,7 +787,8 @@ function BoardGroupCard({
 
       {/* Lines */}
       {!collapsed && (
-        <div className="grid grid-cols-1 gap-3 p-2 sm:grid-cols-2 sm:p-3 xl:grid-cols-3">
+        <div className="@container">
+        <div className="grid grid-cols-1 gap-3 p-2 sm:p-3 @xl:grid-cols-2 @5xl:grid-cols-3">
           {group.lines.map((line) => (
             <BoardLineCard
               key={line.uid}
@@ -768,28 +801,15 @@ function BoardGroupCard({
             />
           ))}
         </div>
+        </div>
       )}
     </div>
   );
 }
 
-// ─── Section ──────────────────────────────────────────────────────────────────
+// ─── Queue view: one section (whole or some of its items) ────────────────────
 
-function BoardSection({
-  section,
-  isWorkshop,
-  saving,
-  lfRollCandidates,
-  onStatusChange,
-  onTogglePrio,
-  onComment,
-  onAssembleLayout,
-  onSendNotebookSection,
-  onSendMugSection,
-  onSendPillowSection,
-  onSendPuzzleSection,
-}: {
-  section: WorkshopBoardSection;
+interface BoardHandlers {
   isWorkshop: boolean;
   saving: SavingState;
   lfRollCandidates: LfRollCandidate[];
@@ -797,41 +817,64 @@ function BoardSection({
   onTogglePrio: (orderId: string, currentPrio: boolean) => Promise<void>;
   onComment: (orderId: string) => void;
   onAssembleLayout: (group: WorkshopBoardGroup) => void;
-  /** Only fires for the «Блокноты» subcategory of UV print (with the notebooks only). Opens the auto-batcher modal. */
+  /** «Блокноты» of «UV» (the notebooks only): the notebook sheet auto-batcher. */
   onSendNotebookSection: (section: WorkshopBoardSection) => void;
-  /** Only fires for the «Кружки» subcategory of sublimation (with the mugs only). Opens the A4 sheet auto-batcher modal. */
+  /** «Кружки» of «Сублимация» (the mugs only): the A4 mug sheet auto-batcher. */
   onSendMugSection: (section: WorkshopBoardSection) => void;
-  /** Only fires for the sublimation section with pillows. Opens the A3 sheet auto-batcher modal. */
+  /** Sublimation pillows on screen: the A3 sheet auto-batcher. */
   onSendPillowSection: (section: WorkshopBoardSection) => void;
-  /** Only fires for the sublimation section with puzzles / Christmas balls. Opens their sheet auto-batcher modal. */
+  /** Sublimation puzzles / Christmas balls on screen: their sheet auto-batcher. */
   onSendPuzzleSection: (open: { section: WorkshopBoardSection; kind: ExactFlatSheetKind }) => void;
-}) {
+}
+
+function queueItemLabel(item: QueueItemKey, t: TranslationDictionary): string {
+  return item === "uv_dtf" ? t.workshopBoard.queueFilm : t.workshopBoard.subcategory[item];
+}
+
+/** Chip in a header: «3 строки», «12 шт.», «≈1.20 пог.м». */
+function HeaderChip({ children, tone = "gray" }: { children: React.ReactNode; tone?: "gray" | "sky" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] leading-none",
+        tone === "sky" ? "border-sky-200 bg-sky-50 font-semibold text-sky-800" : "border-gray-200 bg-white text-gray-600",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function formatSectionVolume(section: WorkshopBoardSection, t: TranslationDictionary): string {
+  const { volume } = summarizeSection(section);
+  switch (volume.unit) {
+    case "linear_meters":
+      return t.workshopBoard.groupTotalLm(volume.value);
+    case "sheets":
+      return t.workshopBoard.volumeSheets(volume.value);
+    case "pieces":
+      return t.workshopBoard.groupTotalQty(volume.value);
+  }
+}
+
+/**
+ * Section-wide sheet tools of «Сублимация» (pillows, puzzles, Christmas balls).
+ * `section` is the part on screen, so a button shows only with its lines.
+ */
+function SectionSheetActions({ section, handlers }: { section: WorkshopBoardSection; handlers: BoardHandlers }) {
   const { t, locale } = useLanguageStore();
-  const [collapsed, setCollapsed] = useState(false);
-  const { highlight } = useBoardOrderPanel();
-  useEffect(() => {
-    if (highlight && section.groups.some((g) => g.lines.some((l) => l.orderId === highlight.orderId))) {
-      setCollapsed(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new highlight
-  }, [highlight]);
   const pt = section.key;
-
-
-  // Pillows of the sublimation section: prints waiting for their A3 sheets (null = no pillows here).
   const pillows = useMemo(
     () => (pt === "sublimation_print" && sectionHasPillows(section) ? pillowBatchFromSection(section) : null),
     [pt, section],
   );
   const pillowsNothing: boolean = pillows != null && pillows.tiles.length === 0 && pillows.problems.length === 0;
-  // Puzzles of the sublimation section: prints waiting for their sheets (null = no puzzles here).
   const puzzles = useMemo(
     () => (pt === "sublimation_print" && sectionHasPuzzles(section) ? puzzleBatchFromSection(section) : null),
     [pt, section],
   );
   const puzzlesNothing: boolean = puzzles != null && puzzles.tiles.length === 0 && puzzles.problems.length === 0;
   const puzzleText = exactSheetDict("puzzle", locale).sheets;
-  // Christmas balls: the same flow on their own A4 sheets.
   const balls = useMemo(
     () =>
       pt === "sublimation_print" && sectionHasPuzzles(section, "xmas_ball") ? puzzleBatchFromSection(section, "xmas_ball") : null,
@@ -839,140 +882,53 @@ function BoardSection({
   );
   const ballsNothing: boolean = balls != null && balls.tiles.length === 0 && balls.problems.length === 0;
   const ballText = exactSheetDict("xmas_ball", locale).sheets;
-
-  const ui = PRODUCT_TYPE_UI[pt];
-  const SectionIcon = ui.icon;
-  const renderGroup = (group: WorkshopBoardGroup) => (
-    <BoardGroupCard
-      key={group.key}
-      group={group}
-      sectionKey={pt}
-      isWorkshop={isWorkshop}
-      saving={saving}
-      lfRollCandidates={lfRollCandidates}
-      onStatusChange={onStatusChange}
-      onTogglePrio={onTogglePrio}
-      onComment={onComment}
-      onAssembleLayout={onAssembleLayout}
-    />
-  );
-
   return (
-    <section className="mb-6">
-      <div
-        className={cn(
-          "mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5",
-          ui.sectionClass,
-        )}
-      >
-        <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">
-          <SectionIcon className="h-4 w-4 shrink-0" aria-hidden />
-          <h2 className="text-sm font-bold">{boardSectionLabel(ui, t)}</h2>
-          <span className="rounded-full border border-current/20 bg-white/60 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none">
-            {section.totals.lineCount}
-          </span>
-          {pt === "large_format_print" && section.totals.totalLinearMeters !== undefined && (
-            <span className="rounded-full border border-current/20 bg-white/60 px-1.5 py-0.5 text-[11px] font-medium leading-none">
-              {t.workshopBoard.groupTotalLm(section.totals.totalLinearMeters)}
-            </span>
-          )}
-          {pt !== "large_format_print" && (
-            <span className="rounded-full border border-current/20 bg-white/60 px-1.5 py-0.5 text-[11px] font-medium leading-none">
-              {t.workshopBoard.groupTotalQty(section.totals.totalQty)}
-            </span>
-          )}
-        </div>
-        <div className="order-3 flex w-full flex-wrap items-center gap-2 empty:hidden sm:order-2 sm:w-auto">
-          {pillows && (
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              onClick={() => onSendPillowSection(section)}
-              disabled={pillowsNothing}
-              title={pillowsNothing ? t.pillows.sheets.nothing : undefined}
-              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden />
-              {t.pillows.sheets.cta(pillows.tiles.length)}
-            </Button>
-          )}
-          {puzzles && (
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              data-testid="puzzle-sheets-cta"
-              onClick={() => onSendPuzzleSection({ section, kind: "puzzle" })}
-              disabled={puzzlesNothing}
-              title={puzzlesNothing ? puzzleText.nothing : undefined}
-              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden />
-              {puzzleText.cta(puzzles.tiles.length)}
-            </Button>
-          )}
-          {balls && (
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              data-testid="xmas-ball-sheets-cta"
-              onClick={() => onSendPuzzleSection({ section, kind: "xmas_ball" })}
-              disabled={ballsNothing}
-              title={ballsNothing ? ballText.nothing : undefined}
-              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden />
-              {ballText.cta(balls.tiles.length)}
-            </Button>
-          )}
-        </div>
-        <button
+    <>
+      {pillows && (
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
-          onClick={() => setCollapsed((v) => !v)}
-          className="order-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg opacity-70 hover:opacity-100 sm:order-3"
-          title={collapsed ? "Развернуть раздел" : "Свернуть раздел"}
+          onClick={() => handlers.onSendPillowSection(section)}
+          disabled={pillowsNothing}
+          title={pillowsNothing ? t.pillows.sheets.nothing : undefined}
+          className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
         >
-          {collapsed
-            ? <ChevronDown className="h-4 w-4" aria-hidden />
-            : <ChevronUp className="h-4 w-4" aria-hidden />}
-        </button>
-      </div>
-
-      {!collapsed && (
-        <div className="space-y-4">
-          {section.subcategories
-            ? (() => {
-                const renderSub = (sub: WorkshopBoardSubcategory) => (
-                  <BoardSubcategoryBlock
-                    key={sub.key}
-                    sub={sub}
-                    section={section}
-                    onSendNotebookSection={onSendNotebookSection}
-                    onSendMugSection={onSendMugSection}
-                    renderGroup={renderGroup}
-                  />
-                );
-                const uvDtfSubs = section.subcategories.filter((c) => isUvDtfSubcategory(c.key));
-                const directSubs = section.subcategories.filter((c) => !isUvDtfSubcategory(c.key));
-                return (
-                  <>
-                    {uvDtfSubs.length > 0 && section.uvDtf ? (
-                      <UvDtfBlock section={section} subs={uvDtfSubs}>
-                        {uvDtfSubs.map(renderSub)}
-                      </UvDtfBlock>
-                    ) : (
-                      uvDtfSubs.map(renderSub)
-                    )}
-                    {directSubs.map(renderSub)}
-                  </>
-                );
-              })()
-            : section.groups.map(renderGroup)}
-        </div>
+          <Send className="h-3.5 w-3.5" aria-hidden />
+          {t.pillows.sheets.cta(pillows.tiles.length)}
+        </Button>
       )}
-    </section>
+      {puzzles && (
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          data-testid="puzzle-sheets-cta"
+          onClick={() => handlers.onSendPuzzleSection({ section, kind: "puzzle" })}
+          disabled={puzzlesNothing}
+          title={puzzlesNothing ? puzzleText.nothing : undefined}
+          className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+        >
+          <Send className="h-3.5 w-3.5" aria-hidden />
+          {puzzleText.cta(puzzles.tiles.length)}
+        </Button>
+      )}
+      {balls && (
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          data-testid="xmas-ball-sheets-cta"
+          onClick={() => handlers.onSendPuzzleSection({ section, kind: "xmas_ball" })}
+          disabled={ballsNothing}
+          title={ballsNothing ? ballText.nothing : undefined}
+          className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+        >
+          <Send className="h-3.5 w-3.5" aria-hidden />
+          {ballText.cta(balls.tiles.length)}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -992,199 +948,202 @@ function freshTileCountOf(groups: readonly WorkshopBoardGroup[]): number {
   return n;
 }
 
-// ─── Subcategory (e.g. «Блокноты» / «Термосы» inside «UV-печать») ────────────
-
-function BoardSubcategoryBlock({
-  sub,
-  section,
-  onSendNotebookSection,
-  onSendMugSection,
-  renderGroup,
+/**
+ * Tools of one queue item: «Раскладка UV-DTF» for the film (every UV-DTF line
+ * of the section on one film), «Собрать» of the notebook / mug sheets.
+ */
+function QueueItemActions({
+  node,
+  item,
+  handlers,
 }: {
-  sub: WorkshopBoardSubcategory;
-  section: WorkshopBoardSection;
-  onSendNotebookSection: (section: WorkshopBoardSection) => void;
-  onSendMugSection: (section: WorkshopBoardSection) => void;
-  renderGroup: (group: WorkshopBoardGroup) => React.ReactNode;
+  node: QueueSectionNode;
+  item: QueueItemNode;
+  handlers: BoardHandlers;
 }) {
   const { t } = useLanguageStore();
-  const [collapsed, setCollapsed] = useState(false);
-  const { highlight } = useBoardOrderPanel();
-  useEffect(() => {
-    if (highlight && sub.groups.some((g) => g.lines.some((l) => l.orderId === highlight.orderId))) setCollapsed(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new highlight
-  }, [highlight]);
+  const section = node.section;
   // Direct-UV notebooks go on the notebook sheet batcher (UV-DTF ones go on the film);
   // sublimation mugs on the A4 mug sheets. The batchers take only that kind, as a section of its own.
-  const notebookBatch: boolean = sub.key === "notebook" && section.key === "uv_print";
-  const mugBatch: boolean = sub.key === "mug" && section.key === "sublimation_print";
+  const notebookBatch: boolean = item.item === "notebook" && section.key === "uv_print";
+  const mugBatch: boolean = item.item === "mug" && section.key === "sublimation_print";
   const fresh: number = useMemo(
     () =>
       notebookBatch || mugBatch
-        ? freshTileCountOf(sub.groups.filter((g) => g.lines[0]?.facts.kind === (notebookBatch ? "notebook" : "mug")))
+        ? freshTileCountOf(item.groups.filter((g) => g.lines[0]?.facts.kind === (notebookBatch ? "notebook" : "mug")))
         : 0,
-    [notebookBatch, mugBatch, sub.groups],
+    [notebookBatch, mugBatch, item.groups],
   );
-  const film: boolean = isUvDtfSubcategory(sub.key) && sub.totals.totalLinearMeters !== undefined;
-  const ui = SUBCATEGORY_UI[sub.key];
-  const SubIcon = ui.icon;
-
-  // Its own framed, tinted card: section → (UV-DTF block) → subcategory → item group → order cards.
+  // One film for every UV-DTF line: the layout modal picks from all of them.
+  const filmGroup: WorkshopBoardGroup | null = useMemo(
+    () =>
+      item.item === "uv_dtf"
+        ? {
+            key: "uvdtf::film",
+            label: t.workshopBoard.queueFilm,
+            aggregate: item.totals,
+            lines: item.groups.flatMap((g) => g.lines),
+            meta: {},
+          }
+        : null,
+    [item, t.workshopBoard.queueFilm],
+  );
   return (
-    <div
-      data-board-subcategory={sub.key}
-      className={cn("space-y-2 rounded-xl border p-1.5 shadow-sm sm:space-y-3 sm:p-3", ui.cardClass)}
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1 pt-0.5 sm:px-0 sm:pt-0">
-        <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
-          <span className={cn("inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg", ui.iconClass)}>
-            <SubIcon className="h-4 w-4" />
+    <>
+      {filmGroup && <UvDtfFilmLayoutButton group={filmGroup} />}
+      {notebookBatch && (
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          onClick={() => {
+            const own = subcategorySection(section, "notebook", "notebook", "notebook");
+            if (own) handlers.onSendNotebookSection(own);
+          }}
+          disabled={fresh < 2}
+          title={fresh < 2 ? t.workshopBoard.sendNotebookSectionNeedMore : undefined}
+          className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+        >
+          <Send className="h-3.5 w-3.5" aria-hidden />
+          {t.workshopBoard.sendNotebookSectionCta(fresh)}
+        </Button>
+      )}
+      {mugBatch && (
+        <Button
+          variant="outline"
+          size="sm"
+          type="button"
+          onClick={() => {
+            const own = subcategorySection(section, "mug", "mug", "mug");
+            if (own) handlers.onSendMugSection(own);
+          }}
+          disabled={fresh < 1}
+          title={fresh < 1 ? t.workshopBoard.sendMugSectionNeedMore : undefined}
+          className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+        >
+          <Send className="h-3.5 w-3.5" aria-hidden />
+          {t.workshopBoard.sendMugSectionCta(fresh)}
+        </Button>
+      )}
+    </>
+  );
+}
+
+/** Line / piece / film chips of an item. */
+function QueueItemChips({ item }: { item: QueueItemNode }) {
+  const { t } = useLanguageStore();
+  return (
+    <>
+      <HeaderChip>
+        <Layers className="h-3 w-3 shrink-0" aria-hidden />
+        {t.workshopBoard.groupLinesCount(item.totals.lineCount)}
+      </HeaderChip>
+      <HeaderChip>{t.workshopBoard.groupTotalQty(item.totals.totalQty)}</HeaderChip>
+      {item.item === "uv_dtf" && item.totals.totalLinearMeters !== undefined && (
+        <HeaderChip tone="sky">{t.workshopBoard.groupTotalLm(item.totals.totalLinearMeters)}</HeaderChip>
+      )}
+    </>
+  );
+}
+
+/**
+ * What the right side draws for one section: one header (section, or «Section
+ * · Item» when one item is picked), then — for a section with several items
+ * shown — a light sticky sub-header per item, then the item groups and cards.
+ * No frames inside frames (owner, 2026-12-17).
+ */
+function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers: BoardHandlers }) {
+  const { t } = useLanguageStore();
+  const { node, items, section } = view;
+  const pt = node.section.key;
+  const ui = PRODUCT_TYPE_UI[pt];
+  const SectionIcon = ui.icon;
+  const single: QueueItemNode | null = items.length === 1 ? items[0]! : null;
+  const renderGroup = (group: WorkshopBoardGroup) => (
+    <BoardGroupCard
+      key={group.key}
+      group={group}
+      sectionKey={pt}
+      isWorkshop={handlers.isWorkshop}
+      saving={handlers.saving}
+      lfRollCandidates={handlers.lfRollCandidates}
+      onStatusChange={handlers.onStatusChange}
+      onTogglePrio={handlers.onTogglePrio}
+      onComment={handlers.onComment}
+      onAssembleLayout={handlers.onAssembleLayout}
+    />
+  );
+
+  return (
+    <section className="mb-8" data-board-section={pt} data-board-item={single?.item}>
+      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-gray-200 pb-2.5">
+        <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+          <span className={cn("inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", ui.accentTextClass)}>
+            <SectionIcon className="h-4 w-4" aria-hidden />
           </span>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <h3 className={cn("break-words text-sm font-bold", ui.titleClass)}>{t.workshopBoard.subcategory[sub.key]}</h3>
-            <span className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] leading-none text-gray-600">
-              <Layers className="h-3 w-3 shrink-0" aria-hidden />
-              {t.workshopBoard.groupLinesCount(sub.totals.lineCount)}
-            </span>
-            <span className="inline-flex items-center rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] leading-none text-gray-600">
-              {t.workshopBoard.groupTotalQty(sub.totals.totalQty)}
-            </span>
-            {film && (
-              <span className="inline-flex items-center rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-sky-800">
-                {t.workshopBoard.groupTotalLm(sub.totals.totalLinearMeters!)}
-              </span>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="break-words text-base font-bold text-gray-900">
+              {boardSectionLabel(ui, t)}
+              {single ? <span className="font-semibold text-gray-500"> · {queueItemLabel(single.item, t)}</span> : null}
+            </h2>
+            {single ? (
+              <QueueItemChips item={single} />
+            ) : (
+              <>
+                <HeaderChip>
+                  <Layers className="h-3 w-3 shrink-0" aria-hidden />
+                  {t.workshopBoard.groupLinesCount(section.totals.lineCount)}
+                </HeaderChip>
+                <HeaderChip tone={pt === "large_format_print" ? "sky" : "gray"}>{formatSectionVolume(section, t)}</HeaderChip>
+              </>
             )}
           </div>
         </div>
-        <div className="order-3 flex w-full flex-wrap items-center gap-2 empty:hidden sm:order-2 sm:w-auto">
-          {notebookBatch && (
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              onClick={() => {
-                const own = subcategorySection(section, "notebook", "notebook", "notebook");
-                if (own) onSendNotebookSection(own);
-              }}
-              disabled={fresh < 2}
-              title={fresh < 2 ? t.workshopBoard.sendNotebookSectionNeedMore : undefined}
-              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden />
-              {t.workshopBoard.sendNotebookSectionCta(fresh)}
-            </Button>
-          )}
-          {mugBatch && (
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              onClick={() => {
-                const own = subcategorySection(section, "mug", "mug", "mug");
-                if (own) onSendMugSection(own);
-              }}
-              disabled={fresh < 1}
-              title={fresh < 1 ? t.workshopBoard.sendMugSectionNeedMore : undefined}
-              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden />
-              {t.workshopBoard.sendMugSectionCta(fresh)}
-            </Button>
-          )}
+        <div className="flex w-full flex-wrap items-center gap-2 empty:hidden sm:w-auto">
+          <SectionSheetActions section={section} handlers={handlers} />
+          {single && <QueueItemActions node={node} item={single} handlers={handlers} />}
         </div>
-        <button
-          type="button"
-          onClick={() => setCollapsed((v) => !v)}
-          className="order-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 hover:text-gray-700 sm:order-3"
-          title={collapsed ? "Развернуть" : "Свернуть"}
-        >
-          {collapsed ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
-        </button>
       </div>
-      {!collapsed && <div className="space-y-2 sm:space-y-3">{sub.groups.map(renderGroup)}</div>}
-    </div>
+
+      {items.length === 0 ? (
+        <div className="space-y-4">{section.groups.map(renderGroup)}</div>
+      ) : single ? (
+        <div className="space-y-4">{single.groups.map(renderGroup)}</div>
+      ) : (
+        <div className="space-y-6">
+          {items.map((item) => {
+            const sub = item.item === "uv_dtf" ? null : SUBCATEGORY_UI[item.item];
+            const ItemIcon = sub ? sub.icon : UvDtfIcon;
+            return (
+              <div key={item.key} data-board-item={item.item}>
+                <div className="z-10 -mx-1 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gray-50/95 px-1 py-1.5 backdrop-blur-sm lg:sticky lg:top-[var(--admin-header-h,4rem)]">
+                  <div className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-x-2 gap-y-1">
+                    <span
+                      className={cn(
+                        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
+                        sub ? sub.iconClass : "bg-cyan-100 text-cyan-700",
+                      )}
+                    >
+                      <ItemIcon className="h-3.5 w-3.5" />
+                    </span>
+                    <h3 className="text-sm font-semibold text-gray-800">{queueItemLabel(item.item, t)}</h3>
+                    <QueueItemChips item={item} />
+                  </div>
+                  <div className="flex w-full flex-wrap items-center gap-2 empty:hidden sm:w-auto">
+                    <QueueItemActions node={node} item={item} handlers={handlers} />
+                  </div>
+                </div>
+                <div className="space-y-4">{item.groups.map(renderGroup)}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
-
-// ─── UV-DTF block of the «UV» section ─────────────────────────────────────────
 
 const UvDtfIcon = PRODUCT_TYPE_ICONS.uv_dtf;
-
-/**
- * UV-DTF lines of the «UV» section (same printer as direct UV): one header with
- * the film total and the one «Раскладка UV-DTF» for every UV-DTF line, then the
- * subcategories by the item the film goes on (Блокноты / Кружки / Наклейки / Прочие).
- */
-function UvDtfBlock({
-  section,
-  subs,
-  children,
-}: {
-  section: WorkshopBoardSection;
-  subs: readonly WorkshopBoardSubcategory[];
-  children: React.ReactNode;
-}) {
-  const { t } = useLanguageStore();
-  const totals = section.uvDtf!.totals;
-  const [collapsed, setCollapsed] = useState(false);
-  const { highlight } = useBoardOrderPanel();
-  // «Показать на доске»: open the block when one of its subcategories holds a line of that order.
-  useEffect(() => {
-    if (highlight && subs.some((c) => c.groups.some((g) => g.lines.some((l) => l.orderId === highlight.orderId)))) {
-      setCollapsed(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new highlight
-  }, [highlight]);
-  // One film for every UV-DTF line: the layout modal picks from all of them.
-  const filmGroup: WorkshopBoardGroup = useMemo(
-    () => ({
-      key: "uvdtf::film",
-      label: t.workshopBoard.uvDtfBlock,
-      aggregate: totals,
-      lines: subs.flatMap((c) => c.groups.flatMap((g) => g.lines)),
-      meta: {},
-    }),
-    [subs, totals, t.workshopBoard.uvDtfBlock],
-  );
-  return (
-    <div
-      data-board-uv-dtf-block
-      data-collapsed={collapsed ? "true" : undefined}
-      className="space-y-2 rounded-xl border border-cyan-200 bg-cyan-50/40 p-1.5 sm:space-y-3 sm:p-3"
-    >
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1 pt-0.5 sm:px-0 sm:pt-0">
-        <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2 text-cyan-900">
-          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cyan-100 text-cyan-700">
-            <UvDtfIcon className="h-4 w-4" aria-hidden />
-          </span>
-          <h3 className="text-sm font-bold">{t.workshopBoard.uvDtfBlock}</h3>
-          <span className="rounded-full border border-cyan-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none">
-            {totals.lineCount}
-          </span>
-          <span className="text-[11px] text-cyan-800">{t.workshopBoard.groupTotalQty(totals.totalQty)}</span>
-          {totals.totalLinearMeters !== undefined && (
-            <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-sky-800">
-              {t.workshopBoard.groupTotalLm(totals.totalLinearMeters)}
-            </span>
-          )}
-        </div>
-        <div className="order-3 flex w-full items-center gap-2 empty:hidden sm:order-2 sm:w-auto">
-          <UvDtfFilmLayoutButton group={filmGroup} />
-        </div>
-        <button
-          type="button"
-          onClick={() => setCollapsed((v) => !v)}
-          data-testid="uv-dtf-block-toggle"
-          className="order-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-cyan-200 bg-white text-cyan-700 hover:bg-cyan-50 sm:order-3"
-          title={collapsed ? "Развернуть" : "Свернуть"}
-        >
-          {collapsed ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
-        </button>
-      </div>
-      {!collapsed && children}
-    </div>
-  );
-}
 
 // ─── Search bar ───────────────────────────────────────────────────────────────
 
@@ -1539,35 +1498,29 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
     [fetchBoard],
   );
 
-  // ── Section filtering by the overview tiles ──────────────────────────────
+  // ── Queue: sections and their items (left column / phone chips) ─────────
 
-  const activeTypeList = useWorkshopBoardStore((s) => s.activeTypes);
-  const setActiveTypes = useWorkshopBoardStore((s) => s.setActiveTypes);
+  const savedQueue = useWorkshopBoardStore((s) => s.queueSelection);
+  const setQueueSelection = useWorkshopBoardStore((s) => s.setQueueSelection);
 
   const sections = useMemo(() => data?.sections ?? [], [data]);
-  const lfRollCandidates = data?.lfRollCandidates ?? [];
-  const summaries = useMemo(() => sections.map(summarizeSection), [sections]);
-  // Types picked earlier but gone from the board no longer filter anything.
-  const activeTypes = useMemo(() => {
-    const present = new Set(sections.map((s) => s.key));
-    return new Set(activeTypeList.filter((pt) => present.has(pt)));
-  }, [activeTypeList, sections]);
-  const visibleSections: WorkshopBoardSection[] =
-    activeTypes.size === 0 ? sections : sections.filter((s) => activeTypes.has(s.key));
-
-  const selectType = useCallback(
-    (pt: BoardSectionKey, additive: boolean) => {
-      if (additive) {
-        const next = new Set(activeTypes);
-        if (next.has(pt)) next.delete(pt);
-        else next.add(pt);
-        setActiveTypes([...next]);
-      } else {
-        const onlyThis = activeTypes.size === 1 && activeTypes.has(pt);
-        setActiveTypes(onlyThis ? [] : [pt]);
+  const lfRollCandidates = useMemo(() => data?.lfRollCandidates ?? [], [data]);
+  const queueTree = useMemo(() => buildQueueTree(sections), [sections]);
+  // Rows picked earlier but gone from the board (emptied, or not found by the search) no longer filter.
+  const selection: QueueKey[] = useMemo(() => effectiveSelection(queueTree, savedQueue), [queueTree, savedQueue]);
+  const queueView: QueueViewSection[] = useMemo(() => selectQueueView(queueTree, selection), [queueTree, selection]);
+  const hiddenBySelection: number = selection.length > 0 ? hiddenLineCount(queueTree, queueView) : 0;
+  const pickQueue = useCallback(
+    (keys: QueueKey[]) => {
+      setQueueSelection(keys);
+      // A new pick starts at its top (the queue column stays where it is).
+      if (typeof window !== "undefined" && window.scrollY > 0) {
+        const top = document.getElementById("board-queue-content")?.getBoundingClientRect().top ?? 0;
+        const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--admin-header-h")) || 0;
+        if (top < header) window.scrollTo({ top: window.scrollY + top - header - 16 });
       }
     },
-    [activeTypes, setActiveTypes],
+    [setQueueSelection],
   );
 
   // Find orderNumber for comment by searching board lines
@@ -1586,36 +1539,44 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   const closePanel = useCallback(() => setPanelOrder(null), []);
   const showOrderOnBoard = useCallback(() => {
     if (!panelOrder) return;
-    const { orderId } = panelOrder;
+    const { orderId, orderLineId } = panelOrder;
     setPanelOrder(null);
-    // A type filter hiding the order's sections is cleared first.
-    const hiddenByFilter = sections.some(
-      (s) =>
-        activeTypes.size > 0 &&
-        !activeTypes.has(s.key) &&
-        s.groups.some((g) => g.lines.some((l) => l.orderId === orderId)),
-    );
-    if (hiddenByFilter) setActiveTypes([]);
-    setHighlight({ orderId, nonce: Date.now() });
-  }, [panelOrder, sections, activeTypes, setActiveTypes]);
-  // After the groups expanded: scroll to the first card of the order, then let the highlight fade.
-  // A collapsed section / UV-DTF block / subcategory opens in the same moment and React may
-  // render it over several frames, so wait until the card is really in the page (up to 5 s).
+    // The exact line opened in «Весь заказ»; the queue switches to its item when the pick hides it.
+    const target = showOnBoardTarget(queueTree, selection, orderId, orderLineId);
+    if (!target) return;
+    if (target.selection.join(",") !== selection.join(",")) setQueueSelection(target.selection);
+    setHighlight({ orderId, orderLineId: target.orderLineId, nonce: Date.now() });
+  }, [panelOrder, queueTree, selection, setQueueSelection]);
+  // Scroll to the exact line's card, then let the highlight fade. A newly picked queue item or a
+  // collapsed group renders in the same moment and React may draw it over several frames, so wait
+  // until the card is really in the page (up to 5 s).
   useEffect(() => {
     if (!highlight) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const selector = `[data-board-order="${CSS.escape(highlight.orderId)}"]`;
+    const selector = `[data-testid="board-line-${CSS.escape(highlight.orderLineId)}"]`;
     const cancel = waitForElement(
       () => firstVisibleBoardCard(document.querySelectorAll<HTMLElement>(selector)),
       (el) => {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        // Below the sticky admin header and the board's own sticky bars (phone chips, item header).
+        const scrollToCard = (behavior: ScrollBehavior) => {
+          const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--admin-header-h")) || 0;
+          const chips = document.querySelector<HTMLElement>('[data-testid="board-queue-chips"]')?.getBoundingClientRect().height ?? 0;
+          const r = el.getBoundingClientRect();
+          const top = cardScrollTop({
+            cardTop: r.top,
+            cardHeight: r.height,
+            scrollY: window.scrollY,
+            viewportHeight: window.innerHeight,
+            coveredTop: header + chips + 48,
+          });
+          window.scrollTo({ top, behavior });
+        };
+        scrollToCard("smooth");
         // A long smooth scroll can be cut short by cards still growing above: check and jump.
         timers.push(
           setTimeout(() => {
             const r = el.getBoundingClientRect();
-            if (el.isConnected && (r.bottom < 0 || r.top > window.innerHeight)) {
-              el.scrollIntoView({ block: "center" });
-            }
+            if (el.isConnected && (r.bottom < 0 || r.top > window.innerHeight)) scrollToCard("auto");
           }, 1200),
         );
         timers.push(setTimeout(() => setHighlight(null), BOARD_HIGHLIGHT_MS));
@@ -1627,6 +1588,22 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
       timers.forEach(clearTimeout);
     };
   }, [highlight]);
+  const boardHandlers: BoardHandlers = useMemo(
+    () => ({
+      isWorkshop,
+      saving,
+      lfRollCandidates,
+      onStatusChange: handleStatusChange,
+      onTogglePrio: handleTogglePrio,
+      onComment: openComment,
+      onAssembleLayout: setLayoutGroup,
+      onSendNotebookSection: setSendModalSection,
+      onSendMugSection: setSendMugModalSection,
+      onSendPillowSection: setSendPillowModalSection,
+      onSendPuzzleSection: setSendPuzzleModalSection,
+    }),
+    [isWorkshop, saving, lfRollCandidates, handleStatusChange, handleTogglePrio, openComment],
+  );
   const orderPanelApi = useMemo(
     () => ({
       openOrder: (orderId: string, orderLineId: string) => setPanelOrder({ orderId, orderLineId }),
@@ -1865,16 +1842,6 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
           </div>
         </div>
 
-        {sections.length > 0 && (
-          <TypeOverviewGrid
-            summaries={summaries}
-            activeTypes={activeTypes}
-            onSelect={selectType}
-            onReset={() => setActiveTypes([])}
-            t={t}
-          />
-        )}
-
         {/* Loading skeleton */}
         {loading && !data && (
           <div className="space-y-4">
@@ -1892,24 +1859,29 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
           </div>
         )}
 
-        {/* Board sections */}
-        {visibleSections.map((section) => (
-          <BoardSection
-            key={section.key}
-            section={section}
-            isWorkshop={isWorkshop}
-            saving={saving}
-            lfRollCandidates={lfRollCandidates}
-            onStatusChange={handleStatusChange}
-            onTogglePrio={handleTogglePrio}
-            onComment={openComment}
-            onAssembleLayout={setLayoutGroup}
-            onSendNotebookSection={setSendModalSection}
-            onSendMugSection={setSendMugModalSection}
-            onSendPillowSection={setSendPillowModalSection}
-            onSendPuzzleSection={setSendPuzzleModalSection}
-          />
-        ))}
+        {/* Queue on the left (desktop) or chips on top (phone / tablet); only the picked part on the right. */}
+        {sections.length > 0 && (
+          <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[256px_minmax(0,1fr)]">
+            <BoardQueueSidebar tree={queueTree} selection={selection} onPick={pickQueue} />
+            <div id="board-queue-content" className="min-w-0">
+              <BoardQueueChips tree={queueTree} selection={selection} onPick={pickQueue} />
+              {hiddenBySelection > 0 && filters.search ? (
+                <div
+                  data-testid="board-queue-hidden"
+                  className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600"
+                >
+                  <span>{t.workshopBoard.queueHidden(hiddenBySelection)}</span>
+                  <Button variant="outline" size="sm" type="button" className="h-7 px-2 text-xs" onClick={() => pickQueue([])}>
+                    {t.workshopBoard.queueShowAll}
+                  </Button>
+                </div>
+              ) : null}
+              {queueView.map((view) => (
+                <QueueSectionView key={view.node.key} view={view} handlers={boardHandlers} />
+              ))}
+            </div>
+          </div>
+        )}
       </main>
     </OpenFileContext.Provider>
     </BoardOrderPanelContext.Provider>

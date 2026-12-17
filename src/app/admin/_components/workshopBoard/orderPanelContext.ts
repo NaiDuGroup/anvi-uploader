@@ -2,9 +2,13 @@
 
 import { createContext, useContext } from "react";
 
-/** «Показать на доске»: cards of this order get a ring + pulse; `nonce` re-triggers expand/scroll. */
+/**
+ * «Показать на доске»: the exact line opened in «Весь заказ» gets a ring + pulse
+ * and is scrolled to; other cards of the order a light ring. `nonce` re-triggers expand/scroll.
+ */
 export interface BoardOrderHighlight {
   orderId: string;
+  orderLineId: string;
   nonce: number;
 }
 

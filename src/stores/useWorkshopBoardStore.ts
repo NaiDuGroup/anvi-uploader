@@ -2,8 +2,8 @@
 
 import { startTransition } from "react";
 import { create } from "zustand";
-import type { BoardSectionKey, WorkshopBoardData } from "@/lib/workshopBoard/types";
-import { parseSavedBoardSections } from "@/lib/workshopBoard/savedSectionFilter";
+import type { WorkshopBoardData } from "@/lib/workshopBoard/types";
+import { parseSavedQueue, type QueueKey } from "@/lib/workshopBoard/boardQueue";
 import { showRefetchFailedToast } from "@/stores/refetchFailedToast";
 
 export class WorkshopBoardFetchError extends Error {
@@ -40,17 +40,19 @@ interface WorkshopBoardState {
   setDateFilter: (dateFrom: string, dateTo: string) => void;
   setIncludeDelivered: (value: boolean) => void;
 
-  /** Sections picked on the overview tiles; empty shows every section. Client-side only. */
-  activeTypes: BoardSectionKey[];
-  setActiveTypes: (types: BoardSectionKey[]) => void;
+  /** Queue rows picked (sections / items, `boardQueue`); empty shows everything («Все»). Client-side only. */
+  queueSelection: QueueKey[];
+  setQueueSelection: (keys: QueueKey[]) => void;
 }
 
 const LS_BOARD_DATE_FROM = "wb-filter-date-from";
 const LS_BOARD_DATE_TO = "wb-filter-date-to";
 const LS_BOARD_INCLUDE_DELIVERED = "wb-filter-include-delivered";
-/** Saved before UV-DTF got its own section; read once as a fallback. */
-const LS_BOARD_TYPES_LEGACY = "wb-filter-types";
-const LS_BOARD_TYPES = "wb-filter-sections";
+/** The queue selection (since 2026-12-17). */
+const LS_BOARD_QUEUE = "wb-queue";
+/** The overview tiles' section filter, and the older type filter: moved into the queue once. */
+const LS_BOARD_SECTIONS_OLD = "wb-filter-sections";
+const LS_BOARD_TYPES_OLD = "wb-filter-types";
 
 function initString(key: string): string {
   return typeof window !== "undefined" ? (localStorage.getItem(key) ?? "") : "";
@@ -60,20 +62,21 @@ function initBool(key: string): boolean {
   return typeof window !== "undefined" && localStorage.getItem(key) === "true";
 }
 
-function initTypes(): BoardSectionKey[] {
+function initQueue(): QueueKey[] {
   if (typeof window === "undefined") return [];
-  const current: string | null = localStorage.getItem(LS_BOARD_TYPES);
-  const legacy: string | null = localStorage.getItem(LS_BOARD_TYPES_LEGACY);
-  const types: BoardSectionKey[] = parseSavedBoardSections(current, legacy);
-  // Move a filter saved under the old key to the new one, once.
-  if (legacy !== null) {
-    if (current === null) localStorage.setItem(LS_BOARD_TYPES, types.join(","));
-    localStorage.removeItem(LS_BOARD_TYPES_LEGACY);
-  } else if (current !== null && current !== types.join(",")) {
-    // A section moved into another (UV-DTF → «UV», 2026-12-17): save the new list.
-    localStorage.setItem(LS_BOARD_TYPES, types.join(","));
+  try {
+    const queue: string | null = localStorage.getItem(LS_BOARD_QUEUE);
+    const sections: string | null = localStorage.getItem(LS_BOARD_SECTIONS_OLD);
+    const types: string | null = localStorage.getItem(LS_BOARD_TYPES_OLD);
+    const keys: QueueKey[] = parseSavedQueue(queue, sections, types);
+    // Move an old tiles filter over once (notebooks / pens / UV-DTF / mugs become items).
+    if (queue === null && (sections !== null || types !== null)) localStorage.setItem(LS_BOARD_QUEUE, keys.join(","));
+    localStorage.removeItem(LS_BOARD_SECTIONS_OLD);
+    localStorage.removeItem(LS_BOARD_TYPES_OLD);
+    return keys;
+  } catch {
+    return [];
   }
-  return types;
 }
 
 export const useWorkshopBoardStore = create<WorkshopBoardState>((set, get) => {
@@ -110,7 +113,7 @@ export const useWorkshopBoardStore = create<WorkshopBoardState>((set, get) => {
       includeDelivered: initBool(LS_BOARD_INCLUDE_DELIVERED),
     },
 
-    activeTypes: initTypes(),
+    queueSelection: initQueue(),
 
     fetch: async (isPolling = false) => {
       if (!isPolling) {
@@ -181,10 +184,13 @@ export const useWorkshopBoardStore = create<WorkshopBoardState>((set, get) => {
       refetchAfterFilterChange();
     },
 
-    setActiveTypes: (types: BoardSectionKey[]) => {
-      set({ activeTypes: types });
-      localStorage.setItem(LS_BOARD_TYPES, types.join(","));
-      localStorage.removeItem(LS_BOARD_TYPES_LEGACY);
+    setQueueSelection: (keys: QueueKey[]) => {
+      set({ queueSelection: keys });
+      try {
+        localStorage.setItem(LS_BOARD_QUEUE, keys.join(","));
+      } catch {
+        // Storage blocked: the pick lasts for this visit.
+      }
     },
   };
 });

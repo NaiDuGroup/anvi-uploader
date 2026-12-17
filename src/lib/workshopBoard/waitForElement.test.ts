@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { firstVisibleBoardCard, waitForElement, type FrameDeps } from "./waitForElement";
+import { cardScrollTop, firstVisibleBoardCard, waitForElement, type FrameDeps } from "./waitForElement";
 
 function fakeFrames() {
   let t = 0;
@@ -90,5 +90,20 @@ describe("firstVisibleBoardCard", () => {
   it("returns null when none is laid out yet", () => {
     expect(firstVisibleBoardCard([card("a", true, 0)])).toBeNull();
     expect(firstVisibleBoardCard([])).toBeNull();
+  });
+});
+
+describe("cardScrollTop", () => {
+  it("centres a card that fits in the area under the sticky bars", () => {
+    // Viewport 900, bars 200 → free 700; card 300 high at 1500 on the page.
+    expect(cardScrollTop({ cardTop: 1000, cardHeight: 300, scrollY: 500, viewportHeight: 900, coveredTop: 200 })).toBe(1500 - 200 - 200);
+  });
+
+  it("puts a tall card's top just under the bars", () => {
+    expect(cardScrollTop({ cardTop: 1000, cardHeight: 800, scrollY: 500, viewportHeight: 900, coveredTop: 200 })).toBe(1500 - 200 - 12);
+  });
+
+  it("never scrolls above the page top", () => {
+    expect(cardScrollTop({ cardTop: 50, cardHeight: 100, scrollY: 0, viewportHeight: 900, coveredTop: 200 })).toBe(0);
   });
 });
