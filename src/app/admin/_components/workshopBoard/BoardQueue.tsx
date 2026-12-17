@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -68,39 +68,57 @@ function shortStatus(status: OrderStatus, t: TranslationDictionary): string {
   return t.statuses[status];
 }
 
-/** Lines per status, inline: coloured dot + number (the colours of the card status pills). */
+/**
+ * The status columns of the queue: every status on the board, in pipeline
+ * order. Each row puts its counts in these fixed-width columns, so the same
+ * status sits under itself in every row (owner, 2026-12-17).
+ */
+const StatusColumnsContext = createContext<readonly OrderStatus[]>([]);
+
+/**
+ * Lines per status under a row's name: coloured dot + number in fixed columns
+ * (an empty slot when the row has none of that status). Same rule for every
+ * row, with or without «Показать завершённые».
+ */
 function StatusCountsLine({
   byStatus,
-  inverted,
   indent,
   t,
 }: {
   byStatus: StatusCounts;
-  /** On the dark picked row. */
-  inverted: boolean;
-  /** Section rows: a line under the name; item rows: inline before the count. */
-  indent: "section" | "inline";
+  /** Under a section / «Все» name, or under an item name. */
+  indent: "section" | "item";
   t: TranslationDictionary;
 }) {
-  const segments = statusSegments(byStatus);
-  if (segments.length === 0) return null;
+  const columns = useContext(StatusColumnsContext);
+  if (statusSegments(byStatus).length === 0) return null;
   return (
     <span
       className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-none tabular-nums",
-        indent === "section" ? "mt-0.5 pl-8" : "shrink-0 justify-end gap-x-1.5",
-        inverted ? "text-white/80" : "text-gray-500",
+        "mt-0.5 flex items-center text-[11px] leading-none tabular-nums text-gray-500",
+        indent === "section" ? "pl-8" : "pl-7",
       )}
       data-testid="queue-row-statuses"
     >
-      {segments.map(({ status, count }) => (
-        <span key={status} className="inline-flex items-center gap-1" title={shortStatus(status, t)}>
-          <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")} aria-hidden />
-          <span className="sr-only">{shortStatus(status, t)}: </span>
-          {/* One status on an item row: the dot alone says it, the row count is the number. */}
-          {indent === "inline" && segments.length === 1 ? <span className="sr-only">{count}</span> : count}
-        </span>
-      ))}
+      {columns.map((status) => {
+        const count = byStatus[status] ?? 0;
+        return (
+          <span
+            key={status}
+            data-status-column={status}
+            className="inline-flex w-7 shrink-0 items-center gap-1"
+            title={count > 0 ? shortStatus(status, t) : undefined}
+          >
+            {count > 0 ? (
+              <>
+                <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")} aria-hidden />
+                <span className="sr-only">{shortStatus(status, t)}: </span>
+                {count}
+              </>
+            ) : null}
+          </span>
+        );
+      })}
     </span>
   );
 }
@@ -170,7 +188,7 @@ function CardHeadRow({
         <span className="min-w-0 flex-1 break-words text-[13px] font-semibold leading-tight">{label}</span>
         <span className={cn("shrink-0 text-xs font-bold tabular-nums", picked ? "text-amber-800" : "text-gray-500")}>{count}</span>
       </span>
-      <StatusCountsLine byStatus={byStatus} inverted={false} indent="section" t={t} />
+      <StatusCountsLine byStatus={byStatus} indent="section" t={t} />
     </button>
   );
 }
@@ -192,8 +210,6 @@ function ItemRow({
   const { t } = useLanguageStore();
   const label = itemLabel(item.item, t);
   const title = statusTitle(item.byStatus, t);
-  // Up to two statuses fit beside the name; more (with «Показать завершённые») go on a line below it.
-  const statusesBelow: boolean = statusSegments(item.byStatus).length > 2;
   return (
     <button
       type="button"
@@ -212,12 +228,12 @@ function ItemRow({
           <ItemIcon item={item.item} className="h-3 w-3" />
         </span>
         <span className="min-w-0 flex-1 text-[13px] leading-tight">{label}</span>
-        {!statusesBelow && <StatusCountsLine byStatus={item.byStatus} inverted={false} indent="inline" t={t} />}
         <span className={cn("shrink-0 text-xs font-bold tabular-nums", picked ? "text-amber-800" : "text-gray-500")}>
           {item.totals.lineCount}
         </span>
       </span>
-      {statusesBelow && <StatusCountsLine byStatus={item.byStatus} inverted={false} indent="section" t={t} />}
+      {/* Statuses always on the second line, in the same columns as every other row. */}
+      <StatusCountsLine byStatus={item.byStatus} indent="item" t={t} />
     </button>
   );
 }
@@ -260,7 +276,9 @@ export function BoardQueueSidebar({
     onPick(clickQueueKey(tree, selection, key, key !== null && (e.ctrlKey || e.metaKey)));
   const all = selection.length === 0;
 
+  const columns: OrderStatus[] = statusSegments(tree.byStatus).map((x) => x.status);
   return (
+    <StatusColumnsContext.Provider value={columns}>
     <nav
       aria-label={t.workshopBoard.queueTitle}
       data-testid="board-queue"
@@ -299,6 +317,7 @@ export function BoardQueueSidebar({
         )}
       </div>
     </nav>
+    </StatusColumnsContext.Provider>
   );
 }
 
