@@ -21,8 +21,23 @@ const OPEN_KEY = "inbox-order-summary-open";
 /** Lines shown before «ещё N». */
 const FIRST_LINES = 4;
 
+/** Thread pane shorter than this: the card starts collapsed so the messages keep the room. */
+const SHORT_PANE_PX = 650;
+
+/**
+ * Height of the thread pane, estimated from the window: on wide screens the
+ * pane sits under the app header and the page title / tabs (~280 px), on
+ * phones it is the whole screen.
+ */
+function paneHeight(): number {
+  const wide = window.matchMedia("(min-width: 1024px)").matches;
+  return wide ? window.innerHeight - 280 : window.innerHeight;
+}
+
 function readOpen(): boolean {
   if (typeof window === "undefined") return true;
+  // A short pane (e.g. a 1512×799 laptop): collapsed, whatever was chosen before.
+  if (paneHeight() < SHORT_PANE_PX) return false;
   const stored = window.localStorage.getItem(OPEN_KEY);
   if (stored === "1") return true;
   if (stored === "0") return false;
@@ -72,6 +87,8 @@ export function InboxOrderSummary({
   // Only rendered after a row is picked (never on the server), so localStorage is there.
   const [open, setOpen] = useState(readOpen);
   const [showAll, setShowAll] = useState(false);
+  /** «Весь заказ · N»: all messages of the order (live from the panel). */
+  const [total, setTotal] = useState<number | null>(null);
 
   // One load per opened order (the parent keys this component by order id).
   useEffect(() => {
@@ -91,7 +108,8 @@ export function InboxOrderSummary({
   // Thread chips follow the panel (message / resolve / reopen) without a refetch.
   useEffect(
     () =>
-      onLineThreadsChanged(({ orderId: changed, lineThreads }) => {
+      onLineThreadsChanged(({ orderId: changed, lineThreads, total: all }) => {
+        if (typeof all === "number") setTotal(all);
         setData((d) =>
           d && d.order.id === changed
             ? { ...d, lines: d.lines.map((l) => ({ ...l, lineThread: lineThreads[l.orderLineId] ?? null })) }
@@ -128,7 +146,10 @@ export function InboxOrderSummary({
       urgent: t.inbox.urgent,
     },
   );
-  const lines = showAll ? data.lines : data.lines.slice(0, FIRST_LINES);
+  const activeLine = activeLineId ? data.lines.find((l) => l.orderLineId === activeLineId) ?? null : null;
+  // The open thread's line is always in the list, even past the first four.
+  const expanded = showAll || (activeLine != null && activeLine.lineIndex > FIRST_LINES);
+  const lines = expanded ? data.lines : data.lines.slice(0, FIRST_LINES);
   const hidden = data.lines.length - lines.length;
 
   return (
@@ -147,10 +168,16 @@ export function InboxOrderSummary({
         <span className="shrink-0 font-semibold text-gray-900">{t.inbox.orderSummary}</span>
         <span className="min-w-0 truncate text-gray-600" data-testid="inbox-order-summary-meta">
           {meta.join(" · ")}
+          {!open && activeLine ? (
+            <span className="ml-1 rounded bg-blue-50 px-1 font-medium text-blue-800">
+              {t.inbox.lineWordShort(activeLine.lineIndex)}
+              {activeLine.name?.[lang] ? ` · ${shortLineName(activeLine.name[lang], 18)}` : ""}
+            </span>
+          ) : null}
         </span>
       </button>
       {open ? (
-        <div className="max-h-[200px] overflow-y-auto px-4 pb-2" data-testid="inbox-order-summary-body">
+        <div className="max-h-[160px] overflow-y-auto px-4 pb-2" data-testid="inbox-order-summary-body">
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
             <span className="font-mono text-xs font-semibold text-gray-900">
               #{String(o.orderNumber).padStart(4, "0")}
@@ -182,6 +209,22 @@ export function InboxOrderSummary({
             ) : null}
           </div>
           <ul className="space-y-1">
+            {onPickLine ? (
+              // The card is the thread switcher in «Входящие» (the panel hides its chip row there).
+              <li
+                className={cn(
+                  "flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px]",
+                  activeLineId === null ? "bg-amber-50 ring-1 ring-amber-300" : "hover:bg-white",
+                )}
+                data-testid="inbox-order-summary-all"
+                data-active={activeLineId === null ? "true" : undefined}
+              >
+                <button type="button" onClick={() => onPickLine(null)} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+                  <span className="font-medium text-gray-900">{t.inbox.threadAll}</span>
+                  <span className="text-gray-500">· {total ?? o.commentCount}</span>
+                </button>
+              </li>
+            ) : null}
             {lines.map((line) => (
               <SummaryLine
                 key={line.orderLineId}

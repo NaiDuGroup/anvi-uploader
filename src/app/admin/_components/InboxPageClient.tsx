@@ -201,6 +201,7 @@ export default function InboxPageClient({ role }: { role: string }) {
             onClose={() => setSelected(null)}
             onActiveLineChange={setPanelLine}
             lineRequest={lineRequest}
+            hideThreadChips
             topSlot={
               <InboxOrderSummary
                 key={selected.orderId}
