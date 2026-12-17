@@ -87,6 +87,35 @@ test.describe("workshop board", () => {
     await expect(page.locator("main")).toBeVisible({ timeout: 30_000 });
   });
 
+  test("queue: left column on desktop, chips on a phone, no sideways scroll", async ({ page }) => {
+    await loginAs(page, WORKSHOP);
+    await page.goto("/admin/workshop-board");
+    const all = page.getByTestId("queue-row-all");
+    const empty = page.getByText(/Очередь цеха пуста|Workshop queue is empty|Coada atelierului este goală/);
+    await expect(all.or(empty).first()).toBeVisible({ timeout: 60_000 });
+    if (!(await all.isVisible())) {
+      test.info().annotations.push({ type: "skip-reason", description: "Board empty — no queue to check" });
+      return;
+    }
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    // Pick the first section: only it is shown on the right, «Все» brings everything back.
+    const firstSection = page.locator('[data-testid^="queue-row-s:"]').first();
+    const key = ((await firstSection.getAttribute("data-testid")) ?? "").replace("queue-row-s:", "");
+    await firstSection.click();
+    await expect(firstSection).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("#board-queue-content > section")).toHaveCount(1);
+    await expect(page.locator(`#board-queue-content > section[data-board-section="${key}"]`)).toBeVisible();
+    await all.click();
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+
+    // Phone: chips instead of the column, the page never scrolls sideways.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(page.getByTestId("queue-chip-all")).toBeVisible();
+    await expect(page.getByTestId("board-queue")).toBeHidden();
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(sideways).toBeLessThanOrEqual(0);
+  });
+
   test("Собрать макет button opens layout modal with SVG rects", async ({
     page,
     request,
