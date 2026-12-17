@@ -1,5 +1,6 @@
 import { layerBounds, ptToMm, type Rect, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
-import { MUG_HANDLE_ZONE_MM, notebookStrapZoneMm } from "./surfaces";
+import { MUG_HANDLE_ZONE_MM, notebookStrapZoneMm, type StudioSurfaceSpec } from "./surfaces";
+import { insideHeart, type PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import { INITIAL_MARK, fitThermosText, followName, lineBreaks, plainSlotText, settleLogo } from "./thermosText";
 
 /**
@@ -94,12 +95,39 @@ export function textBandWidth(l: StudioTextLayer, surface: Pick<StudioSurface, "
   return half > 1 ? half * 2 : null;
 }
 
+/**
+ * The heart puzzle: the widest this text may be where it stands — centred on its box and inside the safe heart (the
+ * heart drawn `safeMm` in from the file edge, as the quality check has it) along the whole height of its letters.
+ * Null for a turned or arced text, or one whose middle is not in the heart.
+ */
+export function heartTextBandWidth(l: StudioTextLayer, surface: Pick<StudioSurface, "widthMm" | "heightMm" | "safeMm">): number | null {
+  if (Math.abs(Math.sin(((l.rotation ?? 0) * Math.PI) / 180)) > 1e-6 || Math.abs(l.arcDeg ?? 0) >= 1) return null;
+  const s: number = surface.safeMm;
+  const hw: number = surface.widthMm - 2 * s;
+  const hh: number = surface.heightMm - 2 * s;
+  if (!(hw > 0 && hh > 0)) return null;
+  const inside = (x: number, y: number): boolean => insideHeart((x - s) / hw, (y - s) / hh);
+  const ink: Rect = textInkBox(l);
+  const cx: number = l.x + l.w / 2;
+  let half = Infinity;
+  for (const y of [ink.y, ink.y + ink.h / 2, ink.y + ink.h]) {
+    if (!inside(cx, y)) return null;
+    let a = 0;
+    while (inside(cx - a - 0.25, y) && inside(cx + a + 0.25, y)) a += 0.25;
+    half = Math.min(half, a);
+  }
+  // The ink box is inside the box by its padding on each side.
+  const pad: number = l.w - ink.w;
+  return half > 1 ? half * 2 + pad - 0.5 : null;
+}
+
 /** Air kept between a band text and the figure or logo next to it (mm). */
 const BESIDE_GAP_MM = 1.5;
 
 /**
  * Thermos, along: message, figures and logo share one 25 mm line, so a longer
- * name must stop before the hearts or the logo beside it, not run over them.
+ * name must stop before the hearts or the logo beside it, not run over them
+ * (a puzzle's name between its stars likewise).
  * Room around the text's anchor (mm of width), or null when nothing is beside it.
  */
 function roomBeside(l: StudioTextLayer, surface: StudioSurface): number | null {
@@ -118,10 +146,14 @@ function roomBeside(l: StudioTextLayer, surface: StudioSurface): number | null {
   return Number.isFinite(room) && room > 5 ? room : null;
 }
 
-function bandFor(l: StudioTextLayer, mode: TextBandMode, surface: StudioSurface, kind: StudioDoc["kind"]): number | null {
+function bandFor(l: StudioTextLayer, mode: TextBandMode, surface: StudioSurface, kind: StudioDoc["kind"], shape?: PuzzleShape | null): number | null {
   if (mode === "none" || (mode === "bound" && l.bind == null && l.placeholder !== true)) return null;
-  const band: number | null = textBandWidth(l, surface, kind);
-  if (kind !== "thermos" || band == null) return band;
+  const rect: number | null = textBandWidth(l, surface, kind);
+  // The heart puzzle: the room the heart leaves at the height of the letters, not the rectangle's.
+  const band: number | null = kind === "puzzle" && shape === "heart" ? Math.min(rect ?? Infinity, heartTextBandWidth(l, surface) ?? Infinity) : rect;
+  if (band === Infinity) return null;
+  // Thermos and puzzle: a longer name stops before the figures beside it (stars round a child's name), not over them.
+  if ((kind !== "thermos" && kind !== "puzzle") || band == null) return band;
   return Math.min(band, roomBeside(l, surface) ?? band);
 }
 
@@ -193,8 +225,11 @@ export function captionsAtHome(doc: StudioDoc, measure: MeasureText): StudioDoc 
   return { ...doc, surfaces: doc.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.kind === "text" && l.room ? fitCaption(l, measure, s, doc.kind, true) : l)) })) };
 }
 
-/** Every text box of the document re-measured; same object when nothing changed. */
-export function fitDocTexts(doc: StudioDoc, measure: MeasureText, mode: TextBandMode = "none"): StudioDoc {
+/**
+ * Every text box of the document re-measured; same object when nothing changed. `specs` (the print areas): a heart
+ * puzzle's texts fit the heart.
+ */
+export function fitDocTexts(doc: StudioDoc, measure: MeasureText, mode: TextBandMode = "none", specs?: readonly Pick<StudioSurfaceSpec, "id" | "shape">[]): StudioDoc {
   let changed = false;
   const surfaces = doc.surfaces.map((s0) => {
     if (doc.kind === "thermos") {
@@ -205,9 +240,10 @@ export function fitDocTexts(doc: StudioDoc, measure: MeasureText, mode: TextBand
     // A notebook monogram (`nb-monogram`) follows the name as on the thermos.
     const s: StudioSurface = doc.kind === "notebook" ? followName(s0) : s0;
     let sChanged: boolean = s !== s0;
+    const shape: PuzzleShape | null | undefined = (specs?.find((x) => x.id === s.id) ?? specs?.[0])?.shape;
     const layers = s.layers.map((l) => {
       if (l.kind !== "text") return l;
-      const f = l.room && mode !== "none" ? fitCaption(l, measure, s, doc.kind) : fitTextLayer(l, measure, bandFor(l, mode, s, doc.kind));
+      const f = l.room && mode !== "none" ? fitCaption(l, measure, s, doc.kind) : fitTextLayer(l, measure, bandFor(l, mode, s, doc.kind, shape));
       if (f !== l) sChanged = true;
       return f;
     });

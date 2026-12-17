@@ -371,6 +371,11 @@ export function StudioApp({
   );
   /** The first surface (print size checks); the edited one is `spec` further down. */
   const firstSpec: StudioSurfaceSpec = specs[0]!;
+  /** The print areas for the font effects (a heart puzzle's texts fit the heart), without making them re-run. */
+  const specsRef = useRef<readonly StudioSurfaceSpec[]>(specs);
+  useEffect(() => {
+    specsRef.current = specs;
+  }, [specs]);
   const docRef = useRef<StudioDoc | null>(null);
   useEffect(() => {
     docRef.current = doc;
@@ -508,7 +513,7 @@ export function StudioApp({
     if (texts.length === 0) return;
     // Faces already here (typing in a loaded font): re-measure only when a box is off, no redraw tick.
     if (textFontsReady(texts)) {
-      if (fitAllTextBoxes(doc, "bound") !== doc) setHist((h) => (h ? replacePresent(h, fitAllTextBoxes(h.present, "bound")) : h));
+      if (fitAllTextBoxes(doc, "bound", specsRef.current) !== doc) setHist((h) => (h ? replacePresent(h, fitAllTextBoxes(h.present, "bound", specsRef.current)) : h));
       return;
     }
     void loadTextFonts(texts).then(() => {
@@ -516,7 +521,7 @@ export function StudioApp({
       setFontsTick((n) => n + 1);
       setHist((h) => {
         if (!h) return h;
-        const fitted = fitAllTextBoxes(h.present, "bound");
+        const fitted = fitAllTextBoxes(h.present, "bound", specsRef.current);
         return fitted === h.present ? h : replacePresent(h, fitted);
       });
     });
@@ -538,7 +543,7 @@ export function StudioApp({
         setFontsTick((n) => n + 1);
         setHist((h) => {
           if (!h) return h;
-          const fitted = fitAllTextBoxes(h.present, "bound");
+          const fitted = fitAllTextBoxes(h.present, "bound", specsRef.current);
           return fitted === h.present ? h : replacePresent(h, fitted);
         });
       });

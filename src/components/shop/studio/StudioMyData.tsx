@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { STUDIO_PHOTO_TYPES } from "@/lib/studio/assets";
 import type { StudioDoc } from "@/lib/studio/document";
+import type { StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { saveStudioFields, saveStudioFieldsLocal, studioFieldsSignedIn } from "@/lib/studio/fieldsStore";
 import { fitAllTextBoxes } from "@/lib/studio/fonts";
 import { studioShopT, type StudioShopKey } from "@/lib/studio/i18n.shop";
@@ -31,8 +32,8 @@ const INPUT_TYPE: Partial<Record<(typeof STUDIO_TEXT_FIELD_KEYS)[number], string
 export const STUDIO_FIELDS_AUTOSAVE_MS = 800;
 
 /** The customer's details applied to a document, text boxes re-measured. */
-export function withStudioFields(doc: StudioDoc, fields: StudioFields): StudioDoc {
-  return fitAllTextBoxes(applyStudioFields(doc, fields), "bound");
+export function withStudioFields(doc: StudioDoc, fields: StudioFields, specs?: readonly StudioSurfaceSpec[]): StudioDoc {
+  return fitAllTextBoxes(applyStudioFields(doc, fields), "bound", specs);
 }
 
 /**
@@ -98,7 +99,7 @@ export function StudioMyDataPanel({
       flush();
       setAutosave("saved");
     }, STUDIO_FIELDS_AUTOSAVE_MS);
-    const applied = withStudioFields(api.doc, next);
+    const applied = withStudioFields(api.doc, next, api.specs);
     if (applied !== api.doc) api.setDoc(applied, "mydata");
   };
 

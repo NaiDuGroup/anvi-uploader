@@ -20,7 +20,9 @@ import {
 } from "./surfaces";
 import { SQUARE_TEMPLATES } from "./squareTemplates";
 import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
-import { puzzleToFormat } from "./personalise";
+import { puzzleToFormat, setSlotText } from "./personalise";
+import { fitDocTexts, heartTextBandWidth, type MeasureText } from "./textFit";
+import { ptToMm, type StudioTextLayer } from "./document";
 
 /** The PROMO card: print file 29,6 × 41,1 cm (kept upright on the card), 3 mm bleed. */
 const card = puzzleBleedSpecs(studioSurfaces("puzzle", { widthCm: 29.6, heightCm: 41.1, dpi: 300 }), 3);
@@ -222,6 +224,70 @@ describe("the heart's own templates", () => {
     expect(levels(addLayer(base, "front", { ...round(48, 33, 150), mask: "rect" }), heart)).toContain("yellow:safeZone");
     // The same circle at the side crosses the cut.
     expect(levels(addLayer(base, "front", round(0, 33, 150)), heart)).toContain("yellow:safeZone");
+  });
+});
+
+describe("a long name: it shrinks into its place, and what still sticks out is flagged", () => {
+  /** Letters 0.6 of their size wide (as the other studio tests measure). */
+  const measure: MeasureText = (l) => {
+    const mm = ptToMm(l.sizePt);
+    const lines = l.text.split("\n");
+    return { w: Math.max(...lines.map((x) => x.length)) * 0.6 * mm + mm * 0.16, h: lines.length * mm * l.lineHeight + mm * 0.16 };
+  };
+  const LONG = "Александра и Константин";
+  const SAMPLES = ["Анна и Макс", "Мария", "Ваше имя"];
+  const nameLayer = (d: StudioDoc): StudioTextLayer => d.surfaces[0]!.layers.find((l): l is StudioTextLayer => l.kind === "text" && SAMPLES.includes(l.text))!;
+  /** As «Оформление» does when the name is typed: the text set, the boxes fitted to their room. */
+  const typed = (id: string, specs: typeof heart, fit = true) => {
+    const d0 = fitDocTexts(instantiateStudioTemplate(studioTemplateById(id)!, "puzzle", specs, "ru"), measure, "all", specs);
+    const d1 = setSlotText(d0, nameLayer(d0).id, LONG);
+    return fit ? fitDocTexts(d1, measure, "all", specs) : fitDocTexts(d1, measure, "none");
+  };
+  const placed = (d: StudioDoc, specs: typeof heart) => evaluateStudioQuality(d, specs).filter((i) => i.code === "trim" || i.code === "safeZone" || i.code === "outside").map((i) => `${i.level}:${i.code}`);
+
+  it("on the heart it shrinks to the room the heart leaves at its height, and nothing is near the cut", () => {
+    for (const id of ["heart-photo-names", "sq-photo-names", "heart-two-photos", "heart-love", "sq-kids", "sq-round", "sq-heart"]) {
+      const d = typed(id, heart);
+      const t = d.surfaces[0]!.layers.find((l): l is StudioTextLayer => l.kind === "text" && l.text === LONG)!;
+      expect(t, id).toBeDefined();
+      expect(placed(d, heart), id).toEqual([]);
+      if (id === "heart-photo-names" || id === "sq-photo-names") expect(t.w, id).toBeLessThan(246 * 0.7);
+      // Never larger than the template had it.
+      expect(t.sizePt, id).toBeLessThanOrEqual(nameLayer(instantiateStudioTemplate(studioTemplateById(id)!, "puzzle", heart, "ru")).sizePt);
+    }
+  });
+
+  it("a child's name stops before the stars beside it, on the heart and on the classic puzzle", () => {
+    for (const specs of [heart, card]) {
+      const d = typed("sq-kids", specs);
+      const layers = d.surfaces[0]!.layers;
+      const t = layers.find((l): l is StudioTextLayer => l.kind === "text" && l.text === LONG)!;
+      for (const star of layers.filter((l) => l.kind === "shape")) {
+        const apart = star.x >= t.x + t.w || star.x + star.w <= t.x || star.y >= t.y + t.h || star.y + star.h <= t.y;
+        expect(apart, `${specs[0]!.widthMm} star at ${Math.round(star.x)},${Math.round(star.y)}`).toBe(true);
+      }
+    }
+  });
+
+  it("not fitted (grown in the editor), it is flagged: the ends past the cut are red, even as wide as the file", () => {
+    const d = typed("heart-photo-names", heart, false);
+    const t = d.surfaces[0]!.layers.find((l): l is StudioTextLayer => l.kind === "text" && l.text === LONG)!;
+    expect(t.w).toBeGreaterThan(246 * 0.8);
+    expect(placed(d, heart)).toContain("red:trim");
+    // A little longer than the room: past the safe heart only, a warning.
+    const room = heartTextBandWidth(nameLayer(instantiateStudioTemplate(studioTemplateById("heart-photo-names")!, "puzzle", heart, "ru")), heart[0]!)!;
+    expect(room).toBeGreaterThan(100);
+    expect(room).toBeLessThan(200);
+  });
+
+  it("on the classic and the magnetic puzzle it shrinks inside the safe band as before: nothing new is flagged", () => {
+    const before = (id: string, specs: typeof heart) => placed(fitDocTexts(instantiateStudioTemplate(studioTemplateById(id)!, "puzzle", specs, "ru"), measure, "all", specs), specs);
+    for (const specs of [card, tall, magnet, puzzleSpecs(magnet, "tall")]) {
+      for (const id of ["sq-photo-names", "sq-kids", "sq-round", "sq-heart"]) {
+        const was = before(id, specs);
+        for (const x of placed(typed(id, specs), specs)) expect(was, `${id} ${specs[0]!.widthMm}`).toContain(x);
+      }
+    }
   });
 });
 

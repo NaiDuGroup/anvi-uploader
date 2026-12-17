@@ -98,7 +98,7 @@ export function StudioPersonalise({
   const turn = () => {
     if (!canTurn) return;
     const fresh = twin ? instantiateStudioTemplate(twin, api.kind, api.specs, api.lang, {}, api.productColor) : null;
-    api.setDoc(fitAllTextBoxes(turnThermosDoc(api.doc, fresh, api.productColor), "all"));
+    api.setDoc(fitAllTextBoxes(turnThermosDoc(api.doc, fresh, api.productColor), "all", api.specs));
   };
   /** A finding: to the editor, or — on a cushion — to the fields of the side it is on. */
   const pickItem = (it: { layerId?: string; surfaceId?: string; code: string }) => {
@@ -217,7 +217,7 @@ export function StudioPersonalise({
                 layer={layerOf(s.layerId) as StudioTextLayer}
                 upright={layout === "across"}
                 hint={tc("writeHere")}
-                onChange={(v) => api.updateDoc((d) => fitAllTextBoxes(setSlotText(d, s.layerId, v), "all"), `personalise:${s.layerId}`)}
+                onChange={(v) => api.updateDoc((d) => fitAllTextBoxes(setSlotText(d, s.layerId, v), "all", api.specs), `personalise:${s.layerId}`)}
               />
             ),
           )}
@@ -356,7 +356,7 @@ function PhotoSlot({ api, assets, layer, label, slots }: { api: StudioEditorApi;
   }, [layer, assets, boxW, boxH, pxPerMm, api.version]);
 
   if (!layer) return null;
-  const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop" | "fit">>, tag?: string) => api.updateDoc((d) => fitAllTextBoxes(setSlotPhoto(d, layer.id, patch), patch.src ? "all" : "none"), tag);
+  const set = (patch: Partial<Pick<StudioImageLayer, "src" | "crop" | "fit">>, tag?: string) => api.updateDoc((d) => fitAllTextBoxes(setSlotPhoto(d, layer.id, patch), patch.src ? "all" : "none", api.specs), tag);
   // The whole picture with the product round it, or the place filled and the rest cut.
   const whole: boolean = layer.fit === "contain";
   const ownFile: boolean = layer.w >= api.spec.widthMm - 0.5 && layer.h >= api.spec.heightMm - 0.5;

@@ -66,7 +66,7 @@ export async function studioDocFromTemplate(
 ): Promise<{ doc: StudioDoc; fontsReady: boolean }> {
   const doc = instantiateStudioTemplate(tpl, kind, specs, lang, fields, productColor);
   const fontsReady: boolean = await loadTextFonts(doc.surfaces.flatMap((s) => s.layers).filter((l) => l.kind === "text"));
-  return { doc: fitAllTextBoxes(doc, "all"), fontsReady };
+  return { doc: fitAllTextBoxes(doc, "all", specs), fontsReady };
 }
 
 /** The customer's photos over the whole print area («cover»), ready to pan / zoom. */
@@ -458,7 +458,7 @@ export function StudioStartScreen({
     let doc: StudioDoc = back ? switchTemplateKeepTyped(cur, fresh0) : fresh0;
     const used = new Set(doc.surfaces.flatMap((s) => s.layers).flatMap((l) => (l.kind === "image" && l.src?.localId ? [l.src.localId] : [])));
     doc = fillStarterPhotos(doc, photos.filter((p) => !p.localId || !used.has(p.localId)), { hasLogo: !!fields.logo });
-    doc = fitAllTextBoxes(doc, "all");
+    doc = fitAllTextBoxes(doc, "all", api.specs);
     // The same template filled again: a name put on it by «Добавить имя» is put there again.
     if (nameNow && cur.templateId === doc.templateId && nameNow === nameBefore && cur.kept?.name == null) doc = withKeptName(keepName(doc, nameNow), api.specs.find((s) => s.id === doc.surfaces[0]!.id) ?? api.specs[0]!, measureText, api.productColor) ?? doc;
     // Cushion: the template is the front's, a back already made stays.
@@ -820,7 +820,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
           const { doc: fresh } = await studioDocFromTemplate(tpl, api.kind, api.specs, api.lang, fields, api.productColor);
           if (api.kind === "pillow") {
             // On the side being edited; the other one stays as it is.
-            api.setDoc(fitAllTextBoxes(applyTemplateToSide(api.doc, fresh, api.spec.id), "all"));
+            api.setDoc(fitAllTextBoxes(applyTemplateToSide(api.doc, fresh, api.spec.id), "all", api.specs));
             api.select(null);
             setNote(true);
             return;
@@ -828,7 +828,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
           const next: StudioDoc = switchTemplateKeepTyped(api.doc, fresh);
           // A business card keeps its back: the template is the front's.
           const kept = api.doc.surfaces.filter((s) => s.id !== next.surfaces[0]?.id && !next.surfaces.some((n) => n.id === s.id));
-          api.setDoc(fitAllTextBoxes({ ...next, surfaces: [...next.surfaces, ...kept] }, "all"));
+          api.setDoc(fitAllTextBoxes({ ...next, surfaces: [...next.surfaces, ...kept] }, "all", api.specs));
           api.select(null);
           setNote(true);
         }}

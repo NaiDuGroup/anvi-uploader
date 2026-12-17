@@ -289,14 +289,17 @@ function positionItem(
   if (spec?.trimmed && (isBand(b, W, H) && (l.kind === "shape" || l.kind === "image"))) {
     return sides.some((d) => d > EPS_MM && d < s - EPS_MM) ? { level: "yellow", code: "bleedShort" } : null;
   }
-  // The heart puzzle: the cut line is the heart. A photo over it all is meant to be cut. Anything else reaching past
-  // it is warned about (its box is a rectangle, the heart is not: a box corner out is not yet a letter out); a text
-  // or code whose middle is out of the heart is lost.
-  if (spec?.shape === "heart" && !isBand(b, W, H)) {
+  // The heart puzzle: the cut line is the heart. A photo or band over it all is meant to be cut. Anything else reaching
+  // past it is warned about (its box is a rectangle, the heart is not: a box corner out is not yet a letter out); a
+  // text or code whose middle is out of the heart is lost. Words are never a band: a long name as wide as the file
+  // still loses its first and last letters.
+  const words: boolean = l.kind === "text" || l.kind === "qr";
+  if (spec?.shape === "heart" && (words || !isBand(b, W, H))) {
     const inset = (m: number) => ({ x: m, y: m, w: W - m * 2, h: H - m * 2 });
-    const words: boolean = l.kind === "text" || l.kind === "qr";
-    const middle = { x: b.x + b.w / 2, y: b.y + b.h / 2, w: 0, h: 0 };
-    if (words && !boxInsideHeart(middle, inset(bleed))) return { level: "red", code: "trim" };
+    // Letters are surely at the middle of the text and at the middle of its two ends: one of them past the cut is lost.
+    const cy: number = b.y + b.h / 2;
+    const letters: [number, number][] = [[b.x + b.w / 2, cy], [b.x, cy], [b.x + b.w, cy]];
+    if (words && !pointsInsideHeart(letters, inset(bleed))) return { level: "red", code: "trim" };
     // A photo or a figure: what it prints (a round photo, a little heart), not its box.
     if (words ? !boxInsideHeart(b, inset(s)) : !pointsInsideHeart(printedEdge(l, b), inset(bleed))) return { level: "yellow", code: "safeZone" };
     return null;
