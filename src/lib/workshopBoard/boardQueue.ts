@@ -202,6 +202,29 @@ export function clickQueueKey(tree: QueueTree, current: readonly QueueKey[], key
   return [...sel, key];
 }
 
+/**
+ * «Показать все» under a search is temporary (owner, 2026-12-17): while the
+ * search is on, the board shows every queue; the saved pick (`wb-queue`) is
+ * left as it was and comes back once the search is cleared.
+ */
+export interface SearchShowAll {
+  /** A search is on (the server already filtered the board). */
+  searching: boolean;
+  /** «Показать все» was pressed during this search. */
+  showAll: boolean;
+}
+
+/** What the board shows: the saved pick, cut to what is on the board, or everything during a «Показать все» search. */
+export function boardSelection(tree: QueueTree, saved: readonly QueueKey[], search: SearchShowAll): QueueKey[] {
+  if (search.searching && search.showAll) return [];
+  return effectiveSelection(tree, saved);
+}
+
+/** The «Показать все» flag after the search box changed: clearing the search ends it. */
+export function showAllAfterSearchInput(showAll: boolean, searchText: string): boolean {
+  return searchText.trim() === "" ? false : showAll;
+}
+
 /** Is the row picked (directly, or as an item of a picked section)? `selection` must be effective. */
 export function isQueueKeySelected(selection: readonly QueueKey[], key: QueueKey): boolean {
   if (selection.includes(key)) return true;

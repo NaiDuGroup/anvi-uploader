@@ -2588,7 +2588,12 @@ export const ru: TranslationDictionary = {
       return `Ещё ${n} ${w} — в других очередях`;
     },
     queueShowAll: "Показать все",
-    queueWholeSection: "Все",
+    queueWholeSection: (section, label) => {
+      if (section === "uv_print") return "Весь UV";
+      if (section === "sublimation_print") return "Вся сублимация";
+      return `Весь раздел «${label}»`;
+    },
+    queueSearchShowsAll: "Пока идёт поиск, показаны все очереди. После очистки поиска вернётся ваш выбор.",
     volumeSheets: (n) => {
       const mod10 = n % 10;
       const mod100 = n % 100;

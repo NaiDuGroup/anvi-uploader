@@ -43,7 +43,7 @@ function statusSegments(byStatus: StatusCounts): { status: OrderStatus; count: n
 /** «Ожидает: 3 · Печатается: 1» for a row's tooltip. */
 function statusTitle(byStatus: StatusCounts, t: TranslationDictionary): string {
   return statusSegments(byStatus)
-    .map(({ status, count }) => `${t.statuses[status]}: ${count}`)
+    .map(({ status, count }) => `${shortStatus(status, t)}: ${count}`)
     .join(" · ");
 }
 
@@ -60,21 +60,64 @@ function itemIconClass(item: QueueItemKey): string {
   return item === "uv_dtf" ? "bg-cyan-100 text-cyan-700" : SUBCATEGORY_UI[item].iconClass;
 }
 
-/** Thin bar of line statuses (waiting / printing / ready …), like the old overview tiles. */
-function StatusBar({ byStatus, total, t }: { byStatus: StatusCounts; total: number; t: TranslationDictionary }) {
+/** Short status word for the queue: line words («Ждёт», «Печатается», «Готово»), order words otherwise. */
+function shortStatus(status: OrderStatus, t: TranslationDictionary): string {
+  if (status === "SENT_TO_WORKSHOP") return t.lineStatus.WAITING;
+  if (status === "WORKSHOP_PRINTING") return t.lineStatus.PRINTING;
+  if (status === "WORKSHOP_READY") return t.lineStatus.DONE;
+  return t.statuses[status];
+}
+
+/** Lines per status, inline: coloured dot + number (the colours of the card status pills). */
+function StatusCountsLine({
+  byStatus,
+  inverted,
+  indent,
+  t,
+}: {
+  byStatus: StatusCounts;
+  /** On the dark picked row. */
+  inverted: boolean;
+  /** Section rows: a line under the name; item rows: inline before the count. */
+  indent: "section" | "inline";
+  t: TranslationDictionary;
+}) {
   const segments = statusSegments(byStatus);
   if (segments.length === 0) return null;
   return (
-    <span className="mt-1 flex h-[3px] w-[calc(100%-2rem)] self-end overflow-hidden rounded-full bg-gray-100 opacity-80" aria-hidden>
+    <span
+      className={cn(
+        "flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-none tabular-nums",
+        indent === "section" ? "mt-0.5 pl-8" : "shrink-0 justify-end gap-x-1.5",
+        inverted ? "text-white/80" : "text-gray-500",
+      )}
+      data-testid="queue-row-statuses"
+    >
       {segments.map(({ status, count }) => (
-        <span
-          key={status}
-          className={cn("h-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")}
-          style={{ width: `${(count / Math.max(1, total)) * 100}%` }}
-          title={`${t.statuses[status]}: ${count}`}
-        />
+        <span key={status} className="inline-flex items-center gap-1" title={shortStatus(status, t)}>
+          <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")} aria-hidden />
+          <span className="sr-only">{shortStatus(status, t)}: </span>
+          {/* One status on an item row: the dot alone says it, the row count is the number. */}
+          {indent === "inline" && segments.length === 1 ? <span className="sr-only">{count}</span> : count}
+        </span>
       ))}
     </span>
+  );
+}
+
+/** Which colour is which, once under the queue (only the statuses on the board). */
+function StatusLegend({ byStatus, t }: { byStatus: StatusCounts; t: TranslationDictionary }) {
+  const segments = statusSegments(byStatus);
+  if (segments.length === 0) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 text-[11px] leading-none text-gray-500" data-testid="queue-status-legend">
+      {segments.map(({ status }) => (
+        <span key={status} className="inline-flex items-center gap-1">
+          <span className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")} aria-hidden />
+          {shortStatus(status, t)}
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -90,7 +133,7 @@ function QueueRow({
   label,
   count,
   title,
-  bar,
+  byStatus,
   onClick,
 }: {
   testId: string;
@@ -103,9 +146,10 @@ function QueueRow({
   label: string;
   count: number;
   title: string;
-  bar?: ReactNode;
+  byStatus: StatusCounts;
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
+  const { t } = useLanguageStore();
   return (
     <button
       type="button"
@@ -114,7 +158,7 @@ function QueueRow({
       title={title ? `${label} — ${title}` : label}
       onClick={onClick}
       className={cn(
-        "group flex w-full flex-col rounded-lg px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400",
+        "group flex w-full flex-col items-stretch rounded-lg px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-400",
         depth === 0 ? "py-1.5" : "py-1 pl-9",
         selected && !implied
           ? "bg-gray-900 text-white"
@@ -136,6 +180,7 @@ function QueueRow({
         <span className={cn("min-w-0 flex-1 break-words leading-tight", depth === 0 ? "text-[13px] font-semibold" : "text-[13px]")}>
           {label}
         </span>
+        {depth === 1 && <StatusCountsLine byStatus={byStatus} inverted={selected && !implied} indent="inline" t={t} />}
         <span
           className={cn(
             "shrink-0 text-xs font-bold tabular-nums",
@@ -145,7 +190,7 @@ function QueueRow({
           {count}
         </span>
       </span>
-      {bar}
+      {depth === 0 && <StatusCountsLine byStatus={byStatus} inverted={selected && !implied} indent="section" t={t} />}
     </button>
   );
 }
@@ -183,7 +228,7 @@ export function BoardQueueSidebar({
         label={t.workshopBoard.queueAll}
         count={tree.lineCount}
         title={statusTitle(tree.byStatus, t)}
-        bar={<StatusBar byStatus={tree.byStatus} total={tree.lineCount} t={t} />}
+        byStatus={tree.byStatus}
         onClick={click(null)}
       />
       <div className="my-1.5 border-t border-gray-100" />
@@ -192,9 +237,12 @@ export function BoardQueueSidebar({
           <SidebarSection key={node.key} node={node} selection={selection} click={click} />
         ))}
       </ul>
-      {tree.sections.length > 1 && (
-        <p className="mt-2 px-2 pb-1 text-[11px] leading-snug text-gray-400">{t.workshopBoard.queueMultiSelectHint}</p>
-      )}
+      <div className="mt-2 space-y-1.5 border-t border-gray-100 pb-1 pt-2">
+        <StatusLegend byStatus={tree.byStatus} t={t} />
+        {tree.sections.length > 1 && (
+          <p className="px-2 text-[11px] leading-snug text-gray-400">{t.workshopBoard.queueMultiSelectHint}</p>
+        )}
+      </div>
     </nav>
   );
 }
@@ -224,7 +272,7 @@ function SidebarSection({
         label={boardSectionLabel(ui, t)}
         count={node.section.totals.lineCount}
         title={statusTitle(node.byStatus, t)}
-        bar={<StatusBar byStatus={node.byStatus} total={node.section.totals.lineCount} t={t} />}
+        byStatus={node.byStatus}
         onClick={click(node.key)}
       />
       {node.items.length > 0 && (
@@ -263,6 +311,7 @@ function SidebarItem({
       label={itemLabel(item.item, t)}
       count={item.totals.lineCount}
       title={statusTitle(item.byStatus, t)}
+      byStatus={item.byStatus}
       onClick={click(item.key)}
     />
   );
@@ -359,11 +408,28 @@ export function BoardQueueChips({
   );
   const open: QueueSectionNode | null =
     pickedSections.size === 1 ? (tree.sections.find((s) => pickedSections.has(s.key)) ?? null) : null;
+  // On phones / tablets the admin menu scrolls away on the board and only these chips stay:
+  // their height lets the item header pin right below them.
+  const barRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const sync = () => root.style.setProperty("--board-chips-h", `${el.offsetHeight}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty("--board-chips-h");
+    };
+  }, []);
 
   return (
     <div
       data-testid="board-queue-chips"
-      className="sticky top-[var(--admin-header-h,4rem)] z-20 -mx-4 mb-4 border-b border-gray-200 bg-gray-50/95 px-4 py-1.5 backdrop-blur-sm lg:hidden"
+      ref={barRef}
+      className="sticky top-0 z-20 -mx-4 mb-4 border-b border-gray-200 bg-gray-50/95 px-4 py-1.5 backdrop-blur-sm lg:hidden"
     >
       <ChipRow label={t.workshopBoard.queueTitle}>
         <Chip
@@ -396,7 +462,7 @@ export function BoardQueueChips({
             testId={`queue-chip-whole-${open.key}`}
             sub
             active={selection.includes(open.key)}
-            label={t.workshopBoard.queueWholeSection}
+            label={t.workshopBoard.queueWholeSection(open.section.key, boardSectionLabel(PRODUCT_TYPE_UI[open.section.key], t))}
             count={open.section.totals.lineCount}
             onClick={() => onPick([open.key])}
           />

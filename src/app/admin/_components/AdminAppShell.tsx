@@ -105,6 +105,7 @@ export default function AdminAppShell({
   children: ReactNode;
 }) {
   const pathname = usePathname();
+  const boardPage: boolean = pathname?.startsWith("/admin/workshop-board") ?? false;
   const router = useRouter();
   const { t } = useLanguageStore();
   const [isPending, startTransition] = useTransition();
@@ -289,7 +290,12 @@ export default function AdminAppShell({
       <NavigationProgress isNavigating={isPending} />
       <header
         ref={headerRef}
-        className="sticky top-0 z-20 w-full border-b border-gray-200/90 bg-white/90 shadow-sm backdrop-blur-md supports-[backdrop-filter]:bg-white/80"
+        data-admin-header
+        className={cn(
+          // The workshop board pins its own queue chips on phones / tablets: there the menu scrolls away.
+          boardPage ? "relative lg:sticky lg:top-0" : "sticky top-0",
+          "z-20 w-full border-b border-gray-200/90 bg-white/90 shadow-sm backdrop-blur-md supports-[backdrop-filter]:bg-white/80",
+        )}
       >
         {/* Row 1: full-bleed bar; content capped to align with main */}
         <div className="mx-auto flex w-full max-w-[1600px] min-h-[3.25rem] items-center justify-between gap-3 px-4 py-2.5 sm:min-h-[3.5rem] sm:px-5 sm:py-3">

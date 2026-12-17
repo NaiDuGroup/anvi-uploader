@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  boardSelection,
+  showAllAfterSearchInput,
   buildQueueTree,
   clickQueueKey,
   effectiveSelection,
@@ -362,3 +364,33 @@ describe("uvDtfTarget", () => {
   });
 });
 
+
+// ─── «Показать все» during a search ─────────────────────────────────────────
+
+describe("search «Показать все» is temporary", () => {
+  const tree = buildQueueTree(board());
+
+  it("shows everything only while the search is on; the saved pick is untouched", () => {
+    const saved = [NB];
+    expect(boardSelection(tree, saved, { searching: true, showAll: true })).toEqual([]);
+    expect(boardSelection(tree, saved, { searching: true, showAll: false })).toEqual([NB]);
+    // Search cleared: the saved pick is back even if the flag were still set.
+    expect(boardSelection(tree, saved, { searching: false, showAll: true })).toEqual([NB]);
+    expect(saved).toEqual([NB]);
+  });
+
+  it("a picked item emptied by the search shows «Все» without changing the saved pick", () => {
+    const found = buildQueueTree([section("uv_print", [], { pen: [group("PEN", [pen])] })]);
+    const saved = [NB];
+    expect(boardSelection(found, saved, { searching: true, showAll: false })).toEqual([]);
+    // The search is cleared, the full board is back: the notebooks are picked again.
+    expect(boardSelection(tree, saved, { searching: false, showAll: false })).toEqual([NB]);
+  });
+
+  it("clearing the search box ends «Показать все»; typing keeps it", () => {
+    expect(showAllAfterSearchInput(true, "")).toBe(false);
+    expect(showAllAfterSearchInput(true, "   ")).toBe(false);
+    expect(showAllAfterSearchInput(true, "1175")).toBe(true);
+    expect(showAllAfterSearchInput(false, "11756")).toBe(false);
+  });
+});

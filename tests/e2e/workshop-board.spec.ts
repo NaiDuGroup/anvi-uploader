@@ -114,6 +114,30 @@ test.describe("workshop board", () => {
     await expect(page.getByTestId("board-queue")).toBeHidden();
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(sideways).toBeLessThanOrEqual(0);
+    // Only the chips stay pinned on the board on a phone; the admin menu scrolls away.
+    const headerPosition = await page.locator("[data-admin-header]").evaluate((el) => getComputedStyle(el).position);
+    expect(headerPosition).not.toBe("sticky");
+    const chipsPosition = await page.getByTestId("board-queue-chips").evaluate((el) => getComputedStyle(el).position);
+    expect(chipsPosition).toBe("sticky");
+    // A section with items: its second row starts with «Весь …» / «Вся …», never a second «Все».
+    const sectionChips = page.locator('[data-testid^="queue-chip-s:"]');
+    for (let i = 0; i < (await sectionChips.count()); i++) {
+      await sectionChips.nth(i).click();
+      const whole = page.locator('[data-testid^="queue-chip-whole-"]');
+      if (await whole.isVisible()) {
+        await expect(whole).not.toHaveText(/^(Все|All|Toate)\s*\d/);
+        break;
+      }
+    }
+  });
+
+  test("admin menu stays pinned on other pages on a phone", async ({ page }) => {
+    await loginAs(page, WORKSHOP);
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/admin/orders");
+    const header = page.locator("[data-admin-header]");
+    await expect(header).toBeVisible({ timeout: 60_000 });
+    expect(await header.evaluate((el) => getComputedStyle(el).position)).toBe("sticky");
   });
 
   test("Собрать макет button opens layout modal with SVG rects", async ({

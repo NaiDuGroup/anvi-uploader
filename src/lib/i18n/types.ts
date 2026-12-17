@@ -2761,8 +2761,10 @@ export interface TranslationDictionary {
     /** «Ещё N строк в других очередях» under the search, with «Показать все». */
     queueHidden: (n: number) => string;
     queueShowAll: string;
-    /** Phone chip «Все» inside a picked section («Все в UV»). */
-    queueWholeSection: string;
+    /** Phone / tablet: first chip of the second row — the whole picked section («Весь UV», «Вся сублимация»). */
+    queueWholeSection: (section: string, label: string) => string;
+    /** Under a search after «Показать все»: the saved pick comes back when the search is cleared. */
+    queueSearchShowsAll: string;
     volumeSheets: (n: number) => string;
     /** Phase 2 placeholder button on LF group header */
     assembleLayoutCta: string;

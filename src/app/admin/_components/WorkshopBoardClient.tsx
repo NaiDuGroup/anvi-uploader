@@ -52,8 +52,10 @@ import { subcategorySection } from "@/lib/workshopBoard/types";
 import { isUvDtfFacts } from "@/lib/workshopBoard/groupLines";
 import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
 import {
+  boardSelection,
   buildQueueTree,
   effectiveSelection,
+  showAllAfterSearchInput,
   hiddenLineCount,
   selectQueueView,
   showOnBoardTarget,
@@ -832,11 +834,21 @@ function queueItemLabel(item: QueueItemKey, t: TranslationDictionary): string {
 }
 
 /** Chip in a header: «3 строки», «12 шт.», «≈1.20 пог.м». */
-function HeaderChip({ children, tone = "gray" }: { children: React.ReactNode; tone?: "gray" | "sky" }) {
+function HeaderChip({
+  children,
+  tone = "gray",
+  phoneHidden = false,
+}: {
+  children: React.ReactNode;
+  tone?: "gray" | "sky";
+  /** Left out on phones (the queue chips already show the line count): keeps the pinned header to one row. */
+  phoneHidden?: boolean;
+}) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] leading-none",
+        "items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] leading-none",
+        phoneHidden ? "hidden sm:inline-flex" : "inline-flex",
         tone === "sky" ? "border-sky-200 bg-sky-50 font-semibold text-sky-800" : "border-gray-200 bg-white text-gray-600",
       )}
     >
@@ -1034,11 +1046,11 @@ function QueueItemChips({ item }: { item: QueueItemNode }) {
   const { t } = useLanguageStore();
   return (
     <>
-      <HeaderChip>
+      <HeaderChip phoneHidden>
         <Layers className="h-3 w-3 shrink-0" aria-hidden />
         {t.workshopBoard.groupLinesCount(item.totals.lineCount)}
       </HeaderChip>
-      <HeaderChip>{t.workshopBoard.groupTotalQty(item.totals.totalQty)}</HeaderChip>
+      <HeaderChip phoneHidden>{t.workshopBoard.groupTotalQty(item.totals.totalQty)}</HeaderChip>
       {item.item === "uv_dtf" && item.totals.totalLinearMeters !== undefined && (
         <HeaderChip tone="sky">{t.workshopBoard.groupTotalLm(item.totals.totalLinearMeters)}</HeaderChip>
       )}
@@ -1076,13 +1088,21 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
 
   return (
     <section className="mb-8" data-board-section={pt} data-board-item={single?.item}>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-gray-200 pb-2.5">
-        <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
-          <span className={cn("inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg", ui.accentTextClass)}>
+      <div
+        data-board-section-header
+        className={cn(
+          "mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-gray-200 pb-2 sm:gap-y-2 sm:pb-2.5",
+          // No item sub-headers below: this header stays pinned while its cards scroll (under the phone chips / the admin header).
+          items.length <= 1 &&
+            "sticky top-[var(--board-chips-h,0px)] z-10 -mx-1 bg-gray-50/95 px-1 pt-1.5 backdrop-blur-sm lg:top-[var(--admin-header-h,4rem)]",
+        )}
+      >
+        <div className="flex min-w-0 flex-1 basis-32 items-center gap-2 sm:basis-40">
+          <span className={cn("inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg sm:h-8 sm:w-8", ui.accentTextClass)}>
             <SectionIcon className="h-4 w-4" aria-hidden />
           </span>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 className="break-words text-base font-bold text-gray-900">
+            <h2 className="break-words text-sm font-bold text-gray-900 sm:text-base">
               {boardSectionLabel(ui, t)}
               {single ? <span className="font-semibold text-gray-500"> · {queueItemLabel(single.item, t)}</span> : null}
             </h2>
@@ -1090,7 +1110,7 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
               <QueueItemChips item={single} />
             ) : (
               <>
-                <HeaderChip>
+                <HeaderChip phoneHidden>
                   <Layers className="h-3 w-3 shrink-0" aria-hidden />
                   {t.workshopBoard.groupLinesCount(section.totals.lineCount)}
                 </HeaderChip>
@@ -1099,7 +1119,7 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
             )}
           </div>
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 empty:hidden sm:w-auto">
+        <div className="ml-auto flex flex-wrap items-center gap-2 empty:hidden">
           <SectionSheetActions section={section} handlers={handlers} />
           {single && <QueueItemActions node={node} item={single} handlers={handlers} />}
         </div>
@@ -1116,8 +1136,11 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
             const ItemIcon = sub ? sub.icon : UvDtfIcon;
             return (
               <div key={item.key} data-board-item={item.item}>
-                <div className="z-10 -mx-1 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gray-50/95 px-1 py-1.5 backdrop-blur-sm lg:sticky lg:top-[var(--admin-header-h,4rem)]">
-                  <div className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-x-2 gap-y-1">
+                <div
+                  data-board-item-header
+                  className="sticky top-[var(--board-chips-h,0px)] z-10 -mx-1 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gray-50/95 px-1 py-1.5 backdrop-blur-sm lg:top-[var(--admin-header-h,4rem)]"
+                >
+                  <div className="flex min-w-0 flex-1 basis-32 flex-wrap items-center gap-x-2 gap-y-1 sm:basis-48">
                     <span
                       className={cn(
                         "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md",
@@ -1129,7 +1152,7 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
                     <h3 className="text-sm font-semibold text-gray-800">{queueItemLabel(item.item, t)}</h3>
                     <QueueItemChips item={item} />
                   </div>
-                  <div className="flex w-full flex-wrap items-center gap-2 empty:hidden sm:w-auto">
+                  <div className="ml-auto flex flex-wrap items-center gap-2 empty:hidden">
                     <QueueItemActions node={node} item={item} handlers={handlers} />
                   </div>
                 </div>
@@ -1234,6 +1257,17 @@ function BoardSearchInput({
       )}
     </div>
   );
+}
+
+/**
+ * Height pinned at the top of the board: the admin header when it is sticky
+ * (desktop; on phones / tablets it scrolls away on the board) + the queue chips.
+ */
+function boardStickyCoveredTop(): number {
+  const header = document.querySelector<HTMLElement>("[data-admin-header]");
+  const headerH = header && getComputedStyle(header).position === "sticky" ? header.getBoundingClientRect().height : 0;
+  const chips = document.querySelector<HTMLElement>('[data-testid="board-queue-chips"]')?.getBoundingClientRect().height ?? 0;
+  return headerH + chips;
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
@@ -1506,18 +1540,25 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   const sections = useMemo(() => data?.sections ?? [], [data]);
   const lfRollCandidates = useMemo(() => data?.lfRollCandidates ?? [], [data]);
   const queueTree = useMemo(() => buildQueueTree(sections), [sections]);
+  // «Показать все» under a search: every queue while the search is on; the saved pick comes back after it.
+  const [searchShowAll, setSearchShowAll] = useState(false);
   // Rows picked earlier but gone from the board (emptied, or not found by the search) no longer filter.
-  const selection: QueueKey[] = useMemo(() => effectiveSelection(queueTree, savedQueue), [queueTree, savedQueue]);
+  const selection: QueueKey[] = useMemo(
+    () => boardSelection(queueTree, savedQueue, { searching: filters.search.trim() !== "", showAll: searchShowAll }),
+    [queueTree, savedQueue, filters.search, searchShowAll],
+  );
+  const showingAllForSearch: boolean = searchShowAll && filters.search.trim() !== "" && effectiveSelection(queueTree, savedQueue).length > 0;
   const queueView: QueueViewSection[] = useMemo(() => selectQueueView(queueTree, selection), [queueTree, selection]);
   const hiddenBySelection: number = selection.length > 0 ? hiddenLineCount(queueTree, queueView) : 0;
   const pickQueue = useCallback(
     (keys: QueueKey[]) => {
       setQueueSelection(keys);
+      setSearchShowAll(false);
       // A new pick starts at its top (the queue column stays where it is).
       if (typeof window !== "undefined" && window.scrollY > 0) {
         const top = document.getElementById("board-queue-content")?.getBoundingClientRect().top ?? 0;
-        const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--admin-header-h")) || 0;
-        if (top < header) window.scrollTo({ top: window.scrollY + top - header - 16 });
+        const covered = boardStickyCoveredTop();
+        if (top < covered) window.scrollTo({ top: window.scrollY + top - covered - 16 });
       }
     },
     [setQueueSelection],
@@ -1559,15 +1600,13 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
       (el) => {
         // Below the sticky admin header and the board's own sticky bars (phone chips, item header).
         const scrollToCard = (behavior: ScrollBehavior) => {
-          const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--admin-header-h")) || 0;
-          const chips = document.querySelector<HTMLElement>('[data-testid="board-queue-chips"]')?.getBoundingClientRect().height ?? 0;
           const r = el.getBoundingClientRect();
           const top = cardScrollTop({
             cardTop: r.top,
             cardHeight: r.height,
             scrollY: window.scrollY,
             viewportHeight: window.innerHeight,
-            coveredTop: header + chips + 48,
+            coveredTop: boardStickyCoveredTop() + 48,
           });
           window.scrollTo({ top, behavior });
         };
@@ -1820,7 +1859,13 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
         {/* Filters */}
         <div className="mb-4 space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <BoardSearchInput value={searchInput} onChange={setSearchInput} />
+            <BoardSearchInput
+              value={searchInput}
+              onChange={(v) => {
+                setSearchInput(v);
+                setSearchShowAll((on) => showAllAfterSearchInput(on, v));
+              }}
+            />
             <DateRangeFilter
               dateFrom={filters.dateFrom}
               dateTo={filters.dateTo}
@@ -1871,10 +1916,15 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
                   className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600"
                 >
                   <span>{t.workshopBoard.queueHidden(hiddenBySelection)}</span>
-                  <Button variant="outline" size="sm" type="button" className="h-7 px-2 text-xs" onClick={() => pickQueue([])}>
+                  <Button variant="outline" size="sm" type="button" className="h-7 px-2 text-xs" onClick={() => setSearchShowAll(true)}>
                     {t.workshopBoard.queueShowAll}
                   </Button>
                 </div>
+              ) : null}
+              {showingAllForSearch ? (
+                <p data-testid="board-queue-search-all" className="mb-4 text-xs text-gray-500">
+                  {t.workshopBoard.queueSearchShowsAll}
+                </p>
               ) : null}
               {queueView.map((view) => (
                 <QueueSectionView key={view.node.key} view={view} handlers={boardHandlers} />
