@@ -28,6 +28,8 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
   let workshop: string;
   let superadmin: string;
   let ids: { admin: string; workshop: string; superadmin: string };
+  /** The workshop user's shown name (`displayName ?? name`): «Иван» locally, the login on CI. */
+  let workshopName: string;
   let customer: { userId: string; customerId: string; cookie: string };
   const orderIds: string[] = [];
 
@@ -87,9 +89,11 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     superadmin = (await login(TEST_SUPERADMIN.name, TEST_SUPERADMIN.password)).cookie;
     const users = await prisma.user.findMany({
       where: { name: { in: [TEST_ADMIN.name, TEST_WORKSHOP.name, TEST_SUPERADMIN.name] } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, displayName: true },
     });
     const byName = new Map(users.map((u) => [u.name, u.id]));
+    const ws = users.find((u) => u.name === TEST_WORKSHOP.name)!;
+    workshopName = (ws.displayName ?? ws.name).trim();
     ids = {
       admin: byName.get(TEST_ADMIN.name)!,
       workshop: byName.get(TEST_WORKSHOP.name)!,
@@ -143,7 +147,7 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     th = await view(admin, o.orderId);
     for (const m of [inLine1, inLine2, whole, after]) expect(hasReadMessage(th.reads, ids.workshop, m)).toBe(true);
     const r = receiptFor(lastMsg, people, th.reads)!;
-    expect(r.read.map((p) => p.name)).toEqual(["Иван"]);
+    expect(r.read.map((p) => p.name)).toEqual([workshopName]);
     expect(r.unread).toEqual([]);
   });
 
@@ -239,7 +243,7 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
   it("a message with @mentions shows the mentioned people's status", async () => {
     const o = await seedOrder();
     const line = o.lines[1];
-    const m = await post(admin, o.orderId, { text: "@Иван проверь макет", orderLineId: line, mentionedUserIds: [ids.workshop] });
+    const m = await post(admin, o.orderId, { text: `@${workshopName} проверь макет`, orderLineId: line, mentionedUserIds: [ids.workshop] });
     await tick();
     let th = await view(admin, o.orderId);
     const msg = th.comments.find((c) => c.id === m.id)!;
