@@ -20,8 +20,22 @@ import {
   loadThreadLines,
   lockLineThread,
 } from "@/lib/comments/threadsDb";
-import { loadThreadReadRows, moveThreadWatermark, toThreadReads } from "@/lib/comments/readReceiptsDb";
+import { loadFirstSeen, loadThreadReadRows, moveThreadWatermark, toThreadReads } from "@/lib/comments/readReceiptsDb";
 import { newestCreatedAt, WHOLE_ORDER_THREAD_KEY } from "@/lib/comments/readReceipts";
+
+/** Last message of each thread + every message with mentions (sorted oldest first in, any order out). */
+function receiptCandidates<T extends { id: string; createdAt: Date; orderLineId: string | null; mentions: unknown[] }>(
+  comments: readonly T[],
+): T[] {
+  const lastByThread = new Map<string, T>();
+  const out = new Map<string, T>();
+  for (const c of comments) {
+    lastByThread.set(c.orderLineId ?? "", c);
+    if (c.mentions.length > 0) out.set(c.id, c);
+  }
+  for (const c of lastByThread.values()) out.set(c.id, c);
+  return [...out.values()];
+}
 
 /** The thread's line was deleted between the check and the write. */
 class LineGoneError extends Error {}
@@ -98,8 +112,12 @@ export async function GET(
     if (newest && newest.getTime() > current) move = { threadKey, seenThrough: newest, at: new Date() };
   }
 
+  // Messages that can carry a receipt: the last one of each thread (the last of all is one
+  // of them) and every message with @mentions — their first-seen times come from the move log.
+  const receiptMessages = withThreads ? receiptCandidates(comments) : [];
+
   // Opening the thread = reading it (unread badges), mentions of me included; the receipt only if it moves.
-  await Promise.all([
+  const [, , , firstSeen] = await Promise.all([
     prisma.commentRead.upsert({
       where: { orderId_userId: { orderId, userId: user.id } },
       update: { readAt: new Date() },
@@ -107,6 +125,7 @@ export async function GET(
     }),
     markOrderMentionsSeen(orderId, user.id),
     move ? moveThreadWatermark(prisma, { orderId, userId: user.id, ...move }) : null,
+    loadFirstSeen(orderId, receiptMessages),
   ]);
 
   const dtos = comments.map((c) => toCommentDto(c, user.id, deletedNames));
@@ -117,7 +136,7 @@ export async function GET(
         { threadKey: move.threadKey, userId: user.id, seenThrough: move.seenThrough, readAt: move.at },
       ]
     : readRows;
-  return NextResponse.json({ comments: dtos, lines: lines ?? [], events, reads: toThreadReads(rows) });
+  return NextResponse.json({ comments: dtos, lines: lines ?? [], events, reads: toThreadReads(rows), firstSeen });
 }
 
 export async function POST(

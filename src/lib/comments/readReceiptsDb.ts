@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { MENTIONABLE_ROLES } from "./mentions";
-import { chatSeenAt, type ThreadReads } from "./readReceipts";
+import { WHOLE_ORDER_THREAD_KEY, type FirstSeen, type ThreadReads } from "./readReceipts";
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -27,19 +27,55 @@ export function toThreadReads(rows: readonly ThreadReadRow[]): ThreadReads {
  * Move `userId`'s watermark of one thread (`threadKey`: line id, "" =
  * «Весь заказ») to `seenThrough`, stamped `at`. A watermark never moves back:
  * the conditional upsert leaves a newer row untouched. Callers skip the call
- * when they already know it would not move (no write per poll).
+ * when they already know it would not move (no write per poll). A move that
+ * happens is also logged in `read_receipt_moves` (same statement) — the
+ * first-seen time of each message comes from that log.
  */
 export async function moveThreadWatermark(
   db: Db,
   input: { orderId: string; userId: string; threadKey: string; seenThrough: Date; at: Date },
 ): Promise<number> {
   return db.$executeRaw`
-    INSERT INTO comment_thread_reads (id, order_id, thread_key, user_id, seen_through, read_at)
-    VALUES (gen_random_uuid()::text, ${input.orderId}, ${input.threadKey}, ${input.userId}, ${input.seenThrough}, ${input.at})
-    ON CONFLICT (order_id, user_id, thread_key)
-    DO UPDATE SET seen_through = EXCLUDED.seen_through, read_at = EXCLUDED.read_at
-    WHERE comment_thread_reads.seen_through < EXCLUDED.seen_through
+    WITH moved AS (
+      INSERT INTO comment_thread_reads (id, order_id, thread_key, user_id, seen_through, read_at)
+      VALUES (gen_random_uuid()::text, ${input.orderId}, ${input.threadKey}, ${input.userId}, ${input.seenThrough}, ${input.at})
+      ON CONFLICT (order_id, user_id, thread_key)
+      DO UPDATE SET seen_through = EXCLUDED.seen_through, read_at = EXCLUDED.read_at
+      WHERE comment_thread_reads.seen_through < EXCLUDED.seen_through
+      RETURNING order_id, thread_key, user_id, seen_through, read_at
+    )
+    INSERT INTO read_receipt_moves (id, order_id, channel, thread_key, user_id, seen_through, moved_at)
+    SELECT gen_random_uuid()::text, order_id, 'thread', thread_key, user_id, seen_through, read_at FROM moved
   `;
+}
+
+/**
+ * First-seen times for the messages that carry a receipt: messageId → userId →
+ * `moved_at` of the first logged move (of the message's thread or of
+ * «Весь заказ») that covered it. One indexed query, only for those messages.
+ */
+export async function loadFirstSeen(
+  orderId: string,
+  messages: readonly { id: string; createdAt: Date; orderLineId: string | null }[],
+  db: Db = prisma,
+): Promise<FirstSeen> {
+  const out: FirstSeen = {};
+  if (messages.length === 0) return out;
+  const ids = messages.map((m) => m.id);
+  const created = messages.map((m) => m.createdAt);
+  const keys = messages.map((m) => m.orderLineId ?? WHOLE_ORDER_THREAD_KEY);
+  const rows = await db.$queryRaw<Array<{ message_id: string; user_id: string; first_at: Date }>>`
+    SELECT c.message_id, mv.user_id, MIN(mv.moved_at) AS first_at
+    FROM unnest(${ids}::text[], ${created}::timestamp[], ${keys}::text[]) AS c(message_id, created_at, thread_key)
+    JOIN read_receipt_moves mv
+      ON mv.order_id = ${orderId}
+     AND mv.channel = 'thread'
+     AND mv.thread_key IN (c.thread_key, ${WHOLE_ORDER_THREAD_KEY})
+     AND mv.seen_through >= c.created_at
+    GROUP BY c.message_id, mv.user_id
+  `;
+  for (const r of rows) (out[r.message_id] ??= {})[r.user_id] = r.first_at.toISOString();
+  return out;
 }
 
 /**
@@ -55,7 +91,9 @@ export async function markClientChatRead(
 ): Promise<void> {
   const through = input.seenThrough;
   const seenAt = through ? input.readAt : null;
+  // seen_at = this call's time only when the watermark moved: then the move is logged too.
   await db.$executeRaw`
+    WITH up AS (
     INSERT INTO client_message_reads (id, order_id, user_id, read_at, seen_through, seen_at)
     VALUES (gen_random_uuid()::text, ${input.orderId}, ${input.userId}, ${input.readAt},
             ${through}::timestamp, ${seenAt}::timestamp)
@@ -69,6 +107,12 @@ export async function markClientChatRead(
         WHEN EXCLUDED.seen_through IS NOT NULL
          AND (client_message_reads.seen_through IS NULL OR client_message_reads.seen_through < EXCLUDED.seen_through)
         THEN EXCLUDED.seen_through ELSE client_message_reads.seen_through END
+    RETURNING order_id, user_id, seen_through, seen_at
+    )
+    INSERT INTO read_receipt_moves (id, order_id, channel, thread_key, user_id, seen_through, moved_at)
+    SELECT gen_random_uuid()::text, order_id, 'client', '', user_id, seen_through, seen_at
+    FROM up
+    WHERE ${seenAt}::timestamp IS NOT NULL AND up.seen_at = ${seenAt}::timestamp
   `;
 }
 
@@ -84,16 +128,16 @@ export async function clientChatReceipt(
 ): Promise<{ messageId: string; seenAt: string | null } | null> {
   if (!target) return null;
   const roleFilter = side === "customer" ? Prisma.sql`u.role = 'customer'` : Prisma.sql`u.role <> 'customer'`;
-  const rows = await db.$queryRaw<Array<{ seen_through: Date; seen_at: Date }>>(Prisma.sql`
-    SELECT r.seen_through, r.seen_at
-    FROM client_message_reads r
-    JOIN users u ON u.id = r.user_id
-    WHERE r.order_id = ${orderId} AND r.seen_through IS NOT NULL AND r.seen_at IS NOT NULL AND ${roleFilter}
+  // The first logged move of that side that covered the message: stable when they later read more.
+  const rows = await db.$queryRaw<Array<{ first_at: Date | null }>>(Prisma.sql`
+    SELECT MIN(mv.moved_at) AS first_at
+    FROM read_receipt_moves mv
+    JOIN users u ON u.id = mv.user_id
+    WHERE mv.order_id = ${orderId} AND mv.channel = 'client' AND mv.thread_key = ''
+      AND mv.seen_through >= ${target.createdAt} AND ${roleFilter}
   `);
-  return {
-    messageId: target.id,
-    seenAt: chatSeenAt(target, rows.map((r) => ({ seenThrough: r.seen_through, seenAt: r.seen_at }))),
-  };
+  const first = rows[0]?.first_at ?? null;
+  return { messageId: target.id, seenAt: first ? first.toISOString() : null };
 }
 
 /** Does the order's client have a cabinet login (else «Клиент ещё не прочитал» would be noise)? */

@@ -22,6 +22,7 @@ import {
   receiptTargets,
   relevantPeople,
   viewWatermarkToSend,
+  type FirstSeen,
   type ThreadReads,
 } from "@/lib/comments/readReceipts";
 import { onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
@@ -233,6 +234,8 @@ export default function CommentPanel({
   const [events, setEvents] = useState<ThreadEvent[]>([]);
   /** Read receipts: thread key → user → when they last viewed it. */
   const [reads, setReads] = useState<ThreadReads>({});
+  /** When each reader first saw the messages that carry a receipt (stable on later reads). */
+  const [firstSeen, setFirstSeen] = useState<FirstSeen>({});
   const [activeLine, setActiveLine] = useState<string | null>(initialLineId);
   /**
    * What the next load needs to decide on `view=` (receipts): the thread on
@@ -315,12 +318,14 @@ export default function CommentPanel({
           lines: ThreadLine[];
           events: ThreadEvent[];
           reads?: ThreadReads;
+          firstSeen?: FirstSeen;
         };
         setMessages(data.comments);
         setLoadedOnce(true);
         setLines(data.lines);
         setEvents(data.events);
         setReads(data.reads ?? {});
+        setFirstSeen(data.firstSeen ?? {});
         viewStateRef.current.lineIds = data.lines.map((l) => l.id);
         onLoadedRef.current?.();
         if (notifiedOrderRef.current !== orderId) {
@@ -340,6 +345,7 @@ export default function CommentPanel({
       firstOrderRef.current = orderId;
       setMessages([]);
       setReads({});
+      setFirstSeen({});
       viewStateRef.current.lineIds = null;
       setLoadedOnce(false);
     }
@@ -479,7 +485,7 @@ export default function CommentPanel({
       mode,
       excludeUserIds: [viewerId],
     });
-    return receiptFor(msg, people, reads, liveLineIds);
+    return receiptFor(msg, people, reads, liveLineIds, firstSeen);
   };
 
   const chooseThread = (lineId: string | null) => {
@@ -554,6 +560,8 @@ export default function CommentPanel({
         const msg: CommentMessage = await res.json();
         stick.forceNext();
         setMessages((prev) => [...prev, msg]);
+        // Answered: «Входящие» (list + counters) and the nav counter refresh now.
+        notifyInboxCountChanged();
         setText("");
         setReplyDraft(null);
         setMention(null);

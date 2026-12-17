@@ -119,10 +119,16 @@ export default function InboxPageClient({ role }: { role: string }) {
     30_000,
   );
 
+  // Something was read or answered (an open panel, a reply sent inline): the counters AND the
+  // list refresh, so «Дилеры ждут ответа» drops a row as soon as it is answered.
   useEffect(() => {
-    window.addEventListener(INBOX_COUNT_CHANGED_EVENT, loadCounts);
-    return () => window.removeEventListener(INBOX_COUNT_CHANGED_EVENT, loadCounts);
-  }, [loadCounts]);
+    const refresh = () => {
+      void loadCounts();
+      void loadItems(tabRef.current);
+    };
+    window.addEventListener(INBOX_COUNT_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(INBOX_COUNT_CHANGED_EVENT, refresh);
+  }, [loadCounts, loadItems]);
 
   const switchTab = (next: InboxTab) => {
     if (next === tab) return;

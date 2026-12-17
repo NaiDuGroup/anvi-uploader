@@ -164,6 +164,8 @@ export default function ClientMessagePanel({
         const msg = (await res.json()) as ClientMessage;
         stick.forceNext();
         setMessages((prev) => [...prev, msg]);
+        // Answered: «Входящие» (list + counters) and the nav counter refresh now.
+        notifyInboxCountChanged();
         setText("");
         photos.clear();
       } else if (res.status === 409) {

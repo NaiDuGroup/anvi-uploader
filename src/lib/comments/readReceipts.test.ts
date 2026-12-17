@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   WHOLE_ORDER_THREAD_KEY,
-  chatSeenAt,
   effectiveSeenThrough,
   formatClockTime,
   formatReadTime,
@@ -210,6 +209,18 @@ describe("receiptFor", () => {
     expect(r.lastReadAt).toBe(T3);
   });
 
+  it("the time shown = when the reader FIRST saw the message (move log), not the watermark's last move", () => {
+    // Иван saw «Тест 1» at T2, later read newer messages: his watermark moved again at T4.
+    const reads: ThreadReads = { "line-1": { ivan: mark(T3, T4) } };
+    const msg = { id: "test1", createdAt: T1, orderLineId: "line-1" };
+    const people = [{ userId: "ivan", name: "Иван" }];
+    expect(receiptFor(msg, people, reads, undefined, { test1: { ivan: T2 } })!.read[0].readAt).toBe(T2);
+    // No logged move for it (older data): the watermark's time.
+    expect(receiptFor(msg, people, reads)!.read[0].readAt).toBe(T4);
+    // A first-seen time never turns an unseen message into a seen one.
+    expect(receiptFor({ ...msg, createdAt: T4 }, people, reads, undefined, { test1: { ivan: T2 } })!.read).toEqual([]);
+  });
+
   it("nobody read: no time", () => {
     const r = receiptFor({ createdAt: T1, orderLineId: null }, people, {})!;
     expect(r.read).toEqual([]);
@@ -281,17 +292,6 @@ describe("texts", () => {
 });
 
 describe("client chat", () => {
-  it("chatSeenAt: the earliest move among the watermarks that cover the message", () => {
-    expect(chatSeenAt({ createdAt: T1 }, [{ seenThrough: T2, seenAt: T3 }])).toBe(T3);
-    expect(chatSeenAt({ createdAt: T2 }, [{ seenThrough: T1, seenAt: T4 }])).toBeNull();
-    expect(
-      chatSeenAt({ createdAt: new Date(T1) }, [
-        { seenThrough: new Date(T3), seenAt: new Date(T4) },
-        { seenThrough: new Date(T1), seenAt: new Date(T2) },
-      ]),
-    ).toBe(T2);
-    expect(chatSeenAt({ createdAt: T1 }, [])).toBeNull();
-  });
   it("newestCreatedAt is capped by what was on screen", () => {
     const list = [{ createdAt: T1 }, { createdAt: T3 }, { createdAt: T2 }];
     expect(newestCreatedAt(list)?.toISOString()).toBe(T3);

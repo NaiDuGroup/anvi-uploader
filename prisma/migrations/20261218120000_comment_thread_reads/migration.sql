@@ -35,6 +35,33 @@ ALTER TABLE "comment_thread_reads" ADD CONSTRAINT "comment_thread_reads_user_id_
 ALTER TABLE "client_message_reads" ADD COLUMN "seen_through" TIMESTAMP(3),
 ADD COLUMN "seen_at" TIMESTAMP(3);
 
+-- Append-only log of watermark moves (both channels): the time under a message is the
+-- moved_at of the FIRST move that covered it, so it does not drift on later reads.
+-- CreateTable
+CREATE TABLE "read_receipt_moves" (
+    "id" TEXT NOT NULL,
+    "order_id" TEXT NOT NULL,
+    "channel" TEXT NOT NULL,
+    "thread_key" TEXT NOT NULL DEFAULT '',
+    "user_id" TEXT NOT NULL,
+    "seen_through" TIMESTAMP(3) NOT NULL,
+    "moved_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "read_receipt_moves_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE INDEX "read_receipt_moves_order_id_channel_thread_key_seen_through_idx" ON "read_receipt_moves"("order_id", "channel", "thread_key", "seen_through");
+
+-- CreateIndex
+CREATE INDEX "read_receipt_moves_user_id_idx" ON "read_receipt_moves"("user_id");
+
+-- AddForeignKey
+ALTER TABLE "read_receipt_moves" ADD CONSTRAINT "read_receipt_moves_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "read_receipt_moves" ADD CONSTRAINT "read_receipt_moves_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
 -- Backfill (one-time, may be generous: a bulk mark before the release counts as seen).
 -- Whoever had read an order's staff discussion has seen all of it up to then: one «Весь заказ»
 -- row (it covers every thread).
@@ -45,3 +72,14 @@ JOIN "users" u ON u."id" = r."user_id"
 ON CONFLICT DO NOTHING;
 
 UPDATE "client_message_reads" SET "seen_through" = "read_at", "seen_at" = "read_at";
+
+-- One logged move per backfilled watermark (its own time), so old receipts have a time too.
+INSERT INTO "read_receipt_moves" ("id", "order_id", "channel", "thread_key", "user_id", "seen_through", "moved_at")
+SELECT gen_random_uuid()::text, t."order_id", 'thread', t."thread_key", t."user_id", t."seen_through", t."read_at"
+FROM "comment_thread_reads" t;
+
+INSERT INTO "read_receipt_moves" ("id", "order_id", "channel", "thread_key", "user_id", "seen_through", "moved_at")
+SELECT gen_random_uuid()::text, r."order_id", 'client', '', r."user_id", r."seen_through", r."seen_at"
+FROM "client_message_reads" r
+JOIN "users" u ON u."id" = r."user_id"
+WHERE r."seen_through" IS NOT NULL AND r."seen_at" IS NOT NULL;

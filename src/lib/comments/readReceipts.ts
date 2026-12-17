@@ -25,6 +25,12 @@ export type ReadMark = { through: string; at: string };
 /** threadKey → userId → watermark. Sent once per load, not per message. */
 export type ThreadReads = Record<string, Record<string, ReadMark>>;
 
+/**
+ * messageId → userId → when that user FIRST saw the message (from the move
+ * log). Only for the messages that carry a receipt; stable on later reads.
+ */
+export type FirstSeen = Record<string, Record<string, string>>;
+
 const ms = (iso: string | Date) => (typeof iso === "string" ? Date.parse(iso) : iso.getTime());
 
 /** The watermarks that apply to messages of `orderLineId`: its own thread + «Весь заказ». */
@@ -178,19 +184,22 @@ export type Receipt = {
 
 /**
  * Read / unread split of `people` for one message (people with an `unknown`
- * status are left out). Null when there is nobody to report on.
+ * status are left out); a reader's time = when they first saw it. Null when
+ * there is nobody to report on.
  */
 export function receiptFor(
-  msg: { createdAt: string; orderLineId?: string | null },
+  msg: { id?: string; createdAt: string; orderLineId?: string | null },
   people: readonly { userId: string; name: string }[],
   reads: ThreadReads,
   liveLineIds?: ReadonlySet<string>,
+  /** First-seen times from the move log; falls back to the watermark's last move. */
+  firstSeen?: FirstSeen,
 ): Receipt | null {
   const read: ReceiptPerson[] = [];
   const unread: ReceiptPerson[] = [];
   for (const p of people) {
     const st = readStatus(reads, p.userId, msg, liveLineIds);
-    if (st.kind === "read") read.push({ ...p, readAt: st.at });
+    if (st.kind === "read") read.push({ ...p, readAt: (msg.id && firstSeen?.[msg.id]?.[p.userId]) || st.at });
     else if (st.kind === "unread") unread.push({ ...p, readAt: null });
   }
   if (read.length === 0 && unread.length === 0) return null;
@@ -239,23 +248,6 @@ export function formatClockTime(at: string | Date): string {
   if (!Number.isFinite(d.getTime())) return "";
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/**
- * Client chat (one channel per order, no threads): when the other side first
- * saw `target` — the earliest move among their watermarks that cover it
- * (null = not yet).
- */
-export function chatSeenAt(
-  target: { createdAt: string | Date },
-  marks: readonly { seenThrough: string | Date; seenAt: string | Date }[],
-): string | null {
-  const created = ms(target.createdAt);
-  let at: number | null = null;
-  for (const m of marks) {
-    if (ms(m.seenThrough) >= created && (at === null || ms(m.seenAt) < at)) at = ms(m.seenAt);
-  }
-  return at === null ? null : new Date(at).toISOString();
 }
 
 /** The newest `createdAt` of `messages`, capped by `cap` (messages after it were not on screen). */

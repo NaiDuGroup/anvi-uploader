@@ -12,6 +12,7 @@ import {
   relevantPeople,
   type ReceiptEvent,
   type ReceiptMessage,
+  type FirstSeen,
   type ThreadReads,
 } from "@/lib/comments/readReceipts";
 import { baseUrl, login, TEST_ADMIN, TEST_SUPERADMIN, TEST_WORKSHOP } from "./helpers";
@@ -20,7 +21,7 @@ import { seedOrderWithFiles } from "./orderSeed";
 const shouldRun = Boolean(process.env.TEST_BASE_URL ?? process.env.PLAYWRIGHT_BASE_URL);
 
 type Msg = ReceiptMessage & { isOwn: boolean };
-type Threads = { comments: Msg[]; events: ReceiptEvent[]; reads: ThreadReads };
+type Threads = { comments: Msg[]; events: ReceiptEvent[]; reads: ThreadReads; firstSeen: FirstSeen };
 
 describe.skipIf(!shouldRun)("integration: read receipts of order discussions", () => {
   let admin: string;
@@ -279,12 +280,15 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
       .split(";")
       .map((s) => s.replace(/^\s*--.*$/gm, "").trim())
       .filter((s) => s.startsWith("INSERT"));
-    expect(backfill).toHaveLength(1);
+    // comment_thread_reads + the two logs of moves (thread, client chat).
+    expect(backfill).toHaveLength(3);
     class Rollback extends Error {}
     let seen: { threadKey: string; seenThrough: Date; readAt: Date }[] = [];
+    let moves: { threadKey: string; seenThrough: Date; movedAt: Date }[] = [];
     await expect(
       prisma.$transaction(async (tx) => {
         await tx.commentThreadRead.deleteMany({ where: { orderId: o.orderId } });
+        await tx.readReceiptMove.deleteMany({ where: { orderId: o.orderId } });
         await tx.commentRead.upsert({
           where: { orderId_userId: { orderId: o.orderId, userId: ids.superadmin } },
           update: { readAt: oldRead },
@@ -295,12 +299,20 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
           where: { orderId: o.orderId, userId: ids.superadmin },
           select: { threadKey: true, seenThrough: true, readAt: true },
         });
+        moves = await tx.readReceiptMove.findMany({
+          where: { orderId: o.orderId, userId: ids.superadmin, channel: "thread" },
+          select: { threadKey: true, seenThrough: true, movedAt: true },
+        });
         throw new Rollback();
       }),
     ).rejects.toBeInstanceOf(Rollback);
     expect(seen.map((r) => r.threadKey)).toEqual([""]);
     expect(seen[0].seenThrough.getTime()).toBe(oldRead.getTime());
     expect(seen[0].readAt.getTime()).toBe(oldRead.getTime());
+    // …and one logged move at the same time, so old receipts have a first-seen time.
+    expect(moves.map((m) => [m.threadKey, m.seenThrough.getTime(), m.movedAt.getTime()])).toEqual([
+      ["", oldRead.getTime(), oldRead.getTime()],
+    ]);
   });
 
   it("customers never reach the staff discussion or its receipts", async () => {
@@ -387,6 +399,79 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     expect(Array.isArray(bare)).toBe(true);
     const bareStaff = await (await fetch(`${baseUrl()}/api/orders/${o.orderId}/messages?seen=0`, { headers: { Cookie: admin } })).json();
     expect(Array.isArray(bareStaff)).toBe(true);
+  });
+
+  it("first-seen time stays when the reader later sees newer messages (thread)", async () => {
+    const o = await seedOrder();
+    const line = o.lines[1];
+    const t1 = await post(admin, o.orderId, { text: "Тест 1", orderLineId: line });
+    await tick();
+    await view(workshop, o.orderId, line);
+    let th = await view(admin, o.orderId);
+    const people = [{ userId: ids.workshop, name: "Иван" }];
+    const msg1 = () => th.comments.find((c) => c.id === t1.id)!;
+    const firstTime = receiptFor(msg1(), people, th.reads, undefined, th.firstSeen)!.read[0].readAt!;
+    expect(th.firstSeen[t1.id]?.[ids.workshop]).toBe(firstTime);
+
+    await new Promise((r) => setTimeout(r, 1100));
+    const t4 = await post(admin, o.orderId, { text: "Тест 4", orderLineId: line, mentionedUserIds: [ids.workshop] });
+    await view(workshop, o.orderId, line);
+    th = await view(admin, o.orderId);
+    // «Тест 4» (a mention) carries its own, later time; «Тест 1» keeps the first one in the log.
+    const later = th.firstSeen[t4.id]?.[ids.workshop];
+    expect(later).toBeDefined();
+    expect(Date.parse(later!)).toBeGreaterThan(Date.parse(firstTime));
+    // The watermark's own time moved on, the first-seen time of «Тест 1» did not.
+    const rows = await prisma.$queryRaw<Array<{ first: Date }>>`
+      SELECT MIN(moved_at) AS first FROM read_receipt_moves
+      WHERE order_id = ${o.orderId} AND user_id = ${ids.workshop} AND seen_through >= ${new Date(t1.createdAt)}`;
+    expect(rows[0].first.toISOString()).toBe(firstTime);
+    expect(th.reads[line][ids.workshop].at).toBe(later);
+    // One move per watermark step (no write per poll).
+    await view(workshop, o.orderId, line);
+    expect(await prisma.readReceiptMove.count({ where: { orderId: o.orderId, userId: ids.workshop } })).toBe(2);
+  });
+
+  it("first-seen time stays in the client chat too («Прочитано клиентом · …»)", async () => {
+    const o = await seedOrder(customer.customerId);
+    const staffPost = async (text: string) =>
+      (await (
+        await fetch(`${baseUrl()}/api/orders/${o.orderId}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: admin },
+          body: JSON.stringify({ text }),
+        })
+      ).json()) as { id: string };
+    const receipt = async () =>
+      ((await (await fetch(`${baseUrl()}/api/orders/${o.orderId}/messages?receipt=1&seen=0`, { headers: { Cookie: admin } })).json()) as {
+        receipt: { messageId: string; seenAt: string | null };
+      }).receipt;
+    const dealerSeen = () =>
+      fetch(`${baseUrl()}/api/cabinet/orders/${o.orderId}/messages?seen=1`, { headers: { Cookie: customer.cookie } });
+
+    const a = await staffPost("Тест 1");
+    await tick();
+    await dealerSeen();
+    const first = (await receipt()).seenAt!;
+    expect(first).not.toBeNull();
+
+    // The dealer keeps reading (more polls, a newer studio message): the time for the older
+    // message does not change.
+    await new Promise((r) => setTimeout(r, 1100));
+    await dealerSeen();
+    const b = await staffPost("Тест 2");
+    await tick();
+    await dealerSeen();
+    const rb = await receipt();
+    expect(rb.messageId).toBe(b.id);
+    expect(Date.parse(rb.seenAt!)).toBeGreaterThan(Date.parse(first));
+    const rows = await prisma.$queryRaw<Array<{ first: Date }>>`
+      SELECT MIN(moved_at) AS first FROM read_receipt_moves
+      WHERE order_id = ${o.orderId} AND channel = 'client' AND user_id = ${customer.userId}
+        AND seen_through >= (SELECT created_at FROM client_messages WHERE id = ${a.id})`;
+    expect(rows[0].first.toISOString()).toBe(first);
+    // Polls that move nothing log nothing: two moves (Тест 1, Тест 2).
+    expect(await prisma.readReceiptMove.count({ where: { orderId: o.orderId, userId: customer.userId } })).toBe(2);
   });
 
   it("client chat: no receipt line when the order's client has no cabinet login", async () => {

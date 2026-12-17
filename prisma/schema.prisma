@@ -119,6 +119,7 @@ model Order {
   messageAttachments       MessageAttachment[]
   commentThreadEvents      CommentThreadEvent[]
   commentThreadReads       CommentThreadRead[]
+  readReceiptMoves         ReadReceiptMove[]
   clientMessageReads       ClientMessageRead[]
   logs                     OrderLog[]
   creator                  User?                     @relation("createdOrders", fields: [createdBy], references: [id])
@@ -1262,6 +1263,7 @@ model User {
   commentMentions                 CommentMention[]
   commentThreadEvents             CommentThreadEvent[]
   commentThreadReads              CommentThreadRead[]
+  readReceiptMoves                ReadReceiptMove[]
   clientMessages                  ClientMessage[]
   createdOrders                   Order[]                     @relation("createdOrders")
   sentToWorkshopOrders            Order[]                     @relation("sentToWorkshopOrders")
@@ -1461,6 +1463,29 @@ model CommentThreadRead {
   @@unique([orderId, userId, threadKey])
   @@index([userId])
   @@map("comment_thread_reads")
+}
+
+/// Append-only log of receipt watermark moves (staff discussion threads and the
+/// client chat): one row each time a reader's `seen_through` moves forward —
+/// about one per new message seen. The time under a message = `movedAt` of the
+/// FIRST move that covered it, so it does not drift when the reader later sees
+/// newer messages. Kept (small rows); removed with the order or the user.
+model ReadReceiptMove {
+  id          String   @id @default(uuid())
+  orderId     String   @map("order_id")
+  /// "thread" (staff discussion) | "client" (client chat)
+  channel     String
+  /// Thread of the staff discussion: line id, "" = «Весь заказ»; "" for the client chat.
+  threadKey   String   @default("") @map("thread_key")
+  userId      String   @map("user_id")
+  seenThrough DateTime @map("seen_through")
+  movedAt     DateTime @default(now()) @map("moved_at")
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, channel, threadKey, seenThrough])
+  @@index([userId])
+  @@map("read_receipt_moves")
 }
 
 model CommentRead {

@@ -1,4 +1,4 @@
-/** Window event: something was read (thread opened) — the «Входящие» counter should refresh. */
+/** Window event: something was read (thread opened) or answered — «Входящие» (counters + list) should refresh. */
 export const INBOX_COUNT_CHANGED_EVENT = "anvi:inbox-count-changed";
 
 export function notifyInboxCountChanged(): void {
