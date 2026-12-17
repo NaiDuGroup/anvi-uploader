@@ -1,0 +1,64 @@
+{
+    "item": null,
+    "costs": {
+        "filmCostMdl": 20.69,
+        "itemCostMdl": 0,
+        "totalCostMdl": 38.46,
+        "primerCostMdl": 0,
+        "cmykInkCostMdl": 3.75,
+        "varnishCostMdl": 5.02,
+        "unitItemCostMdl": 0,
+        "whiteInkCostMdl": 9
+    },
+    "zones": [
+        {
+            "id": "umxrtcben1",
+            "primer": false,
+            "varnish": true,
+            "widthCm": 10,
+            "heightCm": 10,
+            "placement": "as_is",
+            "customSize": true,
+            "whiteLayers": 2,
+            "includedInItem": false,
+            "placementLabel": null,
+            "unitListPriceMdl": 0,
+            "unitPrintPriceMdl": 0,
+            "unitWhiteSurchargeMdl": 0,
+            "unitPrimerSurchargeMdl": 0,
+            "unitVarnishSurchargeMdl": 0
+        }
+    ],
+    "source": "stickers",
+    "pricing": {
+        "tierMinQty": null,
+        "setupFeeMdl": 0,
+        "transferMeters": 1.045,
+        "itemPriceSource": null,
+        "itemSellTotalMdl": 0,
+        "unitItemPriceMdl": 0,
+        "printSellTotalMdl": 0,
+        "totalSellPriceMdl": 100,
+        "minimumLineUpliftMdl": 0,
+        "transferSellTotalMdl": 525,
+        "whiteSurchargeTotalMdl": 0,
+        "primerSurchargeTotalMdl": 0,
+        "varnishSurchargeTotalMdl": 0
+    },
+    "version": 1,
+    "quantity": 20,
+    "technique": "transfer",
+    "clientItem": null,
+    "consumption": {
+        "cmykMl": 2.3,
+        "whiteMl": 5.52,
+        "primerMl": 0,
+        "varnishMl": 2.76,
+        "filmMeters": 1.045,
+        "areaSqmPerPiece": 0.01
+    },
+    "customerType": "retail",
+    "estimatedProfitMdl": 61.54,
+    "manualTotalSellPriceMdl": 100,
+    "computedTotalSellPriceMdl": 525
+}

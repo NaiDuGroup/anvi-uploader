@@ -35,6 +35,7 @@ import {
   Scissors,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BodyPortal } from "@/components/BodyPortal";
 import { Input } from "@/components/ui/input";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useWorkshopBoardStore } from "@/stores/useWorkshopBoardStore";
@@ -1094,7 +1095,7 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
           "mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-gray-200 pb-2 sm:gap-y-2 sm:pb-2.5",
           // No item sub-headers below: this header stays pinned while its cards scroll (under the phone chips / the admin header).
           items.length <= 1 &&
-            "sticky top-[var(--board-chips-h,0px)] z-10 -mx-1 bg-gray-50/95 px-1 pt-1.5 backdrop-blur-sm lg:top-[var(--admin-header-h,4rem)]",
+            "sticky top-[var(--board-chips-h,0px)] z-10 -mx-1 bg-gray-50 px-1 pt-1.5 lg:top-[var(--admin-header-h,4rem)]",
         )}
       >
         <div className="flex min-w-0 flex-1 basis-32 items-center gap-2 sm:basis-40">
@@ -1138,7 +1139,7 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
               <div key={item.key} data-board-item={item.item}>
                 <div
                   data-board-item-header
-                  className="sticky top-[var(--board-chips-h,0px)] z-10 -mx-1 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gray-50/95 px-1 py-1.5 backdrop-blur-sm lg:top-[var(--admin-header-h,4rem)]"
+                  className="sticky top-[var(--board-chips-h,0px)] z-10 -mx-1 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-gray-50 px-1 py-1.5 lg:top-[var(--admin-header-h,4rem)]"
                 >
                   <div className="flex min-w-0 flex-1 basis-32 flex-wrap items-center gap-x-2 gap-y-1 sm:basis-48">
                     <span
@@ -1719,6 +1720,8 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
         />
       )}
 
+      {/* Board tools: always laid out against the screen, whatever header opened them. */}
+      <BodyPortal>
       {/* Sheet layout modal (sheet materials: pieces pooled on whole sheets) */}
       {layoutGroup && layoutGroup.meta.lfSheet && (
         <SheetLayoutPlannerModal
@@ -1795,6 +1798,8 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
           }}
         />
       )}
+
+      </BodyPortal>
 
       {/* «Весь заказ» panel (comments and the file viewer open above it) */}
       {panelOrder && (

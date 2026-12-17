@@ -429,7 +429,7 @@ export function BoardQueueChips({
     <div
       data-testid="board-queue-chips"
       ref={barRef}
-      className="sticky top-0 z-20 -mx-4 mb-4 border-b border-gray-200 bg-gray-50/95 px-4 py-1.5 backdrop-blur-sm lg:hidden"
+      className="sticky top-0 z-20 -mx-4 mb-4 border-b border-gray-200 bg-gray-50 px-4 py-1.5 lg:hidden"
     >
       <ChipRow label={t.workshopBoard.queueTitle}>
         <Chip

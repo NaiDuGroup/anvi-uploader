@@ -1,5 +1,6 @@
 "use client";
 
+import { BodyPortal } from "@/components/BodyPortal";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Loader2, RefreshCw, ScanLine, Stamp, X } from "lucide-react";
 import { DtfZoneIcon } from "@/app/admin/_components/dtf/GarmentZoneSchema";
@@ -402,6 +403,7 @@ function DtfFilmLayoutModal({
   }
 
   return (
+    <BodyPortal>
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
     >
@@ -527,6 +529,7 @@ function DtfFilmLayoutModal({
         </div>
       </div>
     </div>
+    </BodyPortal>
   );
 }
 
