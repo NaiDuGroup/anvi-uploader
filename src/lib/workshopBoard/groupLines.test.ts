@@ -1,11 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { groupLines, lineHistorySummary } from "./groupLines";
+import { boardSectionKey, boardSubcategoryKey, groupLines, lineHistorySummary } from "./groupLines";
+import type { LineFacts } from "./types";
 import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcard";
 import type { RawOrder, RawOrderLine } from "./groupLines";
 import * as uvModules from "@/lib/uv/buildUvLineData";
 import { CATALOG, PEN } from "@/lib/uv/uvTestFixtures";
 import { subcategorySection } from "./types";
-import { flattenMugSectionTiles } from "./mugBatchFromSection";
+import { flattenMugSectionTiles, freshMugTiles } from "./mugBatchFromSection";
+import { flattenNotebookSectionTiles } from "./notebookBatchFromSection";
 import { buildSublimationLineData } from "@/lib/sublimation/buildSublimationLineData";
 import { COSTS as SUBL_COSTS, KEYCHAIN, PILLOW, SETTINGS as SUBL_SETTINGS } from "@/lib/sublimation/sublimationTestFixtures";
 
@@ -1217,5 +1219,156 @@ describe("postcard workshop cut on the board", () => {
     const a = lineHistorySummary(makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data }))!;
     const b = lineHistorySummary(makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data, workshopCut: "purcell" }))!;
     expect(b.optionsKey).toBe(a.optionsKey);
+  });
+});
+
+// ─── One «UV» section (owner, 2026-12-17): full coverage of the split ─────────
+
+describe("one «UV» section: where every kind of line goes", () => {
+  const uvFacts = (data: Record<string, unknown>): LineFacts =>
+    ({ kind: "uv", data: { source: "stock", quantity: 1, zones: [], ...data } }) as unknown as LineFacts;
+  const nbFacts = (transfer: boolean): LineFacts =>
+    ({ kind: "notebook", data: { sku: "NB", quantity: 1, ...(transfer ? { transfer: true } : {}) } }) as unknown as LineFacts;
+  const sublFacts = (categoryCode: string | null): LineFacts =>
+    ({ kind: "sublimation", data: { variantId: "v", itemName: "x", categoryCode, quantity: 1, fileCount: 0 } }) as unknown as LineFacts;
+
+  it.each([
+    // UV-DTF: by the item the film goes on.
+    ["UV-DTF notebook", "notebook", nbFacts(true), "uv_print", "uv_dtf_notebook"],
+    ["UV-DTF mug", "uv_print", uvFacts({ transfer: true, categoryCode: "mugs" }), "uv_print", "uv_dtf_mug"],
+    ["UV-DTF stickers", "uv_print", uvFacts({ transfer: true, source: "stickers" }), "uv_print", "uv_dtf_sticker"],
+    ["UV-DTF client item", "uv_print", uvFacts({ transfer: true, source: "client" }), "uv_print", "uv_dtf_other"],
+    ["UV-DTF bottle", "uv_print", uvFacts({ transfer: true, categoryCode: "bottles" }), "uv_print", "uv_dtf_other"],
+    ["UV-DTF pen (not «Ручки»)", "uv_print", uvFacts({ transfer: true, categoryCode: "pens" }), "uv_print", "uv_dtf_other"],
+    ["UV-DTF thermos (not «Термосы»)", "uv_print", uvFacts({ transfer: true, thermos: true }), "uv_print", "uv_dtf_other"],
+    // Direct UV.
+    ["direct notebook", "notebook", nbFacts(false), "uv_print", "notebook"],
+    ["thermos", "uv_print", uvFacts({ thermos: true, categoryCode: "thermoses" }), "uv_print", "thermos"],
+    ["gift set thermos", "uv_print", uvFacts({ giftSetItem: true }), "uv_print", "thermos"],
+    ["pen product", "pen", { kind: "pen", data: { sku: "P", quantity: 1 } } as unknown as LineFacts, "uv_print", "pen"],
+    ["UV on a stock pen", "uv_print", uvFacts({ categoryCode: "pens" }), "uv_print", "pen"],
+    ["UV mug", "uv_print", uvFacts({ categoryCode: "mugs" }), "uv_print", "mug"],
+    ["UV bottle", "uv_print", uvFacts({ categoryCode: "bottles" }), "uv_print", "other"],
+    ["UV client item", "uv_print", uvFacts({ source: "client" }), "uv_print", "other"],
+    // Sublimation.
+    ["sublimation mug line", "mug", { kind: "mug", data: { sku: "M", quantity: 1 } } as unknown as LineFacts, "sublimation_print", "mug"],
+    ["sublimation on a stock mug", "sublimation_print", sublFacts("mugs"), "sublimation_print", "mug"],
+    ["sublimation pillow", "sublimation_print", sublFacts("pillows"), "sublimation_print", "other"],
+  ] as const)("%s → %s / %s", (_name, pt, facts, section, sub) => {
+    expect(boardSectionKey(pt, facts)).toBe(section);
+    expect(boardSubcategoryKey(facts)).toBe(sub);
+  });
+
+  const { buildUvLineData } = uvModules;
+  const ink = { ...CATALOG.inkCosts, uvDtfFilmPerMeterMdl: 19.8 };
+  const zone = { id: "z1", placement: "front" as const, widthCm: 8, heightCm: 8, whiteLayers: 2, varnish: true, primer: false };
+  const MUG = { ...PEN, id: "12345678-1234-4234-8234-0000000000cc", categoryCode: "mugs", sku: "MC001" };
+  const stickersLine = buildUvLineData({ source: "stickers", technique: "transfer", quantity: 2, zones: [zone] }, "retail", {
+    item: null,
+    settings: CATALOG.settings,
+    inkCosts: ink,
+  });
+  const dtfMugLine = buildUvLineData({ source: "stock", technique: "transfer", variantId: MUG.id, quantity: 3, zones: [zone] }, "retail", {
+    item: MUG,
+    settings: CATALOG.settings,
+    inkCosts: ink,
+  });
+  const nbFile = file("nbf", "nb", 4, { fileName: "cover.pdf" });
+  const dtfNbFile = file("dtff", "nbdtf", 2, { fileName: "spiral.pdf" });
+  const mugFile = file("mf", "sublmug", 5, { fileName: "mug.png" });
+  // Three orders: what a search by number leaves on the board.
+  const stickersOrder = makeOrder({
+    id: "o-st",
+    orderNumber: 10,
+    orderLines: [makeLine({ id: "st", productType: "uv_print", uvLineData: stickersLine })],
+  });
+  const filmOrder = makeOrder({
+    id: "o-film",
+    orderNumber: 11,
+    orderLines: [
+      makeLine({
+        id: "nbdtf",
+        productType: "notebook",
+        notebookProductSnapshot: { ...notebookSnap("LEYNAX"), uvDtf: true, printWidthCm: 12, printHeightCm: 18 },
+        files: [dtfNbFile],
+      }),
+      makeLine({ id: "dtfmug", sortOrder: 1, productType: "uv_print", uvLineData: dtfMugLine }),
+    ],
+    files: [dtfNbFile],
+  });
+  const directOrder = makeOrder({
+    id: "o-direct",
+    orderNumber: 12,
+    orderLines: [
+      makeLine({ id: "nb", productType: "notebook", notebookProductSnapshot: notebookSnap("NB-BLK-A5"), files: [nbFile] }),
+      makeLine({
+        id: "uvpen",
+        sortOrder: 1,
+        productType: "uv_print",
+        uvLineData: buildUvLineData({ source: "stock", variantId: PEN.id, quantity: 4, zones: [{ ...zone, whiteLayers: 1 }] }, "retail", {
+          item: PEN,
+          settings: CATALOG.settings,
+          inkCosts: CATALOG.inkCosts,
+        }),
+      }),
+      makeLine({ id: "sublmug", sortOrder: 2, productType: "mug", mugProductSnapshot: mugSnap("MUG-YLW-330"), files: [mugFile] }),
+    ],
+    files: [nbFile, mugFile],
+  });
+
+  it("block, subcategory and section totals add up; film metres only on UV-DTF", () => {
+    const sections = groupLines([stickersOrder, filmOrder, directOrder]);
+    expect(sections.map((s) => s.key)).toEqual(["uv_print", "sublimation_print"]);
+    const uv = sections[0]!;
+    const subs = uv.subcategories!;
+    expect(subs.map((c) => c.key)).toEqual(["uv_dtf_notebook", "uv_dtf_mug", "uv_dtf_sticker", "notebook", "pen"]);
+    // Section = sum of subcategories (lines, pieces); orders counted once.
+    expect(uv.totals.lineCount).toBe(subs.reduce((n, c) => n + c.totals.lineCount, 0));
+    expect(uv.totals.totalQty).toBe(subs.reduce((n, c) => n + c.totals.totalQty, 0));
+    expect(uv.totals).toMatchObject({ lineCount: 5, orderCount: 3 });
+    expect(uv.totals.totalLinearMeters).toBeUndefined();
+    // UV-DTF block = its three subcategories; metres add up; direct ones have none.
+    const dtfSubs = subs.slice(0, 3);
+    expect(uv.uvDtf!.totals).toMatchObject({ lineCount: 3, orderCount: 2 });
+    expect(uv.uvDtf!.totals.totalQty).toBe(dtfSubs.reduce((n, c) => n + c.totals.totalQty, 0));
+    expect(uv.uvDtf!.totals.totalLinearMeters).toBeCloseTo(
+      dtfSubs.reduce((m, c) => m + (c.totals.totalLinearMeters ?? 0), 0),
+      6,
+    );
+    for (const c of dtfSubs) expect(c.totals.totalLinearMeters).toBeGreaterThan(0);
+    for (const c of subs.slice(3)) expect(c.totals.totalLinearMeters).toBeUndefined();
+    expect(subs[2]!.totals.totalLinearMeters).toBeCloseTo(stickersLine.consumption.filmMeters ?? 0, 6);
+    // Every line exactly once on the whole board.
+    const all = sections.flatMap((s) => s.groups.flatMap((g) => g.lines.map((l) => l.orderLineId)));
+    expect(all.sort()).toEqual(["dtfmug", "nb", "nbdtf", "st", "sublmug", "uvpen"]);
+  });
+
+  it("a search that leaves fewer orders hides the empty subcategories and the block", () => {
+    const onlyStickers = groupLines([stickersOrder]);
+    expect(onlyStickers.map((s) => s.key)).toEqual(["uv_print"]);
+    expect(onlyStickers[0]!.subcategories!.map((c) => c.key)).toEqual(["uv_dtf_sticker"]);
+    expect(onlyStickers[0]!.uvDtf!.totals.lineCount).toBe(1);
+    const onlyDirect = groupLines([directOrder]);
+    expect(onlyDirect.find((s) => s.key === "uv_print")!.subcategories!.map((c) => c.key)).toEqual(["notebook", "pen"]);
+    expect(onlyDirect.find((s) => s.key === "uv_print")!.uvDtf).toBeUndefined();
+    expect(groupLines([])).toEqual([]);
+  });
+
+  it("«Собрать» batchers take only their own lines: no UV-DTF notebooks, no UV-DTF mugs", () => {
+    const sections = groupLines([stickersOrder, filmOrder, directOrder]);
+    const uv = sections.find((s) => s.key === "uv_print")!;
+    const subl = sections.find((s) => s.key === "sublimation_print")!;
+    // Notebook sheets: the direct notebook only (4 covers), never the spiral UV-DTF one.
+    const notebooks = subcategorySection(uv, "notebook", "notebook", "notebook")!;
+    const nbTiles = flattenNotebookSectionTiles(notebooks);
+    expect(new Set(nbTiles.map((t) => t.orderLineId))).toEqual(new Set(["nb"]));
+    expect(nbTiles).toHaveLength(4);
+    expect(subcategorySection(uv, "mug", "mug", "mug")).toBeNull();
+    // Mug sheets and their re-read before print (`runMugSectionBatch`): the sublimation mug only.
+    const mugs = subcategorySection(subl, "mug", "mug", "mug")!;
+    expect(new Set(freshMugTiles(mugs).map((t) => t.orderLineId))).toEqual(new Set(["sublmug"]));
+    expect(freshMugTiles(mugs)).toHaveLength(5);
+    // The UV-DTF mug sits in «UV» only.
+    expect(uv.subcategories!.find((c) => c.key === "uv_dtf_mug")!.groups.flatMap((g) => g.lines.map((l) => l.orderLineId))).toEqual(["dtfmug"]);
   });
 });
