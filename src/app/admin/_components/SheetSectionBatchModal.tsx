@@ -167,15 +167,16 @@ export function SheetSectionBatchModal({
           type="button"
           onClick={close}
           disabled={isRunning}
-          className="absolute top-4 right-4 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
+          className="absolute right-3 top-3.5 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label={t.workshopBoard.sendMugSectionClose}
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="mb-5 flex items-center gap-2 pr-6">
-          <Send className="h-5 w-5 shrink-0 text-amber-600" />
-          <h2 id={titleId} className="text-lg font-bold">
+        {/* Title wraps before the close button (40 px tap target, aligned to its first line). */}
+        <div className="mb-5 flex items-start gap-2 pr-10">
+          <Send className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <h2 id={titleId} className="min-w-0 text-lg font-bold leading-snug [overflow-wrap:anywhere]">
             {own.title}
           </h2>
         </div>

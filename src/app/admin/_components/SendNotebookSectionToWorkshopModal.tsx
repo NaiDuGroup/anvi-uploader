@@ -195,15 +195,16 @@ export default function SendNotebookSectionToWorkshopModal({
           type="button"
           onClick={close}
           disabled={isRunning}
-          className="absolute top-4 right-4 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
+          className="absolute right-3 top-3.5 inline-flex h-10 w-10 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label={t.workshopBoard.sendNotebookSectionClose}
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-2 mb-5">
-          <Send className="w-5 h-5 text-emerald-600" />
-          <h2 id="send-nb-modal-title" className="text-lg font-bold">
+        {/* Title wraps before the close button (40 px tap target, aligned to its first line). */}
+        <div className="mb-5 flex items-start gap-2 pr-10">
+          <Send className="mt-0.5 shrink-0 w-5 h-5 text-emerald-600" />
+          <h2 id="send-nb-modal-title" className="min-w-0 text-lg font-bold leading-snug [overflow-wrap:anywhere]">
             {t.workshopBoard.sendNotebookSectionTitle}
           </h2>
         </div>

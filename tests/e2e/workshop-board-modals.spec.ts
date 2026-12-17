@@ -105,6 +105,48 @@ test.describe("workshop board: header modals on screen", () => {
         data: { orderId: order.id, sortOrder: 0, productType: "uv_print", uvLineData: UV_DTF_LINE },
       });
     }
+    // One waiting sublimation mug with its file: «Собрать · 1 кружка» is active.
+    const mugOrder = await prisma.order.create({
+      data: {
+        phone: `+373${run}9`,
+        clientName: `E2E кружка ${run}`,
+        productType: "mug",
+        status: "SENT_TO_WORKSHOP",
+        isWorkshop: true,
+        sentToWorkshopBy: workshop?.id ?? null,
+        publicToken: `e2e-mug-${run}-${Math.random().toString(36).slice(2)}`,
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      },
+    });
+    orderIds.push(mugOrder.id);
+    const mugLine = await prisma.orderLine.create({
+      data: {
+        orderId: mugOrder.id,
+        sortOrder: 0,
+        productType: "mug",
+        mugProductSnapshot: {
+          id: "12345678-1234-4234-8234-123456789012",
+          sku: "E2E-MUG-WHITE",
+          nameRo: "Cană albă",
+          nameRu: "Белая кружка",
+          nameEn: "White mug",
+          imageUrl: null,
+          bodyColorHex: "#ffffff",
+          handleColorHex: "#ffffff",
+          innerColorHex: null,
+        },
+      },
+    });
+    await prisma.file.create({
+      data: {
+        orderId: mugOrder.id,
+        orderLineId: mugLine.id,
+        fileUrl: `uploads/e2e-mug-${run}.png`,
+        fileName: "e2e-mug.png",
+        copies: 1,
+        color: "color",
+      },
+    });
   });
 
   test.afterAll(async () => {
@@ -137,6 +179,31 @@ test.describe("workshop board: header modals on screen", () => {
       await expect(page.locator("[data-board-section-header]", { hasText: "Плёнка UV-DTF" })).toBeVisible();
     }
     await checkFilmModal(page);
+  });
+
+  test("phone 375: «Собрать» close button sits beside the title, never on it", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await loginAs(page, WORKSHOP);
+    await page.goto("/admin/workshop-board");
+    await page.getByTestId("queue-chip-s:sublimation_print").click({ timeout: 60_000 });
+    const mugChip = page.getByTestId("queue-chip-i:sublimation_print:mug");
+    if (await mugChip.isVisible().catch(() => false)) await mugChip.click();
+    await page.getByRole("button", { name: /Собрать · \d+ круж/ }).first().click();
+    const dialog = page.getByRole("dialog").first();
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    const title = dialog.locator("h2").first();
+    const close = dialog.getByRole("button", { name: "Закрыть" }).first();
+    await expectOnScreen(page, title);
+    await expectOnScreen(page, close);
+    const t = (await title.boundingBox())!;
+    const c = (await close.boundingBox())!;
+    // A comfortable tap target, clear of the title text, level with its first line.
+    expect(c.width).toBeGreaterThanOrEqual(40);
+    expect(c.height).toBeGreaterThanOrEqual(40);
+    expect(t.x + t.width).toBeLessThanOrEqual(c.x - 4);
+    expect(Math.abs(c.y + c.height / 2 - (t.y + 14))).toBeLessThanOrEqual(10);
+    await close.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
   test("«Собрать макет» (roll layout) opens on screen and closes", async ({ page }) => {
