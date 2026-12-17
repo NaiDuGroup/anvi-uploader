@@ -24,6 +24,9 @@ import {
   PhotoViewer,
   SendBlockedHint,
 } from "@/components/discussions/PhotoParts";
+import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
+import { formatClockTime, lastMessageId } from "@/lib/comments/readReceipts";
+import { chatSeenQuery, onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
 
 /** Slide-over for the client-facing message channel (separate from internal comments). */
 type ClientMessage = Omit<ClientMessageDTO, "createdAt" | "editedAt"> & {
@@ -57,6 +60,12 @@ export default function ClientMessagePanel({
   const inline = variant === "inline";
   useBodyScrollLock(!inline);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
+  /** When the client first saw the last studio message; null = the client has no cabinet (no line at all). */
+  const [receipt, setReceipt] = useState<{ messageId: string; seenAt: string | null } | null>(null);
+  /** The messages on screen, for the next load's `seen` / `through`. */
+  const shownRef = useRef<ClientMessage[]>([]);
+  shownRef.current = messages;
+  const lastSeenSentRef = useRef(false);
   /** The first answer arrived: only then «no messages yet» may show (not while loading). */
   const [loadedOnce, setLoadedOnce] = useState(false);
   const [text, setText] = useState("");
@@ -78,15 +87,24 @@ export default function ClientMessagePanel({
     if (firstOrderRef.current === orderId) return;
     firstOrderRef.current = orderId;
     setMessages([]);
+    setReceipt(null);
     setLoadedOnce(false);
     setSendError(null);
   }, [orderId]);
 
   const fetchMessages = useCallback(async () => {
     try {
-      const res = await fetch(`/api/orders/${orderId}/messages`);
+      // Read only while someone is looking at the panel; the watermark = the newest message on screen.
+      const attending = readerIsAttending();
+      lastSeenSentRef.current = attending;
+      const res = await fetch(`/api/orders/${orderId}/messages?receipt=1${chatSeenQuery(attending, shownRef.current)}`);
       if (res.ok) {
-        setMessages((await res.json()) as ClientMessage[]);
+        const data = (await res.json()) as {
+          messages: ClientMessage[];
+          receipt: { messageId: string; seenAt: string | null } | null;
+        };
+        setMessages(data.messages);
+        setReceipt(data.receipt);
         setLoadedOnce(true);
         onLoadedRef.current?.();
         if (notifiedOrderRef.current !== orderId) {
@@ -105,6 +123,15 @@ export default function ClientMessagePanel({
 
   // Pauses in a hidden/idle tab so the database can sleep.
   useIdlePolling(fetchMessages, 5000);
+
+  // Back at the screen after a pause: read it now, not at the next poll.
+  useEffect(
+    () =>
+      onReaderInput(() => {
+        if (!lastSeenSentRef.current && readerIsAttending()) void fetchMessages();
+      }),
+    [fetchMessages],
+  );
 
   // Opens at the newest message and stays there while photos load (unless the reader scrolled up).
   const stick = useStickToBottom(scrollRef, messages.length, orderId);
@@ -126,12 +153,19 @@ export default function ClientMessagePanel({
       const res = await fetch(`/api/orders/${orderId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed, attachments: photos.payload() }),
+        body: JSON.stringify({
+          text: trimmed,
+          attachments: photos.payload(),
+          // Writing = having seen the chat up to its newest message on screen.
+          seenThrough: messages.length ? messages[messages.length - 1].createdAt : undefined,
+        }),
       });
       if (res.ok) {
         const msg = (await res.json()) as ClientMessage;
         stick.forceNext();
         setMessages((prev) => [...prev, msg]);
+        // Answered: «Входящие» (list + counters) and the nav counter refresh now.
+        notifyInboxCountChanged();
         setText("");
         photos.clear();
       } else if (res.status === 409) {
@@ -146,6 +180,9 @@ export default function ClientMessagePanel({
       setSending(false);
     }
   };
+
+  // «Прочитано клиентом» under the last studio message.
+  const receiptMessageId = lastMessageId(messages, (m) => m.isStaff);
 
   const body = (
       <div
@@ -218,14 +255,18 @@ export default function ClientMessagePanel({
                 {msg.text}
               </div>
               <span className="mt-0.5 text-[10px] text-gray-400">
-                {new Date(msg.createdAt).toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {formatClockTime(msg.createdAt)}
                 {msg.editedAt && (
                   <span className="ml-1 italic">({t.admin.commentEdited})</span>
                 )}
               </span>
+              {msg.id === receiptMessageId && receipt ? (
+                <ChatReadReceipt
+                  readAt={receipt.messageId === msg.id ? receipt.seenAt : null}
+                  readText={t.inbox.receiptReadByClient}
+                  unreadText={t.inbox.receiptNotReadByClient}
+                />
+              ) : null}
             </div>
           ))}
         </div>

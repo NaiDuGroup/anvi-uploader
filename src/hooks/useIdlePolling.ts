@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+// Side effect: starts the input listeners of the read receipts early.
+import "@/lib/discussions/attention";
 
 /**
  * Polling that stops when nobody is looking.

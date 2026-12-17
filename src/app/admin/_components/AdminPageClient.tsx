@@ -622,6 +622,10 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     extraFilters,
   ]);
 
+  const commentOrderIdRef = useRef(commentOrderId);
+  commentOrderIdRef.current = commentOrderId;
+  const clientChatOrderIdRef = useRef(clientChatOrderId);
+  clientChatOrderIdRef.current = clientChatOrderId;
   const prevUnreadRef = useRef<number | null>(null);
   const [headerBounce, setHeaderBounce] = useState(false);
   const [toast, setToast] = useState<{ orderId: string; orderNumber: number } | null>(null);
@@ -641,9 +645,12 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
       setHeaderBounce(true);
       setTimeout(() => setHeaderBounce(false), 2000);
 
-      const unreadOrder = orders.find(
-        (o) => o.unreadCommentCount > 0 || o.unreadClientMessageCount > 0,
-      );
+      // Never about an order whose discussion / chat is open (it is being read right there),
+      // and not while any panel is open: on a phone the toast would cover its header.
+      const panelOpen = commentOrderIdRef.current !== null || clientChatOrderIdRef.current !== null;
+      const unreadOrder = panelOpen
+        ? undefined
+        : orders.find((o) => o.unreadCommentCount > 0 || o.unreadClientMessageCount > 0);
       if (unreadOrder) {
         if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
         setToast({ orderId: unreadOrder.id, orderNumber: unreadOrder.orderNumber });
@@ -656,6 +663,20 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   useEffect(() => {
     return () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); };
   }, []);
+
+  /** Hide the «Новый комментарий» toast (a panel opened, everything was marked read). */
+  const dismissToast = useCallback(() => {
+    setToast(null);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
+  // A discussion / chat panel opened: the toast must not cover its header.
+  useEffect(() => {
+    if (commentOrderId || clientChatOrderId) dismissToast();
+  }, [commentOrderId, clientChatOrderId, dismissToast]);
+  // Nothing unread any more (e.g. «Отметить всё прочитанным»): the toast is stale.
+  useEffect(() => {
+    if (totalUnread === 0) dismissToast();
+  }, [totalUnread, dismissToast]);
 
   const scrollToFirstUnread = useCallback(() => {
     const firstUnread = orders.find(
@@ -955,7 +976,10 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { void markAllCommentsRead(); }}
+                  onClick={() => {
+                    dismissToast();
+                    void markAllCommentsRead();
+                  }}
                   className="flex items-center justify-center rounded-lg border border-blue-200 bg-blue-50 p-1.5 max-sm:h-10 max-sm:w-10 text-blue-500 hover:bg-blue-100 hover:border-blue-300 hover:text-blue-700 transition-colors cursor-pointer"
                   title={t.admin.markAllRead}
                 >
@@ -1400,7 +1424,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
         <LibraryCompletionHint key={libraryHint.orderId} order={libraryHint} onClose={closeLibraryHint} />
       ) : null}
 
-      {toast && (
+      {toast && !commentOrderId && !clientChatOrderId && (
         <div className="fixed top-4 right-4 max-sm:left-4 z-[60] flex items-center gap-3 rounded-xl border border-blue-200 bg-white px-4 py-3 shadow-lg">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100">
             <MessageCircle className="h-4 w-4 text-blue-600" />

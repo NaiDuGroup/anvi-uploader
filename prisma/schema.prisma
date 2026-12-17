@@ -118,6 +118,8 @@ model Order {
   clientMessages           ClientMessage[]
   messageAttachments       MessageAttachment[]
   commentThreadEvents      CommentThreadEvent[]
+  commentThreadReads       CommentThreadRead[]
+  readReceiptMoves         ReadReceiptMove[]
   clientMessageReads       ClientMessageRead[]
   logs                     OrderLog[]
   creator                  User?                     @relation("createdOrders", fields: [createdBy], references: [id])
@@ -1260,6 +1262,8 @@ model User {
   comments                        Comment[]
   commentMentions                 CommentMention[]
   commentThreadEvents             CommentThreadEvent[]
+  commentThreadReads              CommentThreadRead[]
+  readReceiptMoves                ReadReceiptMove[]
   clientMessages                  ClientMessage[]
   createdOrders                   Order[]                     @relation("createdOrders")
   sentToWorkshopOrders            Order[]                     @relation("sentToWorkshopOrders")
@@ -1438,6 +1442,52 @@ model CommentMention {
   @@map("comment_mentions")
 }
 
+/// «Прочитали: …» receipts of the staff discussion: how far a user has SEEN
+/// one thread. `seenThrough` = the newest message of that thread that was on
+/// their screen (a watermark, never moved back); `readAt` = when it last moved
+/// (the time shown). `threadKey` = the line id, or "" for the «Весь заказ»
+/// view, which shows every message and so covers every thread. No FK to the
+/// line: a deleted line's row stays, so its old messages (now in «Весь заказ»)
+/// are shown as unknown rather than «not seen». `comment_reads` stays the
+/// per-order watermark of the unread badges.
+model CommentThreadRead {
+  id          String   @id @default(uuid())
+  orderId     String   @map("order_id")
+  threadKey   String   @default("") @map("thread_key")
+  userId      String   @map("user_id")
+  seenThrough DateTime @map("seen_through")
+  readAt      DateTime @default(now()) @map("read_at")
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, userId, threadKey])
+  @@index([userId])
+  @@map("comment_thread_reads")
+}
+
+/// Append-only log of receipt watermark moves (staff discussion threads and the
+/// client chat): one row each time a reader's `seen_through` moves forward —
+/// about one per new message seen. The time under a message = `movedAt` of the
+/// FIRST move that covered it, so it does not drift when the reader later sees
+/// newer messages. Kept (small rows); removed with the order or the user.
+model ReadReceiptMove {
+  id          String   @id @default(uuid())
+  orderId     String   @map("order_id")
+  /// "thread" (staff discussion) | "client" (client chat)
+  channel     String
+  /// Thread of the staff discussion: line id, "" = «Весь заказ»; "" for the client chat.
+  threadKey   String   @default("") @map("thread_key")
+  userId      String   @map("user_id")
+  seenThrough DateTime @map("seen_through")
+  movedAt     DateTime @default(now()) @map("moved_at")
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, channel, threadKey, seenThrough])
+  @@index([userId])
+  @@map("read_receipt_moves")
+}
+
 model CommentRead {
   id      String   @id @default(uuid())
   orderId String   @map("order_id")
@@ -1471,11 +1521,17 @@ model ClientMessage {
 
 /// Per-user "read up to" watermark for the client-message channel.
 model ClientMessageRead {
-  id      String   @id @default(uuid())
-  orderId String   @map("order_id")
-  userId  String   @map("user_id")
-  readAt  DateTime @default(now()) @map("read_at")
-  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  id          String    @id @default(uuid())
+  orderId     String    @map("order_id")
+  userId      String    @map("user_id")
+  /// Unread badges: moved by every load and by «Отметить всё прочитанным».
+  readAt      DateTime  @default(now()) @map("read_at")
+  /// Receipts («Прочитано клиентом / студией»): the newest message that was on
+  /// the reader's screen. Only real views move it (never the bulk mark).
+  seenThrough DateTime? @map("seen_through")
+  /// When `seenThrough` last moved (the time shown).
+  seenAt      DateTime? @map("seen_at")
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@unique([orderId, userId])
   @@map("client_message_reads")

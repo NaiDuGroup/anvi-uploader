@@ -78,6 +78,7 @@ export async function loadThreadEvents(orderId: string, db: Db = prisma): Promis
       kind: true,
       auto: true,
       createdAt: true,
+      byUserId: true,
       byUser: { select: { name: true, displayName: true } },
     },
   });
@@ -86,6 +87,7 @@ export async function loadThreadEvents(orderId: string, db: Db = prisma): Promis
     orderLineId: r.orderLineId,
     kind: r.kind as ThreadEventKind,
     auto: r.auto,
+    byUserId: r.byUserId,
     byName: r.byUser ? (r.byUser.displayName ?? r.byUser.name) : null,
     createdAt: r.createdAt.toISOString(),
   }));

@@ -75,6 +75,22 @@ export type InboxDictionary = {
   threadResolvedHint: string;
   /** Title of the line label above a message (click filters to the thread). */
   showThread: string;
+  // ── read receipts ──
+  /** «Прочитали: Иван, Виктор» (n = how many people; one person gets the singular). */
+  receiptReadBy: (names: string, n: number) => string;
+  /** «Ещё не видел(а): Андрей». */
+  receiptNotSeen: (names: string, n: number) => string;
+  /** «и ещё 2» after the first names. */
+  receiptMore: (n: number) => string;
+  /** List headings: «Прочитал(а)» for one person, «Прочитали» for more. */
+  receiptReadHeading: (n: number) => string;
+  receiptUnreadHeading: (n: number) => string;
+  /** Client chat, staff side: «Прочитано клиентом · 14:05». */
+  receiptReadByClient: (time: string) => string;
+  receiptNotReadByClient: string;
+  /** Client chat, client side (no staff names): «Прочитано студией · 14:05». */
+  receiptReadByStudio: (time: string) => string;
+  receiptNotReadByStudio: string;
   // ── photos in conversations ──
   /** «Фото» / «Фото · 3» for a photo-only message. */
   photo: (n: number) => string;
