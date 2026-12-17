@@ -3,7 +3,14 @@ import type { DtfGarmentJson } from "@/lib/dtf/dtfDto";
 import { PEN, uuid } from "@/lib/uv/uvTestFixtures";
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import { stockPickerPrice } from "@/app/admin/_components/uv/StockItemPickerModal";
-import { buildStockMenuEntries, bulkPickTargetIds, rowMenuState, stockEntryLineId, stockMenuCategories } from "./stockMenu";
+import {
+  buildStockMenuEntries,
+  bulkPickTargetIds,
+  rowMenuState,
+  stockEntryLineId,
+  stockEntryMethodKey,
+  stockMenuCategories,
+} from "./stockMenu";
 
 const names = (ru: string) => ({ ro: ru, ru, en: ru });
 
@@ -150,4 +157,55 @@ describe("bulkPickTargetIds", () => {
   it("returns nothing when no row is selected", () => {
     expect(bulkPickTargetIds(["a"], new Set(), { a: {} })).toEqual([]);
   });
+});
+
+describe("UV-DTF notebooks in the stock menu", () => {
+  const NB_UV: UvStockItemJson = {
+    ...PEN,
+    id: uuid(60),
+    itemId: uuid(61),
+    categoryCode: "notebooks",
+    categoryNames: names("Блокноты"),
+    itemNames: names("Блокнот A5"),
+  };
+  const NB_SPIRAL: UvStockItemJson = {
+    ...NB_UV,
+    id: uuid(62),
+    itemId: uuid(63),
+    itemNames: names("Блокнот LEYNAX"),
+    printNorms: { ...PEN.printNorms, transfer: true },
+  };
+  const entries = buildStockMenuEntries({ uv: [NB_UV, NB_SPIRAL], sublimation: [], dtf: [] });
+
+  it("marks only the item with «UV-DTF» on its card and keeps both in the notebooks tile", () => {
+    const plain = entries.find((e) => e.id === NB_UV.id)!;
+    const spiral = entries.find((e) => e.id === NB_SPIRAL.id)!;
+    expect(plain.uvDtf).toBeUndefined();
+    expect(spiral.uvDtf).toBe(true);
+    expect(spiral.methods).toEqual(["uv_print"]);
+    expect(stockMethodKeys(plain)).toEqual(["uv_print"]);
+    expect(stockMethodKeys(spiral)).toEqual(["uv_dtf"]);
+    expect(stockMenuCategories(entries).map((c) => [c.code, c.count])).toEqual([["notebooks", 2]]);
+  });
+
+  it("picking a UV-DTF notebook makes the same notebook row (line id = variant id)", () => {
+    const spiral = entries.find((e) => e.id === NB_SPIRAL.id)!;
+    expect(stockEntryLineId(spiral, "uv_print")).toBe(NB_SPIRAL.id);
+    expect(rowMenuState({ productType: "notebook", designerVariantId: NB_SPIRAL.id }, entries)).toMatchObject({
+      kind: "stock",
+      method: "uv_print",
+      entry: { id: NB_SPIRAL.id, uvDtf: true },
+    });
+  });
+
+  it("keeps «UV-DTF» when the item is also a sublimation item, and only for its UV method", () => {
+    const both = buildStockMenuEntries({ uv: [NB_SPIRAL], sublimation: [NB_SPIRAL], dtf: [] });
+    expect(both).toHaveLength(1);
+    expect(both[0]!.methods).toEqual(["sublimation_print", "uv_print"]);
+    expect(stockMethodKeys(both[0]!)).toEqual(["sublimation_print", "uv_dtf"]);
+  });
+
+  function stockMethodKeys(e: (typeof entries)[number]): string[] {
+    return e.methods.map((m) => stockEntryMethodKey(e, m));
+  }
 });

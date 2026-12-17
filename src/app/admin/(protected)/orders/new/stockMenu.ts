@@ -17,6 +17,9 @@ import type { StockPickerItem } from "@/app/admin/_components/uv/StockItemPicker
 /** Menu tile of UV-DTF stickers (a `uv_print` line without an item). */
 export const UV_DTF_STICKERS_SERVICE = "uv_dtf_stickers";
 
+/** Print method name of a UV item printed on film (same in every language, as on order cards). */
+export const UV_DTF_METHOD_LABEL = "UV-DTF";
+
 /** Print-method order lines a stock item can become. */
 export type StockMethod = "uv_print" | "sublimation_print" | "dtf_apparel";
 
@@ -30,6 +33,13 @@ export interface StockMenuEntry extends StockPickerItem {
    * into its UV / sublimation entry (id = variant id); the DTF line uses this id.
    */
   dtfGarmentId?: string;
+  /** UV item printed as UV-DTF (stock card «UV-DTF», e.g. spiral notebooks): its UV method is shown as «UV-DTF». */
+  uvDtf?: boolean;
+}
+
+/** How a menu entry is printed with a method: «uv_dtf» for a UV-DTF item on its UV line, else the method itself. */
+export function stockEntryMethodKey(entry: Pick<StockMenuEntry, "uvDtf">, method: StockMethod): StockMethod | "uv_dtf" {
+  return method === "uv_print" && entry.uvDtf ? "uv_dtf" : method;
 }
 
 /** Id the row's print-method line stores for this entry and method. */
@@ -104,6 +114,7 @@ function itemEntry(item: UvStockItemJson, method: StockMethod): StockMenuEntry {
           ? item.printArea
           : null,
     methods: [method],
+    ...(method === "uv_print" && item.printNorms?.transfer ? { uvDtf: true } : {}),
   };
 }
 
@@ -124,6 +135,7 @@ export function buildStockMenuEntries(catalogs: {
     const seen = byId.get(entry.id);
     if (seen) {
       for (const m of entry.methods) if (!seen.methods.includes(m)) seen.methods.push(m);
+      if (entry.uvDtf) seen.uvDtf = true;
       return;
     }
     byId.set(entry.id, entry);

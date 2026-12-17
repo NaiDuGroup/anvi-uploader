@@ -140,7 +140,9 @@ import {
   rowMenuState,
   stockCategoryName,
   stockEntryLineId,
+  stockEntryMethodKey,
   stockMenuCategories,
+  UV_DTF_METHOD_LABEL,
   UV_DTF_STICKERS_SERVICE,
   type BulkMenuPick,
   type RowMenuState,
@@ -3272,6 +3274,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     (m: StockMethod): string => getProductTypeConfig(m)?.getTitle(t) ?? m,
     [t],
   );
+  /** Print method of a stock entry as the operator sees it: «UV-DTF» for a UV-DTF item (spiral notebooks), not «UV-печать». */
+  const entryMethodTitle = useCallback(
+    (entry: Pick<StockMenuEntry, "uvDtf">, m: StockMethod): string =>
+      stockEntryMethodKey(entry, m) === "uv_dtf" ? UV_DTF_METHOD_LABEL : methodTitle(m),
+    [methodTitle],
+  );
   /** Every UV, sublimation and DTF stock item: product menu tiles and the item picker. */
   const stockEntries: StockMenuEntry[] = useMemo(
     () =>
@@ -3284,7 +3292,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         const puzzle = exactKind ? sublimationCatalog.items.find((i) => i.id === e.id) : undefined;
         return {
           ...e,
-          methodLabel: e.methods.map(methodTitle).join(" / "),
+          methodLabel: e.methods.map((m) => entryMethodTitle(e, m)).join(" / "),
           note:
             e.methods[0] === "dtf_apparel"
               ? ""
@@ -3295,7 +3303,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   : undefined,
         };
       }),
-    [uvCatalog, sublimationCatalog, dtfCatalog, methodTitle, t.pillows.artwork.max, locale],
+    [uvCatalog, sublimationCatalog, dtfCatalog, entryMethodTitle, t.pillows.artwork.max, locale],
   );
   const stockMenuTiles: ProductMenuStockCategory[] = useMemo(
     () =>
@@ -5552,7 +5560,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     if (state.kind === "stock") {
       return {
         title: localizedDtfName(state.entry.categoryNames, locale),
-        subtitle: methodTitle(state.method),
+        subtitle: entryMethodTitle(state.entry, state.method),
         imageUrl: state.entry.imageUrl,
       };
     }
@@ -7768,7 +7776,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (a?.productType === "paper_print") product = t.mug.productPaperPrint;
       else if (a?.productType === "mug") product = `${t.sublimation.productType} · ${t.mug.productMug}`;
       else if (a?.productType === "notebook")
-        product = [t.uv.productType, t.notebook.productNotebook, notebookRowTwoSided(a) ? t.notebook.backSide.twoSided : null]
+        product = [
+          // Spiral notebooks (stock card «UV-DTF») are printed on film: «UV-DTF · Блокнот».
+          uvCatalog.items.find((i) => i.id === designerRowVariantId(a))?.printNorms.transfer
+            ? UV_DTF_METHOD_LABEL
+            : t.uv.productType,
+          t.notebook.productNotebook,
+          notebookRowTwoSided(a) ? t.notebook.backSide.twoSided : null,
+        ]
           .filter(Boolean)
           .join(" · ");
       else if (a?.productType === "pen") product = `${t.uv.productType} · ${t.admin.productTypePen}`;
@@ -7793,7 +7808,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         product =
           a.uv?.source === "stickers"
             ? t.productPicker.uvDtfStickers
-            : [t.uv.productType, gs ? "" : uvConfirmItemText(a.uv, uvCatalog, locale, t.uv.editor.cm)].filter(Boolean).join(" · ");
+            : [
+                a.uv?.technique === "transfer" ? UV_DTF_METHOD_LABEL : t.uv.productType,
+                gs ? "" : uvConfirmItemText(a.uv, uvCatalog, locale, t.uv.editor.cm),
+              ].filter(Boolean).join(" · ");
       else if (a?.productType === "sublimation_print") product = sublimationConfirm(s, a).product;
       else if (a?.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
         const name = a.customItem?.name.trim();
@@ -8768,7 +8786,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               );
                                             }}
                                           >
-                                            {methodTitle(m)}
+                                            {entryMethodTitle(menuState.entry, m)}
                                           </button>
                                         ))}
                                       </div>

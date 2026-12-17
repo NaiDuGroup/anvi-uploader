@@ -5,6 +5,7 @@ import { getProductTypeConfig } from "@/lib/productTypes";
 import type { DesignerPrintMethod, DesignerProductType } from "@/lib/printMethods/designerProducts";
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import type { PrintMethodItemPick } from "@/app/admin/(protected)/orders/new/designerLines";
+import { UV_DTF_METHOD_LABEL } from "@/app/admin/(protected)/orders/new/stockMenu";
 import { UvItemPicker } from "@/app/admin/_components/uv/UvItemPicker";
 
 export interface DesignerLineMethodHeaderProps {
@@ -40,9 +41,14 @@ export function DesignerLineMethodHeader({
   locale,
   customerType,
 }: DesignerLineMethodHeaderProps) {
-  const methodTitle: string = getProductTypeConfig(method)?.getTitle(t) ?? method;
+  const item: UvStockItemJson | undefined = variantId != null ? items.find((i) => i.id === variantId) : undefined;
+  const known: boolean = item != null;
+  // A UV item printed on film (stock card «UV-DTF», spiral notebooks): «UV-DTF · Блокнот».
+  const methodTitle: string =
+    method === "uv_print" && item?.printNorms.transfer
+      ? UV_DTF_METHOD_LABEL
+      : (getProductTypeConfig(method)?.getTitle(t) ?? method);
   const productTitle: string = getProductTypeConfig(product)?.getTitle(t) ?? product;
-  const known: boolean = variantId != null && items.some((i) => i.id === variantId);
 
   return (
     <div className="mb-1.5 flex min-w-0 flex-col gap-1.5 text-[12px]">
