@@ -49,6 +49,7 @@ import type {
   BoardSectionKey,
   WorkshopBoardSubcategory,
 } from "@/lib/workshopBoard/types";
+import { subcategorySection } from "@/lib/workshopBoard/types";
 import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
 import { PRODUCT_TYPE_UI } from "./workshopBoard/productTypeUi";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
@@ -605,7 +606,7 @@ function BoardGroupCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             {/* Color swatch for mugs/notebooks */}
-            {productType === "mug" && meta.bodyColorHex && (
+            {group.lines[0]?.facts.kind === "mug" && meta.bodyColorHex && (
               <span
                 className="inline-block h-4 w-4 shrink-0 rounded-full border border-gray-300 shadow-sm"
                 style={{ backgroundColor: meta.bodyColorHex }}
@@ -794,7 +795,7 @@ function BoardSection({
   onAssembleLayout: (group: WorkshopBoardGroup) => void;
   /** Only fires for the «Блокноты» subcategory of UV print (with the notebooks only). Opens the auto-batcher modal. */
   onSendNotebookSection: (section: WorkshopBoardSection) => void;
-  /** Only fires for the mug section. Opens the A4 sheet auto-batcher modal. */
+  /** Only fires for the «Кружки» subcategory of sublimation (with the mugs only). Opens the A4 sheet auto-batcher modal. */
   onSendMugSection: (section: WorkshopBoardSection) => void;
   /** Only fires for the sublimation section with pillows. Opens the A3 sheet auto-batcher modal. */
   onSendPillowSection: (section: WorkshopBoardSection) => void;
@@ -812,8 +813,6 @@ function BoardSection({
   }, [highlight]);
   const pt = section.key;
 
-  // Mug CTA: tiles still waiting (a mug sheet accepts one).
-  const freshTileCount = useMemo(() => (pt === "mug" ? freshTileCountOf(section.groups) : 0), [pt, section.groups]);
 
   // Pillows of the sublimation section: prints waiting for their A3 sheets (null = no pillows here).
   const pillows = useMemo(
@@ -880,24 +879,6 @@ function BoardSection({
           )}
         </div>
         <div className="flex items-center gap-2">
-          {pt === "mug" && (
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              onClick={() => onSendMugSection(section)}
-              disabled={freshTileCount < 1}
-              title={
-                freshTileCount < 1
-                  ? t.workshopBoard.sendMugSectionNeedMore
-                  : undefined
-              }
-              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-            >
-              <Send className="h-3.5 w-3.5" aria-hidden />
-              {t.workshopBoard.sendMugSectionCta(freshTileCount)}
-            </Button>
-          )}
           {pillows && (
             <Button
               variant="outline"
@@ -964,6 +945,7 @@ function BoardSection({
                   sub={sub}
                   section={section}
                   onSendNotebookSection={onSendNotebookSection}
+                  onSendMugSection={onSendMugSection}
                   renderGroup={renderGroup}
                 />
               ))
@@ -996,11 +978,13 @@ function BoardSubcategoryBlock({
   sub,
   section,
   onSendNotebookSection,
+  onSendMugSection,
   renderGroup,
 }: {
   sub: WorkshopBoardSubcategory;
   section: WorkshopBoardSection;
   onSendNotebookSection: (section: WorkshopBoardSection) => void;
+  onSendMugSection: (section: WorkshopBoardSection) => void;
   renderGroup: (group: WorkshopBoardGroup) => React.ReactNode;
 }) {
   const { t } = useLanguageStore();
@@ -1010,9 +994,17 @@ function BoardSubcategoryBlock({
     if (highlight && sub.groups.some((g) => g.lines.some((l) => l.orderId === highlight.orderId))) setCollapsed(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new highlight
   }, [highlight]);
-  // Direct-UV notebooks go on the notebook sheet batcher (UV-DTF ones go on the film).
+  // Direct-UV notebooks go on the notebook sheet batcher (UV-DTF ones go on the film);
+  // sublimation mugs on the A4 mug sheets. The batchers take only that kind, as a section of its own.
   const notebookBatch: boolean = sub.key === "notebook" && section.key === "uv_print";
-  const fresh: number = useMemo(() => (notebookBatch ? freshTileCountOf(sub.groups) : 0), [notebookBatch, sub.groups]);
+  const mugBatch: boolean = sub.key === "mug" && section.key === "sublimation_print";
+  const fresh: number = useMemo(
+    () =>
+      notebookBatch || mugBatch
+        ? freshTileCountOf(sub.groups.filter((g) => g.lines[0]?.facts.kind === (notebookBatch ? "notebook" : "mug")))
+        : 0,
+    [notebookBatch, mugBatch, sub.groups],
+  );
   const film: boolean = section.key === "uv_dtf" && sub.totals.totalLinearMeters !== undefined;
   const ui = PRODUCT_TYPE_UI[section.key];
 
@@ -1035,14 +1027,33 @@ function BoardSubcategoryBlock({
               variant="outline"
               size="sm"
               type="button"
-              // The batcher takes the notebooks only, as a section of their own.
-              onClick={() => onSendNotebookSection({ key: "notebook", productType: "notebook", groups: sub.groups, totals: sub.totals })}
+              onClick={() => {
+                const own = subcategorySection(section, "notebook", "notebook", "notebook");
+                if (own) onSendNotebookSection(own);
+              }}
               disabled={fresh < 2}
               title={fresh < 2 ? t.workshopBoard.sendNotebookSectionNeedMore : undefined}
               className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
             >
               <Send className="h-3.5 w-3.5" aria-hidden />
               {t.workshopBoard.sendNotebookSectionCta(fresh)}
+            </Button>
+          )}
+          {mugBatch && (
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={() => {
+                const own = subcategorySection(section, "mug", "mug", "mug");
+                if (own) onSendMugSection(own);
+              }}
+              disabled={fresh < 1}
+              title={fresh < 1 ? t.workshopBoard.sendMugSectionNeedMore : undefined}
+              className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden />
+              {t.workshopBoard.sendMugSectionCta(fresh)}
             </Button>
           )}
           <button

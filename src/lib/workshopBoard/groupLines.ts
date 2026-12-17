@@ -646,21 +646,25 @@ function notebookFilmMeters(files: readonly { copies: number }[], widthCm: numbe
 export function boardSectionKey(pt: ProductType, facts: LineFacts): BoardSectionKey {
   if (pt === "uv_print" && facts.kind === "uv" && facts.data.transfer) return "uv_dtf";
   if (pt === "notebook" && facts.kind === "notebook" && facts.data.transfer) return "uv_dtf";
-  // Notebooks and pens are printed on the UV printer: subcategories of «UV-печать» (owner, 2026-12-17).
+  // Notebooks and pens are printed on the UV printer: subcategories of «UV-печать»;
+  // mug lines (sublimation mugs) are a subcategory of «Сублимация» (owner, 2026-12-17).
   if (pt === "notebook" || pt === "pen") return "uv_print";
+  if (pt === "mug") return "sublimation_print";
   return pt;
 }
 
 /**
  * Subcategory of a line inside its section: notebooks, thermoses, pens and UV
- * mugs are done in one go on the UV printer, apart from the other UV items. Same key in UV-DTF.
+ * mugs are done in one go on the UV printer, apart from the other UV items;
+ * mugs likewise inside «Сублимация». Same key in UV-DTF.
  */
 export function boardSubcategoryKey(facts: LineFacts): BoardSubcategoryKey {
   if (facts.kind === "notebook") return "notebook";
   // Pen product lines and UV lines on a stock pen.
   if (facts.kind === "pen" || (facts.kind === "uv" && facts.data.categoryCode === PENS_CATEGORY_CODE)) return "pen";
-  // Mugs printed by UV (a UV line on a stock mug); sublimation mugs keep their own section.
-  if (facts.kind === "uv" && facts.data.categoryCode === MUGS_CATEGORY_CODE) return "mug";
+  // Mugs: the mug line (sublimation), and UV / sublimation lines on a stock mug.
+  if (facts.kind === "mug") return "mug";
+  if ((facts.kind === "uv" || facts.kind === "sublimation") && facts.data.categoryCode === MUGS_CATEGORY_CODE) return "mug";
   // «Набор» C: the set's own item is its thermos.
   if (facts.kind === "uv" && (facts.data.thermos === true || facts.data.giftSetItem === true)) return "thermos";
   return "other";

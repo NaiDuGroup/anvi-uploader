@@ -10,6 +10,7 @@ import { composeMugSheetPng } from "@/lib/mug/composeMugSheetPng";
 import { buildMugSheetsPdf, buildMugSheetsPdfFileName } from "@/lib/mug/buildMugSheetsPdf";
 import { freshMugTiles, splitMugTilesIntoSheetsBySize, type MugBatchTileFromSection } from "./mugBatchFromSection";
 import { fetchBoardSection } from "./fetchBoardSection";
+import { subcategorySection } from "./types";
 import {
   runSheetSectionBatch,
   type MugBatchProgress,
@@ -52,7 +53,9 @@ export function runMugSectionBatch(args: {
     ...args,
     product: MUG_SHEETS,
     rereadTiles: async () => {
-      const section = await fetchBoardSection("mug");
+      // Mugs are the «Кружки» subcategory of «Сублимация» (2026-12-17).
+      const subl = await fetchBoardSection("sublimation_print");
+      const section = subl ? subcategorySection(subl, "mug", "mug", "mug") : null;
       return section ? freshMugTiles(section) : [];
     },
   });

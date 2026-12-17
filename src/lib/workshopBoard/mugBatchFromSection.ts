@@ -76,6 +76,8 @@ export function flattenMugSectionTiles(
   const tiles: MugBatchTileFromSection[] = [];
   for (const group of section.groups) {
     for (const line of group.lines) {
+      // Only mug lines go on mug sheets (a section may hold other items).
+      if (line.facts.kind !== "mug") continue;
       for (const file of line.files) {
         // Guard against bad data (negative or non-integer copies).
         const copies = Math.max(1, Math.floor(file.copies || 1));

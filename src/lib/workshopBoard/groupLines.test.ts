@@ -4,6 +4,8 @@ import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcar
 import type { RawOrder, RawOrderLine } from "./groupLines";
 import * as uvModules from "@/lib/uv/buildUvLineData";
 import { CATALOG, PEN } from "@/lib/uv/uvTestFixtures";
+import { subcategorySection } from "./types";
+import { flattenMugSectionTiles } from "./mugBatchFromSection";
 import { buildSublimationLineData } from "@/lib/sublimation/buildSublimationLineData";
 import { COSTS as SUBL_COSTS, KEYCHAIN, PILLOW, SETTINGS as SUBL_SETTINGS } from "@/lib/sublimation/sublimationTestFixtures";
 
@@ -438,16 +440,17 @@ describe("groupLines", () => {
     const sections = groupLines([order]);
     expect(sections).toHaveLength(2);
 
-    const ptSet = new Set(sections.map((s) => s.productType));
+    const ptSet = new Set(sections.map((s) => s.key));
     expect(ptSet).toContain("large_format_print");
-    expect(ptSet).toContain("mug");
+    // Mugs are the «Кружки» subcategory of «Сублимация» (2026-12-17).
+    expect(ptSet).toContain("sublimation_print");
 
     // LF section: 1 group, 1 line
     const lfSection = sections.find((s) => s.productType === "large_format_print")!;
     expect(lfSection.groups[0].lines).toHaveLength(1);
 
     // Mug section: 1 group, 1 line, qty = 4 (from file copies)
-    const mugSection = sections.find((s) => s.productType === "mug")!;
+    const mugSection = sections.find((s) => s.key === "sublimation_print")!;
     expect(mugSection.groups[0].aggregate.totalQty).toBe(4);
   });
 
@@ -471,7 +474,7 @@ describe("groupLines", () => {
     };
 
     const sections = groupLines([mkMugOrder("o1", 1, 3), mkMugOrder("o2", 2, 5)]);
-    const mugSection = sections.find((s) => s.productType === "mug")!;
+    const mugSection = sections.find((s) => s.key === "sublimation_print")!;
     expect(mugSection.groups).toHaveLength(1);
     expect(mugSection.groups[0].aggregate.totalQty).toBe(8);
     expect(mugSection.groups[0].aggregate.orderCount).toBe(2);
@@ -635,7 +638,7 @@ describe("groupLines", () => {
       files: [mugFile],
     });
     const sections = groupLines([order]);
-    const mug = sections.find((s) => s.productType === "mug")!.groups[0].lines[0];
+    const mug = sections.find((s) => s.key === "sublimation_print")!.groups[0].lines[0];
     const lf = sections.find((s) => s.productType === "large_format_print")!.groups[0].lines[0];
     expect(mug).toMatchObject({ status: "WORKSHOP_PRINTING", lineStatus: "WAITING" });
     expect(lf).toMatchObject({ status: "WORKSHOP_PRINTING", lineStatus: "PRINTING" });
@@ -937,6 +940,32 @@ describe("groupLines (sublimation)", () => {
       settings: SUBL_SETTINGS,
       consumableCosts: SUBL_COSTS,
     });
+
+  it("sublimation mugs are the «Кружки» subcategory of «Сублимация»; the mug batcher sees only them", () => {
+    const mugFile = file("mf", "mugl", 3, { fileName: "mug.png" });
+    const pillowFile = file("pf", "pil", 2, { fileName: "pillow.png" });
+    const sections = groupLines([
+      makeOrder({
+        orderLines: [
+          makeLine({ id: "pil", productType: "sublimation_print", sublimationLineData: data(), files: [pillowFile] }),
+          makeLine({ id: "mugl", sortOrder: 1, productType: "mug", mugProductSnapshot: mugSnap("MUG-YLW-330"), files: [mugFile] }),
+        ],
+        files: [pillowFile, mugFile],
+      }),
+    ]);
+    expect(sections.map((s) => [s.key, s.productType])).toEqual([["sublimation_print", "sublimation_print"]]);
+    const [subl] = sections;
+    expect(subl!.subcategories!.map((c) => [c.key, c.totals.lineCount, c.totals.totalQty])).toEqual([
+      ["mug", 1, 3],
+      ["other", 1, 2],
+    ]);
+    expect(subl!.totals).toMatchObject({ lineCount: 2, totalQty: 5 });
+    const mugs = subcategorySection(subl!, "mug", "mug", "mug")!;
+    expect(mugs.groups.flatMap((g) => g.lines.map((l) => l.orderLineId))).toEqual(["mugl"]);
+    // The batcher also skips non-mug lines if handed the whole section.
+    expect(flattenMugSectionTiles(subl!).map((t) => t.orderLineId)).toEqual(["mugl", "mugl", "mugl"]);
+    expect(subcategorySection(subl!, "notebook", "notebook", "notebook")).toBeNull();
+  });
 
   it("one card per blank variant with item, SKU, quantity and file count", () => {
     const sections = groupLines([

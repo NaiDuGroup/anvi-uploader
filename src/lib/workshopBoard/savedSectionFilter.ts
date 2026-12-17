@@ -14,10 +14,21 @@ export function parseSavedBoardSections(current: string | null, legacy: string |
   return withNotebooksInUv(keys);
 }
 
-/** Notebooks and pens are under «UV-печать» since 2026-12-17: a saved «notebook» / «pen» filter now means UV print. */
+/**
+ * Sections that became subcategories on 2026-12-17: notebooks and pens are
+ * under «UV-печать», mugs under «Сублимация»; a saved filter follows them.
+ */
+const MOVED_SECTIONS: Partial<Record<BoardSectionKey, BoardSectionKey>> = {
+  notebook: "uv_print",
+  pen: "uv_print",
+  mug: "sublimation_print",
+};
+
 function withNotebooksInUv(keys: BoardSectionKey[]): BoardSectionKey[] {
-  if (!keys.includes("notebook") && !keys.includes("pen")) return keys;
-  const out = keys.filter((k) => k !== "notebook" && k !== "pen");
-  if (!out.includes("uv_print")) out.push("uv_print");
+  const out: BoardSectionKey[] = [];
+  for (const k of keys) {
+    const to: BoardSectionKey = MOVED_SECTIONS[k] ?? k;
+    if (!out.includes(to)) out.push(to);
+  }
   return out;
 }

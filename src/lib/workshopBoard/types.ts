@@ -481,6 +481,21 @@ export type BoardSubcategoryKey = "notebook" | "thermos" | "pen" | "mug" | "othe
 /** Display order of subcategories inside a section. */
 export const SUBCATEGORY_ORDER: readonly BoardSubcategoryKey[] = ["notebook", "thermos", "pen", "mug", "other"];
 
+/**
+ * One subcategory as a section of its own (its groups and totals only), for
+ * the tools that batch a whole kind (notebook sheets, mug sheets); null when
+ * the section has no such lines.
+ */
+export function subcategorySection(
+  section: WorkshopBoardSection,
+  sub: BoardSubcategoryKey,
+  key: BoardSectionKey,
+  productType: ProductType,
+): WorkshopBoardSection | null {
+  const found = section.subcategories?.find((c) => c.key === sub);
+  return found ? { key, productType, groups: found.groups, totals: found.totals } : null;
+}
+
 export interface WorkshopBoardSubcategory {
   key: BoardSubcategoryKey;
   groups: WorkshopBoardGroup[];
