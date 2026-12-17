@@ -2536,7 +2536,18 @@ export const ru: TranslationDictionary = {
     sectionNotebook: "Блокноты",
     sectionPaper: "Печать на бумаге",
     sectionPen: "Ручки",
-    subcategory: { notebook: "Блокноты", thermos: "Термосы", pen: "Ручки", mug: "Кружки", other: "Прочие изделия" },
+    subcategory: {
+      uv_dtf_notebook: "UV-DTF · Блокноты",
+      uv_dtf_mug: "UV-DTF · Кружки",
+      uv_dtf_sticker: "UV-DTF · Наклейки",
+      uv_dtf_other: "UV-DTF · Прочие изделия",
+      notebook: "Блокноты",
+      thermos: "Термосы",
+      pen: "Ручки",
+      mug: "Кружки",
+      other: "Прочие изделия",
+    },
+    uvDtfBlock: "UV-DTF · плёнка",
     groupLinesCount: (n) => {
       const mod10 = n % 10;
       const mod100 = n % 100;

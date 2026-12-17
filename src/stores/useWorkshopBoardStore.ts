@@ -69,6 +69,9 @@ function initTypes(): BoardSectionKey[] {
   if (legacy !== null) {
     if (current === null) localStorage.setItem(LS_BOARD_TYPES, types.join(","));
     localStorage.removeItem(LS_BOARD_TYPES_LEGACY);
+  } else if (current !== null && current !== types.join(",")) {
+    // A section moved into another (UV-DTF → «UV», 2026-12-17): save the new list.
+    localStorage.setItem(LS_BOARD_TYPES, types.join(","));
   }
   return types;
 }

@@ -166,6 +166,7 @@ export const uvEn: UvDictionary = {
     stickers: "UV-DTF stickers",
     transfer: (m) => `UV-DTF · film ${m} m`,
     section: "UV print",
+    boardSection: "UV",
     clientItem: "client's item",
     white: (layers) => `underbase ×${layers}`,
     varnish: "varnish",

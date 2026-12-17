@@ -39,7 +39,7 @@ export interface SectionVolume {
 }
 
 export interface SectionSummary {
-  /** Board section (product type, or «uv_dtf» for UV-DTF stickers). */
+  /** Board section (its product type; «uv_dtf» only in old data). */
   key: BoardSectionKey;
   lineCount: number;
   /** Lines per line status (in order-status words, `boardLineStatus`); statuses with no lines are absent. */

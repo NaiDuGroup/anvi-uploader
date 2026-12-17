@@ -49,9 +49,10 @@ import type {
   BoardSectionKey,
   WorkshopBoardSubcategory,
 } from "@/lib/workshopBoard/types";
-import { subcategorySection } from "@/lib/workshopBoard/types";
+import { isUvDtfSubcategory, subcategorySection } from "@/lib/workshopBoard/types";
+import { isUvDtfFacts } from "@/lib/workshopBoard/groupLines";
 import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
-import { PRODUCT_TYPE_UI } from "./workshopBoard/productTypeUi";
+import { PRODUCT_TYPE_UI, boardSectionLabel } from "./workshopBoard/productTypeUi";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
@@ -548,7 +549,7 @@ function BoardGroupCard({
   onAssembleLayout,
 }: {
   group: WorkshopBoardGroup;
-  /** Board section the card sits in (product type, or «uv_dtf»). */
+  /** Board section the card sits in (its product type). */
   sectionKey: BoardSectionKey;
   isWorkshop: boolean;
   saving: SavingState;
@@ -575,6 +576,8 @@ function BoardGroupCard({
   const isLfCut = isLf && meta.lfContourCut === true;
   const [cutLayoutOpen, setCutLayoutOpen] = useState(false);
   const borderColor = PRODUCT_TYPE_UI[sectionKey].groupBorderClass;
+  /** UV-DTF card of the «UV» section: film metres (the film layout button sits on the UV-DTF block). */
+  const isUvDtfGroup: boolean = group.lines.some((l) => isUvDtfFacts(l.facts));
 
   // Cheapest-roll hint: when the family has ≥2 catalog rolls, pack the whole
   // group on each and surface the winner with its savings vs the alternative.
@@ -601,26 +604,26 @@ function BoardGroupCard({
 
   return (
     <div className={cn("rounded-xl border border-gray-200 border-l-4 bg-white shadow-sm", borderColor)}>
-      {/* Group header */}
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 px-4 py-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Color swatch for mugs/notebooks */}
+      {/* Group header: title + collapse arrow on one row; layout buttons below the title on phones. */}
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-gray-100 px-4 py-3">
+        <div className="min-w-0 flex-1 basis-40">
+          <div className="flex items-start gap-2">
+            {/* Color swatch for mugs/notebooks: stays beside the name */}
             {group.lines[0]?.facts.kind === "mug" && meta.bodyColorHex && (
               <span
-                className="inline-block h-4 w-4 shrink-0 rounded-full border border-gray-300 shadow-sm"
+                className="mt-0.5 inline-block h-4 w-4 shrink-0 rounded-full border border-gray-300 shadow-sm"
                 style={{ backgroundColor: meta.bodyColorHex }}
                 title="Цвет кружки"
               />
             )}
             {group.lines[0]?.facts.kind === "notebook" && meta.coverColorHex && (
               <span
-                className="inline-block h-4 w-4 shrink-0 rounded border border-gray-300 shadow-sm"
+                className="mt-0.5 inline-block h-4 w-4 shrink-0 rounded border border-gray-300 shadow-sm"
                 style={{ backgroundColor: meta.coverColorHex }}
                 title="Цвет обложки"
               />
             )}
-            <h3 className="text-sm font-semibold text-gray-900 truncate max-w-[20rem]" title={group.label}>
+            <h3 className="min-w-0 break-words text-sm font-semibold text-gray-900" title={group.label}>
               {group.label}
             </h3>
           </div>
@@ -665,7 +668,7 @@ function BoardGroupCard({
                 {aggregate.totalSheetsLabel}
               </span>
             ) : null}
-            {(isLf || sectionKey === "uv_dtf") && !isLfSheet && aggregate.totalLinearMeters !== undefined && (
+            {(isLf || isUvDtfGroup) && !isLfSheet && aggregate.totalLinearMeters !== undefined && (
               <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 leading-none">
                 {t.workshopBoard.groupTotalLm(aggregate.totalLinearMeters)}
               </span>
@@ -691,7 +694,7 @@ function BoardGroupCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="order-3 flex w-full flex-wrap items-center gap-2 empty:hidden sm:order-2 sm:w-auto">
           {/* Layout button: sheet layout for sheet materials, roll layout for rolls */}
           {isLfSheet && (
             <Button
@@ -734,19 +737,18 @@ function BoardGroupCard({
           )}
           {sectionKey === "postcard" && <PaperGangLayoutButton group={group} />}
           {productType === "dtf_apparel" && <DtfFilmLayoutButton group={group} />}
-          {sectionKey === "uv_dtf" && <UvDtfFilmLayoutButton group={group} />}
-          {/* Collapse toggle */}
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-400 hover:bg-gray-50 hover:text-gray-600"
-            title={collapsed ? "Развернуть" : "Свернуть"}
-          >
-            {collapsed
-              ? <ChevronDown className="h-4 w-4" aria-hidden />
-              : <ChevronUp className="h-4 w-4" aria-hidden />}
-          </button>
         </div>
+        {/* Collapse toggle: always on the title row */}
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="order-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-400 hover:bg-gray-50 hover:text-gray-600 sm:order-3"
+          title={collapsed ? "Развернуть" : "Свернуть"}
+        >
+          {collapsed
+            ? <ChevronDown className="h-4 w-4" aria-hidden />
+            : <ChevronUp className="h-4 w-4" aria-hidden />}
+        </button>
       </div>
 
       {/* Lines */}
@@ -857,17 +859,17 @@ function BoardSection({
     <section className="mb-6">
       <div
         className={cn(
-          "mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5",
+          "mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5",
           ui.sectionClass,
         )}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">
           <SectionIcon className="h-4 w-4 shrink-0" aria-hidden />
-          <h2 className="text-sm font-bold">{ui.label(t)}</h2>
+          <h2 className="text-sm font-bold">{boardSectionLabel(ui, t)}</h2>
           <span className="rounded-full border border-current/20 bg-white/60 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none">
             {section.totals.lineCount}
           </span>
-          {(pt === "large_format_print" || pt === "uv_dtf") && section.totals.totalLinearMeters !== undefined && (
+          {pt === "large_format_print" && section.totals.totalLinearMeters !== undefined && (
             <span className="rounded-full border border-current/20 bg-white/60 px-1.5 py-0.5 text-[11px] font-medium leading-none">
               {t.workshopBoard.groupTotalLm(section.totals.totalLinearMeters)}
             </span>
@@ -878,7 +880,7 @@ function BoardSection({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="order-3 flex w-full flex-wrap items-center gap-2 empty:hidden sm:order-2 sm:w-auto">
           {pillows && (
             <Button
               variant="outline"
@@ -923,32 +925,48 @@ function BoardSection({
               {ballText.cta(balls.tiles.length)}
             </Button>
           )}
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-lg opacity-70 hover:opacity-100"
-            title={collapsed ? "Развернуть раздел" : "Свернуть раздел"}
-          >
-            {collapsed
-              ? <ChevronDown className="h-4 w-4" aria-hidden />
-              : <ChevronUp className="h-4 w-4" aria-hidden />}
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="order-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg opacity-70 hover:opacity-100 sm:order-3"
+          title={collapsed ? "Развернуть раздел" : "Свернуть раздел"}
+        >
+          {collapsed
+            ? <ChevronDown className="h-4 w-4" aria-hidden />
+            : <ChevronUp className="h-4 w-4" aria-hidden />}
+        </button>
       </div>
 
       {!collapsed && (
         <div className="space-y-4">
           {section.subcategories
-            ? section.subcategories.map((sub) => (
-                <BoardSubcategoryBlock
-                  key={sub.key}
-                  sub={sub}
-                  section={section}
-                  onSendNotebookSection={onSendNotebookSection}
-                  onSendMugSection={onSendMugSection}
-                  renderGroup={renderGroup}
-                />
-              ))
+            ? (() => {
+                const renderSub = (sub: WorkshopBoardSubcategory) => (
+                  <BoardSubcategoryBlock
+                    key={sub.key}
+                    sub={sub}
+                    section={section}
+                    onSendNotebookSection={onSendNotebookSection}
+                    onSendMugSection={onSendMugSection}
+                    renderGroup={renderGroup}
+                  />
+                );
+                const uvDtfSubs = section.subcategories.filter((c) => isUvDtfSubcategory(c.key));
+                const directSubs = section.subcategories.filter((c) => !isUvDtfSubcategory(c.key));
+                return (
+                  <>
+                    {uvDtfSubs.length > 0 && section.uvDtf ? (
+                      <UvDtfBlock section={section} subs={uvDtfSubs}>
+                        {uvDtfSubs.map(renderSub)}
+                      </UvDtfBlock>
+                    ) : (
+                      uvDtfSubs.map(renderSub)
+                    )}
+                    {directSubs.map(renderSub)}
+                  </>
+                );
+              })()
             : section.groups.map(renderGroup)}
         </div>
       )}
@@ -1005,13 +1023,13 @@ function BoardSubcategoryBlock({
         : 0,
     [notebookBatch, mugBatch, sub.groups],
   );
-  const film: boolean = section.key === "uv_dtf" && sub.totals.totalLinearMeters !== undefined;
+  const film: boolean = isUvDtfSubcategory(sub.key) && sub.totals.totalLinearMeters !== undefined;
   const ui = PRODUCT_TYPE_UI[section.key];
 
   return (
     <div data-board-subcategory={sub.key} className="space-y-3">
-      <div className={cn("flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-l-4 border-gray-200 py-1 pl-2", ui.groupBorderClass)}>
-        <div className="flex flex-wrap items-center gap-2">
+      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-l-4 border-gray-200 py-1 pl-2", ui.groupBorderClass)}>
+        <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">
           <h3 className="text-[13px] font-semibold text-gray-800">{t.workshopBoard.subcategory[sub.key]}</h3>
           <span className="rounded-full border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none text-gray-600">
             {sub.totals.lineCount}
@@ -1021,7 +1039,7 @@ function BoardSubcategoryBlock({
             <span className="text-[11px] text-gray-500">{t.workshopBoard.groupTotalLm(sub.totals.totalLinearMeters!)}</span>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="order-3 flex w-full flex-wrap items-center gap-2 empty:hidden sm:order-2 sm:w-auto">
           {notebookBatch && (
             <Button
               variant="outline"
@@ -1056,17 +1074,70 @@ function BoardSubcategoryBlock({
               {t.workshopBoard.sendMugSectionCta(fresh)}
             </Button>
           )}
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            className="inline-flex h-6 w-6 items-center justify-center rounded-lg text-gray-400 hover:text-gray-600"
-            title={collapsed ? "Развернуть" : "Свернуть"}
-          >
-            {collapsed ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
-          </button>
         </div>
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="order-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 sm:order-3"
+          title={collapsed ? "Развернуть" : "Свернуть"}
+        >
+          {collapsed ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
+        </button>
       </div>
       {!collapsed && <div className="space-y-4">{sub.groups.map(renderGroup)}</div>}
+    </div>
+  );
+}
+
+// ─── UV-DTF block of the «UV» section ─────────────────────────────────────────
+
+/**
+ * UV-DTF lines of the «UV» section (same printer as direct UV): one header with
+ * the film total and the one «Раскладка UV-DTF» for every UV-DTF line, then the
+ * subcategories by the item the film goes on (Блокноты / Кружки / Наклейки / Прочие).
+ */
+function UvDtfBlock({
+  section,
+  subs,
+  children,
+}: {
+  section: WorkshopBoardSection;
+  subs: readonly WorkshopBoardSubcategory[];
+  children: React.ReactNode;
+}) {
+  const { t } = useLanguageStore();
+  const totals = section.uvDtf!.totals;
+  // One film for every UV-DTF line: the layout modal picks from all of them.
+  const filmGroup: WorkshopBoardGroup = useMemo(
+    () => ({
+      key: "uvdtf::film",
+      label: t.workshopBoard.uvDtfBlock,
+      aggregate: totals,
+      lines: subs.flatMap((c) => c.groups.flatMap((g) => g.lines)),
+      meta: {},
+    }),
+    [subs, totals, t.workshopBoard.uvDtfBlock],
+  );
+  return (
+    <div data-board-uv-dtf-block className="space-y-3 rounded-xl border border-cyan-200 bg-cyan-50/40 p-2 sm:p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2 text-cyan-900">
+          <h3 className="text-[13px] font-bold">{t.workshopBoard.uvDtfBlock}</h3>
+          <span className="rounded-full border border-cyan-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none">
+            {totals.lineCount}
+          </span>
+          <span className="text-[11px] text-cyan-800">{t.workshopBoard.groupTotalQty(totals.totalQty)}</span>
+          {totals.totalLinearMeters !== undefined && (
+            <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-sky-800">
+              {t.workshopBoard.groupTotalLm(totals.totalLinearMeters)}
+            </span>
+          )}
+        </div>
+        <div className="flex w-full items-center gap-2 empty:hidden sm:w-auto">
+          <UvDtfFilmLayoutButton group={filmGroup} />
+        </div>
+      </div>
+      {children}
     </div>
   );
 }
@@ -1196,15 +1267,22 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
             ? {
                 data: {
                   ...s.data,
-                  sections: s.data.sections.map((sec) => ({
-                    ...sec,
-                    groups: sec.groups.map((g) => ({
+                  sections: s.data.sections.map((sec) => {
+                    const withThreads = (g: WorkshopBoardGroup): WorkshopBoardGroup => ({
                       ...g,
                       lines: g.lines.map((l) =>
                         l.orderId === orderId ? { ...l, lineThread: lineThreads[l.orderLineId] ?? null } : l,
                       ),
-                    })),
-                  })),
+                    });
+                    // Subcategories hold the groups the board draws: update them too.
+                    return {
+                      ...sec,
+                      groups: sec.groups.map(withThreads),
+                      ...(sec.subcategories
+                        ? { subcategories: sec.subcategories.map((c) => ({ ...c, groups: c.groups.map(withThreads) })) }
+                        : {}),
+                    };
+                  }),
                 },
               }
             : s,

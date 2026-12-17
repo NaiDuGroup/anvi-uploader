@@ -812,7 +812,7 @@ describe("groupLines (UV print)", () => {
     expect(sections[0]!.totals.totalQty).toBe(6);
   });
 
-  it("puts UV-DTF lines (technique «transfer») in their own section, apart from direct UV in the same order", () => {
+  it("puts UV-DTF lines (technique «transfer») in the one «UV» section, as the UV-DTF block before direct UV", () => {
     const { buildUvLineData } = uvModules;
     const stickers = buildUvLineData(
       {
@@ -832,20 +832,30 @@ describe("groupLines (UV print)", () => {
         ],
       }),
     ]);
-    expect(sections.map((s) => [s.key, s.productType])).toEqual([
-      ["uv_print", "uv_print"],
-      ["uv_dtf", "uv_print"],
+    expect(sections.map((s) => [s.key, s.productType])).toEqual([["uv_print", "uv_print"]]);
+    const [uv] = sections;
+    expect(uv!.subcategories!.map((c) => [c.key, c.groups.map((g) => [g.key, g.label])])).toEqual([
+      ["uv_dtf_sticker", [["uvdtf::stickers", "UV-DTF · наклейки"]]],
+      ["pen", [[`uv::${PEN.id}`, "UV · Ручка белая"]]],
     ]);
-    const [direct, uvDtf] = sections;
-    expect(direct!.groups.map((g) => g.label)).toEqual(["UV · Ручка белая"]);
-    expect(direct!.totals.totalLinearMeters).toBeUndefined();
-    expect(uvDtf!.groups.map((g) => [g.key, g.label])).toEqual([["uvdtf::stickers", "UV-DTF · наклейки"]]);
-    expect(uvDtf!.groups[0]!.lines[0]).toMatchObject({ orderLineId: "l2", lineIndex: 2, totalLines: 2 });
-    expect(uvDtf!.totals.totalLinearMeters).toBeCloseTo(stickers.consumption.filmMeters ?? 0, 5);
-    expect(uvDtf!.totals.totalLinearMeters).toBeGreaterThan(0);
+    expect(uv!.groups.map((g) => g.key)).toEqual(["uvdtf::stickers", `uv::${PEN.id}`]);
+    expect(uv!.groups[0]!.lines[0]).toMatchObject({ orderLineId: "l2", lineIndex: 2, totalLines: 2 });
+    // Section: every line once, no film metres (pieces); the UV-DTF block: the film.
+    expect(uv!.totals).toMatchObject({ lineCount: 2, orderCount: 1 });
+    expect(uv!.totals.totalLinearMeters).toBeUndefined();
+    expect(uv!.uvDtf!.totals.lineCount).toBe(1);
+    expect(uv!.uvDtf!.totals.totalLinearMeters).toBeCloseTo(stickers.consumption.filmMeters ?? 0, 5);
+    expect(uv!.uvDtf!.totals.totalLinearMeters).toBeGreaterThan(0);
+    expect(uv!.subcategories![0]!.totals.totalLinearMeters).toBeCloseTo(stickers.consumption.filmMeters ?? 0, 5);
+    expect(uv!.subcategories![1]!.totals.totalLinearMeters).toBeUndefined();
   });
 
-  it("puts notebooks, thermoses, pens and UV mugs as subcategories of «UV-печать»; UV-DTF notebooks stay in UV-DTF", () => {
+  it("a «UV» section without UV-DTF lines has no UV-DTF block", () => {
+    const sections = groupLines([makeOrder({ orderLines: [makeLine({ id: "l1", productType: "uv_print", uvLineData: uvData("stock") })] })]);
+    expect(sections[0]!.uvDtf).toBeUndefined();
+  });
+
+  it("puts UV-DTF items, notebooks, thermoses, pens and UV mugs as subcategories of the one «UV» section", () => {
     const { buildUvLineData } = uvModules;
     const stockUv = (item: typeof PEN, quantity: number) =>
       buildUvLineData(
@@ -894,12 +904,13 @@ describe("groupLines (UV print)", () => {
         files: [spiralFile],
       }),
     ]);
-    expect(sections.map((s) => [s.key, s.productType])).toEqual([
-      ["uv_print", "uv_print"],
-      ["uv_dtf", "uv_print"],
-    ]);
-    const [uv, uvDtf] = sections;
+    // One «UV» section: UV and UV-DTF are printed on the same printer (owner, 2026-12-17).
+    expect(sections.map((s) => [s.key, s.productType])).toEqual([["uv_print", "uv_print"]]);
+    const [uv] = sections;
     expect(uv!.subcategories!.map((c) => [c.key, c.groups.map((g) => g.key)])).toEqual([
+      // UV-DTF block first, by the item the film goes on: the spiral notebook, the UV-DTF mug.
+      ["uv_dtf_notebook", ["nb::uvdtf::LEYNAX"]],
+      ["uv_dtf_mug", [`uvdtf::${MUG.id}`]],
       ["notebook", ["nb::NB-BLK-A5"]],
       ["thermos", [`uv::${THERMOS.id}`]],
       // A pen product line and a UV line on a stock pen: both «Ручки».
@@ -909,16 +920,95 @@ describe("groupLines (UV print)", () => {
     ]);
     // Flat groups follow the subcategories; no line twice; totals add up.
     expect(uv!.groups.map((g) => g.key)).toEqual(uv!.subcategories!.flatMap((c) => c.groups.map((g) => g.key)));
-    expect(uv!.subcategories!.map((c) => [c.totals.lineCount, c.totals.totalQty])).toEqual([[1, 5], [1, 3], [2, 4 + 7], [1, 6], [1, 2]]);
-    expect(uv!.totals).toMatchObject({ lineCount: 6, orderCount: 1, totalQty: 27 });
-    expect(new Set(uv!.groups.flatMap((g) => g.lines.map((l) => l.orderLineId))).size).toBe(6);
-    // The spiral notebook: UV-DTF, its own subcategory there, film metres kept.
-    // UV-DTF mug (card checkbox → technique «transfer») stays in UV-DTF, as its own subcategory.
-    expect(uvDtf!.subcategories!.map((c) => [c.key, c.groups.flatMap((g) => g.lines.map((l) => l.orderLineId))])).toEqual([
-      ["notebook", ["nbdtf"]],
-      ["mug", ["dtfmug"]],
+    expect(uv!.subcategories!.map((c) => [c.totals.lineCount, c.totals.totalQty])).toEqual([
+      [1, 2],
+      [1, 1],
+      [1, 5],
+      [1, 3],
+      [2, 4 + 7],
+      [1, 6],
+      [1, 2],
     ]);
-    expect(uvDtf!.totals.totalLinearMeters).toBeGreaterThan(0);
+    expect(uv!.totals).toMatchObject({ lineCount: 8, orderCount: 2, totalQty: 30 });
+    const ids = uv!.groups.flatMap((g) => g.lines.map((l) => l.orderLineId));
+    expect(ids).toHaveLength(8);
+    expect(new Set(ids).size).toBe(8);
+    expect(uv!.subcategories!.reduce((n, c) => n + c.totals.lineCount, 0)).toBe(uv!.totals.lineCount);
+    expect(uv!.subcategories!.reduce((n, c) => n + c.totals.totalQty, 0)).toBe(uv!.totals.totalQty);
+    // The UV-DTF block: both UV-DTF lines once, with their film metres added up.
+    const nbDtf = uv!.subcategories![0]!.totals.totalLinearMeters!;
+    const mugDtf = uv!.subcategories![1]!.totals.totalLinearMeters!;
+    expect(nbDtf).toBeGreaterThan(0);
+    expect(mugDtf).toBeGreaterThan(0);
+    expect(uv!.uvDtf!.totals).toMatchObject({ lineCount: 2, orderCount: 2, totalQty: 3 });
+    expect(uv!.uvDtf!.totals.totalLinearMeters).toBeCloseTo(nbDtf + mugDtf, 6);
+    // The notebook sheet batcher takes the direct-UV notebooks only, never the UV-DTF ones.
+    const own = subcategorySection(uv!, "notebook", "notebook", "notebook");
+    expect(own!.groups.flatMap((g) => g.lines.map((l) => l.orderLineId))).toEqual(["nb"]);
+  });
+
+  it("UV-DTF stickers, client items and other stock items go to their UV-DTF subcategories", () => {
+    const { buildUvLineData } = uvModules;
+    const zone = { id: "z1", placement: "front" as const, widthCm: 8, heightCm: 8, whiteLayers: 2, varnish: true, primer: false };
+    const ink = { ...CATALOG.inkCosts, uvDtfFilmPerMeterMdl: 19.8 };
+    const BOTTLE = { ...PEN, id: "12345678-1234-4234-8234-0000000000bb", categoryCode: "bottles", sku: "BOTTLE" };
+    const stickers = buildUvLineData({ source: "stickers", technique: "transfer", quantity: 2, zones: [zone] }, "retail", {
+      item: null,
+      settings: CATALOG.settings,
+      inkCosts: ink,
+    });
+    const client = buildUvLineData(
+      { source: "client", technique: "transfer", quantity: 3, clientItem: { description: "стакан" }, zones: [zone] },
+      "retail",
+      { item: null, settings: CATALOG.settings, inkCosts: ink },
+    );
+    const bottle = buildUvLineData({ source: "stock", technique: "transfer", variantId: BOTTLE.id, quantity: 4, zones: [zone] }, "retail", {
+      item: BOTTLE,
+      settings: CATALOG.settings,
+      inkCosts: ink,
+    });
+    const sections = groupLines([
+      makeOrder({
+        orderLines: [
+          makeLine({ id: "st", productType: "uv_print", uvLineData: stickers }),
+          makeLine({ id: "cl", sortOrder: 1, productType: "uv_print", uvLineData: client }),
+          makeLine({ id: "bo", sortOrder: 2, productType: "uv_print", uvLineData: bottle }),
+        ],
+      }),
+    ]);
+    expect(sections.map((s) => s.key)).toEqual(["uv_print"]);
+    const [uv] = sections;
+    expect(uv!.subcategories!.map((c) => [c.key, c.groups.flatMap((g) => g.lines.map((l) => l.orderLineId)).sort()])).toEqual([
+      ["uv_dtf_sticker", ["st"]],
+      ["uv_dtf_other", ["bo", "cl"]],
+    ]);
+    expect(uv!.uvDtf!.totals).toMatchObject({ lineCount: 3, totalQty: 9 });
+    // Every line is UV-DTF here: the section shows the film metres too.
+    expect(uv!.totals.totalLinearMeters).toBeCloseTo(uv!.uvDtf!.totals.totalLinearMeters!, 6);
+  });
+
+  it("the same notebook SKU printed directly and as UV-DTF lands on two cards", () => {
+    const nbFile = file("nbf", "nb", 1, { fileName: "cover.pdf" });
+    const dtfFile = file("dtf", "nbdtf", 1, { fileName: "spiral.pdf" });
+    const sections = groupLines([
+      makeOrder({
+        orderLines: [
+          makeLine({ id: "nb", productType: "notebook", notebookProductSnapshot: notebookSnap("LEYNAX"), files: [nbFile] }),
+          makeLine({
+            id: "nbdtf",
+            sortOrder: 1,
+            productType: "notebook",
+            notebookProductSnapshot: { ...notebookSnap("LEYNAX"), uvDtf: true, printWidthCm: 12, printHeightCm: 18 },
+            files: [dtfFile],
+          }),
+        ],
+        files: [nbFile, dtfFile],
+      }),
+    ]);
+    expect(sections[0]!.subcategories!.map((c) => [c.key, c.groups.map((g) => g.key)])).toEqual([
+      ["uv_dtf_notebook", ["nb::uvdtf::LEYNAX"]],
+      ["notebook", ["nb::LEYNAX"]],
+    ]);
   });
 
   it("a section of only plain UV items has no subcategories", () => {

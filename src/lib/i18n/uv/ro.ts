@@ -166,6 +166,7 @@ export const uvRo: UvDictionary = {
     stickers: "Autocolante UV-DTF",
     transfer: (m) => `UV-DTF · film ${m} m`,
     section: "Imprimare UV",
+    boardSection: "UV",
     clientItem: "articolul clientului",
     white: (layers) => `strat de bază ×${layers}`,
     varnish: "lac",

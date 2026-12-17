@@ -35,6 +35,7 @@ import { marginPercentOnCostBasis, sellOnCostBasis } from "@/lib/accounting/vatB
 import { cn } from "@/lib/utils";
 import { uvSizeCmLabel } from "@/lib/uv/uvSizeLabel";
 import { uvLineMinimumMdl } from "@/lib/uv/uvLineCalc";
+import { uvDtfItemLabel } from "@/lib/uv/uvDtfItemLabel";
 
 /** Compact trigger so MenuSelect fits the dense UV row (same as the DTF editor). */
 const selectButtonClass = "min-h-8 px-2.5 text-[13px]";
@@ -172,8 +173,13 @@ export function UvLineEditor({
       {stickers ? (
         <p className="text-[11px] text-gray-500">{e.stickersHint}</p>
       ) : transfer ? (
-        <span className="w-fit rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
-          {e.techniques.transfer}
+        // Same badge as a UV-DTF notebook row: «UV-DTF · Кружка».
+        <span className="w-fit rounded-md bg-gold-light px-1.5 py-0.5 text-[12px] font-medium text-gold-text">
+          {uvDtfItemLabel(
+            value.source === "stock" ? catalog.items.find((i) => i.id === value.variantId) : null,
+            t,
+            locale,
+          )}
         </span>
       ) : null}
       <div className="flex flex-wrap items-center gap-1.5">

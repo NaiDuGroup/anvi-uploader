@@ -11,6 +11,8 @@ import type { BoardSectionKey } from "@/lib/workshopBoard/types";
 export interface ProductTypeUi {
   icon: LucideIcon;
   label: (t: TranslationDictionary) => string;
+  /** Name on the board when it differs from `label` (analytics keep `label`): «UV» for UV + UV-DTF. */
+  boardLabel?: (t: TranslationDictionary) => string;
   /** Section header: border, background and text. */
   sectionClass: string;
   /** Left accent of group cards. */
@@ -18,6 +20,11 @@ export interface ProductTypeUi {
   /** Overview tile accent: icon tint and the ring when selected. */
   accentTextClass: string;
   activeRingClass: string;
+}
+
+/** Section name on the workshop board (overview tile, section header). */
+export function boardSectionLabel(ui: ProductTypeUi, t: TranslationDictionary): string {
+  return (ui.boardLabel ?? ui.label)(t);
 }
 
 export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
@@ -96,6 +103,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
   uv_print: {
     icon: PRODUCT_TYPE_ICONS.uv_print,
     label: (t) => t.uv.workshop.section,
+    boardLabel: (t) => t.uv.workshop.boardSection,
     sectionClass: "border-indigo-200 bg-indigo-50 text-indigo-900",
     groupBorderClass: "border-l-indigo-400",
     accentTextClass: "text-indigo-600 bg-indigo-50",

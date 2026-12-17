@@ -2729,7 +2729,19 @@ export interface TranslationDictionary {
     sectionPaper: string;
     sectionPen: string;
     /** Subcategories inside a section (notebooks / thermoses / pens / UV mugs under UV print). */
-    subcategory: { notebook: string; thermos: string; pen: string; mug: string; other: string };
+    subcategory: {
+      uv_dtf_notebook: string;
+      uv_dtf_mug: string;
+      uv_dtf_sticker: string;
+      uv_dtf_other: string;
+      notebook: string;
+      thermos: string;
+      pen: string;
+      mug: string;
+      other: string;
+    };
+    /** «UV» section: header of its UV-DTF block (one film layout for all UV-DTF lines). */
+    uvDtfBlock: string;
     /** Aggregate badges on group headers. */
     groupLinesCount: (n: number) => string;
     groupOrdersCount: (n: number) => string;

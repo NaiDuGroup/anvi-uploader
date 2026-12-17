@@ -451,13 +451,14 @@ export interface WorkshopBoardGroup {
 
 /**
  * What a board section (overview tile, filter, collapsible block) is keyed by:
- * the product type, except that UV-DTF sticker lines (`uv_print` with
- * technique «transfer») get their own section apart from direct UV print.
+ * the product type. «uv_dtf» is no longer a board section (UV-DTF lines are
+ * subcategories of «UV» since 2026-12-17); the key stays for workshop
+ * analytics, which still split UV-DTF from direct UV, and for old saved filters.
  */
 export type BoardSectionKey = ProductType | "uv_dtf";
 
 export interface WorkshopBoardSection {
-  /** Section identity; equals `productType` except for UV-DTF («uv_dtf»). */
+  /** Section identity; equals `productType`. */
   key: BoardSectionKey;
   /** The section's own product type («uv_print» for UV-DTF; lines inside may differ, e.g. notebooks under UV). */
   productType: ProductType;
@@ -470,16 +471,49 @@ export interface WorkshopBoardSection {
    * one. Absent when the section has only «other» lines (drawn as before).
    */
   subcategories?: WorkshopBoardSubcategory[];
+  /**
+   * «UV» section: its UV-DTF lines together (the `uv_dtf_*` subcategories),
+   * printed as one film layout; totals count each line once (film metres).
+   */
+  uvDtf?: { totals: WorkshopBoardAggregate };
 }
 
 /**
  * Subcategory of a board section: kinds of item done together on one printer
  * (`boardSubcategoryKey`). Generic, so the board can later be split by printer.
  */
-export type BoardSubcategoryKey = "notebook" | "thermos" | "pen" | "mug" | "other";
+export type BoardSubcategoryKey =
+  | "uv_dtf_notebook"
+  | "uv_dtf_mug"
+  | "uv_dtf_sticker"
+  | "uv_dtf_other"
+  | "notebook"
+  | "thermos"
+  | "pen"
+  | "mug"
+  | "other";
 
-/** Display order of subcategories inside a section. */
-export const SUBCATEGORY_ORDER: readonly BoardSubcategoryKey[] = ["notebook", "thermos", "pen", "mug", "other"];
+/** UV-DTF subcategories of the «UV» section: by the item the film goes on (owner, 2026-12-17). */
+export const UV_DTF_SUBCATEGORIES: readonly BoardSubcategoryKey[] = [
+  "uv_dtf_notebook",
+  "uv_dtf_mug",
+  "uv_dtf_sticker",
+  "uv_dtf_other",
+];
+
+export function isUvDtfSubcategory(key: BoardSubcategoryKey): boolean {
+  return UV_DTF_SUBCATEGORIES.includes(key);
+}
+
+/** Display order of subcategories inside a section: the UV-DTF block first, then direct print. */
+export const SUBCATEGORY_ORDER: readonly BoardSubcategoryKey[] = [
+  ...UV_DTF_SUBCATEGORIES,
+  "notebook",
+  "thermos",
+  "pen",
+  "mug",
+  "other",
+];
 
 /**
  * One subcategory as a section of its own (its groups and totals only), for

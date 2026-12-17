@@ -563,7 +563,8 @@ function groupKey(facts: LineFacts): string {
     // Same paper and the same number of passes print together.
     case "sheet_product": return `sheet::${facts.data.paperName}::${facts.data.sides}`;
     case "mug": return `mug::${facts.data.sku}`;
-    case "notebook": return `nb::${facts.data.sku}`;
+    // UV-DTF covers go on the film, apart from direct UV covers of the same notebook.
+    case "notebook": return facts.data.transfer ? `nb::uvdtf::${facts.data.sku}` : `nb::${facts.data.sku}`;
     case "pen": return `pen::${facts.data.sku}`;
     // Every DTF job prints on the same film, so they share one card and one layout.
     case "dtf": return DTF_GROUP_KEY;
@@ -640,25 +641,37 @@ function notebookFilmMeters(files: readonly { copies: number }[], widthCm: numbe
 }
 
 /**
- * Board section of a line: UV-DTF stickers (UV technique «transfer») apart from direct UV;
- * a notebook printed as UV-DTF (spiral covers) joins them.
+ * Board section of a line. UV and UV-DTF are printed on the same UV printer, so
+ * since 2026-12-17 they share one section «UV» (`uv_print`): UV-DTF lines
+ * (stickers, spiral notebooks, UV-DTF mugs) are its first subcategories
+ * (`boardSubcategoryKey`). Notebooks and pens are UV subcategories too; mug
+ * lines (sublimation mugs) are a subcategory of «Сублимация» (owner, 2026-12-17).
  */
 export function boardSectionKey(pt: ProductType, facts: LineFacts): BoardSectionKey {
-  if (pt === "uv_print" && facts.kind === "uv" && facts.data.transfer) return "uv_dtf";
-  if (pt === "notebook" && facts.kind === "notebook" && facts.data.transfer) return "uv_dtf";
-  // Notebooks and pens are printed on the UV printer: subcategories of «UV-печать»;
-  // mug lines (sublimation mugs) are a subcategory of «Сублимация» (owner, 2026-12-17).
+  void facts;
   if (pt === "notebook" || pt === "pen") return "uv_print";
   if (pt === "mug") return "sublimation_print";
   return pt;
 }
 
+/** The line is printed as UV-DTF (on film, then stuck on / handed over as stickers). */
+export function isUvDtfFacts(facts: LineFacts): boolean {
+  return (facts.kind === "uv" || facts.kind === "notebook") && facts.data.transfer === true;
+}
+
 /**
  * Subcategory of a line inside its section: notebooks, thermoses, pens and UV
  * mugs are done in one go on the UV printer, apart from the other UV items;
- * mugs likewise inside «Сублимация». Same key in UV-DTF.
+ * mugs likewise inside «Сублимация». UV-DTF lines get their own subcategories
+ * by the item the film goes on («UV-DTF · Блокноты» / «Кружки» / «Наклейки» / «Прочие изделия»).
  */
 export function boardSubcategoryKey(facts: LineFacts): BoardSubcategoryKey {
+  if (isUvDtfFacts(facts)) {
+    if (facts.kind === "notebook") return "uv_dtf_notebook";
+    if (facts.kind === "uv" && facts.data.categoryCode === MUGS_CATEGORY_CODE) return "uv_dtf_mug";
+    if (facts.kind === "uv" && facts.data.source === "stickers") return "uv_dtf_sticker";
+    return "uv_dtf_other";
+  }
   if (facts.kind === "notebook") return "notebook";
   // Pen product lines and UV lines on a stock pen.
   if (facts.kind === "pen" || (facts.kind === "uv" && facts.data.categoryCode === PENS_CATEGORY_CODE)) return "pen";
@@ -670,7 +683,7 @@ export function boardSubcategoryKey(facts: LineFacts): BoardSubcategoryKey {
   return "other";
 }
 
-/** The product type a section stands for (UV-DTF is UV print with film). */
+/** The product type a section stands for (every board section is one product type now). */
 function sectionProductType(key: BoardSectionKey): ProductType {
   return key === "uv_dtf" ? "uv_print" : key;
 }
@@ -1015,6 +1028,9 @@ export function groupLines(
 
     const allLines = orderedGroups.flatMap((g) => g.lines);
     const totals = makeAggregate(allLines);
+    // UV-DTF block of the UV section: every UV-DTF line once (film metres for the one film layout).
+    const uvDtfLines = allLines.filter((l) => isUvDtfFacts(l.facts));
+    const uvDtf = uvDtfLines.length > 0 ? { totals: makeAggregate(uvDtfLines) } : undefined;
 
     sections.push({
       key: sectionKey,
@@ -1022,6 +1038,7 @@ export function groupLines(
       groups: orderedGroups,
       totals,
       ...(subcategories ? { subcategories } : {}),
+      ...(uvDtf ? { uvDtf } : {}),
     });
   }
 

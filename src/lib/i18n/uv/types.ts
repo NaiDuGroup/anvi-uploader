@@ -155,6 +155,8 @@ export interface UvDictionary {
     stickers: string;
     transfer: (meters: string) => string;
     section: string;
+    /** Workshop board: the one section of the UV printer (UV + UV-DTF). */
+    boardSection: string;
     clientItem: string;
     white: (layers: number) => string;
     varnish: string;

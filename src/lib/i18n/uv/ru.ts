@@ -166,6 +166,7 @@ export const uvRu: UvDictionary = {
     stickers: "UV-DTF наклейки",
     transfer: (m) => `UV-DTF · плёнка ${m} м`,
     section: "UV-печать",
+    boardSection: "UV",
     clientItem: "изделие клиента",
     white: (layers) => `подложка ×${layers}`,
     varnish: "лак",

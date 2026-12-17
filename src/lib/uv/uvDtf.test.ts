@@ -284,7 +284,10 @@ describe("UV-DTF on the workshop board", () => {
       sentToWorkshopByName: null,
     };
     const [section] = groupLines([order as Parameters<typeof groupLines>[0][number]]);
-    expect(section!.key).toBe("uv_dtf");
+    // UV-DTF is inside the one «UV» section since 2026-12-17: «UV-DTF · Блокноты».
+    expect(section!.key).toBe("uv_print");
+    expect(section!.subcategories?.map((c) => c.key)).toEqual(["uv_dtf_notebook"]);
+    expect(section!.uvDtf?.totals.lineCount).toBe(1);
     expect(section!.groups[0]!.label).toContain("UV-DTF");
     const lines = section!.groups.flatMap((g) => g.lines);
     expect(hasUvDtfLines(lines)).toBe(true);

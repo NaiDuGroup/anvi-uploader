@@ -14,7 +14,7 @@ import {
   type SectionSummary,
   type SectionVolume,
 } from "@/lib/workshopBoard/sectionSummary";
-import { PRODUCT_TYPE_UI } from "./productTypeUi";
+import { PRODUCT_TYPE_UI, boardSectionLabel } from "./productTypeUi";
 
 /** Pipeline statuses first, anything unexpected (e.g. an issue) after them. */
 const STATUS_DISPLAY_ORDER: readonly OrderStatus[] = [
@@ -64,7 +64,7 @@ export function TypeOverviewGrid({ summaries, activeTypes, onSelect, onReset, t 
               activeRingClass={ui.activeRingClass}
               icon={<Icon className="h-4 w-4" aria-hidden />}
               iconClass={ui.accentTextClass}
-              label={ui.label(t)}
+              label={boardSectionLabel(ui, t)}
               lineCount={summary.lineCount}
               byStatus={summary.byStatus}
               footer={formatVolume(summary.volume, t)}

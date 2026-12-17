@@ -25,7 +25,8 @@ import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import { STATUS_VARIANT_MAP, TRIGGER_COLORS } from "@/app/admin/_lib/orderStatus";
 import type { OrderStatus } from "@/lib/validations";
 import { isLineProductionStatus, type LineProductionStatus } from "@/lib/orderLineProductionStatus";
-import { lineTypeKey, lineTypeLabel, PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
+import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
+import { boardLineTypeTitle } from "@/lib/workshopBoard/lineTypeTitle";
 import { visibleHistoryEntries } from "@/lib/orderHistoryFormat";
 import { ordersListSearchHref } from "@/lib/workshopBoard/orderOverviewAccess";
 import type { WorkshopOrderOverview, WorkshopOrderOverviewLine } from "@/lib/workshopBoard/orderOverviewTypes";
@@ -377,8 +378,9 @@ function OverviewLine({
 }) {
   const { t } = useLanguageStore();
   const p = t.orderPanel;
-  const key = lineTypeKey(line.productType);
-  const TypeIcon = key ? PRODUCT_TYPE_ICONS[key] : null;
+  // UV-DTF notebook / mug: «Блокнот · UV-DTF», like the order card heading.
+  const typeTitle = boardLineTypeTitle(line.productType, line.board?.facts, t);
+  const TypeIcon = typeTitle ? PRODUCT_TYPE_ICONS[typeTitle.key] : null;
   const status: LineProductionStatus = isLineProductionStatus(line.lineStatus) ? line.lineStatus : "WAITING";
   return (
     <li
@@ -402,10 +404,10 @@ function OverviewLine({
             onOpen={() => requestOpenLineThread({ orderId, orderNumber, lineId: line.orderLineId })}
           />
         ) : null}
-        {TypeIcon && key ? (
+        {TypeIcon && typeTitle ? (
           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-700">
             <TypeIcon className="h-3 w-3 shrink-0 text-gray-500" aria-hidden />
-            {lineTypeLabel(key, t)}
+            {typeTitle.label}
           </span>
         ) : null}
         <span
