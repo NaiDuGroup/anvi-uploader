@@ -28,6 +28,16 @@ describe("serializeClientMessage", () => {
     expect(dto.isStaff).toBe(false);
   });
 
+  it("cabinet: staff names are not sent (the client sees «Студия»), the client's own name stays", () => {
+    expect(serializeClientMessage(baseRaw, "x", { hideStaffNames: true }).authorName).toBe("");
+    const cust = serializeClientMessage(
+      { ...baseRaw, userId: "u-cust", user: { name: "Ivan", displayName: null, role: "customer" } },
+      "u-cust",
+      { hideStaffNames: true },
+    );
+    expect(cust.authorName).toBe("Ivan");
+  });
+
   it("marks the requesting user's own message as isOwn", () => {
     const dto = serializeClientMessage(baseRaw, "u-staff");
     expect(dto.isOwn).toBe(true);

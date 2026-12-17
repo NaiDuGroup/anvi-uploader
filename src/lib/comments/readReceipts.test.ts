@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   WHOLE_ORDER_THREAD_KEY,
-  chatReadAt,
-  effectiveReadAt,
+  chatSeenAt,
+  effectiveSeenThrough,
+  formatClockTime,
   formatReadTime,
+  newestCreatedAt,
+  readStatus,
+  viewWatermarkToSend,
   hasReadMessage,
   lastMessageId,
   namesSummary,
@@ -23,6 +27,9 @@ const T0 = "2026-12-18T10:00:00.000Z";
 const T1 = "2026-12-18T10:05:00.000Z";
 const T2 = "2026-12-18T10:10:00.000Z";
 const T3 = "2026-12-18T10:15:00.000Z";
+const T4 = "2026-12-18T10:20:00.000Z";
+/** Seen up to `through`, reached at `at` (defaults: a minute later). */
+const mark = (through: string, at?: string) => ({ through, at: at ?? new Date(Date.parse(through) + 60_000).toISOString() });
 
 function msg(p: Partial<ReceiptMessage> & { id: string }): ReceiptMessage {
   return {
@@ -48,38 +55,78 @@ describe("threadKeyOf (NULL line = one key)", () => {
   });
 });
 
-describe("read evaluation per thread", () => {
+describe("read evaluation per thread (watermarks)", () => {
   const reads: ThreadReads = {
-    "line-1": { ivan: T2 },
-    "line-3": { viktor: T0 },
-    "": { viktor: T3 },
+    "line-1": { ivan: mark(T2) },
+    "line-3": { viktor: mark(T0) },
+    "": { viktor: mark(T3) },
   };
 
-  it("a line read covers only that line", () => {
+  it("a line watermark covers only that line", () => {
     expect(hasReadMessage(reads, "ivan", { createdAt: T1, orderLineId: "line-1" })).toBe(true);
     expect(hasReadMessage(reads, "ivan", { createdAt: T1, orderLineId: "line-3" })).toBe(false);
     // «Весь заказ» messages are seen only in «Весь заказ».
     expect(hasReadMessage(reads, "ivan", { createdAt: T1, orderLineId: null })).toBe(false);
   });
 
-  it("a read older than the message does not count", () => {
-    expect(hasReadMessage(reads, "ivan", { createdAt: T3, orderLineId: "line-1" })).toBe(false);
+  it("a message newer than the watermark is not seen — even if the read happened later", () => {
+    // Watermark T2 reached at T4 (a poll at T4 that showed messages up to T2): a T3 message was not on screen.
+    const late: ThreadReads = { "line-1": { ivan: mark(T2, T4) } };
+    expect(hasReadMessage(late, "ivan", { createdAt: T3, orderLineId: "line-1" })).toBe(false);
   });
 
-  it("the «Весь заказ» view reads every thread", () => {
+  it("the «Весь заказ» watermark covers every thread", () => {
     expect(hasReadMessage(reads, "viktor", { createdAt: T2, orderLineId: "line-3" })).toBe(true);
     expect(hasReadMessage(reads, "viktor", { createdAt: T2, orderLineId: "line-1" })).toBe(true);
     expect(hasReadMessage(reads, "viktor", { createdAt: T2, orderLineId: null })).toBe(true);
-    expect(effectiveReadAt(reads, "viktor", "line-3")).toBe(T3);
+    expect(effectiveSeenThrough(reads, "viktor", "line-3")).toBe(T3);
   });
 
-  it("the read exactly at the message time counts", () => {
+  it("the message exactly at the watermark counts", () => {
     expect(hasReadMessage(reads, "ivan", { createdAt: T2, orderLineId: "line-1" })).toBe(true);
   });
 
-  it("nobody else has read anything", () => {
-    expect(effectiveReadAt(reads, "andrey", "line-1")).toBeNull();
+  it("the time shown = the earliest move among the watermarks that cover it", () => {
+    const r: ThreadReads = { "line-1": { ivan: mark(T2, T3) }, "": { ivan: mark(T4, T4) } };
+    expect(readStatus(r, "ivan", { createdAt: T1, orderLineId: "line-1" })).toEqual({ kind: "read", at: T3 });
+  });
+
+  it("a deleted line's watermark makes its old messages (now «Весь заказ») unknown, not «not seen»", () => {
+    const r: ThreadReads = { "gone-line": { ivan: mark(T2) } };
+    const msg = { createdAt: T1, orderLineId: null };
+    expect(readStatus(r, "ivan", msg, new Set(["line-1"])).kind).toBe("unknown");
+    expect(readStatus(r, "ivan", { createdAt: T3, orderLineId: null }, new Set(["line-1"])).kind).toBe("unread");
+    // Without the list of live lines nothing is guessed.
+    expect(readStatus(r, "ivan", msg).kind).toBe("unread");
+  });
+
+  it("nobody else has seen anything", () => {
+    expect(effectiveSeenThrough(reads, "andrey", "line-1")).toBeNull();
     expect(hasReadMessage({}, "ivan", { createdAt: T0, orderLineId: null })).toBe(false);
+  });
+});
+
+describe("viewWatermarkToSend (no write when nothing moves)", () => {
+  const messages = [
+    { createdAt: T1, orderLineId: "line-1" },
+    { createdAt: T2, orderLineId: null },
+    { createdAt: T3, orderLineId: "line-1" },
+  ];
+  it("sends the newest message shown in the view when it is newer than the watermark", () => {
+    expect(viewWatermarkToSend({ reads: {}, meId: "me", view: "line-1", messages })).toBe(T3);
+    expect(viewWatermarkToSend({ reads: {}, meId: "me", view: null, messages })).toBe(T3);
+    expect(viewWatermarkToSend({ reads: { "line-1": { me: mark(T1) } }, meId: "me", view: "line-1", messages })).toBe(T3);
+  });
+  it("nothing when already seen (own thread or a newer «Весь заказ» watermark)", () => {
+    expect(viewWatermarkToSend({ reads: { "line-1": { me: mark(T3) } }, meId: "me", view: "line-1", messages })).toBeNull();
+    expect(viewWatermarkToSend({ reads: { "": { me: mark(T3) } }, meId: "me", view: "line-1", messages })).toBeNull();
+    expect(viewWatermarkToSend({ reads: { "": { me: mark(T3) } }, meId: "me", view: null, messages })).toBeNull();
+  });
+  it("a line watermark does not stand for «Весь заказ»", () => {
+    expect(viewWatermarkToSend({ reads: { "line-1": { me: mark(T3) } }, meId: "me", view: null, messages })).toBe(T3);
+  });
+  it("an empty thread sends nothing", () => {
+    expect(viewWatermarkToSend({ reads: {}, meId: "me", view: "line-9", messages })).toBeNull();
   });
 });
 
@@ -155,7 +202,7 @@ describe("receiptFor", () => {
   ];
 
   it("splits read / unread; last read time = latest among readers", () => {
-    const reads: ThreadReads = { "line-1": { ivan: T2, andrey: T0 }, "": { viktor: T3 } };
+    const reads: ThreadReads = { "line-1": { ivan: mark(T2, T2), andrey: mark(T0, T0) }, "": { viktor: mark(T3, T3) } };
     const r = receiptFor({ createdAt: T1, orderLineId: "line-1" }, people, reads)!;
     expect(r.read.map((p) => p.userId)).toEqual(["ivan", "viktor"]);
     expect(r.read.map((p) => p.readAt)).toEqual([T2, T3]);
@@ -170,8 +217,10 @@ describe("receiptFor", () => {
     expect(r.lastReadAt).toBeNull();
   });
 
-  it("nobody to report on: null", () => {
+  it("nobody to report on: null (also when everyone is «unknown»)", () => {
     expect(receiptFor({ createdAt: T1 }, [], {})).toBeNull();
+    const r: ThreadReads = { "gone-line": { ivan: mark(T2) } };
+    expect(receiptFor({ createdAt: T1, orderLineId: null }, [{ userId: "ivan", name: "Иван" }], r, new Set())).toBeNull();
   });
 });
 
@@ -214,6 +263,10 @@ describe("texts", () => {
     expect(inboxEn.receiptReadBy("Ivan, Viktor", 2)).toBe("Read by Ivan, Viktor");
     expect(inboxRu.receiptReadByClient("14:05")).toBe("Прочитано клиентом · 14:05");
     expect(inboxRu.receiptReadByStudio("14:05")).toBe("Прочитано студией · 14:05");
+    expect(inboxRu.receiptReadHeading(1)).toBe("Прочитал(а)");
+    expect(inboxRu.receiptReadHeading(2)).toBe("Прочитали");
+    expect(inboxRu.receiptUnreadHeading(1)).toBe("Ещё не видел(а)");
+    expect(inboxRo.receiptReadHeading(1)).toBe("A citit");
   });
 
   it("formatReadTime: time today, «dd.mm hh:mm» on another day", () => {
@@ -221,15 +274,30 @@ describe("texts", () => {
     expect(formatReadTime(new Date(2026, 11, 18, 15, 42), now)).toBe("15:42");
     expect(formatReadTime(new Date(2026, 11, 15, 17, 25), now)).toBe("15.12 17:25");
     expect(formatReadTime("not a date", now)).toBe("");
+    // Bubble times: the same 24 h clock in every language.
+    expect(formatClockTime(new Date(2026, 11, 18, 0, 19))).toBe("00:19");
+    expect(formatClockTime(new Date(2026, 11, 18, 17, 5))).toBe("17:05");
   });
 });
 
 describe("client chat", () => {
-  it("chatReadAt: the other side's read counts only if not older than the message", () => {
-    expect(chatReadAt({ createdAt: T1 }, T2)).toBe(T2);
-    expect(chatReadAt({ createdAt: T2 }, T1)).toBeNull();
-    expect(chatReadAt({ createdAt: new Date(T1) }, T1)).toBe(T1);
-    expect(chatReadAt({ createdAt: T1 }, null)).toBeNull();
+  it("chatSeenAt: the earliest move among the watermarks that cover the message", () => {
+    expect(chatSeenAt({ createdAt: T1 }, [{ seenThrough: T2, seenAt: T3 }])).toBe(T3);
+    expect(chatSeenAt({ createdAt: T2 }, [{ seenThrough: T1, seenAt: T4 }])).toBeNull();
+    expect(
+      chatSeenAt({ createdAt: new Date(T1) }, [
+        { seenThrough: new Date(T3), seenAt: new Date(T4) },
+        { seenThrough: new Date(T1), seenAt: new Date(T2) },
+      ]),
+    ).toBe(T2);
+    expect(chatSeenAt({ createdAt: T1 }, [])).toBeNull();
+  });
+  it("newestCreatedAt is capped by what was on screen", () => {
+    const list = [{ createdAt: T1 }, { createdAt: T3 }, { createdAt: T2 }];
+    expect(newestCreatedAt(list)?.toISOString()).toBe(T3);
+    expect(newestCreatedAt(list, new Date(T2))?.toISOString()).toBe(T2);
+    expect(newestCreatedAt(list, new Date(T0))).toBeNull();
+    expect(newestCreatedAt([])).toBeNull();
   });
   it("lastMessageId finds the last message of one side", () => {
     const list = [

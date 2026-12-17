@@ -2,41 +2,82 @@
  * «Прочитали: Иван, Виктор · 15:42» receipts of the staff discussion
  * (pure helpers, no DB — shared by the API, the panel and the tests).
  *
- * Reads are kept per THREAD (`comment_thread_reads`): the time a user last
- * viewed one line's thread, or the «Весь заказ» view (thread key `""`), which
- * shows every message of the order and so reads every thread.
+ * Reads are WATERMARKS per thread (`comment_thread_reads`): `through` = the
+ * newest message of the thread that was on the user's screen, `at` = when the
+ * watermark last moved (the time shown). Thread key = the line id, or `""` for
+ * the «Весь заказ» view, which shows every message and so covers every thread.
  *
- * A user has read a message when their read of the message's thread — or of
- * «Весь заказ» — is not older than the message.
+ * A user has seen a message when the watermark of its thread — or of
+ * «Весь заказ» — is not older than the message (`createdAt <= through`).
  */
 
 /** Thread key of «Весь заказ» (no line). */
 export const WHOLE_ORDER_THREAD_KEY = "";
 
-/** `comment_thread_reads.thread_key` for a line id (null = «Весь заказ»). Same rule as the DB CHECK. */
+/** `comment_thread_reads.thread_key` for a line id (null = «Весь заказ»). */
 export function threadKeyOf(orderLineId: string | null | undefined): string {
   return orderLineId ?? WHOLE_ORDER_THREAD_KEY;
 }
 
-/** threadKey → userId → readAt (ISO). Sent once per load, not per message. */
-export type ThreadReads = Record<string, Record<string, string>>;
+/** One watermark: seen up to `through`, which it reached at `at` (ISO times). */
+export type ReadMark = { through: string; at: string };
 
-/** The latest of two ISO times (either may be missing). */
-function laterIso(a: string | null | undefined, b: string | null | undefined): string | null {
-  if (!a) return b ?? null;
-  if (!b) return a;
-  return Date.parse(a) >= Date.parse(b) ? a : b;
+/** threadKey → userId → watermark. Sent once per load, not per message. */
+export type ThreadReads = Record<string, Record<string, ReadMark>>;
+
+const ms = (iso: string | Date) => (typeof iso === "string" ? Date.parse(iso) : iso.getTime());
+
+/** The watermarks that apply to messages of `orderLineId`: its own thread + «Весь заказ». */
+function marksFor(reads: ThreadReads, userId: string, orderLineId: string | null | undefined): ReadMark[] {
+  const out: ReadMark[] = [];
+  const whole = reads[WHOLE_ORDER_THREAD_KEY]?.[userId];
+  if (whole) out.push(whole);
+  if (orderLineId) {
+    const own = reads[orderLineId]?.[userId];
+    if (own) out.push(own);
+  }
+  return out;
 }
 
+/** How far `userId` has seen the messages of the thread of `orderLineId` (null = nothing yet). */
+export function effectiveSeenThrough(
+  reads: ThreadReads,
+  userId: string,
+  orderLineId: string | null | undefined,
+): string | null {
+  let best: string | null = null;
+  for (const m of marksFor(reads, userId, orderLineId)) if (!best || ms(m.through) > ms(best)) best = m.through;
+  return best;
+}
+
+export type ReadStatus = { kind: "read"; at: string } | { kind: "unread" } | { kind: "unknown" };
+
 /**
- * When `userId` last saw the messages of the thread of `orderLineId`: their
- * read of that thread or of «Весь заказ», whichever is later. A message
- * without a line is seen only in «Весь заказ».
+ * Has `userId` seen `msg`? `read.at` = the earliest move among the watermarks
+ * that cover it. `unknown`: a «Весь заказ» message the user may have seen in a
+ * line thread that has since been deleted (its messages fell back to
+ * «Весь заказ») — neither claimed read nor «not seen».
  */
-export function effectiveReadAt(reads: ThreadReads, userId: string, orderLineId: string | null | undefined): string | null {
-  const whole = reads[WHOLE_ORDER_THREAD_KEY]?.[userId];
-  if (!orderLineId) return whole ?? null;
-  return laterIso(reads[orderLineId]?.[userId], whole);
+export function readStatus(
+  reads: ThreadReads,
+  userId: string,
+  msg: { createdAt: string; orderLineId?: string | null },
+  liveLineIds?: ReadonlySet<string>,
+): ReadStatus {
+  const created = ms(msg.createdAt);
+  let at: string | null = null;
+  for (const m of marksFor(reads, userId, msg.orderLineId)) {
+    if (ms(m.through) >= created && (!at || ms(m.at) < ms(at))) at = m.at;
+  }
+  if (at) return { kind: "read", at };
+  if (!msg.orderLineId && liveLineIds) {
+    for (const [key, byUser] of Object.entries(reads)) {
+      if (key === WHOLE_ORDER_THREAD_KEY || liveLineIds.has(key)) continue;
+      const m = byUser[userId];
+      if (m && ms(m.through) >= created) return { kind: "unknown" };
+    }
+  }
+  return { kind: "unread" };
 }
 
 export function hasReadMessage(
@@ -44,8 +85,30 @@ export function hasReadMessage(
   userId: string,
   msg: { createdAt: string; orderLineId?: string | null },
 ): boolean {
-  const at = effectiveReadAt(reads, userId, msg.orderLineId);
-  return at !== null && Date.parse(at) >= Date.parse(msg.createdAt);
+  return readStatus(reads, userId, msg).kind === "read";
+}
+
+/**
+ * The panel is about to load while showing `view` (a line id, null =
+ * «Весь заказ»): the watermark to send (`through`), or null when nothing on
+ * screen is newer than what the reader has already seen there (no write).
+ */
+export function viewWatermarkToSend(input: {
+  reads: ThreadReads;
+  meId: string;
+  view: string | null;
+  messages: readonly { createdAt: string; orderLineId?: string | null }[];
+}): string | null {
+  const { reads, meId, view, messages } = input;
+  let newest: string | null = null;
+  for (const m of messages) {
+    if (view && (m.orderLineId ?? null) !== view) continue;
+    if (!newest || ms(m.createdAt) > ms(newest)) newest = m.createdAt;
+  }
+  if (!newest) return null;
+  // «Весь заказ» moves only its own watermark; a line view is already covered by a newer «Весь заказ» one.
+  const current = view ? effectiveSeenThrough(reads, meId, view) : (reads[WHOLE_ORDER_THREAD_KEY]?.[meId]?.through ?? null);
+  return current && ms(current) >= ms(newest) ? null : newest;
 }
 
 export type ReceiptMessage = {
@@ -113,21 +176,25 @@ export type Receipt = {
   lastReadAt: string | null;
 };
 
-/** Read / unread split of `people` for one message. Null when there is nobody to report on. */
+/**
+ * Read / unread split of `people` for one message (people with an `unknown`
+ * status are left out). Null when there is nobody to report on.
+ */
 export function receiptFor(
   msg: { createdAt: string; orderLineId?: string | null },
   people: readonly { userId: string; name: string }[],
   reads: ThreadReads,
+  liveLineIds?: ReadonlySet<string>,
 ): Receipt | null {
-  if (people.length === 0) return null;
   const read: ReceiptPerson[] = [];
   const unread: ReceiptPerson[] = [];
   for (const p of people) {
-    const at = effectiveReadAt(reads, p.userId, msg.orderLineId);
-    if (at !== null && Date.parse(at) >= Date.parse(msg.createdAt)) read.push({ ...p, readAt: at });
-    else unread.push({ ...p, readAt: null });
+    const st = readStatus(reads, p.userId, msg, liveLineIds);
+    if (st.kind === "read") read.push({ ...p, readAt: st.at });
+    else if (st.kind === "unread") unread.push({ ...p, readAt: null });
   }
-  read.sort((a, b) => Date.parse(a.readAt!) - Date.parse(b.readAt!));
+  if (read.length === 0 && unread.length === 0) return null;
+  read.sort((a, b) => ms(a.readAt!) - ms(b.readAt!));
   unread.sort((a, b) => a.name.localeCompare(b.name, "ru"));
   const lastReadAt = read.length ? read[read.length - 1].readAt : null;
   return { read, unread, lastReadAt };
@@ -166,13 +233,43 @@ export function formatReadTime(at: string | Date, now: Date = new Date()): strin
   return sameDay ? time : `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${time}`;
 }
 
+/** «14:20» — 24 h clock in local time, the same in every language (bubble times). */
+export function formatClockTime(at: string | Date): string {
+  const d = typeof at === "string" ? new Date(at) : at;
+  if (!Number.isFinite(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /**
- * Client chat (one channel per order, no threads): did the other side read
- * `msg`? `otherReadAt` = the latest read of the other side (client / studio).
+ * Client chat (one channel per order, no threads): when the other side first
+ * saw `target` — the earliest move among their watermarks that cover it
+ * (null = not yet).
  */
-export function chatReadAt(msg: { createdAt: string | Date }, otherReadAt: string | null | undefined): string | null {
-  if (!otherReadAt) return null;
-  return Date.parse(otherReadAt) >= new Date(msg.createdAt).getTime() ? otherReadAt : null;
+export function chatSeenAt(
+  target: { createdAt: string | Date },
+  marks: readonly { seenThrough: string | Date; seenAt: string | Date }[],
+): string | null {
+  const created = ms(target.createdAt);
+  let at: number | null = null;
+  for (const m of marks) {
+    if (ms(m.seenThrough) >= created && (at === null || ms(m.seenAt) < at)) at = ms(m.seenAt);
+  }
+  return at === null ? null : new Date(at).toISOString();
+}
+
+/** The newest `createdAt` of `messages`, capped by `cap` (messages after it were not on screen). */
+export function newestCreatedAt(
+  messages: readonly { createdAt: string | Date }[],
+  cap?: Date | null,
+): Date | null {
+  let best: number | null = null;
+  const limit = cap ? cap.getTime() : Infinity;
+  for (const m of messages) {
+    const t = ms(m.createdAt);
+    if (t <= limit && (best === null || t > best)) best = t;
+  }
+  return best === null ? null : new Date(best);
 }
 
 /** Id of the last message matching `pred` (the receipt goes under it). */

@@ -82,10 +82,9 @@ export type InboxDictionary = {
   receiptNotSeen: (names: string, n: number) => string;
   /** «и ещё 2» after the first names. */
   receiptMore: (n: number) => string;
-  /** Button title / aria-label: opens the full list. */
-  receiptDetails: string;
-  receiptReadHeading: string;
-  receiptUnreadHeading: string;
+  /** List headings: «Прочитал(а)» for one person, «Прочитали» for more. */
+  receiptReadHeading: (n: number) => string;
+  receiptUnreadHeading: (n: number) => string;
   /** Client chat, staff side: «Прочитано клиентом · 14:05». */
   receiptReadByClient: (time: string) => string;
   receiptNotReadByClient: string;

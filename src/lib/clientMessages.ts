@@ -21,7 +21,7 @@ export type ClientMessageDTO = {
   isStaff: boolean;
   /** True when the author is the requesting user. */
   isOwn: boolean;
-  /** Author's display name. The cabinet UI hides this for staff (shows "Studio"). */
+  /** Author's display name. Empty for staff in the cabinet API (the client sees «Студия», never who). */
   authorName: string;
   /** Photos (the message may be photo-only: `text` is then ""). */
   attachments: AttachmentDTO[];
@@ -49,15 +49,17 @@ export const clientMessageUserInclude = {
 export function serializeClientMessage(
   m: RawClientMessage,
   currentUserId: string,
+  opts: { hideStaffNames?: boolean } = {},
 ): ClientMessageDTO {
+  const isStaff = m.user.role !== "customer";
   return {
     id: m.id,
     text: m.text,
     createdAt: m.createdAt,
     editedAt: m.editedAt,
-    isStaff: m.user.role !== "customer",
+    isStaff,
     isOwn: m.userId === currentUserId,
-    authorName: m.user.displayName ?? m.user.name,
+    authorName: isStaff && opts.hideStaffNames ? "" : (m.user.displayName ?? m.user.name),
     attachments: (m.attachments ?? []).map(toAttachmentDto),
   };
 }

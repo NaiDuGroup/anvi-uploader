@@ -34,7 +34,8 @@ import type { AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
-import { chatReadAt, lastMessageId } from "@/lib/comments/readReceipts";
+import { lastMessageId } from "@/lib/comments/readReceipts";
+import { chatSeenQuery, onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -1131,8 +1132,8 @@ function OrderMessagesSection({
   locale: string;
 }) {
   const [messages, setMessages] = useState<ClientMessageDTO[] | null>(null);
-  /** When the studio last read this chat (never who). */
-  const [studioReadAt, setStudioReadAt] = useState<string | null>(null);
+  /** When the studio first saw the client's last message (never who). */
+  const [receipt, setReceipt] = useState<{ messageId: string; seenAt: string | null } | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   /** Why the last send failed; the typed text stays in the box. */
@@ -1150,46 +1151,65 @@ function OrderMessagesSection({
   );
 
   const sectionRef = useRef<HTMLElement | null>(null);
-  /** The chat is on screen (on a phone it sits below the order lines). */
+  /** At least a fifth of the chat is on screen (on a phone it sits below the order lines). */
   const inViewRef = useRef(false);
+  /** The messages on screen, for the next load's `through`. */
+  const shownRef = useRef<ClientMessageDTO[]>([]);
+  shownRef.current = messages ?? [];
+  const lastSeenSentRef = useRef(false);
+  const looking = () => inViewRef.current && readerIsAttending();
 
   const fetchMessages = useCallback(async () => {
     try {
-      // Only a chat the client can see counts as read («Прочитано клиентом» for the studio).
-      const seen = inViewRef.current && document.visibilityState === "visible";
-      const res = await fetch(`/api/cabinet/orders/${orderId}/messages?receipt=1${seen ? "" : "&seen=0"}`);
+      // Read only while the chat is on screen and someone is looking («Прочитано клиентом» for the studio).
+      const seen = inViewRef.current && readerIsAttending();
+      lastSeenSentRef.current = seen;
+      const res = await fetch(`/api/cabinet/orders/${orderId}/messages?receipt=1${chatSeenQuery(seen, shownRef.current)}`);
       if (res.ok) {
-        const data = (await res.json()) as { messages: ClientMessageDTO[]; receipt: { studioReadAt: string | null } };
+        const data = (await res.json()) as {
+          messages: ClientMessageDTO[];
+          receipt: { messageId: string; seenAt: string | null } | null;
+        };
         setMessages(data.messages);
-        setStudioReadAt(data.receipt.studioReadAt);
+        setReceipt(data.receipt);
       }
     } catch {
       /* ignore polling errors */
     }
   }, [orderId]);
 
-  useEffect(() => {
-    fetchMessages();
-  }, [fetchMessages]);
-
-  // Scrolled into view: read now (marks the chat read), not at the next poll.
+  // The first load waits for the observer's first answer (one request, already knowing
+  // whether the chat is on screen); later: scrolled into view → read now.
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver === "undefined") {
       inViewRef.current = true;
+      void fetchMessages();
       return;
     }
+    let first = true;
     const io = new IntersectionObserver(
       ([entry]) => {
         const was = inViewRef.current;
-        inViewRef.current = entry.isIntersecting;
-        if (!was && entry.isIntersecting) void fetchMessages();
+        // WebKit may report isIntersecting for a sliver: check the ratio too.
+        inViewRef.current = entry.isIntersecting && entry.intersectionRatio >= 0.2;
+        if (first || (!was && inViewRef.current)) void fetchMessages();
+        first = false;
       },
-      { threshold: 0.2 },
+      { threshold: [0, 0.2] },
     );
     io.observe(el);
     return () => io.disconnect();
   }, [fetchMessages]);
+
+  // Back at the screen after a pause: read it now, not at the next poll.
+  useEffect(
+    () =>
+      onReaderInput(() => {
+        if (!lastSeenSentRef.current && looking()) void fetchMessages();
+      }),
+    [fetchMessages],
+  );
 
   // Pauses in a hidden/idle tab so the database can sleep.
   useIdlePolling(fetchMessages, 15000);
@@ -1216,7 +1236,12 @@ function OrderMessagesSection({
       const res = await fetch(`/api/cabinet/orders/${orderId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: trimmed, attachments: photos.payload() }),
+        body: JSON.stringify({
+          text: trimmed,
+          attachments: photos.payload(),
+          // Writing = having seen the chat up to its newest message on screen.
+          seenThrough: shownRef.current.length ? shownRef.current[shownRef.current.length - 1].createdAt : undefined,
+        }),
       });
       if (res.ok) {
         const msg = (await res.json()) as ClientMessageDTO;
@@ -1276,9 +1301,9 @@ function OrderMessagesSection({
               time={timeFormatter.format(new Date(m.createdAt))}
               onOpenPhoto={(index) => setViewer({ photos: m.attachments ?? [], index })}
               receipt={
-                m.id === receiptMessageId ? (
+                m.id === receiptMessageId && receipt ? (
                   <ChatReadReceipt
-                    readAt={chatReadAt(m, studioReadAt)}
+                    readAt={receipt.messageId === m.id ? receipt.seenAt : null}
                     readText={t.inbox.receiptReadByStudio}
                     unreadText={t.inbox.receiptNotReadByStudio}
                   />

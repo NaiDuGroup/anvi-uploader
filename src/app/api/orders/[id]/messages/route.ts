@@ -8,15 +8,25 @@ import {
 } from "@/lib/clientMessages";
 import { z } from "zod";
 import { createClientMessageWithPhotos } from "@/lib/discussions/photosServer";
-import { loadClientChatReads } from "@/lib/comments/readReceiptsDb";
+import { clientChatReceipt, markClientChatRead, orderClientHasCabinet } from "@/lib/comments/readReceiptsDb";
+import { lastMessageId, newestCreatedAt } from "@/lib/comments/readReceipts";
+
+/** `through` / `seenThrough` from the client: the newest message on its screen. */
+function parseCap(v: unknown): Date | null {
+  return typeof v === "string" && Number.isFinite(Date.parse(v)) ? new Date(v) : null;
+}
 
 /**
  * Staff side of the client-message channel. Separate from the internal
  * `Comment` thread — these messages are visible to the order's client in their
  * cabinet. Auth is staff-only (admin / superadmin / workshop).
  *
- * `?receipt=1` answers `{ messages, receipt: { clientReadAt } }` — when the
- * client last read the chat («Прочитано клиентом · 14:05»).
+ * - `?seen=1[&through=<iso>]`: someone is looking at the chat — besides the
+ *   unread badge, the receipt watermark moves to the newest message shown.
+ *   `?seen=0`: the panel is not looked at — nothing is marked read.
+ *   No `seen` (old clients): only the unread badge, as before.
+ * - `?receipt=1`: answers `{ messages, receipt }`; `receipt` = when the client
+ *   first saw the last studio message (`null` when the client has no cabinet).
  */
 export async function GET(
   request: NextRequest,
@@ -28,28 +38,41 @@ export async function GET(
   }
 
   const { id: orderId } = await params;
+  const sp = request.nextUrl.searchParams;
+  const seen = sp.get("seen");
 
   const order = await prisma.order.findUnique({ where: { id: orderId } });
   if (!order || order.deletedAt) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
+  // Taken before the messages are loaded: a message committed meanwhile is never counted as read.
+  const readAt = new Date();
   const messages = await prisma.clientMessage.findMany({
     where: { orderId },
     include: clientMessageUserInclude,
     orderBy: { createdAt: "asc" },
   });
 
-  await prisma.clientMessageRead.upsert({
-    where: { orderId_userId: { orderId, userId: user.id } },
-    update: { readAt: new Date() },
-    create: { orderId, userId: user.id },
-  });
-
   const dtos = messages.map((m) => serializeClientMessage(m, user.id));
-  if (request.nextUrl.searchParams.get("receipt") !== "1") return NextResponse.json(dtos);
-  const { clientReadAt } = await loadClientChatReads(orderId);
-  return NextResponse.json({ messages: dtos, receipt: { clientReadAt } });
+  const wantReceipt = sp.get("receipt") === "1";
+  const targetId = lastMessageId(dtos, (m) => m.isStaff);
+  const target = messages.find((m) => m.id === targetId) ?? null;
+  const [, receipt, hasCabinet] = await Promise.all([
+    seen === "0"
+      ? null
+      : markClientChatRead(prisma, {
+          orderId,
+          userId: user.id,
+          readAt,
+          seenThrough: seen === "1" ? newestCreatedAt(messages, parseCap(sp.get("through"))) : null,
+        }),
+    wantReceipt ? clientChatReceipt(orderId, target, "customer") : null,
+    wantReceipt ? orderClientHasCabinet(orderId) : false,
+  ]);
+
+  if (!wantReceipt) return NextResponse.json(dtos);
+  return NextResponse.json({ messages: dtos, receipt: hasCabinet ? receipt : null });
 }
 
 export async function POST(
@@ -71,6 +94,8 @@ export async function POST(
   try {
     const body = await request.json();
     const { text, attachments } = clientMessageSchema.parse(body);
+    // The newest message that was on the writer's screen (they saw the chat up to it).
+    const seenCap = parseCap((body as { seenThrough?: unknown })?.seenThrough);
 
     const created = await createClientMessageWithPhotos({ orderId, userId: user.id, text, attachments });
     if (!created.ok) {
@@ -78,10 +103,11 @@ export async function POST(
     }
     const message = created.message;
 
-    await prisma.clientMessageRead.upsert({
-      where: { orderId_userId: { orderId, userId: user.id } },
-      update: { readAt: new Date() },
-      create: { orderId, userId: user.id },
+    await markClientChatRead(prisma, {
+      orderId,
+      userId: user.id,
+      readAt: new Date(),
+      seenThrough: seenCap && seenCap.getTime() <= message.createdAt.getTime() ? seenCap : null,
     });
 
     return NextResponse.json(serializeClientMessage(message, user.id), {

@@ -16,7 +16,15 @@ import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import { resolvedLineIds, threadSummaries, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
 import { notifyLineThreadsChanged } from "@/lib/comments/openThreadEvent";
-import { receiptFor, receiptTargets, relevantPeople, type ThreadReads } from "@/lib/comments/readReceipts";
+import {
+  formatClockTime,
+  receiptFor,
+  receiptTargets,
+  relevantPeople,
+  viewWatermarkToSend,
+  type ThreadReads,
+} from "@/lib/comments/readReceipts";
+import { onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
 import { ThreadReadReceipt } from "@/components/discussions/ReadReceipt";
 import {
   ResolveThreadButton,
@@ -226,9 +234,17 @@ export default function CommentPanel({
   /** Read receipts: thread key → user → when they last viewed it. */
   const [reads, setReads] = useState<ThreadReads>({});
   const [activeLine, setActiveLine] = useState<string | null>(initialLineId);
-  /** The thread on screen, for the next load's `view=` (a gone line counts as «Весь заказ» on the server). */
-  const activeLineRef = useRef<string | null>(initialLineId);
-  activeLineRef.current = activeLine;
+  /**
+   * What the next load needs to decide on `view=` (receipts): the thread on
+   * screen and what the panel shows now. Refs, so polling keeps one callback.
+   */
+  const viewStateRef = useRef<{
+    activeLine: string | null;
+    lineIds: string[] | null;
+    messages: CommentMessage[];
+    reads: ThreadReads;
+    meId: string | null;
+  }>({ activeLine: initialLineId, lineIds: null, messages: [], reads: {}, meId: null });
   const [targetLine, setTargetLine] = useState<string | null>(initialLineId);
   const [threadBusy, setThreadBusy] = useState(false);
   const [text, setText] = useState("");
@@ -273,12 +289,26 @@ export default function CommentPanel({
   /** The first load of an order reads it: the «Входящие» counter refreshes once. */
   const notifiedOrderRef = useRef<string | null>(null);
 
+  /**
+   * `&view=…&through=…` when someone is looking at the panel AND it shows a
+   * message newer than what they have seen there (else nothing: no write).
+   * Before the first answer: the view only (the server caps it by what it returns).
+   */
+  const viewParams = useCallback((): string => {
+    if (!readerIsAttending()) return "";
+    const st = viewStateRef.current;
+    // A line that is gone shows «Весь заказ» (the server falls back the same way).
+    const view = st.activeLine && (!st.lineIds || st.lineIds.includes(st.activeLine)) ? st.activeLine : null;
+    const viewParam = `&view=${encodeURIComponent(view ?? "all")}`;
+    if (!st.lineIds) return viewParam;
+    if (!st.meId) return "";
+    const through = viewWatermarkToSend({ reads: st.reads, meId: st.meId, view, messages: st.messages });
+    return through ? `${viewParam}&through=${encodeURIComponent(through)}` : "";
+  }, []);
+
   const fetchComments = useCallback(async () => {
     try {
-      // Only a panel someone can see marks the thread as read («Прочитали: …»).
-      const onScreen = typeof document === "undefined" || document.visibilityState === "visible";
-      const view = onScreen ? `&view=${encodeURIComponent(activeLineRef.current ?? "all")}` : "";
-      const res = await fetch(`/api/orders/${orderId}/comments?threads=1${view}`);
+      const res = await fetch(`/api/orders/${orderId}/comments?threads=1${viewParams()}`);
       if (res.ok) {
         const data = (await res.json()) as {
           comments: CommentMessage[];
@@ -291,6 +321,7 @@ export default function CommentPanel({
         setLines(data.lines);
         setEvents(data.events);
         setReads(data.reads ?? {});
+        viewStateRef.current.lineIds = data.lines.map((l) => l.id);
         onLoadedRef.current?.();
         if (notifiedOrderRef.current !== orderId) {
           notifiedOrderRef.current = orderId;
@@ -300,7 +331,7 @@ export default function CommentPanel({
     } catch {
       /* ignore polling errors */
     }
-  }, [orderId]);
+  }, [orderId, viewParams]);
 
   // Another order opened in the same panel (Входящие): start clean.
   const firstOrderRef = useRef(orderId);
@@ -309,6 +340,7 @@ export default function CommentPanel({
       firstOrderRef.current = orderId;
       setMessages([]);
       setReads({});
+      viewStateRef.current.lineIds = null;
       setLoadedOnce(false);
     }
     setReplyDraft(null);
@@ -413,6 +445,8 @@ export default function CommentPanel({
     onActiveLineChangeRef.current?.(effectiveActive);
   }, [effectiveActive]);
 
+  Object.assign(viewStateRef.current, { activeLine, messages, reads, meId });
+
   // Another thread opened: it is read now, and its receipts are fresh (no wait for the next poll).
   const viewedThreadRef = useRef(activeLine);
   useEffect(() => {
@@ -421,20 +455,31 @@ export default function CommentPanel({
     void fetchComments();
   }, [activeLine, fetchComments]);
 
+  // Back at the screen after a pause: mark what is shown now, not at the next poll.
+  useEffect(
+    () =>
+      onReaderInput(() => {
+        if (viewParams()) void fetchComments();
+      }),
+    [viewParams, fetchComments],
+  );
+
   // Receipts: under the last message shown and under every message with @mentions.
-  const viewerId = meId ?? messages.find((m) => m.isOwn)?.userId ?? null;
+  // Only once we know who reads (else the reader would flash in their own list).
+  const viewerId = meId;
+  const liveLineIds = new Set(lines.map((l) => l.id));
   const receiptModes = receiptTargets(visibleMessages);
   const receiptOf = (msg: CommentMessage) => {
     const mode = receiptModes.get(msg.id);
-    if (!mode) return null;
+    if (!mode || !viewerId) return null;
     const people = relevantPeople({
       msg,
       messages,
       events,
       mode,
-      excludeUserIds: viewerId ? [viewerId] : [],
+      excludeUserIds: [viewerId],
     });
-    return receiptFor(msg, people, reads);
+    return receiptFor(msg, people, reads, liveLineIds);
   };
 
   const chooseThread = (lineId: string | null) => {
@@ -842,10 +887,7 @@ export default function CommentPanel({
 
                 {!isEditing && (
                   <span className="text-[10px] text-gray-400 mt-0.5">
-                    {new Date(msg.createdAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {formatClockTime(msg.createdAt)}
                     {msg.editedAt && (
                       <span className="ml-1 italic" title={new Date(msg.editedAt).toLocaleString()}>
                         ({t.admin.commentEdited})

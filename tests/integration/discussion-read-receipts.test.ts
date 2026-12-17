@@ -5,7 +5,7 @@ import path from "path";
 import { nanoid } from "nanoid";
 import { prisma } from "@/lib/prisma";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
-import { markThreadRead } from "@/lib/comments/readReceiptsDb";
+import { moveThreadWatermark } from "@/lib/comments/readReceiptsDb";
 import {
   hasReadMessage,
   receiptFor,
@@ -66,13 +66,19 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     expect(res.status).toBe(201);
     return res.json();
   };
-  const view = async (cookie: string, orderId: string, thread?: string): Promise<Threads> => {
-    const q = thread === undefined ? "" : `&view=${encodeURIComponent(thread)}`;
+  const view = async (cookie: string, orderId: string, thread?: string, through?: string): Promise<Threads> => {
+    const q =
+      (thread === undefined ? "" : `&view=${encodeURIComponent(thread)}`) +
+      (through ? `&through=${encodeURIComponent(through)}` : "");
     const res = await fetch(`${baseUrl()}/api/orders/${orderId}/comments?threads=1${q}`, { headers: { Cookie: cookie } });
     expect(res.status).toBe(200);
     return res.json();
   };
   const tick = () => new Promise((r) => setTimeout(r, 15));
+  const rowsOf = (orderId: string, userId: string) =>
+    prisma.$queryRaw<Array<{ thread_key: string; seen_through: Date; read_at: Date; xmin: string }>>`
+      SELECT thread_key, seen_through, read_at, xmin::text AS xmin FROM comment_thread_reads
+      WHERE order_id = ${orderId} AND user_id = ${userId} ORDER BY thread_key`;
 
   beforeAll(async () => {
     admin = (await login(TEST_ADMIN.name, TEST_ADMIN.password)).cookie;
@@ -104,7 +110,7 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     await prisma.$disconnect();
   });
 
-  it("a line view reads only that line; «Весь заказ» reads every thread", async () => {
+  it("a line view covers only that line, up to its newest message; «Весь заказ» covers every thread", async () => {
     const o = await seedOrder();
     const [, line1, line2] = o.lines;
     const inLine1 = await post(admin, o.orderId, { text: "строка 1?", orderLineId: line1 });
@@ -112,15 +118,17 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     const whole = await post(admin, o.orderId, { text: "общий вопрос" });
     await tick();
 
-    // Иван opens only line 1.
+    // Иван opens only line 1: his watermark there = the newest line-1 message, nothing else.
     await view(workshop, o.orderId, line1);
+    const rows = await rowsOf(o.orderId, ids.workshop);
+    expect(rows.map((r) => [r.thread_key, r.seen_through.toISOString()])).toEqual([[line1, inLine1.createdAt]]);
     let th = await view(admin, o.orderId);
     expect(hasReadMessage(th.reads, ids.workshop, inLine1)).toBe(true);
     expect(hasReadMessage(th.reads, ids.workshop, inLine2)).toBe(false);
     expect(hasReadMessage(th.reads, ids.workshop, whole)).toBe(false);
 
-    // Under Анна's message in line 2: Иван wrote nowhere yet, so add him by a message of his in line 2.
-    const ivanInLine2 = await post(workshop, o.orderId, { text: "смотрю", orderLineId: line2 });
+    // Under Анна's last message in line 2: Иван (he wrote there) has not seen it.
+    await post(workshop, o.orderId, { text: "смотрю", orderLineId: line2 });
     const after = await post(admin, o.orderId, { text: "спасибо", orderLineId: line2 });
     await tick();
     th = await view(admin, o.orderId);
@@ -128,34 +136,103 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     const people = relevantPeople({ msg: lastMsg, messages: th.comments, events: th.events, mode: "thread", excludeUserIds: [ids.admin] });
     expect(people.map((p) => p.userId)).toEqual([ids.workshop]);
     expect(receiptFor(lastMsg, people, th.reads)!.unread.map((p) => p.userId)).toEqual([ids.workshop]);
-    // His own post marked line 2 read up to his message, not past Анна's answer.
-    expect(hasReadMessage(th.reads, ids.workshop, ivanInLine2)).toBe(true);
 
-    // Иван opens «Весь заказ»: everything is read.
+    // Иван opens «Весь заказ»: everything is seen.
     await view(workshop, o.orderId, "all");
     th = await view(admin, o.orderId);
     for (const m of [inLine1, inLine2, whole, after]) expect(hasReadMessage(th.reads, ids.workshop, m)).toBe(true);
     const r = receiptFor(lastMsg, people, th.reads)!;
     expect(r.read.map((p) => p.name)).toEqual(["Иван"]);
     expect(r.unread).toEqual([]);
-    expect(r.lastReadAt).not.toBeNull();
   });
 
-  it("a load without view= (old panel, hidden tab) leaves receipts alone but still reads the order (badges)", async () => {
+  it("watermark, not «now»: a message committed after the load (older than the load time) is not seen", async () => {
+    const o = await seedOrder();
+    const line = o.lines[1];
+    const m1 = await post(admin, o.orderId, { text: "первое", orderLineId: line });
+    await tick();
+    const beforeView = new Date();
+    await tick();
+    await view(workshop, o.orderId, line);
+    // A message created before the view but committed after it (a held transaction).
+    const late = await prisma.comment.create({
+      data: { orderId: o.orderId, userId: ids.admin, text: "поздний", orderLineId: line, createdAt: beforeView },
+    });
+    expect(late.createdAt.getTime()).toBeGreaterThan(Date.parse(m1.createdAt));
+    const th = await view(admin, o.orderId);
+    expect(hasReadMessage(th.reads, ids.workshop, m1)).toBe(true);
+    expect(hasReadMessage(th.reads, ids.workshop, { createdAt: late.createdAt.toISOString(), orderLineId: line })).toBe(false);
+  });
+
+  it("`through` caps the watermark at the newest message that was on screen", async () => {
+    const o = await seedOrder();
+    const a = await post(admin, o.orderId, { text: "a" });
+    await tick();
+    const b = await post(admin, o.orderId, { text: "b" });
+    await view(superadmin, o.orderId, "all", a.createdAt);
+    const th = await view(admin, o.orderId);
+    expect(hasReadMessage(th.reads, ids.superadmin, a)).toBe(true);
+    expect(hasReadMessage(th.reads, ids.superadmin, b)).toBe(false);
+  });
+
+  it("no write when the watermark would not move; it never moves back", async () => {
     const o = await seedOrder();
     await post(admin, o.orderId, { text: "q" });
+    await view(superadmin, o.orderId, "all");
+    const first = await rowsOf(o.orderId, ids.superadmin);
+    expect(first).toHaveLength(1);
+    await tick();
+    await view(superadmin, o.orderId, "all");
+    await view(superadmin, o.orderId, "all");
+    const again = await rowsOf(o.orderId, ids.superadmin);
+    // Same row version (no UPDATE at all) and the same time shown.
+    expect(again[0].xmin).toBe(first[0].xmin);
+    expect(again[0].read_at.getTime()).toBe(first[0].read_at.getTime());
+    // Older watermark: refused by the conditional upsert.
+    const moved = await moveThreadWatermark(prisma, {
+      orderId: o.orderId,
+      userId: ids.superadmin,
+      threadKey: "",
+      seenThrough: new Date(first[0].seen_through.getTime() - 60_000),
+      at: new Date(),
+    });
+    expect(moved).toBe(0);
+    expect((await rowsOf(o.orderId, ids.superadmin))[0].seen_through.getTime()).toBe(first[0].seen_through.getTime());
+  });
+
+  it("posting (also into «Весь заказ») marks nothing; a load without view= neither — but the badge is read", async () => {
+    const o = await seedOrder();
+    await post(workshop, o.orderId, { text: "в линию", orderLineId: o.lines[1] });
+    await post(superadmin, o.orderId, { text: "общий" });
+    expect(await rowsOf(o.orderId, ids.superadmin)).toEqual([]);
     await view(superadmin, o.orderId);
-    expect(await prisma.commentThreadRead.count({ where: { orderId: o.orderId, userId: ids.superadmin } })).toBe(0);
-    // The per-order watermark of the unread badges moves as before.
+    expect(await rowsOf(o.orderId, ids.superadmin)).toEqual([]);
     expect(await prisma.commentRead.count({ where: { orderId: o.orderId, userId: ids.superadmin } })).toBe(1);
   });
 
   it("a line that is not in the order counts as «Весь заказ»", async () => {
     const o = await seedOrder();
     const other = await seedOrder();
+    await post(admin, o.orderId, { text: "q", orderLineId: o.lines[1] });
     await view(superadmin, o.orderId, other.lines[1]);
-    const rows = await prisma.commentThreadRead.findMany({ where: { orderId: o.orderId, userId: ids.superadmin } });
-    expect(rows.map((r) => [r.threadKey, r.orderLineId])).toEqual([["", null]]);
+    expect((await rowsOf(o.orderId, ids.superadmin)).map((r) => r.thread_key)).toEqual([""]);
+  });
+
+  it("a deleted line keeps its watermark (its old messages are not shown as «not seen»)", async () => {
+    const o = await seedOrder();
+    const line = o.lines[2];
+    const m = await post(admin, o.orderId, { text: "в строке", orderLineId: line });
+    await view(workshop, o.orderId, line);
+    await prisma.orderLine.delete({ where: { id: line } });
+    const th = (await (
+      await fetch(`${baseUrl()}/api/orders/${o.orderId}/comments?threads=1`, { headers: { Cookie: admin } })
+    ).json()) as Threads & { lines: { id: string }[] };
+    const msg = th.comments.find((c) => c.id === m.id)!;
+    expect(msg.orderLineId).toBeNull();
+    expect(Object.keys(th.reads)).toContain(line);
+    const live = new Set(th.lines.map((l) => l.id));
+    const r = receiptFor(msg, [{ userId: ids.workshop, name: "Иван" }], th.reads, live);
+    expect(r).toBeNull();
   });
 
   it("a message with @mentions shows the mentioned people's status", async () => {
@@ -189,32 +266,9 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     expect(people.map((p) => p.userId).sort()).toEqual(workshopIds.sort());
   });
 
-  it("reads never move back; the NULL line has one row per user (unique + CHECK)", async () => {
-    const o = await seedOrder();
-    const now = new Date();
-    await markThreadRead(prisma, { orderId: o.orderId, userId: ids.superadmin, orderLineId: null, at: now });
-    await markThreadRead(prisma, { orderId: o.orderId, userId: ids.superadmin, orderLineId: null, at: new Date(now.getTime() - 60_000) });
-    const rows = await prisma.commentThreadRead.findMany({ where: { orderId: o.orderId, userId: ids.superadmin } });
-    expect(rows).toHaveLength(1);
-    expect(rows[0].readAt.getTime()).toBe(now.getTime());
-    // A second «Весь заказ» row for the same user is refused.
-    await expect(
-      prisma.commentThreadRead.create({ data: { orderId: o.orderId, userId: ids.superadmin, threadKey: "" } }),
-    ).rejects.toThrow();
-    // threadKey must mirror the line.
-    await expect(
-      prisma.commentThreadRead.create({ data: { orderId: o.orderId, userId: ids.superadmin, orderLineId: o.lines[1], threadKey: "" } }),
-    ).rejects.toThrow();
-    // A deleted line takes its reads with it.
-    await markThreadRead(prisma, { orderId: o.orderId, userId: ids.superadmin, orderLineId: o.lines[2], at: now });
-    await prisma.orderLine.delete({ where: { id: o.lines[2] } });
-    expect(await prisma.commentThreadRead.count({ where: { orderId: o.orderId, threadKey: o.lines[2] } })).toBe(0);
-  });
-
-  it("migration backfill: old comment_reads become reads of every thread with the same time", async () => {
+  it("migration backfill: an old comment_reads row becomes one «Весь заказ» watermark at its time", async () => {
     const o = await seedOrder();
     await post(admin, o.orderId, { text: "a", orderLineId: o.lines[1] });
-    await post(admin, o.orderId, { text: "b" });
     const oldRead = new Date(Date.now() - 3_600_000);
     const sql = readFileSync(
       path.join(process.cwd(), "prisma/migrations/20261218120000_comment_thread_reads/migration.sql"),
@@ -225,12 +279,11 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
       .split(";")
       .map((s) => s.replace(/^\s*--.*$/gm, "").trim())
       .filter((s) => s.startsWith("INSERT"));
-    expect(backfill).toHaveLength(2);
+    expect(backfill).toHaveLength(1);
     class Rollback extends Error {}
-    let seen: { threadKey: string; readAt: Date }[] = [];
+    let seen: { threadKey: string; seenThrough: Date; readAt: Date }[] = [];
     await expect(
       prisma.$transaction(async (tx) => {
-        // As before the release: only the per-order watermark exists for this order.
         await tx.commentThreadRead.deleteMany({ where: { orderId: o.orderId } });
         await tx.commentRead.upsert({
           where: { orderId_userId: { orderId: o.orderId, userId: ids.superadmin } },
@@ -240,13 +293,14 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
         for (const stmt of backfill) await tx.$executeRawUnsafe(stmt);
         seen = await tx.commentThreadRead.findMany({
           where: { orderId: o.orderId, userId: ids.superadmin },
-          select: { threadKey: true, readAt: true },
+          select: { threadKey: true, seenThrough: true, readAt: true },
         });
         throw new Rollback();
       }),
     ).rejects.toBeInstanceOf(Rollback);
-    expect(seen.map((r) => r.threadKey).sort()).toEqual(["", o.lines[1]].sort());
-    for (const r of seen) expect(r.readAt.getTime()).toBe(oldRead.getTime());
+    expect(seen.map((r) => r.threadKey)).toEqual([""]);
+    expect(seen[0].seenThrough.getTime()).toBe(oldRead.getTime());
+    expect(seen[0].readAt.getTime()).toBe(oldRead.getTime());
   });
 
   it("customers never reach the staff discussion or its receipts", async () => {
@@ -257,66 +311,102 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     expect(res.status).toBe(401);
   });
 
-  it("client chat: «Прочитано клиентом» / «Прочитано студией», no staff names, seen=0 keeps it unread", async () => {
+  it("client chat: watermarks both ways, seen=0 / old clients / «Отметить всё» read nothing, no staff names", async () => {
     const o = await seedOrder(customer.customerId);
-    const staffMsg = async () => {
+    const staffPost = async (text: string) => {
       const r = await fetch(`${baseUrl()}/api/orders/${o.orderId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: admin },
-        body: JSON.stringify({ text: "Макет готов" }),
+        body: JSON.stringify({ text }),
       });
       expect(r.status).toBe(201);
-      return r.json() as Promise<{ createdAt: string }>;
+      return r.json() as Promise<{ id: string; createdAt: string }>;
     };
-    const staffView = async () =>
-      (await (await fetch(`${baseUrl()}/api/orders/${o.orderId}/messages?receipt=1`, { headers: { Cookie: admin } })).json()) as {
-        messages: unknown[];
-        receipt: Record<string, string | null>;
+    type Receipt = { messageId: string; seenAt: string | null } | null;
+    const staffView = async (q = "&seen=0") =>
+      (await (await fetch(`${baseUrl()}/api/orders/${o.orderId}/messages?receipt=1${q}`, { headers: { Cookie: admin } })).json()) as {
+        messages: { id: string }[];
+        receipt: Receipt;
       };
-    const dealerView = async (q = "") => {
+    const dealerView = async (q: string) => {
       const r = await fetch(`${baseUrl()}/api/cabinet/orders/${o.orderId}/messages?receipt=1${q}`, {
         headers: { Cookie: customer.cookie },
       });
       expect(r.status).toBe(200);
-      return (await r.json()) as { messages: unknown[]; receipt: Record<string, string | null> };
+      return (await r.json()) as { messages: { isStaff: boolean; authorName: string }[]; receipt: Receipt };
     };
 
-    const sent = await staffMsg();
+    const sent = await staffPost("Макет готов");
     await tick();
-    expect((await staffView()).receipt).toEqual({ clientReadAt: null });
+    expect((await staffView()).receipt).toEqual({ messageId: sent.id, seenAt: null });
 
-    // The chat is below the fold: loading it does not read it.
-    const hidden = await dealerView("&seen=0");
-    expect(hidden.messages).toHaveLength(1);
-    expect((await staffView()).receipt.clientReadAt).toBeNull();
+    // Below the fold (seen=0) and an old client without `seen` (badge only): no receipt.
+    await dealerView("&seen=0");
+    await fetch(`${baseUrl()}/api/cabinet/orders/${o.orderId}/messages`, { headers: { Cookie: customer.cookie } });
+    expect((await staffView()).receipt!.seenAt).toBeNull();
 
-    // On screen: read.
-    await dealerView();
-    const clientReadAt = (await staffView()).receipt.clientReadAt!;
-    expect(Date.parse(clientReadAt)).toBeGreaterThanOrEqual(Date.parse(sent.createdAt));
+    // On screen and looked at: seen.
+    const d0 = await dealerView("&seen=1");
+    expect(d0.messages.filter((m) => m.isStaff).every((m) => m.authorName === "")).toBe(true);
+    const seenAt = (await staffView()).receipt!.seenAt!;
+    expect(seenAt).not.toBeNull();
 
-    // The dealer answers; the studio has not looked since.
+    // Watermark, not «now»: a studio message created before that view but committed after it.
+    const late = await prisma.clientMessage.create({
+      data: { orderId: o.orderId, userId: ids.admin, text: "поздний", createdAt: new Date(Date.parse(sent.createdAt) + 1) },
+    });
+    expect((await staffView()).receipt).toEqual({ messageId: late.id, seenAt: null });
+    await dealerView("&seen=1");
+    expect((await staffView()).receipt!.seenAt).not.toBeNull();
+
+    // The dealer answers; «Отметить всё прочитанным» by staff is no receipt.
     const reply = await fetch(`${baseUrl()}/api/cabinet/orders/${o.orderId}/messages`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: customer.cookie },
       body: JSON.stringify({ text: "Спасибо" }),
     });
-    const replied = (await reply.json()) as { createdAt: string };
-    await tick();
-    let d = await dealerView();
-    expect(Object.keys(d.receipt)).toEqual(["studioReadAt"]);
-    expect(Date.parse(d.receipt.studioReadAt!)).toBeLessThan(Date.parse(replied.createdAt));
-    // Never staff names in the receipt.
-    expect(JSON.stringify(d.receipt)).not.toMatch(/Анна|Иван|admin/);
+    const replied = (await reply.json()) as { id: string };
+    const bulk = await fetch(`${baseUrl()}/api/orders/mark-all-read`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: workshop },
+      body: JSON.stringify({ orderIds: [o.orderId] }),
+    });
+    expect(bulk.status).toBe(200);
+    await staffView("&seen=0");
+    let d = await dealerView("&seen=0");
+    expect(d.receipt).toEqual({ messageId: replied.id, seenAt: null });
+    expect(JSON.stringify(d)).not.toMatch(/Анна|Иван|Виктор/);
 
-    await staffView();
-    d = await dealerView();
-    expect(Date.parse(d.receipt.studioReadAt!)).toBeGreaterThanOrEqual(Date.parse(replied.createdAt));
+    // A staff member actually looks: «Прочитано студией».
+    await staffView("&seen=1");
+    d = await dealerView("&seen=0");
+    expect(d.receipt!.seenAt).not.toBeNull();
 
     // Without receipt=1 both routes still answer the bare list (old clients).
-    const bare = await (await fetch(`${baseUrl()}/api/cabinet/orders/${o.orderId}/messages`, { headers: { Cookie: customer.cookie } })).json();
+    const bare = await (await fetch(`${baseUrl()}/api/cabinet/orders/${o.orderId}/messages?seen=0`, { headers: { Cookie: customer.cookie } })).json();
     expect(Array.isArray(bare)).toBe(true);
-    const bareStaff = await (await fetch(`${baseUrl()}/api/orders/${o.orderId}/messages`, { headers: { Cookie: admin } })).json();
+    const bareStaff = await (await fetch(`${baseUrl()}/api/orders/${o.orderId}/messages?seen=0`, { headers: { Cookie: admin } })).json();
     expect(Array.isArray(bareStaff)).toBe(true);
+  });
+
+  it("client chat: no receipt line when the order's client has no cabinet login", async () => {
+    const sc = await prisma.studioCustomer.create({ data: { kind: "person", personName: `RR walk-in ${nanoid(4)}` } });
+    try {
+      const o = await seedOrderWithFiles(
+        { phone: "+37360000097", publicToken: nanoid(21), expiresAt: new Date(Date.now() + 86_400_000), status: "NEW", clientId: sc.id },
+        [{ fileName: "w.pdf", fileUrl: `uploads/w-${nanoid(8)}`, copies: 1, color: "bw", paperType: "A4" }],
+      );
+      orderIds.push(o.id);
+      await fetch(`${baseUrl()}/api/orders/${o.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: admin },
+        body: JSON.stringify({ text: "Готово" }),
+      });
+      const r = await (await fetch(`${baseUrl()}/api/orders/${o.id}/messages?receipt=1&seen=0`, { headers: { Cookie: admin } })).json();
+      expect(r.receipt).toBeNull();
+      await prisma.order.delete({ where: { id: o.id } });
+    } finally {
+      await prisma.studioCustomer.delete({ where: { id: sc.id } });
+    }
   });
 });

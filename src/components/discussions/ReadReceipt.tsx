@@ -12,8 +12,9 @@ const LINE_CLASS = "text-[11px] leading-snug text-gray-500";
 
 /**
  * «✓✓ Прочитали: Иван, Виктор · 15:42» + «○ Ещё не видел(а): Андрей» under a
- * message of the staff discussion. Hover (or tap / Enter) shows the full list
- * with read times; Esc, a second tap or a tap elsewhere hides it.
+ * message of the staff discussion. Tooltip pattern: hover, keyboard focus or a
+ * tap shows the full list with read times (static text, nothing to focus in
+ * it); Esc, Tab away, a second tap or a tap elsewhere hides it.
  */
 export function ThreadReadReceipt({
   receipt,
@@ -29,7 +30,9 @@ export function ThreadReadReceipt({
 }) {
   const [hover, setHover] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const open = hover || pinned;
+  /** Keyboard focus (not the focus a tap gives). */
+  const [focused, setFocused] = useState(false);
+  const open = hover || pinned || focused;
   const buttonRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const popId = useId();
@@ -65,6 +68,7 @@ export function ThreadReadReceipt({
       if (e.key === "Escape") {
         setPinned(false);
         setHover(false);
+        setFocused(false);
       }
     };
     const onDown = (e: PointerEvent) => {
@@ -103,9 +107,12 @@ export function ThreadReadReceipt({
         // Mouse only: a tap must not leave a «hover» behind that keeps the list open.
         onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
         onPointerLeave={(e) => e.pointerType === "mouse" && setHover(false)}
-        aria-expanded={open}
-        aria-controls={open ? popId : undefined}
-        title={t.receiptDetails}
+        onFocus={(e) => setFocused(e.currentTarget.matches(":focus-visible"))}
+        onBlur={() => {
+          setFocused(false);
+          setPinned(false);
+        }}
+        aria-describedby={open ? popId : undefined}
         data-testid="read-receipt"
         data-message-id={messageId}
         data-read={receipt.read.map((p) => p.userId).join(",")}
@@ -137,8 +144,7 @@ export function ThreadReadReceipt({
           <div
             ref={popRef}
             id={popId}
-            role="dialog"
-            aria-label={t.receiptDetails}
+            role="tooltip"
             data-testid="read-receipt-popover"
             onPointerEnter={(e) => e.pointerType === "mouse" && setHover(true)}
             onPointerLeave={(e) => e.pointerType === "mouse" && setHover(false)}
@@ -149,7 +155,7 @@ export function ThreadReadReceipt({
               <>
                 <p className="mb-1 flex items-center gap-1 font-semibold text-gray-700">
                   <CheckCheck className="h-3.5 w-3.5 text-emerald-700" aria-hidden />
-                  {t.receiptReadHeading}
+                  {t.receiptReadHeading(receipt.read.length)}
                 </p>
                 <ul className="mb-1 space-y-0.5">
                   {receipt.read.map((p) => (
@@ -165,7 +171,7 @@ export function ThreadReadReceipt({
               <>
                 <p className="mb-1 mt-1 flex items-center gap-1 font-semibold text-gray-700">
                   <Circle className="h-3 w-3 text-gray-400" aria-hidden />
-                  {t.receiptUnreadHeading}
+                  {t.receiptUnreadHeading(receipt.unread.length)}
                 </p>
                 <ul className="space-y-0.5">
                   {receipt.unread.map((p) => (
