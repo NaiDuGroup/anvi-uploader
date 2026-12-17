@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import type { TranslationDictionary } from "@/lib/i18n/types";
-import type { BoardSectionKey } from "@/lib/workshopBoard/types";
+import type { BoardSectionKey, BoardSubcategoryKey } from "@/lib/workshopBoard/types";
+import { ThermosIcon } from "@/components/icons/ThermosIcon";
 
 /**
  * Everything the workshop board needs to draw a section (a product type, or
@@ -141,4 +143,62 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     accentTextClass: "text-stone-600 bg-stone-50",
     activeRingClass: "ring-stone-400 border-stone-300",
   },
+};
+
+// ─── Subcategories (Блокноты / Ручки / Термосы / Кружки / Прочие, UV-DTF · …) ──
+
+type IconComponent = (props: { className?: string }) => ReactNode;
+
+/** A subcategory is drawn as its own framed, tinted card with the item's icon. */
+export interface SubcategoryUi {
+  icon: IconComponent;
+  /** Card frame + light tint. */
+  cardClass: string;
+  /** Icon tile: background + icon colour. */
+  iconClass: string;
+  /** Title colour. */
+  titleClass: string;
+}
+
+const NOTEBOOK_SUB: Omit<SubcategoryUi, "icon"> = {
+  cardClass: "border-violet-200 bg-violet-50/60",
+  iconClass: "bg-violet-100 text-violet-700",
+  titleClass: "text-violet-950",
+};
+const MUG_SUB: Omit<SubcategoryUi, "icon"> = {
+  cardClass: "border-amber-200 bg-amber-50/60",
+  iconClass: "bg-amber-100 text-amber-700",
+  titleClass: "text-amber-950",
+};
+const OTHER_SUB: Omit<SubcategoryUi, "icon"> = {
+  cardClass: "border-slate-200 bg-slate-50",
+  iconClass: "bg-slate-200/70 text-slate-700",
+  titleClass: "text-slate-900",
+};
+
+export const SUBCATEGORY_UI: Record<BoardSubcategoryKey, SubcategoryUi> = {
+  uv_dtf_notebook: { icon: PRODUCT_TYPE_ICONS.notebook, ...NOTEBOOK_SUB },
+  uv_dtf_mug: { icon: PRODUCT_TYPE_ICONS.mug, ...MUG_SUB },
+  uv_dtf_sticker: {
+    icon: PRODUCT_TYPE_ICONS.sticker_sheet,
+    cardClass: "border-lime-200 bg-lime-50/60",
+    iconClass: "bg-lime-100 text-lime-700",
+    titleClass: "text-lime-950",
+  },
+  uv_dtf_other: { icon: PRODUCT_TYPE_ICONS.custom_item, ...OTHER_SUB },
+  notebook: { icon: PRODUCT_TYPE_ICONS.notebook, ...NOTEBOOK_SUB },
+  thermos: {
+    icon: ThermosIcon,
+    cardClass: "border-emerald-200 bg-emerald-50/60",
+    iconClass: "bg-emerald-100 text-emerald-700",
+    titleClass: "text-emerald-950",
+  },
+  pen: {
+    icon: PRODUCT_TYPE_ICONS.pen,
+    cardClass: "border-blue-200 bg-blue-50/60",
+    iconClass: "bg-blue-100 text-blue-700",
+    titleClass: "text-blue-950",
+  },
+  mug: { icon: PRODUCT_TYPE_ICONS.mug, ...MUG_SUB },
+  other: { icon: PRODUCT_TYPE_ICONS.custom_item, ...OTHER_SUB },
 };

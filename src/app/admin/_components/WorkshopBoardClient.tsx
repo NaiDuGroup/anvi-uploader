@@ -52,7 +52,8 @@ import type {
 import { isUvDtfSubcategory, subcategorySection } from "@/lib/workshopBoard/types";
 import { isUvDtfFacts } from "@/lib/workshopBoard/groupLines";
 import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
-import { PRODUCT_TYPE_UI, boardSectionLabel } from "./workshopBoard/productTypeUi";
+import { PRODUCT_TYPE_UI, SUBCATEGORY_UI, boardSectionLabel } from "./workshopBoard/productTypeUi";
+import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
@@ -606,7 +607,7 @@ function BoardGroupCard({
   return (
     <div className={cn("rounded-xl border border-gray-200 border-l-4 bg-white shadow-sm", borderColor)}>
       {/* Group header: title + collapse arrow on one row; layout buttons below the title on phones. */}
-      <div className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-gray-100 px-4 py-3">
+      <div className="flex flex-wrap items-start gap-x-2 gap-y-2 border-b border-gray-100 px-3 py-3 sm:px-4">
         <div className="min-w-0 flex-1 basis-40">
           <div className="flex items-start gap-2">
             {/* Color swatch for mugs/notebooks: stays beside the name */}
@@ -754,7 +755,7 @@ function BoardGroupCard({
 
       {/* Lines */}
       {!collapsed && (
-        <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 p-2 sm:grid-cols-2 sm:p-3 xl:grid-cols-3">
           {group.lines.map((line) => (
             <BoardLineCard
               key={line.uid}
@@ -1025,20 +1026,35 @@ function BoardSubcategoryBlock({
     [notebookBatch, mugBatch, sub.groups],
   );
   const film: boolean = isUvDtfSubcategory(sub.key) && sub.totals.totalLinearMeters !== undefined;
-  const ui = PRODUCT_TYPE_UI[section.key];
+  const ui = SUBCATEGORY_UI[sub.key];
+  const SubIcon = ui.icon;
 
+  // Its own framed, tinted card: section → (UV-DTF block) → subcategory → item group → order cards.
   return (
-    <div data-board-subcategory={sub.key} className="space-y-3">
-      <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-l-4 border-gray-200 py-1 pl-2", ui.groupBorderClass)}>
-        <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">
-          <h3 className="text-[13px] font-semibold text-gray-800">{t.workshopBoard.subcategory[sub.key]}</h3>
-          <span className="rounded-full border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none text-gray-600">
-            {sub.totals.lineCount}
+    <div
+      data-board-subcategory={sub.key}
+      className={cn("space-y-2 rounded-xl border p-1.5 shadow-sm sm:space-y-3 sm:p-3", ui.cardClass)}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1 pt-0.5 sm:px-0 sm:pt-0">
+        <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
+          <span className={cn("inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg", ui.iconClass)}>
+            <SubIcon className="h-4 w-4" />
           </span>
-          <span className="text-[11px] text-gray-500">{t.workshopBoard.groupTotalQty(sub.totals.totalQty)}</span>
-          {film && (
-            <span className="text-[11px] text-gray-500">{t.workshopBoard.groupTotalLm(sub.totals.totalLinearMeters!)}</span>
-          )}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <h3 className={cn("break-words text-sm font-bold", ui.titleClass)}>{t.workshopBoard.subcategory[sub.key]}</h3>
+            <span className="inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] leading-none text-gray-600">
+              <Layers className="h-3 w-3 shrink-0" aria-hidden />
+              {t.workshopBoard.groupLinesCount(sub.totals.lineCount)}
+            </span>
+            <span className="inline-flex items-center rounded-md border border-gray-200 bg-white px-1.5 py-0.5 text-[11px] leading-none text-gray-600">
+              {t.workshopBoard.groupTotalQty(sub.totals.totalQty)}
+            </span>
+            {film && (
+              <span className="inline-flex items-center rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-sky-800">
+                {t.workshopBoard.groupTotalLm(sub.totals.totalLinearMeters!)}
+              </span>
+            )}
+          </div>
         </div>
         <div className="order-3 flex w-full flex-wrap items-center gap-2 empty:hidden sm:order-2 sm:w-auto">
           {notebookBatch && (
@@ -1079,18 +1095,20 @@ function BoardSubcategoryBlock({
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
-          className="order-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:text-gray-600 sm:order-3"
+          className="order-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 hover:text-gray-700 sm:order-3"
           title={collapsed ? "Развернуть" : "Свернуть"}
         >
           {collapsed ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
         </button>
       </div>
-      {!collapsed && <div className="space-y-4">{sub.groups.map(renderGroup)}</div>}
+      {!collapsed && <div className="space-y-2 sm:space-y-3">{sub.groups.map(renderGroup)}</div>}
     </div>
   );
 }
 
 // ─── UV-DTF block of the «UV» section ─────────────────────────────────────────
+
+const UvDtfIcon = PRODUCT_TYPE_ICONS.uv_dtf;
 
 /**
  * UV-DTF lines of the «UV» section (same printer as direct UV): one header with
@@ -1108,6 +1126,15 @@ function UvDtfBlock({
 }) {
   const { t } = useLanguageStore();
   const totals = section.uvDtf!.totals;
+  const [collapsed, setCollapsed] = useState(false);
+  const { highlight } = useBoardOrderPanel();
+  // «Показать на доске»: open the block when one of its subcategories holds a line of that order.
+  useEffect(() => {
+    if (highlight && subs.some((c) => c.groups.some((g) => g.lines.some((l) => l.orderId === highlight.orderId)))) {
+      setCollapsed(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new highlight
+  }, [highlight]);
   // One film for every UV-DTF line: the layout modal picks from all of them.
   const filmGroup: WorkshopBoardGroup = useMemo(
     () => ({
@@ -1120,10 +1147,17 @@ function UvDtfBlock({
     [subs, totals, t.workshopBoard.uvDtfBlock],
   );
   return (
-    <div data-board-uv-dtf-block className="space-y-3 rounded-xl border border-cyan-200 bg-cyan-50/40 p-2 sm:p-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div
+      data-board-uv-dtf-block
+      data-collapsed={collapsed ? "true" : undefined}
+      className="space-y-2 rounded-xl border border-cyan-200 bg-cyan-50/40 p-1.5 sm:space-y-3 sm:p-3"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1 pt-0.5 sm:px-0 sm:pt-0">
         <div className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2 text-cyan-900">
-          <h3 className="text-[13px] font-bold">{t.workshopBoard.uvDtfBlock}</h3>
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cyan-100 text-cyan-700">
+            <UvDtfIcon className="h-4 w-4" aria-hidden />
+          </span>
+          <h3 className="text-sm font-bold">{t.workshopBoard.uvDtfBlock}</h3>
           <span className="rounded-full border border-cyan-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-none">
             {totals.lineCount}
           </span>
@@ -1134,11 +1168,20 @@ function UvDtfBlock({
             </span>
           )}
         </div>
-        <div className="flex w-full items-center gap-2 empty:hidden sm:w-auto">
+        <div className="order-3 flex w-full items-center gap-2 empty:hidden sm:order-2 sm:w-auto">
           <UvDtfFilmLayoutButton group={filmGroup} />
         </div>
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          data-testid="uv-dtf-block-toggle"
+          className="order-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-cyan-200 bg-white text-cyan-700 hover:bg-cyan-50 sm:order-3"
+          title={collapsed ? "Развернуть" : "Свернуть"}
+        >
+          {collapsed ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronUp className="h-4 w-4" aria-hidden />}
+        </button>
       </div>
-      {children}
+      {!collapsed && children}
     </div>
   );
 }
