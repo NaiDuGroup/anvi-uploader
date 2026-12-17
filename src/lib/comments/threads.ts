@@ -15,6 +15,8 @@ export type ThreadEvent = {
   orderLineId: string;
   kind: ThreadEventKind;
   auto: boolean;
+  /** Who pressed / wrote (read receipts count them as people of the thread). */
+  byUserId?: string | null;
   byName: string | null;
   createdAt: string;
 };

@@ -118,6 +118,7 @@ model Order {
   clientMessages           ClientMessage[]
   messageAttachments       MessageAttachment[]
   commentThreadEvents      CommentThreadEvent[]
+  commentThreadReads       CommentThreadRead[]
   clientMessageReads       ClientMessageRead[]
   logs                     OrderLog[]
   creator                  User?                     @relation("createdOrders", fields: [createdBy], references: [id])
@@ -992,6 +993,7 @@ model OrderLine {
   dtfConsumableMovements   DtfConsumableMovement[]
   comments                 Comment[]
   commentThreadEvents      CommentThreadEvent[]
+  commentThreadReads       CommentThreadRead[]
 
   @@index([orderId, sortOrder])
   /// «Тип продукции» filter: EXISTS per order / orders by a rare type.
@@ -1260,6 +1262,7 @@ model User {
   comments                        Comment[]
   commentMentions                 CommentMention[]
   commentThreadEvents             CommentThreadEvent[]
+  commentThreadReads              CommentThreadRead[]
   clientMessages                  ClientMessage[]
   createdOrders                   Order[]                     @relation("createdOrders")
   sentToWorkshopOrders            Order[]                     @relation("sentToWorkshopOrders")
@@ -1436,6 +1439,29 @@ model CommentMention {
   @@index([userId, seenAt])
   @@index([userId, createdAt(sort: Desc)])
   @@map("comment_mentions")
+}
+
+/// «Прочитали: …» receipts of the staff discussion: when a user last VIEWED
+/// one thread. `orderLineId = null` / `threadKey = ""` = the «Весь заказ»
+/// view, which shows every message of the order, so it reads every thread.
+/// `threadKey` mirrors `orderLineId` (`COALESCE(order_line_id, '')`, kept by a
+/// CHECK) so the unique key also holds for the NULL line. `comment_reads`
+/// stays the per-order watermark of the unread badges.
+model CommentThreadRead {
+  id          String     @id @default(uuid())
+  orderId     String     @map("order_id")
+  orderLineId String?    @map("order_line_id")
+  threadKey   String     @default("") @map("thread_key")
+  userId      String     @map("user_id")
+  readAt      DateTime   @default(now()) @map("read_at")
+  order       Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderLine   OrderLine? @relation(fields: [orderLineId], references: [id], onDelete: Cascade)
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, userId, threadKey])
+  @@index([orderLineId])
+  @@index([userId])
+  @@map("comment_thread_reads")
 }
 
 model CommentRead {

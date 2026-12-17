@@ -24,6 +24,8 @@ import {
   PhotoViewer,
   SendBlockedHint,
 } from "@/components/discussions/PhotoParts";
+import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
+import { chatReadAt, lastMessageId } from "@/lib/comments/readReceipts";
 
 /** Slide-over for the client-facing message channel (separate from internal comments). */
 type ClientMessage = Omit<ClientMessageDTO, "createdAt" | "editedAt"> & {
@@ -57,6 +59,8 @@ export default function ClientMessagePanel({
   const inline = variant === "inline";
   useBodyScrollLock(!inline);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
+  /** When the client last read this chat (null = never). */
+  const [clientReadAt, setClientReadAt] = useState<string | null>(null);
   /** The first answer arrived: only then «no messages yet» may show (not while loading). */
   const [loadedOnce, setLoadedOnce] = useState(false);
   const [text, setText] = useState("");
@@ -78,15 +82,18 @@ export default function ClientMessagePanel({
     if (firstOrderRef.current === orderId) return;
     firstOrderRef.current = orderId;
     setMessages([]);
+    setClientReadAt(null);
     setLoadedOnce(false);
     setSendError(null);
   }, [orderId]);
 
   const fetchMessages = useCallback(async () => {
     try {
-      const res = await fetch(`/api/orders/${orderId}/messages`);
+      const res = await fetch(`/api/orders/${orderId}/messages?receipt=1`);
       if (res.ok) {
-        setMessages((await res.json()) as ClientMessage[]);
+        const data = (await res.json()) as { messages: ClientMessage[]; receipt: { clientReadAt: string | null } };
+        setMessages(data.messages);
+        setClientReadAt(data.receipt.clientReadAt);
         setLoadedOnce(true);
         onLoadedRef.current?.();
         if (notifiedOrderRef.current !== orderId) {
@@ -146,6 +153,9 @@ export default function ClientMessagePanel({
       setSending(false);
     }
   };
+
+  // «Прочитано клиентом» under the last studio message.
+  const receiptMessageId = lastMessageId(messages, (m) => m.isStaff);
 
   const body = (
       <div
@@ -226,6 +236,13 @@ export default function ClientMessagePanel({
                   <span className="ml-1 italic">({t.admin.commentEdited})</span>
                 )}
               </span>
+              {msg.id === receiptMessageId ? (
+                <ChatReadReceipt
+                  readAt={chatReadAt(msg, clientReadAt)}
+                  readText={t.inbox.receiptReadByClient}
+                  unreadText={t.inbox.receiptNotReadByClient}
+                />
+              ) : null}
             </div>
           ))}
         </div>

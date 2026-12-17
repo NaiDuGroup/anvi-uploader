@@ -8,14 +8,18 @@ import {
 } from "@/lib/clientMessages";
 import { z } from "zod";
 import { createClientMessageWithPhotos } from "@/lib/discussions/photosServer";
+import { loadClientChatReads } from "@/lib/comments/readReceiptsDb";
 
 /**
  * Staff side of the client-message channel. Separate from the internal
  * `Comment` thread — these messages are visible to the order's client in their
  * cabinet. Auth is staff-only (admin / superadmin / workshop).
+ *
+ * `?receipt=1` answers `{ messages, receipt: { clientReadAt } }` — when the
+ * client last read the chat («Прочитано клиентом · 14:05»).
  */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const user = await getSessionUser();
@@ -42,9 +46,10 @@ export async function GET(
     create: { orderId, userId: user.id },
   });
 
-  return NextResponse.json(
-    messages.map((m) => serializeClientMessage(m, user.id)),
-  );
+  const dtos = messages.map((m) => serializeClientMessage(m, user.id));
+  if (request.nextUrl.searchParams.get("receipt") !== "1") return NextResponse.json(dtos);
+  const { clientReadAt } = await loadClientChatReads(orderId);
+  return NextResponse.json({ messages: dtos, receipt: { clientReadAt } });
 }
 
 export async function POST(

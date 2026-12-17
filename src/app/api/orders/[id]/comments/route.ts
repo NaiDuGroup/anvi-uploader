@@ -20,6 +20,7 @@ import {
   loadThreadLines,
   lockLineThread,
 } from "@/lib/comments/threadsDb";
+import { loadThreadReads, markThreadRead } from "@/lib/comments/readReceiptsDb";
 
 /** The thread's line was deleted between the check and the write. */
 class LineGoneError extends Error {}
@@ -39,8 +40,13 @@ const commentSchema = z.object({
 
 /**
  * GET — the order's staff discussion. `?threads=1` answers
- * `{ comments, lines, events }` (line threads, «Решено» log) instead of the
- * bare list of messages.
+ * `{ comments, lines, events, reads }` (line threads, «Решено» log, read
+ * receipts per thread) instead of the bare list of messages.
+ *
+ * `?view=<lineId|all>` (sent only while the panel is on screen): the reader
+ * is looking at that thread now — their receipt for it moves to «now».
+ * `all` = «Весь заказ», which shows every message. A line that is gone
+ * counts as «Весь заказ» (the panel falls back to it too).
  */
 export async function GET(
   request: NextRequest,
@@ -53,18 +59,29 @@ export async function GET(
   }
 
   const { id: orderId } = await params;
+  const withThreads = request.nextUrl.searchParams.get("threads") === "1";
+  const view = request.nextUrl.searchParams.get("view");
 
   const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, deletedAt: true } });
   if (!order || order.deletedAt) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  const comments = await prisma.comment.findMany({
-    where: { orderId },
-    include: COMMENT_DTO_INCLUDE,
-    orderBy: { createdAt: "asc" },
-  });
+  // Taken before the messages are loaded: the read covers exactly what this answer shows.
+  const viewedAt = new Date();
+  const [comments, lines] = await Promise.all([
+    prisma.comment.findMany({
+      where: { orderId },
+      include: COMMENT_DTO_INCLUDE,
+      orderBy: { createdAt: "asc" },
+    }),
+    withThreads || (view && view !== "all") ? loadThreadLines(orderId) : Promise.resolve(null),
+  ]);
   const deletedNames = await deletedReplyAuthorNames(comments);
+  if (view) {
+    const viewedLine = view !== "all" && lines?.some((l) => l.id === view) ? view : null;
+    await markThreadRead(prisma, { orderId, userId: user.id, orderLineId: viewedLine, at: viewedAt });
+  }
 
   // Opening the thread = reading it, mentions of me included.
   await Promise.all([
@@ -77,9 +94,9 @@ export async function GET(
   ]);
 
   const dtos = comments.map((c) => toCommentDto(c, user.id, deletedNames));
-  if (request.nextUrl.searchParams.get("threads") !== "1") return NextResponse.json(dtos);
-  const [lines, events] = await Promise.all([loadThreadLines(orderId), loadThreadEvents(orderId)]);
-  return NextResponse.json({ comments: dtos, lines, events });
+  if (!withThreads) return NextResponse.json(dtos);
+  const [events, reads] = await Promise.all([loadThreadEvents(orderId), loadThreadReads(orderId)]);
+  return NextResponse.json({ comments: dtos, lines: lines ?? [], events, reads });
 }
 
 export async function POST(
@@ -165,6 +182,8 @@ export async function POST(
         update: { readAt: new Date() },
         create: { orderId, userId: user.id },
       });
+      // Writing in a thread = having it open: the author's receipt for it moves on.
+      await markThreadRead(tx, { orderId, userId: user.id, orderLineId, at: created.createdAt });
       return tx.comment.findUniqueOrThrow({ where: { id: created.id }, include: COMMENT_DTO_INCLUDE });
     });
 

@@ -9,6 +9,7 @@ import {
 } from "@/lib/clientMessages";
 import { z } from "zod";
 import { createClientMessageWithPhotos } from "@/lib/discussions/photosServer";
+import { loadClientChatReads } from "@/lib/comments/readReceiptsDb";
 
 /**
  * Cabinet (customer) side of the client-message channel. The customer can only
@@ -21,8 +22,15 @@ async function findOwnedOrder(orderId: string, studioCustomerId: string) {
   });
 }
 
+/**
+ * GET — the chat of an own order.
+ * - `?seen=0`: the chat is not on screen (below the fold): the client's read
+ *   mark stays where it was. Without it, loading = reading (as before).
+ * - `?receipt=1`: answers `{ messages, receipt: { studioReadAt } }` — when the
+ *   studio last read the chat. Never who: staff names stay hidden.
+ */
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const user = await getCustomerSessionUser();
@@ -42,15 +50,18 @@ export async function GET(
     orderBy: { createdAt: "asc" },
   });
 
-  await prisma.clientMessageRead.upsert({
-    where: { orderId_userId: { orderId, userId: user.id } },
-    update: { readAt: new Date() },
-    create: { orderId, userId: user.id },
-  });
+  if (request.nextUrl.searchParams.get("seen") !== "0") {
+    await prisma.clientMessageRead.upsert({
+      where: { orderId_userId: { orderId, userId: user.id } },
+      update: { readAt: new Date() },
+      create: { orderId, userId: user.id },
+    });
+  }
 
-  return NextResponse.json(
-    messages.map((m) => serializeClientMessage(m, user.id)),
-  );
+  const dtos = messages.map((m) => serializeClientMessage(m, user.id));
+  if (request.nextUrl.searchParams.get("receipt") !== "1") return NextResponse.json(dtos);
+  const { studioReadAt } = await loadClientChatReads(orderId);
+  return NextResponse.json({ messages: dtos, receipt: { studioReadAt } });
 }
 
 export async function POST(

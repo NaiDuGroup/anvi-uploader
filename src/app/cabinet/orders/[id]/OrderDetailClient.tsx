@@ -2,7 +2,7 @@
 
 import { ruleSizeForFile } from "@/lib/files/lineArtwork";
 import { printSideFromPaperType } from "@/lib/printSides";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useCabinetOrderDetail, FetchError } from "@/lib/swr";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import Link from "next/link";
@@ -33,6 +33,8 @@ import type { ClientMessageDTO } from "@/lib/clientMessages";
 import type { AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
+import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
+import { chatReadAt, lastMessageId } from "@/lib/comments/readReceipts";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -1129,6 +1131,8 @@ function OrderMessagesSection({
   locale: string;
 }) {
   const [messages, setMessages] = useState<ClientMessageDTO[] | null>(null);
+  /** When the studio last read this chat (never who). */
+  const [studioReadAt, setStudioReadAt] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   /** Why the last send failed; the typed text stays in the box. */
@@ -1145,10 +1149,20 @@ function OrderMessagesSection({
     [locale],
   );
 
+  const sectionRef = useRef<HTMLElement | null>(null);
+  /** The chat is on screen (on a phone it sits below the order lines). */
+  const inViewRef = useRef(false);
+
   const fetchMessages = useCallback(async () => {
     try {
-      const res = await fetch(`/api/cabinet/orders/${orderId}/messages`);
-      if (res.ok) setMessages((await res.json()) as ClientMessageDTO[]);
+      // Only a chat the client can see counts as read («Прочитано клиентом» for the studio).
+      const seen = inViewRef.current && document.visibilityState === "visible";
+      const res = await fetch(`/api/cabinet/orders/${orderId}/messages?receipt=1${seen ? "" : "&seen=0"}`);
+      if (res.ok) {
+        const data = (await res.json()) as { messages: ClientMessageDTO[]; receipt: { studioReadAt: string | null } };
+        setMessages(data.messages);
+        setStudioReadAt(data.receipt.studioReadAt);
+      }
     } catch {
       /* ignore polling errors */
     }
@@ -1156,6 +1170,25 @@ function OrderMessagesSection({
 
   useEffect(() => {
     fetchMessages();
+  }, [fetchMessages]);
+
+  // Scrolled into view: read now (marks the chat read), not at the next poll.
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      inViewRef.current = true;
+      return;
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        const was = inViewRef.current;
+        inViewRef.current = entry.isIntersecting;
+        if (!was && entry.isIntersecting) void fetchMessages();
+      },
+      { threshold: 0.2 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
   }, [fetchMessages]);
 
   // Pauses in a hidden/idle tab so the database can sleep.
@@ -1204,8 +1237,12 @@ function OrderMessagesSection({
     }
   };
 
+  // «Прочитано студией» under the client's last message.
+  const receiptMessageId = lastMessageId(messages ?? [], (m) => !m.isStaff);
+
   return (
     <section
+      ref={sectionRef}
       id={ORDER_CHAT_SECTION_ID}
       className="relative scroll-mt-24 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
       {...photos.dropProps}
@@ -1238,6 +1275,15 @@ function OrderMessagesSection({
               t={t}
               time={timeFormatter.format(new Date(m.createdAt))}
               onOpenPhoto={(index) => setViewer({ photos: m.attachments ?? [], index })}
+              receipt={
+                m.id === receiptMessageId ? (
+                  <ChatReadReceipt
+                    readAt={chatReadAt(m, studioReadAt)}
+                    readText={t.inbox.receiptReadByStudio}
+                    unreadText={t.inbox.receiptNotReadByStudio}
+                  />
+                ) : null
+              }
             />
           ))
         )}
@@ -1305,11 +1351,14 @@ function MessageBubble({
   t,
   time,
   onOpenPhoto,
+  receipt,
 }: {
   message: ClientMessageDTO;
   t: T;
   time: string;
   onOpenPhoto: (index: number) => void;
+  /** «Прочитано студией» line (the client's last message only). */
+  receipt?: ReactNode;
 }) {
   const mine = message.isOwn;
   const author = mine
@@ -1344,6 +1393,7 @@ function MessageBubble({
         {time}
         {message.editedAt ? ` · ${t.cabinet.messageEdited}` : ""}
       </p>
+      {receipt}
     </div>
   );
 }

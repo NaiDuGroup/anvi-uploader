@@ -16,6 +16,8 @@ import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import { resolvedLineIds, threadSummaries, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
 import { notifyLineThreadsChanged } from "@/lib/comments/openThreadEvent";
+import { receiptFor, receiptTargets, relevantPeople, type ThreadReads } from "@/lib/comments/readReceipts";
+import { ThreadReadReceipt } from "@/components/discussions/ReadReceipt";
 import {
   ResolveThreadButton,
   ThreadChips,
@@ -221,7 +223,12 @@ export default function CommentPanel({
   // Threads: one per order line; null = «Весь заказ».
   const [lines, setLines] = useState<ThreadLine[]>([]);
   const [events, setEvents] = useState<ThreadEvent[]>([]);
+  /** Read receipts: thread key → user → when they last viewed it. */
+  const [reads, setReads] = useState<ThreadReads>({});
   const [activeLine, setActiveLine] = useState<string | null>(initialLineId);
+  /** The thread on screen, for the next load's `view=` (a gone line counts as «Весь заказ» on the server). */
+  const activeLineRef = useRef<string | null>(initialLineId);
+  activeLineRef.current = activeLine;
   const [targetLine, setTargetLine] = useState<string | null>(initialLineId);
   const [threadBusy, setThreadBusy] = useState(false);
   const [text, setText] = useState("");
@@ -268,13 +275,22 @@ export default function CommentPanel({
 
   const fetchComments = useCallback(async () => {
     try {
-      const res = await fetch(`/api/orders/${orderId}/comments?threads=1`);
+      // Only a panel someone can see marks the thread as read («Прочитали: …»).
+      const onScreen = typeof document === "undefined" || document.visibilityState === "visible";
+      const view = onScreen ? `&view=${encodeURIComponent(activeLineRef.current ?? "all")}` : "";
+      const res = await fetch(`/api/orders/${orderId}/comments?threads=1${view}`);
       if (res.ok) {
-        const data = (await res.json()) as { comments: CommentMessage[]; lines: ThreadLine[]; events: ThreadEvent[] };
+        const data = (await res.json()) as {
+          comments: CommentMessage[];
+          lines: ThreadLine[];
+          events: ThreadEvent[];
+          reads?: ThreadReads;
+        };
         setMessages(data.comments);
         setLoadedOnce(true);
         setLines(data.lines);
         setEvents(data.events);
+        setReads(data.reads ?? {});
         onLoadedRef.current?.();
         if (notifiedOrderRef.current !== orderId) {
           notifiedOrderRef.current = orderId;
@@ -292,6 +308,7 @@ export default function CommentPanel({
     if (firstOrderRef.current !== orderId) {
       firstOrderRef.current = orderId;
       setMessages([]);
+      setReads({});
       setLoadedOnce(false);
     }
     setReplyDraft(null);
@@ -395,6 +412,30 @@ export default function CommentPanel({
   useEffect(() => {
     onActiveLineChangeRef.current?.(effectiveActive);
   }, [effectiveActive]);
+
+  // Another thread opened: it is read now, and its receipts are fresh (no wait for the next poll).
+  const viewedThreadRef = useRef(activeLine);
+  useEffect(() => {
+    if (viewedThreadRef.current === activeLine) return;
+    viewedThreadRef.current = activeLine;
+    void fetchComments();
+  }, [activeLine, fetchComments]);
+
+  // Receipts: under the last message shown and under every message with @mentions.
+  const viewerId = meId ?? messages.find((m) => m.isOwn)?.userId ?? null;
+  const receiptModes = receiptTargets(visibleMessages);
+  const receiptOf = (msg: CommentMessage) => {
+    const mode = receiptModes.get(msg.id);
+    if (!mode) return null;
+    const people = relevantPeople({
+      msg,
+      messages,
+      events,
+      mode,
+      excludeUserIds: viewerId ? [viewerId] : [],
+    });
+    return receiptFor(msg, people, reads);
+  };
 
   const chooseThread = (lineId: string | null) => {
     setActiveLine(lineId);
@@ -812,6 +853,12 @@ export default function CommentPanel({
                     )}
                   </span>
                 )}
+                {!isEditing && (() => {
+                  const receipt = receiptOf(msg);
+                  return receipt ? (
+                    <ThreadReadReceipt receipt={receipt} own={msg.isOwn} t={t.inbox} messageId={msg.id} />
+                  ) : null;
+                })()}
               </div>
             );
           })}
