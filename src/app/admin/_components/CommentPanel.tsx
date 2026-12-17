@@ -186,11 +186,20 @@ export default function CommentPanel({
   headerExtra,
   onLoaded,
   initialLineId = null,
+  topSlot,
+  onActiveLineChange,
+  lineRequest,
 }: {
   orderId: string;
   orderNumber: number;
   /** Open on this order line's thread (line cards, board, inbox). */
   initialLineId?: string | null;
+  /** Shown under the header (Входящие: «О заказе»). */
+  topSlot?: ReactNode;
+  /** The thread shown changed (chip / picker / deleted line → «Весь заказ»). */
+  onActiveLineChange?: (lineId: string | null) => void;
+  /** Switch to a thread from outside (Входящие «О заказе» line); `n` changes per request. */
+  lineRequest?: { lineId: string | null; n: number } | null;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   onClose: () => void;
   initialComments?: CommentMessage[];
@@ -378,10 +387,23 @@ export default function CommentPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- summaryKey stands for summaries
   }, [orderId, summaryKey]);
 
+  const onActiveLineChangeRef = useRef(onActiveLineChange);
+  onActiveLineChangeRef.current = onActiveLineChange;
+  useEffect(() => {
+    onActiveLineChangeRef.current?.(effectiveActive);
+  }, [effectiveActive]);
+
   const chooseThread = (lineId: string | null) => {
     setActiveLine(lineId);
     setTargetLine(lineId);
   };
+  const lastRequestRef = useRef(lineRequest?.n ?? 0);
+  useEffect(() => {
+    if (!lineRequest || lineRequest.n === lastRequestRef.current) return;
+    lastRequestRef.current = lineRequest.n;
+    setActiveLine(lineRequest.lineId);
+    setTargetLine(lineRequest.lineId);
+  }, [lineRequest]);
 
   const toggleResolved = async () => {
     if (!effectiveActive || threadBusy) return;
@@ -566,6 +588,7 @@ export default function CommentPanel({
           </div>
         </div>
 
+        {topSlot}
         <ThreadChips
           t={t}
           lang={lang}

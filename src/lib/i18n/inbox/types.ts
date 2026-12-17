@@ -41,6 +41,16 @@ export type InboxDictionary = {
   mentionsYou: string;
   /** Red «@» chip on order rows / board cards. */
   mentionChipTitle: string;
+  // ── «О заказе» card ──
+  orderSummary: string;
+  /** «3 позиции» */
+  positions: (n: number) => string;
+  urgent: string;
+  /** «ещё 3» under a long list of lines. */
+  moreLines: (n: number) => string;
+  showLess: string;
+  collapseSummary: string;
+  expandSummary: string;
   // ── line threads (stage 2) ──
   threadAll: string;
   /** «Строка 2» */

@@ -19,11 +19,12 @@ import {
   canEditOrderFromOverview,
   canSeeOrderMoney,
   canViewOrderInOverview,
+  canViewOrderInInboxSummary,
   historyForRole,
 } from "./orderOverviewAccess";
 import type { WorkshopOrderOverview, WorkshopOrderOverviewLine } from "./orderOverviewTypes";
 import type { WorkshopBoardFile, WorkshopBoardLine } from "./types";
-import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
+import { lineThreadInfoForOrders, loadThreadLines } from "@/lib/comments/threadsDb";
 
 /** Compact history in the panel: the newest entries only. */
 export const OVERVIEW_HISTORY_LIMIT = 12;
@@ -42,7 +43,14 @@ export interface OverviewUser {
 export async function fetchOrderOverview(
   orderId: string,
   user: OverviewUser,
+  /**
+   * `inbox`: the «О заказе» card of «Входящие» — any staff role, any order (the
+   * staff discussion of every order is open to all staff), no history. Money
+   * stays limited to `canSeeOrderMoney` either way.
+   */
+  opts: { scope?: "board" | "inbox" } = {},
 ): Promise<WorkshopOrderOverview | null> {
+  const inbox = opts.scope === "inbox";
   const o = await prisma.order.findFirst({
     where: { id: orderId, deletedAt: null },
     select: {
@@ -76,9 +84,10 @@ export async function fetchOrderOverview(
       orderLines: { orderBy: { sortOrder: "asc" }, select: ORDER_LINE_SELECT },
     },
   });
-  if (!o || !canViewOrderInOverview(user.role, o)) return null;
+  if (!o) return null;
+  if (inbox ? !canViewOrderInInboxSummary(user.role) : !canViewOrderInOverview(user.role, o)) return null;
 
-  const [commentCount, unreadCount, usersMap, dtfSettings, logs] = await Promise.all([
+  const [commentCount, unreadCount, usersMap, dtfSettings, logs, threadLines] = await Promise.all([
     prisma.comment.count({ where: { orderId: o.id } }),
     prisma.$queryRaw<Array<{ cnt: bigint }>>`
       SELECT COUNT(*)::bigint AS cnt
@@ -88,13 +97,18 @@ export async function fetchOrderOverview(
     `,
     getStaffUsersMap(),
     loadDtfSettings(),
-    prisma.orderLog.findMany({
-      where: { orderId: o.id },
-      orderBy: { createdAt: "desc" },
-      // Money entries are dropped for the workshop: read a few more first.
-      take: OVERVIEW_HISTORY_LIMIT * 3,
-    }),
+    inbox
+      ? Promise.resolve([] as Awaited<ReturnType<typeof prisma.orderLog.findMany>>)
+      : prisma.orderLog.findMany({
+          where: { orderId: o.id },
+          orderBy: { createdAt: "desc" },
+          // Money entries are dropped for the workshop: read a few more first.
+          take: OVERVIEW_HISTORY_LIMIT * 3,
+        }),
+    // Product name per line (stock card / snapshot / custom item), as in the discussion labels.
+    inbox ? loadThreadLines(o.id) : Promise.resolve([]),
   ]);
+  const threadLineById = new Map(threadLines.map((l) => [l.id, l]));
 
   await fillDtfGarmentNames(o.orderLines);
 
@@ -213,6 +227,12 @@ export async function fetchOrderOverview(
           productType: line.productType,
           lineStatus: line.productionStatus ?? lineStatusForOrderStatus(o.status),
           lineThread: lineThreads?.[line.id] ?? null,
+          ...(inbox
+            ? {
+                name: threadLineById.get(line.id)?.name ?? null,
+                quantity: boardLineQuantity(boardById.get(line.id) ?? null),
+              }
+            : {}),
           board: boardById.get(line.id) ?? null,
           files: files.filter((f) => f.orderLineId === line.id),
         }))
@@ -267,4 +287,10 @@ export async function fetchOrderOverview(
     lines,
     history: historyForRole(history, user.role).slice(0, OVERVIEW_HISTORY_LIMIT),
   };
+}
+
+/** Pieces / copies of a board line when its facts carry a quantity (null when they do not). */
+export function boardLineQuantity(line: WorkshopBoardLine | null): number | null {
+  const q = (line?.facts?.data as { quantity?: unknown } | undefined)?.quantity;
+  return typeof q === "number" && Number.isFinite(q) && q > 0 ? q : null;
 }

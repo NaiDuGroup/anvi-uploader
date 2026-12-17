@@ -16,6 +16,15 @@ export function canSeeOrderMoney(role: string): boolean {
   return role === "superadmin" || role === "admin";
 }
 
+/**
+ * «Входящие» → «О заказе»: every staff role (admin, super admin, workshop) and
+ * any order — the staff discussion of every order is open to all staff. Money
+ * still goes only to `canSeeOrderMoney`.
+ */
+export function canViewOrderInInboxSummary(role: string): boolean {
+  return isAdmin(role);
+}
+
 /** The workshop sees workshop orders only (board scope); super admin any order. */
 export function canViewOrderInOverview(role: string, order: { isWorkshop: boolean }): boolean {
   if (!canOpenOrderOverview(role)) return false;

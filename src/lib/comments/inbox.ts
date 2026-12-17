@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { replySnippet } from "./mentions";
 import type { ThreadLine } from "./threads";
+import type { OrderMeta } from "./orderMeta";
 import { loadThreadLinesForOrders } from "./threadsDb";
 
 /**
@@ -31,6 +32,8 @@ export type InboxItem = {
   orderId: string;
   orderNumber: number;
   clientName: string | null;
+  /** «3 позиции · Отправлен в цех · Срочно» under the row (`orderMetaParts`). */
+  orderMeta?: OrderMeta;
   isDealerOrder: boolean;
   /** Which thread the row opens. */
   channel: "comments" | "client";
@@ -68,6 +71,11 @@ export function orderClientName(
   return clientName?.trim() || studioClient?.companyName?.trim() || studioClient?.personName?.trim() || null;
 }
 
+/** Row meta: status, «Срочно» (prio flag or a dealer urgency not waived), number of lines (one indexed count). */
+const ORDER_META_SQL = Prisma.sql`o.status AS order_status,
+             (o.is_prio OR (o.urgency_by_dealer_at IS NOT NULL AND o.urgency_fee_waived_at IS NULL)) AS urgent,
+             (SELECT COUNT(*)::int FROM order_lines ol WHERE ol.order_id = o.id) AS line_count`;
+
 /** SQL twin of {@link orderClientName} (`o` = orders, `sc` = clients). */
 const CLIENT_NAME_SQL = Prisma.sql`COALESCE(NULLIF(TRIM(o.client_name), ''), NULLIF(TRIM(sc.company_name), ''), NULLIF(TRIM(sc.person_name), ''))`;
 
@@ -84,6 +92,11 @@ type MentionRow = {
       orderNumber: number;
       clientName: string | null;
       studioClient: { isDealer: boolean; companyName: string | null; personName: string | null } | null;
+      status?: string;
+      isPrio?: boolean;
+      urgencyByDealerAt?: Date | null;
+      urgencyFeeWaivedAt?: Date | null;
+      _count?: { orderLines: number };
     };
   };
 };
@@ -115,6 +128,15 @@ export function groupMentionRows(rows: readonly MentionRow[]): InboxItem[] {
       orderNumber: m.comment.order.orderNumber,
       clientName: orderClientName(m.comment.order.clientName, m.comment.order.studioClient),
       isDealerOrder: m.comment.order.studioClient?.isDealer === true,
+      orderMeta: m.comment.order.status
+        ? {
+            lineCount: m.comment.order._count?.orderLines ?? 0,
+            status: m.comment.order.status,
+            urgent:
+              m.comment.order.isPrio === true ||
+              (m.comment.order.urgencyByDealerAt != null && m.comment.order.urgencyFeeWaivedAt == null),
+          }
+        : undefined,
       channel: "comments" as const,
       authorName: m.comment.user.displayName ?? m.comment.user.name,
       authorRole: m.comment.user.role,
@@ -153,6 +175,11 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
               orderNumber: true,
               clientName: true,
               studioClient: { select: { isDealer: true, companyName: true, personName: true } },
+              status: true,
+              isPrio: true,
+              urgencyByDealerAt: true,
+              urgencyFeeWaivedAt: true,
+              _count: { select: { orderLines: true } },
             },
           },
         },
@@ -179,6 +206,9 @@ type DealerRow = {
   order_number: number;
   client_name: string | null;
   is_dealer: boolean | null;
+  order_status: string;
+  urgent: boolean;
+  line_count: number;
   unread: boolean;
 };
 
@@ -187,7 +217,7 @@ function dealersWaitingSql(userId: string, now: Date, countOnly: boolean): Prism
     ? Prisma.sql`SELECT COUNT(*)::bigint AS n`
     : Prisma.sql`SELECT l.id AS message_id, l.order_id, l.text, l.created_at,
              COALESCE(u.display_name, u.name) AS author_name,
-             o.order_number, ${CLIENT_NAME_SQL} AS client_name, sc.is_dealer,
+             o.order_number, ${CLIENT_NAME_SQL} AS client_name, ${ORDER_META_SQL}, sc.is_dealer,
              (r.read_at IS NULL OR l.created_at > r.read_at) AS unread,
              (SELECT COUNT(*)::int FROM message_attachments a WHERE a.client_message_id = l.id) AS photo_count`;
   const tail = countOnly
@@ -223,6 +253,7 @@ export async function inboxDealersWaiting(userId: string, now = new Date()): Pro
     orderNumber: r.order_number,
     clientName: r.client_name,
     isDealerOrder: r.is_dealer === true,
+    orderMeta: { lineCount: Number(r.line_count ?? 0), status: r.order_status, urgent: r.urgent === true },
     channel: "client" as const,
     authorName: r.author_name,
     authorRole: "customer",
@@ -240,6 +271,9 @@ type UnreadRow = {
   order_number: number;
   client_name: string | null;
   is_dealer: boolean | null;
+  order_status: string;
+  urgent: boolean;
+  line_count: number;
   comments_cnt: bigint;
   client_cnt: bigint;
   last_at: Date;
@@ -275,7 +309,7 @@ export async function inboxUnread(userId: string, now = new Date()): Promise<Inb
         AND (r.read_at IS NULL OR m.created_at > r.read_at)
       GROUP BY m.order_id
     )
-    SELECT o.id AS order_id, o.order_number, ${CLIENT_NAME_SQL} AS client_name, sc.is_dealer,
+    SELECT o.id AS order_id, o.order_number, ${CLIENT_NAME_SQL} AS client_name, ${ORDER_META_SQL}, sc.is_dealer,
            COALESCE(c.cnt, 0)::bigint AS comments_cnt,
            COALESCE(m.cnt, 0)::bigint AS client_cnt,
            GREATEST(c.last_at, m.last_at) AS last_at
@@ -328,6 +362,7 @@ export async function inboxUnread(userId: string, now = new Date()): Promise<Inb
       orderNumber: r.order_number,
       clientName: r.client_name,
       isDealerOrder: r.is_dealer === true,
+      orderMeta: { lineCount: Number(r.line_count ?? 0), status: r.order_status, urgent: r.urgent === true },
       channel: useClient ? "client" : "comments",
       authorName: last.author_name,
       authorRole: last.author_role,
