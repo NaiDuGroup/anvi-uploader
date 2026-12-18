@@ -32,6 +32,16 @@ import {
 } from "pdf-lib";
 import { cmToPt } from "@/lib/largeFormat/rollLayoutPdfCore";
 import { registrationMarkOperators } from "@/lib/largeFormat/cutFramePdf";
+import {
+  SHEET_PDF_PNG_INVALID,
+  embedPngPassThrough,
+  isPngPassThrough,
+  parsePng,
+  type ParsedPng,
+} from "@/lib/pdf/pngPassThrough";
+import { asciiSlug, landscapeTurnMatrix } from "@/lib/pdf/sheetPageTurn";
+
+export { SHEET_PDF_PNG_INVALID, parsePng, asciiSlug };
 
 export interface BusinessCardSheetPdfPage {
   /** The sheet raster for one printed side (already turned for duplex if needed). */
@@ -41,57 +51,6 @@ export interface BusinessCardSheetPdfPage {
   heightCm: number;
 }
 
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-export const SHEET_PDF_PNG_INVALID = "sheet_pdf_png_invalid";
-
-interface ParsedPng {
-  width: number;
-  height: number;
-  bitDepth: number;
-  colorType: number;
-  interlace: number;
-  /** Concatenated IDAT payload: one zlib stream of PNG-filtered scanlines. */
-  idat: Buffer;
-}
-
-export function parsePng(png: Buffer): ParsedPng {
-  if (png.length < 33 || !png.subarray(0, 8).equals(PNG_SIGNATURE)) {
-    throw new Error(SHEET_PDF_PNG_INVALID);
-  }
-  let offset = 8;
-  let header: Omit<ParsedPng, "idat"> | null = null;
-  const idat: Buffer[] = [];
-  while (offset + 8 <= png.length) {
-    const length = png.readUInt32BE(offset);
-    const type = png.toString("latin1", offset + 4, offset + 8);
-    const dataStart = offset + 8;
-    const dataEnd = dataStart + length;
-    if (dataEnd + 4 > png.length) throw new Error(SHEET_PDF_PNG_INVALID);
-    if (type === "IHDR") {
-      header = {
-        width: png.readUInt32BE(dataStart),
-        height: png.readUInt32BE(dataStart + 4),
-        bitDepth: png[dataStart + 8]!,
-        colorType: png[dataStart + 9]!,
-        interlace: png[dataStart + 12]!,
-      };
-    } else if (type === "IDAT") {
-      idat.push(png.subarray(dataStart, dataEnd));
-    } else if (type === "IEND") {
-      break;
-    }
-    offset = dataEnd + 4; // skip CRC
-  }
-  if (!header || idat.length === 0) throw new Error(SHEET_PDF_PNG_INVALID);
-  return { ...header, idat: Buffer.concat(idat) };
-}
-
-/** 8-bit, non-interlaced gray or RGB: the IDAT stream is valid PDF Flate + predictor data as-is. */
-function isPassThrough(p: ParsedPng): boolean {
-  return p.bitDepth === 8 && (p.colorType === 0 || p.colorType === 2) && p.interlace === 0;
-}
-
 /**
  * Sheets are flattened on white, so an alpha channel (or 16 bit / palette /
  * interlace) carries nothing visible; re-encode such a PNG once, losslessly, as
@@ -99,7 +58,7 @@ function isPassThrough(p: ParsedPng): boolean {
  */
 async function passThroughPng(png: Buffer): Promise<ParsedPng> {
   const parsed = parsePng(png);
-  if (isPassThrough(parsed)) return parsed;
+  if (isPngPassThrough(parsed)) return parsed;
   const rgb = await sharp(png, { limitInputPixels: false })
     .flatten({ background: { r: 255, g: 255, b: 255 } })
     .toColourspace("srgb")
@@ -112,28 +71,8 @@ async function passThroughPng(png: Buffer): Promise<ParsedPng> {
       await sharp(rgb, { limitInputPixels: false }).toColourspace("srgb").png({ palette: false }).toBuffer(),
     );
   }
-  if (!isPassThrough(reparsed)) throw new Error(SHEET_PDF_PNG_INVALID);
+  if (!isPngPassThrough(reparsed)) throw new Error(SHEET_PDF_PNG_INVALID);
   return reparsed;
-}
-
-function embedPngPassThrough(doc: PDFDocument, p: ParsedPng): PDFRef {
-  const colors = p.colorType === 2 ? 3 : 1;
-  const stream = doc.context.stream(p.idat, {
-    Type: "XObject",
-    Subtype: "Image",
-    Width: p.width,
-    Height: p.height,
-    ColorSpace: colors === 3 ? "DeviceRGB" : "DeviceGray",
-    BitsPerComponent: 8,
-    Filter: "FlateDecode",
-    DecodeParms: {
-      Predictor: 15,
-      Colors: colors,
-      BitsPerComponent: 8,
-      Columns: p.width,
-    },
-  });
-  return doc.context.register(stream);
 }
 
 /** Ricoh slug line: ASCII text in Helvetica, sheet coordinates (mm, top-left origin). */
@@ -220,7 +159,7 @@ export async function buildSheetPdf(
     const name = pdfPage.node.newXObject("Sheet", ref);
     // Sheet space (pt, bottom-left origin) → page: window to the origin, then the turn.
     const ops: PDFOperator[] = [pushGraphicsState()];
-    if (turn) ops.push(concatTransformationMatrix(0, -1, 1, 0, 0, winW));
+    if (turn) ops.push(concatTransformationMatrix(...landscapeTurnMatrix(winW)));
     if (page.windowMm) ops.push(concatTransformationMatrix(1, 0, 0, 1, -win.xMm * MM, -(sheetHmm - win.yMm - win.heightMm) * MM));
     ops.push(
       pushGraphicsState(),
@@ -269,10 +208,6 @@ export async function buildSheetPdf(
   return doc.save({ useObjectStreams: false });
 }
 
-/** Helvetica (WinAnsi) only: anything outside printable ASCII becomes «?». */
-export function asciiSlug(text: string): string {
-  return text.replace(/[^\x20-\x7e]/g, "?");
-}
 
 /**
  * One page per sheet side, in the given order. Each page's MediaBox is the

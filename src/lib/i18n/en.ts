@@ -2836,11 +2836,13 @@ export const en: TranslationDictionary = {
     tabPen: "Pens",
     tabFreepack: "Free-pack",
     tabMug: "Mugs",
+    tabBooklet: "A5 booklet",
     historyTitle: (kind) => {
       if (kind === "notebook") return "Notebook batches history";
       if (kind === "pen") return "Pen batches history";
       if (kind === "mug") return "Mug sheets history";
       if (kind === "pillow") return "Pillow sheets history";
+      if (kind === "booklet") return "A5 booklets history";
       return "Free-pack history";
     },
     historyEmpty:
@@ -2927,6 +2929,85 @@ export const en: TranslationDictionary = {
       moveRight: "Right",
       remove: "Remove",
       error: "Could not assemble sheet",
+    },
+    booklet: {
+      title: "A5 spiral booklet",
+      subtitle:
+        "Upload the booklet pages one by one (PNG, JPG or PDF; a multi-page PDF is split by itself). Page 1 is the cover: thick paper, its own file. The other pages are the double-sided block. The A4+ sheets are laid out like A5 flyers: same bleed, frame and printer settings. After printing — one cut and the piles in order.",
+      dropHint: "Drop the pages here or click to choose",
+      dropHintActive: "Release — I will add the pages at the end",
+      limits: (max) => `A5 148 × 210 mm, may carry a 2–3 mm bleed · PNG, JPG, PDF · up to ${max} pages · several files are sorted by name`,
+      reading: (done, total) => `Reading files… ${done} / ${total}`,
+      backCover: "Last page is the back cover",
+      backCoverHint: "Printed on thick paper with the cover, print side out; its inner side stays blank.",
+      copies: "Copies",
+      roleCover: "Cover",
+      roleBackCover: "Back cover",
+      roleInner: (page, leaf, side) => `P. ${page} — ${side === "front" ? "front" : "back"} of leaf ${leaf}`,
+      spineZone: "spiral",
+      bleedLabel: "Bleed in the file",
+      bleedNone: "No bleed — mirror the edge",
+      bleedMm: (mm) => `Bleed ${mm} mm`,
+      pdfPageOf: (page, pages) => `PDF, page ${page} of ${pages}`,
+      pdfBleed: (mm) => `bleed ${Math.round(mm * 10) / 10} mm`,
+      pdfNoBleed: "no bleed — edge mirrored",
+      refusedLandscape: (name, size) =>
+        `${name}: landscape page (${size}). It must be A5 portrait 148 × 210 mm — turn it in the layout and upload again.`,
+      refusedSize: (name, size) =>
+        `${name}: size ${size} is not A5. It must be 148 × 210 mm (with bleed 152 × 214 or 154 × 216).`,
+      refusedUnreadable: (name) => `${name}: the file cannot be read`,
+      refusedEncrypted: (name) => `${name}: the PDF is protected — save it without a password`,
+      refusedType: (name) => `${name}: only PDF, PNG or JPG`,
+      tooMany: (max) => `At most ${max} pages in a booklet — the rest was not added`,
+      orderExplain: "Top to bottom = page order in the booklet. New files go to the end; move them with the arrows.",
+      summaryPages: (pages, covers, inner, leaves) =>
+        `Pages: ${pages} · covers: ${covers} · inside: ${inner} p. on ${leaves} leaves`,
+      summaryBlankBack: "last back is blank",
+      summaryBlock: (sheets, runs, total) =>
+        runs === 1
+          ? `Block: ${sheets} A4+ sheets, double-sided`
+          : `Block: ${sheets} A4+ sheets × ${runs} = ${total} sheets, double-sided`,
+      summaryCover: (sheets, runs, total) =>
+        runs === 1
+          ? `Covers: ${sheets} A4+ sheets, thick paper, one-sided`
+          : `Covers: ${sheets} A4+ sheets × ${runs} = ${total} sheets, thick paper, one-sided`,
+      summaryNoBlock: "No inner pages — cover only",
+      extraBook: (made) => `You will get ${made} — one extra`,
+      instrTitle: "How to print and assemble",
+      instrBlock:
+        "Block («block» file): double-sided on the inner paper — the same driver settings as for A5 flyers, scale 100 % (actual size).",
+      instrCover: (backCover) =>
+        backCover
+          ? "Covers («cover» file): one-sided on thick paper, 100 %. The sheet holds the cover and the back cover."
+          : "Cover («cover» file): one-sided on thick paper, 100 %.",
+      instrStack: [
+        "The block is printed once. Stack it so that sheet 1 is on top, face up (it carries p. 2).",
+        "Cut the whole stack at once, like A5 flyers.",
+        "Put pile A (p. 2 on top; in the PDF the right half of the page, slug «pile A») on pile B — the pages are in order.",
+      ],
+      instrPairs: (runs, made) => [
+        `Print the block ${runs} times, collated.`,
+        "Cut each set whole: it gives two piles — each a separate booklet, pages in order.",
+        `${made} blocks in total.`,
+      ],
+      instrCoverAssembly: (backCover) =>
+        backCover
+          ? "On top — the cover face up, then the block, at the bottom — the back cover print side out (down), its top to the top of the booklet. Then the spiral."
+          : "On top — the cover face up, the block under it. Then the spiral.",
+      instrSpine:
+        "Spiral on the left: keep text at least 8 mm from the left edge of front pages and the right edge of backs (dashed zone on the thumbnails).",
+      cta: "Build PDF",
+      busy: (done, total) => `Building… ${done} / ${total}`,
+      downloadBlock: (sheets) => `Block — ${sheets} sheets`,
+      downloadCover: (sheets) => `Cover — ${sheets} sheets`,
+      ready: "Done, the files were downloaded. If the browser missed one — click again:",
+      historyTooBig: "The file is over 80 MB — not saved to the history, only downloaded.",
+      historyPages: (n) => `${n} pages`,
+      clear: "Clear",
+      moveUp: "Up",
+      moveDown: "Down",
+      remove: "Remove",
+      error: "Could not build the PDF",
     },
   },
   dtf: dtfEn,

@@ -3184,8 +3184,9 @@ export interface TranslationDictionary {
     tabPen: string;
     tabFreepack: string;
     tabMug: string;
+    tabBooklet: string;
     /** Section header above each history list. */
-    historyTitle: (kind: "notebook" | "pen" | "freepack" | "mug" | "pillow") => string;
+    historyTitle: (kind: "notebook" | "pen" | "freepack" | "mug" | "pillow" | "booklet") => string;
     /** Empty-state text under a history rail. */
     historyEmpty: string;
     /** Badge for a live entry with more than 24h left. */
@@ -3314,6 +3315,73 @@ export interface TranslationDictionary {
       moveRight: string;
       remove: string;
       /** Generic compose-failure banner (no detail — details go to console). */
+      error: string;
+    };
+    /** A5 booklet on a spiral — see `BookletA5LayoutTool.tsx`. */
+    booklet: {
+      title: string;
+      subtitle: string;
+      dropHint: string;
+      dropHintActive: string;
+      /** Accepted files under the drop hint. */
+      limits: (maxPages: number) => string;
+      /** While files are being read: "Читаю файлы… 3 / 10". */
+      reading: (done: number, total: number) => string;
+      /** Checkbox: the last page is the back cover. */
+      backCover: string;
+      backCoverHint: string;
+      /** Copies field label. */
+      copies: string;
+      /** Row role labels. */
+      roleCover: string;
+      roleBackCover: string;
+      roleInner: (page: number, leaf: number, side: "front" | "back") => string;
+      /** Spine zone caption on the thumbnails. */
+      spineZone: string;
+      /** Per-picture bleed dropdown. */
+      bleedLabel: string;
+      bleedNone: string;
+      bleedMm: (mm: number) => string;
+      /** PDF page facts under the name. */
+      pdfPageOf: (page: number, pages: number) => string;
+      pdfBleed: (mm: number) => string;
+      pdfNoBleed: string;
+      /** Refusals: file name (+ page) and why. */
+      refusedLandscape: (name: string, size: string) => string;
+      refusedSize: (name: string, size: string) => string;
+      refusedUnreadable: (name: string) => string;
+      refusedEncrypted: (name: string) => string;
+      refusedType: (name: string) => string;
+      tooMany: (max: number) => string;
+      orderExplain: string;
+      /** Summary line pieces. */
+      summaryPages: (pages: number, covers: number, inner: number, leaves: number) => string;
+      summaryBlankBack: string;
+      summaryBlock: (sheets: number, runs: number, total: number) => string;
+      summaryCover: (sheets: number, runs: number, total: number) => string;
+      summaryNoBlock: string;
+      extraBook: (made: number) => string;
+      /** Operator instructions. */
+      instrTitle: string;
+      instrBlock: string;
+      instrCover: (backCover: boolean) => string;
+      instrStack: string[];
+      instrPairs: (runs: number, made: number) => string[];
+      instrCoverAssembly: (backCover: boolean) => string;
+      instrSpine: string;
+      /** Compose button + results. */
+      cta: string;
+      busy: (done: number, total: number) => string;
+      downloadBlock: (sheets: number) => string;
+      downloadCover: (sheets: number) => string;
+      ready: string;
+      historyTooBig: string;
+      /** History card: pages of the booklet. */
+      historyPages: (n: number) => string;
+      clear: string;
+      moveUp: string;
+      moveDown: string;
+      remove: string;
       error: string;
     };
   };

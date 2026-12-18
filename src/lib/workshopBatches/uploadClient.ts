@@ -18,7 +18,7 @@
  * surfaces this as a non-fatal warning.
  */
 
-export type WorkshopBatchKind = "notebook" | "pen" | "freepack" | "mug" | "pillow" | "puzzle" | "xmas_ball";
+export type WorkshopBatchKind = "notebook" | "pen" | "freepack" | "mug" | "pillow" | "puzzle" | "xmas_ball" | "booklet";
 
 export interface UploadWorkshopBatchArgs {
   kind: WorkshopBatchKind;
