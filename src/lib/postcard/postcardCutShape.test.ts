@@ -149,6 +149,8 @@ describe("Purcell postcard cut by shape", () => {
     }).join(" ");
     const s = traced(await sheetLinePostcardCutShape(line(data, await svgPng(874, 874, `<polygon points="${pts}" fill="#e90"/>`)), geometry));
     expect(s.loops).toHaveLength(1);
+    // Tips reach the file edge (the bleed): inset = bleed.
+    expect(s.insetMm).toBe(2);
     const b = bbox(s.loops);
     // Inside the art, inside the footprint, much narrower than the trim square at the top tip.
     expect(b.x0).toBeGreaterThan(2);
@@ -162,6 +164,20 @@ describe("Purcell postcard cut by shape", () => {
     }
     expect(Math.abs(area) / 2).toBeLessThan(0.5 * 70 * 70);
     expect(loop.length).toBeGreaterThan(10);
+  });
+
+  it("star inside the trim area (tips 4 mm from the file edge) → sticker inset 0.3 mm, tips kept", async () => {
+    const data = roundCardData();
+    const geometry = sheetLineGeometry({ data, workshopCut: "purcell" });
+    const pts = Array.from({ length: 10 }, (_, i) => {
+      const r = i % 2 === 0 ? 390 : 170;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      return `${437 + r * Math.cos(a)},${437 + r * Math.sin(a)}`;
+    }).join(" ");
+    const s = traced(await sheetLinePostcardCutShape(line(data, await svgPng(874, 874, `<polygon points="${pts}" fill="#e90"/>`)), geometry));
+    expect(s.insetMm).toBeCloseTo(0.3, 6);
+    // Top tip at 437 − 390 px = 4.0 mm from the file edge: only the sharp-tip trim (< 2 mm), no 2 mm inset on top.
+    expect(bbox(s.loops).y0).toBeLessThan(6.2);
   });
 
   it("rounded square with alpha → traced rounded square at the trim", async () => {

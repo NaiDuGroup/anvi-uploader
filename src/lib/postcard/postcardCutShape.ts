@@ -7,8 +7,10 @@
  *   detached parts widened, islands < 1 mm merged, holes filled), laid in
  *   the card footprint exactly as the sheet raster places the artwork
  *   (same EXIF turn, same 90° counter-clockwise turn on rotated slots, same
- *   fit), and moved INWARD by the bleed: the file carries the bleed, the cut
- *   is the trim shape (74 mm circle, 2 mm bleed → 70 mm circle). A file made
+ *   fit), and moved INWARD by the bleed when the art reaches into the bleed
+ *   band (the file carries the bleed, the cut is the trim shape: 74 mm
+ *   circle, 2 mm bleed → 70 mm circle); a shape inside the trim area (a star
+ *   in the middle) is cut 0.3 mm inside, as stickers. A file made
  *   at the trim size (the sheet generates its bleed) is traced at the trim
  *   with the usual 0.3 mm inset; a line without bleed too.
  * - No transparency (JPEG, opaque PNG, white background), a PDF, or nothing
@@ -30,7 +32,7 @@ import { artworkLacksBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissin
 import { isPdfArtwork } from "@/lib/sheetProduct/pdfArtworkToPng";
 
 /** Bump when the shape output changes (in-memory + stored preview cache keys). */
-export const POSTCARD_CUT_SHAPE_VERSION = 1;
+export const POSTCARD_CUT_SHAPE_VERSION = 2;
 /** Cut line inside the trim edge when there is no bleed to cut away (mm), as stickers / Oracal. */
 export const POSTCARD_CUT_INSET_MM = 0.3;
 /**
@@ -119,6 +121,25 @@ export function postcardCutShape(input: PostcardCutShapeInput): Promise<Postcard
   return p;
 }
 
+/** Ink this close to the bleed line (mm, inward) still counts as reaching into the bleed. */
+export const POSTCARD_BLEED_REACH_MM = 0.5;
+
+/** Any visible ink within `bandPx` of the raster's edge. */
+export function inkInEdgeBand(alpha: Uint8Array, w: number, h: number, bandPx: number): boolean {
+  const b = Math.max(1, Math.ceil(bandPx));
+  for (let y = 0; y < h; y++) {
+    const edgeRow = y < b || y >= h - b;
+    for (let x = 0; x < w; x++) {
+      if (!edgeRow && x >= b && x < w - b) {
+        x = w - b - 1;
+        continue;
+      }
+      if (alpha[y * w + x]! >= CUT_VISIBLE_ALPHA) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * How the sheet raster places a file of `srcW × srcH` px: made at the trim
  * size (it then gets a mirrored bleed band), and turned 90° in the slot —
@@ -184,7 +205,11 @@ async function computePostcardCutShape(input: PostcardCutShapeInput): Promise<Po
     const n = info.width * info.height;
     const alpha = new Uint8Array(n);
     for (let i = 0; i < n; i++) alpha[i] = data[i * info.channels + 3]!;
-    const insetMm = trimSized || bleedMm <= 0 ? POSTCARD_CUT_INSET_MM : bleedMm;
+    // Inset by the bleed only when the art reaches into the bleed band (+ 0.5 mm): the file's
+    // edge then is the bleed, the trim is inside it (#11868: a 74 mm circle → 70 mm).
+    // A shape inside the trim area (a star in the middle) keeps the sticker 0.3 mm.
+    const reaches = !trimSized && bleedMm > 0 && inkInEdgeBand(alpha, info.width, info.height, (bleedMm + POSTCARD_BLEED_REACH_MM) * (info.width / boxW));
+    const insetMm = reaches ? bleedMm : POSTCARD_CUT_INSET_MM;
     return { result: traceAlphaMask(alpha, info.width, info.height, boxW, boxH, { offsetMm: insetMm }), insetMm };
   });
   const { result, insetMm } = traced;
