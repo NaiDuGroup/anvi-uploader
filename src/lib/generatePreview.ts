@@ -5,7 +5,9 @@ export async function generatePreview(file: File): Promise<string | undefined> {
 
   if (file.type === "application/pdf") {
     try {
-      const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist");
+      // The minified build: pdf.mjs declares its own `__webpack_exports__`,
+      // which breaks webpack's eval wrapper under `next dev`.
+      const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist/build/pdf.min.mjs");
       GlobalWorkerOptions.workerSrc = new URL(
         "pdfjs-dist/build/pdf.worker.min.mjs",
         import.meta.url,

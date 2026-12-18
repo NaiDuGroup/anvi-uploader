@@ -7,3 +7,8 @@ declare module "pdfjs-dist/legacy/build/pdf.worker.mjs" {
 declare module "pdfjs-dist/legacy/build/pdf.min.mjs" {
   export * from "pdfjs-dist/legacy/build/pdf.mjs";
 }
+
+/** The minified modern build: the same API as `pdf.mjs` (its types). */
+declare module "pdfjs-dist/build/pdf.min.mjs" {
+  export * from "pdfjs-dist";
+}
