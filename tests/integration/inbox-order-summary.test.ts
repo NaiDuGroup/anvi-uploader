@@ -82,7 +82,12 @@ describe.skipIf(!shouldRun)("integration: «О заказе» in «Входящ�
     expect(res.status).toBe(200);
     const body = (await res.json()) as Overview;
     expect(body.order.money).toBeUndefined();
-    expect(JSON.stringify(body)).not.toContain("777");
+    // The price must not leak in any form («777», 777, «777 MDL»), but a random
+    // id or timestamp may contain the digits 777 by chance — so only a 777 that
+    // is not part of a longer id / token / date run counts (CI flake 2026-12-18).
+    const json = JSON.stringify(body);
+    expect(json).not.toMatch(/(?<![\w.-])777(?![\w-])/);
+    expect(json).not.toMatch(/"(price|priceMdl|money|isPaid|paid)"/i);
     expect(body.history).toEqual([]);
     expect(body.lines.map((l) => l.lineIndex)).toEqual([1, 2, 3]);
     expect(body.lines[1].name?.ru).toBe("Кружка MC001");
