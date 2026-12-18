@@ -12,6 +12,7 @@ import {
 import { excludeNonDeliveryWhere } from "./fiscalFlags";
 import { markOperationalCreditsIgnored } from "./operational";
 import { settleActBalancedCredits } from "./actSettle";
+import { staysPaid } from "./paidStatus";
 
 type Db = typeof prisma | Prisma.TransactionClient;
 
@@ -299,7 +300,7 @@ export async function applyAllocation(
 ): Promise<void> {
   const fiscal = await db.fiscalInvoice.findUnique({
     where: { id: params.fiscalInvoiceId },
-    select: { id: true, totalAmount: true, paidAt: true },
+    select: { id: true, totalAmount: true, paidAt: true, receiptSettledAt: true },
   });
   if (!fiscal) return;
 
@@ -360,8 +361,9 @@ export async function applyAllocation(
       where: { id: fiscal.id },
       data: { paidAt: new Date() },
     });
-  } else if (!covered && fiscal.paidAt) {
-    // Allocation shrunk / capped — reopen if no longer fully covered.
+  } else if (!covered && fiscal.paidAt && !staysPaid(fiscal, paid)) {
+    // Allocation shrunk / capped — reopen if no longer fully covered (a
+    // receipt-settled invoice stays paid whatever the bank side says).
     await db.fiscalInvoice.update({
       where: { id: fiscal.id },
       data: { paidAt: null },
