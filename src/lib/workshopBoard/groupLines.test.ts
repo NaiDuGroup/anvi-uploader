@@ -1093,7 +1093,7 @@ describe("groupLines (sublimation)", () => {
 
   it("stock blank carries the stock card photo key; client items never do", () => {
     const client = buildSublimationLineData(
-      { source: "client", clientItem: { description: "коврик", notes: null, widthCm: 20, heightCm: 30 }, quantity: 1 },
+      { source: "client", clientItem: { description: "коврик", widthCm: 20, heightCm: 30 }, quantity: 1 },
       "retail",
       { item: null, settings: SUBL_SETTINGS, consumableCosts: SUBL_COSTS },
     );
