@@ -6,7 +6,10 @@ import type { StudioSurfaceSpec } from "./surfaces";
  * only; pdf.js (its build for older phones) comes when a PDF is picked.
  */
 export async function pdfPagePicture(file: File, spec: Pick<StudioSurfaceSpec, "pxW" | "pxH">): Promise<{ picture: File; pages: number }> {
-  const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // The minified build: the plain `pdf.mjs` declares its own top-level `var __webpack_exports__`, which inside the
+  // strict-mode `eval` of a `next dev` (webpack) module shadows the bundler's exports object before it is set
+  // («Object.defineProperty called on non-object»). The minified file has no such name; production is the same code.
+  const { getDocument, GlobalWorkerOptions } = await import("pdfjs-dist/legacy/build/pdf.min.mjs");
   GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
   const task = getDocument({ data: await file.arrayBuffer() });
   try {
