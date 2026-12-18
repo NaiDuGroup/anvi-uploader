@@ -11,6 +11,9 @@ import type {
   CatalogStockReceiptBody,
   CatalogStockReceiptLine,
 } from "@/lib/stock/catalogStockReceiptSchema";
+import { StockUnit } from "@/lib/stock/unified/kinds";
+import { parseQuantityInput, quantityInputProblem, sanitizeQuantityInput } from "@/lib/stock/unified/quantity";
+import { QuantityHint } from "./unified/StockBits";
 import { StockModalShell } from "./StockModalShell";
 import { CatalogUnitCost } from "./CatalogUnitCost";
 import { todayIsoDate, type CatalogStockEndpoints, type CatalogStockProduct } from "./catalogStock";
@@ -31,9 +34,9 @@ function parseLines(
   for (const p of products) {
     const d: LineDraft | undefined = drafts[p.id];
     if (!d || (d.qty.trim() === "" && d.total.trim() === "")) continue;
-    const qty: number = Number.parseInt(d.qty, 10);
+    const qty: number | null = parseQuantityInput(d.qty, StockUnit.Pieces);
     const total: number | null = parseAmountMdl(d.total);
-    if (!Number.isFinite(qty) || qty <= 0 || total == null) {
+    if (qty == null || total == null) {
       invalid = true;
       continue;
     }
@@ -213,10 +216,9 @@ export function CatalogBulkReceiptModal({
       <ul className="mt-1 space-y-2">
         {visible.map((p) => {
           const d: LineDraft = drafts[p.id] ?? { qty: "", total: "" };
-          const qty: number = Number.parseInt(d.qty, 10);
+          const qty: number | null = parseQuantityInput(d.qty, StockUnit.Pieces);
           const total: number | null = parseAmountMdl(d.total);
-          const unit: number | null =
-            Number.isFinite(qty) && qty > 0 && total != null ? total / qty : null;
+          const unit: number | null = qty != null && total != null ? total / qty : null;
           return (
             <li
               key={p.id}
@@ -234,17 +236,19 @@ export function CatalogBulkReceiptModal({
                   />
                 </p>
               </div>
-              <Input
-                inputMode="numeric"
-                placeholder="0"
-                aria-label={lf.catalogStockReceiptQty}
-                value={d.qty}
-                onChange={(e) =>
-                  patchDraft(p.id, { qty: e.target.value.replace(/\D/g, "").slice(0, 7) })
-                }
-                className="h-9 bg-white text-right tabular-nums"
-                disabled={saving}
-              />
+              <div className="min-w-0">
+                <Input
+                  inputMode="numeric"
+                  placeholder="0"
+                  aria-label={lf.catalogStockReceiptQty}
+                  aria-invalid={quantityInputProblem(d.qty, StockUnit.Pieces) != null || undefined}
+                  value={d.qty}
+                  onChange={(e) => patchDraft(p.id, { qty: sanitizeQuantityInput(e.target.value) })}
+                  className="h-9 bg-white text-right tabular-nums"
+                  disabled={saving}
+                />
+                <QuantityHint text={d.qty} unit={StockUnit.Pieces} className="text-right" />
+              </div>
               <Input
                 inputMode="decimal"
                 placeholder="0.00"

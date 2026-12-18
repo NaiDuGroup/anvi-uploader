@@ -70,5 +70,6 @@ export const stockBulkRo: StockBulkDictionary = {
   importResult: (matched, unknown) =>
     unknown > 0 ? `Rânduri încărcate: ${matched}. Coduri negăsite: ${unknown}.` : `Rânduri încărcate: ${matched}.`,
   importBadFile: "Fișierul nu are coloanele «Cod» și «Faptic». Salvați fișa din «Descarcă pentru Excel» ca CSV.",
+  importRejected: (count, list) => `Rânduri neîncărcate, cantitate greșită: ${count} — corectați în fișier sau introduceți manual: ${list}`,
   printSignature: "A numărat: ____________________   Data: ____________",
 };

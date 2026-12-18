@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { mdlPriceSchema } from "@/lib/validations";
-import { MAX_STOCK_QUANTITY } from "./quantity";
+import { isStockUnit, StockUnit } from "./kinds";
+import { formatQuantity, MAX_STOCK_QUANTITY, readQuantity, type QuantityProblem, type QuantityRead } from "./quantity";
 
 /**
  * Whole-category screens: «Цены» (edit retail / dealer prices of many variants at once)
@@ -151,6 +152,41 @@ export function countsFromCsv(
     const sku: string = (r[skuCol] ?? "").trim();
     const counted: string = (r[countCol] ?? "").trim();
     if (sku && counted) out.set(sku, counted);
+  }
+  return out;
+}
+
+export type StocktakeImport = {
+  /** Rows to fill in: the count normalised for the field (`"20,00"` → `"20"`). */
+  counts: { variantId: string; text: string }[];
+  /** SKUs from the file that are not on the sheet. */
+  unknownSkus: string[];
+  /** Rows left out because the count is not a valid quantity for the unit — never guessed. */
+  rejected: { sku: string; text: string; problem: QuantityProblem }[];
+};
+
+/**
+ * Match `sku → counted text` from an uploaded sheet to the count-sheet rows.
+ * Each count is read strictly for the row's unit (see `readQuantity`): Excel's
+ * «20,00» is 20, «1,250» m is 1.25; «1.5» pcs, «-5» or «abc» are rejected
+ * and listed instead of being loaded as a different number.
+ */
+export function stocktakeImport(
+  found: ReadonlyMap<string, string>,
+  rows: readonly Pick<StocktakeRowJson, "variantId" | "sku" | "unit">[],
+): StocktakeImport {
+  const bySku = new Map(rows.map((r) => [r.sku.toLowerCase(), r]));
+  const out: StocktakeImport = { counts: [], unknownSkus: [], rejected: [] };
+  for (const [sku, text] of found) {
+    const r = bySku.get(sku.toLowerCase());
+    if (!r) {
+      out.unknownSkus.push(sku);
+      continue;
+    }
+    const unit: StockUnit = isStockUnit(r.unit) ? r.unit : StockUnit.Pieces;
+    const read: QuantityRead = readQuantity(text, unit, { allowZero: true });
+    if (read.kind === "ok") out.counts.push({ variantId: r.variantId, text: formatQuantity(read.value) });
+    else if (read.kind === "invalid") out.rejected.push({ sku: r.sku, text, problem: read.problem });
   }
   return out;
 }

@@ -15,6 +15,9 @@ import type {
 import ProvisionalPriceToggle, {
   provisionalTotalInput,
 } from "@/app/admin/_components/purchasing/ProvisionalPriceToggle";
+import { StockUnit } from "@/lib/stock/unified/kinds";
+import { parseQuantityInput, quantityInputProblem, sanitizeQuantityInput } from "@/lib/stock/unified/quantity";
+import { QuantityHint } from "./unified/StockBits";
 import { StockModalShell } from "./StockModalShell";
 import { CatalogUnitCost } from "./CatalogUnitCost";
 import {
@@ -87,10 +90,8 @@ export function CatalogItemReceiptModal({
 
   useEffect(loadHistory, [loadHistory]);
 
-  const qty: number | null = useMemo(() => {
-    const n: number = Number.parseInt(qtyStr, 10);
-    return Number.isFinite(n) && n > 0 ? n : null;
-  }, [qtyStr]);
+  // Strict: «1.5» must not become 1 (parseInt) or 15 (stripped dot).
+  const qty: number | null = useMemo(() => parseQuantityInput(qtyStr, StockUnit.Pieces), [qtyStr]);
   const lastUnitCost: number | null = product.avgPurchaseCost ?? product.purchaseCost;
   const effectiveTotalStr: string = provisional
     ? provisionalTotalInput(qty, lastUnitCost, false)
@@ -172,9 +173,11 @@ export function CatalogItemReceiptModal({
               className="mt-1 h-9 bg-white tabular-nums"
               inputMode="numeric"
               value={qtyStr}
-              onChange={(e) => setQtyStr(e.target.value.replace(/\D/g, "").slice(0, 7))}
+              onChange={(e) => setQtyStr(sanitizeQuantityInput(e.target.value))}
               disabled={saving}
+              aria-invalid={quantityInputProblem(qtyStr, StockUnit.Pieces) != null || undefined}
             />
+            <QuantityHint text={qtyStr} unit={StockUnit.Pieces} />
           </label>
           <label className="block text-xs font-medium text-gray-600">
             {lf.catalogStockReceiptTotalMdl}

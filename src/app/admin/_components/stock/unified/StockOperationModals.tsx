@@ -11,12 +11,13 @@ import { unitAllowsFractions, type StockUnit } from "@/lib/stock/unified/kinds";
 import type { StockVariantJson } from "@/lib/stock/unified/adminTypes";
 import {
   parseQuantityInput,
+  quantityInputProblem,
   sanitizeQuantityInput,
 } from "@/lib/stock/unified/quantity";
 import { StockModalShell } from "../StockModalShell";
 import { CatalogUnitCost } from "../CatalogUnitCost";
 import { todayIsoDate } from "../catalogStock";
-import { fieldLabelCls } from "./StockBits";
+import { fieldLabelCls, QuantityHint } from "./StockBits";
 import { stockErrorMessage, stockFetch } from "./stockApi";
 
 type VariantContext = {
@@ -146,10 +147,12 @@ export function StockReceiptModal({ variant, itemName, unit, onClose, onSaved }:
             className="mt-1 h-9 tabular-nums"
             inputMode={unitAllowsFractions(unit) ? "decimal" : "numeric"}
             value={qtyStr}
-            onChange={(e) => setQtyStr(sanitizeQuantityInput(e.target.value, unit))}
+            onChange={(e) => setQtyStr(sanitizeQuantityInput(e.target.value))}
             disabled={saving}
             autoFocus
+            aria-invalid={quantityInputProblem(qtyStr, unit) != null || undefined}
           />
+          <QuantityHint text={qtyStr} unit={unit} />
         </label>
         <label className={fieldLabelCls}>
           {s.totalCost}
@@ -253,10 +256,12 @@ export function StockInventoryModal({ variant, itemName, unit, onClose, onSaved 
             className="mt-1 h-9 tabular-nums"
             inputMode={unitAllowsFractions(unit) ? "decimal" : "numeric"}
             value={countStr}
-            onChange={(e) => setCountStr(sanitizeQuantityInput(e.target.value, unit))}
+            onChange={(e) => setCountStr(sanitizeQuantityInput(e.target.value))}
             disabled={saving}
             autoFocus
+            aria-invalid={quantityInputProblem(countStr, unit, { allowZero: true }) != null || undefined}
           />
+          <QuantityHint text={countStr} unit={unit} allowZero />
         </label>
         {delta != null ? (
           <p className={delta === 0 ? "text-sm text-gray-500" : delta > 0 ? "text-sm text-emerald-700" : "text-sm text-red-600"}>
@@ -328,10 +333,12 @@ export function StockWriteOffModal({ variant, itemName, unit, onClose, onSaved }
             className="mt-1 h-9 tabular-nums"
             inputMode={unitAllowsFractions(unit) ? "decimal" : "numeric"}
             value={qtyStr}
-            onChange={(e) => setQtyStr(sanitizeQuantityInput(e.target.value, unit))}
+            onChange={(e) => setQtyStr(sanitizeQuantityInput(e.target.value))}
             disabled={saving}
             autoFocus
+            aria-invalid={quantityInputProblem(qtyStr, unit) != null || undefined}
           />
+          <QuantityHint text={qtyStr} unit={unit} />
         </label>
         {tooMany ? (
           <p className="text-sm text-red-600">

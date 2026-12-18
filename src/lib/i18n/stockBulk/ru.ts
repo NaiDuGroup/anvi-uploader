@@ -70,5 +70,6 @@ export const stockBulkRu: StockBulkDictionary = {
   importResult: (matched, unknown) =>
     unknown > 0 ? `Загружено строк: ${matched}. Не найдены артикулы: ${unknown}.` : `Загружено строк: ${matched}.`,
   importBadFile: "В файле нет колонок «Артикул» и «Факт». Сохраните лист из «Скачать для Excel» как CSV.",
+  importRejected: (count, list) => `Не загружено строк с неверным количеством: ${count} — исправьте в файле или введите вручную: ${list}`,
   printSignature: "Посчитал: ____________________   Дата: ____________",
 };

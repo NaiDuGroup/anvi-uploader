@@ -42,13 +42,16 @@ import {
   buildCsv,
   countsFromCsv,
   parseCsv,
+  stocktakeImport,
   type StocktakeRowJson,
 } from "@/lib/stock/unified/bulkEdit";
 import { isStockUnit, StockUnit } from "@/lib/stock/unified/kinds";
 import {
   formatQuantity,
+  quantityInputProblem,
   parseQuantityInput,
   sanitizeQuantityInput,
+  type QuantityProblem,
 } from "@/lib/stock/unified/quantity";
 import { stockBulkEn } from "@/lib/i18n/stockBulk/en";
 import { stockBulkRo } from "@/lib/i18n/stockBulk/ro";
@@ -169,6 +172,7 @@ export default function StocktakePageClient({
       {
         counted: number | null;
         invalid: boolean;
+        problem: QuantityProblem | null;
         delta: number | null;
         expected: number;
       }
@@ -180,6 +184,7 @@ export default function StocktakePageClient({
         out.set(r.variantId, {
           counted: null,
           invalid: false,
+          problem: null,
           delta: null,
           expected,
         });
@@ -193,6 +198,9 @@ export default function StocktakePageClient({
       out.set(r.variantId, {
         counted,
         invalid: counted == null,
+        problem: quantityInputProblem(entry.text, rowUnit(r), {
+          allowZero: true,
+        }),
         delta:
           counted == null
             ? null
@@ -361,26 +369,26 @@ export default function StocktakePageClient({
       setMessage({ kind: "error", text: b.importBadFile });
       return;
     }
-    const bySku = new Map(allRows.map((r) => [r.sku.toLowerCase(), r]));
-    let matched = 0;
-    let unknown = 0;
+    const result = stocktakeImport(found, allRows);
     const next = { ...counts };
-    for (const [sku, text] of found) {
-      const r: StocktakeRowJson | undefined = bySku.get(sku.toLowerCase());
-      if (!r) {
-        unknown += 1;
-        continue;
-      }
-      next[r.variantId] = {
-        text: sanitizeQuantityInput(text, rowUnit(r)),
-        expected: counts[r.variantId]?.expected ?? r.stockQuantity,
+    const byId = new Map(allRows.map((r) => [r.variantId, r]));
+    for (const c of result.counts) {
+      next[c.variantId] = {
+        text: c.text,
+        expected: counts[c.variantId]?.expected ?? byId.get(c.variantId)!.stockQuantity,
       };
-      matched += 1;
     }
     setCounts(next);
+    const shown = result.rejected.slice(0, 10).map((r) => `${r.sku} «${r.text}» — ${s.quantityProblems[r.problem]}`);
+    if (result.rejected.length > shown.length) shown.push(`… +${result.rejected.length - shown.length}`);
     setMessage({
-      kind: unknown > 0 ? "error" : "ok",
-      text: b.importResult(matched, unknown),
+      kind: result.unknownSkus.length > 0 || result.rejected.length > 0 ? "error" : "ok",
+      text: [
+        b.importResult(result.counts.length, result.unknownSkus.length),
+        result.rejected.length > 0 ? b.importRejected(result.rejected.length, shown.join("; ")) : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
     });
   }
 
@@ -713,14 +721,23 @@ export default function StocktakePageClient({
                           onChange={(e) =>
                             setCount(
                               r,
-                              sanitizeQuantityInput(e.target.value, unit),
+                              sanitizeQuantityInput(e.target.value),
                             )
                           }
                           onKeyDown={(e) => onCellKey(e, index)}
                           onFocus={(e) => e.target.select()}
                           aria-label={`${b.colCounted}: ${r.sku}`}
+                          aria-invalid={p?.invalid || undefined}
+                          title={
+                            p?.problem ? s.quantityProblems[p.problem] : undefined
+                          }
                         />
                       </div>
+                      {p?.problem ? (
+                        <p className="mt-0.5 text-right text-[11px] leading-tight text-red-600">
+                          {s.quantityProblems[p.problem]}
+                        </p>
+                      ) : null}
                     </td>
                     <td
                       className={cn(

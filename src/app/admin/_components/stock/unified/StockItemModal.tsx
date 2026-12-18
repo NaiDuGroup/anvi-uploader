@@ -13,7 +13,7 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import { formatAmountInput, parseAmountMdl, sanitizeMoneyInput } from "@/lib/money";
 import { StockCategoryKind, unitAllowsFractions, type StockUnit } from "@/lib/stock/unified/kinds";
 import type { StockCategoryJson, StockItemJson, StockVariantJson } from "@/lib/stock/unified/adminTypes";
-import { formatQuantity, parseQuantityInput, sanitizeQuantityInput } from "@/lib/stock/unified/quantity";
+import { formatQuantity, parseQuantityInput, quantityInputProblem, sanitizeQuantityInput } from "@/lib/stock/unified/quantity";
 import type { GarmentPriceTier } from "@/lib/dtf/garmentPriceTiers";
 import {
   defaultTierDrafts,
@@ -48,7 +48,7 @@ import {
   type ColorChoice,
   type VariantDraft,
 } from "@/lib/stock/unified/variantGrid";
-import { ColorSwatch, fieldLabelCls, PhotoDropzone } from "./StockBits";
+import { ColorSwatch, fieldLabelCls, PhotoDropzone, QuantityHint } from "./StockBits";
 import { StockRequestError, stockFetch, stockLinkErrorMessage, uploadStockPhoto } from "./stockApi";
 import { EMPTY_DESCRIPTION, StockItemMediaSection } from "./StockItemMediaSection";
 import type { StockItemDescription } from "@/lib/stock/unified/itemDescription";
@@ -403,6 +403,14 @@ export function StockItemModal({
     if (drafts.some((d) => !d.sku.trim())) return setError(s.errorVariantSkuRequired);
     const dup: string[] = duplicateSkus(drafts.map((d) => d.sku));
     if (dup.length > 0) return setError(s.errorDuplicateSku(dup.join(", ")));
+    // A wrong reorder level must not be saved as «cleared» (parse → null).
+    const badReorder: VariantDraft | undefined = drafts.find(
+      (d) => quantityInputProblem(d.reorderLevel, unit, { allowZero: true }) != null,
+    );
+    if (badReorder) {
+      const problem = quantityInputProblem(badReorder.reorderLevel, unit, { allowZero: true })!;
+      return setError(`${s.reorderLevel} (${badReorder.sku.trim()}): ${s.quantityProblems[problem]}`);
+    }
     const tiersByKey = new Map<string, GarmentPriceTier[] | null>();
     for (const g of tierGroups) {
       const parsed = draftsToTiers(rowsFor(g));
@@ -1001,12 +1009,14 @@ export function StockItemModal({
                       {s.reorderLevel}
                       <Input
                         value={bulk.reorderLevel}
-                        onChange={(e) => setBulk((b) => ({ ...b, reorderLevel: sanitizeQuantityInput(e.target.value, unit) }))}
+                        onChange={(e) => setBulk((b) => ({ ...b, reorderLevel: sanitizeQuantityInput(e.target.value) }))}
                         inputMode={qtyInputMode}
                         placeholder="—"
                         className="mt-1 h-9"
                         disabled={saving}
+                        aria-invalid={quantityInputProblem(bulk.reorderLevel, unit, { allowZero: true }) != null || undefined}
                       />
+                      <QuantityHint text={bulk.reorderLevel} unit={unit} allowZero />
                     </label>
                     <Button
                       type="button"
@@ -1157,12 +1167,14 @@ export function StockItemModal({
                         <td className="p-2">
                           <Input
                             value={d.reorderLevel}
-                            onChange={(e) => patchDraft(d.key, { reorderLevel: sanitizeQuantityInput(e.target.value, unit) })}
+                            onChange={(e) => patchDraft(d.key, { reorderLevel: sanitizeQuantityInput(e.target.value) })}
                             inputMode={qtyInputMode}
                             placeholder="—"
                             className="h-8 w-20 tabular-nums"
                             disabled={saving}
+                            aria-invalid={quantityInputProblem(d.reorderLevel, unit, { allowZero: true }) != null || undefined}
                           />
+                          <QuantityHint text={d.reorderLevel} unit={unit} allowZero className="w-20" />
                         </td>
                         <td className="p-2 text-center">
                           <input

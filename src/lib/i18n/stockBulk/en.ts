@@ -70,5 +70,6 @@ export const stockBulkEn: StockBulkDictionary = {
   importResult: (matched, unknown) =>
     unknown > 0 ? `Rows loaded: ${matched}. Unknown SKUs: ${unknown}.` : `Rows loaded: ${matched}.`,
   importBadFile: "The file has no «SKU» and «Counted» columns. Save the sheet from «Download for Excel» as CSV.",
+  importRejected: (count, list) => `Rows not loaded, wrong quantity: ${count} — fix them in the file or type them in: ${list}`,
   printSignature: "Counted by: ____________________   Date: ____________",
 };

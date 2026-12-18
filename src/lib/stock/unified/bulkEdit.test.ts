@@ -6,6 +6,7 @@ import {
   markupPercent,
   parseCsv,
   stockBulkPriceSchema,
+  stocktakeImport,
   stocktakeTarget,
 } from "./bulkEdit";
 
@@ -62,5 +63,66 @@ describe("csv", () => {
   });
   it("returns null when the columns are missing", () => {
     expect(countsFromCsv([["a", "b"]], { sku: ["sku"], counted: ["counted"] })).toBeNull();
+  });
+});
+
+describe("stocktakeImport", () => {
+  const rows = [
+    { variantId: "v-pcs", sku: "MUG-1", unit: "pcs" },
+    { variantId: "v-sheet", sku: "PAPER-A4", unit: "sheet" },
+    { variantId: "v-m", sku: "ROLL-1", unit: "m" },
+    { variantId: "v-g", sku: "INK-1", unit: "g" },
+  ];
+
+  it("reads Excel numbers without changing their size", () => {
+    const res = stocktakeImport(
+      new Map([
+        ["mug-1", "20,00"],
+        ["PAPER-A4", "20,000"],
+        ["ROLL-1", "1,250"],
+        ["INK-1", "0"],
+      ]),
+      rows,
+    );
+    expect(res.counts).toEqual([
+      { variantId: "v-pcs", text: "20" },
+      { variantId: "v-sheet", text: "20" },
+      { variantId: "v-m", text: "1.25" },
+      { variantId: "v-g", text: "0" },
+    ]);
+    expect(res.rejected).toEqual([]);
+    expect(res.unknownSkus).toEqual([]);
+  });
+
+  it("lists wrong counts instead of loading a guessed number", () => {
+    const res = stocktakeImport(
+      new Map([
+        ["MUG-1", "1.5"],
+        ["PAPER-A4", "-5"],
+        ["ROLL-1", "abc"],
+        ["INK-1", "1,2345"],
+        ["NOPE", "3"],
+      ]),
+      rows,
+    );
+    expect(res.counts).toEqual([]);
+    expect(res.unknownSkus).toEqual(["NOPE"]);
+    expect(res.rejected).toEqual([
+      { sku: "MUG-1", text: "1.5", problem: "must_be_whole" },
+      { sku: "PAPER-A4", text: "-5", problem: "negative" },
+      { sku: "ROLL-1", text: "abc", problem: "not_a_number" },
+      { sku: "INK-1", text: "1,2345", problem: "too_many_decimals" },
+    ]);
+  });
+
+  it("works on a real «;» sheet from Excel", () => {
+    const found = countsFromCsv(parseCsv("\ufeffАртикул;Название;Факт\r\nMUG-1;Кружка;20,00\r\nROLL-1;Рулон;1,250\r\n"), {
+      sku: ["артикул"],
+      counted: ["факт"],
+    })!;
+    expect(stocktakeImport(found, rows).counts).toEqual([
+      { variantId: "v-pcs", text: "20" },
+      { variantId: "v-m", text: "1.25" },
+    ]);
   });
 });

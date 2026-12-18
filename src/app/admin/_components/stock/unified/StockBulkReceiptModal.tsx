@@ -9,10 +9,10 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { formatAmountInput, parseAmountMdl, round2, sanitizeMoneyInput } from "@/lib/money";
 import { unitAllowsFractions, type StockUnit } from "@/lib/stock/unified/kinds";
 import { localizedStockName, type StockItemJson } from "@/lib/stock/unified/adminTypes";
-import { parseQuantityInput, sanitizeQuantityInput } from "@/lib/stock/unified/quantity";
+import { parseQuantityInput, quantityInputProblem, sanitizeQuantityInput } from "@/lib/stock/unified/quantity";
 import { StockModalShell } from "../StockModalShell";
 import { todayIsoDate } from "../catalogStock";
-import { ColorSwatch, fieldLabelCls } from "./StockBits";
+import { ColorSwatch, fieldLabelCls, QuantityHint } from "./StockBits";
 import { stockErrorMessage, stockFetch } from "./stockApi";
 
 type LineDraft = { qty: string; total: string };
@@ -232,15 +232,19 @@ export function StockBulkReceiptModal({
                   {s.currentStock}: {s.qty(r.stock, unit)}
                 </p>
               </div>
-              <Input
-                inputMode={unitAllowsFractions(unit) ? "decimal" : "numeric"}
-                placeholder="0"
-                aria-label={s.quantityIn(s.units[unit])}
-                value={d.qty}
-                onChange={(e) => patch(r.variantId, { qty: sanitizeQuantityInput(e.target.value, unit) })}
-                className="h-9 bg-white text-right tabular-nums"
-                disabled={saving}
-              />
+              <div className="min-w-0">
+                <Input
+                  inputMode={unitAllowsFractions(unit) ? "decimal" : "numeric"}
+                  placeholder="0"
+                  aria-label={s.quantityIn(s.units[unit])}
+                  aria-invalid={quantityInputProblem(d.qty, unit) != null || undefined}
+                  value={d.qty}
+                  onChange={(e) => patch(r.variantId, { qty: sanitizeQuantityInput(e.target.value) })}
+                  className="h-9 bg-white text-right tabular-nums"
+                  disabled={saving}
+                />
+                <QuantityHint text={d.qty} unit={unit} className="text-right" />
+              </div>
               <Input
                 inputMode="decimal"
                 placeholder="0.00"

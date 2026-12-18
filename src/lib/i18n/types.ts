@@ -3678,6 +3678,8 @@ export interface TranslationDictionary {
     errorNoVariants: string;
     errorUpload: string;
     errorInvalidQuantity: string;
+    /** Inline hint under a quantity field / in the import report, by `QuantityProblem`. */
+    quantityProblems: Record<"not_a_number" | "not_positive" | "negative" | "must_be_whole" | "too_many_decimals" | "too_large", string>;
     errorInsufficientStock: (available: string) => string;
     errorVariantHasMovements: string;
     errorLastVariant: string;

@@ -67,5 +67,7 @@ export type StockBulkDictionary = {
   importCsv: string;
   importResult: (matched: number, unknown: number) => string;
   importBadFile: string;
+  /** Rows of the uploaded file left out because the count is not a valid quantity; `list` = «SKU «text» — why; …». */
+  importRejected: (count: number, list: string) => string;
   printSignature: string;
 };

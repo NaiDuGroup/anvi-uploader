@@ -4,6 +4,9 @@ import { useRef, useState } from "react";
 import { ImageIcon, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatAmountInput } from "@/lib/money";
+import type { StockUnit } from "@/lib/stock/unified/kinds";
+import { quantityInputProblem } from "@/lib/stock/unified/quantity";
+import { useLanguageStore } from "@/stores/useLanguageStore";
 
 /** Small presentational pieces shared by the unified stock screens. */
 
@@ -155,3 +158,28 @@ export function PhotoDropzone({
 }
 
 export const fieldLabelCls = "block text-xs font-medium text-gray-600";
+
+/**
+ * Red line under a quantity field that holds something that is not a valid
+ * quantity for the unit («1.5» pcs, «-5», «abc»); nothing when empty or valid.
+ */
+export function QuantityHint({
+  text,
+  unit,
+  allowZero,
+  className,
+}: {
+  text: string;
+  unit: StockUnit;
+  allowZero?: boolean;
+  className?: string;
+}) {
+  const { t } = useLanguageStore();
+  const problem = quantityInputProblem(text, unit, { allowZero });
+  if (!problem) return null;
+  return (
+    <span role="alert" className={cn("mt-1 block text-[11px] font-normal leading-tight text-red-600", className)}>
+      {t.stock.quantityProblems[problem]}
+    </span>
+  );
+}

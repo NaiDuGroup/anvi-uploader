@@ -30,15 +30,52 @@ export function isValidQuantity(value: number, unit: StockUnit, opts: { allowZer
   return quantityProblem(value, unit, opts) === null;
 }
 
-/** Keep only what can be typed for the unit: digits, plus one separator and 3 decimals for m/ml/g. */
-export function sanitizeQuantityInput(raw: string, unit: StockUnit): string {
-  if (!unitAllowsFractions(unit)) return raw.replace(/\D/g, "").slice(0, 8);
-  const normalized: string = raw.replace(/[^\d.,]/g, "").replace(",", ".");
-  const dot: number = normalized.indexOf(".");
-  if (dot === -1) return normalized.slice(0, 8);
-  const intPart: string = normalized.slice(0, dot).slice(0, 8);
-  const frac: string = normalized.slice(dot + 1).replace(/\./g, "").slice(0, QUANTITY_DECIMALS);
-  return `${intPart}.${frac}`;
+/** Longest text a quantity field keeps; anything longer is not a stock quantity anyway. */
+const MAX_QUANTITY_TEXT = 20;
+/** Optional minus, digits, one «.» or «,» separator (`"1,5"`, `"20.000"`, `".5"`). */
+const QUANTITY_TEXT = /^(-?)(\d*)(?:[.,](\d*))?$/;
+/** Digits grouped by spaces as Excel prints them with a Russian/Romanian locale: `"1 250"`, `"12 000,5"`. */
+const GROUPED_QUANTITY_TEXT = /^-?\d{1,3}(?:\s\d{3})+(?:[.,]\d*)?$/;
+
+export type QuantityRead =
+  | { kind: "empty" }
+  | { kind: "ok"; value: number }
+  | { kind: "invalid"; problem: QuantityProblem };
+
+/**
+ * Strict reading of a typed or imported quantity. Never guesses: digits are
+ * never dropped or merged, so the magnitude can't change silently.
+ * - `"20"`, `" 20 "`, `"20,00"`, `"20.0"`, `"20,000"` → 20 (a «,» or «.» is
+ *   always the decimal separator, as in m / ml / g; thousands separators are not expected);
+ * - `"1 250"` (space-grouped digits from Excel) → 1250;
+ * - `"1.5"` pcs → `must_be_whole`, `"-5"` → `negative`, `"abc"` / `"1.2.3"` → `not_a_number`.
+ */
+export function readQuantity(raw: string, unit: StockUnit, opts: { allowZero?: boolean } = {}): QuantityRead {
+  let s: string = raw.trim();
+  if (s === "") return { kind: "empty" };
+  if (/\s/.test(s)) {
+    if (!GROUPED_QUANTITY_TEXT.test(s)) return { kind: "invalid", problem: "not_a_number" };
+    s = s.replace(/\s/g, "");
+  }
+  const m: RegExpExecArray | null = QUANTITY_TEXT.exec(s);
+  const intPart: string = m?.[2] ?? "";
+  const fracPart: string = m?.[3] ?? "";
+  if (!m || (intPart === "" && fracPart === "")) return { kind: "invalid", problem: "not_a_number" };
+  if (m[1] === "-") return { kind: "invalid", problem: "negative" };
+  const value: number = Number(`${intPart || "0"}.${fracPart || "0"}`);
+  const problem: QuantityProblem | null = quantityProblem(value, unit, opts);
+  return problem ? { kind: "invalid", problem } : { kind: "ok", value };
+}
+
+/**
+ * What a quantity field keeps of what was typed. Nothing is stripped (a
+ * stripped «.» or «-» turned «1.5» into 15 and «-5» into 5): the text stays
+ * as typed so {@link quantityInputProblem} can say what is wrong. A clean
+ * number only gets «,» shown as «.».
+ */
+export function sanitizeQuantityInput(raw: string): string {
+  const s: string = raw.slice(0, MAX_QUANTITY_TEXT);
+  return QUANTITY_TEXT.test(s) ? s.replace(",", ".") : s;
 }
 
 /** Parse a typed quantity; null when empty or invalid for the unit. */
@@ -47,10 +84,18 @@ export function parseQuantityInput(
   unit: StockUnit,
   opts: { allowZero?: boolean } = {},
 ): number | null {
-  const s: string = raw.trim().replace(",", ".");
-  if (s === "" || s === ".") return null;
-  const n: number = Number(s);
-  return isValidQuantity(n, unit, opts) ? n : null;
+  const r: QuantityRead = readQuantity(raw, unit, opts);
+  return r.kind === "ok" ? r.value : null;
+}
+
+/** Why a filled-in quantity field is wrong; null when it is empty or valid. */
+export function quantityInputProblem(
+  raw: string,
+  unit: StockUnit,
+  opts: { allowZero?: boolean } = {},
+): QuantityProblem | null {
+  const r: QuantityRead = readQuantity(raw, unit, opts);
+  return r.kind === "invalid" ? r.problem : null;
 }
 
 /** Display a quantity: integers as is, fractions with up to 3 decimals. */
