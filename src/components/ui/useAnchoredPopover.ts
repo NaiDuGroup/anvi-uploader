@@ -4,8 +4,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { CSSProperties, RefObject } from "react";
 
 type AnchoredPopoverStyle =
-  | { vertical: "below"; left: number; top: number; width: number; maxHeight: number }
-  | { vertical: "above"; left: number; bottom: number; width: number; maxHeight: number };
+  | { vertical: "below"; left: number; top: number; width: number; maxHeight: number; height?: number }
+  | { vertical: "above"; left: number; bottom: number; width: number; maxHeight: number; height?: number };
 
 export interface AnchoredPopoverOptions {
   open: boolean;
@@ -30,6 +30,11 @@ export interface AnchoredPopoverOptions {
    * is under the finger (a link there would leave the page). Not for popovers of a text field.
    */
   swallowOutsideTap?: boolean;
+  /**
+   * For popovers with a search field: the side (above / below) is chosen once per opening and the
+   * popover never gets shorter while it is open, so typing a query doesn't make it jump or shrink.
+   */
+  steady?: boolean;
 }
 
 export interface AnchoredPopover {
@@ -104,6 +109,7 @@ export function useAnchoredPopover({
   gapPx = DEFAULT_GAP_PX,
   growToPx,
   swallowOutsideTap = false,
+  steady = false,
 }: AnchoredPopoverOptions): AnchoredPopover {
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -113,6 +119,8 @@ export function useAnchoredPopover({
 
   /** One-line width of the content, measured once per opening / content change. */
   const contentWidthRef = useRef<{ key: string | number | undefined; width: number } | null>(null);
+  /** `steady`: side and height chosen at this opening (set once the popover is measured). */
+  const heldRef = useRef<{ vertical: "below" | "above"; height: number } | null>(null);
 
   const sync = useCallback((): void => {
     const el = triggerRef.current;
@@ -139,7 +147,26 @@ export function useAnchoredPopover({
     const spaceAbove = Math.max(0, r.top - gapPx - EDGE_PX);
 
     // Height the popover wants: its full content (measured once rendered), capped by maxHeightPx.
-    const desiredHeight = Math.min(maxHeightPx, measureNaturalHeight(popover) ?? maxHeightPx);
+    const naturalHeight = measureNaturalHeight(popover);
+    const desiredHeight = Math.min(maxHeightPx, naturalHeight ?? maxHeightPx);
+
+    const held = steady ? heldRef.current : null;
+    if (held) {
+      // Same side as at opening; grow if the content grew, never shrink while filtering.
+      const space = held.vertical === "above" ? spaceAbove : Math.max(0, vh - EDGE_PX - (r.bottom + gapPx));
+      const height = Math.min(Math.max(held.height, desiredHeight), maxHeightPx, space);
+      heldRef.current = { vertical: held.vertical, height: Math.max(held.height, Math.min(desiredHeight, maxHeightPx)) };
+      if (held.vertical === "above") {
+        setStyle({ vertical: "above", left, bottom: vh - r.top + gapPx, width, maxHeight: height, height });
+      } else {
+        setStyle({ vertical: "below", left, top: r.bottom + gapPx, width, maxHeight: height, height });
+      }
+      return;
+    }
+    const hold = (vertical: "below" | "above", maxHeight: number): void => {
+      // Only once the popover is on screen: before that its real size is unknown.
+      if (steady && naturalHeight != null) heldRef.current = { vertical, height: Math.min(desiredHeight, maxHeight) };
+    };
 
     // Flip above when the content doesn't fit below and there is more room above.
     const openAbove =
@@ -150,12 +177,14 @@ export function useAnchoredPopover({
     if (openAbove) {
       const maxHeight = Math.min(maxHeightPx, spaceAbove);
       if (maxHeight > 0) {
+        hold("above", maxHeight);
         setStyle({ vertical: "above", left, bottom: vh - r.top + gapPx, width, maxHeight });
         return;
       }
     }
 
     const top = r.bottom + gapPx;
+    hold("below", Math.min(maxHeightPx, Math.max(0, vh - EDGE_PX - top)));
     setStyle({
       vertical: "below",
       left,
@@ -163,7 +192,7 @@ export function useAnchoredPopover({
       width,
       maxHeight: Math.min(maxHeightPx, Math.max(0, vh - EDGE_PX - top)),
     });
-  }, [minWidthPx, maxHeightPx, align, gapPx, growToPx, contentKey]);
+  }, [minWidthPx, maxHeightPx, align, gapPx, growToPx, contentKey, steady]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- SSR: portal attaches after hydrate
@@ -186,6 +215,7 @@ export function useAnchoredPopover({
   useEffect(() => {
     if (open) return;
     contentWidthRef.current = null;
+    heldRef.current = null;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- discard geometry whenever the popover collapses
     setStyle(null);
   }, [open]);
@@ -247,6 +277,7 @@ export function useAnchoredPopover({
         left: `${style.left}px`,
         width: `${style.width}px`,
         maxHeight: `${style.maxHeight}px`,
+        ...(style.height != null ? { height: `${style.height}px` } : {}),
         ...(style.vertical === "above"
           ? { bottom: `${style.bottom}px`, top: "auto" }
           : { top: `${style.top}px`, bottom: "auto" }),
