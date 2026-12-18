@@ -5,8 +5,10 @@
  * (PNG / JPG / PDF, a multi-page PDF is split into its pages), and downloads
  * two print-ready PDFs for the Ricoh on A4+: the double-sided inner block and
  * the one-sided covers (thick paper). Imposition and duplex rules live in
- * `src/lib/booklet/bookletImposition.ts`, the PDF in `bookletPdf.ts`; the
- * sheet is the A5 flyer's, so it prints with the flyer settings.
+ * `src/lib/booklet/bookletImposition.ts`, the PDF in `bookletPdf.ts`. The
+ * sheet is the A5 flyer's (bleed, frame, 100 %), but the duplex is not: every
+ * page of the block PDF stands upright, the backs laid out for turning the
+ * sheet over left to right (short-edge flip, or by hand: fronts, then backs).
  *
  * Compose is entirely client-side (pdf-lib, pages embedded as vectors, files
  * read one at a time); the only server interaction is the best-effort save
@@ -701,7 +703,13 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
               <div className="rounded-lg border border-sky-200 bg-white/70 px-3 py-2 text-[11px] text-sky-950">
                 <p className="mb-1 font-semibold">{s.instrTitle}</p>
                 <ul className="list-disc space-y-0.5 pl-4">
-                  {plan.block && <li>{s.instrBlock}</li>}
+                  {plan.block && (
+                    <>
+                      <li>{s.instrBlock}</li>
+                      <li>{s.instrDuplexManual}</li>
+                      <li>{s.instrDuplexAuto}</li>
+                    </>
+                  )}
                   <li>{s.instrCover(plan.backCover)}</li>
                   {plan.block &&
                     (plan.block.mode === "stack"

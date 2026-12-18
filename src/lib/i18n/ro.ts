@@ -2970,7 +2970,7 @@ export const ro: TranslationDictionary = {
     booklet: {
       title: "Broșură A5 pe spirală",
       subtitle:
-        "Încarcă paginile broșurii una câte una (PNG, JPG sau PDF; un PDF cu mai multe pagini se desface singur). Pagina 1 este coperta: hârtie groasă, fișier separat. Restul paginilor formează blocul, față-verso. Colile A4+ se montează ca flyerele A5: aceleași margini de tăiere, ramă și setări de imprimare. După imprimare — o tăiere și teancurile în ordine.",
+        "Încarcă paginile broșurii una câte una (PNG, JPG sau PDF; un PDF cu mai multe pagini se desface singur). Pagina 1 este coperta: hârtie groasă, fișier separat. Restul paginilor formează blocul, față-verso. Colile A4+ se montează ca flyerele A5: aceleași margini de tăiere și ramă, scară 100 %. În PDF nu e nicio pagină cu capul în jos. După imprimare — o tăiere și teancurile în ordine.",
       dropHint: "Trage paginile aici sau apasă pentru a alege",
       dropHintActive: "Eliberează — adaug paginile la sfârșit",
       limits: (max) => `A5 148 × 210 mm, poate cu bleed de 2–3 mm · PNG, JPG, PDF · până la ${max} pagini · mai multe fișiere se aranjează după nume`,
@@ -3012,7 +3012,10 @@ export const ro: TranslationDictionary = {
       extraBook: (made) => `Vor ieși ${made} — unul în plus`,
       instrTitle: "Cum se imprimă și se asamblează",
       instrBlock:
-        "Blocul (fișierul «block»): imprimare față-verso pe hârtia interioară — aceleași setări de driver ca la flyerele A5, scară 100 % (mărime reală).",
+        "Blocul (fișierul «block»): față-verso pe hârtia interioară, scară 100 % (mărime reală). Toate paginile PDF stau drept: versourile sunt așezate pentru întoarcerea colii de la stânga la dreapta, pe latura scurtă (nu ca la flyere).",
+      instrDuplexManual:
+        "Manual: imprimă fețele (paginile impare din PDF), pune teancul înapoi întors de la stânga la dreapta, apoi imprimă versourile (paginile pare). Verifică prima coală înainte de restul.",
+      instrDuplexAuto: "Față-verso automat: «întoarcere pe latura scurtă».",
       instrCover: (backCover) =>
         backCover
           ? "Coperțile (fișierul «cover»): imprimare pe o față, hârtie groasă, 100 %. Pe coală — coperta și coperta din spate."
@@ -3020,7 +3023,7 @@ export const ro: TranslationDictionary = {
       instrStack: [
         "Blocul se imprimă o dată. Așază teancul cu coala 1 deasupra, cu fața în sus (pe ea e pag. 2).",
         "Taie tot teancul deodată, ca la flyerele A5.",
-        "Pune teancul A (cu pag. 2 deasupra; în PDF este jumătatea dreaptă a paginii, pe margine scrie «pile A») peste teancul B — paginile vin în ordine.",
+        "Pune teancul A (cu pag. 2 deasupra; în PDF este jumătatea dreaptă a paginilor de față, pe margine scrie «pile A») peste teancul B — paginile vin în ordine.",
       ],
       instrPairs: (runs, made) => [
         `Imprimă blocul de ${runs} ori, cu colaționare.`,

@@ -14,9 +14,16 @@ const RED: Colour = [220, 30, 30];
 const BLUE: Colour = [30, 60, 220];
 const GREEN: Colour = [20, 170, 60];
 const YELLOW: Colour = [240, 200, 20];
+const MAGENTA: Colour = [200, 40, 200];
 
-/** A vector A5 page: one flat colour on the trim, `edge` in a 1 mm band along the trim edge, `bleed` beyond it. */
-async function pdfPage(fill: Colour, opts: { bleedMm: number; edge?: Colour; bleed?: Colour }): Promise<Uint8Array> {
+/**
+ * A vector A5 page: one flat colour on the trim, `edge` in a 1 mm band along the trim edge, `bleed` beyond it;
+ * `head` a 15 mm band along the top inside the edge, `left` a 10 mm band along the left side below it.
+ */
+async function pdfPage(
+  fill: Colour,
+  opts: { bleedMm: number; edge?: Colour; bleed?: Colour; head?: Colour; left?: Colour },
+): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const e = opts.bleedMm;
   const page = doc.addPage([(148 + 2 * e) * PT, (210 + 2 * e) * PT]);
@@ -25,6 +32,12 @@ async function pdfPage(fill: Colour, opts: { bleedMm: number; edge?: Colour; ble
   if (opts.edge) page.drawRectangle({ x: e * PT, y: e * PT, width: 148 * PT, height: 210 * PT, color: c(opts.edge) });
   const inset = opts.edge ? 1 : 0;
   page.drawRectangle({ x: (e + inset) * PT, y: (e + inset) * PT, width: (148 - 2 * inset) * PT, height: (210 - 2 * inset) * PT, color: c(fill) });
+  if (opts.head) {
+    page.drawRectangle({ x: (e + inset) * PT, y: (e + 210 - inset - 15) * PT, width: (148 - 2 * inset) * PT, height: 15 * PT, color: c(opts.head) });
+  }
+  if (opts.left) {
+    page.drawRectangle({ x: (e + inset) * PT, y: (e + inset) * PT, width: 10 * PT, height: (210 - 2 * inset - 15) * PT, color: c(opts.left) });
+  }
   return doc.save();
 }
 
@@ -52,10 +65,10 @@ async function renderPage(pdf: Uint8Array, index: number, dpi: number): Promise<
   return { data, width: info.width, height: info.height };
 }
 
-/** Pixel at a PORTRAIT sheet point (mm) on a landscape page render: portrait (x, y) → landscape (H − y, x) in y-down. */
+/** Pixel at a point of the LANDSCAPE page as the operator sees it (mm, top-left origin, y down; 320 × 225). */
 function colourAt(r: { data: Buffer; width: number }, xMm: number, yMm: number, dpi: number): Colour {
-  const lx = Math.round(((geometry.sheetHeightMm - yMm) / 25.4) * dpi);
-  const ly = Math.round((xMm / 25.4) * dpi);
+  const lx = Math.round((xMm / 25.4) * dpi);
+  const ly = Math.round((yMm / 25.4) * dpi);
   const i = (ly * r.width + lx) * 3;
   return [r.data[i]!, r.data[i + 1]!, r.data[i + 2]!];
 }
@@ -63,12 +76,13 @@ function colourAt(r: { data: Buffer; width: number }, xMm: number, yMm: number, 
 const near = (a: Colour, b: Colour) => a.every((v, i) => Math.abs(v - b[i]!) < 40);
 
 describe("buildBookletPdf", () => {
-  it("lays the leaves out on landscape A4+ pages, backs behind their fronts, bleed kept or mirrored", async () => {
-    // P1 cover, P2 red (PDF, 2 mm bleed: yellow), P3 blue (PDF, no bleed, green edge), P4 green PNG (no bleed), P5 blue PNG (+2 mm).
-    const p2 = await pdfPage(RED, { bleedMm: 2, bleed: YELLOW });
-    const p3 = await pdfPage(BLUE, { bleedMm: 0, edge: GREEN });
+  it("lays the leaves out on landscape A4+ pages, all upright, backs behind their fronts, bleed kept or mirrored", async () => {
+    // P1 cover; P2 red (PDF, 2 mm bleed: yellow, blue head band); P3 blue (PDF, no bleed, green edge,
+    // red head band, yellow band on the left); P4 green PNG (no bleed); P5 magenta PNG (+2 mm).
+    const p2 = await pdfPage(RED, { bleedMm: 2, bleed: YELLOW, head: BLUE });
+    const p3 = await pdfPage(BLUE, { bleedMm: 0, edge: GREEN, head: RED, left: YELLOW });
     const p4 = await pngPage(GREEN, 874, 1240);
-    const p5 = await pngPage(BLUE, 1795, 2528);
+    const p5 = await pngPage(MAGENTA, 1795, 2528);
     expect(judgeBookletImage(874, 1240)).toEqual({ ok: true, bleedMm: 0 });
     expect(judgeBookletImage(1795, 2528)).toEqual({ ok: true, bleedMm: 2 });
     const cover = await pngPage(YELLOW, 874, 1240);
@@ -80,7 +94,7 @@ describe("buildBookletPdf", () => {
       { kind: "png", fileKey: "p5", load: async () => p5, bleedMm: 2 },
     ];
     const plan = planBooklet({ pageCount: 5, backCover: false, copies: 1 });
-    // 4 inner pages → 2 leaves → 1 sheet: leaf 1 slot 1 (p2/p3), leaf 2 slot 2 (p4/p5).
+    // 4 inner pages → 2 leaves → 1 sheet: leaf 1 (p2/p3) in slot 0, leaf 2 (p4/p5) in slot 1.
     const pdf = await buildBookletPdf({ geometry, sheets: plan.block!.sheets, sources, pageCount: 5 });
     const doc = await PDFDocument.load(pdf);
     expect(doc.getPageCount()).toBe(2);
@@ -101,24 +115,34 @@ describe("buildBookletPdf", () => {
     const dpi = 150;
     const front = await renderPage(pdf, 0, dpi);
     const back = await renderPage(pdf, 1, dpi);
-    const [s1, s2] = geometry.slots;
-    const mid = (r: typeof s1) => [r.xMm + r.widthMm / 2, r.yMm + r.heightMm / 2] as const;
-    expect(near(colourAt(front, ...mid(s1), dpi), RED)).toBe(true);
-    expect(near(colourAt(front, ...mid(s2), dpi), GREEN)).toBe(true);
-    // Behind slot k of the front is slot k of the back (x mirrored, same y).
-    expect(near(colourAt(back, ...mid(s1), dpi), BLUE)).toBe(true);
-    expect(near(colourAt(back, ...mid(s2), dpi), BLUE)).toBe(true);
-    // P2 keeps its own (yellow) bleed: 1 mm outside the trim at the slot's top edge.
-    expect(near(colourAt(front, s1.xMm + 50, s1.yMm + 1, dpi), YELLOW)).toBe(true);
-    // P3 had none: its edge is mirrored into the bleed — the 1 mm green band next to
-    // the trim, then the blue it borders, at the outer edge.
-    expect(near(colourAt(back, s1.xMm + 50, s1.yMm + 1.5, dpi), GREEN)).toBe(true);
-    expect(near(colourAt(back, s1.xMm + 50, s1.yMm + 2.5, dpi), GREEN)).toBe(true);
-    expect(near(colourAt(back, s1.xMm + 50, s1.yMm + 0.6, dpi), BLUE)).toBe(true);
+    // Landscape page: trims of the right half x 162…310, of the left half x 10…158; y 7.5…217.5.
+    const R = 236;
+    const L = 84;
+    // Front: leaf 1 on the right (P2, head band at the top), leaf 2 on the left (P4).
+    expect(near(colourAt(front, R, 112.5, dpi), RED)).toBe(true);
+    expect(near(colourAt(front, R, 15, dpi), BLUE)).toBe(true);
+    expect(near(colourAt(front, R, 205, dpi), RED)).toBe(true);
+    expect(near(colourAt(front, L, 112.5, dpi), GREEN)).toBe(true);
+    // Back, turned over left to right: leaf 1's back (P3) on the LEFT, behind P2; leaf 2's back (P5) on the right.
+    expect(near(colourAt(back, L, 112.5, dpi), BLUE)).toBe(true);
+    expect(near(colourAt(back, R, 112.5, dpi), MAGENTA)).toBe(true);
+    // P3 upright and not mirrored: head band at the top, left band on the left.
+    expect(near(colourAt(back, L, 15, dpi), RED)).toBe(true);
+    expect(near(colourAt(back, L, 205, dpi), BLUE)).toBe(true);
+    expect(near(colourAt(back, 16, 112.5, dpi), YELLOW)).toBe(true);
+    expect(near(colourAt(back, 152, 112.5, dpi), BLUE)).toBe(true);
+    // P2 keeps its own (yellow) bleed: 1 mm outside the trim at its right edge.
+    expect(near(colourAt(front, 311, 55.5, dpi), YELLOW)).toBe(true);
+    // P3 had none: its edge is mirrored into the bleed (right edge, trim at x = 158) — the 1 mm
+    // green band next to the trim, then the blue it borders, at the outer edge.
+    expect(near(colourAt(back, 158.5, 55.5, dpi), GREEN)).toBe(true);
+    expect(near(colourAt(back, 157.5, 55.5, dpi), GREEN)).toBe(true);
+    expect(near(colourAt(back, 159.4, 55.5, dpi), BLUE)).toBe(true);
     // No seam where the mirror meets the page.
-    expect(near(colourAt(back, s1.xMm + 50, s1.yMm + 2, dpi), GREEN)).toBe(true);
+    expect(near(colourAt(back, 158, 55.5, dpi), GREEN)).toBe(true);
     // Outside the block: white paper.
     expect(near(colourAt(front, 2, 2, dpi), [255, 255, 255])).toBe(true);
+    expect(near(colourAt(back, 318, 2, dpi), [255, 255, 255])).toBe(true);
   }, 60_000);
 
   it("embeds a page used twice (pairs, covers) once", async () => {

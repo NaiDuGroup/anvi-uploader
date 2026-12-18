@@ -9,24 +9,23 @@
  * Every other page is the inner block, two-sided: leaf i front = next page,
  * back = the page after (odd count → the last back is blank).
  *
- * Sheet geometry is the A5 flyer's, so the workshop prints the booklet with
- * the printer settings it already uses for A5 flyers: A4+ 225 × 320 portrait,
- * trim + 2 mm bleed per side, gap 0, the two A5s turned 90° one above the
- * other, the block centred (`computeBusinessCardSheetLayout`).
+ * Sheet geometry is the A5 flyer's (same bleed, frame and scale): A4+
+ * 225 × 320 portrait, trim + 2 mm bleed per side, gap 0, the two A5s turned
+ * 90° one above the other, the block centred (`computeBusinessCardSheetLayout`).
+ * The PDF page is that sheet laid landscape (`landscapeTurnMatrix`), so the
+ * operator sees the two A5s upright side by side: slot 0 right, slot 1 left.
  *
- * Duplex physics (the flyer pipeline's ground truth): the sheet is fed
- * portrait and turned over its long edge, so a point (u, v) of the BACK page
- * (portrait, before the landscape output turn) lies behind the point
- * (W − u, v) of the front. The two slots sit one above the other, so the back
- * of a slot is the SAME slot of the back page — but its content must turn the
- * other way: fronts are drawn head to the left (spine at the slot's bottom),
- * backs head to the right (spine at the bottom too), which is what puts each
- * back exactly behind its own front, upright after a book-like turn. Flyers
- * get the same result by drawing the back like the front and turning the
- * whole page 180°, which also swaps the two slots — harmless for flyers,
- * whose slots hold one picture, fatal for a book; so the booklet draws the
- * back page directly. `bookletImposition.test.ts` checks it by simulating the
- * flip.
+ * Duplex: unlike flyers (backs drawn upside down for a long-edge flip), the
+ * booklet has NO upside-down page. Every back is drawn exactly as the reader
+ * sees it after turning the sheet over like a book page, about the vertical
+ * axis of the landscape page (short-edge flip; the workshop often feeds the
+ * 300 g paper by hand: fronts, then the stack turned over left to right, then
+ * backs). On the landscape page (W = 320) a point (x, y) of the back lies
+ * behind the point (W − x, y) of the front, so the back of the right-hand
+ * front slot is the left-hand slot of the back page and vice versa; the
+ * content stays upright (head up) and the spine, on the left of the fronts,
+ * is on the right of the backs. `bookletImposition.test.ts` checks it by
+ * simulating the turn on the landscape page.
  */
 
 import { computeBusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
@@ -109,9 +108,10 @@ export function bookletGeometry(): BookletGeometry {
 
 // ─── Orientation on the sheet ──────────────────────────────────────────────
 //
-// Vectors in sheet coordinates (mm, x right, y DOWN). A page is drawn into a
-// slot turned a quarter: -1 = counter-clockwise (its head points left), +1 =
-// clockwise (head points right).
+// Vectors in PORTRAIT sheet coordinates (mm, x right, y DOWN), as the slots.
+// A page is drawn into a slot turned a quarter: -1 = counter-clockwise (its
+// head points left on the portrait sheet = up on the landscape PDF page),
+// +1 = clockwise (head right on the sheet = down on the PDF page).
 
 export type QuarterTurn = -1 | 1;
 export interface Vec {
@@ -129,37 +129,61 @@ export const UP: Vec = { x: 0, y: -1 };
 export const LEFT: Vec = { x: -1, y: 0 };
 export const RIGHT: Vec = { x: 1, y: 0 };
 
-/** Seen through the paper: back-page coordinates → front-page coordinates (long-edge flip). */
+/**
+ * Portrait sheet → landscape PDF page (both y down): the sheet turned 90°
+ * clockwise, top of the sheet → right edge of the page (`landscapeTurnMatrix`).
+ */
+export function toLandscapeVector(v: Vec): Vec {
+  return turnVector(1, v);
+}
+
+/** Rect of the portrait sheet on the landscape page (mm, top-left origin, y down). */
+export function toLandscapeRect(r: RectMm, sheetHeightMm: number): RectMm {
+  return {
+    xMm: round3(sheetHeightMm - r.yMm - r.heightMm),
+    yMm: r.xMm,
+    widthMm: r.heightMm,
+    heightMm: r.widthMm,
+  };
+}
+
+/**
+ * Landscape page: a back-page direction seen through the paper from the front
+ * (the sheet turned over about the page's vertical axis: x → −x).
+ */
 export function throughPaper(v: Vec): Vec {
   return { x: -v.x || 0, y: v.y };
 }
 
-/** Rect of the back page that lies behind `front` (long-edge flip: x → W − x). */
-export function rectBehind(front: RectMm, sheetWidthMm: number): RectMm {
-  return { ...front, xMm: round3(sheetWidthMm - front.xMm - front.widthMm) };
+/** Landscape page: the rect of the back page that lies behind `front` (x → W − x). */
+export function rectBehind(front: RectMm, pageWidthMm: number): RectMm {
+  return { ...front, xMm: round3(pageWidthMm - front.xMm - front.widthMm) };
 }
 
-/** Fronts (inner pages and covers): head to the left — the flyer's own turn. */
+/** Fronts (inner pages and covers): head left on the sheet, up on the PDF page — the flyer's own turn. */
 export const FRONT_TURN: QuarterTurn = -1;
 
 /**
  * Backs: the turn whose head, seen through the paper, points where the
- * front's head points (a leaf turned like a book page keeps its head).
+ * front's head points (a leaf turned like a book page keeps its head). With
+ * the book-like turn about the page's vertical axis this is the front's
+ * turn: the backs are upright on the PDF page too.
  */
 export const BACK_TURN: QuarterTurn = (() => {
-  const want = turnVector(FRONT_TURN, UP);
+  const want = toLandscapeVector(turnVector(FRONT_TURN, UP));
   for (const turn of [-1, 1] as const) {
-    const seen = throughPaper(turnVector(turn, UP));
+    const seen = throughPaper(toLandscapeVector(turnVector(turn, UP)));
     if (seen.x === want.x && seen.y === want.y) return turn;
   }
   throw new Error("no back turn");
 })();
 
-/** Back-page slot behind each front slot, derived from the flip. */
+/** Back-page slot behind each front slot, derived from the turn (left ↔ right on the PDF page). */
 export function backSlotsBehind(geometry: BookletGeometry): [number, number] {
-  return geometry.slots.map((front) => {
-    const behind = rectBehind(front, geometry.sheetWidthMm);
-    const index = geometry.slots.findIndex(
+  const onPage = geometry.slots.map((r) => toLandscapeRect(r, geometry.sheetHeightMm));
+  return onPage.map((front) => {
+    const behind = rectBehind(front, geometry.sheetHeightMm);
+    const index = onPage.findIndex(
       (r) => Math.abs(r.xMm - behind.xMm) < 0.01 && Math.abs(r.yMm - behind.yMm) < 0.01,
     );
     if (index < 0) throw new Error("slot grid is not symmetric");
@@ -340,19 +364,20 @@ export function planBooklet(input: { pageCount: number; backCover: boolean; copi
 }
 
 /**
- * Turn of a page drawn into a slot. Fronts head left; backs head right (see
- * the file comment). The back cover is one-sided: it is drawn head left like
- * every other picture on the cover sheet, and turned over top-to-bottom when
- * the book is assembled.
+ * Turn of a page drawn into a slot. Fronts and backs alike stand upright on
+ * the PDF page (head up; see the file comment). The back cover is one-sided:
+ * it is drawn like every other picture on the cover sheet, and turned over
+ * top-to-bottom when the book is assembled.
  */
 export function contentTurn(side: "front" | "back"): QuarterTurn {
   return side === "back" ? BACK_TURN : FRONT_TURN;
 }
 
 /**
- * Edge of the slot (sheet coordinates) where the spine of the drawn page is:
- * fronts and backs alike end up at the bottom of their slot — the leaf's spine
- * is one edge, seen from both sides.
+ * Edge of the slot (portrait sheet coordinates) where the spine of the drawn
+ * page is: fronts at the bottom of their slot (left on the PDF page), backs
+ * at the top (right on the PDF page) — after the turn about the page's
+ * vertical axis that is the same physical edge of the leaf.
  */
 export function spineDirection(content: Pick<BookletSlotContent, "kind" | "side">): Vec {
   const turn = contentTurn(content.side);
@@ -383,8 +408,11 @@ export interface BookletSlugPlacement {
 
 /**
  * Slug of a slot in the sheet margin next to it (above the top slot, below
- * the bottom one), only if it stays at least {@link BOOKLET_SLUG_MIN_EDGE_MM}
- * from the sheet edge and clear of the bleed; otherwise null.
+ * the bottom one; on the landscape PDF page: right of the right-hand slot,
+ * left of the left-hand one, reading top to bottom on every page), only if
+ * it stays at least {@link BOOKLET_SLUG_MIN_EDGE_MM} from the sheet edge and
+ * clear of the bleed; otherwise null. It names what the slot holds on that
+ * side, so on a back it names the leaf behind the opposite front slot.
  */
 export function bookletSlugPlacement(geometry: BookletGeometry, slot: number): BookletSlugPlacement | null {
   const rect = geometry.slots[slot];

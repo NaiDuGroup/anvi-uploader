@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { landscapeTurnMatrix } from "@/lib/pdf/sheetPageTurn";
 import {
   BACK_TURN,
   FRONT_TURN,
   UP,
+  backSlotsBehind,
   bookletFileName,
   bookletGeometry,
   bookletPageRoles,
@@ -10,21 +12,67 @@ import {
   bookletSlugText,
   contentTurn,
   planBooklet,
-  rectBehind,
   spineDirection,
-  throughPaper,
   turnVector,
   type BookletSlotContent,
+  type RectMm,
   type Vec,
 } from "./bookletImposition";
 
 const geometry = bookletGeometry();
-const same = (a: Vec, b: Vec) => a.x === b.x && a.y === b.y;
 
-/** Reader's right when `head` points up (sheet coordinates, y down). */
-const rightOf = (head: Vec): Vec => ({ x: -head.y || 0, y: head.x });
-/** Turning a leaf 180° about an in-plane axis `n` (unit, axis-aligned): along n stays, across flips. */
-const turnAbout = (n: Vec, v: Vec): Vec => (n.x !== 0 ? { x: v.x, y: -v.y || 0 } : { x: -v.x || 0, y: v.y });
+// ─── The landscape PDF page, derived from the real page transform ──────────
+//
+// The PDF draws the portrait sheet (mm here, PDF y up) through
+// `landscapeTurnMatrix`; below everything is in LANDSCAPE page coordinates,
+// mm, top-left origin, y down: W = 320 wide, H = 225 high.
+
+const [ma, mb, mc, md, me, mf] = landscapeTurnMatrix(geometry.sheetWidthMm);
+const PAGE_W = geometry.sheetHeightMm;
+const PAGE_H = geometry.sheetWidthMm;
+
+/** Portrait sheet point (y down) → landscape page point (y down). */
+function pagePoint(x: number, y: number): Vec {
+  const X = x;
+  const Y = geometry.sheetHeightMm - y; // PDF y up
+  const lx = ma * X + mc * Y + me;
+  const ly = mb * X + md * Y + mf; // PDF y up on the landscape page
+  return { x: lx, y: PAGE_H - ly };
+}
+
+/** Portrait sheet direction (y down) → landscape page direction (y down). */
+function pageVector(v: Vec): Vec {
+  const o = pagePoint(0, 0);
+  const p = pagePoint(v.x, v.y);
+  return { x: p.x - o.x || 0, y: p.y - o.y || 0 };
+}
+
+/** Slot rect on the landscape page. */
+function pageRect(r: RectMm): RectMm {
+  const a = pagePoint(r.xMm, r.yMm);
+  const b = pagePoint(r.xMm + r.widthMm, r.yMm + r.heightMm);
+  return { xMm: Math.min(a.x, b.x), yMm: Math.min(a.y, b.y), widthMm: Math.abs(b.x - a.x), heightMm: Math.abs(b.y - a.y) };
+}
+
+/**
+ * The sheet turned over like a book page, about the page's vertical axis: a
+ * point (x, y) of the BACK page lies behind the front point (W − x, y).
+ */
+const behindPoint = (p: Vec): Vec => ({ x: PAGE_W - p.x, y: p.y });
+/** A back-page direction, seen through the paper from the front. */
+const behindVector = (v: Vec): Vec => ({ x: -v.x || 0, y: v.y });
+
+const PAGE_UP: Vec = { x: 0, y: -1 };
+const PAGE_LEFT: Vec = { x: -1, y: 0 };
+const PAGE_RIGHT: Vec = { x: 1, y: 0 };
+
+/** Which slot of a page contains the landscape point. */
+function slotAt(p: Vec): number {
+  return geometry.slots.findIndex((r) => {
+    const q = pageRect(r);
+    return p.x > q.xMm && p.x < q.xMm + q.widthMm && p.y > q.yMm && p.y < q.yMm + q.heightMm;
+  });
+}
 
 const N_LIST = [1, 2, 3, 4, 7, 50, 51, 100] as const;
 const COPIES = [1, 2, 3] as const;
@@ -74,14 +122,28 @@ describe("page roles", () => {
   });
 });
 
-describe("duplex physics: every back lies behind its own front, upright after a book-like turn", () => {
-  it("fronts head left with the spine on the left; backs head right with the spine on the right", () => {
+describe("duplex physics: no upside-down page, every back behind its own front", () => {
+  it("the PDF page is the sheet laid landscape: 320 × 225, slot 0 on the right, slot 1 on the left", () => {
+    expect(pageRect({ xMm: 0, yMm: 0, widthMm: geometry.sheetWidthMm, heightMm: geometry.sheetHeightMm })).toEqual({
+      xMm: 0,
+      yMm: 0,
+      widthMm: 320,
+      heightMm: 225,
+    });
+    const [s0, s1] = geometry.slots.map(pageRect);
+    expect(s0!.xMm).toBeGreaterThan(160 - 1e-9);
+    expect(s1!.xMm + s1!.widthMm).toBeLessThan(160 + 1e-9);
+    // Two A5 portrait + bleed side by side.
+    expect(s0!.widthMm).toBe(152);
+    expect(s0!.heightMm).toBe(214);
+  });
+
+  it("fronts and backs both stand upright on the PDF page (head up); backs behind the opposite half", () => {
     expect(FRONT_TURN).toBe(-1);
-    expect(BACK_TURN).toBe(1);
-    const headFront = turnVector(FRONT_TURN, UP);
-    const headBack = turnVector(BACK_TURN, UP);
-    expect(headFront).toEqual({ x: -1, y: 0 });
-    expect(headBack).toEqual({ x: 1, y: 0 });
+    expect(BACK_TURN).toBe(FRONT_TURN);
+    expect(pageVector(turnVector(contentTurn("front"), UP))).toEqual(PAGE_UP);
+    expect(pageVector(turnVector(contentTurn("back"), UP))).toEqual(PAGE_UP);
+    expect(backSlotsBehind(geometry)).toEqual([1, 0]);
   });
 
   for (const backCover of [false, true]) {
@@ -93,39 +155,51 @@ describe("duplex physics: every back lies behind its own front, upright after a 
             expect(sheet.back).not.toBeNull();
             geometry.slots.forEach((frontRect, frontSlot) => {
               const front = sheet.front[frontSlot];
-              // The rect of the back page physically behind this front slot.
-              const behindRect = rectBehind(frontRect, geometry.sheetWidthMm);
-              const backSlot = geometry.slots.findIndex((r) => r.xMm === behindRect.xMm && r.yMm === behindRect.yMm);
+              // The back-page slot physically behind this front slot: its centre, turned over.
+              const r = pageRect(frontRect);
+              const centre = { x: r.xMm + r.widthMm / 2, y: r.yMm + r.heightMm / 2 };
+              const backSlot = slotAt(behindPoint(centre));
               expect(backSlot).toBeGreaterThanOrEqual(0);
+              expect(backSlot).not.toBe(frontSlot);
               const back = sheet.back![backSlot];
               if (!front) {
                 expect(back).toBeNull();
                 return;
               }
               expect(back).not.toBeNull();
+              // The same leaf on both sides.
               expect(back!.leaf).toBe(front.leaf);
+              expect(back!.pile).toBe(front.pile);
               expect(front.side).toBe("front");
               expect(back!.side).toBe("back");
 
-              // Book-like turn: the leaf turns 180° about its spine, which runs along the head.
-              const headFront = turnVector(contentTurn(front.side), UP);
-              const spineFront = spineDirection(front);
-              expect(same(spineFront, { x: -rightOf(headFront).x || 0, y: -rightOf(headFront).y || 0 })).toBe(true);
+              // Heads: both up on their own PDF page — no upside-down page …
+              const headFront = pageVector(turnVector(contentTurn(front.side), UP));
+              const headBack = pageVector(turnVector(contentTurn(back!.side), UP));
+              expect(headFront).toEqual(PAGE_UP);
+              expect(headBack).toEqual(PAGE_UP);
+              // … and the same physical edge of the leaf (the head stays put in a book-like turn).
+              expect(behindVector(headBack)).toEqual(headFront);
 
-              const headBackSeen = turnAbout(headFront, throughPaper(turnVector(contentTurn(back!.side), UP)));
-              const spineBackSeen = turnAbout(headFront, throughPaper(spineDirection(back!)));
-              // Still upright: the head where it was …
-              expect(headBackSeen).toEqual(headFront);
-              // … and the spine on the reader's right, as on a left-bound book's back page.
-              expect(spineBackSeen).toEqual(rightOf(headFront));
-              // Same physical edge as the front's spine.
-              expect(throughPaper(spineDirection(back!))).toEqual(spineFront);
+              // Spines: front on the reader's left; after the book-like turn the back page
+              // is what the reader sees, spine on the right — the same physical edge.
+              const spineFront = pageVector(spineDirection(front));
+              const spineBack = pageVector(spineDirection(back!));
+              expect(spineFront).toEqual(PAGE_LEFT);
+              expect(spineBack).toEqual(PAGE_RIGHT);
+              expect(behindVector(spineBack)).toEqual(spineFront);
             });
           }
         });
       }
     }
   }
+
+  it("covers: head up, spine left (back cover: right, seen from outside)", () => {
+    expect(pageVector(turnVector(contentTurn("front"), UP))).toEqual(PAGE_UP);
+    expect(pageVector(spineDirection({ kind: "cover", side: "front" }))).toEqual(PAGE_LEFT);
+    expect(pageVector(spineDirection({ kind: "backCover", side: "front" }))).toEqual(PAGE_RIGHT);
+  });
 });
 
 /** Leaves in the order the operator ends up with. */
@@ -222,9 +296,9 @@ describe("imposition", () => {
     const plan = planBooklet({ pageCount: 12, backCover: true, copies: 1 });
     const pages = (side: (BookletSlotContent | null)[] | null) => side!.map((c) => (c ? (c.page == null ? "blank" : c.page + 1) : "-"));
     expect(plan.block!.sheets.map((s) => [pages(s.front), pages(s.back)])).toEqual([
-      [[2, 8], [3, 9]],
-      [[4, 10], [5, 11]],
-      [[6, "-"], [7, "-"]],
+      [[2, 8], [9, 3]],
+      [[4, 10], [11, 5]],
+      [[6, "-"], ["-", 7]],
     ]);
   });
 

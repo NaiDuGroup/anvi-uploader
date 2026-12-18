@@ -2,8 +2,10 @@
  * The Ricoh sheet PDFs (flyers, postcards, business cards, the A5 booklet)
  * share one page convention: a portrait sheet is laid landscape, turned 90°
  * clockwise (top of the sheet → right edge of the page), every page of the
- * file alike so duplex registration is unchanged. The printer prints these
- * files with the settings the workshop already uses for A5 flyers.
+ * file alike so duplex registration is unchanged. Flyers, postcards and
+ * business cards draw their backs turned 180° for the long-edge flip the
+ * workshop uses for them; the booklet draws its backs upright for a
+ * short-edge flip (see `bookletImposition.ts`).
  */
 
 /** `cm` operands that map portrait sheet space (pt, bottom-left origin) onto the landscape page. */

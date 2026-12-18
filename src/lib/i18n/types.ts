@@ -3374,6 +3374,9 @@ export interface TranslationDictionary {
       /** Operator instructions. */
       instrTitle: string;
       instrBlock: string;
+      /** Duplex by hand (fronts, the stack turned over, backs) and the automatic-duplex setting. */
+      instrDuplexManual: string;
+      instrDuplexAuto: string;
       instrCover: (backCover: boolean) => string;
       instrStack: string[];
       instrPairs: (runs: number, made: number) => string[];

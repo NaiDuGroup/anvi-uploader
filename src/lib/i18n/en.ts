@@ -2948,7 +2948,7 @@ export const en: TranslationDictionary = {
     booklet: {
       title: "A5 spiral booklet",
       subtitle:
-        "Upload the booklet pages one by one (PNG, JPG or PDF; a multi-page PDF is split by itself). Page 1 is the cover: thick paper, its own file. The other pages are the double-sided block. The A4+ sheets are laid out like A5 flyers: same bleed, frame and printer settings. After printing — one cut and the piles in order.",
+        "Upload the booklet pages one by one (PNG, JPG or PDF; a multi-page PDF is split by itself). Page 1 is the cover: thick paper, its own file. The other pages are the double-sided block. The A4+ sheets are laid out like A5 flyers: same bleed and frame, scale 100 %. No page in the PDF is upside down. After printing — one cut and the piles in order.",
       dropHint: "Drop the pages here or click to choose",
       dropHintActive: "Release — I will add the pages at the end",
       limits: (max) => `A5 148 × 210 mm, may carry a 2–3 mm bleed · PNG, JPG, PDF · up to ${max} pages · several files are sorted by name`,
@@ -2990,7 +2990,10 @@ export const en: TranslationDictionary = {
       extraBook: (made) => `You will get ${made} — one extra`,
       instrTitle: "How to print and assemble",
       instrBlock:
-        "Block («block» file): double-sided on the inner paper — the same driver settings as for A5 flyers, scale 100 % (actual size).",
+        "Block («block» file): double-sided on the inner paper, scale 100 % (actual size). Every PDF page is upright: the backs are laid out for turning the sheet over left to right, on the short edge (not like flyers).",
+      instrDuplexManual:
+        "By hand: print the fronts (odd PDF pages), put the stack back turned over left to right, then print the backs (even pages). Check the first sheet before printing the rest.",
+      instrDuplexAuto: "Automatic duplex: «flip on short edge».",
       instrCover: (backCover) =>
         backCover
           ? "Covers («cover» file): one-sided on thick paper, 100 %. The sheet holds the cover and the back cover."
@@ -2998,7 +3001,7 @@ export const en: TranslationDictionary = {
       instrStack: [
         "The block is printed once. Stack it so that sheet 1 is on top, face up (it carries p. 2).",
         "Cut the whole stack at once, like A5 flyers.",
-        "Put pile A (p. 2 on top; in the PDF the right half of the page, slug «pile A») on pile B — the pages are in order.",
+        "Put pile A (p. 2 on top; in the PDF the right half of the front pages, slug «pile A») on pile B — the pages are in order.",
       ],
       instrPairs: (runs, made) => [
         `Print the block ${runs} times, collated.`,
