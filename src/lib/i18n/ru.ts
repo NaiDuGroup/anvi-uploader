@@ -2584,6 +2584,17 @@ export const ru: TranslationDictionary = {
     queueTitle: "Очередь",
     queueAll: "Все",
     queueMultiSelectHint: "Ctrl/⌘ + клик — выбрать несколько",
+    queueWaiting: (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "ждёт" : "ждут"}`,
+    queuePrinting: (n) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? "печатается" : "печатаются"}`,
+    queueIssue: (n) => {
+      const mod10 = n % 10;
+      const mod100 = n % 100;
+      if (mod100 >= 11 && mod100 <= 14) return `${n} проблем`;
+      if (mod10 === 1) return `${n} проблема`;
+      if (mod10 >= 2 && mod10 <= 4) return `${n} проблемы`;
+      return `${n} проблем`;
+    },
+    queueAllDone: "всё готово",
     queueHidden: (n) => {
       const mod10 = n % 10;
       const mod100 = n % 100;

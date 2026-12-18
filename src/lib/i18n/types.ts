@@ -2763,6 +2763,12 @@ export interface TranslationDictionary {
     queueTitle: string;
     queueAll: string;
     queueMultiSelectHint: string;
+    /** Queue card bottom row, active work only: «3 ждут», «1 печатается», «1 проблема». */
+    queueWaiting: (n: number) => string;
+    queuePrinting: (n: number) => string;
+    queueIssue: (n: number) => string;
+    /** Queue card with no active lines: «всё готово». */
+    queueAllDone: string;
     /** «Ещё N строк в других очередях» under the search, with «Показать все». */
     queueHidden: (n: number) => string;
     queueShowAll: string;

@@ -22,6 +22,8 @@ export interface ProductTypeUi {
   /** Overview tile accent: icon tint and the ring when selected. */
   accentTextClass: string;
   activeRingClass: string;
+  /** Solid 4 px stripe on the left of the section's queue card. */
+  stripeClass: string;
 }
 
 /** Section name on the workshop board (overview tile, section header). */
@@ -37,6 +39,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-sky-400",
     accentTextClass: "text-sky-600 bg-sky-50",
     activeRingClass: "ring-sky-400 border-sky-300",
+    stripeClass: "bg-sky-500",
   },
   business_card: {
     icon: PRODUCT_TYPE_ICONS.business_card,
@@ -45,6 +48,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-teal-400",
     accentTextClass: "text-teal-600 bg-teal-50",
     activeRingClass: "ring-teal-400 border-teal-300",
+    stripeClass: "bg-teal-500",
   },
   flyer: {
     icon: PRODUCT_TYPE_ICONS.flyer,
@@ -53,6 +57,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-orange-400",
     accentTextClass: "text-orange-600 bg-orange-50",
     activeRingClass: "ring-orange-400 border-orange-300",
+    stripeClass: "bg-orange-500",
   },
   sticker_sheet: {
     icon: PRODUCT_TYPE_ICONS.sticker_sheet,
@@ -61,6 +66,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-lime-400",
     accentTextClass: "text-lime-700 bg-lime-50",
     activeRingClass: "ring-lime-400 border-lime-300",
+    stripeClass: "bg-lime-500",
   },
   postcard: {
     icon: PRODUCT_TYPE_ICONS.postcard,
@@ -69,6 +75,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-rose-400",
     accentTextClass: "text-rose-700 bg-rose-50",
     activeRingClass: "ring-rose-400 border-rose-300",
+    stripeClass: "bg-rose-500",
   },
   mug: {
     icon: PRODUCT_TYPE_ICONS.mug,
@@ -77,6 +84,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-amber-400",
     accentTextClass: "text-amber-600 bg-amber-50",
     activeRingClass: "ring-amber-400 border-amber-300",
+    stripeClass: "bg-amber-500",
   },
   notebook: {
     icon: PRODUCT_TYPE_ICONS.notebook,
@@ -85,6 +93,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-emerald-400",
     accentTextClass: "text-emerald-600 bg-emerald-50",
     activeRingClass: "ring-emerald-400 border-emerald-300",
+    stripeClass: "bg-emerald-500",
   },
   pen: {
     icon: PRODUCT_TYPE_ICONS.pen,
@@ -93,6 +102,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-pink-400",
     accentTextClass: "text-pink-600 bg-pink-50",
     activeRingClass: "ring-pink-400 border-pink-300",
+    stripeClass: "bg-pink-500",
   },
   dtf_apparel: {
     icon: PRODUCT_TYPE_ICONS.dtf_apparel,
@@ -101,6 +111,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-fuchsia-400",
     accentTextClass: "text-fuchsia-600 bg-fuchsia-50",
     activeRingClass: "ring-fuchsia-400 border-fuchsia-300",
+    stripeClass: "bg-fuchsia-500",
   },
   uv_print: {
     icon: PRODUCT_TYPE_ICONS.uv_print,
@@ -110,6 +121,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-indigo-400",
     accentTextClass: "text-indigo-600 bg-indigo-50",
     activeRingClass: "ring-indigo-400 border-indigo-300",
+    stripeClass: "bg-indigo-500",
   },
   uv_dtf: {
     icon: PRODUCT_TYPE_ICONS.uv_dtf,
@@ -118,6 +130,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-cyan-400",
     accentTextClass: "text-cyan-600 bg-cyan-50",
     activeRingClass: "ring-cyan-400 border-cyan-300",
+    stripeClass: "bg-cyan-500",
   },
   sublimation_print: {
     icon: PRODUCT_TYPE_ICONS.sublimation_print,
@@ -126,6 +139,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-amber-400",
     accentTextClass: "text-amber-700 bg-amber-50",
     activeRingClass: "ring-amber-400 border-amber-300",
+    stripeClass: "bg-amber-500",
   },
   paper_print: {
     icon: PRODUCT_TYPE_ICONS.paper_print,
@@ -134,6 +148,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-violet-400",
     accentTextClass: "text-violet-600 bg-violet-50",
     activeRingClass: "ring-violet-400 border-violet-300",
+    stripeClass: "bg-violet-500",
   },
   custom_item: {
     icon: PRODUCT_TYPE_ICONS.custom_item,
@@ -142,6 +157,7 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     groupBorderClass: "border-l-stone-400",
     accentTextClass: "text-stone-600 bg-stone-50",
     activeRingClass: "ring-stone-400 border-stone-300",
+    stripeClass: "bg-stone-500",
   },
 };
 

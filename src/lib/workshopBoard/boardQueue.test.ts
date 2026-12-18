@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ru } from "@/lib/i18n/ru";
 import {
   boardSelection,
   showAllAfterSearchInput,
@@ -11,6 +12,7 @@ import {
   itemQueueKey,
   parseQueueKey,
   parseSavedQueue,
+  queueActiveCounts,
   queueColumnMaxHeight,
   selectionToPersist,
   queueItemOfSubcategory,
@@ -455,5 +457,43 @@ describe("chipRowActiveKey (phone chips scroll only on a new pick)", () => {
     // Same pick, new array (a re-render after a poll): same key, no scroll.
     expect(chipRowActiveKey([...[PEN]], 1)).toBe(chipRowActiveKey([PEN], 1));
     expect(chipRowActiveKey([SMUG], 0)).toBe("sublimation_print");
+  });
+});
+
+describe("queueActiveCounts (only active work is named on a queue card)", () => {
+  it("lists waiting, printing and issue in that order, skips done and later", () => {
+    expect(
+      queueActiveCounts({ WORKSHOP_READY: 9, ISSUE: 1, WORKSHOP_PRINTING: 2, SENT_TO_WORKSHOP: 3, DELIVERED: 4 }),
+    ).toEqual([
+      { status: "SENT_TO_WORKSHOP", count: 3 },
+      { status: "WORKSHOP_PRINTING", count: 2 },
+      { status: "ISSUE", count: 1 },
+    ]);
+  });
+  it("is empty when everything is done", () => {
+    expect(queueActiveCounts({ WORKSHOP_READY: 5, RETURNED_TO_STUDIO: 2 })).toEqual([]);
+  });
+});
+
+describe("queue words (ru plurals)", () => {
+  it("ждёт / ждут", () => {
+    expect([1, 2, 5, 11, 21].map(ru.workshopBoard.queueWaiting)).toEqual(["1 ждёт", "2 ждут", "5 ждут", "11 ждут", "21 ждёт"]);
+  });
+  it("печатается / печатаются", () => {
+    expect([1, 2, 11, 21].map(ru.workshopBoard.queuePrinting)).toEqual([
+      "1 печатается",
+      "2 печатаются",
+      "11 печатаются",
+      "21 печатается",
+    ]);
+  });
+  it("проблема / проблемы / проблем", () => {
+    expect([1, 3, 5, 12, 22].map(ru.workshopBoard.queueIssue)).toEqual([
+      "1 проблема",
+      "3 проблемы",
+      "5 проблем",
+      "12 проблем",
+      "22 проблемы",
+    ]);
   });
 });

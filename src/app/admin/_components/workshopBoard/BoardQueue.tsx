@@ -1,10 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { Layers } from "lucide-react";
+import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { Check, Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
-import { STATUS_DOT_COLORS } from "@/app/admin/_lib/orderStatus";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { ORDER_STATUSES, type OrderStatus } from "@/lib/validations";
@@ -15,6 +14,7 @@ import {
   clickQueueKey,
   isQueueKeySelected,
   parseQueueKey,
+  queueActiveCounts,
   queueColumnMaxHeight,
   sectionQueueKey,
   type QueueItemKey,
@@ -72,44 +72,63 @@ function shortStatus(status: OrderStatus, t: TranslationDictionary): string {
 }
 
 /**
- * The status columns of the queue: every status on the board, in pipeline
- * order. Each row puts its counts in these fixed-width columns, so the same
- * status sits under itself in every row (owner, 2026-12-17).
+ * Queue colours (owner, 2026-12-18): only active work is coloured — «Ждёт»
+ * yellow, «Печатается» orange, «Проблема» red. «Готово» and everything after
+ * it is calm gray, so a column of finished cards no longer reads as one purple
+ * block. Queue only: order cards and pills keep `STATUS_DOT_COLORS`.
  */
-const StatusColumnsContext = createContext<readonly OrderStatus[]>([]);
+const QUEUE_STATUS_COLORS: Partial<Record<OrderStatus, string>> = {
+  SENT_TO_WORKSHOP: "bg-yellow-500",
+  WORKSHOP_PRINTING: "bg-orange-500",
+  ISSUE: "bg-red-500",
+  WORKSHOP_READY: "bg-gray-300",
+};
+const QUEUE_CALM_COLOR = "bg-gray-200";
+
+function queueStatusColor(status: OrderStatus): string {
+  return QUEUE_STATUS_COLORS[status] ?? QUEUE_CALM_COLOR;
+}
+
+function activeWord(status: OrderStatus, count: number, t: TranslationDictionary): string {
+  if (status === "SENT_TO_WORKSHOP") return t.workshopBoard.queueWaiting(count);
+  if (status === "WORKSHOP_PRINTING") return t.workshopBoard.queuePrinting(count);
+  if (status === "ISSUE") return t.workshopBoard.queueIssue(count);
+  return `${count} ${shortStatus(status, t)}`;
+}
 
 /**
- * Lines per status in a card's bottom row: coloured dot + number in fixed
- * columns (an empty slot when the card has none of that status). Same rule
- * for every card, with or without «Показать завершённые».
+ * A card's bottom row in words, active work only: «● 3 ждут · ● 1 печатается».
+ * No active lines → a green «✓ всё готово». Done and later counts are in the
+ * card's title and in the screen-reader text.
  */
 function StatusCountsLine({ byStatus, t }: { byStatus: StatusCounts; t: TranslationDictionary }) {
-  const columns = useContext(StatusColumnsContext);
-  if (statusSegments(byStatus).length === 0) return null;
+  const segments = statusSegments(byStatus);
+  if (segments.length === 0) return null;
+  const active = queueActiveCounts(byStatus);
+  const activeSet = new Set(active.map((a) => a.status));
+  const rest = segments
+    .filter((x) => !activeSet.has(x.status))
+    .map(({ status, count }) => `${shortStatus(status, t)}: ${count}`)
+    .join(" · ");
   return (
     <span
-      className="flex min-w-0 items-center text-[11px] leading-none tabular-nums text-gray-500"
+      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-none tabular-nums text-gray-600"
       data-testid="queue-row-statuses"
     >
-      {columns.map((status) => {
-        const count = byStatus[status] ?? 0;
-        return (
-          <span
-            key={status}
-            data-status-column={status}
-            className="inline-flex w-7 shrink-0 items-center gap-1"
-            title={count > 0 ? shortStatus(status, t) : undefined}
-          >
-            {count > 0 ? (
-              <>
-                <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")} aria-hidden />
-                <span className="sr-only">{shortStatus(status, t)}: </span>
-                {count}
-              </>
-            ) : null}
+      {active.length > 0 ? (
+        active.map(({ status, count }) => (
+          <span key={status} data-queue-active={status} className="inline-flex items-center gap-1 whitespace-nowrap">
+            <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", queueStatusColor(status))} aria-hidden />
+            {activeWord(status, count, t)}
           </span>
-        );
-      })}
+        ))
+      ) : (
+        <span data-queue-all-done className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-emerald-700">
+          <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} aria-hidden />
+          {t.workshopBoard.queueAllDone}
+        </span>
+      )}
+      {rest && <span className="sr-only">{` · ${rest}`}</span>}
     </span>
   );
 }
@@ -133,7 +152,7 @@ function StatusBar({ byStatus, size }: { byStatus: StatusCounts; size: "card" | 
       {segments.map(({ status, count }) => (
         <span
           key={status}
-          className={cn("h-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")}
+          className={cn("h-full", queueStatusColor(status))}
           style={{ width: `${(count / Math.max(1, total)) * 100}%` }}
         />
       ))}
@@ -163,7 +182,7 @@ function StatusLegend({ byStatus, t }: { byStatus: StatusCounts; t: TranslationD
     <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 text-[11px] leading-none text-gray-500" data-testid="queue-status-legend">
       {segments.map(({ status }) => (
         <span key={status} className="inline-flex items-center gap-1">
-          <span className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")} aria-hidden />
+          <span className={cn("h-1.5 w-1.5 rounded-full", queueStatusColor(status))} aria-hidden />
           {shortStatus(status, t)}
         </span>
       ))}
@@ -217,7 +236,7 @@ function CardHeadRow({
       title={title ? `${label} — ${title}` : label}
       onClick={onClick}
       className={cn(
-        "flex w-full flex-col items-stretch gap-2 px-3 py-2.5 text-left transition-colors",
+        "flex w-full flex-col items-stretch gap-2 py-2.5 pl-4 pr-3 text-left transition-colors",
         FOCUS_RING,
         picked ? "text-gray-900" : "text-gray-800 hover:bg-gray-50/70",
       )}
@@ -236,7 +255,7 @@ function CardHeadRow({
       </span>
       <StatusBar byStatus={byStatus} size="card" />
       {(statusSegments(byStatus).length > 0 || volume) && (
-        <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="flex w-full items-center gap-x-2">
           <StatusCountsLine byStatus={byStatus} t={t} />
           {volume && (
             <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] leading-none tabular-nums text-gray-500">
@@ -297,22 +316,26 @@ function ItemRow({
 /** A card of the queue column: «Все» or one section with its items. */
 function QueueCard({
   state,
+  stripeClass,
   children,
 }: {
   /** picked = the whole card is picked; inside = one of its items is picked. */
   state: "picked" | "inside" | "none";
+  /** The section's colour: a 4 px stripe on the left, inside the rounded card. */
+  stripeClass: string;
   children: ReactNode;
 }) {
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-xl border shadow-sm transition-colors",
+        "relative overflow-hidden rounded-xl border shadow-sm transition-colors",
         // Picked: a 2 px amber border, drawn with an inner outline so the card does not move by a pixel.
         state === "picked" && "border-amber-400 bg-amber-50/30 outline outline-1 -outline-offset-2 outline-amber-400",
         state === "inside" && "border-amber-200 bg-white",
         state === "none" && "border-gray-200 bg-white hover:border-gray-300",
       )}
     >
+      <span aria-hidden className={cn("pointer-events-none absolute inset-y-0 left-0 w-1", stripeClass)} />
       {children}
     </div>
   );
@@ -377,11 +400,9 @@ export function BoardQueueSidebar({
     onPick(clickQueueKey(tree, selection, key, key !== null && (e.ctrlKey || e.metaKey)));
   const all = selection.length === 0;
 
-  const columns: OrderStatus[] = statusSegments(tree.byStatus).map((x) => x.status);
   const navRef = useRef<HTMLElement>(null);
   useQueueColumnFit(navRef);
   return (
-    <StatusColumnsContext.Provider value={columns}>
     <nav
       ref={navRef}
       aria-label={t.workshopBoard.queueTitle}
@@ -395,9 +416,9 @@ export function BoardQueueSidebar({
       <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase leading-none tracking-wide text-gray-400">
         {t.workshopBoard.queueTitle}
       </p>
-      <ul className="space-y-2 pb-1">
+      <ul className="space-y-2.5 pb-1">
         <li>
-          <QueueCard state={all ? "picked" : "none"}>
+          <QueueCard state={all ? "picked" : "none"} stripeClass="bg-gray-900">
             <CardHeadRow
               testId="queue-row-all"
               picked={all}
@@ -422,7 +443,6 @@ export function BoardQueueSidebar({
         )}
       </div>
     </nav>
-    </StatusColumnsContext.Provider>
   );
 }
 
@@ -442,7 +462,7 @@ function SidebarSection({
   const itemPicked = node.items.some((i) => selection.includes(i.key));
   return (
     <li data-queue-card={node.section.key}>
-      <QueueCard state={sectionPicked ? "picked" : itemPicked ? "inside" : "none"}>
+      <QueueCard state={sectionPicked ? "picked" : itemPicked ? "inside" : "none"} stripeClass={ui.stripeClass}>
         <CardHeadRow
           testId={`queue-row-${node.key}`}
           picked={sectionPicked}
@@ -455,7 +475,7 @@ function SidebarSection({
           onClick={click(node.key)}
         />
         {node.items.length > 0 && (
-          <ul className="mx-3 space-y-0.5 border-t border-gray-100 py-1.5">
+          <ul className="ml-4 mr-3 space-y-0.5 border-t border-gray-100 py-1.5">
             {node.items.map((item) => (
               <li key={item.key} className="-mx-1.5">
                 <ItemRow

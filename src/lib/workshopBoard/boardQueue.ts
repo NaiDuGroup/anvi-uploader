@@ -153,6 +153,21 @@ export function buildQueueTree(sections: readonly WorkshopBoardSection[]): Queue
   return { lineCount, byStatus, sections: nodes };
 }
 
+/**
+ * Statuses that are still work for the workshop, in the order the queue lists
+ * them: «Ждёт», «Печатается», «Проблема». Everything else (Готово and later)
+ * is drawn calm gray in the queue (owner, 2026-12-18).
+ */
+export const QUEUE_ACTIVE_STATUSES: readonly OrderStatus[] = ["SENT_TO_WORKSHOP", "WORKSHOP_PRINTING", "ISSUE"];
+
+/** A card's active work, in queue order, only the statuses it has: `[{SENT_TO_WORKSHOP, 3}, {WORKSHOP_PRINTING, 1}]`. */
+export function queueActiveCounts(byStatus: StatusCounts): { status: OrderStatus; count: number }[] {
+  return QUEUE_ACTIVE_STATUSES.flatMap((status) => {
+    const count = byStatus[status] ?? 0;
+    return count > 0 ? [{ status, count }] : [];
+  });
+}
+
 // ─── Selection ────────────────────────────────────────────────────────────────
 
 /** Keys the board has now (a picked item that emptied, e.g. by the search, no longer filters). */
