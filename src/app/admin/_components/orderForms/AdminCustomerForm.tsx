@@ -69,6 +69,12 @@ export interface AdminCustomerFormProps {
   /** Some lines have no price yet («Цену назначит студия»): «Сумма неполная» under the price. */
   partialPrice?: boolean;
   /**
+   * «Без цены» (`orderPriceGuard.ts`): a line has no price and the order is a dealer's or a
+   * staff goods one — with the price field empty the order cannot be handed over
+   * («Без цены — заказ нельзя будет выдать…» instead of «Сумма неполная»).
+   */
+  noPriceGuard?: boolean;
+  /**
    * Storefront order edit: the price field is the lines' price; the server adds
    * the delivery and takes the promo off (hint «+ доставка … = к оплате …»).
    */
@@ -86,6 +92,7 @@ export function AdminCustomerForm({
   hideClientPicker = false,
   urgencyFeeMdl = 0,
   partialPrice = false,
+  noPriceGuard = false,
   shopPrice = null,
 }: AdminCustomerFormProps) {
   const registryClientLocked = value.selectedClient != null;
@@ -230,7 +237,11 @@ export function AdminCustomerForm({
               )}
             </p>
           ) : null}
-          {partialPrice ? (
+          {noPriceGuard && value.priceStr.trim() === "" ? (
+            <p data-testid="wizard-no-price-hint" className="mt-1 text-xs font-medium text-amber-700">
+              {t.pricePending.staffNoPrice}
+            </p>
+          ) : partialPrice ? (
             <p data-testid="wizard-partial-price-hint" className="mt-1 text-xs text-amber-700">
               {t.pricePending.partialTotal}
             </p>

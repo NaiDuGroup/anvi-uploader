@@ -25,6 +25,8 @@ export interface PollFingerprintOrder {
   clientId?: string | null;
   /** «Дилер» chip: flips when the client's isDealer flag changes. */
   isDealerOrder?: boolean | null;
+  /** «Без цены» chip: a line change can make a staff order a guarded one. */
+  priceGuarded?: boolean | null;
   /** «Дилер изменил …» badge. */
   dealerEditedAt?: string | null;
   /** «Срочно» chip: fee and staff waive. */
@@ -58,7 +60,7 @@ function threadsPart(order: PollFingerprintOrder): string {
 
 function dealerPart(order: PollFingerprintOrder): string {
   const u = order.dealerUrgency;
-  return `${order.isDealerOrder ? 1 : 0}/${order.dealerEditedAt ?? ""}/${u ? `${u.feeMdl}${u.waived ? "w" : ""}` : ""}`;
+  return `${order.isDealerOrder ? 1 : 0}${order.priceGuarded ? "g" : ""}/${order.dealerEditedAt ?? ""}/${u ? `${u.feeMdl}${u.waived ? "w" : ""}` : ""}`;
 }
 
 export function orderPollFingerprint(list: readonly PollFingerprintOrder[]): string {

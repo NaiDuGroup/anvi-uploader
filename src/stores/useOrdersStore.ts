@@ -98,6 +98,11 @@ interface Order {
   dealerEditedAt?: string | null;
   /** The order's client is a dealer (`StudioCustomer.isDealer`): «Дилер» chip next to the number. */
   isDealerOrder?: boolean;
+  /**
+   * «Без цены» rules apply while `price` is empty (a dealer's or a staff goods order,
+   * `orderPriceGuard.ts`): chip, no print / hand-over / «оплачен» until priced.
+   */
+  priceGuarded?: boolean;
   /** «срочно по заявке дилера · +50 лей» (null = no dealer request). */
   dealerUrgency?: { feeMdl: number; waived: boolean } | null;
   /** "studio" | "shop" (storefront checkout); absent on stale payloads. */

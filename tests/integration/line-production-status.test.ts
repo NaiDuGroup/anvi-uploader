@@ -162,6 +162,8 @@ describe.skipIf(!isLocalDb)("integration: per-line production status stays in sy
     const res = await createAdminOrder(
       req("/api/admin/orders", "POST", {
         phone,
+        // A staff goods order needs a price before it prints («Без цены» guard).
+        price: 300,
         lines: [
           { productType: "paper_print", files: [paperFile(`a-${createdIds.length}`)] },
           {

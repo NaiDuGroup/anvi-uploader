@@ -28,7 +28,7 @@ import {
 import { deliveredAutoMarksPaid } from "@/lib/shop/orderRules";
 import { lockChargedUrgencyFeeInTx, planStaffUrgencyOffInTx } from "@/lib/dealerUrgencyStaff";
 import { staffPriceToStored } from "@/lib/dealerUrgency";
-import { priceGuardViolation, PriceRequiredError, priceRequiredBody } from "@/lib/orderPriceGuard";
+import { priceGuardFactsOf, priceGuardViolation, PriceRequiredError, priceRequiredBody } from "@/lib/orderPriceGuard";
 import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 
 class NoProductLinesError extends Error {}
@@ -191,10 +191,17 @@ export async function PATCH(
         : needGuardClient
           ? false
           : undefined;
-    // A dealer order without a price is not marked paid (status moves: `prepareOrderStatusWriteInTx`).
-    if (validated.isPaid === true && !oldOrder.isPaid && nextClientId) {
+    // A dealer / staff goods order without a price is not marked paid (status moves: `prepareOrderStatusWriteInTx`).
+    if (validated.isPaid === true && !oldOrder.isPaid) {
+      const guardRow = await measure("findGuardFacts", () =>
+        prisma.order.findUnique({
+          where: { id },
+          select: { source: true, creator: { select: { role: true } }, orderLines: { select: { productType: true } } },
+        }),
+      );
       if (
         priceGuardViolation({
+          ...priceGuardFactsOf(guardRow ?? {}),
           isDealerClient: nextIsDealer === true,
           price: validated.price !== undefined ? validated.price : oldOrder.price,
           wasPaid: oldOrder.isPaid,

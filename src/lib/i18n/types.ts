@@ -4024,5 +4024,7 @@ export interface TranslationDictionary {
     lineInOrderTotal: string;
     staffCustomHint: string;
     partialTotal: string;
+    /** Staff wizard: a line without a price makes the order «Без цены» (guarded). */
+    staffNoPrice: string;
   };
 }

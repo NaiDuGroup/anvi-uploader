@@ -82,9 +82,14 @@ export async function GET(
   // Dealer urgency fee still charged: the wizard shows price − fee as the goods price.
   const { urgencyFee: _urgencyFee, ...rest } = order;
   void _urgencyFee;
+  // «Без цены» of a staff goods order (`orderPriceGuard.ts`): the wizard needs who made the order.
+  const creator = order.createdBy
+    ? await prisma.user.findUnique({ where: { id: order.createdBy }, select: { role: true } })
+    : null;
   return NextResponse.json({
     ...serializeOrderWithPrice(rest),
     dealerUrgencyFeeMdl: chargedUrgencyFeeMdl(order),
+    createdByStaff: creator != null && isAdmin(creator.role),
     giftSetStockHeld: await giftSetStockHeldForOrder(prisma, order.id),
     ...(order.source === "shop" ? { shopEdit: shopEditInfo(order) } : {}),
   });

@@ -10,6 +10,20 @@ import {
 import { ORDER_STATUSES } from "./validations";
 import type { OrderStatus } from "./validations";
 
+/**
+ * «Без цены» (`orderPriceGuard.ts` in SQL, on `orders`): no price, not cancelled,
+ * and a dealer's order — or a staff-made one (admin / workshop account, not the
+ * storefront) with a line other than paper print (`isStaffGoodsOrder`).
+ */
+export const unpricedOrderSql = Prisma.sql`(orders.price IS NULL AND orders.cancelled_at IS NULL AND (
+  EXISTS (SELECT 1 FROM clients c WHERE c.id = orders.client_id AND c.is_dealer = true)
+  OR (
+    orders.source <> 'shop'
+    AND EXISTS (SELECT 1 FROM users u WHERE u.id = orders.created_by AND u.role IN ('admin', 'superadmin', 'workshop'))
+    AND EXISTS (SELECT 1 FROM order_lines ol WHERE ol.order_id = orders.id AND ol.product_type <> 'paper_print')
+  )
+))`;
+
 /** Filters of the admin orders list besides the search (raw request values). */
 export interface OrderListFilterParams {
   /** Legacy «Мои заказы» checkbox (= `createdBy: "mine"` when `createdBy` is empty). */
@@ -22,7 +36,7 @@ export interface OrderListFilterParams {
   needsProcurementOnly?: boolean;
   /** Only orders with a «Нужен макет» line. */
   needsLayoutOnly?: boolean;
-  /** «Без цены»: only dealer orders the studio has not priced yet. */
+  /** «Без цены»: only dealer / staff goods orders the studio has not priced yet ({@link unpricedOrderSql}). */
   noPriceOnly?: boolean;
   statuses?: OrderStatus[];
   dateFrom?: string;
@@ -78,9 +92,7 @@ export async function orderListFilterSql(userId: string, params: OrderListFilter
   const needsLayoutFilter = needsLayoutOnly
     ? Prisma.sql`AND EXISTS (SELECT 1 FROM order_lines ol WHERE ol.order_id = orders.id AND ol.production_status = 'NEEDS_LAYOUT')`
     : Prisma.sql``;
-  const noPriceFilter = noPriceOnly
-    ? Prisma.sql`AND price IS NULL AND cancelled_at IS NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.id = orders.client_id AND c.is_dealer = true)`
-    : Prisma.sql``;
+  const noPriceFilter = noPriceOnly ? Prisma.sql`AND ${unpricedOrderSql}` : Prisma.sql``;
   const extraFilter = orderExtraFilterSql(userId, extra);
 
   return {

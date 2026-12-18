@@ -203,6 +203,8 @@ describe.skipIf(!isLocalDb)("integration audit: «Нужен макет» gaps",
     const res = await createAdminOrder(
       req("/api/admin/orders", "POST", {
         phone,
+        // A staff goods order needs a price before it prints («Без цены» guard).
+        price: 500,
         lines: [
           { productType: "mug", mugProductId: mugId, mugLayoutData: layout, files: [{ fileName: "mug-a.png", fileUrl: `uploads/it-aud/mug-a-${n}.png`, copies: 1, color: "color" }] },
           { productType: "mug", mugProductId: mugId, mugLayoutData: layout, files: [{ fileName: "mug-b.png", fileUrl: `uploads/it-aud/mug-b-${n}.png`, copies: 1, color: "color" }] },

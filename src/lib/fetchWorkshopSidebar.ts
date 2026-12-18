@@ -1,4 +1,5 @@
 import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
+import { priceGuardApplies, priceGuardFactsOf } from "@/lib/orderPriceGuard";
 import { Prisma } from "@prisma/client";
 import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
@@ -63,6 +64,9 @@ const ORDER_LIST_SELECT = {
   urgencyFeeWaivedAt: true,
   /** «Дилер» chip in the list: the selected client is a dealer. */
   studioClient: { select: { isDealer: true } },
+  /** «Без цены» of a staff goods order (`orderPriceGuard.ts`): the creator is staff. */
+  creator: { select: { role: true } },
+  source: true,
   // Mirror the main /api/orders include so the workshop sidebar can also
   // render the "Cont N" badge without a separate /api/orders/invoice-info
   // round-trip. Filter to issued invoices only (DRAFTs have null `number`).
@@ -287,10 +291,12 @@ export async function fetchWorkshopSidebarData(
   const enriched = orders.map((o) => {
     // Same `invoiceLinks` reshape as in `fetchOrdersData` so the public
     // payload contract is identical for the main list and the sidebar.
-    const { invoiceLineItems, price, urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt, studioClient, ...rest } = o;
+    const { invoiceLineItems, price, urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt, studioClient, creator, ...rest } = o;
     return {
       ...rest,
       isDealerOrder: studioClient?.isDealer === true,
+      /** «Без цены» while `price` is empty: a dealer's or a staff goods order (`orderPriceGuard.ts`). */
+      priceGuarded: priceGuardApplies(priceGuardFactsOf({ source: o.source, creator, studioClient, orderLines: o.orderLines })),
       dealerUrgency: adminDealerUrgencyView({ urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt }),
       // Mirror `fetchOrdersData`: serialise `Order.price` (Prisma.Decimal)
       // as a plain number for the client list payload.

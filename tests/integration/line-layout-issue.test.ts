@@ -1089,6 +1089,8 @@ describe.skipIf(!isLocalDb)("integration: «Нужен макет» on an order 
         await createAdminOrder(
           req("/api/admin/orders", "POST", {
             phone,
+            // A staff goods order needs a price before it prints («Без цены» guard).
+            price: 300,
             lines: [
               { productType: "mug", mugProductId: mugId, mugLayoutData: layout, files: [{ fileName: "s-mug.png", fileUrl: "uploads/it-lli/s-mug.png", copies: 1, color: "color" }] },
               { productType: "notebook", notebookProductId: notebookId, notebookLayoutData: layout, files: [{ fileName: "s-nb.png", fileUrl: "uploads/it-lli/s-nb.png", copies: 1, color: "color" }] },

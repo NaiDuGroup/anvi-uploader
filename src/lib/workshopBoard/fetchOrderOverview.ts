@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { isUnpricedDealerOrder } from "@/lib/orderPriceGuard";
+import { isUnpricedOrder, priceGuardFactsOf } from "@/lib/orderPriceGuard";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
 import { loadDtfSettings } from "@/lib/dtf/resolveDtfLine";
@@ -67,6 +67,7 @@ export async function fetchOrderOverview(
       issueReason: true,
       dealerEditedAt: true,
       studioClient: { select: { isDealer: true } },
+      creator: { select: { role: true } },
       urgencyFee: true,
       urgencyByDealerAt: true,
       urgencyFeeWaivedAt: true,
@@ -163,7 +164,7 @@ export async function fetchOrderOverview(
     isPrio: o.isPrio,
     dealerEditedAt: o.dealerEditedAt?.toISOString() ?? null,
     isDealerOrder: o.studioClient?.isDealer === true,
-    noPrice: isUnpricedDealerOrder({ price: o.price, isDealerClient: o.studioClient?.isDealer === true }),
+    noPrice: isUnpricedOrder({ price: o.price, ...priceGuardFactsOf(o) }),
     dealerUrgency: adminDealerUrgencyView(o),
     unreadCommentCount: Number(unreadCount[0]?.cnt ?? 0),
     commentCount,
@@ -277,7 +278,7 @@ export async function fetchOrderOverview(
       dealerUrgency: raw.dealerUrgency ?? null,
       dealerEditedAt: raw.dealerEditedAt ?? null,
       isDealerOrder: o.studioClient?.isDealer === true,
-      noPrice: isUnpricedDealerOrder({ price: o.price, isDealerClient: o.studioClient?.isDealer === true }),
+      noPrice: isUnpricedOrder({ price: o.price, ...priceGuardFactsOf(o) }),
       issueReason: o.issueReason,
       commentCount,
       canEdit: canEditOrderFromOverview(user.role, o.source),

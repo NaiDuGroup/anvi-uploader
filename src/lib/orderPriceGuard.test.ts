@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  isUnpricedDealerOrder,
+  isStaffGoodsOrder,
+  isUnpricedOrder,
+  listRowAwaitsPrice,
+  priceGuardFactsOf,
   lineStatusRequiresPrice,
   orderStatusRequiresPrice,
   PRICE_REQUIRED_CODE,
@@ -15,11 +18,51 @@ import {
 } from "./orderLineStatusUpdate";
 
 describe("orderPriceGuard (pure)", () => {
-  it("only a dealer order without a price is «Без цены»", () => {
-    expect(isUnpricedDealerOrder({ price: null, isDealerClient: true })).toBe(true);
-    expect(isUnpricedDealerOrder({ price: 0, isDealerClient: true })).toBe(false);
-    expect(isUnpricedDealerOrder({ price: "120.00", isDealerClient: true })).toBe(false);
-    expect(isUnpricedDealerOrder({ price: null, isDealerClient: false })).toBe(false);
+  it("a dealer order without a price is «Без цены»", () => {
+    expect(isUnpricedOrder({ price: null, isDealerClient: true })).toBe(true);
+    expect(isUnpricedOrder({ price: 0, isDealerClient: true })).toBe(false);
+    expect(isUnpricedOrder({ price: "120.00", isDealerClient: true })).toBe(false);
+    expect(isUnpricedOrder({ price: null, isDealerClient: false })).toBe(false);
+  });
+
+  it("a staff goods order of any client without a price is «Без цены» too", () => {
+    expect(isUnpricedOrder({ price: null, isDealerClient: false, staffGoodsOrder: true })).toBe(true);
+    expect(isUnpricedOrder({ price: "550.00", isDealerClient: false, staffGoodsOrder: true })).toBe(false);
+  });
+
+  it("staff goods order: staff-made, not the storefront, a line other than paper print", () => {
+    const base = { source: "studio", creatorRole: "admin", lineProductTypes: ["paper_print", "custom_item"] };
+    expect(isStaffGoodsOrder(base)).toBe(true);
+    expect(isStaffGoodsOrder({ ...base, creatorRole: "workshop" })).toBe(true);
+    expect(isStaffGoodsOrder({ ...base, creatorRole: "superadmin", lineProductTypes: ["dtf_apparel"] })).toBe(true);
+    // Paper print only: still priced at the counter.
+    expect(isStaffGoodsOrder({ ...base, lineProductTypes: ["paper_print", "paper_print"] })).toBe(false);
+    expect(isStaffGoodsOrder({ ...base, lineProductTypes: [] })).toBe(false);
+    // A guest / cabinet upload (no creator or a customer account) and the storefront are left out.
+    expect(isStaffGoodsOrder({ ...base, creatorRole: null })).toBe(false);
+    expect(isStaffGoodsOrder({ ...base, creatorRole: "customer" })).toBe(false);
+    expect(isStaffGoodsOrder({ ...base, source: "shop" })).toBe(false);
+  });
+
+  it("facts of a stored row", () => {
+    expect(
+      priceGuardFactsOf({
+        source: "studio",
+        creator: { role: "admin" },
+        studioClient: { isDealer: false },
+        orderLines: [{ productType: "custom_item" }],
+      }),
+    ).toEqual({ isDealerClient: false, staffGoodsOrder: true });
+    expect(priceGuardFactsOf({ studioClient: { isDealer: true } })).toEqual({ isDealerClient: true, staffGoodsOrder: false });
+    expect(priceGuardFactsOf({})).toEqual({ isDealerClient: false, staffGoodsOrder: false });
+  });
+
+  it("list rows: the server flag, the dealer flag on older payloads", () => {
+    expect(listRowAwaitsPrice({ price: null, priceGuarded: true, isDealerOrder: false })).toBe(true);
+    expect(listRowAwaitsPrice({ price: 10, priceGuarded: true })).toBe(false);
+    expect(listRowAwaitsPrice({ price: null, priceGuarded: false, isDealerOrder: false })).toBe(false);
+    expect(listRowAwaitsPrice({ price: null, isDealerOrder: true })).toBe(true);
+    expect(listRowAwaitsPrice({ price: null })).toBe(false);
   });
 
   it("printing and every later status need a price; the studio phase does not", () => {
@@ -43,6 +86,11 @@ describe("orderPriceGuard (pure)", () => {
     expect(priceGuardViolation({ ...base, wasPaid: true, nextPaid: false })).toBeNull();
     expect(priceGuardViolation({ ...base, price: 450, nextStatus: "DELIVERED", nextPaid: true })).toBeNull();
     expect(priceGuardViolation({ ...base, isDealerClient: false, nextStatus: "DELIVERED", nextPaid: true })).toBeNull();
+    // A retail staff goods order without a price: the same guard.
+    const staff = { ...base, isDealerClient: false, staffGoodsOrder: true };
+    expect(priceGuardViolation({ ...staff, nextStatus: "DELIVERED" })).toBe(PRICE_REQUIRED_CODE);
+    expect(priceGuardViolation({ ...staff, wasPaid: false, nextPaid: true })).toBe(PRICE_REQUIRED_CODE);
+    expect(priceGuardViolation({ ...staff, price: 550, nextStatus: "DELIVERED" })).toBeNull();
   });
 
   it("the 409 body carries the Russian text for the API toast", () => {
@@ -57,6 +105,8 @@ type FakeOrder = {
   deletedAt: null;
   price: number | null;
   studioClient: { isDealer: boolean } | null;
+  source?: string;
+  creator?: { role: string } | null;
   orderLines: { id: string; sortOrder: number; productionStatus: string; productType: string; setGroupId: null }[];
 };
 
@@ -94,6 +144,20 @@ describe("status guard on the line status path (board, «Печатается» 
     expect(tx.orderLine.updateMany).not.toHaveBeenCalled();
   });
 
+  it("a staff goods order of a retail client without a price cannot print either", async () => {
+    const { tx, db } = fakeDb([order({ studioClient: null, source: "studio", creator: { role: "admin" } })]);
+    const run = setOrderLineStatuses(db as never, { requests: [{ orderId: "o1", lineIds: ["l1"] }], status: "DONE", userId: "u" });
+    await expect(run).rejects.toMatchObject({ code: "price_required", httpStatus: 409 });
+    expect(tx.orderLine.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a staff order of paper print only without a price prints as before", async () => {
+    const paper = [{ id: "l1", sortOrder: 0, productionStatus: "WAITING", productType: "paper_print", setGroupId: null }];
+    const { tx, db } = fakeDb([order({ studioClient: null, source: "studio", creator: { role: "admin" }, orderLines: paper })]);
+    await setOrderLineStatuses(db as never, { requests: [{ orderId: "o1", lineIds: ["l1"] }], status: "PRINTING", userId: "u" });
+    expect(tx.orderLine.updateMany).toHaveBeenCalled();
+  });
+
   it("a priced dealer order and a retail order without a price print as before", async () => {
     for (const o of [order({ price: 300 }), order({ studioClient: { isDealer: false } }), order({ studioClient: null })]) {
       const { tx, db } = fakeDb([o]);
@@ -109,6 +173,14 @@ describe("status guard on the order status path (orders list, «Выдан», la
       const { tx } = fakeDb([order()]);
       await expect(prepareOrderStatusWriteInTx(tx as never, "o1", next)).rejects.toBeInstanceOf(PriceRequiredError);
     }
+  });
+
+  it("refuses «Выдан» for an unpriced staff goods order of a retail client (no auto «оплачен»)", async () => {
+    const { tx } = fakeDb([order({ status: "RETURNED_TO_STUDIO", studioClient: { isDealer: false }, source: "studio", creator: { role: "workshop" } })]);
+    await expect(prepareOrderStatusWriteInTx(tx as never, "o1", "DELIVERED")).rejects.toBeInstanceOf(PriceRequiredError);
+    // A customer's own upload (no staff creator) is not guarded.
+    const { tx: tx2 } = fakeDb([order({ status: "RETURNED_TO_STUDIO", studioClient: { isDealer: false }, source: "studio", creator: null })]);
+    await expect(prepareOrderStatusWriteInTx(tx2 as never, "o1", "DELIVERED")).resolves.toMatchObject({ status: "DELIVERED" });
   });
 
   it("allows it when the same save sets the price, and allows studio-phase moves", async () => {

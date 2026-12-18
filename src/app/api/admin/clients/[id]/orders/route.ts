@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isUnpricedDealerOrder } from "@/lib/orderPriceGuard";
+import { isUnpricedOrder, priceGuardFactsOf } from "@/lib/orderPriceGuard";
 import { chargedUrgencyFeeMdl } from "@/lib/dealerUrgency";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
@@ -53,13 +53,15 @@ export async function GET(
       paymentProvider: true,
       urgencyFee: true,
       urgencyByDealerAt: true,
+      creator: { select: { role: true } },
+      orderLines: { select: { productType: true } },
     },
   });
 
   let unpaidTotalMdl = 0;
   let unpaidCount = 0;
   let paidTotalMdl = 0;
-  // «Ждёт цены»: a dealer's unpriced orders are skipped by «всё оплачено» (`mark-paid`).
+  // «Ждёт цены»: unpriced dealer / staff goods orders are skipped by «всё оплачено» (`mark-paid`).
   let noPriceCount = 0;
   for (const o of orders) {
     const price = serializeOrderPrice(o.price);
@@ -68,7 +70,7 @@ export async function GET(
     } else if (countsTowardClientDebt(o)) {
       unpaidCount += 1;
       if (price !== null) unpaidTotalMdl += price;
-      if (isUnpricedDealerOrder({ price: o.price, isDealerClient: client.isDealer })) noPriceCount += 1;
+      if (isUnpricedOrder({ price: o.price, ...priceGuardFactsOf(o), isDealerClient: client.isDealer })) noPriceCount += 1;
     }
   }
 

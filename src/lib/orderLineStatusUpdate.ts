@@ -10,8 +10,9 @@ import {
   type SettableLineStatus,
 } from "@/lib/orderStatusFromLines";
 import {
-  isUnpricedDealerOrder,
+  isUnpricedOrder,
   lineStatusRequiresPrice,
+  priceGuardFactsOf,
   priceGuardViolation,
   PriceRequiredError,
 } from "@/lib/orderPriceGuard";
@@ -36,7 +37,7 @@ export type LineStatusErrorCode =
   | "no_lines"
   /** The line waits for a new layout: lift the flag or replace the file first (`orderLineLayoutIssue.ts`). */
   | "line_needs_layout"
-  /** A dealer order without a price cannot print or be done (`orderPriceGuard.ts`). */
+  /** A dealer / staff goods order without a price cannot print or be done (`orderPriceGuard.ts`). */
   | "price_required";
 
 export class LineStatusError extends Error {
@@ -72,14 +73,16 @@ export interface LockedOrder {
   orderNumber: number;
   status: string;
   deletedAt: Date | null;
-  /** «Ждёт цены» guard (`orderPriceGuard.ts`); absent in old test doubles = not a dealer order. */
+  /** «Ждёт цены» guard (`orderPriceGuard.ts`); absent in old test doubles = not a guarded order. */
   price?: { toString(): string } | number | null;
   studioClient?: { isDealer: boolean } | null;
+  source?: string;
+  creator?: { role: string } | null;
   orderLines: { id: string; sortOrder: number; productionStatus: string; productType?: string; setGroupId?: string | null }[];
 }
 
-function lockedIsUnpricedDealerOrder(order: LockedOrder, price: LockedOrder["price"] = order.price): boolean {
-  return isUnpricedDealerOrder({ price, isDealerClient: order.studioClient?.isDealer === true });
+function lockedIsUnpricedOrder(order: LockedOrder, price: LockedOrder["price"] = order.price): boolean {
+  return isUnpricedOrder({ price, ...priceGuardFactsOf(order) });
 }
 
 /** Lock the orders (row lock, ordered by id against deadlocks) and load their lines. */
@@ -94,6 +97,8 @@ export async function lockOrders(tx: Tx, orderIds: readonly string[]): Promise<M
       status: true,
       deletedAt: true,
       price: true,
+      source: true,
+      creator: { select: { role: true } },
       studioClient: { select: { isDealer: true } },
       orderLines: {
         orderBy: { sortOrder: "asc" },
@@ -197,8 +202,8 @@ export async function setOrderLineStatuses(
           throw new LineStatusError("line_needs_layout", 409, orderId);
         }
       }
-      // «Ждёт цены»: a dealer order without a price does not go to print.
-      if (lineStatusRequiresPrice(status) && lockedIsUnpricedDealerOrder(order)) {
+      // «Ждёт цены»: a dealer / staff goods order without a price does not go to print.
+      if (lineStatusRequiresPrice(status) && lockedIsUnpricedOrder(order)) {
         throw new LineStatusError("price_required", 409, orderId);
       }
     }
@@ -316,10 +321,11 @@ export async function prepareOrderStatusWriteInTx(
 ): Promise<PreparedOrderStatusWrite | null> {
   const order = (await lockOrders(tx, [orderId])).get(orderId);
   if (!order) return null;
-  // «Ждёт цены»: a dealer order without a price is not moved to print / ready / handed over.
+  // «Ждёт цены»: a dealer / staff goods order without a price is not moved to print / ready / handed over.
   if (
     priceGuardViolation({
-      isDealerClient: opts?.isDealerClient ?? order.studioClient?.isDealer === true,
+      ...priceGuardFactsOf(order),
+      ...(opts?.isDealerClient !== undefined ? { isDealerClient: opts.isDealerClient } : {}),
       price: opts && "nextPrice" in opts ? opts.nextPrice : order.price,
       currentStatus: order.status,
       nextStatus: requestedStatus,

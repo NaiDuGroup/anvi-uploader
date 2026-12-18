@@ -462,6 +462,7 @@ import {
   readStoredBusinessCardArtworkSizeCm,
 } from "@/app/admin/_lib/businessCardArtworkSize";
 import { storedFileDownloadUrl } from "@/lib/files/storedFileDownloadUrl";
+import { hasStaffGoodsLine } from "@/lib/orderPriceGuard";
 import { CABINET_FILE_META_ENDPOINT } from "@/lib/files/useFileMeta";
 
 function lfAdminSkuResolvedMaterialId(
@@ -3241,6 +3242,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const [dealerQuote, setDealerQuote] = useState<DealerQuoteState>({ status: "idle" });
   /** Staff edit: dealer urgency fee still charged on the order (price field = goods). */
   const [staffUrgencyFeeMdl, setStaffUrgencyFeeMdl] = useState(0);
+  /** Edit: the order was made by staff (`createdByStaff` of the GET) — «Без цены» rules of staff goods orders. */
+  const [editCreatedByStaff, setEditCreatedByStaff] = useState(true);
   /** Dealer mode: «Срочно» checkbox (initialised once from the order / the first quote). */
   const [dealerUrgent, setDealerUrgent] = useState(false);
   const dealerUrgentInitRef = useRef(false);
@@ -3660,6 +3663,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           price: number | null;
           /** Staff GET only: dealer urgency fee still charged (inside `price`). */
           dealerUrgencyFeeMdl?: number;
+          /** Staff GET only: made by an admin / workshop account (`orderPriceGuard.ts`). */
+          createdByStaff?: boolean;
           studioClient: CustomerFormValue["selectedClient"];
           /** «Набор»: units each saved set holds on the stock ledger. */
           giftSetStockHeld?: Array<{ setGroupId: string; variantId: string; sku: string; quantity: number }>;
@@ -4248,6 +4253,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         setAssignBySlot(nextAssign);
         const staffFee = dealerMode || repeatFiles ? 0 : (order.dealerUrgencyFeeMdl ?? 0);
         setStaffUrgencyFeeMdl(staffFee);
+        // A repeat is a new staff order; an edit keeps who made the order.
+        setEditCreatedByStaff(Boolean(repeatFiles) || order.createdByStaff !== false);
         // Dealer urgency fee still charged: the field is the goods price (price − fee);
         // the server adds the fee back on save. A repeat starts with a calculated price.
         // Storefront order: the field is the lines' price (price − delivery + promo discount).
@@ -5133,8 +5140,22 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     ],
   );
   const anySlotHasNoPrice: boolean = slots.some((s) => slotHasNoPrice(s.id));
-  /** The line sum leaves unpriced lines out: say so (staff: dealer clients and edits only). */
-  const partialLineSum: boolean = anySlotHasNoPrice && (dealerTier || Boolean(editOrderId));
+  /**
+   * «Без цены» (`orderPriceGuard.ts`): a staff order of any client with goods other
+   * than paper print waits for its price like a dealer's — a line without a price
+   * leaves the order price empty (the server then refuses print / «Выдан» /
+   * «оплачен»), never a partial sum that counts the line as 0.
+   */
+  const staffGoodsOrder: boolean =
+    !dealerMode &&
+    !shopEdit &&
+    (!editOrderId || editCreatedByStaff) &&
+    hasStaffGoodsLine(slots.map((s) => assignBySlot[s.id]?.productType));
+  const unpricedWaits: boolean = dealerTier || staffGoodsOrder;
+  /** Staff wizard: an unpriced line makes the order «Без цены» — warn on the line and the total. */
+  const staffNoPriceGuard: boolean = !dealerMode && unpricedWaits && anySlotHasNoPrice;
+  /** The line sum leaves unpriced lines out: say so (staff: guarded orders and edits). */
+  const partialLineSum: boolean = anySlotHasNoPrice && (unpricedWaits || Boolean(editOrderId));
 
   useEffect(() => {
     // Edit-режим: цена была сохранена админом ранее — не перетираем её
@@ -5146,17 +5167,17 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     // цена".
     if (editOrderId) return;
 
-    // A dealer's order with a line the studio still prices stays without a
-    // price («Ждёт цены»), never a partial sum.
+    // A dealer's (or a staff goods) order with a line the studio still prices
+    // stays without a price («Ждёт цены»), never a partial sum.
     const next =
-      orderLinesSubtotalMdl > 0 && !(dealerTier && anySlotHasNoPrice)
+      orderLinesSubtotalMdl > 0 && !(unpricedWaits && anySlotHasNoPrice)
         ? round2(orderLinesSubtotalMdl).toFixed(2)
         : "";
     setCustomer((prev) => {
       if (prev.priceStr === next) return prev;
       return { ...prev, priceStr: next };
     });
-  }, [orderLinesSubtotalMdl, editOrderId, dealerTier, anySlotHasNoPrice]);
+  }, [orderLinesSubtotalMdl, editOrderId, unpricedWaits, anySlotHasNoPrice]);
 
   // Edit mode: while the order price equals the sum of the lines, it follows
   // them when a line changes (a manual line price, another run…). A price the
@@ -5187,14 +5208,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         subtotal: orderLinesSubtotalMdl,
         allLinesPriced: !anySlotHasNoPrice,
         prevAllLinesPriced: prevAllPriced,
-        dealerTier,
+        unpricedWaits,
         priceTyped: prev.priceStr !== prev.autoPriceStr,
       });
       if (action === "keep") return prev;
       const next: string = action === "clear" ? "" : round2(orderLinesSubtotalMdl).toFixed(2);
       return { ...prev, priceStr: next, autoPriceStr: next };
     });
-  }, [orderLinesSubtotalMdl, anySlotHasNoPrice, editOrderId, editLoading, dealerMode, dealerTier]);
+  }, [orderLinesSubtotalMdl, anySlotHasNoPrice, editOrderId, editLoading, dealerMode, unpricedWaits]);
 
   const layoutFocusDoneRef = useRef(false);
   useEffect(() => {
@@ -8228,6 +8249,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     t={t}
                     urgencyFeeMdl={staffUrgencyFeeMdl}
                     partialPrice={partialLineSum}
+                    noPriceGuard={staffNoPriceGuard}
                     shopPrice={shopEdit}
                   />
                 )}
@@ -10013,6 +10035,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   }
                                 />
                                 )}
+                                {!dealerMode && unpricedWaits && slotHasNoPrice(s.id) && (
+                                  <span
+                                    data-testid="wizard-row-no-price"
+                                    className="max-w-[8rem] text-[10px] font-medium leading-tight text-amber-800"
+                                  >
+                                    {t.pricePending.staffNoPrice}
+                                  </span>
+                                )}
                                 {shopPricedRows.has(s.id) && (
                                   <span
                                     data-testid="wizard-row-shop-price"
@@ -10189,7 +10219,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                             {partialLineSum && (
                               <p data-testid="wizard-partial-sum" className="mt-1 max-w-[14rem] text-[11px] font-normal leading-tight text-gray-500">
                                 {!dealerMode
-                                  ? t.pricePending.partialTotal
+                                  ? staffNoPriceGuard && customer.priceStr.trim() === ""
+                                    ? t.pricePending.staffNoPrice
+                                    : t.pricePending.partialTotal
                                   : orderLinesSubtotalMdl > 0
                                     ? t.cabinet.newOrder.wizardTotalPartial
                                     : t.cabinet.newOrder.studioPricesLine}
