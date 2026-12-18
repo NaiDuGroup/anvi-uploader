@@ -8,7 +8,8 @@ import { STATUS_DOT_COLORS } from "@/app/admin/_lib/orderStatus";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { ORDER_STATUSES, type OrderStatus } from "@/lib/validations";
-import { BOARD_STATUS_ORDER } from "@/lib/workshopBoard/sectionSummary";
+import { BOARD_STATUS_ORDER, summarizeSection } from "@/lib/workshopBoard/sectionSummary";
+import type { WorkshopBoardSection } from "@/lib/workshopBoard/types";
 import {
   chipRowActiveKey,
   clickQueueKey,
@@ -78,28 +79,16 @@ function shortStatus(status: OrderStatus, t: TranslationDictionary): string {
 const StatusColumnsContext = createContext<readonly OrderStatus[]>([]);
 
 /**
- * Lines per status under a row's name: coloured dot + number in fixed columns
- * (an empty slot when the row has none of that status). Same rule for every
- * row, with or without «Показать завершённые».
+ * Lines per status in a card's bottom row: coloured dot + number in fixed
+ * columns (an empty slot when the card has none of that status). Same rule
+ * for every card, with or without «Показать завершённые».
  */
-function StatusCountsLine({
-  byStatus,
-  indent,
-  t,
-}: {
-  byStatus: StatusCounts;
-  /** Under a section / «Все» name, or under an item name. */
-  indent: "section" | "item";
-  t: TranslationDictionary;
-}) {
+function StatusCountsLine({ byStatus, t }: { byStatus: StatusCounts; t: TranslationDictionary }) {
   const columns = useContext(StatusColumnsContext);
   if (statusSegments(byStatus).length === 0) return null;
   return (
     <span
-      className={cn(
-        "mt-0.5 flex items-center text-[11px] leading-none tabular-nums text-gray-500",
-        indent === "section" ? "pl-8" : "pl-7",
-      )}
+      className="flex min-w-0 items-center text-[11px] leading-none tabular-nums text-gray-500"
       data-testid="queue-row-statuses"
     >
       {columns.map((status) => {
@@ -125,6 +114,47 @@ function StatusCountsLine({
   );
 }
 
+/**
+ * The segmented status bar of a card (5 px) or an item (3 px): one segment per
+ * status, in pipeline order, as wide as its share of the lines — like the old
+ * overview tiles. Decorative: the counts are in the text next to it.
+ */
+function StatusBar({ byStatus, size }: { byStatus: StatusCounts; size: "card" | "item" }) {
+  const segments = statusSegments(byStatus);
+  const total = segments.reduce((n, s) => n + s.count, 0);
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex w-full overflow-hidden rounded-full bg-gray-100",
+        size === "card" ? "h-[5px]" : "h-[3px]",
+      )}
+    >
+      {segments.map(({ status, count }) => (
+        <span
+          key={status}
+          className={cn("h-full", STATUS_DOT_COLORS[status] ?? "bg-gray-400")}
+          style={{ width: `${(count / Math.max(1, total)) * 100}%` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/** A section's work volume, as on the old overview tiles: «≈15.62 пог.м», «36 листов», «53 шт.». */
+function sectionVolumeLabel(section: WorkshopBoardSection, t: TranslationDictionary): string | null {
+  const { volume } = summarizeSection(section);
+  if (!(volume.value > 0)) return null;
+  switch (volume.unit) {
+    case "linear_meters":
+      return t.workshopBoard.groupTotalLm(volume.value);
+    case "sheets":
+      return t.workshopBoard.volumeSheets(volume.value);
+    case "pieces":
+      return t.workshopBoard.groupTotalQty(volume.value);
+  }
+}
+
 /** Which colour is which, once under the queue (only the statuses on the board). */
 function StatusLegend({ byStatus, t }: { byStatus: StatusCounts; t: TranslationDictionary }) {
   const segments = statusSegments(byStatus);
@@ -144,13 +174,17 @@ function StatusLegend({ byStatus, t }: { byStatus: StatusCounts; t: TranslationD
 // ─── Desktop: the queue column ───────────────────────────────────────────────
 
 /**
- * Picked = the app's own selection look (the active top-menu tab «Доска цеха»):
- * light amber fill, amber ring, dark text — not a dark block (owner, 2026-12-17).
+ * Picked item = the app's own selection look (the active top-menu tab «Доска
+ * цеха»): light amber fill, amber ring, dark text — not a dark block (owner, 2026-12-17).
  */
 const PICKED_ROW = "bg-amber-50 text-gray-900 ring-1 ring-inset ring-amber-200";
 const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400";
 
-/** The head row of a card: «Все» or a section (name, count, statuses under the name). */
+/**
+ * The head of a card, a tile like the old overview tiles above the board
+ * (owner, 2026-12-18, variant «А»): icon, name and a big count; the status bar;
+ * the status counts and the work volume.
+ */
 function CardHeadRow({
   testId,
   picked,
@@ -159,6 +193,7 @@ function CardHeadRow({
   label,
   count,
   byStatus,
+  volume,
   onClick,
 }: {
   testId: string;
@@ -168,6 +203,8 @@ function CardHeadRow({
   label: string;
   count: number;
   byStatus: StatusCounts;
+  /** «≈15.62 пог.м», «36 листов», «53 шт.»; none on «Все» (mixed units). */
+  volume: string | null;
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const { t } = useLanguageStore();
@@ -180,22 +217,39 @@ function CardHeadRow({
       title={title ? `${label} — ${title}` : label}
       onClick={onClick}
       className={cn(
-        "flex w-full flex-col items-stretch px-2.5 py-1.5 text-left transition-colors",
+        "flex w-full flex-col items-stretch gap-2 px-3 py-2.5 text-left transition-colors",
         FOCUS_RING,
-        picked ? "bg-amber-50 text-gray-900" : "text-gray-800 hover:bg-gray-50",
+        picked ? "text-gray-900" : "text-gray-800 hover:bg-gray-50/70",
       )}
     >
-      <span className="flex w-full items-center gap-2">
-        <span className={cn("inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md", iconClass)}>{icon}</span>
-        <span className="min-w-0 flex-1 break-words text-[13px] font-semibold leading-tight">{label}</span>
-        <span className={cn("shrink-0 text-xs font-bold tabular-nums", picked ? "text-amber-800" : "text-gray-500")}>{count}</span>
+      <span className="flex w-full min-w-0 items-center gap-2">
+        <span className={cn("inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg", iconClass)}>{icon}</span>
+        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold leading-tight">{label}</span>
+        <span
+          className={cn(
+            "shrink-0 text-xl font-semibold leading-none tabular-nums",
+            picked ? "text-amber-800" : "text-gray-900",
+          )}
+        >
+          {count}
+        </span>
       </span>
-      <StatusCountsLine byStatus={byStatus} indent="section" t={t} />
+      <StatusBar byStatus={byStatus} size="card" />
+      {(statusSegments(byStatus).length > 0 || volume) && (
+        <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+          <StatusCountsLine byStatus={byStatus} t={t} />
+          {volume && (
+            <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] leading-none tabular-nums text-gray-500">
+              {volume}
+            </span>
+          )}
+        </span>
+      )}
     </button>
   );
 }
 
-/** A section's item row: lighter, inside its section card. */
+/** A section's item row: compact, under a hairline inside its section card. */
 function ItemRow({
   item,
   picked,
@@ -220,22 +274,22 @@ function ItemRow({
       title={title ? `${label} — ${title}` : label}
       onClick={onClick}
       className={cn(
-        "flex w-full flex-col items-stretch rounded-lg py-1 pl-7 pr-2 text-left transition-colors",
+        "flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors",
         FOCUS_RING,
         picked ? cn(PICKED_ROW, "font-medium") : "text-gray-700 hover:bg-gray-50",
       )}
     >
-      <span className="flex w-full items-center gap-2">
-        <span className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md", itemIconClass(item.item))}>
-          <ItemIcon item={item.item} className="h-3 w-3" />
-        </span>
-        <span className="min-w-0 flex-1 text-[13px] leading-tight">{label}</span>
-        <span className={cn("shrink-0 text-xs font-bold tabular-nums", picked ? "text-amber-800" : "text-gray-500")}>
-          {item.totals.lineCount}
-        </span>
+      <span className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md", itemIconClass(item.item))}>
+        <ItemIcon item={item.item} className="h-3 w-3" />
       </span>
-      {/* Statuses always on the second line, in the same columns as every other row. */}
-      <StatusCountsLine byStatus={item.byStatus} indent="item" t={t} />
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="truncate text-[13px] leading-tight">{label}</span>
+        <StatusBar byStatus={item.byStatus} size="item" />
+        {title && <span className="sr-only">{title}</span>}
+      </span>
+      <span className={cn("shrink-0 text-sm font-semibold tabular-nums", picked ? "text-amber-800" : "text-gray-800")}>
+        {item.totals.lineCount}
+      </span>
     </button>
   );
 }
@@ -252,10 +306,11 @@ function QueueCard({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-xl border bg-white shadow-sm transition-colors",
-        state === "picked" && "border-amber-300 ring-1 ring-amber-200/90",
-        state === "inside" && "border-amber-200",
-        state === "none" && "border-gray-200 hover:border-gray-300",
+        "overflow-hidden rounded-xl border shadow-sm transition-colors",
+        // Picked: a 2 px amber border, drawn with an inner outline so the card does not move by a pixel.
+        state === "picked" && "border-amber-400 bg-amber-50/30 outline outline-1 -outline-offset-2 outline-amber-400",
+        state === "inside" && "border-amber-200 bg-white",
+        state === "none" && "border-gray-200 bg-white hover:border-gray-300",
       )}
     >
       {children}
@@ -337,20 +392,21 @@ export function BoardQueueSidebar({
         "pr-1.5 [scrollbar-gutter:stable] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-track]:bg-transparent",
       )}
     >
-      <p className="px-1 pb-1 text-[11px] font-semibold uppercase leading-none tracking-wide text-gray-400">
+      <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase leading-none tracking-wide text-gray-400">
         {t.workshopBoard.queueTitle}
       </p>
-      <ul className="space-y-1.5 pb-1">
+      <ul className="space-y-2 pb-1">
         <li>
           <QueueCard state={all ? "picked" : "none"}>
             <CardHeadRow
               testId="queue-row-all"
               picked={all}
-              icon={<Layers className="h-3.5 w-3.5" aria-hidden />}
-              iconClass="bg-gray-100 text-gray-700"
+              icon={<Layers className="h-4 w-4" aria-hidden />}
+              iconClass="bg-gray-900 text-white"
               label={t.workshopBoard.queueAll}
               count={tree.lineCount}
               byStatus={tree.byStatus}
+              volume={null}
               onClick={click(null)}
             />
           </QueueCard>
@@ -390,17 +446,18 @@ function SidebarSection({
         <CardHeadRow
           testId={`queue-row-${node.key}`}
           picked={sectionPicked}
-          icon={<Icon className="h-3.5 w-3.5" aria-hidden />}
+          icon={<Icon className="h-4 w-4" aria-hidden />}
           iconClass={ui.accentTextClass}
           label={boardSectionLabel(ui, t)}
           count={node.section.totals.lineCount}
           byStatus={node.byStatus}
+          volume={sectionVolumeLabel(node.section, t)}
           onClick={click(node.key)}
         />
         {node.items.length > 0 && (
-          <ul className="space-y-0.5 border-t border-gray-100 p-1">
+          <ul className="mx-3 space-y-0.5 border-t border-gray-100 py-1.5">
             {node.items.map((item) => (
-              <li key={item.key}>
+              <li key={item.key} className="-mx-1.5">
                 <ItemRow
                   item={item}
                   // Items of a picked section are shown too (aria); the card shows it, only a direct pick is filled.
