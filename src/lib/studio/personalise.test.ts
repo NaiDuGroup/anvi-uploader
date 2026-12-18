@@ -11,6 +11,8 @@ import {
   switchTemplateKeepTyped,
   templatePhotoSlots,
 } from "./personalise";
+import { notShown } from "./keptName";
+import { evaluateStudioQuality } from "./quality";
 import { studioSurfaces } from "./surfaces";
 import { instantiateStudioTemplate, studioTemplateById, studioTemplatesFor } from "./templates";
 
@@ -183,3 +185,61 @@ describe("text roles", () => {
     expect(textRole("La mulți ani!")).toBe("words");
   });
 });
+
+describe("switching template there and back", () => {
+  const puzzleSpecs = studioSurfaces("puzzle", { widthCm: 29.6, heightCm: 41.1, dpi: 300 });
+  const pz = (id: string): StudioDoc => instantiateStudioTemplate(studioTemplateById(id)!, "puzzle", puzzleSpecs, "ru");
+  const shownPhotos = (d: StudioDoc): string[] => images(d).flatMap((l) => (l.src?.localId ? [l.src.localId] : []));
+
+  it("a template without a photo spot gets no photo over its text; the photo comes back with a photo spot", () => {
+    const withPhoto = fillStarterPhotos(pz("sq-photo-names"), [P(1)]);
+    const text = switchTemplateKeepTyped(withPhoto, pz("sq-text"));
+    expect(shownPhotos(text)).toEqual([]);
+    expect(text.keptPhotos?.map((p) => p.localId)).toEqual(["img1"]);
+    expect(evaluateStudioQuality(text, puzzleSpecs).map((i) => i.code)).not.toContain("overlap");
+    const back = switchTemplateKeepTyped(text, pz("sq-photo-names"));
+    expect(shownPhotos(back)).toEqual(["img1"]);
+    expect(back.keptPhotos).toBeUndefined();
+  });
+
+  it("photos kept by a text template fill the spots of the next ones, the rest wait", () => {
+    const four = fillStarterPhotos(pz("sq-collage-4"), [P(1), P(2), P(3), P(4)]);
+    const text = switchTemplateKeepTyped(four, pz("sq-text"));
+    expect(text.keptPhotos).toHaveLength(4);
+    const one = switchTemplateKeepTyped(text, pz("sq-photo"));
+    expect(shownPhotos(one)).toEqual(["img1"]);
+    expect(one.keptPhotos?.map((p) => p.localId)).toEqual(["img2", "img3", "img4"]);
+    const all = switchTemplateKeepTyped(one, pz("sq-collage-4"));
+    expect(shownPhotos(all).sort()).toEqual(["img1", "img2", "img3", "img4"]);
+    expect(all.keptPhotos).toBeUndefined();
+  });
+
+  it("names and date typed on a template are there again when it is chosen again", () => {
+    let d = fillStarterPhotos(pz("sq-photo-names"), [P(1)]);
+    d = setSlotText(d, texts(d).find((l) => l.text === "Анна и Макс")!.id, "Ира и Олег");
+    d = setSlotText(d, texts(d).find((l) => l.text === "14.06.2026")!.id, "01.05.2025");
+    for (const other of ["sq-round", "sq-text", "sq-photo", "sq-kids"]) {
+      const there = switchTemplateKeepTyped(d, pz(other));
+      const back = switchTemplateKeepTyped(there, pz("sq-photo-names"));
+      const words = texts(back).filter((l) => !l.placeholder).map((l) => l.text);
+      expect(words, other).toEqual(expect.arrayContaining(["Ира и Олег", "01.05.2025"]));
+      expect(words.filter((w) => w === "Ира и Олег"), other).toHaveLength(1);
+      expect(texts(back).find((l) => l.text === "Анна и Макс"), other).toBeUndefined();
+      expect(notShown(back), other).toEqual([]);
+    }
+  });
+
+  it("the name moves between a name field and a names sample without being printed twice", () => {
+    let d = pz("sq-round");
+    d = setSlotText(d, texts(d).find((l) => l.bind === "name")!.id, "Ира и Олег");
+    const names = switchTemplateKeepTyped(d, pz("sq-photo-names"));
+    expect(texts(names).filter((l) => l.text === "Ира и Олег")).toHaveLength(1);
+    const round = switchTemplateKeepTyped(names, pz("sq-round"));
+    expect(texts(round).filter((l) => l.text === "Ира и Олег")).toMatchObject([{ bind: "name" }]);
+    // The initials of «Инициалы и год» are not a place for a whole name: it stays kept.
+    const mono = switchTemplateKeepTyped(d, pz("sq-monogram"));
+    expect(texts(mono).some((l) => l.text === "Ира и Олег")).toBe(false);
+    expect(mono.kept?.name).toBe("Ира и Олег");
+  });
+});
+

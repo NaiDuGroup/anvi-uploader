@@ -44,11 +44,13 @@ export function pillowSideDoc(doc: StudioDoc, surfaceId: string): StudioDoc {
 export function applyTemplateToSide(doc: StudioDoc, fresh: StudioDoc, surfaceId: string): StudioDoc {
   const side: StudioDoc = switchTemplateKeepTyped(pillowSideDoc(doc, surfaceId), { ...fresh, surfaces: [fresh.surfaces[0]!] });
   const next: StudioSurface = side.surfaces[0]!;
-  const { kept: _kept, ...rest } = doc;
+  const { kept: _kept, keptPhotos: _keptPhotos, ...rest } = doc;
   void _kept;
+  void _keptPhotos;
   return {
     ...rest,
     ...(side.kept ? { kept: side.kept } : {}),
+    ...(side.keptPhotos ? { keptPhotos: side.keptPhotos } : {}),
     templateId: surfaceId === PILLOW_FRONT_ID ? fresh.templateId : doc.templateId,
     surfaces: doc.surfaces.map((s) => (s.id === surfaceId ? { ...next, id: s.id } : s)),
   };

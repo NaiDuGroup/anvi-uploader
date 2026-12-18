@@ -1,7 +1,7 @@
 import { PHOTO_EDGE_SHAPE, layerBounds } from "./document";
 import type { SmartTextKey, StudioDoc, StudioImageLayer, StudioImageSrc, StudioKind, StudioLayer, StudioTextLayer } from "./document";
 import { applyStudioFields, carryOverTemplate, fieldsFromDoc, STUDIO_TEXT_FIELD_KEYS } from "./smartFields";
-import { looksLikeDate } from "./textRole";
+import { looksLikeDate, textRole } from "./textRole";
 import { placeFree } from "./layerFactory";
 import { STUDIO_TEMPLATES, instantiateStudioTemplate, notebookTemplateTier, studioTemplateById, templateLayout, type StudioTemplate } from "./templates";
 import { isSheetKind, type StudioSurfaceSpec } from "./surfaces";
@@ -312,9 +312,81 @@ export function switchTemplateKeepTyped(oldDoc: StudioDoc, newDoc: StudioDoc): S
   if (isSheetKind(oldDoc.kind)) return carryOverTemplate(marked, newDoc);
   // Values an earlier template had no place for come along, and what this one has none for is kept.
   const typed = { ...(oldDoc.kept ?? {}), ...typedTexts(marked) };
-  const next: StudioDoc = carryOverTemplate(marked, applyStudioFields(newDoc, typed));
+  const fresh: StudioDoc = applyStudioFields(newDoc, typed);
+  // A template without a photo spot does not get the photos laid over its own layout: they wait (`keptPhotos`).
+  const photoSpot: boolean = (newDoc.surfaces[0]?.layers ?? []).some((l) => isPhoto(l) && l.bind !== "logo");
+  const own: StudioImageSrc[] = photoSpot ? [] : (marked.surfaces[0]?.layers ?? []).flatMap((l) => (isPhoto(l) && l.bind !== "logo" && l.src ? [l.src] : []));
+  const from: StudioDoc = photoSpot ? marked : withoutPhotos(marked);
+  // The bound name goes into the new template's own name spot; a free copy of it would print it twice.
+  const named: StudioDoc = fresh.surfaces[0]?.layers.some((l) => l.kind === "text" && !l.hidden && l.bind === "name") ? withoutFreeCopies(from, typed.name ?? boundName(fresh)) : from;
+  const next: StudioDoc = withKeptPhotos(nameIntoSample(carryOverTemplate(named, fresh), newDoc, typed.name), [...own, ...(oldDoc.keptPhotos ?? [])]);
   const settled: StudioDoc = oldDoc.kind === "thermos" && oldDoc.surfaces[0]?.id !== newDoc.surfaces[0]?.id ? settleExtras(next, newDoc) : next;
   return withKept(settled, typed);
+}
+
+/** The first surface without the customer's photos (logo spots stay). */
+function withoutPhotos(doc: StudioDoc): StudioDoc {
+  const s0 = doc.surfaces[0];
+  if (!s0) return doc;
+  return { ...doc, surfaces: [{ ...s0, layers: s0.layers.filter((l) => !(isPhoto(l) && l.bind !== "logo" && l.src)) }, ...doc.surfaces.slice(1)] };
+}
+
+/** The name a document's bound name spot shows ("" when none). */
+function boundName(doc: StudioDoc): string {
+  const l = doc.surfaces[0]?.layers.find((x): x is StudioTextLayer => x.kind === "text" && !x.hidden && x.bind === "name" && !x.placeholder);
+  return l ? l.text.trim() : "";
+}
+
+/** Free texts the customer typed that only repeat the name. */
+function withoutFreeCopies(doc: StudioDoc, name: string | undefined): StudioDoc {
+  const n: string = name?.trim() ?? "";
+  if (!n) return doc;
+  const tall = (s: StudioDoc["surfaces"][number]): boolean => s.heightMm > s.widthMm;
+  return {
+    ...doc,
+    surfaces: doc.surfaces.map((s) => ({
+      ...s,
+      layers: s.layers.map((l) => (l.kind === "text" && !l.bind && !l.placeholder && l.by === "visitor" && plainSlotText(l, tall(s)).trim() === n ? { ...l, placeholder: true } : l)),
+    })),
+  };
+}
+
+/**
+ * A typed name the new template has no name field for goes into its own name sample nobody wrote over («Анна и
+ * Макс», not the initials «А & М»): back on a template where it was typed into such a spot, it is there again, as the
+ * kept note promises.
+ */
+function nameIntoSample(doc: StudioDoc, tpl: StudioDoc, name: string | undefined): StudioDoc {
+  const n: string = name?.trim() ?? "";
+  const s = doc.surfaces[0];
+  if (!n || !s) return doc;
+  const texts: StudioTextLayer[] = s.layers.filter((l): l is StudioTextLayer => l.kind === "text" && !l.hidden);
+  if (texts.some((l) => l.bind === "name" || (!l.placeholder && l.by !== "template" && plainSlotText(l, s.heightMm > s.widthMm).trim() === n))) return doc;
+  const ids = new Set<string>(tpl.surfaces[0]?.layers.map((l) => l.id) ?? []);
+  const sample = texts.find((l) => ids.has(l.id) && !l.bind && l.placeholder === true && l.name !== INITIAL_MARK && textRole(l.text) === "name" && /\p{L}{2}/u.test(l.text));
+  if (!sample) return doc;
+  return { ...doc, surfaces: [{ ...s, layers: s.layers.map((l) => (l.id === sample.id ? typedText(sample, n) : l)) }, ...doc.surfaces.slice(1)] };
+}
+
+const photoKey = (p: StudioImageSrc): string => p.localId ?? p.key ?? "";
+
+/** Photos waiting for a spot fill the empty ones in order; those still without one stay kept. */
+function withKeptPhotos(doc: StudioDoc, waiting: readonly StudioImageSrc[]): StudioDoc {
+  const shown = (d: StudioDoc): Set<string> => new Set(d.surfaces.flatMap((s) => s.layers.flatMap((l) => (l.kind === "image" && l.src ? [photoKey(l.src)] : []))));
+  const before: Set<string> = shown(doc);
+  const seen = new Set<string>();
+  const left: StudioImageSrc[] = waiting.filter((p) => {
+    const k: string = photoKey(p);
+    if (!k || before.has(k) || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const filled: StudioDoc = fillStarterPhotos(doc, left);
+  const now: Set<string> = shown(filled);
+  const still: StudioImageSrc[] = left.filter((p) => !now.has(photoKey(p))).slice(0, 12);
+  const { keptPhotos: _keptPhotos, ...rest } = filled;
+  void _keptPhotos;
+  return still.length ? { ...rest, keptPhotos: still } : rest;
 }
 
 /** The bound texts the customer typed, by field. */

@@ -254,6 +254,8 @@ export const studioDocSchema = z.object({
     .optional(),
   /** Values of fields the customer typed that this template has no place for, by field. */
   kept: z.partialRecord(z.enum(["name", "title", "company", "phone", "email", "site", "address"]), z.string().max(STUDIO_LIMITS.text)).optional(),
+  /** The customer's photos this template has no photo spot for: the next template with spots takes them (`switchTemplateKeepTyped`). Never printed. */
+  keptPhotos: z.array(studioImageSrcSchema).max(12).optional(),
 });
 
 export type StudioTextLayer = z.infer<typeof studioTextLayerSchema>;
