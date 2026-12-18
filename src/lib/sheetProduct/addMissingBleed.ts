@@ -79,6 +79,31 @@ function logDistance(a: number, b: number): number {
   return Math.abs(Math.log(a / b));
 }
 
+/**
+ * True when artwork of this pixel size was made at the finished (trim) size,
+ * without the bleed: its proportions match the trim (≈2 %) and are closer to
+ * the trim than to the footprint. Orientation-free. Square-ish sizes that fit
+ * both count as carrying the bleed (they are used as drawn).
+ */
+export function artworkLacksBleed(
+  widthPx: number,
+  heightPx: number,
+  trim: TrimSizeCm,
+  bleedCm: number,
+): boolean {
+  if (!(bleedCm > 0) || !(widthPx > 0) || !(heightPx > 0) || !(trim.widthCm > 0) || !(trim.heightCm > 0)) {
+    return false;
+  }
+  const footprint = sheetFootprintFromTrim(trim.widthCm, trim.heightCm, bleedCm);
+  const artworkRatio = longOverShort(widthPx, heightPx);
+  const toTrim = logDistance(artworkRatio, longOverShort(trim.widthCm, trim.heightCm));
+  const toFootprint = logDistance(
+    artworkRatio,
+    longOverShort(footprint.cardWidthCm, footprint.cardHeightCm),
+  );
+  return toTrim <= ASPECT_LOG_TOLERANCE && toTrim < toFootprint;
+}
+
 export async function addMissingBleed(
   buffer: Buffer,
   trim: TrimSizeCm,
@@ -95,14 +120,7 @@ export async function addMissingBleed(
   const heightPx = meta.height ?? 0;
   if (widthPx <= 0 || heightPx <= 0) return { buffer, generated: false };
 
-  const footprint = sheetFootprintFromTrim(trim.widthCm, trim.heightCm, bleedCm);
-  const artworkRatio = longOverShort(widthPx, heightPx);
-  const toTrim = logDistance(artworkRatio, longOverShort(trim.widthCm, trim.heightCm));
-  const toFootprint = logDistance(
-    artworkRatio,
-    longOverShort(footprint.cardWidthCm, footprint.cardHeightCm),
-  );
-  if (toTrim > ASPECT_LOG_TOLERANCE || toTrim >= toFootprint) {
+  if (!artworkLacksBleed(widthPx, heightPx, trim, bleedCm)) {
     return { buffer, generated: false };
   }
 

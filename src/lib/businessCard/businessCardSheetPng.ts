@@ -12,7 +12,8 @@ import {
   detectRasterKind,
   shouldRotateContentForPlacement,
 } from "@/lib/largeFormat/rollLayoutPdfCore";
-import { addMissingBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
+import { addMissingBleed, artworkLacksBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
+import type { ButtSheetGeometry } from "@/lib/sheetProduct/buttCut";
 import { isPdfArtwork, pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { BusinessCardSheetLayout } from "./businessCardSheetLayout";
 
@@ -127,6 +128,17 @@ export function shouldTurnArtworkForFit(
   return Math.abs(Math.log(img * slot)) <= Math.abs(Math.log(img / slot)) + 1e-9;
 }
 
+/** The side's artwork as a raster (PDF rendered at 300 DPI); throws for anything else. */
+async function sideSourceRaster(side: BusinessCardSheetSide): Promise<Buffer> {
+  const source = isPdfArtwork(side.buffer)
+    ? await pdfArtworkToPng(side.buffer, BUSINESS_CARD_SHEET_DPI)
+    : side.buffer;
+  if (source === side.buffer && !detectRasterKind(side.buffer, side.fileName)) {
+    throw new Error(BUSINESS_CARD_ARTWORK_NOT_RASTER);
+  }
+  return source;
+}
+
 async function buildSideSheet(
   layout: BusinessCardSheetLayout,
   side: BusinessCardSheetSide,
@@ -134,12 +146,7 @@ async function buildSideSheet(
   artworkFit: BusinessCardArtworkFit = "fill",
   outline = true,
 ): Promise<Buffer> {
-  const source = isPdfArtwork(side.buffer)
-    ? await pdfArtworkToPng(side.buffer, BUSINESS_CARD_SHEET_DPI)
-    : side.buffer;
-  if (source === side.buffer && !detectRasterKind(side.buffer, side.fileName)) {
-    throw new Error(BUSINESS_CARD_ARTWORK_NOT_RASTER);
-  }
+  const source = await sideSourceRaster(side);
 
   const artwork = generateMissingBleed
     ? (
@@ -242,4 +249,111 @@ export async function buildBusinessCardSheetPngs(
       png: await buildSideSheet(input.layout, side, input.generateMissingBleed, input.artworkFit, input.outline !== false),
     })),
   );
+}
+
+export interface ButtSheetSide extends BusinessCardSheetSide {
+  /** Band colour around the block: the side's edge colour (white when unknown). */
+  bandRgb: readonly [number, number, number] | null;
+}
+
+/**
+ * «Стык в стык» sheets (see `src/lib/sheetProduct/buttCut.ts`): per side the
+ * full sheet at 300 DPI, white, a band of the side's edge colour behind the
+ * block, the cards at the trim size butted together — the bleed cropped off a
+ * file that carries it, a file made at the trim size used whole. No outline:
+ * the crop marks are vectors in the PDF. The back is turned like the bleed
+ * sheet (the block is centred, so it registers).
+ */
+export async function buildButtSheetPngs(input: {
+  /** The stored grid (footprint slots): decides the artwork turn exactly as the bleed sheet. */
+  layout: BusinessCardSheetLayout;
+  butt: ButtSheetGeometry;
+  trim: TrimSizeCm;
+  bleedCm: number;
+  sides: readonly ButtSheetSide[];
+  artworkFit?: BusinessCardArtworkFit;
+}): Promise<BusinessCardSheetPng[]> {
+  if (input.sides.length === 0) throw new Error("business_card_layout_no_sides");
+  if (input.butt.cells.length === 0) throw new Error("business_card_layout_card_does_not_fit");
+  return Promise.all(
+    input.sides.map(async (side) => ({ label: side.label, png: await buildButtSide(input, side) })),
+  );
+}
+
+const mmToPx = (mm: number): number => cmToPx(mm / 10, BUSINESS_CARD_SHEET_DPI);
+
+function mmRectToPx(r: { xMm: number; yMm: number; widthMm: number; heightMm: number }): PxRect {
+  const left = mmToPx(r.xMm);
+  const top = mmToPx(r.yMm);
+  return { left, top, width: mmToPx(r.xMm + r.widthMm) - left, height: mmToPx(r.yMm + r.heightMm) - top };
+}
+
+async function buildButtSide(
+  input: Parameters<typeof buildButtSheetPngs>[0],
+  side: ButtSheetSide,
+): Promise<Buffer> {
+  const { layout, butt, trim, bleedCm } = input;
+  const artworkFit = input.artworkFit ?? "fill";
+  const source = await sideSourceRaster(side);
+  const normalized = await sharp(source, SHARP_OPTS).rotate().flatten({ background: WHITE }).toBuffer();
+  const meta = await sharp(normalized, SHARP_OPTS).metadata();
+  const srcW = meta.width ?? 0;
+  const srcH = meta.height ?? 0;
+  const firstPlacement = layout.placements[0]!;
+  const turnArtwork =
+    artworkFit === "fill"
+      ? shouldRotateContentForPlacement(srcW, srcH, firstPlacement)
+      : shouldTurnArtworkForFit(srcW, srcH, firstPlacement);
+  // Made at the trim size → used whole; otherwise it covers trim + bleed and the bleed is cropped.
+  const cropBleedPx = artworkLacksBleed(srcW, srcH, trim, bleedCm) ? 0 : mmToPx(bleedCm * 10);
+
+  const cardBySize = new Map<string, Promise<Buffer>>();
+  const cardRaster = (width: number, height: number): Promise<Buffer> => {
+    const key = `${width}x${height}`;
+    let raster = cardBySize.get(key);
+    if (!raster) {
+      let pipeline = sharp(normalized, SHARP_OPTS);
+      if (turnArtwork) pipeline = pipeline.rotate(270);
+      const fullW = width + 2 * cropBleedPx;
+      const fullH = height + 2 * cropBleedPx;
+      raster = pipeline
+        .resize(fullW, fullH, { fit: artworkFit, position: "centre", background: WHITE })
+        .flatten({ background: WHITE })
+        .png()
+        .toBuffer()
+        .then((full) =>
+          cropBleedPx > 0
+            ? sharp(full, SHARP_OPTS).extract({ left: cropBleedPx, top: cropBleedPx, width, height }).png().toBuffer()
+            : full,
+        );
+      cardBySize.set(key, raster);
+    }
+    return raster;
+  };
+
+  const sheetWidthPx = cmToPx(layout.sheetWidthCm, BUSINESS_CARD_SHEET_DPI);
+  const sheetHeightPx = cmToPx(layout.sheetHeightCm, BUSINESS_CARD_SHEET_DPI);
+  const band = mmRectToPx(butt.band);
+  const [r, g, b] = side.bandRgb ?? [255, 255, 255];
+  const cards = await Promise.all(
+    butt.cells.map(async (cell) => {
+      const rect = mmRectToPx(cell);
+      return { input: await cardRaster(rect.width, rect.height), left: rect.left, top: rect.top };
+    }),
+  );
+  const sheet = await sharp({
+    create: { width: sheetWidthPx, height: sheetHeightPx, channels: 3, background: WHITE },
+  })
+    .composite([
+      {
+        input: { create: { width: band.width, height: band.height, channels: 3, background: { r, g, b } } },
+        left: band.left,
+        top: band.top,
+      },
+      ...cards,
+    ])
+    .png()
+    .toBuffer();
+  const finished = side.rotateDeg === 180 ? sharp(sheet).rotate(180) : sharp(sheet);
+  return finished.removeAlpha().withMetadata({ density: BUSINESS_CARD_SHEET_DPI }).png().toBuffer();
 }

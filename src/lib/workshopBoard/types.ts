@@ -168,6 +168,12 @@ export interface SheetProductLineFacts {
      */
     purcell?: { perSheet: number; sheets: number; perSheetChanged: boolean; orderSheets?: number };
   };
+  /**
+   * «Раскладка: С припусками | Стык в стык» — the workshop's choice for a
+   * guillotine line (`OrderLine.workshopLayout`); absent when it does not apply
+   * (Purcell, whole sheet, sticker sheets).
+   */
+  layoutMode?: "bleed" | "butt";
 }
 
 /** One transfer printed per garment of a DTF line. */

@@ -76,6 +76,7 @@ import { DtfFilmLayoutButton, UvDtfFilmLayoutButton, UvDtfFilmLayoutModal } from
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
 import { PaperGangLayoutButton, PostcardCutControl, PostcardPurcellButtons } from "./workshopBoard/PaperGangBoardParts";
+import { SheetLayoutControl } from "./workshopBoard/SheetLayoutBoardParts";
 import { pillowBatchFromSection, sectionHasPillows } from "@/lib/pillow/pillowBatch";
 import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBatch";
 import { exactSheetDict } from "@/lib/i18n/puzzles";
@@ -405,6 +406,9 @@ function BoardLineCard({
           />
         </div>
       )}
+
+      {/* Guillotine sheets: «Раскладка: С припусками | Стык в стык» + «Край однотонный» hint. */}
+      {line.facts.kind === "sheet_product" && line.facts.data.layoutMode && <SheetLayoutControl line={line} />}
 
       {/* Business cards and flyers: build the imposed sheet the workshop prints from. */}
       {line.facts.kind === "sheet_product" && !line.facts.data.sticker && !line.facts.data.postcard?.purcell && (

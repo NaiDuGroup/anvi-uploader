@@ -36,6 +36,14 @@ describe("describeHistoryEntry", () => {
     for (const dict of [ro, en]) expect(describeHistoryEntry(row, dict).text).toContain("Purcell");
   });
 
+  it("workshop layout of a sheet line («Раскладка»)", () => {
+    const row = e({ action: "line_workshop_layout", field: "workshopLayout", oldValue: "bleed", newValue: "butt", metadata: { lineCode: "#120.1" } });
+    expect(describeHistoryEntry(row, ru)).toMatchObject({ kind: "edit", text: "сменил(а) раскладку в позиции #120.1: стык в стык" });
+    expect(describeHistoryEntry({ ...row, newValue: "bleed" }, ru).text).toBe("сменил(а) раскладку в позиции #120.1: с припусками");
+    expect(describeHistoryEntry(row, en).text).toContain("butt cut");
+    expect(describeHistoryEntry(row, ro).text).toContain("cap la cap");
+  });
+
   it("urgency on / off", () => {
     expect(describeHistoryEntry(e({ field: "isPrio", oldValue: "false", newValue: "true" }), ro)).toMatchObject({
       kind: "urgency",

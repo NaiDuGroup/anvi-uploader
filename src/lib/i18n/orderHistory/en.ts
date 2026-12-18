@@ -48,6 +48,7 @@ export const orderHistoryEn: OrderHistoryDictionary = {
   layoutCleared: (line) => `removed the “Waiting for file” mark from item ${line}`,
   canvasEdgeChanged: (line, white) => `changed the canvas edge of item ${line} to ${white ? "white" : "mirrored"}`,
   workshopCutChanged: (line, purcell) => `changed the cut of item ${line} to ${purcell ? "Purcell" : "guillotine"}`,
+  workshopLayoutChanged: (line, butt) => `changed the layout of item ${line} to ${butt ? "butt cut" : "with bleed"}`,
   layoutFixed: (line) => `sent a new file for item ${line}`,
   deleted: "moved the order to the trash",
   restored: "restored the order from the trash",

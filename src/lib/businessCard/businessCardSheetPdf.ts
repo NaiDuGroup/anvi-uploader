@@ -19,9 +19,16 @@ import {
   concatTransformationMatrix,
   degrees,
   drawObject,
+  lineTo,
+  moveTo,
   popGraphicsState,
   pushGraphicsState,
   rgb,
+  setLineCap,
+  setLineWidth,
+  setStrokingRgbColor,
+  stroke,
+  LineCapStyle,
 } from "pdf-lib";
 import { cmToPt } from "@/lib/largeFormat/rollLayoutPdfCore";
 import { registrationMarkOperators } from "@/lib/largeFormat/cutFramePdf";
@@ -154,6 +161,10 @@ export interface SheetPdfPage {
   windowMm?: { xMm: number; yMm: number; widthMm: number; heightMm: number };
   /** CameraCut marks 10 mm inside this rectangle of the sheet (mm, top-left origin). */
   marksMm?: { xMm: number; yMm: number; widthMm: number; heightMm: number };
+  /** Guillotine crop marks («Стык в стык»): thin black strokes, sheet mm (top-left origin). */
+  cropMarksMm?: ReadonlyArray<{ x1Mm: number; y1Mm: number; x2Mm: number; y2Mm: number }>;
+  /** Width of the crop-mark strokes (pt). */
+  cropMarkWidthPt?: number;
   slug?: SheetPdfSlug | null;
 }
 
@@ -225,6 +236,18 @@ export async function buildSheetPdf(
         ...registrationMarkOperators(m.widthMm, m.heightMm),
         popGraphicsState(),
       );
+    }
+    if (page.cropMarksMm && page.cropMarksMm.length > 0) {
+      ops.push(
+        pushGraphicsState(),
+        setStrokingRgbColor(0, 0, 0),
+        setLineWidth(page.cropMarkWidthPt ?? 0.3),
+        setLineCap(LineCapStyle.Butt),
+      );
+      for (const m of page.cropMarksMm) {
+        ops.push(moveTo(m.x1Mm * MM, (sheetHmm - m.y1Mm) * MM), lineTo(m.x2Mm * MM, (sheetHmm - m.y2Mm) * MM), stroke());
+      }
+      ops.push(popGraphicsState());
     }
     pdfPage.pushOperators(...ops);
     if (page.slug && font) {

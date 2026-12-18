@@ -1220,6 +1220,23 @@ describe("postcard workshop cut on the board", () => {
     const b = lineHistorySummary(makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data, workshopCut: "purcell" }))!;
     expect(b.optionsKey).toBe(a.optionsKey);
   });
+
+  it("«Раскладка»: bleed by default, butt when chosen, gone on the Purcell; never an order option", () => {
+    const layoutOf = (over: Partial<RawOrderLine>) => {
+      const sections = groupLines([
+        makeOrder({ orderLines: [makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data, ...over })] }),
+      ]);
+      const line = sections.flatMap((s) => s.groups.flatMap((g) => g.lines))[0]!;
+      if (line.facts.kind !== "sheet_product") throw new Error("not a sheet line");
+      return line.facts.data.layoutMode;
+    };
+    expect(layoutOf({})).toBe("bleed");
+    expect(layoutOf({ workshopLayout: "butt" })).toBe("butt");
+    expect(layoutOf({ workshopLayout: "butt", workshopCut: "purcell" })).toBeUndefined();
+    const a = lineHistorySummary(makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data }))!;
+    const b = lineHistorySummary(makeLine({ id: "pc-1", productType: "postcard", businessCardLineData: data, workshopLayout: "butt" }))!;
+    expect(b.optionsKey).toBe(a.optionsKey);
+  });
 });
 
 // ─── One «UV» section (owner, 2026-12-17): full coverage of the split ─────────

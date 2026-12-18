@@ -16,7 +16,7 @@ import {
   businessCardLayoutFromPersisted,
   type BusinessCardSheetLayout,
 } from "@/lib/businessCard/businessCardSheetLayout";
-import { buildBusinessCardSheetPngs, type BusinessCardSheetSide } from "@/lib/businessCard/businessCardSheetPng";
+import { buildBusinessCardSheetPngs, buildButtSheetPngs, type BusinessCardSheetSide } from "@/lib/businessCard/businessCardSheetPng";
 import type { SheetPdfPage } from "@/lib/businessCard/businessCardSheetPdf";
 import { businessCardTrimSize } from "@/lib/businessCard/parseBusinessCardLineData";
 import type { BusinessCardLineData } from "@/lib/businessCard/types";
@@ -40,6 +40,16 @@ import {
   type PostcardSides,
 } from "@/lib/postcard/postcardGang";
 import { sheetProductConfig, type SheetProductType } from "./sheetProductConfig";
+import {
+  BUTT_MARK_WIDTH_PT,
+  buttCropMarksMm,
+  buttSheetGeometry,
+  sheetWorkshopLayout,
+  type ButtSheetGeometry,
+  type SheetWorkshopLayout,
+} from "./buttCut";
+import { sideEdgeVerdict, type EdgeFlatResult } from "./edgeFlatColour";
+import { cachedEdgeFlat } from "./edgeFlatServer";
 import { StandardFontEmbedder, StandardFonts } from "pdf-lib";
 
 /** Helvetica AFM metrics, as pdf-lib draws the slug (WinAnsi). */
@@ -56,6 +66,8 @@ export interface SheetPrintLine {
   files: ReadonlyArray<{ id: string; fileName: string; fileUrl: string; paperType: string | null }>;
   /** Postcards: `OrderLine.workshopCut` (the board's «Рез»); null / absent = the line's default. */
   workshopCut?: string | null;
+  /** `OrderLine.workshopLayout` (the board's «Раскладка»); null / absent = «С припусками». */
+  workshopLayout?: string | null;
 }
 
 export class SheetPrintError extends Error {
@@ -127,21 +139,27 @@ export function sheetLineArtwork(line: Pick<SheetPrintLine, "data" | "files">): 
  * The 300 DPI sheet rasters of the line: [front] or [front, back] (the back
  * turned per product: 180° for flyers and postcards).
  */
-export async function renderSheetLineRasters(line: SheetPrintLine, geometry: SheetLineGeometry): Promise<Buffer[]> {
+async function loadSheetLineSides(line: SheetPrintLine): Promise<Array<BusinessCardSheetSide & { fileUrl: string }>> {
   const config = sheetProductConfig(line.productType);
   const { front, back } = sheetLineArtwork(line);
   const wanted: Array<{ label: string; file: SheetPrintLine["files"][number]; rotateDeg: 0 | 180 }> = [
     { label: "front", file: front, rotateDeg: 0 },
     ...(back ? [{ label: "back", file: back, rotateDeg: config.layoutBackRotateDeg }] : []),
   ];
-  const sides: BusinessCardSheetSide[] = [];
+  const sides: Array<BusinessCardSheetSide & { fileUrl: string }> = [];
   for (const { label, file, rotateDeg } of wanted) {
     const buffer = await readOrderFileBuffer(file.fileUrl).catch(() => null);
     if (!buffer || buffer.byteLength === 0) {
       throw new SheetPrintError("file_load_failed", `Не удалось загрузить файл «${file.fileName}» заказа №${line.orderNumber} — перезагрузите файл`, 422);
     }
-    sides.push({ label, fileName: file.fileName, buffer, rotateDeg });
+    sides.push({ label, fileName: file.fileName, buffer, rotateDeg, fileUrl: file.fileUrl });
   }
+  return sides;
+}
+
+export async function renderSheetLineRasters(line: SheetPrintLine, geometry: SheetLineGeometry): Promise<Buffer[]> {
+  const config = sheetProductConfig(line.productType);
+  const sides = await loadSheetLineSides(line);
   const data = line.data;
   const trim = businessCardTrimSize(data);
   const bleedCm = data.bleedCm ?? config.bleedCm;
@@ -155,6 +173,76 @@ export async function renderSheetLineRasters(line: SheetPrintLine, geometry: She
     outline: geometry.cut == null,
   });
   return sheets.map((s) => s.png);
+}
+
+/** «Раскладка» the workshop chose for the line (null: not a guillotine sheet with bleed). */
+export function sheetLineWorkshopLayout(line: Pick<SheetPrintLine, "productType" | "data" | "workshopCut" | "workshopLayout">): SheetWorkshopLayout | null {
+  return sheetWorkshopLayout(line.productType, line.data, line.workshopLayout, line.workshopCut);
+}
+
+function sheetLineSizes(line: Pick<SheetPrintLine, "productType" | "data">): { trim: { widthCm: number; heightCm: number }; bleedCm: number } {
+  return { trim: businessCardTrimSize(line.data), bleedCm: line.data.bleedCm ?? sheetProductConfig(line.productType).bleedCm };
+}
+
+export interface SheetLineEdges {
+  front: EdgeFlatResult;
+  back: EdgeFlatResult | null;
+  /** Every printed side ends in one flat colour. */
+  flat: boolean;
+}
+
+function lineEdges(front: EdgeFlatResult, back: EdgeFlatResult | null): SheetLineEdges {
+  return { front, back, flat: front.flat && (back ? back.flat : true) };
+}
+
+/** Board hint «Край однотонный»: edge verdicts of the line's sides (cached per file). */
+export async function sheetLineEdges(line: Pick<SheetPrintLine, "productType" | "data" | "files">): Promise<SheetLineEdges> {
+  const { front, back } = sheetLineArtwork(line);
+  const sizes = sheetLineSizes(line);
+  const [f, b] = await Promise.all([
+    cachedEdgeFlat(front, sizes),
+    back ? cachedEdgeFlat(back, sizes) : Promise.resolve(null),
+  ]);
+  return lineEdges(sideEdgeVerdict([f]), b ? sideEdgeVerdict([b]) : null);
+}
+
+/**
+ * «Стык в стык» rasters of the line: [front] or [front, back], cards at the
+ * trim size butted together, each side's band in its own edge colour (the
+ * median edge colour even when not flat; white when unreadable).
+ */
+export async function renderButtSheetLineRasters(
+  line: SheetPrintLine,
+  geometry: SheetLineGeometry,
+): Promise<{ rasters: Buffer[]; butt: ButtSheetGeometry; edges: SheetLineEdges }> {
+  const sides = await loadSheetLineSides(line);
+  const sizes = sheetLineSizes(line);
+  const verdicts = await Promise.all(sides.map((s) => cachedEdgeFlat({ fileUrl: s.fileUrl }, sizes, s.buffer)));
+  const butt = buttSheetGeometry(geometry.layout, sizes.bleedCm);
+  const sheets = await buildButtSheetPngs({
+    layout: geometry.layout,
+    butt,
+    trim: sizes.trim,
+    bleedCm: sizes.bleedCm,
+    artworkFit: line.data.artworkFit ?? "fill",
+    sides: sides.map((s, i) => ({ label: s.label, fileName: s.fileName, buffer: s.buffer, rotateDeg: s.rotateDeg, bandRgb: verdicts[i]!.colour })),
+  });
+  return {
+    rasters: sheets.map((s) => s.png),
+    butt,
+    edges: lineEdges(sideEdgeVerdict([verdicts[0]!]), verdicts[1] ? sideEdgeVerdict([verdicts[1]]) : null),
+  };
+}
+
+/** «Стык в стык» pages: one per side, crop marks on the front only. */
+export function buttSheetLinePages(butt: ButtSheetGeometry, rasterCount: number): SheetPdfPage[] {
+  const marks = buttCropMarksMm(butt);
+  return Array.from({ length: rasterCount }, (_, image) => ({
+    image,
+    widthCm: butt.sheetWidthMm / 10,
+    heightCm: butt.sheetHeightMm / 10,
+    ...(image === 0 ? { cropMarksMm: marks, cropMarkWidthPt: BUTT_MARK_WIDTH_PT } : {}),
+  }));
 }
 
 /** Exact Helvetica width (mm) of an ASCII slug — the font the PDF draws it with (standard AFM metrics). */

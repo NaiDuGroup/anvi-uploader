@@ -7,6 +7,7 @@ import { stickerPreviewFromLineData, stickerSheetPrintLayout, stickerSheetSummar
 import { postcardCutPrintLayout, postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu, postcardWorkshopCut } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import { sheetWorkshopLayout } from "@/lib/sheetProduct/buttCut";
 import { lfLineExtrasRu } from "@/lib/largeFormat/lfLineSummaryLabel";
 import { packTilesOnSheets } from "@/lib/largeFormat/lfSheetLayoutPack";
 import { prepareTiles } from "@/lib/largeFormat/layoutTiles";
@@ -114,6 +115,8 @@ export interface RawOrderLine {
   ownerReplacedRole?: string | null;
   /** Postcards: `OrderLine.workshopCut` (the board's «Рез»); null / absent = the line's default. */
   workshopCut?: string | null;
+  /** Guillotine sheet lines: `OrderLine.workshopLayout` (the board's «Раскладка»); null / absent = «С припусками». */
+  workshopLayout?: string | null;
   files: WorkshopBoardFile[];
 }
 
@@ -248,6 +251,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     // Postcards: guillotine / Purcell is the workshop's choice on the board.
     const postcardCut = data.postcard ? postcardWorkshopCut(data, line.workshopCut) : null;
     const postcardPurcell = data.postcard ? postcardCutPrintLayout(data, postcardCut) : null;
+    const layoutMode = sheetWorkshopLayout(pt, data, line.workshopLayout, line.workshopCut);
     return {
       kind: "sheet_product",
       data: {
@@ -262,6 +266,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         cardsPerSheet: data.cardsPerSheet,
         sheetsUsed: data.sheetsUsed,
         sides: data.sides,
+        ...(layoutMode ? { layoutMode } : {}),
         ...(sheetFinishingRu(data) ? { finishingRu: sheetFinishingRu(data)! } : {}),
         ...(data.stickerSheet && stickerPreview && stickerPrint
           ? {
@@ -1083,9 +1088,11 @@ export function lineHistorySummary(
     name = garment ? `DTF · ${garment}` : DTF_GROUP_LABEL;
   } else name = groupLabel(facts);
   // The canvas edge has its own history sentence (`line_canvas_edge`).
-  const { quantity: _qty, canvasEdge: _edge, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
+  // «Раскладка» of a sheet line is production too (`line_workshop_layout`).
+  const { quantity: _qty, canvasEdge: _edge, layoutMode: _layout, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
   void _qty;
   void _edge;
+  void _layout;
   // Postcards: the workshop's cut (and what follows from it) is production, with its own sentence (`line_workshop_cut`).
   if (rest.postcard && typeof rest.postcard === "object") {
     const { cut: _cut, purcell: _purcell, stepsRu: _steps, preview: _preview, ...pc } = rest.postcard as Record<string, unknown>;

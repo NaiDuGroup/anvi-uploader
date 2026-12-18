@@ -2861,6 +2861,22 @@ export interface TranslationDictionary {
       title: string;
       saveFailed: string;
     };
+    sheetLayout: {
+      label: string;
+      bleed: string;
+      butt: string;
+      title: string;
+      saveFailed: string;
+      edgeChecking: string;
+      edgeFlat: string;
+      edgeNotFlat: string;
+      edgeUnknown: string;
+      /** Tooltip of the hint: each side's verdict. */
+      edgeDetail: (front: string, back: string | null) => string;
+      sideFlat: (hex: string) => string;
+      sideNotFlat: string;
+      buttWarning: string;
+    };
     cutLayout: {
       cta: string;
       title: string;

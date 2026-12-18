@@ -978,6 +978,10 @@ model OrderLine {
   /// (`src/lib/postcard/postcardWorkshopCutUpdate.ts`). Production only, never the price.
   /// Null = default: guillotine, or Purcell for a line ordered with «Резка на Purcell» before 2026-12-16.
   workshopCut              String?                   @map("workshop_cut")
+  /// Business cards / flyers / postcards on the guillotine: «Раскладка» chosen by the workshop on the board —
+  /// "bleed" (С припусками) | "butt" (Стык в стык, `src/lib/sheetProduct/buttCut.ts`). Production only, never
+  /// the price, sheets or stock. Null = «С припусками».
+  workshopLayout           String?                   @map("workshop_layout")
   order                    Order                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   mugProduct               MugProduct?               @relation(fields: [mugProductId], references: [id], onDelete: SetNull)
   notebookProduct          NotebookProduct?          @relation(fields: [notebookProductId], references: [id], onDelete: SetNull)
