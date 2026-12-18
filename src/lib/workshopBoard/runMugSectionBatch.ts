@@ -8,7 +8,7 @@
 
 import { composeMugSheetPng } from "@/lib/mug/composeMugSheetPng";
 import { buildMugSheetsPdf, buildMugSheetsPdfFileName } from "@/lib/mug/buildMugSheetsPdf";
-import { freshMugTiles, splitMugTilesIntoSheetsBySize, type MugBatchTileFromSection } from "./mugBatchFromSection";
+import { freshMugTiles, packMugTilesIntoSheets, type MugBatchTileFromSection } from "./mugBatchFromSection";
 import { fetchBoardSection } from "./fetchBoardSection";
 import { subcategorySection } from "./types";
 import {
@@ -22,17 +22,19 @@ export type { MugBatchProgress, MugBatchRunResult, MugBatchStage } from "./runSh
 
 const MUG_SHEETS: SheetBatchProduct<MugBatchTileFromSection> = {
   historyKind: "mug",
-  split: splitMugTilesIntoSheetsBySize,
+  split: packMugTilesIntoSheets,
   startBook: () => {
     const pages: Uint8Array[] = [];
     /** Sheets already composed, by the files on them: copies of one design are not drawn again. */
     const composed = new Map<string, { png: Uint8Array; aspectWarnings: number }>();
     return {
       add: async (files, sheet) => {
-        const key = JSON.stringify([sheet[0]?.printSize ?? null, sheet.map((t) => t.file.id)]);
+        const key = JSON.stringify(sheet.map((t) => [t.file.id, t.printSize ?? null]));
         let page = composed.get(key);
         if (!page) {
-          const { blob, warnings } = await composeMugSheetPng(files, { designSize: sheet[0]?.printSize });
+          // Each file at its own print size: a sheet may hold mugs of two sizes.
+          const designSizes = sheet.map((t) => t.printSize);
+          const { blob, warnings } = await composeMugSheetPng(files, { designSizes });
           page = { png: new Uint8Array(await blob.arrayBuffer()), aspectWarnings: warnings.length };
           composed.set(key, page);
         }

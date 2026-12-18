@@ -3,8 +3,11 @@ import { pxToCm } from "@/lib/printDimensions";
 import {
   MUG_SHEET_DPI,
   buildMugSheetFileName,
+  computeMugMixedSheetLayout,
   computeMugSheetLayout,
+  computeMugSheetPlacement,
   mugCutBoxCm,
+  mugMixedSheetCapacities,
   mugDesignAspect,
   mugDesignPx,
   mugSheetCapacity,
@@ -190,6 +193,117 @@ describe("computeMugSheetLayout — per-mug print size", () => {
     expect(mugDesignAspect(undefined)).toBeCloseTo(21 / 9.6, 6);
     expect(mugDesignAspect(SMALL)).toBeCloseTo(17 / 7, 6);
     expect(mugDesignPx(300, SMALL)).toEqual({ width: 2008, height: 827 });
+  });
+});
+
+describe("mixed print sizes on one sheet", () => {
+  const BIG = { widthCm: 21, heightCm: 9.6 };
+
+  it("a sheet of one size keeps today's grid exactly", () => {
+    for (const [size, count] of [
+      [BIG, 1],
+      [BIG, 2],
+      [SMALL, 1],
+      [SMALL, 3],
+      [SMALL, 4],
+    ] as const) {
+      const grid = computeMugSheetLayout({ count, designSize: size });
+      const placement = computeMugSheetPlacement({ sizes: Array(count).fill(size) });
+      expect(placement.mixed).toBe(false);
+      expect(placement.slots).toEqual(
+        grid.slots.map((slot) => ({ ...slot, rotated: grid.rotated, designSizeCm: size })),
+      );
+    }
+    // Missing sizes are the default mug, not a mix.
+    expect(computeMugSheetPlacement({ sizes: [null, BIG] }).mixed).toBe(false);
+  });
+
+  it("only one of each fits side by side: 21 x 9.6 + 17 x 7", () => {
+    expect(mugMixedSheetCapacities([BIG, SMALL])).toEqual([[1, 1]]);
+  });
+
+  it("puts one standard and one 180 ml mug on one A4, both turned, centred", () => {
+    const p = computeMugMixedSheetLayout({ sizes: [BIG, SMALL] });
+    expect(p.mixed).toBe(true);
+    expect(p.sheetWidthPx).toBe(2480);
+    expect(p.sheetHeightPx).toBe(3508);
+    const [big, small] = p.slots;
+
+    // Standard mug: the same 9.8 x 24 cm turned box as on its own sheet.
+    expect(big).toMatchObject({
+      rotated: true,
+      designSizeCm: BIG,
+      cutWidthPx: 1157,
+      cutHeightPx: 2835,
+      designWidthPx: 1134,
+      designHeightPx: 2480,
+      cutYPx: 336,
+    });
+    // Small mug: 7.2 x 20 cm, turned the same way.
+    expect(small).toMatchObject({
+      rotated: true,
+      designSizeCm: SMALL,
+      cutWidthPx: 850,
+      cutHeightPx: 2362,
+      designWidthPx: 827,
+      designHeightPx: 2008,
+    });
+    // 0.2 cm apart, the pair centred across the sheet, each centred top to bottom.
+    expect(small!.cutXPx - (big!.cutXPx + big!.cutWidthPx)).toBe(24);
+    const left = big!.cutXPx;
+    const right = p.sheetWidthPx - (small!.cutXPx + small!.cutWidthPx);
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(1);
+    expect(left).toBe(224);
+    const top = small!.cutYPx;
+    const bottom = p.sheetHeightPx - (small!.cutYPx + small!.cutHeightPx);
+    expect(Math.abs(top - bottom)).toBeLessThanOrEqual(1);
+    // Each design centred in its own cut box.
+    for (const slot of p.slots) {
+      expect(slot.designXPx - slot.cutXPx).toBe(Math.floor((slot.cutWidthPx - slot.designWidthPx) / 2));
+      expect(slot.designYPx - slot.cutYPx).toBe(Math.floor((slot.cutHeightPx - slot.designHeightPx) / 2));
+    }
+    // Inside the sheet, no overlap.
+    expect(small!.cutXPx + small!.cutWidthPx).toBeLessThanOrEqual(p.sheetWidthPx);
+  });
+
+  it("keeps the input order of slots and orders columns by first appearance", () => {
+    const p = computeMugSheetPlacement({ sizes: [SMALL, BIG] });
+    expect(p.mixed).toBe(true);
+    expect(p.slots[0]!.designSizeCm).toEqual(SMALL);
+    expect(p.slots[1]!.designSizeCm).toEqual(BIG);
+    expect(p.slots[0]!.cutXPx).toBeLessThan(p.slots[1]!.cutXPx);
+  });
+
+  it("refuses a mix that does not fit one sheet", () => {
+    expect(() => computeMugMixedSheetLayout({ sizes: [BIG, BIG, SMALL] })).toThrow(/do not fit/);
+    expect(() => computeMugMixedSheetLayout({ sizes: [BIG, SMALL, SMALL] })).toThrow(/do not fit/);
+  });
+
+  it("stacks several boxes of a smaller size in one column", () => {
+    // A hypothetical 10 x 5 cm print next to the standard mug: 13 x 5.2 cm boxes.
+    const MINI = { widthCm: 10, heightCm: 5 };
+    const caps = mugMixedSheetCapacities([BIG, MINI]);
+    expect(caps.length).toBeGreaterThan(0);
+    const best = caps.reduce((a, b) => (b[1]! > a[1]! && b[0]! >= 1 ? b : a));
+    const sizes = [BIG, ...Array(best[1]).fill(MINI)];
+    const p = computeMugMixedSheetLayout({ sizes });
+    const boxes = p.slots;
+    for (let i = 0; i < boxes.length; i += 1) {
+      const a = boxes[i]!;
+      expect(a.cutXPx).toBeGreaterThanOrEqual(0);
+      expect(a.cutYPx).toBeGreaterThanOrEqual(0);
+      expect(a.cutXPx + a.cutWidthPx).toBeLessThanOrEqual(p.sheetWidthPx);
+      expect(a.cutYPx + a.cutHeightPx).toBeLessThanOrEqual(p.sheetHeightPx);
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const b = boxes[j]!;
+        const apart =
+          a.cutXPx + a.cutWidthPx + p.gapPx <= b.cutXPx ||
+          b.cutXPx + b.cutWidthPx + p.gapPx <= a.cutXPx ||
+          a.cutYPx + a.cutHeightPx + p.gapPx <= b.cutYPx ||
+          b.cutYPx + b.cutHeightPx + p.gapPx <= a.cutYPx;
+        expect(apart).toBe(true);
+      }
+    }
   });
 });
 

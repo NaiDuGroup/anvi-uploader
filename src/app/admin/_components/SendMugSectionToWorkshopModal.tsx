@@ -2,9 +2,10 @@
 
 /**
  * Modal that drives the "assemble + send to workshop" flow for the mug
- * section of `/admin/workshop-board`: takes a snapshot of the section, splits
- * the waiting mugs into A4 sheets by print size (2 slots for 21×9.6, 4 for
- * 17×7) and hands it to the shared `SheetSectionBatchModal`.
+ * section of `/admin/workshop-board`: takes a snapshot of the section, packs
+ * the waiting mugs into as few A4 sheets as possible (2 per sheet for
+ * 21×9.6, 4 for 17×7, one of each together) and hands it to the shared
+ * `SheetSectionBatchModal`.
  */
 
 import { useState } from "react";
@@ -14,7 +15,7 @@ import {
   flattenMugSectionTiles,
   filterMugTilesReadyForBatch,
   mugLineStatusSnapshot,
-  splitMugTilesIntoSheetsBySize,
+  packMugTilesIntoSheets,
   type MugBatchTileFromSection,
 } from "@/lib/workshopBoard/mugBatchFromSection";
 import { runMugSectionBatch } from "@/lib/workshopBoard/runMugSectionBatch";
@@ -45,7 +46,7 @@ function buildSnapshot(section: WorkshopBoardSection): Snapshot {
   const fresh = filterMugTilesReadyForBatch(allTiles, statusByLineKey);
   const freshIds = new Set(fresh.map((t) => t.orderLineId));
   const stale = allTiles.filter((t) => !freshIds.has(t.orderLineId));
-  const sheets = splitMugTilesIntoSheetsBySize(fresh);
+  const sheets = packMugTilesIntoSheets(fresh);
   const freshOrderCount = new Set(fresh.map((t) => t.orderId)).size;
   return { freshTiles: fresh, staleTiles: stale, sheets, freshOrderCount };
 }

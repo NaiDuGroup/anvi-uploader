@@ -22,6 +22,11 @@
  * stacked as printed. Each box carries a 1 px black outline on its boundary
  * so the operator sees where to trim.
  *
+ * Mugs of different print sizes may share a sheet when that saves paper
+ * (owner, 2026-12-18; before, sizes were never mixed): one 21 x 9.6 and one
+ * 17 x 7 go side by side on one A4 — see `computeMugMixedSheetLayout`. A
+ * sheet of one size keeps the grid above exactly.
+ *
  * Sources are *not* drawn 1:1 (the notebook composer's rule). Studio files
  * come in at the right ratio but arbitrary pixel sizes and DPI, so every tile
  * is scaled to fit the design area and centred; tiles whose aspect ratio
@@ -211,7 +216,7 @@ export interface ComposeMugSheetResult {
   heightPx: number;
   /** Always {@link MUG_SHEET_DPI}. */
   dpi: number;
-  layout: MugSheetLayout;
+  layout: MugSheetPlacement;
   /** Tiles whose aspect ratio drifted beyond {@link ASPECT_TOLERANCE}. */
   warnings: MugSheetTileWarning[];
 }
@@ -410,6 +415,270 @@ export function computeMugSheetLayout(params: {
   };
 }
 
+// ─── Mixed print sizes on one sheet ─────────────────────────────────────────
+//
+// When a batch leaves, say, one 21 x 9.6 cm mug and one 17 x 7 cm mug, the
+// two go on ONE sheet instead of a half-empty sheet each (owner, 2026-12-18).
+// A mixed sheet is a row of columns, left to right; each column holds cut
+// boxes of one print size in one orientation, stacked top to bottom. The
+// columns stand 0.2 cm apart and are centred on the sheet as a block; each
+// column is centred top to bottom. 21 x 9.6 + 17 x 7: a 9.8 cm column with
+// the big mug turned 90° (as on its own sheet) and a 7.2 cm column with the
+// small mug turned the same way, 17.4 cm wide in all.
+//
+// A sheet of one size never uses this: it keeps `computeMugSheetLayout`, so
+// its trim stays exactly as before.
+
+/** One kind of column: cut boxes of one print size, turned or as printed. */
+export interface MugSheetColumnOption {
+  /** Index into the list of sizes the options were built for. */
+  size: number;
+  rotated: boolean;
+  /** Cut box and design as placed on the sheet (after rotation). */
+  cutWidthPx: number;
+  cutHeightPx: number;
+  designWidthPx: number;
+  designHeightPx: number;
+  /** Boxes one column holds, top to bottom. */
+  capacity: number;
+}
+
+/** Columns can't get narrower than ~3 cm, so 12 is never a real limit on A4. */
+const MAX_MIXED_COLUMNS = 12;
+
+function mugSheetGeometryPx(dpi: number) {
+  return {
+    sheetWidthPx: cmToPx(MUG_SHEET_WIDTH_CM, dpi),
+    sheetHeightPx: cmToPx(MUG_SHEET_HEIGHT_CM, dpi),
+    gapPx: cmToPx(MUG_SHEET_GAP_CM, dpi),
+  };
+}
+
+function mugColumnOptions(
+  sizes: readonly MugPrintSizeCm[],
+  dpi: number,
+): MugSheetColumnOption[] {
+  const { sheetHeightPx, gapPx } = mugSheetGeometryPx(dpi);
+  const out: MugSheetColumnOption[] = [];
+  sizes.forEach((size, i) => {
+    const cut = mugCutBoxCm(size);
+    const along = { cut: cmToPx(cut.widthCm, dpi), design: cmToPx(size.widthCm, dpi) };
+    const across = { cut: cmToPx(cut.heightCm, dpi), design: cmToPx(size.heightCm, dpi) };
+    // Turned first (the big mug's own orientation), then as printed.
+    for (const rotated of [true, false]) {
+      const w = rotated ? across : along;
+      const h = rotated ? along : across;
+      const capacity = fitCount(sheetHeightPx, h.cut, gapPx);
+      if (capacity < 1) continue;
+      out.push({
+        size: i,
+        rotated,
+        cutWidthPx: w.cut,
+        cutHeightPx: h.cut,
+        designWidthPx: w.design,
+        designHeightPx: h.design,
+        capacity,
+      });
+    }
+  });
+  return out;
+}
+
+/**
+ * Every row of columns that fits across the sheet, for these sizes. Columns
+ * come in a fixed order (by size, turned before upright), so each set is
+ * listed once.
+ */
+export function mugMixedSheetConfigs(
+  sizes: readonly MugPrintSizeCm[],
+  dpi: number = MUG_SHEET_DPI,
+): MugSheetColumnOption[][] {
+  const { sheetWidthPx, gapPx } = mugSheetGeometryPx(dpi);
+  const options = mugColumnOptions(sizes, dpi);
+  const configs: MugSheetColumnOption[][] = [];
+  const cols: MugSheetColumnOption[] = [];
+  const walk = (from: number, widthPx: number) => {
+    if (cols.length > 0) configs.push([...cols]);
+    if (cols.length >= MAX_MIXED_COLUMNS) return;
+    for (let o = from; o < options.length; o += 1) {
+      const next = widthPx + (cols.length > 0 ? gapPx : 0) + options[o]!.cutWidthPx;
+      if (next > sheetWidthPx) continue;
+      cols.push(options[o]!);
+      walk(o, next);
+      cols.pop();
+    }
+  };
+  walk(0, 0);
+  return configs;
+}
+
+/** Boxes of each size a row of columns holds. */
+function configCapacity(config: readonly MugSheetColumnOption[], sizeCount: number): number[] {
+  const cap = new Array<number>(sizeCount).fill(0);
+  for (const col of config) cap[col.size] += col.capacity;
+  return cap;
+}
+
+/**
+ * What a mixed sheet can hold: one vector per row of columns that puts two or
+ * more of these sizes side by side (for 21 x 9.6 + 17 x 7 only [1, 1]).
+ */
+export function mugMixedSheetCapacities(
+  sizes: readonly MugPrintSizeCm[],
+  dpi: number = MUG_SHEET_DPI,
+): number[][] {
+  const seen = new Set<string>();
+  const out: number[][] = [];
+  for (const config of mugMixedSheetConfigs(sizes, dpi)) {
+    const cap = configCapacity(config, sizes.length);
+    if (cap.filter((n) => n > 0).length < 2) continue;
+    const key = cap.join(",");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cap);
+  }
+  return out;
+}
+
+/** A placed box with its own print size and orientation. */
+export interface MugPlacedSlot extends MugSheetSlot {
+  rotated: boolean;
+  /** The print size this box was laid out for (unrotated). */
+  designSizeCm: MugPrintSizeCm;
+}
+
+/** Where every file of one sheet goes, whatever the mix of sizes. */
+export interface MugSheetPlacement {
+  dpi: number;
+  sheetWidthPx: number;
+  sheetHeightPx: number;
+  gapPx: number;
+  /** false: one print size, the grid of `computeMugSheetLayout`; true: columns per size. */
+  mixed: boolean;
+  /** One per input file, in input order. */
+  slots: MugPlacedSlot[];
+}
+
+/**
+ * Slot positions for one sheet holding mugs of different print sizes, one
+ * entry of `sizes` per file. Picks the row of columns with the fewest columns
+ * (then the narrowest) that holds them all; throws when none does.
+ */
+export function computeMugMixedSheetLayout(params: {
+  sizes: readonly (Partial<MugPrintSizeCm> | null | undefined)[];
+  dpi?: number;
+}): MugSheetPlacement {
+  const dpi = params.dpi ?? MUG_SHEET_DPI;
+  if (dpi <= 0) throw new Error(`DPI must be positive, got ${dpi}`);
+  if (params.sizes.length < 1) throw new Error("A mug sheet needs at least one file");
+  const { sheetWidthPx, sheetHeightPx, gapPx } = mugSheetGeometryPx(dpi);
+
+  // Distinct sizes in order of first appearance → that is the column order.
+  const distinct: MugPrintSizeCm[] = [];
+  const keys: string[] = [];
+  const sizeOfTile = params.sizes.map((raw) => {
+    const size = normalizeMugPrintSize(raw);
+    const key = mugPrintSizeKey(size);
+    let at = keys.indexOf(key);
+    if (at < 0) {
+      at = keys.length;
+      keys.push(key);
+      distinct.push(size);
+    }
+    return at;
+  });
+  const need = new Array<number>(distinct.length).fill(0);
+  for (const s of sizeOfTile) need[s] += 1;
+
+  const widthOf = (config: readonly MugSheetColumnOption[]) =>
+    config.reduce((w, c) => w + c.cutWidthPx, 0) + (config.length - 1) * gapPx;
+  let chosen: MugSheetColumnOption[] | null = null;
+  for (const config of mugMixedSheetConfigs(distinct, dpi)) {
+    const cap = configCapacity(config, distinct.length);
+    if (!need.every((n, i) => cap[i]! >= n)) continue;
+    if (
+      !chosen ||
+      config.length < chosen.length ||
+      (config.length === chosen.length && widthOf(config) < widthOf(chosen))
+    ) {
+      chosen = config;
+    }
+  }
+  if (!chosen) {
+    throw new Error(
+      `Mugs ${keys.map((k, i) => `${need[i]} × ${k} cm`).join(" + ")} do not fit one sheet`,
+    );
+  }
+
+  // Fill each column with the next files of its size, top to bottom.
+  const queues = distinct.map((_, s) => sizeOfTile.flatMap((t, i) => (t === s ? [i] : [])));
+  const filled = chosen
+    .map((col) => ({ col, tiles: queues[col.size]!.splice(0, col.capacity) }))
+    .filter((c) => c.tiles.length > 0);
+  const blockWidthPx =
+    filled.reduce((w, c) => w + c.col.cutWidthPx, 0) + (filled.length - 1) * gapPx;
+  const marginXPx = Math.floor((sheetWidthPx - blockWidthPx) / 2);
+
+  const slots: MugPlacedSlot[] = new Array(params.sizes.length);
+  let x = marginXPx;
+  let index = 0;
+  for (const { col, tiles } of filled) {
+    const stackPx = tiles.length * col.cutHeightPx + (tiles.length - 1) * gapPx;
+    const top = Math.floor((sheetHeightPx - stackPx) / 2);
+    const insetX = Math.floor((col.cutWidthPx - col.designWidthPx) / 2);
+    const insetY = Math.floor((col.cutHeightPx - col.designHeightPx) / 2);
+    tiles.forEach((tile, row) => {
+      const y = top + row * (col.cutHeightPx + gapPx);
+      slots[tile] = {
+        index: index++,
+        rotated: col.rotated,
+        designSizeCm: distinct[col.size]!,
+        cutXPx: x,
+        cutYPx: y,
+        cutWidthPx: col.cutWidthPx,
+        cutHeightPx: col.cutHeightPx,
+        designXPx: x + insetX,
+        designYPx: y + insetY,
+        designWidthPx: col.designWidthPx,
+        designHeightPx: col.designHeightPx,
+      };
+    });
+    x += col.cutWidthPx + gapPx;
+  }
+  return { dpi, sheetWidthPx, sheetHeightPx, gapPx, mixed: true, slots };
+}
+
+/**
+ * Placement for one sheet, one size per file: a single size keeps the
+ * historical grid (`computeMugSheetLayout`, tail sheets on the last slots),
+ * several sizes go into columns (`computeMugMixedSheetLayout`).
+ */
+export function computeMugSheetPlacement(params: {
+  sizes: readonly (Partial<MugPrintSizeCm> | null | undefined)[];
+  dpi?: number;
+}): MugSheetPlacement {
+  const sizes = params.sizes.map((s) => normalizeMugPrintSize(s));
+  const oneSize = sizes.every((s) => mugPrintSizeKey(s) === mugPrintSizeKey(sizes[0] ?? MUG_DEFAULT_DESIGN_SIZE));
+  if (!oneSize) return computeMugMixedSheetLayout({ sizes, dpi: params.dpi });
+  const layout = computeMugSheetLayout({
+    count: sizes.length,
+    dpi: params.dpi,
+    designSize: sizes[0],
+  });
+  return {
+    dpi: layout.dpi,
+    sheetWidthPx: layout.sheetWidthPx,
+    sheetHeightPx: layout.sheetHeightPx,
+    gapPx: layout.gapPx,
+    mixed: false,
+    slots: layout.slots.map((slot) => ({
+      ...slot,
+      rotated: layout.rotated,
+      designSizeCm: layout.designSizeCm,
+    })),
+  };
+}
+
 // ─── DOM helpers (mirrors composeNotebookBatchPng.ts; shared with the pillow sheets) ───
 
 export async function loadImageBitmap(
@@ -457,22 +726,23 @@ export function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 // ─── Compose ───────────────────────────────────────────────────────────────
 
 /**
- * Compose `files` into one A4 sheet PNG. All files share one print size
- * (`options.designSize`, default 21 x 9.6 cm) — mugs of different sizes go on
- * separate sheets. Each tile is rotated 90° clockwise when the layout is
- * rotated, scaled to fit the design area without distortion, centred in its
- * cut box, and framed by the trim outline.
+ * Compose `files` into one A4 sheet PNG. Each file has its own print size
+ * (`options.designSizes[i]`, else `options.designSize`, default 21 x 9.6 cm):
+ * one size keeps the historical grid, several sizes share the sheet in
+ * columns (`computeMugSheetPlacement`). Each tile is rotated 90° clockwise
+ * when its box is turned, scaled to fit its own design area without
+ * distortion, centred in its cut box, and framed by the trim outline.
  */
 export async function composeMugSheetPng(
   files: readonly File[],
-  options: { designSize?: Partial<MugPrintSizeCm> | null } = {},
+  options: {
+    designSize?: Partial<MugPrintSizeCm> | null;
+    designSizes?: readonly (Partial<MugPrintSizeCm> | null | undefined)[];
+  } = {},
 ): Promise<ComposeMugSheetResult> {
-  const layout = computeMugSheetLayout({
-    count: files.length,
-    designSize: options.designSize,
+  const layout = computeMugSheetPlacement({
+    sizes: files.map((_, i) => options.designSizes?.[i] ?? options.designSize),
   });
-  const design = mugDesignPx(layout.dpi, layout.designSizeCm);
-  const targetAspect = design.width / design.height;
 
   const bitmaps: Array<ImageBitmap | HTMLImageElement> = [];
   try {
@@ -504,6 +774,9 @@ export async function composeMugSheetPng(
         throw new Error(`Tile #${i + 1} decoded to zero dimensions`);
       }
 
+      // Each tile against its own print size.
+      const design = mugDesignPx(layout.dpi, slot.designSizeCm);
+      const targetAspect = design.width / design.height;
       const aspectRatio = sourceWidthPx / sourceHeightPx;
       if (
         Math.abs(aspectRatio - targetAspect) / targetAspect > ASPECT_TOLERANCE
@@ -511,7 +784,7 @@ export async function composeMugSheetPng(
         warnings.push({ index: i, sourceWidthPx, sourceHeightPx, aspectRatio });
       }
 
-      if (layout.rotated) {
+      if (slot.rotated) {
         drawRotatedContain(ctx, bitmap, slot, design);
       } else {
         drawUprightContain(ctx, bitmap, slot);

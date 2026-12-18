@@ -2797,7 +2797,7 @@ export const en: TranslationDictionary = {
     sendMugSectionSheetStat: (sheets) =>
       `Will assemble: 1 PDF · ${sheets} A4 ${sheets === 1 ? "sheet" : "sheets"}`,
     sendMugSectionGeometryHint:
-      "A4 300 DPI · each design at its mug's print size + 1.5 cm allowance at the seam and 0.1 cm top/bottom, with a cut outline; mugs of different sizes go on separate sheets (21×9.6 — 2, 17×7 — 4 per sheet)",
+      "A4 300 DPI · each design at its mug's print size + 1.5 cm allowance at the seam and 0.1 cm top/bottom, with a cut outline; 2 of 21×9.6 or 4 of 17×7 per sheet; different sizes share a sheet when that saves sheets (one 21×9.6 + one 17×7 — one sheet)",
     sendMugSectionStart: "Assemble & send",
     sendMugSectionCancel: "Cancel",
     sendMugSectionClose: "Close",
