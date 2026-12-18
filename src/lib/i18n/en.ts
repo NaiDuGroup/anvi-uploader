@@ -2889,16 +2889,30 @@ export const en: TranslationDictionary = {
     mug: {
       title: "A4 mug sheet",
       subtitle:
-        "Set the mug's print size and drop the designs — they get centred inside cut boxes (design + 1.5 cm at the seam and 0.1 cm top/bottom) and composed onto an A4 sheet at 300 DPI. One sheet holds mugs of one size.",
+        "Drop the designs — each file's print size is guessed from its proportions (you can change it), centred inside cut boxes (design + 1.5 cm at the seam and 0.1 cm top/bottom) and composed onto one A4 sheet at 300 DPI. A standard and a small mug share one sheet — one of each.",
       dropHint: "Drag designs here or click to pick",
       dropHintActive: "Drop them — I'll add these designs",
       limits: (min, max) => `${min} to ${max} files (PNG or JPG)`,
       fileCount: (n, max) => `${n} / ${max}`,
       orderExplain:
         "Left-to-right order = position on the sheet. Rearrange with the arrows.",
-      printSize: "Mug print size, cm",
+      printSize: "Custom print size (for files of other proportions), cm",
+      tileSize: "Print size",
+      sizeStandard: (w, h) => `Standard ${w} × ${h}`,
+      sizeSmall: (w, h) => `Small 180 ml ${w} × ${h}`,
+      sizeCustom: (w, h) => `Custom ${w} × ${h}`,
+      shortStandard: "standard",
+      shortSmall: "small",
+      shortCustom: (w, h) => `custom ${w} × ${h}`,
+      comboPart: (n, name) => `${n} × ${name}`,
+      sizeNoRoom: "Will not fit the sheet with the other files",
+      notOnOneSheet: (combos) =>
+        `Does not fit one sheet. One A4 sheet holds: ${combos.join(" or ")}.`,
+      sheetFull: (combos) => `Sheet is full. One A4 sheet holds: ${combos.join(" or ")}.`,
       geometrySummary: (cutWidthCm, cutHeightCm, slots) =>
         `A4 2480 × 3508 px (21 × 29.7 cm) · ${cutWidthCm} × ${cutHeightCm} cm cut boxes · ${slots} per sheet · 300 DPI`,
+      geometryMixed: (boxes, slots) =>
+        `A4 2480 × 3508 px (21 × 29.7 cm) · ${boxes.map((b) => `${b.widthCm} × ${b.heightCm}`).join(" and ")} cm cut boxes · ${slots} per sheet · 300 DPI`,
       sizeTooBig: "This size does not fit an A4 sheet",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Design ${widthPx}×${heightPx} px — aspect ratio differs from ${printWidthCm}×${printHeightCm} cm. It will be fitted whole, leaving white margins.`,

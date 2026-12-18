@@ -3108,16 +3108,30 @@ export const ru: TranslationDictionary = {
     mug: {
       title: "Лист кружек A4",
       subtitle:
-        "Укажи размер печати кружки и кинь сюда макеты — программа отцентрирует их в рамках реза (макет + 1,5 см у шва и 0,1 см сверху/снизу) и соберёт лист A4 на 300 DPI. На одном листе — кружки одного размера.",
+        "Кинь сюда макеты — размер каждого программа угадает по пропорциям (его можно поменять), отцентрирует их в рамках реза (макет + 1,5 см у шва и 0,1 см сверху/снизу) и соберёт один лист A4 на 300 DPI. Стандартная и маленькая кружка помещаются на один лист — по одной.",
       dropHint: "Перетащи макеты сюда или нажми, чтобы выбрать",
       dropHintActive: "Отпусти — я добавлю эти макеты",
       limits: (min, max) => `от ${min} до ${max} файлов (PNG или JPG)`,
       fileCount: (n, max) => `${n} / ${max}`,
       orderExplain:
         "Порядок слева направо = порядок на листе. Можно переставлять стрелками.",
-      printSize: "Размер печати кружки, см",
+      printSize: "Свой размер печати (для файлов других пропорций), см",
+      tileSize: "Размер печати",
+      sizeStandard: (w, h) => `Стандартная ${ruCm(w)} × ${ruCm(h)}`,
+      sizeSmall: (w, h) => `Маленькая 180 мл ${ruCm(w)} × ${ruCm(h)}`,
+      sizeCustom: (w, h) => `Свой ${ruCm(w)} × ${ruCm(h)}`,
+      shortStandard: "стандартная",
+      shortSmall: "маленькая",
+      shortCustom: (w, h) => `свой ${ruCm(w)} × ${ruCm(h)}`,
+      comboPart: (n, name) => `${n} × ${name}`,
+      sizeNoRoom: "Не поместится на лист вместе с остальными",
+      notOnOneSheet: (combos) =>
+        `Не помещается на один лист. На лист A4 входит: ${combos.join(" или ")}.`,
+      sheetFull: (combos) => `Лист заполнен. На лист A4 входит: ${combos.join(" или ")}.`,
       geometrySummary: (cutWidthCm, cutHeightCm, slots) =>
         `A4 2480 × 3508 px (21 × 29,7 см) · рамки реза ${ruCm(cutWidthCm)} × ${ruCm(cutHeightCm)} см · ${slots} на лист · 300 DPI`,
+      geometryMixed: (boxes, slots) =>
+        `A4 2480 × 3508 px (21 × 29,7 см) · рамки реза ${boxes.map((b) => `${ruCm(b.widthCm)} × ${ruCm(b.heightCm)}`).join(" и ")} см · ${slots} на лист · 300 DPI`,
       sizeTooBig: "Такой размер не помещается на лист A4",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Макет ${widthPx}×${heightPx} px — пропорции отличаются от ${ruCm(printWidthCm)}×${ruCm(printHeightCm)} см. Вставлю целиком, по краям останется белое поле.`,

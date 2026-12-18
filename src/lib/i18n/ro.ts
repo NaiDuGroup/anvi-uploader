@@ -2911,16 +2911,30 @@ export const ro: TranslationDictionary = {
     mug: {
       title: "Coală A4 pentru căni",
       subtitle:
-        "Indică zona de imprimare a cănii și trage aici machetele — programul le centrează în chenare de tăiere (macheta + 1,5 cm la îmbinare și 0,1 cm sus/jos) și asamblează o coală A4 la 300 DPI. Pe o coală — căni de aceeași mărime.",
+        "Trage aici machetele — programul ghicește mărimea fiecăreia după proporții (o poți schimba), le centrează în chenare de tăiere (macheta + 1,5 cm la îmbinare și 0,1 cm sus/jos) și asamblează o coală A4 la 300 DPI. O cană standard și una mică încap pe aceeași coală — câte una.",
       dropHint: "Trage machetele aici sau apasă pentru a alege",
       dropHintActive: "Dă-i drumul — adaug machetele",
       limits: (min, max) => `între ${min} și ${max} fișiere (PNG sau JPG)`,
       fileCount: (n, max) => `${n} / ${max}`,
       orderExplain:
         "Ordinea de la stânga la dreapta = ordinea pe coală. Poți rearanja cu săgețile.",
-      printSize: "Zona de imprimare a cănii, cm",
+      printSize: "Mărime proprie (pentru fișiere cu alte proporții), cm",
+      tileSize: "Zona de imprimare",
+      sizeStandard: (w, h) => `Standard ${roCm(w)} × ${roCm(h)}`,
+      sizeSmall: (w, h) => `Mică 180 ml ${roCm(w)} × ${roCm(h)}`,
+      sizeCustom: (w, h) => `Proprie ${roCm(w)} × ${roCm(h)}`,
+      shortStandard: "standard",
+      shortSmall: "mică",
+      shortCustom: (w, h) => `proprie ${roCm(w)} × ${roCm(h)}`,
+      comboPart: (n, name) => `${n} × ${name}`,
+      sizeNoRoom: "Nu încape pe coală împreună cu celelalte",
+      notOnOneSheet: (combos) =>
+        `Nu încape pe o singură coală. Pe o coală A4 încap: ${combos.join(" sau ")}.`,
+      sheetFull: (combos) => `Coala e plină. Pe o coală A4 încap: ${combos.join(" sau ")}.`,
       geometrySummary: (cutWidthCm, cutHeightCm, slots) =>
         `A4 2480 × 3508 px (21 × 29,7 cm) · chenare de tăiere ${roCm(cutWidthCm)} × ${roCm(cutHeightCm)} cm · ${slots} pe coală · 300 DPI`,
+      geometryMixed: (boxes, slots) =>
+        `A4 2480 × 3508 px (21 × 29,7 cm) · chenare de tăiere ${boxes.map((b) => `${roCm(b.widthCm)} × ${roCm(b.heightCm)}`).join(" și ")} cm · ${slots} pe coală · 300 DPI`,
       sizeTooBig: "Această mărime nu încape pe o coală A4",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Macheta ${widthPx}×${heightPx} px — proporțiile diferă de ${roCm(printWidthCm)}×${roCm(printHeightCm)} cm. O încadrez întreagă, cu spațiu alb pe margini.`,

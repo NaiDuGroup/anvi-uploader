@@ -1,11 +1,14 @@
 "use client";
 
 /**
- * Manual counterpart to the workshop-board mug auto-batcher: pick the mug's
- * print size (default 21 × 9.6 cm), drop as many designs as one A4 sheet
- * holds for that size (2 for 21 × 9.6, 4 for 17 × 7) and download the
- * composed sublimation sheet. Lives on
- * `/admin/workshop-batches` next to the notebook / pen / freepack tools.
+ * Manual counterpart to the workshop-board mug auto-batcher: drop designs,
+ * each gets its own print size (guessed from the image's proportions —
+ * standard 21 × 9.6, small 180 ml 17 × 7, or the custom size field — and
+ * changeable per file), and download ONE composed A4 sublimation sheet.
+ * Files are accepted while the set still fits one sheet (2 standard, 4 small,
+ * or one standard + one small side by side — the same planner the board
+ * uses, `mugManualSheet.ts`). Lives on `/admin/workshop-batches` next to the
+ * notebook / pen / freepack tools.
  *
  * Compose is entirely client-side; the only server interaction is the
  * best-effort save into the shared 6-month history. Unlike the board flow this
@@ -27,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { MenuSelect, type MenuSelectOption } from "@/components/ui/MenuSelect";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
@@ -41,9 +45,20 @@ import {
   composeMugSheetPng,
   mugCutBoxCm,
   mugDesignAspect,
+  mugPrintSizeKey,
   mugSheetCapacity,
   normalizeMugPrintSize,
+  type MugPrintSizeCm,
 } from "@/lib/mug/composeMugSheetPng";
+import {
+  MUG_MANUAL_PRESETS,
+  groupMugSizes,
+  guessMugSizeIndex,
+  mugOneSheetCapacities,
+  mugOneSheetMaxFiles,
+  mugSizesFitOneSheet,
+  type MugManualPresetId,
+} from "@/lib/mug/mugManualSheet";
 import { uploadWorkshopBatch } from "@/lib/workshopBatches/uploadClient";
 
 /** "17", "9,6" → number; anything else → undefined (falls back to the default size). */
@@ -52,9 +67,22 @@ function parseCm(raw: string): number | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
+/** A preset, or "custom" = the size typed in the field (follows it when it changes). */
+type SizeChoice = MugManualPresetId | "custom";
+
+interface SizeOption {
+  value: SizeChoice;
+  size: MugPrintSizeCm;
+  label: string;
+  /** Short name inside the "what fits one sheet" lists. */
+  short: string;
+}
+
 interface DroppedTile {
   /** Stable id so React keys survive reorder / removal. */
   key: string;
+  /** This file's print size. */
+  sizeChoice: SizeChoice;
   file: File;
   /** Object URL for the thumbnail — revoked on removal. */
   previewUrl: string;
@@ -85,7 +113,7 @@ function readImageSize(
 async function buildTile(file: File): Promise<DroppedTile> {
   const previewUrl = URL.createObjectURL(file);
   const { widthPx, heightPx } = await readImageSize(previewUrl);
-  return { key: nextTileKey(), file, previewUrl, widthPx, heightPx };
+  return { key: nextTileKey(), sizeChoice: "custom", file, previewUrl, widthPx, heightPx };
 }
 
 function releaseTile(tile: DroppedTile): void {
@@ -126,16 +154,83 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
       }),
     [widthCmRaw, heightCmRaw],
   );
-  const maxFiles = mugSheetCapacity(designSize);
-  const cutBox = mugCutBoxCm(designSize);
-  const targetAspect = mugDesignAspect(designSize);
+  const customTooBig = mugSheetCapacity(designSize) === 0;
+
+  // Size choices: the two catalog sizes, plus the custom field when it is
+  // another size (a custom size equal to a preset IS that preset).
+  const sizeOptions = useMemo<SizeOption[]>(() => {
+    const presetLabel = (id: MugManualPresetId, size: MugPrintSizeCm) =>
+      id === "standard"
+        ? { label: s.sizeStandard(size.widthCm, size.heightCm), short: s.shortStandard }
+        : { label: s.sizeSmall(size.widthCm, size.heightCm), short: s.shortSmall };
+    const out: SizeOption[] = MUG_MANUAL_PRESETS.map((p) => ({
+      value: p.id,
+      size: p.size,
+      ...presetLabel(p.id, p.size),
+    }));
+    const customKey = mugPrintSizeKey(designSize);
+    if (!out.some((o) => mugPrintSizeKey(o.size) === customKey)) {
+      out.push({
+        value: "custom",
+        size: designSize,
+        label: s.sizeCustom(designSize.widthCm, designSize.heightCm),
+        short: s.shortCustom(designSize.widthCm, designSize.heightCm),
+      });
+    }
+    return out;
+  }, [designSize, s]);
+
+  /** The option a choice shows as ("custom" equal to a preset shows the preset). */
+  const optionOf = useCallback(
+    (choice: SizeChoice): SizeOption => {
+      if (choice === "custom") {
+        const key = mugPrintSizeKey(designSize);
+        return sizeOptions.find((o) => mugPrintSizeKey(o.size) === key)!;
+      }
+      return sizeOptions.find((o) => o.value === choice)!;
+    },
+    [designSize, sizeOptions],
+  );
+
+  /** "2 × стандартная или 4 × маленькая или 1 × стандартная + 1 × маленькая". */
+  const sheetCombos = useCallback(
+    (sizes: readonly MugPrintSizeCm[]): string[] => {
+      const group = groupMugSizes(sizes);
+      const shortOf = (size: MugPrintSizeCm) => {
+        const key = mugPrintSizeKey(size);
+        return (
+          sizeOptions.find((o) => mugPrintSizeKey(o.size) === key)?.short ??
+          s.shortCustom(size.widthCm, size.heightCm)
+        );
+      };
+      return mugOneSheetCapacities(group.sizes).map((cap) =>
+        cap
+          .flatMap((n, i) => (n > 0 ? [s.comboPart(n, shortOf(group.sizes[i]!))] : []))
+          .join(" + "),
+      );
+    },
+    [sizeOptions, s],
+  );
+
+  const tileSizes = useMemo(
+    () => tiles.map((tile) => optionOf(tile.sizeChoice).size),
+    [tiles, optionOf],
+  );
+  const fitsOneSheet = mugSizesFitOneSheet(tileSizes);
+  const maxFiles = mugOneSheetMaxFiles(
+    tileSizes,
+    customTooBig ? MUG_MANUAL_PRESETS[0]!.size : designSize,
+  );
+  const canAddMore = sizeOptions.some((o) =>
+    mugSizesFitOneSheet([...tileSizes, o.size]),
+  );
+  const tileSizeGroups = groupMugSizes(tileSizes);
+  const summarySize =
+    tiles.length === 0 ? designSize : tileSizeGroups.sizes.length === 1 ? tileSizeGroups.sizes[0]! : null;
 
   const acceptAttr = MUG_SHEET_ACCEPT_MIME.join(",");
   const canCompose =
-    !busy &&
-    maxFiles > 0 &&
-    tiles.length >= MUG_SHEET_MIN_FILES &&
-    tiles.length <= maxFiles;
+    !busy && tiles.length >= MUG_SHEET_MIN_FILES && fitsOneSheet;
 
   // Revoke every outstanding object URL when the tool unmounts. Read through
   // a ref so the cleanup sees the final list without re-running on each drop.
@@ -158,17 +253,39 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
       setErrorMessage(s.error);
       return;
     }
-    setTiles((prev) => {
-      const room = maxFiles - prev.length;
-      if (room <= 0) {
-        for (const tile of built) releaseTile(tile);
-        return prev;
+    // Each file: size guessed from its proportions, kept while the whole set
+    // still fits ONE sheet; the rest is refused (URL released) with a reason.
+    const candidates = sizeOptions.map((o) => o.size);
+    const current = tilesRef.current;
+    const sizes = current.map((tile) => optionOf(tile.sizeChoice).size);
+    const accepted: DroppedTile[] = [];
+    let refusedSizes: MugPrintSizeCm[] | null = null;
+    const refusedNames: string[] = [];
+    for (const tile of built) {
+      const guess = guessMugSizeIndex(tile.widthPx, tile.heightPx, candidates);
+      const choice: SizeChoice = guess >= 0 ? sizeOptions[guess]!.value : "custom";
+      const size = optionOf(choice).size;
+      if (mugSizesFitOneSheet([...sizes, size])) {
+        sizes.push(size);
+        accepted.push({ ...tile, sizeChoice: choice });
+      } else {
+        refusedSizes ??= [...sizes, size];
+        refusedNames.push(tile.file.name);
+        releaseTile(tile);
       }
-      // Anything beyond the sheet capacity is dropped — release its URL.
-      for (const tile of built.slice(room)) releaseTile(tile);
-      return [...prev, ...built.slice(0, room)];
-    });
-  }, [s.error, maxFiles]);
+    }
+    if (refusedSizes) {
+      setErrorMessage(`${refusedNames.join(", ")} — ${s.notOnOneSheet(sheetCombos(refusedSizes))}`);
+    }
+    if (accepted.length > 0) setTiles([...current, ...accepted]);
+  }, [s, sizeOptions, optionOf, sheetCombos]);
+
+  const setTileSize = useCallback((key: string, sizeChoice: SizeChoice) => {
+    setErrorMessage(null);
+    setTiles((prev) =>
+      prev.map((tile) => (tile.key === key ? { ...tile, sizeChoice } : tile)),
+    );
+  }, []);
 
   const removeTile = useCallback((key: string) => {
     setErrorMessage(null);
@@ -209,7 +326,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
     try {
       const result = await composeMugSheetPng(
         tiles.map((tile) => tile.file),
-        { designSize },
+        { designSizes: tileSizes },
       );
       // Loose files carry no order number — fall back to slot positions.
       const fileName = buildMugSheetFileName(tiles.map(() => null));
@@ -234,7 +351,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
     } finally {
       setBusy(false);
     }
-  }, [canCompose, tiles, designSize, onSaved, s.error, t.workshopBatches.historyUploadWarn]);
+  }, [canCompose, tiles, tileSizes, onSaved, s.error, t.workshopBatches.historyUploadWarn]);
 
   return (
     <section className="mb-5 rounded-2xl border border-amber-200 bg-amber-50/40 shadow-sm">
@@ -246,7 +363,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
           </h2>
           {tiles.length > 0 && (
             <span className="rounded-full border border-amber-300 bg-white/70 px-2 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums leading-none">
-              {s.fileCount(tiles.length, maxFiles)}
+              {s.fileCount(tiles.length, fitsOneSheet ? maxFiles : tiles.length)}
             </span>
           )}
         </div>
@@ -295,7 +412,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
               aria-label={`${s.printSize} — H`}
               className="h-7 w-16 rounded border border-amber-300 bg-white px-2 text-right tabular-nums"
             />
-            {maxFiles === 0 && (
+            {customTooBig && (
               <span className="inline-flex items-center gap-1 font-medium text-red-700">
                 <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
                 {s.sizeTooBig}
@@ -303,7 +420,21 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
             )}
           </div>
 
-          {tiles.length < maxFiles && (
+          {tiles.length > 0 && !fitsOneSheet && (
+            <p className="flex items-start gap-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-800">
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+              {s.notOnOneSheet(sheetCombos(tileSizes))}
+            </p>
+          )}
+
+          {tiles.length > 0 && fitsOneSheet && !canAddMore && !errorMessage && (
+            <p className="flex items-start gap-1 rounded-lg border border-amber-300 bg-white/70 px-2 py-1.5 text-[11px] font-medium text-amber-900">
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-amber-700" aria-hidden />
+              {s.sheetFull(sheetCombos(tileSizes))}
+            </p>
+          )}
+
+          {canAddMore && (
             <FileDropzone
               accept={acceptAttr}
               multiple
@@ -340,7 +471,19 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
           {tiles.length > 0 && (
             <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {tiles.map((tile, index) => {
-                const drifted = hasAspectDrift(tile, targetAspect);
+                const option = optionOf(tile.sizeChoice);
+                const tileSize = option.size;
+                const drifted = hasAspectDrift(tile, mugDesignAspect(tileSize));
+                const others = tileSizes.filter((_, i) => i !== index);
+                const menuOptions: MenuSelectOption<SizeChoice>[] = sizeOptions.map((o) => {
+                  const fits = o.value === option.value || mugSizesFitOneSheet([...others, o.size]);
+                  return {
+                    value: o.value,
+                    label: o.label,
+                    disabled: !fits,
+                    title: fits ? undefined : s.sizeNoRoom,
+                  };
+                });
                 return (
                   <li
                     key={tile.key}
@@ -366,6 +509,16 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
                         <p className="mt-0.5 text-[10px] tabular-nums text-gray-500">
                           {tile.widthPx} × {tile.heightPx} px
                         </p>
+                        <MenuSelect<SizeChoice>
+                          className="mt-1 w-full max-w-[15rem]"
+                          buttonClassName="min-h-6 h-6 rounded border-amber-300 px-1.5 text-[11px] tracking-normal shadow-none"
+                          ariaLabel={`${s.tileSize}: ${tile.file.name}`}
+                          value={option.value}
+                          options={menuOptions}
+                          ignoreReselect
+                          disabled={busy}
+                          onChange={(choice) => setTileSize(tile.key, choice)}
+                        />
                         {drifted && (
                           <p className="mt-0.5 inline-flex items-start gap-1 text-[10px] font-medium text-amber-800">
                             <AlertTriangle
@@ -375,8 +528,8 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
                             {s.aspectWarn(
                               tile.widthPx,
                               tile.heightPx,
-                              designSize.widthCm,
-                              designSize.heightCm,
+                              tileSize.widthCm,
+                              tileSize.heightCm,
                             )}
                           </p>
                         )}
@@ -438,7 +591,16 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-[11px] font-medium text-amber-900/80 tabular-nums">
-              {s.geometrySummary(cutBox.widthCm, cutBox.heightCm, maxFiles)}
+              {summarySize
+                ? s.geometrySummary(
+                    mugCutBoxCm(summarySize).widthCm,
+                    mugCutBoxCm(summarySize).heightCm,
+                    mugSheetCapacity(summarySize),
+                  )
+                : s.geometryMixed(
+                    tileSizeGroups.sizes.map((size) => mugCutBoxCm(size)),
+                    maxFiles,
+                  )}
             </span>
             <div className="flex flex-wrap items-center gap-2">
               {tiles.length > 0 && (

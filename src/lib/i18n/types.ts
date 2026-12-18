@@ -3265,10 +3265,30 @@ export interface TranslationDictionary {
       fileCount: (n: number, max: number) => string;
       /** Explainer under the tile list. */
       orderExplain: string;
-      /** Label of the mug print-size inputs (width × height, cm). */
+      /** Label of the custom print-size inputs (width × height, cm): files of other proportions get it. */
       printSize: string;
+      /** aria-label of each file's print-size dropdown. */
+      tileSize: string;
+      /** Dropdown choices: the catalog's standard / 180 ml mug and the custom size above. */
+      sizeStandard: (widthCm: number, heightCm: number) => string;
+      sizeSmall: (widthCm: number, heightCm: number) => string;
+      sizeCustom: (widthCm: number, heightCm: number) => string;
+      /** Short size names inside the "what fits one sheet" lists. */
+      shortStandard: string;
+      shortSmall: string;
+      shortCustom: (widthCm: number, heightCm: number) => string;
+      /** One arrangement of a sheet, e.g. "1 стандартная + 1 маленькая"; parts are "N × name". */
+      comboPart: (count: number, name: string) => string;
+      /** Tooltip of a size choice that would not fit the sheet with the other files. */
+      sizeNoRoom: string;
+      /** Files refused because the set no longer fits one A4; `combos` = what one sheet holds. */
+      notOnOneSheet: (combos: string[]) => string;
+      /** In place of the drop zone when nothing more fits. */
+      sheetFull: (combos: string[]) => string;
       /** Sheet geometry for the chosen print size: cut box (cm) and slots per A4. */
       geometrySummary: (cutWidthCm: number, cutHeightCm: number, slots: number) => string;
+      /** Same for a sheet of several sizes: cut box of each size and files on this sheet. */
+      geometryMixed: (cutBoxes: { widthCm: number; heightCm: number }[], slots: number) => string;
       /** Print size that does not fit an A4 sheet. */
       sizeTooBig: string;
       /** Soft amber warning when a design's aspect ratio drifts from the print size. */
