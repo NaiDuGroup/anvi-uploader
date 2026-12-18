@@ -22,6 +22,36 @@ export function pillowArtworkSize(px: { width: number; height: number } | null |
   return { widthCm: cm(px.width), heightCm: cm(px.height) };
 }
 
+/** A file this much larger than its print (either side, cm) is said to shrink: rounding is not news. */
+const SHRINK_TOLERANCE_CM = 0.5;
+
+export interface PillowFileShrink {
+  /** The file's own size: its pixels at the dpi written in it. */
+  fileCm: SizeCm;
+  /** What prints (`pillowArtworkSize`). */
+  printCm: SizeCm;
+  /** Either side of the file is larger than it prints: it is scaled down and centred on the cover. */
+  shrunk: boolean;
+}
+
+/**
+ * A picture's own size against the size it prints («файл 40 × 40 см будет напечатан 29 × 29 см»).
+ * Null = no pixels or no dpi written in the file (its own size is not known). Pure.
+ */
+export function pillowFileShrink(
+  meta: { pixelWidth?: number | null; pixelHeight?: number | null; dpi?: number | null } | null | undefined,
+): PillowFileShrink | null {
+  const dpi: number = meta?.dpi ?? 0;
+  if (!(dpi > 1)) return null;
+  const printCm = pillowArtworkSize({ width: meta?.pixelWidth ?? 0, height: meta?.pixelHeight ?? 0 });
+  if (!printCm) return null;
+  const cm = (px: number): number => Math.round((px / dpi) * 2.54 * 10) / 10;
+  const fileCm: SizeCm = { widthCm: cm(meta!.pixelWidth!), heightCm: cm(meta!.pixelHeight!) };
+  const shrunk: boolean =
+    fileCm.widthCm > printCm.widthCm + SHRINK_TOLERANCE_CM || fileCm.heightCm > printCm.heightCm + SHRINK_TOLERANCE_CM;
+  return { fileCm, printCm, shrunk };
+}
+
 export interface PillowArtworkCheck {
   size: SizeCm;
   /** Resolution the picture gets on the pillow. */

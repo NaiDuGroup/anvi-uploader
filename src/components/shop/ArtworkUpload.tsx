@@ -5,7 +5,7 @@ import { artworkQuality, imageThumb, readImageSize, readWhiteBackground, ShopUpl
 import { withFileExtension } from "@/lib/storefront/fileExtension";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
 import { shapeFarFrom, whiteBoxShows } from "@/lib/storefront/artworkCheck";
-import { pillowArtworkSize } from "@/lib/pillow/pillowArtwork";
+import { pillowArtworkSize, pillowFileShrink } from "@/lib/pillow/pillowArtwork";
 import { artworkProblem } from "@/lib/files/lineArtwork";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import { checkExactArtwork, type ExactArtworkCheck } from "@/lib/puzzle/puzzleArtwork";
@@ -15,7 +15,8 @@ import { useShopLang } from "./ShopLangProvider";
 
 export type ArtworkState =
   | { status: "uploading"; name: string; pct: number }
-  | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null; whiteBg?: boolean; picture?: string | null }
+  /** `dpi`: written in the file (pillow: its own size, against the size it prints); null = none. */
+  | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null; whiteBg?: boolean; picture?: string | null; dpi?: number | null }
   /** `fit`: refused for its size (`exactCm`): the editor can make it fit. */
   | { status: "error"; name: string; message: string; fit?: boolean };
 
@@ -42,6 +43,7 @@ export function ArtworkUpload({
   bodyHex = null,
   lidEnd = false,
   pillow = false,
+  pillowMaxNote = true,
   imagesOnly = false,
   exact = false,
   beforeUpload,
@@ -63,6 +65,8 @@ export function ArtworkUpload({
   lidEnd?: boolean;
   /** Pillow: laid out on the sheets by itself — pictures only, printed whole in their own proportions (`pillowArtworkSize`). */
   pillow?: boolean;
+  /** Pillow: «Макет — максимум 29×36 см…» in this box (false: the box of the back, said once by the front). */
+  pillowMaxNote?: boolean;
   /** Pictures only (puzzles): no PDF; the size check stays the product's own. */
   imagesOnly?: boolean;
   /**
@@ -131,15 +135,17 @@ export function ArtworkUpload({
     const thumbPromise = pillow || exact ? imageThumb(file) : Promise.resolve(null);
     const whitePromise = bodyHex ? readWhiteBackground(file) : Promise.resolve(false);
     const picturePromise = withPicture ? imageThumb(file, 900, true) : Promise.resolve(undefined);
+    // Pillow: the dpi written in the file gives its own size («файл 40×40 см будет напечатан 29×29 см»).
+    const dpiPromise = pillow ? readLocalFileMetaCached(file).then((m) => m.dpi, () => null) : Promise.resolve(null);
     try {
       await beforeUpload?.();
       const ref = await uploadArtwork(file, (pct) => {
         if (token.current === my) onChange({ status: "uploading", name: file.name, pct });
       });
-      const [px, whiteBg, thumb, picture] = await Promise.all([pxPromise, whitePromise, thumbPromise, picturePromise]);
+      const [px, whiteBg, thumb, picture, dpi] = await Promise.all([pxPromise, whitePromise, thumbPromise, picturePromise, dpiPromise]);
       if (token.current !== my) return;
       const q = exact ? exactQuality(px, printCm) : artworkQuality(px, pillow ? pillowArtworkSize(px) : isUpright(px) ? uprightCm : printCm);
-      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}), ...(picture !== undefined ? { picture } : {}) });
+      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}), ...(picture !== undefined ? { picture } : {}), ...(dpi ? { dpi } : {}) });
     } catch (e) {
       if (token.current !== my) return;
       onChange({
@@ -154,6 +160,9 @@ export function ArtworkUpload({
 
   const upright: boolean = value?.status === "done" && isUpright(value.px);
   const pillowCm = pillow && value?.status === "done" ? pillowArtworkSize(value.px) : null;
+  const shrink =
+    pillow && value?.status === "done" && value.px ? pillowFileShrink({ pixelWidth: value.px.width, pixelHeight: value.px.height, dpi: value.dpi }) : null;
+  const cmText = (c: { widthCm: number; heightCm: number }): string => shopCmSizeText(Math.round(c.widthCm * 10) / 10, Math.round(c.heightCm * 10) / 10, lang);
   const fit: ExactArtworkCheck | null = exact && printCm && value?.status === "done" ? checkExactArtwork(value.px, printCm) : null;
   const quality: ArtworkQuality | null = value?.status === "done" ? (exact ? exactQuality(value.px, printCm) : artworkQuality(value.px, pillowCm ?? (upright ? uprightCm : printCm))) : null;
 
@@ -166,6 +175,11 @@ export function ArtworkUpload({
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <b>{label}</b>
           {value == null ? <span className="text-sm leading-snug text-(--muted)">{t(pillow ? "pillowImagesOnly" : exact ? "puzzleImagesOnly" : imagesOnly ? "imagesOnlyText" : "uploadOwnText")}</span> : null}
+          {pillow && pillowMaxNote ? (
+            <span className="text-sm leading-snug text-(--muted)" data-artwork-pillow-max>
+              {t("pillowMaxNote")}
+            </span>
+          ) : null}
           {lidEnd && value?.status !== "uploading" && !upright ? (
             <span className="text-sm leading-snug text-(--muted)" data-artwork-lid>
               {/* A PDF is not measured here: the rule for both ways it may lie. */}
@@ -203,7 +217,12 @@ export function ArtworkUpload({
           ) : null}
           {quality ? (
             <span className={`text-sm ${quality.low ? "text-(--warn)" : "text-(--muted)"}`}>
-              {t(quality.low ? "fileLowRes" : "fileGoodRes", { size: pillowCm ? shopCmSizeText(Math.round(pillowCm.widthCm * 10) / 10, Math.round(pillowCm.heightCm * 10) / 10, lang) : fit?.turned && printCm ? shopCmSizeText(printCm.heightCm, printCm.widthCm, lang) : printLabel, dpi: quality.dpi })}
+              {t(quality.low ? "fileLowRes" : "fileGoodRes", { size: pillowCm ? cmText(pillowCm) : fit?.turned && printCm ? shopCmSizeText(printCm.heightCm, printCm.widthCm, lang) : printLabel, dpi: quality.dpi })}
+            </span>
+          ) : null}
+          {shrink?.shrunk ? (
+            <span role="status" className="text-sm text-(--warn)" data-artwork-warning="pillow-shrunk">
+              {t("pillowFileShrunk", { file: cmText(shrink.fileCm), print: cmText(shrink.printCm) })}
             </span>
           ) : null}
           {fit && fit.fit !== "exact" ? (

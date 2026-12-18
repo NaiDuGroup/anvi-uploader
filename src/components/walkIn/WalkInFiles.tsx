@@ -19,6 +19,9 @@ export default function WalkInFiles({
     printLabel: string;
     bodyHex?: string | null;
     lidEnd?: boolean;
+    /** Pillow: pictures only, printed whole up to 29×36 cm; the note on the largest size in the first box only. */
+    pillow?: boolean;
+    pillowMaxNote?: boolean;
     square?: boolean;
     beforeUpload: () => Promise<void>;
     exactCm?: { widthCm: number; heightCm: number } | null;

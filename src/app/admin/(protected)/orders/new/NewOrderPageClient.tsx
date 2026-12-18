@@ -258,7 +258,7 @@ import {
 } from "@/lib/uv/uvDraft";
 import { isUvErrorCode, type UvErrorCode } from "@/lib/uv/uvErrors";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
-import { PillowArtworkNotes } from "@/app/admin/_components/sublimation/PillowArtworkNotes";
+import { PillowArtworkNotes, PillowMaxNote } from "@/app/admin/_components/sublimation/PillowArtworkNotes";
 import { PuzzleArtworkNotes } from "@/app/admin/_components/sublimation/PuzzleArtworkNotes";
 import { puzzleSizesText } from "@/lib/puzzle/puzzleText";
 import { exactFlatSheetKind } from "@/lib/sublimation/flatSheet";
@@ -6103,23 +6103,35 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         />
       );
     }
+    // The largest print, said once a line (under the front of a two-sided one), with or without a file.
+    const pillow: boolean =
+      d?.source === "stock" && sublimationCatalog.items.some((i) => i.id === d.variantId && i.categoryCode === PILLOWS_CATEGORY_CODE);
+    const maxNote: ReactNode = pillow && side !== "back" ? <PillowMaxNote /> : null;
     if (!hasFile) {
-      return side ? (
-        <p
-          data-testid={`pillow-missing-${side}`}
-          className="mt-1 flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-medium text-amber-900"
-        >
-          <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          {t.pillows.artwork.missingSide[side]}
-        </p>
-      ) : null;
+      return (
+        <>
+          {maxNote}
+          {side ? (
+            <p
+              data-testid={`pillow-missing-${side}`}
+              className="mt-1 flex items-start gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-xs font-medium text-amber-900"
+            >
+              <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+              {t.pillows.artwork.missingSide[side]}
+            </p>
+          ) : null}
+        </>
+      );
     }
     return (
-      <PillowArtworkNotes
-        file={(ownSide ? s.file : zone?.file) ?? null}
-        fileId={(ownSide ? s.existingFile?.id : zone?.existing?.id) ?? null}
-        metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
-      />
+      <>
+        {maxNote}
+        <PillowArtworkNotes
+          file={(ownSide ? s.file : zone?.file) ?? null}
+          fileId={(ownSide ? s.existingFile?.id : zone?.existing?.id) ?? null}
+          metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
+        />
+      </>
     );
   }
 

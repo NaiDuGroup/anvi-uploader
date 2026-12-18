@@ -439,7 +439,7 @@ export function WalkInConstructor({
               lang={locale}
               boxes={[
                 { ...box, key: "front", label: sides === 2 ? t.pillow.fileFront : tc("ownFile"), value: file, onChange: newFile(setFile) },
-                ...(sides === 2 ? [{ ...box, key: "back", label: t.pillow.fileBack, value: fileBack, onChange: newFile(setFileBack) }] : []),
+                ...(sides === 2 ? [{ ...box, key: "back", label: t.pillow.fileBack, value: fileBack, onChange: newFile(setFileBack), pillowMaxNote: false }] : []),
               ]}
             />
           </ConstructorStep>

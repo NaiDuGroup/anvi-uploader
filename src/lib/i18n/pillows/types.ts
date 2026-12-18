@@ -57,6 +57,10 @@ export interface PillowsDictionary {
     size: (size: string) => string;
     /** «макет до 29×36 см». */
     max: string;
+    /** By the files on the order form: the largest print, and what happens to a larger file. */
+    maxNote: string;
+    /** «Ваш файл 40×40 см будет напечатан 29×29 см»: the file's own size (pixels at its dpi) against the print. */
+    shrunk: (file: string, print: string) => string;
     /** Two-sided row without one file: allowed, but the sheets cannot be built yet. */
     missingSide: { front: string; back: string };
   };

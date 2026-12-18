@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { pillowSheetCapacity } from "./composePillowSheetPng";
-import { checkPillowArtwork, pillowArtworkSize, pillowFilesProblem } from "./pillowArtwork";
+import { checkPillowArtwork, pillowArtworkSize, pillowFileShrink, pillowFilesProblem } from "./pillowArtwork";
 import { ordinaryJpegSize, rgbPngRows } from "./rawImages";
 
 describe("print size of a pillow picture", () => {
@@ -33,6 +33,30 @@ describe("print size of a pillow picture", () => {
     expect(checkPillowArtwork({ width: 4724, height: 4724 })).toEqual({ size: { widthCm: 29, heightCm: 29 }, dpi: 414, lowRes: false });
     expect(checkPillowArtwork({ width: 1200, height: 800 })).toMatchObject({ dpi: 85, lowRes: true });
     expect(checkPillowArtwork({ width: 0, height: 10 })).toBeNull();
+  });
+});
+
+describe("a file larger than it prints", () => {
+  const shrink = (pixelWidth: number, pixelHeight: number, dpi: number | null) => pillowFileShrink({ pixelWidth, pixelHeight, dpi });
+  it("40 × 40 cm at 300 dpi prints 29 × 29", () => {
+    expect(shrink(4724, 4724, 300)).toEqual({ fileCm: { widthCm: 40, heightCm: 40 }, printCm: { widthCm: 29, heightCm: 29 }, shrunk: true });
+  });
+  it("60 × 90 prints 24 × 36, 90 × 60 prints 36 × 24", () => {
+    expect(shrink(7087, 10630, 300)).toMatchObject({ fileCm: { widthCm: 60, heightCm: 90 }, printCm: { widthCm: 24, heightCm: 36 }, shrunk: true });
+    expect(shrink(10630, 7087, 300)).toMatchObject({ fileCm: { widthCm: 90, heightCm: 60 }, printCm: { widthCm: 36, heightCm: 24 }, shrunk: true });
+  });
+  it("a file of its print size or smaller is not shrunk; half a centimetre of rounding is not news", () => {
+    expect(shrink(3425, 4252, 300)).toMatchObject({ printCm: { widthCm: 29, heightCm: 36 }, shrunk: false });
+    // 29.4 × 29.4 cm: within the tolerance.
+    expect(shrink(3472, 3472, 300)?.shrunk).toBe(false);
+    // 20 × 20 cm is enlarged to 29 × 29, never «shrunk».
+    expect(shrink(2362, 2362, 300)).toMatchObject({ fileCm: { widthCm: 20, heightCm: 20 }, printCm: { widthCm: 29, heightCm: 29 }, shrunk: false });
+  });
+  it("unknown without a dpi or pixels", () => {
+    expect(shrink(4724, 4724, null)).toBeNull();
+    expect(shrink(4724, 4724, 0)).toBeNull();
+    expect(shrink(0, 4724, 300)).toBeNull();
+    expect(pillowFileShrink(null)).toBeNull();
   });
 });
 

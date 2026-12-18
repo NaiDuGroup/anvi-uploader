@@ -726,6 +726,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   key={z}
                   label={perZone ? t("zoneFile", { zone: sideLabelOf(printSides, z) }) : pillow && sides === 2 ? t(z === "back" ? "pillowFileBack" : "pillowFileFront") : t("uploadOwn")}
                   pillow={pillow}
+                  pillowMaxNote={z === zoneKeys[0]}
                   imagesOnly={product.imagesOnly === true}
                   exact={product.studioKind === "puzzle"}
                   value={files[z] ?? null}

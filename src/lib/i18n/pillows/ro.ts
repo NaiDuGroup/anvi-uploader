@@ -69,6 +69,8 @@ export const pillowsRo: PillowsDictionary = {
     lowRes: (dpi, size) => `Puțini pixeli: ${dpi} dpi la imprimarea de ${size} — va ieși neclar (minimum 150, mai bine 300)`,
     size: (size) => `Dimensiunea imprimării: ${size}`,
     max: "machetă până la 29×36 cm",
+    maxNote: "Macheta — maximum 29×36 cm (coală A3). Un fișier mai mare se micșorează proporțional și se imprimă centrat pe pernă.",
+    shrunk: (file, print) => `Fișierul dvs. ${file} va fi imprimat ${print}`,
     missingSide: {
       front: "Lipsește fișierul pentru față. Comanda se poate salva, dar atelierul nu va asambla colile fără fișier.",
       back: "Lipsește fișierul pentru verso. Comanda se poate salva, dar atelierul nu va asambla colile fără fișier.",

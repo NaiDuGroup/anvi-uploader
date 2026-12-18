@@ -68,6 +68,8 @@ export const pillowsEn: PillowsDictionary = {
     lowRes: (dpi, size) => `Too few pixels: ${dpi} dpi at ${size} — the print will be blurry (at least 150, better 300)`,
     size: (size) => `Print size: ${size}`,
     max: "artwork up to 29×36 cm",
+    maxNote: "Artwork — 29×36 cm at most (A3 sheet). A larger file is scaled down in proportion and printed in the centre of the pillow.",
+    shrunk: (file, print) => `Your file ${file} will be printed ${print}`,
     missingSide: {
       front: "No file for the front. The order can be saved, but the workshop cannot build the sheets without it.",
       back: "No file for the back. The order can be saved, but the workshop cannot build the sheets without it.",
