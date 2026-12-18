@@ -145,7 +145,7 @@ import { MentionChip } from "./MentionChip";
 import { LineThreadChip } from "./commentThreads/ThreadParts";
 import { onLineThreadsChanged, onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
 import { DealerOrderBadge, NoPriceOrderBadge } from "./DealerOrderBadge";
-import { orderStatusRequiresPrice } from "@/lib/orderPriceGuard";
+import { listRowAwaitsPrice, orderStatusRequiresPrice } from "@/lib/orderPriceGuard";
 import { DealerUrgencyBadge, DealerUrgencyWaiveContext } from "./DealerUrgencyBadge";
 import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
 import type { IssueReasonKey } from "../_lib/constants";
@@ -2045,8 +2045,8 @@ function OrderPaidToggle({
     <button
       type="button"
       onClick={() => onToggle(order.id, order.isPaid)}
-      // «Ждёт цены»: an unpriced dealer order is not marked paid (the server refuses it too).
-      disabled={saving || (!order.isPaid && order.isDealerOrder === true && order.price == null)}
+      // «Ждёт цены»: an unpriced dealer / staff goods order is not marked paid (the server refuses it too).
+      disabled={saving || (!order.isPaid && listRowAwaitsPrice(order))}
       className={cn(
         "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors disabled:opacity-60",
         saving ? "disabled:cursor-wait" : "disabled:cursor-not-allowed",
@@ -2057,7 +2057,7 @@ function OrderPaidToggle({
         className,
       )}
       title={
-        !order.isPaid && order.isDealerOrder === true && order.price == null
+        !order.isPaid && listRowAwaitsPrice(order)
           ? t.pricePending.guardHint
           : order.isPaid
             ? t.admin.markUnpaid
@@ -2332,7 +2332,7 @@ function AdminOrderCard({
             #{String(order.orderNumber).padStart(4, "0")}
           </span>
           {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
-          {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
+          {listRowAwaitsPrice(order) ? <NoPriceOrderBadge t={t} /> : null}
           <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
           <ShopOrderBadge order={order} />
         </div>
@@ -2839,7 +2839,7 @@ const OrderTable = memo(function OrderTable({
                       {order.hasUnseenMention ? <MentionChip t={t} className="ml-0.5" /> : null}
                     </span>
                     {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
-                    {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
+                    {listRowAwaitsPrice(order) ? <NoPriceOrderBadge t={t} /> : null}
                     <OrderKindBadges order={order} hasMultipleLineKinds={hasMultipleLineKinds} t={t} />
                     <ShopOrderBadge order={order} />
                   </div>
@@ -3161,7 +3161,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                 #{String(order.orderNumber).padStart(4, "0")}
               </span>
               {order.isDealerOrder ? <DealerOrderBadge name={order.clientName} t={t} /> : null}
-              {order.isDealerOrder && order.price == null ? <NoPriceOrderBadge t={t} /> : null}
+              {listRowAwaitsPrice(order) ? <NoPriceOrderBadge t={t} /> : null}
               {(order.productType === "mixed" || hasMultipleLineKinds) && (
                 <span
                   className="inline-flex items-center justify-center rounded-md bg-violet-100 text-violet-900 p-1"
@@ -3641,8 +3641,8 @@ const StatusDropdown = memo(function StatusDropdown({
   statusTriggerTestScope,
   isSaving = false,
 }: {
-  /** `price` + `isDealerOrder`: «Ждёт цены» — print and later statuses are disabled until priced. */
-  order: { id: string; status: string; price?: number | null; isDealerOrder?: boolean };
+  /** `price` + `priceGuarded` (`isDealerOrder` on old payloads): «Ждёт цены» — print and later statuses are disabled until priced. */
+  order: { id: string; status: string; price?: number | null; isDealerOrder?: boolean; priceGuarded?: boolean };
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   isWorkshop: boolean;
   onStatusChange: (id: string, status: string) => Promise<void>;
@@ -3730,7 +3730,7 @@ const StatusDropdown = memo(function StatusDropdown({
           {statuses.map((s) => {
             const isActive = s === order.status;
             const needsPrice =
-              !isActive && order.isDealerOrder === true && order.price == null && orderStatusRequiresPrice(s);
+              !isActive && listRowAwaitsPrice(order) && orderStatusRequiresPrice(s);
             return (
               <button
                 key={s}

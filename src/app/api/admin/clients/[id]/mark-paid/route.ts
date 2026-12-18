@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isUnpricedDealerOrder, priceRequiredBody } from "@/lib/orderPriceGuard";
+import { isUnpricedOrder, priceGuardFactsOf, priceRequiredBody } from "@/lib/orderPriceGuard";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
@@ -70,12 +70,21 @@ export async function POST(
         ? { id: { in: parsed.data.orderIds } }
         : { NOT: UNPAID_SHOP_ORDER_WHERE }),
     },
-    select: { id: true, price: true, source: true, paymentStatus: true },
+    select: {
+      id: true,
+      price: true,
+      source: true,
+      paymentStatus: true,
+      creator: { select: { role: true } },
+      orderLines: { select: { productType: true } },
+    },
   });
 
-  // «Ждёт цены»: a dealer's order without a price is never marked paid. Named
-  // orders → refused; «all unpaid» → those are left out (and counted).
-  const unpriced = targets.filter((o) => isUnpricedDealerOrder({ price: o.price, isDealerClient: client.isDealer }));
+  // «Ждёт цены»: a dealer's (or a staff goods) order without a price is never marked paid.
+  // Named orders → refused; «all unpaid» → those are left out (and counted).
+  const unpriced = targets.filter((o) =>
+    isUnpricedOrder({ price: o.price, ...priceGuardFactsOf(o), isDealerClient: client.isDealer }),
+  );
   if (unpriced.length > 0 && parsed.data.orderIds) {
     return NextResponse.json(priceRequiredBody(unpriced.map((o) => o.id)), { status: 409 });
   }

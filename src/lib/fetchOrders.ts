@@ -1,4 +1,5 @@
 import { getUnseenMentionOrderIds } from "@/lib/comments/mentionsDb";
+import { priceGuardApplies, priceGuardFactsOf } from "@/lib/orderPriceGuard";
 import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
 import { Prisma } from "@prisma/client";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
@@ -75,6 +76,8 @@ const ORDER_LIST_SELECT = {
   dealerEditedAt: true,
   /** «Дилер» chip in the list: the selected client is a dealer. */
   studioClient: { select: { isDealer: true } },
+  /** «Без цены» of a staff goods order (`orderPriceGuard.ts`): the creator is staff. */
+  creator: { select: { role: true } },
   urgencyFee: true,
   urgencyByDealerAt: true,
   urgencyFeeWaivedAt: true,
@@ -555,12 +558,15 @@ export async function fetchOrdersData(
       urgencyByDealerAt,
       urgencyFeeWaivedAt,
       studioClient,
+      creator,
       ...rest
     } = o;
     return {
       ...rest,
       /** «Дилер» chip: the order's client is a dealer (same flag as dealer pricing). */
       isDealerOrder: studioClient?.isDealer === true,
+      /** «Без цены» while `price` is empty: a dealer's or a staff goods order (`orderPriceGuard.ts`). */
+      priceGuarded: priceGuardApplies(priceGuardFactsOf({ source: o.source, creator, studioClient, orderLines: o.orderLines })),
       /** «срочно по заявке дилера · +50 лей» (null = no dealer request). */
       dealerUrgency: adminDealerUrgencyView({ urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt }),
       deliveryPriceMdl: deliveryPriceMdl == null ? null : Number(deliveryPriceMdl.toString()),

@@ -26,7 +26,7 @@ export interface WorkshopOrderOverview {
     dealerEditedAt: string | null;
     /** The order's client is a dealer (`StudioCustomer.isDealer`): «Дилер» chip. */
     isDealerOrder: boolean;
-    /** «Без цены»: dealer order not priced yet. */
+    /** «Без цены»: dealer / staff goods order not priced yet (`orderPriceGuard.ts`). */
     noPrice: boolean;
     issueReason: string | null;
     commentCount: number;

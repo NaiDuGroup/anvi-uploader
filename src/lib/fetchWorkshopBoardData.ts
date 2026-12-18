@@ -1,7 +1,7 @@
 import { getUnseenMentionOrderIds } from "@/lib/comments/mentionsDb";
 import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
 import { giftSetBoardFlags, giftSetBoardSkus, procurementVariantIds, type GiftSetBoardFlags } from "@/lib/giftSet/giftSetBoard";
-import { isUnpricedDealerOrder } from "@/lib/orderPriceGuard";
+import { isUnpricedOrder, priceGuardFactsOf } from "@/lib/orderPriceGuard";
 import { Prisma } from "@prisma/client";
 import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
@@ -239,6 +239,8 @@ export async function fetchWorkshopBoardData(
         isPrio: true,
         dealerEditedAt: true,
         studioClient: { select: { isDealer: true } },
+        source: true,
+        creator: { select: { role: true } },
         price: true,
         urgencyFee: true,
         urgencyByDealerAt: true,
@@ -331,7 +333,7 @@ export async function fetchWorkshopBoardData(
     isPrio: o.isPrio,
     dealerEditedAt: o.dealerEditedAt ? o.dealerEditedAt.toISOString() : null,
     isDealerOrder: o.studioClient?.isDealer === true,
-    noPrice: isUnpricedDealerOrder({ price: o.price, isDealerClient: o.studioClient?.isDealer === true }),
+    noPrice: isUnpricedOrder({ price: o.price, ...priceGuardFactsOf(o) }),
     dealerUrgency: adminDealerUrgencyView(o),
     unreadCommentCount: unreadCounts.get(o.id) ?? 0,
     hasUnseenMention: unseenMentionOrderIds.has(o.id),

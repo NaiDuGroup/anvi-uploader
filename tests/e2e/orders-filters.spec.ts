@@ -10,12 +10,14 @@
  * filters) and the «скрыты фильтрами — показать» hint.
  * Removes the fixtures afterwards. Needs the e2e users (`prisma/seed-test-users.ts`).
  *
- *   #  creator      client   line              paid  workshop (ЦЕХ)
- *   1  admin        dealer   paper_print       no    —
- *   2  admin        —        notebook          yes   —
- *   3  superadmin   dealer   paper_print       yes   —
- *   4  superadmin   —        uv_print transfer no    SENT_TO_WORKSHOP (UV-DTF)
- *   5  admin        dealer   uv_print          no    WORKSHOP_PRINTING
+ *   #  creator      client   line              paid  workshop (ЦЕХ)              price
+ *   1  admin        dealer   paper_print       no    —                           —
+ *   2  admin        —        notebook          yes   —                           100
+ *   3  superadmin   dealer   paper_print       yes   —                           —
+ *   4  superadmin   —        uv_print transfer no    SENT_TO_WORKSHOP (UV-DTF)   100
+ *   5  admin        dealer   uv_print          no    WORKSHOP_PRINTING           —
+ *
+ * #2 and #4 are priced: a staff goods order without a price is «Без цены» too.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -116,9 +118,10 @@ test.describe("admin orders filters", () => {
       status: string;
       isWorkshop: boolean;
       sentToWorkshopBy?: string;
+      price?: number;
     }> = [
       { creator: admin.id, clientId: dealer.id, productType: "paper_print", isPaid: false, status: "NEW", isWorkshop: false },
-      { creator: admin.id, clientId: null, productType: "notebook", isPaid: true, status: "NEW", isWorkshop: false },
+      { creator: admin.id, clientId: null, productType: "notebook", isPaid: true, status: "NEW", isWorkshop: false, price: 100 },
       { creator: superadmin.id, clientId: dealer.id, productType: "paper_print", isPaid: true, status: "NEW", isWorkshop: false },
       {
         creator: superadmin.id,
@@ -129,6 +132,7 @@ test.describe("admin orders filters", () => {
         status: "SENT_TO_WORKSHOP",
         isWorkshop: true,
         sentToWorkshopBy: admin.id,
+        price: 100,
       },
       {
         creator: admin.id,
@@ -150,6 +154,7 @@ test.describe("admin orders filters", () => {
           status: r.status,
           isWorkshop: r.isWorkshop,
           isPaid: r.isPaid,
+          price: r.price ?? null,
           createdBy: r.creator,
           clientId: r.clientId,
           sentToWorkshopBy: r.sentToWorkshopBy ?? null,

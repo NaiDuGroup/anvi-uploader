@@ -6,10 +6,11 @@
  *   order saved without a price) is filled once every line has a price.
  * - A price equal to the previous line sum follows the lines when they change.
  * - A price the staff typed apart from the lines is never replaced.
- * - Dealer order, an edit leaves a line without a price (a second side with no
- *   dealer surcharge): a price that was the line sum goes empty — the studio
- *   sets it — and is never replaced by the sum of the other lines. A price
- *   typed in this session stays.
+ * - Dealer order (or a staff goods order of any client, `orderPriceGuard.ts`),
+ *   an edit leaves a line without a price (a second side with no dealer
+ *   surcharge, a «Другое изделие»): a price that was the line sum goes empty —
+ *   the studio sets it — and is never replaced by the sum of the other lines.
+ *   A price typed in this session stays.
  */
 export function editPriceFill(input: {
   /** Price field now (null = empty). */
@@ -21,8 +22,8 @@ export function editPriceFill(input: {
   allLinesPriced: boolean;
   /** Same, before this change (null = first run after loading). */
   prevAllLinesPriced?: boolean | null;
-  /** Dealer prices: an unpriced line waits for the studio. */
-  dealerTier?: boolean;
+  /** «Без цены» rules (a dealer's or a staff goods order): an unpriced line waits for the studio. */
+  unpricedWaits?: boolean;
   /** The staff typed the price themselves in this session. */
   priceTyped?: boolean;
 }): "fill" | "clear" | "keep" {
@@ -31,7 +32,7 @@ export function editPriceFill(input: {
   if (prevSubtotal == null) return "keep";
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const isLineSum: boolean = Math.abs(currentPrice - round2(prevSubtotal)) < 0.005;
-  if (input.dealerTier && !allLinesPriced) {
+  if (input.unpricedWaits && !allLinesPriced) {
     return isLineSum && input.prevAllLinesPriced === true && !input.priceTyped ? "clear" : "keep";
   }
   return isLineSum && subtotal > 0 && Math.abs(subtotal - prevSubtotal) >= 0.005 ? "fill" : "keep";

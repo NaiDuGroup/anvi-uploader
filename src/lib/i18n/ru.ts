@@ -3879,7 +3879,7 @@ export const ru: TranslationDictionary = {
     pieces: (n) => `${n} шт.`,
     studioPrices: "Цену назначит студия",
     noPriceChip: "Без цены",
-    noPriceChipTitle: "Заказ дилера без цены: пока цена не назначена, его нельзя взять в печать, выдать или отметить оплаченным",
+    noPriceChipTitle: "Заказ без цены: пока цена не назначена, его нельзя взять в печать, выдать или отметить оплаченным",
     noPriceFilter: "Без цены",
     guardHint: "Сначала назначьте цену заказа",
     willSkipNoPrice: (n) => `Без цены: ${n} — будут пропущены`,
@@ -3889,5 +3889,6 @@ export const ru: TranslationDictionary = {
     lineInOrderTotal: "в сумме заказа",
     staffCustomHint: "Укажите цену за шт.",
     partialTotal: "Сумма неполная: у части позиций нет цены",
+    staffNoPrice: "Без цены — заказ нельзя будет выдать, пока не назначена цена",
   },
 };

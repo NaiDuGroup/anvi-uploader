@@ -3673,7 +3673,7 @@ export const ro: TranslationDictionary = {
     pieces: (n) => `${n} buc.`,
     studioPrices: "Prețul îl stabilește studioul",
     noPriceChip: "Fără preț",
-    noPriceChipTitle: "Comandă de dealer fără preț: până nu are preț, nu poate fi trimisă la tipar, predată sau marcată achitată",
+    noPriceChipTitle: "Comandă fără preț: până nu are preț, nu poate fi trimisă la tipar, predată sau marcată achitată",
     noPriceFilter: "Fără preț",
     guardHint: "Mai întâi stabiliți prețul comenzii",
     willSkipNoPrice: (n) => `Fără preț: ${n} — vor fi sărite`,
@@ -3683,5 +3683,6 @@ export const ro: TranslationDictionary = {
     lineInOrderTotal: "în suma comenzii",
     staffCustomHint: "Indicați prețul pe bucată",
     partialTotal: "Suma este parțială: unele poziții nu au preț",
+    staffNoPrice: "Fără preț — comanda nu poate fi predată până nu are preț",
   },
 };

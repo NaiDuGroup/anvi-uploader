@@ -367,7 +367,7 @@ export interface WorkshopBoardLine {
   dealerEditedAt?: string | null;
   /** The order's client is a dealer (`StudioCustomer.isDealer`): «Дилер» chip. */
   isDealerOrder?: boolean;
-  /** «Без цены»: dealer order not priced yet — it cannot go to print (`orderPriceGuard.ts`). */
+  /** «Без цены»: dealer / staff goods order not priced yet — it cannot go to print (`orderPriceGuard.ts`). */
   noPrice?: boolean;
   /** «срочно по заявке дилера · +50 лей» (null = no dealer request). */
   dealerUrgency?: { feeMdl: number; waived: boolean } | null;

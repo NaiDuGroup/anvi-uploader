@@ -3647,7 +3647,7 @@ export const en: TranslationDictionary = {
     pieces: (n) => `${n} pcs`,
     studioPrices: "The studio will set the price",
     noPriceChip: "No price",
-    noPriceChipTitle: "Dealer order without a price: until it is priced it cannot go to print, be handed over or marked paid",
+    noPriceChipTitle: "Order without a price: until it is priced it cannot go to print, be handed over or marked paid",
     noPriceFilter: "No price",
     guardHint: "Set the order price first",
     willSkipNoPrice: (n) => `Without a price: ${n} — will be skipped`,
@@ -3657,5 +3657,6 @@ export const en: TranslationDictionary = {
     lineInOrderTotal: "in the order total",
     staffCustomHint: "Enter the price per piece",
     partialTotal: "Partial total: some positions have no price",
+    staffNoPrice: "No price — the order cannot be handed over until it is priced",
   },
 };

@@ -24,7 +24,7 @@ describe("editPriceFill (edit mode price field)", () => {
   });
 
   describe("a dealer line loses its price (second side without a dealer surcharge)", () => {
-    const change = { prevSubtotal: 500, subtotal: 100, allLinesPriced: false, prevAllLinesPriced: true, dealerTier: true };
+    const change = { prevSubtotal: 500, subtotal: 100, allLinesPriced: false, prevAllLinesPriced: true, unpricedWaits: true };
 
     it("a price that was the line sum goes empty, never the sum of the other lines", () => {
       expect(editPriceFill({ ...change, currentPrice: 500 })).toBe("clear");
@@ -44,7 +44,7 @@ describe("editPriceFill (edit mode price field)", () => {
     });
 
     it("retail orders keep following the lines as before", () => {
-      expect(editPriceFill({ ...change, currentPrice: 500, dealerTier: false })).toBe("fill");
+      expect(editPriceFill({ ...change, currentPrice: 500, unpricedWaits: false })).toBe("fill");
     });
   });
 });
