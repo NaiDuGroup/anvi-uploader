@@ -2685,6 +2685,21 @@ export const ru: TranslationDictionary = {
     purcellPrintTitle: "PDF для Ricoh: страница A4 (A4+) или A3 (A3+), печатать 100 % по центру листа, без масштабирования. Каждый лист отдельной страницей, метки CameraCut и подпись",
     purcellCutTitle: "PDF для Illustrator + CameraCut: только красный контур карточек. Одна страница — все листы позиции одинаковые",
     purcellMoreSheets: (sheets, orderSheets, perSheet) => `Purcell: ${sheets} л. вместо ${orderSheets} (по меткам ${perSheet} на листе)`,
+    purcellCutShape: {
+      traced: "Рез: по форме (прозрачный фон)",
+      rect: "Рез: прямоугольник",
+      reasons: {
+        no_alpha: "нет прозрачного фона",
+        opaque: "фон не прозрачный",
+        vector: "PDF — форму не обвести",
+        empty: "в файле нет видимой картинки",
+        too_small: "карточка слишком мала для обводки",
+        unreadable: "файл не прочитать",
+      },
+      thin: "тонкие части режем с белой каймой",
+      trimSized: "файл без вылетов — рез 0,3 мм внутри формы",
+      loading: "Рез: проверяем форму…",
+    },
     postcardCut: {
       label: "Рез",
       guillotine: "Гильотина",

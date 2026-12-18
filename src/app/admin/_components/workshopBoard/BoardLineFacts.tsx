@@ -5,6 +5,7 @@ import { WhiteEdgeBadge } from "@/components/orders/CanvasEdgeChoice";
 import { StockItemPlate } from "@/components/orders/OrderLineSummaries";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
+import { PostcardPurcellSheetPreview } from "./PostcardCutShapeParts";
 import { isGiftSetSku } from "@/lib/giftSet/giftSet";
 import { quantityOnlyInName } from "@/lib/orderTypeHint/nameQuantity";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
@@ -122,7 +123,12 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
               {t.admin.bcOrderLineSheetsLabel(sheetsUsed)} {postcard.preview.format}
             </span>
             <div className="flex basis-full items-start gap-2">
-              <StickerSheetPreview data={postcard.preview} maxHeightPx={96} fillColor="#ffe4e6" className="shrink-0" />
+              {postcard.purcell ? (
+                // Purcell: the front artwork in every card with the real cut line (shape or trim).
+                <PostcardPurcellSheetPreview line={line} />
+              ) : (
+                <StickerSheetPreview data={postcard.preview} maxHeightPx={96} fillColor="#ffe4e6" className="shrink-0" />
+              )}
               <ol className="min-w-0 list-decimal space-y-0.5 pl-4 text-[11px] text-gray-700">
                 {postcard.stepsRu.map((step) => (
                   <li key={step}>{step}</li>

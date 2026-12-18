@@ -10,6 +10,7 @@ import { SHEET_ARTWORK_PDF_UNREADABLE } from "@/lib/sheetProduct/pdfArtworkToPng
 import { BUSINESS_CARD_ARTWORK_NOT_RASTER } from "@/lib/businessCard/businessCardSheetPng";
 import { buildSheetPdf } from "@/lib/businessCard/businessCardSheetPdf";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
+import { postcardCutPreview } from "@/lib/postcard/postcardCutPreviewServer";
 import {
   isSheetProductType,
   sheetProductConfig,
@@ -17,6 +18,7 @@ import {
 import {
   SheetPrintError,
   buildPostcardCutPdf,
+  sheetLinePostcardCutShape,
   buttSheetLinePages,
   lineNumbersByOrder,
   renderButtSheetLineRasters,
@@ -37,9 +39,10 @@ const bodySchema = z.object({
   /**
    * «layout» (default) = «Скачать макет»; «print» / «cut» = the Purcell PRINT
    * (marks) / CUT (red contours) of a figured-cut postcard line. «layout» of
-   * such a line is its PRINT.
+   * such a line is its PRINT. «preview» (Purcell postcards) = the board's
+   * cut shape: one card's thumbnail + its cut line (JSON, no file).
    */
-  kind: z.enum(["layout", "print", "cut"]).optional(),
+  kind: z.enum(["layout", "print", "cut", "preview"]).optional(),
 });
 
 /**
@@ -63,7 +66,9 @@ const bodySchema = z.object({
  * the line as a page of the cut plane (A4 / A3, portrait — printed at 100 %
  * centred on the A4+ / SRA3+ paper, as sticker sheets) with the CameraCut
  * marks and a slug; CUT = one plane page with the trim of every card as
- * closed red paths.
+ * closed red paths — the card's SHAPE when the front file has a transparent
+ * background (traced, moved inward by the bleed: `postcardCutShape.ts`),
+ * else its trim rectangle.
  */
 export async function POST(request: NextRequest) {
   const user = await getSessionUser();
@@ -112,7 +117,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "sticker_sheet_no_layout" }, { status: 409 });
   }
   // «Нужен макет»: the file is known to be bad, nothing to impose until it is replaced.
-  if (line.productionStatus === "NEEDS_LAYOUT") {
+  if (line.productionStatus === "NEEDS_LAYOUT" && kind !== "preview") {
     return NextResponse.json(
       { error: "line_needs_layout", message: "Позиция ждёт новый макет — сначала замените файл" },
       { status: 409 },
@@ -146,6 +151,10 @@ export async function POST(request: NextRequest) {
     };
     const geometry = sheetLineGeometry(printLine);
     const purcell = geometry.cut != null;
+    if (kind === "preview") {
+      if (!geometry.cut) return NextResponse.json({ error: "sheet_line_no_cut" }, { status: 409 });
+      return NextResponse.json(await postcardCutPreview(printLine, geometry));
+    }
     if (kind === "cut") {
       if (!geometry.cut) {
         return NextResponse.json(
@@ -153,15 +162,26 @@ export async function POST(request: NextRequest) {
           { status: 409 },
         );
       }
+      // The card's shape (front file with a transparent background), else the trim rectangle.
+      const shape = await sheetLinePostcardCutShape(printLine, geometry);
       const pdf = await buildPostcardCutPdf({
         cut: geometry.cut,
         orderNumber,
         orderLineId: line.id,
         bleedMm: (data.bleedCm ?? config.bleedCm) * 10,
+        shape,
       });
-      const fileName = `${config.layoutFilePrefix}-${orderNumber}-${printLine.lineNumber}-${geometry.format === "A3+" ? "A3" : "A4"}-cut.pdf`;
+      const shapeSlug = shape.kind === "traced" ? "-shape" : "";
+      const fileName = `${config.layoutFilePrefix}-${orderNumber}-${printLine.lineNumber}-${geometry.format === "A3+" ? "A3" : "A4"}${shapeSlug}-cut.pdf`;
       const stored = await storeLayoutFile(pdf, fileName, "application/pdf");
-      return NextResponse.json({ ...stored, perSheet: geometry.layout.cardsPerSheet, sheets: geometry.sheets });
+      return NextResponse.json({
+        ...stored,
+        perSheet: geometry.layout.cardsPerSheet,
+        sheets: geometry.sheets,
+        cutShape: shape.kind,
+        cutShapeReason: shape.kind === "rect" ? shape.reason : null,
+        thinPartsWidened: shape.kind === "traced" ? shape.thinPartsWidened : false,
+      });
     }
 
     // «Стык в стык» (board «Раскладка»): cards at the trim size, edge-colour band, crop marks on the front.

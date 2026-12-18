@@ -2587,6 +2587,21 @@ export const ro: TranslationDictionary = {
     purcellPrintTitle: "PDF pentru Ricoh: pagina A4 (A4+) sau A3 (A3+), tipăriți 100 % centrat pe foaie, fără scalare. Fiecare foaie o pagină, repere CameraCut și semnătură",
     purcellCutTitle: "PDF pentru Illustrator + CameraCut: doar conturul roșu al cărților. O pagină — toate foile poziției sunt la fel",
     purcellMoreSheets: (sheets, orderSheets, perSheet) => `Purcell: ${sheets} foi în loc de ${orderSheets} (după repere ${perSheet} pe foaie)`,
+    purcellCutShape: {
+      traced: "Tăiere: după formă (fundal transparent)",
+      rect: "Tăiere: dreptunghi",
+      reasons: {
+        no_alpha: "fără fundal transparent",
+        opaque: "fundalul nu este transparent",
+        vector: "PDF — forma nu poate fi conturată",
+        empty: "fișierul nu are imagine vizibilă",
+        too_small: "cartea e prea mică pentru contur",
+        unreadable: "fișierul nu poate fi citit",
+      },
+      thin: "părțile subțiri tăiate cu bordură albă",
+      trimSized: "fișier fără margini de tăiere — tăiere la 0,3 mm în interiorul formei",
+      loading: "Tăiere: verificăm forma…",
+    },
     postcardCut: {
       label: "Tăiere",
       guillotine: "Ghilotină",

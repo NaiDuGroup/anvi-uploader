@@ -2859,6 +2859,16 @@ export interface TranslationDictionary {
     purcellCutTitle: string;
     /** Purcell needs more sheets than the order (priced for the guillotine grid). */
     purcellMoreSheets: (sheets: number, orderSheets: number, perSheet: number) => string;
+    /** Purcell postcards: what the CUT file cuts (by the front file's transparency). */
+    purcellCutShape: {
+      traced: string;
+      rect: string;
+      /** Why it is a rectangle (reason code → text); unknown codes → `rect` alone. */
+      reasons: Record<"no_alpha" | "opaque" | "vector" | "empty" | "too_small" | "unreadable", string>;
+      thin: string;
+      trimSized: string;
+      loading: string;
+    };
     /** Postcards: «Рез: Гильотина | Purcell» — the workshop's choice per line. */
     postcardCut: {
       label: string;

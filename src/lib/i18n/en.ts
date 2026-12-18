@@ -2568,6 +2568,21 @@ export const en: TranslationDictionary = {
     purcellPrintTitle: "PDF for the Ricoh: A4 page (A4+) or A3 (A3+), print 100 % centred on the sheet, no scaling. A page per sheet, CameraCut marks and a slug",
     purcellCutTitle: "PDF for Illustrator + CameraCut: only the red card contours. One page — every sheet of the line is the same",
     purcellMoreSheets: (sheets, orderSheets, perSheet) => `Purcell: ${sheets} sheets instead of ${orderSheets} (${perSheet} per sheet with the marks)`,
+    purcellCutShape: {
+      traced: "Cut: by the shape (transparent background)",
+      rect: "Cut: rectangle",
+      reasons: {
+        no_alpha: "no transparent background",
+        opaque: "background is not transparent",
+        vector: "PDF — the shape cannot be traced",
+        empty: "no visible artwork in the file",
+        too_small: "card too small to trace",
+        unreadable: "file cannot be read",
+      },
+      thin: "thin parts cut with a white border",
+      trimSized: "file without bleed — cut 0.3 mm inside the shape",
+      loading: "Cut: checking the shape…",
+    },
     postcardCut: {
       label: "Cut",
       guillotine: "Guillotine",

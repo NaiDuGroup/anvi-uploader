@@ -20,6 +20,7 @@ import {
 } from "@/lib/workshopBoard/productionPick";
 import type { WorkshopBoardGroup, WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import { lineStatusEditable, shownLineStatus, useLineStatus } from "./LineStatusControls";
+import { PostcardCutShapeNote } from "./PostcardCutShapeParts";
 
 const GANG_URL = "/api/workshop-board/paper-gang-layout";
 const SHEET_URL = "/api/workshop-board/sheet-product-layout";
@@ -597,6 +598,7 @@ export function PostcardPurcellButtons({
         {btn("print", s.downloadPrint, w.purcellPrintTitle)}
         {btn("cut", s.downloadCut, w.purcellCutTitle)}
       </div>
+      <PostcardCutShapeNote line={line} />
       {purcell && purcell.orderSheets != null && purcell.sheets > purcell.orderSheets ? (
         <p className="mt-1 text-[10px] text-amber-800" data-testid={`postcard-purcell-more-sheets-${line.orderLineId}`}>
           {w.purcellMoreSheets(purcell.sheets, purcell.orderSheets, purcell.perSheet)}
