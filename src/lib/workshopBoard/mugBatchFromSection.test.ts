@@ -9,7 +9,7 @@ import {
   mugOrderIdsToPromote,
   mugTilesOfPrintedLines,
   splitMugTilesIntoSheets,
-  splitMugTilesIntoSheetsBySize,
+  packMugTilesIntoSheets,
   type MugBatchTileFromSection,
 } from "./mugBatchFromSection";
 import type {
@@ -346,7 +346,7 @@ describe("splitMugTilesIntoSheets", () => {
   });
 });
 
-describe("splitMugTilesIntoSheetsBySize", () => {
+describe("packMugTilesIntoSheets", () => {
   const BIG = { widthCm: 21, heightCm: 9.6 };
   const SMALL = { widthCm: 17, heightCm: 7 };
   const t = (id: string, printSize?: { widthCm: number; heightCm: number }) => ({
@@ -370,32 +370,71 @@ describe("splitMugTilesIntoSheetsBySize", () => {
     expect(flattenMugSectionTiles(sec).map((x) => x.printSize)).toEqual([BIG, SMALL]);
   });
 
-  it("never mixes sizes on one sheet and fills each size to its capacity", () => {
-    const tiles = [
-      t("b1"),
-      t("s1", SMALL),
-      t("b2", BIG),
-      t("s2", SMALL),
-      t("s3", SMALL),
-      t("b3"),
-      t("s4", SMALL),
-      t("s5", SMALL),
-    ];
-    const sheets = splitMugTilesIntoSheetsBySize(tiles).map((sh) => sh.map((x) => x.id));
-    // 21 x 9.6: 2 per sheet; 17 x 7: 4 per sheet; sheets in order of their first tile.
-    expect(sheets).toEqual([
-      ["b1", "b2"],
+  const ids = (tiles: { id: string; printSize?: unknown }[]) =>
+    packMugTilesIntoSheets(tiles as ReturnType<typeof t>[]).map((sh) => sh.map((x) => x.id));
+  const many = (prefix: string, n: number, size?: { widthCm: number; heightCm: number }) =>
+    Array.from({ length: n }, (_, i) => t(`${prefix}${i + 1}`, size));
+
+  it("puts one standard and one 180 ml mug on ONE sheet (owner's case)", () => {
+    expect(ids([t("b1"), t("s1", SMALL)])).toEqual([["b1", "s1"]]);
+    expect(ids([t("s1", SMALL), t("b1", BIG)])).toEqual([["s1", "b1"]]);
+  });
+
+  it("1 standard + 5 small → 2 sheets: 4 small, then standard + small", () => {
+    expect(ids([t("b1"), ...many("s", 5, SMALL)])).toEqual([
+      ["b1", "s5"],
       ["s1", "s2", "s3", "s4"],
-      ["b3"],
-      ["s5"],
+    ]);
+  });
+
+  it("3 standard + 1 small → 2 sheets", () => {
+    expect(ids([t("b1"), t("b2"), t("s1", SMALL), t("b3")])).toEqual([
+      ["b1", "b2"],
+      ["s1", "b3"],
+    ]);
+  });
+
+  it("2 standard + 2 small → 2 sheets of one size each (mixing would not save one)", () => {
+    expect(ids([t("b1"), t("s1", SMALL), t("b2"), t("s2", SMALL)])).toEqual([
+      ["b1", "b2"],
+      ["s1", "s2"],
+    ]);
+  });
+
+  it("never needs more sheets than one size per sheet, and saves exactly the shared tails", () => {
+    for (let big = 0; big <= 9; big += 1) {
+      for (let small = 0; small <= 13; small += 1) {
+        const tiles = [...many("b", big), ...many("s", small, SMALL)];
+        const sheets = packMugTilesIntoSheets(tiles);
+        const before = Math.ceil(big / 2) + Math.ceil(small / 4);
+        // A sheet holds at most one of each next to the other: only an odd
+        // standard tail and a small tail of 1 can share.
+        const saved = big % 2 === 1 && small % 4 === 1 ? 1 : 0;
+        expect(sheets.length, `${big} big + ${small} small`).toBe(before - saved);
+        // Every tile exactly once.
+        expect(sheets.flat().map((x) => x.id).sort()).toEqual(tiles.map((x) => x.id).sort());
+        for (const sheet of sheets) {
+          const b = sheet.filter((x) => !x.printSize).length;
+          const s = sheet.length - b;
+          expect(b <= 2 && s <= 4 && (b === 0 || s === 0 || (b === 1 && s === 1))).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("keeps one size on its own sheets exactly as before", () => {
+    expect(ids(many("s", 9, SMALL))).toEqual([
+      ["s1", "s2", "s3", "s4"],
+      ["s5", "s6", "s7", "s8"],
+      ["s9"],
     ]);
   });
 
   it("keeps the old 2-up split for default-size mugs", () => {
-    const ids = splitMugTilesIntoSheetsBySize([t("a"), t("b"), t("c")]).map((sh) =>
+    const ids = packMugTilesIntoSheets([t("a"), t("b"), t("c")]).map((sh) =>
       sh.map((x) => x.id),
     );
     expect(ids).toEqual([["a", "b"], ["c"]]);
-    expect(splitMugTilesIntoSheetsBySize([])).toEqual([]);
+    expect(packMugTilesIntoSheets([])).toEqual([]);
   });
 });

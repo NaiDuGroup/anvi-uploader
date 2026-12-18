@@ -2816,7 +2816,7 @@ export const ro: TranslationDictionary = {
     sendMugSectionSheetStat: (sheets) =>
       `Se vor asambla: 1 PDF · ${sheets} ${sheets === 1 ? "coală" : "coli"} A4`,
     sendMugSectionGeometryHint:
-      "A4 300 DPI · fiecare machetă după zona de imprimare a cănii + adaos 1,5 cm la îmbinare și 0,1 cm sus/jos, cu chenar de tăiere; căni de mărimi diferite — pe coli separate (21×9,6 — câte 2, 17×7 — câte 4 pe coală)",
+      "A4 300 DPI · fiecare machetă după zona de imprimare a cănii + adaos 1,5 cm la îmbinare și 0,1 cm sus/jos, cu chenar de tăiere; câte 2 de 21×9,6 sau 4 de 17×7 pe coală; mărimi diferite pe aceeași coală când așa ies mai puține coli (o 21×9,6 + o 17×7 — pe o coală)",
     sendMugSectionStart: "Asamblează și trimite",
     sendMugSectionCancel: "Anulează",
     sendMugSectionClose: "Închide",

@@ -99,7 +99,7 @@ export interface SheetBatchTile {
   orderNumber: number;
   orderLineId: string;
   file: WorkshopBoardFile;
-  /** Design size of the print; tiles of different sizes never share a sheet. */
+  /** Design size of the print (mugs: sizes may share a sheet, pillows: never). */
   printSize?: { widthCm: number; heightCm: number };
 }
 
@@ -113,7 +113,7 @@ export interface SheetBook<T extends SheetBatchTile> {
 /** What differs between products: the sheet splitter, the PDF and the history kind. */
 export interface SheetBatchProduct<T extends SheetBatchTile> {
   historyKind: WorkshopBatchKind;
-  /** One print size per sheet, in board order. */
+  /** Tiles per sheet, in board order (the product decides whether sizes mix). */
   split: (tiles: readonly T[]) => T[][];
   startBook: () => Promise<SheetBook<T>> | SheetBook<T>;
   pdfFileName: (orderNumbers: readonly (number | null)[], pageCount: number) => string;

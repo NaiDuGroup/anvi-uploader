@@ -13,7 +13,7 @@
  * with fewer mugs is a normal outcome — see
  * `composeMugSheetPng.computeMugSheetLayout`, which puts those boxes on the
  * last slot coordinates so the trim stays identical. Mugs of different print
- * sizes go on separate sheets (`splitMugTilesIntoSheetsBySize`).
+ * sizes share a sheet when that saves one (`packMugTilesIntoSheets`).
  *
  * No DOM, no network — easily unit-tested. The browser-side orchestrator
  * (`runMugSectionBatch.ts`) wires fetch/compose/PATCH on top.
@@ -28,11 +28,13 @@ import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { isLineHeldForLayout } from "@/lib/layoutIssue";
 import { boardLineKey } from "./lineStatusClient";
 import {
+  mugMixedSheetCapacities,
   mugPrintSizeKey,
   mugSheetCapacity,
   normalizeMugPrintSize,
   type MugPrintSizeCm,
 } from "@/lib/mug/composeMugSheetPng";
+import { planMugSheets } from "@/lib/mug/mugSheetPlan";
 
 // ─── Public constants ───────────────────────────────────────────────────────
 
@@ -58,7 +60,8 @@ export interface MugBatchTileFromSection {
   file: WorkshopBoardFile;
   /**
    * The line's mug print area (from its product snapshot). Absent = the
-   * default 21 x 9.6 cm. Tiles of different sizes never share a sheet.
+   * default 21 x 9.6 cm. Tiles of different sizes share a sheet only when
+   * that saves one (`packMugTilesIntoSheets`).
    */
   printSize?: MugPrintSizeCm;
 }
@@ -215,44 +218,82 @@ export function splitMugTilesIntoSheets<T>(
 }
 
 /**
- * Split tiles into A4 sheets by print size: mugs of different sizes never
- * share a sheet, and each size uses its own slot count (`mugSheetCapacity`:
- * 2 for 21 x 9.6 cm, 4 for 17 x 7 cm). Sheets come out in order-line order —
- * sorted by the position of their first tile — so the operator reads the
- * PDF in the same order as the board.
+ * Pack tiles into as few A4 sheets as possible. One print size alone keeps
+ * the old split exactly (`splitMugTilesIntoSheets` with that size's
+ * `mugSheetCapacity`: 2 for 21 x 9.6 cm, 4 for 17 x 7 cm). With several
+ * sizes, `planMugSheets` finds the fewest sheets, putting sizes together on
+ * one sheet only when that saves one (owner, 2026-12-18): one 21 x 9.6 and
+ * one 17 x 7 share a sheet instead of taking one each. Full one-size sheets
+ * take a size's first mugs, the shared sheets its last ones.
  *
- * Example: [A, A, B, A] with A = 21 x 9.6 and B = 17 x 7 → [[A, A], [B], [A]].
+ * Sheets come out in order-line order — sorted by the position of their
+ * first tile — and tiles keep board order on a sheet, so the operator reads
+ * the PDF in the same order as the board.
+ *
+ * Examples (A = 21 x 9.6, B = 17 x 7):
+ *   [A, B]                → [[A, B]]
+ *   [A, B, B, B, B, B]    → [[A, B5], [B1, B2, B3, B4]]
+ *   [A, A, B, A]          → [[A, A], [B, A]]
+ *   [A, A, B, B]          → [[A, A], [B, B]]
  */
-export function splitMugTilesIntoSheetsBySize<
+export function packMugTilesIntoSheets<
   T extends { printSize?: MugPrintSizeCm | null },
 >(tiles: readonly T[]): T[][] {
-  const bySize = new Map<
-    string,
-    { size: MugPrintSizeCm; items: { tile: T; at: number }[] }
-  >();
+  const sizes: MugPrintSizeCm[] = [];
+  const keys: string[] = [];
+  const bySize: number[][] = [];
   tiles.forEach((tile, at) => {
     const size = normalizeMugPrintSize(tile.printSize);
     const key = mugPrintSizeKey(size);
-    let bucket = bySize.get(key);
-    if (!bucket) {
-      bucket = { size, items: [] };
-      bySize.set(key, bucket);
+    let s = keys.indexOf(key);
+    if (s < 0) {
+      s = keys.length;
+      keys.push(key);
+      sizes.push(size);
+      bySize.push([]);
     }
-    bucket.items.push({ tile, at });
+    bySize[s]!.push(at);
   });
 
-  const sheets: { at: number; tiles: T[] }[] = [];
-  for (const { size, items } of bySize.values()) {
+  const capacities = sizes.map((size) => {
     const capacity = mugSheetCapacity(size);
     if (capacity < 1) {
       throw new Error(
         `Mug print size ${mugPrintSizeKey(size)} cm does not fit an A4 sheet`,
       );
     }
-    for (const chunk of splitMugTilesIntoSheets(items, capacity)) {
-      sheets.push({ at: chunk[0]!.at, tiles: chunk.map((c) => c.tile) });
-    }
+    return capacity;
+  });
+  if (sizes.length <= 1) {
+    return sizes.length === 0 ? [] : splitMugTilesIntoSheets(tiles, capacities[0]!);
   }
-  sheets.sort((a, b) => a.at - b.at);
-  return sheets.map((s) => s.tiles);
+
+  const plan = planMugSheets(
+    bySize.map((at) => at.length),
+    capacities,
+    mugMixedSheetCapacities(sizes),
+  );
+  // One-size sheets first (full before the tail), so they take the first
+  // mugs of their size and the shared sheets the last ones.
+  const ordered = [
+    ...plan
+      .filter((sheet) => !sheet.mixed)
+      .sort((a, b) => {
+        const sa = a.counts.findIndex((n) => n > 0);
+        const sb = b.counts.findIndex((n) => n > 0);
+        return sa - sb || b.counts[sb]! - a.counts[sa]!;
+      }),
+    ...plan.filter((sheet) => sheet.mixed),
+  ];
+  const next = sizes.map(() => 0);
+  const sheets = ordered.map((sheet) => {
+    const at: number[] = [];
+    sheet.counts.forEach((n, s) => {
+      at.push(...bySize[s]!.slice(next[s], next[s]! + n));
+      next[s] += n;
+    });
+    return at.sort((a, b) => a - b);
+  });
+  sheets.sort((a, b) => a[0]! - b[0]!);
+  return sheets.map((at) => at.map((i) => tiles[i]!));
 }
