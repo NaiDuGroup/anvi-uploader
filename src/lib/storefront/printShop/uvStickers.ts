@@ -14,7 +14,7 @@ import type { ShopUvStickerZone, ShopUvStickersLine } from "../types";
 export const SHOP_UV_STICKERS_SLUG = "stickere-uv-dtf";
 export const SHOP_UV_IMAGE = "/print-shop/uv-dtf-stickers.svg";
 /** Film printable width (cm), `PrintMethod('uv').settings.uvDtfPrintableWidthCm` default. */
-export const SHOP_UV_FILM_WIDTH_CM = 30;
+export const SHOP_UV_FILM_WIDTH_CM = 29;
 /** Display only — the server price comes from the UV settings. */
 export const SHOP_UV_PER_METER_MDL = 500;
 export const SHOP_UV_MINIMUM_MDL = 100;

@@ -821,7 +821,7 @@ describe("groupLines (UV print)", () => {
         source: "stickers",
         technique: "transfer",
         quantity: 1,
-        zones: [{ id: "z1", placement: "front", widthCm: 30, heightCm: 42, whiteLayers: 2, varnish: true, primer: false }],
+        zones: [{ id: "z1", placement: "front", widthCm: 29, heightCm: 42, whiteLayers: 2, varnish: true, primer: false }],
       },
       "retail",
       { item: null, settings: CATALOG.settings, inkCosts: { ...CATALOG.inkCosts, uvDtfFilmPerMeterMdl: 19.8 } },

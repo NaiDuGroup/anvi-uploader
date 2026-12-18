@@ -97,7 +97,7 @@ export const printMethodsEn: PrintMethodsDictionary = {
       },
       uvDtfRetailPerMeterMdl: {
         label: "UV-DTF: price per linear metre, retail",
-        hint: "30 cm film; stickers are laid out automatically. A3 ≈ 0.42 m.",
+        hint: "29 cm film; stickers are laid out automatically.",
       },
       uvDtfDealerPerMeterMdl: {
         label: "UV-DTF: price per linear metre, dealer",
@@ -113,7 +113,7 @@ export const printMethodsEn: PrintMethodsDictionary = {
       },
       uvDtfPrintableWidthCm: {
         label: "UV-DTF: printable film width",
-        hint: "The 32 cm roll prints 30 cm.",
+        hint: "The 32 cm roll: we print 29 cm and keep off the film edges.",
       },
       uvDtfGapCm: {
         label: "UV-DTF: gap between stickers",

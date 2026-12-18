@@ -64,7 +64,7 @@ const PROD_UV_SETTINGS = parseUvSettingsJson({
   clientItemSetupFeeMdl: 0,
   uvDtfMinimumDealerMdl: 50,
   uvDtfMinimumRetailMdl: 100,
-  uvDtfPrintableWidthCm: 30,
+  uvDtfPrintableWidthCm: 29,
   whiteMlPerSqmPerLayer: 12,
   uvDtfDealerPerMeterMdl: 240,
   uvDtfRetailPerMeterMdl: 500,

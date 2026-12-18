@@ -97,7 +97,7 @@ export const printMethodsRu: PrintMethodsDictionary = {
       },
       uvDtfRetailPerMeterMdl: {
         label: "UV-DTF: цена за погонный метр, розница",
-        hint: "Плёнка шириной 30 см; наклейки раскладываются автоматически. A3 ≈ 0,42 м.",
+        hint: "Плёнка шириной 29 см; наклейки раскладываются автоматически.",
       },
       uvDtfDealerPerMeterMdl: {
         label: "UV-DTF: цена за погонный метр, дилер",
@@ -113,7 +113,7 @@ export const printMethodsRu: PrintMethodsDictionary = {
       },
       uvDtfPrintableWidthCm: {
         label: "UV-DTF: рабочая ширина плёнки",
-        hint: "Рулон 32 см печатает 30 см.",
+        hint: "Рулон 32 см: печатаем 29 см, края плёнки не трогаем.",
       },
       uvDtfGapCm: {
         label: "UV-DTF: отступ между наклейками",

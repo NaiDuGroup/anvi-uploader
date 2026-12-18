@@ -97,7 +97,7 @@ export const printMethodsRo: PrintMethodsDictionary = {
       },
       uvDtfRetailPerMeterMdl: {
         label: "UV-DTF: preț pe metru liniar, retail",
-        hint: "Film de 30 cm; autocolantele se așază automat. A3 ≈ 0,42 m.",
+        hint: "Film de 29 cm; autocolantele se așază automat.",
       },
       uvDtfDealerPerMeterMdl: {
         label: "UV-DTF: preț pe metru liniar, dealer",
@@ -113,7 +113,7 @@ export const printMethodsRo: PrintMethodsDictionary = {
       },
       uvDtfPrintableWidthCm: {
         label: "UV-DTF: lățimea utilă a filmului",
-        hint: "Rola de 32 cm printează 30 cm.",
+        hint: "Rola de 32 cm: printăm 29 cm, marginile filmului rămân libere.",
       },
       uvDtfGapCm: {
         label: "UV-DTF: spațiu între autocolante",
