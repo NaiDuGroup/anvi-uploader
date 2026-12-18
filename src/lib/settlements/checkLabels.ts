@@ -131,6 +131,8 @@ interface DetailsDict {
   startedBy: (name: string) => string;
   supplierRun: (processed: unknown, confirmed: unknown, suggested: unknown, remaining: unknown) => string;
   paymentsRun: (scanned: unknown, applied: unknown, created: unknown) => string;
+  /** «Удалил выписку»: payments removed + invoices whose «оплачено» was taken off. */
+  statementDeleted: (transactions: unknown, reopened: string[]) => string;
 }
 
 function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"] {
@@ -151,6 +153,15 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     }
     if (action === "opening_balance_set" && str(d.asOfDate)) parts.push(w.asOf(String(d.asOfDate)));
     if (action === "cutover_set" && str(d.startDate)) parts.push(w.cutover(String(d.startDate), d.carryMonths));
+    if (action === "statement_deleted") {
+      const file = str(d.fileName);
+      if (file) parts.push(file);
+      const from = str(d.periodFrom);
+      const to = str(d.periodTo);
+      if (from || to) parts.push(`${from ?? "…"} – ${to ?? "…"}`);
+      const reopened = Array.isArray(d.reopened) ? d.reopened.filter((x): x is string => typeof x === "string") : [];
+      parts.push(w.statementDeleted(d.transactions ?? 0, reopened));
+    }
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
@@ -371,6 +382,7 @@ const RU: SettlementExtraLabels = {
       cash_paid_marked: "Оплачено наличными",
       cash_paid_unmarked: "Снял «наличными»",
       cutover_set: "Изменил дату начала учёта",
+      statement_deleted: "Удалил выписку банка",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -396,6 +408,8 @@ const RU: SettlementExtraLabels = {
       supplierRun: (p, c, s, r) =>
         `поставщиков: ${p}, подтверждено: ${c}, подсказок: ${s}${Number(r) > 0 ? `, осталось: ${r}` : ""}`,
       paymentsRun: (sc, a, c) => `платежей: ${sc}, применено: ${a}, новых связей: ${c}`,
+      statementDeleted: (n, r) =>
+        `платежей: ${n}${r.length ? ` · снята оплата: ${r.join(", ")}` : ""}`,
     }),
     openFull: "Весь журнал",
   },
@@ -594,6 +608,7 @@ const RO: SettlementExtraLabels = {
       cash_paid_marked: "Achitat în numerar",
       cash_paid_unmarked: "A anulat «în numerar»",
       cutover_set: "A schimbat data începutului evidenței",
+      statement_deleted: "A șters extrasul bancar",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -619,6 +634,8 @@ const RO: SettlementExtraLabels = {
       supplierRun: (p, c, s, r) =>
         `furnizori: ${p}, confirmate: ${c}, sugestii: ${s}${Number(r) > 0 ? `, rămase: ${r}` : ""}`,
       paymentsRun: (sc, a, c) => `plăți: ${sc}, aplicate: ${a}, legături noi: ${c}`,
+      statementDeleted: (n, r) =>
+        `plăți: ${n}${r.length ? ` · achitare anulată: ${r.join(", ")}` : ""}`,
     }),
     openFull: "Tot jurnalul",
   },
@@ -817,6 +834,7 @@ const EN: SettlementExtraLabels = {
       cash_paid_marked: "Paid in cash",
       cash_paid_unmarked: "Removed «in cash»",
       cutover_set: "Changed the accounting start date",
+      statement_deleted: "Deleted a bank statement",
     },
     colAt: "When",
     colUser: "Who",
@@ -842,6 +860,8 @@ const EN: SettlementExtraLabels = {
       supplierRun: (p, c, s, r) =>
         `suppliers: ${p}, confirmed: ${c}, suggestions: ${s}${Number(r) > 0 ? `, left: ${r}` : ""}`,
       paymentsRun: (sc, a, c) => `payments: ${sc}, applied: ${a}, new links: ${c}`,
+      statementDeleted: (n, r) =>
+        `payments: ${n}${r.length ? ` · no longer paid: ${r.join(", ")}` : ""}`,
     }),
     openFull: "Full log",
   },

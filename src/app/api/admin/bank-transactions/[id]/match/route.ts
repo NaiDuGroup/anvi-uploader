@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/auth";
 import { isSuperAdmin } from "@/lib/roles";
 import { matchTransactionSchema } from "@/lib/validations";
 import { applyAllocation } from "@/lib/reconciliation/autoMatch";
+import { reopenUncoveredFiscalInvoices } from "@/lib/reconciliation/paidStatus";
 import { actorOf, writeAudit, type AuditEntry } from "@/lib/settlements/audit";
 import {
   BANK_TRANSACTION_INCLUDE,
@@ -156,24 +157,7 @@ export async function DELETE(
       await dbtx.paymentAllocation.deleteMany({ where: { bankTransactionId: id } });
 
       // Revert fiscal invoices no longer fully covered.
-      for (const fiscalInvoiceId of fiscalIds) {
-        const fi = await dbtx.fiscalInvoice.findUnique({
-          where: { id: fiscalInvoiceId },
-          select: { id: true, totalAmount: true, paidAt: true },
-        });
-        if (!fi || !fi.paidAt) continue;
-        const sum = await dbtx.paymentAllocation.aggregate({
-          where: { fiscalInvoiceId },
-          _sum: { amount: true },
-        });
-        const paid = sum._sum.amount ?? ZERO;
-        if (fi.totalAmount == null || paid.lessThan(fi.totalAmount)) {
-          await dbtx.fiscalInvoice.update({
-            where: { id: fiscalInvoiceId },
-            data: { paidAt: null },
-          });
-        }
-      }
+      await reopenUncoveredFiscalInvoices(dbtx, fiscalIds);
 
       await dbtx.bankTransaction.update({
         where: { id },

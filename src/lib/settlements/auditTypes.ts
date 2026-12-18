@@ -21,6 +21,8 @@ export const AUDIT_ACTIONS = [
   "cash_paid_unmarked",
   /** «Дата начала учёта» / carry-over months changed (super admin). */
   "cutover_set",
+  /** A bank statement (with its payments and their links) was deleted. */
+  "statement_deleted",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
