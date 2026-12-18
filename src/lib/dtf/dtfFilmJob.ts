@@ -397,6 +397,24 @@ export function erodeMask(mask: Uint8Array, width: number, height: number, radiu
   return out;
 }
 
+/**
+ * Pure white under every fully transparent pixel (copy; semi-transparent pixels keep
+ * their colour). The RIP (RIIN) ignores the PDF soft mask and prints the RGB hidden
+ * under alpha 0 as colour ink — a client PNG with dark/black there came out as a dark
+ * square around the logo. White = no ink, as in Photoshop-made PDFs.
+ */
+export function whitenFullyTransparent(rgba: Buffer): Buffer {
+  const out = Buffer.from(rgba);
+  for (let i = 0; i + 3 < out.length; i += 4) {
+    if (out[i + 3] === 0) {
+      out[i] = 255;
+      out[i + 1] = 255;
+      out[i + 2] = 255;
+    }
+  }
+  return out;
+}
+
 /** 1-bit rows (MSB first), 1 = white ink. */
 function packBits(mask: Uint8Array, width: number, height: number): Uint8Array {
   const rowBytes = Math.ceil(width / 8);
@@ -513,10 +531,10 @@ export async function buildDtfFilmPdf(job: DtfFilmJob, spotNames: readonly strin
         }),
       );
       const stencil = page.node.newXObject("WhiteMask", stencilRef);
-      const sh = sharp(r.rgba, { raw: { width: r.width, height: r.height, channels: 4 } });
+      const raw = { width: r.width, height: r.height, channels: 4 as const };
       const image = r.hasAlpha
-        ? await doc.embedPng(await sh.png().toBuffer())
-        : await doc.embedJpg(await sh.removeAlpha().jpeg({ quality: 92 }).toBuffer());
+        ? await doc.embedPng(await sharp(whitenFullyTransparent(r.rgba), { raw }).png().toBuffer())
+        : await doc.embedJpg(await sharp(r.rgba, { raw }).removeAlpha().jpeg({ quality: 92 }).toBuffer());
       cached = { image, stencil };
       rasterCache.set(cacheKey, cached);
     }

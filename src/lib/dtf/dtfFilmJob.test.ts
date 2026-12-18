@@ -1,7 +1,15 @@
-import { PDFDocument } from "pdf-lib";
+import { inflateSync } from "node:zlib";
+import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream } from "pdf-lib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { buildDtfFilmPdf, erodeMask, planDtfFilm, splitDtfFilmJob, type DtfFilmFile } from "./dtfFilmJob";
+import {
+  buildDtfFilmPdf,
+  erodeMask,
+  planDtfFilm,
+  splitDtfFilmJob,
+  whitenFullyTransparent,
+  type DtfFilmFile,
+} from "./dtfFilmJob";
 
 /** 10×10 cm canvas at 100 px/cm with a centred 4 cm disc; the rest is transparent. */
 async function discPng(): Promise<Buffer> {
@@ -142,4 +150,68 @@ describe("long film and cropped PDFs", () => {
     expect(sides[0]).toBeCloseTo(5);
     expect(sides[1]).toBeCloseTo(10);
   });
+});
+
+describe("colour under transparent pixels", () => {
+  /** 200×200 px: opaque red disc, transparent rest whose hidden RGB is dark grey (like a client's logo PNG). */
+  async function discOnHiddenGrey(): Promise<Buffer> {
+    const size = 200;
+    const raw = Buffer.alloc(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const inside = (x - 99.5) ** 2 + (y - 99.5) ** 2 <= 90 ** 2;
+        raw.set(inside ? [200, 10, 20, 255] : [40, 40, 40, 0], i);
+      }
+    }
+    return sharp(raw, { raw: { width: size, height: size, channels: 4 } }).png().toBuffer();
+  }
+
+  it("whitens only fully transparent pixels", () => {
+    const px = Buffer.from([40, 40, 40, 0, 200, 10, 20, 255, 30, 60, 90, 128]);
+    expect([...whitenFullyTransparent(px)]).toEqual([255, 255, 255, 0, 200, 10, 20, 255, 30, 60, 90, 128]);
+    expect([...px.subarray(0, 4)]).toEqual([40, 40, 40, 0]);
+  });
+
+  it("puts pure white under alpha 0 in the film PDF (the RIP ignores the soft mask)", async () => {
+    const buffer = await discOnHiddenGrey();
+    const job = await planDtfFilm({
+      transfers: [{ tileId: "t", fileId: "f", widthCm: 2, heightCm: 2 }],
+      filmWidthCm: 30,
+      layoutGapMm: 3,
+      whiteChokeMm: 0,
+      loadFile: async () => ({ fileName: "logo.png", buffer }),
+    });
+    const doc = await PDFDocument.load(await buildDtfFilmPdf(job));
+    const images = doc.context
+      .enumerateIndirectObjects()
+      .map(([, o]) => o)
+      .filter((o): o is PDFRawStream => o instanceof PDFRawStream && o.dict.get(PDFName.of("SMask")) !== undefined);
+    expect(images).toHaveLength(1);
+    const img = images[0];
+    const smask = doc.context.lookup(img.dict.get(PDFName.of("SMask"))) as PDFRawStream;
+    const num = (d: PDFDict, k: string) => (d.get(PDFName.of(k)) as PDFNumber).asNumber();
+    const w = num(img.dict, "Width");
+    const h = num(img.dict, "Height");
+    const rgb = inflateSync(img.contents);
+    const alpha = inflateSync(smask.contents);
+    expect(rgb.length).toBe(w * h * 3);
+    expect(alpha.length).toBe(w * h);
+
+    let hidden = 0;
+    let opaque = 0;
+    for (let i = 0; i < w * h; i++) {
+      const px = [rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]];
+      if (alpha[i] === 0) {
+        hidden++;
+        expect(px).toEqual([255, 255, 255]);
+      } else if (alpha[i] === 255) {
+        opaque++;
+        expect(px).toEqual([200, 10, 20]);
+      }
+    }
+    // The cropped square still has transparent corners around the disc.
+    expect(hidden).toBeGreaterThan(w * h * 0.1);
+    expect(opaque).toBeGreaterThan(w * h * 0.5);
+  }, 30_000);
 });
