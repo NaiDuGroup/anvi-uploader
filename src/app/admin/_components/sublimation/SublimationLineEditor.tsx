@@ -234,7 +234,8 @@ export function SublimationLineEditor({
             settings={catalog.settings}
             hideCosts={hideCosts}
           />
-          {!isClient && noNorms && (
+          {/* Write-off norms and the admin settings link are staff-only (dealer cabinet: hideCosts). */}
+          {!hideCosts && !isClient && noNorms && (
             <p className="text-[11px] text-amber-700">
               {e.noNorms}{" "}
               <Link

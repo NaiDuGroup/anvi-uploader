@@ -5654,7 +5654,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               </span>
             </span>
           ) : (
-            <span className="text-amber-700">{ready ? g.readyItemMissing : g.noVariants}</span>
+            // Dealers get no pointer to admin settings («Настройки → Шаблоны наборов»).
+            <span className="text-amber-700">{ready && !dealerMode ? g.readyItemMissing : g.noVariants}</span>
           )}
           {zone ? <p className="mt-0.5 text-gray-500">{g.zoneSize(String(zone.widthCm).replace(".", ","), String(zone.heightCm).replace(".", ","))}</p> : null}
           {layoutCheck?.unreadable ? (
@@ -5827,15 +5828,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               <span className="block text-gray-400">{box.boxSku}</span>
             </span>
           </span>
-          <p className="mt-0.5 text-gray-500">
-            {g.boxStockNote}
-            {stock !== undefined ? (
-              <span className={cn("ml-1", stock < box.quantity ? "text-red-600" : "text-gray-400")}>
-                · {stock > 0 ? g.stockLeft(stock) : g.variantOutOfStock}
-                {stock < box.quantity ? ` · ${g.boardProcurement}` : ""}
-              </span>
-            ) : null}
-          </p>
+          {/* Stock write-off, stock left and «Закупка» are staff-only, like hideStock elsewhere. */}
+          {!dealerMode && (
+            <p className="mt-0.5 text-gray-500">
+              {g.boxStockNote}
+              {stock !== undefined ? (
+                <span className={cn("ml-1", stock < box.quantity ? "text-red-600" : "text-gray-400")}>
+                  · {stock > 0 ? g.stockLeft(stock) : g.variantOutOfStock}
+                  {stock < box.quantity ? ` · ${g.boardProcurement}` : ""}
+                </span>
+              ) : null}
+            </p>
+          )}
         </td>
         <td className="min-w-0 px-1 py-2 align-top text-center text-[11px] leading-tight text-fuchsia-800" data-testid="gift-set-box-price">
           {g.boxIncluded}

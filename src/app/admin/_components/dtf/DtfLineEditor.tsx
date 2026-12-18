@@ -503,7 +503,8 @@ export function DtfLineEditor({
             {e.pieces(data.quantity)}
             {data.runQuantity != null && ` · ${e.layoutRun(data.runQuantity)}`}
             {data.pricing.tierMinQty != null && ` · ${e.tier(data.pricing.tierMinQty)}`}
-            {` · ${e.film(formatMoney(data.consumption.filmLinearMeters, locale))}`}
+            {/* Film consumption is internal: not shown in the dealer cabinet. */}
+            {!hideCosts && ` · ${e.film(formatMoney(data.consumption.filmLinearMeters, locale))}`}
           </p>
           <p>
             {data.pricing.garmentSellTotalMdl > 0 &&
