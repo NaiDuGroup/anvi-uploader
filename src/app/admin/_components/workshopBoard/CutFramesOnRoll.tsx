@@ -29,6 +29,8 @@ export interface CutFrameOnRoll {
   orderNumber: number;
   /** Every order on the frame, in frame order. */
   orderNumbers: number[];
+  /** Order lines with pieces on the frame (a downloaded roll layout moves them to «Печатается»). */
+  orderLineIds: string[];
 }
 
 export interface CutFramesPlanState {
@@ -88,7 +90,13 @@ export function useCutFrameTiles(
     postCutFrame<{
       frameWidthMm: number;
       frameLengthMm: number;
-      frames: Array<{ index: number; label: string; lengthMm: number; groups: Array<{ orderNumber: number }> }>;
+      frames: Array<{
+        index: number;
+        label: string;
+        lengthMm: number;
+        groups: Array<{ orderNumber: number }>;
+        placements: Array<{ orderLineId: string }>;
+      }>;
     }>({ kind: "plan", orderLineIds: key.split(",") })
       .then((p) => {
         if (!alive) return;
@@ -102,6 +110,7 @@ export function useCutFrameTiles(
             lengthMm: f.lengthMm,
             orderNumber: f.groups[0]?.orderNumber ?? 0,
             orderNumbers: [...new Set(f.groups.map((g) => g.orderNumber))],
+            orderLineIds: [...new Set((f.placements ?? []).map((p) => p.orderLineId))],
           })),
         });
       })

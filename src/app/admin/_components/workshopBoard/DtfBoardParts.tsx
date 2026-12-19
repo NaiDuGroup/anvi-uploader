@@ -17,7 +17,7 @@ import {
   hasUvDtfLines,
   parseFilmGapMm,
   pickFilmLines,
-  uvDtfLinesToMarkPrinting,
+  filmLinesToMarkPrinting,
   type DtfFilmTransfers,
   type FilmLineChoice,
 } from "@/lib/dtf/dtfFilmLayout";
@@ -32,6 +32,7 @@ import type {
 } from "@/lib/workshopBoard/types";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { markLinesPrinting } from "@/lib/workshopBoard/lineStatusClient";
+import { useWorkshopBoardStore } from "@/stores/useWorkshopBoardStore";
 import { Button } from "@/components/ui/button";
 
 const DTF_FILM_URL = "/api/workshop-board/dtf-film";
@@ -276,7 +277,7 @@ function DtfFilmLayoutModal({
   group: WorkshopBoardGroup;
   onClose: () => void;
   method?: FilmMethod;
-  /** UV-DTF: some lines went to «Печатается» (the board refreshes). */
+  /** Some lines went to «Печатается» after the download (the board refreshes). */
   onLinesMoved?: () => void;
 }) {
   useBodyScrollLock();
@@ -380,7 +381,7 @@ function DtfFilmLayoutModal({
     film.missingArtworkCount === 0 &&
     !vectorBlocked;
 
-  // UV-DTF: the result of the last download — lines moved to «Печатается», orders that failed.
+  // The result of the last download — lines moved to «Печатается», orders that failed.
   const [moved, setMoved] = useState<{ lines: number; failedOrders: number } | null>(null);
 
   async function download(): Promise<void> {
@@ -388,7 +389,7 @@ function DtfFilmLayoutModal({
     setError(null);
     setMoved(null);
     // The waiting lines on this film, taken now (a refresh during the build must not change them).
-    const toPrinting: WorkshopBoardLine[] = uvDtf ? uvDtfLinesToMarkPrinting(group.lines, appliedSelected) : [];
+    const toPrinting: WorkshopBoardLine[] = filmLinesToMarkPrinting(group.lines, appliedSelected, method);
     try {
       const { files } = await postDtfFilm<{ files: { downloadUrl: string }[] }>(
         "pdf",
@@ -407,7 +408,8 @@ function DtfFilmLayoutModal({
         anchor.click();
         anchor.remove();
       }
-      // Built and stored: like «Собрать», the ticked waiting lines go to «Печатается» (owner, 2026-12-18).
+      // Built and stored: like «Собрать», the ticked waiting lines go to «Печатается»
+      // (owner: UV-DTF 2026-12-18, DTF 2026-12-19).
       if (toPrinting.length > 0) {
         // Keep the film's ticks as laid out: the moved lines must not untick themselves on the refresh
         // (a line already printing is unticked by default) and ask for a new layout.
@@ -564,6 +566,7 @@ function DtfFilmLayoutModal({
 export function DtfFilmLayoutButton({ group }: { group: WorkshopBoardGroup }) {
   const { t } = useLanguageStore();
   const [open, setOpen] = useState<boolean>(false);
+  const fetchBoard = useWorkshopBoardStore((s) => s.fetch);
   const film: DtfFilmSpec | undefined = group.meta.dtfFilm;
   if (!film) return null;
   return (
@@ -578,7 +581,15 @@ export function DtfFilmLayoutButton({ group }: { group: WorkshopBoardGroup }) {
         <ScanLine className="h-3.5 w-3.5 shrink-0" aria-hidden />
         {t.dtf.workshop.filmLayout}
       </Button>
-      {open && <DtfFilmLayoutModal group={group} onClose={() => setOpen(false)} />}
+      {open && (
+        <DtfFilmLayoutModal
+          group={group}
+          onClose={() => setOpen(false)}
+          onLinesMoved={() => {
+            fetchBoard(true).catch(() => {});
+          }}
+        />
+      )}
     </>
   );
 }

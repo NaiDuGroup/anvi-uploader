@@ -29,6 +29,7 @@ import {
 } from "./LayoutPlannerModal";
 import { CanvasEdgePanel, canvasEdgeAskCount, useCanvasEdgeLines } from "./workshopBoard/CanvasEdgeLines";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { DownloadMovedNotice, useDownloadMarksPrinting } from "./workshopBoard/useDownloadMarksPrinting";
 
 const MIN_LABEL_SIZE_CM = 8;
 const SHEET_RENDER_WIDTH_PX = 230;
@@ -292,12 +293,17 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
     unplacedCount === 0 &&
     tileFileEntries.length === tiles.length;
 
+  // The downloaded sheets move their waiting lines to «Печатается» (owner, 2026-12-19).
+  const { moved, markDownloaded } = useDownloadMarksPrinting();
+
   const handleDownloadPdf = useCallback(async () => {
     if (!canDownloadPdf || !result || !spec) return;
     setPdfError(null);
     setPdfLoading(true);
     const sheets = result.sheets.map((s) => s.placements);
     const orderNumbers = filteredLines.map((l) => l.orderNumber);
+    const onSheets = filteredLines;
+    let downloaded = false;
     try {
       if (usesGalleryWrap) {
         // Canvas: mirrored pixels need sharp and the edge is read from the order — the server builds and stores the PDF.
@@ -317,6 +323,7 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
         document.body.appendChild(anchor);
         anchor.click();
         anchor.remove();
+        downloaded = true;
         return;
       }
       const { buildSheetLayoutPdfInBrowser } = await import("@/lib/largeFormat/buildRollLayoutPdfClient");
@@ -336,12 +343,15 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
       anchor.download = fileName;
       anchor.click();
       URL.revokeObjectURL(url);
+      downloaded = true;
     } catch (err) {
       setPdfError(err instanceof Error ? err.message : wb.layoutPdfError);
     } finally {
       setPdfLoading(false);
+      if (downloaded) await markDownloaded(onSheets);
     }
   }, [
+    markDownloaded,
     canDownloadPdf,
     result,
     spec,
@@ -558,6 +568,7 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
               {confirmMessage}
             </p>
           )}
+          <DownloadMovedNotice moved={moved} />
           {canConfirmSheets && !confirmMessage && (
             <p className="text-[11px] text-gray-500">{wb.layoutConfirmSheetsHint}</p>
           )}

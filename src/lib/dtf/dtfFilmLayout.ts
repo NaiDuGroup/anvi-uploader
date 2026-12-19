@@ -185,19 +185,31 @@ export function pickFilmLines(
 }
 
 /**
- * UV-DTF film downloaded (owner, 2026-12-18): the ticked lines that were
- * waiting («Ждёт») go to «Печатается», like the notebook / mug «Собрать».
- * Lines already printing / done, unticked lines and «Нужен макет» stay as they are.
+ * Film downloaded: the ticked lines of the film's kind that were waiting
+ * («Ждёт») go to «Печатается», like the notebook / mug «Собрать» — UV-DTF since
+ * 2026-12-18, the DTF film since 2026-12-19 (owner). Lines already printing /
+ * done, unticked lines and «Нужен макет» stay as they are.
  */
+export function filmLinesToMarkPrinting(
+  lines: readonly WorkshopBoardLine[],
+  selected: ReadonlySet<string>,
+  method: "dtf" | "uv_dtf",
+): WorkshopBoardLine[] {
+  const onFilm = (l: WorkshopBoardLine): boolean =>
+    method === "dtf"
+      ? l.facts.kind === "dtf"
+      : (l.facts.kind === "uv" && l.facts.data.transfer === true) || isUvDtfNotebook(l);
+  return pickFilmLines(lines, selected).filter(
+    (l) => onFilm(l) && boardLineStatus(l.status, l.lineStatus) === "SENT_TO_WORKSHOP",
+  );
+}
+
+/** UV-DTF film downloaded (owner, 2026-12-18): {@link filmLinesToMarkPrinting} for the UV-DTF film. */
 export function uvDtfLinesToMarkPrinting(
   lines: readonly WorkshopBoardLine[],
   selected: ReadonlySet<string>,
 ): WorkshopBoardLine[] {
-  return pickFilmLines(lines, selected).filter(
-    (l) =>
-      ((l.facts.kind === "uv" && l.facts.data.transfer === true) || isUvDtfNotebook(l)) &&
-      boardLineStatus(l.status, l.lineStatus) === "SENT_TO_WORKSHOP",
-  );
+  return filmLinesToMarkPrinting(lines, selected, "uv_dtf");
 }
 
 /** Gap between transfer outlines the operator may choose (mm). */
