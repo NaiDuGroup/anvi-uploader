@@ -140,6 +140,7 @@ export function FilterMenu({
     minWidthPx: 260,
     maxHeightPx: 380,
     contentKey: `${rows.length}:${query}`,
+    steady: true,
   });
 
   const openMenu = () => {
@@ -442,6 +443,7 @@ export const CreatedByFilter = memo(function CreatedByFilter({
     if (isLoading && authors.length === 0 && !q) out.push({ type: "note", key: "n-loading", label: "…" });
     for (const a of staff) out.push({ type: "option", key: a.id, value: a.id, label: a.name });
     if (bottom.length > 0) out.push({ type: "separator", key: "s-bottom" }, ...bottom);
+    if (q && !out.some((r) => r.type === "option")) return [{ type: "note", key: "empty", label: t.admin.clientPickerEmpty }];
     return out;
   }, [query, t, authors, currentUserId, isLoading]);
 

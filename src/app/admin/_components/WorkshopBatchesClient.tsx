@@ -13,7 +13,7 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, Coffee, Layers, Package, Pencil, Puzzle, Square, TreePine } from "lucide-react";
+import { ArrowLeft, BookOpen, BookOpenText, Coffee, Layers, Package, Pencil, Puzzle, Square, TreePine } from "lucide-react";
 import { exactSheetDict, puzzlesDict } from "@/lib/i18n/puzzles";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
@@ -38,10 +38,14 @@ const MugSheetLayoutTool = dynamic(
   () => import("./MugSheetLayoutTool").then((m) => m.MugSheetLayoutTool),
   { ssr: false },
 );
+const BookletA5LayoutTool = dynamic(
+  () => import("./BookletA5LayoutTool").then((m) => m.BookletA5LayoutTool),
+  { ssr: false },
+);
 
-type Tab = "notebook" | "pen" | "freepack" | "mug" | "pillow" | "puzzle" | "xmas_ball";
+type Tab = "notebook" | "pen" | "freepack" | "mug" | "booklet" | "pillow" | "puzzle" | "xmas_ball";
 
-const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "pillow", "puzzle", "xmas_ball"];
+const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "booklet", "pillow", "puzzle", "xmas_ball"];
 
 const TAB_ACCENT: Record<
   Tab,
@@ -65,6 +69,10 @@ const TAB_ACCENT: Record<
   mug: {
     icon: Coffee,
     active: "border-amber-500 bg-amber-50 text-amber-900",
+  },
+  booklet: {
+    icon: BookOpenText,
+    active: "border-sky-500 bg-sky-50 text-sky-900",
   },
   pillow: {
     icon: Square,
@@ -94,12 +102,14 @@ export default function WorkshopBatchesClient() {
   const [penRefresh, setPenRefresh] = useState(0);
   const [freepackRefresh, setFreepackRefresh] = useState(0);
   const [mugRefresh, setMugRefresh] = useState(0);
+  const [bookletRefresh, setBookletRefresh] = useState(0);
 
   const tabLabels: Record<Tab, string> = {
     notebook: s.tabNotebook,
     pen: s.tabPen,
     freepack: s.tabFreepack,
     mug: s.tabMug,
+    booklet: s.tabBooklet,
     pillow: t.pillows.sheets.historyTab,
     puzzle: puzzleText.historyTab,
     xmas_ball: ballText.historyTab,
@@ -218,6 +228,20 @@ export default function WorkshopBatchesClient() {
           onSaved={() => setMugRefresh((n) => n + 1)}
         />
         <WorkshopBatchHistoryList kind="mug" refreshKey={mugRefresh} />
+      </section>
+
+      {/* A5 spiral booklet panel */}
+      <section
+        role="tabpanel"
+        id="workshop-batches-panel-booklet"
+        aria-labelledby="workshop-batches-tab-booklet"
+        hidden={activeTab !== "booklet"}
+      >
+        <BookletA5LayoutTool
+          defaultOpen
+          onSaved={() => setBookletRefresh((n) => n + 1)}
+        />
+        <WorkshopBatchHistoryList kind="booklet" refreshKey={bookletRefresh} />
       </section>
 
       {/* Pillow panel: the A3 sheets are assembled on the workshop board, here is their history */}

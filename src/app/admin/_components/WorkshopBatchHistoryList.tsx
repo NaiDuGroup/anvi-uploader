@@ -84,6 +84,12 @@ const ACCENT: Record<WorkshopBatchKind, { border: string; bg: string; text: stri
     text: "text-red-900",
     badge: "border-red-300 bg-white/70 text-red-800",
   },
+  booklet: {
+    border: "border-sky-200",
+    bg: "bg-sky-50/30",
+    text: "text-sky-900",
+    badge: "border-sky-300 bg-white/70 text-sky-800",
+  },
 };
 
 function formatCreatedAt(iso: string, locale: string): string {
@@ -251,7 +257,7 @@ export function WorkshopBatchHistoryList({ kind, refreshKey }: Props) {
                         {it.fileName}
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-gray-500">
-                        <span>{s.historyTileCount(it.tileCount)}</span>
+                        <span>{kind === "booklet" ? s.booklet.historyPages(it.tileCount) : s.historyTileCount(it.tileCount)}</span>
                         <span aria-hidden>·</span>
                         <span>{s.historySizeKb(sizeKb)}</span>
                         <span aria-hidden>·</span>

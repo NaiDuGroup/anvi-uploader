@@ -2587,6 +2587,21 @@ export const ro: TranslationDictionary = {
     purcellPrintTitle: "PDF pentru Ricoh: pagina A4 (A4+) sau A3 (A3+), tipăriți 100 % centrat pe foaie, fără scalare. Fiecare foaie o pagină, repere CameraCut și semnătură",
     purcellCutTitle: "PDF pentru Illustrator + CameraCut: doar conturul roșu al cărților. O pagină — toate foile poziției sunt la fel",
     purcellMoreSheets: (sheets, orderSheets, perSheet) => `Purcell: ${sheets} foi în loc de ${orderSheets} (după repere ${perSheet} pe foaie)`,
+    purcellCutShape: {
+      traced: "Tăiere: după formă (fundal transparent)",
+      rect: "Tăiere: dreptunghi",
+      reasons: {
+        no_alpha: "fără fundal transparent",
+        opaque: "fundalul nu este transparent",
+        vector: "PDF — forma nu poate fi conturată",
+        empty: "fișierul nu are imagine vizibilă",
+        too_small: "cartea e prea mică pentru contur",
+        unreadable: "fișierul nu poate fi citit",
+      },
+      thin: "părțile subțiri tăiate cu bordură albă",
+      trimSized: "fișier fără margini de tăiere — tăiere la 0,3 mm în interiorul formei",
+      loading: "Tăiere: verificăm forma…",
+    },
     postcardCut: {
       label: "Tăiere",
       guillotine: "Ghilotină",
@@ -2855,11 +2870,13 @@ export const ro: TranslationDictionary = {
     tabPen: "Pixuri",
     tabFreepack: "Împachetare liberă",
     tabMug: "Căni",
+    tabBooklet: "Broșură A5",
     historyTitle: (kind) => {
       if (kind === "notebook") return "Istoric machete agende";
       if (kind === "pen") return "Istoric machete pixuri";
       if (kind === "mug") return "Istoric coli căni";
       if (kind === "pillow") return "Istoricul colilor de perne";
+      if (kind === "booklet") return "Istoric broșuri A5";
       return "Istoric machete libere";
     },
     historyEmpty:
@@ -2949,6 +2966,88 @@ export const ro: TranslationDictionary = {
       moveRight: "Dreapta",
       remove: "Elimină",
       error: "Nu s-a putut asambla coala",
+    },
+    booklet: {
+      title: "Broșură A5 pe spirală",
+      subtitle:
+        "Încarcă paginile broșurii una câte una (PNG, JPG sau PDF; un PDF cu mai multe pagini se desface singur). Pagina 1 este coperta: hârtie groasă, fișier separat. Restul paginilor formează blocul, față-verso. Colile A4+ se montează ca flyerele A5: aceleași margini de tăiere și ramă, scară 100 %. În PDF nu e nicio pagină cu capul în jos. După imprimare — o tăiere și teancurile în ordine.",
+      dropHint: "Trage paginile aici sau apasă pentru a alege",
+      dropHintActive: "Eliberează — adaug paginile la sfârșit",
+      limits: (max) => `A5 148 × 210 mm, poate cu bleed de 2–3 mm · PNG, JPG, PDF · până la ${max} pagini · mai multe fișiere se aranjează după nume`,
+      reading: (done, total) => `Citesc fișierele… ${done} / ${total}`,
+      backCover: "Ultima pagină este coperta din spate",
+      backCoverHint: "Se imprimă pe hârtie groasă împreună cu coperta, cu imprimarea în afară; partea interioară rămâne goală.",
+      copies: "Exemplare",
+      roleCover: "Copertă",
+      roleBackCover: "Coperta din spate",
+      roleInner: (page, leaf, side) => `Pag. ${page} — ${side === "front" ? "fața" : "versoul"} filei ${leaf}`,
+      spineZone: "spirală",
+      bleedLabel: "Bleed în fișier",
+      bleedNone: "Fără bleed — oglindesc marginea",
+      bleedMm: (mm) => `Bleed ${roCm(mm)} mm`,
+      pdfPageOf: (page, pages) => `PDF, pag. ${page} din ${pages}`,
+      pdfBleed: (mm) => `bleed ${roCm(Math.round(mm * 10) / 10)} mm`,
+      pdfNoBleed: "fără bleed — oglindesc marginea",
+      refusedLandscape: (name, size) =>
+        `${name}: pagină orizontală (${size}). Trebuie A5 vertical 148 × 210 mm — rotește-o în machetă și încarc-o din nou.`,
+      refusedSize: (name, size) =>
+        `${name}: dimensiunea ${size} nu este A5. Trebuie 148 × 210 mm (cu bleed 152 × 214 sau 154 × 216).`,
+      refusedUnreadable: (name) => `${name}: fișierul nu poate fi citit`,
+      refusedEncrypted: (name) => `${name}: PDF protejat — salvează-l fără parolă`,
+      refusedType: (name) => `${name}: se acceptă doar PDF, PNG sau JPG`,
+      tooMany: (max) => `Cel mult ${max} pagini într-o broșură — restul nu a fost adăugat`,
+      orderExplain: "Ordinea de sus în jos = ordinea paginilor în broșură. Fișierele noi se adaugă la sfârșit; mută-le cu săgețile.",
+      summaryPages: (pages, covers, inner, leaves) =>
+        `Pagini: ${pages} · coperți: ${covers} · interior: ${inner} pag. pe ${leaves} file`,
+      summaryBlankBack: "ultimul verso este gol",
+      summaryBlock: (sheets, runs, total) =>
+        runs === 1
+          ? `Bloc: ${sheets} coli A4+, față-verso`
+          : `Bloc: ${sheets} coli A4+ × ${runs} = ${total} coli, față-verso`,
+      summaryCover: (sheets, runs, total) =>
+        runs === 1
+          ? `Coperți: ${sheets} coli A4+, hârtie groasă, o față`
+          : `Coperți: ${sheets} coli A4+ × ${runs} = ${total} coli, hârtie groasă, o față`,
+      summaryNoBlock: "Nu sunt pagini interioare — doar coperta",
+      extraBook: (made) => `Vor ieși ${made} — unul în plus`,
+      instrTitle: "Cum se imprimă și se asamblează",
+      instrBlock:
+        "Blocul (fișierul «block»): față-verso pe hârtia interioară, scară 100 % (mărime reală). Toate paginile PDF stau drept: versourile sunt așezate pentru întoarcerea colii de la stânga la dreapta, pe latura scurtă (nu ca la flyere).",
+      instrDuplexManual:
+        "Manual: imprimă fețele (paginile impare din PDF), pune teancul înapoi întors de la stânga la dreapta, apoi imprimă versourile (paginile pare). Verifică prima coală înainte de restul.",
+      instrDuplexAuto: "Față-verso automat: «întoarcere pe latura scurtă».",
+      instrCover: (backCover) =>
+        backCover
+          ? "Coperțile (fișierul «cover»): imprimare pe o față, hârtie groasă, 100 %. Pe coală — coperta și coperta din spate."
+          : "Coperta (fișierul «cover»): imprimare pe o față, hârtie groasă, 100 %.",
+      instrStack: [
+        "Blocul se imprimă o dată. Așază teancul cu coala 1 deasupra, cu fața în sus (pe ea e pag. 2).",
+        "Taie tot teancul deodată, ca la flyerele A5.",
+        "Pune teancul A (cu pag. 2 deasupra; în PDF este jumătatea dreaptă a paginilor de față, pe margine scrie «pile A») peste teancul B — paginile vin în ordine.",
+      ],
+      instrPairs: (runs, made) => [
+        `Imprimă blocul de ${runs} ori, cu colaționare.`,
+        "Taie fiecare set întreg: ies două teancuri — fiecare este o broșură separată, cu paginile în ordine.",
+        `În total ies ${made} blocuri.`,
+      ],
+      instrCoverAssembly: (backCover) =>
+        backCover
+          ? "Deasupra — coperta cu fața în sus, apoi blocul, dedesubt — coperta din spate cu imprimarea în afară (în jos), cu partea de sus spre partea de sus a broșurii. Apoi spirala."
+          : "Deasupra — coperta cu fața în sus, sub ea blocul. Apoi spirala.",
+      instrSpine:
+        "Spirala e în stânga: textul la cel puțin 8 mm de marginea stângă a paginilor de față și de marginea dreaptă a versourilor (zona e marcată punctat pe miniaturi).",
+      cta: "Asamblează PDF",
+      busy: (done, total) => `Asamblez… ${done} / ${total}`,
+      downloadBlock: (sheets) => `Bloc — ${sheets} coli`,
+      downloadCover: (sheets) => `Copertă — ${sheets} coli`,
+      ready: "Gata, fișierele au fost descărcate. Dacă browserul nu le-a descărcat pe toate — apasă din nou:",
+      historyTooBig: "Fișierul depășește 80 MB — nu a fost salvat în istoric, doar descărcat.",
+      historyPages: (n) => `${n} pag.`,
+      clear: "Golește",
+      moveUp: "Mai sus",
+      moveDown: "Mai jos",
+      remove: "Elimină",
+      error: "Nu s-a putut asambla PDF-ul",
     },
   },
   dtf: dtfRo,

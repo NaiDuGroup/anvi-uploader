@@ -21,12 +21,12 @@ function stickers(widthCm: number, heightCm: number, quantity: number): UvLineIn
 }
 
 describe("UV-DTF stickers", () => {
-  it("sells an A3 sheet by the metre: 0.42 m × 500 = 210 retail, × 240 = 100 dealer", () => {
-    const retail = buildUvLineData(stickers(30, 42, 1), "retail", ctx);
+  it("sells a full-width 29×42 sheet by the metre: 0.42 m × 500 = 210 retail, × 240 = 100 dealer", () => {
+    const retail = buildUvLineData(stickers(29, 42, 1), "retail", ctx);
     expect(retail.technique).toBe("transfer");
     expect(retail.pricing.transferMeters).toBeCloseTo(0.42, 3);
     expect(retail.pricing.totalSellPriceMdl).toBe(210);
-    const dealer = buildUvLineData(stickers(30, 42, 1), "dealer", ctx);
+    const dealer = buildUvLineData(stickers(29, 42, 1), "dealer", ctx);
     expect(dealer.pricing.totalSellPriceMdl).toBe(100);
   });
 
@@ -37,7 +37,7 @@ describe("UV-DTF stickers", () => {
         source: "stickers",
         technique: "transfer",
         quantity,
-        zones: [{ id: "z1", placement: "as_is", widthCm: 30, heightCm: 42, whiteLayers, varnish: true }],
+        zones: [{ id: "z1", placement: "as_is", widthCm: 29, heightCm: 42, whiteLayers, varnish: true }],
       });
     }
 
@@ -91,7 +91,7 @@ describe("UV-DTF stickers", () => {
   });
 
   it("costs film A + B per metre and ink with two white layers and varnish", () => {
-    const d = buildUvLineData(stickers(30, 100, 1), "retail", ctx);
+    const d = buildUvLineData(stickers(29, 100, 1), "retail", ctx);
     expect(d.pricing.totalSellPriceMdl).toBe(500);
     expect(d.consumption.filmMeters).toBeCloseTo(1, 3);
     expect(d.costs.filmCostMdl).toBeCloseTo(19.8, 2);
@@ -106,7 +106,7 @@ describe("UV-DTF stickers", () => {
 
   it("lays many stickers out on the film width", () => {
     const d = buildUvLineData(stickers(10, 10, 20), "retail", ctx);
-    // Two 10 cm stickers fit across 30 cm with the gap: 10 rows ≈ 1.05 m.
+    // Two 10 cm stickers fit across 29 cm with the gap: 10 rows ≈ 1.05 m.
     expect(d.pricing.transferMeters!).toBeGreaterThan(1);
     expect(d.pricing.transferMeters!).toBeLessThan(1.1);
   });
@@ -143,7 +143,7 @@ describe("UV-DTF stickers", () => {
 
 describe("UV-DTF draft", () => {
   it("starts stickers with two white layers and varnish, and round-trips through a saved line", () => {
-    const draft = { ...emptyUvStickersDraft(), zones: emptyUvStickersDraft().zones.map((z) => ({ ...z, widthStr: "30", heightStr: "42" })) };
+    const draft = { ...emptyUvStickersDraft(), zones: emptyUvStickersDraft().zones.map((z) => ({ ...z, widthStr: "29", heightStr: "42" })) };
     expect(draft.zones[0]).toMatchObject({ whiteLayers: 2, varnish: true, primer: false });
     const input = uvDraftToInput(draft);
     expect(input).toMatchObject({ source: "stickers", technique: "transfer" });

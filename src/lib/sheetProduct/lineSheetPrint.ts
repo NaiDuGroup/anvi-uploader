@@ -21,7 +21,7 @@ import type { SheetPdfPage } from "@/lib/businessCard/businessCardSheetPdf";
 import { businessCardTrimSize } from "@/lib/businessCard/parseBusinessCardLineData";
 import type { BusinessCardLineData } from "@/lib/businessCard/types";
 import { buildCutFrameCutPdf } from "@/lib/largeFormat/cutFramePdf";
-import { roundedRectPath } from "@/lib/largeFormat/contourGeometry";
+import { polygonPath, roundedRectPath, type PathOp } from "@/lib/largeFormat/contourGeometry";
 import type { CutFramePlan } from "@/lib/largeFormat/lfCutFrames";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import {
@@ -39,6 +39,7 @@ import {
   purcellSlugPlacement,
   type PostcardSides,
 } from "@/lib/postcard/postcardGang";
+import { postcardCutShape, type PostcardCutShape } from "@/lib/postcard/postcardCutShape";
 import { sheetProductConfig, type SheetProductType } from "./sheetProductConfig";
 import {
   BUTT_MARK_WIDTH_PT,
@@ -339,14 +340,61 @@ export function postcardCutContoursMm(cut: PostcardCutLayout, bleedMm = POSTCARD
   }));
 }
 
-/** CUT pdf of a Purcell postcard line: one cut-plane page, closed red 1 pt paths only. */
+/**
+ * Cut shape of a Purcell postcard line: traced from the FRONT file when it
+ * has real transparency (the trim shape: the visible outline moved inward by
+ * the bleed), else the trim rectangle ({@link postcardCutShape}). Laid in the
+ * footprint exactly as {@link renderSheetLineRasters} places the artwork.
+ */
+export async function sheetLinePostcardCutShape(
+  line: Pick<SheetPrintLine, "productType" | "orderNumber" | "data" | "files">,
+  geometry: SheetLineGeometry,
+  /** The front file's bytes, when the caller already has them. */
+  frontBuffer?: Buffer,
+): Promise<PostcardCutShape> {
+  const cut = geometry.cut;
+  const first = cut?.planePlacements[0];
+  const slot = geometry.layout.placements[0];
+  if (!cut || !first || !slot) return { kind: "rect", reason: "empty" };
+  const { front } = sheetLineArtwork(line);
+  const buffer = frontBuffer ?? (await readOrderFileBuffer(front.fileUrl).catch(() => null));
+  if (!buffer || buffer.byteLength === 0) {
+    throw new SheetPrintError("file_load_failed", `Не удалось загрузить файл «${front.fileName}» заказа №${line.orderNumber} — перезагрузите файл`, 422);
+  }
+  const config = sheetProductConfig(line.productType);
+  return postcardCutShape({
+    buffer,
+    fileName: front.fileName,
+    footprintMm: { widthMm: first.widthMm, heightMm: first.heightMm },
+    placement: { widthCm: slot.widthCm, heightCm: slot.heightCm, rotated: slot.rotated },
+    trim: businessCardTrimSize(line.data),
+    bleedCm: line.data.bleedCm ?? config.bleedCm,
+    artworkFit: line.data.artworkFit ?? "fill",
+    generatesMissingBleed: config.generatesMissingBleed,
+  });
+}
+
+/** Footprint-local cut path of one card: the traced shape, else the trim rectangle. */
+export function postcardCardCutPath(shape: PostcardCutShape | null | undefined, footprint: { widthMm: number; heightMm: number }, bleedMm: number): PathOp[] {
+  if (shape?.kind === "traced") return shape.loops.flatMap((l) => polygonPath(l));
+  return roundedRectPath(bleedMm, bleedMm, footprint.widthMm - bleedMm, footprint.heightMm - bleedMm, 0);
+}
+
+/**
+ * CUT pdf of a Purcell postcard line: one cut-plane page, closed red 1 pt
+ * paths only — the trim rectangle of every card, or (`shape` traced) the
+ * card's shape at the same place as the PRINT draws its artwork.
+ */
 export async function buildPostcardCutPdf(input: {
   cut: PostcardCutLayout;
   orderNumber: number;
   orderLineId: string;
   bleedMm?: number;
+  shape?: PostcardCutShape | null;
 }): Promise<Uint8Array> {
-  const rects = postcardCutContoursMm(input.cut, input.bleedMm);
+  const bleedMm = input.bleedMm ?? POSTCARD_BLEED_CM * 10;
+  // Footprints (not trims): the path is footprint-local, the trim `bleedMm` inside.
+  const cards = input.cut.planePlacements;
   const plan: CutFramePlan = {
     frameWidthMm: input.cut.plane.widthMm,
     frameLengthMm: input.cut.plane.heightMm,
@@ -359,7 +407,7 @@ export async function buildPostcardCutPdf(input: {
         lengthMm: input.cut.plane.heightMm,
         groups: [],
         fileIds: ["card"],
-        placements: rects.map((r, i) => ({
+        placements: cards.map((r, i) => ({
           tileId: `c${i}`,
           fileId: "card",
           orderLineId: input.orderLineId,
@@ -378,7 +426,7 @@ export async function buildPostcardCutPdf(input: {
     frameIndex: 0,
     frameLabel: "",
     artworkSizeMm: (p) => ({ widthMm: p.widthMm, heightMm: p.heightMm }),
-    cutPath: (p) => roundedRectPath(0, 0, p.widthMm, p.heightMm, 0),
+    cutPath: (p) => postcardCardCutPath(input.shape, p, bleedMm),
   });
 }
 

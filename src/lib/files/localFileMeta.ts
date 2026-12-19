@@ -105,6 +105,33 @@ export function parseJpegHead(b: Uint8Array): RasterHead | null {
   return null;
 }
 
+/** JPEG EXIF orientation (1–8; 1 = as stored, also when there is none). */
+export function parseJpegOrientation(b: Uint8Array): number {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return 1;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let p = 2;
+  while (p + 4 <= b.length) {
+    if (b[p] !== 0xff) {
+      p++;
+      continue;
+    }
+    const marker = b[p + 1];
+    if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01 || marker === 0xff) {
+      p += marker === 0xff ? 1 : 2;
+      continue;
+    }
+    const len = v.getUint16(p + 2);
+    const seg = p + 4;
+    if (marker === 0xe1 && b[seg] === 0x45 && b[seg + 1] === 0x78 && b[seg + 2] === 0x69 && b[seg + 3] === 0x66) {
+      const o = exifResolution(v, seg + 6, Math.min(b.length, p + 2 + len)).orientation;
+      return o >= 1 && o <= 8 ? o : 1;
+    }
+    if (marker === 0xda || (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)) break;
+    p += 2 + len;
+  }
+  return 1;
+}
+
 async function bitmapSize(file: File): Promise<{ width: number; height: number } | null> {
   if (typeof createImageBitmap !== "function") return null;
   try {

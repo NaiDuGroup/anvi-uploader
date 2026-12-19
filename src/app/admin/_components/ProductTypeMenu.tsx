@@ -147,6 +147,7 @@ export function ProductTypeMenu({
     minWidthPx: POPOVER_MIN_WIDTH_PX,
     maxHeightPx: POPOVER_MAX_HEIGHT_PX,
     contentKey: `${query}`,
+    steady: true,
     swallowOutsideTap: true,
   });
 

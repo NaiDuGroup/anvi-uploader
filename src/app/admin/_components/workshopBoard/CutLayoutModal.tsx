@@ -18,6 +18,7 @@ import { LineSelectionPanel } from "../LayoutPlannerModal";
 import type { WorkshopBoardGroup } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import type { TranslationDictionary } from "@/lib/i18n/types";
+import { DownloadMovedNotice, useDownloadMarksPrinting } from "./useDownloadMarksPrinting";
 
 type CutT = TranslationDictionary["workshopBoard"]["cutLayout"];
 
@@ -344,6 +345,17 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
   }, [previews, plan, c]);
   const pieces = plan?.frames.reduce((s, f) => s + f.placements.length, 0) ?? 0;
 
+  // A frame's PRINT file moves the waiting lines on it to «Печатается» (owner, 2026-12-19);
+  // the CUT file does not (as the sticker / postcard Purcell CUT buttons).
+  const printing = useDownloadMarksPrinting();
+  const markFramesPrinted = async (frameIndexes: readonly number[]): Promise<void> => {
+    if (!plan || frameIndexes.length === 0) return;
+    const ids = new Set(
+      plan.frames.filter((f) => frameIndexes.includes(f.index)).flatMap((f) => f.placements.map((p) => p.orderLineId)),
+    );
+    await printing.markDownloaded(lines.filter((l) => ids.has(l.orderLineId)));
+  };
+
   async function downloadOne(frameIndex: number, kind: "print" | "cut"): Promise<void> {
     if (!plan) return;
     const { downloadUrl } = await postCutFrame<{ downloadUrl: string }>(
@@ -358,6 +370,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
     setError(null);
     try {
       await downloadOne(frameIndex, kind);
+      if (kind === "print") await markFramesPrinted([frameIndex]);
     } catch (e) {
       setError(e instanceof Error ? e.message : c.errBuild);
     } finally {
@@ -374,10 +387,12 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
     setBusy("all");
     setError(null);
     setProgress({ done: 0, total: jobs.length });
+    const printed: number[] = [];
     try {
       for (let i = 0; i < jobs.length; i++) {
         const [idx, kind] = jobs[i]!;
         await downloadOne(idx, kind);
+        if (kind === "print") printed.push(idx);
         setProgress({ done: i + 1, total: jobs.length });
         // Let the browser start the download before the next one.
         await new Promise((r) => setTimeout(r, 400));
@@ -388,6 +403,8 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
       setBusy(null);
       setProgress(null);
     }
+    // Frames whose PRINT got out, even when a later file failed.
+    await markFramesPrinted(printed);
   }
 
   const title = c.title;
@@ -534,6 +551,7 @@ export function CutLayoutModal({ group, onClose }: { group: WorkshopBoardGroup; 
           </div>
         )}
         {error && <p className="mb-2 text-[11px] text-red-600">{error}</p>}
+        <DownloadMovedNotice moved={printing.moved} className="mb-2 space-y-0.5 text-[11px]" />
 
         {lines.length === 0 ? (
           <p className="text-xs text-gray-500">{c.noLines}</p>

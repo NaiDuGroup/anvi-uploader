@@ -82,7 +82,7 @@ export const DEFAULT_UV_SETTINGS: UvSettings = {
   uvDtfDealerPerMeterMdl: 240,
   uvDtfMinimumRetailMdl: 100,
   uvDtfMinimumDealerMdl: 50,
-  uvDtfPrintableWidthCm: 30,
+  uvDtfPrintableWidthCm: 29,
   uvDtfGapCm: 0.5,
   uvDtfRoundToMdl: 5,
 };

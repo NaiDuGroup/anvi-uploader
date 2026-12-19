@@ -42,6 +42,8 @@ import {
 import { FillerTileDialog, FillerTiles, FillersPanel } from "./workshopBoard/LayoutFillers";
 import { useLayoutFillers } from "./workshopBoard/useLayoutFillers";
 import { fillerErrorText } from "./library/fillers/fillersClient";
+import { DownloadMovedNotice, useDownloadMarksPrinting } from "./workshopBoard/useDownloadMarksPrinting";
+import { rollLayoutLineIds } from "@/lib/workshopBoard/downloadMarksPrinting";
 
 // ─── Colour palette for tiles (cycled by order number) ────────────────────────
 
@@ -823,6 +825,9 @@ export function LayoutPlannerModal({
   });
   const [fillerTileId, setFillerTileId] = useState<string | null>(null);
 
+  // A downloaded part moves its waiting lines to «Печатается» (owner, 2026-12-19).
+  const printing = useDownloadMarksPrinting();
+
   /** Downloads the given parts (all of them for a ≤ 5 m layout: one file). */
   const downloadParts = async (partIndexes: readonly number[]) => {
     if (!canDownloadPdf) return;
@@ -951,6 +956,20 @@ export function LayoutPlannerModal({
       setPdfLoading(false);
       setPdfProgress(null);
       setBusyPart(null);
+    }
+    if (downloaded.length > 0) {
+      // The order lines on the downloaded parts (a line on several parts moves with the first one downloaded;
+      // a cut frame stands for the lines on it; own filler pictures are no order lines).
+      const lineIds = rollLayoutLineIds(
+        downloaded.flatMap((i) => layoutParts[i]!.placements.map((p) => p.tileId)),
+        cutFrames.plan
+          ? {
+              prefix: CUT_FRAME_TILE_PREFIX,
+              lineIdsByFrame: new Map(cutFrames.plan.frames.map((f) => [f.index, f.orderLineIds])),
+            }
+          : null,
+      );
+      await printing.markDownloaded(filteredLines.filter((l) => lineIds.has(l.orderLineId)));
     }
   };
 
@@ -1269,6 +1288,7 @@ export function LayoutPlannerModal({
               {confirmMessage}
             </p>
           )}
+          <DownloadMovedNotice moved={printing.moved} />
           <div className="flex flex-wrap items-center justify-end gap-2">
             {rollChoice && (
               <Button

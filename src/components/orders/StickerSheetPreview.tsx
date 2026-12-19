@@ -14,6 +14,9 @@ import { stickerCornerRadiusMm, type StickerSheetPreviewData } from "@/lib/stick
  * grid with its real shapes, margins and gap — cells kept clear of the marks
  * stay empty. Optional artwork fills every sticker (turned like on the
  * sheet); `cutPathD` (piece-local mm) draws the traced cut line.
+ * `artPlaced`: the artwork and cut line are already in the slot's own
+ * orientation (Purcell postcards: one card as the sheet places it), drawn
+ * without a turn, and the cut line is drawn for any shape.
  */
 export function StickerSheetPreview({
   data,
@@ -23,6 +26,7 @@ export function StickerSheetPreview({
   maxHeightPx = 180,
   fillColor = "#ecfccb",
   cellArt,
+  artPlaced = false,
 }: {
   data: StickerSheetPreviewData;
   imageUrl?: string | null;
@@ -34,6 +38,8 @@ export function StickerSheetPreview({
   maxHeightPx?: number;
   /** Piece fill without artwork (postcards use their own tint). */
   fillColor?: string;
+  /** Artwork / cut line given in the slot's orientation (no turn); the cut line is drawn for any shape. */
+  artPlaced?: boolean;
 }): ReactElement {
   // Work in millimetres.
   const W = data.sheetWidthCm * 10;
@@ -44,7 +50,7 @@ export function StickerSheetPreview({
   const gap = data.gapCm * 10;
   const x0 = data.marginXCm * 10;
   const y0 = data.marginYCm * 10;
-  const rotated = data.rotated === true;
+  const rotated = data.rotated === true && !artPlaced;
   // Sticker as ordered (artwork orientation).
   const artW = rotated ? slotH : slotW;
   const artH = rotated ? slotW : slotH;
@@ -90,7 +96,7 @@ export function StickerSheetPreview({
   });
 
   function cellShape(key: string, x: number, y: number, imageUrl: string | null, cutPathD: string | null): ReactElement {
-    const traced = data.shape === "contour" && !!cutPathD;
+    const traced = (data.shape === "contour" || artPlaced) && !!cutPathD;
     return (
     <>
       {imageUrl ? (

@@ -53,7 +53,10 @@ import { canDealerModifyOrder, dealerOrderActionsState } from "@/lib/dealerOrder
 import { checkLineStatusSync } from "@/lib/orderLineStatusCheck";
 import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
 import { markLinesPrinting } from "@/lib/workshopBoard/lineStatusClient";
-import { uvDtfLinesToMarkPrinting } from "@/lib/dtf/dtfFilmLayout";
+import { filmLinesToMarkPrinting, uvDtfLinesToMarkPrinting } from "@/lib/dtf/dtfFilmLayout";
+import { boardLinesByKey, rollLayoutLineIds, waitingLinesToMarkPrinting } from "@/lib/workshopBoard/downloadMarksPrinting";
+import { POST as postCutFramePdf } from "@/app/api/workshop-board/cut-frame-pdf/route";
+import type { WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import {
   filterMugTilesReadyForBatch,
   flattenMugSectionTiles,
@@ -101,6 +104,7 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     {} as never;
   const phone = `+3735${stamp}1`;
   const createdIds: string[] = [];
+  const extraMaterials: TestLfMaterial[] = [];
 
   beforeAll(async () => {
     mugId = (await createTestMug(200, { sellPrice: 100, skuPrefix: "IT-LSB" })).id;
@@ -135,6 +139,7 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     await cleanupTestMugs([mugId]);
     await cleanupTestNotebook(notebookId);
     await cleanupTestLfMaterial(lf);
+    for (const m of extraMaterials) await cleanupTestLfMaterial(m);
     await prisma.user.deleteMany({ where: { id: { in: Object.values(users).map((u) => u.id) } } });
     await prisma.studioCustomer.deleteMany({ where: { id: dealerCustomerId } });
     await prisma.$disconnect();
@@ -666,6 +671,178 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     });
     expect(r.status).toBe(200);
     await expectState(o.id, "WORKSHOP_PRINTING", ["WAITING", "PRINTING", "WAITING"]);
+  });
+
+  // ─── Layout downloads → «Печатается» (owner 2026-12-19: DTF film, ШФ roll, VATMAN sheets, cut PRINT) ───
+
+  /** One order with one line written straight to the DB (status of the line + derived order status). */
+  async function rawOneLineOrder(
+    tag: string,
+    line: Record<string, unknown> & { productType: string },
+    lineStatus: "WAITING" | "PRINTING" | "DONE" | "NEEDS_LAYOUT",
+    opts: { clientId?: string; price?: number | null } = {},
+  ): Promise<{ id: string; line: string }> {
+    const order = await prisma.order.create({
+      data: {
+        phone,
+        clientName: `IT lsb ${tag} ${stamp}`,
+        productType: line.productType,
+        status: lineStatus === "PRINTING" ? "WORKSHOP_PRINTING" : lineStatus === "DONE" ? "WORKSHOP_READY" : "SENT_TO_WORKSHOP",
+        isWorkshop: true,
+        sentToWorkshopBy: users.workshop.id,
+        ...(opts.clientId ? { clientId: opts.clientId } : {}),
+        price: opts.price === undefined ? 300 : opts.price,
+        publicToken: `it-lsb-${tag}-${stamp}-${Math.random().toString(36).slice(2)}`,
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      },
+    });
+    createdIds.push(order.id);
+    const row = await prisma.orderLine.create({
+      data: { orderId: order.id, sortOrder: 0, productionStatus: lineStatus, ...line } as never,
+    });
+    return { id: order.id, line: row.id };
+  }
+
+  async function boardLinesOf(orderIds: readonly string[]): Promise<{ lines: WorkshopBoardLine[]; live: Map<string, WorkshopBoardLine> }> {
+    const board = await fetchWorkshopBoardData({ id: users.workshop.id, name: "w", role: "workshop" }, { search: phone });
+    const all = board.sections.flatMap((s) => s.groups.flatMap((g) => g.lines));
+    return { lines: all.filter((l) => orderIds.includes(l.orderId)), live: boardLinesByKey(board) };
+  }
+
+  /** A large-format line copied from the banner of a fresh 3-line order (real snapshot data). */
+  async function lfLineData(): Promise<Record<string, unknown>> {
+    const o = await threeLineOrder();
+    const row = await prisma.orderLine.findUniqueOrThrow({ where: { id: o.banner }, select: { largeFormatLineData: true } });
+    return row.largeFormatLineData as Record<string, unknown>;
+  }
+
+  it("DTF film downloaded: ticked waiting DTF lines go to «Печатается»; printing / unticked / «Нужен макет» stay", async () => {
+    const dtfLine = {
+      productType: "dtf_apparel",
+      dtfLineData: {
+        version: 1,
+        garment: { garmentProductId: "it-lsb", kind: "tshirt", name: "IT T-shirt", colorName: "белый", colorHex: null },
+        sizes: [{ garmentVariantId: "it-lsb-m", size: "M", quantity: 2, unitSellPriceMdl: 100, unitCostMdl: 0 }],
+        zones: [],
+        consumption: {},
+        pricing: {},
+        costs: {},
+      },
+    };
+    const waiting = await rawOneLineOrder("dtf-w", dtfLine, "WAITING");
+    const waiting2 = await rawOneLineOrder("dtf-w2", dtfLine, "WAITING");
+    const printing = await rawOneLineOrder("dtf-p", dtfLine, "PRINTING");
+    const unticked = await rawOneLineOrder("dtf-u", dtfLine, "WAITING");
+    const held = await rawOneLineOrder("dtf-h", dtfLine, "NEEDS_LAYOUT");
+    const ids = [waiting, waiting2, printing, unticked, held];
+    const { lines } = await boardLinesOf(ids.map((o) => o.id));
+    expect(lines.map((l) => l.facts.kind)).toEqual(["dtf", "dtf", "dtf", "dtf", "dtf"]);
+    const ticked = new Set([waiting.line, waiting2.line, printing.line, held.line]);
+    const toPrinting = filmLinesToMarkPrinting(lines, ticked, "dtf");
+    expect(toPrinting.map((l) => l.orderLineId).sort()).toEqual([waiting.line, waiting2.line].sort());
+    // Not the UV-DTF film's lines.
+    expect(filmLinesToMarkPrinting(lines, ticked, "uv_dtf")).toEqual([]);
+    stubFetchToRoutes();
+    // Two orders on one film: one call each.
+    expect(await markLinesPrinting(toPrinting)).toEqual({ updated: 2, failed: 0, linesUpdated: 2 });
+    await expectState(waiting.id, "WORKSHOP_PRINTING", ["PRINTING"]);
+    await expectState(waiting2.id, "WORKSHOP_PRINTING", ["PRINTING"]);
+    await expectState(printing.id, "WORKSHOP_PRINTING", ["PRINTING"]);
+    await expectState(unticked.id, "SENT_TO_WORKSHOP", ["WAITING"]);
+    await expectState(held.id, "SENT_TO_WORKSHOP", ["NEEDS_LAYOUT"]);
+    expect((await logs(waiting.id)).map((l) => l.action)).toContain("line_status_changed");
+    expect(await logs(unticked.id)).toEqual([]);
+  });
+
+  it("ШФ roll downloaded: lines on the downloaded part move; a line printed meanwhile and one on another part stay", async () => {
+    const o1 = await threeLineOrder();
+    const o2 = await threeLineOrder();
+    const o3 = await threeLineOrder();
+    await setLines(o2.id, [o2.banner], "DONE");
+    // The modal's copy of the group: taken when it opened, o2's banner still waiting there.
+    const { lines, live } = await boardLinesOf([o1.id, o2.id, o3.id]);
+    const modalCopy = lines
+      .filter((l) => l.facts.kind === "lf")
+      .map((l) => (l.orderLineId === o2.banner ? { ...l, status: "SENT_TO_WORKSHOP", lineStatus: "WAITING" } : l));
+    expect(modalCopy).toHaveLength(3);
+    // Part 1 of 2 holds o1's and o2's tiles (+ an own filler picture); o3 is on part 2.
+    const onPart = rollLayoutLineIds([`${o1.banner}::1`, `${o2.banner}::1`, "filler-tile"], null);
+    const toPrinting = waitingLinesToMarkPrinting(modalCopy.filter((l) => onPart.has(l.orderLineId)), live);
+    expect(toPrinting.map((l) => l.orderLineId)).toEqual([o1.banner]);
+    stubFetchToRoutes();
+    expect(await markLinesPrinting(toPrinting)).toEqual({ updated: 1, failed: 0, linesUpdated: 1 });
+    await expectState(o1.id, "WORKSHOP_PRINTING", ["WAITING", "WAITING", "PRINTING"]);
+    await expectState(o2.id, "WORKSHOP_PRINTING", ["WAITING", "WAITING", "DONE"]);
+    await expectState(o3.id, "SENT_TO_WORKSHOP", ["WAITING", "WAITING", "WAITING"]);
+    // The second download of the same part: nothing left to move.
+    const again = await boardLinesOf([o1.id]);
+    expect(waitingLinesToMarkPrinting(again.lines.filter((l) => onPart.has(l.orderLineId)), again.live)).toEqual([]);
+  });
+
+  it("VATMAN sheet layout downloaded: the sheet lines move; an unpriced dealer order is refused (price_required) and counted", async () => {
+    const sheetMaterial = await createTestLfMaterial(`IT LSB VATMAN ${stamp}`, { stockLm: 0 });
+    extraMaterials.push(sheetMaterial);
+    const data = await lfLineData();
+    const line = { productType: "large_format_print", largeFormatMaterialId: sheetMaterial.id, largeFormatLineData: data };
+    const priced = await rawOneLineOrder("sheet-ok", line, "WAITING");
+    const unpriced = await rawOneLineOrder("sheet-noprice", line, "WAITING", { clientId: dealerCustomerId, price: null });
+    await prisma.largeFormatMaterial.update({
+      where: { id: sheetMaterial.id },
+      data: { materialForm: "sheet", sheetWidthCm: 61, sheetHeightCm: 86 },
+    });
+    const { lines, live } = await boardLinesOf([priced.id, unpriced.id]);
+    expect(lines.map((l) => (l.facts.kind === "lf" ? (l.facts.data.sheets?.sheetWidthCm ?? null) : null))).toEqual([61, 61]);
+    const toPrinting = waitingLinesToMarkPrinting(lines, live);
+    expect(toPrinting).toHaveLength(2);
+    stubFetchToRoutes();
+    expect(await markLinesPrinting(toPrinting)).toEqual({ updated: 1, failed: 1, linesUpdated: 1 });
+    await expectState(priced.id, "WORKSHOP_PRINTING", ["PRINTING"]);
+    await expectState(unpriced.id, "SENT_TO_WORKSHOP", ["WAITING"]);
+    expect(await logs(unpriced.id)).toEqual([]);
+  });
+
+  it("«Раскладка резки»: a frame's PRINT moves the lines on that frame (also as a roll tile)", async () => {
+    const data = await lfLineData();
+    // Small stickers: they fit the 370 mm cut frame.
+    const cutData = { ...data, printWidthCm: 5, printHeightCm: 5, quantity: 2, contourCut: { enabled: true, shape: "rect", outline: false } };
+    const line = { productType: "large_format_print", largeFormatMaterialId: lf.id, largeFormatLineData: cutData };
+    const withFile = async (o: { id: string; line: string }, i: number) => {
+      await prisma.file.create({
+        data: {
+          orderId: o.id,
+          orderLineId: o.line,
+          fileName: `cut-${i}.png`,
+          fileUrl: `uploads/it-lsb/cut-${stamp}-${i}.png`,
+          copies: 1,
+          color: "color",
+          paperType: "large_format",
+        },
+      });
+      return o;
+    };
+    const a = await withFile(await rawOneLineOrder("cut-a", line, "WAITING"), 1);
+    const b = await withFile(await rawOneLineOrder("cut-b", line, "WAITING"), 2);
+    const { lines, live } = await boardLinesOf([a.id, b.id]);
+    expect(lines.every((l) => l.facts.kind === "lf" && l.facts.data.contourCut)).toBe(true);
+
+    cookieJar.admin = users.workshop.token;
+    const res = await postCutFramePdf(req("/api/workshop-board/cut-frame-pdf", "POST", { kind: "plan", orderLineIds: [a.line, b.line] }));
+    const plan = (await res.json()) as { frames: Array<{ index: number; placements: Array<{ orderLineId: string }> }> };
+    cookieJar.admin = null;
+    expect(res.status, JSON.stringify(plan)).toBe(200);
+    expect(plan.frames.length).toBeGreaterThan(0);
+
+    stubFetchToRoutes();
+    // PRINT of frame 0 (the modal) = the frame tile on the roll layout (`cutframe::0`).
+    const onFrame = rollLayoutLineIds(["cutframe::0"], {
+      prefix: "cutframe::",
+      lineIdsByFrame: new Map(plan.frames.map((f) => [f.index, [...new Set(f.placements.map((p) => p.orderLineId))]])),
+    });
+    expect([...onFrame].sort()).toEqual([a.line, b.line].sort());
+    const toPrinting = waitingLinesToMarkPrinting(lines.filter((l) => onFrame.has(l.orderLineId)), live);
+    expect(await markLinesPrinting(toPrinting)).toEqual({ updated: 2, failed: 0, linesUpdated: 2 });
+    await expectState(a.id, "WORKSHOP_PRINTING", ["PRINTING"]);
+    await expectState(b.id, "WORKSHOP_PRINTING", ["PRINTING"]);
   });
 
   it("all orders this suite touched pass the invariant check", async () => {
