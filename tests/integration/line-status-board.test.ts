@@ -801,6 +801,20 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     expect(await logs(unpriced.id)).toEqual([]);
   });
 
+  it("layout download of a staff goods order without a price: refused like any print (staff «Без цены» guard)", async () => {
+    const data = await lfLineData();
+    const line = { productType: "large_format_print", largeFormatMaterialId: lf.id, largeFormatLineData: data };
+    const staffUnpriced = await rawOneLineOrder("roll-staff-noprice", line, "WAITING", { price: null });
+    await prisma.order.update({ where: { id: staffUnpriced.id }, data: { createdBy: users.admin.id } });
+    const { lines, live } = await boardLinesOf([staffUnpriced.id]);
+    const toPrinting = waitingLinesToMarkPrinting(lines, live);
+    expect(toPrinting).toHaveLength(1);
+    stubFetchToRoutes();
+    expect(await markLinesPrinting(toPrinting)).toEqual({ updated: 0, failed: 1, linesUpdated: 0 });
+    await expectState(staffUnpriced.id, "SENT_TO_WORKSHOP", ["WAITING"]);
+    expect(await logs(staffUnpriced.id)).toEqual([]);
+  });
+
   it("«Раскладка резки»: a frame's PRINT moves the lines on that frame (also as a roll tile)", async () => {
     const data = await lfLineData();
     // Small stickers: they fit the 370 mm cut frame.
