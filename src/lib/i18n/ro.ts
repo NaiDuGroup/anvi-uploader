@@ -3023,6 +3023,11 @@ export const ro: TranslationDictionary = {
       refusedUnreadable: (name) => `${name}: fișierul nu poate fi citit`,
       refusedEncrypted: (name) => `${name}: PDF protejat — salvează-l fără parolă`,
       refusedType: (name) => `${name}: se acceptă doar PDF, PNG sau JPG`,
+      refusedPdfWhole: (name, bad, pages) => {
+        const one = bad.length === 1;
+        return `${name}: fișierul nu a fost adăugat — ${one ? "pagina" : "paginile"} ${bad.join(", ")} din ${pages} nu ${one ? "se potrivește" : "se potrivesc"}. Fără ${one ? "ea" : "ele"} toate paginile următoare s-ar deplasa, iar fețele și versourile s-ar inversa. Corectați ${one ? "pagina" : "paginile"} și încărcați PDF-ul din nou.`;
+      },
+      pageFitted: (pct, mm) => `proporțiile diferă de A5 cu ${roCm(pct)} % — pagina e încadrată întreagă, margini de ${roCm(mm)} mm`,
       tooMany: (max) => `Cel mult ${max} pagini într-o broșură — restul nu a fost adăugat`,
       orderExplain: "Ordinea de sus în jos = ordinea paginilor în broșură. Fișierele noi se adaugă la sfârșit; mută-le cu săgețile.",
       summaryPages: (pages, covers, inner, leaves) =>

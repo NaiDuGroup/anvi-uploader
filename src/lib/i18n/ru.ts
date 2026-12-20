@@ -3227,6 +3227,11 @@ export const ru: TranslationDictionary = {
       refusedUnreadable: (name) => `${name}: файл не читается`,
       refusedEncrypted: (name) => `${name}: PDF защищён — сохраните его без пароля`,
       refusedType: (name) => `${name}: подходят только PDF, PNG или JPG`,
+      refusedPdfWhole: (name, bad, pages) => {
+        const one = bad.length === 1;
+        return `${name}: файл не добавлен — стр. ${bad.join(", ")} из ${pages} не ${one ? "подходит" : "подходят"}. Без ${one ? "неё" : "них"} все следующие страницы сдвинулись бы, и лица с оборотами поменялись бы местами. Исправьте ${one ? "страницу" : "страницы"} и загрузите PDF снова.`;
+      },
+      pageFitted: (pct, mm) => `пропорции отличаются от A5 на ${ruCm(pct)} % — страница вписана целиком, поля по ${ruCm(mm)} мм`,
       tooMany: (max) => `В книжке не больше ${max} страниц — лишние не добавлены`,
       orderExplain: "Порядок сверху вниз = порядок страниц в книжке. Новые файлы встают в конец, переставляйте стрелками.",
       summaryPages: (pages, covers, inner, leaves) =>

@@ -3404,6 +3404,10 @@ export interface TranslationDictionary {
       refusedUnreadable: (name: string) => string;
       refusedEncrypted: (name: string) => string;
       refusedType: (name: string) => string;
+      /** A multi-page PDF with refused pages is not added at all (later pages would shift). Pages are 1-based. */
+      refusedPdfWhole: (name: string, refusedPages: number[], pages: number) => string;
+      /** Per page: other proportions than A5 — fitted whole and centred, `mm` blank on two sides. */
+      pageFitted: (offPct: number, mm: number) => string;
       tooMany: (max: number) => string;
       orderExplain: string;
       /** Summary line pieces. */

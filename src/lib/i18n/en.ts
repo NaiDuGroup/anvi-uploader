@@ -3000,6 +3000,11 @@ export const en: TranslationDictionary = {
       refusedUnreadable: (name) => `${name}: the file cannot be read`,
       refusedEncrypted: (name) => `${name}: the PDF is protected — save it without a password`,
       refusedType: (name) => `${name}: only PDF, PNG or JPG`,
+      refusedPdfWhole: (name, bad, pages) => {
+        const one = bad.length === 1;
+        return `${name}: file not added — ${one ? "page" : "pages"} ${bad.join(", ")} of ${pages} ${one ? "does" : "do"} not fit. Without ${one ? "it" : "them"} every later page would shift and fronts and backs would swap. Fix the ${one ? "page" : "pages"} and upload the PDF again.`;
+      },
+      pageFitted: (pct, mm) => `proportions differ from A5 by ${pct}% — page fitted whole, ${mm} mm margins`,
       tooMany: (max) => `At most ${max} pages in a booklet — the rest was not added`,
       orderExplain: "Top to bottom = page order in the booklet. New files go to the end; move them with the arrows.",
       summaryPages: (pages, covers, inner, leaves) =>

@@ -49,10 +49,11 @@ import {
   planBooklet,
   type BookletPageRole,
 } from "@/lib/booklet/bookletImposition";
-import { buildBookletPdf, type BookletPdfSource } from "@/lib/booklet/bookletPdf";
+import { bookletPageFit, buildBookletPdf, type BookletPdfSource } from "@/lib/booklet/bookletPdf";
 import {
   BOOKLET_IMAGE_BLEEDS_MM,
   BOOKLET_TRIM_MM,
+  bookletPdfFileVerdict,
   judgeBookletImage,
   measureBookletPdf,
   type BookletImageBleedMm,
@@ -60,6 +61,8 @@ import {
 } from "@/lib/booklet/bookletSource";
 
 const ACCEPT = "application/pdf,.pdf,image/png,.png,image/jpeg,.jpg,.jpeg";
+/** The trim the composer fits pages onto (`bookletGeometry()` uses the same A5). */
+const BOOKLET_TRIM_MM_GEOMETRY = { trimWidthMm: BOOKLET_TRIM_MM.widthMm, trimHeightMm: BOOKLET_TRIM_MM.heightMm };
 const HEAD_BYTES = 2 * 1024 * 1024;
 const THUMB_WIDTH_PX = 160;
 
@@ -275,9 +278,14 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
             const bytes = await load();
             const verdicts = await measureBookletPdf(bytes);
             const pages = verdicts.length;
-            const okPages = verdicts.flatMap((v) => (v.ok ? [v.page] : []));
-            for (const v of verdicts) {
-              if (!v.ok) refused.push(refusalText(pages > 1 ? `${file.name} (${v.pageIndex + 1}/${pages})` : file.name, v.refusal));
+            const verdict = bookletPdfFileVerdict(verdicts);
+            // A refused page refuses the whole PDF: the pages after it would shift (fronts and backs swap).
+            const okPages = verdict.ok ? verdict.pages : [];
+            if (!verdict.ok) {
+              for (const v of verdict.refused) {
+                refused.push(refusalText(pages > 1 ? `${file.name} (${v.pageIndex + 1}/${pages})` : file.name, v.refusal));
+              }
+              if (pages > 1) refused.push(s.refusedPdfWhole(file.name, verdict.refused.map((v) => v.pageIndex + 1), pages));
             }
             const take = okPages.slice(0, room);
             if (take.length < okPages.length) overflow = true;
@@ -316,6 +324,8 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                     fileKey,
                     load,
                     bleedMm: verdict.bleedMm,
+                    widthPx: parsed.width,
+                    heightPx: parsed.height,
                     ...(kind === "jpg" ? { orientation: parseJpegOrientation(head) } : {}),
                   },
                   thumbUrl: URL.createObjectURL(file),
@@ -573,6 +583,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                   const trimW = 1 - frac.left - frac.right;
                   const zone = (BOOKLET_SPINE_ZONE_MM / BOOKLET_TRIM_MM.widthMm) * trimW;
                   const isCover = role.kind !== "inner";
+                  const fit = bookletPageFit(row.source, BOOKLET_TRIM_MM_GEOMETRY);
                   return (
                     <li
                       key={row.key}
@@ -644,6 +655,12 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                                 onChange={(mm) => setRowBleed(row.key, mm)}
                               />
                             </>
+                          )}
+                          {fit.fitted && (
+                            <p className="mt-0.5 flex items-start gap-1 text-[10px] font-medium text-amber-800" data-testid="booklet-page-fitted">
+                              <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
+                              <span>{s.pageFitted(fit.offPct, fit.marginMm)}</span>
+                            </p>
                           )}
                         </div>
                         <div className="mt-1 flex items-center gap-1">
