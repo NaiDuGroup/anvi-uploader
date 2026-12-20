@@ -2,7 +2,32 @@
  * Roll layout PDF builder (browser + server safe — no sharp / Node-only deps).
  */
 
-import { PDFDocument, degrees, drawImage as drawImageOperators, rgb, type PDFRef } from "pdf-lib";
+import {
+  PDFDocument,
+  clip,
+  concatTransformationMatrix,
+  drawObject,
+  endPath,
+  popGraphicsState,
+  pushGraphicsState,
+  rectangle,
+  rgb,
+  type PDFPage,
+  type PDFRef,
+} from "pdf-lib";
+import { parseJpegOrientation } from "@/lib/files/localFileMeta";
+import {
+  IMAGE_TO_STORED,
+  mul,
+  orientationMatrix,
+  pageToStored,
+  pdfRotationToOrientation,
+  slotMatrix,
+  visibleSize,
+  wrapBands,
+  type Mat,
+  type SlotRectPt,
+} from "./artworkPlacement";
 import type { GroupTilePackPlacement } from "./groupTilePack";
 import { splitRollLayoutParts, type LayoutPdfPage } from "./rollLayoutParts";
 import { shouldTurnArtworkInSlot } from "./artworkTurn";
@@ -63,11 +88,9 @@ export interface RollLayoutPdfBuildInput {
   borderCmByTileId?: ReadonlyMap<string, number>;
   /**
    * Mirrored gallery-wrap margin (cm) per tile id (e.g. canvas → 4 cm). The
-   * placement footprint already includes this margin and the prepared raster
-   * already contains the mirrored border, so the artwork is drawn across the
-   * full slot (no white band, no inset). Requires a `prepareRaster` that
-   * actually mirror-extends the source (server / sharp); the pass-through
-   * default would merely stretch the face over the wrapped slot.
+   * placement footprint already includes this margin: the artwork is drawn on
+   * the face (slot minus the margin) and mirrored into the margin all round,
+   * for rasters and PDFs alike.
    */
   galleryWrapCmByTileId?: ReadonlyMap<string, number>;
   /**
@@ -151,41 +174,80 @@ function topDownCmToPdfY(pageHeightPt: number, yCm: number, heightCm: number): n
   return pageHeightPt - cmToPt(yCm + heightCm);
 }
 
-function drawRotatedContent(
-  draw: (
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    rotate?: ReturnType<typeof degrees>,
-  ) => void,
-  xPt: number,
-  yPt: number,
-  wPt: number,
-  hPt: number,
-  rotateContent: boolean,
-): void {
-  if (rotateContent) {
-    draw(xPt + wPt, yPt, hPt, wPt, degrees(90));
-  } else {
-    draw(xPt, yPt, wPt, hPt);
-  }
+/**
+ * A file embedded once in the layout PDF: the XObject, its size as stored and
+ * how it is stored (EXIF orientation of a JPEG / TIFF, /Rotate of a PDF page,
+ * as an EXIF code). {@link placeArtwork} turns that into the picture as seen.
+ */
+interface EmbeddedArtwork {
+  ref: PDFRef;
+  storedWidth: number;
+  storedHeight: number;
+  orientation: number;
+  /** The XObject's own space → the stored picture normalised (unit square, y down). */
+  objToStored: Mat;
 }
 
-/** {@link drawRotatedContent} for content that also needs its own quarter turns (counter-clockwise degrees). */
-function drawTurnedContent(
-  draw: (x: number, y: number, width: number, height: number, rotate: ReturnType<typeof degrees>) => void,
-  xPt: number,
-  yPt: number,
-  wPt: number,
-  hPt: number,
-  turnCcw: number,
+/** Draw an XObject under matrix `m`, optionally clipped to a rectangle (page space). */
+function drawXObject(page: PDFPage, art: EmbeddedArtwork, m: Mat, clipRect?: SlotRectPt): void {
+  const name = page.node.newXObject("Art", art.ref);
+  page.pushOperators(
+    pushGraphicsState(),
+    ...(clipRect
+      ? [rectangle(clipRect.x, clipRect.y, clipRect.width, clipRect.height), clip(), endPath()]
+      : []),
+    concatTransformationMatrix(m[0], m[1], m[2], m[3], m[4], m[5]),
+    drawObject(name),
+    popGraphicsState(),
+  );
+}
+
+/**
+ * Embed a PDF's first page by its trim box (the finished size: bleed and crop
+ * marks stay outside the piece; the box's own origin is honoured, so a page
+ * whose media box does not start at 0,0 is not shifted out of its slot) and
+ * remember its /Rotate.
+ */
+async function embedPdfArtwork(pdfDoc: PDFDocument, bytes: Uint8Array): Promise<EmbeddedArtwork> {
+  const source = (await PDFDocument.load(bytes)).getPage(0);
+  const box = source.getTrimBox();
+  const embedded = await pdfDoc.embedPage(source, {
+    left: box.x,
+    bottom: box.y,
+    right: box.x + box.width,
+    top: box.y + box.height,
+  });
+  return {
+    ref: embedded.ref,
+    storedWidth: embedded.width,
+    storedHeight: embedded.height,
+    orientation: pdfRotationToOrientation(source.getRotation().angle),
+    objToStored: pageToStored(embedded.width, embedded.height),
+  };
+}
+
+/**
+ * Draw an artwork on its face: as it is seen (orientation applied), given a
+ * quarter turn when it clearly lies the other way than the face, stretched over
+ * the face. With `wrapPt` the face is mirrored into a band that wide all round
+ * (canvas gallery wrap), for rasters and PDFs alike.
+ */
+function placeArtwork(
+  page: PDFPage,
+  art: EmbeddedArtwork,
+  face: SlotRectPt,
+  faceSlot: { widthCm: number; heightCm: number; rotated: boolean },
+  wrapPt: number,
 ): void {
-  const turn = ((turnCcw % 360) + 360) % 360;
-  if (turn === 90) draw(xPt + wPt, yPt, hPt, wPt, degrees(90));
-  else if (turn === 180) draw(xPt + wPt, yPt + hPt, wPt, hPt, degrees(180));
-  else if (turn === 270) draw(xPt, yPt + hPt, hPt, wPt, degrees(270));
-  else draw(xPt, yPt, wPt, hPt, degrees(0));
+  const seen = visibleSize(art.storedWidth, art.storedHeight, art.orientation);
+  const turn = shouldTurnArtworkInSlot(seen.width, seen.height, faceSlot);
+  const faceMatrix = mul(slotMatrix(face, turn), mul(orientationMatrix(art.orientation), art.objToStored));
+  drawXObject(page, art, faceMatrix);
+  if (wrapPt > 0) {
+    for (const band of wrapBands(face, wrapPt)) {
+      drawXObject(page, art, mul(band.mirror, faceMatrix), band.clip);
+    }
+  }
 }
 
 /** @deprecated name — the parts as pages of one PDF; see {@link splitRollLayoutParts}. */
@@ -242,7 +304,9 @@ async function buildLayoutPdfPages(
 
   const pdfDoc = await PDFDocument.create();
   /** Copies of one file share one decoded TIFF image (keyed by the asset buffer, weakly). */
-  const tiffImages = new WeakMap<Uint8Array, { ref: PDFRef; width: number; height: number }>();
+  const tiffImages = new WeakMap<Uint8Array, { ref: PDFRef; width: number; height: number; orientation?: number }>();
+  /** …and one embedded PDF page. */
+  const pdfArtworks = new WeakMap<Uint8Array, EmbeddedArtwork>();
 
   for (const pageSpec of input.pages) {
     const pageWidthPt = cmToPt(pageSpec.widthCm);
@@ -257,31 +321,31 @@ async function buildLayoutPdfPages(
       const wPt = cmToPt(placement.widthCm);
       const hPt = cmToPt(placement.heightCm);
 
-      // Gallery wrap (canvas): the prepared raster already includes the mirrored
-      // margins, so it fills the whole slot — no white band, no inset. This wins
-      // over the white-border path (the two are mutually exclusive per material).
+      // Canvas gallery wrap: the face is the slot minus the wrap; the wrap is
+      // the face mirrored outwards. White border (e.g. BANNER MATT) and canvas
+      // with white sides: the slot is painted white and the artwork drawn on
+      // the face inside it. The three are mutually exclusive per material.
       const galleryWrapCm = input.galleryWrapCmByTileId?.get(placement.tileId) ?? 0;
-      // White border (e.g. BANNER MATT): paint the full slot white, then draw the
-      // artwork inset by `borderCm` on every side so the band stays blank.
-      // Canvas with white sides is drawn the same way.
       const whiteEdgeCm = galleryWrapCm > 0 ? 0 : input.whiteEdgeCmByTileId?.get(placement.tileId) ?? 0;
       const borderCm =
         galleryWrapCm > 0 ? 0 : whiteEdgeCm || (input.borderCmByTileId?.get(placement.tileId) ?? 0);
-      const borderPt = borderCm > 0 ? cmToPt(borderCm) : 0;
-      const artXPt = xPt + borderPt;
-      const artYPt = yPt + borderPt;
-      const artWPt = wPt - 2 * borderPt;
-      const artHPt = hPt - 2 * borderPt;
-      const artPlacement =
-        borderPt > 0
-          ? {
-              ...placement,
-              widthCm: placement.widthCm - 2 * borderCm,
-              heightCm: placement.heightCm - 2 * borderCm,
-            }
-          : placement;
+      let insetCm = galleryWrapCm > 0 ? galleryWrapCm : borderCm;
+      if (!(placement.widthCm - 2 * insetCm > 0 && placement.heightCm - 2 * insetCm > 0)) insetCm = 0;
+      const insetPt = cmToPt(insetCm);
+      const face: SlotRectPt = {
+        x: xPt + insetPt,
+        y: yPt + insetPt,
+        width: wPt - 2 * insetPt,
+        height: hPt - 2 * insetPt,
+      };
+      const faceSlot = {
+        widthCm: placement.widthCm - 2 * insetCm,
+        heightCm: placement.heightCm - 2 * insetCm,
+        rotated: placement.rotated,
+      };
+      const wrapPt = galleryWrapCm > 0 ? insetPt : 0;
 
-      if (borderPt > 0) {
+      if (borderCm > 0) {
         page.drawRectangle({
           x: xPt,
           y: yPt,
@@ -296,44 +360,14 @@ async function buildLayoutPdfPages(
         throw new Error(`Unsupported file type: ${asset.fileName}`);
       }
 
-      if (kind === "pdf" && whiteEdgeCm > 0) {
-        // The page as it is seen (its own /Rotate applied) fills the face.
-        const source = (await PDFDocument.load(asset.buffer)).getPage(0);
-        const embeddedPage = await pdfDoc.embedPage(source);
-        const pageTurn = source.getRotation().angle;
-        const turned = Math.abs(pageTurn) % 180 === 90;
-        const rotateContent = shouldTurnArtworkInSlot(
-          turned ? embeddedPage.height : embeddedPage.width,
-          turned ? embeddedPage.width : embeddedPage.height,
-          artPlacement,
-        );
-        drawTurnedContent(
-          (x, y, width, height, rotate) => {
-            page.drawPage(embeddedPage, { x, y, width, height, rotate });
-          },
-          artXPt,
-          artYPt,
-          artWPt,
-          artHPt,
-          (rotateContent ? 90 : 0) - pageTurn,
-        );
-      } else if (kind === "pdf") {
-        const [embeddedPage] = await pdfDoc.embedPdf(asset.buffer, [0]);
-        const rotateContent = shouldTurnArtworkInSlot(
-          embeddedPage.width,
-          embeddedPage.height,
-          artPlacement,
-        );
-        drawRotatedContent(
-          (x, y, width, height, rotate) => {
-            page.drawPage(embeddedPage, { x, y, width, height, rotate });
-          },
-          artXPt,
-          artYPt,
-          artWPt,
-          artHPt,
-          rotateContent,
-        );
+      let art: EmbeddedArtwork;
+      if (kind === "pdf") {
+        let cached = pdfArtworks.get(asset.buffer);
+        if (!cached) {
+          cached = await embedPdfArtwork(pdfDoc, asset.buffer);
+          pdfArtworks.set(asset.buffer, cached);
+        }
+        art = cached;
       } else if (kind === "tiff" && !input.prepareRaster) {
         // Browser path: decode in JS and embed the pixels directly (no canvas,
         // CMYK kept). The decoder is only loaded when a TIFF is actually met.
@@ -343,56 +377,31 @@ async function buildLayoutPdfPages(
           image = embedTiffImage(pdfDoc, asset.buffer, asset.fileName);
           tiffImages.set(asset.buffer, image);
         }
-        const { ref } = image;
-        const rotateContent = shouldTurnArtworkInSlot(
-          image.width,
-          image.height,
-          artPlacement,
-        );
-        drawRotatedContent(
-          (x, y, width, height, rotate) => {
-            const name = page.node.newXObject("Image", ref);
-            page.pushOperators(
-              ...drawImageOperators(name, {
-                x,
-                y,
-                width,
-                height,
-                rotate: rotate ?? degrees(0),
-                xSkew: degrees(0),
-                ySkew: degrees(0),
-              }),
-            );
-          },
-          artXPt,
-          artYPt,
-          artWPt,
-          artHPt,
-          rotateContent,
-        );
+        art = {
+          ref: image.ref,
+          storedWidth: image.width,
+          storedHeight: image.height,
+          orientation: image.orientation ?? 1,
+          objToStored: IMAGE_TO_STORED,
+        };
       } else {
-        // PNG / JPEG — and TIFF when the caller converts rasters itself (server, sharp).
+        // PNG / JPEG — and TIFF when the caller converts rasters itself (server,
+        // sharp). A JPEG keeps its EXIF orientation in the browser (pass-through):
+        // it is applied here, at draw time.
         const prepared = await prepare(asset, placement);
         const image =
           prepared.kind === "png"
             ? await pdfDoc.embedPng(prepared.buffer)
             : await pdfDoc.embedJpg(prepared.buffer);
-        const rotateContent = shouldTurnArtworkInSlot(
-          image.width,
-          image.height,
-          artPlacement,
-        );
-        drawRotatedContent(
-          (x, y, width, height, rotate) => {
-            page.drawImage(image, { x, y, width, height, rotate });
-          },
-          artXPt,
-          artYPt,
-          artWPt,
-          artHPt,
-          rotateContent,
-        );
+        art = {
+          ref: image.ref,
+          storedWidth: image.width,
+          storedHeight: image.height,
+          orientation: prepared.kind === "jpeg" ? parseJpegOrientation(prepared.buffer) : 1,
+          objToStored: IMAGE_TO_STORED,
+        };
       }
+      placeArtwork(page, art, face, faceSlot, wrapPt);
 
       if (whiteEdgeCm > 0) {
         const { widthPt, gray } = WHITE_EDGE_CUT_LINE;

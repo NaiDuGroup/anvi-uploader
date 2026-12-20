@@ -18,6 +18,8 @@ export interface TiffPdfImage {
   ref: PDFRef;
   width: number;
   height: number;
+  /** TIFF Orientation tag (274), EXIF codes 1–8: how the stored pixels are seen. */
+  orientation: number;
 }
 
 type Ifd = UTIF.IFD;
@@ -250,7 +252,13 @@ export function embedTiffImage(pdfDoc: PDFDocument, bytes: Uint8Array, fileName:
 
     const stream = pdfDoc.context.stream(compressed, dict as never);
     const ref = pdfDoc.context.register(stream);
-    return { ref, width: layout.width, height: layout.height };
+    const orientation = first(ifd, 274, 1);
+    return {
+      ref,
+      width: layout.width,
+      height: layout.height,
+      orientation: orientation >= 1 && orientation <= 8 ? orientation : 1,
+    };
   } catch (err) {
     const reason =
       err instanceof TiffReadError
