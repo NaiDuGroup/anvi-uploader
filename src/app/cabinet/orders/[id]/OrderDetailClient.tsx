@@ -385,6 +385,9 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
     <div className="min-w-0 space-y-4">
       <BackLink label={t.cabinet.orderDetailBack} />
 
+      {/* First thing on the page (on a phone the chat sits below all lines). */}
+      {unreadHere ? <StudioMessageBanner notice={unreadHere} t={t} /> : null}
+
       {/* Header: number + product + status, then money / dates / contact. */}
       <section
         className={cn(
@@ -580,8 +583,6 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
         </p>
       ) : null}
 
-      {unreadHere ? <StudioMessageBanner notice={unreadHere} t={t} /> : null}
-
       {flaggedIndexes.length > 0 ? (
         <LayoutIssueCallout
           orderNumber={order.orderNumber}
@@ -732,8 +733,13 @@ function StudioMessageBanner({ notice, t }: { notice: UnreadOrderNotice; t: T })
       <span className="min-w-0 flex-1">
         <span className="block font-semibold">{t.cabinet.studioMessageBanner(notice.count)}</span>
         {snippet ? <span className="line-clamp-2 block break-words text-sm text-blue-900">{snippet}</span> : null}
+        {/* Phone: the action under the text, so the title keeps the full width. */}
+        <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-blue-800 sm:hidden">
+          {t.cabinet.studioMessageBannerGo}
+          <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+        </span>
       </span>
-      <span className="inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white">
+      <span className="hidden shrink-0 items-center gap-1 self-center rounded-md bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white sm:inline-flex">
         {t.cabinet.studioMessageBannerGo}
         <ArrowDown className="h-3.5 w-3.5" aria-hidden />
       </span>
