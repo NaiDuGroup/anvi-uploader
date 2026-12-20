@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { en } from "@/lib/i18n/en";
+import { ro } from "@/lib/i18n/ro";
 import { ru } from "@/lib/i18n/ru";
 import {
   boardSelection,
@@ -14,6 +16,7 @@ import {
   parseSavedQueue,
   queueActiveCounts,
   queueColumnMaxHeight,
+  queueProgress,
   selectionToPersist,
   queueItemOfSubcategory,
   sectionQueueKey,
@@ -461,13 +464,13 @@ describe("chipRowActiveKey (phone chips scroll only on a new pick)", () => {
 });
 
 describe("queueActiveCounts (only active work is named on a queue card)", () => {
-  it("lists waiting, printing and issue in that order, skips done and later", () => {
+  it("lists printing, issue and waiting in bar order, skips done and later", () => {
     expect(
       queueActiveCounts({ WORKSHOP_READY: 9, ISSUE: 1, WORKSHOP_PRINTING: 2, SENT_TO_WORKSHOP: 3, DELIVERED: 4 }),
     ).toEqual([
-      { status: "SENT_TO_WORKSHOP", count: 3 },
       { status: "WORKSHOP_PRINTING", count: 2 },
       { status: "ISSUE", count: 1 },
+      { status: "SENT_TO_WORKSHOP", count: 3 },
     ]);
   });
   it("is empty when everything is done", () => {
@@ -495,5 +498,63 @@ describe("queue words (ru plurals)", () => {
       "12 проблем",
       "22 проблемы",
     ]);
+  });
+});
+
+describe("queueProgress (queue cards as progress bars)", () => {
+  it("splits the bar: done (ready and later) green, printing, issue, the rest waiting", () => {
+    const p = queueProgress({
+      WORKSHOP_READY: 4,
+      RETURNED_TO_STUDIO: 2,
+      DELIVERED: 2,
+      WORKSHOP_PRINTING: 2,
+      ISSUE: 1,
+      SENT_TO_WORKSHOP: 3,
+      NEW: 1,
+    });
+    expect(p).toMatchObject({ total: 15, done: 8, printing: 2, issue: 1, waiting: 4, donePercent: 53 });
+    expect(p.fractions.done).toBeCloseTo(8 / 15);
+    expect(p.fractions.printing).toBeCloseTo(2 / 15);
+    expect(p.fractions.issue).toBeCloseTo(1 / 15);
+    expect(p.fractions.waiting).toBeCloseTo(4 / 15);
+    const sum = p.fractions.done + p.fractions.printing + p.fractions.issue + p.fractions.waiting;
+    expect(sum).toBeCloseTo(1);
+  });
+  it("0 % done: nothing green, all waiting", () => {
+    const p = queueProgress({ SENT_TO_WORKSHOP: 5 });
+    expect(p).toMatchObject({ total: 5, done: 0, waiting: 5, donePercent: 0 });
+    expect(p.fractions).toEqual({ done: 0, printing: 0, issue: 0, waiting: 1 });
+  });
+  it("100 % done: the whole bar green", () => {
+    const p = queueProgress({ WORKSHOP_READY: 3, DELIVERED: 1 });
+    expect(p).toMatchObject({ total: 4, done: 4, waiting: 0, donePercent: 100 });
+    expect(p.fractions).toEqual({ done: 1, printing: 0, issue: 0, waiting: 0 });
+  });
+  it("no lines: empty bar, no division by zero", () => {
+    expect(queueProgress({})).toEqual({
+      total: 0,
+      done: 0,
+      printing: 0,
+      issue: 0,
+      waiting: 0,
+      fractions: { done: 0, printing: 0, issue: 0, waiting: 0 },
+      donePercent: 0,
+    });
+  });
+  it("the percent never says 100 % or 0 % unless it is so", () => {
+    expect(queueProgress({ WORKSHOP_READY: 199, SENT_TO_WORKSHOP: 1 }).donePercent).toBe(99);
+    expect(queueProgress({ WORKSHOP_READY: 1, SENT_TO_WORKSHOP: 299 }).donePercent).toBe(1);
+    expect(queueProgress({ WORKSHOP_READY: 13, WORKSHOP_PRINTING: 3 }).donePercent).toBe(81);
+  });
+});
+
+describe("queue done words", () => {
+  it("«8 из 12 готово» in every language", () => {
+    expect(ru.workshopBoard.queueDoneOf(8, 12)).toBe("8 из 12 готово");
+    expect(ro.workshopBoard.queueDoneOf(8, 12)).toBe("8 din 12 gata");
+    expect(en.workshopBoard.queueDoneOf(8, 12)).toBe("8 of 12 done");
+  });
+  it("«Всё готово» starts with a capital letter", () => {
+    expect([ru, ro, en].map((d) => d.workshopBoard.queueAllDone)).toEqual(["Всё готово", "Totul e gata", "All done"]);
   });
 });

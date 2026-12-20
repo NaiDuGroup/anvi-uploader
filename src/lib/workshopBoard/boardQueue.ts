@@ -154,18 +154,65 @@ export function buildQueueTree(sections: readonly WorkshopBoardSection[]): Queue
 }
 
 /**
- * Statuses that are still work for the workshop, in the order the queue lists
- * them: «Ждёт», «Печатается», «Проблема». Everything else (Готово and later)
- * is drawn calm gray in the queue (owner, 2026-12-18).
+ * Statuses that are still work for the workshop, in the order the queue card
+ * names them — the order of its progress bar after the green «готово» part:
+ * «Печатается», «Проблема», «Ждёт» (owner, 2026-12-20).
  */
-export const QUEUE_ACTIVE_STATUSES: readonly OrderStatus[] = ["SENT_TO_WORKSHOP", "WORKSHOP_PRINTING", "ISSUE"];
+export const QUEUE_ACTIVE_STATUSES: readonly OrderStatus[] = ["WORKSHOP_PRINTING", "ISSUE", "SENT_TO_WORKSHOP"];
 
-/** A card's active work, in queue order, only the statuses it has: `[{SENT_TO_WORKSHOP, 3}, {WORKSHOP_PRINTING, 1}]`. */
+/** «Готово» for the queue: the workshop finished the line — ready and every later status. */
+export const QUEUE_DONE_STATUSES: readonly OrderStatus[] = ["WORKSHOP_READY", "RETURNED_TO_STUDIO", "DELIVERED"];
+
+/** A card's active work, in queue order, only the statuses it has: `[{WORKSHOP_PRINTING, 1}, {SENT_TO_WORKSHOP, 3}]`. */
 export function queueActiveCounts(byStatus: StatusCounts): { status: OrderStatus; count: number }[] {
   return QUEUE_ACTIVE_STATUSES.flatMap((status) => {
     const count = byStatus[status] ?? 0;
     return count > 0 ? [{ status, count }] : [];
   });
+}
+
+/**
+ * A queue card's progress bar (owner, 2026-12-20): filled from the left —
+ * done (green), printing (orange), issue (red) — and the empty rest of the
+ * track is waiting: «Ждёт» and anything else not started yet.
+ */
+export interface QueueProgress {
+  total: number;
+  done: number;
+  printing: number;
+  issue: number;
+  /** Not started: «Ждёт» (SENT_TO_WORKSHOP) and every other status that is neither done nor printing nor an issue. */
+  waiting: number;
+  /** Shares of the bar, 0…1 each, summing to 1 (all 0 when there are no lines). */
+  fractions: { done: number; printing: number; issue: number; waiting: number };
+  /** Done percent for the text: 100 only when every line is done, 0 only when none is. */
+  donePercent: number;
+}
+
+export function queueProgress(byStatus: StatusCounts): QueueProgress {
+  let total = 0;
+  let done = 0;
+  for (const status of ORDER_STATUSES) {
+    const n = byStatus[status] ?? 0;
+    if (!(n > 0)) continue;
+    total += n;
+    if (QUEUE_DONE_STATUSES.includes(status)) done += n;
+  }
+  const printing = byStatus.WORKSHOP_PRINTING ?? 0;
+  const issue = byStatus.ISSUE ?? 0;
+  const waiting = total - done - printing - issue;
+  const share = (n: number) => (total > 0 ? n / total : 0);
+  const donePercent =
+    total === 0 || done === 0 ? 0 : done === total ? 100 : Math.min(99, Math.max(1, Math.round((done / total) * 100)));
+  return {
+    total,
+    done,
+    printing,
+    issue,
+    waiting,
+    fractions: { done: share(done), printing: share(printing), issue: share(issue), waiting: share(waiting) },
+    donePercent,
+  };
 }
 
 // ─── Selection ────────────────────────────────────────────────────────────────

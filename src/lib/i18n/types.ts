@@ -2767,8 +2767,10 @@ export interface TranslationDictionary {
     queueWaiting: (n: number) => string;
     queuePrinting: (n: number) => string;
     queueIssue: (n: number) => string;
-    /** Queue card with no active lines: «всё готово». */
+    /** Queue card with every line done: «Всё готово». */
     queueAllDone: string;
+    /** Queue card with some (not all) lines done: «8 из 12 готово». */
+    queueDoneOf: (done: number, total: number) => string;
     /** «Ещё N строк в других очередях» under the search, with «Показать все». */
     queueHidden: (n: number) => string;
     queueShowAll: string;

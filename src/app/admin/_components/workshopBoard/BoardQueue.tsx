@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
-import { Check, Layers } from "lucide-react";
+import { CircleCheck, Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
@@ -14,8 +14,8 @@ import {
   clickQueueKey,
   isQueueKeySelected,
   parseQueueKey,
-  queueActiveCounts,
   queueColumnMaxHeight,
+  queueProgress,
   sectionQueueKey,
   type QueueItemKey,
   type QueueItemNode,
@@ -72,89 +72,94 @@ function shortStatus(status: OrderStatus, t: TranslationDictionary): string {
 }
 
 /**
- * Queue colours (owner, 2026-12-18): only active work is coloured — «Ждёт»
- * yellow, «Печатается» orange, «Проблема» red. «Готово» and everything after
- * it is calm gray, so a column of finished cards no longer reads as one purple
- * block. Queue only: order cards and pills keep `STATUS_DOT_COLORS`.
+ * Queue colours (owner, 2026-12-20): the cards are progress bars. Done
+ * («Готово» and every later status) is green, «Печатается» orange, «Проблема»
+ * red, and the empty gray rest of the track is waiting. Queue only: order
+ * cards and pills keep `STATUS_DOT_COLORS`.
  */
-const QUEUE_STATUS_COLORS: Partial<Record<OrderStatus, string>> = {
-  SENT_TO_WORKSHOP: "bg-yellow-500",
-  WORKSHOP_PRINTING: "bg-orange-500",
-  ISSUE: "bg-red-500",
-  WORKSHOP_READY: "bg-gray-300",
-};
-const QUEUE_CALM_COLOR = "bg-gray-200";
-
-function queueStatusColor(status: OrderStatus): string {
-  return QUEUE_STATUS_COLORS[status] ?? QUEUE_CALM_COLOR;
-}
-
-function activeWord(status: OrderStatus, count: number, t: TranslationDictionary): string {
-  if (status === "SENT_TO_WORKSHOP") return t.workshopBoard.queueWaiting(count);
-  if (status === "WORKSHOP_PRINTING") return t.workshopBoard.queuePrinting(count);
-  if (status === "ISSUE") return t.workshopBoard.queueIssue(count);
-  return `${count} ${shortStatus(status, t)}`;
-}
+const QUEUE_COLORS = {
+  done: "bg-emerald-500",
+  printing: "bg-orange-500",
+  issue: "bg-red-500",
+  /** The empty track = waiting; the «ждут» dot matches it. */
+  track: "bg-gray-200",
+  waitingDot: "bg-gray-300",
+} as const;
 
 /**
- * A card's bottom row in words, active work only: «● 3 ждут · ● 1 печатается».
- * No active lines → a green «✓ всё готово». Done and later counts are in the
- * card's title and in the screen-reader text.
+ * A card's bottom row in words: «8 из 12 готово · ● 1 печатается · ● 3 ждут».
+ * Every line done → a green «✓ Всё готово». The full status breakdown is in
+ * the card's title and in the screen-reader text.
  */
-function StatusCountsLine({ byStatus, t }: { byStatus: StatusCounts; t: TranslationDictionary }) {
-  const segments = statusSegments(byStatus);
-  if (segments.length === 0) return null;
-  const active = queueActiveCounts(byStatus);
-  const activeSet = new Set(active.map((a) => a.status));
-  const rest = segments
-    .filter((x) => !activeSet.has(x.status))
-    .map(({ status, count }) => `${shortStatus(status, t)}: ${count}`)
-    .join(" · ");
+function StatusCountsLine({
+  byStatus,
+  t,
+  trailing,
+}: {
+  byStatus: StatusCounts;
+  t: TranslationDictionary;
+  /** Pushed to the right in the same wrapping row (the volume / percent), so it sits next to the last words. */
+  trailing?: ReactNode;
+}) {
+  const p = queueProgress(byStatus);
+  if (p.total === 0) return trailing ? <span className="flex w-full">{trailing}</span> : null;
+  const allDone = p.done === p.total;
+  const active: { key: string; dot: string; text: string }[] = [];
+  if (p.printing > 0) active.push({ key: "WORKSHOP_PRINTING", dot: QUEUE_COLORS.printing, text: t.workshopBoard.queuePrinting(p.printing) });
+  if (p.issue > 0) active.push({ key: "ISSUE", dot: QUEUE_COLORS.issue, text: t.workshopBoard.queueIssue(p.issue) });
+  if (p.waiting > 0) active.push({ key: "SENT_TO_WORKSHOP", dot: QUEUE_COLORS.waitingDot, text: t.workshopBoard.queueWaiting(p.waiting) });
+  const breakdown = statusTitle(byStatus, t);
   return (
     <span
-      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-none tabular-nums text-gray-600"
+      className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-none tabular-nums text-gray-600"
       data-testid="queue-row-statuses"
     >
-      {active.length > 0 ? (
-        active.map(({ status, count }) => (
-          <span key={status} data-queue-active={status} className="inline-flex items-center gap-1 whitespace-nowrap">
-            <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", queueStatusColor(status))} aria-hidden />
-            {activeWord(status, count, t)}
-          </span>
-        ))
-      ) : (
-        <span data-queue-all-done className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-emerald-700">
-          <Check className="h-3 w-3 shrink-0" strokeWidth={2.5} aria-hidden />
+      {allDone ? (
+        <span data-queue-all-done className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-emerald-700">
+          <CircleCheck className="h-3 w-3 shrink-0" strokeWidth={2.5} aria-hidden />
           {t.workshopBoard.queueAllDone}
         </span>
+      ) : (
+        <>
+          {p.done > 0 && (
+            <span data-queue-done className="whitespace-nowrap font-medium text-emerald-700">
+              {t.workshopBoard.queueDoneOf(p.done, p.total)}
+            </span>
+          )}
+          {active.map(({ key, dot, text }) => (
+            <span key={key} data-queue-active={key} className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", dot)} aria-hidden />
+              {text}
+            </span>
+          ))}
+        </>
       )}
-      {rest && <span className="sr-only">{` · ${rest}`}</span>}
+      {breakdown && <span className="sr-only">{` · ${breakdown}`}</span>}
+      {trailing}
     </span>
   );
 }
 
 /**
- * The segmented status bar of a card (5 px) or an item (3 px): one segment per
- * status, in pipeline order, as wide as its share of the lines — like the old
- * overview tiles. Decorative: the counts are in the text next to it.
+ * The progress bar of a card (8 px) or an item (4 px), filled from the left:
+ * done green, printing orange, issue red; the empty gray rest is waiting.
+ * Decorative: the counts are in the text next to it.
  */
 function StatusBar({ byStatus, size }: { byStatus: StatusCounts; size: "card" | "item" }) {
-  const segments = statusSegments(byStatus);
-  const total = segments.reduce((n, s) => n + s.count, 0);
+  const { fractions } = queueProgress(byStatus);
+  const parts = [
+    { key: "done", color: QUEUE_COLORS.done, share: fractions.done },
+    { key: "printing", color: QUEUE_COLORS.printing, share: fractions.printing },
+    { key: "issue", color: QUEUE_COLORS.issue, share: fractions.issue },
+  ].filter((x) => x.share > 0);
   return (
     <span
       aria-hidden
-      className={cn(
-        "flex w-full overflow-hidden rounded-full bg-gray-100",
-        size === "card" ? "h-[5px]" : "h-[3px]",
-      )}
+      data-queue-bar={size}
+      className={cn("flex w-full overflow-hidden rounded-full", QUEUE_COLORS.track, size === "card" ? "h-2" : "h-1")}
     >
-      {segments.map(({ status, count }) => (
-        <span
-          key={status}
-          className={cn("h-full", queueStatusColor(status))}
-          style={{ width: `${(count / Math.max(1, total)) * 100}%` }}
-        />
+      {parts.map(({ key, color, share }) => (
+        <span key={key} data-queue-bar-part={key} className={cn("h-full", color)} style={{ width: `${share * 100}%` }} />
       ))}
     </span>
   );
@@ -174,16 +179,23 @@ function sectionVolumeLabel(section: WorkshopBoardSection, t: TranslationDiction
   }
 }
 
-/** Which colour is which, once under the queue (only the statuses on the board). */
+/** Which colour is which, once under the queue: «Готово», «Печатается», «Проблема» (only when there is one), «Ждёт». */
 function StatusLegend({ byStatus, t }: { byStatus: StatusCounts; t: TranslationDictionary }) {
-  const segments = statusSegments(byStatus);
-  if (segments.length === 0) return null;
+  const p = queueProgress(byStatus);
+  if (p.total === 0) return null;
+  const items = [
+    { key: "done", dot: QUEUE_COLORS.done, label: shortStatus("WORKSHOP_READY", t) },
+    { key: "printing", dot: QUEUE_COLORS.printing, label: shortStatus("WORKSHOP_PRINTING", t) },
+    ...(p.issue > 0 ? [{ key: "issue", dot: QUEUE_COLORS.issue, label: shortStatus("ISSUE", t) }] : []),
+    // Waiting = the empty part of the bar: an outlined empty dot.
+    { key: "waiting", dot: cn(QUEUE_COLORS.track, "ring-1 ring-inset ring-gray-400"), label: shortStatus("SENT_TO_WORKSHOP", t) },
+  ];
   return (
     <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-2 text-[11px] leading-none text-gray-500" data-testid="queue-status-legend">
-      {segments.map(({ status }) => (
-        <span key={status} className="inline-flex items-center gap-1">
-          <span className={cn("h-1.5 w-1.5 rounded-full", queueStatusColor(status))} aria-hidden />
-          {shortStatus(status, t)}
+      {items.map(({ key, dot, label }) => (
+        <span key={key} data-queue-legend={key} className="inline-flex items-center gap-1">
+          <span className={cn("h-2 w-2 rounded-full", dot)} aria-hidden />
+          {label}
         </span>
       ))}
     </p>
@@ -201,8 +213,8 @@ const FOCUS_RING = "focus-visible:outline-none focus-visible:ring-2 focus-visibl
 
 /**
  * The head of a card, a tile like the old overview tiles above the board
- * (owner, 2026-12-18, variant «А»): icon, name and a big count; the status bar;
- * the status counts and the work volume.
+ * (owner, 2026-12-18, variant «А»): icon, name and a big count; the progress
+ * bar (owner, 2026-12-20); the done / active counts and the work volume.
  */
 function CardHeadRow({
   testId,
@@ -213,6 +225,7 @@ function CardHeadRow({
   count,
   byStatus,
   volume,
+  showPercent = false,
   onClick,
 }: {
   testId: string;
@@ -224,10 +237,15 @@ function CardHeadRow({
   byStatus: StatusCounts;
   /** «≈15.62 пог.м», «36 листов», «53 шт.»; none on «Все» (mixed units). */
   volume: string | null;
+  /** No volume: show the done percent on the right («Все»). */
+  showPercent?: boolean;
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const { t } = useLanguageStore();
   const title = statusTitle(byStatus, t);
+  const progress = queueProgress(byStatus);
+  // Right side: the work volume; «Все» (mixed units, no volume) shows the done percent instead.
+  const right = volume ?? (showPercent && progress.total > 0 ? `${progress.donePercent}%` : null);
   return (
     <button
       type="button"
@@ -254,16 +272,20 @@ function CardHeadRow({
         </span>
       </span>
       <StatusBar byStatus={byStatus} size="card" />
-      {(statusSegments(byStatus).length > 0 || volume) && (
-        <span className="flex w-full items-center gap-x-2">
-          <StatusCountsLine byStatus={byStatus} t={t} />
-          {volume && (
-            <span className="ml-auto shrink-0 whitespace-nowrap text-[11px] leading-none tabular-nums text-gray-500">
-              {volume}
+      <StatusCountsLine
+        byStatus={byStatus}
+        t={t}
+        trailing={
+          right && (
+            <span
+              data-queue-volume={volume ? "volume" : "percent"}
+              className="ml-auto shrink-0 whitespace-nowrap text-[11px] leading-none tabular-nums text-gray-500"
+            >
+              {right}
             </span>
-          )}
-        </span>
-      )}
+          )
+        }
+      />
     </button>
   );
 }
@@ -428,6 +450,7 @@ export function BoardQueueSidebar({
               count={tree.lineCount}
               byStatus={tree.byStatus}
               volume={null}
+              showPercent
               onClick={click(null)}
             />
           </QueueCard>

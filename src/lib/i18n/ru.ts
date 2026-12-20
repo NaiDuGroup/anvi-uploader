@@ -2594,7 +2594,8 @@ export const ru: TranslationDictionary = {
       if (mod10 >= 2 && mod10 <= 4) return `${n} проблемы`;
       return `${n} проблем`;
     },
-    queueAllDone: "всё готово",
+    queueAllDone: "Всё готово",
+    queueDoneOf: (done, total) => `${done} из ${total} готово`,
     queueHidden: (n) => {
       const mod10 = n % 10;
       const mod100 = n % 100;
