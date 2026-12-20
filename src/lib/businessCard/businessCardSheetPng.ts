@@ -9,11 +9,17 @@
 import sharp from "sharp";
 import { cmToPx } from "@/lib/printDimensions";
 import { detectRasterKind } from "@/lib/largeFormat/rollLayoutPdfCore";
-import { shouldTurnArtworkInSlot, type ArtworkSlot } from "@/lib/largeFormat/artworkTurn";
 import { addMissingBleed, artworkLacksBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
+import { shouldTurnSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import type { ButtSheetGeometry } from "@/lib/sheetProduct/buttCut";
 import { isPdfArtwork, pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { BusinessCardSheetLayout } from "./businessCardSheetLayout";
+
+export {
+  shouldTurnArtworkForFit,
+  shouldTurnSheetArtwork,
+  type BusinessCardArtworkFit,
+} from "@/lib/sheetProduct/sheetArtworkPlacement";
 
 export const BUSINESS_CARD_SHEET_DPI = 300;
 
@@ -61,8 +67,6 @@ export interface BusinessCardSheetPngInput {
   outline?: boolean;
 }
 
-export type BusinessCardArtworkFit = "fill" | "cover" | "contain";
-
 export interface BusinessCardSheetPng {
   label: string;
   png: Buffer;
@@ -106,50 +110,6 @@ function outlineSvg(sheetWidthPx: number, sheetHeightPx: number, rect: PxRect): 
       `fill="none" stroke="${gray}" stroke-width="${OUTLINE_WIDTH_PX}"/>` +
       `</svg>`,
   );
-}
-
-/**
- * Crop / fit in a TURNED slot: the artwork is placed relative to the card, so
- * it turns with the card unless it is clearly made for the slot's own
- * orientation (a square or landscape face of a landscape card turns too —
- * stretching it would not, which put square art sideways). Upright slots:
- * see {@link shouldTurnSheetArtwork}.
- */
-export function shouldTurnArtworkForFit(
-  pixelWidth: number,
-  pixelHeight: number,
-  placement: { rotated: boolean; widthCm: number; heightCm: number },
-): boolean {
-  if (!placement.rotated || !(pixelWidth > 0) || !(pixelHeight > 0)) return placement.rotated;
-  const img = pixelWidth / pixelHeight;
-  const slot = placement.widthCm / placement.heightCm;
-  // A tie (square art) turns with the card.
-  return Math.abs(Math.log(img * slot)) <= Math.abs(Math.log(img / slot)) + 1e-9;
-}
-
-/**
- * Business cards, flyers, postcards: does a side's artwork get a quarter turn
- * in its slot? One rule for the sheet rasters and the postcard cut shape, so
- * the cut stays on the print.
- *
- * - Turned slot: as before — `fill` by proportions, `cover` / `contain` with
- *   the card ({@link shouldTurnArtworkForFit}).
- * - Upright slot: a file that clearly lies the other way than the card (a
- *   vertical design for a horizontal card: the upload check lets it through,
- *   it is the same card) is turned instead of being squashed (`fill`) or cut
- *   off (`cover`); nearly square files stay as they are. How the grid happens
- *   to sit on the sheet no longer decides how the card comes out.
- */
-export function shouldTurnSheetArtwork(
-  pixelWidth: number,
-  pixelHeight: number,
-  placement: ArtworkSlot,
-  fit: BusinessCardArtworkFit,
-): boolean {
-  if (placement.rotated && fit !== "fill") {
-    return shouldTurnArtworkForFit(pixelWidth, pixelHeight, placement);
-  }
-  return shouldTurnArtworkInSlot(pixelWidth, pixelHeight, placement);
 }
 
 /** The side's artwork as a raster (PDF rendered at 300 DPI); throws for anything else. */

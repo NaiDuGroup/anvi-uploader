@@ -24,12 +24,11 @@
  */
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import type { BusinessCardArtworkFit } from "@/lib/businessCard/businessCardSheetPng";
-import { shouldTurnSheetArtwork } from "@/lib/businessCard/businessCardSheetPng";
 import { CONTOUR_TRACE_MAX_PX, CUT_VISIBLE_ALPHA, polygonArea, traceAlphaMask, type TracePoint } from "@/lib/cutContour/trace";
 import { cutPixelBudget } from "@/lib/cutContour/pixelBudget";
 import { detectRasterKind } from "@/lib/largeFormat/rollLayoutPdfCore";
-import { missingBleedGeometry, type MissingBleedGeometry, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
+import type { MissingBleedGeometry, TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
+import { placedSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { isPdfArtwork } from "@/lib/sheetProduct/pdfArtworkToPng";
 
 /** Bump when the shape output changes (in-memory + stored preview cache keys). */
@@ -142,22 +141,6 @@ export function inkInEdgeBand(alpha: Uint8Array, w: number, h: number, bandPx: n
 }
 
 /**
- * How the sheet raster places a file of `srcW × srcH` px: made at the trim
- * size (`bleed`: shrunk into trim + a generated band, as `addMissingBleed`),
- * and turned 90° in the slot — the turn decided on the file + its band, as
- * `buildBusinessCardSheetPngs`.
- */
-export function placedArtwork(
-  srcW: number,
-  srcH: number,
-  input: Pick<PostcardCutShapeInput, "placement" | "trim" | "bleedCm" | "artworkFit" | "generatesMissingBleed">,
-): { trimSized: boolean; bleed: MissingBleedGeometry | null; turn: boolean } {
-  const bleed = input.generatesMissingBleed ? missingBleedGeometry(srcW, srcH, input.trim, input.bleedCm) : null;
-  const turn = shouldTurnSheetArtwork(bleed ? bleed.widthPx : srcW, bleed ? bleed.heightPx : srcH, input.placement, input.artworkFit);
-  return { trimSized: bleed != null, bleed, turn };
-}
-
-/**
  * The upright file as the sheet raster has it before the turn and the fit:
  * a file made at the trim size shrunk into its trim + bleed canvas, else the
  * file. The band the print generates from the file's edge is left transparent
@@ -212,7 +195,7 @@ async function computePostcardCutShape(input: PostcardCutShapeInput): Promise<Po
   if (alphaMin >= CUT_VISIBLE_ALPHA) return { kind: "rect", reason: "opaque" };
 
   const bleedMm = Math.max(0, input.bleedCm * 10);
-  const { trimSized, bleed, turn } = placedArtwork(srcW, srcH, input);
+  const { trimSized, bleed, turn } = placedSheetArtwork(srcW, srcH, input);
 
   // Trace box: the footprint (a trim-size file shrunk into it as printed).
   const fw = input.footprintMm.widthMm;
@@ -260,7 +243,7 @@ export async function postcardCardThumb(input: PostcardCutShapeInput, maxPx = 24
   try {
     if (isPdfArtwork(input.buffer) || !detectRasterKind(input.buffer, input.fileName)) return null;
     const upright = await sharp(input.buffer, SHARP_OPTS).rotate().toBuffer({ resolveWithObject: true });
-    const { bleed, turn } = placedArtwork(upright.info.width, upright.info.height, input);
+    const { bleed, turn } = placedSheetArtwork(upright.info.width, upright.info.height, input);
     const { widthMm, heightMm } = input.footprintMm;
     const k = maxPx / Math.max(widthMm, heightMm);
     let img = sharp(await placedSource(upright.data, bleed, "copy"), SHARP_OPTS);

@@ -1,11 +1,12 @@
 /**
  * Where a sheet product's artwork lands on its card, as pure numbers (no
  * sharp): the bleed generated for a file made at the trim size
- * (`addMissingBleed`) and everything that has to follow the picture exactly —
- * the Purcell cut shape and its board thumbnail.
+ * (`addMissingBleed`) and the quarter turn in its slot — for the sheet
+ * rasters and everything that has to follow the picture exactly: the Purcell
+ * cut shape, its board thumbnail and the order form's sheet preview.
  */
 
-import { sheetFootprintFromTrim } from "./sheetProductConfig";
+import { shouldTurnArtworkInSlot, type ArtworkSlot } from "@/lib/largeFormat/artworkTurn";
 
 /** Proportion tolerance on a log scale (≈2 %), loose enough for pixel rounding. */
 const ASPECT_LOG_TOLERANCE = 0.02;
@@ -13,6 +14,21 @@ const ASPECT_LOG_TOLERANCE = 0.02;
 export interface TrimSizeCm {
   widthCm: number;
   heightCm: number;
+}
+
+/**
+ * Trim size → the footprint one piece occupies on the sheet. Rounded to whole
+ * micrometres so float noise never shifts a grid by a hair. (Here, not in
+ * `sheetProductConfig`, so the postcard module can place artwork without an
+ * import cycle; the config re-exports it.)
+ */
+export function sheetFootprintFromTrim(
+  trimWidthCm: number,
+  trimHeightCm: number,
+  bleedCm: number,
+): { cardWidthCm: number; cardHeightCm: number } {
+  const grow = (cm: number): number => Math.round((cm + 2 * bleedCm) * 1000) / 1000;
+  return { cardWidthCm: grow(trimWidthCm), cardHeightCm: grow(trimHeightCm) };
 }
 
 function longOverShort(width: number, height: number): number {
@@ -107,4 +123,78 @@ export function missingBleedGeometry(
       height: contentH,
     },
   };
+}
+
+/**
+ * How the artwork is scaled onto each card: `fill` stretches it (default,
+ * studio lines), `cover` crops the overflow, `contain` fits it inside on white.
+ */
+export type BusinessCardArtworkFit = "fill" | "cover" | "contain";
+
+/**
+ * Crop / fit in a TURNED slot: the artwork is placed relative to the card, so
+ * it turns with the card unless it is clearly made for the slot's own
+ * orientation (a square or landscape face of a landscape card turns too —
+ * stretching it would not, which put square art sideways). Upright slots:
+ * see {@link shouldTurnSheetArtwork}.
+ */
+export function shouldTurnArtworkForFit(
+  pixelWidth: number,
+  pixelHeight: number,
+  placement: { rotated: boolean; widthCm: number; heightCm: number },
+): boolean {
+  if (!placement.rotated || !(pixelWidth > 0) || !(pixelHeight > 0)) return placement.rotated;
+  const img = pixelWidth / pixelHeight;
+  const slot = placement.widthCm / placement.heightCm;
+  // A tie (square art) turns with the card.
+  return Math.abs(Math.log(img * slot)) <= Math.abs(Math.log(img / slot)) + 1e-9;
+}
+
+/**
+ * Business cards, flyers, postcards: does a side's artwork get a quarter turn
+ * in its slot? One rule for the sheet rasters, the postcard cut shape and the
+ * order form's preview, so the cut stays on the print and the preview shows it.
+ *
+ * - Turned slot: as before — `fill` by proportions, `cover` / `contain` with
+ *   the card ({@link shouldTurnArtworkForFit}).
+ * - Upright slot: a file that clearly lies the other way than the card (a
+ *   vertical design for a horizontal card: the upload check lets it through,
+ *   it is the same card) is turned instead of being squashed (`fill`) or cut
+ *   off (`cover`); nearly square files stay as they are. How the grid happens
+ *   to sit on the sheet no longer decides how the card comes out.
+ */
+export function shouldTurnSheetArtwork(
+  pixelWidth: number,
+  pixelHeight: number,
+  placement: ArtworkSlot,
+  fit: BusinessCardArtworkFit,
+): boolean {
+  if (placement.rotated && fit !== "fill") {
+    return shouldTurnArtworkForFit(pixelWidth, pixelHeight, placement);
+  }
+  return shouldTurnArtworkInSlot(pixelWidth, pixelHeight, placement);
+}
+
+/**
+ * How the sheet raster places a file of `srcW × srcH` (EXIF-upright) px: made
+ * at the trim size (`bleed`: shrunk into trim + a generated band, as
+ * `addMissingBleed`), and turned 90° counter-clockwise in the slot — the turn
+ * decided on the file + its band, as `buildBusinessCardSheetPngs`.
+ */
+export function placedSheetArtwork(
+  srcW: number,
+  srcH: number,
+  input: {
+    /** The first slot of the grid, as the raster sees it. */
+    placement: ArtworkSlot;
+    trim: TrimSizeCm;
+    bleedCm: number;
+    artworkFit: BusinessCardArtworkFit;
+    /** The product generates a missing bleed (flyers, postcards). */
+    generatesMissingBleed: boolean;
+  },
+): { trimSized: boolean; bleed: MissingBleedGeometry | null; turn: boolean } {
+  const bleed = input.generatesMissingBleed ? missingBleedGeometry(srcW, srcH, input.trim, input.bleedCm) : null;
+  const turn = shouldTurnSheetArtwork(bleed ? bleed.widthPx : srcW, bleed ? bleed.heightPx : srcH, input.placement, input.artworkFit);
+  return { trimSized: bleed != null, bleed, turn };
 }

@@ -13,7 +13,8 @@ import { stickerCornerRadiusMm, type StickerSheetPreviewData } from "@/lib/stick
  * 10 mm from the edges) with the sheet number bottom-centre, and the sticker
  * grid with its real shapes, margins and gap — cells kept clear of the marks
  * stay empty. Optional artwork fills every sticker (turned like on the
- * sheet); `cutPathD` (piece-local mm) draws the traced cut line.
+ * sheet, postcards as their sheet raster turns them); `cutPathD`
+ * (piece-local mm) draws the traced cut line.
  * `artPlaced`: the artwork and cut line are already in the slot's own
  * orientation (Purcell postcards: one card as the sheet places it), drawn
  * without a turn, and the cut line is drawn for any shape.
@@ -86,8 +87,13 @@ export function StickerSheetPreview({
     ) : (
       <rect x={x} y={y} width={slotW} height={slotH} rx={radius} {...props} />
     );
-  // Artwork (u, v) → sheet: turned 90° clockwise when the grid is rotated.
-  const artTransform = (x: number, y: number) => (rotated ? `translate(${x + slotW} ${y}) rotate(90)` : `translate(${x} ${y})`);
+  // Artwork (u, v) → sheet: turned 90° clockwise when the grid is rotated; postcards counter-clockwise, as printed.
+  const artTransform = (x: number, y: number) =>
+    !rotated
+      ? `translate(${x} ${y})`
+      : data.turnCounterClockwise
+        ? `translate(${x} ${y + slotH}) rotate(-90)`
+        : `translate(${x + slotW} ${y}) rotate(90)`;
 
   const shapes = cells.map(({ key, x, y, index }) => {
     const art = cellArt ? cellArt(index) : { imageUrl: imageUrl ?? null, cutPathD: cutPathD ?? null };
