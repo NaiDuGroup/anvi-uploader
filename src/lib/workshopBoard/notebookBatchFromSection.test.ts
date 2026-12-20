@@ -4,6 +4,7 @@ import {
   NOTEBOOK_BATCH_ELIGIBLE_STATUS,
   filterTilesReadyForBatch,
   flattenNotebookSectionTiles,
+  notebookFileKind,
   notebookLineStatusSnapshot,
   orderIdsToPromote,
   splitNotebookTilesBySide,
@@ -375,5 +376,24 @@ describe("two-sided notebooks (back cover)", () => {
       ["front", "front", "front"],
       ["back", "back"],
     ]);
+  });
+});
+
+describe("cover print size and file kind for the composer", () => {
+  it("carries the line's print size on every tile (absent when the snapshot has none)", () => {
+    const withSize = line({ orderId: "o1", orderNumber: 1, files: [file({ copies: 2 })] });
+    if (withSize.facts.kind === "notebook") Object.assign(withSize.facts.data, { printWidthCm: 14, printHeightCm: 21.4 });
+    const tiles = flattenNotebookSectionTiles(
+      section([group("g", [withSize, line({ orderId: "o2", orderNumber: 2, files: [file({ id: "f2" })] })])]),
+    );
+    expect(tiles.map((t) => t.printSize ?? null)).toEqual([{ widthCm: 14, heightCm: 21.4 }, { widthCm: 14, heightCm: 21.4 }, null]);
+  });
+
+  it("tells PNG, JPEG and PDF covers apart by their first bytes", () => {
+    expect(notebookFileKind(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]))).toBe("png");
+    expect(notebookFileKind(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("jpeg");
+    expect(notebookFileKind(new TextEncoder().encode("%PDF-1.4\n"))).toBe("pdf");
+    expect(notebookFileKind(new TextEncoder().encode("\n\n%PDF-1.7"))).toBe("pdf");
+    expect(notebookFileKind(new TextEncoder().encode("II*\u0000"))).toBe("other");
   });
 });

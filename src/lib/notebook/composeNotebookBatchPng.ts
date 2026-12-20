@@ -9,22 +9,26 @@
  * (short side of the notebook) and 1 cm between rows (long side, where the
  * UV head travels). No outer padding — the operator sets the origin offset
  * inside the UV printer software, so the PNG only carries the grid itself.
- * Slot dimensions come from the biggest source tile so that A5 files
- * (1654 x 2528 @ 300 DPI) tile 1:1, and any smaller tile sits top-left
- * inside its slot with transparent padding on the right / bottom.
  *
- * Gaps are defined in centimetres (`NOTEBOOK_GAP_H_CM` / `NOTEBOOK_GAP_V_CM`)
- * and converted to pixels at the *source* DPI so the physical gaps stay
- * exact even for a lower-resolution source (e.g. legacy 150 DPI files). The
- * output PNG carries a `pHYs` chunk matching that DPI.
+ * Where each cover goes and at what size is planned by
+ * {@link planNotebookTiles} (`notebookBatchPlan.ts`): the PNG is always
+ * 300 DPI (`pHYs`), a cover that lies the other way is turned upright, each
+ * cover is drawn at its print size (board batch: the order line's; manual
+ * tool: the file's own print resolution, else 300 dpi), and the slot is the
+ * largest cover — a turned file no longer blows every slot up. A5 files at
+ * 300 DPI (1654 x 2528) still tile 1:1.
  */
 
-import { DEFAULT_DPI, cmToPx } from "@/lib/printDimensions";
+import { cmToPx } from "@/lib/printDimensions";
 import {
   dpiToPixelsPerMeter,
   injectPngPhysChunk,
-  readSourceDpiFromFile,
 } from "@/lib/notebook/pngPhysChunk";
+import {
+  planNotebookTiles,
+  type NotebookPrintSizeCm,
+  type NotebookTilePlan,
+} from "./notebookBatchPlan";
 
 // ─── Public constants ───────────────────────────────────────────────────────
 
@@ -62,7 +66,7 @@ export interface NotebookBatchTile {
   /** Slot origin inside the composed canvas (pixels). */
   offsetXPx: number;
   offsetYPx: number;
-  /** Actual source dimensions at 1:1 — drawn top-left into the slot. */
+  /** In `grid.slots`: the slot size. In `tiles`: the cover's size on the bed, top-left in its slot. */
   widthPx: number;
   heightPx: number;
 }
@@ -80,11 +84,13 @@ export interface ComposeNotebookBatchResult {
   mimeType: "image/png";
   widthPx: number;
   heightPx: number;
-  /** Print DPI written into the PNG `pHYs` chunk (source DPI or 300). */
+  /** Print DPI written into the PNG `pHYs` chunk: always 300. */
   dpi: number;
   grid: NotebookBatchGrid;
   /** Kept for backwards compat with earlier v1 callers that used `tiles`. */
   tiles: NotebookBatchTile[];
+  /** Per cover: turn, size, resolution and the warnings to show the operator. */
+  plan: NotebookTilePlan[];
 }
 
 export interface ComposeNotebookBatchOptions {
@@ -95,6 +101,11 @@ export interface ComposeNotebookBatchOptions {
    * preserved.
    */
   backgroundColor?: string;
+  /**
+   * Print size of each file's notebook cover (cm), from its order line (the
+   * board batch); null / absent = unknown (manual tool: the file's own size).
+   */
+  printSizesCm?: readonly (NotebookPrintSizeCm | null | undefined)[];
 }
 
 // ─── Pure grid math ────────────────────────────────────────────────────────
@@ -164,8 +175,8 @@ export function computeNotebookBatchGrid(params: {
  * Load a `File` into an `ImageBitmap`. `createImageBitmap` respects EXIF
  * rotation and is dramatically faster than `<img>.decode()` for large PNGs.
  * Falls back to the `<img>` path only when the API is unavailable (older
- * browsers). All notebook print files are PNG/JPEG so no format check is
- * needed here.
+ * browsers). Only PNG / JPEG decode; the board batch leaves PDF and other
+ * files out before composing (`runNotebookSectionBatch`).
  */
 async function loadImageBitmap(file: File): Promise<ImageBitmap | HTMLImageElement> {
   if (typeof createImageBitmap === "function") {
@@ -189,23 +200,50 @@ function disposeBitmap(bitmap: ImageBitmap | HTMLImageElement): void {
   }
 }
 
-function bitmapSize(bitmap: ImageBitmap | HTMLImageElement): {
-  width: number;
-  height: number;
-} {
-  return {
-    width: bitmap.width,
-    height: bitmap.height,
-  };
+/** Enough of a PNG / JPEG to reach `pHYs` / JFIF / EXIF (all before the image data). */
+const HEADER_PROBE_BYTES = 256 * 1024;
+
+/** Resolution written in a PNG (`pHYs`) or JPEG (JFIF / EXIF) file; null when there is none. */
+export async function readNotebookFileDpi(file: Blob): Promise<number | null> {
+  try {
+    // Loaded on demand: many tools import this module only for `downloadBlob`.
+    const { parseJpegHead, parsePngHead } = await import("@/lib/files/localFileMeta");
+    const head = new Uint8Array(await file.slice(0, HEADER_PROBE_BYTES).arrayBuffer());
+    const dpi = (parsePngHead(head) ?? parseJpegHead(head))?.dpi ?? null;
+    return dpi != null && dpi > 0 ? dpi : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Draw `bitmap` upright into the rect, turned 90° counter-clockwise when `turned`. */
+function drawUpright(
+  ctx: CanvasRenderingContext2D,
+  bitmap: ImageBitmap | HTMLImageElement,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  turned: boolean,
+): void {
+  if (!turned) {
+    ctx.drawImage(bitmap, x, y, width, height);
+    return;
+  }
+  // Rotated −90°: the file's top runs up the rect's left edge, its left edge along the bottom.
+  ctx.save();
+  ctx.translate(x, y + height);
+  ctx.rotate(-Math.PI / 2);
+  ctx.drawImage(bitmap, 0, 0, height, width);
+  ctx.restore();
 }
 
 // ─── Compose ───────────────────────────────────────────────────────────────
 
 /**
- * Compose `files` into a single grid PNG (4-column, up to 2 rows). Each slot
- * is sized to the largest source tile so identical A5 files (the common
- * case) tile perfectly. Shorter / narrower tiles sit top-left in their slot
- * — leftover space stays transparent unless `backgroundColor` is set.
+ * Compose `files` into a single grid PNG (4-column, up to 2 rows), as planned
+ * by {@link planNotebookTiles}. Leftover slot space stays transparent unless
+ * `backgroundColor` is set.
  */
 export async function composeNotebookBatchPng(
   files: readonly File[],
@@ -222,29 +260,28 @@ export async function composeNotebookBatchPng(
     );
   }
 
-  const sourceDpi = (await readSourceDpiFromFile(files[0]!)) ?? DEFAULT_DPI;
-  const gapHPx = cmToPx(NOTEBOOK_GAP_H_CM, sourceDpi);
-  const gapVPx = cmToPx(NOTEBOOK_GAP_V_CM, sourceDpi);
-
   const bitmaps: Array<ImageBitmap | HTMLImageElement> = [];
   try {
     for (const file of files) {
       bitmaps.push(await loadImageBitmap(file));
     }
+    const dpis = await Promise.all(files.map(readNotebookFileDpi));
 
-    const sizes = bitmaps.map(bitmapSize);
-    const slotWidthPx = sizes.reduce((max, s) => Math.max(max, s.width), 0);
-    const slotHeightPx = sizes.reduce((max, s) => Math.max(max, s.height), 0);
-    if (slotWidthPx === 0 || slotHeightPx === 0) {
-      throw new Error("One of the images has zero dimensions");
-    }
+    const plan = planNotebookTiles(
+      bitmaps.map((bitmap, i) => ({
+        widthPx: bitmap.width,
+        heightPx: bitmap.height,
+        dpi: dpis[i] ?? null,
+        printSizeCm: options.printSizesCm?.[i] ?? null,
+      })),
+    );
 
     const grid = computeNotebookBatchGrid({
       count: files.length,
-      slotWidthPx,
-      slotHeightPx,
-      gapHPx,
-      gapVPx,
+      slotWidthPx: plan.slotWidthPx,
+      slotHeightPx: plan.slotHeightPx,
+      gapHPx: cmToPx(NOTEBOOK_GAP_H_CM, plan.dpi),
+      gapVPx: cmToPx(NOTEBOOK_GAP_V_CM, plan.dpi),
     });
 
     const canvas = document.createElement("canvas");
@@ -255,10 +292,10 @@ export async function composeNotebookBatchPng(
       throw new Error("2D canvas context is unavailable");
     }
 
-    // Preserve print sharpness — nearest-neighbour scaling is fine because
-    // we never actually resize tiles here (they're placed 1:1). The setting
-    // still helps avoid subtle blurring on some renderers.
-    ctx.imageSmoothingEnabled = false;
+    // A cover at its print size is drawn 1:1 (no resampling); a file of
+    // another resolution or a fitted one is resampled smoothly.
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, grid.canvasWidthPx, grid.canvasHeightPx);
     if (options.backgroundColor) {
       ctx.fillStyle = options.backgroundColor;
@@ -267,27 +304,31 @@ export async function composeNotebookBatchPng(
 
     const tiles: NotebookBatchTile[] = [];
     for (let i = 0; i < bitmaps.length; i += 1) {
-      const bitmap = bitmaps[i]!;
-      const { width, height } = sizes[i]!;
       const slot = grid.slots[i]!;
-      // Draw at 1:1 top-left inside the slot. If the tile is smaller than
-      // slotWidth/slotHeight the remainder stays transparent (or filled by
-      // backgroundColor option).
-      ctx.drawImage(bitmap, slot.offsetXPx, slot.offsetYPx, width, height);
+      const tile = plan.tiles[i]!;
+      drawUpright(
+        ctx,
+        bitmaps[i]!,
+        slot.offsetXPx + tile.drawXPx,
+        slot.offsetYPx + tile.drawYPx,
+        tile.drawWidthPx,
+        tile.drawHeightPx,
+        tile.turned,
+      );
       tiles.push({
         index: i,
         row: slot.row,
         col: slot.col,
         offsetXPx: slot.offsetXPx,
         offsetYPx: slot.offsetYPx,
-        widthPx: width,
-        heightPx: height,
+        widthPx: tile.boxWidthPx,
+        heightPx: tile.boxHeightPx,
       });
     }
 
     const rawBlob = await canvasToPngBlob(canvas);
     const rawBytes = new Uint8Array(await rawBlob.arrayBuffer());
-    const ppm = dpiToPixelsPerMeter(sourceDpi);
+    const ppm = dpiToPixelsPerMeter(plan.dpi);
     const withDpi = injectPngPhysChunk(rawBytes, ppm, ppm);
     const blob = new Blob([toArrayBuffer(withDpi)], { type: "image/png" });
     return {
@@ -295,9 +336,10 @@ export async function composeNotebookBatchPng(
       mimeType: "image/png",
       widthPx: grid.canvasWidthPx,
       heightPx: grid.canvasHeightPx,
-      dpi: sourceDpi,
+      dpi: plan.dpi,
       grid,
       tiles,
+      plan: plan.tiles,
     };
   } finally {
     for (const bitmap of bitmaps) disposeBitmap(bitmap);

@@ -2731,7 +2731,7 @@ export const ro: TranslationDictionary = {
       `Atenție: stocul „${name}” a devenit negativ — verificați depozitul.`,
     nbBatchTitle: "Asamblează machetă din mai multe caiete",
     nbBatchSubtitle:
-      "Aruncă 2–8 PNG-uri de copertă — le vom aranja într-o grilă câte 4 pe rând, cu spații de 0,5 cm pe orizontală și 1 cm pe verticală între caiete.",
+      "Aruncă 2–8 PNG-uri de copertă — le vom aranja într-o grilă câte 4 pe rând, cu spații de 0,5 cm pe orizontală și 1 cm pe verticală între caiete. O copertă salvată culcat este rotită. Mărimea fiecăreia — după dpi-ul din fișier (fără dpi sau cu 72/96 — o socotim la 300 dpi). Macheta comună — 300 DPI.",
     nbBatchDropHint: "Aruncă fișierele aici sau click pentru a alege",
     nbBatchDropHintActive: "Eliberează pentru a adăuga",
     nbBatchFileCount: (current, max) => `${current} din ${max} fișiere`,
@@ -2749,6 +2749,12 @@ export const ro: TranslationDictionary = {
     nbBatchOrderExplain:
       "Ordinea de la stânga la dreapta și de sus în jos = cum așezi caietele pe masa UV (până la 4 pe rând, apoi rândul următor). Ordinea și culorile sunt înscrise în numele fișierului.",
     nbBatchError: "Nu s-a putut asambla macheta",
+    nbTileSize: (w, h, dpi) => `${roCm(Math.round(w * 10) / 10)} × ${roCm(Math.round(h * 10) / 10)} cm · ${Math.round(dpi)} dpi`,
+    nbTileTurned: "era culcată — rotită cu 90°",
+    nbTileFitted: (mm) => `proporții diferite de comandă — încadrată întreagă, margini de ${roCm(mm)} mm`,
+    nbTileLowDpi: (dpi) => `rezoluție mică: ${dpi} dpi — poate ieși neclar`,
+    nbTileOtherSize: (w, h, rw, rh) =>
+      `${roCm(w)} × ${roCm(h)} cm — altă mărime decât celelalte coperte (${roCm(rw)} × ${roCm(rh)} cm), verificați mărimea fișierului`,
     penBatchTitle: "Asamblează machetă din mai multe pixuri",
     penBatchSubtitle:
       "Aruncă 2–12 PNG-uri cu pixuri (5×0.6 cm @ 300 DPI) — le vom aranja într-o grilă de 3 coloane pe geometria jig-ului UV, cu spații de 13.4 cm și 2.91 cm.",
@@ -2830,6 +2836,10 @@ export const ro: TranslationDictionary = {
       count === 1
         ? "Nu s-a salvat în istoric (eroare la încărcare): 1 PNG. Păstrați fișierul descărcat la dvs."
         : `Nu s-au salvat în istoric (eroare la încărcare): ${count} PNG. Păstrați fișierele descărcate la dvs.`,
+    sendNotebookSectionLeftOut: (order, file, reason) =>
+      reason === "pdf"
+        ? `#${order} · ${file}: PDF-ul nu intră în macheta PNG — linia rămâne în coadă. Salvați coperta ca PNG sau JPG`
+        : `#${order} · ${file}: fișierul nu se deschide ca PNG sau JPG — linia rămâne în coadă`,
     sendMugSectionCta: (fresh) =>
       fresh === 0
         ? "Asamblează machetele"

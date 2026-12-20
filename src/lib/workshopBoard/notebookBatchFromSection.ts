@@ -22,6 +22,7 @@ import type {
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { isNotebookBackFile } from "@/lib/notebook/notebookSides";
 import { isLineHeldForLayout } from "@/lib/layoutIssue";
+import type { NotebookPrintSizeCm } from "@/lib/notebook/notebookBatchPlan";
 import { boardLineKey } from "./lineStatusClient";
 
 // ─── Public constants ───────────────────────────────────────────────────────
@@ -60,6 +61,11 @@ export interface NotebookBatchTileFromSection {
   /** Color + orderNumber parsed from `file.fileName`; `orderNumber` is
    *  always overridden to `line.orderNumber` (which is authoritative). */
   parsed: ParsedNotebookFileName;
+  /**
+   * Print size of the cover from the line's product snapshot: the composer
+   * draws the file at this size. Absent when the snapshot has none.
+   */
+  printSize?: NotebookPrintSizeCm;
 }
 
 // ─── Flatten section → ordered tile list ────────────────────────────────────
@@ -104,6 +110,7 @@ function buildTile(
     ...parsed,
     orderNumber: line.orderNumber,
   };
+  const facts = line.facts.kind === "notebook" ? line.facts.data : null;
   return {
     orderId: line.orderId,
     orderNumber: line.orderNumber,
@@ -111,7 +118,21 @@ function buildTile(
     file,
     side,
     parsed: parsedWithOrder,
+    ...(facts?.printWidthCm && facts.printHeightCm
+      ? { printSize: { widthCm: facts.printWidthCm, heightCm: facts.printHeightCm } }
+      : {}),
   };
+}
+
+// ─── File kind (the composer opens PNG / JPEG only) ─────────────────────────
+
+/** What a downloaded cover file is, by its first bytes. */
+export function notebookFileKind(head: Uint8Array): "png" | "jpeg" | "pdf" | "other" {
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return "png";
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpeg";
+  // A PDF may start after a few bytes of junk.
+  const text = new TextDecoder("latin1").decode(head.subarray(0, 1024));
+  return text.includes("%PDF-") ? "pdf" : "other";
 }
 
 // ─── Status filter (idempotency boundary) ───────────────────────────────────

@@ -3044,6 +3044,16 @@ export interface TranslationDictionary {
     nbBatchOrderExplain: string;
     /** Shown when composition fails. */
     nbBatchError: string;
+    /** Notebook batch, per cover (manual tool and board): its size on the bed and the file's resolution there. */
+    nbTileSize: (widthCm: number, heightCm: number, dpi: number) => string;
+    /** The file lay the other way and is turned 90° counter-clockwise. */
+    nbTileTurned: string;
+    /** Board batch: other proportions than the order's print size — fitted whole, `mm` unprinted on two sides. */
+    nbTileFitted: (mm: number) => string;
+    /** Printed below 200 dpi. */
+    nbTileLowDpi: (dpi: number) => string;
+    /** The cover has another size than most covers of the batch (`ref*`: theirs). */
+    nbTileOtherSize: (widthCm: number, heightCm: number, refWidthCm: number, refHeightCm: number) => string;
     /**
      * Pen batch layout tool: drop 2-12 pen artwork PNGs (591x71 @ 300 DPI)
      * and get a single side-by-side PNG matching the UV jig geometry. See
@@ -3152,6 +3162,8 @@ export interface TranslationDictionary {
     sendNotebookSectionResultStatusesFailed: (count: number) => string;
     /** Warning: downloaded PNGs not saved to the history (like the mug sheets). */
     sendNotebookSectionResultHistoryFailed: (count: number) => string;
+    /** Warning: a line left out of the PNGs (it keeps waiting): its file is a PDF, or not a PNG / JPEG. */
+    sendNotebookSectionLeftOut: (orderNumber: number, fileName: string, reason: "pdf" | "unreadable") => string;
     /**
      * Auto-batcher CTA on the mug section header + modal copy. Same flow as
      * the notebook one, but the output is an A4 sublimation sheet holding two

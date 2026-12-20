@@ -2712,7 +2712,7 @@ export const en: TranslationDictionary = {
       `Warning: “${name}” balance went negative — check the stock.`,
     nbBatchTitle: "Combine multiple notebooks into one layout",
     nbBatchSubtitle:
-      "Drop 2–8 cover PNGs — they'll be arranged into a grid of up to 4 per row with a 0.5 cm horizontal gap and 1 cm vertical gap between notebooks.",
+      "Drop 2–8 cover PNGs — they'll be arranged into a grid of up to 4 per row with a 0.5 cm horizontal gap and 1 cm vertical gap between notebooks. A cover saved lying sideways is turned. Each one is sized by the dpi in its file (no dpi, or 72/96 — taken as 300 dpi). The layout is 300 DPI.",
     nbBatchDropHint: "Drop files here or click to pick",
     nbBatchDropHintActive: "Release to add",
     nbBatchFileCount: (current, max) => `${current} of ${max} files`,
@@ -2730,6 +2730,11 @@ export const en: TranslationDictionary = {
     nbBatchOrderExplain:
       "Left-to-right, top-to-bottom order = how you place notebooks on the UV bed (up to 4 per row, then the next row). The order and colours are baked into the output file name.",
     nbBatchError: "Could not assemble layout",
+    nbTileSize: (w, h, dpi) => `${Math.round(w * 10) / 10} × ${Math.round(h * 10) / 10} cm · ${Math.round(dpi)} dpi`,
+    nbTileTurned: "was lying sideways — turned 90°",
+    nbTileFitted: (mm) => `proportions differ from the order — fitted whole, ${mm} mm margins`,
+    nbTileLowDpi: (dpi) => `low resolution: ${dpi} dpi — may print soft`,
+    nbTileOtherSize: (w, h, rw, rh) => `${w} × ${h} cm — not the size of the other covers (${rw} × ${rh} cm), check the file size`,
     penBatchTitle: "Combine multiple pens into one layout",
     penBatchSubtitle:
       "Drop 2–12 pen PNGs (5×0.6 cm @ 300 DPI) — they will be arranged in a 3-column grid matching the UV jig with 13.4 cm and 2.91 cm gaps.",
@@ -2811,6 +2816,10 @@ export const en: TranslationDictionary = {
       count === 1
         ? "Not saved to history (upload error): 1 PNG. Keep the downloaded file yourself"
         : `Not saved to history (upload error): ${count} PNGs. Keep the downloaded files yourself`,
+    sendNotebookSectionLeftOut: (order, file, reason) =>
+      reason === "pdf"
+        ? `#${order} · ${file}: a PDF cannot go into the PNG layout — the line stays in the queue. Save the cover as PNG or JPG`
+        : `#${order} · ${file}: the file does not open as PNG or JPG — the line stays in the queue`,
     sendMugSectionCta: (fresh) =>
       fresh === 0
         ? "Assemble sheets"
