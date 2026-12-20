@@ -2844,7 +2844,11 @@ export const ro: TranslationDictionary = {
     sendNotebookSectionLeftOut: (order, file, reason) =>
       reason === "pdf"
         ? `#${order} · ${file}: PDF-ul nu intră în macheta PNG — linia rămâne în coadă. Salvați coperta ca PNG sau JPG`
-        : `#${order} · ${file}: fișierul nu se deschide ca PNG sau JPG — linia rămâne în coadă`,
+        : reason === "alone"
+          ? `#${order} · ${file}: singura copertă de tipărit, iar o machetă are nevoie de cel puțin 2 — linia rămâne în coadă. Asamblați-o împreună cu următoarele notes-uri`
+          : reason === "compose"
+            ? `#${order} · ${file}: macheta cu această copertă nu s-a asamblat — linia rămâne în coadă. Încercați să asamblați din nou`
+            : `#${order} · ${file}: fișierul nu se deschide ca PNG sau JPG — linia rămâne în coadă`,
     sendMugSectionCta: (fresh) =>
       fresh === 0
         ? "Asamblează machetele"

@@ -24,6 +24,14 @@ describe("composeFreepackPng", () => {
     expect(discBox(img, s.offsetXPx, s.offsetYPx, s.widthPx, s.heightPx)).toEqual({ w: 360, h: 360 });
   });
 
+  it("file 1 without pHYs (a JPEG): the sheet is 300 dpi and a 150-dpi tile is still reported against it", async () => {
+    const jpeg = await testCard(400, 600, { format: "jpeg" });
+    const at150 = await testCard(600, 900, { dpi: 150 });
+    const r = await composeFreepackPng([testFile(jpeg, "a.jpg", "image/jpeg"), testFile(at150, "b.png")]);
+    expect(r.dpi).toBe(300);
+    expect(r.dpiMismatches).toEqual([{ index: 1, dpi: 150, scale: 0.5 }]);
+  });
+
   it("says nothing when every file is made for the sheet's dpi", async () => {
     const at300 = await testCard(400, 600, { dpi: 300 });
     const jpeg = await testCard(400, 600, { format: "jpeg" });

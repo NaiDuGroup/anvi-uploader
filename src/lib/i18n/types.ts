@@ -3170,7 +3170,11 @@ export interface TranslationDictionary {
     /** Warning: downloaded PNGs not saved to the history (like the mug sheets). */
     sendNotebookSectionResultHistoryFailed: (count: number) => string;
     /** Warning: a line left out of the PNGs (it keeps waiting): its file is a PDF, or not a PNG / JPEG. */
-    sendNotebookSectionLeftOut: (orderNumber: number, fileName: string, reason: "pdf" | "unreadable") => string;
+    sendNotebookSectionLeftOut: (
+      orderNumber: number,
+      fileName: string,
+      reason: "pdf" | "unreadable" | "alone" | "compose",
+    ) => string;
     /**
      * Auto-batcher CTA on the mug section header + modal copy. Same flow as
      * the notebook one, but the output is an A4 sublimation sheet holding two

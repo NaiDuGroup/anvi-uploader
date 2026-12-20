@@ -201,6 +201,16 @@ function disposeBitmap(bitmap: ImageBitmap | HTMLImageElement): void {
   }
 }
 
+/** The cover is drawn at exactly its own pixel size (a quarter turn swaps the sides): no resampling. */
+function drawnOneToOne(
+  bitmap: { width: number; height: number },
+  tile: Pick<NotebookTilePlan, "turned" | "drawWidthPx" | "drawHeightPx">,
+): boolean {
+  const w = tile.turned ? bitmap.height : bitmap.width;
+  const h = tile.turned ? bitmap.width : bitmap.height;
+  return w === tile.drawWidthPx && h === tile.drawHeightPx;
+}
+
 /** Draw `bitmap` upright into the rect, turned 90° counter-clockwise when `turned`. */
 function drawUpright(
   ctx: CanvasRenderingContext2D,
@@ -277,10 +287,6 @@ export async function composeNotebookBatchPng(
       throw new Error("2D canvas context is unavailable");
     }
 
-    // A cover at its print size is drawn 1:1 (no resampling); a file of
-    // another resolution or a fitted one is resampled smoothly.
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
     ctx.clearRect(0, 0, grid.canvasWidthPx, grid.canvasHeightPx);
     if (options.backgroundColor) {
       ctx.fillStyle = options.backgroundColor;
@@ -291,6 +297,11 @@ export async function composeNotebookBatchPng(
     for (let i = 0; i < bitmaps.length; i += 1) {
       const slot = grid.slots[i]!;
       const tile = plan.tiles[i]!;
+      // A cover at its own pixel size (turned or not) is copied pixel for
+      // pixel; a file of another resolution or a fitted one is resampled
+      // smoothly. A smoothing filter at 1:1 would soften every hard edge.
+      ctx.imageSmoothingEnabled = !drawnOneToOne(bitmaps[i]!, tile);
+      ctx.imageSmoothingQuality = "high";
       drawUpright(
         ctx,
         bitmaps[i]!,

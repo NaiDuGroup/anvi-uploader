@@ -2824,7 +2824,11 @@ export const en: TranslationDictionary = {
     sendNotebookSectionLeftOut: (order, file, reason) =>
       reason === "pdf"
         ? `#${order} · ${file}: a PDF cannot go into the PNG layout — the line stays in the queue. Save the cover as PNG or JPG`
-        : `#${order} · ${file}: the file does not open as PNG or JPG — the line stays in the queue`,
+        : reason === "alone"
+          ? `#${order} · ${file}: the only cover to print, and a layout needs at least 2 — the line stays in the queue. Assemble it with the next notebooks`
+          : reason === "compose"
+            ? `#${order} · ${file}: the layout with this cover could not be built — the line stays in the queue. Try assembling again`
+            : `#${order} · ${file}: the file does not open as PNG or JPG — the line stays in the queue`,
     sendMugSectionCta: (fresh) =>
       fresh === 0
         ? "Assemble sheets"

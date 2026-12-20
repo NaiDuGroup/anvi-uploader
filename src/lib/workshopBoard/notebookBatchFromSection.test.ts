@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { lineStatusForOrderStatus } from "@/lib/orderLineProductionStatus";
 import {
+  notebookLinesNamedPdf,
+  planNotebookRun,
   NOTEBOOK_BATCH_ELIGIBLE_STATUS,
   filterTilesReadyForBatch,
   flattenNotebookSectionTiles,
@@ -395,5 +397,45 @@ describe("cover print size and file kind for the composer", () => {
     expect(notebookFileKind(new TextEncoder().encode("%PDF-1.4\n"))).toBe("pdf");
     expect(notebookFileKind(new TextEncoder().encode("\n\n%PDF-1.7"))).toBe("pdf");
     expect(notebookFileKind(new TextEncoder().encode("II*\u0000"))).toBe("other");
+  });
+});
+
+describe("planNotebookRun: the PNGs once the lines that cannot go on one are known", () => {
+  type T = { orderId: string; orderLineId: string; side: "front" | "back"; n: string };
+  const t = (n: string, side: "front" | "back" = "front"): T => ({ orderId: `o${n}`, orderLineId: `l${n}`, side, n });
+  const keys = (...n: string[]) => new Set(n.map((x) => `o${x}::l${x}`));
+  const names = (batches: T[][]) => batches.map((b) => b.map((x) => `${x.n}${x.side === "back" ? "b" : ""}`));
+
+  it("nothing left out: the same PNGs as splitNotebookTilesBySide", () => {
+    const tiles = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => t(n));
+    const plan = planNotebookRun(tiles, new Set(), 8);
+    expect(names(plan.batches)).toEqual(names(splitNotebookTilesBySide(tiles as never, 8) as never));
+    expect(plan.alone).toEqual([]);
+  });
+
+  it("left-out lines leave no hole: the rest is split again", () => {
+    const tiles = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((n) => t(n));
+    // Pre-split it was [1..7] [8, 9]; without 9 the second PNG would have had one cover.
+    expect(names(planNotebookRun(tiles, keys("9"), 8).batches)).toEqual([["1", "2", "3", "4", "5", "6", "7", "8"]]);
+  });
+
+  it("a left-out two-sided line takes its back cover with it; a lone back of a printed front is a lone back", () => {
+    const tiles = [t("1"), t("2"), t("3"), t("1", "back"), t("2", "back")];
+    const plan = planNotebookRun(tiles, keys("2"), 8);
+    expect(names(plan.batches)).toEqual([["1", "3"]]);
+    expect(plan.loneBacks.map((x) => x.n)).toEqual(["1"]);
+    expect(plan.alone).toEqual([]);
+  });
+
+  it("a front cover that would be alone keeps its line (back included) waiting", () => {
+    const plan = planNotebookRun([t("1"), t("2"), t("1", "back"), t("2", "back")], keys("2"), 8);
+    expect(plan.batches).toEqual([]);
+    expect(plan.loneBacks).toEqual([]);
+    expect(plan.alone.map((x) => `${x.n}${x.side}`)).toEqual(["1front", "1back"]);
+  });
+
+  it("the modal tells PDF covers by their names", () => {
+    const tile = (n: string, fileName: string) => ({ orderId: `o${n}`, orderLineId: `l${n}`, file: file({ fileName }) });
+    expect(notebookLinesNamedPdf([tile("1", "a.png"), tile("2", "Cover.PDF"), tile("3", "b.jpg")])).toEqual(keys("2"));
   });
 });

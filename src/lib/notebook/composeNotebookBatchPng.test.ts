@@ -32,6 +32,25 @@ describe("composeNotebookBatchPng", () => {
     expect(r.plan.every((t) => t.warnings.length === 0)).toBe(true);
   });
 
+  it("copies a cover at its own pixel size pixel for pixel, straight or turned (no smoothing filter)", async () => {
+    const a5 = await testCard(1654, 2528, { dpi: 300 });
+    const lying = await turnedClockwise(a5, 300);
+    const r = await composeNotebookBatchPng([testFile(a5, "1.png"), testFile(lying, "2.png")]);
+    const img = await rgbaOf(r.blob);
+    const src = await rgbaOf(new Blob([new Uint8Array(a5)]));
+    for (const slot of r.grid.slots) {
+      let differing = 0;
+      for (let y = 0; y < 2528; y += 1) {
+        for (let x = 0; x < 1654; x += 1) {
+          const i = ((slot.offsetYPx + y) * img.width + slot.offsetXPx + x) * 4;
+          const j = (y * src.width + x) * 4;
+          if (img.data[i] !== src.data[j] || img.data[i + 1] !== src.data[j + 1] || img.data[i + 2] !== src.data[j + 2]) differing += 1;
+        }
+      }
+      expect(differing).toBe(0);
+    }
+  });
+
   it("turns a cover saved lying upright without blowing the slots up", async () => {
     const a5 = await testCard(1654, 2528, { dpi: 300 });
     const lying = await turnedClockwise(a5, 300);

@@ -2984,7 +2984,11 @@ export const ru: TranslationDictionary = {
     sendNotebookSectionLeftOut: (order, file, reason) =>
       reason === "pdf"
         ? `#${order} · ${file}: PDF не раскладывается в PNG — строка осталась в очереди. Сохраните обложку как PNG или JPG`
-        : `#${order} · ${file}: файл не открывается как PNG или JPG — строка осталась в очереди`,
+        : reason === "alone"
+          ? `#${order} · ${file}: единственная обложка для печати, а в общий макет нужно минимум 2 — строка осталась в очереди. Соберите её вместе со следующими блокнотами`
+          : reason === "compose"
+            ? `#${order} · ${file}: макет с этой обложкой не собрался — строка осталась в очереди. Попробуйте собрать ещё раз`
+            : `#${order} · ${file}: файл не открывается как PNG или JPG — строка осталась в очереди`,
     sendMugSectionCta: (fresh) => {
       if (fresh === 0) return "Собрать макеты";
       const mod10 = fresh % 10;

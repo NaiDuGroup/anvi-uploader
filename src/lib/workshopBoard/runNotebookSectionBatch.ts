@@ -4,27 +4,33 @@
  * Browser-side orchestrator for the "assemble & send to workshop" button on
  * the notebook section of `/admin/workshop-board`.
  *
- *   1. For each batch (≤ 8 tiles): fetch original PNGs, run
- *      `composeNotebookBatchPng`, hand the operator a `downloadBlob`, and
- *      best-effort POST into the 6-month history.
- *   2. After all batches: `PATCH /api/orders/:id/lines/status` → the lines whose
- *      covers landed in a downloaded PNG PRINTING, per unique `orderId`.
+ *   1. Fetch every cover file; a line whose file did not download, is a PDF
+ *      or does not open as PNG / JPEG is left out whole (never printed in
+ *      part) and keeps waiting.
+ *   2. Split the remaining covers into PNGs again (`planNotebookRun`: ≤ 8
+ *      covers, fronts and backs apart), so a valid line is printed whenever
+ *      two covers of its side remain — a left-out neighbour never strands it.
+ *      For each PNG: `composeNotebookBatchPng`, hand the operator a
+ *      `downloadBlob`, best-effort POST into the 6-month history.
+ *   3. `PATCH /api/orders/:id/lines/status` → PRINTING for the lines whose
+ *      every cover is in a downloaded PNG (a lone back cover of one two-sided
+ *      notebook is printed from its own file), per unique `orderId`.
  *
  * All failures are isolated — one bad `fetch` doesn't kill the batch, one
  * bad batch doesn't kill the status update. Everything is tallied into the
- * returned {@link BatchRunResult} so the modal can render a summary.
+ * returned {@link BatchRunResult} so the modal can render a summary; every
+ * line that keeps waiting is named with its reason (`leftOut`).
  *
  * Each cover is drawn at its line's print size (turned upright when it lies
  * the other way, fitted whole when its proportions differ — the warnings come
- * back per file). A line whose file is a PDF or not a PNG / JPEG at all cannot
- * go on the PNG: it is left out whole and keeps waiting, the others are
- * composed. Only lines with a cover in a downloaded PNG go «Печатается».
+ * back per file).
  */
 
 import {
   buildNotebookBatchFileName,
 } from "@/lib/notebook/parseNotebookColorFromFileName";
 import {
+  NOTEBOOK_BATCH_MAX_FILES,
   composeNotebookBatchPng,
   downloadBlob,
 } from "@/lib/notebook/composeNotebookBatchPng";
@@ -32,7 +38,7 @@ import type { NotebookTileWarning } from "@/lib/notebook/notebookBatchPlan";
 import { uploadWorkshopBatch } from "@/lib/workshopBatches/uploadClient";
 import type { NotebookBatchTileFromSection } from "./notebookBatchFromSection";
 import { boardLineKey, markLinesPrinting } from "./lineStatusClient";
-import { notebookFileKind, orderIdsToPromote } from "./notebookBatchFromSection";
+import { notebookFileKind, orderIdsToPromote, planNotebookRun } from "./notebookBatchFromSection";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -54,13 +60,11 @@ export interface BatchProgress {
 export interface BatchRunResult {
   /** Number of PNGs the operator received on disk. */
   batchesGenerated: number;
-  /** Number of PNGs we failed to compose (counted separately from fetch
-   *  failures — a batch is only "failed to compose" after we have all
-   *  blobs for it). */
+  /** PNGs whose compose threw (their lines are also named in `leftOut`, reason «compose»). */
   batchesFailed: number;
   /** Total tiles the runner started with (= fresh snapshot size). */
   totalTiles: number;
-  /** Tiles skipped because their fetch failed. */
+  /** Tiles whose fetch failed (their lines keep waiting). */
   fetchFailures: number;
   /** Orders whose batched lines were marked PRINTING. */
   statusesUpdated: number;
@@ -68,17 +72,24 @@ export interface BatchRunResult {
   statusesFailed: number;
   /** History uploads that failed (non-fatal; download still succeeded). */
   uploadFailures: number;
-  /** Lines left out of the PNGs (they keep waiting): the file is a PDF or not a PNG / JPEG. */
+  /** Lines that keep waiting, each with its reason (one entry per line). */
   leftOut: NotebookLeftOutLine[];
   /** Covers that are in a PNG but need a look (turned, fitted, low resolution, another size). */
   tileNotices: NotebookTileNotice[];
 }
 
+/**
+ * Why a line is not printed this time: its file is a PDF / does not open as
+ * PNG or JPEG; its front cover would be the only one of the run (a PNG needs
+ * two); or the PNG it was on could not be built.
+ */
+export type NotebookLeftOutReason = "pdf" | "unreadable" | "alone" | "compose";
+
 export interface NotebookLeftOutLine {
   orderNumber: number;
   orderLineId: string;
   fileName: string;
-  reason: "pdf" | "unreadable";
+  reason: NotebookLeftOutReason;
 }
 
 export interface NotebookTileNotice {
@@ -90,11 +101,23 @@ export interface NotebookTileNotice {
 }
 
 export interface RunNotebookSectionBatchArgs {
-  /** Already filtered + pre-split by the caller via `splitNotebookTilesIntoBatches`. */
-  readonly tilesInBatches: readonly (readonly NotebookBatchTileFromSection[])[];
+  /** The fresh covers in board order (`filterTilesReadyForBatch`); the runner splits them into PNGs. */
+  readonly tiles: readonly NotebookBatchTileFromSection[];
   /** Progress callback — pure UI concern, called synchronously in-between
    *  async steps so modal animations stay responsive. */
   readonly onProgress: (p: BatchProgress) => void;
+}
+
+/** Opens the file as the composer will (EXIF applied); false = it cannot go on a PNG. Browser only. */
+async function decodes(file: File): Promise<boolean> {
+  if (typeof createImageBitmap !== "function") return true;
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    bitmap.close?.();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ─── Public entry point ─────────────────────────────────────────────────────
@@ -102,8 +125,8 @@ export interface RunNotebookSectionBatchArgs {
 export async function runNotebookSectionBatch(
   args: RunNotebookSectionBatchArgs,
 ): Promise<BatchRunResult> {
-  const { tilesInBatches, onProgress } = args;
-  const flat = tilesInBatches.flat();
+  const { onProgress } = args;
+  const flat = [...args.tiles];
   const result: BatchRunResult = {
     batchesGenerated: 0,
     batchesFailed: 0,
@@ -116,21 +139,27 @@ export async function runNotebookSectionBatch(
     tileNotices: [],
   };
 
-  if (tilesInBatches.length === 0 || flat.length === 0) {
+  if (flat.length === 0) {
     onProgress({ stage: "done", current: 0, total: 0 });
     return result;
   }
 
-  // ─ Stage 1: fetch all blobs upfront.  We keep the per-tile mapping so
-  //   a single fetch failure drops only that tile, not the whole batch.
-  //   File is the only shape `composeNotebookBatchPng` accepts.
-  //
-  // Route through `/api/download/:fileId` — same endpoint used by
-  // `FileLightbox`. It handles both local-dev (reads from disk) and prod
-  // (presigns the R2 object), so we never have to care about the raw
-  // storage key stored in `file.fileUrl`.
+  const lineKey = (t: NotebookBatchTileFromSection): string => boardLineKey(t.orderId, t.orderLineId);
+  /** Lines that keep waiting, whatever the reason (a failed download is counted, not named). */
+  const outKeys = new Set<string>();
+  const leaveOut = (t: NotebookBatchTileFromSection, reason: NotebookLeftOutReason | null): void => {
+    const key = lineKey(t);
+    if (outKeys.has(key)) return;
+    outKeys.add(key);
+    if (reason) result.leftOut.push({ orderNumber: t.orderNumber, orderLineId: t.orderLineId, fileName: t.file.fileName, reason });
+  };
+
+  // ─ Stage 1: fetch all blobs upfront, keyed by tile. Route through
+  //   `/api/download/:fileId` — same endpoint used by `FileLightbox`. It
+  //   handles both local-dev (reads from disk) and prod (presigns the R2
+  //   object), so we never have to care about the raw storage key.
   onProgress({ stage: "fetching", current: 0, total: flat.length });
-  const fetchedByTileIndex = new Map<number, File>();
+  const fetched = new Map<NotebookBatchTileFromSection, File>();
   for (let i = 0; i < flat.length; i += 1) {
     const tile = flat[i]!;
     try {
@@ -140,90 +169,48 @@ export async function runNotebookSectionBatch(
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const name = tile.file.fileName || `tile-${i + 1}.png`;
-      fetchedByTileIndex.set(
-        i,
-        new File([blob], name, {
-          type: blob.type || "image/png",
-        }),
-      );
+      fetched.set(tile, new File([blob], name, { type: blob.type || "image/png" }));
     } catch (error) {
       console.error(
         `runNotebookSectionBatch: fetch failed for fileId=${tile.file.id} (${tile.file.fileName}):`,
         error,
       );
       result.fetchFailures += 1;
+      // The line's other covers would print without this one: it waits whole.
+      leaveOut(tile, null);
     }
     onProgress({ stage: "fetching", current: i + 1, total: flat.length });
   }
 
   // ─ Stage 1b: the composer opens PNG / JPEG only. A line whose file is a
-  //   PDF (or anything else) is left out whole — never printed in part —
-  //   and keeps waiting; the operator is told which file to convert.
-  const leftOutKeys = new Set<string>();
-  for (const [i, file] of fetchedByTileIndex) {
+  //   PDF (or anything else, or a broken picture) is left out whole — never
+  //   printed in part — and keeps waiting; the operator is told which file.
+  for (const [tile, file] of fetched) {
+    if (outKeys.has(lineKey(tile))) continue;
     const kind = notebookFileKind(new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
-    if (kind === "png" || kind === "jpeg") continue;
-    const tile = flat[i]!;
-    const key = boardLineKey(tile.orderId, tile.orderLineId);
-    if (leftOutKeys.has(key)) continue;
-    leftOutKeys.add(key);
-    result.leftOut.push({
-      orderNumber: tile.orderNumber,
-      orderLineId: tile.orderLineId,
-      fileName: tile.file.fileName,
-      reason: kind === "pdf" ? "pdf" : "unreadable",
-    });
+    if (kind === "pdf") leaveOut(tile, "pdf");
+    else if (kind === "other" || !(await decodes(file))) leaveOut(tile, "unreadable");
   }
-  const isLeftOut = (t: NotebookBatchTileFromSection): boolean => leftOutKeys.has(boardLineKey(t.orderId, t.orderLineId));
 
-  // ─ Stage 2: compose each batch. We keep a running `cursor` into `flat`
-  //   so the per-batch tile indices line up with `fetchedByTileIndex`.
-  const totalBatches = tilesInBatches.length;
-  /** Lines with a cover in a downloaded PNG (or a lone back cover printed from its own file). */
-  const printedKeys = new Set<string>();
+  // ─ Stage 2: the remaining covers split again, then each PNG composed.
+  const plan = planNotebookRun(flat, outKeys, NOTEBOOK_BATCH_MAX_FILES);
+  for (const tile of plan.alone) leaveOut(tile, "alone");
+
+  /** Covers that are in a downloaded PNG (or a lone back printed from its own file). */
+  const printed = new Set<NotebookBatchTileFromSection>();
   const noticeByFile = new Map<string, NotebookTileNotice>();
-  let cursor = 0;
-  for (let b = 0; b < totalBatches; b += 1) {
-    const batch = tilesInBatches[b]!;
-    const files: File[] = [];
-    const batchTiles: NotebookBatchTileFromSection[] = [];
-    for (let j = 0; j < batch.length; j += 1) {
-      const tile = batch[j]!;
-      const fetched = fetchedByTileIndex.get(cursor + j);
-      if (fetched && !isLeftOut(tile)) {
-        files.push(fetched);
-        batchTiles.push(tile);
-      }
-    }
-    cursor += batch.length;
-
-    onProgress({ stage: "composing", current: b + 1, total: totalBatches });
-
-    // A lone back cover (one two-sided notebook): printed from its own file, no PNG.
-    if (batch.length === 1 && batch[0]!.side === "back") {
-      if (!isLeftOut(batch[0]!)) printedKeys.add(boardLineKey(batch[0]!.orderId, batch[0]!.orderLineId));
-      continue;
-    }
-
-    // Composer min is 2 — if too many tiles dropped out, skip the batch.
-    if (files.length < 2) {
-      console.warn(
-        `runNotebookSectionBatch: batch ${b + 1} has only ${files.length} fetched files, skipping compose`,
-      );
-      // A batch of left-out lines only is not a failed layout: they are reported apart.
-      if (!batch.every(isLeftOut)) result.batchesFailed += 1;
-      continue;
-    }
-
+  for (const [b, batch] of plan.batches.entries()) {
+    onProgress({ stage: "composing", current: b + 1, total: plan.batches.length });
+    const files = batch.map((t) => fetched.get(t)!);
     try {
       const composed = await composeNotebookBatchPng(files, {
-        printSizesCm: batchTiles.map((t) => t.printSize ?? null),
+        printSizesCm: batch.map((t) => t.printSize ?? null),
       });
-      const fileName = buildNotebookBatchFileName(batchTiles.map((t) => t.parsed), new Date(), batch[0]?.side ?? "front");
+      const fileName = buildNotebookBatchFileName(batch.map((t) => t.parsed), new Date(), batch[0]?.side ?? "front");
       downloadBlob(composed.blob, fileName);
       result.batchesGenerated += 1;
-      for (const [j, tile] of batchTiles.entries()) {
-        printedKeys.add(boardLineKey(tile.orderId, tile.orderLineId));
+      for (const [j, tile] of batch.entries()) {
+        printed.add(tile);
         const warnings = composed.plan[j]?.warnings ?? [];
         if (warnings.length === 0) continue;
         const key = `${tile.file.id}|${JSON.stringify(warnings)}`;
@@ -254,7 +241,14 @@ export async function runNotebookSectionBatch(
         composeError,
       );
       result.batchesFailed += 1;
+      for (const tile of batch) leaveOut(tile, "compose");
     }
+  }
+  // A lone back cover (one two-sided notebook): printed from its own file,
+  // once its front is in a PNG.
+  for (const back of plan.loneBacks) {
+    const front = flat.filter((t) => lineKey(t) === lineKey(back) && t.side !== "back");
+    if (front.every((t) => printed.has(t))) printed.add(back);
   }
   result.tileNotices = [...noticeByFile.values()];
 
@@ -263,9 +257,10 @@ export async function runNotebookSectionBatch(
   // (a banner, a mug in another batch…) keep their status, and the server
   // re-derives the order status from all of its lines.
   //
-  // Only lines whose cover landed in a downloaded PNG: a left-out line, or
-  // one whose every batch failed, keeps waiting so the operator can retry.
-  const promoted = flat.filter((t) => printedKeys.has(boardLineKey(t.orderId, t.orderLineId)));
+  // Only a line whose every cover is printed: a left-out line, or one with a
+  // cover on a PNG that failed, keeps waiting so the operator can retry.
+  const complete = (key: string): boolean => !outKeys.has(key) && flat.every((t) => lineKey(t) !== key || printed.has(t));
+  const promoted = flat.filter((t) => complete(lineKey(t)));
   onProgress({
     stage: "updating-status",
     current: 0,

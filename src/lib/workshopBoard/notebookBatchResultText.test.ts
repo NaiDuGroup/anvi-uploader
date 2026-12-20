@@ -62,6 +62,24 @@ describe("notebook «Собрать» result text (QA 2026-12-17)", () => {
     ]);
   });
 
+  it("says why a line waits: the only cover of the run, a layout that did not build", () => {
+    const text = notebookBatchResultText(
+      result({
+        batchesFailed: 1,
+        leftOut: [
+          { orderNumber: 1301, orderLineId: "l1", fileName: "a.png", reason: "alone" },
+          { orderNumber: 1302, orderLineId: "l2", fileName: "b.png", reason: "compose" },
+        ],
+      }),
+      copy,
+    );
+    expect(text.warnings).toEqual([
+      "Не собрано макетов: 1",
+      "#1301 · a.png: единственная обложка для печати, а в общий макет нужно минимум 2 — строка осталась в очереди. Соберите её вместе со следующими блокнотами",
+      "#1302 · b.png: макет с этой обложкой не собрался — строка осталась в очереди. Попробуйте собрать ещё раз",
+    ]);
+  });
+
   it("partial history failure keeps the saved count right", () => {
     const text = notebookBatchResultText(result({ batchesGenerated: 4, uploadFailures: 2, statusesFailed: 1 }), copy);
     expect(text.done).toContain("Сохранено в историю: 2 PNG");
