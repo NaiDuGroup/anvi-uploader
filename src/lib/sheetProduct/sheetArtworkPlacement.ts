@@ -198,3 +198,16 @@ export function placedSheetArtwork(
   const turn = shouldTurnSheetArtwork(bleed ? bleed.widthPx : srcW, bleed ? bleed.heightPx : srcH, input.placement, input.artworkFit);
   return { trimSized: bleed != null, bleed, turn };
 }
+
+/**
+ * Cut-by-shape pieces (sticker sheets, contour-cut frames): the file is stored
+ * the other way round than the ordered size — its aspect is clearly closer to
+ * height × width than to width × height. A tie (a square file) is not turned.
+ * Pure, so the order form's sheet preview judges a file exactly as the PRINT
+ * pdf does (`cutContour/artwork.ts`).
+ */
+export function isCutArtworkSwapped(imgW: number, imgH: number, wMm: number, hMm: number): boolean {
+  if (!(imgW > 0) || !(imgH > 0) || !(wMm > 0) || !(hMm > 0) || Math.abs(wMm - hMm) < 1e-6) return false;
+  const a = imgW / imgH;
+  return Math.abs(Math.log(a / (hMm / wMm))) + 1e-9 < Math.abs(Math.log(a / (wMm / hMm)));
+}

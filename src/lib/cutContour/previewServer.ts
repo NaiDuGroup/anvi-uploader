@@ -12,11 +12,11 @@ import { pathToSvgD, polygonPath } from "@/lib/largeFormat/contourGeometry";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { readStoredLayoutFile, storeLayoutFile } from "@/lib/largeFormat/storeRollLayoutPdf";
 import { pdfFirstPageToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
-import { detectCutArtworkKind, isAspectMismatch, isSwapped, traceCutFile } from "./artwork";
+import { SWAP_TURN_DEG, detectCutArtworkKind, isAspectMismatch, isSwapped, traceCutFile } from "./artwork";
 import { cutPixelBudget } from "./pixelBudget";
 import { simplifyClosed, type TraceFallbackReason } from "./trace";
 
-const PREVIEW_CACHE_VERSION = 3;
+const PREVIEW_CACHE_VERSION = 4;
 export const CUT_PREVIEW_THUMB_PX = 320;
 /** Screen simplification of the traced line (mm). */
 export const CUT_PREVIEW_SIMPLIFY_MM = 0.4;
@@ -67,7 +67,8 @@ async function thumbDataUrl(
       const upright = await sharp(src, SHARP_OPTS).rotate().toBuffer({ resolveWithObject: true });
       const aspectMismatch = isAspectMismatch(upright.info.width, upright.info.height, widthMm, heightMm);
       let img = sharp(upright.data, SHARP_OPTS);
-      if (isSwapped(upright.info.width, upright.info.height, widthMm, heightMm)) img = img.rotate(90);
+      // Turned into the ordered orientation as the PRINT pdf turns it.
+      if (isSwapped(upright.info.width, upright.info.height, widthMm, heightMm)) img = img.rotate(SWAP_TURN_DEG);
       const webp = await img
         .resize(CUT_PREVIEW_THUMB_PX, CUT_PREVIEW_THUMB_PX, { fit: "inside", withoutEnlargement: true })
         .webp({ quality: 70, alphaQuality: 80 })

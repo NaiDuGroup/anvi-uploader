@@ -1,10 +1,13 @@
-import type { ReactElement } from "react";
+"use client";
+
+import { useEffect, useState, type ReactElement } from "react";
 import {
   FRAME_NUMBER_BASELINE_MM,
   MARK_CIRCLE_DIAMETER_MM,
   MARK_SQUARE_MM,
   markCentresMm,
 } from "@/lib/cutContour/marks";
+import { isCutArtworkSwapped } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { stickerCornerRadiusMm, type StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 
 /**
@@ -18,6 +21,12 @@ import { stickerCornerRadiusMm, type StickerSheetPreviewData } from "@/lib/stick
  * `artPlaced`: the artwork and cut line are already in the slot's own
  * orientation (Purcell postcards: one card as the sheet places it), drawn
  * without a turn, and the cut line is drawn for any shape.
+ * Stickers: a picture stored the other way round than the ordered size is
+ * turned 90° counter-clockwise into it first, as the PRINT pdf turns it
+ * (`isCutArtworkSwapped`) — on a turned grid the two turns cancel. Its pixel
+ * size is `artPx`, else read from the image itself. Postcards
+ * (`turnCounterClockwise` set, true or false) follow their sheet raster's own
+ * turn only.
  */
 export function StickerSheetPreview({
   data,
@@ -28,6 +37,7 @@ export function StickerSheetPreview({
   fillColor = "#ecfccb",
   cellArt,
   artPlaced = false,
+  artPx = null,
 }: {
   data: StickerSheetPreviewData;
   imageUrl?: string | null;
@@ -41,6 +51,8 @@ export function StickerSheetPreview({
   fillColor?: string;
   /** Artwork / cut line given in the slot's orientation (no turn); the cut line is drawn for any shape. */
   artPlaced?: boolean;
+  /** Pixel size of `imageUrl` as seen (EXIF applied), when the caller knows it; else it is read from the image. */
+  artPx?: { width: number; height: number } | null;
 }): ReactElement {
   // Work in millimetres.
   const W = data.sheetWidthCm * 10;
@@ -95,14 +107,26 @@ export function StickerSheetPreview({
         ? `translate(${x} ${y + slotH}) rotate(-90)`
         : `translate(${x + slotW} ${y}) rotate(90)`;
 
-  const shapes = cells.map(({ key, x, y, index }) => {
-    const art = cellArt ? cellArt(index) : { imageUrl: imageUrl ?? null, cutPathD: cutPathD ?? null };
+  const arts = cells.map((c) => ({ ...c, art: cellArt ? cellArt(c.index) : { imageUrl: imageUrl ?? null, cutPathD: cutPathD ?? null } }));
+  // Stickers: the picture's own pixel size decides the turn into the ordered size, as in the PRINT pdf.
+  const swapRule = !artPlaced && data.turnCounterClockwise === undefined;
+  const measured = useImagePx(swapRule ? arts.map((a) => a.art?.imageUrl ?? null) : []);
+  const pxOf = (url: string): { width: number; height: number } | null =>
+    (url === imageUrl && artPx && artPx.width > 0 && artPx.height > 0 ? artPx : null) ?? measured[url] ?? null;
+  const swapped = (url: string): boolean => {
+    const p = swapRule ? pxOf(url) : null;
+    return p != null && isCutArtworkSwapped(p.width, p.height, artW, artH);
+  };
+
+  const shapes = arts.map(({ key, x, y, art }) => {
     if (!art) return null;
     return <g key={key}>{cellShape(key, x, y, art.imageUrl, art.cutPathD)}</g>;
   });
 
   function cellShape(key: string, x: number, y: number, imageUrl: string | null, cutPathD: string | null): ReactElement {
     const traced = (data.shape === "contour" || artPlaced) && !!cutPathD;
+    // Stored the other way round: drawn in its own proportions, turned counter-clockwise into the ordered box.
+    const turnIn = imageUrl ? swapped(imageUrl) : false;
     return (
     <>
       {imageUrl ? (
@@ -111,10 +135,10 @@ export function StickerSheetPreview({
             href={imageUrl}
             x={0}
             y={0}
-            width={artW}
-            height={artH}
+            width={turnIn ? artH : artW}
+            height={turnIn ? artW : artH}
             preserveAspectRatio="none"
-            transform={artTransform(x, y)}
+            transform={turnIn ? `${artTransform(x, y)} translate(0 ${artH}) rotate(-90)` : artTransform(x, y)}
           />
         </g>
       ) : null}
@@ -201,4 +225,34 @@ export function StickerSheetPreview({
       ) : null}
     </svg>
   );
+}
+
+/**
+ * Natural pixel size of each image URL (the browser applies EXIF orientation),
+ * read once per URL in the browser; empty until the images have loaded.
+ */
+function useImagePx(urls: readonly (string | null)[]): Record<string, { width: number; height: number }> {
+  const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
+  const wanted = [...new Set(urls.filter((u): u is string => !!u))];
+  const key = wanted.map((u) => `${u.length}:${u.slice(0, 48)}:${u.slice(-48)}`).join("|");
+  useEffect(() => {
+    if (typeof Image === "undefined") return;
+    let alive = true;
+    for (const url of wanted) {
+      if (sizes[url]) continue;
+      const img = new Image();
+      img.onload = () => {
+        if (alive && img.naturalWidth > 0 && img.naturalHeight > 0) {
+          setSizes((prev) => (prev[url] ? prev : { ...prev, [url]: { width: img.naturalWidth, height: img.naturalHeight } }));
+        }
+      };
+      img.src = url;
+    }
+    return () => {
+      alive = false;
+    };
+    // `key` stands for `wanted`; `sizes` is read only to skip known URLs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return sizes;
 }

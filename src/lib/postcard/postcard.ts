@@ -781,7 +781,9 @@ export function postcardSheetPreview(input: {
   artworkFit?: BusinessCardArtworkFit;
 }): StickerSheetPreviewData {
   const shape = input.roundedCorners && !input.wholeSheet ? "rounded" : "rect";
-  // The sheet raster's turn of the artwork in the first slot.
+  // The sheet raster's turn of the artwork in the first slot. `turnCounterClockwise`
+  // is always set (true / false): the preview then follows this turn only, never
+  // the sticker rule that turns a picture by its own proportions.
   const turned = (placement: { widthCm: number; heightCm: number; rotated: boolean }): Partial<StickerSheetPreviewData> =>
     input.artwork &&
     placedSheetArtwork(input.artwork.widthPx, input.artwork.heightPx, {
@@ -793,14 +795,14 @@ export function postcardSheetPreview(input: {
       generatesMissingBleed: !input.wholeSheet,
     }).turn
       ? { rotated: true, turnCounterClockwise: true }
-      : {};
+      : { turnCounterClockwise: false };
   if (input.figuredCut && !input.wholeSheet) {
     const s = input.settings ?? POSTCARD_DEFAULTS;
     const cut = computePostcardCutLayout({ format: input.format, trimWidthCm: input.trimWidthCm, trimHeightCm: input.trimHeightCm, settings: s });
     const first = cut.planePlacements[0];
     const slot = cut.layout.placements[0];
     return {
-      ...(slot ? turned(slot) : {}),
+      ...(slot ? turned(slot) : { turnCounterClockwise: false }),
       shape,
       format: input.format,
       halves: false,

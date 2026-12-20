@@ -11,7 +11,7 @@ import { isSwapped } from "@/lib/cutContour/artwork";
 import { pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import { prepareCutArtwork } from "./cutFrameArtwork";
 import { buildCutFramePrintPdf } from "./cutFramePdf";
-import { planCutFrames, type CutFrameTile } from "./lfCutFrames";
+import { planCutFrames, type CutFramePlan, type CutFrameTile } from "./lfCutFrames";
 
 type Rgb = [number, number, number];
 const RED: Rgb = [220, 30, 30];
@@ -130,5 +130,84 @@ describe("isSwapped", () => {
   it("still turns a file that lies the other way", () => {
     expect(isSwapped(400, 600, 60, 40)).toBe(true);
     expect(isSwapped(600, 400, 60, 40)).toBe(false);
+  });
+});
+
+/**
+ * A file that lies the other way than the ordered size (100 × 35 mm seen, ordered 35 × 100,
+ * staff typed the size the other way): turned a quarter counter-clockwise into the ordered
+ * size; a slot the layout turned draws that clockwise, so the two turns cancel and it
+ * prints on its slot as it is seen — never upside down.
+ */
+describe("a file lying the other way than the ordered size", () => {
+  const ORDER = { widthMm: H, heightMm: W }; // 35 × 100 standing
+
+  async function lyingFiles(): Promise<Array<{ name: string; bytes: Buffer }>> {
+    // PNG 100 × 35 mm as seen.
+    const k = 4;
+    const half = (v: Rgb) => ({ create: { width: (W / 2) * k, height: (H / 2) * k, channels: 3 as const, background: { r: v[0], g: v[1], b: v[2] } } });
+    const tiles = await Promise.all([RED, GREEN, BLUE, YELLOW].map((v) => sharp(half(v)).png().toBuffer()));
+    const png = await sharp({ create: { width: W * k, height: H * k, channels: 3, background: { r: 255, g: 255, b: 255 } } })
+      .composite([
+        { input: tiles[0]!, left: 0, top: 0 },
+        { input: tiles[1]!, left: (W / 2) * k, top: 0 },
+        { input: tiles[2]!, left: 0, top: (H / 2) * k },
+        { input: tiles[3]!, left: (W / 2) * k, top: (H / 2) * k },
+      ])
+      .png()
+      .toBuffer();
+    // PDF page 100 × 35 mm.
+    const flat = await PDFDocument.create();
+    drawQuadrants(flat.addPage([pt(W), pt(H)]), 0, 0);
+    // PDF stored 35 × 100 with /Rotate 90: seen 100 × 35 (as in the test above).
+    const turned = await PDFDocument.create();
+    const page = turned.addPage([pt(H), pt(W)]);
+    page.drawRectangle({ x: 0, y: 0, width: pt(H / 2), height: pt(W / 2), color: c(RED) });
+    page.drawRectangle({ x: 0, y: pt(W / 2), width: pt(H / 2), height: pt(W / 2), color: c(GREEN) });
+    page.drawRectangle({ x: pt(H / 2), y: 0, width: pt(H / 2), height: pt(W / 2), color: c(BLUE) });
+    page.drawRectangle({ x: pt(H / 2), y: pt(W / 2), width: pt(H / 2), height: pt(W / 2), color: c(YELLOW) });
+    page.setRotation(degrees(90));
+    return [
+      { name: "a.png", bytes: png },
+      { name: "a.pdf", bytes: Buffer.from(await flat.save()) },
+      { name: "r.pdf", bytes: Buffer.from(await turned.save()) },
+    ];
+  }
+
+  /** PRINT pdf of one piece of the ordered size at (10, 10) mm; sampler in page mm. */
+  async function printedOn(file: { name: string; bytes: Buffer }, rotated: boolean) {
+    const placement = { tileId: "t", fileId: "f", orderLineId: "l", orderNumber: 1, xMm: 10, yMm: 10, widthMm: rotated ? W : H, heightMm: rotated ? H : W, rotated };
+    const plan: CutFramePlan = { frameWidthMm: 130, frameLengthMm: 130, keepOutMm: 0, gapMm: 0, unplacedTileIds: [], frames: [{ index: 0, lengthMm: 130, placements: [placement], groups: [], fileIds: ["f"] }] };
+    const prepared = await prepareCutArtwork(file.bytes, file.name, ORDER, { shape: "rounded", radiusMm: 3 }, { needArtwork: true });
+    const bytes = await buildCutFramePrintPdf({ plan, frameIndex: 0, frameLabel: "", marks: false, getArtwork: async () => prepared.artwork, artworkSizeMm: () => ORDER } as never);
+    const { data, info } = await sharp(await pdfArtworkToPng(Buffer.from(bytes), PX_PER_MM * 25.4)).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    return (x: number, y: number): Rgb => {
+      const i = (Math.round((10 + y) * PX_PER_MM) * info.width + Math.round((10 + x) * PX_PER_MM)) * info.channels;
+      return [data[i]!, data[i + 1]!, data[i + 2]!];
+    };
+  }
+
+  it("is judged swapped", () => {
+    expect(isSwapped(1000, 350, ORDER.widthMm, ORDER.heightMm)).toBe(true);
+  });
+
+  it("on a slot the layout turned it prints upright, as it is seen (PNG, PDF, PDF with /Rotate)", async () => {
+    for (const file of await lyingFiles()) {
+      const at = await printedOn(file, true); // slot 100 wide × 35 tall
+      near(at(3, 3), RED, `${file.name} top-left`);
+      near(at(W - 3, 3), GREEN, `${file.name} top-right`);
+      near(at(3, H - 3), BLUE, `${file.name} bottom-left`);
+      near(at(W - 3, H - 3), YELLOW, `${file.name} bottom-right`);
+    }
+  });
+
+  it("on an upright slot it is a pure quarter turn (counter-clockwise: its top on the slot's left)", async () => {
+    for (const file of await lyingFiles()) {
+      const at = await printedOn(file, false); // slot 35 wide × 100 tall
+      near(at(3, 3), GREEN, `${file.name} top-left`);
+      near(at(H - 3, 3), YELLOW, `${file.name} top-right`);
+      near(at(3, W - 3), RED, `${file.name} bottom-left`);
+      near(at(H - 3, W - 3), BLUE, `${file.name} bottom-right`);
+    }
   });
 });

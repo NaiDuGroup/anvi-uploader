@@ -416,7 +416,8 @@ describe("order-form sheet preview: the picture placed as the sheet prints it", 
     const layout = computePostcardLayout({ format: "A4+", trimWidthCm: 15, trimHeightCm: 10, wholeSheet: false, figuredCut: false });
     const data = postcardSheetPreview({ format: "A4+", trimWidthCm: 15, trimHeightCm: 10, wholeSheet: false, figuredCut: false, roundedCorners: false, layout });
     expect(data.rotated).toBeUndefined();
-    expect(data.turnCounterClockwise).toBeUndefined();
+    // Set (false): the preview follows the sheet raster's turn, not the sticker rule.
+    expect(data.turnCounterClockwise).toBe(false);
   });
 
   it("a whole sheet: a lying file on the standing sheet is turned, as printed", () => {

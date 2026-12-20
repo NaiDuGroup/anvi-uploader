@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { polygonPath, type PathOp } from "@/lib/largeFormat/contourGeometry";
+import { isCutArtworkSwapped } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import type { CutFrameArtwork } from "@/lib/largeFormat/cutFramePdf";
 import {
   CONTOUR_TRACE_MAX_PX,
@@ -29,7 +30,7 @@ import { cutPixelBudget } from "./pixelBudget";
 
 const SHARP_OPTS = { limitInputPixels: false, failOn: "none" as const };
 /** Bump when the tracer's output changes (in-memory trace cache key). */
-const TRACE_VERSION = 3;
+const TRACE_VERSION = 4;
 /** Art proportions this far from the ordered size (3 %) are reported as stretched. */
 export const CUT_ASPECT_TOLERANCE = 0.03;
 
@@ -95,12 +96,17 @@ const TRACE_CACHE_MAX = 200;
  * Stored the other way round: its aspect is clearly closer to height × width
  * than to width × height. A tie (a square file) is not turned — before, the
  * two equal distances were compared as floats, so rounding noise decided.
+ * Such a file is turned 90° COUNTER-clockwise into the ordered orientation
+ * ({@link SWAP_TURN_DEG}): a slot the layout turned draws the ordered art
+ * turned clockwise, so the two quarter turns cancel and the file prints on
+ * its slot as it is seen (clockwise + clockwise printed it upside down).
  */
 export function isSwapped(imgW: number, imgH: number, wMm: number, hMm: number): boolean {
-  if (imgW <= 0 || imgH <= 0 || Math.abs(wMm - hMm) < 1e-6) return false;
-  const a = imgW / imgH;
-  return Math.abs(Math.log(a / (hMm / wMm))) + 1e-9 < Math.abs(Math.log(a / (wMm / hMm)));
+  return isCutArtworkSwapped(imgW, imgH, wMm, hMm);
 }
+
+/** Sharp's (clockwise) angle of the turn of a swapped file into the ordered orientation: 90° counter-clockwise. */
+export const SWAP_TURN_DEG = 270;
 
 export interface CutShapeRequest {
   /** The line's analytic cut line / sticker edge (piece-local mm): used as is, or as the fallback of a trace. */
@@ -176,8 +182,8 @@ async function rasterSize(buffer: Buffer, kind: CutArtworkKind): Promise<{ width
 }
 
 /**
- * Raster pipeline in the ordered orientation (EXIF applied, turned 90° when
- * stored the other way round), ≤ 300 ppi of the ordered size, sRGB, alpha
+ * Raster pipeline in the ordered orientation (EXIF applied, turned 90°
+ * counter-clockwise when stored the other way round, {@link isSwapped}), ≤ 300 ppi of the ordered size, sRGB, alpha
  * kept — one streaming pipeline (no full-size intermediate copy).
  */
 function normalizedRaster(
@@ -197,7 +203,7 @@ function normalizedRaster(
   maxH = Math.max(1, Math.round(maxH * k));
   let img = sharp(buffer, sharpInput(kind)).autoOrient();
   // sharp turns before it resizes: the box is the ordered orientation.
-  if (swapped) img = img.rotate(90);
+  if (swapped) img = img.rotate(SWAP_TURN_DEG);
   return img.toColourspace("srgb").resize(maxW, maxH, { fit: "inside", withoutEnlargement: true });
 }
 

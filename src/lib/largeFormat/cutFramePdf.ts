@@ -107,7 +107,10 @@ export function registrationMarkOperators(widthMm: number, heightMm: number): PD
 /** Prepared artwork of one file, drawn in the piece's own frame (ordered width × height). */
 export type CutFrameArtwork =
   | { kind: "jpeg" | "png"; bytes: Uint8Array }
-  /** Vector / PDF artwork: its first page; `swapped` = turn 90° clockwise to match the ordered size. */
+  /**
+   * Vector / PDF artwork: its first page; `swapped` = turn 90° counter-clockwise
+   * to match the ordered size, as the rasters are (`cutContour/artwork.ts`).
+   */
   | { kind: "pdf"; bytes: Uint8Array; swapped: boolean };
 
 export interface CutFramePdfInput {
@@ -221,8 +224,9 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
       const ep = await doc.embedPage(source, { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height });
       const toSeen = mul(orientationMatrix(pdfRotationToOrientation(source.getRotation().angle)), pageToStored(ep.width, ep.height));
       // Seen (unit square, y down) → the artwork as ordered (unit square, y up);
-      // `swapped` = turned 90° clockwise, as the rasters are.
-      const seenToUnit: Mat = art.swapped ? [0, -1, -1, 0, 1, 1] : [1, 0, 0, -1, 0, 1];
+      // `swapped` = turned 90° counter-clockwise, as the rasters are: a turned
+      // slot then draws it clockwise, and the two quarter turns cancel.
+      const seenToUnit: Mat = art.swapped ? [0, 1, 1, 0, 0, 0] : [1, 0, 0, -1, 0, 1];
       embedded.set(fileId, { ref: ep.ref, formToUnit: mul(seenToUnit, toSeen) });
     } else {
       const img = art.kind === "png" ? await doc.embedPng(art.bytes) : await doc.embedJpg(art.bytes);
