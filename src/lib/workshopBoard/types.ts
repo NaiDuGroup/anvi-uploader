@@ -11,6 +11,7 @@ import type {
   GarmentKind,
 } from "@/lib/dtf/dtfConstants";
 import type { SublimationSide } from "@/lib/sublimation/sublimationConstants";
+import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import type { UvItemSource, UvPlacement } from "@/lib/uv/uvConstants";
 
 // ─── File payload ──────────────────────────────────────────────────────────────
@@ -292,6 +293,8 @@ export interface SublimationLineFacts {
   blankSize?: { widthCm: number; heightCm: number };
   /** Puzzles: the sheet the stock card prints them on now; absent = A3. */
   sheet?: "a4" | "a3" | "a3plus";
+  /** Puzzles cut out in a shape (the heart, `puzzleShapeOfSku`): the picture is never turned. */
+  shape?: PuzzleShape;
   /** Put together with another stock item (pillow insert), e.g. «Наполнитель 40×40 см». */
   componentName?: string;
   /** Artwork files attached to the line. */

@@ -9,6 +9,7 @@ import { pillowArtworkSize, pillowFileShrink } from "@/lib/pillow/pillowArtwork"
 import { artworkProblem } from "@/lib/files/lineArtwork";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import { checkExactArtwork, type ExactArtworkCheck } from "@/lib/puzzle/puzzleArtwork";
+import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { UploadIcon } from "./ShopIcons";
 import { useShopLang } from "./ShopLangProvider";
@@ -22,9 +23,13 @@ export type ArtworkState =
 
 const PILLOW_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
 
-/** Puzzle: the resolution of the picture at the print file it fills (turned when it lies the other way). */
-function exactQuality(px: { width: number; height: number } | null, printCm: { widthCm: number; heightCm: number } | null): ArtworkQuality | null {
-  const c: ExactArtworkCheck | null = printCm ? checkExactArtwork(px, printCm) : null;
+/** Puzzle: the resolution of the picture at the print file it fills (turned when it lies the other way, never on a heart). */
+function exactQuality(
+  px: { width: number; height: number } | null,
+  printCm: { widthCm: number; heightCm: number } | null,
+  shape: PuzzleShape | null,
+): ArtworkQuality | null {
+  const c: ExactArtworkCheck | null = printCm ? checkExactArtwork(px, printCm, { shape }) : null;
   return c ? { dpi: c.dpi, low: c.lowRes } : null;
 }
 
@@ -46,6 +51,7 @@ export function ArtworkUpload({
   pillowMaxNote = true,
   imagesOnly = false,
   exact = false,
+  shape = null,
   beforeUpload,
   withPicture = false,
   exactCm = null,
@@ -75,6 +81,8 @@ export function ArtworkUpload({
    * and what a picture of other proportions loses (edges cut or white fields) is said.
    */
   exact?: boolean;
+  /** Puzzle cut out in a shape (the heart): the picture is never turned, as on the sheets. */
+  shape?: PuzzleShape | null;
   /** The page's anti-bot check (walk-in pages). */
   beforeUpload?: () => Promise<void>;
   /** The page shows the file later itself: `picture`, see-through where the file is (null: a PDF). */
@@ -144,7 +152,7 @@ export function ArtworkUpload({
       });
       const [px, whiteBg, thumb, picture, dpi] = await Promise.all([pxPromise, whitePromise, thumbPromise, picturePromise, dpiPromise]);
       if (token.current !== my) return;
-      const q = exact ? exactQuality(px, printCm) : artworkQuality(px, pillow ? pillowArtworkSize(px) : isUpright(px) ? uprightCm : printCm);
+      const q = exact ? exactQuality(px, printCm, shape) : artworkQuality(px, pillow ? pillowArtworkSize(px) : isUpright(px) ? uprightCm : printCm);
       onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}), ...(picture !== undefined ? { picture } : {}), ...(dpi ? { dpi } : {}) });
     } catch (e) {
       if (token.current !== my) return;
@@ -163,8 +171,8 @@ export function ArtworkUpload({
   const shrink =
     pillow && value?.status === "done" && value.px ? pillowFileShrink({ pixelWidth: value.px.width, pixelHeight: value.px.height, dpi: value.dpi }) : null;
   const cmText = (c: { widthCm: number; heightCm: number }): string => shopCmSizeText(Math.round(c.widthCm * 10) / 10, Math.round(c.heightCm * 10) / 10, lang);
-  const fit: ExactArtworkCheck | null = exact && printCm && value?.status === "done" ? checkExactArtwork(value.px, printCm) : null;
-  const quality: ArtworkQuality | null = value?.status === "done" ? (exact ? exactQuality(value.px, printCm) : artworkQuality(value.px, pillowCm ?? (upright ? uprightCm : printCm))) : null;
+  const fit: ExactArtworkCheck | null = exact && printCm && value?.status === "done" ? checkExactArtwork(value.px, printCm, { shape }) : null;
+  const quality: ArtworkQuality | null = value?.status === "done" ? (exact ? exactQuality(value.px, printCm, shape) : artworkQuality(value.px, pillowCm ?? (upright ? uprightCm : printCm))) : null;
 
   return (
     <div className="flex flex-col gap-2 rounded-[14px] border-[1.5px] border-(--line2) p-4">

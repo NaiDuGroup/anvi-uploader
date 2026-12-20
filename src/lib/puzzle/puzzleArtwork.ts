@@ -3,7 +3,10 @@
  * how it fills the print file, what it loses, and its resolution. Pure: the
  * order form, the «Пазлы» dialog and the sheet PDF use the same answer.
  *
- * - A picture lying the other way round from the print file is turned.
+ * - A picture lying the other way round from the print file is turned —
+ *   except on a shaped puzzle (the heart: its tip is down, so its up is
+ *   fixed): there the picture always stays upright and is covered or
+ *   contained as it is.
  * - Proportions within 2 %: it fills the file as it is.
  * - Off by up to {@link PUZZLE_COVER_MAX_CROP} on one side: it fills the file
  *   (full bleed), the overflow is cut off at the edges — said as a warning.
@@ -13,6 +16,7 @@
 import { LOW_DPI } from "@/lib/files/artworkSizeCheck";
 import { roundCm, type SizeCm } from "@/lib/sublimation/flatSheet";
 import type { FlatSheetFit } from "@/lib/sublimation/flatSheetLayout";
+import type { PuzzleShape } from "./puzzleShape";
 
 /** Proportions may differ this much (either way round) before the file is called off. */
 export const EXACT_ARTWORK_RATIO_TOLERANCE = 0.02;
@@ -41,6 +45,11 @@ export interface ExactArtworkCheck {
   printedCm: SizeCm;
 }
 
+/** What else decides the placement: the puzzle's shape (a shaped puzzle is never turned). */
+export interface ExactArtworkOptions {
+  shape?: PuzzleShape | null;
+}
+
 /**
  * A picture for a print of exactly `print` cm: which way round, how it fills
  * the file and whether it has enough pixels. Null = not a picture. Pure.
@@ -48,11 +57,13 @@ export interface ExactArtworkCheck {
 export function checkExactArtwork(
   px: { width: number; height: number } | null | undefined,
   print: SizeCm,
+  opts: ExactArtworkOptions = {},
 ): ExactArtworkCheck | null {
   if (!px || !(px.width > 0 && px.height > 0) || !(print.widthCm > 0 && print.heightCm > 0)) return null;
   const printPortrait: boolean = print.heightCm >= print.widthCm;
   const picPortrait: boolean = px.height >= px.width;
-  const turned: boolean = printPortrait !== picPortrait && print.widthCm !== print.heightCm;
+  // A heart has its own up (tip down): a standing photo stays upright inside it, never on its side.
+  const turned: boolean = !opts.shape && printPortrait !== picPortrait && print.widthCm !== print.heightCm;
   // The file as it lies for the picture.
   const target: SizeCm = turned ? { widthCm: print.heightCm, heightCm: print.widthCm } : print;
   const want: number = target.widthCm / target.heightCm;

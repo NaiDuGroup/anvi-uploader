@@ -45,7 +45,8 @@ import {
   SUBLIMATION_SIDES,
   sublimationSideFromPaperType,
 } from "@/lib/sublimation/sublimationConstants";
-import { isFlatSheetCategory, type FlatSheetFormat } from "@/lib/sublimation/flatSheet";
+import { isExactFlatSheetCategory, isFlatSheetCategory, type FlatSheetFormat } from "@/lib/sublimation/flatSheet";
+import { puzzleShapeOfSku } from "@/lib/puzzle/puzzleShapeOfSku";
 import type {
   WorkshopBoardLine,
   WorkshopBoardGroup,
@@ -425,6 +426,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
       ...(isFlatSheetCategory(item?.categoryCode) && data.printSize ? { printSize: data.printSize } : {}),
       ...(isFlatSheetCategory(item?.categoryCode) && data.blankSize ? { blankSize: data.blankSize } : {}),
       ...(isFlatSheetCategory(item?.categoryCode) && line.sublimationSheet ? { sheet: line.sublimationSheet } : {}),
+      ...(isExactFlatSheetCategory(item?.categoryCode) && puzzleShapeOfSku(item?.sku) ? { shape: puzzleShapeOfSku(item?.sku)! } : {}),
       fileCount: line.files.length,
     };
     return { kind: "sublimation", data: facts };

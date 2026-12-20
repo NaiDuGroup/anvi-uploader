@@ -729,6 +729,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   pillowMaxNote={z === zoneKeys[0]}
                   imagesOnly={product.imagesOnly === true}
                   exact={product.studioKind === "puzzle"}
+                  shape={product.studioKind === "puzzle" ? (variant?.shape ?? null) : null}
                   value={files[z] ?? null}
                   onChange={(next) => setFiles((m) => ({ ...m, [z]: next }))}
                   printCm={cm}
