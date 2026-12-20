@@ -3044,6 +3044,16 @@ export interface TranslationDictionary {
     nbBatchOrderExplain: string;
     /** Shown when composition fails. */
     nbBatchError: string;
+    /** Notebook batch, per cover (manual tool and board): its size on the bed and the file's resolution there. */
+    nbTileSize: (widthCm: number, heightCm: number, dpi: number) => string;
+    /** The file lay the other way and is turned 90° counter-clockwise. */
+    nbTileTurned: string;
+    /** Board batch: other proportions than the order's print size — fitted whole, `mm` unprinted on two sides. */
+    nbTileFitted: (mm: number) => string;
+    /** Printed below 200 dpi. */
+    nbTileLowDpi: (dpi: number) => string;
+    /** The cover has another size than most covers of the batch (`ref*`: theirs). */
+    nbTileOtherSize: (widthCm: number, heightCm: number, refWidthCm: number, refHeightCm: number) => string;
     /**
      * Pen batch layout tool: drop 2-12 pen artwork PNGs (591x71 @ 300 DPI)
      * and get a single side-by-side PNG matching the UV jig geometry. See
@@ -3081,9 +3091,13 @@ export interface TranslationDictionary {
     ) => string;
     /** Top banner summarising off-spec tiles. */
     penBatchOffSpecBanner: (count: number) => string;
-    /** Second line under the banner spelling out the standard. */
+    /** Second line under the banner spelling out the standard and what happens to other files. */
     penBatchStandardHint: string;
     penBatchError: string;
+    /** Per tile: the file lay the other way and is turned 90°. */
+    penTileTurned: string;
+    /** Per tile: other proportions than the slot — fitted whole and centred, `mm` unprinted on two sides. */
+    penTileFitted: (mm: number) => string;
     // ─── Pen batch: configurable geometry (presets + custom) ───────────────
     /** Section label above the preset chips. */
     penGeometryTitle: string;
@@ -3152,6 +3166,8 @@ export interface TranslationDictionary {
     sendNotebookSectionResultStatusesFailed: (count: number) => string;
     /** Warning: downloaded PNGs not saved to the history (like the mug sheets). */
     sendNotebookSectionResultHistoryFailed: (count: number) => string;
+    /** Warning: a line left out of the PNGs (it keeps waiting): its file is a PDF, or not a PNG / JPEG. */
+    sendNotebookSectionLeftOut: (orderNumber: number, fileName: string, reason: "pdf" | "unreadable") => string;
     /**
      * Auto-batcher CTA on the mug section header + modal copy. Same flow as
      * the notebook one, but the output is an A4 sublimation sheet holding two
@@ -3262,6 +3278,15 @@ export interface TranslationDictionary {
       ) => string;
       /** Soft amber warning when the source DPI is not 300. */
       dpiWarn: (widthPx: number, heightPx: number, dpi: number) => string;
+      /** Per tile: the resolution written in its file (null = none). */
+      tileDpi: (dpi: number | null) => string;
+      /**
+       * Per tile: its file states another dpi than the sheet (file 1's), so it
+       * prints at another size than it was made for — not resampled.
+       */
+      tileDpiMismatch: (dpi: number, sheetDpi: number, printedWidthCm: number, printedHeightCm: number, ownWidthCm: number, ownHeightCm: number) => string;
+      /** Banner: how many tiles print at another size because of their dpi. */
+      dpiMismatchWarn: (count: number, sheetDpi: number) => string;
       /** Soft amber warning when dropped tiles have different (w×h). */
       mixedSizesWarn: (uniqueCount: number) => string;
       /** Projected output size in the preview footer. */
@@ -3379,6 +3404,10 @@ export interface TranslationDictionary {
       refusedUnreadable: (name: string) => string;
       refusedEncrypted: (name: string) => string;
       refusedType: (name: string) => string;
+      /** A multi-page PDF with refused pages is not added at all (later pages would shift). Pages are 1-based. */
+      refusedPdfWhole: (name: string, refusedPages: number[], pages: number) => string;
+      /** Per page: other proportions than A5 — fitted whole and centred, `mm` blank on two sides. */
+      pageFitted: (offPct: number, mm: number) => string;
       tooMany: (max: number) => string;
       orderExplain: string;
       /** Summary line pieces. */

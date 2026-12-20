@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { PDFDict, PDFDocument, PDFName, PDFRawStream, rgb } from "pdf-lib";
 import { pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import { bookletGeometry, planBooklet } from "./bookletImposition";
-import { buildBookletPdf, type BookletPdfSource } from "./bookletPdf";
+import { bookletPageFit, buildBookletPdf, type BookletPdfSource } from "./bookletPdf";
 import { judgeBookletImage, measureBookletPdf } from "./bookletSource";
 
 const PT = 72 / 25.4;
@@ -162,4 +162,64 @@ describe("buildBookletPdf", () => {
     });
     expect(images).toBe(1);
   });
+});
+
+describe("bookletPageFit: proportions are kept", () => {
+  const trim = { trimWidthMm: 148, trimHeightMm: 210 };
+  const pdfSource = (wMm: number, hMm: number): BookletPdfSource => ({
+    kind: "pdf",
+    fileKey: "k",
+    load: async () => new Uint8Array(),
+    pageIndex: 0,
+    mediaBox: { x: 0, y: 0, width: wMm * PT, height: hMm * PT },
+    rotation: 0,
+    trim: { x: 0, y: 0, width: wMm * PT, height: hMm * PT },
+    bleedMm: 0,
+  });
+
+  it("stretches an A5 page (or one within 1 %) over the trim, as before", () => {
+    expect(bookletPageFit(pdfSource(148, 210), trim)).toMatchObject({ xMm: 0, yMm: 0, widthMm: 148, heightMm: 210, fitted: false, marginMm: 0 });
+    expect(bookletPageFit(pdfSource(148.5, 209.5), trim)).toMatchObject({ widthMm: 148, heightMm: 210, fitted: false });
+  });
+
+  it("fits a page accepted at ±3 % per side whole and centred instead of stretching it up to 6 %", () => {
+    const wide = bookletPageFit(pdfSource(152, 204), trim);
+    expect(wide).toMatchObject({ xMm: 0, widthMm: 148, fitted: true, offPct: 5.7, marginMm: 5.7 });
+    expect(wide.heightMm).toBeCloseTo(198.6, 1);
+    const tall = bookletPageFit(pdfSource(144, 216), trim);
+    expect(tall).toMatchObject({ yMm: 0, heightMm: 210, fitted: true, offPct: 5.7 });
+    expect(tall.widthMm).toBeCloseTo(140, 1);
+    expect(tall.marginMm).toBe(4);
+  });
+
+  it("fits a picture onto its trim + bleed by its pixels; without pixels it is stretched as before", () => {
+    const png = (widthPx?: number, heightPx?: number): BookletPdfSource => ({
+      kind: "png",
+      fileKey: "p",
+      load: async () => new Uint8Array(),
+      bleedMm: 3,
+      ...(widthPx ? { widthPx, heightPx } : {}),
+    });
+    expect(bookletPageFit(png(1819, 2551), trim)).toMatchObject({ fitted: false, widthMm: 154, heightMm: 216 });
+    const off = bookletPageFit(png(1748, 2420), trim);
+    expect(off).toMatchObject({ fitted: true, xMm: 0, widthMm: 154, offPct: 1.3, marginMm: 1.4 });
+    expect(bookletPageFit(png(), trim)).toMatchObject({ fitted: false, widthMm: 154, heightMm: 216 });
+  });
+
+  it("prints such a page undistorted: white fields above and below, never stretched", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([152 * PT, 204 * PT]);
+    page.drawRectangle({ x: 0, y: 0, width: 152 * PT, height: 204 * PT, color: rgb(RED[0] / 255, RED[1] / 255, RED[2] / 255) });
+    const bytes = await doc.save();
+    const plan = planBooklet({ pageCount: 1, backCover: false, copies: 1 });
+    const pdf = await buildBookletPdf({ geometry, sheets: plan.cover.sheets, sources: [await sourceOfPdf("w", bytes)], pageCount: 1, slugs: false });
+    const dpi = 100;
+    const out = await renderPage(pdf, 0, dpi);
+    // Cover in the right half: trim x 162…310, y 7.5…217.5; 5.7 mm white at the top and bottom.
+    expect(near(colourAt(out, 236, 10, dpi), [255, 255, 255])).toBe(true);
+    expect(near(colourAt(out, 236, 215, dpi), [255, 255, 255])).toBe(true);
+    expect(near(colourAt(out, 236, 15, dpi), RED)).toBe(true);
+    expect(near(colourAt(out, 163, 112.5, dpi), RED)).toBe(true);
+    expect(near(colourAt(out, 309, 112.5, dpi), RED)).toBe(true);
+  }, 60_000);
 });

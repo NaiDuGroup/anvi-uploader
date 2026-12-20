@@ -143,6 +143,8 @@ export default function SendNotebookSectionToWorkshopModal({
           statusesUpdated: 0,
           statusesFailed: 0,
           uploadFailures: 0,
+          leftOut: [],
+          tileNotices: [],
         },
       });
     }

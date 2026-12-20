@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  freepackDpiMismatches,
   FREEPACK_MAX_FILES,
   FREEPACK_MAX_WIDTH_CM,
   FREEPACK_MIN_FILES,
@@ -265,5 +266,19 @@ describe("freepackUniqueSizeCount", () => {
         { widthPx: 200, heightPx: 100 }, // B again
       ]),
     ).toBe(3);
+  });
+});
+
+describe("freepackDpiMismatches", () => {
+  it("reports tiles whose file states another dpi than the sheet, with how much smaller / bigger they print", () => {
+    expect(freepackDpiMismatches([300, 150, 299.9994, null, 600, 72], 300)).toEqual([
+      { index: 1, dpi: 150, scale: 0.5 },
+      { index: 4, dpi: 600, scale: 2 },
+      { index: 5, dpi: 72, scale: 0.24 },
+    ]);
+  });
+
+  it("takes a file without dpi as made for the sheet", () => {
+    expect(freepackDpiMismatches([null, undefined, 150], 150)).toEqual([]);
   });
 });

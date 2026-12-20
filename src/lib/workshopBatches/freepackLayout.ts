@@ -218,6 +218,38 @@ export function freepackTilesAllSameSize(
   return true;
 }
 
+/** Stated dpi this far (relative) from the sheet's counts as another resolution. */
+const DPI_TOLERANCE = 0.01;
+
+export interface FreepackDpiMismatch {
+  /** Zero-based drop index. */
+  index: number;
+  /** Resolution written in the tile's file. */
+  dpi: number;
+  /** Printed size ÷ the size the file was made for (0.5 = a 150-dpi tile on a 300-dpi sheet prints at half size). */
+  scale: number;
+}
+
+/**
+ * Tiles whose file states another resolution than the sheet's. Tiles are
+ * drawn 1:1 (never resampled), so such a tile prints at the sheet's dpi, not
+ * at the size it was made for: the operator is told instead. A file that
+ * states no dpi is taken as made for the sheet.
+ */
+export function freepackDpiMismatches(
+  tileDpis: readonly (number | null | undefined)[],
+  sheetDpi: number,
+): FreepackDpiMismatch[] {
+  const out: FreepackDpiMismatch[] = [];
+  tileDpis.forEach((stated, index) => {
+    // pHYs stores pixels per metre: 300 dpi reads back as 299.9994.
+    const dpi = stated != null && stated > 0 ? Math.round(stated) : null;
+    if (dpi == null || Math.abs(dpi / sheetDpi - 1) <= DPI_TOLERANCE) return;
+    out.push({ index, dpi, scale: dpi / sheetDpi });
+  });
+  return out;
+}
+
 /**
  * Count unique (width × height) pairs. Used by the mixed-sizes warning so
  * the UI can say "3 unique sizes" instead of a vague "sizes differ".

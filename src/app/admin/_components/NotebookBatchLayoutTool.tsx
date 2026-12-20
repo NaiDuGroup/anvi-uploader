@@ -1,16 +1,21 @@
 "use client";
 
 /**
- * Independent workshop-board tool: drop 2–4 notebook cover PNG/JPGs and
+ * Independent workshop-board tool: drop 2–8 notebook cover PNG/JPGs and
  * download a single side-by-side PNG for the UV flatbed. See the plan in
  * `.cursor/plans/notebook_batch_layout_tool_881171fa.plan.md`.
+ *
+ * Each cover shows the size it will print at and what the composer does to
+ * it (`planNotebookTiles`): turned upright, low resolution, smaller than the
+ * others. Without an order line the size is the file's own: its dpi when it
+ * states a print resolution, else 300 dpi.
  *
  * Everything is client-side — the tool never touches the database or R2.
  * That keeps it "independent" (the user's exact word) and avoids new API
  * surface for a purely mechanical file-composition workflow.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -27,7 +32,7 @@ import { Button } from "@/components/ui/button";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
-import { pxToCm, DEFAULT_DPI, cmToPx } from "@/lib/printDimensions";
+import { pxToCm, cmToPx } from "@/lib/printDimensions";
 import {
   buildNotebookBatchFileName,
   parseNotebookColorFromFileName,
@@ -43,6 +48,9 @@ import {
   NOTEBOOK_GAP_H_CM,
   NOTEBOOK_GAP_V_CM,
 } from "@/lib/notebook/composeNotebookBatchPng";
+import { readRasterFileDpi } from "@/lib/files/readRasterDpi";
+import { planNotebookTiles } from "@/lib/notebook/notebookBatchPlan";
+import { notebookTileWarningTexts } from "@/lib/workshopBoard/notebookBatchResultText";
 import { uploadWorkshopBatch } from "@/lib/workshopBatches/uploadClient";
 
 interface DroppedTile {
@@ -52,6 +60,10 @@ interface DroppedTile {
   parsed: ParsedNotebookFileName;
   /** Object URL for the thumbnail — revoked on removal. */
   previewUrl: string;
+  /** Upright pixel size, once the thumbnail has decoded. */
+  size: { widthPx: number; heightPx: number } | null;
+  /** Resolution written in the file (null = none); undefined until read. */
+  dpi: number | null | undefined;
 }
 
 let tileKeyCounter = 0;
@@ -66,6 +78,8 @@ function buildTile(file: File): DroppedTile {
     file,
     parsed: parseNotebookColorFromFileName(file.name),
     previewUrl: URL.createObjectURL(file),
+    size: null,
+    dpi: undefined,
   };
 }
 
@@ -148,6 +162,56 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
       return [];
     });
   }, []);
+
+  const setTileSize = useCallback((key: string, widthPx: number, heightPx: number) => {
+    setTiles((prev) => prev.map((tile) => (tile.key === key ? { ...tile, size: { widthPx, heightPx } } : tile)));
+  }, []);
+
+  // Read the dpi written in every new file (a few header bytes).
+  useEffect(() => {
+    const pending = tiles.filter((tile) => tile.dpi === undefined);
+    if (pending.length === 0) return;
+    let cancelled = false;
+    void Promise.all(pending.map(async (tile) => ({ key: tile.key, dpi: await readRasterFileDpi(tile.file) }))).then((read) => {
+      if (cancelled) return;
+      setTiles((prev) =>
+        prev.map((tile) => {
+          const hit = read.find((r) => r.key === tile.key);
+          return hit ? { ...tile, dpi: hit.dpi } : tile;
+        }),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tiles]);
+
+  // What the composer will do with each cover, once every file is measured.
+  const plan = useMemo(() => {
+    if (tiles.length === 0 || tiles.some((tile) => !tile.size || tile.dpi === undefined)) return null;
+    try {
+      return planNotebookTiles(tiles.map((tile) => ({ widthPx: tile.size!.widthPx, heightPx: tile.size!.heightPx, dpi: tile.dpi ?? null })));
+    } catch {
+      return null;
+    }
+  }, [tiles]);
+
+  const projected = useMemo(() => {
+    if (!plan || tiles.length < NOTEBOOK_BATCH_MIN_FILES || tiles.length > NOTEBOOK_BATCH_MAX_FILES) return null;
+    const grid = computeNotebookBatchGrid({
+      count: tiles.length,
+      slotWidthPx: plan.slotWidthPx,
+      slotHeightPx: plan.slotHeightPx,
+      gapHPx: cmToPx(NOTEBOOK_GAP_H_CM, plan.dpi),
+      gapVPx: cmToPx(NOTEBOOK_GAP_V_CM, plan.dpi),
+    });
+    return {
+      widthPx: grid.canvasWidthPx,
+      heightPx: grid.canvasHeightPx,
+      widthCm: pxToCm(grid.canvasWidthPx, plan.dpi),
+      heightCm: pxToCm(grid.canvasHeightPx, plan.dpi),
+    };
+  }, [plan, tiles.length]);
 
   const handleCompose = useCallback(async () => {
     if (!canCompose) return;
@@ -258,10 +322,16 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
               {tiles.map((tile, index) => {
                 const label = tileLabel(tile, index + 1);
                 const isUnknown = tile.parsed.color.slug === "unknown";
+                const tilePlan = plan?.tiles[index] ?? null;
+                const notices = tilePlan ? notebookTileWarningTexts(tilePlan.warnings, s) : [];
                 return (
                   <li
                     key={tile.key}
-                    className="relative flex items-stretch gap-2 rounded-lg border border-emerald-200 bg-white p-2 shadow-sm"
+                    className={cn(
+                      "relative flex items-stretch gap-2 rounded-lg border bg-white p-2 shadow-sm",
+                      notices.length > 0 ? "border-amber-300" : "border-emerald-200",
+                    )}
+                    data-testid="nb-batch-tile"
                   >
                     <span className="absolute left-1 top-1 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow">
                       {index + 1}
@@ -270,6 +340,7 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
                     <img
                       src={tile.previewUrl}
                       alt={tile.file.name}
+                      onLoad={(event) => setTileSize(tile.key, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
                       className="h-16 w-16 shrink-0 rounded border border-gray-200 object-contain bg-gray-50"
                     />
                     <div className="flex min-w-0 flex-1 flex-col justify-between text-[11px]">
@@ -302,6 +373,17 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
                             {s.nbBatchColorUnknown}
                           </p>
                         )}
+                        {tilePlan && (
+                          <p className="mt-0.5 text-[10px] tabular-nums text-gray-500">
+                            {s.nbTileSize(tilePlan.widthCm, tilePlan.heightCm, tilePlan.dpi)}
+                          </p>
+                        )}
+                        {notices.map((notice) => (
+                          <p key={notice} className="mt-0.5 flex items-start gap-1 text-[10px] font-medium text-amber-800">
+                            <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
+                            <span>{notice}</span>
+                          </p>
+                        ))}
                       </div>
                       <div className="mt-1 flex items-center gap-1">
                         <button
@@ -359,8 +441,10 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            {tiles.length > 0 ? (
-              <PreviewFooter tiles={tiles} unlabeled={s.nbBatchOutputSize} />
+            {projected ? (
+              <span className="text-[11px] font-medium text-emerald-900/80 tabular-nums">
+                {s.nbBatchOutputSize(projected.widthPx, projected.heightPx, projected.widthCm, projected.heightCm)}
+              </span>
             ) : (
               <span aria-hidden />
             )}
@@ -405,79 +489,5 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
         </div>
       )}
     </section>
-  );
-}
-
-/**
- * Show the projected output pixel + physical size once we can read the tile
- * dimensions from the object URLs. Decoded lazily so we don't stall the main
- * thread with every drop.
- *
- * The projected size is computed via {@link computeNotebookBatchGrid} so it
- * matches what the actual composer will emit: `slotW = max(width)`,
- * `slotH = max(height)`, then grid math applies the 1 cm gaps.
- */
-function PreviewFooter({
-  tiles,
-  unlabeled,
-}: {
-  /** Parent guarantees `tiles.length > 0` so we never need a null reset. */
-  tiles: readonly DroppedTile[];
-  unlabeled: (widthPx: number, heightPx: number, widthCm: number, heightCm: number) => string;
-}) {
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-
-  // Decode dimensions off the object URLs. The parent guards against
-  // `tiles.length === 0`, so we always have work to do here.
-  useEffect(() => {
-    let cancelled = false;
-    Promise.all(
-      tiles.map(
-        (tile) =>
-          new Promise<{ w: number; h: number }>((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight });
-            img.onerror = () => reject(new Error("failed"));
-            img.src = tile.previewUrl;
-          }),
-      ),
-    )
-      .then((dims) => {
-        if (cancelled) return;
-        const slotW = dims.reduce((max, d) => Math.max(max, d.w), 0);
-        const slotH = dims.reduce((max, d) => Math.max(max, d.h), 0);
-        if (slotW === 0 || slotH === 0) return;
-        // Preview uses the default 300 DPI for the physical gaps. If a
-        // source file is 150 DPI the compose step recomputes at that DPI
-        // and the resulting canvas will be smaller than shown here —
-        // acceptable for a preview footer (worst-case off by a few px).
-        const gapHPx = cmToPx(NOTEBOOK_GAP_H_CM, DEFAULT_DPI);
-        const gapVPx = cmToPx(NOTEBOOK_GAP_V_CM, DEFAULT_DPI);
-        const grid = computeNotebookBatchGrid({
-          count: dims.length,
-          slotWidthPx: slotW,
-          slotHeightPx: slotH,
-          gapHPx,
-          gapVPx,
-        });
-        setSize({ w: grid.canvasWidthPx, h: grid.canvasHeightPx });
-      })
-      .catch(() => {
-        // Leave the last successful preview visible; a decoding failure
-        // shouldn't clear the size indicator.
-      });
-    return () => {
-      cancelled = true;
-    };
-    // Recompute whenever the tile list changes (add / remove / reorder).
-  }, [tiles]);
-
-  if (!size) return <span aria-hidden />;
-  const widthCm = pxToCm(size.w, DEFAULT_DPI);
-  const heightCm = pxToCm(size.h, DEFAULT_DPI);
-  return (
-    <span className="text-[11px] font-medium text-emerald-900/80 tabular-nums">
-      {unlabeled(size.w, size.h, widthCm, heightCm)}
-    </span>
   );
 }

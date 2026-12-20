@@ -12,6 +12,8 @@ function result(over: Partial<BatchRunResult>): BatchRunResult {
     statusesUpdated: 0,
     statusesFailed: 0,
     uploadFailures: 0,
+    leftOut: [],
+    tileNotices: [],
     ...over,
   };
 }
@@ -38,6 +40,26 @@ describe("notebook «Собрать» result text (QA 2026-12-17)", () => {
     const text = notebookBatchResultText(result({ fetchFailures: 5, batchesFailed: 1 }), copy);
     expect(text.warnings).toEqual(["Не загрузилось файлов: 5", "Не собрано макетов: 1"]);
     expect(text.warnings.join(" ")).not.toMatch(/6/);
+  });
+
+  it("names a PDF cover left out of the PNGs, and the covers to check, by order and file", () => {
+    const text = notebookBatchResultText(
+      result({
+        batchesGenerated: 1,
+        statusesUpdated: 1,
+        leftOut: [{ orderNumber: 1201, orderLineId: "l1", fileName: "cover.pdf", reason: "pdf" }],
+        tileNotices: [
+          { orderNumber: 1202, fileName: "a.png", copies: 2, warnings: [{ kind: "turned" }, { kind: "low_resolution", dpi: 150 }] },
+          { orderNumber: 1203, fileName: "b.jpg", copies: 1, warnings: [{ kind: "fitted", marginMm: 5.4 }] },
+        ],
+      }),
+      copy,
+    );
+    expect(text.warnings).toEqual([
+      "#1201 · cover.pdf: PDF не раскладывается в PNG — строка осталась в очереди. Сохраните обложку как PNG или JPG",
+      "#1202 · a.png ×2: лежала боком — повёрнута на 90° · низкое разрешение: 150 dpi — может выйти нечётко",
+      "#1203 · b.jpg: пропорции не как в заказе — вписана целиком, поля по 5,4 мм",
+    ]);
   });
 
   it("partial history failure keeps the saved count right", () => {

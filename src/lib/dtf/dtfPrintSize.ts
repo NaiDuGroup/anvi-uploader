@@ -3,6 +3,8 @@
  * Proportions are always kept. Pure math, no file access.
  */
 
+import { shouldTurnArtworkInSlot } from "@/lib/largeFormat/artworkTurn";
+
 export interface SizeCm {
   widthCm: number;
   heightCm: number;
@@ -36,8 +38,11 @@ function near(a: number, b: number, tolerance: number): boolean {
  *    its margins are intentional.
  * 3. Otherwise the ink itself is fitted into the zone, margins are ignored.
  *
- * Rules 1 and 2 also accept the zone turned by 90° (A4 landscape file in an A4
- * zone): the film has no "up".
+ * Every rule also accepts the zone turned by 90° (A4 landscape file in an A4
+ * zone, width and height swapped in the order): the film has no "up". Rule 3
+ * fits ink that clearly lies the other way (`shouldTurnArtworkInSlot`) into
+ * the turned zone, so a 3:2 landscape photo in a 21×30 zone prints 30×20, not
+ * 21×14; nearly square ink stays in the zone as typed.
  */
 export function dtfPrintSize({ zone, canvas, ink, unitsPerCm }: PrintSizeInput): SizeCm {
   const at = (perCm: number): SizeCm => ({ widthCm: ink.width / perCm, heightCm: ink.height / perCm });
@@ -59,5 +64,8 @@ export function dtfPrintSize({ zone, canvas, ink, unitsPerCm }: PrintSizeInput):
       return at(Math.max(canvas.width / z.widthCm, canvas.height / z.heightCm));
     }
   }
-  return at(Math.max(ink.width / zone.widthCm, ink.height / zone.heightCm));
+  const fit = (z: SizeCm): number => Math.max(ink.width / z.widthCm, ink.height / z.heightCm);
+  const inkLiesTheOtherWay = shouldTurnArtworkInSlot(ink.width, ink.height, { ...zone, rotated: false });
+  // The larger print of the two (fewer units per cm) when the ink lies the other way.
+  return at(inkLiesTheOtherWay ? Math.min(fit(zone), fit(turned)) : fit(zone));
 }

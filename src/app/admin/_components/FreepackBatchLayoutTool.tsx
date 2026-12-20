@@ -11,13 +11,15 @@
  *   • tile count (2..FREEPACK_MAX_FILES)
  *   • each tile's natural (width, height) in pixels
  *   • first-file DPI (for the output pHYs chunk; soft warning if ≠ 300)
+ *   • every file's own DPI: tiles are drawn 1:1, so a tile made for another
+ *     DPI prints at another size — said per tile, never resampled
  *
  * All failures (compose, upload) are surfaced as banners; the download
  * itself is always best-effort — the operator gets the file even if the
  * history record couldn't be persisted (parallels the notebook tool).
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -43,6 +45,7 @@ import {
   FREEPACK_MAX_FILES,
   FREEPACK_MAX_WIDTH_CM,
   FREEPACK_MIN_FILES,
+  freepackDpiMismatches,
   freepackTilesAllSameSize,
   freepackUniqueSizeCount,
   type FreepackTileSize,
@@ -50,6 +53,7 @@ import {
 import { downloadBlob } from "@/lib/notebook/composeNotebookBatchPng";
 import { uploadWorkshopBatch } from "@/lib/workshopBatches/uploadClient";
 import { readSourceDpiFromFile } from "@/lib/notebook/pngPhysChunk";
+import { readRasterFileDpi } from "@/lib/files/readRasterDpi";
 
 interface DroppedTile {
   /** Stable id so React keys survive reorder / removal. */
@@ -57,6 +61,8 @@ interface DroppedTile {
   file: File;
   /** Object URL for the thumbnail — revoked on removal. */
   previewUrl: string;
+  /** Resolution written in the file (null = none); undefined until read. */
+  dpi: number | null | undefined;
 }
 
 /** Decoded dimensions (populated lazily by {@link DecodeEffect} below). */
@@ -77,6 +83,7 @@ function buildTile(file: File): DroppedTile {
     key: nextTileKey(),
     file,
     previewUrl: URL.createObjectURL(file),
+    dpi: undefined,
   };
 }
 
@@ -211,6 +218,25 @@ export function FreepackBatchLayoutTool({
     };
   }, [tiles]);
 
+  // Read the dpi written in every new file (a few header bytes).
+  useEffect(() => {
+    const pending = tiles.filter((tile) => tile.dpi === undefined);
+    if (pending.length === 0) return;
+    let cancelled = false;
+    void Promise.all(pending.map(async (tile) => ({ key: tile.key, dpi: await readRasterFileDpi(tile.file) }))).then((read) => {
+      if (cancelled) return;
+      setTiles((prev) =>
+        prev.map((tile) => {
+          const hit = read.find((r) => r.key === tile.key);
+          return hit ? { ...tile, dpi: hit.dpi } : tile;
+        }),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tiles]);
+
   // ─── Derived state (overflow error, DPI warning, mixed-sizes warning) ────
 
   const effectiveDpi = sourceDpi ?? DEFAULT_DPI;
@@ -231,6 +257,16 @@ export function FreepackBatchLayoutTool({
 
   const dpiOffSpec =
     sourceDpi !== null && sourceDpi !== 300 && tiles.length > 0;
+
+  // Tiles made for another dpi than the sheet's (file 1's): they print at another size.
+  const dpiMismatchByKey = useMemo(() => {
+    const out = new Map<string, { dpi: number; scale: number }>();
+    if (sourceDpi === null) return out;
+    for (const m of freepackDpiMismatches(tiles.map((tile) => tile.dpi), sourceDpi)) {
+      out.set(tiles[m.index]!.key, { dpi: m.dpi, scale: m.scale });
+    }
+    return out;
+  }, [tiles, sourceDpi]);
 
   const mixedSizes =
     allDecoded && !freepackTilesAllSameSize(sizesInOrder);
@@ -381,12 +417,17 @@ export function FreepackBatchLayoutTool({
               {tiles.map((tile, index) => {
                 const dim = decoded.find((d) => d.key === tile.key);
                 const dimLabel = dim
-                  ? `${dim.widthPx} × ${dim.heightPx} px`
+                  ? `${dim.widthPx} × ${dim.heightPx} px${tile.dpi !== undefined ? ` · ${s.tileDpi(tile.dpi)}` : ""}`
                   : "…";
+                const mismatch = dpiMismatchByKey.get(tile.key);
+                const cm = (px: number, dpi: number): number => Math.round(((px * 2.54) / dpi) * 10) / 10;
                 return (
                   <li
                     key={tile.key}
-                    className="relative flex items-stretch gap-2 rounded-lg border border-indigo-200 bg-white p-2 shadow-sm"
+                    className={cn(
+                      "relative flex items-stretch gap-2 rounded-lg border bg-white p-2 shadow-sm",
+                      mismatch ? "border-amber-300" : "border-indigo-200",
+                    )}
                   >
                     <span className="absolute left-1 top-1 rounded-full bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow">
                       {index + 1}
@@ -408,6 +449,21 @@ export function FreepackBatchLayoutTool({
                         <p className="mt-0.5 text-[10px] text-gray-500 tabular-nums">
                           {dimLabel}
                         </p>
+                        {mismatch && dim && (
+                          <p className="mt-0.5 flex items-start gap-1 text-[10px] font-medium text-amber-800">
+                            <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
+                            <span>
+                              {s.tileDpiMismatch(
+                                mismatch.dpi,
+                                effectiveDpi,
+                                cm(dim.widthPx, effectiveDpi),
+                                cm(dim.heightPx, effectiveDpi),
+                                cm(dim.widthPx, mismatch.dpi),
+                                cm(dim.heightPx, mismatch.dpi),
+                              )}
+                            </span>
+                          </p>
+                        )}
                       </div>
                       <div className="mt-1 flex items-center gap-1">
                         <button
@@ -467,6 +523,14 @@ export function FreepackBatchLayoutTool({
             <p className="flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
               <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
               {s.dpiWarn(projected.widthPx, projected.heightPx, effectiveDpi)}
+            </p>
+          )}
+
+          {/* Soft: tiles made for another dpi print at another size (never resampled). */}
+          {dpiMismatchByKey.size > 0 && (
+            <p className="flex items-start gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+              {s.dpiMismatchWarn(dpiMismatchByKey.size, effectiveDpi)}
             </p>
           )}
 
