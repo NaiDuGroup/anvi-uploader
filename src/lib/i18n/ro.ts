@@ -2865,6 +2865,8 @@ export const ro: TranslationDictionary = {
     },
     sendMugSectionResultAspectWarnings: (count) =>
       `Verifică ${count} ${count === 1 ? "machetă" : "machete"}: proporțiile diferă de zona de imprimare a cănii, va rămâne spațiu alb pe margini`,
+    sendMugSectionResultUnlabeled: (count) =>
+      `${count} ${count === 1 ? "machetă" : "machete"} fără etichetă (nu e loc pe foaie): verificați-le după tabla atelierului`,
   },
   workshopBatches: {
     navLink: "Machete atelier",

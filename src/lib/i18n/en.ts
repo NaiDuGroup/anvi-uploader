@@ -2846,6 +2846,8 @@ export const en: TranslationDictionary = {
     },
     sendMugSectionResultAspectWarnings: (count) =>
       `Check ${count} ${count === 1 ? "design" : "designs"}: aspect ratio differs from the mug's print area, white margins will remain`,
+    sendMugSectionResultUnlabeled: (count) =>
+      `${count} ${count === 1 ? "design has" : "designs have"} no label tab (no room on the sheet): match them against the workshop board`,
   },
   workshopBatches: {
     navLink: "Workshop batches",

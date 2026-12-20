@@ -3055,6 +3055,15 @@ export const ru: TranslationDictionary = {
             : "макетов";
       return `Проверьте ${count} ${w}: пропорции отличаются от размера печати кружки, по краям останется поле`;
     },
+    sendMugSectionResultUnlabeled: (count) => {
+      const w =
+        count % 10 === 1 && count % 100 !== 11
+          ? "макет"
+          : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20)
+            ? "макета"
+            : "макетов";
+      return `${count} ${w} без хвостика с подписью (на листе нет места): сверяйте их по доске цеха`;
+    },
   },
   workshopBatches: {
     navLink: "Макеты цеха",

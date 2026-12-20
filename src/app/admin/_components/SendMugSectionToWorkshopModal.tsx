@@ -70,6 +70,7 @@ export default function SendMugSectionToWorkshopModal({ section, onClose }: Prop
         geometryHint: copy.sendMugSectionGeometryHint,
         needMore: copy.sendMugSectionNeedMore,
         aspectWarnings: copy.sendMugSectionResultAspectWarnings,
+        unlabeled: copy.sendMugSectionResultUnlabeled,
       }}
       freshCount={snapshot.freshTiles.length}
       hasSkipped={snapshot.staleTiles.length > 0}

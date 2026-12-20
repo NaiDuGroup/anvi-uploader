@@ -83,6 +83,8 @@ export interface MugBatchRunResult {
   totalTiles: number;
   /** Tiles whose aspect ratio drifted from the print size and were letterboxed. */
   aspectWarnings: number;
+  /** Mugs: prints that went without a label tab (no room on their sheet). */
+  unlabeledTiles: number;
   /** Orders whose batched lines were marked PRINTING. */
   statusesUpdated: number;
   /** Line status PATCHes (one per order) that returned non-2xx. */
@@ -106,7 +108,10 @@ export interface SheetBatchTile {
 /** A PDF being put together, sheet by sheet. */
 export interface SheetBook<T extends SheetBatchTile> {
   /** Adds one sheet; «full» = it does not fit this file any more, start another (never for an empty book). */
-  add: (files: readonly File[], sheet: readonly T[]) => Promise<{ aspectWarnings: number } | "full">;
+  add: (
+    files: readonly File[],
+    sheet: readonly T[],
+  ) => Promise<{ aspectWarnings: number; /** Mugs: prints of the sheet without a label tab. */ unlabeled?: number } | "full">;
   build: () => Promise<Uint8Array>;
 }
 
@@ -176,6 +181,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
     sheetsFailed: 0,
     totalTiles: args.tiles.length,
     aspectWarnings: 0,
+    unlabeledTiles: 0,
     statusesUpdated: 0,
     statusesFailed: 0,
     files: [],
@@ -251,6 +257,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
     const sheets: T[][] = product.split(tiles);
     parts = [];
     result.aspectWarnings = 0;
+    result.unlabeledTiles = 0;
     let failed: T[] | null = null;
     for (const [s, sheet] of sheets.entries()) {
       onProgress({ stage: "composing", current: s + 1, total: sheets.length });
@@ -265,6 +272,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
         if (added === "full") throw new Error("The sheet does not fit an empty file");
         parts[parts.length - 1]!.sheets.push(sheet);
         result.aspectWarnings += added.aspectWarnings;
+        result.unlabeledTiles += added.unlabeled ?? 0;
       } catch (error) {
         console.error(`runSheetSectionBatch: compose failed for sheet ${s + 1}:`, error);
         failed = sheet;
@@ -282,6 +290,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
   }
   if (tiles.length === 0) {
     result.aspectWarnings = 0;
+    result.unlabeledTiles = 0;
     return done();
   }
 
@@ -302,6 +311,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
     console.error("runSheetSectionBatch: PDF build failed:", pdfError);
     result.sheetsFailed = sheetCount;
     result.aspectWarnings = 0;
+    result.unlabeledTiles = 0;
     return done();
   }
   parts = [];

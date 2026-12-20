@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { computeMugSheetPlacement, type MugSheetPlacement } from "./composeMugSheetPng";
+import {
+  computeMugSheetPlacement,
+  mugMixedSheetCapacities,
+  mugSheetCapacity,
+  type MugPrintSizeCm,
+  type MugSheetPlacement,
+} from "./composeMugSheetPng";
 import {
   MUG_LABEL_EDGE_MIN_MM,
   MUG_LABEL_PREMIRROR,
+  drawMugLabelTabContent,
   fitMugNameToWidth,
   fitTextToWidth,
   mmToPx,
@@ -10,6 +17,8 @@ import {
   mugLabelTabs,
   mugLabelText,
   mugSideTabLine,
+  mugUnlabeledCount,
+  type MugLabelTab,
   type MugLabelSource,
 } from "./mugSheetLabel";
 
@@ -115,13 +124,14 @@ describe("mugSideTabLine", () => {
 const STD = { widthCm: 21, heightCm: 9.6 };
 const SMALL = { widthCm: 17, heightCm: 7 };
 
-function checkTabs(placement: MugSheetPlacement) {
+function checkTabs(placement: MugSheetPlacement, allowMissing = false) {
   const tabs = mugLabelTabs(placement);
   expect(tabs).toHaveLength(placement.slots.length);
   const boxes = placement.slots.map((s) => ({ x: s.cutXPx, y: s.cutYPx, w: s.cutWidthPx, h: s.cutHeightPx }));
   tabs.forEach((tab, i) => {
-    expect(tab).not.toBeNull();
-    const t = tab!;
+    if (!allowMissing) expect(tab).not.toBeNull();
+    if (!tab) return;
+    const t = tab;
     // Inside the sheet.
     expect(t.x).toBeGreaterThanOrEqual(0);
     expect(t.y).toBeGreaterThanOrEqual(0);
@@ -199,8 +209,143 @@ describe("mugLabelTabs", () => {
   });
 });
 
+/**
+ * Every mug print size in the catalog (read from a prod copy, 2026-12-20:
+ * stock items of the mug categories + `mug_products` + order line
+ * snapshots): 21 × 9.6 (65 items), 21 × 7 (CMT), 17 × 7 (MC001), 17 × 7.5
+ * (HM-500, inactive).
+ */
+const CATALOG_SIZES: MugPrintSizeCm[] = [STD, { widthCm: 21, heightCm: 7 }, SMALL, { widthCm: 17, heightCm: 7.5 }];
+
+describe("every catalog mug gets a tab on every sheet", () => {
+  for (const size of CATALOG_SIZES) {
+    const capacity = mugSheetCapacity(size);
+    for (let count = 1; count <= capacity; count += 1) {
+      it(`${size.widthCm} × ${size.heightCm}, ${count} of ${capacity} on the sheet`, () => {
+        checkTabs(computeMugSheetPlacement({ sizes: Array.from({ length: count }, () => size) }));
+      });
+    }
+  }
+
+  it("mixed sheets of any two catalog sizes", () => {
+    for (const a of CATALOG_SIZES) {
+      for (const b of CATALOG_SIZES) {
+        if (a === b) continue;
+        for (const cap of mugMixedSheetCapacities([a, b])) {
+          const sizes = [...Array.from({ length: cap[0]! }, () => a), ...Array.from({ length: cap[1]! }, () => b)];
+          checkTabs(computeMugSheetPlacement({ sizes }));
+        }
+      }
+    }
+  });
+
+  it("17 × 7.5 (three stacked): top tab, side tab, bottom tab", () => {
+    const sizes = Array.from({ length: 3 }, () => ({ widthCm: 17, heightCm: 7.5 }));
+    expect(checkTabs(computeMugSheetPlacement({ sizes })).map((t) => t.side)).toEqual(["top", "left", "bottom"]);
+  });
+
+  it("17.5 × 7 (side strip 2.5 mm): last-resort thin side tabs, none left out", () => {
+    const sizes = Array.from({ length: 4 }, () => ({ widthCm: 17.5, heightCm: 7 }));
+    const tabs = checkTabs(computeMugSheetPlacement({ sizes }));
+    for (const t of tabs) {
+      expect(["left", "right"]).toContain(t.side);
+      const toEdge = t.side === "left" ? t.x : 2480 - (t.x + t.width);
+      expect(toEdge).toBe(mmToPx(0.5, 300));
+      expect(t.width).toBeGreaterThanOrEqual(mmToPx(1.5, 300));
+    }
+  });
+
+  it("a size with no room at all is counted, not silent (18 × 8: the middle of three)", () => {
+    const placement = computeMugSheetPlacement({ sizes: Array.from({ length: 3 }, () => ({ widthCm: 18, heightCm: 8 })) });
+    const tabs = checkTabs(placement, true);
+    expect(tabs.map((t) => t?.side ?? null)).toEqual(["top", null, "bottom"]);
+    expect(mugUnlabeledCount(tabs, ["a", "b", "c"])).toBe(1);
+    expect(mugUnlabeledCount(tabs, ["a", null, "c"])).toBe(0);
+  });
+
+  it("any print size 14–20 × 6–10 cm: tabs never overlap a box or each other and stay on the paper", () => {
+    for (let w = 14; w <= 20; w += 0.5) {
+      for (let h = 6; h <= 10; h += 0.5) {
+        const size = { widthCm: w, heightCm: h };
+        const capacity = mugSheetCapacity(size);
+        for (let count = 1; count <= capacity; count += 1) {
+          checkTabs(computeMugSheetPlacement({ sizes: Array.from({ length: count }, () => size) }), true);
+        }
+      }
+    }
+  });
+});
+
+// ─── The pre-mirror is really applied ───────────────────────────────────────
+
+/** Records where text and pictures land on the sheet, with a real 2D transform. */
+function recordingContext() {
+  type M = [number, number, number, number, number, number];
+  let m: M = [1, 0, 0, 1, 0, 0];
+  const stack: M[] = [];
+  const mul = (n: M) => {
+    const [a, b, c, d, e, f] = m;
+    m = [a * n[0] + c * n[1], b * n[0] + d * n[1], a * n[2] + c * n[3], b * n[2] + d * n[3], a * n[4] + c * n[5] + e, b * n[4] + d * n[5] + f];
+  };
+  const at = (x: number, y: number) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+  const texts: { text: string; x: number; y: number; matrix: M }[] = [];
+  const images: { x: number; y: number }[] = [];
+  const ctx = {
+    font: "",
+    fillStyle: "",
+    textAlign: "",
+    textBaseline: "",
+    save: () => void stack.push([...m] as M),
+    restore: () => void (m = stack.pop()!),
+    translate: (x: number, y: number) => mul([1, 0, 0, 1, x, y]),
+    scale: (x: number, y: number) => mul([x, 0, 0, y, 0, 0]),
+    rotate: (r: number) => mul([Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0]),
+    beginPath: () => {},
+    rect: () => {},
+    clip: () => {},
+    fillRect: () => {},
+    measureText: (s: string) => ({ width: s.length * 10 }),
+    fillText: (text: string, x: number, y: number) => void texts.push({ text, ...at(x, y), matrix: [...m] as M }),
+    drawImage: (_img: unknown, x: number, y: number) => void images.push(at(x, y)),
+  };
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, texts, images };
+}
+
 describe("pre-mirroring", () => {
+  const content = { title: "COLOR CLOUD", mugName: "Кружка", copy: "1 из 2", ref: "#7.1", photo: { width: 100, height: 100 } as ImageBitmap };
+
+  it("top tab: drawn flipped left↔right around the tab's centre", () => {
+    const tab: MugLabelTab = { side: "top", x: 100, y: 50, width: 1157, height: 142 };
+    const { ctx, texts, images } = recordingContext();
+    drawMugLabelTabContent(ctx, tab, content, 300);
+    const title = texts.find((t) => t.text === "COLOR CLOUD")!;
+    // Mirrored: x axis runs right → left, so the text starts near the right edge and runs left.
+    expect(title.matrix[0]).toBe(-1);
+    expect(title.x).toBeGreaterThan(tab.x + tab.width / 2);
+    expect(title.x).toBeLessThanOrEqual(tab.x + tab.width);
+    // The photo (left on paper) is drawn on the right of the tab before the driver's flip.
+    expect(images[0]!.x).toBeGreaterThan(tab.x + tab.width / 2);
+    // The driver's flip about the tab centre brings the text start to the left part.
+    expect(2 * tab.x + tab.width - title.x).toBeLessThan(tab.x + tab.width / 2);
+  });
+
+  it("side tab: the line is mirrored too (determinant −1)", () => {
+    const tab: MugLabelTab = { side: "left", x: 18, y: 18, width: 41, height: 850 };
+    const { ctx, texts } = recordingContext();
+    drawMugLabelTabContent(ctx, tab, content, 300);
+    const [a, b, c, d] = texts[0]!.matrix;
+    expect(Math.round(a * d - b * c)).toBe(-1);
+    // Inside the tab.
+    for (const t of texts) {
+      expect(t.x).toBeGreaterThanOrEqual(tab.x);
+      expect(t.x).toBeLessThanOrEqual(tab.x + tab.width);
+      expect(t.y).toBeGreaterThanOrEqual(tab.y);
+      expect(t.y).toBeLessThanOrEqual(tab.y + tab.height);
+    }
+  });
+
   it("is on: the Epson driver mirrors the whole page", () => {
+
     expect(MUG_LABEL_PREMIRROR).toBe(true);
   });
 });

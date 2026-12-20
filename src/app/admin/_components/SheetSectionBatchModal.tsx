@@ -27,6 +27,8 @@ export interface SheetSectionBatchModalProps {
     geometryHint: string;
     needMore: string;
     aspectWarnings: (count: number) => string;
+    /** Mugs: prints that got no label tab. */
+    unlabeled?: (count: number) => string;
   };
   /** Prints that will be assembled. */
   freshCount: number;
@@ -227,7 +229,7 @@ export function SheetSectionBatchModal({
             {runText.reloadFailed}
           </p>
         )}
-        {phase.kind === "done" && <BatchResult result={phase.result} aspectWarnings={own.aspectWarnings} />}
+        {phase.kind === "done" && <BatchResult result={phase.result} aspectWarnings={own.aspectWarnings} unlabeled={own.unlabeled} />}
 
         {/* ── Actions */}
         <div className="flex gap-2">
@@ -286,9 +288,11 @@ export function SheetSectionBatchModal({
 function BatchResult({
   result,
   aspectWarnings,
+  unlabeled,
 }: {
   result: MugBatchRunResult;
   aspectWarnings: (count: number) => string;
+  unlabeled?: (count: number) => string;
 }) {
   const { t } = useLanguageStore();
   const s = t.pillows.run;
@@ -298,6 +302,7 @@ function BatchResult({
     ...(result.sheetsFailed > 0 ? [s.pdfFailed] : []),
     ...(result.statusesFailed > 0 ? [s.statusesFailed(result.statusesFailed)] : []),
     ...(result.aspectWarnings > 0 ? [aspectWarnings(result.aspectWarnings)] : []),
+    ...(unlabeled && result.unlabeledTiles > 0 ? [unlabeled(result.unlabeledTiles)] : []),
     ...result.files.flatMap((f) =>
       f.history === "too_big" ? [s.historyTooBig(f.fileName)] : f.history === "failed" ? [s.historyFailed(f.fileName)] : [],
     ),

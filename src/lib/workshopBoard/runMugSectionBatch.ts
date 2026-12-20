@@ -10,6 +10,7 @@ import { composeMugSheetPng } from "@/lib/mug/composeMugSheetPng";
 import { buildMugSheetsPdf, buildMugSheetsPdfFileName, type SheetPdfPage } from "@/lib/mug/buildMugSheetsPdf";
 import {
   loadMugLabelPhoto,
+  mugUnlabeledCount,
   renderMugLabelTabPng,
   type MugLabelTab,
   type MugSheetOverlay,
@@ -27,7 +28,14 @@ import {
 
 export type { MugBatchProgress, MugBatchRunResult, MugBatchStage } from "./runSheetSectionBatch";
 
-const MUG_SHEETS: SheetBatchProduct<MugBatchTileFromSection> = {
+/**
+ * Mug blank photos for the tabs, one download per photo for the whole run
+ * (the runner may start the sheets over, or split the PDF: every book shares
+ * them). Closed when the run is over.
+ */
+type PhotoCache = Map<string, Promise<ImageBitmap | null>>;
+
+const mugSheets = (photos: PhotoCache): SheetBatchProduct<MugBatchTileFromSection> => ({
   historyKind: "mug",
   split: packMugTilesIntoSheets,
   startBook: () => {
@@ -42,8 +50,6 @@ const MUG_SHEETS: SheetBatchProduct<MugBatchTileFromSection> = {
       string,
       { png: Uint8Array; aspectWarnings: number; tabs: (MugLabelTab | null)[]; dpi: number; widthPx: number; heightPx: number }
     >();
-    /** Mug blank photos for the tabs, one download per photo. */
-    const photos = new Map<string, Promise<ImageBitmap | null>>();
     const photoOf = (url: string | null): Promise<ImageBitmap | null> => {
       if (!url) return Promise.resolve(null);
       let p = photos.get(url);
@@ -77,32 +83,32 @@ const MUG_SHEETS: SheetBatchProduct<MugBatchTileFromSection> = {
           if (tab && label) overlays.push(await renderMugLabelTabPng(tab, label, page.dpi));
         }
         pages.push({ png: page.png, sheetWidthPx: page.widthPx, sheetHeightPx: page.heightPx, overlays });
-        return { aspectWarnings: page.aspectWarnings };
+        return { aspectWarnings: page.aspectWarnings, unlabeled: mugUnlabeledCount(page.tabs, labels) };
       },
-      build: async () => {
-        try {
-          return await buildMugSheetsPdf(pages);
-        } finally {
-          for (const p of photos.values()) void p.then((bitmap) => bitmap?.close?.());
-        }
-      },
+      build: () => buildMugSheetsPdf(pages),
     };
   },
   pdfFileName: buildMugSheetsPdfFileName,
-};
+});
 
-export function runMugSectionBatch(args: {
+export async function runMugSectionBatch(args: {
   readonly tiles: readonly MugBatchTileFromSection[];
   readonly onProgress: (p: MugBatchProgress) => void;
 }): Promise<MugBatchRunResult> {
-  return runSheetSectionBatch({
-    ...args,
-    product: MUG_SHEETS,
-    rereadTiles: async () => {
-      // Mugs are the «Кружки» subcategory of «Сублимация» (2026-12-17).
-      const subl = await fetchBoardSection("sublimation_print");
-      const section = subl ? subcategorySection(subl, "mug", "mug", "mug") : null;
-      return section ? freshMugTiles(section) : [];
-    },
-  });
+  const photos: PhotoCache = new Map();
+  try {
+    return await runSheetSectionBatch({
+      ...args,
+      product: mugSheets(photos),
+      rereadTiles: async () => {
+        // Mugs are the «Кружки» subcategory of «Сублимация» (2026-12-17).
+        const subl = await fetchBoardSection("sublimation_print");
+        const section = subl ? subcategorySection(subl, "mug", "mug", "mug") : null;
+        return section ? freshMugTiles(section) : [];
+      },
+    });
+  } finally {
+    // Every book of the run (also those dropped when the sheets started over) is done with them.
+    for (const p of photos.values()) void p.then((bitmap) => bitmap?.close?.());
+  }
 }

@@ -3189,6 +3189,8 @@ export interface TranslationDictionary {
     ) => string;
     /** Warning bullet when a design's aspect ratio drifted from its mug's print area. */
     sendMugSectionResultAspectWarnings: (count: number) => string;
+    /** Prints that got no label tab (no room on their sheet): sort them by the board. */
+    sendMugSectionResultUnlabeled: (count: number) => string;
   };
     /** Standalone workshop tools page (`/admin/workshop-batches`). */
   workshopBatches: {
