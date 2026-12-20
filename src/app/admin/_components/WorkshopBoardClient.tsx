@@ -244,9 +244,20 @@ function BoardLineCard({
             title={t.orderPanel.openWholeOrder}
             aria-label={`${t.orderPanel.openWholeOrder} ${ref}`}
             data-testid={`board-line-ref-${line.orderLineId}`}
-            className="cursor-pointer rounded font-mono text-[10px] font-bold uppercase tracking-wide text-gray-500 underline-offset-2 hover:text-gray-800 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950"
+            // Big order number so the workshop finds the order at a glance (owner, 2026-12-20);
+            // the «.line/total» tail stays smaller and lighter.
+            className="cursor-pointer rounded text-base font-bold leading-none tabular-nums text-gray-900 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gray-950"
           >
-            {ref}
+            {(() => {
+              const dot = ref.indexOf(".");
+              if (dot < 0) return ref;
+              return (
+                <>
+                  {ref.slice(0, dot)}
+                  <span className="text-xs font-semibold text-gray-500">{ref.slice(dot)}</span>
+                </>
+              );
+            })()}
           </button>
           {filmTarget ? (
             <span
