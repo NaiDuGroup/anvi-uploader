@@ -195,11 +195,14 @@ interface EmbeddedArtwork {
   orientation: number;
   /** The XObject's own space → the stored picture normalised (unit square, y down). */
   objToStored: Mat;
+  /** A PDF page (a form XObject), not a raster. */
+  pdfPage?: true;
 }
 
 /** Draw an XObject under matrix `m`, optionally clipped to a rectangle (page space). */
 function drawXObject(page: PDFPage, art: EmbeddedArtwork, m: Mat, clipRect?: SlotRectPt): void {
-  const name = page.node.newXObject("Art", art.ref);
+  // pdf-lib's own resource names (as `drawImage` / `drawPage` give them).
+  const name = page.node.newXObject(art.pdfPage ? "EmbeddedPdfPage" : "Image", art.ref);
   page.pushOperators(
     pushGraphicsState(),
     ...(clipRect
@@ -232,6 +235,7 @@ async function embedPdfArtwork(pdfDoc: PDFDocument, bytes: Uint8Array): Promise<
     storedHeight: embedded.height,
     orientation: pdfRotationToOrientation(source.getRotation().angle),
     objToStored: pageToStored(embedded.width, embedded.height),
+    pdfPage: true,
   };
 }
 
