@@ -549,11 +549,16 @@ export default function CommentPanel({
   }, [onInitialFilesTaken]);
   const addPhotoFiles = photos.addFiles;
   useEffect(() => {
-    const files = initialFilesRef.current;
-    if (!files?.length) return;
-    initialFilesRef.current = undefined;
-    addPhotoFiles(files);
-    onInitialFilesTakenRef.current?.();
+    if (!initialFilesRef.current?.length) return;
+    // Next tick: a mount that is undone at once (React dev double mount) attaches nothing.
+    const timer = window.setTimeout(() => {
+      const files = initialFilesRef.current;
+      initialFilesRef.current = undefined;
+      if (!files?.length) return;
+      addPhotoFiles(files);
+      onInitialFilesTakenRef.current?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [addPhotoFiles]);
   const onTextChangeRef = useRef(onTextChange);
   useEffect(() => {
