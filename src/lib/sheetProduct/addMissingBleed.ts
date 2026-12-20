@@ -15,7 +15,9 @@
 
 import sharp from "sharp";
 import { contentAwareFill, type RgbImage } from "./contentAwareFill";
-import { sheetFootprintFromTrim } from "./sheetProductConfig";
+import { missingBleedGeometry, type TrimSizeCm } from "./sheetArtworkPlacement";
+
+export { artworkLacksBleed, missingBleedGeometry, type MissingBleedGeometry, type TrimSizeCm } from "./sheetArtworkPlacement";
 
 const SHARP_OPTS = { limitInputPixels: false, failOn: "none" } as const;
 const WHITE = { r: 255, g: 255, b: 255, alpha: 1 } as const;
@@ -57,51 +59,10 @@ const SOURCE_DEPTH_WORK_PX = 20;
 /** About 15–20 s for a 15 × 7 cm side at 300 DPI; larger sheets scale with the perimeter. */
 const FILL_TIME_BUDGET_MS = 60_000;
 
-/** Proportion tolerance on a log scale (≈2 %), loose enough for pixel rounding. */
-const ASPECT_LOG_TOLERANCE = 0.02;
-
-export interface TrimSizeCm {
-  widthCm: number;
-  heightCm: number;
-}
-
 export interface MissingBleedResult {
   buffer: Buffer;
   /** True when the bleed band was generated. */
   generated: boolean;
-}
-
-function longOverShort(width: number, height: number): number {
-  return Math.max(width, height) / Math.min(width, height);
-}
-
-function logDistance(a: number, b: number): number {
-  return Math.abs(Math.log(a / b));
-}
-
-/**
- * True when artwork of this pixel size was made at the finished (trim) size,
- * without the bleed: its proportions match the trim (≈2 %) and are closer to
- * the trim than to the footprint. Orientation-free. Square-ish sizes that fit
- * both count as carrying the bleed (they are used as drawn).
- */
-export function artworkLacksBleed(
-  widthPx: number,
-  heightPx: number,
-  trim: TrimSizeCm,
-  bleedCm: number,
-): boolean {
-  if (!(bleedCm > 0) || !(widthPx > 0) || !(heightPx > 0) || !(trim.widthCm > 0) || !(trim.heightCm > 0)) {
-    return false;
-  }
-  const footprint = sheetFootprintFromTrim(trim.widthCm, trim.heightCm, bleedCm);
-  const artworkRatio = longOverShort(widthPx, heightPx);
-  const toTrim = logDistance(artworkRatio, longOverShort(trim.widthCm, trim.heightCm));
-  const toFootprint = logDistance(
-    artworkRatio,
-    longOverShort(footprint.cardWidthCm, footprint.cardHeightCm),
-  );
-  return toTrim <= ASPECT_LOG_TOLERANCE && toTrim < toFootprint;
 }
 
 export async function addMissingBleed(
@@ -120,33 +81,11 @@ export async function addMissingBleed(
   const heightPx = meta.height ?? 0;
   if (widthPx <= 0 || heightPx <= 0) return { buffer, generated: false };
 
-  if (!artworkLacksBleed(widthPx, heightPx, trim, bleedCm)) {
-    return { buffer, generated: false };
-  }
-
-  // Match each pixel axis to the trim side it represents (orientation-free).
-  const trimLongCm = Math.max(trim.widthCm, trim.heightCm);
-  const trimShortCm = Math.min(trim.widthCm, trim.heightCm);
-  const landscape = widthPx >= heightPx;
-  const trimCmAcross = landscape ? trimLongCm : trimShortCm;
-  const trimCmDown = landscape ? trimShortCm : trimLongCm;
-
-  const leftRightPx = Math.max(1, Math.round((widthPx * bleedCm) / trimCmAcross));
-  const topBottomPx = Math.max(1, Math.round((heightPx * bleedCm) / trimCmDown));
-
-  // Pull the picture one bleed inside the cut so text set right at the edge
-  // survives the knife: scale it down evenly until the tighter axis clears
-  // the bleed on both sides, and centre it; the output keeps trim + bleed.
-  const outW = widthPx + 2 * leftRightPx;
-  const outH = heightPx + 2 * topBottomPx;
-  const shrink = Math.min(
-    (widthPx - 2 * leftRightPx) / widthPx,
-    (heightPx - 2 * topBottomPx) / heightPx,
-  );
-  const contentW = Math.max(1, Math.round(widthPx * shrink));
-  const contentH = Math.max(1, Math.round(heightPx * shrink));
-  const left = Math.round((outW - contentW) / 2);
-  const top = Math.round((outH - contentH) / 2);
+  // Shrunk one bleed inside the cut and centred on trim + bleed (`missingBleedGeometry`).
+  const geometry = missingBleedGeometry(widthPx, heightPx, trim, bleedCm);
+  if (!geometry) return { buffer, generated: false };
+  const { widthPx: outW, heightPx: outH } = geometry;
+  const { left, top, width: contentW, height: contentH } = geometry.content;
   const padding: Padding = {
     left,
     top,
