@@ -23,8 +23,9 @@ import {
   pageToStored,
   pdfRotationToOrientation,
   slotMatrix,
+  grownAbout,
   visibleSize,
-  wrapBands,
+  wrapMirrors,
   type Mat,
   type SlotRectPt,
 } from "./artworkPlacement";
@@ -67,7 +68,15 @@ export interface RollLayoutPdfAssetInput {
   buffer: Uint8Array;
 }
 
-export type PreparedRaster = { kind: "png" | "jpeg"; buffer: Uint8Array };
+export type PreparedRaster = {
+  kind: "png" | "jpeg";
+  buffer: Uint8Array;
+  /**
+   * Already laid out for the whole slot (a canvas gallery wrap built on the
+   * server: turned, mirror-extended): drawn over the slot as it is.
+   */
+  fillsSlot?: boolean;
+};
 
 export interface RollLayoutPdfBuildInput {
   printableWidthCm: number;
@@ -226,28 +235,34 @@ async function embedPdfArtwork(pdfDoc: PDFDocument, bytes: Uint8Array): Promise<
   };
 }
 
+/** How far the face and its mirror images overlap so no seam shows between them (≈ 0.18 mm). */
+const WRAP_OVERLAP_PT = 0.5;
+
 /**
  * Draw an artwork on its face: as it is seen (orientation applied), given a
  * quarter turn when it clearly lies the other way than the face, stretched over
- * the face. With `wrapPt` the face is mirrored into a band that wide all round
- * (canvas gallery wrap), for rasters and PDFs alike.
+ * the face. With a gallery wrap (`piece` = the whole slot) the face is also
+ * mirrored across each edge into the wrap, for rasters and PDFs alike: the
+ * mirror images first, then the face on top, each a hair larger than its place
+ * so neighbours overlap instead of meeting edge to edge, all clipped to the piece.
  */
 function placeArtwork(
   page: PDFPage,
   art: EmbeddedArtwork,
   face: SlotRectPt,
   faceSlot: { widthCm: number; heightCm: number; rotated: boolean },
-  wrapPt: number,
+  piece: SlotRectPt | null,
 ): void {
   const seen = visibleSize(art.storedWidth, art.storedHeight, art.orientation);
   const turn = shouldTurnArtworkInSlot(seen.width, seen.height, faceSlot);
   const faceMatrix = mul(slotMatrix(face, turn), mul(orientationMatrix(art.orientation), art.objToStored));
-  drawXObject(page, art, faceMatrix);
-  if (wrapPt > 0) {
-    for (const band of wrapBands(face, wrapPt)) {
-      drawXObject(page, art, mul(band.mirror, faceMatrix), band.clip);
-    }
+  if (!piece) {
+    drawXObject(page, art, faceMatrix);
+    return;
   }
+  const grown = mul(grownAbout(face, WRAP_OVERLAP_PT), faceMatrix);
+  for (const mirror of wrapMirrors(face)) drawXObject(page, art, mul(mirror, grown), piece);
+  drawXObject(page, art, grown, piece);
 }
 
 /** @deprecated name — the parts as pages of one PDF; see {@link splitRollLayoutParts}. */
@@ -343,7 +358,8 @@ async function buildLayoutPdfPages(
         heightCm: placement.heightCm - 2 * insetCm,
         rotated: placement.rotated,
       };
-      const wrapPt = galleryWrapCm > 0 ? insetPt : 0;
+      const wrapPiece: SlotRectPt | null =
+        galleryWrapCm > 0 && insetCm > 0 ? { x: xPt, y: yPt, width: wPt, height: hPt } : null;
 
       if (borderCm > 0) {
         page.drawRectangle({
@@ -358,6 +374,46 @@ async function buildLayoutPdfPages(
       const kind = detectAssetKind(asset.buffer, asset.fileName);
       if (!kind) {
         throw new Error(`Unsupported file type: ${asset.fileName}`);
+      }
+
+      /** The piece's cut line: grey inside the outer edge for white-edge canvas, else the layout's line. */
+      const drawCutLine = (): void => {
+        if (whiteEdgeCm > 0) {
+          const { widthPt, gray } = WHITE_EDGE_CUT_LINE;
+          page.drawRectangle({
+            x: xPt + widthPt / 2,
+            y: yPt + widthPt / 2,
+            width: wPt - widthPt,
+            height: hPt - widthPt,
+            borderWidth: widthPt,
+            borderColor: rgb(gray, gray, gray),
+            borderOpacity: 1,
+          });
+        } else if (border !== "none") {
+          page.drawRectangle({
+            x: xPt,
+            y: yPt,
+            width: wPt,
+            height: hPt,
+            borderWidth: border.widthPt,
+            borderColor: rgb(border.gray, border.gray, border.gray),
+            borderOpacity: 1,
+          });
+        }
+      };
+
+      // Server canvas gallery wrap: the raster prep turns the picture (same rule)
+      // and mirrors it out into one seamless raster for the whole slot — PDFs
+      // are rendered first. Drawn over the slot as it is.
+      if (wrapPiece && input.prepareRaster) {
+        const prepared = await input.prepareRaster(asset, placement);
+        if (prepared.fillsSlot) {
+          const image =
+            prepared.kind === "png" ? await pdfDoc.embedPng(prepared.buffer) : await pdfDoc.embedJpg(prepared.buffer);
+          drawXObject(page, { ref: image.ref, storedWidth: image.width, storedHeight: image.height, orientation: 1, objToStored: IMAGE_TO_STORED }, mul(slotMatrix(wrapPiece, false), IMAGE_TO_STORED));
+          drawCutLine();
+          continue;
+        }
       }
 
       let art: EmbeddedArtwork;
@@ -401,30 +457,9 @@ async function buildLayoutPdfPages(
           objToStored: IMAGE_TO_STORED,
         };
       }
-      placeArtwork(page, art, face, faceSlot, wrapPt);
+      placeArtwork(page, art, face, faceSlot, wrapPiece);
 
-      if (whiteEdgeCm > 0) {
-        const { widthPt, gray } = WHITE_EDGE_CUT_LINE;
-        page.drawRectangle({
-          x: xPt + widthPt / 2,
-          y: yPt + widthPt / 2,
-          width: wPt - widthPt,
-          height: hPt - widthPt,
-          borderWidth: widthPt,
-          borderColor: rgb(gray, gray, gray),
-          borderOpacity: 1,
-        });
-      } else if (border !== "none") {
-        page.drawRectangle({
-          x: xPt,
-          y: yPt,
-          width: wPt,
-          height: hPt,
-          borderWidth: border.widthPt,
-          borderColor: rgb(border.gray, border.gray, border.gray),
-          borderOpacity: 1,
-        });
-      }
+      drawCutLine();
     }
   }
 

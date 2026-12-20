@@ -5,8 +5,11 @@
 
 import sharp from "sharp";
 import { cmToPx } from "@/lib/printDimensions";
+import { pdfTrimBoxToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
+import { shouldTurnArtworkInSlot } from "./artworkTurn";
 import {
   ROLL_LAYOUT_MAX_EMBED_DPI,
+  detectAssetKind,
   buildRollLayoutPdfBuffer as buildRollLayoutPdfBufferCore,
   buildSheetLayoutPdfBuffer as buildSheetLayoutPdfBufferCore,
   cmToPt,
@@ -132,6 +135,61 @@ export async function prepareCanvasFaceRaster(
   return { kind: "jpeg", buffer: await pipeline.jpeg({ quality: 90 }).toBuffer() };
 }
 
+/**
+ * Canvas gallery wrap as ONE raster for the whole slot (seamless — separate
+ * mirror images drawn edge to edge leave hairlines in viewers): the picture as
+ * it is seen (EXIF baked in; a PDF rendered by its trim box with /Rotate),
+ * given a quarter turn counter-clockwise when it clearly lies the other way
+ * than the face — the same rule as every roll layout and the planner — then a
+ * `wrapCm` margin of mirrored edge pixels on every side, sized per axis from
+ * the face so the margin is exactly `wrapCm`. Capped at 300 DPI of the slot.
+ */
+export async function prepareGalleryWrapRaster(
+  buffer: Buffer,
+  fileName: string,
+  slot: { widthCm: number; heightCm: number; rotated: boolean },
+  wrapCm: number,
+): Promise<{ kind: "png" | "jpeg"; buffer: Buffer; fillsSlot: true }> {
+  const faceWidthCm = slot.widthCm - 2 * wrapCm;
+  const faceHeightCm = slot.heightCm - 2 * wrapCm;
+  const isPdf = detectAssetKind(buffer, fileName) === "pdf";
+  const seen = isPdf
+    ? await pdfTrimBoxToPng(buffer, ROLL_LAYOUT_MAX_EMBED_DPI)
+    : await sharp(buffer, SHARP_OPTS).rotate().toBuffer();
+  const meta = await sharp(seen, SHARP_OPTS).metadata();
+  const seenW = meta.width ?? 0;
+  const seenH = meta.height ?? 0;
+  if (seenW <= 0 || seenH <= 0) throw new Error(`Unsupported artwork for gallery wrap: ${fileName}`);
+
+  const turn = shouldTurnArtworkInSlot(seenW, seenH, { widthCm: faceWidthCm, heightCm: faceHeightCm, rotated: slot.rotated });
+  const laid = turn ? await sharp(seen, SHARP_OPTS).rotate(270).toBuffer() : seen;
+  const w = turn ? seenH : seenW;
+  const h = turn ? seenW : seenH;
+  const leftRightPx = Math.max(1, Math.round((w * wrapCm) / faceWidthCm));
+  const topBottomPx = Math.max(1, Math.round((h * wrapCm) / faceHeightCm));
+
+  const isTiff = meta.format === "tiff";
+  let pipeline = sharp(laid, SHARP_OPTS).extend({
+    top: topBottomPx,
+    bottom: topBottomPx,
+    left: leftRightPx,
+    right: leftRightPx,
+    extendWith: "mirror",
+  });
+  if (isTiff) pipeline = pipeline.toColourspace("srgb");
+  const maxDim = Math.max(
+    cmToPx(slot.widthCm, ROLL_LAYOUT_MAX_EMBED_DPI),
+    cmToPx(slot.heightCm, ROLL_LAYOUT_MAX_EMBED_DPI),
+  );
+  if (w + 2 * leftRightPx > maxDim + 1 || h + 2 * topBottomPx > maxDim + 1) {
+    pipeline = pipeline.resize(maxDim, maxDim, { fit: "inside", withoutEnlargement: true });
+  }
+  if (meta.hasAlpha === true || isPdf || isTiff || extensionKind(fileName) === "png") {
+    return { kind: "png", buffer: await pipeline.png().toBuffer(), fillsSlot: true };
+  }
+  return { kind: "jpeg", buffer: await pipeline.jpeg({ quality: 90 }).toBuffer(), fillsSlot: true };
+}
+
 function sharpPrepareRaster(
   input: Pick<RollLayoutPdfBuildInput, "galleryWrapCmByTileId" | "whiteEdgeCmByTileId">,
 ): NonNullable<RollLayoutPdfBuildInput["prepareRaster"]> {
@@ -141,6 +199,9 @@ function sharpPrepareRaster(
     const canvasMarginCm = galleryWrapCm || whiteEdgeCm;
     const faceWidthCm = placement.widthCm - 2 * canvasMarginCm;
     const faceHeightCm = placement.heightCm - 2 * canvasMarginCm;
+    if (galleryWrapCm > 0 && faceWidthCm > 0 && faceHeightCm > 0) {
+      return prepareGalleryWrapRaster(Buffer.from(asset.buffer), asset.fileName, placement, galleryWrapCm);
+    }
     if (canvasMarginCm > 0 && faceWidthCm > 0 && faceHeightCm > 0) {
       return prepareCanvasFaceRaster(Buffer.from(asset.buffer), asset.fileName, faceWidthCm, faceHeightCm);
     }

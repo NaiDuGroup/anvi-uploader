@@ -116,46 +116,38 @@ export function mirrorY(y0: number): Mat {
   return [1, 0, 0, -1, 0, 2 * y0];
 }
 
-export interface WrapBand {
-  /** Clip rectangle of the band on the page. */
-  clip: SlotRectPt;
-  /** Mirror (page space) applied after the face matrix. */
-  mirror: Mat;
-}
-
 /**
- * Gallery wrap: the 8 bands around the face (4 sides + 4 corners), each filled
- * with the face mirrored across the edge(s) it touches, as a mirror-extended
- * raster would be. `overlapPt` lets each band reach that far into the face so
- * no hairline shows where band and face meet (the mirror is seamless there).
+ * Gallery wrap: the 8 mirror images of the face around it (4 sides, 4 corners),
+ * each the face reflected across the edge(s) it touches, as a mirror-extended
+ * raster would be. Applied after the face matrix; clip to the piece.
  */
-export function wrapBands(face: SlotRectPt, wrapPt: number, overlapPt = 0.5): WrapBand[] {
+export function wrapMirrors(face: SlotRectPt): Mat[] {
   const x0 = face.x;
   const x1 = face.x + face.width;
   const y0 = face.y;
   const y1 = face.y + face.height;
-  const o = overlapPt;
-  const cols = [
-    { x: x0 - wrapPt, w: wrapPt + o, mirror: mirrorX(x0) },
-    { x: x0, w: face.width, mirror: IDENTITY },
-    { x: x1 - o, w: wrapPt + o, mirror: mirrorX(x1) },
-  ];
-  const rows = [
-    { y: y0 - wrapPt, h: wrapPt + o, mirror: mirrorY(y0) },
-    { y: y0, h: face.height, mirror: IDENTITY },
-    { y: y1 - o, h: wrapPt + o, mirror: mirrorY(y1) },
-  ];
-  const bands: WrapBand[] = [];
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 3; c++) {
-      if (r === 1 && c === 1) continue;
-      const col = cols[c]!;
-      const row = rows[r]!;
-      bands.push({
-        clip: { x: col.x, y: row.y, width: col.w, height: row.h },
-        mirror: mul(col.mirror, row.mirror),
-      });
+  const xs: (Mat | null)[] = [mirrorX(x0), null, mirrorX(x1)];
+  const ys: (Mat | null)[] = [mirrorY(y0), null, mirrorY(y1)];
+  const out: Mat[] = [];
+  for (const mx of xs) {
+    for (const my of ys) {
+      if (!mx && !my) continue;
+      out.push(mul(mx ?? IDENTITY, my ?? IDENTITY));
     }
   }
-  return bands;
+  return out;
+}
+
+/**
+ * Grow whatever a matrix draws over `rect` by `marginPt` on every side (scaled
+ * about the rect's centre). Pictures that meet edge to edge leave a light
+ * hairline where both anti-aliased edges fall on the same pixel; drawn a hair
+ * larger, each one overlaps its neighbour instead.
+ */
+export function grownAbout(rect: SlotRectPt, marginPt: number): Mat {
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  const sx = (rect.width + 2 * marginPt) / rect.width;
+  const sy = (rect.height + 2 * marginPt) / rect.height;
+  return [sx, 0, 0, sy, cx - sx * cx, cy - sy * cy];
 }

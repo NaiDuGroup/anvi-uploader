@@ -182,3 +182,49 @@ describe("prepareRollLayoutRaster", () => {
     expect([meta.width, meta.height]).toEqual([1000, 1400]);
   });
 });
+
+describe("canvas gallery wrap: no seam where the face meets the wrap", () => {
+  it.each(["png", "pdf"] as const)("%s: a plain red picture stays plain red along every edge of the face", async (kind) => {
+    const red: Rgb = [200, 30, 30];
+    const buffer =
+      kind === "png"
+        ? await sharp({ create: { width: 300, height: 200, channels: 3, background: { r: red[0], g: red[1], b: red[2] } } }).png().toBuffer()
+        : await (async () => {
+            const doc = await PDFDocument.create();
+            const pt = (v: number) => (v / 2.54) * 72;
+            doc.addPage([pt(12), pt(8)]).drawRectangle({ x: 0, y: 0, width: pt(12), height: pt(8), color: rgb(red[0] / 255, red[1] / 255, red[2] / 255) });
+            return Buffer.from(await doc.save());
+          })();
+    // Odd offsets so the face edges fall between pixels when rendered.
+    const t: GroupTilePackPlacement = { tileId: "c", label: "c", xCm: 1.037, yCm: 1.013, widthCm: 20, heightCm: 16, rotated: false };
+    const pdf = await buildRollLayoutPdfBuffer({
+      printableWidthCm: 30,
+      totalAlongCm: 30,
+      placements: [t],
+      galleryWrapCmByTileId: new Map([["c", WRAP]]),
+      getAsset: async (tileId) => ({ tileId, fileName: `a.${kind}`, buffer }),
+    });
+    const png = await pdfArtworkToPng(Buffer.from(pdf), 50 * 2.54);
+    const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const px = (xCm: number, yCm: number): Rgb => {
+      const i = (Math.round(yCm * 50) * info.width + Math.round(xCm * 50)) * info.channels;
+      return [data[i]!, data[i + 1]!, data[i + 2]!];
+    };
+    const x0 = t.xCm + WRAP;
+    const x1 = t.xCm + t.widthCm - WRAP;
+    const y0 = t.yCm + WRAP;
+    const y1 = t.yCm + t.heightCm - WRAP;
+    // Every pixel across each edge line (± 3 px), along the whole edge.
+    for (let d = -3; d <= 3; d++) {
+      const off = d / 50;
+      for (let s = 0.3; s < 7.7; s += 0.02) {
+        near(px(x0 + off, y0 + s), red, `left edge @${s}`);
+        near(px(x1 + off, y0 + s), red, `right edge @${s}`);
+      }
+      for (let s = 0.3; s < 11.7; s += 0.02) {
+        near(px(x0 + s, y0 + off), red, `top edge @${s}`);
+        near(px(x0 + s, y1 + off), red, `bottom edge @${s}`);
+      }
+    }
+  });
+});

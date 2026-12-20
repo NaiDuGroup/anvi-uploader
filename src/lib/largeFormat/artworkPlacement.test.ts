@@ -7,7 +7,8 @@ import {
   pdfRotationToOrientation,
   slotMatrix,
   visibleSize,
-  wrapBands,
+  grownAbout,
+  wrapMirrors,
 } from "./artworkPlacement";
 
 const close = (a: [number, number], b: [number, number]) => {
@@ -71,15 +72,25 @@ describe("an image XObject through the whole chain", () => {
   });
 });
 
-describe("wrapBands", () => {
-  it("8 bands around the face, mirrored across the edges they touch", () => {
+describe("wrapMirrors", () => {
+  it("8 mirror images around the face, reflected across the edges they touch", () => {
     const face = { x: 100, y: 100, width: 200, height: 100 };
-    const bands = wrapBands(face, 40, 0);
-    expect(bands).toHaveLength(8);
-    const left = bands.find((b) => b.clip.x === 60 && b.clip.y === 100)!;
-    // A point 10 inside the face's left edge shows 10 outside it.
-    close(apply(left.mirror, 110, 150), [90, 150]);
-    const topRight = bands.find((b) => b.clip.x === 300 && b.clip.y === 200)!;
-    close(apply(topRight.mirror, 290, 190), [310, 210]);
+    const mirrors = wrapMirrors(face);
+    expect(mirrors).toHaveLength(8);
+    const images = mirrors.map((m) => apply(m, 110, 190)); // near the face's top-left corner
+    // Left: 10 inside the left edge shows 10 outside it.
+    expect(images).toContainEqual([90, 190]);
+    // Top-left corner: reflected across both edges.
+    expect(images).toContainEqual([90, 210]);
+    // Right: across X = 300.
+    expect(images).toContainEqual([490, 190]);
+  });
+});
+
+describe("grownAbout", () => {
+  it("grows a rect by the margin on every side, about its centre", () => {
+    const m = grownAbout({ x: 10, y: 20, width: 100, height: 50 }, 1);
+    close(apply(m, 10, 20), [9, 19]);
+    close(apply(m, 110, 70), [111, 71]);
   });
 });

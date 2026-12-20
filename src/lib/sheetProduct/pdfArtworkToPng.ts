@@ -100,6 +100,27 @@ export async function pdfArtworkToPng(buffer: Buffer, dpi: number): Promise<Buff
 }
 
 /**
+ * First page's trim box (the finished size: bleed and marks left out), /Rotate
+ * applied, at `dpi` — scaled down if a side would pass the renderer's limit.
+ * Canvas gallery wraps mirror this picture (the roll layout, server side).
+ */
+export async function pdfTrimBoxToPng(buffer: Buffer, dpi: number): Promise<Buffer> {
+  let viewBox: number[] | null = null;
+  try {
+    const box = (await PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false })).getPage(0).getTrimBox();
+    viewBox = [box.x, box.y, box.x + box.width, box.y + box.height];
+  } catch {
+    viewBox = null;
+  }
+  return renderFirstPage(
+    buffer,
+    (w, h) => Math.min(dpi / PT_PER_INCH, (MAX_SIDE_PX - 2) / Math.max(w, h, 1)),
+    "pdfTrimBoxToPng",
+    viewBox,
+  );
+}
+
+/**
  * The first page's bleed box as a pdf.js view box ([x1, y1, x2, y2], PDF
  * points); null when the page has no bleed beyond its trim, or pdf-lib cannot
  * read it (pdf.js then renders its own page box, as viewers do).
