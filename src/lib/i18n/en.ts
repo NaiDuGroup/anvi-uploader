@@ -2915,6 +2915,11 @@ export const en: TranslationDictionary = {
         `Tile is too wide (${widthPx} px > ${maxWidthPx} px = ${maxWidthCm} cm). Remove it or scale down.`,
       dpiWarn: (widthPx, heightPx, dpi) =>
         `Layout ${widthPx}×${heightPx} px @ ${dpi} DPI — 300 DPI is recommended; otherwise the physical sizes on the UV bed will differ.`,
+      tileDpi: (dpi) => (dpi === null ? "no dpi" : `${Math.round(dpi)} dpi`),
+      tileDpiMismatch: (dpi, sheetDpi, pw, ph, ow, oh) =>
+        `file says ${dpi} dpi, the sheet is ${sheetDpi} dpi — prints ${pw} × ${ph} cm instead of ${ow} × ${oh} cm`,
+      dpiMismatchWarn: (count, sheetDpi) =>
+        `Different dpi: ${enFilesCount(count)} ${count === 1 ? "prints at another size than it was" : "print at another size than they were"} made for. The sheet is ${sheetDpi} dpi (as the first file) and files are not scaled: re-save them at ${sheetDpi} dpi or put a file of the wanted dpi first.`,
       mixedSizesWarn: (uniqueCount) =>
         uniqueCount === 1
           ? ""

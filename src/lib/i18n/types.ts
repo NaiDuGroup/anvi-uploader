@@ -3278,6 +3278,15 @@ export interface TranslationDictionary {
       ) => string;
       /** Soft amber warning when the source DPI is not 300. */
       dpiWarn: (widthPx: number, heightPx: number, dpi: number) => string;
+      /** Per tile: the resolution written in its file (null = none). */
+      tileDpi: (dpi: number | null) => string;
+      /**
+       * Per tile: its file states another dpi than the sheet (file 1's), so it
+       * prints at another size than it was made for — not resampled.
+       */
+      tileDpiMismatch: (dpi: number, sheetDpi: number, printedWidthCm: number, printedHeightCm: number, ownWidthCm: number, ownHeightCm: number) => string;
+      /** Banner: how many tiles print at another size because of their dpi. */
+      dpiMismatchWarn: (count: number, sheetDpi: number) => string;
       /** Soft amber warning when dropped tiles have different (w×h). */
       mixedSizesWarn: (uniqueCount: number) => string;
       /** Projected output size in the preview footer. */

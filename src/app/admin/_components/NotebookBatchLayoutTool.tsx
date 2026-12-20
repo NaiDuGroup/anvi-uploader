@@ -47,8 +47,8 @@ import {
   NOTEBOOK_BATCH_MIN_FILES,
   NOTEBOOK_GAP_H_CM,
   NOTEBOOK_GAP_V_CM,
-  readNotebookFileDpi,
 } from "@/lib/notebook/composeNotebookBatchPng";
+import { readRasterFileDpi } from "@/lib/files/readRasterDpi";
 import { planNotebookTiles } from "@/lib/notebook/notebookBatchPlan";
 import { notebookTileWarningTexts } from "@/lib/workshopBoard/notebookBatchResultText";
 import { uploadWorkshopBatch } from "@/lib/workshopBatches/uploadClient";
@@ -172,7 +172,7 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
     const pending = tiles.filter((tile) => tile.dpi === undefined);
     if (pending.length === 0) return;
     let cancelled = false;
-    void Promise.all(pending.map(async (tile) => ({ key: tile.key, dpi: await readNotebookFileDpi(tile.file) }))).then((read) => {
+    void Promise.all(pending.map(async (tile) => ({ key: tile.key, dpi: await readRasterFileDpi(tile.file) }))).then((read) => {
       if (cancelled) return;
       setTiles((prev) =>
         prev.map((tile) => {

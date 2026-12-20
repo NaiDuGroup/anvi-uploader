@@ -24,6 +24,7 @@ import {
   dpiToPixelsPerMeter,
   injectPngPhysChunk,
 } from "@/lib/notebook/pngPhysChunk";
+import { readRasterFileDpi } from "@/lib/files/readRasterDpi";
 import {
   planNotebookTiles,
   type NotebookPrintSizeCm,
@@ -200,22 +201,6 @@ function disposeBitmap(bitmap: ImageBitmap | HTMLImageElement): void {
   }
 }
 
-/** Enough of a PNG / JPEG to reach `pHYs` / JFIF / EXIF (all before the image data). */
-const HEADER_PROBE_BYTES = 256 * 1024;
-
-/** Resolution written in a PNG (`pHYs`) or JPEG (JFIF / EXIF) file; null when there is none. */
-export async function readNotebookFileDpi(file: Blob): Promise<number | null> {
-  try {
-    // Loaded on demand: many tools import this module only for `downloadBlob`.
-    const { parseJpegHead, parsePngHead } = await import("@/lib/files/localFileMeta");
-    const head = new Uint8Array(await file.slice(0, HEADER_PROBE_BYTES).arrayBuffer());
-    const dpi = (parsePngHead(head) ?? parseJpegHead(head))?.dpi ?? null;
-    return dpi != null && dpi > 0 ? dpi : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Draw `bitmap` upright into the rect, turned 90° counter-clockwise when `turned`. */
 function drawUpright(
   ctx: CanvasRenderingContext2D,
@@ -265,7 +250,7 @@ export async function composeNotebookBatchPng(
     for (const file of files) {
       bitmaps.push(await loadImageBitmap(file));
     }
-    const dpis = await Promise.all(files.map(readNotebookFileDpi));
+    const dpis = await Promise.all(files.map(readRasterFileDpi));
 
     const plan = planNotebookTiles(
       bitmaps.map((bitmap, i) => ({

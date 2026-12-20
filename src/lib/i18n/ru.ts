@@ -3137,6 +3137,11 @@ export const ru: TranslationDictionary = {
         `Тайл слишком широкий (${widthPx} px > ${maxWidthPx} px = ${maxWidthCm} см). Удали его или уменьши.`,
       dpiWarn: (widthPx, heightPx, dpi) =>
         `Макет ${widthPx}×${heightPx} px @ ${dpi} DPI — рекомендуется 300 DPI, иначе физические размеры на столе УФ-машины будут отличаться.`,
+      tileDpi: (dpi) => (dpi === null ? "dpi не указан" : `${Math.round(dpi)} dpi`),
+      tileDpiMismatch: (dpi, sheetDpi, pw, ph, ow, oh) =>
+        `в файле ${dpi} dpi, общий макет ${sheetDpi} dpi — выйдет ${ruCm(pw)} × ${ruCm(ph)} см вместо ${ruCm(ow)} × ${ruCm(oh)} см`,
+      dpiMismatchWarn: (count, sheetDpi) =>
+        `Разный dpi: ${ruFilesCount(count)} напечата${count % 10 === 1 && count % 100 !== 11 ? "ется" : "ются"} не в том размере, для которого ${count % 10 === 1 && count % 100 !== 11 ? "сделан" : "сделаны"}. Общий макет — ${sheetDpi} dpi (как у первого файла), программа файлы не масштабирует: пересохраните их в ${sheetDpi} dpi или поставьте первым файл нужного dpi.`,
       mixedSizesWarn: (uniqueCount) => {
         const mod10 = uniqueCount % 10;
         const mod100 = uniqueCount % 100;

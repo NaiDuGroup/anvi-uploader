@@ -2938,6 +2938,11 @@ export const ro: TranslationDictionary = {
         `Placa este prea lată (${widthPx} px > ${maxWidthPx} px = ${maxWidthCm} cm). Șterge-o sau redu-o.`,
       dpiWarn: (widthPx, heightPx, dpi) =>
         `Macheta ${widthPx}×${heightPx} px @ ${dpi} DPI — recomandat 300 DPI, altfel dimensiunile fizice pe masa UV vor fi diferite.`,
+      tileDpi: (dpi) => (dpi === null ? "dpi nespecificat" : `${Math.round(dpi)} dpi`),
+      tileDpiMismatch: (dpi, sheetDpi, pw, ph, ow, oh) =>
+        `fișierul are ${dpi} dpi, macheta comună ${sheetDpi} dpi — iese ${roCm(pw)} × ${roCm(ph)} cm în loc de ${roCm(ow)} × ${roCm(oh)} cm`,
+      dpiMismatchWarn: (count, sheetDpi) =>
+        `DPI diferit: ${roFilesCount(count)} se ${count === 1 ? "tipărește" : "tipăresc"} în altă mărime decât cea pentru care ${count === 1 ? "a fost făcut" : "au fost făcute"}. Macheta comună are ${sheetDpi} dpi (ca primul fișier), programul nu scalează fișierele: salvați-le la ${sheetDpi} dpi sau puneți primul un fișier cu dpi-ul dorit.`,
       mixedSizesWarn: (uniqueCount) =>
         uniqueCount === 1
           ? ""

@@ -10,9 +10,10 @@
  * math — this file only wires the DOM I/O around it.
  *
  * The output PNG embeds a `pHYs` chunk at the *source* DPI read from the
- * first file (fallback: 300). All tiles are drawn 1:1 — never resized —
- * because mixing DPI between tiles would misrepresent physical dimensions
- * on the UV bed.
+ * first file (fallback: 300). All tiles are drawn 1:1 — never resized. A
+ * tile whose own file states another dpi therefore prints at the sheet's
+ * dpi, not at the size it was made for: every file's dpi is read and such
+ * tiles come back in `dpiMismatches` (nothing is resampled silently).
  */
 
 import { DEFAULT_DPI, cmToPx } from "@/lib/printDimensions";
@@ -21,11 +22,14 @@ import {
   injectPngPhysChunk,
   readSourceDpiFromFile,
 } from "@/lib/notebook/pngPhysChunk";
+import { readRasterFileDpi } from "@/lib/files/readRasterDpi";
 import {
   FREEPACK_MAX_FILES,
   FREEPACK_MAX_WIDTH_CM,
   FREEPACK_MIN_FILES,
   computeFreepackLayout,
+  freepackDpiMismatches,
+  type FreepackDpiMismatch,
   type FreepackLayout,
 } from "./freepackLayout";
 
@@ -36,10 +40,12 @@ export {
   FREEPACK_MAX_WIDTH_CM,
   FREEPACK_MIN_FILES,
   computeFreepackLayout,
+  freepackDpiMismatches,
   freepackTilesAllSameSize,
   freepackUniqueSizeCount,
 } from "./freepackLayout";
 export type {
+  FreepackDpiMismatch,
   FreepackLayout,
   FreepackRow,
   FreepackSlot,
@@ -62,6 +68,10 @@ export interface ComposeFreepackResult {
   /** DPI written into the output `pHYs` chunk (source DPI from file 0, or 300). */
   readonly dpi: number;
   readonly layout: FreepackLayout;
+  /** Resolution written in each file (PNG pHYs, JPEG JFIF / EXIF); null = none. */
+  readonly tileDpis: readonly (number | null)[];
+  /** Tiles made for another dpi than the sheet's: they print at another size. */
+  readonly dpiMismatches: readonly FreepackDpiMismatch[];
 }
 
 export interface ComposeFreepackOptions {
@@ -130,6 +140,8 @@ export async function composeFreepackPng(
       bitmaps.push(await loadImageBitmap(file));
     }
 
+    const tileDpis = await Promise.all(files.map(readRasterFileDpi));
+
     const sizes = bitmaps.map((b) => ({
       widthPx: b.width,
       heightPx: b.height,
@@ -187,6 +199,8 @@ export async function composeFreepackPng(
       heightPx: layout.canvasHeightPx,
       dpi: sourceDpi,
       layout,
+      tileDpis,
+      dpiMismatches: freepackDpiMismatches(tileDpis, sourceDpi),
     };
   } finally {
     for (const bitmap of bitmaps) disposeBitmap(bitmap);
