@@ -4,7 +4,8 @@ import { PDFDocument, PDFName, PDFRawStream, PDFRef } from "pdf-lib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SheetPaperSnapshot } from "@/lib/businessCard/types";
 import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcard";
-import { clearPostcardCutShapeCache, type PostcardCutShape } from "./postcardCutShape";
+import type { PostcardCutLayout } from "@/lib/postcard/postcard";
+import { clearPostcardCutShapeCache, postcardCardThumb, postcardCutShape, type PostcardCutShape } from "./postcardCutShape";
 
 const stored = new Map<string, Buffer>();
 vi.mock("@/lib/largeFormat/readOrderFileBuffer", () => ({
@@ -76,6 +77,25 @@ function bbox(loops: Array<Array<{ x: number; y: number }>>) {
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** Non-white bbox of card `i` on the PRINT raster (paper sheet, 300 dpi), footprint-local mm. */
+async function inkBoxMm(raster: Buffer, cut: PostcardCutLayout, i: number) {
+  const p = cut.planePlacements[i]!;
+  const left = Math.round((cut.offset.xMm + p.xMm) * PX_PER_MM);
+  const top = Math.round((cut.offset.yMm + p.yMm) * PX_PER_MM);
+  const width = Math.round(p.widthMm * PX_PER_MM);
+  const height = Math.round(p.heightMm * PX_PER_MM);
+  const { data, info } = await sharp(raster).extract({ left, top, width, height }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      const j = (y * info.width + x) * 3;
+      if (data[j]! > 235 && data[j + 1]! > 235 && data[j + 2]! > 235) continue;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+    }
+  }
+  return { x0: x0 / PX_PER_MM, y0: y0 / PX_PER_MM, x1: x1 / PX_PER_MM, y1: y1 / PX_PER_MM };
 }
 
 function traced(s: PostcardCutShape): Extract<PostcardCutShape, { kind: "traced" }> {
@@ -191,20 +211,74 @@ describe("Purcell postcard cut by shape", () => {
     expect(s.loops[0]!.some((p) => Math.hypot(p.x - 2, p.y - 2) < 3)).toBe(false);
   });
 
-  it("file made at the trim size (9 × 5 cm oval, no bleed) → traced at the trim, 0.3 mm inset", async () => {
+  it("file made at the trim size (9 × 5 cm, an oval, no bleed) → traced 0.3 mm inside the shrunk print, on either grid, turned or not", async () => {
+    const rotations = new Set<boolean>();
+    for (const [tw, th] of [[9, 5], [5, 9]] as const) {
+      const data = roundCardData(12, tw, th);
+      const geometry = sheetLineGeometry({ data, workshopCut: "purcell" });
+      const cut = geometry.cut!;
+      rotations.add(cut.layout.placements[0]!.rotated);
+      // 90 × 50 mm @ 300 dpi, an oval 1 mm inside the edge (the band stays white); and the same file standing.
+      for (const [w, h] of [[1063, 591], [591, 1063]] as const) {
+        const oval = await svgPng(w, h, `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2 - 12}" ry="${h / 2 - 12}" fill="#2a6fdb"/>`);
+        const printLine = line(data, oval);
+        const s = traced(await sheetLinePostcardCutShape(printLine, geometry));
+        expect(s.trimSizedFile).toBe(true);
+        expect(s.insetMm).toBeCloseTo(0.3, 6);
+        const [front] = await renderSheetLineRasters(printLine, geometry);
+        const ink = await inkBoxMm(front!, cut, 0);
+        const b = bbox(s.loops);
+        // The file is printed shrunk one bleed inside the cut (≈ 82.7 × 45.9 mm of the 94 × 54 footprint).
+        expect(Math.max(ink.x1 - ink.x0, ink.y1 - ink.y0)).toBeLessThan(82.7);
+        for (const d of [b.x0 - ink.x0, b.y0 - ink.y0, ink.x1 - b.x1, ink.y1 - b.y1]) {
+          expect(d).toBeGreaterThan(0.05);
+          expect(d).toBeLessThan(0.6);
+        }
+      }
+    }
+    // Both orientations of the grid were checked.
+    expect([...rotations].sort()).toEqual([false, true]);
+  }, 120_000);
+
+  it("file made at the trim size, opaque but for a stray pixel → trim rectangle (not a shrunk one)", async () => {
     const data = roundCardData(12, 9, 5);
     const geometry = sheetLineGeometry({ data, workshopCut: "purcell" });
+    const almost = await svgPng(1063, 591, `<rect x="0" y="1" width="1063" height="590" fill="#2a6fdb"/><rect x="1" y="0" width="1062" height="1" fill="#2a6fdb"/>`);
+    expect(await sheetLinePostcardCutShape(line(data, almost), geometry)).toEqual({ kind: "rect", reason: "opaque" });
+  }, 30_000);
+
+  it("board thumbnail of a trim-size file: the picture shrunk as printed, under the cut", async () => {
+    const data = roundCardData(12, 9, 5);
+    // An oval 3 mm inside the file's edge.
+    const printLine = line(data, await svgPng(1063, 591, `<ellipse cx="531.5" cy="295.5" rx="496" ry="260" fill="#2a6fdb"/>`));
+    const geometry = sheetLineGeometry(printLine);
     const fp = geometry.cut!.planePlacements[0]!;
-    // 90 × 50 mm @ 300 dpi, an ellipse touching the edges.
-    const trimPng = await svgPng(1063, 591, `<ellipse cx="531.5" cy="295.5" rx="531.5" ry="295.5" fill="#2a6fdb"/>`);
-    const s = traced(await sheetLinePostcardCutShape(line(data, trimPng), geometry));
-    expect(s.trimSizedFile).toBe(true);
-    expect(s.insetMm).toBeCloseTo(0.3, 6);
-    const b = bbox(s.loops);
-    expect([b.x1 - b.x0, b.y1 - b.y0].sort((x, y) => y - x).map((v) => Math.round(v * 2) / 2)).toEqual([89.5, 49.5]);
-    expect((b.x0 + b.x1) / 2).toBeCloseTo(fp.widthMm / 2, 0);
-    expect((b.y0 + b.y1) / 2).toBeCloseTo(fp.heightMm / 2, 0);
-  });
+    const slot = geometry.layout.placements[0]!;
+    const preview = {
+      buffer: stored.get("u/front")!,
+      fileName: "front.png",
+      footprintMm: { widthMm: fp.widthMm, heightMm: fp.heightMm },
+      placement: { widthCm: slot.widthCm, heightCm: slot.heightCm, rotated: slot.rotated },
+      trim: { widthCm: 9, heightCm: 5 },
+      bleedCm: 0.2,
+      artworkFit: "fill" as const,
+      generatesMissingBleed: true,
+    };
+    const thumb = await postcardCardThumb(preview, 470);
+    const { data: px, info } = await sharp(Buffer.from(thumb!.split(",")[1]!, "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let y = 0; y < info.height; y++) {
+      for (let x = 0; x < info.width; x++) {
+        if (px[(y * info.width + x) * 4 + 3]! < 128) continue;
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+      }
+    }
+    const mmPerPx = fp.widthMm / info.width;
+    const b = bbox(traced(await postcardCutShape(preview)).loops);
+    for (const d of [b.x0 - x0 * mmPerPx, b.y0 - y0 * mmPerPx, x1 * mmPerPx - b.x1, y1 * mmPerPx - b.y1]) {
+      expect(Math.abs(d - 0.3)).toBeLessThan(0.5);
+    }
+  }, 30_000);
 
   it("rounded corners of 1 mm (≈ the trim) → trim rectangle", async () => {
     const data = roundCardData();

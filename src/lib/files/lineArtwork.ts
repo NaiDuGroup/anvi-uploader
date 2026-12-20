@@ -17,7 +17,8 @@ import type { FileMetaJson, FileMetaText } from "./fileMetaFormat";
  * zone of a ready gift set), mugs / notebooks / pens from the catalog,
  * sublimation stock items (not pillows or puzzles: they fit any picture themselves),
  * business cards / flyers / postcards (trim + bleed; flyers and postcards may
- * come without bleed, it is generated). Customer-chosen sizes (paper, large
+ * come without bleed, it is generated), a whole-sheet postcard (the sheet:
+ * the file is printed over all of it). Customer-chosen sizes (paper, large
  * format, DTF, stickers, a client's own item) keep their warnings.
  *
  * How a file is judged:
@@ -145,12 +146,26 @@ function sublimationRule(data: unknown): LineArtworkRule | null {
   return { size, otherZoneTags: [], key: `subl:${String(item.itemId ?? item.variantId ?? "")}:${sizeKey(size)}` };
 }
 
+/**
+ * «Лист целиком» postcards: the client's own layout of the whole sheet, stretched
+ * over it — the sheet's size, as every other exact size (no bleed: the client cuts).
+ */
+export function wholeSheetArtworkRule(sheet: PrintSizeCm): LineArtworkRule {
+  return { size: sheet, otherZoneTags: [], key: `postcard:sheet:${sizeKey(sheet)}` };
+}
+
 function sheetRule(productType: string, data: unknown): LineArtworkRule | null {
   if (!isSheetProductType(productType) || productType === "sticker_sheet") return null;
   const d = obj(data);
   if (!d) return null;
-  // A whole-sheet postcard is printed as drawn; a print-shop line is fitted (cover / contain) by the imposition.
-  if (obj(d.postcard)?.wholeSheet === true || d.artworkFit != null) return null;
+  const pc = obj(d.postcard);
+  if (pc?.wholeSheet === true) {
+    // The piece is the sheet (trim = sheet, no bleed).
+    const sheet = sizeOf(d.cardTrimWidthCm, d.cardTrimHeightCm) ?? sizeOf(pc.sheetWidthCm, pc.sheetHeightCm) ?? sizeOf(d.cardWidthCm, d.cardHeightCm);
+    return sheet ? wholeSheetArtworkRule(sheet) : null;
+  }
+  // A print-shop line is fitted (cover / contain) by the imposition.
+  if (d.artworkFit != null) return null;
   const bleedCm =
     positive(d.bleedCm) ?? (productType === "business_card" ? BUSINESS_CARD_BLEED_CM : 0.2);
   const trim =

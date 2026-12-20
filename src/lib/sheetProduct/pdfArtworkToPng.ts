@@ -3,9 +3,13 @@
  * flyers), which are built as PNG. Only the first page is used: each printed
  * side arrives as its own file. The page box becomes the image, so a PDF made
  * at trim + bleed stays trim + bleed and one made at the trim size still gets
- * its bleed generated afterwards.
+ * its bleed generated afterwards. A print PDF whose bleed lies outside its
+ * crop box (crop box = trim box) is rendered with the bleed — the box the
+ * upload check measured it by (`pdfBleedBox`).
  */
 
+import { PDFDocument } from "pdf-lib";
+import { pdfBleedBox } from "@/lib/files/pdfPageMeta";
 import {
   DOMMatrix,
   ImageData,
@@ -90,8 +94,24 @@ function loadPdfJs(): Promise<PdfJs> {
   return pdfJsPromise;
 }
 
+/** First page at `dpi`, with its bleed when the page carries one ({@link bleedViewBox}). */
 export async function pdfArtworkToPng(buffer: Buffer, dpi: number): Promise<Buffer> {
-  return renderFirstPage(buffer, () => dpi / PT_PER_INCH, "pdfArtworkToPng");
+  return renderFirstPage(buffer, () => dpi / PT_PER_INCH, "pdfArtworkToPng", await bleedViewBox(buffer));
+}
+
+/**
+ * The first page's bleed box as a pdf.js view box ([x1, y1, x2, y2], PDF
+ * points); null when the page has no bleed beyond its trim, or pdf-lib cannot
+ * read it (pdf.js then renders its own page box, as viewers do).
+ */
+async function bleedViewBox(buffer: Buffer): Promise<number[] | null> {
+  try {
+    const doc = await PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false });
+    const box = pdfBleedBox(doc.getPage(0));
+    return box ? [box.x, box.y, box.x + box.width, box.y + box.height] : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -102,11 +122,15 @@ export async function pdfFirstPageToPng(buffer: Buffer, maxSidePx: number): Prom
   return renderFirstPage(buffer, (w, h) => maxSidePx / Math.max(w, h, 1), "pdfFirstPageToPng");
 }
 
-/** `scaleFor(widthPt, heightPt)` → render scale (1 = 72 dpi). */
+/**
+ * `scaleFor(widthPt, heightPt)` → render scale (1 = 72 dpi). `viewBox`: the
+ * page area to render instead of pdf.js's own (the crop box).
+ */
 async function renderFirstPage(
   buffer: Buffer,
   scaleFor: (widthPt: number, heightPt: number) => number,
   label: string,
+  viewBox: number[] | null = null,
 ): Promise<Buffer> {
   const pdfjs = await loadPdfJs();
   let doc: Awaited<ReturnType<PdfJs["getDocument"]>["promise"]> | null = null;
@@ -119,8 +143,11 @@ async function renderFirstPage(
       CanvasFactory: NapiCanvasFactory,
     }).promise;
     const page = await doc.getPage(1);
-    const base = page.getViewport({ scale: 1 });
-    const viewport = page.getViewport({ scale: scaleFor(base.width, base.height) });
+    const cropped = page.getViewport({ scale: 1 });
+    // pdf.js does not export PageViewport: the page's own viewport class, on the other box.
+    const Viewport = cropped.constructor as new (params: { viewBox: number[]; userUnit: number; scale: number; rotation: number }) => typeof cropped;
+    const base = viewBox ? new Viewport({ viewBox, userUnit: cropped.userUnit, scale: 1, rotation: cropped.rotation }) : cropped;
+    const viewport = base.clone({ scale: scaleFor(base.width, base.height) });
     const width = Math.round(viewport.width);
     const height = Math.round(viewport.height);
     if (width <= 0 || height <= 0 || width > MAX_SIDE_PX || height > MAX_SIDE_PX) {

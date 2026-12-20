@@ -1,4 +1,7 @@
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { buildBusinessCardSheetPngs } from "@/lib/businessCard/businessCardSheetPng";
+import { cmToPx } from "@/lib/printDimensions";
 import {
   POSTCARD_DEFAULTS,
   POSTCARD_PRESETS,
@@ -7,6 +10,7 @@ import {
   parsePostcardSettings,
   postcardCutPrintLayout,
   postcardPreviewFromLineData,
+  postcardSheetPreview,
   postcardStepsRu,
   postcardSummaryRu,
   postcardWorkshopCut,
@@ -355,5 +359,71 @@ describe("workshop cut (board «Рез», owner 2026-12-16)", () => {
     const changed = line({ preset: "pc_a6", qty: 120 });
     expect(keepStoredSheetLinePricing(changed, stored).totalSellPriceMdl).toBe(changed.totalSellPriceMdl);
     expect(changed.postcard!.breakdown.figuredCutMdl).toBe(0);
+  });
+});
+
+describe("order-form sheet preview: the picture placed as the sheet prints it", { timeout: 60_000 }, () => {
+  /** Top half red, bottom half blue, `w × h` px. */
+  async function halves(w: number, h: number): Promise<Buffer> {
+    const bottom = await sharp({ create: { width: w, height: h - Math.round(h / 2), channels: 3, background: { r: 0, g: 0, b: 255 } } }).png().toBuffer();
+    return sharp({ create: { width: w, height: h, channels: 3, background: { r: 255, g: 0, b: 0 } } })
+      .composite([{ input: bottom, left: 0, top: Math.round(h / 2) }])
+      .png()
+      .toBuffer();
+  }
+
+  /** Where the red half lies in the first card of the PRINT raster. */
+  async function printedRedSide(layout: ReturnType<typeof computePostcardLayout>, art: Buffer): Promise<"top" | "left" | "right" | "bottom"> {
+    const [front] = await buildBusinessCardSheetPngs({ layout, sides: [{ label: "front", fileName: "a.png", buffer: art }], outline: false });
+    const { data, info } = await sharp(front!.png).raw().toBuffer({ resolveWithObject: true });
+    const p = layout.placements[0]!;
+    const isRed = (fx: number, fy: number) => {
+      const i = (cmToPx(p.yCm + p.heightCm * fy, 300) * info.width + cmToPx(p.xCm + p.widthCm * fx, 300)) * info.channels;
+      return data[i]! > 200 && data[i + 2]! < 60;
+    };
+    if (isRed(0.5, 0.15)) return "top";
+    if (isRed(0.15, 0.5)) return "left";
+    if (isRed(0.85, 0.5)) return "right";
+    return "bottom";
+  }
+
+  // 15 × 10 lies turned on A4+ (2 × 2), 10 × 15 upright (2 × 2): both grids, both ways the file lies.
+  for (const [tw, th] of [[15, 10], [10, 15]] as const) {
+    const layout = computePostcardLayout({ format: "A4+", trimWidthCm: tw, trimHeightCm: th, wholeSheet: false, figuredCut: false });
+    for (const [label, w, h] of [["lying", 616, 416], ["standing", 416, 616]] as const) {
+      it(`${tw} × ${th} (grid ${layout.rotated ? "turned" : "upright"}), ${label} file: turned like the print, never squashed`, async () => {
+        const data = postcardSheetPreview({
+          format: "A4+",
+          trimWidthCm: tw,
+          trimHeightCm: th,
+          wholeSheet: false,
+          figuredCut: false,
+          roundedCorners: false,
+          layout,
+          artwork: { widthPx: w, heightPx: h },
+        });
+        // The picture's box in the preview has the file's proportions (± the 3 % bleed difference).
+        const [artW, artH] = data.rotated ? [data.slotHeightCm, data.slotWidthCm] : [data.slotWidthCm, data.slotHeightCm];
+        expect(Math.abs(Math.log(artW / artH / (w / h)))).toBeLessThan(0.03);
+        // Its top (red) lands where the PRINT puts it: counter-clockwise turn → the left edge.
+        expect(data.turnCounterClockwise === true).toBe(data.rotated === true);
+        expect(await printedRedSide(layout, await halves(w, h))).toBe(data.rotated ? "left" : "top");
+      });
+    }
+  }
+
+  it("no artwork (the board, a PDF): the grid as before, nothing turned", () => {
+    const layout = computePostcardLayout({ format: "A4+", trimWidthCm: 15, trimHeightCm: 10, wholeSheet: false, figuredCut: false });
+    const data = postcardSheetPreview({ format: "A4+", trimWidthCm: 15, trimHeightCm: 10, wholeSheet: false, figuredCut: false, roundedCorners: false, layout });
+    expect(data.rotated).toBeUndefined();
+    expect(data.turnCounterClockwise).toBeUndefined();
+  });
+
+  it("a whole sheet: a lying file on the standing sheet is turned, as printed", () => {
+    const layout = computePostcardLayout({ format: "A4+", trimWidthCm: 22.5, trimHeightCm: 32, wholeSheet: true, figuredCut: false });
+    const preview = (w: number, h: number) =>
+      postcardSheetPreview({ format: "A4+", trimWidthCm: 22.5, trimHeightCm: 32, wholeSheet: true, figuredCut: false, roundedCorners: false, layout, artwork: { widthPx: w, heightPx: h } });
+    expect(preview(3508, 2480).rotated).toBe(true);
+    expect(preview(2480, 3508).rotated).toBeUndefined();
   });
 });

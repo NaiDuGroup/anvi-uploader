@@ -219,6 +219,7 @@ import {
   ruleSizeForFile,
   sublimationDraftArtworkRule,
   uvDraftArtworkRule,
+  wholeSheetArtworkRule,
   type ArtworkProblem,
   type LineArtworkRule,
 } from "@/lib/files/lineArtwork";
@@ -6510,8 +6511,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         return !quote || quote.code === "dtf_incomplete" ? np.blockIncomplete : t.dtf.errors[quote.code];
       }
     }
-    const exact = exactMainFile(s, a);
-    if (exact) {
+    for (const exact of exactPickedFiles(s, a)) {
       const fit = exactFit.get(exact.file);
       const key = exactSizeKey(exact.size);
       if (fit?.key !== key) return np.blockLayoutChecking;
@@ -6556,23 +6556,35 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   /**
    * An exact layout size of the row (`lineArtwork.ts`): UV stock items with a card print area (and
-   * thermoses), sublimation stock items (not pillows). Mugs, notebooks, pens and cards keep their own checks.
+   * thermoses), sublimation stock items (not pillows), whole-sheet postcards (the sheet). Mugs,
+   * notebooks, pens and cards keep their own checks.
    */
   function exactDraftRule(a: SlotAssign): LineArtworkRule | null {
     if (a.giftSet) return null;
     if (a.productType === "uv_print") return uvDraftArtworkRule(a.uv, uvCatalog.items);
     if (a.productType === "sublimation_print") return sublimationDraftArtworkRule(a.sublimation, sublimationCatalog.items);
+    if (a.productType === "postcard" && a.postcard?.wholeSheet) {
+      const format = postcardEffectiveFormat(a, a.bcSheetPaperId ? bcPaperById.get(a.bcSheetPaperId) : null);
+      const spec = POSTCARD_SHEET_FORMAT_SPECS[format];
+      return wholeSheetArtworkRule({ widthCm: spec.widthCm, heightCm: spec.heightCm });
+    }
     return null;
   }
 
-  /** A picked (not stored) file of the row's exact-size print and the size it must have; null for other rows. */
-  function exactMainFile(s: AdminWizardSlot, a: SlotAssign): { file: File; size: PrintSizeCm } | null {
+  /** Picked (not stored) files of the row's exact-size print and the size each must have; none for other rows. */
+  function exactPickedFiles(s: AdminWizardSlot, a: SlotAssign): { file: File; size: PrintSizeCm }[] {
     const rule = exactDraftRule(a);
-    if (!rule) return null;
+    if (!rule) return [];
+    const picked: { file: File; size: PrintSizeCm }[] = [];
     const rowSize = s.file ? ruleSizeForFile(rule, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) : null;
-    if (s.file && rowSize) return { file: s.file, size: rowSize };
-    const zoneFile = a.productType === "uv_print" ? (a.zoneFiles?.[a.uv!.zones[0]!.id]?.file ?? null) : null;
-    return zoneFile ? { file: zoneFile, size: rule.size } : null;
+    if (s.file && rowSize) picked.push({ file: s.file, size: rowSize });
+    else {
+      const zoneFile = a.productType === "uv_print" ? (a.zoneFiles?.[a.uv!.zones[0]!.id]?.file ?? null) : null;
+      if (zoneFile) picked.push({ file: zoneFile, size: rule.size });
+    }
+    // A whole-sheet postcard's reverse is the same sheet.
+    if (a.productType === "postcard" && a.bcSides === "two" && a.bcBackFile) picked.push({ file: a.bcBackFile, size: rule.size });
+    return picked;
   }
 
   /** Same rule for the size line of one file: the size to show and whether another one is refused. */
@@ -6585,22 +6597,22 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     let alive = true;
     for (const s of slots) {
       const a = assignBySlot[s.id];
-      const main = a ? exactMainFile(s, a) : null;
-      if (!main) continue;
-      const key = exactSizeKey(main.size);
-      if (exactFit.get(main.file)?.key === key) continue;
-      void readLocalFileMetaCached(main.file)
-        // Not readable here: the server has its say.
-        .catch(() => null)
-        .then((meta) => {
-          if (alive) setExactFit((prev) => new Map(prev).set(main.file, { key, problem: artworkProblem(meta, main.size, {}) }));
-        });
+      for (const main of a ? exactPickedFiles(s, a) : []) {
+        const key = exactSizeKey(main.size);
+        if (exactFit.get(main.file)?.key === key) continue;
+        void readLocalFileMetaCached(main.file)
+          // Not readable here: the server has its say.
+          .catch(() => null)
+          .then((meta) => {
+            if (alive) setExactFit((prev) => new Map(prev).set(main.file, { key, problem: artworkProblem(meta, main.size, {}) }));
+          });
+      }
     }
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slots, assignBySlot, uvCatalog, sublimationCatalog, exactFit]);
+  }, [slots, assignBySlot, uvCatalog, sublimationCatalog, bcPaperById, exactFit]);
 
   function canAdvance(): boolean {
     return advanceBlockers().length === 0;
@@ -9806,6 +9818,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   dealerView={dealerMode}
                                   manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                   hideSize={a.productType === "postcard" && a.postcard?.wholeSheet === true}
+                                  backExactSize={exactSizeFor(a, null)}
+                                  metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
                                   hideSummary={a.productType === "postcard"}
                                   before={
                                     a.productType === "postcard" && a.postcard ? (

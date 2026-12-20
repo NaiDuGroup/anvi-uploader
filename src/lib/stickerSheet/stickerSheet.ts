@@ -841,6 +841,11 @@ export interface StickerSheetPreviewData {
   skippedCells?: readonly number[];
   /** Stickers turned 90° on the sheet (artwork width runs down). */
   rotated?: boolean;
+  /**
+   * The `rotated` artwork turns counter-clockwise, as the business card / flyer /
+   * postcard sheet raster turns it (stickers turn clockwise).
+   */
+  turnCounterClockwise?: boolean;
   /** Sticker size as ordered (mm), for the corner radius / artwork. */
   stickerWidthMm?: number;
   stickerHeightMm?: number;

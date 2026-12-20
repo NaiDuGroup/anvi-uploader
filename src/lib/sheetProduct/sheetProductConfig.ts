@@ -203,18 +203,8 @@ export function sheetProductPresetLabel(preset: SheetProductPreset): string {
   return preset.name ? `${preset.name} · ${size}` : size;
 }
 
-/**
- * Trim size → the footprint one piece occupies on the sheet. Rounded to whole
- * micrometres so float noise never shifts a grid by a hair.
- */
-export function sheetFootprintFromTrim(
-  trimWidthCm: number,
-  trimHeightCm: number,
-  bleedCm: number,
-): { cardWidthCm: number; cardHeightCm: number } {
-  const grow = (cm: number): number => Math.round((cm + 2 * bleedCm) * 1000) / 1000;
-  return { cardWidthCm: grow(trimWidthCm), cardHeightCm: grow(trimHeightCm) };
-}
+/** Trim size → the footprint one piece occupies on the sheet (`sheetArtworkPlacement.ts`). */
+export { sheetFootprintFromTrim } from "./sheetArtworkPlacement";
 
 /** Paper weight bounds accepted in the paper catalog (g/m²). */
 export const SHEET_PAPER_GSM_MIN = 60;
