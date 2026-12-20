@@ -79,6 +79,8 @@ export type InboxDictionary = {
   /** Strip on the client chat panel: everything here goes to the client. */
   clientChatStrip: string;
   clientChatComposer: string;
+  /** Strip under the internal comments header. */
+  internalStrip: string;
   /** Tooltip / aria of the internal comments button on order rows. */
   internalCommentsTitle: string;
   /** Guard before sending an internal-looking text to the client. */

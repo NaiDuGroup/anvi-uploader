@@ -65,8 +65,11 @@ export default function InboxPageClient({ role }: { role: string }) {
    * read in «Все непрочитанные»), so the thread and a half-written message stay.
    */
   const [selected, setSelected] = useState<InboxItem | null>(null);
-  /** Draft moved from the client chat to the internal comments («Перенести в комментарии»). */
-  const [commentDraft, setCommentDraft] = useState("");
+  /**
+   * Draft moved from the client chat to the internal comments («Перенести в
+   * комментарии»): kept until it is sent or cleared.
+   */
+  const [commentDraft, setCommentDraft] = useState<{ orderId: string; text: string; files: File[] } | null>(null);
   const selectedKey = selected?.key ?? null;
   // «О заказе» ↔ the comment panel: the thread shown (highlighted line) and line clicks.
   const [panelLine, setPanelLine] = useState<string | null>(null);
@@ -196,7 +199,7 @@ export default function InboxPageClient({ role }: { role: string }) {
             onClose={() => setSelected(null)}
             onMoveToComments={(draft) => {
               // Same order, internal comments, the text waiting in the composer.
-              setCommentDraft(draft);
+              setCommentDraft({ orderId: selected.orderId, text: draft.text, files: draft.files });
               setSelected({ ...selected, channel: "comments", orderLineId: null, key: `moved:${selected.orderId}:${Date.now()}` });
             }}
             topSlot={<InboxOrderSummary key={selected.orderId} orderId={selected.orderId} activeLineId={null} />}
@@ -207,7 +210,13 @@ export default function InboxPageClient({ role }: { role: string }) {
             key={`comments:${selected.orderId}:${selected.orderLineId ?? ""}`}
             orderId={selected.orderId}
             initialLineId={selected.orderLineId ?? null}
-            initialText={commentDraft}
+            initialText={commentDraft?.orderId === selected.orderId ? commentDraft.text : ""}
+            initialFiles={commentDraft?.orderId === selected.orderId ? commentDraft.files : undefined}
+            onInitialFilesTaken={() => setCommentDraft((d) => (d ? { ...d, files: [] } : d))}
+            onTextChange={(text) => {
+              const id = selected.orderId;
+              setCommentDraft((d) => (d && d.orderId === id ? (text.trim() ? { ...d, text } : null) : d));
+            }}
             orderNumber={selected.orderNumber}
             t={t}
             variant={desktop ? "inline" : "drawer"}
@@ -305,10 +314,7 @@ export default function InboxPageClient({ role }: { role: string }) {
                   <li key={item.key}>
                     <button
                       type="button"
-                      onClick={() => {
-                        setCommentDraft("");
-                        setSelected(item);
-                      }}
+                      onClick={() => setSelected(item)}
                       aria-current={active ? "true" : undefined}
                       data-inbox-row={item.key}
                       className={cn(

@@ -118,6 +118,29 @@ describe.skipIf(!shouldRun)("integration: cabinet notices of new studio messages
     expect(list.orders.map((x: { id: string }) => x.id)).not.toContain(o.id);
   });
 
+  it("one visibility rule: badge / notices / list agree (dealer-cancelled shown, unpaid shop orders hidden)", async () => {
+    const cancelled = await seedOrder();
+    const shopUnpaid = await seedOrder();
+    await staffSays(cancelled.id, "Заказ отменён по вашей просьбе");
+    await staffSays(shopUnpaid.id, "Ждём оплату");
+    await prisma.order.update({ where: { id: cancelled.id }, data: { cancelledAt: new Date(), deletedAt: new Date() } });
+    await prisma.order.update({ where: { id: shopUnpaid.id }, data: { source: "shop", paymentStatus: "pending" } });
+
+    const u = await unread();
+    const ids = u.unreadOrders.map((o) => o.orderId);
+    expect(ids).toContain(cancelled.id);
+    expect(ids).not.toContain(shopUnpaid.id);
+
+    const list = await (await fetch(`${baseUrl()}/api/cabinet/orders?status=unread&limit=100`, { headers: { Cookie: customer.cookie } })).json();
+    const listIds = list.orders.map((x: { id: string }) => x.id);
+    expect(listIds).toContain(cancelled.id);
+    expect(listIds).not.toContain(shopUnpaid.id);
+    // The same orders, the same counts: badge total = sum of the list's unread chips.
+    const listTotal = list.orders.reduce((s: number, x: { unreadMessageCount: number }) => s + x.unreadMessageCount, 0);
+    expect(u.totalUnread).toBe(listTotal);
+    expect(list.summary.unreadOrderCount).toBe(u.unreadOrders.length);
+  });
+
   it("a photo-only studio message: empty snippet + photo count (the client shows «Фото»)", async () => {
     const o = await seedOrder();
     const m = await prisma.clientMessage.create({

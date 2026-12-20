@@ -61,10 +61,12 @@ export default function ClientMessagePanel({
   topSlot?: ReactNode;
   /**
    * «Перенести в комментарии» of the internal-note guard: the page opens the
-   * order's internal comments with this text in the composer. Without it the
-   * guard offers only «send anyway» / cancel.
+   * order's internal comments with this text and these photos in the
+   * composer (the photos are uploaded again there: uploads are bound to one
+   * conversation; the client-chat uploads are deleted). Without it the guard
+   * offers only «send anyway» / cancel.
    */
-  onMoveToComments?: (text: string) => void;
+  onMoveToComments?: (draft: { text: string; files: File[] }) => void;
 }) {
   const inline = variant === "inline";
   useBodyScrollLock(!inline);
@@ -353,7 +355,7 @@ export default function ClientMessagePanel({
                     const draft = text.trim();
                     setGuardOpen(false);
                     setText("");
-                    onMoveToComments(draft);
+                    onMoveToComments({ text: draft, files: photos.takeFiles() });
                   }}
                   className="gap-1"
                 >

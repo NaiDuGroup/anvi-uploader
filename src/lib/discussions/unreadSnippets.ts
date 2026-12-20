@@ -5,11 +5,14 @@
 
 export const SNIPPET_MAX = 80;
 
-/** One line, at most `max` characters (cut with «…»). "" for an empty / photo-only message. */
+/**
+ * One line, at most `max` characters (cut with «…»), counted by code points so
+ * an emoji / surrogate pair is never split. "" for an empty / photo-only message.
+ */
 export function messageSnippet(text: string, max = SNIPPET_MAX): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return flat;
-  return `${flat.slice(0, max - 1).trimEnd()}…`;
+  const chars = Array.from(text.replace(/\s+/g, " ").trim());
+  if (chars.length <= max) return chars.join("");
+  return `${chars.slice(0, max - 1).join("").trimEnd()}…`;
 }
 
 /** What the client reads: the snippet, or «Фото» / «Фото · 3» for a photo-only message. */
@@ -32,21 +35,30 @@ export type ToastPlan =
   /** New message(s) in one order: «#17958: текст…», opens that order's chat. */
   | { kind: "one"; order: UnreadOrderNotice }
   /** New messages in several orders at once: «3 новых сообщения», opens the list of unread orders. */
-  | { kind: "many"; orders: number; messages: number };
+  | { kind: "many"; orders: number; messages: number; orderNumbers: number[]; newestAt: string };
 
 /**
- * Compare two polls: orders whose newest unread studio message is newer than
- * in the previous poll (or not there before) are «new». The first poll of a
- * page (`prev` null) never toasts — those messages were already waiting.
+ * Compare two polls: an order is «new» when its newest unread studio message
+ * is newer than every message the previous poll knew about. The answer lists
+ * only the newest orders, so after reading one an OLDER order can slide into
+ * the list — it must not toast. The first poll of a page (`prev` null) never
+ * toasts — those messages were already waiting. An empty previous poll means
+ * nothing was unread, so anything listed now is new.
  */
 export function toastPlanFor(prev: readonly UnreadOrderNotice[] | null, next: readonly UnreadOrderNotice[]): ToastPlan {
   if (prev === null) return { kind: "none" };
-  const before = new Map(prev.map((o) => [o.orderId, o]));
-  const fresh = next.filter((o) => {
-    const was = before.get(o.orderId);
-    return !was || Date.parse(o.createdAt) > Date.parse(was.createdAt);
-  });
+  let seenUpTo = -Infinity;
+  for (const o of prev) seenUpTo = Math.max(seenUpTo, Date.parse(o.createdAt));
+  const fresh = next.filter((o) => Date.parse(o.createdAt) > seenUpTo);
   if (fresh.length === 0) return { kind: "none" };
   if (fresh.length === 1) return { kind: "one", order: fresh[0] };
-  return { kind: "many", orders: fresh.length, messages: fresh.reduce((s, o) => s + o.count, 0) };
+  const newestAt = fresh.reduce((m, o) => (Date.parse(o.createdAt) > Date.parse(m) ? o.createdAt : m), fresh[0].createdAt);
+  return {
+    kind: "many",
+    orders: fresh.length,
+    messages: fresh.reduce((s, o) => s + o.count, 0),
+    // The body of the toast lists them («#17958, #17960»): at most 5.
+    orderNumbers: fresh.slice(0, 5).map((o) => o.orderNumber),
+    newestAt,
+  };
 }

@@ -5,7 +5,8 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageCircle, X, Send, Pencil, Trash2, Check, Reply } from "lucide-react";
+import { X, Send, Pencil, Trash2, Check, Reply, EyeOff } from "lucide-react";
+import { InternalCommentsIcon } from "@/components/discussions/channelIcons";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
@@ -189,6 +190,9 @@ export default function CommentPanel({
   lineRequest,
   hideThreadChips = false,
   initialText = "",
+  initialFiles,
+  onInitialFilesTaken,
+  onTextChange,
 }: {
   orderId: string;
   orderNumber: number;
@@ -202,6 +206,12 @@ export default function CommentPanel({
   hideThreadChips?: boolean;
   /** Draft to start with (moved here from the client chat by «Перенести в комментарии»). */
   initialText?: string;
+  /** Photos moved from the client chat: attached (uploaded again) once on open. */
+  initialFiles?: readonly File[];
+  /** The panel took `initialFiles` (the page forgets them, so a reopen does not add them twice). */
+  onInitialFilesTaken?: () => void;
+  /** Every change of the typed text («» after a send): the page keeps a moved draft until it is sent or cleared. */
+  onTextChange?: (text: string) => void;
   /** Switch to a thread from outside (Входящие «О заказе» line); `n` changes per request. */
   lineRequest?: { lineId: string | null; n: number } | null;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
@@ -531,6 +541,27 @@ export default function CommentPanel({
   }, [editingId]);
 
   const photos = usePhotoDrafts({ orderId, channel: "comments", t: t.inbox });
+  // Photos moved from the client chat: attach them here once.
+  const initialFilesRef = useRef(initialFiles);
+  const onInitialFilesTakenRef = useRef(onInitialFilesTaken);
+  useEffect(() => {
+    onInitialFilesTakenRef.current = onInitialFilesTaken;
+  }, [onInitialFilesTaken]);
+  const addPhotoFiles = photos.addFiles;
+  useEffect(() => {
+    const files = initialFilesRef.current;
+    if (!files?.length) return;
+    initialFilesRef.current = undefined;
+    addPhotoFiles(files);
+    onInitialFilesTakenRef.current?.();
+  }, [addPhotoFiles]);
+  const onTextChangeRef = useRef(onTextChange);
+  useEffect(() => {
+    onTextChangeRef.current = onTextChange;
+  }, [onTextChange]);
+  useEffect(() => {
+    onTextChangeRef.current?.(text);
+  }, [text]);
   const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
   const canSend =
     (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
@@ -664,11 +695,18 @@ export default function CommentPanel({
           <PhotoViewer photos={viewer.photos} index={viewer.index} t={t.inbox} onClose={() => setViewer(null)} />
         ) : null}
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-gray-50">
-          <div className="flex min-w-0 items-center gap-2">
-            <MessageCircle className="w-5 h-5 shrink-0 text-gray-500" />
-            <h2 className="truncate font-semibold text-gray-900">
-              {t.admin.comments} — #{String(orderNumber).padStart(4, "0")}
-            </h2>
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <InternalCommentsIcon className="w-5 h-5 shrink-0 text-gray-600" aria-hidden />
+              <h2 className="truncate font-semibold text-gray-900">
+                {t.admin.comments} — #{String(orderNumber).padStart(4, "0")}
+              </h2>
+            </div>
+            {/* The other conversation (client chat) is emerald and says «это видит клиент». */}
+            <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-gray-600" data-testid="internal-comments-strip">
+              <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {t.inbox.internalStrip}
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {headerExtra}

@@ -206,14 +206,23 @@ export function replySnippet(text: string, max = 80): string {
 }
 
 /**
- * «Чат с клиентом» guard: does this text look like an internal note — it
- * starts with «@», names a staff member as «@Имя» or calls «@цех»? The panel
- * then asks before it goes to the client.
+ * «@слово» as a handle: the «@» starts the text or follows a space / an
+ * opening bracket or quote, and a letter follows it. Not an e-mail
+ * («ivan@mail.md»), not «5 лей @ штука», not «10%@всем».
  */
-export function looksLikeInternalNote(text: string, staffNames: readonly string[]): boolean {
+const HANDLE_RE = /(?:^|[\s(«"'„“])@\p{L}/u;
+
+/**
+ * «Чат с клиентом» guard: does this text look like an internal note? Yes when
+ * it starts with «@» or contains any «@слово» handle — a staff name in any
+ * case ending («@Ивана»), Latin («@ivan»), «@цеху», «@workshop», «@atelier».
+ * Clients do not use handles, so the panel asks before such a text goes to
+ * the client; `staffNames` is kept for callers and future fine-tuning.
+ */
+export function looksLikeInternalNote(text: string, staffNames: readonly string[] = []): boolean {
+  void staffNames;
   const t = text.trim();
   if (!t) return false;
   if (t.startsWith("@")) return true;
-  if (textMentionsWorkshop(t)) return true;
-  return staffNames.some((n) => n.trim().length > 0 && textMentionsName(t, n));
+  return HANDLE_RE.test(t);
 }

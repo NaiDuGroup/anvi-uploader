@@ -21,6 +21,12 @@ describe("messageSnippet", () => {
     expect(s.endsWith("…")).toBe(true);
     expect(messageSnippet("а".repeat(80))).toHaveLength(80);
   });
+  it("never splits a surrogate pair (counts code points)", () => {
+    const s = messageSnippet(`${"а".repeat(78)}😀😀😀`);
+    expect(Array.from(s)).toHaveLength(80);
+    expect(s).toBe(`${"а".repeat(78)}😀…`);
+    expect(messageSnippet("😀".repeat(80))).toBe("😀".repeat(80));
+  });
   it("empty for a photo-only message", () => {
     expect(messageSnippet("")).toBe("");
   });
@@ -53,11 +59,24 @@ describe("toastPlanFor", () => {
     expect(toastPlanFor([n("a", T1), n("b", T1)], [n("a", T1)])).toEqual({ kind: "none" });
     expect(toastPlanFor([n("a", T1)], [])).toEqual({ kind: "none" });
   });
+  it("an OLD order sliding into the 20-newest list after a read never toasts", () => {
+    const T0 = "2026-12-20T08:53:00.000Z"; // 67 min older than the rest
+    const prev = Array.from({ length: 20 }, (_, i) => n(`o${i}`, new Date(Date.parse(T1) + i * 1000).toISOString()));
+    // The dealer read o19; the 21st order (older) is listed now.
+    const next = [...prev.slice(0, 19), n("old", T0)];
+    expect(toastPlanFor(prev, next)).toEqual({ kind: "none" });
+    // …but a really new message in any order still does.
+    expect(toastPlanFor(prev, [...next, n("fresh", T2)]).kind).toBe("one");
+  });
   it("new messages in several orders at once → «Новые сообщения в N заказах»", () => {
-    expect(toastPlanFor([n("c", T1)], [n("a", T2, { count: 2 }), n("b", T2), n("c", T1)])).toEqual({
+    expect(
+      toastPlanFor([n("c", T1)], [n("a", T2, { count: 2, orderNumber: 1 }), n("b", T2, { orderNumber: 2 }), n("c", T1)]),
+    ).toEqual({
       kind: "many",
       orders: 2,
       messages: 3,
+      orderNumbers: [1, 2],
+      newestAt: T2,
     });
   });
 });

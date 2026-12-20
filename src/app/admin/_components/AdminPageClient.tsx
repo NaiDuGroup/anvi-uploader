@@ -355,8 +355,12 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const [commentOrderId, setCommentOrderIdRaw] = useState<string | null>(null);
   /** Thread the comment panel opens on (a line's «Ветка» chip); null = «Весь заказ». */
   const [commentLineId, setCommentLineId] = useState<string | null>(null);
-  /** Draft moved from the client chat («Перенести в комментарии»). */
-  const [commentDraft, setCommentDraft] = useState("");
+  /**
+   * Draft moved from the client chat («Перенести в комментарии»): kept until it
+   * is sent or cleared, even if the comments are closed meanwhile.
+   */
+  const [commentDraft, setCommentDraft] = useState<{ orderId: string; text: string; files: File[] } | null>(null);
+  const draftFor = (id: string) => (commentDraft?.orderId === id ? commentDraft : null);
   const setCommentOrderId = useCallback((id: string | null) => {
     setCommentLineId(null);
     setCommentOrderIdRaw(id);
@@ -1378,11 +1382,15 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
           orderId={commentOrderId}
           orderNumber={commentOrder.orderNumber}
           initialLineId={commentLineId}
-          initialText={commentDraft}
+          initialText={draftFor(commentOrderId)?.text ?? ""}
+          initialFiles={draftFor(commentOrderId)?.files}
+          onInitialFilesTaken={() => setCommentDraft((d) => (d ? { ...d, files: [] } : d))}
+          onTextChange={(text) =>
+            setCommentDraft((d) => (d && d.orderId === commentOrderId ? (text.trim() ? { ...d, text } : null) : d))
+          }
           t={t}
           onClose={() => {
             setCommentOrderId(null);
-            setCommentDraft("");
             // Background refresh is enough here: avoid full-list loading flash.
             fetchOrders(true).catch(() => {});
           }}
@@ -1401,7 +1409,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
           onMoveToComments={(draft) => {
             const id = clientChatOrderId;
             setClientChatOrderId(null);
-            setCommentDraft(draft);
+            setCommentDraft({ orderId: id, text: draft.text, files: draft.files });
             setCommentOrderId(id);
           }}
         />

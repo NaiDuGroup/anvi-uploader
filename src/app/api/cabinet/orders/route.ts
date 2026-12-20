@@ -19,8 +19,7 @@ import {
   type CabinetOrderSort,
 } from "@/lib/cabinetOrdersList";
 import { getUnreadClientMessageCountMap } from "@/lib/clientMessagesUnread";
-import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
-import { CABINET_VISIBLE_ORDER_WHERE } from "@/lib/cabinetOrderScope";
+import { cabinetListedOrdersWhere } from "@/lib/cabinetOrderScope";
 import { lineFileCopies, toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { fillStockLinePhotoKeys } from "@/lib/orders/stockLinePhoto";
 import { cabinetUnpricedLineTotals } from "@/lib/cabinetLinePrices";
@@ -106,7 +105,8 @@ export async function GET(request: NextRequest) {
   // until their online payment goes through.
   // Dealer-cancelled orders stay listed (greyed «Отменён») but never count as due.
   const all = await prisma.order.findMany({
-    where: { clientId, ...CABINET_VISIBLE_ORDER_WHERE, NOT: UNPAID_SHOP_ORDER_WHERE },
+    // Same rule as the unread notices (badge, toast, banner): `cabinetListedOrdersWhere`.
+    where: cabinetListedOrdersWhere(clientId),
     select: {
       id: true,
       orderNumber: true,
@@ -151,7 +151,7 @@ export async function GET(request: NextRequest) {
     const fileMatches = await prisma.file.findMany({
       where: {
         fileName: { contains: search, mode: "insensitive" },
-        order: { clientId, ...CABINET_VISIBLE_ORDER_WHERE, NOT: UNPAID_SHOP_ORDER_WHERE },
+        order: cabinetListedOrdersWhere(clientId),
       },
       select: { orderId: true },
     });
@@ -208,7 +208,7 @@ export async function GET(request: NextRequest) {
 
   const rows = pageIds.length
     ? await prisma.order.findMany({
-        where: { id: { in: pageIds }, clientId, ...CABINET_VISIBLE_ORDER_WHERE, NOT: UNPAID_SHOP_ORDER_WHERE },
+        where: { id: { in: pageIds }, ...cabinetListedOrdersWhere(clientId) },
         select: {
           id: true,
           orderNumber: true,

@@ -1947,7 +1947,7 @@ export const ro: TranslationDictionary = {
     messagesStudio: "Studio",
     messageEdited: "editat",
     newMessageToast: "Mesaj nou la comanda dvs.",
-    newMessagesInOrders: (n) => `Mesaje noi la ${n} comenzi`,
+    newMessagesInOrders: (n) => `Mesaje noi în ${n}${n % 100 >= 20 || (n >= 100 && n % 100 === 0) ? " de" : ""} comenzi`,
     studioMessageBanner: (n) => (n === 1 ? "Mesaj nou de la studio" : `Mesaje noi de la studio: ${n}`),
     studioMessageBannerGo: "La chat",
     filterUnreadMessages: "Mesaje noi",

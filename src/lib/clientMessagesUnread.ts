@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { cabinetListedOrdersWhere } from "@/lib/cabinetOrderScope";
 
 /**
  * Per-order count of client-channel messages that are unread for `userId`.
@@ -37,28 +38,6 @@ export async function getUnreadClientMessageCountMap(
   return new Map(rows.map((r) => [r.order_id, Number(r.cnt)]));
 }
 
-/** Total unread studio messages across all of a customer's (non-deleted) orders. */
-export async function getTotalUnreadClientMessagesForCustomer(
-  studioCustomerId: string,
-  userId: string,
-): Promise<number> {
-  const rows = await prisma.$queryRaw<Array<{ cnt: bigint }>>(
-    Prisma.sql`
-      SELECT COUNT(*)::bigint AS cnt
-      FROM client_messages m
-      JOIN orders o ON o.id = m.order_id
-      JOIN users u ON u.id = m.user_id
-      LEFT JOIN client_message_reads r
-        ON r.order_id = m.order_id AND r.user_id = ${userId}
-      WHERE o.client_id = ${studioCustomerId}
-        AND o.deleted_at IS NULL
-        AND u.role <> 'customer'
-        AND (r.read_at IS NULL OR m.created_at > r.read_at)
-    `,
-  );
-  return rows.length > 0 ? Number(rows[0].cnt) : 0;
-}
-
 /** The newest unread studio message of one order (cabinet toast + order banner). Never who wrote it. */
 export type UnreadStudioOrder = {
   orderId: string;
@@ -74,14 +53,18 @@ export type UnreadStudioOrder = {
 
 /**
  * Per order of the customer: the newest unread studio message + how many are
- * unread (same rule as {@link getTotalUnreadClientMessagesForCustomer}: staff
- * authors only, newer than the reader's watermark). Newest order first.
- * Internal staff comments live in another table and never appear here.
+ * unread (staff authors only, newer than the reader's watermark). Newest order
+ * first. Only orders the cabinet list shows ({@link cabinetListedOrdersWhere}),
+ * so the badge, the list chip / filter and the notices agree. Internal staff
+ * comments live in another table and never appear here.
  */
 export async function getUnreadStudioMessagesByOrder(
   studioCustomerId: string,
   userId: string,
 ): Promise<UnreadStudioOrder[]> {
+  const orders = await prisma.order.findMany({ where: cabinetListedOrdersWhere(studioCustomerId), select: { id: true } });
+  if (orders.length === 0) return [];
+  const orderIds = orders.map((o) => o.id);
   const rows = await prisma.$queryRaw<
     Array<{ order_id: string; order_number: number; text: string; created_at: Date; photo_count: bigint; cnt: bigint }>
   >(
@@ -95,8 +78,7 @@ export async function getUnreadStudioMessagesByOrder(
       JOIN users u ON u.id = m.user_id
       LEFT JOIN client_message_reads r
         ON r.order_id = m.order_id AND r.user_id = ${userId}
-      WHERE o.client_id = ${studioCustomerId}
-        AND o.deleted_at IS NULL
+      WHERE m.order_id = ANY(${orderIds})
         AND u.role <> 'customer'
         AND (r.read_at IS NULL OR m.created_at > r.read_at)
       ORDER BY m.order_id, m.created_at DESC

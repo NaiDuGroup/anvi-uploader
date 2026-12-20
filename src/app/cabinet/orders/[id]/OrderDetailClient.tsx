@@ -380,13 +380,27 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
   const artworkRule = replaceLine?.artworkRule ?? null;
   const replaceArtworkSize = artworkRule ? ruleSizeForFile(artworkRule, replaceFile?.paperType) : null;
   const replaceMode = replaceLine && layoutByLine.get(replaceLine.id)?.issue ? "layout" : "replace";
+  // The shell poll lists only the newest orders: an older one still gets its banner
+  // from the order's own unread count (title + «К чату ↓», no snippet).
+  const bannerNotice: UnreadOrderNotice | null =
+    unreadHere ??
+    ((order.unreadMessageCount ?? 0) > 0
+      ? {
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+          snippet: "",
+          photoCount: 0,
+          createdAt: "",
+          count: order.unreadMessageCount ?? 0,
+        }
+      : null);
 
   return (
     <div className="min-w-0 space-y-4">
       <BackLink label={t.cabinet.orderDetailBack} />
 
       {/* First thing on the page (on a phone the chat sits below all lines). */}
-      {unreadHere ? <StudioMessageBanner notice={unreadHere} t={t} /> : null}
+      {bannerNotice ? <StudioMessageBanner notice={bannerNotice} t={t} /> : null}
 
       {/* Header: number + product + status, then money / dates / contact. */}
       <section

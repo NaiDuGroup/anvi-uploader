@@ -214,6 +214,17 @@ export function usePhotoDrafts({
     setError(null);
   }, []);
 
+  /**
+   * The draft photos as files (to attach them in the other conversation:
+   * uploads are channel-bound), then drop the drafts and delete their uploads
+   * here — no pending row is left behind.
+   */
+  const takeFiles = useCallback((): File[] => {
+    const files = draftsRef.current.map((d) => d.file).filter((f): f is File => f instanceof File);
+    discardAll();
+    return files;
+  }, [discardAll]);
+
   // Panel closed with unsent photos: delete their uploads.
   useEffect(() => () => discardAll(), [discardAll]);
 
@@ -288,6 +299,8 @@ export function usePhotoDrafts({
     remove,
     retry,
     clear,
+    discardAll,
+    takeFiles,
     payload,
     onPaste,
     dropProps,
