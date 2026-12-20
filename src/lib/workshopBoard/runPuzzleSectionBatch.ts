@@ -66,7 +66,8 @@ export function puzzleSheetsProduct(
                 geometry,
                 dpi: PUZZLE_SHEET_DPI,
                 placement: (px) => {
-                  const check = checkExactArtwork(px, tile.printSize);
+                  // A heart keeps its up (never turned); a ball's round insert is always covered (`checkExactArtwork`).
+                  const check = checkExactArtwork(px, tile.printSize, { shape: tile.shape, kind });
                   return { turned: check?.turned ?? false, fit: check?.fit ?? "contain" };
                 },
               }));

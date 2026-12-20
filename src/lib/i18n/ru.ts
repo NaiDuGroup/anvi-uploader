@@ -862,6 +862,9 @@ export const ru: TranslationDictionary = {
     mugCatalogStockHint: "Приблизительное количество на складе (справочно).",
     mugCatalogPhotoDrop: "Перетащите фото сюда или нажмите",
     mugCatalogSkuTaken: "Такой SKU уже есть.",
+    mugCatalogPrintSizeTurned:
+      "Ширина печати — вдоль окружности кружки, она длиннее высоты: например 21 × 9,6, а не 9,6 × 21. Иначе на лист A4 встанет одна кружка вместо двух, а припуск у шва окажется не с той стороны.",
+    mugCatalogPrintSizeSwap: "Поменять местами",
     mugCatalogColBody: "Корпус",
     mugCatalogColHandle: "Ручка",
     mugCatalogColInner: "Внутренность",
@@ -3191,6 +3194,16 @@ export const ru: TranslationDictionary = {
       sizeTooBig: "Такой размер не помещается на лист A4",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Макет ${widthPx}×${heightPx} px — пропорции отличаются от ${ruCm(printWidthCm)}×${ruCm(printHeightCm)} см. Вставлю целиком, по краям останется белое поле.`,
+      tileTurn: "Поворот",
+      turnAuto: (turns) =>
+        turns === "ccw" ? "Авто: против часовой" : turns === "cw" ? "Авто: по часовой" : "Авто: не поворачивать",
+      turnCw: "Повернуть по часовой",
+      turnCcw: "Повернуть против часовой",
+      turnNone: "Не поворачивать",
+      turnedNote: (direction, auto) =>
+        auto
+          ? `Файл стоит поперёк — поверну на 90° ${direction === "ccw" ? "против часовой" : "по часовой"}. Проверь, где верх: если картинка вверх ногами, выбери «${direction === "ccw" ? "Повернуть по часовой" : "Повернуть против часовой"}».`
+          : `Поверну на 90° ${direction === "ccw" ? "против часовой" : "по часовой"}.`,
       busy: "Собираю…",
       cta: "Скачать лист",
       clear: "Очистить",

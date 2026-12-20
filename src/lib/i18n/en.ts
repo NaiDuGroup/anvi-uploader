@@ -816,6 +816,9 @@ export const en: TranslationDictionary = {
     mugCatalogStockHint: "Approximate quantity on hand (informational).",
     mugCatalogPhotoDrop: "Drop an image here or click to browse",
     mugCatalogSkuTaken: "This SKU code is already in use.",
+    mugCatalogPrintSizeTurned:
+      "The print width runs around the mug and is longer than the height: e.g. 21 × 9.6, not 9.6 × 21. Otherwise one mug fits an A4 sheet instead of two and the seam allowance lands on the wrong sides.",
+    mugCatalogPrintSizeSwap: "Swap",
     mugCatalogColBody: "Body",
     mugCatalogColHandle: "Handle",
     mugCatalogColInner: "Inside",
@@ -2964,6 +2967,16 @@ export const en: TranslationDictionary = {
       sizeTooBig: "This size does not fit an A4 sheet",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Design ${widthPx}×${heightPx} px — aspect ratio differs from ${printWidthCm}×${printHeightCm} cm. It will be fitted whole, leaving white margins.`,
+      tileTurn: "Turn",
+      turnAuto: (turns) =>
+        turns === "ccw" ? "Auto: counter-clockwise" : turns === "cw" ? "Auto: clockwise" : "Auto: no turn",
+      turnCw: "Turn clockwise",
+      turnCcw: "Turn counter-clockwise",
+      turnNone: "Do not turn",
+      turnedNote: (direction, auto) =>
+        auto
+          ? `The file stands across the print area — it will be turned 90° ${direction === "ccw" ? "counter-clockwise" : "clockwise"}. Check where the top is: if the picture is upside down, pick “${direction === "ccw" ? "Turn clockwise" : "Turn counter-clockwise"}”.`
+          : `It will be turned 90° ${direction === "ccw" ? "counter-clockwise" : "clockwise"}.`,
       busy: "Assembling…",
       cta: "Download sheet",
       clear: "Clear",

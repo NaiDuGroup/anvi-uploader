@@ -261,6 +261,7 @@ import { isUvErrorCode, type UvErrorCode } from "@/lib/uv/uvErrors";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { PillowArtworkNotes, PillowMaxNote } from "@/app/admin/_components/sublimation/PillowArtworkNotes";
 import { PuzzleArtworkNotes } from "@/app/admin/_components/sublimation/PuzzleArtworkNotes";
+import { puzzleShapeOfSku } from "@/lib/puzzle/puzzleShapeOfSku";
 import { puzzleSizesText } from "@/lib/puzzle/puzzleText";
 import { exactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
@@ -6126,6 +6127,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           printSize={puzzle.printArea}
           blankSize={puzzle.puzzle?.blank ?? null}
           kind={puzzleKind}
+          shape={puzzleShapeOfSku(puzzle.sku)}
         />
       );
     }

@@ -39,7 +39,9 @@ export const MUG_MANUAL_PRESETS: readonly MugManualPreset[] = [
 /**
  * The candidate whose aspect ratio is closest to the image's, if it is within
  * the composer's tolerance (`MUG_ASPECT_TOLERANCE`); otherwise -1. 21 / 9.6 ≈
- * 2.19 and 17 / 7 ≈ 2.43 are ~11 % apart, so the two never compete.
+ * 2.19 and 17 / 7 ≈ 2.43 are ~11 % apart, so the two never compete. A file
+ * that stands (the design turned 90°: 1134 x 2480 for 21 x 9.6) is measured
+ * turned back, as the composer will lay it (`mugTileQuarterTurn`).
  */
 export function guessMugSizeIndex(
   widthPx: number,
@@ -47,15 +49,17 @@ export function guessMugSizeIndex(
   candidates: readonly MugPrintSizeCm[],
 ): number {
   if (!(widthPx > 0) || !(heightPx > 0)) return -1;
-  const aspect = widthPx / heightPx;
+  const aspects = [widthPx / heightPx, heightPx / widthPx];
   let best = -1;
   let bestDrift = Infinity;
   candidates.forEach((size, i) => {
     const target = size.widthCm / size.heightCm;
-    const drift = Math.abs(aspect - target) / target;
-    if (drift <= MUG_ASPECT_TOLERANCE && drift < bestDrift) {
-      best = i;
-      bestDrift = drift;
+    for (const aspect of aspects) {
+      const drift = Math.abs(aspect - target) / target;
+      if (drift <= MUG_ASPECT_TOLERANCE && drift < bestDrift) {
+        best = i;
+        bestDrift = drift;
+      }
     }
   });
   return best;

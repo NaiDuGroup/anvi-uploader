@@ -14,7 +14,7 @@ import type { WorkshopBoardFile, WorkshopBoardLine, WorkshopBoardSection } from 
 import {
   MUG_BATCH_ELIGIBLE_STATUS,
   mugLineStatusSnapshot,
-} from "@/lib/workshopBoard/mugBatchFromSection";
+} from "@/lib/workshopBoard/batchLineStatus";
 import { boardLineKey } from "@/lib/workshopBoard/lineStatusClient";
 import { isSheetImageFile } from "@/lib/pillow/pillowArtwork";
 

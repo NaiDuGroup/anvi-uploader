@@ -16,6 +16,7 @@ import { normalizeMugCatalogPatchBody } from "@/lib/mug/mugCatalogHexNormalize";
 import { DPI_PRESETS, PRINT_DIMENSION_LIMITS } from "@/lib/printDimensions";
 import {
   loadMugVariantForAdmin,
+  MugCatalogWriteError,
   mugPriceTiersPatchSchema,
   updateMugCatalogItem,
 } from "@/lib/mug/mugCatalogWrite";
@@ -172,6 +173,9 @@ export async function PATCH(
         { error: "Validation failed", details: e.flatten() },
         { status: 400 },
       );
+    }
+    if (e instanceof MugCatalogWriteError) {
+      return NextResponse.json({ error: e.code }, { status: 400 });
     }
     const prismaHandled = adminCatalogPatchPrismaResponse(e);
     if (prismaHandled) return prismaHandled;

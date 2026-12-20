@@ -8,7 +8,7 @@ import { getSessionUser } from "@/lib/auth";
 import { canManageMugCatalog } from "@/lib/roles";
 import { toAdminMugProductJson } from "@/lib/mug/toAdminMugProductJson";
 import { normalizeMugCatalogCreateBody } from "@/lib/mug/mugCatalogHexNormalize";
-import { createMugCatalogItem, mugPriceTiersPatchSchema } from "@/lib/mug/mugCatalogWrite";
+import { MugCatalogWriteError, createMugCatalogItem, mugPriceTiersPatchSchema } from "@/lib/mug/mugCatalogWrite";
 import { MUG_ATTRIBUTE_DEFAULTS, listMugVariants } from "@/lib/mug/mugVariant";
 import { DPI_PRESETS, PRINT_DIMENSION_LIMITS } from "@/lib/printDimensions";
 import { mdlPriceSchema } from "@/lib/validations";
@@ -169,6 +169,9 @@ export async function POST(request: NextRequest) {
         { error: "Validation failed", details: e.flatten() },
         { status: 400 },
       );
+    }
+    if (e instanceof MugCatalogWriteError) {
+      return NextResponse.json({ error: e.code }, { status: 400 });
     }
     if (
       typeof e === "object" &&

@@ -825,6 +825,9 @@ export const ro: TranslationDictionary = {
     mugCatalogStockHint: "Cantitate aproximativă în depozit (informativ).",
     mugCatalogPhotoDrop: "Trageți imaginea aici sau faceți clic",
     mugCatalogSkuTaken: "Acest cod SKU există deja.",
+    mugCatalogPrintSizeTurned:
+      "Lățimea de imprimare merge în jurul cănii și e mai mare decât înălțimea: de exemplu 21 × 9,6, nu 9,6 × 21. Altfel pe coala A4 încape o cană în loc de două, iar rezerva de la cusătură ajunge pe partea greșită.",
+    mugCatalogPrintSizeSwap: "Inversează",
     mugCatalogColBody: "Corp",
     mugCatalogColHandle: "Mâner",
     mugCatalogColInner: "Interior",
@@ -2987,6 +2990,20 @@ export const ro: TranslationDictionary = {
       sizeTooBig: "Această mărime nu încape pe o coală A4",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Macheta ${widthPx}×${heightPx} px — proporțiile diferă de ${roCm(printWidthCm)}×${roCm(printHeightCm)} cm. O încadrez întreagă, cu spațiu alb pe margini.`,
+      tileTurn: "Rotire",
+      turnAuto: (turns) =>
+        turns === "ccw"
+          ? "Auto: în sens invers acelor"
+          : turns === "cw"
+            ? "Auto: în sensul acelor"
+            : "Auto: fără rotire",
+      turnCw: "Rotește în sensul acelor",
+      turnCcw: "Rotește în sens invers acelor",
+      turnNone: "Fără rotire",
+      turnedNote: (direction, auto) =>
+        auto
+          ? `Fișierul stă de-a curmezișul — îl rotesc cu 90° ${direction === "ccw" ? "în sens invers acelor de ceasornic" : "în sensul acelor de ceasornic"}. Verificați unde e partea de sus: dacă imaginea iese cu capul în jos, alegeți „${direction === "ccw" ? "Rotește în sensul acelor" : "Rotește în sens invers acelor"}”.`
+          : `Îl rotesc cu 90° ${direction === "ccw" ? "în sens invers acelor de ceasornic" : "în sensul acelor de ceasornic"}.`,
       busy: "Se asamblează…",
       cta: "Descarcă coala",
       clear: "Golește",

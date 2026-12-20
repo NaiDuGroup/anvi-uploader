@@ -39,7 +39,7 @@ export function usePuzzleQualityNotes(
     const id = `${tile.orderLineId}:${tile.file.id}`;
     if (seen.has(id)) return [];
     seen.add(id);
-    return puzzleArtworkTexts(metas[tile.file.id], tile.printSize, p, locale).map((text, i) => ({
+    return puzzleArtworkTexts(metas[tile.file.id], tile.printSize, p, locale, { shape: tile.shape, kind }).map((text, i) => ({
       key: `${id}:${i}`,
       orderNumber: tile.orderNumber,
       fileName: tile.file.fileName,

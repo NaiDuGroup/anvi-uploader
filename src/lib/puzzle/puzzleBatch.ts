@@ -23,6 +23,7 @@ import {
   type FlatSheetTile,
 } from "@/lib/sublimation/flatSheetBatch";
 import { puzzleSheetCapacity } from "./puzzleSheet";
+import type { PuzzleShape } from "./puzzleShape";
 export { PUZZLE_SHEET_DPI, PUZZLE_SHEET_GAP_CM, puzzleSheetCapacity, puzzleSheetGeometry } from "./puzzleSheet";
 import type { WorkshopBoardLine, WorkshopBoardSection } from "@/lib/workshopBoard/types";
 
@@ -30,6 +31,8 @@ export interface PuzzleTile extends FlatSheetTile {
   /** Print file size, from the order line. */
   printSize: SizeCm;
   sheet: FlatSheetFormat;
+  /** Cut out in this shape (the heart): the picture keeps the puzzle's up, it is never turned. */
+  shape?: PuzzleShape;
 }
 
 export type PuzzleLineProblem =
@@ -62,7 +65,8 @@ export function puzzleLineTiles(line: WorkshopBoardLine): { tiles: PuzzleTile[] 
   if (puzzleSheetCapacity(size, sheet) < 1) return { problem: { code: "too_big", sheet, size } };
   const res = flatSheetLineTiles(line);
   if ("problem" in res) return res;
-  return { tiles: res.tiles.map((t) => ({ ...t, printSize: size, sheet })) };
+  const shape = facts.shape;
+  return { tiles: res.tiles.map((t) => ({ ...t, printSize: size, sheet, ...(shape ? { shape } : {}) })) };
 }
 
 const sheetKey = (t: PuzzleTile): string => `${t.sheet}|${t.printSize.widthCm}x${t.printSize.heightCm}`;

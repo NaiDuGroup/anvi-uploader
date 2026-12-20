@@ -10,7 +10,9 @@ import {
   mugMixedSheetCapacities,
   mugDesignAspect,
   mugDesignPx,
+  mugPrintSizeTurned,
   mugSheetCapacity,
+  normalizeMugPrintSize,
 } from "./composeMugSheetPng";
 
 /**
@@ -129,6 +131,21 @@ describe("computeMugSheetLayout — per-mug print size", () => {
     expect(
       computeMugSheetLayout({ count: 2, designSize: { widthCm: 0, heightCm: 7 } }),
     ).toEqual(def);
+  });
+
+  it("reads a size typed the other way round with the wrap along the width (9.6 x 21 = 21 x 9.6)", () => {
+    expect(mugPrintSizeTurned({ widthCm: 9.6, heightCm: 21 })).toBe(true);
+    expect(mugPrintSizeTurned({ widthCm: 21, heightCm: 9.6 })).toBe(false);
+    expect(normalizeMugPrintSize({ widthCm: 9.6, heightCm: 21 })).toEqual({ widthCm: 21, heightCm: 9.6 });
+    expect(normalizeMugPrintSize({ widthCm: 7, heightCm: 17 })).toEqual({ widthCm: 17, heightCm: 7 });
+    // Before: 1 per A4 and the 1.5 cm seam allowance on the 21 cm sides (a 12.6 x 21.2 box).
+    expect(mugSheetCapacity({ widthCm: 9.6, heightCm: 21 })).toBe(2);
+    expect(mugSheetCapacity({ widthCm: 7, heightCm: 17 })).toBe(4);
+    expect(mugCutBoxCm({ widthCm: 9.6, heightCm: 21 })).toEqual({ widthCm: 24, heightCm: 9.8 });
+    expect(computeMugSheetLayout({ count: 2, designSize: { widthCm: 9.6, heightCm: 21 } })).toEqual(
+      computeMugSheetLayout({ count: 2 }),
+    );
+    expect(computeMugSheetPlacement({ sizes: [{ widthCm: 9.6, heightCm: 21 }, { widthCm: 21, heightCm: 9.6 }] }).mixed).toBe(false);
   });
 
   it("adds the same allowance to 17 x 7 cm: a 20 x 7.2 cm cut box", () => {

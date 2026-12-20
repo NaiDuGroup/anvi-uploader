@@ -1,5 +1,6 @@
 import type { LeftOutReason } from "@/lib/workshopBoard/runSheetSectionBatch";
 import type { PillowLineProblem } from "@/lib/pillow/pillowBatch";
+import type { StockMugLineProblem } from "@/lib/workshopBoard/mugBatchFromSection";
 
 /** Assembled stock items («Состав», second side) on the stock card and the pillow A3 sheets of the workshop board. */
 export interface PillowsDictionary {
@@ -80,5 +81,20 @@ export interface PillowsDictionary {
     /** Several files: a browser may block all but the first download. */
     downloadAgain: string;
     reloadFailed: string;
+    /** Before the download: prints that will not come out as their file looks (mug sheets). */
+    warningsTitle: string;
+    warningsIntro: string;
+    /** The file stands across the print area (`size`, «21 × 9,6 см»; null = unknown) and is turned a quarter `direction`. */
+    warningTurned: (size: string | null, direction: "cw" | "ccw") => string;
+    /**
+     * Other proportions (`pct` % off): fitted whole, white fields at the wrap's
+     * seam ends (`ends`: the file is narrower) or top and bottom (`edges`).
+     */
+    warningLetterbox: (size: string | null, pct: number, fields: "ends" | "edges") => string;
+    downloadAnyway: string;
+    /** Stopped at the warnings: nothing downloaded or marked. */
+    cancelled: string;
+    /** Mug A4 dialog: why a sublimation line on a stock mug is not on the sheets (under `sheets.problemsTitle`). */
+    mugProblem: (problem: StockMugLineProblem) => string;
   };
 }
