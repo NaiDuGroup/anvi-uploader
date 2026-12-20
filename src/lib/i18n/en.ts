@@ -2762,8 +2762,10 @@ export const en: TranslationDictionary = {
         ? `${count} artwork does not match the standard`
         : `${count} artworks do not match the standard`,
     penBatchStandardHint:
-      "Each pen file must match the selected geometry (size + DPI). Otherwise tiles are rescaled into the grid slot and print geometry may drift.",
+      "Each pen file must match the selected geometry (size + DPI). A file lying the other way is turned; one of other proportions is fitted whole, centred in the slot (never stretched, the edges stay blank); one of another size is scaled to the slot. Check the marked files.",
     penBatchError: "Could not assemble layout",
+    penTileTurned: "was lying the other way — turned 90°",
+    penTileFitted: (mm) => `proportions differ from the slot — fitted whole, ${mm} mm margins`,
     penGeometryTitle: "Geometry",
     penGeometryPresetStandard: "Standard 5×0.6",
     penGeometryPresetLong: "Long 7.5×0.5",

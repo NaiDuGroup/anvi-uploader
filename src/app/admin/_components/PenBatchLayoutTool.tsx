@@ -6,6 +6,9 @@
  * that mirrors the physical UV-flatbed jig geometry — 3 columns per row
  * with 13.4 cm horizontal / 2.910 cm vertical gaps. Sibling to
  * {@link NotebookBatchLayoutTool}.
+ *
+ * Every tile says what the composer does with it (`planPenTile`): turned,
+ * fitted whole with blank fields, or resized; plus a DPI other than 300.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -37,6 +40,7 @@ import {
   PEN_BATCH_ACCEPT_MIME,
   PEN_BATCH_MAX_FILES,
   PEN_BATCH_MIN_FILES,
+  planPenTile,
   type PenBatchGeometry,
 } from "@/lib/pen/composePenBatchPng";
 import {
@@ -101,20 +105,22 @@ function tileLabel(tile: DroppedTile, indexFallback: number): string {
   return colorPart;
 }
 
-/** Match the tolerance used inside {@link composePenBatchPng}. */
-const SIZE_TOLERANCE_PX = 4;
 /** DPI slack — printer software rounds pHYs values, so 298–302 all read as 300. */
 const DPI_TOLERANCE = 2;
 
+/** How the composer will place the tile (null until its size is known). */
+function tilePlacement(tile: DroppedTile, geometry: PenBatchGeometry) {
+  if (tile.actualWidthPx === null || tile.actualHeightPx === null) return null;
+  return planPenTile(tile.actualWidthPx, tile.actualHeightPx, geometry);
+}
+
+/** Turned, fitted whole or resized by more than 2 % (the composer's own rule). */
 function hasWrongPixelSize(
   tile: DroppedTile,
   geometry: PenBatchGeometry,
 ): boolean {
-  if (tile.actualWidthPx === null || tile.actualHeightPx === null) return false;
-  return (
-    Math.abs(tile.actualWidthPx - geometry.slotWidthPx) > SIZE_TOLERANCE_PX ||
-    Math.abs(tile.actualHeightPx - geometry.slotHeightPx) > SIZE_TOLERANCE_PX
-  );
+  const place = tilePlacement(tile, geometry);
+  return place !== null && (place.turned || place.fit === "contain" || place.resized);
 }
 
 function hasWrongDpi(tile: DroppedTile, geometry: PenBatchGeometry): boolean {
@@ -552,9 +558,10 @@ export function PenBatchLayoutTool({ onSaved, defaultOpen = false }: Props = {})
               {tiles.map((tile, index) => {
                 const label = tileLabel(tile, index + 1);
                 const isUnknown = tile.parsed.color.slug === "unknown";
-                const wrongSize = hasWrongPixelSize(tile, geometry);
+                const place = tilePlacement(tile, geometry);
+                const wrongSize = place !== null && place.resized;
                 const wrongDpi = hasWrongDpi(tile, geometry);
-                const offSpec = wrongSize || wrongDpi;
+                const offSpec = hasWrongPixelSize(tile, geometry) || wrongDpi;
                 return (
                   <li
                     key={tile.key}
@@ -606,7 +613,19 @@ export function PenBatchLayoutTool({ onSaved, defaultOpen = false }: Props = {})
                             {s.penBatchColorUnknown}
                           </p>
                         )}
-                        {offSpec &&
+                        {place?.turned && (
+                          <p className="mt-0.5 flex items-start gap-1 text-[10px] font-medium text-amber-800">
+                            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                            <span>{s.penTileTurned}</span>
+                          </p>
+                        )}
+                        {place?.fit === "contain" && (
+                          <p className="mt-0.5 flex items-start gap-1 text-[10px] font-medium text-amber-800">
+                            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                            <span>{s.penTileFitted(place.marginMm)}</span>
+                          </p>
+                        )}
+                        {(wrongSize || wrongDpi) &&
                           tile.actualWidthPx !== null &&
                           tile.actualHeightPx !== null && (
                             <p className="mt-0.5 inline-flex items-start gap-1 text-[10px] font-medium text-amber-800">

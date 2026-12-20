@@ -13,6 +13,12 @@
  * applied by the operator inside the printer's own layout dialog, so the
  * PNG we produce contains only the pen grid itself. The result is
  * transparent (source alpha preserved).
+ *
+ * Each file goes into its slot by {@link planPenTile}: a file that lies the
+ * other way (71×591 for a 591×71 slot) is turned 90° counter-clockwise, as
+ * in the other layouts; a file within 2 % of the slot's proportions is
+ * scaled over it; any other is fitted whole and centred (never stretched),
+ * the rest of the slot stays unprinted.
  */
 
 import {
@@ -23,6 +29,7 @@ import {
   dpiToPixelsPerMeter,
   injectPngPhysChunk,
 } from "@/lib/notebook/pngPhysChunk";
+import { shouldTurnArtworkInSlot } from "@/lib/largeFormat/artworkTurn";
 
 /**
  * Full tile + gap geometry for one pen batch run. All lengths in pixels at
@@ -146,6 +153,65 @@ export interface PenBatchTileWarning {
   index: number;
   actualWidthPx: number;
   actualHeightPx: number;
+  /** Turned 90° counter-clockwise (the file lay the other way). */
+  turned: boolean;
+  /** «contain»: other proportions, fitted whole and centred; «fill»: scaled over the slot. */
+  fit: "fill" | "contain";
+  /** Unprinted field on each of two sides (mm); 0 when filled. */
+  marginMm: number;
+}
+
+/** Proportions within 2 % (log) are scaled over the slot; others are fitted whole. */
+const PEN_FILL_ASPECT_LOG = 0.02;
+/** A file whose (turned) size is this far from the slot's is reported. */
+const PEN_SIZE_TOLERANCE = 0.02;
+
+export interface PenTilePlacement {
+  turned: boolean;
+  fit: "fill" | "contain";
+  /** The upright picture inside the slot, px from the slot's top-left. */
+  drawXPx: number;
+  drawYPx: number;
+  drawWidthPx: number;
+  drawHeightPx: number;
+  /** Unprinted field on each of two sides (mm); 0 when filled. */
+  marginMm: number;
+  /** The (turned) file is more than 2 % off the slot's pixel size: it is resampled. */
+  resized: boolean;
+}
+
+/** How one pen file goes into the geometry's slot (pure). */
+export function planPenTile(
+  widthPx: number,
+  heightPx: number,
+  geometry: PenBatchGeometry = PEN_STANDARD_GEOMETRY,
+): PenTilePlacement {
+  const slotW = geometry.slotWidthPx;
+  const slotH = geometry.slotHeightPx;
+  const turned = shouldTurnArtworkInSlot(widthPx, heightPx, { widthCm: slotW, heightCm: slotH, rotated: false });
+  const w = turned ? heightPx : widthPx;
+  const h = turned ? widthPx : heightPx;
+  const aspect = w / h;
+  let drawWidthPx = slotW;
+  let drawHeightPx = slotH;
+  const contain = Math.abs(Math.log(aspect / (slotW / slotH))) > PEN_FILL_ASPECT_LOG;
+  if (contain) {
+    if (aspect > slotW / slotH) drawHeightPx = Math.max(1, Math.round(slotW / aspect));
+    else drawWidthPx = Math.max(1, Math.round(slotH * aspect));
+  }
+  const drawXPx = Math.round((slotW - drawWidthPx) / 2);
+  const drawYPx = Math.round((slotH - drawHeightPx) / 2);
+  const marginPx = Math.max(drawXPx, drawYPx);
+  return {
+    turned,
+    fit: contain ? "contain" : "fill",
+    drawXPx,
+    drawYPx,
+    drawWidthPx,
+    drawHeightPx,
+    marginMm: Math.round(((marginPx * 25.4) / geometry.dpi) * 10) / 10,
+    resized: Math.abs(w / slotW - 1) > PEN_SIZE_TOLERANCE || Math.abs(h / slotH - 1) > PEN_SIZE_TOLERANCE,
+  };
 }
 
 export interface ComposePenBatchResult {
@@ -156,12 +222,9 @@ export interface ComposePenBatchResult {
   /** Always {@link PEN_BATCH_DPI}. */
   dpi: number;
   grid: PenBatchGrid;
-  /** Files whose source dimensions differ from 591 x 71 by > tolerance. */
+  /** Files that were turned, fitted whole, or are more than 2 % off the slot's size. */
   warnings: PenBatchTileWarning[];
 }
-
-/** Allow a couple of pixels of slack for legacy files (e.g. sample is 591x71). */
-const SIZE_TOLERANCE_PX = 4;
 
 async function loadImageBitmap(
   file: File,
@@ -221,11 +284,10 @@ export interface ComposePenBatchOptions {
 }
 
 /**
- * Compose `files` into a single PNG matching the pen jig geometry.
- * Tiles are drawn scaled into the geometry's fixed slot so the output stays
- * dimensionally correct even if a source is off by a few pixels. Files
- * that deviate from the slot by more than {@link SIZE_TOLERANCE_PX} are
- * reported through `result.warnings` so the UI can surface a badge.
+ * Compose `files` into a single PNG matching the pen jig geometry. Each
+ * file is placed by {@link planPenTile} (turned, scaled over the slot, or
+ * fitted whole); files that were turned, fitted whole or are more than 2 %
+ * off the slot's size are reported through `result.warnings`.
  */
 export async function composePenBatchPng(
   files: readonly File[],
@@ -257,21 +319,29 @@ export async function composePenBatchPng(
       const bitmap = bitmaps[i]!;
       const slot = grid.slots[i]!;
       const { width, height } = bitmapSize(bitmap);
-      if (
-        Math.abs(width - geometry.slotWidthPx) > SIZE_TOLERANCE_PX ||
-        Math.abs(height - geometry.slotHeightPx) > SIZE_TOLERANCE_PX
-      ) {
-        warnings.push({ index: i, actualWidthPx: width, actualHeightPx: height });
+      const place = planPenTile(width, height, geometry);
+      if (place.turned || place.fit === "contain" || place.resized) {
+        warnings.push({
+          index: i,
+          actualWidthPx: width,
+          actualHeightPx: height,
+          turned: place.turned,
+          fit: place.fit,
+          marginMm: place.marginMm,
+        });
       }
-      // Always draw into the geometry's slot; drawImage rescales for
-      // sub-pixel differences so the physical geometry stays exact.
-      ctx.drawImage(
-        bitmap,
-        slot.xPx,
-        slot.yPx,
-        geometry.slotWidthPx,
-        geometry.slotHeightPx,
-      );
+      const x = slot.xPx + place.drawXPx;
+      const y = slot.yPx + place.drawYPx;
+      if (place.turned) {
+        // Rotated −90°: the file's top runs up the slot's left edge.
+        ctx.save();
+        ctx.translate(x, y + place.drawHeightPx);
+        ctx.rotate(-Math.PI / 2);
+        ctx.drawImage(bitmap, 0, 0, place.drawHeightPx, place.drawWidthPx);
+        ctx.restore();
+      } else {
+        ctx.drawImage(bitmap, x, y, place.drawWidthPx, place.drawHeightPx);
+      }
     }
 
     const rawBlob = await canvasToPngBlob(canvas);

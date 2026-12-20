@@ -2782,8 +2782,10 @@ export const ro: TranslationDictionary = {
         ? `${count} machetă nu respectă standardul`
         : `${count} machete nu respectă standardul`,
     penBatchStandardHint:
-      "Fișierele trebuie să corespundă geometriei alese (dimensiune și DPI). Altfel plăcile vor fi redimensionate în grilă și geometria de tipar se poate abate.",
+      "Fișierele trebuie să corespundă geometriei alese (dimensiune și DPI). Un fișier culcat este rotit; unul cu alte proporții este încadrat întreg, centrat în celulă (fără întindere, marginile rămân goale); unul de altă mărime este scalat la celulă. Verificați machetele marcate.",
     penBatchError: "Nu s-a putut asambla macheta",
+    penTileTurned: "era culcat — rotit cu 90°",
+    penTileFitted: (mm) => `proporții diferite de celulă — încadrat întreg, margini de ${roCm(mm)} mm`,
     penGeometryTitle: "Geometrie",
     penGeometryPresetStandard: "Standard 5×0.6",
     penGeometryPresetLong: "Lung 7.5×0.5",

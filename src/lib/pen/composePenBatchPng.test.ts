@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { parseNotebookColorFromFileName } from "@/lib/notebook/parseNotebookColorFromFileName";
+import { canvasDomStubs, colourAt, discBox, rgbaOf, testCard, testFile, turnedClockwise } from "@/lib/workshopBatches/canvasBatchTestKit";
 import {
   PEN_BATCH_COLS,
   PEN_BATCH_MAX_FILES,
@@ -8,9 +9,13 @@ import {
   PEN_GAP_V_PX,
   PEN_SLOT_HEIGHT_PX,
   PEN_SLOT_WIDTH_PX,
+  PEN_STANDARD_GEOMETRY,
   buildPenBatchFileName,
+  composePenBatchPng,
   computePenBatchGrid,
+  planPenTile,
 } from "./composePenBatchPng";
+import { PEN_PRESET_LONG, geometryFromCm } from "./penBatchPresets";
 
 const STEP_H = PEN_SLOT_WIDTH_PX + PEN_GAP_H_PX;
 const STEP_V = PEN_SLOT_HEIGHT_PX + PEN_GAP_V_PX;
@@ -159,5 +164,62 @@ describe("buildPenBatchFileName", () => {
     ];
     const fileName = buildPenBatchFileName(parsed, new Date(2026, 8, 30));
     expect(fileName).toBe("pen-batch_unknown-1_unknown-2_20260930.png");
+  });
+});
+
+describe("planPenTile", () => {
+  it("scales a file of the slot's proportions over the slot, untouched when exact", () => {
+    expect(planPenTile(591, 71)).toEqual({ turned: false, fit: "fill", drawXPx: 0, drawYPx: 0, drawWidthPx: 591, drawHeightPx: 71, marginMm: 0, resized: false });
+    // 600 dpi, same shape: scaled down, reported as another size.
+    expect(planPenTile(1182, 142)).toMatchObject({ turned: false, fit: "fill", drawWidthPx: 591, drawHeightPx: 71, resized: true });
+    // 1.4 % taller: within 2 %, scaled over the slot, not reported.
+    expect(planPenTile(591, 72)).toMatchObject({ fit: "fill", resized: false });
+  });
+
+  it("turns a file that lies the other way", () => {
+    expect(planPenTile(71, 591)).toEqual({ turned: true, fit: "fill", drawXPx: 0, drawYPx: 0, drawWidthPx: 591, drawHeightPx: 71, marginMm: 0, resized: false });
+  });
+
+  it("fits a file of other proportions whole and centred instead of stretching it (5 % is no longer silent)", () => {
+    expect(planPenTile(591, 75)).toEqual({ turned: false, fit: "contain", drawXPx: 16, drawYPx: 0, drawWidthPx: 559, drawHeightPx: 71, marginMm: 1.4, resized: true });
+    // The pen designer's 4 × 1.5 cm canvas in a 5 × 0.6 cm slot.
+    expect(planPenTile(472, 177)).toMatchObject({ turned: false, fit: "contain", drawWidthPx: 189, drawHeightPx: 71, marginMm: 17 });
+  });
+
+  it("fits standard 5 × 0.6 files whole into the long 7.5 × 0.5 slot", () => {
+    const long = geometryFromCm(PEN_PRESET_LONG);
+    expect(planPenTile(591, 71, long)).toMatchObject({ turned: false, fit: "contain", drawWidthPx: 491, drawHeightPx: 59, drawXPx: 198 });
+  });
+});
+
+describe("composePenBatchPng", () => {
+  beforeAll(() => {
+    const stubs = canvasDomStubs();
+    vi.stubGlobal("document", stubs.document);
+    vi.stubGlobal("createImageBitmap", stubs.createImageBitmap);
+  });
+
+  it("draws a turned file upright and a 5 % taller one whole, with no stretch", async () => {
+    const exact = await testCard(591, 71, { dpi: 300 });
+    const lying = await turnedClockwise(exact, 300);
+    const taller = await testCard(591, 75, { dpi: 300 });
+    const r = await composePenBatchPng([testFile(exact, "a.png"), testFile(lying, "b.png"), testFile(taller, "c.png")], { geometry: PEN_STANDARD_GEOMETRY });
+    expect(r.warnings).toEqual([
+      { index: 1, actualWidthPx: 71, actualHeightPx: 591, turned: true, fit: "fill", marginMm: 0 },
+      { index: 2, actualWidthPx: 591, actualHeightPx: 75, turned: false, fit: "contain", marginMm: 1.4 },
+    ]);
+    const img = await rgbaOf(r.blob);
+    for (const slot of r.grid.slots.slice(0, 2)) {
+      expect(colourAt(img, slot.xPx + 3, slot.yPx + 18), `slot ${slot.index} left band`).toBe("green");
+      expect(colourAt(img, slot.xPx + 200, slot.yPx + 10), `slot ${slot.index} top`).toBe("red");
+      expect(colourAt(img, slot.xPx + 200, slot.yPx + 60), `slot ${slot.index} bottom`).toBe("blue");
+      const disc = discBox(img, slot.xPx, slot.yPx, slot.widthPx, slot.heightPx)!;
+      expect(Math.abs(disc.w - disc.h), `slot ${slot.index} disc ${disc.w}x${disc.h}`).toBeLessThanOrEqual(2);
+    }
+    const third = r.grid.slots[2]!;
+    expect(colourAt(img, third.xPx + 5, third.yPx + 35)).toBe("transparent");
+    expect(colourAt(img, third.xPx + 20, third.yPx + 35)).toBe("green");
+    const disc = discBox(img, third.xPx, third.yPx, third.widthPx, third.heightPx)!;
+    expect(Math.abs(disc.w - disc.h)).toBeLessThanOrEqual(2);
   });
 });

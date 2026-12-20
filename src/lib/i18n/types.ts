@@ -3091,9 +3091,13 @@ export interface TranslationDictionary {
     ) => string;
     /** Top banner summarising off-spec tiles. */
     penBatchOffSpecBanner: (count: number) => string;
-    /** Second line under the banner spelling out the standard. */
+    /** Second line under the banner spelling out the standard and what happens to other files. */
     penBatchStandardHint: string;
     penBatchError: string;
+    /** Per tile: the file lay the other way and is turned 90°. */
+    penTileTurned: string;
+    /** Per tile: other proportions than the slot — fitted whole and centred, `mm` unprinted on two sides. */
+    penTileFitted: (mm: number) => string;
     // ─── Pen batch: configurable geometry (presets + custom) ───────────────
     /** Section label above the preset chips. */
     penGeometryTitle: string;
