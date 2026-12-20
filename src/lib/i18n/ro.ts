@@ -825,6 +825,9 @@ export const ro: TranslationDictionary = {
     mugCatalogStockHint: "Cantitate aproximativă în depozit (informativ).",
     mugCatalogPhotoDrop: "Trageți imaginea aici sau faceți clic",
     mugCatalogSkuTaken: "Acest cod SKU există deja.",
+    mugCatalogPrintSizeTurned:
+      "Lățimea de imprimare merge în jurul cănii și e mai mare decât înălțimea: de exemplu 21 × 9,6, nu 9,6 × 21. Altfel pe coala A4 încape o cană în loc de două, iar rezerva de la cusătură ajunge pe partea greșită.",
+    mugCatalogPrintSizeSwap: "Inversează",
     mugCatalogColBody: "Corp",
     mugCatalogColHandle: "Mâner",
     mugCatalogColInner: "Interior",

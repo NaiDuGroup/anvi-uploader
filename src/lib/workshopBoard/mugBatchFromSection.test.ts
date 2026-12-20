@@ -370,6 +370,18 @@ describe("packMugTilesIntoSheets", () => {
     expect(flattenMugSectionTiles(sec).map((x) => x.printSize)).toEqual([BIG, SMALL]);
   });
 
+  it("a print size typed the other way round (9.6 × 21) is read as 21 × 9.6: 2 per A4, as the standard mug", () => {
+    const sec = section([
+      group("CANA-ALB", [
+        line({ orderId: "o1", orderNumber: 1, print: { widthCm: 9.6, heightCm: 21 }, files: [file({ id: "f1" })] }),
+        line({ orderId: "o2", orderLineId: "l2", orderNumber: 2, files: [file({ id: "f2" })] }),
+      ]),
+    ]);
+    const tiles = flattenMugSectionTiles(sec);
+    expect(tiles.map((x) => x.printSize)).toEqual([BIG, BIG]);
+    expect(packMugTilesIntoSheets(tiles).map((sh) => sh.length)).toEqual([2]);
+  });
+
   const ids = (tiles: { id: string; printSize?: unknown }[]) =>
     packMugTilesIntoSheets(tiles as ReturnType<typeof t>[]).map((sh) => sh.map((x) => x.id));
   const many = (prefix: string, n: number, size?: { widthCm: number; heightCm: number }) =>

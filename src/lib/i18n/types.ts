@@ -962,6 +962,9 @@ export interface TranslationDictionary {
     mugCatalogStockHint: string;
     mugCatalogPhotoDrop: string;
     mugCatalogSkuTaken: string;
+    /** Print width below the height: the wrap runs along the width. */
+    mugCatalogPrintSizeTurned: string;
+    mugCatalogPrintSizeSwap: string;
     mugCatalogColBody: string;
     mugCatalogColHandle: string;
     mugCatalogColInner: string;

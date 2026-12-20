@@ -27,6 +27,24 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
+/** A catalog write refused for its data (HTTP 400 with `code` as the error). */
+export class MugCatalogWriteError extends Error {
+  constructor(readonly code: "print_size_turned") {
+    super(code);
+    this.name = "MugCatalogWriteError";
+  }
+}
+
+/**
+ * The print width runs around the mug (the wrap), the height up its side, so
+ * the width is never the shorter one: a 9.6 × 21 mug would lay out one per A4
+ * with the seam allowance on the wrong sides. Layouts read old data either way
+ * (`normalizeMugPrintSize`); writes must have it right.
+ */
+export function assertPrintSizeNotTurned(size: { printWidthCm: number; printHeightCm: number }): void {
+  if (size.printHeightCm > size.printWidthCm) throw new MugCatalogWriteError("print_size_turned");
+}
+
 export type MugCatalogFields = {
   sku: string;
   nameRo: string;
@@ -179,6 +197,7 @@ export async function createMugCatalogItem(
   f: MugCatalogFields,
   createdById: string | null,
 ): Promise<MugVariantWithItem> {
+  assertPrintSizeNotTurned(f);
   const categoryId: string = await requireMugsCategoryId(tx);
   const sku: string = normalizedSku(f.sku);
   const prices: MugPriceWrite = reconcileMugPrices(
@@ -251,6 +270,8 @@ export async function updateMugCatalogItem(
   if (patch.topDiameterCm !== undefined) attrs.topDiameterCm = patch.topDiameterCm;
   if (patch.bottomDiameterCm !== undefined) attrs.bottomDiameterCm = patch.bottomDiameterCm;
   if (patch.handleStyle !== undefined) attrs.handleStyle = patch.handleStyle;
+  // Only a write of the size is checked: a stored 9.6 × 21 mug can still be switched off or repriced.
+  if (patch.printWidthCm !== undefined || patch.printHeightCm !== undefined) assertPrintSizeNotTurned(attrs);
 
   const itemData: Prisma.StockItemUpdateInput = {
     // Keep unknown attribute keys other tools may have added.

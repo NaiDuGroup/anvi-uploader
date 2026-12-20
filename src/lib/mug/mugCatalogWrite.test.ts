@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { Prisma } from "@prisma/client";
 import {
+  MugCatalogWriteError,
+  assertPrintSizeNotTurned,
   mugPriceTiersInputSchema,
   reconcileMugPrices,
   updateMugCatalogItem,
@@ -153,5 +155,56 @@ describe("updateMugCatalogItem prices", () => {
     await updateMugCatalogItem(tx, row, { sellPrice: 80 }, null);
     expect(variantUpdates[0]!.sellPrice?.toString()).toBe("80");
     expect(variantUpdates[0]!).not.toHaveProperty("priceTiers");
+  });
+});
+
+describe("print size: the wrap runs along the width", () => {
+  function stored(attributes: Record<string, unknown>): MugVariantWithItem {
+    return {
+      id: "v1",
+      itemId: "i1",
+      options: { colorHex: "#ffffff" },
+      priceTiers: null,
+      sellPrice: new Prisma.Decimal(120),
+      item: { id: "i1", attributes },
+    } as unknown as MugVariantWithItem;
+  }
+  function tx(row: MugVariantWithItem) {
+    const itemUpdates: Prisma.StockItemUpdateInput[] = [];
+    const t = {
+      stockItem: {
+        update: async ({ data }: { data: Prisma.StockItemUpdateInput }) => {
+          itemUpdates.push(data);
+          return {};
+        },
+      },
+      stockVariant: { update: async () => ({}), findFirst: async () => row },
+    } as unknown as Prisma.TransactionClient;
+    return { t, itemUpdates };
+  }
+
+  it("a width shorter than the height is refused", () => {
+    expect(() => assertPrintSizeNotTurned({ printWidthCm: 9.6, printHeightCm: 21 })).toThrow(MugCatalogWriteError);
+    expect(() => assertPrintSizeNotTurned({ printWidthCm: 21, printHeightCm: 9.6 })).not.toThrow();
+    expect(() => assertPrintSizeNotTurned({ printWidthCm: 8, printHeightCm: 8 })).not.toThrow();
+  });
+
+  it("an edit that writes a turned size is refused before anything is saved", async () => {
+    const row = stored({ printWidthCm: 21, printHeightCm: 9.6 });
+    const { t, itemUpdates } = tx(row);
+    await expect(updateMugCatalogItem(t, row, { printWidthCm: 9.6, printHeightCm: 21 }, null)).rejects.toMatchObject({
+      code: "print_size_turned",
+    });
+    await expect(updateMugCatalogItem(t, row, { printHeightCm: 30 }, null)).rejects.toThrow(MugCatalogWriteError);
+    expect(itemUpdates).toEqual([]);
+  });
+
+  it("a mug stored 9.6 × 21 still saves edits that do not touch the size; fixing it saves", async () => {
+    const row = stored({ printWidthCm: 9.6, printHeightCm: 21 });
+    const { t, itemUpdates } = tx(row);
+    await updateMugCatalogItem(t, row, { isActive: false }, null);
+    await updateMugCatalogItem(t, row, { printWidthCm: 21, printHeightCm: 9.6 }, null);
+    expect(itemUpdates).toHaveLength(2);
+    expect(itemUpdates[1]!.attributes).toMatchObject({ printWidthCm: 21, printHeightCm: 9.6 });
   });
 });

@@ -816,6 +816,9 @@ export const en: TranslationDictionary = {
     mugCatalogStockHint: "Approximate quantity on hand (informational).",
     mugCatalogPhotoDrop: "Drop an image here or click to browse",
     mugCatalogSkuTaken: "This SKU code is already in use.",
+    mugCatalogPrintSizeTurned:
+      "The print width runs around the mug and is longer than the height: e.g. 21 × 9.6, not 9.6 × 21. Otherwise one mug fits an A4 sheet instead of two and the seam allowance lands on the wrong sides.",
+    mugCatalogPrintSizeSwap: "Swap",
     mugCatalogColBody: "Body",
     mugCatalogColHandle: "Handle",
     mugCatalogColInner: "Inside",

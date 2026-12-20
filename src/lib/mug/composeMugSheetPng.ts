@@ -124,7 +124,19 @@ export const MUG_DEFAULT_DESIGN_SIZE: MugPrintSizeCm = {
   heightCm: MUG_DESIGN_HEIGHT_CM,
 };
 
-/** A usable print size, or the default when missing / not positive. */
+/** The print size was typed the other way round (9.6 x 21): the wrap runs along the width. */
+export function mugPrintSizeTurned(size: Partial<MugPrintSizeCm> | null | undefined): boolean {
+  const w = size?.widthCm;
+  const h = size?.heightCm;
+  return typeof w === "number" && typeof h === "number" && w > 0 && h > w;
+}
+
+/**
+ * A usable print size, or the default when missing / not positive. The wrap
+ * always runs along the width (the long side, around the mug): a size typed
+ * the other way round (9.6 x 21) is read as 21 x 9.6, so stored data that
+ * has it so still lays out 2 per A4 with the seam allowance on the short sides.
+ */
 export function normalizeMugPrintSize(
   size: Partial<MugPrintSizeCm> | null | undefined,
 ): MugPrintSizeCm {
@@ -138,7 +150,7 @@ export function normalizeMugPrintSize(
     w > 0 &&
     h > 0
   ) {
-    return { widthCm: w, heightCm: h };
+    return h > w ? { widthCm: h, heightCm: w } : { widthCm: w, heightCm: h };
   }
   return MUG_DEFAULT_DESIGN_SIZE;
 }
@@ -148,8 +160,9 @@ export function mugPrintSizeKey(size: MugPrintSizeCm): string {
   return `${roundCm(size.widthCm)}x${roundCm(size.heightCm)}`;
 }
 
-/** Design + trim allowance, unrotated (24 x 9.8 for 21 x 9.6, 20 x 7.2 for 17 x 7). */
-export function mugCutBoxCm(size: MugPrintSizeCm): MugPrintSizeCm {
+/** Design + trim allowance, unrotated (24 x 9.8 for 21 x 9.6, 20 x 7.2 for 17 x 7; the seam ends are the short sides). */
+export function mugCutBoxCm(raw: MugPrintSizeCm): MugPrintSizeCm {
+  const size = normalizeMugPrintSize(raw);
   return {
     widthCm: roundCm(size.widthCm + 2 * MUG_CUT_ALLOWANCE_END_CM),
     heightCm: roundCm(size.heightCm + 2 * MUG_CUT_ALLOWANCE_EDGE_CM),

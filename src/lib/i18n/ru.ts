@@ -862,6 +862,9 @@ export const ru: TranslationDictionary = {
     mugCatalogStockHint: "Приблизительное количество на складе (справочно).",
     mugCatalogPhotoDrop: "Перетащите фото сюда или нажмите",
     mugCatalogSkuTaken: "Такой SKU уже есть.",
+    mugCatalogPrintSizeTurned:
+      "Ширина печати — вдоль окружности кружки, она длиннее высоты: например 21 × 9,6, а не 9,6 × 21. Иначе на лист A4 встанет одна кружка вместо двух, а припуск у шва окажется не с той стороны.",
+    mugCatalogPrintSizeSwap: "Поменять местами",
     mugCatalogColBody: "Корпус",
     mugCatalogColHandle: "Ручка",
     mugCatalogColInner: "Внутренность",
