@@ -19,8 +19,10 @@ import {
   ruleSizeForFile,
   sublimationDraftArtworkRule,
   uvDraftArtworkRule,
+  wholeSheetArtworkRule,
   type LineArtworkRule,
 } from "./lineArtwork";
+import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcard";
 
 const SIZE = { widthCm: 17, heightCm: 2.5 };
 const meta = (over: Partial<FileMetaJson>): FileMetaJson => ({
@@ -135,14 +137,53 @@ describe("lineArtworkRule", () => {
     expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: { ...data("mugs", "client"), item: null } })).toBeNull();
   });
 
-  it("cards / flyers / postcards: trim and bleed; whole-sheet postcards, print-shop fits and stickers have none", () => {
+  it("cards / flyers / postcards: trim and bleed; print-shop fits and stickers have none", () => {
     const bc = { cardWidthCm: 9.4, cardHeightCm: 5.4, cardTrimWidthCm: 9, cardTrimHeightCm: 5, bleedCm: 0.2 };
     expect(lineArtworkRule({ productType: "business_card", businessCardLineData: bc })).toMatchObject({ size: { widthCm: 9, heightCm: 5 }, card: { bleedCm: 0.2, allowNoBleed: false } });
     expect(lineArtworkRule({ productType: "flyer", businessCardLineData: bc })?.card?.allowNoBleed).toBe(true);
     expect(lineArtworkRule({ productType: "business_card", businessCardLineData: { cardWidthCm: 9.4, cardHeightCm: 5.4 } })?.size).toEqual({ widthCm: 9, heightCm: 5 });
-    expect(lineArtworkRule({ productType: "postcard", businessCardLineData: { ...bc, postcard: { wholeSheet: true } } })).toBeNull();
     expect(lineArtworkRule({ productType: "flyer", businessCardLineData: { ...bc, artworkFit: "cover" } })).toBeNull();
     expect(lineArtworkRule({ productType: "sticker_sheet", businessCardLineData: bc })).toBeNull();
+  });
+
+  it("a whole-sheet postcard: the sheet itself, proportions either way round, no bleed (A4+ and A3+)", () => {
+    for (const [format, sheet] of [["A4+", { widthCm: 22.5, heightCm: 32 }], ["A3+", { widthCm: 32, heightCm: 45 }]] as const) {
+      const r = buildPostcardLineData({
+        paperSnapshot: { id: "p", name: "300", gsm: 300, sheetWidthCm: 22.5, sheetHeightCm: 32, costPerSheet: 2, retailPricePerSheet: 12, dealerPricePerSheet: 8 } as never,
+        avgPaperCostPerSheet: null,
+        presetId: "custom" as never,
+        trimWidthCm: 0,
+        trimHeightCm: 0,
+        sides: "one",
+        quantity: 3,
+        options: { purpose: "postcard", format, wholeSheet: true, lamination: "none", creaseLines: 0, roundedCorners: false, figuredCut: false },
+        customerType: "retail",
+        settings: POSTCARD_DEFAULTS,
+      });
+      if (!r.ok) throw new Error(r.code);
+      const rule = lineArtworkRule({ productType: "postcard", businessCardLineData: r.data })!;
+      expect(rule).toEqual(wholeSheetArtworkRule(sheet));
+      expect(rule.card).toBeUndefined();
+    }
+    // An old line without the trim fields: the postcard's sheet.
+    expect(lineArtworkRule({ productType: "postcard", businessCardLineData: { cardWidthCm: 32, cardHeightCm: 45, bleedCm: 0, postcard: { wholeSheet: true, sheetWidthCm: 32, sheetHeightCm: 45 } } })?.size).toEqual({ widthCm: 32, heightCm: 45 });
+  });
+
+  it("whole-sheet files: an A4 / A4+ picture either way round passes; a phone photo or a square one is refused; a PDF by its page", () => {
+    const rule = wholeSheetArtworkRule({ widthCm: 22.5, heightCm: 32 });
+    // A4 at 300 dpi, A4+ at 150 dpi, turned, a 72 dpi export.
+    for (const m of [px(2480, 3508, 300), px(1329, 1890, 150), px(3508, 2480), px(638, 907, 72)]) expect(artworkProblem(m, rule.size, rule)).toBeNull();
+    // The audit's stretches: 3:4 (6.4 %), 2:3 (5.5 %), square (42 %).
+    for (const m of [px(3024, 4032), px(4000, 6000), px(3000, 3000)]) {
+      expect(artworkProblem(m, rule.size, rule)).toEqual({ needed: rule.size, actual: null, reason: "proportions" });
+    }
+    expect(artworkProblem(page(22.5, 32), rule.size, rule)).toBeNull();
+    expect(artworkProblem(page(32, 22.5), rule.size, rule)).toBeNull();
+    // An A4 page would be stretched by 7 %: the client's own cut lines would move.
+    expect(artworkProblem(page(21, 29.7), rule.size, rule)).toMatchObject({ reason: "size", actual: { widthCm: 21, heightCm: 29.7 } });
+    // A size we cannot read: customers refused, staff and dealers let through.
+    expect(artworkProblem(meta({ metaStatus: "unsupported" }), rule.size, rule)).toBeNull();
+    expect(artworkProblem(meta({ metaStatus: "unsupported" }), rule.size, rule, { strict: true })?.reason).toBe("unreadable");
   });
 
   it("customer-chosen sizes keep their warnings: paper, large format, DTF, custom items", () => {
