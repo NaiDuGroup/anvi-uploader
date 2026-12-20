@@ -34,11 +34,14 @@ export function MugCameraFit({
   halfHeight,
   halfWidth,
   fovDeg,
+  seenHalfHeight: seenOverride,
 }: {
   direction: [number, number, number];
   halfHeight: number;
   halfWidth: number;
   fovDeg: number;
+  /** Half-height as seen from the camera (scene units), when the caller knows it better than the rough bound. */
+  seenHalfHeight?: number;
 }) {
   const get = useThree((s) => s.get);
   const width = useThree((s) => s.size.width);
@@ -50,11 +53,11 @@ export function MugCameraFit({
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(fovDeg / 2));
     const aspect = width / height;
     const elevation = Math.atan2(dy, Math.hypot(dx, dz));
-    const seenHalfHeight = halfHeight * Math.cos(elevation) + halfWidth * Math.sin(elevation);
+    const seenHalfHeight = seenOverride ?? halfHeight * Math.cos(elevation) + halfWidth * Math.sin(elevation);
     const dist = Math.max(seenHalfHeight / tanHalf, halfWidth / (tanHalf * aspect));
     const dir = new THREE.Vector3(dx, dy, dz).normalize().multiplyScalar(dist);
     get().camera.position.copy(dir);
-  }, [get, width, height, dx, dy, dz, halfHeight, halfWidth, fovDeg]);
+  }, [get, width, height, dx, dy, dz, halfHeight, halfWidth, fovDeg, seenOverride]);
 
   return null;
 }

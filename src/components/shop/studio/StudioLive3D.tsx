@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } fr
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
+import { MugGlbModel } from "@/app/mug/_components/MugGlbModel";
 import { MugModel } from "@/app/mug/_components/MugModel";
 import { colorsFromProduct, type MugProductOption } from "@/app/mug/_components/MugProductPicker";
 import {
@@ -18,6 +19,7 @@ import { NOTEBOOK_CAMERA_DIRECTION, NOTEBOOK_CAMERA_FOV } from "@/app/notebook/_
 import { NotebookModel, notebookFrameExtents, useNotebookLook } from "@/app/notebook/_components/NotebookModel";
 import { colorsFromNotebookProduct, type NotebookProductOption } from "@/app/notebook/_components/NotebookProductPicker";
 import { MUG_UNIT_PER_CM, handleReachCm, mugFrameHalfExtents, mugLabelPlacement, mugStage } from "@/lib/mug/mugGeometry";
+import { glbHandleReachCm, glbMugFrameHalfExtents, mugUsesGlb } from "@/lib/mug/mugGlb";
 import { MUG_SHAPE_DEFAULTS, parseMugShape } from "@/lib/mug/mugShape";
 import { findLayer, type StudioDoc, type StudioKind } from "@/lib/studio/document";
 import { renderPreviewCanvas } from "@/lib/studio/exportClient";
@@ -71,7 +73,17 @@ export interface StudioLive3DProps {
   pageScrolls?: boolean;
   /** Thermos: standing (default), close to an upright design, or lying lid to the left. */
   thermosView?: ThermosView;
+  /**
+   * Mug: share of the box height the mug fills (0.8 on «Оформление», 0.72 on «Проверка»); omitted: the
+   * roomy fit that keeps the whole mug in view at any turn and box shape.
+   */
+  mugFill?: number;
+  /** Mug: the wrap point (0 = left edge … 1 = right edge) it opens turned to; default the main photo. */
+  openingU?: number;
 }
+
+/** How far the handle shows past the body (cm) when the mug fills the box (`mugFill`). */
+const MUG_CLOSE_HANDLE_PEEK_CM = 1.6;
 
 /** Texture canvas size for the print area at this long side. */
 function textureSize(spec: StudioSurfaceSpec, maxSide: number): { w: number; h: number } {
@@ -200,6 +212,7 @@ function MugScene({
   view,
   opening,
   magic,
+  fill,
 }: {
   item: StudioCatalogItem | null;
   texture: THREE.CanvasTexture;
@@ -207,6 +220,7 @@ function MugScene({
   view: { theta: number; n: number } | null;
   opening: number | null;
   magic: "cold" | "hot" | null;
+  fill?: number;
 }) {
   const base = colorsFromProduct((item ?? undefined) as MugProductOption | undefined);
   // Magic mug: the coating is black when cold and turns clear (white ceramic) when hot; the handle stays black.
@@ -224,15 +238,24 @@ function MugScene({
       }
     : base;
   const shape = useMemo(() => parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(c.shape ?? {}) }), [c.shape]);
-  const frame = useMemo(() => mugFrameHalfExtents(shape), [shape]);
+  const glb: boolean = mugUsesGlb(shape);
+  const frame = useMemo(() => (glb ? glbMugFrameHalfExtents(shape) : mugFrameHalfExtents(shape)), [shape, glb]);
   const stage = useMemo(() => mugStage(shape), [shape]);
+  // As seen from the camera the mug is its wall plus the rim and foot ovals: that fills `fill` of the box height.
+  const elevation: number = Math.atan2(MUG_CAMERA_DIRECTION[1], MUG_CAMERA_DIRECTION[2]);
+  const radius: number = (Math.max(shape.topDiameterCm, shape.bottomDiameterCm) / 2) * MUG_UNIT_PER_CM;
+  const seenHalfHeight: number | undefined =
+    fill ? (((shape.bodyHeightCm * MUG_UNIT_PER_CM) / 2) * Math.cos(elevation) + radius * Math.sin(elevation)) / fill : undefined;
+  const Model = glb ? MugGlbModel : MugModel;
   return (
     <>
       <ProductStudio floorY={stage.floorY} shadowScale={stage.shadowScale} shadowFar={stage.shadowFar} />
-      <MugCameraFit direction={MUG_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={MUG_CAMERA_FOV} />
+      {/* A soft light from the viewer: white glaze reads white, not light grey, on the side one looks at. */}
+      {glb ? <CameraLight intensity={1.1} /> : null}
+      <MugCameraFit direction={MUG_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={MUG_CAMERA_FOV} seenHalfHeight={seenHalfHeight} />
       <Suspense fallback={null}>
         <FocusSpin target={focusTheta} view={view} opening={opening}>
-          <MugModel
+          <Model
             texture={texture}
             bodyColorHex={c.bodyColorHex}
             handleColorHex={c.handleColorHex}
@@ -427,6 +450,8 @@ function Live3D({
   magic = null,
   thermosView = "front",
   pageScrolls = true,
+  mugFill,
+  openingU: openingAsked,
   watch,
   lost,
 }: StudioLive3DProps & { watch: ReturnType<typeof use3dContext>["watch"]; lost: boolean }) {
@@ -481,8 +506,10 @@ function Live3D({
     const shape = parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(c.shape ?? {}) });
     const radiusCm: number = Math.max(shape.topDiameterCm, shape.bottomDiameterCm) / 2;
     // The «Față» view and the opening turn just enough for the handle to show beside the body.
-    return { ...mugLabelPlacement(shape, c.print), handlePeek: mugHandlePeekAngle(radiusCm, handleReachCm(shape)) };
-  }, [kind, item]);
+    const reach: number = mugUsesGlb(shape) ? glbHandleReachCm(shape) : handleReachCm(shape);
+    // Close up (the picture box of «Оформление») the handle shows clearly beside the body, as on the drawing.
+    return { ...mugLabelPlacement(shape, c.print), handlePeek: mugHandlePeekAngle(radiusCm, reach, mugFill ? MUG_CLOSE_HANDLE_PEEK_CM : undefined) };
+  }, [kind, item, mugFill]);
 
   // Where the mug should turn: the focused layer's centre on the wrap.
   const focusTheta: number | null = useMemo(() => {
@@ -495,7 +522,7 @@ function Live3D({
     return mugLayerTheta(layer, surface, placement.thetaStart, placement.thetaLength);
   }, [kind, placement, doc, focusLayerId]);
   // Where it opens: the main photo (largest one), else the front.
-  const [openingU] = useState<number>(() => mugOpeningU(doc, spec));
+  const [openingU] = useState<number>(() => openingAsked ?? mugOpeningU(doc, spec));
   const opening: number | null = placement ? mugThetaWithHandle(mugThetaOfU(openingU, placement.thetaStart, placement.thetaLength), placement.handlePeek) : null;
   const view = useMemo(
     () =>
@@ -567,7 +594,7 @@ function Live3D({
         {thermos ? (
           <ThermosScene item={item} spec={spec} texture={texture} focusTheta={focusTheta} view={view} thermosView={thermosView} range={thermosRange} />
         ) : kind === "mug" ? (
-          <MugScene item={item} texture={texture} focusTheta={focusTheta} view={view} opening={opening} magic={magic} />
+          <MugScene item={item} texture={texture} focusTheta={focusTheta} view={view} opening={opening} magic={magic} fill={mugFill} />
         ) : (
           <NotebookScene item={item} texture={texture} />
         )}

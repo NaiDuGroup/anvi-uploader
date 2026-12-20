@@ -31,7 +31,7 @@ import { StudioPuzzleEdgeNote, StudioPuzzleFormat } from "./StudioPuzzleFormat";
 import { PICTURE_ASPECT, StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioLive3DLazy } from "./StudioLive3DLazy";
 import { useIsMagicMug } from "./StudioMugViewBar";
-import { MUG_VIEWS, mugViewU } from "@/lib/studio/mugViews";
+import { MUG_3D_GLB_ENABLED, MUG_GLB_URL } from "@/lib/mug/mugGlbConfig";
 import { use3dAvailable } from "@/lib/studio/webgl";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
@@ -77,9 +77,14 @@ export function StudioPersonalise({
     root.current?.scrollIntoView({ block: "start" });
   }, []);
   const radiusMm: number = look.wrapRadiusMm ?? 0;
-  const centers = radiusMm ? mugViewCenters(api.spec.widthMm, radiusMm) : null;
-  // Opens turned like the template thumbnail (towards the photos); the buttons turn it a quarter at a time.
+  // Opens turned like the template thumbnail (towards the photos); «Спереди» turns back there,
+  // «Слева» / «Справа» a quarter turn either side of the middle of the wrap.
   const [auto] = useState<number>(() => (radiusMm ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
+  const centers: [number, number, number] | null = useMemo(() => {
+    if (!radiusMm) return null;
+    const [left, , right] = mugViewCenters(api.spec.widthMm, radiusMm);
+    return [left, auto, right];
+  }, [radiusMm, api.spec.widthMm, auto]);
   const [view, setView] = useState<0 | 1 | 2 | null>(null);
   // A mug with a 3D model: the live 3D of «Verifică» in place of the drawing (the drawing stays without WebGL).
   const can3d: boolean = use3dAvailable();
@@ -87,7 +92,14 @@ export function StudioPersonalise({
   // A heat-changing mug: shown hot (the print), as «Verifică» opens it.
   const magicMug: boolean = useIsMagicMug(api);
   const [turnN, setTurnN] = useState(0);
-  const viewRequest = useMemo(() => (view == null ? null : { u: mugViewU(api.spec, MUG_VIEWS[view]), n: turnN }), [view, turnN, api.spec]);
+  // The 3D turns to the same wrap points as the drawing.
+  const W: number = api.spec.widthMm;
+  const viewRequest = useMemo(() => (view == null || !centers || W <= 0 ? null : { u: centers[view] / W, n: turnN }), [view, turnN, centers, W]);
+  const openingU: number | undefined = centers && W > 0 ? auto / W : undefined;
+  // Fetch the mug model while the 3D code loads (they come one after the other otherwise).
+  useEffect(() => {
+    if (mug3d && MUG_3D_GLB_ENABLED) void fetch(MUG_GLB_URL).catch(() => undefined);
+  }, [mug3d]);
   const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
   const quoteLine = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, 1, sides) : null), [api.kind, api.product, api.variant, sides]);
   const quote = useStudioQuote(quoteLine, api.lang, api.variant, 1, sides);
@@ -156,6 +168,8 @@ export function StudioPersonalise({
                 version={api.version}
                 interactive
                 viewRequest={viewRequest}
+                openingU={openingU}
+                mugFill={0.8}
                 magic={magicMug ? "hot" : null}
                 className="h-full w-full"
                 style={{ position: "absolute", inset: 0 }}

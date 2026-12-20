@@ -536,6 +536,7 @@ export function StudioVerifyScreen({
               onFacing={views.onFacing}
               magic={views.magic}
               thermosView={views.thermosView}
+              mugFill={0.72}
               className="h-full w-full"
             />
             {views.bar && !barAbove ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
