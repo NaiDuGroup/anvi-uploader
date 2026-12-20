@@ -4,6 +4,7 @@
  */
 
 import sharp from "sharp";
+import { PDFDocument } from "pdf-lib";
 import { cmToPx } from "@/lib/printDimensions";
 import { pdfTrimBoxToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import { shouldTurnArtworkInSlot } from "./artworkTurn";
@@ -136,13 +137,37 @@ export async function prepareCanvasFaceRaster(
 }
 
 /**
+ * The first page's trim box as it is seen (/Rotate applied), in points; null
+ * when pdf-lib cannot read it.
+ */
+async function pdfSeenTrimSizePt(buffer: Buffer): Promise<{ width: number; height: number } | null> {
+  try {
+    const page = (await PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false })).getPage(0);
+    const box = page.getTrimBox();
+    const angle = ((page.getRotation().angle % 360) + 360) % 360;
+    return angle === 90 || angle === 270 ? { width: box.height, height: box.width } : { width: box.width, height: box.height };
+  } catch {
+    return null;
+  }
+}
+
+/** Highest render dpi for a PDF on canvas: a page drawn at 1:24 still gets 300 DPI on the canvas (the renderer caps its pixels too). */
+const GALLERY_WRAP_PDF_MAX_DPI = 7200;
+
+/**
  * Canvas gallery wrap as ONE raster for the whole slot (seamless — separate
  * mirror images drawn edge to edge leave hairlines in viewers): the picture as
- * it is seen (EXIF baked in; a PDF rendered by its trim box with /Rotate),
- * given a quarter turn counter-clockwise when it clearly lies the other way
- * than the face — the same rule as every roll layout and the planner — then a
- * `wrapCm` margin of mirrored edge pixels on every side, sized per axis from
- * the face so the margin is exactly `wrapCm`. Capped at 300 DPI of the slot.
+ * it is seen (EXIF baked in; a PDF rendered by its trim box with /Rotate, at
+ * the resolution its face needs — 300 DPI of the face, whatever the page's own
+ * size), given a quarter turn counter-clockwise when it clearly lies the other
+ * way than the face — the same rule as every roll layout and the planner.
+ *
+ * The face is capped at 300 DPI per axis first (never enlarged; the builder
+ * stretches the raster over the slot anyway), and only then the `wrapCm`
+ * margin of mirrored edge pixels is added, sized per axis from the capped
+ * face, so the margin is exactly `wrapCm` on the print. A PDF comes out as a
+ * JPEG (it was a vector or a photo; a lossless 300 DPI PNG of a canvas runs to
+ * hundreds of MB), transparency is flattened on white (the canvas).
  */
 export async function prepareGalleryWrapRaster(
   buffer: Buffer,
@@ -152,42 +177,54 @@ export async function prepareGalleryWrapRaster(
 ): Promise<{ kind: "png" | "jpeg"; buffer: Buffer; fillsSlot: true }> {
   const faceWidthCm = slot.widthCm - 2 * wrapCm;
   const faceHeightCm = slot.heightCm - 2 * wrapCm;
+  const faceSlot = { widthCm: faceWidthCm, heightCm: faceHeightCm, rotated: slot.rotated };
+  const capW = cmToPx(faceWidthCm, ROLL_LAYOUT_MAX_EMBED_DPI);
+  const capH = cmToPx(faceHeightCm, ROLL_LAYOUT_MAX_EMBED_DPI);
   const isPdf = detectAssetKind(buffer, fileName) === "pdf";
-  const seen = isPdf
-    ? await pdfTrimBoxToPng(buffer, ROLL_LAYOUT_MAX_EMBED_DPI)
-    : await sharp(buffer, SHARP_OPTS).rotate().toBuffer();
-  const meta = await sharp(seen, SHARP_OPTS).metadata();
-  const seenW = meta.width ?? 0;
-  const seenH = meta.height ?? 0;
-  if (seenW <= 0 || seenH <= 0) throw new Error(`Unsupported artwork for gallery wrap: ${fileName}`);
 
-  const turn = shouldTurnArtworkInSlot(seenW, seenH, { widthCm: faceWidthCm, heightCm: faceHeightCm, rotated: slot.rotated });
-  const laid = turn ? await sharp(seen, SHARP_OPTS).rotate(270).toBuffer() : seen;
-  const w = turn ? seenH : seenW;
-  const h = turn ? seenW : seenH;
+  let source = buffer;
+  if (isPdf) {
+    // Render so the face gets 300 DPI on its fuller axis (the per-axis cap below trims the other).
+    const page = await pdfSeenTrimSizePt(buffer);
+    let dpi = ROLL_LAYOUT_MAX_EMBED_DPI;
+    if (page && page.width > 0 && page.height > 0) {
+      const turned = shouldTurnArtworkInSlot(page.width, page.height, faceSlot);
+      const laidW = turned ? page.height : page.width;
+      const laidH = turned ? page.width : page.height;
+      dpi = 72 * Math.max(capW / laidW, capH / laidH);
+    }
+    source = await pdfTrimBoxToPng(buffer, Math.min(GALLERY_WRAP_PDF_MAX_DPI, Math.max(1, dpi)));
+  }
+
+  const meta = await sharp(source, SHARP_OPTS).metadata();
+  if (!meta.width || !meta.height) throw new Error(`Unsupported artwork for gallery wrap: ${fileName}`);
+  const swapped = (meta.orientation ?? 1) >= 5;
+  const seenW = swapped ? meta.height : meta.width;
+  const seenH = swapped ? meta.width : meta.height;
+
+  const turn = shouldTurnArtworkInSlot(seenW, seenH, faceSlot);
+  const laidW = turn ? seenH : seenW;
+  const laidH = turn ? seenW : seenH;
+  const w = Math.min(laidW, capW);
+  const h = Math.min(laidH, capH);
   const leftRightPx = Math.max(1, Math.round((w * wrapCm) / faceWidthCm));
   const topBottomPx = Math.max(1, Math.round((h * wrapCm) / faceHeightCm));
 
+  // One pipeline in sharp's own order: orientation and the quarter turn, the
+  // resize to the capped face, then the mirrored margin around it.
+  let pipeline = sharp(source, SHARP_OPTS).autoOrient();
+  if (turn) pipeline = pipeline.rotate(270);
+  if (meta.hasAlpha === true) pipeline = pipeline.flatten({ background: "#ffffff" });
+  if (w !== laidW || h !== laidH) pipeline = pipeline.resize(w, h, { fit: "fill" });
+  pipeline = pipeline
+    .extend({ top: topBottomPx, bottom: topBottomPx, left: leftRightPx, right: leftRightPx, extendWith: "mirror" })
+    .toColourspace("srgb");
+
   const isTiff = meta.format === "tiff";
-  let pipeline = sharp(laid, SHARP_OPTS).extend({
-    top: topBottomPx,
-    bottom: topBottomPx,
-    left: leftRightPx,
-    right: leftRightPx,
-    extendWith: "mirror",
-  });
-  if (isTiff) pipeline = pipeline.toColourspace("srgb");
-  const maxDim = Math.max(
-    cmToPx(slot.widthCm, ROLL_LAYOUT_MAX_EMBED_DPI),
-    cmToPx(slot.heightCm, ROLL_LAYOUT_MAX_EMBED_DPI),
-  );
-  if (w + 2 * leftRightPx > maxDim + 1 || h + 2 * topBottomPx > maxDim + 1) {
-    pipeline = pipeline.resize(maxDim, maxDim, { fit: "inside", withoutEnlargement: true });
-  }
-  if (meta.hasAlpha === true || isPdf || isTiff || extensionKind(fileName) === "png") {
+  if (!isPdf && (isTiff || extensionKind(fileName) === "png" || meta.format === "png")) {
     return { kind: "png", buffer: await pipeline.png().toBuffer(), fillsSlot: true };
   }
-  return { kind: "jpeg", buffer: await pipeline.jpeg({ quality: 90 }).toBuffer(), fillsSlot: true };
+  return { kind: "jpeg", buffer: await pipeline.jpeg({ quality: isPdf ? 92 : 90 }).toBuffer(), fillsSlot: true };
 }
 
 function sharpPrepareRaster(

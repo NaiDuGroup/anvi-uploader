@@ -5,7 +5,7 @@
  * files stored the other way round and phone photos with an EXIF turn.
  */
 import { describe, expect, it } from "vitest";
-import { PDFDocument, rgb } from "pdf-lib";
+import { PDFDocument, PDFName, PDFNumber, PDFRawStream, rgb } from "pdf-lib";
 import sharp from "sharp";
 import { pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { GroupTilePackPlacement } from "./groupTilePack";
@@ -30,21 +30,21 @@ function stripeAt(xCm: number, yCm: number, wCm: number, hCm: number): Rgb {
 const ART_PX_PER_CM = 25;
 
 /** The picture as a PNG, `wCm × hCm` as seen. */
-async function stripesPng(wCm: number, hCm: number): Promise<Buffer> {
-  const w = wCm * ART_PX_PER_CM;
-  const h = hCm * ART_PX_PER_CM;
+async function stripesPng(wCm: number, hCm: number, pxPerCm = ART_PX_PER_CM): Promise<Buffer> {
+  const w = wCm * pxPerCm;
+  const h = hCm * pxPerCm;
   const raw = Buffer.alloc(w * h * 3);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      raw.set(stripeAt((x + 0.5) / ART_PX_PER_CM, (y + 0.5) / ART_PX_PER_CM, wCm, hCm), (y * w + x) * 3);
+      raw.set(stripeAt((x + 0.5) / pxPerCm, (y + 0.5) / pxPerCm, wCm, hCm), (y * w + x) * 3);
     }
   }
   return sharp(raw, { raw: { width: w, height: h, channels: 3 } }).png().toBuffer();
 }
 
-/** The same picture as a vector PDF page. */
-async function stripesPdf(wCm: number, hCm: number): Promise<Buffer> {
-  const pt = (v: number) => (v / 2.54) * 72;
+/** The same picture as a vector PDF page (`scale` < 1: drawn smaller, e.g. 1:4). */
+async function stripesPdf(wCm: number, hCm: number, scale = 1): Promise<Buffer> {
+  const pt = (v: number) => (v / 2.54) * 72 * scale;
   const doc = await PDFDocument.create();
   const page = doc.addPage([pt(wCm), pt(hCm)]);
   const c = (v: Rgb) => rgb(v[0] / 255, v[1] / 255, v[2] / 255);
@@ -163,6 +163,38 @@ describe("canvas gallery wrap: the face mirrored into the wrap", () => {
     const t = tile(false);
     const at = await canvasRoll(t, { fileName: "phone.jpg", buffer: stored });
     for (const [x, y] of probes(t)) near(at(x, y), expectedAt(t, x, y, AS_IS), `exif6 @${x},${y}`);
+  });
+});
+
+describe("canvas gallery wrap: sources far above 300 DPI, PDFs at any scale", () => {
+  it("a photo of 1000 DPI keeps its face and an exact wrap (the cap comes before the margin)", async () => {
+    const t = tile(false);
+    const at = await canvasRoll(t, { fileName: "big.png", buffer: await stripesPng(FACE.w, FACE.h, 400) });
+    for (const [x, y] of probes(t)) near(at(x, y), expectedAt(t, x, y, AS_IS), `1000dpi @${x},${y}`);
+  });
+
+  it("a PDF drawn at 1:4 gets 300 DPI of the canvas, as a JPEG", async () => {
+    const t = tile(false);
+    const pdf = await buildRollLayoutPdfBuffer({
+      printableWidthCm: 30,
+      totalAlongCm: 30,
+      placements: [t],
+      galleryWrapCmByTileId: new Map([[t.tileId, WRAP]]),
+      getAsset: async (tileId) => ({ tileId, fileName: "small.pdf", buffer: await stripesPdf(FACE.w, FACE.h, 0.25) }),
+    });
+    const at = await render(pdf);
+    for (const [x, y] of probes(t)) near(at(x, y), expectedAt(t, x, y, AS_IS), `1:4 @${x},${y}`);
+    const doc = await PDFDocument.load(pdf);
+    const images = doc.context
+      .enumerateIndirectObjects()
+      .map(([, o]) => o)
+      .filter((o): o is PDFRawStream => o instanceof PDFRawStream && o.dict.get(PDFName.of("Subtype")) === PDFName.of("Image"));
+    expect(images).toHaveLength(1);
+    const img = images[0]!.dict;
+    expect(img.get(PDFName.of("Filter"))).toBe(PDFName.of("DCTDecode"));
+    const width = (img.get(PDFName.of("Width")) as PDFNumber).asNumber();
+    // The whole slot (face + wrap) at 300 DPI.
+    expect(Math.abs(width - Math.round(((FACE.w + 2 * WRAP) / 2.54) * 300))).toBeLessThanOrEqual(2);
   });
 });
 

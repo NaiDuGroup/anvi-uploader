@@ -15,7 +15,7 @@ import {
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
-import { parseJpegOrientation } from "@/lib/files/localFileMeta";
+import { parseJpegOrientation, parsePngOrientation } from "@/lib/files/localFileMeta";
 import {
   IMAGE_TO_STORED,
   mul,
@@ -326,6 +326,49 @@ async function buildLayoutPdfPages(
   const tiffImages = new WeakMap<Uint8Array, { ref: PDFRef; width: number; height: number; orientation?: number }>();
   /** …and one embedded PDF page. */
   const pdfArtworks = new WeakMap<Uint8Array, EmbeddedArtwork>();
+  /**
+   * …and one prepared + embedded raster per piece geometry (the prep depends on
+   * the piece's size, turn and canvas margin only): ten copies of a banner put
+   * the picture in the PDF once.
+   */
+  const rasterArtworks = new WeakMap<Uint8Array, Map<string, Promise<{ art: EmbeddedArtwork; fillsSlot: boolean }>>>();
+  const embedRaster = (
+    prepared: { kind: "png" | "jpeg"; buffer: Uint8Array; fillsSlot?: boolean },
+  ): Promise<{ art: EmbeddedArtwork; fillsSlot: boolean }> =>
+    (prepared.kind === "png" ? pdfDoc.embedPng(prepared.buffer) : pdfDoc.embedJpg(prepared.buffer)).then((image) => ({
+      art: {
+        ref: image.ref,
+        storedWidth: image.width,
+        storedHeight: image.height,
+        // A file passed through keeps its EXIF orientation (JPEG, or a PNG's eXIf chunk): applied at draw time.
+        orientation: prepared.fillsSlot
+          ? 1
+          : prepared.kind === "jpeg"
+            ? parseJpegOrientation(prepared.buffer)
+            : parsePngOrientation(prepared.buffer),
+        objToStored: IMAGE_TO_STORED,
+      },
+      fillsSlot: prepared.fillsSlot === true,
+    }));
+  const preparedRaster = (
+    asset: RollLayoutPdfAssetInput,
+    placement: GroupTilePackPlacement,
+    key: string,
+    run: () => Promise<{ kind: "png" | "jpeg"; buffer: Uint8Array; fillsSlot?: boolean }>,
+  ): Promise<{ art: EmbeddedArtwork; fillsSlot: boolean }> => {
+    let byKey = rasterArtworks.get(asset.buffer);
+    if (!byKey) {
+      byKey = new Map();
+      rasterArtworks.set(asset.buffer, byKey);
+    }
+    const k = `${key}|${placement.widthCm}|${placement.heightCm}|${placement.rotated ? 1 : 0}`;
+    let hit = byKey.get(k);
+    if (!hit) {
+      hit = run().then(embedRaster);
+      byKey.set(k, hit);
+    }
+    return hit;
+  };
 
   for (const pageSpec of input.pages) {
     const pageWidthPt = cmToPt(pageSpec.widthCm);
@@ -409,12 +452,12 @@ async function buildLayoutPdfPages(
       // Server canvas gallery wrap: the raster prep turns the picture (same rule)
       // and mirrors it out into one seamless raster for the whole slot — PDFs
       // are rendered first. Drawn over the slot as it is.
+      const canvasKey = `w${galleryWrapCm}|e${whiteEdgeCm}`;
       if (wrapPiece && input.prepareRaster) {
-        const prepared = await input.prepareRaster(asset, placement);
+        const prepareRaster = input.prepareRaster;
+        const prepared = await preparedRaster(asset, placement, `slot|${canvasKey}`, () => prepareRaster(asset, placement));
         if (prepared.fillsSlot) {
-          const image =
-            prepared.kind === "png" ? await pdfDoc.embedPng(prepared.buffer) : await pdfDoc.embedJpg(prepared.buffer);
-          drawXObject(page, { ref: image.ref, storedWidth: image.width, storedHeight: image.height, orientation: 1, objToStored: IMAGE_TO_STORED }, mul(slotMatrix(wrapPiece, false), IMAGE_TO_STORED));
+          drawXObject(page, prepared.art, mul(slotMatrix(wrapPiece, false), IMAGE_TO_STORED));
           drawCutLine();
           continue;
         }
@@ -448,18 +491,7 @@ async function buildLayoutPdfPages(
         // PNG / JPEG — and TIFF when the caller converts rasters itself (server,
         // sharp). A JPEG keeps its EXIF orientation in the browser (pass-through):
         // it is applied here, at draw time.
-        const prepared = await prepare(asset, placement);
-        const image =
-          prepared.kind === "png"
-            ? await pdfDoc.embedPng(prepared.buffer)
-            : await pdfDoc.embedJpg(prepared.buffer);
-        art = {
-          ref: image.ref,
-          storedWidth: image.width,
-          storedHeight: image.height,
-          orientation: prepared.kind === "jpeg" ? parseJpegOrientation(prepared.buffer) : 1,
-          objToStored: IMAGE_TO_STORED,
-        };
+        art = (await preparedRaster(asset, placement, `slot|${canvasKey}`, () => prepare(asset, placement))).art;
       }
       placeArtwork(page, art, face, faceSlot, wrapPiece);
 

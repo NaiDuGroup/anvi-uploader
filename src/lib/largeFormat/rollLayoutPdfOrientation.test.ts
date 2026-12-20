@@ -100,6 +100,36 @@ describe("phone photos: every EXIF orientation is placed as it is seen", () => {
   );
 });
 
+describe("PNG with an EXIF orientation (eXIf chunk)", () => {
+  it.each(BUILDERS.flatMap(([name, build]) => [3, 6, 8].map((o) => [name, o, build] as const)))(
+    "%s, orientation %i: placed as it is seen, as the planner reads it",
+    async (_name, orientation, build) => {
+      const stored = await sharp(await quadrants(300, 200)).withMetadata({ orientation }).png().toBuffer();
+      expect((await sharp(stored).metadata()).orientation).toBe(orientation);
+      const seen = await sampler(await sharp(stored).rotate().png().toBuffer());
+      const at = await placed(build, { fileName: "screen.png", buffer: stored }, seen.width / 20, seen.height / 20);
+      for (const [fx, fy] of SPOTS) near(at(fx, fy), seen.at(fx, fy), `png o${orientation} @${fx},${fy}`);
+    },
+  );
+});
+
+describe("copies of one file", () => {
+  it.each(BUILDERS)("%s: ten copies put the picture in the PDF once", async (_name, build) => {
+    const buffer = await quadrants(300, 200);
+    const placements: GroupTilePackPlacement[] = Array.from({ length: 10 }, (_, i) => ({
+      tileId: `t${i}`, label: `t${i}`, xCm: 1 + (i % 5) * 16, yCm: 1 + Math.floor(i / 5) * 11, widthCm: 15, heightCm: 10, rotated: false,
+    }));
+    const pdf = await build({
+      printableWidthCm: 82,
+      totalAlongCm: 24,
+      placements,
+      getAsset: async (tileId) => ({ tileId, fileName: "a.png", buffer }),
+    });
+    const images = Buffer.from(pdf).toString("latin1").match(/\/Subtype\s*\/Image/g) ?? [];
+    expect(images).toHaveLength(1);
+  });
+});
+
 describe("PDF pages", () => {
   const pt = (cm: number) => (cm / 2.54) * 72;
   const c = (v: Rgb) => rgb(v[0] / 255, v[1] / 255, v[2] / 255);

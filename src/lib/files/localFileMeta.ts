@@ -132,6 +132,29 @@ export function parseJpegOrientation(b: Uint8Array): number {
   return 1;
 }
 
+/**
+ * PNG EXIF orientation from its eXIf chunk (1–8; 1 = as stored, also when
+ * there is none). Browsers and sharp honour it, as they do a JPEG's.
+ */
+export function parsePngOrientation(b: Uint8Array): number {
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (b.length < 8 || sig.some((x, i) => b[i] !== x)) return 1;
+  const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let p = 8;
+  while (p + 8 <= b.length) {
+    const len = v.getUint32(p);
+    const type = String.fromCharCode(b[p + 4]!, b[p + 5]!, b[p + 6]!, b[p + 7]!);
+    const data = p + 8;
+    if (type === "eXIf") {
+      const o = exifResolution(v, data, Math.min(b.length, data + len)).orientation;
+      return o >= 1 && o <= 8 ? o : 1;
+    }
+    if (type === "IEND") break;
+    p = data + len + 4;
+  }
+  return 1;
+}
+
 async function bitmapSize(file: File): Promise<{ width: number; height: number } | null> {
   if (typeof createImageBitmap !== "function") return null;
   try {
