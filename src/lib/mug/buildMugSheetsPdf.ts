@@ -14,14 +14,27 @@ import { PDFDocument, type PDFImage } from "pdf-lib";
 import { isoDateStampLocal } from "@/lib/notebook/parseNotebookColorFromFileName";
 import { orderNumbersFileNamePart } from "@/lib/workshopBoard/orderNumbersFileNamePart";
 import { MUG_SHEET_HEIGHT_CM, MUG_SHEET_WIDTH_CM } from "./composeMugSheetPng";
+import type { MugSheetOverlay } from "./mugSheetLabel";
 
 const POINTS_PER_CM = 72 / 2.54;
 
 export const MUG_SHEET_PDF_WIDTH_PT = MUG_SHEET_WIDTH_CM * POINTS_PER_CM;
 export const MUG_SHEET_PDF_HEIGHT_PT = MUG_SHEET_HEIGHT_CM * POINTS_PER_CM;
 
+/**
+ * A sheet with small pictures laid over it (the mug label tabs): the sheet
+ * image is shared by copies of one design, the overlays differ per copy.
+ */
+export interface SheetPdfPage {
+  png: Uint8Array;
+  /** Sheet size in pixels, to place the overlays (given in sheet pixels). */
+  sheetWidthPx: number;
+  sheetHeightPx: number;
+  overlays: readonly MugSheetOverlay[];
+}
+
 export async function buildMugSheetsPdf(
-  pngPages: readonly Uint8Array[],
+  pngPages: readonly (Uint8Array | SheetPdfPage)[],
 ): Promise<Uint8Array> {
   return buildSheetPagesPdf(pngPages, {
     title: "Mug sheets",
@@ -32,7 +45,7 @@ export async function buildMugSheetsPdf(
 
 /** One PDF page of the given paper size per PNG, each filling its page edge to edge (mug A4, pillow A3). */
 export async function buildSheetPagesPdf(
-  pngPages: readonly Uint8Array[],
+  pngPages: readonly (Uint8Array | SheetPdfPage)[],
   paper: { title: string; widthCm: number; heightCm: number },
 ): Promise<Uint8Array> {
   if (pngPages.length === 0) {
@@ -44,11 +57,24 @@ export async function buildSheetPagesPdf(
   pdf.setTitle(paper.title);
   // Copies of one sheet (the same array) are embedded once and shown on every page.
   const embedded = new Map<Uint8Array, PDFImage>();
-  for (const png of pngPages) {
+  for (const entry of pngPages) {
+    const png = entry instanceof Uint8Array ? entry : entry.png;
     const image = embedded.get(png) ?? (await pdf.embedPng(png));
     embedded.set(png, image);
     const page = pdf.addPage([width, height]);
     page.drawImage(image, { x: 0, y: 0, width, height });
+    if (entry instanceof Uint8Array) continue;
+    const kx = width / entry.sheetWidthPx;
+    const ky = height / entry.sheetHeightPx;
+    for (const o of entry.overlays) {
+      // PDF y runs up from the bottom of the page.
+      page.drawImage(await pdf.embedPng(o.png), {
+        x: o.xPx * kx,
+        y: height - (o.yPx + o.heightPx) * ky,
+        width: o.widthPx * kx,
+        height: o.heightPx * ky,
+      });
+    }
   }
   return pdf.save();
 }

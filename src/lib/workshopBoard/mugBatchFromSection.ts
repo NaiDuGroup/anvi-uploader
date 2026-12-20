@@ -35,6 +35,8 @@ import {
   type MugPrintSizeCm,
 } from "@/lib/mug/composeMugSheetPng";
 import { planMugSheets } from "@/lib/mug/mugSheetPlan";
+import { mugLabelText, type MugLabelText } from "@/lib/mug/mugSheetLabel";
+import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 
 // ─── Public constants ───────────────────────────────────────────────────────
 
@@ -64,6 +66,11 @@ export interface MugBatchTileFromSection {
    * that saves one (`packMugTilesIntoSheets`).
    */
   printSize?: MugPrintSizeCm;
+  /**
+   * Label tab of this print (`mugSheetLabel.ts`): whom it is for, which mug,
+   * «2 из 3» among the line's prints, and the mug blank photo URL (null = none).
+   */
+  label?: MugLabelText & { photoUrl: string | null };
 }
 
 // ─── Flatten section → ordered tile list ────────────────────────────────────
@@ -81,11 +88,15 @@ export function flattenMugSectionTiles(
     for (const line of group.lines) {
       // Only mug lines go on mug sheets (a section may hold other items).
       if (line.facts.kind !== "mug") continue;
+      // Guard against bad data (negative or non-integer copies).
+      const copiesOf = (file: WorkshopBoardFile) => Math.max(1, Math.floor(file.copies || 1));
+      const copyTotal = line.files.reduce((n, f) => n + copiesOf(f), 0);
+      let copyIndex = 0;
       for (const file of line.files) {
-        // Guard against bad data (negative or non-integer copies).
-        const copies = Math.max(1, Math.floor(file.copies || 1));
+        const copies = copiesOf(file);
         for (let i = 0; i < copies; i += 1) {
-          tiles.push(buildTile(line, file));
+          copyIndex += 1;
+          tiles.push(buildTile(line, file, copyIndex, copyTotal));
         }
       }
     }
@@ -96,8 +107,21 @@ export function flattenMugSectionTiles(
 function buildTile(
   line: WorkshopBoardLine,
   file: WorkshopBoardFile,
+  copyIndex: number,
+  copyTotal: number,
 ): MugBatchTileFromSection {
   const facts = line.facts.kind === "mug" ? line.facts.data : null;
+  const label = mugLabelText({
+    orderNumber: line.orderNumber,
+    lineIndex: line.lineIndex,
+    clientName: line.clientName,
+    isDealerOrder: line.isDealerOrder === true,
+    dealerName: line.dealerName ?? null,
+    // «—» = the snapshot has no name: the SKU says more than nothing.
+    mugName: facts && facts.displayName !== "—" ? facts.displayName : (facts?.sku ?? ""),
+    copyIndex,
+    copyTotal,
+  });
   return {
     orderId: line.orderId,
     orderNumber: line.orderNumber,
@@ -107,6 +131,7 @@ function buildTile(
       widthCm: facts?.printWidthCm,
       heightCm: facts?.printHeightCm,
     }),
+    label: { ...label, photoUrl: publicAssetUrlFromStorageKey(facts?.imageUrl ?? null) },
   };
 }
 

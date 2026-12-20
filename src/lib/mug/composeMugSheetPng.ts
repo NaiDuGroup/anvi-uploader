@@ -39,6 +39,13 @@ import {
   dpiToPixelsPerMeter,
   injectPngPhysChunk,
 } from "@/lib/notebook/pngPhysChunk";
+import {
+  drawMugBoxWithTabOutline,
+  drawMugLabelTabContent,
+  mugLabelTabs,
+  type MugLabelTab,
+  type MugSheetTabContent,
+} from "./mugSheetLabel";
 
 // ─── Public constants ───────────────────────────────────────────────────────
 
@@ -217,6 +224,8 @@ export interface ComposeMugSheetResult {
   /** Always {@link MUG_SHEET_DPI}. */
   dpi: number;
   layout: MugSheetPlacement;
+  /** Label tab of each file (null = none), in input order. */
+  tabs: (MugLabelTab | null)[];
   /** Tiles whose aspect ratio drifted beyond {@link ASPECT_TOLERANCE}. */
   warnings: MugSheetTileWarning[];
 }
@@ -738,11 +747,27 @@ export async function composeMugSheetPng(
   options: {
     designSize?: Partial<MugPrintSizeCm> | null;
     designSizes?: readonly (Partial<MugPrintSizeCm> | null | undefined)[];
+    /**
+     * Label tab per file (`mugSheetLabel.ts`): whom the transfer is for and
+     * which mug. null / absent = no tab for that file; no labels at all (the
+     * manual tool) = the sheet exactly as before.
+     */
+    labels?: readonly (MugSheetTabContent | null | undefined)[];
+    /**
+     * "frame-only": draw the tab outlines but leave the tabs blank — the
+     * batch lays the words over the sheet in the PDF instead, so copies of one
+     * design keep sharing one sheet image. Default: draw everything.
+     */
+    labelContent?: "draw" | "frame-only";
   } = {},
 ): Promise<ComposeMugSheetResult> {
   const layout = computeMugSheetPlacement({
     sizes: files.map((_, i) => options.designSizes?.[i] ?? options.designSize),
   });
+  const hasLabels = options.labels?.some((l) => l != null) === true;
+  const tabs: (MugLabelTab | null)[] = hasLabels
+    ? mugLabelTabs(layout).map((tab, i) => (options.labels?.[i] ? tab : null))
+    : layout.slots.map(() => null);
 
   const bitmaps: Array<ImageBitmap | HTMLImageElement> = [];
   try {
@@ -789,7 +814,17 @@ export async function composeMugSheetPng(
       } else {
         drawUprightContain(ctx, bitmap, slot);
       }
-      drawCutOutline(ctx, slot);
+      const tab = tabs[i];
+      const label = options.labels?.[i];
+      if (tab && label) {
+        const box = { x: slot.cutXPx, y: slot.cutYPx, width: slot.cutWidthPx, height: slot.cutHeightPx };
+        drawMugBoxWithTabOutline(ctx, box, tab, layout.dpi);
+        if (options.labelContent !== "frame-only") {
+          drawMugLabelTabContent(ctx, tab, label, layout.dpi);
+        }
+      } else {
+        drawCutOutline(ctx, slot);
+      }
     }
 
     const rawBlob = await canvasToPngBlob(canvas);
@@ -805,6 +840,7 @@ export async function composeMugSheetPng(
       heightPx: layout.sheetHeightPx,
       dpi: layout.dpi,
       layout,
+      tabs,
       warnings,
     };
   } finally {

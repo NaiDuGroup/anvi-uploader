@@ -367,6 +367,8 @@ export interface WorkshopBoardLine {
   dealerEditedAt?: string | null;
   /** The order's client is a dealer (`StudioCustomer.isDealer`): «Дилер» chip. */
   isDealerOrder?: boolean;
+  /** Dealer orders: the dealer's company (or person) name — the label tabs of the mug sheets. */
+  dealerName?: string | null;
   /** «Без цены»: dealer / staff goods order not priced yet — it cannot go to print (`orderPriceGuard.ts`). */
   noPrice?: boolean;
   /** «срочно по заявке дилера · +50 лей» (null = no dealer request). */

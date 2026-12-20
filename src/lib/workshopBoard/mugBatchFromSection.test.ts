@@ -438,3 +438,37 @@ describe("packMugTilesIntoSheets", () => {
     expect(packMugTilesIntoSheets([])).toEqual([]);
   });
 });
+
+describe("label tabs of the prints", () => {
+  it("count «i из n» over all files × copies of the line, per line", () => {
+    const a = line({ orderId: "o1", orderLineId: "a", orderNumber: 11741, files: [file({ id: "f1", copies: 2 }), file({ id: "f2" })] });
+    const b = { ...line({ orderId: "o1", orderLineId: "b", orderNumber: 11741, files: [file({ id: "f3" })] }), lineIndex: 2, totalLines: 2 };
+    const labels = flattenMugSectionTiles(section([group("CANA-ALB", [a, b])])).map((t) => [t.label?.copy, t.label?.ref]);
+    expect(labels).toEqual([
+      ["1 из 3", "#11741.1"],
+      ["2 из 3", "#11741.1"],
+      ["3 из 3", "#11741.1"],
+      ["1 из 1", "#11741.2"],
+    ]);
+  });
+
+  it("dealer orders show the dealer, retail orders «#order client»; mug name from the snapshot", () => {
+    const dealer = {
+      ...line({ orderId: "o1", orderNumber: 7, files: [file()] }),
+      isDealerOrder: true,
+      dealerName: "Color Cloud",
+      clientName: "Мария",
+    };
+    const retail = { ...line({ orderId: "o2", orderLineId: "r", orderNumber: 8, files: [file()] }), clientName: "Иван" };
+    const [d, r] = flattenMugSectionTiles(section([group("CANA-ALB", [dealer, retail])]));
+    expect(d!.label).toMatchObject({ title: "COLOR CLOUD", mugName: "Кружка белая", photoUrl: null });
+    expect(r!.label).toMatchObject({ title: "#8 Иван" });
+  });
+
+  it("the mug photo key becomes a fetchable URL (same-origin proxy without a CDN)", () => {
+    const l = line({ orderId: "o1", orderNumber: 7, files: [file()] });
+    if (l.facts.kind === "mug") l.facts.data.imageUrl = "catalog/mugs/cana.jpg";
+    const [t] = flattenMugSectionTiles(section([group("CANA-ALB", [l])]));
+    expect(t!.label?.photoUrl).toContain("cana.jpg");
+  });
+});

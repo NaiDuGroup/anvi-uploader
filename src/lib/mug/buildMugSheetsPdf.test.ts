@@ -31,6 +31,12 @@ describe("buildMugSheetsPdf", () => {
     expect(height).toBeCloseTo(841.89, 1);
   });
 
+  it("lays the label tab pictures over a shared sheet image", async () => {
+    const page = { png: PNG, sheetWidthPx: 2480, sheetHeightPx: 3508, overlays: [{ png: PNG, xPx: 73, yPx: 196, widthPx: 1153, heightPx: 138 }] };
+    const doc = await PDFDocument.load(await buildMugSheetsPdf([page, { ...page }, PNG]));
+    expect(doc.getPageCount()).toBe(3);
+  });
+
   it("accepts sheets carrying the 300 DPI pHYs chunk", async () => {
     const ppm = dpiToPixelsPerMeter(300);
     const withDpi = injectPngPhysChunk(PNG, ppm, ppm);

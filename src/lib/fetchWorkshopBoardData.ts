@@ -238,7 +238,7 @@ export async function fetchWorkshopBoardData(
         status: true,
         isPrio: true,
         dealerEditedAt: true,
-        studioClient: { select: { isDealer: true } },
+        studioClient: { select: { isDealer: true, companyName: true, personName: true } },
         source: true,
         creator: { select: { role: true } },
         price: true,
@@ -333,6 +333,10 @@ export async function fetchWorkshopBoardData(
     isPrio: o.isPrio,
     dealerEditedAt: o.dealerEditedAt ? o.dealerEditedAt.toISOString() : null,
     isDealerOrder: o.studioClient?.isDealer === true,
+    // Mug label tabs name the dealer's shelf; only dealers, to keep the payload small.
+    dealerName: o.studioClient?.isDealer
+      ? o.studioClient.companyName?.trim() || o.studioClient.personName?.trim() || null
+      : null,
     noPrice: isUnpricedOrder({ price: o.price, ...priceGuardFactsOf(o) }),
     dealerUrgency: adminDealerUrgencyView(o),
     unreadCommentCount: unreadCounts.get(o.id) ?? 0,
