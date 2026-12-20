@@ -73,12 +73,18 @@ describe("artwork: a square of any size fills the 54 × 54 file", () => {
     }
   });
 
-  it("not square: a little off is filled (edges cut, said); far off is fitted whole with white fields", () => {
+  it("not square: filled whatever the proportions (the round insert cuts the corners anyway), what is cut off is said", () => {
     const p = exactSheetDict("xmas_ball", "ru");
-    const near = puzzleArtworkTexts({ pixelWidth: 700, pixelHeight: 660 }, BALL, p, "ru");
-    expect(near.join(" ")).toContain("обрежется");
-    const far = puzzleArtworkTexts({ pixelWidth: 1200, pixelHeight: 600 }, BALL, p, "ru");
-    expect(far.join(" ")).toContain("белые поля");
+    const opts = { kind: "xmas_ball" } as const;
+    const near = puzzleArtworkTexts({ pixelWidth: 700, pixelHeight: 660 }, BALL, p, "ru", opts);
+    expect(near.join(" ")).toContain("обрежется 6 %");
+    // A 4:3 photo used to be fitted whole: white caps inside the ball.
+    expect(checkExactArtwork({ width: 800, height: 600 }, BALL, opts)).toMatchObject({ fit: "cover", crop: 0.25, turned: false });
+    const far = puzzleArtworkTexts({ pixelWidth: 1200, pixelHeight: 600 }, BALL, p, "ru", opts);
+    expect(far).toEqual(["Картинка не квадратная (файл 5,4 × 5,4 см): заполнит весь круг, по краям обрежется 50 %"]);
+    expect(far.join(" ")).not.toContain("белые поля");
+    // Puzzles keep the white fields for a picture far off.
+    expect(checkExactArtwork({ width: 800, height: 600 }, BALL)).toMatchObject({ fit: "contain" });
   });
 
   it("the exact-size refusal rule does not apply to balls (their pictures are scaled, as puzzles)", () => {

@@ -11,11 +11,15 @@
  * - Off by up to {@link PUZZLE_COVER_MAX_CROP} on one side: it fills the file
  *   (full bleed), the overflow is cut off at the edges — said as a warning.
  * - Further off: it is fitted whole, white fields stay — said as a warning.
+ *   Except a Christmas ball: its round Ø 50 insert cuts the corners of the
+ *   square file anyway, so a picture of any proportions fills it (cover) and
+ *   what is cut off is said — never white caps inside the ball.
  */
 
 import { LOW_DPI } from "@/lib/files/artworkSizeCheck";
 import { roundCm, type SizeCm } from "@/lib/sublimation/flatSheet";
 import type { FlatSheetFit } from "@/lib/sublimation/flatSheetLayout";
+import type { ExactFlatSheetKind } from "@/lib/sublimation/flatSheet";
 import type { PuzzleShape } from "./puzzleShape";
 
 /** Proportions may differ this much (either way round) before the file is called off. */
@@ -45,9 +49,13 @@ export interface ExactArtworkCheck {
   printedCm: SizeCm;
 }
 
-/** What else decides the placement: the puzzle's shape (a shaped puzzle is never turned). */
+/**
+ * What else decides the placement: the puzzle's shape (a shaped puzzle is
+ * never turned) and the product (a Christmas ball is always covered).
+ */
 export interface ExactArtworkOptions {
   shape?: PuzzleShape | null;
+  kind?: ExactFlatSheetKind;
 }
 
 /**
@@ -70,7 +78,11 @@ export function checkExactArtwork(
   const have: number = px.width / px.height;
   const ratioOff: boolean = Math.abs(have - want) / want > EXACT_ARTWORK_RATIO_TOLERANCE;
   const lost: number = 1 - Math.min(have, want) / Math.max(have, want);
-  const fit: PuzzleFit = !ratioOff ? "exact" : lost <= PUZZLE_COVER_MAX_CROP ? "cover" : "contain";
+  const fit: PuzzleFit = !ratioOff
+    ? "exact"
+    : lost <= PUZZLE_COVER_MAX_CROP || opts.kind === "xmas_ball"
+      ? "cover"
+      : "contain";
   const cmPerPx: number =
     fit === "contain"
       ? Math.min(target.widthCm / px.width, target.heightCm / px.height)

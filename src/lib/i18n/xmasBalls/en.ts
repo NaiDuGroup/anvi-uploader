@@ -21,7 +21,7 @@ export const xmasBallsEn: PuzzlesDictionary = {
   sizes: (blank, file) => (blank ? `insert ${blank}, file ${file}` : `file ${file}`),
   artwork: {
     ratioOff: (file) => `The picture is not square (file ${file}): white fields will stay at the edges`,
-    cropped: (file, pct) => `The picture is not quite square (file ${file}): it fills the file, ${pct} % is cut off at the edges`,
+    cropped: (file, pct) => `The picture is not square (file ${file}): it fills the whole circle, ${pct} % is cut off at the edges`,
     lowRes: (dpi, size) => `Too few pixels: ${dpi} dpi at ${size} — it will look blurry (150 minimum, 300 best)`,
     turned: "The picture lies sideways — turned",
   },

@@ -41,7 +41,7 @@ export function PuzzleArtworkNotes({
         {puzzleSizesText(blankSize, printSize, locale, kind)}
       </p>
       {hasFile &&
-        puzzleArtworkTexts(meta, printSize, p, locale, { shape }).map((text) => (
+        puzzleArtworkTexts(meta, printSize, p, locale, { shape, kind }).map((text) => (
           <p key={text} className="flex items-start gap-1 text-[11px] leading-snug text-amber-700" data-testid="puzzle-artwork-note">
             <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
             {text}
