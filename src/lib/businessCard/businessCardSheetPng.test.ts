@@ -196,6 +196,31 @@ describe("buildBusinessCardSheetPngs with PDF artwork", () => {
       pixel(img, cmToPx(cell.xCm + cell.widthCm / 2, BUSINESS_CARD_SHEET_DPI), midY),
     ).toEqual([255, 0, 0]);
   });
+
+  it("a flyer PDF whose crop box hides its own bleed (crop = trim) prints that bleed, not a generated one", async () => {
+    const flyerLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 16, sheetHeightCm: 8, cardWidthCm: 15.4, cardHeightCm: 7.4 });
+    // Media 15.4 × 7.4 cm: a green 2 mm bleed around a red 15 × 7 trim; trim box = crop box.
+    const ptPerCm = 72 / 2.54;
+    const b = 0.2 * ptPerCm;
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([15.4 * ptPerCm, 7.4 * ptPerCm]);
+    page.drawRectangle({ x: 0, y: 0, width: page.getWidth(), height: page.getHeight(), color: rgb(0, 1, 0) });
+    page.drawRectangle({ x: b, y: b, width: 15 * ptPerCm, height: 7 * ptPerCm, color: rgb(1, 0, 0) });
+    page.setTrimBox(b, b, 15 * ptPerCm, 7 * ptPerCm);
+    page.setCropBox(b, b, 15 * ptPerCm, 7 * ptPerCm);
+    const [front] = await buildBusinessCardSheetPngs({
+      layout: flyerLayout,
+      sides: [{ label: "front", fileName: "flyer.pdf", buffer: Buffer.from(await doc.save()) }],
+      generateMissingBleed: { trim: { widthCm: 15, heightCm: 7 }, bleedCm: 0.2 },
+    });
+    const img = await raw(front!.png);
+    const cell = flyerLayout.placements[0]!;
+    const midY = cmToPx(cell.yCm + cell.heightCm / 2, BUSINESS_CARD_SHEET_DPI);
+    const at = (offsetCm: number) => pixel(img, cmToPx(cell.xCm + offsetCm, BUSINESS_CARD_SHEET_DPI), midY);
+    // The file's own bleed in the band, its trim unshrunk from 2 mm on.
+    expect(at(0.1)).toEqual([0, 255, 0]);
+    expect(at(0.25)).toEqual([255, 0, 0]);
+  });
 });
 
 describe("buildBusinessCardSheetPngs — artwork fit (storefront cards)", { timeout: 60_000 }, () => {
