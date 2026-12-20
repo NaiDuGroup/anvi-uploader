@@ -2666,6 +2666,16 @@ export const en: TranslationDictionary = {
     layoutSheetsSaved: (n: number) => `Saved: ${n} sheet${n === 1 ? "" : "s"}`,
     layoutRotateHint: "Click a tile to rotate or undo",
     layoutResetPins: "Reset rotations",
+    layoutStretchTitle: (n: number) =>
+      `Proportions differ from the order: ${n} ${n === 1 ? "design" : "designs"}`,
+    layoutStretchRow: (file: string, order: string, pct: number) =>
+      `file ${file}, ordered ${order} — will be stretched by ${pct}%`,
+    layoutStretchHint:
+      "The PDF stretches such a file to the ordered size. Check the size in the order or ask the client for another file.",
+    layoutStretchTile: (label: string, pct: number) => `${label}: the file will be stretched by ${pct}%`,
+    layoutStretchChecking: "Checking file proportions…",
+    layoutStretchAllOk: "File proportions match the order",
+    layoutStretchUnchecked: (n: number) => `Proportions not checked: ${enFilesCount(n)}`,
     layoutRollPickerTitle: "Print roll",
     layoutRollCost: (m: number, mdl: number) => `${m.toFixed(2)} m · ~${mdl} MDL material cost`,
     layoutRollBest: "Cheapest",

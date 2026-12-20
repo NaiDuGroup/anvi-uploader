@@ -2970,6 +2970,21 @@ export interface TranslationDictionary {
     layoutRotateHint: string;
     /** Clears all manual orientation pins and re-packs. */
     layoutResetPins: string;
+    /**
+     * Preflight of the files on the roll: the PDF stretches a file over its
+     * tile, so proportions that differ from the order distort the print.
+     */
+    layoutStretchTitle: (n: number) => string;
+    /** One flagged line: the file's size, the ordered size, the stretch (%). */
+    layoutStretchRow: (file: string, order: string, pct: number) => string;
+    layoutStretchHint: string;
+    /** Tooltip on a flagged tile. */
+    layoutStretchTile: (label: string, pct: number) => string;
+    layoutStretchChecking: string;
+    /** Every checked file matches its order. */
+    layoutStretchAllOk: string;
+    /** Files whose proportions cannot be read (PSD, missing from storage…). */
+    layoutStretchUnchecked: (n: number) => string;
     /** Roll picker (families with several roll widths, e.g. ORACAL MATT). */
     layoutRollPickerTitle: string;
     /** Per-roll line: layout length (m) and material cost (MDL). */

@@ -2783,6 +2783,16 @@ export const ru: TranslationDictionary = {
     layoutSheetsSaved: (n: number) => `Экономия: ${n} ${ruSheets(n)}`,
     layoutRotateHint: "Нажмите на плитку, чтобы повернуть или вернуть",
     layoutResetPins: "Сбросить повороты",
+    layoutStretchTitle: (n: number) =>
+      `Пропорции не совпадают с заказом: ${n} ${n % 10 === 1 && n % 100 !== 11 ? "макет" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "макета" : "макетов"}`,
+    layoutStretchRow: (file: string, order: string, pct: number) =>
+      `файл ${file}, в заказе ${order} — растянется на ${pct}%`,
+    layoutStretchHint:
+      "PDF растянет такой файл под размер из заказа. Проверьте размер в заказе или попросите у клиента другой файл.",
+    layoutStretchTile: (label: string, pct: number) => `${label}: файл растянется на ${pct}%`,
+    layoutStretchChecking: "Проверяю пропорции файлов…",
+    layoutStretchAllOk: "Пропорции файлов совпадают с заказом",
+    layoutStretchUnchecked: (n: number) => `Пропорции не проверены: ${ruFilesCount(n)}`,
     layoutRollPickerTitle: "Рулон для печати",
     layoutRollCost: (m: number, mdl: number) => `${m.toFixed(2)} м · ~${mdl} MDL стоимость материала`,
     layoutRollBest: "Выгоднее",

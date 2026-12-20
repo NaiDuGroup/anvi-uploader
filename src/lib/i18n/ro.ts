@@ -2685,6 +2685,16 @@ export const ro: TranslationDictionary = {
     layoutSheetsSaved: (n: number) => `Economie: ${n} ${n === 1 ? "coală" : "coli"}`,
     layoutRotateHint: "Apăsați pe un dreptunghi pentru a roti sau anula",
     layoutResetPins: "Resetează rotirile",
+    layoutStretchTitle: (n: number) =>
+      `Proporțiile nu corespund comenzii: ${n} ${n === 1 ? "machetă" : "machete"}`,
+    layoutStretchRow: (file: string, order: string, pct: number) =>
+      `fișier ${file}, în comandă ${order} — va fi întins cu ${pct}%`,
+    layoutStretchHint:
+      "PDF-ul întinde un astfel de fișier la dimensiunea din comandă. Verificați dimensiunea în comandă sau cereți clientului alt fișier.",
+    layoutStretchTile: (label: string, pct: number) => `${label}: fișierul va fi întins cu ${pct}%`,
+    layoutStretchChecking: "Se verifică proporțiile fișierelor…",
+    layoutStretchAllOk: "Proporțiile fișierelor corespund comenzii",
+    layoutStretchUnchecked: (n: number) => `Proporții neverificate: ${roFilesCount(n)}`,
     layoutRollPickerTitle: "Rola pentru tipar",
     layoutRollCost: (m: number, mdl: number) => `${m.toFixed(2)} m · ~${mdl} MDL cost material`,
     layoutRollBest: "Mai avantajos",
