@@ -204,3 +204,16 @@ export function replySnippet(text: string, max = 80): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 }
+
+/**
+ * «Чат с клиентом» guard: does this text look like an internal note — it
+ * starts with «@», names a staff member as «@Имя» or calls «@цех»? The panel
+ * then asks before it goes to the client.
+ */
+export function looksLikeInternalNote(text: string, staffNames: readonly string[]): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (t.startsWith("@")) return true;
+  if (textMentionsWorkshop(t)) return true;
+  return staffNames.some((n) => n.trim().length > 0 && textMentionsName(t, n));
+}

@@ -15,6 +15,8 @@ export interface CabinetOrdersSummary {
   statuses: string[];
   /** Orders waiting for the customer's new layout (all pages). */
   needsLayoutCount?: number;
+  /** Orders with unread studio messages (all pages). */
+  unreadOrderCount?: number;
 }
 
 export interface CabinetOrdersResponse {

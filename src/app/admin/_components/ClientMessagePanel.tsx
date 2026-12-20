@@ -2,12 +2,14 @@
 
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageCircle, X, Send } from "lucide-react";
+import { X, Send, Eye, MessageSquareLock } from "lucide-react";
+import { ClientChatIcon, CLIENT_CHAT_TONE } from "@/components/discussions/channelIcons";
+import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
+import { looksLikeInternalNote } from "@/lib/comments/mentions";
 import type { ClientMessageDTO } from "@/lib/clientMessages";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
@@ -43,6 +45,7 @@ export default function ClientMessagePanel({
   headerExtra,
   onLoaded,
   topSlot,
+  onMoveToComments,
 }: {
   orderId: string;
   orderNumber: number;
@@ -56,6 +59,12 @@ export default function ClientMessagePanel({
   onLoaded?: () => void;
   /** Shown under the header (Входящие: «О заказе»). */
   topSlot?: ReactNode;
+  /**
+   * «Перенести в комментарии» of the internal-note guard: the page opens the
+   * order's internal comments with this text in the composer. Without it the
+   * guard offers only «send anyway» / cancel.
+   */
+  onMoveToComments?: (text: string) => void;
 }) {
   const inline = variant === "inline";
   useBodyScrollLock(!inline);
@@ -73,6 +82,20 @@ export default function ClientMessagePanel({
   const locale = useLanguageStore((s) => s.locale);
   /** Why the last send failed; the typed text stays in the input. */
   const [sendError, setSendError] = useState<string | null>(null);
+  /** Staff names: «@Имя» in the text means it was probably meant for the internal comments. */
+  const [staffNames, setStaffNames] = useState<string[]>([]);
+  /** The internal-note guard is asking (the typed text waits). */
+  const [guardOpen, setGuardOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let alive = true;
+    void loadMentionableStaff().then((d) => {
+      if (alive) setStaffNames((d.staff ?? []).map((u) => u.name));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -141,12 +164,18 @@ export default function ClientMessagePanel({
   const canSend =
     (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
 
-  const handleSend = async () => {
+  const handleSend = async (opts: { confirmed?: boolean } = {}) => {
     const trimmed = text.trim();
     if (!canSend) {
       if (photos.uploading) setSendError(t.inbox.photoUploading);
       return;
     }
+    // «@Иван проверь файл» is an internal note: ask before the client gets it.
+    if (!opts.confirmed && looksLikeInternalNote(trimmed, staffNames)) {
+      setGuardOpen(true);
+      return;
+    }
+    setGuardOpen(false);
     setSending(true);
     setSendError(null);
     try {
@@ -197,17 +226,29 @@ export default function ClientMessagePanel({
         {viewer ? (
           <PhotoViewer photos={viewer.photos} index={viewer.index} t={t.inbox} onClose={() => setViewer(null)} />
         ) : null}
-        <div className="flex items-center justify-between gap-2 border-b bg-gray-50 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <MessageCircle className="h-5 w-5 shrink-0 text-blue-500" />
-            <h2 className="truncate font-semibold text-gray-900">
-              {t.admin.clientChat} — #{String(orderNumber).padStart(4, "0")}
-            </h2>
+        <div className={cn("flex items-center justify-between gap-2 border-b px-4 py-3", CLIENT_CHAT_TONE.strip)}>
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <ClientChatIcon className={cn("h-5 w-5 shrink-0", CLIENT_CHAT_TONE.icon)} aria-hidden />
+              <h2 className="truncate font-semibold text-gray-900">
+                {t.admin.clientChat} — #{String(orderNumber).padStart(4, "0")}
+              </h2>
+            </div>
+            {/* Everything here goes to the client — unlike the internal comments. */}
+            <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-emerald-800" data-testid="client-chat-strip">
+              <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {t.inbox.clientChatStrip}
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {headerExtra}
             {!inline ? (
-              <button type="button" onClick={onClose} className="shrink-0 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t.inbox.back}
+                className="shrink-0 rounded-lg p-1 text-emerald-800 transition-colors hover:bg-emerald-100"
+              >
                 <X className="h-5 w-5" />
               </button>
             ) : null}
@@ -240,7 +281,7 @@ export default function ClientMessagePanel({
               <div
                 className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
                   msg.isStaff
-                    ? `rounded-br-md ${OWN_BUBBLE_CLASS}`
+                    ? `rounded-br-md ${CLIENT_CHAT_TONE.ownBubble}`
                     : "rounded-bl-md bg-gray-100 text-gray-900"
                 }`}
               >
@@ -286,23 +327,92 @@ export default function ClientMessagePanel({
             ) : null}
           </div>
         ) : null}
-        <div className="flex gap-2 border-t px-4 py-3">
-          <AttachPhotoButton t={t.inbox} onFiles={photos.addFiles} />
-          <input
-            onPaste={photos.onPaste}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
+        {guardOpen ? (
+          <div
+            role="alertdialog"
+            aria-labelledby={`client-guard-${orderId}`}
+            data-testid="client-chat-internal-guard"
+            className="border-t border-amber-300 bg-amber-50 px-4 py-3"
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Escape") {
                 e.preventDefault();
-                handleSend();
+                setGuardOpen(false);
+                inputRef.current?.focus();
               }
             }}
-            placeholder={t.admin.clientChatPlaceholder}
+          >
+            <p id={`client-guard-${orderId}`} className="text-sm font-medium text-amber-950">
+              {t.inbox.internalGuardText}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {onMoveToComments ? (
+                <Button
+                  size="sm"
+                  autoFocus
+                  onClick={() => {
+                    const draft = text.trim();
+                    setGuardOpen(false);
+                    setText("");
+                    onMoveToComments(draft);
+                  }}
+                  className="gap-1"
+                >
+                  <MessageSquareLock className="h-4 w-4" aria-hidden />
+                  {t.inbox.internalGuardMove}
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="outline"
+                autoFocus={!onMoveToComments}
+                onClick={() => void handleSend({ confirmed: true })}
+                className="border-emerald-400 text-emerald-900 hover:bg-emerald-50"
+              >
+                {t.inbox.internalGuardSend}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setGuardOpen(false);
+                  inputRef.current?.focus();
+                }}
+              >
+                {t.inbox.internalGuardCancel}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        <div className="flex gap-2 border-t border-emerald-200 px-4 py-3">
+          <AttachPhotoButton t={t.inbox} onFiles={photos.addFiles} />
+          <input
+            ref={inputRef}
+            onPaste={photos.onPaste}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (guardOpen) setGuardOpen(false);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && guardOpen) {
+                e.preventDefault();
+                setGuardOpen(false);
+                return;
+              }
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            placeholder={t.inbox.clientChatComposer}
+            aria-label={t.inbox.clientChatComposer}
             maxLength={1000}
-            className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gold"
+            className={cn(
+              "flex-1 rounded-lg border-2 bg-white px-3 py-2 text-sm placeholder:text-gray-500 focus:outline-none focus:ring-1",
+              CLIENT_CHAT_TONE.input,
+            )}
           />
-          <Button size="sm" onClick={handleSend} disabled={!canSend}>
+          <Button size="sm" onClick={() => void handleSend()} disabled={!canSend} aria-label={t.cabinet.messageSend}>
             <Send className="h-4 w-4" />
           </Button>
         </div>

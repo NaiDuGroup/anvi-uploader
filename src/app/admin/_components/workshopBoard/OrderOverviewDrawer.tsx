@@ -9,12 +9,12 @@ import {
   Flame,
   Loader2,
   LocateFixed,
-  MessageCircle,
   Pencil,
   Send,
   UserCheck,
   X,
 } from "lucide-react";
+import { InternalCommentsIcon } from "@/components/discussions/channelIcons";
 import { LineThreadChip } from "../commentThreads/ThreadParts";
 import { onLineThreadsChanged, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
 import { cn } from "@/lib/utils";
@@ -243,7 +243,7 @@ export function OrderOverviewDrawer({
                     className="h-7 gap-1 px-2 text-xs"
                     title={p.openComments}
                   >
-                    <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                    <InternalCommentsIcon className="h-3.5 w-3.5" aria-hidden />
                     {p.comments(loaded.order.commentCount)}
                   </Button>
                 </div>

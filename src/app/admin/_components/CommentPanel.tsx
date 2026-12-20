@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { MessageCircle, X, Send, Pencil, Trash2, Check, Reply } from "lucide-react";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
+import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import { messagePreviewText, type AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
@@ -84,21 +85,7 @@ interface CommentMessage {
 
 type ReplyDraft = { id: string; userName: string; snippet: string; orderLineId: string | null };
 
-/** Mentionable staff, loaded once per page (the list rarely changes). */
-let staffCache: Promise<{ staff: MentionCandidate[]; meId: string | null }> | null = null;
-export function loadMentionableStaff() {
-  if (!staffCache) {
-    staffCache = fetch("/api/comments/mentionable")
-      .then((r) => (r.ok ? r.json() : { staff: [], meId: null }))
-      .catch(() => ({ staff: [], meId: null }));
-    // A failed load is retried on the next panel open.
-    void staffCache.then((d) => {
-      if (!d.staff?.length) staffCache = null;
-    });
-  }
-  return staffCache;
-}
-
+export { loadMentionableStaff };
 
 /** Message text with «@Имя» as gold chips. Plain React text nodes only — never HTML. */
 export function MentionText({
@@ -201,6 +188,7 @@ export default function CommentPanel({
   onActiveLineChange,
   lineRequest,
   hideThreadChips = false,
+  initialText = "",
 }: {
   orderId: string;
   orderNumber: number;
@@ -212,6 +200,8 @@ export default function CommentPanel({
   onActiveLineChange?: (lineId: string | null) => void;
   /** Входящие: «О заказе» lists the threads itself, so the chip row would only repeat it. */
   hideThreadChips?: boolean;
+  /** Draft to start with (moved here from the client chat by «Перенести в комментарии»). */
+  initialText?: string;
   /** Switch to a thread from outside (Входящие «О заказе» line); `n` changes per request. */
   lineRequest?: { lineId: string | null; n: number } | null;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
@@ -250,7 +240,7 @@ export default function CommentPanel({
   }>({ activeLine: initialLineId, lineIds: null, messages: [], reads: {}, meId: null });
   const [targetLine, setTargetLine] = useState<string | null>(initialLineId);
   const [threadBusy, setThreadBusy] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [sending, setSending] = useState(false);
   const locale = useLanguageStore((s) => s.locale);
   /** Why the last send / edit / delete failed (typed text and edit mode are kept). */
@@ -267,6 +257,16 @@ export default function CommentPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const editInputRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // A draft moved here from the client chat: ready to send, caret at the end.
+  useEffect(() => {
+    if (!initialText) return;
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [initialText]);
 
   // «Ответить» + «@» autocomplete.
   const [replyDraft, setReplyDraft] = useState<ReplyDraft | null>(null);

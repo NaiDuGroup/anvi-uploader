@@ -59,7 +59,6 @@ import {
   StickyNote,
   X,
   MessageCircle,
-  MessagesSquare,
   Send,
   Plus,
   Trash2,
@@ -88,6 +87,7 @@ import {
   MoreHorizontal,
   Repeat2,
 } from "lucide-react";
+import { ClientChatIcon, InternalCommentsIcon } from "@/components/discussions/channelIcons";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { OrderStatus } from "@/lib/validations";
 import { ORDER_STATUSES } from "@/lib/validations";
@@ -355,6 +355,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const [commentOrderId, setCommentOrderIdRaw] = useState<string | null>(null);
   /** Thread the comment panel opens on (a line's «Ветка» chip); null = «Весь заказ». */
   const [commentLineId, setCommentLineId] = useState<string | null>(null);
+  /** Draft moved from the client chat («Перенести в комментарии»). */
+  const [commentDraft, setCommentDraft] = useState("");
   const setCommentOrderId = useCallback((id: string | null) => {
     setCommentLineId(null);
     setCommentOrderIdRaw(id);
@@ -1376,9 +1378,11 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
           orderId={commentOrderId}
           orderNumber={commentOrder.orderNumber}
           initialLineId={commentLineId}
+          initialText={commentDraft}
           t={t}
           onClose={() => {
             setCommentOrderId(null);
+            setCommentDraft("");
             // Background refresh is enough here: avoid full-list loading flash.
             fetchOrders(true).catch(() => {});
           }}
@@ -1393,6 +1397,12 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
           onClose={() => {
             setClientChatOrderId(null);
             fetchOrders(true).catch(() => {});
+          }}
+          onMoveToComments={(draft) => {
+            const id = clientChatOrderId;
+            setClientChatOrderId(null);
+            setCommentDraft(draft);
+            setCommentOrderId(id);
           }}
         />
       )}
@@ -2520,10 +2530,10 @@ function AdminOrderCard({
               ? "border-blue-300 bg-blue-50 text-blue-700"
               : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50",
           )}
-          title={t.admin.comments}
-          aria-label={t.admin.comments}
+          title={t.inbox.internalCommentsTitle}
+          aria-label={t.inbox.internalCommentsTitle}
         >
-          <MessageCircle className="h-4 w-4" aria-hidden />
+          <InternalCommentsIcon className="h-4 w-4" aria-hidden />
           {order.commentCount > 0 && (
             <span
               className={cn(
@@ -2542,13 +2552,13 @@ function AdminOrderCard({
           className={cn(
             "relative inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors",
             order.unreadClientMessageCount > 0
-              ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-              : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50",
+              ? "border-emerald-400 bg-emerald-50 text-emerald-800"
+              : "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50",
           )}
           title={t.admin.clientChatButton}
           aria-label={t.admin.clientChatButton}
         >
-          <MessagesSquare className="h-4 w-4" aria-hidden />
+          <ClientChatIcon className="h-4 w-4" aria-hidden />
           {order.clientMessageCount > 0 && (
             <span
               className={cn(
@@ -2798,9 +2808,10 @@ const OrderTable = memo(function OrderTable({
                             ? "hover:bg-blue-100 animate-bounce"
                             : "hover:bg-gray-100"
                         }`}
-                        title={t.admin.comments}
+                        title={t.inbox.internalCommentsTitle}
+                        aria-label={t.inbox.internalCommentsTitle}
                       >
-                        <MessageCircle className={`w-4 h-4 ${
+                        <InternalCommentsIcon className={`w-4 h-4 ${
                           order.unreadCommentCount > 0 ? "text-blue-600" : "text-gray-400"
                         }`} />
                         {order.commentCount > 0 && (
@@ -2822,9 +2833,10 @@ const OrderTable = memo(function OrderTable({
                             : "hover:bg-gray-100"
                         }`}
                         title={t.admin.clientChatButton}
+                        aria-label={t.admin.clientChatButton}
                       >
-                        <MessagesSquare className={`w-4 h-4 ${
-                          order.unreadClientMessageCount > 0 ? "text-emerald-600" : "text-gray-400"
+                        <ClientChatIcon className={`w-4 h-4 ${
+                          order.unreadClientMessageCount > 0 ? "text-emerald-700" : "text-emerald-600"
                         }`} />
                         {order.clientMessageCount > 0 && (
                           <span className={`absolute -top-1 -right-1 text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1 ${
@@ -3257,9 +3269,10 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                     ? "hover:bg-blue-100 animate-bounce"
                     : "hover:bg-gray-100"
                 }`}
-                title={t.admin.comments}
+                title={t.inbox.internalCommentsTitle}
+                aria-label={t.inbox.internalCommentsTitle}
               >
-                <MessageCircle className={`w-4 h-4 ${
+                <InternalCommentsIcon className={`w-4 h-4 ${
                   order.unreadCommentCount > 0 ? "text-blue-600" : "text-gray-400"
                 }`} />
                 {order.commentCount > 0 && (

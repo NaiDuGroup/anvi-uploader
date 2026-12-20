@@ -36,6 +36,7 @@ import {
 } from "@/lib/orderPagination";
 import {
   CABINET_NEEDS_LAYOUT_FILTER,
+  CABINET_UNREAD_FILTER,
   CABINET_ORDER_SORTS,
   CABINET_ORDER_SORT_DEFAULT_DIR,
   CABINET_PICKUP_FILTER,
@@ -109,12 +110,16 @@ type OrderRow = {
 };
 
 /** The list's status filter: a status, the pickup quick filter or «Нужен новый макет». */
-type ListStatusFilter = "" | CabinetStatusFilter | typeof CABINET_NEEDS_LAYOUT_FILTER;
+type ListStatusFilter =
+  | ""
+  | CabinetStatusFilter
+  | typeof CABINET_NEEDS_LAYOUT_FILTER
+  | typeof CABINET_UNREAD_FILTER;
 
 /** `?status=` values the list accepts from a link (the shell banner → `needsLayout`). */
 function statusFilterFromUrl(raw: string | null): ListStatusFilter | null {
   if (!raw) return null;
-  if (raw === CABINET_NEEDS_LAYOUT_FILTER || raw === CABINET_PICKUP_FILTER) return raw;
+  if (raw === CABINET_NEEDS_LAYOUT_FILTER || raw === CABINET_PICKUP_FILTER || raw === CABINET_UNREAD_FILTER) return raw;
   return (CLIENT_VISIBLE_STATUSES as readonly string[]).includes(raw) ? (raw as ClientVisibleStatus) : null;
 }
 
@@ -382,6 +387,7 @@ export default function OrdersListClient({
             locale={locale}
             availableStatuses={availableStatuses}
             needsLayoutCount={summary?.needsLayoutCount ?? 0}
+            unreadOrderCount={summary?.unreadOrderCount ?? 0}
             statusFilter={statusFilter}
             onStatusChange={(s) => {
               setStatusFilter(s);
@@ -574,6 +580,7 @@ function FiltersToolbar({
   locale,
   availableStatuses,
   needsLayoutCount,
+  unreadOrderCount,
   statusFilter,
   onStatusChange,
   search,
@@ -591,6 +598,7 @@ function FiltersToolbar({
   locale: string;
   availableStatuses: ClientVisibleStatus[];
   needsLayoutCount: number;
+  unreadOrderCount: number;
   statusFilter: ListStatusFilter;
   onStatusChange: (s: ListStatusFilter) => void;
   search: string;
@@ -642,6 +650,24 @@ function FiltersToolbar({
             <FilePen className="h-3.5 w-3.5" aria-hidden />
             {t.layoutIssue.cabinetFilter}
             {needsLayoutCount > 0 ? <span className="tabular-nums">· {needsLayoutCount}</span> : null}
+          </button>
+        ) : null}
+        {/* Orders with new studio messages (the cabinet toast «Новые сообщения в N заказах» opens this). */}
+        {unreadOrderCount > 0 || statusFilter === CABINET_UNREAD_FILTER ? (
+          <button
+            type="button"
+            data-testid="cabinet-filter-unread"
+            onClick={() => onStatusChange(CABINET_UNREAD_FILTER)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 transition-colors",
+              statusFilter === CABINET_UNREAD_FILTER
+                ? "bg-blue-600 text-white ring-blue-600"
+                : "bg-blue-50 text-blue-800 ring-blue-200 hover:bg-blue-100",
+            )}
+          >
+            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+            {t.cabinet.filterUnreadMessages}
+            {unreadOrderCount > 0 ? <span className="tabular-nums">· {unreadOrderCount}</span> : null}
           </button>
         ) : null}
         {/* Quick filter: everything that can be picked up (workshop or studio). */}

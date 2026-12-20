@@ -28,7 +28,8 @@ import type { TranslationDictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { useCabinetUnread, type CabinetLayoutIssueOrder } from "@/lib/swr";
-import { CABINET_NEEDS_LAYOUT_FILTER } from "@/lib/cabinetOrdersList";
+import { CABINET_NEEDS_LAYOUT_FILTER, CABINET_UNREAD_FILTER, cabinetOrderChatHref } from "@/lib/cabinetOrdersList";
+import { snippetOrPhoto, toastPlanFor, type UnreadOrderNotice } from "@/lib/discussions/unreadSnippets";
 import { getInitials } from "@/lib/initials";
 import { playNotificationSound } from "@/lib/notificationSound";
 import CabinetFooter, { type CabinetFooterData } from "./CabinetFooter";
@@ -98,17 +99,54 @@ export default function CabinetShellClient({
   const displayName = user.displayName || user.name;
 
   // Cabinet-wide unread studio-message indicator + sound on increase.
-  const { totalUnread, layoutIssueOrders } = useCabinetUnread();
+  const { totalUnread, unreadOrders, layoutIssueOrders } = useCabinetUnread();
   const layoutIssueCount = layoutIssueOrders.length;
   const layoutHref = layoutIssueHref(layoutIssueOrders);
-  const prevUnreadRef = useRef<number | null>(null);
+  // A new studio message: sound + a toast that says which order and what («#17958: текст…»)
+  // and opens that chat; several orders at once → the list of orders with new messages.
+  const prevUnreadOrdersRef = useRef<readonly UnreadOrderNotice[] | null>(null);
+  const pathnameRef = useRef(pathname);
   useEffect(() => {
-    if (prevUnreadRef.current !== null && totalUnread > prevUnreadRef.current) {
-      playNotificationSound();
-      toast(t.cabinet.newMessageToast);
-    }
-    prevUnreadRef.current = totalUnread;
-  }, [totalUnread, t]);
+    pathnameRef.current = pathname;
+  }, [pathname]);
+  useEffect(() => {
+    if (unreadOrders === null) return;
+    const plan = toastPlanFor(prevUnreadOrdersRef.current, unreadOrders);
+    prevUnreadOrdersRef.current = unreadOrders;
+    if (plan.kind === "none") return;
+    playNotificationSound();
+    // Already on that order's page: its banner / chat shows it, no toast on top.
+    if (plan.kind === "one" && pathnameRef.current === `/cabinet/orders/${plan.order.orderId}`) return;
+    const href =
+      plan.kind === "one" ? cabinetOrderChatHref(plan.order.orderId) : `/cabinet/orders?status=${CABINET_UNREAD_FILTER}`;
+    const title =
+      plan.kind === "one"
+        ? `#${String(plan.order.orderNumber).padStart(4, "0")}`
+        : t.cabinet.newMessagesInOrders(plan.orders);
+    const body = plan.kind === "one" ? snippetOrPhoto(plan.order, t.inbox.photo) : t.cabinet.newMessageToast;
+    toast.custom(
+      (id) => (
+        <button
+          type="button"
+          data-testid="cabinet-message-toast"
+          onClick={() => {
+            toast.dismiss(id);
+            router.push(href);
+          }}
+          className="flex w-[min(22rem,calc(100vw-2rem))] items-start gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left shadow-lg hover:bg-gray-50"
+        >
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gold/15">
+            <MessageCircle className="h-4 w-4 text-gray-800" aria-hidden />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-gray-900">{title}</span>
+            <span className="line-clamp-2 block break-words text-sm text-gray-700">{body}</span>
+          </span>
+        </button>
+      ),
+      { duration: 8000 },
+    );
+  }, [unreadOrders, t, router]);
 
   const navigate = (href: string) => {
     startTransition(() => {

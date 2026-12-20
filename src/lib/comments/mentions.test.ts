@@ -3,6 +3,7 @@ import {
   activeMentionQuery,
   filterMentionCandidates,
   insertMention,
+  looksLikeInternalNote,
   mentionedIdsIn,
   mentionedNamesIn,
   replySnippet,
@@ -151,5 +152,21 @@ describe("composer helpers", () => {
     expect(formatWait(10_000, u)).toBe("1 мин");
     expect(formatWait(3 * 3600_000 + 5, u)).toBe("3 ч");
     expect(formatWait(50 * 3600_000, u)).toBe("2 д");
+  });
+});
+
+describe("looksLikeInternalNote («Чат с клиентом» guard)", () => {
+  const staff = ["Иван", "Анна Петрова"];
+  it("asks for a staff «@Имя», «@цех» or a text starting with «@»", () => {
+    expect(looksLikeInternalNote("@Иван проверь файл перед печатью", staff)).toBe(true);
+    expect(looksLikeInternalNote("Готово, передайте @Анна Петрова", staff)).toBe(true);
+    expect(looksLikeInternalNote("@цех можно печатать", staff)).toBe(true);
+    expect(looksLikeInternalNote("  @кто-то", staff)).toBe(true);
+  });
+  it("lets normal client messages through", () => {
+    expect(looksLikeInternalNote("Здравствуйте! Макет готов, посмотрите, пожалуйста.", staff)).toBe(false);
+    expect(looksLikeInternalNote("Иван, ваш заказ готов", staff)).toBe(false);
+    expect(looksLikeInternalNote("пишите на office@anvi.md", staff)).toBe(false);
+    expect(looksLikeInternalNote("", staff)).toBe(false);
   });
 });

@@ -1996,6 +1996,11 @@ export const ru: TranslationDictionary = {
     messagesStudio: "Студия",
     messageEdited: "изменено",
     newMessageToast: "Новое сообщение по вашему заказу",
+    newMessagesInOrders: (n) => `Новые сообщения в ${n} ${n % 10 === 1 && n % 100 !== 11 ? "заказе" : "заказах"}`,
+    studioMessageBanner: (n) =>
+      n === 1 ? "Новое сообщение от студии" : `Новые сообщения от студии: ${n}`,
+    studioMessageBannerGo: "К чату",
+    filterUnreadMessages: "Новые сообщения",
     unreadMessages: "Непрочитанные сообщения",
     orderDetailNotes: "Комментарий",
     orderDetailBack: "К списку заказов",

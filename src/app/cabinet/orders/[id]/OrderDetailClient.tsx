@@ -3,11 +3,14 @@
 import { ruleSizeForFile } from "@/lib/files/lineArtwork";
 import { printSideFromPaperType } from "@/lib/printSides";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { useCabinetOrderDetail, FetchError } from "@/lib/swr";
+import { useCabinetOrderDetail, useCabinetUnread, FetchError, CABINET_UNREAD_KEY } from "@/lib/swr";
+import { mutate as mutateGlobal } from "swr";
+import { snippetOrPhoto, type UnreadOrderNotice } from "@/lib/discussions/unreadSnippets";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowDown,
   FilePen,
   ArrowLeft,
   Calendar,
@@ -115,6 +118,8 @@ import {
 type OrderDetail = {
   id: string;
   orderNumber: number;
+  /** Unread studio messages (from the detail answer). */
+  unreadMessageCount?: number;
   status: OrderStatus;
   productType: string;
   phone: string;
@@ -197,6 +202,18 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
   const { t, locale } = useLanguageStore();
   const { order: rawOrder, error: orderError, mutate: mutateOrder } = useCabinetOrderDetail(orderId);
   const order = rawOrder as OrderDetail | null;
+  // Unread studio messages of this order (shared with the header badge): the banner at the top.
+  const { unreadOrders } = useCabinetUnread();
+  const unreadHere = unreadOrders?.find((o) => o.orderId === orderId) ?? null;
+  // Opened from a notice (`#order-chat`): scroll to the chat once the page is there.
+  const hashScrolledRef = useRef(false);
+  const orderLoaded = order !== null;
+  useEffect(() => {
+    if (!orderLoaded || hashScrolledRef.current) return;
+    if (window.location.hash !== `#${ORDER_CHAT_SECTION_ID}`) return;
+    hashScrolledRef.current = true;
+    requestAnimationFrame(() => scrollToOrderChat());
+  }, [orderLoaded]);
   const notFound = orderError instanceof FetchError && orderError.status === 404;
   const [previewFile, setPreviewFile] = useState<CabinetPreviewFile | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -563,6 +580,8 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
         </p>
       ) : null}
 
+      {unreadHere ? <StudioMessageBanner notice={unreadHere} t={t} /> : null}
+
       {flaggedIndexes.length > 0 ? (
         <LayoutIssueCallout
           orderNumber={order.orderNumber}
@@ -636,7 +655,7 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
               format={(iso) => shortDateFormatter.format(new Date(iso))}
             />
           ) : null}
-          <OrderMessagesSection orderId={order.id} t={t} locale={locale} />
+          <OrderMessagesSection orderId={order.id} t={t} locale={locale} hasUnread={unreadHere !== null || (order.unreadMessageCount ?? 0) > 0} />
         </div>
       </div>
 
@@ -690,6 +709,38 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
  * Top-of-page red callout while a position waits for the customer's new file:
  * names the position(s) and scrolls to the first one.
  */
+/** Scroll to the order chat (no focus: on a phone that would pop the keyboard). */
+function scrollToOrderChat(): void {
+  document.getElementById(ORDER_CHAT_SECTION_ID)?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/**
+ * «Новое сообщение от студии ↓» near the top of the order page (on a phone the
+ * chat sits below all lines): the start of the newest message; a tap scrolls
+ * to the chat. Gone once the chat has been read.
+ */
+function StudioMessageBanner({ notice, t }: { notice: UnreadOrderNotice; t: T }) {
+  const snippet = snippetOrPhoto(notice, t.inbox.photo);
+  return (
+    <button
+      type="button"
+      onClick={scrollToOrderChat}
+      data-testid="cabinet-order-message-banner"
+      className="flex w-full items-start gap-3 rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 text-left text-blue-950 transition-colors hover:bg-blue-100"
+    >
+      <MessageCircle className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold">{t.cabinet.studioMessageBanner(notice.count)}</span>
+        {snippet ? <span className="line-clamp-2 block break-words text-sm text-blue-900">{snippet}</span> : null}
+      </span>
+      <span className="inline-flex shrink-0 items-center gap-1 self-center rounded-md bg-blue-700 px-2.5 py-1.5 text-xs font-semibold text-white">
+        {t.cabinet.studioMessageBannerGo}
+        <ArrowDown className="h-3.5 w-3.5" aria-hidden />
+      </span>
+    </button>
+  );
+}
+
 function LayoutIssueCallout({
   orderNumber,
   total,
@@ -1122,15 +1173,28 @@ function localizedName(
 /*  Client <-> studio messages                                                 */
 /* -------------------------------------------------------------------------- */
 
+/** The chat was read: header badge, this page's banner and the list chips update now, not at their next poll. */
+function refreshUnreadEverywhere(): void {
+  void mutateGlobal(CABINET_UNREAD_KEY);
+  void mutateGlobal((key) => typeof key === "string" && key.startsWith("/api/cabinet/orders"));
+}
+
 function OrderMessagesSection({
   orderId,
   t,
   locale,
+  hasUnread,
 }: {
   orderId: string;
   t: T;
   locale: string;
+  /** Unread studio messages here: reading the chat must refresh the badges at once. */
+  hasUnread: boolean;
 }) {
+  const hasUnreadRef = useRef(hasUnread);
+  useEffect(() => {
+    hasUnreadRef.current = hasUnread;
+  }, [hasUnread]);
   const [messages, setMessages] = useState<ClientMessageDTO[] | null>(null);
   /** When the studio first saw the client's last message (never who). */
   const [receipt, setReceipt] = useState<{ messageId: string; seenAt: string | null } | null>(null);
@@ -1172,6 +1236,10 @@ function OrderMessagesSection({
         };
         setMessages(data.messages);
         setReceipt(data.receipt);
+        if (seen && hasUnreadRef.current) {
+          hasUnreadRef.current = false;
+          refreshUnreadEverywhere();
+        }
       }
     } catch {
       /* ignore polling errors */
@@ -1246,6 +1314,11 @@ function OrderMessagesSection({
       if (res.ok) {
         const msg = (await res.json()) as ClientMessageDTO;
         stick.forceNext();
+        // Writing reads the chat too.
+        if (hasUnreadRef.current) {
+          hasUnreadRef.current = false;
+          refreshUnreadEverywhere();
+        }
         setMessages((prev) => [...(prev ?? []), msg]);
         setText("");
         photos.clear();

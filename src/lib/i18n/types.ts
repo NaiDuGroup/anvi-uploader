@@ -2145,6 +2145,13 @@ export interface TranslationDictionary {
     messageEdited: string;
     /** Toast + badge for new unread studio messages in the cabinet. */
     newMessageToast: string;
+    /** Toast: new studio messages in several orders at once («Новые сообщения в 3 заказах»). */
+    newMessagesInOrders: (orders: number) => string;
+    /** Order page banner: unread studio message(s), click scrolls to the chat. */
+    studioMessageBanner: (count: number) => string;
+    studioMessageBannerGo: string;
+    /** Orders list quick filter: orders with unread studio messages. */
+    filterUnreadMessages: string;
     unreadMessages: string;
     /** Per-file action buttons on the cabinet order detail screen. */
     orderFilePreview: string;

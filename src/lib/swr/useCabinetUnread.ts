@@ -3,6 +3,7 @@
 import useSWR from "swr";
 import { fetcher } from "./fetcher";
 import { usePollingAllowed, useRefreshOnResume } from "@/hooks/useIdlePolling";
+import type { UnreadOrderNotice } from "@/lib/discussions/unreadSnippets";
 
 /** A live order of the customer with a «Нужен макет» line (oldest flag first). */
 export interface CabinetLayoutIssueOrder {
@@ -15,6 +16,8 @@ export interface CabinetLayoutIssueOrder {
 
 interface CabinetUnreadResponse {
   totalUnread: number;
+  /** Per order the newest unread studio message (snippet, never who). Newest first. */
+  unreadOrders?: UnreadOrderNotice[];
   layoutIssueOrders?: CabinetLayoutIssueOrder[];
 }
 
@@ -22,6 +25,7 @@ interface CabinetUnreadResponse {
 export const CABINET_UNREAD_KEY = "/api/cabinet/unread";
 
 const NO_LAYOUT_ISSUES: CabinetLayoutIssueOrder[] = [];
+const NO_UNREAD_ORDERS: UnreadOrderNotice[] = [];
 
 /**
  * Polls the total number of unread studio messages for the logged-in customer.
@@ -44,6 +48,8 @@ export function useCabinetUnread() {
 
   return {
     totalUnread: data?.totalUnread ?? 0,
+    /** Orders with unread studio messages (toast, order page banner); null before the first answer. */
+    unreadOrders: data ? (data.unreadOrders ?? NO_UNREAD_ORDERS) : null,
     /** Orders waiting for the customer's new layout (red banner + «Заказы» badge). */
     layoutIssueOrders: data?.layoutIssueOrders ?? NO_LAYOUT_ISSUES,
     mutate,
