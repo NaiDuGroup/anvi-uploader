@@ -28,7 +28,11 @@ import { constructorT } from "@/lib/studio/i18n.constructor";
 import { StudioHostAction, StudioHostChoice, StudioHostInkNote, StudioHostUndo, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioPillowFormat, StudioPillowSides } from "./StudioPillowSides";
 import { StudioPuzzleEdgeNote, StudioPuzzleFormat } from "./StudioPuzzleFormat";
-import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
+import { PICTURE_ASPECT, StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
+import { StudioLive3DLazy } from "./StudioLive3DLazy";
+import { useIsMagicMug } from "./StudioMugViewBar";
+import { MUG_VIEWS, mugViewU } from "@/lib/studio/mugViews";
+import { use3dAvailable } from "@/lib/studio/webgl";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
 import { dpiLevel } from "./StudioPanels";
@@ -77,6 +81,13 @@ export function StudioPersonalise({
   // Opens turned like the template thumbnail (towards the photos); the buttons turn it a quarter at a time.
   const [auto] = useState<number>(() => (radiusMm ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
   const [view, setView] = useState<0 | 1 | 2 | null>(null);
+  // A mug with a 3D model: the live 3D of «Verifică» in place of the drawing (the drawing stays without WebGL).
+  const can3d: boolean = use3dAvailable();
+  const mug3d: boolean = api.kind === "mug" && api.item?.has3dPreview !== false && can3d;
+  // A heat-changing mug: shown hot (the print), as «Verifică» opens it.
+  const magicMug: boolean = useIsMagicMug(api);
+  const [turnN, setTurnN] = useState(0);
+  const viewRequest = useMemo(() => (view == null ? null : { u: mugViewU(api.spec, MUG_VIEWS[view]), n: turnN }), [view, turnN, api.spec]);
   const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
   const quoteLine = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, 1, sides) : null), [api.kind, api.product, api.variant, sides]);
   const quote = useStudioQuote(quoteLine, api.lang, api.variant, 1, sides);
@@ -130,15 +141,37 @@ export function StudioPersonalise({
       {/* Phones: title, a compact picture, then the form; desktop: picture on the left, sticky. */}
       <div className="flex min-w-0 flex-col gap-3 md:sticky md:top-4 md:col-start-1 md:row-span-2 md:row-start-1">
         <div className="mx-auto w-full max-w-[300px] md:max-w-none">
-          <StudioLivePicture
-            doc={api.doc}
-            spec={api.spec}
-            assets={assets}
-            look={look}
-            version={api.version}
-            label={ts("previewAlt")}
-            centerMm={centers ? (view == null ? auto : centers[view]) : undefined}
-          />
+          {mug3d ? (
+            <div
+              className="relative w-full overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)]"
+              style={{ aspectRatio: String(PICTURE_ASPECT.mug) }}
+              data-studio-personalise-3d
+            >
+              <StudioLive3DLazy
+                kind={api.kind}
+                item={api.item}
+                spec={api.spec}
+                doc={api.doc}
+                renderAssets={api.renderAssets}
+                version={api.version}
+                interactive
+                viewRequest={viewRequest}
+                magic={magicMug ? "hot" : null}
+                className="h-full w-full"
+                style={{ position: "absolute", inset: 0 }}
+              />
+            </div>
+          ) : (
+            <StudioLivePicture
+              doc={api.doc}
+              spec={api.spec}
+              assets={assets}
+              look={look}
+              version={api.version}
+              label={ts("previewAlt")}
+              centerMm={centers ? (view == null ? auto : centers[view]) : undefined}
+            />
+          )}
         </div>
         {centers ? (
           <div role="group" aria-label={ts("viewLabel")} className="flex gap-1 self-center rounded-[11px] bg-(--soft) p-1">
@@ -148,7 +181,11 @@ export function StudioPersonalise({
                 type="button"
                 data-studio-view={i}
                 aria-pressed={view === i}
-                onClick={() => setView(i as 0 | 1 | 2)}
+                onClick={() => {
+                  setView(i as 0 | 1 | 2);
+                  // Pressed again after a turn by hand: turn back.
+                  setTurnN((n) => n + 1);
+                }}
                 className={`min-h-10 rounded-lg px-4 text-sm font-bold ${view === i ? "bg-white shadow-sm" : "text-(--muted)"}`}
               >
                 {ts(k)}
