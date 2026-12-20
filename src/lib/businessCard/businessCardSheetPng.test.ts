@@ -8,6 +8,7 @@ import {
   BUSINESS_CARD_SHEET_DPI,
   buildBusinessCardSheetPngs,
   businessCardBlockRectPx,
+  shouldTurnSheetArtwork,
 } from "./businessCardSheetPng";
 
 const layout = computeBusinessCardSheetLayout({
@@ -253,5 +254,91 @@ describe("buildBusinessCardSheetPngs — artwork fit (storefront cards)", { time
   it("fill (studio lines, default) stays as before: stretched over the slot, not turned", async () => {
     expect(await slotPixel("fill", 0.5, 0.1)).toEqual([255, 0, 0]);
     expect(await slotPixel("fill", 0.5, 0.9)).toEqual([0, 0, 255]);
+  });
+});
+
+describe("buildBusinessCardSheetPngs — a vertical design for a horizontal card", { timeout: 60_000 }, () => {
+  // 9 × 5 card (9.4 × 5.4 with bleed) on SRA3: the grid stands upright.
+  const uprightLayout = computeBusinessCardSheetLayout({
+    sheetWidthCm: 32,
+    sheetHeightCm: 45,
+    cardWidthCm: 9.4,
+    cardHeightCm: 5.4,
+  });
+
+  /** The client's file stands (5.4 × 9.4 cm at 300 DPI): top half red, bottom half blue. */
+  async function verticalArtwork(): Promise<Buffer> {
+    const width = cmToPx(5.4, BUSINESS_CARD_SHEET_DPI);
+    const height = cmToPx(9.4, BUSINESS_CARD_SHEET_DPI);
+    const bottom = await sharp({ create: { width, height: height - Math.round(height / 2), channels: 3, background: { r: 0, g: 0, b: 255 } } })
+      .png()
+      .toBuffer();
+    return sharp({ create: { width, height, channels: 3, background: { r: 255, g: 0, b: 0 } } })
+      .composite([{ input: bottom, left: 0, top: Math.round(height / 2) }])
+      .png()
+      .toBuffer();
+  }
+
+  const sheets = new Map<string, Promise<RawImage>>();
+  async function slotPixel(fit: "fill" | "cover" | "contain", fx: number, fy: number) {
+    if (!sheets.has(fit)) {
+      sheets.set(
+        fit,
+        verticalArtwork()
+          .then((buffer) =>
+            buildBusinessCardSheetPngs({ layout: uprightLayout, sides: [{ label: "front", fileName: "v.png", buffer }], artworkFit: fit }),
+          )
+          .then(([front]) => raw(front!.png)),
+      );
+    }
+    const img = await sheets.get(fit)!;
+    const p = uprightLayout.placements[0]!;
+    return pixel(
+      img,
+      cmToPx(p.xCm + p.widthCm * fx, BUSINESS_CARD_SHEET_DPI),
+      cmToPx(p.yCm + p.heightCm * fy, BUSINESS_CARD_SHEET_DPI),
+    );
+  }
+
+  it("the grid stands upright on SRA3", () => {
+    expect(uprightLayout.rotated).toBe(false);
+  });
+
+  // Turned counter-clockwise: the design's top (red) on the card's left, its bottom (blue) on the right —
+  // not squashed (red above blue) and not cut down to its middle.
+  for (const fit of ["fill", "cover", "contain"] as const) {
+    it(`${fit}: the design is turned with the card, not squashed or cut`, async () => {
+      expect(await slotPixel(fit, 0.1, 0.5)).toEqual([255, 0, 0]);
+      expect(await slotPixel(fit, 0.9, 0.5)).toEqual([0, 0, 255]);
+      // Both halves reach the card's long edges.
+      expect(await slotPixel(fit, 0.25, 0.05)).toEqual([255, 0, 0]);
+      expect(await slotPixel(fit, 0.75, 0.95)).toEqual([0, 0, 255]);
+    });
+  }
+});
+
+describe("shouldTurnSheetArtwork", () => {
+  const upright = { widthCm: 9.4, heightCm: 5.4, rotated: false };
+  const turned = { widthCm: 5.4, heightCm: 9.4, rotated: true };
+
+  it("turns a file lying the other way in an upright slot, whatever the fit", () => {
+    for (const fit of ["fill", "cover", "contain"] as const) {
+      expect(shouldTurnSheetArtwork(638, 1110, upright, fit)).toBe(true);
+      expect(shouldTurnSheetArtwork(1110, 638, upright, fit)).toBe(false);
+    }
+  });
+
+  it("leaves a square file upright in an upright slot", () => {
+    for (const fit of ["fill", "cover", "contain"] as const) {
+      expect(shouldTurnSheetArtwork(1200, 1200, upright, fit)).toBe(false);
+    }
+  });
+
+  it("keeps the turned-slot rules: fill by proportions, cover / contain with the card", () => {
+    expect(shouldTurnSheetArtwork(1110, 638, turned, "fill")).toBe(true);
+    expect(shouldTurnSheetArtwork(638, 1110, turned, "fill")).toBe(false);
+    expect(shouldTurnSheetArtwork(1200, 1200, turned, "fill")).toBe(false);
+    expect(shouldTurnSheetArtwork(1200, 1200, turned, "cover")).toBe(true);
+    expect(shouldTurnSheetArtwork(638, 1110, turned, "cover")).toBe(false);
   });
 });

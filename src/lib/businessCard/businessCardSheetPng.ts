@@ -8,10 +8,8 @@
 
 import sharp from "sharp";
 import { cmToPx } from "@/lib/printDimensions";
-import {
-  detectRasterKind,
-  shouldRotateContentForPlacement,
-} from "@/lib/largeFormat/rollLayoutPdfCore";
+import { detectRasterKind } from "@/lib/largeFormat/rollLayoutPdfCore";
+import { shouldTurnArtworkInSlot, type ArtworkSlot } from "@/lib/largeFormat/artworkTurn";
 import { addMissingBleed, artworkLacksBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
 import type { ButtSheetGeometry } from "@/lib/sheetProduct/buttCut";
 import { isPdfArtwork, pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
@@ -111,10 +109,11 @@ function outlineSvg(sheetWidthPx: number, sheetHeightPx: number, rect: PxRect): 
 }
 
 /**
- * Crop / fit: the artwork is placed relative to the card, so on a turned slot
+ * Crop / fit in a TURNED slot: the artwork is placed relative to the card, so
  * it turns with the card unless it is clearly made for the slot's own
  * orientation (a square or landscape face of a landscape card turns too —
- * stretching it would not, which put square art sideways).
+ * stretching it would not, which put square art sideways). Upright slots:
+ * see {@link shouldTurnSheetArtwork}.
  */
 export function shouldTurnArtworkForFit(
   pixelWidth: number,
@@ -126,6 +125,31 @@ export function shouldTurnArtworkForFit(
   const slot = placement.widthCm / placement.heightCm;
   // A tie (square art) turns with the card.
   return Math.abs(Math.log(img * slot)) <= Math.abs(Math.log(img / slot)) + 1e-9;
+}
+
+/**
+ * Business cards, flyers, postcards: does a side's artwork get a quarter turn
+ * in its slot? One rule for the sheet rasters and the postcard cut shape, so
+ * the cut stays on the print.
+ *
+ * - Turned slot: as before — `fill` by proportions, `cover` / `contain` with
+ *   the card ({@link shouldTurnArtworkForFit}).
+ * - Upright slot: a file that clearly lies the other way than the card (a
+ *   vertical design for a horizontal card: the upload check lets it through,
+ *   it is the same card) is turned instead of being squashed (`fill`) or cut
+ *   off (`cover`); nearly square files stay as they are. How the grid happens
+ *   to sit on the sheet no longer decides how the card comes out.
+ */
+export function shouldTurnSheetArtwork(
+  pixelWidth: number,
+  pixelHeight: number,
+  placement: ArtworkSlot,
+  fit: BusinessCardArtworkFit,
+): boolean {
+  if (placement.rotated && fit !== "fill") {
+    return shouldTurnArtworkForFit(pixelWidth, pixelHeight, placement);
+  }
+  return shouldTurnArtworkInSlot(pixelWidth, pixelHeight, placement);
 }
 
 /** The side's artwork as a raster (PDF rendered at 300 DPI); throws for anything else. */
@@ -165,10 +189,7 @@ async function buildSideSheet(
     .toBuffer();
   const meta = await sharp(normalized, SHARP_OPTS).metadata();
   const firstPlacement = layout.placements[0]!;
-  const turnArtwork =
-    artworkFit === "fill"
-      ? shouldRotateContentForPlacement(meta.width ?? 0, meta.height ?? 0, firstPlacement)
-      : shouldTurnArtworkForFit(meta.width ?? 0, meta.height ?? 0, firstPlacement);
+  const turnArtwork = shouldTurnSheetArtwork(meta.width ?? 0, meta.height ?? 0, firstPlacement, artworkFit);
 
   // Rounding can make slots differ by a pixel; resize once per distinct size.
   const cardBySize = new Map<string, Promise<Buffer>>();
@@ -300,10 +321,7 @@ async function buildButtSide(
   const srcW = meta.width ?? 0;
   const srcH = meta.height ?? 0;
   const firstPlacement = layout.placements[0]!;
-  const turnArtwork =
-    artworkFit === "fill"
-      ? shouldRotateContentForPlacement(srcW, srcH, firstPlacement)
-      : shouldTurnArtworkForFit(srcW, srcH, firstPlacement);
+  const turnArtwork = shouldTurnSheetArtwork(srcW, srcH, firstPlacement, artworkFit);
   // Made at the trim size → used whole; otherwise it covers trim + bleed and the bleed is cropped.
   const cropBleedPx = artworkLacksBleed(srcW, srcH, trim, bleedCm) ? 0 : mmToPx(bleedCm * 10);
 

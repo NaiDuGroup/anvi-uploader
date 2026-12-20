@@ -24,10 +24,10 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import type { BusinessCardArtworkFit } from "@/lib/businessCard/businessCardSheetPng";
-import { shouldTurnArtworkForFit } from "@/lib/businessCard/businessCardSheetPng";
+import { shouldTurnSheetArtwork } from "@/lib/businessCard/businessCardSheetPng";
 import { CONTOUR_TRACE_MAX_PX, CUT_VISIBLE_ALPHA, polygonArea, traceAlphaMask, type TracePoint } from "@/lib/cutContour/trace";
 import { cutPixelBudget } from "@/lib/cutContour/pixelBudget";
-import { detectRasterKind, shouldRotateContentForPlacement } from "@/lib/largeFormat/rollLayoutPdfCore";
+import { detectRasterKind } from "@/lib/largeFormat/rollLayoutPdfCore";
 import { artworkLacksBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
 import { isPdfArtwork } from "@/lib/sheetProduct/pdfArtworkToPng";
 
@@ -156,11 +156,7 @@ export function placedArtwork(srcW: number, srcH: number, input: Pick<PostcardCu
     placedW = srcW + 2 * Math.max(1, Math.round((srcW * input.bleedCm) / (landscape ? long : short)));
     placedH = srcH + 2 * Math.max(1, Math.round((srcH * input.bleedCm) / (landscape ? short : long)));
   }
-  const slot = { tileId: "", label: "", xCm: 0, yCm: 0, ...input.placement } as Parameters<typeof shouldRotateContentForPlacement>[2];
-  const turn =
-    input.artworkFit === "fill"
-      ? shouldRotateContentForPlacement(placedW, placedH, slot)
-      : shouldTurnArtworkForFit(placedW, placedH, input.placement);
+  const turn = shouldTurnSheetArtwork(placedW, placedH, input.placement, input.artworkFit);
   return { trimSized, turn };
 }
 
