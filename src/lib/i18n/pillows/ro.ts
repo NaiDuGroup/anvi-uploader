@@ -109,6 +109,28 @@ export const pillowsRo: PillowsDictionary = {
       } rămân câmpuri albe`,
     downloadAnyway: "Descarcă oricum",
     cancelled: "Anulat: PDF-ul nu s-a descărcat, statutele nu s-au schimbat. Corectați fișierele și asamblați din nou",
+    mugProblem: (p) => {
+      switch (p.code) {
+        case "no_price":
+          return "comandă fără preț — stabiliți mai întâi prețul";
+        case "held":
+          return "așteaptă un fișier nou de la client";
+        case "unsupported_file":
+          return `fișierul «${p.fileName}» nu este imagine (trebuie PNG sau JPG)`;
+        case "no_file":
+          return "nu are fișier";
+        case "no_front":
+          return "nu are fișier pentru față";
+        case "no_back":
+          return "nu are fișier pentru verso";
+        case "file_count":
+          return `${p.files} fișiere, ${p.quantity} căni — nu e clar câte din fiecare`;
+        case "no_size":
+          return "poziția nu are mărimea de imprimare — alegeți din nou cana în comandă";
+        case "two_sided":
+          return "imprimare pe două părți: pe desfășurata cănii nu există — asamblați coala manual";
+      }
+    },
     reloadFailed: "Nu s-au putut verifica statutele pe panou. Nu s-a tipărit nimic, încercați din nou",
   },
 };

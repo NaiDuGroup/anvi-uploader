@@ -1,5 +1,6 @@
 import type { LeftOutReason } from "@/lib/workshopBoard/runSheetSectionBatch";
 import type { PillowLineProblem } from "@/lib/pillow/pillowBatch";
+import type { StockMugLineProblem } from "@/lib/workshopBoard/mugBatchFromSection";
 
 /** Assembled stock items («Состав», second side) on the stock card and the pillow A3 sheets of the workshop board. */
 export interface PillowsDictionary {
@@ -93,5 +94,7 @@ export interface PillowsDictionary {
     downloadAnyway: string;
     /** Stopped at the warnings: nothing downloaded or marked. */
     cancelled: string;
+    /** Mug A4 dialog: why a sublimation line on a stock mug is not on the sheets (under `sheets.problemsTitle`). */
+    mugProblem: (problem: StockMugLineProblem) => string;
   };
 }

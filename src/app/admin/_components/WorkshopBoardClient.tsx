@@ -50,6 +50,7 @@ import type {
   BoardSectionKey,
 } from "@/lib/workshopBoard/types";
 import { subcategorySection } from "@/lib/workshopBoard/types";
+import { freshMugTiles, mugSectionProblems } from "@/lib/workshopBoard/mugBatchFromSection";
 import { isUvDtfFacts } from "@/lib/workshopBoard/groupLines";
 import { summarizeSection } from "@/lib/workshopBoard/sectionSummary";
 import {
@@ -1013,10 +1014,18 @@ function QueueItemActions({
   const mugBatch: boolean = item.item === "mug" && section.key === "sublimation_print";
   const fresh: number = useMemo(
     () =>
-      notebookBatch || mugBatch
-        ? freshTileCountOf(item.groups.filter((g) => g.lines[0]?.facts.kind === (notebookBatch ? "notebook" : "mug")))
-        : 0,
-    [notebookBatch, mugBatch, item.groups],
+      notebookBatch
+        ? freshTileCountOf(item.groups.filter((g) => g.lines[0]?.facts.kind === "notebook"))
+        : mugBatch
+          ? // What «Собрать» prints: mug lines and sublimation lines on a stock mug.
+            freshMugTiles({ ...section, groups: item.groups }).length
+          : 0,
+    [notebookBatch, mugBatch, item.groups, section],
+  );
+  /** Stock mug lines that will not go on the sheets: the dialog names them, so it opens for them too. */
+  const mugProblems: number = useMemo(
+    () => (mugBatch ? mugSectionProblems({ ...section, groups: item.groups }).length : 0),
+    [mugBatch, item.groups, section],
   );
   const filmGroup: WorkshopBoardGroup | null = useMemo(
     () => (item.item === "uv_dtf" ? uvDtfFilmGroup(item, t.workshopBoard.queueFilm) : null),
@@ -1051,7 +1060,7 @@ function QueueItemActions({
             const own = subcategorySection(section, "mug", "mug", "mug");
             if (own) handlers.onSendMugSection(own);
           }}
-          disabled={fresh < 1}
+          disabled={fresh < 1 && mugProblems === 0}
           title={fresh < 1 ? t.workshopBoard.sendMugSectionNeedMore : undefined}
           className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
         >

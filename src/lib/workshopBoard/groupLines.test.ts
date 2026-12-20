@@ -1116,6 +1116,33 @@ describe("groupLines (sublimation)", () => {
     ]);
   });
 
+  it("a sublimation line on a stock mug: its print area rides on the facts and its mugs go on the mug sheets", () => {
+    const MUG = {
+      ...KEYCHAIN,
+      id: "00000000-0000-4000-8000-000000000450",
+      itemId: "00000000-0000-4000-8000-000000000451",
+      categoryCode: "mugs",
+      sku: "MC001",
+      printArea: { widthCm: 21, heightCm: 9.6 },
+    };
+    const mugFile = file("smf", "smug", 1, { fileName: "logo.png", paperType: "sublimation" });
+    const sections = groupLines([
+      makeOrder({
+        orderLines: [makeLine({ id: "smug", productType: "sublimation_print", sublimationLineData: data(MUG, 3), files: [mugFile] })],
+        files: [mugFile],
+      }),
+    ]);
+    const subl = sections.find((s) => s.key === "sublimation_print")!;
+    const mugs = subcategorySection(subl, "mug", "mug", "mug")!;
+    const line = mugs.groups[0]!.lines[0]!;
+    expect(line.facts.kind === "sublimation" && line.facts.data.mugPrintSize).toEqual({ widthCm: 21, heightCm: 9.6 });
+    expect(freshMugTiles(mugs).map((t) => [t.orderLineId, t.file.id, t.printSize])).toEqual([
+      ["smug", "smf", { widthCm: 21, heightCm: 9.6 }],
+      ["smug", "smf", { widthCm: 21, heightCm: 9.6 }],
+      ["smug", "smf", { widthCm: 21, heightCm: 9.6 }],
+    ]);
+  });
+
   it("stock blank carries the stock card photo key; client items never do", () => {
     const client = buildSublimationLineData(
       { source: "client", clientItem: { description: "коврик", widthCm: 20, heightCm: 30 }, quantity: 1 },

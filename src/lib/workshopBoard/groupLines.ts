@@ -427,6 +427,8 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
       ...(isFlatSheetCategory(item?.categoryCode) && data.blankSize ? { blankSize: data.blankSize } : {}),
       ...(isFlatSheetCategory(item?.categoryCode) && line.sublimationSheet ? { sheet: line.sublimationSheet } : {}),
       ...(isExactFlatSheetCategory(item?.categoryCode) && puzzleShapeOfSku(item?.sku) ? { shape: puzzleShapeOfSku(item?.sku)! } : {}),
+      // A stock mug goes on the A4 mug sheets at the print area of its card (`stockMugLineTiles`).
+      ...(item?.categoryCode === MUGS_CATEGORY_CODE && data.printSize ? { mugPrintSize: data.printSize } : {}),
       fileCount: line.files.length,
     };
     return { kind: "sublimation", data: facts };

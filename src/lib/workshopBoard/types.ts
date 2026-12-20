@@ -295,6 +295,8 @@ export interface SublimationLineFacts {
   sheet?: "a4" | "a3" | "a3plus";
   /** Puzzles cut out in a shape (the heart, `puzzleShapeOfSku`): the picture is never turned. */
   shape?: PuzzleShape;
+  /** A stock mug («mugs» category): its print area frozen on the line (wrap × height), for the A4 mug sheets. */
+  mugPrintSize?: { widthCm: number; heightCm: number };
   /** Put together with another stock item (pillow insert), e.g. «Наполнитель 40×40 см». */
   componentName?: string;
   /** Artwork files attached to the line. */

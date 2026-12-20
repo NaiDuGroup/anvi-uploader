@@ -108,6 +108,28 @@ export const pillowsEn: PillowsDictionary = {
       }`,
     downloadAnyway: "Download anyway",
     cancelled: "Cancelled: the PDF was not downloaded and no status changed. Fix the files and assemble again",
+    mugProblem: (p) => {
+      switch (p.code) {
+        case "no_price":
+          return "the order has no price — set the price first";
+        case "held":
+          return "waiting for a new file from the client";
+        case "unsupported_file":
+          return `file “${p.fileName}” is not a picture (PNG or JPG needed)`;
+        case "no_file":
+          return "no file";
+        case "no_front":
+          return "no file for the front";
+        case "no_back":
+          return "no file for the back";
+        case "file_count":
+          return `${p.files} files, ${p.quantity} mugs — unclear how many of each to print`;
+        case "no_size":
+          return "the line has no print size — pick the mug in the order again";
+        case "two_sided":
+          return "two-sided print: a mug wrap has no second side — assemble the sheet by hand";
+      }
+    },
     reloadFailed: "Could not check the statuses on the board. Nothing was printed, try again",
   },
 };

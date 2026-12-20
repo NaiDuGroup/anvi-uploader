@@ -10,9 +10,13 @@ import {
   mugTilesOfPrintedLines,
   splitMugTilesIntoSheets,
   packMugTilesIntoSheets,
+  freshMugTiles,
+  mugSectionProblems,
+  stockMugLineTiles,
   type MugBatchTileFromSection,
 } from "./mugBatchFromSection";
 import type {
+  SublimationLineFacts,
   WorkshopBoardFile,
   WorkshopBoardGroup,
   WorkshopBoardLine,
@@ -448,5 +452,92 @@ describe("packMugTilesIntoSheets", () => {
     );
     expect(ids).toEqual([["a", "b"], ["c"]]);
     expect(packMugTilesIntoSheets([])).toEqual([]);
+  });
+});
+
+describe("sublimation lines on a stock mug go on the mug sheets", () => {
+  const STD = { widthCm: 21, heightCm: 9.6 };
+  /** A `sublimation_print` line on a «mugs» stock item, as groupLines builds it. */
+  function stockMug(
+    id: string,
+    orderNumber: number,
+    facts: Partial<SublimationLineFacts>,
+    files: WorkshopBoardFile[],
+    over: Partial<WorkshopBoardLine> = {},
+  ): WorkshopBoardLine {
+    return {
+      ...line({ orderId: `o-${id}`, orderLineId: id, orderNumber, files }),
+      productType: "sublimation_print",
+      facts: {
+        kind: "sublimation",
+        data: {
+          source: "stock",
+          variantId: "v-mug",
+          itemName: "Кружка МС001",
+          sku: "MC001",
+          colorHex: null,
+          categoryCode: "mugs",
+          quantity: 1,
+          fileCount: files.length,
+          mugPrintSize: STD,
+          ...facts,
+        },
+      },
+      ...over,
+    };
+  }
+  /** An uploaded file (a stored key, not a link: links are not pictures to lay out). */
+  const sf = (over: Partial<WorkshopBoardFile> = {}) => file({ fileUrl: "orders/o/mug.png", ...over });
+  const tilesOf = (l: WorkshopBoardLine) => {
+    const res = stockMugLineTiles(l);
+    if (!("tiles" in res)) throw new Error(`problem ${JSON.stringify(res.problem)}`);
+    return res.tiles;
+  };
+
+  it("one file prints on every mug of the line, at the print area frozen on the line", () => {
+    const tiles = tilesOf(stockMug("s1", 7001, { quantity: 3 }, [sf({ id: "a" })]));
+    expect(tiles.map((t) => [t.file.id, t.printSize, t.orderLineId])).toEqual([
+      ["a", STD, "s1"],
+      ["a", STD, "s1"],
+      ["a", STD, "s1"],
+    ]);
+    // A size typed the other way round is read as the wrap (fix «9.6 × 21»).
+    expect(tilesOf(stockMug("s2", 7002, { mugPrintSize: { widthCm: 9.6, heightCm: 21 } }, [sf()]))[0]!.printSize).toEqual(STD);
+  });
+
+  it("several files: one per mug when they add up, else said", () => {
+    expect(tilesOf(stockMug("s1", 1, { quantity: 2 }, [sf({ id: "a" }), sf({ id: "b" })])).map((t) => t.file.id)).toEqual(["a", "b"]);
+    expect(stockMugLineTiles(stockMug("s1", 1, { quantity: 3 }, [sf({ id: "a" }), sf({ id: "b" })]))).toEqual({
+      problem: { code: "file_count", files: 2, quantity: 3 },
+    });
+  });
+
+  it("what cannot be laid out cleanly is named, never guessed", () => {
+    const problem = (l: WorkshopBoardLine) => ("problem" in stockMugLineTiles(l) ? (stockMugLineTiles(l) as { problem: { code: string } }).problem.code : null);
+    expect(problem(stockMug("s1", 1, { mugPrintSize: undefined }, [sf()]))).toBe("no_size");
+    expect(problem(stockMug("s1", 1, { twoSided: true }, [sf()]))).toBe("two_sided");
+    expect(problem(stockMug("s1", 1, {}, [sf({ fileName: "mug.pdf" })]))).toBe("unsupported_file");
+    expect(problem(stockMug("s1", 1, {}, []))).toBe("no_file");
+    expect(problem(stockMug("s1", 1, {}, [sf()], { noPrice: true }))).toBe("no_price");
+  });
+
+  it("flatten, fresh and problems: in board order with the mug lines; lines already printing are skipped", () => {
+    const sec = section([
+      group("CANA-ALB", [line({ orderId: "o1", orderLineId: "mug", orderNumber: 1, files: [file({ id: "m", copies: 2 })] })]),
+      group("subl::v-mug", [
+        stockMug("s1", 2, { quantity: 2 }, [sf({ id: "s" })]),
+        stockMug("pdf", 3, {}, [sf({ id: "p", fileName: "mug.pdf" })]),
+        stockMug("busy", 4, { quantity: 5 }, [sf({ id: "b" })], { status: "WORKSHOP_PRINTING", lineStatus: "PRINTING" }),
+      ]),
+    ]);
+    expect(flattenMugSectionTiles(sec).map((t) => t.file.id)).toEqual(["m", "m", "s", "s", "b", "b", "b", "b", "b"]);
+    expect(freshMugTiles(sec).map((t) => t.file.id)).toEqual(["m", "m", "s", "s"]);
+    expect(packMugTilesIntoSheets(freshMugTiles(sec)).map((sh) => sh.map((t) => t.file.id))).toEqual([
+      ["m", "m"],
+      ["s", "s"],
+    ]);
+    expect(mugSectionProblems(sec)).toEqual([
+      { orderNumber: 3, orderLineId: "pdf", itemName: "Кружка МС001", problem: { code: "unsupported_file", fileName: "mug.pdf" } },
+    ]);
   });
 });

@@ -117,5 +117,27 @@ export const pillowsRu: PillowsDictionary = {
       } останутся белые поля`,
     downloadAnyway: "Скачать всё равно",
     cancelled: "Отменено: PDF не скачан, статусы не менялись. Исправьте файлы и соберите снова",
+    mugProblem: (p) => {
+      switch (p.code) {
+        case "no_price":
+          return "заказ без цены — сначала назначьте цену";
+        case "held":
+          return "ждёт новый файл от клиента";
+        case "unsupported_file":
+          return `файл «${p.fileName}» — не картинка (нужен PNG или JPG)`;
+        case "no_file":
+          return "нет файла";
+        case "no_front":
+          return "нет файла для лица";
+        case "no_back":
+          return "нет файла для оборота";
+        case "file_count":
+          return `файлов ${p.files}, кружек ${p.quantity} — непонятно, сколько печатать каждого`;
+        case "no_size":
+          return "у позиции нет размера печати — выберите кружку в заказе заново";
+        case "two_sided":
+          return "печать с двух сторон: на развёртке кружки так не бывает — соберите лист вручную";
+      }
+    },
   },
 };
