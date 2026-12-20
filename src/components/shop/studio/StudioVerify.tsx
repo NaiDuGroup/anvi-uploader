@@ -28,7 +28,7 @@ import { use3dAvailable } from "@/lib/studio/webgl";
 import { MAGIC_COLD_HEX, hasMugViews, mugViewZones } from "@/lib/studio/mugViews";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { studioQualityMessage } from "@/lib/studio/quality";
-import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
+import { mugTurnCenters } from "@/lib/studio/productMockup";
 import { studioApprovalChecks, studioVerifyNotes } from "@/lib/studio/verifyChecklist";
 import { useShopLang } from "../ShopLangProvider";
 import type { StudioEditorApi } from "./StudioApp";
@@ -215,8 +215,9 @@ function DrawnMugView({ api, magic, bar }: { api: StudioEditorApi; magic: "cold"
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
   const radiusMm: number = look.mug ? ((look.mug.shape.topDiameterCm + look.mug.shape.bottomDiameterCm) / 4) * 10 : 0;
-  const centers = look.mug ? mugViewCenters(api.spec.widthMm, radiusMm) : null;
-  const [auto] = useState<number | undefined>(() => (look.mug ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : undefined));
+  // The points of «Оформление»: «Спереди» the best view of the design, also where it opens.
+  const layers = api.doc.surfaces[0]?.layers;
+  const centers = useMemo(() => (look.mug ? mugTurnCenters(layers ?? [], api.spec.widthMm, radiusMm) : null), [look.mug, layers, api.spec.widthMm, radiusMm]);
   const [view, setView] = useState<0 | 1 | 2 | null>(null);
   const cold: boolean = magic === "cold" && !!look.mug;
   const shownLook = useMemo(
@@ -235,7 +236,7 @@ function DrawnMugView({ api, magic, bar }: { api: StudioEditorApi; magic: "cold"
           look={shownLook}
           version={api.version}
           label={ts("previewAlt")}
-          centerMm={centers ? (view == null ? auto : centers[view]) : undefined}
+          centerMm={centers ? centers[view ?? 1] : undefined}
         />
       </div>
       {centers ? (
@@ -385,7 +386,7 @@ export function StudioVerifyScreen({
   const vt = studioViewsT(lang);
   const can3d: boolean = use3dAvailable();
   const pt = studioPenT(lang);
-  const views = useMugViewControls(api);
+  const views = useMugViewControls(api, { wrapRadiusMm: productLook.wrapRadiusMm });
   const walkIn = host.walkIn;
   const orderOnly: boolean = walkIn != null;
   // The constructor's frame is low: two rows of buttons (a heat-changing mug) would cover the mug.
@@ -520,29 +521,33 @@ export function StudioVerifyScreen({
           <>
           {/* A tall thermos fills the frame: its buttons go above it, not over the lid. */}
           {barAbove ? views.bar : null}
-          <div
-            className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${kind === "thermos" ? "h-[260px] md:h-[500px]" : "h-[250px] md:h-[460px]"}`}
-            data-studio-verify-3d
-          >
-            <StudioLive3DLazy
-              kind={kind}
-              item={api.item}
-              spec={api.spec}
-              doc={api.doc}
-              renderAssets={api.renderAssets}
-              version={api.version}
-              interactive
-              viewRequest={views.viewRequest}
-              onFacing={views.onFacing}
-              magic={views.magic}
-              thermosView={views.thermosView}
-              mugFill={0.72}
-              className="h-full w-full"
-            />
-            {views.bar && !barAbove ? <div className="absolute top-2 left-2 z-10">{views.bar}</div> : null}
-            {can3d && kind === "mug" && api.item?.has3dPreview !== false ? (
-              <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt("viewsHint")}</span>
-            ) : null}
+          {/* Phones: the buttons under the 3D (over it they cover the rim of the mug); wider: over its top left corner. */}
+          <div className="relative flex flex-col gap-2">
+            <div
+              className={`relative w-full overflow-hidden rounded-xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)] ${kind === "thermos" ? "h-[260px] md:h-[500px]" : "h-[250px] md:h-[460px]"}`}
+              data-studio-verify-3d
+            >
+              <StudioLive3DLazy
+                kind={kind}
+                item={api.item}
+                spec={api.spec}
+                doc={api.doc}
+                renderAssets={api.renderAssets}
+                version={api.version}
+                interactive
+                viewRequest={views.viewRequest}
+                openingU={views.openingU}
+                onFacing={views.onFacing}
+                magic={views.magic}
+                thermosView={views.thermosView}
+                mugFill={0.72}
+                className="h-full w-full"
+              />
+              {can3d && kind === "mug" && api.item?.has3dPreview !== false ? (
+                <span className="pointer-events-none absolute right-3 bottom-2 text-[11px] font-semibold text-(--muted2)">{vt("viewsHint")}</span>
+              ) : null}
+            </div>
+            {views.bar && !barAbove ? <div className="self-center md:absolute md:top-2 md:left-2 md:z-10 md:self-auto">{views.bar}</div> : null}
           </div>
           {pillow ? <StudioPillowNotes api={api} approx /> : null}
           {can3d && kind === "thermos" ? <span className="text-right text-[11px] font-semibold text-(--muted2)">{vt("viewsHintThermos")}</span> : null}

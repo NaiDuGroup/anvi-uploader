@@ -547,7 +547,23 @@ function Live3D({
     (typeof item?.coverColorHex === "string" ? item.coverColorHex : null) ??
     "#f3f5f8";
 
-  const flat = <StudioFlatProduct kind={kind} item={item} spec={spec} doc={doc} renderAssets={renderAssets} version={version} productColor={productColor} magic={magic} onReady={onReady} note={interactive} />;
+  // The drawn mug in place of the 3D faces the same wrap point the 3D would (the view asked for, else the opening asked for).
+  const flatU: number | undefined = kind === "mug" ? (viewRequest?.u ?? openingAsked) : undefined;
+  const flat = (
+    <StudioFlatProduct
+      kind={kind}
+      item={item}
+      spec={spec}
+      doc={doc}
+      renderAssets={renderAssets}
+      version={version}
+      productColor={productColor}
+      magic={magic}
+      onReady={onReady}
+      note={interactive}
+      centerMm={flatU != null ? flatU * spec.widthMm : undefined}
+    />
+  );
   if (has3d && !canDraw) {
     return (
       <div className={`relative overflow-hidden ${className ?? ""}`} style={{ minHeight: 120, ...style }}>

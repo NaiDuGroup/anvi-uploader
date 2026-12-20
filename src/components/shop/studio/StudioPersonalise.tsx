@@ -11,7 +11,8 @@ import { fitAllTextBoxes } from "@/lib/studio/fonts";
 import { studioStartT } from "@/lib/studio/i18n.start";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDraft";
-import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
+import { mugTurnCenters } from "@/lib/studio/productMockup";
+import { mugPhotoAdded, mugPhotoFills } from "@/lib/studio/mugViews";
 import { isTemplateWords, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { thermosTwinTemplateId } from "@/lib/studio/tallTemplates";
@@ -77,25 +78,33 @@ export function StudioPersonalise({
     root.current?.scrollIntoView({ block: "start" });
   }, []);
   const radiusMm: number = look.wrapRadiusMm ?? 0;
-  // Opens turned like the template thumbnail (towards the photos); «Спереди» turns back there,
-  // «Слева» / «Справа» a quarter turn either side of the middle of the wrap.
-  const [auto] = useState<number>(() => (radiusMm ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
-  const centers: [number, number, number] | null = useMemo(() => {
-    if (!radiusMm) return null;
-    const [left, , right] = mugViewCenters(api.spec.widthMm, radiusMm);
-    return [left, auto, right];
-  }, [radiusMm, api.spec.widthMm, auto]);
-  const [view, setView] = useState<0 | 1 | 2 | null>(null);
+  const W: number = api.spec.widthMm;
+  const layers = api.doc.surfaces[0]?.layers;
+  // «Спереди»: the best view of the design as it is now (a photo added here moves it); «Слева» / «Справа»
+  // a quarter turn either side of the middle of the wrap. The same points as on «Проверка».
+  const centers: [number, number, number] | null = useMemo(() => (radiusMm && W > 0 ? mugTurnCenters(layers ?? [], W, radiusMm) : null), [radiusMm, layers, W]);
+  // Opens turned to the front of the design as the step opens.
+  const [opening] = useState<number>(() => centers?.[1] ?? W / 2);
+  // The last turn asked for, with the wrap point as it was then: typing or framing a photo does not turn the
+  // mug, a button pressed again (after a turn by hand) turns it back (`n`).
+  const [aim, setAim] = useState<{ view: 0 | 1 | 2; mm: number; n: number } | null>(null);
+  const aimAt = (view: 0 | 1 | 2, mm: number) => setAim((t) => ({ view, mm, n: (t?.n ?? 0) + 1 }));
+  // A photo put into a spot (or changed): the front moves with the design, the mug turns there once.
+  const photos: string = mugPhotoFills(layers ?? []);
+  const [seenPhotos, setSeenPhotos] = useState<string>(photos);
+  if (photos !== seenPhotos) {
+    setSeenPhotos(photos);
+    if (centers && mugPhotoAdded(seenPhotos, photos)) aimAt(1, centers[1]);
+  }
+  const view: 0 | 1 | 2 | null = aim?.view ?? null;
   // A mug with a 3D model: the live 3D of «Verifică» in place of the drawing (the drawing stays without WebGL).
   const can3d: boolean = use3dAvailable();
   const mug3d: boolean = api.kind === "mug" && api.item?.has3dPreview !== false && can3d;
   // A heat-changing mug: shown hot (the print), as «Verifică» opens it.
   const magicMug: boolean = useIsMagicMug(api);
-  const [turnN, setTurnN] = useState(0);
   // The 3D turns to the same wrap points as the drawing.
-  const W: number = api.spec.widthMm;
-  const viewRequest = useMemo(() => (view == null || !centers || W <= 0 ? null : { u: centers[view] / W, n: turnN }), [view, turnN, centers, W]);
-  const openingU: number | undefined = centers && W > 0 ? auto / W : undefined;
+  const viewRequest = useMemo(() => (!aim || W <= 0 ? null : { u: aim.mm / W, n: aim.n }), [aim, W]);
+  const openingU: number | undefined = centers && W > 0 ? opening / W : undefined;
   // Fetch the mug model while the 3D code loads (they come one after the other otherwise).
   useEffect(() => {
     if (mug3d && MUG_3D_GLB_ENABLED) void fetch(MUG_GLB_URL).catch(() => undefined);
@@ -183,7 +192,7 @@ export function StudioPersonalise({
               look={look}
               version={api.version}
               label={ts("previewAlt")}
-              centerMm={centers ? (view == null ? auto : centers[view]) : undefined}
+              centerMm={centers ? (aim?.mm ?? opening) : undefined}
             />
           )}
         </div>
@@ -196,9 +205,8 @@ export function StudioPersonalise({
                 data-studio-view={i}
                 aria-pressed={view === i}
                 onClick={() => {
-                  setView(i as 0 | 1 | 2);
-                  // Pressed again after a turn by hand: turn back.
-                  setTurnN((n) => n + 1);
+                  // Pressed again after a turn by hand: turns back.
+                  if (centers) aimAt(i as 0 | 1 | 2, centers[i]!);
                 }}
                 className={`min-h-10 rounded-lg px-4 text-sm font-bold ${view === i ? "bg-white shadow-sm" : "text-(--muted)"}`}
               >

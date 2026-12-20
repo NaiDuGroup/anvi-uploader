@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { studioMugLook } from "./mugLook";
-import { bestMugViewCenter, mugMockupGeometry, mugViewCenters, penMockupGeometry, visibleWrapShare, wrapUAt } from "./productMockup";
+import { bestMugViewCenter, mugMockupGeometry, mugTurnCenters, mugViewCenters, penMockupGeometry, visibleWrapShare, wrapUAt } from "./productMockup";
 
 describe("product mockup geometry", () => {
   it("maps the front of the body to the middle of the wrap", () => {
@@ -52,5 +52,20 @@ describe("product mockup geometry", () => {
         41,
       ),
     ).toBe(105);
+  });
+
+  it("aims «Спереди» at the design as it is now: an empty photo spot does not count", () => {
+    // «Фото + текст» as «Оформление» shows it: no photo yet, the name moved to the middle of the wrap.
+    const empty = { kind: "image", x: 5, w: 127, h: 86, src: null };
+    expect(bestMugViewCenter([empty, { kind: "text", x: 82, w: 46, h: 17 }], 210, 41)).toBe(105);
+    expect(bestMugViewCenter([empty], 210, 41)).toBe(105);
+    // The photo put in: the name moves to the right, the front goes to the photo (not the seam between them).
+    const filled = { ...empty, src: { localId: "a" } };
+    const front: number = bestMugViewCenter([filled, { kind: "text", x: 151, w: 43, h: 17 }], 210, 41);
+    expect(front).toBeLessThan(90);
+    const [l, f, r] = mugTurnCenters([filled, { kind: "text", x: 151, w: 43, h: 17 }], 210, 41);
+    expect(f).toBe(front);
+    expect([l, r]).toEqual([mugViewCenters(210, 41)[0], mugViewCenters(210, 41)[2]]);
+    expect(mugTurnCenters([], 210, 41)).toEqual(mugViewCenters(210, 41));
   });
 });
