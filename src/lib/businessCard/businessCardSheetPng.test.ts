@@ -221,6 +221,32 @@ describe("buildBusinessCardSheetPngs with PDF artwork", () => {
     expect(at(0.1)).toEqual([0, 255, 0]);
     expect(at(0.25)).toEqual([255, 0, 0]);
   });
+
+  it("a line printed without bleed (whole-sheet postcard, bleedCm 0): a PDF's own bleed stays out, its trim fills the sheet", async () => {
+    // A4+ sheet 22.5 × 32: one piece = the sheet. The file: trim = the sheet, a green 3 mm bleed around it.
+    const sheetLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 22.5, cardHeightCm: 32 });
+    const ptPerCm = 72 / 2.54;
+    const b = 0.3 * ptPerCm;
+    for (const cropToTrim of [false, true]) {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([22.5 * ptPerCm + 2 * b, 32 * ptPerCm + 2 * b]);
+      page.drawRectangle({ x: 0, y: 0, width: page.getWidth(), height: page.getHeight(), color: rgb(0, 1, 0) });
+      page.drawRectangle({ x: b, y: b, width: 22.5 * ptPerCm, height: 32 * ptPerCm, color: rgb(1, 0, 0) });
+      page.setTrimBox(b, b, 22.5 * ptPerCm, 32 * ptPerCm);
+      if (cropToTrim) page.setCropBox(b, b, 22.5 * ptPerCm, 32 * ptPerCm);
+      const [front] = await buildBusinessCardSheetPngs({
+        layout: sheetLayout,
+        sides: [{ label: "front", fileName: "sheet.pdf", buffer: Buffer.from(await doc.save()) }],
+        outline: false,
+        bleedCm: 0,
+      });
+      const img = await raw(front!.png);
+      // No green band squeezed in at the sheet's edge.
+      for (const [x, y] of [[2, img.height / 2], [img.width - 3, img.height / 2], [img.width / 2, 2], [img.width / 2, img.height - 3]]) {
+        expect(pixel(img, Math.round(x!), Math.round(y!)), `crop to trim ${cropToTrim}`).toEqual([255, 0, 0]);
+      }
+    }
+  });
 });
 
 describe("buildBusinessCardSheetPngs — artwork fit (storefront cards)", { timeout: 60_000 }, () => {

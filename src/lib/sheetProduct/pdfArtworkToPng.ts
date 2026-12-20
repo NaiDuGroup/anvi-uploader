@@ -5,11 +5,13 @@
  * at trim + bleed stays trim + bleed and one made at the trim size still gets
  * its bleed generated afterwards. A print PDF whose bleed lies outside its
  * crop box (crop box = trim box) is rendered with the bleed — the box the
- * upload check measured it by (`pdfBleedBox`).
+ * upload check measured it by (`pdfBleedBox`); crop marks and slugs around it
+ * never come along (the trim box is rendered then). A line printed without
+ * bleed (a whole-sheet postcard) renders the trim box only.
  */
 
 import { PDFDocument } from "pdf-lib";
-import { pdfBleedBox } from "@/lib/files/pdfPageMeta";
+import { pdfBleedBox, pdfTrimBox } from "@/lib/files/pdfPageMeta";
 import {
   DOMMatrix,
   ImageData,
@@ -94,9 +96,13 @@ function loadPdfJs(): Promise<PdfJs> {
   return pdfJsPromise;
 }
 
-/** First page at `dpi`, with its bleed when the page carries one ({@link bleedViewBox}). */
-export async function pdfArtworkToPng(buffer: Buffer, dpi: number): Promise<Buffer> {
-  return renderFirstPage(buffer, () => dpi / PT_PER_INCH, "pdfArtworkToPng", await bleedViewBox(buffer));
+/**
+ * First page at `dpi`: its bleed box when the page carries a bleed
+ * ({@link pdfBleedBox}), else its trim box. `bleed: false` (a line printed
+ * without bleed): the trim box, the file's own bleed left out.
+ */
+export async function pdfArtworkToPng(buffer: Buffer, dpi: number, opts: { bleed?: boolean } = {}): Promise<Buffer> {
+  return renderFirstPage(buffer, () => dpi / PT_PER_INCH, "pdfArtworkToPng", await printViewBox(buffer, opts.bleed !== false));
 }
 
 /**
@@ -121,15 +127,16 @@ export async function pdfTrimBoxToPng(buffer: Buffer, dpi: number): Promise<Buff
 }
 
 /**
- * The first page's bleed box as a pdf.js view box ([x1, y1, x2, y2], PDF
- * points); null when the page has no bleed beyond its trim, or pdf-lib cannot
- * read it (pdf.js then renders its own page box, as viewers do).
+ * The page area the sheet prints, as a pdf.js view box ([x1, y1, x2, y2], PDF
+ * points): the bleed box (`withBleed` and the page has one), else the trim box;
+ * null when pdf-lib cannot read the page (pdf.js then renders its own page box,
+ * as viewers do).
  */
-async function bleedViewBox(buffer: Buffer): Promise<number[] | null> {
+async function printViewBox(buffer: Buffer, withBleed: boolean): Promise<number[] | null> {
   try {
-    const doc = await PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false });
-    const box = pdfBleedBox(doc.getPage(0));
-    return box ? [box.x, box.y, box.x + box.width, box.y + box.height] : null;
+    const page = (await PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false })).getPage(0);
+    const box = (withBleed ? pdfBleedBox(page) : null) ?? pdfTrimBox(page);
+    return [box.x, box.y, box.x + box.width, box.y + box.height];
   } catch {
     return null;
   }
@@ -167,7 +174,9 @@ async function renderFirstPage(
     const cropped = page.getViewport({ scale: 1 });
     // pdf.js does not export PageViewport: the page's own viewport class, on the other box.
     const Viewport = cropped.constructor as new (params: { viewBox: number[]; userUnit: number; scale: number; rotation: number }) => typeof cropped;
-    const base = viewBox ? new Viewport({ viewBox, userUnit: cropped.userUnit, scale: 1, rotation: cropped.rotation }) : cropped;
+    // The page's own box (pdf.js: the crop box) is rendered by pdf.js's own viewport, as before.
+    const own = viewBox != null && page.view.length === 4 && viewBox.every((v, i) => Math.abs(v - page.view[i]!) < 1e-6);
+    const base = viewBox && !own ? new Viewport({ viewBox, userUnit: cropped.userUnit, scale: 1, rotation: cropped.rotation }) : cropped;
     const viewport = base.clone({ scale: scaleFor(base.width, base.height) });
     const width = Math.round(viewport.width);
     const height = Math.round(viewport.height);

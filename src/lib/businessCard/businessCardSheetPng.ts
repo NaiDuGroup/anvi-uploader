@@ -65,6 +65,12 @@ export interface BusinessCardSheetPngInput {
    * show beside the cut.
    */
   outline?: boolean;
+  /**
+   * The line's bleed per side (cm). 0: printed without bleed (a whole-sheet
+   * postcard) — a PDF is rendered by its trim box, its own bleed left out.
+   * Absent / > 0: a PDF is rendered with its bleed box (`pdfArtworkToPng`).
+   */
+  bleedCm?: number;
 }
 
 export interface BusinessCardSheetPng {
@@ -112,10 +118,13 @@ function outlineSvg(sheetWidthPx: number, sheetHeightPx: number, rect: PxRect): 
   );
 }
 
-/** The side's artwork as a raster (PDF rendered at 300 DPI); throws for anything else. */
-async function sideSourceRaster(side: BusinessCardSheetSide): Promise<Buffer> {
+/**
+ * The side's artwork as a raster (PDF rendered at 300 DPI: with its bleed box,
+ * or — `withBleed` false, a line without bleed — its trim box); throws for anything else.
+ */
+async function sideSourceRaster(side: BusinessCardSheetSide, withBleed = true): Promise<Buffer> {
   const source = isPdfArtwork(side.buffer)
-    ? await pdfArtworkToPng(side.buffer, BUSINESS_CARD_SHEET_DPI)
+    ? await pdfArtworkToPng(side.buffer, BUSINESS_CARD_SHEET_DPI, { bleed: withBleed })
     : side.buffer;
   if (source === side.buffer && !detectRasterKind(side.buffer, side.fileName)) {
     throw new Error(BUSINESS_CARD_ARTWORK_NOT_RASTER);
@@ -129,8 +138,9 @@ async function buildSideSheet(
   generateMissingBleed: BusinessCardSheetPngInput["generateMissingBleed"],
   artworkFit: BusinessCardArtworkFit = "fill",
   outline = true,
+  withBleed = true,
 ): Promise<Buffer> {
-  const source = await sideSourceRaster(side);
+  const source = await sideSourceRaster(side, withBleed);
 
   const artwork = generateMissingBleed
     ? (
@@ -227,7 +237,14 @@ export async function buildBusinessCardSheetPngs(
   return Promise.all(
     input.sides.map(async (side) => ({
       label: side.label,
-      png: await buildSideSheet(input.layout, side, input.generateMissingBleed, input.artworkFit, input.outline !== false),
+      png: await buildSideSheet(
+        input.layout,
+        side,
+        input.generateMissingBleed,
+        input.artworkFit,
+        input.outline !== false,
+        input.bleedCm == null || input.bleedCm > 0,
+      ),
     })),
   );
 }

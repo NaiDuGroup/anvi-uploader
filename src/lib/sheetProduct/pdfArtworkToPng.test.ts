@@ -117,6 +117,79 @@ describe("pdfArtworkToPng", () => {
     expect(plain).toEqual({ widthMm: 150, heightMm: 70, pageCount: 1 });
   });
 
+  /**
+   * A 9 × 5 cm card exported with crop marks: green 2 mm bleed, 6 mm white mark
+   * area around it with cyan marks (media 10.6 × 6.6). `bleedBox`: the page
+   * declares its bleed box; `crop`: its crop box.
+   */
+  async function cardWithMarksPdf(opts: { bleedBox: boolean; crop?: "trim" | "bleed" | "media" }): Promise<Buffer> {
+    const b = 0.2 * PT_PER_CM;
+    const m = 0.6 * PT_PER_CM;
+    const w = 9 * PT_PER_CM;
+    const h = 5 * PT_PER_CM;
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([w + 2 * (b + m), h + 2 * (b + m)]);
+    page.drawRectangle({ x: m, y: m, width: w + 2 * b, height: h + 2 * b, color: rgb(0, 1, 0) });
+    page.drawRectangle({ x: m + b, y: m + b + h / 2, width: w, height: h / 2, color: rgb(1, 0, 0) });
+    page.drawRectangle({ x: m + b, y: m + b, width: w, height: h / 2, color: rgb(0, 0, 1) });
+    // Crop marks in the outer white band.
+    for (const x of [m + b, m + b + w]) page.drawRectangle({ x: x - 1, y: 0, width: 2, height: m * 0.6, color: rgb(0, 1, 1) });
+    page.setTrimBox(m + b, m + b, w, h);
+    if (opts.bleedBox) page.setBleedBox(m, m, w + 2 * b, h + 2 * b);
+    if (opts.crop === "trim") page.setCropBox(m + b, m + b, w, h);
+    if (opts.crop === "bleed") page.setCropBox(m, m, w + 2 * b, h + 2 * b);
+    if (opts.crop === "media") page.setCropBox(0, 0, w + 2 * (b + m), h + 2 * (b + m));
+    return Buffer.from(await doc.save());
+  }
+
+  for (const crop of [undefined, "trim", "bleed", "media"] as const) {
+    it(`crop marks never print: a declared bleed box is rendered (crop box ${crop ?? "absent"}), and measured the same`, async () => {
+      const pdf = await cardWithMarksPdf({ bleedBox: true, crop });
+      expect(await pdfPageMeta(pdf)).toMatchObject({ widthMm: 90, heightMm: 50, mediaWidthMm: 94, mediaHeightMm: 54 });
+      const png = await pdfArtworkToPng(pdf, 300);
+      const corner = await rgbAt(png, 0.003, 0.003);
+      expect([corner.width, corner.height]).toEqual([1110, 638]);
+      expect(corner.rgb).toEqual([0, 255, 0]);
+      expect((await rgbAt(png, 0.5, 0.25)).rgb).toEqual([255, 0, 0]);
+    });
+  }
+
+  it("crop marks around an undeclared bleed: the media box reaches too far to be bleed — the trim box prints", async () => {
+    const pdf = await cardWithMarksPdf({ bleedBox: false });
+    const meta = await pdfPageMeta(pdf);
+    expect(meta).toEqual({ widthMm: 90, heightMm: 50, pageCount: 1 });
+    const png = await pdfArtworkToPng(pdf, 300);
+    const corner = await rgbAt(png, 0.003, 0.003);
+    expect([corner.width, corner.height]).toEqual([1063, 591]);
+    expect(corner.rgb).toEqual([255, 0, 0]);
+  });
+
+  it("a crop box holding the marks (written = media box) is not taken for the bleed", async () => {
+    const pdf = await cardWithMarksPdf({ bleedBox: false, crop: "media" });
+    expect((await pdfPageMeta(pdf)).mediaWidthMm).toBeUndefined();
+    expect((await rgbAt(await pdfArtworkToPng(pdf, 300), 0.5, 0.5)).width).toBe(1063);
+  });
+
+  it("a media box within 5 mm of the trim box is its bleed; 6 mm is not", async () => {
+    for (const [bleedMm, bleed] of [[5, true], [6, false]] as const) {
+      const e = (bleedMm / 10) * PT_PER_CM;
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([9 * PT_PER_CM + 2 * e, 5 * PT_PER_CM + 2 * e]);
+      page.setTrimBox(e, e, 9 * PT_PER_CM, 5 * PT_PER_CM);
+      const meta = await pdfPageMeta(Buffer.from(await doc.save()));
+      expect(meta.mediaWidthMm, `${bleedMm} mm`).toBe(bleed ? 90 + 2 * bleedMm : undefined);
+    }
+  });
+
+  it("`bleed: false` (a line printed without bleed): the trim box only, whatever the page declares", async () => {
+    for (const pdf of [await cardWithBleedPdf({ cropToTrim: true }), await cardWithBleedPdf({ cropToTrim: false }), await cardWithMarksPdf({ bleedBox: true })]) {
+      const png = await pdfArtworkToPng(pdf, 300, { bleed: false });
+      const corner = await rgbAt(png, 0.003, 0.003);
+      expect([corner.width, corner.height]).toEqual([1063, 591]);
+      expect(corner.rgb).toEqual([255, 0, 0]);
+    }
+  });
+
   it("reports a broken PDF with a stable code", async () => {
     await expect(
       pdfArtworkToPng(Buffer.from("%PDF-1.7 not really a pdf"), 300),
