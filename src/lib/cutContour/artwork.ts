@@ -91,11 +91,15 @@ export const CUT_ARTWORK_JPEG_QUALITY = 92;
 /** Traced contours kept in memory (per server instance). */
 const TRACE_CACHE_MAX = 200;
 
-/** Stored the other way round: its aspect is closer to height × width than to width × height. */
+/**
+ * Stored the other way round: its aspect is clearly closer to height × width
+ * than to width × height. A tie (a square file) is not turned — before, the
+ * two equal distances were compared as floats, so rounding noise decided.
+ */
 export function isSwapped(imgW: number, imgH: number, wMm: number, hMm: number): boolean {
   if (imgW <= 0 || imgH <= 0 || Math.abs(wMm - hMm) < 1e-6) return false;
   const a = imgW / imgH;
-  return Math.abs(Math.log(a / (hMm / wMm))) < Math.abs(Math.log(a / (wMm / hMm)));
+  return Math.abs(Math.log(a / (hMm / wMm))) + 1e-9 < Math.abs(Math.log(a / (wMm / hMm)));
 }
 
 export interface CutShapeRequest {
@@ -285,7 +289,12 @@ export async function prepareCutArtwork(
 
   if (kind === "pdf") {
     const src = await PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false });
-    const { width, height } = src.getPage(0).getSize();
+    // The page as it is seen: its trim box (bleed stays outside the piece), /Rotate applied.
+    const page = src.getPage(0);
+    const box = page.getTrimBox();
+    const turned = Math.abs(page.getRotation().angle) % 180 === 90;
+    const width = turned ? box.height : box.width;
+    const height = turned ? box.width : box.height;
     const aspectMismatch = isAspectMismatch(width, height, widthMm, heightMm);
     if (!opts.needArtwork) return { artwork: { kind: "jpeg", bytes: new Uint8Array() }, ...base, aspectMismatch };
     return { artwork: { kind: "pdf", bytes: buffer, swapped: isSwapped(width, height, widthMm, heightMm) }, ...base, aspectMismatch };

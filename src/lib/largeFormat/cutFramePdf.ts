@@ -40,6 +40,7 @@ import {
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
+import { mul, orientationMatrix, pageToStored, pdfRotationToOrientation, type Mat } from "./artworkPlacement";
 import {
   FRAME_NUMBER_BASELINE_MM,
   FRAME_NUMBER_FONT_PT,
@@ -206,15 +207,23 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
   const doc = await PDFDocument.create();
 
   // Artwork: embedded once per file, drawn for every copy on every page.
-  type Embedded = { ref: PDFRef; formSize?: { w: number; h: number }; swapped?: boolean };
+  // A PDF page is embedded by its trim box (bleed and marks stay outside the
+  // piece; the box's own origin is honoured) and drawn as it is seen (/Rotate).
+  type Embedded = { ref: PDFRef; formToUnit?: Mat };
   const embedded = new Map<string, Embedded>();
   const fileIds = [...new Set(pages.flatMap((pg) => plan.frames[pg.frameIndex]!.fileIds))];
   for (const fileId of fileIds) {
     const art = await input.getArtwork(fileId);
     if (art.kind === "pdf") {
-      const [ep] = await doc.embedPdf(art.bytes, [0]);
-      if (!ep) throw new Error(`empty PDF artwork ${fileId}`);
-      embedded.set(fileId, { ref: ep.ref, formSize: { w: ep.width, h: ep.height }, swapped: art.swapped });
+      const source = (await PDFDocument.load(art.bytes, { ignoreEncryption: true, updateMetadata: false })).getPage(0);
+      if (!source) throw new Error(`empty PDF artwork ${fileId}`);
+      const box = source.getTrimBox();
+      const ep = await doc.embedPage(source, { left: box.x, bottom: box.y, right: box.x + box.width, top: box.y + box.height });
+      const toSeen = mul(orientationMatrix(pdfRotationToOrientation(source.getRotation().angle)), pageToStored(ep.width, ep.height));
+      // Seen (unit square, y down) → the artwork as ordered (unit square, y up);
+      // `swapped` = turned 90° clockwise, as the rasters are.
+      const seenToUnit: Mat = art.swapped ? [0, -1, -1, 0, 1, 1] : [1, 0, 0, -1, 0, 1];
+      embedded.set(fileId, { ref: ep.ref, formToUnit: mul(seenToUnit, toSeen) });
     } else {
       const img = art.kind === "png" ? await doc.embedPng(art.bytes) : await doc.embedJpg(art.bytes);
       embedded.set(fileId, { ref: img.ref });
@@ -239,15 +248,7 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
       if (!e || !name) continue;
       const art = input.artworkSizeMm(p);
       ops.push(pushGraphicsState(), concatTransformationMatrix(...unitSquareMatrix(p, art, H)));
-      if (e.formSize) {
-        const { w, h } = e.formSize;
-        if (e.swapped) {
-          // Form turned 90° clockwise into the unit square: s = q / h, t = 1 − p / w.
-          ops.push(concatTransformationMatrix(0, -1 / w, 1 / h, 0, 0, 1));
-        } else {
-          ops.push(concatTransformationMatrix(1 / w, 0, 0, 1 / h, 0, 0));
-        }
-      }
+      if (e.formToUnit) ops.push(concatTransformationMatrix(...e.formToUnit));
       ops.push(drawObject(name), popGraphicsState());
     }
 
