@@ -97,6 +97,18 @@ export const pillowsRo: PillowsDictionary = {
     statusesFailed: (n) =>
       `La ${n} ${n === 1 ? "comandă" : "comenzi"} statutul nu s-a schimbat: marcați manual „Începe tiparul”, altfel se vor tipări încă o dată`,
     downloadAgain: "Dacă fișierul nu s-a descărcat, apăsați:",
+    warningsTitle: "Verificați machetele înainte de tipar",
+    warningsIntro: "PDF-ul nu este încă descărcat, statutele nu s-au schimbat. Aceste machete nu vor ieși așa cum arată fișierul:",
+    warningTurned: (size, direction) =>
+      `fișierul stă de-a curmezișul zonei de imprimare${size ? ` ${size}` : ""} — îl rotim cu 90° ${
+        direction === "ccw" ? "în sens invers acelor de ceasornic" : "în sensul acelor de ceasornic"
+      }. Dacă partea de sus a imaginii era în ${direction === "ccw" ? "stânga" : "dreapta"}, va ieși cu capul în jos — verificați coala`,
+    warningLetterbox: (size, pct, fields) =>
+      `proporțiile diferă de zona de imprimare${size ? ` ${size}` : ""} cu ${pct} % — macheta se micșorează întreagă, ${
+        fields === "ends" ? "la marginile de lângă cusătură" : "sus și jos"
+      } rămân câmpuri albe`,
+    downloadAnyway: "Descarcă oricum",
+    cancelled: "Anulat: PDF-ul nu s-a descărcat, statutele nu s-au schimbat. Corectați fișierele și asamblați din nou",
     reloadFailed: "Nu s-au putut verifica statutele pe panou. Nu s-a tipărit nimic, încercați din nou",
   },
 };

@@ -22,6 +22,12 @@ describe("guessMugSizeIndex", () => {
     expect(guessMugSizeIndex(1700, 700, PRESETS)).toBe(1);
   });
 
+  it("also knows a file that stands (the design turned 90°)", () => {
+    expect(guessMugSizeIndex(1134, 2480, PRESETS)).toBe(0);
+    expect(guessMugSizeIndex(827, 2008, PRESETS)).toBe(1);
+    expect(guessMugSizeIndex(1000, 2300, PRESETS)).toBe(-1);
+  });
+
   it("returns -1 for other shapes and bad sizes", () => {
     expect(guessMugSizeIndex(1000, 1000, PRESETS)).toBe(-1);
     expect(guessMugSizeIndex(2300, 1000, PRESETS)).toBe(-1); // 2.3: between the two

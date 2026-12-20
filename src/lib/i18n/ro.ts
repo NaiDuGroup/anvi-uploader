@@ -2970,6 +2970,20 @@ export const ro: TranslationDictionary = {
       sizeTooBig: "Această mărime nu încape pe o coală A4",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Macheta ${widthPx}×${heightPx} px — proporțiile diferă de ${roCm(printWidthCm)}×${roCm(printHeightCm)} cm. O încadrez întreagă, cu spațiu alb pe margini.`,
+      tileTurn: "Rotire",
+      turnAuto: (turns) =>
+        turns === "ccw"
+          ? "Auto: în sens invers acelor"
+          : turns === "cw"
+            ? "Auto: în sensul acelor"
+            : "Auto: fără rotire",
+      turnCw: "Rotește în sensul acelor",
+      turnCcw: "Rotește în sens invers acelor",
+      turnNone: "Fără rotire",
+      turnedNote: (direction, auto) =>
+        auto
+          ? `Fișierul stă de-a curmezișul — îl rotesc cu 90° ${direction === "ccw" ? "în sens invers acelor de ceasornic" : "în sensul acelor de ceasornic"}. Verificați unde e partea de sus: dacă imaginea iese cu capul în jos, alegeți „${direction === "ccw" ? "Rotește în sensul acelor" : "Rotește în sens invers acelor"}”.`
+          : `Îl rotesc cu 90° ${direction === "ccw" ? "în sens invers acelor de ceasornic" : "în sensul acelor de ceasornic"}.`,
       busy: "Se asamblează…",
       cta: "Descarcă coala",
       clear: "Golește",

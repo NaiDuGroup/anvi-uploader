@@ -73,7 +73,10 @@ export default function SendMugSectionToWorkshopModal({ section, onClose }: Prop
       }}
       freshCount={snapshot.freshTiles.length}
       hasSkipped={snapshot.staleTiles.length > 0}
-      run={(onProgress) => runMugSectionBatch({ tiles: snapshot.freshTiles, onProgress })}
+      // Turned or letterboxed files are shown before the download and before lines go to «Печатается».
+      run={(onProgress, confirm) =>
+        runMugSectionBatch({ tiles: snapshot.freshTiles, onProgress, confirmWarnings: confirm })
+      }
       onClose={onClose}
     />
   );

@@ -2948,6 +2948,16 @@ export const en: TranslationDictionary = {
       sizeTooBig: "This size does not fit an A4 sheet",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Design ${widthPx}×${heightPx} px — aspect ratio differs from ${printWidthCm}×${printHeightCm} cm. It will be fitted whole, leaving white margins.`,
+      tileTurn: "Turn",
+      turnAuto: (turns) =>
+        turns === "ccw" ? "Auto: counter-clockwise" : turns === "cw" ? "Auto: clockwise" : "Auto: no turn",
+      turnCw: "Turn clockwise",
+      turnCcw: "Turn counter-clockwise",
+      turnNone: "Do not turn",
+      turnedNote: (direction, auto) =>
+        auto
+          ? `The file stands across the print area — it will be turned 90° ${direction === "ccw" ? "counter-clockwise" : "clockwise"}. Check where the top is: if the picture is upside down, pick “${direction === "ccw" ? "Turn clockwise" : "Turn counter-clockwise"}”.`
+          : `It will be turned 90° ${direction === "ccw" ? "counter-clockwise" : "clockwise"}.`,
       busy: "Assembling…",
       cta: "Download sheet",
       clear: "Clear",

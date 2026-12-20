@@ -31,9 +31,16 @@
  * come in at the right ratio but arbitrary pixel sizes and DPI, so every tile
  * is scaled to fit the design area and centred; tiles whose aspect ratio
  * drifts from the design's are reported through `warnings`.
+ *
+ * A file that stands across its design area (1134 x 2480 px for a 21 x 9.6 cm
+ * mug: the design turned 90°, which the upload check accepts) gets a quarter
+ * turn first (`mugTileQuarterTurn`), so it fills the wrap instead of printing
+ * as a narrow sideways band. Every turned tile is reported through `turned`:
+ * which way its top was is a guess.
  */
 
 import { DEFAULT_DPI, MUG_DEFAULT_PRINT, cmToPx } from "@/lib/printDimensions";
+import { shouldTurnArtworkInSlot } from "@/lib/largeFormat/artworkTurn";
 import { isoDateStampLocal } from "@/lib/notebook/parseNotebookColorFromFileName";
 import {
   dpiToPixelsPerMeter,
@@ -157,6 +164,41 @@ export function mugDesignAspect(
   return s.widthCm / s.heightCm;
 }
 
+/**
+ * The quarter turn a `widthPx` x `heightPx` file gets before it is laid as
+ * the design of `designSize`: staff's choice, else (`auto`) the shared turn
+ * rule (`shouldTurnArtworkInSlot`) against the design area as it lies, wrap
+ * along the width — a file that clearly stands across it is turned
+ * {@link MUG_AUTO_TURN}, a nearly square one stays. The sheet's own turn of
+ * the box comes on top of this. Pure.
+ */
+export function mugTileQuarterTurn(
+  widthPx: number,
+  heightPx: number,
+  designSize: Partial<MugPrintSizeCm> | null | undefined,
+  choice: MugTileTurnChoice = "auto",
+): MugQuarterTurn {
+  if (choice === "cw") return 1;
+  if (choice === "ccw") return -1;
+  if (choice === "none" || !(widthPx > 0) || !(heightPx > 0)) return 0;
+  const size = normalizeMugPrintSize(designSize);
+  return shouldTurnArtworkInSlot(widthPx, heightPx, { ...size, rotated: false }) ? MUG_AUTO_TURN : 0;
+}
+
+/** Width / height of a file as it is laid into the design, after its quarter turn. */
+export function mugLaidAspect(widthPx: number, heightPx: number, turn: MugQuarterTurn): number {
+  return turn === 0 ? widthPx / heightPx : heightPx / widthPx;
+}
+
+/** The laid file's proportions differ from the design's by more than {@link MUG_ASPECT_TOLERANCE}: white fields stay. */
+export function mugAspectDrifts(
+  laidAspect: number,
+  designSize: Partial<MugPrintSizeCm> | null | undefined,
+): boolean {
+  const target = mugDesignAspect(designSize);
+  return Math.abs(laidAspect - target) / target > ASPECT_TOLERANCE;
+}
+
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export interface MugSheetSlot {
@@ -205,8 +247,42 @@ export interface MugSheetTileWarning {
   index: number;
   sourceWidthPx: number;
   sourceHeightPx: number;
-  /** Source width / height. Target is the design's width / height. */
+  /**
+   * Width / height of the file as it is laid into the design (after its
+   * quarter turn, if any). Target is the design's width / height.
+   */
   aspectRatio: number;
+}
+
+/**
+ * How one tile is turned before it is laid as the design: `auto` = by its
+ * proportions ({@link mugTileQuarterTurn}); `cw` / `ccw` = a quarter turn
+ * clockwise / counter-clockwise chosen by staff; `none` = as it is.
+ */
+export type MugTileTurnChoice = "auto" | "cw" | "ccw" | "none";
+
+/** Quarter turns clockwise given to a file before it is laid as the design: 1 clockwise, -1 counter-clockwise. */
+export type MugQuarterTurn = -1 | 0 | 1;
+
+/**
+ * The way an automatic turn goes: counter-clockwise. Which way a standing
+ * mug file was turned cannot be told from its pixels; we take its top to lie
+ * along its right edge — the way our own sheets lay a standard mug (top
+ * towards the sheet's right edge) and the way sheet-ready A4 mug templates
+ * come — and turn it back counter-clockwise. On a standard sheet (boxes
+ * turned clockwise) such a file is then drawn exactly as it was drawn. Every
+ * automatic turn is reported, since the top may be on the other side.
+ */
+export const MUG_AUTO_TURN: MugQuarterTurn = -1;
+
+/** A tile that was turned a quarter before it was laid as the design. */
+export interface MugSheetTileTurn {
+  index: number;
+  direction: "cw" | "ccw";
+  /** true: decided by the file's proportions; false: chosen by staff. */
+  auto: boolean;
+  sourceWidthPx: number;
+  sourceHeightPx: number;
 }
 
 export interface ComposeMugSheetResult {
@@ -219,6 +295,8 @@ export interface ComposeMugSheetResult {
   layout: MugSheetPlacement;
   /** Tiles whose aspect ratio drifted beyond {@link ASPECT_TOLERANCE}. */
   warnings: MugSheetTileWarning[];
+  /** Tiles given a quarter turn (their top may be on either side: staff check it). */
+  turned: MugSheetTileTurn[];
 }
 
 // ─── Pure geometry ──────────────────────────────────────────────────────────
@@ -729,15 +807,19 @@ export function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
  * Compose `files` into one A4 sheet PNG. Each file has its own print size
  * (`options.designSizes[i]`, else `options.designSize`, default 21 x 9.6 cm):
  * one size keeps the historical grid, several sizes share the sheet in
- * columns (`computeMugSheetPlacement`). Each tile is rotated 90° clockwise
- * when its box is turned, scaled to fit its own design area without
- * distortion, centred in its cut box, and framed by the trim outline.
+ * columns (`computeMugSheetPlacement`). Each tile is first given its own
+ * quarter turn when it stands across its design (`options.turns[i]`, default
+ * `auto`: {@link mugTileQuarterTurn}), then rotated 90° clockwise when its
+ * box is turned, scaled to fit its own design area without distortion,
+ * centred in its cut box, and framed by the trim outline.
  */
 export async function composeMugSheetPng(
   files: readonly File[],
   options: {
     designSize?: Partial<MugPrintSizeCm> | null;
     designSizes?: readonly (Partial<MugPrintSizeCm> | null | undefined)[];
+    /** Per file; missing = `auto`. */
+    turns?: readonly (MugTileTurnChoice | null | undefined)[];
   } = {},
 ): Promise<ComposeMugSheetResult> {
   const layout = computeMugSheetPlacement({
@@ -765,6 +847,7 @@ export async function composeMugSheetPng(
     ctx.imageSmoothingQuality = "high";
 
     const warnings: MugSheetTileWarning[] = [];
+    const turned: MugSheetTileTurn[] = [];
     for (let i = 0; i < bitmaps.length; i += 1) {
       const bitmap = bitmaps[i]!;
       const slot = layout.slots[i]!;
@@ -774,20 +857,38 @@ export async function composeMugSheetPng(
         throw new Error(`Tile #${i + 1} decoded to zero dimensions`);
       }
 
-      // Each tile against its own print size.
+      // Each tile against its own print size, as it lies after its own turn.
+      const choice = options.turns?.[i] ?? "auto";
+      const turn = mugTileQuarterTurn(sourceWidthPx, sourceHeightPx, slot.designSizeCm, choice);
+      if (turn !== 0) {
+        turned.push({
+          index: i,
+          direction: turn === 1 ? "cw" : "ccw",
+          auto: choice === "auto",
+          sourceWidthPx,
+          sourceHeightPx,
+        });
+      }
       const design = mugDesignPx(layout.dpi, slot.designSizeCm);
       const targetAspect = design.width / design.height;
-      const aspectRatio = sourceWidthPx / sourceHeightPx;
+      const aspectRatio = mugLaidAspect(sourceWidthPx, sourceHeightPx, turn);
       if (
         Math.abs(aspectRatio - targetAspect) / targetAspect > ASPECT_TOLERANCE
       ) {
         warnings.push({ index: i, sourceWidthPx, sourceHeightPx, aspectRatio });
       }
 
-      if (slot.rotated) {
-        drawRotatedContain(ctx, bitmap, slot, design);
-      } else {
+      // The file's own turn, then the box's (clockwise when the box is turned).
+      const quarters = (((slot.rotated ? 1 : 0) + turn) % 4 + 4) % 4;
+      if (quarters === 0) {
         drawUprightContain(ctx, bitmap, slot);
+      } else if (quarters === 1) {
+        drawRotatedContain(ctx, bitmap, slot, {
+          width: slot.designHeightPx,
+          height: slot.designWidthPx,
+        });
+      } else {
+        drawQuarterTurnedContain(ctx, bitmap, slot, quarters);
       }
       drawCutOutline(ctx, slot);
     }
@@ -806,6 +907,7 @@ export async function composeMugSheetPng(
       dpi: layout.dpi,
       layout,
       warnings,
+      turned,
     };
   } finally {
     for (const bitmap of bitmaps) disposeBitmap(bitmap);
@@ -841,6 +943,35 @@ export function drawRotatedContain(
   ctx.translate(slot.designXPx + slot.designWidthPx, slot.designYPx);
   ctx.rotate(Math.PI / 2);
   ctx.drawImage(bitmap, offsetX, offsetY, drawWidth, drawHeight);
+  ctx.restore();
+}
+
+/**
+ * Draw `bitmap` turned `quarterTurnsCw` quarters clockwise (2 = upside down,
+ * 3 = a quarter counter-clockwise) into the slot's design area, contained and
+ * centred. Quarters 0 and 1 have their own functions above, whose pixels the
+ * sheets have always had.
+ */
+export function drawQuarterTurnedContain(
+  ctx: CanvasRenderingContext2D,
+  bitmap: ImageBitmap | HTMLImageElement,
+  slot: Omit<MugSheetSlot, "index">,
+  quarterTurnsCw: number,
+): void {
+  const odd = quarterTurnsCw % 2 !== 0;
+  // The picture's box before the turn: the design area, sides swapped on a quarter.
+  const boxWidth = odd ? slot.designHeightPx : slot.designWidthPx;
+  const boxHeight = odd ? slot.designWidthPx : slot.designHeightPx;
+  const scale = Math.min(boxWidth / bitmap.width, boxHeight / bitmap.height);
+  const drawWidth = bitmap.width * scale;
+  const drawHeight = bitmap.height * scale;
+  ctx.save();
+  ctx.translate(
+    slot.designXPx + slot.designWidthPx / 2,
+    slot.designYPx + slot.designHeightPx / 2,
+  );
+  ctx.rotate((quarterTurnsCw * Math.PI) / 2);
+  ctx.drawImage(bitmap, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
   ctx.restore();
 }
 

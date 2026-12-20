@@ -16,7 +16,12 @@ vi.mock("@/lib/mug/composeMugSheetPng", async (original) => ({
 }));
 vi.mock("@/lib/workshopBatches/limits", () => ({ WORKSHOP_BATCH_MAX_BYTES: 1000 }));
 
-import { runSheetSectionBatch, type SheetBatchProduct, type SheetBatchTile } from "./runSheetSectionBatch";
+import {
+  runSheetSectionBatch,
+  type SheetBatchProduct,
+  type SheetBatchTile,
+  type SheetTileWarning,
+} from "./runSheetSectionBatch";
 
 const tile = (order: number, fileName: string, over: Partial<SheetBatchTile> = {}): SheetBatchTile => ({
   orderId: `o${order}`,
@@ -39,7 +44,11 @@ const product: SheetBatchProduct<SheetBatchTile> = {
         if (sheet.some((t) => t.file.fileName === "nocompose.png")) throw new Error("canvas");
         if (book.length >= sheetsPerBook) return "full";
         book.push(...sheet.map((t) => t.file.fileName));
-        return { aspectWarnings: 1 };
+        // «turned-…» files come back as warnings for the operator (as mug sheets do).
+        const warnings: SheetTileWarning[] = sheet
+          .filter((t) => t.file.fileName.startsWith("turned"))
+          .map((t) => ({ orderNumber: t.orderNumber, orderLineId: t.orderLineId, fileId: t.file.id, fileName: t.file.fileName, kind: "turned", direction: "ccw" }));
+        return { aspectWarnings: 1, warnings };
       },
       build: async () => {
         if (pdfBytes < 0) throw new Error("pdf");
@@ -50,10 +59,18 @@ const product: SheetBatchProduct<SheetBatchTile> = {
   },
   pdfFileName: (orders, pages) => `x_${[...new Set(orders)].join("_")}_${pages}p.pdf`,
 };
-const run = (tiles: SheetBatchTile[], reread: () => Promise<SheetBatchTile[]> = async () => tiles) =>
-  runSheetSectionBatch({ product, tiles, rereadTiles: reread, onProgress: (p) => void log.push(p.stage) });
+const run = (
+  tiles: SheetBatchTile[],
+  reread: () => Promise<SheetBatchTile[]> = async () => tiles,
+  confirmWarnings?: (w: readonly SheetTileWarning[]) => Promise<boolean>,
+) => runSheetSectionBatch({ product, tiles, rereadTiles: reread, onProgress: (p) => void log.push(p.stage), confirmWarnings });
 const marked = () => status.markLinesPrinting.mock.calls.flatMap((c) => (c[0] as SheetBatchTile[]).map((t) => t.orderNumber));
-const steps = () => log.filter((s, i) => /^(download|mark|upload )/.test(s) && log.indexOf(s) === i);
+const steps = () => log.filter((s, i) => /^(download|mark|upload |confirm)/.test(s) && log.indexOf(s) === i);
+/** The operator's answer, logged with the files named in the question. */
+const answering = (yes: boolean) => async (w: readonly SheetTileWarning[]) => {
+  log.push(`confirm ${w.map((x) => x.fileName).join(",")}`);
+  return yes;
+};
 
 beforeEach(() => {
   log.length = 0;
@@ -123,6 +140,39 @@ describe("runSheetSectionBatch", () => {
   it("stops when the board cannot be read", async () => {
     await expect(run([tile(1, "a.png")], async () => Promise.reject(new Error("offline")))).rejects.toThrow("offline");
     expect(steps()).toEqual([]);
+  });
+
+  it("warnings are shown before anything is handed over or marked; «Скачать всё равно» goes on", async () => {
+    const r = await run([tile(1, "turned-a.png"), tile(1, "turned-a.png"), tile(2, "b.png")], undefined, answering(true));
+    expect(steps()).toEqual(["confirm turned-a.png", "download x_1_2_3p.pdf", "mark", "upload x_1_2_3p.pdf"]);
+    // Copies of one file are named once.
+    expect(r.warnings).toEqual([
+      { orderNumber: 1, orderLineId: "l1", fileId: "id-turned-a.png", fileName: "turned-a.png", kind: "turned", direction: "ccw" },
+    ]);
+    expect(r).toMatchObject({ cancelled: false, sheetsGenerated: 3, statusesUpdated: 2 });
+  });
+
+  it("«Отмена» at the warnings: nothing is downloaded, marked or uploaded", async () => {
+    const r = await run([tile(1, "turned-a.png"), tile(2, "b.png")], undefined, answering(false));
+    expect(steps()).toEqual(["confirm turned-a.png"]);
+    expect(status.markLinesPrinting).not.toHaveBeenCalled();
+    expect(upload.uploadWorkshopBatch).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ cancelled: true, sheetsGenerated: 0, statusesUpdated: 0, files: [] });
+  });
+
+  it("no warnings: the operator is not asked, the flow is unchanged", async () => {
+    const r = await run([tile(1, "a.png")], undefined, answering(false));
+    expect(steps()).toEqual(["download x_1_1p.pdf", "mark", "upload x_1_1p.pdf"]);
+    expect(r).toMatchObject({ cancelled: false, warnings: [] });
+  });
+
+  it("a rebuild after another worker took a line does not ask again about what was agreed", async () => {
+    const all = [tile(1, "turned-a.png"), tile(2, "b.png")];
+    let reads = 0;
+    // Read 1: before the run; read 2: after the first build — line 2 was started meanwhile.
+    const r = await run(all, async () => ((reads += 1) === 2 ? all.slice(0, 1) : all), answering(true));
+    expect(steps()).toEqual(["confirm turned-a.png", "download x_1_1p.pdf", "mark", "upload x_1_1p.pdf"]);
+    expect(r.leftOut.map((l) => [l.orderNumber, l.reason])).toEqual([[2, "changed"]]);
   });
 
   it("splits into files that fit; a file over the limit is never uploaded; a failed upload is said", async () => {

@@ -3332,6 +3332,15 @@ export interface TranslationDictionary {
         printWidthCm: number,
         printHeightCm: number,
       ) => string;
+      /** aria-label of each file's turn dropdown. */
+      tileTurn: string;
+      /** Turn choices. `auto`: by the file's proportions; `turns` = what auto does with this file (null = leaves it). */
+      turnAuto: (turns: "cw" | "ccw" | null) => string;
+      turnCw: string;
+      turnCcw: string;
+      turnNone: string;
+      /** Under a file that will be turned: which way, and (auto) that its top must be checked. */
+      turnedNote: (direction: "cw" | "ccw", auto: boolean) => string;
       /** Spinner label on the compose button. */
       busy: string;
       /** Primary CTA. */

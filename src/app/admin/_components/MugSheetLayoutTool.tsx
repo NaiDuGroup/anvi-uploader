@@ -7,8 +7,10 @@
  * changeable per file), and download ONE composed A4 sublimation sheet.
  * Files are accepted while the set still fits one sheet (2 standard, 4 small,
  * or one standard + one small side by side — the same planner the board
- * uses, `mugManualSheet.ts`). Lives on `/admin/workshop-batches` next to the
- * notebook / pen / freepack tools.
+ * uses, `mugManualSheet.ts`). A file that stands across its print area is
+ * turned a quarter like on the board (`mugTileQuarterTurn`); each tile shows
+ * it and lets the operator turn the other way or not at all. Lives on
+ * `/admin/workshop-batches` next to the notebook / pen / freepack tools.
  *
  * Compose is entirely client-side; the only server interaction is the
  * best-effort save into the shared 6-month history. Unlike the board flow this
@@ -36,19 +38,22 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { downloadBlob } from "@/lib/notebook/composeNotebookBatchPng";
 import {
-  MUG_ASPECT_TOLERANCE,
   MUG_DESIGN_HEIGHT_CM,
   MUG_DESIGN_WIDTH_CM,
   MUG_SHEET_ACCEPT_MIME,
   MUG_SHEET_MIN_FILES,
   buildMugSheetFileName,
   composeMugSheetPng,
+  mugAspectDrifts,
   mugCutBoxCm,
-  mugDesignAspect,
+  mugLaidAspect,
   mugPrintSizeKey,
   mugSheetCapacity,
+  mugTileQuarterTurn,
   normalizeMugPrintSize,
   type MugPrintSizeCm,
+  type MugQuarterTurn,
+  type MugTileTurnChoice,
 } from "@/lib/mug/composeMugSheetPng";
 import {
   MUG_MANUAL_PRESETS,
@@ -83,6 +88,8 @@ interface DroppedTile {
   key: string;
   /** This file's print size. */
   sizeChoice: SizeChoice;
+  /** Quarter turn before it is laid: `auto` = by its proportions, as on the board. */
+  turn: MugTileTurnChoice;
   file: File;
   /** Object URL for the thumbnail — revoked on removal. */
   previewUrl: string;
@@ -113,19 +120,20 @@ function readImageSize(
 async function buildTile(file: File): Promise<DroppedTile> {
   const previewUrl = URL.createObjectURL(file);
   const { widthPx, heightPx } = await readImageSize(previewUrl);
-  return { key: nextTileKey(), sizeChoice: "custom", file, previewUrl, widthPx, heightPx };
+  return { key: nextTileKey(), sizeChoice: "custom", turn: "auto", file, previewUrl, widthPx, heightPx };
 }
 
 function releaseTile(tile: DroppedTile): void {
   URL.revokeObjectURL(tile.previewUrl);
 }
 
-/** Same rule as the composer, so the UI flags the same tiles. */
-function hasAspectDrift(tile: DroppedTile, targetAspect: number): boolean {
-  if (tile.heightPx === 0) return false;
-  const aspect = tile.widthPx / tile.heightPx;
-  return Math.abs(aspect - targetAspect) / targetAspect > MUG_ASPECT_TOLERANCE;
+/** Same rule as the composer (the file as it is laid, after its turn), so the UI flags the same tiles. */
+function hasAspectDrift(tile: DroppedTile, size: MugPrintSizeCm, turn: MugQuarterTurn): boolean {
+  if (tile.widthPx === 0 || tile.heightPx === 0) return false;
+  return mugAspectDrifts(mugLaidAspect(tile.widthPx, tile.heightPx, turn), size);
 }
+
+const TURN_CHOICES: readonly MugTileTurnChoice[] = ["auto", "ccw", "cw", "none"];
 
 interface Props {
   /** Bumped by the parent when the tool successfully persists a new sheet. */
@@ -287,6 +295,10 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
     );
   }, []);
 
+  const setTileTurn = useCallback((key: string, turn: MugTileTurnChoice) => {
+    setTiles((prev) => prev.map((tile) => (tile.key === key ? { ...tile, turn } : tile)));
+  }, []);
+
   const removeTile = useCallback((key: string) => {
     setErrorMessage(null);
     setTiles((prev) => {
@@ -326,7 +338,7 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
     try {
       const result = await composeMugSheetPng(
         tiles.map((tile) => tile.file),
-        { designSizes: tileSizes },
+        { designSizes: tileSizes, turns: tiles.map((tile) => tile.turn) },
       );
       // Loose files carry no order number — fall back to slot positions.
       const fileName = buildMugSheetFileName(tiles.map(() => null));
@@ -473,7 +485,20 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
               {tiles.map((tile, index) => {
                 const option = optionOf(tile.sizeChoice);
                 const tileSize = option.size;
-                const drifted = hasAspectDrift(tile, mugDesignAspect(tileSize));
+                const turn = mugTileQuarterTurn(tile.widthPx, tile.heightPx, tileSize, tile.turn);
+                const autoTurn = mugTileQuarterTurn(tile.widthPx, tile.heightPx, tileSize, "auto");
+                const drifted = hasAspectDrift(tile, tileSize, turn);
+                const turnOptions: MenuSelectOption<MugTileTurnChoice>[] = TURN_CHOICES.map((choice) => ({
+                  value: choice,
+                  label:
+                    choice === "auto"
+                      ? s.turnAuto(autoTurn === 1 ? "cw" : autoTurn === -1 ? "ccw" : null)
+                      : choice === "cw"
+                        ? s.turnCw
+                        : choice === "ccw"
+                          ? s.turnCcw
+                          : s.turnNone,
+                }));
                 const others = tileSizes.filter((_, i) => i !== index);
                 const menuOptions: MenuSelectOption<SizeChoice>[] = sizeOptions.map((o) => {
                   const fits = o.value === option.value || mugSizesFitOneSheet([...others, o.size]);
@@ -492,12 +517,20 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
                     <span className="absolute left-1 top-1 rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow">
                       {index + 1}
                     </span>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={tile.previewUrl}
-                      alt={tile.file.name}
-                      className="h-16 w-24 shrink-0 rounded border border-gray-200 object-contain bg-gray-50"
-                    />
+                    {/* The file as it will be laid: turned a quarter when it is. */}
+                    <span className="relative h-16 w-24 shrink-0 overflow-hidden rounded border border-gray-200 bg-gray-50">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={tile.previewUrl}
+                        alt={tile.file.name}
+                        data-turn={turn}
+                        className={cn(
+                          "absolute left-1/2 top-1/2 object-contain",
+                          turn === 0 ? "h-16 w-24" : "h-24 w-16",
+                        )}
+                        style={{ transform: `translate(-50%, -50%) rotate(${turn * 90}deg)` }}
+                      />
+                    </span>
                     <div className="flex min-w-0 flex-1 flex-col justify-between text-[11px]">
                       <div className="min-w-0">
                         <p
@@ -519,6 +552,22 @@ export function MugSheetLayoutTool({ onSaved, defaultOpen = false }: Props = {})
                           disabled={busy}
                           onChange={(choice) => setTileSize(tile.key, choice)}
                         />
+                        <MenuSelect<MugTileTurnChoice>
+                          className="mt-1 w-full max-w-[15rem]"
+                          buttonClassName="min-h-6 h-6 rounded border-amber-300 px-1.5 text-[11px] tracking-normal shadow-none"
+                          ariaLabel={`${s.tileTurn}: ${tile.file.name}`}
+                          value={tile.turn}
+                          options={turnOptions}
+                          ignoreReselect
+                          disabled={busy}
+                          onChange={(choice) => setTileTurn(tile.key, choice)}
+                        />
+                        {turn !== 0 && (
+                          <p className="mt-0.5 inline-flex items-start gap-1 text-[10px] font-medium text-amber-800">
+                            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                            {s.turnedNote(turn === 1 ? "cw" : "ccw", tile.turn === "auto")}
+                          </p>
+                        )}
                         {drifted && (
                           <p className="mt-0.5 inline-flex items-start gap-1 text-[10px] font-medium text-amber-800">
                             <AlertTriangle
