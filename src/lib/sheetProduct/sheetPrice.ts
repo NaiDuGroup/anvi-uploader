@@ -14,8 +14,8 @@
  *     the 4 × 3 sheet of business cards), a stack is up to 50 sheets;
  *  4. the cheaper sheet sets the price and is the recommended one;
  *  5. finishing, the line minimum, rounding up to 5 lei;
- *  6. a retail 9 × 5 / 8.5 × 5.5 card without lamination never costs more than
- *     850 lei per 1000 (not on A3+-only textured paper).
+ *  6. a 9 × 5 / 8.5 × 5.5 card without lamination never costs more than 850 lei
+ *     per 1000, for clients and dealers alike (not on A3+-only textured paper).
  * A whole sheet (the client cuts) has no cutting, minimum or rounding to 5.
  * All numbers are settings: `POSTCARD_DEFAULTS` (`productionCosts.postcard`).
  *
@@ -173,7 +173,7 @@ function printPricer(input: SheetPriceInput): { print: (s: { sheets: number; a4S
 }
 
 function isCappedCard(input: SheetPriceInput): boolean {
-  if (input.customerType === "dealer" || input.wholeSheet || (input.finishing?.lamination ?? "none") !== "none") return false;
+  if (input.wholeSheet || (input.finishing?.lamination ?? "none") !== "none") return false;
   // The price of an outside printer on ordinary card: textured sheets are printed here and cost more.
   if (isA3NativePaper(input.paper)) return false;
   const short = Math.min(input.trimWidthCm, input.trimHeightCm);

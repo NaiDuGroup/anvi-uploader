@@ -149,10 +149,22 @@ describe("1000 cards for 850", () => {
     expect(total(CARD, 1000, { paper: TEXTURED, sides: "two" })).toBeGreaterThan(850);
   });
 
-  it("not for other sizes, laminated cards or dealers; corners come on top", () => {
+  it("dealers too: 1000 two-sided cards are 850, one-sided stay at their lower sheet price", () => {
+    expect(run(CARD, 1000, { customerType: "dealer", sides: "two" })).toMatchObject({ totalMdl: 850, capped: true });
+    expect(run(CARD, 1000, { customerType: "dealer" })).toMatchObject({ totalMdl: 690, capped: false });
+  });
+
+  it("a dealer never pays more than a client", () => {
+    for (const paper of [HEAVY, LIGHT])
+      for (const size of [CARD, [8.5, 5.5], [5, 7], [8, 13], [10, 15], [14.8, 21], [21, 29.7]] as [number, number][])
+        for (const sides of ["one", "two"] as const)
+          for (let q = 1; q <= 4000; q += q < 60 ? 1 : 37)
+            expect(total(size, q, { paper, sides, customerType: "dealer" }), `${size} ${sides} ${q}`).toBeLessThanOrEqual(total(size, q, { paper, sides }));
+  });
+
+  it("not for other sizes or laminated cards; corners come on top", () => {
     expect(total([9, 5.5], 1000)).toBeGreaterThan(850);
     expect(total(CARD, 1000, { finishing: { lamination: "gloss" } })).toBeGreaterThan(850);
-    expect(run(CARD, 1000, { customerType: "dealer" }).capped).toBe(false);
     expect(total(CARD, 1000, { finishing: { roundedCorners: true } })).toBe(1350);
     expect(total(CARD, 1100, { sides: "two", finishing: { roundedCorners: true } })).toBe(850 + 150 + 550);
   });
