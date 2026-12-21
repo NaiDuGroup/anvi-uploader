@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   diffOrderEdit,
+  MAX_NOTES_CHARS,
+  notesDelta,
   parseOrderEditChanges,
   type OrderHistorySnapshot,
   type OrderLineHistorySnapshot,
@@ -113,8 +115,47 @@ describe("diffOrderEdit", () => {
     expect(diffOrderEdit(snap(), after)).toEqual([
       { kind: "client", from: "Ion", to: "SRL Alfa" },
       { kind: "phone", from: "+37360000000", to: "+37369999999" },
-      { kind: "notes" },
+      { kind: "notes", added: "urgent" },
     ]);
+  });
+});
+
+describe("details stored since 2026-12-21", () => {
+  const f = (name: string) => ({ key: name, name, copies: 1, identity: name });
+
+  it("added / removed lines name their files; positions only when the order has several lines", () => {
+    const before = snap({ lines: [line({ files: [f("a.png")] })] });
+    const after = snap({
+      lines: [line({ id: "x", files: [f("b.png")] }), line({ id: "y", files: [f("c.png")], productType: "pen", name: "Pix" })],
+    });
+    expect(diffOrderEdit(before, after)).toEqual([
+      { kind: "line_removed", name: "Cană albă 330 ml", type: "mug", qty: 10, files: ["a.png"] },
+      { kind: "line_added", name: "Cană albă 330 ml", type: "mug", qty: 10, pos: 1, files: ["b.png"] },
+      { kind: "line_added", name: "Pix", type: "pen", qty: 10, pos: 2, files: ["c.png"] },
+    ]);
+  });
+
+  it("readable options are named even when the quantity changed too; others only flagged", () => {
+    const b = line({ params: { size: "9×5" }, otherOptionsKey: "1" });
+    const a = line({ qty: 20, optionsKey: "x", params: { size: "8.5×5.5" }, otherOptionsKey: "2" });
+    expect(diffOrderEdit(snap({ lines: [b] }), snap({ lines: [a] }))).toEqual([
+      { kind: "line_qty", name: "Cană albă 330 ml", type: "mug", from: 10, to: 20 },
+      { kind: "line_options", name: "Cană albă 330 ml", type: "mug", params: [{ key: "size", from: "9×5", to: "8.5×5.5" }], more: true },
+    ]);
+  });
+
+  it("another product type: its old options mean nothing for the new one", () => {
+    const b = line({ params: { size: "9×5" } });
+    const a = line({ productType: "flyer", name: "A4+ 150gr", params: { size: "21×14.8" } });
+    expect(diffOrderEdit(snap({ lines: [b] }), snap({ lines: [a] }))).toEqual([
+      { kind: "line_product", name: "A4+ 150gr", type: "flyer", fromName: "Cană albă 330 ml", fromType: "mug" },
+    ]);
+  });
+
+  it("notes: only the lines that differ, cut when long", () => {
+    expect(notesDelta("a\nb", " b \r\n a\n")).toEqual({});
+    expect(notesDelta("a\nb\nb", "a\nb\nc")).toEqual({ added: "c", removed: "b" });
+    expect(notesDelta(null, "x".repeat(1000)).added).toHaveLength(MAX_NOTES_CHARS);
   });
 });
 
@@ -149,6 +190,10 @@ describe("orderLineHistorySnapshot", () => {
     const b = orderLineHistorySnapshot({ ...base, files: [{ ...base.files[0]!, copies: 5 }] });
     expect(b.qty).toBe(5);
     expect(b.filesKey).toBe(a.filesKey);
+    // Copies are no option; the print colour is.
+    expect(b.params).toEqual(a.params);
+    const bw = orderLineHistorySnapshot({ ...base, files: [{ ...base.files[0]!, color: "bw" }] });
+    expect([a.params, bw.params]).toEqual([{ colorMode: "color" }, { colorMode: "bw" }]);
   });
 
   it("unreadable line → name / qty null", () => {

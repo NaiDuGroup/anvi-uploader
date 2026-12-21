@@ -37,6 +37,26 @@ export function mugHandlePeekAngle(radiusCm: number, reachCm: number, peekCm = 0
   return Math.asin(Math.min(0.95, (radiusCm + Math.min(peekCm, reachCm * 0.6)) / (radiusCm + reachCm)));
 }
 
+/** How far the handle shows past the body (cm) when the mug fills its picture («Оформление», the template thumbnails). */
+export const MUG_CLOSE_HANDLE_PEEK_CM = 1.6;
+
+/** Kept free on each side of the handle's middle (rad): the handle is about 1.6 cm wide where it meets the wall. */
+const HANDLE_CLEAR_RAD = 0.2;
+
+/**
+ * A still picture of the mug that should show both the handle and the design:
+ * `face`, the angle to turn to the viewer (as «Оформление» opens,
+ * `mugThetaWithHandle`), and `slide`, how far the print is moved round the
+ * wall after it, so a design in the middle of the wrap is not turned half
+ * away. Only as far as the unprinted strip at the handle allows (`thetaLength`:
+ * the arc of the print), so the print never runs under the handle.
+ */
+export function mugStillTurn(theta: number, peek: number, thetaLength: number): { face: number; slide: number } {
+  const face: number = mugThetaWithHandle(theta, peek);
+  const free: number = Math.max(0, Math.PI - thetaLength / 2 - HANDLE_CLEAR_RAD);
+  return { face, slide: Math.max(-free, Math.min(free, face - theta)) };
+}
+
 /**
  * The angle to face for a «Față» / opening view: θ itself when the handle
  * already shows beside the body, else turned to ±`peek` so it does (the side

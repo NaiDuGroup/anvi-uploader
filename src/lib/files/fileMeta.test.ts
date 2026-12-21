@@ -85,15 +85,15 @@ describe("pdfMeta", () => {
 
 describe("formatFileMeta", () => {
   const base = { sizeBytes: 4.3 * 1024 * 1024, pageCount: null, metaStatus: "ok" };
-  it("shows print size, dpi, pixels and weight", () => {
+  it("shows print size, dpi and weight, no pixels", () => {
     expect(
       formatFileMeta({ ...base, pixelWidth: 2480, pixelHeight: 3508, dpi: 300, widthMm: 210, heightMm: 297 }, RU, "ru"),
-    ).toBe("21×29,7 см · 300 dpi · 2480×3508 px · 4,3 МБ");
+    ).toBe("21×29,7 см · 300 dpi · 4,3 МБ");
   });
   it("shows the 300 dpi size when the file has no dpi", () => {
     expect(
       formatFileMeta({ ...base, pixelWidth: 2480, pixelHeight: 3508, dpi: null, widthMm: null, heightMm: null }, RU, "ru"),
-    ).toBe("dpi не указан · 21×29,7 см при 300 dpi · 2480×3508 px · 4,3 МБ");
+    ).toBe("dpi не указан · 21×29,7 см при 300 dpi · 4,3 МБ");
   });
   it("says when the file has expired from storage", () => {
     expect(

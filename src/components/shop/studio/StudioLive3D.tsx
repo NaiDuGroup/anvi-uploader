@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } fr
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { MugGlbModel } from "@/app/mug/_components/MugGlbModel";
+import { MugGlbOrLathed } from "@/app/mug/_components/MugGlbModel";
 import { MugModel } from "@/app/mug/_components/MugModel";
 import { colorsFromProduct, type MugProductOption } from "@/app/mug/_components/MugProductPicker";
 import {
@@ -14,16 +14,17 @@ import {
   MUG_ORBIT_MIN_POLAR,
   MugCameraFit,
 } from "@/app/mug/_components/MugStudioEnvironment";
+import { CameraLight, MugStage } from "@/app/mug/_components/MugStage";
 import { ProductStudio } from "@/app/mug/_components/ProductStudio";
 import { NOTEBOOK_CAMERA_DIRECTION, NOTEBOOK_CAMERA_FOV } from "@/app/notebook/_components/Notebook3DPreview";
 import { NotebookModel, notebookFrameExtents, useNotebookLook } from "@/app/notebook/_components/NotebookModel";
 import { colorsFromNotebookProduct, type NotebookProductOption } from "@/app/notebook/_components/NotebookProductPicker";
-import { MUG_UNIT_PER_CM, handleReachCm, mugFrameHalfExtents, mugLabelPlacement, mugStage } from "@/lib/mug/mugGeometry";
-import { glbHandleReachCm, glbMugFrameHalfExtents, mugUsesGlb } from "@/lib/mug/mugGlb";
+import { MUG_UNIT_PER_CM, handleReachCm, mugLabelPlacement } from "@/lib/mug/mugGeometry";
+import { glbHandleReachCm, mugUsesGlb } from "@/lib/mug/mugGlb";
 import { MUG_SHAPE_DEFAULTS, parseMugShape } from "@/lib/mug/mugShape";
 import { findLayer, type StudioDoc, type StudioKind } from "@/lib/studio/document";
 import { renderPreviewCanvas } from "@/lib/studio/exportClient";
-import { mugFacingRotation, mugHandlePeekAngle, mugLayerTheta, mugThetaWithHandle, nearestAngle } from "@/lib/studio/mugFocus";
+import { MUG_CLOSE_HANDLE_PEEK_CM, mugFacingRotation, mugHandlePeekAngle, mugLayerTheta, mugThetaWithHandle, nearestAngle } from "@/lib/studio/mugFocus";
 import { MAGIC_COLD_HEX, mugOpeningU, mugThetaOfU } from "@/lib/studio/mugViews";
 import { browserPreviewMaxSide } from "@/lib/studio/previewSize";
 import type { StudioRenderAssets } from "@/lib/studio/render";
@@ -81,9 +82,6 @@ export interface StudioLive3DProps {
   /** Mug: the wrap point (0 = left edge … 1 = right edge) it opens turned to; default the main photo. */
   openingU?: number;
 }
-
-/** How far the handle shows past the body (cm) when the mug fills the box (`mugFill`). */
-const MUG_CLOSE_HANDLE_PEEK_CM = 1.6;
 
 /** Texture canvas size for the print area at this long side. */
 function textureSize(spec: StudioSurfaceSpec, maxSide: number): { w: number; h: number } {
@@ -238,21 +236,10 @@ function MugScene({
       }
     : base;
   const shape = useMemo(() => parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(c.shape ?? {}) }), [c.shape]);
-  const glb: boolean = mugUsesGlb(shape);
-  const frame = useMemo(() => (glb ? glbMugFrameHalfExtents(shape) : mugFrameHalfExtents(shape)), [shape, glb]);
-  const stage = useMemo(() => mugStage(shape), [shape]);
-  // As seen from the camera the mug is its wall plus the rim and foot ovals: that fills `fill` of the box height.
-  const elevation: number = Math.atan2(MUG_CAMERA_DIRECTION[1], MUG_CAMERA_DIRECTION[2]);
-  const radius: number = (Math.max(shape.topDiameterCm, shape.bottomDiameterCm) / 2) * MUG_UNIT_PER_CM;
-  const seenHalfHeight: number | undefined =
-    fill ? (((shape.bodyHeightCm * MUG_UNIT_PER_CM) / 2) * Math.cos(elevation) + radius * Math.sin(elevation)) / fill : undefined;
-  const Model = glb ? MugGlbModel : MugModel;
+  const Model = mugUsesGlb(shape) ? MugGlbOrLathed : MugModel;
   return (
     <>
-      <ProductStudio floorY={stage.floorY} shadowScale={stage.shadowScale} shadowFar={stage.shadowFar} />
-      {/* A soft light from the viewer: white glaze reads white, not light grey, on the side one looks at. */}
-      {glb ? <CameraLight intensity={1.1} /> : null}
-      <MugCameraFit direction={MUG_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={MUG_CAMERA_FOV} seenHalfHeight={seenHalfHeight} />
+      <MugStage shape={shape} fill={fill} />
       <Suspense fallback={null}>
         <FocusSpin target={focusTheta} view={view} opening={opening}>
           <Model
@@ -279,20 +266,6 @@ const THERMOS_CAMERA_DIRECTION = thermosCameraDirection(THERMOS_CAMERA_ELEVATION
 /** Close to the design almost straight on: from above, the near wall would look like a cone. */
 const THERMOS_CLOSE_ELEVATION_DEG = 6;
 const THERMOS_CLOSE_DIRECTION = thermosCameraDirection(THERMOS_CLOSE_ELEVATION_DEG);
-
-/**
- * A light that stays with the viewer, a little up and to the left: the side one
- * looks at is lit the same after any turn (a fixed lamp left a white body grey on one side).
- */
-function CameraLight({ intensity }: { intensity: number }) {
-  const ref = useRef<THREE.DirectionalLight>(null);
-  useFrame(({ camera }) => {
-    const l = ref.current;
-    if (!l) return;
-    l.position.set(-0.18, 0.25, 0).multiplyScalar(camera.position.length()).applyQuaternion(camera.quaternion).add(camera.position);
-  });
-  return <directionalLight ref={ref} intensity={intensity} />;
-}
 
 function ThermosScene({
   item,

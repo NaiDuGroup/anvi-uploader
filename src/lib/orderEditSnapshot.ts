@@ -45,6 +45,7 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
       side: printSideFromPaperType(f.paperType),
     })),
     optionsKey: summary?.optionsKey ?? null,
+    ...(summary ? { params: summary.params, otherOptionsKey: summary.otherOptionsKey } : {}),
     ...(canvasEdge ? { canvasEdge } : {}),
     ...(sublimation ? { sides: sublimation.sides === 2 ? (2 as const) : (1 as const) } : {}),
     // Notebook: two-sided exactly when a back-cover file is on the line.

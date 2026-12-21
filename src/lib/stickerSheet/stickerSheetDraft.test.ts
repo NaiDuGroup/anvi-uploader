@@ -20,6 +20,16 @@ describe("stickerDraftSizeIssue", () => {
     expect(stickerDraftSizeIssue(rect("65,5", "420"))).toBeNull();
   });
 
+  it("9 mm is the smallest side: circle and rectangle pass, 8.9 does not", () => {
+    expect(stickerDraftSizeIssue(circle("9"))).toBeNull();
+    expect(stickerDraftSizeIssue(rect("9", "9"))).toBeNull();
+    expect(stickerDraftSizeIssue(circle("8.9"))).toBe("out_of_range");
+    expect(stickerDraftSizeIssue(rect("50", "8,9"))).toBe("out_of_range");
+    const input = (mm: number) => ({ shape: "circle", widthMm: mm, heightMm: mm, cut: true, format: "A3+" });
+    expect(stickerLineInputSchema.safeParse(input(9)).success).toBe(true);
+    expect(stickerLineInputSchema.safeParse(input(8.9)).success).toBe(false);
+  });
+
   it("blank or zero is missing, not «does not fit»", () => {
     expect(stickerDraftSizeIssue(circle(""))).toBe("missing");
     expect(stickerDraftSizeIssue(circle("0"))).toBe("missing");

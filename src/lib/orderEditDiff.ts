@@ -4,13 +4,34 @@
  * returns a short structured list stored in `OrderLog.metadata.changes`.
  *
  * Only data every history reader (staff) already sees: line names, quantities,
- * the order price, client, phone. Never costs or purchase prices.
+ * file names, the order price, client, phone, the order notes. Never costs or
+ * purchase prices.
+ *
+ * Everything added after 2026-11 is optional: entries saved before lack it.
  */
 
 import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 
 /** Print side a file's tag names (two-sided notebook / pillow). */
 export type FileSide = "front" | "back";
+
+/**
+ * A print option of a line that reads as words in the history («размер: 9×5 → 8,5×5,5 см»).
+ * Values come from the board facts: sizes and names, never raw option keys.
+ */
+export type LineParamKey = "size" | "printSize" | "garmentSizes" | "finishing" | "sticker" | "colorMode" | "itemColor" | "item" | "comment";
+
+const PARAM_KEYS: readonly LineParamKey[] = [
+  "size",
+  "printSize",
+  "garmentSizes",
+  "finishing",
+  "sticker",
+  "colorMode",
+  "itemColor",
+  "item",
+  "comment",
+];
 
 /** A line as the history shows it. `name` null = legacy line the board cannot read. */
 export interface OrderLineHistorySnapshot {
@@ -27,6 +48,9 @@ export interface OrderLineHistorySnapshot {
    */
   files?: { key: string; name: string; copies: number; identity?: string; side?: FileSide | null }[];
   optionsKey: string | null;
+  /** Options with readable values, and a key of the other ones (placement, white layers…). */
+  params?: Partial<Record<LineParamKey, string>>;
+  otherOptionsKey?: string;
   /** Sublimation: printed sides (a file's side tag is not part of `files[].key` there). */
   sides?: 1 | 2;
   /** Canvas line: what fills the folded sides. */
@@ -46,13 +70,21 @@ interface LineRef {
   /** Product name as the staff see it; null → the UI shows the product type. */
   name: string | null;
   type: string;
+  /** Position of the line in the saved order (1 = first); absent on removed lines and in one-line orders. */
+  pos?: number;
+}
+
+/** File names of an added / removed line, at most {@link MAX_LINE_FILE_NAMES}; `filesMore` = how many were left out. */
+interface LineFileNames {
+  files?: string[];
+  filesMore?: number;
 }
 
 export type OrderEditChange =
-  | ({ kind: "line_added"; qty: number | null } & LineRef)
-  | ({ kind: "line_removed"; qty: number | null } & LineRef)
+  | ({ kind: "line_added"; qty: number | null } & LineRef & LineFileNames)
+  | ({ kind: "line_removed"; qty: number | null } & LineRef & LineFileNames)
   | ({ kind: "line_qty"; from: number; to: number } & LineRef)
-  | ({ kind: "line_product"; fromName: string | null } & LineRef)
+  | ({ kind: "line_product"; fromName: string | null; /** Only when the type changed too. */ fromType?: string } & LineRef)
   | ({
       kind: "line_files";
       /** File names added / removed (absent on entries saved before 2026-12). */
@@ -67,11 +99,17 @@ export type OrderEditChange =
     } & LineRef)
   | ({ kind: "line_sides"; to: 1 | 2 } & LineRef)
   | ({ kind: "line_canvas_edge"; to: LfCanvasEdge } & LineRef)
-  | ({ kind: "line_options" } & LineRef)
+  | ({
+      kind: "line_options";
+      /** What changed, when it reads as words; null = the option was / is not there. */
+      params?: { key: LineParamKey; from: string | null; to: string | null }[];
+      /** Besides `params`, options without readable values changed too. */
+      more?: true;
+    } & LineRef)
   | { kind: "price"; from: number | null; to: number | null }
   | { kind: "client"; from: string | null; to: string | null }
   | { kind: "phone"; from: string | null; to: string | null }
-  | { kind: "notes" };
+  | { kind: "notes"; added?: string; removed?: string };
 
 export type OrderEditChangeKind = OrderEditChange["kind"];
 
@@ -90,6 +128,11 @@ const KNOWN_KINDS = new Set<string>([
   "notes",
 ]);
 
+/** File names kept per added / removed line. */
+export const MAX_LINE_FILE_NAMES = 20;
+/** Characters of notes text kept per side. */
+export const MAX_NOTES_CHARS = 400;
+
 const norm = (s: string | null | undefined): string | null => {
   const v = s?.trim();
   return v ? v : null;
@@ -97,6 +140,51 @@ const norm = (s: string | null | undefined): string | null => {
 
 const money = (n: number | null | undefined): number | null =>
   n == null || !Number.isFinite(n) ? null : Math.round(n * 100) / 100;
+
+const cut = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/** Lines of the notes that appeared / disappeared; {} when only spacing or the order of lines changed. */
+export function notesDelta(before: string | null, after: string | null): { added?: string; removed?: string } {
+  const lines = (s: string | null) => (s ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const without = (list: string[], other: string[]) => {
+    const left = [...other];
+    return list.filter((l) => {
+      const i = left.indexOf(l);
+      if (i < 0) return true;
+      left.splice(i, 1);
+      return false;
+    });
+  };
+  const b = lines(before);
+  const a = lines(after);
+  const added = without(a, b).join("\n");
+  const removed = without(b, a).join("\n");
+  return {
+    ...(added ? { added: cut(added, MAX_NOTES_CHARS) } : {}),
+    ...(removed ? { removed: cut(removed, MAX_NOTES_CHARS) } : {}),
+  };
+}
+
+function lineFileNames(files: readonly { name: string }[] | undefined): LineFileNames {
+  if (!files || files.length === 0) return {};
+  const names = files.slice(0, MAX_LINE_FILE_NAMES).map((f) => f.name);
+  return { files: names, ...(files.length > names.length ? { filesMore: files.length - names.length } : {}) };
+}
+
+/** Readable option changes of a line that kept its product type; null when none can be named. */
+function lineParamsDelta(
+  b: OrderLineHistorySnapshot,
+  a: OrderLineHistorySnapshot,
+): { params: { key: LineParamKey; from: string | null; to: string | null }[]; more?: true } | null {
+  if (!b.params || !a.params || a.productType !== b.productType) return null;
+  const params = PARAM_KEYS.flatMap((key) => {
+    const from = b.params![key] ?? null;
+    const to = a.params![key] ?? null;
+    return from === to ? [] : [{ key, from, to }];
+  });
+  if (params.length === 0) return null;
+  return { params, ...(a.otherOptionsKey !== b.otherOptionsKey ? { more: true as const } : {}) };
+}
 
 type SnapFile = NonNullable<OrderLineHistorySnapshot["files"]>[number];
 
@@ -199,6 +287,12 @@ export function diffOrderEdit(before: OrderHistorySnapshot, after: OrderHistoryS
   const afterById = new Map(after.lines.map((l) => [l.id, l]));
   const beforeIds = new Set(before.lines.map((l) => l.id));
   const ref = (l: OrderLineHistorySnapshot): LineRef => ({ name: l.name, type: l.productType });
+  // «позиция 3» helps only when there are several.
+  const posById = new Map(after.lines.length > 1 ? after.lines.map((l, i) => [l.id, i + 1] as const) : []);
+  const savedRef = (l: OrderLineHistorySnapshot): LineRef => {
+    const pos = posById.get(l.id);
+    return { ...ref(l), ...(pos ? { pos } : {}) };
+  };
 
   // Pass 1: per kept line, what happened to its files (moves across lines are matched below).
   const deltas = new Map<string, FilesDelta | null>();
@@ -230,29 +324,35 @@ export function diffOrderEdit(before: OrderHistorySnapshot, after: OrderHistoryS
   for (const b of before.lines) {
     const a = afterById.get(b.id);
     if (!a) {
-      changes.push({ kind: "line_removed", ...ref(b), qty: b.qty });
+      // A file that moved to another line is told there, not as gone.
+      changes.push({ kind: "line_removed", ...ref(b), qty: b.qty, ...lineFileNames(b.files?.filter((f) => !movedOut.has(f))) });
       continue;
     }
     const productChanged = a.productType !== b.productType || (a.name !== b.name && b.name != null);
     const qtyChanged = a.qty != null && b.qty != null && a.qty !== b.qty;
-    if (productChanged) changes.push({ kind: "line_product", ...ref(a), fromName: b.name });
-    if (qtyChanged) changes.push({ kind: "line_qty", ...ref(a), from: b.qty!, to: a.qty! });
+    if (productChanged) {
+      const fromType = a.productType !== b.productType ? { fromType: b.productType } : {};
+      changes.push({ kind: "line_product", ...savedRef(a), fromName: b.name, ...fromType });
+    }
+    if (qtyChanged) changes.push({ kind: "line_qty", ...savedRef(a), from: b.qty!, to: a.qty! });
     const sidesChanged = a.sides != null && b.sides != null && a.sides !== b.sides;
-    if (sidesChanged) changes.push({ kind: "line_sides", ...ref(a), to: a.sides! });
+    if (sidesChanged) changes.push({ kind: "line_sides", ...savedRef(a), to: a.sides! });
     // A line that became canvas (another material) only names its edge when it is white.
     if (a.canvasEdge != null && a.canvasEdge !== (b.canvasEdge ?? "mirror")) {
-      changes.push({ kind: "line_canvas_edge", ...ref(a), to: a.canvasEdge });
+      changes.push({ kind: "line_canvas_edge", ...savedRef(a), to: a.canvasEdge });
     }
     const files = lineFilesChangeOf(b, a, deltas.get(b.id) ?? null, movedIn.get(b.id) ?? [], movedOut);
-    if (files) {
-      changes.push({ kind: "line_files", ...ref(a), ...files });
-    } else if (!productChanged && !qtyChanged && !sidesChanged && a.optionsKey !== b.optionsKey) {
+    const options = lineParamsDelta(b, a);
+    if (files) changes.push({ kind: "line_files", ...savedRef(a), ...files });
+    if (options) {
+      changes.push({ kind: "line_options", ...savedRef(a), ...options });
+    } else if (!files && !productChanged && !qtyChanged && !sidesChanged && a.optionsKey !== b.optionsKey) {
       // Options derived from the quantity (sheets, metres) are covered by the qty change.
-      changes.push({ kind: "line_options", ...ref(a) });
+      changes.push({ kind: "line_options", ...savedRef(a) });
     }
   }
   for (const a of after.lines) {
-    if (!beforeIds.has(a.id)) changes.push({ kind: "line_added", ...ref(a), qty: a.qty });
+    if (!beforeIds.has(a.id)) changes.push({ kind: "line_added", ...savedRef(a), qty: a.qty, ...lineFileNames(a.files) });
   }
 
   const pFrom = money(before.price);
@@ -265,7 +365,7 @@ export function diffOrderEdit(before: OrderHistorySnapshot, after: OrderHistoryS
   if (norm(before.phone) !== norm(after.phone)) {
     changes.push({ kind: "phone", from: norm(before.phone), to: norm(after.phone) });
   }
-  if (norm(before.notes) !== norm(after.notes)) changes.push({ kind: "notes" });
+  if (norm(before.notes) !== norm(after.notes)) changes.push({ kind: "notes", ...notesDelta(before.notes, after.notes) });
   return changes;
 }
 

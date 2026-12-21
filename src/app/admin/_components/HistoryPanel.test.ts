@@ -37,10 +37,20 @@ describe("HistoryRow", () => {
     expect(html).not.toContain("hover:");
   });
 
-  it("edit summary line", () => {
+  it("edit: labelled blocks, one row per change", () => {
     const html = render(
-      entry({ field: "order_structure", metadata: { changes: [{ kind: "line_qty", name: "Căni", type: "mug", from: 10, to: 12 }] } }),
+      entry({
+        field: "order_structure",
+        metadata: {
+          changes: [
+            { kind: "line_added", name: null, type: "pen", qty: 3, files: ["logo.pdf"] },
+            { kind: "line_qty", name: "Căni", type: "mug", from: 10, to: 12 },
+          ],
+        },
+      }),
     );
-    expect(html).toContain("Căni: 10 → 12 buc");
+    const text = html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+    expect(text).toContain(`|Adăugat|${ro.admin.productTypePen}| — 3 buc|Fișiere: logo.pdf|`);
+    expect(text).toContain(`|Modificat|${ro.mug.productMug}| (Căni)|: era 10 → acum 12 buc|`);
   });
 });

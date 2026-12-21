@@ -95,6 +95,12 @@ export function sizeCm(wMm: number, hMm: number, text: FileMetaText, locale: str
   return `${num(wMm / 10, locale)}×${num(hMm / 10, locale)} ${text.cm}`;
 }
 
+/** A picture's print size at 300 dpi, e.g. «21×29,7 см при 300 dpi». */
+export function sizeAt300(widthPx: number, heightPx: number, text: FileMetaText, locale: string): string {
+  const mmAt300 = (px: number): number => (px / 300) * 25.4;
+  return `${sizeCm(mmAt300(widthPx), mmAt300(heightPx), text, locale)} ${text.at300}`;
+}
+
 /** Relative tolerance for «same proportions» (2 %). */
 const CARD_ASPECT_TOLERANCE = 0.02;
 /** A PDF page counts as the card size within ±1 mm. */
@@ -130,10 +136,7 @@ function cardMetaParts(meta: FileMetaJson, card: BusinessCardFrame, text: FileMe
   if (meta.pixelWidth && meta.pixelHeight) {
     const c = orient(card, meta.pixelWidth, meta.pixelHeight);
     const dpi = meta.pixelWidth / (c.widthMm / 25.4);
-    const parts = [
-      `${meta.pixelWidth}×${meta.pixelHeight} px`,
-      text.card.dpi(num(dpi, locale, 0), mm(c.widthMm, c.heightMm, locale)),
-    ];
+    const parts = [text.card.dpi(num(dpi, locale, 0), mm(c.widthMm, c.heightMm, locale))];
     let aspectOk = true;
     if (!sameAspect(meta.pixelWidth, meta.pixelHeight, c.widthMm, c.heightMm)) {
       aspectOk = false;
@@ -171,10 +174,11 @@ export function fileMetaWarns(meta: FileMetaJson, text: FileMetaText, locale: st
 }
 
 /**
- * One line for staff, e.g. «21×29,7 см · 300 dpi · 2480×3508 px · 4,1 МБ».
+ * One line under a file, e.g. «21×29,7 см · 300 dpi · 4,1 МБ»: centimetres and
+ * dpi, never pixels (owner 2026-12-21).
  * A raster without dpi shows the size it would print at 300 dpi.
  * Business-card artwork is measured against the card file size instead:
- * «1200×1200 px · ~324 dpi на 94×54 мм · пропорции не 94×54 · 1,2 МБ».
+ * «~324 dpi на 94×54 мм · пропорции не 94×54 · 1,2 МБ».
  */
 export function formatFileMeta(meta: FileMetaJson, text: FileMetaText, locale: string): string {
   if (meta.metaStatus === "missing") return text.missing;
@@ -189,10 +193,8 @@ export function formatFileMeta(meta: FileMetaJson, text: FileMetaText, locale: s
     if (meta.dpi) parts.push(`${num(meta.dpi, locale, 0)} dpi`);
     else {
       parts.push(text.noDpi);
-      const at300 = (px: number): number => (px / 300) * 25.4;
-      parts.push(`${sizeCm(at300(meta.pixelWidth), at300(meta.pixelHeight), text, locale)} ${text.at300}`);
+      parts.push(sizeAt300(meta.pixelWidth, meta.pixelHeight, text, locale));
     }
-    parts.push(`${meta.pixelWidth}×${meta.pixelHeight} px`);
   }
   if (meta.sizeBytes != null) parts.push(formatBytes(meta.sizeBytes, text, locale));
   return parts.join(" · ");

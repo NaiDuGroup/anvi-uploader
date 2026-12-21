@@ -4,7 +4,7 @@
  * — never our stock), anything else (thermos) → `uv_print` client-item line
  * with one zone. Pure: the wizard builds the inputs, the server the snapshots.
  */
-import { cmToPx } from "@/lib/printDimensions";
+import { layoutTarget, type LayoutTarget } from "@/lib/imageDimensions";
 import type { NotebookProductSnapshot } from "@/lib/notebook/notebookProductSnapshot";
 import type { PenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import type { UvLineInput } from "@/lib/uv/uvLineInput";
@@ -104,7 +104,7 @@ export function readySetPenSnapshot(zone: GiftSetZone, v: ReadySetVariant): PenP
   };
 }
 
-/** Pixel size a zone's artwork must have (notebook / pen zones: exact, like our notebooks and pens). */
-export function readyZoneExpectedPx(zone: Pick<GiftSetZone, "widthCm" | "heightCm">): { width: number; height: number } {
-  return { width: cmToPx(zone.widthCm, GIFT_SET_PRINT_DPI), height: cmToPx(zone.heightCm, GIFT_SET_PRINT_DPI) };
+/** Size a zone's artwork must have (notebook / pen zones: exact, like our notebooks and pens). */
+export function readyZoneExpectedPx(zone: Pick<GiftSetZone, "widthCm" | "heightCm">): LayoutTarget {
+  return layoutTarget(zone.widthCm, zone.heightCm, GIFT_SET_PRINT_DPI);
 }

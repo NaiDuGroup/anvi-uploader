@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { Component, useEffect, useMemo, type ReactNode, type Ref } from "react";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { applyMugCeramicMaterials } from "@/lib/mug/mug3dMaterials";
@@ -15,7 +15,7 @@ import { MugModel, type MugModelProps } from "./MugModel";
  * like `MugModel`, with the same print band. Suspends while the GLB loads;
  * falls back to the lathed `MugModel` if the file lacks a part.
  */
-export function MugGlbModel(props: MugModelProps) {
+export function MugGlbModel({ labelRef, ...props }: MugModelProps & { /** The print's mesh (the template thumbnails turn it a little). */ labelRef?: Ref<THREE.Mesh> }) {
   const { texture, bodyColorHex, handleColorHex, innerColorHex, rimColorHex, surface, shape, print } = props;
   const { scene } = useGLTF(MUG_GLB_URL);
   const src = useMemo(() => mugGlbSource(scene), [scene]);
@@ -64,9 +64,35 @@ export function MugGlbModel(props: MugModelProps) {
   return (
     <group position={[0, -mug.height / 2, 0]}>
       <primitive object={mug.group} />
-      {texture && <mesh geometry={labelGeom} material={labelMat} position={[0, l.centerY, 0]} />}
+      {texture && <mesh ref={labelRef} geometry={labelGeom} material={labelMat} position={[0, l.centerY, 0]} />}
     </group>
   );
+}
+
+/**
+ * The GLB mug for the live 3D: if its file cannot be loaded (a dropped
+ * connection), the mug lathed from its sizes stands there instead of a page
+ * error, and the next mount asks for the file again.
+ */
+export function MugGlbOrLathed(props: MugModelProps) {
+  return (
+    <GlbGuard fallback={<MugModel {...props} />}>
+      <MugGlbModel {...props} />
+    </GlbGuard>
+  );
+}
+
+class GlbGuard extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    useGLTF.clear(MUG_GLB_URL);
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
 }
 
 /** Start fetching the GLB early (the Studio opens on «Модель» / «Дизайн», long before the 3D shows). */

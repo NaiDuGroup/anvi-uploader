@@ -12,7 +12,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 
 /**
  * Under a file in an order form: what the file really is
- * («30×40 см · 300 dpi · 3543×4724 px · 4,1 МБ») and, when the line declares a
+ * («30×40 см · 300 dpi · 4,1 МБ», no pixels) and, when the line declares a
  * print size, whether the artwork matches it. A picked file is read in the
  * browser before upload; an attached one comes from the server.
  */

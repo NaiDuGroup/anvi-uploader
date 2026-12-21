@@ -46,10 +46,11 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { exportCanvasAsBlob, blobToFile } from "@/lib/mug/exportLayout";
 import {
   getImageDimensions,
+  layoutTarget,
   validateLayoutSize,
   type SizeValidationResult,
 } from "@/lib/imageDimensions";
-import { cmToPx } from "@/lib/printDimensions";
+import { layoutLowDpiNote, layoutSizeProblemText } from "@/lib/files/layoutSizeText";
 import type {
   MugLayoutData,
   NotebookLayoutData,
@@ -430,10 +431,7 @@ function computeRowState(
 
   let sizeCheck: SizeValidationResult | null = null;
   if (row.value.mode === "upload" && item && row.dims) {
-    sizeCheck = validateLayoutSize(row.dims, {
-      width: cmToPx(item.printWidthCm, item.printDpi),
-      height: cmToPx(item.printHeightCm, item.printDpi),
-    });
+    sizeCheck = validateLayoutSize(row.dims, layoutTarget(item.printWidthCm, item.printHeightCm, item.printDpi));
   }
 
   let valid = selection != null && copies !== null;
@@ -1875,6 +1873,7 @@ function UploadRowView({
   t: TranslationDictionary;
 }) {
   const tt = t.cabinet.newOrder;
+  const locale = useLanguageStore((st) => st.locale);
   return (
     <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-2.5">
       <div className="flex flex-wrap items-center gap-2.5">
@@ -1921,14 +1920,14 @@ function UploadRowView({
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
+      {sizeCheck && layoutLowDpiNote(sizeCheck, t, locale) ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+          {layoutLowDpiNote(sizeCheck, t, locale)}
+        </p>
+      ) : null}
       {sizeCheck && !sizeCheck.ok ? (
         <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
-          {t.admin.layoutValidation.sizeMismatch(
-            sizeCheck.expected.width,
-            sizeCheck.expected.height,
-            sizeCheck.actual.width,
-            sizeCheck.actual.height,
-          )}
+          {layoutSizeProblemText(sizeCheck, t, locale)}
         </p>
       ) : null}
     </div>

@@ -50,8 +50,8 @@ import { NavLinkButton } from "@/components/ui/NavLinkButton";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useOrdersStore } from "@/stores/useOrdersStore";
 import type { SizeValidationResult } from "@/lib/imageDimensions";
-import { getImageDimensions, validateLayoutSize } from "@/lib/imageDimensions";
-import { cmToPx } from "@/lib/printDimensions";
+import { getImageDimensions, layoutTarget, validateLayoutSize, type LayoutTarget } from "@/lib/imageDimensions";
+import { layoutLowDpiNote, layoutSizeProblemText, layoutTargetText } from "@/lib/files/layoutSizeText";
 import type {
   AdminOrderLineInput,
   AdminOrderUpdateLineInput,
@@ -2496,7 +2496,7 @@ function parseLayoutJson<T>(raw: unknown): T | undefined {
 async function validateLayoutFromExistingServerFile(
   /** A stored file id, or a same-origin URL (`/api/admin/file-by-key?key=…` for reused keys). */
   fileId: string,
-  expected: { width: number; height: number },
+  expected: LayoutTarget,
   /** Dealer edit: files on the dealer's own order come from the cabinet endpoint. */
   dealerMode = false,
 ): Promise<SizeValidationResult> {
@@ -2535,7 +2535,7 @@ function expectedLayoutPx(
   mugById: Map<string, MugProductOption>,
   nbById: Map<string, NotebookProductOption>,
   penById: Map<string, PenProductOption>,
-): { width: number; height: number } | null {
+): LayoutTarget | null {
   const pick =
     kind === "mug" ? a.mugPick : kind === "notebook" ? a.nbPick : a.penPick;
   if (pick?.type !== "catalog") return null;
@@ -2544,16 +2544,13 @@ function expectedLayoutPx(
     kind === "mug" ? mugById : kind === "notebook" ? nbById : penById;
   const p = catalog.get(pick.productId);
   if (!p) return null;
-  return {
-    width: cmToPx(Number(p.printWidthCm), p.printDpi),
-    height: cmToPx(Number(p.printHeightCm), p.printDpi),
-  };
+  return layoutTarget(Number(p.printWidthCm), Number(p.printHeightCm), p.printDpi);
 }
 
 /** Measures whichever image the row currently holds — new upload or stored file. */
 async function measureSlotLayout(
   slot: AdminWizardSlot,
-  expected: { width: number; height: number },
+  expected: LayoutTarget,
   dealerMode = false,
 ): Promise<SizeValidationResult | null> {
   if (slot.file) {
@@ -5686,14 +5683,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           {layoutCheck?.unreadable ? (
             <p className="mt-0.5 text-amber-700">{t.admin.newOrderPage.layoutCheckUnreadable}</p>
           ) : null}
+          {layoutCheck && layoutLowDpiNote(layoutCheck, t, locale) ? (
+            <p className="mt-0.5 text-amber-700">{layoutLowDpiNote(layoutCheck, t, locale)}</p>
+          ) : null}
           {layoutCheck && !layoutCheck.ok ? (
             <p className="mt-0.5 text-red-600">
-              {t.admin.newOrderPage.blockLayoutSize(
-                layoutCheck.expected.width,
-                layoutCheck.expected.height,
-                layoutCheck.actual.width,
-                layoutCheck.actual.height,
-              )}
+              {layoutSizeProblemText(layoutCheck, t, locale)}
             </p>
           ) : null}
         </td>
@@ -6391,7 +6386,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const check = readySetLayoutCheck(s.id, a);
       if (check === undefined || s.linkUrl) return null;
       if (check === null) return np.blockLayoutChecking;
-      return check.ok ? null : np.blockLayoutSize(check.expected.width, check.expected.height, check.actual.width, check.actual.height);
+      return check.ok ? null : np.blockLayoutSize(layoutTargetText(check.expected, t, locale), check.expected.dpi);
     }
     if (a.productType === "paper_print") {
       if (!a.paperPrint) return np.blockPaperOptions;
@@ -6419,7 +6414,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (pick.type === "catalog" && !s.linkUrl) {
         if (v === null || v === undefined) return np.blockLayoutChecking;
         if (!v.ok) {
-          return np.blockLayoutSize(v.expected.width, v.expected.height, v.actual.width, v.actual.height);
+          return np.blockLayoutSize(layoutTargetText(v.expected, t, locale), v.expected.dpi);
         }
       }
     }
@@ -8905,13 +8900,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           </span>
                                         ) : !mugV.ok ? (
                                           <span className="text-red-600">
-                                            {t.admin.layoutValidation.sizeMismatch(
-                                              mugV.expected.width,
-                                              mugV.expected.height,
-                                              mugV.actual.width,
-                                              mugV.actual.height,
-                                            )}
+                                            {layoutSizeProblemText(mugV, t, locale)}
                                           </span>
+                                        ) : layoutLowDpiNote(mugV, t, locale) ? (
+                                          <span className="text-amber-700">{layoutLowDpiNote(mugV, t, locale)}</span>
                                         ) : (
                                           <span className="font-medium text-green-700">
                                             {t.admin.newOrderPage.layoutCheckOkShort}
@@ -8937,13 +8929,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           </span>
                                         ) : !nbV.ok ? (
                                           <span className="text-red-600">
-                                            {t.admin.layoutValidation.sizeMismatch(
-                                              nbV.expected.width,
-                                              nbV.expected.height,
-                                              nbV.actual.width,
-                                              nbV.actual.height,
-                                            )}
+                                            {layoutSizeProblemText(nbV, t, locale)}
                                           </span>
+                                        ) : layoutLowDpiNote(nbV, t, locale) ? (
+                                          <span className="text-amber-700">{layoutLowDpiNote(nbV, t, locale)}</span>
                                         ) : (
                                           <span className="font-medium text-green-700">
                                             {t.admin.newOrderPage.layoutCheckOkShort}
@@ -8970,13 +8959,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           </span>
                                         ) : !penV.ok ? (
                                           <span className="text-red-600">
-                                            {t.admin.layoutValidation.sizeMismatch(
-                                              penV.expected.width,
-                                              penV.expected.height,
-                                              penV.actual.width,
-                                              penV.actual.height,
-                                            )}
+                                            {layoutSizeProblemText(penV, t, locale)}
                                           </span>
+                                        ) : layoutLowDpiNote(penV, t, locale) ? (
+                                          <span className="text-amber-700">{layoutLowDpiNote(penV, t, locale)}</span>
                                         ) : (
                                           <span className="font-medium text-green-700">
                                             {t.admin.newOrderPage.layoutCheckOkShort}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mugFacingRotation, mugHandlePeekAngle, mugThetaWithHandle } from "./mugFocus";
+import { mugFacingRotation, mugHandlePeekAngle, mugStillTurn, mugThetaWithHandle } from "./mugFocus";
 
 /** x of the handle tip (handle at −Z, reach from the axis `d`) after turning to face θ (camera on +Z). */
 const handleX = (theta: number, d: number) => -d * Math.sin(mugFacingRotation(theta, 0));
@@ -22,5 +22,30 @@ describe("«Față» keeps the handle in sight", () => {
     expect(mugThetaWithHandle(-0.1, peek)).toBeCloseTo(-peek);
     expect(mugThetaWithHandle(0.2, 0)).toBe(0.2);
     expect(mugHandlePeekAngle(4.4, 0)).toBe(0);
+  });
+});
+
+describe("mugStillTurn (template thumbnails)", () => {
+  const peek = 0.75;
+  // A 21 cm print round an 8.2 cm mug.
+  const arc = 21 / 4.1;
+
+  it("shows the handle and brings a design in the middle towards the viewer, never under the handle", () => {
+    const { face, slide } = mugStillTurn(0, peek, arc);
+    expect(face).toBeCloseTo(peek);
+    expect(slide).toBeGreaterThan(0.3);
+    expect(slide).toBeLessThan(peek);
+    // The print's end stays clear of the handle (at π).
+    expect(arc / 2 + slide).toBeLessThan(Math.PI - 0.15);
+  });
+
+  it("mirrors to the other side and leaves a design that already shows the handle alone", () => {
+    expect(mugStillTurn(-0.1, peek, arc).slide).toBeLessThan(0);
+    expect(mugStillTurn(1, peek, arc)).toEqual({ face: 1, slide: 0 });
+  });
+
+  it("a print all the way round is not moved; no handle: faced straight on", () => {
+    expect(mugStillTurn(0, peek, 2 * Math.PI).slide).toBeCloseTo(0);
+    expect(mugStillTurn(0, 0, arc)).toEqual({ face: 0, slide: 0 });
   });
 });
