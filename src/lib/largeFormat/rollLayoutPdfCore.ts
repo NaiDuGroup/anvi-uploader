@@ -15,6 +15,7 @@ import {
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
+import { ownBytes } from "@/lib/files/ownBytes";
 import { parseJpegOrientation, parsePngOrientation } from "@/lib/files/localFileMeta";
 import {
   IMAGE_TO_STORED,
@@ -335,7 +336,7 @@ async function buildLayoutPdfPages(
   const embedRaster = (
     prepared: { kind: "png" | "jpeg"; buffer: Uint8Array; fillsSlot?: boolean },
   ): Promise<{ art: EmbeddedArtwork; fillsSlot: boolean }> =>
-    (prepared.kind === "png" ? pdfDoc.embedPng(prepared.buffer) : pdfDoc.embedJpg(prepared.buffer)).then((image) => ({
+    (prepared.kind === "png" ? pdfDoc.embedPng(prepared.buffer) : pdfDoc.embedJpg(ownBytes(prepared.buffer))).then((image) => ({
       art: {
         ref: image.ref,
         storedWidth: image.width,

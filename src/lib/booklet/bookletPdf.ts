@@ -41,6 +41,7 @@ import {
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
+import { ownBytes } from "@/lib/files/ownBytes";
 import { embedPngPassThrough, isPngPassThrough, parsePng } from "@/lib/pdf/pngPassThrough";
 import { asciiSlug, landscapeTurnMatrix } from "@/lib/pdf/sheetPageTurn";
 import {
@@ -242,7 +243,7 @@ async function embedSource(
   bytes: Uint8Array,
 ): Promise<PDFRef> {
   if (source.kind === "jpg") {
-    return (await doc.embedJpg(bytes)).ref;
+    return (await doc.embedJpg(ownBytes(bytes))).ref;
   }
   if (source.kind === "png") {
     const parsed = parsePng(bytes);

@@ -33,6 +33,7 @@ import {
   rectangle,
   setGraphicsState,
 } from "pdf-lib";
+import { ownBytes } from "@/lib/files/ownBytes";
 import { cmToPt } from "@/lib/largeFormat/rollLayoutPdfCore";
 import { splitRollLayoutParts } from "@/lib/largeFormat/rollLayoutParts";
 import {
@@ -534,7 +535,7 @@ export async function buildDtfFilmPdf(job: DtfFilmJob, spotNames: readonly strin
       const raw = { width: r.width, height: r.height, channels: 4 as const };
       const image = r.hasAlpha
         ? await doc.embedPng(await sharp(whitenFullyTransparent(r.rgba), { raw }).png().toBuffer())
-        : await doc.embedJpg(await sharp(r.rgba, { raw }).removeAlpha().jpeg({ quality: 92 }).toBuffer());
+        : await doc.embedJpg(ownBytes(await sharp(r.rgba, { raw }).removeAlpha().jpeg({ quality: 92 }).toBuffer()));
       cached = { image, stencil };
       rasterCache.set(cacheKey, cached);
     }

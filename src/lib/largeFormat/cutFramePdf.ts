@@ -40,6 +40,7 @@ import {
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
+import { ownBytes } from "@/lib/files/ownBytes";
 import { mul, orientationMatrix, pageToStored, pdfRotationToOrientation, type Mat } from "./artworkPlacement";
 import {
   FRAME_NUMBER_BASELINE_MM,
@@ -229,7 +230,7 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
       const seenToUnit: Mat = art.swapped ? [0, 1, 1, 0, 0, 0] : [1, 0, 0, -1, 0, 1];
       embedded.set(fileId, { ref: ep.ref, formToUnit: mul(seenToUnit, toSeen) });
     } else {
-      const img = art.kind === "png" ? await doc.embedPng(art.bytes) : await doc.embedJpg(art.bytes);
+      const img = art.kind === "png" ? await doc.embedPng(art.bytes) : await doc.embedJpg(ownBytes(art.bytes));
       embedded.set(fileId, { ref: img.ref });
     }
   }
