@@ -16,11 +16,13 @@ import { orientedSize, photoEditKey } from "@/lib/studio/photoEdit";
 import { pillowToFormat } from "@/lib/studio/pillowFormat";
 import { PHOTO_LAYOUTS, photoLayoutsFor } from "@/lib/studio/photoLayouts";
 import { keepName, withKeptName } from "@/lib/studio/keptName";
-import { fillStarterPhotos, nameInDoc, renameInDoc, orderTemplatesForPhotos, templatePhotoSlots, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
+import { fillStarterPhotos, nameInDoc, renameInDoc, orderTemplatesForPhotos, templatePhotoSlots, starterWithPhotos, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { isNearWhite } from "@/lib/studio/contrast";
+import { use3dAvailable } from "@/lib/studio/webgl";
+import { mugUsesGlb } from "@/lib/mug/mugGlbConfig";
 import { evaluateStudioQuality } from "@/lib/studio/quality";
 import { initialSurfaceBases, pillowFormatOf, pillowSpecs, puzzleSpecs, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import {
@@ -52,7 +54,8 @@ import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioHostAction, useStudioHost, useStudioQuote } from "./StudioHost";
-import { PICTURE_ASPECT, PICTURE_BG, cachedPicture, galleryInkColor, galleryLook, gallerySpecs, pictureSize, withGallerySampleQr, queuePicture, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
+import { PICTURE_BG, cachedPicture, galleryInkColor, galleryLook, gallerySpecs, pictureSize, picturesDrawn, withGallerySampleQr, queuePicture, thumbAspect, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
+import { useMugShots, wantMugShots, type MugShotsState } from "./mugShots";
 import { Icon, STUDIO_ICONS, inputCls } from "./StudioUi";
 
 /** A template as a fresh document for this product, with the customer's details and measured text boxes. */
@@ -99,13 +102,15 @@ interface ThumbInput {
   assets: StudioRenderAssets;
   look: StudioProductLook;
   productColor: string | null;
+  /** The shared 3D mug (`off`: other products, no WebGL, a mug without the model). */
+  shots: MugShotsState;
 }
 
 /** The template as the customer's document (thumbnail and pick share it). */
 async function starterDoc(tpl: StudioTemplate | null, i: Pick<ThumbInput, "kind" | "specs" | "lang" | "fields" | "photos" | "productColor">): Promise<{ doc: StudioDoc; fontsReady: boolean }> {
   if (!tpl) return { doc: photoOnlyDoc(i.kind, i.specs, i.photos[0]!), fontsReady: true };
   const r = await studioDocFromTemplate(tpl, i.kind, i.specs, i.lang, i.fields, i.productColor);
-  return { doc: fillStarterPhotos(r.doc, i.photos, { hasLogo: !!i.fields.logo }), fontsReady: r.fontsReady };
+  return { doc: starterWithPhotos(r.doc, i.photos, { hasLogo: !!i.fields.logo }, (d) => fitAllTextBoxes(d, "all", i.specs)), fontsReady: r.fontsReady };
 }
 
 /**
@@ -134,13 +139,25 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
   }, [visible]);
   // Bumps when a font file arrives after the picture was drawn with a fallback.
   const [fontsEpoch, setFontsEpoch] = useState(0);
-  const { kind, specs, lang, fields, photos, assets, look, productColor } = input;
-  const size = cssW > 0 ? pictureSize(cssW, PICTURE_ASPECT[kind]) : null;
+  const { kind, specs, lang, fields, photos, assets, look, productColor, shots } = input;
+  const size = cssW > 0 ? pictureSize(cssW, thumbAspect(kind)) : null;
   const key: string = [tpl?.id ?? "photo", inHost ? "h" : "", lang, look.key, kind === "pillow" || kind === "puzzle" ? `${specs[0]!.widthMm}x${specs[0]!.heightMm}` : "", photos.map((p) => `${p.localId ?? p.key}${p.edit ? `~${photoEditKey(p.edit)}` : ""}`).join(","), JSON.stringify(fields), size ? `${size.w}x${size.h}` : "-", fontsEpoch].join("|");
-  const [shown, setShown] = useState<{ key: string; url: string } | null>(null);
+  const [shown, setShown] = useState<{ key: string; url: string; interim: boolean } | null>(null);
   const url: string | null = (shown?.key === key ? shown.url : null) ?? cachedPicture(key) ?? shown?.url ?? null;
   useEffect(() => {
-    if (!visible || !size || cachedPicture(key)) return;
+    if (!visible || !size) return;
+    const kept: string | null = cachedPicture(key);
+    if (kept) {
+      // Mugs: the picture that was here stays while the 3D starts again for the next one (back on this step, a new name).
+      if (shots === "off" || shown?.key === key) return;
+      let gone = false;
+      void Promise.resolve().then(() => !gone && setShown({ key, url: kept, interim: false }));
+      return () => {
+        gone = true;
+      };
+    }
+    // The 3D is not there (first time, or its context was lost): a picture with a mug stays until the next one.
+    if (shots === "loading" && shown && !shown.interim) return wantMugShots();
     let cancelled = false;
     let off: (() => void) | null = null;
     void queuePicture(
@@ -152,23 +169,26 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
         return withGallerySampleQr(photos.length ? r.doc : captionsAtHome(r.doc, measureText));
       },
       // The gallery shows a template filled in with its samples, also where they are not printed.
-      { w: size.w, h: size.h, spec: { ...specs[0]!, walkIn: false }, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, withWrap: kind === "mug" && tpl?.onBody === true },
+      { w: size.w, h: size.h, spec: { ...specs[0]!, walkIn: false }, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, ...(kind === "mug" ? { mugThumb: shots === "off" ? ("drawn" as const) : ("3d" as const) } : {}) },
     ).then((u) => {
-      if (!cancelled && u) setShown({ key, url: u });
+      if (!cancelled && u) setShown({ key, ...u });
     });
+    // The 3D code and model come after the flat wraps of the thumbnails on screen.
+    if (shots === "loading") void picturesDrawn().then(() => !cancelled && wantMugShots());
     return () => {
       cancelled = true;
       off?.();
     };
     // `key` covers the inputs; the objects themselves change identity more often.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, key]);
+  }, [visible, key, shots]);
   return (
     <span
       ref={ref}
       data-studio-thumb={tpl?.id ?? "photo"}
+      data-studio-thumb-wait={shown?.interim && shown.url === url ? "" : undefined}
       className="block w-full overflow-hidden rounded-lg"
-      style={{ aspectRatio: String(PICTURE_ASPECT[kind]), background: PICTURE_BG }}
+      style={{ aspectRatio: String(thumbAspect(kind)), background: PICTURE_BG }}
     >
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element -- generated data URL
@@ -273,8 +293,11 @@ export function TemplateGrid({
     const fit = readableFirst(all, api.kind, api.specs, api.productColor);
     return occasion ? [...fit.filter((x) => x.occasion === occasion), ...fit.filter((x) => x.occasion !== occasion)] : fit;
   }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost, layouts, fields.name, shape]);
+  // Mugs: on the same 3D mug as «Оформление», where that one shows it.
+  const can3d: boolean = use3dAvailable();
+  const shots: MugShotsState = useMugShots(can3d && api.kind === "mug" && api.item?.has3dPreview !== false && look.mug != null && mugUsesGlb(look.mug.shape));
   // Notebook / mug / pen / thermos: thumbnails on a white sheet / product, inks for a light surface (the pick still takes the real colour).
-  const input: ThumbInput = { kind: api.kind, specs: gallerySpecs(api.kind, api.specs), lang: api.lang, fields, photos, assets, look: galleryLook(look), productColor: galleryInkColor(api.kind, api.productColor) };
+  const input: ThumbInput = { kind: api.kind, specs: gallerySpecs(api.kind, api.specs), lang: api.lang, fields, photos, assets, look: galleryLook(look), productColor: galleryInkColor(api.kind, api.productColor), shots };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;
   const markCls: string = picked !== undefined ? "border-(--gold) shadow-[0_0_0_1px_var(--gold)]" : "border-(--ink)";
   const photoOnly: ReactNode =

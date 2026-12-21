@@ -146,7 +146,7 @@ export function CardSidePicture({
       { w: size.w, h: size.h, spec, assets, look, isCancelled: () => cancelled, cardFill: 1, cacheable: () => fontsOk },
     ).then((u) => {
       if (cancelled || !u) return;
-      setShown({ key, url: u });
+      setShown({ key, url: u.url });
       // Not cached = the logo / photo was not decoded yet: once more a bit later.
       if (!cachedPicture(key) && epoch < 3) retry = window.setTimeout(() => setEpoch((n) => n + 1), 500);
     });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type Ref } from "react";
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { applyMugCeramicMaterials } from "@/lib/mug/mug3dMaterials";
@@ -15,7 +15,7 @@ import { MugModel, type MugModelProps } from "./MugModel";
  * like `MugModel`, with the same print band. Suspends while the GLB loads;
  * falls back to the lathed `MugModel` if the file lacks a part.
  */
-export function MugGlbModel(props: MugModelProps) {
+export function MugGlbModel({ labelRef, ...props }: MugModelProps & { /** The print's mesh (the template thumbnails turn it a little). */ labelRef?: Ref<THREE.Mesh> }) {
   const { texture, bodyColorHex, handleColorHex, innerColorHex, rimColorHex, surface, shape, print } = props;
   const { scene } = useGLTF(MUG_GLB_URL);
   const src = useMemo(() => mugGlbSource(scene), [scene]);
@@ -64,7 +64,7 @@ export function MugGlbModel(props: MugModelProps) {
   return (
     <group position={[0, -mug.height / 2, 0]}>
       <primitive object={mug.group} />
-      {texture && <mesh geometry={labelGeom} material={labelMat} position={[0, l.centerY, 0]} />}
+      {texture && <mesh ref={labelRef} geometry={labelGeom} material={labelMat} position={[0, l.centerY, 0]} />}
     </group>
   );
 }

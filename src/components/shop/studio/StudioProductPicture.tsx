@@ -17,6 +17,7 @@ import type { StudioPenShape } from "@/lib/studio/penZone";
 import { specsForDoc, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { layerQrMatrix } from "@/lib/studio/qr";
 import type { StudioEditorApi } from "./StudioApp";
+import { mugShotsState, takeMugShot } from "./mugShots";
 
 /**
  * The design drawn on the product in 2D (mug front with handle, pen barrel,
@@ -40,6 +41,12 @@ export const PICTURE_ASPECT: Record<StudioKind, number> = {
   // Puzzle: lying (41 × 30) fills it, an upright one stands in the middle.
   puzzle: 1.25,
 };
+
+/** Mug thumbnails: the mug and, below it, the whole wrap laid flat. */
+const MUG_THUMB_ASPECT = 0.92;
+
+/** Width / height of a template thumbnail (`TemplateThumb`). */
+export const thumbAspect = (kind: StudioKind): number => (kind === "mug" ? MUG_THUMB_ASPECT : PICTURE_ASPECT[kind]);
 
 const pillowSideOf = (spec: Pick<StudioSurfaceSpec, "id">): PillowSide => (spec.id === PILLOW_BACK_ID ? "back" : "front");
 
@@ -112,8 +119,19 @@ function whiteMug(m: StudioMugLook): StudioMugLook {
   return { ...m, bodyHex: GALLERY_SURFACE, handleHex: GALLERY_SURFACE, innerHex: GALLERY_SURFACE, rimHex: GALLERY_SURFACE, finish: "glossy", gradientHex: null, magic: false, coldBodyHex: null };
 }
 
+/**
+ * How the mug of a template thumbnail looks: `"white"` — always a white mug
+ * (owner 2026-12-16); `"model"` — the chosen model's own colours (body,
+ * inside, rim, handle, finish), and the inks a click on the template takes
+ * for that body. One switch for all mug galleries.
+ */
+export type MugGalleryLook = "white" | "model";
+export const MUG_GALLERY_LOOK: MugGalleryLook = "white";
+
 /** The look a gallery thumbnail is drawn with: a white sheet / the product in white; pillows, puzzles, cards as they are. */
-export function galleryLook(look: StudioProductLook): StudioProductLook {
+export function galleryLook(look: StudioProductLook, mugs: MugGalleryLook = MUG_GALLERY_LOOK): StudioProductLook {
+  // The wrap below the mug lies on the body's colour (a magic mug: the white of the hot one).
+  if (look.kind === "mug" && look.mug && mugs === "model") return { ...look, color: look.mug.bodyHex, gallery: true, key: `mug:gallery:model:${mugLookKey(look.mug)}` };
   if (look.kind === "notebook") return { ...look, color: GALLERY_SURFACE, sheet: true, gallery: true, key: "notebook:sheet" };
   if (look.kind === "mug" && look.mug) {
     const mug: StudioMugLook = whiteMug(look.mug);
@@ -125,7 +143,8 @@ export function galleryLook(look: StudioProductLook): StudioProductLook {
 }
 
 /** The body colour a gallery thumbnail's automatic inks are picked for (the light surface: dark text). */
-export function galleryInkColor(kind: StudioKind, productColor: string | null): string | null {
+export function galleryInkColor(kind: StudioKind, productColor: string | null, mugs: MugGalleryLook = MUG_GALLERY_LOOK): string | null {
+  if (kind === "mug" && mugs === "model") return productColor;
   return PRODUCT_COLOURED.has(kind) ? GALLERY_SURFACE : productColor;
 }
 
@@ -144,7 +163,8 @@ export function withGallerySampleQr(doc: StudioDoc): StudioDoc {
 }
 
 /** The print areas a gallery thumbnail is made for: on the white surface white prints as white (no gold-mug `whiteAs`). */
-export function gallerySpecs(kind: StudioKind, specs: readonly StudioSurfaceSpec[]): readonly StudioSurfaceSpec[] {
+export function gallerySpecs(kind: StudioKind, specs: readonly StudioSurfaceSpec[], mugs: MugGalleryLook = MUG_GALLERY_LOOK): readonly StudioSurfaceSpec[] {
+  if (kind === "mug" && mugs === "model") return specs;
   return PRODUCT_COLOURED.has(kind) && specs.some((s) => s.whiteAs) ? specs.map((s) => ({ ...s, whiteAs: undefined })) : specs;
 }
 
@@ -281,33 +301,69 @@ export function drawProductPicture(
   ctx.drawImage(design, x, y, dw, dh);
 }
 
-/**
- * Mug with the whole wrap laid flat below it, the empty photo spots marked: a
- * layout of three photos shows one of them on the mug.
- */
-function drawMugWithWrap(canvas: HTMLCanvasElement, w: number, h: number, doc: StudioDoc, spec: StudioSurfaceSpec, assets: StudioRenderAssets, look: StudioProductLook, scratch: HTMLCanvasElement, centerMm: number | undefined): void {
-  const mugH: number = Math.round(h * 0.58);
-  const mugW: number = Math.min(w, Math.round(mugH * PICTURE_ASPECT.mug));
-  const mug = document.createElement("canvas");
-  drawProductPicture(mug, mugW, mugH, doc, spec, assets, look, scratch, PICTURE_BG, centerMm, undefined, true);
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  ctx.fillStyle = PICTURE_BG;
-  ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(mug, Math.round((w - mugW) / 2), 0);
-  const k: number = Math.min((w * 0.86) / spec.widthMm, (h * 0.38) / spec.heightMm);
+/** Where the mug and the flat wrap stand in a `w × h` mug thumbnail (pure). */
+export function mugThumbLayout(w: number, h: number, spec: Pick<StudioSurfaceSpec, "widthMm" | "heightMm">): { mug: { y: number; w: number; h: number }; wrap: { x: number; y: number; w: number; h: number } } {
+  const pad: number = Math.round(w * 0.035);
+  const k: number = Math.min((w * 0.86) / spec.widthMm, (h * 0.4) / spec.heightMm);
   const sw: number = Math.round(spec.widthMm * k);
   const sh: number = Math.round(spec.heightMm * k);
-  const x: number = Math.round((w - sw) / 2);
-  const y: number = h - sh - Math.round(h * 0.03);
-  const flat = renderPreviewCanvas(doc, spec, assets, sw, scratch, false, true);
+  const y: number = h - sh - pad;
+  // The mug's box runs a little behind the wrap, so its shadow fades out and is not cut.
+  return { mug: { y: -Math.round(pad * 0.75), w, h: y + pad }, wrap: { x: Math.round((w - sw) / 2), y, w: sw, h: sh } };
+}
+
+/** The place of the 3D mug while it loads: its faint outline, about where it will stand. */
+function drawMugPlace(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const bh: number = h * 0.72;
+  const bw: number = bh * 0.86;
+  const x: number = (w - bw) / 2;
+  const y: number = (h - bh) / 2;
+  ctx.save();
+  ctx.fillStyle = "#e9e6e1";
+  ctx.strokeStyle = "#e9e6e1";
+  ctx.lineWidth = bw * 0.09;
+  ctx.beginPath();
+  ctx.ellipse(x + bw, y + bh * 0.48, bw * 0.2, bh * 0.26, 0, -Math.PI / 2, Math.PI / 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.roundRect(x, y, bw, bh, [bw * 0.06, bw * 0.06, bw * 0.12, bw * 0.12]);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * A mug thumbnail: the mug and below it the whole wrap laid flat (a long text
+ * or a row of photos runs round the mug, its front shows a part), the empty
+ * photo spots marked. `mug`: the picture of the 3D mug, `"drawn"` for the 2D
+ * drawing, `"place"` while the 3D loads.
+ */
+function drawMugThumb(ctx: CanvasRenderingContext2D, w: number, h: number, doc: StudioDoc, spec: StudioSurfaceSpec, assets: StudioRenderAssets, look: StudioProductLook, scratch: HTMLCanvasElement, centerMm: number | undefined, mug: HTMLCanvasElement | "drawn" | "place"): void {
+  const at = mugThumbLayout(w, h, spec);
+  ctx.fillStyle = PICTURE_BG;
+  ctx.fillRect(0, 0, w, h);
+  if (mug === "place") drawMugPlace(ctx, at.mug.w, at.wrap.y);
+  else if (mug === "drawn") {
+    const c = document.createElement("canvas");
+    drawProductPicture(c, at.mug.w, at.mug.h, doc, spec, assets, look, scratch, PICTURE_BG, centerMm, undefined, true);
+    ctx.drawImage(c, 0, at.mug.y);
+  } else {
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(mug, 0, at.mug.y, at.mug.w, at.mug.h);
+  }
+  const { x, y, w: sw, h: sh } = at.wrap;
+  const flat = renderPreviewCanvas(doc, spec, assets, Math.max(sw, sh), scratch, false, true);
   ctx.fillStyle = look.color;
   ctx.fillRect(x, y, sw, sh);
   ctx.drawImage(flat, x, y, sw, sh);
   ctx.strokeStyle = "rgba(20,33,61,0.18)";
   ctx.strokeRect(x + 0.5, y + 0.5, sw - 1, sh - 1);
+}
+
+/** Wrap point (mm) facing the viewer in a thumbnail: as «Оформление» opens; with no photo at all the marked empty spots count too. */
+export function mugThumbCenter(doc: StudioDoc, wrapWidthMm: number, radiusMm: number): number {
+  const layers = doc.surfaces[0]?.layers ?? [];
+  const bare: boolean = !layers.some((l) => l.kind === "image" && l.src);
+  return bestMugViewCenter(bare ? layers.map((l) => (l.kind === "image" ? { ...l, src: true } : l)) : layers, wrapWidthMm, radiusMm);
 }
 
 /**
@@ -447,13 +503,13 @@ export function queuePicture(
     cacheable?: () => boolean;
     /** Mark the empty photo spots. */
     placeholders?: boolean;
-    /** Mug: the whole wrap below it. */
-    withWrap?: boolean;
+    /** A mug's template thumbnail (`drawMugThumb`): on the 3D mug, or drawn. */
+    mugThumb?: "3d" | "drawn";
   },
-): Promise<string | null> {
-  const run = async (): Promise<string | null> => {
+): Promise<{ url: string; /** Shown until the 3D mug is there: ask again then. */ interim: boolean } | null> {
+  const run = async (): Promise<{ url: string; interim: boolean } | null> => {
     const hit = cachedPicture(key);
-    if (hit) return hit;
+    if (hit) return { url: hit, interim: false };
     if (opts.isCancelled()) return null;
     await idle();
     if (opts.isCancelled()) return null;
@@ -463,13 +519,41 @@ export function queuePicture(
     const out = document.createElement("canvas");
     scratchCanvas ??= document.createElement("canvas");
     const radiusMm: number | undefined = opts.look.wrapRadiusMm;
-    const center: number | undefined =
-      radiusMm && opts.turnToContent ? bestMugViewCenter(doc.surfaces[0]?.layers ?? [], opts.spec.widthMm, radiusMm) : undefined;
-    if (opts.withWrap) drawMugWithWrap(out, opts.w, opts.h, doc, opts.spec, opts.assets, opts.look, scratchCanvas, center);
-    else drawProductPicture(out, opts.w, opts.h, doc, opts.spec, opts.assets, opts.look, scratchCanvas, PICTURE_BG, center, opts.cardFill, opts.placeholders);
+    let interim = false;
+    if (opts.mugThumb) {
+      const { w, h, spec, assets, look } = opts;
+      const center: number | undefined = radiusMm ? mugThumbCenter(doc, spec.widthMm, radiusMm) : undefined;
+      let mug: HTMLCanvasElement | "drawn" | "place" = "drawn";
+      if (opts.mugThumb === "3d" && look.mug) {
+        const at = mugThumbLayout(w, h, spec).mug;
+        // About as many design pixels as the mug shows, a little more for sharp letters.
+        const side: number = Math.min(1024, Math.max(384, Math.ceil(w * 1.9)));
+        const k: number = side / Math.max(spec.widthMm, spec.heightMm);
+        const shot = await takeMugShot({
+          look: look.mug,
+          w: at.w,
+          h: at.h,
+          designW: Math.max(1, Math.round(spec.widthMm * k)),
+          designH: Math.max(1, Math.round(spec.heightMm * k)),
+          paint: (c) => void renderPreviewCanvas(doc, spec, assets, side, c, false, true),
+          u: center != null ? center / spec.widthMm : 0.5,
+        });
+        if (opts.isCancelled()) return null;
+        const now = mugShotsState();
+        interim = !shot && now !== "off";
+        mug = shot ?? (now === "loading" || now === "ready" ? "place" : "drawn");
+      }
+      out.width = w;
+      out.height = h;
+      const ctx = out.getContext("2d");
+      if (ctx) drawMugThumb(ctx, w, h, doc, spec, assets, look, scratchCanvas, center, mug);
+    } else {
+      const center: number | undefined = radiusMm && opts.turnToContent ? bestMugViewCenter(doc.surfaces[0]?.layers ?? [], opts.spec.widthMm, radiusMm) : undefined;
+      drawProductPicture(out, opts.w, opts.h, doc, opts.spec, opts.assets, opts.look, scratchCanvas, PICTURE_BG, center, opts.cardFill, opts.placeholders);
+    }
     const url: string = out.toDataURL("image/jpeg", 0.86);
-    if (photosReady(doc, opts.assets) && (opts.cacheable?.() ?? true)) remember(key, url);
-    return url;
+    if (!interim && photosReady(doc, opts.assets) && (opts.cacheable?.() ?? true)) remember(key, url);
+    return { url, interim };
   };
   const p = queue.then(run, run);
   queue = p.then(
@@ -478,6 +562,9 @@ export function queuePicture(
   );
   return p;
 }
+
+/** Resolves when the pictures asked for so far are drawn. */
+export const picturesDrawn = (): Promise<void> => queue;
 
 /** Device pixels for a CSS width: at most 2× (phones), never 0. */
 export function pictureSize(cssW: number, aspect: number): { w: number; h: number } {

@@ -166,6 +166,16 @@ export function fillStarterPhotos(doc: StudioDoc, photos: readonly StudioImageSr
   return { ...doc, surfaces: [{ ...s0, layers }, ...doc.surfaces.slice(1)] };
 }
 
+/**
+ * A template filled with the customer's photos and measured again: a caption
+ * was centred while the layout had no photo (`placeCaption`), and with one it
+ * stands beside it. What a click on the template makes; thumbnails show it.
+ */
+export function starterWithPhotos(doc: StudioDoc, photos: readonly StudioImageSrc[], opts: { hasLogo?: boolean }, refit: (doc: StudioDoc) => StudioDoc): StudioDoc {
+  const filled: StudioDoc = fillStarterPhotos(doc, photos, opts);
+  return filled === doc ? doc : refit(filled);
+}
+
 /** One slot's text: a bound field changes every text with that key; the text is the customer's now. */
 export function setSlotText(doc: StudioDoc, layerId: string, text: string): StudioDoc {
   const target: StudioLayer | undefined = doc.surfaces.flatMap((s) => s.layers).find((l) => l.id === layerId);

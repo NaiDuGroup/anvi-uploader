@@ -9,7 +9,7 @@ import { photoLayoutsFor } from "@/lib/studio/photoLayouts";
 import { layerQrMatrix } from "@/lib/studio/qr";
 import { studioSurfaces, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { STUDIO_TEMPLATES, instantiateStudioTemplate, studioTemplateById, studioTemplatesFor, templateKinds } from "@/lib/studio/templates";
-import { GALLERY_SURFACE, PICTURE_ASPECT, drawProductPicture, galleryInkColor, galleryLook, gallerySpecs, withGallerySampleQr, type StudioProductLook } from "./StudioProductPicture";
+import { GALLERY_SURFACE, PICTURE_ASPECT, drawProductPicture, galleryInkColor, galleryLook, gallerySpecs, mugThumbCenter, mugThumbLayout, thumbAspect, withGallerySampleQr, type StudioProductLook } from "./StudioProductPicture";
 
 /**
  * Owner 2026-12-16: template galleries are never repainted in the product
@@ -156,6 +156,46 @@ describe("template gallery thumbnails: no product colour", () => {
     // A design with no empty QR is returned as it is.
     const plain = instantiateStudioTemplate(studioTemplateById("corp-minimal")!, "mug", specs, "ru", {}, "#ffffff");
     expect(withGallerySampleQr(plain)).toBe(plain);
+  });
+
+  it("mugs in the chosen model's look (`MUG_GALLERY_LOOK`, off): its own colours, inks and white rule", () => {
+    const look = lookOf("mug", BLACK);
+    const g = galleryLook(look, "model");
+    expect(g.mug).toBe(look.mug);
+    expect(g.color).toBe(BLACK);
+    expect(g.key).not.toBe(galleryLook(lookOf("mug", RED), "model").key);
+    expect(galleryInkColor("mug", BLACK, "model")).toBe(BLACK);
+    const real = mugSpecs(GOLD);
+    expect(gallerySpecs("mug", real, "model")).toBe(real);
+    // Only mugs have the switch; the default is the white mug.
+    expect(galleryInkColor("pen", BLACK, "model")).toBe(GALLERY_SURFACE);
+    expect(galleryLook(lookOf("thermos", BLACK), "model").thermos!.bodyHex).toBe(GALLERY_SURFACE);
+    expect(galleryLook(look).mug!.bodyHex).toBe(GALLERY_SURFACE);
+  });
+
+  it("a mug thumbnail: the mug above, the whole wrap below, inside the picture; other products keep their shape", () => {
+    for (const kind of ["pen", "thermos", "notebook", "pillow", "puzzle", "card", "flyer", "apparel"] as const) expect(thumbAspect(kind), kind).toBe(PICTURE_ASPECT[kind]);
+    for (const [cw, ch] of [[21, 9.6], [21, 8], [19, 7], [22, 12.5]])
+      for (const w of [120, 158, 257, 520]) {
+        const h = Math.round(w / thumbAspect("mug"));
+        const at = mugThumbLayout(w, h, { widthMm: cw! * 10, heightMm: ch! * 10 });
+        expect(at.wrap.x).toBeGreaterThan(0);
+        expect(at.wrap.x + at.wrap.w).toBeLessThan(w);
+        expect(at.wrap.y + at.wrap.h).toBeLessThan(h);
+        expect(at.wrap.w / at.wrap.h).toBeCloseTo(cw! / ch!, 0);
+        // The mug keeps more than half of the picture.
+        expect(at.wrap.y / h).toBeGreaterThan(0.55);
+      }
+  });
+
+  it("the thumbnail turns to the photos; with none, to the marked spots", () => {
+    const tpl = photoLayoutsFor("mug").find((t) => t.id === "foto-photo-text")!;
+    const spec = mugSpecs(null)[0]!;
+    const doc = instantiateStudioTemplate(tpl, "mug", [spec], "ru", {}, GALLERY_SURFACE);
+    const spot = doc.surfaces[0]!.layers.find((l) => l.kind === "image")!;
+    expect(mugThumbCenter(doc, spec.widthMm, 40)).toBeLessThan(spec.widthMm / 2);
+    const filled: StudioDoc = { ...doc, surfaces: doc.surfaces.map((s) => ({ ...s, layers: s.layers.map((l) => (l.id === spot.id && l.kind === "image" ? { ...l, src: { localId: "a", naturalW: 3, naturalH: 2, mime: "image/jpeg" } } : l)) })) };
+    expect(mugThumbCenter(filled, spec.widthMm, 40)).toBe(mugThumbCenter(doc, spec.widthMm, 40));
   });
 
   it("a gold mug's «white is not printed» is left out of the gallery only", () => {
