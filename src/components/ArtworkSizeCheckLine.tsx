@@ -12,7 +12,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 
 /**
  * Under a file in an order form: what the file really is
- * («30×40 см · 300 dpi · 3543×4724 px · 4,1 МБ») and, when the line declares a
+ * («30×40 см · 300 dpi · 4,1 МБ», no pixels) and, when the line declares a
  * print size, whether the artwork matches it. A picked file is read in the
  * browser before upload; an attached one comes from the server.
  */
@@ -68,7 +68,7 @@ export function ArtworkSizeCheckLine({
       ? realSizeMarginsCm({ widthCm: meta.widthMm / 10, heightCm: meta.heightMm / 10 }, declared)
       : null;
 
-  const line = formatFileMeta(meta, text, locale);
+  const line = formatFileMeta(meta, text, locale, { pixels: false });
   const { check, against } = checkArtworkSizeForItem(meta, declared, itemSize);
   const declaredText = declared ? sizeCm(declared.widthCm * 10, declared.heightCm * 10, text, locale) : "";
   const itemText = itemSize ? sizeCm(itemSize.widthCm * 10, itemSize.heightCm * 10, text, locale) : "";

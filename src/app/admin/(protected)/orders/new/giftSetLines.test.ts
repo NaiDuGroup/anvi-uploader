@@ -27,6 +27,6 @@ describe("ready set rows → order lines", () => {
       expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
     }
     expect(() => readySetRowLine(C, { ...gs("thermos"), readyVariantId: undefined }, "retail", null)).toThrow();
-    expect(readyZoneExpectedPx({ widthCm: 5, heightCm: 0.6 })).toEqual({ width: 591, height: 71 });
+    expect(readyZoneExpectedPx({ widthCm: 5, heightCm: 0.6 })).toEqual({ width: 591, height: 71, widthCm: 5, heightCm: 0.6, dpi: 300 });
   });
 });

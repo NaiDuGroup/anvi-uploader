@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { validateLayoutSize } from "./imageDimensions";
+import { layoutTarget, validateLayoutSize } from "./imageDimensions";
 
 describe("imageDimensions.validateLayoutSize", () => {
-  const expected = { width: 2480, height: 1134 };
+  const expected = layoutTarget(21, 9.6, 300);
+
+  it("the target keeps its centimetres next to the pixels", () => {
+    expect(expected).toEqual({ width: 2480, height: 1134, widthCm: 21, heightCm: 9.6, dpi: 300 });
+  });
 
   it("accepts an exact match", () => {
     expect(validateLayoutSize(expected, expected).ok).toBe(true);
@@ -47,7 +51,7 @@ describe("imageDimensions.validateLayoutSize", () => {
     expect(
       validateLayoutSize(
         { width: 100, height: 100 },
-        { width: 0, height: 100 },
+        { ...expected, width: 0, height: 100 },
       ).ok,
     ).toBe(false);
   });

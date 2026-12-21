@@ -18,9 +18,12 @@ import {
   NOTEBOOK_TEMPLATES,
   type NotebookTemplate,
 } from "@/lib/notebook/templates";
-import { NOTEBOOK_DEFAULT_PRINT, cmToPx } from "@/lib/printDimensions";
+import { NOTEBOOK_DEFAULT_PRINT } from "@/lib/printDimensions";
+import { layoutSizeProblemText, layoutTargetText } from "@/lib/files/layoutSizeText";
+import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
   getImageDimensions,
+  layoutTarget,
   validateLayoutSize,
   type SizeValidationResult,
 } from "@/lib/imageDimensions";
@@ -162,6 +165,7 @@ export const NotebookOrderForm = forwardRef<
   const canvasRef = useRef<NotebookCanvasPreviewHandle>(null);
   const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
   const [previewMode, setPreviewMode] = useState<"2d" | "3d">("2d");
+  const locale = useLanguageStore((st) => st.locale);
   const [sizeValidation, setSizeValidation] =
     useState<SizeValidationResult | null>(null);
   const [sizeReadError, setSizeReadError] = useState<string | null>(null);
@@ -195,15 +199,9 @@ export const NotebookOrderForm = forwardRef<
   // canvas when "Other" is selected or before the picker has any value.
   const canvasSize = useMemo(() => {
     if (selectedProduct) {
-      return {
-        width: cmToPx(selectedProduct.printWidthCm, selectedProduct.printDpi),
-        height: cmToPx(selectedProduct.printHeightCm, selectedProduct.printDpi),
-      };
+      return layoutTarget(selectedProduct.printWidthCm, selectedProduct.printHeightCm, selectedProduct.printDpi);
     }
-    return {
-      width: cmToPx(NOTEBOOK_DEFAULT_PRINT.widthCm, NOTEBOOK_DEFAULT_PRINT.dpi),
-      height: cmToPx(NOTEBOOK_DEFAULT_PRINT.heightCm, NOTEBOOK_DEFAULT_PRINT.dpi),
-    };
+    return layoutTarget(NOTEBOOK_DEFAULT_PRINT.widthCm, NOTEBOOK_DEFAULT_PRINT.heightCm, NOTEBOOK_DEFAULT_PRINT.dpi);
   }, [selectedProduct]);
 
   const sizedTemplate = useMemo(() => {
@@ -250,10 +248,7 @@ export const NotebookOrderForm = forwardRef<
         setSizeReadError(null);
         return;
       }
-      const expected = {
-        width: cmToPx(selectedProduct.printWidthCm, selectedProduct.printDpi),
-        height: cmToPx(selectedProduct.printHeightCm, selectedProduct.printDpi),
-      };
+      const expected = layoutTarget(selectedProduct.printWidthCm, selectedProduct.printHeightCm, selectedProduct.printDpi);
       getImageDimensions(file)
         .then((actual) => {
           setSizeReadError(null);
@@ -278,10 +273,7 @@ export const NotebookOrderForm = forwardRef<
       setSizeReadError(null);
       return;
     }
-    const expected = {
-      width: cmToPx(selectedProduct.printWidthCm, selectedProduct.printDpi),
-      height: cmToPx(selectedProduct.printHeightCm, selectedProduct.printDpi),
-    };
+    const expected = layoutTarget(selectedProduct.printWidthCm, selectedProduct.printHeightCm, selectedProduct.printDpi);
     let cancelled = false;
     getImageDimensions(file)
       .then((actual) => {
@@ -351,10 +343,7 @@ export const NotebookOrderForm = forwardRef<
                 </FileDropzone>
                 {selectedProduct && (
                   <p className="text-xs text-gray-500 text-center">
-                    {t.admin.layoutValidation.requiredSizeHint(
-                      canvasSize.width,
-                      canvasSize.height,
-                    )}
+                    {t.admin.layoutValidation.requiredSizeHint(layoutTargetText(canvasSize, t, locale), canvasSize.dpi)}
                   </p>
                 )}
               </>
@@ -373,12 +362,7 @@ export const NotebookOrderForm = forwardRef<
                 )}
                 {sizeValidation && !sizeValidation.ok && (
                   <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-                    {t.admin.layoutValidation.sizeMismatch(
-                      sizeValidation.expected.width,
-                      sizeValidation.expected.height,
-                      sizeValidation.actual.width,
-                      sizeValidation.actual.height,
-                    )}
+                    {layoutSizeProblemText(sizeValidation, t, locale)}
                   </p>
                 )}
               </div>

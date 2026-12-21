@@ -717,7 +717,8 @@ export interface TranslationDictionary {
       blockPaperOptions: string;
       blockPickItem: string;
       blockLayoutChecking: string;
-      blockLayoutSize: (expectedW: number, expectedH: number, actualW: number, actualH: number) => string;
+      /** `needed` is «5 × 0,6 см» (`layoutTargetText`); no pixels in order forms. */
+      blockLayoutSize: (needed: string, dpi: number) => string;
       blockLfMaterial: string;
       blockLfSize: string;
       blockLfDoesNotFit: string;
@@ -915,13 +916,13 @@ export interface TranslationDictionary {
     };
     /** Layout uploads: validation messages for catalog product size mismatch */
     layoutValidation: {
-      sizeMismatch: (
-        expectedW: number,
-        expectedH: number,
-        actualW: number,
-        actualH: number,
-      ) => string;
-      requiredSizeHint: (w: number, h: number) => string;
+      /** Sizes are «5 × 0,6 см»; `actual` is the file's size at the same `dpi` (`layoutSizeProblemText`). */
+      sizeMismatch: (needed: string, dpi: number, actual: string) => string;
+      /** Right proportions, too few dots: the dpi it gives at the needed size. */
+      sizeLowDpi: (needed: string, dpi: number, fileDpi: number) => string;
+      /** The file is not a picture we can measure (a PDF, a broken file). */
+      sizeUnreadable: (needed: string, dpi: number) => string;
+      requiredSizeHint: (needed: string, dpi: number) => string;
       readDimensionsFailed: string;
     };
     /** "Click to enlarge" hint shown above the compact uploaded layout preview */

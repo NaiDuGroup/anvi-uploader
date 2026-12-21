@@ -9,14 +9,27 @@
  * the catalog row, so the operator's hint stays exact.
  */
 
+import { cmToPx } from "./printDimensions";
+
 export interface PixelSize {
   width: number;
   height: number;
 }
 
+/** The size a ready layout must have: pixels to compare with, centimetres and dpi to show. */
+export interface LayoutTarget extends PixelSize {
+  widthCm: number;
+  heightCm: number;
+  dpi: number;
+}
+
+export function layoutTarget(widthCm: number, heightCm: number, dpi: number): LayoutTarget {
+  return { width: cmToPx(widthCm, dpi), height: cmToPx(heightCm, dpi), widthCm, heightCm, dpi };
+}
+
 export interface SizeValidationResult {
   ok: boolean;
-  expected: PixelSize;
+  expected: LayoutTarget;
   actual: PixelSize;
   /** Tolerance used for the comparison, expressed as a fraction (0.02 = 2 %). */
   tolerance: number;
@@ -65,7 +78,7 @@ export function getImageDimensions(file: File | Blob): Promise<PixelSize> {
  */
 export function validateLayoutSize(
   actual: PixelSize,
-  expected: PixelSize,
+  expected: LayoutTarget,
   tolerance: number = 0.02,
 ): SizeValidationResult {
   const tol = Math.max(0, tolerance);
