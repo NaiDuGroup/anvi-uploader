@@ -16,7 +16,7 @@ import { orientedSize, photoEditKey } from "@/lib/studio/photoEdit";
 import { pillowToFormat } from "@/lib/studio/pillowFormat";
 import { PHOTO_LAYOUTS, photoLayoutsFor } from "@/lib/studio/photoLayouts";
 import { keepName, withKeptName } from "@/lib/studio/keptName";
-import { fillStarterPhotos, nameInDoc, renameInDoc, orderTemplatesForPhotos, templatePhotoSlots, starterWithPhotos, switchTemplateKeepTyped, type StudioStarter } from "@/lib/studio/personalise";
+import { fillStarterPhotos, followDocName, nameInDoc, renameInDoc, orderTemplatesForPhotos, templatePhotoSlots, starterWithPhotos, switchTemplateKeepTyped, type NameBeside, type StudioStarter } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
@@ -397,15 +397,18 @@ export function StudioStartScreen({
   const ts = studioStartT(api.lang);
   const thermos: boolean = api.kind === "thermos";
   // The customer comes back here: a name changed or wiped out in the design since is the field's too.
-  const [nameDoc] = useState<string | null>(() => (nameInDoc(api.doc)));
+  const nameLive: string | null = nameInDoc(api.doc);
+  const [nameAt, setNameAt] = useState<NameBeside>(() => ({ seen: nameLive, take: nameLive, before: nameLive ?? starterNow.name.trim() }));
+  const typedNow: string = nameAt.take != null && nameAt.take !== starterNow.inDoc ? nameAt.take : starterNow.name;
+  const { take: nameDoc, before: nameBefore } = followDocName(nameAt, nameLive, typedNow) ?? nameAt;
+  if (nameLive !== nameAt.seen) setNameAt({ seen: nameLive, take: nameDoc, before: nameBefore });
   const stale: boolean = nameDoc != null && nameDoc !== starterNow.inDoc;
   const starter: StudioStarter = stale ? { ...starterNow, name: nameDoc!, inDoc: nameDoc! } : starterNow;
   useEffect(() => {
     if (stale) onStarter((s) => ({ ...s, name: nameDoc!, inDoc: nameDoc! }));
-    // Once, on the way in.
+    // On the way in, and when the design's name arrives after that.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  const [nameBefore] = useState<string>(() => nameDoc ?? starter.name.trim());
+  }, [nameDoc]);
   const [busy, setBusy] = useState<"photos" | "ready" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const photoInput = useRef<HTMLInputElement>(null);
