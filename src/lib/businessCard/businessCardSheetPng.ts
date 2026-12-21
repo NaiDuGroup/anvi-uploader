@@ -74,8 +74,8 @@ export interface BusinessCardSheetPngInput {
   artworkFit?: BusinessCardArtworkFit;
   /**
    * Grey guillotine line around the block (default true). Off for sheets cut
-   * on the Purcell: the plotter cuts every card, a printed frame would only
-   * show beside the cut.
+   * on the Purcell (the plotter cuts every card, a printed frame would only
+   * show beside the cut) and for whole sheets, which are not cut at all.
    */
   outline?: boolean;
   /**
