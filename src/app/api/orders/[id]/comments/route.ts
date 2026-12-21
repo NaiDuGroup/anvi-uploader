@@ -7,6 +7,7 @@ import { resolveMentionUserIds } from "@/lib/comments/mentions";
 import {
   deletedReplyAuthorNames,
   listMentionableStaff,
+  markCommentsRead,
   markOrderMentionsSeen,
   syncCommentMentions,
 } from "@/lib/comments/mentionsDb";
@@ -67,6 +68,9 @@ const commentSchema = z.object({
  * screen) nor than what this answer returns. `all` = «Весь заказ», which
  * shows every message. A line that is gone counts as «Весь заказ» (the panel
  * falls back to it too). Nothing is written when the watermark would not move.
+ *
+ * `?seen=0`: the panel is open but nobody looks at it (hidden tab, idle user) —
+ * nothing is marked read, as in the client chat. No `seen` (old clients): read.
  */
 export async function GET(
   request: NextRequest,
@@ -81,6 +85,7 @@ export async function GET(
   const { id: orderId } = await params;
   const withThreads = request.nextUrl.searchParams.get("threads") === "1";
   const view = request.nextUrl.searchParams.get("view");
+  const looking = request.nextUrl.searchParams.get("seen") !== "0";
   const throughParam = request.nextUrl.searchParams.get("through");
   const throughCap = throughParam && Number.isFinite(Date.parse(throughParam)) ? new Date(throughParam) : null;
 
@@ -92,6 +97,8 @@ export async function GET(
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
+  // Taken before the messages are loaded: a message (or a tag) committed meanwhile is never counted as read.
+  const readAt = new Date();
   const [comments, lines, readRows, events, chatWriters, myRead] = await Promise.all([
     prisma.comment.findMany({
       where: { orderId },
@@ -112,7 +119,7 @@ export async function GET(
 
   // Receipt watermark: the newest message of the viewed thread in this answer (capped by `through`).
   let move: { threadKey: string; seenThrough: Date; at: Date } | null = null;
-  if (view) {
+  if (view && looking) {
     const viewedLine = view !== "all" && lines?.some((l) => l.id === view) ? view : null;
     const shown = viewedLine ? comments.filter((c) => c.orderLineId === viewedLine) : comments;
     const newest = newestCreatedAt(shown, throughCap);
@@ -128,14 +135,10 @@ export async function GET(
   // of them) and every message with @mentions — their first-seen times come from the move log.
   const receiptMessages = withThreads ? receiptCandidates(comments) : [];
 
-  // Opening the thread = reading it (unread badges), mentions of me included; the receipt only if it moves.
+  // Looking at the thread = reading it (unread badges), mentions of me included; the receipt only if it moves.
   const [, , , firstSeen] = await Promise.all([
-    prisma.commentRead.upsert({
-      where: { orderId_userId: { orderId, userId: user.id } },
-      update: { readAt: new Date() },
-      create: { orderId, userId: user.id },
-    }),
-    markOrderMentionsSeen(orderId, user.id),
+    looking ? markCommentsRead(orderId, user.id, readAt) : null,
+    looking ? markOrderMentionsSeen(orderId, user.id, readAt) : null,
     move ? moveThreadWatermark(prisma, { orderId, userId: user.id, ...move }) : null,
     loadFirstSeen(orderId, receiptMessages),
   ]);

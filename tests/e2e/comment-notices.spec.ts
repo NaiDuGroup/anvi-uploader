@@ -7,16 +7,26 @@
  * - changing the page or a filter never shows a notice;
  * - «Ответить» opens the exact thread in «Входящие → Для меня»; over the order
  *   wizard it opens the window and the typed order stays;
- * - the window over the list closes by × / Esc only and leaves scroll and filters.
+ * - the window over the list closes by × / Esc only and leaves scroll and filters;
+ * - an unsent message (text, line, photo, a changed comment) waits until it is
+ *   sent or cleared, however its panel was closed;
+ * - «Ответить» over an open window, «Back» and a page change close that window;
+ * - at tablet widths the notice is seen beside an open conversation.
+ *
+ * Red numbers are compared with what the user had before: clients of the shared
+ * database who wait longer than 30 minutes count for every admin.
  *
  * Works in the LOCAL database only; removes its fixtures. Needs the e2e users.
  */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { test, expect, type Browser, type Page } from "@playwright/test";
+import { test, expect as baseExpect, type Browser, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { ANNOUNCEMENTS } from "../../src/lib/announcements";
+
+/** `next dev` builds a page or a route on its first request: wait longer than the default 5 s. */
+const expect = baseExpect.configure({ timeout: 30_000 });
 
 function databaseUrl(): string {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -28,11 +38,14 @@ function databaseUrl(): string {
   }
 }
 const DB_URL = databaseUrl();
+/** 1 × 1 pixel. */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(DB_URL);
 
 test.describe("comment notices", () => {
   test.skip(!isLocalDb, "local database only");
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
+  test.use({ actionTimeout: 40_000 });
 
   const prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
   const orderIds: string[] = [];
@@ -40,6 +53,7 @@ test.describe("comment notices", () => {
   const digits = String(Date.now()).slice(-7);
   let creatorId = "";
   let strangerId = "";
+  let coworkerId = "";
   let workshopToken = "";
   /** Older and newer order of the creator (both on the list). */
   let older = { id: "", orderNumber: 0, lineId: "" };
@@ -81,8 +95,8 @@ test.describe("comment notices", () => {
     orderIds.push(o.id);
     return { id: o.id, orderNumber: o.orderNumber, lineId: o.orderLines[0].id };
   }
-  async function open(browser: Browser, userId: string, url: string): Promise<Page> {
-    const ctx = await browser.newContext({ viewport: { width: 1512, height: 799 } });
+  async function open(browser: Browser, userId: string, url: string, size = { width: 1512, height: 799 }): Promise<Page> {
+    const ctx = await browser.newContext({ viewport: size });
     await ctx.addInitScript(() => localStorage.setItem("print-upload-lang", "ru"));
     const page = await ctx.newPage();
     const base = test.info().project.use.baseURL!;
@@ -98,11 +112,25 @@ test.describe("comment notices", () => {
     });
     expect(res.status).toBe(201);
   }
+  /** Orders with something unread for the user of this page, as the nav counter shows them. */
+  const forMe = async (page: Page): Promise<number> =>
+    ((await (await page.request.get("/api/inbox/counts")).json()) as { me: number }).me;
+  async function expectNavBadge(page: Page, n: number) {
+    const badge = page.getByTestId("admin-nav-inbox-badge");
+    if (n === 0) await expect(badge).toHaveCount(0, { timeout: 40_000 });
+    else await expect(badge).toHaveText(String(n), { timeout: 40_000 });
+  }
+  /** «#0003»: numbers of a fresh database are padded. */
+  const shown = (n: number) => `#${String(n).padStart(4, "0")}`;
+  const composer = (page: Page) => page.locator("[data-discussion-composer]");
+  const commentsButton = (page: Page, id: string) =>
+    page.locator(`tr[data-order-id="${id}"]`).getByRole("button", { name: /Внутренние комментарии/ });
   const rows = (page: Page) => page.$$eval("tr[data-order-id]", (r) => r.map((x) => (x as HTMLElement).dataset.orderId));
 
   test.beforeAll(async () => {
     creatorId = await staff("admin", "Анна Тест");
     strangerId = await staff("admin", "Мария Тест");
+    coworkerId = await staff("admin", "Ольга Тест");
     const ws = await staff("workshop", "Виктор Тест");
     // «Что нового» would cover the page.
     await prisma.user.updateMany({ where: { id: { in: userIds } }, data: { seenAnnouncements: ANNOUNCEMENTS.map((a) => a.id) } });
@@ -125,6 +153,7 @@ test.describe("comment notices", () => {
     expect(await rows(mine)).toEqual([newer.id, older.id]);
     // The first poll is behind both pages.
     await mine.waitForTimeout(3_000);
+    const [had, strangerHad] = [await forMe(mine), await forMe(stranger)];
 
     await comment(baseURL!, older.id, "Кружка: логотип оставить на белом фоне?", older.lineId);
 
@@ -132,7 +161,7 @@ test.describe("comment notices", () => {
     await expect(notice).toBeVisible({ timeout: 40_000 });
     await expect(notice).toContainText("Виктор Тест");
     await expect(notice).toContainText("цех");
-    await expect(notice).toContainText(`#${older.orderNumber}`);
+    await expect(notice).toContainText(shown(older.orderNumber));
     await expect(notice).toContainText("Кафе Лаванда");
     await expect(notice).toContainText("Кружка: логотип оставить на белом фоне?");
     await expect(notice).toContainText("Вы создали заказ");
@@ -140,20 +169,20 @@ test.describe("comment notices", () => {
     await expect(badge(mine)).toHaveAttribute("data-tone", "unread", { timeout: 30_000 });
     expect(await rows(mine)).toEqual([newer.id, older.id]);
     expect(await mine.evaluate(() => window.scrollY)).toBe(0);
-    await expect(mine.getByTestId("admin-nav-inbox-badge")).toHaveText("1");
+    await expectNavBadge(mine, had + 1);
     // Nothing on the page blinks because of it.
     expect(await mine.locator("main .animate-pulse, main .animate-bounce").count()).toBe(0);
 
     await expect(badge(stranger)).toHaveAttribute("data-tone", "total", { timeout: 40_000 });
     await expect(stranger.getByTestId("discussion-notice")).toHaveCount(0);
-    await expect(stranger.getByTestId("admin-nav-inbox-badge")).toHaveCount(0);
+    await expectNavBadge(stranger, strangerHad);
 
     await mine.getByTestId("discussion-notice-reply").click();
     await expect(mine).toHaveURL(new RegExp(`/admin/inbox\\?tab=me&order=${older.id}&channel=comments&line=${older.lineId}`));
     await expect(mine.getByTestId("comment-panel")).toContainText("Кружка: логотип оставить на белом фоне?");
     await expect(mine.locator('[data-testid="order-context-line"][data-active="true"]')).toContainText("Кружка белая");
     await expect(mine.getByTestId("order-context-column")).toContainText("Кафе Лаванда");
-    await expect(mine.getByTestId("admin-nav-inbox-badge")).toHaveCount(0, { timeout: 30_000 });
+    await expectNavBadge(mine, had);
     await mine.context().close();
     await stranger.context().close();
   });
@@ -162,7 +191,9 @@ test.describe("comment notices", () => {
     await comment(baseURL!, newer.id, "уже ждёт");
     const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
     await expect(page.locator("tr[data-order-id]")).toHaveCount(2, { timeout: 60_000 });
-    await expect(page.getByTestId("admin-nav-inbox-badge")).toHaveText("1", { timeout: 30_000 });
+    const waiting = await forMe(page);
+    expect(waiting).toBeGreaterThan(0);
+    await expectNavBadge(page, waiting);
     await page.getByPlaceholder("Поиск по телефону или номеру заказа").fill(String(older.orderNumber));
     await expect(page.locator("tr[data-order-id]").first()).toHaveAttribute("data-order-id", older.id, { timeout: 30_000 });
     await page.getByPlaceholder("Поиск по телефону или номеру заказа").fill(digits);
@@ -215,7 +246,7 @@ test.describe("comment notices", () => {
     await comment(baseURL!, newer.id, "обновите список");
     await expect(page.locator("[data-inbox-row]").first()).toContainText("обновите список", { timeout: 40_000 });
     await expect(field).toHaveValue("пишу ответ");
-    await expect(page.getByTestId("comment-panel")).toContainText(`#${older.orderNumber}`);
+    await expect(page.getByTestId("comment-panel")).toContainText(shown(older.orderNumber));
     await page.context().close();
   });
 
@@ -235,6 +266,277 @@ test.describe("comment notices", () => {
     await page.getByTestId("discussion-close").click();
     await expect(page.getByTestId("discussion-window")).toHaveCount(0);
     await expect(typed).toHaveValue(value);
+    await page.context().close();
+  });
+
+  // ── unsent messages ──
+
+  test("× keeps the unsent text, its line and its photo; sending clears them", async ({ browser, baseURL }) => {
+    const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
+    await commentsButton(page, older.id).click();
+    const win = page.getByTestId("discussion-window");
+    await win.getByTestId("order-context-line").nth(1).click({ position: { x: 200, y: 12 } });
+    await composer(page).fill("не потеряйся");
+    await win.getByTestId("attach-photo-input").setInputFiles({ name: "p.png", mimeType: "image/png", buffer: PNG });
+    await expect(win.getByTestId("photo-draft-strip").locator("img")).toHaveCount(1);
+    // Closed at once, maybe in the middle of the upload.
+    await win.getByTestId("discussion-close").click();
+    await expect(win).toHaveCount(0);
+
+    await commentsButton(page, older.id).click();
+    await expect(composer(page)).toHaveValue("не потеряйся");
+    await expect(win.getByTestId("photo-draft-strip").locator("img")).toHaveCount(1);
+    await expect(win.getByTestId("thread-composer-row")).toContainText("Футболка");
+    // The other conversation of the order and other orders have drafts of their own.
+    await win.getByTestId("discussion-close").click();
+    await commentsButton(page, newer.id).click();
+    await expect(composer(page)).toHaveValue("");
+    await win.getByTestId("discussion-close").click();
+
+    await commentsButton(page, older.id).click();
+    const sent = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith(`/orders/${older.id}/comments`));
+    await expect(win.getByRole("button", { name: "Отправить" })).toBeEnabled({ timeout: 30_000 });
+    await composer(page).press("Enter");
+    expect((await sent).status()).toBe(201);
+    await expect(composer(page)).toHaveValue("");
+    const last = await prisma.comment.findFirstOrThrow({
+      where: { orderId: older.id, text: "не потеряйся" },
+      include: { attachments: true, orderLine: true },
+    });
+    expect(last.attachments).toHaveLength(1);
+    expect(last.orderLine?.sortOrder).toBe(1);
+    await win.getByTestId("discussion-close").click();
+    await commentsButton(page, older.id).click();
+    await expect(composer(page)).toHaveValue("");
+    await expect(win.getByTestId("photo-draft-strip")).toHaveCount(0);
+    expect(await prisma.messageAttachment.count({ where: { orderId: older.id, commentId: null, clientMessageId: null } })).toBe(0);
+    expect(baseURL).toBeTruthy();
+    await page.context().close();
+  });
+
+  test("Esc never throws away a changed comment, inside its field or beside it", async ({ browser }) => {
+    const mine = await prisma.comment.create({ data: { orderId: newer.id, userId: creatorId, text: "как было" } });
+    const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
+    await commentsButton(page, newer.id).click();
+    const win = page.getByTestId("discussion-window");
+    const bubble = win.locator(`[data-comment-id="${mine.id}"]`);
+    await bubble.locator("xpath=..").getByRole("button", { name: "Изменить" }).click();
+    const field = win.locator("textarea");
+    await field.fill("как стало, но не дописано");
+    await field.press("Escape");
+    await expect(field).toHaveValue("как стало, но не дописано");
+    await win.getByRole("heading").first().click();
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveValue("как стало, но не дописано");
+    // × closes; the change waits.
+    await win.getByTestId("discussion-close").click();
+    await commentsButton(page, newer.id).click();
+    await expect(field).toHaveValue("как стало, но не дописано");
+    // An untouched edit is left by Esc as before.
+    await field.fill("как было");
+    await field.press("Escape");
+    await expect(field).toHaveCount(0);
+    await expect(win).toBeVisible();
+    await page.context().close();
+  });
+
+  test("«Ответить» over the window of another order: that one closes, the right one opens, the text waits", async ({
+    browser,
+    baseURL,
+  }) => {
+    // Both orders have a row in «Для меня».
+    await comment(baseURL!, older.id, "по первому заказу");
+    const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
+    await commentsButton(page, older.id).click();
+    await composer(page).fill("пишу по первому");
+    await comment(baseURL!, newer.id, "вопрос по второму");
+    await expect(page.getByTestId("discussion-notice")).toContainText("вопрос по второму", { timeout: 40_000 });
+    await page.getByTestId("discussion-notice-reply").click();
+    await expect(page).toHaveURL(new RegExp(`/admin/inbox\\?.*order=${newer.id}`));
+    await expect(page.getByTestId("discussion-window")).toHaveCount(0);
+    await expect(page.getByTestId("comment-panel")).toContainText("вопрос по второму");
+    await composer(page).fill("пишу по второму");
+    // The row that is already open starts nothing over.
+    await page.locator(`[data-inbox-row="me:${newer.id}"]`).click();
+    await expect(composer(page)).toHaveValue("пишу по второму");
+    // Another row and back.
+    await page.goto(`/admin/inbox?order=${newer.id}`);
+    await composer(page).fill("снова по второму");
+    await page.locator(`[data-inbox-row="me:${older.id}"]`).click();
+    await expect(page.getByTestId("comment-panel")).toContainText(shown(older.orderNumber));
+    await expect(composer(page)).toHaveValue("");
+    await composer(page).fill("по первому");
+    await page.locator(`[data-inbox-row="me:${newer.id}"]`).click();
+    await expect(composer(page)).toHaveValue("снова по второму");
+    await page.locator(`[data-inbox-row="me:${older.id}"]`).click();
+    await expect(composer(page)).toHaveValue("по первому");
+    await page.context().close();
+  });
+
+  test("a notice for another order inside «Входящие» and a narrower window keep the text", async ({ browser, baseURL }) => {
+    await comment(baseURL!, older.id, "по первому заказу");
+    const page = await open(browser, creatorId, `/admin/inbox?order=${older.id}`, { width: 1100, height: 800 });
+    await composer(page).fill("половина ответа");
+    // Below 1024 px the panel becomes a window, above it a column again.
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(page.getByTestId("discussion-window")).toBeVisible();
+    await expect(composer(page)).toHaveValue("половина ответа");
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await expect(page.getByTestId("discussion-window")).toHaveCount(0);
+    await expect(composer(page)).toHaveValue("половина ответа");
+
+    // 1100 px, a conversation open in the page: the notice is on the screen.
+    await comment(baseURL!, newer.id, "видно на планшете");
+    await expect(page.getByTestId("discussion-notice")).toContainText("видно на планшете", { timeout: 40_000 });
+    // …and off the field somebody is typing in.
+    const [card, field] = [await page.getByTestId("discussion-notice").boundingBox(), await composer(page).boundingBox()];
+    expect(card!.y + card!.height).toBeLessThanOrEqual(field!.y);
+    await page.getByTestId("discussion-notice-reply").click();
+    await expect(page.getByTestId("comment-panel")).toContainText("видно на планшете");
+    await expect(composer(page)).toHaveValue("");
+    await page.locator(`[data-inbox-row="me:${older.id}"]`).click();
+    await expect(composer(page)).toHaveValue("половина ответа");
+    await page.context().close();
+  });
+
+  test("a conversation left open reads nothing until somebody looks at it", async ({ browser, baseURL }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    // Another window is in front: the page is visible, but not looked at.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __away: boolean };
+      w.__away = true;
+      document.hasFocus = () => !w.__away;
+    });
+    await prisma.commentRead.deleteMany({ where: { orderId: older.id, userId: creatorId } });
+    await comment(baseURL!, older.id, "пока меня нет");
+    await page.goto(`/admin/inbox?order=${older.id}`);
+    await expect(page.getByTestId("comment-panel")).toContainText("пока меня нет");
+    // More than one background load later.
+    await page.waitForTimeout(7_000);
+    expect(await prisma.commentRead.count({ where: { orderId: older.id, userId: creatorId } })).toBe(0);
+    await expect(page.locator(`[data-inbox-row="me:${older.id}"]`)).toHaveAttribute("data-unread", "true");
+    await page.evaluate(() => ((window as unknown as { __away: boolean }).__away = false));
+    await page.mouse.move(400, 400);
+    await expect(page.locator(`[data-inbox-row="me:${older.id}"]`)).not.toHaveAttribute("data-unread", "true");
+    expect(await prisma.commentRead.count({ where: { orderId: older.id, userId: creatorId } })).toBe(1);
+    await page.context().close();
+  });
+
+  test("phone: a full-screen window holds the notice (and its sound) back until it is closed", async ({ browser, baseURL }) => {
+    const page = await open(browser, creatorId, "/admin/clients", { width: 375, height: 812 });
+    await page.addInitScript(() => {
+      const w = window as unknown as { __rings: number };
+      w.__rings = 0;
+      window.AudioContext = new Proxy(window.AudioContext, {
+        construct(Target) {
+          const ctx = new Target();
+          const make = ctx.createGain.bind(ctx);
+          let gains = 0;
+          // One ring makes two gains.
+          ctx.createGain = () => {
+            gains += 1;
+            w.__rings = Math.ceil(gains / 2);
+            return make();
+          };
+          return ctx;
+        },
+      });
+    });
+    const rings = () => page.evaluate(() => (window as unknown as { __rings: number }).__rings);
+    await page.goto(`/admin/inbox?order=${older.id}`);
+    await expect(composer(page)).toBeVisible();
+    await page.waitForTimeout(3_000);
+    await comment(baseURL!, newer.id, "подождёт");
+    const heard = page.waitForResponse(
+      async (r) => r.url().includes("/api/inbox/counts") && (await r.text()).includes("подождёт"),
+      { timeout: 40_000 },
+    );
+    await heard;
+    await page.waitForTimeout(500);
+    await expect(page.getByTestId("discussion-notice")).toHaveCount(0);
+    expect(await rings()).toBe(0);
+    await page.getByTestId("discussion-close").click();
+    await expect(page.getByTestId("discussion-notice")).toContainText("подождёт");
+    expect(await rings()).toBe(1);
+    await page.context().close();
+  });
+
+  // ── the window and the browser's history ──
+
+  test("a page change and «Back» close the window; on a phone «Back» closes only the window", async ({ browser }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    await page.waitForFunction(() => document.body.classList.contains("hydrated"));
+    await page.locator('nav a[href="/admin/orders"]').first().click();
+    await expect(page).toHaveURL(/\/admin\/orders/);
+    await page.getByPlaceholder("Поиск по телефону или номеру заказа").fill(digits);
+    await expect(page.locator("tr[data-order-id]")).toHaveCount(2, { timeout: 60_000 });
+    await commentsButton(page, older.id).click();
+    await expect(page.getByTestId("discussion-window")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/admin\/clients/);
+    await expect(page.getByTestId("discussion-window")).toHaveCount(0);
+    await page.context().close();
+
+    const phone = await open(browser, creatorId, `/admin/orders?q=${digits}`, { width: 375, height: 812 });
+    const card = phone.locator(`li[data-order-id="${older.id}"]`).getByRole("button", { name: /Внутренние комментарии/ });
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await card.scrollIntoViewIfNeeded();
+    const y = await phone.evaluate(() => window.scrollY);
+    const url = phone.url();
+    const win = phone.getByTestId("discussion-window");
+    await card.click();
+    await composer(phone).fill("с телефона");
+    await phone.goBack();
+    await expect(win).toHaveCount(0);
+    expect(phone.url()).toBe(url);
+    await expect(phone.locator("li[data-order-id]")).toHaveCount(2);
+    expect(Math.abs((await phone.evaluate(() => window.scrollY)) - y)).toBeLessThan(5);
+    await card.click();
+    await expect(composer(phone)).toHaveValue("с телефона");
+    // × leaves no dead step behind: the next «Back» leaves the page.
+    await win.getByTestId("discussion-close").click();
+    await expect(win).toHaveCount(0);
+    expect(phone.url()).toBe(url);
+    expect(await phone.evaluate(() => Boolean((window.history.state as Record<string, unknown> | null)?.anviDiscussion))).toBe(false);
+    await phone.context().close();
+  });
+
+  test("something typed on the page: «Ответить» opens over it", async ({ browser, baseURL }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    await page.getByRole("button", { name: /Новый клиент|Добавить клиента/ }).first().click();
+    const dialog = page.getByRole("dialog");
+    const field = dialog.locator("input[type=text], input:not([type])").first();
+    await field.fill("Новая фирма SRL");
+    await page.waitForTimeout(4_000);
+    await comment(baseURL!, older.id, "поверх формы");
+    await expect(page.getByTestId("discussion-notice")).toBeVisible({ timeout: 40_000 });
+    await page.getByTestId("discussion-notice-reply").click();
+    const win = page.getByTestId("discussion-window");
+    await expect(win).toContainText("поверх формы");
+    expect(new URL(page.url()).pathname).toBe("/admin/clients");
+    // Esc is for the window, not for the form under it.
+    await composer(page).press("Escape");
+    await expect(win).toHaveCount(0);
+    await expect(field).toHaveValue("Новая фирма SRL");
+    await page.context().close();
+  });
+
+  test("another user signed in without a reload does not get the unsent text", async ({ browser }) => {
+    const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
+    await commentsButton(page, older.id).click();
+    await composer(page).fill("только моё");
+    await page.getByTestId("discussion-close").click();
+    // The session ends and another one starts in the same page (no reload in between).
+    await page.locator('nav a[href="/admin/clients"]').first().click();
+    await expect(page).toHaveURL(/\/admin\/clients/);
+    const base = test.info().project.use.baseURL!;
+    await page.context().addCookies([{ name: "admin_session", value: await session(coworkerId), url: base }]);
+    await page.evaluate(() => (window as unknown as { next: { router: { refresh: () => void } } }).next.router.refresh());
+    await expect(page.locator("header")).toContainText("Ольга Тест", { timeout: 30_000 });
+    await page.locator('nav a[href="/admin/orders"]').first().click();
+    await commentsButton(page, older.id).click();
+    await expect(page.getByTestId("comment-panel")).toBeVisible();
+    await expect(composer(page)).toHaveValue("");
     await page.context().close();
   });
 });

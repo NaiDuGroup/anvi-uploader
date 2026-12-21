@@ -384,10 +384,16 @@ describe.skipIf(!shouldRun)("integration: read receipts of order discussions", (
     const replied = (await reply.json()) as { id: string };
     const bulk = await fetch(`${baseUrl()}/api/orders/mark-all-read`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Cookie: workshop },
-      body: JSON.stringify({ orderIds: [o.orderId] }),
+      // An admin who wrote to this client: the message is for them, so the bulk mark does take it.
+      headers: { "Content-Type": "application/json", Cookie: admin },
+      body: JSON.stringify({ before: new Date().toISOString() }),
     });
     expect(bulk.status).toBe(200);
+    const marked = await prisma.clientMessageRead.findUniqueOrThrow({
+      where: { orderId_userId: { orderId: o.orderId, userId: ids.admin } },
+    });
+    const repliedAt = (await prisma.clientMessage.findUniqueOrThrow({ where: { id: replied.id } })).createdAt;
+    expect(marked.readAt.getTime()).toBeGreaterThanOrEqual(repliedAt.getTime());
     await staffView("&seen=0");
     let d = await dealerView("&seen=0");
     expect(d.receipt).toEqual({ messageId: replied.id, seenAt: null });

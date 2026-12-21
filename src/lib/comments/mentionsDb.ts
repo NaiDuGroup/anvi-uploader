@@ -33,11 +33,20 @@ export async function syncCommentMentions(db: Tx, commentId: string, userIds: re
   }
 }
 
-/** The user opened the order's thread: every mention of them there is seen. */
-export async function markOrderMentionsSeen(orderId: string, userId: string): Promise<number> {
+/** The user has read the order's comments up to `readAt`. A slow older answer never moves it back. */
+export async function markCommentsRead(orderId: string, userId: string, readAt: Date): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO comment_reads (id, order_id, user_id, read_at)
+    VALUES (gen_random_uuid()::text, ${orderId}, ${userId}, ${readAt})
+    ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = GREATEST(comment_reads.read_at, EXCLUDED.read_at)
+  `;
+}
+
+/** The user looked at the order's thread: every mention of them made there up to `readAt` is seen. */
+export async function markOrderMentionsSeen(orderId: string, userId: string, readAt: Date): Promise<number> {
   const res = await prisma.commentMention.updateMany({
-    where: { userId, seenAt: null, comment: { orderId } },
-    data: { seenAt: new Date() },
+    where: { userId, seenAt: null, createdAt: { lte: readAt }, comment: { orderId } },
+    data: { seenAt: readAt },
   });
   return res.count;
 }

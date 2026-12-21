@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Prisma } from "@prisma/client";
+import { randomBytes } from "crypto";
 import { nanoid } from "nanoid";
 import { prisma } from "@/lib/prisma";
 import { forMeCte, loadAudienceOrder, reasonsFromFlags, unreadForMeByOrder, type ForMeFlags } from "@/lib/comments/audienceDb";
@@ -201,7 +202,7 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
     expect(pulse.notices.filter((n) => n.orderId === mine).map((n) => n.snippet)).toEqual(["второй", "первый"]);
     expect(pulse.notices.find((n) => n.orderId === mine)).toMatchObject({ clientName: "Кафе Лаванда", authorRole: "workshop", channel: "comments" });
 
-    await markEverythingRead(me.id);
+    await markEverythingRead(me, new Date());
     expect((await inboxPulse(me)).me).toBe(0);
     expect((await inboxForMe(me)).some((i) => i.orderId === mine && !i.unread)).toBe(true);
   });
@@ -245,5 +246,107 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
     await prisma.order.update({ where: { id: older }, data: { sentToWorkshopBy: adminUser.id } });
     rows = await list();
     expect(rows.find((o) => o.id === older)).toMatchObject({ commentCount: 1, unreadCommentCount: 1 });
+  });
+
+  // ── reading ──
+  const unreadIds = async (u: AudienceUser, orderId: string, now = new Date()) =>
+    (await forMe(u, [orderId], true, now)).filter((x) => x.unread).map((x) => x.id);
+  async function sessionOf(u: AudienceUser): Promise<string> {
+    const token = randomBytes(32).toString("hex");
+    await prisma.session.create({ data: { userId: u.id, token, expiresAt: new Date(Date.now() + 86_400_000) } });
+    return `admin_session=${token}`;
+  }
+  const markAll = (cookie: string, body: unknown) =>
+    fetch(`${baseUrl()}/api/orders/mark-all-read`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify(body),
+    });
+
+  it("mark all read leaves a client's message that is not mine yet: it still comes to me after 30 minutes", async () => {
+    const owner = await user("admin");
+    const other = await user("admin");
+    const id = await order({ createdBy: owner.id });
+    const sent = new Date(Date.now() - 10 * 60_000);
+    const m = await prisma.clientMessage.create({ data: { orderId: id, userId: customer.id, text: "Когда?", createdAt: sent } });
+    const later = new Date(sent.getTime() + 31 * 60_000);
+    expect((await markAll(await sessionOf(other), { before: new Date().toISOString() })).status).toBe(200);
+    expect((await markAll(await sessionOf(owner), { before: new Date().toISOString() })).status).toBe(200);
+    expect(await unreadIds(owner, id, later)).toEqual([]);
+    expect(await unreadIds(other, id)).toEqual([]);
+    expect(await unreadIds(other, id, later)).toEqual([m.id]);
+  });
+
+  it("mark all read stops at what was on the screen; a time in the future is cut; a call without it is refused", async () => {
+    const me = await user("admin");
+    const mate = await user("workshop");
+    const cookie = await sessionOf(me);
+    const id = await order({ createdBy: me.id });
+    const at = (sec: number) => new Date(Date.now() - 60_000 + sec * 1000);
+    const seen = at(0);
+    const c1 = await prisma.comment.create({ data: { orderId: id, userId: mate.id, text: "видел", createdAt: at(-10) } });
+    const c2 = await prisma.comment.create({ data: { orderId: id, userId: mate.id, text: "пришло позже", createdAt: at(10) } });
+    const m2 = await prisma.clientMessage.create({ data: { orderId: id, userId: customer.id, text: "позже", createdAt: at(11) } });
+    // A tag added to the old comment after the screen was drawn.
+    const tag = await prisma.commentMention.create({ data: { commentId: c1.id, userId: me.id, createdAt: at(12) } });
+    expect((await markAll(cookie, {})).status).toBe(400);
+    expect((await markAll(cookie, { before: "вчера" })).status).toBe(400);
+    expect((await markAll(cookie, { before: seen.toISOString() })).status).toBe(200);
+    expect((await unreadIds(me, id)).sort()).toEqual([c1.id, c2.id, m2.id].sort());
+    expect((await prisma.commentMention.findUniqueOrThrow({ where: { id: tag.id } })).seenAt).toBeNull();
+
+    const asked = Date.now();
+    expect((await markAll(cookie, { before: new Date(asked + 3_600_000).toISOString() })).status).toBe(200);
+    expect(await unreadIds(me, id)).toEqual([]);
+    const read = await prisma.commentRead.findUniqueOrThrow({ where: { orderId_userId: { orderId: id, userId: me.id } } });
+    expect(read.readAt.getTime()).toBeLessThanOrEqual(Date.now());
+    // An older screen of another tab never takes the mark back.
+    expect((await markAll(cookie, { before: seen.toISOString() })).status).toBe(200);
+    expect(await unreadIds(me, id)).toEqual([]);
+  });
+
+  it("a tag added by editing an old comment is a notice of its own, at the time of the tag", async () => {
+    const author = await user("workshop");
+    const owner = await user("admin");
+    const tagged = await user("admin");
+    const id = await order({ createdBy: owner.id });
+    const old = new Date(Date.now() - 3 * 3_600_000);
+    const c = await prisma.comment.create({ data: { orderId: id, userId: author.id, text: "старый", createdAt: old } });
+    const noticeOf = async (u: AudienceUser) => (await inboxPulse(u)).notices.find((n) => n.orderId === id);
+    expect(await noticeOf(tagged)).toBeUndefined();
+    const before = await noticeOf(owner);
+    expect(before).toMatchObject({ id: c.id, at: old.toISOString() });
+
+    const name = (await prisma.user.findUniqueOrThrow({ where: { id: tagged.id } })).displayName;
+    const ownerName = (await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).displayName;
+    const started = Date.now();
+    const res = await fetch(`${baseUrl()}/api/orders/${id}/comments/${c.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: await sessionOf(author) },
+      body: JSON.stringify({ text: `старый @${name} @${ownerName}`, mentionedUserIds: [tagged.id, owner.id] }),
+    });
+    expect(res.status).toBe(200);
+    const n = (await noticeOf(tagged))!;
+    expect(n.reasons).toEqual(["mention"]);
+    expect(Date.parse(n.at)).toBeGreaterThanOrEqual(started - 1000);
+    // The owner had this comment announced already: the tag is another key, so it rings again.
+    const again = (await noticeOf(owner))!;
+    expect(again.id).toBe(c.id);
+    expect(again.key).not.toBe(before!.key);
+  });
+
+  it("a panel nobody looks at reads nothing; a look does, up to the moment of the load", async () => {
+    const me = await user("admin");
+    const mate = await user("workshop");
+    const cookie = await sessionOf(me);
+    const id = await order({ createdBy: me.id });
+    const c = await prisma.comment.create({ data: { orderId: id, userId: mate.id, text: "вопрос", mentions: { create: { userId: me.id } } } });
+    const load = (seen: string) => fetch(`${baseUrl()}/api/orders/${id}/comments?threads=1${seen}`, { headers: { Cookie: cookie } });
+    expect((await load("&seen=0&view=all")).status).toBe(200);
+    expect(await unreadIds(me, id)).toEqual([c.id]);
+    expect(await prisma.commentRead.count({ where: { orderId: id, userId: me.id } })).toBe(0);
+    expect(await prisma.commentThreadRead.count({ where: { orderId: id, userId: me.id } })).toBe(0);
+    expect((await load("&seen=1")).status).toBe(200);
+    expect(await unreadIds(me, id)).toEqual([]);
   });
 });

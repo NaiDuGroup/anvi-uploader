@@ -15,19 +15,21 @@ export async function GET(request: NextRequest) {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Taken before the query: «Отметить всё прочитанным» goes up to here, never past what is listed.
+  const now = new Date();
   let items: InboxItem[];
   switch (request.nextUrl.searchParams.get("tab")) {
     case "mentions":
-      items = await inboxMentions(user.id);
+      items = await inboxMentions(user.id, now);
       break;
     case "dealers":
-      items = seesWaitingClients(user.role) ? await inboxDealersWaiting(user.id) : [];
+      items = seesWaitingClients(user.role) ? await inboxDealersWaiting(user.id, now) : [];
       break;
     case "unread":
-      items = await inboxUnread(user.id);
+      items = await inboxUnread(user.id, now);
       break;
     default:
-      items = await inboxForMe(user);
+      items = await inboxForMe(user, now);
   }
-  return NextResponse.json({ items });
+  return NextResponse.json({ items, now: now.toISOString() });
 }

@@ -575,38 +575,38 @@ export async function inboxPulse(reader: AudienceUser, now = new Date()): Promis
 }
 
 /**
- * «Отметить всё прочитанным»: every live order with something unread for the
- * user — internal comments, clients' messages, @mentions. Read receipts are not
- * touched: nobody looked at these messages.
+ * «Отметить всё прочитанным», up to `seenAt` = the moment of the data the user
+ * looked at (what came later was not on the screen and stays unread):
+ * - comments of every live order and @mentions;
+ * - clients' messages only of orders where they are for this user now. The
+ *   others are not theirs yet: marked read, they would never reach the user
+ *   when the client has waited 30 minutes.
+ * Read receipts are not touched: nobody opened these messages.
  */
-export async function markEverythingRead(userId: string, now = new Date()): Promise<void> {
+export async function markEverythingRead(reader: AudienceUser, seenAt: Date, now = new Date()): Promise<void> {
+  const upTo = seenAt < now ? seenAt : now;
   await prisma.$transaction([
     prisma.$executeRaw`
       INSERT INTO comment_reads (id, order_id, user_id, read_at)
-      SELECT gen_random_uuid(), x.order_id, ${userId}, ${now}
+      SELECT gen_random_uuid(), x.order_id, ${reader.id}, ${upTo}
       FROM (
         SELECT DISTINCT c.order_id
         FROM comments c
         JOIN orders o ON o.id = c.order_id AND o.deleted_at IS NULL
-        LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${userId}
-        WHERE cr.read_at IS NULL OR c.created_at > cr.read_at
+        LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${reader.id}
+        WHERE c.created_at <= ${upTo} AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
       ) x
-      ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = EXCLUDED.read_at
+      ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = GREATEST(comment_reads.read_at, EXCLUDED.read_at)
     `,
-    prisma.$executeRaw`
+    prisma.$executeRaw(Prisma.sql`
       INSERT INTO client_message_reads (id, order_id, user_id, read_at)
-      SELECT gen_random_uuid(), x.order_id, ${userId}, ${now}
-      FROM (
-        SELECT DISTINCT m.order_id
-        FROM client_messages m
-        JOIN orders o ON o.id = m.order_id AND o.deleted_at IS NULL
-        LEFT JOIN client_message_reads r ON r.order_id = m.order_id AND r.user_id = ${userId}
-        WHERE r.read_at IS NULL OR m.created_at > r.read_at
-      ) x
-      ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = EXCLUDED.read_at
-    `,
+      ${forMeCte(reader, upTo, { unreadOnly: true })}
+      SELECT gen_random_uuid(), x.order_id, ${reader.id}, ${upTo}
+      FROM (SELECT DISTINCT order_id FROM fm WHERE channel = 'client' AND unread AND created_at <= ${upTo}) x
+      ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = GREATEST(client_message_reads.read_at, EXCLUDED.read_at)
+    `),
     prisma.commentMention.updateMany({
-      where: { userId, seenAt: null, createdAt: { lte: now } },
+      where: { userId: reader.id, seenAt: null, createdAt: { lte: upTo } },
       data: { seenAt: now },
     }),
   ]);
