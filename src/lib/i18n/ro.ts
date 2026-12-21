@@ -3119,6 +3119,8 @@ export const ro: TranslationDictionary = {
       reading: "Citim dimensiunea fișierului…",
       larger: (file, declared) => `Macheta ${file} e mai mare decât ${declared} comandat — indicați mărimea reală`,
       aspect: (declared) => `Proporțiile machetei nu corespund cu ${declared} — la imprimare va fi tăiată sau întinsă`,
+      realSize: (margins, sheet) =>
+        `PDF-ul e mai mic decât coala: se tipărește la mărime reală, pe margini rămân câmpuri albe de ${margins} cm. Ca imaginea să ajungă până la margine, e nevoie de un fișier ${sheet}`,
       lowres: (dpi) => `La această mărime doar ${dpi} dpi — imprimarea va fi neclară`,
       nodpi: "Fișierul nu are dpi — mărimea fizică nu poate fi verificată, doar proporțiile",
       blocked: "Macheta e mai mare decât mărimea comandată. Corectați mărimea sau încărcați fișierul potrivit.",

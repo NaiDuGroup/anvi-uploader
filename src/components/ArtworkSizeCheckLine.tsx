@@ -5,6 +5,7 @@ import { artworkProblem, artworkProblemText, type LineArtworkRule } from "@/lib/
 import { checkArtworkSizeForItem, type ArtworkSizeIssue } from "@/lib/files/artworkSizeCheck";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { formatFileMeta, sizeCm, type FileMetaJson } from "@/lib/files/fileMetaFormat";
+import { realSizeMarginsCm } from "@/lib/sheetProduct/wholeSheet";
 import { useFileMeta } from "@/lib/files/useFileMeta";
 import { useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -24,7 +25,7 @@ export function ArtworkSizeCheckLine({
   itemSize,
   exact = false,
   card,
-  byProportions,
+  realSizePdf,
   strict = false,
 }: {
   file?: File | null;
@@ -42,8 +43,8 @@ export function ArtworkSizeCheckLine({
   exact?: boolean;
   /** Cards / flyers: `declared` is the trim, the file must carry this bleed. */
   card?: LineArtworkRule["card"];
-  /** Whole-sheet postcards: a PDF is judged by its proportions, not its page size. */
-  byProportions?: LineArtworkRule["byProportions"];
+  /** Whole-sheet postcards: a PDF prints at its real size; one a little smaller than the sheet fits. */
+  realSizePdf?: LineArtworkRule["realSizePdf"];
   /** Customers: a file whose size cannot be read is refused too. */
   strict?: boolean;
 }) {
@@ -57,9 +58,15 @@ export function ArtworkSizeCheckLine({
     return file ? <p className={`text-[11px] text-gray-400 ${className ?? ""}`}>{text.check.reading}</p> : null;
   }
   if (!meta || meta.metaStatus === "missing") return null;
-  const refused = exact && declared ? artworkProblem(meta, declared, { card, byProportions }, { strict }) : null;
+  const refused = exact && declared ? artworkProblem(meta, declared, { card, realSizePdf }, { strict }) : null;
   // Staff and dealers: a file whose size cannot be read goes through, said so.
   const notChecked: boolean = exact && !!declared && !refused && meta.metaStatus !== "ok";
+
+  // A whole-sheet PDF smaller than its sheet prints at its real size: say what stays white.
+  const margins =
+    exact && realSizePdf && declared && !refused && !meta.pixelWidth && meta.widthMm && meta.heightMm
+      ? realSizeMarginsCm({ widthCm: meta.widthMm / 10, heightCm: meta.heightMm / 10 }, declared)
+      : null;
 
   const line = formatFileMeta(meta, text, locale);
   const { check, against } = checkArtworkSizeForItem(meta, declared, itemSize);
@@ -92,6 +99,15 @@ export function ArtworkSizeCheckLine({
         >
           <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
           {artworkProblemText(refused, text, locale)}
+        </p>
+      )}
+      {margins && (
+        <p data-testid="artwork-real-size" className="mt-0.5 flex items-start gap-1 text-amber-700">
+          <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
+          {text.check.realSize(
+            margins.map((cm) => cm.toLocaleString(locale, { maximumFractionDigits: 1 })).join(" / "),
+            declaredText,
+          )}
         </p>
       )}
       {notChecked && declared && (

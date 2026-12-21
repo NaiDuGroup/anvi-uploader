@@ -47,6 +47,8 @@ export interface FileMetaText {
     larger: (fileSize: string, declared: string) => string;
     aspect: (declared: string) => string;
     lowres: (dpi: number) => string;
+    /** Whole-sheet PDF smaller than the sheet: printed 1:1, `margins` cm stay white. */
+    realSize: (margins: string, sheet: string) => string;
     nodpi: string;
     /** Client cabinet: why the order cannot be sent. */
     blocked: string;

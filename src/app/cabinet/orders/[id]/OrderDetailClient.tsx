@@ -669,7 +669,7 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
           }
           exact={replaceArtworkSize !== null}
           card={artworkRule?.card}
-          byProportions={artworkRule?.byProportions}
+          realSizePdf={artworkRule?.realSizePdf}
           t={t}
           onDone={() => mutateOrder()}
           onClose={() => setReplaceTarget(null)}

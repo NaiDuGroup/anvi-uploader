@@ -10,10 +10,10 @@
  *   fit), and moved INWARD by the bleed when the art reaches into the bleed
  *   band (the file carries the bleed, the cut is the trim shape: 74 mm
  *   circle, 2 mm bleed → 70 mm circle); a shape inside the trim area (a star
- *   in the middle) is cut 0.3 mm inside, as stickers. A file made
- *   at the trim size (the sheet generates its bleed) is shrunk into trim +
- *   bleed exactly as the print does it (`missingBleedGeometry`) and cut
- *   0.3 mm inside that printed shape; a line without bleed is cut 0.3 mm inside too.
+ *   in the middle) is cut 0.3 mm inside, as stickers. A shape drawn at the
+ *   trim size is printed 1:1 with its edge colour carried out as the bleed and
+ *   cut along its visible edge (`shapedTrim`): a 90 × 50 mm oval comes out
+ *   90 × 50 mm. A line without bleed is cut 0.3 mm inside.
  * - No transparency (JPEG, opaque PNG, white background), a PDF, or nothing
  *   to trace → the trim rectangle, as before. White backgrounds are NOT
  *   keyed out: a white business card / postcard is a rectangle.
@@ -28,11 +28,12 @@ import { CONTOUR_TRACE_MAX_PX, CUT_VISIBLE_ALPHA, polygonArea, traceAlphaMask, t
 import { cutPixelBudget } from "@/lib/cutContour/pixelBudget";
 import { detectRasterKind } from "@/lib/largeFormat/rollLayoutPdfCore";
 import type { MissingBleedGeometry, TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
+import { SHAPE_RECT_SHARE, shapedTrim } from "@/lib/sheetProduct/shapedTrim";
 import { placedSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { isPdfArtwork } from "@/lib/sheetProduct/pdfArtworkToPng";
 
 /** Bump when the shape output changes (in-memory + stored preview cache keys). */
-export const POSTCARD_CUT_SHAPE_VERSION = 3;
+export const POSTCARD_CUT_SHAPE_VERSION = 4;
 /** Cut line inside the trim edge when there is no bleed to cut away (mm), as stickers / Oracal. */
 export const POSTCARD_CUT_INSET_MM = 0.3;
 /**
@@ -41,7 +42,7 @@ export const POSTCARD_CUT_INSET_MM = 0.3;
  * shape («скругление углов» stays the corner punch). Unlike stickers (97 % of
  * the frame) a rounded-corner card IS cut by its shape.
  */
-export const POSTCARD_CUT_RECT_SHARE = 0.997;
+export const POSTCARD_CUT_RECT_SHARE = SHAPE_RECT_SHARE;
 /** Trace resolution (px per mm = 300 dpi, as stickers), capped at the tracer's max side. */
 const TRACE_PX_PER_MM = 300 / 25.4;
 const SHARP_OPTS = { limitInputPixels: false, failOn: "none" as const };
@@ -57,7 +58,7 @@ export type PostcardCutShape =
       loops: TracePoint[][];
       /** Parts thinner than 1 mm are cut with a white border around them. */
       thinPartsWidened: boolean;
-      /** The file was made at the trim size (inset 0.3 mm), not with the bleed. */
+      /** The file was made at the trim size (cut along its edge, inset 0), not with the bleed. */
       trimSizedFile: boolean;
       /** Inward offset from the visible edge (mm). */
       insetMm: number;
@@ -143,39 +144,18 @@ export function inkInEdgeBand(alpha: Uint8Array, w: number, h: number, bandPx: n
 /**
  * The upright file as the sheet raster has it before the turn and the fit:
  * a file made at the trim size shrunk into its trim + bleed canvas, else the
- * file. The band the print generates from the file's edge is left transparent
- * for the trace (the cut follows the file's own shape) and carried out from the
- * edge for the thumbnail (as the print's fallback does).
+ * file. The band the print generates is carried out from the file's edge, as the
+ * print's fallback does (board thumbnail).
  */
-async function placedSource(upright: Buffer, bleed: MissingBleedGeometry | null, band: "transparent" | "copy"): Promise<Buffer> {
+async function placedSource(upright: Buffer, bleed: MissingBleedGeometry | null): Promise<Buffer> {
   if (!bleed) return upright;
   const { left, top, width, height } = bleed.content;
   const padding = { left, top, right: bleed.widthPx - width - left, bottom: bleed.heightPx - height - top };
   return sharp(upright, SHARP_OPTS)
     .resize(width, height, { fit: "fill", kernel: "lanczos3" })
-    .extend(band === "copy" ? { ...padding, extendWith: "copy" } : { ...padding, background: TRANSPARENT })
+    .extend({ ...padding, extendWith: "copy" })
     .png()
     .toBuffer();
-}
-
-/** Footprint-local mm rect of the shrunk file (trim-size files), as the fit lays the canvas into the footprint. */
-function placedContentMm(
-  bleed: MissingBleedGeometry,
-  turn: boolean,
-  footprint: { widthMm: number; heightMm: number },
-  fit: BusinessCardArtworkFit,
-): { widthMm: number; heightMm: number } {
-  // After the turn the canvas' axes swap.
-  const canvasW = turn ? bleed.heightPx : bleed.widthPx;
-  const canvasH = turn ? bleed.widthPx : bleed.heightPx;
-  const contentW = turn ? bleed.content.height : bleed.content.width;
-  const contentH = turn ? bleed.content.width : bleed.content.height;
-  const sx = footprint.widthMm / canvasW;
-  const sy = footprint.heightMm / canvasH;
-  const k = fit === "cover" ? Math.max(sx, sy) : Math.min(sx, sy);
-  const [w, h] = fit === "fill" ? [contentW * sx, contentH * sy] : [contentW * k, contentH * k];
-  // «cover» may run past the footprint: only what is on the card counts.
-  return { widthMm: Math.min(w, footprint.widthMm), heightMm: Math.min(h, footprint.heightMm) };
 }
 
 async function computePostcardCutShape(input: PostcardCutShapeInput): Promise<PostcardCutShape> {
@@ -195,9 +175,22 @@ async function computePostcardCutShape(input: PostcardCutShapeInput): Promise<Po
   if (alphaMin >= CUT_VISIBLE_ALPHA) return { kind: "rect", reason: "opaque" };
 
   const bleedMm = Math.max(0, input.bleedCm * 10);
-  const { trimSized, bleed, turn } = placedSheetArtwork(srcW, srcH, input);
+  const { trimSized, turn } = placedSheetArtwork(srcW, srcH, input);
+  if (trimSized) {
+    const shape = await cutPixelBudget.run(srcW * srcH + 4 * input.footprintMm.widthMm * input.footprintMm.heightMm * TRACE_PX_PER_MM ** 2, () =>
+      shapedTrim(upright.data, input.trim, input.bleedCm),
+    );
+    // Not a shape (a stray transparent pixel): printed shrunk inside the trim rectangle.
+    if (!shape) return { kind: "rect", reason: "opaque" };
+    // Canvas → footprint, turned counter-clockwise as the sheet raster turns the artwork.
+    const [cw, ch] = turn ? [shape.heightMm, shape.widthMm] : [shape.widthMm, shape.heightMm];
+    const kx = input.footprintMm.widthMm / cw;
+    const ky = input.footprintMm.heightMm / ch;
+    const loops = shape.loops.map((l) => l.map((p) => (turn ? { x: p.y * kx, y: (shape.widthMm - p.x) * ky } : { x: p.x * kx, y: p.y * ky })));
+    return { kind: "traced", loops, thinPartsWidened: shape.thinPartsWidened, trimSizedFile: true, insetMm: 0 };
+  }
 
-  // Trace box: the footprint (a trim-size file shrunk into it as printed).
+  // Trace box: the footprint.
   const fw = input.footprintMm.widthMm;
   const fh = input.footprintMm.heightMm;
   if (!(fw > 1 && fh > 1)) return { kind: "rect", reason: "too_small" };
@@ -205,8 +198,8 @@ async function computePostcardCutShape(input: PostcardCutShapeInput): Promise<Po
   const pxW = Math.max(1, Math.round(fw * k));
   const pxH = Math.max(1, Math.round(fh * k));
 
-  const traced = await cutPixelBudget.run(srcW * srcH * (bleed ? 2 : 1) + 4 * pxW * pxH, async () => {
-    let img = sharp(await placedSource(upright.data, bleed, "transparent"), SHARP_OPTS);
+  const traced = await cutPixelBudget.run(srcW * srcH + 4 * pxW * pxH, async () => {
+    let img = sharp(upright.data, SHARP_OPTS);
     // Counter-clockwise, as the sheet raster turns the artwork.
     if (turn) img = img.rotate(270);
     const { data, info } = await img
@@ -220,22 +213,18 @@ async function computePostcardCutShape(input: PostcardCutShapeInput): Promise<Po
     // Inset by the bleed only when the art reaches into the bleed band (+ 0.5 mm): the file's
     // edge then is the bleed, the trim is inside it (#11868: a 74 mm circle → 70 mm).
     // A shape inside the trim area (a star in the middle) keeps the sticker 0.3 mm.
-    const reaches = !trimSized && bleedMm > 0 && inkInEdgeBand(alpha, info.width, info.height, (bleedMm + POSTCARD_BLEED_REACH_MM) * (info.width / fw));
+    const reaches = bleedMm > 0 && inkInEdgeBand(alpha, info.width, info.height, (bleedMm + POSTCARD_BLEED_REACH_MM) * (info.width / fw));
     const insetMm = reaches ? bleedMm : POSTCARD_CUT_INSET_MM;
     return { result: traceAlphaMask(alpha, info.width, info.height, fw, fh, { offsetMm: insetMm }), insetMm };
   });
   const { result, insetMm } = traced;
   if (!result.ok) return { kind: "rect", reason: result.reason };
   if (result.contours.cut.length === 0) return { kind: "rect", reason: "empty" };
-  // The cut is (almost) the whole picture: the trim rectangle. A trim-size file's
-  // picture is its shrunk rect (the generated band carries it out to the cut).
-  const whole = bleed ? placedContentMm(bleed, turn, input.footprintMm, input.artworkFit) : null;
-  const fullArea = whole
-    ? (whole.widthMm - 2 * insetMm) * (whole.heightMm - 2 * insetMm)
-    : (fw - 2 * bleedMm) * (fh - 2 * bleedMm);
+  // The cut is (almost) the whole picture: the trim rectangle.
+  const fullArea = (fw - 2 * bleedMm) * (fh - 2 * bleedMm);
   const cutArea = result.contours.cut.reduce((sum, l) => sum + Math.abs(polygonArea(l)), 0);
   if (fullArea > 0 && cutArea >= POSTCARD_CUT_RECT_SHARE * fullArea) return { kind: "rect", reason: "opaque" };
-  return { kind: "traced", loops: result.contours.cut, thinPartsWidened: result.contours.thinPartsWidened, trimSizedFile: trimSized, insetMm };
+  return { kind: "traced", loops: result.contours.cut, thinPartsWidened: result.contours.thinPartsWidened, trimSizedFile: false, insetMm };
 }
 
 /** Board thumbnail of one card as placed (turned and fitted like the sheet raster), WebP data URL, transparency kept. */
@@ -246,7 +235,8 @@ export async function postcardCardThumb(input: PostcardCutShapeInput, maxPx = 24
     const { bleed, turn } = placedSheetArtwork(upright.info.width, upright.info.height, input);
     const { widthMm, heightMm } = input.footprintMm;
     const k = maxPx / Math.max(widthMm, heightMm);
-    let img = sharp(await placedSource(upright.data, bleed, "copy"), SHARP_OPTS);
+    const shape = bleed ? await shapedTrim(upright.data, input.trim, input.bleedCm) : null;
+    let img = sharp(shape ? shape.canvas : await placedSource(upright.data, bleed), SHARP_OPTS);
     if (turn) img = img.rotate(270);
     const webp = await img
       .resize(Math.max(1, Math.round(widthMm * k)), Math.max(1, Math.round(heightMm * k)), {

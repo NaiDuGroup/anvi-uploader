@@ -179,10 +179,10 @@ describe("lineArtworkRule", () => {
     }
     expect(artworkProblem(page(22.5, 32), rule.size, rule)).toBeNull();
     expect(artworkProblem(page(32, 22.5), rule.size, rule)).toBeNull();
-    // A PDF is judged as a picture is (owner 2026-12-21): A4 either way round fills A4+; other proportions are refused.
+    // A PDF prints at its real size (owner 2026-12-21): A4 either way round fits A4+; much smaller or larger pages are refused.
     for (const m of [page(21, 29.7), page(29.7, 21)]) expect(artworkProblem(m, rule.size, rule)).toBeNull();
-    for (const m of [page(20, 20), page(21, 27.9)]) {
-      expect(artworkProblem(m, rule.size, rule)).toEqual({ needed: rule.size, actual: null, reason: "proportions" });
+    for (const m of [page(20, 20), page(21, 27.9), page(10.5, 14.8), page(29.7, 42)]) {
+      expect(artworkProblem(m, rule.size, rule)).toMatchObject({ needed: rule.size, reason: "size" });
     }
     // Every other exact size still goes by the page.
     expect(artworkProblem(page(21, 29.7), rule.size, plain)?.reason).toBe("size");

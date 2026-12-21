@@ -79,7 +79,7 @@ export default function StaffReplaceLayoutFileDialog({
   const exactFor = (f: { paperType?: string | null } | undefined): boolean => rule !== null && ruleSizeForFile(rule, f?.paperType) !== null;
   const declaredFor = (f: { paperType?: string | null } | undefined) => (rule ? (ruleSizeForFile(rule, f?.paperType) ?? target.declared) : target.declared);
   const card = rule?.card;
-  const byProportions = rule?.byProportions;
+  const realSizePdf = rule?.realSizePdf;
   const replaced = target.currentFiles.find((f) => f.id === fileId);
   const exact = exactFor(replaced);
   const declared = declaredFor(replaced);
@@ -87,7 +87,7 @@ export default function StaffReplaceLayoutFileDialog({
 
   const meta = useLocalFileMeta(file);
   const tooLarge = Boolean(
-    file && declared && (exact ? artworkProblem(meta, declared, { card, byProportions }) : checkArtworkSize(meta, declared)?.issues.includes("larger")),
+    file && declared && (exact ? artworkProblem(meta, declared, { card, realSizePdf }) : checkArtworkSize(meta, declared)?.issues.includes("larger")),
   );
   const trimmedLink = link.trim();
   const linkInvalid = !file && trimmedLink.length > 0 && !isHttpLink(trimmedLink);
@@ -113,7 +113,7 @@ export default function StaffReplaceLayoutFileDialog({
     if (file) {
       if (declared) {
         const facts = await readLocalFileMetaCached(file);
-        const problem = exact ? artworkProblem(facts, declared, { card, byProportions }) : null;
+        const problem = exact ? artworkProblem(facts, declared, { card, realSizePdf }) : null;
         if (problem) {
           setError(artworkProblemText(problem, t.fileMeta, locale));
           return;
@@ -231,7 +231,7 @@ export default function StaffReplaceLayoutFileDialog({
                     <span className="block truncate text-sm text-gray-800" title={f.fileName}>
                       {f.fileName}
                     </span>
-                    <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} byProportions={byProportions} />
+                    <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} realSizePdf={realSizePdf} />
                   </span>
                 </label>
               ))}
@@ -245,7 +245,7 @@ export default function StaffReplaceLayoutFileDialog({
                 <p className="truncate text-sm text-gray-800" title={f.fileName}>
                   {f.fileName}
                 </p>
-                <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} byProportions={byProportions} />
+                <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} realSizePdf={realSizePdf} />
               </div>
             ))}
           </div>
@@ -272,7 +272,7 @@ export default function StaffReplaceLayoutFileDialog({
             <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
               {file.name}
             </p>
-            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} byProportions={byProportions} />
+            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSizePdf={realSizePdf} />
             <div className="mt-2 flex gap-3">
               <button
                 type="button"

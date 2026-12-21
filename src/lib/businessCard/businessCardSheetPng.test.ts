@@ -222,10 +222,10 @@ describe("buildBusinessCardSheetPngs with PDF artwork", () => {
     expect(at(0.25)).toEqual([255, 0, 0]);
   });
 
-  it("whole-sheet postcard: an A4 PDF, either way round, fills the A4+ sheet with no white edge and no visible stretch", async () => {
+  it("whole-sheet postcard: an A4 PDF, either way round, prints at its real size in the middle of A4+ (10 cm stays 10 cm); a drawn bleed is cut off", async () => {
     const sheetLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 22.5, cardHeightCm: 32 });
     const pt = 72 / 2.54;
-    for (const [w, h] of [[21, 29.7], [29.7, 21]] as const) {
+    for (const [w, h] of [[21, 29.7], [29.7, 21], [22.5, 32], [22.9, 32.4]] as const) {
       const doc = await PDFDocument.create();
       const page = doc.addPage([w * pt, h * pt]);
       page.drawRectangle({ x: 0, y: 0, width: w * pt, height: h * pt, color: rgb(1, 0, 0) });
@@ -240,17 +240,30 @@ describe("buildBusinessCardSheetPngs with PDF artwork", () => {
       const cx = Math.round(img.width / 2);
       const cy = Math.round(img.height / 2);
       for (const [x, y] of [[2, 2], [img.width - 3, 2], [2, img.height - 3], [img.width - 3, img.height - 3]]) {
-        expect(pixel(img, x!, y!), `${w}×${h} corner`).toEqual([255, 0, 0]);
+        expect(pixel(img, x!, y!), `${w}×${h} corner`).toEqual(Math.min(w, h) < 22 ? [255, 255, 255] : [255, 0, 0]);
       }
       let across = 0;
       let down = 0;
-      for (let x = 0; x < img.width; x++) if (pixel(img, x, cy)[2]! > 128) across++;
-      for (let y = 0; y < img.height; y++) if (pixel(img, cx, y)[2]! > 128) down++;
-      expect(Math.abs(across / down - 1)).toBeLessThan(0.01);
-      // 10 cm in the file prints about 7 % larger.
-      expect((across / img.width) * 22.5).toBeCloseTo(10.71, 1);
+      for (let x = 0; x < img.width; x++) if (pixel(img, x, cy)[0]! < 128) across++;
+      for (let y = 0; y < img.height; y++) if (pixel(img, cx, y)[0]! < 128) down++;
+      const cm = (n: number) => (n / 300) * 2.54;
+      expect(Math.abs(cm(across) - 10)).toBeLessThan(0.02);
+      expect(Math.abs(cm(down) - 10)).toBeLessThan(0.02);
+      if (Math.min(w, h) < 22) {
+        // White margins (22.5 − 21) / 2 and (32 − 29.7) / 2 cm, the same on both sides.
+        const red = (x: number, y: number) => pixel(img, x, y)[1]! < 128;
+        let l = 0;
+        let r = 0;
+        let t = 0;
+        while (!red(l, cy)) l++;
+        while (!red(img.width - 1 - r, cy)) r++;
+        while (!red(cx, t)) t++;
+        expect(cm(l)).toBeCloseTo(0.75, 1);
+        expect(cm(r)).toBeCloseTo(0.75, 1);
+        expect(cm(t)).toBeCloseTo(1.15, 1);
+      }
     }
-  });
+  }, 30_000);
 
   it("a line printed without bleed (whole-sheet postcard, bleedCm 0): a PDF's own bleed stays out, its trim fills the sheet", async () => {
     // A4+ sheet 22.5 × 32: one piece = the sheet. The file: trim = the sheet, a green 3 mm bleed around it.
