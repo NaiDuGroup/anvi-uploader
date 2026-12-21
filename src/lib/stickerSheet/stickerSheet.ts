@@ -102,8 +102,8 @@ export const STICKER_SHEET_FORMAT_SPECS: Record<
   "A4+": { widthCm: 22.5, heightCm: 32, paperShare: 0.5 },
 };
 
-/** Sticker side bounds (mm). */
-export const STICKER_MIN_SIDE_MM = 10;
+/** Sticker side bounds (mm). Min 9: the workshop cuts 0.9 cm stickers (asked 2026-12-21). */
+export const STICKER_MIN_SIDE_MM = 9;
 export const STICKER_MAX_SIDE_MM = 420;
 /** Pieces cap per line (300 A3+ sheets of 1 cm stickers is far above it). */
 export const STICKER_MAX_QUANTITY = 100_000;
