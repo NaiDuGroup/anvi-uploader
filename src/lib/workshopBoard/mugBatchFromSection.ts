@@ -11,8 +11,8 @@
  * smaller print areas), so a lone trailing tile cannot be balanced by
  * stealing from the previous sheet the way notebook batches do. A tail sheet
  * with fewer mugs is a normal outcome — see
- * `composeMugSheetPng.computeMugSheetLayout`, which puts those boxes on the
- * last slot coordinates so the trim stays identical. Mugs of different print
+ * `composeMugSheetPng.computeMugSheetLayout`, which keeps those boxes on full
+ * sheet slot coordinates (small mugs from the top) so the trim stays identical. Mugs of different print
  * sizes share a sheet when that saves one (`packMugTilesIntoSheets`).
  *
  * Two kinds of line go on the mug sheets: the mug line (catalog mug, its print

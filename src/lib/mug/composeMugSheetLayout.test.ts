@@ -183,12 +183,14 @@ describe("computeMugSheetLayout — per-mug print size", () => {
     expect(layout.sheetHeightPx - (last.cutYPx + last.cutHeightPx)).toBe(18);
   });
 
-  it("puts a 17 x 7 cm tail sheet on the last slots", () => {
+  it("fills a 17 x 7 cm tail sheet from the top (printed on offcuts)", () => {
     const full = computeMugSheetLayout({ count: 4, designSize: SMALL });
     const tail = computeMugSheetLayout({ count: 1, designSize: SMALL });
-    expect(tail.slots).toEqual([full.slots[3]]);
+    expect(tail.slots).toEqual([full.slots[0]]);
+    expect(tail.slots[0]!.cutYPx).toBe(18);
+    expect(computeMugSheetLayout({ count: 2, designSize: SMALL }).slots).toEqual(full.slots.slice(0, 2));
     expect(computeMugSheetLayout({ count: 3, designSize: SMALL }).slots).toEqual(
-      full.slots.slice(1),
+      full.slots.slice(0, 3),
     );
   });
 
