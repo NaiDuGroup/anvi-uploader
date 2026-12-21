@@ -4,7 +4,7 @@ import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } fr
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
-import { MugGlbModel } from "@/app/mug/_components/MugGlbModel";
+import { MugGlbOrLathed } from "@/app/mug/_components/MugGlbModel";
 import { MugModel } from "@/app/mug/_components/MugModel";
 import { colorsFromProduct, type MugProductOption } from "@/app/mug/_components/MugProductPicker";
 import {
@@ -236,7 +236,7 @@ function MugScene({
       }
     : base;
   const shape = useMemo(() => parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(c.shape ?? {}) }), [c.shape]);
-  const Model = mugUsesGlb(shape) ? MugGlbModel : MugModel;
+  const Model = mugUsesGlb(shape) ? MugGlbOrLathed : MugModel;
   return (
     <>
       <MugStage shape={shape} fill={fill} />
