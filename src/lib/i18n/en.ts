@@ -405,7 +405,7 @@ export const en: TranslationDictionary = {
       crease: (mdl) => `creasing ${mdl}`,
       corners: (mdl) => `corners ${mdl}`,
       capped: "large-run price",
-      perPiece: (mdl) => `${mdl} each`,
+      perPiece: (n) => `${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} each`,
       stock: (have, need, unit) => `Paper: needs ${need}, ${have} ${unit} in stock`,
     },
     stickerSheet: {

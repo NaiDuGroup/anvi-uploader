@@ -454,7 +454,7 @@ export interface TranslationDictionary {
       corners: (mdl: string) => string;
       /** «1000 cards for 850» applied. */
       capped: string;
-      perPiece: (mdl: string) => string;
+      perPiece: (mdl: number) => string;
       stock: (have: string, need: number, unit: string) => string;
     };
     stickerSheet: {

@@ -134,7 +134,9 @@ export interface BusinessCardLineData {
    * The sheet the price was made on (A4+ or A3+, the cheaper one) and what the
    * price consists of. Business cards and flyers are still laid out on A4+
    * (`layout`, `sheetsUsed`) while this may say A3+: it is the recommended
-   * sheet. Staff only. Absent on older and unpriced lines.
+   * sheet. For storefront lines sold at a list price (laminated business cards,
+   * invitations, menus, calendars) only the sheet, not the amounts, applies.
+   * Staff only. Absent on older and unpriced lines.
    */
   sheetPricing?: SheetLinePricing;
   /** Lines before 2026-12-21. Production setting: min line sell (MDL) when the uplift was applied. */

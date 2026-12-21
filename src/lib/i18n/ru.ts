@@ -437,7 +437,7 @@ export const ru: TranslationDictionary = {
       crease: (mdl) => `биговка ${mdl}`,
       corners: (mdl) => `углы ${mdl}`,
       capped: "цена большого тиража",
-      perPiece: (mdl) => `${mdl} за шт.`,
+      perPiece: (n) => `${n.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} за шт.`,
       stock: (have, need, unit) => `Бумага: нужно ${need}, на складе ${have} ${unit}`,
     },
     stickerSheet: {

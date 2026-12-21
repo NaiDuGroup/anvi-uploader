@@ -98,7 +98,8 @@ export function keepStoredSheetLinePricing(
     if (prev[k] === undefined) delete out[k];
     else out[k] = prev[k];
   }
-  if (next.postcard && prev.postcard) {
+  // A line ordered with «Резка на Purcell» before 2026-12-16 was laid out for the plotter: it goes back to the guillotine grid.
+  if (next.postcard && prev.postcard && !prev.postcard.figuredCut) {
     for (const k of POSTCARD_LAYOUT_KEYS) out[k] = prev[k];
     const { pack: _stored, ...sheet } = prev.postcard;
     void _stored;

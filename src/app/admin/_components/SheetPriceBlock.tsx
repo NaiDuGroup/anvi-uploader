@@ -63,42 +63,42 @@ export function SheetPriceBlock({
       : [s.sheets(sheets.count, sheets.format)];
   return (
     <div
-      className="flex gap-2 rounded-lg border border-gray-100 bg-gray-50/80 p-2 text-[11px] leading-relaxed text-gray-800"
+      className="space-y-1 rounded-lg border border-gray-100 bg-gray-50/80 p-2 text-[11px] leading-relaxed text-gray-800"
       data-testid="sheet-price"
     >
-      {dealerView ? null : preview}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        {total != null ? (
-          <p className="text-sm font-semibold tabular-nums" data-testid="sheet-price-total">
+      {total != null ? (
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold tabular-nums" data-testid="sheet-price-total">
+          <span className="whitespace-nowrap">
             {t.admin.newOrderPage.lfTotal}: {s.num(total)} {cur}
-            {perPiece && quantity > 0 ? (
-              <span className="ml-1 text-[11px] font-normal text-gray-600">· {s.perPiece(s.num(r2(total / quantity)))}</span>
-            ) : null}
-          </p>
-        ) : dealerView ? (
-          <p className="font-medium">{t.cabinet.newOrder.studioPricesLine}</p>
-        ) : (
-          <p className="text-[10px] font-medium text-amber-800">{t.admin.newOrderPage.bcPaperNoPrice}</p>
-        )}
-        {dealerView ? null : (
-          <>
+          </span>
+          {perPiece && quantity > 0 ? (
+            <span className="whitespace-nowrap text-[11px] font-normal text-gray-600">{s.perPiece(total / quantity)}</span>
+          ) : null}
+        </p>
+      ) : dealerView ? (
+        <p className="font-medium">{t.cabinet.newOrder.studioPricesLine}</p>
+      ) : (
+        <p className="text-[10px] font-medium text-amber-800">{t.admin.newOrderPage.bcPaperNoPrice}</p>
+      )}
+      {dealerView ? null : (
+        <div className="flex gap-2">
+          {preview}
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             {manualTotalMdl != null ? (
               <p className="text-[10px] font-medium text-amber-800">{t.admin.sheetManualPriceNote(priced ? totalMdl : null)}</p>
             ) : null}
-            {parts.length > 0 ? (
-              <p className="tabular-nums text-gray-600" data-testid="sheet-price-parts">
-                {parts.join(" · ")}
-              </p>
-            ) : null}
+            <p className="tabular-nums text-gray-600" data-testid="sheet-price-parts">
+              {parts.join(" · ")}
+            </p>
             {note}
             {stock ? (
               <p className={cn("text-[10px]", stock.have < stock.need ? "font-medium text-red-700" : "text-gray-500")}>
                 {s.stock(stock.have.toFixed(0), stock.need, stock.unit)}
               </p>
             ) : null}
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

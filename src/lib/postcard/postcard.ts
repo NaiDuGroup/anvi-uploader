@@ -15,9 +15,9 @@
  *  - lamination per A4+ sheet, always both sides: gloss 15 / matt 25 (dealer 10 / 16);
  *  - creasing 1 lei per line per piece (dealer 0.7), at least 20 lei per line;
  *  - rounded corners 0.5 per piece (dealer 0.35);
- *  - figured cut on the Purcell +10 per A4+ sheet (dealer 5), with camera
- *    marks and a 3 mm gap (as sticker sheets); since 2026-12-16 laid out on
- *    the printable A4 / A3 cut plane ({@link POSTCARD_CUT_PLANE_MM}), cards
+ *  - figured cut on the Purcell: the workshop's choice since 2026-12-16, no fee,
+ *    with camera marks and a 3 mm gap (as sticker sheets), laid out on the
+ *    printable A4 / A3 cut plane ({@link POSTCARD_CUT_PLANE_MM}), cards
  *    3 mm (bleed) from its edges and clear of the marks;
  *  - line minimum 30 lei retail / 20 dealer when the studio cuts, rounded up to
  *    5 lei; «лист целиком» (the client cuts) — no cutting, no minimum, whole lei.
@@ -26,8 +26,8 @@
  * e.g. textured «Tintoretto Gesso 300g», added 2026-11-17): always A3+, priced
  * per A3+ sheet — `retail/dealer_price_per_sheet` for one side,
  * `*_price_two_sides_per_sheet` for both (null → one side × 2), no retail tier
- * step, cutting as any other — and 1 paper sheet written off per A3+ sheet. Finishing still counts
- * an A3+ sheet as 2 A4+; toner 2 clicks per side as any A3+.
+ * step, cutting as any other — and 1 paper sheet written off per A3+ sheet.
+ * Finishing still counts an A3+ sheet as 2 A4+; toner 2 clicks per side as any A3+.
  */
 
 import { computeBusinessCardSheetLayout, sheetsForQuantity, type BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
@@ -168,9 +168,6 @@ export interface PostcardSettings {
   creaseMinimumMdl: number;
   roundedCornersRetailMdl: number;
   roundedCornersDealerMdl: number;
-  /** Figured cut on the Purcell, per A4+ sheet. */
-  figuredCutRetailMdl: number;
-  figuredCutDealerMdl: number;
   /** Line minimum when the studio cuts (not for whole sheets). */
   minimumLineRetailMdl: number;
   minimumLineDealerMdl: number;
@@ -204,8 +201,6 @@ export const POSTCARD_DEFAULTS: PostcardSettings = {
   creaseMinimumMdl: 20,
   roundedCornersRetailMdl: 0.5,
   roundedCornersDealerMdl: 0.35,
-  figuredCutRetailMdl: 10,
-  figuredCutDealerMdl: 5,
   minimumLineRetailMdl: 30,
   minimumLineDealerMdl: 20,
   figuredCutMarginMm: 3,
@@ -250,8 +245,6 @@ export function parsePostcardSettings(raw: unknown): PostcardSettings {
     creaseMinimumMdl: num(o.creaseMinimumMdl, d.creaseMinimumMdl),
     roundedCornersRetailMdl: num(o.roundedCornersRetailMdl, d.roundedCornersRetailMdl),
     roundedCornersDealerMdl: num(o.roundedCornersDealerMdl, d.roundedCornersDealerMdl),
-    figuredCutRetailMdl: num(o.figuredCutRetailMdl, d.figuredCutRetailMdl),
-    figuredCutDealerMdl: num(o.figuredCutDealerMdl, d.figuredCutDealerMdl),
     minimumLineRetailMdl: num(o.minimumLineRetailMdl, d.minimumLineRetailMdl),
     minimumLineDealerMdl: num(o.minimumLineDealerMdl, d.minimumLineDealerMdl),
     figuredCutMarginMm: num(o.figuredCutMarginMm, d.figuredCutMarginMm, 0, 50),

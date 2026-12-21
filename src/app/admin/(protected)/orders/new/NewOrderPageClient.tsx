@@ -4276,7 +4276,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   totalSellPriceMdl: sold.totalMdl,
                   pricePerSheetMdl: sold.perSheetMdl,
                   cardsPerSheet: bcd.cardsPerSheet,
-                  postcardFormat: bcd.postcard?.format,
+                  postcardFormat: bcd.postcard?.figuredCut ? undefined : bcd.postcard?.format,
                   sticker: bcd.stickerSheet
                     ? {
                         shape: bcd.stickerSheet.shape,

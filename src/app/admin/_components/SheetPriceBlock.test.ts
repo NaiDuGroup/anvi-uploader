@@ -49,7 +49,7 @@ describe("price of a postcard row", () => {
   it("staff: the total, a piece, one plain line and the stock", () => {
     const out = form({ dealerView: false });
     expect(out).toContain("Итого позиция: 360 ");
-    expect(out).toContain("1,8 за шт.");
+    expect(out).toContain("1,80 за шт.");
     expect(out).toContain("20 листов A3+ · печать 350 · резка 8,4");
     expect(out).toContain("Бумага: нужно 40, на складе 500 A4+");
     expect(out).toContain("<svg");
@@ -60,7 +60,7 @@ describe("price of a postcard row", () => {
   it("dealers: the total and a piece only", () => {
     const out = form({ dealerView: true });
     expect(out).toContain("Итого позиция: 360 ");
-    expect(out).toContain("1,8 за шт.");
+    expect(out).toContain("1,80 за шт.");
     expect(out).not.toMatch(/A3\+|A4\+|резка|печать 350|складе|<svg viewBox/);
     expect(out).not.toContain("sheet-price-parts");
   });

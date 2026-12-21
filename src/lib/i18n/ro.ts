@@ -413,7 +413,7 @@ export const ro: TranslationDictionary = {
       crease: (mdl) => `bigare ${mdl}`,
       corners: (mdl) => `colțuri ${mdl}`,
       capped: "preț de tiraj mare",
-      perPiece: (mdl) => `${mdl} / buc.`,
+      perPiece: (n) => `${n.toLocaleString("ro-RO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / buc.`,
       stock: (have, need, unit) => `Hârtie: necesar ${need}, în stoc ${have} ${unit}`,
     },
     stickerSheet: {
