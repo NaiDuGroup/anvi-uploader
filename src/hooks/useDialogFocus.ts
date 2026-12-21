@@ -121,6 +121,10 @@ export function useDialogFocus(
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
+      // Undone before the focus was moved (React's double mount in dev, a dependency that changed at
+      // once): there is nothing to give back. Moving the focus here would put it into this very
+      // dialog, and the next run would no longer see the opener.
+      if (!root) return;
       const parent = findParentDialog(root);
       if (returnTo && returnTo.isConnected) {
         returnTo.focus({ preventScroll: true });
