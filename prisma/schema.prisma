@@ -982,6 +982,10 @@ model OrderLine {
   /// "bleed" (С припусками) | "butt" (Стык в стык, `src/lib/sheetProduct/buttCut.ts`). Production only, never
   /// the price, sheets or stock. Null = «С припусками».
   workshopLayout           String?                   @map("workshop_layout")
+  /// Business cards / flyers / postcards: the sheet the workshop prints the line on — "A4+" | "A3+", chosen on
+  /// the board (`src/lib/sheetProduct/workshopSheetUpdate.ts`). Never the price; the paper written off follows it.
+  /// Null = the default sheet (`src/lib/sheetProduct/workshopSheet.ts`).
+  workshopSheet            String?                   @map("workshop_sheet")
   order                    Order                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   mugProduct               MugProduct?               @relation(fields: [mugProductId], references: [id], onDelete: SetNull)
   notebookProduct          NotebookProduct?          @relation(fields: [notebookProductId], references: [id], onDelete: SetNull)

@@ -159,6 +159,8 @@ interface Order {
     notebookProductSnapshot: Record<string, unknown> | null;
     largeFormatLineData?: unknown;
     businessCardLineData?: unknown;
+    /** Sheet lines: the workshop's «Лист» (null = the default). */
+    workshopSheet?: string | null;
     shopLineData?: unknown;
     /** «Другое изделие» (`OrderLine.customItemData`). */
     customItemData?: unknown;

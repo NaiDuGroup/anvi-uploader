@@ -2614,6 +2614,16 @@ export const ro: TranslationDictionary = {
       title: "Cum se taie poziția decide atelierul. Prețul comenzii nu se schimbă",
       saveFailed: "Tăierea nu s-a salvat — încercați din nou",
     },
+    workshopSheet: {
+      label: "Foaie",
+      take: (format, perSheet, sheets) => `${format} · ${perSheet} buc. pe foaie · ${sheets} ${sheets === 1 ? "foaie" : "foi"}`,
+      whole: (format, sheets) => `${format} întreagă · ${sheets} ${sheets === 1 ? "foaie" : "foi"}`,
+      cheaper: "mai avantajos",
+      title: "Atelierul decide pe ce foaie tipărește. Prețul comenzii nu se schimbă, hârtia se scade după foaia aleasă",
+      saveFailed: "Nu s-a putut salva foaia — încercați din nou",
+      finished: "Poziția este deja gata. Ca să schimbați foaia, readuceți statusul «Se tipărește»",
+      noChoice: "Pentru această poziție cealaltă foaie nu se potrivește",
+    },
     sheetLayout: {
       label: "Amplasare",
       bleed: "Cu margini",

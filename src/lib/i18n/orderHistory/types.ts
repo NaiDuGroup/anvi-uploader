@@ -55,6 +55,7 @@ export interface OrderHistoryDictionary {
   canvasEdgeChanged: (lineCode: string, white: boolean) => string;
   /** Postcards: the workshop's «Рез: Гильотина | Purcell» on the board. */
   workshopCutChanged: (lineCode: string, purcell: boolean) => string;
+  workshopSheetChanged: (lineCode: string, sheet: "A4+" | "A3+") => string;
   workshopLayoutChanged: (lineCode: string, butt: boolean) => string;
   deleted: string;
   restored: string;

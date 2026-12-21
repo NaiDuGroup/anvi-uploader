@@ -96,6 +96,7 @@ import {
 } from "@/lib/businessCard/businessCardSheetLayout";
 import { isBusinessCardPackRun, sheetLineMoney } from "@/lib/businessCard/businessCardLinePricing";
 import { priceSheetRun, sheetLinePricingOf } from "@/lib/sheetProduct/sheetPrice";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { sheetPaperToSnapshot } from "@/lib/businessCard/toSheetPaperSnapshot";
 import { findSheetPaperPricing } from "@/lib/businessCard/sheetPaperStock";
 import { findLfPricingMaterial, type LfPricingMaterial } from "@/lib/largeFormat/lfMaterialStock";
@@ -251,6 +252,8 @@ export type ResolvedAdminOrderLine = {
     sheetPaperId: string;
     businessCardLineData: Prisma.InputJsonValue;
     sheetsUsed: number;
+    /** Order edit: the workshop's sheet the line keeps (`OrderLine.workshopSheet`); absent = the default. */
+    workshopSheet?: string | null;
   };
   dtfExtras?: {
     dtfLineData: DtfLineData;
@@ -746,7 +749,14 @@ export async function resolveSheetProductLine(input: {
       slotHeightCm: layout.slotHeightCm,
     },
     ...money,
-    ...(price.priced ? { sheetPricing: sheetLinePricingOf(price) } : {}),
+    ...(price.priced
+      ? {
+          sheetPricing: {
+            ...sheetLinePricingOf(price),
+            ...(money.totalSellPriceMdl !== price.totalMdl ? { listPrice: true as const } : {}),
+          },
+        }
+      : {}),
     ...(input.shopPack ? { pricingSource: "shop_pack" as const } : {}),
     ...(input.lamination
       ? {
@@ -1610,10 +1620,13 @@ export async function deductStockForAdminOrderLines(
       });
       procurementIssues.push(...issues);
     } else if (isSheetProductType(li.productType) && r.businessCardExtras) {
-      const data = r.businessCardExtras
-        .businessCardLineData as unknown as BusinessCardLineData;
-      const sheets = r.businessCardExtras.sheetsUsed;
-      if (sheets <= 0) {
+      // The sheets it is really printed on, not the stored A4+ grid.
+      const data = effectiveSheetLine(
+        li.productType,
+        r.businessCardExtras.businessCardLineData as unknown as BusinessCardLineData,
+        r.businessCardExtras.workshopSheet,
+      );
+      if (data.sheetsUsed <= 0) {
         continue;
       }
       // Paper sheets from the paper's unified variant; short → `sheet_paper` entry, nothing taken.
@@ -1633,7 +1646,7 @@ export async function deductStockForAdminOrderLines(
       await consumePrinterUse(tx, {
         printerCode: PrinterCode.Ricoh,
         role: PrinterSlotRole.Toner,
-        amount: sheetLineTonerClicks({ ...data, sheetsUsed: sheets }),
+        amount: sheetLineTonerClicks(data),
         orderId: params.orderId,
         orderNumber: params.orderNumber,
         orderLineId,

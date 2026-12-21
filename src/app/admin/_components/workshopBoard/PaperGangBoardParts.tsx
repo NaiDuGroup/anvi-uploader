@@ -19,6 +19,7 @@ import {
   pickedLineIdsKey,
 } from "@/lib/workshopBoard/productionPick";
 import type { WorkshopBoardGroup, WorkshopBoardLine } from "@/lib/workshopBoard/types";
+import { useSetWorkshopSheet, WorkshopSheetToggle } from "./WorkshopSheetParts";
 import { lineStatusEditable, shownLineStatus, useLineStatus } from "./LineStatusControls";
 import { PostcardCutShapeNote } from "./PostcardCutShapeParts";
 
@@ -252,6 +253,7 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
   const [planNonce, setPlanNonce] = useState(0);
   const bumpPlan = useCallback(() => setPlanNonce((n) => n + 1), []);
   const cutCtl = useSetPostcardCut(bumpPlan);
+  const sheetCtl = useSetWorkshopSheet(bumpPlan);
 
   useEffect(() => {
     const ids = lineIdsFromKey(key);
@@ -422,7 +424,13 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
                         {whole
                           ? g.wholeSheet
                           : `${String(d.cardTrimWidthCm).replace(".", ",")}×${String(d.cardTrimHeightCm).replace(".", ",")}`}
-                        {pc?.format ? <span className="ml-1 text-gray-400">{pc.format}</span> : null}
+                        {d.sheet?.other ? (
+                          <span className="ml-1.5 inline-block align-middle">
+                            <WorkshopSheetToggle line={l} ctl={sheetCtl} />
+                          </span>
+                        ) : pc?.format ? (
+                          <span className="ml-1 text-gray-400">{pc.format}</span>
+                        ) : null}
                       </td>
                       <td className="px-2 py-1 text-right tabular-nums">{d.quantity}</td>
                       <td className="px-2 py-1 text-center">{d.sides === "two" ? g.sidesTwo : g.sidesOne}</td>
@@ -451,7 +459,9 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
               </tbody>
             </table>
           </div>
-          {cutCtl.error ? <p className="border-t border-gray-100 px-3 py-1.5 text-[11px] text-red-600">{cutCtl.error}</p> : null}
+          {cutCtl.error ?? sheetCtl.error ? (
+            <p className="border-t border-gray-100 px-3 py-1.5 text-[11px] text-red-600">{cutCtl.error ?? sheetCtl.error}</p>
+          ) : null}
           {packLines > 0 ? (
             <p className="border-t border-gray-100 px-3 py-1.5 text-[11px] text-gray-600">{t.postcardPackBoard.notInGang(packLines)}</p>
           ) : null}

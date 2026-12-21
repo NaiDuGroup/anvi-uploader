@@ -2713,6 +2713,16 @@ export const ru: TranslationDictionary = {
       title: "Как резать позицию решает цех. Цена заказа не меняется",
       saveFailed: "Не удалось сохранить рез — попробуйте ещё раз",
     },
+    workshopSheet: {
+      label: "Лист",
+      take: (format, perSheet, sheets) => `${format} · ${perSheet} шт на листе · ${sheets} ${ruSheets(sheets)}`,
+      whole: (format, sheets) => `${format} целиком · ${sheets} ${ruSheets(sheets)}`,
+      cheaper: "выгоднее",
+      title: "На каком листе печатать, решает цех. Цена заказа не меняется, бумага спишется по выбранному листу",
+      saveFailed: "Не удалось сохранить лист — попробуйте ещё раз",
+      finished: "Позиция уже готова. Чтобы сменить лист, верните ей статус «Печатается»",
+      noChoice: "Для этой позиции другой лист не подходит",
+    },
     sheetLayout: {
       label: "Раскладка",
       bleed: "С припусками",

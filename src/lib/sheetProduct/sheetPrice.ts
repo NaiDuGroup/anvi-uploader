@@ -15,7 +15,7 @@
  *  4. the cheaper sheet sets the price and is the recommended one;
  *  5. finishing, the line minimum, rounding up to 5 lei;
  *  6. a retail 9 × 5 / 8.5 × 5.5 card without lamination never costs more than
- *     850 lei per 1000.
+ *     850 lei per 1000 (not on A3+-only textured paper).
  * A whole sheet (the client cuts) has no cutting, minimum or rounding to 5.
  * All numbers are settings: `POSTCARD_DEFAULTS` (`productionCosts.postcard`).
  *
@@ -118,6 +118,8 @@ export interface SheetLinePricing extends SheetPriceSheet {
   creaseMdl: number;
   cornersMdl: number;
   capped?: true;
+  /** The line was sold at the shop's list price, not at this one. */
+  listPrice?: true;
 }
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
@@ -172,6 +174,8 @@ function printPricer(input: SheetPriceInput): { print: (s: { sheets: number; a4S
 
 function isCappedCard(input: SheetPriceInput): boolean {
   if (input.customerType === "dealer" || input.wholeSheet || (input.finishing?.lamination ?? "none") !== "none") return false;
+  // The price of an outside printer on ordinary card: textured sheets are printed here and cost more.
+  if (isA3NativePaper(input.paper)) return false;
   const short = Math.min(input.trimWidthCm, input.trimHeightCm);
   const long = Math.max(input.trimWidthCm, input.trimHeightCm);
   return CAPPED_TRIMS_CM.some(([a, b]) => Math.abs(short - a) < 0.001 && Math.abs(long - b) < 0.001);

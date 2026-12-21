@@ -63,6 +63,7 @@ export interface SheetPrintLine {
   orderNumber: number;
   /** 1-based position in the order («#11472.2»). */
   lineNumber: number;
+  /** The line as printed: `effectiveSheetLine` of the stored data (the board's «Лист»). */
   data: BusinessCardLineData;
   files: ReadonlyArray<{ id: string; fileName: string; fileUrl: string; paperType: string | null }>;
   /** Postcards: `OrderLine.workshopCut` (the board's «Рез»); null / absent = the line's default. */
@@ -112,15 +113,15 @@ export function sheetLineGeometry(line: Pick<SheetPrintLine, "data" | "workshopC
     };
   }
   const layout = businessCardLayoutFromPersisted({
-    // Postcards print on A4+ or A3+ (32 × 45), not necessarily the paper's A4+ sheet.
-    sheetWidthCm: data.postcard?.sheetWidthCm ?? data.paperSnapshot.sheetWidthCm,
-    sheetHeightCm: data.postcard?.sheetHeightCm ?? data.paperSnapshot.sheetHeightCm,
+    // Printed on A4+ or A3+ (32 × 45), not necessarily the paper's A4+ sheet.
+    sheetWidthCm: data.postcard?.sheetWidthCm ?? data.printSheet?.widthCm ?? data.paperSnapshot.sheetWidthCm,
+    sheetHeightCm: data.postcard?.sheetHeightCm ?? data.printSheet?.heightCm ?? data.paperSnapshot.sheetHeightCm,
     ...data.layout,
   });
   if (layout.cardsPerSheet === 0) {
     throw new SheetPrintError("business_card_layout_card_does_not_fit", "Изделие не помещается на лист — откройте заказ и сохраните позицию заново");
   }
-  return { layout, cut: null, sheets: data.sheetsUsed, perSheetChanged: false, format: data.postcard?.format ?? null, sides };
+  return { layout, cut: null, sheets: data.sheetsUsed, perSheetChanged: false, format: data.postcard?.format ?? data.printSheet?.format ?? null, sides };
 }
 
 /** Front / back artwork of the line (back only for two-sided lines). */

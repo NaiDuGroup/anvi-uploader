@@ -656,15 +656,18 @@ function cmLabel(v: number): string {
   return String(Math.round(v * 10) / 10).replace(".", ",");
 }
 
-/** «Приглашение · A5 сложенная 21×29,7 · A3+» for lists and the workshop card. */
-export function postcardSummaryRu(data: Pick<BusinessCardLineData, "postcard" | "presetId" | "cardTrimWidthCm" | "cardTrimHeightCm">): string {
+/** «Приглашение · A5 сложенная 21×29,7 · A3+» for lists and the workshop card; the client's version leaves our sheet out. */
+export function postcardSummaryRu(
+  data: Pick<BusinessCardLineData, "postcard" | "presetId" | "cardTrimWidthCm" | "cardTrimHeightCm">,
+  opts: { sheet: boolean } = { sheet: true },
+): string {
   const pc = data.postcard;
   if (!pc) return "";
   const preset = POSTCARD_PRESETS.find((p) => p.id === data.presetId);
   const size = pc.wholeSheet
     ? `лист ${pc.format} целиком`
     : `${preset && "name" in preset ? `${preset.name} ` : ""}${cmLabel(data.cardTrimWidthCm ?? 0)}×${cmLabel(data.cardTrimHeightCm ?? 0)} см`;
-  return [POSTCARD_PURPOSE_LABEL_RU[pc.purpose] ?? pc.purpose, size, pc.wholeSheet ? null : pc.format].filter(Boolean).join(" · ");
+  return [POSTCARD_PURPOSE_LABEL_RU[pc.purpose] ?? pc.purpose, size, pc.wholeSheet || !opts.sheet ? null : pc.format].filter(Boolean).join(" · ");
 }
 
 /** Finishing only, short: «ламинация мат · биговка 1 · скругление» (the cut is the workshop's, see the steps). */

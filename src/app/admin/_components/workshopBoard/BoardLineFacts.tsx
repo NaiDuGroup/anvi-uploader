@@ -15,6 +15,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { DtfBoardLineSummary } from "./DtfBoardParts";
 import { SublimationBoardLineSummary } from "./SublimationBoardParts";
 import { UvBoardLineSummary } from "./UvBoardParts";
+import { WorkshopSheetRow } from "./WorkshopSheetParts";
 import { StickerSheetBoardPreview } from "./StickerSheetBoardParts";
 
 /**
@@ -22,7 +23,14 @@ import { StickerSheetBoardPreview } from "./StickerSheetBoardParts";
  * card and of the «Весь заказ» panel. «в имени 48 шт» next to it when the line
  * is for 1 piece and its file name says more.
  */
-export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
+export function BoardLineFacts({
+  line,
+  onSheetSaved,
+}: {
+  line: WorkshopBoardLine;
+  /** The «Лист» switch of a sheet line was saved (the board itself is reloaded already). */
+  onSheetSaved?: () => void;
+}) {
   const { t } = useLanguageStore();
   // A pack states the copies of every design itself.
   const pack = line.facts.kind === "sheet_product" && line.facts.data.postcard?.pack != null;
@@ -34,10 +42,10 @@ export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
         fileNames: line.files.map((f) => f.fileName),
         inGiftSet: Boolean(line.giftSet),
       });
-  if (named == null) return <LineFactsSummary line={line} />;
+  if (named == null) return <LineFactsSummary line={line} onSheetSaved={onSheetSaved} />;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <LineFactsSummary line={line} />
+      <LineFactsSummary line={line} onSheetSaved={onSheetSaved} />
       <span
         data-testid="board-name-quantity"
         title={t.workshopBoard.nameQuantityTitle(named)}
@@ -49,7 +57,7 @@ export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
   );
 }
 
-function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
+function LineFactsSummary({ line, onSheetSaved }: { line: WorkshopBoardLine; onSheetSaved?: () => void }) {
   const { t } = useLanguageStore();
   switch (line.facts.kind) {
     case "lf": {
@@ -95,9 +103,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
       const {
         paperName,
         quantity,
-        sheetsUsed,
         sides,
-        cardsPerSheet,
         cardTrimWidthCm,
         cardTrimHeightCm,
         finishingRu,
@@ -121,12 +127,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
             <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-teal-800">
               {t.admin.bcOrderLineRunLabel(quantity)}
             </span>
-            <span className="shrink-0 text-gray-500">
-              {t.admin.bcOrderLinePerSheetLabel(cardsPerSheet)}
-            </span>
-            <span className="shrink-0 font-medium text-gray-700">
-              {t.admin.bcOrderLineSheetsLabel(sheetsUsed)} {postcard.preview.format}
-            </span>
+            <WorkshopSheetRow line={line} onSaved={onSheetSaved} />
             <div className="flex basis-full items-start gap-2">
               {postcard.pack ? null : postcard.purcell ? (
                 // Purcell: the front artwork in every card with the real cut line (shape or trim).
@@ -199,17 +200,12 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
           <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-teal-800">
             {t.admin.bcOrderLineRunLabel(quantity)}
           </span>
-          <span className="shrink-0 text-gray-500">
-            {t.admin.bcOrderLineSheetsLabel(sheetsUsed)}
-          </span>
-          <span className="shrink-0 text-gray-500">
-            {t.admin.bcOrderLinePerSheetLabel(cardsPerSheet)}
-          </span>
           {finishingRu ? (
             <span className="shrink-0 rounded-md border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-violet-800">
               {finishingRu}
             </span>
           ) : null}
+          <WorkshopSheetRow line={line} onSaved={onSheetSaved} />
         </div>
       );
     }

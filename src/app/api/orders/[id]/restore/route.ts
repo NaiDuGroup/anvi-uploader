@@ -31,6 +31,7 @@ import { PrinterCode, PrinterSlotRole } from "@/lib/stock/unified/printerMath";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { sheetLinePaperSheets, sheetLineTonerClicks } from "@/lib/stickerSheet/stickerSheet";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { deductDtfLineStock } from "@/lib/dtf/dtfOrderStock";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { takeLfStandStock } from "@/lib/largeFormat/lfStandStock";
@@ -268,7 +269,9 @@ export async function POST(
           });
           procurementIssues.push(...issues);
         } else if (isSheetProductType(line.productType) && line.sheetPaperId) {
-          const bc = parseBusinessCardLineData(line.businessCardLineData);
+          const stored = parseBusinessCardLineData(line.businessCardLineData);
+          // On the sheet the workshop chose before the order was deleted.
+          const bc = stored && effectiveSheetLine(line.productType, stored, line.workshopSheet);
           const sheets = bc?.sheetsUsed ?? 0;
           if (sheets <= 0) {
             continue;

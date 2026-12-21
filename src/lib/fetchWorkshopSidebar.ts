@@ -95,6 +95,8 @@ const ORDER_LINE_LIST_SELECT = {
   // DTF, sublimation, sheets, shop print, «Набор» badge + set grouping).
   sheetPaperId: true,
   businessCardLineData: true,
+  /** The workshop's «Лист» (null = the default): the sheets shown for the line. */
+  workshopSheet: true,
   dtfLineData: true,
   uvLineData: true,
   sublimationLineData: true,

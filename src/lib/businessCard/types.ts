@@ -7,7 +7,7 @@ import type { BusinessCardSides } from "./businessCardConstants";
 import type { SheetProductPresetId } from "@/lib/sheetProduct/sheetProductConfig";
 import type { StickerSheetLineInfo } from "@/lib/stickerSheet/stickerSheet";
 import type { PostcardLineInfo } from "@/lib/postcard/postcard";
-import type { SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
+import type { SheetFormat, SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
 
 export type BusinessCardCustomerType = "retail" | "dealer";
 
@@ -134,11 +134,17 @@ export interface BusinessCardLineData {
    * The sheet the price was made on (A4+ or A3+, the cheaper one) and what the
    * price consists of. Business cards and flyers are still laid out on A4+
    * (`layout`, `sheetsUsed`) while this may say A3+: it is the recommended
-   * sheet. For storefront lines sold at a list price (laminated business cards,
-   * invitations, menus, calendars) only the sheet, not the amounts, applies.
+   * sheet. `listPrice` marks storefront lines sold at a list price instead
+   * (laminated business cards, invitations, menus, calendars): their total is
+   * not these amounts.
    * Staff only. Absent on older and unpriced lines.
    */
   sheetPricing?: SheetLinePricing;
+  /**
+   * Business cards / flyers printed on another sheet than the stored A4+
+   * (`effectiveSheetLine`): set on the effective data only, NEVER stored.
+   */
+  printSheet?: { format: SheetFormat; widthCm: number; heightCm: number; paperSheetsUsed: number };
   /** Lines before 2026-12-21. Production setting: min line sell (MDL) when the uplift was applied. */
   minimumLineTotalSettingMdl?: number;
   /** Added to the computed total to reach `minimumLineTotalSettingMdl`. */

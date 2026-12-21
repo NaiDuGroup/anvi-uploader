@@ -22,6 +22,8 @@ export type AdminOrderLineGroup = {
   penLayoutData?: unknown;
   largeFormatLineData?: unknown;
   businessCardLineData?: unknown;
+  /** Sheet lines: the workshop's «Лист» (null = the default). */
+  workshopSheet?: string | null;
   dtfLineData?: unknown;
   uvLineData?: unknown;
   sublimationLineData?: unknown;

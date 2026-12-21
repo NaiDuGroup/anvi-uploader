@@ -2595,6 +2595,16 @@ export const en: TranslationDictionary = {
       title: "The workshop decides how the item is cut. The order price does not change",
       saveFailed: "Could not save the cut — try again",
     },
+    workshopSheet: {
+      label: "Sheet",
+      take: (format, perSheet, sheets) => `${format} · ${perSheet} per sheet · ${sheets} ${sheets === 1 ? "sheet" : "sheets"}`,
+      whole: (format, sheets) => `whole ${format} · ${sheets} ${sheets === 1 ? "sheet" : "sheets"}`,
+      cheaper: "cheaper",
+      title: "The workshop decides which sheet to print on. The order price stays, paper is written off by the chosen sheet",
+      saveFailed: "Could not save the sheet — try again",
+      finished: "The item is already done. Set it back to «Printing» to change the sheet",
+      noChoice: "The other sheet does not suit this item",
+    },
     sheetLayout: {
       label: "Layout",
       bleed: "With bleed",

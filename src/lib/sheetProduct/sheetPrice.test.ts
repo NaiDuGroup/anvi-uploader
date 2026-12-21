@@ -142,6 +142,13 @@ describe("1000 cards for 850", () => {
     expect(total(CARD, 900, { sides: "two" })).toBe(850);
   });
 
+  it("not on A3+-only textured paper: 1000 cards cost their 42 sheets", () => {
+    const p = run(CARD, 1000, { paper: TEXTURED });
+    expect(p).toMatchObject({ capped: false, sheet: { sheets: 42, printMdl: 1512 } });
+    expect(p.totalMdl).toBe(1535); // + 20 cuts
+    expect(total(CARD, 1000, { paper: TEXTURED, sides: "two" })).toBeGreaterThan(850);
+  });
+
   it("not for other sizes, laminated cards or dealers; corners come on top", () => {
     expect(total([9, 5.5], 1000)).toBeGreaterThan(850);
     expect(total(CARD, 1000, { finishing: { lamination: "gloss" } })).toBeGreaterThan(850);

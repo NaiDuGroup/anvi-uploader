@@ -120,6 +120,8 @@ const ORDER_LINE_LIST_SELECT = {
   largeFormatLineData: true,
   sheetPaperId: true,
   businessCardLineData: true,
+  /** The workshop's «Лист» (null = the default): the sheets shown for the line. */
+  workshopSheet: true,
   dtfLineData: true,
   uvLineData: true,
   sublimationLineData: true,

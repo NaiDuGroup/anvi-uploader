@@ -30,6 +30,7 @@ import {
   type SheetPrintLine,
 } from "@/lib/sheetProduct/lineSheetPrint";
 import { renderPackPart, sheetLinePack } from "@/lib/sheetProduct/packSheetPrint";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 
 export const runtime = "nodejs";
 /** 300 DPI rasterisation of up to two full sheets. */
@@ -113,6 +114,7 @@ export async function POST(request: NextRequest) {
       businessCardLineData: true,
       workshopCut: true,
       workshopLayout: true,
+      workshopSheet: true,
       productionStatus: true,
       order: { select: { orderNumber: true } },
       files: {
@@ -137,13 +139,16 @@ export async function POST(request: NextRequest) {
   }
   const config = sheetProductConfig(line.productType);
 
-  const data = parseBusinessCardLineData(line.businessCardLineData);
-  if (!data) {
+  const stored = parseBusinessCardLineData(line.businessCardLineData);
+  if (!stored) {
     return NextResponse.json(
       { error: "business_card_line_data_missing", message: "У позиции нет данных листа — откройте заказ и сохраните позицию заново" },
       { status: 409 },
     );
   }
+
+  // On the sheet the workshop chose (or the default one).
+  const data = effectiveSheetLine(line.productType, stored, line.workshopSheet);
 
   try {
     const orderNumber = line.order?.orderNumber ?? 0;
@@ -223,10 +228,13 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    // Business cards / flyers on A3+: the file says so (postcards: the page size only, as ever).
+    const a3Part = data.printSheet?.format === "A3+" ? "-A3plus" : "";
+
     // «Стык в стык» (board «Раскладка»): cards at the trim size, edge-colour band, crop marks on the front.
     if (!purcell && sheetLineWorkshopLayout(printLine) === "butt") {
       const gsm = sheetLineGsm(data);
-      const baseName = `${config.layoutFilePrefix}-${orderNumber}${gsm != null ? `-${gsm}gsm` : ""}-${data.quantity}pcs-${data.sheetsUsed}sheets-butt`;
+      const baseName = `${config.layoutFilePrefix}-${orderNumber}${gsm != null ? `-${gsm}gsm` : ""}-${data.quantity}pcs-${data.sheetsUsed}sheets${a3Part}-butt`;
       const { rasters, butt, edges } = await renderButtSheetLineRasters(printLine, geometry);
       const pdf = await buildSheetPdf(rasters, buttSheetLinePages(butt, rasters.length), {
         title: `#${orderNumber} ${baseName}`,
@@ -249,7 +257,7 @@ export async function POST(request: NextRequest) {
       const { pages } = sheetLinePdfPages({ line: printLine, geometry, imageBase: 0, window: true });
       pdf = await buildSheetPdf(rasters, pages, { title: `#${orderNumber} ${baseName}` });
     } else {
-      baseName = `${config.layoutFilePrefix}-${orderNumber}${gsmPart}-${data.quantity}pcs-${data.sheetsUsed}sheets`;
+      baseName = `${config.layoutFilePrefix}-${orderNumber}${gsmPart}-${data.quantity}pcs-${data.sheetsUsed}sheets${a3Part}`;
       // One page per side: the operator prints N copies.
       pdf = await buildSheetPdf(
         rasters,

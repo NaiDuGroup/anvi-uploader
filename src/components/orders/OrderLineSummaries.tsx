@@ -475,13 +475,16 @@ export const LfLineSummaryView = memo(function LfLineSummaryView({
 export const AdminBusinessCardLineSummaryRow = memo(function AdminBusinessCardLineSummaryRow({
   lineDataRaw,
   productType,
+  workshopSheet,
   className,
 }: {
   lineDataRaw: unknown;
-  productType?: string;
+  productType: string;
+  /** `OrderLine.workshopSheet`: the sheets shown are the ones printed. */
+  workshopSheet?: string | null;
   className?: string;
 }) {
-  const data = toSheetLinePublicSummary(lineDataRaw, { production: true });
+  const data = toSheetLinePublicSummary(lineDataRaw, { production: true, printed: { productType, workshopSheet } });
   if (!data) return null;
   return <SheetLineSummaryView data={data} productType={productType} className={className} />;
 });
@@ -538,6 +541,7 @@ export const SheetLineSummaryView = memo(function SheetLineSummaryView({
       {data.sheetsUsed != null && (
         <span className="shrink-0 text-gray-500">
           {t.admin.bcOrderLineSheetsLabel(data.sheetsUsed)}
+          {data.sheetFormat ? ` ${data.sheetFormat}` : null}
         </span>
       )}
       {data.cardsPerSheet != null && (

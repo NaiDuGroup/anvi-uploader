@@ -2891,6 +2891,17 @@ export interface TranslationDictionary {
       title: string;
       saveFailed: string;
     };
+    /** «Лист» of a business card / flyer / postcard line: which sheet to print on. */
+    workshopSheet: {
+      label: string;
+      take: (format: string, perSheet: number, sheets: number) => string;
+      whole: (format: string, sheets: number) => string;
+      cheaper: string;
+      title: string;
+      saveFailed: string;
+      finished: string;
+      noChoice: string;
+    };
     sheetLayout: {
       label: string;
       bleed: string;

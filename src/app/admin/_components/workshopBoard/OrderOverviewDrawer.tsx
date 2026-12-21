@@ -79,16 +79,18 @@ export function OrderOverviewDrawer({
   const closeRef = useRef<HTMLButtonElement>(null);
   useBodyScrollLock();
 
-  const load = useCallback(async () => {
-    setState({ kind: "loading" });
+  /** `quiet`: the panel stays as it is until the new data is here (a switch in it was saved). */
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setState({ kind: "loading" });
     try {
       const res = await fetch(`/api/workshop-board/order/${encodeURIComponent(orderId)}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       setState({ kind: "ok", data: (await res.json()) as WorkshopOrderOverview });
     } catch {
-      setState({ kind: "error" });
+      if (!quiet) setState({ kind: "error" });
     }
   }, [orderId]);
+  const reloadQuietly = useCallback(() => void load(true), [load]);
 
   useEffect(() => {
     void load();
@@ -127,9 +129,10 @@ export function OrderOverviewDrawer({
   );
 
   const loaded = state.kind === "ok" ? state.data : null;
+  const isLoaded = loaded !== null;
   useEffect(() => {
-    if (loaded) focusRef.current?.scrollIntoView({ block: "center" });
-  }, [loaded]);
+    if (isLoaded) focusRef.current?.scrollIntoView({ block: "center" });
+  }, [isLoaded]);
 
   const orderNo = loaded ? String(loaded.order.orderNumber).padStart(4, "0") : "…";
   const onBoardCount = loaded ? loaded.lines.filter((l) => linesOnBoard.has(l.orderLineId)).length : 0;
@@ -228,6 +231,7 @@ export function OrderOverviewDrawer({
                       focused={line.orderLineId === focusLineId}
                       onBoard={linesOnBoard.has(line.orderLineId)}
                       itemRef={line.orderLineId === focusLineId ? focusRef : undefined}
+                      onSheetSaved={reloadQuietly}
                     />
                   ))}
                 </ul>
@@ -368,6 +372,7 @@ function OverviewLine({
   focused,
   onBoard,
   itemRef,
+  onSheetSaved,
 }: {
   line: WorkshopOrderOverviewLine;
   orderId: string;
@@ -375,6 +380,8 @@ function OverviewLine({
   focused: boolean;
   onBoard: boolean;
   itemRef?: React.Ref<HTMLLIElement>;
+  /** The «Лист» switch was saved: the panel reads the order again. */
+  onSheetSaved: () => void;
 }) {
   const { t } = useLanguageStore();
   const p = t.orderPanel;
@@ -432,7 +439,7 @@ function OverviewLine({
       </div>
       {line.board ? (
         <div className="mb-2">
-          <BoardLineFacts line={line.board} />
+          <BoardLineFacts line={line.board} onSheetSaved={onSheetSaved} />
         </div>
       ) : null}
       {line.files.length > 0 ? (

@@ -43,6 +43,12 @@ describe("describeHistoryEntry", () => {
     expect(describeHistoryEntry(row, ro).text).toContain("cap la cap");
   });
 
+  it("workshop sheet of a line («Лист»)", () => {
+    const row = e({ action: "line_workshop_sheet", field: "workshopSheet", oldValue: "A3+", newValue: "A4+", metadata: { lineCode: "#120.1" } });
+    expect(describeHistoryEntry(row, ru)).toMatchObject({ kind: "edit", text: "сменил(а) лист для печати в позиции #120.1: A4+" });
+    for (const dict of [ro, en]) expect(describeHistoryEntry({ ...row, newValue: "A3+" }, dict).text).toContain("A3+");
+  });
+
   it("urgency on / off", () => {
     expect(describeHistoryEntry(e({ field: "isPrio", oldValue: "false", newValue: "true" }), ro)).toMatchObject({
       kind: "urgency",

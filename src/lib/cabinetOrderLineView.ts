@@ -100,14 +100,12 @@ export type CabinetOrderLineSource = {
 };
 
 /**
- * Customer-safe digest of a position: what it is, never what it cost the studio.
- * `sheetImposition` adds sheets used / pieces per sheet (the order detail page
- * shows the run that way; the list keeps it short).
+ * Customer-safe digest of a position: what it is, never what it cost the studio
+ * nor on which sheets it is printed (the workshop's business).
  */
 export function toCabinetOrderLineView(
   line: CabinetOrderLineSource,
   opts: {
-    sheetImposition?: boolean;
     /** The order has a price (then no line says «Цену назначит студия»). */
     orderPriced?: boolean;
     /** Dealer price of this stored line (`dealerStoredLineTotalsMdl`); null = unpriced; undefined = not computed. */
@@ -145,7 +143,7 @@ export function toCabinetOrderLineView(
     sheetSummary:
       isSheetProductType(k)
         ? toSheetLinePublicSummary(line.businessCardLineData, {
-            production: opts.sheetImposition === true,
+            production: false,
           })
         : null,
     ...(k === CUSTOM_ITEM_PRODUCT_TYPE
