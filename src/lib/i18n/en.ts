@@ -3104,6 +3104,7 @@ export const en: TranslationDictionary = {
       neither: (print, item) => `The artwork matches neither the print size ${print} nor the item size ${item}`,
       exactSize: (needed, file) => `The artwork must be ${needed}, this one is ${file}`,
       exactProportions: (needed) => `The artwork must be ${needed} — this one has other proportions`,
+      exactLowDpi: (needed, minDpi, dpi) => `The artwork must be ${needed}, at least ${minDpi} dpi. This one has only ${dpi} dpi at that size`,
       exactBleed: (needed, trim) => `The artwork must be ${needed} with bleed (finished size ${trim}); this one has no bleed`,
       unreadable: (needed) => `This file's size cannot be read. A PDF, PNG or JPG file is needed — artwork ${needed}`,
       notChecked: (needed) => `Size not checked (needed ${needed}) — the file format cannot be read`,

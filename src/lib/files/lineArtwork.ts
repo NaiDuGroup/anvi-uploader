@@ -1,6 +1,7 @@
 import { THERMOS_CATEGORY_CODE } from "@/lib/orderTypeHint/orderTypeHint";
 import { checkBusinessCardArtwork } from "@/lib/businessCard/businessCardArtworkCheck";
 import { BUSINESS_CARD_BLEED_CM } from "@/lib/businessCard/businessCardConstants";
+import { LAYOUT_MIN_DPI } from "@/lib/imageDimensions";
 import { MUG_DEFAULT_PRINT, NOTEBOOK_DEFAULT_PRINT } from "@/lib/printDimensions";
 import { isSheetProductType, sheetFootprintFromTrim, sheetProductConfig } from "@/lib/sheetProduct/sheetProductConfig";
 import { isFlatSheetCategory } from "@/lib/sublimation/flatSheet";
@@ -64,7 +65,7 @@ export interface LineArtworkRule {
   key: string;
 }
 
-export type ArtworkProblemReason = "size" | "proportions" | "no_bleed" | "unreadable";
+export type ArtworkProblemReason = "size" | "proportions" | "no_bleed" | "unreadable" | "low_dpi";
 
 export interface ArtworkProblem {
   fileName?: string;
@@ -76,6 +77,9 @@ export interface ArtworkProblem {
   reason?: ArtworkProblemReason;
   /** Cards: the finished size the customer ordered. */
   trim?: PrintSizeCm;
+  /** «low_dpi»: what the picture gives at the needed size, and the least we take. */
+  dpi?: number;
+  minDpi?: number;
 }
 
 /** A stored order line or a resolved new one, in the columns' own names. */
@@ -233,6 +237,22 @@ const pageNear = (x: number, y: number): boolean => Math.abs(x - y) <= Math.max(
 export interface ArtworkCheckOptions {
   /** Customers (anvi.md, print.anvi.md guests and clients): a file whose size cannot be read is refused. */
   strict?: boolean;
+  /** A picture of the right shape is refused under this resolution ({@link replacementMinDpi}); absent = any passes. */
+  minDpi?: number;
+}
+
+/**
+ * A new file for a line that already exists: ready layouts of mugs, notebooks
+ * and pens need the resolution the order form asks for (`validateLayoutSize`,
+ * owner 2026-12-21), or a refused file would come in by «Заменить файл».
+ */
+export function replacementMinDpi(productType: string): number | undefined {
+  return productType === "mug" || productType === "notebook" || productType === "pen" ? LAYOUT_MIN_DPI : undefined;
+}
+
+/** The resolution a picture gives at this size (either way round), by the longer side: whole-pixel rounding matters least there. */
+export function pictureDpiAt(widthPx: number, heightPx: number, size: PrintSizeCm): number {
+  return Math.round((Math.max(widthPx, heightPx) * 2.54) / Math.max(size.widthCm, size.heightCm));
 }
 
 /**
@@ -267,7 +287,11 @@ export function artworkProblem(
       trim: size,
     };
   }
-  if (px) return sameProportions(px.w, px.h, size) ? null : { needed: size, actual: null, reason: "proportions" };
+  if (px) {
+    if (!sameProportions(px.w, px.h, size)) return { needed: size, actual: null, reason: "proportions" };
+    const dpi = pictureDpiAt(px.w, px.h, size);
+    return opts.minDpi && dpi < opts.minDpi ? { needed: size, actual: null, reason: "low_dpi", dpi, minDpi: opts.minDpi } : null;
+  }
   if (rule.realSizePdf) {
     return printsAtRealSize(page!, size) ? null : { needed: size, actual: round2(page!), reason: "size" };
   }
@@ -287,6 +311,7 @@ export function artworkProblemText(problem: ArtworkProblem, text: FileMetaText, 
   const cm = (s: PrintSizeCm): string => `${num(s.widthCm)} × ${num(s.heightCm)} ${text.cm}`;
   const reason: ArtworkProblemReason = problem.reason ?? (problem.actual ? "size" : "proportions");
   if (reason === "unreadable") return text.check.unreadable(cm(problem.needed));
+  if (reason === "low_dpi") return text.check.exactLowDpi(cm(problem.needed), problem.minDpi ?? 0, problem.dpi ?? 0);
   if (reason === "no_bleed") return text.check.exactBleed(cm(problem.needed), cm(problem.trim ?? problem.needed));
   return problem.actual ? text.check.exactSize(cm(problem.needed), cm(problem.actual)) : text.check.exactProportions(cm(problem.needed));
 }

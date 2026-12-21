@@ -3339,6 +3339,7 @@ export const ru: TranslationDictionary = {
       neither: (print, item) => `Макет не совпадает ни с размером печати ${print}, ни с размером изделия ${item}`,
       exactSize: (needed, file) => `Нужен макет ${needed}, а этот — ${file}`,
       exactProportions: (needed) => `Нужен макет ${needed} — у этого другие пропорции`,
+      exactLowDpi: (needed, minDpi, dpi) => `Нужен макет ${needed}, не меньше ${minDpi} dpi. У этого при таком размере только ${dpi} dpi`,
       exactBleed: (needed, trim) => `Нужен макет ${needed} с вылетами (готовый размер ${trim}), а этот — без вылетов`,
       unreadable: (needed) => `Размер этого файла не прочитать. Нужен файл PDF, PNG или JPG — макет ${needed}`,
       notChecked: (needed) => `Размер не проверен (нужен ${needed}) — формат файла не читается`,

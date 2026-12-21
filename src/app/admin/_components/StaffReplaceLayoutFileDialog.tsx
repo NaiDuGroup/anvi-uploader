@@ -7,7 +7,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
-import { artworkProblem, artworkProblemText, ArtworkSizeError, ruleSizeForFile, type LineArtworkRule } from "@/lib/files/lineArtwork";
+import { artworkProblem, artworkProblemText, ArtworkSizeError, replacementMinDpi, ruleSizeForFile, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { readLocalFileMetaCached, useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { layoutLinkAllowed } from "@/lib/layoutIssue";
@@ -80,6 +80,7 @@ export default function StaffReplaceLayoutFileDialog({
   const declaredFor = (f: { paperType?: string | null } | undefined) => (rule ? (ruleSizeForFile(rule, f?.paperType) ?? target.declared) : target.declared);
   const card = rule?.card;
   const realSizePdf = rule?.realSizePdf;
+  const minDpi = replacementMinDpi(target.productType);
   const replaced = target.currentFiles.find((f) => f.id === fileId);
   const exact = exactFor(replaced);
   const declared = declaredFor(replaced);
@@ -87,7 +88,7 @@ export default function StaffReplaceLayoutFileDialog({
 
   const meta = useLocalFileMeta(file);
   const tooLarge = Boolean(
-    file && declared && (exact ? artworkProblem(meta, declared, { card, realSizePdf }) : checkArtworkSize(meta, declared)?.issues.includes("larger")),
+    file && declared && (exact ? artworkProblem(meta, declared, { card, realSizePdf }, { minDpi }) : checkArtworkSize(meta, declared)?.issues.includes("larger")),
   );
   const trimmedLink = link.trim();
   const linkInvalid = !file && trimmedLink.length > 0 && !isHttpLink(trimmedLink);
@@ -113,7 +114,7 @@ export default function StaffReplaceLayoutFileDialog({
     if (file) {
       if (declared) {
         const facts = await readLocalFileMetaCached(file);
-        const problem = exact ? artworkProblem(facts, declared, { card, realSizePdf }) : null;
+        const problem = exact ? artworkProblem(facts, declared, { card, realSizePdf }, { minDpi }) : null;
         if (problem) {
           setError(artworkProblemText(problem, t.fileMeta, locale));
           return;
@@ -231,7 +232,7 @@ export default function StaffReplaceLayoutFileDialog({
                     <span className="block truncate text-sm text-gray-800" title={f.fileName}>
                       {f.fileName}
                     </span>
-                    <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} realSizePdf={realSizePdf} />
+                    <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} realSizePdf={realSizePdf} minDpi={minDpi} />
                   </span>
                 </label>
               ))}
@@ -245,7 +246,7 @@ export default function StaffReplaceLayoutFileDialog({
                 <p className="truncate text-sm text-gray-800" title={f.fileName}>
                   {f.fileName}
                 </p>
-                <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} realSizePdf={realSizePdf} />
+                <ArtworkSizeCheckLine fileId={f.id} declared={declaredFor(f)} exact={exactFor(f)} card={card} realSizePdf={realSizePdf} minDpi={minDpi} />
               </div>
             ))}
           </div>
@@ -272,7 +273,7 @@ export default function StaffReplaceLayoutFileDialog({
             <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
               {file.name}
             </p>
-            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSizePdf={realSizePdf} />
+            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSizePdf={realSizePdf} minDpi={minDpi} />
             <div className="mt-2 flex gap-3">
               <button
                 type="button"

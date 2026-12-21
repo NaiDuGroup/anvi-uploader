@@ -57,6 +57,8 @@ export interface FileMetaText {
     /** Thermos (one print size only): the file's own size differs; without a known size, its proportions. */
     exactSize: (needed: string, file: string) => string;
     exactProportions: (needed: string) => string;
+    /** A replaced file of the right shape with too few dots. */
+    exactLowDpi: (needed: string, minDpi: number, dpi: number) => string;
     /** Card / flyer drawn at the finished size: the bleed is missing. */
     exactBleed: (needed: string, trim: string) => string;
     /** Customers: a file whose size cannot be read (CDR, EPS, a link). */

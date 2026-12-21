@@ -16,6 +16,7 @@ import {
   ArtworkSizeError,
   lineArtworkRule,
   ruleCoversFile,
+  replacementMinDpi,
   ruleSizeForFile,
   sublimationDraftArtworkRule,
   uvDraftArtworkRule,
@@ -228,6 +229,24 @@ describe("messages and the server answer", () => {
     expect(artworkProblemText({ needed: { widthCm: 9.4, heightCm: 5.4 }, actual: null, reason: "no_bleed", trim: { widthCm: 9, heightCm: 5 } }, ru.fileMeta, "ru")).toContain("с вылетами (готовый размер 9 × 5 см)");
     // An answer of the thermos-only rule (no reason): still told.
     expect(artworkProblemText({ needed: SIZE, actual: { widthCm: 10, heightCm: 5 } }, ru.fileMeta, "ru")).toBe("Нужен макет 17 × 2,5 см, а этот — 10 × 5 см");
+  });
+
+  it("a replaced file of a mug, notebook or pen: not under 150 dpi", () => {
+    expect(["mug", "notebook", "pen"].map(replacementMinDpi)).toEqual([150, 150, 150]);
+    expect(["uv_print", "sublimation_print", "business_card", "paper_print"].map(replacementMinDpi)).toEqual([undefined, undefined, undefined, undefined]);
+    const pen = { widthCm: 5, heightCm: 0.6 };
+    const minDpi = replacementMinDpi("pen");
+    // Made at exactly 150 dpi, turned too: rounding to whole pixels does not refuse it. The dpi written in the file means nothing.
+    for (const m of [px(295, 35, 150), px(35, 295), px(295, 35, 72), px(394, 47), px(591, 71), px(1181, 142)]) {
+      expect(artworkProblem(m, pen, plain, { minDpi })).toBeNull();
+    }
+    const low = artworkProblem(px(197, 24, 300), pen, plain, { minDpi })!;
+    expect(low).toEqual({ needed: pen, actual: null, reason: "low_dpi", dpi: 100, minDpi: 150 });
+    expect(artworkProblemText(low, ru.fileMeta, "ru")).toBe("Нужен макет 5 × 0,6 см, не меньше 150 dpi. У этого при таком размере только 100 dpi");
+    expect(artworkProblemOf({ code: ARTWORK_SIZE_CODE, artwork: low })).toEqual(low);
+    // Elsewhere (sites, other products) the resolution stays a warning.
+    expect(artworkProblem(px(197, 24), pen, plain)).toBeNull();
+    expect(artworkProblem(px(300, 300), pen, plain, { minDpi })?.reason).toBe("proportions");
   });
 
   it("reads the 422 body, the old thermos code too", () => {
