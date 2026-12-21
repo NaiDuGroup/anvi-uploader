@@ -50,7 +50,7 @@ import { STUDIO_TOOLS, StudioApp, type StudioCatalogItem, type StudioEditorApi, 
 import { StudioCrossSell, targetProductColor, type StudioCrossSellTarget } from "./StudioCrossSell";
 import { StudioMyDataPanel } from "./StudioMyData";
 import { StudioPenForm } from "./StudioPenForm";
-import { addLayer } from "@/lib/studio/document";
+import { addLayer, isFlatFileKind } from "@/lib/studio/document";
 import { PILLOW_BACK_ID, addPillowBack, pillowHasBack, pillowSides } from "@/lib/studio/pillow";
 import { loadPillowBlank } from "@/lib/studio/pillowMockup";
 import { pillowCanvasBackdrop } from "./pillowBackdrop";
@@ -571,8 +571,8 @@ function StudioShopBody({
     },
     rightPanelTop: (api) => <QualityPanel api={api} />,
     // Business cards: no product preview over the canvas (flat card; the sides switch sits on top).
-    // Puzzles neither: flat as the canvas, no 3D (the drawn puzzle is on «Оформление» and «Проверка»).
-    ...(isSheet || kind === "puzzle" ? {} : { canvasOverlay: (api: StudioEditorApi) => <StudioPreviewDock api={api} /> }),
+    // Puzzles and mouse pads neither: flat as the canvas, no 3D (the drawn puzzle is on «Оформление» and «Проверка»).
+    ...(isSheet || isFlatFileKind(kind) ? {} : { canvasOverlay: (api: StudioEditorApi) => <StudioPreviewDock api={api} /> }),
     primaryAction: (api) =>
       phase === "edit" ? (
         <PrimaryAction

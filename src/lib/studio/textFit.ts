@@ -1,4 +1,4 @@
-import { layerBounds, ptToMm, type Rect, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
+import { isFlatFileKind, layerBounds, ptToMm, type Rect, type StudioDoc, type StudioSurface, type StudioTextLayer } from "./document";
 import { MUG_HANDLE_ZONE_MM, notebookStrapZoneMm, type StudioSurfaceSpec } from "./surfaces";
 import { insideHeart, type PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import { INITIAL_MARK, fitThermosText, followName, lineBreaks, plainSlotText, settleLogo } from "./thermosText";
@@ -152,8 +152,8 @@ function bandFor(l: StudioTextLayer, mode: TextBandMode, surface: StudioSurface,
   // The heart puzzle: the room the heart leaves at the height of the letters, not the rectangle's.
   const band: number | null = kind === "puzzle" && shape === "heart" ? Math.min(rect ?? Infinity, heartTextBandWidth(l, surface) ?? Infinity) : rect;
   if (band === Infinity) return null;
-  // Thermos and puzzle: a longer name stops before the figures beside it (stars round a child's name), not over them.
-  if ((kind !== "thermos" && kind !== "puzzle") || band == null) return band;
+  // Thermos, puzzle and mouse pad: a longer name stops before the figures beside it (stars round a child's name), not over them.
+  if ((kind !== "thermos" && !isFlatFileKind(kind)) || band == null) return band;
   return Math.min(band, roomBeside(l, surface) ?? band);
 }
 

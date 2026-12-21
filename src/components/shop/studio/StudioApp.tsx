@@ -25,6 +25,7 @@ import {
   type StudioLayer,
   type StudioTextLayer,
   type StudioSurface,
+  isFlatFileKind,
 } from "@/lib/studio/document";
 import { thermosViewArea, type CanvasReserve } from "@/lib/studio/canvasFit";
 import { fitAllTextBoxes, loadTextFonts, onStudioFontsLoaded, textFontsReady } from "@/lib/studio/fonts";
@@ -337,8 +338,8 @@ export function StudioApp({
     let cancelled = false;
     // Business cards / flyers are not catalog items: their print size is fixed (or the page's format). Apparel: the page's zones.
     // Thermoses: size and colour come with the product (`studioUvItem`).
-    // Cushions too (each cover has its own print size). Puzzles: the card's print file.
-    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos" || kind === "pillow" || kind === "puzzle") {
+    // Cushions too (each cover has its own print size). Puzzles, mouse pads: the card's print file.
+    if (isSheetKind(kind) || kind === "apparel" || kind === "thermos" || kind === "pillow" || isFlatFileKind(kind)) {
       setItems([]);
       return;
     }
@@ -371,7 +372,7 @@ export function StudioApp({
     const own: StudioSurfaceSpec[] = specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item));
     // Puzzle: the bleed its card says (the print file is the blank plus it), the pieces and the shape of the format.
     const base: StudioSurfaceSpec[] =
-      kind === "puzzle" && item
+      isFlatFileKind(kind) && item
         ? puzzleFormatSpecs(own, {
             bleedMm: typeof item.bleedMm === "number" ? item.bleedMm : null,
             pieces: typeof item.puzzlePieces === "number" ? item.puzzlePieces : null,
@@ -389,8 +390,8 @@ export function StudioApp({
   const layout: ThermosLayout | null = doc ? docThermosLayout(doc) : null;
   // Cushion: square or upright, as the design is.
   const pillowFormat: PillowFormat | null = doc?.kind === "pillow" ? pillowFormatOf(doc.surfaces[0]) : null;
-  // Puzzle: lying or upright, as the design is.
-  const puzzleFormat: PuzzleFormat | null = doc?.kind === "puzzle" ? puzzleFormatOf(doc.surfaces[0]) : null;
+  // Puzzle, mouse pad: lying or upright, as the design is.
+  const puzzleFormat: PuzzleFormat | null = doc && isFlatFileKind(doc.kind) ? puzzleFormatOf(doc.surfaces[0]) : null;
   const specs: StudioSurfaceSpec[] = useMemo(
     () => (layout ? thermosSpecs(productSpecs, layout) : pillowFormat ? pillowSpecs(productSpecs, pillowFormat) : puzzleFormat ? puzzleSpecs(productSpecs, puzzleFormat) : productSpecs),
     [layout, pillowFormat, puzzleFormat, productSpecs],
@@ -456,7 +457,7 @@ export function StudioApp({
       // Puzzle of another format (the heart, the magnetic one): the design is laid out on the new print file anew
       // (a full photo still fills it), in every undo step too.
       // A template design whose layout changes with the format (the heart has its own) is made from it again.
-      if (h.present.kind === "puzzle") return same ? h : mapHistory(h, (d) => puzzleToFormat(d, specsForDoc(productSpecs, d), fromShape, lang));
+      if (isFlatFileKind(h.present.kind)) return same ? h : mapHistory(h, (d) => puzzleToFormat(d, specsForDoc(productSpecs, d), fromShape, lang));
       if (same) return h;
       return replacePresent(h, fitDocToSurfaces(h.present, docSurfaceBases(h.present, specs)));
     });

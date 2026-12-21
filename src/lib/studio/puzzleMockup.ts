@@ -83,6 +83,11 @@ export function drawPuzzlePieces(ctx: CanvasRenderingContext2D, x: number, y: nu
   ctx.restore();
 }
 
+/** A mouse pad is the same picture in one piece: no cut lines. */
+export function flatMockupSpec<T extends Pick<StudioSurfaceSpec, "pieces">>(kind: "puzzle" | "mousepad", spec: T): T {
+  return kind === "mousepad" ? { ...spec, pieces: 1 } : spec;
+}
+
 /**
  * The puzzle as it comes out: `design` (the whole print file of `spec`)
  * without its bleed, `fill` of the picture, centred, shadowed, with the

@@ -27,7 +27,7 @@ import { uvItemDisplayName } from "@/lib/uv/stockItems";
  * uploaded under their own name is left alone even when it looks like ours.
  */
 
-export type GeneratedLayoutKind = "mug" | "notebook" | "pen" | "thermos" | "card" | "flyer" | "apparel" | "pillow" | "puzzle";
+export type GeneratedLayoutKind = "mug" | "notebook" | "pen" | "thermos" | "card" | "flyer" | "apparel" | "pillow" | "puzzle" | "mousepad";
 
 export interface GeneratedLayout {
   kind: GeneratedLayoutKind;
@@ -43,7 +43,7 @@ export interface GeneratedLayout {
  * Customer photos (`*-photo-<ms>`) do not match.
  */
 const GENERATED_KEY =
-  /^(?:(?:uploads|shop-orders)\/\d{13}-[\w-]{8}|library\/[^/]+\/[\w-]{10})-((?:(mug|notebook|pen|thermos|pillow|puzzle)-layout|(card|flyer|pillow)-(front|back)|(apparel)-[a-z0-9-]+-(front|back))-\d{13}\.png)$/;
+  /^(?:(?:uploads|shop-orders)\/\d{13}-[\w-]{8}|library\/[^/]+\/[\w-]{10})-((?:(mug|notebook|pen|thermos|pillow|puzzle|mousepad)-layout|(card|flyer|pillow)-(front|back)|(apparel)-[a-z0-9-]+-(front|back))-\d{13}\.png)$/;
 
 export function generatedLayoutOfKey(fileUrl: string): GeneratedLayout | null {
   const m = GENERATED_KEY.exec(fileUrl.replace(/^\/+/, ""));

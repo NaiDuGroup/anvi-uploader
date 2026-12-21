@@ -20,9 +20,15 @@ export const STUDIO_DOC_VERSION = 1 as const;
  * `apparel`: DTF T-shirts / polos / caps, one transparent surface per print zone, own gate (`isStudioApparelEnabled`).
  * `pillow`: cushions (sublimation), the square front + optional back.
  * `puzzle`: photo puzzles (sublimation), one exact print file (blank + bleed), lying or upright.
+ * `mousepad`: mouse pads, the same kind of print file as a puzzle, without pieces or shapes (`isFlatFileKind`).
  */
-export const STUDIO_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos", "pillow", "puzzle"] as const;
+export const STUDIO_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos", "pillow", "puzzle", "mousepad"] as const;
 export type StudioKind = (typeof STUDIO_KINDS)[number];
+
+/** Products printed as one flat file of exact size, the blank plus its bleed, lying or upright: puzzles and mouse pads. */
+export function isFlatFileKind(kind: string | null | undefined): kind is "puzzle" | "mousepad" {
+  return kind === "puzzle" || kind === "mousepad";
+}
 
 export const MM_PER_PT = 25.4 / 72;
 export const MM_PER_INCH = 25.4;
