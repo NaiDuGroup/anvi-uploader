@@ -137,15 +137,17 @@ export function applyShopDesign(input: AdminOrderLineInput, design: ShopCheckout
 
 /**
  * The kind a design of this line must be: mug / notebook / pen lines by their quote kind, UV stock lines by
- * their product's Studio kind (UV mugs, pens, thermoses); null for the rest. Pure.
+ * their product's Studio kind (UV mugs, pens, thermoses), a sublimation line of a mouse pad (`mousepad`); null
+ * for the rest. Pure.
  */
-export function studioOnlyEditor(quoteKind: string, uvProductStudioKind?: string | null): OwnFileStudioKind | null {
+export function studioOnlyEditor(quoteKind: string, productStudioKind?: string | null): OwnFileStudioKind | null {
   if (quoteKind === "mug" || quoteKind === "notebook" || quoteKind === "pen") return quoteKind;
-  return quoteKind === "uv" && isOwnFileStudioKind(uvProductStudioKind) ? uvProductStudioKind : null;
+  if (quoteKind === "sublimation") return productStudioKind === "mousepad" ? "mousepad" : null;
+  return quoteKind === "uv" && productStudioKind !== "mousepad" && isOwnFileStudioKind(productStudioKind) ? productStudioKind : null;
 }
 
 /**
- * A design sent with a mug / notebook / pen / thermos line skips the exact-size check of its file (the
+ * A design sent with a mug / notebook / pen / thermos / mouse pad line skips the exact-size check of its file (the
  * editor drew it on the zone), so it must be a real one (`own_file_needs_design` otherwise): of this very
  * product kind; one made in ANVI Studio approved by the customer; a UV item (UV mug / pen, thermos) has no
  * older editor, so its design is a Studio one. A file without a design is measured like any other. Pure.

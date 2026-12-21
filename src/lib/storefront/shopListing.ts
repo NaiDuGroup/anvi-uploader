@@ -13,7 +13,8 @@ import type { ShopCategorySlug } from "./types";
  * «Показывать на сайте» on the stock item card (`StockItem.shopListing`): the
  * owner publishes / hides an item on anvi.md without a developer.
  *
- * - null: as the code catalog says (`SHOP_PRODUCTS`): listed there → shown.
+ * - null: as the code catalog says (`SHOP_PRODUCTS`): listed there → shown,
+ *   except a product that waits for this switch (`needsSwitch`, the mouse pad).
  * - an item of the code catalog: only `visible` counts (false hides it); its
  *   texts stay in the code.
  * - any other item with `visible: true`: a product of its own, or — with
@@ -234,7 +235,7 @@ function mainMethod(f: ShopListingFacts, methods: readonly PrintMethod[]): Print
 export function deriveShopListingKind(f: ShopListingFacts): Derived {
   if (f.category.kind !== "product") return { issue: "not_a_product" };
   if (f.category.code === "gift_sets") return { issue: "gift_set" };
-  // The shop page of the mouse pads is a later step: until then the card cannot be published.
+  // The shop sells the one pad of the code catalog; another pad has no page of its own.
   if (f.category.code === MOUSE_PADS_CATEGORY_CODE) return { issue: "mouse_pad" };
   const methods: PrintMethod[] = effectivePrintMethods(f);
   if (methods.length === 0) return { issue: "no_print_method" };
@@ -337,7 +338,7 @@ export function configListingKind(c: ShopProductConfig): ShopListingKind | null 
   // The pillow knows its three covers (print size, 3D, insert): another item is a product of its own, never one more cover.
   if (c.studioKind === "pillow") return null;
   // The puzzle likewise: its formats (print file, pieces, shape) are in the code; another puzzle card is never one more option of it.
-  if (c.studioKind === "puzzle") return null;
+  if (c.studioKind === "puzzle" || c.studioKind === "mousepad") return null;
   if (c.kind !== "uvItem") return c.kind;
   if (c.studioKind === "mug") return "uvMug";
   if (c.studioKind === "thermos") return "thermos";

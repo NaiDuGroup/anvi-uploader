@@ -52,6 +52,7 @@ export function ArtworkUpload({
   imagesOnly = false,
   exact = false,
   shape = null,
+  mousePad = false,
   beforeUpload,
   withPicture = false,
   exactCm = null,
@@ -83,6 +84,11 @@ export function ArtworkUpload({
   exact?: boolean;
   /** Puzzle cut out in a shape (the heart): the picture is never turned, as on the sheets. */
   shape?: PuzzleShape | null;
+  /**
+   * Mouse pad: with `exact` and `exactCm` — a photo that is not the print file's shape is not refused but opened in
+   * the editor at once (`onFit`), where the customer frames it.
+   */
+  mousePad?: boolean;
   /** The page's anti-bot check (walk-in pages). */
   beforeUpload?: () => Promise<void>;
   /** The page shows the file later itself: `picture`, see-through where the file is (null: a PDF). */
@@ -132,6 +138,11 @@ export function ArtworkUpload({
               ? t("fileExactSize", { size, actual: shopCmSizeText(problem.actual.widthCm, problem.actual.heightCm, lang) })
               : t("fileExactShape", { size });
         refused.current = file;
+        if (mousePad && onFit && problem.reason !== "unreadable") {
+          if (inputRef.current) inputRef.current.value = "";
+          onFit(file);
+          return;
+        }
         onChange({ status: "error", name: file.name, message, fit: problem.reason !== "unreadable" });
         if (inputRef.current) inputRef.current.value = "";
         return;
@@ -182,7 +193,7 @@ export function ArtworkUpload({
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <b>{label}</b>
-          {value == null ? <span className="text-sm leading-snug text-(--muted)">{t(pillow ? "pillowImagesOnly" : exact ? "puzzleImagesOnly" : imagesOnly ? "imagesOnlyText" : "uploadOwnText")}</span> : null}
+          {value == null ? <span className="text-sm leading-snug text-(--muted)">{t(pillow ? "pillowImagesOnly" : mousePad ? "mousepadImagesOnly" : exact ? "puzzleImagesOnly" : imagesOnly ? "imagesOnlyText" : "uploadOwnText")}</span> : null}
           {pillow && pillowMaxNote ? (
             <span className="text-sm leading-snug text-(--muted)" data-artwork-pillow-max>
               {t("pillowMaxNote")}
@@ -235,7 +246,7 @@ export function ArtworkUpload({
           ) : null}
           {fit && fit.fit !== "exact" ? (
             <span role="status" className="text-sm text-(--warn)" data-artwork-warning={fit.fit === "cover" ? "cut" : "fields"}>
-              {t(fit.fit === "cover" ? "puzzleFitCut" : "puzzleFitFields", { pct: Math.max(1, Math.round(fit.crop * 100)) })}
+              {t(mousePad ? "mousepadFitCut" : fit.fit === "cover" ? "puzzleFitCut" : "puzzleFitFields", { pct: Math.max(1, Math.round(fit.crop * 100)) })}
             </span>
           ) : null}
           {value?.status === "done" && whiteBoxShows(value.whiteBg, bodyHex) ? (

@@ -1987,6 +1987,10 @@ export interface TranslationDictionary {
   puzzle: {
     productPuzzle: string;
   };
+  /** Walk-in mouse pad (`/mousepad`): the constructor. */
+  mousepad: {
+    productMousepad: string;
+  };
   /** Why an order form was not sent (`lib/orderSubmit/sendOrder.ts`). */
   orderSend: {
     lost: string;

@@ -19,7 +19,7 @@ import {
   type ShopListingIssue,
 } from "@/lib/storefront/shopListing";
 import { formatPrice } from "@/lib/storefront/format";
-import { PILLOWS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { MOUSE_PADS_CATEGORY_CODE, PILLOWS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 import type { ShopListingEditorJson } from "@/lib/storefront/shopListingJson";
 import type { ShopCategorySlug, ShopPriceTier } from "@/lib/storefront/types";
 import { cn } from "@/lib/utils";
@@ -354,6 +354,7 @@ export const ShopListingSection = forwardRef<
           <p>{s.codeItem(code.name[lang] || code.name.ro)}</p>
           {code.options > code.own.length ? <p>{code.own.length > 1 ? s.codeItemColors(code.own.map((o) => o[lang] || o.ro).join(", ")) : s.codeItemColor}</p> : null}
           {data.facts.category.code === PILLOWS_CATEGORY_CODE ? <p data-shop-listing-print-site>{s.pillowPrintSite}</p> : null}
+          {data.facts.category.code === MOUSE_PADS_CATEGORY_CODE ? <p data-shop-listing-both-sites>{s.mousePadBothSites}</p> : null}
           <p className="text-gray-500">{s.codeTexts}</p>
         </div>
       ) : null}

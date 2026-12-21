@@ -71,7 +71,7 @@ import type { PsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import { psStaffShortRu, psStaffSummaryRu } from "@/lib/storefront/printShop/text";
 import { uvZoneFilePaperType } from "@/lib/uv/uvConstants";
 import { pillowFilesProblem } from "@/lib/pillow/pillowArtwork";
-import { PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, SUBLIMATION_SIDES, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
+import { MOUSE_PADS_CATEGORY_CODE, PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE, SUBLIMATION_FILE_PAPER_TYPE, SUBLIMATION_SIDES, sublimationSideFilePaperType } from "@/lib/sublimation/sublimationConstants";
 import { resolveShopLfLine, ShopLfLineError } from "./largeFormatShop";
 import { shopLfStaffSummaryRu, type ShopLfQuote } from "@/lib/storefront/largeFormat";
 import { shopDeliveryPriceMdl } from "./delivery";
@@ -584,7 +584,7 @@ interface PreparedLine {
   source: ShopCheckoutLine;
   /** Print documents: how each item's page count was set (after `checkPrintPages`). */
   pageSources?: PrintPagesSource[];
-  /** Mug / notebook / pen / thermos: the kind its design must be; its files are measured even when an editor made them. */
+  /** Mug / notebook / pen / thermos / mouse pad: the kind its design must be; its files are measured even when an editor made them. */
   studioEditor?: OwnFileStudioKind;
   /**
    * UV pens: the zone ANVI Studio draws (`studioPenZoneCm`) when it is not the card's print area (a card of
@@ -678,6 +678,8 @@ export async function priceShopCheckout(
   const pillowVariants = await loadPillowVariantIds(req.lines.map((l) => l.quote));
   // Puzzles: one picture, never a PDF (the sheets lay out pictures only).
   const puzzleVariants = await loadPillowVariantIds(req.lines.map((l) => l.quote), PUZZLES_CATEGORY_CODE);
+  // Mouse pads: likewise, and the picture has the exact shape of the print file (measured below, whatever made it).
+  const mousePadVariants = await loadPillowVariantIds(req.lines.map((l) => l.quote), MOUSE_PADS_CATEGORY_CODE);
   const lines: PreparedLine[] = [];
   for (let i = 0; i < req.lines.length; i++) {
     const q = quote.lines[i];
@@ -707,7 +709,10 @@ export async function priceShopCheckout(
     // Mug / notebook / pen / thermos: a design skips the size check of its file, so it must be a real one.
     const uvItem = p.line.kind === "uv" && p.line.source === "stock" && p.line.variantId ? uvItems.get(p.line.variantId) : undefined;
     const uvConfig = uvItem ? shopUvItemProductForSku(uvItem.sku, products) : null;
-    const studioEditor: OwnFileStudioKind | null = studioOnlyEditor(p.line.kind, uvConfig?.studioKind ?? null);
+    const studioEditor: OwnFileStudioKind | null = studioOnlyEditor(
+      p.line.kind,
+      p.line.kind === "sublimation" && mousePadVariants.has(p.line.variantId) ? "mousepad" : (uvConfig?.studioKind ?? null),
+    );
     const studioZoneCm =
       uvItem && uvConfig?.studioKind === "pen"
         ? studioPenZoneCm(uvConfig.studioPenShape ?? "pen", stockItemPrintArea(uvItem.attributes), uvConfig.fallbackPrintAreaCm)
@@ -746,7 +751,7 @@ export async function priceShopCheckout(
         (req.lines[i]!.files ?? []).map((f) => ({ fileName: f.fileName, fileKey: f.fileKey, side: f.zone })),
       );
       if (problem) return { ok: false, response: invalid({ [`lines.${i}.files`]: problem }) };
-    } else if (p.line.kind === "sublimation" && puzzleVariants.has(p.line.variantId)) {
+    } else if (p.line.kind === "sublimation" && (puzzleVariants.has(p.line.variantId) || mousePadVariants.has(p.line.variantId))) {
       const problem = pillowFilesProblem(
         1,
         (req.lines[i]!.files ?? []).map((f) => ({ fileName: f.fileName, fileKey: f.fileKey })),
@@ -896,7 +901,7 @@ async function checkShopDtfItemLimits(
   return null;
 }
 
-/** Which of the cart's sublimation blanks are pillows (a file per side, pictures only), or of `code` (puzzles). */
+/** Which of the cart's sublimation blanks are pillows (a file per side, pictures only), or of `code` (puzzles, mouse pads). */
 async function loadPillowVariantIds(quotes: readonly unknown[], code: string = PILLOWS_CATEGORY_CODE): Promise<Set<string>> {
   const ids: string[] = quotes.flatMap((raw) => {
     const p = parsePublicQuoteLine(raw);
@@ -1237,7 +1242,7 @@ async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions,
   // Exact layout sizes (mugs, notebooks, pens, thermoses and other UV items, cards…): the file must be the
   // print's own size and readable (PDF, PNG, JPG), as on every other way in (`lineArtwork.ts`).
   // A file the card / flyer / garment editors made is drawn on the editor's zone: not measured again. Mugs,
-  // notebooks, pens and thermoses are measured whatever made them (a design sent with a raw file must not
+  // notebooks, pens, thermoses and mouse pads are measured whatever made them (a design sent with a raw file must not
   // bypass the rule): their editors draw the print area itself — a UV pen's Studio barrel (`studioZoneCm`).
   for (let i = 0; i < resolved.length; i++) {
     const line = lines[i];

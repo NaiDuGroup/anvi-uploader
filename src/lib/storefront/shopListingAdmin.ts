@@ -159,7 +159,7 @@ export async function loadShopListingEditor(itemId: string): Promise<ShopListing
         }
       : null,
     listing: saved,
-    draft: saved && !codeProduct ? saved : { ...defaultListing(row, extra?.description), visible: saved?.visible ?? codeProduct != null },
+    draft: saved && !codeProduct ? saved : { ...defaultListing(row, extra?.description), visible: saved?.visible ?? (codeProduct != null && !codeProduct.needsSwitch) },
     facts: shopListingFacts(row),
     targets: [...ctx.targets],
     takenSlugs: [...ctx.takenSlugs],
@@ -176,7 +176,8 @@ const LISTING_LOCK = 73_152_026;
 
 /**
  * Save what the section sends. Code items store only «hidden» (shown = no
- * value, exactly the code catalog). A visible item must pass the whole
+ * value, exactly the code catalog); one that waits for its switch
+ * (`needsSwitch`) stores «shown» too. A visible item must pass the whole
  * checklist (422 `shop_listing_incomplete` with what is missing); a hidden
  * one is kept as a draft.
  */
@@ -185,10 +186,11 @@ export async function saveShopListing(itemId: string, input: ShopListing): Promi
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LISTING_LOCK})`;
     const row = await itemRow(tx, itemId);
-    if (shopOptionOwner(row.sku)) {
+    const owner = shopOptionOwner(row.sku);
+    if (owner) {
       await tx.stockItem.update({
         where: { id: itemId },
-        data: { shopListing: input.visible ? Prisma.DbNull : { ...EMPTY_SHOP_LISTING } },
+        data: { shopListing: input.visible && !owner.needsSwitch ? Prisma.DbNull : { ...EMPTY_SHOP_LISTING, visible: input.visible } },
       });
       return;
     }

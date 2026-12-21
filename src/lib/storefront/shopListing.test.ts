@@ -140,12 +140,15 @@ const PROD_ROWS: CatalogItemRow[] = PROD_STOCK_ITEMS.map((i) => ({
   variants: i.variants.map((v) => ({ ...v, isActive: true, priceTiers: null })),
 }));
 
+/** Without a listing the mouse pad waits for its card's switch (`needsSwitch`). */
+const SHOWN = SHOP_PRODUCTS.filter((p) => !p.needsSwitch);
+
 describe("no listings = today's shop", () => {
   it("the merged products are the code products themselves", () => {
     for (const rows of [[], [row("MC001"), row("S1-KB-320")]]) {
       const m = mergeShopProducts(rows);
-      expect(m.products).toHaveLength(SHOP_PRODUCTS.length);
-      m.products.forEach((p, i) => expect(p).toBe(SHOP_PRODUCTS[i]));
+      expect(m.products).toHaveLength(SHOWN.length);
+      m.products.forEach((p, i) => expect(p).toBe(SHOWN[i]));
       expect(m.problems.size).toBe(0);
     }
   });
@@ -154,7 +157,7 @@ describe("no listings = today's shop", () => {
     const { products } = mergeShopProducts([]);
     for (const lang of ["ro", "ru", "en"] as const) {
       expect(mapShopCatalog(PROD_ROWS, PRESETS, lang, undefined, { products })).toEqual(
-        mapShopCatalog(PROD_ROWS, PRESETS, lang),
+        mapShopCatalog(PROD_ROWS, PRESETS, lang, undefined, { products: SHOWN }),
       );
     }
   });
@@ -287,7 +290,7 @@ describe("publishing MC001 (180 ml mug, 120 / 90 / 70)", () => {
     ];
     for (const [patch, issue] of cases) {
       const m = mergeShopProducts([row("MC001", { ...patch, shopListing: listing() })]);
-      expect(m.products).toHaveLength(SHOP_PRODUCTS.length);
+      expect(m.products).toHaveLength(SHOWN.length);
       expect(m.problems.get("MC001")).toEqual([issue]);
     }
   });
@@ -334,7 +337,7 @@ describe("the checklist", () => {
     const only = (code: string, p: RowPatch = {}) => issuesOf(row("X", { code, attributes: {}, ...p }), l);
     expect(only("gift_sets")).toContain("gift_set");
     expect(only("socks")).toContain("socks");
-    // A complete mouse pad card still cannot be published: its shop page is a later step.
+    // Another mouse pad than the one of the code catalog has no page: it cannot be published on its own.
     expect(only("mouse_pads", { attributes: { printWidthCm: 24, printHeightCm: 20 } })).toEqual(["mouse_pad"]);
     expect(only("other")).toContain("no_print_method");
     expect(only("ink", { kind: "consumable" })).toContain("not_a_product");
@@ -409,7 +412,7 @@ describe("«Это другой цвет товара …»", () => {
 
   it("the main item hidden → its colours leave too, with the reason", () => {
     const m = mergeShopProducts([blue, { ...red, shopListing: listing({ visible: false, slug: "cana-kumbo" }) }]);
-    expect(m.products).toHaveLength(SHOP_PRODUCTS.length);
+    expect(m.products).toHaveLength(SHOWN.length);
     expect(m.problems.get("KUMBO-BLUE")).toEqual(["join_not_found"]);
   });
 

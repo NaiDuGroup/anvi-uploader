@@ -44,9 +44,10 @@ import {
   Link2,
   Loader2,
   Puzzle,
+  Mouse,
 } from "lucide-react";
 
-type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos" | "/pillow" | "/puzzle";
+type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos" | "/pillow" | "/puzzle" | "/mousepad";
 
 type PaperType = "A0" | "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "other";
 
@@ -282,10 +283,13 @@ function PrivacyModal({ onClose }: { onClose: () => void }) {
 
 export default function HomePageClient({
   showPublicCabinetLoginCta,
+  mousePad = false,
   companyLogoSrc,
   contactInfo,
 }: {
   showPublicCabinetLoginCta: boolean;
+  /** The mouse pad is switched on for the site: its tile. */
+  mousePad?: boolean;
   companyLogoSrc: string | null;
   contactInfo?: OrderContactInfo;
 }) {
@@ -679,9 +683,10 @@ export default function HomePageClient({
         {step === 1 && (
           <div className="space-y-4">
             {/* Product type picker */}
-            {/* Seven tiles, full rows on every width: paper print (this page) across, then the six products 3 + 3. */}
+            {/* Full rows on every width: paper print (this page) across, then the six products 3 + 3; with the mouse pad
+                the paper print takes two columns and the seven products fill the rest. */}
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <div className="col-span-3 flex min-w-0 flex-row items-center justify-center gap-2 rounded-xl border-2 border-gold bg-gold-light px-1.5 py-2.5 sm:px-2 sm:py-3 cursor-default">
+              <div className={`${mousePad ? "col-span-2" : "col-span-3"} flex min-w-0 flex-row items-center justify-center gap-2 rounded-xl border-2 border-gold bg-gold-light px-1.5 py-2.5 sm:px-2 sm:py-3 cursor-default`}>
                 <Printer className="w-6 h-6 sm:w-7 sm:h-7 text-gold" />
                 <span className="text-xs sm:text-sm font-semibold text-gold-text text-center">{t.mug.productPaperPrint}</span>
               </div>
@@ -739,6 +744,17 @@ export default function HomePageClient({
                 disabled={isNavPending}
                 onSelect={navigateToProduct}
               />
+              {mousePad ? (
+                <ProductNavCard
+                  target="/mousepad"
+                  icon={Mouse}
+                  label={t.mousepad.productMousepad}
+                  loadingLabel={t.common.loading}
+                  isLoading={isNavPending && navTarget === "/mousepad"}
+                  disabled={isNavPending}
+                  onSelect={navigateToProduct}
+                />
+              ) : null}
             </div>
 
             <div
