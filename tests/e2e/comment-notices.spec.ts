@@ -11,7 +11,10 @@
  * - an unsent message (text, line, photo, a changed comment) waits until it is
  *   sent or cleared, however its panel was closed;
  * - «Ответить» over an open window, «Back» and a page change close that window;
- * - at tablet widths the notice is seen beside an open conversation.
+ * - at tablet widths the notice is seen beside an open conversation;
+ * - Esc and Tab stay with the window over a form; viewers and menus take Esc first;
+ * - one line's thread on screen reads and silences that thread only;
+ * - what is typed while something is being sent, saved or loaded stays.
  *
  * Red numbers are compared with what the user had before: clients of the shared
  * database who wait longer than 30 minutes count for every admin.
@@ -56,8 +59,8 @@ test.describe("comment notices", () => {
   let coworkerId = "";
   let workshopToken = "";
   /** Older and newer order of the creator (both on the list). */
-  let older = { id: "", orderNumber: 0, lineId: "" };
-  let newer = { id: "", orderNumber: 0, lineId: "" };
+  let older = { id: "", orderNumber: 0, lineId: "", line2Id: "" };
+  let newer = { id: "", orderNumber: 0, lineId: "", line2Id: "" };
 
   async function session(userId: string): Promise<string> {
     const token = randomBytes(32).toString("hex");
@@ -93,7 +96,7 @@ test.describe("comment notices", () => {
       include: { orderLines: { orderBy: { sortOrder: "asc" } } },
     });
     orderIds.push(o.id);
-    return { id: o.id, orderNumber: o.orderNumber, lineId: o.orderLines[0].id };
+    return { id: o.id, orderNumber: o.orderNumber, lineId: o.orderLines[0].id, line2Id: o.orderLines[1].id };
   }
   async function open(browser: Browser, userId: string, url: string, size = { width: 1512, height: 799 }): Promise<Page> {
     const ctx = await browser.newContext({ viewport: size });
@@ -537,6 +540,345 @@ test.describe("comment notices", () => {
     await commentsButton(page, older.id).click();
     await expect(page.getByTestId("comment-panel")).toBeVisible();
     await expect(composer(page)).toHaveValue("");
+    await page.context().close();
+  });
+
+  // ── the window over a form ──
+
+  /** The shell's poll now, not in 20 s. */
+  const pollNow = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event("focus")));
+  const readAll = (page: Page) =>
+    page.request.post("/api/orders/mark-all-read", { data: { before: new Date(Date.now() + 60_000).toISOString() } });
+  const send = (page: Page) => page.getByTestId("comment-panel").getByRole("button", { name: "Отправить" });
+  const posted = (page: Page, orderId: string) =>
+    page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith(`/orders/${orderId}/comments`));
+
+  /** «Клиенты» with a half-filled form and the window of `older` over it. */
+  async function windowOverForm(page: Page, baseURL: string, text: string) {
+    await page.getByRole("button", { name: /Новый клиент|Добавить клиента/ }).first().click();
+    const field = page.getByRole("dialog").locator("input[type=text], input:not([type])").first();
+    await field.fill("Новая фирма SRL");
+    await page.waitForTimeout(3_000);
+    await comment(baseURL, older.id, text);
+    await pollNow(page);
+    await page.getByTestId("discussion-notice-reply").click();
+    const win = page.getByTestId("discussion-window");
+    await expect(win).toContainText(text);
+    return { field, win };
+  }
+
+  test("over a form: after «Отправить» and a click beside Esc closes the window only; layers above it go first", async ({
+    browser,
+    baseURL,
+  }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    const { field, win } = await windowOverForm(page, baseURL!, "esc поверх формы");
+    // Sent by the mouse: the caret is back in the field.
+    await composer(page).fill("отправлено мышью");
+    await win.getByTestId("attach-photo-input").setInputFiles({ name: "p.png", mimeType: "image/png", buffer: PNG });
+    await expect(send(page)).toBeEnabled();
+    const sent = posted(page, older.id);
+    await send(page).click();
+    expect((await sent).status()).toBe(201);
+    await expect(composer(page)).toHaveValue("");
+    await expect(composer(page)).toBeFocused();
+
+    // A photo, a menu, the list of readers: each takes its own Esc.
+    await win.getByRole("button", { name: "Открыть фото" }).last().click();
+    await expect(page.getByTestId("photo-viewer")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("photo-viewer")).toHaveCount(0);
+    await win.getByTestId("thread-row").getByRole("combobox").click();
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await win.getByTestId("read-receipt").last().click();
+    await expect(page.getByTestId("read-receipt-popover")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("read-receipt-popover")).toHaveCount(0);
+    await expect(win).toBeVisible();
+
+    // A changed comment is not dropped, wherever the focus is.
+    const bubble = win.locator("[data-comment-id]", { hasText: "отправлено мышью" });
+    await bubble.locator("xpath=..").getByRole("button", { name: "Изменить" }).click();
+    await win.locator("textarea").fill("почти");
+    await page.mouse.click(20, 500);
+    await page.keyboard.press("Escape");
+    await expect(win.locator("textarea")).toHaveValue("почти");
+    await win.getByRole("button", { name: "Отмена" }).click();
+
+    // The focus is nowhere: the window closes, the form does not.
+    await page.mouse.click(20, 500);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(win).toHaveCount(0);
+    await expect(field).toHaveValue("Новая фирма SRL");
+    // Now it is the form's turn.
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveCount(0);
+    await page.context().close();
+  });
+
+  test("over a form Tab stays in the window, and reaches a notice beside it", async ({ browser, baseURL }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    await expect(page.getByTestId("discussion-notice-live")).toBeEmpty();
+    const { win } = await windowOverForm(page, baseURL!, "tab поверх формы");
+    await composer(page).focus();
+    const where = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        if (el?.closest('[data-testid="discussion-window"]')) return el.hasAttribute("data-discussion-composer") ? "composer" : "window";
+        return el?.closest('[data-testid="discussion-notice"]') ? "notice" : "outside";
+      });
+    const round = async (key: string) => {
+      const seen: string[] = [];
+      for (let i = 0; i < 80; i++) {
+        await page.keyboard.press(key);
+        seen.push(await where());
+        if (seen[i] === "composer") break;
+      }
+      return seen;
+    };
+    for (const key of ["Tab", "Shift+Tab"]) {
+      const seen = await round(key);
+      expect(seen.at(-1)).toBe("composer");
+      expect(seen.length).toBeGreaterThan(3);
+      expect(seen).not.toContain("outside");
+    }
+    await comment(baseURL!, newer.id, "сбоку от окна");
+    await pollNow(page);
+    await expect(page.getByTestId("discussion-notice")).toContainText("сбоку от окна");
+    await expect(page.getByTestId("discussion-notice-live")).toContainText("сбоку от окна");
+    await composer(page).focus();
+    const seen = await round("Tab");
+    expect(seen).toContain("notice");
+    expect(seen).not.toContain("outside");
+    await expect(win).toBeVisible();
+    await page.context().close();
+  });
+
+  // ── threads ──
+
+  test("one line's thread on screen: a tag on another line rings, stays red, and «Ответить» switches to it", async ({
+    browser,
+    baseURL,
+  }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    await readAll(page);
+    await page.goto(`/admin/inbox?tab=me&order=${older.id}&channel=comments&line=${older.lineId}`);
+    const activeLine = page.locator('[data-testid="order-context-line"][data-active="true"]');
+    const row = page.locator(`[data-inbox-row="me:${older.id}"]`);
+    await expect(activeLine).toContainText("Кружка белая");
+    await page.waitForTimeout(3_000);
+    const had = await forMe(page);
+    for (const text of ["про футболку", "и ещё про футболку", "строкой списка"]) {
+      await comment(baseURL!, older.id, text, older.line2Id);
+      // Loads of the open thread go on; none of them reads the other one.
+      await page.waitForTimeout(6_000);
+      await pollNow(page);
+      await expect(page.getByTestId("discussion-notice")).toContainText(text);
+      expect(await forMe(page)).toBe(had + 1);
+      await expectNavBadge(page, had + 1);
+      await expect(page.getByTestId("comment-panel")).not.toContainText(text);
+      // The row that is already open brings the hidden thread too.
+      await (text === "строкой списка" ? row : page.getByTestId("discussion-notice-reply")).click();
+      await expect(activeLine).toContainText("Футболка");
+      await expect(page.getByTestId("comment-panel")).toContainText(text);
+      await expect(row).not.toHaveAttribute("data-unread", "true");
+      await expectNavBadge(page, had);
+      // Back to the first line by hand: the next notice about the second one works again.
+      await page.getByTestId("order-context-line").nth(0).click({ position: { x: 200, y: 12 } });
+      await expect(activeLine).toContainText("Кружка белая");
+      await expect(page).toHaveURL(new RegExp(`line=${older.lineId}`));
+    }
+    // A message of the thread on screen: no notice.
+    await comment(baseURL!, older.id, "про кружку", older.lineId);
+    await pollNow(page);
+    await expect(page.getByTestId("comment-panel")).toContainText("про кружку");
+    await expect(page.getByTestId("discussion-notice")).toHaveCount(0);
+    await page.context().close();
+  });
+
+  test("a row opens its line with «Новое» above the news; «Весь заказ» when another thread waits too", async ({
+    browser,
+    baseURL,
+  }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    await comment(baseURL!, older.id, "старое про кружку", older.lineId);
+    await readAll(page);
+    await comment(baseURL!, older.id, "новое про кружку", older.lineId);
+    const row = page.locator(`[data-inbox-row="me:${older.id}"]`);
+    const activeLine = page.locator('[data-testid="order-context-line"][data-active="true"]');
+    const panel = page.getByTestId("comment-panel");
+    await page.goto("/admin/inbox");
+    await row.click();
+    await expect(activeLine).toContainText("Кружка белая");
+    await expect(panel.getByTestId("new-messages-divider")).toBeVisible();
+    // The very panel that was opened, not a second one.
+    await panel.evaluate((el) => el.setAttribute("data-same", "1"));
+    await page.waitForTimeout(1_500);
+    await expect(panel).toHaveAttribute("data-same", "1");
+    await expect(panel.getByTestId("new-messages-divider")).toBeVisible();
+    await expect(row).not.toHaveAttribute("data-unread", "true");
+
+    // Nobody has the order open while both come.
+    await page.goto("/admin/clients");
+    await comment(baseURL!, older.id, "ждёт про футболку", older.line2Id);
+    await comment(baseURL!, older.id, "ждёт про кружку", older.lineId);
+    await page.goto("/admin/inbox");
+    await expect(row).toContainText("ждёт про кружку");
+    await row.click();
+    await expect(panel).toContainText("ждёт про футболку");
+    await expect(panel).toContainText("ждёт про кружку");
+    await expect(activeLine).toHaveCount(0);
+    await expect(row).not.toHaveAttribute("data-unread", "true");
+    await page.context().close();
+  });
+
+  // ── typing while something is on its way ──
+
+  test("new messages come during an edit; what is typed after Enter stays, in the edit and in a new message", async ({
+    browser,
+    baseURL,
+  }) => {
+    const mine = await prisma.comment.create({ data: { orderId: newer.id, userId: creatorId, text: "первая версия" } });
+    const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
+    await commentsButton(page, newer.id).click();
+    const win = page.getByTestId("discussion-window");
+    await win.locator(`[data-comment-id="${mine.id}"]`).locator("xpath=..").getByRole("button", { name: "Изменить" }).click();
+    const edit = win.locator("textarea");
+    await edit.fill("вторая");
+    await comment(baseURL!, newer.id, "пришло во время правки");
+    await expect(win).toContainText("пришло во время правки", { timeout: 12_000 });
+    await expect(edit).toHaveValue("вторая");
+
+    // The answers of the server are held until the text is typed on.
+    let release = () => {};
+    const held = async () => {
+      let go = () => {};
+      const gate = new Promise<void>((r) => (go = r));
+      release = go;
+      await page.route(/\/api\/orders\/[^/]+\/comments(\/[^/?]+)?$/, async (route) => {
+        if (route.request().method() === "GET") return route.fallback();
+        const res = await route.fetch();
+        await gate;
+        await route.fulfill({ response: res });
+      });
+    };
+    await held();
+    await edit.press("Enter");
+    await edit.pressSequentially(" и третья");
+    release();
+    await expect(win.getByRole("button", { name: "Сохранить" })).toBeEnabled();
+    await expect(edit).toHaveValue("вторая и третья");
+    expect((await prisma.comment.findUniqueOrThrow({ where: { id: mine.id } })).text).toBe("вторая");
+    await edit.press("Enter");
+    await expect(edit).toHaveCount(0);
+    expect((await prisma.comment.findUniqueOrThrow({ where: { id: mine.id } })).text).toBe("вторая и третья");
+
+    await page.unrouteAll({ behavior: "wait" });
+    await held();
+    // How many times the message was ever on the screen.
+    await page.evaluate(() => {
+      const w = window as unknown as { __most: number };
+      w.__most = 0;
+      const count = () => {
+        const n = [...document.querySelectorAll("[data-comment-id]")].filter((b) => b.textContent === "Привет").length;
+        w.__most = Math.max(w.__most, n);
+      };
+      new MutationObserver(count).observe(document.body, { childList: true, subtree: true });
+    });
+    await composer(page).fill("Привет");
+    await composer(page).press("Enter");
+    await composer(page).pressSequentially(" как дела");
+    // A load brings the message before the answer to «Отправить» does.
+    await expect(win.locator("[data-comment-id]", { hasText: "Привет" })).toHaveCount(1, { timeout: 12_000 });
+    release();
+    await expect(composer(page)).toHaveValue("как дела");
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (window as unknown as { __most: number }).__most)).toBe(1);
+    await page.context().close();
+  });
+
+  test("a deleted comment, a deleted line, a text too long: said clearly, the text stays", async ({ browser }) => {
+    const answered = await prisma.comment.create({
+      data: { orderId: newer.id, userId: creatorId, text: "спросить", orderLineId: newer.lineId },
+    });
+    const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
+    await commentsButton(page, newer.id).click();
+    const win = page.getByTestId("discussion-window");
+    await win.locator(`[data-comment-id="${answered.id}"]`).locator("xpath=..").getByRole("button", { name: "Ответить" }).click();
+    await composer(page).fill("ответ не пропадёт");
+    // Deleted between two loads: the server refuses, the panel says why.
+    await page.waitForResponse((r) => r.url().includes(`/orders/${newer.id}/comments?`));
+    await prisma.comment.delete({ where: { id: answered.id } });
+    const refused = posted(page, newer.id);
+    await composer(page).press("Enter");
+    expect((await refused).status()).toBe(400);
+    await expect(win.getByRole("alert")).toContainText("Текст сохранён");
+    await expect(composer(page)).toHaveValue("ответ не пропадёт");
+    await expect(win.getByText("Ответ · Анна Тест")).toHaveCount(0);
+    await expect(win.getByTestId("thread-composer-row")).toContainText("Кружка белая");
+
+    await composer(page).fill("ы".repeat(1_001));
+    await expect(win.getByTestId("send-blocked-hint")).toContainText("1001 из 1000");
+    await expect(send(page)).toBeDisabled();
+    await composer(page).fill("ответ не пропадёт");
+    // The line goes too: the message is for the whole order.
+    await prisma.orderLine.delete({ where: { id: newer.lineId } });
+    await expect(win.getByTestId("thread-composer-row")).toContainText("Весь заказ", { timeout: 12_000 });
+    const sent = posted(page, newer.id);
+    await composer(page).press("Enter");
+    expect((await sent).status()).toBe(201);
+    expect(await prisma.comment.findFirst({ where: { orderId: newer.id, text: "ответ не пропадёт" } })).toMatchObject({ orderLineId: null });
+    await page.context().close();
+  });
+
+  test("a logout that fails keeps the page and the unsent text", async ({ browser }) => {
+    const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
+    await commentsButton(page, older.id).click();
+    await composer(page).fill("ещё не отправлено");
+    await page.getByTestId("discussion-close").click();
+    await page.route("**/api/auth/logout", (route) => route.fulfill({ status: 500, body: "{}" }));
+    await page.locator('header button[title="Выйти"]').click();
+    await expect(page.locator("[data-sonner-toast]")).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/orders/);
+    await commentsButton(page, older.id).click();
+    await expect(composer(page)).toHaveValue("ещё не отправлено");
+    await page.context().close();
+  });
+
+  // ── phone: × and «Back» ──
+
+  test("phone: a double press on × goes back once; turned sideways, × leaves nothing for «Back» to reopen", async ({
+    browser,
+    baseURL,
+  }) => {
+    await comment(baseURL!, older.id, "есть строка во «Входящих»");
+    const page = await open(browser, creatorId, "/admin/clients", { width: 390, height: 844 });
+    await page.goto(`/admin/orders?q=${digits}`);
+    const win = page.getByTestId("discussion-window");
+    const card = page.locator(`li[data-order-id="${older.id}"]`).getByRole("button", { name: /Внутренние комментарии/ });
+    await card.click();
+    await expect(composer(page)).toBeVisible();
+    await win.getByTestId("discussion-close").evaluate((el: HTMLElement) => {
+      el.click();
+      el.click();
+    });
+    await expect(win).toHaveCount(0);
+    await page.waitForTimeout(1_000);
+    await expect(page).toHaveURL(/\/admin\/orders/);
+
+    await page.goto("/admin/inbox");
+    await page.locator(`[data-inbox-row="me:${older.id}"]`).click();
+    await expect(composer(page)).toBeVisible();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(composer(page)).toBeVisible();
+    await win.getByTestId("discussion-close").click();
+    await expect(win).toHaveCount(0);
+    await page.goBack();
+    await page.waitForTimeout(1_000);
+    await expect(win).toHaveCount(0);
     await page.context().close();
   });
 });
