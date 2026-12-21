@@ -23,7 +23,7 @@ import {
 import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
-import type { SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
+import type { SheetFormat, SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
 import { BusinessCardSheetPreview } from "./BusinessCardSheetPreview";
 import { SheetPriceBlock } from "./SheetPriceBlock";
 import { cn } from "@/lib/utils";
@@ -52,6 +52,8 @@ export interface AdminBusinessCardRowPricing {
   totalSellPriceMdl: number;
   /** Run after rounding up to fill whole sheets. */
   quantity: number;
+  /** Business cards / flyers: the sheets really printed and the A4+ paper they take (`sheetsUsed` = the stored A4+ grid). */
+  printed?: { format: SheetFormat; sheets: number; a4Sheets: number };
   /** What the calculated price consists of (absent while the stored sold price is shown). */
   sheetPricing?: SheetLinePricing | null;
 }
@@ -409,10 +411,10 @@ export function AdminBusinessCardRowFields({
             priced={pricing.pricePerSheetMdl > 0}
             quantity={pricing.quantity}
             pricing={pricing.sheetPricing}
-            sheets={{ count: pricing.sheetsUsed, format: "A4+" }}
+            sheets={{ count: pricing.printed?.sheets ?? pricing.sheetsUsed, format: pricing.printed?.format ?? "A4+" }}
             manualTotalMdl={manualTotalMdl}
             dealerView={dealerView}
-            stock={paper ? { have: paper.stockSheets, need: pricing.sheetsUsed, unit: "A4+" } : null}
+            stock={paper ? { have: paper.stockSheets, need: pricing.printed?.a4Sheets ?? pricing.sheetsUsed, unit: "A4+" } : null}
             t={t}
           />
         ) : (

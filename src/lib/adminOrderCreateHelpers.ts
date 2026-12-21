@@ -251,7 +251,6 @@ export type ResolvedAdminOrderLine = {
   businessCardExtras?: {
     sheetPaperId: string;
     businessCardLineData: Prisma.InputJsonValue;
-    sheetsUsed: number;
     /** Order edit: the workshop's sheet the line keeps (`OrderLine.workshopSheet`); absent = the default. */
     workshopSheet?: string | null;
   };
@@ -438,7 +437,6 @@ export async function resolveAdminOrderLineProducts(
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
       businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
-      sheetsUsed: res.sheetsUsed,
     };
   } else if (sheetProductType === "postcard") {
     if (!line.postcard) throw new AdminOrderResolveError("postcard_details_required");
@@ -465,7 +463,6 @@ export async function resolveAdminOrderLineProducts(
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
       businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
-      sheetsUsed: res.sheetsUsed,
     };
   } else if (sheetProductType) {
     const res = await resolveSheetProductLine({
@@ -482,7 +479,6 @@ export async function resolveAdminOrderLineProducts(
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
       businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
-      sheetsUsed: res.sheetsUsed,
     };
   }
   // Staff «ручная цена»: stored on the line so it survives edits (`manualSheetLinePrice.ts`).

@@ -435,7 +435,6 @@ export async function resolveLinesForAdminOrderUpdate(
       businessCardExtras: {
         sheetPaperId: res.sheetPaperId,
         businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
-        sheetsUsed: res.sheetsUsed,
       },
     };
   }
@@ -492,8 +491,6 @@ export function applyStoredLinePricesToResolved(
     r.businessCardExtras = {
       ...r.businessCardExtras,
       businessCardLineData: priced as unknown as Prisma.InputJsonValue,
-      // An unchanged postcard keeps its sheet, so the write-off follows it.
-      sheetsUsed: priced.sheetsUsed,
     };
   });
 

@@ -365,7 +365,8 @@ import {
 } from "@/lib/businessCard/businessCardSheetLayout";
 import { isBusinessCardPackRun } from "@/lib/businessCard/businessCardLinePricing";
 import { defaultSheetPaperId, sheetPaperAfterTypeChange, sheetPaperGsm } from "@/lib/businessCard/defaultSheetPaper";
-import { priceSheetRun, sheetLinePricingOf, type SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
+import { priceSheetRun, sheetLinePricingOf, SHEET_FORMAT_SPECS, type SheetFormat, type SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { SHOP_BC_PACKS } from "@/lib/storefront/businessCards";
 import {
   STICKER_SHEET_DEFAULTS,
@@ -374,6 +375,7 @@ import {
   isStickerSheetPaper,
   stickerCutModeOf,
   stickerLineKaymaMm,
+  sheetLinePaperSheets,
   stickerRoundSheets,
   stickerSheetsForQuantity,
   type StickerSheetSettings,
@@ -1064,8 +1066,10 @@ interface BcStoredPricing {
   pricePerSheetMdl: number;
   /** Pieces per sheet the line was laid out with. */
   cardsPerSheet: number;
-  /** Postcards: the sheet it was laid out on. */
+  /** Postcards: the sheet it is printed on (the price's, or the workshop's «Лист»). */
   postcardFormat?: PostcardSheetFormat;
+  /** Business cards / flyers: the sheets it is printed on, not the stored A4+ grid. */
+  printed?: { format: SheetFormat; sheets: number; a4Sheets: number };
   /** Sticker sheets: shape / cut / format (and the cut made, kayma, «Пакет файлов») the price was sold with. */
   sticker?: { shape: string; cut: boolean; format: string; cutMode?: string; kaymaMm?: number; pooled?: boolean } | null;
   /** Postcards: what drove the sold price (`postcardPricingKey`). */
@@ -2465,6 +2469,8 @@ function bcSlotPricing(
   totalSellPriceMdl: number;
   /** Run after rounding up to fill whole sheets. */
   quantity: number;
+  /** Business cards / flyers: the sheets really printed (`sheetsUsed` is the stored A4+ grid). */
+  printed?: { format: SheetFormat; sheets: number; a4Sheets: number };
   /** What the calculated price consists of (absent while the stored sold price is shown). */
   sheetPricing?: SheetLinePricing | null;
   /** A3+-only paper without a two-side price. */
@@ -2473,16 +2479,25 @@ function bcSlotPricing(
   const geo = bcSlotGeometry(a, paperById);
   if (!geo || !isSheetProductType(a.productType)) return null;
   const { paper, layout, quantity, sheetsUsed } = geo;
+  const { bleedCm } = sheetProductConfig(a.productType);
+  /** The grid on the sheet really printed, for the preview. */
+  const gridOn = (format: SheetFormat): BusinessCardSheetLayout =>
+    computeBusinessCardSheetLayout({
+      sheetWidthCm: SHEET_FORMAT_SPECS[format].widthCm,
+      sheetHeightCm: SHEET_FORMAT_SPECS[format].heightCm,
+      ...sheetFootprintFromTrim(geo.trim.trimWidthCm, geo.trim.trimHeightCm, bleedCm),
+    });
 
   const st = bcStoredFor(a, geo.trim, quantity);
   if (st) {
     return {
-      layout,
+      layout: st.printed?.format === "A3+" ? gridOn("A3+") : layout,
       sheetsUsed,
       cardsPerSheet: layout.cardsPerSheet,
       quantity,
       pricePerSheetMdl: st.pricePerSheetMdl,
       totalSellPriceMdl: st.totalSellPriceMdl,
+      printed: st.printed,
     };
   }
 
@@ -2555,13 +2570,15 @@ function bcSlotPricing(
   });
   if (!price) return null;
   return {
-    layout,
+    layout: price.priced && price.sheet.format === "A3+" ? gridOn("A3+") : layout,
     sheetsUsed,
     cardsPerSheet: layout.cardsPerSheet,
     quantity,
     pricePerSheetMdl: price.totalMdl / sheetsUsed,
     totalSellPriceMdl: price.totalMdl,
-    sheetPricing: price.priced ? sheetLinePricingOf(price) : null,
+    ...(price.priced
+      ? { sheetPricing: sheetLinePricingOf(price), printed: { format: price.sheet.format, sheets: price.sheet.sheets, a4Sheets: price.sheet.a4Sheets } }
+      : { sheetPricing: null }),
   };
 }
 
@@ -3846,6 +3863,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             largeFormatLineData?: unknown;
             sheetPaperId?: string | null;
             businessCardLineData?: unknown;
+            /** Staff only: the workshop's «Лист». */
+            workshopSheet?: string | null;
             dtfLineData?: unknown;
             uvLineData?: unknown;
             sublimationLineData?: unknown;
@@ -4254,6 +4273,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.bcSides = bcd.sides;
                 base.lfCustomerType = bcd.customerType;
                 const trim = businessCardTrimSize(bcd);
+                // An unchanged run keeps the workshop's sheet (`workshopSheetAfterEdit`).
+                const printed = effectiveSheetLine(pt, bcd, line.workshopSheet);
                 base.bcPresetId = bcd.presetId ?? "custom";
                 base.bcTrimWidthStr = String(trim.widthCm);
                 base.bcTrimHeightStr = String(trim.heightCm);
@@ -4276,7 +4297,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   totalSellPriceMdl: sold.totalMdl,
                   pricePerSheetMdl: sold.perSheetMdl,
                   cardsPerSheet: bcd.cardsPerSheet,
-                  postcardFormat: bcd.postcard?.figuredCut ? undefined : bcd.postcard?.format,
+                  postcardFormat: bcd.postcard?.figuredCut ? undefined : printed.postcard?.format,
+                  printed:
+                    pt === "business_card" || pt === "flyer"
+                      ? { format: printed.printSheet?.format ?? "A4+", sheets: printed.sheetsUsed, a4Sheets: sheetLinePaperSheets(printed) }
+                      : undefined,
                   sticker: bcd.stickerSheet
                     ? {
                         shape: bcd.stickerSheet.shape,
