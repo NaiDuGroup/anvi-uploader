@@ -47,7 +47,7 @@ describe("board card of a pack", () => {
       createElement(ServerLocaleProvider, { locale: "ru" }, createElement(BoardLineFacts, { line: boardLine() })),
     ).replace(/<!-- -->/g, "");
     expect(html).toContain("Пакет: 16 макетов · 2 набора · 64 шт · 8 листов");
-    expect(html).toContain("В файле уже все 8 листов — печатать 1 раз");
+    expect(html).toContain("каждый скачанный файл печатать 1 раз (всего 8 листов)");
     expect(html).toContain("Каждый набор на своих листах");
     expect(html).toContain("Листы 1–4 из 8");
     expect(html).toContain("8 макетов · 32 шт · листы 5–8");

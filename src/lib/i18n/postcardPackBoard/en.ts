@@ -32,7 +32,7 @@ export const postcardPackBoardEn: PostcardPackBoardDictionary = {
   building: "Building…",
   buildingPart: (part) => `Building file ${part}…`,
   resume: (sheet) => `Continue from sheet ${sheet}`,
-  printOnce: (n) => (n === 1 ? "The file holds 1 sheet — print it once" : `The file already holds all ${countEn(n, "sheet", "sheets")} — print it once`),
+  printOnce: (n) => `All copies are already in the layout: print every downloaded file once (${countEn(n, "sheet", "sheets")} in all)`,
   partsDone: (files, n) => `${countEn(files, "file", "files")} already hold all ${countEn(n, "sheet", "sheets")} — print each file once, in order`,
   failed: "The layout could not be built. Please try again",
   noFile: "The line has no files",

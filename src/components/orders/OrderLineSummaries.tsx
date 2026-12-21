@@ -657,6 +657,9 @@ export interface SpecFile {
   pageCount: number | null;
 }
 
+/** More files than this with different settings: one line per setting, not per file (their names are in the file list). */
+const FILE_SPECS_MAX_ROWS = 12;
+
 export function OrderFileSpecs({
   files,
   t,
@@ -741,7 +744,7 @@ export function OrderFileSpecs({
     </span>
   );
 
-  if (compact) {
+  if (compact || (!allSame && files.length > FILE_SPECS_MAX_ROWS)) {
     const seen = new Set<string>();
     const combos = files.filter((f) => {
       const key = `${f.color}|${f.paperType ?? ""}|${f.copies}`;

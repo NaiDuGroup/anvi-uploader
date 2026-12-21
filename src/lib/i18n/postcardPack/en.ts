@@ -93,7 +93,7 @@ export const postcardPackEn: PostcardPackDictionary = {
   archiveOther: "Stickers and large format: use the «File batch» buttons above",
   sizeMissing: "Set the card size",
   lockedName: (designs, pieces) => `Pack: ${n1(designs, "design", "designs")} · ${pieces} pcs`,
-  badFiles: (n) => `${n1(n, "file does", "files do")} not fit — remove them or take a corrected archive`,
+  badFiles: (n) => `${n1(n, "file does", "files do")} not fit — remove ${n === 1 ? "it" : "them"} or take a corrected archive`,
   badFilesSizeHint: "If there are many of them, check the card size",
   badFilesAll: "No file fits — check the card size or take another archive",
   removeBad: (n) => (n === 1 ? "Remove this file" : `Remove these files (${n})`),

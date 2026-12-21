@@ -98,7 +98,7 @@ export const postcardPackRo: PostcardPackDictionary = {
   archiveOther: "Stickere și format mare — cu butoanele «Pachet de fișiere» de mai sus",
   sizeMissing: "Indicați mărimea cartonașului",
   lockedName: (designs, pieces) => `Pachet: ${n1(designs, "machetă", "machete")} · ${pieces} buc.`,
-  badFiles: (n) => `${n1(n, "fișier nu se potrivește", "fișiere nu se potrivesc")} — scoateți-le sau luați arhiva corectată`,
+  badFiles: (n) => `${n1(n, "fișier nu se potrivește", "fișiere nu se potrivesc")} — scoateți-${n === 1 ? "l" : "le"} sau luați arhiva corectată`,
   badFilesSizeHint: "Dacă sunt multe, verificați mărimea cartonașului",
   badFilesAll: "Niciun fișier nu se potrivește — verificați mărimea cartonașului sau luați altă arhivă",
   removeBad: (n) => (n === 1 ? "Scoate acest fișier" : `Scoate aceste fișiere (${n})`),

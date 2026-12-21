@@ -8118,7 +8118,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           data-testid="card-pack-unconfirmed"
           className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
         >
-          <span className="font-medium">{slotArtworkName(s)}</span>. {t.postcardPack.unconfirmed(copies, backs)}
+          <span className="font-medium">{slotArtworkName(s)}</span>: {t.postcardPack.unconfirmed(copies, backs)}
         </p>
       ) : null;
     });

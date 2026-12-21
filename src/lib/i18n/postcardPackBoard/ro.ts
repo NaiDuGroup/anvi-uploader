@@ -34,7 +34,7 @@ export const postcardPackBoardRo: PostcardPackBoardDictionary = {
   building: "Se pregătește…",
   buildingPart: (part) => `Se pregătește fișierul ${part}…`,
   resume: (sheet) => `Continuă de la foaia ${sheet}`,
-  printOnce: (n) => (n === 1 ? "Fișierul are 1 foaie — se tipărește o singură dată" : `Fișierul are deja toate cele ${countRo(n, "foaie", "foi")} — se tipărește o singură dată`),
+  printOnce: (n) => `Toate copiile sunt deja în machetă: fiecare fișier descărcat se tipărește o singură dată (în total ${countRo(n, "foaie", "foi")})`,
   partsDone: (files, n) => `În ${countRo(files, "fișier", "fișiere")} sunt deja toate cele ${countRo(n, "foaie", "foi")} — fiecare fișier se tipărește o singură dată, în ordine`,
   failed: "Macheta nu a putut fi pregătită. Încercați din nou",
   noFile: "Poziția nu are fișiere",
