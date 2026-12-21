@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GET_AGAIN_MS, RESCUE_AFTER_MS, RESCUE_SOON_MS, SLOW_AFTER_MS, chunkAgainUrl, createChunkRescue, type ChunkTag } from "./chunkRescue";
+import { GET_AGAIN_MS, RESCUE_AFTER_MS, RESCUE_SOON_MS, OWN_HOST_AFTER_MS, SLOW_AFTER_MS, chunkAgainUrl, createChunkRescue, onOtherHost, type ChunkTag } from "./chunkRescue";
 
 const SRC = "https://x.test/_next/static/chunks/12-ab.js?dpl=d1";
 const tag = (src = SRC): ChunkTag => ({ src, isConnected: true });
@@ -29,6 +29,61 @@ describe("chunkAgainUrl", () => {
   it("keeps the deployment and changes the address", () => {
     expect(chunkAgainUrl(SRC, 2)).toBe(`${SRC}&again=2`);
     expect(chunkAgainUrl("/a.js", 1)).toBe("/a.js?again=1");
+  });
+});
+
+describe("onOtherHost", () => {
+  it("each of our two sites has the other; nowhere else", () => {
+    expect(onOtherHost("https://print.anvi.md/_next/static/chunks/1.js?dpl=d1&again=1", "https://print.anvi.md/mug")).toBe("https://anvi.md/_next/static/chunks/1.js?dpl=d1&again=1");
+    expect(onOtherHost("/api/mug-products", "https://anvi.md/studio/mug?new=1")).toBe("https://print.anvi.md/api/mug-products");
+    expect(onOtherHost("/a.js", "http://localhost:3000/mug")).toBeNull();
+    expect(onOtherHost("/a.js", "https://x-git-y.vercel.app/mug")).toBeNull();
+  });
+});
+
+describe("past a dead connection through the other host", () => {
+  /** Safari, Firefox: without credentials the page's own host is on the same dead connection. */
+  function sites(there: () => Promise<Response>, own: () => Promise<Response> = () => never()) {
+    const asked: string[] = [];
+    const ran: string[] = [];
+    const r = createChunkRescue({
+      fetch: (url, init = {}) => {
+        if (init.credentials !== "omit") return never();
+        asked.push(url);
+        return url.startsWith("https://there.test") ? there() : own();
+      },
+      otherHost: (url) => url.replace("x.test", "there.test"),
+      run: (code) => void ran.push(code),
+    });
+    return { r, asked, ran };
+  }
+
+  it("the chunk comes from there, the page's own host is not asked", async () => {
+    const s = sites(async () => js("there"));
+    s.r.watch(tag());
+    await vi.advanceTimersByTimeAsync(RESCUE_AFTER_MS + 60_000);
+    expect(s.ran).toEqual(["there"]);
+    expect(s.asked).toEqual(["https://there.test/_next/static/chunks/12-ab.js?dpl=d1&again=1"]);
+  });
+
+  it("not found or refused there: the page's own host at once; silent there: a little later", async () => {
+    for (const [there, wait] of [
+      [async () => new Response("gone", { status: 404 }), 0],
+      [async () => Promise.reject(new Error("refused")), 0],
+      [() => never(), OWN_HOST_AFTER_MS],
+    ] as const) {
+      const s = sites(there, async () => js("own"));
+      s.r.watch(tag());
+      await vi.advanceTimersByTimeAsync(RESCUE_AFTER_MS + wait);
+      expect(s.ran).toEqual(["own"]);
+    }
+  });
+
+  it("a GET as well", async () => {
+    const s = sites(async () => new Response("sizes"));
+    const got = s.r.get("https://x.test/api/mug-products");
+    await vi.advanceTimersByTimeAsync(GET_AGAIN_MS);
+    expect(await (await got).text()).toBe("sizes");
   });
 });
 

@@ -3,9 +3,9 @@
  * site; when that connection dies silently (seen live on print.anvi.md,
  * 2026-12-21), every request on it waits — the chunk, a second request for the
  * same chunk, a page reload too — until the browser finds out by itself.
- * A request without credentials goes over a connection of its own and answers
- * at once, so a chunk still pending after `RESCUE_AFTER_MS` is fetched that way
- * and run; webpack resolves the waiting `import()` whichever tag brought the
+ * Our other host serves the same files and has a connection of its own in every
+ * browser (one without credentials to the same host has it in Chrome only), so a
+ * chunk still pending after `RESCUE_AFTER_MS` is fetched from there and run; webpack resolves the waiting `import()` whichever tag brought the
  * code, and ignores a chunk that comes twice.
  *
  * The first request is never cancelled: on a slow phone it may be on its way.
@@ -23,10 +23,44 @@ export const SLOW_AFTER_MS = 3000;
 const PING_AGAIN_MS = 5000;
 const NEXT_ROUND_MS = 14_000;
 const MAX_ROUNDS = 4;
+/** The other host is silent too: the page's own is asked as well. */
+export const OWN_HOST_AFTER_MS = 4000;
 /** How long a GET may take before it is asked for over the other connection as well. */
 export const GET_AGAIN_MS = 2500;
 const PING_URL = "/favicon-16x16.png";
 const CHUNK_PATH = "/_next/static/chunks/";
+
+/** One deployment behind both; each has its own certificate, so browsers never share a connection between them. */
+const OTHER_HOST: Record<string, string> = { "print.anvi.md": "anvi.md", "anvi.md": "print.anvi.md", "www.anvi.md": "print.anvi.md" };
+
+/** The same address on our other host; null where there is none (previews, local). */
+export function onOtherHost(url: string, page: string): string | null {
+  const u = new URL(url, page);
+  const host: string | undefined = OTHER_HOST[u.host];
+  if (!host) return null;
+  u.host = host;
+  return u.href;
+}
+
+/** The first answer of two requests; the second goes out when the first fails or takes `wait` ms. Fails when both do. */
+function either(first: () => Promise<Response>, second: () => Promise<Response>, wait: number): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    let lost = 0;
+    let asked = false;
+    const again = () => {
+      if (asked) return;
+      asked = true;
+      clearTimeout(late);
+      second().then(resolve, fail);
+    };
+    const fail = (e: unknown) => (++lost === 2 ? reject(e) : again());
+    const late = setTimeout(again, wait);
+    first().then((r) => {
+      clearTimeout(late);
+      resolve(r);
+    }, fail);
+  });
+}
 
 /** What the rescue needs of a script tag. */
 export interface ChunkTag {
@@ -38,6 +72,8 @@ export interface ChunkTag {
 
 export interface RescueEnv {
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
+  /** `onOtherHost` for this page. */
+  otherHost?: (url: string) => string | null;
   /** Runs the code of the chunk `src`. */
   run: (code: string, src: string) => void;
 }
@@ -69,9 +105,22 @@ export function createChunkRescue(env: RescueEnv) {
     void round([...pending].filter(([tag, p]) => waiting(tag) && p.rounds < MAX_ROUNDS && p.next <= Date.now() + 1000).map(([tag]) => tag), false);
   }
 
+  /** Past the usual connection. Without credentials: the answer is the same for everybody. */
+  function past(url: string, signal?: AbortSignal): Promise<Response> {
+    const own = () => env.fetch(url, { credentials: "omit", signal });
+    const other: string | null = env.otherHost?.(url) ?? null;
+    if (!other) return own();
+    const there = async () => {
+      const r = await env.fetch(other, { credentials: "omit", signal });
+      if (!r.ok) throw new Error(`${r.status} ${other}`);
+      return r;
+    };
+    return either(there, own, OWN_HOST_AFTER_MS);
+  }
+
   async function copy(tag: ChunkTag, n: number, signal: AbortSignal): Promise<void> {
     try {
-      const r = await env.fetch(chunkAgainUrl(tag.src, n), { credentials: "omit", signal });
+      const r = await past(chunkAgainUrl(tag.src, n), signal);
       if (!r.ok || !/javascript/.test(r.headers.get("content-type") ?? "")) return;
       const code: string = await r.text();
       if (!waiting(tag)) return;
@@ -127,31 +176,15 @@ export function createChunkRescue(env: RescueEnv) {
     now: (): Promise<void> => round([...pending.keys()].filter(waiting), true),
     /**
      * A GET with the same answer for everybody, not kept waiting by a dead
-     * connection: asked again without credentials when it takes long or fails.
+     * connection: asked again past it, without credentials, when it takes long or fails.
      */
-    get(url: string): Promise<Response> {
-      return new Promise((resolve, reject) => {
-        let lost = 0;
-        let asked = false;
-        const again = () => {
-          if (asked) return;
-          asked = true;
-          clearTimeout(late);
-          env.fetch(url, { credentials: "omit" }).then(resolve, fail);
-        };
-        const fail = (e: unknown) => (++lost === 2 ? reject(e) : again());
-        const late = setTimeout(again, silent ? 0 : GET_AGAIN_MS);
-        env.fetch(url).then((r) => {
-          clearTimeout(late);
-          resolve(r);
-        }, fail);
-      });
-    },
+    get: (url: string): Promise<Response> => either(() => env.fetch(url), () => past(url), silent ? 0 : GET_AGAIN_MS),
   };
 }
 
 const browser = createChunkRescue({
   fetch: (url, init) => fetch(url, init),
+  otherHost: (url) => onOtherHost(url, window.location.href),
   run: (code, src) => {
     const url: string = URL.createObjectURL(new Blob([code, `\n//# sourceURL=${src}`], { type: "text/javascript" }));
     const el = document.createElement("script");

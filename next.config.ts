@@ -36,6 +36,12 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         ],
       },
+      // Asked for from our other site when a browser's connection to its own is dead (`chunkRescue`).
+      // `*` lets a page read only the answer without cookies: the public one.
+      ...["mug", "notebook", "pen"].map((kind) => ({
+        source: `/api/${kind}-products`,
+        headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+      })),
     ];
   },
   allowedDevOrigins:["192.168.100.246", "192.168.0.42", "localhost"],
