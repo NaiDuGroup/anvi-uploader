@@ -66,3 +66,19 @@ export function busyTransition(wasBusy: boolean, busy: boolean, open: boolean): 
   if (!wasBusy) return { wasBusy: false, refocus: false };
   return { wasBusy: false, refocus: open };
 }
+
+/** A dialog drawn over `root` (opened later, so later in the document) that is on screen: Esc is for it first. */
+export function hasDialogAbove(root: HTMLElement): boolean {
+  return Array.from(document.querySelectorAll<HTMLElement>(MODAL_DIALOG_SELECTOR)).some(
+    (d) =>
+      !root.contains(d) &&
+      Boolean(root.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      d.getClientRects().length > 0,
+  );
+}
+
+/** The focus fell to nowhere (a pressed button was disabled): back to `el`. */
+export function refocusIfLost(el: HTMLElement | null): void {
+  const active = document.activeElement;
+  if (!active || active === document.body || (active instanceof HTMLButtonElement && active.disabled)) el?.focus({ preventScroll: true });
+}

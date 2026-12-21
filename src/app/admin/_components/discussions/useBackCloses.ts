@@ -23,8 +23,9 @@ export function windowEntryOnTop(): boolean {
  * Phones: the browser's «Back» closes the full-screen window, not the page
  * under it. An extra history entry with the same address stands for the window
  * (Next.js patches `pushState` and restores such an entry from its cache).
- * Returns the close function for × and Esc: it goes the same way back, so no
- * dead entry is left.
+ * Returns the close function for × and Esc: it goes the same way back, once, so
+ * no dead entry is left — also after a turn of the phone made the window narrower
+ * than the screen.
  */
 export function useBackCloses(active: boolean, onClose: () => void): () => void {
   const onCloseRef = useRef(onClose);
@@ -33,16 +34,28 @@ export function useBackCloses(active: boolean, onClose: () => void): () => void 
   }, [onClose]);
 
   useEffect(() => {
-    if (!active) return;
     // Already there: React's double mount in dev, or one window replaced by another.
-    if (!markOnTop()) window.history.pushState({ [MARK]: true }, "");
-    const onPop = () => onCloseRef.current();
+    if (active && !markOnTop()) window.history.pushState({ [MARK]: true }, "");
+  }, [active]);
+
+  useEffect(() => {
+    // Only a step back from our entry is about the window.
+    let ours = markOnTop();
+    const onPop = () => {
+      if (ours && !markOnTop()) onCloseRef.current();
+      ours = markOnTop();
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [active]);
 
+  const leaving = useRef(false);
   return useCallback(() => {
-    if (active && markOnTop()) window.history.back();
-    else onCloseRef.current();
-  }, [active]);
+    if (!markOnTop()) onCloseRef.current();
+    else if (!leaving.current) {
+      // The entry goes a moment later: a second press must not go one more step back.
+      leaving.current = true;
+      window.history.back();
+    }
+  }, []);
 }

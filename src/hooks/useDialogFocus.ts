@@ -54,11 +54,17 @@ function refocusParentWhenRemoved(el: HTMLElement, parent: HTMLElement): void {
   const stop = window.setTimeout(() => obs.disconnect(), 15_000);
 }
 
+/** Open dialogs in the order they were opened: only the last one keeps Tab. */
+const openDialogs: RefObject<HTMLElement | null>[] = [];
+
 /**
  * Modal focus management: on open, focus moves into the dialog (`initialFocus`
- * selector inside it, else the first focusable); Tab / Shift+Tab stay inside;
- * on close, focus goes back to the element that had it before (the trigger) —
+ * selector inside it, else the first focusable); Tab / Shift+Tab stay inside
+ * the top-most open dialog; on close, focus goes back to the element that had it before (the trigger) —
  * or, when that is gone, into the dialog underneath (if any).
+ *
+ * `companion`: selector of something outside that belongs to the Tab round while
+ * it is on screen (a notice in the corner over the dialog).
  *
  * `busy`: while a request runs the buttons are disabled and focus falls to
  * <body>; when `busy` ends with the dialog still open, focus is put back.
@@ -69,7 +75,7 @@ function refocusParentWhenRemoved(el: HTMLElement, parent: HTMLElement): void {
  */
 export function useDialogFocus(
   ref: RefObject<HTMLElement | null>,
-  opts: { open?: boolean; initialFocus?: string; busy?: boolean } = {},
+  opts: { open?: boolean; initialFocus?: string; busy?: boolean; companion?: string } = {},
   /**
    * Where focus goes back on close when the opener is gone by then (e.g. a menu item: pass the
    * menu's trigger). Read when the dialog opens; empty → the element focused before the dialog.
@@ -79,6 +85,7 @@ export function useDialogFocus(
   const open = opts.open ?? true;
   const initialFocus = opts.initialFocus;
   const busy = opts.busy ?? false;
+  const companion = opts.companion;
 
   useEffect(() => {
     if (!open) return;
@@ -93,11 +100,21 @@ export function useDialogFocus(
       initialTarget(root, initialFocus).focus({ preventScroll: true });
     }, 0);
 
+    openDialogs.push(ref);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
+      if (e.key !== "Tab" || openDialogs[openDialogs.length - 1] !== ref) return;
       const el = ref.current;
       if (!el) return;
       const els = focusables(el);
+      const beside = companion ? document.querySelector<HTMLElement>(companion) : null;
+      if (beside) {
+        // Two places in the document, one round: every step is made here.
+        els.push(...focusables(beside));
+        const at = els.indexOf(document.activeElement as HTMLElement);
+        e.preventDefault();
+        els[(at < 0 ? (e.shiftKey ? els.length - 1 : 0) : at + (e.shiftKey ? -1 : 1) + els.length) % els.length]?.focus();
+        return;
+      }
       if (els.length === 0) {
         e.preventDefault();
         return;
@@ -121,6 +138,7 @@ export function useDialogFocus(
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
+      openDialogs.splice(openDialogs.lastIndexOf(ref), 1);
       // Undone before the focus was moved (React's double mount in dev, a dependency that changed at
       // once): there is nothing to give back. Moving the focus here would put it into this very
       // dialog, and the next run would no longer see the opener.
@@ -133,7 +151,7 @@ export function useDialogFocus(
         focusIntoDialog(parent);
       }
     };
-  }, [open, initialFocus, ref, returnFocusRef]);
+  }, [open, initialFocus, companion, ref, returnFocusRef]);
 
   // Busy → idle with the dialog still open (e.g. the request failed): focus back into the dialog.
   const wasBusy = useRef(false);

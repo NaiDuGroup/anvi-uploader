@@ -1,18 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { BodyPortal } from "@/components/BodyPortal";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
-import { useDialogFocus, useEscapeToClose } from "@/hooks/useDialogFocus";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { FULL_SCREEN_WINDOW_QUERY, ORDER_COLUMN_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { hasUnsent } from "@/lib/comments/composerDrafts";
+import { claimEscape, hasDialogAbove } from "@/lib/dialogStack";
 import { cn } from "@/lib/utils";
 import { readDraft, useDiscussions } from "@/stores/useDiscussions";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { OrderDiscussion } from "./OrderDiscussion";
 import { useBackCloses } from "./useBackCloses";
 
-type WindowProps = Omit<ComponentProps<typeof OrderDiscussion>, "columns" | "className" | "onClose" | "onViewerChange"> & {
+type WindowProps = Omit<ComponentProps<typeof OrderDiscussion>, "columns" | "className" | "onClose"> & {
   onClose: () => void;
 };
 
@@ -26,7 +27,6 @@ export default function DiscussionWindow(props: WindowProps) {
   const { t } = useLanguageStore();
   const ref = useRef<HTMLDivElement>(null);
   const columns = useMediaQuery(ORDER_COLUMN_QUERY);
-  const [viewerOpen, setViewerOpen] = useState(false);
   const { orderId, channel } = props;
   const fullScreen = useMediaQuery(FULL_SCREEN_WINDOW_QUERY);
   const close = useBackCloses(fullScreen, props.onClose);
@@ -41,23 +41,39 @@ export default function DiscussionWindow(props: WindowProps) {
       ? "[data-discussion-composer]"
       : '[data-testid="discussion-close"]',
   );
-  useDialogFocus(ref, { initialFocus });
-  const onEscape = useCallback(() => {
+  useDialogFocus(ref, { initialFocus, companion: '[data-testid="discussion-notice"]' });
+  // While the window is open Esc is never for the form under it. Photo and file viewers and open
+  // menus take the key before anybody else (`window`, capture phase).
+  const layerRef = useRef<HTMLDivElement>(null);
+  const onEscape = () => {
     if (!hasUnsent(readDraft(orderId, channel))) close();
-  }, [close, orderId, channel]);
-  // Esc pressed inside belongs to the window: a form of the page under it must not close by it.
+  };
+  // Pressed inside: first the field (a list of names, an answer, an edit), then the window.
   const onKeyDown = (e: ReactKeyboardEvent) => {
-    if (e.key !== "Escape" || viewerOpen) return;
+    if (e.key !== "Escape") return;
     e.nativeEvent.stopPropagation();
     if (!e.defaultPrevented) onEscape();
   };
-  // The focus is nowhere (on <body>): the window still closes.
-  useEscapeToClose(onEscape, { disabled: viewerOpen });
+  // Pressed anywhere else (the focus fell to <body> after «Отправить» or a click beside).
+  const onEscapeRef = useRef(onEscape);
+  useEffect(() => {
+    onEscapeRef.current = onEscape;
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const layer = layerRef.current;
+      if (!layer || layer.contains(e.target as Node) || hasDialogAbove(layer)) return;
+      if (claimEscape(e)) onEscapeRef.current();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
   const number = props.orderNumber ? `#${String(props.orderNumber).padStart(4, "0")}` : "";
   return (
     <BodyPortal>
       {/* Above the page's own dialogs (z-50…60): a notice can open it over a form. */}
       <div
+        ref={layerRef}
         className="fixed inset-0 z-[65] flex justify-end"
         data-testid="discussion-window"
         data-unsaved="ignore"
@@ -72,7 +88,7 @@ export default function DiscussionWindow(props: WindowProps) {
           tabIndex={-1}
           className={cn("relative h-full w-full bg-white shadow-2xl outline-none", columns ? "max-w-[1040px]" : "sm:max-w-[640px]")}
         >
-          <OrderDiscussion {...props} onClose={close} columns={columns} onViewerChange={setViewerOpen} />
+          <OrderDiscussion {...props} onClose={close} columns={columns} />
         </div>
       </div>
     </BodyPortal>
