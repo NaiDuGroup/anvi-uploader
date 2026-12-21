@@ -33,6 +33,14 @@ export type DraftEdit = {
   orderLineId: string | null;
 };
 
+/** A message on its way to the server: out of the composer until the answer comes. */
+export type Outgoing = {
+  text: string;
+  reply: DraftReply | null;
+  photos: PhotoDraft[];
+  lineId: string | null;
+};
+
 export type ComposerDraft = {
   text: string;
   /** Line thread the message goes to; null = «Весь заказ», undefined = not settled yet (the thread on screen). */
@@ -41,8 +49,8 @@ export type ComposerDraft = {
   edit: DraftEdit | null;
   photos: PhotoDraft[];
   photoError: string | null;
-  /** The message is on its way (also when the panel was closed meanwhile). */
-  sending: boolean;
+  /** The message on its way (also when the panel was closed meanwhile); one at a time. */
+  sending: Outgoing | null;
   /** Just moved here from the client chat: the field takes the focus once. */
   moved: boolean;
 };
@@ -54,7 +62,7 @@ export const EMPTY_DRAFT: ComposerDraft = {
   edit: null,
   photos: [],
   photoError: null,
-  sending: false,
+  sending: null,
   moved: false,
 };
 
@@ -87,23 +95,27 @@ export function openingLine(draft: ComposerDraft | undefined, requested: string 
   return own === requested ? requested : null;
 }
 
-/** What went out with one send. */
-export type SentParts = { text: string; replyId: string | null };
-
-/** What was typed before or after the sent text; a text rewritten in the middle stays whole. */
-function typedMeanwhile(now: string, sent: string): string {
-  if (now.startsWith(sent)) return now.slice(sent.length).trimStart();
-  if (now.endsWith(sent)) return now.slice(0, now.length - sent.length).trimEnd();
-  return now;
+/** «Отправить»: the composer is empty at once, what is typed from now on is the next message. `lineId`: where this one goes. */
+export function startSend(d: ComposerDraft, lineId: string | null): ComposerDraft {
+  const sending: Outgoing = { text: d.text, reply: d.reply, photos: d.photos, lineId };
+  return { ...d, text: "", reply: null, photos: [], photoError: null, lineId: undefined, sending };
 }
 
-/** After the server took the message: only what was sent goes, a text typed meanwhile stays. */
-export function afterSend(d: ComposerDraft, sent: SentParts): ComposerDraft {
+/** The server took it. Another message (another user, a draft forgotten meanwhile) is left alone. */
+export function afterSend(d: ComposerDraft, sent: Outgoing): ComposerDraft {
+  return d.sending === sent ? { ...d, sending: null } : d;
+}
+
+/** The server did not take it: back into the composer, before what was typed since. */
+export function sendFailed(d: ComposerDraft, sent: Outgoing, { photosGone = false } = {}): ComposerDraft {
+  if (d.sending !== sent) return d;
   return {
     ...d,
-    sending: false,
-    text: typedMeanwhile(d.text, sent.text),
-    reply: d.reply?.id === sent.replyId ? null : d.reply,
+    sending: null,
+    text: d.text.trim() === "" ? sent.text : joinDraftTexts(sent.text, d.text),
+    reply: sent.reply ?? d.reply,
+    photos: photosGone ? d.photos : [...sent.photos, ...d.photos],
+    lineId: sent.lineId,
   };
 }
 
@@ -132,7 +144,7 @@ export function withLiveTargets(d: ComposerDraft, commentIds: ReadonlySet<string
   return next;
 }
 
-/** Text moved from the client chat goes after what is already written in the comments. */
-export function joinDraftTexts(existing: string, moved: string): string {
-  return [existing.trim(), moved.trim()].filter(Boolean).join(" ");
+/** The later text goes after the earlier one. */
+export function joinDraftTexts(first: string, then: string): string {
+  return [first.trim(), then.trim()].filter(Boolean).join(" ");
 }

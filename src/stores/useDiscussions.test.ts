@@ -8,8 +8,10 @@ import { inboxRu } from "@/lib/i18n/inbox/ru";
 import { isTooLong } from "@/lib/comments/composerDrafts";
 import { DISCUSSION_PHOTOS_PER_MESSAGE, PENDING_PHOTO_MAX_AGE_MS } from "@/lib/discussions/photos";
 import {
+  beginSend,
   bindDiscussionsTo,
   draftPhotoActions,
+  endSend,
   logoutWithDrafts,
   moveDraftToComments,
   readDraft,
@@ -162,6 +164,32 @@ describe("unsent messages in the store", () => {
       expect(d).toMatchObject({ text: "не потеряйся", photos: [{ status: "done", fileName: "a.png" }] });
       expect(d.photos[0].key).not.toBe(first);
     }
+  });
+
+  it("one message at a time; a refused one is back in the draft, also with its panel closed", async () => {
+    draftPhotoActions(ORDER, "client").addFiles([photo("a.png")], inboxRu);
+    await settle();
+    updateDraft(ORDER, "client", (d) => ({ ...d, text: "да" }));
+    const sent = beginSend(ORDER, "client")!;
+    expect(sent).toMatchObject({ text: "да", photos: [{ fileName: "a.png" }] });
+    expect(readDraft(ORDER, "client")).toMatchObject({ text: "", photos: [] });
+    updateDraft(ORDER, "client", (d) => ({ ...d, text: "Когда" }));
+    // Enter again before the answer: nothing goes, nothing is lost.
+    expect(beginSend(ORDER, "client")).toBeNull();
+    expect(readDraft(ORDER, "client").text).toBe("Когда");
+    endSend(ORDER, "client", sent, "failed");
+    expect(readDraft(ORDER, "client")).toMatchObject({ text: "да Когда", photos: [{ fileName: "a.png" }], sending: null });
+    endSend(ORDER, "client", beginSend(ORDER, "client")!, "sent");
+    expect(useDiscussions.getState().drafts).toEqual({});
+    expect(discarded).toEqual([]);
+  });
+
+  it("a send refused after another user signed in does not hand them the text", () => {
+    updateDraft(ORDER, "comments", (d) => ({ ...d, text: "моё" }));
+    const sent = beginSend(ORDER, "comments")!;
+    bindDiscussionsTo("someone-else");
+    endSend(ORDER, "comments", sent, "failed");
+    expect(useDiscussions.getState().drafts).toEqual({});
   });
 
   it("another user in the same tab sees nothing of the previous one", () => {

@@ -6,7 +6,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Send, MessageSquareLock } from "lucide-react";
+import { Loader2, Send, MessageSquareLock } from "lucide-react";
 import { ClientChatIcon, CLIENT_CHAT_TONE } from "@/components/discussions/channelIcons";
 import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
 import { looksLikeInternalNote } from "@/lib/comments/mentions";
@@ -14,6 +14,7 @@ import type { ClientMessageDTO } from "@/lib/clientMessages";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import type { AttachmentDTO } from "@/lib/discussions/photos";
+import { photoPayload } from "@/components/discussions/photoDraftActions";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import {
@@ -27,9 +28,9 @@ import {
 import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
 import { formatClockTime, lastMessageId } from "@/lib/comments/readReceipts";
 import { chatSeenQuery, onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
-import { afterSend, isTooLong, MESSAGE_MAX_CHARS } from "@/lib/comments/composerDrafts";
+import { isTooLong, MESSAGE_MAX_CHARS } from "@/lib/comments/composerDrafts";
 import { refocusIfLost } from "@/lib/dialogStack";
-import { useComposerDraft, useConversationOnScreen } from "@/stores/useDiscussions";
+import { beginSend, endSend, useComposerDraft, useConversationOnScreen } from "@/stores/useDiscussions";
 import { firstNewId, NewDivider, PanelHeader } from "./discussions/PanelParts";
 
 /** Panel of the client-facing message channel (separate from internal comments). */
@@ -77,7 +78,9 @@ export default function ClientMessagePanel({
   const [readBefore, setReadBefore] = useState<{ orderId: string; at: string | null } | null>(null);
   /** The messages on screen, for the next load's `seen` / `through`. */
   const shownRef = useRef<ClientMessage[]>([]);
-  shownRef.current = messages;
+  useEffect(() => {
+    shownRef.current = messages;
+  }, [messages]);
   const lastSeenSentRef = useRef(false);
   /** The first answer arrived: only then «no messages yet» may show (not while loading). */
   const [loadedOnce, setLoadedOnce] = useState(false);
@@ -105,7 +108,9 @@ export default function ClientMessagePanel({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const onLoadedRef = useRef(onLoaded);
-  onLoadedRef.current = onLoaded;
+  useEffect(() => {
+    onLoadedRef.current = onLoaded;
+  }, [onLoaded]);
   /** The first load somebody looked at reads the chat: the «Входящие» counter refreshes once. */
   const notifiedRef = useRef(false);
 
@@ -175,42 +180,40 @@ export default function ClientMessagePanel({
     setGuardOpen(false);
     // Kept longer than the server keeps an unsent upload: send the photos up again first.
     if (refreshStalePhotos()) return;
-    const sent = { text, replyId: null };
-    updateMyDraft({ sending: true });
+    const sent = beginSend(orderId, "client");
+    if (!sent) return;
     setSendError(null);
+    // Sent by the button: on to the next message (no keyboard over the messages on a phone).
+    if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => refocusIfLost(inputRef.current));
     try {
       const res = await fetch(`/api/orders/${orderId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: trimmed,
-          attachments: photos.payload(),
+          text: sent.text.trim(),
+          attachments: photoPayload(sent.photos),
           // Writing = having seen the chat up to its newest message on screen.
           seenThrough: messages.length ? messages[messages.length - 1].createdAt : undefined,
         }),
       });
       if (res.ok) {
+        endSend(orderId, "client", sent, "sent");
         const msg = (await res.json()) as ClientMessage;
         stick.forceNext();
         // A load may have brought it already.
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
         // Answered: «Входящие» (list + counters) and the nav counter refresh now.
         notifyInboxCountChanged();
-        // On the store, not on this panel: it may be closed by now.
-        updateMyDraft((d) => afterSend(d, sent));
-        photos.clear();
       } else if (res.status === 409) {
+        endSend(orderId, "client", sent, "photosGone");
         setSendError(t.inbox.photoAlreadySent);
-        photos.clear();
       } else {
+        endSend(orderId, "client", sent, "failed");
         setSendError(await friendlyErrorText(res, locale));
       }
     } catch {
+      endSend(orderId, "client", sent, "failed");
       setSendError(await friendlyErrorText(null, locale));
-    } finally {
-      updateMyDraft((d) => (d.sending ? { ...d, sending: false } : d));
-      // Sent by the button: on to the next message (no keyboard over the messages on a phone).
-      if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => refocusIfLost(inputRef.current));
     }
   };
 
@@ -407,7 +410,7 @@ export default function ClientMessagePanel({
             )}
           />
           <Button size="sm" onClick={() => void handleSend()} disabled={!canSend} aria-label={t.cabinet.messageSend}>
-            <Send className="h-4 w-4" />
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </Button>
         </div>
         <SendBlockedHint reason={tooLong ? t.inbox.textTooLong(text.trim().length, MESSAGE_MAX_CHARS) : photos.blockedReason} className="-mt-2 px-4 pb-2 text-right" />

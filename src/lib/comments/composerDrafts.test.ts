@@ -9,10 +9,13 @@ import {
   isTooLong,
   MESSAGE_MAX_CHARS,
   openingLine,
+  sendFailed,
+  startSend,
   withLiveTargets,
   type ComposerDraft,
   type DraftReply,
 } from "./composerDrafts";
+import type { PhotoDraft } from "@/components/discussions/photoDraftActions";
 
 const draft = (d: Partial<ComposerDraft>): ComposerDraft => ({ ...EMPTY_DRAFT, ...d });
 const reply = (orderLineId: string | null): DraftReply => ({ id: "c1", userId: "u", userName: "Виктор", snippet: "…", orderLineId });
@@ -27,7 +30,8 @@ describe("what counts as unsent", () => {
     expect(hasUnsent(draft({ edit: edit("было") }))).toBe(false);
     expect(hasUnsent(draft({ edit: edit("стало") }))).toBe(true);
     expect(isIdleDraft(EMPTY_DRAFT)).toBe(true);
-    expect(isIdleDraft(draft({ sending: true }))).toBe(false);
+    expect(isIdleDraft(startSend(draft({ text: "а" }), null))).toBe(false);
+    expect(hasUnsent(startSend(draft({ text: "а" }), null))).toBe(false);
   });
 });
 
@@ -46,18 +50,35 @@ describe("the thread a kept draft opens on", () => {
   });
 });
 
-describe("after the server took the message", () => {
-  it("only what was sent goes; a text typed meanwhile stays", () => {
-    const sent = { text: "готово", replyId: "c1" };
-    expect(isIdleDraft(afterSend(draft({ text: "готово", reply: reply(null), sending: true }), sent))).toBe(true);
-    expect(afterSend(draft({ text: "готово и ещё", sending: true }), sent)).toMatchObject({ text: "и ещё", sending: false });
-    expect(afterSend(draft({ text: "Ещё: готово", sending: true }), sent).text).toBe("Ещё:");
-    // Rewritten in the middle: nobody can tell what is new, nothing is cut.
-    expect(afterSend(draft({ text: "гото-во", sending: true }), sent).text).toBe("гото-во");
+const photo = (localId: string): PhotoDraft => ({ localId, previewUrl: "", fileName: localId, status: "done", progress: 1 });
+
+describe("a message on its way", () => {
+  const start = (d: Partial<ComposerDraft>, lineId: string | null = null) => {
+    const sent = startSend(draft(d), lineId);
+    return { d: sent, out: sent.sending! };
+  };
+  it("the composer is empty at once; what is typed meanwhile is the next message, whatever it looks like", () => {
+    const { d, out } = start({ text: "ок", reply: reply("l1"), photos: [photo("a")], lineId: "l1" }, "l1");
+    expect(d).toMatchObject({ text: "", reply: null, photos: [], lineId: undefined });
+    expect(isIdleDraft(afterSend(d, out))).toBe(true);
+    for (const typed of ["около пяти", "Когда", "ок", "ок и ещё"]) expect(afterSend({ ...d, text: typed }, out).text).toBe(typed);
   });
-  it("a photo alone takes no text with it", () => {
-    expect(afterSend(draft({ text: "подпись", sending: true }), { text: "", replyId: null }).text).toBe("подпись");
+  it("refused: everything comes back, before what was typed since", () => {
+    const { d, out } = start({ text: "ок ", reply: reply("l1"), photos: [photo("a")] }, "l1");
+    expect(sendFailed(d, out)).toMatchObject({ text: "ок ", reply: { id: "c1" }, lineId: "l1", photos: [{ localId: "a" }], sending: null });
+    const typed = { ...d, text: "около пяти", photos: [photo("b")], lineId: "l2" };
+    expect(sendFailed(typed, out)).toMatchObject({ text: "ок около пяти", lineId: "l1", photos: [{ localId: "a" }, { localId: "b" }] });
+    expect(sendFailed(typed, out, { photosGone: true }).photos.map((p) => p.localId)).toEqual(["b"]);
   });
+  it("an answer about a message this draft does not know changes nothing (another user signed in)", () => {
+    const { out } = start({ text: "чужое" });
+    const mine = draft({ text: "моё" });
+    expect(sendFailed(mine, out)).toBe(mine);
+    expect(afterSend(mine, out)).toBe(mine);
+  });
+});
+
+describe("after the server took a changed comment", () => {
   it("a saved edit closes; what was typed after Enter stays an open, unsaved one", () => {
     const d = draft({ edit: edit("стало и ещё") });
     expect(afterEditSaved(draft({ edit: edit("стало ") }), "c2", "стало ", "стало").edit).toBeNull();

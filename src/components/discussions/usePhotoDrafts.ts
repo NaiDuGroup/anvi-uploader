@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import type { DiscussionChannel } from "@/lib/discussions/photos";
+import { DISCUSSION_PHOTOS_PER_MESSAGE, type DiscussionChannel } from "@/lib/discussions/photos";
 import type { InboxDictionary } from "@/lib/i18n/inbox/types";
 import {
   imageFilesOf,
@@ -65,6 +65,8 @@ export function usePhotoComposer(drafts: PhotoDraft[], error: string | null, act
 
   const uploading = drafts.some((d) => d.status === "preparing" || d.status === "uploading");
   const failed = drafts.some((d) => d.status === "error");
+  // A message that came back joined the photos added since.
+  const tooMany = drafts.length > DISCUSSION_PHOTOS_PER_MESSAGE;
   return {
     drafts,
     error,
@@ -84,10 +86,10 @@ export function usePhotoComposer(drafts: PhotoDraft[], error: string | null, act
     dropProps,
     dragging,
     uploading,
-    failed,
+    failed: failed || tooMany,
     readyCount: drafts.filter((d) => d.status === "done").length,
     /** Why «Send» is disabled because of photos (shown next to it), or null. */
-    blockedReason: uploading ? t.photoUploading : failed ? t.photoFixFailed : null,
+    blockedReason: uploading ? t.photoUploading : failed ? t.photoFixFailed : tooMany ? t.photoTooMany(DISCUSSION_PHOTOS_PER_MESSAGE) : null,
   };
 }
 

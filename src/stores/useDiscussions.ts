@@ -5,12 +5,16 @@ import { create } from "zustand";
 import { photoDraftActions, type PhotoDraftActions } from "@/components/discussions/photoDraftActions";
 import { usePhotoComposer } from "@/components/discussions/usePhotoDrafts";
 import {
+  afterSend,
   draftKey,
   EMPTY_DRAFT,
   isIdleDraft,
   joinDraftTexts,
+  sendFailed,
+  startSend,
   type ComposerDraft,
   type DraftChannel,
+  type Outgoing,
 } from "@/lib/comments/composerDrafts";
 import { forgetMentionableStaff } from "@/lib/comments/mentionableStaffClient";
 import type { Conversation } from "@/lib/comments/notices";
@@ -98,6 +102,21 @@ export function draftPhotoActions(orderId: string, channel: DraftChannel): Photo
   );
 }
 
+/** Take the message out of the composer to send it. Null = one is on its way already (a second Enter). */
+export function beginSend(orderId: string, channel: DraftChannel, lineId: string | null = null): Outgoing | null {
+  if (readDraft(orderId, channel).sending) return null;
+  updateDraft(orderId, channel, (d) => startSend(d, lineId));
+  return readDraft(orderId, channel).sending;
+}
+
+/** The answer came. On the store, not on a panel: it may be closed or show another order by now. */
+export function endSend(orderId: string, channel: DraftChannel, sent: Outgoing, result: "sent" | "failed" | "photosGone"): void {
+  updateDraft(orderId, channel, (d) =>
+    result === "sent" ? afterSend(d, sent) : sendFailed(d, sent, { photosGone: result === "photosGone" }),
+  );
+  if (result !== "failed") for (const p of sent.photos) URL.revokeObjectURL(p.previewUrl);
+}
+
 /** The unsent message of a conversation and its photos, for the panel that shows it. */
 export function useComposerDraft(orderId: string, channel: DraftChannel, t: InboxDictionary) {
   const draft = useDiscussions((s) => s.drafts[draftKey(orderId, channel)] ?? EMPTY_DRAFT);
@@ -151,7 +170,9 @@ export async function logoutWithDrafts(logout: () => Promise<Response | null>): 
 }
 
 function forgetDrafts(): void {
-  for (const d of Object.values(useDiscussions.getState().drafts)) for (const p of d.photos) URL.revokeObjectURL(p.previewUrl);
+  for (const d of Object.values(useDiscussions.getState().drafts)) {
+    for (const p of [...d.photos, ...(d.sending?.photos ?? [])]) URL.revokeObjectURL(p.previewUrl);
+  }
   useDiscussions.setState({ drafts: {}, target: null });
 }
 

@@ -26,15 +26,14 @@ function findParentDialog(closing: HTMLElement | null): HTMLElement | null {
   return parentDialogFor(Array.from(document.querySelectorAll<HTMLElement>(MODAL_DIALOG_SELECTOR)), closing);
 }
 
-/** Focus into a dialog: its first control, else the dialog itself. */
+/**
+ * Focus into a dialog, on the dialog itself: its first control is often ×, and
+ * an Enter meant for something else would close a form and lose what is typed.
+ */
 function focusIntoDialog(parent: HTMLElement): void {
-  const target = focusables(parent)[0];
-  if (target) {
-    target.focus({ preventScroll: true });
-  } else {
-    if (!parent.hasAttribute("tabindex")) parent.setAttribute("tabindex", "-1");
-    parent.focus({ preventScroll: true });
-  }
+  if (!parent.hasAttribute("tabindex")) parent.setAttribute("tabindex", "-1");
+  parent.style.outline = "none";
+  parent.focus({ preventScroll: true });
 }
 
 /**
@@ -54,14 +53,19 @@ function refocusParentWhenRemoved(el: HTMLElement, parent: HTMLElement): void {
   const stop = window.setTimeout(() => obs.disconnect(), 15_000);
 }
 
-/** Open dialogs in the order they were opened: only the last one keeps Tab. */
-const openDialogs: RefObject<HTMLElement | null>[] = [];
+/** Open dialogs in the order they were opened: only the last one keeps Tab and moves the focus. */
+const openDialogs: { ref: RefObject<HTMLElement | null>; returnTo: HTMLElement | null }[] = [];
+
+function isTopDialog(ref: RefObject<HTMLElement | null>): boolean {
+  return openDialogs[openDialogs.length - 1]?.ref === ref;
+}
 
 /**
  * Modal focus management: on open, focus moves into the dialog (`initialFocus`
  * selector inside it, else the first focusable); Tab / Shift+Tab stay inside
  * the top-most open dialog; on close, focus goes back to the element that had it before (the trigger) —
- * or, when that is gone, into the dialog underneath (if any).
+ * or, when that is gone, into the dialog underneath (if any). A dialog that closes under another
+ * one leaves the focus where it is.
  *
  * `companion`: selector of something outside that belongs to the Tab round while
  * it is on screen (a notice in the corner over the dialog).
@@ -89,20 +93,20 @@ export function useDialogFocus(
 
   useEffect(() => {
     if (!open) return;
-    let returnTo: HTMLElement | null = returnFocusRef?.current ?? null;
+    const me = { ref, returnTo: returnFocusRef?.current ?? null };
     let root: HTMLElement | null = null;
     const timer = window.setTimeout(() => {
       root = ref.current;
       if (!root) return;
       const active = document.activeElement as HTMLElement | null;
-      if (!returnTo && active && !root.contains(active) && active !== document.body) returnTo = active;
+      if (!me.returnTo && active && !root.contains(active) && active !== document.body) me.returnTo = active;
       if (root.contains(document.activeElement)) return;
       initialTarget(root, initialFocus).focus({ preventScroll: true });
     }, 0);
 
-    openDialogs.push(ref);
+    openDialogs.push(me);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Tab" || openDialogs[openDialogs.length - 1] !== ref) return;
+      if (e.key !== "Tab" || !isTopDialog(ref)) return;
       const el = ref.current;
       if (!el) return;
       const els = focusables(el);
@@ -138,11 +142,18 @@ export function useDialogFocus(
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
-      openDialogs.splice(openDialogs.lastIndexOf(ref), 1);
+      const onTop = isTopDialog(ref);
+      openDialogs.splice(openDialogs.indexOf(me), 1);
       // Undone before the focus was moved (React's double mount in dev, a dependency that changed at
       // once): there is nothing to give back. Moving the focus here would put it into this very
       // dialog, and the next run would no longer see the opener.
       if (!root) return;
+      const { returnTo } = me;
+      if (!onTop) {
+        // The one above was opened from here: later it gives the focus back to where this one would.
+        for (const d of openDialogs) if (d.returnTo && root.contains(d.returnTo)) d.returnTo = returnTo;
+        return;
+      }
       const parent = findParentDialog(root);
       if (returnTo && returnTo.isConnected) {
         returnTo.focus({ preventScroll: true });
@@ -160,7 +171,7 @@ export function useDialogFocus(
     wasBusy.current = next.wasBusy;
     if (!next.refocus) return;
     const root = ref.current;
-    if (root && !root.contains(document.activeElement)) initialTarget(root, initialFocus).focus({ preventScroll: true });
+    if (root && isTopDialog(ref) && !root.contains(document.activeElement)) initialTarget(root, initialFocus).focus({ preventScroll: true });
   }, [busy, open, initialFocus, ref]);
 }
 

@@ -5,19 +5,19 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { X, Send, Pencil, Trash2, Check, Reply } from "lucide-react";
+import { X, Loader2, Send, Pencil, Trash2, Check, Reply } from "lucide-react";
 import { InternalCommentsIcon } from "@/components/discussions/channelIcons";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import { messagePreviewText, type AttachmentDTO } from "@/lib/discussions/photos";
+import { photoPayload } from "@/components/discussions/photoDraftActions";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import { commentAudience, recipientChips, type AudienceOrder } from "@/lib/comments/audience";
 import {
   afterEditSaved,
-  afterSend,
   hasUnsent,
   isEditChanged,
   isTooLong,
@@ -27,7 +27,7 @@ import {
   type DraftReply,
 } from "@/lib/comments/composerDrafts";
 import { refocusIfLost } from "@/lib/dialogStack";
-import { readDraft, updateDraft, useComposerDraft, useConversationOnScreen } from "@/stores/useDiscussions";
+import { beginSend, endSend, readDraft, updateDraft, useComposerDraft, useConversationOnScreen } from "@/stores/useDiscussions";
 import { resolvedLineIds, threadSummaries, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
 import { notifyLineThreadsChanged } from "@/lib/comments/openThreadEvent";
 import {
@@ -598,16 +598,19 @@ export default function CommentPanel({
     (text.trim().length > 0 || photos.readyCount > 0) && !tooLong && !photos.uploading && !photos.failed && !sending;
 
   const handleSend = async () => {
-    const trimmed = text.trim();
     if (!canSend) {
       if (photos.uploading) setActionError(t.inbox.photoUploading);
       return;
     }
     // Kept longer than the server keeps an unsent upload: send the photos up again first.
     if (refreshStalePhotos()) return;
-    const sent = { text, replyId: replyDraft?.id ?? null };
-    updateMyDraft({ sending: true });
+    const sent = beginSend(orderId, "comments", replyDraft ? replyDraft.orderLineId : targetLine);
+    if (!sent) return;
+    const trimmed = sent.text.trim();
     setActionError(null);
+    setMention(null);
+    // Sent by the button: on to the next message (no keyboard over the messages on a phone).
+    if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => refocusIfLost(inputRef.current));
     try {
       const res = await fetch(`/api/orders/${orderId}/comments`, {
         method: "POST",
@@ -615,13 +618,14 @@ export default function CommentPanel({
         body: JSON.stringify({
           text: trimmed,
           mentionedUserIds: mentionedIdsIn(trimmed, staff),
-          replyToId: replyDraft?.id ?? null,
-          attachments: photos.payload(),
+          replyToId: sent.reply?.id ?? null,
+          attachments: photoPayload(sent.photos),
           // A reply stays in the original's thread (the server enforces it too).
-          orderLineId: replyDraft ? replyDraft.orderLineId : targetLine,
+          orderLineId: sent.lineId,
         }),
       });
       if (res.ok) {
+        endSend(orderId, "comments", sent, "sent");
         const msg: CommentMessage = await res.json();
         stick.forceNext();
         outdateLoads();
@@ -629,28 +633,24 @@ export default function CommentPanel({
         setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
         // Answered: «Входящие» (list + counters) and the nav counter refresh now.
         notifyInboxCountChanged();
-        // On the store, not on this panel: it may be closed by now.
-        updateMyDraft((d) => afterSend(d, sent));
-        setMention(null);
-        photos.clear();
         // The new state: a resolved line thread is open again, the writer takes part in the order.
         void fetchComments();
       } else if (res.status === 409) {
+        endSend(orderId, "comments", sent, "photosGone");
         setActionError(t.inbox.photoAlreadySent);
-        photos.clear();
-      } else if (res.status === 400 && (await isTargetGone(res))) {
-        // Deleted since the last load: a new one takes it out of the draft.
-        await fetchComments();
-        setActionError(t.inbox.sendTargetGone);
       } else {
-        setActionError(await friendlyErrorText(res, locale));
+        endSend(orderId, "comments", sent, "failed");
+        if (res.status === 400 && (await isTargetGone(res))) {
+          // Deleted since the last load: a new one takes it out of the draft.
+          await fetchComments();
+          setActionError(t.inbox.sendTargetGone);
+        } else {
+          setActionError(await friendlyErrorText(res, locale));
+        }
       }
     } catch {
+      endSend(orderId, "comments", sent, "failed");
       setActionError(await friendlyErrorText(null, locale));
-    } finally {
-      updateMyDraft((d) => (d.sending ? { ...d, sending: false } : d));
-      // Sent by the button: on to the next message (no keyboard over the messages on a phone).
-      if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => refocusIfLost(inputRef.current));
     }
   };
 
@@ -1184,7 +1184,7 @@ export default function CommentPanel({
             className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-gold"
           />
           <Button size="sm" onClick={handleSend} disabled={!canSend} aria-label={t.cabinet.messageSend}>
-            <Send className="w-4 h-4" />
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="w-4 h-4" />}
           </Button>
         </div>
         <SendBlockedHint reason={tooLong ? tooLongText(text) : photos.blockedReason} className="-mt-2 px-4 pb-1 text-right" />

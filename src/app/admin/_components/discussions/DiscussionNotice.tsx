@@ -49,6 +49,9 @@ export function DiscussionNotice() {
   );
 }
 
+/** The caret stays in the field somebody types in: the window that opens gives the focus back there. */
+const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
+
 function NoticeCard({ notice, more, raised }: { notice: InboxNotice; more: number; raised: boolean }) {
   const { t } = useLanguageStore();
   const router = useRouter();
@@ -125,6 +128,7 @@ function NoticeCard({ notice, more, raised }: { notice: InboxNotice; more: numbe
         <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <button
             type="button"
+            onMouseDown={keepFocus}
             onClick={answer}
             data-testid="discussion-notice-reply"
             className="inline-flex h-9 items-center rounded-lg bg-gray-900 px-3.5 text-sm font-semibold text-white transition-colors hover:bg-gray-700"
@@ -143,6 +147,7 @@ function NoticeCard({ notice, more, raised }: { notice: InboxNotice; more: numbe
       </div>
       <button
         type="button"
+        onMouseDown={keepFocus}
         onClick={dismiss}
         aria-label={t.inbox.noticeClose}
         title={t.inbox.noticeClose}

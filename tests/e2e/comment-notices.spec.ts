@@ -657,6 +657,60 @@ test.describe("comment notices", () => {
     await page.context().close();
   });
 
+  test("the window closes over a form: the caret is back in its field, never on ×", async ({
+    browser,
+    baseURL,
+  }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    const { field, win } = await windowOverForm(page, baseURL!, "вернуться в поле");
+    await page.keyboard.press("Escape");
+    await expect(win).toHaveCount(0);
+    await expect(field).toBeFocused();
+
+    // No field had the focus: Enter meant for nobody must not press the form's ×.
+    await field.evaluate((el: HTMLElement) => el.blur());
+    await comment(baseURL!, older.id, "фокуса не было");
+    await pollNow(page);
+    await page.getByTestId("discussion-notice-reply").click();
+    await expect(win).toContainText("фокуса не было");
+    await page.keyboard.press("Escape");
+    await expect(win).toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    await expect(field).toHaveValue("Новая фирма SRL");
+
+    await page.context().close();
+  });
+
+  test("a form that closes under the window (its save is done) does not take the caret", async ({ browser, baseURL }) => {
+    const page = await open(browser, creatorId, "/admin/clients");
+    await page.getByRole("button", { name: /Новый клиент|Добавить клиента/ }).first().click();
+    const form = page.getByRole("dialog", { name: "Новый клиент" });
+    const win = page.getByTestId("discussion-window");
+    await page.waitForTimeout(3_000);
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    await page.route("**/api/admin/clients", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await gate;
+      await route.fulfill({ status: 201, json: { id: "00000000-0000-4000-8000-000000000000", kind: "INDIVIDUAL", phone: "+37369000999" } });
+    });
+    await form.locator("input[type=tel]").first().fill("+37369000999");
+    await form.getByRole("button", { name: "Сохранить" }).click();
+    await comment(baseURL!, older.id, "пока сохраняется");
+    await pollNow(page);
+    await page.getByTestId("discussion-notice-reply").click();
+    await expect(win).toContainText("пока сохраняется");
+    await composer(page).pressSequentially("пишу ");
+    release();
+    await expect(form).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await expect(composer(page)).toBeFocused();
+    await page.keyboard.type("дальше");
+    await expect(composer(page)).toHaveValue("пишу дальше");
+    await page.context().close();
+  });
+
   // ── threads ──
 
   test("one line's thread on screen: a tag on another line rings, stays red, and «Ответить» switches to it", async ({
@@ -790,7 +844,7 @@ test.describe("comment notices", () => {
     });
     await composer(page).fill("Привет");
     await composer(page).press("Enter");
-    await composer(page).pressSequentially(" как дела");
+    await composer(page).pressSequentially("как дела");
     // A load brings the message before the answer to «Отправить» does.
     await expect(win.locator("[data-comment-id]", { hasText: "Привет" })).toHaveCount(1, { timeout: 12_000 });
     release();
@@ -799,6 +853,68 @@ test.describe("comment notices", () => {
     expect(await page.evaluate(() => (window as unknown as { __most: number }).__most)).toBe(1);
     await page.context().close();
   });
+
+  for (const chat of ["comments", "client"] as const) {
+    test(`${chat}: what is typed during a send is the next message; a refused one comes back before it, also with the window closed`, async ({
+      browser,
+    }) => {
+      const page = await open(browser, creatorId, `/admin/orders?q=${digits}`);
+      const button =
+        chat === "comments"
+          ? commentsButton(page, newer.id)
+          : page.locator(`tr[data-order-id="${newer.id}"]`).getByRole("button", { name: "Чат с клиентом" });
+      const count = (text: string) =>
+        chat === "comments"
+          ? prisma.comment.count({ where: { orderId: newer.id, text } })
+          : prisma.clientMessage.count({ where: { orderId: newer.id, text } });
+      const win = page.getByTestId("discussion-window");
+      let answer = () => {};
+      let posts = 0;
+      const hold = async (refuse: boolean) => {
+        await page.unrouteAll({ behavior: "wait" });
+        const gate = new Promise<void>((r) => (answer = r));
+        await page.route(/\/api\/orders\/[^/]+\/(comments|messages)$/, async (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          posts += 1;
+          const res = refuse ? null : await route.fetch();
+          await gate;
+          await (res ? route.fulfill({ response: res }) : route.fulfill({ status: 500, json: { error: "x" } }));
+        });
+      };
+      await button.click();
+      for (const [sent, typed] of [
+        ["ок", "около пяти"],
+        ["да", "Когда"],
+      ]) {
+        await hold(false);
+        await composer(page).fill(sent);
+        posts = 0;
+        await composer(page).press("Enter");
+        await composer(page).press("Enter");
+        await composer(page).fill(typed);
+        const done = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(newer.id));
+        answer();
+        await done;
+        await page.waitForTimeout(300);
+        await expect(composer(page)).toHaveValue(typed);
+        expect(posts).toBe(1);
+        expect(await count(sent)).toBe(1);
+      }
+
+      await hold(true);
+      await composer(page).fill("не ушло");
+      await composer(page).press("Enter");
+      await composer(page).fill("а это потом");
+      await win.getByTestId("discussion-close").click();
+      await expect(win).toHaveCount(0);
+      answer();
+      await page.waitForTimeout(500);
+      await button.click();
+      await expect(composer(page)).toHaveValue("не ушло а это потом");
+      expect(await count("не ушло")).toBe(0);
+      await page.context().close();
+    });
+  }
 
   test("a deleted comment, a deleted line, a text too long: said clearly, the text stays", async ({ browser }) => {
     const answered = await prisma.comment.create({
