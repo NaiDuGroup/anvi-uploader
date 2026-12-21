@@ -127,6 +127,7 @@ interface Order {
   shippedAt?: string | null;
   files: OrderFile[];
   commentCount: number;
+  /** Unread comments FOR the reader (`comments/audience.ts`): red badge, else grey `commentCount`. */
   unreadCommentCount: number;
   /** Red «@» chip: the reader has an unseen mention in this order's comments. */
   hasUnseenMention?: boolean;
@@ -134,7 +135,7 @@ interface Order {
   lineThreads?: Record<string, { count: number; resolved: boolean }>;
   /** Total messages in the separate client-facing channel. */
   clientMessageCount: number;
-  /** Client (customer-authored) messages unread by the current staff user. */
+  /** Unread messages of the client FOR the reader (same rule). */
   unreadClientMessageCount: number;
   comments: OrderComment[];
   /**
@@ -369,7 +370,6 @@ interface OrdersState {
   updateOrder: (id: string, data: UpdateOrderInput) => Promise<OrderStatusWriteOutcome | null>;
   deleteOrder: (id: string) => Promise<void>;
   createAdminOrder: (data: CreateAdminOrderInput) => Promise<void>;
-  markAllCommentsRead: () => Promise<void>;
 }
 
 export const useOrdersStore = create<OrdersState>((set, get) => {
@@ -923,37 +923,6 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
       const res = await fetch(`/api/orders/${id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Failed to delete order");
       await get().fetchOrders(true);
-    },
-
-    markAllCommentsRead: async () => {
-      const { orders, workshopOrders } = get();
-      const unreadIds = [
-        ...orders.filter((o) => o.unreadCommentCount > 0 || o.unreadClientMessageCount > 0),
-        ...workshopOrders.filter((o) => o.unreadCommentCount > 0 || o.unreadClientMessageCount > 0),
-      ]
-        .map((o) => o.id)
-        .filter((id, i, arr) => arr.indexOf(id) === i);
-
-      if (unreadIds.length === 0) return;
-
-      // Optimistic update — zero out badges immediately so the UI feels instant.
-      const zero = (list: Order[]): Order[] =>
-        list.map((o) =>
-          o.unreadCommentCount > 0 || o.unreadClientMessageCount > 0
-            ? { ...o, unreadCommentCount: 0, unreadClientMessageCount: 0 }
-            : o,
-        );
-      set((s) => ({ orders: zero(s.orders), workshopOrders: zero(s.workshopOrders) }));
-
-      try {
-        await fetch("/api/orders/mark-all-read", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ orderIds: unreadIds }),
-        });
-      } catch {
-        // Background failure: the next poll will re-sync the correct counts.
-      }
     },
 
     createAdminOrder: async (data: CreateAdminOrderInput) => {

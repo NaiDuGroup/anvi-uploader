@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { Check, CheckCircle2, GitBranch, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { PRODUCT_TYPE_ICONS, lineTypeLabel, type LineTypeKey } from "@/lib/productTypeIcons";
-import { threadLineLabel, type ThreadEvent, type ThreadLine, type ThreadSummary } from "@/lib/comments/threads";
+import { threadLineLabel, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
 
 type T = TranslationDictionary;
 export type Lang = "ru" | "ro" | "en";
@@ -21,11 +20,6 @@ export function lineLabel(line: ThreadLine, t: T, lang: Lang): string {
   return threadLineLabel(line, lang, typeLabelOf(line, t), t.inbox.lineWord);
 }
 
-/** «Стр. 2 · Кружка MC…» for the chips (the full label is their tooltip). */
-export function lineChipLabel(line: ThreadLine, t: T, lang: Lang): string {
-  return threadLineLabel(line, lang, typeLabelOf(line, t), t.inbox.lineWordShort, 14);
-}
-
 /** Note time in the app language; the date too when it is not today («15.12 18:37»). */
 export function eventTime(iso: string, lang: Lang, now = new Date()): string {
   const d = new Date(iso);
@@ -36,114 +30,24 @@ export function eventTime(iso: string, lang: Lang, now = new Date()): string {
   return `${date} ${time}`;
 }
 
-/**
- * Chip row under the panel header: «Весь заказ» + one chip per line thread
- * that has messages (count; resolved ones greyed «решено»). Scrolls
- * sideways; padding keeps the active ring inside the scroll box.
- */
-export function ThreadChips({
-  t,
-  lang,
-  lines,
-  summaries,
-  total,
-  active,
-  onChange,
-}: {
-  t: T;
-  lang: Lang;
-  lines: readonly ThreadLine[];
-  summaries: readonly ThreadSummary[];
-  total: number;
-  active: string | null;
-  onChange: (lineId: string | null) => void;
-}) {
-  const byId = new Map(lines.map((l) => [l.id, l]));
-  // The active line stays visible even when its thread is still empty.
-  const shown = [...summaries];
-  if (active && !shown.some((s) => s.orderLineId === active) && byId.has(active)) {
-    shown.push({ orderLineId: active, count: 0, resolved: false });
-    shown.sort((a, b) => (byId.get(a.orderLineId)?.position ?? 0) - (byId.get(b.orderLineId)?.position ?? 0));
-  }
-  const rowRef = useRef<HTMLDivElement>(null);
-  // The active chip is always in view (a line thread opened from a card may be far right).
-  useEffect(() => {
-    const el = rowRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [active, summaries.length]);
-  if (lines.length === 0) return null;
-  const chip = (isActive: boolean, resolved: boolean) =>
-    cn(
-      "inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
-      isActive
-        ? "border-amber-300 bg-amber-50 text-gray-900 ring-2 ring-amber-200"
-        : resolved
-          ? "border-gray-200 bg-gray-50 text-gray-500 hover:bg-gray-100"
-          : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50",
-    );
-  return (
-    <div
-      ref={rowRef}
-      role="tablist"
-      aria-label={t.inbox.toThread}
-      data-testid="thread-chips"
-      className={cn(
-        "flex scroll-px-4 gap-1.5 border-b bg-white px-4 py-2",
-        // Phone: one row that scrolls sideways (the spacer at the end keeps the last chip whole).
-        "overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-        // Wider: chips wrap, up to about four rows, then the box scrolls down (thin scrollbar).
-        "sm:max-h-[10rem] sm:flex-wrap sm:overflow-x-visible sm:overflow-y-auto sm:[scrollbar-width:thin] sm:[&::-webkit-scrollbar]:block",
-      )}
-    >
-      <button type="button" role="tab" aria-selected={active === null} onClick={() => onChange(null)} className={chip(active === null, false)}>
-        {t.inbox.threadAll}
-        <span className="text-[10px] font-semibold text-gray-500">{total}</span>
-      </button>
-      {shown.map((s) => {
-        const line = byId.get(s.orderLineId);
-        if (!line) return null;
-        const isActive = active === s.orderLineId;
-        return (
-          <button
-            key={s.orderLineId}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            onClick={() => onChange(s.orderLineId)}
-            className={chip(isActive, s.resolved)}
-            data-testid="thread-chip"
-          >
-            <GitBranch className="h-3 w-3 shrink-0" aria-hidden />
-            <span className="whitespace-nowrap" title={lineLabel(line, t, lang)}>
-              {lineChipLabel(line, t, lang)}
-            </span>
-            {s.count > 0 ? <span className="text-[10px] font-semibold text-gray-500">{s.count}</span> : null}
-            {s.resolved ? (
-              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700">
-                <CheckCircle2 className="h-3 w-3" aria-hidden />
-                {t.inbox.threadResolvedChip}
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-      <span className="w-2 shrink-0 sm:hidden" aria-hidden />
-    </div>
-  );
-}
-
-/** «В ветку: Весь заказ ▾» — every line of the order (styled menu, no native select). */
+/** «Ветка: Кружка MC001 ▾» / «В ветку: …» — every line of the order (styled menu, no native select). */
 export function ThreadPicker({
   t,
   lang,
+  label,
   lines,
   value,
   onChange,
   disabled,
   resolved,
+  highlight = false,
 }: {
   t: T;
   lang: Lang;
+  /** «Ветка» (what is shown) or «В ветку» (where the new message goes). */
+  label: string;
+  /** Gold pill when a line is picked (the header of the panel). */
+  highlight?: boolean;
   lines: readonly ThreadLine[];
   value: string | null;
   onChange: (lineId: string | null) => void;
@@ -155,14 +59,17 @@ export function ThreadPicker({
   const ALL = "__all__";
   return (
     <div className="flex min-w-0 items-center gap-1.5 text-xs text-gray-500">
-      <span className="shrink-0">{t.inbox.toThread}:</span>
+      <span className="shrink-0">{label}:</span>
       <MenuSelect<string>
         value={value ?? ALL}
         onChange={(v) => onChange(v === ALL ? null : v)}
         disabled={disabled}
-        ariaLabel={t.inbox.toThread}
+        ariaLabel={label}
         className="min-w-0"
-        buttonClassName="h-7 min-w-0 max-w-[14rem] text-xs"
+        buttonClassName={cn(
+          "h-8 min-w-0 max-w-[16rem] text-xs",
+          highlight && value && "border-amber-300 bg-amber-50 font-semibold text-amber-900",
+        )}
         options={[
           { value: ALL, label: t.inbox.threadAll },
           ...lines.map((l) => ({

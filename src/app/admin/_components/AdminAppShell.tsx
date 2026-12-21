@@ -38,6 +38,9 @@ import AdminFooter, { hasFixedBottomBar, isFullScreenPage } from "./AdminFooter"
 import { AdminMobileNav, type AdminMobileNavEntry } from "./AdminMobileNav";
 import { CORPORATE_COUNT_CHANGED_EVENT } from "../(protected)/shop/corporate-requests/corporateUi";
 import { INBOX_COUNT_CHANGED_EVENT } from "@/lib/comments/inboxEvents";
+import { useInboxPulse } from "@/stores/useInboxPulse";
+import { DiscussionHost } from "./discussions/DiscussionHost";
+import { DiscussionNotice } from "./discussions/DiscussionNotice";
 import { WhatsNewAvatarDot, WhatsNewButton } from "./announcements/WhatsNewButton";
 
 export type AdminShellUser = {
@@ -189,18 +192,13 @@ export default function AdminAppShell({
   }, [canSeeCorporate, pathname, loadCorporateNew]);
   useIdlePolling(loadCorporateNew, 60_000, { enabled: canSeeCorporate });
 
-  // «Входящие» red counter: unseen mentions + unread client messages waiting for an answer.
-  // Refreshed like the corporate badge, plus whenever a thread is opened (window event).
+  // «Входящие» red counter: orders with something unread FOR the user. The same light poll brings
+  // the notice in the corner (`useInboxPulse`), so it runs on every admin page; also refreshed on
+  // navigation, focus and whenever a thread is opened or answered (window event).
   const canSeeInbox = !accountant;
-  const [inboxCounts, setInboxCounts] = useState({ mentions: 0, dealers: 0 });
-  const loadInboxCounts = useCallback(() => {
-    void fetch("/api/inbox/counts", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<{ mentions?: number; dealers?: number }>) : null))
-      .then((d) => {
-        if (d) setInboxCounts({ mentions: Number(d.mentions) || 0, dealers: Number(d.dealers) || 0 });
-      })
-      .catch(() => {});
-  }, []);
+  const inboxTotal = useInboxPulse((s) => s.counts.me);
+  const loadInbox = useInboxPulse((s) => s.load);
+  const loadInboxCounts = useCallback(() => void loadInbox(), [loadInbox]);
   useEffect(() => {
     if (!canSeeInbox) return;
     loadInboxCounts();
@@ -211,8 +209,7 @@ export default function AdminAppShell({
       window.removeEventListener("focus", loadInboxCounts);
     };
   }, [canSeeInbox, pathname, loadInboxCounts]);
-  useIdlePolling(loadInboxCounts, 60_000, { enabled: canSeeInbox });
-  const inboxTotal = inboxCounts.mentions + inboxCounts.dealers;
+  useIdlePolling(loadInboxCounts, 20_000, { enabled: canSeeInbox });
 
   const navBadge = (href: string) =>
     href === "/admin/shop" ? corporateNew : href === "/admin/inbox" ? inboxTotal : 0;
@@ -235,10 +232,6 @@ export default function AdminAppShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const displayName = user.displayName ?? user.name;
   const initials = getInitials(displayName);
-  // Orders already in the store (orders page polls them); no extra request here.
-  const ordersUnread = useOrdersStore((s) =>
-    s.orders.reduce((sum, o) => sum + o.unreadCommentCount + o.unreadClientMessageCount, 0),
-  );
   // «Нужен макет»: orders waiting for a new layout (from the orders page's last fetch).
   const ordersLayoutIssues = useOrdersStore((s) => s.layoutIssueOrders.length);
   const mobileMenuItems: AdminMobileNavEntry[] = [
@@ -405,7 +398,7 @@ export default function AdminAppShell({
                           data-testid={item.href === "/admin/inbox" ? "admin-nav-inbox-badge" : undefined}
                           title={
                             item.href === "/admin/inbox"
-                              ? t.inbox.navTitle(inboxCounts.mentions, inboxCounts.dealers)
+                              ? t.inbox.navTitle(inboxTotal)
                               : undefined
                           }
                           className={cn(
@@ -482,7 +475,6 @@ export default function AdminAppShell({
               }
         }
         showBar={!isFullScreenPage(pathname) && !hasFixedBottomBar(pathname)}
-        ordersUnread={ordersUnread}
         menuAlert={mobileTabs.some((e) => e.href === "/admin/inbox") ? 0 : inboxTotal}
         ordersLayoutIssues={ordersLayoutIssues}
         menuOpen={mobileMenuOpen}
@@ -495,6 +487,12 @@ export default function AdminAppShell({
         roleName={roleName}
         roleIsWorkshop={isWorkshop}
       />
+      {canSeeInbox ? (
+        <>
+          <DiscussionHost />
+          <DiscussionNotice />
+        </>
+      ) : null}
     </div>
   );
 }

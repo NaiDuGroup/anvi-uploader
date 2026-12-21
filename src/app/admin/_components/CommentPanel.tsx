@@ -1,13 +1,12 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
+import { useState, useRef, useEffect, useCallback, Fragment, type ReactNode } from "react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { X, Send, Pencil, Trash2, Check, Reply, EyeOff } from "lucide-react";
+import { X, Send, Pencil, Trash2, Check, Reply } from "lucide-react";
 import { InternalCommentsIcon } from "@/components/discussions/channelIcons";
-import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
@@ -16,6 +15,8 @@ import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
+import { commentAudience, recipientChips, type AudienceOrder } from "@/lib/comments/audience";
+import { useConversationOnScreen } from "@/stores/useDiscussions";
 import { resolvedLineIds, threadSummaries, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
 import { notifyLineThreadsChanged } from "@/lib/comments/openThreadEvent";
 import {
@@ -31,12 +32,12 @@ import { onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
 import { ThreadReadReceipt } from "@/components/discussions/ReadReceipt";
 import {
   ResolveThreadButton,
-  ThreadChips,
   ThreadEventNote,
   ThreadPicker,
   lineLabel,
   type Lang,
 } from "./commentThreads/ThreadParts";
+import { firstNewId, NewDivider, PanelHeader, RecipientsLine } from "./discussions/PanelParts";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -53,6 +54,8 @@ import {
   insertMention,
   replySnippet,
   mentionedIdsIn,
+  openMentionAt,
+  resolveMentionUserIds,
   splitMentionSegments,
   type MentionCandidate,
 } from "@/lib/comments/mentions";
@@ -84,9 +87,9 @@ interface CommentMessage {
   orderLineId?: string | null;
 }
 
-type ReplyDraft = { id: string; userName: string; snippet: string; orderLineId: string | null };
+type ReplyDraft = { id: string; userId: string | null; userName: string; snippet: string; orderLineId: string | null };
 
-export { loadMentionableStaff };
+const MAX_TEXT = 1000;
 
 /** Message text with «@Имя» as gold chips. Plain React text nodes only — never HTML. */
 export function MentionText({
@@ -178,32 +181,32 @@ function CommentActions({
 export default function CommentPanel({
   orderId,
   orderNumber,
+  clientName = null,
   t,
+  stacked,
   onClose,
-  initialComments,
-  variant = "drawer",
-  headerExtra,
   onLoaded,
   initialLineId = null,
   topSlot,
   onActiveLineChange,
   lineRequest,
-  hideThreadChips = false,
   initialText = "",
   initialFiles,
   onInitialFilesTaken,
   onTextChange,
 }: {
   orderId: string;
-  orderNumber: number;
+  orderNumber: number | null;
+  /** Shown in the header of a phone screen. */
+  clientName?: string | null;
+  /** Narrow layout (phone / narrow window): back arrow, client in the header. */
+  stacked: boolean;
   /** Open on this order line's thread (line cards, board, inbox). */
   initialLineId?: string | null;
-  /** Shown under the header (Входящие: «О заказе»). */
+  /** Shown under the header (narrow layout: the order card). */
   topSlot?: ReactNode;
   /** The thread shown changed (chip / picker / deleted line → «Весь заказ»). */
   onActiveLineChange?: (lineId: string | null) => void;
-  /** Входящие: «О заказе» lists the threads itself, so the chip row would only repeat it. */
-  hideThreadChips?: boolean;
   /** Draft to start with (moved here from the client chat by «Перенести в комментарии»). */
   initialText?: string;
   /** Photos moved from the client chat: attached (uploaded again) once on open. */
@@ -212,23 +215,22 @@ export default function CommentPanel({
   onInitialFilesTaken?: () => void;
   /** Every change of the typed text («» after a send): the page keeps a moved draft until it is sent or cleared. */
   onTextChange?: (text: string) => void;
-  /** Switch to a thread from outside (Входящие «О заказе» line); `n` changes per request. */
+  /** Switch to a thread from outside (a line of «О заказе»); `n` changes per request. */
   lineRequest?: { lineId: string | null; n: number } | null;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
-  onClose: () => void;
-  initialComments?: CommentMessage[];
-  /** `inline`: fills its parent (Входящие on desktop) instead of a right-side drawer. */
-  variant?: "drawer" | "inline";
-  /** Extra header controls (e.g. «Открыть заказ»). */
-  headerExtra?: ReactNode;
+  /** Absent = a column of the page («Входящие»), nothing to close. */
+  onClose?: () => void;
   /** After each successful load (the thread is read, mentions are seen). */
   onLoaded?: () => void;
 }) {
-  const inline = variant === "inline";
-  useBodyScrollLock(!inline);
-  const [messages, setMessages] = useState<CommentMessage[]>(initialComments ?? []);
+  useConversationOnScreen(orderId, "comments");
+  const [messages, setMessages] = useState<CommentMessage[]>([]);
   /** The first answer arrived: only then «no messages yet» may show (not while loading). */
-  const [loadedOnce, setLoadedOnce] = useState(initialComments !== undefined);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  /** «Получат»: the order side of the rule (`comments/audience.ts`). */
+  const [audienceOrder, setAudienceOrder] = useState<AudienceOrder | null>(null);
+  /** The reader's watermark before this visit (first answer only): «Новое» goes above what came later. */
+  const [readBefore, setReadBefore] = useState<{ orderId: string; at: string | null } | null>(null);
   // Threads: one per order line; null = «Весь заказ».
   const [lines, setLines] = useState<ThreadLine[]>([]);
   const [events, setEvents] = useState<ThreadEvent[]>([]);
@@ -329,9 +331,13 @@ export default function CommentPanel({
           events: ThreadEvent[];
           reads?: ThreadReads;
           firstSeen?: FirstSeen;
+          audience?: AudienceOrder;
+          readBefore?: string | null;
         };
         setMessages(data.comments);
         setLoadedOnce(true);
+        setAudienceOrder(data.audience ?? null);
+        setReadBefore((cur) => (cur?.orderId === orderId ? cur : { orderId, at: data.readBefore ?? null }));
         setLines(data.lines);
         setEvents(data.events);
         setReads(data.reads ?? {});
@@ -358,6 +364,7 @@ export default function CommentPanel({
       setFirstSeen({});
       viewStateRef.current.lineIds = null;
       setLoadedOnce(false);
+      setAudienceOrder(null);
     }
     setReplyDraft(null);
     setMention(null);
@@ -403,12 +410,27 @@ export default function CommentPanel({
     });
   };
 
+  /** «+ отметить»: an «@» at the caret and the list of people. */
+  const startMention = () => {
+    const el = inputRef.current;
+    const next = openMentionAt(text, el?.selectionStart ?? text.length);
+    if (next.text.length > MAX_TEXT) return;
+    setText(next.text);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(next.caret, next.caret);
+      setMention({ start: next.caret - 1, query: "" });
+      setMentionIndex(0);
+    });
+  };
+
   const beginReply = (msg: CommentMessage) => {
     setEditingId(null);
     setConfirmDeleteId(null);
     setActionError(null);
     setReplyDraft({
       id: msg.id,
+      userId: msg.userId ?? null,
       orderLineId: msg.orderLineId ?? null,
       userName: msg.userName,
       snippet: replySnippet(messagePreviewText(msg.text, msg.attachments?.length ?? 0, t.inbox.photo)),
@@ -683,15 +705,39 @@ export default function CommentPanel({
     }
   };
 
+  // «Получат»: who is notified if the message goes now — the same rule as every badge.
+  const me = meId ? staff.find((u) => u.id === meId) ?? null : null;
+  const recipients =
+    me && audienceOrder
+      ? recipientChips(
+          commentAudience(
+            {
+              authorId: me.id,
+              authorRole: me.role,
+              mentionedIds: resolveMentionUserIds({
+                text,
+                requestedIds: mentionedIdsIn(text, staff),
+                staff,
+                authorId: me.id,
+                replyToUserId: replyDraft?.userId ?? null,
+              }),
+              replyToUserId: replyDraft?.userId ?? null,
+            },
+            audienceOrder,
+            staff,
+          ).map((r) => r.user),
+          staff,
+          me.id,
+        )
+      : null;
+  const newId = firstNewId(visibleMessages, readBefore?.orderId === orderId ? readBefore.at : null);
+
   const roleLabel = (role: string) => roleLabelFor(role, t);
   const staffNames = staff.map((s) => s.name);
 
-  const body = (
+  return (
       <div
-        className={cn(
-          "relative flex h-full flex-col bg-white",
-          inline ? "min-h-0 w-full" : "w-full max-w-md shadow-2xl",
-        )}
+        className="relative flex h-full min-h-0 w-full flex-col bg-white"
         {...photos.dropProps}
         data-testid="comment-panel"
       >
@@ -699,49 +745,43 @@ export default function CommentPanel({
         {viewer ? (
           <PhotoViewer photos={viewer.photos} index={viewer.index} t={t.inbox} onClose={() => setViewer(null)} />
         ) : null}
-        <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-gray-50">
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <InternalCommentsIcon className="w-5 h-5 shrink-0 text-gray-600" aria-hidden />
-              <h2 className="truncate font-semibold text-gray-900">
-                {t.admin.comments} — #{String(orderNumber).padStart(4, "0")}
-              </h2>
-            </div>
-            {/* The other conversation (client chat) is emerald and says «это видит клиент». */}
-            <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-gray-600" data-testid="internal-comments-strip">
-              <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              {t.inbox.internalStrip}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {headerExtra}
-            {!inline ? (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={t.inbox.back}
-                className="shrink-0 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            ) : null}
-          </div>
-        </div>
+        {/* The other conversation (client chat) is emerald and says «это видит клиент». */}
+        <PanelHeader
+          Icon={InternalCommentsIcon}
+          iconClassName="text-gray-600"
+          orderNumber={orderNumber}
+          name={t.admin.comments}
+          clientName={clientName}
+          strip={t.inbox.internalStrip}
+          stripTestId="internal-comments-strip"
+          stacked={stacked}
+          onClose={onClose}
+          t={t}
+        />
 
         {topSlot}
-        {hideThreadChips ? null : (
-          <ThreadChips
-            t={t}
-            lang={lang}
-            lines={lines}
-            summaries={summaries}
-            total={messages.length}
-            active={effectiveActive}
-            onChange={chooseThread}
-          />
-        )}
+        {lines.length > 0 ? (
+          <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b px-4 py-2" data-testid="thread-row">
+            <ThreadPicker
+              t={t}
+              lang={lang}
+              label={t.inbox.threadLabel}
+              lines={lines}
+              value={effectiveActive}
+              onChange={chooseThread}
+              resolved={resolvedLines}
+              highlight
+            />
+            {effectiveActive ? (
+              <ResolveThreadButton t={t} resolved={activeResolved} busy={threadBusy} onClick={toggleResolved} />
+            ) : null}
+            {activeResolved ? <p className="w-full text-[11px] text-emerald-800">{t.inbox.threadResolvedHint}</p> : null}
+          </div>
+        ) : null}
 
-        <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-3">
+        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-4">
+          {/* A short talk sits at the bottom, next to the field. */}
+          <span className="mt-auto" aria-hidden />
           {!loadedOnce ? <ChatLoadingSkeleton /> : null}
           {loadedOnce && timeline.length === 0 && (
             <p className="text-center text-sm text-gray-400 py-8">
@@ -766,10 +806,9 @@ export default function CommentPanel({
             const isEditing = editingId === msg.id;
             const isConfirmingDelete = confirmDeleteId === msg.id;
             return (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${msg.isOwn ? "items-end" : "items-start"}`}
-              >
+              <Fragment key={msg.id}>
+              {msg.id === newId ? <NewDivider label={t.inbox.newDivider} /> : null}
+              <div className={`flex flex-col ${msg.isOwn ? "items-end" : "items-start"}`}>
                 <div className="flex max-w-full items-center gap-1.5 mb-0.5">
                   {!effectiveActive && msgLine ? (
                     <button
@@ -953,6 +992,7 @@ export default function CommentPanel({
                   ) : null;
                 })()}
               </div>
+              </Fragment>
             );
           })}
         </div>
@@ -990,28 +1030,27 @@ export default function CommentPanel({
             ) : null}
           </div>
         ) : null}
-        {lines.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t px-4 py-1.5" data-testid="thread-composer-row">
-            <ThreadPicker
-              t={t}
-              lang={lang}
-              lines={lines}
-              value={replyDraft ? replyDraft.orderLineId : effectiveActive ? effectiveActive : targetLine}
-              // In a line thread the picker IS the view: choosing another line opens its thread
-              // (so a sent message never disappears). In «Весь заказ» it only picks the target.
-              onChange={(id) => (effectiveActive ? chooseThread(id) : setTargetLine(id))}
-              disabled={replyDraft !== null}
-              resolved={resolvedLines}
-            />
-            {effectiveActive ? (
-              <ResolveThreadButton t={t} resolved={activeResolved} busy={threadBusy} onClick={toggleResolved} />
-            ) : null}
-            {activeResolved ? (
-              <p className="w-full text-[11px] text-emerald-800">{t.inbox.threadResolvedHint}</p>
+        {recipients || (lines.length > 0 && !effectiveActive) ? (
+          <div className="space-y-1.5 border-t px-4 pt-2.5">
+            {recipients ? <RecipientsLine chips={recipients} onAdd={startMention} t={t} /> : null}
+            {lines.length > 0 && !effectiveActive ? (
+              // «Весь заказ» shows every message: here the line the new one belongs to is picked.
+              <div data-testid="thread-composer-row">
+                <ThreadPicker
+                  t={t}
+                  lang={lang}
+                  label={t.inbox.toThread}
+                  lines={lines}
+                  value={replyDraft ? replyDraft.orderLineId : targetLine}
+                  onChange={setTargetLine}
+                  disabled={replyDraft !== null}
+                  resolved={resolvedLines}
+                />
+              </div>
             ) : null}
           </div>
         ) : null}
-        <div className="relative border-t px-4 py-3 flex gap-2">
+        <div className="relative flex gap-2 px-4 pb-3 pt-2.5">
           <AttachPhotoButton t={t.inbox} onFiles={photos.addFiles} />
           {mentionOpen ? (
             <div
@@ -1103,8 +1142,9 @@ export default function CommentPanel({
               }
             }}
             placeholder={t.admin.commentPlaceholder}
-            title={t.inbox.mentionHint}
-            maxLength={1000}
+            title={`${t.inbox.mentionHint} · ${t.inbox.photoPasteHint}`}
+            maxLength={MAX_TEXT}
+            data-discussion-composer=""
             role="combobox"
             aria-autocomplete="list"
             aria-expanded={mentionOpen}
@@ -1116,17 +1156,6 @@ export default function CommentPanel({
           </Button>
         </div>
         <SendBlockedHint reason={photos.blockedReason} className="-mt-2 px-4 pb-1 text-right" />
-        <p className="-mt-2 truncate px-4 pb-2 text-[11px] text-gray-400">
-          {t.inbox.mentionHint} · {t.inbox.photoPasteHint}
-        </p>
       </div>
-  );
-
-  if (inline) return body;
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 touch-none bg-black/30" />
-      {body}
-    </div>
   );
 }

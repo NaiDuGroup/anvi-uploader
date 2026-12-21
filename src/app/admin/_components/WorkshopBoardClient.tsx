@@ -4,7 +4,9 @@ import { notebookPieceFiles } from "@/lib/notebook/notebookSides";
 import { GiftSetBadge } from "@/components/orders/GiftSetBadge";
 import { MentionChip } from "./MentionChip";
 import { LineThreadChip } from "./commentThreads/ThreadParts";
-import { onLineThreadsChanged, onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
+import { onLineThreadsChanged, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
+import { useDiscussions } from "@/stores/useDiscussions";
+import { DiscussionCountBadge } from "./discussions/CountBadge";
 import React, {
   useCallback,
   useEffect,
@@ -119,7 +121,6 @@ import {
 } from "./workshopBoard/LineStatusControls";
 import type { IssueReasonKey } from "../_lib/constants";
 
-const CommentPanel = dynamic(() => import("./CommentPanel"), { ssr: false });
 const OrderOverviewDrawer = dynamic(
   () => import("./workshopBoard/OrderOverviewDrawer").then((m) => m.OrderOverviewDrawer),
   { ssr: false },
@@ -230,7 +231,6 @@ function BoardLineCard({
         highlighted && "animate-pulse ring-2 ring-amber-400 ring-offset-2",
         sameOrderHighlighted && "ring-1 ring-amber-300",
         line.isPrio && !done && !needsLayout && "border-l-4 border-l-red-400 bg-red-50/30",
-        line.unreadCommentCount > 0 && !line.isPrio && !done && !needsLayout && "border-l-4 border-l-blue-400",
         needsLayout && "border-amber-200 border-l-4 border-l-amber-400 bg-amber-50/40",
         done && "border-emerald-200 bg-emerald-50/40 opacity-70 hover:opacity-100",
       )}
@@ -350,20 +350,7 @@ function BoardLineCard({
             )}
           >
             <InternalCommentsIcon className="h-3.5 w-3.5" aria-hidden />
-            {/* Same as the orders list: red = unread (the old blue unread chip next to the number duplicated it), grey = all. */}
-            {line.commentCount > 0 && (
-              <span
-                className={cn(
-                  "absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-0.5 text-[9px] font-bold",
-                  line.unreadCommentCount > 0 ? "bg-red-500 text-white" : "bg-gray-200 text-gray-600",
-                )}
-              >
-                {(() => {
-                  const n = line.unreadCommentCount > 0 ? line.unreadCommentCount : line.commentCount;
-                  return n > 9 ? "9+" : n;
-                })()}
-              </span>
-            )}
+            <DiscussionCountBadge unread={line.unreadCommentCount} total={line.commentCount} />
           </button>
         </div>
       </div>
@@ -1314,12 +1301,15 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
 
   const [saving, setSaving] = useState<SavingState>(null);
   const [savingLineKey, setSavingLineKey] = useState<string | null>(null);
-  const [commentOrder, setCommentOrder] = useState<{ id: string; orderNumber: number; lineId?: string | null } | null>(null);
-  // «Ветка · 3» chips (board cards, «Весь заказ» drawer) open the panel on that line's thread.
-  useEffect(
-    () => onOpenLineThread((d) => setCommentOrder({ id: d.orderId, orderNumber: d.orderNumber, lineId: d.lineId })),
-    [],
-  );
+  // Comments open in the shell's wide window over the board (`DiscussionHost`); «Ветка · 3» chips too.
+  const discussionOpen = useDiscussions((d) => d.target !== null);
+  const openDiscussion = useDiscussions((d) => d.open);
+  const discussionWasOpen = useRef(false);
+  useEffect(() => {
+    // Closed: the order was read / answered, refresh the badges (the board keeps its place).
+    if (discussionWasOpen.current && !discussionOpen) fetchBoard(true).catch(() => {});
+    discussionWasOpen.current = discussionOpen;
+  }, [discussionOpen, fetchBoard]);
   // The comment panel changed a line thread: board card chips follow at once.
   useEffect(
     () =>
@@ -1621,8 +1611,8 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   const openComment = useCallback((orderId: string) => {
     const allLines = sections.flatMap((s) => s.groups.flatMap((g) => g.lines));
     const line = allLines.find((l) => l.orderId === orderId);
-    setCommentOrder(line ? { id: orderId, orderNumber: line.orderNumber } : { id: orderId, orderNumber: 0 });
-  }, [sections]);
+    openDiscussion({ orderId, orderNumber: line?.orderNumber ?? null, channel: "comments", lineId: null });
+  }, [sections, openDiscussion]);
 
   const isEmpty = !loading && sections.length === 0;
 
@@ -1871,25 +1861,10 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
           orderId={panelOrder.orderId}
           focusLineId={panelOrder.orderLineId}
           linesOnBoard={panelLinesOnBoard}
-          escSuspended={commentOrder !== null || lightboxFile !== null}
+          escSuspended={discussionOpen || lightboxFile !== null}
           onClose={closePanel}
           onShowOnBoard={showOrderOnBoard}
-          onOpenComments={(id, orderNumber) => setCommentOrder({ id, orderNumber })}
-        />
-      )}
-
-      {/* Comment panel */}
-      {commentOrder && (
-        <CommentPanel
-          key={`${commentOrder.id}:${commentOrder.lineId ?? ""}`}
-          orderId={commentOrder.id}
-          orderNumber={commentOrder.orderNumber}
-          initialLineId={commentOrder.lineId ?? null}
-          t={t}
-          onClose={() => {
-            setCommentOrder(null);
-            fetchBoard(true).catch(() => {});
-          }}
+          onOpenComments={(orderId, orderNumber) => openDiscussion({ orderId, orderNumber, channel: "comments", lineId: null })}
         />
       )}
 

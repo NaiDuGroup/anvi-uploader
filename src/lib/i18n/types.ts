@@ -1523,10 +1523,6 @@ export interface TranslationDictionary {
     prio: string;
     prioOn: string;
     prioOff: string;
-    unreadComments: string;
-    markAllRead: string;
-    newCommentToast: string;
-    viewComments: string;
     price: string;
     pricePlaceholder: string;
     currency: string;
