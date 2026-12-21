@@ -244,7 +244,9 @@ export type BulkMenuPick =
 export function bulkPickTargetIds(
   slotIds: readonly string[],
   selected: ReadonlySet<string>,
-  assignBySlot: Readonly<Record<string, { giftSet?: unknown } | undefined>>,
+  assignBySlot: Readonly<Record<string, { giftSet?: unknown; cardPackLocked?: boolean } | undefined>>,
 ): string[] {
-  return slotIds.filter((id) => selected.has(id) && assignBySlot[id] != null && !assignBySlot[id]!.giftSet);
+  return slotIds.filter(
+    (id) => selected.has(id) && assignBySlot[id] != null && !assignBySlot[id]!.giftSet && !assignBySlot[id]!.cardPackLocked,
+  );
 }

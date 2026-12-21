@@ -57,6 +57,10 @@ import { PATCH as postcardCut } from "@/app/api/workshop-board/postcard-cut/rout
 import { PATCH as layoutMode } from "@/app/api/workshop-board/sheet-layout-mode/route";
 import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
+import { lineGroupsFromOrder } from "@/app/admin/_lib/orderLines";
+import { ru } from "@/lib/i18n/ru";
+import { parseOrderEditChanges } from "@/lib/orderEditDiff";
+import { summarizeOrderChanges } from "@/lib/orderHistoryFormat";
 import { postcardPackIssue } from "@/lib/postcard/postcardPackFiles";
 import type { PostcardPackData } from "@/lib/postcard/postcardPack";
 import { cmToPx } from "@/lib/printDimensions";
@@ -243,8 +247,12 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
     as("workshop");
     const r = await answer(await sheetLayout(req({ orderLineId: lineId })));
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body.fileName).toBe(`postcards-${orderNumber}-1-300gsm-128pcs-16sheets.pdf`);
-    expect(r.body.part).toEqual({ fromPrintedSheet: 1, toPrintedSheet: 16, nextSheet: null });
+    expect(r.body.fileName).toBe(`postcards-${orderNumber}-1-300gsm-128pcs-all-16sheets-print-once.pdf`);
+    expect(r.body.part).toEqual({ fromPrintedSheet: 1, toPrintedSheet: 16, nextSheet: null, planHash: expect.any(String) });
+    expect(await answer(await sheetLayout(req({ orderLineId: lineId, fromSheet: 1, planHash: "of another pack" })))).toMatchObject({
+      status: 409,
+      body: { error: "postcard_pack_changed", message: "Пакет изменился — скачайте макет заново" },
+    });
     const doc = await pdfOf(r.body.downloadUrl as string);
     expect(doc.getPageCount()).toBe(32);
     const images = doc.context.enumerateIndirectObjects().filter(([, o]) => o instanceof PDFRawStream && o.dict.get(PDFName.of("Subtype"))?.toString() === "/Image");
@@ -306,12 +314,16 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
         ),
         ctx(orderId),
       );
+    const versions = () => prisma.$queryRaw<{ id: string; v: string }[]>`SELECT id, xmin::text AS v FROM files WHERE order_line_id = ${lineId} ORDER BY id`;
+    const untouched = await versions();
     const same = await answer(await save({}));
     expect(same.status, JSON.stringify(same.body)).toBe(200);
     const kept = await stored();
     expect(kept.data.totalSellPriceMdl).toBe(384);
     expect(kept.files.map((f) => f.id).sort()).toEqual(before.files.map((f) => f.id).sort());
     expect(consistent(kept)).toBeNull();
+    // Rows that stay as they are are not written: a pack may hold hundreds.
+    expect(await versions()).toEqual(untouched);
 
     // A file left out of the request: refused, nothing saved.
     const lost = await answer(await save({ files: before.files.slice(1).map((f) => ({ fileId: f.id, copies: f.copies, paperType: f.paperType })) }));
@@ -324,6 +336,40 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
     expect(p.data).toMatchObject({ sheetsUsed: 13, totalSellPriceMdl: 26 * 20 });
     expect((await answer(await save({}))).status).toBe(200);
     expect((await stored()).data.sheetsUsed).toBe(16);
+  });
+
+  it("an edit that swaps backs and adds designs: files written, the history says it in one sentence, lists in pack order", async () => {
+    as("admin");
+    const before = await stored();
+    const id = (url: string) => before.files.find((f) => f.fileUrl === url)!;
+    const added = [key("n1.png"), key("n2.png")];
+    for (const u of added) await saveLocalFile(u, await art([9, 9, 9]));
+    // Cards 1 and 2 of set 001 exchange their backs; two new one-sided designs go to set 004.
+    const cards = pack().cards.map((c, i) => (i === 0 ? { ...c, back: backs[0]![1]! } : i === 1 ? { ...c, back: backs[0]![0]! } : c));
+    const next = { separateSets: true, cards: [...cards, ...added.map((front) => ({ front, back: null, copies: 1, group: "004" }))] };
+    const files = [
+      ...before.files.map((f) => ({ fileId: f.id, copies: f.copies, paperType: f.paperType })),
+      ...added.map((fileUrl, i) => ({ fileName: `004 - ${i + 9}.png`, fileUrl, copies: 1, color: "color", paperType: "business_card_front" })),
+    ];
+    const save = (over: Record<string, unknown>) =>
+      editAdminOrder(req({ phone: `+3736${stamp}1`, price: 384, lines: [packLine({ orderLineId: lineId, ...over })] }, "PATCH"), ctx(orderId));
+    const r = await answer(await save({ quantity: 130, postcard: { ...options, pack: next }, files }));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const after = await stored();
+    expect(after.files).toHaveLength(62);
+    expect(consistent(after)).toBeNull();
+    const log = await prisma.orderLog.findFirstOrThrow({ where: { orderId, field: "order_structure" }, orderBy: { createdAt: "desc" } });
+    const text = summarizeOrderChanges(parseOrderEditChanges(log.metadata), ru);
+    expect(text).toContain("128 → 130 шт · Пакет карточек: добавлено: 004 - 9.png, 004 - 10.png, изменены обороты (2 макета)");
+    expect(text).not.toContain("файл");
+    const names = lineGroupsFromOrder({ productType: "postcard", files: after.files, orderLines: [{ ...after.line, files: [] }] as never })[0]!.files.map((f) => f.fileName);
+    expect(names.slice(0, 9)).toEqual([...Array.from({ length: 8 }, (_, i) => `001 - ${i + 1}.png`), "001 - 1 back.png"]);
+    expect(names.slice(-9)[0]).toBe("004 - 9.png");
+
+    // Back to the pack as it was.
+    expect(id(fronts[0]![0]!)).toBeTruthy();
+    expect((await answer(await save({ files: files.slice(0, 60) }))).status).toBe(200);
+    expect((await stored()).data.postcard!.pack).toEqual(pack());
   });
 
   it("«Нужен макет»: a replaced file takes the old one's place in the pack; loose file changes are refused", async () => {

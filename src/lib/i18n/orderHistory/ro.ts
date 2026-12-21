@@ -1,4 +1,8 @@
+import { countRo } from "@/lib/settlements/plural";
 import type { OrderHistoryDictionary } from "./types";
+
+const designs = (n: number): string => countRo(n, "machetă", "machete");
+const named = (d: { count: number; names?: string[] }): string => (d.names ? d.names.join(", ") : designs(d.count));
 
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
@@ -98,6 +102,24 @@ export const orderHistoryRo: OrderHistoryDictionary = {
         .join(", ")}`,
     lineSides: (name, sides) => `${name}: ${sides === 2 ? "imprimare pe ambele fețe" : "imprimare pe o singură față"}`,
     lineCanvasEdge: (name, white) => `${name}: marginea pânzei — ${white ? "albă" : "în oglindă"}`,
+    linePack: (d) =>
+      `Pachet de carduri: ${[
+        d.became ? `poziția a devenit pachet (${designs(d.became)})` : null,
+        d.ended ? "poziția nu mai este pachet" : null,
+        d.added ? `adăugate: ${named(d.added)}` : null,
+        d.removed ? `scoase: ${named(d.removed)}` : null,
+        d.backs ? `versouri schimbate (${designs(d.backs)})` : null,
+        ...(d.setCopies ?? []).map((c) => `${c.set == null ? "" : `setul «${c.set}» — `}câte ${c.to} buc. din fiecare machetă în loc de ${c.from}`),
+        ...(d.copies ?? []).map((c) => `${c.name} ${c.from} → ${c.to} buc.`),
+        d.moreCopies ? `cantitate schimbată (${designs(d.moreCopies)})` : null,
+        d.renamed && d.renamed.length <= 3 ? d.renamed.map((r) => `setul «${r.from || "fără nume"}» este acum «${r.to || "fără nume"}»`).join(", ") : null,
+        d.renamed && d.renamed.length > 3 ? `seturi redenumite (${d.renamed.length})` : null,
+        d.regrouped ? `mutate în alt set: ${designs(d.regrouped)}` : null,
+        d.mixed === true ? "seturile împreună pe foi" : d.mixed === false ? "fiecare set pe foile lui" : null,
+        d.reordered ? "ordinea machetelor schimbată" : null,
+      ]
+        .filter(Boolean)
+        .join(", ")}`,
     lineOptions: (name) => `${name}: alte opțiuni`,
     price: (from, to) => `Preț: ${from} → ${to}`,
     client: (from, to) => `Client: ${from} → ${to}`,

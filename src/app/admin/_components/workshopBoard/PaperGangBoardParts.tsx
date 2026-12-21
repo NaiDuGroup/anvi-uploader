@@ -204,10 +204,11 @@ export function PostcardCutControl({ line }: { line: WorkshopBoardLine }) {
   );
 }
 
-/** «Общий макет» on a postcard paper card. */
+/** «Общий макет» on a postcard paper card; none when the card holds only packs (each says why on its own card). */
 export function PaperGangLayoutButton({ group }: { group: WorkshopBoardGroup }) {
   const { t } = useLanguageStore();
   const [open, setOpen] = useState(false);
+  if (group.lines.length > 0 && group.lines.every(isPackLine)) return null;
   return (
     <>
       <Button

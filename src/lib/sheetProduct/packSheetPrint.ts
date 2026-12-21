@@ -9,16 +9,19 @@
  * 1–3 s), so the file is built in PARTS: whole distinct sheets in print order
  * until the bytes or the time of one request run out; the answer says from
  * which sheet the next part goes on. A part always holds at least one sheet.
+ * The next request brings back the part's `planHash`: a pack edited in between
+ * would silently miss or repeat sheets, so it is refused ({@link packPlanHash}).
  */
 
+import { createHash } from "node:crypto";
 import { businessCardTrimSize } from "@/lib/businessCard/parseBusinessCardLineData";
 import { mixedSheetBuilder, type SheetCardRaster } from "@/lib/businessCard/businessCardSheetPng";
 import type { SheetPdfPage } from "@/lib/businessCard/businessCardSheetPdf";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { postcardPackSheetsOfLine } from "@/lib/postcard/postcard";
 import { guillotineSlugPlacement, postcardSizeSlug } from "@/lib/postcard/postcardGang";
-import type { PostcardPackData } from "@/lib/postcard/postcardPack";
-import { POSTCARD_DUPLEX_FLIP, backSlotsBehindFronts, postcardPackSheetFiles, postcardPackSlugText } from "@/lib/postcard/postcardPackSheets";
+import type { PostcardPackData, PostcardPackSheet } from "@/lib/postcard/postcardPack";
+import { POSTCARD_DUPLEX_FLIP, backSlotsBehindFronts, postcardPackSheetFiles, postcardPackSlugText, type PostcardPackSheetFiles } from "@/lib/postcard/postcardPackSheets";
 import { SheetPrintError, cardBlockRectMm, helveticaWidthMm, type SheetLineGeometry, type SheetPrintLine } from "./lineSheetPrint";
 import { sheetProductConfig } from "./sheetProductConfig";
 
@@ -39,6 +42,25 @@ export interface PackPart {
   /** Printed sheets in this part, and 1-based number of its first one. */
   printedSheets: number;
   firstPrintedSheet: number;
+  /** What the next part must send back ({@link packPlanHash} up to `toSheet`). */
+  planHash: string;
+}
+
+type PlannedSheet = PostcardPackSheet & { files: PostcardPackSheetFiles };
+
+/**
+ * Fingerprint of a pack whose first `printed` distinct sheets are already
+ * downloaded: the whole plan (grid, cells, copies, sets) and the very
+ * files of those sheets. A file replaced on a sheet still to come changes
+ * nothing, so a download stopped by a bad file goes on after the fix.
+ */
+function packPlanHash(plan: readonly PlannedSheet[], printed: number, layout: SheetLineGeometry["layout"]): string {
+  const payload = JSON.stringify([
+    [layout.sheetWidthCm, layout.sheetHeightCm, layout.slotWidthCm, layout.slotHeightCm],
+    plan.map((s) => [s.cells, s.count, s.group, s.files.back?.map((b) => b != null) ?? null]),
+    plan.slice(0, printed).map((s) => [s.files.front, s.files.back]),
+  ]);
+  return createHash("sha256").update(payload).digest("hex").slice(0, 16);
 }
 
 /** The pack of a line, checked against its files; null for a line without a pack. */
@@ -77,6 +99,8 @@ export async function renderPackPart(input: {
   geometry: SheetLineGeometry;
   /** Index of the first distinct sheet of the part. */
   fromSheet: number;
+  /** `planHash` of the part before; needed from the second part on. */
+  planHash?: string | null;
   maxBytes?: number;
   maxMs?: number;
   now?: () => number;
@@ -90,13 +114,16 @@ export async function renderPackPart(input: {
   const trim = businessCardTrimSize(data);
   const bleedCm = data.bleedCm ?? config.bleedCm;
   const plan = postcardPackSheetsOfLine(data);
-  if (input.fromSheet < 0 || input.fromSheet >= plan.length) {
-    throw new SheetPrintError("postcard_pack_part_not_found", "Такой части макета нет — скачайте макет заново", 404);
-  }
   const backRotateDeg = config.layoutBackRotateDeg;
   const behind = geometry.sides === "two" ? backSlotsBehindFronts(layout, backRotateDeg) : null;
   const otherFlip = behind ? backSlotsBehindFronts(layout, backRotateDeg, POSTCARD_DUPLEX_FLIP === "long" ? "short" : "long") : null;
   const sheets = plan.map((s) => ({ ...s, files: postcardPackSheetFiles(s, pack, behind, otherFlip) }));
+  if (
+    input.fromSheet > 0 &&
+    (input.fromSheet >= sheets.length || input.planHash !== packPlanHash(sheets, input.fromSheet, layout))
+  ) {
+    throw new SheetPrintError("postcard_pack_changed", "Пакет изменился — скачайте макет заново");
+  }
 
   const one = new Set(pack.cards.map((c) => c.front)).size === 1 && new Set(pack.cards.map((c) => c.back)).size === 1;
   const builder = mixedSheetBuilder({
@@ -115,19 +142,34 @@ export async function renderPackPart(input: {
     for (const url of [...s.files.front, ...(s.files.back ?? [])]) if (url != null) lastUse.set(url, i);
   });
   const cards = new Map<string, SheetCardRaster>();
-  const loadCard = async (url: string): Promise<void> => {
+  /** Files that cannot be printed, by reason: all of them are named at once ({@link badFilesError}). */
+  const notLoaded = new Set<string>();
+  const unreadable = new Set<string>();
+  const loadCard = async (url: string, keep = true): Promise<void> => {
     const fileName = nameOf.get(url) ?? "";
     const buffer = await readOrderFileBuffer(url).catch(() => null);
     if (!buffer || buffer.byteLength === 0) {
-      throw new SheetPrintError("file_load_failed", `Не удалось загрузить файл «${fileName}» заказа №${line.orderNumber} — перезагрузите файл`, 422);
+      notLoaded.add(fileName);
+      return;
     }
     try {
-      cards.set(url, await builder.card({ fileName, buffer }));
+      const card = await builder.card({ fileName, buffer });
+      if (keep) cards.set(url, card);
     } catch (error) {
-      // One bad file among many: say which.
       console.error("[pack-print] file cannot be prepared", { orderNumber: line.orderNumber, fileName }, error);
-      throw new SheetPrintError("postcard_pack_file_unreadable", `Файл «${fileName}» не картинка и не читаемый PDF — замените его`);
+      unreadable.add(fileName);
     }
+  };
+  const outOfTime = (): boolean => now() - startedAt >= (input.maxMs ?? PACK_PART_MAX_MS);
+  const filesOf = (s: PlannedSheet): string[] => [...s.files.front, ...(s.files.back ?? [])].filter((u): u is string => u != null);
+  /** Nothing to print any more: look through the files still to come, so the staff replace them all in one go. */
+  const failWithBadFiles = async (from: number): Promise<never> => {
+    const seen = new Set([...cards.keys(), ...filesOf(sheets[from]!)]);
+    const rest = [...new Set(sheets.slice(from + 1).flatMap(filesOf))].filter((u) => !seen.has(u));
+    await inTurns(rest, CARDS_AT_ONCE, async (u) => {
+      if (!outOfTime()) await loadCard(u, false);
+    });
+    throw badFilesError([...notLoaded], [...unreadable], line.orderNumber);
   };
 
   const rasters: Buffer[] = [];
@@ -137,7 +179,8 @@ export async function renderPackPart(input: {
     const key = JSON.stringify([rotateDeg, cells]);
     const known = rasterIndex.get(key);
     if (known != null) return known;
-    await inTurns([...new Set(cells.filter((u): u is string => u != null))].filter((u) => !cards.has(u)), CARDS_AT_ONCE, loadCard);
+    await inTurns([...new Set(cells.filter((u): u is string => u != null))].filter((u) => !cards.has(u)), CARDS_AT_ONCE, (u) => loadCard(u));
+    if (notLoaded.size > 0 || unreadable.size > 0) return -1;
     const png = await builder.sheet(
       cells.map((u) => (u == null ? null : cards.get(u)!)),
       rotateDeg,
@@ -157,10 +200,11 @@ export async function renderPackPart(input: {
   let printed = firstPrintedSheet - 1;
   let i = input.fromSheet;
   for (; i < sheets.length; i++) {
-    if (i > input.fromSheet && (bytes >= (input.maxBytes ?? PACK_PART_MAX_BYTES) || now() - startedAt >= (input.maxMs ?? PACK_PART_MAX_MS))) break;
+    if (i > input.fromSheet && (bytes >= (input.maxBytes ?? PACK_PART_MAX_BYTES) || outOfTime())) break;
     const s = sheets[i]!;
     const front = await side(s.files.front, 0);
     const back = s.files.back ? await side(s.files.back, backRotateDeg) : null;
+    if (front < 0 || (back != null && back < 0)) return failWithBadFiles(i);
     for (const [url, last] of lastUse) if (last <= i) cards.delete(url);
     for (let copy = 0; copy < s.count; copy++) {
       printed += 1;
@@ -186,5 +230,30 @@ export async function renderPackPart(input: {
     distinctSheets: sheets.length,
     printedSheets: printed - firstPrintedSheet + 1,
     firstPrintedSheet,
+    planHash: packPlanHash(sheets, i, layout),
   };
+}
+
+/** Bad files named in one message; a pack may hold hundreds, so the tail is only counted. */
+const BAD_FILES_NAMED = 30;
+
+function badFilesError(notLoaded: readonly string[], unreadable: readonly string[], orderNumber: number): SheetPrintError {
+  const list = (names: readonly string[]): string => {
+    const sorted = [...names].sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
+    const shown = sorted.slice(0, BAD_FILES_NAMED).map((n) => `«${n}»`).join(", ");
+    return sorted.length > BAD_FILES_NAMED ? `${shown} и ещё ${sorted.length - BAD_FILES_NAMED}` : shown;
+  };
+  const parts = [
+    unreadable.length === 1
+      ? `Файл ${list(unreadable)} не картинка и не читаемый PDF — замените его`
+      : unreadable.length > 1
+        ? `Эти файлы не картинки и не читаемые PDF — замените их (${unreadable.length}): ${list(unreadable)}`
+        : null,
+    notLoaded.length === 1
+      ? `Не удалось загрузить файл ${list(notLoaded)} заказа №${orderNumber} — перезагрузите файл`
+      : notLoaded.length > 1
+        ? `Не удалось загрузить файлы заказа №${orderNumber} — перезагрузите их (${notLoaded.length}): ${list(notLoaded)}`
+        : null,
+  ].filter((p): p is string => p != null);
+  return new SheetPrintError(unreadable.length > 0 ? "postcard_pack_file_unreadable" : "file_load_failed", parts.join(". "), unreadable.length > 0 ? 409 : 422);
 }

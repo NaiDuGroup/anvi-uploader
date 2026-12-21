@@ -139,6 +139,31 @@ describe("copies", () => {
     expect(read("4 seturi.zip", paths).cards[0]!.copiesGuessed).toBe(true);
     expect(read("3 seturi.zip", paths).cards[0]!.copiesGuessed).toBe(false);
   });
+  it("«1 набор, 2 набор» side by side number the sets: the copies come from the archive", () => {
+    const copies = (archive: string, paths: string[]) => read(archive, paths).cards.map((c) => `${c.copies}${c.copiesGuessed ? "?" : ""}`);
+    for (const w of ["набор", "set", "комплект", "seturi"]) {
+      const paths = [1, 2, 3].map((n) => `${n} ${w}/a.jpg`);
+      expect([w, copies("9x9cm, 5 buc fiecare.zip", paths)]).toEqual([w, ["5", "5", "5"]]);
+      expect([w, copies("9x9cm.zip", paths)]).toEqual([w, ["1?", "1?", "1?"]]);
+    }
+    expect(copies("5 buc fiecare.zip", ["1 set.jpg", "2 set.jpg"])).toEqual(["5", "5"]);
+    expect(copies("5 buc fiecare.zip", ["x/1 set.jpg", "x/2 set.jpg", "x/7 set.jpg"])).toEqual(["5", "5", "5"]);
+    // The number says how many when «of each» is written.
+    expect(copies("9x9.zip", ["2 seturi de fiecare/a.jpg", "5 seturi de fiecare/a.jpg"])).toEqual(["2", "5"]);
+    expect(copies("9x9.zip", ["rosu, 2 buc/a.jpg", "alb, 5 buc/a.jpg"])).toEqual(["5", "2"]);
+  });
+  it("«x1, x2, x3» counts up from one: kept, but to be checked", () => {
+    expect(read("9x9.zip", ["x1.jpg", "x2.jpg", "x3.jpg"]).cards.map((c) => [c.copies, c.copiesGuessed])).toEqual([[1, true], [2, true], [3, true]]);
+    expect(read("9x9.zip", ["rosu x2.jpg", "alb x5.jpg"]).cards.every((c) => !c.copiesGuessed)).toBe(true);
+    expect(read("9x9.zip", ["2 buc.jpg", "5 buc.jpg"]).cards.every((c) => !c.copiesGuessed)).toBe(true);
+  });
+  it("«4 seturi» of a folder or file without «fiecare» stays to be checked", () => {
+    expect(read("9x9cm.zip", ["4 seturi/a.jpg"]).cards[0]).toMatchObject({ copies: 4, copiesGuessed: true });
+    expect(read("9x9cm.zip", ["4 seturi.jpg"]).cards[0]).toMatchObject({ copies: 4, copiesGuessed: true });
+    expect(read("9x9cm.zip", ["4 seturi de fiecare/a.jpg"]).cards[0]).toMatchObject({ copies: 4, copiesGuessed: false });
+    // The archive says the same plainly (#11956).
+    expect(read("4 seturi de fiecare mapa.zip", ["4 seturi 001/a.jpg", "4 seturi 002/a.jpg"]).cards[0]).toMatchObject({ copies: 4, copiesGuessed: false });
+  });
   it("a size or a weight is never a quantity", () => {
     expect(read("9.3 x 12.4 см, 300 g.zip", ["12 x 9.jpg"]).cards[0]).toMatchObject({ copies: 1, copiesGuessed: true });
   });
@@ -187,6 +212,16 @@ describe("backs", () => {
     expect(read("fata-verso.zip", ["flori-1.jpg", "flori-2.jpg"]).backMode).toBe("pairs");
     expect(read("9x9 pe o parte.zip", ["01-1.jpg", "01-2.jpg"]).backMode).toBe("none");
     expect(read(null, seq(12, "jpg", 1)).backMode).toBe("none");
+  });
+  it("a bare 1 / 2 needs two different numbers before it; a size is not one", () => {
+    const mode = (archive: string | null, paths: string[]) => read(archive, paths).backMode;
+    expect(mode(null, ["IMG_20241201 1.jpg", "IMG_20241201 2.jpg"])).toBe("none");
+    expect(mode(null, ["01-1.jpg", "01-2.jpg"])).toBe("none");
+    expect(mode(null, ["10x15-1.jpg", "10x15-2.jpg"])).toBe("none");
+    expect(mode(null, ["rosu 10x15-1.jpg", "rosu 10x15-2.jpg", "alb 10x15cm-1.jpg", "alb 10x15cm-2.jpg"])).toBe("none");
+    expect(mode(null, ["a/01-1.jpg", "a/01-2.jpg", "b/01-1.jpg", "b/01-2.jpg"])).toBe("none");
+    expect(mode("fata-verso.zip", ["rosu 10x15-1.jpg", "rosu 10x15-2.jpg"])).toBe("pairs");
+    expect(mode(null, ["01 10x15-1.jpg", "01 10x15-2.jpg", "02 10x15-1.jpg", "02 10x15-2.jpg"])).toBe("pairs");
   });
   it("plain numbers are never read as pairs", () => {
     for (const n of [2, 4, 12, 22]) expect([n, read("pe ambele parti.zip", seq(n, "jpg", 1)).backMode]).toEqual([n, "none"]);

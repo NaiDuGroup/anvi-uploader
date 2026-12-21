@@ -5,9 +5,11 @@ import { en } from "@/lib/i18n/en";
 import { ro } from "@/lib/i18n/ro";
 import { ru } from "@/lib/i18n/ru";
 import type { TranslationDictionary } from "@/lib/i18n/types";
+import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
 import { quotePostcardPack } from "@/lib/postcard/postcard";
 import { computePostcardLayout } from "@/lib/postcard/postcard";
-import { cardPackData, cardPackFromPicks, type CardPackDraft } from "@/lib/postcard/postcardPackDraft";
+import { cardPackData, cardPackAllFronts, cardPackFromPicks, type CardPackDraft, type CardPackFile } from "@/lib/postcard/postcardPackDraft";
+import { checkCardPackFiles, type PackFileFact } from "@/lib/postcard/postcardPackCheck";
 import { PostcardPackEditor, type PostcardPackQuote } from "./PostcardPackEditor";
 
 const TRIM = { trimWidthCm: 5.5, trimHeightCm: 8 };
@@ -32,7 +34,18 @@ function quote(draft: CardPackDraft, separateSets: boolean): PostcardPackQuote {
   return { sheets: q.sheets, sheetsUsed: q.sheetsUsed, totalMdl: q.totalMdl };
 }
 
-function html(draft: CardPackDraft, t: TranslationDictionary = ru, priced = true): string {
+const picture = (pixelWidth: number, pixelHeight: number): PackFileFact => ({
+  meta: { sizeBytes: 1, pixelWidth, pixelHeight, dpi: null, widthMm: null, heightMm: null, pageCount: null, metaStatus: "ok" } satisfies FileMetaJson,
+  broken: false,
+});
+const good = picture(697, 992);
+
+function html(
+  draft: CardPackDraft,
+  t: TranslationDictionary = ru,
+  priced = true,
+  factOf: (f: CardPackFile) => PackFileFact | undefined = () => good,
+): string {
   const quotes = priced ? { separate: quote(draft, true), mixed: quote(draft, false) } : null;
   return renderToStaticMarkup(
     createElement(PostcardPackEditor, {
@@ -45,6 +58,8 @@ function html(draft: CardPackDraft, t: TranslationDictionary = ru, priced = true
       shownTotalMdl: quotes ? quotes[draft.separateSets ? "separate" : "mixed"].totalMdl : null,
       manualPrice: false,
       paperGsmMissing: null,
+      check: checkCardPackFiles(draft, priced ? { widthCm: TRIM.trimWidthCm, heightCm: TRIM.trimHeightCm } : null, factOf),
+      factOf,
       t,
     }),
   );
@@ -65,11 +80,13 @@ describe("PostcardPackEditor", () => {
     expect(out).toContain("5,5×8 см · 300 г · две стороны");
     expect(out).toContain("Каждый набор отдельно: 16 листов A4+ · 384");
     expect(out).toContain("Вперемешку: 13 листов A4+ · 312");
-    expect(out).toContain("Проверьте: оборот — у 32 макетов");
+    expect(out).toContain("Обороты взяты из названий (32 макета) — проверьте");
+    expect(out).not.toContain("card-pack-bad-files");
     expect(out).toContain("Лист 1 из ");
     // 24 of the 32 designs, the rest behind the button.
     expect(out).toContain("Показать все (32)");
     expect(out.match(/Убрать макет/g)).toHaveLength(24);
+    for (const n of ["001", "002", "003", "004"]) expect(out).toContain(`>Набор ${n}<`);
   });
 
   it("no checkbox for one set; two sides without backs offer the split", () => {
@@ -81,9 +98,37 @@ describe("PostcardPackEditor", () => {
 
   it("without a size it asks for one instead of a price", () => {
     const out = html(packOf("comanda.zip", ["1.jpg", "2.jpg"]), ru, false);
-    expect(out).toContain("2 макета · 2 шт · укажите размер и бумагу");
+    expect(out).toContain("2 макета · 2 шт · укажите размер");
     expect(out).toContain("Размера в названиях нет");
     expect(out).not.toContain("card-pack-preview");
+  });
+
+  it("lists every file the server would refuse, with the reason, and offers to remove them", () => {
+    const d = model();
+    const bad = new Map<string, PackFileFact>([
+      ["1.jpg", picture(1000, 1000)],
+      ["2.jpg", picture(349, 496)],
+      ["3.jpg", { meta: null, broken: true }],
+    ]);
+    const out = html(d, ru, true, (f) => bad.get(f.name) ?? good);
+    expect(out).toContain("12 файлов не подходят");
+    expect(out).toContain("другие пропорции: нужно 5,5×8 см, с вылетами 5,9×8,4");
+    expect(out).toContain("мало для печати: на 5,5×8 см выходит 149 dpi, нужно 300");
+    expect(out).toContain("не открывается: повреждён или это не картинка");
+    expect(out).toContain("Убрать эти файлы (12)");
+    expect(out).toContain("Показать все (12)");
+    const none = html(d, ru, true, () => picture(1000, 1000));
+    expect(none).toContain("Не подходит ни один файл");
+    expect(none).not.toContain("card-pack-remove-bad");
+    expect(html(d, ru, true, (f) => (f.name === "1.jpg" ? undefined : good))).toContain("проверяем файлы: 32 из 36");
+  });
+
+  it("offers the backs back after «все файлы — лица»; a chosen paper is not questioned", () => {
+    expect(html(model())).not.toContain("Вернуть обороты");
+    expect(html(cardPackAllFronts(model()))).toContain("Вернуть обороты");
+    const d = packOf("9x5cm.zip", ["1.jpg"]);
+    expect(html(d)).toContain("Плотности бумаги в названиях нет");
+    expect(html({ ...d, paperChosen: true })).not.toContain("Плотности бумаги");
   });
 
   it("speaks Romanian and English", () => {

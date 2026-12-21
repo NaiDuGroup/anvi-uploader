@@ -137,6 +137,7 @@ export function PostcardFinishingFields({
   dealerView = false,
   manualTotalMdl = null,
   hidePreview = false,
+  sizeMissing = false,
 }: {
   draft: PostcardDraft;
   /** Sheet the item is actually printed on (A3+ when it does not fit A4+). */
@@ -153,6 +154,8 @@ export function PostcardFinishingFields({
   manualTotalMdl?: number | null;
   /** «Пакет файлов» shows its own sheets. */
   hidePreview?: boolean;
+  /** The finished size is not typed yet. */
+  sizeMissing?: boolean;
 }): ReactElement {
   const p = t.admin.postcard;
   const cur = t.admin.currency;
@@ -266,7 +269,7 @@ export function PostcardFinishingFields({
                 : p.perSheetSummary(layout.cardsPerSheet, pricing?.sheetsUsed ?? 0, effectiveFormat)}
             </p>
           ) : (
-            <p className="font-medium text-amber-800">{p.doesNotFit}</p>
+            <p className="font-medium text-amber-800">{sizeMissing ? t.postcardPack.sizeMissing : p.doesNotFit}</p>
           )}
           {pricing ? (
             <>

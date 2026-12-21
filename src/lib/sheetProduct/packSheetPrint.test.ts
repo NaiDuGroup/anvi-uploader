@@ -148,12 +148,52 @@ describe("pack print", () => {
     const a = await render(line, { maxBytes: 1 });
     expect(a).toMatchObject({ fromSheet: 0, toSheet: 1, distinctSheets: 5, printedSheets: 2, firstPrintedSheet: 1 });
     let clock = 0;
-    const b = await render(line, { fromSheet: a.toSheet, maxMs: 3, now: () => clock++ });
+    const b = await render(line, { fromSheet: a.toSheet, planHash: a.planHash, maxMs: 3, now: () => clock++ });
     expect(b).toMatchObject({ fromSheet: 1, toSheet: 4, printedSheets: 6, firstPrintedSheet: 3 });
     expect(b.pages[0]!.slug!.text).toContain("sheet 3/10");
-    const c = await render(line, { fromSheet: b.toSheet });
+    const c = await render(line, { fromSheet: b.toSheet, planHash: b.planHash });
     expect(c).toMatchObject({ toSheet: 5, printedSheets: 2, firstPrintedSheet: 9 });
-    await expect(render(line, { fromSheet: 5 })).rejects.toMatchObject({ code: "postcard_pack_part_not_found" });
+  }, 60_000);
+
+  it("a pack edited between two parts is refused; a file replaced on a sheet still to come is not", async () => {
+    const cards: PostcardPackCard[] = [];
+    for (let i = 0; i < 4; i++) {
+      store.set(`f${i}`, await solid(colour(i, false), 210, 297));
+      cards.push({ front: `f${i}`, back: null, copies: 2, group: i < 2 ? "a" : "b" });
+    }
+    for (const u of ["new", "f1b"]) store.set(u, await solid([9, 9, 9], 210, 297));
+    const a4 = { preset: "pc_a4", w: 21, h: 29.7 } as const;
+    const first = await render(packLine(cards, a4), { maxBytes: 1 });
+    expect(first.toSheet).toBe(1);
+    const next = (list: PostcardPackCard[], planHash: string | undefined = first.planHash, fromSheet = 1, size: Parameters<typeof packLine>[1] = a4) =>
+      render(packLine(list, size), { fromSheet, planHash, maxBytes: 1 });
+    const patched = (i: number, over: Partial<PostcardPackCard>) => cards.map((c, k) => (k === i ? { ...c, ...over } : c));
+
+    expect((await next(patched(2, { front: "new" }))).fromSheet).toBe(1);
+    const refused = { code: "postcard_pack_changed", status: 409, messageRu: "Пакет изменился — скачайте макет заново" };
+    await expect(next(patched(3, { copies: 3 }))).rejects.toMatchObject(refused);
+    await expect(next(patched(1, { group: "b" }))).rejects.toMatchObject(refused);
+    // A design moved out of the part already downloaded, or its file replaced there.
+    await expect(next([cards[1]!, cards[0]!, cards[2]!, cards[3]!])).rejects.toMatchObject(refused);
+    await expect(next(patched(0, { front: "f1b" }))).rejects.toMatchObject(refused);
+    await expect(next(cards.slice(0, 1))).rejects.toMatchObject(refused);
+    await expect(next(cards, first.planHash, 2)).rejects.toMatchObject(refused);
+    await expect(render(packLine(cards, a4), { fromSheet: 1 })).rejects.toMatchObject(refused);
+  }, 60_000);
+
+  it("names every file that cannot be printed, on later sheets too", async () => {
+    const cards: PostcardPackCard[] = [];
+    for (let i = 0; i < 5; i++) {
+      store.set(`f${i}`, i === 1 || i === 3 ? Buffer.from("no picture") : await solid(colour(i, false), 210, 297));
+      cards.push({ front: `f${i}`, back: null, copies: 1, group: "" });
+    }
+    const line = packLine(cards, { preset: "pc_a4", w: 21, h: 29.7 });
+    await expect(render(line)).rejects.toMatchObject({
+      code: "postcard_pack_file_unreadable",
+      messageRu: "Эти файлы не картинки и не читаемые PDF — замените их (2): «f1.png», «f3.png»",
+    });
+    store.delete("f4");
+    await expect(render(line)).rejects.toMatchObject({ messageRu: expect.stringContaining("Не удалось загрузить файл «f4.png»") });
   }, 60_000);
 
   it("names the file that is missing or unreadable; never prints a pack as its first design", async () => {

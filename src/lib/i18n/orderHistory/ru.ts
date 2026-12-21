@@ -1,4 +1,8 @@
+import { countRu } from "@/lib/settlements/plural";
 import type { OrderHistoryDictionary } from "./types";
+
+const designs = (n: number): string => countRu(n, "макет", "макета", "макетов");
+const named = (d: { count: number; names?: string[] }): string => (d.names ? d.names.join(", ") : designs(d.count));
 
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
@@ -98,6 +102,24 @@ export const orderHistoryRu: OrderHistoryDictionary = {
         .join(", ")}`,
     lineSides: (name, sides) => `${name}: ${sides === 2 ? "печать с двух сторон" : "печать с одной стороны"}`,
     lineCanvasEdge: (name, white) => `${name}: край холста — ${white ? "белый" : "зеркальный"}`,
+    linePack: (d) =>
+      `Пакет карточек: ${[
+        d.became ? `позиция стала пакетом (${designs(d.became)})` : null,
+        d.ended ? "позиция больше не пакет" : null,
+        d.added ? `добавлено: ${named(d.added)}` : null,
+        d.removed ? `убрано: ${named(d.removed)}` : null,
+        d.backs ? `изменены обороты (${designs(d.backs)})` : null,
+        ...(d.setCopies ?? []).map((c) => `${c.set == null ? "" : `набор «${c.set}» — `}по ${c.to} шт каждого макета вместо ${c.from}`),
+        ...(d.copies ?? []).map((c) => `${c.name} ${c.from} → ${c.to} шт`),
+        d.moreCopies ? `изменено количество (${designs(d.moreCopies)})` : null,
+        d.renamed && d.renamed.length <= 3 ? d.renamed.map((r) => `набор «${r.from || "без имени"}» теперь «${r.to || "без имени"}»`).join(", ") : null,
+        d.renamed && d.renamed.length > 3 ? `переименованы наборы (${d.renamed.length})` : null,
+        d.regrouped ? `перенесено в другой набор: ${designs(d.regrouped)}` : null,
+        d.mixed === true ? "наборы вместе на листах" : d.mixed === false ? "каждый набор на своих листах" : null,
+        d.reordered ? "изменён порядок макетов" : null,
+      ]
+        .filter(Boolean)
+        .join(", ")}`,
     lineOptions: (name) => `${name}: другие параметры`,
     price: (from, to) => `Цена: ${from} → ${to}`,
     client: (from, to) => `Клиент: ${from} → ${to}`,

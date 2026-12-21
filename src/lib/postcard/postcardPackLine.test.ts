@@ -10,7 +10,7 @@ import { sheetLinePaperSheets } from "@/lib/stickerSheet/stickerSheet";
 import { adminOrderLineSchema, createAdminOrderSchema, dealerWizardOrderSchema, dealerOrderUpdateSchema, updateAdminOrderSchema } from "@/lib/validations";
 import { postcardCutPrintLayout, postcardStepsRu, postcardWorkshopCut, quotePostcardPack, buildPostcardLineData, samePostcardPricing } from "./postcard";
 import type { PostcardPackCard, PostcardPackData } from "./postcardPack";
-import { postcardPackIssue, repointPostcardPack } from "./postcardPackFiles";
+import { postcardPackIssue, repointPostcardPack, sortOrderPackFiles, sortPostcardPackFiles } from "./postcardPackFiles";
 
 const paper: SheetPaperSnapshot = {
   id: "3b0f3d5e-3f0e-4a57-9d2a-5f3f0f2f8a11", name: "A4+ 300gr", gsm: 300, sheetWidthCm: 22.5, sheetHeightCm: 32, costPerSheet: 1, retailPricePerSheet: 12, dealerPricePerSheet: 8,
@@ -74,7 +74,8 @@ describe("workshop", () => {
     expect(postcardCutPrintLayout(data, postcardWorkshopCut(data, "purcell"))).toBeNull();
     expect(sheetWorkshopLayoutApplies("postcard", data, null)).toBe(false);
     expect(postcardStepsRu(data, "guillotine")).toEqual(["Печать Ricoh: 16 л. A4+, 2 стор.", "Гильотина: 10 на листе → 128 шт, наборы не смешивать"]);
-    expect(postcardStepsRu(quote(pack(false)).data, "guillotine")[1]).toBe("Гильотина: 10 на листе → 128 шт");
+    expect(postcardStepsRu(quote(pack(false)).data, "guillotine")[1]).toBe("Гильотина: 10 на листе → 128 шт, потом разложить по наборам");
+    expect(postcardStepsRu(quote(pack(false, cards.slice(0, 8))).data, "guillotine")[1]).toBe("Гильотина: 10 на листе → 32 шт");
   });
 
   it("lists say what is in the pack, without file keys", () => {
@@ -138,6 +139,19 @@ describe("request", () => {
       expect(r.success ? [] : r.error.issues.map((i) => i.message)).toEqual(["postcard_pack_staff_only"]);
     }
     expect(adminOrderLineSchema.safeParse(line).success).toBe(true);
+  });
+});
+
+describe("files in the order of the pack", () => {
+  it("set by set: fronts as they print, then the set's backs; other lines keep their places", () => {
+    const { data } = quote(pack());
+    const f = (id: string, url: string, back = false) => ({ id, orderLineId: "l1", fileUrl: url, fileName: `${url}.jpg`, paperType: back ? "business_card_back" : "business_card_front" });
+    const files = [f("1", "u/002-back", true), f("2", "u/001-10x", false), f("3", "u/002-1"), f("4", "u/001-back", true), f("5", "u/001-2"), f("6", "u/001-1")];
+    expect(sortPostcardPackFiles(files, data).map((x) => x.id)).toEqual(["6", "5", "4", "3", "1", "2"]);
+    expect(sortPostcardPackFiles(files, { ...data, postcard: undefined }).map((x) => x.id)).toEqual(files.map((x) => x.id));
+    const other = { ...f("o", "z"), orderLineId: "l2" };
+    const lines = [{ id: "l1", businessCardLineData: data }, { id: "l2", businessCardLineData: null }];
+    expect(sortOrderPackFiles([files[0]!, other, files[5]!], lines).map((x) => x.id)).toEqual(["6", "o", "1"]);
   });
 });
 

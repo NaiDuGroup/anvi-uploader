@@ -8,8 +8,8 @@ import type { PostcardPackCard } from "@/lib/postcard/postcardPack";
 import { groupLines, lineHistorySummary, type RawOrder, type RawOrderLine } from "@/lib/workshopBoard/groupLines";
 import type { WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import { BoardLineFacts } from "./BoardLineFacts";
-import { paperGangChoices, postcardLineCut } from "./PaperGangBoardParts";
-import { numberedPackSheets, packSetSheets } from "./PostcardPackBoardParts";
+import { PaperGangLayoutButton, paperGangChoices, postcardLineCut } from "./PaperGangBoardParts";
+import { numberedPackSheets, packPlanKey, packSetSheets } from "./PostcardPackBoardParts";
 
 const cards: PostcardPackCard[] = ["001", "002"].flatMap((g) =>
   Array.from({ length: 8 }, (_, i) => ({ front: `u/${g}-${i + 1}`, back: i === 7 ? null : `u/${g}-back`, copies: 4, group: g })),
@@ -47,6 +47,7 @@ describe("board card of a pack", () => {
       createElement(ServerLocaleProvider, { locale: "ru" }, createElement(BoardLineFacts, { line: boardLine() })),
     ).replace(/<!-- -->/g, "");
     expect(html).toContain("Пакет: 16 макетов · 2 набора · 64 шт · 8 листов");
+    expect(html).toContain("В файле уже все 8 листов — печатать 1 раз");
     expect(html).toContain("Каждый набор на своих листах");
     expect(html).toContain("Листы 1–4 из 8");
     expect(html).toContain("8 макетов · 32 шт · листы 5–8");
@@ -61,11 +62,15 @@ describe("board card of a pack", () => {
     const pack = boardLine();
     expect(postcardLineCut(pack)).toBeNull();
     expect(paperGangChoices([pack])).toEqual([]);
+    const button = (lines: WorkshopBoardLine[]) =>
+      renderToStaticMarkup(createElement(PaperGangLayoutButton, { group: { lines, label: "300" } as never }));
+    expect(button([pack])).toBe("");
     const { pack: _pack, ...postcard } = quoted(true).postcard!;
     void _pack;
     const plain = boardLine(rawLine({ businessCardLineData: { ...quoted(true), postcard }, files: files.slice(0, 1) } as never));
     expect(postcardLineCut(plain)).toBe("guillotine");
     expect(paperGangChoices([plain])).toHaveLength(1);
+    expect(button([pack, plain])).toContain("paper-gang-open");
   });
 
   it("printed sheet numbers per set; none when the sets share sheets", () => {
@@ -81,10 +86,22 @@ describe("board card of a pack", () => {
     expect(packSetSheets(mixed, "001")).toBeNull();
   });
 
-  it("history: a replaced file is no change of options, other sets or copies are", () => {
+  it("history: what is in the pack is told by the pack's own sentence, never as «other options»", () => {
     const key = (l: RawOrderLine) => lineHistorySummary(l)!.optionsKey;
     const swapped = files.map((f) => (f.id === "f0" ? { ...f, id: "f0-new" } : f));
     expect(key(rawLine({ files: swapped } as never))).toBe(key(rawLine()));
-    expect(key(rawLine({}, false))).not.toBe(key(rawLine()));
+    expect(key(rawLine({}, false))).toBe(key(rawLine()));
+    const smaller = { ...quoted(true), cardTrimWidthCm: 5 };
+    expect(key(rawLine({ businessCardLineData: smaller } as never))).not.toBe(key(rawLine()));
+  });
+
+  it("a stopped download goes on only while the pack is the same; a replaced file does not matter", () => {
+    const planKey = (l: RawOrderLine) => {
+      const f = boardLine(l).facts;
+      return f.kind === "sheet_product" ? packPlanKey(f.data) : "";
+    };
+    const swapped = files.map((f) => (f.id === "f0" ? { ...f, id: "f0-new" } : f));
+    expect(planKey(rawLine({ files: swapped } as never))).toBe(planKey(rawLine()));
+    expect(planKey(rawLine({}, false))).not.toBe(planKey(rawLine()));
   });
 });

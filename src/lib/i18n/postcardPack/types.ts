@@ -36,8 +36,6 @@ export interface PostcardPackDictionary {
   namesPaperMissing: (gsm: number) => string;
   checkCopies: string;
   checkBack: string;
-  toCheckLead: string;
-  toCheckTitle: (copies: number, backs: number) => string;
   confirmAll: string;
   totalDiffers: (named: number, now: number) => string;
   sheetOfEach: (sheets: number) => string;
@@ -47,7 +45,6 @@ export interface PostcardPackDictionary {
   allFronts: string;
   copiesForAll: string;
   copiesForSet: string;
-  apply: string;
   backForAll: string;
   backForSet: string;
   choose: string;
@@ -67,8 +64,6 @@ export interface PostcardPackDictionary {
   fileIsFront: string;
   removeBack: (name: string) => string;
   withoutBack: (n: number) => string;
-  badProportions: (n: number, size: string) => string;
-  badProportionsShort: string;
   multiPagePdf: (n: number) => string;
   multiPagePdfShort: (pages: number) => string;
   missingFiles: (names: string, more: number) => string;
@@ -85,6 +80,31 @@ export interface PostcardPackDictionary {
   sheetTimes: (count: number) => string;
   prevSheet: string;
   nextSheet: string;
+  namesCrease: (lines: number) => string;
+  /** Copies not read plainly. */
+  copiesToCheck: (designs: number) => string;
+  /** Backs proposed from the names / by «разбить по порядку». */
+  backsFromNames: (designs: number) => string;
+  backsFromOrder: (designs: number) => string;
+  /** Step 2: what is still not confirmed. */
+  unconfirmed: (copies: number, backs: number) => string;
+  restoreBacks: string;
+  /** An archive row: where the other packs are opened. */
+  archiveOther: string;
+  sizeMissing: string;
+  /** Dealer edit: the row of the studio's pack. */
+  lockedName: (designs: number, pieces: number) => string;
+  badFiles: (n: number) => string;
+  badFilesSizeHint: string;
+  badFilesAll: string;
+  removeBad: (n: number) => string;
+  fileBroken: string;
+  /** `size` = finished, `bleed` = with its bleed. */
+  fileShape: (size: string, bleed: string) => string;
+  filePage: (size: string, bleed: string, page: string) => string;
+  fileSmall: (size: string, dpi: number) => string;
+  checkingFiles: (done: number, total: number) => string;
+  blockFiles: (n: number) => string;
   /** Codes the server refuses a pack with. */
   errors: Record<
     | "postcard_pack_quantity"

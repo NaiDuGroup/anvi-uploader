@@ -49,6 +49,8 @@ const bodySchema = z.object({
    * sheet the wanted part starts from (`nextSheet` of the part before).
    */
   fromSheet: z.number().int().min(0).max(100_000).optional(),
+  /** `planHash` of the part before: the pack must be the same one (409 `postcard_pack_changed` otherwise). */
+  planHash: z.string().max(64).optional(),
 });
 
 /**
@@ -70,7 +72,7 @@ const bodySchema = z.object({
  *
  * Postcard «Пакет файлов» (many designs, `packSheetPrint.ts`): all its sheets
  * as real pages, with a slug on the fronts; a big pack in several files
- * (`fromSheet` / `part.nextSheet`).
+ * (`fromSheet` + `planHash` / `part`). To be printed once: «-print-once».
  *
  * Figured-cut postcards (Purcell, since 2026-12-16): PRINT = every sheet of
  * the line as a page of the cut plane (A4 / A3, portrait — printed at 100 %
@@ -197,11 +199,13 @@ export async function POST(request: NextRequest) {
     // «Пакет файлов»: every sheet of the plan as pages, each back behind its own front; big packs in parts.
     const pack = sheetLinePack(printLine);
     if (pack) {
-      const part = await renderPackPart({ line: printLine, pack, geometry, fromSheet: parsed.data.fromSheet ?? 0 });
+      const part = await renderPackPart({ line: printLine, pack, geometry, fromSheet: parsed.data.fromSheet ?? 0, planHash: parsed.data.planHash });
       const gsm = sheetLineGsm(data);
       const partial = part.fromSheet > 0 || part.toSheet < part.distinctSheets;
       const last = part.firstPrintedSheet + part.printedSheets - 1;
-      const baseName = `${config.layoutFilePrefix}-${orderNumber}-${printLine.lineNumber}${gsm != null ? `-${gsm}gsm` : ""}-${data.quantity}pcs-${geometry.sheets}sheets${partial ? `-part-${part.firstPrintedSheet}-${last}` : ""}`;
+      // Every copy is a page already: the operator must not print the file N times, as a one-design sheet.
+      const sheetsName = partial ? `sheets-${part.firstPrintedSheet}-${last}-of-${geometry.sheets}` : `all-${geometry.sheets}sheets`;
+      const baseName = `${config.layoutFilePrefix}-${orderNumber}-${printLine.lineNumber}${gsm != null ? `-${gsm}gsm` : ""}-${data.quantity}pcs-${sheetsName}-print-once`;
       const pdf = await buildSheetPdf(part.rasters, part.pages, { title: `#${orderNumber} ${baseName}`, landscape: true });
       // A view, not a copy: a part may be hundreds of megabytes.
       const stored = await storeLayoutFile(Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength), `${baseName}.pdf`, "application/pdf");
@@ -213,6 +217,8 @@ export async function POST(request: NextRequest) {
           toPrintedSheet: last,
           /** Distinct sheet the next file starts from; null = this was the last one. */
           nextSheet: part.toSheet < part.distinctSheets ? part.toSheet : null,
+          /** Sent back with the next file, so that a pack edited in between is noticed. */
+          planHash: part.planHash,
         },
       });
     }

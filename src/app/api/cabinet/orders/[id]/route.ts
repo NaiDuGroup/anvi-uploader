@@ -15,6 +15,7 @@ import { getStudioPickupAddress } from "@/lib/studioInfo/studioPickupAddress";
 import { dealerModifyBlockReason, dealerOrderActionsState } from "@/lib/dealerOrderModify";
 import { toLayoutIssueView } from "@/lib/layoutIssue";
 import { canOwnerReplaceLineFile } from "@/lib/ownerLineFileReplace";
+import { sortOrderPackFiles } from "@/lib/postcard/postcardPackFiles";
 import { dealerOrderUpdateSchema, getCabinetVisibleStatus } from "@/lib/validations";
 import { DealerOrderModifyError, dealerEditOrder } from "@/lib/orderCreate/dealerOrderModify";
 import { artworkResponse } from "@/lib/files/lineArtworkServer";
@@ -170,6 +171,7 @@ export async function GET(
   return NextResponse.json({
     ...serializeOrderWithPrice({
       ...publicOrder,
+      files: sortOrderPackFiles(order.files, order.orderLines),
       issueReason: order.status === "ISSUE" ? order.issueReason : null,
       // Legacy single-product orders keep the snapshot on the order itself.
       mugProductSnapshot: toPublicProductSnapshot(order.mugProductSnapshot),

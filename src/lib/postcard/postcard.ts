@@ -811,9 +811,10 @@ export function postcardStepsRu(
   if (pc.wholeSheet) steps.push("Не резать — клиент режет сам");
   else if (purcell) steps.push(`Резка Purcell: ${sheets}, ${purcellPrint?.perSheet ?? data.cardsPerSheet} на листе`);
   else {
-    // «Пакет файлов» with sets on their own sheets: the decks must not be mixed after the cut.
-    const bySets = pc.pack?.separateSets === true && new Set(pc.pack.cards.map((c) => c.group)).size > 1;
-    steps.push(`Гильотина: ${data.cardsPerSheet} на листе → ${data.quantity} шт${bySets ? ", наборы не смешивать" : ""}`);
+    // «Пакет файлов» of several sets: decks cut apart must stay apart, mixed ones are sorted after the cut.
+    const sets = pc.pack ? new Set(pc.pack.cards.map((c) => c.group)).size : 0;
+    const after = sets < 2 ? "" : pc.pack!.separateSets ? ", наборы не смешивать" : ", потом разложить по наборам";
+    steps.push(`Гильотина: ${data.cardsPerSheet} на листе → ${data.quantity} шт${after}`);
   }
   if (pc.creaseLines > 0) steps.push(`Биговка: ${pc.creaseLines} ${pc.creaseLines === 1 ? "линия" : "линии"} × ${data.quantity}`);
   if (pc.roundedCorners) steps.push(`Скругление углов: ${data.quantity} шт`);

@@ -36,6 +36,8 @@ import { NavLinkButton } from "@/components/ui/NavLinkButton";
 import { Input } from "@/components/ui/input";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
+import { CollapsedRows } from "@/components/orders/CollapsedRows";
+import { POSTCARD_PACK_LISTED_FILES, isPostcardPackLine } from "@/lib/postcard/postcardPackFiles";
 import { ThermosLidHint } from "@/components/ThermosLidHint";
 import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { OrderFileLifecycleBadge } from "@/components/OrderFileLifecycleBadge";
@@ -1898,19 +1900,25 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                 />
                 <div className="text-xs text-gray-500 space-y-1 mt-1.5">
                   {/* Front before back (two-sided pillows / notebooks); otherwise as stored. */}
-                  {[...(line.files ?? [])]
-                    .sort((a, b) => Number(printSideFromPaperType(a.paperType) === "back") - Number(printSideFromPaperType(b.paperType) === "back"))
-                    .map((f) =>
-                    renderFileRow(
-                      f,
-                      // A cut line with several artworks: each file prints its own copies (A 60, B 40).
-                      line.productType === "large_format_print" &&
-                        !((line.files?.length ?? 0) > 1 && lfLineHasContourCut(line.largeFormatLineData))
-                        ? (lfLineSummaryPartsFromRaw(line.largeFormatLineData)?.quantity)
-                        : undefined,
-                      isThermosUvLine(line.uvLineData),
-                    ),
-                  )}
+                  <CollapsedRows
+                    // A postcard «Пакет файлов» may hold hundreds of files.
+                    limit={isPostcardPackLine(line.businessCardLineData) ? POSTCARD_PACK_LISTED_FILES : null}
+                    showAll={t.cabinet.ordersFilesShowAll(line.files?.length ?? 0)}
+                    collapse={t.postcardPackBoard.collapse}
+                    rows={[...(line.files ?? [])]
+                      .sort((a, b) => Number(printSideFromPaperType(a.paperType) === "back") - Number(printSideFromPaperType(b.paperType) === "back"))
+                      .map((f) =>
+                        renderFileRow(
+                          f,
+                          // A cut line with several artworks: each file prints its own copies (A 60, B 40).
+                          line.productType === "large_format_print" &&
+                            !((line.files?.length ?? 0) > 1 && lfLineHasContourCut(line.largeFormatLineData))
+                            ? (lfLineSummaryPartsFromRaw(line.largeFormatLineData)?.quantity)
+                            : undefined,
+                          isThermosUvLine(line.uvLineData),
+                        ),
+                      )}
+                  />
                 </div>
               </AdminOrderLineGroupFrame>
             );

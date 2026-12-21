@@ -9,6 +9,8 @@ import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLine
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { isSublimationFilePaperType, SUBLIMATION_FILE_PAPER_TYPE } from "@/lib/sublimation/sublimationConstants";
 import type { OrderLineHistorySnapshot } from "@/lib/orderEditDiff";
+import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
+import { postcardPackSnapshot } from "@/lib/postcard/postcardPackHistory";
 import { notebookLineTwoSided } from "@/lib/notebook/notebookSides";
 import { printSideFromPaperType } from "@/lib/printSides";
 
@@ -27,6 +29,10 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
     line.productType === "large_format_print"
       ? lfLineCanvasEdge(parseLargeFormatLineData((line as { largeFormatLineData?: unknown }).largeFormatLineData))
       : null;
+  const pack =
+    line.productType === "postcard"
+      ? parseBusinessCardLineData((line as { businessCardLineData?: unknown }).businessCardLineData)?.postcard?.pack
+      : undefined;
   const summary = lineHistorySummary(line as unknown as RawOrderLine);
   const fileKey = (f: DbLineLike["files"][number]) => `${f.fileUrl}·${f.color}·${sublimation && isSublimationFilePaperType(f.paperType) ? SUBLIMATION_FILE_PAPER_TYPE : (f.paperType ?? "")}`;
   const filesKey = line.files.map(fileKey).sort().join("|");
@@ -46,6 +52,7 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
     })),
     optionsKey: summary?.optionsKey ?? null,
     ...(canvasEdge ? { canvasEdge } : {}),
+    ...(pack ? { pack: postcardPackSnapshot(pack, line.files) } : {}),
     ...(sublimation ? { sides: sublimation.sides === 2 ? (2 as const) : (1 as const) } : {}),
     // Notebook: two-sided exactly when a back-cover file is on the line.
     ...(line.productType === "notebook" ? { sides: notebookLineTwoSided(line.files) ? (2 as const) : (1 as const) } : {}),

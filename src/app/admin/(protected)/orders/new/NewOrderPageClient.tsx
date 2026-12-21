@@ -402,14 +402,19 @@ import {
   cardPackUploads,
   type CardPackDraft,
 } from "@/lib/postcard/postcardPackDraft";
+import { checkCardPackFiles } from "@/lib/postcard/postcardPackCheck";
+import { postcardPackCounts } from "@/lib/postcard/postcardPackFiles";
+import { usePackFileFacts } from "@/app/admin/_components/postcardPack/packThumbs";
 import { planPostcardPack, POSTCARD_PACK_MAX_CARDS, postcardPackGroups, postcardPackSheetCount } from "@/lib/postcard/postcardPack";
 import {
   CARD_PACK_INPUT_ACCEPT,
   cardPackLineInput,
   cardPackRowSettings,
   fetchArchive,
+  packRowLineId,
   readCardPack,
   rowArchiveName,
+  storedLineRun,
   type CardPackRead,
 } from "./cardPackRow";
 import {
@@ -1161,7 +1166,8 @@ function withPostcardDraft(
       ? { ...a0, bcSheetPaperId: bcDefaultPaperId ?? null }
       : a0;
   if (a.productType === "postcard") return withCardPackRun(a.postcard ? a : { ...a, postcard: defaultPostcardDraft() });
-  return a.postcard == null ? a : { ...a, postcard: null };
+  // A pack on another type waits for the way back: what is printed and its finishing stay.
+  return a.postcard == null || a.cardPack ? a : { ...a, postcard: null };
 }
 
 /** A «Пакет файлов» row: the run is Σ copies, the sides follow the backs, never a whole sheet. */
@@ -2788,17 +2794,18 @@ async function buildAdminOrderUpdateLines(
       // other rows by position: a row whose settings changed becomes its own line.
       group = (cutGroups.get(s0.id) ?? [s0.id]).map((id) => slotById.get(id)!).filter((x) => !sent.has(x.id));
       lid = group.map((g) => g.sourceOrderLineId).find((x): x is string => x != null && !lineIdsTaken.has(x)) ?? null;
-    } else if (readySet == null && lid != null) {
-      while (
-        i < slots.length &&
-        slots[i]!.sourceOrderLineId === lid &&
-        assignBySlot[slots[i]!.id]?.giftSet?.role !== "ready" &&
-        !isCutSlot(slots[i]!) &&
-        !sent.has(slots[i]!.id)
-      ) {
-        group.push(slots[i]!);
-        i++;
-      }
+    } else {
+      // Ready sets, cut rows and a «Пакет файлов» of cards are lines of their own.
+      group = storedLineRun(
+        slots,
+        i - 1,
+        (x) =>
+          sent.has(x.id) ||
+          isCutSlot(x) ||
+          assignBySlot[x.id]?.giftSet?.role === "ready" ||
+          Boolean(assignBySlot[x.id]?.cardPack),
+      );
+      i += group.length - 1;
     }
     for (const g of group) sent.add(g.id);
 
@@ -3615,6 +3622,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   // «Повторить заказ» of another order is a new submission.
   useEffect(() => submitIds.clear(), [submitIds, sourceOrderId]);
   const [error, setError] = useState("");
+  /** The rows a failed save was about: its message goes once they change. */
+  const [failedRows, setFailedRows] = useState<{ slots: AdminWizardSlot[]; assign: Record<string, SlotAssign> } | null>(null);
+  if (failedRows && (failedRows.slots !== slots || failedRows.assign !== assignBySlot)) {
+    setFailedRows(null);
+    setError("");
+  }
   const [designsHydrating, setDesignsHydrating] = useState(false);
   // Per-file upload progress shown on the confirm step while submitting a NEW
   // order. `uploadPhase` drives whether we render the file checklist
@@ -4040,8 +4053,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               });
               }
             } else {
+              const counts = storedPack ? postcardPackCounts(storedPack) : null;
               nextSlots.push({
                 id: sid,
+                ...(counts ? { cardPackName: useLanguageStore.getState().t.postcardPack.lockedName(counts.designs, counts.pieces) } : {}),
                 ...(lfBatchFiles
                   ? {
                       bulkExisting: lfBatchFiles.map((bf) => ({ id: bf.id, fileName: bf.fileName, copies: bf.copies })),
@@ -6517,6 +6532,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (custom.productType !== "postcard") return t.postcardPack.wrongType;
       if (custom.cardPack.cards.length > POSTCARD_PACK_MAX_CARDS) return t.postcardPack.tooManyDesigns(POSTCARD_PACK_MAX_CARDS);
       if (!bcAssignTrimSize(custom)) return t.postcardPack.blockSize;
+      const check = cardPackChecks.get(s.id);
+      if (check?.problems.length) return t.postcardPack.blockFiles(check.problems.length);
+      if (check?.pending) return t.postcardPack.checkingFiles(check.total - check.pending, check.total);
     }
     if (custom?.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
       // «Другое изделие»: a name and the pieces; the file is optional.
@@ -6764,6 +6782,28 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slots, assignBySlot, uvCatalog, sublimationCatalog, bcPaperById, exactFit]);
+
+  // «Пакет файлов» of cards: every file read in the browser, judged by the server's own rule before anything is uploaded.
+  const packFiles = useMemo(() => Object.values(assignBySlot).flatMap((a) => a.cardPack?.files ?? []), [assignBySlot]);
+  const packFactOf = usePackFileFacts(packFiles);
+  const cardPackChecks = useMemo(() => {
+    const out = new Map<string, ReturnType<typeof checkCardPackFiles>>();
+    for (const [id, a] of Object.entries(assignBySlot)) {
+      if (!a.cardPack) continue;
+      const trim = bcAssignTrimSize(a);
+      const sold = a.bcStored;
+      out.set(
+        id,
+        checkCardPackFiles(
+          a.cardPack,
+          trim && { widthCm: trim.trimWidthCm, heightCm: trim.trimHeightCm },
+          packFactOf,
+          sold && { widthCm: sold.trimWidthCm, heightCm: sold.trimHeightCm },
+        ),
+      );
+    }
+    return out;
+  }, [assignBySlot, packFactOf]);
 
   function canAdvance(): boolean {
     return advanceBlockers().length === 0;
@@ -7587,6 +7627,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       router.refresh();
       navigated = true;
     } catch (err) {
+      setFailedRows({ slots, assign: assignBySlot });
       setError(
         orderSendText(orderSendFailure(err), t.orderSend, !dealerMode) ??
         artworkErrorText(err, t.fileMeta, locale) ??
@@ -7875,13 +7916,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     markSlotTouched(slotId);
     markSlotTyped(slotId);
     setAssignBySlot((prev) => (prev[slotId] ? { ...prev, [slotId]: cardPackAssign(prev[slotId]!, read) } : prev));
-    setSlots((prev) =>
-      prev.map((x) =>
-        x.id === slotId
-          ? { id: x.id, sourceOrderLineId: x.sourceOrderLineId, cardPackName: read.title || t.postcardPack.rowName }
-          : x,
-      ),
-    );
+    setSlots((prev) => {
+      const sourceOrderLineId = packRowLineId(prev, slotId);
+      return prev.map((x) =>
+        x.id === slotId ? { id: x.id, sourceOrderLineId, cardPackName: read.title || t.postcardPack.rowName } : x,
+      );
+    });
   }
 
   function onFilesPick(list: FileList | File[]): void {
@@ -7974,8 +8014,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         }
         // A pen / notebook / mug row already is «UV-печать» / «Сублимация».
         if (next[id] && adminProductMenuValue(cur.productType) === bulkProduct) continue;
-        // Rows of a «Набор» keep their type (change the set instead).
-        if (cur.giftSet) continue;
+        // Rows of a «Набор» keep their type (change the set instead); so does a pack of the studio.
+        if (cur.giftSet || cur.cardPackLocked) continue;
         const carried = bulkProduct === cur.productType ? null : carriedQuantity(cur.copiesStr, openNamedQuantity(id, cur));
         const switched: SlotAssign = withPostcardDraft(withStickerDraft(
           withSheetProductPreset({
@@ -8061,6 +8101,24 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       });
     }
     return out;
+  }
+
+  /** Step 2: what a «Пакет файлов» only took from the names and nobody has confirmed. */
+  function unconfirmedPacks() {
+    return slots.map((s) => {
+      const cards = assignBySlot[s.id]?.cardPack?.cards ?? [];
+      const copies = cards.filter((c) => c.copiesGuessed).length;
+      const backs = cards.filter((c) => c.backGuessed).length;
+      return copies + backs > 0 ? (
+        <p
+          key={s.id}
+          data-testid="card-pack-unconfirmed"
+          className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+        >
+          <span className="font-medium">{slotArtworkName(s)}</span>. {t.postcardPack.unconfirmed(copies, backs)}
+        </p>
+      ) : null;
+    });
   }
 
   function lineSummaryRows(): ConfirmLine[] {
@@ -8935,6 +8993,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     data-testid="row-archive-offer"
                                   >
                                     <p>{t.postcardPack.archiveNote}</p>
+                                    <p className="text-[11px]">{t.postcardPack.archiveOther}</p>
                                     <Button
                                       type="button"
                                       className="h-auto min-h-8 whitespace-normal px-3 py-1 text-xs"
@@ -8963,7 +9022,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     </button>
                                   </div>
                                 ) : null}
-                                {(s.file || s.existingFile) && (
+                                {(s.file || s.existingFile) && !a.cardPackLocked && (
                                   <ArtworkSizeCheckLine
                                     className="ml-7"
                                     file={s.file ?? null}
@@ -9094,6 +9153,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     {a.giftSet ? renderGiftSetRowBadge(a.giftSet) : null}
                                     <ProductTypeMenu
                                       className="w-full max-w-full min-w-0"
+                                      disabled={a.cardPackLocked === true}
                                       value={adminProductMenuValue(a.productType)}
                                       options={ADMIN_LINE_PRODUCT_TYPES}
                                       onChange={(pt) => {
@@ -10149,7 +10209,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         patch.bcPresetId === POSTCARD_FOLDED_PRESET_ID &&
                                         a.postcard.creaseLines === 0
                                         ? { ...patch, postcard: { ...a.postcard, creaseLines: 1 } }
-                                        : patch,
+                                        : cardPack && patch.bcSheetPaperId !== undefined
+                                          ? { ...patch, cardPack: { ...cardPack, paperChosen: true } }
+                                          : patch,
                                     )
                                   }
                                   t={t}
@@ -10193,6 +10255,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         settings={wizardPostcardSettings}
                                         artworkFile={s.file ?? null}
                                         hidePreview={cardPack != null}
+                                        sizeMissing={a.bcPresetId === "custom" && !(a.bcTrimWidthStr.trim() && a.bcTrimHeightStr.trim())}
                                         onChange={(postcard) => updateSlot(s.id, { postcard })}
                                         t={t}
                                         hideStock={dealerMode}
@@ -10573,11 +10636,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   manualPrice={parsedLinePriceMdl(a.linePriceStr) != null}
                                   paperGsmMissing={
                                     cardPack.names?.gsm != null &&
-                                    a.bcSheetPaperId === bcDefaultSheetPaperId &&
                                     sheetPaperForHint(bcPaperItems, cardPack.names.gsm, "") == null
                                       ? cardPack.names.gsm
                                       : null
                                   }
+                                  check={cardPackChecks.get(s.id) ?? { problems: [], pending: 0, total: 0 }}
+                                  factOf={packFactOf}
                                   t={t}
                                 />
                               </td>
@@ -10650,6 +10714,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             shopPrice={shopEdit}
           />
         )}
+        {step === "confirm" ? unconfirmedPacks() : null}
 
         {editLoadError && (
           <p className="mt-4 text-sm text-red-600 text-center">

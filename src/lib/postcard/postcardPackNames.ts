@@ -158,8 +158,15 @@ const EACH = /(?<![a-zа-я])(?:fie ?car[a-z]*|cate|each|кажд[а-я]*|по \
 
 const inRange = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 10_000;
 
-/** Copies one name states: `plain` = clearly per design; `sets` = said as «N seturi». */
-function copiesInName(name: string): { copies: number; plain: boolean; sets: boolean } | null {
+interface NamedCopies {
+  copies: number;
+  /** Said «of each»: clearly per design. */
+  plain: boolean;
+  /** Said as «N seturi». */
+  sets: boolean;
+}
+
+function copiesInName(name: string): NamedCopies | null {
   let text = textOf(name).replace(PAIR, " ");
   for (const re of TOTAL) text = text.replace(re, " ");
   text = text.replace(SHEETS_OF_EACH, " ");
@@ -173,6 +180,35 @@ function copiesInName(name: string): { copies: number; plain: boolean; sets: boo
     if (inRange(n)) return { copies: n, plain: true, sets: false };
   }
   return null;
+}
+
+/**
+ * Names that are the same but for the number read as copies, side by side in
+ * one folder. «1 набор / 2 набор / 3 набор»: the number says which set it is,
+ * never how many to print (`numbers`). «x1, x2, x3», «1 шт, 2 шт, 3 шт» count
+ * up from one: may be plain numbering, so to be checked (`doubtful`).
+ */
+function numberedNames(siblings: ReadonlyMap<string, ReadonlySet<string>>): { numbers: Set<string>; doubtful: Set<string> } {
+  const numbers = new Set<string>();
+  const doubtful = new Set<string>();
+  for (const [parent, names] of siblings) {
+    const alike = new Map<string, { name: string; copies: number; sets: boolean }[]>();
+    for (const name of names) {
+      const c = copiesInName(name);
+      if (!c || c.plain) continue;
+      const blank = textOf(name).replace(PAIR, " ").replace(new RegExp(`(?<!\\d)${c.copies}(?!\\d)`), "#");
+      alike.set(blank, [...(alike.get(blank) ?? []), { name, copies: c.copies, sets: c.sets }]);
+    }
+    for (const list of alike.values()) {
+      const found = [...new Set(list.map((x) => x.copies))].sort((x, y) => x - y);
+      if (found.length < 2) continue;
+      for (const { name, sets } of list) {
+        if (sets) numbers.add(`${parent}\n${name}`);
+        else if (found.every((n, i) => n === i + 1)) doubtful.add(`${parent}\n${name}`);
+      }
+    }
+  }
+  return { numbers, doubtful };
 }
 
 // ── Backs ───────────────────────────────────────────────────────────────────
@@ -214,7 +250,12 @@ const SUFFIX_PAIRS: readonly { re: RegExp; front: string; back: readonly string[
   { re: /^(.+?) ?[-( ] ?([12])\)?$/, front: "1", back: ["2"], numberedOnly: true },
 ];
 
-/** back index → front index when EVERY file of the pack pairs up by a suffix; null otherwise. */
+/**
+ * back index → front index when EVERY file of the pack pairs up by a suffix;
+ * null otherwise. A bare «1 / 2» without two sides named needs at least two
+ * different numbers before it («01-1, 01-2, 02-1, 02-2»): one photo shot twice
+ * («IMG_20241201 1 / 2») or a size («10x15-1 / 10x15-2») is two designs.
+ */
 function suffixPairs(files: readonly { text: string; group: string }[], twoSided: boolean): Map<number, number> | null {
   if (files.length < 2 || files.length % 2 !== 0) return null;
   for (const rule of SUFFIX_PAIRS) {
@@ -222,7 +263,7 @@ function suffixPairs(files: readonly { text: string; group: string }[], twoSided
     const backs = new Map<string, number>();
     let ok = true;
     for (const [i, f] of files.entries()) {
-      const m = rule.re.exec(f.text);
+      const m = rule.re.exec(f.text.replace(PAIR, " ").replace(/\s+/g, " ").trim());
       const stem = m?.[1]?.trim() ?? "";
       if (!m || !stem || (rule.numberedOnly && !twoSided && !/\d$/.test(stem))) {
         ok = false;
@@ -237,6 +278,7 @@ function suffixPairs(files: readonly { text: string; group: string }[], twoSided
       map.set(key, i);
     }
     if (!ok || fronts.size !== backs.size || [...backs.keys()].some((k) => !fronts.has(k))) continue;
+    if (rule.numberedOnly && !twoSided && new Set([...fronts.keys()].map((k) => k.split("\n")[1]!)).size < 2) continue;
     return new Map([...backs].map(([k, i]) => [i, fronts.get(k)!]));
   }
   return null;
@@ -392,6 +434,15 @@ export function readPostcardPackNames(input: readonly PackNameFile[]): PostcardP
   const fronts = order.filter((i) => !isBack.has(i));
 
   // Copies: the file, its folders, then the archive name.
+  const siblings = new Map<string, Set<string>>();
+  for (const f of files) {
+    const chain = [f.archive ?? "", ...f.allFolders, f.base];
+    for (let i = 1; i < chain.length; i++) {
+      const parent = chain.slice(0, i).join("/");
+      siblings.set(parent, (siblings.get(parent) ?? new Set()).add(chain[i]!));
+    }
+  }
+  const numbered = numberedNames(siblings);
   const archiveCopies = new Map(names.archive.map((a) => [a, copiesInName(`${a}.zip`)]));
   const jobTexts = [...levels[2]!, ...new Set(levels[1]!.flatMap((t) => t.split("\n")))];
   const firstNumber = (re: RegExp[]): number | null => {
@@ -408,13 +459,17 @@ export function readPostcardPackNames(input: readonly PackNameFile[]): PostcardP
   const evenShare = totalPieces != null && fronts.length > 0 && totalPieces % fronts.length === 0 ? totalPieces / fronts.length : null;
   const copiesOf = (i: number): { copies: number; guessed: boolean } => {
     const f = files[i]!;
-    const own = copiesInName(f.base);
-    if (own) return { copies: own.copies, guessed: false };
-    for (const folder of [...f.allFolders].reverse()) {
-      const c = copiesInName(`${folder}.jpg`);
-      if (c) return { copies: c.copies, guessed: false };
+    const a = f.archive ? (archiveCopies.get(f.archive) ?? null) : null;
+    const chain = [f.archive ?? "", ...f.allFolders, f.base];
+    // The file itself, then its folders from the nearest.
+    for (let k = chain.length - 1; k >= 1; k--) {
+      const name = chain[k]!;
+      const c = copiesInName(k === chain.length - 1 ? name : `${name}.jpg`);
+      const at = `${chain.slice(0, k).join("/")}\n${name}`;
+      if (!c || numbered.numbers.has(at)) continue;
+      // «4 seturi» may also number a set: sure only with «of each», or when the archive says the same plainly.
+      return { copies: c.copies, guessed: ((c.sets && !c.plain) || numbered.doubtful.has(at)) && !(a?.plain && a.copies === c.copies) };
     }
-    const a = f.archive ? archiveCopies.get(f.archive) : null;
     // «10 buc» on the whole archive may be the total, «4 seturi» its four folders: shown to be checked.
     if (a) return { copies: a.copies, guessed: !a.plain && !(a.sets && a.copies !== groupList.length) };
     return { copies: evenShare ?? 1, guessed: true };

@@ -1129,11 +1129,13 @@ export function lineHistorySummary(
     void _purcell;
     void _steps;
     void _preview;
-    // A pack: how it is printed, not its file ids (a replaced file shows up as a file change).
-    const pack = pc.pack as PostcardPackFacts | undefined;
-    rest.postcard = pack
-      ? { ...pc, pack: { separateSets: pack.separateSets, cards: pack.cards.map((c) => [c.copies, c.group, c.hasBack]) } }
-      : pc;
+    // A pack has its own sentence (`line_pack`); its sheets and sides follow from it.
+    if (pc.pack) {
+      delete pc.pack;
+      delete rest.sheetsUsed;
+      delete rest.sides;
+    }
+    rest.postcard = pc;
   }
   // DTF / UV facts carry file ids (replaced files show up as a file change instead).
   const optionsKey = JSON.stringify(rest, (k, v) => (k === "fileId" || k === "fileIds" ? undefined : v));

@@ -22,8 +22,8 @@ export interface CardPackFile {
   file?: File;
   /** Edit: the file on the order (`fileUrl` is what the stored pack names it by). */
   existing?: { id: string; fileName: string; fileUrl: string };
-  /** «Повторить заказ»: stored file taken as is. */
-  reuse?: { fileName: string; fileUrl: string };
+  /** «Повторить заказ»: stored file taken as is; `fileId` = the file of the repeated order it comes from. */
+  reuse?: { fileName: string; fileUrl: string; fileId: string };
 }
 
 export interface CardPackCard {
@@ -41,7 +41,10 @@ export interface CardPackCard {
 export type CardPackNamesInfo = Pick<
   PostcardPackNames,
   "size" | "sizesDiffer" | "gsm" | "twoSidedNamed" | "totalPieces" | "sheetsOfEach"
->;
+> & {
+  /** Crease lines read from the names (0 = none). */
+  creaseLines?: number;
+};
 
 export interface CardPackDraft {
   /** Print order: set by set, natural name order. */
@@ -50,6 +53,12 @@ export interface CardPackDraft {
   separateSets: boolean;
   /** Fresh picks only. */
   names?: CardPackNamesInfo;
+  /** The paper was chosen by hand: nothing more to say about its weight. */
+  paperChosen?: boolean;
+  /** Where the backs still to be checked came from. */
+  backsFrom?: "names" | "order";
+  /** «Все файлы — лица»: the row as it was before, for «Вернуть обороты». */
+  beforeAllFronts?: CardPackDraft;
   /** «Повторить заказ»: files gone from storage (their designs are not in the row). */
   missingFiles?: string[];
 }
@@ -78,6 +87,7 @@ export function cardPackFromPicks(picks: readonly CardPackPick[]): { draft: Card
         ...(c.back != null ? { backGuessed: true } : {}),
       })),
       separateSets: true,
+      ...(names.backMode !== "none" ? { backsFrom: "names" as const } : {}),
       names: {
         size: names.size,
         sizesDiffer: names.sizesDiffer,
@@ -124,7 +134,7 @@ export function cardPackFromStored(
       key: f.id,
       name: ownName(f.fileName, group),
       group,
-      ...(stored ? { reuse: { fileName: stored.fileName, fileUrl: stored.fileUrl } } : { existing: { id: f.id, fileName: f.fileName, fileUrl: url } }),
+      ...(stored ? { reuse: { fileName: stored.fileName, fileUrl: stored.fileUrl, fileId: f.id } } : { existing: { id: f.id, fileName: f.fileName, fileUrl: url } }),
     });
     known.set(url, f.id);
     return f.id;
@@ -209,13 +219,10 @@ export function setCardPackCopies(d: CardPackDraft, scope: CardPackScope, copies
 /** `back` null = blank back; a file that is a front is refused. */
 export function setCardPackBack(d: CardPackDraft, scope: CardPackScope, back: string | null): CardPackDraft {
   if (back != null && !cardPackBackFiles(d).some((f) => f.key === back)) return d;
-  return mapCards(d, (c, i) => (inScope(scope, c, i) ? { ...c, back, backGuessed: undefined } : c));
+  return { ...mapCards(d, (c, i) => (inScope(scope, c, i) ? { ...c, back, backGuessed: undefined } : c)), beforeAllFronts: undefined };
 }
 
-/**
- * «Этот файл — оборот»: the design leaves the cards. It becomes the back of
- * the cards of its set that have none (to be checked).
- */
+/** «Этот файл — оборот»: the design leaves the cards and becomes the back of the cards of its set that have none. */
 export function cardPackFrontToBack(d: CardPackDraft, index: number): CardPackDraft {
   const card = d.cards[index];
   if (!card || d.cards.length < 2) return d;
@@ -223,7 +230,8 @@ export function cardPackFrontToBack(d: CardPackDraft, index: number): CardPackDr
   if (cards.length === 0) return d;
   return {
     ...d,
-    cards: cards.map((c) => (c.group === card.group && c.back == null ? { ...c, back: card.front, backGuessed: true } : c)),
+    beforeAllFronts: undefined,
+    cards: cards.map((c) => (c.group === card.group && c.back == null ? { ...c, back: card.front } : c)),
   };
 }
 
@@ -249,7 +257,7 @@ export function splitCardPackByOrder(d: CardPackDraft): CardPackDraft {
     if (list.length % 2 !== 0 || list.some((c) => c.back != null)) return list;
     return list.flatMap((c, i) => (i % 2 === 0 ? [{ ...c, back: list[i + 1]!.front, backGuessed: true }] : []));
   });
-  return { ...d, cards };
+  return { ...d, cards, backsFrom: "order", beforeAllFronts: undefined };
 }
 
 /** «Всё верно»: the proposed copies and backs are checked. */
@@ -257,9 +265,24 @@ export function confirmCardPack(d: CardPackDraft): CardPackDraft {
   return mapCards(d, (c) => (c.copiesGuessed || c.backGuessed ? { ...c, copiesGuessed: undefined, backGuessed: undefined } : c));
 }
 
-/** «Все файлы — лица»: undoes every back (the way back from a wrong split). */
+/** «Убрать обороты: все файлы — лица» ({@link restoreCardPackBacks} is the way back). */
 export function cardPackAllFronts(d: CardPackDraft): CardPackDraft {
-  return cardPackBackFiles(d).reduce((acc, f) => cardPackBackToFront(acc, f.key), d);
+  const next = cardPackBackFiles(d).reduce((acc, f) => cardPackBackToFront(acc, f.key), d);
+  return next === d ? d : { ...next, beforeAllFronts: { ...d, beforeAllFronts: undefined } };
+}
+
+/** «Вернуть обороты»: the backs of before «все файлы — лица»; copies typed and files removed since then stay so. */
+export function restoreCardPackBacks(d: CardPackDraft): CardPackDraft {
+  const before = d.beforeAllFronts;
+  if (!before) return d;
+  const now = new Map(d.cards.map((c) => [c.front, c]));
+  const cards = before.cards.flatMap((c): CardPackCard[] => {
+    const same = now.get(c.front);
+    if (!same) return [];
+    return [{ ...c, back: c.back != null && now.has(c.back) ? c.back : null, copies: same.copies, copiesGuessed: same.copiesGuessed }];
+  });
+  if (cards.length === 0) return d;
+  return { ...d, cards, backsFrom: before.backsFrom, beforeAllFronts: undefined };
 }
 
 /** The design leaves the row; its back stays in the list of backs. */
@@ -269,6 +292,21 @@ export function removeCardPackCard(d: CardPackDraft, index: number): CardPackDra
   const cards = d.cards.filter((_, i) => i !== index);
   const stillUsed = cards.some((c) => c.front === card.front || c.back === card.front);
   return { ...d, cards, files: stillUsed ? d.files : d.files.filter((f) => f.key !== card.front) };
+}
+
+/**
+ * «Убрать эти файлы»: designs with a bad front leave, bad backs leave their
+ * cards; a back only the removed designs had goes with them. Unchanged when no
+ * design would be left.
+ */
+export function removeCardPackFiles(d: CardPackDraft, keys: ReadonlySet<string>): CardPackDraft {
+  const cards = d.cards
+    .filter((c) => !keys.has(c.front))
+    .map((c) => (c.back != null && keys.has(c.back) ? { ...c, back: null, backGuessed: undefined } : c));
+  if (cards.length === 0) return d;
+  const had = new Set(d.cards.flatMap((c) => (c.back == null ? [] : [c.back])));
+  const kept = new Set(cards.flatMap((c) => (c.back == null ? [c.front] : [c.front, c.back])));
+  return { ...d, cards, files: d.files.filter((f) => !keys.has(f.key) && (kept.has(f.key) || !had.has(f.key))), beforeAllFronts: undefined };
 }
 
 /** An unused back is thrown out of the row. */
@@ -322,19 +360,4 @@ export function cardPackLine(
       ...[...backs].map(([key, copies]) => lineFile(key, copies, BUSINESS_CARD_BACK_PAPER_TYPE)),
     ],
   };
-}
-
-// ── Checks ──────────────────────────────────────────────────────────────────
-
-/** Proportions within ≈3 % of the finished size or of the size with bleed, either way round. */
-export function cardArtworkFits(
-  artwork: { width: number; height: number },
-  trim: { widthCm: number; heightCm: number },
-  bleedCm: number,
-): boolean {
-  if (!(artwork.width > 0) || !(artwork.height > 0) || !(trim.widthCm > 0) || !(trim.heightCm > 0)) return true;
-  const ratio = (a: number, b: number) => Math.max(a, b) / Math.min(a, b);
-  const own = ratio(artwork.width, artwork.height);
-  const near = (r: number) => Math.abs(Math.log(own / r)) <= 0.03;
-  return near(ratio(trim.widthCm, trim.heightCm)) || near(ratio(trim.widthCm + 2 * bleedCm, trim.heightCm + 2 * bleedCm));
 }

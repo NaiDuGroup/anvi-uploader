@@ -1,3 +1,5 @@
+import { sortPostcardPackFiles } from "@/lib/postcard/postcardPackFiles";
+
 export type AdminOrderFileRow = {
   id: string;
   orderLineId?: string | null;
@@ -70,7 +72,7 @@ export function lineGroupsFromOrder(order: {
     }
     return order.orderLines.map((line) => ({
       ...line,
-      files: filesByLine.get(line.id) ?? [],
+      files: sortPostcardPackFiles(filesByLine.get(line.id) ?? [], line.businessCardLineData),
     }));
   }
   return [

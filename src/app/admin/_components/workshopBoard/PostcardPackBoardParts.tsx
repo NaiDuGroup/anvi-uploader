@@ -9,6 +9,7 @@ import { placedSheetArtwork } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { isLegacyBoardLine } from "@/lib/workshopBoard/lineStatusClient";
 import type { PostcardPackFacts, SheetProductLineFacts, WorkshopBoardFile, WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { useWorkshopBoardStore } from "@/stores/useWorkshopBoardStore";
 import { OpenFileContext } from "./BoardFiles";
 
 const SHEET_URL = "/api/workshop-board/sheet-product-layout";
@@ -219,6 +220,13 @@ export function PostcardPackBoardPreview({
       <p className="font-semibold text-gray-900">
         {p.summary(pack.cards.length, groups.length, postcardPackPieces(pack.cards), facts.sheetsUsed)}
       </p>
+      {/* A one-design sheet is printed N times from a one-sheet file; a pack holds every sheet already. */}
+      <p
+        className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-semibold text-sky-900"
+        data-testid={`postcard-pack-print-once-${line.orderLineId}`}
+      >
+        {p.printOnce(facts.sheetsUsed)}
+      </p>
       {multiSet ? <p className="text-gray-600">{pack.separateSets ? p.setsSeparate : p.setsMixed}</p> : null}
       {sheet ? (
         <>
@@ -323,7 +331,16 @@ interface PackPartJson {
   downloadUrl?: string;
   fileName?: string;
   message?: string;
-  part?: { fromPrintedSheet: number; toPrintedSheet: number; nextSheet: number | null };
+  error?: string;
+  part?: { fromPrintedSheet: number; toPrintedSheet: number; nextSheet: number | null; planHash: string };
+}
+
+/** What decides the sheets of a pack, without its file ids: a stopped download goes on only while it is the same. */
+export function packPlanKey(facts: SheetProductLineFacts): string {
+  const pack = facts.postcard?.pack;
+  return pack
+    ? JSON.stringify([facts.cardTrimWidthCm, facts.cardTrimHeightCm, facts.cardsPerSheet, facts.sheetsUsed, pack.separateSets, pack.cards.map((c) => [c.copies, c.group, c.hasBack])])
+    : "";
 }
 
 /**
@@ -345,7 +362,10 @@ export function PostcardPackDownloadButton({
   const t = useLanguageStore((s) => s.t);
   const p = t.postcardPackBoard;
   const [busyPart, setBusyPart] = useState<number | null>(null);
-  const [resume, setResume] = useState<{ fromSheet: number; printedSheet: number; files: number } | null>(null);
+  const [stopped, setResume] = useState<{ fromSheet: number; planHash: string; printedSheet: number; files: number; planKey: string } | null>(null);
+  // The pack was edited since: what is left of the old one is no use.
+  const planKey = line.facts.kind === "sheet_product" ? packPlanKey(line.facts.data) : "";
+  const resume = stopped?.planKey === planKey ? stopped : null;
   const [filesDone, setFilesDone] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const blocked =
@@ -354,6 +374,7 @@ export function PostcardPackDownloadButton({
   async function download(): Promise<void> {
     let next: number | null = resume?.fromSheet ?? 0;
     let files = resume?.files ?? 0;
+    let planHash = resume?.planHash;
     setError(null);
     setFilesDone(0);
     try {
@@ -363,17 +384,23 @@ export function PostcardPackDownloadButton({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
-          body: JSON.stringify({ orderLineId: line.orderLineId, fromSheet: next }),
+          body: JSON.stringify({ orderLineId: line.orderLineId, fromSheet: next, ...(next > 0 ? { planHash } : {}) }),
         });
         const body = (await res.json().catch(() => null)) as PackPartJson | null;
         if (!res.ok || !body?.downloadUrl || !body.fileName || !body.part) {
+          // Edited while it was downloading: from the beginning, and the board shows the new pack.
+          if (body?.error === "postcard_pack_changed") {
+            setResume(null);
+            void useWorkshopBoardStore.getState().fetch(true).catch(() => {});
+          }
           setError(body?.message ?? p.failed);
           return;
         }
         clickDownload(body.downloadUrl, body.fileName);
         files += 1;
         next = body.part.nextSheet;
-        setResume(next == null ? null : { fromSheet: next, printedSheet: body.part.toPrintedSheet + 1, files });
+        planHash = body.part.planHash;
+        setResume(next == null ? null : { fromSheet: next, planHash, printedSheet: body.part.toPrintedSheet + 1, files, planKey });
       }
       setFilesDone(files);
       await onPrinted();
@@ -401,7 +428,7 @@ export function PostcardPackDownloadButton({
         </Button>
       </span>
       {blocked ? <p className="mt-1 text-[11px] text-amber-800">{blocked}</p> : null}
-      {filesDone > 1 ? <p className="mt-1 text-[11px] text-gray-700">{p.partsDone(filesDone)}</p> : null}
+      {filesDone > 1 ? <p className="mt-1 text-[11px] text-gray-700">{p.partsDone(filesDone, line.facts.kind === "sheet_product" ? line.facts.data.sheetsUsed : 0)}</p> : null}
       {error ? <p className="mt-1 text-[11px] text-red-600">{error}</p> : null}
     </>
   );

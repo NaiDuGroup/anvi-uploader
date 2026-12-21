@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { postcardPackIssue } from "./postcardPackFiles";
 import {
   canSplitCardPack,
-  cardArtworkFits,
   cardPackAllFronts,
   cardPackBackFiles,
   cardPackBackToFront,
@@ -16,6 +15,8 @@ import {
   cardPackUploads,
   removeCardPackBack,
   removeCardPackCard,
+  removeCardPackFiles,
+  restoreCardPackBacks,
   setCardPackBack,
   setCardPackCopies,
   splitCardPackByOrder,
@@ -111,7 +112,38 @@ describe("corrections", () => {
     expect(show(split)).toEqual(["|001.jpg>002.jpgx10", "|003.jpg>004.jpgx10", "|005.jpg>006.jpgx10"]);
     expect(split.cards.every((c) => c.backGuessed)).toBe(true);
     expect(canSplitCardPack(split)).toBe(false);
+    expect(split.backsFrom).toBe("order");
     expect(show(cardPackAllFronts(split))).toEqual(show(d));
+  });
+
+  it("«Вернуть обороты» undoes «все файлы — лица», keeping copies typed and designs removed since", () => {
+    const d = model();
+    const fronts = cardPackAllFronts(d);
+    expect(fronts.cards).toHaveLength(36);
+    expect(show(restoreCardPackBacks(fronts))).toEqual(show(d));
+    expect(restoreCardPackBacks(fronts).backsFrom).toBe("names");
+    const at = fronts.cards.findIndex((c) => c.group === "002" && nameOf(fronts, c.front) === "1.jpg");
+    const edited = removeCardPackCard(setCardPackCopies(fronts, { index: at }, 9), 0);
+    const back = restoreCardPackBacks(edited);
+    expect(show(back)).toContain("002|1.jpg>0 BACK la toate.jpgx9");
+    // The back of set 001 was thrown out meanwhile.
+    expect(show(back)[0]).toBe("001|1.jpg>-x4");
+    expect(back.beforeAllFronts).toBeUndefined();
+    expect(restoreCardPackBacks(d)).toBe(d);
+    // Choosing backs anew ends the way back.
+    const chosen = setCardPackBack(cardPackFrontToBack(fronts, 0), "all", null);
+    expect(chosen.beforeAllFronts).toBeUndefined();
+  });
+
+  it("removes bad files: their designs, and a back only they had", () => {
+    const d = model();
+    const key = (g: string, n: string) => d.files.find((f) => f.group === g && f.name === n)!.key;
+    const set1 = d.cards.filter((c) => c.group === "001").map((c) => c.front);
+    const next = removeCardPackFiles(d, new Set([...set1, key("002", "0 BACK la toate.jpg"), key("003", "2.jpg")]));
+    expect(next.cards).toHaveLength(23);
+    expect(next.files.some((f) => f.group === "001")).toBe(false);
+    expect(next.cards.filter((c) => c.group === "002").every((c) => c.back == null)).toBe(true);
+    expect(removeCardPackFiles(d, new Set(d.cards.map((c) => c.front)))).toBe(d);
   });
 
   it("copies for one, a set or all; checked by hand = no longer a guess", () => {
@@ -147,14 +179,5 @@ describe("corrections", () => {
   it("the plan data is stable for one draft", () => {
     const d = model();
     expect(cardPackData(d)).toBe(cardPackData(d));
-  });
-});
-
-describe("cardArtworkFits", () => {
-  it("takes the finished size and the size with bleed, either way round", () => {
-    const trim = { widthCm: 5.5, heightCm: 8 };
-    expect(cardArtworkFits({ width: 650, height: 945 }, trim, 0.2)).toBe(true);
-    expect(cardArtworkFits({ width: 8.4, height: 5.9 }, trim, 0.2)).toBe(true);
-    expect(cardArtworkFits({ width: 1000, height: 1000 }, trim, 0.2)).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { isManualUnitPriceType } from "@/lib/orderLines/manualLinePrice";
@@ -740,6 +741,10 @@ export async function syncAdminOrderStructureInTx(
   const desiredFileIds = new Set<string>();
   /** File URLs each kept line ends up with (to spot a replaced file on a «Нужен макет» line). */
   const newUrlsByLine = new Map<string, string[]>();
+  /** New files of all lines, written in one query. */
+  const newFiles: Prisma.FileCreateManyInput[] = [];
+  /** Kept files already handled (one named twice in the request is written again, the last one wins). */
+  const written = new Set<string>();
 
   for (let li = 0; li < validated.lines.length; li++) {
     const prismaLineId = targetLineIds[li]!;
@@ -754,36 +759,39 @@ export async function syncAdminOrderStructureInTx(
         desiredFileIds.add(spec.fileId);
         const merged = mergeExistingOrderFile(dbf, spec);
         lineUrls.push(merged.fileUrl);
-        await tx.file.update({
-          where: { id: spec.fileId },
-          data: {
-            orderLineId: prismaLineId,
-            copies: merged.copies,
-            color: merged.color,
-            paperType: merged.paperType ?? null,
-            pageCount: merged.pageCount ?? null,
-            fileName: merged.fileName,
-            fileUrl: merged.fileUrl,
-          },
-        });
+        const data = {
+          orderLineId: prismaLineId,
+          copies: merged.copies,
+          color: merged.color,
+          paperType: merged.paperType ?? null,
+          pageCount: merged.pageCount ?? null,
+          fileName: merged.fileName,
+          fileUrl: merged.fileUrl,
+        };
+        // A card pack holds hundreds of files: a row that stays as it is costs no query.
+        // (`order` is read under the row lock, and a file is named once: see `written`.)
+        const same = !written.has(spec.fileId) && (Object.keys(data) as (keyof typeof data)[]).every((k) => dbf[k] === data[k]);
+        if (!same) await tx.file.update({ where: { id: spec.fileId }, data });
+        written.add(spec.fileId);
       } else {
         lineUrls.push(spec.fileUrl);
-        const nf = await tx.file.create({
-          data: {
-            orderId: order.id,
-            orderLineId: prismaLineId,
-            fileName: spec.fileName,
-            fileUrl: spec.fileUrl,
-            copies: spec.copies,
-            color: spec.color,
-            paperType: spec.paperType ?? null,
-            pageCount: spec.pageCount ?? null,
-          },
+        const id = randomUUID();
+        newFiles.push({
+          id,
+          orderId: order.id,
+          orderLineId: prismaLineId,
+          fileName: spec.fileName,
+          fileUrl: spec.fileUrl,
+          copies: spec.copies,
+          color: spec.color,
+          paperType: spec.paperType ?? null,
+          pageCount: spec.pageCount ?? null,
         });
-        desiredFileIds.add(nf.id);
+        desiredFileIds.add(id);
       }
     }
   }
+  if (newFiles.length > 0) await tx.file.createMany({ data: newFiles });
 
   // «Нужен макет» lines whose file set changed: the new file is the fix (step 3).
   const layoutFixedLineIds = order.orderLines

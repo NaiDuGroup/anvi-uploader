@@ -1,4 +1,8 @@
+import { countEn } from "@/lib/settlements/plural";
 import type { OrderHistoryDictionary } from "./types";
+
+const designs = (n: number): string => countEn(n, "design", "designs");
+const named = (d: { count: number; names?: string[] }): string => (d.names ? d.names.join(", ") : designs(d.count));
 
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
@@ -98,6 +102,24 @@ export const orderHistoryEn: OrderHistoryDictionary = {
         .join(", ")}`,
     lineSides: (name, sides) => `${name}: ${sides === 2 ? "printed on both sides" : "printed on one side"}`,
     lineCanvasEdge: (name, white) => `${name}: canvas edge — ${white ? "white" : "mirrored"}`,
+    linePack: (d) =>
+      `Card batch: ${[
+        d.became ? `the line became a batch (${designs(d.became)})` : null,
+        d.ended ? "the line is no longer a batch" : null,
+        d.added ? `added: ${named(d.added)}` : null,
+        d.removed ? `removed: ${named(d.removed)}` : null,
+        d.backs ? `backs changed (${designs(d.backs)})` : null,
+        ...(d.setCopies ?? []).map((c) => `${c.set == null ? "" : `set «${c.set}» — `}${c.to} pcs of each design instead of ${c.from}`),
+        ...(d.copies ?? []).map((c) => `${c.name} ${c.from} → ${c.to} pcs`),
+        d.moreCopies ? `quantity changed (${designs(d.moreCopies)})` : null,
+        d.renamed && d.renamed.length <= 3 ? d.renamed.map((r) => `set «${r.from || "no name"}» is now «${r.to || "no name"}»`).join(", ") : null,
+        d.renamed && d.renamed.length > 3 ? `sets renamed (${d.renamed.length})` : null,
+        d.regrouped ? `moved to another set: ${designs(d.regrouped)}` : null,
+        d.mixed === true ? "sets together on the sheets" : d.mixed === false ? "every set on its own sheets" : null,
+        d.reordered ? "designs in another order" : null,
+      ]
+        .filter(Boolean)
+        .join(", ")}`,
     lineOptions: (name) => `${name}: other options`,
     price: (from, to) => `Price: ${from} → ${to}`,
     client: (from, to) => `Client: ${from} → ${to}`,

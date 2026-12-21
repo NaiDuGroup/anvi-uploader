@@ -10,6 +10,7 @@
  */
 
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
+import { stickerNaturalCompare } from "@/lib/stickerSheet/stickerSheetFiles";
 import { packCopies, postcardPackGroups, postcardPackPieces, type PostcardPackData } from "./postcardPack";
 
 /** Max copies of one design. */
@@ -70,8 +71,58 @@ export function postcardPackIssue(
   return seen.fronts.size === fronts.size && seen.backs.size === backs.size ? null : "postcard_pack_files";
 }
 
-/** Files of a pack shown on the cabinet order page before «Показать все». */
+/** Files of a pack shown in order lists before «Показать все». */
 export const POSTCARD_PACK_LISTED_FILES = 6;
+
+/** True for a stored sheet line that is a «Пакет файлов» (raw `businessCardLineData`). */
+export function isPostcardPackLine(raw: unknown): boolean {
+  return packOfLine(raw) != null;
+}
+
+function packOfLine(raw: unknown): PostcardPackData | null {
+  const pack = (raw as { postcard?: { pack?: PostcardPackData } | null } | null | undefined)?.postcard?.pack;
+  return pack && Array.isArray(pack.cards) ? pack : null;
+}
+
+/**
+ * Files of one line in the order of its pack: set by set (as they print), the
+ * fronts of the set by name («2.jpg» before «10.jpg»), then its backs. The
+ * database returns rows in any order. A line without a pack keeps its files as
+ * they are.
+ */
+export function sortPostcardPackFiles<F extends { fileUrl: string; fileName: string; paperType?: string | null }>(files: readonly F[], raw: unknown): F[] {
+  const pack = packOfLine(raw);
+  if (!pack) return [...files];
+  const place = new Map<string, number>();
+  const put = (side: "front" | "back", url: string, at: number): void => {
+    const k = `${side}:${url}`;
+    // A back of several sets stands with the first one.
+    if (!place.has(k)) place.set(k, at);
+  };
+  const groups = new Map(postcardPackGroups(pack.cards).map((g, i) => [g, i]));
+  for (const c of pack.cards) {
+    const set = 2 * groups.get(c.group)!;
+    put("front", c.front, set);
+    if (c.back != null) put("back", c.back, set + 1);
+  }
+  const at = (f: F): number => place.get(`${f.paperType === BUSINESS_CARD_BACK_PAPER_TYPE ? "back" : "front"}:${f.fileUrl}`) ?? 2 * groups.size;
+  return [...files].sort((a, b) => at(a) - at(b) || stickerNaturalCompare(a.fileName, b.fileName) || (a.fileUrl < b.fileUrl ? -1 : 1));
+}
+
+/** All files of an order, those of its pack lines in pack order; the places of the others do not change. */
+export function sortOrderPackFiles<F extends { fileUrl: string; fileName: string; paperType?: string | null; orderLineId?: string | null }>(
+  files: readonly F[],
+  lines: readonly { id: string; businessCardLineData?: unknown }[],
+): F[] {
+  const out = [...files];
+  for (const line of lines) {
+    if (!isPostcardPackLine(line.businessCardLineData)) continue;
+    const places = out.flatMap((f, i) => (f.orderLineId === line.id ? [i] : []));
+    const sorted = sortPostcardPackFiles(places.map((i) => out[i]!), line.businessCardLineData);
+    places.forEach((at, i) => (out[at] = sorted[i]!));
+  }
+  return out;
+}
 
 /** What the lists say about a pack: designs, named sets (1 without folders), pieces. */
 export function postcardPackCounts(pack: Pick<PostcardPackData, "cards">): { designs: number; sets: number; pieces: number } {

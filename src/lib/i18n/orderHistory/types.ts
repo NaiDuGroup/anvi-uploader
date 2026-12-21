@@ -1,3 +1,4 @@
+import type { PostcardPackChange } from "@/lib/postcard/postcardPackHistory";
 /**
  * Order history drawer («Istoric — #9812»): plain sentences «<Name> (<role>) <verb>…».
  * Every verb phrase below comes WITHOUT the actor; the panel puts the name first.
@@ -109,6 +110,8 @@ export interface OrderHistoryDictionary {
     lineSides: (name: string, sides: 1 | 2) => string;
     /** «Pânză: белый край». */
     lineCanvasEdge: (name: string, white: boolean) => string;
+    /** Postcard «Пакет файлов»: «Пакет карточек: изменены обороты (16 макетов)». */
+    linePack: (d: PostcardPackChange) => string;
     lineOptions: (name: string) => string;
     price: (from: string, to: string) => string;
     client: (from: string, to: string) => string;

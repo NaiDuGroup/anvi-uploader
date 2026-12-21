@@ -5,13 +5,13 @@
  * 300 designs of several MB each, so a picture is decoded only when its row is
  * on screen, two at a time, and kept as a ~10 KB thumbnail.
  */
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from "react";
 import { FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveR2Key } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import { useFileMetaMap } from "@/lib/files/useFileMeta";
-import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
+import { isWholeImage, type PackFileFact } from "@/lib/postcard/postcardPackCheck";
 import type { CardPackFile } from "@/lib/postcard/postcardPackDraft";
 
 export interface PackThumb {
@@ -150,59 +150,86 @@ export function PackThumbImage({ file, className }: { file: CardPackFile; classN
   );
 }
 
-/** What the pack checks need of one file. */
-export interface PackFileFacts {
-  /** Sides whose proportions are judged (pixels, or a PDF page with and without its bleed). */
-  sizes: { width: number; height: number }[];
-  pages: number | null;
-}
+// ── What is known of the files ──
 
-function factsOf(m: FileMetaJson): PackFileFacts {
-  const sizes: { width: number; height: number }[] = [];
-  if (m.pixelWidth && m.pixelHeight) sizes.push({ width: m.pixelWidth, height: m.pixelHeight });
-  else {
-    if (m.widthMm && m.heightMm) sizes.push({ width: m.widthMm, height: m.heightMm });
-    if (m.mediaWidthMm && m.mediaHeightMm) sizes.push({ width: m.mediaWidthMm, height: m.mediaHeightMm });
+/** Larger PDFs are not read in the browser: nothing is said of them. */
+const PDF_READ_MAX_BYTES = 150 * 1024 * 1024;
+const LOOKS_AT_ONCE = 3;
+const facts = new WeakMap<File, PackFileFact>();
+const asked = new WeakSet<File>();
+const toLook: File[] = [];
+let looking = 0;
+let version = 0;
+let notifyTimer: ReturnType<typeof setTimeout> | null = null;
+const listeners = new Set<() => void>();
+
+/** A picked file as it will be printed: its size, and whether it opens at all. */
+async function lookAt(file: File): Promise<PackFileFact> {
+  const meta = await readLocalFileMetaCached(file).catch(() => null);
+  if (file.type === "application/pdf" || /\.pdf$/i.test(file.name)) {
+    return { meta, broken: meta?.metaStatus !== "ok" && file.size <= PDF_READ_MAX_BYTES };
   }
-  return { sizes, pages: m.pageCount };
+  try {
+    if (!isWholeImage(new Uint8Array(await file.arrayBuffer()))) return { meta, broken: true };
+  } catch {
+    return { meta, broken: true };
+  }
+  // Decoded once: the same pass makes the thumbnail.
+  return { meta, broken: (await loadThumb(file)) == null };
 }
 
-const NO_IDS: readonly string[] = [];
-
-/** Size and page count of every file that could be read (headers only for pictures), by key. */
-export function usePackFileFacts(files: readonly CardPackFile[]): ReadonlyMap<string, PackFileFacts> {
-  const [local, setLocal] = useState<ReadonlyMap<File, FileMetaJson>>(new Map());
-  useEffect(() => {
-    const todo = files.flatMap((f) => (f.file ? [f.file] : []));
-    if (todo.length === 0) return;
-    let alive = true;
-    let next = 0;
-    const found = new Map<File, FileMetaJson>();
-    const lane = async () => {
-      while (alive && next < todo.length) {
-        const file = todo[next++]!;
-        const meta = await readLocalFileMetaCached(file).catch(() => null);
-        if (meta) found.set(file, meta);
-      }
-    };
-    void Promise.all([lane(), lane(), lane(), lane()]).then(() => {
-      if (alive) setLocal(found);
+function lookNext(): void {
+  while (looking < LOOKS_AT_ONCE && toLook.length > 0) {
+    const file = toLook.shift()!;
+    looking += 1;
+    void lookAt(file).then((fact) => {
+      facts.set(file, fact);
+      looking -= 1;
+      lookNext();
+      // Hundreds of files finish one by one: the wizard hears of them in batches.
+      notifyTimer ??= setTimeout(() => {
+        notifyTimer = null;
+        version += 1;
+        for (const l of listeners) l();
+      }, 150);
     });
-    return () => {
-      alive = false;
-    };
-  }, [files]);
-  const ids = useMemo(() => {
-    const list = files.flatMap((f) => (f.existing ? [f.existing.id] : []));
-    return list.length > 0 ? list : NO_IDS;
-  }, [files]);
-  const stored = useFileMetaMap(ids);
-  return useMemo(() => {
-    const out = new Map<string, PackFileFacts>();
-    for (const f of files) {
-      const meta = f.file ? local.get(f.file) : f.existing ? stored.get(f.existing.id) : null;
-      if (meta) out.set(f.key, factsOf(meta));
+  }
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Size and state of every file of the packs in the wizard: `undefined` while a file is still being read. */
+export function usePackFileFacts(files: readonly CardPackFile[]): (f: CardPackFile) => PackFileFact | undefined {
+  const seen = useSyncExternalStore(
+    subscribe,
+    () => version,
+    () => -1,
+  );
+  useEffect(() => {
+    for (const { file } of files) {
+      if (!file || asked.has(file)) continue;
+      asked.add(file);
+      toLook.push(file);
     }
-    return out;
-  }, [files, local, stored]);
+    lookNext();
+  }, [files]);
+  // Stored files (an edit, a repeated order): what the server read of them.
+  const idsKey = files.flatMap((f) => storedFileId(f) ?? []).join("\n");
+  const ids = useMemo(() => (idsKey ? idsKey.split("\n") : []), [idsKey]);
+  const stored = useFileMetaMap(ids);
+  return useCallback(
+    (f: CardPackFile) => {
+      if (f.file) return seen < 0 ? undefined : facts.get(f.file);
+      const id = storedFileId(f);
+      return id && !stored.has(id) ? undefined : { meta: (id && stored.get(id)) || null, broken: false };
+    },
+    [seen, stored],
+  );
+}
+
+function storedFileId(f: CardPackFile): string | null {
+  return f.file ? null : (f.existing?.id ?? f.reuse?.fileId ?? null);
 }

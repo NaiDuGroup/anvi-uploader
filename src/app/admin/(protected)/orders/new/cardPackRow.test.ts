@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { cardPackFromStored, cardPackPieces } from "@/lib/postcard/postcardPackDraft";
 import { createAdminOrderSchema, updateAdminOrderSchema } from "@/lib/validations";
-import { cardPackLineInput, cardPackRowSettings, readCardPack, rowArchiveName } from "./cardPackRow";
+import { cardPackLineInput, cardPackRowSettings, packRowLineId, readCardPack, rowArchiveName, storedLineRun } from "./cardPackRow";
 
 const zip = (name: string, paths: string[]): File =>
   new File([zipSync(Object.fromEntries(paths.map((p) => [p, strToU8(p)])))], name, { type: "application/zip" });
@@ -48,6 +48,7 @@ describe("readCardPack", () => {
   });
 
   it("a crease and a plain sheet size are read; no size stays empty to be typed", async () => {
+    expect((await read("A5 in final, 300g mat, cu begovka pe mijloc.zip", ["1.jpg"])).draft.names).toMatchObject({ creaseLines: 1 });
     expect(cardPackRowSettings(await read("A5 in final, 300g mat, cu begovka pe mijloc.zip", ["1.jpg"]))).toMatchObject({ presetId: "pc_a5", creaseLines: 1 });
     expect(cardPackRowSettings(await read("A3, 150g mat.zip", ["1.jpg"]))).toMatchObject({ presetId: "pc_a3", purpose: "other" });
     expect(cardPackRowSettings(await read("comanda.zip", ["1.jpg"]))).toMatchObject({ presetId: "custom", trimWidthStr: "", trimHeightStr: "" });
@@ -93,6 +94,49 @@ describe("the order line", () => {
       lines: [{ ...row, orderLineId: "22222222-2222-4222-8222-222222222222", quantity, postcard: { ...options, pack: again.pack }, files: again.files }],
     });
     expect(edited.success ? null : edited.error.issues).toBeNull();
+  });
+});
+
+describe("uploads", () => {
+  it("a retry uploads only what the failed attempt did not", async () => {
+    const r = await read("a.zip", ["1.jpg", "2.jpg", "3.jpg", "4.jpg"]);
+    const sent: string[] = [];
+    let down = true;
+    const upload = async (f: File) => {
+      if (f.name === "3.jpg" && down) throw new Error("down");
+      sent.push(f.name);
+      return { fileUrl: `uploads/${f.name}` };
+    };
+    await expect(cardPackLineInput(r.draft, upload)).rejects.toThrow("down");
+    const before = [...sent];
+    expect(before).toContain("1.jpg");
+    down = false;
+    const line = await cardPackLineInput(r.draft, upload);
+    expect([...sent].sort()).toEqual(["1.jpg", "2.jpg", "3.jpg", "4.jpg"]);
+    expect(line.files).toHaveLength(4);
+    // Another upload function (the dry run for the submit id) knows nothing of it.
+    const dry = await cardPackLineInput(r.draft, async (f) => ({ fileUrl: `picked:${f.name}` }));
+    expect(dry.pack.cards[0]!.front).toBe("picked:1.jpg");
+  }, 10_000);
+});
+
+describe("a pack row and the stored lines", () => {
+  const rows = [
+    { id: "a", sourceOrderLineId: "L1" },
+    { id: "b", sourceOrderLineId: "L1" },
+    { id: "c", sourceOrderLineId: "L2" },
+    { id: "d", sourceOrderLineId: null },
+    { id: "e", sourceOrderLineId: null },
+  ];
+  it("keeps its line only when no other row has it", () => {
+    expect(["a", "b", "c", "d"].map((id) => packRowLineId(rows, id))).toEqual([null, null, "L2", null]);
+  });
+  it("is never saved together with other rows", () => {
+    const ids = (start: number, pack?: string) => storedLineRun(rows, start, (r) => r.id === pack).map((r) => r.id);
+    expect(ids(0)).toEqual(["a", "b"]);
+    expect(ids(0, "a")).toEqual(["a"]);
+    expect(ids(0, "b")).toEqual(["a"]);
+    expect(ids(3)).toEqual(["d"]);
   });
 });
 

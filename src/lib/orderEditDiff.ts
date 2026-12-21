@@ -8,6 +8,7 @@
  */
 
 import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import { diffPostcardPack, type PostcardPackChange, type PostcardPackSnapshot } from "@/lib/postcard/postcardPackHistory";
 
 /** Print side a file's tag names (two-sided notebook / pillow). */
 export type FileSide = "front" | "back";
@@ -31,6 +32,8 @@ export interface OrderLineHistorySnapshot {
   sides?: 1 | 2;
   /** Canvas line: what fills the folded sides. */
   canvasEdge?: LfCanvasEdge;
+  /** Postcard «Пакет файлов»: told by its own sentence (`line_pack`), never file by file. */
+  pack?: PostcardPackSnapshot;
 }
 
 export interface OrderHistorySnapshot {
@@ -67,6 +70,8 @@ export type OrderEditChange =
     } & LineRef)
   | ({ kind: "line_sides"; to: 1 | 2 } & LineRef)
   | ({ kind: "line_canvas_edge"; to: LfCanvasEdge } & LineRef)
+  /** Postcard «Пакет файлов»: designs, backs, copies, sets. */
+  | ({ kind: "line_pack"; pack: PostcardPackChange } & LineRef)
   | ({ kind: "line_options" } & LineRef)
   | { kind: "price"; from: number | null; to: number | null }
   | { kind: "client"; from: string | null; to: string | null }
@@ -83,6 +88,7 @@ const KNOWN_KINDS = new Set<string>([
   "line_files",
   "line_sides",
   "line_canvas_edge",
+  "line_pack",
   "line_options",
   "price",
   "client",
@@ -242,6 +248,13 @@ export function diffOrderEdit(before: OrderHistorySnapshot, after: OrderHistoryS
     // A line that became canvas (another material) only names its edge when it is white.
     if (a.canvasEdge != null && a.canvasEdge !== (b.canvasEdge ?? "mirror")) {
       changes.push({ kind: "line_canvas_edge", ...ref(a), to: a.canvasEdge });
+    }
+    if (a.pack || b.pack) {
+      // Its files are its designs and backs: the pack says what changed, in one sentence.
+      const pack = diffPostcardPack(b.pack, a.pack);
+      if (pack) changes.push({ kind: "line_pack", ...ref(a), pack });
+      if (a.pack && b.pack && !productChanged && a.optionsKey !== b.optionsKey) changes.push({ kind: "line_options", ...ref(a) });
+      continue;
     }
     const files = lineFilesChangeOf(b, a, deltas.get(b.id) ?? null, movedIn.get(b.id) ?? [], movedOut);
     if (files) {

@@ -1,17 +1,17 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { AlertTriangle, Trash2 } from "lucide-react";
+import { AlertCircle, AlertTriangle, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { MenuSelect, type MenuSelectOption } from "@/components/ui/MenuSelect";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
-import { POSTCARD_BLEED_CM, type PostcardSheetFormat } from "@/lib/postcard/postcard";
+import type { PostcardSheetFormat } from "@/lib/postcard/postcard";
+import type { checkCardPackFiles, PackFileFact, PackFileProblem } from "@/lib/postcard/postcardPackCheck";
 import { POSTCARD_PACK_MAX_CARDS, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
 import {
   canSplitCardPack,
-  cardArtworkFits,
   cardPackAllFronts,
   cardPackBackFiles,
   cardPackBackToFront,
@@ -22,6 +22,8 @@ import {
   confirmCardPack,
   removeCardPackBack,
   removeCardPackCard,
+  removeCardPackFiles,
+  restoreCardPackBacks,
   setCardPackBack,
   setCardPackCopies,
   splitCardPackByOrder,
@@ -29,7 +31,7 @@ import {
   type CardPackDraft,
   type CardPackFile,
 } from "@/lib/postcard/postcardPackDraft";
-import { PackThumbImage, usePackFileFacts } from "./packThumbs";
+import { PackThumbImage } from "./packThumbs";
 import { PostcardPackSheetPreview } from "./PostcardPackSheetPreview";
 
 /** Plan and calculated price of the pack one way (sets apart / pooled). */
@@ -40,7 +42,7 @@ export interface PostcardPackQuote {
   totalMdl: number | null;
 }
 
-/** Designs shown before «показать все». */
+/** Designs shown before «показать все», shared out among the sets. */
 const COLLAPSED_CARDS = 24;
 const NONE = "";
 const TO_BACK = "::toBack";
@@ -125,6 +127,7 @@ const CardRow = memo(function CardRow({
   index: number;
   file: CardPackFile;
   backOptions: MenuSelectOption<string>[];
+  /** Why the front or its back cannot be printed. */
   problem: string | null;
   canRemove: boolean;
   onCopies: (index: number, n: number) => void;
@@ -140,7 +143,7 @@ const CardRow = memo(function CardRow({
         <span className="block truncate text-sm text-gray-900" title={file.name}>
           {file.name}
         </span>
-        {problem ? <span className="block text-[11px] font-medium text-amber-800">{problem}</span> : null}
+        {problem ? <span className="block text-[11px] font-medium text-red-700">{problem}</span> : null}
         {card.copiesGuessed ? <span className="block text-[11px] font-medium text-amber-800">{p.checkCopies}</span> : null}
       </span>
       <span className={BACK_CELL}>
@@ -185,6 +188,8 @@ export function PostcardPackEditor({
   shownTotalMdl,
   manualPrice,
   paperGsmMissing,
+  check,
+  factOf,
   t,
 }: {
   draft: CardPackDraft;
@@ -201,6 +206,9 @@ export function PostcardPackEditor({
   manualPrice: boolean;
   /** Weight the names state that no paper has. */
   paperGsmMissing: number | null;
+  /** The files against the finished size: the same answer that blocks «Далее». */
+  check: ReturnType<typeof checkCardPackFiles>;
+  factOf: (f: CardPackFile) => PackFileFact | undefined;
   t: TranslationDictionary;
 }): ReactElement {
   const p = t.postcardPack;
@@ -247,29 +255,20 @@ export function PostcardPackEditor({
     [backOptions, many, p],
   );
 
-  const facts = usePackFileFacts(draft.files);
-  const problems = useMemo(() => {
-    const aspect = new Set<string>();
-    const pages = new Map<string, number>();
-    for (const f of draft.files) {
-      const fact = facts.get(f.key);
-      if (!fact) continue;
-      if (trim && fact.sizes.length > 0 && !fact.sizes.some((s) => cardArtworkFits(s, trim, POSTCARD_BLEED_CM))) aspect.add(f.key);
-      if (fact.pages != null && fact.pages > 1) pages.set(f.key, fact.pages);
-    }
-    return { aspect, pages };
-  }, [draft.files, facts, trim]);
-  const problemOf = (key: string): string | null =>
-    problems.pages.has(key)
-      ? p.multiPagePdfShort(problems.pages.get(key)!)
-      : problems.aspect.has(key)
-        ? p.badProportionsShort
-        : null;
+  const sizeText = trim ? size(trim) : "";
+  const problems = new Map(check.problems.map((x) => [x.file.key, problemText(x, sizeText, p)]));
+  const pagesOf = (f: CardPackFile): number => (f.file || f.existing || f.reuse ? (factOf(f)?.meta?.pageCount ?? 1) : 1);
+  const problemOf = (key: string): string | null => {
+    const f = fileByKey.get(key);
+    return problems.get(key) ?? (f && pagesOf(f) > 1 ? p.multiPagePdfShort(pagesOf(f)) : null);
+  };
+  const manyPages = draft.files.filter((f) => pagesOf(f) > 1).length;
+  const badKeys = new Set(problems.keys());
+  const someFit = badKeys.size > 0 && draft.cards.some((c) => !badKeys.has(c.front));
 
   const pieces = cardPackPieces(draft);
   const twoSided = cardPackSides(draft) === "two";
   const quote = quotes ? (draft.separateSets ? quotes.separate : quotes.mixed) : null;
-  const sizeText = trim ? `${cm(trim.widthCm)}×${cm(trim.heightCm)}` : "";
   const names = draft.names;
   const uncheckedCopies = draft.cards.filter((c) => c.copiesGuessed).length;
   const uncheckedBacks = draft.cards.filter((c) => c.backGuessed).length;
@@ -291,6 +290,7 @@ export function PostcardPackEditor({
         names.size ? p.namesSize(`${cm(names.size.widthCm)}×${cm(names.size.heightCm)}`) : null,
         names.gsm ? p.namesGsm(names.gsm) : null,
         names.twoSidedNamed ? p.namesTwoSides : null,
+        names.creaseLines ? p.namesCrease(names.creaseLines) : null,
       ].filter(Boolean)
     : null;
 
@@ -303,7 +303,9 @@ export function PostcardPackEditor({
   }
   if (names?.sizesDiffer) notes.push(<Note key="sizes">{p.namesSizesDiffer}</Note>);
   else if (names && !names.size && !trim) notes.push(<Note key="size">{p.namesNoSize}</Note>);
-  if (paperGsmMissing != null) notes.push(<Note key="paper">{p.namesPaperMissing(paperGsmMissing)}</Note>);
+  if (draft.paperChosen) {
+    // The manager has already looked at the paper.
+  } else if (paperGsmMissing != null) notes.push(<Note key="paper">{p.namesPaperMissing(paperGsmMissing)}</Note>);
   else if (names && !names.gsm) notes.push(<Note key="gsm">{p.namesNoGsm}</Note>);
   if (names?.twoSidedNamed && !twoSided) {
     notes.push(
@@ -343,32 +345,35 @@ export function PostcardPackEditor({
   if (names?.totalPieces != null && names.totalPieces !== pieces) {
     notes.push(<Note key="total">{p.totalDiffers(names.totalPieces, pieces)}</Note>);
   }
-  if (uncheckedCopies > 0 || uncheckedBacks > 0) {
-    const text = p.toCheckTitle(uncheckedCopies, uncheckedBacks);
+  const confirm = (
+    <Button type="button" variant="outline" className="h-8 px-3 text-xs" onClick={() => edit(confirmCardPack)}>
+      {p.confirmAll}
+    </Button>
+  );
+  if (uncheckedCopies > 0) {
     notes.push(
-      <Note
-        key="check"
-        action={
-          <Button type="button" variant="outline" className="h-8 px-3 text-xs" onClick={() => edit(confirmCardPack)}>
-            {p.confirmAll}
-          </Button>
-        }
-      >
-        {`${p.toCheckLead} ${text}`}
+      <Note key="copies" action={uncheckedBacks > 0 ? null : confirm}>
+        {p.copiesToCheck(uncheckedCopies)}
+      </Note>,
+    );
+  }
+  if (uncheckedBacks > 0) {
+    notes.push(
+      <Note key="backs" action={confirm}>
+        {draft.backsFrom === "order" ? p.backsFromOrder(uncheckedBacks) : p.backsFromNames(uncheckedBacks)}
       </Note>,
     );
   }
   if (withoutBack > 0) notes.push(<Note key="noback">{p.withoutBack(withoutBack)}</Note>);
-  if (problems.aspect.size > 0) notes.push(<Note key="aspect">{p.badProportions(problems.aspect.size, sizeText)}</Note>);
-  if (problems.pages.size > 0) notes.push(<Note key="pages">{p.multiPagePdf(problems.pages.size)}</Note>);
+  if (manyPages > 0) notes.push(<Note key="pages">{p.multiPagePdf(manyPages)}</Note>);
 
-  // «Показать все»: whole pack first, set headers only for the shown designs.
-  const shownCards = showAll ? draft.cards.length : Math.min(draft.cards.length, COLLAPSED_CARDS);
-  const byGroup = groups.map((group) => ({
-    group,
-    all: draft.cards.filter((c) => c.group === group),
-    shown: draft.cards.flatMap((card, index) => (index < shownCards && card.group === group ? [{ card, index }] : [])),
-  }));
+  // Folded, every set keeps its header and shows its first designs.
+  const perSet = Math.floor(COLLAPSED_CARDS / groups.length);
+  const byGroup = groups.map((group) => {
+    const all = draft.cards.flatMap((card, index) => (card.group === group ? [{ card, index }] : []));
+    return { group, all: all.map((x) => x.card), shown: showAll ? all : all.slice(0, perSet) };
+  });
+  const folded = byGroup.some((g) => g.all.length > perSet);
   const scopeBack = (cards: readonly CardPackCard[]): string => {
     const v = same(cards.map((c) => c.back));
     return v === undefined ? MIXED : (v ?? NONE);
@@ -389,6 +394,20 @@ export function PostcardPackEditor({
           </p>
         ) : null}
       </div>
+
+      {check.problems.length > 0 ? (
+        <BadFiles
+          problems={check.problems}
+          textOf={(x) => problems.get(x.file.key) ?? ""}
+          onRemove={someFit ? () => edit((d) => removeCardPackFiles(d, badKeys)) : null}
+          t={t}
+        />
+      ) : null}
+      {check.pending > 0 ? (
+        <p className="text-xs text-gray-500" role="status">
+          {p.checkingFiles(check.total - check.pending, check.total)}
+        </p>
+      ) : null}
 
       {notes.length > 0 ? (
         <ul className="space-y-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-950" data-testid="card-pack-notes">
@@ -431,6 +450,11 @@ export function PostcardPackEditor({
                 {p.allFronts}
               </button>
             ) : null}
+            {draft.beforeAllFronts ? (
+              <button type="button" className={LINK} data-testid="card-pack-restore-backs" onClick={() => edit(restoreCardPackBacks)}>
+                {p.restoreBacks}
+              </button>
+            ) : null}
           </div>
 
           <div>
@@ -441,8 +465,7 @@ export function PostcardPackEditor({
               <span className="text-right">{p.colCopies}</span>
               <span />
             </div>
-            {byGroup.map(({ group, all, shown }) =>
-              shown.length === 0 ? null : (
+            {byGroup.map(({ group, all, shown }) => (
                 <section key={group || "::root"} aria-label={group ? p.setTitle(group) : undefined} className="mb-3">
                   {groups.length > 1 ? (
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-md bg-gray-50 px-2 py-1.5">
@@ -498,9 +521,8 @@ export function PostcardPackEditor({
                     })}
                   </ul>
                 </section>
-              ),
-            )}
-            {draft.cards.length > COLLAPSED_CARDS ? (
+            ))}
+            {folded ? (
               <button type="button" className={LINK} data-testid="card-pack-show-all" onClick={() => setShowAll((v) => !v)}>
                 {showAll ? p.collapse : p.showAll(draft.cards.length)}
               </button>
@@ -542,6 +564,57 @@ export function PostcardPackEditor({
       </div>
     </div>
   );
+}
+
+/** Every file that cannot be printed, with the reason; `onRemove` null when none would be left. */
+function BadFiles({
+  problems,
+  textOf,
+  onRemove,
+  t,
+}: {
+  problems: readonly PackFileProblem[];
+  textOf: (x: PackFileProblem) => string;
+  onRemove: (() => void) | null;
+  t: TranslationDictionary;
+}): ReactElement {
+  const p = t.postcardPack;
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? problems : problems.slice(0, 8);
+  return (
+    <div className="space-y-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-900" role="alert" data-testid="card-pack-bad-files">
+      <p className="flex items-start gap-1.5 text-sm font-semibold">
+        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
+        {onRemove ? p.badFiles(problems.length) : p.badFilesAll}
+      </p>
+      <ul className="space-y-0.5">
+        {shown.map((x) => (
+          <li key={x.file.key} className="break-words">
+            <span className="font-medium">{[x.file.group, x.file.name].filter(Boolean).join(" · ")}</span> — {textOf(x)}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {onRemove ? (
+          <Button type="button" variant="outline" className="h-8 px-3 text-xs" data-testid="card-pack-remove-bad" onClick={onRemove}>
+            {p.removeBad(problems.length)}
+          </Button>
+        ) : null}
+        {problems.length > 8 ? (
+          <button type="button" className={LINK} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? p.collapse : p.showAll(problems.length)}
+          </button>
+        ) : null}
+        {onRemove && problems.some((x) => x.kind === "shape") ? <span>{p.badFilesSizeHint}</span> : null}
+      </div>
+    </div>
+  );
+}
+
+function problemText(x: PackFileProblem, sizeText: string, p: TranslationDictionary["postcardPack"]): string {
+  if (x.kind === "broken") return p.fileBroken;
+  if (x.kind === "small") return p.fileSmall(sizeText, x.dpi);
+  return x.actual ? p.filePage(sizeText, size(x.needed), size(x.actual)) : p.fileShape(sizeText, size(x.needed));
 }
 
 /** The files taken for backs: whose they are, and the way back to a front. */
@@ -606,6 +679,10 @@ function BackFiles({
       ) : null}
     </section>
   );
+}
+
+function size(s: { widthCm: number; heightCm: number }): string {
+  return `${cm(s.widthCm)}×${cm(s.heightCm)}`;
 }
 
 /** 5.5 → «5,5»: centimetres with a decimal comma. */

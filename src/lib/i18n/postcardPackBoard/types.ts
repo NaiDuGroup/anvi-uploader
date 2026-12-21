@@ -32,8 +32,10 @@ export interface PostcardPackBoardDictionary {
   buildingPart: (part: number) => string;
   /** After an error in the middle: the same button goes on. */
   resume: (fromSheet: number) => string;
-  /** «Макет в 3 файлах — печатайте по порядку». */
-  partsDone: (files: number) => string;
+  /** Said before printing: «В файле уже все 16 листов — печатать 1 раз». */
+  printOnce: (sheets: number) => string;
+  /** «В 3 файлах уже все 16 листов — каждый файл печатать 1 раз, по порядку». */
+  partsDone: (files: number, sheets: number) => string;
   failed: string;
   noFile: string;
   /** Two-sided pack: which edge the duplexer must flip on. */

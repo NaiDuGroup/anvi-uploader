@@ -42,6 +42,7 @@ import {
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { assertArtworkOfLines, artworkResponse } from "@/lib/files/lineArtworkServer";
 import { ArtworkSizeError } from "@/lib/files/lineArtwork";
+import { sortOrderPackFiles } from "@/lib/postcard/postcardPackFiles";
 import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import { createOrderWithResolvedLines, resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
@@ -281,6 +282,7 @@ export async function GET(request: NextRequest) {
     orders: orders.map(({ urgencyFee, urgencyByDealerAt, ...o }) => ({
       ...serializeOrderWithPrice({
         ...o,
+        files: sortOrderPackFiles(o.files, o.orderLines),
         // Legacy single-product orders keep the snapshot on the order itself.
         mugProductSnapshot: toPublicProductSnapshot(o.mugProductSnapshot),
         notebookProductSnapshot: toPublicProductSnapshot(o.notebookProductSnapshot),

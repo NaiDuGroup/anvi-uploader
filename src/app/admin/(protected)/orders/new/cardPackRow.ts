@@ -42,13 +42,15 @@ export async function readCardPack(
   );
   const archives = [...new Set(res.archives.filter((a): a is string => a != null))];
   const folders = [...new Set(res.paths.map((p) => p.split("/").slice(0, -1).join(" ")).filter(Boolean))];
+  const hintText = [...archives, ...folders].join(" ; ");
+  if (draft.names) draft.names.creaseLines = parseHintPrefill("postcard", { fileNames: [hintText] }).creaseLines ?? 0;
   return {
     ok: true,
     draft,
     names,
     skipped: res.skipped,
     title: archives.map((a) => a.replace(/\.[a-z0-9]{2,3}$/i, "")).join(", "),
-    hintText: [...archives, ...folders].join(" ; "),
+    hintText,
   };
 }
 
@@ -73,16 +75,31 @@ export function cardPackRowSettings(read: Pick<CardPackRead, "names" | "hintText
   };
 }
 
+type Upload = (file: File) => Promise<{ fileUrl: string }>;
+/** Stored URL of every file a pack has already uploaded, per upload function (the dry run has its own). */
+const uploadedBy = new WeakMap<Upload, WeakMap<File, string>>();
+
+/** A file uploaded by an attempt that failed later is not uploaded again on the next one. */
+async function uploadOnce(upload: Upload, file: File): Promise<string> {
+  const done = uploadedBy.get(upload) ?? new WeakMap<File, string>();
+  uploadedBy.set(upload, done);
+  const known = done.get(file);
+  if (known) return known;
+  const { fileUrl } = await upload(file);
+  done.set(file, fileUrl);
+  return fileUrl;
+}
+
 /** Uploads the pack's fresh files (in parallel, retried) and builds the line's files and its `pack`. */
 export async function cardPackLineInput(
   draft: CardPackDraft,
-  upload: (file: File) => Promise<{ fileUrl: string }>,
+  upload: Upload,
   onProgress?: (done: number, total: number) => void,
 ): Promise<{ pack: PostcardPackData; files: CardPackLineFile[] }> {
   const todo = cardPackUploads(draft);
   if (todo.length > 0) onProgress?.(0, todo.length);
-  const done = await runUploadPool(todo, ({ file }) => upload(file), { onDone: onProgress });
-  return cardPackLine(draft, new Map(todo.map(({ key }, i) => [key, done[i]!.fileUrl])));
+  const done = await runUploadPool(todo, ({ file }) => uploadOnce(upload, file), { onDone: onProgress });
+  return cardPackLine(draft, new Map(todo.map(({ key }, i) => [key, done[i]!])));
 }
 
 /** An archive sits in an ordinary row: its file (or stored name) can be opened as a pack. */
@@ -100,4 +117,30 @@ export async function fetchArchive(url: string, name: string): Promise<File> {
   const res = await fetch(url, { credentials: "same-origin" });
   if (!res.ok) throw new Error("archive_download_failed");
   return new File([await res.blob()], name);
+}
+
+/**
+ * The stored line a row opened as a pack is saved to: its own one, or none (a
+ * new line) while other rows still belong to it — a pack never shares a line.
+ */
+export function packRowLineId(rows: readonly { id: string; sourceOrderLineId: string | null }[], rowId: string): string | null {
+  const lid = rows.find((r) => r.id === rowId)?.sourceOrderLineId ?? null;
+  return lid != null && rows.some((r) => r.id !== rowId && r.sourceOrderLineId === lid) ? null : lid;
+}
+
+/** Rows saved as one line: `rows[start]` and the ones right after it from the same stored line. `alone` rows never join. */
+export function storedLineRun<R extends { sourceOrderLineId: string | null }>(
+  rows: readonly R[],
+  start: number,
+  alone: (row: R) => boolean,
+): R[] {
+  const first = rows[start]!;
+  const run = [first];
+  if (first.sourceOrderLineId == null || alone(first)) return run;
+  for (let i = start + 1; i < rows.length; i++) {
+    const r = rows[i]!;
+    if (r.sourceOrderLineId !== first.sourceOrderLineId || alone(r)) break;
+    run.push(r);
+  }
+  return run;
 }
