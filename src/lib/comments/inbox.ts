@@ -79,6 +79,8 @@ export type InboxCounts = {
 export type InboxNotice = {
   /** Message id. */
   id: string;
+  /** What was announced: a tag added to an old comment is news again, so it has a key of its own. */
+  key: string;
   channel: "comments" | "client";
   orderId: string;
   orderNumber: number;
@@ -420,6 +422,7 @@ type ForMeRow = ForMeFlags & {
   text: string;
   created_at: Date;
   notice_at: Date;
+  mentioned_at: Date | null;
   unread: boolean;
   waiting_since: Date | null;
   photo_count: number;
@@ -555,6 +558,7 @@ export async function inboxPulse(reader: AudienceUser, now = new Date()): Promis
     now: now.toISOString(),
     notices: rows.map((r) => ({
       id: r.id,
+      key: r.mentioned_at ? `${r.id}@${r.mentioned_at.getTime()}` : r.id,
       channel: r.channel,
       orderId: r.order_id,
       orderNumber: r.order_number,

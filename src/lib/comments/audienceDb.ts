@@ -64,7 +64,7 @@ export function forMeCte(
     ? Prisma.sql`
       UNION ALL
       SELECT 'client'::text AS channel, m.id, m.order_id, NULL::text AS order_line_id, m.user_id AS author_id,
-             m.created_at, false AS replied, false AS mentioned, false AS mention_unseen,
+             m.created_at, false AS replied, false AS mentioned, false AS mention_unseen, NULL::timestamp AS mentioned_at,
              (r.read_at IS NULL OR m.created_at > r.read_at) AS past_watermark
       FROM client_messages m
       JOIN users cu ON cu.id = m.user_id AND cu.role = 'customer'
@@ -79,11 +79,12 @@ export function forMeCte(
       SELECT 'comments'::text AS channel, c.id, c.order_id, c.order_line_id, c.user_id AS author_id,
              c.created_at, COALESCE(c.reply_to_user_id = ${reader.id}, false) AS replied,
              (mm.id IS NOT NULL) AS mentioned, (mm.id IS NOT NULL AND mm.seen_at IS NULL) AS mention_unseen,
+             mm.created_at AS mentioned_at,
              (cr.read_at IS NULL OR c.created_at > cr.read_at) AS past_watermark
       FROM comments c
       LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${reader.id}
       LEFT JOIN comment_mentions mm ON mm.comment_id = c.id AND mm.user_id = ${reader.id}
-      WHERE c.created_at >= ${since} AND c.user_id <> ${reader.id} ${scopeC} ${unreadC}
+      WHERE (c.created_at >= ${since} OR mm.created_at >= ${since}) AND c.user_id <> ${reader.id} ${scopeC} ${unreadC}
       ${clientMessages}
     ),
     ids AS MATERIALIZED (SELECT DISTINCT order_id FROM msgs),
@@ -150,7 +151,8 @@ export function forMeCte(
       SELECT j.*,
              CASE WHEN j.r_waiting AND NOT (j.r_created OR j.r_sent OR j.r_wrote OR j.r_mentioned_before OR j.r_unowned)
                   THEN GREATEST(j.created_at, j.waiting_since + ${escalateMinutes})
-                  ELSE j.created_at END AS notice_at
+                  -- A tag added by an edit is news when it was added (GREATEST skips NULL).
+                  ELSE GREATEST(j.created_at, j.mentioned_at) END AS notice_at
       FROM judged j
       WHERE j.mentioned OR j.replied OR j.r_created OR j.r_sent OR j.r_wrote OR j.r_mentioned_before
          OR j.r_workshop OR j.r_unowned OR j.r_waiting

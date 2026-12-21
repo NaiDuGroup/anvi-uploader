@@ -14,7 +14,6 @@ import type { ClientMessageDTO } from "@/lib/clientMessages";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import type { AttachmentDTO } from "@/lib/discussions/photos";
-import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import {
@@ -28,7 +27,8 @@ import {
 import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
 import { formatClockTime, lastMessageId } from "@/lib/comments/readReceipts";
 import { chatSeenQuery, onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
-import { useConversationOnScreen } from "@/stores/useDiscussions";
+import { afterSend } from "@/lib/comments/composerDrafts";
+import { useComposerDraft, useConversationOnScreen } from "@/stores/useDiscussions";
 import { firstNewId, NewDivider, PanelHeader } from "./discussions/PanelParts";
 
 /** Panel of the client-facing message channel (separate from internal comments). */
@@ -62,13 +62,11 @@ export default function ClientMessagePanel({
   /** Shown under the header (narrow layout: the order card). */
   topSlot?: ReactNode;
   /**
-   * «Перенести в комментарии» of the internal-note guard: the page opens the
-   * order's internal comments with this text and these photos in the
-   * composer (the photos are uploaded again there: uploads are bound to one
-   * conversation; the client-chat uploads are deleted). Without it the guard
-   * offers only «send anyway» / cancel.
+   * «Перенести в комментарии» of the internal-note guard: the owner moves the
+   * draft (`moveDraftToComments`) and opens the order's internal comments.
+   * Without it the guard offers only «send anyway» / cancel.
    */
-  onMoveToComments?: (draft: { text: string; files: File[] }) => void;
+  onMoveToComments?: () => void;
 }) {
   useConversationOnScreen(orderId, "client");
   const [messages, setMessages] = useState<ClientMessage[]>([]);
@@ -82,8 +80,9 @@ export default function ClientMessagePanel({
   const lastSeenSentRef = useRef(false);
   /** The first answer arrived: only then «no messages yet» may show (not while loading). */
   const [loadedOnce, setLoadedOnce] = useState(false);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+  /** The unsent message of this chat: kept in the store until it is sent or cleared. */
+  const { draft, update: updateMyDraft, photos, refreshStalePhotos } = useComposerDraft(orderId, "client", t.inbox);
+  const { text, sending } = draft;
   const locale = useLanguageStore((s) => s.locale);
   /** Why the last send failed; the typed text stays in the input. */
   const [sendError, setSendError] = useState<string | null>(null);
@@ -106,19 +105,8 @@ export default function ClientMessagePanel({
 
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
-  /** The first load of an order reads it: the «Входящие» counter refreshes once. */
-  const notifiedOrderRef = useRef<string | null>(null);
-
-  // Another order opened in the same panel (Входящие): start clean.
-  const firstOrderRef = useRef(orderId);
-  useEffect(() => {
-    if (firstOrderRef.current === orderId) return;
-    firstOrderRef.current = orderId;
-    setMessages([]);
-    setReceipt(null);
-    setLoadedOnce(false);
-    setSendError(null);
-  }, [orderId]);
+  /** The first load somebody looked at reads the chat: the «Входящие» counter refreshes once. */
+  const notifiedRef = useRef(false);
 
   const fetchMessages = useCallback(async () => {
     try {
@@ -136,9 +124,10 @@ export default function ClientMessagePanel({
         setReceipt(data.receipt);
         setReadBefore((cur) => (cur?.orderId === orderId ? cur : { orderId, at: data.readBefore ?? null }));
         setLoadedOnce(true);
+        if (!attending) return;
         onLoadedRef.current?.();
-        if (notifiedOrderRef.current !== orderId) {
-          notifiedOrderRef.current = orderId;
+        if (!notifiedRef.current) {
+          notifiedRef.current = true;
           notifyInboxCountChanged();
         }
       }
@@ -166,7 +155,6 @@ export default function ClientMessagePanel({
   // Opens at the newest message and stays there while photos load (unless the reader scrolled up).
   const stick = useStickToBottom(scrollRef, messages.length, orderId);
 
-  const photos = usePhotoDrafts({ orderId, channel: "client", t: t.inbox });
   const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
   const canSend =
     (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
@@ -183,7 +171,10 @@ export default function ClientMessagePanel({
       return;
     }
     setGuardOpen(false);
-    setSending(true);
+    // Kept longer than the server keeps an unsent upload: send the photos up again first.
+    if (refreshStalePhotos()) return;
+    const sent = { text, replyId: null };
+    updateMyDraft({ sending: true });
     setSendError(null);
     try {
       const res = await fetch(`/api/orders/${orderId}/messages`, {
@@ -202,7 +193,8 @@ export default function ClientMessagePanel({
         setMessages((prev) => [...prev, msg]);
         // Answered: «Входящие» (list + counters) and the nav counter refresh now.
         notifyInboxCountChanged();
-        setText("");
+        // On the store, not on this panel: it may be closed by now.
+        updateMyDraft((d) => afterSend(d, sent));
         photos.clear();
       } else if (res.status === 409) {
         setSendError(t.inbox.photoAlreadySent);
@@ -213,7 +205,7 @@ export default function ClientMessagePanel({
     } catch {
       setSendError(await friendlyErrorText(null, locale));
     } finally {
-      setSending(false);
+      updateMyDraft((d) => (d.sending ? { ...d, sending: false } : d));
     }
   };
 
@@ -349,10 +341,8 @@ export default function ClientMessagePanel({
                   size="sm"
                   autoFocus
                   onClick={() => {
-                    const draft = text.trim();
                     setGuardOpen(false);
-                    setText("");
-                    onMoveToComments({ text: draft, files: photos.takeFiles() });
+                    onMoveToComments();
                   }}
                   className="gap-1"
                 >
@@ -389,7 +379,7 @@ export default function ClientMessagePanel({
             onPaste={photos.onPaste}
             value={text}
             onChange={(e) => {
-              setText(e.target.value);
+              updateMyDraft({ text: e.target.value });
               if (guardOpen) setGuardOpen(false);
             }}
             onKeyDown={(e) => {

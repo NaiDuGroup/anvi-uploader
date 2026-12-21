@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { InboxNotice } from "./inbox";
-import { EMPTY_NOTICE_STATE, hasUnsavedWork, inboxHref, nextNoticeState, stableRows, type NoticeState } from "./notices";
+import { EMPTY_NOTICE_STATE, inboxHref, nextNoticeState, stableRows, type NoticeState } from "./notices";
 
 const T = (sec: number) => new Date(Date.UTC(2026, 11, 21, 10, 0, sec)).toISOString();
 const msg = (id: string, sec: number, o: Partial<InboxNotice> = {}): InboxNotice => ({
   id,
+  key: id,
   channel: "comments",
   orderId: `order-${id}`,
   orderNumber: 11702,
@@ -84,6 +85,17 @@ describe("notice after a poll", () => {
     expect(nextNoticeState(dismissed, poll(140, msg("b", 115))).state.pending).toEqual([]);
   });
 
+  it("a tag added to an old, already announced comment is news again; the visible notice is not doubled", () => {
+    const first = nextNoticeState(EMPTY_NOTICE_STATE, poll(100, msg("a", 40))).state;
+    const tagged = msg("a", 110, { key: "a@110", reasons: ["mention"] });
+    const r = nextNoticeState(first, poll(120, tagged));
+    expect(ids(r.fresh)).toEqual(["a"]);
+    expect(nextNoticeState(r.state, poll(140, tagged)).fresh).toEqual([]);
+    const shown = nextNoticeState(first, poll(120, msg("b", 115))).state;
+    const again = nextNoticeState(shown, poll(140, msg("b", 130, { key: "b@130" })));
+    expect(again.state.pending.map((n) => n.key)).toEqual(["b@130"]);
+  });
+
   it("another tab showed it already: silent here", () => {
     const first = nextNoticeState(EMPTY_NOTICE_STATE, poll(100)).state;
     const r = nextNoticeState(first, poll(120, msg("b", 115)), { shownElsewhere: new Set(["b"]) });
@@ -98,10 +110,6 @@ describe("where «Ответить» goes", () => {
       "/admin/inbox?tab=me&order=o1&channel=comments&line=l2",
     );
     expect(inboxHref({ orderId: "o1", channel: "client", orderLineId: null })).toBe("/admin/inbox?tab=me&order=o1&channel=client");
-  });
-  it("pages with unsaved work are not left", () => {
-    expect(["/admin/orders/new", "/admin/orders/abc/edit", "/admin/invoices/new"].map(hasUnsavedWork)).toEqual([true, true, true]);
-    expect(["/admin/orders", "/admin/inbox", "/admin/invoices/abc", "/admin/workshop-board"].some(hasUnsavedWork)).toBe(false);
   });
 });
 

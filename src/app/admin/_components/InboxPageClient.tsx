@@ -32,6 +32,7 @@ import { lineLabel, type Lang } from "./commentThreads/ThreadParts";
 import DiscussionWindow from "./discussions/DiscussionWindow";
 import { OrderDiscussion } from "./discussions/OrderDiscussion";
 import { OrderStatusPill } from "./discussions/OrderContext";
+import { historyStateToKeep } from "./discussions/useBackCloses";
 
 const ALL_TABS: InboxTab[] = ["me", "mentions", "dealers", "unread"];
 /** The workshop does not answer clients (same rule as `seesWaitingClients`). */
@@ -81,7 +82,7 @@ function writeUrl(tab: InboxTab, sel: Pick<Selected, "orderId" | "channel" | "li
     url.searchParams.set("channel", sel.channel);
     if (sel.lineId) url.searchParams.set("line", sel.lineId);
   }
-  window.history.replaceState(null, "", url.toString());
+  window.history.replaceState(historyStateToKeep(), "", url.toString());
 }
 
 export default function InboxPageClient({ role }: { role: string }) {
@@ -98,7 +99,8 @@ export default function InboxPageClient({ role }: { role: string }) {
   const paramChannel = params?.get("channel") ?? null;
   const paramLine = params?.get("line") ?? null;
 
-  const [list, setList] = useState<{ tab: InboxTab; items: InboxItem[] } | null>(null);
+  /** `at`: server time of the answer — how far «Отметить всё прочитанным» may go. */
+  const [list, setList] = useState<{ tab: InboxTab; items: InboxItem[]; at: string } | null>(null);
   const items = list?.tab === tab ? list.items : null;
   const [errorTab, setErrorTab] = useState<InboxTab | null>(null);
   const counts = useInboxPulse((s) => s.counts);
@@ -122,10 +124,11 @@ export default function InboxPageClient({ role }: { role: string }) {
     try {
       const res = await fetch(`/api/inbox?tab=${which}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
-      const data = (await res.json()) as { items: InboxItem[] };
+      const data = (await res.json()) as { items: InboxItem[]; now: string };
       if (tabRef.current !== which) return;
       setList((prev) => ({
         tab: which,
+        at: data.now,
         // «Для меня» puts unread first: rows must not jump while somebody reads them.
         items:
           which === "me" && prev?.tab === which
@@ -180,6 +183,8 @@ export default function InboxPageClient({ role }: { role: string }) {
   }, [paramOrder, paramChannel, paramLine, items]);
 
   const openRow = (item: InboxItem) => {
+    // Already open: a click must not start the panel over.
+    if (selected && selected.orderId === item.orderId && selected.channel === item.channel) return;
     const next = {
       orderId: item.orderId,
       orderNumber: item.orderNumber,
@@ -226,9 +231,15 @@ export default function InboxPageClient({ role }: { role: string }) {
   }, []);
 
   const markAllRead = async () => {
+    const before = list?.tab === tab ? list.at : useInboxPulse.getState().countsAt;
+    if (!before) return;
     setMarking(true);
     try {
-      await fetch("/api/orders/mark-all-read", { method: "POST" });
+      await fetch("/api/orders/mark-all-read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ before }),
+      });
       // Counters (shell) and this list.
       notifyInboxCountChanged();
     } catch {
@@ -261,6 +272,8 @@ export default function InboxPageClient({ role }: { role: string }) {
         channel: selected.channel,
         initialLineId: selected.lineId,
         onLoaded: markSelectedRead,
+        // Drawn again on the same thread when the window crosses the width of the two layouts.
+        onLineChange: (lineId: string | null) => setSelected((s) => (s && s.lineId !== lineId ? { ...s, lineId } : s)),
         onMoveToComments: () => {
           // Same order, internal comments, the text waiting in the composer.
           const next = { ...selected, channel: "comments" as const, lineId: null, n: selected.n + 1 };
@@ -373,7 +386,7 @@ export default function InboxPageClient({ role }: { role: string }) {
         </section>
 
         {desktop ? (
-          <section className="min-h-0 min-w-0">
+          <section className="min-h-0 min-w-0" data-unsaved="ignore">
             {discussion ? (
               <OrderDiscussion {...discussion} key={discussion.key} columns={columns} />
             ) : (

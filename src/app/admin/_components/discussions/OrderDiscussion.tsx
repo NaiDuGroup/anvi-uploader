@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { FileLightbox } from "@/components/FileLightbox";
 import { cn } from "@/lib/utils";
-import { useDiscussions } from "@/stores/useDiscussions";
+import { moveDraftToComments } from "@/stores/useDiscussions";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import ClientMessagePanel from "../ClientMessagePanel";
 import CommentPanel from "../CommentPanel";
@@ -16,7 +16,8 @@ import { useOrderContext } from "./useOrderContext";
  * messages (phones, narrow windows). Used by the window over a page and by
  * «Входящие», so a comment is always read with its order in view.
  *
- * Key it by order + conversation: another order starts clean.
+ * Key it by order + conversation: another order starts clean. What was typed
+ * is not here but in the draft store, so drawing it anew loses nothing.
  */
 export function OrderDiscussion({
   orderId,
@@ -29,6 +30,7 @@ export function OrderDiscussion({
   onLoaded,
   onMoveToComments,
   onViewerChange,
+  onLineChange,
 }: {
   orderId: string;
   orderNumber: number | null;
@@ -40,10 +42,12 @@ export function OrderDiscussion({
   onClose?: () => void;
   /** After each successful load of the messages (they are read). */
   onLoaded?: () => void;
-  /** «Перенести в комментарии»: the owner switches to the comments; the draft is already kept. */
+  /** «Перенести в комментарии»: the draft is in the comments already, the owner shows them. */
   onMoveToComments: () => void;
   /** The file viewer opened / closed above the discussion (Esc belongs to it). */
   onViewerChange?: (open: boolean) => void;
+  /** Line thread on screen (null = «Весь заказ»): the owner can draw the panel again on the same one. */
+  onLineChange?: (lineId: string | null) => void;
 }) {
   const { t } = useLanguageStore();
   const context = useOrderContext(orderId);
@@ -51,11 +55,6 @@ export function OrderDiscussion({
   const [line, setLine] = useState<string | null>(initialLineId);
   const [lineRequest, setLineRequest] = useState<{ lineId: string | null; n: number } | null>(null);
   const [file, setFile] = useState<{ id: string; name: string } | null>(null);
-  // Read once: the panel owns the text from here on (every keystroke is written back below).
-  const [draft] = useState(() => {
-    const d = useDiscussions.getState().draft;
-    return d?.orderId === orderId ? d : null;
-  });
 
   const showFile = (f: { id: string; name: string } | null) => {
     setFile(f);
@@ -89,27 +88,21 @@ export function OrderDiscussion({
     >
       {internal ? (
         <CommentPanel
+          key={orderId}
           {...shared}
           initialLineId={initialLineId}
-          initialText={draft?.text ?? ""}
-          initialFiles={draft?.files}
-          onInitialFilesTaken={() => {
-            const s = useDiscussions.getState();
-            if (s.draft?.orderId === orderId) s.setDraft({ ...s.draft, files: [] });
+          onActiveLineChange={(lineId) => {
+            setLine(lineId);
+            onLineChange?.(lineId);
           }}
-          onTextChange={(text) => {
-            // A moved draft is kept until it is sent or cleared, even if the window is closed meanwhile.
-            const s = useDiscussions.getState();
-            if (s.draft?.orderId === orderId) s.setDraft(text.trim() ? { ...s.draft, text } : null);
-          }}
-          onActiveLineChange={setLine}
           lineRequest={lineRequest}
         />
       ) : (
         <ClientMessagePanel
+          key={orderId}
           {...shared}
-          onMoveToComments={(d) => {
-            useDiscussions.getState().setDraft({ orderId, text: d.text, files: d.files });
+          onMoveToComments={() => {
+            moveDraftToComments(orderId, t.inbox);
             onMoveToComments();
           }}
         />

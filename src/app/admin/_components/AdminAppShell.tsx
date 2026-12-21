@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { watchPageInput } from "@/lib/unsavedInput";
 import { cn } from "@/lib/utils";
 import { canManageMugCatalog, isAccountant, isSuperAdmin } from "@/lib/roles";
 import { ACCOUNTANT_HOME } from "@/lib/accountantAccess";
@@ -38,12 +39,14 @@ import AdminFooter, { hasFixedBottomBar, isFullScreenPage } from "./AdminFooter"
 import { AdminMobileNav, type AdminMobileNavEntry } from "./AdminMobileNav";
 import { CORPORATE_COUNT_CHANGED_EVENT } from "../(protected)/shop/corporate-requests/corporateUi";
 import { INBOX_COUNT_CHANGED_EVENT } from "@/lib/comments/inboxEvents";
+import { bindDiscussionsTo, discardAllDrafts } from "@/stores/useDiscussions";
 import { useInboxPulse } from "@/stores/useInboxPulse";
 import { DiscussionHost } from "./discussions/DiscussionHost";
 import { DiscussionNotice } from "./discussions/DiscussionNotice";
 import { WhatsNewAvatarDot, WhatsNewButton } from "./announcements/WhatsNewButton";
 
 export type AdminShellUser = {
+  id: string;
   name: string;
   displayName?: string | null;
   role: string;
@@ -196,6 +199,12 @@ export default function AdminAppShell({
   // the notice in the corner (`useInboxPulse`), so it runs on every admin page; also refreshed on
   // navigation, focus and whenever a thread is opened or answered (window event).
   const canSeeInbox = !accountant;
+  // Another user signed in without a page reload (the session had expired): nothing of the previous one stays.
+  useLayoutEffect(() => {
+    if (bindDiscussionsTo(user.id)) useInboxPulse.getState().reset();
+  }, [user.id]);
+  // So that a notice knows whether leaving the page would lose something typed.
+  useEffect(() => watchPageInput(), []);
   const inboxTotal = useInboxPulse((s) => s.counts.me);
   const loadInbox = useInboxPulse((s) => s.load);
   const loadInboxCounts = useCallback(() => void loadInbox(), [loadInbox]);
@@ -268,6 +277,8 @@ export default function AdminAppShell({
     );
 
   const handleLogout = async () => {
+    // Before the session ends: deleting the photos of unsent messages needs it.
+    await discardAllDrafts();
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.href = "/admin/login";
   };

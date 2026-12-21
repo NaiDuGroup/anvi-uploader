@@ -135,7 +135,7 @@ export function OrderOverviewDrawer({
   const onBoardCount = loaded ? loaded.lines.filter((l) => linesOnBoard.has(l.orderLineId)).length : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end" data-testid="order-overview-drawer">
+    <div className="fixed inset-0 z-50 flex justify-end" data-testid="order-overview-drawer" data-unsaved="ignore">
       <div className="absolute inset-0 touch-none bg-black/30" aria-hidden />
       <aside
         role="dialog"

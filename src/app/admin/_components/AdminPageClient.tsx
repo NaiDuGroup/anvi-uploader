@@ -191,6 +191,7 @@ function AdminOrderSearch({
       />
       <Input
         ref={inputRef}
+        data-unsaved="ignore"
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}

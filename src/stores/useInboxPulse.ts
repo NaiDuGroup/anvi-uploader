@@ -3,7 +3,6 @@
 import { create } from "zustand";
 import type { InboxCounts, InboxPulse } from "@/lib/comments/inbox";
 import { EMPTY_NOTICE_STATE, nextNoticeState, type NoticeState } from "@/lib/comments/notices";
-import { playNotificationSound } from "@/lib/notificationSound";
 import { useDiscussions } from "./useDiscussions";
 
 /**
@@ -36,9 +35,16 @@ function writeShown(ids: readonly string[]): void {
 interface InboxPulseState {
   counts: InboxCounts;
   notices: NoticeState;
+  /** Server time of the counters on screen («Отметить всё прочитанным» goes no further). */
+  countsAt: string | null;
+  /** News came that has not rung yet: the sound goes with the notice, never without it. */
+  unrung: boolean;
+  rung: () => void;
   load: () => Promise<void>;
   /** The notice was closed, opened or timed out. */
   dismiss: () => void;
+  /** Another user signed in: start from nothing. */
+  reset: () => void;
 }
 
 /** A slow answer must not overwrite a newer one. */
@@ -48,6 +54,14 @@ let applied = 0;
 export const useInboxPulse = create<InboxPulseState>((set, get) => ({
   counts: { me: 0, mentions: 0, dealers: 0 },
   notices: EMPTY_NOTICE_STATE,
+  countsAt: null,
+  unrung: false,
+  rung: () => set({ unrung: false }),
+  reset: () => {
+    applied = started + 1; // An answer still on its way belongs to the previous user.
+    started = applied;
+    set({ counts: { me: 0, mentions: 0, dealers: 0 }, notices: EMPTY_NOTICE_STATE, countsAt: null, unrung: false });
+  },
 
   load: async () => {
     const turn = ++started;
@@ -65,12 +79,14 @@ export const useInboxPulse = create<InboxPulseState>((set, get) => ({
       shownElsewhere: new Set(readShown()),
       open: useDiscussions.getState().openConversations,
     });
-    set({ counts: { me: pulse.me, mentions: pulse.mentions, dealers: pulse.dealers }, notices: state });
-    if (fresh.length > 0) {
-      writeShown(fresh.map((n) => n.id));
-      playNotificationSound();
-    }
+    set((s) => ({
+      counts: { me: pulse.me, mentions: pulse.mentions, dealers: pulse.dealers },
+      countsAt: pulse.now,
+      notices: state,
+      unrung: (s.unrung || fresh.length > 0) && state.pending.length > 0,
+    }));
+    if (fresh.length > 0) writeShown(fresh.map((n) => n.key));
   },
 
-  dismiss: () => set((s) => ({ notices: { ...s.notices, pending: [] } })),
+  dismiss: () => set((s) => ({ notices: { ...s.notices, pending: [] }, unrung: false })),
 }));
