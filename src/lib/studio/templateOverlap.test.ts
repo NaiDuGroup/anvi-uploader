@@ -15,7 +15,7 @@ const LANGS = ["ro", "ru", "en"] as const;
 const MUG_SIZES = [[21, 9.6], [21, 8], [17, 7]] as const;
 const AREAS: [string, StudioKind, readonly StudioSurfaceSpec[]][] = [
   ...MUG_SIZES.map(([widthCm, heightCm]): [string, StudioKind, readonly StudioSurfaceSpec[]] => [`mug ${widthCm}×${heightCm}`, "mug", studioSurfaces("mug", { widthCm, heightCm, dpi: 300 })]),
-  ...(["pillow", "notebook", "puzzle", "thermos", "pen"] as const).map((k): [string, StudioKind, readonly StudioSurfaceSpec[]] => [k, k, studioSurfaces(k)]),
+  ...(["pillow", "notebook", "puzzle", "mousepad", "thermos", "pen"] as const).map((k): [string, StudioKind, readonly StudioSurfaceSpec[]] => [k, k, studioSurfaces(k)]),
 ];
 
 /** Do the letters come onto the layer (a circle by its round edge)? */

@@ -15,7 +15,7 @@ import { StudioHostContext, type StudioHostApi, type StudioHostPhase } from "./S
 import { StudioLangSwitch } from "./StudioUi";
 
 /** The products made in the constructor's steps; cards, flyers and apparel keep their own flows. */
-const FRAMED: readonly StudioKind[] = ["mug", "notebook", "pen", "thermos", "pillow", "puzzle"];
+const FRAMED: readonly StudioKind[] = ["mug", "notebook", "pen", "thermos", "pillow", "puzzle", "mousepad"];
 export const isFramedKind = (kind: StudioKind): boolean => FRAMED.includes(kind);
 
 type FramePhase = StudioHostPhase | "resume" | "done";

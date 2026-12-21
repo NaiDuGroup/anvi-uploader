@@ -1,11 +1,12 @@
 import { STUDIO_PHOTO_MAX_BYTES, STUDIO_PHOTO_TYPES } from "./assets";
-import { addLayer, emptyStudioDoc, type StudioDoc, type StudioImageSrc, type StudioKind } from "./document";
+import { addLayer, emptyStudioDoc, isFlatFileKind, type StudioDoc, type StudioImageSrc, type StudioKind } from "./document";
 import { newImageLayer } from "./layerFactory";
-import { initialSurfaceBases, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
+import { orientedSize } from "./photoEdit";
+import { initialSurfaceBases, puzzleSpecs, thermosSpecs, type StudioSurfaceSpec } from "./surfaces";
 import type { OwnFileStudioKind } from "@/lib/storefront/ownFileLine";
 
 /**
- * «Încarcă fișierul tău» on a mug / notebook / pen / thermos product page: the
+ * «Încarcă fișierul tău» on a mug / notebook / pen / thermos / mouse pad product page: the
  * file is not sent as it is (the workshop would have to fit it) but opened in
  * the Studio over the whole print area. The customer frames it there
  * («Personalizează»: drag, zoom, whole or filled), sees it on the product in
@@ -80,10 +81,11 @@ export function ownFileZoneMatches(layoutCm: OwnFileLayoutCm, spec: { widthMm: n
 /**
  * The document of an own file: the picture over the whole print area («cover», ready to drag / zoom,
  * or to be shown whole on the next step). Thermos: a tall picture stands on it, a wide one lies along it.
+ * Mouse pad: it stands or lies as the picture does.
  * Pens are laid out by their form instead (the file as the logo). Pure.
  */
 export function ownFileDoc(kind: StudioKind, productSpecs: readonly StudioSurfaceSpec[], photo: StudioImageSrc): StudioDoc {
-  const specs: readonly StudioSurfaceSpec[] = kind === "thermos" ? thermosSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.5 ? "across" : "along") : productSpecs;
+  const specs: readonly StudioSurfaceSpec[] = kind === "thermos" ? thermosSpecs(productSpecs, photo.naturalH > photo.naturalW * 1.5 ? "across" : "along") : isFlatFileKind(kind) ? puzzleSpecs(productSpecs, orientedSize(photo).h > orientedSize(photo).w ? "tall" : "wide") : productSpecs;
   const d: StudioDoc = emptyStudioDoc(kind, initialSurfaceBases(specs));
   const s = d.surfaces[0]!;
   return addLayer(d, s.id, { ...newImageLayer(s, photo), x: 0, y: 0, w: s.widthMm, h: s.heightMm, rotation: 0 });

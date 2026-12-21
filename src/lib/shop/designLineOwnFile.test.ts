@@ -3,7 +3,7 @@ import { ownFileProblem, studioOnlyEditor } from "./designLine";
 
 const layout = { templateId: "photo-text", text: "", fontFamily: "Inter", textColor: "#000", backgroundColor: "#fff", photoUrls: [], photoSettings: [] };
 const oldEditor = { editor: "mug" as const, layout };
-const studio = (editor: "mug" | "thermos", approved = true) => ({
+const studio = (editor: "mug" | "thermos" | "mousepad" | "puzzle", approved = true) => ({
   editor,
   layout: { ...layout, templateId: "studio:foto" },
   ...(approved ? { studio: { v: 1 as const, docId: "d1", approvedAt: "2026-12-15T10:00:00.000Z", checks: [] } } : {}),
@@ -19,6 +19,9 @@ describe("studioOnlyEditor", () => {
     expect(studioOnlyEditor("uv", null)).toBeNull();
     // Cushions and puzzles keep their own upload.
     expect(studioOnlyEditor("sublimation", "pillow")).toBeNull();
+    // A mouse pad's design is measured as a mug's is.
+    expect(studioOnlyEditor("sublimation", "mousepad")).toBe("mousepad");
+    expect(studioOnlyEditor("uv", "mousepad")).toBeNull();
     expect(studioOnlyEditor("sheetShop")).toBeNull();
   });
 });
@@ -37,5 +40,8 @@ describe("ownFileProblem (a design skips the size check, so it must be real)", (
     expect(ownFileProblem({ editor: "mug", quoteKind: "mug", design: studio("mug", false) })).toBe("own_file_needs_design");
     expect(ownFileProblem({ editor: "thermos", quoteKind: "uv", design: { ...oldEditor, editor: "thermos" as const } })).toBe("own_file_needs_design");
     expect(ownFileProblem({ editor: "mug", quoteKind: "uv", design: oldEditor })).toBe("own_file_needs_design");
+    expect(ownFileProblem({ editor: "mousepad", quoteKind: "sublimation", design: studio("mousepad") })).toBeNull();
+    expect(ownFileProblem({ editor: "mousepad", quoteKind: "sublimation", design: { ...oldEditor, editor: "mousepad" as const } })).toBe("own_file_needs_design");
+    expect(ownFileProblem({ editor: "mousepad", quoteKind: "sublimation", design: studio("puzzle") })).toBe("own_file_needs_design");
   });
 });

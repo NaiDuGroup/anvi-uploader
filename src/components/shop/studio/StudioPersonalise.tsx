@@ -4,7 +4,7 @@ import { startTransition, useEffect, useMemo, useRef, useState, type PointerEven
 import { formatPrice } from "@/lib/storefront/format";
 import { STUDIO_PHOTO_MAX_BYTES, STUDIO_PHOTO_TYPES } from "@/lib/studio/assets";
 import { panCrop, type StudioImageLayer, type StudioTextLayer } from "@/lib/studio/document";
-import { imageEffectiveDpi } from "@/lib/studio/document";
+import { imageEffectiveDpi, isFlatFileKind } from "@/lib/studio/document";
 import { studioPhotoT } from "@/lib/studio/i18n.photo";
 import { orientedSize } from "@/lib/studio/photoEdit";
 import { fitAllTextBoxes } from "@/lib/studio/fonts";
@@ -217,7 +217,7 @@ export function StudioPersonalise({
         ) : null}
         
             <StudioHostInkNote api={api} />
-            {api.kind === "puzzle" ? <StudioPuzzleEdgeNote api={api} /> : null}
+            {isFlatFileKind(api.kind) ? <StudioPuzzleEdgeNote api={api} /> : null}
             <StudioHostChoice api={api} />
           
         
@@ -226,7 +226,7 @@ export function StudioPersonalise({
       <div className="flex min-w-0 flex-col gap-4 md:col-start-2">
         {pillow ? <StudioPillowFormat api={api} /> : null}
         {pillow ? <StudioPillowSides api={api} block /> : null}
-        {api.kind === "puzzle" ? <StudioPuzzleFormat api={api} heartNote={false} /> : null}
+        {isFlatFileKind(api.kind) ? <StudioPuzzleFormat api={api} heartNote={false} /> : null}
         {slots.length === 0 ? <p className="m-0 text-sm text-(--muted2)">{pillow && api.doc.surfaces.find((s) => s.id === api.spec.id)?.layers.length === 0 ? studioPillowT(api.lang)("backEmpty") : q.items.some((it) => it.code === "designEmpty") ? tc("blankCustomise") : ts("noSlots")}</p> : null}
         {layout && (canTurn || api.doc.kept) ? null : keptNote}
         {layout && (canTurn || api.doc.kept) ? (

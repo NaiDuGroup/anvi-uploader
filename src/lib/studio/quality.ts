@@ -13,6 +13,7 @@ import {
   type StudioQrLayer,
   type StudioSurface,
   type StudioTextLayer,
+  isFlatFileKind,
 } from "./document";
 import { INK_DARK, qrContrastLevel, readableInk, textContrastLevel } from "./contrast";
 import { defineStudioStrings } from "./i18n";
@@ -136,7 +137,8 @@ export const PILLOW_PHOTO_DPI = 150;
 export const PUZZLE_PHOTO_DPI = 150;
 export function photoDpiNorm(kind: StudioDoc["kind"], printDpi: number): number {
   if (kind === "pillow") return Math.min(printDpi, PILLOW_PHOTO_DPI);
-  if (kind === "puzzle") return Math.min(printDpi, PUZZLE_PHOTO_DPI);
+  // A mouse pad by the same limit as a puzzle.
+  if (isFlatFileKind(kind)) return Math.min(printDpi, PUZZLE_PHOTO_DPI);
   return printDpi;
 }
 

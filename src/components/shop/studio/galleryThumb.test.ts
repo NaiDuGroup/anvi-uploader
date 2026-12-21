@@ -175,7 +175,7 @@ describe("template gallery thumbnails: no product colour (mugs: with the «white
   });
 
   it("a mug thumbnail: the mug above, the whole wrap below, inside the picture; other products keep their shape", () => {
-    for (const kind of ["pen", "thermos", "notebook", "pillow", "puzzle", "card", "flyer", "apparel"] as const) expect(thumbAspect(kind), kind).toBe(PICTURE_ASPECT[kind]);
+    for (const kind of ["pen", "thermos", "notebook", "pillow", "puzzle", "mousepad", "card", "flyer", "apparel"] as const) expect(thumbAspect(kind), kind).toBe(PICTURE_ASPECT[kind]);
     for (const [cw, ch] of [[21, 9.6], [21, 8], [19, 7], [22, 12.5]])
       for (const w of [120, 158, 257, 520]) {
         const h = Math.round(w / thumbAspect("mug"));
@@ -207,7 +207,7 @@ describe("template gallery thumbnails: no product colour (mugs: with the «white
   });
 
   it("pillows, puzzles, cards and flyers are untouched (no product colour there)", () => {
-    for (const kind of ["pillow", "puzzle", "card", "flyer", "apparel"] as const) {
+    for (const kind of ["pillow", "puzzle", "mousepad", "card", "flyer", "apparel"] as const) {
       const look: StudioProductLook = { kind, mug: null, color: RED, key: `${kind}:x` };
       expect(galleryLook(look), kind).toBe(look);
       expect(galleryInkColor(kind, RED), kind).toBe(RED);

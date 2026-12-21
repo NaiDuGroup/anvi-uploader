@@ -14,6 +14,8 @@ export type ShopListingDictionary = {
   codeItemColor: string;
   /** Pillows: the walk-in page sells them whatever the switch says. */
   pillowPrintSite: string;
+  /** Mouse pad: the switch is for both sites. */
+  mousePadBothSites: string;
   codeItemColors: (names: string) => string;
   codeTexts: string;
   missingTitle: string;

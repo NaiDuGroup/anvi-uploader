@@ -1,6 +1,6 @@
 "use client";
 
-import { studioPuzzleT } from "@/lib/studio/i18n.puzzle";
+import { studioFlatT, studioPuzzleT } from "@/lib/studio/i18n.puzzle";
 import { pillowToFormat, puzzleIntoSafe } from "@/lib/studio/pillowFormat";
 import { PUZZLE_FORMATS, puzzleCanTurn, puzzleFormatOf, puzzleSpecs, type PuzzleFormat } from "@/lib/studio/surfaces";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
@@ -48,7 +48,7 @@ function StudioPuzzleSizes({ api, stacked }: { api: StudioEditorApi; stacked: bo
 
 /**
  * The format, then lying or upright: the same print file turned; the design is shared out over it anew (a full
- * photo still fills it). A heart only lies: no switch, its note instead.
+ * photo still fills it). A mouse pad has this switch alone. A heart only lies: no switch, its note instead.
  */
 export function StudioPuzzleFormat({
   api,
@@ -64,7 +64,7 @@ export function StudioPuzzleFormat({
   /** Beside the editor, which draws the cut (red) and the safe heart (blue): the note names them. Elsewhere it does not. */
   heartLines?: boolean;
 }) {
-  const t = studioPuzzleT(api.lang);
+  const t = studioFlatT(api.kind, api.lang);
   const now: PuzzleFormat = puzzleFormatOf(api.specs[0]);
   const turns: boolean = puzzleCanTurn(api.specs[0]);
   return (
@@ -86,7 +86,8 @@ export function StudioPuzzleFormat({
                   data-studio-puzzle-format={f}
                   // A template design stays inside the safe line of the file turned (the magnetic card's is wide).
                   onClick={() => (on ? undefined : api.setDoc(api.doc.templateId ? puzzleIntoSafe(pillowToFormat(api.doc, specs), specs) : pillowToFormat(api.doc, specs)))}
-                  className={`flex min-h-12 min-w-0 items-center gap-2.5 rounded-xl border-[1.5px] px-3 py-2 text-left text-sm font-bold ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink) hover:border-(--ink)"}`}
+                  // «Горизонтально» fits on a 320 px phone.
+                  className={`flex min-h-12 min-w-0 items-center gap-1.5 rounded-xl border-[1.5px] px-2 py-2 text-left text-[13px] font-bold min-[360px]:gap-2.5 min-[360px]:px-3 min-[360px]:text-sm ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink) hover:border-(--ink)"}`}
                 >
                   <span aria-hidden="true" className="flex h-5 w-5 flex-none items-center justify-center">
                     <span className="rounded-[2px] border-2 border-current" style={{ width: (20 * spec.widthMm) / Math.max(spec.widthMm, spec.heightMm), height: (20 * spec.heightMm) / Math.max(spec.widthMm, spec.heightMm) }} />
@@ -103,14 +104,14 @@ export function StudioPuzzleFormat({
         </div>
       ) : heartNote ? (
         <p className="m-0 rounded-xl bg-[#faf3dc] px-3 py-2 text-xs leading-snug font-semibold text-[#6b5910]" data-studio-puzzle-heart>
-          {t(heartLines ? "heartNote" : "heartNoteQuick")}
+          {studioPuzzleT(api.lang)(heartLines ? "heartNote" : "heartNoteQuick")}
         </p>
       ) : null}
     </div>
   );
 }
 
-/** What is cut off at the edge of the puzzle (start, form and «Проверка»); a heart: everything outside it (no lines drawn there). */
+/** What is cut off at the edge of the puzzle or the mouse pad (start, form and «Проверка»); a heart: everything outside it (no lines drawn there). */
 export function StudioPuzzleEdgeNote({ api }: { api: StudioEditorApi }) {
   const mm: number = Math.round(Math.max(0, api.spec.bleedMm) * 10) / 10;
   if (api.spec.shape === "heart") {
@@ -123,7 +124,7 @@ export function StudioPuzzleEdgeNote({ api }: { api: StudioEditorApi }) {
   if (!(mm > 0)) return null;
   return (
     <p className="m-0 text-xs leading-snug text-(--muted)" data-studio-puzzle-edge>
-      {studioPuzzleT(api.lang)("edgeNote", { mm: String(mm).replace(".", api.lang === "en" ? "." : ",") })}
+      {studioFlatT(api.kind, api.lang)("edgeNote", { mm: String(mm).replace(".", api.lang === "en" ? "." : ",") })}
     </p>
   );
 }

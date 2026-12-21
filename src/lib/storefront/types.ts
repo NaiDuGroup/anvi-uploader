@@ -305,7 +305,7 @@ export interface ShopProduct {
    * the Studio flag is on (`studioEditorAllowed`); customers without it see
    * the product exactly as before. See `productStudioKind` (design.ts).
    */
-  studioKind?: "mug" | "pen" | "thermos" | "pillow" | "puzzle";
+  studioKind?: "mug" | "pen" | "thermos" | "pillow" | "puzzle" | "mousepad";
   /** Studio mug look: the option colour is the inside (body stays white), e.g. RADEK / AKEBIA. */
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (PARTAS) or a pen set printed on its case (KIOTO); default a pen. */

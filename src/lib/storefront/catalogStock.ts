@@ -801,6 +801,26 @@ export const SHOP_STOCK_PRODUCTS: ShopProductConfig[] = [
     ],
   },
   {
+    // The mouse pad with the customer's photo: 23,5 × 19,5 cm, print file 24 × 20 (both from its card).
+    slug: "mousepad-cu-fotografie",
+    category: "cadouri",
+    mode: "simple",
+    kind: "sublItem",
+    studioKind: "mousepad",
+    // The sheets lay out pictures only, as for the puzzle.
+    imagesOnly: true,
+    needsSwitch: true,
+    name: { ro: "Mousepad cu fotografia ta", ru: "Коврик для мыши с вашим фото", en: "Mouse pad with your photo" },
+    subtitle: { ro: "23,5 × 19,5 cm · orizontal sau vertical", ru: "23,5 × 19,5 см · горизонтально или вертикально", en: "23.5 × 19.5 cm · landscape or portrait" },
+    description: {
+      ro: "Mousepad cu fotografia ta: familia, un loc drag, animalul de companie sau logoul firmei. Dimensiunea este 23,5 × 19,5 cm. Imprimăm prin sublimare pe toată suprafața. Încarci o fotografie de orice proporții, o așezi cum vrei și vezi rezultatul înainte de comandă.",
+      ru: "Коврик для мыши с вашим фото: семья, любимое место, питомец или логотип компании. Размер — 23,5 × 19,5 см. Печатаем сублимацией на всю поверхность. Загрузите фото любых пропорций, расположите его как нравится и посмотрите результат до заказа.",
+      en: "A mouse pad with your photo: family, a favourite place, your pet or your company logo. The size is 23.5 × 19.5 cm. We print it by sublimation over the whole surface. Upload a photo of any proportions, place it the way you like and see the result before you order.",
+    },
+    badge: { ro: "Nou", ru: "Новинка", en: "New" },
+    options: [{ sku: "MOUSEPAD-235X195", label: { ro: "23,5 × 19,5 cm", ru: "23,5 × 19,5 см", en: "23.5 × 19.5 cm" }, hex: "#ffffff", fallbackImage: "/mousepads/pad.webp" }],
+  },
+  {
     slug: "figurina-nika",
     category: "cadouri",
     mode: "simple",

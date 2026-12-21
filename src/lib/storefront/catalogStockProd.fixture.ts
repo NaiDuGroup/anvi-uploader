@@ -2178,6 +2178,18 @@ export const PROD_STOCK_ITEMS: ProdStockItem[] = [
       { id: "c0000000-0000-4000-8000-000000000212", sku: "PUZZLE-MAGNET-185X275", sellPrice: 170, stock: 23, options: {}, label: null, sortOrder: 0 },
     ],
   },
+  {
+    // The mouse pad (scripts/seed-mouse-pads.ts), price and count as told for 2026-12-21 (ids made up): no photo yet.
+    sku: "MOUSEPAD-235X195",
+    itemId: "c0000000-0000-4000-8000-000000000120",
+    category: "mouse_pads",
+    printMethods: ["sublimation"],
+    image: null,
+    attributes: { printWidthCm: 24, printHeightCm: 20, blankWidthCm: 23.5, blankHeightCm: 19.5, bleedMm: 2.5, sheetFormat: "a4" },
+    variants: [
+      { id: "c0000000-0000-4000-8000-000000000220", sku: "MOUSEPAD-235X195", sellPrice: 120, stock: 8, options: {}, label: null, sortOrder: 0 },
+    ],
+  },
 ];
 
 /** [slug, item SKU, pieces, live total, DTF size]. */

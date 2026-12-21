@@ -67,7 +67,7 @@ describe("a template with the customer's photos", () => {
   });
 
   it("templates of every product come out as a click makes them", () => {
-    for (const kind of ["mug", "pen", "thermos", "notebook", "pillow", "puzzle"] as const)
+    for (const kind of ["mug", "pen", "thermos", "notebook", "pillow", "puzzle", "mousepad"] as const)
       for (const tpl of studioTemplatesFor(kind)) expect(plain(thumb(tpl, kind, [P(1)], { name: "DUNAI" })), `${kind} ${tpl.id}`).toBe(plain(picked(tpl, kind, [P(1)], { name: "DUNAI" })));
   });
 
