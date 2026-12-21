@@ -120,13 +120,14 @@ function whiteMug(m: StudioMugLook): StudioMugLook {
 }
 
 /**
- * How the mug of a template thumbnail looks: `"white"` — always a white mug
- * (owner 2026-12-16); `"model"` — the chosen model's own colours (body,
- * inside, rim, handle, finish), and the inks a click on the template takes
- * for that body. One switch for all mug galleries.
+ * How the mug of a template thumbnail looks: `"model"` — the chosen model's
+ * own colours (body, inside, rim, handle, finish), and the inks a click on the
+ * template takes for that body, so a gold mug's darker photos are seen at once
+ * (owner 2026-12-21); `"white"` — always a white mug (the rule before, still
+ * the one of the other products). One switch for all mug galleries.
  */
 export type MugGalleryLook = "white" | "model";
-export const MUG_GALLERY_LOOK: MugGalleryLook = "white";
+export const MUG_GALLERY_LOOK: MugGalleryLook = "model";
 
 /** The look a gallery thumbnail is drawn with: a white sheet / the product in white; pillows, puzzles, cards as they are. */
 export function galleryLook(look: StudioProductLook, mugs: MugGalleryLook = MUG_GALLERY_LOOK): StudioProductLook {
