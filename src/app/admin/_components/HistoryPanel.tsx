@@ -35,6 +35,7 @@ import {
   type HistoryEntry,
   type HistoryIconKind,
 } from "@/lib/orderHistoryFormat";
+import type { HistoryChangeBlock } from "@/lib/orderHistoryChanges";
 import { STATUS_VARIANT_MAP, TRIGGER_COLORS } from "@/app/admin/_lib/orderStatus";
 import { LINE_STATUS_BADGE_CLASS } from "./OrderLineStatusBadges";
 import type { OrderStatus } from "@/lib/validations";
@@ -231,13 +232,55 @@ export function HistoryRow({ entry, locale, t }: { entry: HistoryEntry; locale: 
           </div>
         ) : null}
         {d.details.map((line, i) => (
-          <p key={i} className="mt-0.5 break-words text-xs text-gray-500">
+          <p key={i} className="mt-0.5 whitespace-pre-line text-xs text-gray-500 [overflow-wrap:anywhere]">
             {line}
           </p>
         ))}
+        {d.changes ? <ChangeBlocks blocks={d.changes} /> : null}
         {entry.action === "dealer_edited" ? <ArchivedFilesList metadata={entry.metadata} t={t} /> : null}
       </div>
     </li>
+  );
+}
+
+const BLOCK_LABEL_CLASS: Record<HistoryChangeBlock["kind"], string> = {
+  added: "text-emerald-700",
+  removed: "text-red-600",
+  changed: "text-blue-700",
+};
+
+const BLOCK_LINE_CLASS: Record<HistoryChangeBlock["kind"], string> = {
+  added: "border-emerald-300",
+  removed: "border-red-300",
+  changed: "border-blue-200",
+};
+
+/** «Добавлено / Удалено / Изменено»: one row per change of an order edit. */
+function ChangeBlocks({ blocks }: { blocks: HistoryChangeBlock[] }) {
+  return (
+    <div className="mt-1.5 space-y-2">
+      {blocks.map((block) => (
+        <div key={block.kind} className={`border-l-2 pl-2.5 ${BLOCK_LINE_CLASS[block.kind]}`}>
+          <p className={`text-xs font-semibold ${BLOCK_LABEL_CLASS[block.kind]}`}>{block.label}</p>
+          <ul className="mt-0.5 space-y-1.5">
+            {block.rows.map((row, i) => (
+              <li key={i} className="text-[13px] leading-snug text-gray-800 [overflow-wrap:anywhere]">
+                <p>
+                  <span className="font-semibold text-gray-900">{row.title}</span>
+                  {row.note ? <span className="text-gray-500"> ({row.note})</span> : null}
+                  {row.value ? `${block.kind === "changed" ? ": " : " — "}${row.value}` : null}
+                </p>
+                {row.subs.map((sub, k) => (
+                  <p key={k} className={`mt-0.5 whitespace-pre-line ${sub.minor ? "text-xs text-gray-500" : "text-gray-700"}`}>
+                    {sub.text}
+                  </p>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }
 

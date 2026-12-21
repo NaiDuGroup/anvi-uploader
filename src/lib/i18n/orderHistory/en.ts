@@ -2,6 +2,10 @@ import type { OrderHistoryDictionary } from "./types";
 
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
 
+/** «1–4» for a run, «1, 3» otherwise. */
+const range = (p: readonly number[]) =>
+  p.length > 2 && p.every((n, i) => i === 0 || n === p[i - 1]! + 1) ? `${p[0]}–${p[p.length - 1]}` : p.join(", ");
+
 export const orderHistoryEn: OrderHistoryDictionary = {
   nowStatus: "now:",
   today: "Today",
@@ -81,31 +85,72 @@ export const orderHistoryEn: OrderHistoryDictionary = {
   previousFiles: (count) => `Previous files (${count})`,
 
   change: {
-    lineAdded: (name, qty) => `+ ${name}${qty ? `, ${qty}` : ""}`,
-    lineRemoved: (name, qty) => `− ${name}${qty ? `, ${qty}` : ""}`,
-    lineQty: (name, from, to) => `${name}: ${from} → ${to}`,
-    lineProduct: (from, to) => `${from} → ${to}`,
-    lineFiles: (name) => `${name}: files changed`,
-    lineFilesDetail: (name, d) =>
-      `${name}: ${[
-        d.added.length ? `${d.added.length > 1 ? "files added" : "file added"} ${d.added.join(", ")}` : null,
-        d.removed.length ? `${d.removed.length > 1 ? "files removed" : "file removed"} ${d.removed.join(", ")}` : null,
-        ...d.sides.map((x) => `file ${x.name} — now «${x.side}»`),
-        ...d.moved.map((x) => `file ${x.name} moved from «${x.from}»${x.side ? ` as «${x.side}»` : ""}`),
-        ...d.copies.map((c) => `${c.name} ${c.from} → ${c.to}`),
-      ]
-        .filter(Boolean)
-        .join(", ")}`,
-    lineSides: (name, sides) => `${name}: ${sides === 2 ? "printed on both sides" : "printed on one side"}`,
-    lineCanvasEdge: (name, white) => `${name}: canvas edge — ${white ? "white" : "mirrored"}`,
-    lineOptions: (name) => `${name}: other options`,
-    price: (from, to) => `Price: ${from} → ${to}`,
-    client: (from, to) => `Client: ${from} → ${to}`,
-    phone: (from, to) => `Phone: ${from} → ${to}`,
-    notes: "notes edited",
+    blocks: { added: "Added", removed: "Removed", changed: "Changed" },
+    otherLine: "Item",
+    lineCount: (count, qty) => `${count} ${count === 1 ? "item" : "items"}${qty ? `, ${qty} each` : ""}`,
+    positions: (p) => `${p.length > 1 ? "items" : "item"}\u00a0${range(p)}`,
+    positionFiles: (position, files) => `Item ${position}: ${files}`,
+    files: (files) => `Files: ${files}`,
+    nameParts: {
+      "2 стороны": "2 sides",
+      "1 сторона": "1 side",
+      "изделия клиента": "client's items",
+      "изделие клиента": "client's item",
+      "наклейки": "stickers",
+      color: "colour",
+      bw: "black and white",
+    },
+    was: (from, to) => `was ${from} → now ${to}`,
+    productChanged: "product replaced",
+    quantity: (from, to) => `was ${from} → now ${to}`,
+    sides: (sides) => (sides === 2 ? "now printed on both sides" : "now printed on one side"),
+    canvasEdge: (white) => `canvas edge is now ${white ? "white" : "mirrored"}`,
+    filesChanged: "files changed",
+    filesAdded: (count, names) => `${count > 1 ? "files added" : "file added"}: ${names}`,
+    filesRemoved: (count, names) => `${count > 1 ? "files removed" : "file removed"}: ${names}`,
+    fileSide: (name, side) => `file ${name} — now «${side}»`,
+    fileMoved: (name, from, side) => `file ${name} moved from «${from}»${side ? ` as «${side}»` : ""}`,
+    fileCopies: (name, from, to) => `file ${name}: was ${from} → now ${to}`,
+    options: "print settings changed",
+    optionsMore: "other print settings changed too",
+    param: {
+      size: "size",
+      printSize: "print size",
+      garmentSizes: "garment sizes",
+      finishing: "finishing",
+      sticker: "sticker",
+      colorMode: "print colour",
+      itemColor: "item colour",
+      item: "item",
+      comment: "comment",
+    },
+    paramSet: (to) => `added «${to}»`,
+    paramCleared: (from) => `removed «${from}»`,
+    paramChanged: (label) => `${label}: changed`,
+    colorMode: { color: "colour", bw: "black and white" },
+    cm: (size) => `${size} cm`,
+    price: {
+      label: "Price",
+      was: (from, to) => `${from ? `was ${from}` : "was not set"} → ${to ? (from ? `now ${to}` : to) : "removed"}`,
+    },
+    client: {
+      label: "Client",
+      was: (from, to) => `${from ? `was ${from}` : "was not set"} → ${to ? (from ? `now ${to}` : to) : "removed"}`,
+    },
+    phone: {
+      label: "Phone",
+      was: (from, to) => `${from ? `was ${from}` : "was not set"} → ${to ? (from ? `now ${to}` : to) : "removed"}`,
+    },
+    notes: {
+      label: "Notes",
+      changed: "Notes edited",
+      added: (text) => `added: «${text}»`,
+      removed: (text) => `removed: «${text}»`,
+    },
   },
   money: (mdl) => `${num(mdl)} MDL`,
   pcs: (n) => `${n} pcs`,
   cyrillicLineNames: false,
   empty: "—",
+  notSet: "not set",
 };

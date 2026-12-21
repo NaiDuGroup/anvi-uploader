@@ -10,7 +10,6 @@ import {
   historyDayLabel,
   historyStatusLabel,
   isNoiseEntry,
-  summarizeOrderChanges,
   visibleHistoryEntries,
   type HistoryEntry,
 } from "./orderHistoryFormat";
@@ -106,7 +105,21 @@ describe("describeHistoryEntry", () => {
       }),
       ro,
     );
-    expect(withDiff).toMatchObject({ kind: "edit", text: "a modificat comanda", details: ["Căni: 10 → 12 buc · Preț: 340 → 380 lei"] });
+    expect(withDiff).toMatchObject({
+      kind: "edit",
+      text: "a modificat comanda",
+      details: [],
+      changes: [
+        {
+          kind: "changed",
+          label: "Modificat",
+          rows: [
+            { title: "Cană", note: "Căni", value: "era 10 → acum 12 buc" },
+            { title: "Preț", value: "era 340 lei → acum 380 lei" },
+          ],
+        },
+      ],
+    });
     expect(describeHistoryEntry(e({ field: "order_structure", newValue: "updated" }), ro)).toMatchObject({
       text: "a modificat comanda",
       details: [],
@@ -123,14 +136,18 @@ describe("describeHistoryEntry", () => {
       describeHistoryEntry(
         e({ action: "dealer_edited", field: "price", oldValue: "100", newValue: "120", metadata: { notesChanged: true } }),
         ro,
-      ).details,
-    ).toEqual(["Preț: 100 lei → 120 lei · notițe modificate"]);
+      ).changes,
+    ).toMatchObject([
+      { kind: "changed", rows: [{ title: "Preț", value: "era 100 lei → acum 120 lei" }, { title: "Notițe modificate", subs: [] }] },
+    ]);
     expect(
       describeHistoryEntry(
         e({ action: "dealer_edited", metadata: { changes: [{ kind: "line_added", name: null, type: "mug", qty: 3 }] } }),
         ro,
-      ).details,
-    ).toEqual([`+ ${ro.mug.productMug}, 3 buc`]);
+      ).changes,
+    ).toEqual([
+      { kind: "added", label: "Adăugat", rows: [{ title: ro.mug.productMug, note: null, value: "3 buc", subs: [] }] },
+    ]);
   });
 
   it("line status, layout issue, dealer cancel", () => {
@@ -223,80 +240,7 @@ describe("noise + grouping", () => {
   });
 });
 
-describe("summary + status labels", () => {
-  it("summarizes every change kind", () => {
-    const s = summarizeOrderChanges(
-      [
-        { kind: "line_added", name: "Pix", type: "pen", qty: 50 },
-        { kind: "line_removed", name: "Cană", type: "mug", qty: null },
-        { kind: "line_product", name: "Cană neagră", type: "mug", fromName: "Cană albă" },
-        { kind: "line_files", name: "Banner", type: "large_format_print" },
-        { kind: "line_options", name: "Banner", type: "large_format_print" },
-        { kind: "client", from: null, to: "SRL Alfa" },
-        { kind: "phone", from: "1", to: "2" },
-        { kind: "notes" },
-      ],
-      ro,
-    );
-    expect(s).toBe(
-      "+ Pix, 50 buc · − Cană · Cană albă → Cană neagră · Banner: fișiere modificate · Banner: alte opțiuni · Client: — → SRL Alfa · Telefon: 1 → 2 · notițe modificate",
-    );
-  });
-  it("file changes name the files (removal is not «new file»)", () => {
-    const s = summarizeOrderChanges(
-      [
-        { kind: "line_files", name: "Наклейки", type: "large_format_print", removed: ["B.png"] },
-        {
-          kind: "line_files",
-          name: "Наклейки",
-          type: "large_format_print",
-          added: ["D.png", "E.png"],
-          copies: [{ name: "A.png", from: 60, to: 70 }],
-        },
-      ],
-      ru,
-    );
-    expect(s).toBe("Наклейки: удалён файл B.png · Наклейки: добавлены файлы D.png, E.png, A.png 60 → 70 шт");
-  });
-  it("re-tagged / moved files (#11717): side change and move in plain words, ru/ro/en", () => {
-    const changes = [
-      { kind: "line_sides" as const, name: "Блокнот A5", type: "notebook", to: 2 as const },
-      {
-        kind: "line_files" as const,
-        name: "Блокнот A5",
-        type: "notebook",
-        sides: [{ name: "a.jpg", to: "back" as const }],
-        moved: [{ name: "verso.jpg", side: "back" as const, from: { name: "A4", type: "paper_print" } }],
-      },
-      { kind: "line_removed" as const, name: "A4", type: "paper_print", qty: 1 },
-    ];
-    expect(summarizeOrderChanges(changes, ru)).toBe(
-      "Блокнот A5: печать с двух сторон · Блокнот A5: файл a.jpg — теперь «Оборот», файл verso.jpg перенесён из «A4» как «Оборот» · − A4, 1 шт",
-    );
-    expect(summarizeOrderChanges(changes.slice(1, 2), ro)).toContain("fișierul verso.jpg mutat din «A4» ca «Verso»");
-    expect(summarizeOrderChanges(changes.slice(1, 2), en)).toContain("file a.jpg — now «Back»");
-  });
-  it("old entries: a file both «removed» and «added» on one line was re-tagged, not replaced", () => {
-    const files = { kind: "line_files" as const, name: "Блокнот", type: "notebook", added: ["fatta.jpg", "verso.jpg"], removed: ["fatta.jpg"] };
-    const old = [files, { kind: "line_removed" as const, name: "A4", type: "paper_print", qty: 1 }];
-    expect(summarizeOrderChanges(old, ru)).toBe("Блокнот: добавлен файл verso.jpg · − A4, 1 шт");
-    // Only the re-tag pair: nothing left to tell about files.
-    expect(summarizeOrderChanges([{ ...files, added: ["fatta.jpg"] }], ru)).toBe("");
-    expect(
-      describeHistoryEntry(e({ action: "order_updated", field: "order_structure", metadata: { changes: [{ ...files, added: ["fatta.jpg"] }] } }), ru)
-        .details,
-    ).toEqual([]);
-    // A real replace (different names) still reads as removed + added.
-    expect(summarizeOrderChanges([{ ...files, added: ["new.jpg"] }], ru)).toBe("Блокнот: добавлен файл new.jpg, удалён файл fatta.jpg");
-  });
-  it("Russian board names: product type in ro, kept in ru; Latin names stay", () => {
-    const changes = [
-      { kind: "line_qty" as const, name: "Классическая белая кружка", type: "mug", from: 10, to: 12 },
-      { kind: "line_qty" as const, name: "A4", type: "paper_print", from: 200, to: 500 },
-    ];
-    expect(summarizeOrderChanges(changes, ro)).toBe(`${ro.mug.productMug}: 10 → 12 buc · A4: 200 → 500 buc`);
-    expect(summarizeOrderChanges(changes, ru)).toBe("Классическая белая кружка: 10 → 12 шт · A4: 200 → 500 шт");
-  });
+describe("status labels", () => {
   it("status labels: order + line, unknown → null", () => {
     expect(historyStatusLabel("DELIVERED", "order", ro)).toBe(ro.statuses.DELIVERED);
     expect(historyStatusLabel("DONE", "line", ru)).toBe(ru.lineStatus.DONE);

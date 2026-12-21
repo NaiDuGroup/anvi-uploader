@@ -26,7 +26,8 @@ import { dealerEditStructureLines } from "@/lib/orderCreate/dealerOrderModify";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { diffOrderEdit, parseOrderEditChanges, type OrderHistorySnapshot } from "@/lib/orderEditDiff";
 import { orderLineHistorySnapshot } from "@/lib/orderEditSnapshot";
-import { describeHistoryEntry, summarizeOrderChanges } from "@/lib/orderHistoryFormat";
+import { describeOrderChanges } from "@/lib/orderHistoryChanges";
+import { describeHistoryEntry } from "@/lib/orderHistoryFormat";
 import { storedLinePriceStillApplies } from "@/lib/orderLines/lineSpecKey";
 import { adminOrderLineSchema, cabinetOrderLineSchema, dealerOrderUpdateSchema, dealerWizardOrderSchema, type AdminOrderLineInput } from "@/lib/validations";
 import { canvasEdgeTileMargins, lfLineCanvasEdge, withLfCanvasEdge } from "./canvasEdge";
@@ -167,12 +168,17 @@ describe("history", () => {
     const changes = diffOrderEdit(snapshot(mirror!), snapshot(white));
     expect(changes).toMatchObject([{ kind: "line_canvas_edge", to: "white" }]);
     expect(parseOrderEditChanges({ changes })).toHaveLength(1);
-    expect(summarizeOrderChanges(changes, getDictionary("ru"))).toMatch(/Panza.*: край холста — белый/);
-    expect(summarizeOrderChanges(changes, getDictionary("ro"))).toMatch(/marginea pânzei — albă/);
+    expect(describeOrderChanges(changes, getDictionary("ru"))).toMatchObject([
+      { kind: "changed", rows: [{ note: expect.stringMatching(/Panza/), value: "край холста теперь белый" }] },
+    ]);
+    expect(describeOrderChanges(changes, getDictionary("ro"))[0]!.rows[0]!.value).toBe("marginea pânzei e acum albă");
     expect(diffOrderEdit(snapshot(white), snapshot(mirror!))).toMatchObject([{ kind: "line_canvas_edge", to: "mirror" }]);
     expect(diffOrderEdit(snapshot(white), snapshot(white))).toEqual([]);
     // Together with a new size both are told.
-    expect(diffOrderEdit(snapshot(mirror!), snapshot({ ...white, printWidthCm: 70 })).map((c) => c.kind)).toEqual(["line_canvas_edge", "line_options"]);
+    expect(diffOrderEdit(snapshot(mirror!), snapshot({ ...white, printWidthCm: 70 }))).toMatchObject([
+      { kind: "line_canvas_edge" },
+      { kind: "line_options", params: [{ key: "size", from: "60×40", to: "70×40" }] },
+    ]);
   });
 
   it("the workshop's switch reads as a sentence", () => {
