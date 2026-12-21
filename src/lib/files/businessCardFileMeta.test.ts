@@ -82,10 +82,20 @@ describe("formatFileMeta — whole-sheet postcard", () => {
     expect(fileMetaWarns(raster(1240, 1754, 72, SHEET), RU, "ru")).toBe(true);
   });
 
-  it("any other picture and a PDF are measured against the sheet as before", () => {
+  it("a PDF that prints at its real size shows that size, without a warning", () => {
+    expect(formatFileMeta(pdf(297, 210, SHEET), RU, "ru")).toBe("29,7×21 см · 200 КБ");
+    expect(formatFileMeta(pdf(210, 297, SHEET), RU, "ru")).toBe("21×29,7 см · 200 КБ");
+    expect(formatFileMeta(pdf(320, 225, SHEET), RU, "ru")).toBe("32×22,5 см · 200 КБ");
+    expect(fileMetaWarns(pdf(297, 210, SHEET), RU, "ru")).toBe(false);
+  });
+
+  it("any other picture or PDF is measured against the sheet as before", () => {
     expect(formatFileMeta(raster(3508, 2480, 300, { ...SHEET, wholeSheet: undefined }), RU, "ru")).toBe("~278 dpi на 320×225 мм · 1,2 МБ");
     expect(formatFileMeta(raster(4000, 2813, 72, SHEET), RU, "ru")).toBe("~318 dpi на 320×225 мм · 1,2 МБ");
-    expect(formatFileMeta(pdf(297, 210, SHEET), RU, "ru")).toBe("297×210 мм · не 320×225 / 320×225 · 200 КБ");
+    expect(formatFileMeta(pdf(210, 148, SHEET), RU, "ru")).toBe("210×148 мм · не 320×225 / 320×225 · 200 КБ");
+    expect(fileMetaWarns(pdf(210, 148, SHEET), RU, "ru")).toBe(true);
+    // Not «Лист целиком»: an A4 page is still the wrong size.
+    expect(fileMetaWarns(pdf(297, 210, { ...SHEET, wholeSheet: undefined }), RU, "ru")).toBe(true);
   });
 
   it("the frame comes from the line: only «Лист целиком»", () => {

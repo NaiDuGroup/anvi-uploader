@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { phoneQueryDigits, phoneSearchDigitVariants, stripMoldovaPrefix } from "./phoneNormalize";
+import { phoneAccountVariants, phoneQueryDigits, phoneSearchDigitVariants, stripMoldovaPrefix } from "./phoneNormalize";
 
 describe("phoneSearchDigitVariants", () => {
   it("matches local and +373 forms both ways", () => {
@@ -47,5 +47,25 @@ describe("stripMoldovaPrefix", () => {
       expect(stripMoldovaPrefix(q)).toBe("68900999");
     }
     expect(stripMoldovaPrefix("000000001")).toBe("00000001");
+  });
+});
+
+describe("phoneAccountVariants", () => {
+  const forms = ["069123456", "069 123 456", "69123456", "37369123456", "+373 69 123-456", "+373 069 123 456", "0037369123456"];
+
+  it("any way to type a Moldovan number gives the same set, as typed first", () => {
+    const all = [...phoneAccountVariants("069123456")].sort();
+    for (const form of forms) {
+      const variants = phoneAccountVariants(form);
+      expect([...variants].sort()).toEqual(all);
+      expect(variants[0]).toBe(form.replace(/\D/g, ""));
+    }
+  });
+
+  it("landlines work, other and foreign numbers match only as typed", () => {
+    expect(phoneAccountVariants("022 123 456")).toContain("37322123456");
+    expect(phoneAccountVariants("+40 721 234 567")).toEqual(["40721234567"]);
+    expect(phoneAccountVariants("+380 67 123 45 67")).toEqual(["380671234567"]);
+    expect(phoneAccountVariants("Ion")).toEqual([]);
   });
 });

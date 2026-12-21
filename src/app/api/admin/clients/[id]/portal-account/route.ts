@@ -6,6 +6,7 @@ import { getSessionUser, hashPassword } from "@/lib/auth";
 import { isSuperAdmin } from "@/lib/roles";
 import { clientPortalAccountSchema } from "@/lib/validations";
 import { normalizedPhoneForDb } from "@/lib/studioClient";
+import { phoneAccountVariants } from "@/lib/phoneNormalize";
 
 function requireSuperAdmin(user: Awaited<ReturnType<typeof getSessionUser>>) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -60,9 +61,10 @@ export async function POST(
     }
 
     // A different User may already have grabbed this phone (e.g. earlier
-    // self-registration). Refuse to silently overwrite.
-    const existingUserOnPhone = await prisma.user.findUnique({
-      where: { phoneNormalized: phoneNorm },
+    // self-registration), in this or another form (069… / 373…): sign-in treats
+    // them as one number. Refuse to silently overwrite.
+    const existingUserOnPhone = await prisma.user.findFirst({
+      where: { phoneNormalized: { in: phoneAccountVariants(phoneNorm) } },
     });
     if (existingUserOnPhone) {
       return NextResponse.json(

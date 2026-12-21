@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth";
 import { cabinetLoginSchema } from "@/lib/validations";
 import { normalizedPhoneForDb } from "@/lib/studioClient";
+import { phoneAccountVariants } from "@/lib/phoneNormalize";
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,15 +21,18 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { phoneNormalized: phoneNorm },
+    // The same number in any form (069…, 69…, +373…) opens the account. The
+    // variants start with the digits as typed, so an exact match wins should
+    // two accounts keep one number in different forms.
+    const variants = phoneAccountVariants(phone);
+    const accounts = await prisma.user.findMany({
+      where: { phoneNormalized: { in: variants }, role: "customer" },
     });
+    const user = accounts
+      .sort((a, b) => variants.indexOf(a.phoneNormalized!) - variants.indexOf(b.phoneNormalized!))
+      .find((u) => verifyPassword(password, u.password));
 
-    if (
-      !user ||
-      user.role !== "customer" ||
-      !verifyPassword(password, user.password)
-    ) {
+    if (!user) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
 
