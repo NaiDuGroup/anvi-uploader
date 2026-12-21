@@ -12,7 +12,7 @@
 
 import type { BusinessCardLineData } from "./types";
 import { businessCardTrimSize } from "./parseBusinessCardLineData";
-import { postcardPackSheetsOfLine, samePostcardPricing } from "@/lib/postcard/postcard";
+import { postcardPackSheetsOfLine, postcardSpiralKey, samePostcardPricing } from "@/lib/postcard/postcard";
 import { postcardPackSheetCount } from "@/lib/postcard/postcardPack";
 import { stickerLineKaymaMm } from "@/lib/stickerSheet/stickerSheet";
 
@@ -49,14 +49,15 @@ function sameSticker(
 /**
  * «Пакет файлов» is priced by the sheets of its plan: other sets or copies may
  * take more sheets for the same number of cards. File names and sets alone do
- * not count. Both are counted on the stored line's sheet.
+ * not count. Both are counted on the stored line's sheet. A calendar / block
+ * is priced by its spirals too.
  */
 function samePackPlan(next: BusinessCardLineData, prev: BusinessCardLineData): boolean {
   if (!next.postcard?.pack && !prev.postcard?.pack) return true;
   if (!next.postcard?.pack || !prev.postcard?.pack) return false;
   const sheets = (d: BusinessCardLineData): number =>
     postcardPackSheetCount(postcardPackSheetsOfLine({ postcard: d.postcard, cardsPerSheet: prev.cardsPerSheet }));
-  return sheets(next) === sheets(prev);
+  return sheets(next) === sheets(prev) && postcardSpiralKey(next.postcard.pack, next.paperSnapshot.gsm) === postcardSpiralKey(prev.postcard.pack, prev.paperSnapshot.gsm);
 }
 
 /** Flyers: the lamination finish (a storefront line's `shopPrint.lamination` counts). */

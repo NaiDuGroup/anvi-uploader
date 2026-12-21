@@ -1,9 +1,11 @@
+import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
 import type { SheetPaperSnapshot } from "@/lib/businessCard/types";
 import { buildPostcardLineData, quotePostcardPack, type PostcardPresetId } from "@/lib/postcard/postcard";
-import type { PostcardPackCard } from "@/lib/postcard/postcardPack";
+import type { PostcardPackAssembly, PostcardPackCard } from "@/lib/postcard/postcardPack";
+import { buildSheetPdf } from "@/lib/businessCard/businessCardSheetPdf";
 import { cmToPx } from "@/lib/printDimensions";
 import { renderSheetLineRasters, sheetLineArtwork, sheetLineGeometry, type SheetPrintLine } from "./lineSheetPrint";
 import { renderPackPart, sheetLinePack } from "./packSheetPrint";
@@ -28,7 +30,7 @@ const solid = (rgb: Rgb, w: number, h: number) =>
 /** Clearly different colours, none white. */
 const colour = (i: number, back: boolean): Rgb => [20 + i * 22, back ? 200 : 40, back ? 40 : 230 - i * 20];
 
-function packLine(cards: PostcardPackCard[], size: { preset?: PostcardPresetId; w: number; h: number }, separateSets = true): SheetPrintLine {
+function packLine(cards: PostcardPackCard[], size: { preset?: PostcardPresetId; w: number; h: number }, separateSets = true, assembly?: PostcardPackAssembly): SheetPrintLine {
   const q = quotePostcardPack({
     paperSnapshot: paper,
     avgPaperCostPerSheet: null,
@@ -37,7 +39,7 @@ function packLine(cards: PostcardPackCard[], size: { preset?: PostcardPresetId; 
     trimHeightCm: size.h,
     options,
     customerType: "retail",
-    pack: { separateSets, cards },
+    pack: { separateSets, cards, ...(assembly ? { assembly } : {}) },
   });
   if (!q.ok) throw new Error(q.code);
   const files = [
@@ -180,6 +182,105 @@ describe("pack print", () => {
     await expect(next(cards, first.planHash, 2)).rejects.toMatchObject(refused);
     await expect(render(packLine(cards, a4), { fromSheet: 1 })).rejects.toMatchObject(refused);
   }, 60_000);
+
+  describe("«Собрать в календарь / блок»", () => {
+    const TOP = { binding: "spiral", edge: "top" } as const;
+    const A4 = { preset: "pc_a4", w: 21, h: 29.7 } as const;
+    const book = async (leaves: number, books: number, size: readonly [number, number] = [210, 297]) => {
+      const cards: PostcardPackCard[] = [];
+      for (let i = 0; i < leaves; i++) {
+        store.set(`f${i}`, await solid(colour(i, false), ...size));
+        cards.push({ front: `f${i}`, back: null, copies: books, group: "" });
+      }
+      return cards;
+    };
+
+    it("one leaf per sheet: 1..5 three times, every raster and every file once", async () => {
+      const part = await render(packLine(await book(5, 3), A4, true, TOP));
+      expect(part.pages.map((p) => p.image)).toEqual([0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1, 2, 3, 4]);
+      expect(part.rasters).toHaveLength(5);
+      expect(reads).toHaveLength(5);
+      expect(part).toMatchObject({ fromSheet: 0, toSheet: 15, distinctSheets: 15, printedSheets: 15 });
+      expect(part.pages[14]!.slug!.text).toContain("sheet 15/15");
+    }, 60_000);
+
+    it("two per sheet, an odd total: cut on the finished pages and stacked, the leaves run 1..3 three times", async () => {
+      const line = packLine(await book(3, 3, [148, 210]), { preset: "pc_a5", w: 14.8, h: 21 }, true, TOP);
+      const { layout } = sheetLineGeometry(line);
+      expect(layout.cardsPerSheet).toBe(2);
+      const part = await render(line);
+      const sheets = await Promise.all(part.pages.map((p) => sampler(part.rasters[p.image]!)));
+      const piles = layout.placements.map((p) => sheets.map((at) => at(p.xCm + p.widthCm / 2, p.yCm + p.heightCm / 2)));
+      const leaves = piles.flat().filter((c) => c.join() !== "255,255,255");
+      expect(leaves).toEqual([0, 1, 2, 0, 1, 2, 0, 1, 2].map((i) => colour(i, false)));
+      expect(part.pages).toHaveLength(5);
+    }, 60_000);
+
+    it("rasters that outgrow the part become JPEG: still one file; a new leaf after the limit starts the next part", async () => {
+      const line = packLine(await book(4, 5), A4, true, TOP);
+      const plain = await render(line);
+      const total = plain.rasters.reduce((n, r) => n + r.byteLength, 0);
+      const part = await render(line, { maxBytes: Math.ceil(total * 0.6), maxMs: 1e9 });
+      const jpegs = part.rasters.filter((r) => r[0] === 0xff).length;
+      expect(jpegs).toBe(part.rasters.length);
+      const pdf = await PDFDocument.load(await buildSheetPdf(part.rasters, part.pages, { landscape: true }));
+      expect(pdf.getPageCount()).toBe(part.pages.length);
+      const { r, g, b } = (await sharp(part.rasters[1]!).stats()).dominant;
+      expect(Math.abs(r - colour(1, false)[0]) + Math.abs(g - 40) + Math.abs(b - 210)).toBeLessThan(40);
+
+      // Time over after the first leaves: no part may repeat or lose a sheet.
+      let clock = 0;
+      const seen: string[] = [];
+      for (let from = 0, planHash: string | undefined; from < 20; ) {
+        clock = 0;
+        const p = await render(line, { fromSheet: from, planHash, maxMs: 2, now: () => clock++ });
+        seen.push(...p.pages.map((x) => x.slug!.text.split("sheet ")[1]!));
+        from = p.toSheet;
+        planHash = p.planHash;
+      }
+      expect(seen).toEqual(Array.from({ length: 20 }, (_, i) => `${i + 1}/20`));
+    }, 60_000);
+
+    it("the time and the bytes stop a part only before a leaf that is not drawn yet", async () => {
+      let clock = 0;
+      const part = await render(packLine(await book(3, 6), A4, true, TOP), { maxMs: 3, now: () => clock++ });
+      expect(part).toMatchObject({ toSheet: 18, printedSheets: 18 });
+    }, 60_000);
+
+    for (const [name, size, px] of [
+      ["upright slots (A4)", A4, [210, 297]],
+      ["turned slots (A5 on A4+)", { preset: "pc_a5", w: 14.8, h: 21 }, [148, 210]],
+    ] as const) {
+      it(`${name}: the head of a back is behind the head of its front`, async () => {
+        const headed = async (rgb: Rgb) =>
+          sharp(await solid(rgb, px[0], px[1])).composite([{ input: await solid([0, 0, 0], px[0], Math.round(px[1] / 4)), left: 0, top: 0 }]).png().toBuffer();
+        store.set("f", await headed([200, 60, 60]));
+        store.set("b", await headed([60, 60, 200]));
+        const line = packLine([{ front: "f", back: "b", copies: 2, group: "" }], size, true, { binding: "spiral", edge: "left" });
+        const { layout } = sheetLineGeometry(line);
+        const part = await render(line);
+        const front = await sampler(part.rasters[0]!);
+        const back = await sampler(part.rasters[1]!);
+        const slot = layout.placements[0]!;
+        const dark = (c: Rgb) => c.every((v) => v < 30);
+        // Middles of the four edges of the slot; the paper is turned over on its long edge.
+        const spots = [[0.5, 0.1], [0.5, 0.9], [0.1, 0.5], [0.9, 0.5]].map(([u, v]) => [slot.xCm + slot.widthCm * u!, slot.yCm + slot.heightCm * v!] as const);
+        const heads = spots.map(([x, y]) => dark(front(x, y)));
+        expect(heads.filter(Boolean)).toHaveLength(1);
+        expect(spots.map(([x, y]) => dark(back(layout.sheetWidthCm - x, y)))).toEqual(heads);
+      }, 60_000);
+    }
+  });
+
+  it("a PDF with more pages than one is named, never printed as its first page", async () => {
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < 13; i++) doc.addPage([606.6, 853.2]);
+    store.set("f0", Buffer.from(await doc.save()));
+    await expect(render(packLine([{ front: "f0", back: null, copies: 1, group: "" }], { preset: "pc_a4", w: 21, h: 29.7 }))).rejects.toMatchObject({
+      code: "postcard_pack_file_pages",
+      messageRu: expect.stringContaining("«f0.png»"),
+    });
+  });
 
   it("names every file that cannot be printed, on later sheets too", async () => {
     const cards: PostcardPackCard[] = [];

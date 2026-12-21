@@ -453,6 +453,8 @@ export interface TranslationDictionary {
       lamination: (mdl: string) => string;
       crease: (mdl: string) => string;
       corners: (mdl: string) => string;
+      /** Spirals of a calendar / block. */
+      binding: (mdl: string) => string;
       /** «1000 cards for 850» applied. */
       capped: string;
       perPiece: (mdl: number) => string;
@@ -711,6 +713,9 @@ export interface TranslationDictionary {
         setHint: string;
         /** Button of the gift set hint: opens the «Набор» dialog. */
         makeSet: string;
+        /** A calendar in a many-page PDF / an archive: opened as a pack on a spiral. */
+        calendarHint: string;
+        makeCalendar: string;
       };
       /** A pasted link cannot be imposed on a sheet / DTF film: the file itself is needed. */
       linkNeedsFile: string;

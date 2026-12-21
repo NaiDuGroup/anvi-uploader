@@ -5,11 +5,12 @@
  * `OrderLog.metadata.changes` (`orderEditDiff.ts`).
  */
 
-import type { PostcardPackData } from "./postcardPack";
+import { postcardAssemblyFacts, type PostcardAssemblyFacts, type PostcardPackData } from "./postcardPack";
 
 /** A pack as the history compares it: the cards with the name of their front file. */
 export interface PostcardPackSnapshot {
   separateSets: boolean;
+  assembly?: PostcardPackData["assembly"];
   cards: { front: string; back: string | null; copies: number; group: string; name: string }[];
 }
 
@@ -36,6 +37,8 @@ export interface PostcardPackChange {
   /** Sets together on the sheets (true) / each on its own. */
   mixed?: boolean;
   reordered?: true;
+  /** «Собрать в календарь / блок»: what it is now (books, leaves, spiral); null = loose cards again. */
+  assembly?: PostcardAssemblyFacts | null;
 }
 
 export function postcardPackSnapshot(
@@ -43,7 +46,7 @@ export function postcardPackSnapshot(
   files: readonly { fileUrl: string; fileName: string }[],
 ): PostcardPackSnapshot {
   const names = new Map(files.map((f) => [f.fileUrl, f.fileName]));
-  return { separateSets: pack.separateSets, cards: pack.cards.map((c) => ({ ...c, name: names.get(c.front) ?? "" })) };
+  return { separateSets: pack.separateSets, ...(pack.assembly ? { assembly: pack.assembly } : {}), cards: pack.cards.map((c) => ({ ...c, name: names.get(c.front) ?? "" })) };
 }
 
 type Card = PostcardPackSnapshot["cards"][number];
@@ -112,8 +115,10 @@ export function diffPostcardPack(
   after: PostcardPackSnapshot | null | undefined,
 ): PostcardPackChange | null {
   if (!before && !after) return null;
-  if (!before) return { became: after!.cards.length };
+  const book = after ? postcardAssemblyFacts(after) : null;
+  if (!before) return { became: after!.cards.length, ...(book ? { assembly: book } : {}) };
   if (!after) return { ended: true };
+  const rebuilt = JSON.stringify(postcardAssemblyFacts(before)) !== JSON.stringify(book);
   const { pairs, removed, added } = pairCards(before.cards, after.cards);
   const backs = pairs.filter(([b, a]) => b.back !== a.back).length;
 
@@ -134,11 +139,13 @@ export function diffPostcardPack(
     ...(added.length ? { added: counted(added) } : {}),
     ...(removed.length ? { removed: counted(removed) } : {}),
     ...(backs ? { backs } : {}),
-    ...copiesChange(pairs),
+    // Copies of a calendar are the calendars themselves: told by `assembly`.
+    ...(book ? {} : copiesChange(pairs)),
     ...(renamed.length ? { renamed } : {}),
     ...(regrouped ? { regrouped } : {}),
     // One set on the sheets either way: the switch changes nothing anyone would see.
-    ...(before.separateSets !== after.separateSets && newNames.size > 1 ? { mixed: !after.separateSets } : {}),
+    ...(before.separateSets !== after.separateSets && newNames.size > 1 && !book ? { mixed: !after.separateSets } : {}),
+    ...(rebuilt ? { assembly: book } : {}),
   };
   if (Object.keys(change).length > 0) return change;
   return reordered ? { reordered: true } : null;

@@ -19,6 +19,7 @@ import {
   type PostcardSheetFormat,
   postcardSheetPreview,
 } from "@/lib/postcard/postcard";
+import { isPostcardCalendar, type PostcardAssemblyFacts } from "@/lib/postcard/postcardPack";
 import type { PostcardDraft } from "@/lib/postcard/postcardDraft";
 import { useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
@@ -207,6 +208,7 @@ export function PostcardFinishingFields({
   manualTotalMdl = null,
   isPack = false,
   sizeMissing = false,
+  books = null,
 }: {
   draft: PostcardDraft;
   /** Sheet the row prints on. */
@@ -224,6 +226,8 @@ export function PostcardFinishingFields({
   isPack?: boolean;
   /** The finished size is not typed yet. */
   sizeMissing?: boolean;
+  /** «Собрать в календарь / блок»: priced per calendar, not per page. */
+  books?: PostcardAssemblyFacts | null;
 }): ReactElement {
   const p = t.admin.postcard;
   const artUrl = useMemo(
@@ -263,6 +267,7 @@ export function PostcardFinishingFields({
           manualTotalMdl={manualTotalMdl}
           dealerView={dealerView}
           perPiece={!draft.wholeSheet}
+          perBook={books && { count: books.books * books.titles, text: (mdl) => t.postcardPack.assembly.perBook(mdl, isPostcardCalendar(books)) }}
           stock={
             paper
               ? {

@@ -9,7 +9,7 @@ import { groupLines, lineHistorySummary, type RawOrder, type RawOrderLine } from
 import type { WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import { BoardLineFacts } from "./BoardLineFacts";
 import { PaperGangLayoutButton, paperGangChoices, postcardLineCut } from "./PaperGangBoardParts";
-import { numberedPackSheets, packPlanKey, packSetSheets } from "./PostcardPackBoardParts";
+import { PostcardPackDownloadButton, numberedPackSheets, packPlanKey, packSetSheets } from "./PostcardPackBoardParts";
 
 const cards: PostcardPackCard[] = ["001", "002"].flatMap((g) =>
   Array.from({ length: 8 }, (_, i) => ({ front: `u/${g}-${i + 1}`, back: i === 7 ? null : `u/${g}-back`, copies: 4, group: g })),
@@ -56,6 +56,21 @@ describe("board card of a pack", () => {
     expect(html).toContain("переворот по длинному краю");
     expect(html).not.toContain("в имени");
     expect(html).not.toContain("файла нет");
+  });
+
+  it("a calendar: what it is, the numbered piles, what to do by the button", () => {
+    const data = quoted(true);
+    const line = boardLine(rawLine({ businessCardLineData: { ...data, postcard: { ...data.postcard!, pack: { ...data.postcard!.pack!, assembly: { binding: "spiral", edge: "top" } } } } } as never));
+    const show = (el: Parameters<typeof createElement>[0], props: object) =>
+      renderToStaticMarkup(createElement(ServerLocaleProvider, { locale: "ru" }, createElement(el as never, props as never))).replace(/<!-- -->/g, "");
+    const card = show(BoardLineFacts as never, { line });
+    expect(card).toContain("Календарь: 2 вида по 4 шт × 8 листов, пружина сверху");
+    expect(card).toContain("Стопка 10");
+    expect(card).not.toContain("Каждый набор на своих листах");
+    const button = show(PostcardPackDownloadButton as never, { line, held: false, onPrinted: async () => {} });
+    expect(button).toContain("Файл печатать 1 раз");
+    expect(button).toContain("1 сверху, под ней 2");
+    expect(packPlanKey(line.facts.data as never)).not.toBe(packPlanKey(boardLine().facts.data as never));
   });
 
   it("no Purcell choice and not offered to «Общий макет»; an ordinary postcard is", () => {

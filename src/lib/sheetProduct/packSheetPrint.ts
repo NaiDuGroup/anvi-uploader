@@ -11,11 +11,24 @@
  * which sheet the next part goes on. A part always holds at least one sheet.
  * The next request brings back the part's `planHash`: a pack edited in between
  * would silently miss or repeat sheets, so it is refused ({@link packPlanHash}).
+ *
+ * «Собрать в календарь / блок»: the sheets are collated, so the first books
+ * need every raster and the later ones none. A part therefore ends only before
+ * a sheet with a NEW raster, and when the rasters outgrow the part they are
+ * kept as JPEG (q95, 4:4:4: about a third of the PNG) instead of cutting the
+ * run into a file per few pages. #11960 (13 A4 photo pages × 7) is 83 MB of
+ * PNG: one file, untouched pixels. Only a book of very many different leaves
+ * still comes in parts, in order and collated. Its backs stand head to head
+ * with their fronts ({@link upsideDownCard}): the leaf turned like a page of a
+ * book bound on the left, or the desk calendar seen from its other side, reads
+ * upright, whichever way the grid is turned.
  */
 
 import { createHash } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
+import sharp from "sharp";
 import { businessCardTrimSize } from "@/lib/businessCard/parseBusinessCardLineData";
-import { mixedSheetBuilder, type SheetCardRaster } from "@/lib/businessCard/businessCardSheetPng";
+import { mixedSheetBuilder, upsideDownCard, type SheetCardRaster } from "@/lib/businessCard/businessCardSheetPng";
 import type { SheetPdfPage } from "@/lib/businessCard/businessCardSheetPdf";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { postcardPackSheetsOfLine } from "@/lib/postcard/postcard";
@@ -23,12 +36,15 @@ import { guillotineSlugPlacement, postcardSizeSlug } from "@/lib/postcard/postca
 import type { PostcardPackData, PostcardPackSheet } from "@/lib/postcard/postcardPack";
 import { POSTCARD_DUPLEX_FLIP, backSlotsBehindFronts, postcardPackSheetFiles, postcardPackSlugText, type PostcardPackSheetFiles } from "@/lib/postcard/postcardPackSheets";
 import { SheetPrintError, cardBlockRectMm, helveticaWidthMm, type SheetLineGeometry, type SheetPrintLine } from "./lineSheetPrint";
+import { isPdfArtwork } from "./pdfArtworkToPng";
 import { sheetProductConfig } from "./sheetProductConfig";
 
 /** Compressed raster bytes of one part: held three times over while the PDF is saved (measured: 0.9 GB peak in a fresh process, 1.6 GB after several parts). */
 export const PACK_PART_MAX_BYTES = 140 * 1024 * 1024;
 /** No new sheet is started after this: rendering one, saving and uploading fit the rest of the 300 s. */
 export const PACK_PART_MAX_MS = 130_000;
+/** Collated books: every part would render the same leaves again, so one request takes more of them (saving 140 MB takes seconds). */
+export const PACK_BOOK_PART_MAX_MS = 190_000;
 /** Artworks decoded at once (a 300 DPI A3 is ~53 MB raw). */
 const CARDS_AT_ONCE = 3;
 
@@ -137,14 +153,23 @@ export async function renderPackPart(input: {
 
   // A file is read and prepared once, kept while a later sheet of the part still needs it.
   const nameOf = new Map(line.files.map((f) => [f.fileUrl, f.fileName]));
+  // «Later sheet» = one that has to be drawn: a sheet like an earlier one of the part takes its raster.
   const lastUse = new Map<string, number>();
+  const sideKey = (cells: ReadonlyArray<string | null>, rotateDeg: 0 | 180): string => JSON.stringify([rotateDeg, cells]);
+  const sideKeysOf = (s: PlannedSheet): string[] => [sideKey(s.files.front, 0), ...(s.files.back ? [sideKey(s.files.back, backRotateDeg)] : [])];
+  const drawn = new Set<string>();
   sheets.forEach((s, i) => {
+    const keys = sideKeysOf(s);
+    if (i < input.fromSheet || keys.every((k) => drawn.has(k))) return;
+    for (const k of keys) drawn.add(k);
     for (const url of [...s.files.front, ...(s.files.back ?? [])]) if (url != null) lastUse.set(url, i);
   });
   const cards = new Map<string, SheetCardRaster>();
   /** Files that cannot be printed, by reason: all of them are named at once ({@link badFilesError}). */
   const notLoaded = new Set<string>();
   const unreadable = new Set<string>();
+  /** PDFs with more pages than the one that would print. */
+  const manyPages = new Set<string>();
   const loadCard = async (url: string, keep = true): Promise<void> => {
     const fileName = nameOf.get(url) ?? "";
     const buffer = await readOrderFileBuffer(url).catch(() => null);
@@ -153,6 +178,10 @@ export async function renderPackPart(input: {
       return;
     }
     try {
+      if (isPdfArtwork(buffer) && (await pdfPageCount(buffer)) > 1) {
+        manyPages.add(fileName);
+        return;
+      }
       const card = await builder.card({ fileName, buffer });
       if (keep) cards.set(url, card);
     } catch (error) {
@@ -160,7 +189,9 @@ export async function renderPackPart(input: {
       unreadable.add(fileName);
     }
   };
-  const outOfTime = (): boolean => now() - startedAt >= (input.maxMs ?? PACK_PART_MAX_MS);
+  const books = pack.assembly != null;
+  const maxBytes = input.maxBytes ?? PACK_PART_MAX_BYTES;
+  const outOfTime = (): boolean => now() - startedAt >= (input.maxMs ?? (books ? PACK_BOOK_PART_MAX_MS : PACK_PART_MAX_MS));
   const filesOf = (s: PlannedSheet): string[] => [...s.files.front, ...(s.files.back ?? [])].filter((u): u is string => u != null);
   /** Nothing to print any more: look through the files still to come, so the staff replace them all in one go. */
   const failWithBadFiles = async (from: number): Promise<never> => {
@@ -169,24 +200,38 @@ export async function renderPackPart(input: {
     await inTurns(rest, CARDS_AT_ONCE, async (u) => {
       if (!outOfTime()) await loadCard(u, false);
     });
-    throw badFilesError([...notLoaded], [...unreadable], line.orderNumber);
+    throw badFilesError([...notLoaded], [...unreadable], [...manyPages], line.orderNumber);
   };
 
   const rasters: Buffer[] = [];
   const rasterIndex = new Map<string, number>();
   let bytes = 0;
-  const side = async (cells: ReadonlyArray<string | null>, rotateDeg: 0 | 180): Promise<number> => {
-    const key = JSON.stringify([rotateDeg, cells]);
+  /** The rasters of a big book are JPEG from here on (file header). */
+  let jpeg = false;
+  const toJpeg = (png: Buffer): Promise<Buffer> => sharp(png, { limitInputPixels: false }).jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer();
+  const side = async (cells: ReadonlyArray<string | null>, rotateDeg: 0 | 180, isBack = false): Promise<number> => {
+    const key = sideKey(cells, rotateDeg);
     const known = rasterIndex.get(key);
     if (known != null) return known;
     await inTurns([...new Set(cells.filter((u): u is string => u != null))].filter((u) => !cards.has(u)), CARDS_AT_ONCE, (u) => loadCard(u));
-    if (notLoaded.size > 0 || unreadable.size > 0) return -1;
+    if (notLoaded.size + unreadable.size + manyPages.size > 0) return -1;
+    const cardOf = (url: string): SheetCardRaster => {
+      const card = cards.get(url)!;
+      // Behind an upright card the back comes out upside down (made for a flip over the top), behind a turned one head to head.
+      return books && isBack && !card.turned ? upsideDownCard(card) : card;
+    };
     const png = await builder.sheet(
-      cells.map((u) => (u == null ? null : cards.get(u)!)),
+      cells.map((u) => (u == null ? null : cardOf(u))),
       rotateDeg,
     );
-    rasters.push(png);
-    bytes += png.byteLength;
+    const raster = jpeg ? await toJpeg(png) : png;
+    rasters.push(raster);
+    bytes += raster.byteLength;
+    if (books && !jpeg && bytes >= maxBytes) {
+      jpeg = true;
+      for (let r = 0; r < rasters.length; r++) rasters[r] = await toJpeg(rasters[r]!);
+      bytes = rasters.reduce((n, b) => n + b.byteLength, 0);
+    }
     rasterIndex.set(key, rasters.length - 1);
     return rasters.length - 1;
   };
@@ -200,10 +245,10 @@ export async function renderPackPart(input: {
   let printed = firstPrintedSheet - 1;
   let i = input.fromSheet;
   for (; i < sheets.length; i++) {
-    if (i > input.fromSheet && (bytes >= (input.maxBytes ?? PACK_PART_MAX_BYTES) || outOfTime())) break;
     const s = sheets[i]!;
+    if (i > input.fromSheet && (bytes >= maxBytes || outOfTime()) && sideKeysOf(s).some((k) => !rasterIndex.has(k))) break;
     const front = await side(s.files.front, 0);
-    const back = s.files.back ? await side(s.files.back, backRotateDeg) : null;
+    const back = s.files.back ? await side(s.files.back, backRotateDeg, true) : null;
     if (front < 0 || (back != null && back < 0)) return failWithBadFiles(i);
     for (const [url, last] of lastUse) if (last <= i) cards.delete(url);
     for (let copy = 0; copy < s.count; copy++) {
@@ -237,7 +282,7 @@ export async function renderPackPart(input: {
 /** Bad files named in one message; a pack may hold hundreds, so the tail is only counted. */
 const BAD_FILES_NAMED = 30;
 
-function badFilesError(notLoaded: readonly string[], unreadable: readonly string[], orderNumber: number): SheetPrintError {
+function badFilesError(notLoaded: readonly string[], unreadable: readonly string[], manyPages: readonly string[], orderNumber: number): SheetPrintError {
   const list = (names: readonly string[]): string => {
     const sorted = [...names].sort((a, b) => a.localeCompare(b, "ru", { numeric: true }));
     const shown = sorted.slice(0, BAD_FILES_NAMED).map((n) => `«${n}»`).join(", ");
@@ -254,6 +299,17 @@ function badFilesError(notLoaded: readonly string[], unreadable: readonly string
       : notLoaded.length > 1
         ? `Не удалось загрузить файлы заказа №${orderNumber} — перезагрузите их (${notLoaded.length}): ${list(notLoaded)}`
         : null,
+    manyPages.length > 0
+      ? `В PDF несколько страниц, а макет — одна: ${list(manyPages)}. Откройте заказ, уберите файл и добавьте его заново — страницы разложатся сами`
+      : null,
   ].filter((p): p is string => p != null);
-  return new SheetPrintError(unreadable.length > 0 ? "postcard_pack_file_unreadable" : "file_load_failed", parts.join(". "), unreadable.length > 0 ? 409 : 422);
+  const code = unreadable.length > 0 ? "postcard_pack_file_unreadable" : manyPages.length > 0 ? "postcard_pack_file_pages" : "file_load_failed";
+  return new SheetPrintError(code, parts.join(". "), code === "file_load_failed" ? 422 : 409);
+}
+
+/** Pages of a PDF; 1 when it cannot be told (a broken file is named by the renderer). */
+async function pdfPageCount(buffer: Buffer): Promise<number> {
+  return PDFDocument.load(buffer, { ignoreEncryption: true, updateMetadata: false })
+    .then((doc) => doc.getPageCount())
+    .catch(() => 1);
 }

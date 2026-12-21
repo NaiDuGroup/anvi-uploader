@@ -118,6 +118,8 @@ export interface SheetLinePricing extends SheetPriceSheet {
   creaseMdl: number;
   cornersMdl: number;
   capped?: true;
+  /** A calendar / block: its spirals, on top of this price (`buildPostcardLineData`). */
+  bindingMdl?: number;
   /** The line was sold at the shop's list price, not at this one. */
   listPrice?: true;
 }

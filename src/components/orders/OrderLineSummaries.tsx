@@ -565,7 +565,9 @@ export const SheetLineSummaryView = memo(function SheetLineSummaryView({
           className="min-w-0 max-w-full rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-amber-900"
           data-testid="postcard-pack-summary"
         >
-          {t.postcardPackBoard.summary(data.pack.designs, data.pack.sets, data.quantity, data.sheetsUsed ?? null)}
+          {data.pack.assembly
+            ? t.postcardPackBoard.assembly(data.pack.assembly)
+            : t.postcardPackBoard.summary(data.pack.designs, data.pack.sets, data.quantity, data.sheetsUsed ?? null)}
         </span>
       ) : null}
       {data.postcardFinishingRu ? (

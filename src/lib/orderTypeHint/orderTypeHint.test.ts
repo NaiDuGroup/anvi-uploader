@@ -203,3 +203,36 @@ describe("thermos hint", () => {
     expect(best("мои термосы 9 штук")).toBeNull();
   });
 });
+
+describe("a calendar in a many-page PDF or an archive", () => {
+  const hint = (notes: string, file: string, manyPages = true) => suggestLineTypes({ notes, fileNames: [file], manyPages });
+  const calendar = expect.objectContaining({ target: "postcard", calendar: true });
+
+  it.each([
+    ["Календарь вертикальный на а4, 7 штук, пружина сверху 200g mat", "Calendar cats.pdf"],
+    ["", "calendar de perete 2027.pdf"],
+    ["7 calendare cu spirală, 200g", "IMG_final.pdf"],
+    ["wall calendar, 5 pcs", "layout.zip"],
+  ])("%s · %s", (notes, file) => {
+    expect(hint(notes, file)).toEqual([calendar]);
+    // Without several pages the word stays a word of plain printing.
+    expect(hint(notes, file, false)).toEqual([]);
+  });
+
+  it.each([
+    ["брошюра А5, календарь на обложке", "brosura.pdf"],
+    ["", "broșură calendar.pdf"],
+    ["7 календарей", "contract.pdf"],
+    ["договор и календарь", "scan.pdf"],
+    ["календарный план работ", "plan.pdf"],
+    ["", "calendar pe cana.pdf"],
+    ["календарь и кружки 10 шт", "layout.pdf"],
+    ["распечатать, пружина", "lucrare.pdf"],
+  ])("nothing for %s · %s", (notes, file) => {
+    expect(hint(notes, file)).not.toContainEqual(calendar);
+  });
+
+  it("other hints are the same with several pages", () => {
+    expect(hint("приглашения A5 300 гр с биговкой", "a.pdf")).toEqual(hint("приглашения A5 300 гр с биговкой", "a.pdf", false));
+  });
+});

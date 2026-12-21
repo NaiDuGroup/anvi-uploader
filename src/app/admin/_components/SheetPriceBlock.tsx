@@ -22,6 +22,7 @@ export function SheetPriceBlock({
   manualTotalMdl = null,
   dealerView,
   perPiece = true,
+  perBook = null,
   stock = null,
   note = null,
   preview = null,
@@ -40,6 +41,8 @@ export function SheetPriceBlock({
   dealerView: boolean;
   /** False for whole sheets: the client counts them himself. */
   perPiece?: boolean;
+  /** A calendar / block: how many of them, and the wording of the price of one (`quantity` counts pages). */
+  perBook?: { count: number; text: (mdl: string) => string } | null;
   /** Paper on stock and needed, in its own sheets; staff only. */
   stock?: { have: number; need: number; unit: string } | null;
   note?: ReactNode;
@@ -59,6 +62,7 @@ export function SheetPriceBlock({
           pricing.creaseMdl > 0 ? s.crease(s.num(r2(pricing.creaseMdl))) : null,
           pricing.cornersMdl > 0 ? s.corners(s.num(r2(pricing.cornersMdl))) : null,
           pricing.capped ? s.capped : null,
+          pricing.bindingMdl ? s.binding(s.num(r2(pricing.bindingMdl))) : null,
         ].filter(Boolean)
       : [s.sheets(sheets.count, sheets.format)];
   return (
@@ -72,7 +76,9 @@ export function SheetPriceBlock({
             {t.admin.newOrderPage.lfTotal}: {s.num(total)} {cur}
           </span>
           {perPiece && quantity > 0 ? (
-            <span className="whitespace-nowrap text-[11px] font-normal text-gray-600">{s.perPiece(total / quantity)}</span>
+            <span className="whitespace-nowrap text-[11px] font-normal text-gray-600">
+              {perBook ? perBook.text(s.num(r2(total / perBook.count))) : s.perPiece(total / quantity)}
+            </span>
           ) : null}
         </p>
       ) : dealerView ? (

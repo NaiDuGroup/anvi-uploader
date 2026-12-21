@@ -9,12 +9,13 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
 import type { PostcardSheetFormat } from "@/lib/postcard/postcard";
 import type { checkCardPackFiles, PackFileFact, PackFileProblem } from "@/lib/postcard/postcardPackCheck";
-import { POSTCARD_PACK_MAX_CARDS, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
+import { POSTCARD_PACK_MAX_CARDS, isPostcardCalendar, postcardAssemblyFacts, type PostcardPackAssembly, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
 import {
   canSplitCardPack,
   cardPackAllFronts,
   cardPackBackFiles,
   cardPackBackToFront,
+  cardPackData,
   cardPackFrontToBack,
   cardPackGroups,
   cardPackPieces,
@@ -24,6 +25,7 @@ import {
   removeCardPackCard,
   removeCardPackFiles,
   restoreCardPackBacks,
+  setCardPackAssembly,
   setCardPackBack,
   setCardPackCopies,
   splitCardPackByOrder,
@@ -57,6 +59,12 @@ const LINK = "py-1 text-xs font-medium text-amber-800 underline-offset-2 hover:u
 const ROW_GRID =
   "grid grid-cols-[2.5rem_minmax(0,1fr)_4rem_2.25rem] items-center gap-x-2 gap-y-1 @2xl:grid-cols-[2.5rem_minmax(0,1.1fr)_minmax(0,1fr)_4rem_2.25rem]";
 const BACK_CELL = "col-span-3 col-start-2 row-start-2 min-w-0 @2xl:col-span-1 @2xl:col-start-3 @2xl:row-start-1";
+
+const ASSEMBLIES: readonly PostcardPackAssembly[] = [
+  { binding: "spiral", edge: "top" },
+  { binding: "spiral", edge: "left" },
+  { binding: "none", edge: "left" },
+];
 
 /** A whole number ≥ 1, applied while typed; blank when the scope holds different ones. */
 function CountInput({
@@ -118,6 +126,7 @@ const CardRow = memo(function CardRow({
   card,
   index,
   file,
+  page,
   backOptions,
   problem,
   canRemove,
@@ -128,6 +137,8 @@ const CardRow = memo(function CardRow({
 }: {
   card: CardPackCard;
   index: number;
+  /** Number of the page in its calendar / block (its copies are set for all at once); null = loose cards. */
+  page: number | null;
   file: CardPackFile;
   backOptions: MenuSelectOption<string>[];
   /** Why the front or its back cannot be printed. */
@@ -140,14 +151,14 @@ const CardRow = memo(function CardRow({
 }): ReactElement {
   const p = t.postcardPack;
   return (
-    <li className={cn(ROW_GRID, "border-t border-gray-100 py-1.5", (card.copiesGuessed || card.backGuessed) && "bg-amber-50/60")}>
+    <li className={cn(ROW_GRID, "border-t border-gray-100 py-1.5", ((card.copiesGuessed && page == null) || card.backGuessed) && "bg-amber-50/60")}>
       <PackThumbImage file={file} />
       <span className="min-w-0">
         <span className="block truncate text-sm text-gray-900" title={file.name}>
           {file.name}
         </span>
         {problem ? <span className="block text-[11px] font-medium text-red-700">{problem}</span> : null}
-        {card.copiesGuessed ? <span className="block text-[11px] font-medium text-amber-800">{p.checkCopies}</span> : null}
+        {card.copiesGuessed && page == null ? <span className="block text-[11px] font-medium text-amber-800">{p.checkCopies}</span> : null}
       </span>
       <span className={BACK_CELL}>
         <MenuSelect<string>
@@ -161,7 +172,11 @@ const CardRow = memo(function CardRow({
         />
         {card.backGuessed ? <span className="block text-[11px] font-medium text-amber-800">{p.checkBack}</span> : null}
       </span>
-      <CountInput value={card.copies} onChange={(n) => onCopies(index, n)} ariaLabel={p.copiesOf(file.name)} warn={card.copiesGuessed} />
+      {page != null ? (
+        <span className="pr-1.5 text-right text-sm tabular-nums text-gray-600">{page}</span>
+      ) : (
+        <CountInput value={card.copies} onChange={(n) => onCopies(index, n)} ariaLabel={p.copiesOf(file.name)} warn={card.copiesGuessed} />
+      )}
       <button
         type="button"
         className="flex h-8 w-8 items-center justify-center justify-self-end rounded-md text-gray-400 hover:bg-red-50 hover:text-red-600 disabled:invisible"
@@ -190,7 +205,6 @@ export function PostcardPackEditor({
   manualPrice,
   paperGsmMissing,
   check,
-  factOf,
   t,
 }: {
   draft: CardPackDraft;
@@ -207,7 +221,8 @@ export function PostcardPackEditor({
   paperGsmMissing: number | null;
   /** The files against the finished size: the same answer that blocks «Далее». */
   check: ReturnType<typeof checkCardPackFiles>;
-  factOf: (f: CardPackFile) => PackFileFact | undefined;
+  /** What is known of each file (the problems are already in `check`). */
+  factOf?: (f: CardPackFile) => PackFileFact | undefined;
   t: TranslationDictionary;
 }): ReactElement {
   const p = t.postcardPack;
@@ -256,12 +271,7 @@ export function PostcardPackEditor({
 
   const sizeText = trim ? size(trim) : "";
   const problems = new Map(check.problems.map((x) => [x.file.key, problemText(x, sizeText, p)]));
-  const pagesOf = (f: CardPackFile): number => (f.file || f.existing || f.reuse ? (factOf(f)?.meta?.pageCount ?? 1) : 1);
-  const problemOf = (key: string): string | null => {
-    const f = fileByKey.get(key);
-    return problems.get(key) ?? (f && pagesOf(f) > 1 ? p.multiPagePdfShort(pagesOf(f)) : null);
-  };
-  const manyPages = draft.files.filter((f) => pagesOf(f) > 1).length;
+  const problemOf = (key: string): string | null => problems.get(key) ?? null;
   const badKeys = new Set(problems.keys());
   const someFit = badKeys.size > 0 && draft.cards.some((c) => !badKeys.has(c.front));
 
@@ -276,11 +286,14 @@ export function PostcardPackEditor({
   const eachCopies = names?.sheetsOfEach && perSheet > 0 ? names.sheetsOfEach * perSheet : null;
   const offerSheetOfEach = eachCopies != null && uncheckedCopies > 0 && same(draft.cards.map((c) => c.copies)) !== eachCopies;
   const missing = draft.missingFiles ?? [];
+  const { assembly } = draft;
+  const book = assembly ? postcardAssemblyFacts(cardPackData(draft)) : null;
+  const calendar = assembly == null || isPostcardCalendar(assembly);
 
   const summary = [
-    p.designs(draft.cards.length),
-    groups.length > 1 ? p.sets(groups.length) : null,
-    p.pieces(pieces),
+    ...(book
+      ? [t.postcardPackBoard.assembly(book)]
+      : [p.designs(draft.cards.length), groups.length > 1 ? p.sets(groups.length) : null, p.pieces(pieces)]),
     quote ? p.sheets(quote.sheetsUsed, quote.format) : null,
     quote ? (shownTotalMdl != null ? `${shownTotalMdl} ${cur}` : p.noPrice) : trim ? null : p.noSize,
   ].filter(Boolean);
@@ -322,7 +335,7 @@ export function PostcardPackEditor({
       </Note>,
     );
   }
-  if (offerSheetOfEach) {
+  if (offerSheetOfEach && !assembly) {
     notes.push(
       <Note
         key="each"
@@ -341,7 +354,7 @@ export function PostcardPackEditor({
       </Note>,
     );
   }
-  if (names?.totalPieces != null && names.totalPieces !== pieces) {
+  if (!assembly && names?.totalPieces != null && names.totalPieces !== pieces) {
     notes.push(<Note key="total">{p.totalDiffers(names.totalPieces, pieces)}</Note>);
   }
   const confirm = (
@@ -352,7 +365,7 @@ export function PostcardPackEditor({
   if (uncheckedCopies > 0) {
     notes.push(
       <Note key="copies" action={uncheckedBacks > 0 ? null : confirm}>
-        {p.copiesToCheck(uncheckedCopies)}
+        {assembly ? p.assembly.booksToCheck(calendar) : p.copiesToCheck(uncheckedCopies)}
       </Note>,
     );
   }
@@ -364,7 +377,6 @@ export function PostcardPackEditor({
     );
   }
   if (withoutBack > 0) notes.push(<Note key="noback">{p.withoutBack(withoutBack)}</Note>);
-  if (manyPages > 0) notes.push(<Note key="pages">{p.multiPagePdf(manyPages)}</Note>);
 
   // Folded, every set keeps its header and shows its first designs.
   const perSet = Math.floor(COLLAPSED_CARDS / groups.length);
@@ -389,7 +401,7 @@ export function PostcardPackEditor({
         </p>
         {said ? (
           <p className="text-xs text-gray-500">
-            {p.namesTitle} {said.length > 0 ? said.join(" · ") : p.namesNothing}
+            {names?.fromNotes ? p.namesNotesTitle : p.namesTitle} {said.length > 0 ? said.join(" · ") : p.namesNothing}
           </p>
         ) : null}
       </div>
@@ -416,15 +428,70 @@ export function PostcardPackEditor({
 
       <div className="flex flex-col gap-4 @4xl:flex-row @4xl:items-start">
         <div className="min-w-0 flex-1 space-y-3">
+          {many || assembly ? (
+            <div className={cn("space-y-2 rounded-md border px-2.5 py-2", assembly ? "border-gold bg-amber-50/40" : "border-gray-200")}>
+              <label className="flex cursor-pointer items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-gold"
+                  data-testid="card-pack-assembly"
+                  checked={assembly != null}
+                  onChange={(e) => edit((d) => setCardPackAssembly(d, e.target.checked ? ASSEMBLIES[0]! : null))}
+                />
+                <span className="min-w-0">
+                  <span className="block font-medium">{p.assembly.toggle}</span>
+                  <span className="block text-xs text-gray-600">{p.assembly.hint}</span>
+                </span>
+              </label>
+              {assembly ? (
+                <div className="flex flex-wrap items-end gap-x-4 gap-y-2 pl-6">
+                  <label className="flex flex-col gap-1">
+                    <span className={LABEL}>{p.assembly.books(calendar)}</span>
+                    <CountInput
+                      value={same(draft.cards.map((c) => c.copies)) ?? null}
+                      onChange={(n) => edit((d) => setCardPackCopies(d, "all", n))}
+                      ariaLabel={p.assembly.books(calendar)}
+                      warn={uncheckedCopies > 0}
+                    />
+                  </label>
+                  <div className="flex flex-col gap-1" role="group" aria-label={p.assembly.binding}>
+                    <span className={LABEL}>{p.assembly.binding}</span>
+                    <span className="flex flex-wrap gap-1">
+                      {ASSEMBLIES.map((a) => {
+                        const on = a.binding === assembly.binding && (a.binding === "none" || a.edge === assembly.edge);
+                        return (
+                          <button
+                            key={`${a.binding}-${a.edge}`}
+                            type="button"
+                            aria-pressed={on}
+                            onClick={() => edit((d) => setCardPackAssembly(d, a))}
+                            className={cn(
+                              "h-8 rounded-md border px-2 text-xs font-medium",
+                              on ? "border-gold bg-amber-50 text-amber-950" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300",
+                            )}
+                          >
+                            {a.binding === "none" ? p.assembly.none : a.edge === "top" ? p.assembly.spiralTop : p.assembly.spiralLeft}
+                          </button>
+                        );
+                      })}
+                    </span>
+                  </div>
+                  {twoSided ? <p className="basis-full text-xs text-gray-600">{p.assembly.backTurn}</p> : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
-            <label className="flex flex-col gap-1">
-              <span className={LABEL}>{p.copiesForAll}</span>
-              <CountInput
-                value={same(draft.cards.map((c) => c.copies)) ?? null}
-                onChange={(n) => edit((d) => setCardPackCopies(d, "all", n))}
-                ariaLabel={p.copiesForAll}
-              />
-            </label>
+            {assembly ? null : (
+              <label className="flex flex-col gap-1">
+                <span className={LABEL}>{p.copiesForAll}</span>
+                <CountInput
+                  value={same(draft.cards.map((c) => c.copies)) ?? null}
+                  onChange={(n) => edit((d) => setCardPackCopies(d, "all", n))}
+                  ariaLabel={p.copiesForAll}
+                />
+              </label>
+            )}
             {backs.length > 0 ? (
               <div className="flex min-w-0 max-w-full flex-col gap-1">
                 <span className={LABEL}>{p.backForAll}</span>
@@ -461,7 +528,7 @@ export function PostcardPackEditor({
               <span />
               <span>{p.colFront}</span>
               <span className={cn(BACK_CELL, "hidden @2xl:block")}>{p.colBack}</span>
-              <span className="text-right">{p.colCopies}</span>
+              <span className="text-right">{assembly ? p.assembly.colPage : p.colCopies}</span>
               <span />
             </div>
             {byGroup.map(({ group, all, shown }) => (
@@ -474,14 +541,16 @@ export function PostcardPackEditor({
                       <span className="text-xs text-gray-500">
                         {p.designs(all.length)} · {p.pieces(all.reduce((sum, c) => sum + c.copies, 0))}
                       </span>
-                      <label className="ml-auto flex items-center gap-1.5">
-                        <span className={LABEL}>{p.copiesForSet}</span>
-                        <CountInput
-                          value={same(all.map((c) => c.copies)) ?? null}
-                          onChange={(n) => edit((d) => setCardPackCopies(d, { group }, n))}
-                          ariaLabel={`${p.copiesForSet}: ${group}`}
-                        />
-                      </label>
+                      {assembly ? null : (
+                        <label className="ml-auto flex items-center gap-1.5">
+                          <span className={LABEL}>{p.copiesForSet}</span>
+                          <CountInput
+                            value={same(all.map((c) => c.copies)) ?? null}
+                            onChange={(n) => edit((d) => setCardPackCopies(d, { group }, n))}
+                            ariaLabel={`${p.copiesForSet}: ${group}`}
+                          />
+                        </label>
+                      )}
                       {backs.length > 0 ? (
                         <span className="flex min-w-0 items-center gap-1.5">
                           <span className={LABEL}>{p.backForSet}</span>
@@ -500,7 +569,7 @@ export function PostcardPackEditor({
                     </div>
                   ) : null}
                   <ul>
-                    {shown.map(({ card, index }) => {
+                    {shown.map(({ card, index }, at) => {
                       const file = fileByKey.get(card.front);
                       return file ? (
                         <CardRow
@@ -508,6 +577,7 @@ export function PostcardPackEditor({
                           card={card}
                           index={index}
                           file={file}
+                          page={assembly ? at + 1 : null}
                           backOptions={cardOptions}
                           problem={problemOf(card.front) ?? (card.back ? problemOf(card.back) : null)}
                           canRemove={many}
@@ -532,7 +602,7 @@ export function PostcardPackEditor({
         </div>
 
         <div className="flex min-w-0 shrink-0 flex-col items-center gap-3 @4xl:w-72">
-          {groups.length > 1 && quotes ? (
+          {groups.length > 1 && quotes && !assembly ? (
             <label className="flex w-full cursor-pointer items-start gap-2 rounded-md border border-gray-200 px-2.5 py-2">
               <input
                 type="checkbox"
@@ -612,6 +682,7 @@ function BadFiles({
 
 function problemText(x: PackFileProblem, sizeText: string, p: TranslationDictionary["postcardPack"]): string {
   if (x.kind === "broken") return p.fileBroken;
+  if (x.kind === "pages") return p.filePages(x.pages);
   if (x.kind === "small") return p.fileSmall(sizeText, x.dpi);
   return x.actual ? p.filePage(sizeText, size(x.needed), size(x.actual)) : p.fileShape(sizeText, size(x.needed));
 }

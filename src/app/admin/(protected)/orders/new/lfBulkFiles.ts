@@ -50,6 +50,10 @@ export function isArchiveName(name: string): boolean {
   return /^(zip|7z|rar)$/.test(extOf(name));
 }
 
+export function isPdfName(name: string): boolean {
+  return extOf(name) === "pdf";
+}
+
 /** `sevenZip`: a .7z / .rar that could not be unpacked (broken, cut off or locked with a password). */
 export type LfBulkErrorCode = "sevenZip" | "badZip" | "empty" | "tooMany";
 

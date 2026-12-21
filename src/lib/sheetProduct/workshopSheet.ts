@@ -197,7 +197,11 @@ export function workshopSheetAfterEdit(
   if (!isWorkshopSheet(workshopSheet) || !a || !b || prev.productType !== next.productType) return null;
   const ta = businessCardTrimSize(a);
   const tb = businessCardTrimSize(b);
-  const packKey = (d: BusinessCardLineData): string => JSON.stringify([d.postcard?.pack?.separateSets, d.postcard?.pack?.cards.map((c) => [c.copies, c.group])]);
+  const packKey = (d: BusinessCardLineData): string => JSON.stringify([
+      d.postcard?.pack?.separateSets,
+      d.postcard?.pack?.assembly != null,
+      d.postcard?.pack?.cards.map((c) => [c.copies, c.group]),
+    ]);
   const same =
     a.paperSnapshot.id === b.paperSnapshot.id &&
     a.quantity === b.quantity &&

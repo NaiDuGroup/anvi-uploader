@@ -4,7 +4,7 @@ import { useContext, useEffect, useMemo, useRef, useState, type ReactElement } f
 import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { planPostcardPack, postcardPackGroups, postcardPackPieces, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
+import { planPostcardPack, postcardAssemblyFacts, postcardPackGroups, postcardPackPieces, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
 import { placedSheetArtwork } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { isLegacyBoardLine } from "@/lib/workshopBoard/lineStatusClient";
 import type { PostcardPackFacts, SheetProductLineFacts, WorkshopBoardFile, WorkshopBoardLine } from "@/lib/workshopBoard/types";
@@ -26,7 +26,7 @@ export interface NumberedPackSheet extends PostcardPackSheet {
 
 export function numberedPackSheets(pack: PostcardPackFacts, perSheet: number): NumberedPackSheet[] {
   let printed = 0;
-  return planPostcardPack({ cards: pack.cards, perSheet, separateSets: pack.separateSets }).map((s) => {
+  return planPostcardPack({ cards: pack.cards, perSheet, separateSets: pack.separateSets, assembly: pack.assembly }).map((s) => {
     const from = printed + 1;
     printed += s.count;
     return { ...s, from, to: printed };
@@ -92,6 +92,7 @@ function PackSheetSvg({
   cells,
   pictures,
   label,
+  pileLabel = null,
 }: {
   facts: SheetProductLineFacts;
   postcard: PostcardFacts;
@@ -99,6 +100,8 @@ function PackSheetSvg({
   cells: ReadonlyArray<string | null>;
   pictures: ReadonlyMap<string, CardPicture>;
   label: string;
+  /** «Собрать в календарь»: the slots carry the numbers of the piles they give after the cut. */
+  pileLabel?: ((n: number) => string) | null;
 }): ReactElement {
   const g = postcard.preview;
   return (
@@ -143,6 +146,15 @@ function PackSheetSvg({
               strokeWidth={0.06}
               strokeDasharray={id === null ? "0.3 0.2" : undefined}
             />
+            {pileLabel ? (
+              <g>
+                <title>{pileLabel(i + 1)}</title>
+                <circle cx={x + 1.8} cy={y + 1.8} r={1.5} fill="#111827" stroke="#ffffff" strokeWidth={0.15} />
+                <text x={x + 1.8} y={y + 1.85} textAnchor="middle" dominantBaseline="middle" fontSize={2} fontWeight={700} fill="#ffffff">
+                  {i + 1}
+                </text>
+              </g>
+            ) : null}
           </g>
         );
       })}
@@ -190,6 +202,7 @@ export function PostcardPackBoardPreview({
   const pictures = useCardPictures(wanted, seen);
 
   const multiSet = groups.length > 1;
+  const book = postcardAssemblyFacts(pack);
   const setName = (g: string | null): string => (g === null ? p.mixedSheet : g || p.noSet);
   const sheetLabel = sheet ? p.sheetOf(sheet.from, sheet.to, facts.sheetsUsed) : "";
   // Cards run set by set: the first ones are the first sets.
@@ -218,7 +231,7 @@ export function PostcardPackBoardPreview({
   return (
     <div ref={ref} className="basis-full space-y-1 text-[11px] text-gray-700" data-testid={`postcard-pack-${line.orderLineId}`}>
       <p className="font-semibold text-gray-900">
-        {p.summary(pack.cards.length, groups.length, postcardPackPieces(pack.cards), facts.sheetsUsed)}
+        {book ? p.assembly(book) : p.summary(pack.cards.length, groups.length, postcardPackPieces(pack.cards), facts.sheetsUsed)}
       </p>
       {/* A one-design sheet is printed N times from a one-sheet file; a pack holds every sheet already. */}
       <p
@@ -227,12 +240,12 @@ export function PostcardPackBoardPreview({
       >
         {p.printOnce(facts.sheetsUsed)}
       </p>
-      {multiSet ? <p className="text-gray-600">{pack.separateSets ? p.setsSeparate : p.setsMixed}</p> : null}
+      {multiSet && !book ? <p className="text-gray-600">{pack.separateSets ? p.setsSeparate : p.setsMixed}</p> : null}
       {sheet ? (
         <>
           <div className="flex items-start gap-3" title={backCells ? p.backTitle : undefined}>
             <figure className="shrink-0">
-              <PackSheetSvg facts={facts} postcard={postcard} cells={frontCells} pictures={pictures} label={`${sheetLabel} · ${p.front}`} />
+              <PackSheetSvg facts={facts} postcard={postcard} cells={frontCells} pictures={pictures} label={`${sheetLabel} · ${p.front}`} pileLabel={book && facts.cardsPerSheet > 1 ? p.pile : null} />
               {backCells ? <figcaption className="text-center text-[10px] text-gray-500">{p.front}</figcaption> : null}
             </figure>
             {backCells ? (
@@ -339,7 +352,7 @@ interface PackPartJson {
 export function packPlanKey(facts: SheetProductLineFacts): string {
   const pack = facts.postcard?.pack;
   return pack
-    ? JSON.stringify([facts.cardTrimWidthCm, facts.cardTrimHeightCm, facts.cardsPerSheet, facts.sheetsUsed, pack.separateSets, pack.cards.map((c) => [c.copies, c.group, c.hasBack])])
+    ? JSON.stringify([facts.cardTrimWidthCm, facts.cardTrimHeightCm, facts.cardsPerSheet, facts.sheetsUsed, pack.separateSets, pack.assembly ?? null, pack.cards.map((c) => [c.copies, c.group, c.hasBack])])
     : "";
 }
 
@@ -368,6 +381,9 @@ export function PostcardPackDownloadButton({
   const resume = stopped?.planKey === planKey ? stopped : null;
   const [filesDone, setFilesDone] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const pack = line.facts.kind === "sheet_product" ? line.facts.data.postcard?.pack : null;
+  const book = pack ? postcardAssemblyFacts(pack) : null;
+  const perSheet = line.facts.kind === "sheet_product" ? line.facts.data.cardsPerSheet : 1;
   const blocked =
     line.files.length === 0 || isLegacyBoardLine(line.orderLineId) ? p.noFile : held ? t.layoutIssue.sheetDownloadHeld : null;
 
@@ -428,6 +444,16 @@ export function PostcardPackDownloadButton({
         </Button>
       </span>
       {blocked ? <p className="mt-1 text-[11px] text-amber-800">{blocked}</p> : null}
+      {book ? (
+        <ol
+          className="mt-1 list-decimal space-y-0.5 rounded-md border border-sky-200 bg-sky-50 py-1 pl-5 pr-1.5 text-[11px] text-sky-950"
+          data-testid={`postcard-pack-assembly-steps-${line.orderLineId}`}
+        >
+          {p.assemblySteps(book, perSheet).map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      ) : null}
       {filesDone > 1 ? <p className="mt-1 text-[11px] text-gray-700">{p.partsDone(filesDone, line.facts.kind === "sheet_product" ? line.facts.data.sheetsUsed : 0)}</p> : null}
       {error ? <p className="mt-1 text-[11px] text-red-600">{error}</p> : null}
     </>

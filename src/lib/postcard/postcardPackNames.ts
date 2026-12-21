@@ -61,6 +61,14 @@ export interface PostcardPackNames {
   totalPieces: number | null;
   /** «cate 1 foaie A4»: sheets of every design — the copies depend on how many fit. */
   sheetsOfEach: number | null;
+  /** The size or the weight was not in the names but in the order comment. */
+  fromNotes: boolean;
+}
+
+/** What is asked only when the names are silent: the order comment and the run already typed in the row. */
+export interface PackNamesFallback {
+  notes?: string | null;
+  copies?: number | null;
 }
 
 const FOLDER = /[/\\]/;
@@ -321,7 +329,7 @@ export function shortSetNames(names: readonly string[]): Map<string, string> {
 
 // ── The proposal ────────────────────────────────────────────────────────────
 
-export function readPostcardPackNames(input: readonly PackNameFile[]): PostcardPackNames {
+export function readPostcardPackNames(input: readonly PackNameFile[], fallback: PackNamesFallback = {}): PostcardPackNames {
   const files = input.map((f) => {
     const parts = segments(f.path);
     const base = parts.pop() ?? "";
@@ -359,6 +367,11 @@ export function readPostcardPackNames(input: readonly PackNameFile[]): PostcardP
   ];
   const size = agreed(levels, nearest(sizeInText), sizeKey);
   const gsm = agreed(levels, nearest(parseGsm), String);
+  // The order comment («Календарь вертикальный на а4, 7 штук, 200g mat»): one more level below the names.
+  const notesText = fallback.notes ? textOf(`${fallback.notes}.txt`) : "";
+  const notesSize = !size.value && !size.differ ? sizeInText(notesText) : null;
+  const notesGsm = gsm.value == null && !gsm.differ ? parseGsm(notesText) : null;
+  const spareCopies = fallback.copies ?? (notesText ? (copiesInName(`${notesText}.txt`)?.copies ?? null) : null);
 
   // «pe ambele parti» / «pe o parte»: the archive and folder names (a file name only when all say it).
   const jobText = [...levels[2]!, ...new Set(levels[1]!)].join("\n");
@@ -472,7 +485,7 @@ export function readPostcardPackNames(input: readonly PackNameFile[]): PostcardP
     }
     // «10 buc» on the whole archive may be the total, «4 seturi» its four folders: shown to be checked.
     if (a) return { copies: a.copies, guessed: !a.plain && !(a.sets && a.copies !== groupList.length) };
-    return { copies: evenShare ?? 1, guessed: true };
+    return { copies: evenShare ?? spareCopies ?? 1, guessed: true };
   };
 
   const cards = fronts.map((i) => {
@@ -480,9 +493,10 @@ export function readPostcardPackNames(input: readonly PackNameFile[]): PostcardP
     return { front: i, back: backOf.get(i) ?? null, copies: c.copies, copiesGuessed: c.guessed, group: groups[i]! };
   });
   return {
-    size: size.value,
+    size: size.value ?? notesSize,
     sizesDiffer: size.differ,
-    gsm: gsm.value,
+    gsm: gsm.value ?? notesGsm,
+    fromNotes: notesSize != null || notesGsm != null,
     cards,
     backs: order.filter((i) => isBack.has(i)),
     groups,

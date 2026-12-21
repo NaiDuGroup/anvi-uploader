@@ -129,6 +129,7 @@ export const orderHistoryEn: OrderHistoryDictionary = {
       regrouped: (n) => `${designs(n)} moved to another set`,
       mixed: (together) => (together ? "sets are now together on the sheets" : "each set is now on its own sheets"),
       reordered: "designs are in another order",
+      apart: "no longer made into a calendar / pad",
     },
     options: "print settings changed",
     optionsMore: "other print settings changed too",

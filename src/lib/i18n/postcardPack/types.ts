@@ -9,6 +9,12 @@ export interface PostcardPackDictionary {
   /** An archive in an ordinary row. */
   archiveNote: string;
   openAsPack: string;
+  /** A PDF of several pages in a «Печать на бумаге» row / in a one-design card row. */
+  pdfOffer: (pages: number) => string;
+  pdfNote: (pages: number) => string;
+  openPdf: string;
+  /** PDFs that cannot be taken apart (file names). */
+  pdfErrors: Record<"pdfLocked" | "pdfUnreadable" | "pdfTooLong", (files: string) => string>;
   downloadFailed: string;
   tooManyDesigns: (max: number) => string;
   skipped: (n: number) => string;
@@ -26,6 +32,8 @@ export interface PostcardPackDictionary {
   noSize: string;
   noPrice: string;
   namesTitle: string;
+  /** Some of it was read from the order comment. */
+  namesNotesTitle: string;
   namesSize: (size: string) => string;
   namesGsm: (gsm: number) => string;
   namesTwoSides: string;
@@ -64,8 +72,6 @@ export interface PostcardPackDictionary {
   fileIsFront: string;
   removeBack: (name: string) => string;
   withoutBack: (n: number) => string;
-  multiPagePdf: (n: number) => string;
-  multiPagePdfShort: (pages: number) => string;
   missingFiles: (names: string, more: number) => string;
   showAll: (n: number) => string;
   collapse: string;
@@ -99,6 +105,7 @@ export interface PostcardPackDictionary {
   badFilesAll: string;
   removeBad: (n: number) => string;
   fileBroken: string;
+  filePages: (pages: number) => string;
   /** `size` = finished, `bleed` = with its bleed. */
   fileShape: (size: string, bleed: string) => string;
   filePage: (size: string, bleed: string, page: string) => string;
@@ -114,7 +121,27 @@ export interface PostcardPackDictionary {
     | "postcard_pack_whole_sheet"
     | "postcard_pack_staff_only"
     | "postcard_pack_cards"
-    | "postcard_pack_card_copies",
+    | "postcard_pack_card_copies"
+    | "postcard_pack_assembly_copies"
+    | "postcard_pack_spiral_too_thick",
     string
   >;
+  /** «Собрать в календарь / блок». */
+  assembly: {
+    toggle: string;
+    hint: string;
+    /** One number for the whole line. */
+    books: (calendar: boolean) => string;
+    binding: string;
+    spiralTop: string;
+    spiralLeft: string;
+    none: string;
+    colPage: string;
+    booksToCheck: (calendar: boolean) => string;
+    /** Two-sided: how the back stands. */
+    backTurn: string;
+    /** Beside the dashed line of the preview. */
+    spiralZone: string;
+    perBook: (price: string, calendar: boolean) => string;
+  };
 }

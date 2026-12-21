@@ -109,10 +109,30 @@ export interface SheetPdfPage {
 
 const MM = 72 / 25.4;
 
+const isJpeg = (b: Uint8Array): boolean => b[0] === 0xff && b[1] === 0xd8;
+
+/** A baseline RGB JPEG as it is (`packSheetPrint.ts`: a calendar too big for one file as PNG). */
+async function embedJpegPassThrough(doc: PDFDocument, jpeg: Buffer): Promise<PDFRef> {
+  const { width, height, channels } = await sharp(jpeg, { limitInputPixels: false }).metadata();
+  if (!width || !height || channels !== 3) throw new Error(SHEET_PDF_PNG_INVALID);
+  return doc.context.register(
+    doc.context.stream(jpeg, {
+      Type: "XObject",
+      Subtype: "Image",
+      Width: width,
+      Height: height,
+      ColorSpace: "DeviceRGB",
+      BitsPerComponent: 8,
+      Filter: "DCTDecode",
+    }),
+  );
+}
+
 /**
  * Sheet pages for the Ricoh from 300 DPI sheet rasters. Each raster is embedded
  * ONCE (lossless PNG pass-through) and drawn on every page that uses it, so a
- * run of N identical sheets costs one raster. Pages may carry CameraCut marks
+ * run of N identical sheets costs one raster (a JPEG raster goes in as it is).
+ * Pages may carry CameraCut marks
  * and a slug line, drawn as vectors over the raster; with `landscape` a
  * portrait page is turned 90° clockwise (top of the sheet → right edge), every
  * page alike so duplex registration is unchanged.
@@ -134,7 +154,7 @@ export async function buildSheetPdf(
     if (!ref) {
       const png = images[i];
       if (!png) throw new Error("business_card_layout_no_sides");
-      ref = embedPngPassThrough(doc, await passThroughPng(png));
+      ref = isJpeg(png) ? await embedJpegPassThrough(doc, png) : embedPngPassThrough(doc, await passThroughPng(png));
       refs.set(i, ref);
     }
     return ref;

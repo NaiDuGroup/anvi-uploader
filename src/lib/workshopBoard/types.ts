@@ -1,3 +1,4 @@
+import type { PostcardPackAssembly } from "@/lib/postcard/postcardPack";
 import type { LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import type { WorkshopSheetFacts } from "@/lib/sheetProduct/workshopSheet";
@@ -128,6 +129,8 @@ export interface PaperLineFacts {
 /** Postcard «Пакет файлов»: the designs in print order, their files by id (null = the file is gone / no back). */
 export interface PostcardPackFacts {
   separateSets: boolean;
+  /** «Собрать в календарь / блок»: the cards are the leaves of one book. */
+  assembly?: PostcardPackAssembly;
   cards: Array<{ frontId: string | null; backId: string | null; hasBack: boolean; copies: number; group: string }>;
 }
 

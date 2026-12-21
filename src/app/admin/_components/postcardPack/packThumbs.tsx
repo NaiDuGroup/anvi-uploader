@@ -10,6 +10,7 @@ import { FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { resolveR2Key } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
+import { generatePreview } from "@/lib/generatePreview";
 import { useFileMetaMap } from "@/lib/files/useFileMeta";
 import { isWholeImage, type PackFileFact } from "@/lib/postcard/postcardPackCheck";
 import type { CardPackFile } from "@/lib/postcard/postcardPackDraft";
@@ -25,9 +26,10 @@ const THUMB_PX = 240;
 const PARALLEL = 2;
 const IMAGE_NAME = /\.(png|jpe?g|webp)$/i;
 
-/** What a thumbnail is made of: the picked file or the stored one; null = no picture (PDF). */
+/** What a thumbnail is made of: the picked file or the stored one (a PDF of the order: its server picture); null = no picture. */
 function thumbSource(f: CardPackFile): File | string | null {
-  if (f.file) return /^image\/(png|jpeg|webp)$/i.test(f.file.type) ? f.file : null;
+  if (f.file) return /^(image\/(png|jpeg|webp)|application\/pdf)$/i.test(f.file.type) ? f.file : null;
+  if (f.existing && /\.pdf$/i.test(f.existing.fileName)) return `/api/admin/library/order-file-thumb/${f.existing.id}`;
   const stored = f.existing ?? f.reuse;
   return stored && IMAGE_NAME.test(stored.fileName) ? resolveR2Key(stored.fileUrl) : null;
 }
@@ -49,6 +51,14 @@ function runNext(): void {
 }
 
 async function drawThumb(source: File | string): Promise<PackThumb | null> {
+  if (source instanceof File && source.type === "application/pdf") {
+    const url = await generatePreview(source);
+    if (!url) return null;
+    const img = new Image();
+    img.src = url;
+    await img.decode().catch(() => {});
+    return img.naturalWidth > 0 ? { url, width: img.naturalWidth, height: img.naturalHeight } : null;
+  }
   try {
     let blob: Blob;
     if (typeof source === "string") {
@@ -117,7 +127,7 @@ export function usePackThumbs(files: readonly CardPackFile[]): ReadonlyMap<strin
   }, [files, done]);
 }
 
-/** One file's picture, loaded when it comes near the screen; a PDF gets an icon. */
+/** One file's picture, loaded when it comes near the screen; without one an icon. */
 export function PackThumbImage({ file, className }: { file: CardPackFile; className?: string }): ReactElement {
   const ref = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);

@@ -1,3 +1,4 @@
+import { isPostcardCalendar } from "@/lib/postcard/postcardPack";
 import { countRu } from "@/lib/settlements/plural";
 import type { PostcardPackBoardDictionary } from "./types";
 
@@ -13,6 +14,24 @@ export const postcardPackBoardRu: PostcardPackBoardDictionary = {
     ]
       .filter(Boolean)
       .join(" · "),
+  assembly: (b) => {
+    const [min, max] = b.leaves;
+    const leaves = min === max ? countRu(max, "лист", "листа", "листов") : `${min}–${countRu(max, "лист", "листа", "листов")}`;
+    return [
+      `${isPostcardCalendar(b) ? "Календарь" : "Блок"}: ${b.titles > 1 ? `${countRu(b.titles, "вид", "вида", "видов")} по ` : ""}${b.books} шт × ${leaves}`,
+      b.binding === "spiral" ? (b.edge === "top" ? "пружина сверху" : "пружина слева") : "без пружины",
+    ].join(", ");
+  },
+  assemblySteps: (b, perSheet) =>
+    [
+      "Файл печатать 1 раз. Лист 1 сверху, лицом вверх; листы не перекладывать",
+      b.titles > 1 ? "Каждый набор — своя стопка: резать и складывать отдельно" : null,
+      perSheet > 1
+        ? "Резать стопками, листы не перекладывать. Потом положить стопки одна на другую по номерам на схеме: 1 сверху, под ней 2 и дальше. Стопка 1 — та, где сверху первая страница. Если режете в несколько заходов, сначала соберите целиком стопку 1"
+        : "Резать стопками по порядку: страницы уже подобраны",
+      b.binding === "spiral" ? `Разделить по одной книжке. Пружина ${b.edge === "top" ? "сверху" : "слева"}` : "Разделить по одной книжке. Без пружины",
+    ].filter((s): s is string => s != null),
+  pile: (n) => `Стопка ${n}`,
   setsMixed: "Наборы вместе на листах",
   setsSeparate: "Каждый набор на своих листах",
   sheetOf: (from, to, total) => (from === to ? `Лист ${from} из ${total}` : `Листы ${from}–${to} из ${total}`),

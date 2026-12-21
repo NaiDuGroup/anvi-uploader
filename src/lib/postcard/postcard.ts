@@ -51,9 +51,12 @@ import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 import { placedSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import {
   POSTCARD_PACK_MAX_CARDS,
+  isPostcardCalendar,
   planPostcardPack,
+  postcardPackBooks,
   postcardPackPieces,
   postcardPackSheetCount,
+  type PostcardPackBooks,
   type PostcardPackData,
   type PostcardPackSheet,
 } from "./postcardPack";
@@ -178,6 +181,12 @@ export interface PostcardSettings {
    */
   figuredCutMarginMm: number;
   figuredCutGapMm: number;
+  /**
+   * «Собрать в календарь / блок» on a spiral: price of one book, ascending by
+   * leaves of plain 80 g paper (as the price list counts them;
+   * {@link postcardSpiralLeaves} turns the line's leaves into those).
+   */
+  spiralBinding: readonly { maxLeaves: number; priceMdl: number }[];
 }
 
 export const POSTCARD_DEFAULTS: PostcardSettings = {
@@ -205,6 +214,22 @@ export const POSTCARD_DEFAULTS: PostcardSettings = {
   minimumLineDealerMdl: 20,
   figuredCutMarginMm: 3,
   figuredCutGapMm: 3,
+  // Printed price list p. 8 (retail), in plain 80 g sheets; spiral Ø 6, 8, 10, 12, 14, 16, 20, 22, 25, 35, 50 mm.
+  // A thicker leaf counts as more of them (owner 2026-12-21: #11960, 13 leaves of 200 g = 33 → «до 40», 35 lei).
+  // The dealer price is not known yet: dealers are billed by this table too.
+  spiralBinding: [
+    { maxLeaves: 20, priceMdl: 25 },
+    { maxLeaves: 30, priceMdl: 30 },
+    { maxLeaves: 40, priceMdl: 35 },
+    { maxLeaves: 70, priceMdl: 40 },
+    { maxLeaves: 100, priceMdl: 45 },
+    { maxLeaves: 120, priceMdl: 50 },
+    { maxLeaves: 150, priceMdl: 55 },
+    { maxLeaves: 180, priceMdl: 60 },
+    { maxLeaves: 200, priceMdl: 65 },
+    { maxLeaves: 250, priceMdl: 70 },
+    { maxLeaves: 300, priceMdl: 80 },
+  ],
 };
 
 function num(v: unknown, fallback: number, min = 0, max = Number.POSITIVE_INFINITY): number {
@@ -230,6 +255,14 @@ export function parsePostcardSettings(raw: unknown): PostcardSettings {
         .filter((t) => Number.isFinite(t.minPasses) && Number.isFinite(t.discountMdl))
         .sort((a, b) => a.minPasses - b.minPasses)
     : [];
+  const spiral = Array.isArray(o.spiralBinding)
+    ? o.spiralBinding
+        .map((t) => {
+          const r = (t ?? {}) as Record<string, unknown>;
+          return { maxLeaves: num(r.maxLeaves, Number.NaN, 1), priceMdl: num(r.priceMdl, Number.NaN, 0) };
+        })
+        .sort((a, b) => a.maxLeaves - b.maxLeaves)
+    : [];
   return {
     retailTierSteps: steps.length > 0 && steps[0]!.minPasses === 1 ? steps : d.retailTierSteps,
     twoSidesPrintFactor: num(o.twoSidesPrintFactor, d.twoSidesPrintFactor, 1),
@@ -249,7 +282,38 @@ export function parsePostcardSettings(raw: unknown): PostcardSettings {
     minimumLineDealerMdl: num(o.minimumLineDealerMdl, d.minimumLineDealerMdl),
     figuredCutMarginMm: num(o.figuredCutMarginMm, d.figuredCutMarginMm, 0, 50),
     figuredCutGapMm: num(o.figuredCutGapMm, d.figuredCutGapMm, 0, 50),
+    // A broken list → the default one. A book above its last row is refused (`postcard_pack_spiral_too_thick`).
+    spiralBinding: spiral.length > 0 && spiral.every((t) => Number.isFinite(t.maxLeaves) && Number.isFinite(t.priceMdl)) ? spiral : d.spiralBinding,
   };
+}
+
+/** The paper the price list's leaves are of. */
+const SPIRAL_LIST_GSM = 80;
+
+/**
+ * Leaves of plain 80 g paper as thick as `leaves` of this paper: 13 of 200 g
+ * are 33. A leaf is a sheet, printed on one side or two. A paper without a
+ * weight on its card (null, e.g. a self-adhesive one) counts as 80 g.
+ */
+export function postcardSpiralLeaves(leaves: number, gsm: number | null | undefined): number {
+  const g = typeof gsm === "number" && gsm > 0 ? gsm : SPIRAL_LIST_GSM;
+  return Math.ceil((leaves * g) / SPIRAL_LIST_GSM - 1e-9);
+}
+
+/**
+ * Spiral of all books of an assembled pack (MDL) on a paper of `gsm`; 0
+ * without one, null when a book is thicker than the list's biggest spiral.
+ * Pays for the work: spirals are not in stock accounting.
+ */
+export function postcardSpiralMdl(pack: PostcardPackBooks, gsm: number | null | undefined, s: PostcardSettings = POSTCARD_DEFAULTS): number | null {
+  if (pack.assembly?.binding !== "spiral") return 0;
+  let sum = 0;
+  for (const b of postcardPackBooks(pack.cards)) {
+    const row = s.spiralBinding.find((t) => postcardSpiralLeaves(b.leaves, gsm) <= t.maxLeaves);
+    if (!row) return null;
+    sum += b.copies * row.priceMdl;
+  }
+  return sum;
 }
 
 /** What changes the price / imposition beyond paper, size, sides and run. */
@@ -460,7 +524,9 @@ export type PostcardBuildError =
   | "bc_quantity_invalid"
   | "bc_quantity_max"
   | "postcard_pack_whole_sheet"
-  | "postcard_pack_cards";
+  | "postcard_pack_cards"
+  /** A calendar / block thicker than the biggest spiral. */
+  | "postcard_pack_spiral_too_thick";
 
 export interface PostcardBuildInput {
   paperSnapshot: SheetPaperSnapshot;
@@ -557,6 +623,12 @@ export function buildPostcardLineData(
   const bleedCm = options.wholeSheet ? 0 : POSTCARD_BLEED_CM;
   const r2 = (n: number) => Math.round(n * 100) / 100;
 
+  // The spirals come on top of the finished sheet price (its minimum and rounding are not for them); an unpriced paper stays unpriced.
+  const spiralMdl = pack ? postcardSpiralMdl(pack, input.paperSnapshot.gsm, input.settings) : 0;
+  if (spiralMdl == null) return { ok: false, code: "postcard_pack_spiral_too_thick" };
+  const bindingMdl = price.priced ? r2(spiralMdl) : 0;
+  const totalMdl = price.totalMdl + bindingMdl;
+
   const data: BusinessCardLineData = {
     paperSnapshot: input.paperSnapshot,
     cardWidthCm: Math.round((trimW + 2 * bleedCm) * 1000) / 1000,
@@ -583,13 +655,13 @@ export function buildPostcardLineData(
       slotHeightCm: layout.slotHeightCm,
     },
     // Average per printed sheet of `format`, all finishing included; 0 = the paper has no price.
-    pricePerSheetMdl: r2(price.totalMdl / sheetsUsed),
-    pricePerCardMdl: r2(price.totalMdl / quantity),
-    totalSellPriceMdl: price.totalMdl,
+    pricePerSheetMdl: r2(totalMdl / sheetsUsed),
+    pricePerCardMdl: r2(totalMdl / quantity),
+    totalSellPriceMdl: totalMdl,
     paperCostMdl,
     avgPaperCostPerSheetSnapshot: costPerSheet,
-    estimatedProfitMdl: r2(price.totalMdl - paperCostMdl),
-    ...(price.priced ? { sheetPricing: sheetLinePricingOf(price) } : {}),
+    estimatedProfitMdl: r2(totalMdl - paperCostMdl),
+    ...(price.priced ? { sheetPricing: { ...sheetLinePricingOf(price), ...(bindingMdl > 0 ? { bindingMdl } : {}) } } : {}),
     postcard: {
       ...options,
       format,
@@ -618,9 +690,11 @@ function withoutPack(options: PostcardOptions & { pack?: unknown }): PostcardOpt
 
 /** Only the known fields go into the stored line. */
 function freezePack(pack: PostcardPackData): PostcardPackData {
+  const { assembly } = pack;
   return {
     separateSets: pack.separateSets,
     cards: pack.cards.map((c) => ({ front: c.front, back: c.back, copies: c.copies, group: c.group })),
+    ...(assembly ? { assembly: { binding: assembly.binding, edge: assembly.edge } } : {}),
   };
 }
 
@@ -667,7 +741,8 @@ export function postcardSummaryRu(
   const size = pc.wholeSheet
     ? `лист ${pc.format} целиком`
     : `${preset && "name" in preset ? `${preset.name} ` : ""}${cmLabel(data.cardTrimWidthCm ?? 0)}×${cmLabel(data.cardTrimHeightCm ?? 0)} см`;
-  return [POSTCARD_PURPOSE_LABEL_RU[pc.purpose] ?? pc.purpose, size, pc.wholeSheet || !opts.sheet ? null : pc.format].filter(Boolean).join(" · ");
+  const book = pc.pack?.assembly ? (isPostcardCalendar(pc.pack.assembly) ? "Календарь" : "Блок") : null;
+  return [book ?? POSTCARD_PURPOSE_LABEL_RU[pc.purpose] ?? pc.purpose, size, pc.wholeSheet || !opts.sheet ? null : pc.format].filter(Boolean).join(" · ");
 }
 
 /** Finishing only, short: «ламинация мат · биговка 1 · скругление» (the cut is the workshop's, see the steps). */
@@ -705,12 +780,21 @@ export function postcardStepsRu(
   else {
     // «Пакет файлов» of several sets: decks cut apart must stay apart, mixed ones are sorted after the cut.
     const sets = pc.pack ? new Set(pc.pack.cards.map((c) => c.group)).size : 0;
-    const after = sets < 2 ? "" : pc.pack!.separateSets ? ", наборы не смешивать" : ", потом разложить по наборам";
+    const after = sets < 2 ? "" : pc.pack!.assembly ? ", каждый набор отдельно" : pc.pack!.separateSets ? ", наборы не смешивать" : ", потом разложить по наборам";
     steps.push(`Гильотина: ${data.cardsPerSheet} на листе → ${data.quantity} шт${after}`);
   }
   if (pc.creaseLines > 0) steps.push(`Биговка: ${pc.creaseLines} ${pc.creaseLines === 1 ? "линия" : "линии"} × ${data.quantity}`);
   if (pc.roundedCorners) steps.push(`Скругление углов: ${data.quantity} шт`);
+  const spiral = pc.pack?.assembly?.binding === "spiral" ? pc.pack : null;
+  if (spiral) steps.push(`Пружина ${spiral.assembly!.edge === "top" ? "сверху" : "слева"}: ${postcardPackBooks(spiral.cards).reduce((n, b) => n + b.copies, 0)} шт`);
   return steps;
+}
+
+/** What the spirals of a pack cost depends on: the books and how thick they are on the paper; "" without a spiral. */
+export function postcardSpiralKey(pack: PostcardPackBooks | null | undefined, gsm: number | null | undefined): string {
+  return pack?.assembly?.binding === "spiral"
+    ? postcardPackBooks(pack.cards).map((b) => `${b.copies}x${postcardSpiralLeaves(b.leaves, gsm)}`).join(",")
+    : "";
 }
 
 /**

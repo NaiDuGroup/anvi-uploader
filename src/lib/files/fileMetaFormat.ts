@@ -72,6 +72,8 @@ export interface FileMetaText {
     exactProportions: (needed: string) => string;
     /** A replaced file of the right shape with too few dots. */
     exactLowDpi: (needed: string, minDpi: number, dpi: number) => string;
+    /** A «Пакет файлов» takes one-page files. */
+    onePage: (pages: number) => string;
     /** Card / flyer drawn at the finished size: the bleed is missing. */
     exactBleed: (needed: string, trim: string) => string;
     /** Customers: a file whose size cannot be read (CDR, EPS, a link). */

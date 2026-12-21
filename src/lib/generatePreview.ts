@@ -22,6 +22,8 @@ export async function generatePreview(file: File): Promise<string | undefined> {
       canvas.height = viewport.height;
       const ctx = canvas.getContext("2d")!;
       await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      // A pack previews hundreds of files: each open document keeps a worker.
+      void pdf.destroy();
       return canvas.toDataURL("image/jpeg", 0.7);
     } catch {
       return undefined;

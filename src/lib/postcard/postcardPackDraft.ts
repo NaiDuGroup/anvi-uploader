@@ -7,9 +7,9 @@
  * A file is a back when no card has it as its front. Pure: no React, no uploads.
  */
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
-import { packCopies, postcardPackGroups, postcardPackPieces, type PostcardPackData } from "./postcardPack";
+import { packCopies, postcardPackGroups, postcardPackPieces, type PostcardPackAssembly, type PostcardPackData } from "./postcardPack";
 import { POSTCARD_PACK_MAX_COPIES, postcardPackFileCopies } from "./postcardPackFiles";
-import { packStoredFileNames, readPostcardPackNames, type PostcardPackNames } from "./postcardPackNames";
+import { packStoredFileNames, readPostcardPackNames, type PackNamesFallback, type PostcardPackNames } from "./postcardPackNames";
 
 /** A file of the pack: picked now, already on the order, or reused from storage. */
 export interface CardPackFile {
@@ -40,7 +40,7 @@ export interface CardPackCard {
 /** What the names said, for the line «Из названий: …» and its warnings. */
 export type CardPackNamesInfo = Pick<
   PostcardPackNames,
-  "size" | "sizesDiffer" | "gsm" | "twoSidedNamed" | "totalPieces" | "sheetsOfEach"
+  "size" | "sizesDiffer" | "gsm" | "twoSidedNamed" | "totalPieces" | "sheetsOfEach" | "fromNotes"
 > & {
   /** Crease lines read from the names (0 = none). */
   creaseLines?: number;
@@ -51,6 +51,8 @@ export interface CardPackDraft {
   files: CardPackFile[];
   cards: CardPackCard[];
   separateSets: boolean;
+  /** «Собрать в календарь / блок»: the cards are the leaves, in order, all with the same copies (the number of books). */
+  assembly?: PostcardPackAssembly;
   /** Fresh picks only. */
   names?: CardPackNamesInfo;
   /** The paper was chosen by hand: nothing more to say about its weight. */
@@ -71,8 +73,11 @@ export interface CardPackPick {
 }
 
 /** Picked files → the row, as the names propose it. */
-export function cardPackFromPicks(picks: readonly CardPackPick[]): { draft: CardPackDraft; names: PostcardPackNames } {
-  const names = readPostcardPackNames(picks.map((p) => ({ path: p.path, archive: p.archive })));
+export function cardPackFromPicks(
+  picks: readonly CardPackPick[],
+  fallback: PackNamesFallback = {},
+): { draft: CardPackDraft; names: PostcardPackNames } {
+  const names = readPostcardPackNames(picks.map((p) => ({ path: p.path, archive: p.archive })), fallback);
   const keyOf = (i: number) => `f${i}`;
   return {
     names,
@@ -95,6 +100,7 @@ export function cardPackFromPicks(picks: readonly CardPackPick[]): { draft: Card
         twoSidedNamed: names.twoSidedNamed,
         totalPieces: names.totalPieces,
         sheetsOfEach: names.sheetsOfEach,
+        fromNotes: names.fromNotes,
       },
     },
   };
@@ -144,7 +150,7 @@ export function cardPackFromStored(
     const front = keyFor(c.front, c.group);
     return front ? [{ front, back, copies: packCopies(c.copies), group: c.group }] : [];
   });
-  return { files: out, cards, separateSets: pack.separateSets, ...(missing.length > 0 ? { missingFiles: missing } : {}) };
+  return { files: out, cards, separateSets: pack.separateSets, ...(pack.assembly ? { assembly: pack.assembly } : {}), ...(missing.length > 0 ? { missingFiles: missing } : {}) };
 }
 
 // ── What the row holds ──────────────────────────────────────────────────────
@@ -170,6 +176,7 @@ function packDataWith(d: CardPackDraft, urlOf: (key: string) => string): Postcar
       copies: packCopies(c.copies),
       group: c.group,
     })),
+    ...(d.assembly ? { assembly: d.assembly } : {}),
   };
 }
 
@@ -210,10 +217,29 @@ function inScope(scope: CardPackScope, c: CardPackCard, i: number): boolean {
   return scope === "all" || ("index" in scope ? scope.index === i : scope.group === c.group);
 }
 
-export function setCardPackCopies(d: CardPackDraft, scope: CardPackScope, copies: number): CardPackDraft {
+/** A calendar / block has one number for all its leaves, whatever the scope. */
+export function setCardPackCopies(d: CardPackDraft, where: CardPackScope, copies: number): CardPackDraft {
   if (!Number.isInteger(copies) || copies < 1) return d;
+  const scope = d.assembly ? "all" : where;
   const n = Math.min(copies, POSTCARD_PACK_MAX_COPIES);
   return mapCards(d, (c, i) => (inScope(scope, c, i) ? { ...c, copies: n, copiesGuessed: undefined } : c));
+}
+
+/**
+ * «Собрать в календарь / блок» on (or changed) / off (null). Turned on, every
+ * leaf gets the copies of the first; when they were not all the same, or only
+ * guessed, the number is shown to be checked.
+ */
+export function setCardPackAssembly(d: CardPackDraft, assembly: PostcardPackAssembly | null): CardPackDraft {
+  if (!assembly) {
+    const { assembly: _off, ...rest } = d;
+    void _off;
+    return rest;
+  }
+  const first = d.cards[0];
+  if (d.assembly || !first) return { ...d, assembly };
+  const checked = d.cards.every((c) => c.copies === first.copies && !c.copiesGuessed);
+  return mapCards({ ...d, assembly, separateSets: true }, (c) => ({ ...c, copies: first.copies, copiesGuessed: checked ? undefined : true }));
 }
 
 /** `back` null = blank back; a file that is a front is refused. */
@@ -242,7 +268,7 @@ export function cardPackBackToFront(d: CardPackDraft, key: string): CardPackDraf
   const cards = d.cards.map((c) => (c.back === key ? { ...c, back: null, backGuessed: undefined } : c));
   const at = new Map(d.files.map((f, i) => [f.key, i]));
   const mates = cards.filter((c) => c.group === file.group);
-  const copies = mates[0]?.copies ?? 1;
+  const copies = (d.assembly ? cards : mates)[0]?.copies ?? 1;
   const card: CardPackCard = { front: key, back: null, copies, group: file.group, copiesGuessed: true };
   // In the set, before the first card of a later file.
   let pos = cards.findIndex((c) => c.group === file.group && at.get(c.front)! > at.get(key)!);

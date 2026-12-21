@@ -12,9 +12,18 @@ import {
   type CardPackDraft,
   type CardPackLineFile,
 } from "@/lib/postcard/postcardPackDraft";
-import type { PostcardPackData } from "@/lib/postcard/postcardPack";
-import type { PostcardPackNames } from "@/lib/postcard/postcardPackNames";
-import { expandLfBulkSelection, isArchiveName, runUploadPool, type LfBulkErrorCode, type SevenZipExtract } from "./lfBulkFiles";
+import { POSTCARD_PACK_MAX_CARDS, type PostcardPackData } from "@/lib/postcard/postcardPack";
+import type { PackNamesFallback, PostcardPackNames } from "@/lib/postcard/postcardPackNames";
+import { splitPageName, splitPdfPages } from "@/lib/pdf/splitPdfPages";
+import {
+  LF_BULK_MAX_FILES,
+  expandLfBulkSelection,
+  isArchiveName,
+  isPdfName,
+  runUploadPool,
+  type LfBulkErrorCode,
+  type SevenZipExtract,
+} from "./lfBulkFiles";
 
 /** `accept` of the card pack input (artworks the sheet print can lay out, and archives). */
 export { LF_BULK_INPUT_ACCEPT as CARD_PACK_INPUT_ACCEPT } from "./lfBulkFiles";
@@ -24,23 +33,73 @@ export interface CardPackRead {
   names: PostcardPackNames;
   /** Files of other types left out. */
   skipped: number;
-  /** Archive name(s) without the extension; "" for loose files. */
+  /** Archive name(s) (or the one PDF taken apart) without the extension; "" for loose files. */
   title: string;
   /** Archive and folder names: what the row settings are read from. */
   hintText: string;
+  /** The same with the order comment: the finish of the paper («200g mat»). */
+  paperText: string;
+}
+
+export type CardPackReadError =
+  | { ok: false; code: LfBulkErrorCode }
+  /** PDFs whose pages cannot be taken apart, by name: never a silent first page. */
+  | { ok: false; code: "pdfLocked" | "pdfUnreadable" | "pdfTooLong"; files: string[] };
+
+/** A design may have a back page. */
+const PDF_MAX_PAGES = 2 * POSTCARD_PACK_MAX_CARDS;
+/** Above this the wizard cannot look into a file (`readLocalFileMeta`): one it cannot open here is refused, not listed as broken. */
+const PDF_LOOK_MAX_BYTES = 150 * 1024 * 1024;
+
+type PackPick = { file: File; path: string; archive: string | null };
+
+/**
+ * Every PDF with several pages → one file per page («Calendar cats - 01.pdf»).
+ * With other files around, a longer PDF is a set of its own (one calendar);
+ * a two-page one is a card with its back.
+ */
+async function splitPickedPdfs(picks: readonly PackPick[]): Promise<{ ok: true; picks: PackPick[]; split: string[] } | Extract<CardPackReadError, { files: string[] }>> {
+  const out: PackPick[] = [];
+  const split: string[] = [];
+  const refused = { pdfLocked: [] as string[], pdfTooLong: [] as string[], pdfUnreadable: [] as string[] };
+  for (const pick of picks) {
+    if (!isPdfName(pick.file.name)) {
+      out.push(pick);
+      continue;
+    }
+    const res = await splitPdfPages(await pick.file.arrayBuffer(), PDF_MAX_PAGES);
+    if (res.kind === "locked") refused.pdfLocked.push(pick.file.name);
+    else if (res.kind === "tooMany") refused.pdfTooLong.push(pick.file.name);
+    else if (res.kind === "unreadable" && pick.file.size > PDF_LOOK_MAX_BYTES) refused.pdfUnreadable.push(pick.file.name);
+    else if (res.kind === "pages") {
+      split.push(pick.file.name);
+      const folder = pick.path.split("/").slice(0, -1);
+      if (res.pages.length > 2 && picks.length > 1) folder.push(pick.file.name.replace(/\.pdf$/i, ""));
+      res.pages.forEach((bytes, i) => {
+        const name = splitPageName(pick.file.name, i + 1, res.pages.length);
+        out.push({ ...pick, file: new File([new Uint8Array(bytes)], name, { type: "application/pdf" }), path: [...folder, name].join("/") });
+      });
+    } else out.push(pick);
+  }
+  for (const code of ["pdfLocked", "pdfTooLong", "pdfUnreadable"] as const) {
+    if (refused[code].length > 0) return { ok: false, code, files: refused[code] };
+  }
+  return { ok: true, picks: out, split };
 }
 
 /** Picked files / archives → the pack the names propose. */
 export async function readCardPack(
   picked: readonly File[],
-  opts: { sevenZipBytes?: SevenZipExtract } = {},
-): Promise<({ ok: true } & CardPackRead) | { ok: false; code: LfBulkErrorCode }> {
+  opts: { sevenZipBytes?: SevenZipExtract; fallback?: PackNamesFallback } = {},
+): Promise<({ ok: true } & CardPackRead) | CardPackReadError> {
   const res = await expandLfBulkSelection(picked, opts);
   if (!res.ok) return res;
-  const { draft, names } = cardPackFromPicks(
-    res.files.map((file, i) => ({ file, path: res.paths[i]!, archive: res.archives[i] ?? null })),
-  );
+  const pages = await splitPickedPdfs(res.files.map((file, i) => ({ file, path: res.paths[i]!, archive: res.archives[i] ?? null })));
+  if (!pages.ok) return pages;
+  if (pages.picks.length > LF_BULK_MAX_FILES) return { ok: false, code: "tooMany" };
+  const { draft, names } = cardPackFromPicks(pages.picks, opts.fallback);
   const archives = [...new Set(res.archives.filter((a): a is string => a != null))];
+  const onlyPdf = res.files.length === 1 && pages.split.length === 1 ? pages.split : [];
   const folders = [...new Set(res.paths.map((p) => p.split("/").slice(0, -1).join(" ")).filter(Boolean))];
   const hintText = [...archives, ...folders].join(" ; ");
   if (draft.names) draft.names.creaseLines = parseHintPrefill("postcard", { fileNames: [hintText] }).creaseLines ?? 0;
@@ -49,8 +108,9 @@ export async function readCardPack(
     draft,
     names,
     skipped: res.skipped,
-    title: archives.map((a) => a.replace(/\.[a-z0-9]{2,3}$/i, "")).join(", "),
+    title: (archives.length > 0 ? archives : onlyPdf).map((a) => a.replace(/\.[a-z0-9]{2,3}$/i, "")).join(", "),
     hintText,
+    paperText: [hintText, opts.fallback?.notes ?? ""].filter(Boolean).join(" ; "),
   };
 }
 
@@ -102,21 +162,27 @@ export async function cardPackLineInput(
   return cardPackLine(draft, new Map(todo.map(({ key }, i) => [key, done[i]!])));
 }
 
+type RowFile = { file?: File; existingFile?: { fileName: string }; reuse?: { fileName: string } };
+
+const rowFileName = (row: RowFile): string | null => row.file?.name ?? row.existingFile?.fileName ?? row.reuse?.fileName ?? null;
+
 /** An archive sits in an ordinary row: its file (or stored name) can be opened as a pack. */
-export function rowArchiveName(row: {
-  file?: File;
-  existingFile?: { fileName: string };
-  reuse?: { fileName: string };
-}): string | null {
-  const name = row.file?.name ?? row.existingFile?.fileName ?? row.reuse?.fileName ?? null;
+export function rowArchiveName(row: RowFile): string | null {
+  const name = rowFileName(row);
   return name && isArchiveName(name) ? name : null;
 }
 
-/** A stored archive as a file, to unpack it here. */
+/** The same for a PDF: worth it once it is known to have several pages. */
+export function rowPdfName(row: RowFile): string | null {
+  const name = rowFileName(row);
+  return name && isPdfName(name) ? name : null;
+}
+
+/** A stored archive / PDF as a file, to take it apart here. */
 export async function fetchArchive(url: string, name: string): Promise<File> {
   const res = await fetch(url, { credentials: "same-origin" });
   if (!res.ok) throw new Error("archive_download_failed");
-  return new File([await res.blob()], name);
+  return new File([await res.blob()], name, isPdfName(name) ? { type: "application/pdf" } : undefined);
 }
 
 /**

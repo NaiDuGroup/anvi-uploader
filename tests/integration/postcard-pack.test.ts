@@ -54,6 +54,8 @@ import { PUT as dealerEdit } from "@/app/api/cabinet/orders/[id]/route";
 import { POST as sheetLayout } from "@/app/api/workshop-board/sheet-product-layout/route";
 import { POST as gang } from "@/app/api/workshop-board/paper-gang-layout/route";
 import { PATCH as postcardCut } from "@/app/api/workshop-board/postcard-cut/route";
+import { PATCH as workshopSheet } from "@/app/api/workshop-board/workshop-sheet/route";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { PATCH as layoutMode } from "@/app/api/workshop-board/sheet-layout-mode/route";
 import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
@@ -446,5 +448,51 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
     expect(after.data.postcard!.pack).toEqual(before.data.postcard!.pack);
     expect(after.data.totalSellPriceMdl).toBe(before.data.totalSellPriceMdl);
     expect(consistent(after)).toBeNull();
+  });
+
+  it("a calendar: 4 leaves × 6 on a spiral, collated so that the cut stack is the books; unequal copies and a PDF of several pages refused", async () => {
+    as("admin");
+    const leaves = fronts[0]!.slice(0, 4);
+    const calendar = (copies: (i: number) => number, urls = leaves) => ({
+      cardSides: "one",
+      quantity: urls.reduce((n, _, i) => n + copies(i), 0),
+      postcard: { ...options, pack: { separateSets: true, cards: urls.map((front, i) => ({ front, back: null, copies: copies(i), group: "" })), assembly: { binding: "spiral", edge: "top" } } },
+      files: urls.map((fileUrl, i) => ({ fileName: `page - ${i + 1}${fileUrl.endsWith(".pdf") ? ".pdf" : ".png"}`, fileUrl, copies: copies(i), color: "color", paperType: "business_card_front" })),
+    });
+    const make = async (over: Record<string, unknown>) => answer(await createAdminOrder(req({ phone: `+3736${stamp}1`, lines: [packLine(over)] })));
+    expect(JSON.stringify((await make(calendar((i) => (i === 1 ? 5 : 6)))).body)).toContain("postcard_pack_assembly_copies");
+
+    const book = await PDFDocument.create();
+    for (let i = 0; i < 3; i++) book.addPage([(5.9 * 72) / 2.54, (8.4 * 72) / 2.54]);
+    const long = key("book.pdf");
+    await saveLocalFile(long, Buffer.from(await book.save()));
+    expect(await make(calendar(() => 6, [leaves[0]!, long]))).toMatchObject({ status: 422, body: { artwork: { reason: "pages", pages: 3 } } });
+
+    const r = await make(calendar(() => 6));
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    orderIds.push(r.body.id as string);
+    const line = await prisma.orderLine.findFirstOrThrow({ where: { orderId: r.body.id as string } });
+    const { data } = await stored(line.id);
+    expect(data).toMatchObject({ quantity: 24, postcard: { pack: { assembly: { binding: "spiral", edge: "top" } } }, sheetPricing: { bindingMdl: 150 } });
+
+    // On either sheet the workshop picks: planned anew, the price as sold.
+    as("workshop");
+    for (const [sheet, perSheet, sheets] of [["A4+", 10, 3], ["A3+", 25, 1]] as const) {
+      expect((await answer(await workshopSheet(req({ orderId: r.body.id, lineId: line.id, sheet }, "PATCH")))).status).toBe(200);
+      const { line: now, data: sold } = await stored(line.id);
+      expect(sold.totalSellPriceMdl).toBe(data.totalSellPriceMdl);
+      const printed = effectiveSheetLine("postcard", sold, now.workshopSheet);
+      expect(printed).toMatchObject({ cardsPerSheet: perSheet, sheetsUsed: sheets, postcard: { format: sheet } });
+      const doc = await pdfOf((await answer(await sheetLayout(req({ orderLineId: line.id })))).body.downloadUrl as string);
+      expect(doc.getPageCount()).toBe(sheets);
+      const pages = await Promise.all(doc.getPages().map((_, i) => pageRaster(doc, i)));
+      // Every slot of the grid, in reading order, is a pile with the first sheet on top.
+      const g = printed.layout;
+      const piles = Array.from({ length: perSheet }, (_, i) =>
+        pages.map((p) => p.at(g.marginXCm + ((i % g.columns) + 0.4) * g.slotWidthCm, g.marginYCm + (Math.floor(i / g.columns) + 0.4) * g.slotHeightCm)),
+      );
+      const stack = piles.flat().filter((c) => c.join() !== "255,255,255");
+      expect(stack).toEqual(Array.from({ length: 24 }, (_, i) => frontRgb(0, i % 4)));
+    }
   });
 });

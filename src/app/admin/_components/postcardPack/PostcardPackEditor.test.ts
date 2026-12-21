@@ -8,9 +8,10 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
 import { quotePostcardPack } from "@/lib/postcard/postcard";
 import { computePostcardLayout } from "@/lib/postcard/postcard";
-import { cardPackData, cardPackAllFronts, cardPackFromPicks, type CardPackDraft, type CardPackFile } from "@/lib/postcard/postcardPackDraft";
+import { cardPackData, cardPackAllFronts, cardPackFromPicks, setCardPackAssembly, setCardPackCopies, type CardPackDraft, type CardPackFile } from "@/lib/postcard/postcardPackDraft";
 import { checkCardPackFiles, type PackFileFact } from "@/lib/postcard/postcardPackCheck";
 import { PostcardPackEditor, type PostcardPackQuote } from "./PostcardPackEditor";
+import { spiralLine } from "./PostcardPackSheetPreview";
 
 const TRIM = { trimWidthCm: 5.5, trimHeightCm: 8 };
 
@@ -139,5 +140,38 @@ describe("PostcardPackEditor", () => {
   it("speaks Romanian and English", () => {
     expect(html(model(), ro)).toContain("32 de machete · 4 seturi · 128 buc. · 16 coli A4+");
     expect(html(model(), en)).toContain("32 designs · 4 sets · 128 pcs · 16 A4+ sheets");
+  });
+
+  it("a calendar: one number, page numbers, no pooling, the strip of the spiral", () => {
+    const d = setCardPackAssembly(packOf("5,5x8cm, 300g.zip", ["1.jpg", "2.jpg", "3.jpg"]), { binding: "spiral", edge: "top" });
+    const out = html(setCardPackCopies(d, "all", 7));
+    expect(out).toContain("Календарь: 7 шт × 3 листа, пружина сверху · 1 лист A3+ · 220 ");
+    expect(out).toContain("Сколько календарей");
+    expect(out).toContain("сюда попадёт пружина");
+    expect(out).toContain("card-pack-spiral-zone");
+    expect(out).not.toContain("Шт каждого макета");
+    expect(out).not.toContain("card-pack-mix");
+    expect(html(d)).toContain("Проверьте, сколько календарей");
+    expect(html(setCardPackAssembly(d, { binding: "none", edge: "left" }))).not.toContain("card-pack-spiral-zone");
+    const loose = html(packOf("5,5x8cm, 300g.zip", ["1.jpg", "2.jpg"]));
+    expect(loose).toContain("Собрать в календарь / блок");
+    expect(loose).toContain("Шт каждого макета");
+  });
+
+  it("a PDF whose pages were not taken apart blocks, also one already on the order", () => {
+    const d = packOf("5,5x8cm, 300g.zip", ["1.jpg", "2.jpg"]);
+    const many: PackFileFact = { meta: { ...good.meta!, pixelWidth: null, pixelHeight: null, widthMm: 55, heightMm: 80, pageCount: 13 }, broken: false };
+    expect(html(d, ru, true, (f) => (f.name === "1.jpg" ? many : good))).toContain("в PDF 13 страниц, а нужна одна");
+    const stored = { ...d, files: d.files.map((f) => ({ ...f, file: undefined, existing: { id: f.key, fileName: f.name, fileUrl: f.key } })) };
+    expect(checkCardPackFiles(stored, { widthCm: 5.5, heightCm: 8 }, () => many, { widthCm: 5.5, heightCm: 8 }).problems.map((p) => p.kind)).toEqual(["pages", "pages"]);
+  });
+
+  it("the strip of the spiral lies on the edge of the page as it is read, upright or turned in its slot", () => {
+    const slot = { xCm: 1, yCm: 2, widthCm: 10, heightCm: 20 };
+    expect(spiralLine(slot, "top", false)).toMatchObject({ y1: 3.2, y2: 3.2 });
+    expect(spiralLine(slot, "left", false)).toMatchObject({ x1: 2.2, x2: 2.2 });
+    // A quarter turn counter-clockwise: the head of the page is on the left, its left side at the bottom.
+    expect(spiralLine(slot, "top", true)).toMatchObject({ x1: 2.2, x2: 2.2 });
+    expect(spiralLine(slot, "left", true)).toMatchObject({ y1: 20.8, y2: 20.8 });
   });
 });

@@ -135,6 +135,8 @@ export interface OrderHistoryDictionary {
       /** Sets together on the sheets / each on its own. */
       mixed: (together: boolean) => string;
       reordered: string;
+      /** No longer collated into a calendar / block. */
+      apart: string;
     };
     /** Print options changed, which ones is not known. */
     options: string;

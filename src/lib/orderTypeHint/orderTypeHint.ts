@@ -37,6 +37,8 @@ export interface TypeHint {
   score: number;
   /** Where the words were found. */
   source: "file" | "notes";
+  /** A calendar: opened as a pack collated on a spiral (`manyPages` rows only). */
+  calendar?: true;
 }
 
 export interface TypeHintInput {
@@ -46,6 +48,8 @@ export interface TypeHintInput {
   fileNames?: readonly (string | null | undefined)[];
   /** The product menu has the «Термосы» tile; without it thermos words give no hint. */
   thermosTile?: boolean;
+  /** The row holds a PDF of several pages or an archive: a calendar can be made of it. Without it the word gives no hint. */
+  manyPages?: boolean;
 }
 
 /** `StockCategory.code` of thermoses. */
@@ -171,6 +175,27 @@ const DOC_WORDS = new RegExp(
   `${B}(документ|паспорт|ксерокс|ксерокоп|скан|договор|contract|buletin|pasaport|xerox|copie|scan|курсов|дипломн|реферат|teza|teze|licenta|lucrare de|proiect de diploma|diploma de|certificat de|переплет|spiral|пружин|copertare|referat|календар|calendar)`,
 );
 
+const CALENDAR = new RegExp(`${B}(календар|calendar|kalendar)`);
+const CALENDAR_WORDS = new RegExp(`${B}(?:календар|calendar|kalendar|spiral|пружин)[a-zа-я]*`, "g");
+/** Printed pages that are not a calendar on a spiral: bound otherwise, or an ordinary document. */
+const NOT_CALENDAR = new RegExp(
+  `${B}(брошюр|brosur|brochur|brosh|буклет|booklet|buclet|каталог|catalog|журнал|revist|magazin|книг|книж|carte${E}|carti${E}|переплет|copertare|календарн[а-я]* план|plan calendaristic|calendaristic)`,
+);
+
+/**
+ * «Календарь … 7 штук» with a PDF of 13 pages (prod #11960): a pack on a
+ * spiral. The file name says it, or the order comment while the file name says
+ * nothing else (one comment covers every row of the order).
+ */
+function calendarHint(fileText: string, notesText: string): TypeHint | null {
+  // The other words of the text: a calendar on a mug, of A2, a contract … is not one on a spiral.
+  const rest = (text: string): string => text.replace(CALENDAR_WORDS, " ");
+  const other = (text: string): boolean => NOT_CALENDAR.test(text) || DOC_WORDS.test(rest(text)) || matchTargets(rest(text)).size > 0;
+  if (other(fileText)) return null;
+  if (CALENDAR.test(fileText)) return { target: "postcard", score: 3, source: "file", calendar: true };
+  return CALENDAR.test(notesText) && !other(notesText) ? { target: "postcard", score: 2, source: "notes", calendar: true } : null;
+}
+
 /**
  * Contour cutting alone: stickers — unless a paper weight is named, then it is
  * a figured-cut card («300 гр с резкой по контуру» → «Открытки и карточки»).
@@ -266,6 +291,8 @@ export function suggestLineTypes(input: TypeHintInput): TypeHint[] {
     // Drop the extension and Google-Drive style noise.
     .replace(/\.(pdf|png|jpe?g|tiff?|psd|ai|cdr|eps|svg|docx?|zip|rar|7z|heic|webp)(?![a-z])/g, " ");
   const notesText = normalizeHintText(input.notes ?? "");
+  const calendar = input.manyPages ? calendarHint(fileText, notesText) : null;
+  if (calendar) return [calendar];
   const fromFile = matchTargets(fileText);
   const fromNotes = matchTargets(notesText);
   // UV-DTF / Oracal named anywhere: the «stickers» of the row are those, not sheet stickers.

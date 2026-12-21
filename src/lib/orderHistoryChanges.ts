@@ -6,6 +6,7 @@
  * Entries saved before 2026-12-21 lack positions, file names, option values and
  * notes text: what is missing is left out, never guessed.
  */
+import type { PostcardAssemblyFacts } from "@/lib/postcard/postcardPack";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { lineTypeKey, lineTypeLabel } from "@/lib/productTypeIcons";
 import type { FileSide, LineParamKey, OrderEditChange, OrderEditChangeKind } from "@/lib/orderEditDiff";
@@ -222,6 +223,11 @@ function filesTexts(c: Of<"line_files">, t: T): string[] {
   return texts(c.added).length > 0 ? [] : [h.filesChanged];
 }
 
+function isAssemblyFacts(v: unknown): v is PostcardAssemblyFacts {
+  const a = v as Partial<PostcardAssemblyFacts> | null | undefined;
+  return a != null && [a.books, a.titles, a.leaves?.[0], a.leaves?.[1]].every((n) => num(n) != null);
+}
+
 /** A postcard «Пакет файлов»: every kind of change is one short line, however many designs it has. */
 function packTexts(c: Of<"line_pack">, t: T): string[] {
   const h = t.orderHistory.change.pack;
@@ -236,6 +242,7 @@ function packTexts(c: Of<"line_pack">, t: T): string[] {
     num(x.from) == null || num(x.to) == null ? null : [String(x.from), t.orderHistory.pcs(num(x.to)!)];
   return [
     ...(count(d.became) ? [h.became(count(d.became))] : []),
+    ...(d.assembly === null ? [h.apart] : isAssemblyFacts(d.assembly) ? [t.postcardPackBoard.assembly(d.assembly)] : []),
     ...(d.ended === true ? [h.ended] : []),
     ...(count(d.added?.count) ? [h.added(count(d.added!.count), named(d.added))] : []),
     ...(count(d.removed?.count) ? [h.removed(count(d.removed!.count), named(d.removed))] : []),

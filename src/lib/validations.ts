@@ -42,7 +42,7 @@ import {
   POSTCARD_PURPOSES,
   POSTCARD_SHEET_FORMATS,
 } from "@/lib/postcard/postcard";
-import { POSTCARD_PACK_MAX_CARDS, type PostcardPackData } from "@/lib/postcard/postcardPack";
+import { POSTCARD_BINDINGS, POSTCARD_BINDING_EDGES, POSTCARD_PACK_MAX_CARDS, type PostcardPackData } from "@/lib/postcard/postcardPack";
 import {
   POSTCARD_PACK_MAX_COPIES,
   POSTCARD_PACK_MAX_GROUP_LENGTH,
@@ -452,6 +452,8 @@ export const postcardPackSchema = z.object({
     )
     .min(1, "postcard_pack_cards")
     .max(POSTCARD_PACK_MAX_CARDS, "postcard_pack_cards"),
+  /** «Собрать в календарь / блок»; absent = loose cards. */
+  assembly: z.object({ binding: z.enum(POSTCARD_BINDINGS), edge: z.enum(POSTCARD_BINDING_EDGES) }).optional(),
 });
 
 /** «Открытки и карточки»: purpose, sheet, whole-sheet mode and finishing (size / paper / sides as flyers). */

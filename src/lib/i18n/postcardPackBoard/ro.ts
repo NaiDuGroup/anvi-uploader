@@ -1,3 +1,4 @@
+import { isPostcardCalendar } from "@/lib/postcard/postcardPack";
 import { countRo } from "@/lib/settlements/plural";
 import type { PostcardPackBoardDictionary } from "./types";
 
@@ -13,6 +14,24 @@ export const postcardPackBoardRo: PostcardPackBoardDictionary = {
     ]
       .filter(Boolean)
       .join(" · "),
+  assembly: (b) => {
+    const [min, max] = b.leaves;
+    const leaves = min === max ? countRo(max, "foaie", "foi") : `${min}–${countRo(max, "foaie", "foi")}`;
+    return [
+      `${isPostcardCalendar(b) ? "Calendar" : "Bloc"}: ${b.titles > 1 ? `${countRo(b.titles, "model", "modele")} a câte ` : ""}${b.books} buc. × ${leaves}`,
+      b.binding === "spiral" ? (b.edge === "top" ? "spirală sus" : "spirală în stânga") : "fără spirală",
+    ].join(", ");
+  },
+  assemblySteps: (b, perSheet) =>
+    [
+      "Fișierul se tipărește o singură dată. Foaia 1 deasupra, cu fața în sus; foile nu se amestecă",
+      b.titles > 1 ? "Fiecare set e un teanc aparte: se taie și se adună separat" : null,
+      perSheet > 1
+        ? "Se taie în teancuri, fără a amesteca foile. Apoi teancurile se pun unul peste altul după numerele din schemă: 1 deasupra, sub el 2 și mai departe. Teancul 1 e cel cu prima pagină deasupra. Dacă tăiați de mai multe ori, adunați întâi tot teancul 1"
+        : "Se taie în teancuri, pe rând: paginile sunt deja adunate",
+      b.binding === "spiral" ? `Se separă câte unul. Spirala ${b.edge === "top" ? "sus" : "în stânga"}` : "Se separă câte unul. Fără spirală",
+    ].filter((s): s is string => s != null),
+  pile: (n) => `Teancul ${n}`,
   setsMixed: "Seturile împreună pe foi",
   setsSeparate: "Fiecare set pe foile lui",
   sheetOf: (from, to, total) => (from === to ? `Foaia ${from} din ${total}` : `Foile ${from}–${to} din ${total}`),

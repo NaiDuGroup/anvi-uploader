@@ -1,3 +1,4 @@
+import { isPostcardCalendar } from "@/lib/postcard/postcardPack";
 import { countEn } from "@/lib/settlements/plural";
 import type { PostcardPackBoardDictionary } from "./types";
 
@@ -11,6 +12,24 @@ export const postcardPackBoardEn: PostcardPackBoardDictionary = {
     ]
       .filter(Boolean)
       .join(" · "),
+  assembly: (b) => {
+    const [min, max] = b.leaves;
+    const leaves = min === max ? countEn(max, "leaf", "leaves") : `${min}–${countEn(max, "leaf", "leaves")}`;
+    return [
+      `${isPostcardCalendar(b) ? "Calendar" : "Pad"}: ${b.titles > 1 ? `${b.titles} different × ` : ""}${b.books} pcs × ${leaves}`,
+      b.binding === "spiral" ? (b.edge === "top" ? "spiral on top" : "spiral on the left") : "no spiral",
+    ].join(", ");
+  },
+  assemblySteps: (b, perSheet) =>
+    [
+      "Print the file once. Sheet 1 on top, face up; keep the sheets in order",
+      b.titles > 1 ? "Every set is a stack of its own: cut and stack it separately" : null,
+      perSheet > 1
+        ? "Cut in stacks, keep the sheets in order. Then put the piles one on another by the numbers of the scheme: 1 on top, 2 under it and so on. Pile 1 is the one with the first page on top. If you cut in several goes, put pile 1 together first"
+        : "Cut in stacks, one after another: the pages are already in order",
+      b.binding === "spiral" ? `Separate the pieces. Spiral ${b.edge === "top" ? "on top" : "on the left"}` : "Separate the pieces. No spiral",
+    ].filter((s): s is string => s != null),
+  pile: (n) => `Pile ${n}`,
   setsMixed: "Sets mixed on the sheets",
   setsSeparate: "Every set on its own sheets",
   sheetOf: (from, to, total) => (from === to ? `Sheet ${from} of ${total}` : `Sheets ${from}–${to} of ${total}`),

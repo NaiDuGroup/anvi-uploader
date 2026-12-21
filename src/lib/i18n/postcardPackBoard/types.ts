@@ -1,7 +1,15 @@
+import type { PostcardAssemblyFacts } from "@/lib/postcard/postcardPack";
+
 /** «Открытки и карточки» · «Пакет файлов» on the workshop board, in order lists and in the cabinet. */
 export interface PostcardPackBoardDictionary {
   /** «Пакет: 32 макета · 4 набора · 128 шт · 16 листов» (sets only when 2+, sheets for the staff). */
   summary: (designs: number, sets: number, pieces: number, sheets: number | null) => string;
+  /** «Собрать в календарь / блок»: «Календарь: 7 шт × 13 листов, пружина сверху» (`titles` different ones: «2 вида по 7 шт»). */
+  assembly: (book: PostcardAssemblyFacts) => string;
+  /** What to do with the print, one line each: print once, cut, put the piles together, the spiral. */
+  assemblySteps: (book: PostcardAssemblyFacts, perSheet: number) => string[];
+  /** Number of the pile a slot of the sheet gives after the cut. */
+  pile: (n: number) => string;
   /** «Наборы вместе» / «Каждый набор на своих листах» (2+ sets). */
   setsMixed: string;
   setsSeparate: string;

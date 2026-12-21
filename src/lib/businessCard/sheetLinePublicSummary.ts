@@ -5,7 +5,7 @@ import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { sheetPaperDisplayName } from "@/lib/sheetProduct/sheetProductConfig";
 import { stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
 import { postcardFinishingRu, postcardSummaryRu } from "@/lib/postcard/postcard";
-import type { PostcardPackData } from "@/lib/postcard/postcardPack";
+import { postcardAssemblyFacts, type PostcardAssemblyFacts, type PostcardPackData } from "@/lib/postcard/postcardPack";
 import { postcardPackCounts } from "@/lib/postcard/postcardPackFiles";
 
 /**
@@ -37,12 +37,13 @@ export type SheetLinePublicSummary = {
   postcardRu?: string;
   postcardFinishingRu?: string;
   /** Postcard «Пакет файлов»: how many designs and sets (`quantity` = all pieces, `sheetsUsed` for the staff). */
-  pack?: { designs: number; sets: number };
+  pack?: { designs: number; sets: number; assembly?: PostcardAssemblyFacts };
 };
 
-function packCountsOf(pack: PostcardPackData): { designs: number; sets: number } {
+function packCountsOf(pack: PostcardPackData): NonNullable<SheetLinePublicSummary["pack"]> {
   const { designs, sets } = postcardPackCounts(pack);
-  return { designs, sets };
+  const assembly = postcardAssemblyFacts(pack);
+  return { designs, sets, ...(assembly ? { assembly } : {}) };
 }
 
 export function toSheetLinePublicSummary(

@@ -19,6 +19,8 @@ export interface PackFileFact {
 
 export type PackFileProblem = { file: CardPackFile } & (
   | { kind: "broken" }
+  /** A PDF whose pages could not be told apart into designs: only the first would print. */
+  | { kind: "pages"; pages: number }
   /** Other proportions, or a PDF page of another size (`actual`). */
   | { kind: "shape"; needed: ArtworkProblem["needed"]; actual: ArtworkProblem["actual"] }
   /** The right shape, too few pixels: `dpi` it would print at. */
@@ -58,15 +60,22 @@ export function checkCardPackFiles(
     soldTrim != null &&
     Math.abs(trim.widthCm - soldTrim.widthCm) < 0.001 &&
     Math.abs(trim.heightCm - soldTrim.heightCm) < 0.001;
-  const files = cardPackUsedFiles(d).filter((f) => !(f.existing && sameSize));
+  const used = cardPackUsedFiles(d);
+  const files = used.filter((f) => !(f.existing && sameSize));
   const problems: PackFileProblem[] = [];
   let pending = 0;
+  for (const file of used) {
+    const pages = factOf(file)?.meta?.pageCount ?? 1;
+    if (pages > 1) problems.push({ file, kind: "pages", pages });
+  }
+  const refused = new Set(problems.map((p) => p.file));
   for (const file of files) {
     const fact = factOf(file);
     if (!fact) {
       pending += 1;
       continue;
     }
+    if (refused.has(file)) continue;
     if (fact.broken) {
       problems.push({ file, kind: "broken" });
       continue;

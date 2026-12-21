@@ -136,6 +136,7 @@ export const orderHistoryRo: OrderHistoryDictionary = {
       regrouped: (n) => `${designs(n)} mutate în alt set`,
       mixed: (together) => (together ? "seturile sunt acum împreună pe foi" : "fiecare set e acum pe foile lui"),
       reordered: "s-a schimbat ordinea machetelor",
+      apart: "nu se mai asamblează în calendar / bloc",
     },
     options: "s-au schimbat parametrii de imprimare",
     optionsMore: "s-au schimbat și alți parametri de imprimare",

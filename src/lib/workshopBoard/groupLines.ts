@@ -194,6 +194,7 @@ function postcardPackFacts(pack: PostcardPackData, files: readonly WorkshopBoard
   const backs = side(true);
   return {
     separateSets: pack.separateSets,
+    ...(pack.assembly ? { assembly: pack.assembly } : {}),
     cards: pack.cards.map((c) => ({
       frontId: fronts.get(c.front) ?? null,
       backId: c.back == null ? null : (backs.get(c.back) ?? null),

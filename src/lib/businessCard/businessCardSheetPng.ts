@@ -193,6 +193,8 @@ async function centredOnWhite(picture: Buffer, width: number, height: number): P
 /** One artwork ready for the grid: the card at any slot size, turned and with its bleed. */
 export interface SheetCardRaster {
   (width: number, height: number): Promise<Buffer>;
+  /** The artwork stands a quarter turn counter-clockwise in its slot. */
+  readonly turned: boolean;
 }
 
 /** Prepare one artwork for the slots of `layout` (bleed, EXIF, quarter turn — decided once per file). */
@@ -228,7 +230,7 @@ async function sheetCardRaster(
 
   // Rounding can make slots differ by a pixel; resize once per distinct size.
   const cardBySize = new Map<string, Promise<Buffer>>();
-  return (width, height) => {
+  const card = (width: number, height: number): Promise<Buffer> => {
     const key = `${width}x${height}`;
     let raster = cardBySize.get(key);
     if (!raster) {
@@ -249,6 +251,14 @@ async function sheetCardRaster(
     }
     return raster;
   };
+  return Object.assign(card, { turned: turnArtwork });
+}
+
+/** The same card upside down in its slot. */
+export function upsideDownCard(card: SheetCardRaster): SheetCardRaster {
+  const flipped = async (width: number, height: number): Promise<Buffer> =>
+    sharp(await card(width, height), SHARP_OPTS).rotate(180).png().toBuffer();
+  return Object.assign(flipped, { turned: card.turned });
 }
 
 async function buildSideSheet(

@@ -134,12 +134,17 @@ function TypeHintRow({
   const th = t.admin.newOrderPage.typeHint;
   const second = hints[1] && hints[1].target !== "set" ? hints[1] : null;
   const isSet = first.target === "set";
+  const wording: [text: string, button: string] = first.calendar
+    ? [th.calendarHint, th.makeCalendar]
+    : isSet
+      ? [th.setHint, th.makeSet]
+      : [th.looksLike(hintLabel(first.target, t)), typeHintPicksItem(first.target) ? th.pickItem : th.switchTo];
   const Icon = PRODUCT_TYPE_ICONS[hintIconKey(first.target)];
   return (
     <div className={ROW} data-testid="line-type-hint">
       <span className={TEXT}>
         <Lightbulb className={ICON} aria-hidden />
-        {isSet ? th.setHint : th.looksLike(hintLabel(first.target, t))}
+        {wording[0]}
       </span>
       <Button
         type="button"
@@ -148,7 +153,7 @@ function TypeHintRow({
         onClick={() => onSwitch(first.target)}
       >
         <Icon className="h-3.5 w-3.5" aria-hidden />
-        {isSet ? th.makeSet : typeHintPicksItem(first.target) ? th.pickItem : th.switchTo}
+        {wording[1]}
       </Button>
       <button type="button" className={LINK} onClick={onDismiss}>
         {th.dismiss}

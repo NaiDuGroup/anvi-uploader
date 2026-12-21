@@ -6,15 +6,31 @@ import { cn } from "@/lib/utils";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
 import { POSTCARD_BLEED_CM } from "@/lib/postcard/postcard";
-import type { PostcardPackSheet } from "@/lib/postcard/postcardPack";
+import { POSTCARD_SPIRAL_ZONE_MM, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
 import type { CardPackDraft, CardPackFile } from "@/lib/postcard/postcardPackDraft";
 import { placedSheetArtwork } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { usePackThumbs } from "./packThumbs";
 
+/** Edge of the spiral zone in a slot (sheet cm): `edge` is an edge of the page as read; a turned page lies a quarter turn counter-clockwise. */
+export function spiralLine(
+  slot: { xCm: number; yCm: number; widthCm: number; heightCm: number },
+  edge: "top" | "left",
+  turned: boolean,
+): { x1: number; y1: number; x2: number; y2: number } {
+  const inset = POSTCARD_BLEED_CM + POSTCARD_SPIRAL_ZONE_MM / 10;
+  const [left, top, right, bottom] = [slot.xCm, slot.yCm, slot.xCm + slot.widthCm, slot.yCm + slot.heightCm];
+  const side = !turned ? edge : edge === "top" ? "left" : "bottom";
+  if (side === "top") return { x1: left, y1: top + inset, x2: right, y2: top + inset };
+  if (side === "bottom") return { x1: left, y1: bottom - inset, x2: right, y2: bottom - inset };
+  return { x1: left + inset, y1: top, x2: left + inset, y2: bottom };
+}
+
 /**
  * The distinct sheets of the pack, one at a time: which design sits in which
  * cell, turned in its slot as the sheet raster turns it. «Оборот» shows the
- * back of the very card in each cell, not the mirrored back of the sheet.
+ * back of the very card in each cell, not the mirrored back of the sheet. In a
+ * calendar / block every cell says which page of the book it is, and a dashed
+ * line shows where the spiral goes (here only, never in the print).
  */
 export function PostcardPackSheetPreview({
   draft,
@@ -47,6 +63,15 @@ export function PostcardPackSheetPreview({
   }, [sheet, draft, showBack]);
   const wanted = useMemo(() => [...new Set(cells.filter((f): f is CardPackFile => f != null))], [cells]);
   const thumbs = usePackThumbs(wanted);
+  const { assembly } = draft;
+  /** Page number of every card in its own book. */
+  const pageOf = useMemo(() => {
+    const n = new Map<string, number>();
+    return draft.cards.map((c) => {
+      n.set(c.group, (n.get(c.group) ?? 0) + 1);
+      return n.get(c.group)!;
+    });
+  }, [draft.cards]);
   if (!sheet) return null;
 
   const button = "flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-700 hover:border-gray-300 disabled:opacity-40";
@@ -93,7 +118,7 @@ export function PostcardPackSheetPreview({
                   // Counter-clockwise, as printed.
                   transform={turn ? `translate(${slot.xCm} ${slot.yCm + slot.heightCm}) rotate(-90)` : `translate(${slot.xCm} ${slot.yCm})`}
                 />
-              ) : file ? (
+              ) : file && !assembly ? (
                 <text
                   x={slot.xCm + slot.widthCm / 2}
                   y={slot.yCm + slot.heightCm / 2}
@@ -105,10 +130,41 @@ export function PostcardPackSheetPreview({
                   {file.name.slice(0, 12)}
                 </text>
               ) : null}
+              {assembly && !empty ? (
+                <>
+                  <text
+                    x={slot.xCm + slot.widthCm / 2}
+                    y={slot.yCm + slot.heightCm / 2}
+                    textAnchor="middle"
+                    dominantBaseline="middle"
+                    fontSize={Math.min(slot.widthCm, slot.heightCm) / 5}
+                    fontWeight={700}
+                    fill="#111827"
+                    stroke="#ffffff"
+                    strokeWidth={0.4}
+                    paintOrder="stroke"
+                  >
+                    {pageOf[sheet.cells[i]!]}
+                  </text>
+                  {assembly.binding === "spiral" ? (
+                    // Without a picture yet the page stands in its slot as the grid does. White under red: seen on any picture.
+                    <g data-testid="card-pack-spiral-zone">
+                      <line {...spiralLine(slot, assembly.edge, thumb ? turn : slot.rotated)} stroke="#ffffff" strokeWidth={0.4} />
+                      <line {...spiralLine(slot, assembly.edge, thumb ? turn : slot.rotated)} stroke="#dc2626" strokeWidth={0.22} strokeDasharray="0.7 0.45" />
+                    </g>
+                  ) : null}
+                </>
+              ) : null}
             </g>
           );
         })}
       </svg>
+      {assembly?.binding === "spiral" ? (
+        <p className="flex items-center gap-1.5 text-xs text-gray-600">
+          <span className="w-5 border-t border-dashed border-red-600" aria-hidden />
+          {p.assembly.spiralZone}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-gray-700">
         <button type="button" className={button} aria-label={p.prevSheet} disabled={at === 0} onClick={() => setPage(at - 1)}>
           <ChevronLeft className="h-4 w-4" aria-hidden />

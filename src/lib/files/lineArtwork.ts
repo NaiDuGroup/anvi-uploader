@@ -62,11 +62,13 @@ export interface LineArtworkRule {
   card?: { bleedCm: number; allowNoBleed: boolean };
   /** Whole-sheet postcards: the file prints at its real size when that is known, so one a little smaller than the sheet fits too. */
   realSize?: true;
+  /** A postcard «Пакет файлов»: every file is one design, and only the first page of a PDF would print. */
+  onePage?: true;
   /** What the size belongs to (item / snapshot / card size): an edit that keeps it keeps the old files. */
   key: string;
 }
 
-export type ArtworkProblemReason = "size" | "proportions" | "no_bleed" | "unreadable" | "low_dpi";
+export type ArtworkProblemReason = "size" | "proportions" | "no_bleed" | "unreadable" | "low_dpi" | "pages";
 
 export interface ArtworkProblem {
   fileName?: string;
@@ -81,6 +83,8 @@ export interface ArtworkProblem {
   /** «low_dpi»: what the picture gives at the needed size, and the least we take. */
   dpi?: number;
   minDpi?: number;
+  /** «pages»: how many the PDF has. */
+  pages?: number;
 }
 
 /** A stored order line or a resolved new one, in the columns' own names. */
@@ -187,7 +191,7 @@ function sheetRule(productType: string, data: unknown): LineArtworkRule | null {
     })();
   if (!trim || !(trim.widthCm > 0) || !(trim.heightCm > 0)) return null;
   const allowNoBleed = sheetProductConfig(productType).generatesMissingBleed;
-  return { size: trim, otherZoneTags: [], card: { bleedCm, allowNoBleed }, key: `${productType}:${sizeKey(trim)}:${bleedCm}` };
+  return { size: trim, otherZoneTags: [], card: { bleedCm, allowNoBleed }, ...(pc?.pack != null ? { onePage: true as const } : {}), key: `${productType}:${sizeKey(trim)}:${bleedCm}` };
 }
 
 /** The exact-size rule of a line; null when its files have no fixed size. */
@@ -263,7 +267,7 @@ export function pictureDpiAt(widthPx: number, heightPx: number, size: PrintSizeC
 export function artworkProblem(
   meta: FileMetaJson | null | undefined,
   size: PrintSizeCm,
-  rule: Pick<LineArtworkRule, "card" | "realSize">,
+  rule: Pick<LineArtworkRule, "card" | "realSize" | "onePage">,
   opts: ArtworkCheckOptions = {},
 ): ArtworkProblem | null {
   if (!meta || meta.metaStatus === "missing") return null;
@@ -274,6 +278,7 @@ export function artworkProblem(
   const page = !px && meta.widthMm && meta.heightMm ? { widthCm: meta.widthMm / 10, heightCm: meta.heightMm / 10 } : null;
   if (!px && !page) return unreadable();
 
+  if (rule.onePage && (meta.pageCount ?? 1) > 1) return { needed: size, actual: null, reason: "pages", pages: meta.pageCount! };
   if (rule.card) {
     // A print PDF: its bleed lies around the trim box, in the media box.
     const withBleed: PrintSizeCm | null =
@@ -314,6 +319,7 @@ export function artworkProblemText(problem: ArtworkProblem, text: FileMetaText, 
   const reason: ArtworkProblemReason = problem.reason ?? (problem.actual ? "size" : "proportions");
   if (reason === "unreadable") return text.check.unreadable(cm(problem.needed));
   if (reason === "low_dpi") return text.check.exactLowDpi(cm(problem.needed), problem.minDpi ?? 0, problem.dpi ?? 0);
+  if (reason === "pages") return text.check.onePage(problem.pages ?? 2);
   if (reason === "no_bleed") return text.check.exactBleed(cm(problem.needed), cm(problem.trim ?? problem.needed));
   return problem.actual ? text.check.exactSize(cm(problem.needed), cm(problem.actual)) : text.check.exactProportions(cm(problem.needed));
 }

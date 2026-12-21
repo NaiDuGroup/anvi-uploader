@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import { cardPackFromStored, cardPackPieces } from "@/lib/postcard/postcardPackDraft";
+import { PDFDocument } from "pdf-lib";
+import {
+  cardPackBackToFront,
+  cardPackFromStored,
+  cardPackFrontToBack,
+  cardPackPieces,
+  setCardPackAssembly,
+  setCardPackCopies,
+} from "@/lib/postcard/postcardPackDraft";
 import { createAdminOrderSchema, updateAdminOrderSchema } from "@/lib/validations";
-import { cardPackLineInput, cardPackRowSettings, packRowLineId, readCardPack, rowArchiveName, storedLineRun } from "./cardPackRow";
+import { cardPackLineInput, cardPackRowSettings, packRowLineId, readCardPack, rowArchiveName, rowPdfName, storedLineRun } from "./cardPackRow";
 
 const zip = (name: string, paths: string[]): File =>
   new File([zipSync(Object.fromEntries(paths.map((p) => [p, strToU8(p)])))], name, { type: "application/zip" });
@@ -57,6 +65,78 @@ describe("readCardPack", () => {
   it("says why an archive cannot be opened", async () => {
     expect(await readCardPack([new File(["x"], "a.zip")])).toEqual({ ok: false, code: "badZip" });
     expect(await readCardPack([zip("a.zip", ["a.txt"])])).toEqual({ ok: false, code: "empty" });
+  });
+});
+
+describe("a PDF of several pages", () => {
+  const pdf = async (name: string, pages: number, sizeMm: [number, number] = [214, 301]): Promise<File> => {
+    const doc = await PDFDocument.create();
+    for (let i = 0; i < pages; i++) doc.addPage([(sizeMm[0] * 72) / 25.4, (sizeMm[1] * 72) / 25.4]);
+    return new File([new Uint8Array(await doc.save())], name, { type: "application/pdf" });
+  };
+  const readPdf = async (files: File[], fallback?: Parameters<typeof readCardPack>[1]) => {
+    const r = await readCardPack(files, fallback);
+    if (!r.ok) throw new Error(r.code);
+    return r;
+  };
+
+  it("#11960: 13 designs in page order; size, weight and quantity from the order comment, the quantity to be checked", async () => {
+    const r = await readPdf([await pdf("Calendar cats.pdf", 13)], {
+      fallback: { notes: "Календарь вертикальный на а4, 7 штук, пружина сверху 200g mat" },
+    });
+    expect(r.title).toBe("Calendar cats");
+    expect(r.draft.files.map((f) => f.name)).toEqual(Array.from({ length: 13 }, (_, i) => `Calendar cats - ${String(i + 1).padStart(2, "0")}.pdf`));
+    expect(r.draft.cards.every((c) => c.back == null && c.copies === 7 && c.copiesGuessed && c.group === "")).toBe(true);
+    expect(r.names).toMatchObject({ gsm: 200, fromNotes: true });
+    expect(cardPackRowSettings(r)).toMatchObject({ presetId: "pc_a4", purpose: "other" });
+    expect(r.paperText).toContain("mat");
+    // The names win over the comment, the typed run over its number.
+    const named = await readPdf([await pdf("calendar A5 300g.pdf", 3)], { fallback: { notes: "а4, 7 штук, 200g", copies: 5 } });
+    expect(named.names).toMatchObject({ gsm: 300, fromNotes: false, size: { presetId: "pc_a5" } });
+    expect(named.draft.cards.map((c) => c.copies)).toEqual([5, 5, 5]);
+  });
+
+  it("inside an archive and next to other files: every long PDF is a set, no page is lost", async () => {
+    const bytes = async (n: number) => new Uint8Array(await (await pdf("x.pdf", n)).arrayBuffer());
+    const archive = new File([zipSync({ "job/cats.pdf": await bytes(4), "job/dogs.pdf": await bytes(3), "job/one.pdf": await bytes(1) })], "job.zip");
+    const r = await readPdf([archive]);
+    expect(r.draft.cards.map((c) => c.group)).toEqual(["", ...Array(4).fill("cats"), ...Array(3).fill("dogs")]);
+    // Two pages: a card, no set of its own.
+    const two = await readPdf([await pdf("a.pdf", 2), await pdf("b.pdf", 2)]);
+    expect(two.draft.files).toHaveLength(4);
+    expect(new Set(two.draft.cards.map((c) => c.group))).toEqual(new Set([""]));
+  });
+
+  it("names a PDF it cannot take apart; a broken one in a pack is listed, not dropped", async () => {
+    const doc = await PDFDocument.load(await (await pdf("x.pdf", 3)).arrayBuffer());
+    doc.context.trailerInfo.Encrypt = doc.context.obj({ V: 1, R: 2 });
+    const locked = new File([new Uint8Array(await doc.save({ useObjectStreams: false }))], "secret.pdf");
+    expect(await readCardPack([locked, await pdf("a.pdf", 2)])).toEqual({ ok: false, code: "pdfLocked", files: ["secret.pdf"] });
+    expect(await readCardPack([await pdf("book.pdf", 601)])).toEqual({ ok: false, code: "pdfTooLong", files: ["book.pdf"] });
+    const broken = await readPdf([new File(["x"], "bad.pdf"), await pdf("a.pdf", 2)]);
+    expect(broken.draft.files.map((f) => f.name)).toContain("bad.pdf");
+  });
+
+  it("the row of a PDF", () => {
+    expect(rowPdfName({ existingFile: { fileName: "Calendar cats.PDF" } })).toBe("Calendar cats.PDF");
+    expect(rowPdfName({ file: new File([], "a.jpg") })).toBeNull();
+    expect(rowArchiveName({ file: new File([], "a.pdf") })).toBeNull();
+  });
+
+  it("a calendar keeps one number through every correction and comes back from the order", async () => {
+    const r = await readPdf([await pdf("cats.pdf", 4)]);
+    let d = setCardPackAssembly(r.draft, { binding: "spiral", edge: "top" });
+    expect(d.cards.every((c) => c.copiesGuessed)).toBe(true);
+    d = setCardPackCopies(d, { index: 2 }, 7);
+    expect(d.cards.map((c) => [c.copies, c.copiesGuessed])).toEqual(Array(4).fill([7, undefined]));
+    d = cardPackBackToFront(cardPackFrontToBack(d, 3), d.cards[3]!.front);
+    expect(d.cards.map((c) => c.copies)).toEqual([7, 7, 7, 7]);
+    let n = 0;
+    const line = await cardPackLineInput(d, async () => ({ fileUrl: `uploads/${++n}` }));
+    expect(line.pack.assembly).toEqual({ binding: "spiral", edge: "top" });
+    const stored = line.files.map((f, i) => ({ id: `f${i}`, fileName: "fileName" in f ? f.fileName : "", fileUrl: "fileUrl" in f ? f.fileUrl : "" }));
+    expect(cardPackFromStored(line.pack, stored).assembly).toEqual({ binding: "spiral", edge: "top" });
+    expect(setCardPackAssembly(d, null)).not.toHaveProperty("assembly");
   });
 });
 
