@@ -194,6 +194,15 @@ export function photoDraftActions(cell: PhotoDraftCell, { orderId, channel }: { 
       cell.setError(null);
       return done;
     },
+    /** Before a logout: delete the uploads, keep the photos in the draft. Returns «send them up again». */
+    releaseUploads: async (): Promise<() => void> => {
+      const uploaded = cell.get().filter((d) => d.key && d.file);
+      for (const d of uploaded) patch(d.localId, { status: "uploading", progress: 0, key: undefined, uploadedAt: undefined });
+      await Promise.all(uploaded.map((d) => discardOnServer(orderId, channel, d.key!)));
+      return () => {
+        for (const d of uploaded) if (!gone(d.localId)) void upload(d.localId, d.file!);
+      };
+    },
     /**
      * Up to `max` photos as files, to attach them in the other conversation
      * (uploads are bound to one channel); their uploads here are deleted. The

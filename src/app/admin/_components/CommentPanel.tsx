@@ -15,7 +15,18 @@ import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import { OWN_BUBBLE_CLASS } from "@/components/discussions/bubbleStyles";
 import { commentAudience, recipientChips, type AudienceOrder } from "@/lib/comments/audience";
-import { afterSend, hasUnsent, isEditChanged, openingLine, type DraftReply } from "@/lib/comments/composerDrafts";
+import {
+  afterEditSaved,
+  afterSend,
+  hasUnsent,
+  isEditChanged,
+  isTooLong,
+  MESSAGE_MAX_CHARS,
+  openingLine,
+  withLiveTargets,
+  type DraftReply,
+} from "@/lib/comments/composerDrafts";
+import { refocusIfLost } from "@/lib/dialogStack";
 import { readDraft, updateDraft, useComposerDraft, useConversationOnScreen } from "@/stores/useDiscussions";
 import { resolvedLineIds, threadSummaries, type ThreadEvent, type ThreadLine } from "@/lib/comments/threads";
 import { notifyLineThreadsChanged } from "@/lib/comments/openThreadEvent";
@@ -37,7 +48,7 @@ import {
   lineLabel,
   type Lang,
 } from "./commentThreads/ThreadParts";
-import { firstNewId, NewDivider, PanelHeader, RecipientsLine } from "./discussions/PanelParts";
+import { firstNewId, NewDivider, PanelHeader, RecipientsLine, type ReadBefore } from "./discussions/PanelParts";
 import {
   AttachPhotoButton,
   DropOverlay,
@@ -87,7 +98,11 @@ interface CommentMessage {
   orderLineId?: string | null;
 }
 
-const MAX_TEXT = 1000;
+/** The server refused a message because what it answers, or its line, is deleted. */
+async function isTargetGone(res: Response): Promise<boolean> {
+  const body = (await res.clone().json().catch(() => null)) as { error?: unknown } | null;
+  return body?.error === "Reply target not found" || body?.error === "Line not found";
+}
 
 /** Message text with «@Имя» as gold chips. Plain React text nodes only — never HTML. */
 export function MentionText({
@@ -206,17 +221,16 @@ export default function CommentPanel({
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   /** Absent = a column of the page («Входящие»), nothing to close. */
   onClose?: () => void;
-  /** After each successful load (the thread is read, mentions are seen). */
-  onLoaded?: () => void;
+  /** After each successful load: this line thread is read, its mentions are seen (null = the whole order). */
+  onLoaded?: (lineId: string | null) => void;
 }) {
-  useConversationOnScreen(orderId, "comments");
   const [messages, setMessages] = useState<CommentMessage[]>([]);
   /** The first answer arrived: only then «no messages yet» may show (not while loading). */
   const [loadedOnce, setLoadedOnce] = useState(false);
   /** «Получат»: the order side of the rule (`comments/audience.ts`). */
   const [audienceOrder, setAudienceOrder] = useState<AudienceOrder | null>(null);
-  /** The reader's watermark before this visit (first answer only): «Новое» goes above what came later. */
-  const [readBefore, setReadBefore] = useState<{ orderId: string; at: string | null } | null>(null);
+  /** The reader's watermarks before this visit (first answer only): «Новое» goes above what came later. */
+  const [readBefore, setReadBefore] = useState<{ orderId: string; at: ReadBefore | null } | null>(null);
   // Threads: one per order line; null = «Весь заказ».
   const [lines, setLines] = useState<ThreadLine[]>([]);
   const [events, setEvents] = useState<ThreadEvent[]>([]);
@@ -230,8 +244,8 @@ export default function CommentPanel({
   const [openedOn] = useState(() => openingLine(readDraft(orderId, "comments"), initialLineId));
   const [activeLine, setActiveLine] = useState<string | null>(openedOn);
   /**
-   * What the next load needs to decide on `view=` (receipts): the thread on
-   * screen and what the panel shows now. Refs, so polling keeps one callback.
+   * What the next load needs: the thread on screen (`view=`, what it reads) and
+   * what the panel shows now. Refs, so polling keeps one callback.
    */
   const viewStateRef = useRef<{
     activeLine: string | null;
@@ -243,7 +257,9 @@ export default function CommentPanel({
   const [pickedLine, setPickedLine] = useState<string | null>(openedOn);
   // A waiting draft knows its line; an empty composer writes to the thread shown / picked.
   const waiting = hasUnsent(draft);
-  const targetLine = waiting && draft.lineId !== undefined ? draft.lineId : pickedLine;
+  const wantedLine = waiting && draft.lineId !== undefined ? draft.lineId : pickedLine;
+  // A line that is gone: the message goes to the whole order.
+  const targetLine = wantedLine && loadedOnce && !lines.some((l) => l.id === wantedLine) ? null : wantedLine;
   const lineUnsettled = waiting && draft.lineId === undefined;
   useEffect(() => {
     if (lineUnsettled) updateDraft(orderId, "comments", (d) => ({ ...d, lineId: pickedLine }));
@@ -309,35 +325,44 @@ export default function CommentPanel({
 
   const onLoadedRef = useRef(onLoaded);
   onLoadedRef.current = onLoaded;
-  /** The first load somebody looked at reads the order: the «Входящие» counter refreshes once. */
-  const notifiedRef = useRef(false);
+  /** The first load of a thread somebody looked at reads it: the «Входящие» counter refreshes once. */
+  const notifiedRef = useRef<string | null>(null);
+  const editGoneRef = useRef(t.inbox.editTargetGone);
+  editGoneRef.current = t.inbox.editTargetGone;
   /** The last load was made while somebody looked at the panel (only then it reads anything). */
   const lastSeenSentRef = useRef(false);
 
-  /**
-   * `&view=…&through=…` when someone is looking at the panel AND it shows a
-   * message newer than what they have seen there (else nothing: no write).
-   * Before the first answer: the view only (the server caps it by what it returns).
-   */
-  const viewParams = useCallback((): string => {
-    if (!readerIsAttending()) return "";
-    const st = viewStateRef.current;
-    // A line that is gone shows «Весь заказ» (the server falls back the same way).
-    const view = st.activeLine && (!st.lineIds || st.lineIds.includes(st.activeLine)) ? st.activeLine : null;
-    const viewParam = `&view=${encodeURIComponent(view ?? "all")}`;
-    if (!st.lineIds) return viewParam;
-    if (!st.meId) return "";
-    const through = viewWatermarkToSend({ reads: st.reads, meId: st.meId, view, messages: st.messages });
-    return through ? `${viewParam}&through=${encodeURIComponent(through)}` : "";
+  /** The thread on screen. A line that is gone shows «Весь заказ» (the server falls back the same way). */
+  const viewOnScreen = useCallback((): string | null => {
+    const { activeLine: line, lineIds } = viewStateRef.current;
+    return line && (!lineIds || lineIds.includes(line)) ? line : null;
   }, []);
+  /** Someone looks at a message they have not seen there yet (a load was made while they were away). */
+  const unseenOnScreen = useCallback((): boolean => {
+    const { reads, meId, messages } = viewStateRef.current;
+    if (!meId || !readerIsAttending()) return false;
+    return viewWatermarkToSend({ reads, meId, view: viewOnScreen(), messages }) !== null;
+  }, [viewOnScreen]);
 
-  const fetchComments = useCallback(async () => {
+  /** Loads by the order they were started; one older than what is on screen is not drawn. */
+  const loadsRef = useRef({ started: 0, applied: 0 });
+  /** A message was sent, changed or deleted here: loads already on their way do not know it. */
+  const outdateLoads = () => {
+    loadsRef.current.applied = ++loadsRef.current.started;
+  };
+
+  const fetchComments = useCallback(async (): Promise<void> => {
+    const turn = ++loadsRef.current.started;
     try {
-      // Read only while someone is looking at the panel (as in the client chat).
+      // Read only while someone is looking at the panel (as in the client chat): the thread shown, no other.
       const attending = readerIsAttending();
       lastSeenSentRef.current = attending;
-      const res = await fetch(`/api/orders/${orderId}/comments?threads=1&seen=${attending ? 1 : 0}${viewParams()}`);
+      const view = viewOnScreen();
+      const reading = attending ? `seen=1&view=${encodeURIComponent(view ?? "all")}` : "seen=0";
+      const res = await fetch(`/api/orders/${orderId}/comments?threads=1&${reading}`);
       if (res.ok) {
+        if (turn < loadsRef.current.applied) return;
+        loadsRef.current.applied = turn;
         const data = (await res.json()) as {
           comments: CommentMessage[];
           lines: ThreadLine[];
@@ -345,7 +370,7 @@ export default function CommentPanel({
           reads?: ThreadReads;
           firstSeen?: FirstSeen;
           audience?: AudienceOrder;
-          readBefore?: string | null;
+          readBefore?: ReadBefore;
         };
         setMessages(data.comments);
         setLoadedOnce(true);
@@ -355,22 +380,25 @@ export default function CommentPanel({
         setEvents(data.events);
         setReads(data.reads ?? {});
         setFirstSeen(data.firstSeen ?? {});
-        viewStateRef.current.lineIds = data.lines.map((l) => l.id);
-        // The comment being edited was deleted meanwhile: nothing left to save.
-        updateDraft(orderId, "comments", (d) =>
-          d.edit && !data.comments.some((c) => c.id === d.edit!.id) ? { ...d, edit: null } : d,
-        );
+        const lineIds = new Set(data.lines.map((l) => l.id));
+        viewStateRef.current.lineIds = [...lineIds];
+        // What the unsent message answers or changes may be deleted by now: its text stays.
+        const commentIds = new Set(data.comments.map((c) => c.id));
+        const { edit: open } = readDraft(orderId, "comments");
+        if (isEditChanged(open) && !commentIds.has(open!.id)) setActionError(editGoneRef.current);
+        updateDraft(orderId, "comments", (d) => withLiveTargets(d, commentIds, lineIds));
         if (!attending) return;
-        onLoadedRef.current?.();
-        if (!notifiedRef.current) {
-          notifiedRef.current = true;
+        const read = view && lineIds.has(view) ? view : null;
+        onLoadedRef.current?.(read);
+        if (notifiedRef.current !== (read ?? "all")) {
+          notifiedRef.current = read ?? "all";
           notifyInboxCountChanged();
         }
       }
     } catch {
       /* ignore polling errors */
     }
-  }, [orderId, viewParams]);
+  }, [orderId, viewOnScreen]);
 
   const workshopToken = t.inbox.workshopToken;
   type MentionOption = { kind: "group"; name: string } | { kind: "user"; user: MentionCandidate };
@@ -413,7 +441,6 @@ export default function CommentPanel({
   const startMention = () => {
     const el = inputRef.current;
     const next = openMentionAt(text, el?.selectionStart ?? text.length);
-    if (next.text.length > MAX_TEXT) return;
     setText(next.text);
     requestAnimationFrame(() => {
       el?.focus();
@@ -440,11 +467,10 @@ export default function CommentPanel({
     fetchComments();
   }, [fetchComments]);
 
-  // Pause refresh while the user is mid-edit so we don't clobber their
-  // unsaved draft with a server snapshot. Same goes for the destructive
-  // confirm prompt — the row is about to disappear either way. Also paused
-  // in a hidden/idle tab so the database can sleep.
-  useIdlePolling(fetchComments, 5000, { enabled: !editingId && !confirmDeleteId });
+  // Also during an edit (its text is in the draft, a load does not touch it): no notice tells about
+  // a message of the open thread, so it must appear here. Paused in a hidden / idle tab so the
+  // database can sleep.
+  useIdlePolling(fetchComments, 5000);
 
   // Opens at the newest message and stays there while photos load (unless the reader scrolled up).
   const lang = (["ru", "ro", "en"].includes(locale) ? locale : "ru") as Lang;
@@ -477,9 +503,12 @@ export default function CommentPanel({
 
   const onActiveLineChangeRef = useRef(onActiveLineChange);
   onActiveLineChangeRef.current = onActiveLineChange;
+  // Before the first answer the lines are not known: the thread asked for is not «gone» yet.
+  const shownLine = loadedOnce ? effectiveActive : activeLine;
+  useConversationOnScreen(orderId, "comments", shownLine);
   useEffect(() => {
-    onActiveLineChangeRef.current?.(effectiveActive);
-  }, [effectiveActive]);
+    onActiveLineChangeRef.current?.(shownLine);
+  }, [shownLine]);
 
   Object.assign(viewStateRef.current, { activeLine, messages, reads, meId });
 
@@ -495,9 +524,9 @@ export default function CommentPanel({
   useEffect(
     () =>
       onReaderInput(() => {
-        if (viewParams() || (!lastSeenSentRef.current && readerIsAttending())) void fetchComments();
+        if (unseenOnScreen() || (!lastSeenSentRef.current && readerIsAttending())) void fetchComments();
       }),
-    [viewParams, fetchComments],
+    [unseenOnScreen, fetchComments],
   );
 
   // Receipts: under the last message shown and under every message with @mentions.
@@ -564,8 +593,9 @@ export default function CommentPanel({
   }, [editingId]);
 
   const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
+  const tooLong = isTooLong(text);
   const canSend =
-    (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
+    (text.trim().length > 0 || photos.readyCount > 0) && !tooLong && !photos.uploading && !photos.failed && !sending;
 
   const handleSend = async () => {
     const trimmed = text.trim();
@@ -594,18 +624,24 @@ export default function CommentPanel({
       if (res.ok) {
         const msg: CommentMessage = await res.json();
         stick.forceNext();
-        setMessages((prev) => [...prev, msg]);
+        outdateLoads();
+        // A load may have brought it already.
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
         // Answered: «Входящие» (list + counters) and the nav counter refresh now.
         notifyInboxCountChanged();
         // On the store, not on this panel: it may be closed by now.
         updateMyDraft((d) => afterSend(d, sent));
         setMention(null);
         photos.clear();
-        // A message in a resolved line thread reopened it: pick up the new state.
-        if (msg.orderLineId && resolvedLines.has(msg.orderLineId)) void fetchComments();
+        // The new state: a resolved line thread is open again, the writer takes part in the order.
+        void fetchComments();
       } else if (res.status === 409) {
         setActionError(t.inbox.photoAlreadySent);
         photos.clear();
+      } else if (res.status === 400 && (await isTargetGone(res))) {
+        // Deleted since the last load: a new one takes it out of the draft.
+        await fetchComments();
+        setActionError(t.inbox.sendTargetGone);
       } else {
         setActionError(await friendlyErrorText(res, locale));
       }
@@ -613,6 +649,8 @@ export default function CommentPanel({
       setActionError(await friendlyErrorText(null, locale));
     } finally {
       updateMyDraft((d) => (d.sending ? { ...d, sending: false } : d));
+      // Sent by the button: on to the next message (no keyboard over the messages on a phone).
+      if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => refocusIfLost(inputRef.current));
     }
   };
 
@@ -640,7 +678,7 @@ export default function CommentPanel({
     if (!editingId) return;
     const trimmed = editText.trim();
     const original = messages.find((m) => m.id === editingId);
-    if ((!trimmed && !original?.attachments?.length) || savingEdit) return;
+    if ((!trimmed && !original?.attachments?.length) || savingEdit || isTooLong(editText)) return;
     if (original && original.text === trimmed) {
       cancelEdit();
       return;
@@ -655,8 +693,13 @@ export default function CommentPanel({
       });
       if (res.ok) {
         const updated: CommentMessage = await res.json();
+        outdateLoads();
         setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-        cancelEdit();
+        // `editText`: what was sent. What was typed since stays in the open edit.
+        updateMyDraft((d) => afterEditSaved(d, updated.id, editText, updated.text));
+      } else if (res.status === 404) {
+        // Deleted since the last load: a new one moves the text to the composer and says so.
+        await fetchComments();
       } else {
         setActionError(await friendlyErrorText(res, locale));
       }
@@ -677,6 +720,7 @@ export default function CommentPanel({
         { method: "DELETE" },
       );
       if (res.ok) {
+        outdateLoads();
         setMessages((prev) => prev.filter((m) => m.id !== confirmDeleteId));
         setConfirmDeleteId(null);
       } else {
@@ -718,6 +762,7 @@ export default function CommentPanel({
 
   const roleLabel = (role: string) => roleLabelFor(role, t);
   const staffNames = staff.map((s) => s.name);
+  const tooLongText = (s: string) => t.inbox.textTooLong(s.trim().length, MESSAGE_MAX_CHARS);
 
   return (
       <div
@@ -835,10 +880,10 @@ export default function CommentPanel({
                           if (!isEditChanged(edit)) cancelEdit();
                         }
                       }}
-                      maxLength={1000}
                       rows={2}
                       className="rounded-2xl border border-gold/40 bg-white px-3.5 py-2 text-sm leading-relaxed focus:outline-none focus:ring-1 focus:ring-gold resize-y min-h-[44px]"
                     />
+                    <SendBlockedHint reason={isTooLong(editText) ? tooLongText(editText) : null} />
                     <div className={`flex gap-2 ${msg.isOwn ? "justify-end" : "justify-start"}`}>
                       <Button
                         size="sm"
@@ -852,7 +897,7 @@ export default function CommentPanel({
                       <Button
                         size="sm"
                         onClick={handleSaveEdit}
-                        disabled={(!editText.trim() && !msg.attachments?.length) || savingEdit}
+                        disabled={(!editText.trim() && !msg.attachments?.length) || savingEdit || isTooLong(editText)}
                         className="h-7 text-xs px-2 gap-1"
                       >
                         <Check className="w-3 h-3" />
@@ -1131,7 +1176,6 @@ export default function CommentPanel({
             }}
             placeholder={t.admin.commentPlaceholder}
             title={`${t.inbox.mentionHint} · ${t.inbox.photoPasteHint}`}
-            maxLength={MAX_TEXT}
             data-discussion-composer=""
             role="combobox"
             aria-autocomplete="list"
@@ -1143,7 +1187,7 @@ export default function CommentPanel({
             <Send className="w-4 h-4" />
           </Button>
         </div>
-        <SendBlockedHint reason={photos.blockedReason} className="-mt-2 px-4 pb-1 text-right" />
+        <SendBlockedHint reason={tooLong ? tooLongText(text) : photos.blockedReason} className="-mt-2 px-4 pb-1 text-right" />
       </div>
   );
 }

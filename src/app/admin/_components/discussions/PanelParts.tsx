@@ -97,13 +97,19 @@ export function NewDivider({ label }: { label: string }) {
   );
 }
 
-/** Id of the first message the reader has not seen: newer than their watermark before this visit, not their own. */
+/** The reader's watermarks before this visit: of the whole conversation, and of line threads read on their own. */
+export type ReadBefore = { order: string | null; lines?: Readonly<Record<string, string>> };
+
+/** Id of the first message the reader has not seen before this visit, not their own (never been here: no divider). */
 export function firstNewId(
-  messages: readonly { id: string; createdAt: string; isOwn: boolean }[],
-  readBefore: string | null,
+  messages: readonly { id: string; createdAt: string; isOwn: boolean; orderLineId?: string | null }[],
+  before: ReadBefore | null,
 ): string | null {
-  if (!readBefore) return null;
-  return messages.find((m) => !m.isOwn && m.createdAt > readBefore)?.id ?? null;
+  const lines = before?.lines ?? {};
+  if (!before || (!before.order && Object.keys(lines).length === 0)) return null;
+  const isNew = (m: { createdAt: string; orderLineId?: string | null }) =>
+    m.createdAt > (before.order ?? "") && m.createdAt > ((m.orderLineId && lines[m.orderLineId]) || "");
+  return messages.find((m) => !m.isOwn && isNew(m))?.id ?? null;
 }
 
 /** «Получат: Виктор · цех  + отметить» — who is notified if the message goes now. */

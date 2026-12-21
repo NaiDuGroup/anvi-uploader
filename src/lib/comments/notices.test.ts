@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { InboxNotice } from "./inbox";
-import { EMPTY_NOTICE_STATE, inboxHref, nextNoticeState, stableRows, type NoticeState } from "./notices";
+import type { InboxItem, InboxNotice } from "./inbox";
+import { EMPTY_NOTICE_STATE, inboxHref, nextNoticeState, rowAfterReading, rowThread, stableRows, type NoticeState } from "./notices";
 
 const T = (sec: number) => new Date(Date.UTC(2026, 11, 21, 10, 0, sec)).toISOString();
 const msg = (id: string, sec: number, o: Partial<InboxNotice> = {}): InboxNotice => ({
@@ -62,6 +62,16 @@ describe("notice after a poll", () => {
     expect(nextNoticeState(r.state, poll(140, msg("here", 110, { orderId: "o1" }))).fresh).toEqual([]);
   });
 
+  it("one line's thread on screen: a message of another line rings, «Весь заказ» shows them all", () => {
+    const first = nextNoticeState(EMPTY_NOTICE_STATE, poll(100)).state;
+    const news = poll(120, msg("two", 111, { orderId: "o1", orderLineId: "l2" }), msg("one", 110, { orderId: "o1", orderLineId: "l1" }));
+    const shown = (lineId: string | null) => ({ open: [{ orderId: "o1", channel: "comments" as const, lineId }] });
+    expect(ids(nextNoticeState(first, news, shown("l1")).fresh)).toEqual(["two"]);
+    expect(ids(nextNoticeState(first, news, shown(null)).fresh)).toEqual([]);
+    const whole = poll(120, msg("whole", 111, { orderId: "o1" }));
+    expect(ids(nextNoticeState(first, whole, shown("l1")).fresh)).toEqual(["whole"]);
+  });
+
   it("several at once: the newest first, the rest counted; one more joins the visible notice", () => {
     const first = nextNoticeState(EMPTY_NOTICE_STATE, poll(100)).state;
     const r = nextNoticeState(first, poll(120, msg("c", 118), msg("b", 115), msg("a", 110)));
@@ -110,6 +120,54 @@ describe("where «Ответить» goes", () => {
       "/admin/inbox?tab=me&order=o1&channel=comments&line=l2",
     );
     expect(inboxHref({ orderId: "o1", channel: "client", orderLineId: null })).toBe("/admin/inbox?tab=me&order=o1&channel=client");
+  });
+});
+
+describe("a row of «Входящие» and the threads of its order", () => {
+  const row = (o: Partial<InboxItem>): InboxItem => ({
+    key: "me:o1",
+    tab: "me",
+    orderId: "o1",
+    orderNumber: 1,
+    clientName: null,
+    isDealerOrder: false,
+    channel: "comments",
+    authorName: "Виктор",
+    authorRole: "workshop",
+    snippet: "",
+    photoCount: 0,
+    at: T(1),
+    unread: true,
+    unreadComments: 1,
+    unreadClientMessages: 0,
+    orderLineId: "l1",
+    unreadThreads: ["l1"],
+    ...o,
+  });
+  it("opens the line of its message, «Весь заказ» when something waits in another thread", () => {
+    expect(rowThread(row({}))).toBe("l1");
+    expect(rowThread(row({ unread: false, unreadThreads: [] }))).toBe("l1");
+    expect(rowThread(row({ unreadThreads: ["l1", "l2"] }))).toBeNull();
+    expect(rowThread(row({ unreadThreads: ["l1", null] }))).toBeNull();
+    expect(rowThread(row({ orderLineId: null, unreadThreads: [null] }))).toBeNull();
+    expect(rowThread(row({ channel: "client", orderLineId: null, unreadThreads: ["l2"] }))).toBeNull();
+  });
+  it("turns read only when nothing for the reader is left in the order", () => {
+    const seen = (lineId: string | null) => ({ channel: "comments" as const, lineId });
+    const chat = { channel: "client" as const };
+    expect(rowAfterReading(row({}), seen("l1")).unread).toBe(false);
+    const two = rowAfterReading(row({ unreadThreads: ["l1", null] }), seen("l1"));
+    expect(two).toMatchObject({ unread: true, unreadThreads: [null] });
+    expect(rowAfterReading(two, seen(null)).unread).toBe(false);
+    const both = row({ unreadClientMessages: 2 });
+    expect(rowAfterReading(both, seen(null)).unread).toBe(true);
+    expect(rowAfterReading(rowAfterReading(both, chat), seen("l1")).unread).toBe(false);
+  });
+  it("rows of the other tabs: read with the conversation they open, not with one thread of it", () => {
+    const all = row({ tab: "unread", orderLineId: null, unreadThreads: undefined });
+    expect(rowAfterReading(all, { channel: "comments", lineId: "l1" }).unread).toBe(true);
+    expect(rowAfterReading(all, { channel: "client" }).unread).toBe(true);
+    expect(rowAfterReading(all, { channel: "comments", lineId: null }).unread).toBe(false);
   });
 });
 

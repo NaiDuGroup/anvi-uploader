@@ -1,4 +1,4 @@
-import type { InboxNotice, InboxPulse } from "./inbox";
+import type { InboxItem, InboxNotice, InboxPulse } from "./inbox";
 
 /**
  * Which notice the corner shows after a poll of `/api/inbox/counts` (pure, no
@@ -25,7 +25,16 @@ export type NoticeState = {
 
 export const EMPTY_NOTICE_STATE: NoticeState = { polledAt: null, knownKeys: new Set(), pending: [] };
 
-export type Conversation = { orderId: string; channel: "comments" | "client" };
+/** What a panel shows. `lineId`: only that line's thread; none = all of the conversation. */
+export type Conversation = { orderId: string; channel: "comments" | "client"; lineId?: string | null };
+
+/** Is the message among those on screen? One of another line's thread is not. */
+export function isOnScreen(
+  n: Pick<InboxNotice, "orderId" | "channel" | "orderLineId">,
+  open: readonly Conversation[],
+): boolean {
+  return open.some((o) => o.orderId === n.orderId && o.channel === n.channel && (!o.lineId || o.lineId === n.orderLineId));
+}
 
 /**
  * The next state after an answer. `fresh` = messages that came since the last
@@ -39,7 +48,7 @@ export function nextNoticeState(
   pulse: Pick<InboxPulse, "notices" | "now">,
   opts: { shownElsewhere?: ReadonlySet<string>; open?: readonly Conversation[] } = {},
 ): { state: NoticeState; fresh: InboxNotice[] } {
-  const isOpen = (n: InboxNotice) => (opts.open ?? []).some((o) => o.orderId === n.orderId && o.channel === n.channel);
+  const isOpen = (n: InboxNotice) => isOnScreen(n, opts.open ?? []);
   const since = state.polledAt === null ? Infinity : Date.parse(state.polledAt) - NOTICE_OVERLAP_MS;
   const fresh = pulse.notices.filter(
     (n) => !state.knownKeys.has(n.key) && Date.parse(n.at) > since && !opts.shownElsewhere?.has(n.key) && !isOpen(n),
@@ -65,6 +74,28 @@ export function inboxHref(n: Pick<InboxNotice, "orderId" | "channel" | "orderLin
   const p = new URLSearchParams({ tab: "me", order: n.orderId, channel: n.channel });
   if (n.orderLineId) p.set("line", n.orderLineId);
   return `/admin/inbox?${p.toString()}`;
+}
+
+/**
+ * Thread a row of «Входящие» opens: the one of its message, or «Весь заказ»
+ * when another thread holds something unread too — nothing stays hidden.
+ */
+export function rowThread(i: Pick<InboxItem, "channel" | "orderLineId" | "unreadThreads">): string | null {
+  if (i.channel !== "comments") return null;
+  const line = i.orderLineId ?? null;
+  return (i.unreadThreads ?? []).some((t) => t !== line) ? null : line;
+}
+
+/** The order's row right after `seen` was read (the next answer of the server says the same). */
+export function rowAfterReading(i: InboxItem, seen: Pick<Conversation, "channel" | "lineId">): InboxItem {
+  if (!i.unread) return i;
+  // One row per message or per conversation: read with the conversation it opens.
+  if (!i.unreadThreads) return i.channel === seen.channel && !seen.lineId ? { ...i, unread: false } : i;
+  const next =
+    seen.channel === "client"
+      ? { ...i, unreadClientMessages: 0 }
+      : { ...i, unreadThreads: seen.lineId ? i.unreadThreads.filter((t) => t !== seen.lineId) : [] };
+  return { ...next, unread: next.unreadThreads!.length > 0 || next.unreadClientMessages > 0 };
 }
 
 /**

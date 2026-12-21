@@ -5,11 +5,12 @@ vi.mock("@/components/discussions/preparePhoto", () => ({
 }));
 
 import { inboxRu } from "@/lib/i18n/inbox/ru";
+import { isTooLong } from "@/lib/comments/composerDrafts";
 import { DISCUSSION_PHOTOS_PER_MESSAGE, PENDING_PHOTO_MAX_AGE_MS } from "@/lib/discussions/photos";
 import {
   bindDiscussionsTo,
-  discardAllDrafts,
   draftPhotoActions,
+  logoutWithDrafts,
   moveDraftToComments,
   readDraft,
   updateDraft,
@@ -127,13 +128,40 @@ describe("unsent messages in the store", () => {
     expect(readDraft(ORDER, "client").text).toBe("");
   });
 
-  it("logout deletes everything, uploads too", async () => {
+  it("a moved text over the limit is moved whole", () => {
+    updateDraft(ORDER, "comments", (d) => ({ ...d, text: "а".repeat(700) }));
+    updateDraft(ORDER, "client", (d) => ({ ...d, text: "б".repeat(700) }));
+    moveDraftToComments(ORDER, inboxRu);
+    const { text } = readDraft(ORDER, "comments");
+    expect(text).toBe(`${"а".repeat(700)} ${"б".repeat(700)}`);
+    expect(isTooLong(text)).toBe(true);
+  });
+
+  it("logout deletes everything; the uploads while the session still lives", async () => {
     draftPhotoActions(ORDER, "comments").addFiles([photo("a.png")], inboxRu);
     await settle();
     updateDraft(ORDER, "client", (d) => ({ ...d, text: "клиенту" }));
-    await discardAllDrafts();
+    let gone = 0;
+    await logoutWithDrafts(async () => {
+      gone = discarded.length;
+      return new Response("{}");
+    });
+    expect(gone).toBe(1);
     expect(useDiscussions.getState().drafts).toEqual({});
-    expect(discarded).toHaveLength(1);
+  });
+
+  it("a logout that failed loses nothing: the text stays, the photo is sent up again", async () => {
+    draftPhotoActions(ORDER, "comments").addFiles([photo("a.png")], inboxRu);
+    await settle();
+    const first = readDraft(ORDER, "comments").photos[0].key;
+    updateDraft(ORDER, "comments", (d) => ({ ...d, text: "не потеряйся" }));
+    for (const answer of [new Response("{}", { status: 500 }), null]) {
+      expect((await logoutWithDrafts(async () => answer))?.ok ?? false).toBe(false);
+      await settle();
+      const d = readDraft(ORDER, "comments");
+      expect(d).toMatchObject({ text: "не потеряйся", photos: [{ status: "done", fileName: "a.png" }] });
+      expect(d.photos[0].key).not.toBe(first);
+    }
   });
 
   it("another user in the same tab sees nothing of the previous one", () => {

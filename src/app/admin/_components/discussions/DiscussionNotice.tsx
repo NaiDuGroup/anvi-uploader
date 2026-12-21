@@ -6,7 +6,7 @@ import { X } from "lucide-react";
 import { ClientChatIcon } from "@/components/discussions/channelIcons";
 import { FULL_SCREEN_WINDOW_QUERY, ORDER_COLUMN_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import type { InboxNotice } from "@/lib/comments/inbox";
-import { inboxHref } from "@/lib/comments/notices";
+import { inboxHref, isOnScreen } from "@/lib/comments/notices";
 import { getInitials } from "@/lib/initials";
 import { playNotificationSound } from "@/lib/notificationSound";
 import { isEditorPage, pageHoldsInput } from "@/lib/unsavedInput";
@@ -31,12 +31,22 @@ export function DiscussionNotice() {
   const fullScreen = useMediaQuery(FULL_SCREEN_WINDOW_QUERY);
   const wide = useMediaQuery(ORDER_COLUMN_QUERY);
   // Opened meanwhile: nothing to announce about that conversation any more.
-  const live = pending.filter((n) => !reading.some((c) => c.orderId === n.orderId && c.channel === n.channel));
-  const newest = live[0];
+  const live = pending.filter((n) => !isOnScreen(n, reading));
   // Only a window that covers the whole screen holds the notice back; it comes when that is closed.
-  if (!newest || (fullScreen && windowOpen)) return null;
-  // Below the three-column width a conversation ends in this corner: the notice stands above its composer.
-  return <NoticeCard key={newest.key} notice={newest} more={live.length - 1} raised={!wide && reading.length > 0} />;
+  const newest = fullScreen && windowOpen ? undefined : live[0];
+  const { t } = useLanguageStore();
+  return (
+    <>
+      {/* Always in the page: a screen reader announces a text put into it, not a region that appears with its text. */}
+      <p role="status" className="sr-only" data-testid="discussion-notice-live">
+        {newest
+          ? `${t.inbox.noticeLabel}. ${newest.authorName}, #${String(newest.orderNumber).padStart(4, "0")}: ${newest.snippet || t.inbox.photo(newest.photoCount)}`
+          : ""}
+      </p>
+      {/* Below the three-column width a conversation ends in this corner: the notice stands above its composer. */}
+      {newest ? <NoticeCard key={newest.key} notice={newest} more={live.length - 1} raised={!wide && reading.length > 0} /> : null}
+    </>
+  );
 }
 
 function NoticeCard({ notice, more, raised }: { notice: InboxNotice; more: number; raised: boolean }) {
@@ -80,7 +90,7 @@ function NoticeCard({ notice, more, raised }: { notice: InboxNotice; more: numbe
   };
   return (
     <div
-      role="status"
+      role="group"
       aria-label={t.inbox.noticeLabel}
       data-testid="discussion-notice"
       onMouseEnter={() => setHeld(true)}

@@ -27,7 +27,8 @@ import {
 import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
 import { formatClockTime, lastMessageId } from "@/lib/comments/readReceipts";
 import { chatSeenQuery, onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
-import { afterSend } from "@/lib/comments/composerDrafts";
+import { afterSend, isTooLong, MESSAGE_MAX_CHARS } from "@/lib/comments/composerDrafts";
+import { refocusIfLost } from "@/lib/dialogStack";
 import { useComposerDraft, useConversationOnScreen } from "@/stores/useDiscussions";
 import { firstNewId, NewDivider, PanelHeader } from "./discussions/PanelParts";
 
@@ -58,7 +59,7 @@ export default function ClientMessagePanel({
   /** Absent = a column of the page («Входящие»), nothing to close. */
   onClose?: () => void;
   /** After each successful load (the chat is read). */
-  onLoaded?: () => void;
+  onLoaded?: (lineId: null) => void;
   /** Shown under the header (narrow layout: the order card). */
   topSlot?: ReactNode;
   /**
@@ -125,7 +126,7 @@ export default function ClientMessagePanel({
         setReadBefore((cur) => (cur?.orderId === orderId ? cur : { orderId, at: data.readBefore ?? null }));
         setLoadedOnce(true);
         if (!attending) return;
-        onLoadedRef.current?.();
+        onLoadedRef.current?.(null);
         if (!notifiedRef.current) {
           notifiedRef.current = true;
           notifyInboxCountChanged();
@@ -156,8 +157,9 @@ export default function ClientMessagePanel({
   const stick = useStickToBottom(scrollRef, messages.length, orderId);
 
   const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
+  const tooLong = isTooLong(text);
   const canSend =
-    (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
+    (text.trim().length > 0 || photos.readyCount > 0) && !tooLong && !photos.uploading && !photos.failed && !sending;
 
   const handleSend = async (opts: { confirmed?: boolean } = {}) => {
     const trimmed = text.trim();
@@ -190,7 +192,8 @@ export default function ClientMessagePanel({
       if (res.ok) {
         const msg = (await res.json()) as ClientMessage;
         stick.forceNext();
-        setMessages((prev) => [...prev, msg]);
+        // A load may have brought it already.
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
         // Answered: «Входящие» (list + counters) and the nav counter refresh now.
         notifyInboxCountChanged();
         // On the store, not on this panel: it may be closed by now.
@@ -206,6 +209,8 @@ export default function ClientMessagePanel({
       setSendError(await friendlyErrorText(null, locale));
     } finally {
       updateMyDraft((d) => (d.sending ? { ...d, sending: false } : d));
+      // Sent by the button: on to the next message (no keyboard over the messages on a phone).
+      if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => refocusIfLost(inputRef.current));
     }
   };
 
@@ -215,7 +220,7 @@ export default function ClientMessagePanel({
   // New = the client's messages (a colleague's answer is not news here).
   const newId = firstNewId(
     messages.map((m) => ({ id: m.id, createdAt: m.createdAt, isOwn: m.isStaff })),
-    readBefore?.orderId === orderId ? readBefore.at : null,
+    readBefore?.orderId === orderId ? { order: readBefore.at } : null,
   );
 
   return (
@@ -395,7 +400,6 @@ export default function ClientMessagePanel({
             }}
             placeholder={t.inbox.clientChatComposer}
             aria-label={t.inbox.clientChatComposer}
-            maxLength={1000}
             data-discussion-composer=""
             className={cn(
               "flex-1 rounded-lg border-2 bg-white px-3 py-2 text-sm placeholder:text-gray-500 focus:outline-none focus:ring-1",
@@ -406,7 +410,7 @@ export default function ClientMessagePanel({
             <Send className="h-4 w-4" />
           </Button>
         </div>
-        <SendBlockedHint reason={photos.blockedReason} className="-mt-2 px-4 pb-2 text-right" />
+        <SendBlockedHint reason={tooLong ? t.inbox.textTooLong(text.trim().length, MESSAGE_MAX_CHARS) : photos.blockedReason} className="-mt-2 px-4 pb-2 text-right" />
       </div>
   );
 }

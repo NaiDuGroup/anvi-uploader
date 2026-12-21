@@ -154,6 +154,12 @@ export type InboxDictionary = {
   photoFixFailed: string;
   /** Sent twice at the same moment (409). */
   photoAlreadySent: string;
+  /** Over the limit of one message: `n` of `max` characters. */
+  textTooLong: (n: number, max: number) => string;
+  /** The answered comment / the line was deleted while the message was written. */
+  sendTargetGone: string;
+  /** The comment being changed was deleted: the changed text moved to the composer. */
+  editTargetGone: string;
   photoOpen: string;
   viewerClose: string;
   viewerPrev: string;

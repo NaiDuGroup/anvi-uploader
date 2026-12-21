@@ -2,6 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Calculator,
@@ -38,8 +39,9 @@ import { useIdlePolling } from "@/hooks/useIdlePolling";
 import AdminFooter, { hasFixedBottomBar, isFullScreenPage } from "./AdminFooter";
 import { AdminMobileNav, type AdminMobileNavEntry } from "./AdminMobileNav";
 import { CORPORATE_COUNT_CHANGED_EVENT } from "../(protected)/shop/corporate-requests/corporateUi";
+import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { INBOX_COUNT_CHANGED_EVENT } from "@/lib/comments/inboxEvents";
-import { bindDiscussionsTo, discardAllDrafts } from "@/stores/useDiscussions";
+import { bindDiscussionsTo, logoutWithDrafts } from "@/stores/useDiscussions";
 import { useInboxPulse } from "@/stores/useInboxPulse";
 import { DiscussionHost } from "./discussions/DiscussionHost";
 import { DiscussionNotice } from "./discussions/DiscussionNotice";
@@ -113,7 +115,7 @@ export default function AdminAppShell({
   const pathname = usePathname();
   const boardPage: boolean = pathname?.startsWith("/admin/workshop-board") ?? false;
   const router = useRouter();
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
   const [isPending, startTransition] = useTransition();
   const headerRef = useRef<HTMLElement>(null);
   const isWorkshop = user.role === "workshop";
@@ -277,10 +279,10 @@ export default function AdminAppShell({
     );
 
   const handleLogout = async () => {
-    // Before the session ends: deleting the photos of unsent messages needs it.
-    await discardAllDrafts();
-    await fetch("/api/auth/logout", { method: "POST" });
-    window.location.href = "/admin/login";
+    const res = await logoutWithDrafts(() => fetch("/api/auth/logout", { method: "POST" }).catch(() => null));
+    if (res?.ok) window.location.href = "/admin/login";
+    // Still signed in: the page and the unsent messages stay.
+    else toast.error(await friendlyErrorText(res, locale));
   };
 
   const navigate = (href: string) => {

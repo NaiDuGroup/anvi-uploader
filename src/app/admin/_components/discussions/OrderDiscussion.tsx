@@ -29,7 +29,6 @@ export function OrderDiscussion({
   onClose,
   onLoaded,
   onMoveToComments,
-  onViewerChange,
   onLineChange,
 }: {
   orderId: string;
@@ -40,12 +39,10 @@ export function OrderDiscussion({
   className?: string;
   /** Absent = a part of the page («Входящие» on a wide screen). */
   onClose?: () => void;
-  /** After each successful load of the messages (they are read). */
-  onLoaded?: () => void;
+  /** After each successful load of the messages: those of this line thread are read (null = all of them). */
+  onLoaded?: (lineId: string | null) => void;
   /** «Перенести в комментарии»: the draft is in the comments already, the owner shows them. */
   onMoveToComments: () => void;
-  /** The file viewer opened / closed above the discussion (Esc belongs to it). */
-  onViewerChange?: (open: boolean) => void;
   /** Line thread on screen (null = «Весь заказ»): the owner can draw the panel again on the same one. */
   onLineChange?: (lineId: string | null) => void;
 }) {
@@ -56,10 +53,6 @@ export function OrderDiscussion({
   const [lineRequest, setLineRequest] = useState<{ lineId: string | null; n: number } | null>(null);
   const [file, setFile] = useState<{ id: string; name: string } | null>(null);
 
-  const showFile = (f: { id: string; name: string } | null) => {
-    setFile(f);
-    onViewerChange?.(f !== null);
-  };
   const internal = channel === "comments";
   const contextProps = {
     state: context,
@@ -67,7 +60,7 @@ export function OrderDiscussion({
     onPickLine: internal
       ? (lineId: string | null) => setLineRequest((r) => ({ lineId, n: (r?.n ?? 0) + 1 }))
       : undefined,
-    onOpenFile: showFile,
+    onOpenFile: setFile,
   };
   const number = context.data?.order.orderNumber ?? orderNumber;
   const shared = {
@@ -108,7 +101,7 @@ export function OrderDiscussion({
         />
       )}
       {columns ? <OrderContextColumn {...contextProps} /> : null}
-      {file ? <FileLightbox fileId={file.id} fileName={file.name} onClose={() => showFile(null)} /> : null}
+      {file ? <FileLightbox fileId={file.id} fileName={file.name} onClose={() => setFile(null)} /> : null}
     </div>
   );
 }

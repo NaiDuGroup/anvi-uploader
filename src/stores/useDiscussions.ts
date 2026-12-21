@@ -41,7 +41,7 @@ interface DiscussionsState {
   drafts: Readonly<Record<string, ComposerDraft>>;
   /** Whose drafts these are: another user in the same tab never sees them. */
   ownerId: string | null;
-  /** Conversations on screen now (a window, «Входящие»): no notice about them. */
+  /** Conversations on screen now (a window, «Входящие») and their thread: no notice about them. */
   openConversations: Conversation[];
   /** Discussion windows drawn over the page now. */
   windows: number;
@@ -59,13 +59,13 @@ export const useDiscussions = create<DiscussionsState>((set) => ({
   windows: 0,
 }));
 
-/** The calling panel shows this conversation while it is mounted. */
-export function useConversationOnScreen(orderId: string, channel: Conversation["channel"]): void {
+/** The calling panel shows this conversation (`lineId`: only that line's thread) while it is mounted. */
+export function useConversationOnScreen(orderId: string, channel: Conversation["channel"], lineId: string | null = null): void {
   useEffect(() => {
-    const mine: Conversation = { orderId, channel };
+    const mine: Conversation = { orderId, channel, lineId };
     useDiscussions.setState((s) => ({ openConversations: [...s.openConversations, mine] }));
     return () => useDiscussions.setState((s) => ({ openConversations: s.openConversations.filter((c) => c !== mine) }));
-  }, [orderId, channel]);
+  }, [orderId, channel, lineId]);
 }
 
 // ── unsent messages ──
@@ -120,7 +120,8 @@ export function useComposerDraft(orderId: string, channel: DraftChannel, t: Inbo
 /**
  * «Перенести в комментарии»: the client chat draft joins the comments draft of
  * the order. Photos are uploaded again there (an upload is bound to one
- * conversation); those over the limit of a message stay in the client chat.
+ * conversation); those over the limit of a message stay in the client chat. A
+ * text over the limit is moved whole: the composer says it is too long.
  */
 export function moveDraftToComments(orderId: string, t: InboxDictionary): void {
   const text = readDraft(orderId, "client").text;
@@ -132,17 +133,26 @@ export function moveDraftToComments(orderId: string, t: InboxDictionary): void {
 }
 
 /**
- * Forget every unsent message and delete its uploads (logout). Resolves when
- * the server answered: the deletion needs the session that is about to end.
+ * Logout: unsent messages are forgotten only when the session has really ended.
+ * Their uploads are deleted before (that needs the session); when `logout`
+ * fails, the photos are sent up again and nothing is lost.
  */
-export async function discardAllDrafts(): Promise<void> {
-  const keys = Object.keys(useDiscussions.getState().drafts);
-  const gone = keys.map((key) => {
-    const [orderId, channel] = key.split("|") as [string, DraftChannel];
-    return draftPhotoActions(orderId, channel).discardAll();
-  });
+export async function logoutWithDrafts(logout: () => Promise<Response | null>): Promise<Response | null> {
+  const restore = await Promise.all(
+    Object.keys(useDiscussions.getState().drafts).map((key) => {
+      const [orderId, channel] = key.split("|") as [string, DraftChannel];
+      return draftPhotoActions(orderId, channel).releaseUploads();
+    }),
+  );
+  const res = await logout();
+  if (res?.ok) forgetDrafts();
+  else for (const upload of restore) upload();
+  return res;
+}
+
+function forgetDrafts(): void {
+  for (const d of Object.values(useDiscussions.getState().drafts)) for (const p of d.photos) URL.revokeObjectURL(p.previewUrl);
   useDiscussions.setState({ drafts: {}, target: null });
-  await Promise.all(gone);
 }
 
 /**
@@ -151,11 +161,11 @@ export async function discardAllDrafts(): Promise<void> {
  * open window, who «me» is. True when the user changed.
  */
 export function bindDiscussionsTo(userId: string): boolean {
-  const { ownerId, drafts } = useDiscussions.getState();
+  const { ownerId } = useDiscussions.getState();
   if (ownerId === userId) return false;
   // The uploads belong to the previous user's session: the daily cleanup removes them.
-  for (const d of Object.values(drafts)) for (const p of d.photos) URL.revokeObjectURL(p.previewUrl);
-  useDiscussions.setState({ ownerId: userId, drafts: {}, target: null });
+  forgetDrafts();
+  useDiscussions.setState({ ownerId: userId });
   if (ownerId === null) return false;
   forgetMentionableStaff();
   return true;

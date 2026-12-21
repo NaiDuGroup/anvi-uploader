@@ -26,7 +26,7 @@ import { rowReasons, type AudienceReason } from "@/lib/comments/audience";
 import type { InboxItem, InboxTab } from "@/lib/comments/inbox";
 import { formatWait, INBOX_COUNT_CHANGED_EVENT, notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
-import { stableRows } from "@/lib/comments/notices";
+import { rowAfterReading, rowThread, stableRows } from "@/lib/comments/notices";
 import { MentionText } from "./CommentPanel";
 import { lineLabel, type Lang } from "./commentThreads/ThreadParts";
 import DiscussionWindow from "./discussions/DiscussionWindow";
@@ -167,29 +167,35 @@ export default function InboxPageClient({ role }: { role: string }) {
     }
     const address = [paramOrder, paramChannel ?? "", paramLine ?? ""].join("|");
     if (followedRef.current === address) return;
+    // A newer address of our own is on its way (a row, another thread): this one is already past.
+    const now = new URLSearchParams(window.location.search);
+    if (now.get("order") !== paramOrder || now.get("channel") !== paramChannel || now.get("line") !== paramLine) return;
     // Without `channel` the row says which conversation is meant: wait for the list.
     if (!paramChannel && !items) return;
     followedRef.current = address;
     const cur = selectedRef.current;
     if (cur?.orderId === paramOrder && cur.channel === paramChannel && cur.lineId === paramLine) return;
     const row = items?.find((i) => i.orderId === paramOrder);
-    setSelected((s) => ({
+    const next: Selected = {
       orderId: paramOrder,
       orderNumber: row?.orderNumber ?? null,
       channel: paramChannel === "client" || (!paramChannel && row?.channel === "client") ? "client" : "comments",
-      lineId: paramLine ?? (paramChannel ? null : (row?.orderLineId ?? null)),
-      n: (s?.n ?? 0) + 1,
-    }));
+      lineId: paramLine ?? (paramChannel || !row ? null : rowThread(row)),
+      n: (cur?.n ?? 0) + 1,
+    };
+    selectedRef.current = next;
+    setSelected(next);
   }, [paramOrder, paramChannel, paramLine, items]);
 
   const openRow = (item: InboxItem) => {
-    // Already open: a click must not start the panel over.
-    if (selected && selected.orderId === item.orderId && selected.channel === item.channel) return;
+    // Already open: a click must not start the panel over, unless something waits in a thread it does not show.
+    const hidden = selected?.lineId != null && (item.unreadThreads ?? []).some((line) => line !== selected.lineId);
+    if (selected && selected.orderId === item.orderId && selected.channel === item.channel && !hidden) return;
     const next = {
       orderId: item.orderId,
       orderNumber: item.orderNumber,
       channel: item.channel,
-      lineId: item.channel === "comments" ? (item.orderLineId ?? null) : null,
+      lineId: rowThread(item),
       n: (selected?.n ?? 0) + 1,
     };
     selectedRef.current = next;
@@ -208,23 +214,15 @@ export default function InboxPageClient({ role }: { role: string }) {
     writeUrl(next, null);
   };
 
-  /** The open conversation was loaded = read: its row turns read right away. */
-  const markSelectedRead = useCallback(() => {
+  /** The open conversation (or one line's thread of it) was loaded = read: its row turns read right away. */
+  const markSelectedRead = useCallback((lineId: string | null) => {
     const sel = selectedRef.current;
     if (!sel) return;
     setList((prev) =>
       prev
         ? {
             ...prev,
-            items: prev.items.map((i) => {
-              if (i.orderId !== sel.orderId || !i.unread) return i;
-              if (i.tab === "me") {
-                // The other conversation of the order may still hold something new.
-                const other = sel.channel === "client" ? i.unreadComments : i.unreadClientMessages;
-                return other > 0 ? i : { ...i, unread: false };
-              }
-              return i.channel === sel.channel ? { ...i, unread: false } : i;
-            }),
+            items: prev.items.map((i) => (i.orderId === sel.orderId ? rowAfterReading(i, { channel: sel.channel, lineId }) : i)),
           }
         : prev,
     );
@@ -272,8 +270,16 @@ export default function InboxPageClient({ role }: { role: string }) {
         channel: selected.channel,
         initialLineId: selected.lineId,
         onLoaded: markSelectedRead,
-        // Drawn again on the same thread when the window crosses the width of the two layouts.
-        onLineChange: (lineId: string | null) => setSelected((s) => (s && s.lineId !== lineId ? { ...s, lineId } : s)),
+        // Drawn again on the same thread when the window crosses the width of the two layouts; the
+        // address says it too, so a notice about the thread left before opens it again.
+        onLineChange: (lineId: string | null) => {
+          const cur = selectedRef.current;
+          if (!cur || cur.n !== selected.n || cur.lineId === lineId) return;
+          const next = { ...cur, lineId };
+          selectedRef.current = next;
+          setSelected(next);
+          writeUrl(tab, next);
+        },
         onMoveToComments: () => {
           // Same order, internal comments, the text waiting in the composer.
           const next = { ...selected, channel: "comments" as const, lineId: null, n: selected.n + 1 };
