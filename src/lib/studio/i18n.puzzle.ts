@@ -76,7 +76,7 @@ const studioMousePadT = defineStudioStrings({
     flatCaption: "Fișierul de tipar {w} × {h} cm: mousepad-ul {bw} × {bh} cm și câte {mm} mm de margine pe fiecare parte. Linia întreruptă e muchia mousepad-ului.",
     approx: "Așa arată mousepad-ul, fără marginea care nu se vede. Imaginea e aproximativă.",
     alt: "Mousepad-ul cu designul tău",
-    edge: "Muchia mousepad-ului",
+    edge: "Muchia",
   },
   ru: {
     format: "Расположение",
@@ -104,7 +104,7 @@ const studioMousePadT = defineStudioStrings({
     flatCaption: "Print file {w} × {h} cm: the pad is {bw} × {bh} cm, plus {mm} mm on every side. The dashed line is the edge of the pad.",
     approx: "This is how the pad looks, without the edge that is not seen. The picture is approximate.",
     alt: "The mouse pad with your design",
-    edge: "Edge of the pad",
+    edge: "Pad edge",
   },
 });
 
