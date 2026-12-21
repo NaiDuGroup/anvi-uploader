@@ -379,6 +379,42 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
     expect(await row(inboxForMe)).toMatchObject({ unread: true, orderLineId: l1, unreadThreads: [l1] });
   });
 
+  it("a deleted line: what was read there stays read, nothing unread is hidden", async () => {
+    const [me, late, never, mate] = [await user("admin"), await user("admin"), await user("admin"), await user("workshop")];
+    const id = await order({ createdBy: me.id, sentToWorkshopBy: late.id });
+    const [keep, gone] = await addLines(id, 2);
+    const at = (sec: number) => new Date(Date.now() - 60_000 + sec * 1000);
+    const early = await say(id, mate.id, "читали", gone, undefined, at(1));
+    const other = await say(id, mate.id, "другая строка", keep, undefined, at(3));
+    const after = await say(id, mate.id, "читали позже", gone, undefined, at(5));
+    // `never` takes part, but opened nothing.
+    await say(id, never.id, "участвую", null, undefined, at(0));
+    for (const u of [me, late]) await load(await sessionOf(u), id, `seen=1&view=${gone}`);
+    await load(await sessionOf(late), id, `seen=1&view=${keep}`);
+    const start = (await prisma.comment.findFirstOrThrow({ where: { orderId: id, userId: never.id } })).id;
+    expect((await unreadIds(me, id)).sort()).toEqual([start, other.id].sort());
+    await prisma.comment.delete({ where: { id: start } });
+    expect(await unreadIds(late, id)).toEqual([]);
+
+    // The order is saved without that line (the wizard and the cabinet use the same step).
+    const adminCookie = (await login(TEST_ADMIN.name, TEST_ADMIN.password)).cookie;
+    const res = await fetch(`${baseUrl()}/api/admin/orders/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: adminCookie },
+      body: JSON.stringify({
+        phone: "+37360000099",
+        lines: [{ orderLineId: keep, productType: "custom_item", customItem: { name: "Item 1" }, quantity: 1, files: [] }],
+      }),
+    });
+    expect([res.status, res.status === 200 ? "" : await res.text()]).toEqual([200, ""]);
+    expect(await prisma.comment.count({ where: { orderId: id, orderLineId: gone } })).toBe(0);
+    expect(await unreadIds(late, id)).toEqual([]);
+    // «Другая строка» was never opened: it stays unread, and so does what came after it.
+    expect((await unreadIds(me, id)).sort()).toEqual([other.id, after.id].sort());
+    expect(await unreadIds(me, id)).not.toContain(early.id);
+    expect(await prisma.commentRead.count({ where: { orderId: id, userId: never.id } })).toBe(0);
+  });
+
   it("writing in one thread reads nothing in the others", async () => {
     const me = await user("admin");
     const mate = await user("workshop");

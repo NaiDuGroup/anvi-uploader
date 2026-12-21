@@ -32,7 +32,7 @@ export function discussionsSince(now: Date): Date {
 }
 
 /** The two watermarks of a comment `c`: the whole order's (`cr`) and that of its own line thread (`tr`). */
-export function commentWatermarksSql(userId: string): Prisma.Sql {
+export function commentWatermarksSql(userId: string | Prisma.Sql): Prisma.Sql {
   return Prisma.sql`
       LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${userId}
       LEFT JOIN comment_thread_reads tr
@@ -41,6 +41,32 @@ export function commentWatermarksSql(userId: string): Prisma.Sql {
 /** Read = covered by either: seen in «Весь заказ» (or marked in bulk), or in its line thread. */
 export const COMMENT_UNREAD_SQL = Prisma.sql`((cr.read_at IS NULL OR c.created_at > cr.read_at)
           AND (tr.seen_through IS NULL OR c.created_at > tr.seen_through))`;
+
+/**
+ * These lines are about to be deleted: their comments move to «Весь заказ», where
+ * the readers' marks of the line no longer count. Whoever read them there gets the
+ * order's watermark moved — only up to their first unread comment anywhere in the
+ * order, so nothing unread is hidden. A comment read after that one turns unread again.
+ */
+export async function keepReadOfDeletedLines(tx: Prisma.TransactionClient, orderId: string, lineIds: readonly string[]): Promise<void> {
+  if (lineIds.length === 0) return;
+  await tx.$executeRaw(Prisma.sql`
+    INSERT INTO comment_reads (id, order_id, user_id, read_at)
+    SELECT gen_random_uuid()::text, ${orderId}, r.user_id, x.read_to
+    FROM comment_thread_reads r
+    CROSS JOIN LATERAL (
+      SELECT MAX(b.created_at) AS read_to FROM comments b
+      WHERE b.order_id = ${orderId} AND b.created_at < COALESCE((
+        SELECT MIN(c.created_at) FROM comments c
+        ${commentWatermarksSql(Prisma.sql`r.user_id`)}
+        WHERE c.order_id = ${orderId} AND c.user_id <> r.user_id AND ${COMMENT_UNREAD_SQL}
+      ), 'infinity'::timestamp)
+    ) x
+    WHERE r.order_id = ${orderId} AND r.thread_key = ANY(${[...lineIds]}) AND x.read_to IS NOT NULL
+    GROUP BY r.user_id, x.read_to
+    ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = GREATEST(comment_reads.read_at, EXCLUDED.read_at)
+  `);
+}
 
 const ADMIN_ROLES_SQL = Prisma.sql`('admin', 'superadmin')`;
 const NEVER = Prisma.sql`false`;

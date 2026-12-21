@@ -55,6 +55,7 @@ import { dtfInputFromLineData } from "@/lib/dtf/dtfInputFromLineData";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { returnUvStockForOrder } from "@/lib/uv/uvOrderStock";
 import { uvInputFromLineData, withSavedMainZone } from "@/lib/uv/uvInputFromLineData";
+import { keepReadOfDeletedLines } from "@/lib/comments/audienceDb";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrderStock";
 import { sublimationInputFromLineData } from "@/lib/sublimation/sublimationInputFromLineData";
@@ -830,6 +831,7 @@ export async function syncAdminOrderStructureInTx(
     },
   });
 
+  await keepReadOfDeletedLines(tx, order.id, [...oldLineIds].filter((id) => !keepIds.has(id)));
   await tx.orderLine.deleteMany({
     where: {
       orderId: order.id,
