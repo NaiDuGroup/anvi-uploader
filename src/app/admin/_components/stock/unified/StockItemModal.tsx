@@ -224,7 +224,7 @@ export function StockItemModal({
   const [uvH, setUvH] = useState<string>(() => attrNumberStr(item?.attributes, UV_PRINT_HEIGHT_KEY));
   const [uvSizeEditable, setUvSizeEditable] = useState<boolean>(() => item?.attributes?.[UV_PRINT_SIZE_EDITABLE_KEY] === true);
   const [uvDtf, setUvDtf] = useState<boolean>(() => item?.attributes?.[UV_NORM_KEYS.transfer] === true);
-  // Puzzles, Christmas balls: blank size + bleed give the print file (stored as the print size), and the sheet.
+  // Puzzles, Christmas balls, mouse pads: blank size + bleed give the print file (stored as the print size), and the sheet.
   const exactKind = exactFlatSheetKind(category.code);
   const isPuzzle: boolean = exactKind != null;
   const [puzzleDraft, setPuzzleDraft] = useState<PuzzleCardDraft>(() => puzzleCardDraft(item?.attributes));

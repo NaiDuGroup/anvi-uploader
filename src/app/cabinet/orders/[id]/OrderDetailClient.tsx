@@ -705,7 +705,7 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
           }
           exact={replaceArtworkSize !== null}
           card={artworkRule?.card}
-          realSizePdf={artworkRule?.realSizePdf}
+          realSize={artworkRule?.realSize}
           minDpi={replacementMinDpi(replaceLine.productType)}
           t={t}
           onDone={() => mutateOrder()}

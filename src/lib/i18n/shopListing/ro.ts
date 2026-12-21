@@ -43,6 +43,7 @@ export const shopListingRo: ShopListingDictionary = {
     has_joined: "La acest produs sunt deja adăugate alte culori — mai întâi desprinde-le",
     not_a_product: "este un material sau un consumabil, nu un produs.",
     gift_set: "seturile cadou nu se vând încă pe site.",
+    mouse_pad: "mousepad-urile nu se vând încă pe site.",
     apparel_kind: "pentru această haină site-ul nu are locuri de imprimare (are pentru tricouri, polo și șepci).",
     socks: "șosetele nu se vând încă pe site.",
     print_method: "site-ul nu are pagină pentru un astfel de produs cu această metodă de imprimare.",

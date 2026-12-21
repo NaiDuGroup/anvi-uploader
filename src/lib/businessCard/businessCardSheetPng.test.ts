@@ -265,6 +265,145 @@ describe("buildBusinessCardSheetPngs with PDF artwork", () => {
     }
   }, 30_000);
 
+  describe("whole-sheet postcard, a picture", { timeout: 60_000 }, () => {
+    const A4_PLUS = { widthCm: 22.5, heightCm: 32 };
+    const A3_PLUS = { widthCm: 32, heightCm: 45 };
+
+    /** A red page of `wCm × hCm` drawn at `pxPerInch`, a 10 × 5 cm blue block in its middle and a green corner top left. */
+    function pagePicture(wCm: number, hCm: number, pxPerInch: number): sharp.Sharp {
+      const n = (cm: number) => Math.round((cm / 2.54) * pxPerInch);
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${n(wCm)}" height="${n(hCm)}">` +
+        `<rect width="100%" height="100%" fill="#f00"/>` +
+        `<rect x="${n(wCm / 2 - 5)}" y="${n(hCm / 2 - 2.5)}" width="${n(10)}" height="${n(5)}" fill="#00f"/>` +
+        `<rect width="${n(3)}" height="${n(3)}" fill="#0f0"/></svg>`;
+      return sharp(Buffer.from(svg)).removeAlpha();
+    }
+
+    async function print(buffer: Buffer, sheet = A4_PLUS, fileName = "sheet.jpg", rotateDeg?: 0 | 180): Promise<RawImage> {
+      const [side] = await buildBusinessCardSheetPngs({
+        layout: computeBusinessCardSheetLayout({ sheetWidthCm: sheet.widthCm, sheetHeightCm: sheet.heightCm, cardWidthCm: sheet.widthCm, cardHeightCm: sheet.heightCm }),
+        sides: [{ label: "front", fileName, buffer, rotateDeg }],
+        outline: false,
+        bleedCm: 0,
+      });
+      return raw(side!.png);
+    }
+
+    /** Box of the pixels `ink` accepts, mm: size and distance to each sheet edge. */
+    function box(img: RawImage, ink: (p: [number, number, number]) => boolean) {
+      let l = img.width, t = img.height, r = -1, b = -1;
+      for (let y = 0; y < img.height; y += 1) {
+        for (let x = 0; x < img.width; x += 1) {
+          if (!ink(pixel(img, x, y))) continue;
+          l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y);
+        }
+      }
+      const mm = (n: number) => (n / 300) * 25.4;
+      return { w: mm(r - l + 1), h: mm(b - t + 1), left: mm(l), right: mm(img.width - 1 - r), top: mm(t), bottom: mm(img.height - 1 - b) };
+    }
+    const notWhite = (p: [number, number, number]) => Math.min(...p) < 128;
+    const blue = (p: [number, number, number]) => p[2] > 128 && p[0] < 128 && p[1] < 128;
+    const green = (p: [number, number, number]) => p[1] > 128 && p[0] < 128 && p[2] < 128;
+
+    /** The page 1:1 in the middle of the standing sheet, its 10 × 5 cm block (turned with a lying file) unscaled. */
+    function expectRealSize(img: RawImage, page: [number, number], sheet: { widthCm: number; heightCm: number }, lying: boolean) {
+      const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.2);
+      const whole = box(img, notWhite);
+      near(whole.w, page[0]);
+      near(whole.h, page[1]);
+      near(whole.left, (sheet.widthCm * 10 - page[0]) / 2);
+      near(whole.right, whole.left);
+      near(whole.top, (sheet.heightCm * 10 - page[1]) / 2);
+      near(whole.bottom, whole.top);
+      const block = box(img, blue);
+      near(block.w, lying ? 50 : 100);
+      near(block.h, lying ? 100 : 50);
+    }
+
+    it("A4 at 300 dpi (order #12029) or at 150 dpi prints 210 × 297 mm on A4+, centred, standing or lying", async () => {
+      for (const dpi of [300, 150]) {
+        for (const [w, h] of [[29.7, 21], [21, 29.7]] as const) {
+          const jpg = await pagePicture(w, h, dpi).withMetadata({ density: dpi }).jpeg({ quality: 95 }).toBuffer();
+          expectRealSize(await print(jpg), [210, 297], A4_PLUS, w > h);
+        }
+      }
+    });
+
+    it("A4 pixels without a dpi, or with a default 72, count as A4 (JPG, PNG)", async () => {
+      const page = pagePicture(21, 29.7, 300);
+      const noDpi = await page.clone().jpeg({ quality: 95 }).toBuffer();
+      const png72 = await page.clone().withMetadata({ density: 72 }).png().toBuffer();
+      expectRealSize(await print(noDpi), [210, 297], A4_PLUS, false);
+      expectRealSize(await print(png72, A4_PLUS, "sheet.png"), [210, 297], A4_PLUS, false);
+    });
+
+    it("a photo turned by its EXIF is measured and printed as it is seen", async () => {
+      // Stored lying, orientation 6: seen standing (21 × 29.7).
+      const jpg = await pagePicture(29.7, 21, 300).withMetadata({ density: 300, orientation: 6 }).jpeg({ quality: 95 }).toBuffer();
+      const img = await print(jpg);
+      expectRealSize(img, [210, 297], A4_PLUS, true);
+      // The stored top left corner is seen top right.
+      const corner = box(img, green);
+      expect(corner.right).toBeCloseTo(7.5, 0);
+      expect(corner.top).toBeCloseTo(11.5, 0);
+    });
+
+    it("two different densities in the file: each side by its own", async () => {
+      // 29.7 × 21 cm at 300 dpi across, 150 down.
+      const squeezed = await pagePicture(29.7, 21, 300).resize(3508, 1240, { fit: "fill" }).withMetadata({ density: 300 }).png().toBuffer();
+      const at = squeezed.indexOf("pHYs", 0, "latin1");
+      const data = Buffer.from(squeezed);
+      data.writeUInt32BE(Math.round(150 / 0.0254), at + 8);
+      expectRealSize(await print(data, A4_PLUS, "scan.png"), [210, 297], A4_PLUS, true);
+    });
+
+    it("A3 on A3+", async () => {
+      const jpg = await pagePicture(42, 29.7, 200).withMetadata({ density: 200 }).jpeg({ quality: 95 }).toBuffer();
+      expectRealSize(await print(jpg, A3_PLUS), [297, 420], A3_PLUS, true);
+    });
+
+    it("the reverse (turned 180°) lies on the front: same place, same size", async () => {
+      const jpg = await pagePicture(21, 29.7, 300).withMetadata({ density: 300 }).jpeg({ quality: 95 }).toBuffer();
+      const back = await print(jpg, A4_PLUS, "back.jpg", 180);
+      expectRealSize(back, [210, 297], A4_PLUS, false);
+      expect(box(back, green).right).toBeCloseTo(7.5, 0);
+    });
+
+    it("a picture made for the whole sheet covers it, a pixel or two short as well; one with a bleed loses only the overhang", async () => {
+      for (const [w, h] of [[32, 22.5], [22.5, 32], [31.96, 22.45], [32.6, 23.1]] as const) {
+        const img = await print(await pagePicture(w, h, 300).withMetadata({ density: 300 }).jpeg({ quality: 95 }).toBuffer());
+        for (const [x, y] of [[img.width - 1, 0], [0, img.height - 1], [img.width - 1, img.height - 1], [0, img.height / 2], [img.width / 2, 0]]) {
+          expect(notWhite(pixel(img, Math.floor(x!), Math.floor(y!))), `${w}×${h} at ${x},${y}`).toBe(true);
+        }
+        const block = box(img, blue);
+        expect(Math.abs(Math.max(block.w, block.h) - 100)).toBeLessThan(0.2);
+      }
+    });
+
+    it("a picture whose size is not known (4000 × 3000 at 72 dpi) fills the sheet as before", async () => {
+      const photo = pagePicture(40, 30, 254).withMetadata({ density: 72 });
+      const img = await print(await photo.png().toBuffer(), A4_PLUS, "photo.png");
+      const whole = box(img, notWhite);
+      expect(whole.w).toBeCloseTo(225, 0);
+      expect(whole.h).toBeCloseTo(320, 0);
+      // 10 cm of 40 across, stretched over 32 cm.
+      expect(box(img, blue).h).toBeCloseTo(80, 0);
+    });
+
+    it("the same A4 picture on a piece with bleed is not touched by the rule", async () => {
+      const jpg = await pagePicture(21, 29.7, 300).withMetadata({ density: 300 }).jpeg({ quality: 95 }).toBuffer();
+      const [side] = await buildBusinessCardSheetPngs({
+        layout: computeBusinessCardSheetLayout({ sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 22.5, cardHeightCm: 32 }),
+        sides: [{ label: "front", fileName: "a4.jpg", buffer: jpg }],
+        outline: false,
+      });
+      const whole = box(await raw(side!.png), notWhite);
+      expect(whole.w).toBeCloseTo(225, 0);
+      expect(whole.h).toBeCloseTo(320, 0);
+    });
+  });
+
   it("a line printed without bleed (whole-sheet postcard, bleedCm 0): a PDF's own bleed stays out, its trim fills the sheet", async () => {
     // A4+ sheet 22.5 × 32: one piece = the sheet. The file: trim = the sheet, a green 3 mm bleed around it.
     const sheetLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 22.5, cardHeightCm: 32 });

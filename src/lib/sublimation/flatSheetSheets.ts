@@ -6,7 +6,7 @@ import { parseSublimationLineData } from "./parseSublimationLineData";
 type Db = Pick<PrismaClient, "stockVariant">;
 
 /**
- * Sheet format of each puzzle / Christmas-ball variant as its stock card says now (A4 / A3 / A3+):
+ * Sheet format of each puzzle / Christmas-ball / mouse-pad variant as its stock card says now (A4 / A3 / A3+):
  * the owner may switch it while lines wait, so it is never frozen on the line.
  * Variants of other categories are left out.
  */

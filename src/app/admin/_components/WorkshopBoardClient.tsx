@@ -904,31 +904,62 @@ function formatSectionVolume(section: WorkshopBoardSection, t: TranslationDictio
   }
 }
 
+/** Exact-size flat-sheet products with their own sheet button, in button order. */
+const EXACT_SHEET_CTAS: readonly { kind: ExactFlatSheetKind; testId: string }[] = [
+  { kind: "puzzle", testId: "puzzle-sheets-cta" },
+  { kind: "xmas_ball", testId: "xmas-ball-sheets-cta" },
+  { kind: "mouse_pad", testId: "mouse-pad-sheets-cta" },
+];
+
+/** «Пазлы · N принтов», «Ёлочные шары · …», «Коврики · …»: shown only when the part on screen has such lines. */
+function ExactSheetsButton({
+  section,
+  kind,
+  testId,
+  handlers,
+}: {
+  section: WorkshopBoardSection;
+  kind: ExactFlatSheetKind;
+  testId: string;
+  handlers: BoardHandlers;
+}) {
+  const { locale } = useLanguageStore();
+  const batch = useMemo(
+    () => (section.key === "sublimation_print" && sectionHasPuzzles(section, kind) ? puzzleBatchFromSection(section, kind) : null),
+    [section, kind],
+  );
+  if (!batch) return null;
+  const nothing: boolean = batch.tiles.length === 0 && batch.problems.length === 0;
+  const text = exactSheetDict(kind, locale).sheets;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      type="button"
+      data-testid={testId}
+      onClick={() => handlers.onSendPuzzleSection({ section, kind })}
+      disabled={nothing}
+      title={nothing ? text.nothing : undefined}
+      className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
+    >
+      <Send className="h-3.5 w-3.5" aria-hidden />
+      {text.cta(batch.tiles.length)}
+    </Button>
+  );
+}
+
 /**
- * Section-wide sheet tools of «Сублимация» (pillows, puzzles, Christmas balls).
+ * Section-wide sheet tools of «Сублимация» (pillows, puzzles, Christmas balls, mouse pads).
  * `section` is the part on screen, so a button shows only with its lines.
  */
 function SectionSheetActions({ section, handlers }: { section: WorkshopBoardSection; handlers: BoardHandlers }) {
-  const { t, locale } = useLanguageStore();
+  const { t } = useLanguageStore();
   const pt = section.key;
   const pillows = useMemo(
     () => (pt === "sublimation_print" && sectionHasPillows(section) ? pillowBatchFromSection(section) : null),
     [pt, section],
   );
   const pillowsNothing: boolean = pillows != null && pillows.tiles.length === 0 && pillows.problems.length === 0;
-  const puzzles = useMemo(
-    () => (pt === "sublimation_print" && sectionHasPuzzles(section) ? puzzleBatchFromSection(section) : null),
-    [pt, section],
-  );
-  const puzzlesNothing: boolean = puzzles != null && puzzles.tiles.length === 0 && puzzles.problems.length === 0;
-  const puzzleText = exactSheetDict("puzzle", locale).sheets;
-  const balls = useMemo(
-    () =>
-      pt === "sublimation_print" && sectionHasPuzzles(section, "xmas_ball") ? puzzleBatchFromSection(section, "xmas_ball") : null,
-    [pt, section],
-  );
-  const ballsNothing: boolean = balls != null && balls.tiles.length === 0 && balls.problems.length === 0;
-  const ballText = exactSheetDict("xmas_ball", locale).sheets;
   return (
     <>
       {pillows && (
@@ -945,36 +976,9 @@ function SectionSheetActions({ section, handlers }: { section: WorkshopBoardSect
           {t.pillows.sheets.cta(pillows.tiles.length)}
         </Button>
       )}
-      {puzzles && (
-        <Button
-          variant="outline"
-          size="sm"
-          type="button"
-          data-testid="puzzle-sheets-cta"
-          onClick={() => handlers.onSendPuzzleSection({ section, kind: "puzzle" })}
-          disabled={puzzlesNothing}
-          title={puzzlesNothing ? puzzleText.nothing : undefined}
-          className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-        >
-          <Send className="h-3.5 w-3.5" aria-hidden />
-          {puzzleText.cta(puzzles.tiles.length)}
-        </Button>
-      )}
-      {balls && (
-        <Button
-          variant="outline"
-          size="sm"
-          type="button"
-          data-testid="xmas-ball-sheets-cta"
-          onClick={() => handlers.onSendPuzzleSection({ section, kind: "xmas_ball" })}
-          disabled={ballsNothing}
-          title={ballsNothing ? ballText.nothing : undefined}
-          className="h-7 px-2 text-xs disabled:pointer-events-auto disabled:cursor-not-allowed"
-        >
-          <Send className="h-3.5 w-3.5" aria-hidden />
-          {ballText.cta(balls.tiles.length)}
-        </Button>
-      )}
+      {EXACT_SHEET_CTAS.map(({ kind, testId }) => (
+        <ExactSheetsButton key={kind} kind={kind} testId={testId} section={section} handlers={handlers} />
+      ))}
     </>
   );
 }

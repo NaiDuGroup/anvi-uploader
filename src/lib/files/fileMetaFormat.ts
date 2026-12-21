@@ -1,3 +1,5 @@
+import { wholeSheetPictureSize } from "@/lib/sheetProduct/wholeSheet";
+
 /** File facts as the browser gets them (`POST /api/files/meta`). */
 export interface FileMetaJson {
   sizeBytes: number | null;
@@ -12,6 +14,8 @@ export interface FileMetaJson {
   /** PDF whose media box is larger than its trim box: the page with its bleed. */
   mediaWidthMm?: number;
   mediaHeightMm?: number;
+  /** A picture with two different densities, across / down as seen; read from the file, not kept for a stored one (`loadFileMeta`). */
+  dpiXY?: [number, number];
   /**
    * Set for business-card artwork (file tagged `business_card_front/back`):
    * the card file size (trim + bleed) and the trim, in mm. The line is then
@@ -28,6 +32,15 @@ export interface BusinessCardFrame {
   heightMm: number;
   trimWidthMm: number;
   trimHeightMm: number;
+  /** A whole-sheet postcard: the frame is the sheet, a picture may print at its real size (`wholeSheetPictureSize`). */
+  wholeSheet?: true;
+}
+
+/** The frame of a whole-sheet postcard's file: the sheet itself. */
+export function wholeSheetFrame(sheet: { widthCm: number; heightCm: number }): BusinessCardFrame {
+  const widthMm = sheet.widthCm * 10;
+  const heightMm = sheet.heightCm * 10;
+  return { widthMm, heightMm, trimWidthMm: widthMm, trimHeightMm: heightMm, wholeSheet: true };
 }
 
 export interface FileMetaText {
@@ -47,7 +60,7 @@ export interface FileMetaText {
     larger: (fileSize: string, declared: string) => string;
     aspect: (declared: string) => string;
     lowres: (dpi: number) => string;
-    /** Whole-sheet PDF smaller than the sheet: printed 1:1, `margins` cm stay white. */
+    /** Whole-sheet file smaller than the sheet: printed 1:1, `margins` cm stay white. */
     realSize: (margins: string, sheet: string) => string;
     nodpi: string;
     /** Client cabinet: why the order cannot be sent. */
@@ -136,6 +149,11 @@ interface CardMetaParts {
 /** Business-card artwork vs the card size; null when the file has no size to compare. */
 function cardMetaParts(meta: FileMetaJson, card: BusinessCardFrame, text: FileMetaText, locale: string): CardMetaParts | null {
   if (meta.pixelWidth && meta.pixelHeight) {
+    const real = card.wholeSheet ? wholeSheetPictureSize(meta, { widthCm: card.widthMm / 10, heightCm: card.heightMm / 10 }) : null;
+    if (real) {
+      const dpi = Math.min(meta.pixelWidth / (real.widthCm / 2.54), meta.pixelHeight / (real.heightCm / 2.54));
+      return { parts: [sizeCm(real.widthCm * 10, real.heightCm * 10, text, locale), `${num(dpi, locale, 0)} dpi`], warn: dpi < CARD_LOW_DPI };
+    }
     const c = orient(card, meta.pixelWidth, meta.pixelHeight);
     const dpi = meta.pixelWidth / (c.widthMm / 25.4);
     const parts = [text.card.dpi(num(dpi, locale, 0), mm(c.widthMm, c.heightMm, locale))];
@@ -180,7 +198,8 @@ export function fileMetaWarns(meta: FileMetaJson, text: FileMetaText, locale: st
  * dpi, never pixels (owner 2026-12-21).
  * A raster without dpi shows the size it would print at 300 dpi.
  * Business-card artwork is measured against the card file size instead:
- * «~324 dpi на 94×54 мм · пропорции не 94×54 · 1,2 МБ».
+ * «~324 dpi на 94×54 мм · пропорции не 94×54 · 1,2 МБ»; a whole-sheet picture
+ * that prints at its real size shows that size.
  */
 export function formatFileMeta(meta: FileMetaJson, text: FileMetaText, locale: string): string {
   if (meta.metaStatus === "missing") return text.missing;

@@ -4,9 +4,9 @@ import { AlertTriangle } from "lucide-react";
 import { artworkProblem, artworkProblemText, pictureDpiAt, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import { checkArtworkSizeForItem, type ArtworkSizeIssue } from "@/lib/files/artworkSizeCheck";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
-import { formatFileMeta, sizeCm, type FileMetaJson } from "@/lib/files/fileMetaFormat";
+import { formatFileMeta, sizeCm, wholeSheetFrame, type FileMetaJson } from "@/lib/files/fileMetaFormat";
 import { DEFAULT_DPI } from "@/lib/printDimensions";
-import { realSizeMarginsCm } from "@/lib/sheetProduct/wholeSheet";
+import { realSizeMarginsCm, wholeSheetPictureSize } from "@/lib/sheetProduct/wholeSheet";
 import { useFileMeta } from "@/lib/files/useFileMeta";
 import { useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -26,7 +26,7 @@ export function ArtworkSizeCheckLine({
   itemSize,
   exact = false,
   card,
-  realSizePdf,
+  realSize,
   strict = false,
   minDpi,
 }: {
@@ -45,8 +45,8 @@ export function ArtworkSizeCheckLine({
   exact?: boolean;
   /** Cards / flyers: `declared` is the trim, the file must carry this bleed. */
   card?: LineArtworkRule["card"];
-  /** Whole-sheet postcards: a PDF prints at its real size; one a little smaller than the sheet fits. */
-  realSizePdf?: LineArtworkRule["realSizePdf"];
+  /** Whole-sheet postcards: a file whose real size is known prints at it; one a little smaller than the sheet fits. */
+  realSize?: LineArtworkRule["realSize"];
   /** Customers: a file whose size cannot be read is refused too. */
   strict?: boolean;
   /** «Заменить файл» on a mug / notebook / pen (`replacementMinDpi`): fewer dpi are refused, under the usual 300 a note is shown. */
@@ -62,22 +62,24 @@ export function ArtworkSizeCheckLine({
     return file ? <p className={`text-[11px] text-gray-400 ${className ?? ""}`}>{text.check.reading}</p> : null;
   }
   if (!meta || meta.metaStatus === "missing") return null;
-  const refused = exact && declared ? artworkProblem(meta, declared, { card, realSizePdf }, { strict, minDpi }) : null;
+  const refused = exact && declared ? artworkProblem(meta, declared, { card, realSize }, { strict, minDpi }) : null;
   // Staff and dealers: a file whose size cannot be read goes through, said so.
   const notChecked: boolean = exact && !!declared && !refused && meta.metaStatus !== "ok";
 
-  // A whole-sheet PDF smaller than its sheet prints at its real size: say what stays white.
-  const margins =
-    exact && realSizePdf && declared && !refused && !meta.pixelWidth && meta.widthMm && meta.heightMm
-      ? realSizeMarginsCm({ widthCm: meta.widthMm / 10, heightCm: meta.heightMm / 10 }, declared)
-      : null;
+  // A whole-sheet file smaller than its sheet prints at its real size: say what stays white.
+  const sheet = exact && realSize && !refused ? declared : null;
+  const picture = sheet ? wholeSheetPictureSize(meta, sheet) : null;
+  const page = sheet && !meta.pixelWidth && meta.widthMm && meta.heightMm ? { widthCm: meta.widthMm / 10, heightCm: meta.heightMm / 10 } : null;
+  const printed = picture ?? page;
+  const margins = sheet && printed ? realSizeMarginsCm(printed, sheet) : null;
 
   // Enough dots to pass, fewer than a full-quality print has (2 % off is rounding, as in `validateLayoutSize`).
   const fileDpi = minDpi && exact && declared && !refused && meta.pixelWidth && meta.pixelHeight ? pictureDpiAt(meta.pixelWidth, meta.pixelHeight, declared) : null;
   const lowDpi = fileDpi !== null && fileDpi < DEFAULT_DPI * 0.98 ? fileDpi : null;
 
-  const line = formatFileMeta(meta, text, locale);
-  const { check, against } = checkArtworkSizeForItem(meta, declared, itemSize);
+  // The line and the resolution go by the size such a picture prints at, as for a stored file (`businessCardFileFrame`).
+  const line = formatFileMeta(sheet && picture ? { ...meta, card: wholeSheetFrame(sheet) } : meta, text, locale);
+  const { check, against } = checkArtworkSizeForItem(meta, picture ?? declared, itemSize);
   const declaredText = declared ? sizeCm(declared.widthCm * 10, declared.heightCm * 10, text, locale) : "";
   const itemText = itemSize ? sizeCm(itemSize.widthCm * 10, itemSize.heightCm * 10, text, locale) : "";
   const fileText =

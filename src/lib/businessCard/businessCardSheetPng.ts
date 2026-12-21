@@ -8,11 +8,12 @@
 
 import sharp from "sharp";
 import { cmToPx } from "@/lib/printDimensions";
+import { rasterMeta } from "@/lib/files/fileMeta";
 import { detectRasterKind } from "@/lib/largeFormat/rollLayoutPdfCore";
 import { addMissingBleed, artworkLacksBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
 import { shouldTurnSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { shapedTrim, shapedTrimPrint } from "@/lib/sheetProduct/shapedTrim";
-import { printsAtRealSize } from "@/lib/sheetProduct/wholeSheet";
+import { pictureSizeOnSheet, printsAtRealSize, wholeSheetPictureSize } from "@/lib/sheetProduct/wholeSheet";
 import type { ButtSheetGeometry } from "@/lib/sheetProduct/buttCut";
 import { isPdfArtwork, pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { BusinessCardSheetLayout } from "./businessCardSheetLayout";
@@ -79,8 +80,9 @@ export interface BusinessCardSheetPngInput {
   outline?: boolean;
   /**
    * The line's bleed per side (cm). 0: printed without bleed (a whole-sheet
-   * postcard) — a PDF is rendered by its trim box, its own bleed left out, and
-   * laid at its real size in the middle of the piece ({@link printsAtRealSize}).
+   * postcard) — a PDF is rendered by its trim box, its own bleed left out; it
+   * and a picture whose real size is known ({@link wholeSheetPictureSize}) are
+   * laid at that size in the middle of the piece.
    * Absent / > 0: a PDF is rendered with its bleed box (`pdfArtworkToPng`).
    */
   bleedCm?: number;
@@ -156,6 +158,23 @@ async function shapeWithBleed(
   return shape ? shapedTrimPrint(shape, bleed.bleedCm) : null;
 }
 
+/**
+ * A whole-sheet picture whose real size is known, upright and resampled to that
+ * size at the sheet's dpi; null = not known, it is fitted to the sheet. Judged by
+ * the same facts as the upload check (`rasterMeta`, `artworkProblem`).
+ */
+async function realSizePicture(source: Buffer, sheet: { widthCm: number; heightCm: number }): Promise<Buffer | null> {
+  const size = wholeSheetPictureSize(await rasterMeta(source), sheet);
+  if (!size) return null;
+  const print = pictureSizeOnSheet(size, sheet);
+  return sharp(source, SHARP_OPTS)
+    .rotate()
+    .flatten({ background: WHITE })
+    .resize(cmToPx(print.widthCm, BUSINESS_CARD_SHEET_DPI), cmToPx(print.heightCm, BUSINESS_CARD_SHEET_DPI), { fit: "fill" })
+    .png()
+    .toBuffer();
+}
+
 /** The picture pixel for pixel in the middle of a white `width × height` piece, its overhang cut off. */
 async function centredOnWhite(picture: Buffer, width: number, height: number): Promise<Buffer> {
   const meta = await sharp(picture, SHARP_OPTS).metadata();
@@ -191,21 +210,21 @@ async function sheetCardRaster(
       (await addMissingBleed(source, generateMissingBleed.trim, generateMissingBleed.bleedCm, { contentAware: generateMissingBleed.contentAware })).buffer)
     : source;
 
-  // Bake EXIF orientation so the pixel axes match the visible artwork.
-  const normalized = await sharp(artwork, SHARP_OPTS)
-    .rotate()
-    .flatten({ background: WHITE })
-    .toBuffer();
-  const meta = await sharp(normalized, SHARP_OPTS).metadata();
   const firstPlacement = layout.placements[0]!;
+  const isPdf = isPdfArtwork(side.buffer);
+  const realPicture = withBleed || isPdf ? null : await realSizePicture(source, firstPlacement);
+
+  // Bake EXIF orientation so the pixel axes match the visible artwork.
+  const normalized =
+    realPicture ?? (await sharp(artwork, SHARP_OPTS).rotate().flatten({ background: WHITE }).toBuffer());
+  const meta = await sharp(normalized, SHARP_OPTS).metadata();
   const turnArtwork = shouldTurnSheetArtwork(meta.width ?? 0, meta.height ?? 0, firstPlacement, artworkFit);
 
-  // A whole-sheet PDF is a drawing with real sizes: 10 cm in the file is 10 cm on paper.
+  // A whole-sheet file is a drawing with real sizes: 10 cm in the file is 10 cm on paper.
   const pxCm = (px: number | undefined): number => ((px ?? 0) / BUSINESS_CARD_SHEET_DPI) * 2.54;
   const realSize =
-    !withBleed &&
-    isPdfArtwork(side.buffer) &&
-    printsAtRealSize({ widthCm: pxCm(meta.width), heightCm: pxCm(meta.height) }, firstPlacement);
+    realPicture !== null ||
+    (!withBleed && isPdf && printsAtRealSize({ widthCm: pxCm(meta.width), heightCm: pxCm(meta.height) }, firstPlacement));
 
   // Rounding can make slots differ by a pixel; resize once per distinct size.
   const cardBySize = new Map<string, Promise<Buffer>>();

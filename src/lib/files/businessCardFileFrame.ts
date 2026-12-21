@@ -28,6 +28,7 @@ export function businessCardFileFrame(
       heightMm: cmToMm(data.cardHeightCm),
       trimWidthMm: cmToMm(trim.widthCm),
       trimHeightMm: cmToMm(trim.heightCm),
+      ...(data.postcard?.wholeSheet ? { wholeSheet: true as const } : {}),
     };
   }
   const preset = findBusinessCardPreset(BUSINESS_CARD_DEFAULT_PRESET_ID) ?? { trimWidthCm: 9, trimHeightCm: 5 };

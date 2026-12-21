@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { businessCardFileFrame } from "./businessCardFileFrame";
-import { fileMetaWarns, formatFileMeta, type FileMetaJson, type FileMetaText } from "./fileMetaFormat";
+import { fileMetaWarns, formatFileMeta, wholeSheetFrame, type FileMetaJson, type FileMetaText } from "./fileMetaFormat";
 import { ru } from "@/lib/i18n/ru";
 
 const RU: FileMetaText = ru.fileMeta;
@@ -67,6 +67,31 @@ describe("formatFileMeta — business-card artwork", () => {
 
   it("still says when the file is gone from storage", () => {
     expect(formatFileMeta({ ...pdf(94, 54), metaStatus: "missing" }, RU, "ru")).toBe("файла уже нет в хранилище");
+  });
+});
+
+describe("formatFileMeta — whole-sheet postcard", () => {
+  const SHEET = wholeSheetFrame({ widthCm: 32, heightCm: 22.5 });
+
+  it("a picture that prints at its real size shows that size and its dpi there (order #12029)", () => {
+    expect(formatFileMeta(raster(3508, 2480, 300, SHEET), RU, "ru")).toBe("29,7×21 см · 300 dpi · 1,2 МБ");
+    expect(fileMetaWarns(raster(3508, 2480, 300, SHEET), RU, "ru")).toBe(false);
+    // A4 pixels without a dpi or with a default one.
+    expect(formatFileMeta(raster(2480, 3508, null, SHEET), RU, "ru")).toBe("21×29,7 см · 300 dpi · 1,2 МБ");
+    expect(formatFileMeta(raster(1240, 1754, 72, SHEET), RU, "ru")).toBe("21×29,7 см · 150 dpi · 1,2 МБ");
+    expect(fileMetaWarns(raster(1240, 1754, 72, SHEET), RU, "ru")).toBe(true);
+  });
+
+  it("any other picture and a PDF are measured against the sheet as before", () => {
+    expect(formatFileMeta(raster(3508, 2480, 300, { ...SHEET, wholeSheet: undefined }), RU, "ru")).toBe("~278 dpi на 320×225 мм · 1,2 МБ");
+    expect(formatFileMeta(raster(4000, 2813, 72, SHEET), RU, "ru")).toBe("~318 dpi на 320×225 мм · 1,2 МБ");
+    expect(formatFileMeta(pdf(297, 210, SHEET), RU, "ru")).toBe("297×210 мм · не 320×225 / 320×225 · 200 КБ");
+  });
+
+  it("the frame comes from the line: only «Лист целиком»", () => {
+    const line = { quantity: 1, cardsPerSheet: 1, sheetsUsed: 1, cardWidthCm: 22.5, cardHeightCm: 32, cardTrimWidthCm: 22.5, cardTrimHeightCm: 32, bleedCm: 0, paperSnapshot: {}, layout: {} };
+    expect(businessCardFileFrame("business_card_front", { ...line, postcard: { wholeSheet: true } })).toEqual(wholeSheetFrame({ widthCm: 22.5, heightCm: 32 }));
+    expect(businessCardFileFrame("business_card_front", { ...line, postcard: { wholeSheet: false } })?.wholeSheet).toBeUndefined();
   });
 });
 

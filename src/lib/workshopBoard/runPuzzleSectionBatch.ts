@@ -38,6 +38,7 @@ const imageKey = (t: PuzzleTile): string => `${t.file.id}|${t.sheet}|${t.printSi
 const PRODUCT_NAMES: Record<ExactFlatSheetKind, { stem: string; title: string }> = {
   puzzle: { stem: "puzzle-sheets", title: "Puzzle sheets" },
   xmas_ball: { stem: "xmas-ball-sheets", title: "Christmas ball sheets" },
+  mouse_pad: { stem: "mouse-pad-sheets", title: "Mouse pad sheets" },
 };
 
 export function puzzleSheetsProduct(
@@ -50,7 +51,7 @@ export function puzzleSheetsProduct(
     historyKind: kind,
     split: splitPuzzleTilesIntoSheets,
     startBook: async () => {
-      const pdf = await FlatSheetPdf.create(names.title, puzzleSheetGeometry(kind === "xmas_ball" ? "a4" : "a3"), PUZZLE_SHEET_DPI);
+      const pdf = await FlatSheetPdf.create(names.title, puzzleSheetGeometry(kind === "puzzle" ? "a3" : "a4"), PUZZLE_SHEET_DPI);
       const images = carried;
       carried = new Map();
       return {
@@ -91,7 +92,7 @@ export function puzzleSheetsProduct(
 export function runPuzzleSectionBatch(args: {
   readonly tiles: readonly PuzzleTile[];
   readonly onProgress: (p: MugBatchProgress) => void;
-  /** Puzzles by default; Christmas balls on their own A4 sheets. */
+  /** Puzzles by default; Christmas balls and mouse pads on their own sheets. */
   readonly kind?: ExactFlatSheetKind;
 }): Promise<MugBatchRunResult> {
   const { kind = "puzzle", ...rest } = args;

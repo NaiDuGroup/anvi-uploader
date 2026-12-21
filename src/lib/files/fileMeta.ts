@@ -31,6 +31,8 @@ export interface FileMeta {
   /** PDF whose media box is larger than its trim box: the page with its bleed (`pdfPageMeta`). */
   mediaWidthMm?: number;
   mediaHeightMm?: number;
+  /** A picture with two different densities: across / down as seen (`unequalDpi`); `dpi` and the mm go by the first as stored. */
+  dpiXY?: [number, number];
 }
 
 const EMPTY: Omit<FileMeta, "metaStatus"> = {
@@ -56,23 +58,22 @@ function round(n: number, step: number): number {
 }
 
 /**
- * Density written in a PNG / JPEG header: a number, null when the header has
- * none, undefined when it cannot be read (not PNG / JPEG, header cut short —
- * then sharp's value stands). Never throws.
+ * Density written in a PNG / JPEG header (`dpi` null when the header has none);
+ * undefined when it cannot be read (not PNG / JPEG, header cut short — then
+ * sharp's value stands). Never throws.
  */
-function headerDensity(bytes: Buffer, format: string | undefined): number | null | undefined {
+function headerDensity(bytes: Buffer, format: string | undefined): { dpi: number | null; dpiXY?: [number, number] } | undefined {
   if (format !== "png" && format !== "jpeg") return undefined;
   try {
     const u8 = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const head = format === "png" ? parsePngHead(u8) : parseJpegHead(u8);
-    return head ? head.dpi : undefined;
+    return (format === "png" ? parsePngHead(u8) : parseJpegHead(u8)) ?? undefined;
   } catch {
     return undefined;
   }
 }
 
 /** Pixels, dpi and print size of a PNG / JPEG / TIFF / WebP… (throws if sharp cannot read the header). */
-export async function rasterMeta(bytes: Buffer): Promise<Pick<FileMeta, "pixelWidth" | "pixelHeight" | "dpi" | "widthMm" | "heightMm">> {
+export async function rasterMeta(bytes: Buffer): Promise<Pick<FileMeta, "pixelWidth" | "pixelHeight" | "dpi" | "widthMm" | "heightMm" | "dpiXY">> {
   const meta = await sharp(bytes, { failOn: "none", limitInputPixels: false }).metadata();
   if (!meta.width || !meta.height) throw new Error("no raster size");
   const swap = (meta.orientation ?? 1) >= 5;
@@ -81,7 +82,7 @@ export async function rasterMeta(bytes: Buffer): Promise<Pick<FileMeta, "pixelWi
   // sharp reports 72 dpi for a PNG / JPEG that has no density at all (libvips default):
   // read those two from the header, as the browser does, so «no dpi» stays «no dpi».
   const fromHeader = headerDensity(bytes, meta.format);
-  const density = fromHeader !== undefined ? fromHeader : (meta.density ?? null);
+  const density = fromHeader ? fromHeader.dpi : (meta.density ?? null);
   const dpi = density && density > 1 ? round(density, 0.01) : null;
   return {
     pixelWidth,
@@ -89,6 +90,7 @@ export async function rasterMeta(bytes: Buffer): Promise<Pick<FileMeta, "pixelWi
     dpi,
     widthMm: dpi ? round((pixelWidth / dpi) * MM_PER_INCH, 0.1) : null,
     heightMm: dpi ? round((pixelHeight / dpi) * MM_PER_INCH, 0.1) : null,
+    ...(fromHeader?.dpiXY ? { dpiXY: fromHeader.dpiXY } : {}),
   };
 }
 
@@ -150,6 +152,7 @@ export async function readFileMeta(fileUrl: string, fileName: string): Promise<F
           dpi,
           widthMm: dpi ? round((t.width / dpi) * MM_PER_INCH, 0.1) : null,
           heightMm: dpi ? round((t.height / dpi) * MM_PER_INCH, 0.1) : null,
+          ...(t.dpiXY ? { dpiXY: t.dpiXY } : {}),
           metaStatus: "ok",
         };
       }

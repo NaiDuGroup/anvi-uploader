@@ -23,7 +23,7 @@ import { itemNameIn } from "@/lib/sublimation/flatSheetBatch";
 interface Props {
   section: WorkshopBoardSection;
   onClose: (didWork: boolean) => void;
-  /** Puzzles (default) or Christmas balls: same flow, own lines, texts and history. */
+  /** Puzzles (default), Christmas balls or mouse pads: same flow, own lines, texts and history. */
   kind?: ExactFlatSheetKind;
 }
 

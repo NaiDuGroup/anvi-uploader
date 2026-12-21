@@ -45,7 +45,8 @@ export type PuzzleBatch = FlatSheetBatch<PuzzleTile, PuzzleLineProblem>;
 
 /**
  * A line of this exact-size product: puzzles by default; Christmas balls
- * (`xmas_ball`) go through the same rules on their own A4 sheets.
+ * (`xmas_ball`) and mouse pads (`mouse_pad`) go through the same rules on
+ * their own sheets.
  */
 export function isPuzzleLine(line: Pick<WorkshopBoardLine, "facts">, kind: ExactFlatSheetKind = "puzzle"): boolean {
   return line.facts.kind === "sublimation" && line.facts.data.categoryCode === exactFlatSheetCategoryCode(kind);
@@ -91,7 +92,7 @@ export function splitPuzzleTilesIntoSheets(tiles: readonly PuzzleTile[]): Puzzle
   return sheets;
 }
 
-/** Everything the «Пазлы» («Ёлочные шары») dialog shows and prints, from the sublimation section of the board. */
+/** Everything the «Пазлы» («Ёлочные шары», «Коврики») dialog shows and prints, from the sublimation section of the board. */
 export function puzzleBatchFromSection(section: WorkshopBoardSection, kind: ExactFlatSheetKind = "puzzle"): PuzzleBatch {
   return flatSheetBatchFromSection(section, {
     isLine: (l) => isPuzzleLine(l, kind),

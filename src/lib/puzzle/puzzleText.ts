@@ -2,8 +2,9 @@
 
 import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
 import { exactSheetDict, type PuzzlesDictionary } from "@/lib/i18n/puzzles";
-import { sizeNumbersText, type ExactFlatSheetKind, type SizeCm } from "@/lib/sublimation/flatSheet";
-import { checkExactArtwork, type ExactArtworkOptions } from "./puzzleArtwork";
+import { artworkProblem } from "@/lib/files/lineArtwork";
+import { exactFlatSheetCategoryCode, sizeNumbersText, takesAnyPicture, type ExactFlatSheetKind, type SizeCm } from "@/lib/sublimation/flatSheet";
+import { checkExactArtwork, type ExactArtworkCheck, type ExactArtworkOptions } from "./puzzleArtwork";
 
 type Px = Pick<FileMetaJson, "pixelWidth" | "pixelHeight"> | null | undefined;
 
@@ -28,6 +29,11 @@ export function puzzleSizesText(
   return exactSheetDict(kind, locale).sizes(blank ? blankText(blank, locale, kind) : null, puzzleCmText(file, locale));
 }
 
+function croppedText(check: ExactArtworkCheck, printSize: SizeCm, p: PuzzlesDictionary, locale: string): string {
+  const pct: string = Math.max(1, Math.round(check.crop * 100)).toLocaleString(locale);
+  return p.artwork.cropped(puzzleCmText(printSize, locale), pct);
+}
+
 /**
  * What is wrong with a picture for this print file, in words; empty = fine or
  * not known. `opts`: as the sheets place it (a heart is never turned).
@@ -43,11 +49,30 @@ export function puzzleArtworkTexts(
   if (!check) return [];
   const out: string[] = [];
   if (check.turned) out.push(p.artwork.turned);
-  if (check.fit === "cover") {
-    const pct: string = (Math.max(1, Math.round(check.crop * 100))).toLocaleString(locale);
-    out.push(p.artwork.cropped(puzzleCmText(printSize, locale), pct));
-  }
+  if (check.fit === "cover") out.push(croppedText(check, printSize, p, locale));
   if (check.fit === "contain") out.push(p.artwork.ratioOff(puzzleCmText(printSize, locale)));
   if (check.lowRes) out.push(p.artwork.lowRes(check.dpi, puzzleCmText(check.printedCm, locale)));
   return out;
+}
+
+/**
+ * The notes of the order form. A product with an exact file (mouse pads) has its
+ * size and resolution said under the file name already, so here only what that
+ * rule leaves unsaid: the picture is turned, and a file it lets through whose
+ * proportions are slightly off loses its edge on the sheet.
+ */
+export function orderFormArtworkTexts(
+  meta: FileMetaJson | null | undefined,
+  printSize: SizeCm,
+  p: PuzzlesDictionary,
+  locale: string,
+  opts: ExactArtworkOptions = {},
+): string[] {
+  const texts = puzzleArtworkTexts(meta, printSize, p, locale, opts);
+  if (takesAnyPicture(exactFlatSheetCategoryCode(opts.kind ?? "puzzle"))) return texts;
+  const passes: boolean = artworkProblem(meta, printSize, {}) == null;
+  const check = checkExactArtwork({ width: meta?.pixelWidth ?? 0, height: meta?.pixelHeight ?? 0 }, printSize, opts);
+  const said = new Set<string>([p.artwork.turned]);
+  if (passes && check?.fit === "cover") said.add(croppedText(check, printSize, p, locale));
+  return texts.filter((x) => said.has(x));
 }

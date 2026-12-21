@@ -4,7 +4,7 @@ import { AlertTriangle } from "lucide-react";
 import { useFileMeta } from "@/lib/files/useFileMeta";
 import { useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { exactSheetDict } from "@/lib/i18n/puzzles";
-import { puzzleArtworkTexts, puzzleSizesText } from "@/lib/puzzle/puzzleText";
+import { orderFormArtworkTexts, puzzleSizesText } from "@/lib/puzzle/puzzleText";
 import type { ExactFlatSheetKind, SizeCm } from "@/lib/sublimation/flatSheet";
 import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -24,7 +24,7 @@ export function PuzzleArtworkNotes({
   metaEndpoint?: string;
   printSize: SizeCm;
   blankSize: SizeCm | null;
-  /** Puzzles (default) or Christmas balls: whose words. */
+  /** Puzzles (default), Christmas balls or mouse pads: whose words. */
   kind?: ExactFlatSheetKind;
   /** A shaped puzzle (the heart): its picture is never turned. */
   shape?: PuzzleShape | null;
@@ -41,7 +41,7 @@ export function PuzzleArtworkNotes({
         {puzzleSizesText(blankSize, printSize, locale, kind)}
       </p>
       {hasFile &&
-        puzzleArtworkTexts(meta, printSize, p, locale, { shape, kind }).map((text) => (
+        orderFormArtworkTexts(meta, printSize, p, locale, { shape, kind }).map((text) => (
           <p key={text} className="flex items-start gap-1 text-[11px] leading-snug text-amber-700" data-testid="puzzle-artwork-note">
             <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
             {text}

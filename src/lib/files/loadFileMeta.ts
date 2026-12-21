@@ -4,6 +4,7 @@ import { businessCardFileFrame } from "@/lib/files/businessCardFileFrame";
 import { readFileMeta } from "@/lib/files/fileMeta";
 import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
+import { declaredPictureSizeMm } from "@/lib/sheetProduct/wholeSheet";
 
 const PARALLEL = 4;
 
@@ -42,13 +43,16 @@ export async function loadFileMeta(
       todo.slice(i, i + PARALLEL).map(async (f) => {
         try {
           const meta = await readFileMeta(f.fileUrl, f.fileName);
+          // A whole sheet prints by the file's own size: with two densities (`dpiXY` has no column) the true one is kept.
+          const wholeSheet = businessCardFileFrame(f.paperType, f.orderLine.businessCardLineData)?.wholeSheet === true;
+          const size = (wholeSheet && meta.dpiXY ? declaredPictureSizeMm(meta) : null) ?? meta;
           const data = {
             sizeBytes: meta.sizeBytes,
             pixelWidth: meta.pixelWidth,
             pixelHeight: meta.pixelHeight,
             dpi: meta.dpi,
-            widthMm: meta.widthMm,
-            heightMm: meta.heightMm,
+            widthMm: size.widthMm,
+            heightMm: size.heightMm,
             pageCount: f.pageCount ?? meta.pageCount,
             metaStatus: meta.metaStatus,
             metaReadAt: new Date(),

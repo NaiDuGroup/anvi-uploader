@@ -4,7 +4,7 @@ import { dtfIncludedPrintFor, garmentKindForStockItem } from "@/lib/dtf/stockGar
 import { effectivePrintMethods, PrintMethod } from "@/lib/stock/unified/printMethods";
 import { PEN_BARREL_MAX_HEIGHT_CM } from "@/lib/studio/penZone";
 import { stockItemPrintArea } from "@/lib/uv/stockItems";
-import { PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { MOUSE_PADS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 import type { DtfItemZoneConfig, ShopOptionConfig, ShopProductConfig } from "./catalogConfig";
 import type { Localized } from "./i18n";
 import type { ShopCategorySlug } from "./types";
@@ -203,6 +203,7 @@ export type ShopListingFixableIssue =
 export const SHOP_LISTING_DEVELOPER_ISSUES = [
   "not_a_product",
   "gift_set",
+  "mouse_pad",
   "apparel_kind",
   "socks",
   "print_method",
@@ -233,6 +234,8 @@ function mainMethod(f: ShopListingFacts, methods: readonly PrintMethod[]): Print
 export function deriveShopListingKind(f: ShopListingFacts): Derived {
   if (f.category.kind !== "product") return { issue: "not_a_product" };
   if (f.category.code === "gift_sets") return { issue: "gift_set" };
+  // The shop page of the mouse pads is a later step: until then the card cannot be published.
+  if (f.category.code === MOUSE_PADS_CATEGORY_CODE) return { issue: "mouse_pad" };
   const methods: PrintMethod[] = effectivePrintMethods(f);
   if (methods.length === 0) return { issue: "no_print_method" };
   const area = stockItemPrintArea(f.attributes);

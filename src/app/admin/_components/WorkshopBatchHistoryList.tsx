@@ -84,6 +84,12 @@ const ACCENT: Record<WorkshopBatchKind, { border: string; bg: string; text: stri
     text: "text-red-900",
     badge: "border-red-300 bg-white/70 text-red-800",
   },
+  mouse_pad: {
+    border: "border-violet-200",
+    bg: "bg-violet-50/30",
+    text: "text-violet-900",
+    badge: "border-violet-300 bg-white/70 text-violet-800",
+  },
   booklet: {
     border: "border-sky-200",
     bg: "bg-sky-50/30",
@@ -193,7 +199,7 @@ export function WorkshopBatchHistoryList({ kind, refreshKey }: Props) {
         <div className={cn("flex items-center gap-2 min-w-0", accent.text)}>
           <History className="h-4 w-4 shrink-0" aria-hidden />
           <h2 className="text-sm font-semibold truncate">
-            {kind === "puzzle" || kind === "xmas_ball" ? exactSheetDict(kind, locale).sheets.historyListTitle : s.historyTitle(kind)}
+            {kind === "puzzle" || kind === "xmas_ball" || kind === "mouse_pad" ? exactSheetDict(kind, locale).sheets.historyListTitle : s.historyTitle(kind)}
           </h2>
           {count > 0 && (
             <span
