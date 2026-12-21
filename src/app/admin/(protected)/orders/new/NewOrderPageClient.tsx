@@ -363,11 +363,10 @@ import {
   sheetsForQuantity,
   type BusinessCardSheetLayout,
 } from "@/lib/businessCard/businessCardSheetLayout";
-import {
-  businessCardPerCardRateMdl,
-  computeSheetProductSellPricing,
-  isBusinessCardPackRun,
-} from "@/lib/businessCard/businessCardLinePricing";
+import { isBusinessCardPackRun } from "@/lib/businessCard/businessCardLinePricing";
+import { defaultSheetPaperId, sheetPaperAfterTypeChange, sheetPaperGsm } from "@/lib/businessCard/defaultSheetPaper";
+import { priceSheetRun, sheetLinePricingOf, SHEET_FORMAT_SPECS, type SheetFormat, type SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { SHOP_BC_PACKS } from "@/lib/storefront/businessCards";
 import {
   STICKER_SHEET_DEFAULTS,
@@ -376,6 +375,7 @@ import {
   isStickerSheetPaper,
   stickerCutModeOf,
   stickerLineKaymaMm,
+  sheetLinePaperSheets,
   stickerRoundSheets,
   stickerSheetsForQuantity,
   type StickerCutMode,
@@ -440,10 +440,10 @@ import {
   POSTCARD_PURPOSE_DEFAULT_PRESET,
   POSTCARD_SHEET_FORMAT_SPECS,
   buildPostcardLineData,
+  computePostcardLayout,
+  pricePostcardRun,
   quotePostcardPack,
-  resolvePostcardLayout,
   type PostcardLamination,
-  type PostcardLineInfo,
   type PostcardSettings,
   type PostcardSheetFormat,
 } from "@/lib/postcard/postcard";
@@ -892,10 +892,7 @@ function sheetPaperForHint(
   text: string,
 ): string | null {
   if (gsm == null) return null;
-  // Weight not recorded on every paper yet: «A4+ 300gr» says it in the name.
-  const weightOf = (p: { name: string; gsm: number | null }): number | null =>
-    p.gsm ?? (Number(/(?<![0-9])([1-4]\d{2})\s?(?:g|г)/i.exec(p.name)?.[1]) || null);
-  const same = papers.filter((p) => weightOf(p) === gsm);
+  const same = papers.filter((p) => sheetPaperGsm(p) === gsm);
   if (same.length === 0) return null;
   const t = normalizeHintText(text);
   const gloss = /глян|gloss|luci/.test(t);
@@ -1068,7 +1065,12 @@ interface BcStoredPricing {
   trimHeightCm: number;
   totalSellPriceMdl: number;
   pricePerSheetMdl: number;
-  pricePerCardMdl: number | null;
+  /** Pieces per sheet the line was laid out with. */
+  cardsPerSheet: number;
+  /** Postcards: the sheet it is printed on (the price's, or the workshop's «Лист»). */
+  postcardFormat?: PostcardSheetFormat;
+  /** Business cards / flyers: the sheets it is printed on, not the stored A4+ grid. */
+  printed?: { format: SheetFormat; sheets: number; a4Sheets: number };
   /** Sticker sheets: shape / cut / format (and the cut made, kayma, «Пакет файлов») the price was sold with. */
   sticker?: { shape: string; cut: boolean; format: string; cutMode?: string; kaymaMm?: number; pooled?: boolean } | null;
   /** Postcards: what drove the sold price (`postcardPricingKey`). */
@@ -1155,7 +1157,7 @@ let wizardPostcardSettings: PostcardSettings = POSTCARD_DEFAULTS;
 /** Postcard rows get a draft; a row leaving postcards drops it. */
 function withPostcardDraft(
   a0: SlotAssign,
-  /** A3+-only papers (postcards only): a row leaving postcards goes back to the default paper. */
+  /** A3+-only papers (postcards only): a row leaving postcards goes back to its default paper. */
   a3OnlyPaperIds?: ReadonlySet<string>,
   bcDefaultPaperId?: string | null,
 ): SlotAssign {
@@ -2135,8 +2137,8 @@ function bcSlotLayout(
     return layout.cardsPerSheet > 0 ? { paper, trim, layout } : null;
   }
   if (a.productType === "postcard") {
-    const { layout } = postcardSlotLayout(a, trim, paper);
-    return layout.cardsPerSheet > 0 ? { paper, trim, layout } : null;
+    const layout = postcardSlotLayout(a, trim, paper)?.layout;
+    return layout && layout.cardsPerSheet > 0 ? { paper, trim, layout } : null;
   }
   const layout = computeBusinessCardSheetLayout({
     sheetWidthCm: paper.sheetWidthCm,
@@ -2150,34 +2152,87 @@ function bcSlotLayout(
   return layout.cardsPerSheet > 0 ? { paper, trim, layout } : null;
 }
 
-/** Postcard grid on its sheet: the requested format, or A3+ when the item does not fit A4+. */
+/**
+ * Edit mode, run unchanged: the row still costs what the line was sold at, and
+ * a postcard keeps the sheet it was laid out on (the server keeps both).
+ */
+function bcStoredFor(
+  a: SlotAssign,
+  trim: { trimWidthCm: number; trimHeightCm: number },
+  quantity: number,
+): BcStoredPricing | null {
+  const st = a.bcStored;
+  if (
+    !st ||
+    st.productType !== a.productType ||
+    st.sheetPaperId !== a.bcSheetPaperId ||
+    st.quantity !== quantity ||
+    st.sides !== a.bcSides ||
+    st.customerType !== a.lfCustomerType ||
+    Math.abs(st.trimWidthCm - trim.trimWidthCm) >= 0.001 ||
+    Math.abs(st.trimHeightCm - trim.trimHeightCm) >= 0.001
+  ) {
+    return null;
+  }
+  if (a.productType === "sticker_sheet") {
+    const cut = a.sticker ? stickerDraftCutOf(a.sticker) : null;
+    const same =
+      st.sticker != null &&
+      a.sticker != null &&
+      cut != null &&
+      st.sticker.shape === a.sticker.shape &&
+      st.sticker.cut === a.sticker.cut &&
+      st.sticker.format === a.sticker.format &&
+      (st.sticker.cutMode ?? "shape") === cut.mode &&
+      (st.sticker.kaymaMm ?? 0) === cut.kaymaMm &&
+      (st.sticker.pooled === true) === (a.sticker.pooled === true);
+    return same ? st : null;
+  }
+  if (a.productType === "postcard") {
+    // A pack is priced by the sheets of its plan, counted on the sheet it was sold on.
+    const packSheets = a.cardPack
+      ? postcardPackSheetCount(planPostcardPack({ ...cardPackData(a.cardPack), perSheet: st.cardsPerSheet }))
+      : undefined;
+    const same =
+      st.postcardKey != null &&
+      st.postcardKey === postcardPricingKey(a.postcard) &&
+      (a.cardPackLocked || st.packSheets === packSheets);
+    return same ? st : null;
+  }
+  if (a.productType === "flyer") return (st.flyerLamination ?? "none") === (a.flyerLamination ?? "none") ? st : null;
+  return st;
+}
+
+/**
+ * The sheet a postcard row prints on, and its grid: the one the price picks
+ * (A4+ / A3+, whichever is cheaper), the chosen one for a whole sheet, the
+ * stored one while a stored line is unchanged. Null when the item fits none.
+ */
 function postcardSlotLayout(
   a: SlotAssign,
   trim: { trimWidthCm: number; trimHeightCm: number },
-  /** The row's paper: an A3+-only paper always prints on A3+. */
-  paper: Pick<AdminSheetPaperJson, "a3Native"> | null | undefined,
-): { format: PostcardSheetFormat; layout: BusinessCardSheetLayout } {
+  paper: AdminSheetPaperJson,
+): { format: PostcardSheetFormat; layout: BusinessCardSheetLayout } | null {
   const d = a.postcard ?? defaultPostcardDraft();
-  return resolvePostcardLayout({
-    a3NativePaper: paper?.a3Native === true,
-    format: d.format,
-    trimWidthCm: trim.trimWidthCm,
-    trimHeightCm: trim.trimHeightCm,
-    wholeSheet: d.wholeSheet,
-    figuredCut: false,
-    settings: wizardPostcardSettings,
+  const quantity = a.cardPack ? cardPackPieces(a.cardPack) : (parseAdminCopiesInput(a.copiesStr) ?? 0);
+  const stored = bcStoredFor(a, trim, quantity)?.postcardFormat;
+  if (stored) {
+    return { format: stored, layout: computePostcardLayout({ format: stored, ...trim, wholeSheet: d.wholeSheet, figuredCut: false }) };
+  }
+  return pricePostcardRun({
+    ...postcardBuildInput(a, d, { paper, trim }),
+    sides: a.bcSides,
+    // The run is not typed yet: the sheet of a single piece.
+    quantity: Math.max(1, quantity),
+    pack: a.cardPack ? cardPackData(a.cardPack) : null,
   });
 }
 
-/** Sheet a postcard row prints on (for the format toggle); the requested one until the size is known. */
-function postcardEffectiveFormat(
-  a: SlotAssign,
-  paper: Pick<AdminSheetPaperJson, "a3Native"> | null | undefined,
-): PostcardSheetFormat {
+/** Sheet a postcard row prints on; the draft's until size and paper are known. */
+function postcardEffectiveFormat(a: SlotAssign, paper: AdminSheetPaperJson | null | undefined): PostcardSheetFormat {
   const d = a.postcard ?? defaultPostcardDraft();
-  if (paper?.a3Native) return "A3+";
-  const trim = bcAssignTrimSize(a);
-  return trim ? postcardSlotLayout(a, trim, paper).format : d.format;
+  const trim = paper ? bcAssignTrimSize(a) : null;
+  return (paper && trim ? postcardSlotLayout(a, trim, paper)?.format : null) ?? (paper?.a3Native ? "A3+" : d.format);
 }
 
 /**
@@ -2195,7 +2250,7 @@ function bcWithWholeSheetQuantity(
   if (!imposed || typed === null || !isSheetProductType(a.productType)) return a;
   // Stickers: any run in pieces (or whole sheets typed in «листов»). Postcards: exact pieces.
   if (a.productType === "sticker_sheet" || a.productType === "postcard") return a;
-  // A shop pack (100, 200…) of retail cards stays as typed: billed per card.
+  // A shop pack (100, 200…) of retail cards stays as typed.
   if (isBusinessCardPackRun(a.productType, a.lfCustomerType, typed)) return a;
   const { cardsPerSheet } = imposed.layout;
   const quantity =
@@ -2352,10 +2407,10 @@ function postcardBuildInput(
 }
 
 /** The line price of a pack row as its price field shows it; null without a price. */
-function cardPackShownTotalMdl(a: SlotAssign, paperById: Map<string, AdminSheetPaperJson>, bcMinimumLineTotalMdl: number): number | null {
+function cardPackShownTotalMdl(a: SlotAssign, paperById: Map<string, AdminSheetPaperJson>): number | null {
   const manual = parsedLinePriceMdl(a.linePriceStr);
   if (manual != null) return manual;
-  const priced = bcSlotPricing(a, paperById, bcMinimumLineTotalMdl);
+  const priced = bcSlotPricing(a, paperById);
   return priced && priced.pricePerSheetMdl > 0 ? priced.totalSellPriceMdl : null;
 }
 
@@ -2367,15 +2422,30 @@ function cardPackQuotes(
   const geo = a.cardPack && a.postcard ? bcSlotGeometry(a, paperById) : null;
   if (!geo) return null;
   const quote = (separateSets: boolean): PostcardPackQuote | null => {
+    const row: SlotAssign = { ...a, cardPack: { ...a.cardPack!, separateSets } };
+    const sheet = postcardSlotLayout(row, geo.trim, geo.paper);
+    if (!sheet) return null;
+    const sold = bcStoredFor(row, geo.trim, cardPackPieces(row.cardPack!));
+    if (sold) {
+      const sheets = planPostcardPack({ ...cardPackData(row.cardPack!), perSheet: sheet.layout.cardsPerSheet });
+      return {
+        ...sheet,
+        sheets,
+        sheetsUsed: postcardPackSheetCount(sheets),
+        totalMdl: sold.pricePerSheetMdl > 0 ? sold.totalSellPriceMdl : null,
+      };
+    }
     const q = quotePostcardPack({
       ...postcardBuildInput(a, a.postcard!, geo),
       pack: { ...cardPackData(a.cardPack!), separateSets },
     });
     if (!q.ok) return null;
     return {
+      format: sheet.format,
+      layout: sheet.layout,
       sheets: q.sheets,
       sheetsUsed: q.sheetsUsed,
-      totalMdl: q.data.postcard!.printRatePerPassMdl > 0 ? q.totalMdl : null,
+      totalMdl: q.data.pricePerSheetMdl > 0 ? q.totalMdl : null,
     };
   };
   const separate = quote(true);
@@ -2391,62 +2461,44 @@ function cardPackQuotes(
 function bcSlotPricing(
   a: SlotAssign,
   paperById: Map<string, AdminSheetPaperJson>,
-  bcMinimumLineTotalMdl: number,
 ): {
   layout: BusinessCardSheetLayout;
   sheetsUsed: number;
   cardsPerSheet: number;
+  /** 0 = the paper has no price. */
   pricePerSheetMdl: number;
-  /** Retail business cards: the shop's per-card rate; null = billed per sheet side. */
-  pricePerCardMdl: number | null;
   totalSellPriceMdl: number;
   /** Run after rounding up to fill whole sheets. */
   quantity: number;
-  /** Postcards: the calculated breakdown (absent while the stored sold price is shown). */
-  postcard?: PostcardLineInfo | null;
-  /** Flyers: lamination share of the total. */
-  laminationMdl?: number;
+  /** Business cards / flyers: the sheets really printed (`sheetsUsed` is the stored A4+ grid). */
+  printed?: { format: SheetFormat; sheets: number; a4Sheets: number };
+  /** What the calculated price consists of (absent while the stored sold price is shown). */
+  sheetPricing?: SheetLinePricing | null;
+  /** A3+-only paper without a two-side price. */
+  twoSidesRateFallback?: boolean;
 } | null {
   const geo = bcSlotGeometry(a, paperById);
   if (!geo || !isSheetProductType(a.productType)) return null;
   const { paper, layout, quantity, sheetsUsed } = geo;
-  const perCardRateMdl = businessCardPerCardRateMdl(a.productType, a.bcSides, a.lfCustomerType);
+  const { bleedCm } = sheetProductConfig(a.productType);
+  /** The grid on the sheet really printed, for the preview. */
+  const gridOn = (format: SheetFormat): BusinessCardSheetLayout =>
+    computeBusinessCardSheetLayout({
+      sheetWidthCm: SHEET_FORMAT_SPECS[format].widthCm,
+      sheetHeightCm: SHEET_FORMAT_SPECS[format].heightCm,
+      ...sheetFootprintFromTrim(geo.trim.trimWidthCm, geo.trim.trimHeightCm, bleedCm),
+    });
 
-  // Edit mode, run unchanged: the price the line was sold at (the server keeps it too).
-  const st = a.bcStored;
-  if (
-    st &&
-    st.productType === a.productType &&
-    st.sheetPaperId === a.bcSheetPaperId &&
-    st.quantity === quantity &&
-    st.sides === a.bcSides &&
-    st.customerType === a.lfCustomerType &&
-    Math.abs(st.trimWidthCm - geo.trim.trimWidthCm) < 0.001 &&
-    Math.abs(st.trimHeightCm - geo.trim.trimHeightCm) < 0.001 &&
-    (a.productType !== "sticker_sheet" ||
-      (st.sticker != null &&
-        a.sticker != null &&
-        st.sticker.shape === a.sticker.shape &&
-        st.sticker.cut === a.sticker.cut &&
-        st.sticker.format === a.sticker.format &&
-        (st.sticker.cutMode ?? "shape") === stickerDraftCutOf(a.sticker).mode &&
-        (st.sticker.kaymaMm ?? 0) === stickerDraftCutOf(a.sticker).kaymaMm &&
-        (st.sticker.pooled === true) === (a.sticker.pooled === true))) &&
-    (a.productType !== "postcard" ||
-      (st.postcardKey != null &&
-        a.postcard != null &&
-        st.postcardKey === postcardPricingKey({ ...a.postcard, format: postcardSlotLayout(a, geo.trim, paper).format }) &&
-        (a.cardPackLocked || st.packSheets === (a.cardPack ? sheetsUsed : undefined)))) &&
-    (a.productType !== "flyer" || (st.flyerLamination ?? "none") === (a.flyerLamination ?? "none"))
-  ) {
+  const st = bcStoredFor(a, geo.trim, quantity);
+  if (st) {
     return {
-      layout,
+      layout: st.printed?.format === "A3+" ? gridOn("A3+") : layout,
       sheetsUsed,
       cardsPerSheet: layout.cardsPerSheet,
       quantity,
       pricePerSheetMdl: st.pricePerSheetMdl,
-      pricePerCardMdl: st.pricePerCardMdl,
       totalSellPriceMdl: st.totalSellPriceMdl,
+      printed: st.printed,
     };
   }
 
@@ -2482,7 +2534,6 @@ function bcSlotPricing(
       cardsPerSheet: layout.cardsPerSheet,
       quantity,
       pricePerSheetMdl: built.data.pricePerSheetMdl,
-      pricePerCardMdl: null,
       totalSellPriceMdl: built.data.totalSellPriceMdl,
     };
   }
@@ -2500,44 +2551,35 @@ function bcSlotPricing(
       sheetsUsed,
       cardsPerSheet: layout.cardsPerSheet,
       quantity,
-      // Unpriced paper → 0, so the row reads «no price» like flyers.
-      pricePerSheetMdl: built.data.postcard!.printRatePerPassMdl > 0 ? built.data.pricePerSheetMdl : 0,
-      pricePerCardMdl: null,
+      pricePerSheetMdl: built.data.pricePerSheetMdl,
       totalSellPriceMdl: built.data.totalSellPriceMdl,
-      postcard: built.data.postcard ?? null,
+      sheetPricing: built.data.sheetPricing ?? null,
+      twoSidesRateFallback: built.data.postcard?.twoSidesRateFallback,
     };
   }
 
-  // One engine with the server and the storefront (`computeSheetProductSellPricing`):
-  // retail business cards per card, the rest per sheet side (+ minimum), flyers' lamination per sheet.
-  const flyerLam = a.productType === "flyer" && a.flyerLamination && a.flyerLamination !== "none" ? a.flyerLamination : null;
-  const engine = computeSheetProductSellPricing({
-    productType: a.productType,
-    paperSnapshot: {
-      retailPricePerSheet: paper.retailPricePerSheet,
-      dealerPricePerSheet: paper.dealerPricePerSheet,
-      costPerSheet: paper.costPerSheet,
-    },
-    avgPaperCostPerSheet: paper.avgPurchaseCostPerSheet,
-    sheetsUsed,
+  // The one price of every cut sheet product (`sheetPrice.ts`), as the server and the storefront.
+  const price = priceSheetRun({
+    trimWidthCm: geo.trim.trimWidthCm,
+    trimHeightCm: geo.trim.trimHeightCm,
     quantity,
     sides: a.bcSides,
     customerType: a.lfCustomerType,
-    appliesMinimumLineTotal: sheetProductConfig(a.productType).appliesMinimumLineTotal,
-    minimumLineTotalMdl: bcMinimumLineTotalMdl,
-    lamination: flyerLam ? { finish: flyerLam, rates: wizardPostcardSettings } : null,
+    paper,
+    settings: wizardPostcardSettings,
+    finishing: { lamination: a.productType === "flyer" ? flyerLaminationInput(a) : null },
   });
-  const { pricing } = engine;
-
+  if (!price) return null;
   return {
-    layout,
+    layout: price.priced && price.sheet.format === "A3+" ? gridOn("A3+") : layout,
     sheetsUsed,
     cardsPerSheet: layout.cardsPerSheet,
     quantity,
-    pricePerSheetMdl: pricing.pricePerSheetMdl,
-    pricePerCardMdl: perCardRateMdl,
-    totalSellPriceMdl: pricing.totalSellPriceMdl,
-    ...(engine.laminationMdl > 0 ? { laminationMdl: engine.laminationMdl } : {}),
+    pricePerSheetMdl: price.totalMdl / sheetsUsed,
+    totalSellPriceMdl: price.totalMdl,
+    ...(price.priced
+      ? { sheetPricing: sheetLinePricingOf(price), printed: { format: price.sheet.format, sheets: price.sheet.sheets, a4Sheets: price.sheet.a4Sheets } }
+      : { sheetPricing: null }),
   };
 }
 
@@ -2551,7 +2593,6 @@ function effectiveLineTotalMdl(
   lfPrintEconomics: Parameters<typeof lfPricingFromSlotInputs>[0]["printEconomics"],
   lfMinimumLineTotalMdl: number,
   bcPaperById: Map<string, AdminSheetPaperJson>,
-  bcMinimumLineTotalMdl: number,
   dtfCatalog: DtfCatalogJson,
   uvCatalog: UvCatalogJson,
   sublimationCatalog: SublimationCatalogJson,
@@ -2582,7 +2623,7 @@ function effectiveLineTotalMdl(
   if (isSheetProductType(a.productType)) {
     const manualLine = parsedLinePriceMdl(a.linePriceStr);
     if (manualLine !== null) return manualLine;
-    const pricing = bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdl);
+    const pricing = bcSlotPricing(a, bcPaperById);
     // Paper without a price per sheet: not priced (a line minimum alone is no price).
     return pricing && pricing.pricePerSheetMdl > 0 ? pricing.totalSellPriceMdl : 0;
   }
@@ -3823,6 +3864,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             largeFormatLineData?: unknown;
             sheetPaperId?: string | null;
             businessCardLineData?: unknown;
+            /** Staff only: the workshop's «Лист». */
+            workshopSheet?: string | null;
             dtfLineData?: unknown;
             uvLineData?: unknown;
             sublimationLineData?: unknown;
@@ -3839,7 +3882,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             /** Dealer edit view: the studio's prices of the line (shown read-only). */
             studioPrice?: { unitMdl: number | null; lineTotalMdl: number | null } | null;
             /** Dealer edit view: what a sheet line was sold at (its line data carries no prices). */
-            sheetSoldPrice?: { totalMdl: number; perSheetMdl: number; perCardMdl: number | null } | null;
+            sheetSoldPrice?: { totalMdl: number; perSheetMdl: number } | null;
             /** «Набор»: set group id + set data. */
             setGroupId?: string | null;
             setData?: unknown;
@@ -4231,6 +4274,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.bcSides = bcd.sides;
                 base.lfCustomerType = bcd.customerType;
                 const trim = businessCardTrimSize(bcd);
+                // An unchanged run keeps the workshop's sheet (`workshopSheetAfterEdit`).
+                const printed = effectiveSheetLine(pt, bcd, line.workshopSheet);
                 base.bcPresetId = bcd.presetId ?? "custom";
                 base.bcTrimWidthStr = String(trim.widthCm);
                 base.bcTrimHeightStr = String(trim.heightCm);
@@ -4241,7 +4286,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   : {
                       totalMdl: withoutManualSheetLinePrice(bcd).totalSellPriceMdl,
                       perSheetMdl: bcd.pricePerSheetMdl,
-                      perCardMdl: bcd.pricePerCardMdl ?? null,
                     };
                 base.bcStored = sold && {
                   productType: pt,
@@ -4253,7 +4297,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   trimHeightCm: trim.heightCm,
                   totalSellPriceMdl: sold.totalMdl,
                   pricePerSheetMdl: sold.perSheetMdl,
-                  pricePerCardMdl: sold.perCardMdl,
+                  cardsPerSheet: bcd.cardsPerSheet,
+                  postcardFormat: bcd.postcard?.figuredCut ? undefined : printed.postcard?.format,
+                  printed:
+                    pt === "business_card" || pt === "flyer"
+                      ? { format: printed.printSheet?.format ?? "A4+", sheets: printed.sheetsUsed, a4Sheets: sheetLinePaperSheets(printed) }
+                      : undefined,
                   sticker: bcd.stickerSheet
                     ? {
                         shape: bcd.stickerSheet.shape,
@@ -4728,8 +4777,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     () => new Map(bootstrap.sheetPapers.map((p) => [p.id, p])),
     [bootstrap.sheetPapers],
   );
-  const bcMinimumLineTotalMdlEffective =
-    printEconomics?.bcMinimumLineTotalMdl ?? 0;
 
   const dealerTier: boolean = dealerMode || customer.customerType === "dealer";
 
@@ -5183,7 +5230,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         lfPrintEconomicsPayload,
         lfMinimumLineTotalMdlEffective,
         bcPaperById,
-        bcMinimumLineTotalMdlEffective,
         dtfCatalog,
         uvCatalog,
         sublimationCatalog,
@@ -5205,7 +5251,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       lfCutGroupData,
       dealerLfServerTotal,
       bcPaperById,
-      bcMinimumLineTotalMdlEffective,
       giftSetTotals,
       shopPricedRows,
     ],
@@ -5271,7 +5316,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) return true;
       if (a.productType === "paper_print") return true;
       if (isSheetProductType(a.productType)) {
-        const pricing = bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdlEffective);
+        const pricing = bcSlotPricing(a, bcPaperById);
         return pricing != null && !(pricing.pricePerSheetMdl > 0);
       }
       if (a.productType === "uv_print") {
@@ -5295,7 +5340,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     [
       assignBySlot,
       bcPaperById,
-      bcMinimumLineTotalMdlEffective,
       uvCatalog,
       sublimationCatalog,
       mugById,
@@ -5532,15 +5576,30 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (pt === "large_format_print" && !lfMaterialId && lfMaterialItems[0]) {
         lfMaterialId = lfMaterialItems[0].id;
       }
+      // Business cards start on 350 g, postcards on 300 g; a paper picked by hand or stored with the line stays.
+      const storedSheetLine =
+        prevRow != null &&
+        isSheetProductType(prevRow.productType) &&
+        slots.find((x) => x.id === id)?.sourceOrderLineId != null;
+      const bcSheetPaperId =
+        productTypeChanged && isSheetProductType(pt) && patch.bcSheetPaperId === undefined && !storedSheetLine
+          ? sheetPaperAfterTypeChange(
+              { productType: prevRow?.productType ?? "paper_print", paperId: prevRow?.bcSheetPaperId ?? null },
+              pt,
+              bcPaperItems,
+            )
+          : mergedWithPrice.bcSheetPaperId;
+      const typeDefaultPaperId = defaultSheetPaperId(pt, bcPaperItems);
       let next: SlotAssign = withPostcardDraft(withStickerDraft(
         withSheetProductPreset({
           ...mergedWithPrice,
+          bcSheetPaperId,
           paperPrint,
           lfMaterialId,
         }),
         stickerPaperId,
-        bcDefaultSheetPaperId,
-      ), a3OnlyPaperIds, bcDefaultSheetPaperId);
+        typeDefaultPaperId,
+      ), a3OnlyPaperIds, typeDefaultPaperId);
       // Keep the run on whole sheets when the sheet capacity changes. Custom
       // width/height are left out: refitting on every keystroke would jump the
       // run through the half-typed sizes; it is rounded on blur and submit.
@@ -6671,7 +6730,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         return np.blockBcBleed;
       }
       if (
-        !bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdlEffective) &&
+        !bcSlotPricing(a, bcPaperById) &&
         !parsedLinePriceMdl(a.linePriceStr)
       ) {
         return np.blockBcRun;
@@ -7151,7 +7210,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         // «Пакет файлов» of cards: one line, every design with its copies and back.
         if (a.productType !== "postcard" || !a.postcard) throw new Error(t.postcardPack.wrongType);
         const trim = bcAssignTrimSize(a);
-        const priced = bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdlEffective);
+        const priced = bcSlotPricing(a, bcPaperById);
         if (!a.bcSheetPaperId || !trim || !priced) throw new Error("Invalid business card line");
         onSlot?.(slot.id, "uploading");
         const { pack, files } = await cardPackLineInput(
@@ -7306,11 +7365,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (!trim) throw new Error("Card size required");
         // The run must fill whole sheets; take the rounded figure the row has
         // been pricing so the server does not reject it.
-        const priced = bcSlotPricing(
-          a,
-          bcPaperById,
-          bcMinimumLineTotalMdlEffective,
-        );
+        const priced = bcSlotPricing(a, bcPaperById);
         if (!priced) throw new Error("Invalid business card line");
 
         if (isPooledStickerSlot(slot, a)) {
@@ -7851,7 +7906,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       bcPresetId: settings.presetId,
       bcTrimWidthStr: settings.trimWidthStr,
       bcTrimHeightStr: settings.trimHeightStr,
-      bcSheetPaperId: paperId ?? bcDefaultSheetPaperId,
+      bcSheetPaperId: paperId ?? defaultSheetPaperId("postcard", bcPaperItems),
       bcBackFile: null,
       bcBackExistingFile: null,
       bcBackReuse: null,
@@ -8021,10 +8076,22 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         // Rows of a «Набор» keep their type (change the set instead); so does a pack of the studio.
         if (cur.giftSet || cur.cardPackLocked) continue;
         const carried = bulkProduct === cur.productType ? null : carriedQuantity(cur.copiesStr, openNamedQuantity(id, cur));
+        const slot = slots.find((x) => x.id === id);
+        const storedSheetLine = isSheetProductType(cur.productType) && slot?.sourceOrderLineId != null;
+        const typeDefaultPaperId = defaultSheetPaperId(bulkProduct, bcPaperItems);
         const switched: SlotAssign = withPostcardDraft(withStickerDraft(
           withSheetProductPreset({
             ...cur,
             productType: bulkProduct,
+            ...(isSheetProductType(bulkProduct) && bulkProduct !== cur.productType && !storedSheetLine
+              ? {
+                  bcSheetPaperId: sheetPaperAfterTypeChange(
+                    { productType: cur.productType, paperId: cur.bcSheetPaperId },
+                    bulkProduct,
+                    bcPaperItems,
+                  ),
+                }
+              : {}),
             copiesStr: carried != null ? String(carried) : cur.copiesStr,
             linePriceStr:
               bulkProduct === cur.productType ? cur.linePriceStr : "",
@@ -8037,8 +8104,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               : {}),
           }),
           stickerPaperId,
-          bcDefaultSheetPaperId,
-        ), a3OnlyPaperIds, bcDefaultSheetPaperId);
+          typeDefaultPaperId,
+        ), a3OnlyPaperIds, typeDefaultPaperId);
         const converted: SlotAssign = convertPickedDesignerItem(
           next[id],
           withCarriedDraftQuantity(
@@ -8158,7 +8225,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       // Postcards on whole sheets: «7 л. A3+ целиком».
       if (a?.productType === "postcard" && a.postcard?.wholeSheet) {
         const n = Number.parseInt(a.copiesStr, 10);
-        if (Number.isInteger(n) && n > 0) cop = t.admin.postcard.runSheets(n, a.postcard.format);
+        if (Number.isInteger(n) && n > 0) cop = t.admin.sheetPrice.sheets(n, a.postcard.format);
       }
       if (a?.cardPack) cop = t.postcardPack.pieces(cardPackPieces(a.cardPack));
       let product = "—";
@@ -8945,7 +9012,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         const paperHint = rowHint === "type" ? null : rowPaperHint(s, a);
                         /** An archive waits in this row: it is printed only after it is opened as a pack. */
                         const archiveName = !dealerMode && !a.giftSet && !a.cardPack ? rowArchiveName(s) : null;
-                        const packPaper = a.bcSheetPaperId ? (bcPaperById.get(a.bcSheetPaperId) ?? null) : null;
                         const cardPack = a.productType === "postcard" ? (a.cardPack ?? null) : null;
                         const hasNameHints = rowHint === "type" || quantityHint !== null || paperHint !== null;
                         return (
@@ -10151,7 +10217,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   draft={a.sticker}
                                   copiesStr={a.copiesStr}
                                   paper={a.bcSheetPaperId ? (bcPaperById.get(a.bcSheetPaperId) ?? null) : null}
-                                  pricing={bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdlEffective)}
+                                  pricing={bcSlotPricing(a, bcPaperById)}
                                   layout={bcSlotLayout(a, bcPaperById)?.layout ?? null}
                                   settings={wizardStickerSettings}
                                   artworkFile={isBulkSlot(s) ? null : (s.file ?? null)}
@@ -10174,11 +10240,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   productType={a.productType}
                                   assign={a}
                                   papers={a.productType === "postcard" ? postcardPaperItems : bcPaperItems}
-                                  pricing={bcSlotPricing(
-                                    a,
-                                    bcPaperById,
-                                    bcMinimumLineTotalMdlEffective,
-                                  )}
+                                  pricing={bcSlotPricing(a, bcPaperById)}
                                   cardsPerSheet={
                                     bcSlotLayout(a, bcPaperById)?.layout
                                       .cardsPerSheet ?? 0
@@ -10225,7 +10287,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     )
                                   }
                                   t={t}
-                                  hideStock={dealerMode}
                                   dealerView={dealerMode}
                                   manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                   hideSize={a.productType === "postcard" && a.postcard?.wholeSheet === true}
@@ -10246,7 +10307,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               : null;
                                           updateSlot(s.id, preset ? { postcard, bcPresetId: preset } : { postcard });
                                         }}
-                                        hideWholeSheet={cardPack != null}
                                         t={t}
                                       />
                                     ) : null
@@ -10255,20 +10315,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     a.productType === "postcard" && a.postcard ? (
                                       <PostcardFinishingFields
                                         draft={a.postcard}
-                                        effectiveFormat={postcardEffectiveFormat(
+                                        format={postcardEffectiveFormat(
                                           a,
                                           a.bcSheetPaperId ? bcPaperById.get(a.bcSheetPaperId) : null,
                                         )}
                                         layout={bcSlotLayout(a, bcPaperById)?.layout ?? null}
-                                        pricing={bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdlEffective)}
+                                        pricing={bcSlotPricing(a, bcPaperById)}
                                         paper={a.bcSheetPaperId ? (bcPaperById.get(a.bcSheetPaperId) ?? null) : null}
                                         settings={wizardPostcardSettings}
                                         artworkFile={s.file ?? null}
-                                        hidePreview={cardPack != null}
+                                        isPack={cardPack != null}
                                         sizeMissing={a.bcPresetId === "custom" && !(a.bcTrimWidthStr.trim() && a.bcTrimHeightStr.trim())}
                                         onChange={(postcard) => updateSlot(s.id, { postcard })}
                                         t={t}
-                                        hideStock={dealerMode}
                                         dealerView={dealerMode}
                                         manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                       />
@@ -10639,10 +10698,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   draft={cardPack}
                                   onChange={(next) => updateSlot(s.id, { cardPack: next })}
                                   trim={bcAssignTrimSize(a)}
-                                  format={postcardEffectiveFormat(a, packPaper)}
-                                  layout={bcSlotLayout(a, bcPaperById)?.layout ?? null}
                                   quotes={cardPackQuotes(a, bcPaperById)}
-                                  shownTotalMdl={cardPackShownTotalMdl(a, bcPaperById, bcMinimumLineTotalMdlEffective)}
+                                  shownTotalMdl={cardPackShownTotalMdl(a, bcPaperById)}
                                   manualPrice={parsedLinePriceMdl(a.linePriceStr) != null}
                                   paperGsmMissing={
                                     cardPack.names?.gsm != null &&

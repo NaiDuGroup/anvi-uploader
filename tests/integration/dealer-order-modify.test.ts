@@ -587,9 +587,9 @@ describe.skipIf(!isLocalDb)("integration: dealer edit / cancel own orders", () =
           figuredCut: false,
         };
         const stickerSheet = { shape: "circle", widthMm: 50, heightMm: 50, cut: true, format: "A4+", quantityMode: "sheets" };
-        // A6, 4 per A4+: 40 pcs = 10 sheets × (7 print + 10 gloss) + 40 × (0.7 crease + 0.35 corners).
-        const POSTCARD_40 = 212;
-        const POSTCARD_80 = 424;
+        // A6, 4 per A4+: 40 pcs = 10 sheets × (7 print + 10 gloss) + 6 cuts × 0.7 + 40 × (0.7 crease + 0.35 corners), up to 5 lei.
+        const POSTCARD_40 = 220;
+        const POSTCARD_80 = 430;
         // Ø50, 15 per A4+, two A4+ = one A3+ at 24: 30 pcs = 24, 60 pcs = 48.
         const STICKER_30 = 24;
         const STICKER_60 = 48;
@@ -690,7 +690,7 @@ describe.skipIf(!isLocalDb)("integration: dealer edit / cancel own orders", () =
         expect(kept.workshopCut).toBe("purcell");
         expect((kept.businessCardLineData as { postcard: { figuredCut: boolean } }).postcard.figuredCut).toBe(false);
         // A changed run is priced for the guillotine (no Purcell fee), the workshop choice stays.
-        expect((await save(await prefill(), [80, 60], "more again")).price).toBe(9 * 20 + 10 * 20 + 80 * 1.05 + STICKER_60);
+        expect((await save(await prefill(), [80, 60], "more again")).price).toBe(470 + STICKER_60); // 20 × (9 + 10) + 4.2 + 80 × 1.05 = 468.2
         expect((await prisma.orderLine.findUniqueOrThrow({ where: { id: pcLine.id } })).workshopCut).toBe("purcell");
       } finally {
         // The order lines point at the papers: they go first.

@@ -203,6 +203,8 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
       return plain("edit", h.workshopCutChanged(lineCode(entry), entry.newValue === "purcell"));
     case "line_workshop_layout":
       return plain("edit", h.workshopLayoutChanged(lineCode(entry), entry.newValue === "butt"));
+    case "line_workshop_sheet":
+      return plain("edit", h.workshopSheetChanged(lineCode(entry), entry.newValue === "A3+" ? "A3+" : "A4+"));
     case "line_layout_fixed": {
       const names = replacedFileNames(entry);
       return plain(

@@ -1148,7 +1148,6 @@ async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions,
           businessCardExtras: {
             sheetPaperId: bc.sheetPaperId,
             businessCardLineData: bc.businessCardLineData as unknown as Prisma.InputJsonValue,
-            sheetsUsed: bc.sheetsUsed,
           },
         });
       } catch (e) {
@@ -1167,7 +1166,6 @@ async function placeShopOrder(raw: unknown, env: Env, opts: ShopCheckoutOptions,
           businessCardExtras: {
             sheetPaperId: ps.sheetPaperId,
             businessCardLineData: ps.businessCardLineData as unknown as Prisma.InputJsonValue,
-            sheetsUsed: ps.sheetsUsed,
           },
         });
       } catch (e) {

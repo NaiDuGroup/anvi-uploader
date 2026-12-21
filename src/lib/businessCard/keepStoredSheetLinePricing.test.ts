@@ -43,7 +43,7 @@ const OLD: BusinessCardLineData = {
   estimatedProfitMdl: 99,
 };
 
-/** The same run re-resolved today: shop price per card. */
+/** The same run re-resolved today, by sheets and cuts. */
 const REPRICED: BusinessCardLineData = {
   ...OLD,
   paperSnapshot: { ...OLD.paperSnapshot, retailPricePerSheet: 15, costPerSheet: 3.2 },
@@ -53,6 +53,10 @@ const REPRICED: BusinessCardLineData = {
   avgPaperCostPerSheetSnapshot: 3.2,
   estimatedProfitMdl: 133.2,
   pricePerCardMdl: 1.5,
+  sheetPricing: {
+    format: "A3+", perSheet: 24, columns: 6, rows: 4, sheets: 5, a4Sheets: 10, cuts: 18, stacks: 1,
+    printMdl: 120, cutMdl: 18, laminationMdl: 0, creaseMdl: 0, cornersMdl: 0,
+  },
 };
 
 describe("keepStoredSheetLinePricing", () => {
@@ -63,8 +67,9 @@ describe("keepStoredSheetLinePricing", () => {
     expect(out.paperCostMdl).toBe(27);
     expect(out.estimatedProfitMdl).toBe(99);
     expect(out.paperSnapshot.retailPricePerSheet).toBe(14);
-    // The old line was billed per sheet: no per-card rate is invented.
+    // The old line was billed per sheet: nothing of the new rule is invented for it.
     expect("pricePerCardMdl" in out).toBe(false);
+    expect("sheetPricing" in out).toBe(false);
   });
 
   it("treats a pre-preset row (footprint only) with the same size as unchanged", () => {

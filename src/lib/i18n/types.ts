@@ -428,8 +428,6 @@ export interface TranslationDictionary {
     postcard: {
       purposeLabel: string;
       purposes: Record<"postcard" | "invitation" | "diploma" | "certificate" | "voucher" | "card" | "bookmark" | "other", string>;
-      sheetLabel: string;
-      sheetAutoA3: string;
       wholeSheet: string;
       wholeSheetHint: string;
       laminationLabel: string;
@@ -438,22 +436,27 @@ export interface TranslationDictionary {
       laminationMatte: string;
       creaseLabel: string;
       roundedCorners: string;
-      perSheetSummary: (perSheet: number, sheets: number, format: string) => string;
-      wholeSheetsSummary: (sheets: number, format: string, a4Sheets: number) => string;
-      perPiece: (price: string) => string;
-      printLine: (passes: number, rate: number) => string;
-      laminationLine: (sheets: number) => string;
-      creaseLine: string;
-      cornersLine: string;
-      minimumLine: string;
       doesNotFit: string;
-      stockNeed: (a4Sheets: number) => string;
-      runSheets: (sheets: number, format: string) => string;
       /** A3+-only paper (textured, 32×45): always A3+, priced per sheet. */
       a3OnlyHint: string;
-      printLineA3: (sheets: number, rate: number) => string;
       twoSidesFallback: string;
-      stockNeedA3: (sheets: number) => string;
+      /** Collapsed block: creasing, rounded corners, «лист целиком». */
+      extraWork: string;
+      wholeSheetFormat: string;
+    };
+    /** Price of business cards / postcards / flyers in the order form (`SheetPriceBlock`). */
+    sheetPrice: {
+      num: (n: number) => string;
+      sheets: (sheets: number, format: string) => string;
+      print: (mdl: string) => string;
+      cut: (mdl: string) => string;
+      lamination: (mdl: string) => string;
+      crease: (mdl: string) => string;
+      corners: (mdl: string) => string;
+      /** «1000 cards for 850» applied. */
+      capped: string;
+      perPiece: (mdl: number) => string;
+      stock: (have: string, need: number, unit: string) => string;
     };
     stickerSheet: {
       shapeLabel: string;
@@ -1434,8 +1437,6 @@ export interface TranslationDictionary {
     bcLayoutNotRaster: string;
     bcLayoutPdfUnreadable: string;
     /** Production settings: minimum sell per business-card line. */
-    productionBcMinimumLineTotal: string;
-    productionBcMinimumLineTotalHint: string;
     printProcessLargeFormatRoll: string;
     printProcessUvRigid: string;
     printProcessDtfTextile: string;
@@ -2899,6 +2900,17 @@ export interface TranslationDictionary {
       purcell: string;
       title: string;
       saveFailed: string;
+    };
+    /** «Лист» of a business card / flyer / postcard line: which sheet to print on. */
+    workshopSheet: {
+      label: string;
+      take: (format: string, perSheet: number, sheets: number) => string;
+      whole: (format: string, sheets: number) => string;
+      cheaper: string;
+      title: string;
+      saveFailed: string;
+      finished: string;
+      noChoice: string;
     };
     sheetLayout: {
       label: string;

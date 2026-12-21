@@ -162,14 +162,14 @@ export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
  * it on save (`keepStoredSheetLinePricing`). Null for a «ручная цена» line
  * (`studioPrice` carries that one) and for a line stored without figures.
  */
-export function dealerEditSheetSoldPrice(raw: unknown): { totalMdl: number; perSheetMdl: number; perCardMdl: number | null } | null {
+export function dealerEditSheetSoldPrice(raw: unknown): { totalMdl: number; perSheetMdl: number } | null {
   const d = obj(raw);
   if (!d || storedManualSheetLineTotalMdl(d as { manualTotalSellPriceMdl?: number }) != null) return null;
   const money = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const totalMdl = money(d.totalSellPriceMdl);
   const perSheetMdl = money(d.pricePerSheetMdl);
   if (totalMdl == null || perSheetMdl == null) return null;
-  return { totalMdl, perSheetMdl, perCardMdl: money(d.pricePerCardMdl) };
+  return { totalMdl, perSheetMdl };
 }
 
 /**

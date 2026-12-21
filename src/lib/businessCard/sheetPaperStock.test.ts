@@ -5,7 +5,7 @@
  */
 import { Prisma } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import { applyBusinessCardMinimumLineTotal, computeBusinessCardLinePricing } from "./businessCardLinePricing";
+import { sheetLineMoney } from "./businessCardLinePricing";
 import { toSheetPaperPricing, type SheetPaperRow } from "./sheetPaperStock";
 import { sheetPaperToSnapshot } from "./toSheetPaperSnapshot";
 import { toAdminSheetPaperJson } from "./toAdminSheetPaperJson";
@@ -61,23 +61,15 @@ describe("sheet paper price identity (variant vs legacy columns)", () => {
         retailPriceTwoSidesPerSheet: null,
         dealerPriceTwoSidesPerSheet: null,
       });
-      for (const customerType of ["retail", "dealer"] as const) {
-        for (const sides of ["one", "two"] as const) {
-          const p = computeBusinessCardLinePricing({
-            paperSnapshot: snap,
-            avgPaperCostPerSheet: paper.avgCostPerSheet,
-            sheetsUsed: 9,
-            sides,
-            customerType,
-          });
-          const unit = legacyCost(hint, avg == null ? null : Number(avg));
-          expect(p.avgPaperCostPerSheetSnapshot).toBe(unit);
-          expect(p.totalSellPriceMdl).toBe(9 * (sides === "two" ? 2 : 1) * (customerType === "dealer" ? 9 : 12));
-          expect(applyBusinessCardMinimumLineTotal(p, 150).pricing.totalSellPriceMdl).toBe(
-            Math.max(150, p.totalSellPriceMdl),
-          );
-        }
-      }
+      const unit = legacyCost(hint, avg == null ? null : Number(avg));
+      const money = sheetLineMoney({
+        totalSellPriceMdl: 120,
+        quantity: 100,
+        sheetsUsed: 9,
+        paper: snap,
+        avgPaperCostPerSheet: paper.avgCostPerSheet,
+      });
+      expect(money.avgPaperCostPerSheetSnapshot).toBe(unit);
       const json = toAdminSheetPaperJson(paper);
       expect(json).toMatchObject({
         stockSheets: 500,

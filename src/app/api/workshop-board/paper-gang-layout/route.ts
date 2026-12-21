@@ -7,6 +7,7 @@ import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardL
 import { buildSheetPdf, type SheetPdfPage } from "@/lib/businessCard/businessCardSheetPdf";
 import { BUSINESS_CARD_ARTWORK_NOT_RASTER } from "@/lib/businessCard/businessCardSheetPng";
 import { SHEET_ARTWORK_PDF_UNREADABLE } from "@/lib/sheetProduct/pdfArtworkToPng";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { sheetPaperDisplayName } from "@/lib/sheetProduct/sheetProductConfig";
 import {
   SheetPrintError,
@@ -81,6 +82,7 @@ export async function POST(request: NextRequest) {
       productionStatus: true,
       businessCardLineData: true,
       workshopCut: true,
+      workshopSheet: true,
       order: { select: { orderNumber: true } },
       files: { select: { id: true, fileName: true, fileUrl: true, paperType: true } },
     },
@@ -103,7 +105,9 @@ export async function POST(request: NextRequest) {
       problems.push({ orderLineId: id, code: "line_needs_layout", message: "Ждёт новый макет — сначала замените файл" });
       continue;
     }
-    const data = parseBusinessCardLineData(row.businessCardLineData);
+    const stored = parseBusinessCardLineData(row.businessCardLineData);
+    // On the sheet the workshop chose: files never mix A4+ and A3+.
+    const data = stored && effectiveSheetLine(row.productType, stored, row.workshopSheet);
     if (!data?.postcard) {
       problems.push({ orderLineId: id, code: "line_data_missing", message: "Нет данных открытки — откройте заказ и сохраните позицию заново" });
       continue;

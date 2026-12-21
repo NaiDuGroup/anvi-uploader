@@ -128,11 +128,6 @@ export function isBusinessCardSides(value: unknown): value is BusinessCardSides 
   );
 }
 
-/** How many printed passes a sheet needs — drives the per-sheet sell rate. */
-export function sidesMultiplier(sides: BusinessCardSides): number {
-  return sides === "two" ? 2 : 1;
-}
-
 /**
  * `File.paperType` tags that mark which face an artwork belongs to. Files carry
  * no sort column, so the imposition PDF relies on these tags to put the front

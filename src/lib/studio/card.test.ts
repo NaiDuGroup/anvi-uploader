@@ -197,9 +197,9 @@ describe("business card print files (bc-2)", () => {
     const quote = cardQuoteLine(both, { pack: 200, lamination: "matte" });
     expect(quote).toEqual({ kind: "businessCard", pricing: "shopPack", sides: "two", quantity: 200, lamination: "matte" });
     expect(cardQuoteLine(front)).toEqual({ kind: "businessCard", pricing: "shopPack", sides: "one", quantity: 100 });
-    // Priced by the existing business-card price (not changed here).
-    expect(shopBcTotalMdl(100, "one")).toBe(150);
-    expect(shopBcTotalMdl(100, "two")).toBe(200);
+    // Priced by the existing business-card price (the one sheet price).
+    expect(shopBcTotalMdl(100, "one")).toBe(120);
+    expect(shopBcTotalMdl(100, "two")).toBe(150);
     const studio = { v: 1 as const, docId: both.id, approvedAt: "2026-11-06T10:00:00.000Z", checks: ["text", "edges", "quality", "product"] };
     const line = cardDesignCartLine({
       id: "l1",

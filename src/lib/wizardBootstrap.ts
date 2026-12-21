@@ -74,7 +74,6 @@ export interface WizardBootstrapData {
     lfInkRetailMarkupMultiplier: number;
     lfInkDealerMarkupMultiplier: number;
     lfMinimumLineTotalMdl: number;
-    bcMinimumLineTotalMdl: number;
     /** Purchase-cost basis; when false, profit hints compare sell without VAT. */
     purchaseCostsIncludeVat: boolean;
     /** «Резка по контуру»: frame length + fee rates (defaults applied). Absent = defaults. */
@@ -178,10 +177,6 @@ export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
         typeof production.lfMinimumLineTotalMdl === "number"
           ? Math.max(0, Math.round(production.lfMinimumLineTotalMdl))
           : 0,
-      bcMinimumLineTotalMdl: Math.max(
-        0,
-        Math.round(production.bcMinimumLineTotalMdl),
-      ),
       purchaseCostsIncludeVat: acct.purchaseCostsIncludeVat,
       lfContourCut: lfContourCutSettings(production),
     },

@@ -8,6 +8,7 @@ import { postcardCutPrintLayout, postcardFinishingRu, postcardPreviewFromLineDat
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { sheetWorkshopLayout } from "@/lib/sheetProduct/buttCut";
+import { effectiveSheetLine, workshopSheetFacts } from "@/lib/sheetProduct/workshopSheet";
 import { lfLineExtrasRu } from "@/lib/largeFormat/lfLineSummaryLabel";
 import { packTilesOnSheets } from "@/lib/largeFormat/lfSheetLayoutPack";
 import { prepareTiles } from "@/lib/largeFormat/layoutTiles";
@@ -122,6 +123,8 @@ export interface RawOrderLine {
   workshopCut?: string | null;
   /** Guillotine sheet lines: `OrderLine.workshopLayout` (the board's «Раскладка»); null / absent = «С припусками». */
   workshopLayout?: string | null;
+  /** Business cards / flyers / postcards: `OrderLine.workshopSheet` (the board's «Лист»); null / absent = the default sheet. */
+  workshopSheet?: string | null;
   files: WorkshopBoardFile[];
 }
 
@@ -268,8 +271,10 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
   }
 
   if (isSheetProductType(pt)) {
-    const data = parseBusinessCardLineData(line.businessCardLineData);
-    if (!data) return null;
+    const stored = parseBusinessCardLineData(line.businessCardLineData);
+    if (!stored) return null;
+    // Everything below is said of the sheet the line is really printed on.
+    const data = effectiveSheetLine(pt, stored, line.workshopSheet);
     const trim = businessCardTrimSize(data);
     const stickerPreview = data.stickerSheet ? stickerPreviewFromLineData(data) : null;
     const stickerPrint = data.stickerSheet ? stickerSheetPrintLayout(data) : null;
@@ -277,12 +282,13 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     const postcardCut = data.postcard ? postcardWorkshopCut(data, line.workshopCut) : null;
     const postcardPurcell = data.postcard ? postcardCutPrintLayout(data, postcardCut) : null;
     const layoutMode = sheetWorkshopLayout(pt, data, line.workshopLayout, line.workshopCut);
+    const sheet = workshopSheetFacts(pt, stored, line.workshopSheet, postcardCut);
     return {
       kind: "sheet_product",
       data: {
         paperName: sheetPaperDisplayName(data.paperSnapshot),
-        sheetWidthCm: data.postcard?.sheetWidthCm ?? data.paperSnapshot.sheetWidthCm,
-        sheetHeightCm: data.postcard?.sheetHeightCm ?? data.paperSnapshot.sheetHeightCm,
+        sheetWidthCm: data.postcard?.sheetWidthCm ?? data.printSheet?.widthCm ?? data.paperSnapshot.sheetWidthCm,
+        sheetHeightCm: data.postcard?.sheetHeightCm ?? data.printSheet?.heightCm ?? data.paperSnapshot.sheetHeightCm,
         cardWidthCm: data.cardWidthCm,
         cardHeightCm: data.cardHeightCm,
         cardTrimWidthCm: trim.widthCm,
@@ -292,6 +298,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         sheetsUsed: data.sheetsUsed,
         sides: data.sides,
         ...(layoutMode ? { layoutMode } : {}),
+        ...(sheet ? { sheet } : {}),
         ...(sheetFinishingRu(data) ? { finishingRu: sheetFinishingRu(data)! } : {}),
         ...(data.stickerSheet && stickerPreview && stickerPrint
           ? {
@@ -1115,11 +1122,15 @@ export function lineHistorySummary(
     name = garment ? `DTF · ${garment}` : DTF_GROUP_LABEL;
   } else name = groupLabel(facts);
   // The canvas edge has its own history sentence (`line_canvas_edge`).
-  // «Раскладка» of a sheet line is production too (`line_workshop_layout`).
-  const { quantity: _qty, canvasEdge: _edge, layoutMode: _layout, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
+  // «Раскладка» and «Лист» of a sheet line are production too (`line_workshop_layout`, `line_workshop_sheet`).
+  const { quantity: _qty, canvasEdge: _edge, layoutMode: _layout, sheet, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
   void _qty;
   void _edge;
   void _layout;
+  // The sheet of cut cards and what follows from it: picked by the price or the workshop, not an option of the order.
+  if (sheet && !(sheet as { whole?: true }).whole) {
+    for (const k of ["sheetWidthCm", "sheetHeightCm", "cardsPerSheet", "sheetsUsed"]) delete rest[k];
+  }
   // Postcards: the workshop's cut (and what follows from it) is production, with its own sentence (`line_workshop_cut`).
   if (rest.postcard && typeof rest.postcard === "object") {
     const { cut: _cut, purcell: _purcell, stepsRu: _steps, preview: _preview, ...pc } = rest.postcard as Record<string, unknown>;
@@ -1127,10 +1138,13 @@ export function lineHistorySummary(
     void _purcell;
     void _steps;
     void _preview;
-    // A pack has its own sentence (`line_pack`); its sheets and sides follow from it.
+    if (pc.wholeSheet !== true) {
+      delete pc.format;
+      if (typeof pc.summaryRu === "string") pc.summaryRu = pc.summaryRu.replace(/ · A[34]\+$/, "");
+    }
+    // A pack has its own sentence (`line_pack`); its sides follow from it.
     if (pc.pack) {
       delete pc.pack;
-      delete rest.sheetsUsed;
       delete rest.sides;
     }
     rest.postcard = pc;

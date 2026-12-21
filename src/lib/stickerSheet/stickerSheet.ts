@@ -637,8 +637,10 @@ export function sheetLinePaperSheets(data: {
   stickerSheet?: { paperSheetsUsed?: number } | null;
   /** Postcards: A4+ sheets (an A3+ sheet = 2); on A3+-only paper, A3+ sheets. */
   postcard?: { paperSheetsUsed?: number } | null;
+  /** Business cards / flyers printed on A3+ (`effectiveSheetLine`): A4+ sheets. */
+  printSheet?: { paperSheetsUsed: number } | null;
 }): number {
-  const p = data.stickerSheet?.paperSheetsUsed ?? data.postcard?.paperSheetsUsed;
+  const p = data.stickerSheet?.paperSheetsUsed ?? data.postcard?.paperSheetsUsed ?? data.printSheet?.paperSheetsUsed;
   return typeof p === "number" && Number.isFinite(p) && p >= 0 ? p : data.sheetsUsed;
 }
 
@@ -656,8 +658,10 @@ export function sheetLineClicksPerSide(data: {
   stickerSheet?: { format?: StickerSheetFormat | string } | null;
   /** Postcards: printed on A4+ or A3+ (same sizes as the sticker formats). */
   postcard?: { format?: string } | null;
+  /** Business cards / flyers printed on another sheet than the paper's own. */
+  printSheet?: { format: string } | null;
 }): 1 | 2 {
-  const fmt = normalizeStickerSheetFormat(data.stickerSheet?.format ?? data.postcard?.format);
+  const fmt = normalizeStickerSheetFormat(data.stickerSheet?.format ?? data.postcard?.format ?? data.printSheet?.format);
   const spec = fmt ? STICKER_SHEET_FORMAT_SPECS[fmt] : undefined;
   const w = spec?.widthCm ?? data.paperSnapshot?.sheetWidthCm;
   const h = spec?.heightCm ?? data.paperSnapshot?.sheetHeightCm;
@@ -677,6 +681,7 @@ export function sheetLineTonerClicks(data: {
   paperSnapshot?: { sheetWidthCm: number; sheetHeightCm: number } | null;
   stickerSheet?: { format?: StickerSheetFormat | string } | null;
   postcard?: { format?: string } | null;
+  printSheet?: { format: string } | null;
 }): number {
   const sheets = Number.isFinite(data.sheetsUsed) && data.sheetsUsed > 0 ? data.sheetsUsed : 0;
   return sheets * (data.sides === "two" ? 2 : 1) * sheetLineClicksPerSide(data);

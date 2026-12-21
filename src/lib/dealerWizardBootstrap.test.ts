@@ -75,7 +75,6 @@ function bundle(): WizardBootstrapData {
       lfInkRetailMarkupMultiplier: 4,
       lfInkDealerMarkupMultiplier: 3,
       lfMinimumLineTotalMdl: 50,
-      bcMinimumLineTotalMdl: 30,
       purchaseCostsIncludeVat: true,
     },
   };

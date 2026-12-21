@@ -6,7 +6,6 @@ import {
   computePostcardCutLayout,
   computePostcardLayout,
   postcardCutPlaneOffsetMm,
-  resolvePostcardLayout,
 } from "./postcard";
 import {
   RICOH_UNPRINTABLE_EDGE_MM,
@@ -88,9 +87,8 @@ describe("Purcell cut plane", () => {
   it("per-sheet counts of the presets with the marks rule (pinned; see the 2026-12-16 report)", () => {
     const counts = Object.fromEntries(
       POSTCARD_PRESETS.map((p) => {
-        const a4 = resolvePostcardLayout({ format: "A4+", ...size(p.id), wholeSheet: false, figuredCut: true });
-        const a3 = resolvePostcardLayout({ format: "A3+", ...size(p.id), wholeSheet: false, figuredCut: true });
-        return [p.id, `${a4.format}:${a4.layout.cardsPerSheet} ${a3.format}:${a3.layout.cardsPerSheet}`];
+        const on = (format: "A4+" | "A3+") => computePostcardCutLayout({ format, ...size(p.id) }).layout.cardsPerSheet;
+        return [p.id, `A4+:${on("A4+")} A3+:${on("A3+")}`];
       }),
     );
     expect(counts).toEqual({
@@ -98,14 +96,14 @@ describe("Purcell cut plane", () => {
       pc_10x15: "A4+:2 A3+:4",
       pc_a5: "A4+:1 A3+:2",
       pc_dl: "A4+:1 A3+:3",
-      pc_a4: "A3+:1 A3+:1",
-      pc_a3: "A3+:0 A3+:0",
+      pc_a4: "A4+:0 A3+:1",
+      pc_a3: "A4+:0 A3+:0",
       pc_75x10: "A4+:4 A3+:9",
       pc_13x18: "A4+:1 A3+:4",
       pc_12x12: "A4+:2 A3+:6",
       pc_14x14: "A4+:1 A3+:4",
       pc_bookmark: "A4+:4 A3+:10",
-      pc_folded_a5: "A3+:1 A3+:1",
+      pc_folded_a5: "A4+:0 A3+:1",
     });
   });
 

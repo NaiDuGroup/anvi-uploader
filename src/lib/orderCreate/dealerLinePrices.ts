@@ -279,7 +279,7 @@ export async function dealerStoredLineTotalsMdl(lines: readonly StoredDealerPric
         ? { largeFormatExtras: { largeFormatMaterialId: "", largeFormatLineData: l.largeFormatLineData as never } }
         : {}),
       ...(l.businessCardLineData != null
-        ? { businessCardExtras: { sheetPaperId: "", businessCardLineData: l.businessCardLineData as never, sheetsUsed: 0 } }
+        ? { businessCardExtras: { sheetPaperId: "", businessCardLineData: l.businessCardLineData as never } }
         : {}),
       ...(l.dtfLineData != null ? { dtfExtras: { dtfLineData: l.dtfLineData as DtfLineData } } : {}),
       ...(l.uvLineData != null ? { uvExtras: { uvLineData: l.uvLineData as UvLineData } } : {}),

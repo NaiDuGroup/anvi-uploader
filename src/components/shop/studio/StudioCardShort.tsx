@@ -313,7 +313,7 @@ export function StudioCardShort({
                 </button>
               ) : (
                 <button type="button" data-studio-add-back className={`${tab(false)} border border-dashed border-(--line2)`} onClick={() => toggleBack(true)}>
-                  <span className="hidden sm:inline">{t("addBackFull", { price: extra })}</span>
+                  <span className="hidden sm:inline">{t("addBackFull", { price: extra, n: pack })}</span>
                   <span className="sm:hidden">+ {t("addBack")}</span>
                 </button>
               )}
@@ -378,7 +378,7 @@ export function StudioCardShort({
               </button>
               <button type="button" aria-pressed={hasBack} data-studio-card-sides-two className={sideChoice(hasBack)} onClick={() => toggleBack(true)}>
                 {t("sidesTwo")}
-                <span className="text-xs font-semibold opacity-80">{two != null ? t("packPrice", { price: formatPrice(two, api.lang), n: pack }) : t("addBackPrice", { price: extra })}</span>
+                <span className="text-xs font-semibold opacity-80">{two != null ? t("packPrice", { price: formatPrice(two, api.lang), n: pack }) : t("addBackPrice", { price: extra, n: pack })}</span>
               </button>
             </div>
           </fieldset>

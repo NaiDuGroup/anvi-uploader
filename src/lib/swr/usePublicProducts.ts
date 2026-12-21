@@ -108,10 +108,9 @@ export type PublicSheetPaper = {
   name: string;
   sheetWidthCm: number;
   sheetHeightCm: number;
-  /** Tier-correct sell price for one printed sheet side (MDL). */
+  gsm?: number | null;
+  /** Tier-correct sell rate for one printed A4+ sheet (MDL), before cutting. */
   pricePerSheet: number;
-  /** Business cards on this paper: per-card rate, front only (the shop price); null = billed per sheet. */
-  bcPricePerCard?: number | null;
 };
 
 interface SheetPapersResponse {

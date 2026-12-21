@@ -63,6 +63,7 @@ export const orderHistoryRo: OrderHistoryDictionary = {
   layoutCleared: (line) => `a scos marcajul „Așteaptă fișier” la poziția ${line}`,
   canvasEdgeChanged: (line, white) => `a schimbat marginea pânzei la poziția ${line}: ${white ? "albă" : "în oglindă"}`,
   workshopCutChanged: (line, purcell) => `a schimbat tăierea la poziția ${line}: ${purcell ? "Purcell" : "ghilotină"}`,
+  workshopSheetChanged: (line, sheet) => `a schimbat foaia de tipar la poziția ${line}: ${sheet}`,
   workshopLayoutChanged: (line, butt) => `a schimbat amplasarea la poziția ${line}: ${butt ? "cap la cap" : "cu margini de tăiere"}`,
   layoutFixed: (line) => `a trimis un fișier nou la poziția ${line}`,
   deleted: "a mutat comanda în coș",

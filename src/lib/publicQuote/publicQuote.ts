@@ -432,7 +432,7 @@ async function quoteBusinessCard(line: PublicBusinessCardLineInput, locale: Publ
   }
 }
 
-/** Storefront business-card pack: per-card price on the default paper (`resolveShopBusinessCardLine`). */
+/** Storefront business-card pack: the shop price on the default paper (`resolveShopBusinessCardLine`). */
 async function quoteShopBusinessCard(line: PublicBusinessCardLineInput, locale: PublicQuoteLocale) {
   try {
     const res = await resolveShopBusinessCardLine(line);

@@ -925,7 +925,7 @@ describe("runShopCheckout — business-card pack", () => {
       expect.objectContaining({ fileName: "back.pdf", paperType: "business_card_back", copies: 1 }),
       expect.objectContaining({ fileName: "logo.png", paperType: "business_card_front", copies: 1 }),
     ]);
-    expect(r.businessCardExtras).toEqual({ sheetPaperId: "paper-350", businessCardLineData: lineData, sheetsUsed: 17 });
+    expect(r.businessCardExtras).toEqual({ sheetPaperId: "paper-350", businessCardLineData: lineData });
     expect(args.shopLineData[0]).toMatchObject({ kind: "businessCard", quantity: 200, total: 400, quote: pack });
   });
 

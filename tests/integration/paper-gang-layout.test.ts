@@ -43,7 +43,7 @@ import { readLocalFile, saveLocalFile } from "@/lib/local-storage";
 import { POST as gang } from "@/app/api/workshop-board/paper-gang-layout/route";
 import { POST as sheetLayout } from "@/app/api/workshop-board/sheet-product-layout/route";
 import { PATCH as postcardCut } from "@/app/api/workshop-board/postcard-cut/route";
-import { buildPostcardLineData, POSTCARD_PRESETS, type PostcardOptions } from "@/lib/postcard/postcard";
+import { buildPostcardLineData, computePostcardLayout, POSTCARD_PRESETS, type PostcardOptions } from "@/lib/postcard/postcard";
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
 
 const MM = 72 / 25.4;
@@ -81,7 +81,17 @@ function lineData(preset: string, qty: number, sides: "one" | "two", o: Partial<
     customerType: "retail",
   });
   if (!r.ok) throw new Error(r.code);
-  return r.data;
+  if (o.format !== "A3+" || o.wholeSheet) return r.data;
+  // The price would keep this run on A4+: a line laid out on A3+ all the same (as staff could choose before 2026-12-21).
+  const layout = computePostcardLayout({ format: "A3+", trimWidthCm: p.trimWidthCm, trimHeightCm: p.trimHeightCm, wholeSheet: false, figuredCut: false });
+  const sheetsUsed = Math.ceil(qty / layout.cardsPerSheet);
+  return {
+    ...r.data,
+    cardsPerSheet: layout.cardsPerSheet,
+    sheetsUsed,
+    layout: { ...r.data.layout, ...layout, algorithmVersion: r.data.layout.algorithmVersion },
+    postcard: { ...r.data.postcard!, format: "A3+" as const, sheetWidthCm: 32, sheetHeightCm: 45, paperSheetsUsed: 2 * sheetsUsed },
+  };
 }
 
 async function downloaded(url: string): Promise<Buffer> {

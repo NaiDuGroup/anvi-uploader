@@ -11,6 +11,7 @@ import { sheetLinePaperSheets } from "@/lib/stickerSheet/stickerSheet";
 import { returnLfStandStockForOrder } from "@/lib/largeFormat/lfStandStock";
 import { returnGiftSetBoxStockForOrder } from "@/lib/giftSet/giftSetStock";
 import { SHEET_PRODUCT_TYPES } from "@/lib/sheetProduct/sheetProductConfig";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { lfLineStockQuantityForMaterial, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { loadLfSheetSpecs } from "@/lib/largeFormat/lfSheetSpecs";
 import { ORDER_HOLDING_KINDS, StockMovementKind } from "./kinds";
@@ -231,6 +232,8 @@ export async function rollHoldingsByLine(
 
 type BacklogLine = {
   id: string;
+  productType: string;
+  workshopSheet: string | null;
   largeFormatLineData: Prisma.JsonValue;
   businessCardLineData: Prisma.JsonValue;
 };
@@ -242,7 +245,8 @@ function lineQuantity(kind: MaterialKind, line: BacklogLine, lfSheet: LfSheetSpe
     return lfLineStockQuantityForMaterial(parseLargeFormatLineData(line.largeFormatLineData), lfSheet).quantity;
   }
   // Paper sheets the line takes (A3+ postcards / stickers: their paper units), as at write-off.
-  const data = parseBusinessCardLineData(line.businessCardLineData);
+  const stored = parseBusinessCardLineData(line.businessCardLineData);
+  const data = stored && effectiveSheetLine(line.productType, stored, line.workshopSheet);
   const sheets: number | undefined = data ? sheetLinePaperSheets(data) : undefined;
   return typeof sheets === "number" && sheets > 0 ? sheets : 0;
 }
@@ -364,7 +368,7 @@ export async function allocateMaterialProcurementBacklog(
       orderLines: {
         where: lineWhere,
         orderBy: { sortOrder: "asc" },
-        select: { id: true, largeFormatLineData: true, businessCardLineData: true },
+        select: { id: true, productType: true, workshopSheet: true, largeFormatLineData: true, businessCardLineData: true },
       },
     },
   });

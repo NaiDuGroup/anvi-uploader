@@ -215,6 +215,7 @@ export async function fetchOrderOverview(
       ownerReplacedRole: line.ownerReplacedRole ?? null,
       workshopCut: line.workshopCut ?? null,
       workshopLayout: line.workshopLayout ?? null,
+      workshopSheet: line.workshopSheet ?? null,
       files: [],
     })),
   };

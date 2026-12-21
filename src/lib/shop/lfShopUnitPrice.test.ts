@@ -17,7 +17,6 @@ function prod(p: Partial<ProductionCostsConfig> = {}): ProductionCostsConfig {
     lfDealerMarkupMultiplier: 0,
     lfInkRetailMarkupMultiplier: 3,
     lfInkDealerMarkupMultiplier: 2,
-    bcMinimumLineTotalMdl: 0,
     ...p,
   };
 }

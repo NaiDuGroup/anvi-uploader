@@ -51,6 +51,7 @@ import { applyManualLinePriceToResolved } from "@/lib/orderLines/applyManualLine
 import { returnPrinterConsumablesForOrder } from "@/lib/stock/unified/printers";
 import { toOrderPriceDecimal } from "@/lib/orderPriceDecimal";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
+import { workshopSheetAfterEdit } from "@/lib/sheetProduct/workshopSheet";
 import { returnDtfStockForOrder } from "@/lib/dtf/dtfOrderStock";
 import { dtfInputFromLineData } from "@/lib/dtf/dtfInputFromLineData";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
@@ -438,7 +439,6 @@ export async function resolveLinesForAdminOrderUpdate(
       businessCardExtras: {
         sheetPaperId: res.sheetPaperId,
         businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
-        sheetsUsed: res.sheetsUsed,
       },
     };
   }
@@ -491,9 +491,10 @@ export function applyStoredLinePricesToResolved(
       dbLine && dbLine.productType === r.input.productType
         ? parseBusinessCardLineData(dbLine.businessCardLineData)
         : null;
+    const priced = priceEditedSheetLine(next, prev, pl.manualLineTotalMdl);
     r.businessCardExtras = {
       ...r.businessCardExtras,
-      businessCardLineData: priceEditedSheetLine(next, prev, pl.manualLineTotalMdl) as unknown as Prisma.InputJsonValue,
+      businessCardLineData: priced as unknown as Prisma.InputJsonValue,
     };
   });
 
@@ -598,6 +599,7 @@ function orderLinePersistFields(
             | Prisma.InputJsonValue
             | typeof PrismaNs.JsonNull)
         : PrismaNs.JsonNull,
+    workshopSheet: r.businessCardExtras?.workshopSheet ?? null,
     dtfLineData:
       li.productType === "dtf_apparel" && r.dtfExtras
         ? (r.dtfExtras.dtfLineData as unknown as Prisma.InputJsonValue)
@@ -706,6 +708,21 @@ export async function syncAdminOrderStructureInTx(
     orderId: order.id,
     orderNumber: order.orderNumber,
     createdById: userId,
+  });
+
+  // The workshop's «Лист» stays with an unchanged run (`workshopSheetAfterEdit`); new lines start on the default.
+  const storedLines = new Map(order.orderLines.map((l) => [l.id, l]));
+  validated.lines.forEach((pl, i) => {
+    const r = resolved[i]!;
+    const prev = pl.orderLineId ? storedLines.get(pl.orderLineId) : undefined;
+    if (!r.businessCardExtras || !prev) return;
+    r.businessCardExtras = {
+      ...r.businessCardExtras,
+      workshopSheet: workshopSheetAfterEdit(
+        { productType: prev.productType, data: parseBusinessCardLineData(prev.businessCardLineData), workshopSheet: prev.workshopSheet },
+        { productType: r.input.productType, data: parseBusinessCardLineData(r.businessCardExtras.businessCardLineData) },
+      ),
+    };
   });
 
   const targetLineIds: (string | null)[] = validated.lines.map((pl) => {

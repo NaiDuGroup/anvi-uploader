@@ -94,11 +94,9 @@ import {
   computeBusinessCardSheetLayout,
   sheetsForQuantity,
 } from "@/lib/businessCard/businessCardSheetLayout";
-import {
-  computeBusinessCardLinePricing,
-  computeSheetProductSellPricing,
-  isBusinessCardPackRun,
-} from "@/lib/businessCard/businessCardLinePricing";
+import { isBusinessCardPackRun, sheetLineMoney } from "@/lib/businessCard/businessCardLinePricing";
+import { priceSheetRun, sheetLinePricingOf } from "@/lib/sheetProduct/sheetPrice";
+import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { sheetPaperToSnapshot } from "@/lib/businessCard/toSheetPaperSnapshot";
 import { findSheetPaperPricing } from "@/lib/businessCard/sheetPaperStock";
 import { findLfPricingMaterial, type LfPricingMaterial } from "@/lib/largeFormat/lfMaterialStock";
@@ -115,7 +113,6 @@ import {
   type BusinessCardCustomerType,
   type BusinessCardLineData,
 } from "@/lib/businessCard/types";
-import { sidesMultiplier } from "@/lib/businessCard/businessCardConstants";
 import { applyManualSheetLinePrice } from "@/lib/businessCard/manualSheetLinePrice";
 import { DtfLineError } from "@/lib/dtf/dtfLineCalc";
 import { deductDtfLineStock } from "@/lib/dtf/dtfOrderStock";
@@ -254,7 +251,8 @@ export type ResolvedAdminOrderLine = {
   businessCardExtras?: {
     sheetPaperId: string;
     businessCardLineData: Prisma.InputJsonValue;
-    sheetsUsed: number;
+    /** Order edit: the workshop's sheet the line keeps (`OrderLine.workshopSheet`); absent = the default. */
+    workshopSheet?: string | null;
   };
   dtfExtras?: {
     dtfLineData: DtfLineData;
@@ -439,7 +437,6 @@ export async function resolveAdminOrderLineProducts(
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
       businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
-      sheetsUsed: res.sheetsUsed,
     };
   } else if (sheetProductType === "postcard") {
     if (!line.postcard) throw new AdminOrderResolveError("postcard_details_required");
@@ -466,7 +463,6 @@ export async function resolveAdminOrderLineProducts(
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
       businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
-      sheetsUsed: res.sheetsUsed,
     };
   } else if (sheetProductType) {
     const res = await resolveSheetProductLine({
@@ -483,7 +479,6 @@ export async function resolveAdminOrderLineProducts(
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
       businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
-      sheetsUsed: res.sheetsUsed,
     };
   }
   // Staff «ручная цена»: stored on the line so it survives edits (`manualSheetLinePrice.ts`).
@@ -594,7 +589,7 @@ async function resolveReadyGiftSetUvLine(input: UvLineInput, customerType: "reta
 
 /**
  * Resolve a single sheet-product line (business card or flyer): validate the
- * paper, impose the piece on the sheet, price the run per printed sheet side,
+ * paper, impose the piece on A4+, price the run by sheets and cuts,
  * and build the persisted {@link BusinessCardLineData} snapshot.
  *
  * Shared by the admin order pipeline ({@link resolveAdminOrderLineProducts}),
@@ -622,12 +617,11 @@ export async function resolveSheetProductLine(input: {
    */
   snapQuantity?: boolean;
   /**
-   * Storefront pack (`src/lib/storefront/businessCards.ts`): the run is the
-   * pack as ordered (the tail sheet's spare cards are waste, not a bigger
-   * run) and the sell total is the shop's per-card price, not the paper's
-   * per-sheet rate; no minimum-line uplift.
+   * Storefront line: the run is the pack as ordered (the tail sheet's spare
+   * cards are waste, not a bigger run) and the sell total is the one the shop
+   * quoted (the same engine, except laminated business cards).
    */
-  shopPack?: { totalSellPriceMdl: number; pricePerCardMdl: number };
+  shopPack?: { totalSellPriceMdl: number };
   /**
    * Flyers only: lamination per printed sheet at the postcard rates
    * (`productionCosts.postcard`), owner 2026-12-15. Null / absent = none.
@@ -704,46 +698,26 @@ export async function resolveSheetProductLine(input: {
   }
 
   const acct = await getOrCreateAccountingSettings();
-  const prod = parseProductionCostsJson(acct.productionCosts);
-  const lamination = input.lamination
-    ? {
-        finish: input.lamination,
-        rates: parsePostcardSettings((acct.productionCosts as Record<string, unknown> | null)?.postcard),
-      }
-    : null;
-
-  // One engine with the storefront print shop (`computeSheetProductSellPricing`):
-  // retail business cards per card, the rest per sheet side (+ the minimum).
-  const engine = computeSheetProductSellPricing({
-    productType: input.productType,
-    paperSnapshot,
-    avgPaperCostPerSheet: paper.avgCostPerSheet,
-    sheetsUsed,
+  const settings = parsePostcardSettings((acct.productionCosts as Record<string, unknown> | null)?.postcard);
+  // The one price of every cut sheet product; the line itself is still laid out on A4+.
+  const price = priceSheetRun({
+    trimWidthCm: cardTrimWidthCm,
+    trimHeightCm: cardTrimHeightCm,
     quantity,
     sides: input.sides,
     customerType: input.customerType,
-    appliesMinimumLineTotal: config.appliesMinimumLineTotal,
-    minimumLineTotalMdl: prod.bcMinimumLineTotalMdl,
-    lamination,
+    paper: paperSnapshot,
+    settings,
+    finishing: { lamination: input.lamination ?? null },
   });
-  const perCardRateMdl = input.shopPack ? null : engine.perCardRateMdl;
-  const { pricing, upliftMdl } = input.shopPack
-    ? {
-        pricing: shopPackPricing(
-          computeBusinessCardLinePricing({
-            paperSnapshot,
-            avgPaperCostPerSheet: paper.avgCostPerSheet,
-            sheetsUsed,
-            sides: input.sides,
-            customerType: input.customerType,
-          }),
-          input.shopPack.totalSellPriceMdl,
-          sheetsUsed,
-          input.sides,
-        ),
-        upliftMdl: 0,
-      }
-    : { pricing: engine.pricing, upliftMdl: engine.upliftMdl };
+  if (!price) throw new AdminOrderResolveError("bc_card_does_not_fit_sheet");
+  const money = sheetLineMoney({
+    totalSellPriceMdl: input.shopPack?.totalSellPriceMdl ?? price.totalMdl,
+    quantity,
+    sheetsUsed,
+    paper: paperSnapshot,
+    avgPaperCostPerSheet: paper.avgCostPerSheet,
+  });
 
   const businessCardLineData: BusinessCardLineData = {
     paperSnapshot,
@@ -770,26 +744,23 @@ export async function resolveSheetProductLine(input: {
       slotWidthCm: layout.slotWidthCm,
       slotHeightCm: layout.slotHeightCm,
     },
-    pricePerSheetMdl: pricing.pricePerSheetMdl,
-    totalSellPriceMdl: pricing.totalSellPriceMdl,
-    paperCostMdl: pricing.paperCostMdl,
-    avgPaperCostPerSheetSnapshot: pricing.avgPaperCostPerSheetSnapshot,
-    estimatedProfitMdl: pricing.estimatedProfitMdl,
-    ...(input.shopPack ? { pricingSource: "shop_pack" as const, pricePerCardMdl: input.shopPack.pricePerCardMdl } : {}),
-    ...(perCardRateMdl != null ? { pricePerCardMdl: perCardRateMdl } : {}),
-    ...(lamination
+    ...money,
+    ...(price.priced
       ? {
-          flyerLamination: {
-            finish: lamination.finish,
-            perSheetMdl: engine.laminationPerSheetMdl,
-            laminationMdl: engine.laminationMdl,
+          sheetPricing: {
+            ...sheetLinePricingOf(price),
+            ...(money.totalSellPriceMdl !== price.totalMdl ? { listPrice: true as const } : {}),
           },
         }
       : {}),
-    ...(upliftMdl > 0
+    ...(input.shopPack ? { pricingSource: "shop_pack" as const } : {}),
+    ...(input.lamination
       ? {
-          minimumLineTotalSettingMdl: prod.bcMinimumLineTotalMdl,
-          minimumLineUpliftMdl: upliftMdl,
+          flyerLamination: {
+            finish: input.lamination,
+            perSheetMdl: price.laminationMdl / Math.max(1, price.sheet.a4Sheets),
+            laminationMdl: price.laminationMdl,
+          },
         }
       : {}),
   };
@@ -797,7 +768,7 @@ export async function resolveSheetProductLine(input: {
   return {
     sheetPaperId: paper.id,
     businessCardLineData,
-    totalSellPriceMdl: pricing.totalSellPriceMdl,
+    totalSellPriceMdl: money.totalSellPriceMdl,
     sheetsUsed,
   };
 }
@@ -867,8 +838,8 @@ export async function resolveStickerSheetLine(input: {
 
 /**
  * Resolve a postcard line («Открытки и карточки»): the paper, the size (preset
- * or custom; a whole sheet is the sheet itself), the A4+ / A3+ grid, the tier
- * price with finishing and the paper cost. Settings from
+ * or custom; a whole sheet is the sheet itself), the price with finishing, the
+ * grid on the sheet the price picked (A4+ / A3+) and the paper cost. Settings from
  * `productionCosts.postcard`, defaults in code.
  */
 export async function resolvePostcardLine(input: {
@@ -915,23 +886,6 @@ export async function resolvePostcardLine(input: {
     businessCardLineData: built.data,
     totalSellPriceMdl: built.data.totalSellPriceMdl,
     sheetsUsed: built.data.sheetsUsed,
-  };
-}
-
-/** Storefront pack: the fixed shop total over the same paper cost; the per-sheet rate is informational. */
-function shopPackPricing(
-  base: ReturnType<typeof computeBusinessCardLinePricing>,
-  totalSellPriceMdl: number,
-  sheetsUsed: number,
-  sides: BusinessCardSides,
-): ReturnType<typeof computeBusinessCardLinePricing> {
-  const total: number = Math.round(totalSellPriceMdl * 100) / 100;
-  const passes: number = Math.max(1, sheetsUsed * sidesMultiplier(sides));
-  return {
-    ...base,
-    pricePerSheetMdl: Math.round((total / passes) * 100) / 100,
-    totalSellPriceMdl: total,
-    estimatedProfitMdl: Math.round((total - base.paperCostMdl) * 100) / 100,
   };
 }
 
@@ -1662,10 +1616,13 @@ export async function deductStockForAdminOrderLines(
       });
       procurementIssues.push(...issues);
     } else if (isSheetProductType(li.productType) && r.businessCardExtras) {
-      const data = r.businessCardExtras
-        .businessCardLineData as unknown as BusinessCardLineData;
-      const sheets = r.businessCardExtras.sheetsUsed;
-      if (sheets <= 0) {
+      // The sheets it is really printed on, not the stored A4+ grid.
+      const data = effectiveSheetLine(
+        li.productType,
+        r.businessCardExtras.businessCardLineData as unknown as BusinessCardLineData,
+        r.businessCardExtras.workshopSheet,
+      );
+      if (data.sheetsUsed <= 0) {
         continue;
       }
       // Paper sheets from the paper's unified variant; short → `sheet_paper` entry, nothing taken.
@@ -1685,7 +1642,7 @@ export async function deductStockForAdminOrderLines(
       await consumePrinterUse(tx, {
         printerCode: PrinterCode.Ricoh,
         role: PrinterSlotRole.Toner,
-        amount: sheetLineTonerClicks({ ...data, sheetsUsed: sheets }),
+        amount: sheetLineTonerClicks(data),
         orderId: params.orderId,
         orderNumber: params.orderNumber,
         orderLineId,

@@ -180,7 +180,6 @@ export async function GET(
       orderLines: order.orderLines.map((line) => ({
         sortOrder: line.sortOrder,
         ...toCabinetOrderLineView(line, {
-          sheetImposition: true,
           orderPriced: order.price != null,
           lineTotalMdl: lineTotals.get(order.id)?.get(line.id),
           fileCopies: lineFileCopies(order.files, line.id),

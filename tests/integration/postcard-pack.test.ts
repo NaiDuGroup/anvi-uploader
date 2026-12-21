@@ -214,9 +214,9 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
     await prisma.$disconnect();
   });
 
-  it("creates one line with every file: 128 pcs, 16 sheets, 384 lei, the paper written off", async () => {
+  it("creates one line with every file: 128 pcs, 16 sheets, 255 lei, the paper written off", async () => {
     as("admin");
-    const r = await answer(await createAdminOrder(req({ phone: `+3736${stamp}1`, price: 384, lines: [packLine()] })));
+    const r = await answer(await createAdminOrder(req({ phone: `+3736${stamp}1`, price: 255, lines: [packLine()] })));
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     orderId = r.body.id as string;
     orderNumber = r.body.orderNumber as number;
@@ -226,7 +226,7 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
     lineId = lines[0]!.id;
     const s = await stored();
     expect(s.files).toHaveLength(60);
-    expect(s.data).toMatchObject({ quantity: 128, sides: "two", cardsPerSheet: 10, sheetsUsed: 16, totalSellPriceMdl: 384 });
+    expect(s.data).toMatchObject({ quantity: 128, sides: "two", cardsPerSheet: 10, sheetsUsed: 16, totalSellPriceMdl: 255 });
     expect(s.data.postcard!.pack).toEqual(pack());
     expect(consistent(s)).toBeNull();
     const moved = await prisma.stockMovement.aggregate({
@@ -307,7 +307,7 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
         req(
           {
             phone: `+3736${stamp}1`,
-            price: 384,
+            price: 255,
             lines: [packLine({ orderLineId: lineId, files: before.files.map((f) => ({ fileId: f.id, copies: f.copies, paperType: f.paperType })), ...over })],
           },
           "PATCH",
@@ -319,7 +319,7 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
     const same = await answer(await save({}));
     expect(same.status, JSON.stringify(same.body)).toBe(200);
     const kept = await stored();
-    expect(kept.data.totalSellPriceMdl).toBe(384);
+    expect(kept.data.totalSellPriceMdl).toBe(255);
     expect(kept.files.map((f) => f.id).sort()).toEqual(before.files.map((f) => f.id).sort());
     expect(consistent(kept)).toBeNull();
     // Rows that stay as they are are not written: a pack may hold hundreds.
@@ -333,7 +333,8 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
     const pooled = await answer(await save({ postcard: { ...options, pack: pack(false) } }));
     expect(pooled.status, JSON.stringify(pooled.body)).toBe(200);
     const p = await stored();
-    expect(p.data).toMatchObject({ sheetsUsed: 13, totalSellPriceMdl: 26 * 20 });
+    // 6 A3+ (25 a sheet) = 12 A4+ × 20 × 1.25 + 18 cuts, cheaper than 13 A4+.
+    expect(p.data).toMatchObject({ sheetsUsed: 6, cardsPerSheet: 25, totalSellPriceMdl: 320 });
     expect((await answer(await save({}))).status).toBe(200);
     expect((await stored()).data.sheetsUsed).toBe(16);
   });
@@ -352,7 +353,7 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
       ...added.map((fileUrl, i) => ({ fileName: `004 - ${i + 9}.png`, fileUrl, copies: 1, color: "color", paperType: "business_card_front" })),
     ];
     const save = (over: Record<string, unknown>) =>
-      editAdminOrder(req({ phone: `+3736${stamp}1`, price: 384, lines: [packLine({ orderLineId: lineId, ...over })] }, "PATCH"), ctx(orderId));
+      editAdminOrder(req({ phone: `+3736${stamp}1`, price: 255, lines: [packLine({ orderLineId: lineId, ...over })] }, "PATCH"), ctx(orderId));
     const r = await answer(await save({ quantity: 130, postcard: { ...options, pack: next }, files }));
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const after = await stored();

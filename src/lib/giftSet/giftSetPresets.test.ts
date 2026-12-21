@@ -213,7 +213,6 @@ describe("set profit breakdown", () => {
     lfDealerMarkupMultiplier: 0,
     lfInkRetailMarkupMultiplier: 0,
     lfInkDealerMarkupMultiplier: 0,
-    bcMinimumLineTotalMdl: 0,
   };
   const setData = (role: OrderLineSetData["role"], lineTotalMdl: number, boxSku: string | null = null): OrderLineSetData => ({
     version: 1,

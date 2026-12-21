@@ -1,10 +1,10 @@
 import { AdminOrderResolveError, resolveSheetProductLine } from "@/lib/adminOrderCreateHelpers";
 import { prisma } from "@/lib/prisma";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
+import { sheetPaperGsm } from "@/lib/businessCard/defaultSheetPaper";
 import { psFormat, psProduct, type PsFormat, type PsProduct } from "@/lib/storefront/printShop/config";
 import { psLinePrice, type PsPrice, type PsPriceContext, type PsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import { getOrCreateAccountingSettings } from "@/lib/accounting/accountingSettings";
-import { parseProductionCostsJson } from "@/lib/accounting/types";
 import { parsePostcardSettings } from "@/lib/postcard/postcard";
 import { psFinishingRu } from "@/lib/storefront/printShop/text";
 import type { FileInput } from "@/lib/validations";
@@ -34,15 +34,9 @@ export interface ShopPrintLineInfo {
   finishingRu: string;
 }
 
-function paperGsm(p: ShopPaperRow): number | null {
-  if (p.gsm != null) return p.gsm;
-  const m = /(\d{2,3})\s*g/i.exec(p.name);
-  return m ? Number(m[1]) : null;
-}
-
 /** First active paper of a weight (by sort order), or null. */
 export function pickShopPaperByGsm(papers: readonly ShopPaperRow[], gsm: number): ShopPaperRow | null {
-  return papers.find((p) => paperGsm(p) === gsm && !isA3NativePaper(p)) ?? null;
+  return papers.find((p) => sheetPaperGsm(p) === gsm && !isA3NativePaper(p)) ?? null;
 }
 
 type ShopPaperPriceRow = ShopPaperRow & { retailPricePerSheet: number | { toString(): string } };
@@ -58,22 +52,20 @@ async function activeShopPapers(): Promise<ShopPaperPriceRow[]> {
 /**
  * The database side of a print-shop price ({@link PsPriceContext}): the
  * retail rate of the paper each weight resolves to (the one the order is
- * printed on), the production minimum and the postcard settings — the same
- * numbers the staff wizard prices with.
+ * printed on) and the price settings — the same numbers the staff wizard
+ * prices with.
  */
 export async function loadPsPriceContext(papers?: readonly ShopPaperPriceRow[]): Promise<PsPriceContext> {
   const rows = papers ?? (await activeShopPapers());
   const paperRetailRate: Record<number, number> = {};
-  for (const gsm of [...new Set(rows.map(paperGsm).filter((g): g is number => g != null))]) {
+  for (const gsm of [...new Set(rows.map(sheetPaperGsm).filter((g): g is number => g != null))]) {
     const paper = pickShopPaperByGsm(rows, gsm) as ShopPaperPriceRow | null;
     const rate = paper ? Number(paper.retailPricePerSheet) : NaN;
     if (Number.isFinite(rate) && rate > 0) paperRetailRate[gsm] = rate;
   }
   const acct = await getOrCreateAccountingSettings();
-  const prod = parseProductionCostsJson(acct.productionCosts);
   return {
     paperRetailRate,
-    minimumLineTotalMdl: prod.bcMinimumLineTotalMdl,
     postcard: parsePostcardSettings((acct.productionCosts as Record<string, unknown> | null)?.postcard),
   };
 }
@@ -113,9 +105,9 @@ export async function resolveShopPrintSheetLine(line: PsQuoteLine) {
     ...(f.presetId ? {} : { cardTrimWidthCm: f.trimMm.width / 10, cardTrimHeightCm: f.trimMm.height / 10 }),
     customerType: "retail",
     // The run stays the buyer's (50, or 52 to fill the sheet); the total is the engine's whole-sheet price.
-    shopPack: { totalSellPriceMdl: price.total, pricePerCardMdl: price.unitPrice },
-    // Flyers: lamination per sheet by the same engine (recorded on the line as the wizard's).
-    lamination: p.pricing.kind === "perSheet" && p.pricing.engine === "flyer" ? (line.lamination ?? null) : null,
+    shopPack: { totalSellPriceMdl: price.total },
+    // Lamination per sheet by the same engine (recorded on the line as the wizard's).
+    lamination: p.pricing.kind === "perSheet" ? (line.lamination ?? null) : null,
   });
   const shopPrint: ShopPrintLineInfo = {
     product: p.id,

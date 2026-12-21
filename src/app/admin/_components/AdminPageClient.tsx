@@ -1679,6 +1679,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   <AdminBusinessCardLineSummaryRow
                     lineDataRaw={line.businessCardLineData}
                     productType={line.productType}
+                    workshopSheet={line.workshopSheet}
                   />
                 )}
                 {line.productType === "paper_print" && line.shopLineData != null && (
@@ -3166,6 +3167,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                 <AdminBusinessCardLineSummaryRow
                   lineDataRaw={line.businessCardLineData}
                   productType={line.productType}
+                  workshopSheet={line.workshopSheet}
                 />
               )}
               {line.productType === "paper_print" && line.shopLineData != null && (

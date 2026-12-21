@@ -4,13 +4,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { blobToFile } from "@/lib/mug/exportLayout";
 import {
-  SHOP_BC_BACK_PER_CARD_MDL,
-  SHOP_BC_CORNERS_EXTRA_MDL,
   SHOP_BC_DEFAULT_PACK,
   SHOP_BC_IMAGE,
-  SHOP_BC_LAMINATION_EXTRA_MDL,
   SHOP_BC_PACKS,
   isShopBcPack,
+  shopBcExtrasMdl,
   type ShopBcLamination,
 } from "@/lib/storefront/businessCards";
 import { newLineId, type CartLine } from "@/lib/storefront/cart";
@@ -21,7 +19,7 @@ import { buildLineLabels, describeQuoteLine } from "@/lib/storefront/lineLabels"
 import { useLiveQuote } from "@/lib/storefront/quoteClient";
 import type { ShopQuoteLine } from "@/lib/storefront/types";
 import { uploadArtwork } from "@/lib/storefront/upload";
-import { addCardBack, cardDesignCartLine, cardHasBack, cardQuoteLine, removeCardBack, type CardBackStart, type CardSideFile } from "@/lib/studio/cardLine";
+import { addCardBack, cardDesignCartLine, cardHasBack, cardQuoteLine, cardSides, removeCardBack, type CardBackStart, type CardSideFile } from "@/lib/studio/cardLine";
 import { cardShortWithAutoBack, sheetAutoBack, sheetFieldsNotShown, type CardShortState } from "@/lib/studio/cardFlow";
 import {
   docFitsSpec,
@@ -119,7 +117,7 @@ export function StudioCardSideBar({ api, fields }: { api: StudioEditorApi; field
           <button type="button" data-studio-add-back className={`${tab(false)} border border-dashed border-(--line2)`} onClick={() => setChooser(true)}>
             <span aria-hidden="true">+</span>
             {t("addBack")}
-            <span className="text-xs font-semibold text-(--muted)">{t("addBackPrice", { price: extra })}</span>
+            <span className="text-xs font-semibold text-(--muted)">{t("addBackPrice", { price: extra, n: SHOP_BC_DEFAULT_PACK })}</span>
           </button>
         )}
       </div>
@@ -191,7 +189,7 @@ function CardBackChooser({ api, fields, extra, onClose, onPick }: { api: StudioE
             <h2 id="studio-back-title" className="m-0 text-xl font-extrabold">
               {t("backTitle")}
             </h2>
-            <p className="m-0 text-sm text-(--muted)">{t("backLead", { price: kind === "flyer" ? extra : formatPrice(SHOP_BC_BACK_PER_CARD_MDL, api.lang) })}</p>
+            <p className="m-0 text-sm text-(--muted)">{t("backLead", { price: extra, n: SHOP_BC_DEFAULT_PACK })}</p>
           </div>
           <button type="button" onClick={onClose} aria-label={t("cancel")} className="flex h-11 w-11 flex-none items-center justify-center rounded-[10px] bg-(--soft)">
             <Icon d={STUDIO_ICONS.close} />
@@ -374,6 +372,7 @@ export function StudioCardVerify({
   const [pack, setPack] = useState<number>(editQuote && isShopBcPack(editQuote.quantity) ? editQuote.quantity : SHOP_BC_DEFAULT_PACK);
   const [lamination, setLamination] = useState<ShopBcLamination | null>(editQuote?.lamination ?? null);
   const [corners, setCorners] = useState<boolean>(editQuote?.corners ?? false);
+  const cardExtras = shopBcExtrasMdl(pack, cardSides(api.doc), { lamination, corners });
   const [approved, setApproved] = useStudioApproval([api.doc, lamination, corners, flyerLam]);
   const [saving, setSaving] = useState<StudioCartProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -581,7 +580,7 @@ export function StudioCardVerify({
           <b className="text-[15px]">{shopT("bcSides")}</b>
           <span className="text-(--muted)">
             {cardHasBack(api.doc)
-              ? `${shopT("bcSidesTwo")} (${shopT("bcSidesExtra", { price: formatPrice(SHOP_BC_BACK_PER_CARD_MDL, lang) })})`
+              ? `${shopT("bcSidesTwo")}${cardExtras.back > 0 ? ` (${shopT("bcSidesExtra", { price: formatPrice(cardExtras.back, lang) })})` : ""}`
               : shopT("bcSidesOne")}
           </span>
         </div>
@@ -591,14 +590,14 @@ export function StudioCardVerify({
             {([null, "gloss", "matte"] as const).map((v) => (
               <button key={v ?? "none"} type="button" aria-pressed={lamination === v} className={chip(lamination === v)} onClick={() => setLamination(v)}>
                 {shopT(v === "gloss" ? "bcLaminationGloss" : v === "matte" ? "bcLaminationMatte" : "bcLaminationNone")}
-                {v ? <span className="ml-1 text-xs opacity-75">{shopT("bcOptionExtra", { price: formatPrice(SHOP_BC_LAMINATION_EXTRA_MDL, lang) })}</span> : null}
+                {v ? <span className="ml-1 text-xs opacity-75">{shopT("bcOptionExtra", { price: formatPrice(cardExtras.lamination, lang) })}</span> : null}
               </button>
             ))}
           </div>
           <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
             <input type="checkbox" checked={corners} onChange={(e) => setCorners(e.target.checked)} className="h-5 w-5 accent-(--ink)" />
             {shopT("bcCorners")}
-            <span className="text-xs text-(--muted)">{shopT("bcOptionExtra", { price: formatPrice(SHOP_BC_CORNERS_EXTRA_MDL, lang) })}</span>
+            <span className="text-xs text-(--muted)">{shopT("bcOptionExtra", { price: formatPrice(cardExtras.corners, lang) })}</span>
           </label>
         </fieldset>
           </>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { SHOP_BC_BACK_PER_CARD_MDL, SHOP_BC_DEFAULT_PACK } from "@/lib/storefront/businessCards";
+import { SHOP_BC_DEFAULT_PACK, shopBcExtrasMdl } from "@/lib/storefront/businessCards";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { useLiveQuote, type LiveQuoteState } from "@/lib/storefront/quoteClient";
@@ -38,9 +38,8 @@ export function sheetSideLines(kind: SheetStudioKind, format: FlyerFormatId): [S
 
 /**
  * Prices of the default pack, front only / both sides (live quotes), and
- * the back's extra as shown on «Adaugă verso»: a business card's fixed
- * «+0,50 lei/buc.»; a flyer's two-sided total minus the one-sided one (null
- * while it loads). `quote: false` asks nothing (the card side bar never did).
+ * the back's extra for that pack as shown on «Adaugă verso»: the two-sided
+ * total minus the one-sided one (null while it loads). `quote: false` asks nothing (the card side bar never did).
  */
 export function useSheetSidePrices(kind: SheetStudioKind, lang: ShopLang, format: FlyerFormatId, quote = true): { one: number | null; two: number | null; extra: string | null; pack: number } {
   const [oneLine, twoLine] = useMemo(() => sheetSideLines(kind, format), [kind, format]);
@@ -49,7 +48,7 @@ export function useSheetSidePrices(kind: SheetStudioKind, lang: ShopLang, format
   const live: boolean = quote && kind !== "flyer";
   const oneLive: number | null = quoteTotalOf(useLiveQuote(live ? oneLine : null, lang));
   const twoLive: number | null = quoteTotalOf(useLiveQuote(live ? twoLine : null, lang));
-  if (kind !== "flyer") return { one: oneLive, two: twoLive, extra: formatPrice(SHOP_BC_BACK_PER_CARD_MDL, lang), pack: SHOP_BC_DEFAULT_PACK };
+  if (kind !== "flyer") return { one: oneLive, two: twoLive, extra: formatPrice(shopBcExtrasMdl(SHOP_BC_DEFAULT_PACK, "two").back, lang), pack: SHOP_BC_DEFAULT_PACK };
   const one: number | null = quote ? flyerListTotal(oneLine) : null;
   const two: number | null = quote ? flyerListTotal(twoLine) : null;
   return { one, two, extra: one != null && two != null ? formatPrice(Math.max(0, two - one), lang) : null, pack: flyerProduct().defaultPack };

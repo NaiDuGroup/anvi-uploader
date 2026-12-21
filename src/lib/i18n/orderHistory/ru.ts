@@ -65,6 +65,7 @@ export const orderHistoryRu: OrderHistoryDictionary = {
   layoutCleared: (line) => `снял(а) отметку «Ждёт файл» с позиции ${line}`,
   canvasEdgeChanged: (line, white) => `сменил(а) край холста в позиции ${line}: ${white ? "белый" : "зеркальный"}`,
   workshopCutChanged: (line, purcell) => `сменил(а) рез в позиции ${line}: ${purcell ? "Purcell" : "гильотина"}`,
+  workshopSheetChanged: (line, sheet) => `сменил(а) лист для печати в позиции ${line}: ${sheet}`,
   workshopLayoutChanged: (line, butt) => `сменил(а) раскладку в позиции ${line}: ${butt ? "стык в стык" : "с припусками"}`,
   layoutFixed: (line) => `прислал(а) новый файл для позиции ${line}`,
   deleted: "переместил(а) заказ в корзину",

@@ -1,5 +1,6 @@
 import type { LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
+import type { WorkshopSheetFacts } from "@/lib/sheetProduct/workshopSheet";
 import type { ProductType } from "@/lib/validations";
 import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import type { LfRollOption } from "@/lib/largeFormat/lfRollChoice";
@@ -147,6 +148,8 @@ export interface SheetProductLineFacts {
   sheetsUsed: number;
   /** "one" / "two" printed sides. */
   sides: string;
+  /** «Лист»: what the line is printed on and what the other sheet would take (absent: sticker sheets, old facts). */
+  sheet?: WorkshopSheetFacts;
   /** Storefront product and finishing in Russian («Приглашения · ламинация мат», «скруглённые углы»). */
   finishingRu?: string;
   /** Sticker sheets: what to print / cut and the sheet grid for the small preview. */
@@ -163,7 +166,7 @@ export interface SheetProductLineFacts {
     summaryRu: string;
     stepsRu: string[];
     preview: StickerSheetPreviewData;
-    /** Sheet printed on (A3+ when the item does not fit A4+). Absent on facts built before 2026-12-16. */
+    /** Sheet printed on (the cheaper of A4+ / A3+; a whole sheet: the chosen one). Absent on facts built before 2026-12-16. */
     format?: "A4+" | "A3+";
     /** «Лист целиком»: the client cuts, no cards. */
     wholeSheet?: boolean;

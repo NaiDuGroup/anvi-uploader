@@ -12,15 +12,13 @@ import {
   SHOP_BC_PACKS,
   SHOP_BC_SAFE_MM,
   SHOP_BC_SLUG,
-  SHOP_BC_BACK_PER_CARD_MDL,
-  SHOP_BC_CORNERS_EXTRA_MDL,
-  SHOP_BC_LAMINATION_EXTRA_MDL,
   checkShopBcArtwork,
   type ShopBcLamination,
   isShopBcPack,
   shopBcFitRect,
   shopBcPdfThumbUrl,
   shopBcExpectedPx,
+  shopBcExtrasMdl,
   shopBcPerCardMdl,
   shopBcRequiredZones,
   shopBcTemplateSvg,
@@ -193,6 +191,7 @@ function BusinessCardEditor({ editLine }: { editLine: CartLine | null }) {
   );
   const quote = useLiveQuote(quoteLine, lang);
   const localTotal: number | null = shopBcTotalMdl(pack, sides, opts);
+  const extras = shopBcExtrasMdl(pack, sides, opts);
   const total: number | null = quote.status === "done" ? (quote.line.ok ? quote.line.total : null) : localTotal;
   const failed: boolean = (quote.status === "done" && !quote.line.ok) || quote.status === "error";
 
@@ -302,7 +301,7 @@ function BusinessCardEditor({ editLine }: { editLine: CartLine | null }) {
         <div className="flex flex-col gap-2">
           <h1 className="m-0 text-[26px] leading-tight font-extrabold sm:text-4xl">{t("bcTitle")}</h1>
           <span className="text-base font-bold text-(--gold-ink)">
-            {t("perPiece", { price: formatPrice(shopBcPerCardMdl("one"), lang) })}
+            {t("bcPricePerCard", { price: formatPrice(shopBcPerCardMdl(SHOP_BC_DEFAULT_PACK, "one"), lang), n: SHOP_BC_DEFAULT_PACK })}
           </span>
           <p className="m-0 text-base leading-relaxed text-(--muted)">{t("bcDescription")}</p>
           {editLine ? (
@@ -362,8 +361,8 @@ function BusinessCardEditor({ editLine }: { editLine: CartLine | null }) {
                 }`}
               >
                 <span className="font-bold">{s === "two" ? t("bcSidesTwo") : t("bcSidesOne")}</span>
-                {s === "two" && SHOP_BC_BACK_PER_CARD_MDL > 0 ? (
-                  <span className="text-xs opacity-80">{t("bcSidesExtra", { price: formatPrice(SHOP_BC_BACK_PER_CARD_MDL, lang) })}</span>
+                {s === "two" && extras.back > 0 ? (
+                  <span className="text-xs opacity-80">{t("bcSidesExtra", { price: formatPrice(extras.back, lang) })}</span>
                 ) : null}
               </button>
             ))}
@@ -387,7 +386,7 @@ function BusinessCardEditor({ editLine }: { editLine: CartLine | null }) {
                   {l == null ? t("bcLaminationNone") : l === "matte" ? t("bcLaminationMatte") : t("bcLaminationGloss")}
                 </span>
                 {l != null ? (
-                  <span className="text-xs opacity-80">{t("bcOptionExtra", { price: formatPrice(SHOP_BC_LAMINATION_EXTRA_MDL, lang) })}</span>
+                  <span className="text-xs opacity-80">{t("bcOptionExtra", { price: formatPrice(extras.lamination, lang) })}</span>
                 ) : null}
               </button>
             ))}
@@ -400,7 +399,7 @@ function BusinessCardEditor({ editLine }: { editLine: CartLine | null }) {
               }`}
             >
               <span className="font-bold">{corners ? `✓ ${t("bcCorners")}` : t("bcCorners")}</span>
-              <span className="text-xs opacity-80">{t("bcOptionExtra", { price: formatPrice(SHOP_BC_CORNERS_EXTRA_MDL, lang) })}</span>
+              <span className="text-xs opacity-80">{t("bcOptionExtra", { price: formatPrice(extras.corners, lang) })}</span>
             </button>
           </div>
         </fieldset>
@@ -454,9 +453,11 @@ function BusinessCardEditor({ editLine }: { editLine: CartLine | null }) {
                 {total != null ? formatPrice(total, lang) : "—"}
               </span>
             </div>
-            <span className="self-end text-sm text-(--muted2)">
-              {t("bcPricePerCard", { price: formatPrice(shopBcPerCardMdl(sides, opts), lang), n: pack })}
-            </span>
+            {total != null ? (
+              <span className="self-end text-sm text-(--muted2)">
+                {t("bcPricePerCard", { price: formatPrice(Math.round((total / pack) * 100) / 100, lang), n: pack })}
+              </span>
+            ) : null}
             {quote.status === "done" && !quote.line.ok ? <span className="text-sm text-(--err)">{t("priceUnavailable")}</span> : null}
             {quote.status === "error" ? <span className="text-sm text-(--err)">{t("priceError")}</span> : null}
             {quote.status === "loading" && quote.rateLimited ? <span className="text-sm text-(--muted2)">{t("priceRetrying")}</span> : null}

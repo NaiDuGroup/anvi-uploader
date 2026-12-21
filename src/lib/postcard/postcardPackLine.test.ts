@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepStoredSheetLinePricing } from "@/lib/businessCard/keepStoredSheetLinePricing";
+import { keepStoredSheetLinePricing, sheetLineRunUnchanged } from "@/lib/businessCard/keepStoredSheetLinePricing";
 import { toSheetLinePublicSummary } from "@/lib/businessCard/sheetLinePublicSummary";
 import type { SheetPaperSnapshot } from "@/lib/businessCard/types";
 import { sheetWorkshopLayoutApplies } from "@/lib/sheetProduct/buttCut";
@@ -8,7 +8,7 @@ import { postcardPackBoardRo } from "@/lib/i18n/postcardPackBoard/ro";
 import { postcardPackBoardRu } from "@/lib/i18n/postcardPackBoard/ru";
 import { sheetLinePaperSheets } from "@/lib/stickerSheet/stickerSheet";
 import { adminOrderLineSchema, createAdminOrderSchema, dealerWizardOrderSchema, dealerOrderUpdateSchema, updateAdminOrderSchema } from "@/lib/validations";
-import { postcardCutPrintLayout, postcardStepsRu, postcardWorkshopCut, quotePostcardPack, buildPostcardLineData, samePostcardPricing } from "./postcard";
+import { postcardCutPrintLayout, postcardStepsRu, postcardWorkshopCut, quotePostcardPack, buildPostcardLineData } from "./postcard";
 import type { PostcardPackCard, PostcardPackData } from "./postcardPack";
 import { postcardPackIssue, repointPostcardPack, sortOrderPackFiles, sortPostcardPackFiles } from "./postcardPackFiles";
 
@@ -29,15 +29,20 @@ const quote = (p: PostcardPackData, more: Partial<Parameters<typeof quotePostcar
 };
 
 describe("price of a pack = its sheet plan", () => {
-  it("#11956: 128 pcs, 16 sheets, 32 passes × 12 = 384 lei; pooled 13 sheets, 312 lei", () => {
+  it("#11956: 128 pcs two-sided, 4 sets on 16 A4+ = 255 lei; pooled on 6 A3+ = 200", () => {
     const own = quote(pack());
-    expect(own).toMatchObject({ pieces: 128, sheetsUsed: 16, totalMdl: 384 });
+    expect(own).toMatchObject({ pieces: 128, sheetsUsed: 16, totalMdl: 255 });
     expect(own.data).toMatchObject({ quantity: 128, sides: "two", cardsPerSheet: 10, sheetsUsed: 16 });
-    expect(own.data.postcard!.passes).toBe(32);
+    // 16 × 12 × 1.25 + 12 cuts.
+    expect(own.data.sheetPricing).toMatchObject({ format: "A4+", printMdl: 240, cutMdl: 12 });
     expect(sheetLinePaperSheets(own.data)).toBe(16);
     expect(own.data.postcard!.pack).toEqual(pack());
     expect(own.sheets.map((s) => [s.count, s.group])).toEqual([[4, "001"], [4, "002"], [4, "003"], [4, "004"]]);
-    expect(quote(pack(false))).toMatchObject({ sheetsUsed: 13, totalMdl: 312 });
+    // 13 A4+ would take 13 × 15 + 12 = 207; 6 A3+ (25 a sheet) take 180 + 18.
+    const pooled = quote(pack(false));
+    expect(pooled).toMatchObject({ sheetsUsed: 6, totalMdl: 200 });
+    expect(pooled.data.postcard).toMatchObject({ format: "A3+", paperSheetsUsed: 12 });
+    expect(pooled.sheets.reduce((n, s) => n + s.count, 0)).toBe(6);
   });
 
   it("A4 and A3 stacks: one piece per sheet, one side without backs", () => {
@@ -62,8 +67,27 @@ describe("price of a pack = its sheet plan", () => {
     const renamed = quote(pack(true, cards.map((c) => ({ ...c, front: `${c.front}-new`, group: `${c.group} new` })))).data;
     expect(keepStoredSheetLinePricing(renamed, sold).totalSellPriceMdl).toBe(350);
     const pooled = quote(pack(false)).data;
-    expect(samePostcardPricing(pooled.postcard, sold.postcard)).toBe(false);
-    expect(keepStoredSheetLinePricing(pooled, sold).totalSellPriceMdl).toBe(312);
+    expect(sheetLineRunUnchanged(pooled, sold)).toBe(false);
+    expect(keepStoredSheetLinePricing(pooled, sold).totalSellPriceMdl).toBe(200);
+  });
+
+  it("a pack sold before the rule (two sides = two passes) keeps its price and sheets on an unrelated save", () => {
+    // Pooled on 13 A4+ sheets then; today the plan would go on 6 A3+.
+    const now = quote(pack(false)).data;
+    const { sheetPricing: _new, ...rest } = now;
+    void _new;
+    const old = {
+      ...rest,
+      totalSellPriceMdl: 312, cardsPerSheet: 10, sheetsUsed: 13,
+      layout: { ...now.layout, ...quote(pack()).data.layout },
+      postcard: { ...now.postcard!, format: "A4+" as const, sheetWidthCm: 22.5, sheetHeightCm: 32, paperSheetsUsed: 13, passes: 26 },
+    };
+    expect(keepStoredSheetLinePricing(now, old)).toEqual(old);
+    const more = quote(pack(false, cards.map((c, i) => (i === 0 ? { ...c, copies: 7 } : { ...c, copies: i === 1 ? 1 : 4 })))).data;
+    // Other copies, the same 128 pieces on the same 13 sheets: the price stays, the new copies are kept.
+    const kept = keepStoredSheetLinePricing(more, old);
+    expect(kept).toMatchObject({ totalSellPriceMdl: 312, sheetsUsed: 13 });
+    expect(kept.postcard!.pack!.cards[0]!.copies).toBe(7);
   });
 });
 
@@ -74,7 +98,7 @@ describe("workshop", () => {
     expect(postcardCutPrintLayout(data, postcardWorkshopCut(data, "purcell"))).toBeNull();
     expect(sheetWorkshopLayoutApplies("postcard", data, null)).toBe(false);
     expect(postcardStepsRu(data, "guillotine")).toEqual(["Печать Ricoh: 16 л. A4+, 2 стор.", "Гильотина: 10 на листе → 128 шт, наборы не смешивать"]);
-    expect(postcardStepsRu(quote(pack(false)).data, "guillotine")[1]).toBe("Гильотина: 10 на листе → 128 шт, потом разложить по наборам");
+    expect(postcardStepsRu(quote(pack(false)).data, "guillotine")[1]).toBe("Гильотина: 25 на листе → 128 шт, потом разложить по наборам");
     expect(postcardStepsRu(quote(pack(false, cards.slice(0, 8))).data, "guillotine")[1]).toBe("Гильотина: 10 на листе → 32 шт");
   });
 
