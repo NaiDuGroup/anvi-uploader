@@ -92,7 +92,7 @@ export const MUG_SHEET_GAP_CM = 0.2;
 
 /**
  * Slots per sheet for the default 21 x 9.6 cm mug; other sizes get their own
- * count (`mugSheetCapacity`). A tail sheet fills only the last slots.
+ * count (`mugSheetCapacity`). A tail sheet fills only some slots.
  */
 export const MUG_SHEET_SLOTS = 2;
 export const MUG_SHEET_MIN_FILES = 1;
@@ -417,8 +417,10 @@ export function mugSheetCapacity(
  *
  * Margins are always computed for a full sheet, so a tail sheet's boxes land
  * on exactly the same coordinates as a full one's and the operator trims
- * every sheet the same way. A tail sheet fills the last slots, so a lone
- * default-size tile sits against the right edge.
+ * every sheet the same way. Where the boxes are stacked in rows (17 x 7 cm) a
+ * tail sheet fills from the top, which leaves the rest of the paper free and
+ * lets the workshop print on offcuts. A one-row sheet fills from the right, so
+ * a lone default-size tile sits against the right edge.
  */
 export function computeMugSheetLayout(params: {
   count: number;
@@ -478,7 +480,9 @@ export function computeMugSheetLayout(params: {
   const insetYPx = Math.floor((cutHeightPx - designHeightPx) / 2);
 
   const slots: MugSheetSlot[] = [];
-  const firstSlot = capacity - count;
+  // Stacked rows fill from the top edge down, so a part-filled sheet can be
+  // printed on a paper offcut; a single row stays against the right edge.
+  const firstSlot = rows > 1 ? 0 : capacity - count;
   for (let i = 0; i < count; i += 1) {
     const slotIndex = firstSlot + i;
     const col = slotIndex % columns;
@@ -750,7 +754,7 @@ export function computeMugMixedSheetLayout(params: {
 
 /**
  * Placement for one sheet, one size per file: a single size keeps the
- * historical grid (`computeMugSheetLayout`, tail sheets on the last slots),
+ * historical grid (`computeMugSheetLayout`, tail sheets included),
  * several sizes go into columns (`computeMugMixedSheetLayout`).
  */
 export function computeMugSheetPlacement(params: {

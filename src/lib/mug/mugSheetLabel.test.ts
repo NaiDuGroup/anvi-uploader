@@ -175,6 +175,16 @@ describe("mugLabelTabs", () => {
     ]);
   });
 
+  it("a lone small mug sits at the top of the sheet with its full tab right below it", () => {
+    const placement = computeMugSheetPlacement({ sizes: [SMALL] });
+    const tab = checkTabs(placement)[0]!;
+    expect(tab.side).toBe("bottom");
+    // Everything within the top 9 cm of the A4, so an offcut is enough.
+    const slot = placement.slots[0]!;
+    expect(slot.cutYPx).toBe(18);
+    expect(tab.y + tab.height).toBeLessThan(mmToPx(90, 300));
+  });
+
   it("a lone standard mug on a tail sheet gets its tab too", () => {
     const tabs = checkTabs(computeMugSheetPlacement({ sizes: [STD] }));
     expect(tabs[0]!.side).toBe("top");
