@@ -17,6 +17,7 @@ import {
 } from "@/lib/storefront/dtfPrint";
 import { kindNeedsFile, simpleQuoteKind } from "@/lib/storefront/fileRules";
 import { handOwnFileToStudio, isOwnFileStudioKind, ownFileForStudio } from "@/lib/studio/ownFile";
+import { loadStudioShop } from "./studio/StudioShopLazy";
 import { productEditorKind, productStudioKind, shopEditorPath, studioEditorPath, type ShopStudioFile } from "@/lib/storefront/design";
 import { designRequestKindOf } from "@/lib/studio/designerHelp";
 import { DesignerHelpButton } from "./studio/DesignerHelp";
@@ -705,6 +706,8 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
             {editorLink ? (
               <Link
                 href={editorLink}
+                // Its code comes along with the page, not after it.
+                onClick={() => studioKind && void loadStudioShop().catch(() => undefined)}
                 aria-label={`${t("createInEditor")} — ${product.name}`}
                 aria-describedby="shop-editor-note"
                 className="flex flex-col gap-1.5 rounded-[14px] border-2 border-(--ink) p-4 no-underline"

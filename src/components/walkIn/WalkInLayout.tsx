@@ -1,3 +1,4 @@
+import { ChunkRescue } from "@/components/ChunkRescue";
 import { EDITOR_FONT_VARIABLE_CLASSES } from "@/lib/editor/editorNextFonts";
 import { manrope } from "@/components/shop/shopFont";
 import "@/app/shop/shop.css";
@@ -6,6 +7,7 @@ import "@/app/shop/shop.css";
 export default function WalkInLayout({ children }: { children: React.ReactNode }) {
   return (
     <div data-studio-fonts className={`${manrope.variable} ${EDITOR_FONT_VARIABLE_CLASSES.join(" ")}`}>
+      <ChunkRescue />
       {children}
     </div>
   );

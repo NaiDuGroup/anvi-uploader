@@ -3,6 +3,9 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { LazyPartWait } from "@/components/LazyPartWait";
+import { getEitherWay } from "@/lib/chunks/chunkRescue";
+import { lazyPart } from "@/lib/chunks/lazyPart";
 import { useShopLang } from "@/components/shop/ShopLangProvider";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { inStock } from "@/lib/storefront/stock";
@@ -63,14 +66,40 @@ import {
 import { useStudioHost } from "./StudioHost";
 import { FitLabel, Icon, STUDIO_ICONS, StudioLangSwitch } from "./StudioUi";
 
+const canvasPart = lazyPart();
 type StudioCanvasComponent = typeof import("./StudioCanvas").StudioCanvas;
 /** The canvas component once its code is here (preloaded while the start screen shows). */
 let loadedCanvas: StudioCanvasComponent | null = null;
 const loadStudioCanvas = () =>
-  import("./StudioCanvas").then((m) => {
-    loadedCanvas = m.StudioCanvas;
-    return m;
-  });
+  canvasPart.load(() =>
+    import("./StudioCanvas").then((m) => {
+      loadedCanvas = m.StudioCanvas;
+      return m;
+    }),
+  );
+/** Without «start anew» in the address the Studio offers the draft it saved. */
+const reopenWithDraft = () => {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("new");
+  url.searchParams.delete("own");
+  window.location.replace(url);
+};
+function CanvasWait() {
+  const { lang } = useShopLang();
+  const walkIn: boolean = useStudioHost()?.walkIn != null;
+  return (
+    <LazyPartWait
+      part={canvasPart}
+      lang={lang}
+      spinner={
+        <div className="flex h-full w-full items-center justify-center" aria-busy="true">
+          <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-(--line2) border-t-(--ink)" aria-hidden="true" />
+        </div>
+      }
+      reload={walkIn ? { note: "losesOrder" } : { note: "keepsDesign", go: reopenWithDraft }}
+    />
+  );
+}
 /**
  * Lazy fallback when the editor opens before the preload finished. Once loaded,
  * the component is rendered directly: React holds a revealed Suspense boundary
@@ -79,11 +108,7 @@ const loadStudioCanvas = () =>
 const StudioCanvasLazy = dynamic(() => loadStudioCanvas().then((m) => m.StudioCanvas), {
   ssr: false,
   // Never a blank area while the canvas code arrives.
-  loading: () => (
-    <div className="flex h-full w-full items-center justify-center" aria-busy="true">
-      <span className="h-8 w-8 animate-spin rounded-full border-[3px] border-(--line2) border-t-(--ink)" aria-hidden="true" />
-    </div>
-  ),
+  loading: () => <CanvasWait />,
 });
 
 export const STUDIO_TOOLS = ["templates", "text", "images", "elements", "qr", "background", "mydata", "product"] as const;
@@ -317,7 +342,8 @@ export function StudioApp({
       setItems([]);
       return;
     }
-    fetch(`/api/${kind}-products`)
+    // Print sizes and looks, the same for every visitor.
+    getEitherWay(`/api/${kind}-products`)
       .then((r) => (r.ok ? r.json() : { items: [] }))
       .then((d: { items?: StudioCatalogItem[] }) => !cancelled && setItems(d.items ?? []))
       .catch(() => !cancelled && setItems([]));

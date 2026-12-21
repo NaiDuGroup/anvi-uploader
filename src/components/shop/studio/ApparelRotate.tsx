@@ -3,6 +3,9 @@
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { LazyPartWait } from "@/components/LazyPartWait";
+import { lazyPart } from "@/lib/chunks/lazyPart";
+import { useShopLang } from "../ShopLangProvider";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { studioApparelT } from "@/lib/studio/i18n.apparel";
 import type { ApparelPhotoViews } from "./useApparelPhotos";
@@ -11,10 +14,11 @@ import { use3dAvailable } from "@/lib/studio/webgl";
 import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
 
 // three.js only when the customer opens the 3D view.
-const ApparelRotate3D = dynamic(() => import("./ApparelRotate3D").then((m) => m.ApparelRotate3D), {
-  ssr: false,
-  loading: () => <div className="grid h-full place-items-center text-sm text-(--muted)">…</div>,
-});
+const part = lazyPart();
+function Wait() {
+  return <LazyPartWait part={part} lang={useShopLang().lang} view3d spinner={<div className="grid h-full place-items-center text-sm text-(--muted)">…</div>} />;
+}
+const ApparelRotate3D = dynamic(() => part.load(() => import("./ApparelRotate3D").then((m) => m.ApparelRotate3D)), { ssr: false, loading: () => <Wait /> });
 
 /** «Rotește 3D» (T-shirt / polo): the photos with the design as a garment the customer turns around. */
 export function ApparelRotateButton({ front, back, views, label, lang }: { front: HTMLCanvasElement; back: HTMLCanvasElement; views: ApparelPhotoViews; label: string; lang: ShopLang }) {
