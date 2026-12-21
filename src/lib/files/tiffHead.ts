@@ -11,6 +11,18 @@ export interface TiffHead {
   width: number;
   height: number;
   dpi: number | null;
+  /** Set by {@link unequalDpi}. */
+  dpiXY?: [number, number];
+}
+
+/**
+ * Two different densities in one file (a fax, some scans): kept beside `dpi`
+ * (the horizontal one as stored), across / down of the picture as seen
+ * (`turned`: its EXIF orientation swaps the axes). Equal or unusable ones: nothing.
+ */
+export function unequalDpi(x: number | null, y: number | null, turned: boolean): { dpiXY?: [number, number] } {
+  if (!x || !y || !(x > 1) || !(y > 1) || Math.abs(x / y - 1) <= 0.01) return {};
+  return { dpiXY: turned ? [y, x] : [x, y] };
 }
 
 const MAX_IFDS = 8;
@@ -46,6 +58,7 @@ export async function readTiffHead(read: ByteReader): Promise<TiffHead | null> {
     let subfile = 0;
     let unit = 2;
     let xResOff = -1;
+    let yResOff = -1;
     for (let i = 0; i < count; i++) {
       const e = i * 12;
       const tag = v.getUint16(e, le);
@@ -57,21 +70,28 @@ export async function readTiffHead(read: ByteReader): Promise<TiffHead | null> {
       else if (tag === 274) orientation = value;
       else if (tag === 296) unit = value;
       else if (tag === 282 && type === 5) xResOff = v.getUint32(e + 8, le);
+      else if (tag === 283 && type === 5) yResOff = v.getUint32(e + 8, le);
     }
 
-    let dpi: number | null = null;
-    if (xResOff > 0) {
-      const r = await read(xResOff, 8);
-      if (r.length === 8) {
-        const num = dv(r).getUint32(0, le);
-        const den = dv(r).getUint32(4, le);
-        const x = den ? num / den : 0;
-        if (x > 1 && unit !== 1) dpi = unit === 3 ? x * 2.54 : x;
-      }
-    }
+    const dpiAt = async (offset: number): Promise<number | null> => {
+      if (offset <= 0) return null;
+      const r = await read(offset, 8);
+      if (r.length !== 8) return null;
+      const num = dv(r).getUint32(0, le);
+      const den = dv(r).getUint32(4, le);
+      const x = den ? num / den : 0;
+      if (!(x > 1) || unit === 1) return null;
+      return unit === 3 ? x * 2.54 : x;
+    };
+    const dpi = await dpiAt(xResOff);
     if (width > 0 && height > 0) {
       const swap = orientation >= 5;
-      const found = { width: swap ? height : width, height: swap ? width : height, dpi };
+      const found: TiffHead = {
+        width: swap ? height : width,
+        height: swap ? width : height,
+        dpi,
+        ...unequalDpi(dpi, await dpiAt(yResOff), swap),
+      };
       // Skip reduced-resolution previews (NewSubfileType bit 0).
       if ((subfile & 1) === 0) return found;
       fallback ??= found;

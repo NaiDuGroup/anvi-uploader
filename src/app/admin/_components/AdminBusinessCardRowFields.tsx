@@ -355,7 +355,7 @@ export function AdminBusinessCardRowFields({
               fileId={assign.bcBackExistingFile?.id ?? null}
               declared={backExactSize}
               exact
-              realSizePdf
+              realSize
               metaEndpoint={metaEndpoint}
             />
           ) : null}

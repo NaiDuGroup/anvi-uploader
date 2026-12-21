@@ -1299,9 +1299,9 @@ function slotRowFilePaperType(a: SlotAssign, existingPaperType: string | null): 
   return zoneId ? tag.paperType(zoneId) : existingPaperType;
 }
 
-/** A picked file and the exact size it is judged by (`realSizePdf`: whole-sheet postcards, `lineArtwork.ts`). */
-type ExactPickedFile = { file: File; size: PrintSizeCm; realSizePdf?: LineArtworkRule["realSizePdf"] };
-const exactFitKey = (p: Omit<ExactPickedFile, "file">): string => `${p.size.widthCm}x${p.size.heightCm}${p.realSizePdf ? ":p" : ""}`;
+/** A picked file and the exact size it is judged by (`realSize`: whole-sheet postcards, `lineArtwork.ts`). */
+type ExactPickedFile = { file: File; size: PrintSizeCm; realSize?: LineArtworkRule["realSize"] };
+const exactFitKey = (p: Omit<ExactPickedFile, "file">): string => `${p.size.widthCm}x${p.size.heightCm}${p.realSize ? ":p" : ""}`;
 
 /** Print size of one DTF / UV zone (cm), for the artwork check of its file. */
 function zoneDeclaredSize(a: SlotAssign, zoneId: string, dtfCatalog: DtfCatalogJson): PrintSizeCm | null {
@@ -6747,16 +6747,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   function exactPickedFiles(s: AdminWizardSlot, a: SlotAssign): ExactPickedFile[] {
     const rule = exactDraftRule(a);
     if (!rule) return [];
-    const { realSizePdf } = rule;
+    const { realSize } = rule;
     const picked: ExactPickedFile[] = [];
     const rowSize = s.file ? ruleSizeForFile(rule, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) : null;
-    if (s.file && rowSize) picked.push({ file: s.file, size: rowSize, realSizePdf });
+    if (s.file && rowSize) picked.push({ file: s.file, size: rowSize, realSize });
     else {
       const zoneFile = a.productType === "uv_print" ? (a.zoneFiles?.[a.uv!.zones[0]!.id]?.file ?? null) : null;
-      if (zoneFile) picked.push({ file: zoneFile, size: rule.size, realSizePdf });
+      if (zoneFile) picked.push({ file: zoneFile, size: rule.size, realSize });
     }
     // A whole-sheet postcard's reverse is the same sheet.
-    if (a.productType === "postcard" && a.bcSides === "two" && a.bcBackFile) picked.push({ file: a.bcBackFile, size: rule.size, realSizePdf });
+    if (a.productType === "postcard" && a.bcSides === "two" && a.bcBackFile) picked.push({ file: a.bcBackFile, size: rule.size, realSize });
     return picked;
   }
 
@@ -6777,7 +6777,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           // Not readable here: the server has its say.
           .catch(() => null)
           .then((meta) => {
-            if (alive) setExactFit((prev) => new Map(prev).set(main.file, { key, problem: artworkProblem(meta, main.size, { realSizePdf: main.realSizePdf }) }));
+            if (alive) setExactFit((prev) => new Map(prev).set(main.file, { key, problem: artworkProblem(meta, main.size, { realSize: main.realSize }) }));
           });
       }
     }
@@ -9033,7 +9033,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     fileId={s.existingFile?.id ?? null}
                                     metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
                                     exact={exactSizeFor(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) !== null}
-                                    realSizePdf={exactDraftRule(a)?.realSizePdf}
+                                    realSize={exactDraftRule(a)?.realSize}
                                     declared={
                                       exactSizeFor(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) ??
                                       (a.giftSet

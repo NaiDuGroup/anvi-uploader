@@ -6,7 +6,7 @@
 
 import type { FileMetaJson } from "./fileMetaFormat";
 import { pdfPageMeta } from "./pdfPageMeta";
-import { headFirstReader, isTiffHead, readTiffHead } from "./tiffHead";
+import { headFirstReader, isTiffHead, readTiffHead, unequalDpi } from "./tiffHead";
 
 const HEAD_BYTES = 2 * 1024 * 1024;
 const PDF_MAX_BYTES = 150 * 1024 * 1024;
@@ -15,6 +15,8 @@ interface RasterHead {
   width: number;
   height: number;
   dpi: number | null;
+  /** Two different densities (`unequalDpi`), across / down as seen. */
+  dpiXY?: [number, number];
 }
 
 /** PNG: IHDR size, pHYs density (pixels per metre). */
@@ -24,6 +26,7 @@ export function parsePngHead(b: Uint8Array): RasterHead | null {
   const width = v.getUint32(16);
   const height = v.getUint32(20);
   let dpi: number | null = null;
+  let dpiY: number | null = null;
   let p = 8;
   while (p + 8 <= b.length) {
     const len = v.getUint32(p);
@@ -31,22 +34,23 @@ export function parsePngHead(b: Uint8Array): RasterHead | null {
     if (type === "IDAT" || type === "IEND") break;
     if (type === "pHYs" && p + 17 <= b.length && b[p + 16] === 1) {
       dpi = v.getUint32(p + 8) * 0.0254;
+      dpiY = v.getUint32(p + 12) * 0.0254;
     }
     p += 12 + len;
   }
-  return { width, height, dpi };
+  return { width, height, dpi, ...unequalDpi(dpi, dpiY, false) };
 }
 
-function exifResolution(v: DataView, start: number, end: number): { dpi: number | null; orientation: number } {
-  let dpi: number | null = null;
+function exifResolution(v: DataView, start: number, end: number): { dpi: number | null; dpiY: number | null; orientation: number } {
   let orientation = 1;
-  if (start + 8 > end) return { dpi, orientation };
+  if (start + 8 > end) return { dpi: null, dpiY: null, orientation };
   const le = v.getUint16(start) === 0x4949;
   const u16 = (o: number): number => v.getUint16(o, le);
   const u32 = (o: number): number => v.getUint32(o, le);
   const ifd = start + u32(start + 4);
-  if (ifd + 2 > end) return { dpi, orientation };
+  if (ifd + 2 > end) return { dpi: null, dpiY: null, orientation };
   let x: number | null = null;
+  let y: number | null = null;
   let unit = 2;
   const n = u16(ifd);
   for (let i = 0; i < n; i++) {
@@ -55,16 +59,18 @@ function exifResolution(v: DataView, start: number, end: number): { dpi: number 
     const tag = u16(e);
     if (tag === 0x0112) orientation = u16(e + 8);
     else if (tag === 0x0128) unit = u16(e + 8);
-    else if (tag === 0x011a) {
+    else if (tag === 0x011a || tag === 0x011b) {
       const off = start + u32(e + 8);
       if (off + 8 <= end) {
         const den = u32(off + 4);
-        x = den ? u32(off) / den : null;
+        const value = den ? u32(off) / den : null;
+        if (tag === 0x011a) x = value;
+        else y = value;
       }
     }
   }
-  if (x && x > 1) dpi = unit === 3 ? x * 2.54 : x;
-  return { dpi, orientation };
+  const toDpi = (n: number | null): number | null => (n && n > 1 ? (unit === 3 ? n * 2.54 : n) : null);
+  return { dpi: toDpi(x), dpiY: toDpi(y), orientation };
 }
 
 /** JPEG: SOF size, JFIF or EXIF density, EXIF orientation. */
@@ -72,7 +78,8 @@ export function parseJpegHead(b: Uint8Array): RasterHead | null {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let jfifDpi: number | null = null;
-  let exif: { dpi: number | null; orientation: number } = { dpi: null, orientation: 1 };
+  let jfifDpiY: number | null = null;
+  let exif: ReturnType<typeof exifResolution> = { dpi: null, dpiY: null, orientation: 1 };
   let p = 2;
   while (p + 4 <= b.length) {
     if (b[p] !== 0xff) {
@@ -89,14 +96,19 @@ export function parseJpegHead(b: Uint8Array): RasterHead | null {
     if (marker === 0xe0 && b[seg] === 0x4a && b[seg + 1] === 0x46 && b[seg + 2] === 0x49 && b[seg + 3] === 0x46) {
       const units = b[seg + 7];
       const xd = v.getUint16(seg + 8);
-      if (xd > 1) jfifDpi = units === 1 ? xd : units === 2 ? xd * 2.54 : null;
+      const yd = v.getUint16(seg + 10);
+      const toDpi = (n: number): number | null => (n > 1 ? (units === 1 ? n : units === 2 ? n * 2.54 : null) : null);
+      jfifDpi = toDpi(xd) ?? jfifDpi;
+      jfifDpiY = toDpi(yd) ?? jfifDpiY;
     } else if (marker === 0xe1 && b[seg] === 0x45 && b[seg + 1] === 0x78 && b[seg + 2] === 0x69 && b[seg + 3] === 0x66) {
       exif = exifResolution(v, seg + 6, Math.min(b.length, p + 2 + len));
     } else if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       let height = v.getUint16(seg + 1);
       let width = v.getUint16(seg + 3);
-      if (exif.orientation >= 5) [width, height] = [height, width];
-      return { width, height, dpi: exif.dpi ?? jfifDpi };
+      const turned = exif.orientation >= 5;
+      if (turned) [width, height] = [height, width];
+      const [x, y] = exif.dpi ? [exif.dpi, exif.dpiY] : [jfifDpi, jfifDpiY];
+      return { width, height, dpi: x, ...unequalDpi(x, y, turned) };
     } else if (marker === 0xda) {
       break;
     }
@@ -218,6 +230,7 @@ export async function readLocalFileMeta(file: File): Promise<FileMetaJson> {
     dpi,
     widthMm: dpi ? round((r.width / dpi) * 25.4, 0.1) : null,
     heightMm: dpi ? round((r.height / dpi) * 25.4, 0.1) : null,
+    ...(r.dpiXY ? { dpiXY: r.dpiXY } : {}),
     metaStatus: "ok",
   };
 }

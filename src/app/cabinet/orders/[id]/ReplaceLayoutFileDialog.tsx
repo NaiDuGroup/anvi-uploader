@@ -59,7 +59,7 @@ export function ReplaceLayoutFileDialog({
   declared,
   exact = false,
   card,
-  realSizePdf,
+  realSize,
   minDpi,
   t,
   onDone,
@@ -81,8 +81,8 @@ export function ReplaceLayoutFileDialog({
   exact?: boolean;
   /** Cards / flyers: `declared` is the trim, the file must carry this bleed. */
   card?: LineArtworkRule["card"];
-  /** Whole-sheet postcards: a PDF prints at its real size; one a little smaller than the sheet fits. */
-  realSizePdf?: LineArtworkRule["realSizePdf"];
+  /** Whole-sheet postcards: a file whose real size is known prints at it; one a little smaller than the sheet fits. */
+  realSize?: LineArtworkRule["realSize"];
   /** Mugs / notebooks / pens: the least resolution the new file may have (`replacementMinDpi`). */
   minDpi?: number;
   t: TranslationDictionary;
@@ -101,7 +101,7 @@ export function ReplaceLayoutFileDialog({
   const busy = phase !== "idle";
 
   const meta = useLocalFileMeta(file);
-  const wrongSize = Boolean(file && declared && exact && artworkProblem(meta, declared, { card, realSizePdf }, { minDpi }));
+  const wrongSize = Boolean(file && declared && exact && artworkProblem(meta, declared, { card, realSize }, { minDpi }));
   const tooLarge = Boolean(file && declared && !exact && checkArtworkSize(meta, declared)?.issues.includes("larger"));
 
   useEffect(() => {
@@ -122,12 +122,13 @@ export function ReplaceLayoutFileDialog({
     // The meta may still be reading when the button is pressed: check on the real facts.
     if (declared) {
       const facts = await readLocalFileMetaCached(file);
-      const problem = exact ? artworkProblem(facts, declared, { card, realSizePdf }, { minDpi }) : null;
+      const problem = exact ? artworkProblem(facts, declared, { card, realSize }, { minDpi }) : null;
       if (problem) {
         setError(artworkProblemText(problem, t.fileMeta, locale));
         return;
       }
-      const check = checkArtworkSize(facts, declared);
+      // A whole sheet was judged above: its picture may carry a dpi that means nothing.
+      const check = realSize ? null : checkArtworkSize(facts, declared);
       if (check?.issues.includes("larger")) {
         setError(L.replaceTooLarge);
         return;
@@ -255,7 +256,7 @@ export function ReplaceLayoutFileDialog({
             <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
               {file.name}
             </p>
-            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSizePdf={realSizePdf} minDpi={minDpi} />
+            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSize={realSize} minDpi={minDpi} />
             <button
               type="button"
               onClick={() => inputRef.current?.click()}

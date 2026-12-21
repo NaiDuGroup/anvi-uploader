@@ -188,6 +188,10 @@ describe("lineArtworkRule", () => {
     for (const m of [page(20, 20), page(21, 27.9), page(10.5, 14.8), page(29.7, 42)]) {
       expect(artworkProblem(m, rule.size, rule)).toMatchObject({ needed: rule.size, reason: "size" });
     }
+    // A picture that prints at its real size passes by it, whatever its proportions; nothing taken before is refused now.
+    expect(artworkProblem(px(3780, 2480, 300), rule.size, rule)).toBeNull();
+    expect(artworkProblem(px(3780, 2480, 300), rule.size, plain)?.reason).toBe("proportions");
+    expect(artworkProblem(px(4000, 3000, 72), rule.size, rule)?.reason).toBe("proportions");
     // Every other exact size still goes by the page.
     expect(artworkProblem(page(21, 29.7), rule.size, plain)?.reason).toBe("size");
     // A size we cannot read: customers refused, staff and dealers let through.

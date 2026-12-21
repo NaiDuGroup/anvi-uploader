@@ -3102,7 +3102,7 @@ export const en: TranslationDictionary = {
       larger: (file, declared) => `Artwork ${file} is larger than the ordered ${declared} — enter the real size`,
       aspect: (declared) => `Artwork proportions differ from ${declared} — it will be cropped or stretched`,
       realSize: (margins, sheet) =>
-        `The PDF is smaller than the sheet: it prints at its real size with white margins of ${margins} cm. For a print to the edge, use a ${sheet} file`,
+        `The file is smaller than the sheet: it prints at its real size with white margins of ${margins} cm. For a print to the edge, use a ${sheet} file`,
       lowres: (dpi) => `Only ${dpi} dpi at this size — the print will be blurry`,
       nodpi: "The file has no dpi — only proportions can be checked",
       blocked: "The artwork is larger than the ordered size. Fix the size or upload a file of that size.",

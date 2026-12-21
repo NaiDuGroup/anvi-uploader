@@ -176,7 +176,7 @@ export async function renderSheetLineRasters(line: SheetPrintLine, geometry: She
     generateMissingBleed: config.generatesMissingBleed && bleedCm > 0 ? { trim, bleedCm, byShape: geometry.cut != null } : undefined,
     // The Purcell cuts every card: no guillotine frame.
     outline: geometry.cut == null,
-    // A whole sheet (bleed 0): a PDF prints by its trim box at its real size, its own bleed left out.
+    // A whole sheet (bleed 0): a PDF (by its trim box, its own bleed left out) and a picture of known size print at their real size.
     bleedCm,
   });
   return sheets.map((s) => s.png);
