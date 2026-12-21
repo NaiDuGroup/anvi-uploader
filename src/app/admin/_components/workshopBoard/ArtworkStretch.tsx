@@ -3,7 +3,7 @@
 import React, { useMemo } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
-import { sizeCm, type FileMetaJson, type FileMetaText } from "@/lib/files/fileMetaFormat";
+import { sizeAt300, sizeCm, type FileMetaJson, type FileMetaText } from "@/lib/files/fileMetaFormat";
 import { useFileMetaMap } from "@/lib/files/useFileMeta";
 import type { ArtworkSlot } from "@/lib/largeFormat/artworkTurn";
 import type { PreparedTile } from "@/lib/largeFormat/layoutTiles";
@@ -179,11 +179,11 @@ export function LineStretchSize({
   );
 }
 
-/** «60×40 см» when the file states its print size, else its pixels or PDF page. */
+/** «60×40 см» when the file states its print size, else its size at 300 dpi. */
 function describeArtworkSize(meta: FileMetaJson | null, text: FileMetaText, locale: string): string {
   if (!meta) return "";
   if (meta.widthMm && meta.heightMm) return sizeCm(meta.widthMm, meta.heightMm, text, locale);
-  if (meta.pixelWidth && meta.pixelHeight) return `${meta.pixelWidth}×${meta.pixelHeight} px`;
+  if (meta.pixelWidth && meta.pixelHeight) return sizeAt300(meta.pixelWidth, meta.pixelHeight, text, locale);
   return "";
 }
 

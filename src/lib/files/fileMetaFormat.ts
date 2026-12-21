@@ -96,7 +96,7 @@ export function sizeCm(wMm: number, hMm: number, text: FileMetaText, locale: str
 }
 
 /** A picture's print size at 300 dpi, e.g. «21×29,7 см при 300 dpi». */
-function sizeAt300(widthPx: number, heightPx: number, text: FileMetaText, locale: string): string {
+export function sizeAt300(widthPx: number, heightPx: number, text: FileMetaText, locale: string): string {
   const mmAt300 = (px: number): number => (px / 300) * 25.4;
   return `${sizeCm(mmAt300(widthPx), mmAt300(heightPx), text, locale)} ${text.at300}`;
 }
@@ -132,20 +132,11 @@ interface CardMetaParts {
 }
 
 /** Business-card artwork vs the card size; null when the file has no size to compare. */
-function cardMetaParts(
-  meta: FileMetaJson,
-  card: BusinessCardFrame,
-  text: FileMetaText,
-  locale: string,
-  pixels = true,
-): CardMetaParts | null {
+function cardMetaParts(meta: FileMetaJson, card: BusinessCardFrame, text: FileMetaText, locale: string): CardMetaParts | null {
   if (meta.pixelWidth && meta.pixelHeight) {
     const c = orient(card, meta.pixelWidth, meta.pixelHeight);
     const dpi = meta.pixelWidth / (c.widthMm / 25.4);
-    const parts = [
-      pixels ? `${meta.pixelWidth}×${meta.pixelHeight} px` : sizeAt300(meta.pixelWidth, meta.pixelHeight, text, locale),
-      text.card.dpi(num(dpi, locale, 0), mm(c.widthMm, c.heightMm, locale)),
-    ];
+    const parts = [text.card.dpi(num(dpi, locale, 0), mm(c.widthMm, c.heightMm, locale))];
     let aspectOk = true;
     if (!sameAspect(meta.pixelWidth, meta.pixelHeight, c.widthMm, c.heightMm)) {
       aspectOk = false;
@@ -183,20 +174,15 @@ export function fileMetaWarns(meta: FileMetaJson, text: FileMetaText, locale: st
 }
 
 /**
- * One line for staff, e.g. «21×29,7 см · 300 dpi · 2480×3508 px · 4,1 МБ».
+ * One line under a file, e.g. «21×29,7 см · 300 dpi · 4,1 МБ»: centimetres and
+ * dpi, never pixels (owner 2026-12-21).
  * A raster without dpi shows the size it would print at 300 dpi.
  * Business-card artwork is measured against the card file size instead:
- * «1200×1200 px · ~324 dpi на 94×54 мм · пропорции не 94×54 · 1,2 МБ».
- * Order forms pass `pixels: false`: centimetres and dpi only (owner 2026-12-21).
+ * «~324 dpi на 94×54 мм · пропорции не 94×54 · 1,2 МБ».
  */
-export function formatFileMeta(
-  meta: FileMetaJson,
-  text: FileMetaText,
-  locale: string,
-  { pixels = true }: { pixels?: boolean } = {},
-): string {
+export function formatFileMeta(meta: FileMetaJson, text: FileMetaText, locale: string): string {
   if (meta.metaStatus === "missing") return text.missing;
-  const card = meta.card ? cardMetaParts(meta, meta.card, text, locale, pixels) : null;
+  const card = meta.card ? cardMetaParts(meta, meta.card, text, locale) : null;
   if (card) {
     if (meta.sizeBytes != null) card.parts.push(formatBytes(meta.sizeBytes, text, locale));
     return card.parts.join(" · ");
@@ -209,7 +195,6 @@ export function formatFileMeta(
       parts.push(text.noDpi);
       parts.push(sizeAt300(meta.pixelWidth, meta.pixelHeight, text, locale));
     }
-    if (pixels) parts.push(`${meta.pixelWidth}×${meta.pixelHeight} px`);
   }
   if (meta.sizeBytes != null) parts.push(formatBytes(meta.sizeBytes, text, locale));
   return parts.join(" · ");

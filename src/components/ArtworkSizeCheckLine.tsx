@@ -68,7 +68,7 @@ export function ArtworkSizeCheckLine({
       ? realSizeMarginsCm({ widthCm: meta.widthMm / 10, heightCm: meta.heightMm / 10 }, declared)
       : null;
 
-  const line = formatFileMeta(meta, text, locale, { pixels: false });
+  const line = formatFileMeta(meta, text, locale);
   const { check, against } = checkArtworkSizeForItem(meta, declared, itemSize);
   const declaredText = declared ? sizeCm(declared.widthCm * 10, declared.heightCm * 10, text, locale) : "";
   const itemText = itemSize ? sizeCm(itemSize.widthCm * 10, itemSize.heightCm * 10, text, locale) : "";
