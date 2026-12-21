@@ -21,7 +21,7 @@ import {
   sectionHasPuzzles,
   type PuzzleTile,
 } from "./puzzleBatch";
-import { puzzleArtworkTexts, puzzleSizesText } from "./puzzleText";
+import { orderFormArtworkTexts, puzzleArtworkTexts, puzzleSizesText } from "./puzzleText";
 
 const PAD: SizeCm = { widthCm: 24, heightCm: 20 };
 /** The file of order #11978: 24 × 20 cm at 300 dpi. */
@@ -79,6 +79,26 @@ describe("the picture against 24 × 20: the exact layout size rule", () => {
     expect(checkExactArtwork(LYING, PAD, { kind: "mouse_pad" })).toMatchObject({ fit: "exact", turned: false, dpi: 300 });
     expect(notes(LYING.width, LYING.height)).toEqual([]);
     expect(notes(STANDING.width, STANDING.height)).toEqual(["Картинка лежит боком — повёрнуто"]);
+  });
+});
+
+describe("mouse pad order form", () => {
+  const p = exactSheetDict("mouse_pad", "ru");
+  const notes = (pixelWidth: number, pixelHeight: number): string[] =>
+    orderFormArtworkTexts({ metaStatus: "ok", pixelWidth, pixelHeight } as FileMetaJson, PAD, p, "ru", { kind: "mouse_pad" });
+  const cropped = "Пропорции чуть другие, чем у файла 24 × 20 см: по краям обрежется 3 %";
+
+  it("a file the exact rule lets through but the sheet cuts (24,6 × 20) is said in the form, not only on the board", () => {
+    expect(notes(2906, 2362)).toEqual([cropped]);
+    expect(notes(2362, 2906)).toEqual(["Картинка лежит боком — повёрнуто", cropped]);
+    // Within 2 %: nothing is cut.
+    expect(notes(2846, 2362)).toEqual([]);
+  });
+
+  it("a refused file and a small one have no second note: the line under the file name says it", () => {
+    expect(notes(2953, 2362)).toEqual([]);
+    expect(notes(3000, 1500)).toEqual([]);
+    expect(notes(945, 787)).toEqual([]);
   });
 });
 
