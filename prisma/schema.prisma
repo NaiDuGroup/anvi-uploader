@@ -1452,8 +1452,8 @@ model CommentMention {
 /// (the time shown). `threadKey` = the line id, or "" for the «Весь заказ»
 /// view, which shows every message and so covers every thread. No FK to the
 /// line: a deleted line's row stays, so its old messages (now in «Весь заказ»)
-/// are shown as unknown rather than «not seen». `comment_reads` stays the
-/// per-order watermark of the unread badges.
+/// are shown as unknown rather than «not seen». The unread badges: a comment is
+/// read when `comment_reads` (the whole order) or its own line's row covers it.
 model CommentThreadRead {
   id          String   @id @default(uuid())
   orderId     String   @map("order_id")

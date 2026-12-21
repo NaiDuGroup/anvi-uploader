@@ -19,6 +19,7 @@ export const COMMENT_DTO_INCLUDE = {
   },
   mentions: {
     select: {
+      id: true,
       userId: true,
       seenAt: true,
       user: { select: { name: true, displayName: true } },

@@ -19,8 +19,9 @@ import {
  * polls it every 10 s. Keep the two in step (the integration test compares
  * them message by message).
  *
- * Unread, as everywhere: newer than the reader's watermark, not in DELIVERED /
- * deleted orders; an unseen @mention stays unread wherever it is.
+ * Unread, as everywhere: newer than the reader's watermarks
+ * ({@link COMMENT_UNREAD_SQL}), not in DELIVERED / deleted orders; an unseen
+ * @mention stays unread wherever it is.
  */
 
 /** Older messages never notify («Входящие» looks back this far). */
@@ -29,6 +30,17 @@ export const DISCUSSION_DAYS = 30;
 export function discussionsSince(now: Date): Date {
   return new Date(now.getTime() - DISCUSSION_DAYS * 24 * 60 * 60 * 1000);
 }
+
+/** The two watermarks of a comment `c`: the whole order's (`cr`) and that of its own line thread (`tr`). */
+export function commentWatermarksSql(userId: string): Prisma.Sql {
+  return Prisma.sql`
+      LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${userId}
+      LEFT JOIN comment_thread_reads tr
+        ON tr.order_id = c.order_id AND tr.user_id = ${userId} AND tr.thread_key = c.order_line_id`;
+}
+/** Read = covered by either: seen in «Весь заказ» (or marked in bulk), or in its line thread. */
+export const COMMENT_UNREAD_SQL = Prisma.sql`((cr.read_at IS NULL OR c.created_at > cr.read_at)
+          AND (tr.seen_through IS NULL OR c.created_at > tr.seen_through))`;
 
 const ADMIN_ROLES_SQL = Prisma.sql`('admin', 'superadmin')`;
 const NEVER = Prisma.sql`false`;
@@ -56,7 +68,7 @@ export function forMeCte(
     ? Prisma.sql`x.order_id = ANY(${[...opts.orderIds]})`
     : Prisma.sql`x.order_id IN (SELECT order_id FROM ids)`;
   const unreadC = opts.unreadOnly
-    ? Prisma.sql`AND (cr.read_at IS NULL OR c.created_at > cr.read_at OR (mm.id IS NOT NULL AND mm.seen_at IS NULL))`
+    ? Prisma.sql`AND (${COMMENT_UNREAD_SQL} OR (mm.id IS NOT NULL AND mm.seen_at IS NULL))`
     : Prisma.empty;
   const unreadM = opts.unreadOnly ? Prisma.sql`AND (r.read_at IS NULL OR m.created_at > r.read_at)` : Prisma.empty;
   const isAdminReader = isStudioAdminRole(reader.role);
@@ -80,9 +92,9 @@ export function forMeCte(
              c.created_at, COALESCE(c.reply_to_user_id = ${reader.id}, false) AS replied,
              (mm.id IS NOT NULL) AS mentioned, (mm.id IS NOT NULL AND mm.seen_at IS NULL) AS mention_unseen,
              mm.created_at AS mentioned_at,
-             (cr.read_at IS NULL OR c.created_at > cr.read_at) AS past_watermark
+             ${COMMENT_UNREAD_SQL} AS past_watermark
       FROM comments c
-      LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${reader.id}
+      ${commentWatermarksSql(reader.id)}
       LEFT JOIN comment_mentions mm ON mm.comment_id = c.id AND mm.user_id = ${reader.id}
       WHERE (c.created_at >= ${since} OR mm.created_at >= ${since}) AND c.user_id <> ${reader.id} ${scopeC} ${unreadC}
       ${clientMessages}
@@ -185,6 +197,26 @@ export function reasonsFromFlags(f: ForMeFlags): AudienceReason[] {
   if (f.r_unowned) out.push("unowned");
   if (f.r_waiting) out.push("clientWaiting");
   return sortReasons(out);
+}
+
+/**
+ * Per order: the threads (line id, null = «Весь заказ») that hold a comment
+ * unread for the reader. A row of «Входящие» opens one line thread only when
+ * nothing waits in another one.
+ */
+export async function unreadThreadsForMe(
+  reader: AudienceUser,
+  orderIds: readonly string[],
+  now = new Date(),
+): Promise<Map<string, (string | null)[]>> {
+  const out = new Map<string, (string | null)[]>();
+  if (orderIds.length === 0) return out;
+  const rows = await prisma.$queryRaw<Array<{ order_id: string; order_line_id: string | null }>>(Prisma.sql`
+    ${forMeCte(reader, now, { orderIds, unreadOnly: true })}
+    SELECT DISTINCT order_id, order_line_id FROM fm WHERE unread AND channel = 'comments'
+  `);
+  for (const r of rows) out.set(r.order_id, [...(out.get(r.order_id) ?? []), r.order_line_id]);
+  return out;
 }
 
 export type UnreadForMe = { comments: number; client: number };

@@ -5,7 +5,7 @@ import { nanoid } from "nanoid";
 import { prisma } from "@/lib/prisma";
 import { forMeCte, loadAudienceOrder, reasonsFromFlags, unreadForMeByOrder, type ForMeFlags } from "@/lib/comments/audienceDb";
 import { clientMessageReasons, clientWaitingSince, commentReasons, type AudienceUser } from "@/lib/comments/audience";
-import { inboxForMe, inboxPulse, markEverythingRead } from "@/lib/comments/inbox";
+import { inboxForMe, inboxMentions, inboxPulse, inboxUnread, markEverythingRead } from "@/lib/comments/inbox";
 import { listMentionableStaff } from "@/lib/comments/mentionsDb";
 import { baseUrl, login, TEST_ADMIN, TEST_WORKSHOP } from "./helpers";
 import { seedOrderWithFiles } from "./orderSeed";
@@ -45,6 +45,17 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
     return o.id;
   }
 
+  async function addLines(orderId: string, n: number): Promise<string[]> {
+    const out: string[] = [];
+    for (let i = 1; i <= n; i++) {
+      const l = await prisma.orderLine.create({
+        data: { orderId, sortOrder: i, productType: "custom_item", customItemData: { name: `Item ${i}`, quantity: 1 } },
+      });
+      out.push(l.id);
+    }
+    return out;
+  }
+
   const forMe = (reader: AudienceUser, ids: string[] | undefined, unreadOnly: boolean, now = NOW) =>
     prisma.$queryRaw<FmRow[]>(Prisma.sql`${forMeCte(reader, now, { orderIds: ids, unreadOnly })} SELECT * FROM fm`);
 
@@ -80,6 +91,7 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
         sentToWorkshopBy: pick([null, customer.id, pick(people).id]),
       });
       ids.push(id);
+      const lines = await addLines(id, 2);
       const written: { id: string; userId: string }[] = [];
       for (let k = 0; k < Math.floor(r() * 5); k++) {
         const author = pick(r() < 0.5 ? people : shop);
@@ -92,6 +104,7 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
             userId: author.id,
             text: `c${k}`,
             createdAt: minutesAgo(Math.floor(r() * 600)),
+            orderLineId: pick([null, ...lines]),
             replyToId: answered?.id ?? null,
             replyToUserId: answered?.userId ?? null,
             mentions: { create: mentions.map((userId) => ({ userId, seenAt: r() < 0.5 ? NOW : null })) },
@@ -106,6 +119,12 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
       }
       for (const u of people) {
         if (r() < 0.4) await prisma.commentRead.create({ data: { orderId: id, userId: u.id, readAt: minutesAgo(Math.floor(r() * 600)) } });
+        // One line's thread read on its own, further or less far than the order.
+        if (r() < 0.4) {
+          await prisma.commentThreadRead.create({
+            data: { orderId: id, userId: u.id, threadKey: pick(lines), seenThrough: minutesAgo(Math.floor(r() * 600)) },
+          });
+        }
         if (r() < 0.4) await prisma.clientMessageRead.create({ data: { orderId: id, userId: u.id, readAt: minutesAgo(Math.floor(r() * 90)) } });
       }
     }
@@ -117,6 +136,7 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
         comments: { include: { user: true, mentions: true } },
         clientMessages: { include: { user: true } },
         commentReads: true,
+        commentThreadReads: true,
         clientMessageReads: true,
       },
     });
@@ -138,7 +158,8 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
             staff,
           );
           const unseen = c.mentions.some((m) => m.userId === reader.id && !m.seenAt);
-          const past = !readAt || c.createdAt > readAt;
+          const lineReadAt = o.commentThreadReads.find((x) => x.userId === reader.id && x.threadKey === c.orderLineId)?.seenThrough;
+          const past = (!readAt || c.createdAt > readAt) && (!lineReadAt || c.createdAt > lineReadAt);
           if (reasons.length) want.set(c.id, { reasons, unread: delivered ? unseen : past || unseen });
         }
         const waitingSince = clientWaitingSince(
@@ -305,6 +326,121 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
     expect(await unreadIds(me, id)).toEqual([]);
   });
 
+  // ── threads ──
+  const load = async (cookie: string, orderId: string, q: string) => {
+    const res = await fetch(`${baseUrl()}/api/orders/${orderId}/comments?threads=1&${q}`, { headers: { Cookie: cookie } });
+    expect(res.status).toBe(200);
+    return (await res.json()) as { comments: { id: string }[]; readBefore: { order: string | null; lines: Record<string, string> } };
+  };
+  const say = (orderId: string, userId: string, text: string, orderLineId: string | null, tag?: string, createdAt?: Date) =>
+    prisma.comment.create({
+      data: { orderId, userId, text, orderLineId, ...(createdAt ? { createdAt } : {}), ...(tag ? { mentions: { create: { userId: tag } } } : {}) },
+    });
+
+  it("a line's thread reads its own messages and mentions only; «Весь заказ» reads everything", async () => {
+    const me = await user("admin");
+    const mate = await user("workshop");
+    const cookie = await sessionOf(me);
+    const id = await order({ createdBy: me.id });
+    const [l1, l2] = await addLines(id, 2);
+    const one = await say(id, mate.id, "строка 1", l1, me.id);
+    const two = await say(id, mate.id, "строка 2", l2, me.id);
+    const whole = await say(id, mate.id, "общий", null);
+    const badge = async () => (await unreadForMeByOrder(me, [id])).get(id)?.comments ?? 0;
+    const row = async (list: typeof inboxForMe) => (await list(me)).find((i) => i.orderId === id)!;
+    const unseenTags = () => prisma.commentMention.count({ where: { userId: me.id, seenAt: null } });
+    expect(await badge()).toBe(3);
+    expect([...(await row(inboxForMe)).unreadThreads!].sort()).toEqual([l1, l2, null].sort());
+
+    // Only line 1 was on the screen.
+    await load(cookie, id, `seen=1&view=${l1}`);
+    expect((await unreadIds(me, id)).sort()).toEqual([two.id, whole.id].sort());
+    expect(await unseenTags()).toBe(1);
+    expect(await badge()).toBe(2);
+    // Clients who wait for long are for every admin: only this order counts here.
+    const notices = async () => (await inboxPulse(me)).notices.filter((n) => n.orderId === id).map((n) => n.id);
+    expect((await notices()).sort()).toEqual([two.id, whole.id].sort());
+    expect(await row(inboxForMe)).toMatchObject({ unread: true, unreadComments: 2 });
+    expect(await row(inboxMentions)).toMatchObject({ unread: true, orderLineId: l2 });
+    expect([...(await row(inboxMentions)).unreadThreads!].sort()).toEqual([l2, null].sort());
+    expect((await inboxUnread(me.id)).find((i) => i.orderId === id)?.unreadComments).toBe(2);
+
+    // The next visit knows what was read in which thread («Новое»).
+    const all = await load(cookie, id, "seen=1&view=all");
+    expect(all.readBefore).toEqual({ order: null, lines: { [l1]: one.createdAt.toISOString() } });
+    expect(await unreadIds(me, id)).toEqual([]);
+    expect(await unseenTags()).toBe(0);
+    expect(await badge()).toBe(0);
+    expect(await notices()).toEqual([]);
+    expect(await row(inboxForMe)).toMatchObject({ unread: false, unreadThreads: [] });
+
+    // Something new in line 1 only: the row opens that thread.
+    await say(id, mate.id, "снова 1", l1);
+    expect(await row(inboxForMe)).toMatchObject({ unread: true, orderLineId: l1, unreadThreads: [l1] });
+  });
+
+  it("writing in one thread reads nothing in the others", async () => {
+    const me = await user("admin");
+    const mate = await user("workshop");
+    const id = await order({ createdBy: me.id });
+    const [l1, l2] = await addLines(id, 2);
+    const two = await say(id, mate.id, "строка 2", l2);
+    const res = await fetch(`${baseUrl()}/api/orders/${id}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: await sessionOf(me) },
+      body: JSON.stringify({ text: "в первую", orderLineId: l1 }),
+    });
+    expect(res.status).toBe(201);
+    expect(await unreadIds(me, id)).toEqual([two.id]);
+  });
+
+  it("a message saved after the load, stamped before it, stays unread: thread, whole order, client chat, mark all", async () => {
+    const me = await user("admin");
+    const mate = await user("workshop");
+    const cookie = await sessionOf(me);
+    const id = await order({ createdBy: me.id });
+    const [l1] = await addLines(id, 1);
+    const at = (sec: number) => new Date(Date.now() - 60_000 + sec * 1000);
+    const first = at(0);
+    // Its transaction began a second after the message everybody sees, and commits after the load.
+    const late = at(1);
+    await say(id, mate.id, "видно", l1, undefined, first);
+    await load(cookie, id, `seen=1&view=${l1}`);
+    const lateLine = await say(id, mate.id, "поздно в строке", l1, undefined, late);
+    expect(await unreadIds(me, id)).toEqual([lateLine.id]);
+    await load(cookie, id, "seen=1&view=all");
+    expect(await unreadIds(me, id)).toEqual([]);
+    const lateWhole = await say(id, mate.id, "поздно", null, undefined, at(2));
+    expect(await unreadIds(me, id)).toEqual([lateWhole.id]);
+
+    await prisma.clientMessage.create({ data: { orderId: id, userId: customer.id, text: "видно", createdAt: at(3) } });
+    expect((await fetch(`${baseUrl()}/api/orders/${id}/messages?receipt=1&seen=1`, { headers: { Cookie: cookie } })).status).toBe(200);
+    const lateChat = await prisma.clientMessage.create({ data: { orderId: id, userId: customer.id, text: "поздно", createdAt: at(4) } });
+    expect((await unreadIds(me, id)).sort()).toEqual([lateWhole.id, lateChat.id].sort());
+
+    expect((await markAll(cookie, { before: new Date().toISOString() })).status).toBe(200);
+    expect(await unreadIds(me, id)).toEqual([]);
+    const c = await say(id, mate.id, "поздно после отметки", null, undefined, at(5));
+    const m = await prisma.clientMessage.create({ data: { orderId: id, userId: customer.id, text: "и это", createdAt: at(6) } });
+    expect((await unreadIds(me, id)).sort()).toEqual([c.id, m.id].sort());
+  });
+
+  it("answering the client reads up to what was on the screen", async () => {
+    const me = await user("admin");
+    const cookie = await sessionOf(me);
+    const id = await order({ createdBy: me.id });
+    const at = (sec: number) => new Date(Date.now() - 60_000 + sec * 1000);
+    const seen = await prisma.clientMessage.create({ data: { orderId: id, userId: customer.id, text: "видно", createdAt: at(0) } });
+    const missed = await prisma.clientMessage.create({ data: { orderId: id, userId: customer.id, text: "пришло, пока писал", createdAt: at(5) } });
+    const res = await fetch(`${baseUrl()}/api/orders/${id}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ text: "ответ", seenThrough: seen.createdAt.toISOString() }),
+    });
+    expect(res.status).toBe(201);
+    expect(await unreadIds(me, id)).toEqual([missed.id]);
+  });
+
   it("a tag added by editing an old comment is a notice of its own, at the time of the tag", async () => {
     const author = await user("workshop");
     const owner = await user("admin");
@@ -335,7 +471,7 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
     expect(again.key).not.toBe(before!.key);
   });
 
-  it("a panel nobody looks at reads nothing; a look does, up to the moment of the load", async () => {
+  it("a panel nobody looks at reads nothing; a look does", async () => {
     const me = await user("admin");
     const mate = await user("workshop");
     const cookie = await sessionOf(me);

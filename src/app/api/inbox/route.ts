@@ -20,7 +20,7 @@ export async function GET(request: NextRequest) {
   let items: InboxItem[];
   switch (request.nextUrl.searchParams.get("tab")) {
     case "mentions":
-      items = await inboxMentions(user.id, now);
+      items = await inboxMentions(user, now);
       break;
     case "dealers":
       items = seesWaitingClients(user.role) ? await inboxDealersWaiting(user.id, now) : [];

@@ -47,8 +47,6 @@ export async function GET(
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  // Taken before the messages are loaded: a message committed meanwhile is never counted as read.
-  const readAt = new Date();
   const wantReceipt = sp.get("receipt") === "1";
   const [messages, myRead] = await Promise.all([
     prisma.clientMessage.findMany({
@@ -64,13 +62,16 @@ export async function GET(
   const dtos = messages.map((m) => serializeClientMessage(m, user.id));
   const targetId = lastMessageId(dtos, (m) => m.isStaff);
   const target = messages.find((m) => m.id === targetId) ?? null;
+  // Up to the newest message of this answer, never up to the clock: one that is still being saved is not read.
+  const newest = newestCreatedAt(messages);
   const [, receipt, hasCabinet] = await Promise.all([
-    seen === "0"
+    seen === "0" || !newest
       ? null
       : markClientChatRead(prisma, {
           orderId,
           userId: user.id,
-          readAt,
+          readTo: newest,
+          at: new Date(),
           seenThrough: seen === "1" ? newestCreatedAt(messages, parseCap(sp.get("through"))) : null,
         }),
     wantReceipt ? clientChatReceipt(orderId, target, "customer") : null,
@@ -109,11 +110,14 @@ export async function POST(
     }
     const message = created.message;
 
+    // Read up to what was on the writer's screen: a client's message that came meanwhile stays unread.
+    const seenThrough = seenCap && seenCap.getTime() <= message.createdAt.getTime() ? seenCap : null;
     await markClientChatRead(prisma, {
       orderId,
       userId: user.id,
-      readAt: new Date(),
-      seenThrough: seenCap && seenCap.getTime() <= message.createdAt.getTime() ? seenCap : null,
+      readTo: seenThrough ?? message.createdAt,
+      at: new Date(),
+      seenThrough,
     });
 
     return NextResponse.json(serializeClientMessage(message, user.id), {

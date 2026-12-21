@@ -5,7 +5,15 @@ import type { ThreadLine } from "./threads";
 import type { OrderMeta } from "./orderMeta";
 import { loadThreadLinesForOrders } from "./threadsDb";
 import { seesWaitingClients, type AudienceReason, type AudienceUser } from "./audience";
-import { DISCUSSION_DAYS, forMeCte, reasonsFromFlags, type ForMeFlags } from "./audienceDb";
+import {
+  COMMENT_UNREAD_SQL,
+  commentWatermarksSql,
+  DISCUSSION_DAYS,
+  forMeCte,
+  reasonsFromFlags,
+  unreadThreadsForMe,
+  type ForMeFlags,
+} from "./audienceDb";
 
 export { seesWaitingClients };
 
@@ -62,8 +70,10 @@ export type InboxItem = {
   waitingSince?: string | null;
   /** «Меня отметили»: mentions of the reader in this order (one row per order). */
   mentionCount?: number;
-  /** Thread of the message shown (a line of the order) — the row opens it. */
+  /** Thread of the message shown (a line of the order) — the row opens it (`rowThread`). */
   orderLineId?: string | null;
+  /** «Для меня», «Меня отметили»: threads with comments unread for the reader (null = «Весь заказ»). */
+  unreadThreads?: (string | null)[];
   /** That line, for «#14950 · Строка 2 · Кружка». */
   line?: ThreadLine | null;
 };
@@ -195,7 +205,8 @@ export function groupMentionRows(rows: readonly MentionRow[]): InboxItem[] {
     }));
 }
 
-export async function inboxMentions(userId: string, now = new Date()): Promise<InboxItem[]> {
+export async function inboxMentions(reader: AudienceUser, now = new Date()): Promise<InboxItem[]> {
+  const userId = reader.id;
   const rows = await prisma.commentMention.findMany({
     where: {
       userId,
@@ -230,7 +241,7 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
       },
     },
   });
-  return withThreadLines(groupMentionRows(rows).slice(0, INBOX_LIMIT));
+  return withThreads(reader, groupMentionRows(rows).slice(0, INBOX_LIMIT), now);
 }
 
 type DealerRow = {
@@ -331,10 +342,10 @@ export async function inboxUnread(userId: string, now = new Date()): Promise<Inb
     WITH c AS (
       SELECT c.order_id, COUNT(*)::bigint AS cnt, MAX(c.created_at) AS last_at
       FROM comments c
-      LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${userId}
+      ${commentWatermarksSql(userId)}
       WHERE c.created_at >= ${from}
         AND c.user_id <> ${userId}
-        AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
+        AND ${COMMENT_UNREAD_SQL}
       GROUP BY c.order_id
     ),
     m AS (
@@ -511,11 +522,13 @@ export async function inboxForMe(reader: AudienceUser, now = new Date()): Promis
       orderLineId: r.order_line_id,
     };
   });
-  return withThreadLines(items);
+  return withThreads(reader, items, now);
 }
 
-/** «#14950 · Строка 2 · Кружка»: the line of the message shown. */
-async function withThreadLines(items: InboxItem[]): Promise<InboxItem[]> {
+/** «#14950 · Строка 2 · Кружка»: the line of the message shown, and which threads of the order are unread. */
+async function withThreads(reader: AudienceUser, items: InboxItem[], now: Date): Promise<InboxItem[]> {
+  const unread = await unreadThreadsForMe(reader, items.map((i) => i.orderId), now);
+  for (const i of items) i.unreadThreads = unread.get(i.orderId) ?? [];
   const withLine = items.filter((i) => i.orderLineId);
   if (withLine.length > 0) {
     const lines = await loadThreadLinesForOrders([...new Set(withLine.map((i) => i.orderId))]);
@@ -576,7 +589,9 @@ export async function inboxPulse(reader: AudienceUser, now = new Date()): Promis
 
 /**
  * «Отметить всё прочитанным», up to `seenAt` = the moment of the data the user
- * looked at (what came later was not on the screen and stays unread):
+ * looked at (what came later was not on the screen and stays unread). Each
+ * order is marked up to its newest message by then, not up to that moment: a
+ * message still being saved now, stamped a bit earlier, stays unread.
  * - comments of every live order and @mentions;
  * - clients' messages only of orders where they are for this user now. The
  *   others are not theirs yet: marked read, they would never reach the user
@@ -588,21 +603,26 @@ export async function markEverythingRead(reader: AudienceUser, seenAt: Date, now
   await prisma.$transaction([
     prisma.$executeRaw`
       INSERT INTO comment_reads (id, order_id, user_id, read_at)
-      SELECT gen_random_uuid(), x.order_id, ${reader.id}, ${upTo}
+      SELECT gen_random_uuid(), x.order_id, ${reader.id}, x.newest
       FROM (
-        SELECT DISTINCT c.order_id
+        SELECT c.order_id, MAX(c.created_at) AS newest
         FROM comments c
         JOIN orders o ON o.id = c.order_id AND o.deleted_at IS NULL
-        LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${reader.id}
-        WHERE c.created_at <= ${upTo} AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
+        ${commentWatermarksSql(reader.id)}
+        WHERE c.created_at <= ${upTo} AND ${COMMENT_UNREAD_SQL}
+        GROUP BY c.order_id
       ) x
       ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = GREATEST(comment_reads.read_at, EXCLUDED.read_at)
     `,
     prisma.$executeRaw(Prisma.sql`
       INSERT INTO client_message_reads (id, order_id, user_id, read_at)
       ${forMeCte(reader, upTo, { unreadOnly: true })}
-      SELECT gen_random_uuid(), x.order_id, ${reader.id}, ${upTo}
-      FROM (SELECT DISTINCT order_id FROM fm WHERE channel = 'client' AND unread AND created_at <= ${upTo}) x
+      SELECT gen_random_uuid(), x.order_id, ${reader.id}, x.newest
+      FROM (
+        SELECT order_id, MAX(created_at) AS newest FROM fm
+        WHERE channel = 'client' AND unread AND created_at <= ${upTo}
+        GROUP BY order_id
+      ) x
       ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = GREATEST(client_message_reads.read_at, EXCLUDED.read_at)
     `),
     prisma.commentMention.updateMany({
