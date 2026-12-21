@@ -53,9 +53,11 @@ export const PS_LAMINATIONS: readonly PsLamination[] = ["gloss", "matte"];
 
 /**
  * Lamination (pouch, per finished piece) of the fixed-price products
- * (invitations, menus, calendars) — price list page 8 «Laminare (luci/mat)»:
- * A6 5/10 · A5 10/20 · A4 15/25 (A3 25/35 not offered: no SRA3). Flyers and
- * postcards laminate per printed A4+ sheet by their engine (owner 2026-12-15).
+ * (calendars) — price list page 8 «Laminare (luci/mat)»:
+ * A6 5/10 · A5 10/20 · A4 15/25 (A3 25/35 not offered: no SRA3). Flyers,
+ * postcards, invitations and menus laminate per printed A4+ sheet by their
+ * engine (owner 2026-12-15; invitations and menus since 2026-12-21, as the
+ * staff wizard). `laminationSize` still says which formats may be laminated.
  * ⚠ ASSUMPTION (open question 14): the two numbers are gloss / matte, as the
  * heading «LUCI/MAT» reads (not 80 / 150 µm).
  */
@@ -102,10 +104,13 @@ export interface PsFormat {
  *   (`sheetProduct/sheetPrice.ts`), so shop price = wizard price (owner
  *   2026-12-15, 2026-12-21). A run that does not fill the last sheet costs as
  *   the full sheet; the page offers the larger run for the same price.
+ *   `exception`: the item (a postcard purpose) of «Исключения из формулы» —
+ *   while the setting has a row for it, a price per piece by sides instead
+ *   (invitations, menus: 10 / 25, owner 2026-12-21).
  * - `fixed`: a price per piece from the price list, by sides.
  */
 export type PsPricing =
-  | { kind: "perSheet" }
+  | { kind: "perSheet"; exception?: "invitation" | "menu" }
   | { kind: "fixed"; perPiece: Partial<Record<PsSides, number>> };
 
 /**
@@ -243,9 +248,10 @@ export const PS_PRODUCTS: readonly PsProduct[] = [
     sides: ["one", "two"],
     packs: [10, 25, 50, 75, 100, 150],
     defaultPack: 50,
-    // ⚠ ASSUMPTION (open question 13): «10/25» = one side / both sides per piece, as the
-    // list's footnote reads («the price changes for one side or both sides»). «Textură 18/41» is on request.
-    pricing: { kind: "fixed", perPiece: { one: 10, two: 25 } },
+    // Owner 2026-12-21: an exception from the formula, 10 one side / 25 both sides a piece
+    // (`productionCosts.postcard.priceExceptions`, item `invitation`; the same in the staff wizard).
+    // «Textură 18/41» is on request.
+    pricing: { kind: "perSheet", exception: "invitation" },
     lamination: { finishes: ["gloss", "matte"] },
     leadTime: L("Termen: de la 14 zile lucrătoare", "Срок: от 14 рабочих дней", "Lead time: from 14 working days"),
     leadDays: 14,
@@ -274,9 +280,9 @@ export const PS_PRODUCTS: readonly PsProduct[] = [
     sides: ["one", "two"],
     packs: [5, 10, 20, 30, 50, 100],
     defaultPack: 10,
-    // ⚠ ASSUMPTION (open question 13): «10/25» = one side / both sides per piece. The list's own
-    // examples differ (300 g 2 sides 100×210 = 6 lei; 1 side 130×180 = 8 lei) — confirm.
-    pricing: { kind: "fixed", perPiece: { one: 10, two: 25 } },
+    // Owner 2026-12-21: an exception from the formula, 10 one side / 25 both sides a piece
+    // (`productionCosts.postcard.priceExceptions`, item `menu`; the same in the staff wizard).
+    pricing: { kind: "perSheet", exception: "menu" },
     lamination: { finishes: ["gloss", "matte"] },
     productionRu: "Печать на листах A4+, резка на гильотине",
   },

@@ -11,6 +11,7 @@ import { shopLfProductBySlug } from "@/lib/storefront/largeFormat";
 import { LF_SEO_TITLE } from "@/lib/storefront/printSeo";
 import { LF_PRODUCT_COPY } from "@/lib/storefront/largeFormatText";
 import { printShopPageOf } from "@/lib/storefront/printShop/listing";
+import { loadPsDisplayContext } from "@/lib/shop/printShopLine";
 import { printShopPageMetadata } from "@/lib/storefront/printShop/seo";
 import { CatalogError } from "@/components/shop/CatalogError";
 import { ProductView } from "@/components/shop/ProductView";
@@ -97,6 +98,8 @@ export default async function ShopProductPage({ params, searchParams }: Props) {
         base={base}
         editId={editId}
         page={ps.kind === "uv" ? { kind: "uv" } : { kind: "product", productId: ps.product.id }}
+        // The database's price settings: invitations / menus follow «Исключения из формулы» from the first paint.
+        priceCtx={ps.kind === "uv" ? undefined : await loadPsDisplayContext()}
         // Flyers only: «Creează online» with the flyer Studio gate (`SHOP_STUDIO_FLYER=1` or staff / tester).
         flyerStudio={ps.kind !== "uv" && ps.product.id === "flyers" ? await studioFlyerAllowed() : false}
       />

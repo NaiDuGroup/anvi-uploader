@@ -2,7 +2,7 @@ import { shopBusinessCardProduct } from "../businessCardProduct";
 import type { ShopLang } from "../i18n";
 import type { ShopProduct } from "../types";
 import { PS_PRODUCTS, psProductBySlug, type PsProduct } from "./config";
-import { psDefaultLine, psFromPerPiece, psLinePrice } from "./pricing";
+import { PS_DEFAULT_PRICE_CONTEXT, psDefaultLine, psFromPerPiece, psLinePrice, type PsPriceContext } from "./pricing";
 import { psT } from "./text";
 import { SHOP_UV_IMAGE, SHOP_UV_MINIMUM_MDL, SHOP_UV_STICKERS_SLUG } from "./uvStickers";
 
@@ -28,15 +28,16 @@ function card(o: { slug: string; name: string; subtitle: string; description: st
   };
 }
 
-export function psListingProduct(p: PsProduct, lang: ShopLang): ShopProduct {
+/** `ctx`: the price settings of the database (`loadPsDisplayContext`), so «from N lei» follows «Исключения из формулы». */
+export function psListingProduct(p: PsProduct, lang: ShopLang, ctx: PsPriceContext = PS_DEFAULT_PRICE_CONTEXT): ShopProduct {
   return card({
     slug: p.slug,
     name: p.name[lang],
     subtitle: p.subtitle[lang],
     description: p.description[lang],
     image: p.image,
-    fromPrice: psLinePrice(psDefaultLine(p))?.total ?? null,
-    unitFrom: psFromPerPiece(p),
+    fromPrice: psLinePrice(psDefaultLine(p), ctx)?.total ?? null,
+    unitFrom: psFromPerPiece(p, ctx),
   });
 }
 
@@ -67,9 +68,9 @@ export const PS_SHOP_PRODUCTS: readonly PsProduct[] = PS_PRODUCTS.filter((p) => 
  * Every product of the category, business cards first. `withHidden`: also the
  * hidden ones (images of past orders).
  */
-export function printShopListing(lang: ShopLang, opts: { withHidden?: boolean } = {}): ShopProduct[] {
+export function printShopListing(lang: ShopLang, opts: { withHidden?: boolean; ctx?: PsPriceContext } = {}): ShopProduct[] {
   const products: readonly PsProduct[] = opts.withHidden ? PS_PRODUCTS : PS_SHOP_PRODUCTS;
-  return [shopBusinessCardProduct(lang), ...products.map((p) => psListingProduct(p, lang)), uvStickersListingProduct(lang)];
+  return [shopBusinessCardProduct(lang), ...products.map((p) => psListingProduct(p, lang, opts.ctx)), uvStickersListingProduct(lang)];
 }
 
 /**

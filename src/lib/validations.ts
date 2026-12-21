@@ -41,6 +41,7 @@ import {
   POSTCARD_MAX_CREASE_LINES,
   POSTCARD_PURPOSES,
   POSTCARD_SHEET_FORMATS,
+  PRICE_EXCEPTION_MAX_MDL,
 } from "@/lib/postcard/postcard";
 import { POSTCARD_PACK_MAX_CARDS, type PostcardPackData } from "@/lib/postcard/postcardPack";
 import {
@@ -1775,8 +1776,30 @@ export type CancelInvoiceInput = z.infer<typeof cancelInvoiceSchema>;
 // Accounting / profitability (superadmin APIs)
 // ---------------------------------------------------------------------------
 
-export const accountingProductionSettingsPatchSchema =
-  productionCostsConfigSchema;
+const priceExceptionMdl = z.number().finite().gt(0).max(PRICE_EXCEPTION_MAX_MDL);
+
+/** One row of «Исключения из формулы» (`PriceException`). */
+export const priceExceptionSchema = z
+  .object({
+    item: z.enum(POSTCARD_PURPOSES),
+    retailOneMdl: priceExceptionMdl,
+    retailTwoMdl: priceExceptionMdl,
+    dealerOneMdl: priceExceptionMdl.nullable(),
+    dealerTwoMdl: priceExceptionMdl.nullable(),
+  })
+  .strict();
+
+/**
+ * «Производство» settings; `priceExceptions` (optional) replaces
+ * `productionCosts.postcard.priceExceptions` — one row per item.
+ */
+export const accountingProductionSettingsPatchSchema = productionCostsConfigSchema.extend({
+  priceExceptions: z
+    .array(priceExceptionSchema)
+    .max(POSTCARD_PURPOSES.length)
+    .refine((rows) => new Set(rows.map((r) => r.item)).size === rows.length, "price_exception_duplicate")
+    .optional(),
+});
 
 export type AccountingProductionSettingsPatchInput = z.infer<
   typeof accountingProductionSettingsPatchSchema

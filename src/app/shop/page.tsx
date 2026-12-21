@@ -9,6 +9,7 @@ import { tryLoadShopCatalog } from "@/lib/storefront/catalog";
 import { PS_CATEGORY_SLUG } from "@/lib/storefront/printShop/config";
 import { loadShopNav } from "@/lib/storefront/shopNavServer";
 import { printShopListing } from "@/lib/storefront/printShop/listing";
+import { loadPsDisplayContext } from "@/lib/shop/printShopLine";
 import { SHOP_POPULAR_SLUGS } from "@/lib/storefront/catalogConfig";
 import { shopT } from "@/lib/storefront/i18n";
 import { HOME_SEO, printSeoMeta } from "@/lib/storefront/printSeo";
@@ -71,7 +72,8 @@ export default async function ShopHomePage() {
   const bySlug = new Map(listed.map((p) => [p.slug, p]));
   const popular: ShopProduct[] = SHOP_POPULAR_SLUGS.map((s) => bySlug.get(s)).filter((p): p is ShopProduct => !!p);
   const rest: ShopProduct[] = listed.filter((p) => !SHOP_POPULAR_SLUGS.includes(p.slug));
-  const printBySlug = new Map(printShopListing(lang).map((p) => [p.slug, p]));
+  // «от N лей / шт.» with the database's price settings (invitations and menus: «Исключения из формулы»).
+  const printBySlug = new Map(printShopListing(lang, { ctx: await loadPsDisplayContext() }).map((p) => [p.slug, p]));
   const printShop: ShopProduct[] = HOME_PRINT_SLUGS.map((s) => printBySlug.get(s)).filter((p): p is ShopProduct => !!p);
   // Print and gifts, as the headline says: business cards, then the first catalog products.
   const heroImages: ShopProduct[] = [...printShop.slice(0, 1), ...popular.slice(0, 3)];

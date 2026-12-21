@@ -13,6 +13,13 @@ import { PrintMethodCode, printMethodPagePath } from "@/lib/printMethods/methods
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LF_CONTOUR_CUT_SETTING_DEFAULTS, type ProductionCostsConfig } from "@/lib/accounting/types";
+import type { PriceException } from "@/lib/postcard/postcard";
+import {
+  PriceExceptionsSettings,
+  priceExceptionDrafts,
+  priceExceptionsFromDrafts,
+  type PriceExceptionDraft,
+} from "./PriceExceptionsSettings";
 
 type LfContourCutSettingKey = keyof typeof LF_CONTOUR_CUT_SETTING_DEFAULTS;
 
@@ -142,6 +149,8 @@ export const ProductionSettingsPanel = forwardRef<
     "idle" | "saving" | "saved" | "error"
   >("idle");
 
+  const [exceptionDrafts, setExceptionDrafts] = useState<PriceExceptionDraft[]>([]);
+  const [exceptionErrors, setExceptionErrors] = useState(false);
   const [lfRetailMarkupInput, setLfRetailMarkupInput] = useState("0");
   const [lfDealerMarkupInput, setLfDealerMarkupInput] = useState("0");
   const [lfInkRetailMarkupInput, setLfInkRetailMarkupInput] = useState("0");
@@ -164,8 +173,9 @@ export const ProductionSettingsPanel = forwardRef<
         setLoadError(true);
         return;
       }
-      const data = (await res.json()) as { productionCosts: ProductionCostsConfig };
+      const data = (await res.json()) as { productionCosts: ProductionCostsConfig; priceExceptions?: PriceException[] };
       applyProductionFromServer(data.productionCosts);
+      setExceptionDrafts(priceExceptionDrafts(data.priceExceptions ?? []));
     } catch {
       setLoadError(true);
     } finally {
@@ -182,6 +192,13 @@ export const ProductionSettingsPanel = forwardRef<
   }, [loadError, loading, onProductionReadyChange]);
 
   const persistProduction = useCallback(async (): Promise<boolean> => {
+    const priceExceptions = priceExceptionsFromDrafts(exceptionDrafts);
+    if (!priceExceptions) {
+      setExceptionErrors(true);
+      if (saveUi === "standalone") setProductionStatus("error");
+      return false;
+    }
+    setExceptionErrors(false);
     if (saveUi === "standalone") {
       setProductionStatus("saving");
     }
@@ -193,8 +210,9 @@ export const ProductionSettingsPanel = forwardRef<
     const lfDealerMarkupMultiplier = Number.isFinite(d) && d >= 0 ? d : 0;
     const lfInkRetailMarkupMultiplier = Number.isFinite(ir) && ir >= 0 ? ir : 0;
     const lfInkDealerMarkupMultiplier = Number.isFinite(id) && id >= 0 ? id : 0;
-    const payload: ProductionCostsConfig = {
+    const payload: ProductionCostsConfig & { priceExceptions: PriceException[] } = {
       ...production,
+      priceExceptions,
       lfRetailMarkupMultiplier,
       lfDealerMarkupMultiplier,
       lfInkRetailMarkupMultiplier,
@@ -213,8 +231,9 @@ export const ProductionSettingsPanel = forwardRef<
         }
         return false;
       }
-      const data = (await res.json()) as { productionCosts: ProductionCostsConfig };
+      const data = (await res.json()) as { productionCosts: ProductionCostsConfig; priceExceptions?: PriceException[] };
       applyProductionFromServer(data.productionCosts);
+      setExceptionDrafts(priceExceptionDrafts(data.priceExceptions ?? priceExceptions));
       if (saveUi === "standalone") {
         setProductionStatus("saved");
         setTimeout(() => setProductionStatus("idle"), 2000);
@@ -228,6 +247,7 @@ export const ProductionSettingsPanel = forwardRef<
     }
   }, [
     applyProductionFromServer,
+    exceptionDrafts,
     lfDealerMarkupInput,
     lfInkDealerMarkupInput,
     lfInkRetailMarkupInput,
@@ -323,6 +343,15 @@ export const ProductionSettingsPanel = forwardRef<
                 />
               </label>
             </div>
+          </div>
+
+          <div className={cardClass}>
+            <PriceExceptionsSettings
+              drafts={exceptionDrafts}
+              onChange={setExceptionDrafts}
+              showErrors={exceptionErrors}
+              t={t}
+            />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">

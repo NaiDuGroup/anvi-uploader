@@ -242,6 +242,83 @@ describe("postcards: shop price = the wizard's «Открытки и карто�
   });
 });
 
+/** Owner 2026-12-21: invitations and menus 10 / 25 a piece («Исключения из формулы») on both sites. */
+describe("invitations and menus: the exception price, the same in the shop and the staff wizard", () => {
+  const cases = (["invitations", "menus"] as const).flatMap((id) =>
+    psProduct(id)!.formats.flatMap((f) =>
+      SIDES.flatMap((sides) =>
+        ([null, "gloss", "matte"] as const).flatMap((lam) => psProduct(id)!.packs.slice(0, 3).map((q) => [id, f.id, sides, lam, q] as const)),
+      ),
+    ),
+  );
+  it.each(cases)("%s %s %s lamination %s × %i", async (id, formatId, sides, lam, q) => {
+    const p = psProduct(id)!;
+    const f = psFormat(p, formatId)!;
+    const line: PsQuoteLine = { kind: "sheetShop", product: id, format: f.id, paper: 300, sides, quantity: q, ...(lam ? { lamination: lam } : {}) };
+    const shop = psLinePrice(line)!;
+    const stored = await resolveShopPrintSheetLine(line);
+    const quoted = (await quotePublicLines([line])).lines[0]!;
+    const wizard = await resolvePostcardLine({
+      sheetPaperId: idOf(300),
+      quantity: q,
+      sides,
+      cardPresetId: "custom",
+      cardTrimWidthCm: f.trimMm.width / 10,
+      cardTrimHeightCm: f.trimMm.height / 10,
+      postcard: {
+        purpose: id === "invitations" ? "invitation" : "menu",
+        format: "A4+",
+        wholeSheet: false,
+        lamination: lam ?? "none",
+        creaseLines: 0,
+        roundedCorners: false,
+        figuredCut: false,
+      },
+      customerType: "retail",
+    });
+    const print = q * (sides === "one" ? 10 : 25);
+    expect(shop.total - shop.laminationPerPiece * q).toBeCloseTo(Math.max(print, 30), 6);
+    expect(shop.total).toBe(wizard.totalSellPriceMdl);
+    expect(quoted).toMatchObject({ ok: true, total: shop.total });
+    expect(stored.totalSellPriceMdl).toBe(shop.total);
+    expect(stored.businessCardLineData.sheetPricing).toMatchObject({ exception: { perPieceMdl: sides === "one" ? 10 : 25 } });
+    expect(stored.businessCardLineData.sheetPricing?.listPrice).toBeUndefined();
+    expect(wizard.businessCardLineData.sheetPricing?.exception).toEqual(stored.businessCardLineData.sheetPricing?.exception);
+    // Lamination per A4+ sheet, the formula's rule on both sites.
+    expect(stored.businessCardLineData.sheetPricing!.laminationMdl).toBe(wizard.businessCardLineData.sheetPricing!.laminationMdl);
+  });
+
+  it("50 A5 invitations: 500 one side, 1250 both sides, «from 10 lei a piece» in the listing", async () => {
+    const line: PsQuoteLine = { kind: "sheetShop", product: "invitations", format: "148x210", paper: 300, sides: "one", quantity: 50 };
+    expect(psLinePrice(line)!.total).toBe(500);
+    expect(psLinePrice({ ...line, sides: "two" })!.total).toBe(1250);
+    expect(psLinePrice({ ...line, lamination: "matte" })!.total).toBe(1125);
+    expect(psWholeSheetOffer(line)).toBeNull();
+  });
+
+  it("the shop follows the setting: 12 a piece in the settings → 600 in the shop and the wizard", async () => {
+    const accounting = await import("@/lib/accounting/accountingSettings");
+    const rows = [{ item: "invitation", retailOneMdl: 12, retailTwoMdl: 25, dealerOneMdl: null, dealerTwoMdl: null }];
+    vi.mocked(accounting.getOrCreateAccountingSettings).mockResolvedValue({ productionCosts: { postcard: { priceExceptions: rows } } } as never);
+    const line: PsQuoteLine = { kind: "sheetShop", product: "invitations", format: "148x210", paper: 300, sides: "one", quantity: 50 };
+    expect((await resolveShopPrintSheetLine(line)).totalSellPriceMdl).toBe(600);
+    expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: 600 });
+    const wizard = await resolvePostcardLine({
+      sheetPaperId: idOf(300),
+      quantity: 50,
+      sides: "one",
+      cardPresetId: "pc_a5",
+      postcard: { purpose: "invitation", format: "A4+", wholeSheet: false, lamination: "none", creaseLines: 0, roundedCorners: false, figuredCut: false },
+      customerType: "retail",
+    });
+    expect(wizard.totalSellPriceMdl).toBe(600);
+    // Menus left the list: the formula (25 A4+ × 12 + 2 cuts = 305), on both sites.
+    const menu: PsQuoteLine = { kind: "sheetShop", product: "menus", format: "148x210", paper: 300, sides: "one", quantity: 50 };
+    expect((await resolveShopPrintSheetLine(menu)).totalSellPriceMdl).toBe(305);
+    vi.mocked(accounting.getOrCreateAccountingSettings).mockResolvedValue({ productionCosts: {} } as never);
+  });
+});
+
 describe("order #11608: A6 flyers, A4+ 300 g, one side, 50 pcs", () => {
   const line: PsQuoteLine = { kind: "sheetShop", product: "flyers", format: "a6", paper: 300, sides: "one", quantity: 50 };
 

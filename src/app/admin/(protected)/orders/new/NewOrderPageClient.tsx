@@ -365,7 +365,15 @@ import {
 } from "@/lib/businessCard/businessCardSheetLayout";
 import { isBusinessCardPackRun } from "@/lib/businessCard/businessCardLinePricing";
 import { defaultSheetPaperId, sheetPaperAfterTypeChange, sheetPaperGsm } from "@/lib/businessCard/defaultSheetPaper";
-import { priceSheetRun, sheetLinePricingOf, SHEET_FORMAT_SPECS, type SheetFormat, type SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
+import {
+  priceSheetRun,
+  sheetLinePricingOf,
+  sheetPriceException,
+  SHEET_FORMAT_SPECS,
+  type SheetFormat,
+  type SheetLinePricing,
+  type SheetPriceException,
+} from "@/lib/sheetProduct/sheetPrice";
 import { effectiveSheetLine } from "@/lib/sheetProduct/workshopSheet";
 import { SHOP_BC_PACKS } from "@/lib/storefront/businessCards";
 import {
@@ -1075,6 +1083,13 @@ interface BcStoredPricing {
   sticker?: { shape: string; cut: boolean; format: string; cutMode?: string; kaymaMm?: number; pooled?: boolean } | null;
   /** Postcards: what drove the sold price (`postcardPricingKey`). */
   postcardKey?: string | null;
+  /** Postcards: the purpose sold, and the price exception it was sold by (`keepStoredSheetLinePricing`). */
+  postcardPurpose?: string;
+  exception?: SheetPriceException;
+  /** Printed on an A3+-only paper (no exceptions there). */
+  a3NativePaper?: boolean;
+  /** Staff: the stored breakdown of an exception line («Цена по исключению: 10 лей / шт.»). */
+  exceptionPricing?: SheetLinePricing;
   /** Postcards «Пакет файлов»: sheets the sold price was for (its plan, not the pieces, decides them). */
   packSheets?: number;
   /** Flyers: the lamination the price was sold with. */
@@ -2196,11 +2211,32 @@ function bcStoredFor(
     const same =
       st.postcardKey != null &&
       st.postcardKey === postcardPricingKey(a.postcard) &&
-      (a.cardPackLocked || st.packSheets === packSheets);
+      (a.cardPackLocked || st.packSheets === packSheets) &&
+      postcardSamePriceItem(a, st);
     return same ? st : null;
   }
   if (a.productType === "flyer") return (st.flyerLamination ?? "none") === (a.flyerLamination ?? "none") ? st : null;
   return st;
+}
+
+/**
+ * The purpose is only a label while neither the stored line nor the row is
+ * priced by «Исключения из формулы» (the server's `keepStoredSheetLinePricing`).
+ */
+function postcardSamePriceItem(a: SlotAssign, st: BcStoredPricing): boolean {
+  const purpose = a.postcard?.purpose;
+  if (st.postcardPurpose == null || purpose == null || purpose === st.postcardPurpose) return true;
+  const now = sheetPriceException({
+    priceItem: purpose,
+    customerType: a.lfCustomerType,
+    sides: a.bcSides,
+    wholeSheet: a.postcard?.wholeSheet ? "A4+" : null,
+    paper: st.a3NativePaper
+      ? { retailPricePerSheet: 0, dealerPricePerSheet: 0, sheetWidthCm: 32, sheetHeightCm: 45 }
+      : { retailPricePerSheet: 0, dealerPricePerSheet: 0 },
+    settings: wizardPostcardSettings,
+  });
+  return !st.exception && !now;
 }
 
 /**
@@ -2499,6 +2535,7 @@ function bcSlotPricing(
       pricePerSheetMdl: st.pricePerSheetMdl,
       totalSellPriceMdl: st.totalSellPriceMdl,
       printed: st.printed,
+      ...(st.exceptionPricing ? { sheetPricing: st.exceptionPricing } : {}),
     };
   }
 
@@ -3882,7 +3919,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             /** Dealer edit view: the studio's prices of the line (shown read-only). */
             studioPrice?: { unitMdl: number | null; lineTotalMdl: number | null } | null;
             /** Dealer edit view: what a sheet line was sold at (its line data carries no prices). */
-            sheetSoldPrice?: { totalMdl: number; perSheetMdl: number } | null;
+            sheetSoldPrice?: { totalMdl: number; perSheetMdl: number; exception?: SheetPriceException } | null;
             /** «Набор»: set group id + set data. */
             setGroupId?: string | null;
             setData?: unknown;
@@ -4317,6 +4354,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                       }
                     : null,
                   postcardKey: postcardPricingKey(bcd.postcard),
+                  ...(bcd.postcard
+                    ? {
+                        postcardPurpose: bcd.postcard.purpose,
+                        ...(bcd.postcard.a3NativePaper ? { a3NativePaper: true } : {}),
+                      }
+                    : {}),
+                  ...(dealerMode && line.sheetSoldPrice?.exception ? { exception: line.sheetSoldPrice.exception } : {}),
+                  ...(bcd.sheetPricing?.exception
+                    ? {
+                        exception: bcd.sheetPricing.exception,
+                        // A manual price hides it anyway; dealers never see the breakdown.
+                        ...(dealerMode ? {} : { exceptionPricing: bcd.sheetPricing }),
+                      }
+                    : {}),
                   packSheets: bcd.postcard?.pack ? bcd.sheetsUsed : undefined,
                   flyerLamination: bcd.flyerLamination?.finish ?? bcd.shopPrint?.lamination ?? "none",
                 };

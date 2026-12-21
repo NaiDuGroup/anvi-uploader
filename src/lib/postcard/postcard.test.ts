@@ -138,13 +138,19 @@ describe("postcard prices (by sheets and cuts, 2026-12-21)", () => {
     expect(built.data).toMatchObject({ cardsPerSheet: 10, sheetsUsed: 20, totalSellPriceMdl: 360, paperCostMdl: 20 });
     expect(built.data.postcard).toMatchObject({ format: "A3+", sheetWidthCm: 32, sheetHeightCm: 45, paperSheetsUsed: 40 });
   });
-  it("30 folded A5 invitations + crease 1 lei each; the crease minimum is 20", () => {
-    const r = line({ preset: "pc_folded_a5", qty: 30, o: { purpose: "invitation", creaseLines: 1 } });
+  it("30 folded A5 cards + crease 1 lei each; the crease minimum is 20", () => {
+    const r = line({ preset: "pc_folded_a5", qty: 30, o: { purpose: "postcard", creaseLines: 1 } });
     expect(r.sheetsUsed).toBe(30);
     expect(r.sheetPricing!.creaseMdl).toBe(30);
     // 360 + 2 cuts + 30.
     expect(r.totalSellPriceMdl).toBe(395);
     expect(line({ preset: "pc_folded_a5", qty: 5, o: { creaseLines: 1 } }).sheetPricing!.creaseMdl).toBe(20);
+  });
+  it("30 folded A5 invitations: the exception (30 × 10) + crease 30, the same sheets", () => {
+    const r = line({ preset: "pc_folded_a5", qty: 30, o: { purpose: "invitation", creaseLines: 1 } });
+    expect(r.sheetsUsed).toBe(30);
+    expect(r.totalSellPriceMdl).toBe(330);
+    expect(r.sheetPricing).toMatchObject({ exception: { item: "invitation", perPieceMdl: 10 }, printMdl: 300, cutMdl: 0, creaseMdl: 30 });
   });
   it("7 whole A3 sheets = 168, no cutting, no minimum; 1 whole A4 = 12", () => {
     const r = line({ preset: "pc_a4", qty: 7, o: { wholeSheet: true, format: "A3+" } });
@@ -206,7 +212,9 @@ describe("postcard stock, toner, labels", () => {
   });
   it("edit keeps the sold price only while the finishing is the same", () => {
     const prev = { ...line({ preset: "pc_a6", qty: 100 }), totalSellPriceMdl: 999 };
-    expect(keepStoredSheetLinePricing(line({ preset: "pc_a6", qty: 100, o: { purpose: "invitation" } }), prev).totalSellPriceMdl).toBe(999);
+    // The purpose is a label between items on the formula; an item with a price exception is another price.
+    expect(keepStoredSheetLinePricing(line({ preset: "pc_a6", qty: 100, o: { purpose: "voucher" } }), prev).totalSellPriceMdl).toBe(999);
+    expect(keepStoredSheetLinePricing(line({ preset: "pc_a6", qty: 100, o: { purpose: "invitation" } }), prev).totalSellPriceMdl).toBe(1000);
     expect(keepStoredSheetLinePricing(line({ preset: "pc_a6", qty: 100, o: { lamination: "gloss" } }), prev).totalSellPriceMdl).toBe(685);
     expect(samePostcardPricing(opts(), opts({ purpose: "voucher" }))).toBe(true);
   });
