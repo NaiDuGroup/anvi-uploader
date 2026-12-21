@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AtSign, ExternalLink, Image as ImageIcon, Inbox, MessageCircle, MessagesSquare, Clock } from "lucide-react";
+import { AtSign, ExternalLink, Image as ImageIcon, Inbox, MessageCircle, Clock } from "lucide-react";
+import { ClientChatIcon, InternalCommentsIcon } from "@/components/discussions/channelIcons";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { cn } from "@/lib/utils";
@@ -64,6 +65,11 @@ export default function InboxPageClient({ role }: { role: string }) {
    * read in «Все непрочитанные»), so the thread and a half-written message stay.
    */
   const [selected, setSelected] = useState<InboxItem | null>(null);
+  /**
+   * Draft moved from the client chat to the internal comments («Перенести в
+   * комментарии»): kept until it is sent or cleared.
+   */
+  const [commentDraft, setCommentDraft] = useState<{ orderId: string; text: string; files: File[] } | null>(null);
   const selectedKey = selected?.key ?? null;
   // «О заказе» ↔ the comment panel: the thread shown (highlighted line) and line clicks.
   const [panelLine, setPanelLine] = useState<string | null>(null);
@@ -191,6 +197,11 @@ export default function InboxPageClient({ role }: { role: string }) {
             headerExtra={openOrderLink}
             onLoaded={markSelectedRead}
             onClose={() => setSelected(null)}
+            onMoveToComments={(draft) => {
+              // Same order, internal comments, the text waiting in the composer.
+              setCommentDraft({ orderId: selected.orderId, text: draft.text, files: draft.files });
+              setSelected({ ...selected, channel: "comments", orderLineId: null, key: `moved:${selected.orderId}:${Date.now()}` });
+            }}
             topSlot={<InboxOrderSummary key={selected.orderId} orderId={selected.orderId} activeLineId={null} />}
           />
         )
@@ -199,6 +210,13 @@ export default function InboxPageClient({ role }: { role: string }) {
             key={`comments:${selected.orderId}:${selected.orderLineId ?? ""}`}
             orderId={selected.orderId}
             initialLineId={selected.orderLineId ?? null}
+            initialText={commentDraft?.orderId === selected.orderId ? commentDraft.text : ""}
+            initialFiles={commentDraft?.orderId === selected.orderId ? commentDraft.files : undefined}
+            onInitialFilesTaken={() => setCommentDraft((d) => (d ? { ...d, files: [] } : d))}
+            onTextChange={(text) => {
+              const id = selected.orderId;
+              setCommentDraft((d) => (d && d.orderId === id ? (text.trim() ? { ...d, text } : null) : d));
+            }}
             orderNumber={selected.orderNumber}
             t={t}
             variant={desktop ? "inline" : "drawer"}
@@ -336,14 +354,14 @@ export default function InboxPageClient({ role }: { role: string }) {
                             className={cn(
                               "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-medium",
                               item.channel === "client"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-blue-50 text-blue-700",
+                                ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                                : "bg-blue-50 text-blue-800 ring-1 ring-blue-200",
                             )}
                           >
                             {item.channel === "client" ? (
-                              <MessagesSquare className="h-3 w-3" aria-hidden />
+                              <ClientChatIcon className="h-3 w-3" aria-hidden />
                             ) : (
-                              <MessageCircle className="h-3 w-3" aria-hidden />
+                              <InternalCommentsIcon className="h-3 w-3" aria-hidden />
                             )}
                             {item.channel === "client" ? t.inbox.clientChip : t.inbox.internalChip}
                           </span>

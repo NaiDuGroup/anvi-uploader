@@ -1,13 +1,20 @@
 import { NextResponse } from "next/server";
 import { getCustomerSessionUser } from "@/lib/auth";
-import { getTotalUnreadClientMessagesForCustomer } from "@/lib/clientMessagesUnread";
+import { getUnreadStudioMessagesByOrder } from "@/lib/clientMessagesUnread";
 import { cabinetLayoutIssueOrders } from "@/lib/layoutIssueQueries";
+import { messageSnippet } from "@/lib/discussions/unreadSnippets";
+
+/** Orders listed in `unreadOrders` (the toast needs the newest; the total covers all). */
+const MAX_UNREAD_ORDERS = 20;
 
 /**
- * Lightweight total of unread studio messages for the logged-in customer,
- * polled by the cabinet shell to drive the global badge + sound notification.
- * Also the owner's orders waiting for a new layout («Нужен макет»): the red
- * banner on every cabinet page and the «Заказы» menu badge.
+ * Lightweight poll of the cabinet shell: unread studio messages (global badge,
+ * sound, toast) and the owner's orders waiting for a new layout («Нужен макет»:
+ * the red banner and the «Заказы» menu badge).
+ *
+ * `unreadOrders`: per order the newest unread studio message — number, snippet
+ * (≤ 80 chars, "" for a photo-only message: the client shows «Фото»), photo
+ * count, time, unread count. Never who wrote it.
  */
 export async function GET() {
   const user = await getCustomerSessionUser();
@@ -15,10 +22,12 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [totalUnread, layoutIssueOrders] = await Promise.all([
-    getTotalUnreadClientMessagesForCustomer(user.studioCustomerId!, user.id),
+  const [unread, layoutIssueOrders] = await Promise.all([
+    getUnreadStudioMessagesByOrder(user.studioCustomerId!, user.id),
     cabinetLayoutIssueOrders(user.studioCustomerId!),
   ]);
+  const totalUnread = unread.reduce((sum, o) => sum + o.count, 0);
+  const unreadOrders = unread.slice(0, MAX_UNREAD_ORDERS).map(({ text, ...o }) => ({ ...o, snippet: messageSnippet(text) }));
 
-  return NextResponse.json({ totalUnread, layoutIssueOrders });
+  return NextResponse.json({ totalUnread, unreadOrders, layoutIssueOrders });
 }

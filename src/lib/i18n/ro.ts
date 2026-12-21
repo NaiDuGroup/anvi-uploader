@@ -1950,6 +1950,10 @@ export const ro: TranslationDictionary = {
     messagesStudio: "Studio",
     messageEdited: "editat",
     newMessageToast: "Mesaj nou la comanda dvs.",
+    newMessagesInOrders: (n) => `Mesaje noi în ${n}${n % 100 >= 20 || (n >= 100 && n % 100 === 0) ? " de" : ""} comenzi`,
+    studioMessageBanner: (n) => (n === 1 ? "Mesaj nou de la studio" : `Mesaje noi de la studio: ${n}`),
+    studioMessageBannerGo: "La chat",
+    filterUnreadMessages: "Mesaje noi",
     unreadMessages: "Mesaje necitite",
     orderDetailNotes: "Comentarii",
     orderDetailBack: "Înapoi la comenzi",
@@ -2890,6 +2894,8 @@ export const ro: TranslationDictionary = {
     },
     sendMugSectionResultAspectWarnings: (count) =>
       `Verifică ${count} ${count === 1 ? "machetă" : "machete"}: proporțiile diferă de zona de imprimare a cănii, va rămâne spațiu alb pe margini`,
+    sendMugSectionResultUnlabeled: (count) =>
+      `${count} ${count === 1 ? "machetă" : "machete"} fără etichetă (nu e loc pe foaie): verificați-le după tabla atelierului`,
   },
   workshopBatches: {
     navLink: "Machete atelier",

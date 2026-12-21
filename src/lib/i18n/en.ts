@@ -1939,6 +1939,10 @@ export const en: TranslationDictionary = {
     messagesStudio: "Studio",
     messageEdited: "edited",
     newMessageToast: "New message on your order",
+    newMessagesInOrders: (n) => `New messages in ${n} orders`,
+    studioMessageBanner: (n) => (n === 1 ? "New message from the studio" : `New messages from the studio: ${n}`),
+    studioMessageBannerGo: "Go to chat",
+    filterUnreadMessages: "New messages",
     unreadMessages: "Unread messages",
     orderDetailNotes: "Notes",
     orderDetailBack: "Back to orders",
@@ -2870,6 +2874,8 @@ export const en: TranslationDictionary = {
     },
     sendMugSectionResultAspectWarnings: (count) =>
       `Check ${count} ${count === 1 ? "design" : "designs"}: aspect ratio differs from the mug's print area, white margins will remain`,
+    sendMugSectionResultUnlabeled: (count) =>
+      `${count} ${count === 1 ? "design has" : "designs have"} no label tab (no room on the sheet): match them against the workshop board`,
   },
   workshopBatches: {
     navLink: "Workshop batches",

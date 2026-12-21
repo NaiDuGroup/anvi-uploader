@@ -136,11 +136,14 @@ function bodyMeshes(shape: MugShape): THREE.Mesh[] {
  */
 function insideOcclusion(shape: MugShape, profile: THREE.Vector2[], yLip: number): number[] {
   const width = 2 * innerRadiusAt(shape, shape.bodyHeightCm / 2);
-  return profile.map((p) => {
-    const k = (yLip - p.y) / width;
-    const open = 1 / (1 + 1.6 * k * k + 0.9 * k);
-    return 1 - MUG_INSIDE_AO_STRENGTH * (1 - open);
-  });
+  return profile.map((p) => mugInsideOcclusionAt(yLip - p.y, width));
+}
+
+/** Inside occlusion at `depthCm` below the lip of a cup `widthCm` wide (1 = open). Shared with the GLB mug. */
+export function mugInsideOcclusionAt(depthCm: number, widthCm: number): number {
+  const k = depthCm / widthCm;
+  const open = 1 / (1 + 1.6 * k * k + 0.9 * k);
+  return 1 - MUG_INSIDE_AO_STRENGTH * (1 - open);
 }
 
 /** Share of full occlusion applied inside the cup. */
@@ -281,7 +284,7 @@ function smoothstep(a: number, b: number, x: number): number {
  * superellipse section that flares where it meets the wall. Ends are pushed
  * out to stay inside the wall thickness, so they never show on the inside.
  */
-function handleMesh(shape: MugShape): THREE.Mesh | null {
+export function handleMesh(shape: MugShape): THREE.Mesh | null {
   const spec = handleSpec(shape);
   if (!spec) return null;
   const k = handleScale(shape, spec);

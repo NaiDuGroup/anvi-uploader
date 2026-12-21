@@ -125,7 +125,17 @@ export function usePhotoDrafts({
         });
         if (!res.ok) throw new Error(String(res.status));
         const { uploadUrl, key, contentType } = (await res.json()) as { uploadUrl: string; key: string; contentType: string };
+        // Removed (×, panel closed, moved) while the URL was signed: its pending row must go too.
+        const gone = () => !draftsRef.current.some((d) => d.localId === localId);
+        if (gone()) {
+          discardOnServer(orderId, channel, key);
+          return;
+        }
         await putWithProgress(uploadUrl, file, contentType, (p) => patch(localId, { progress: p }));
+        if (gone()) {
+          discardOnServer(orderId, channel, key);
+          return;
+        }
         patch(localId, { status: "done", progress: 1, key, mime: contentType, size: file.size });
       } catch {
         patch(localId, { status: "error" });
@@ -161,6 +171,8 @@ export function usePhotoDrafts({
             URL.revokeObjectURL(previewUrl);
             return;
           }
+          // Dropped while it was being prepared: nothing to upload.
+          if (!draftsRef.current.some((d) => d.localId === localId)) return;
           patch(localId, {
             file: prepared.file,
             fileName: prepared.file.name,
@@ -213,6 +225,17 @@ export function usePhotoDrafts({
     setDrafts([]);
     setError(null);
   }, []);
+
+  /**
+   * The draft photos as files (to attach them in the other conversation:
+   * uploads are channel-bound), then drop the drafts and delete their uploads
+   * here — no pending row is left behind.
+   */
+  const takeFiles = useCallback((): File[] => {
+    const files = draftsRef.current.map((d) => d.file).filter((f): f is File => f instanceof File);
+    discardAll();
+    return files;
+  }, [discardAll]);
 
   // Panel closed with unsent photos: delete their uploads.
   useEffect(() => () => discardAll(), [discardAll]);
@@ -288,6 +311,8 @@ export function usePhotoDrafts({
     remove,
     retry,
     clear,
+    discardAll,
+    takeFiles,
     payload,
     onPaste,
     dropProps,

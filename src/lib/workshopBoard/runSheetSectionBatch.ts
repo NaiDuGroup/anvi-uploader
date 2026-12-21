@@ -110,6 +110,8 @@ export interface MugBatchRunResult {
   warnings: SheetTileWarning[];
   /** The operator stopped at the warnings: nothing was handed over or marked. */
   cancelled: boolean;
+  /** Mugs: prints that went without a label tab (no room on their sheet). */
+  unlabeledTiles: number;
   /** Orders whose batched lines were marked PRINTING. */
   statusesUpdated: number;
   /** Line status PATCHes (one per order) that returned non-2xx. */
@@ -139,7 +141,7 @@ export interface SheetBook<T extends SheetBatchTile> {
   add: (
     files: readonly File[],
     sheet: readonly T[],
-  ) => Promise<{ aspectWarnings: number; warnings?: readonly SheetTileWarning[] } | "full">;
+  ) => Promise<{ aspectWarnings: number; warnings?: readonly SheetTileWarning[]; /** Mugs: prints of the sheet without a label tab. */ unlabeled?: number } | "full">;
   build: () => Promise<Uint8Array>;
 }
 
@@ -230,6 +232,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
     aspectWarnings: 0,
     warnings: [],
     cancelled: false,
+    unlabeledTiles: 0,
     statusesUpdated: 0,
     statusesFailed: 0,
     files: [],
@@ -308,6 +311,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
     parts = [];
     result.aspectWarnings = 0;
     const warnings: SheetTileWarning[] = [];
+    result.unlabeledTiles = 0;
     let failed: T[] | null = null;
     for (const [s, sheet] of sheets.entries()) {
       onProgress({ stage: "composing", current: s + 1, total: sheets.length });
@@ -323,6 +327,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
         parts[parts.length - 1]!.sheets.push(sheet);
         result.aspectWarnings += added.aspectWarnings;
         warnings.push(...(added.warnings ?? []));
+        result.unlabeledTiles += added.unlabeled ?? 0;
       } catch (error) {
         console.error(`runSheetSectionBatch: compose failed for sheet ${s + 1}:`, error);
         failed = sheet;
@@ -351,6 +356,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
   if (tiles.length === 0) {
     result.aspectWarnings = 0;
     result.warnings = [];
+    result.unlabeledTiles = 0;
     return done();
   }
 
@@ -371,6 +377,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
     console.error("runSheetSectionBatch: PDF build failed:", pdfError);
     result.sheetsFailed = sheetCount;
     result.aspectWarnings = 0;
+    result.unlabeledTiles = 0;
     return done();
   }
   parts = [];

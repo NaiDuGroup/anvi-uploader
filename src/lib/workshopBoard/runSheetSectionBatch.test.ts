@@ -48,7 +48,7 @@ const product: SheetBatchProduct<SheetBatchTile> = {
         const warnings: SheetTileWarning[] = sheet
           .filter((t) => t.file.fileName.startsWith("turned"))
           .map((t) => ({ orderNumber: t.orderNumber, orderLineId: t.orderLineId, fileId: t.file.id, fileName: t.file.fileName, kind: "turned", direction: "ccw" }));
-        return { aspectWarnings: 1, warnings };
+        return { aspectWarnings: 1, warnings, unlabeled: sheet.filter((t) => t.file.fileName.startsWith("nolabel")).length };
       },
       build: async () => {
         if (pdfBytes < 0) throw new Error("pdf");
@@ -113,6 +113,12 @@ describe("runSheetSectionBatch", () => {
     expect(marked()).toEqual([2]);
     expect(r.leftOut).toEqual([{ orderNumber: 1, orderLineId: "l1", fileName: null, reason: "compose" }]);
     expect(r.aspectWarnings).toBe(1);
+    expect(r.unlabeledTiles).toBe(0);
+  });
+
+  it("counts prints that went without a label tab, only from the sheets that were printed", async () => {
+    const r = await run([tile(1, "nolabel-a.png"), tile(2, "nolabel-b.png"), tile(2, "c.png"), tile(3, "nolabel-x.png"), tile(3, "nocompose.png")]);
+    expect(r.unlabeledTiles).toBe(2);
   });
 
   it("the PDF fails: nothing is handed over, marked or uploaded", async () => {

@@ -11,7 +11,8 @@ import { fitAllTextBoxes } from "@/lib/studio/fonts";
 import { studioStartT } from "@/lib/studio/i18n.start";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDraft";
-import { bestMugViewCenter, mugViewCenters } from "@/lib/studio/productMockup";
+import { mugTurnCenters } from "@/lib/studio/productMockup";
+import { mugPhotoAdded, mugPhotoFills } from "@/lib/studio/mugViews";
 import { isTemplateWords, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { thermosTwinTemplateId } from "@/lib/studio/tallTemplates";
@@ -28,7 +29,11 @@ import { constructorT } from "@/lib/studio/i18n.constructor";
 import { StudioHostAction, StudioHostChoice, StudioHostInkNote, StudioHostUndo, useStudioHost, useStudioQuote } from "./StudioHost";
 import { StudioPillowFormat, StudioPillowSides } from "./StudioPillowSides";
 import { StudioPuzzleEdgeNote, StudioPuzzleFormat } from "./StudioPuzzleFormat";
-import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
+import { PICTURE_ASPECT, StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
+import { StudioLive3DLazy } from "./StudioLive3DLazy";
+import { useIsMagicMug } from "./StudioMugViewBar";
+import { MUG_3D_GLB_ENABLED, MUG_GLB_URL } from "@/lib/mug/mugGlbConfig";
+import { use3dAvailable } from "@/lib/studio/webgl";
 import { StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioPhotoTools } from "./StudioPhotoTools";
 import { dpiLevel } from "./StudioPanels";
@@ -73,10 +78,37 @@ export function StudioPersonalise({
     root.current?.scrollIntoView({ block: "start" });
   }, []);
   const radiusMm: number = look.wrapRadiusMm ?? 0;
-  const centers = radiusMm ? mugViewCenters(api.spec.widthMm, radiusMm) : null;
-  // Opens turned like the template thumbnail (towards the photos); the buttons turn it a quarter at a time.
-  const [auto] = useState<number>(() => (radiusMm ? bestMugViewCenter(api.doc.surfaces[0]?.layers ?? [], api.spec.widthMm, radiusMm) : 0));
-  const [view, setView] = useState<0 | 1 | 2 | null>(null);
+  const W: number = api.spec.widthMm;
+  const layers = api.doc.surfaces[0]?.layers;
+  // «Спереди»: the best view of the design as it is now (a photo added here moves it); «Слева» / «Справа»
+  // a quarter turn either side of the middle of the wrap. The same points as on «Проверка».
+  const centers: [number, number, number] | null = useMemo(() => (radiusMm && W > 0 ? mugTurnCenters(layers ?? [], W, radiusMm) : null), [radiusMm, layers, W]);
+  // Opens turned to the front of the design as the step opens.
+  const [opening] = useState<number>(() => centers?.[1] ?? W / 2);
+  // The last turn asked for, with the wrap point as it was then: typing or framing a photo does not turn the
+  // mug, a button pressed again (after a turn by hand) turns it back (`n`).
+  const [aim, setAim] = useState<{ view: 0 | 1 | 2; mm: number; n: number } | null>(null);
+  const aimAt = (view: 0 | 1 | 2, mm: number) => setAim((t) => ({ view, mm, n: (t?.n ?? 0) + 1 }));
+  // A photo put into a spot (or changed): the front moves with the design, the mug turns there once.
+  const photos: string = mugPhotoFills(layers ?? []);
+  const [seenPhotos, setSeenPhotos] = useState<string>(photos);
+  if (photos !== seenPhotos) {
+    setSeenPhotos(photos);
+    if (centers && mugPhotoAdded(seenPhotos, photos)) aimAt(1, centers[1]);
+  }
+  const view: 0 | 1 | 2 | null = aim?.view ?? null;
+  // A mug with a 3D model: the live 3D of «Verifică» in place of the drawing (the drawing stays without WebGL).
+  const can3d: boolean = use3dAvailable();
+  const mug3d: boolean = api.kind === "mug" && api.item?.has3dPreview !== false && can3d;
+  // A heat-changing mug: shown hot (the print), as «Verifică» opens it.
+  const magicMug: boolean = useIsMagicMug(api);
+  // The 3D turns to the same wrap points as the drawing.
+  const viewRequest = useMemo(() => (!aim || W <= 0 ? null : { u: aim.mm / W, n: aim.n }), [aim, W]);
+  const openingU: number | undefined = centers && W > 0 ? opening / W : undefined;
+  // Fetch the mug model while the 3D code loads (they come one after the other otherwise).
+  useEffect(() => {
+    if (mug3d && MUG_3D_GLB_ENABLED) void fetch(MUG_GLB_URL).catch(() => undefined);
+  }, [mug3d]);
   const sides: 1 | 2 = pillow ? pillowSides(api.doc) : 1;
   const quoteLine = useMemo(() => (api.variant ? studioQuoteLine(api.kind, api.product, api.variant, 1, sides) : null), [api.kind, api.product, api.variant, sides]);
   const quote = useStudioQuote(quoteLine, api.lang, api.variant, 1, sides);
@@ -130,15 +162,39 @@ export function StudioPersonalise({
       {/* Phones: title, a compact picture, then the form; desktop: picture on the left, sticky. */}
       <div className="flex min-w-0 flex-col gap-3 md:sticky md:top-4 md:col-start-1 md:row-span-2 md:row-start-1">
         <div className="mx-auto w-full max-w-[300px] md:max-w-none">
-          <StudioLivePicture
-            doc={api.doc}
-            spec={api.spec}
-            assets={assets}
-            look={look}
-            version={api.version}
-            label={ts("previewAlt")}
-            centerMm={centers ? (view == null ? auto : centers[view]) : undefined}
-          />
+          {mug3d ? (
+            <div
+              className="relative w-full overflow-hidden rounded-2xl bg-[radial-gradient(ellipse_at_50%_40%,#ffffff_0%,#eef1f5_100%)]"
+              style={{ aspectRatio: String(PICTURE_ASPECT.mug) }}
+              data-studio-personalise-3d
+            >
+              <StudioLive3DLazy
+                kind={api.kind}
+                item={api.item}
+                spec={api.spec}
+                doc={api.doc}
+                renderAssets={api.renderAssets}
+                version={api.version}
+                interactive
+                viewRequest={viewRequest}
+                openingU={openingU}
+                mugFill={0.8}
+                magic={magicMug ? "hot" : null}
+                className="h-full w-full"
+                style={{ position: "absolute", inset: 0 }}
+              />
+            </div>
+          ) : (
+            <StudioLivePicture
+              doc={api.doc}
+              spec={api.spec}
+              assets={assets}
+              look={look}
+              version={api.version}
+              label={ts("previewAlt")}
+              centerMm={centers ? (aim?.mm ?? opening) : undefined}
+            />
+          )}
         </div>
         {centers ? (
           <div role="group" aria-label={ts("viewLabel")} className="flex gap-1 self-center rounded-[11px] bg-(--soft) p-1">
@@ -148,7 +204,10 @@ export function StudioPersonalise({
                 type="button"
                 data-studio-view={i}
                 aria-pressed={view === i}
-                onClick={() => setView(i as 0 | 1 | 2)}
+                onClick={() => {
+                  // Pressed again after a turn by hand: turns back.
+                  if (centers) aimAt(i as 0 | 1 | 2, centers[i]!);
+                }}
                 className={`min-h-10 rounded-lg px-4 text-sm font-bold ${view === i ? "bg-white shadow-sm" : "text-(--muted)"}`}
               >
                 {ts(k)}

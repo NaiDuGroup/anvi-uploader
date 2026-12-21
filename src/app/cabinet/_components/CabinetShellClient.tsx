@@ -28,7 +28,27 @@ import type { TranslationDictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import { useCabinetUnread, type CabinetLayoutIssueOrder } from "@/lib/swr";
-import { CABINET_NEEDS_LAYOUT_FILTER } from "@/lib/cabinetOrdersList";
+import { CABINET_NEEDS_LAYOUT_FILTER, CABINET_UNREAD_FILTER, cabinetOrderChatHref } from "@/lib/cabinetOrdersList";
+import { snippetOrPhoto, toastPlanFor, type ToastPlan, type UnreadOrderNotice } from "@/lib/discussions/unreadSnippets";
+
+const NOTICE_CLAIM_KEY = "cabinet-message-notice";
+
+/**
+ * One sound + toast per browser for the same new message, however many cabinet
+ * tabs are open: the newest message time is claimed in localStorage; a tab
+ * that finds it claimed already stays quiet.
+ */
+function claimNotice(plan: Exclude<ToastPlan, { kind: "none" }>): boolean {
+  const newest = plan.kind === "one" ? plan.order.createdAt : plan.newestAt;
+  try {
+    const claimed = window.localStorage.getItem(NOTICE_CLAIM_KEY);
+    if (claimed && Date.parse(claimed) >= Date.parse(newest)) return false;
+    window.localStorage.setItem(NOTICE_CLAIM_KEY, newest);
+  } catch {
+    // storage blocked: every tab notifies, as before
+  }
+  return true;
+}
 import { getInitials } from "@/lib/initials";
 import { playNotificationSound } from "@/lib/notificationSound";
 import CabinetFooter, { type CabinetFooterData } from "./CabinetFooter";
@@ -98,17 +118,59 @@ export default function CabinetShellClient({
   const displayName = user.displayName || user.name;
 
   // Cabinet-wide unread studio-message indicator + sound on increase.
-  const { totalUnread, layoutIssueOrders } = useCabinetUnread();
+  const { totalUnread, unreadOrders, layoutIssueOrders } = useCabinetUnread();
   const layoutIssueCount = layoutIssueOrders.length;
   const layoutHref = layoutIssueHref(layoutIssueOrders);
-  const prevUnreadRef = useRef<number | null>(null);
+  // A new studio message: sound + a toast that says which order and what («#17958: текст…»)
+  // and opens that chat; several orders at once → the list of orders with new messages.
+  const prevUnreadOrdersRef = useRef<readonly UnreadOrderNotice[] | null>(null);
+  const pathnameRef = useRef(pathname);
   useEffect(() => {
-    if (prevUnreadRef.current !== null && totalUnread > prevUnreadRef.current) {
-      playNotificationSound();
-      toast(t.cabinet.newMessageToast);
-    }
-    prevUnreadRef.current = totalUnread;
-  }, [totalUnread, t]);
+    pathnameRef.current = pathname;
+  }, [pathname]);
+  useEffect(() => {
+    if (unreadOrders === null) return;
+    const plan = toastPlanFor(prevUnreadOrdersRef.current, unreadOrders);
+    prevUnreadOrdersRef.current = unreadOrders;
+    if (plan.kind === "none") return;
+    // Several cabinet tabs poll the same messages: only the first tab rings and toasts.
+    if (!claimNotice(plan)) return;
+    playNotificationSound();
+    // Already on that order's page: its banner / chat shows it, no toast on top.
+    if (plan.kind === "one" && pathnameRef.current === `/cabinet/orders/${plan.order.orderId}`) return;
+    const href =
+      plan.kind === "one" ? cabinetOrderChatHref(plan.order.orderId) : `/cabinet/orders?status=${CABINET_UNREAD_FILTER}`;
+    const title =
+      plan.kind === "one"
+        ? `#${String(plan.order.orderNumber).padStart(4, "0")}`
+        : t.cabinet.newMessagesInOrders(plan.orders);
+    const body =
+      plan.kind === "one"
+        ? snippetOrPhoto(plan.order, t.inbox.photo)
+        : plan.orderNumbers.map((n) => `#${String(n).padStart(4, "0")}`).join(", ");
+    toast.custom(
+      (id) => (
+        <button
+          type="button"
+          data-testid="cabinet-message-toast"
+          onClick={() => {
+            toast.dismiss(id);
+            router.push(href);
+          }}
+          className="flex w-[min(22rem,calc(100vw-2rem))] items-start gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left shadow-lg hover:bg-gray-50"
+        >
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gold/15">
+            <MessageCircle className="h-4 w-4 text-gray-800" aria-hidden />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-gray-900">{title}</span>
+            <span className="line-clamp-2 block break-words text-sm text-gray-700">{body}</span>
+          </span>
+        </button>
+      ),
+      { duration: 8000 },
+    );
+  }, [unreadOrders, t, router]);
 
   const navigate = (href: string) => {
     startTransition(() => {
@@ -207,14 +269,10 @@ export default function CabinetShellClient({
             ) : null}
 
             {totalUnread > 0 ? (
+              // The orders with new studio messages (the «Новые сообщения» filter).
               <Link
-                href="/cabinet/orders"
-                onClick={(e) => {
-                  if (!isActive("/cabinet/orders")) {
-                    e.preventDefault();
-                    navigate("/cabinet/orders");
-                  }
-                }}
+                href={`/cabinet/orders?status=${CABINET_UNREAD_FILTER}`}
+                onClick={(e) => navigateTo(e, `/cabinet/orders?status=${CABINET_UNREAD_FILTER}`)}
                 aria-label={t.cabinet.unreadMessages}
                 title={t.cabinet.unreadMessages}
                 className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 transition-colors hover:bg-gray-50"

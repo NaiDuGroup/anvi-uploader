@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addLayer, emptyStudioDoc, type StudioDoc, type StudioImageLayer, type StudioLayer } from "./document";
-import { isMagicMug, mugMainPhoto, mugOpeningU, mugThetaOfU, mugViewOfU, mugViewU, mugViewZones } from "./mugViews";
+import { isMagicMug, mugMainPhoto, mugOpeningU, mugPhotoAdded, mugPhotoFills, mugThetaOfU, mugViewOfU, mugViewU, mugViewZones } from "./mugViews";
 import { studioSurfaces, surfaceBase } from "./surfaces";
 
 const spec = studioSurfaces("mug")[0]!; // 210 × 96 mm, 15 mm handle strips
@@ -55,5 +55,29 @@ describe("mug views", () => {
     expect(isMagicMug(null, "Cană termo-magic mată")).toBe(true);
     expect(isMagicMug("Кружка-хамелеон")).toBe(true);
     expect(isMagicMug("cana-alba", "Cană albă 320ml", "S1-KB-320")).toBe(false);
+  });
+
+  it("tells a photo put into a spot or changed, not one framed or taken away", () => {
+    const empty = photo({ id: "a", src: null });
+    const local = (id: string, o: Partial<StudioImageLayer> = {}) => photo({ id: "a", src: { localId: id, naturalW: 1800, naturalH: 1200 }, ...o });
+    const none: string = mugPhotoFills([empty]);
+    expect(none).toBe("");
+    const one: string = mugPhotoFills([empty, local("x")].slice(1));
+    expect(mugPhotoAdded(none, one)).toBe(true);
+    // Framed / zoomed: the same file.
+    expect(mugPhotoFills([local("x", { crop: { zoom: 2, ox: 0.3, oy: 0 } })])).toBe(one);
+    // Uploaded on the way to the cart: the local file keeps its id.
+    expect(mugPhotoFills([photo({ id: "a", src: { localId: "x", key: "uploads/k.jpg", naturalW: 1800, naturalH: 1200 } })])).toBe(one);
+    // Changed for another one.
+    expect(mugPhotoAdded(one, mugPhotoFills([local("y")]))).toBe(true);
+    // Taken away, or nothing new.
+    expect(mugPhotoAdded(one, none)).toBe(false);
+    expect(mugPhotoAdded(one, one)).toBe(false);
+    // A second photo added beside the first.
+    const two: string = mugPhotoFills([local("x"), photo({ id: "b", src: { localId: "z", naturalW: 10, naturalH: 10 } })]);
+    expect(mugPhotoAdded(one, two)).toBe(true);
+    expect(mugPhotoAdded(two, one)).toBe(false);
+    // A hidden photo does not count.
+    expect(mugPhotoFills([local("x", { hidden: true })])).toBe("");
   });
 });

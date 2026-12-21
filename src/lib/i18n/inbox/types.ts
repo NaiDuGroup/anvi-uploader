@@ -75,6 +75,19 @@ export type InboxDictionary = {
   threadResolvedHint: string;
   /** Title of the line label above a message (click filters to the thread). */
   showThread: string;
+  // ── client chat vs internal comments ──
+  /** Strip on the client chat panel: everything here goes to the client. */
+  clientChatStrip: string;
+  clientChatComposer: string;
+  /** Strip under the internal comments header. */
+  internalStrip: string;
+  /** Tooltip / aria of the internal comments button on order rows. */
+  internalCommentsTitle: string;
+  /** Guard before sending an internal-looking text to the client. */
+  internalGuardText: string;
+  internalGuardMove: string;
+  internalGuardSend: string;
+  internalGuardCancel: string;
   // ── read receipts ──
   /** «Прочитали: Иван, Виктор» (n = how many people; one person gets the singular). */
   receiptReadBy: (names: string, n: number) => string;

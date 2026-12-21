@@ -44,6 +44,8 @@ import {
   type MugPrintSizeCm,
 } from "@/lib/mug/composeMugSheetPng";
 import { planMugSheets } from "@/lib/mug/mugSheetPlan";
+import { mugLabelText, type MugLabelText } from "@/lib/mug/mugSheetLabel";
+import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 
 export { MUG_BATCH_ELIGIBLE_STATUS, mugLineStatusSnapshot } from "./batchLineStatus";
 
@@ -62,6 +64,11 @@ export interface MugBatchTileFromSection {
    * that saves one (`packMugTilesIntoSheets`).
    */
   printSize?: MugPrintSizeCm;
+  /**
+   * Label tab of this print (`mugSheetLabel.ts`): whom it is for, which mug,
+   * «2 из 3» among the line's prints, and the mug blank photo URL (null = none).
+   */
+  label?: MugLabelText & { photoUrl: string | null };
 }
 
 // ─── Flatten section → ordered tile list ────────────────────────────────────
@@ -96,12 +103,13 @@ export function stockMugLineTiles(
   if ("problem" in res) return res;
   const printSize = normalizeMugPrintSize(size);
   return {
-    tiles: res.tiles.map((t) => ({
+    tiles: res.tiles.map((t, i) => ({
       orderId: t.orderId,
       orderNumber: t.orderNumber,
       orderLineId: t.orderLineId,
       file: t.file,
       printSize,
+      label: buildLabel(line, { mugName: facts.itemName, imageUrl: facts.imageUrl }, i + 1, res.tiles.length),
     })),
   };
 }
@@ -125,11 +133,15 @@ export function flattenMugSectionTiles(
       }
       // Only mug lines go on mug sheets (a section may hold other items).
       if (line.facts.kind !== "mug") continue;
+      // Guard against bad data (negative or non-integer copies).
+      const copiesOf = (file: WorkshopBoardFile) => Math.max(1, Math.floor(file.copies || 1));
+      const copyTotal = line.files.reduce((n, f) => n + copiesOf(f), 0);
+      let copyIndex = 0;
       for (const file of line.files) {
-        // Guard against bad data (negative or non-integer copies).
-        const copies = Math.max(1, Math.floor(file.copies || 1));
+        const copies = copiesOf(file);
         for (let i = 0; i < copies; i += 1) {
-          tiles.push(buildTile(line, file));
+          copyIndex += 1;
+          tiles.push(buildTile(line, file, copyIndex, copyTotal));
         }
       }
     }
@@ -163,11 +175,35 @@ export function mugSectionProblems(
   return out;
 }
 
+/** The label tab of one print: whom it is for and which mug. */
+function buildLabel(
+  line: WorkshopBoardLine,
+  mug: { mugName: string; imageUrl?: string | null },
+  copyIndex: number,
+  copyTotal: number,
+): NonNullable<MugBatchTileFromSection["label"]> {
+  const text = mugLabelText({
+    orderNumber: line.orderNumber,
+    lineIndex: line.lineIndex,
+    clientName: line.clientName,
+    isDealerOrder: line.isDealerOrder === true,
+    dealerName: line.dealerName ?? null,
+    mugName: mug.mugName,
+    copyIndex,
+    copyTotal,
+  });
+  return { ...text, photoUrl: publicAssetUrlFromStorageKey(mug.imageUrl ?? null) };
+}
+
 function buildTile(
   line: WorkshopBoardLine,
   file: WorkshopBoardFile,
+  copyIndex: number,
+  copyTotal: number,
 ): MugBatchTileFromSection {
   const facts = line.facts.kind === "mug" ? line.facts.data : null;
+  // «—» = the snapshot has no name: the SKU says more than nothing.
+  const mugName = facts && facts.displayName !== "—" ? facts.displayName : (facts?.sku ?? "");
   return {
     orderId: line.orderId,
     orderNumber: line.orderNumber,
@@ -177,6 +213,7 @@ function buildTile(
       widthCm: facts?.printWidthCm,
       heightCm: facts?.printHeightCm,
     }),
+    label: buildLabel(line, { mugName, imageUrl: facts?.imageUrl }, copyIndex, copyTotal),
   };
 }
 

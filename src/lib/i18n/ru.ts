@@ -1999,6 +1999,11 @@ export const ru: TranslationDictionary = {
     messagesStudio: "Студия",
     messageEdited: "изменено",
     newMessageToast: "Новое сообщение по вашему заказу",
+    newMessagesInOrders: (n) => `Новые сообщения в ${n} ${n % 10 === 1 && n % 100 !== 11 ? "заказе" : "заказах"}`,
+    studioMessageBanner: (n) =>
+      n === 1 ? "Новое сообщение от студии" : `Новые сообщения от студии: ${n}`,
+    studioMessageBannerGo: "К чату",
+    filterUnreadMessages: "Новые сообщения",
     unreadMessages: "Непрочитанные сообщения",
     orderDetailNotes: "Комментарий",
     orderDetailBack: "К списку заказов",
@@ -3078,6 +3083,15 @@ export const ru: TranslationDictionary = {
             ? "макета"
             : "макетов";
       return `Проверьте ${count} ${w}: пропорции отличаются от размера печати кружки, по краям останется поле`;
+    },
+    sendMugSectionResultUnlabeled: (count) => {
+      const w =
+        count % 10 === 1 && count % 100 !== 11
+          ? "макет"
+          : count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 10 || count % 100 >= 20)
+            ? "макета"
+            : "макетов";
+      return `${count} ${w} без хвостика с подписью (на листе нет места): сверяйте их по доске цеха`;
     },
   },
   workshopBatches: {

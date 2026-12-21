@@ -452,3 +452,17 @@ export function bestMugViewCenter(
   }
   return best;
 }
+
+/**
+ * The three points the view buttons turn the mug to (mm on the wrap): «Слева» / «Справа» a quarter turn either
+ * side of the middle (`mugViewCenters`), «Спереди» the best view of the design as it is now
+ * (`bestMugViewCenter`: empty photo spots do not count). Both steps with the buttons use it, so they agree.
+ */
+export function mugTurnCenters(
+  layers: Parameters<typeof bestMugViewCenter>[0],
+  wrapWidthMm: number,
+  radiusMm: number,
+): [number, number, number] {
+  const [left, , right] = mugViewCenters(wrapWidthMm, radiusMm);
+  return [left, bestMugViewCenter(layers, wrapWidthMm, radiusMm), right];
+}

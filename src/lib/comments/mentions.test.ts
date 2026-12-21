@@ -3,6 +3,7 @@ import {
   activeMentionQuery,
   filterMentionCandidates,
   insertMention,
+  looksLikeInternalNote,
   mentionedIdsIn,
   mentionedNamesIn,
   replySnippet,
@@ -151,5 +152,51 @@ describe("composer helpers", () => {
     expect(formatWait(10_000, u)).toBe("1 мин");
     expect(formatWait(3 * 3600_000 + 5, u)).toBe("3 ч");
     expect(formatWait(50 * 3600_000, u)).toBe("2 д");
+  });
+});
+
+describe("looksLikeInternalNote («Чат с клиентом» guard)", () => {
+  const staff = ["Иван", "Анна Петрова", "Vasili"];
+  const warn: string[] = [
+    "@Иван проверь файл перед печатью",
+    "Готово, передайте @Анна Петрова",
+    "Уточните у @Ивана тираж",
+    "Спроси @Ивану",
+    "@цех можно печатать",
+    "Передайте @цеху, что срочно",
+    "Готово, @ivan посмотри",
+    "@Vasili check",
+    "посмотри @vasili",
+    "@workshop please",
+    "ok @atelier",
+    "(@Иван) глянь",
+    "«@Анна» ответит",
+    "  @кто-то",
+    "@ пробел в начале",
+    "@ИВАН ПРОВЕРЬ",
+    "текст\n@Иван на новой строке",
+    "Иван, @Анна знает",
+    "пусть @цех глянет",
+    "см. @anvi.md",
+    "@",
+  ];
+  const ok: string[] = [
+    "Здравствуйте! Макет готов, посмотрите, пожалуйста.",
+    "Иван, ваш заказ готов",
+    "пишите на office@anvi.md",
+    "ivan@mail.md — наш e-mail",
+    "5 лей @ штука",
+    "10%@всем",
+    "цена 3@5",
+    "Иван@Анна без пробела",
+    "",
+    "   ",
+    "Заказ #17958 готов",
+  ];
+  it.each(warn)("asks: %s", (text) => {
+    expect(looksLikeInternalNote(text, staff)).toBe(true);
+  });
+  it.each(ok)("lets through: %s", (text) => {
+    expect(looksLikeInternalNote(text, staff)).toBe(false);
   });
 });

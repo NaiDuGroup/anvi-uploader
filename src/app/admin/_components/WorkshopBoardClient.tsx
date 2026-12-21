@@ -19,7 +19,6 @@ import Link from "next/link";
 import {
   RefreshCw,
   Flame,
-  MessageCircle,
   ScanLine,
   Download,
   ChevronDown,
@@ -34,6 +33,7 @@ import {
   Info,
   Scissors,
 } from "lucide-react";
+import { InternalCommentsIcon } from "@/components/discussions/channelIcons";
 import { Button } from "@/components/ui/button";
 import { BodyPortal } from "@/components/BodyPortal";
 import { Input } from "@/components/ui/input";
@@ -342,14 +342,15 @@ function BoardLineCard({
           </button>
           <button
             type="button"
-            title={t.admin.comments}
+            title={t.inbox.internalCommentsTitle}
+            aria-label={t.inbox.internalCommentsTitle}
             onClick={() => onComment(line.orderId)}
             className={cn(
               "relative inline-flex h-7 w-7 items-center justify-center rounded-lg border bg-white transition-colors hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600",
               line.unreadCommentCount > 0 ? "border-blue-200 text-blue-600" : "border-gray-200 text-gray-400",
             )}
           >
-            <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+            <InternalCommentsIcon className="h-3.5 w-3.5" aria-hidden />
             {/* Same as the orders list: red = unread (the old blue unread chip next to the number duplicated it), grey = all. */}
             {line.commentCount > 0 && (
               <span

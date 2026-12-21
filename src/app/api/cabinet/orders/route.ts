@@ -12,14 +12,14 @@ import {
 import { normalizeOrderPageLimit } from "@/lib/orderPagination";
 import {
   CABINET_NEEDS_LAYOUT_FILTER,
+  CABINET_UNREAD_FILTER,
   CABINET_ORDER_SORTS,
   CLIENT_VISIBLE_STATUSES,
   cabinetStatusFilterMembers,
   type CabinetOrderSort,
 } from "@/lib/cabinetOrdersList";
 import { getUnreadClientMessageCountMap } from "@/lib/clientMessagesUnread";
-import { UNPAID_SHOP_ORDER_WHERE } from "@/lib/shop/orderFlags";
-import { CABINET_VISIBLE_ORDER_WHERE } from "@/lib/cabinetOrderScope";
+import { cabinetListedOrdersWhere } from "@/lib/cabinetOrderScope";
 import { lineFileCopies, toCabinetOrderLineView, toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { fillStockLinePhotoKeys } from "@/lib/orders/stockLinePhoto";
 import { cabinetUnpricedLineTotals } from "@/lib/cabinetLinePrices";
@@ -68,7 +68,8 @@ import {
  * - `page`, `limit` (15 | 30 | 50 | 100)
  * - `search`: order number (digits, optional `#`) or file name
  * - `status`: client-visible status (see `getClientVisibleStatus`) or `pickup`
- *   (both «ready» states); the pre-split `inProgress` / `ready` still work
+ *   (both «ready» states); the pre-split `inProgress` / `ready` still work;
+ *   `needsLayout` / `unread` (orders with unread studio messages)
  * - `dateFrom`, `dateTo`: `YYYY-MM-DD`, inclusive
  * - `sort`: `date` | `number` | `amount` | `status`, `dir`: `asc` | `desc`
  *
@@ -104,7 +105,8 @@ export async function GET(request: NextRequest) {
   // until their online payment goes through.
   // Dealer-cancelled orders stay listed (greyed «Отменён») but never count as due.
   const all = await prisma.order.findMany({
-    where: { clientId, ...CABINET_VISIBLE_ORDER_WHERE, NOT: UNPAID_SHOP_ORDER_WHERE },
+    // Same rule as the unread notices (badge, toast, banner): `cabinetListedOrdersWhere`.
+    where: cabinetListedOrdersWhere(clientId),
     select: {
       id: true,
       orderNumber: true,
@@ -119,6 +121,12 @@ export async function GET(request: NextRequest) {
   });
   const needsLayout = (o: { cancelledAt: Date | null; orderLines: { id: string }[] }) =>
     !o.cancelledAt && o.orderLines.length > 0;
+  // Unread studio messages per order (all orders: the «Новые сообщения» chip count + filter + rows).
+  const unreadMap = await getUnreadClientMessageCountMap(
+    all.map((o) => o.id),
+    user.id,
+    "customer",
+  );
 
   let totalDue = 0;
   let unpaidCount = 0;
@@ -143,7 +151,7 @@ export async function GET(request: NextRequest) {
     const fileMatches = await prisma.file.findMany({
       where: {
         fileName: { contains: search, mode: "insensitive" },
-        order: { clientId, ...CABINET_VISIBLE_ORDER_WHERE, NOT: UNPAID_SHOP_ORDER_WHERE },
+        order: cabinetListedOrdersWhere(clientId),
       },
       select: { orderId: true },
     });
@@ -155,6 +163,8 @@ export async function GET(request: NextRequest) {
   const filtered = all.filter((o) => {
     if (statusParam === CABINET_NEEDS_LAYOUT_FILTER) {
       if (!needsLayout(o)) return false;
+    } else if (statusParam === CABINET_UNREAD_FILTER) {
+      if (!unreadMap.get(o.id)) return false;
     } else if (statusMembers && !statusMembers.includes(getCabinetVisibleStatus(o))) return false;
     const created = o.createdAt.getTime();
     if (fromMs !== null && created < fromMs) return false;
@@ -198,7 +208,7 @@ export async function GET(request: NextRequest) {
 
   const rows = pageIds.length
     ? await prisma.order.findMany({
-        where: { id: { in: pageIds }, clientId, ...CABINET_VISIBLE_ORDER_WHERE, NOT: UNPAID_SHOP_ORDER_WHERE },
+        where: { id: { in: pageIds }, ...cabinetListedOrdersWhere(clientId) },
         select: {
           id: true,
           orderNumber: true,
@@ -266,11 +276,6 @@ export async function GET(request: NextRequest) {
   ]);
   // «Ждёт цены»: which lines of an unpriced dealer order the studio still prices.
   const lineTotals = await cabinetUnpricedLineTotals(orders, user.studioCustomer?.isDealer === true);
-  const unreadMap = await getUnreadClientMessageCountMap(
-    orders.map((o) => o.id),
-    user.id,
-    "customer",
-  );
 
   return NextResponse.json({
     orders: orders.map(({ urgencyFee, urgencyByDealerAt, ...o }) => ({
@@ -308,6 +313,8 @@ export async function GET(request: NextRequest) {
       statuses: CLIENT_VISIBLE_STATUSES.filter((s) => statusesSeen.has(s)),
       /** Orders waiting for the customer's new layout (all of them, not just this page). */
       needsLayoutCount: all.filter(needsLayout).length,
+      /** Orders with unread studio messages (all pages): the «Новые сообщения» chip. */
+      unreadOrderCount: unreadMap.size,
     },
   });
 }

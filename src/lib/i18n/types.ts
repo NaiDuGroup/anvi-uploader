@@ -2148,6 +2148,13 @@ export interface TranslationDictionary {
     messageEdited: string;
     /** Toast + badge for new unread studio messages in the cabinet. */
     newMessageToast: string;
+    /** Toast: new studio messages in several orders at once («Новые сообщения в 3 заказах»). */
+    newMessagesInOrders: (orders: number) => string;
+    /** Order page banner: unread studio message(s), click scrolls to the chat. */
+    studioMessageBanner: (count: number) => string;
+    studioMessageBannerGo: string;
+    /** Orders list quick filter: orders with unread studio messages. */
+    filterUnreadMessages: string;
     unreadMessages: string;
     /** Per-file action buttons on the cabinet order detail screen. */
     orderFilePreview: string;
@@ -3220,6 +3227,8 @@ export interface TranslationDictionary {
     ) => string;
     /** Warning bullet when a design's aspect ratio drifted from its mug's print area. */
     sendMugSectionResultAspectWarnings: (count: number) => string;
+    /** Prints that got no label tab (no room on their sheet): sort them by the board. */
+    sendMugSectionResultUnlabeled: (count: number) => string;
   };
     /** Standalone workshop tools page (`/admin/workshop-batches`). */
   workshopBatches: {

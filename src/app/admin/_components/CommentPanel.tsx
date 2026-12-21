@@ -5,9 +5,11 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { MessageCircle, X, Send, Pencil, Trash2, Check, Reply } from "lucide-react";
+import { X, Send, Pencil, Trash2, Check, Reply, EyeOff } from "lucide-react";
+import { InternalCommentsIcon } from "@/components/discussions/channelIcons";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
+import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import { messagePreviewText, type AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
@@ -84,21 +86,7 @@ interface CommentMessage {
 
 type ReplyDraft = { id: string; userName: string; snippet: string; orderLineId: string | null };
 
-/** Mentionable staff, loaded once per page (the list rarely changes). */
-let staffCache: Promise<{ staff: MentionCandidate[]; meId: string | null }> | null = null;
-export function loadMentionableStaff() {
-  if (!staffCache) {
-    staffCache = fetch("/api/comments/mentionable")
-      .then((r) => (r.ok ? r.json() : { staff: [], meId: null }))
-      .catch(() => ({ staff: [], meId: null }));
-    // A failed load is retried on the next panel open.
-    void staffCache.then((d) => {
-      if (!d.staff?.length) staffCache = null;
-    });
-  }
-  return staffCache;
-}
-
+export { loadMentionableStaff };
 
 /** Message text with «@Имя» as gold chips. Plain React text nodes only — never HTML. */
 export function MentionText({
@@ -201,6 +189,10 @@ export default function CommentPanel({
   onActiveLineChange,
   lineRequest,
   hideThreadChips = false,
+  initialText = "",
+  initialFiles,
+  onInitialFilesTaken,
+  onTextChange,
 }: {
   orderId: string;
   orderNumber: number;
@@ -212,6 +204,14 @@ export default function CommentPanel({
   onActiveLineChange?: (lineId: string | null) => void;
   /** Входящие: «О заказе» lists the threads itself, so the chip row would only repeat it. */
   hideThreadChips?: boolean;
+  /** Draft to start with (moved here from the client chat by «Перенести в комментарии»). */
+  initialText?: string;
+  /** Photos moved from the client chat: attached (uploaded again) once on open. */
+  initialFiles?: readonly File[];
+  /** The panel took `initialFiles` (the page forgets them, so a reopen does not add them twice). */
+  onInitialFilesTaken?: () => void;
+  /** Every change of the typed text («» after a send): the page keeps a moved draft until it is sent or cleared. */
+  onTextChange?: (text: string) => void;
   /** Switch to a thread from outside (Входящие «О заказе» line); `n` changes per request. */
   lineRequest?: { lineId: string | null; n: number } | null;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
@@ -250,7 +250,7 @@ export default function CommentPanel({
   }>({ activeLine: initialLineId, lineIds: null, messages: [], reads: {}, meId: null });
   const [targetLine, setTargetLine] = useState<string | null>(initialLineId);
   const [threadBusy, setThreadBusy] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [sending, setSending] = useState(false);
   const locale = useLanguageStore((s) => s.locale);
   /** Why the last send / edit / delete failed (typed text and edit mode are kept). */
@@ -267,6 +267,16 @@ export default function CommentPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const editInputRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // A draft moved here from the client chat: ready to send, caret at the end.
+  useEffect(() => {
+    if (!initialText) return;
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+  }, [initialText]);
 
   // «Ответить» + «@» autocomplete.
   const [replyDraft, setReplyDraft] = useState<ReplyDraft | null>(null);
@@ -531,6 +541,32 @@ export default function CommentPanel({
   }, [editingId]);
 
   const photos = usePhotoDrafts({ orderId, channel: "comments", t: t.inbox });
+  // Photos moved from the client chat: attach them here once.
+  const initialFilesRef = useRef(initialFiles);
+  const onInitialFilesTakenRef = useRef(onInitialFilesTaken);
+  useEffect(() => {
+    onInitialFilesTakenRef.current = onInitialFilesTaken;
+  }, [onInitialFilesTaken]);
+  const addPhotoFiles = photos.addFiles;
+  useEffect(() => {
+    if (!initialFilesRef.current?.length) return;
+    // Next tick: a mount that is undone at once (React dev double mount) attaches nothing.
+    const timer = window.setTimeout(() => {
+      const files = initialFilesRef.current;
+      initialFilesRef.current = undefined;
+      if (!files?.length) return;
+      addPhotoFiles(files);
+      onInitialFilesTakenRef.current?.();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [addPhotoFiles]);
+  const onTextChangeRef = useRef(onTextChange);
+  useEffect(() => {
+    onTextChangeRef.current = onTextChange;
+  }, [onTextChange]);
+  useEffect(() => {
+    onTextChangeRef.current?.(text);
+  }, [text]);
   const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
   const canSend =
     (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
@@ -664,11 +700,18 @@ export default function CommentPanel({
           <PhotoViewer photos={viewer.photos} index={viewer.index} t={t.inbox} onClose={() => setViewer(null)} />
         ) : null}
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b bg-gray-50">
-          <div className="flex min-w-0 items-center gap-2">
-            <MessageCircle className="w-5 h-5 shrink-0 text-gray-500" />
-            <h2 className="truncate font-semibold text-gray-900">
-              {t.admin.comments} — #{String(orderNumber).padStart(4, "0")}
-            </h2>
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <InternalCommentsIcon className="w-5 h-5 shrink-0 text-gray-600" aria-hidden />
+              <h2 className="truncate font-semibold text-gray-900">
+                {t.admin.comments} — #{String(orderNumber).padStart(4, "0")}
+              </h2>
+            </div>
+            {/* The other conversation (client chat) is emerald and says «это видит клиент». */}
+            <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-gray-600" data-testid="internal-comments-strip">
+              <EyeOff className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {t.inbox.internalStrip}
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {headerExtra}

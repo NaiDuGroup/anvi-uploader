@@ -132,6 +132,8 @@ export interface RawOrder {
   dealerEditedAt?: string | null;
   /** The order's client is a dealer (`StudioCustomer.isDealer`). */
   isDealerOrder?: boolean;
+  /** Dealer orders: company (or person) name of the dealer, for the mug label tabs. */
+  dealerName?: string | null;
   /** «Без цены»: a dealer order the studio has not priced yet (cannot go to print). */
   noPrice?: boolean;
   /** Dealer urgency request (fee + waived), if any. */
@@ -949,6 +951,7 @@ export function groupLines(
         isPrio: order.isPrio,
         dealerEditedAt: order.dealerEditedAt ?? null,
         isDealerOrder: order.isDealerOrder === true,
+        ...(order.dealerName ? { dealerName: order.dealerName } : {}),
         noPrice: order.noPrice === true,
         dealerUrgency: order.dealerUrgency ?? null,
         unreadCommentCount: order.unreadCommentCount,

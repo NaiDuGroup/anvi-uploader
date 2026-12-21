@@ -21,7 +21,13 @@ export function StudioFlatProduct({
   magic,
   onReady,
   note,
-}: Pick<StudioLive3DProps, "kind" | "item" | "spec" | "doc" | "renderAssets" | "version" | "magic" | "onReady"> & { productColor: string; note: boolean }) {
+  centerMm,
+}: Pick<StudioLive3DProps, "kind" | "item" | "spec" | "doc" | "renderAssets" | "version" | "magic" | "onReady"> & {
+  productColor: string;
+  note: boolean;
+  /** Mug: the wrap point (mm) facing the viewer; default the middle. */
+  centerMm?: number;
+}) {
   const { lang } = useShopLang();
   const base: StudioProductLook = useStudioProductLook({ kind, item, variant: undefined, productColor });
   const assets = useStableAssets(renderAssets);
@@ -41,7 +47,7 @@ export function StudioFlatProduct({
     <div className="absolute inset-0 flex flex-col items-center gap-2 p-1" style={{ background: PICTURE_BG }} data-studio-flat-product>
       <div className="flex min-h-0 w-full flex-1 items-center justify-center" style={{ containerType: "size" }}>
         <div style={{ width: `min(100cqw, calc(100cqh * ${PICTURE_ASPECT[kind]}))` }}>
-          <StudioLivePicture doc={shown} spec={spec} assets={assets} look={look} version={version} label={studioStartT(lang)("previewAlt")} />
+          <StudioLivePicture doc={shown} spec={spec} assets={assets} look={look} version={version} label={studioStartT(lang)("previewAlt")} centerMm={centerMm} />
         </div>
       </div>
       {note ? <p className="m-0 px-3 pb-2 text-center text-xs font-semibold text-(--muted2)">{studioPreviewT(lang)("no3d")}</p> : null}

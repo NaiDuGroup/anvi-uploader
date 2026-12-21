@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { cabinetListedOrdersWhere } from "@/lib/cabinetOrderScope";
 
 /**
  * Per-order count of client-channel messages that are unread for `userId`.
@@ -37,24 +38,60 @@ export async function getUnreadClientMessageCountMap(
   return new Map(rows.map((r) => [r.order_id, Number(r.cnt)]));
 }
 
-/** Total unread studio messages across all of a customer's (non-deleted) orders. */
-export async function getTotalUnreadClientMessagesForCustomer(
+/** The newest unread studio message of one order (cabinet toast + order banner). Never who wrote it. */
+export type UnreadStudioOrder = {
+  orderId: string;
+  orderNumber: number;
+  /** Text of the newest unread studio message ("" for a photo-only one). */
+  text: string;
+  photoCount: number;
+  /** ISO time of that message. */
+  createdAt: string;
+  /** Unread studio messages in the order. */
+  count: number;
+};
+
+/**
+ * Per order of the customer: the newest unread studio message + how many are
+ * unread (staff authors only, newer than the reader's watermark). Newest order
+ * first. Only orders the cabinet list shows ({@link cabinetListedOrdersWhere}),
+ * so the badge, the list chip / filter and the notices agree. Internal staff
+ * comments live in another table and never appear here.
+ */
+export async function getUnreadStudioMessagesByOrder(
   studioCustomerId: string,
   userId: string,
-): Promise<number> {
-  const rows = await prisma.$queryRaw<Array<{ cnt: bigint }>>(
+): Promise<UnreadStudioOrder[]> {
+  const orders = await prisma.order.findMany({ where: cabinetListedOrdersWhere(studioCustomerId), select: { id: true } });
+  if (orders.length === 0) return [];
+  const orderIds = orders.map((o) => o.id);
+  const rows = await prisma.$queryRaw<
+    Array<{ order_id: string; order_number: number; text: string; created_at: Date; photo_count: bigint; cnt: bigint }>
+  >(
     Prisma.sql`
-      SELECT COUNT(*)::bigint AS cnt
+      SELECT DISTINCT ON (m.order_id)
+             m.order_id, o.order_number, m.text, m.created_at,
+             (SELECT COUNT(*) FROM message_attachments a WHERE a.client_message_id = m.id)::bigint AS photo_count,
+             COUNT(*) OVER (PARTITION BY m.order_id)::bigint AS cnt
       FROM client_messages m
       JOIN orders o ON o.id = m.order_id
       JOIN users u ON u.id = m.user_id
       LEFT JOIN client_message_reads r
         ON r.order_id = m.order_id AND r.user_id = ${userId}
-      WHERE o.client_id = ${studioCustomerId}
-        AND o.deleted_at IS NULL
+      WHERE m.order_id = ANY(${orderIds})
         AND u.role <> 'customer'
         AND (r.read_at IS NULL OR m.created_at > r.read_at)
+      ORDER BY m.order_id, m.created_at DESC
     `,
   );
-  return rows.length > 0 ? Number(rows[0].cnt) : 0;
+  return rows
+    .map((r) => ({
+      orderId: r.order_id,
+      orderNumber: r.order_number,
+      text: r.text,
+      photoCount: Number(r.photo_count),
+      createdAt: r.created_at.toISOString(),
+      count: Number(r.cnt),
+    }))
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
 }

@@ -38,6 +38,14 @@ const LEGACY_STATUS_FILTERS: Record<string, readonly ClientVisibleStatus[]> = {
 /** `status=needsLayout`: only orders with a «Нужен макет» line (the cabinet banner links here). */
 export const CABINET_NEEDS_LAYOUT_FILTER = "needsLayout";
 
+/** `status=unread`: only orders with unread studio messages (the «Новые сообщения в N заказах» toast links here). */
+export const CABINET_UNREAD_FILTER = "unread";
+
+/** Link of a cabinet notice to one order's chat (the page scrolls to it). */
+export function cabinetOrderChatHref(orderId: string): string {
+  return `/cabinet/orders/${orderId}#order-chat`;
+}
+
 export function cabinetStatusFilterMembers(raw: string | null | undefined): readonly ClientVisibleStatus[] | null {
   if (!raw) return null;
   if (raw === CABINET_PICKUP_FILTER) return CABINET_PICKUP_STATUSES;
