@@ -124,7 +124,8 @@ describe("sheets", () => {
 
 // ─── The PDF itself ─────────────────────────────────────────────────────────
 
-describe("the PDF of the «Коврики» button", () => {
+// Draws whole 300 dpi sheets: over the default 5 s on a busy machine.
+describe("the PDF of the «Коврики» button", { timeout: 30_000 }, () => {
   let restore: () => void;
   beforeAll(() => {
     restore = installSheetCanvas();
