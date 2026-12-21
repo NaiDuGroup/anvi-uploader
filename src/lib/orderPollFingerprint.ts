@@ -14,6 +14,9 @@ export interface PollFingerprintOrder {
   needsProcurement?: boolean | null;
   commentCount?: number | null;
   unreadCommentCount?: number | null;
+  /** Client chat badge: all messages / unread for the reader. */
+  clientMessageCount?: number | null;
+  unreadClientMessageCount?: number | null;
   /** Red «@» chip: an unseen mention of the reader. */
   hasUnseenMention?: boolean | null;
   /** «Ветка · N» / «Решено» chips on line cards. */
@@ -67,7 +70,7 @@ export function orderPollFingerprint(list: readonly PollFingerprintOrder[]): str
   return list
     .map(
       (o) =>
-        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}${o.hasUnseenMention ? "@" : ""}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}:${threadsPart(o)}`,
+        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}${o.hasUnseenMention ? "@" : ""}:${o.clientMessageCount ?? ""}/${o.unreadClientMessageCount ?? ""}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}:${threadsPart(o)}`,
     )
     .join("|");
 }

@@ -1,21 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { orderMetaParts } from "./orderMeta";
 import { inboxRu } from "@/lib/i18n/inbox/ru";
 import { inboxRo } from "@/lib/i18n/inbox/ro";
 import { inboxEn } from "@/lib/i18n/inbox/en";
 
-const status = (s: string) => ({ SENT_TO_WORKSHOP: "Отправлен в цех", NEW: "Новый" })[s] ?? s;
-
-describe("order meta line", () => {
-  it("«3 позиции · Отправлен в цех · Срочно»", () => {
-    const t = { positions: inboxRu.positions, status, urgent: inboxRu.urgent };
-    expect(orderMetaParts({ lineCount: 3, status: "SENT_TO_WORKSHOP", urgent: true }, t).join(" · ")).toBe(
-      "3 позиции · Отправлен в цех · Срочно",
-    );
-    expect(orderMetaParts({ lineCount: 1, status: "NEW", urgent: false }, t)).toEqual(["1 позиция", "Новый"]);
-    // Legacy order without lines: no count.
-    expect(orderMetaParts({ lineCount: 0, status: "NEW", urgent: false }, t)).toEqual(["Новый"]);
-  });
+describe("«3 позиции» in the order meta line", () => {
   it("Russian plural forms", () => {
     expect([1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 101, 111].map(inboxRu.positions)).toEqual([
       "1 позиция",

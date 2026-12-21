@@ -3,10 +3,10 @@ import type { OrderStatus } from "./validations";
 /**
  * How the admin orders list picks one page (see `fetchOrdersData`).
  *
- * The list order is: 🔥 first, then unread comments (live orders only), then
- * the status bucket (NEW / IN_PROGRESS → other live → DELIVERED), then newest
- * first, then `id` (a stable tie-break). A DELIVERED order is never unread and
- * always in the last bucket, so among DELIVERED orders the order is simply
+ * The list order is: 🔥 first, then the status bucket (NEW / IN_PROGRESS →
+ * other live → DELIVERED), then newest first, then `id` (a stable tie-break).
+ * Comments never change it: a new message must not move a row. A DELIVERED
+ * order is always in the last bucket, so among DELIVERED orders it is simply
  * «🔥 first, then newest». That lets the page come from a small candidate set:
  *
  * - every filtered live (non-DELIVERED) order — a few hundred at most;

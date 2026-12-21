@@ -4,12 +4,19 @@ import { replySnippet } from "./mentions";
 import type { ThreadLine } from "./threads";
 import type { OrderMeta } from "./orderMeta";
 import { loadThreadLinesForOrders } from "./threadsDb";
+import { seesWaitingClients, type AudienceReason, type AudienceUser } from "./audience";
+import { DISCUSSION_DAYS, forMeCte, reasonsFromFlags, type ForMeFlags } from "./audienceDb";
+
+export { seesWaitingClients };
 
 /**
  * «Входящие» (/admin/inbox): what needs the reader's attention across orders.
  *
- * - mentions — «Меня упомянули»: unseen first, then recently seen (30 days);
- * - dealers  — «Дилеры ждут ответа»: the order's latest client-chat message is
+ * - me       — «Для меня» (default): one row per order with a message for the
+ *              reader (the rule of `audience.ts`), unread first, then recently
+ *              seen (30 days);
+ * - mentions — «Меня отметили»: by time (30 days);
+ * - dealers  — «Клиенты ждут»: the order's latest client-chat message is
  *              from the client (no studio reply after it), oldest wait first;
  *              live orders only (not delivered, cancelled or deleted). Any
  *              cabinet client, dealers get a chip. Not for the workshop role
@@ -21,10 +28,10 @@ import { loadThreadLinesForOrders } from "./threadsDb";
  * Every query is bounded by {@link INBOX_DAYS} and the indexes on
  * comment_mentions(user_id, …) / client_messages(created_at).
  */
-export const INBOX_DAYS = 30;
+export const INBOX_DAYS = DISCUSSION_DAYS;
 export const INBOX_LIMIT = 100;
 
-export type InboxTab = "mentions" | "dealers" | "unread";
+export type InboxTab = "me" | "mentions" | "dealers" | "unread";
 
 export type InboxItem = {
   key: string;
@@ -32,7 +39,7 @@ export type InboxItem = {
   orderId: string;
   orderNumber: number;
   clientName: string | null;
-  /** «3 позиции · Отправлен в цех · Срочно» under the row (`orderMetaParts`). */
+  /** «3 позиции · Отправлен в цех · Срочно» under the row. */
   orderMeta?: OrderMeta;
   isDealerOrder: boolean;
   /** Which thread the row opens. */
@@ -49,7 +56,11 @@ export type InboxItem = {
   unread: boolean;
   unreadComments: number;
   unreadClientMessages: number;
-  /** «Меня упомянули»: mentions of the reader in this order (one row per order). */
+  /** «Для меня»: why the message shown is for the reader, most personal first. */
+  reasons?: AudienceReason[];
+  /** «Для меня»: the client waits for an answer since (ISO; null = nobody waits). */
+  waitingSince?: string | null;
+  /** «Меня отметили»: mentions of the reader in this order (one row per order). */
   mentionCount?: number;
   /** Thread of the message shown (a line of the order) — the row opens it. */
   orderLineId?: string | null;
@@ -57,7 +68,38 @@ export type InboxItem = {
   line?: ThreadLine | null;
 };
 
-export type InboxCounts = { mentions: number; dealers: number };
+export type InboxCounts = {
+  /** «Для меня»: orders with something unread for the reader (nav counter, the only red one). */
+  me: number;
+  mentions: number;
+  dealers: number;
+};
+
+/** An unread message for the reader, as the notice in the corner shows it. */
+export type InboxNotice = {
+  /** Message id. */
+  id: string;
+  channel: "comments" | "client";
+  orderId: string;
+  orderNumber: number;
+  clientName: string | null;
+  orderLineId: string | null;
+  authorName: string;
+  authorRole: string;
+  /** Message text ("" for a photo-only message). */
+  snippet: string;
+  photoCount: number;
+  /** ISO time it became a notice (a client's message is escalated 30 minutes later). */
+  at: string;
+  reasons: AudienceReason[];
+};
+
+/** `/api/inbox/counts`: the counters + the newest unread messages for the reader, one light answer. */
+export type InboxPulse = InboxCounts & {
+  notices: InboxNotice[];
+  /** Server time of the answer (ISO): the next poll shows only what came later. */
+  now: string;
+};
 
 function since(now: Date): Date {
   return new Date(now.getTime() - INBOX_DAYS * 24 * 60 * 60 * 1000);
@@ -102,7 +144,7 @@ type MentionRow = {
 };
 
 /**
- * «Меня упомянули»: one row per order (the thread), newest mention first. The
+ * «Меня отметили»: one row per order (the thread), newest mention first. The
  * row shows the newest mention, how many there are and whether any is unseen.
  * The order never depends on seen / unseen, so a row does not jump away
  * while the reader looks at it.
@@ -186,14 +228,7 @@ export async function inboxMentions(userId: string, now = new Date()): Promise<I
       },
     },
   });
-  const items = groupMentionRows(rows).slice(0, INBOX_LIMIT);
-  // «#14950 · Строка 2 · Кружка»: the line of the newest mention.
-  const withLine = items.filter((i) => i.orderLineId);
-  if (withLine.length > 0) {
-    const lines = await loadThreadLinesForOrders([...new Set(withLine.map((i) => i.orderId))]);
-    for (const i of withLine) i.line = lines.get(i.orderId)?.find((l) => l.id === i.orderLineId) ?? null;
-  }
-  return items;
+  return withThreadLines(groupMentionRows(rows).slice(0, INBOX_LIMIT));
 }
 
 type DealerRow = {
@@ -377,23 +412,198 @@ export async function inboxUnread(userId: string, now = new Date()): Promise<Inb
   return out;
 }
 
-/** The workshop does not answer clients: no «Дилеры ждут ответа» tab or count for them. */
-export function seesWaitingClients(role: string): boolean {
-  return role !== "workshop";
+type ForMeRow = ForMeFlags & {
+  id: string;
+  channel: "comments" | "client";
+  order_id: string;
+  order_line_id: string | null;
+  text: string;
+  created_at: Date;
+  notice_at: Date;
+  unread: boolean;
+  waiting_since: Date | null;
+  photo_count: number;
+  author_name: string;
+  author_role: string;
+  order_number: number;
+  client_name: string | null;
+};
+
+/** Text, author, photos and order of the `fm` rows picked by `p` (a CTE / subquery alias). */
+const FOR_ME_ROW_SQL = Prisma.sql`
+  p.*, COALESCE(tc.text, tm.text, '') AS text,
+  (SELECT COUNT(*)::int FROM message_attachments a
+    WHERE (p.channel = 'comments' AND a.comment_id = p.id) OR (p.channel = 'client' AND a.client_message_id = p.id)) AS photo_count,
+  COALESCE(au.display_name, au.name) AS author_name, au.role AS author_role,
+  o.order_number, ${CLIENT_NAME_SQL} AS client_name`;
+const FOR_ME_JOINS_SQL = Prisma.sql`
+  LEFT JOIN comments tc ON p.channel = 'comments' AND tc.id = p.id
+  LEFT JOIN client_messages tm ON p.channel = 'client' AND tm.id = p.id
+  JOIN users au ON au.id = p.author_id
+  JOIN orders o ON o.id = p.order_id
+  LEFT JOIN clients sc ON sc.id = o.client_id`;
+
+/**
+ * «Для меня»: one row per order — its newest unread message for the reader,
+ * else the newest one they have seen. Unread orders first, each part newest first.
+ */
+export async function inboxForMe(reader: AudienceUser, now = new Date()): Promise<InboxItem[]> {
+  const rows = await prisma.$queryRaw<
+    Array<
+      ForMeRow & {
+        is_dealer: boolean | null;
+        order_status: string;
+        urgent: boolean;
+        line_count: number;
+        unread_comments: bigint;
+        unread_client: bigint;
+        unread_mention: boolean;
+      }
+    >
+  >(Prisma.sql`
+    ${forMeCte(reader, now, { unreadOnly: false })},
+    picked AS (
+      SELECT DISTINCT ON (fm.order_id) fm.*
+      FROM fm ORDER BY fm.order_id, fm.unread DESC, fm.created_at DESC, fm.id
+    ),
+    p AS (
+      SELECT * FROM picked ORDER BY unread DESC, created_at DESC, id LIMIT ${INBOX_LIMIT}
+    ),
+    sums AS (
+      SELECT order_id,
+             COUNT(*) FILTER (WHERE unread AND channel = 'comments')::bigint AS unread_comments,
+             COUNT(*) FILTER (WHERE unread AND channel = 'client')::bigint AS unread_client,
+             bool_or(unread AND mentioned AND NOT replied) AS unread_mention
+      FROM fm GROUP BY order_id
+    )
+    SELECT ${FOR_ME_ROW_SQL}, ${ORDER_META_SQL}, sc.is_dealer,
+           s.unread_comments, s.unread_client, s.unread_mention
+    FROM p
+    JOIN sums s ON s.order_id = p.order_id
+    ${FOR_ME_JOINS_SQL}
+    ORDER BY p.unread DESC, p.created_at DESC, p.id
+  `);
+  const items = rows.map((r): InboxItem => {
+    const reasons = reasonsFromFlags(r);
+    return {
+      key: `me:${r.order_id}`,
+      tab: "me",
+      orderId: r.order_id,
+      orderNumber: r.order_number,
+      clientName: r.client_name,
+      isDealerOrder: r.is_dealer === true,
+      orderMeta: { lineCount: Number(r.line_count ?? 0), status: r.order_status, urgent: r.urgent === true },
+      channel: r.channel,
+      authorName: r.author_name,
+      authorRole: r.author_role,
+      snippet: replySnippet(r.text, 140),
+      photoCount: Number(r.photo_count ?? 0),
+      at: r.created_at.toISOString(),
+      unread: r.unread,
+      unreadComments: Number(r.unread_comments),
+      unreadClientMessages: Number(r.unread_client),
+      // An older unread @mention under a newer message is still the main reason.
+      reasons: r.unread_mention && !reasons.includes("mention") ? ["mention", ...reasons] : reasons,
+      waitingSince: seesWaitingClients(reader.role) && r.order_status !== "DELIVERED" ? (r.waiting_since?.toISOString() ?? null) : null,
+      orderLineId: r.order_line_id,
+    };
+  });
+  return withThreadLines(items);
+}
+
+/** «#14950 · Строка 2 · Кружка»: the line of the message shown. */
+async function withThreadLines(items: InboxItem[]): Promise<InboxItem[]> {
+  const withLine = items.filter((i) => i.orderLineId);
+  if (withLine.length > 0) {
+    const lines = await loadThreadLinesForOrders([...new Set(withLine.map((i) => i.orderId))]);
+    for (const i of withLine) i.line = lines.get(i.orderId)?.find((l) => l.id === i.orderLineId) ?? null;
+  }
+  return items;
+}
+
+/** The newest unread messages of one answer: enough to say «и ещё N». */
+export const NOTICE_LIMIT = 20;
+
+/**
+ * The poll of the admin shell: counters and the newest unread messages for the
+ * reader. `mentions` / `dealers` are the grey counters of the other tabs.
+ */
+export async function inboxPulse(reader: AudienceUser, now = new Date()): Promise<InboxPulse> {
+  const [rows, mentions, dealerRows] = await Promise.all([
+    prisma.$queryRaw<Array<ForMeRow & { orders_total: bigint }>>(Prisma.sql`
+      ${forMeCte(reader, now, { unreadOnly: true })},
+      p AS (
+        SELECT * FROM fm WHERE unread ORDER BY notice_at DESC, id LIMIT ${NOTICE_LIMIT}
+      )
+      SELECT ${FOR_ME_ROW_SQL},
+             (SELECT COUNT(DISTINCT order_id) FROM fm WHERE unread)::bigint AS orders_total
+      FROM p
+      ${FOR_ME_JOINS_SQL}
+      ORDER BY p.notice_at DESC, p.id
+    `),
+    prisma.commentMention.count({
+      where: { userId: reader.id, seenAt: null, comment: { order: { deletedAt: null } } },
+    }),
+    seesWaitingClients(reader.role)
+      ? prisma.$queryRaw<Array<{ n: bigint }>>(dealersWaitingSql(reader.id, now, true))
+      : Promise.resolve([{ n: BigInt(0) }]),
+  ]);
+  return {
+    me: Number(rows[0]?.orders_total ?? 0),
+    mentions,
+    dealers: Number(dealerRows[0]?.n ?? 0),
+    now: now.toISOString(),
+    notices: rows.map((r) => ({
+      id: r.id,
+      channel: r.channel,
+      orderId: r.order_id,
+      orderNumber: r.order_number,
+      clientName: r.client_name,
+      orderLineId: r.order_line_id,
+      authorName: r.author_name,
+      authorRole: r.author_role,
+      snippet: replySnippet(r.text, 140),
+      photoCount: Number(r.photo_count ?? 0),
+      at: r.notice_at.toISOString(),
+      reasons: reasonsFromFlags(r),
+    })),
+  };
 }
 
 /**
- * Nav counter: unseen mentions + client messages that wait for an answer and I
- * have not read (the latter not for the workshop role).
+ * «Отметить всё прочитанным»: every live order with something unread for the
+ * user — internal comments, clients' messages, @mentions. Read receipts are not
+ * touched: nobody looked at these messages.
  */
-export async function inboxCounts(userId: string, role: string, now = new Date()): Promise<InboxCounts> {
-  const [mentions, dealerRows] = await Promise.all([
-    prisma.commentMention.count({
-      where: { userId, seenAt: null, comment: { order: { deletedAt: null } } },
+export async function markEverythingRead(userId: string, now = new Date()): Promise<void> {
+  await prisma.$transaction([
+    prisma.$executeRaw`
+      INSERT INTO comment_reads (id, order_id, user_id, read_at)
+      SELECT gen_random_uuid(), x.order_id, ${userId}, ${now}
+      FROM (
+        SELECT DISTINCT c.order_id
+        FROM comments c
+        JOIN orders o ON o.id = c.order_id AND o.deleted_at IS NULL
+        LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${userId}
+        WHERE cr.read_at IS NULL OR c.created_at > cr.read_at
+      ) x
+      ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = EXCLUDED.read_at
+    `,
+    prisma.$executeRaw`
+      INSERT INTO client_message_reads (id, order_id, user_id, read_at)
+      SELECT gen_random_uuid(), x.order_id, ${userId}, ${now}
+      FROM (
+        SELECT DISTINCT m.order_id
+        FROM client_messages m
+        JOIN orders o ON o.id = m.order_id AND o.deleted_at IS NULL
+        LEFT JOIN client_message_reads r ON r.order_id = m.order_id AND r.user_id = ${userId}
+        WHERE r.read_at IS NULL OR m.created_at > r.read_at
+      ) x
+      ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = EXCLUDED.read_at
+    `,
+    prisma.commentMention.updateMany({
+      where: { userId, seenAt: null, createdAt: { lte: now } },
+      data: { seenAt: now },
     }),
-    seesWaitingClients(role)
-      ? prisma.$queryRaw<Array<{ n: bigint }>>(dealersWaitingSql(userId, now, true))
-      : Promise.resolve([{ n: BigInt(0) }]),
   ]);
-  return { mentions, dealers: Number(dealerRows[0]?.n ?? 0) };
 }

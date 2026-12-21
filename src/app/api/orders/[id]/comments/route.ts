@@ -22,6 +22,7 @@ import {
 } from "@/lib/comments/threadsDb";
 import { loadFirstSeen, loadThreadReadRows, moveThreadWatermark, toThreadReads } from "@/lib/comments/readReceiptsDb";
 import { newestCreatedAt, WHOLE_ORDER_THREAD_KEY } from "@/lib/comments/readReceipts";
+import { orderInWorkshop, type AudienceOrder } from "@/lib/comments/audience";
 
 /** Last message of each thread + every message with mentions (sorted oldest first in, any order out). */
 function receiptCandidates<T extends { id: string; createdAt: Date; orderLineId: string | null; mentions: unknown[] }>(
@@ -55,8 +56,10 @@ const commentSchema = z.object({
 
 /**
  * GET — the order's staff discussion. `?threads=1` answers
- * `{ comments, lines, events, reads }` (line threads, «Решено» log, read
- * receipts per thread) instead of the bare list of messages.
+ * `{ comments, lines, events, reads, audience, readBefore }` (line threads,
+ * «Решено» log, read receipts per thread, what «Получат» needs, the reader's
+ * watermark before this load for the «Новое» divider) instead of the bare list
+ * of messages.
  *
  * `?view=<lineId|all>[&through=<iso>]` (sent only while someone is looking
  * at the panel, see `readerIsAttending`): the reader has SEEN that thread up
@@ -81,12 +84,15 @@ export async function GET(
   const throughParam = request.nextUrl.searchParams.get("through");
   const throughCap = throughParam && Number.isFinite(Date.parse(throughParam)) ? new Date(throughParam) : null;
 
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, deletedAt: true } });
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, deletedAt: true, createdBy: true, sentToWorkshopBy: true, isWorkshop: true, status: true },
+  });
   if (!order || order.deletedAt) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  const [comments, lines, readRows, events] = await Promise.all([
+  const [comments, lines, readRows, events, chatWriters, myRead] = await Promise.all([
     prisma.comment.findMany({
       where: { orderId },
       include: COMMENT_DTO_INCLUDE,
@@ -95,6 +101,12 @@ export async function GET(
     withThreads || (view && view !== "all") ? loadThreadLines(orderId) : Promise.resolve(null),
     withThreads || view ? loadThreadReadRows(orderId) : Promise.resolve([]),
     withThreads ? loadThreadEvents(orderId) : Promise.resolve([]),
+    withThreads
+      ? prisma.clientMessage.findMany({ where: { orderId }, distinct: ["userId"], select: { userId: true } })
+      : Promise.resolve([]),
+    withThreads
+      ? prisma.commentRead.findUnique({ where: { orderId_userId: { orderId, userId: user.id } }, select: { readAt: true } })
+      : Promise.resolve(null),
   ]);
   const deletedNames = await deletedReplyAuthorNames(comments);
 
@@ -136,7 +148,22 @@ export async function GET(
         { threadKey: move.threadKey, userId: user.id, seenThrough: move.seenThrough, readAt: move.at },
       ]
     : readRows;
-  return NextResponse.json({ comments: dtos, lines: lines ?? [], events, reads: toThreadReads(rows), firstSeen });
+  const audience: AudienceOrder = {
+    createdBy: order.createdBy,
+    sentToWorkshopBy: order.sentToWorkshopBy,
+    inWorkshop: orderInWorkshop(order),
+    writerIds: [...new Set([...comments, ...chatWriters].map((w) => w.userId))],
+    mentionedIds: [...new Set(comments.flatMap((c) => c.mentions.map((m) => m.userId)))],
+  };
+  return NextResponse.json({
+    comments: dtos,
+    lines: lines ?? [],
+    events,
+    reads: toThreadReads(rows),
+    firstSeen,
+    audience,
+    readBefore: myRead?.readAt ?? null,
+  });
 }
 
 export async function POST(

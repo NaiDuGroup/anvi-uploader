@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { inboxCounts } from "@/lib/comments/inbox";
+import { inboxPulse } from "@/lib/comments/inbox";
 
-/** Red counter on «Входящие»: unseen mentions + unread client messages waiting for an answer. */
+/**
+ * The admin shell's poll (every 20 s while someone is at the screen): counters
+ * of «Входящие» and the newest unread messages FOR the reader (notice in the corner).
+ */
 export async function GET() {
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  return NextResponse.json(await inboxCounts(user.id, user.role), { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(await inboxPulse(user), { headers: { "Cache-Control": "no-store" } });
 }

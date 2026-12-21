@@ -7,17 +7,14 @@ interface Row {
   isPrio: boolean;
   status: OrderStatus;
   createdAt: number;
-  unread: boolean;
 }
 
 const bucket = (s: OrderStatus) => (s === "NEW" || s === "IN_PROGRESS" ? 0 : s === "DELIVERED" ? 2 : 1);
 
-/** The list key in `fetchOrdersData` (unread only counts for live orders). */
+/** The list key in `fetchOrdersData` (comments are not part of it). */
 function compare(a: Row, b: Row): number {
-  const unread = (r: Row) => r.status !== "DELIVERED" && r.unread;
   return (
     Number(b.isPrio) - Number(a.isPrio) ||
-    Number(unread(b)) - Number(unread(a)) ||
     bucket(a.status) - bucket(b.status) ||
     b.createdAt - a.createdAt ||
     (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
@@ -101,7 +98,6 @@ describe("orderListPagePlan", () => {
           status: delivered ? "DELIVERED" : STATUSES[Math.floor(r() * STATUSES.length)]!,
           // Few distinct timestamps so created_at ties happen and `id` decides.
           createdAt: Math.floor(r() * 60),
-          unread: r() < 0.2,
         });
       }
       const deliveredTotal = rows.filter((r) => r.status === "DELIVERED").length;

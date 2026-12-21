@@ -25,8 +25,9 @@ function parseCap(v: unknown): Date | null {
  *   unread badge, the receipt watermark moves to the newest message shown.
  *   `?seen=0`: the panel is not looked at — nothing is marked read.
  *   No `seen` (old clients): only the unread badge, as before.
- * - `?receipt=1`: answers `{ messages, receipt }`; `receipt` = when the client
- *   first saw the last studio message (`null` when the client has no cabinet).
+ * - `?receipt=1`: answers `{ messages, receipt, readBefore }`; `receipt` = when
+ *   the client first saw the last studio message (`null` when the client has no
+ *   cabinet), `readBefore` = the reader's watermark before this load («Новое»).
  */
 export async function GET(
   request: NextRequest,
@@ -48,14 +49,19 @@ export async function GET(
 
   // Taken before the messages are loaded: a message committed meanwhile is never counted as read.
   const readAt = new Date();
-  const messages = await prisma.clientMessage.findMany({
-    where: { orderId },
-    include: clientMessageUserInclude,
-    orderBy: { createdAt: "asc" },
-  });
+  const wantReceipt = sp.get("receipt") === "1";
+  const [messages, myRead] = await Promise.all([
+    prisma.clientMessage.findMany({
+      where: { orderId },
+      include: clientMessageUserInclude,
+      orderBy: { createdAt: "asc" },
+    }),
+    wantReceipt
+      ? prisma.clientMessageRead.findUnique({ where: { orderId_userId: { orderId, userId: user.id } }, select: { readAt: true } })
+      : Promise.resolve(null),
+  ]);
 
   const dtos = messages.map((m) => serializeClientMessage(m, user.id));
-  const wantReceipt = sp.get("receipt") === "1";
   const targetId = lastMessageId(dtos, (m) => m.isStaff);
   const target = messages.find((m) => m.id === targetId) ?? null;
   const [, receipt, hasCabinet] = await Promise.all([
@@ -72,7 +78,7 @@ export async function GET(
   ]);
 
   if (!wantReceipt) return NextResponse.json(dtos);
-  return NextResponse.json({ messages: dtos, receipt: hasCabinet ? receipt : null });
+  return NextResponse.json({ messages: dtos, receipt: hasCabinet ? receipt : null, readBefore: myRead?.readAt ?? null });
 }
 
 export async function POST(

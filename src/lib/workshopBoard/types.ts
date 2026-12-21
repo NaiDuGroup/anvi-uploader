@@ -373,6 +373,7 @@ export interface WorkshopBoardLine {
   noPrice?: boolean;
   /** «срочно по заявке дилера · +50 лей» (null = no dealer request). */
   dealerUrgency?: { feeMdl: number; waived: boolean } | null;
+  /** Unread comments FOR the reader (`comments/audience.ts`): red badge; else grey `commentCount`. */
   unreadCommentCount: number;
   /** Red «@» chip: the reader has an unseen mention in this order's comments. */
   hasUnseenMention?: boolean;

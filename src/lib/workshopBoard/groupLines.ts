@@ -695,7 +695,7 @@ function sectionProductType(key: BoardSectionKey): ProductType {
   return key === "uv_dtf" ? "uv_print" : key;
 }
 
-/** Sort lines within a group: prio → unread → line status bucket → createdAt desc */
+/** Sort lines within a group: prio → line status bucket → createdAt desc (comments never move a card) */
 const STATUS_SORT_ORDER: Record<string, number> = {
   SENT_TO_WORKSHOP: 0,
   WORKSHOP_PRINTING: 1,
@@ -723,9 +723,6 @@ function sortLines(lines: WorkshopBoardLine[], now: Date = new Date()): Workshop
       if (d !== 0) return d;
     }
     if (a.isPrio !== b.isPrio) return a.isPrio ? -1 : 1;
-    const aUnread = a.unreadCommentCount > 0 ? 0 : 1;
-    const bUnread = b.unreadCommentCount > 0 ? 0 : 1;
-    if (aUnread !== bUnread) return aUnread - bUnread;
     // The line's own status in the workshop phase (a waiting mug of an order
     // whose banner prints sorts with the waiting work).
     const aSt = STATUS_SORT_ORDER[boardLineStatus(a.status, a.lineStatus)] ?? 99;
@@ -860,7 +857,7 @@ function makeAggregate(lines: WorkshopBoardLine[]): WorkshopBoardAggregate {
  *
  * Groups each `OrderLine` by `productType → material/SKU key`, then sorts
  * groups by descending line count (most work visible first) and lines within
- * each group by prio → unread → status → createdAt.
+ * each group by prio → status → createdAt.
  */
 export interface GroupLinesOptions {
   /** Current DTF film settings; defaults apply when omitted. */

@@ -22,6 +22,8 @@ export interface WorkshopOrderOverview {
     source: string;
     createdByName: string | null;
     sentToWorkshopByName: string | null;
+    /** «О заказе» only: last time the order was sent to the workshop (ISO), null = not in the log. */
+    sentToWorkshopAt?: string | null;
     dealerUrgency: { feeMdl: number; waived: boolean } | null;
     dealerEditedAt: string | null;
     /** The order's client is a dealer (`StudioCustomer.isDealer`): «Дилер» chip. */
