@@ -14,9 +14,9 @@
  * the sheet in the attributes below.
  */
 
-import { PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE, XMAS_BALLS_CATEGORY_CODE } from "./sublimationConstants";
+import { MOUSE_PADS_CATEGORY_CODE, PILLOWS_CATEGORY_CODE, PUZZLES_CATEGORY_CODE, XMAS_BALLS_CATEGORY_CODE } from "./sublimationConstants";
 
-export type FlatSheetKind = "pillow" | "puzzle" | "xmas_ball";
+export type FlatSheetKind = "pillow" | "puzzle" | "xmas_ball" | "mouse_pad";
 
 /** Flat-sheet products printed at the exact size of their print file (`sizing: "exact"`). */
 export type ExactFlatSheetKind = Exclude<FlatSheetKind, "pillow">;
@@ -31,13 +31,20 @@ export interface FlatSheetProfile {
   sizing: "artwork" | "exact";
   /** A dealer's line without a dealer price on the card waits for the studio's price («Ждёт цены»). */
   dealerPriceRequired: boolean;
+  /**
+   * `free`: a picture of any proportions is taken, cut to fill or fitted with white fields (said);
+   * `exact`: a file of another size or other proportions is refused (`files/lineArtwork.ts`).
+   */
+  picture: "free" | "exact";
 }
 
 const PROFILES: readonly FlatSheetProfile[] = [
-  { categoryCode: PILLOWS_CATEGORY_CODE, kind: "pillow", sizing: "artwork", dealerPriceRequired: false },
-  { categoryCode: PUZZLES_CATEGORY_CODE, kind: "puzzle", sizing: "exact", dealerPriceRequired: true },
+  { categoryCode: PILLOWS_CATEGORY_CODE, kind: "pillow", sizing: "artwork", dealerPriceRequired: false, picture: "free" },
+  { categoryCode: PUZZLES_CATEGORY_CODE, kind: "puzzle", sizing: "exact", dealerPriceRequired: true, picture: "free" },
   // Christmas balls: insert Ø 50 + 2 mm bleed = 54 × 54 file on A4 (owner 2026-12-16).
-  { categoryCode: XMAS_BALLS_CATEGORY_CODE, kind: "xmas_ball", sizing: "exact", dealerPriceRequired: true },
+  { categoryCode: XMAS_BALLS_CATEGORY_CODE, kind: "xmas_ball", sizing: "exact", dealerPriceRequired: true, picture: "free" },
+  // Mouse pads: 23,5 × 19,5 + 2,5 mm bleed = 24 × 20 file (owner 2026-12-21).
+  { categoryCode: MOUSE_PADS_CATEGORY_CODE, kind: "mouse_pad", sizing: "exact", dealerPriceRequired: true, picture: "exact" },
 ];
 
 /** Flat-sheet profile of a stock category; null = not printed on a flat sheet (mugs, client items…). */
@@ -49,7 +56,7 @@ export function isFlatSheetCategory(categoryCode: string | null | undefined): bo
   return flatSheetProfile(categoryCode) != null;
 }
 
-/** Puzzles, Christmas balls: the print file has the card's size (blank + bleed). */
+/** Puzzles, Christmas balls, mouse pads: the print file has the card's size (blank + bleed). */
 export function exactFlatSheetKind(categoryCode: string | null | undefined): ExactFlatSheetKind | null {
   const p = flatSheetProfile(categoryCode);
   return p && p.sizing === "exact" && p.kind !== "pillow" ? p.kind : null;
@@ -57,6 +64,11 @@ export function exactFlatSheetKind(categoryCode: string | null | undefined): Exa
 
 export function isExactFlatSheetCategory(categoryCode: string | null | undefined): boolean {
   return exactFlatSheetKind(categoryCode) != null;
+}
+
+/** Flat-sheet products that take a picture of any proportions; the others follow the exact layout size rule. */
+export function takesAnyPicture(categoryCode: string | null | undefined): boolean {
+  return flatSheetProfile(categoryCode)?.picture === "free";
 }
 
 /** Categories printed at the exact size of their print file. */

@@ -4,7 +4,7 @@ import { BUSINESS_CARD_BLEED_CM } from "@/lib/businessCard/businessCardConstants
 import { LAYOUT_MIN_DPI } from "@/lib/imageDimensions";
 import { MUG_DEFAULT_PRINT, NOTEBOOK_DEFAULT_PRINT } from "@/lib/printDimensions";
 import { isSheetProductType, sheetFootprintFromTrim, sheetProductConfig } from "@/lib/sheetProduct/sheetProductConfig";
-import { isFlatSheetCategory } from "@/lib/sublimation/flatSheet";
+import { takesAnyPicture } from "@/lib/sublimation/flatSheet";
 import { uvZoneFilePaperType } from "@/lib/uv/uvConstants";
 import { printsAtRealSize } from "@/lib/sheetProduct/wholeSheet";
 import type { PrintSizeCm } from "./declaredPrintSize";
@@ -147,8 +147,8 @@ function sublimationRule(data: unknown): LineArtworkRule | null {
   const item = obj(d.item);
   // Pillows: any picture is fitted to the A3 sheet (never cropped); puzzles, Christmas balls: a picture of other
   // proportions is cut to fill or fitted whole with white fields, and the customer is told
-  // (`checkExactArtwork`). Their shape is free.
-  if (!item || isFlatSheetCategory(item.categoryCode as string | undefined)) return null;
+  // (`checkExactArtwork`). Their shape is free. A mouse pad's file is exact, as any other blank's.
+  if (!item || takesAnyPicture(item.categoryCode as string | undefined)) return null;
   const ps = obj(d.printSize);
   const size = ps ? sizeOf(ps.widthCm, ps.heightCm) : null;
   if (!size) return null;
@@ -356,14 +356,14 @@ export function uvDraftArtworkRule(
   return { size, otherZoneTags: draft.zones.slice(1).map((z) => uvZoneFilePaperType(z.id)), key: `uv:${item.id}:${sizeKey(size)}` };
 }
 
-/** A sublimation stock line being filled in: the card's print area (not pillows). */
+/** A sublimation stock line being filled in: the card's print area (not pillows, puzzles, Christmas balls). */
 export function sublimationDraftArtworkRule(
   draft: { source?: string; variantId: string | null } | null | undefined,
   items: readonly { id: string; categoryCode: string; printArea: PrintSizeCm | null }[],
 ): LineArtworkRule | null {
   if (!draft || (draft.source != null && draft.source !== "stock")) return null;
   const item = items.find((i) => i.id === draft.variantId);
-  if (!item?.printArea || isFlatSheetCategory(item.categoryCode)) return null;
+  if (!item?.printArea || takesAnyPicture(item.categoryCode)) return null;
   return { size: item.printArea, otherZoneTags: [], key: `subl:${item.id}:${sizeKey(item.printArea)}` };
 }
 

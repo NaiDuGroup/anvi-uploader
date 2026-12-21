@@ -70,7 +70,7 @@ export function puzzleCardDraftChanged(d: PuzzleCardDraft, attributes: unknown):
   return d.blankW !== was.blankW || d.blankH !== was.blankH || d.bleedMm !== was.bleedMm || d.sheet !== was.sheet;
 }
 
-/** «Пазл: размер и лист» («Ёлочный шар: вставка и лист») on the stock card. Sheet buttons, no native select. */
+/** «Пазл: размер и лист» («Ёлочный шар: вставка и лист», «Коврик: размер и лист») on the stock card. Sheet buttons, no native select. */
 export function PuzzleCardSection({
   draft,
   onChange,
@@ -82,7 +82,7 @@ export function PuzzleCardSection({
   onChange: (d: PuzzleCardDraft) => void;
   disabled: boolean;
   dealerPriceMissing: boolean;
-  /** Puzzles (default) or Christmas balls: whose words. */
+  /** Puzzles (default), Christmas balls or mouse pads: whose words. */
   kind?: ExactFlatSheetKind;
 }) {
   const { locale } = useLanguageStore();

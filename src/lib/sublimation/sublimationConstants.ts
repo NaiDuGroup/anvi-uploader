@@ -20,6 +20,12 @@ export const PUZZLES_CATEGORY_CODE = "puzzles";
  */
 export const XMAS_BALLS_CATEGORY_CODE = "xmas_balls";
 
+/**
+ * Category of the mouse pads (23,5 × 19,5 cm): print file = pad + 2,5 mm bleed = 24 × 20 cm,
+ * laid at its size on A4 / A3 sheets, like puzzles (`flatSheet.ts`).
+ */
+export const MOUSE_PADS_CATEGORY_CODE = "mouse_pads";
+
 export const SUBLIMATION_MAX_PIECES = 5000;
 
 /**

@@ -14,7 +14,7 @@ import { FLAT_SHEET_SIZES, exactFlatSheetKind } from "@/lib/sublimation/flatShee
  */
 export function SublimationBoardLineSummary({ facts }: { facts: SublimationLineFacts }) {
   const { t, locale } = useLanguageStore();
-  // Puzzles, Christmas balls: blank, print file and sheet.
+  // Puzzles, Christmas balls, mouse pads: blank, print file and sheet.
   const exactKind = exactFlatSheetKind(facts.categoryCode);
   const colorDot = facts.colorHex ? (
     <span

@@ -46,6 +46,7 @@ const CATEGORY_METHODS: Record<string, string[]> = {
   misc_goods: ["uv"],
   pillows: ["sublimation"],
   gift_sets: ["uv"],
+  mouse_pads: ["sublimation"],
   thermoses: ["uv"],
 };
 
@@ -333,6 +334,8 @@ describe("the checklist", () => {
     const only = (code: string, p: RowPatch = {}) => issuesOf(row("X", { code, attributes: {}, ...p }), l);
     expect(only("gift_sets")).toContain("gift_set");
     expect(only("socks")).toContain("socks");
+    // A complete mouse pad card still cannot be published: its shop page is a later step.
+    expect(only("mouse_pads", { attributes: { printWidthCm: 24, printHeightCm: 20 } })).toEqual(["mouse_pad"]);
     expect(only("other")).toContain("no_print_method");
     expect(only("ink", { kind: "consumable" })).toContain("not_a_product");
     expect(only("apparel", { nameRu: "Шорты THEMA", nameRo: "Pantaloni scurți", nameEn: "Shorts" })).toContain("apparel_kind");

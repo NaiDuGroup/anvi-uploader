@@ -89,7 +89,7 @@ function withSublimationFields(item: SublimationStockItemRow, json: UvStockItemJ
 }
 
 /**
- * A puzzle (or a Christmas ball) is printed at its exact file size: a card without a print size
+ * A puzzle (a Christmas ball, a mouse pad) is printed at its exact file size: a card without a print size
  * (the old «Пазл» / «Пазл магнитный» of the first migration) is never offered.
  */
 function offered(j: { categoryCode: string; printArea: unknown }): boolean {

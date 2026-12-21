@@ -13,7 +13,7 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, BookOpenText, Coffee, Layers, Package, Pencil, Puzzle, Square, TreePine } from "lucide-react";
+import { ArrowLeft, BookOpen, BookOpenText, Coffee, Layers, Mouse, Package, Pencil, Puzzle, Square, TreePine } from "lucide-react";
 import { exactSheetDict, puzzlesDict } from "@/lib/i18n/puzzles";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
@@ -43,9 +43,9 @@ const BookletA5LayoutTool = dynamic(
   { ssr: false },
 );
 
-type Tab = "notebook" | "pen" | "freepack" | "mug" | "booklet" | "pillow" | "puzzle" | "xmas_ball";
+type Tab = "notebook" | "pen" | "freepack" | "mug" | "booklet" | "pillow" | "puzzle" | "xmas_ball" | "mouse_pad";
 
-const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "booklet", "pillow", "puzzle", "xmas_ball"];
+const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "booklet", "pillow", "puzzle", "xmas_ball", "mouse_pad"];
 
 const TAB_ACCENT: Record<
   Tab,
@@ -86,6 +86,10 @@ const TAB_ACCENT: Record<
     icon: TreePine,
     active: "border-red-500 bg-red-50 text-red-900",
   },
+  mouse_pad: {
+    icon: Mouse,
+    active: "border-violet-500 bg-violet-50 text-violet-900",
+  },
 };
 
 export default function WorkshopBatchesClient() {
@@ -93,6 +97,7 @@ export default function WorkshopBatchesClient() {
   const s = t.workshopBatches;
   const puzzleText = puzzlesDict(locale).sheets;
   const ballText = exactSheetDict("xmas_ball", locale).sheets;
+  const padText = exactSheetDict("mouse_pad", locale).sheets;
 
   const [activeTab, setActiveTab] = useState<Tab>("notebook");
 
@@ -113,6 +118,7 @@ export default function WorkshopBatchesClient() {
     pillow: t.pillows.sheets.historyTab,
     puzzle: puzzleText.historyTab,
     xmas_ball: ballText.historyTab,
+    mouse_pad: padText.historyTab,
   };
 
   return (
@@ -275,6 +281,17 @@ export default function WorkshopBatchesClient() {
       >
         <p className="mb-4 max-w-[70ch] text-sm text-gray-600">{ballText.historyHint}</p>
         <WorkshopBatchHistoryList kind="xmas_ball" refreshKey={0} />
+      </section>
+
+      {/* Mouse pad panel: the sheets are assembled on the workshop board, here is their history */}
+      <section
+        role="tabpanel"
+        id="workshop-batches-panel-mouse_pad"
+        aria-labelledby="workshop-batches-tab-mouse_pad"
+        hidden={activeTab !== "mouse_pad"}
+      >
+        <p className="mb-4 max-w-[70ch] text-sm text-gray-600">{padText.historyHint}</p>
+        <WorkshopBatchHistoryList kind="mouse_pad" refreshKey={0} />
       </section>
     </main>
   );

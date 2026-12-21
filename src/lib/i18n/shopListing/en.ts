@@ -43,6 +43,7 @@ export const shopListingEn: ShopListingDictionary = {
     has_joined: "Other colours are already added to this item — detach them first",
     not_a_product: "this is a material or a consumable, not a product.",
     gift_set: "gift sets are not sold on the site yet.",
+    mouse_pad: "mouse pads are not sold on the site yet.",
     apparel_kind: "the site has no print places for this garment (it has them for T-shirts, polos and caps).",
     socks: "socks are not sold on the site yet.",
     print_method: "the site has no page for such an item with this print method.",

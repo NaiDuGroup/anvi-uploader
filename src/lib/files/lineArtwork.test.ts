@@ -135,6 +135,9 @@ describe("lineArtworkRule", () => {
     expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: data("pillows") })).toBeNull();
     // Puzzles fit any picture themselves (cut to fill or white fields, said to the customer).
     expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: data("puzzles") })).toBeNull();
+    expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: data("xmas_balls") })).toBeNull();
+    // A mouse pad lies on a flat sheet too, but its file must have the exact size.
+    expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: data("mouse_pads") })).not.toBeNull();
     expect(lineArtworkRule({ productType: "sublimation_print", sublimationLineData: { ...data("mugs", "client"), item: null } })).toBeNull();
   });
 
@@ -215,6 +218,7 @@ describe("rules while the wizard is filled in", () => {
     expect(sublimationDraftArtworkRule({ source: "stock", variantId: "v" }, items(SIZE, "mugs"))?.size).toEqual(SIZE);
     expect(sublimationDraftArtworkRule({ source: "stock", variantId: "v" }, items(SIZE, "pillows"))).toBeNull();
     expect(sublimationDraftArtworkRule({ source: "stock", variantId: "v" }, items(SIZE, "puzzles"))).toBeNull();
+    expect(sublimationDraftArtworkRule({ source: "stock", variantId: "v" }, items(SIZE, "mouse_pads"))).toMatchObject({ size: SIZE });
   });
 });
 
