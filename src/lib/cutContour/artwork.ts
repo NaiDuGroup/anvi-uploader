@@ -30,7 +30,7 @@ import { cutPixelBudget } from "./pixelBudget";
 
 const SHARP_OPTS = { limitInputPixels: false, failOn: "none" as const };
 /** Bump when the tracer's output changes (in-memory trace cache key). */
-const TRACE_VERSION = 4;
+const TRACE_VERSION = 5;
 /** Art proportions this far from the ordered size (3 %) are reported as stretched. */
 export const CUT_ASPECT_TOLERANCE = 0.03;
 
@@ -108,16 +108,23 @@ export function isSwapped(imgW: number, imgH: number, wMm: number, hMm: number):
 /** Sharp's (clockwise) angle of the turn of a swapped file into the ordered orientation: 90° counter-clockwise. */
 export const SWAP_TURN_DEG = 270;
 
+/** How a file is traced (mm). Everything here is part of the cache keys. */
+export interface CutTraceRequest {
+  offsetMm: number;
+  mergeGapMm?: number;
+  separate?: boolean;
+}
+
 export interface CutShapeRequest {
   /** The line's analytic cut line / sticker edge (piece-local mm): used as is, or as the fallback of a trace. */
   analyticCut: PathOp[];
   analyticEdge: PathOp[];
   /**
    * Trace the artwork with this offset (mm, + inward, − outward = white border);
-   * `mergeGapMm` bridges parts closer than that into one outline (default 1 mm).
-   * Null = analytic shape only.
+   * `mergeGapMm` bridges parts closer than that into one outline (default 1 mm);
+   * `separate`: a ready sheet, every sticker on it its own cut. Null = analytic shape only.
    */
-  trace: { offsetMm: number; mergeGapMm?: number } | null;
+  trace: CutTraceRequest | null;
 }
 
 export interface PreparedCutArtwork {
@@ -160,10 +167,17 @@ export function clearCutTraceCache(): void {
   traceCache.clear();
 }
 
-export function traceCacheKey(buffer: Uint8Array, widthMm: number, heightMm: number, offsetMm: number, mergeGapMm?: number): string {
+export function traceCacheKey(
+  buffer: Uint8Array,
+  widthMm: number,
+  heightMm: number,
+  offsetMm: number,
+  mergeGapMm?: number,
+  separate?: boolean,
+): string {
   const h = createHash("sha1").update(buffer).digest("hex");
   const gap = mergeGapMm != null ? `|g${round3(mergeGapMm)}` : "";
-  return `v${TRACE_VERSION}|${h}|${round3(widthMm)}|${round3(heightMm)}|${round3(offsetMm)}${gap}`;
+  return `v${TRACE_VERSION}|${h}|${round3(widthMm)}|${round3(heightMm)}|${round3(offsetMm)}${gap}${separate ? "|each" : ""}`;
 }
 
 /** Loops → one path (several closed subpaths). */
@@ -229,11 +243,11 @@ export async function traceCutFile(
   fileName: string,
   sizeMm: { widthMm: number; heightMm: number },
   offsetMm: number,
-  opts: { mergeGapMm?: number } = {},
+  opts: Omit<CutTraceRequest, "offsetMm"> = {},
 ): Promise<TraceResult> {
   const kind = await readableKind(buffer, fileName);
   if (kind === "pdf") return { ok: false, reason: "vector" };
-  const key = traceCacheKey(buffer, sizeMm.widthMm, sizeMm.heightMm, offsetMm, opts.mergeGapMm);
+  const key = traceCacheKey(buffer, sizeMm.widthMm, sizeMm.heightMm, offsetMm, opts.mergeGapMm, opts.separate);
   const hit = cacheGet(key);
   if (hit) return hit;
   const src = await rasterSize(buffer, kind).catch(() => null);
@@ -243,7 +257,11 @@ export async function traceCutFile(
       await normalizedRaster(buffer, kind, src, sizeMm.widthMm, sizeMm.heightMm, CONTOUR_TRACE_MAX_PX).png().toBuffer(),
       sizeMm.widthMm,
       sizeMm.heightMm,
-      { offsetMm, ...(opts.mergeGapMm != null ? { mergeGapMm: opts.mergeGapMm } : {}) },
+      {
+        offsetMm,
+        ...(opts.mergeGapMm != null ? { mergeGapMm: opts.mergeGapMm } : {}),
+        ...(opts.separate ? { separate: true } : {}),
+      },
     ),
   );
   cachePut(key, result);
@@ -272,7 +290,7 @@ export async function prepareCutArtwork(
   let thinPartsWidened = false;
   let backgroundRemoved = false;
   if (shape.trace) {
-    const t = await traceCutFile(buffer, fileName, sizeMm, shape.trace.offsetMm, { mergeGapMm: shape.trace.mergeGapMm });
+    const t = await traceCutFile(buffer, fileName, sizeMm, shape.trace.offsetMm, shape.trace);
     if (t.ok) {
       cutPath = loopsPath(t.contours.cut);
       edgePath = loopsPath(t.contours.edge);

@@ -2,7 +2,7 @@
  * Board previews of cut-by-shape pieces: a small thumbnail of the artwork
  * in the ordered orientation (transparency kept) and the cut line as an SVG
  * path (piece-local mm, simplified for the screen) — the same trace the
- * CUT pdf uses. Cached per (stored file, size, offset) under
+ * CUT pdf uses. Cached per (stored file, size, how it is traced) under
  * `layouts/cut-previews/` (30-day lifecycle with the other layouts).
  * Server-only (sharp).
  */
@@ -12,11 +12,11 @@ import { pathToSvgD, polygonPath } from "@/lib/largeFormat/contourGeometry";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { readStoredLayoutFile, storeLayoutFile } from "@/lib/largeFormat/storeRollLayoutPdf";
 import { pdfFirstPageToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
-import { SWAP_TURN_DEG, detectCutArtworkKind, isAspectMismatch, isSwapped, traceCutFile } from "./artwork";
+import { SWAP_TURN_DEG, detectCutArtworkKind, isAspectMismatch, isSwapped, traceCutFile, type CutTraceRequest } from "./artwork";
 import { cutPixelBudget } from "./pixelBudget";
 import { simplifyClosed, type TraceFallbackReason } from "./trace";
 
-const PREVIEW_CACHE_VERSION = 4;
+const PREVIEW_CACHE_VERSION = 5;
 export const CUT_PREVIEW_THUMB_PX = 320;
 /** Screen simplification of the traced line (mm). */
 export const CUT_PREVIEW_SIMPLIFY_MM = 0.4;
@@ -29,6 +29,8 @@ export interface CutFilePreview {
   thumb: string | null;
   /** Traced cut line (piece-local mm SVG `d`); null = the analytic shape is cut. */
   cutD: string | null;
+  /** Traced: closed cuts in one piece («12 наклеек» of a ready sheet); null when not traced. */
+  cutCount: number | null;
   /** A trace was asked for but the analytic shape is cut. */
   fallbackReason: TraceFallbackReason | "unreadable" | null;
   /** Traced: parts thinner than 1 mm cut with a white border. */
@@ -41,8 +43,17 @@ export interface CutFilePreview {
 
 type CachedPreview = Omit<CutFilePreview, "fileId" | "fileName">;
 
-function cacheKey(fileUrl: string, widthMm: number, heightMm: number, offsetMm: number | null, mergeGapMm?: number): string {
-  const payload = JSON.stringify([PREVIEW_CACHE_VERSION, fileUrl, widthMm, heightMm, offsetMm, ...(mergeGapMm != null ? [mergeGapMm] : [])]);
+/** Storage key of a preview: the file, its size and everything it is traced with. */
+export function cutPreviewCacheKey(fileUrl: string, widthMm: number, heightMm: number, trace: CutTraceRequest | null): string {
+  const payload = JSON.stringify([
+    PREVIEW_CACHE_VERSION,
+    fileUrl,
+    widthMm,
+    heightMm,
+    trace?.offsetMm ?? null,
+    trace?.mergeGapMm ?? null,
+    trace?.separate ? "each" : null,
+  ]);
   return `layouts/cut-previews/${createHash("sha256").update(payload).digest("hex").slice(0, 40)}.json`;
 }
 
@@ -84,9 +95,9 @@ async function thumbDataUrl(
 export async function cutFilePreview(
   file: { id: string; fileName: string; fileUrl: string },
   sizeMm: { widthMm: number; heightMm: number },
-  trace: { offsetMm: number; mergeGapMm?: number } | null,
+  trace: CutTraceRequest | null,
 ): Promise<CutFilePreview> {
-  const key = cacheKey(file.fileUrl, sizeMm.widthMm, sizeMm.heightMm, trace?.offsetMm ?? null, trace?.mergeGapMm);
+  const key = cutPreviewCacheKey(file.fileUrl, sizeMm.widthMm, sizeMm.heightMm, trace);
   const cached = await readStoredLayoutFile(key).catch(() => null);
   if (cached) {
     try {
@@ -99,16 +110,18 @@ export async function cutFilePreview(
   const empty = { thinPartsWidened: false, backgroundRemoved: false, aspectMismatch: false };
   const buffer = await readOrderFileBuffer(file.fileUrl).catch(() => null);
   if (!buffer || buffer.byteLength === 0) {
-    return { fileId: file.id, fileName: file.fileName, thumb: null, cutD: null, fallbackReason: trace ? "unreadable" : null, ...empty };
+    return { fileId: file.id, fileName: file.fileName, thumb: null, cutD: null, cutCount: null, fallbackReason: trace ? "unreadable" : null, ...empty };
   }
   let cutD: string | null = null;
+  let cutCount: number | null = null;
   let fallbackReason: CutFilePreview["fallbackReason"] = null;
   let thinPartsWidened = false;
   let backgroundRemoved = false;
   if (trace) {
-    const t = await traceCutFile(buffer, file.fileName, sizeMm, trace.offsetMm, { mergeGapMm: trace.mergeGapMm }).catch(() => null);
+    const t = await traceCutFile(buffer, file.fileName, sizeMm, trace.offsetMm, trace).catch(() => null);
     if (t?.ok) {
       cutD = t.contours.cut.map((l) => pathToSvgD(polygonPath(simplifyClosed(l, CUT_PREVIEW_SIMPLIFY_MM)))).join("");
+      cutCount = t.contours.cut.length;
       thinPartsWidened = t.contours.thinPartsWidened;
       backgroundRemoved = t.contours.backgroundRemoved;
     } else {
@@ -116,7 +129,7 @@ export async function cutFilePreview(
     }
   }
   const { thumb, aspectMismatch } = await thumbDataUrl(buffer, file.fileName, sizeMm.widthMm, sizeMm.heightMm);
-  const out: CachedPreview = { thumb, cutD, fallbackReason, thinPartsWidened, backgroundRemoved, aspectMismatch };
+  const out: CachedPreview = { thumb, cutD, cutCount, fallbackReason, thinPartsWidened, backgroundRemoved, aspectMismatch };
   await storeLayoutFile(Buffer.from(JSON.stringify(out)), "cut-preview.json", "application/json", { key }).catch((error) =>
     console.error("[cut-preview] cache write failed", error),
   );
