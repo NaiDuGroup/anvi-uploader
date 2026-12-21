@@ -96,6 +96,12 @@ import {
   walkInPuzzleGuestIssues,
   walkInPuzzleOrderSchema,
 } from "@/lib/orderCreate/walkInPuzzleOrder";
+import {
+  createWalkInMousePadOrder,
+  isWalkInMousePadBody,
+  walkInMousePadGuestIssues,
+  walkInMousePadOrderSchema,
+} from "@/lib/orderCreate/walkInMousePadOrder";
 
 export async function GET(request: NextRequest) {
   const handlerStartedAt = Date.now();
@@ -211,7 +217,7 @@ async function resolveOrderContact(
 const publicOrder: OrderAnswer = (o) => ({ id: o.id, orderNumber: o.orderNumber, publicToken: o.publicToken });
 const staffOrder: OrderAnswer = (o) => serializeOrderWithPrice(withoutConsent(o));
 
-/** Products of the walk-in Studio pages (`/thermos`, `/pillow`, `/puzzle`): each checks and creates its own order. */
+/** Products of the walk-in Studio pages (`/thermos`, `/pillow`, `/puzzle`, `/mousepad`): each checks and creates its own order. */
 interface WalkInProduct<T> {
   parse: (body: unknown) => T;
   guestIssues: (body: T) => string[];
@@ -235,6 +241,12 @@ const WALK_IN_PUZZLE: WalkInProduct<z.infer<typeof walkInPuzzleOrderSchema>> = {
   guestIssues: walkInPuzzleGuestIssues,
   create: createWalkInPuzzleOrder,
   invalid: "Invalid puzzle product",
+};
+const WALK_IN_MOUSE_PAD: WalkInProduct<z.infer<typeof walkInMousePadOrderSchema>> = {
+  parse: (b) => walkInMousePadOrderSchema.parse(b),
+  guestIssues: walkInMousePadGuestIssues,
+  create: createWalkInMousePadOrder,
+  invalid: "Invalid mouse pad product",
 };
 
 /** The caller is already rate-limited and checked (see `POST`). Zod errors go to its 400. */
@@ -297,6 +309,7 @@ export async function POST(request: NextRequest) {
     if (isWalkInThermosBody(body)) return await walkInProductOrder(WALK_IN_THERMOS, body, caller, submission);
     if (isWalkInPillowBody(body)) return await walkInProductOrder(WALK_IN_PILLOW, body, caller, submission);
     if (isWalkInPuzzleBody(body)) return await walkInProductOrder(WALK_IN_PUZZLE, body, caller, submission);
+    if (isWalkInMousePadBody(body)) return await walkInProductOrder(WALK_IN_MOUSE_PAD, body, caller, submission);
     const validated = createOrderSchema.parse(body);
 
     // Walk-in guest: no staff and no cabinet session.

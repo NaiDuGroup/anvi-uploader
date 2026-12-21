@@ -10,7 +10,7 @@ import { buildLineLabels, describeQuoteLine } from "@/lib/storefront/lineLabels"
 import { maxOrderQty, showsLowStock } from "@/lib/storefront/stock";
 import type { ShopQuoteLine } from "@/lib/storefront/types";
 import { uploadArtwork } from "@/lib/storefront/upload";
-import { updateLayer, type StudioDoc, type StudioImageLayer } from "@/lib/studio/document";
+import { isFlatFileKind, updateLayer, type StudioDoc, type StudioImageLayer, type StudioKind } from "@/lib/studio/document";
 import { CART_THUMB_PX, CART_THUMB_QUALITIES, exportStudioPng, overBody, renderPreviewCanvas, studioThumbnail } from "@/lib/studio/exportClient";
 import { studioPenT } from "@/lib/studio/i18n.pen";
 import { PILLOW_BACK_ID, pillowSides } from "@/lib/studio/pillow";
@@ -43,7 +43,7 @@ import { StudioPenPreview, studioPenShape } from "./StudioPenForm";
 import { useStudioApproval } from "./useStudioApproval";
 import { useMugViewControls } from "./StudioMugViewBar";
 import { StudioPillowNotes } from "./StudioPillowSides";
-import { studioPuzzleT } from "@/lib/studio/i18n.puzzle";
+import { studioFlatT, studioPuzzleT } from "@/lib/studio/i18n.puzzle";
 import { StudioLivePicture, PICTURE_BG, productThumbnail, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import type { StudioQualityState } from "./StudioQuality";
 
@@ -129,7 +129,7 @@ export async function exportStudioForCart(
   // without a product look (notebooks), is that very preview (stored once, `storedCartLine`).
   // Thermos: white letters of a red or black one would vanish on a plain white thumbnail — the product picture instead.
   const preview: string | null =
-    (look?.thermos || look?.kind === "puzzle" ? productThumbnail(canvas, mainSpec, look, doc, 480, [0.8, 0.65, 0.5]) : look?.fabric ? bothSidesJpeg(pillowPicture(canvas, mainSpec, look, doc, back ? 300 : 420), back?.picture ?? null) : null) ?? (mainSpec.whiteAs ? studioThumbnail(overBody(canvas, mainSpec.whiteAs), 240, mainSpec.whiteAs) : onCover && look?.kind === "notebook" ? studioThumbnail(canvas, 240, look.color) : studioThumbnail(canvas, 240));
+    (look?.thermos || (look && isFlatFileKind(look.kind)) ? productThumbnail(canvas, mainSpec, look, doc, 480, [0.8, 0.65, 0.5]) : look?.fabric ? bothSidesJpeg(pillowPicture(canvas, mainSpec, look, doc, back ? 300 : 420), back?.picture ?? null) : null) ?? (mainSpec.whiteAs ? studioThumbnail(overBody(canvas, mainSpec.whiteAs), 240, mainSpec.whiteAs) : onCover && look?.kind === "notebook" ? studioThumbnail(canvas, 240, look.color) : studioThumbnail(canvas, 240));
   const thumb: string | null =
     (look ? productThumbnail(canvas, mainSpec, look, doc, CART_THUMB_PX, CART_THUMB_QUALITIES) : null) ??
     (preview && preview.length <= 60_000 ? preview : studioThumbnail(canvas, CART_THUMB_PX, "#ffffff", CART_THUMB_QUALITIES));
@@ -259,23 +259,23 @@ function DrawnMugView({ api, magic, bar }: { api: StudioEditorApi; magic: "cold"
   );
 }
 
-/** «29,6 × 41,1 cm: the puzzle 29 × 40,5 and 3 mm on every side». */
-function puzzleFlatCaption(spec: StudioSurfaceSpec, lang: StudioEditorApi["lang"]): string {
+/** «29,6 × 41,1 cm: the puzzle 29 × 40,5 and 3 mm on every side» (a mouse pad likewise). */
+function puzzleFlatCaption(kind: StudioKind, spec: StudioSurfaceSpec, lang: StudioEditorApi["lang"]): string {
   const n = (mm: number): string => String(Math.round(mm) / 10).replace(".", lang === "en" ? "." : ",");
   const b: number = Math.max(0, spec.bleedMm);
-  const t = studioPuzzleT(lang);
+  const t = studioFlatT(kind, lang);
   const caption: string = t("flatCaption", { w: n(spec.widthMm), h: n(spec.heightMm), bw: n(spec.widthMm - 2 * b), bh: n(spec.heightMm - 2 * b), mm: String(Math.round(b * 10) / 10).replace(".", lang === "en" ? "." : ",") });
   // The heart: the file is a rectangle, the puzzle is cut out of it.
-  return spec.shape === "heart" ? `${caption} ${t("heartCaption")}` : caption;
+  return spec.shape === "heart" ? `${caption} ${studioPuzzleT(lang)("heartCaption")}` : caption;
 }
 
-/** The puzzle drawn with its pieces, the bleed cut off: what comes out of the box. */
+/** The puzzle drawn with its pieces (the mouse pad without), the bleed cut off: what comes out of the box. */
 function DrawnPuzzleView({ api }: { api: StudioEditorApi }) {
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
-  const tz = studioPuzzleT(api.lang);
+  const tz = studioFlatT(api.kind, api.lang);
   return (
-    <div className="flex flex-col gap-2 rounded-xl bg-[#f3f1ee] p-3" data-studio-verify-puzzle>
+    <div className="flex flex-col gap-2 rounded-xl bg-[#f3f1ee] p-3" data-studio-verify-puzzle={api.kind}>
       <div className="mx-auto w-full max-w-[620px]">
         <StudioLivePicture doc={api.doc} spec={api.spec} assets={assets} look={look} version={api.version} label={tz("alt")} />
       </div>
@@ -317,6 +317,15 @@ function FlatPreview({ api, magic, side }: { api: StudioEditorApi; magic: "cold"
             {vt("magicColdHint")}
           </span>
         ) : null}
+        {api.kind === "mousepad" && spec.bleedMm > 0 ? (
+          // Where the pad ends: the band outside it is printed and not seen.
+          <span
+            aria-hidden="true"
+            data-studio-flat-edge
+            className="pointer-events-none absolute border border-dashed border-[#d43d3d] shadow-[0_0_0_100vmax_rgba(255,255,255,0.4)]"
+            style={{ left: `${(spec.bleedMm / spec.widthMm) * 100}%`, right: `${(spec.bleedMm / spec.widthMm) * 100}%`, top: `${(spec.bleedMm / spec.heightMm) * 100}%`, bottom: `${(spec.bleedMm / spec.heightMm) * 100}%` }}
+          />
+        ) : null}
         {spec.zones.map((z, i) => (
           <span
             key={i}
@@ -341,7 +350,7 @@ function FlatPreview({ api, magic, side }: { api: StudioEditorApi; magic: "cold"
         </div>
       ) : null}
       <figcaption className="text-xs text-(--muted)">
-        {api.kind === "puzzle" ? puzzleFlatCaption(spec, api.lang) : t("flatCaption", {
+        {isFlatFileKind(api.kind) ? puzzleFlatCaption(api.kind, spec, api.lang) : t("flatCaption", {
           w: String(Math.round(spec.widthMm) / 10).replace(".", api.lang === "en" ? "." : ","),
           h: String(Math.round(spec.heightMm) / 10).replace(".", api.lang === "en" ? "." : ","),
         })}
@@ -380,7 +389,7 @@ export function StudioVerifyScreen({
   // A mug without a 3D model gets the drawn mug under the first tab.
   const drawnMug: boolean = kind === "mug" && api.item?.has3dPreview === false;
   // A puzzle is flat: the drawn puzzle with its pieces under the first tab, the print file under the second.
-  const drawnPuzzle: boolean = kind === "puzzle";
+  const drawnPuzzle: boolean = isFlatFileKind(kind);
   const productLook = useStudioProductLook(api);
   const [view, setView] = useState<"3d" | "flat">(has3d ? "3d" : "flat");
   const vt = studioViewsT(lang);
@@ -506,10 +515,10 @@ export function StudioVerifyScreen({
         {has3d ? (
           <div className="flex gap-1 rounded-[11px] bg-(--soft) p-1" role="group">
             <button type="button" aria-pressed={view === "3d"} className={tab(view === "3d")} onClick={() => setView("3d")}>
-              {drawnMug ? t("viewOnMug") : drawnPuzzle ? studioPuzzleT(lang)("onPuzzle") : can3d ? t("view3d") : studioPreviewT(lang)("preview")}
+              {drawnMug ? t("viewOnMug") : drawnPuzzle ? studioFlatT(kind, lang)("onPuzzle") : can3d ? t("view3d") : studioPreviewT(lang)("preview")}
             </button>
             <button type="button" aria-pressed={view === "flat"} className={tab(view === "flat")} onClick={() => setView("flat")}>
-              {drawnPuzzle ? studioPuzzleT(lang)("printFile") : t("viewFlat")}
+              {drawnPuzzle ? studioFlatT(kind, lang)("printFile") : t("viewFlat")}
             </button>
           </div>
         ) : null}

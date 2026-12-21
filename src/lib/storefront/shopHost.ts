@@ -18,7 +18,7 @@ export const PRINT_ORIGIN = "https://print.anvi.md";
 
 /**
  * First path segments that belong to print.anvi.md (admin, client cabinet,
- * walk-in uploader product pages, `/thermos`, `/pillow` and `/puzzle` too, approval / tracking links). The bare
+ * walk-in uploader product pages, `/thermos`, `/pillow`, `/puzzle` and `/mousepad` too, approval / tracking links). The bare
  * editor paths (`/mug`, `/notebook`, `/pen`) are the exception on a shop
  * host: they open the storefront's own editor (`SHOP_EDITOR_PATHS`).
  */
@@ -33,6 +33,7 @@ export const PRINT_ONLY_SEGMENTS: ReadonlySet<string> = new Set([
   "thermos",
   "pillow",
   "puzzle",
+  "mousepad",
 ]);
 
 /**

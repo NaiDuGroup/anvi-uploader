@@ -92,7 +92,8 @@ export interface MergeShopOptions {
 /**
  * Code products without their hidden options (none left → the product goes),
  * then the published items, oldest first, then the colours joined to either.
- * Without listings the result is the code catalog itself, product by product.
+ * Without listings the result is the code catalog itself, product by product,
+ * less the products that wait for their card's switch (`needsSwitch`).
  */
 export function mergeShopProducts(rows: readonly ShopListingRow[], opts: MergeShopOptions = {}): MergedShopProducts {
   const code: readonly ShopProductConfig[] = opts.code ?? SHOP_PRODUCTS;
@@ -101,17 +102,21 @@ export function mergeShopProducts(rows: readonly ShopListingRow[], opts: MergeSh
   const joined = new Map<string, string[]>();
 
   const hidden = new Set<string>();
+  // Products waiting for the card's switch (`needsSwitch`): hidden until a card says «visible».
+  const waiting = new Set(opts.includeHidden === true ? [] : code.flatMap((p) => (p.needsSwitch ? p.options.map((o) => o.sku) : [])));
   const published: { row: ShopListingRow; listing: ShopListing; facts: ShopListingFacts }[] = [];
   for (const row of rows) {
     const listing = parseShopListing(row.shopListing);
     if (!listing) continue;
     const visible: boolean = listing.visible || opts.includeHidden === true;
     if (codeSkus.has(row.sku)) {
-      if (!visible) hidden.add(row.sku);
+      if (visible) waiting.delete(row.sku);
+      else hidden.add(row.sku);
     } else if (visible) {
       published.push({ row, listing, facts: shopListingFacts(row) });
     }
   }
+  for (const sku of waiting) hidden.add(sku);
   published.sort(
     (a, b) =>
       (a.listing.publishedAt ?? "").localeCompare(b.listing.publishedAt ?? "") || a.row.sku.localeCompare(b.row.sku),

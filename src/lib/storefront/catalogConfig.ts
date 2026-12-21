@@ -69,6 +69,8 @@ export interface ShopOptionConfig {
   metallic?: boolean;
   /** The shop's own pictures of this option (`public/`), shown after the photos of its stock card. */
   images?: string[];
+  /** The shop's own picture (`public/`) while the stock card has no photo at all. */
+  fallbackImage?: string;
   /** Published from the stock item card («Показывать на сайте», `shopListing.ts`), not from this file. */
   fromStock?: true;
   /**
@@ -92,6 +94,11 @@ interface BaseProductConfig {
    * the same from everywhere.
    */
   alsoIn?: ShopAlsoIn[];
+  /**
+   * On the shop only once «Показывать на сайте» is switched on on the stock card (the mouse pad); without it a
+   * product of this file is shown until its card hides it.
+   */
+  needsSwitch?: true;
   options: ShopOptionConfig[];
 }
 
@@ -113,14 +120,14 @@ export interface SimpleProductConfig extends BaseProductConfig {
    * nothing changes for anyone else). Needed where there is no `editorHref`:
    * UV mugs / pens, thermoses and the mugs without the old editor.
    */
-  studioKind?: "mug" | "pen" | "thermos" | "pillow" | "puzzle";
+  studioKind?: "mug" | "pen" | "thermos" | "pillow" | "puzzle" | "mousepad";
   /** Studio mug look: the option colour is the inside, the body is white (RADEK, AKEBIA). */
   studioColorInside?: boolean;
   /** Studio pen drawing: a pencil (no clip / button, PARTAS) or a pen set printed on its case (KIOTO). Default: a pen. */
   studioPenShape?: "pencil" | "case";
   /** Products published from the stock card: the run-size price table is shown for every kind. */
   showTiers?: true;
-  /** Own file must be a picture (puzzles: laid out on the sheets by themselves, a PDF is not). */
+  /** Own file must be a picture (puzzles, mouse pads: laid out on the sheets by themselves, a PDF is not). */
   imagesOnly?: true;
 }
 
@@ -1005,6 +1012,7 @@ function galleryFields(
 ): { images: string[]; lifestyleImages?: string[] } {
   const g = itemGallery(item, opt);
   const images: string[] = [...g.images, ...(opt.images ?? [])];
+  if (images.length === 0 && opt.fallbackImage) images.push(opt.fallbackImage);
   return g.lifestyle.length ? { images, lifestyleImages: g.lifestyle } : { images };
 }
 
@@ -1107,8 +1115,8 @@ export function mapShopProduct(
       const layoutCm = catalogLayoutCm(config.kind, item.attributes);
       let pillow: Pick<ShopVariant, "fabric" | "printCm" | "secondSidePrice"> | undefined;
       let puzzle: Pick<ShopVariant, "printCm" | "blankCm" | "bleedMm" | "pieces" | "shape"> | undefined;
-      if (config.studioKind === "puzzle") {
-        // The exact print file of the card (blank + bleed); without one the puzzle cannot be printed, so it is not sold.
+      if (config.studioKind === "puzzle" || config.studioKind === "mousepad") {
+        // The exact print file of the card (blank + bleed); without one the puzzle (the pad) cannot be printed, so it is not sold.
         const area = stockItemPrintArea(item.attributes);
         if (!area) continue;
         const card = flatSheetCardSpec(item.attributes);

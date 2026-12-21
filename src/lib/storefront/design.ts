@@ -23,9 +23,9 @@ import type { ShopProduct, ShopQuoteLine } from "./types";
  * (Studio only): the UV stock line of the thermos with one band PNG. `pillow`
  * (Studio only): the sublimation stock line of the cushion with one PNG per
  * printed side (`front` / `back` files). `puzzle` (Studio only): the
- * sublimation stock line of the puzzle with its one exact-size print PNG.
+ * sublimation stock line of the puzzle with its one exact-size print PNG; `mousepad` likewise.
  */
-export const SHOP_EDITOR_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos", "pillow", "puzzle"] as const;
+export const SHOP_EDITOR_KINDS = ["mug", "notebook", "pen", "card", "flyer", "apparel", "thermos", "pillow", "puzzle", "mousepad"] as const;
 export type ShopEditorKind = (typeof SHOP_EDITOR_KINDS)[number];
 
 export function isShopEditorKind(v: unknown): v is ShopEditorKind {
@@ -219,7 +219,7 @@ export function productStudioKind(product: Pick<ShopProduct, "editorHref" | "sim
   if (own) return own;
   const k = product.studioKind;
   if (!k) return null;
-  if (k === "pillow" || k === "puzzle") return product.simpleKind === "sublItem" ? k : null;
+  if (k === "pillow" || k === "puzzle" || k === "mousepad") return product.simpleKind === "sublItem" ? k : null;
   return product.simpleKind === k || product.simpleKind === "uvItem" ? k : null;
 }
 
@@ -236,8 +236,8 @@ export function isStudioQuoteKind(editor: ShopEditorKind, quote: ShopQuoteLine):
   if (editor === "apparel") return quote.kind === "dtf";
   // Pillows: the sublimation stock line (one PNG per printed side as `front` / `back` files).
   if (editor === "pillow") return quote.kind === "sublimation";
-  // Puzzles: the sublimation stock line (its one print file, the exact puzzle size).
-  if (editor === "puzzle") return quote.kind === "sublimation";
+  // Puzzles, mouse pads: the sublimation stock line (its one print file, the exact size).
+  if (editor === "puzzle" || editor === "mousepad") return quote.kind === "sublimation";
   return quote.kind === editor || (quote.kind === "uv" && quote.source === "stock");
 }
 

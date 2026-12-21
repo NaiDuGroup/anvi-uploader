@@ -2,6 +2,7 @@ import { designLineVariantId, isStudioQuoteKind, type ShopEditorKind } from "@/l
 import { simpleQuoteLine } from "@/lib/storefront/quoteLine";
 import type { ShopProduct, ShopQuoteLine, ShopVariant } from "@/lib/storefront/types";
 import { SHOP_BC_DEFAULT_PACK } from "@/lib/storefront/businessCards";
+import { isFlatFileKind } from "./document";
 import { flyerDefaultOptions, flyerQuoteLine } from "./flyer";
 import { STUDIO_DEFAULT_PRINT } from "./surfaces";
 
@@ -35,8 +36,8 @@ export function studioQuoteLine(
   if (kind === "flyer") return flyerQuoteLine({ surfaces: [] }, flyerDefaultOptions());
   if (kind === "thermos" || isStudioUvProduct(product)) return simpleQuoteLine("uvItem", variant, q);
   if (kind === "pillow") return simpleQuoteLine("sublItem", variant, q, sides);
-  // Puzzle: the sublimation stock line, one printed side.
-  if (kind === "puzzle") return simpleQuoteLine("sublItem", variant, q);
+  // Puzzle, mouse pad: the sublimation stock line, one printed side.
+  if (isFlatFileKind(kind)) return simpleQuoteLine("sublItem", variant, q);
   // Apparel builds its DTF line from the picked colour, sizes and zones (`apparelQuoteLine`); never priced from here.
   if (kind === "apparel") return { kind: "dtf", garmentId: variant.id, sizes: [{ size: "—", quantity: q }], zones: [] };
   return { kind, productId: variant.id, quantity: q };
@@ -74,7 +75,7 @@ export function studioUvPrintCm(
   product: Pick<ShopProduct, "simpleKind" | "printAreaCm">,
   variant: Pick<ShopVariant, "uvPrintCm" | "uvZone" | "studioPrintCm" | "printCm"> | undefined,
 ): { widthCm: number; heightCm: number } | null {
-  // Pillow: every cover has its own print size. Puzzle: the card's print file.
+  // Pillow: every cover has its own print size. Puzzle, mouse pad: the card's print file.
   if (variant?.printCm) return variant.printCm;
   if (!isStudioUvProduct(product)) return null;
   const z = variant?.studioPrintCm ?? variant?.uvPrintCm ?? variant?.uvZone ?? product.printAreaCm;
@@ -120,7 +121,8 @@ export function studioUvItem(
     ...(kind === "pillow" ? { bodyColorHex: variant.hex, fabric: variant.fabric } : {}),
     // Puzzle: white cardboard; the card's bleed (the print file is the blank plus it), the format's pieces and shape.
     // No 3D model: drawn flat with its pieces («Проверка», not «Проверка в 3D»).
-    ...(kind === "puzzle"
+    // A mouse pad the same, white, without pieces.
+    ...(isFlatFileKind(kind)
       ? {
           bodyColorHex: "#ffffff",
           has3dPreview: false,

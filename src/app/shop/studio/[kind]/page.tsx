@@ -15,7 +15,7 @@ import { getShopBase } from "@/lib/storefront/shopBase";
 import { shopHref } from "@/lib/storefront/shopHost";
 import { SHOP_PRIVATE_ROBOTS } from "@/lib/storefront/shopSeo";
 import type { ShopProduct } from "@/lib/storefront/types";
-import { STUDIO_KINDS, isStudioKind, type StudioKind } from "@/lib/studio/document";
+import { STUDIO_KINDS, isFlatFileKind, isStudioKind, type StudioKind } from "@/lib/studio/document";
 import { studioApparelAllowed, studioCardAllowed, studioEditorAllowed, studioFlyerAllowed } from "@/lib/studio/flagServer";
 import { APPAREL_GARMENTS, isApparelProduct } from "@/lib/studio/apparel";
 import { loadApparelPricing } from "@/lib/studio/apparelServer";
@@ -57,8 +57,8 @@ function crossSellProducts(products: readonly ShopProduct[], kind: StudioKind): 
     // Business cards / flyers are not offered as «your design on other products» (their own packs and pages).
     // A cushion is no mug's size either (photos made for a mug are too small for 27 cm).
     // The thermos neither: a wide mug or a tall cover shrinks to a few millimetres on its 2.5 cm band.
-    // A puzzle neither: its print file runs past the edge of the blank, a mug's design would lose its sides there.
-    if (k === kind || k === "card" || k === "flyer" || k === "apparel" || k === "thermos" || k === "pillow" || k === "puzzle") continue;
+    // A puzzle or a mouse pad neither: its print file runs past the edge of the blank, a mug's design would lose its sides there.
+    if (k === kind || k === "card" || k === "flyer" || k === "apparel" || k === "thermos" || k === "pillow" || isFlatFileKind(k)) continue;
     // The old-editor product first (its catalog item has the print area and the 3D look).
     const p = products.find((x) => x.editorHref && productStudioKind(x) === k && x.available) ?? products.find((x) => productStudioKind(x) === k && x.available);
     if (!p) continue;

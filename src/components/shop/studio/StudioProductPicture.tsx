@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { StudioDoc, StudioKind } from "@/lib/studio/document";
+import { isFlatFileKind, type StudioDoc, type StudioKind } from "@/lib/studio/document";
 import { overBody, renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { studioMugLook, mugLookKey, type StudioMugLook } from "@/lib/studio/mugLook";
 import { bestMugViewCenter, drawMugMockup, drawPenMockup } from "@/lib/studio/productMockup";
@@ -10,7 +10,7 @@ import { thermosContentRange, thermosLayoutOf } from "@/lib/thermos/thermosPrint
 import { thermosLook, type ThermosLook } from "@/lib/thermos/thermosShape";
 import { PILLOW_BACK_ID } from "@/lib/studio/pillow";
 import { drawPillowMockup, loadPillowBlank, type PillowSide } from "@/lib/studio/pillowMockup";
-import { drawPuzzleMockup } from "@/lib/studio/puzzleMockup";
+import { drawPuzzleMockup, flatMockupSpec } from "@/lib/studio/puzzleMockup";
 import { isPillowFabric, type PillowFabric } from "@/lib/pillow/pillowFabric";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import type { StudioPenShape } from "@/lib/studio/penZone";
@@ -40,6 +40,7 @@ export const PICTURE_ASPECT: Record<StudioKind, number> = {
   pillow: 1,
   // Puzzle: lying (41 × 30) fills it, an upright one stands in the middle.
   puzzle: 1.25,
+  mousepad: 1.25,
 };
 
 /** Mug thumbnails: the mug and, below it, the whole wrap laid flat. */
@@ -257,10 +258,10 @@ export function drawProductPicture(
     drawPenMockup(ctx, w, h, design, print, look.color, background, look.penShape ?? "pen");
     return;
   }
-  if (look.kind === "puzzle") {
+  if (isFlatFileKind(look.kind)) {
     // The empty photo spots are marked (a template of photos alone is nothing but them).
     const design = renderPreviewCanvas(doc, spec, assets, Math.min(1600, Math.ceil(Math.max(w, h) * 1.1)), scratch, false, true);
-    drawPuzzleMockup(ctx, w, h, design, spec, background);
+    drawPuzzleMockup(ctx, w, h, design, flatMockupSpec(look.kind, spec), background);
     return;
   }
   if (look.kind === "card" || look.kind === "flyer") {
@@ -397,14 +398,14 @@ export function productThumbnail(
       }
       return null;
     }
-    if (look.kind === "puzzle") {
-      // The puzzle as it comes out, lying or upright, on the cart's white.
+    if (isFlatFileKind(look.kind)) {
+      // The puzzle (the mouse pad) as it comes out, lying or upright, on the cart's white.
       const ratio: number = spec.widthMm / spec.heightMm;
       c.width = width;
       c.height = Math.round(ratio >= 1 ? width / Math.min(ratio * 1.04, 1.6) : width);
       const ctx = c.getContext("2d");
       if (!ctx) return null;
-      drawPuzzleMockup(ctx, c.width, c.height, design, spec, "#ffffff", 0.94);
+      drawPuzzleMockup(ctx, c.width, c.height, design, flatMockupSpec(look.kind, spec), "#ffffff", 0.94);
       for (const q of qualities) {
         const url: string = c.toDataURL("image/jpeg", q);
         if (url.length <= 75_000) return url;

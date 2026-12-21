@@ -1795,6 +1795,9 @@ export const en: TranslationDictionary = {
   puzzle: {
     productPuzzle: "Puzzle",
   },
+  mousepad: {
+    productMousepad: "Mouse pad",
+  },
   orderSend: {
     lost: "The connection was lost and the answer did not arrive. The order may already have been created. Change nothing and press the button again: a second order will not appear.",
     offline: "No connection to the server. Check your internet and try again.",

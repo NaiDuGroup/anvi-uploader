@@ -16,6 +16,7 @@ import {
   type ShirtSide,
 } from "@/lib/storefront/dtfPrint";
 import { kindNeedsFile, simpleQuoteKind } from "@/lib/storefront/fileRules";
+import { isFlatFileKind } from "@/lib/studio/document";
 import { handOwnFileToStudio, isOwnFileStudioKind, ownFileForStudio } from "@/lib/studio/ownFile";
 import { loadStudioShop } from "./studio/StudioShopLazy";
 import { productEditorKind, productStudioKind, shopEditorPath, studioEditorPath, type ShopStudioFile } from "@/lib/storefront/design";
@@ -430,9 +431,9 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
       setDrawing(false);
       picture = pillowLinePicture(front, own, editLine, picture);
     } else if (pillow && sameFiles && editLine && quoteVariantId(editLine.quote) === variant?.id) picture = editLine.image;
-    // Puzzle: the customer's own picture in the cart, not our sample photo.
-    else if (product.studioKind === "puzzle" && doneFiles[0]?.thumb && !sameFiles) picture = doneFiles[0].thumb;
-    else if (product.studioKind === "puzzle" && sameFiles && editLine) picture = editLine.image;
+    // Puzzle, mouse pad: the customer's own picture in the cart, not our sample photo.
+    else if (isFlatFileKind(product.studioKind) && doneFiles[0]?.thumb && !sameFiles) picture = doneFiles[0].thumb;
+    else if (isFlatFileKind(product.studioKind) && sameFiles && editLine) picture = editLine.image;
     const line: CartLine = {
       id: editLine?.id ?? newLineId(),
       slug: product.slug,
@@ -509,7 +510,10 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
         ? (variant?.layoutCm ?? product.printAreaCm)
         : product.simpleKind === "uvItem" && variant && !variant.uvZone
           ? (variant.uvPrintCm ?? null)
-          : null;
+          : // A mouse pad's print file: a photo of another shape goes to the editor (`mousePad` of the upload box).
+            product.studioKind === "mousepad"
+            ? (variant?.printCm ?? null)
+            : null;
   const editorLink: string | null = editorKind
     ? href(
         (studioKind ? studioEditorPath : shopEditorPath)(editorKind, {
@@ -600,6 +604,11 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
             value={optionKey}
             onChange={setOptionKey}
           />
+        ) : product.studioKind === "mousepad" && product.variants.length === 1 ? (
+          // One pad: nothing to choose, its size said.
+          <p className="m-0 text-[15px] font-bold" data-shop-mousepad-size>
+            {t("mousepadSize", { size: variant?.label ?? "" })}
+          </p>
         ) : optionKeys.length > 0 ? (
           <OptionPicker
             chips={pillow}
@@ -715,7 +724,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                 <b className="flex items-center gap-2">
                   <CubeIcon size={20} /> {t("createInEditor")}
                 </b>
-                <span className="text-sm leading-snug text-(--muted)">{t(product.studioKind === "puzzle" ? "puzzleEditorText" : "createInEditorText")}</span>
+                <span className="text-sm leading-snug text-(--muted)">{t(product.studioKind === "puzzle" ? "puzzleEditorText" : product.studioKind === "mousepad" ? "mousepadEditorText" : "createInEditorText")}</span>
                 <span id="shop-editor-note" className="text-xs leading-snug text-(--muted2)">
                   {t("editorNote")}
                 </span>
@@ -731,7 +740,8 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   pillow={pillow}
                   pillowMaxNote={z === zoneKeys[0]}
                   imagesOnly={product.imagesOnly === true}
-                  exact={product.studioKind === "puzzle"}
+                  exact={isFlatFileKind(product.studioKind)}
+                  mousePad={product.studioKind === "mousepad"}
                   shape={product.studioKind === "puzzle" ? (variant?.shape ?? null) : null}
                   value={files[z] ?? null}
                   onChange={(next) => setFiles((m) => ({ ...m, [z]: next }))}

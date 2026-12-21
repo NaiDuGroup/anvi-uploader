@@ -1,4 +1,5 @@
-import { defineStudioStrings } from "./i18n";
+import type { ShopLang } from "@/lib/storefront/i18n";
+import { defineStudioStrings, type StudioT } from "./i18n";
 
 /** Strings of the photo puzzle in the Studio: the format, lying or upright, the edge that is cut, the drawn puzzle. */
 export const studioPuzzleT = defineStudioStrings({
@@ -60,3 +61,58 @@ export const studioPuzzleT = defineStudioStrings({
     alt: "The puzzle with your design",
   },
 });
+
+/** The same of the mouse pad: one format, no pieces, no shapes. */
+const studioMousePadT = defineStudioStrings({
+  ro: {
+    format: "Așezarea",
+    wide: "Orizontal",
+    tall: "Vertical",
+    formatNote: "Alege după fotografie. Mousepad-ul e același, doar se întoarce.",
+    ownFile: "O fotografie de orice proporții sau un design gata, pe tot mousepad-ul",
+    edgeNote: "Câte {mm} mm de la fiecare margine a imaginii trec peste muchia mousepad-ului și nu se văd: nu pune fețele și textele chiar la margine.",
+    onPuzzle: "Pe mousepad",
+    printFile: "Fișierul de tipar",
+    flatCaption: "Fișierul de tipar {w} × {h} cm: mousepad-ul {bw} × {bh} cm și câte {mm} mm de margine pe fiecare parte. Linia întreruptă e muchia mousepad-ului.",
+    approx: "Așa arată mousepad-ul, fără marginea care nu se vede. Imaginea e aproximativă.",
+    alt: "Mousepad-ul cu designul tău",
+    edge: "Muchia",
+  },
+  ru: {
+    format: "Расположение",
+    wide: "Горизонтально",
+    tall: "Вертикально",
+    formatNote: "Выберите по фото. Коврик тот же, он просто поворачивается.",
+    ownFile: "Фото любых пропорций или готовый дизайн на весь коврик",
+    edgeNote: "По {mm} мм с каждого края картинки уходят за край коврика и не видны: не ставьте лица и надписи к самому краю.",
+    onPuzzle: "На коврике",
+    printFile: "Файл для печати",
+    flatCaption: "Файл для печати {w} × {h} см: коврик {bw} × {bh} см и по {mm} мм поля с каждой стороны. Пунктир — край коврика.",
+    approx: "Так выглядит коврик, без полей, которые не видны. Изображение примерное.",
+    alt: "Коврик с вашим дизайном",
+    edge: "Край коврика",
+  },
+  en: {
+    format: "Orientation",
+    wide: "Landscape",
+    tall: "Portrait",
+    formatNote: "Pick it by the photo. The pad is the same, only turned.",
+    ownFile: "A photo of any proportions or a ready design over the whole pad",
+    edgeNote: "{mm} mm at every edge of the picture goes past the edge of the pad and is not seen: keep faces and text away from the very edge.",
+    onPuzzle: "On the pad",
+    printFile: "Print file",
+    flatCaption: "Print file {w} × {h} cm: the pad is {bw} × {bh} cm, plus {mm} mm on every side. The dashed line is the edge of the pad.",
+    approx: "This is how the pad looks, without the edge that is not seen. The picture is approximate.",
+    alt: "The mouse pad with your design",
+    edge: "Pad edge",
+  },
+});
+
+/** The line in the editor where the pad ends: nothing is cut there, the picture runs past it. */
+export const mousePadEdgeText = (lang: ShopLang): string => studioMousePadT(lang)("edge");
+
+/** What the puzzle and the mouse pad say about themselves (`isFlatFileKind`). */
+type FlatTextKey = "format" | "wide" | "tall" | "formatNote" | "ownFile" | "edgeNote" | "onPuzzle" | "printFile" | "flatCaption" | "approx" | "alt";
+export function studioFlatT(kind: string, lang: ShopLang): StudioT<FlatTextKey> {
+  return kind === "mousepad" ? studioMousePadT(lang) : studioPuzzleT(lang);
+}
