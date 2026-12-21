@@ -40,3 +40,20 @@ export function phoneSearchDigitVariants(query: string): string[] {
   const local = stripMoldovaPrefix(digits);
   return local.length >= 3 && local !== digits ? [digits, local] : [digits];
 }
+
+/**
+ * Every way one phone may be stored on an account (`User.phoneNormalized`
+ * keeps the digits as staff typed them). A Moldovan number typed in any form
+ * («069123456», «69123456», «+373 69 123 456», «+373 069 123 456»,
+ * «0037369…») gives the same set, so sign-in does not depend on the prefix.
+ * The digits as typed always come first; any other number → only those digits.
+ */
+export function phoneAccountVariants(phone: string): string[] {
+  const digits = normalizePhoneDigits(phone);
+  let local = digits;
+  if (local.startsWith("00373")) local = local.slice(5);
+  else if (local.startsWith("373") && local.length > 9) local = local.slice(3);
+  if (local.length === 9 && local.startsWith("0")) local = local.slice(1);
+  if (local.length !== 8) return digits ? [digits] : [];
+  return [...new Set([digits, `373${local}`, `0${local}`, local, `3730${local}`, `00373${local}`])];
+}

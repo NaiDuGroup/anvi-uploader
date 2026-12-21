@@ -151,6 +151,7 @@ export default function LoginPanel({
               <Input
                 type="tel"
                 autoComplete="tel"
+                placeholder="069 123 456"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 required
