@@ -1,150 +1,42 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyBusinessCardMinimumLineTotal,
-  businessCardPerCardRateMdl,
-  computeBusinessCardLinePricing,
-  effectivePaperCostPerSheet,
-} from "./businessCardLinePricing";
-import type { SheetPaperSnapshot } from "./types";
-import {
-  SHOP_BC_BACK_PER_CARD_MDL,
-  SHOP_BC_PRICE_PER_CARD_MDL,
-  shopBcTotalMdl,
-} from "@/lib/storefront/businessCards";
+import { effectivePaperCostPerSheet, isBusinessCardPackRun, sheetLineMoney } from "./businessCardLinePricing";
 
-const PAPER: SheetPaperSnapshot = {
-  id: "paper-1",
-  name: "Couche 300 g/m², A4+",
-  sheetWidthCm: 22.5,
-  sheetHeightCm: 32,
-  costPerSheet: 3,
-  retailPricePerSheet: 15,
-  dealerPricePerSheet: 11,
-};
+const PAPER = { costPerSheet: 3 };
 
-describe("computeBusinessCardLinePricing", () => {
-  it("bills one side per sheet at the retail rate", () => {
-    const result = computeBusinessCardLinePricing({
-      paperSnapshot: PAPER,
-      avgPaperCostPerSheet: 2.5,
-      sheetsUsed: 8,
-      sides: "one",
-      customerType: "retail",
+describe("sheetLineMoney", () => {
+  it("averages the total per sheet and per piece, costs the paper once for both sides", () => {
+    expect(
+      sheetLineMoney({ totalSellPriceMdl: 120, quantity: 100, sheetsUsed: 9, paper: PAPER, avgPaperCostPerSheet: 2 }),
+    ).toEqual({
+      pricePerSheetMdl: 13.33,
+      pricePerCardMdl: 1.2,
+      totalSellPriceMdl: 120,
+      paperCostMdl: 18,
+      avgPaperCostPerSheetSnapshot: 2,
+      estimatedProfitMdl: 102,
     });
-
-    expect(result.pricePerSheetMdl).toBe(15);
-    expect(result.totalSellPriceMdl).toBe(120);
-    expect(result.paperCostMdl).toBe(20);
-    expect(result.estimatedProfitMdl).toBe(100);
   });
 
-  it("doubles the sell for a double-sided run but not the paper COGS", () => {
-    const oneSide = computeBusinessCardLinePricing({
-      paperSnapshot: PAPER,
-      avgPaperCostPerSheet: 2.5,
-      sheetsUsed: 8,
-      sides: "one",
-      customerType: "retail",
-    });
-    const twoSides = computeBusinessCardLinePricing({
-      paperSnapshot: PAPER,
-      avgPaperCostPerSheet: 2.5,
-      sheetsUsed: 8,
-      sides: "two",
-      customerType: "retail",
-    });
-
-    expect(twoSides.totalSellPriceMdl).toBe(oneSide.totalSellPriceMdl * 2);
-    expect(twoSides.paperCostMdl).toBe(oneSide.paperCostMdl);
-  });
-
-  it("uses the dealer rate for dealers", () => {
-    const result = computeBusinessCardLinePricing({
-      paperSnapshot: PAPER,
-      avgPaperCostPerSheet: 2.5,
-      sheetsUsed: 8,
-      sides: "one",
-      customerType: "dealer",
-    });
-
-    expect(result.pricePerSheetMdl).toBe(11);
-    expect(result.totalSellPriceMdl).toBe(88);
+  it("an unpriced line stays at 0 per sheet, which every reader takes for «no price»", () => {
+    expect(
+      sheetLineMoney({ totalSellPriceMdl: 0, quantity: 100, sheetsUsed: 9, paper: PAPER, avgPaperCostPerSheet: null }),
+    ).toMatchObject({ pricePerSheetMdl: 0, pricePerCardMdl: 0, paperCostMdl: 27 });
   });
 });
 
 describe("effectivePaperCostPerSheet", () => {
-  it("prefers the weighted average over the catalog hint", () => {
+  it("prefers the weighted average, falls back to the catalog hint without receipts", () => {
     expect(effectivePaperCostPerSheet(PAPER, 2.5)).toBe(2.5);
-  });
-
-  it("falls back to the catalog hint when there were no receipts yet", () => {
     expect(effectivePaperCostPerSheet(PAPER, null)).toBe(3);
     expect(effectivePaperCostPerSheet(PAPER, 0)).toBe(3);
   });
 });
 
-describe("applyBusinessCardMinimumLineTotal", () => {
-  const smallRun = computeBusinessCardLinePricing({
-    paperSnapshot: PAPER,
-    avgPaperCostPerSheet: 2.5,
-    sheetsUsed: 1,
-    sides: "one",
-    customerType: "retail",
-  });
-
-  it("lifts a tiny run to the floor and keeps profit consistent", () => {
-    const { pricing, upliftMdl } = applyBusinessCardMinimumLineTotal(smallRun, 100);
-
-    expect(smallRun.totalSellPriceMdl).toBe(15);
-    expect(upliftMdl).toBe(85);
-    expect(pricing.totalSellPriceMdl).toBe(100);
-    expect(pricing.estimatedProfitMdl).toBe(100 - pricing.paperCostMdl);
-  });
-
-  it("leaves the line alone when it already clears the floor or the floor is off", () => {
-    expect(applyBusinessCardMinimumLineTotal(smallRun, 0).upliftMdl).toBe(0);
-    expect(applyBusinessCardMinimumLineTotal(smallRun, 10).pricing).toBe(smallRun);
-  });
-});
-
-describe("business cards: one price everywhere (the shop's per-card rate)", () => {
-  it("retail business cards use the storefront per-card rate, flyers and dealers do not", () => {
-    expect(businessCardPerCardRateMdl("business_card", "one", "retail")).toBe(SHOP_BC_PRICE_PER_CARD_MDL);
-    expect(businessCardPerCardRateMdl("business_card", "two", "retail")).toBe(
-      SHOP_BC_PRICE_PER_CARD_MDL + SHOP_BC_BACK_PER_CARD_MDL,
-    );
-    expect(businessCardPerCardRateMdl("flyer", "one", "retail")).toBeNull();
-    expect(businessCardPerCardRateMdl("business_card", "one", "dealer")).toBeNull();
-  });
-
-  it("a staff / cabinet run is billed quantity × the shop rate, whatever the paper's sheet rate", () => {
-    for (const sides of ["one", "two"] as const) {
-      const rate = businessCardPerCardRateMdl("business_card", sides, "retail")!;
-      const result = computeBusinessCardLinePricing({
-        paperSnapshot: PAPER,
-        avgPaperCostPerSheet: 2.5,
-        sheetsUsed: 9,
-        sides,
-        customerType: "retail",
-        perCard: { quantity: 100, rateMdl: rate },
-      });
-      // Same as the shop's 100-card pack.
-      expect(result.totalSellPriceMdl).toBe(shopBcTotalMdl(100, sides));
-      expect(result.paperCostMdl).toBe(23);
-      expect(result.estimatedProfitMdl).toBe(result.totalSellPriceMdl - 23);
-      expect(result.pricePerSheetMdl).toBeGreaterThan(0);
-    }
-  });
-
-  it("keeps bani on an odd run", () => {
-    const result = computeBusinessCardLinePricing({
-      paperSnapshot: PAPER,
-      avgPaperCostPerSheet: 2.5,
-      sheetsUsed: 1,
-      sides: "one",
-      customerType: "retail",
-      perCard: { quantity: 11, rateMdl: 1.5 },
-    });
-    expect(result.totalSellPriceMdl).toBe(16.5);
+describe("isBusinessCardPackRun", () => {
+  it("only retail business cards take the shop's packs as they are", () => {
+    expect(isBusinessCardPackRun("business_card", "retail", 100)).toBe(true);
+    expect(isBusinessCardPackRun("business_card", "retail", 150)).toBe(false);
+    expect(isBusinessCardPackRun("business_card", "dealer", 100)).toBe(false);
+    expect(isBusinessCardPackRun("flyer", "retail", 100)).toBe(false);
   });
 });

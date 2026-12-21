@@ -31,7 +31,14 @@ function quote(draft: CardPackDraft, separateSets: boolean): PostcardPackQuote {
     pack: { ...cardPackData(draft), separateSets },
   });
   if (!q.ok) throw new Error(q.code);
-  return { sheets: q.sheets, sheetsUsed: q.sheetsUsed, totalMdl: q.totalMdl };
+  const { format } = q.data.postcard!;
+  return {
+    format,
+    layout: computePostcardLayout({ format, ...TRIM, wholeSheet: false, figuredCut: false }),
+    sheets: q.sheets,
+    sheetsUsed: q.sheetsUsed,
+    totalMdl: q.totalMdl,
+  };
 }
 
 const picture = (pixelWidth: number, pixelHeight: number): PackFileFact => ({
@@ -52,8 +59,6 @@ function html(
       draft,
       onChange: () => {},
       trim: priced ? TRIM : null,
-      format: "A4+",
-      layout: priced ? computePostcardLayout({ format: "A4+", ...TRIM, wholeSheet: false, figuredCut: false }) : null,
       quotes,
       shownTotalMdl: quotes ? quotes[draft.separateSets ? "separate" : "mixed"].totalMdl : null,
       manualPrice: false,
@@ -76,10 +81,10 @@ const model = () =>
 describe("PostcardPackEditor", () => {
   it("#11956: the summary, what the names said, both ways of sharing the sheets", () => {
     const out = html(model());
-    expect(out).toContain("32 макета · 4 набора · 128 шт · 16 листов A4+ · 384 ");
+    expect(out).toContain("32 макета · 4 набора · 128 шт · 16 листов A4+ · 255 ");
     expect(out).toContain("5,5×8 см · 300 г · две стороны");
-    expect(out).toContain("Каждый набор отдельно: 16 листов A4+ · 384");
-    expect(out).toContain("Вперемешку: 13 листов A4+ · 312");
+    expect(out).toContain("Каждый набор отдельно: 16 листов A4+ · 255");
+    expect(out).toContain("Вперемешку: 6 листов A3+ · 200");
     expect(out).toContain("Обороты взяты из названий (32 макета) — проверьте");
     expect(out).not.toContain("card-pack-bad-files");
     expect(out).toContain("Лист 1 из ");

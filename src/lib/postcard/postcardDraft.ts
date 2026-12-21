@@ -38,8 +38,11 @@ export function postcardDraftFromLineData(data: BusinessCardLineData): PostcardD
   };
 }
 
-/** What drives the price (purpose is only a label) — compared with the stored line in edit mode. */
+/**
+ * What drives the price (purpose is only a label) — compared with the stored line in edit mode.
+ * The sheet counts for «лист целиком» only: for cut items the price picks it.
+ */
 export function postcardPricingKey(d: PostcardOptions | null | undefined): string | null {
   if (!d) return null;
-  return [d.format, d.wholeSheet ? "whole" : "cut", d.lamination, d.creaseLines, d.roundedCorners ? "r" : "-"].join("|");
+  return [d.wholeSheet ? d.format : "cut", d.lamination, d.creaseLines, d.roundedCorners ? "r" : "-"].join("|");
 }

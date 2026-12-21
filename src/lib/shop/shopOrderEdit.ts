@@ -153,13 +153,12 @@ export function shopPackRunToKeep(
     /** Flyer lamination as edited (absent = kept). */
     flyerLamination?: string | null;
   },
-): { quantity: number; shopPack: { totalSellPriceMdl: number; pricePerCardMdl: number } } | null {
+): { quantity: number; shopPack: { totalSellPriceMdl: number } } | null {
   if (stored.productType !== input.productType) return null;
   if (input.productType !== "flyer" && input.productType !== "business_card") return null;
   const d = asRecord(stored.businessCardLineData);
   if (!d || d.pricingSource !== "shop_pack") return null;
   const quantity = typeof d.quantity === "number" ? d.quantity : null;
-  const perCard = typeof d.pricePerCardMdl === "number" ? d.pricePerCardMdl : null;
   const total =
     typeof d.computedTotalSellPriceMdl === "number"
       ? d.computedTotalSellPriceMdl
@@ -167,7 +166,7 @@ export function shopPackRunToKeep(
         ? d.totalSellPriceMdl
         : null;
   const cardsPerSheet = typeof d.cardsPerSheet === "number" ? d.cardsPerSheet : 0;
-  if (quantity == null || perCard == null || total == null) return null;
+  if (quantity == null || total == null) return null;
   const paperId = stored.sheetPaperId ?? asRecord(d.paperSnapshot)?.id ?? null;
   if (input.sheetPaperId != null && input.sheetPaperId !== paperId) return null;
   if (input.cardSides != null && input.cardSides !== d.sides) return null;
@@ -184,5 +183,5 @@ export function shopPackRunToKeep(
   // The wizard shows a shop run rounded up to whole sheets: that is still the buyer's run.
   const roundedUp = cardsPerSheet > 0 ? Math.ceil(quantity / cardsPerSheet) * cardsPerSheet : quantity;
   if (input.quantity != null && input.quantity !== quantity && input.quantity !== roundedUp) return null;
-  return { quantity, shopPack: { totalSellPriceMdl: total, pricePerCardMdl: perCard } };
+  return { quantity, shopPack: { totalSellPriceMdl: total } };
 }

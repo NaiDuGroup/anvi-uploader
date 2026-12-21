@@ -23,7 +23,9 @@ import {
 import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
+import type { SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
 import { BusinessCardSheetPreview } from "./BusinessCardSheetPreview";
+import { SheetPriceBlock } from "./SheetPriceBlock";
 import { cn } from "@/lib/utils";
 
 /** Sheet-product fields of a wizard row: the subset of `SlotAssign` we own. */
@@ -45,14 +47,13 @@ export interface AdminBusinessCardRowPricing {
   layout: BusinessCardSheetLayout;
   sheetsUsed: number;
   cardsPerSheet: number;
+  /** 0 = the paper has no price. */
   pricePerSheetMdl: number;
-  /** Retail business cards: the shop's per-card rate; null = billed per sheet side. */
-  pricePerCardMdl: number | null;
   totalSellPriceMdl: number;
   /** Run after rounding up to fill whole sheets. */
   quantity: number;
-  /** Flyers: lamination per sheet included in the total (0 / absent = none). */
-  laminationMdl?: number;
+  /** What the calculated price consists of (absent while the stored sold price is shown). */
+  sheetPricing?: SheetLinePricing | null;
 }
 
 /** Bleed check of one artwork face, as far as the wizard has got with it. */
@@ -76,7 +77,7 @@ export interface AdminBusinessCardRowFieldsProps {
   cardsPerSheet: number;
   /**
    * Retail business cards: the shop's packs (100, 200…), offered beside the
-   * whole-sheet picks — billed per card, so they need not fill whole sheets.
+   * whole-sheet picks — they need not fill whole sheets.
    */
   packQuantities?: readonly number[];
   /** Re-fit the run to whole sheets once a custom size has been typed in. */
@@ -86,11 +87,9 @@ export interface AdminBusinessCardRowFieldsProps {
   backArtwork: BusinessCardArtworkVerdict | null;
   onChange: (patch: Partial<AdminBusinessCardRowAssign>) => void;
   t: TranslationDictionary;
-  /** Dealer cabinet: hide the paper stock balance. */
-  hideStock?: boolean;
   /**
-   * Dealer cabinet: a paper without a price per sheet shows «the studio sets
-   * the price» instead of 0; staff get a hint to type the line price.
+   * Dealer cabinet: only the total and the price per piece — no sheets, stock
+   * or preview; a paper without a price says «the studio sets the price».
    */
   dealerView?: boolean;
   /** Staff «ручная цена» typed in the row's price field (null = calculated). */
@@ -132,7 +131,6 @@ export function AdminBusinessCardRowFields({
   backArtwork,
   onChange,
   t,
-  hideStock = false,
   dealerView = false,
   manualTotalMdl = null,
   before = null,
@@ -192,8 +190,6 @@ export function AdminBusinessCardRowFields({
   ]
     .filter((quantity) => quantity <= config.maxQuantity)
     .sort((x, y) => x - y);
-  const stockShort =
-    paper != null && pricing != null && paper.stockSheets < pricing.sheetsUsed;
   const parsedCopies = Number.parseInt(assign.copiesStr, 10);
   const typedQuantity = Number.isInteger(parsedCopies) ? parsedCopies : null;
 
@@ -396,94 +392,41 @@ export function AdminBusinessCardRowFields({
 
       {hideSummary ? null : (
       <>
-      <div className="mt-1 flex flex-col gap-0.5 rounded-lg border border-gray-100 bg-gray-50/80 p-2 text-[11px] leading-relaxed text-gray-800">
+      <div className="mt-1 space-y-1">
         <p className="text-[10px] text-gray-500">
           {config.generatesMissingBleed
             ? tt2.flyerBleedHint(config.bleedCm * 10)
             : tt2.bcBleedHint(config.bleedCm * 10)}
         </p>
-        {pricing ? (
-          <>
-            <p>
-              {tt2.bcSheetsSummary(
-                pricing.quantity,
-                pricing.sheetsUsed,
-                pricing.cardsPerSheet,
-              )}
-            </p>
-            {typedQuantity != null && typedQuantity !== pricing.quantity ? (
-              <p className="text-[10px] font-medium text-amber-800">
-                {tt2.bcQuantitySnapHint(typedQuantity, pricing.quantity)}
-              </p>
-            ) : null}
-            {manualTotalMdl != null ? (
-              <div className="grid grid-cols-2 gap-x-2">
-                <span className="font-semibold">{tt.newOrderPage.lfTotal}</span>
-                <span className="text-right font-semibold tabular-nums">
-                  {manualTotalMdl} {tt.currency}
-                </span>
-                {dealerView ? null : (
-                  <span className="col-span-2 text-[10px] font-medium text-amber-800">
-                    {tt.sheetManualPriceNote(pricing.pricePerSheetMdl > 0 ? pricing.totalSellPriceMdl : null)}
-                  </span>
-                )}
-              </div>
-            ) : !(pricing.pricePerSheetMdl > 0) ? (
-              // Paper without a price per sheet: never show «0 MDL».
-              dealerView ? (
-                <p className="font-medium">{t.cabinet.newOrder.studioPricesLine}</p>
-              ) : (
-                <p className="text-[10px] font-medium text-amber-800">{tt.newOrderPage.bcPaperNoPrice}</p>
-              )
-            ) : (
-            <div className="grid grid-cols-2 gap-x-2">
-              {pricing.pricePerCardMdl != null ? (
-                <span className="col-span-2 tabular-nums">
-                  {pricing.quantity} × {pricing.pricePerCardMdl} {tt.currency} / {t.cabinet.newOrder.bcPerCard}
-                </span>
-              ) : (
-                <span className="col-span-2 tabular-nums">
-                  {pricing.pricePerSheetMdl} {tt.currency} / {t.cabinet.newOrder.bcPerSheet}
-                </span>
-              )}
-              {pricing.laminationMdl ? (
-                <>
-                  <span className="tabular-nums text-gray-600">{tt.postcard.laminationLine(pricing.sheetsUsed)}</span>
-                  <span className="text-right tabular-nums text-gray-600">
-                    {pricing.laminationMdl} {tt.currency}
-                  </span>
-                </>
-              ) : null}
-              <span className="font-semibold">{tt.newOrderPage.lfTotal}</span>
-              <span className="text-right font-semibold tabular-nums">
-                {pricing.totalSellPriceMdl} {tt.currency}
-              </span>
-            </div>
-            )}
-            {paper && !hideStock ? (
-              <p
-                className={cn(
-                  "text-[10px]",
-                  stockShort ? "font-medium text-red-700" : "text-gray-500",
-                )}
-              >
-                {tt.sheetPaperCatalogColStockSheets}:{" "}
-                {paper.stockSheets.toFixed(0)}
-              </p>
-            ) : null}
-          </>
-        ) : (
-          <p className="text-[10px] text-gray-500">
-            {t.cabinet.newOrder.bcDoesNotFit}
+        {pricing && typedQuantity != null && typedQuantity !== pricing.quantity ? (
+          <p className="text-[10px] font-medium text-amber-800">
+            {tt2.bcQuantitySnapHint(typedQuantity, pricing.quantity)}
           </p>
+        ) : null}
+        {pricing ? (
+          <SheetPriceBlock
+            totalMdl={pricing.totalSellPriceMdl}
+            priced={pricing.pricePerSheetMdl > 0}
+            quantity={pricing.quantity}
+            pricing={pricing.sheetPricing}
+            sheets={{ count: pricing.sheetsUsed, format: "A4+" }}
+            manualTotalMdl={manualTotalMdl}
+            dealerView={dealerView}
+            stock={paper ? { have: paper.stockSheets, need: pricing.sheetsUsed, unit: "A4+" } : null}
+            t={t}
+          />
+        ) : (
+          <p className="text-[10px] text-gray-500">{t.cabinet.newOrder.bcDoesNotFit}</p>
         )}
       </div>
 
-      <BusinessCardSheetPreview
-        title={t.cabinet.newOrder.bcPreviewTitle}
-        emptyHint={t.cabinet.newOrder.bcUploadHint}
-        layout={pricing?.layout ?? null}
-      />
+      {dealerView ? null : (
+        <BusinessCardSheetPreview
+          title={t.cabinet.newOrder.bcPreviewTitle}
+          emptyHint={t.cabinet.newOrder.bcUploadHint}
+          layout={pricing?.layout ?? null}
+        />
+      )}
       </>
       )}
     </div>

@@ -7,6 +7,7 @@ import type { BusinessCardSides } from "./businessCardConstants";
 import type { SheetProductPresetId } from "@/lib/sheetProduct/sheetProductConfig";
 import type { StickerSheetLineInfo } from "@/lib/stickerSheet/stickerSheet";
 import type { PostcardLineInfo } from "@/lib/postcard/postcard";
+import type { SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
 
 export type BusinessCardCustomerType = "retail" | "dealer";
 
@@ -63,7 +64,10 @@ export interface BusinessCardLineData {
   sheetsUsed: number;
   customerType: BusinessCardCustomerType;
   layout: BusinessCardLayoutPersisted;
-  /** Sell rate per printed sheet side used for this line (MDL). */
+  /**
+   * Average sell price per printed sheet (total ÷ sheets); 0 = the paper has no
+   * price. Lines before 2026-12-21: the rate per printed sheet side.
+   */
   pricePerSheetMdl: number;
   totalSellPriceMdl: number;
   /** Paper COGS: sheets × weighted-average purchase cost at order time. */
@@ -71,12 +75,9 @@ export interface BusinessCardLineData {
   /** Weighted-average cost per sheet frozen at order time (MDL). */
   avgPaperCostPerSheetSnapshot: number;
   estimatedProfitMdl: number;
-  /** `shop_pack`: a storefront pack priced per card (run = the pack, not whole sheets). */
+  /** `shop_pack`: a storefront line (run = the pack, not whole sheets) at the shop's total. */
   pricingSource?: "shop_pack";
-  /**
-   * Sell price per card (MDL), sides included: storefront packs, and retail
-   * business cards from any channel (`businessCardPerCardRateMdl`). Absent = per sheet side.
-   */
+  /** Average sell price per piece (total ÷ run). Absent on older lines. */
   pricePerCardMdl?: number;
   /**
    * How each face is scaled onto the card in the imposition: `cover` crops to
@@ -129,7 +130,14 @@ export interface BusinessCardLineData {
    */
   manualTotalSellPriceMdl?: number;
   computedTotalSellPriceMdl?: number;
-  /** Production setting: min line sell (MDL) when the uplift was applied. */
+  /**
+   * The sheet the price was made on (A4+ or A3+, the cheaper one) and what the
+   * price consists of. Business cards and flyers are still laid out on A4+
+   * (`layout`, `sheetsUsed`) while this may say A3+: it is the recommended
+   * sheet. Staff only. Absent on older and unpriced lines.
+   */
+  sheetPricing?: SheetLinePricing;
+  /** Lines before 2026-12-21. Production setting: min line sell (MDL) when the uplift was applied. */
   minimumLineTotalSettingMdl?: number;
   /** Added to the computed total to reach `minimumLineTotalSettingMdl`. */
   minimumLineUpliftMdl?: number;

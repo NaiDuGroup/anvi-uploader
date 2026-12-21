@@ -17,7 +17,7 @@ vi.mock("@/lib/businessCard/sheetPaperStock", async (importOriginal) => ({
   ...paper,
 }));
 vi.mock("@/lib/accounting/accountingSettings", () => ({
-  getOrCreateAccountingSettings: vi.fn(async () => ({ productionCosts: { bcMinimumLineTotalMdl: 500 } })),
+  getOrCreateAccountingSettings: vi.fn(async () => ({ productionCosts: {} })),
 }));
 
 const create = vi.hoisted(() => ({ resolveOrderLines: vi.fn(), createOrderWithResolvedLines: vi.fn() }));
@@ -42,9 +42,9 @@ import { runShopCheckout, shopLineFiles, shopLineToAdminInput, staffNoteLines } 
 import { pickShopPaperByGsm, psFilesProblem, psPaperFiles, resolveShopPrintSheetLine } from "./printShopLine";
 import { resolveShopBusinessCardLine } from "./businessCardShop";
 
-/** Prod's sheet papers (2026-11-05, read-only): A4+ 22.5×32, 105–350 g, retail 10/10/12/12/12/14 a side. */
+/** Prod's sheet papers (2026-11-05, read-only): A4+ 22.5×32, 105–350 g, retail 10/10/12/12/12/12 a sheet. */
 const GSMS = [105, 150, 200, 250, 300, 350] as const;
-const RETAIL: Record<number, number> = { 105: 10, 150: 10, 200: 12, 250: 12, 300: 12, 350: 14 };
+const RETAIL: Record<number, number> = { 105: 10, 150: 10, 200: 12, 250: 12, 300: 12, 350: 12 };
 const idOf = (g: number) => `00000000-0000-4000-8000-000000000${g}`;
 const PAPERS = GSMS.map((g) => ({ id: idOf(g), name: `A4+ ${g}gr`, gsm: g, retailPricePerSheet: RETAIL[g]! }));
 
@@ -119,17 +119,19 @@ describe("quote = config price = stored flyer line, every product", () => {
     }
   });
 
-  it("the 350 g line is priced at the paper card's rate (14 a side), as in the wizard", async () => {
-    const line = ps({ product: "flyers", format: "a4", paper: 350, quantity: 50 });
-    expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: 700 });
+  it("350 g costs as 300 g: 50 A4 = 50 sheets × 10 + 2 cuts", async () => {
+    for (const paper of [300, 350]) {
+      const line = ps({ product: "flyers", format: "a4", paper, quantity: 50 });
+      expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: 505 });
+    }
   });
 
   it("the paper card's rate in the database wins over the code mirror (one source with the wizard)", async () => {
     db.sheetPaper.findMany.mockResolvedValue(PAPERS.map((p) => (p.gsm === 300 ? { ...p, retailPricePerSheet: 13 } : p)));
     const line = ps({ product: "flyers", format: "a6", paper: 300, quantity: 50 });
-    // 50 A6 → 13 sheets × 13 lei.
-    expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: 169 });
-    expect((await resolveShopPrintSheetLine(line)).totalSellPriceMdl).toBe(169);
+    // 50 A6 → 13 sheets × 13 lei + 6 cuts.
+    expect((await quotePublicLines([line])).lines[0]).toMatchObject({ ok: true, total: 175 });
+    expect((await resolveShopPrintSheetLine(line)).totalSellPriceMdl).toBe(175);
   });
 
   it("no paper of that weight → price unavailable (never 0)", async () => {
@@ -169,8 +171,8 @@ describe("the order line production reads", () => {
       sheetsUsed: 50,
       pricingSource: "shop_pack",
       // 50 sheets × 2 sides × 10 + matte 50 sheets × 25.
-      totalSellPriceMdl: 2250,
-      pricePerCardMdl: 22.5,
+      totalSellPriceMdl: 1755,
+      pricePerCardMdl: 17.55,
       flyerLamination: { finish: "matte", perSheetMdl: 25, laminationMdl: 1250 },
       artworkFit: "cover",
       shopPrint: { product: "flyers", format: "a5", lamination: "matte", finishingRu: "Листовки · ламинация мат" },
@@ -279,13 +281,13 @@ describe("checkout: re-priced on the server, pre-resolved flyer lines", () => {
       { NODE_ENV: "development" },
     );
     expect(res.status).toBe(201);
-    // 250 A5 two sides at 300 g = 12 lei / piece; desk 2 × 130; cards 100 × (4.5 + 0.5).
-    expect(res.body.subtotal).toBe(3000 + 260 + 500);
+    // 250 A5 two sides at 300 g: 125 sheets × 10 × 1.25 + 4 cuts × 3 stacks; desk 2 × 130; cards 100 × (4.5 + 0.5).
+    expect(res.body.subtotal).toBe(1575 + 260 + 500);
     const args = create.createOrderWithResolvedLines.mock.calls[0]![0];
     const [flyer, desk, bc] = args.resolved;
     expect(flyer.input).toMatchObject({ productType: "flyer", cardSides: "two", quantity: 250, sheetPaperId: idOf(300) });
     expect(flyer.input.files.map((f: { paperType: string }) => f.paperType)).toEqual(["business_card_front", "business_card_back"]);
-    expect(flyer.businessCardExtras.businessCardLineData).toMatchObject({ sheetsUsed: 125, totalSellPriceMdl: 3000, shopPrint: { product: "flyers" } });
+    expect(flyer.businessCardExtras.businessCardLineData).toMatchObject({ sheetsUsed: 125, totalSellPriceMdl: 1575, shopPrint: { product: "flyers" } });
     expect(desk.input).toMatchObject({ productType: "paper_print", files: [{ copies: 2, pageCount: 13, paperType: "other:21x14.8" }] });
     expect(bc.businessCardExtras.businessCardLineData).toMatchObject({
       totalSellPriceMdl: 500,
@@ -297,7 +299,7 @@ describe("checkout: re-priced on the server, pre-resolved flyer lines", () => {
     expect(args.order.notes).toContain("1) Листовки A5 148×210 · 300 г · 2 стор. — 250 шт. (125 л. A4+, по 2 на листе)");
     expect(args.order.notes).toContain("2) Календарь настольный на пружине A5 210×148 · 1 стор. — 2 шт. × 13 стр.");
     expect(args.order.notes).toContain("3) Визитки 90×50 мм — Только лицевая · Ламинация глянцевая · Скруглённые углы — 100 шт.");
-    expect(args.shopLineData[0]).toMatchObject({ kind: "sheetShop", total: 3000, quantity: 250 });
+    expect(args.shopLineData[0]).toMatchObject({ kind: "sheetShop", total: 1575, quantity: 250 });
   });
 
   it("a flyer made in ANVI Studio (design `flyer`) orders as the same flyer line: face paper types, no layout JSON", async () => {

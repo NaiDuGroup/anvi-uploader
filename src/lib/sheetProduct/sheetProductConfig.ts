@@ -1,6 +1,6 @@
 /**
  * Sheet products: pieces imposed in a uniform grid on one sheet of paper,
- * printed per sheet side and cut on a guillotine — business cards and flyers —
+ * printed on the Ricoh and cut on a guillotine — business cards and flyers —
  * plus sticker sheets (contour-cut, see `src/lib/stickerSheet`) and postcards
  * («Открытки и карточки», `src/lib/postcard`: finishing, A3+, whole sheets).
  * They share the paper catalog, stock, pricing, imposition and workshop
@@ -82,8 +82,6 @@ export interface SheetProductConfig {
    * when the workshop layout is built, instead of being rejected.
    */
   readonly generatesMissingBleed: boolean;
-  /** Production setting `bcMinimumLineTotalMdl` lifts small runs. */
-  readonly appliesMinimumLineTotal: boolean;
   /** Transliterated file-name prefix for the workshop layout. */
   readonly layoutFilePrefix: string;
   /**
@@ -104,7 +102,6 @@ const BUSINESS_CARD_CONFIG: SheetProductConfig = {
   maxQuantity: BUSINESS_CARD_MAX_QUANTITY,
   sheetPresets: BUSINESS_CARD_SHEET_PRESETS,
   generatesMissingBleed: false,
-  appliesMinimumLineTotal: true,
   layoutFilePrefix: "business-cards",
   layoutBackRotateDeg: 0,
 };
@@ -119,7 +116,6 @@ const FLYER_CONFIG: SheetProductConfig = {
   maxQuantity: FLYER_MAX_QUANTITY,
   sheetPresets: FLYER_SHEET_PRESETS,
   generatesMissingBleed: true,
-  appliesMinimumLineTotal: false,
   layoutFilePrefix: "flyers",
   layoutBackRotateDeg: 180,
 };
@@ -139,15 +135,14 @@ const STICKER_SHEET_CONFIG: SheetProductConfig = {
   maxQuantity: STICKER_MAX_QUANTITY,
   sheetPresets: [1, 5, 10, 30, 100],
   generatesMissingBleed: false,
-  appliesMinimumLineTotal: false,
   layoutFilePrefix: "sticker-sheets",
   layoutBackRotateDeg: 180,
 };
 
 /**
  * Postcards («Открытки и карточки», `src/lib/postcard`): flyer-like grid with a
- * generated 2 mm bleed, priced by `buildPostcardLineData` (tiers + finishing +
- * own line minimum), A4+ or A3+ sheet, optional whole-sheet mode.
+ * generated 2 mm bleed, built by `buildPostcardLineData` (finishing, the cheaper of A4+ / A3+,
+ * optional whole-sheet mode).
  */
 const POSTCARD_CONFIG: SheetProductConfig = {
   productType: "postcard",
@@ -159,7 +154,6 @@ const POSTCARD_CONFIG: SheetProductConfig = {
   maxQuantity: POSTCARD_MAX_QUANTITY,
   sheetPresets: POSTCARD_SHEET_PRESETS,
   generatesMissingBleed: true,
-  appliesMinimumLineTotal: false,
   layoutFilePrefix: "postcards",
   layoutBackRotateDeg: 180,
 };

@@ -1,13 +1,16 @@
 import { checkBusinessCardArtwork } from "@/lib/businessCard/businessCardArtworkCheck";
 import { effectiveDpi } from "./dtfPrint";
 import { PS_BC_OPTIONS } from "./printShop/config";
+import { PS_DEFAULT_PRICE_CONTEXT, type PsPriceContext } from "./printShop/pricing";
+import { priceSheetRun } from "@/lib/sheetProduct/sheetPrice";
 
 /**
  * Storefront business cards (cărți de vizită): one product with fixed packs,
- * a price per card and the studio's default heavy paper. The ONE place the
- * shop price lives — the product page, `POST /api/public/quote` (kind
- * `businessCard` with `pricing: "shopPack"`) and the server checkout all
- * read it, so the quote and the order always agree.
+ * the studio's default heavy paper and the one sheet price every cut product
+ * has (`sheetProduct/sheetPrice.ts`): the same card costs the same in the staff
+ * wizard. The product page, `POST /api/public/quote` (kind `businessCard` with
+ * `pricing: "shopPack"`) and the server checkout all call {@link shopBcTotalMdl},
+ * the server with the database's paper rate.
  *
  * Printed on the Ricoh Pro C5200s, imposed on A4+ and cut on the guillotine,
  * like a staff-entered business-card line.
@@ -17,9 +20,9 @@ import { PS_BC_OPTIONS } from "./printShop/config";
  * ⚠ Pending owner approval (pilot assumptions, 2026-11-04):
  * - size 90×50 mm, bleed 2 mm per side (file 94×54 mm), safe zone 4 mm;
  * - paper: the active «A4+ 350gr» sheet paper (see `SHOP_BC_PAPER_GSM`);
- * - back side: +0.5 lei per card (`SHOP_BC_BACK_PER_CARD_MDL`);
- * - packs 100 / 200 / 300 / 500 / 1000, all at the same per-card price;
- * - lamination and rounded corners since 2026-11-05 (`PS_BC_OPTIONS`); no Touch Cover
+ * - packs 100 / 200 / 300 / 500 / 1000;
+ * - lamination and rounded corners since 2026-11-05 (`PS_BC_OPTIONS`): a laminated
+ *   card keeps its price per card (4.5 / 5) until the owner decides; no Touch Cover
  *   (the list gives a 10–14 range only — on request).
  */
 
@@ -27,15 +30,10 @@ export const SHOP_BC_SLUG = "carti-de-vizita";
 /** Card illustration for listings and the cart (`public/business-cards.svg`). */
 export const SHOP_BC_IMAGE = "/business-cards.svg";
 
-/** Packs offered (cards). Every pack is priced at the same rate per card. */
+/** Packs offered (cards). */
 export const SHOP_BC_PACKS = [100, 200, 300, 500, 1000] as const;
 export type ShopBcPack = (typeof SHOP_BC_PACKS)[number];
 export const SHOP_BC_DEFAULT_PACK: ShopBcPack = 100;
-
-/** Owner-approved: 1.5 lei per card, front printed (100 pcs = 150 lei). */
-export const SHOP_BC_PRICE_PER_CARD_MDL = 1.5;
-/** Back side add-on per card (lei). ⚠ Needs owner approval. */
-export const SHOP_BC_BACK_PER_CARD_MDL = 0.5;
 
 export const SHOP_BC_SIDES = ["one", "two"] as const;
 export type ShopBcSides = (typeof SHOP_BC_SIDES)[number];
@@ -102,24 +100,54 @@ export function isShopBcLamination(v: unknown): v is ShopBcLamination {
   return v === "gloss" || v === "matte";
 }
 
-/** Laminated card: the list's 4.5 lei per card replaces the plain front price (⚠ assumption, see config). */
-export const SHOP_BC_LAMINATION_EXTRA_MDL: number =
-  Math.round((PS_BC_OPTIONS.laminatedCardMdl - SHOP_BC_PRICE_PER_CARD_MDL) * 100) / 100;
-export const SHOP_BC_CORNERS_EXTRA_MDL: number = PS_BC_OPTIONS.roundedCornersPerCardMdl;
-
-/** Price per card for the chosen sides and finishing (lei). */
-export function shopBcPerCardMdl(sides: ShopBcSides, opts: ShopBcOptions = {}): number {
-  const base: number = SHOP_BC_PRICE_PER_CARD_MDL + (sides === "two" ? SHOP_BC_BACK_PER_CARD_MDL : 0);
-  const lam: number = opts.lamination ? SHOP_BC_LAMINATION_EXTRA_MDL : 0;
-  const corners: number = opts.corners ? SHOP_BC_CORNERS_EXTRA_MDL : 0;
-  return Math.round((base + lam + corners) * 100) / 100;
-}
-
-/** Total for a pack (lei), or null when `quantity` is not one of the packs. */
-export function shopBcTotalMdl(quantity: number, sides: ShopBcSides, opts: ShopBcOptions = {}): number | null {
+/** Total for a pack (lei), or null when `quantity` is not one of the packs or the paper has no price. */
+export function shopBcTotalMdl(
+  quantity: number,
+  sides: ShopBcSides,
+  opts: ShopBcOptions = {},
+  ctx: PsPriceContext = PS_DEFAULT_PRICE_CONTEXT,
+): number | null {
   if (!isShopBcPack(quantity) || !isShopBcSides(sides)) return null;
   if (opts.lamination != null && !isShopBcLamination(opts.lamination)) return null;
-  return Math.round(quantity * shopBcPerCardMdl(sides, opts) * 100) / 100;
+  if (opts.lamination) {
+    const perCard: number =
+      PS_BC_OPTIONS.laminatedCardMdl +
+      (sides === "two" ? PS_BC_OPTIONS.laminatedBackPerCardMdl : 0) +
+      (opts.corners ? PS_BC_OPTIONS.roundedCornersPerCardMdl : 0);
+    return Math.round(quantity * perCard * 100) / 100;
+  }
+  const rate: number = ctx.paperRetailRate[SHOP_BC_PAPER_GSM] ?? 0;
+  const price = priceSheetRun({
+    trimWidthCm: SHOP_BC_TRIM_MM.width / 10,
+    trimHeightCm: SHOP_BC_TRIM_MM.height / 10,
+    quantity,
+    sides,
+    customerType: "retail",
+    paper: { retailPricePerSheet: rate, dealerPricePerSheet: rate },
+    settings: { ...ctx.postcard, roundedCornersRetailMdl: PS_BC_OPTIONS.roundedCornersPerCardMdl },
+    finishing: { roundedCorners: opts.corners === true },
+  });
+  return price?.priced ? price.totalMdl : null;
+}
+
+/** Average price per card of a pack (lei). */
+export function shopBcPerCardMdl(quantity: ShopBcPack, sides: ShopBcSides, opts: ShopBcOptions = {}): number {
+  return Math.round(((shopBcTotalMdl(quantity, sides, opts) ?? 0) / quantity) * 100) / 100;
+}
+
+/** What the back, the lamination and the corners add to a pack as chosen (lei for the whole run). */
+export function shopBcExtrasMdl(
+  quantity: number,
+  sides: ShopBcSides,
+  opts: ShopBcOptions = {},
+): { back: number; lamination: number; corners: number } {
+  const total = (s: ShopBcSides, o: ShopBcOptions): number => shopBcTotalMdl(quantity, s, o) ?? 0;
+  const diff = (a: number, b: number): number => Math.max(0, Math.round((a - b) * 100) / 100);
+  return {
+    back: diff(total("two", opts), total("one", opts)),
+    lamination: diff(total(sides, { ...opts, lamination: "gloss" }), total(sides, { ...opts, lamination: null })),
+    corners: diff(total(sides, { ...opts, corners: true }), total(sides, { ...opts, corners: false })),
+  };
 }
 
 /** «From» price for a gallery tile: the smallest pack, front only, plain card (lei). */

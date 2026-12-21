@@ -1,0 +1,104 @@
+"use client";
+
+import type { ReactElement, ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import type { TranslationDictionary } from "@/lib/i18n/types";
+import type { SheetLinePricing } from "@/lib/sheetProduct/sheetPrice";
+
+const r2 = (n: number): number => Math.round(n * 100) / 100;
+
+/**
+ * Price of a cut sheet product in the order form (business cards, postcards,
+ * flyers). Everybody sees the total and the price per piece; the staff also
+ * get one plain line of what it is made of («20 листов A3+ · печать 350 ·
+ * резка 8,4»), the paper balance and, as `preview`, the sheet.
+ */
+export function SheetPriceBlock({
+  totalMdl,
+  priced,
+  quantity,
+  pricing = null,
+  sheets,
+  manualTotalMdl = null,
+  dealerView,
+  perPiece = true,
+  stock = null,
+  note = null,
+  preview = null,
+  t,
+}: {
+  totalMdl: number;
+  /** The paper has a price. */
+  priced: boolean;
+  quantity: number;
+  /** What the calculated price consists of; null while the stored sold price is shown. */
+  pricing?: SheetLinePricing | null;
+  /** Sheets the line is laid out on, said when there is no `pricing` to say it. */
+  sheets: { count: number; format: string };
+  /** Staff «ручная цена» typed in the row's price field. */
+  manualTotalMdl?: number | null;
+  dealerView: boolean;
+  /** False for whole sheets: the client counts them himself. */
+  perPiece?: boolean;
+  /** Paper on stock and needed, in its own sheets; staff only. */
+  stock?: { have: number; need: number; unit: string } | null;
+  note?: ReactNode;
+  preview?: ReactNode;
+  t: TranslationDictionary;
+}): ReactElement {
+  const s = t.admin.sheetPrice;
+  const cur = t.admin.currency;
+  const total = manualTotalMdl ?? (priced ? totalMdl : null);
+  const parts =
+    pricing && priced && manualTotalMdl == null
+      ? [
+          s.sheets(pricing.sheets, pricing.format),
+          s.print(s.num(r2(pricing.printMdl))),
+          pricing.cutMdl > 0 ? s.cut(s.num(r2(pricing.cutMdl))) : null,
+          pricing.laminationMdl > 0 ? s.lamination(s.num(r2(pricing.laminationMdl))) : null,
+          pricing.creaseMdl > 0 ? s.crease(s.num(r2(pricing.creaseMdl))) : null,
+          pricing.cornersMdl > 0 ? s.corners(s.num(r2(pricing.cornersMdl))) : null,
+          pricing.capped ? s.capped : null,
+        ].filter(Boolean)
+      : [s.sheets(sheets.count, sheets.format)];
+  return (
+    <div
+      className="flex gap-2 rounded-lg border border-gray-100 bg-gray-50/80 p-2 text-[11px] leading-relaxed text-gray-800"
+      data-testid="sheet-price"
+    >
+      {dealerView ? null : preview}
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {total != null ? (
+          <p className="text-sm font-semibold tabular-nums" data-testid="sheet-price-total">
+            {t.admin.newOrderPage.lfTotal}: {s.num(total)} {cur}
+            {perPiece && quantity > 0 ? (
+              <span className="ml-1 text-[11px] font-normal text-gray-600">· {s.perPiece(s.num(r2(total / quantity)))}</span>
+            ) : null}
+          </p>
+        ) : dealerView ? (
+          <p className="font-medium">{t.cabinet.newOrder.studioPricesLine}</p>
+        ) : (
+          <p className="text-[10px] font-medium text-amber-800">{t.admin.newOrderPage.bcPaperNoPrice}</p>
+        )}
+        {dealerView ? null : (
+          <>
+            {manualTotalMdl != null ? (
+              <p className="text-[10px] font-medium text-amber-800">{t.admin.sheetManualPriceNote(priced ? totalMdl : null)}</p>
+            ) : null}
+            {parts.length > 0 ? (
+              <p className="tabular-nums text-gray-600" data-testid="sheet-price-parts">
+                {parts.join(" · ")}
+              </p>
+            ) : null}
+            {note}
+            {stock ? (
+              <p className={cn("text-[10px]", stock.have < stock.need ? "font-medium text-red-700" : "text-gray-500")}>
+                {s.stock(stock.have.toFixed(0), stock.need, stock.unit)}
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

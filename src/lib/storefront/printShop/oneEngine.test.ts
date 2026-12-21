@@ -25,20 +25,20 @@ vi.mock("@/lib/businessCard/sheetPaperStock", async (importOriginal) => ({
   ...paper,
 }));
 vi.mock("@/lib/accounting/accountingSettings", () => ({
-  // A business-card minimum must not leak into flyers (the wizard's flyer does not apply it).
-  getOrCreateAccountingSettings: vi.fn(async () => ({ productionCosts: { bcMinimumLineTotalMdl: 40 } })),
+  getOrCreateAccountingSettings: vi.fn(async () => ({ productionCosts: {} })),
 }));
 
 import { resolvePostcardLine, resolveSheetProductLine } from "@/lib/adminOrderCreateHelpers";
 import { quotePublicLines } from "@/lib/publicQuote/publicQuote";
 import { resolveShopPrintSheetLine } from "@/lib/shop/printShopLine";
+import { shopBcTotalMdl } from "../businessCards";
 import { psFormat, psProduct, type PsFormat } from "./config";
 import { psAllowedQuantities, psLinePrice, psSheetRunPrice, psWholeSheetOffer, type PsQuoteLine } from "./pricing";
 
-/** The sheet papers as on prod (2026-12-15): A4+ 22.5×32, retail 10/10/12/12/12/14 a side, dealer 7/7/8/8/8/9. */
+/** The sheet papers (2026-12-21): A4+ 22.5×32, retail 10/10/12/12/12/12 a sheet, dealer 7/7/8/8/8/8. */
 const GSMS = [105, 150, 200, 250, 300, 350] as const;
-const RETAIL: Record<number, number> = { 105: 10, 150: 10, 200: 12, 250: 12, 300: 12, 350: 14 };
-const DEALER: Record<number, number> = { 105: 7, 150: 7, 200: 8, 250: 8, 300: 8, 350: 9 };
+const RETAIL: Record<number, number> = { 105: 10, 150: 10, 200: 12, 250: 12, 300: 12, 350: 12 };
+const DEALER: Record<number, number> = { 105: 7, 150: 7, 200: 8, 250: 8, 300: 8, 350: 8 };
 const idOf = (g: number) => `00000000-0000-4000-8000-000000000${g}`;
 const PAPERS = GSMS.map((g) => ({ id: idOf(g), name: `A4+ ${g}gr`, gsm: g, retailPricePerSheet: RETAIL[g]! }));
 
@@ -85,17 +85,17 @@ describe("flyers: shop price = the wizard's flyer price", () => {
   it.each(cases)("%s %i g %s × %i", async (formatId, g, sides, q) => {
     const f = psFormat(flyers, formatId)!;
     const shop = psSheetRunPrice(flyers, f, { paper: g, sides, quantity: q })!;
-    // The wizard: the run is rounded up to whole sheets as staff see it.
+    // The wizard: the run is rounded up to whole sheets as staff see it (the shop's price of that very run).
+    const run = Math.ceil(q / shop.per) * shop.per;
     const wizard = await resolveSheetProductLine({
       productType: "flyer",
       sheetPaperId: idOf(g),
-      quantity: q,
-      snapQuantity: true,
+      quantity: run,
       sides,
       cardPresetId: f.presetId!,
       customerType: "retail",
     });
-    expect(shop.print).toBe(wizard.totalSellPriceMdl);
+    expect(psSheetRunPrice(flyers, f, { paper: g, sides, quantity: run })!.print).toBe(wizard.totalSellPriceMdl);
     expect(shop.sheets).toBe(wizard.sheetsUsed);
     expect(shop.per).toBe(wizard.businessCardLineData.cardsPerSheet);
   });
@@ -120,7 +120,8 @@ describe("flyers: shop price = the wizard's flyer price", () => {
       lamination: lam,
     });
     expect(shop.print + shop.lamination).toBe(wizard.totalSellPriceMdl);
-    expect(shop.lamination).toBe(shop.sheets * (lam === "gloss" ? 15 : 25));
+    const a4 = wizard.businessCardLineData.sheetPricing!.a4Sheets;
+    expect(shop.lamination).toBe(a4 * (lam === "gloss" ? 15 : 25));
     expect(wizard.businessCardLineData.flyerLamination).toEqual({
       finish: lam,
       perSheetMdl: lam === "gloss" ? 15 : 25,
@@ -148,7 +149,8 @@ describe("flyers: shop price = the wizard's flyer price", () => {
       customerType: "dealer",
       lamination: "matte",
     });
-    expect(r.totalSellPriceMdl).toBe(13 * 2 * 8 + 13 * 16);
+    // Priced on 7 A3+ (52 of 56): 14 A4+ × 8 × 1.25 = 140, or 13 A4+: 130 + 6 cuts × 0.7 + 13 × 16.
+    expect(r.totalSellPriceMdl).toBe(345);
   });
 
   it("lamination only for flyers", async () => {
@@ -216,7 +218,8 @@ describe("postcards: shop price = the wizard's «Открытки и карто�
       customerType: "retail",
     });
     expect(shop.print + shop.lamination).toBe(wizard.totalSellPriceMdl);
-    expect(shop.sheets).toBe(wizard.sheetsUsed);
+    // The wizard's postcard goes on the sheet of the price; the shop's line is laid out on A4+ either way.
+    if (wizard.businessCardLineData.postcard!.format === "A4+") expect(shop.sheets).toBe(wizard.sheetsUsed);
   });
 
   it("every run the page offers: quote = stored line = wizard (A6, 300 g, matte)", async () => {
@@ -242,26 +245,45 @@ describe("postcards: shop price = the wizard's «Открытки и карто�
 describe("order #11608: A6 flyers, A4+ 300 g, one side, 50 pcs", () => {
   const line: PsQuoteLine = { kind: "sheetShop", product: "flyers", format: "a6", paper: 300, sides: "one", quantity: 50 };
 
-  it("costs 156 a line (13 whole sheets × 12), as the wizard's #11662", async () => {
-    expect(psLinePrice(line)!.total).toBe(156);
-    expect((await quotePublicLines([line, line])).lines.map((l) => (l.ok ? l.total : null))).toEqual([156, 156]);
+  it("costs 165 a line (13 sheets × 12 + 6 cuts), as in the wizard", async () => {
+    expect(psLinePrice(line)!.total).toBe(165);
+    expect((await quotePublicLines([line, line])).lines.map((l) => (l.ok ? l.total : null))).toEqual([165, 165]);
     const stored = await resolveShopPrintSheetLine(line);
-    expect(stored.totalSellPriceMdl).toBe(156);
+    expect(stored.totalSellPriceMdl).toBe(165);
     expect(stored.businessCardLineData.quantity).toBe(50);
     expect(stored.sheetsUsed).toBe(13);
   });
 
-  it("offers 52 for the same 156, and 52 is a valid run", () => {
-    expect(psWholeSheetOffer(line)).toEqual({ quantity: 52, total: 156 });
-    expect(psLinePrice({ ...line, quantity: 52 })!.total).toBe(156);
+  it("offers 52 for the same 165, and 52 is a valid run", () => {
+    expect(psWholeSheetOffer(line)).toEqual({ quantity: 52, total: 165 });
+    expect(psLinePrice({ ...line, quantity: 52 })!.total).toBe(165);
     expect(psWholeSheetOffer({ ...line, quantity: 52 })).toBeNull();
   });
 
-  it("laminated: 13 sheets × (12 + 15) = 351, and 52 for the same price", () => {
+  it("laminated: 13 sheets × (12 + 15) + 6 cuts, and 52 for the same price", () => {
     const lam: PsQuoteLine = { ...line, lamination: "gloss" };
-    expect(psLinePrice(lam)!.total).toBe(13 * (12 + 15));
-    expect(psWholeSheetOffer(lam)).toEqual({ quantity: 52, total: 351 });
-    expect(psLinePrice({ ...line, lamination: "matte" })!.total).toBe(13 * (12 + 25));
+    expect(psLinePrice(lam)!.total).toBe(360);
+    expect(psWholeSheetOffer(lam)).toEqual({ quantity: 52, total: 360 });
+    expect(psLinePrice({ ...line, lamination: "matte" })!.total).toBe(490);
+  });
+
+  it("priced on A3+: offers the run that fills the A3+ sheets", () => {
+    // 105 g A6 × 1000: 125 A3+ (8 a sheet) are full; DL × 100: 34 A4+ → 102, or fewer A3+.
+    for (const p of [flyers, postcards]) {
+      for (const f of p.formats) {
+        for (const q of p.packs) {
+          for (const paper of p.papers) {
+            const l: PsQuoteLine = { kind: "sheetShop", product: p.id, format: f.id, paper, sides: "one", quantity: q };
+            const offer = psWholeSheetOffer(l);
+            if (!offer) continue;
+            expect(offer.quantity).toBeGreaterThan(q);
+            // A run the page takes, at the very same price; one more piece costs another sheet.
+            expect(psLinePrice({ ...l, quantity: offer.quantity })!.total).toBe(psLinePrice(l)!.total);
+            expect(psSheetRunPrice(p, f, { ...l, quantity: offer.quantity })!.fullSheetQuantity).toBe(offer.quantity);
+          }
+        }
+      }
+    }
   });
 
   it("no offer when the sheet is full", () => {
@@ -271,32 +293,65 @@ describe("order #11608: A6 flyers, A4+ 300 g, one side, 50 pcs", () => {
 
   it("refuses runs the page never offers (a pack filled for another format)", () => {
     expect(psLinePrice({ ...line, quantity: 51 })).toBeNull();
-    expect(psLinePrice({ ...line, format: "dl", quantity: 51 })!.total).toBe(17 * 12);
+    expect(psLinePrice({ ...line, format: "dl", quantity: 51 })!.total).toBe(210);
     expect(psLinePrice({ ...line, format: "dl", quantity: 52 })).toBeNull();
   });
 });
 
-describe("unchanged", () => {
-  it("dealer flyers: the paper's dealer rate per sheet side", async () => {
-    const r = await resolveSheetProductLine({
-      productType: "flyer",
-      sheetPaperId: idOf(300),
-      quantity: 52,
-      sides: "two",
-      cardPresetId: "flyer_a6",
-      customerType: "dealer",
-    });
-    expect(r.totalSellPriceMdl).toBe(13 * 2 * 8);
+/** Owner 2026-12-21: 120 cards 9 × 5 cost 140 as «Карточки» and 180 as «Визитки». */
+describe("a 9 × 5 card costs the same under every name and on every entry point", () => {
+  const asPostcard = async (quantity: number, sides: "one" | "two", customerType: "retail" | "dealer") =>
+    (
+      await resolvePostcardLine({
+        sheetPaperId: idOf(350),
+        quantity,
+        sides,
+        cardPresetId: "custom",
+        cardTrimWidthCm: 9,
+        cardTrimHeightCm: 5,
+        postcard: { purpose: "card", format: "A4+", wholeSheet: false, lamination: "none", creaseLines: 0, roundedCorners: false, figuredCut: false },
+        customerType,
+      })
+    ).totalSellPriceMdl;
+
+  it.each([
+    [100, "one", 120],
+    [100, "two", 150],
+    [200, "one", 220],
+    [500, "two", 640],
+    [1000, "two", 850],
+  ] as const)("%i pcs, %s: %i lei as a business card, a flyer, a postcard, in the shop and in the quotes", async (quantity, sides, want) => {
+    const card = await resolveSheetProductLine({ productType: "business_card", sheetPaperId: idOf(350), quantity, sides, cardPresetId: "trim_90x50", customerType: "retail" });
+    expect(card.totalSellPriceMdl).toBe(want);
+    expect(await asPostcard(quantity, sides, "retail")).toBe(want);
+    // Typed standing instead of lying.
+    const turned = await resolveSheetProductLine({ productType: "business_card", sheetPaperId: idOf(350), quantity, sides, cardPresetId: "custom", cardTrimWidthCm: 5, cardTrimHeightCm: 9, customerType: "retail" });
+    expect(turned.totalSellPriceMdl).toBe(want);
+    expect(shopBcTotalMdl(quantity, sides)).toBe(want);
+    const quotes = await quotePublicLines([
+      { kind: "businessCard", pricing: "shopPack", sides, quantity },
+      { kind: "businessCard", sheetPaperId: idOf(350), sides, quantity, cardPresetId: "trim_90x50" },
+    ]);
+    expect(quotes.lines.map((l) => (l.ok ? l.total : l.code))).toEqual([want, want]);
   });
 
-  it("retail business cards: the shop's per-card price (1.5 + 0.5 back), no sheet rounding", async () => {
-    const r = await resolveSheetProductLine({
-      productType: "business_card",
-      sheetPaperId: idOf(350),
-      quantity: 100,
-      sides: "two",
-      customerType: "retail",
-    });
-    expect(r.totalSellPriceMdl).toBe(200);
+  it("120 pcs, the order the owner asked about: 135 either way; a flyer of that size too", async () => {
+    const card = await resolveSheetProductLine({ productType: "business_card", sheetPaperId: idOf(350), quantity: 120, sides: "one", customerType: "retail" });
+    expect(card.totalSellPriceMdl).toBe(135);
+    expect(await asPostcard(120, "one", "retail")).toBe(135);
+    const flyer = await resolveSheetProductLine({ productType: "flyer", sheetPaperId: idOf(350), quantity: 120, sides: "one", cardPresetId: "custom", cardTrimWidthCm: 9, cardTrimHeightCm: 5, customerType: "retail" });
+    expect(flyer.totalSellPriceMdl).toBe(135);
+    // Laid out on A4+; the sheet the price recommends is on the line.
+    expect(card).toMatchObject({ sheetsUsed: 10 });
+    expect(card.businessCardLineData.sheetPricing).toMatchObject({ format: "A4+", perSheet: 12, sheets: 10, cuts: 12 });
+  });
+
+  it("dealers: the same at the dealer rate, no 850 per 1000", async () => {
+    for (const [quantity, sides] of [[108, "one"], [108, "two"], [1008, "one"]] as const) {
+      const card = await resolveSheetProductLine({ productType: "business_card", sheetPaperId: idOf(350), quantity, sides, customerType: "dealer" });
+      expect(await asPostcard(quantity, sides, "dealer")).toBe(card.totalSellPriceMdl);
+    }
+    expect(await asPostcard(100, "one", "dealer")).toBe(85);
+    expect(await asPostcard(100, "two", "dealer")).toBe(100);
   });
 });

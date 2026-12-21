@@ -312,7 +312,7 @@ describe("toDealerEditLine: sheet lines (cards, postcards, stickers)", () => {
   });
 
   it("carries the price the dealer was sold at", () => {
-    expect(pc.sheetSoldPrice).toEqual({ totalMdl: 300, perSheetMdl: 6, perCardMdl: null });
+    expect(pc.sheetSoldPrice).toEqual({ totalMdl: 300, perSheetMdl: 6 });
     expect(toDealerEditLine(source({ productType: "mug" })).sheetSoldPrice).toBeNull();
     // No figures stored: the wizard's calculator prices the row.
     const { totalSellPriceMdl: _t, ...noTotal } = bcFull;

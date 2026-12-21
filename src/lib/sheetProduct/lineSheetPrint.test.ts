@@ -133,7 +133,9 @@ describe("sheet line PDF pages", () => {
   });
 
   it("CUT: one plane page, only closed red 1 pt strokes (no image, no text, no fill)", async () => {
-    const data = postcard({ format: "A3+" }, 40, "one");
+    // 8 × 13: ten on an A3+, four on an A4+ — the price puts it on A3+.
+    const data = postcard({}, 200, "one", "custom", 8, 13);
+    expect(data.postcard!.format).toBe("A3+");
     const geometry = sheetLineGeometry({ data, workshopCut: "purcell" });
     const bytes = await buildPostcardCutPdf({ cut: geometry.cut!, orderNumber: 7, orderLineId: "x" });
     const doc = await PDFDocument.load(bytes);

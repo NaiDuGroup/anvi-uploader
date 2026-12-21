@@ -9,8 +9,7 @@ vi.mock("@/lib/businessCard/sheetPaperStock", async (importOriginal) => ({
   ...paper,
 }));
 vi.mock("@/lib/accounting/accountingSettings", () => ({
-  // A studio minimum line total must not lift a shop pack.
-  getOrCreateAccountingSettings: vi.fn(async () => ({ productionCosts: { bcMinimumLineTotalMdl: 500 } })),
+  getOrCreateAccountingSettings: vi.fn(async () => ({ productionCosts: {} })),
 }));
 
 import type { BusinessCardLineData } from "@/lib/businessCard/types";
@@ -22,12 +21,12 @@ import { resolveSheetProductLine } from "@/lib/adminOrderCreateHelpers";
 
 const P350 = "de4c0f00-0000-4000-8000-000000000350";
 
-/** Prod's sheet papers (2026-11-04): A4+, no retail price, gsm mostly empty. */
+/** Prod's sheet papers: A4+, gsm mostly empty. */
 const PAPERS = [
-  { id: "198f8754-a596-4166-bbe9-746b8db81a67", name: "A4+ 105gr", gsm: null },
-  { id: "704df193-2cd4-41dc-a293-e122250c58fd", name: "A4+ 200gr", gsm: 200 },
-  { id: "c33d4c91-949f-48da-8086-4e775dd6fd5d", name: "A4+ 300gr", gsm: null },
-  { id: P350, name: "A4+ 350gr", gsm: null },
+  { id: "198f8754-a596-4166-bbe9-746b8db81a67", name: "A4+ 105gr", gsm: null, retailPricePerSheet: 10 },
+  { id: "704df193-2cd4-41dc-a293-e122250c58fd", name: "A4+ 200gr", gsm: 200, retailPricePerSheet: 12 },
+  { id: "c33d4c91-949f-48da-8086-4e775dd6fd5d", name: "A4+ 300gr", gsm: null, retailPricePerSheet: 12 },
+  { id: P350, name: "A4+ 350gr", gsm: null, retailPricePerSheet: 12 },
 ];
 
 const pricing = {
@@ -37,8 +36,8 @@ const pricing = {
   gsm: null,
   sheetWidthCm: 22.5,
   sheetHeightCm: 32,
-  retailPricePerSheet: 0,
-  dealerPricePerSheet: 0,
+  retailPricePerSheet: 12,
+  dealerPricePerSheet: 8,
   isActive: true,
   sortOrder: 5,
   createdAt: new Date(0),
@@ -83,9 +82,9 @@ describe("public quote — business-card pack", () => {
     },
   );
 
-  it("100 front-only = 150 lei, 100 double-sided = 200 lei", async () => {
-    expect(await one(shopLine("one", 100))).toMatchObject({ ok: true, total: 150, unitPrice: 1.5 });
-    expect(await one(shopLine("two", 100))).toMatchObject({ ok: true, total: 200, unitPrice: 2 });
+  it("100 front-only = 120 lei, 100 double-sided = 150 lei", async () => {
+    expect(await one(shopLine("one", 100))).toMatchObject({ ok: true, total: 120, unitPrice: 1.2 });
+    expect(await one(shopLine("two", 100))).toMatchObject({ ok: true, total: 150, unitPrice: 1.5 });
   });
 
   it("keeps the pack as the run (not whole sheets) and records the shop pricing", async () => {
@@ -101,10 +100,9 @@ describe("public quote — business-card pack", () => {
     expect(data.cardTrimHeightCm).toBe(5);
     expect(data.cardWidthCm).toBe(9.4);
     expect(data.cardHeightCm).toBe(5.4);
-    expect(data.totalSellPriceMdl).toBe(200);
+    expect(data.totalSellPriceMdl).toBe(150);
     expect(data.pricingSource).toBe("shop_pack");
-    expect(data.pricePerCardMdl).toBe(2);
-    expect(data.minimumLineUpliftMdl).toBeUndefined();
+    expect(data.pricePerCardMdl).toBe(1.5);
     expect(data.paperCostMdl).toBe(18);
   });
 
@@ -120,6 +118,24 @@ describe("public quote — business-card pack", () => {
   it("no 350 g paper → price unavailable, never 0", async () => {
     db.sheetPaper.findMany.mockResolvedValue(PAPERS.slice(0, 3));
     expect(await one(shopLine("one", 100))).toMatchObject({ ok: false, reason: "price_unavailable", code: "bc_paper_not_found" });
+  });
+
+  it("the 350 g paper without a price → price unavailable, never 0", async () => {
+    db.sheetPaper.findMany.mockResolvedValue(PAPERS.map((p) => (p.id === P350 ? { ...p, retailPricePerSheet: 0 } : p)));
+    expect(await one(shopLine("one", 100))).toMatchObject({ ok: false, reason: "price_unavailable" });
+  });
+
+  it("the paper card's rate in the database sets the price", async () => {
+    db.sheetPaper.findMany.mockResolvedValue(PAPERS.map((p) => (p.id === P350 ? { ...p, retailPricePerSheet: 14 } : p)));
+    // 9 sheets × 14 + 12 cuts.
+    expect(await one(shopLine("one", 100))).toMatchObject({ ok: true, total: 140 });
+  });
+
+  it("a laminated card keeps its price per card: 4.5 one side, 5 both, corners +0.5", async () => {
+    const lam = (sides: "one" | "two", quantity: number, corners = false) => one({ ...shopLine(sides, quantity), lamination: "gloss", ...(corners ? { corners } : {}) });
+    expect(await lam("one", 100)).toMatchObject({ ok: true, total: 450 });
+    expect(await lam("two", 100)).toMatchObject({ ok: true, total: 500 });
+    expect(await lam("two", 1000, true)).toMatchObject({ ok: true, total: 5500 });
   });
 
   it("answers only allowlisted keys", async () => {
@@ -151,7 +167,7 @@ describe("staff / cabinet line — retail business cards in shop packs", () => {
     });
 
   it.each(SHOP_BC_PACKS.flatMap((n) => [["one", n] as const, ["two", n] as const]))(
-    "%s side(s) × %i: taken as is, priced per card, printed on whole sheets",
+    "%s side(s) × %i: taken as is, at the shop price, printed on whole sheets",
     async (sides, n) => {
       const res = await studio(n, sides);
       const data = res.businessCardLineData;
@@ -160,18 +176,16 @@ describe("staff / cabinet line — retail business cards in shop packs", () => {
       expect(data.sheetsUsed).toBe(Math.ceil(n / 12));
       expect(res.sheetsUsed).toBe(Math.ceil(n / 12));
       expect(res.totalSellPriceMdl).toBe(shopBcTotalMdl(n, sides));
-      expect(data.pricePerCardMdl).toBe(sides === "two" ? 2 : 1.5);
       expect(data.pricingSource).toBeUndefined();
-      expect(data.minimumLineUpliftMdl).toBeUndefined();
     },
   );
 
-  it("100 cards = 9 sheets, 150 lei front / 200 lei two-sided; whole sheets still work", async () => {
-    expect((await studio(100, "one")).totalSellPriceMdl).toBe(150);
-    expect((await studio(100, "two")).totalSellPriceMdl).toBe(200);
+  it("100 cards = 9 sheets, 120 lei front / 150 lei two-sided, and 108 fill them for the same", async () => {
+    expect((await studio(100, "one")).totalSellPriceMdl).toBe(120);
+    expect((await studio(100, "two")).totalSellPriceMdl).toBe(150);
     expect((await studio(100, "one")).sheetsUsed).toBe(9);
     const sheets = await studio(108, "one");
-    expect(sheets.totalSellPriceMdl).toBe(162);
+    expect(sheets.totalSellPriceMdl).toBe(120);
     expect(sheets.sheetsUsed).toBe(9);
   });
 

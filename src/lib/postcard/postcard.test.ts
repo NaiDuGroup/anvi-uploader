@@ -14,7 +14,6 @@ import {
   postcardStepsRu,
   postcardSummaryRu,
   postcardWorkshopCut,
-  resolvePostcardLayout,
   samePostcardPricing,
   type PostcardOptions,
   type PostcardPresetId,
@@ -27,8 +26,8 @@ import { pickShopPaperByGsm } from "@/lib/shop/printShopLine";
 import { pickShopBusinessCardPaper } from "@/lib/shop/businessCardShop";
 
 const paper = (gsm: number): SheetPaperSnapshot => {
-  const retail = gsm <= 150 ? 10 : gsm >= 350 ? 14 : 12;
-  const dealer = gsm <= 150 ? 7 : gsm >= 350 ? 9 : 8;
+  const retail = gsm <= 150 ? 10 : 12;
+  const dealer = gsm <= 150 ? 7 : 8;
   return { id: `p${gsm}`, name: `A4+ ${gsm}gr`, gsm, sheetWidthCm: 22.5, sheetHeightCm: 32, costPerSheet: 0, retailPricePerSheet: retail, dealerPricePerSheet: dealer };
 };
 
@@ -94,47 +93,60 @@ describe("postcard imposition (2 mm bleed, gap 0)", () => {
     expect(perSheet("pc_a6", "A3+", true)).toBe(4);
   });
   it("an A3 item moves to A3+ on its own", () => {
-    const r = resolvePostcardLayout({ format: "A4+", ...size("pc_a3"), wholeSheet: false, figuredCut: false });
-    expect(r.format).toBe("A3+");
-    expect(r.layout.cardsPerSheet).toBe(1);
+    const r = line({ preset: "pc_a3", qty: 1 });
+    expect(r.postcard!.format).toBe("A3+");
+    expect(r.cardsPerSheet).toBe(1);
   });
 });
 
-describe("postcard prices (owner's examples, 2026-11-07)", () => {
-  it("100 A6 2-sided 300 g = 500 retail / 400 dealer", () => {
+/** The rule itself is tested in `sheetProduct/sheetPrice.test.ts`; here: what the line stores of it. */
+describe("postcard prices (by sheets and cuts, 2026-12-21)", () => {
+  it("100 A6 300 g: 310 one side, 385 two sides (was 312 / 500); dealer 210 / 255", () => {
     const r = line({ preset: "pc_a6", qty: 100, sides: "two" });
-    expect(r.sheetsUsed).toBe(25);
-    expect(r.postcard!.passes).toBe(50);
-    expect(r.postcard!.printRatePerPassMdl).toBe(10);
-    expect(r.totalSellPriceMdl).toBe(500);
-    expect(r.pricePerCardMdl).toBe(5);
-    expect(line({ preset: "pc_a6", qty: 100, sides: "two", dealer: true }).totalSellPriceMdl).toBe(400);
+    expect(r).toMatchObject({ sheetsUsed: 25, cardsPerSheet: 4, totalSellPriceMdl: 385, pricePerCardMdl: 3.85, pricePerSheetMdl: 15.4 });
+    expect(r.postcard!.format).toBe("A4+");
+    expect(r.sheetPricing).toMatchObject({ format: "A4+", sheets: 25, a4Sheets: 25, cuts: 6, stacks: 1, printMdl: 375, cutMdl: 6 });
+    expect(line({ preset: "pc_a6", qty: 100 }).totalSellPriceMdl).toBe(310);
+    expect(line({ preset: "pc_a6", qty: 100, dealer: true }).totalSellPriceMdl).toBe(205);
+    expect(line({ preset: "pc_a6", qty: 100, sides: "two", dealer: true }).totalSellPriceMdl).toBe(255);
   });
-  it("50 A6: 1-sided 156, 2-sided 312; 500 2-sided 2250", () => {
-    expect(line({ preset: "pc_a6", qty: 50 }).totalSellPriceMdl).toBe(156);
-    expect(line({ preset: "pc_a6", qty: 50, sides: "two" }).totalSellPriceMdl).toBe(312);
-    expect(line({ preset: "pc_a6", qty: 500, sides: "two" }).totalSellPriceMdl).toBe(2250);
+  it("A4 diplomas: one per sheet, two cuts a stack", () => {
+    const r = line({ preset: "pc_a4", gsm: 250, qty: 20, o: { purpose: "diploma" } });
+    expect(r).toMatchObject({ sheetsUsed: 20, totalSellPriceMdl: 245 });
+    // 350 × 9 + 2 cuts × 7 stacks.
+    expect(line({ preset: "pc_a4", qty: 350 }).totalSellPriceMdl).toBe(3165);
+    expect(line({ preset: "pc_a4", qty: 350, dealer: true }).totalSellPriceMdl).toBe(2810);
   });
-  it("20 diplomas A4 250 g = 240; 350 diplomas = 3150; dealer 160 / 2800", () => {
-    expect(line({ preset: "pc_a4", gsm: 250, qty: 20, o: { purpose: "diploma" } }).totalSellPriceMdl).toBe(240);
-    expect(line({ preset: "pc_a4", qty: 350, o: { purpose: "diploma" } }).totalSellPriceMdl).toBe(3150);
-    expect(line({ preset: "pc_a4", gsm: 250, qty: 20, dealer: true }).totalSellPriceMdl).toBe(160);
-    expect(line({ preset: "pc_a4", qty: 350, dealer: true }).totalSellPriceMdl).toBe(2800);
+  it("the sheet the client side asks for is ignored for cut items", () => {
+    const a = line({ preset: "pc_a6", qty: 100, o: { format: "A4+" } });
+    const b = line({ preset: "pc_a6", qty: 100, o: { format: "A3+" } });
+    expect(b).toEqual(a);
   });
-  it("30 folded A5 invitations 1-sided + crease = 390 (dealer 261)", () => {
+  it("the cheaper sheet is the sheet of the line: 8 × 13 × 200 → 20 sheets A3+", () => {
+    const built = buildPostcardLineData({
+      paperSnapshot: paper(105),
+      avgPaperCostPerSheet: 0.5,
+      presetId: "custom",
+      trimWidthCm: 8,
+      trimHeightCm: 13,
+      sides: "two",
+      quantity: 200,
+      options: opts(),
+      customerType: "dealer",
+    });
+    if (!built.ok) throw new Error(built.code);
+    expect(built.data).toMatchObject({ cardsPerSheet: 10, sheetsUsed: 20, totalSellPriceMdl: 360, paperCostMdl: 20 });
+    expect(built.data.postcard).toMatchObject({ format: "A3+", sheetWidthCm: 32, sheetHeightCm: 45, paperSheetsUsed: 40 });
+  });
+  it("30 folded A5 invitations + crease 1 lei each; the crease minimum is 20", () => {
     const r = line({ preset: "pc_folded_a5", qty: 30, o: { purpose: "invitation", creaseLines: 1 } });
     expect(r.sheetsUsed).toBe(30);
-    expect(r.postcard!.breakdown.creaseMdl).toBe(30);
-    expect(r.totalSellPriceMdl).toBe(390);
-    expect(line({ preset: "pc_folded_a5", qty: 30, dealer: true, o: { creaseLines: 1 } }).totalSellPriceMdl).toBe(261);
-    expect(line({ preset: "pc_folded_a5", qty: 30, sides: "two", o: { creaseLines: 1 } }).totalSellPriceMdl).toBe(630);
+    expect(r.sheetPricing!.creaseMdl).toBe(30);
+    // 360 + 2 cuts + 30.
+    expect(r.totalSellPriceMdl).toBe(395);
+    expect(line({ preset: "pc_folded_a5", qty: 5, o: { creaseLines: 1 } }).sheetPricing!.creaseMdl).toBe(20);
   });
-  it("crease minimum 20 per line", () => {
-    const r = line({ preset: "pc_folded_a5", qty: 5, o: { creaseLines: 1 } });
-    expect(r.postcard!.breakdown.creaseMdl).toBe(20);
-    expect(r.totalSellPriceMdl).toBe(80);
-  });
-  it("7 whole A3 sheets = 168 (14 A4+ passes), no minimum; 1 whole A4 = 12", () => {
+  it("7 whole A3 sheets = 168, no cutting, no minimum; 1 whole A4 = 12", () => {
     const r = line({ preset: "pc_a4", qty: 7, o: { wholeSheet: true, format: "A3+" } });
     expect(r.sheetsUsed).toBe(7);
     expect(r.cardsPerSheet).toBe(1);
@@ -143,39 +155,34 @@ describe("postcard prices (owner's examples, 2026-11-07)", () => {
     expect(line({ preset: "pc_a4", qty: 7, dealer: true, o: { wholeSheet: true, format: "A3+" } }).totalSellPriceMdl).toBe(112);
     expect(line({ preset: "pc_a4", qty: 1, o: { wholeSheet: true } }).totalSellPriceMdl).toBe(12);
   });
-  it("lamination per A4+ sheet (both sides)", () => {
-    expect(line({ preset: "pc_a6", qty: 100, o: { lamination: "gloss" } }).totalSellPriceMdl).toBe(675);
-    expect(line({ preset: "pc_a6", qty: 100, dealer: true, o: { lamination: "gloss" } }).totalSellPriceMdl).toBe(450);
-    expect(line({ preset: "pc_a4", qty: 20, o: { lamination: "gloss" } }).totalSellPriceMdl).toBe(540);
-    expect(line({ preset: "pc_a4", qty: 20, o: { lamination: "matte" } }).totalSellPriceMdl).toBe(740);
+  it("lamination per A4+ sheet (both sides), corners per piece", () => {
+    expect(line({ preset: "pc_a6", qty: 100, o: { lamination: "gloss" } }).totalSellPriceMdl).toBe(685);
+    expect(line({ preset: "pc_a6", qty: 100, dealer: true, o: { lamination: "gloss" } }).totalSellPriceMdl).toBe(455);
+    expect(line({ preset: "pc_a4", qty: 20, o: { lamination: "matte" } }).totalSellPriceMdl).toBe(745);
+    expect(line({ preset: "pc_a6", qty: 100, o: { roundedCorners: true } }).totalSellPriceMdl).toBe(360);
   });
-  it("bookmarks, cards, line minimum", () => {
-    expect(line({ preset: "pc_bookmark", qty: 200, sides: "two" }).totalSellPriceMdl).toBe(500);
-    expect(line({ preset: "pc_75x10", qty: 300 }).totalSellPriceMdl).toBe(456);
-    expect(line({ preset: "pc_a6", qty: 10 }).totalSellPriceMdl).toBe(36);
-    // 1 A6: 12 → minimum 30 retail; dealer 8 → 20.
+  it("one card: the line minimum", () => {
     expect(line({ preset: "pc_a6", qty: 1 }).totalSellPriceMdl).toBe(30);
     expect(line({ preset: "pc_a6", qty: 1, dealer: true }).totalSellPriceMdl).toBe(20);
   });
-  it("rounded corners per piece; a stray figuredCut is ignored (guillotine grid, no Purcell fee)", () => {
-    expect(line({ preset: "pc_a6", qty: 100, o: { roundedCorners: true } }).totalSellPriceMdl).toBe(350);
-    const fc = line({ preset: "pc_a6", qty: 8, o: { figuredCut: true, format: "A3+" } });
-    const plain = line({ preset: "pc_a6", qty: 8, o: { format: "A3+" } });
-    expect(fc.postcard!.figuredCut).toBe(false);
-    expect(fc.postcard!.breakdown.figuredCutMdl).toBe(0);
-    expect(fc.postcard!.marginMm).toBe(0);
-    expect(fc.cardsPerSheet).toBe(plain.cardsPerSheet);
-    expect(fc.sheetsUsed).toBe(plain.sheetsUsed);
-    expect(fc.totalSellPriceMdl).toBe(plain.totalSellPriceMdl);
+  it("a stray figuredCut is ignored (guillotine grid, no Purcell fee)", () => {
+    const fc = line({ preset: "pc_a6", qty: 8, o: { figuredCut: true } });
+    expect(fc).toEqual(line({ preset: "pc_a6", qty: 8 }));
+    expect(fc.postcard).toMatchObject({ figuredCut: false, marginMm: 0, gapMm: 0 });
   });
-  it("paper tiers: 150 g −2, 350 g 14 / 12 / 11", () => {
-    expect(line({ preset: "pc_a4", gsm: 150, qty: 10 }).postcard!.printRatePerPassMdl).toBe(10);
-    expect(line({ preset: "pc_a4", gsm: 150, qty: 60 }).postcard!.printRatePerPassMdl).toBe(8);
-    expect(line({ preset: "pc_a4", gsm: 150, qty: 250 }).postcard!.printRatePerPassMdl).toBe(7);
-    expect(line({ preset: "pc_a4", gsm: 350, qty: 10 }).postcard!.printRatePerPassMdl).toBe(14);
-    expect(line({ preset: "pc_a4", gsm: 350, qty: 60 }).postcard!.printRatePerPassMdl).toBe(12);
-    expect(line({ preset: "pc_a4", gsm: 350, qty: 250 }).postcard!.printRatePerPassMdl).toBe(11);
-    expect(line({ preset: "pc_a4", gsm: 350, qty: 10, dealer: true }).postcard!.printRatePerPassMdl).toBe(9);
+  it("a paper without a price: 0 everywhere, also with finishing", () => {
+    const built = buildPostcardLineData({
+      paperSnapshot: { ...paper(300), dealerPricePerSheet: 0 },
+      avgPaperCostPerSheet: null,
+      presetId: "pc_a6",
+      ...size("pc_a6"),
+      sides: "one",
+      quantity: 100,
+      options: opts({ lamination: "gloss" }),
+      customerType: "dealer",
+    });
+    expect(built.ok && built.data).toMatchObject({ totalSellPriceMdl: 0, pricePerSheetMdl: 0, sheetsUsed: 25 });
+    expect(built.ok && built.data.sheetPricing).toBeUndefined();
   });
 });
 
@@ -200,8 +207,32 @@ describe("postcard stock, toner, labels", () => {
   it("edit keeps the sold price only while the finishing is the same", () => {
     const prev = { ...line({ preset: "pc_a6", qty: 100 }), totalSellPriceMdl: 999 };
     expect(keepStoredSheetLinePricing(line({ preset: "pc_a6", qty: 100, o: { purpose: "invitation" } }), prev).totalSellPriceMdl).toBe(999);
-    expect(keepStoredSheetLinePricing(line({ preset: "pc_a6", qty: 100, o: { lamination: "gloss" } }), prev).totalSellPriceMdl).toBe(675);
+    expect(keepStoredSheetLinePricing(line({ preset: "pc_a6", qty: 100, o: { lamination: "gloss" } }), prev).totalSellPriceMdl).toBe(685);
     expect(samePostcardPricing(opts(), opts({ purpose: "voucher" }))).toBe(true);
+  });
+  it("an old line on the other sheet keeps its price, sheet and old fields when nothing it was priced by changed", () => {
+    // 200 pcs 8 × 13 stored on A4+ (4 per sheet) before the price picked the sheet.
+    const now = buildPostcardLineData({
+      paperSnapshot: paper(105), avgPaperCostPerSheet: 0.5, presetId: "custom", trimWidthCm: 8, trimHeightCm: 13,
+      sides: "two", quantity: 200, options: opts({ purpose: "card" }), customerType: "dealer",
+    });
+    if (!now.ok) throw new Error(now.code);
+    const grid = computePostcardLayout({ format: "A4+", trimWidthCm: 8, trimHeightCm: 13, wholeSheet: false, figuredCut: false });
+    const { sheetPricing: _new, ...base } = now.data;
+    void _new;
+    const old = {
+      ...base,
+      totalSellPriceMdl: 700, pricePerSheetMdl: 14, cardsPerSheet: 4, sheetsUsed: 50,
+      layout: { ...base.layout, columns: grid.columns, rows: grid.rows, cardsPerSheet: 4 },
+      postcard: { ...base.postcard!, purpose: "postcard" as const, format: "A4+" as const, sheetWidthCm: 22.5, sheetHeightCm: 32, paperSheetsUsed: 50, passes: 100, printRatePerPassMdl: 7 },
+    };
+    const kept = keepStoredSheetLinePricing(now.data, old);
+    expect(kept).toEqual({ ...old, postcard: { ...old.postcard, purpose: "card" } });
+    expect(sheetLinePaperSheets(kept)).toBe(50);
+    expect(postcardSummaryRu(kept)).toContain("A4+");
+    // One more card: priced and laid out anew.
+    const more = keepStoredSheetLinePricing({ ...now.data, quantity: 201 }, old);
+    expect(more.postcard!.format).toBe("A3+");
   });
 });
 
@@ -248,29 +279,28 @@ describe("A3+-only paper (textured, 32×45)", () => {
     expect(d.postcard!.sheetWidthCm).toBe(32);
     expect(d.cardsPerSheet).toBe(4); // A5 + bleed: 2 × 2 on 32 × 45
     expect(d.sheetsUsed).toBe(2);
-    expect(resolvePostcardLayout({ a3NativePaper: true, format: "A4+", ...size("pc_a6"), wholeSheet: false, figuredCut: false }).format).toBe("A3+");
   });
 
   it("one side: 36 lei per A3+ sheet, flat (no tier step)", () => {
     const d = build({ qty: 8 });
-    expect(d.postcard!.printRatePerPassMdl).toBe(36);
-    expect(d.postcard!.breakdown.printMdl).toBe(72);
-    expect(d.totalSellPriceMdl).toBe(72);
+    // 2 sheets + 6 cuts.
+    expect(d.sheetPricing).toMatchObject({ printMdl: 72, cutMdl: 6 });
+    expect(d.totalSellPriceMdl).toBe(80);
     const big = build({ qty: 400 }); // 100 sheets — no retail tier step
-    expect(big.postcard!.printRatePerPassMdl).toBe(36);
-    expect(big.totalSellPriceMdl).toBe(3600);
+    expect(big.sheetPricing!.printMdl).toBe(3600);
+    expect(big.totalSellPriceMdl).toBe(3615);
   });
 
   it("two sides: 42 lei per A3+ sheet, not doubled", () => {
     const d = build({ qty: 8, sides: "two" });
-    expect(d.postcard!.printRatePerPassMdl).toBe(42);
-    expect(d.totalSellPriceMdl).toBe(84);
+    expect(d.sheetPricing!.printMdl).toBe(84);
+    expect(d.totalSellPriceMdl).toBe(90);
     expect(d.postcard!.twoSidesRateFallback).toBeUndefined();
   });
 
   it("two sides without a two-side price: one side × 2, flagged", () => {
     const d = build({ qty: 8, sides: "two", dealer: true });
-    expect(d.postcard!.printRatePerPassMdl).toBe(60);
+    expect(d.sheetPricing!.printMdl).toBe(120);
     expect(d.postcard!.twoSidesRateFallback).toBe(true);
   });
 
@@ -280,7 +310,7 @@ describe("A3+-only paper (textured, 32×45)", () => {
     expect(d.postcard!.paperSheetsUsed).toBe(2);
     expect(sheetLinePaperSheets(d)).toBe(2);
     expect(d.paperCostMdl).toBe(40); // 2 sheets × 20
-    expect(d.postcard!.breakdown.laminationMdl).toBe(60); // 4 A4+ × 15
+    expect(d.sheetPricing!.laminationMdl).toBe(60); // 4 A4+ × 15
     expect(sheetLineTonerClicks(d)).toBe(8);
     expect(d.postcard!.a3NativePaper).toBe(true);
   });
@@ -293,8 +323,8 @@ describe("A3+-only paper (textured, 32×45)", () => {
     expect(d.totalSellPriceMdl).toBe(180);
   });
 
-  it("ordinary A4+ paper on A3+ is unchanged (2 A4+ per sheet)", () => {
-    const d = build({ qty: 8, paper: paper(300), options: { format: "A3+" } });
+  it("a whole A3+ sheet of ordinary A4+ paper writes off 2 A4+", () => {
+    const d = build({ qty: 2, paper: paper(300), options: { wholeSheet: true, format: "A3+" } });
     expect(d.postcard!.paperSheetsUsed).toBe(4);
     expect(d.postcard!.a3NativePaper).toBeUndefined();
   });
@@ -358,7 +388,7 @@ describe("workshop cut (board «Рез», owner 2026-12-16)", () => {
     expect(keepStoredSheetLinePricing(resaved, stored).totalSellPriceMdl).toBe(999);
     const changed = line({ preset: "pc_a6", qty: 120 });
     expect(keepStoredSheetLinePricing(changed, stored).totalSellPriceMdl).toBe(changed.totalSellPriceMdl);
-    expect(changed.postcard!.breakdown.figuredCutMdl).toBe(0);
+    expect(changed.postcard!.figuredCut).toBe(false);
   });
 });
 

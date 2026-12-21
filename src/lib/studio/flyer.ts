@@ -75,7 +75,7 @@ export function flyerDefaultOptions(format: FlyerFormatId = FLYER_DEFAULT_FORMAT
   return { format, paper: p.defaultPaper ?? p.papers[0]!, pack: p.defaultPack, lamination: null };
 }
 
-/** The print-shop flyer line of a design (sides from the document: a back = two-sided, priced × 2 by the list). */
+/** The print-shop flyer line of a design (sides from the document: a back = two-sided). */
 export function flyerQuoteLine(doc: Pick<StudioDoc, "surfaces">, opts: FlyerOrderOptions): PsQuoteLine {
   const p = flyerProduct();
   const f = flyerFormat(opts.format);

@@ -36,6 +36,9 @@ import { PostcardPackSheetPreview } from "./PostcardPackSheetPreview";
 
 /** Plan and calculated price of the pack one way (sets apart / pooled). */
 export interface PostcardPackQuote {
+  /** The sheet it is cheaper on, and the grid on it. */
+  format: PostcardSheetFormat;
+  layout: BusinessCardSheetLayout;
   sheets: PostcardPackSheet[];
   sheetsUsed: number;
   /** Null: the paper has no price. */
@@ -182,8 +185,6 @@ export function PostcardPackEditor({
   draft,
   onChange,
   trim: trimSize,
-  format,
-  layout,
   quotes,
   shownTotalMdl,
   manualPrice,
@@ -196,8 +197,6 @@ export function PostcardPackEditor({
   onChange: (next: CardPackDraft) => void;
   /** Finished size; null until it is typed. */
   trim: { trimWidthCm: number; trimHeightCm: number } | null;
-  format: PostcardSheetFormat;
-  layout: BusinessCardSheetLayout | null;
   /** Null while the line cannot be priced (size, paper, too many designs). */
   quotes: { separate: PostcardPackQuote; mixed: PostcardPackQuote } | null;
   /** The line price the row shows (sold / manual price included). */
@@ -273,7 +272,7 @@ export function PostcardPackEditor({
   const uncheckedCopies = draft.cards.filter((c) => c.copiesGuessed).length;
   const uncheckedBacks = draft.cards.filter((c) => c.backGuessed).length;
   const withoutBack = twoSided ? draft.cards.filter((c) => c.back == null).length : 0;
-  const perSheet = layout?.cardsPerSheet ?? 0;
+  const perSheet = quote?.layout.cardsPerSheet ?? 0;
   const eachCopies = names?.sheetsOfEach && perSheet > 0 ? names.sheetsOfEach * perSheet : null;
   const offerSheetOfEach = eachCopies != null && uncheckedCopies > 0 && same(draft.cards.map((c) => c.copies)) !== eachCopies;
   const missing = draft.missingFiles ?? [];
@@ -282,7 +281,7 @@ export function PostcardPackEditor({
     p.designs(draft.cards.length),
     groups.length > 1 ? p.sets(groups.length) : null,
     p.pieces(pieces),
-    quote ? p.sheets(quote.sheetsUsed, format) : null,
+    quote ? p.sheets(quote.sheetsUsed, quote.format) : null,
     quote ? (shownTotalMdl != null ? `${shownTotalMdl} ${cur}` : p.noPrice) : trim ? null : p.noSize,
   ].filter(Boolean);
   const said = names
@@ -549,7 +548,7 @@ export function PostcardPackEditor({
                   [p.mixed, quotes.mixed],
                 ] as const).map(([label, q]) => (
                   <span key={label} className="block text-xs tabular-nums text-gray-600">
-                    {label}: {p.sheets(q.sheetsUsed, format)}
+                    {label}: {p.sheets(q.sheetsUsed, q.format)}
                     {!manualPrice && q.totalMdl != null ? ` · ${q === quote && shownTotalMdl != null ? shownTotalMdl : q.totalMdl} ${cur}` : ""}
                   </span>
                 ))}
@@ -557,8 +556,8 @@ export function PostcardPackEditor({
               </span>
             </label>
           ) : null}
-          {quote && layout && trim ? (
-            <PostcardPackSheetPreview draft={draft} layout={layout} sheets={quote.sheets} trim={trim} t={t} />
+          {quote && trim ? (
+            <PostcardPackSheetPreview draft={draft} layout={quote.layout} sheets={quote.sheets} trim={trim} t={t} />
           ) : null}
         </div>
       </div>

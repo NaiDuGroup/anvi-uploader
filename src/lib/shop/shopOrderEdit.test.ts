@@ -80,7 +80,7 @@ describe("shopPackRunToKeep", () => {
   const input = { productType: "flyer", sheetPaperId: "p300", cardSides: "one", cardPresetId: "flyer_a6" };
 
   it("keeps the buyer's run and pack price, also when the wizard rounded it up to whole sheets", () => {
-    const keep = { quantity: 50, shopPack: { totalSellPriceMdl: 150, pricePerCardMdl: 3 } };
+    const keep = { quantity: 50, shopPack: { totalSellPriceMdl: 150 } };
     expect(shopPackRunToKeep(stored, { ...input, quantity: 50 })).toEqual(keep);
     expect(shopPackRunToKeep(stored, { ...input, quantity: 52 })).toEqual(keep);
   });

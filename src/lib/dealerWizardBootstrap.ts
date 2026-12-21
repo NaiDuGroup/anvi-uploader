@@ -80,7 +80,6 @@ export function toDealerWizardBootstrap(data: WizardBootstrapData): WizardBootst
       lfInkRetailMarkupMultiplier: inkSellPerMl > 0 ? 1 : 0,
       lfInkDealerMarkupMultiplier: inkSellPerMl > 0 ? 1 : 0,
       lfMinimumLineTotalMdl: pe.lfMinimumLineTotalMdl,
-      bcMinimumLineTotalMdl: pe.bcMinimumLineTotalMdl,
       purchaseCostsIncludeVat: pe.purchaseCostsIncludeVat,
       // «Резка по контуру»: frame length + the DEALER cut sell rates (fees, not costs),
       // so the preview prices the cut like the server; retail rates are not sent.

@@ -27,7 +27,6 @@ const zeroProduction: ProductionCostsConfig = {
   lfDealerMarkupMultiplier: 0,
   lfInkRetailMarkupMultiplier: 0,
   lfInkDealerMarkupMultiplier: 0,
-  bcMinimumLineTotalMdl: 0,
 };
 
 function mugOrder(id: string, createdAt: Date, price: number, unitCost: number) {

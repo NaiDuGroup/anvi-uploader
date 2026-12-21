@@ -46,10 +46,9 @@ describe("sheet product config", () => {
     expect(findSheetProductPreset("flyer", "flyer_dl")?.name).toBe("DL");
   });
 
-  it("generates flyer bleed and skips the business-card minimum", () => {
+  it("generates flyer bleed, not the business card's", () => {
     const flyer = sheetProductConfig("flyer");
     expect(flyer.generatesMissingBleed).toBe(true);
-    expect(flyer.appliesMinimumLineTotal).toBe(false);
     expect(flyer.bleedCm).toBe(0.2);
     expect(sheetProductConfig("business_card").generatesMissingBleed).toBe(false);
   });

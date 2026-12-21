@@ -163,7 +163,7 @@ export interface SheetProductLineFacts {
     summaryRu: string;
     stepsRu: string[];
     preview: StickerSheetPreviewData;
-    /** Sheet printed on (A3+ when the item does not fit A4+). Absent on facts built before 2026-12-16. */
+    /** Sheet printed on (the cheaper of A4+ / A3+; a whole sheet: the chosen one). Absent on facts built before 2026-12-16. */
     format?: "A4+" | "A3+";
     /** «Лист целиком»: the client cuts, no cards. */
     wholeSheet?: boolean;

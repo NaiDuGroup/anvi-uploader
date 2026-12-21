@@ -3,16 +3,15 @@ import { BUSINESS_CARD_BLEED_CM, findBusinessCardPreset } from "@/lib/businessCa
 import { buildRepeatLines } from "@/lib/shop/account/accountRules";
 import { shopBusinessCardProduct } from "./businessCardProduct";
 import {
-  SHOP_BC_BACK_PER_CARD_MDL,
   SHOP_BC_BLEED_MM,
   SHOP_BC_FILE_MM,
   SHOP_BC_PACKS,
   SHOP_BC_PRESET_ID,
-  SHOP_BC_PRICE_PER_CARD_MDL,
   SHOP_BC_SLUG,
   SHOP_BC_TRIM_MM,
   checkShopBcArtwork,
   shopBcExpectedPx,
+  shopBcExtrasMdl,
   shopBcTemplateSvg,
   shopBcTotalMdl,
 } from "./businessCards";
@@ -25,12 +24,18 @@ import type { ShopQuoteLine } from "./types";
 const pack = (sides: "one" | "two", quantity = 100): ShopQuoteLine => ({ kind: "businessCard", pricing: "shopPack", sides, quantity });
 
 describe("business-card pricing (one place)", () => {
-  it("is 1.5 lei per card, +0.5 for the back, at every pack", () => {
-    expect(SHOP_BC_PRICE_PER_CARD_MDL).toBe(1.5);
-    expect(SHOP_BC_BACK_PER_CARD_MDL).toBe(0.5);
+  it("follows the one sheet price: 1.20 / 1.50 a card for 100, 850 for 1000 either way", () => {
     expect(SHOP_BC_PACKS).toEqual([100, 200, 300, 500, 1000]);
-    expect(SHOP_BC_PACKS.map((n) => shopBcTotalMdl(n, "one"))).toEqual([150, 300, 450, 750, 1500]);
-    expect(SHOP_BC_PACKS.map((n) => shopBcTotalMdl(n, "two"))).toEqual([200, 400, 600, 1000, 2000]);
+    expect(SHOP_BC_PACKS.map((n) => shopBcTotalMdl(n, "one"))).toEqual([120, 220, 315, 515, 850]);
+    expect(SHOP_BC_PACKS.map((n) => shopBcTotalMdl(n, "two"))).toEqual([150, 270, 390, 640, 850]);
+  });
+
+  it("tells what the back, the lamination and the corners add to the pack as chosen", () => {
+    expect(shopBcExtrasMdl(100, "one")).toEqual({ back: 30, lamination: 330, corners: 50 });
+    expect(shopBcExtrasMdl(100, "two")).toEqual({ back: 30, lamination: 350, corners: 50 });
+    // The 1000 price is the same for both sides: the back is free.
+    expect(shopBcExtrasMdl(1000, "one").back).toBe(0);
+    expect(shopBcExtrasMdl(100, "one", { lamination: "matte", corners: true })).toEqual({ back: 50, lamination: 330, corners: 50 });
   });
 
   it("prices only the packs", () => {
@@ -177,8 +182,8 @@ describe("business-card texts (ro / ru / en)", () => {
     expect(ro("bcNav")).toBe("Cărți de vizită");
   });
 
-  it("lists on the home page from 1,50 lei per card", () => {
+  it("lists on the home page from 0,85 lei per card (1000 pcs), 100 pcs for 120", () => {
     const p = shopBusinessCardProduct("ro");
-    expect(p).toMatchObject({ slug: SHOP_BC_SLUG, name: "Cărți de vizită 90×50 mm", unitFrom: 1.5, fromPrice: 150, available: true });
+    expect(p).toMatchObject({ slug: SHOP_BC_SLUG, name: "Cărți de vizită 90×50 mm", unitFrom: 0.85, fromPrice: 120, available: true });
   });
 });

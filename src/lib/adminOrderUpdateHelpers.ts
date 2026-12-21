@@ -487,9 +487,12 @@ export function applyStoredLinePricesToResolved(
       dbLine && dbLine.productType === r.input.productType
         ? parseBusinessCardLineData(dbLine.businessCardLineData)
         : null;
+    const priced = priceEditedSheetLine(next, prev, pl.manualLineTotalMdl);
     r.businessCardExtras = {
       ...r.businessCardExtras,
-      businessCardLineData: priceEditedSheetLine(next, prev, pl.manualLineTotalMdl) as unknown as Prisma.InputJsonValue,
+      businessCardLineData: priced as unknown as Prisma.InputJsonValue,
+      // An unchanged postcard keeps its sheet, so the write-off follows it.
+      sheetsUsed: priced.sheetsUsed,
     };
   });
 

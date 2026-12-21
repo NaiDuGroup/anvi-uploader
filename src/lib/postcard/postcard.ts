@@ -8,12 +8,10 @@
  * overridable through `AccountingSettings.productionCosts.postcard`):
  *  - sheet A4+ 22.5 × 32 (the paper as stocked) or A3+ 32 × 45 for A3 items and
  *    whole A3 sheets; an A3+ sheet writes off 2 A4+ of the same paper and is
- *    priced as 2 A4+ passes; toner — 2 clicks per A3+ side;
- *  - print, per A4+ pass (sheet × side), retail: the paper's catalogue rate
- *    (`retail_price_per_sheet`: 105–150 g → 10, 200–300 g → 12, 350 g → 14)
- *    minus a step by the line's total A4+ passes: 1–49 → −0, 50–199 → −2,
- *    200+ → −3 (300 g: 12 / 10 / 9; 150 g: 10 / 8 / 7; 350 g: 14 / 12 / 11);
- *    dealer: the paper's `dealer_price_per_sheet` per pass, flat;
+ *    priced as 2 A4+ sheets; toner — 2 clicks per A3+ side;
+ *  - priced by sheets and guillotine cuts, the one price of every cut sheet
+ *    product (`sheetProduct/sheetPrice.ts`, owner 2026-12-21); the cheaper of
+ *    A4+ / A3+ sets the price and is the sheet of the line;
  *  - lamination per A4+ sheet, always both sides: gloss 15 / matt 25 (dealer 10 / 16);
  *  - creasing 1 lei per line per piece (dealer 0.7), at least 20 lei per line;
  *  - rounded corners 0.5 per piece (dealer 0.35);
@@ -21,15 +19,14 @@
  *    marks and a 3 mm gap (as sticker sheets); since 2026-12-16 laid out on
  *    the printable A4 / A3 cut plane ({@link POSTCARD_CUT_PLANE_MM}), cards
  *    3 mm (bleed) from its edges and clear of the marks;
- *  - line minimum 30 lei retail / 20 dealer when the studio cuts; «лист
- *    целиком» (the client cuts) — no cutting, no minimum;
- *  - whole-lei line totals.
+ *  - line minimum 30 lei retail / 20 dealer when the studio cuts, rounded up to
+ *    5 lei; «лист целиком» (the client cuts) — no cutting, no minimum, whole lei.
  *
  * A3+-only papers ({@link isA3NativePaper}: stocked as whole 32 × 45 sheets,
  * e.g. textured «Tintoretto Gesso 300g», added 2026-11-17): always A3+, priced
  * per A3+ sheet — `retail/dealer_price_per_sheet` for one side,
  * `*_price_two_sides_per_sheet` for both (null → one side × 2), no retail tier
- * step — and 1 paper sheet written off per A3+ sheet. Finishing still counts
+ * step, cutting as any other — and 1 paper sheet written off per A3+ sheet. Finishing still counts
  * an A3+ sheet as 2 A4+; toner 2 clicks per side as any A3+.
  */
 
@@ -41,6 +38,14 @@ import {
   type SheetPaperSnapshot,
 } from "@/lib/businessCard/types";
 import type { BusinessCardSides } from "@/lib/businessCard/businessCardConstants";
+import {
+  priceSheetRun,
+  SHEET_FORMATS,
+  SHEET_FORMAT_SPECS,
+  sheetLinePricingOf,
+  type SheetFormat,
+  type SheetPrice,
+} from "@/lib/sheetProduct/sheetPrice";
 import { computeStickerSheetLayout, type StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 import { placedSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
@@ -125,31 +130,35 @@ export const POSTCARD_PURPOSE_LABEL_RU: Record<PostcardPurpose, string> = {
   other: "Другое",
 };
 
-export const POSTCARD_SHEET_FORMATS = ["A4+", "A3+"] as const;
-export type PostcardSheetFormat = (typeof POSTCARD_SHEET_FORMATS)[number];
-
-/** Printed sheet (portrait, cm) and how many A4+ sheets of the paper it writes off. */
-export const POSTCARD_SHEET_FORMAT_SPECS: Record<
-  PostcardSheetFormat,
-  { widthCm: number; heightCm: number; a4Equivalent: 1 | 2 }
-> = {
-  "A4+": { widthCm: 22.5, heightCm: 32, a4Equivalent: 1 },
-  "A3+": { widthCm: 32, heightCm: 45, a4Equivalent: 2 },
-};
+/** The sheets of the one price engine (`sheetPrice.ts`). */
+export const POSTCARD_SHEET_FORMATS = SHEET_FORMATS;
+export type PostcardSheetFormat = SheetFormat;
+export const POSTCARD_SHEET_FORMAT_SPECS = SHEET_FORMAT_SPECS;
 
 export const POSTCARD_LAMINATIONS = ["none", "gloss", "matte"] as const;
 export type PostcardLamination = (typeof POSTCARD_LAMINATIONS)[number];
 export const POSTCARD_MAX_CREASE_LINES = 3;
 
 export interface PostcardTierStep {
-  /** Lowest A4+ pass count (sheets × sides) of the line this step applies from. */
+  /** A4+ sheets of the line this step applies from (both sides count once). The key is older than the rule. */
   minPasses: number;
-  /** Lei off the paper's retail rate per pass. */
+  /** Lei off the paper's retail rate per A4+ sheet. */
   discountMdl: number;
 }
 
 export interface PostcardSettings {
   retailTierSteps: readonly PostcardTierStep[];
+  /** Print on both sides costs this many times one side (business cards, postcards, flyers). */
+  twoSidesPrintFactor: number;
+  /** One guillotine cut of one stack. */
+  cutRateRetailMdl: number;
+  cutRateDealerMdl: number;
+  /** Sheets the guillotine cuts in one stack. */
+  cutStackSheets: number;
+  /** Line totals are rounded up to this (not for whole sheets). */
+  roundingStepMdl: number;
+  /** Retail 9 × 5 / 8.5 × 5.5 cards without lamination: never more than this per 1000. */
+  smallCardCapPer1000Mdl: number;
   /** Lamination per A4+ sheet, both sides. */
   laminationRetail: { gloss: number; matte: number };
   laminationDealer: { gloss: number; matte: number };
@@ -180,6 +189,14 @@ export const POSTCARD_DEFAULTS: PostcardSettings = {
     { minPasses: 50, discountMdl: 2 },
     { minPasses: 200, discountMdl: 3 },
   ],
+  twoSidesPrintFactor: 1.25,
+  // TO CONFIRM with the technician: 50 sheets in a stack, and the cut count
+  // 2 × (columns + rows) − 2 of `sheetPrice.ts` (he says 11 or 12 for 9 × 5, the rule gives 12).
+  cutRateRetailMdl: 1,
+  cutRateDealerMdl: 0.7,
+  cutStackSheets: 50,
+  roundingStepMdl: 5,
+  smallCardCapPer1000Mdl: 850,
   laminationRetail: { gloss: 15, matte: 25 },
   laminationDealer: { gloss: 10, matte: 16 },
   creasePerLineRetailMdl: 1,
@@ -220,6 +237,12 @@ export function parsePostcardSettings(raw: unknown): PostcardSettings {
     : [];
   return {
     retailTierSteps: steps.length > 0 && steps[0]!.minPasses === 1 ? steps : d.retailTierSteps,
+    twoSidesPrintFactor: num(o.twoSidesPrintFactor, d.twoSidesPrintFactor, 1),
+    cutRateRetailMdl: num(o.cutRateRetailMdl, d.cutRateRetailMdl),
+    cutRateDealerMdl: num(o.cutRateDealerMdl, d.cutRateDealerMdl),
+    cutStackSheets: num(o.cutStackSheets, d.cutStackSheets, 1),
+    roundingStepMdl: num(o.roundingStepMdl, d.roundingStepMdl),
+    smallCardCapPer1000Mdl: num(o.smallCardCapPer1000Mdl, d.smallCardCapPer1000Mdl, 1),
     laminationRetail: pair(o.laminationRetail, d.laminationRetail),
     laminationDealer: pair(o.laminationDealer, d.laminationDealer),
     creasePerLineRetailMdl: num(o.creasePerLineRetailMdl, d.creasePerLineRetailMdl),
@@ -239,7 +262,10 @@ export function parsePostcardSettings(raw: unknown): PostcardSettings {
 /** What changes the price / imposition beyond paper, size, sides and run. */
 export interface PostcardOptions {
   purpose: PostcardPurpose;
-  /** Requested sheet; an item that does not fit A4+ goes on A3+. */
+  /**
+   * The sheet: chosen for «лист целиком» only. For cut items the price picks
+   * the cheaper one ({@link pricePostcardRun}) and what is asked for is ignored.
+   */
   format: PostcardSheetFormat;
   /** «Лист целиком (сами порежем)»: the piece is the whole sheet, quantity in sheets. */
   wholeSheet: boolean;
@@ -417,141 +443,6 @@ export function computePostcardCutLayout(input: {
   };
 }
 
-/**
- * The sheet the line is printed on: the requested one, or A3+ when the item
- * does not fit A4+ (an A3 diploma). A whole sheet is exactly the chosen one.
- */
-export function resolvePostcardLayout(
-  raw: Parameters<typeof computePostcardLayout>[0] & {
-    /** A3+-only paper ({@link isA3NativePaper}): the sheet is always A3+. */
-    a3NativePaper?: boolean;
-  },
-): {
-  format: PostcardSheetFormat;
-  layout: BusinessCardSheetLayout;
-} {
-  const { a3NativePaper, ...rest } = raw;
-  const input = a3NativePaper ? { ...rest, format: "A3+" as const } : rest;
-  const layout = computePostcardLayout(input);
-  if (layout.cardsPerSheet > 0 || input.wholeSheet || input.format === "A3+") {
-    return { format: input.format, layout };
-  }
-  return { format: "A3+", layout: computePostcardLayout({ ...input, format: "A3+" }) };
-}
-
-export interface PostcardPricingBreakdown {
-  printMdl: number;
-  laminationMdl: number;
-  creaseMdl: number;
-  cornersMdl: number;
-  figuredCutMdl: number;
-  /** Lifted to the line minimum. */
-  minimumUpliftMdl: number;
-}
-
-export interface PostcardPricing {
-  /** A4+ sheets (A3+ = 2) — what per-sheet finishing (lamination, figured cut) counts. */
-  a4Sheets: number;
-  /** Paper sheets written off: `a4Sheets`, or the A3+ sheets for an A3+-only paper. */
-  paperSheetsUsed: number;
-  /** A4+ passes: a4Sheets × sides; A3+-only paper: printed A3+ sheets (sides are in the rate). */
-  passes: number;
-  /** Print rate per A4+ pass (MDL); A3+-only paper: per A3+ sheet for the line's sides. */
-  printRatePerPassMdl: number;
-  /** Printed on an A3+-only paper: priced per A3+ sheet. */
-  a3NativePaper: boolean;
-  /** A3+-only paper, both sides, no two-side price set: the rate is one side × 2. */
-  twoSidesRateFallback: boolean;
-  /** Retail step the line fell into (min passes); null for dealers. */
-  tierMinPasses: number | null;
-  breakdown: PostcardPricingBreakdown;
-  /** Whole lei. */
-  totalSellPriceMdl: number;
-}
-
-export function computePostcardPricing(input: {
-  paper: Pick<SheetPaperSnapshot, "retailPricePerSheet" | "dealerPricePerSheet"> &
-    Partial<
-      Pick<
-        SheetPaperSnapshot,
-        "name" | "sheetWidthCm" | "sheetHeightCm" | "retailPriceTwoSidesPerSheet" | "dealerPriceTwoSidesPerSheet"
-      >
-    >;
-  /** Printed sheets of `format`. */
-  sheets: number;
-  format: PostcardSheetFormat;
-  sides: BusinessCardSides;
-  quantity: number;
-  options: PostcardOptions;
-  customerType: BusinessCardCustomerType;
-  settings?: PostcardSettings;
-}): PostcardPricing {
-  const s = input.settings ?? POSTCARD_DEFAULTS;
-  const o = normalizePostcardOptions(input.options);
-  const dealer = input.customerType === "dealer";
-  const native = isA3NativePaper(input.paper);
-  const format: PostcardSheetFormat = native ? "A3+" : input.format;
-  const sheets = Math.max(0, Math.ceil(input.sheets));
-  const a4Sheets = sheets * POSTCARD_SHEET_FORMAT_SPECS[format].a4Equivalent;
-  const paperSheetsUsed = native ? sheets : a4Sheets;
-  const passes = native ? sheets : a4Sheets * (input.sides === "two" ? 2 : 1);
-  const qty = Math.max(0, input.quantity);
-
-  let rate: number;
-  let tierMinPasses: number | null = null;
-  let twoSidesRateFallback = false;
-  if (native) {
-    // Flat per A3+ sheet: one side, or the two-side price (unset → one side × 2).
-    const one = Math.max(0, dealer ? input.paper.dealerPricePerSheet : input.paper.retailPricePerSheet);
-    const twoRaw = dealer ? input.paper.dealerPriceTwoSidesPerSheet : input.paper.retailPriceTwoSidesPerSheet;
-    if (input.sides === "two") {
-      twoSidesRateFallback = !(typeof twoRaw === "number" && twoRaw > 0);
-      rate = one > 0 ? (twoSidesRateFallback ? one * 2 : (twoRaw as number)) : 0;
-    } else {
-      rate = one;
-    }
-  } else if (dealer) {
-    rate = Math.max(0, input.paper.dealerPricePerSheet);
-  } else {
-    const step = [...s.retailTierSteps].reverse().find((t) => passes >= t.minPasses) ?? s.retailTierSteps[0]!;
-    const base = Math.max(0, input.paper.retailPricePerSheet);
-    // A paper without a retail rate stays unpriced (0), never negative.
-    rate = base > 0 ? Math.max(0, base - step.discountMdl) : 0;
-    tierMinPasses = step.minPasses;
-  }
-
-  const lam = dealer ? s.laminationDealer : s.laminationRetail;
-  const printMdl = passes * rate;
-  const laminationMdl = o.lamination === "none" ? 0 : a4Sheets * lam[o.lamination];
-  const creaseRaw = qty * o.creaseLines * (dealer ? s.creasePerLineDealerMdl : s.creasePerLineRetailMdl);
-  const creaseMdl = o.creaseLines > 0 ? Math.max(creaseRaw, s.creaseMinimumMdl) : 0;
-  const cornersMdl = o.roundedCorners ? qty * (dealer ? s.roundedCornersDealerMdl : s.roundedCornersRetailMdl) : 0;
-  const figuredCutMdl = o.figuredCut ? a4Sheets * (dealer ? s.figuredCutDealerMdl : s.figuredCutRetailMdl) : 0;
-  const sum = Math.round(printMdl + laminationMdl + creaseMdl + cornersMdl + figuredCutMdl);
-  // Unpriced paper (rate 0): no minimum either — a minimum alone is no price.
-  const minimum = o.wholeSheet || !(rate > 0) ? 0 : dealer ? s.minimumLineDealerMdl : s.minimumLineRetailMdl;
-  const total = Math.max(sum, Math.round(minimum));
-  const r2 = (n: number) => Math.round(n * 100) / 100;
-  return {
-    a4Sheets,
-    paperSheetsUsed,
-    passes,
-    printRatePerPassMdl: r2(rate),
-    a3NativePaper: native,
-    twoSidesRateFallback,
-    tierMinPasses,
-    breakdown: {
-      printMdl: r2(printMdl),
-      laminationMdl: r2(laminationMdl),
-      creaseMdl: r2(creaseMdl),
-      cornersMdl: r2(cornersMdl),
-      figuredCutMdl: r2(figuredCutMdl),
-      minimumUpliftMdl: total - sum,
-    },
-    totalSellPriceMdl: total,
-  };
-}
-
 /** Frozen on `BusinessCardLineData.postcard`. */
 export interface PostcardLineInfo extends PostcardOptions {
   /** Printed sheet size of `format` (cm): the workshop layout uses it, not the paper's A4+. */
@@ -562,16 +453,10 @@ export interface PostcardLineInfo extends PostcardOptions {
   gapMm: number;
   /** Paper sheets written off: A4+ sheets (A3+ = 2), or A3+ sheets of an A3+-only paper. */
   paperSheetsUsed: number;
-  /** A4+ passes; A3+-only paper: printed A3+ sheets. */
-  passes: number;
-  /** Per A4+ pass; A3+-only paper: per A3+ sheet for the line's sides. */
-  printRatePerPassMdl: number;
   /** Printed on an A3+-only paper (priced and written off per A3+ sheet). Absent on older lines. */
   a3NativePaper?: boolean;
   /** A3+-only paper, two sides, priced as one side × 2 (no two-side price set). */
   twoSidesRateFallback?: boolean;
-  tierMinPasses: number | null;
-  breakdown: PostcardPricingBreakdown;
   /** «Пакет файлов»: many designs on the line, printed by {@link postcardPackSheetsOfLine}. Absent = one design. */
   pack?: PostcardPackData;
 }
@@ -606,6 +491,41 @@ export interface PostcardBuildInput {
 }
 
 /**
+ * Price and sheet of a postcard run, by the engine every cut sheet product
+ * uses: the cheaper of A4+ / A3+ (a whole sheet: the chosen one). A pack is
+ * priced on the sheets its plan takes on each of them. Null when the size does
+ * not fit a sheet.
+ */
+export function pricePostcardRun(
+  input: Pick<PostcardBuildInput, "paperSnapshot" | "trimWidthCm" | "trimHeightCm" | "sides" | "quantity" | "options" | "customerType" | "settings" | "pack">,
+): { price: SheetPrice; format: PostcardSheetFormat; layout: BusinessCardSheetLayout } | null {
+  const options = normalizePostcardOptions(input.options);
+  const pack = input.pack ?? null;
+  const price = priceSheetRun({
+    trimWidthCm: input.trimWidthCm,
+    trimHeightCm: input.trimHeightCm,
+    quantity: pack ? postcardPackPieces(pack.cards) : input.quantity,
+    sides: pack ? postcardPackSides(pack) : input.sides,
+    customerType: input.customerType,
+    paper: input.paperSnapshot,
+    settings: input.settings ?? POSTCARD_DEFAULTS,
+    finishing: options,
+    wholeSheet: options.wholeSheet ? options.format : null,
+    sheetsFor: pack ? (perSheet) => postcardPackSheetCount(planPostcardPack({ ...pack, perSheet })) : null,
+  });
+  if (!price) return null;
+  const { format } = price.sheet;
+  const layout = computePostcardLayout({
+    format,
+    trimWidthCm: input.trimWidthCm,
+    trimHeightCm: input.trimHeightCm,
+    wholeSheet: options.wholeSheet,
+    figuredCut: false,
+  });
+  return { price, format, layout };
+}
+
+/**
  * The persisted sheet-line snapshot of a postcard run (the business card /
  * flyer shape plus `postcard`), shared by the server resolver and the wizard
  * so the shown price is the stored one.
@@ -613,7 +533,6 @@ export interface PostcardBuildInput {
 export function buildPostcardLineData(
   input: PostcardBuildInput,
 ): { ok: true; data: BusinessCardLineData } | { ok: false; code: PostcardBuildError } {
-  const settings = input.settings ?? POSTCARD_DEFAULTS;
   // The request's `postcard` block may carry its pack: it is stored from `input.pack` only.
   const options = normalizePostcardOptions(withoutPack(input.options));
   const pack = input.pack ?? null;
@@ -628,36 +547,18 @@ export function buildPostcardLineData(
   if (!Number.isInteger(quantity) || quantity < 1) return { ok: false, code: "bc_quantity_invalid" };
   if (quantity > POSTCARD_MAX_QUANTITY) return { ok: false, code: "bc_quantity_max" };
 
-  const a3NativePaper = isA3NativePaper(input.paperSnapshot);
-  const { format, layout } = resolvePostcardLayout({
-    a3NativePaper,
-    format: options.format,
-    trimWidthCm: input.trimWidthCm,
-    trimHeightCm: input.trimHeightCm,
-    wholeSheet: options.wholeSheet,
-    figuredCut: options.figuredCut,
-    settings,
-  });
-  if (layout.cardsPerSheet === 0) return { ok: false, code: "bc_card_does_not_fit_sheet" };
+  const priced = pricePostcardRun({ ...input, options, pack });
+  if (!priced) return { ok: false, code: "bc_card_does_not_fit_sheet" };
+  const { price, format, layout } = priced;
 
   const spec = POSTCARD_SHEET_FORMAT_SPECS[format];
-  const sheetsUsed = pack
-    ? postcardPackSheetCount(planPostcardPack({ ...pack, perSheet: layout.cardsPerSheet }))
-    : sheetsForQuantity(quantity, layout.cardsPerSheet);
-  const pricing = computePostcardPricing({
-    paper: input.paperSnapshot,
-    sheets: sheetsUsed,
-    format,
-    sides,
-    quantity,
-    options: { ...options, format },
-    customerType: input.customerType,
-    settings,
-  });
+  const a3NativePaper = isA3NativePaper(input.paperSnapshot);
+  const sheetsUsed = price.sheet.sheets;
+  const paperSheetsUsed = a3NativePaper ? sheetsUsed : price.sheet.a4Sheets;
   const avg = input.avgPaperCostPerSheet;
   const costPerSheet =
     typeof avg === "number" && Number.isFinite(avg) && avg > 0 ? avg : Math.max(0, input.paperSnapshot.costPerSheet);
-  const paperCostMdl = Math.round(pricing.paperSheetsUsed * costPerSheet * 100) / 100;
+  const paperCostMdl = Math.round(paperSheetsUsed * costPerSheet * 100) / 100;
   const trimW = options.wholeSheet ? spec.widthCm : input.trimWidthCm;
   const trimH = options.wholeSheet ? spec.heightCm : input.trimHeightCm;
   const bleedCm = options.wholeSheet ? 0 : POSTCARD_BLEED_CM;
@@ -688,28 +589,23 @@ export function buildPostcardLineData(
       slotWidthCm: layout.slotWidthCm,
       slotHeightCm: layout.slotHeightCm,
     },
-    // Average per printed sheet of `format`, all finishing included (informational).
-    pricePerSheetMdl: sheetsUsed > 0 ? r2(pricing.totalSellPriceMdl / sheetsUsed) : 0,
-    pricePerCardMdl: r2(pricing.totalSellPriceMdl / quantity),
-    totalSellPriceMdl: pricing.totalSellPriceMdl,
+    // Average per printed sheet of `format`, all finishing included; 0 = the paper has no price.
+    pricePerSheetMdl: r2(price.totalMdl / sheetsUsed),
+    pricePerCardMdl: r2(price.totalMdl / quantity),
+    totalSellPriceMdl: price.totalMdl,
     paperCostMdl,
     avgPaperCostPerSheetSnapshot: costPerSheet,
-    estimatedProfitMdl: r2(pricing.totalSellPriceMdl - paperCostMdl),
+    estimatedProfitMdl: r2(price.totalMdl - paperCostMdl),
+    ...(price.priced ? { sheetPricing: sheetLinePricingOf(price) } : {}),
     postcard: {
       ...options,
       format,
       sheetWidthCm: spec.widthCm,
       sheetHeightCm: spec.heightCm,
-      marginMm: options.figuredCut ? settings.figuredCutMarginMm : 0,
-      gapMm: options.figuredCut ? settings.figuredCutGapMm : 0,
-      paperSheetsUsed: pricing.paperSheetsUsed,
-      passes: pricing.passes,
-      printRatePerPassMdl: pricing.printRatePerPassMdl,
-      ...(pricing.a3NativePaper
-        ? { a3NativePaper: true, ...(pricing.twoSidesRateFallback ? { twoSidesRateFallback: true } : {}) }
-        : {}),
-      tierMinPasses: pricing.tierMinPasses,
-      breakdown: pricing.breakdown,
+      marginMm: 0,
+      gapMm: 0,
+      paperSheetsUsed,
+      ...(a3NativePaper ? { a3NativePaper: true, ...(price.twoSidesRateFallback ? { twoSidesRateFallback: true } : {}) } : {}),
       ...(pack ? { pack: freezePack(pack) } : {}),
     },
   };
@@ -821,23 +717,21 @@ export function postcardStepsRu(
   return steps;
 }
 
-/** What {@link samePostcardPricing} compares: the options, and for a pack the passes its sheet plan takes. */
-type PostcardPriceDrivers = PostcardOptions & Partial<Pick<PostcardLineInfo, "pack" | "passes">>;
-
-/** Price-driving options of two stored lines are the same (purpose is only a label). */
-export function samePostcardPricing(a: PostcardPriceDrivers | undefined | null, b: PostcardPriceDrivers | undefined | null): boolean {
+/**
+ * Price-driving options of two stored lines are the same. The purpose is only a
+ * label, and the sheet of a cut line is our choice, not the client's: an old
+ * line on A4+ that would go on A3+ today keeps its price. A pack is compared
+ * by its plan (`keepStoredSheetLinePricing.ts`). `figuredCut` is not an option
+ * any more: an old Purcell line keeps its price too.
+ */
+export function samePostcardPricing(a: PostcardOptions | undefined | null, b: PostcardOptions | undefined | null): boolean {
   if (!a || !b) return !a && !b;
-  // A pack is priced by the sheets of its plan: other sets or copies may take
-  // more sheets for the same number of cards. File names and sets alone do not count.
-  if ((a.pack || b.pack) && a.passes !== b.passes) return false;
   return (
-    a.format === b.format &&
     a.wholeSheet === b.wholeSheet &&
+    (!a.wholeSheet || a.format === b.format) &&
     a.lamination === b.lamination &&
     a.creaseLines === b.creaseLines &&
     a.roundedCorners === b.roundedCorners
-    // `figuredCut` is not compared: it is no longer an order option (always false now), so an
-    // old Purcell line re-saved without other changes keeps its stored price.
   );
 }
 

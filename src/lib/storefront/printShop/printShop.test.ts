@@ -44,29 +44,28 @@ const line = (product: PsProductId, over: Partial<PsQuoteLine> = {}): PsQuoteLin
 const total = (l: PsQuoteLine): number | null => psLinePrice(l)?.total ?? null;
 
 describe("prices = the price list", () => {
-  it("flyers: per sheet side 10 (105–150 g) / 12 (200–300 g) / 14 (350 g, the paper card), A6 = A4 / 4, two sides × 2", () => {
-    // Full sheets (100 = 25 A6 / 50 A5 / 100 A4 sheets): the per-piece price is the sheet rate ÷ pieces.
-    const per = (format: string, paper: number, sides: "one" | "two") =>
-      psLinePrice(line("flyers", { format, paper, sides, quantity: 100 }))!.unitPrice;
-    expect([per("a6", 105, "one"), per("a6", 150, "one"), per("a6", 200, "one"), per("a6", 350, "one")]).toEqual([2.5, 2.5, 3, 3.5]);
-    expect([per("a5", 150, "one"), per("a5", 300, "one")]).toEqual([5, 6]);
-    expect([per("a4", 105, "one"), per("a4", 250, "one")]).toEqual([10, 12]);
-    // DL: 3 a sheet, 100 → 34 whole sheets.
-    expect([per("dl", 150, "one"), per("dl", 200, "one")]).toEqual([3.4, 4.08]);
-    expect([per("a6", 150, "two"), per("a5", 300, "two"), per("a4", 300, "two")]).toEqual([5, 12, 24]);
+  it("flyers: by sheets and cuts — 10 a sheet (105–150 g) / 12 (200–350 g), −2 from 50 sheets, both sides × 1.25", () => {
+    const t = (format: string, paper: number, sides: "one" | "two", quantity: number) => total(line("flyers", { format, paper, sides, quantity }));
+    // 100 A6 = 25 sheets + 6 cuts.
+    expect([t("a6", 105, "one", 100), t("a6", 150, "one", 100), t("a6", 200, "one", 100), t("a6", 350, "one", 100)]).toEqual([260, 260, 310, 310]);
+    expect(t("a6", 150, "two", 100)).toBe(320);
+    // 100 A5 = 50 sheets × 8 / 10.
+    expect([t("a5", 150, "one", 100), t("a5", 300, "one", 100), t("a5", 300, "two", 100)]).toEqual([405, 505, 630]);
+    // 100 A4 = 100 sheets.
+    expect([t("a4", 105, "one", 100), t("a4", 250, "one", 100)]).toEqual([805, 1005]);
   });
 
-  it("flyers: whole sheets (the last one charged in full), no run discount", () => {
-    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50 }))).toBe(130);
-    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 52 }))).toBe(130);
-    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 1000 }))).toBe(2500);
-    expect(total(line("flyers", { format: "a5", paper: 200, sides: "two", quantity: 500 }))).toBe(6000);
-    expect(total(line("flyers", { format: "dl", paper: 150, quantity: 50 }))).toBe(170);
-    expect(total(line("flyers", { format: "dl", paper: 150, quantity: 1000 }))).toBe(3340);
+  it("flyers: whole sheets (the last one charged in full), a bigger run is cheaper by the piece", () => {
+    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50 }))).toBe(140);
+    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 52 }))).toBe(140);
+    const unit = [50, 100, 250, 500, 1000].map((quantity) => psLinePrice(line("flyers", { format: "a6", paper: 150, quantity }))!.unitPrice);
+    expect([...unit].sort((a, b) => b - a)).toEqual(unit);
   });
 
-  it("350 g is priced at the paper card's 14 a side (as the wizard), no longer the price list's 12", () => {
-    expect(psLinePrice(line("flyers", { format: "a4", paper: 350, quantity: 50 }))!.unitPrice).toBe(14);
+  it("350 g costs as 300 g (owner 2026-12-21)", () => {
+    for (const format of ["a6", "a4"]) {
+      expect(total(line("flyers", { format, paper: 350 }))).toBe(total(line("flyers", { format, paper: 300 })));
+    }
   });
 
   it("invitations and menus: Clasic Mat 10 one side / 25 both sides per piece, every size", () => {
@@ -100,14 +99,14 @@ describe("prices = the price list", () => {
     expect([lam("flyers", "a5", "gloss"), lam("flyers", "a5", "matte")]).toEqual([7.5, 12.5]);
     expect([lam("flyers", "a4", "gloss"), lam("flyers", "a4", "matte")]).toEqual([15, 25]);
     expect(lam("calendarPoster", "a4", "matte")).toBe(25);
-    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50, lamination: "gloss" }))).toBe(13 * 10 + 13 * 15);
+    expect(total(line("flyers", { format: "a6", paper: 150, quantity: 50, lamination: "gloss" }))).toBe(335);
   });
 
   it("business cards: rounded corners +0.5 / card, laminated card 4.5", () => {
-    expect(shopBcPerCardMdl("one")).toBe(1.5);
-    expect(shopBcPerCardMdl("one", { corners: true })).toBe(2);
-    expect(shopBcPerCardMdl("one", { lamination: "gloss" })).toBe(4.5);
-    expect(shopBcPerCardMdl("two", { lamination: "matte", corners: true })).toBe(5.5);
+    expect(shopBcPerCardMdl(100, "one")).toBe(1.2);
+    expect(shopBcPerCardMdl(100, "one", { corners: true })).toBe(1.7);
+    expect(shopBcPerCardMdl(100, "one", { lamination: "gloss" })).toBe(4.5);
+    expect(shopBcPerCardMdl(1000, "two", { lamination: "matte", corners: true })).toBe(5.5);
     expect(shopBcTotalMdl(100, "one", { lamination: "gloss", corners: true })).toBe(500);
     expect(shopBcTotalMdl(100, "one", { lamination: "shiny" as "gloss" })).toBeNull();
   });
@@ -302,7 +301,7 @@ describe("cart, labels, languages", () => {
     expect(list[0]!.slug).toBe("carti-de-vizita");
     expect(list.map((p) => p.slug)).toEqual(["carti-de-vizita", ...PS_SHOP_PRODUCTS.map((p) => p.slug), "stickere-uv-dtf"]);
     expect(printShopListing("ro", { withHidden: true }).map((p) => p.slug)).toEqual(["carti-de-vizita", ...PS_PRODUCTS.map((p) => p.slug), "stickere-uv-dtf"]);
-    expect(list.find((p) => p.slug === "flyere")?.unitFrom).toBe(2.5);
+    expect(list.find((p) => p.slug === "flyere")?.unitFrom).toBe(1.78);
     expect(printShopPageOf("invitatii")).toMatchObject({ kind: "product" });
     expect(printShopPageOf("stickere-uv-dtf")).toEqual({ kind: "uv" });
     expect(printShopPageOf("cani")).toBeNull();

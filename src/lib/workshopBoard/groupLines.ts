@@ -1127,10 +1127,15 @@ export function lineHistorySummary(
     void _purcell;
     void _steps;
     void _preview;
-    // A pack has its own sentence (`line_pack`); its sheets and sides follow from it.
+    // The sheet of cut cards is picked by the price, nobody chose it.
+    if (pc.wholeSheet !== true) {
+      delete pc.format;
+      if (typeof pc.summaryRu === "string") pc.summaryRu = pc.summaryRu.replace(/ · A[34]\+$/, "");
+      for (const k of ["sheetWidthCm", "sheetHeightCm", "cardsPerSheet", "sheetsUsed"]) delete rest[k];
+    }
+    // A pack has its own sentence (`line_pack`); its sides follow from it.
     if (pc.pack) {
       delete pc.pack;
-      delete rest.sheetsUsed;
       delete rest.sides;
     }
     rest.postcard = pc;
