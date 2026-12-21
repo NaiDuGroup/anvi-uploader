@@ -17,6 +17,8 @@ interface StickerPreviewJson {
   fileId: string;
   thumb: string | null;
   cutD: string | null;
+  /** Closed cuts in one piece (absent on answers cached before it). */
+  cutCount?: number | null;
   fallbackReason: string | null;
   thinPartsWidened?: boolean;
   backgroundRemoved?: boolean;
@@ -44,6 +46,7 @@ export function stickerPreviewCacheKey(orderLineId: string, fileId: string, stic
     sticker.marginMm,
     sticker.gapCm,
     sticker.kaymaMm ?? 0,
+    sticker.cutMode ?? "",
     sticker.pooled ? "pooled" : "",
   ].join(":");
 }
@@ -115,6 +118,8 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
     : undefined;
   const pieces = pooled ? stickerPooledPieces(ordered) : 0;
   const listed = showAllFiles ? ordered : ordered.slice(0, 5);
+  // Ready sheet: how many stickers the knife goes around (one design only, each file has its own number).
+  const eachCount = traced && sticker.cutMode === "each" && !pooled ? (current?.cutCount ?? null) : null;
   return (
     <>
       <StickerSheetPreview
@@ -167,6 +172,11 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
             </button>
           ) : null}
         </div>
+      ) : null}
+      {eachCount != null ? (
+        <span className="basis-full text-[11px] text-gray-700" data-testid={`sticker-each-count-${line.orderLineId}`}>
+          {s.eachCount(eachCount)}
+        </span>
       ) : null}
       {notes.length > 0 ? (
         <div

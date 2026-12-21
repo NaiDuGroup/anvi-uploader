@@ -151,8 +151,9 @@ export function StickerSheetPreview({
           strokeWidth={0.6}
           vectorEffect="non-scaling-stroke"
         />
-      ) : data.shape === "contour" && imageUrl ? (
-        <rect x={x} y={y} width={slotW} height={slotH} fill="none" stroke="#d1d5db" strokeWidth={0.4} strokeDasharray="2 2" />
+      ) : data.shape === "contour" && (imageUrl || data.cutMode === "each") ? (
+        // A ready sheet is cut inside, never around: no red line on its edge.
+        <rect x={x} y={y} width={slotW} height={slotH} fill={imageUrl ? "none" : fillColor} stroke={imageUrl ? "#d1d5db" : "#9ca3af"} strokeWidth={0.4} strokeDasharray="2 2" />
       ) : (
         slotShape(x, y, { fill: imageUrl ? "none" : fillColor, stroke, strokeWidth: 0.6 })
       )}

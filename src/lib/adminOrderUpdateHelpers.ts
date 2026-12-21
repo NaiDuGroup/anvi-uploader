@@ -262,6 +262,10 @@ export function buildAdminOrderUpdateLineInputs(
               cut: prevBc.stickerSheet.cut,
               format: prevBc.stickerSheet.format,
               quantityMode: prevBc.stickerSheet.quantityMode,
+              // «Как резать» stays as stored (a line without it is cut by the shape).
+              cutMode: prevBc.stickerSheet.cutModeChoice ?? prevBc.stickerSheet.cutMode ?? "shape",
+              cutModeResolved: prevBc.stickerSheet.cutMode,
+              ...(prevBc.stickerSheet.pooled ? { pooled: true } : {}),
             }
           : undefined),
       postcard:

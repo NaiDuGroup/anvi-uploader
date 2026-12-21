@@ -1,3 +1,4 @@
+import type { StickerCutMode } from "@/lib/stickerSheet/stickerSheet";
 import type { DtfDictionary } from "./dtf/types";
 import type { FileMetaText } from "@/lib/files/fileMetaFormat";
 import type { UvDictionary } from "./uv/types";
@@ -521,9 +522,14 @@ export interface TranslationDictionary {
       cutModeAuto: string;
       cutModeShape: string;
       cutModeOutline: string;
+      /** A ready sheet laid out by the client: every sticker on it gets its own cut. */
+      cutModeEach: string;
+      cutModeEachHint: string;
       cutModeHint: (kaymaMm: number) => string;
       /** «Авто» resolved from the artwork: parts found and the mode chosen. */
-      cutModeAutoParts: (parts: number, outline: boolean) => string;
+      cutModeAutoParts: (parts: number, mode: StickerCutMode) => string;
+      /** Board card of a ready sheet: how many stickers are on it. */
+      eachCount: (stickers: number) => string;
       /** «Пакет файлов» of a sticker line. */
       pooledPick: string;
       pooledPickTitle: string;

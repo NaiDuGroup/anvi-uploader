@@ -14,6 +14,7 @@ import type { BusinessCardLineData } from "./types";
 import { businessCardTrimSize } from "./parseBusinessCardLineData";
 import { postcardPackSheetsOfLine, samePostcardPricing } from "@/lib/postcard/postcard";
 import { postcardPackSheetCount } from "@/lib/postcard/postcardPack";
+import { stickerLineKaymaMm } from "@/lib/stickerSheet/stickerSheet";
 
 /** Fields that carry the line's sold price and cost, frozen at order time. */
 const PRICING_KEYS = [
@@ -36,13 +37,13 @@ const POSTCARD_LAYOUT_KEYS = ["layout", "cardsPerSheet", "sheetsUsed"] as const 
 
 const sameCm = (a: number, b: number): boolean => Math.abs(a - b) < 0.001;
 
-/** Sticker sheets: shape, cut and sheet format drive the price too. */
+/** Sticker sheets: shape, cut, sheet format and the kayma (fewer per sheet) drive the price too. */
 function sameSticker(
   a: BusinessCardLineData["stickerSheet"],
   b: BusinessCardLineData["stickerSheet"],
 ): boolean {
   if (!a || !b) return !a && !b;
-  return a.shape === b.shape && a.cut === b.cut && a.format === b.format;
+  return a.shape === b.shape && a.cut === b.cut && a.format === b.format && stickerLineKaymaMm(a) === stickerLineKaymaMm(b);
 }
 
 /**

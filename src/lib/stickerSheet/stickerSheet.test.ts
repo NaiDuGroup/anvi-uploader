@@ -465,6 +465,30 @@ describe("sticker «Резка»: by shape / one outline with a white border / a
     expect(parseStickerSheetSettings({ kaymaMm: 9 }).kaymaMm).toBe(2);
     expect(parseStickerSheetSettings({ kaymaMm: 3 }).kaymaMm).toBe(3);
   });
+  it("a ready sheet («каждую отдельно»): no kayma, so the grid and the price are those of the ordered size", () => {
+    for (const [widthMm, heightMm] of [
+      [148, 210],
+      [145, 210],
+    ] as const) {
+      const size = { widthMm, heightMm, quantity: 30 };
+      const each = build({ ...size, cutModeChoice: "each" });
+      const shape = build({ ...size, cutModeChoice: "shape" });
+      if (!each.ok || !shape.ok) throw new Error("build");
+      // Two A5 sheets on the A3 page (turned, one above the other).
+      expect(each.data.cardsPerSheet).toBe(2);
+      expect(each.data.sheetsUsed).toBe(15);
+      expect(each.data.totalSellPriceMdl).toBe(shape.data.totalSellPriceMdl);
+      expect(each.data.stickerSheet).toMatchObject({ cutModeChoice: "each", cutMode: "each" });
+      expect(each.data.stickerSheet).not.toHaveProperty("kaymaMm");
+      expect(stickerSheetPrintLayout(each.data)!.layout.cardsPerSheet).toBe(2);
+      expect(stickerPreviewFromLineData(each.data)!.cutMode).toBe("each");
+      expect(stickerSheetSummaryRu(each.data.stickerSheet!)).toBe(`A3+ · по контуру ${widthMm}×210 мм · резка: каждую наклейку отдельно`);
+      const auto = build({ ...size, cutModeChoice: "auto", cutModeResolved: "each" });
+      expect(auto.ok && stickerSheetSummaryRu(auto.data.stickerSheet!)).toBe(
+        `A3+ · по контуру ${widthMm}×210 мм · резка: каждую наклейку отдельно (авто)`,
+      );
+    }
+  });
   it("not a contour / no cut: no mode, no kayma", () => {
     expect(stickerCutModeOf({ shape: "circle", cut: true, cutModeChoice: "outline", kaymaMm: 2 })).toEqual({ choice: null, mode: "shape", kaymaMm: 0 });
     expect(stickerCutModeOf({ shape: "contour", cut: false, cutModeChoice: "outline", kaymaMm: 2 })).toEqual({ choice: null, mode: "shape", kaymaMm: 0 });

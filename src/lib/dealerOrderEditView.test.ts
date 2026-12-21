@@ -304,6 +304,14 @@ describe("toDealerEditLine: sheet lines (cards, postcards, stickers)", () => {
     expect(stickerLineInputSchema.safeParse(data.stickerSheet).success).toBe(true);
   });
 
+  it("a sticker's «Как резать» reopens as saved (the dealer's save would have reset it to «По форме»)", () => {
+    const contour = { ...stickerSheet, shape: "contour", cutModeChoice: "auto", cutMode: "each" };
+    const line = toDealerEditLine(source({ productType: "sticker_sheet", businessCardLineData: { ...bcFull, stickerSheet: contour } }));
+    const draft = stickerDraftFromLineData(parseBusinessCardLineData(line.businessCardLineData)!)!;
+    expect([draft.cutMode, draft.cutModeResolved]).toEqual(["auto", "each"]);
+    expect(leakedPaths(line)).toEqual([]);
+  });
+
   it("sends no rates, passes, breakdown or cost", () => {
     for (const line of [pc, st]) {
       expect(leakedPaths(line)).toEqual([]);

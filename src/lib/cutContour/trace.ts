@@ -13,12 +13,16 @@
  * attached to the shape are trimmed (never a hook outside the art). Marching squares on
  * that field; EVERY outer loop is kept (each island its own cut), loops
  * inside another loop dropped; Ramer–Douglas–Peucker at ~0.1 mm.
+ * `separate` («Каждую наклейку отдельно»): the same rules sticker by sticker
+ * of a ready sheet, so neighbours are never joined.
  * Coordinates: mm, piece-local (artwork top-left, y down), scaled so the
  * image spans `widthMm × heightMm`.
  *
  * Pure (no sharp): the wizard runs it in the browser on a small raster to
  * count an artwork's parts («Резка: авто»). File decoding lives in `artwork.ts`.
  */
+
+import { groupIslands, type IslandBridge } from "./islandGroups";
 
 export interface TracePoint {
   x: number;
@@ -292,6 +296,19 @@ const CUT_TIP_TAPER_FILL = 0.6;
 export const CUT_THIN_NOTE_LENGTH_MM = 2;
 /** An island with less ink than this (mm², alpha-weighted) is invisible noise, not cut. */
 export const CUT_INK_SPECK_MM2 = 0.01;
+/**
+ * «Каждую наклейку отдельно»: cuts of two stickers stay at least twice this
+ * apart (mm). Plain edges are 0.6 mm + the gap apart anyway (0.3 mm inset
+ * each); this holds back the white borders around thin parts.
+ */
+export const CUT_SEPARATE_CLEAR_MM = 0.2;
+/** …a small island joins its sticker through the closing of this radius (mm) around it… */
+const SATELLITE_CLOSE_MM = 3;
+/** …at most this far from the small island (mm), at least a strap this wide (mm) between their closest points… */
+const SATELLITE_REACH_MM = 2.5;
+const SATELLITE_STRAP_MM = 2;
+/** …and is cut around, not through: this much white outside it (mm). */
+const SATELLITE_BORDER_MM = 0.5;
 /** Kept for callers / tests that pass it: islands are no longer dropped by area (all printed ink is cut). */
 export const CUT_CONTOUR_MIN_ISLAND_MM2 = CUT_INK_SPECK_MM2;
 /** A traced shape covering this share of the image rectangle is no shape (the rectangle): fallback. */
@@ -303,6 +320,11 @@ export interface TraceOptions {
   mergeGapMm?: number;
   /** Alpha-weighted ink (mm²) below which an island is noise. */
   minInkMm2?: number;
+  /**
+   * «Каждую наклейку отдельно» (a ready sheet): every big island keeps its own
+   * cut, never joined to another one, small ones near it go with it (`islandGroups.ts`).
+   */
+  separate?: boolean;
 }
 
 export interface TracedContours {
@@ -330,7 +352,7 @@ function pointInPolygon(pt: TracePoint, poly: readonly TracePoint[]): boolean {
 }
 
 /** Fill every outside region not connected to the border (holes → inside). In place. */
-function fillHoles(mask: Uint8Array, w: number, h: number): void {
+export function fillHoles(mask: Uint8Array, w: number, h: number): void {
   const seen = new Uint8Array(w * h);
   const stack: number[] = [];
   const push = (i: number) => {
@@ -409,11 +431,19 @@ function filterComponents(
 }
 
 /** Euclidean distance (px) of every pixel to the nearest set pixel; +∞-ish (1e10) when the set is empty. */
-function distanceTo(set: Uint8Array, w: number, h: number): Float32Array {
+export function distanceTo(set: Uint8Array, w: number, h: number): Float32Array {
   const d2 = edt2d(set, w, h);
   const out = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) out[i] = Math.sqrt(d2[i]!);
   return out;
+}
+
+/** Biggest first; a loop inside a bigger one is a hole (an outward line can enclose one): never cut it. */
+function dropNested(loops: readonly TracePoint[][]): TracePoint[][] {
+  const sorted = loops.map((l) => ({ l, a: Math.abs(polygonArea(l)) })).sort((a, b) => b.a - a.a);
+  const kept: TracePoint[][] = [];
+  for (const { l } of sorted) if (!kept.some((k) => pointInPolygon(l[0]!, k))) kept.push(l);
+  return kept;
 }
 
 /** Closed loops of `field` at 0 → mm, simplified, holes (loops inside a bigger one) dropped. */
@@ -423,98 +453,78 @@ function outerLoopsMm(
   h: number,
   toMm: (p: TracePoint) => TracePoint,
 ): TracePoint[][] {
-  const loops = marchingSquares(field, w, h, 0)
-    .map((l) => simplifyClosed(l.map(toMm), CONTOUR_TRACE_RDP_MM))
-    .filter((l) => l.length >= 3)
-    .map((l) => ({ l, a: Math.abs(polygonArea(l)) }))
-    // Degenerate slivers only: every real island holds ink and is ≥ 1 mm wide.
-    .filter((x) => x.a > 1e-3)
-    .sort((a, b) => b.a - a.a);
-  const kept: TracePoint[][] = [];
-  for (const { l } of loops) {
-    // A loop inside a bigger one is a hole (an outward line can enclose one): never cut it.
-    if (kept.some((k) => pointInPolygon(l[0]!, k))) continue;
-    kept.push(l);
-  }
-  return kept;
+  return dropNested(
+    marchingSquares(field, w, h, 0)
+      .map((l) => simplifyClosed(l.map(toMm), CONTOUR_TRACE_RDP_MM))
+      .filter((l) => l.length >= 3)
+      // Degenerate slivers only: every real island holds ink and is ≥ 1 mm wide.
+      .filter((l) => Math.abs(polygonArea(l)) > 1e-3),
+  );
 }
 
 export type TraceAlphaResult =
   | { ok: true; contours: TracedContours; frameShare: number }
   | { ok: false; reason: TraceFallbackReason };
 
-/**
- * Pure tracer on an alpha raster (`iw × ih`, one byte per pixel) spanning
- * `widthMm × heightMm`. Null + reason when there is nothing to trace.
- *
- * Inside = alpha ≥ {@link CUT_VISIBLE_ALPHA}; islands closer than ~1 mm
- * joined (closing), holes filled, invisible specks dropped. The cut region:
- * the edge moved inward by `offsetMm`, opened by a 0.5 mm disc (so it is
- * ≥ 1 mm wide everywhere), plus — where ink lies farther than
- * {@link CUT_THIN_REACH_MM} beyond that region and it is detached (thin bars,
- * hairlines, dots) or a neck touching the region in two places — that ink
- * grown by {@link CUT_THIN_HALO_MM}: such thin parts are cut with a white
- * border, never sliced or dropped. A protrusion touching it in one place
- * (sharp tip, spike, serif) is trimmed: the cut stays inside the art.
- */
-export function traceAlphaMask(
-  alpha: Uint8Array,
-  iw: number,
-  ih: number,
-  widthMm: number,
-  heightMm: number,
-  opts: TraceOptions,
-): TraceAlphaResult {
+/** Radii of the tracer (px) at one scale. */
+interface TraceScale {
+  sx: number;
+  sy: number;
+  pxPerMm: number;
+  offsetPx: number;
+  closeR: number;
+  openR: number;
+  haloR: number;
+  minInkMm2: number;
+}
+
+function traceScale(iw: number, ih: number, widthMm: number, heightMm: number, opts: TraceOptions): TraceScale {
   const sx = widthMm / iw;
   const sy = heightMm / ih;
   const pxPerMm = 1 / Math.min(sx, sy);
-  const pxAreaMm2 = sx * sy;
-  const mergeGapMm = Math.max(0, opts.mergeGapMm ?? CUT_CONTOUR_MERGE_GAP_MM);
-  const minInkMm2 = Math.max(0, opts.minInkMm2 ?? CUT_INK_SPECK_MM2);
-  const offsetPx = opts.offsetMm * pxPerMm;
-  const closeR = (mergeGapMm / 2) * pxPerMm;
   const openR = (CUT_MIN_WIDTH_MM / 2) * pxPerMm;
-  const haloR = Math.max(CUT_THIN_HALO_MM * pxPerMm, openR + 0.5);
-  // Room for an outward cut line / thin-part border and for the closing to work at the border.
-  const pad = Math.ceil(Math.max(0, -offsetPx) + closeR + haloR) + 3;
-  const w = iw + 2 * pad;
-  const h = ih + 2 * pad;
-  let mask = new Uint8Array(w * h);
-  const ink = new Uint8Array(w * h);
-  let count = 0;
-  for (let y = 0; y < ih; y++) {
-    for (let x = 0; x < iw; x++) {
-      const a = alpha[y * iw + x]!;
-      if (a >= CUT_VISIBLE_ALPHA) {
-        const i = (y + pad) * w + x + pad;
-        mask[i] = 1;
-        ink[i] = a;
-        count++;
-      }
-    }
-  }
-  if (count === 0) return { ok: false, reason: "empty" };
-  if (count === iw * ih) return { ok: false, reason: "opaque" };
+  return {
+    sx,
+    sy,
+    pxPerMm,
+    offsetPx: opts.offsetMm * pxPerMm,
+    closeR: (Math.max(0, opts.mergeGapMm ?? CUT_CONTOUR_MERGE_GAP_MM) / 2) * pxPerMm,
+    openR,
+    haloR: Math.max(CUT_THIN_HALO_MM * pxPerMm, openR + 0.5),
+    minInkMm2: Math.max(0, opts.minInkMm2 ?? CUT_INK_SPECK_MM2),
+  };
+}
 
-  // Closing (dilate, then erode by the same radius): islands closer than the gap join.
-  if (closeR >= 0.5) {
-    const g = signedDistanceField(mask, w, h);
-    const dil = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) dil[i] = g[i]! > -closeR ? 1 : 0;
-    const g2 = signedDistanceField(dil, w, h);
-    const closed = new Uint8Array(w * h);
-    for (let i = 0; i < w * h; i++) closed[i] = mask[i] || g2[i]! > closeR ? 1 : 0;
-    mask = closed;
-  }
-  fillHoles(mask, w, h);
-  // Drop only islands without visible ink (alpha-weighted area under ~0.1 × 0.1 mm).
-  const left = filterComponents(mask, w, h, (comp) => {
+/** Closing (dilate, then erode by the same radius): gaps and notches narrower than 2 × `r` are filled. */
+function closeMask(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const g = signedDistanceField(mask, w, h);
+  const dil = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) dil[i] = g[i]! > -r ? 1 : 0;
+  const g2 = signedDistanceField(dil, w, h);
+  const closed = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) closed[i] = mask[i] || g2[i]! > r ? 1 : 0;
+  return closed;
+}
+
+/** Drop the islands without visible ink (alpha-weighted area under ~0.1 × 0.1 mm), in place; the pixels left. */
+function dropSpecks(mask: Uint8Array, ink: Uint8Array, w: number, h: number, s: TraceScale): number {
+  return filterComponents(mask, w, h, (comp) => {
     let sum = 0;
     for (const i of comp) sum += ink[i]!;
-    return (sum / 255) * pxAreaMm2 >= minInkMm2;
+    return (sum / 255) * s.sx * s.sy >= s.minInkMm2;
   });
-  if (left === 0) return { ok: false, reason: "too_small" };
+}
 
+/**
+ * The cut region of a sticker mask (holes filled): `field` > 0 inside the cut
+ * line, `g` = signed distance to the sticker edge. See {@link traceAlphaMask}.
+ */
+function cutField(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  { pxPerMm, offsetPx, openR, haloR }: TraceScale,
+): { g: Float32Array; field: Float32Array; realThin: boolean } {
   const g = signedDistanceField(mask, w, h);
   // Opened inset region O: the inset line, its parts narrower than 1 mm removed.
   const core = new Uint8Array(w * h);
@@ -621,17 +631,213 @@ export function traceAlphaMask(
     const dThin = distanceTo(thin, w, h);
     for (let i = 0; i < w * h; i++) field[i] = Math.max(field[i]!, haloR - dThin[i]!);
   }
+  return { g, field, realThin };
+}
 
+/**
+ * Pure tracer on an alpha raster (`iw × ih`, one byte per pixel) spanning
+ * `widthMm × heightMm`. Null + reason when there is nothing to trace.
+ *
+ * Inside = alpha ≥ {@link CUT_VISIBLE_ALPHA}; islands closer than ~1 mm
+ * joined (closing), holes filled, invisible specks dropped. The cut region:
+ * the edge moved inward by `offsetMm`, opened by a 0.5 mm disc (so it is
+ * ≥ 1 mm wide everywhere), plus — where ink lies farther than
+ * {@link CUT_THIN_REACH_MM} beyond that region and it is detached (thin bars,
+ * hairlines, dots) or a neck touching the region in two places — that ink
+ * grown by {@link CUT_THIN_HALO_MM}: such thin parts are cut with a white
+ * border, never sliced or dropped. A protrusion touching it in one place
+ * (sharp tip, spike, serif) is trimmed: the cut stays inside the art.
+ */
+export function traceAlphaMask(
+  alpha: Uint8Array,
+  iw: number,
+  ih: number,
+  widthMm: number,
+  heightMm: number,
+  opts: TraceOptions,
+): TraceAlphaResult {
+  if (opts.separate) return traceSeparateIslands(alpha, iw, ih, widthMm, heightMm, opts);
+  const s = traceScale(iw, ih, widthMm, heightMm, opts);
+  const { sx, sy, offsetPx, closeR, haloR } = s;
+  // Room for an outward cut line / thin-part border and for the closing to work at the border.
+  const pad = Math.ceil(Math.max(0, -offsetPx) + closeR + haloR) + 3;
+  const w = iw + 2 * pad;
+  const h = ih + 2 * pad;
+  let mask: Uint8Array = new Uint8Array(w * h);
+  const ink = new Uint8Array(w * h);
+  let count = 0;
+  for (let y = 0; y < ih; y++) {
+    for (let x = 0; x < iw; x++) {
+      const a = alpha[y * iw + x]!;
+      if (a >= CUT_VISIBLE_ALPHA) {
+        const i = (y + pad) * w + x + pad;
+        mask[i] = 1;
+        ink[i] = a;
+        count++;
+      }
+    }
+  }
+  if (count === 0) return { ok: false, reason: "empty" };
+  if (count === iw * ih) return { ok: false, reason: "opaque" };
+
+  // Islands closer than the gap join.
+  if (closeR >= 0.5) mask = closeMask(mask, w, h, closeR);
+  fillHoles(mask, w, h);
+  if (dropSpecks(mask, ink, w, h, s) === 0) return { ok: false, reason: "too_small" };
+
+  const { g, field, realThin } = cutField(mask, w, h, s);
   const toMm = (p: TracePoint): TracePoint => ({ x: (p.x - pad + 0.5) * sx, y: (p.y - pad + 0.5) * sy });
-  const edge = outerLoopsMm(g, w, h, toMm);
-  const cut = outerLoopsMm(field, w, h, toMm);
+  return tracedResult(outerLoopsMm(g, w, h, toMm), outerLoopsMm(field, w, h, toMm), realThin, widthMm, heightMm);
+}
+
+function tracedResult(
+  edge: TracePoint[][],
+  cut: TracePoint[][],
+  thinPartsWidened: boolean,
+  widthMm: number,
+  heightMm: number,
+): TraceAlphaResult {
   if (edge.length === 0 || cut.length === 0) return { ok: false, reason: "too_small" };
   const edgeArea = edge.reduce((s, l) => s + Math.abs(polygonArea(l)), 0);
   return {
     ok: true,
-    contours: { edge, cut, thinPartsWidened: realThin, backgroundRemoved: false },
+    contours: { edge, cut, thinPartsWidened, backgroundRemoved: false },
     frameShare: edgeArea / (widthMm * heightMm),
   };
+}
+
+/**
+ * «Каждую наклейку отдельно»: the islands are grouped first (`islandGroups.ts`),
+ * then every group is traced alone, on its own piece of the raster, by the
+ * rules of {@link traceAlphaMask} — so nothing of the neighbour can be joined
+ * to it — and kept on its own side of the middle between them.
+ */
+function traceSeparateIslands(
+  alpha: Uint8Array,
+  iw: number,
+  ih: number,
+  widthMm: number,
+  heightMm: number,
+  opts: TraceOptions,
+): TraceAlphaResult {
+  const s = traceScale(iw, ih, widthMm, heightMm, opts);
+  const { sx, sy, pxPerMm, offsetPx, closeR, haloR } = s;
+  const visible = new Uint8Array(iw * ih);
+  let count = 0;
+  for (let i = 0; i < iw * ih; i++) {
+    if (alpha[i]! < CUT_VISIBLE_ALPHA) continue;
+    visible[i] = 1;
+    count++;
+  }
+  if (count === 0) return { ok: false, reason: "empty" };
+  if (count === iw * ih) return { ok: false, reason: "opaque" };
+  // An island inside another one's hole is part of it: never cut out of a sticker.
+  fillHoles(visible, iw, ih);
+  const { group, satellite, groups } = groupIslands(visible, iw, ih, pxPerMm, 2 * (closeR / pxPerMm));
+
+  const satCloseR = SATELLITE_CLOSE_MM * pxPerMm;
+  const clearPx = CUT_SEPARATE_CLEAR_MM * pxPerMm;
+  const edges: TracePoint[][] = [];
+  const cuts: TracePoint[][] = [];
+  let thin = false;
+  for (const grp of groups) {
+    const pad =
+      Math.ceil(
+        Math.max(
+          Math.max(0, -offsetPx) + closeR + haloR,
+          // The closing around the small islands works outside them too.
+          grp.bridges.length > 0 ? satCloseR : 0,
+          // Neighbours this near are seen: white borders on both sides must keep apart.
+          (2 * CUT_THIN_HALO_MM + 1) * pxPerMm,
+        ),
+      ) + 3;
+    const ox = grp.x0 - pad;
+    const oy = grp.y0 - pad;
+    const w = grp.x1 - grp.x0 + 1 + 2 * pad;
+    const h = grp.y1 - grp.y0 + 1 + 2 * pad;
+    const own = new Uint8Array(w * h);
+    const ink = new Uint8Array(w * h);
+    const others = new Uint8Array(w * h);
+    const small = new Uint8Array(w * h);
+    let hasOthers = false;
+    for (let y = Math.max(0, -oy); y < Math.min(h, ih - oy); y++) {
+      for (let x = Math.max(0, -ox); x < Math.min(w, iw - ox); x++) {
+        const j = (y + oy) * iw + x + ox;
+        const id = group[j]!;
+        if (id === 0) continue;
+        const i = y * w + x;
+        if (id !== grp.id) {
+          others[i] = 1;
+          hasOthers = true;
+          continue;
+        }
+        own[i] = 1;
+        if (alpha[j]! >= CUT_VISIBLE_ALPHA) ink[i] = alpha[j]!;
+        small[i] = satellite[j]!;
+      }
+    }
+    let mask: Uint8Array = own;
+    if (grp.bridges.length > 0) {
+      const local = (j: number): TracePoint => ({ x: (j % iw) - ox, y: Math.floor(j / iw) - oy });
+      mask = joinSatellites(own, small, w, h, s, grp.bridges.map((b: IslandBridge) => [local(b.a), local(b.b)]));
+    }
+    if (closeR >= 0.5) mask = closeMask(mask, w, h, closeR);
+    else if (mask === own) mask = own.slice();
+    fillHoles(mask, w, h);
+    if (dropSpecks(mask, ink, w, h, s) === 0) continue;
+
+    const { g, field, realThin } = cutField(mask, w, h, s);
+    if (hasOthers) {
+      // (distance to the neighbour − distance to the own ink) / 2 = how far the middle line between them is.
+      const gOwn = signedDistanceField(own, w, h);
+      const dOthers = distanceTo(others, w, h);
+      for (let i = 0; i < w * h; i++) {
+        const side = (dOthers[i]! - 0.5 + gOwn[i]!) / 2;
+        if (side - clearPx < field[i]!) field[i] = side - clearPx;
+        if (side < g[i]!) g[i] = side;
+      }
+    }
+    const toMm = (p: TracePoint): TracePoint => ({ x: (p.x + ox + 0.5) * sx, y: (p.y + oy + 0.5) * sy });
+    edges.push(...outerLoopsMm(g, w, h, toMm));
+    cuts.push(...outerLoopsMm(field, w, h, toMm));
+    if (realThin) thin = true;
+  }
+  return tracedResult(dropNested(edges), dropNested(cuts), thin, widthMm, heightMm);
+}
+
+/**
+ * The small islands of a sticker joined to it: the closing around them (soft
+ * transitions instead of a thin neck), a strap between the closest points, so
+ * that even a tiny dot is on the same piece, and a white border around them
+ * (the inset line would cut a third off a 2 mm dot).
+ */
+function joinSatellites(
+  own: Uint8Array,
+  small: Uint8Array,
+  w: number,
+  h: number,
+  { pxPerMm, offsetPx }: TraceScale,
+  straps: ReadonlyArray<readonly [TracePoint, TracePoint]>,
+): Uint8Array {
+  const closed = closeMask(own, w, h, SATELLITE_CLOSE_MM * pxPerMm);
+  const dSmall = distanceTo(small, w, h);
+  const reach = SATELLITE_REACH_MM * pxPerMm;
+  const border = Math.max(0, offsetPx) + SATELLITE_BORDER_MM * pxPerMm;
+  const out = own.slice();
+  for (let i = 0; i < w * h; i++) if (dSmall[i]! <= border || (closed[i] && dSmall[i]! <= reach)) out[i] = 1;
+  const r = (SATELLITE_STRAP_MM / 2) * pxPerMm;
+  for (const [a, b] of straps) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    for (let y = Math.max(0, Math.floor(Math.min(a.y, b.y) - r)); y <= Math.min(h - 1, Math.ceil(Math.max(a.y, b.y) + r)); y++) {
+      for (let x = Math.max(0, Math.floor(Math.min(a.x, b.x) - r)); x <= Math.min(w - 1, Math.ceil(Math.max(a.x, b.x) + r)); x++) {
+        const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len2)) : 0;
+        if (Math.hypot(x - a.x - t * dx, y - a.y - t * dy) <= r) out[y * w + x] = 1;
+      }
+    }
+  }
+  return out;
 }
 
 /** Near-white background pixel: every channel ≥ this… */
@@ -735,6 +941,22 @@ export function keyBackground(rgba: Uint8Array, w: number, h: number): Uint8Arra
   }
   if (removed < BG_KEY_MIN_REMOVED * n || leftVisible < BG_KEY_MIN_LEFT * n) return null;
   return out;
+}
+
+/**
+ * The alpha an RGBA raster is traced by: its own when it shows a shape, else
+ * (opaque, or ≈ the whole rectangle) the one with the white background keyed
+ * out; null when there is no shape. The choice of {@link traceRgbaRaster}.
+ */
+export function shapeAlpha(rgba: Uint8Array, w: number, h: number): Uint8Array | null {
+  const alpha = new Uint8Array(w * h);
+  let visible = 0;
+  for (let i = 0; i < w * h; i++) {
+    alpha[i] = rgba[i * 4 + 3]!;
+    if (alpha[i]! >= CUT_VISIBLE_ALPHA) visible++;
+  }
+  if (visible === 0) return null;
+  return visible < CUT_FULL_FRAME_SHARE * w * h ? alpha : keyBackground(rgba, w, h);
 }
 
 /**

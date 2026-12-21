@@ -103,4 +103,17 @@ describe("keepStoredSheetLinePricing", () => {
   it("prices a new line as resolved", () => {
     expect(keepStoredSheetLinePricing(REPRICED, null)).toBe(REPRICED);
   });
+
+  it("stickers: a new way to cut keeps the price unless the white border changes how many fit", () => {
+    const sticker = (over: Record<string, unknown>): BusinessCardLineData["stickerSheet"] =>
+      ({ shape: "contour", cut: true, format: "A3+", widthMm: 148, heightMm: 210, quantityMode: "pieces", marginMm: 5, gapMm: 3, paperSheetsUsed: 9, tierMinSheets: 1, ...over }) as never;
+    const old = { ...OLD, stickerSheet: sticker({ cutModeChoice: "auto", cutMode: "shape" }) };
+    const each = { ...REPRICED, stickerSheet: sticker({ cutModeChoice: "each", cutMode: "each" }) };
+    expect(keepStoredSheetLinePricing(each, old).totalSellPriceMdl).toBe(126);
+    const outline = { ...REPRICED, stickerSheet: sticker({ cutModeChoice: "outline", cutMode: "outline", kaymaMm: 2 }) };
+    // Outline ↔ the others: another grid, so the price the wizard shows (today's) is the one saved.
+    expect(keepStoredSheetLinePricing(outline, old).totalSellPriceMdl).toBe(162);
+    expect(keepStoredSheetLinePricing(each, { ...OLD, stickerSheet: outline.stickerSheet }).totalSellPriceMdl).toBe(162);
+    expect(keepStoredSheetLinePricing(outline, { ...OLD, stickerSheet: outline.stickerSheet }).totalSellPriceMdl).toBe(126);
+  });
 });

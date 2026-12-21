@@ -6,10 +6,12 @@ import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
+import { LazyPartWait, type LazyPartReload } from "@/components/LazyPartWait";
 import { IdleResetDialog } from "@/components/IdleResetDialog";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ConstructorAction, ConstructorChoice, ConstructorFrame, ConstructorStep } from "@/components/constructor/ConstructorFrame";
 import type { ArtworkState } from "@/components/shop/ArtworkUpload";
+import { lazyPart, type LazyPart } from "@/lib/chunks/lazyPart";
 import { artworkErrorText } from "@/lib/files/lineArtwork";
 import { ShopLangProvider } from "@/components/shop/ShopLangProvider";
 import { QtyStepper } from "@/components/shop/ProductBits";
@@ -35,6 +37,7 @@ import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import type { OrderContactInfo } from "@/lib/studioInfo/orderContact";
 import { ensureTurnstilePass } from "@/lib/turnstile/client";
 import { walkInText } from "@/lib/walkIn/walkInText";
+import { bindWalkInModel, keepWalkInModel, takeWalkInModel } from "@/lib/walkIn/walkInReload";
 import { OTHER_MODEL, WALK_IN, type WalkInArtwork, type WalkInKind } from "@/lib/walkIn/walkInKinds";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { WalkInModels } from "./WalkInModels";
@@ -45,10 +48,22 @@ const Spinner = () => (
     <div className="app-spinner" aria-label="Loading" role="status" />
   </div>
 );
-/** The anvi.md Studio with its 3D. */
-const WalkInStudio = dynamic(() => import("./WalkInStudio"), { ssr: false, loading: Spinner });
+function Wait({ part, reload }: { part: LazyPart; reload: LazyPartReload }) {
+  return <LazyPartWait part={part} lang={useLanguageStore((s) => s.locale)} spinner={<Spinner />} reload={reload} />;
+}
+/** The anvi.md Studio with its 3D. Nothing but the model is chosen before it opens. */
+const studioPart = lazyPart();
+const anewWithModel: LazyPartReload = {
+  note: "keepsModel",
+  go: () => {
+    keepWalkInModel();
+    window.location.reload();
+  },
+};
+const WalkInStudio = dynamic(() => studioPart.load(() => import("./WalkInStudio")), { ssr: false, loading: () => <Wait part={studioPart} reload={anewWithModel} /> });
 /** The upload boxes: loaded with the «own file» step. */
-const WalkInFiles = dynamic(() => import("./WalkInFiles"), { ssr: false, loading: Spinner });
+const filesPart = lazyPart();
+const WalkInFiles = dynamic(() => filesPart.load(() => import("./WalkInFiles")), { ssr: false, loading: () => <Wait part={filesPart} reload={{ note: "losesOrder" }} /> });
 
 /** The page's own screens; the others are the Studio's. `file` and `check` are the way of a ready file. */
 type Own = "model" | "file" | "check" | "order" | "done";
@@ -289,6 +304,22 @@ export function WalkInConstructor({
   useEffect(() => {
     resetRef.current = reset;
   });
+  // The page was opened anew because the Studio's code did not come: on with the model chosen before.
+  const chosen = useRef({ kind, slug, variantId: variant?.id ?? "" });
+  useEffect(() => {
+    chosen.current = { kind, slug, variantId: variant?.id ?? "" };
+  });
+  useEffect(() => {
+    const kept = takeWalkInModel(kind);
+    const m: ShopProduct | undefined = models.find((x) => x.slug === kept?.slug);
+    if (m) {
+      setSlug(m.slug);
+      setVariantId((m.variants.find((v) => v.id === kept!.variantId) ?? m.variants[0])?.id ?? "");
+      reach.current(kind === "pen" ? "form" : "start");
+    }
+    return bindWalkInModel(() => chosen.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on opening
+  }, []);
   useEffect(() => {
     const onShow = (e: PageTransitionEvent) => e.persisted && resetRef.current();
     window.addEventListener("pageshow", onShow);

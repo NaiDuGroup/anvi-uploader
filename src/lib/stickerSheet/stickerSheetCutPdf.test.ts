@@ -1,9 +1,11 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { inflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { MM_TO_PT } from "@/lib/largeFormat/cutFramePdf";
 import { ribbonBannerPng } from "@/lib/cutContour/testShapes";
-import { buildStickerSheetLineData, type StickerShape } from "./stickerSheet";
+import { buildStickerSheetLineData, stickerSheetPrintLayout, type StickerShape } from "./stickerSheet";
 import { CutArtworkUnsupportedError } from "@/lib/cutContour/artwork";
 import { StickerSheetPdfError, buildStickerSheetPdf, stickerSheetPdfFileName, stickerTraceRequest } from "./stickerSheetCutPdf";
 import { stickerOutlineCloseRadiusMm } from "./stickerSheet";
@@ -249,6 +251,55 @@ describe("sticker sheet PDFs", () => {
     // The cut passes above the gap between bars at the kayma, not down into it.
     const ysAtGap = loop.filter((p) => Math.abs(p.x - 22) < 1).map((p) => p.y);
     expect(Math.max(...ysAtGap.filter((y) => y < 20))).toBeLessThan(4);
+  });
+
+  it("«каждую отдельно» (prod #12029.2): 24 closed red cuts on a page of 2 sheets; PRINT has grey ticks at the sheet corners", { timeout: 60_000 }, async () => {
+    const buffer = await readFile(path.join(process.cwd(), "src/lib/cutContour/__fixtures__/ready-sheet-12029-alpha.png"));
+    const r = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "contour",
+      widthMm: 145,
+      heightMm: 210,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 30,
+      customerType: "retail",
+      cutModeChoice: "auto",
+      cutModeResolved: "each",
+    });
+    if (!r.ok) throw new Error(r.code);
+    const common = { orderNumber: 12029, lineNumber: 2, orderLineId: "l", files: [{ id: "f", fileName: "sheet.png", buffer }] };
+    const cut = await buildStickerSheetPdf({ ...common, data: r.data, kind: "cut" });
+    expect([cut.perSheet, cut.sheets, cut.tracedFallback]).toEqual([2, 15, false]);
+    const ct = pdfText(cut.bytes, true);
+    expect((ct.match(/\bh\n/g) ?? []).length).toBe(24);
+    // Only red strokes: no ticks, no text, no picture.
+    expect(new Set(ct.match(/[\d.]+ [\d.]+ [\d.]+ RG/g))).toEqual(new Set(["0.89 0.024 0.075 RG"]));
+    expect(ct).not.toMatch(/\bBT\b|\bDo\b|\brg\b/);
+
+    const print = await buildStickerSheetPdf({ ...common, data: r.data, kind: "print" });
+    const pt = pdfText(print.bytes, true);
+    const grey = /0\.6 0\.6 0\.6 RG\n[\d.]+ w\n([\s\S]*?)\nQ/.exec(pt);
+    expect(grey).not.toBeNull();
+    const ticks = [...grey![1]!.matchAll(/([\d.]+) ([\d.]+) m\n([\d.]+) ([\d.]+) l\nS/g)].map((m) => m.slice(1).map((v) => Number(v) / MM_TO_PT));
+    expect(ticks).toHaveLength(14);
+    // 210 × 145 mm sheets, centred: none of the ticks is on them.
+    const slots = stickerSheetPrintLayout(r.data)!.layout.pagePlacements;
+    for (const [x0, y0, x1, y1] of ticks as [number, number, number, number][]) {
+      for (const s of slots) {
+        const top = 420 - s.yMm;
+        const off = Math.max(x0, x1) < s.xMm - 0.4 || Math.min(x0, x1) > s.xMm + s.widthMm + 0.4 || Math.min(y0, y1) > top + 0.4 || Math.max(y0, y1) < top - s.heightMm - 0.4;
+        expect(off, JSON.stringify([x0, y0, x1, y1])).toBe(true);
+      }
+    }
+    // The other modes print no ticks.
+    for (const cutMode of ["shape", "outline"] as const) {
+      const data = { ...r.data, stickerSheet: { ...r.data.stickerSheet!, cutModeChoice: cutMode, cutMode } };
+      const other = await buildStickerSheetPdf({ ...common, data, kind: "print" });
+      expect(pdfText(other.bytes, true), cutMode).not.toContain("0.6 0.6 0.6 RG");
+    }
   });
 
   it("«Пакет файлов»: designs pooled over the pages (copies consecutive); CUT has a page per PRINT page", async () => {

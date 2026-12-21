@@ -9,6 +9,9 @@
  * per sheet; the artwork in every slot of `computeStickerSheetLayout`, the
  * four registration marks 10 mm from the page edges and the sheet number
  * «order-line n/N» bottom-centre (both only with contour cut). No red.
+ * «Каждую наклейку отдельно»: the client gets the whole ready sheet and its
+ * edges are blank, so short grey ticks at its corners show the guillotine
+ * where to cut ({@link cornerTicksMm}).
  *
  * CUT — the same page and coordinates, ONLY closed red 1 pt paths, one page:
  * every sheet is identical, so one cut file serves all of them.
@@ -17,8 +20,8 @@
  * corners), circle → circle, rect, rounded (radius = the preview's).
  * Server-only (sharp).
  */
-import { prepareCutArtwork, type PreparedCutArtwork } from "@/lib/cutContour/artwork";
-import { SHEET_NUMBER_MAX_WIDTH_MM } from "@/lib/cutContour/marks";
+import { prepareCutArtwork, type CutTraceRequest, type PreparedCutArtwork } from "@/lib/cutContour/artwork";
+import { SHEET_NUMBER_MAX_WIDTH_MM, sheetMarkKeepOutRectsMm } from "@/lib/cutContour/marks";
 import type { BusinessCardLineData } from "@/lib/businessCard/types";
 import { ellipsePath, roundedRectPath, type PathOp } from "@/lib/largeFormat/contourGeometry";
 import { buildCutFrameCutPdf, buildCutFramePrintPdf } from "@/lib/largeFormat/cutFramePdf";
@@ -36,6 +39,7 @@ import {
   type StickerShape,
   type StickerSheetFormat,
 } from "./stickerSheet";
+import { cornerTicksMm } from "./cornerTicks";
 import { stickerPooledPages } from "./stickerSheetFiles";
 
 /** Cut line inside the sticker edge (mm), as the Oracal default. */
@@ -54,15 +58,14 @@ export function stickerAnalyticPath(shape: StickerShape, widthMm: number, height
  * What a stored line's artwork is traced with: «по контуру» by the shape
  * (inset 0.3 mm), or «одним контуром» (closed with
  * `stickerOutlineCloseRadiusMm` — letters and concavities filled into one
- * smooth outline — then outward by the kayma); other shapes are not traced.
+ * smooth outline — then outward by the kayma), or «каждую наклейку отдельно»
+ * (inset 0.3 mm, neighbours never joined); other shapes are not traced.
  */
 export function stickerTraceRequest(
   st: Pick<StickerSheetLineInfo, "shape" | "cut" | "cutMode" | "kaymaMm" | "widthMm" | "heightMm">,
-): {
-  offsetMm: number;
-  mergeGapMm?: number;
-} | null {
+): CutTraceRequest | null {
   if (st.shape !== "contour") return null;
+  if (st.cut && st.cutMode === "each") return { offsetMm: STICKER_CUT_INSET_MM, separate: true };
   const k = stickerLineKaymaMm(st);
   // mergeGapMm is the closing diameter (the tracer closes with half of it).
   return k > 0
@@ -245,6 +248,9 @@ export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise
           pages: pageFiles.map((_, i) => ({ frameIndex: i, label: st.cut ? `${base} ${i + 1}/${pageCount}` : "" })),
           labelMaxWidthMm: SHEET_NUMBER_MAX_WIDTH_MM,
           ...(format === "A4+" ? { trimTicksYMm: [H / 2] } : {}),
+          ...(trace?.separate
+            ? { greyLinesMm: (i: number) => cornerTicksMm(plan.frames[i]!.placements, { widthMm: W, heightMm: H }, sheetMarkKeepOutRectsMm(W, H)) }
+            : {}),
         })
       : // One design: every page alike, one CUT page serves all. Pooled: a CUT page per PRINT page.
         await buildCutFrameCutPdf({ ...common, frameIndexes: pooled ? pageFiles.map((_, i) => i) : [0] });
