@@ -317,7 +317,7 @@ export default function ClientMessagePanel({
           </p>
         ) : null}
         {photos.drafts.length > 0 || photos.error ? (
-          <div className="border-t px-4 pt-2">
+          <div className="border-t border-gray-200 px-4 pt-2">
             <PhotoDraftStrip drafts={photos.drafts} t={t.inbox} onRemove={photos.remove} onRetry={photos.retry} />
             {photos.error ? (
               <p role="alert" className="pb-1 text-xs text-red-600" data-testid="photo-error">

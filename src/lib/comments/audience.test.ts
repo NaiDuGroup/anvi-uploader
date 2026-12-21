@@ -8,6 +8,7 @@ import {
   commentReasons,
   orderInWorkshop,
   recipientChips,
+  rowReasons,
   type AudienceOrder,
   type CommentFacts,
 } from "./audience";
@@ -150,6 +151,7 @@ describe("who a client's message is for", () => {
     expect(clientWaitingSince([m(20, true), m(10, false)])).toBeNull();
     expect(clientWaitingSince([m(10, true), m(20, true)])).toEqual(ago(20));
     expect(clientWaitingSince([])).toBeNull();
+    expect(clientWaitingSince([m(50, true)], "DELIVERED")).toBeNull();
   });
 
   it("an escalated message becomes a notice when the 30 minutes are over", () => {
@@ -157,6 +159,15 @@ describe("who a client's message is for", () => {
     expect(clientNoticeAt(m, ["created", "clientWaiting"])).toEqual(ago(40));
     expect(clientNoticeAt(m, ["clientWaiting"]).getTime()).toBe(ago(40).getTime() + CLIENT_ESCALATE_MS);
     expect(clientNoticeAt({ createdAt: ago(2), waitingSince: ago(40) }, ["clientWaiting"])).toEqual(ago(2));
+  });
+});
+
+describe("reasons on a row", () => {
+  it("a tag and one more, not the whole list", () => {
+    expect(rowReasons(["mention", "created", "sent", "wrote"])).toEqual(["mention", "created"]);
+    expect(rowReasons(["created", "sent"])).toEqual(["created"]);
+    expect(rowReasons(["reply"])).toEqual(["reply"]);
+    expect(rowReasons([])).toEqual([]);
   });
 });
 

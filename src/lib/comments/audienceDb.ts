@@ -125,7 +125,8 @@ export function forMeCte(
              (COALESCE(p.has_admin, false)
                OR COALESCE(ca.role IN ${ADMIN_ROLES_SQL}, false)
                OR COALESCE(sa.role IN ${ADMIN_ROLES_SQL}, false)) AS has_admin,
-             w.waiting_since
+             -- A delivered order is closed: nobody waits there («Клиенты ждут» says the same).
+             (CASE WHEN o.status <> 'DELIVERED' THEN w.waiting_since END) AS waiting_since
       FROM orders o
       JOIN ids ON ids.order_id = o.id
       LEFT JOIN parts p ON p.order_id = o.id

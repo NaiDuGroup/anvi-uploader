@@ -144,10 +144,12 @@ export function commentReasons(
   return sortReasons(out);
 }
 
-/** The client waits since: their first message after the studio's last one (null = answered). */
+/** The client waits since: their first message after the studio's last one (null = answered; a delivered order never waits). */
 export function clientWaitingSince(
   messages: readonly { createdAt: Date; fromClient: boolean }[],
+  orderStatus?: string,
 ): Date | null {
+  if (orderStatus === "DELIVERED") return null;
   let lastStudio = -Infinity;
   for (const m of messages) if (!m.fromClient) lastStudio = Math.max(lastStudio, m.createdAt.getTime());
   let since: Date | null = null;
@@ -194,6 +196,13 @@ export function commentAudience<U extends AudienceUser>(
   return staff
     .map((user) => ({ user, reasons: commentReasons(user, comment, order, staff) }))
     .filter((r) => r.reasons.length > 0);
+}
+
+/** Reasons a list row shows: a tag / answer, and the first other one («Вас отметили», «Вы создали заказ»). */
+export function rowReasons(reasons: readonly AudienceReason[]): AudienceReason[] {
+  const tagged = reasons.find((r) => r === "mention" || r === "reply");
+  const other = reasons.find((r) => r !== "mention" && r !== "reply");
+  return [tagged, other].filter((r): r is AudienceReason => r !== undefined);
 }
 
 /** A chip of the «Получат» line. */

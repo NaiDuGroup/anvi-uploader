@@ -45,7 +45,7 @@ export function PanelHeader({
 }) {
   const number = orderNumber ? `#${String(orderNumber).padStart(4, "0")}` : "…";
   return (
-    <div className={cn("flex min-h-14 items-center gap-2 border-b py-2", stacked ? "pl-1.5 pr-3" : "px-4", className)}>
+    <div className={cn("flex min-h-14 items-center gap-2 border-b border-gray-200 py-2", stacked && onClose ? "pl-1.5 pr-3" : "px-4", className)}>
       {stacked && onClose ? (
         <button
           type="button"

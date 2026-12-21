@@ -761,7 +761,8 @@ export default function CommentPanel({
 
         {topSlot}
         {lines.length > 0 ? (
-          <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b px-4 py-2" data-testid="thread-row">
+          <div className="border-b border-gray-200 px-4 py-2" data-testid="thread-row">
+            <div className="flex min-h-8 items-center justify-between gap-3">
             <ThreadPicker
               t={t}
               lang={lang}
@@ -775,7 +776,8 @@ export default function CommentPanel({
             {effectiveActive ? (
               <ResolveThreadButton t={t} resolved={activeResolved} busy={threadBusy} onClick={toggleResolved} />
             ) : null}
-            {activeResolved ? <p className="w-full text-[11px] text-emerald-800">{t.inbox.threadResolvedHint}</p> : null}
+            </div>
+            {activeResolved ? <p className="mt-1 text-[11px] text-emerald-800">{t.inbox.threadResolvedHint}</p> : null}
           </div>
         ) : null}
 
@@ -1021,7 +1023,7 @@ export default function CommentPanel({
           </div>
         ) : null}
         {photos.drafts.length > 0 || photos.error ? (
-          <div className="border-t px-4 pt-2">
+          <div className="border-t border-gray-200 px-4 pt-2">
             <PhotoDraftStrip drafts={photos.drafts} t={t.inbox} onRemove={photos.remove} onRetry={photos.retry} />
             {photos.error ? (
               <p role="alert" className="pb-1 text-xs text-red-600" data-testid="photo-error">
@@ -1031,7 +1033,7 @@ export default function CommentPanel({
           </div>
         ) : null}
         {recipients || (lines.length > 0 && !effectiveActive) ? (
-          <div className="space-y-1.5 border-t px-4 pt-2.5">
+          <div className="space-y-1.5 border-t border-gray-200 px-4 pt-2.5">
             {recipients ? <RecipientsLine chips={recipients} onAdd={startMention} t={t} /> : null}
             {lines.length > 0 && !effectiveActive ? (
               // «Весь заказ» shows every message: here the line the new one belongs to is picked.

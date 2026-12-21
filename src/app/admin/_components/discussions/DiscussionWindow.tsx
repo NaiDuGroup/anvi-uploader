@@ -16,7 +16,7 @@ type WindowProps = Omit<ComponentProps<typeof OrderDiscussion>, "columns" | "cla
 /**
  * Wide right-hand window over the page: the discussion with its order. Closes
  * by × or Esc, never by a click beside it (project rule); while there is an
- * unsent text, Esc does nothing, so a half-written message is not lost by a slip.
+ * unsent text or photo, Esc does nothing, so a half-written message is not lost by a slip.
  */
 export default function DiscussionWindow(props: WindowProps) {
   const { t } = useLanguageStore();
@@ -25,10 +25,17 @@ export default function DiscussionWindow(props: WindowProps) {
   const [viewerOpen, setViewerOpen] = useState(false);
   const { onClose } = props;
   useBodyScrollLock();
-  useDialogFocus(ref, { initialFocus: columns ? "[data-discussion-composer]" : '[data-testid="discussion-close"]' });
+  // Wide screen: ready to type. Phone: no keyboard over the messages until the field is tapped.
+  const [initialFocus] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia(ORDER_COLUMN_QUERY).matches
+      ? "[data-discussion-composer]"
+      : '[data-testid="discussion-close"]',
+  );
+  useDialogFocus(ref, { initialFocus });
   const onEscape = useCallback(() => {
     const field = ref.current?.querySelector<HTMLInputElement>("[data-discussion-composer]");
-    if (!field?.value.trim()) onClose();
+    const photos = ref.current?.querySelector('[data-testid="photo-draft-strip"]');
+    if (!field?.value.trim() && !photos) onClose();
   }, [onClose]);
   useEscapeToClose(onEscape, { disabled: viewerOpen });
   const number = props.orderNumber ? `#${String(props.orderNumber).padStart(4, "0")}` : "";

@@ -418,14 +418,14 @@ export function OrderContextCard(props: ContextProps) {
   const [open, setOpen] = useState(false);
   if (failed) {
     return (
-      <div className="border-b bg-gray-50 px-4 py-2">
+      <div className="border-b border-gray-200 bg-gray-50 px-4 py-2">
         <LoadFailed onRetry={retry} />
       </div>
     );
   }
   if (!data) {
     return (
-      <div className="border-b bg-gray-50 px-4 py-3" data-testid="order-context-card" aria-busy="true">
+      <div className="border-b border-gray-200 bg-gray-50 px-4 py-3" data-testid="order-context-card" aria-busy="true">
         <div className="h-5 w-1/2 animate-pulse rounded bg-gray-200" />
         <div className="mt-2 h-10 animate-pulse rounded bg-gray-200" />
       </div>
@@ -438,7 +438,7 @@ export function OrderContextCard(props: ContextProps) {
     <section
       aria-label={t.inbox.orderSummary}
       data-testid="order-context-card"
-      className="flex max-h-[60%] shrink-0 flex-col gap-2 border-b bg-gray-50 px-4 py-2.5"
+      className="flex max-h-[60%] shrink-0 flex-col gap-2 border-b border-gray-200 bg-gray-50 px-4 py-2.5"
     >
       <OrderChips order={data.order} />
       {open ? (

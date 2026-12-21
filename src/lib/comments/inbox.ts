@@ -504,7 +504,7 @@ export async function inboxForMe(reader: AudienceUser, now = new Date()): Promis
       unreadClientMessages: Number(r.unread_client),
       // An older unread @mention under a newer message is still the main reason.
       reasons: r.unread_mention && !reasons.includes("mention") ? ["mention", ...reasons] : reasons,
-      waitingSince: seesWaitingClients(reader.role) && r.order_status !== "DELIVERED" ? (r.waiting_since?.toISOString() ?? null) : null,
+      waitingSince: seesWaitingClients(reader.role) ? (r.waiting_since?.toISOString() ?? null) : null,
       orderLineId: r.order_line_id,
     };
   });

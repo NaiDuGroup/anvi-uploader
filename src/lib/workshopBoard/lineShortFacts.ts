@@ -85,10 +85,13 @@ export function lineShortFacts(line: WorkshopOrderOverviewLine, t: TranslationDi
       }
       break;
     }
+    // The card behind these lines is the material, not the product: the type is the title.
     case "lf":
+      name = null;
       out.push(size(facts.data.widthCm, facts.data.heightCm, cm), facts.data.materialName);
       break;
     case "sheet_product":
+      name = null;
       out.push(
         size(facts.data.cardTrimWidthCm, facts.data.cardTrimHeightCm, cm),
         facts.data.paperName,
@@ -96,6 +99,7 @@ export function lineShortFacts(line: WorkshopOrderOverviewLine, t: TranslationDi
       );
       break;
     case "paper":
+      name = null;
       out.push(facts.data.label);
       break;
     case "custom":

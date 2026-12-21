@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { ClientChatIcon } from "@/components/discussions/channelIcons";
 import { ORDER_COLUMN_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
+import type { InboxNotice } from "@/lib/comments/inbox";
 import { hasUnsavedWork, inboxHref } from "@/lib/comments/notices";
 import { getInitials } from "@/lib/initials";
 import { cn } from "@/lib/utils";
@@ -21,40 +22,34 @@ const VISIBLE_MS = 12_000;
  * What it shows is decided by `comments/notices.ts`; the poll lives in the shell.
  */
 export function DiscussionNotice() {
+  const pending = useInboxPulse((s) => s.notices.pending);
+  const reading = useDiscussions((s) => s.openConversations);
+  const wide = useMediaQuery(ORDER_COLUMN_QUERY);
+  // Opened meanwhile: nothing to announce about that conversation any more.
+  const live = pending.filter((n) => !reading.some((c) => c.orderId === n.orderId && c.channel === n.channel));
+  const newest = live[0];
+  // A narrow screen shows a discussion full screen: the notice waits until it is closed.
+  if (!newest || (!wide && reading.length > 0)) return null;
+  return <NoticeCard key={newest.id} notice={newest} more={live.length - 1} />;
+}
+
+function NoticeCard({ notice, more }: { notice: InboxNotice; more: number }) {
   const { t } = useLanguageStore();
   const router = useRouter();
   const pathname = usePathname() ?? "";
-  const pending = useInboxPulse((s) => s.notices.pending);
   const dismiss = useInboxPulse((s) => s.dismiss);
   const openWindow = useDiscussions((s) => s.open);
-  const reading = useDiscussions((s) => s.openConversations);
-  const wide = useMediaQuery(ORDER_COLUMN_QUERY);
   const [held, setHeld] = useState(false);
 
-  const notice = pending[0] ?? null;
-  // Its conversation was opened meanwhile: nothing to announce any more.
-  const opened = notice !== null && reading.some((c) => c.orderId === notice.orderId && c.channel === notice.channel);
-  // A phone shows the discussion full screen: the notice waits until it is closed.
-  const waits = !wide && reading.length > 0;
-  const visible = notice !== null && !opened && !waits;
-  const id = notice?.id ?? null;
-
   useEffect(() => {
-    if (opened) dismiss();
-  }, [opened, dismiss]);
-
-  useEffect(() => {
-    if (!visible || held) return;
+    if (held) return;
     const timer = window.setTimeout(dismiss, VISIBLE_MS);
     return () => window.clearTimeout(timer);
-  }, [visible, held, id, dismiss]);
+  }, [held, dismiss]);
 
-  if (!visible || !notice) return null;
-  const more = pending.length - 1;
   const reason = notice.reasons[0];
   const answer = () => {
     dismiss();
-    setHeld(false);
     if (hasUnsavedWork(pathname)) {
       openWindow({ orderId: notice.orderId, orderNumber: notice.orderNumber, channel: notice.channel, lineId: notice.orderLineId });
     } else {

@@ -142,6 +142,7 @@ describe.skipIf(!shouldRun)("integration: who a message is for (SQL twin of audi
         }
         const waitingSince = clientWaitingSince(
           o.clientMessages.map((m) => ({ createdAt: m.createdAt, fromClient: m.user.role === "customer" })),
+          o.status,
         );
         for (const m of o.clientMessages) {
           if (m.user.role !== "customer") continue;

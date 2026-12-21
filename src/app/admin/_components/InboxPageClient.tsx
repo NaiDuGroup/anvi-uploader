@@ -22,7 +22,7 @@ import { useInboxPulse } from "@/stores/useInboxPulse";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { ORDER_COLUMN_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
-import type { AudienceReason } from "@/lib/comments/audience";
+import { rowReasons, type AudienceReason } from "@/lib/comments/audience";
 import type { InboxItem, InboxTab } from "@/lib/comments/inbox";
 import { formatWait, INBOX_COUNT_CHANGED_EVENT, notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
@@ -41,8 +41,6 @@ function tabsFor(role: string): InboxTab[] {
 const TAB_ICONS: Record<InboxTab, LucideIcon> = { me: UserRound, mentions: AtSign, dealers: Clock, unread: MessageCircle };
 /** A client waiting longer than this gets a red «ждёт» chip. */
 const LONG_WAIT_MS = 4 * 60 * 60 * 1000;
-/** Reason chips on a row: the most personal ones. */
-const REASONS_SHOWN = 2;
 
 const REASON_ICONS: Partial<Record<AudienceReason, LucideIcon>> = {
   mention: AtSign,
@@ -157,13 +155,21 @@ export default function InboxPageClient({ role }: { role: string }) {
   }, [loadItems]);
 
   // `?order=` (the notice's «Ответить», a reload, a link): open that conversation, listed or not.
+  // Each address is followed once: a refreshed list must not open it anew under the reader.
+  const followedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!paramOrder) return;
-    const cur = selectedRef.current;
-    if (cur?.orderId === paramOrder && (!paramChannel || cur.channel === paramChannel) && cur.lineId === paramLine) return;
-    const row = items?.find((i) => i.orderId === paramOrder);
+    if (!paramOrder) {
+      followedRef.current = null;
+      return;
+    }
+    const address = [paramOrder, paramChannel ?? "", paramLine ?? ""].join("|");
+    if (followedRef.current === address) return;
     // Without `channel` the row says which conversation is meant: wait for the list.
     if (!paramChannel && !items) return;
+    followedRef.current = address;
+    const cur = selectedRef.current;
+    if (cur?.orderId === paramOrder && cur.channel === paramChannel && cur.lineId === paramLine) return;
+    const row = items?.find((i) => i.orderId === paramOrder);
     setSelected((s) => ({
       orderId: paramOrder,
       orderNumber: row?.orderNumber ?? null,
@@ -321,7 +327,8 @@ export default function InboxPageClient({ role }: { role: string }) {
             className="ml-auto inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-white hover:text-gray-900 disabled:opacity-60"
           >
             <CheckCheck className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline">{t.inbox.markAllRead}</span>
+            {/* Between 640 and 1200 px the tabs need the row: the icon alone (its title says it). */}
+            <span className="hidden min-[1200px]:inline">{t.inbox.markAllRead}</span>
           </button>
         ) : null}
       </div>
@@ -421,7 +428,7 @@ function InboxRow({
   const { t, locale } = useLanguageStore();
   const waitMs = now - new Date(item.at).getTime();
   // «Клиент ждёт · N мин» says it with the time: no second chip about the same.
-  const reasons = (item.reasons ?? []).filter((r) => r !== "clientWaiting" || !item.waitingSince).slice(0, REASONS_SHOWN);
+  const reasons = rowReasons((item.reasons ?? []).filter((r) => r !== "clientWaiting" || !item.waitingSince));
   return (
     <li>
       <button
@@ -480,12 +487,13 @@ function InboxRow({
                 {t.inbox.mentionsCount(item.mentionCount!)}
               </span>
             ) : null}
-            {item.tab === "unread" && item.unreadComments > 0 ? (
+            {/* «Для меня»: only what waits in the OTHER conversation of the order. */}
+            {(item.tab === "unread" || (item.tab === "me" && item.channel === "client")) && item.unreadComments > 0 ? (
               <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700">
                 {t.inbox.unreadComments(item.unreadComments)}
               </span>
             ) : null}
-            {(item.tab === "unread" || item.tab === "me") && item.unreadClientMessages > 0 ? (
+            {(item.tab === "unread" || (item.tab === "me" && item.channel === "comments")) && item.unreadClientMessages > 0 ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
                 <ClientChatIcon className="h-3 w-3" aria-hidden />
                 {t.inbox.unreadClient(item.unreadClientMessages)}
