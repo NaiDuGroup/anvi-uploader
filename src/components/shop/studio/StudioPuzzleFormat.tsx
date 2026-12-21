@@ -86,7 +86,8 @@ export function StudioPuzzleFormat({
                   data-studio-puzzle-format={f}
                   // A template design stays inside the safe line of the file turned (the magnetic card's is wide).
                   onClick={() => (on ? undefined : api.setDoc(api.doc.templateId ? puzzleIntoSafe(pillowToFormat(api.doc, specs), specs) : pillowToFormat(api.doc, specs)))}
-                  className={`flex min-h-12 min-w-0 items-center gap-2.5 rounded-xl border-[1.5px] px-3 py-2 text-left text-sm font-bold ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink) hover:border-(--ink)"}`}
+                  // «Горизонтально» fits on a 320 px phone.
+                  className={`flex min-h-12 min-w-0 items-center gap-1.5 rounded-xl border-[1.5px] px-2 py-2 text-left text-[13px] font-bold min-[360px]:gap-2.5 min-[360px]:px-3 min-[360px]:text-sm ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink) hover:border-(--ink)"}`}
                 >
                   <span aria-hidden="true" className="flex h-5 w-5 flex-none items-center justify-center">
                     <span className="rounded-[2px] border-2 border-current" style={{ width: (20 * spec.widthMm) / Math.max(spec.widthMm, spec.heightMm), height: (20 * spec.heightMm) / Math.max(spec.widthMm, spec.heightMm) }} />

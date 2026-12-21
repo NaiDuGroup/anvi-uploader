@@ -43,7 +43,7 @@ import { studioUvItem } from "@/lib/studio/productLine";
 import type { PrintSizeCm } from "@/lib/printDimensions";
 import { puzzleToFormat } from "@/lib/studio/personalise";
 import { isPuzzleShape, type PuzzleShape } from "@/lib/puzzle/puzzleShape";
-import { studioPuzzleT } from "@/lib/studio/i18n.puzzle";
+import { mousePadEdgeText, studioPuzzleT } from "@/lib/studio/i18n.puzzle";
 import { docSurfaceBases, initialSurfaceBases, isSheetKind, pillowFormatOf, pillowSpecs, printOfItem, puzzleFormatOf, puzzleFormatSpecs, puzzleSpecs, specsForDoc, studioSurfaces, thermosSpecs, type PillowFormat, type PuzzleFormat, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
@@ -782,7 +782,7 @@ export function StudioApp({
   const sizeText: string = `${String(surface.widthMm / 10).replace(".", lang === "en" ? "." : ",")}×${String(surface.heightMm / 10).replace(".", lang === "en" ? "." : ",")}`;
   const labels: StudioCanvasLabels = {
     bleed: kind === "thermos" ? t("printZone", { size: sizeText }) : spec.shape === "heart" ? studioPuzzleT(lang)("heartCut") : t("bleed", { mm: String(surface.bleedMm).replace(".", lang === "en" ? "." : ",") }),
-    ...(kind === "thermos" ? { lid: t("lidEnd") } : { cutLine: t("cutLine") }),
+    ...(kind === "thermos" ? { lid: t("lidEnd") } : { cutLine: kind === "mousepad" ? mousePadEdgeText(lang) : t("cutLine") }),
     safeZone: kind === "apparel" ? t("printZone", { size: sizeText }) : t("safeZone"),
     handle: t("handle"),
     seam: t("seam"),

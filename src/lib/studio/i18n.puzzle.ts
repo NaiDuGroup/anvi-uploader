@@ -76,6 +76,7 @@ const studioMousePadT = defineStudioStrings({
     flatCaption: "Fișierul de tipar {w} × {h} cm: mousepad-ul {bw} × {bh} cm și câte {mm} mm de margine pe fiecare parte. Linia întreruptă e muchia mousepad-ului.",
     approx: "Așa arată mousepad-ul, fără marginea care nu se vede. Imaginea e aproximativă.",
     alt: "Mousepad-ul cu designul tău",
+    edge: "Muchia mousepad-ului",
   },
   ru: {
     format: "Расположение",
@@ -89,6 +90,7 @@ const studioMousePadT = defineStudioStrings({
     flatCaption: "Файл для печати {w} × {h} см: коврик {bw} × {bh} см и по {mm} мм поля с каждой стороны. Пунктир — край коврика.",
     approx: "Так выглядит коврик, без полей, которые не видны. Изображение примерное.",
     alt: "Коврик с вашим дизайном",
+    edge: "Край коврика",
   },
   en: {
     format: "Orientation",
@@ -102,8 +104,12 @@ const studioMousePadT = defineStudioStrings({
     flatCaption: "Print file {w} × {h} cm: the pad is {bw} × {bh} cm, plus {mm} mm on every side. The dashed line is the edge of the pad.",
     approx: "This is how the pad looks, without the edge that is not seen. The picture is approximate.",
     alt: "The mouse pad with your design",
+    edge: "Edge of the pad",
   },
 });
+
+/** The line in the editor where the pad ends: nothing is cut there, the picture runs past it. */
+export const mousePadEdgeText = (lang: ShopLang): string => studioMousePadT(lang)("edge");
 
 /** What the puzzle and the mouse pad say about themselves (`isFlatFileKind`). */
 type FlatTextKey = "format" | "wide" | "tall" | "formatNote" | "ownFile" | "edgeNote" | "onPuzzle" | "printFile" | "flatCaption" | "approx" | "alt";
