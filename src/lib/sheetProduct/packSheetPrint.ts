@@ -18,7 +18,7 @@ import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { postcardPackSheetsOfLine } from "@/lib/postcard/postcard";
 import { guillotineSlugPlacement, postcardSizeSlug } from "@/lib/postcard/postcardGang";
 import type { PostcardPackData } from "@/lib/postcard/postcardPack";
-import { backSlotsBehindFronts, postcardPackSheetFiles, postcardPackSlugText } from "@/lib/postcard/postcardPackSheets";
+import { POSTCARD_DUPLEX_FLIP, backSlotsBehindFronts, postcardPackSheetFiles, postcardPackSlugText } from "@/lib/postcard/postcardPackSheets";
 import { SheetPrintError, cardBlockRectMm, helveticaWidthMm, type SheetLineGeometry, type SheetPrintLine } from "./lineSheetPrint";
 import { sheetProductConfig } from "./sheetProductConfig";
 
@@ -95,7 +95,8 @@ export async function renderPackPart(input: {
   }
   const backRotateDeg = config.layoutBackRotateDeg;
   const behind = geometry.sides === "two" ? backSlotsBehindFronts(layout, backRotateDeg) : null;
-  const sheets = plan.map((s) => ({ ...s, files: postcardPackSheetFiles(s, pack, behind) }));
+  const otherFlip = behind ? backSlotsBehindFronts(layout, backRotateDeg, POSTCARD_DUPLEX_FLIP === "long" ? "short" : "long") : null;
+  const sheets = plan.map((s) => ({ ...s, files: postcardPackSheetFiles(s, pack, behind, otherFlip) }));
 
   const one = new Set(pack.cards.map((c) => c.front)).size === 1 && new Set(pack.cards.map((c) => c.back)).size === 1;
   const builder = mixedSheetBuilder({

@@ -64,12 +64,20 @@ export interface PostcardPackSheetFiles {
   back: Array<string | null> | null;
 }
 
-/** Files of both sides of one sheet of the plan. */
+/**
+ * Files of both sides of one sheet of the plan. When every card of the sheet
+ * has the SAME back (a deck, the usual pack), that back is also printed in the
+ * slots the other duplex flip would need: on a partly filled sheet the backs
+ * then land behind the cards whichever edge the paper is turned over. The
+ * extra ones fall on paper that is cut away.
+ */
 export function postcardPackSheetFiles(
   sheet: Pick<PostcardPackSheet, "cells">,
   pack: Pick<PostcardPackData, "cards">,
   /** {@link backSlotsBehindFronts}; null = one-sided. */
   behind: readonly number[] | null,
+  /** The same for the other flip; omitted = only `behind`. */
+  behindOtherFlip: readonly number[] | null = null,
 ): PostcardPackSheetFiles {
   const front = sheet.cells.map((c) => (c == null ? null : pack.cards[c]!.front));
   if (!behind) return { front, back: null };
@@ -77,6 +85,13 @@ export function postcardPackSheetFiles(
   sheet.cells.forEach((c, slot) => {
     if (c != null) back[behind[slot]!] = pack.cards[c]!.back;
   });
+  const backs = new Set(sheet.cells.flatMap((c) => (c == null ? [] : [pack.cards[c]!.back])));
+  if (behindOtherFlip && backs.size === 1) {
+    const shared = [...backs][0]!;
+    sheet.cells.forEach((c, slot) => {
+      if (c != null) back[behindOtherFlip[slot]!] = shared;
+    });
+  }
   return { front, back };
 }
 

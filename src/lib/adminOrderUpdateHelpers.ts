@@ -208,6 +208,10 @@ export function buildAdminOrderUpdateLineInputs(
         : null;
     /** Pre-preset rows only stored the footprint, so derive the finished size. */
     const prevBcTrim = prevBc ? businessCardTrimSize(prevBc) : null;
+    // A tab opened before packs existed sends the line without its pack: saving that would drop every other design.
+    if (prevBc?.postcard?.pack && pl.productType === "postcard" && pl.postcard != null && pl.postcard.pack == null) {
+      throw new AdminOrderUpdateError("postcard_pack_files");
+    }
     const prevCustom =
       pl.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(dbLine?.customItemData) : null;
 

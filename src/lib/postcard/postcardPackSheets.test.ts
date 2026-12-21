@@ -98,6 +98,22 @@ describe("duplex: every back behind its own front", () => {
     });
     expect(postcardPackSheetFiles(sheet!, { cards }, null).back).toBeNull();
   });
+
+  it("one shared back: on a partly filled sheet every card has it whichever edge the paper is turned over", () => {
+    const layout = GRIDS["5.5×8, turned slots, 2 × 5"];
+    const cards = Array.from({ length: 7 }, (_, i) => ({ front: `f${i}`, back: "back", copies: 4, group: "001" }));
+    const [sheet] = planPostcardPack({ cards, perSheet: 10, separateSets: true });
+    const files = postcardPackSheetFiles(sheet!, { cards }, backSlotsBehindFronts(layout, 180, "long"), backSlotsBehindFronts(layout, 180, "short"));
+    for (const flip of ["long", "short"] as const) {
+      sheet!.cells.forEach((c, slot) => {
+        if (c != null) expect(files.back![slotBehind(layout, slot, flip)]).toBe("back");
+      });
+    }
+    // Different backs keep to the workshop's flip only: a second copy could land behind another card.
+    const own = cards.map((c, i) => ({ ...c, back: `b${i}` }));
+    const plain = postcardPackSheetFiles(sheet!, { cards: own }, backSlotsBehindFronts(layout, 180));
+    expect(postcardPackSheetFiles(sheet!, { cards: own }, backSlotsBehindFronts(layout, 180), backSlotsBehindFronts(layout, 180, "short"))).toEqual(plain);
+  });
 });
 
 describe("slug", () => {
