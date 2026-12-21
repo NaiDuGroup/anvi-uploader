@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { pooledCopiesFromPaths, pooledPathTail, pooledSizeFromPaths, withPooledCopies } from "./stickerPooledRow";
+import {
+  parsePooledSizeCm,
+  pooledCopiesFromPaths,
+  pooledPathTail,
+  pooledSizeCmText,
+  pooledSizeFromPaths,
+  pooledSizesFromPaths,
+  pooledSizesFromStored,
+  samePooledDesigns,
+  withPooledCopies,
+  withPooledSize,
+} from "./stickerPooledRow";
 
 // Prod #11669: 4 folders, 15 + 4 + 8 + 6 JPEGs → 15·1 + 4·2 + 8·4 + 6·5 = 85 stickers 10×9 cm.
 const folders: Array<[string, number]> = [
@@ -39,5 +50,60 @@ describe("sticker «Пакет файлов» row", () => {
     const r = withPooledCopies(3, [1, 2], [true, false, true], 0, 4);
     expect(r).toEqual({ copies: [4, 2, 1], guessed: [false, false, true] });
     expect(withPooledCopies(2, [1, 1], [true, true], 1, 0)).toEqual({ copies: [1, 1], guessed: [true, true] });
+  });
+
+  it("#11730 folders of three sizes: the most common size is the row's, the others are the files' own", () => {
+    const picked = [
+      ...Array.from({ length: 10 }, (_, i) => `11730/10x9cm/m${i + 1}.png`),
+      "11730/7x11cm, 8 buc/b1.png",
+      "11730/7x11cm, 8 buc/b2.png",
+      "11730/9x13 cm/c1.png",
+      "11730/9x13 cm/c2.png",
+      "11730/logo.png",
+    ];
+    const { sizes, rowSize } = pooledSizesFromPaths(picked);
+    expect(rowSize).toEqual({ widthMm: 100, heightMm: 90 });
+    expect(sizes.slice(0, 10).every((x) => x === null)).toBe(true);
+    expect(sizes[10]).toEqual({ widthMm: 70, heightMm: 110 });
+    expect(sizes[12]).toEqual({ widthMm: 90, heightMm: 130 });
+    // A file whose name states no size follows the row.
+    expect(sizes[14]).toBeNull();
+    expect(pooledSizesFromPaths(["a.png", "b.png"])).toEqual({ sizes: [null, null], rowSize: null });
+    expect(pooledSizesFromPaths(["5x5cm/a.png", "5x5cm/b.png"])).toEqual({ sizes: [null, null], rowSize: { widthMm: 50, heightMm: 50 } });
+  });
+
+  it("reads a typed size in cm («10×9», «10 x 9,5», a single number = square / diameter) and shows it back", () => {
+    expect(parsePooledSizeCm("10×9")).toEqual({ widthMm: 100, heightMm: 90 });
+    expect(parsePooledSizeCm(" 10 x 9,5 ")).toEqual({ widthMm: 100, heightMm: 95 });
+    expect(parsePooledSizeCm("7х11")).toEqual({ widthMm: 70, heightMm: 110 });
+    expect(parsePooledSizeCm("6,5")).toEqual({ widthMm: 65, heightMm: 65 });
+    expect(parsePooledSizeCm("10*9 см")).toEqual({ widthMm: 100, heightMm: 90 });
+    expect(parsePooledSizeCm("0,5x9")).toBeNull();
+    expect(parsePooledSizeCm("50x9")).toBeNull();
+    expect(parsePooledSizeCm("abc")).toBeNull();
+    expect(pooledSizeCmText({ widthMm: 100, heightMm: 95 }, false)).toBe("10×9,5");
+    expect(pooledSizeCmText({ widthMm: 65, heightMm: 65 }, true)).toBe("6,5");
+  });
+
+  it("a typed size: the row size makes the file follow the row again; others are its own", () => {
+    const row = { widthMm: 100, heightMm: 90 };
+    expect(withPooledSize(3, undefined, 1, { widthMm: 70, heightMm: 110 }, row)).toEqual([null, { widthMm: 70, heightMm: 110 }, null]);
+    expect(withPooledSize(2, [{ widthMm: 70, heightMm: 110 }, null], 0, { widthMm: 100, heightMm: 90 }, row)).toEqual([null, null]);
+    expect(withPooledSize(2, [{ widthMm: 70, heightMm: 110 }], 5, null, row)).toEqual([{ widthMm: 70, heightMm: 110 }, null]);
+  });
+
+  it("edit: stored own sizes against the row size; designs compare by size and copies", () => {
+    const row = { widthMm: 100, heightMm: 90 };
+    expect(
+      pooledSizesFromStored(
+        [{ stickerWidthMm: 100, stickerHeightMm: 90 }, { stickerWidthMm: 70, stickerHeightMm: 110 }, {}],
+        row,
+      ),
+    ).toEqual([null, { widthMm: 70, heightMm: 110 }, null]);
+    const a = [{ size: null, copies: 2 }, { size: { widthMm: 70, heightMm: 110 }, copies: 8 }];
+    expect(samePooledDesigns(a, [{ size: null, copies: 2 }, { size: { widthMm: 70.01, heightMm: 110 }, copies: 8 }])).toBe(true);
+    expect(samePooledDesigns(a, [{ size: null, copies: 2 }, { size: null, copies: 8 }])).toBe(false);
+    expect(samePooledDesigns(a, [{ size: null, copies: 3 }, { size: { widthMm: 70, heightMm: 110 }, copies: 8 }])).toBe(false);
+    expect(samePooledDesigns(undefined, undefined)).toBe(true);
   });
 });

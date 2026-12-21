@@ -77,8 +77,10 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
   const pooled = sticker.pooled === true;
   const ordered = pooled ? stickerPooledFileOrder(line.files) : line.files;
   const fileId = ordered[0]?.id ?? null;
-  // Pooled: the files and their copies are part of the key (an edit re-orders / re-counts).
-  const filesKey = pooled ? ordered.map((f) => `${f.id}*${f.copies}`).join(",") : "";
+  // Pooled: the files, their copies and own sizes are part of the key (an edit re-orders / re-counts / resizes).
+  const filesKey = pooled
+    ? ordered.map((f) => `${f.id}*${f.copies}${f.stickerWidthMm != null ? `@${f.stickerWidthMm}x${f.stickerHeightMm}` : ""}`).join(",")
+    : "";
   const cacheKey = fileId ? `${stickerPreviewCacheKey(line.orderLineId, fileId, sticker)}:${filesKey}` : null;
   const [preview, setPreview] = useState<{ key: string; data: StickerPreviewJson | null } | null>(null);
   const [page, setPage] = useState(0);
@@ -104,9 +106,14 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
   if (traced && perFile.some((f) => f.backgroundRemoved)) notes.push({ id: "bg", text: s.backgroundRemoved });
   if (traced && perFile.some((f) => f.thinPartsWidened)) notes.push({ id: "thin", text: s.thinPartsWidened });
 
-  // Pooled: which design sits in each slot of the shown page.
+  // Pooled: which design sits in each slot of the shown page. Mixed sizes: every page has its own stickers.
+  const mixedPages = sticker.mixedPages;
   const slots = sticker.pagePlacements?.length ?? 0;
-  const pageFiles = pooled ? stickerPooledPages(ordered, slots, sticker.pages ?? 0) : [];
+  const pageFiles = mixedPages
+    ? mixedPages.map((p) => p.map((pl) => pl.fileId))
+    : pooled
+      ? stickerPooledPages(ordered, slots, sticker.pages ?? 0)
+      : [];
   const pages = pooled ? Math.max(1, pageFiles.length) : 1;
   const shownPage = Math.min(page, pages - 1);
   const artById = new Map(perFile.map((f) => [f.fileId, { imageUrl: f.thumb, cutPathD: f.cutD }]));
@@ -116,6 +123,7 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
         return id ? (artById.get(id) ?? { imageUrl: null, cutPathD: null }) : null;
       }
     : undefined;
+  const shownData = mixedPages ? { ...sticker, pagePlacements: mixedPages[shownPage] ?? [] } : sticker;
   const pieces = pooled ? stickerPooledPieces(ordered) : 0;
   const listed = showAllFiles ? ordered : ordered.slice(0, 5);
   // Ready sheet: how many stickers the knife goes around (one design only, each file has its own number).
@@ -123,7 +131,7 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
   return (
     <>
       <StickerSheetPreview
-        data={sticker}
+        data={shownData}
         imageUrl={current?.thumb ?? null}
         cutPathD={current?.cutD ?? null}
         cellArt={cellArt}

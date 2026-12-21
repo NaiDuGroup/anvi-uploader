@@ -379,8 +379,13 @@ import { SHOP_BC_PACKS } from "@/lib/storefront/businessCards";
 import {
   STICKER_SHEET_DEFAULTS,
   buildStickerSheetLineData,
+  computeStickerMixedLayout,
   computeStickerSheetLayout,
   isStickerSheetPaper,
+  stickerPackIsMixed,
+  stickerPackSizes,
+  stickerPackSizesKey,
+  type StickerMixedLayout,
   stickerCutModeOf,
   stickerLineKaymaMm,
   sheetLinePaperSheets,
@@ -400,7 +405,18 @@ import {
 } from "@/lib/stickerSheet/stickerSheetDraft";
 import { StickerSheetRowFields, type StickerPooledRowFiles } from "@/app/admin/_components/StickerSheetRowFields";
 import { STICKER_POOLED_MAX_FILES } from "@/lib/stickerSheet/stickerSheetFiles";
-import { pooledCopiesFromPaths, pooledPathTail, pooledSizeFromPaths, withPooledCopies } from "./stickerPooledRow";
+import {
+  pooledCopiesFromPaths,
+  pooledPathTail,
+  pooledSizeFromPaths,
+  pooledSizesFromPaths,
+  pooledSizesFromStored,
+  samePooledDesigns,
+  samePooledSize,
+  withPooledCopies,
+  withPooledSize,
+  type PooledSize,
+} from "./stickerPooledRow";
 import { LineNameHints } from "@/app/admin/_components/LineNameHints";
 import { PostcardPackEditor, type PostcardPackQuote } from "@/app/admin/_components/postcardPack/PostcardPackEditor";
 import {
@@ -724,6 +740,12 @@ export interface AdminWizardSlot {
   bulkCopies?: number[];
   /** True = the copies were not read from the file / folder name (default 1, to check). */
   bulkCopiesGuessed?: boolean[];
+  /**
+   * Sticker «Пакет файлов»: each file's own size (mm, parallel to the bulk
+   * list; null / absent = the row size). Read from the names at pick, typed in
+   * the row's table, restored from `File.stickerWidthMm / stickerHeightMm`.
+   */
+  bulkSizes?: (PooledSize | null)[];
   /** Path each new file came from (archive / folder path, parallel to `bulkFiles`). */
   bulkPaths?: string[];
   /**
@@ -755,6 +777,11 @@ function slotBulkPieces(s: AdminWizardSlot): number {
   return slotBulkCopies(s).reduce((sum, c) => sum + c, 0);
 }
 
+/** Own size of every file of a sticker «Пакет файлов» row (null = the row size). */
+function slotBulkSizes(s: AdminWizardSlot): (PooledSize | null)[] {
+  return Array.from({ length: slotBulkCount(s) }, (_, i) => s.bulkSizes?.[i] ?? null);
+}
+
 /** A sticker row with a «Пакет файлов»: one pooled line, each file with its copies. */
 function isPooledStickerSlot(s: AdminWizardSlot, a: SlotAssign | undefined): boolean {
   return a?.productType === "sticker_sheet" && isBulkSlot(s);
@@ -762,13 +789,76 @@ function isPooledStickerSlot(s: AdminWizardSlot, a: SlotAssign | undefined): boo
 
 /**
  * The row's assign as it is priced / sent: a pooled sticker row counts the
- * pieces of its files (Σ copies, pieces mode), whatever the field holds.
+ * pieces of its files (Σ copies, pieces mode), whatever the field holds, and
+ * carries each file's own size and copies (`packDesigns`) for the layout.
  */
 function pooledStickerAssign(s: AdminWizardSlot, a: SlotAssign): SlotAssign {
   if (!isPooledStickerSlot(s, a) || !a.sticker) return a;
   const copiesStr = String(slotBulkPieces(s));
-  if (a.copiesStr === copiesStr && a.sticker.pooled === true && a.sticker.quantityMode === "pieces") return a;
-  return { ...a, copiesStr, sticker: { ...a.sticker, pooled: true, quantityMode: "pieces" } };
+  const sizes = slotBulkSizes(s);
+  const packDesigns = slotBulkCopies(s).map((copies, i) => ({ size: sizes[i] ?? null, copies }));
+  if (
+    a.copiesStr === copiesStr &&
+    a.sticker.pooled === true &&
+    a.sticker.quantityMode === "pieces" &&
+    samePooledDesigns(a.sticker.packDesigns, packDesigns)
+  ) {
+    return a;
+  }
+  return { ...a, copiesStr, sticker: { ...a.sticker, pooled: true, quantityMode: "pieces", packDesigns } };
+}
+
+/** Last mixed layouts of sticker rows (wizard renders ask for them many times). */
+const stickerMixedLayoutCache = new Map<string, StickerMixedLayout>();
+
+/**
+ * A sticker «Пакет файлов» row of DIFFERENT sizes laid out (designs in the
+ * row's file order, ids = their index); null for a row of one size or not a pack.
+ */
+function stickerRowMixedLayout(a: SlotAssign): StickerMixedLayout | null {
+  const d = a.sticker;
+  if (a.productType !== "sticker_sheet" || !d?.pooled || !d.packDesigns || d.packDesigns.length === 0) return null;
+  const row = stickerDraftSizeMm(d);
+  if (!row) return null;
+  const designs = d.packDesigns.map((x, i) => ({
+    id: String(i),
+    widthMm: x.size?.widthMm ?? row.widthMm,
+    heightMm: x.size?.heightMm ?? row.heightMm,
+    copies: x.copies,
+  }));
+  if (!stickerPackIsMixed(d.shape, designs)) return null;
+  const input = {
+    format: d.format,
+    marginMm: wizardStickerSettings.marginMm,
+    gapMm: wizardStickerSettings.gapMm,
+    cut: d.cut,
+    shape: d.shape,
+    kaymaMm: stickerDraftCutOf(d).kaymaMm,
+    designs,
+  };
+  const key = JSON.stringify(input);
+  let hit = stickerMixedLayoutCache.get(key);
+  if (!hit) {
+    hit = computeStickerMixedLayout(input);
+    stickerMixedLayoutCache.set(key, hit);
+    if (stickerMixedLayoutCache.size > 24) stickerMixedLayoutCache.delete(stickerMixedLayoutCache.keys().next().value!);
+  }
+  return hit;
+}
+
+/** «Ключ» of a sticker row's sizes and pieces (what a mixed pack's sheets depend on; «» for one size). */
+function stickerRowSizesKey(a: SlotAssign): string {
+  const mixed = stickerRowMixedLayout(a);
+  const d = a.sticker;
+  if (!mixed || !d?.packDesigns) return "";
+  const row = stickerDraftSizeMm(d)!;
+  return stickerPackSizesKey({
+    mixedSizes: true,
+    sizes: stickerPackSizes(
+      d.shape,
+      d.packDesigns.map((x) => ({ widthMm: x.size?.widthMm ?? row.widthMm, heightMm: x.size?.heightMm ?? row.heightMm, copies: x.copies })),
+    ),
+  });
 }
 
 /** «Резка по контуру»: rows sent as one line (row id → its line's row ids, first = the line's row). */
@@ -817,16 +907,25 @@ async function pooledStickerLineFiles(
   onProgress?: (done: number, total: number) => void,
 ): Promise<
   (
-    | { fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string }
-    | { fileId: string; copies: number; paperType: string }
+    | { fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string; stickerSize: PooledSize | null }
+    | { fileId: string; copies: number; paperType: string; stickerSize: PooledSize | null }
   )[]
 > {
   if (slotBulkCount(s) > STICKER_POOLED_MAX_FILES) throw new Error(lfBulkCopy().errorTooMany(STICKER_POOLED_MAX_FILES));
   const files = await bulkSlotLineFiles(s, uploadArtwork, onProgress);
-  return files.map((f) =>
+  // Each design's own size (null = the row size; a stored file's own size is cleared that way too).
+  const sizes = slotBulkSizes(s);
+  return files.map((f, i) =>
     "fileId" in f
-      ? { fileId: f.fileId, copies: f.copies, paperType: BUSINESS_CARD_FRONT_PAPER_TYPE }
-      : { fileName: f.fileName, fileUrl: f.fileUrl, copies: f.copies, color: "color" as const, paperType: BUSINESS_CARD_FRONT_PAPER_TYPE },
+      ? { fileId: f.fileId, copies: f.copies, paperType: BUSINESS_CARD_FRONT_PAPER_TYPE, stickerSize: sizes[i] ?? null }
+      : {
+          fileName: f.fileName,
+          fileUrl: f.fileUrl,
+          copies: f.copies,
+          color: "color" as const,
+          paperType: BUSINESS_CARD_FRONT_PAPER_TYPE,
+          stickerSize: sizes[i] ?? null,
+        },
   );
 }
 
@@ -1093,7 +1192,16 @@ interface BcStoredPricing {
   /** Business cards / flyers: the sheets it is printed on, not the stored A4+ grid. */
   printed?: { format: SheetFormat; sheets: number; a4Sheets: number };
   /** Sticker sheets: shape / cut / format (and the cut made, kayma, «Пакет файлов») the price was sold with. */
-  sticker?: { shape: string; cut: boolean; format: string; cutMode?: string; kaymaMm?: number; pooled?: boolean } | null;
+  sticker?: {
+    shape: string;
+    cut: boolean;
+    format: string;
+    cutMode?: string;
+    kaymaMm?: number;
+    pooled?: boolean;
+    /** A pack of mixed sizes: its sizes and pieces (`stickerPackSizesKey`). */
+    sizesKey?: string;
+  } | null;
   /** Postcards: what drove the sold price (`postcardPricingKey`). */
   postcardKey?: string | null;
   /** Postcards: the purpose sold, and the price exception it was sold by (`keepStoredSheetLinePricing`). */
@@ -2216,7 +2324,8 @@ function bcStoredFor(
       st.sticker.format === a.sticker.format &&
       (st.sticker.cutMode ?? "shape") === cut.mode &&
       (st.sticker.kaymaMm ?? 0) === cut.kaymaMm &&
-      (st.sticker.pooled === true) === (a.sticker.pooled === true);
+      (st.sticker.pooled === true) === (a.sticker.pooled === true) &&
+      (st.sticker.sizesKey ?? "") === stickerRowSizesKey(a);
     return same ? st : null;
   }
   if (a.productType === "postcard") {
@@ -2347,6 +2456,9 @@ function bcSlotGeometry(
   if (a.productType === "sticker_sheet") {
     const pieces = a.sticker ? stickerDraftPieces(a.sticker, typedQuantity, layout.cardsPerSheet) : null;
     if (pieces === null) return null;
+    // A pack of different sizes: the pages of its own layout.
+    const mixed = stickerRowMixedLayout(a);
+    if (mixed) return mixed.unfit.length > 0 ? null : { paper, trim, layout, quantity: pieces, sheetsUsed: mixed.sheets };
     // A4+ goes in pairs (sheets rounded up to even).
     const sheetsUsed = stickerSheetsForQuantity(pieces, layout.cardsPerSheet, a.sticker!.format);
     return { paper, trim, layout, quantity: pieces, sheetsUsed };
@@ -2588,12 +2700,16 @@ function bcSlotPricing(
       cutModeChoice: a.sticker.cutMode,
       cutModeResolved: a.sticker.cutModeResolved ?? undefined,
       pooled: a.sticker.pooled === true,
+      // «Пакет файлов»: each design at its own size (null = the row's).
+      designs: a.sticker.pooled
+        ? a.sticker.packDesigns?.map((d) => ({ widthMm: d.size?.widthMm, heightMm: d.size?.heightMm, copies: d.copies }))
+        : undefined,
     });
     if (!built.ok) return null;
     return {
       layout,
-      sheetsUsed,
-      cardsPerSheet: layout.cardsPerSheet,
+      sheetsUsed: built.data.sheetsUsed,
+      cardsPerSheet: built.data.cardsPerSheet,
       quantity,
       pricePerSheetMdl: built.data.pricePerSheetMdl,
       totalSellPriceMdl: built.data.totalSellPriceMdl,
@@ -3765,7 +3881,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         const synced = isBulkSlot(s)
           ? pooledStickerAssign(s, a)
           : a.sticker.pooled
-            ? { ...a, sticker: { ...a.sticker, pooled: undefined } }
+            ? { ...a, sticker: { ...a.sticker, pooled: undefined, packDesigns: undefined } }
             : a;
         if (synced === a) continue;
         if (next === prev) next = { ...prev };
@@ -3958,6 +4074,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               color: string;
               paperType: string | null;
               pageCount: number | null;
+              /** Sticker «Пакет файлов» of mixed sizes: the design's own size (mm). */
+              stickerWidthMm?: number | null;
+              stickerHeightMm?: number | null;
             }>;
           }>;
         }>;
@@ -4117,6 +4236,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             return zoneFiles;
           };
           storedLineTypesRef.current.set(line.id, line.productType);
+          // Sticker «Пакет файлов» of mixed sizes: its row size (the files' own sizes are against it).
+          const storedStickerSheet =
+            line.productType === "sticker_sheet" ? parseBusinessCardLineData(line.businessCardLineData)?.stickerSheet : null;
+          const storedStickerRowSize =
+            storedStickerSheet?.mixedSizes ? { widthMm: storedStickerSheet.widthMm, heightMm: storedStickerSheet.heightMm } : null;
           // «Пакет файлов» of cards: one row with every design (a dealer's save leaves the studio's pack as stored).
           const storedPack =
             line.productType === "postcard" ? (parseBusinessCardLineData(line.businessCardLineData)?.postcard?.pack ?? null) : null;
@@ -4145,6 +4269,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   reuse: kept[0],
                   bulkReuse: kept.length > 0 ? kept : undefined,
                   bulkCopies: kept.length > 0 ? keptFiles.map((bf) => bf.copies) : undefined,
+                  ...(storedStickerRowSize ? { bulkSizes: pooledSizesFromStored(keptFiles, storedStickerRowSize) } : {}),
                   bulkMissingCount: lfBatchFiles.length - kept.length || undefined,
                   missingFileName: kept.length > 0 ? undefined : lfBulkCopy().rowLabel(lfBatchFiles.length),
                   sourceOrderLineId: null,
@@ -4167,6 +4292,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   ? {
                       bulkExisting: lfBatchFiles.map((bf) => ({ id: bf.id, fileName: bf.fileName, copies: bf.copies })),
                       bulkCopies: lfBatchFiles.map((bf) => bf.copies),
+                      // Sticker pack of mixed sizes: each design's own size (the row size → null).
+                      ...(storedStickerRowSize ? { bulkSizes: pooledSizesFromStored(lfBatchFiles, storedStickerRowSize) } : {}),
                     }
                   : {}),
                 existingFile: {
@@ -4376,6 +4503,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                             : "shape",
                         kaymaMm: stickerLineKaymaMm(bcd.stickerSheet),
                         pooled: bcd.stickerSheet.pooled === true,
+                        sizesKey: stickerPackSizesKey(bcd.stickerSheet),
                       }
                     : null,
                   postcardKey: postcardPricingKey(bcd.postcard),
@@ -7889,6 +8017,32 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     );
   }
 
+  /** Sticker «Пакет файлов»: one file's own size typed in the row's table (the row size → follows the row). */
+  function setPooledSize(slotId: string, index: number, size: PooledSize | null): void {
+    markSlotTouched(slotId);
+    const a = assignBySlot[slotId];
+    const row = a?.sticker ? stickerDraftSizeMm(a.sticker) : null;
+    const slot = slots.find((x) => x.id === slotId);
+    if (!slot) return;
+    const next = withPooledSize(slotBulkCount(slot), slot.bulkSizes, index, size, row);
+    // Every file now has the same own size: that is the row size (one size, no «разные размеры»).
+    const first = next[0];
+    if (a?.sticker && first && next.every((z) => z != null && samePooledSize(z, first))) {
+      const fmt = (mm: number) => String(Math.round(mm * 10) / 10);
+      const sticker = { ...a.sticker, widthStr: fmt(first.widthMm), heightStr: fmt(first.heightMm) };
+      setAssignBySlot((prev) => (prev[slotId] ? { ...prev, [slotId]: { ...prev[slotId]!, sticker } } : prev));
+      setSlots((prev) => prev.map((x) => (x.id !== slotId ? x : { ...x, bulkSizes: undefined })));
+      return;
+    }
+    setSlots((prev) => prev.map((x) => (x.id !== slotId ? x : { ...x, bulkSizes: next })));
+  }
+
+  /** Sticker «Пакет файлов»: every file takes the row size («Всем один размер»). */
+  function setPooledSizesToRow(slotId: string): void {
+    markSlotTouched(slotId);
+    setSlots((prev) => prev.map((x) => (x.id !== slotId ? x : { ...x, bulkSizes: undefined })));
+  }
+
   /** What the sticker table of a pooled row shows (memoised per slot object, so the analysis does not restart). */
   function pooledStickerRowFiles(s: AdminWizardSlot): StickerPooledRowFiles {
     const cached = pooledRowCache.current.get(s);
@@ -7902,7 +8056,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       copies: slotBulkCopies(s),
       guessed: Array.from({ length: slotBulkCount(s) }, (_, i) => s.bulkCopiesGuessed?.[i] === true),
       sizeFromNames: pooledSizeFromPaths(paths),
+      sizes: slotBulkSizes(s),
       onCopiesChange: (index, copies) => setPooledCopies(s.id, index, copies),
+      onSizeChange: (index, size) => setPooledSize(s.id, index, size),
+      onAllToRowSize: () => setPooledSizesToRow(s.id),
     };
     pooledRowCache.current.set(s, value);
     return value;
@@ -7942,6 +8099,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       error: kind === "sticker" && res.skipped > 0 ? t.admin.stickerSheet.pooledSkipped(res.skipped) : "",
     });
     const { copies: bulkCopies, guessed: bulkCopiesGuessed } = pooledCopiesFromPaths(res.paths);
+    // Stickers: each file's size from its name / folder («10x9cm»); the most common one is the row size.
+    const named = kind === "sticker" ? pooledSizesFromPaths(res.paths) : null;
+    const fmtMm = (mm: number) => String(Math.round(mm * 10) / 10);
+    const namedSticker: Partial<StickerDraft> =
+      named?.rowSize != null
+        ? {
+            // A size that is not square (any file's) is not a circle.
+            shape: [named.rowSize, ...named.sizes].some((z) => z != null && Math.abs(z.widthMm - z.heightMm) > 0.05) ? "rect" : "circle",
+            widthStr: fmtMm(named.rowSize.widthMm),
+            heightStr: fmtMm(named.rowSize.heightMm),
+          }
+        : {};
     // Into the first empty row (as normal picks), else a new row on top.
     const emptyRow = slots.find((s) => isEmptyArtworkRow(s) && !s.missingFileName && s.sourceOrderLineId == null);
     const sid: string = emptyRow?.id ?? newSlotId();
@@ -7962,7 +8131,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               productType: "sticker_sheet",
               paperPrint: null,
               copiesStr: String(bulkCopies.reduce((sum, c) => sum + c, 0)),
-              sticker: { ...defaultStickerDraft(), pooled: true },
+              sticker: { ...defaultStickerDraft(), ...namedSticker, pooled: true },
             },
             stickerPaperId,
             bcDefaultSheetPaperId,
@@ -7983,6 +8152,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       bulkPaths: res.paths,
       bulkCopies,
       bulkCopiesGuessed,
+      ...(named && named.sizes.some((z) => z != null) ? { bulkSizes: named.sizes } : {}),
       sourceOrderLineId: null,
     };
     setSlots((prev) =>
@@ -10357,6 +10527,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   settings={wizardStickerSettings}
                                   artworkFile={isBulkSlot(s) ? null : (s.file ?? null)}
                                   pooled={isPooledStickerSlot(s, a) ? pooledStickerRowFiles(s) : null}
+                                  mixed={stickerRowMixedLayout(a)}
                                   onChange={(patch) => updateSlot(s.id, patch)}
                                   onAutoCut={(resolved, parts) => applyStickerAutoCut(s.id, resolved, parts)}
                                   t={t}

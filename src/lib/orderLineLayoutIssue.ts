@@ -846,7 +846,13 @@ async function swapOneLineFileInTx(
   const { lineId, orderId } = params;
   const line = await tx.orderLine.findUniqueOrThrow({
     where: { id: lineId },
-    select: { productType: true, businessCardLineData: true, files: { select: { id: true, orderId: true, fileName: true, fileUrl: true, copies: true, color: true, paperType: true, pageCount: true } } },
+    select: {
+      productType: true,
+      businessCardLineData: true,
+      files: {
+        select: { id: true, orderId: true, fileName: true, fileUrl: true, copies: true, color: true, paperType: true, pageCount: true, stickerWidthMm: true, stickerHeightMm: true },
+      },
+    },
   });
   let target: (typeof line.files)[number] | null;
   if (params.fileId) {
@@ -914,6 +920,9 @@ async function swapOneLineFileInTx(
       color: target?.color ?? "color",
       paperType: target?.paperType ?? null,
       pageCount: target?.pageCount ?? null,
+      // A sticker design of a mixed-size pack keeps its size.
+      stickerWidthMm: target?.stickerWidthMm ?? null,
+      stickerHeightMm: target?.stickerHeightMm ?? null,
     },
     select: { id: true, fileName: true },
   });

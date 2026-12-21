@@ -20,6 +20,7 @@ import type { AdminOrderLineInput } from "@/lib/validations";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
 import type { StoredGiftSetPrice } from "@/lib/giftSet/giftSet";
 import { uvDealerLinesIssue } from "@/lib/uv/uvDealerClientItem";
+import { stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
 
 export interface ResolvedOrderLines {
   resolved: ResolvedAdminOrderLine[];
@@ -191,6 +192,8 @@ export async function createOrderWithResolvedLines(params: {
               color: file.color,
               paperType: file.paperType,
               pageCount: file.pageCount,
+              // Sticker «Пакет файлов» of mixed sizes: each design's own size.
+              ...stickerFileSizeColumns(r.businessCardExtras?.businessCardLineData, file.stickerSize),
             })),
           },
         },

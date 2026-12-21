@@ -76,6 +76,7 @@ import type { AdminOrderLineInput, CabinetOrderLineInput } from "@/lib/validatio
 import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
 import type { Prisma } from "@prisma/client";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
+import { stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
 import { guardUploaderTurnstile } from "@/lib/turnstile/guard";
 import {
   createWalkInThermosOrder,
@@ -1218,6 +1219,8 @@ async function createCabinetMultiLineOrder(params: {
               color: file.color,
               paperType: file.paperType,
               pageCount: file.pageCount,
+              // Sticker «Пакет файлов» of mixed sizes: each design's own size.
+              ...stickerFileSizeColumns(r.businessCardExtras?.businessCardLineData, file.stickerSize),
             })),
           },
         },

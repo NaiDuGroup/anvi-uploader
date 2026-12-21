@@ -10,6 +10,7 @@ import { CutArtworkUnsupportedError } from "@/lib/cutContour/artwork";
 import { cutFilePreview } from "@/lib/cutContour/previewServer";
 import { StickerSheetPdfError, buildStickerSheetPdf, stickerTraceRequest } from "@/lib/stickerSheet/stickerSheetCutPdf";
 import { stickerPooledFileOrder } from "@/lib/stickerSheet/stickerSheetFiles";
+import { stickerPackDesignsOfLine } from "@/lib/stickerSheet/stickerSheet";
 import { mapLimit } from "@/lib/largeFormat/cutFramePrintServer";
 
 export const runtime = "nodejs";
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest) {
       productionStatus: true,
       businessCardLineData: true,
       order: { select: { orderNumber: true } },
-      files: { select: { id: true, fileName: true, fileUrl: true, paperType: true, copies: true } },
+      files: { select: { id: true, fileName: true, fileUrl: true, paperType: true, copies: true, stickerWidthMm: true, stickerHeightMm: true } },
     },
   });
   if (!line || line.productType !== "sticker_sheet") return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -84,7 +85,12 @@ export async function POST(request: NextRequest) {
     const size = { widthMm: st.widthMm, heightMm: st.heightMm };
     const trace = stickerTraceRequest(st);
     if (!pooled) return NextResponse.json(await cutFilePreview(file, size, trace));
-    const previews = await mapLimit(lineFiles, 4, (f) => cutFilePreview(f, size, trace));
+    // Mixed sizes: each design traced at its own size.
+    const own = new Map(st.mixedSizes ? stickerPackDesignsOfLine(st, lineFiles).map((d) => [d.id, { widthMm: d.widthMm, heightMm: d.heightMm }] as const) : []);
+    const previews = await mapLimit(lineFiles, 4, (f) => {
+      const fs = own.get(f.id);
+      return fs ? cutFilePreview(f, fs, stickerTraceRequest({ ...st, ...fs })) : cutFilePreview(f, size, trace);
+    });
     return NextResponse.json({
       ...previews[0]!,
       files: previews.map((p, i) => ({ ...p, copies: lineFiles[i]!.copies })),
@@ -129,7 +135,14 @@ export async function POST(request: NextRequest) {
       orderNumber,
       lineNumber,
       orderLineId: line.id,
-      files: buffers.map(({ f, buffer }) => ({ id: f.id, fileName: f.fileName, buffer: buffer!, copies: f.copies })),
+      files: buffers.map(({ f, buffer }) => ({
+        id: f.id,
+        fileName: f.fileName,
+        buffer: buffer!,
+        copies: f.copies,
+        stickerWidthMm: f.stickerWidthMm,
+        stickerHeightMm: f.stickerHeightMm,
+      })),
       kind,
     });
     const stored = await storeLayoutFile(built.bytes, built.fileName, "application/pdf");

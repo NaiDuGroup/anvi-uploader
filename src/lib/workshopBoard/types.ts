@@ -27,6 +27,9 @@ export interface WorkshopBoardFile {
   paperType: string | null;
   pageCount: number | null;
   orderLineId?: string | null;
+  /** Sticker «Пакет файлов» of mixed sizes: this design's own size (mm); null / absent = the line's. */
+  stickerWidthMm?: number | null;
+  stickerHeightMm?: number | null;
 }
 
 // ─── Per-line summary facts ────────────────────────────────────────────────────

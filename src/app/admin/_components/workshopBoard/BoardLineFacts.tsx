@@ -155,10 +155,12 @@ function LineFactsSummary({ line, onSheetSaved }: { line: WorkshopBoardLine; onS
             <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-teal-800">
               {t.admin.bcOrderLineRunLabel(quantity)}
             </span>
-            {/* What the PRINT pdf holds now (old lines may differ from the stored count: amber note below). */}
-            <span className={sticker.perSheetChanged ? "shrink-0 font-medium text-amber-800" : "shrink-0 text-gray-500"}>
-              {t.admin.bcOrderLinePerSheetLabel(sticker.printPerSheet)}
-            </span>
+            {/* What the PRINT pdf holds now (old lines may differ from the stored count: amber note below). Mixed sizes: no one count per sheet. */}
+            {sticker.mixedSizes ? null : (
+              <span className={sticker.perSheetChanged ? "shrink-0 font-medium text-amber-800" : "shrink-0 text-gray-500"}>
+                {t.admin.bcOrderLinePerSheetLabel(sticker.printPerSheet)}
+              </span>
+            )}
             <span className={sticker.perSheetChanged ? "shrink-0 font-medium text-amber-800" : "shrink-0 font-medium text-gray-700"}>
               {t.admin.bcOrderLineSheetsLabel(sticker.printSheets)}
             </span>

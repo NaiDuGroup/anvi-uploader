@@ -47,3 +47,92 @@ export function withPooledCopies(
   }
   return { copies: c, guessed: g };
 }
+
+/** A design's own sticker size (mm, as ordered; a circle: its diameter both ways). */
+export interface PooledSize {
+  widthMm: number;
+  heightMm: number;
+}
+
+const SAME_MM = 0.05;
+
+export function samePooledSize(a: PooledSize | null | undefined, b: PooledSize | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return Math.abs(a.widthMm - b.widthMm) <= SAME_MM && Math.abs(a.heightMm - b.heightMm) <= SAME_MM;
+}
+
+/**
+ * Own size of each picked file from its path (`stickerSizeFromPath`), against
+ * the row size: a file that states no size, or the row's, follows the row
+ * (null). `rowSize`: what the row takes — the size every stating file agrees
+ * on, else the one stated by the most files (first on a tie); null when no
+ * path states a size (the row keeps its own).
+ */
+export function pooledSizesFromPaths(paths: readonly string[]): { sizes: (PooledSize | null)[]; rowSize: PooledSize | null } {
+  const read = paths.map((p) => stickerSizeFromPath(p));
+  const counts: Array<{ size: PooledSize; n: number }> = [];
+  for (const r of read) {
+    if (!r) continue;
+    const hit = counts.find((c) => samePooledSize(c.size, r));
+    if (hit) hit.n += 1;
+    else counts.push({ size: r, n: 1 });
+  }
+  if (counts.length === 0) return { sizes: read.map(() => null), rowSize: null };
+  const rowSize = counts.reduce((best, c) => (c.n > best.n ? c : best), counts[0]!).size;
+  return { sizes: read.map((r) => (r && !samePooledSize(r, rowSize) ? r : null)), rowSize };
+}
+
+/**
+ * «10×9» / «10x9» / «10 x 9,5» / «10*9» (cm) → mm; a single number is a square
+ * (a circle's diameter). Null when not a size of 0.9–42 cm.
+ */
+export function parsePooledSizeCm(raw: string): PooledSize | null {
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*(?:[x×х*\s]\s*(\d+(?:[.,]\d+)?))?\s*(?:см|cm)?\s*$/i.exec(raw);
+  if (!m) return null;
+  const w = Number.parseFloat(m[1]!.replace(",", ".")) * 10;
+  const h = m[2] != null ? Number.parseFloat(m[2].replace(",", ".")) * 10 : w;
+  const ok = (v: number) => Number.isFinite(v) && v >= 9 - 1e-9 && v <= 420 + 1e-9;
+  return ok(w) && ok(h) ? { widthMm: Math.round(w * 10) / 10, heightMm: Math.round(h * 10) / 10 } : null;
+}
+
+/** «10×9» / «6,5» (cm) of a size in mm, as the table shows it (a circle by its diameter). */
+export function pooledSizeCmText(size: PooledSize, circle: boolean): string {
+  const cm = (mm: number) => String(Math.round(mm) / 10).replace(".", ",");
+  return circle ? cm(size.widthMm) : `${cm(size.widthMm)}×${cm(size.heightMm)}`;
+}
+
+/** Own sizes with one file's size set (null when it is the row size: it follows the row again). */
+export function withPooledSize(
+  count: number,
+  sizes: readonly (PooledSize | null | undefined)[] | undefined,
+  index: number,
+  value: PooledSize | null,
+  rowSize: PooledSize | null,
+): (PooledSize | null)[] {
+  const out = Array.from({ length: count }, (_, i) => sizes?.[i] ?? null);
+  if (index >= 0 && index < count) out[index] = value && !samePooledSize(value, rowSize) ? value : null;
+  return out;
+}
+
+/** The pack's designs as the row prices them: each file's own size (null = the row's) and its copies. */
+export interface PooledDesign {
+  size: PooledSize | null;
+  copies: number;
+}
+
+export function samePooledDesigns(a: readonly PooledDesign[] | undefined, b: readonly PooledDesign[] | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return a.length === b.length && a.every((d, i) => d.copies === b[i]!.copies && samePooledSize(d.size, b[i]!.size));
+}
+
+/** Own sizes of stored files (`File.stickerWidthMm / stickerHeightMm`) against the row size: the row's → null. */
+export function pooledSizesFromStored(
+  files: ReadonlyArray<{ stickerWidthMm?: number | null; stickerHeightMm?: number | null }>,
+  rowSize: PooledSize | null,
+): (PooledSize | null)[] {
+  return files.map((f) => {
+    if (f.stickerWidthMm == null || f.stickerHeightMm == null) return null;
+    const own = { widthMm: f.stickerWidthMm, heightMm: f.stickerHeightMm };
+    return samePooledSize(own, rowSize) ? null : own;
+  });
+}

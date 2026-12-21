@@ -433,6 +433,10 @@ export async function resolveAdminOrderLineProducts(
       quantity: line.quantity!,
       sticker: line.sticker,
       customerType: line.customerType ?? "retail",
+      // «Пакет файлов»: every design with its own size (absent = the line's) and copies.
+      designs: line.sticker.pooled
+        ? line.files.map((f) => ({ widthMm: f.stickerSize?.widthMm, heightMm: f.stickerSize?.heightMm, copies: f.copies }))
+        : undefined,
     });
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
@@ -789,6 +793,8 @@ export async function resolveStickerSheetLine(input: {
   quantity: number;
   sticker: StickerLineInput;
   customerType: BusinessCardCustomerType;
+  /** «Пакет файлов»: the designs with their own sizes (mixed sizes are laid out together). */
+  designs?: ReadonlyArray<{ widthMm?: number | null; heightMm?: number | null; copies: number }>;
 }): Promise<{
   sheetPaperId: string;
   businessCardLineData: BusinessCardLineData;
@@ -819,14 +825,15 @@ export async function resolveStickerSheetLine(input: {
     cutModeChoice: input.sticker.cutMode,
     cutModeResolved: input.sticker.cutModeResolved,
     pooled: input.sticker.pooled === true,
+    designs: input.sticker.pooled === true ? input.designs : undefined,
   });
   if (!built.ok) {
     if (built.code === "sticker_does_not_fit_sheet") {
       throw new AdminOrderResolveError(
         stickerDoesNotFitMessageRu({
           format: input.sticker.format,
-          widthMm: input.sticker.widthMm,
-          heightMm: input.sticker.heightMm,
+          widthMm: built.sizeMm?.widthMm ?? input.sticker.widthMm,
+          heightMm: built.sizeMm?.heightMm ?? input.sticker.heightMm,
           cut: input.sticker.cut,
           marginMm: settings.marginMm,
         }),

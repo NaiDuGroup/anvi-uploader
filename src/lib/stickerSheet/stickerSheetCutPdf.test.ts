@@ -4,7 +4,7 @@ import { inflateSync } from "node:zlib";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { MM_TO_PT } from "@/lib/largeFormat/cutFramePdf";
-import { ribbonBannerPng } from "@/lib/cutContour/testShapes";
+import { alphaPng, ribbonBannerPng } from "@/lib/cutContour/testShapes";
 import { buildStickerSheetLineData, stickerSheetPrintLayout, type StickerShape } from "./stickerSheet";
 import { CutArtworkUnsupportedError } from "@/lib/cutContour/artwork";
 import { StickerSheetPdfError, buildStickerSheetPdf, stickerSheetPdfFileName, stickerTraceRequest } from "./stickerSheetCutPdf";
@@ -348,5 +348,130 @@ describe("sticker sheet PDFs", () => {
     await expect(buildStickerSheetPdf({ data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files: [junk], kind: "print" })).rejects.toBeInstanceOf(
       CutArtworkUnsupportedError,
     );
+  });
+
+  it("«Пакет файлов» of mixed sizes (#11730): every design at its own size, a PRINT and a CUT page per sheet, cut lines per sticker", async () => {
+    const designs = [
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `a${i}`, w: 100, h: 90, copies: i < 2 ? 5 : 4 })),
+      { id: "b0", w: 70, h: 110, copies: 8 },
+      { id: "b1", w: 70, h: 110, copies: 8 },
+      { id: "c0", w: 90, h: 130, copies: 8 },
+      { id: "c1", w: 90, h: 130, copies: 8 },
+    ];
+    const r = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "rect",
+      widthMm: 100,
+      heightMm: 90,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 74,
+      customerType: "retail",
+      pooled: true,
+      designs: designs.map((d) => ({ widthMm: d.w, heightMm: d.h, copies: d.copies })),
+    });
+    if (!r.ok) throw new Error(r.code);
+    expect(r.data.sheetsUsed).toBe(8);
+    const files = await Promise.all(
+      designs.map(async (d) => ({
+        id: d.id,
+        fileName: `${d.id}.png`,
+        copies: d.copies,
+        stickerWidthMm: d.w,
+        stickerHeightMm: d.h,
+        buffer: await opaquePng(d.w * 4, d.h * 4),
+      })),
+    );
+    const common = { data: r.data, orderNumber: 11730, lineNumber: 1, orderLineId: "l", files };
+    const print = await buildStickerSheetPdf({ ...common, kind: "print" });
+    expect(print.sheets).toBe(8);
+    expect(print.pages).toBe(8);
+    expect(print.aspectMismatch).toBe(false);
+    expect(pageCount(print.bytes)).toBe(8);
+    const pt = pdfText(print.bytes);
+    expect((pt.match(/\/Subtype\s*\/Image/g) ?? []).length).toBe(14);
+    expect((pdfText(print.bytes, true).match(/ Do\n/g) ?? []).length).toBe(74);
+    expect(pt).toContain(Buffer.from("11730-1 8/8").toString("hex").toUpperCase());
+    const cut = await buildStickerSheetPdf({ ...common, kind: "cut" });
+    expect(pageCount(cut.bytes)).toBe(8);
+    // One closed red path per sticker.
+    expect((pdfText(cut.bytes, true).match(/\bh\n/g) ?? []).length).toBe(74);
+    // Same file name rule (sheets of the format).
+    expect(print.fileName).toBe("stickers-11730-1-A3plus-8sheets-print.pdf");
+  });
+
+  it("mixed pack: a design whose size no longer fits the page is a Russian error naming it", async () => {
+    const r = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "rect",
+      widthMm: 100,
+      heightMm: 90,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 3,
+      customerType: "retail",
+      pooled: true,
+      designs: [{ copies: 2 }, { widthMm: 50, heightMm: 50, copies: 1 }],
+    });
+    if (!r.ok) throw new Error(r.code);
+    const files = [
+      { id: "x", fileName: "x.png", copies: 2, stickerWidthMm: 100, stickerHeightMm: 90, buffer: await opaquePng(100, 90) },
+      { id: "y", fileName: "y.png", copies: 1, stickerWidthMm: 300, stickerHeightMm: 300, buffer: await opaquePng(100, 100) },
+    ];
+    const err = await buildStickerSheetPdf({ data: r.data, orderNumber: 1, lineNumber: 1, orderLineId: "l", files, kind: "print" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(StickerSheetPdfError);
+    expect((err as StickerSheetPdfError).messageRu).toMatch(/^Наклейка 300×300 мм не помещается/);
+  });
+
+  it("mixed pack «по контуру»: each design traced at its own size (a 9×2 cm banner and a 5×5 cm disc), a cut per sticker", async () => {
+    const r = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "contour",
+      widthMm: 90,
+      heightMm: 20,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 13,
+      customerType: "retail",
+      cutModeChoice: "shape",
+      pooled: true,
+      designs: [{ copies: 7 }, { widthMm: 50, heightMm: 50, copies: 6 }],
+    });
+    if (!r.ok) throw new Error(r.code);
+    expect(r.data.stickerSheet?.mixedSizes).toBe(true);
+    const disc = await alphaPng(500, 500, '<circle cx="250" cy="250" r="240" fill="#1d4ed8"/>');
+    const files = [
+      { id: "banner", fileName: "banner.png", copies: 7, stickerWidthMm: 90, stickerHeightMm: 20, buffer: await ribbonBannerPng() },
+      { id: "disc", fileName: "disc.png", copies: 6, stickerWidthMm: 50, stickerHeightMm: 50, buffer: disc },
+    ];
+    const cut = await buildStickerSheetPdf({ data: r.data, orderNumber: 5, lineNumber: 1, orderLineId: "l", files, kind: "cut" });
+    expect(cut.tracedFallback).toBe(false);
+    expect(cut.aspectMismatch).toBe(false);
+    expect(cut.pages).toBe(1);
+    // Each traced sticker is one closed path.
+    expect((pdfText(cut.bytes, true).match(/\bh\n/g) ?? []).length).toBe(13);
+    // Each cut's extent: 7 banners traced at 90×20 (the ribbon ~85.6×16.5, either way round), 6 discs at 50×50
+    // (a 96 % circle, inset 0.3 → ~47.4) — each at its own size, the disc not stretched to the banner's.
+    const boxes = pdfText(cut.bytes, true)
+      .split(/\bh\n/)
+      .map((chunk) => [...chunk.matchAll(/([\d.]+) ([\d.]+) [ml]\n/g)].map((m) => [Number(m[1]) / MM_TO_PT, Number(m[2]) / MM_TO_PT]))
+      .filter((pts) => pts.length > 2)
+      .map((pts) => {
+        const xs = pts.map((p) => p[0]!);
+        const ys = pts.map((p) => p[1]!);
+        const w = Math.max(...xs) - Math.min(...xs);
+        const h = Math.max(...ys) - Math.min(...ys);
+        return [Math.max(w, h), Math.min(w, h)];
+      });
+    expect(boxes).toHaveLength(13);
+    const banners = boxes.filter(([a, b]) => Math.abs(a! - 85.6) < 1 && Math.abs(b! - 16.5) < 1);
+    const discs = boxes.filter(([a, b]) => Math.abs(a! - 47.4) < 1 && Math.abs(b! - 47.4) < 1);
+    expect([banners.length, discs.length]).toEqual([7, 6]);
   });
 });

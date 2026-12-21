@@ -63,49 +63,57 @@ export function StickerSheetPreview({
   const gap = data.gapCm * 10;
   const x0 = data.marginXCm * 10;
   const y0 = data.marginYCm * 10;
-  const rotated = data.rotated === true && !artPlaced;
-  // Sticker as ordered (artwork orientation).
-  const artW = rotated ? slotH : slotW;
-  const artH = rotated ? slotW : slotH;
   const skipped = new Set(data.skippedCells ?? []);
-  const clipId = `sticker-clip-${data.shape}-${Math.round(slotW * 10)}-${Math.round(slotH * 10)}`;
-  const radius =
-    data.shape === "rounded"
-      ? stickerCornerRadiusMm(slotW, slotH)
-      : data.shape === "contour" && !cutPathD && !imageUrl
-        ? Math.min(slotW, slotH) * 0.3
-        : 0;
   const stroke = data.cut ? "#e11d48" : "#9ca3af";
   // Contour without a traced line: the artwork's own transparency shows the shape.
   const clipArt = data.shape !== "contour";
 
-  const cells: Array<{ key: string; x: number; y: number; index: number }> = [];
+  // Every sticker with its own rect (a pack of mixed sizes: each its size) and turn.
+  const cells: Array<{ key: string; x: number; y: number; w: number; h: number; turned: boolean; index: number }> = [];
   if (data.pagePlacements && data.pagePlacements.length > 0) {
-    data.pagePlacements.forEach((p, i) => cells.push({ key: `p${i}`, x: p.xMm, y: p.yMm, index: i }));
+    data.pagePlacements.forEach((p, i) =>
+      cells.push({ key: `p${i}`, x: p.xMm, y: p.yMm, w: p.widthMm, h: p.heightMm, turned: p.rotated === true && !artPlaced, index: i }),
+    );
   } else {
     for (let r = 0; r < data.rows; r++) {
       for (let c = 0; c < data.columns; c++) {
         if (skipped.has(r * data.columns + c)) continue;
-        cells.push({ key: `${r}-${c}`, x: x0 + c * (slotW + gap), y: y0 + r * (slotH + gap), index: cells.length });
+        cells.push({
+          key: `${r}-${c}`,
+          x: x0 + c * (slotW + gap),
+          y: y0 + r * (slotH + gap),
+          w: slotW,
+          h: slotH,
+          turned: data.rotated === true && !artPlaced,
+          index: cells.length,
+        });
       }
     }
   }
   const halves = data.format === "A4+" && data.halves !== false;
   const kayma = Math.max(0, data.kaymaMm ?? 0);
+  const clipBase = `sticker-clip-${data.shape}-${Math.round(slotW * 10)}-${Math.round(slotH * 10)}`;
+  type Cell = (typeof cells)[number];
+  const radiusOf = (c: Cell, traced: boolean, hasImage: boolean) =>
+    data.shape === "rounded"
+      ? stickerCornerRadiusMm(c.w, c.h)
+      : data.shape === "contour" && !traced && !hasImage
+        ? Math.min(c.w, c.h) * 0.3
+        : 0;
 
-  const slotShape = (x: number, y: number, props: Record<string, unknown>) =>
+  const slotShape = (c: Cell, rx: number, props: Record<string, unknown>) =>
     data.shape === "circle" ? (
-      <ellipse cx={x + slotW / 2} cy={y + slotH / 2} rx={slotW / 2} ry={slotH / 2} {...props} />
+      <ellipse cx={c.x + c.w / 2} cy={c.y + c.h / 2} rx={c.w / 2} ry={c.h / 2} {...props} />
     ) : (
-      <rect x={x} y={y} width={slotW} height={slotH} rx={radius} {...props} />
+      <rect x={c.x} y={c.y} width={c.w} height={c.h} rx={rx} {...props} />
     );
-  // Artwork (u, v) → sheet: turned 90° clockwise when the grid is rotated; postcards counter-clockwise, as printed.
-  const artTransform = (x: number, y: number) =>
-    !rotated
-      ? `translate(${x} ${y})`
+  // Artwork (u, v) → sheet: turned 90° clockwise when the sticker is turned; postcards counter-clockwise, as printed.
+  const artTransform = (c: Cell) =>
+    !c.turned
+      ? `translate(${c.x} ${c.y})`
       : data.turnCounterClockwise
-        ? `translate(${x} ${y + slotH}) rotate(-90)`
-        : `translate(${x + slotW} ${y}) rotate(90)`;
+        ? `translate(${c.x} ${c.y + c.h}) rotate(-90)`
+        : `translate(${c.x + c.w} ${c.y}) rotate(90)`;
 
   const arts = cells.map((c) => ({ ...c, art: cellArt ? cellArt(c.index) : { imageUrl: imageUrl ?? null, cutPathD: cutPathD ?? null } }));
   // Stickers: the picture's own pixel size decides the turn into the ordered size, as in the PRINT pdf.
@@ -113,39 +121,44 @@ export function StickerSheetPreview({
   const measured = useImagePx(swapRule ? arts.map((a) => a.art?.imageUrl ?? null) : []);
   const pxOf = (url: string): { width: number; height: number } | null =>
     (url === imageUrl && artPx && artPx.width > 0 && artPx.height > 0 ? artPx : null) ?? measured[url] ?? null;
-  const swapped = (url: string): boolean => {
+  // Sticker as ordered (artwork orientation).
+  const artSize = (c: Cell) => (c.turned ? { w: c.h, h: c.w } : { w: c.w, h: c.h });
+  const swapped = (url: string, c: Cell): boolean => {
     const p = swapRule ? pxOf(url) : null;
-    return p != null && isCutArtworkSwapped(p.width, p.height, artW, artH);
+    const a = artSize(c);
+    return p != null && isCutArtworkSwapped(p.width, p.height, a.w, a.h);
   };
 
-  const shapes = arts.map(({ key, x, y, art }) => {
-    if (!art) return null;
-    return <g key={key}>{cellShape(key, x, y, art.imageUrl, art.cutPathD)}</g>;
+  const shapes = arts.map((c) => {
+    if (!c.art) return null;
+    return <g key={c.key}>{cellShape(c, c.art.imageUrl, c.art.cutPathD)}</g>;
   });
 
-  function cellShape(key: string, x: number, y: number, imageUrl: string | null, cutPathD: string | null): ReactElement {
+  function cellShape(c: Cell, imageUrl: string | null, cutPathD: string | null): ReactElement {
     const traced = (data.shape === "contour" || artPlaced) && !!cutPathD;
+    const rx = radiusOf(c, !!cutPathD, !!imageUrl);
+    const a = artSize(c);
     // Stored the other way round: drawn in its own proportions, turned counter-clockwise into the ordered box.
-    const turnIn = imageUrl ? swapped(imageUrl) : false;
+    const turnIn = imageUrl ? swapped(imageUrl, c) : false;
     return (
     <>
       {imageUrl ? (
-        <g clipPath={clipArt ? `url(#${clipId}-${key})` : undefined}>
+        <g clipPath={clipArt ? `url(#${clipBase}-${c.key})` : undefined}>
           <image
             href={imageUrl}
             x={0}
             y={0}
-            width={turnIn ? artH : artW}
-            height={turnIn ? artW : artH}
+            width={turnIn ? a.h : a.w}
+            height={turnIn ? a.w : a.h}
             preserveAspectRatio="none"
-            transform={turnIn ? `${artTransform(x, y)} translate(0 ${artH}) rotate(-90)` : artTransform(x, y)}
+            transform={turnIn ? `${artTransform(c)} translate(0 ${a.h}) rotate(-90)` : artTransform(c)}
           />
         </g>
       ) : null}
       {traced ? (
         <path
           d={cutPathD!}
-          transform={artTransform(x, y)}
+          transform={artTransform(c)}
           fill={imageUrl ? "none" : fillColor}
           stroke={stroke}
           strokeWidth={0.6}
@@ -153,17 +166,17 @@ export function StickerSheetPreview({
         />
       ) : data.shape === "contour" && (imageUrl || data.cutMode === "each") ? (
         // A ready sheet is cut inside, never around: no red line on its edge.
-        <rect x={x} y={y} width={slotW} height={slotH} fill={imageUrl ? "none" : fillColor} stroke={imageUrl ? "#d1d5db" : "#9ca3af"} strokeWidth={0.4} strokeDasharray="2 2" />
+        <rect x={c.x} y={c.y} width={c.w} height={c.h} fill={imageUrl ? "none" : fillColor} stroke={imageUrl ? "#d1d5db" : "#9ca3af"} strokeWidth={0.4} strokeDasharray="2 2" />
       ) : (
-        slotShape(x, y, { fill: imageUrl ? "none" : fillColor, stroke, strokeWidth: 0.6 })
+        slotShape(c, rx, { fill: imageUrl ? "none" : fillColor, stroke, strokeWidth: 0.6 })
       )}
       {kayma > 0 && !traced ? (
         // «Одним контуром»: the cut runs outside the artwork by the kayma.
         <rect
-          x={x - kayma}
-          y={y - kayma}
-          width={slotW + 2 * kayma}
-          height={slotH + 2 * kayma}
+          x={c.x - kayma}
+          y={c.y - kayma}
+          width={c.w + 2 * kayma}
+          height={c.h + 2 * kayma}
           rx={kayma}
           fill="none"
           stroke={stroke}
@@ -177,9 +190,9 @@ export function StickerSheetPreview({
 
   const clips =
     (imageUrl || cellArt) && clipArt
-      ? cells.map(({ key, x, y }) => (
-          <clipPath key={key} id={`${clipId}-${key}`}>
-            {slotShape(x, y, {})}
+      ? cells.map((c) => (
+          <clipPath key={c.key} id={`${clipBase}-${c.key}`}>
+            {slotShape(c, radiusOf(c, false, true), {})}
           </clipPath>
         ))
       : [];

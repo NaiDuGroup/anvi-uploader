@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { boardSectionKey, boardSubcategoryKey, groupLines, lineHistorySummary } from "./groupLines";
 import type { LineFacts } from "./types";
 import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcard";
+import { buildStickerSheetLineData } from "@/lib/stickerSheet/stickerSheet";
 import type { RawOrder, RawOrderLine } from "./groupLines";
 import * as uvModules from "@/lib/uv/buildUvLineData";
 import { CATALOG, PEN } from "@/lib/uv/uvTestFixtures";
@@ -1439,5 +1440,45 @@ describe("one «UV» section: where every kind of line goes", () => {
     expect(freshMugTiles(mugs)).toHaveLength(5);
     // The UV-DTF mug sits in «UV» only.
     expect(uv.subcategories!.find((c) => c.key === "uv_dtf_mug")!.groups.flatMap((g) => g.lines.map((l) => l.orderLineId))).toEqual(["dtfmug"]);
+  });
+});
+
+describe("sticker pack of mixed sizes on the board", () => {
+  it("lays the pack out from its files: every page with each sticker's file, the sheets of the mixed layout", () => {
+    const sizes = [
+      { id: "a", w: 100, h: 90, copies: 42 },
+      { id: "b", w: 70, h: 110, copies: 16 },
+      { id: "c", w: 90, h: 130, copies: 16 },
+    ];
+    const built = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "rect",
+      widthMm: 100,
+      heightMm: 90,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 74,
+      customerType: "retail",
+      pooled: true,
+      designs: sizes.map((d) => ({ widthMm: d.w, heightMm: d.h, copies: d.copies })),
+    });
+    if (!built.ok) throw new Error(built.code);
+    const files = sizes.map((d) =>
+      file(d.id, "st", d.copies, { fileName: `${d.id}.png`, paperType: "business_card_front", stickerWidthMm: d.w, stickerHeightMm: d.h }),
+    );
+    const sections = groupLines([
+      makeOrder({ orderLines: [makeLine({ id: "st", productType: "sticker_sheet", businessCardLineData: built.data })], files }),
+    ]);
+    const line = sections.flatMap((s) => s.groups.flatMap((g) => g.lines))[0]!;
+    expect(line.facts.kind).toBe("sheet_product");
+    const st = line.facts.kind === "sheet_product" ? line.facts.data.sticker : undefined;
+    expect(st?.mixedSizes).toBe(true);
+    expect(st?.printSheets).toBe(8);
+    expect(st?.mixedPages).toHaveLength(8);
+    expect(st?.mixedPages?.flat()).toHaveLength(74);
+    expect(st?.perSheetChanged).toBe(false);
+    expect(st?.summaryRu).toBe("A3+ · прямоугольник · разные размеры: 10×9 см ×42 · 7×11 ×16 · 9×13 ×16 · с резкой");
   });
 });

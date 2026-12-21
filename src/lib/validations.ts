@@ -103,6 +103,16 @@ export function sanitizeDisplayFileName(name: string): string {
   return cleaned.slice(0, FILE_NAME_MAX_LENGTH - ext.length) + ext;
 }
 
+/**
+ * «Наклейки на листе» · «Пакет файлов»: one design's own size (mm, as ordered; a
+ * circle: its diameter both ways). null / absent = the line's size. Ignored on
+ * other lines; stored only on a line of mixed sizes (`stickerFileSizeColumns`).
+ */
+export const stickerFileSizeSchema = z.object({
+  widthMm: z.number().min(STICKER_MIN_SIDE_MM).max(STICKER_MAX_SIDE_MM),
+  heightMm: z.number().min(STICKER_MIN_SIDE_MM).max(STICKER_MAX_SIDE_MM),
+});
+
 export const fileSchema = z.object({
   fileName: z
     .string()
@@ -120,6 +130,8 @@ export const fileSchema = z.object({
   color: z.enum(["bw", "color"]),
   paperType: z.string().max(100).optional(),
   pageCount: z.number().int().min(1).max(100_000).optional(),
+  /** Sticker «Пакет файлов»: this design's own size; null / absent = the line's. */
+  stickerSize: stickerFileSizeSchema.nullable().optional(),
 });
 
 /**
@@ -1211,6 +1223,8 @@ export const existingAdminOrderFilePatchSchema = z.object({
   color: z.enum(["bw", "color"]).optional(),
   paperType: z.string().optional(),
   pageCount: z.number().int().min(1).nullable().optional(),
+  /** Sticker «Пакет файлов»: the design's own size; null = the line's, absent = as stored. */
+  stickerSize: stickerFileSizeSchema.nullable().optional(),
 });
 
 export const adminOrderUpdateLineSchema = z.object({

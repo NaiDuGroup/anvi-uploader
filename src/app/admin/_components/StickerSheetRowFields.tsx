@@ -16,13 +16,18 @@ import {
   STICKER_MIN_SIDE_MM,
   stickerArtAspectMismatch,
   stickerDoesNotFitMessageRu,
+  stickerFootprintMm,
+  stickerPackSizes,
+  stickerPackSizesRu,
   stickerRoundSheets,
   type StickerCutMode,
   type StickerCutModeChoice,
+  type StickerMixedLayout,
   type StickerShape,
   type StickerSheetLayout,
   type StickerSheetSettings,
 } from "@/lib/stickerSheet/stickerSheet";
+import { parsePooledSizeCm, pooledSizeCmText, type PooledSize } from "@/app/admin/(protected)/orders/new/stickerPooledRow";
 import { stickerPooledPages } from "@/lib/stickerSheet/stickerSheetFiles";
 import {
   STICKER_PARTS_MAX_FILES,
@@ -57,8 +62,17 @@ export interface StickerPooledRowFiles {
   guessed: boolean[];
   /** One size stated in every name that has one (mm), or null. */
   sizeFromNames: { widthMm: number; heightMm: number } | null;
+  /** Each file's own size (mm; null = the row size). */
+  sizes: (PooledSize | null)[];
   onCopiesChange: (index: number, copies: number) => void;
+  /** A file's own size typed in the table (null / the row size: it follows the row). */
+  onSizeChange: (index: number, size: PooledSize | null) => void;
+  /** «Всем один размер»: every file takes the row size. */
+  onAllToRowSize: () => void;
 }
+
+/** The fields of a draft the size does not depend on (to read a size from shape + sides). */
+const defaultStickerDraftSize: StickerDraft = { shape: "rect", widthStr: "", heightStr: "", cut: true, format: "A3+", quantityMode: "pieces", cutMode: "auto" };
 
 /** Rows of the pooled table shown before «показать все». */
 const POOLED_COLLAPSED_ROWS = 10;
@@ -90,9 +104,84 @@ function CopiesInput({ value, onChange, ariaLabel }: { value: number; onChange: 
   );
 }
 
-function PooledTable({ pooled, t }: { pooled: StickerPooledRowFiles; t: TranslationDictionary }): ReactElement {
+/** A design's size in cm («10×9», a circle «6,5»): typed freely, applied when valid on blur / Enter. */
+function SizeInput({
+  value,
+  circle,
+  onChange,
+  ariaLabel,
+  title,
+  invalidText,
+  own,
+}: {
+  value: PooledSize | null;
+  circle: boolean;
+  onChange: (size: PooledSize) => void;
+  ariaLabel: string;
+  title: string;
+  invalidText: string;
+  /** The file has its own size (not the row's): shown bold. */
+  own: boolean;
+}): ReactElement {
+  const shownValue = value ? pooledSizeCmText(value, circle) : "";
+  const [text, setText] = useState(shownValue);
+  const [focused, setFocused] = useState(false);
+  const [bad, setBad] = useState(false);
+  const commit = () => {
+    const parsed = parsePooledSizeCm(text);
+    if (!parsed) {
+      setBad(text.trim() !== "" && text.trim() !== shownValue);
+      return;
+    }
+    setBad(false);
+    onChange(circle ? { widthMm: parsed.widthMm, heightMm: parsed.widthMm } : parsed);
+  };
+  return (
+    <span className="flex flex-col items-end">
+      <Input
+        type="text"
+        inputMode="decimal"
+        aria-label={ariaLabel}
+        title={title}
+        value={focused ? text : shownValue}
+        onFocus={() => {
+          setText(shownValue);
+          setFocused(true);
+        }}
+        onBlur={() => {
+          setFocused(false);
+          commit();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          }
+        }}
+        onChange={(e) => setText(e.target.value.replace(/[^0-9.,x×х*\s]/gi, "").slice(0, 12))}
+        className={cn("h-7 w-[4.5rem] px-1.5 text-right text-xs tabular-nums", own && "font-semibold text-amber-950")}
+      />
+      {bad ? <span className="text-[10px] text-amber-800">{invalidText}</span> : null}
+    </span>
+  );
+}
+
+function PooledTable({
+  pooled,
+  t,
+  rowSize,
+  shape,
+}: {
+  pooled: StickerPooledRowFiles;
+  t: TranslationDictionary;
+  /** The row size (mm) files without their own size take; null while it is not valid. */
+  rowSize: PooledSize | null;
+  shape: StickerShape;
+}): ReactElement {
   const s = t.admin.stickerSheet;
   const [showAll, setShowAll] = useState(false);
+  // Pixel size of each shown thumbnail (its proportions vs the design's size).
+  const [px, setPx] = useState<Record<string, { w: number; h: number }>>({});
   const count = pooled.names.length;
   const shownCount = showAll ? count : Math.min(count, POOLED_COLLAPSED_ROWS);
   const files = pooled.files;
@@ -118,18 +207,36 @@ function PooledTable({ pooled, t }: { pooled: StickerPooledRowFiles; t: Translat
           <tr className="text-left text-[10px] font-medium text-gray-500">
             <th className="w-9 py-0.5" />
             <th className="py-0.5">{s.pooledColFile}</th>
-            <th className="w-20 py-0.5 text-right">{s.pooledColCopies}</th>
+            <th className="w-[4.75rem] py-0.5 text-right">{s.pooledColSize}</th>
+            <th className="w-[4.25rem] py-0.5 text-right">{s.pooledColCopies}</th>
           </tr>
         </thead>
         <tbody>
           {pooled.names.slice(0, shownCount).map((name, i) => {
             const guessed = pooled.guessed[i] === true;
+            const own = pooled.sizes[i] ?? null;
+            const size = own ?? rowSize;
+            const fp = size ? stickerFootprintMm(shape, size.widthMm, size.heightMm) : null;
+            const thumb = thumbs[i] ?? null;
+            const p = thumb ? px[thumb] : undefined;
+            const aspectOff = p != null && fp != null && stickerArtAspectMismatch(p.w, p.h, fp.widthMm, fp.heightMm);
             return (
               <tr key={`${i}-${pooled.paths[i] ?? name}`} className={cn("border-t border-gray-100", guessed && "bg-amber-50")}>
                 <td className="py-0.5">
-                  {thumbs[i] ? (
+                  {thumb ? (
                     // eslint-disable-next-line @next/next/no-img-element -- local object URL
-                    <img src={thumbs[i]!} alt="" className="h-7 w-7 rounded border border-gray-200 object-contain" loading="lazy" />
+                    <img
+                      src={thumb}
+                      alt=""
+                      className="h-7 w-7 rounded border border-gray-200 object-contain"
+                      loading="lazy"
+                      onLoad={(e) => {
+                        const img = e.currentTarget;
+                        if (img.naturalWidth > 0 && img.naturalHeight > 0 && !px[thumb]) {
+                          setPx((prev) => ({ ...prev, [thumb]: { w: img.naturalWidth, h: img.naturalHeight } }));
+                        }
+                      }}
+                    />
                   ) : (
                     <span className="flex h-7 w-7 items-center justify-center rounded border border-gray-200 bg-white text-gray-400">
                       <FileText className="h-4 w-4" aria-hidden />
@@ -142,6 +249,24 @@ function PooledTable({ pooled, t }: { pooled: StickerPooledRowFiles; t: Translat
                     <span className="block truncate text-[10px] text-gray-500">{name.split("/").slice(0, -1).join("/")}</span>
                   ) : null}
                   {guessed ? <span className="block text-[10px] font-medium text-amber-800">{s.pooledCheckCopies}</span> : null}
+                  {aspectOff ? (
+                    <span className="block text-[10px] font-medium text-amber-800" data-testid="sticker-pooled-aspect">
+                      {s.pooledAspect}
+                    </span>
+                  ) : null}
+                </td>
+                <td className="py-0.5 pr-1 text-right" data-testid="sticker-pooled-size">
+                  <div className="flex justify-end">
+                    <SizeInput
+                      value={fp}
+                      circle={shape === "circle"}
+                      own={own != null}
+                      ariaLabel={`${s.pooledColSize}: ${name}`}
+                      title={s.pooledSizeTitle}
+                      invalidText={s.pooledSizeInvalid}
+                      onChange={(v) => pooled.onSizeChange(i, v)}
+                    />
+                  </div>
                 </td>
                 <td className="py-0.5 text-right">
                   <div className="flex justify-end">
@@ -217,6 +342,7 @@ export function StickerSheetRowFields({
   settings,
   artworkFile,
   pooled = null,
+  mixed = null,
   onChange,
   onAutoCut,
   t,
@@ -242,6 +368,8 @@ export function StickerSheetRowFields({
   artworkFile?: File | null;
   /** «Пакет файлов»: the designs with their copies (the run is their sum, in pieces). */
   pooled?: StickerPooledRowFiles | null;
+  /** «Пакет файлов» of different sizes: its layout (design ids = their index in `pooled`). */
+  mixed?: StickerMixedLayout | null;
   onChange: (patch: { sticker?: StickerDraft; copiesStr?: string }) => void;
   /** «Резка» · «Авто»: what the artwork analysis found (applied without marking the row as edited). */
   onAutoCut?: (resolved: StickerCutMode, parts: number) => void;
@@ -272,29 +400,38 @@ export function StickerSheetRowFields({
   // «Резка» · «Авто»: what the fresh artwork(s) hold at the ordered size (a ready sheet, separate parts).
   const sizeMm = stickerDraftSizeMm(draft);
   const autoCut = draft.shape === "contour" && draft.cut && draft.cutMode === "auto";
-  const analysisFiles = useMemo(
-    () =>
-      pooled
-        ? pooled.files.filter((f): f is File => f != null).slice(0, STICKER_PARTS_MAX_FILES)
-        : artworkFile
-          ? [artworkFile]
-          : [],
-    [pooled, artworkFile],
-  );
+  const sizeW = sizeMm?.widthMm ?? 0;
+  const sizeH = sizeMm?.heightMm ?? 0;
+  // Each fresh file at its own size (a pack of mixed sizes), else the row size.
+  const { shape: draftShape, widthStr: draftW, heightStr: draftH } = draft;
+  const analysisItems = useMemo(() => {
+    const row = stickerDraftSizeMm({ ...defaultStickerDraftSize, shape: draftShape, widthStr: draftW, heightStr: draftH });
+    const rw = row?.widthMm ?? 0;
+    const rh = row?.heightMm ?? 0;
+    if (pooled) {
+      const out: Array<{ file: File; w: number; h: number }> = [];
+      pooled.files.forEach((f, i) => {
+        if (!f || out.length >= STICKER_PARTS_MAX_FILES) return;
+        const own = pooled.sizes[i];
+        out.push({ file: f, w: own?.widthMm ?? rw, h: own?.heightMm ?? rh });
+      });
+      return out;
+    }
+    return artworkFile ? [{ file: artworkFile, w: rw, h: rh }] : [];
+  }, [pooled, artworkFile, draftShape, draftW, draftH]);
   const onAutoCutRef = useRef(onAutoCut);
   useEffect(() => {
     onAutoCutRef.current = onAutoCut;
   });
-  const sizeW = sizeMm?.widthMm ?? 0;
-  const sizeH = sizeMm?.heightMm ?? 0;
   useEffect(() => {
-    if (!autoCut || sizeW <= 0 || sizeH <= 0 || analysisFiles.length === 0) return;
+    if (!autoCut || sizeW <= 0 || sizeH <= 0 || analysisItems.length === 0) return;
     let cancelled = false;
     void (async () => {
       const arts: StickerArtAnalysis[] = [];
-      for (const f of analysisFiles) {
+      for (const it of analysisItems) {
         if (cancelled) return;
-        const a = await stickerArtAnalysisOfFile(f, sizeW, sizeH);
+        if (!(it.w > 0 && it.h > 0)) continue;
+        const a = await stickerArtAnalysisOfFile(it.file, it.w, it.h);
         if (a) arts.push(a);
         // One file is enough to decide «одним контуром».
         if (a && stickerArtNeedsOutline(a)) break;
@@ -306,18 +443,19 @@ export function StickerSheetRowFields({
     return () => {
       cancelled = true;
     };
-  }, [autoCut, sizeW, sizeH, analysisFiles]);
+  }, [autoCut, sizeW, sizeH, analysisItems]);
 
-  // Pooled preview: the designs on the first page (files in order, copies consecutive).
+  // Pooled preview: the designs on the first page (files in order, copies consecutive; mixed sizes: their layout).
   const pooledCellUrls = useMemo(() => {
     if (!pooled || !layout) return null;
     const perPage = layout.pagePlacements?.length || layout.cardsPerSheet;
-    const firstPage =
-      stickerPooledPages(
-        pooled.copies.map((c, i) => ({ id: String(i), copies: c })),
-        perPage,
-        1,
-      )[0] ?? [];
+    const firstPage = mixed
+      ? (mixed.pages[0] ?? []).map((p) => p.fileId)
+      : (stickerPooledPages(
+          pooled.copies.map((c, i) => ({ id: String(i), copies: c })),
+          perPage,
+          1,
+        )[0] ?? []);
     const urls = new Map<number, string>();
     const out: (string | null)[] = firstPage.map((id) => {
       const i = Number(id);
@@ -331,7 +469,7 @@ export function StickerSheetRowFields({
       return u;
     });
     return { cells: out, urls: [...urls.values()], filled: firstPage.length };
-  }, [pooled, layout]);
+  }, [pooled, layout, mixed]);
   useEffect(
     () => () => {
       for (const u of pooledCellUrls?.urls ?? []) URL.revokeObjectURL(u);
@@ -379,6 +517,22 @@ export function StickerSheetRowFields({
     (!sizeMm ||
       Math.abs(sizeMm.widthMm - pooled.sizeFromNames.widthMm) > 0.05 ||
       Math.abs(sizeMm.heightMm - pooled.sizeFromNames.heightMm) > 0.05);
+
+  // A pack of different sizes: the row's fields are the default of the files without their own size.
+  const mixedSizesText =
+    mixed && pooled && sizeMm
+      ? stickerPackSizesRu(
+          draft.shape,
+          stickerPackSizes(
+            draft.shape,
+            pooled.copies.map((c, i) => ({
+              widthMm: pooled.sizes[i]?.widthMm ?? sizeMm.widthMm,
+              heightMm: pooled.sizes[i]?.heightMm ?? sizeMm.heightMm,
+              copies: c,
+            })),
+          ),
+        )
+      : null;
 
   const shapes: readonly (readonly [StickerShape, string])[] = [
     ["circle", s.shapeCircle],
@@ -436,7 +590,7 @@ export function StickerSheetRowFields({
       <div className="flex items-end gap-1.5">
         <div className="min-w-0 flex-1">
           <label className="mb-1 block text-[11px] font-medium text-gray-600">
-            {draft.shape === "circle" ? s.diameterMm : s.widthMm}
+            {draft.shape === "circle" ? (mixed ? s.diameterDefaultMm : s.diameterMm) : mixed ? s.widthDefaultMm : s.widthMm}
           </label>
           <Input
             type="text"
@@ -448,7 +602,7 @@ export function StickerSheetRowFields({
         </div>
         {draft.shape !== "circle" ? (
           <div className="min-w-0 flex-1">
-            <label className="mb-1 block text-[11px] font-medium text-gray-600">{s.heightMm}</label>
+            <label className="mb-1 block text-[11px] font-medium text-gray-600">{mixed ? s.heightDefaultMm : s.heightMm}</label>
             <Input
               type="text"
               inputMode="decimal"
@@ -507,7 +661,23 @@ export function StickerSheetRowFields({
               </button>
             </div>
           ) : null}
-          <PooledTable pooled={pooled} t={t} />
+          {mixedSizesText ? (
+            <div className="space-y-0.5 rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-950" data-testid="sticker-mixed-sizes">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{s.mixedSizes(mixedSizesText)}</span>
+                <button
+                  type="button"
+                  onClick={pooled.onAllToRowSize}
+                  className="rounded-md border border-amber-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-700 hover:border-amber-300"
+                  data-testid="sticker-mixed-one-size"
+                >
+                  {s.allOneSize}
+                </button>
+              </div>
+              <p className="text-[10px] leading-snug text-amber-900">{s.mixedSizesHint}</p>
+            </div>
+          ) : null}
+          <PooledTable pooled={pooled} t={t} rowSize={sizeMm} shape={draft.shape} />
         </div>
       ) : (
         <div>
@@ -533,7 +703,7 @@ export function StickerSheetRowFields({
                 cut: draft.cut,
                 sheetWidthCm: layout.sheetWidthCm,
                 sheetHeightCm: layout.sheetHeightCm,
-                pagePlacements: layout.pagePlacements,
+                pagePlacements: mixed ? (mixed.pages[0] ?? []) : layout.pagePlacements,
                 ...(layout.kaymaMm ? { kaymaMm: layout.kaymaMm } : {}),
                 ...(cutsEach && draft.shape === "contour" && draft.cut ? { cutMode: "each" as const } : {}),
                 ...(pooled ? { pooled: true } : {}),
@@ -545,7 +715,7 @@ export function StickerSheetRowFields({
                 gapCm: layout.gapCm,
                 marginXCm: layout.marginXCm,
                 marginYCm: layout.marginYCm,
-                skippedCells: layout.skippedCells,
+                skippedCells: mixed ? undefined : layout.skippedCells,
                 rotated: layout.rotated,
               }}
               imageUrl={pooled ? null : artUrl}
@@ -561,11 +731,18 @@ export function StickerSheetRowFields({
             {draft.format === "A4+" ? (
               <span className="text-[10px] text-gray-500">{s.a4PairCaption}</span>
             ) : null}
+            {mixed && mixed.pages.length > 1 ? (
+              <span className="text-[10px] text-gray-500">{s.pageOf(1, mixed.pages.length)}</span>
+            ) : null}
           </div>
         ) : null}
         <div className="flex min-w-0 flex-col gap-0.5">
           {layout && tooManyPieces ? (
             <p className="font-medium text-amber-800">{s.tooManyPieces(STICKER_MAX_QUANTITY)}</p>
+          ) : layout && mixed ? (
+            <p className="font-medium" data-testid="sticker-mixed-summary">
+              {s.mixedSheetsSummary(pricing?.sheetsUsed ?? mixed.sheets)}
+            </p>
           ) : layout ? (
             <p className="font-medium">
               {s.perSheetSummary(layout.cardsPerSheet, pricing?.sheetsUsed ?? 0)}

@@ -91,6 +91,8 @@ export const ORDER_FILE_SELECT = {
   color: true,
   paperType: true,
   pageCount: true,
+  stickerWidthMm: true,
+  stickerHeightMm: true,
 } as const satisfies Prisma.FileSelect;
 
 /** Active LF catalog rolls for the layout roll picker, with COGS per lm. */
@@ -340,6 +342,7 @@ export async function fetchWorkshopBoardData(
       paperType: f.paperType,
       pageCount: f.pageCount,
       orderLineId: f.orderLineId,
+      ...(f.stickerWidthMm != null && f.stickerHeightMm != null ? { stickerWidthMm: f.stickerWidthMm, stickerHeightMm: f.stickerHeightMm } : {}),
     } satisfies WorkshopBoardFile)),
     orderLines: o.orderLines.map((line) => ({
       id: line.id,

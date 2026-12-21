@@ -36,6 +36,12 @@ export interface StickerDraft {
   cutModeParts?: number | null;
   /** «Пакет файлов»: several designs on the line, each with its own copies (pieces only). */
   pooled?: boolean;
+  /**
+   * «Пакет файлов»: each file's own size (mm; null = the row size above) and
+   * copies, in the row's file order — kept in step with the row's files by the
+   * wizard. Different sizes are laid out together (`computeStickerMixedLayout`).
+   */
+  packDesigns?: Array<{ size: { widthMm: number; heightMm: number } | null; copies: number }>;
 }
 
 export function defaultStickerDraft(): StickerDraft {

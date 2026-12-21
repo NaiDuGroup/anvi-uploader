@@ -312,6 +312,43 @@ describe("toDealerEditLine: sheet lines (cards, postcards, stickers)", () => {
     expect(leakedPaths(line)).toEqual([]);
   });
 
+  it("a staff «Пакет файлов» of mixed sizes reopens as one pack: pooled, its sizes and each design's own size", () => {
+    const pack = {
+      ...stickerSheet,
+      shape: "rect",
+      format: "A3+",
+      widthMm: 100,
+      heightMm: 90,
+      quantityMode: "pieces",
+      pooled: true,
+      mixedSizes: true,
+      sizes: [
+        { widthMm: 100, heightMm: 90, pieces: 8, designs: 2 },
+        { widthMm: 70, heightMm: 110, pieces: 3, designs: 1 },
+      ],
+    };
+    const line = toDealerEditLine(
+      source({
+        productType: "sticker_sheet",
+        businessCardLineData: { ...bcFull, stickerSheet: pack },
+        files: [
+          { id: "a", fileName: "a.png", copies: 5, color: "color", paperType: "business_card_front", pageCount: null, stickerWidthMm: 100, stickerHeightMm: 90 },
+          { id: "b", fileName: "b.png", copies: 3, color: "color", paperType: "business_card_front", pageCount: null, stickerWidthMm: 70, stickerHeightMm: 110 },
+          { id: "c", fileName: "c.png", copies: 3, color: "color", paperType: "business_card_front", pageCount: null },
+        ],
+      }),
+    );
+    const st = parseBusinessCardLineData(line.businessCardLineData)!.stickerSheet!;
+    expect([st.pooled, st.mixedSizes, st.sizes]).toEqual([true, true, pack.sizes]);
+    expect(stickerDraftFromLineData(parseBusinessCardLineData(line.businessCardLineData)!)?.pooled).toBe(true);
+    expect(line.files.map((f) => [f.stickerWidthMm ?? null, f.stickerHeightMm ?? null])).toEqual([
+      [100, 90],
+      [70, 110],
+      [null, null],
+    ]);
+    expect(leakedPaths(line)).toEqual([]);
+  });
+
   it("sends no rates, passes, breakdown or cost", () => {
     for (const line of [pc, st]) {
       expect(leakedPaths(line)).toEqual([]);

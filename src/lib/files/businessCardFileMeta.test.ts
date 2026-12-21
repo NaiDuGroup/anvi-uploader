@@ -145,3 +145,32 @@ describe("businessCardFileFrame", () => {
     });
   });
 });
+
+describe("sticker pack of mixed sizes: each design measured against its own size", () => {
+  const line = {
+    quantity: 74,
+    cardsPerSheet: 10,
+    sheetsUsed: 8,
+    cardWidthCm: 10,
+    cardHeightCm: 9,
+    cardTrimWidthCm: 10,
+    cardTrimHeightCm: 9,
+    bleedCm: 0,
+    paperSnapshot: { id: "p" },
+    layout: {},
+    stickerSheet: { shape: "rect", widthMm: 100, heightMm: 90, mixedSizes: true },
+  };
+  it("a 7×11 design of the pack is checked as 70×110, not the line's 100×90; a one-size line keeps the line's", () => {
+    expect(businessCardFileFrame("business_card_front", line, { stickerWidthMm: 70, stickerHeightMm: 110 })).toEqual({
+      widthMm: 70,
+      heightMm: 110,
+      trimWidthMm: 70,
+      trimHeightMm: 110,
+    });
+    expect(businessCardFileFrame("business_card_front", line, { stickerWidthMm: null, stickerHeightMm: null })).toMatchObject({ widthMm: 100, heightMm: 90 });
+    const plain = { ...line, stickerSheet: { shape: "rect", widthMm: 100, heightMm: 90 } };
+    expect(businessCardFileFrame("business_card_front", plain, { stickerWidthMm: 70, stickerHeightMm: 110 })).toMatchObject({ widthMm: 100, heightMm: 90 });
+    const text = formatFileMeta(raster(840, 1320, 300, businessCardFileFrame("business_card_front", line, { stickerWidthMm: 70, stickerHeightMm: 110 })), RU, "ru");
+    expect(text).not.toMatch(/пропорции не/);
+  });
+});

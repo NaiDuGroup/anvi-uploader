@@ -63,6 +63,7 @@ import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrd
 import { sublimationInputFromLineData } from "@/lib/sublimation/sublimationInputFromLineData";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
+import { stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
 
 export type OrderWithLinesAndFiles = Order & {
   orderLines: (OrderLine & { files: DbFile[] })[];
@@ -90,6 +91,7 @@ export function mergeExistingOrderFile(
     color?: "bw" | "color";
     paperType?: string;
     pageCount?: number | null;
+    stickerSize?: { widthMm: number; heightMm: number } | null;
   },
 ): FileInput {
   return {
@@ -104,6 +106,13 @@ export function mergeExistingOrderFile(
       patch.pageCount !== undefined
         ? patch.pageCount ?? undefined
         : dbFile.pageCount ?? undefined,
+    // Sticker «Пакет файлов»: absent = as stored (a re-save keeps every design's own size).
+    stickerSize:
+      patch.stickerSize !== undefined
+        ? patch.stickerSize
+        : dbFile.stickerWidthMm != null && dbFile.stickerHeightMm != null
+          ? { widthMm: dbFile.stickerWidthMm, heightMm: dbFile.stickerHeightMm }
+          : null,
   };
 }
 
@@ -772,6 +781,8 @@ export async function syncAdminOrderStructureInTx(
     const prismaLineId = targetLineIds[li]!;
     const lineUrls: string[] = newUrlsByLine.get(prismaLineId) ?? [];
     newUrlsByLine.set(prismaLineId, lineUrls);
+    // Sticker «Пакет файлов» of mixed sizes: every design keeps its own size on its row.
+    const lineData = resolved[li]?.businessCardExtras?.businessCardLineData;
     for (const spec of validated.lines[li].files) {
       if ("fileId" in spec) {
         const dbf = filesById.get(spec.fileId);
@@ -789,6 +800,7 @@ export async function syncAdminOrderStructureInTx(
           pageCount: merged.pageCount ?? null,
           fileName: merged.fileName,
           fileUrl: merged.fileUrl,
+          ...stickerFileSizeColumns(lineData, merged.stickerSize),
         };
         // A card pack holds hundreds of files: a row that stays as it is costs no query.
         // (`order` is read under the row lock, and a file is named once: see `written`.)
@@ -808,6 +820,7 @@ export async function syncAdminOrderStructureInTx(
           color: spec.color,
           paperType: spec.paperType ?? null,
           pageCount: spec.pageCount ?? null,
+          ...stickerFileSizeColumns(lineData, spec.stickerSize),
         });
         desiredFileIds.add(id);
       }

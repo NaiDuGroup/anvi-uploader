@@ -277,8 +277,9 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     // Everything below is said of the sheet the line is really printed on.
     const data = effectiveSheetLine(pt, stored, line.workshopSheet);
     const trim = businessCardTrimSize(data);
-    const stickerPreview = data.stickerSheet ? stickerPreviewFromLineData(data) : null;
-    const stickerPrint = data.stickerSheet ? stickerSheetPrintLayout(data) : null;
+    // A «Пакет файлов» of mixed sizes is laid out from its files (each design at its own size).
+    const stickerPreview = data.stickerSheet ? stickerPreviewFromLineData(data, line.files) : null;
+    const stickerPrint = data.stickerSheet ? stickerSheetPrintLayout(data, line.files) : null;
     // Postcards: guillotine / Purcell is the workshop's choice on the board.
     const postcardCut = data.postcard ? postcardWorkshopCut(data, line.workshopCut) : null;
     const postcardPurcell = data.postcard ? postcardCutPrintLayout(data, postcardCut) : null;
@@ -306,7 +307,8 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
               sticker: {
                 ...stickerPreview,
                 summaryRu: stickerSheetSummaryRu(data.stickerSheet),
-                printPerSheet: stickerPrint.layout.cardsPerSheet,
+                // Mixed sizes: no one count per sheet — the line's average (not shown on the card).
+                printPerSheet: stickerPrint.mixed ? data.cardsPerSheet : stickerPrint.layout.cardsPerSheet,
                 printSheets: stickerPrint.sheets,
                 perSheetChanged: stickerPrint.perSheetChanged,
               },

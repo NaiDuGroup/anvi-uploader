@@ -107,7 +107,21 @@ export function dealerEditLargeFormatLineData(raw: unknown): Json | null {
 
 /** What `postcardDraftFromLineData` / `stickerDraftFromLineData` read: the options as chosen, no rates, passes or breakdown. */
 const POSTCARD_OPTION_KEYS = ["purpose", "format", "wholeSheet", "lamination", "creaseLines", "roundedCorners", "figuredCut"] as const;
-const STICKER_OPTION_KEYS = ["shape", "widthMm", "heightMm", "cut", "format", "quantityMode", "cutModeChoice", "cutMode", "kaymaMm"] as const;
+/** «pooled» / «mixedSizes» / «sizes»: a staff-made «Пакет файлов» comes back as one row with every design and its size. */
+const STICKER_OPTION_KEYS = [
+  "shape",
+  "widthMm",
+  "heightMm",
+  "cut",
+  "format",
+  "quantityMode",
+  "cutModeChoice",
+  "cutMode",
+  "kaymaMm",
+  "pooled",
+  "mixedSizes",
+  "sizes",
+] as const;
 
 /**
  * «Пакет файлов» made by the staff: the dealer's wizard shows it read-only and
@@ -221,6 +235,9 @@ export interface DealerEditLineSource {
     color: string;
     paperType: string | null;
     pageCount: number | null;
+    /** Sticker «Пакет файлов» of mixed sizes: the design's own size (optional: older callers do not select it). */
+    stickerWidthMm?: number | null;
+    stickerHeightMm?: number | null;
   }[];
 }
 
@@ -276,6 +293,7 @@ export function toDealerEditLine(line: DealerEditLineSource) {
       color: f.color,
       paperType: f.paperType,
       pageCount: f.pageCount,
+      ...(f.stickerWidthMm != null && f.stickerHeightMm != null ? { stickerWidthMm: f.stickerWidthMm, stickerHeightMm: f.stickerHeightMm } : {}),
     })),
   };
 }

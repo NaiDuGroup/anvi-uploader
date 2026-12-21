@@ -34,7 +34,9 @@ import {
   stickerOutlineCloseRadiusMm,
   stickerLineLayoutMarginMm,
   stickerPagesForSheets,
+  stickerPackDesignsOfLine,
   stickerSheetPrintLayout,
+  type StickerLineFile,
   type StickerSheetLineInfo,
   type StickerShape,
   type StickerSheetFormat,
@@ -73,10 +75,8 @@ export function stickerTraceRequest(
     : { offsetMm: STICKER_CUT_INSET_MM };
 }
 
-/** Analytic cut / edge of a line's sticker: the shape, or with a kayma the rounded rect that far outside the artwork. */
-function stickerAnalyticCut(st: StickerSheetLineInfo, kaymaMm: number): { cut: PathOp[]; edge: PathOp[] } {
-  const w = st.widthMm;
-  const h = st.heightMm;
+/** Analytic cut / edge of a sticker (`w × h`, the design's own size): the shape, or with a kayma the rounded rect that far outside the artwork. */
+function stickerAnalyticCut(st: Pick<StickerSheetLineInfo, "shape">, w: number, h: number, kaymaMm: number): { cut: PathOp[]; edge: PathOp[] } {
   const edge = stickerAnalyticPath(st.shape, w, h, 0);
   if (kaymaMm > 0) return { cut: roundedRectPath(-kaymaMm, -kaymaMm, w + kaymaMm, h + kaymaMm, stickerCornerRadiusMm(w, h) + kaymaMm), edge };
   return { cut: stickerAnalyticPath(st.shape, w, h, STICKER_CUT_INSET_MM), edge };
@@ -108,7 +108,7 @@ export interface StickerSheetPdfInput {
    * (`stickerSheet.pooled`): files in order, each `copies` times, pooled onto
    * the pages (copies consecutive).
    */
-  files: ReadonlyArray<{ id: string; fileName: string; buffer: Buffer; copies?: number }>;
+  files: ReadonlyArray<StickerLineFile & { buffer: Buffer }>;
   kind: "print" | "cut";
 }
 
@@ -151,7 +151,7 @@ export class StickerSheetPdfError extends Error {
 export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise<StickerSheetPdfResult> {
   const st = input.data.stickerSheet;
   if (!st) throw new StickerSheetPdfError("sticker_line_data_missing", "У позиции нет данных наклеек — откройте заказ и сохраните позицию заново");
-  const printed = stickerSheetPrintLayout(input.data);
+  const printed = stickerSheetPrintLayout(input.data, input.files);
   if (!printed) {
     throw new StickerSheetPdfError(
       "sticker_does_not_fit_sheet",
@@ -168,26 +168,45 @@ export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise
     throw new StickerSheetPdfError("sticker_sheet_no_cut", "Позиция без резки — файла «Рез» для неё нет");
   }
   if (input.files.length === 0) throw new StickerSheetPdfError("sticker_line_data_missing", "У позиции нет файла макета — загрузите файл");
-  const { layout, format, sheets } = printed;
+  const { layout, format, sheets, mixed } = printed;
+  if (mixed && mixed.unfit.length > 0) {
+    const bad = input.files.find((f) => mixed.unfit.includes(f.id));
+    throw new StickerSheetPdfError(
+      "sticker_does_not_fit_sheet",
+      stickerDoesNotFitMessageRu({
+        format,
+        widthMm: bad?.stickerWidthMm ?? st.widthMm,
+        heightMm: bad?.stickerHeightMm ?? st.heightMm,
+        cut: st.cut !== false,
+        marginMm: stickerLineLayoutMarginMm(st),
+      }),
+    );
+  }
   const W = layout.sheetWidthCm * 10;
   const H = layout.sheetHeightCm * 10;
-  const art = { widthMm: st.widthMm, heightMm: st.heightMm };
   const kayma = stickerLineKaymaMm(st);
-  const analytic = stickerAnalyticCut(st, kayma);
-  const trace = stickerTraceRequest(st);
   const pooled = st.pooled === true && input.files.length > 0;
   const files = pooled ? input.files : input.files.slice(0, 1);
+  // Each design's ordered size: its own in a pack of mixed sizes, else the line's.
+  const designSize = new Map(
+    (mixed ? stickerPackDesignsOfLine(st, files) : files.map((f) => ({ id: f.id, widthMm: st.widthMm, heightMm: st.heightMm }))).map(
+      (d) => [d.id, { widthMm: d.widthMm, heightMm: d.heightMm }] as const,
+    ),
+  );
+  const sizeOf = (fileId: string) => designSize.get(fileId) ?? { widthMm: st.widthMm, heightMm: st.heightMm };
 
   const prepared = new Map<string, PreparedCutArtwork>();
   for (const f of files) {
     if (prepared.has(f.id)) continue;
+    const art = sizeOf(f.id);
+    const analytic = stickerAnalyticCut(st, art.widthMm, art.heightMm, kayma);
     prepared.set(
       f.id,
       await prepareCutArtwork(
         f.buffer,
         f.fileName,
         art,
-        { analyticCut: analytic.cut, analyticEdge: analytic.edge, trace },
+        { analyticCut: analytic.cut, analyticEdge: analytic.edge, trace: stickerTraceRequest({ ...st, ...art }) },
         { needArtwork: input.kind === "print" },
       ),
     );
@@ -195,39 +214,36 @@ export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise
 
   const slots = layout.pagePlacements;
   const minPages = stickerPagesForSheets(sheets, format);
-  // Page → file of each slot (null = empty). One design: every slot, every page.
-  const pageFiles: Array<Array<string | null>> = pooled
-    ? stickerPooledPages(files, slots.length, minPages).map((ids) => slots.map((_, i) => ids[i] ?? null))
-    : Array.from({ length: minPages }, () => slots.map(() => files[0]!.id));
-  const pageCount = pageFiles.length;
+  // Every page's stickers (file, rect). Mixed: the pack's own layout. Pooled: files poured into the grid
+  // slots in order. One design: every slot, every page.
+  const pagePieces: Array<Array<{ fileId: string; xMm: number; yMm: number; widthMm: number; heightMm: number; rotated: boolean }>> = mixed
+    ? mixed.pages
+    : pooled
+      ? stickerPooledPages(files, slots.length, minPages).map((ids) => ids.map((fileId, i) => ({ fileId, ...slots[i]! })))
+      : Array.from({ length: minPages }, () => slots.map((p) => ({ fileId: files[0]!.id, ...p })));
+  const pageCount = pagePieces.length;
   const plan: CutFramePlan = {
     frameWidthMm: W,
     frameLengthMm: H,
     keepOutMm: 0,
     gapMm: layout.gapCm * 10,
     unplacedTileIds: [],
-    frames: pageFiles.map((ids, index) => ({
+    frames: pagePieces.map((pieces, index) => ({
       index,
       lengthMm: H,
       groups: [],
-      fileIds: [...new Set(ids.filter((id): id is string => id != null))],
-      placements: slots.flatMap((p, i) =>
-        ids[i] == null
-          ? []
-          : [
-              {
-                tileId: `p${index}-${i}`,
-                fileId: ids[i]!,
-                orderLineId: input.orderLineId,
-                orderNumber: input.orderNumber,
-                xMm: p.xMm,
-                yMm: p.yMm,
-                widthMm: p.widthMm,
-                heightMm: p.heightMm,
-                rotated: p.rotated,
-              },
-            ],
-      ),
+      fileIds: [...new Set(pieces.map((p) => p.fileId))],
+      placements: pieces.map((p, i) => ({
+        tileId: `p${index}-${i}`,
+        fileId: p.fileId,
+        orderLineId: input.orderLineId,
+        orderNumber: input.orderNumber,
+        xMm: p.xMm,
+        yMm: p.yMm,
+        widthMm: p.widthMm,
+        heightMm: p.heightMm,
+        rotated: p.rotated,
+      })),
     })),
   };
   const base = `${input.orderNumber}-${input.lineNumber}`;
@@ -235,7 +251,7 @@ export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise
     plan,
     frameIndex: 0,
     frameLabel: base,
-    artworkSizeMm: () => art,
+    artworkSizeMm: (p: { fileId: string }) => sizeOf(p.fileId),
     cutPath: (p: { fileId: string }) => prepared.get(p.fileId)!.cutPath,
   };
   const bytes =
@@ -245,22 +261,22 @@ export async function buildStickerSheetPdf(input: StickerSheetPdfInput): Promise
           getArtwork: async (fileId) => prepared.get(fileId)!.artwork,
           marks: st.cut,
           // Print only: no marks, no number (nothing is kept clear for them).
-          pages: pageFiles.map((_, i) => ({ frameIndex: i, label: st.cut ? `${base} ${i + 1}/${pageCount}` : "" })),
+          pages: pagePieces.map((_, i) => ({ frameIndex: i, label: st.cut ? `${base} ${i + 1}/${pageCount}` : "" })),
           labelMaxWidthMm: SHEET_NUMBER_MAX_WIDTH_MM,
           ...(format === "A4+" ? { trimTicksYMm: [H / 2] } : {}),
-          ...(trace?.separate
+          ...(stickerTraceRequest(st)?.separate
             ? { greyLinesMm: (i: number) => cornerTicksMm(plan.frames[i]!.placements, { widthMm: W, heightMm: H }, sheetMarkKeepOutRectsMm(W, H)) }
             : {}),
         })
-      : // One design: every page alike, one CUT page serves all. Pooled: a CUT page per PRINT page.
-        await buildCutFrameCutPdf({ ...common, frameIndexes: pooled ? pageFiles.map((_, i) => i) : [0] });
+      : // One design: every page alike, one CUT page serves all. Pooled / mixed: a CUT page per PRINT page.
+        await buildCutFrameCutPdf({ ...common, frameIndexes: pooled ? pagePieces.map((_, i) => i) : [0] });
   const all = [...prepared.values()];
   return {
     bytes,
     fileName: stickerSheetPdfFileName(input.orderNumber, input.lineNumber, format, sheets, input.kind),
     sheets,
     pages: pageCount,
-    perSheet: layout.cardsPerSheet,
+    perSheet: mixed ? input.data.cardsPerSheet : layout.cardsPerSheet,
     perSheetChanged: printed.perSheetChanged,
     tracedFallback: all.some((a) => a.tracedFallback),
     tracedFallbackFiles: all.filter((a) => a.tracedFallback).length,

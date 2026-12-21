@@ -386,7 +386,7 @@ describe("sticker sheet line data", () => {
     ).toBe("A4+");
   });
   it("rejects a sticker that does not fit", () => {
-    expect(build({ widthMm: 400, heightMm: 400 })).toEqual({ ok: false, code: "sticker_does_not_fit_sheet" });
+    expect(build({ widthMm: 400, heightMm: 400 })).toEqual({ ok: false, code: "sticker_does_not_fit_sheet", sizeMm: { widthMm: 400, heightMm: 400 } });
   });
   it("edit keeps the sold price only while shape / cut / format are unchanged", () => {
     const a = build();

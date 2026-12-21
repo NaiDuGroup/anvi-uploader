@@ -22,6 +22,9 @@ const SELECT = {
   metaStatus: true,
   metaReadAt: true,
   paperType: true,
+  // A sticker design of a pack of mixed sizes is measured against its own size.
+  stickerWidthMm: true,
+  stickerHeightMm: true,
   // (The line is read with the files, in the same query; `uvLineData` tells a thermos.)
   orderLine: { select: { businessCardLineData: true, uvLineData: true } },
 } as const;
@@ -44,7 +47,7 @@ export async function loadFileMeta(
         try {
           const meta = await readFileMeta(f.fileUrl, f.fileName);
           // A whole sheet prints by the file's own size: with two densities (`dpiXY` has no column) the true one is kept.
-          const wholeSheet = businessCardFileFrame(f.paperType, f.orderLine.businessCardLineData)?.wholeSheet === true;
+          const wholeSheet = businessCardFileFrame(f.paperType, f.orderLine.businessCardLineData, f)?.wholeSheet === true;
           const size = (wholeSheet && meta.dpiXY ? declaredPictureSizeMm(meta) : null) ?? meta;
           const data = {
             sizeBytes: meta.sizeBytes,
@@ -82,7 +85,7 @@ export async function loadFileMeta(
       heightMm: f.heightMm,
       pageCount: f.pageCount,
       metaStatus: f.metaStatus,
-      card: businessCardFileFrame(f.paperType, f.orderLine.businessCardLineData),
+      card: businessCardFileFrame(f.paperType, f.orderLine.businessCardLineData, f),
     };
   }
   return meta;

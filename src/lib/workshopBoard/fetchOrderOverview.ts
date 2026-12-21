@@ -158,6 +158,7 @@ export async function fetchOrderOverview(
     paperType: f.paperType,
     pageCount: f.pageCount,
     orderLineId: f.orderLineId,
+    ...(f.stickerWidthMm != null && f.stickerHeightMm != null ? { stickerWidthMm: f.stickerWidthMm, stickerHeightMm: f.stickerHeightMm } : {}),
   }));
 
   // Staff discussion per line: «Ветка · 3» / «Решено» on the panel's line rows and board cards.

@@ -71,7 +71,7 @@ export async function GET(
           customItemData: true,
           manualUnitPriceMdl: true,
           files: {
-            select: { id: true, fileName: true, copies: true, color: true, paperType: true, pageCount: true },
+            select: { id: true, fileName: true, copies: true, color: true, paperType: true, pageCount: true, stickerWidthMm: true, stickerHeightMm: true },
           },
         },
       },

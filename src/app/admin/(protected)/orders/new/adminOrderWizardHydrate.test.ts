@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isLfFileBatchLine, wizardLineZoneIds, wizardRowFilesForLine } from "./adminOrderWizardHydrate";
 import { UV_LINE_DATA_VERSION } from "@/lib/uv/types";
+import { buildStickerSheetLineData, stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
+import { stickerDraftFromLineData, stickerDraftSizeMm } from "@/lib/stickerSheet/stickerSheetDraft";
+import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
+import { pooledSizesFromStored } from "./stickerPooledRow";
 
 const front = { id: "bbbb", paperType: "business_card_front" } as const;
 const back = { id: "aaaa", paperType: "business_card_back" } as const;
@@ -217,5 +221,68 @@ describe("wizardRowFilesForLine · pooled stickers", () => {
     const r = wizardRowFilesForLine("sticker_sheet", [f("1", "a.png")]);
     expect(r.lfBatchFiles).toBeUndefined();
     expect(r.rowFiles.map((x) => x.id)).toEqual(["1"]);
+  });
+});
+
+describe("pooled stickers of mixed sizes: edit round trip", () => {
+  it("reopens every design with its own size and saves the same line again (sizes, sheets, file columns)", () => {
+    const paper = { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never;
+    const designs = [
+      { name: "m1.png", w: 100, h: 90, copies: 21 },
+      { name: "m2.png", w: 100, h: 90, copies: 21 },
+      { name: "s1.png", w: 70, h: 110, copies: 16 },
+      { name: "t1.png", w: 90, h: 130, copies: 16 },
+    ];
+    const built = buildStickerSheetLineData({
+      paperSnapshot: paper,
+      avgPaperCostPerSheet: null,
+      shape: "rect",
+      widthMm: 100,
+      heightMm: 90,
+      cut: true,
+      format: "A3+",
+      quantityMode: "pieces",
+      quantity: 74,
+      customerType: "retail",
+      pooled: true,
+      designs: designs.map((d) => ({ widthMm: d.w, heightMm: d.h, copies: d.copies })),
+    });
+    if (!built.ok) throw new Error(built.code);
+    // As stored: the files carry their own size (`stickerFileSizeColumns`).
+    const stored = designs.map((d, i) => ({
+      id: `f${i}`,
+      fileName: d.name,
+      paperType: "business_card_front",
+      copies: d.copies,
+      ...stickerFileSizeColumns(built.data, { widthMm: d.w, heightMm: d.h }),
+    }));
+    const data = parseBusinessCardLineData(JSON.parse(JSON.stringify(built.data)))!;
+    const rows = wizardRowFilesForLine("sticker_sheet", [...stored].reverse(), { stickerPooled: data.stickerSheet?.pooled === true });
+    const draft = stickerDraftFromLineData(data)!;
+    const rowSize = stickerDraftSizeMm(draft);
+    const own = pooledSizesFromStored(rows.lfBatchFiles!, rowSize);
+    // The row size is the main one; the others keep theirs.
+    expect(own).toEqual([null, null, { widthMm: 70, heightMm: 110 }, { widthMm: 90, heightMm: 130 }]);
+    // Re-save as the wizard sends it: each file's own size (null = the row's).
+    const again = buildStickerSheetLineData({
+      paperSnapshot: paper,
+      avgPaperCostPerSheet: null,
+      shape: draft.shape,
+      widthMm: rowSize!.widthMm,
+      heightMm: rowSize!.heightMm,
+      cut: draft.cut,
+      format: draft.format,
+      quantityMode: "pieces",
+      quantity: 74,
+      customerType: "retail",
+      pooled: draft.pooled,
+      designs: rows.lfBatchFiles!.map((f, i) => ({ widthMm: own[i]?.widthMm, heightMm: own[i]?.heightMm, copies: f.copies })),
+    });
+    if (!again.ok) throw new Error(again.code);
+    expect(again.data.sheetsUsed).toBe(built.data.sheetsUsed);
+    expect(again.data.stickerSheet?.sizes).toEqual(built.data.stickerSheet?.sizes);
+    expect(rows.lfBatchFiles!.map((f, i) => stickerFileSizeColumns(again.data, own[i]))).toEqual(
+      rows.lfBatchFiles!.map((f) => ({ stickerWidthMm: f.stickerWidthMm, stickerHeightMm: f.stickerHeightMm })),
+    );
   });
 });

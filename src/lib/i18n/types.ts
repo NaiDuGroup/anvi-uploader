@@ -561,6 +561,18 @@ export interface TranslationDictionary {
       filesShowAll: (n: number) => string;
       filesCollapse: string;
       cutTitlePooled: string;
+      /** «Пакет файлов» of mixed sizes. */
+      pooledColSize: string;
+      pooledSizeTitle: string;
+      pooledSizeInvalid: string;
+      pooledAspect: string;
+      mixedSizes: (sizes: string) => string;
+      mixedSizesHint: string;
+      allOneSize: string;
+      widthDefaultMm: string;
+      heightDefaultMm: string;
+      diameterDefaultMm: string;
+      mixedSheetsSummary: (sheets: number) => string;
     };
     /** Sheet line with a staff manual price: shown under the row's total. */
     sheetManualPriceNote: (computedMdl: number | null) => string;
