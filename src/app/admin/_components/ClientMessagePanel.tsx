@@ -1,21 +1,20 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
+import { useState, useRef, useEffect, useCallback, Fragment, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { X, Send, Eye, MessageSquareLock } from "lucide-react";
+import { Loader2, Send, MessageSquareLock } from "lucide-react";
 import { ClientChatIcon, CLIENT_CHAT_TONE } from "@/components/discussions/channelIcons";
 import { loadMentionableStaff } from "@/lib/comments/mentionableStaffClient";
 import { looksLikeInternalNote } from "@/lib/comments/mentions";
 import type { ClientMessageDTO } from "@/lib/clientMessages";
-import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { notifyInboxCountChanged } from "@/lib/comments/inboxEvents";
 import type { AttachmentDTO } from "@/lib/discussions/photos";
-import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
+import { photoPayload } from "@/components/discussions/photoDraftActions";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { ChatLoadingSkeleton } from "@/components/discussions/ChatLoading";
 import {
@@ -29,8 +28,12 @@ import {
 import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
 import { formatClockTime, lastMessageId } from "@/lib/comments/readReceipts";
 import { chatSeenQuery, onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
+import { isTooLong, MESSAGE_MAX_CHARS } from "@/lib/comments/composerDrafts";
+import { refocusIfLost } from "@/lib/dialogStack";
+import { beginSend, endSend, useComposerDraft, useConversationOnScreen } from "@/stores/useDiscussions";
+import { firstNewId, NewDivider, PanelHeader } from "./discussions/PanelParts";
 
-/** Slide-over for the client-facing message channel (separate from internal comments). */
+/** Panel of the client-facing message channel (separate from internal comments). */
 type ClientMessage = Omit<ClientMessageDTO, "createdAt" | "editedAt"> & {
   createdAt: string;
   editedAt: string | null;
@@ -39,48 +42,51 @@ type ClientMessage = Omit<ClientMessageDTO, "createdAt" | "editedAt"> & {
 export default function ClientMessagePanel({
   orderId,
   orderNumber,
+  clientName = null,
   t,
+  stacked,
   onClose,
-  variant = "drawer",
-  headerExtra,
   onLoaded,
   topSlot,
   onMoveToComments,
 }: {
   orderId: string;
-  orderNumber: number;
+  orderNumber: number | null;
+  /** Shown in the header of a phone screen. */
+  clientName?: string | null;
   t: ReturnType<typeof useLanguageStore.getState>["t"];
-  onClose: () => void;
-  /** `inline`: fills its parent (Входящие on desktop) instead of a right-side drawer. */
-  variant?: "drawer" | "inline";
-  /** Extra header controls (e.g. «Открыть заказ»). */
-  headerExtra?: ReactNode;
+  /** Narrow layout (phone / narrow window): back arrow, client in the header. */
+  stacked: boolean;
+  /** Absent = a column of the page («Входящие»), nothing to close. */
+  onClose?: () => void;
   /** After each successful load (the chat is read). */
-  onLoaded?: () => void;
-  /** Shown under the header (Входящие: «О заказе»). */
+  onLoaded?: (lineId: null) => void;
+  /** Shown under the header (narrow layout: the order card). */
   topSlot?: ReactNode;
   /**
-   * «Перенести в комментарии» of the internal-note guard: the page opens the
-   * order's internal comments with this text and these photos in the
-   * composer (the photos are uploaded again there: uploads are bound to one
-   * conversation; the client-chat uploads are deleted). Without it the guard
-   * offers only «send anyway» / cancel.
+   * «Перенести в комментарии» of the internal-note guard: the owner moves the
+   * draft (`moveDraftToComments`) and opens the order's internal comments.
+   * Without it the guard offers only «send anyway» / cancel.
    */
-  onMoveToComments?: (draft: { text: string; files: File[] }) => void;
+  onMoveToComments?: () => void;
 }) {
-  const inline = variant === "inline";
-  useBodyScrollLock(!inline);
+  useConversationOnScreen(orderId, "client");
   const [messages, setMessages] = useState<ClientMessage[]>([]);
   /** When the client first saw the last studio message; null = the client has no cabinet (no line at all). */
   const [receipt, setReceipt] = useState<{ messageId: string; seenAt: string | null } | null>(null);
+  /** The reader's watermark before this visit (first answer only): «Новое» goes above what came later. */
+  const [readBefore, setReadBefore] = useState<{ orderId: string; at: string | null } | null>(null);
   /** The messages on screen, for the next load's `seen` / `through`. */
   const shownRef = useRef<ClientMessage[]>([]);
-  shownRef.current = messages;
+  useEffect(() => {
+    shownRef.current = messages;
+  }, [messages]);
   const lastSeenSentRef = useRef(false);
   /** The first answer arrived: only then «no messages yet» may show (not while loading). */
   const [loadedOnce, setLoadedOnce] = useState(false);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+  /** The unsent message of this chat: kept in the store until it is sent or cleared. */
+  const { draft, update: updateMyDraft, photos, refreshStalePhotos } = useComposerDraft(orderId, "client", t.inbox);
+  const { text, sending } = draft;
   const locale = useLanguageStore((s) => s.locale);
   /** Why the last send failed; the typed text stays in the input. */
   const [sendError, setSendError] = useState<string | null>(null);
@@ -102,20 +108,11 @@ export default function ClientMessagePanel({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const onLoadedRef = useRef(onLoaded);
-  onLoadedRef.current = onLoaded;
-  /** The first load of an order reads it: the «Входящие» counter refreshes once. */
-  const notifiedOrderRef = useRef<string | null>(null);
-
-  // Another order opened in the same panel (Входящие): start clean.
-  const firstOrderRef = useRef(orderId);
   useEffect(() => {
-    if (firstOrderRef.current === orderId) return;
-    firstOrderRef.current = orderId;
-    setMessages([]);
-    setReceipt(null);
-    setLoadedOnce(false);
-    setSendError(null);
-  }, [orderId]);
+    onLoadedRef.current = onLoaded;
+  }, [onLoaded]);
+  /** The first load somebody looked at reads the chat: the «Входящие» counter refreshes once. */
+  const notifiedRef = useRef(false);
 
   const fetchMessages = useCallback(async () => {
     try {
@@ -127,13 +124,16 @@ export default function ClientMessagePanel({
         const data = (await res.json()) as {
           messages: ClientMessage[];
           receipt: { messageId: string; seenAt: string | null } | null;
+          readBefore?: string | null;
         };
         setMessages(data.messages);
         setReceipt(data.receipt);
+        setReadBefore((cur) => (cur?.orderId === orderId ? cur : { orderId, at: data.readBefore ?? null }));
         setLoadedOnce(true);
-        onLoadedRef.current?.();
-        if (notifiedOrderRef.current !== orderId) {
-          notifiedOrderRef.current = orderId;
+        if (!attending) return;
+        onLoadedRef.current?.(null);
+        if (!notifiedRef.current) {
+          notifiedRef.current = true;
           notifyInboxCountChanged();
         }
       }
@@ -161,10 +161,10 @@ export default function ClientMessagePanel({
   // Opens at the newest message and stays there while photos load (unless the reader scrolled up).
   const stick = useStickToBottom(scrollRef, messages.length, orderId);
 
-  const photos = usePhotoDrafts({ orderId, channel: "client", t: t.inbox });
   const [viewer, setViewer] = useState<{ photos: AttachmentDTO[]; index: number } | null>(null);
+  const tooLong = isTooLong(text);
   const canSend =
-    (text.trim().length > 0 || photos.readyCount > 0) && !photos.uploading && !photos.failed && !sending;
+    (text.trim().length > 0 || photos.readyCount > 0) && !tooLong && !photos.uploading && !photos.failed && !sending;
 
   const handleSend = async (opts: { confirmed?: boolean } = {}) => {
     const trimmed = text.trim();
@@ -178,49 +178,57 @@ export default function ClientMessagePanel({
       return;
     }
     setGuardOpen(false);
-    setSending(true);
+    // Kept longer than the server keeps an unsent upload: send the photos up again first.
+    if (refreshStalePhotos()) return;
+    const sent = beginSend(orderId, "client");
+    if (!sent) return;
     setSendError(null);
+    // Sent by the button: on to the next message (no keyboard over the messages on a phone).
+    if (window.matchMedia("(pointer: fine)").matches) requestAnimationFrame(() => refocusIfLost(inputRef.current));
     try {
       const res = await fetch(`/api/orders/${orderId}/messages`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: trimmed,
-          attachments: photos.payload(),
+          text: sent.text.trim(),
+          attachments: photoPayload(sent.photos),
           // Writing = having seen the chat up to its newest message on screen.
           seenThrough: messages.length ? messages[messages.length - 1].createdAt : undefined,
         }),
       });
       if (res.ok) {
+        endSend(orderId, "client", sent, "sent");
         const msg = (await res.json()) as ClientMessage;
         stick.forceNext();
-        setMessages((prev) => [...prev, msg]);
+        // A load may have brought it already.
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
         // Answered: «Входящие» (list + counters) and the nav counter refresh now.
         notifyInboxCountChanged();
-        setText("");
-        photos.clear();
       } else if (res.status === 409) {
+        endSend(orderId, "client", sent, "photosGone");
         setSendError(t.inbox.photoAlreadySent);
-        photos.clear();
       } else {
+        endSend(orderId, "client", sent, "failed");
         setSendError(await friendlyErrorText(res, locale));
       }
     } catch {
+      endSend(orderId, "client", sent, "failed");
       setSendError(await friendlyErrorText(null, locale));
-    } finally {
-      setSending(false);
     }
   };
 
   // «Прочитано клиентом» under the last studio message.
   const receiptMessageId = lastMessageId(messages, (m) => m.isStaff);
 
-  const body = (
+  // New = the client's messages (a colleague's answer is not news here).
+  const newId = firstNewId(
+    messages.map((m) => ({ id: m.id, createdAt: m.createdAt, isOwn: m.isStaff })),
+    readBefore?.orderId === orderId ? { order: readBefore.at } : null,
+  );
+
+  return (
       <div
-        className={cn(
-          "relative flex h-full flex-col bg-white",
-          inline ? "min-h-0 w-full" : "w-full max-w-md shadow-2xl",
-        )}
+        className="relative flex h-full min-h-0 w-full flex-col bg-white"
         {...photos.dropProps}
         data-testid="client-chat-panel"
       >
@@ -228,37 +236,26 @@ export default function ClientMessagePanel({
         {viewer ? (
           <PhotoViewer photos={viewer.photos} index={viewer.index} t={t.inbox} onClose={() => setViewer(null)} />
         ) : null}
-        <div className={cn("flex items-center justify-between gap-2 border-b px-4 py-3", CLIENT_CHAT_TONE.strip)}>
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-center gap-2">
-              <ClientChatIcon className={cn("h-5 w-5 shrink-0", CLIENT_CHAT_TONE.icon)} aria-hidden />
-              <h2 className="truncate font-semibold text-gray-900">
-                {t.admin.clientChat} — #{String(orderNumber).padStart(4, "0")}
-              </h2>
-            </div>
-            {/* Everything here goes to the client — unlike the internal comments. */}
-            <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-emerald-800" data-testid="client-chat-strip">
-              <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              {t.inbox.clientChatStrip}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {headerExtra}
-            {!inline ? (
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={t.inbox.back}
-                className="shrink-0 rounded-lg p-1 text-emerald-800 transition-colors hover:bg-emerald-100"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            ) : null}
-          </div>
-        </div>
+        {/* Everything here goes to the client — unlike the internal comments. */}
+        <PanelHeader
+          Icon={ClientChatIcon}
+          iconClassName={CLIENT_CHAT_TONE.icon}
+          className={CLIENT_CHAT_TONE.strip}
+          orderNumber={orderNumber}
+          name={t.admin.clientChat}
+          clientName={clientName}
+          strip={t.inbox.clientChatStrip}
+          stripTestId="client-chat-strip"
+          stripClassName="font-medium text-emerald-800"
+          stacked={stacked}
+          onClose={onClose}
+          t={t}
+        />
 
         {topSlot}
-        <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4">
+        <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-4">
+          {/* A short talk sits at the bottom, next to the field. */}
+          <span className="mt-auto" aria-hidden />
           {!loadedOnce ? <ChatLoadingSkeleton /> : null}
           {loadedOnce && messages.length === 0 && (
             <p className="py-8 text-center text-sm text-gray-400">
@@ -266,10 +263,9 @@ export default function ClientMessagePanel({
             </p>
           )}
           {messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`flex flex-col ${msg.isStaff ? "items-end" : "items-start"}`}
-            >
+            <Fragment key={msg.id}>
+            {msg.id === newId ? <NewDivider label={t.inbox.newDivider} /> : null}
+            <div className={`flex flex-col ${msg.isStaff ? "items-end" : "items-start"}`}>
               <div className="mb-0.5 flex items-center gap-1.5">
                 <span className="text-[11px] font-medium text-gray-600">
                   {msg.authorName}
@@ -311,6 +307,7 @@ export default function ClientMessagePanel({
                 />
               ) : null}
             </div>
+            </Fragment>
           ))}
         </div>
 
@@ -320,7 +317,7 @@ export default function ClientMessagePanel({
           </p>
         ) : null}
         {photos.drafts.length > 0 || photos.error ? (
-          <div className="border-t px-4 pt-2">
+          <div className="border-t border-gray-200 px-4 pt-2">
             <PhotoDraftStrip drafts={photos.drafts} t={t.inbox} onRemove={photos.remove} onRetry={photos.retry} />
             {photos.error ? (
               <p role="alert" className="pb-1 text-xs text-red-600" data-testid="photo-error">
@@ -352,10 +349,8 @@ export default function ClientMessagePanel({
                   size="sm"
                   autoFocus
                   onClick={() => {
-                    const draft = text.trim();
                     setGuardOpen(false);
-                    setText("");
-                    onMoveToComments({ text: draft, files: photos.takeFiles() });
+                    onMoveToComments();
                   }}
                   className="gap-1"
                 >
@@ -392,7 +387,7 @@ export default function ClientMessagePanel({
             onPaste={photos.onPaste}
             value={text}
             onChange={(e) => {
-              setText(e.target.value);
+              updateMyDraft({ text: e.target.value });
               if (guardOpen) setGuardOpen(false);
             }}
             onKeyDown={(e) => {
@@ -408,25 +403,17 @@ export default function ClientMessagePanel({
             }}
             placeholder={t.inbox.clientChatComposer}
             aria-label={t.inbox.clientChatComposer}
-            maxLength={1000}
+            data-discussion-composer=""
             className={cn(
               "flex-1 rounded-lg border-2 bg-white px-3 py-2 text-sm placeholder:text-gray-500 focus:outline-none focus:ring-1",
               CLIENT_CHAT_TONE.input,
             )}
           />
           <Button size="sm" onClick={() => void handleSend()} disabled={!canSend} aria-label={t.cabinet.messageSend}>
-            <Send className="h-4 w-4" />
+            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </Button>
         </div>
-        <SendBlockedHint reason={photos.blockedReason} className="-mt-2 px-4 pb-2 text-right" />
+        <SendBlockedHint reason={tooLong ? t.inbox.textTooLong(text.trim().length, MESSAGE_MAX_CHARS) : photos.blockedReason} className="-mt-2 px-4 pb-2 text-right" />
       </div>
-  );
-
-  if (inline) return body;
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="absolute inset-0 touch-none bg-black/30" />
-      {body}
-    </div>
   );
 }

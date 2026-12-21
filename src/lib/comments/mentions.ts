@@ -199,6 +199,13 @@ export function insertMention(
   return { text: text.slice(0, start) + insert + rest, caret: start + insert.length };
 }
 
+/** «+ отметить»: an «@» at the caret (with a space before it when it would stick to a word). */
+export function openMentionAt(text: string, caret: number): { text: string; caret: number } {
+  const before = text.slice(0, caret);
+  const insert = before && !/[\s(«"']$/u.test(before) ? " @" : "@";
+  return { text: before + insert + text.slice(caret), caret: caret + insert.length };
+}
+
 /** First ~80 characters of a message for the reply quote. */
 export function replySnippet(text: string, max = 80): string {
   const flat = text.replace(/\s+/g, " ").trim();

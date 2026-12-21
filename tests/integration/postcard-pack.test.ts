@@ -60,7 +60,7 @@ import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardL
 import { lineGroupsFromOrder } from "@/app/admin/_lib/orderLines";
 import { ru } from "@/lib/i18n/ru";
 import { parseOrderEditChanges } from "@/lib/orderEditDiff";
-import { summarizeOrderChanges } from "@/lib/orderHistoryFormat";
+import { describeOrderChanges } from "@/lib/orderHistoryChanges";
 import { postcardPackIssue } from "@/lib/postcard/postcardPackFiles";
 import type { PostcardPackData } from "@/lib/postcard/postcardPack";
 import { cmToPx } from "@/lib/printDimensions";
@@ -359,9 +359,10 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
     expect(after.files).toHaveLength(62);
     expect(consistent(after)).toBeNull();
     const log = await prisma.orderLog.findFirstOrThrow({ where: { orderId, field: "order_structure" }, orderBy: { createdAt: "desc" } });
-    const text = summarizeOrderChanges(parseOrderEditChanges(log.metadata), ru);
-    expect(text).toContain("128 → 130 шт · Пакет карточек: добавлено: 004 - 9.png, 004 - 10.png, изменены обороты (2 макета)");
-    expect(text).not.toContain("файл");
+    const rows = describeOrderChanges(parseOrderEditChanges(log.metadata), ru).flatMap((b) => b.rows);
+    expect(rows.map((x) => [x.title, x.value, x.subs.map((y) => y.text)])).toEqual([
+      ["Открытки и карточки", null, ["было 128 → стало 130 шт", "добавлены макеты 004 - 9.png, 004 - 10.png", "изменены обороты у 2 макетов"]],
+    ]);
     const names = lineGroupsFromOrder({ productType: "postcard", files: after.files, orderLines: [{ ...after.line, files: [] }] as never })[0]!.files.map((f) => f.fileName);
     expect(names.slice(0, 9)).toEqual([...Array.from({ length: 8 }, (_, i) => `001 - ${i + 1}.png`), "001 - 1 back.png"]);
     expect(names.slice(-9)[0]).toBe("004 - 9.png");

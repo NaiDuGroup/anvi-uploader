@@ -51,7 +51,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useOrdersStore } from "@/stores/useOrdersStore";
 import type { SizeValidationResult } from "@/lib/imageDimensions";
 import { getImageDimensions, layoutTarget, validateLayoutSize, type LayoutTarget } from "@/lib/imageDimensions";
-import { layoutSizeProblemText, layoutTargetText } from "@/lib/files/layoutSizeText";
+import { layoutLowDpiNote, layoutSizeProblemText, layoutTargetText } from "@/lib/files/layoutSizeText";
 import type {
   AdminOrderLineInput,
   AdminOrderUpdateLineInput,
@@ -5846,6 +5846,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           {layoutCheck?.unreadable ? (
             <p className="mt-0.5 text-amber-700">{t.admin.newOrderPage.layoutCheckUnreadable}</p>
           ) : null}
+          {layoutCheck && layoutLowDpiNote(layoutCheck, t, locale) ? (
+            <p className="mt-0.5 text-amber-700">{layoutLowDpiNote(layoutCheck, t, locale)}</p>
+          ) : null}
           {layoutCheck && !layoutCheck.ok ? (
             <p className="mt-0.5 text-red-600">
               {layoutSizeProblemText(layoutCheck, t, locale)}
@@ -9310,6 +9313,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           <span className="text-red-600">
                                             {layoutSizeProblemText(mugV, t, locale)}
                                           </span>
+                                        ) : layoutLowDpiNote(mugV, t, locale) ? (
+                                          <span className="text-amber-700">{layoutLowDpiNote(mugV, t, locale)}</span>
                                         ) : (
                                           <span className="font-medium text-green-700">
                                             {t.admin.newOrderPage.layoutCheckOkShort}
@@ -9337,6 +9342,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           <span className="text-red-600">
                                             {layoutSizeProblemText(nbV, t, locale)}
                                           </span>
+                                        ) : layoutLowDpiNote(nbV, t, locale) ? (
+                                          <span className="text-amber-700">{layoutLowDpiNote(nbV, t, locale)}</span>
                                         ) : (
                                           <span className="font-medium text-green-700">
                                             {t.admin.newOrderPage.layoutCheckOkShort}
@@ -9365,6 +9372,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           <span className="text-red-600">
                                             {layoutSizeProblemText(penV, t, locale)}
                                           </span>
+                                        ) : layoutLowDpiNote(penV, t, locale) ? (
+                                          <span className="text-amber-700">{layoutLowDpiNote(penV, t, locale)}</span>
                                         ) : (
                                           <span className="font-medium text-green-700">
                                             {t.admin.newOrderPage.layoutCheckOkShort}

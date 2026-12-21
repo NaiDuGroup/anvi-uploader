@@ -5,6 +5,7 @@ import { X, Download, Printer } from "lucide-react";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import { ThermosLidHint } from "@/components/ThermosLidHint";
 import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
+import { claimEscape } from "@/lib/dialogStack";
 
 interface FileLightboxProps {
   fileId: string;
@@ -35,16 +36,17 @@ export function FileLightbox({ fileId, fileName, onClose }: FileLightboxProps) {
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      // Above everything: a window or a form under the file must not close by the same key.
+      if (claimEscape(e)) onClose();
     },
     [onClose],
   );
 
   useEffect(() => {
-    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     const unlockScroll = lockBodyScroll();
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
       unlockScroll();
     };
   }, [handleKeyDown]);

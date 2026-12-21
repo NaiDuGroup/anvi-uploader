@@ -257,6 +257,28 @@ export function nameInDoc(doc: StudioDoc): string | null {
   return s.layers.some((l) => l.kind === "text" && !l.hidden && l.room != null && l.by === "visitor" && l.text.trim() === "") ? "" : null;
 }
 
+/** The name field of «Дизайн» and the design it stands beside. */
+export interface NameBeside {
+  /** The design's name last seen (`nameInDoc`). */
+  seen: string | null;
+  /** The name the field takes over from the design; null: nothing to take. */
+  take: string | null;
+  /** The name the design has: what a change here replaces (`renameInDoc`). */
+  before: string;
+}
+
+/**
+ * The design's name came later than the step: «Оформление» writes it at low
+ * priority, so on a slow phone «Назад» right after the last letter opened this
+ * step with the name of before. The field follows, unless the customer has
+ * already typed here. Null: nothing new. Pure.
+ */
+export function followDocName(at: NameBeside, live: string | null, typed: string): NameBeside | null {
+  if (live === at.seen) return null;
+  const here: string = typed.trim();
+  return { seen: live, take: here === at.before ? live : at.take, before: live ?? here };
+}
+
 /** The name changed (or wiped out) outside the form: its own field, and the caption that took it. */
 export function renameInDoc(doc: StudioDoc, was: string, now: string): StudioDoc {
   const { name: _name, ...kept } = doc.kept ?? {};

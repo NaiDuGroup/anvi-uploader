@@ -24,6 +24,7 @@ import {
 } from "./orderOverviewAccess";
 import type { WorkshopOrderOverview, WorkshopOrderOverviewLine } from "./orderOverviewTypes";
 import type { WorkshopBoardFile, WorkshopBoardLine } from "./types";
+import { unreadForMeByOrder } from "@/lib/comments/audienceDb";
 import { lineThreadInfoForOrders, loadThreadLines } from "@/lib/comments/threadsDb";
 
 /** Compact history in the panel: the newest entries only. */
@@ -44,7 +45,7 @@ export async function fetchOrderOverview(
   orderId: string,
   user: OverviewUser,
   /**
-   * `inbox`: the «О заказе» card of «Входящие» — any staff role, any order (the
+   * `inbox`: the «О заказе» column beside a discussion — any staff role, any order (the
    * staff discussion of every order is open to all staff), no history. Money
    * stays limited to `canSeeOrderMoney` either way.
    */
@@ -88,14 +89,9 @@ export async function fetchOrderOverview(
   if (!o) return null;
   if (inbox ? !canViewOrderInInboxSummary(user.role) : !canViewOrderInOverview(user.role, o)) return null;
 
-  const [commentCount, unreadCount, usersMap, dtfSettings, logs, threadLines] = await Promise.all([
+  const [commentCount, unreadForMe, usersMap, dtfSettings, logs, threadLines, sentLog] = await Promise.all([
     prisma.comment.count({ where: { orderId: o.id } }),
-    prisma.$queryRaw<Array<{ cnt: bigint }>>`
-      SELECT COUNT(*)::bigint AS cnt
-      FROM comments c
-      LEFT JOIN comment_reads cr ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-      WHERE c.order_id = ${o.id} AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
-    `,
+    unreadForMeByOrder(user, [o.id]),
     getStaffUsersMap(),
     loadDtfSettings(),
     inbox
@@ -108,6 +104,19 @@ export async function fetchOrderOverview(
         }),
     // Product name per line (stock card / snapshot / custom item), as in the discussion labels.
     inbox ? loadThreadLines(o.id) : Promise.resolve([]),
+    inbox && o.sentToWorkshopBy
+      ? prisma.orderLog.findFirst({
+          where: {
+            orderId: o.id,
+            action: "status_changed",
+            newValue: "SENT_TO_WORKSHOP",
+            // Un-marking a printed line brings the status back: not a new hand-over.
+            oldValue: { notIn: ["WORKSHOP_PRINTING", "WORKSHOP_READY"] },
+          },
+          orderBy: { createdAt: "desc" },
+          select: { createdAt: true },
+        })
+      : Promise.resolve(null),
   ]);
   const threadLineById = new Map(threadLines.map((l) => [l.id, l]));
 
@@ -166,7 +175,7 @@ export async function fetchOrderOverview(
     isDealerOrder: o.studioClient?.isDealer === true,
     noPrice: isUnpricedOrder({ price: o.price, ...priceGuardFactsOf(o) }),
     dealerUrgency: adminDealerUrgencyView(o),
-    unreadCommentCount: Number(unreadCount[0]?.cnt ?? 0),
+    unreadCommentCount: unreadForMe.get(o.id)?.comments ?? 0,
     commentCount,
     createdAt: o.createdAt.toISOString(),
     notes: o.notes,
@@ -275,6 +284,7 @@ export async function fetchOrderOverview(
       source: o.source,
       createdByName: raw.createdByName,
       sentToWorkshopByName: raw.sentToWorkshopByName,
+      ...(inbox ? { sentToWorkshopAt: sentLog?.createdAt.toISOString() ?? null } : {}),
       dealerUrgency: raw.dealerUrgency ?? null,
       dealerEditedAt: raw.dealerEditedAt ?? null,
       isDealerOrder: o.studioClient?.isDealer === true,

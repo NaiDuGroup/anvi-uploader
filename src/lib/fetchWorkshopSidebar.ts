@@ -1,3 +1,4 @@
+import { unreadForMeByOrder } from "@/lib/comments/audienceDb";
 import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
 import { priceGuardApplies, priceGuardFactsOf } from "@/lib/orderPriceGuard";
 import { Prisma } from "@prisma/client";
@@ -206,34 +207,19 @@ export async function fetchWorkshopSidebarData(
     queryStatuses = WORKSHOP_SIDEBAR_STATUSES;
   }
 
+  // The order never depends on comments: a new message must not move a card.
   const wsRows = await prisma.$queryRaw<Array<{ id: string }>>`
-    WITH ws_orders AS (
-      SELECT id, is_prio, created_at
-      FROM orders
-      WHERE deleted_at IS NULL
-        AND is_workshop = true
-        AND status = ANY(${queryStatuses})
-        ${searchFilter}
-        ${ownerFilter}
-        ${dateFromFilter}
-        ${dateToFilter}
-        ${needsProcurementFilter}${extraFilter}
-    ),
-    unread_orders AS (
-      SELECT DISTINCT c.order_id
-      FROM comments c
-      JOIN ws_orders wo ON wo.id = c.order_id
-      LEFT JOIN comment_reads cr
-        ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-      WHERE cr.read_at IS NULL OR c.created_at > cr.read_at
-    )
-    SELECT wo.id
-    FROM ws_orders wo
-    LEFT JOIN unread_orders u ON u.order_id = wo.id
-    ORDER BY wo.is_prio DESC,
-             (u.order_id IS NOT NULL) DESC,
-             wo.created_at DESC,
-             wo.id DESC
+    SELECT id
+    FROM orders
+    WHERE deleted_at IS NULL
+      AND is_workshop = true
+      AND status = ANY(${queryStatuses})
+      ${searchFilter}
+      ${ownerFilter}
+      ${dateFromFilter}
+      ${dateToFilter}
+      ${needsProcurementFilter}${extraFilter}
+    ORDER BY is_prio DESC, created_at DESC, id DESC
   `;
 
   const wsIds = wsRows.map((r) => r.id);
@@ -241,7 +227,7 @@ export async function fetchWorkshopSidebarData(
     return { workshopOrders: [] };
   }
 
-  const [orders, commentCounts, unreadRows, usersMap, lineThreadsByOrder] = await Promise.all([
+  const [orders, commentCounts, unreadForMe, usersMap, lineThreadsByOrder] = await Promise.all([
     prisma.order.findMany({
       where: { id: { in: wsIds } },
       select: {
@@ -258,24 +244,13 @@ export async function fetchWorkshopSidebarData(
       where: { orderId: { in: wsIds } },
       _count: { id: true },
     }),
-    prisma.$queryRaw<Array<{ order_id: string; cnt: bigint }>>`
-      SELECT c.order_id, COUNT(*)::bigint AS cnt
-      FROM comments c
-      LEFT JOIN comment_reads cr
-        ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-      WHERE c.order_id = ANY(${wsIds})
-        AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
-      GROUP BY c.order_id
-    `,
+    unreadForMeByOrder(user, wsIds),
     getStaffUsersMap(),
     // «Ветка · N» / «Решено» chips on the ЦЕХ column line cards.
     lineThreadInfoForOrders(wsIds),
   ]);
 
   const totalMap = new Map(commentCounts.map((c) => [c.orderId, c._count.id]));
-  const unreadCounts = new Map(
-    unreadRows.map((r) => [r.order_id, Number(r.cnt)]),
-  );
   const idIndex = new Map(wsIds.map((id, i) => [id, i]));
   orders.sort((a, b) => (idIndex.get(a.id) ?? 0) - (idIndex.get(b.id) ?? 0));
 
@@ -305,7 +280,7 @@ export async function fetchWorkshopSidebarData(
       createdByName: actorName(o.createdBy),
       sentToWorkshopByName: actorName(o.sentToWorkshopBy),
       commentCount: totalMap.get(o.id) ?? 0,
-      unreadCommentCount: unreadCounts.get(o.id) ?? 0,
+      unreadCommentCount: unreadForMe.get(o.id)?.comments ?? 0,
       lineThreads: lineThreadsByOrder.get(o.id),
       comments: [],
       invoiceLinks: uniqueByInvoice(invoiceLineItems).map((li) => ({

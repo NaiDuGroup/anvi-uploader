@@ -4,7 +4,7 @@ import { isThermosUvLine } from "@/lib/uv/thermosLine";
 import { PENS_CATEGORY_CODE } from "@/lib/pen/penVariant";
 import { MUGS_CATEGORY_CODE } from "@/lib/mug/mugVariant";
 import { stickerPreviewFromLineData, stickerSheetPrintLayout, stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
-import { postcardCutPrintLayout, postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu, postcardWorkshopCut } from "@/lib/postcard/postcard";
+import { postcardCutPrintLayout, postcardFinishingRu, postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu, postcardWorkshopCut } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { sheetWorkshopLayout } from "@/lib/sheetProduct/buttCut";
@@ -71,6 +71,7 @@ import { paperLineLabelRu } from "./paperLineLabel";
 import { lineStatusForOrderStatus } from "@/lib/orderLineProductionStatus";
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { layoutAttentionRank } from "@/lib/layoutIssue";
+import type { LineParamKey } from "@/lib/orderEditDiff";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 
 // ─── Raw input shape (from server enriched orders) ────────────────────────────
@@ -721,7 +722,7 @@ function sectionProductType(key: BoardSectionKey): ProductType {
   return key === "uv_dtf" ? "uv_print" : key;
 }
 
-/** Sort lines within a group: prio → unread → line status bucket → createdAt desc */
+/** Sort lines within a group: prio → line status bucket → createdAt desc (comments never move a card) */
 const STATUS_SORT_ORDER: Record<string, number> = {
   SENT_TO_WORKSHOP: 0,
   WORKSHOP_PRINTING: 1,
@@ -749,9 +750,6 @@ function sortLines(lines: WorkshopBoardLine[], now: Date = new Date()): Workshop
       if (d !== 0) return d;
     }
     if (a.isPrio !== b.isPrio) return a.isPrio ? -1 : 1;
-    const aUnread = a.unreadCommentCount > 0 ? 0 : 1;
-    const bUnread = b.unreadCommentCount > 0 ? 0 : 1;
-    if (aUnread !== bUnread) return aUnread - bUnread;
     // The line's own status in the workshop phase (a waiting mug of an order
     // whose banner prints sorts with the waiting work).
     const aSt = STATUS_SORT_ORDER[boardLineStatus(a.status, a.lineStatus)] ?? 99;
@@ -886,7 +884,7 @@ function makeAggregate(lines: WorkshopBoardLine[]): WorkshopBoardAggregate {
  *
  * Groups each `OrderLine` by `productType → material/SKU key`, then sorts
  * groups by descending line count (most work visible first) and lines within
- * each group by prio → unread → status → createdAt.
+ * each group by prio → status → createdAt.
  */
 export interface GroupLinesOptions {
   /** Current DTF film settings; defaults apply when omitted. */
@@ -1107,7 +1105,7 @@ export function sheetFinishingRu(data: {
  */
 export function lineHistorySummary(
   line: RawOrderLine,
-): { name: string; qty: number; optionsKey: string } | null {
+): { name: string; qty: number; optionsKey: string; params: Partial<Record<LineParamKey, string>>; otherOptionsKey: string } | null {
   const facts = extractLineFacts(line);
   if (!facts) return null;
   let name: string;
@@ -1139,5 +1137,86 @@ export function lineHistorySummary(
   }
   // DTF / UV facts carry file ids (replaced files show up as a file change instead).
   const optionsKey = JSON.stringify(rest, (k, v) => (k === "fileId" || k === "fileIds" ? undefined : v));
-  return { name, qty: factsQty(facts), optionsKey };
+  return { name, qty: factsQty(facts), optionsKey, ...lineHistoryParams(facts, line) };
+}
+
+/**
+ * Options of a line that read as words in the order history (sizes, finishing…)
+ * and `otherOptionsKey` for the choices that do not (placement, white layers…).
+ * What only follows from the quantity (sheets, metres, frames, eyelet counts) is
+ * in neither. Values are the board's own texts: no raw keys, no prices.
+ */
+function lineHistoryParams(
+  facts: LineFacts,
+  line: RawOrderLine,
+): { params: Partial<Record<LineParamKey, string>>; otherOptionsKey: string } {
+  const num = (n: number) => String(Math.round(n * 100) / 100);
+  const size = (w: number, h: number) => `${num(w)}×${num(h)}`;
+  const params: Partial<Record<LineParamKey, string>> = {};
+  const set = (key: LineParamKey, value: string | null | undefined) => {
+    const v = value?.trim();
+    if (v) params[key] = v;
+  };
+  let other: unknown = null;
+  switch (facts.kind) {
+    case "lf":
+      set("size", size(facts.data.widthCm, facts.data.heightCm));
+      set("finishing", facts.data.extrasRu?.replace(/ \(\d+ шт\.\)/g, "").replace(/, \d+ рам[а-я]+/g, ""));
+      break;
+    case "sheet_product": {
+      const d = facts.data;
+      const postcard = d.postcard ? parseBusinessCardLineData(line.businessCardLineData)?.postcard : null;
+      if (d.sticker) set("sticker", d.sticker.summaryRu);
+      else if (!d.postcard?.wholeSheet) set("size", size(d.cardTrimWidthCm, d.cardTrimHeightCm));
+      set("finishing", [d.finishingRu, postcard ? postcardFinishingRu(postcard) : null].filter(Boolean).join(" · "));
+      other = { purpose: postcard?.purpose ?? null, wholeSheet: d.postcard?.wholeSheet === true };
+      break;
+    }
+    case "dtf": {
+      const d = facts.data;
+      set("garmentSizes", d.sizes.filter((s) => s.quantity > 0).map((s) => `${s.size} × ${s.quantity}`).join(", "));
+      set("printSize", d.transfers.map((z) => size(z.widthCm, z.heightCm)).join(", "));
+      set("itemColor", d.colorName);
+      set("item", d.clientItemNote);
+      other = {
+        source: d.garmentSource,
+        mode: d.clientMode,
+        kind: d.clientItemKind,
+        zones: d.transfers.map((z) => [z.placement, z.placementNote, z.noPress, z.unplaced]),
+      };
+      break;
+    }
+    case "uv": {
+      const d = facts.data;
+      set("printSize", d.zones.map((z) => size(z.widthCm, z.heightCm)).join(", "));
+      set("item", d.clientItemDescription);
+      if (d.clientItemWidthCm != null && d.clientItemHeightCm != null) set("size", size(d.clientItemWidthCm, d.clientItemHeightCm));
+      other = {
+        notes: d.clientItemNotes,
+        zones: d.zones.map((z) => [z.placement, z.placementLabel, z.whiteLayers, z.varnish, z.primer]),
+      };
+      break;
+    }
+    case "sublimation": {
+      const d = facts.data;
+      if (d.source === "client") {
+        set("size", d.sizeLabel?.replace(/ см$/, ""));
+        set("item", d.itemName.replace(/^изделие клиента: /, ""));
+      }
+      other = { notes: d.clientItemNotes, component: d.componentName };
+      break;
+    }
+    case "paper":
+      if (facts.data.color === "color" || facts.data.color === "bw") set("colorMode", facts.data.color);
+      break;
+    case "custom":
+      set("comment", facts.data.comment);
+      break;
+    // Mugs, notebooks, pens: the product name says it all.
+    case "mug":
+    case "notebook":
+    case "pen":
+      break;
+  }
+  return { params, otherOptionsKey: JSON.stringify(other) };
 }

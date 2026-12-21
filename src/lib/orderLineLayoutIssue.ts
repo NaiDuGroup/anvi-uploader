@@ -19,6 +19,7 @@ import { repointPostcardPack } from "@/lib/postcard/postcardPackFiles";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { assertLineArtwork } from "@/lib/files/lineArtworkServer";
 import type { ArtworkCheckOptions, LineArtworkSource } from "@/lib/files/lineArtwork";
+import { replacementMinDpi } from "@/lib/files/lineArtwork";
 import { OWNER_REPLACE_ARCHIVE_REASON, ownerLineFileBlockReason } from "@/lib/ownerLineFileReplace";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 
@@ -632,7 +633,10 @@ async function assertArtworkFits(
     const replaced = fileId ? line.files.find((f) => f.id === fileId) : line.files.length === 1 ? line.files[0] : undefined;
     // Which file goes is refused later (gone, or not named on a line with several): nothing to measure against.
     if (!replaced && line.files.length > 0) return;
-    return assertLineArtwork(line, files.map((f) => ({ ...f, paperType: replaced?.paperType })), opts);
+    return assertLineArtwork(line, files.map((f) => ({ ...f, paperType: replaced?.paperType })), {
+      ...opts,
+      minDpi: replacementMinDpi(line.productType),
+    });
   }
   const lf = parseLargeFormatLineData(line.largeFormatLineData);
   if (!lf) return;

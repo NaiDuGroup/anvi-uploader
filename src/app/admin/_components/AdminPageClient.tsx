@@ -50,7 +50,6 @@ import { LibraryCompletionHint, type LibraryHintOrder } from "@/app/admin/_compo
 import { LIBRARY_HINT_STATUSES, libraryHintCandidateIds } from "@/lib/library/libraryHint";
 import { isShopOrder, ShopAutoNotes, ShopOrderBadge, ShopOrderRow } from "@/app/admin/_components/ShopOrderPanel";
 import { shopOrderEditBlock, splitShopOrderNotes } from "@/lib/shop/orderFlags";
-import { playNotificationSound } from "@/lib/notificationSound";
 import {
   RefreshCw,
   Search,
@@ -60,14 +59,12 @@ import {
   FileText,
   StickyNote,
   X,
-  MessageCircle,
   Send,
   Plus,
   Trash2,
   User,
   ChevronDown,
   Check,
-  CheckCheck,
   Flame,
   PanelRightClose,
   PanelRightOpen,
@@ -145,7 +142,9 @@ import type { LayoutIssueReason } from "@/lib/layoutIssue";
 import { DealerEditedBadge } from "./DealerEditedBadge";
 import { MentionChip } from "./MentionChip";
 import { LineThreadChip } from "./commentThreads/ThreadParts";
-import { onLineThreadsChanged, onOpenLineThread, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
+import { onLineThreadsChanged, requestOpenLineThread } from "@/lib/comments/openThreadEvent";
+import { useDiscussions } from "@/stores/useDiscussions";
+import { DiscussionCountBadge } from "./discussions/CountBadge";
 import { DealerOrderBadge, NoPriceOrderBadge } from "./DealerOrderBadge";
 import { listRowAwaitsPrice, orderStatusRequiresPrice } from "@/lib/orderPriceGuard";
 import { DealerUrgencyBadge, DealerUrgencyWaiveContext } from "./DealerUrgencyBadge";
@@ -153,10 +152,6 @@ import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
 import type { IssueReasonKey } from "../_lib/constants";
 
 const IssueReasonModal = dynamic(() => import("./IssueReasonModal"), { ssr: false });
-const CommentPanel = dynamic(() => import("./CommentPanel"), { ssr: false });
-const ClientMessagePanel = dynamic(() => import("./ClientMessagePanel"), {
-  ssr: false,
-});
 const DeleteConfirmModal = dynamic(() => import("./DeleteConfirmModal"), { ssr: false });
 const HistoryPanel = dynamic(() => import("./HistoryPanel"), { ssr: false });
 const LayoutIssueModal = dynamic(() => import("./LayoutIssueModal"), { ssr: false });
@@ -198,6 +193,7 @@ function AdminOrderSearch({
       />
       <Input
         ref={inputRef}
+        data-unsaved="ignore"
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -337,7 +333,6 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const setCreatedByFilter = useOrdersStore((s) => s.setCreatedByFilter);
   const setClientFilter = useOrdersStore((s) => s.setClientFilter);
   const setIncludeWorkshopOrders = useOrdersStore((s) => s.setIncludeWorkshopOrders);
-  const markAllCommentsRead = useOrdersStore((s) => s.markAllCommentsRead);
 
   const { t, locale } = useLanguageStore();
   const router = useRouter();
@@ -354,27 +349,18 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     tableTopRef.current?.scrollIntoView({ behavior: "instant", block: "start" });
   }, [rawSetPage]);
   const [issueOrderId, setIssueOrderId] = useState<string | null>(null);
-  const [commentOrderId, setCommentOrderIdRaw] = useState<string | null>(null);
-  /** Thread the comment panel opens on (a line's «Ветка» chip); null = «Весь заказ». */
-  const [commentLineId, setCommentLineId] = useState<string | null>(null);
   /**
-   * Draft moved from the client chat («Перенести в комментарии»): kept until it
-   * is sent or cleared, even if the comments are closed meanwhile.
+   * Comments / client chat open in the shell's wide window over the list
+   * (`DiscussionHost`): the page only asks for it and refreshes when it closes.
    */
-  const [commentDraft, setCommentDraft] = useState<{ orderId: string; text: string; files: File[] } | null>(null);
-  const draftFor = (id: string) => (commentDraft?.orderId === id ? commentDraft : null);
-  const setCommentOrderId = useCallback((id: string | null) => {
-    setCommentLineId(null);
-    setCommentOrderIdRaw(id);
+  const discussionOpen = useDiscussions((d) => d.target !== null);
+  const openDiscussion = useCallback((orderId: string, channel: "comments" | "client") => {
+    const st = useOrdersStore.getState();
+    const order = st.orders.find((o) => o.id === orderId) ?? st.workshopOrders.find((o) => o.id === orderId);
+    useDiscussions.getState().open({ orderId, orderNumber: order?.orderNumber ?? null, channel, lineId: null });
   }, []);
-  useEffect(
-    () =>
-      onOpenLineThread((d) => {
-        setCommentOrderIdRaw(d.orderId);
-        setCommentLineId(d.lineId);
-      }),
-    [],
-  );
+  const openComments = useCallback((id: string) => openDiscussion(id, "comments"), [openDiscussion]);
+  const openClientChat = useCallback((id: string) => openDiscussion(id, "client"), [openDiscussion]);
   // The comment panel changed a line thread (message / resolve / reopen): line chips follow at once.
   useEffect(
     () =>
@@ -384,9 +370,6 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
         useOrdersStore.setState((s) => ({ orders: patch(s.orders), workshopOrders: patch(s.workshopOrders) }));
       }),
     [],
-  );
-  const [clientChatOrderId, setClientChatOrderId] = useState<string | null>(
-    null,
   );
   const [historyOrderId, setHistoryOrderId] = useState<string | null>(null);
   const pollingInFlightRef = useRef(false);
@@ -507,7 +490,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   // the database sleep. Resuming refreshes once right away.
   const ordersPollingEnabled =
     pathname === "/admin/orders" &&
-    !(commentOrderId || clientChatOrderId || historyOrderId || issueOrderId);
+    !(discussionOpen || historyOrderId || issueOrderId);
   const pollOrders = useCallback(() => {
     if (pollingInFlightRef.current) return;
     pollingInFlightRef.current = true;
@@ -630,79 +613,13 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     extraFilters,
   ]);
 
-  const commentOrderIdRef = useRef(commentOrderId);
-  commentOrderIdRef.current = commentOrderId;
-  const clientChatOrderIdRef = useRef(clientChatOrderId);
-  clientChatOrderIdRef.current = clientChatOrderId;
-  const prevUnreadRef = useRef<number | null>(null);
-  const [headerBounce, setHeaderBounce] = useState(false);
-  const [toast, setToast] = useState<{ orderId: string; orderNumber: number } | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const totalUnread = useMemo(
-    () =>
-      orders.reduce(
-        (sum, o) => sum + o.unreadCommentCount + o.unreadClientMessageCount,
-        0,
-      ),
-    [orders],
-  );
-
+  // The discussion window closed: its order was read / answered. A silent refresh keeps the
+  // scroll, the page and the filters.
+  const discussionWasOpen = useRef(false);
   useEffect(() => {
-    if (prevUnreadRef.current !== null && totalUnread > prevUnreadRef.current) {
-      playNotificationSound();
-      setHeaderBounce(true);
-      setTimeout(() => setHeaderBounce(false), 2000);
-
-      // Never about an order whose discussion / chat is open (it is being read right there),
-      // and not while any panel is open: on a phone the toast would cover its header.
-      const panelOpen = commentOrderIdRef.current !== null || clientChatOrderIdRef.current !== null;
-      const unreadOrder = panelOpen
-        ? undefined
-        : orders.find((o) => o.unreadCommentCount > 0 || o.unreadClientMessageCount > 0);
-      if (unreadOrder) {
-        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-        setToast({ orderId: unreadOrder.id, orderNumber: unreadOrder.orderNumber });
-        toastTimerRef.current = setTimeout(() => setToast(null), 5000);
-      }
-    }
-    prevUnreadRef.current = totalUnread;
-  }, [totalUnread, orders]);
-
-  useEffect(() => {
-    return () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); };
-  }, []);
-
-  /** Hide the «Новый комментарий» toast (a panel opened, everything was marked read). */
-  const dismissToast = useCallback(() => {
-    setToast(null);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-  }, []);
-  // A discussion / chat panel opened: the toast must not cover its header.
-  useEffect(() => {
-    if (commentOrderId || clientChatOrderId) dismissToast();
-  }, [commentOrderId, clientChatOrderId, dismissToast]);
-  // Nothing unread any more (e.g. «Отметить всё прочитанным»): the toast is stale.
-  useEffect(() => {
-    if (totalUnread === 0) dismissToast();
-  }, [totalUnread, dismissToast]);
-
-  const scrollToFirstUnread = useCallback(() => {
-    const firstUnread = orders.find(
-      (o) => o.unreadCommentCount > 0 || o.unreadClientMessageCount > 0,
-    );
-    if (!firstUnread) return;
-    // Table row on desktop, card on phones — whichever is actually rendered.
-    const row = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        `tr[data-order-id="${firstUnread.id}"], li[data-order-id="${firstUnread.id}"]`,
-      ),
-    ).find((el) => el.offsetParent !== null);
-    if (row) {
-      row.scrollIntoView({ behavior: "smooth", block: "center" });
-      row.classList.add("ring-2", "ring-blue-400", "ring-offset-1");
-      setTimeout(() => row.classList.remove("ring-2", "ring-blue-400", "ring-offset-1"), 2000);
-    }
-  }, [orders]);
+    if (discussionWasOpen.current && !discussionOpen) fetchOrders(true).catch(() => {});
+    discussionWasOpen.current = discussionOpen;
+  }, [discussionOpen, fetchOrders]);
 
   // Workshop has studio-admin parity — use the full admin orders UI (not the
   // restricted workshop-only table). Role badge stays "Цех" in the shell.
@@ -714,18 +631,6 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   useEffect(() => {
     setIncludeWorkshopOrders(includeWorkshop);
   }, [includeWorkshop, setIncludeWorkshopOrders]);
-
-  const commentOrder = commentOrderId
-    ? (orders.find((o) => o.id === commentOrderId)
-      ?? workshopOrders.find((o) => o.id === commentOrderId)
-      ?? null)
-    : null;
-
-  const clientChatOrder = clientChatOrderId
-    ? (orders.find((o) => o.id === clientChatOrderId)
-      ?? workshopOrders.find((o) => o.id === clientChatOrderId)
-      ?? null)
-    : null;
 
   // «Нужен макет» lines met by an order-level status write (kept, or the write refused).
   const { notice: statusNotice, show: showStatusNotice, hide: hideStatusNotice } = useStatusWriteNotice();
@@ -969,32 +874,6 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
               <RefreshCw className={`h-4 w-4 ${loading || searching ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline">{t.common.refresh}</span>
             </Button>
-            {totalUnread > 0 && (
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={scrollToFirstUnread}
-                  className={`flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-2.5 py-1.5 max-sm:min-h-10 text-blue-700 hover:bg-blue-100 hover:border-blue-400 transition-colors cursor-pointer ${
-                    headerBounce ? "animate-bounce" : "animate-pulse"
-                  }`}
-                  title={t.admin.unreadComments}
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span className="text-sm font-bold">{totalUnread}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    dismissToast();
-                    void markAllCommentsRead();
-                  }}
-                  className="flex items-center justify-center rounded-lg border border-blue-200 bg-blue-50 p-1.5 max-sm:h-10 max-sm:w-10 text-blue-500 hover:bg-blue-100 hover:border-blue-300 hover:text-blue-700 transition-colors cursor-pointer"
-                  title={t.admin.markAllRead}
-                >
-                  <CheckCheck className="h-4 w-4" />
-                </button>
-              </div>
-            )}
           </div>
         </div>
         {layoutIssueOrders.length > 0 && (
@@ -1104,8 +983,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
               t={t}
               orderSaving={orderSaving}
               onStatusChange={handleStatusChange}
-              onComment={setCommentOrderId}
-              onClientChat={setClientChatOrderId}
+              onComment={openComments}
+              onClientChat={openClientChat}
               onHistory={setHistoryOrderId}
               onTogglePrio={handleTogglePrio}
               onTogglePaid={handleTogglePaid}
@@ -1290,8 +1169,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   t={t}
                   orderSaving={orderSaving}
                   onStatusChange={handleStatusChange}
-                  onComment={setCommentOrderId}
-                  onClientChat={setClientChatOrderId}
+                  onComment={openComments}
+                  onClientChat={openClientChat}
                   onHistory={setHistoryOrderId}
                   onTogglePrio={handleTogglePrio}
                   onTogglePaid={handleTogglePaid}
@@ -1342,7 +1221,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   <WorkshopSidebar
                     orders={workshopOrders}
                     t={t}
-                    onComment={setCommentOrderId}
+                    onComment={openComments}
                     onTogglePrio={handleTogglePrio}
                     orderSaving={orderSaving}
                   />
@@ -1355,7 +1234,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
                   <WorkshopSidebar
                     orders={workshopOrders}
                     t={t}
-                    onComment={setCommentOrderId}
+                    onComment={openComments}
                     onTogglePrio={handleTogglePrio}
                     orderSaving={orderSaving}
                   />
@@ -1375,45 +1254,6 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
           }
           onConfirm={handleConfirmIssue}
           onClose={() => setIssueOrderId(null)}
-        />
-      )}
-
-      {commentOrderId && commentOrder && (
-        <CommentPanel
-          key={`${commentOrderId}:${commentLineId ?? ""}`}
-          orderId={commentOrderId}
-          orderNumber={commentOrder.orderNumber}
-          initialLineId={commentLineId}
-          initialText={draftFor(commentOrderId)?.text ?? ""}
-          initialFiles={draftFor(commentOrderId)?.files}
-          onInitialFilesTaken={() => setCommentDraft((d) => (d ? { ...d, files: [] } : d))}
-          onTextChange={(text) =>
-            setCommentDraft((d) => (d && d.orderId === commentOrderId ? (text.trim() ? { ...d, text } : null) : d))
-          }
-          t={t}
-          onClose={() => {
-            setCommentOrderId(null);
-            // Background refresh is enough here: avoid full-list loading flash.
-            fetchOrders(true).catch(() => {});
-          }}
-        />
-      )}
-
-      {clientChatOrderId && clientChatOrder && (
-        <ClientMessagePanel
-          orderId={clientChatOrderId}
-          orderNumber={clientChatOrder.orderNumber}
-          t={t}
-          onClose={() => {
-            setClientChatOrderId(null);
-            fetchOrders(true).catch(() => {});
-          }}
-          onMoveToComments={(draft) => {
-            const id = clientChatOrderId;
-            setClientChatOrderId(null);
-            setCommentDraft({ orderId: id, text: draft.text, files: draft.files });
-            setCommentOrderId(id);
-          }}
         />
       )}
 
@@ -1443,45 +1283,6 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
       {libraryHint ? (
         <LibraryCompletionHint key={libraryHint.orderId} order={libraryHint} onClose={closeLibraryHint} />
       ) : null}
-
-      {toast && !commentOrderId && !clientChatOrderId && (
-        <div className="fixed top-4 right-4 max-sm:left-4 z-[60] flex items-center gap-3 rounded-xl border border-blue-200 bg-white px-4 py-3 shadow-lg">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100">
-            <MessageCircle className="h-4 w-4 text-blue-600" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-gray-900">
-              {t.admin.newCommentToast}
-            </p>
-            <p className="text-xs text-gray-500">
-              {t.admin.order} #{String(toast.orderNumber).padStart(4, "0")}
-            </p>
-          </div>
-          <Button
-            size="sm"
-            type="button"
-            onClick={() => {
-              const tid = toast.orderId;
-              setToast(null);
-              if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-              setCommentOrderId(tid);
-            }}
-            className="ml-1 h-7 px-2 text-xs"
-          >
-            {t.admin.viewComments}
-          </Button>
-          <button
-            type="button"
-            onClick={() => {
-              setToast(null);
-              if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-            }}
-            className="ml-1 rounded-lg p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
 
       {layoutIssueRef && (
         <LayoutIssueModal
@@ -2332,9 +2133,7 @@ function AdminOrderCard({
     ? "border-amber-200 border-l-4 border-l-amber-400 bg-amber-50/60"
     : order.isPrio
     ? "border-red-200 bg-red-50/70"
-    : order.unreadCommentCount > 0
-      ? "border-blue-300 unread-row"
-      : order.status === "DELIVERED"
+    : order.status === "DELIVERED"
         ? "border-green-200 bg-green-50/40"
         : order.needsProcurement
           ? "border-stone-300 bg-stone-200/40 text-gray-700"
@@ -2543,23 +2342,14 @@ function AdminOrderCard({
           className={cn(
             "relative inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors",
             order.unreadCommentCount > 0
-              ? "border-blue-300 bg-blue-50 text-blue-700"
+              ? "border-red-200 bg-white text-blue-700 hover:bg-gray-50"
               : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50",
           )}
           title={t.inbox.internalCommentsTitle}
           aria-label={t.inbox.internalCommentsTitle}
         >
           <InternalCommentsIcon className="h-4 w-4" aria-hidden />
-          {order.commentCount > 0 && (
-            <span
-              className={cn(
-                "min-w-[18px] rounded-full px-1 text-[10px] font-bold leading-[18px]",
-                order.unreadCommentCount > 0 ? "bg-red-500 text-white" : "bg-gray-200 text-gray-600",
-              )}
-            >
-              {order.unreadCommentCount > 0 ? order.unreadCommentCount : order.commentCount}
-            </span>
-          )}
+          <DiscussionCountBadge unread={order.unreadCommentCount} total={order.commentCount} corner={false} />
           {order.hasUnseenMention ? <MentionChip t={t} /> : null}
         </button>
         <button
@@ -2567,24 +2357,13 @@ function AdminOrderCard({
           onClick={() => onClientChat(order.id)}
           className={cn(
             "relative inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition-colors",
-            order.unreadClientMessageCount > 0
-              ? "border-emerald-400 bg-emerald-50 text-emerald-800"
-              : "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50",
+            "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50",
           )}
           title={t.admin.clientChatButton}
           aria-label={t.admin.clientChatButton}
         >
           <ClientChatIcon className="h-4 w-4" aria-hidden />
-          {order.clientMessageCount > 0 && (
-            <span
-              className={cn(
-                "min-w-[18px] rounded-full px-1 text-[10px] font-bold leading-[18px]",
-                order.unreadClientMessageCount > 0 ? "bg-emerald-600 text-white" : "bg-gray-200 text-gray-600",
-              )}
-            >
-              {order.unreadClientMessageCount > 0 ? order.unreadClientMessageCount : order.clientMessageCount}
-            </span>
-          )}
+          <DiscussionCountBadge unread={order.unreadClientMessageCount} total={order.clientMessageCount} corner={false} />
         </button>
         {!isWorkshop && (
         <button
@@ -2793,9 +2572,7 @@ const OrderTable = memo(function OrderTable({
                     ? "bg-amber-50/60 hover:bg-amber-50 border-l-4 border-l-amber-400"
                     : order.isPrio
                     ? "bg-red-50/60 hover:bg-red-50 border-l-3 border-l-red-400"
-                    : order.unreadCommentCount > 0
-                      ? "unread-row border-l-4 border-l-blue-500 shadow-[inset_0_0_0_1px_rgba(59,130,246,0.15)]"
-                      : order.status === "DELIVERED"
+                    : order.status === "DELIVERED"
                         ? "bg-green-50/40 opacity-60 hover:opacity-100 transition-opacity"
                         : order.needsProcurement
                           ? "bg-stone-200/45 text-gray-700 border-l-[3px] border-l-stone-500/35 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.4)] hover:bg-stone-200/60"
@@ -2813,56 +2590,29 @@ const OrderTable = memo(function OrderTable({
                     <span className="font-mono text-sm font-semibold">
                       #{String(order.orderNumber).padStart(4, "0")}
                     </span>
-                    {/* Chat indicators stay together on one line next to the number (the red
-                        badge is the unread count; the old blue unread-count chip duplicated it). */}
+                    {/* Chat indicators stay together on one line next to the number. */}
                     <span className="inline-flex shrink-0 items-center gap-0.5">
                       <button
                         type="button"
                         onClick={() => onComment(order.id)}
-                        className={`relative p-1 rounded transition-colors ${
-                          order.unreadCommentCount > 0
-                            ? "hover:bg-blue-100 animate-bounce"
-                            : "hover:bg-gray-100"
-                        }`}
+                        className="relative rounded p-1 transition-colors hover:bg-gray-100"
                         title={t.inbox.internalCommentsTitle}
                         aria-label={t.inbox.internalCommentsTitle}
                       >
                         <InternalCommentsIcon className={`w-4 h-4 ${
                           order.unreadCommentCount > 0 ? "text-blue-600" : "text-gray-400"
                         }`} />
-                        {order.commentCount > 0 && (
-                          <span className={`absolute -top-1 -right-1 text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1 ${
-                            order.unreadCommentCount > 0
-                              ? "bg-red-500 text-white animate-pulse"
-                              : "bg-gray-200 text-gray-600"
-                          }`}>
-                            {order.unreadCommentCount > 0 ? order.unreadCommentCount : order.commentCount}
-                          </span>
-                        )}
+                        <DiscussionCountBadge unread={order.unreadCommentCount} total={order.commentCount} />
                       </button>
                       <button
                         type="button"
                         onClick={() => onClientChat(order.id)}
-                        className={`relative p-1 rounded transition-colors ${
-                          order.unreadClientMessageCount > 0
-                            ? "hover:bg-emerald-100 animate-bounce"
-                            : "hover:bg-gray-100"
-                        }`}
+                        className="relative rounded p-1 transition-colors hover:bg-gray-100"
                         title={t.admin.clientChatButton}
                         aria-label={t.admin.clientChatButton}
                       >
-                        <ClientChatIcon className={`w-4 h-4 ${
-                          order.unreadClientMessageCount > 0 ? "text-emerald-700" : "text-emerald-600"
-                        }`} />
-                        {order.clientMessageCount > 0 && (
-                          <span className={`absolute -top-1 -right-1 text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1 ${
-                            order.unreadClientMessageCount > 0
-                              ? "bg-emerald-600 text-white animate-pulse"
-                              : "bg-gray-200 text-gray-600"
-                          }`}>
-                            {order.unreadClientMessageCount > 0 ? order.unreadClientMessageCount : order.clientMessageCount}
-                          </span>
-                        )}
+                        <ClientChatIcon className="h-4 w-4 text-emerald-600" />
+                        <DiscussionCountBadge unread={order.unreadClientMessageCount} total={order.clientMessageCount} />
                       </button>
                       {order.hasUnseenMention ? <MentionChip t={t} className="ml-0.5" /> : null}
                     </span>
@@ -3080,9 +2830,7 @@ const OrderTable = memo(function OrderTable({
                 rowClass={
                   order.isPrio
                     ? "bg-red-50/60"
-                    : order.unreadCommentCount > 0
-                      ? "unread-row"
-                      : order.status === "DELIVERED"
+                    : order.status === "DELIVERED"
                         ? "bg-green-50/40 opacity-60"
                         : ""
                 }
@@ -3167,9 +2915,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               ? "border-amber-200 border-l-4 border-l-amber-400 bg-amber-50/60"
               : order.isPrio
               ? "border-red-200 bg-red-50/70"
-              : order.unreadCommentCount > 0
-                ? "border-blue-300 unread-row"
-                : order.status === "DELIVERED"
+              : order.status === "DELIVERED"
                   ? "border-green-200 bg-green-50/40 opacity-60 hover:opacity-100"
                   : order.needsProcurement
                     ? "border-stone-300 bg-stone-200/40 text-gray-700 hover:bg-stone-200/55"
@@ -3280,26 +3026,14 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               <button
                 type="button"
                 onClick={() => onComment(order.id)}
-                className={`relative p-1 max-sm:p-2.5 rounded transition-colors ${
-                  order.unreadCommentCount > 0
-                    ? "hover:bg-blue-100 animate-bounce"
-                    : "hover:bg-gray-100"
-                }`}
+                className="relative rounded p-1 transition-colors hover:bg-gray-100 max-sm:p-2.5"
                 title={t.inbox.internalCommentsTitle}
                 aria-label={t.inbox.internalCommentsTitle}
               >
                 <InternalCommentsIcon className={`w-4 h-4 ${
                   order.unreadCommentCount > 0 ? "text-blue-600" : "text-gray-400"
                 }`} />
-                {order.commentCount > 0 && (
-                  <span className={`absolute -top-1 -right-1 text-[9px] font-bold rounded-full min-w-[16px] h-4 flex items-center justify-center px-1 ${
-                    order.unreadCommentCount > 0
-                      ? "bg-red-500 text-white animate-pulse"
-                      : "bg-gray-200 text-gray-600"
-                  }`}>
-                    {order.unreadCommentCount > 0 ? order.unreadCommentCount : order.commentCount}
-                  </span>
-                )}
+                <DiscussionCountBadge unread={order.unreadCommentCount} total={order.commentCount} />
               </button>
             </div>
           </div>

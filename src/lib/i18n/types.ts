@@ -920,8 +920,10 @@ export interface TranslationDictionary {
     layoutValidation: {
       /** Sizes are «5 × 0,6 см»; `actual` is the file's size at the same `dpi` (`layoutSizeProblemText`). */
       sizeMismatch: (needed: string, dpi: number, actual: string) => string;
-      /** Right proportions, too few dots: the dpi it gives at the needed size. */
-      sizeLowDpi: (needed: string, dpi: number, fileDpi: number) => string;
+      /** Right proportions, under the lowest dpi we take: refused. `fileDpi` is what it gives at the needed size. */
+      sizeLowDpi: (needed: string, dpi: number, minDpi: number, fileDpi: number) => string;
+      /** Right proportions, enough dots to print but fewer than needed: a warning, the layout passes. */
+      lowDpiNote: (needed: string, fileDpi: number) => string;
       /** The file is not a picture we can measure (a PDF, a broken file). */
       sizeUnreadable: (needed: string, dpi: number) => string;
       requiredSizeHint: (needed: string, dpi: number) => string;
@@ -1529,10 +1531,6 @@ export interface TranslationDictionary {
     prio: string;
     prioOn: string;
     prioOff: string;
-    unreadComments: string;
-    markAllRead: string;
-    newCommentToast: string;
-    viewComments: string;
     price: string;
     pricePlaceholder: string;
     currency: string;

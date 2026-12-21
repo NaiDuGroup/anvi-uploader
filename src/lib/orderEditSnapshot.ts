@@ -10,6 +10,7 @@ import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLine
 import { isSublimationFilePaperType, SUBLIMATION_FILE_PAPER_TYPE } from "@/lib/sublimation/sublimationConstants";
 import type { OrderLineHistorySnapshot } from "@/lib/orderEditDiff";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
+import { sortPostcardPackFiles } from "@/lib/postcard/postcardPackFiles";
 import { postcardPackSnapshot } from "@/lib/postcard/postcardPackHistory";
 import { notebookLineTwoSided } from "@/lib/notebook/notebookSides";
 import { printSideFromPaperType } from "@/lib/printSides";
@@ -29,10 +30,8 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
     line.productType === "large_format_print"
       ? lfLineCanvasEdge(parseLargeFormatLineData((line as { largeFormatLineData?: unknown }).largeFormatLineData))
       : null;
-  const pack =
-    line.productType === "postcard"
-      ? parseBusinessCardLineData((line as { businessCardLineData?: unknown }).businessCardLineData)?.postcard?.pack
-      : undefined;
+  const cardData = line.productType === "postcard" ? parseBusinessCardLineData((line as { businessCardLineData?: unknown }).businessCardLineData) : null;
+  const pack = cardData?.postcard?.pack;
   const summary = lineHistorySummary(line as unknown as RawOrderLine);
   const fileKey = (f: DbLineLike["files"][number]) => `${f.fileUrl}·${f.color}·${sublimation && isSublimationFilePaperType(f.paperType) ? SUBLIMATION_FILE_PAPER_TYPE : (f.paperType ?? "")}`;
   const filesKey = line.files.map(fileKey).sort().join("|");
@@ -42,7 +41,8 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
     name: summary?.name ?? null,
     qty: summary?.qty ?? null,
     filesKey,
-    files: line.files.map((f) => ({
+    // An added / removed pack names its first files: in its own order.
+    files: (pack ? sortPostcardPackFiles(line.files, cardData) : line.files).map((f) => ({
       key: fileKey(f),
       name: f.fileName,
       copies: f.copies,
@@ -51,6 +51,7 @@ export function orderLineHistorySnapshot(line: DbLineLike): OrderLineHistorySnap
       side: printSideFromPaperType(f.paperType),
     })),
     optionsKey: summary?.optionsKey ?? null,
+    ...(summary ? { params: summary.params, otherOptionsKey: summary.otherOptionsKey } : {}),
     ...(canvasEdge ? { canvasEdge } : {}),
     ...(pack ? { pack: postcardPackSnapshot(pack, line.files) } : {}),
     ...(sublimation ? { sides: sublimation.sides === 2 ? (2 as const) : (1 as const) } : {}),

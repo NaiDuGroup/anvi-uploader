@@ -33,13 +33,22 @@ export async function syncCommentMentions(db: Tx, commentId: string, userIds: re
   }
 }
 
-/** The user opened the order's thread: every mention of them there is seen. */
-export async function markOrderMentionsSeen(orderId: string, userId: string): Promise<number> {
-  const res = await prisma.commentMention.updateMany({
-    where: { userId, seenAt: null, comment: { orderId } },
-    data: { seenAt: new Date() },
-  });
-  return res.count;
+/**
+ * The user has read ALL the order's comments up to `readAt` (seen in «Весь
+ * заказ», or marked in bulk). A slow older answer never moves it back. One line
+ * thread read on its own is a row of `comment_thread_reads` (`moveThreadWatermark`).
+ */
+export async function markCommentsRead(orderId: string, userId: string, readAt: Date): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO comment_reads (id, order_id, user_id, read_at)
+    VALUES (gen_random_uuid()::text, ${orderId}, ${userId}, ${readAt})
+    ON CONFLICT (order_id, user_id) DO UPDATE SET read_at = GREATEST(comment_reads.read_at, EXCLUDED.read_at)
+  `;
+}
+
+/** These mentions were on the user's screen. By row: a tag added by an edit meanwhile is not one of them. */
+export async function markMentionsSeen(mentionIds: readonly string[], at: Date): Promise<void> {
+  await prisma.commentMention.updateMany({ where: { id: { in: [...mentionIds] }, seenAt: null }, data: { seenAt: at } });
 }
 
 /** Orders (of `orderIds`) where `userId` has an unseen mention — the red «@» chip. */

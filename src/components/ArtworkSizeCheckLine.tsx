@@ -1,10 +1,11 @@
 "use client";
 
 import { AlertTriangle } from "lucide-react";
-import { artworkProblem, artworkProblemText, type LineArtworkRule } from "@/lib/files/lineArtwork";
+import { artworkProblem, artworkProblemText, pictureDpiAt, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import { checkArtworkSizeForItem, type ArtworkSizeIssue } from "@/lib/files/artworkSizeCheck";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { formatFileMeta, sizeCm, type FileMetaJson } from "@/lib/files/fileMetaFormat";
+import { DEFAULT_DPI } from "@/lib/printDimensions";
 import { realSizeMarginsCm } from "@/lib/sheetProduct/wholeSheet";
 import { useFileMeta } from "@/lib/files/useFileMeta";
 import { useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
@@ -27,6 +28,7 @@ export function ArtworkSizeCheckLine({
   card,
   realSizePdf,
   strict = false,
+  minDpi,
 }: {
   file?: File | null;
   fileId?: string | null;
@@ -47,6 +49,8 @@ export function ArtworkSizeCheckLine({
   realSizePdf?: LineArtworkRule["realSizePdf"];
   /** Customers: a file whose size cannot be read is refused too. */
   strict?: boolean;
+  /** «Заменить файл» on a mug / notebook / pen (`replacementMinDpi`): fewer dpi are refused, under the usual 300 a note is shown. */
+  minDpi?: number;
 }) {
   const { t, locale } = useLanguageStore();
   const local = useLocalFileMeta(file ?? null);
@@ -58,7 +62,7 @@ export function ArtworkSizeCheckLine({
     return file ? <p className={`text-[11px] text-gray-400 ${className ?? ""}`}>{text.check.reading}</p> : null;
   }
   if (!meta || meta.metaStatus === "missing") return null;
-  const refused = exact && declared ? artworkProblem(meta, declared, { card, realSizePdf }, { strict }) : null;
+  const refused = exact && declared ? artworkProblem(meta, declared, { card, realSizePdf }, { strict, minDpi }) : null;
   // Staff and dealers: a file whose size cannot be read goes through, said so.
   const notChecked: boolean = exact && !!declared && !refused && meta.metaStatus !== "ok";
 
@@ -68,7 +72,11 @@ export function ArtworkSizeCheckLine({
       ? realSizeMarginsCm({ widthCm: meta.widthMm / 10, heightCm: meta.heightMm / 10 }, declared)
       : null;
 
-  const line = formatFileMeta(meta, text, locale, { pixels: false });
+  // Enough dots to pass, fewer than a full-quality print has (2 % off is rounding, as in `validateLayoutSize`).
+  const fileDpi = minDpi && exact && declared && !refused && meta.pixelWidth && meta.pixelHeight ? pictureDpiAt(meta.pixelWidth, meta.pixelHeight, declared) : null;
+  const lowDpi = fileDpi !== null && fileDpi < DEFAULT_DPI * 0.98 ? fileDpi : null;
+
+  const line = formatFileMeta(meta, text, locale);
   const { check, against } = checkArtworkSizeForItem(meta, declared, itemSize);
   const declaredText = declared ? sizeCm(declared.widthCm * 10, declared.heightCm * 10, text, locale) : "";
   const itemText = itemSize ? sizeCm(itemSize.widthCm * 10, itemSize.heightCm * 10, text, locale) : "";
@@ -84,8 +92,9 @@ export function ArtworkSizeCheckLine({
   };
   // Neither the print nor the item size: one warning instead of «larger» / «aspect» (UV is not blocked).
   // An exact size judges the size itself (above); only the resolution warning stays.
+  // With a least dpi the refusal and the note below speak of the resolution.
   const issues = (check?.issues ?? []).filter((i) =>
-    exact ? i === "lowres" : against !== "neither" || (i !== "larger" && i !== "aspect"),
+    exact ? i === "lowres" && !minDpi : against !== "neither" || (i !== "larger" && i !== "aspect"),
   );
 
   return (
@@ -99,6 +108,12 @@ export function ArtworkSizeCheckLine({
         >
           <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
           {artworkProblemText(refused, text, locale)}
+        </p>
+      )}
+      {lowDpi !== null && (
+        <p data-testid="artwork-low-dpi" className="mt-0.5 flex items-start gap-1 text-amber-700">
+          <AlertTriangle className="mt-px h-3 w-3 shrink-0" aria-hidden />
+          {t.admin.layoutValidation.lowDpiNote(declaredText, lowDpi)}
         </p>
       )}
       {margins && (

@@ -72,7 +72,7 @@ export async function GET(
       : markClientChatRead(prisma, {
           orderId,
           userId: user.id,
-          readAt,
+          at: readAt,
           seenThrough: seen === "1" ? newestCreatedAt(messages, parseCap(sp.get("through"))) : null,
         }),
     wantReceipt ? clientChatReceipt(orderId, target, "staff") : null,
@@ -112,7 +112,7 @@ export async function POST(
     await markClientChatRead(prisma, {
       orderId,
       userId: user.id,
-      readAt: new Date(),
+      at: new Date(),
       seenThrough: seenCap && seenCap.getTime() <= message.createdAt.getTime() ? seenCap : null,
     });
 

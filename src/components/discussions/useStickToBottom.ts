@@ -13,8 +13,9 @@ const NEAR_BOTTOM_PX = 48;
  * - first render with messages → jump (no animation) to the bottom;
  * - `count` grows → smooth scroll to the bottom if the reader was there
  *   (or `forceNext()` was called, e.g. after sending);
- * - an image inside finishes loading / the content resizes → keep the bottom
- *   if the reader was there;
+ * - an image inside finishes loading / the content resizes / the pane itself
+ *   gets lower (the order card above it loads) → keep the bottom if the reader
+ *   was there;
  * - `resetKey` changes (another order in the same panel) → start over.
  */
 export function useStickToBottom(
@@ -26,6 +27,8 @@ export function useStickToBottom(
   const initialised = useRef(false);
   const prevCount = useRef(0);
   const force = useRef(false);
+  /** Height of the pane at the last «keep»: a scroll event of a resized pane says nothing about the reader. */
+  const paneHeight = useRef<number | null>(null);
 
   const toBottom = useCallback(
     (smooth: boolean) => {
@@ -50,6 +53,7 @@ export function useStickToBottom(
     const el = scrollRef.current;
     if (!el) return;
     const onScroll = () => {
+      if (paneHeight.current !== null && paneHeight.current !== el.clientHeight) return;
       atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
     };
     el.addEventListener("scroll", onScroll, { passive: true });
@@ -77,17 +81,22 @@ export function useStickToBottom(
     const el = scrollRef.current;
     if (!el) return;
     const keep = () => {
+      paneHeight.current = el.clientHeight;
       if (atBottom.current) el.scrollTop = el.scrollHeight;
     };
     // `load` does not bubble, but it can be caught on the way down.
     el.addEventListener("load", keep, true);
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(keep) : null;
-    if (ro) for (const child of Array.from(el.children)) ro.observe(child);
+    const observe = () => {
+      ro?.observe(el);
+      for (const child of Array.from(el.children)) ro?.observe(child);
+    };
+    observe();
     const mo =
       ro && typeof MutationObserver !== "undefined"
         ? new MutationObserver(() => {
             ro.disconnect();
-            for (const child of Array.from(el.children)) ro.observe(child);
+            observe();
           })
         : null;
     mo?.observe(el, { childList: true });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { CheckCheck, Circle } from "lucide-react";
 import { BodyPortal } from "@/components/BodyPortal";
 import { formatReadTime, namesSummary, type Receipt } from "@/lib/comments/readReceipts";
+import { claimEscape } from "@/lib/dialogStack";
 import type { InboxDictionary } from "@/lib/i18n/inbox/types";
 import { cn } from "@/lib/utils";
 
@@ -65,7 +66,8 @@ export function ThreadReadReceipt({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      // The list goes first, the window under it stays.
+      if (claimEscape(e)) {
         setPinned(false);
         setHover(false);
         setFocused(false);
@@ -78,12 +80,12 @@ export function ThreadReadReceipt({
       setHover(false);
     };
     const onMove = () => place();
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     window.addEventListener("pointerdown", onDown, true);
     window.addEventListener("scroll", onMove, true);
     window.addEventListener("resize", onMove);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("scroll", onMove, true);
       window.removeEventListener("resize", onMove);

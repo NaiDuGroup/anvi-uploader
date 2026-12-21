@@ -1,3 +1,4 @@
+import { unreadForMeByOrder } from "@/lib/comments/audienceDb";
 import { getUnseenMentionOrderIds } from "@/lib/comments/mentionsDb";
 import { priceGuardApplies, priceGuardFactsOf } from "@/lib/orderPriceGuard";
 import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
@@ -323,19 +324,10 @@ export async function fetchOrdersData(
         UNION ALL
         SELECT * FROM delivered_top WHERE (SELECT n FROM delivered_count) > ${capSql}
       ),
-      unread_orders AS (
-        SELECT DISTINCT c.order_id
-        FROM comments c
-        JOIN live_orders lo ON lo.id = c.order_id
-        LEFT JOIN comment_reads cr
-          ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-        WHERE cr.read_at IS NULL OR c.created_at > cr.read_at
-      ),
       page_ids AS (
         SELECT fo.id,
                row_number() OVER (
                  ORDER BY fo.is_prio DESC,
-                          (u.order_id IS NOT NULL) DESC,
                           CASE
                             WHEN fo.status = 'NEW' THEN 0
                             WHEN fo.status = 'IN_PROGRESS' THEN 0
@@ -346,7 +338,6 @@ export async function fetchOrdersData(
                           fo.id DESC
                ) AS rn
         FROM (SELECT * FROM live_orders UNION ALL SELECT * FROM delivered_orders) fo
-        LEFT JOIN unread_orders u ON u.order_id = fo.id
       ),
       counts AS (
         SELECT (SELECT COUNT(*) FROM live_orders)::bigint AS live,
@@ -412,9 +403,8 @@ export async function fetchOrdersData(
   const [
     orders,
     commentCounts,
-    unreadRows,
+    unreadForMe,
     clientMessageCounts,
-    unreadClientMessageRows,
     procurementTodayCount,
     sidebarResult,
     unseenMentionOrderIds,
@@ -441,42 +431,14 @@ export async function fetchOrdersData(
           _count: { id: true },
         }),
       ),
-      measure(
-        "unreadCounts",
-        () =>
-          prisma.$queryRaw<Array<{ order_id: string; cnt: bigint }>>`
-            SELECT c.order_id, COUNT(*)::bigint AS cnt
-            FROM comments c
-            LEFT JOIN comment_reads cr
-              ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-            WHERE c.order_id = ANY(${orderedIds})
-              AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
-            GROUP BY c.order_id
-          `,
-      ),
+      // Red badges: only what is FOR the reader (`comments/audience.ts`), both conversations.
+      measure("unreadForMe", () => unreadForMeByOrder(user, orderedIds)),
       measure("clientMessageCounts", () =>
         prisma.clientMessage.groupBy({
           by: ["orderId"],
           where: { orderId: { in: orderedIds } },
           _count: { id: true },
         }),
-      ),
-      measure(
-        "unreadClientMessageCounts",
-        () =>
-          // Unread for staff = client (role = customer) messages newer than this
-          // staff user's read watermark, so the sound fires on client replies.
-          prisma.$queryRaw<Array<{ order_id: string; cnt: bigint }>>`
-            SELECT m.order_id, COUNT(*)::bigint AS cnt
-            FROM client_messages m
-            JOIN users u ON u.id = m.user_id
-            LEFT JOIN client_message_reads r
-              ON r.order_id = m.order_id AND r.user_id = ${user.id}
-            WHERE m.order_id = ANY(${orderedIds})
-              AND u.role = 'customer'
-              AND (r.read_at IS NULL OR m.created_at > r.read_at)
-            GROUP BY m.order_id
-          `,
       ),
       measure("procurementToday", () => getProcurementTodayCount(user.role)),
       wantWorkshopSidebar
@@ -535,14 +497,8 @@ export async function fetchOrdersData(
     id ? usersMap.get(id) ?? customerActorMap.get(id) ?? null : null;
 
   const totalMap = new Map(commentCounts.map((c) => [c.orderId, c._count.id]));
-  const unreadCounts = new Map(
-    unreadRows.map((r) => [r.order_id, Number(r.cnt)]),
-  );
   const clientMessageTotalMap = new Map(
     clientMessageCounts.map((c) => [c.orderId, c._count.id]),
-  );
-  const unreadClientMessageCounts = new Map(
-    unreadClientMessageRows.map((r) => [r.order_id, Number(r.cnt)]),
   );
 
   const enriched = orders.map((o) => {
@@ -579,14 +535,12 @@ export async function fetchOrdersData(
       createdByName: resolveActorName(o.createdBy),
       sentToWorkshopByName: resolveActorName(o.sentToWorkshopBy),
       commentCount: totalMap.get(o.id) ?? 0,
-      // Suppress unread badges for delivered orders — the job is done and
-      // admins who open the app infrequently should not be flooded with old
-      // comment notifications on closed orders.
-      unreadCommentCount: o.status === "DELIVERED" ? 0 : (unreadCounts.get(o.id) ?? 0),
+      // Unread FOR the reader (red); delivered orders only keep unseen mentions.
+      unreadCommentCount: unreadForMe.get(o.id)?.comments ?? 0,
       hasUnseenMention: unseenMentionOrderIds.has(o.id),
       lineThreads: lineThreadsByOrder.get(o.id),
       clientMessageCount: clientMessageTotalMap.get(o.id) ?? 0,
-      unreadClientMessageCount: o.status === "DELIVERED" ? 0 : (unreadClientMessageCounts.get(o.id) ?? 0),
+      unreadClientMessageCount: unreadForMe.get(o.id)?.client ?? 0,
       comments: [],
       // One badge per invoice (an urgent dealer order is billed as two lines: goods + «Срочность»).
       invoiceLinks: uniqueByInvoice(invoiceLineItems).map((li) => ({

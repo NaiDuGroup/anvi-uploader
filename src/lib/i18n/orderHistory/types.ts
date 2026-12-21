@@ -1,4 +1,5 @@
-import type { PostcardPackChange } from "@/lib/postcard/postcardPackHistory";
+import type { LineParamKey } from "@/lib/orderEditDiff";
+
 /**
  * Order history drawer («Istoric — #9812»): plain sentences «<Name> (<role>) <verb>…».
  * Every verb phrase below comes WITHOUT the actor; the panel puts the name first.
@@ -85,46 +86,80 @@ export interface OrderHistoryDictionary {
   comment: (text: string) => string;
   previousFiles: (count: number) => string;
 
-  /** Parts of the «what changed» summary, joined with « · ». */
+  /** «What changed» under an edit (`src/lib/orderHistoryChanges.ts`): blocks of rows, whole words. */
   change: {
-    lineAdded: (name: string, qty: string | null) => string;
-    lineRemoved: (name: string, qty: string | null) => string;
-    lineQty: (name: string, from: string, to: string) => string;
-    lineProduct: (from: string, to: string) => string;
+    blocks: { added: string; removed: string; changed: string };
+    /** A line whose product type the app no longer knows. */
+    otherLine: string;
+    /** «4 позиции по 4 шт»; `qty` null when the entry does not say it. */
+    lineCount: (count: number, qty: string | null) => string;
+    /** «позиция 3», «позиции 1–4», «позиции 1, 3». */
+    positions: (positions: readonly number[]) => string;
+    /** «Позиция 1: front.jpg, back.jpg». */
+    positionFiles: (position: number, files: string) => string;
+    /** «Файлы: a.jpg, b.jpg». */
+    files: (files: string) => string;
+    /** Board words inside a stored line name → this language («2 стороны» → «2 fețe»). */
+    nameParts: Record<string, string>;
+    /** «было A → стало B». */
+    was: (from: string, to: string) => string;
+    /** The product was swapped, names unknown or not readable in this language. */
+    productChanged: string;
+    quantity: (from: string, to: string) => string;
+    sides: (sides: 1 | 2) => string;
+    canvasEdge: (white: boolean) => string;
     /** Files changed, no details (entries saved before 2026-12). */
-    lineFiles: (name: string) => string;
-    /** «Наклейки: + D.png, − B.png, A.png 60 → 70 шт». */
-    lineFilesDetail: (
-      name: string,
-      d: {
-        added: string[];
-        removed: string[];
-        copies: { name: string; from: string; to: string }[];
-        /** Same file, new print side («файл X — теперь «Оборот»»); `side` already translated. */
-        sides: { name: string; side: string }[];
-        /** File moved in from another line (`from` = that line's name, `side` translated or null). */
-        moved: { name: string; from: string; side: string | null }[];
-      },
-    ) => string;
-    /** «Подушка: печать с двух сторон». */
-    lineSides: (name: string, sides: 1 | 2) => string;
-    /** «Pânză: белый край». */
-    lineCanvasEdge: (name: string, white: boolean) => string;
-    /** Postcard «Пакет файлов»: «Пакет карточек: изменены обороты (16 макетов)». */
-    linePack: (d: PostcardPackChange) => string;
-    lineOptions: (name: string) => string;
-    price: (from: string, to: string) => string;
-    client: (from: string, to: string) => string;
-    phone: (from: string, to: string) => string;
-    notes: string;
+    filesChanged: string;
+    filesAdded: (count: number, names: string) => string;
+    filesRemoved: (count: number, names: string) => string;
+    /** Same file, new print side; `side` already translated. */
+    fileSide: (name: string, side: string) => string;
+    /** File moved in from another line (`from` = that line in words, `side` translated or null). */
+    fileMoved: (name: string, from: string, side: string | null) => string;
+    fileCopies: (name: string, from: string, to: string) => string;
+    /** Postcard «Пакет файлов»: designs, backs, copies, sets. `names` null = only counted. */
+    pack: {
+      became: (designs: number) => string;
+      ended: string;
+      added: (designs: number, names: string | null) => string;
+      removed: (designs: number, names: string | null) => string;
+      backs: (designs: number) => string;
+      /** Copies of every design of a set; `set` null = of the whole pack. */
+      setCopies: (set: string | null, from: string, to: string) => string;
+      moreCopies: (designs: number) => string;
+      /** null = a set without a name. */
+      renamed: (from: string | null, to: string | null) => string;
+      renamedMany: (sets: number) => string;
+      regrouped: (designs: number) => string;
+      /** Sets together on the sheets / each on its own. */
+      mixed: (together: boolean) => string;
+      reordered: string;
+    };
+    /** Print options changed, which ones is not known. */
+    options: string;
+    /** After named options: others changed too. */
+    optionsMore: string;
+    param: Record<LineParamKey, string>;
+    paramSet: (to: string) => string;
+    paramCleared: (from: string) => string;
+    /** The option changed, its value has no text in this language. */
+    paramChanged: (label: string) => string;
+    colorMode: Record<string, string>;
+    cm: (size: string) => string;
+    price: { label: string; was: (from: string | null, to: string | null) => string };
+    client: { label: string; was: (from: string | null, to: string | null) => string };
+    phone: { label: string; was: (from: string | null, to: string | null) => string };
+    notes: { label: string; changed: string; added: (text: string) => string; removed: (text: string) => string };
   };
   money: (mdl: number) => string;
   pcs: (n: number) => string;
   /**
-   * Line names in an edit summary are the workshop board's names, often Russian
-   * («Классическая белая кружка»). false → a name with Cyrillic letters is replaced
-   * by the product type («Căni»); Latin names (A4, materials) stay.
+   * Line names in an edit are the workshop board's names, often Russian
+   * («Классическая белая кружка»). false → parts with Cyrillic letters are left out
+   * (the product type is always shown); Latin parts (A4, materials) stay.
    */
   cyrillicLineNames: boolean;
   empty: string;
+  /** Instead of a missing client name / phone: «не указан». */
+  notSet: string;
 }

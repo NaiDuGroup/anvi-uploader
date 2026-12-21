@@ -17,3 +17,8 @@ export function loadMentionableStaff() {
   }
   return staffCache;
 }
+
+/** Another user signed in: `meId` of the cached answer is somebody else. */
+export function forgetMentionableStaff(): void {
+  staffCache = null;
+}

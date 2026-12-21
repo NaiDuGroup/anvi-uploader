@@ -1,3 +1,4 @@
+import { unreadForMeByOrder } from "@/lib/comments/audienceDb";
 import { getUnseenMentionOrderIds } from "@/lib/comments/mentionsDb";
 import { lineThreadInfoForOrders } from "@/lib/comments/threadsDb";
 import { giftSetBoardFlags, giftSetBoardSkus, procurementVariantIds, type GiftSetBoardFlags } from "@/lib/giftSet/giftSetBoard";
@@ -205,21 +206,8 @@ export async function fetchWorkshopBoardData(
     board_orders AS (
       SELECT * FROM active_orders
       ${completedUnion}
-    ),
-    unread_orders AS (
-      SELECT DISTINCT c.order_id
-      FROM comments c
-      JOIN board_orders bo ON bo.id = c.order_id
-      LEFT JOIN comment_reads cr
-        ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-      WHERE cr.read_at IS NULL OR c.created_at > cr.read_at
     )
-    SELECT bo.id
-    FROM board_orders bo
-    LEFT JOIN unread_orders u ON u.order_id = bo.id
-    ORDER BY bo.is_prio DESC,
-             (u.order_id IS NOT NULL) DESC,
-             bo.created_at DESC
+    SELECT id FROM board_orders ORDER BY is_prio DESC, created_at DESC
   `;
 
   const orderIds = rows.map((r) => r.id);
@@ -227,7 +215,7 @@ export async function fetchWorkshopBoardData(
     return { sections: [], lfRollCandidates: [], fetchedAt: new Date().toISOString() };
   }
 
-  const [orders, commentCounts, unreadRows, usersMap, lfRollCandidates, dtfSettings, unseenMentionOrderIds, lineThreadsByOrder] = await Promise.all([
+  const [orders, commentCounts, unreadForMe, usersMap, lfRollCandidates, dtfSettings, unseenMentionOrderIds, lineThreadsByOrder] = await Promise.all([
     prisma.order.findMany({
       where: { id: { in: orderIds } },
       select: {
@@ -267,15 +255,7 @@ export async function fetchWorkshopBoardData(
       where: { orderId: { in: orderIds } },
       _count: { id: true },
     }),
-    prisma.$queryRaw<Array<{ order_id: string; cnt: bigint }>>`
-      SELECT c.order_id, COUNT(*)::bigint AS cnt
-      FROM comments c
-      LEFT JOIN comment_reads cr
-        ON cr.order_id = c.order_id AND cr.user_id = ${user.id}
-      WHERE c.order_id = ANY(${orderIds})
-        AND (cr.read_at IS NULL OR c.created_at > cr.read_at)
-      GROUP BY c.order_id
-    `,
+    unreadForMeByOrder(user, orderIds),
     getStaffUsersMap(),
     fetchLfRollCandidates(),
     loadDtfSettings(),
@@ -284,7 +264,6 @@ export async function fetchWorkshopBoardData(
   ]);
 
   const totalMap = new Map(commentCounts.map((c) => [c.orderId, c._count.id]));
-  const unreadCounts = new Map(unreadRows.map((r) => [r.order_id, Number(r.cnt)]));
   const idIndex = new Map(orderIds.map((id, i) => [id, i]));
   orders.sort((a, b) => (idIndex.get(a.id) ?? 0) - (idIndex.get(b.id) ?? 0));
   await fillDtfGarmentNames(orders.flatMap((o) => o.orderLines));
@@ -339,7 +318,7 @@ export async function fetchWorkshopBoardData(
       : null,
     noPrice: isUnpricedOrder({ price: o.price, ...priceGuardFactsOf(o) }),
     dealerUrgency: adminDealerUrgencyView(o),
-    unreadCommentCount: unreadCounts.get(o.id) ?? 0,
+    unreadCommentCount: unreadForMe.get(o.id)?.comments ?? 0,
     hasUnseenMention: unseenMentionOrderIds.has(o.id),
     lineThreads: lineThreadsByOrder.get(o.id),
     commentCount: totalMap.get(o.id) ?? 0,

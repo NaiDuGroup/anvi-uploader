@@ -1,10 +1,21 @@
 import { countRo } from "@/lib/settlements/plural";
 import type { OrderHistoryDictionary } from "./types";
 
-const designs = (n: number): string => countRo(n, "machetă", "machete");
-const named = (d: { count: number; names?: string[] }): string => (d.names ? d.names.join(", ") : designs(d.count));
-
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+
+/** «1–4» for a run, «1, 3» otherwise. */
+const range = (p: readonly number[]) =>
+  p.length > 2 && p.every((n, i) => i === 0 || n === p[i - 1]! + 1) ? `${p[0]}–${p[p.length - 1]}` : p.join(", ");
+
+/** «19 poziții», «20 de poziții». */
+const positionsWord = (n: number) => {
+  if (n === 1) return "poziție";
+  const m100 = n % 100;
+  return m100 === 0 || m100 >= 20 ? "de poziții" : "poziții";
+};
+
+const designs = (n: number) => countRo(n, "machetă", "machete");
+const setName = (s: string | null) => (s ? `«${s}»` : "fără nume");
 
 export const orderHistoryRo: OrderHistoryDictionary = {
   nowStatus: "acum:",
@@ -85,49 +96,86 @@ export const orderHistoryRo: OrderHistoryDictionary = {
   previousFiles: (count) => `Fișiere vechi (${count})`,
 
   change: {
-    lineAdded: (name, qty) => `+ ${name}${qty ? `, ${qty}` : ""}`,
-    lineRemoved: (name, qty) => `− ${name}${qty ? `, ${qty}` : ""}`,
-    lineQty: (name, from, to) => `${name}: ${from} → ${to}`,
-    lineProduct: (from, to) => `${from} → ${to}`,
-    lineFiles: (name) => `${name}: fișiere modificate`,
-    lineFilesDetail: (name, d) =>
-      `${name}: ${[
-        d.added.length ? `${d.added.length > 1 ? "fișiere adăugate" : "fișier adăugat"} ${d.added.join(", ")}` : null,
-        d.removed.length ? `${d.removed.length > 1 ? "fișiere șterse" : "fișier șters"} ${d.removed.join(", ")}` : null,
-        ...d.sides.map((x) => `fișierul ${x.name} — acum «${x.side}»`),
-        ...d.moved.map((x) => `fișierul ${x.name} mutat din «${x.from}»${x.side ? ` ca «${x.side}»` : ""}`),
-        ...d.copies.map((c) => `${c.name} ${c.from} → ${c.to}`),
-      ]
-        .filter(Boolean)
-        .join(", ")}`,
-    lineSides: (name, sides) => `${name}: ${sides === 2 ? "imprimare pe ambele fețe" : "imprimare pe o singură față"}`,
-    lineCanvasEdge: (name, white) => `${name}: marginea pânzei — ${white ? "albă" : "în oglindă"}`,
-    linePack: (d) =>
-      `Pachet de carduri: ${[
-        d.became ? `poziția a devenit pachet (${designs(d.became)})` : null,
-        d.ended ? "poziția nu mai este pachet" : null,
-        d.added ? `adăugate: ${named(d.added)}` : null,
-        d.removed ? `scoase: ${named(d.removed)}` : null,
-        d.backs ? `versouri schimbate (${designs(d.backs)})` : null,
-        ...(d.setCopies ?? []).map((c) => `${c.set == null ? "" : `setul «${c.set}» — `}câte ${c.to} buc. din fiecare machetă în loc de ${c.from}`),
-        ...(d.copies ?? []).map((c) => `${c.name} ${c.from} → ${c.to} buc.`),
-        d.moreCopies ? `cantitate schimbată (${designs(d.moreCopies)})` : null,
-        d.renamed && d.renamed.length <= 3 ? d.renamed.map((r) => `setul «${r.from || "fără nume"}» este acum «${r.to || "fără nume"}»`).join(", ") : null,
-        d.renamed && d.renamed.length > 3 ? `seturi redenumite (${d.renamed.length})` : null,
-        d.regrouped ? `mutate în alt set: ${designs(d.regrouped)}` : null,
-        d.mixed === true ? "seturile împreună pe foi" : d.mixed === false ? "fiecare set pe foile lui" : null,
-        d.reordered ? "ordinea machetelor schimbată" : null,
-      ]
-        .filter(Boolean)
-        .join(", ")}`,
-    lineOptions: (name) => `${name}: alte opțiuni`,
-    price: (from, to) => `Preț: ${from} → ${to}`,
-    client: (from, to) => `Client: ${from} → ${to}`,
-    phone: (from, to) => `Telefon: ${from} → ${to}`,
-    notes: "notițe modificate",
+    blocks: { added: "Adăugat", removed: "Șters", changed: "Modificat" },
+    otherLine: "Poziție",
+    lineCount: (count, qty) => `${count} ${positionsWord(count)}${qty ? ` a câte ${qty}` : ""}`,
+    positions: (p) => `${p.length > 1 ? "pozițiile" : "poziția"}\u00a0${range(p)}`,
+    positionFiles: (position, files) => `Poziția ${position}: ${files}`,
+    files: (files) => `Fișiere: ${files}`,
+    nameParts: {
+      "2 стороны": "2 fețe",
+      "1 сторона": "1 față",
+      "изделия клиента": "produsele clientului",
+      "изделие клиента": "produsul clientului",
+      "наклейки": "autocolante",
+      color: "color",
+      bw: "alb-negru",
+    },
+    was: (from, to) => `era ${from} → acum ${to}`,
+    productChanged: "produsul a fost înlocuit",
+    quantity: (from, to) => `era ${from} → acum ${to}`,
+    sides: (sides) => (sides === 2 ? "acum se imprimă pe ambele fețe" : "acum se imprimă pe o singură față"),
+    canvasEdge: (white) => `marginea pânzei e acum ${white ? "albă" : "în oglindă"}`,
+    filesChanged: "fișiere modificate",
+    filesAdded: (count, names) => `${count > 1 ? "fișiere adăugate" : "fișier adăugat"}: ${names}`,
+    filesRemoved: (count, names) => `${count > 1 ? "fișiere șterse" : "fișier șters"}: ${names}`,
+    fileSide: (name, side) => `fișierul ${name} — acum «${side}»`,
+    fileMoved: (name, from, side) => `fișierul ${name} mutat din «${from}»${side ? ` ca «${side}»` : ""}`,
+    fileCopies: (name, from, to) => `fișierul ${name}: era ${from} → acum ${to}`,
+    pack: {
+      became: (n) => `acum e un pachet de fișiere, ${designs(n)}`,
+      ended: "acum nu mai e un pachet de fișiere",
+      added: (n, names) => (names ? `${n > 1 ? "machete adăugate" : "machetă adăugată"}: ${names}` : `adăugat ${designs(n)}`),
+      removed: (n, names) => (names ? `${n > 1 ? "machete șterse" : "machetă ștearsă"}: ${names}` : `șters ${designs(n)}`),
+      backs: (n) => `verso schimbat la ${designs(n)}`,
+      setCopies: (set, from, to) => `${set ? `setul «${set}», ` : ""}fiecare machetă: era ${from} → acum ${to}`,
+      moreCopies: (n) => `cantitate schimbată la ${designs(n)}`,
+      renamed: (from, to) => `numele setului: era ${setName(from)} → acum ${setName(to)}`,
+      renamedMany: (n) => `s-au schimbat numele seturilor (${n})`,
+      regrouped: (n) => `${designs(n)} mutate în alt set`,
+      mixed: (together) => (together ? "seturile sunt acum împreună pe foi" : "fiecare set e acum pe foile lui"),
+      reordered: "s-a schimbat ordinea machetelor",
+    },
+    options: "s-au schimbat parametrii de imprimare",
+    optionsMore: "s-au schimbat și alți parametri de imprimare",
+    param: {
+      size: "dimensiune",
+      printSize: "dimensiunea imprimării",
+      garmentSizes: "mărimi",
+      finishing: "finisare",
+      sticker: "sticker",
+      colorMode: "culoarea imprimării",
+      itemColor: "culoarea produsului",
+      item: "produs",
+      comment: "comentariu",
+    },
+    paramSet: (to) => `adăugat «${to}»`,
+    paramCleared: (from) => `scos «${from}»`,
+    paramChanged: (label) => `${label}: modificat`,
+    colorMode: { color: "color", bw: "alb-negru" },
+    cm: (size) => `${size.replace(/\./g, ",")} cm`,
+    price: {
+      label: "Preț",
+      was: (from, to) => `${from ? `era ${from}` : "nu era indicat"} → ${to ? (from ? `acum ${to}` : to) : "scos"}`,
+    },
+    client: {
+      label: "Client",
+      was: (from, to) => `${from ? `era ${from}` : "nu era indicat"} → ${to ? (from ? `acum ${to}` : to) : "scos"}`,
+    },
+    phone: {
+      label: "Telefon",
+      was: (from, to) => `${from ? `era ${from}` : "nu era indicat"} → ${to ? (from ? `acum ${to}` : to) : "scos"}`,
+    },
+    notes: {
+      label: "Notițe",
+      changed: "Notițe modificate",
+      added: (text) => `adăugat: «${text}»`,
+      removed: (text) => `scos: «${text}»`,
+    },
   },
   money: (mdl) => `${num(mdl)} lei`,
   pcs: (n) => `${n} buc`,
   cyrillicLineNames: false,
   empty: "—",
+  notSet: "neindicat",
 };

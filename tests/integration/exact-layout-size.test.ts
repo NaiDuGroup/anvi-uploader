@@ -75,6 +75,8 @@ const FILES = {
   good96: { name: "good.png", make: () => png(2016, 922, 96) },
   turned: { name: "turned.png", make: () => png(922, 2016, 300) },
   marius: { name: "Marius.png", make: () => png(1600, 581, 96) },
+  dpi100: { name: "dpi100.png", make: () => png(827, 378, 300) },
+  dpi150: { name: "dpi150.png", make: () => png(1240, 567, 72) },
   pdf: { name: "mug.pdf", make: () => pdf(21, 9.6) },
   pdfSmall: { name: "small.pdf", make: () => pdf(10.5, 4.8) },
   cdr: { name: "logo.cdr", make: async () => Buffer.from("RIFF\u0000\u0000\u0000\u0000CDR9vrsn — not a picture") },
@@ -129,7 +131,7 @@ describe.skipIf(!isLocalDb)("integration: exact layout size (mugs on every way i
     const { id } = (await res.json()) as { id: string };
     return prisma.order.findUniqueOrThrow({ where: { id }, include: { orderLines: { include: { files: true } } } });
   };
-  const refused = async (res: Response, reason: "proportions" | "size" | "unreadable") => {
+  const refused = async (res: Response, reason: "proportions" | "size" | "unreadable" | "low_dpi") => {
     const body = (await res.json()) as { code?: string; artwork?: { needed: unknown; reason?: string; fileName?: string } };
     expect(res.status, JSON.stringify(body)).toBe(422);
     expect(body).toMatchObject({ code: "artwork_size", artwork: { needed: MUG, reason } });
@@ -225,6 +227,22 @@ describe.skipIf(!isLocalDb)("integration: exact layout size (mugs on every way i
     as("staff");
     await refused(await staffReplace(req(url, "POST", { files: [{ fileName: "Marius.png", fileUrl: keyOf("marius") }] }), lineCtx(order.id, l.id)), "proportions");
     const ok = await staffReplace(req(url, "POST", { files: [{ fileName: "logo.cdr", fileUrl: keyOf("cdr") }] }), lineCtx(order.id, l.id));
+    expect(ok.status, await ok.clone().text()).toBe(200);
+  });
+
+  it("«Заменить файл»: under 150 dpi at the print size is refused for the owner and for staff, 150 dpi passes", async () => {
+    const order = await created(await dealer("good96"));
+    const l = order.orderLines[0]!;
+    const url = `/api/cabinet/orders/${order.id}/lines/${l.id}/replace-file`;
+    const files = (kind: FileKind) => [{ fileName: FILES[kind].name, fileUrl: keyOf(kind) }];
+    as("dealer");
+    await refused(await ownerReplace(req(url, "POST", { kind: "replace", fileId: l.files[0]!.id, files: files("dpi100") }), lineCtx(order.id, l.id)), "low_dpi");
+    const own = await ownerReplace(req(url, "POST", { kind: "replace", fileId: l.files[0]!.id, files: files("dpi150") }), lineCtx(order.id, l.id));
+    expect(own.status, await own.clone().text()).toBe(200);
+    await prisma.orderLine.update({ where: { id: l.id }, data: { productionStatus: "NEEDS_LAYOUT", layoutIssueReason: "wrong_size" } });
+    as("staff");
+    await refused(await staffReplace(req(url, "POST", { files: files("dpi100") }), lineCtx(order.id, l.id)), "low_dpi");
+    const ok = await staffReplace(req(url, "POST", { files: files("dpi150") }), lineCtx(order.id, l.id));
     expect(ok.status, await ok.clone().text()).toBe(200);
   });
 });

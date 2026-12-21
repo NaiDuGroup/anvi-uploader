@@ -4,7 +4,7 @@ import { fileMetaWarns, formatFileMeta } from "@/lib/files/fileMetaFormat";
 import { useFileMeta } from "@/lib/files/useFileMeta";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
-/** «21×29,7 см · 300 dpi · 2480×3508 px · 4,1 МБ» under an uploaded file; nothing while loading. */
+/** «21×29,7 см · 300 dpi · 4,1 МБ» under an uploaded file; nothing while loading. */
 export function FileMetaLine({
   fileId,
   className,

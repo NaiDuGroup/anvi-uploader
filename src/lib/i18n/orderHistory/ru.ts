@@ -1,10 +1,23 @@
-import { countRu } from "@/lib/settlements/plural";
+import { countRu, pluralRu } from "@/lib/settlements/plural";
 import type { OrderHistoryDictionary } from "./types";
 
-const designs = (n: number): string => countRu(n, "макет", "макета", "макетов");
-const named = (d: { count: number; names?: string[] }): string => (d.names ? d.names.join(", ") : designs(d.count));
-
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+
+/** «1–4» for a run, «1, 3» otherwise. */
+const range = (p: readonly number[]) =>
+  p.length > 2 && p.every((n, i) => i === 0 || n === p[i - 1]! + 1) ? `${p[0]}–${p[p.length - 1]}` : p.join(", ");
+
+const positionsWord = (n: number) => {
+  const m10 = n % 10;
+  const m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return "позиция";
+  return m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "позиции" : "позиций";
+};
+
+const designs = (n: number) => countRu(n, "макет", "макета", "макетов");
+/** «у 1 макета», «у 16 макетов». */
+const ofDesigns = (n: number) => `у ${n} ${pluralRu(n, "макета", "макетов", "макетов")}`;
+const setName = (s: string | null) => (s ? `«${s}»` : "без имени");
 
 export const orderHistoryRu: OrderHistoryDictionary = {
   nowStatus: "сейчас:",
@@ -85,49 +98,78 @@ export const orderHistoryRu: OrderHistoryDictionary = {
   previousFiles: (count) => `Старые файлы (${count})`,
 
   change: {
-    lineAdded: (name, qty) => `+ ${name}${qty ? `, ${qty}` : ""}`,
-    lineRemoved: (name, qty) => `− ${name}${qty ? `, ${qty}` : ""}`,
-    lineQty: (name, from, to) => `${name}: ${from} → ${to}`,
-    lineProduct: (from, to) => `${from} → ${to}`,
-    lineFiles: (name) => `${name}: файлы изменены`,
-    lineFilesDetail: (name, d) =>
-      `${name}: ${[
-        d.added.length ? `${d.added.length > 1 ? "добавлены файлы" : "добавлен файл"} ${d.added.join(", ")}` : null,
-        d.removed.length ? `${d.removed.length > 1 ? "удалены файлы" : "удалён файл"} ${d.removed.join(", ")}` : null,
-        ...d.sides.map((x) => `файл ${x.name} — теперь «${x.side}»`),
-        ...d.moved.map((x) => `файл ${x.name} перенесён из «${x.from}»${x.side ? ` как «${x.side}»` : ""}`),
-        ...d.copies.map((c) => `${c.name} ${c.from} → ${c.to}`),
-      ]
-        .filter(Boolean)
-        .join(", ")}`,
-    lineSides: (name, sides) => `${name}: ${sides === 2 ? "печать с двух сторон" : "печать с одной стороны"}`,
-    lineCanvasEdge: (name, white) => `${name}: край холста — ${white ? "белый" : "зеркальный"}`,
-    linePack: (d) =>
-      `Пакет карточек: ${[
-        d.became ? `позиция стала пакетом (${designs(d.became)})` : null,
-        d.ended ? "позиция больше не пакет" : null,
-        d.added ? `добавлено: ${named(d.added)}` : null,
-        d.removed ? `убрано: ${named(d.removed)}` : null,
-        d.backs ? `изменены обороты (${designs(d.backs)})` : null,
-        ...(d.setCopies ?? []).map((c) => `${c.set == null ? "" : `набор «${c.set}» — `}по ${c.to} шт каждого макета вместо ${c.from}`),
-        ...(d.copies ?? []).map((c) => `${c.name} ${c.from} → ${c.to} шт`),
-        d.moreCopies ? `изменено количество (${designs(d.moreCopies)})` : null,
-        d.renamed && d.renamed.length <= 3 ? d.renamed.map((r) => `набор «${r.from || "без имени"}» теперь «${r.to || "без имени"}»`).join(", ") : null,
-        d.renamed && d.renamed.length > 3 ? `переименованы наборы (${d.renamed.length})` : null,
-        d.regrouped ? `перенесено в другой набор: ${designs(d.regrouped)}` : null,
-        d.mixed === true ? "наборы вместе на листах" : d.mixed === false ? "каждый набор на своих листах" : null,
-        d.reordered ? "изменён порядок макетов" : null,
-      ]
-        .filter(Boolean)
-        .join(", ")}`,
-    lineOptions: (name) => `${name}: другие параметры`,
-    price: (from, to) => `Цена: ${from} → ${to}`,
-    client: (from, to) => `Клиент: ${from} → ${to}`,
-    phone: (from, to) => `Телефон: ${from} → ${to}`,
-    notes: "заметки изменены",
+    blocks: { added: "Добавлено", removed: "Удалено", changed: "Изменено" },
+    otherLine: "Позиция",
+    lineCount: (count, qty) => `${count} ${positionsWord(count)}${qty ? ` по ${qty}` : ""}`,
+    positions: (p) => `${p.length > 1 ? "позиции" : "позиция"}\u00a0${range(p)}`,
+    positionFiles: (position, files) => `Позиция ${position}: ${files}`,
+    files: (files) => `Файлы: ${files}`,
+    nameParts: { color: "цветная", bw: "ч/б" },
+    was: (from, to) => `было ${from} → стало ${to}`,
+    productChanged: "изделие заменено",
+    quantity: (from, to) => `было ${from} → стало ${to}`,
+    sides: (sides) => (sides === 2 ? "теперь печать с двух сторон" : "теперь печать с одной стороны"),
+    canvasEdge: (white) => `край холста теперь ${white ? "белый" : "зеркальный"}`,
+    filesChanged: "изменены файлы",
+    filesAdded: (count, names) => `${count > 1 ? "добавлены файлы" : "добавлен файл"} ${names}`,
+    filesRemoved: (count, names) => `${count > 1 ? "удалены файлы" : "удалён файл"} ${names}`,
+    fileSide: (name, side) => `файл ${name} — теперь «${side}»`,
+    fileMoved: (name, from, side) => `файл ${name} перенесён из «${from}»${side ? ` как «${side}»` : ""}`,
+    fileCopies: (name, from, to) => `файл ${name}: было ${from} → стало ${to}`,
+    pack: {
+      became: (n) => `теперь это пакет файлов, ${designs(n)}`,
+      ended: "теперь это не пакет файлов",
+      added: (n, names) => (names ? `${n > 1 ? "добавлены макеты" : "добавлен макет"} ${names}` : `добавлено ${designs(n)}`),
+      removed: (n, names) => (names ? `${n > 1 ? "удалены макеты" : "удалён макет"} ${names}` : `удалено ${designs(n)}`),
+      backs: (n) => `изменены обороты ${ofDesigns(n)}`,
+      setCopies: (set, from, to) => `${set ? `набор «${set}», ` : ""}каждый макет: было ${from} → стало ${to}`,
+      moreCopies: (n) => `изменено количество ${ofDesigns(n)}`,
+      renamed: (from, to) => `название набора: было ${setName(from)} → стало ${setName(to)}`,
+      renamedMany: (n) => `изменены названия наборов (${n})`,
+      regrouped: (n) => (n === 1 ? "1 макет перенесён в другой набор" : `перенесено в другой набор: ${designs(n)}`),
+      mixed: (together) => (together ? "наборы теперь вместе на листах" : "каждый набор теперь на своих листах"),
+      reordered: "изменён порядок макетов",
+    },
+    options: "изменены параметры печати",
+    optionsMore: "изменены и другие параметры печати",
+    param: {
+      size: "размер",
+      printSize: "размер печати",
+      garmentSizes: "размеры изделий",
+      finishing: "отделка",
+      sticker: "наклейка",
+      colorMode: "цветность",
+      itemColor: "цвет изделия",
+      item: "изделие",
+      comment: "комментарий",
+    },
+    paramSet: (to) => `добавлено «${to}»`,
+    paramCleared: (from) => `убрано «${from}»`,
+    paramChanged: (label) => `${label}: изменено`,
+    colorMode: { color: "цветная", bw: "ч/б" },
+    cm: (size) => `${size.replace(/\./g, ",")} см`,
+    price: {
+      label: "Цена",
+      was: (from, to) => (to ? `была ${from ?? "не указана"} → ${from ? "стала " : ""}${to}` : `была ${from ?? "не указана"} → убрана`),
+    },
+    client: {
+      label: "Клиент",
+      was: (from, to) => (to ? `был ${from ?? "не указан"} → ${from ? "стал " : ""}${to}` : `был ${from ?? "не указан"} → убран`),
+    },
+    phone: {
+      label: "Телефон",
+      was: (from, to) => (to ? `был ${from ?? "не указан"} → ${from ? "стал " : ""}${to}` : `был ${from ?? "не указан"} → убран`),
+    },
+    notes: {
+      label: "Заметки",
+      changed: "Заметки изменены",
+      added: (text) => `добавлено: «${text}»`,
+      removed: (text) => `убрано: «${text}»`,
+    },
   },
   money: (mdl) => `${num(mdl)} лей`,
   pcs: (n) => `${n} шт`,
   cyrillicLineNames: true,
   empty: "—",
+  notSet: "не указан",
 };

@@ -187,6 +187,8 @@ export type TplText = {
   w: number;
   /** Font size, share of the shorter side. */
   size: number;
+  /** A smaller size for a language whose words are longer than the place between the pictures. */
+  sizeIn?: Partial<Record<ShopLang, number>>;
   font: Font;
   color: string;
   text: StudioLocalized;
@@ -324,7 +326,7 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
         snow(0.84, 0.3, 0.2),
         snow(0.22, 0.78, 0.1, WHITE, 0.6),
         snow(0.79, 0.8, 0.12, WHITE, 0.6),
-        { k: "text", cx: 0.5, cy: 0.4, w: 0.6, size: 0.17, font: "Playfair Display", color: GOLD, text: L("Crăciun fericit!", "Счастливого Рождества!", "Merry Christmas!"), italic: true },
+        { k: "text", cx: 0.5, cy: 0.4, w: 0.6, size: 0.17, sizeIn: { ru: 0.15, en: 0.155 }, font: "Playfair Display", color: GOLD, text: L("Crăciun fericit!", "Счастливого\nРождества!", "Merry Christmas!"), italic: true },
         { k: "text", cx: 0.5, cy: 0.68, w: 0.5, size: 0.09, font: "Montserrat", color: WHITE, bind: "name", text: L("Familia Popescu", "Семья Поповых", "The Smith family"), ls: 0.08 },
       ],
       portrait: [
@@ -371,8 +373,8 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
       landscape: [
         { k: "photo", sq: [0.3, 0.5, 0.72], mask: "circle", frame: { color: GOLD, mm: 1.5 } },
         { k: "shape", shape: "tree", sq: [0.82, 0.5, 0.4], fill: "#1f6b3a" },
-        { k: "text", cx: 0.57, cy: 0.38, w: 0.3, size: 0.12, font: "Lobster", color: "#b3202a", text: L("Sărbători\nfericite!", "С праздником!", "Happy\nholidays!") },
-        { k: "text", cx: 0.57, cy: 0.72, w: 0.3, size: 0.07, font: "Montserrat", color: BROWN, bind: "name", text: S_NAME },
+        { k: "text", cx: 0.59, cy: 0.38, w: 0.3, size: 0.12, sizeIn: { ru: 0.095 }, font: "Lobster", color: "#b3202a", text: L("Sărbători\nfericite!", "Счастливых\nпраздников!", "Happy\nholidays!") },
+        { k: "text", cx: 0.59, cy: 0.72, w: 0.3, size: 0.07, font: "Montserrat", color: BROWN, bind: "name", text: S_NAME },
       ],
       portrait: [
         { k: "photo", sq: [0.5, 0.36, 0.7], mask: "circle", frame: { color: GOLD, mm: 2 } },
@@ -412,7 +414,7 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
       landscape: [
         { k: "shape", shape: "rect", box: [0, 0.82, 1, 0.18], fill: NAVY, bindColor: "brandColor1" },
         { k: "photo", sq: [0.22, 0.42, 0.42], mask: "rect", logo: true },
-        { k: "text", cx: 0.6, cy: 0.32, w: 0.5, size: 0.11, font: "Montserrat", color: NAVY, text: L("Un an nou cu succes!", "Успешного нового года!", "To a successful new year!") },
+        { k: "text", cx: 0.6, cy: 0.32, w: 0.5, size: 0.11, font: "Montserrat", color: NAVY, text: L("Un an nou cu succes!", "Успешного\nнового года!", "To a successful\nnew year!") },
         { k: "text", cx: 0.6, cy: 0.56, w: 0.5, size: 0.08, font: "Montserrat", color: GOLD, bind: "company", text: S_COMPANY },
       ],
       portrait: [
@@ -531,8 +533,8 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
         { k: "shape", shape: "balloon", box: [0.2, 0.3, 0.08, 0.48], fill: "#2f6fed" },
         { k: "shape", shape: "balloon", box: [0.72, 0.12, 0.09, 0.5], fill: GOLD },
         { k: "shape", shape: "balloon", box: [0.8, 0.3, 0.08, 0.48], fill: "#1f8a4c" },
-        { k: "text", cx: 0.47, cy: 0.38, w: 0.42, size: 0.15, font: "Lobster", color: "#b0204f", text: L("La mulți ani,", "С днём рождения,", "Happy birthday,") },
-        { k: "text", cx: 0.47, cy: 0.66, w: 0.42, size: 0.15, font: "Lobster", color: NAVY, bind: "name", text: S_NAME },
+        { k: "text", cx: 0.5, cy: 0.38, w: 0.42, size: 0.15, sizeIn: { ru: 0.12, en: 0.14 }, font: "Lobster", color: "#b0204f", text: L("La mulți ani,", "С днём рождения,", "Happy birthday,") },
+        { k: "text", cx: 0.5, cy: 0.66, w: 0.42, size: 0.15, font: "Lobster", color: NAVY, bind: "name", text: S_NAME },
       ],
       portrait: [
         { k: "shape", shape: "balloon", box: [0.12, 0.06, 0.18, 0.24], fill: "#e5484d" },
@@ -929,7 +931,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
   switch (l.k) {
     case "text": {
       // Sizes are a share of the area, but never below the print minimum (a real pen is ~6 mm high).
-      const sizeMm: number = Math.max(l.size * m, ptToMm(TEMPLATE_MIN_PT));
+      const sizeMm: number = Math.max((l.sizeIn?.[lang] ?? l.size) * m, ptToMm(TEMPLATE_MIN_PT));
       const lines: number = l.text[lang].split("\n").length;
       const lh: number = l.lh ?? 1.2;
       const h: number = l.h != null ? l.h * H : lines * sizeMm * lh + sizeMm * TEXT_PAD * 2;

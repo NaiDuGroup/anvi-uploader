@@ -80,25 +80,25 @@ export async function loadFirstSeen(
 
 /**
  * Client chat: the reader loaded / wrote in the chat.
- * - `readAt` (unread badges) is always set, as before;
+ * - `readTo` (unread badges): how far the chat is read (default: now), never back;
  * - `seenThrough` (receipts) moves only for a real view (null = not on screen), never back;
- *   `seen_at` follows it only when it moves.
+ *   `seen_at` = `at` follows it only when it moves.
  * One statement.
  */
 export async function markClientChatRead(
   db: Db,
-  input: { orderId: string; userId: string; readAt: Date; seenThrough: Date | null },
+  input: { orderId: string; userId: string; readTo?: Date; at: Date; seenThrough: Date | null },
 ): Promise<void> {
   const through = input.seenThrough;
-  const seenAt = through ? input.readAt : null;
+  const seenAt = through ? input.at : null;
   // seen_at = this call's time only when the watermark moved: then the move is logged too.
   await db.$executeRaw`
     WITH up AS (
     INSERT INTO client_message_reads (id, order_id, user_id, read_at, seen_through, seen_at)
-    VALUES (gen_random_uuid()::text, ${input.orderId}, ${input.userId}, ${input.readAt},
+    VALUES (gen_random_uuid()::text, ${input.orderId}, ${input.userId}, ${input.readTo ?? input.at},
             ${through}::timestamp, ${seenAt}::timestamp)
     ON CONFLICT (order_id, user_id) DO UPDATE SET
-      read_at = EXCLUDED.read_at,
+      read_at = GREATEST(client_message_reads.read_at, EXCLUDED.read_at),
       seen_at = CASE
         WHEN EXCLUDED.seen_through IS NOT NULL
          AND (client_message_reads.seen_through IS NULL OR client_message_reads.seen_through < EXCLUDED.seen_through)

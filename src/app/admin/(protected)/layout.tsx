@@ -34,7 +34,7 @@ export default async function AdminProtectedLayout({
   return (
     <AnnouncementsProvider role={user.role} initial={announcements}>
       <AdminAppShell
-        user={{ name: user.name, displayName: user.displayName, role: user.role }}
+        user={{ id: user.id, name: user.name, displayName: user.displayName, role: user.role }}
         companyLogoSrc={companyLogoSrc}
         studioPhone={resolveStudioInfo(profile.studioInfo).mainPhone}
       >

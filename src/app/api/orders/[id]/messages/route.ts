@@ -25,8 +25,9 @@ function parseCap(v: unknown): Date | null {
  *   unread badge, the receipt watermark moves to the newest message shown.
  *   `?seen=0`: the panel is not looked at — nothing is marked read.
  *   No `seen` (old clients): only the unread badge, as before.
- * - `?receipt=1`: answers `{ messages, receipt }`; `receipt` = when the client
- *   first saw the last studio message (`null` when the client has no cabinet).
+ * - `?receipt=1`: answers `{ messages, receipt, readBefore }`; `receipt` = when
+ *   the client first saw the last studio message (`null` when the client has no
+ *   cabinet), `readBefore` = the reader's watermark before this load («Новое»).
  */
 export async function GET(
   request: NextRequest,
@@ -46,25 +47,31 @@ export async function GET(
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  // Taken before the messages are loaded: a message committed meanwhile is never counted as read.
-  const readAt = new Date();
-  const messages = await prisma.clientMessage.findMany({
-    where: { orderId },
-    include: clientMessageUserInclude,
-    orderBy: { createdAt: "asc" },
-  });
+  const wantReceipt = sp.get("receipt") === "1";
+  const [messages, myRead] = await Promise.all([
+    prisma.clientMessage.findMany({
+      where: { orderId },
+      include: clientMessageUserInclude,
+      orderBy: { createdAt: "asc" },
+    }),
+    wantReceipt
+      ? prisma.clientMessageRead.findUnique({ where: { orderId_userId: { orderId, userId: user.id } }, select: { readAt: true } })
+      : Promise.resolve(null),
+  ]);
 
   const dtos = messages.map((m) => serializeClientMessage(m, user.id));
-  const wantReceipt = sp.get("receipt") === "1";
   const targetId = lastMessageId(dtos, (m) => m.isStaff);
   const target = messages.find((m) => m.id === targetId) ?? null;
+  // Up to the newest message of this answer, never up to the clock: one that is still being saved is not read.
+  const newest = newestCreatedAt(messages);
   const [, receipt, hasCabinet] = await Promise.all([
-    seen === "0"
+    seen === "0" || !newest
       ? null
       : markClientChatRead(prisma, {
           orderId,
           userId: user.id,
-          readAt,
+          readTo: newest,
+          at: new Date(),
           seenThrough: seen === "1" ? newestCreatedAt(messages, parseCap(sp.get("through"))) : null,
         }),
     wantReceipt ? clientChatReceipt(orderId, target, "customer") : null,
@@ -72,7 +79,7 @@ export async function GET(
   ]);
 
   if (!wantReceipt) return NextResponse.json(dtos);
-  return NextResponse.json({ messages: dtos, receipt: hasCabinet ? receipt : null });
+  return NextResponse.json({ messages: dtos, receipt: hasCabinet ? receipt : null, readBefore: myRead?.readAt ?? null });
 }
 
 export async function POST(
@@ -103,11 +110,14 @@ export async function POST(
     }
     const message = created.message;
 
+    // Read up to what was on the writer's screen: a client's message that came meanwhile stays unread.
+    const seenThrough = seenCap && seenCap.getTime() <= message.createdAt.getTime() ? seenCap : null;
     await markClientChatRead(prisma, {
       orderId,
       userId: user.id,
-      readAt: new Date(),
-      seenThrough: seenCap && seenCap.getTime() <= message.createdAt.getTime() ? seenCap : null,
+      readTo: seenThrough ?? message.createdAt,
+      at: new Date(),
+      seenThrough,
     });
 
     return NextResponse.json(serializeClientMessage(message, user.id), {

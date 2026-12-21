@@ -1,14 +1,15 @@
 /**
  * Order history drawer («Istoric — #9812»): turns raw `OrderLog` rows into
  * plain sentences «Vera (studio) a marcat comanda ca urgentă», an icon kind,
- * optional status chips and a short «what changed» line. Pure, client-safe.
+ * optional status chips and what an edit changed (`orderHistoryChanges.ts`). Pure, client-safe.
  * Raw action / field keys are never shown: unknown ones read «a modificat comanda».
  */
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { Locale } from "@/lib/i18n";
 import { layoutIssueReasonLabel } from "@/lib/layoutIssueClient";
 import { lineTypeKey, lineTypeLabel } from "@/lib/productTypeIcons";
-import { parseOrderEditChanges, type FileSide, type OrderEditChange } from "@/lib/orderEditDiff";
+import { notesDelta, parseOrderEditChanges, type OrderEditChange } from "@/lib/orderEditDiff";
+import { describeOrderChanges, notesTexts, type HistoryChangeBlock } from "@/lib/orderHistoryChanges";
 import { NAME_HINTS_LEFT_ACTION, parseNameHintFindings, type NameHintFinding } from "@/lib/orderTypeHint/nameHintTrace";
 
 export interface HistoryEntry {
@@ -52,6 +53,8 @@ export interface DescribedHistoryEntry {
   status?: { from: string | null; to: string | null; scope: "order" | "line" };
   /** Small grey lines under the sentence. */
   details: string[];
+  /** What an edit changed: «Добавлено / Удалено / Изменено». */
+  changes?: HistoryChangeBlock[];
 }
 
 type T = TranslationDictionary;
@@ -112,79 +115,6 @@ export function capitalize(s: string): string {
   return s.length > 0 ? s[0]!.toLocaleUpperCase() + s.slice(1) : s;
 }
 
-const CYRILLIC = /[\u0400-\u04FF]/;
-
-/** A stored line name when this language can show it (board names are often Russian), else null. */
-function readableName(name: string | null, t: T): string | null {
-  if (!name) return null;
-  return t.orderHistory.cyrillicLineNames || !CYRILLIC.test(name) ? name : null;
-}
-
-function lineName(c: { name: string | null; type: string }, t: T): string {
-  const name = readableName(c.name, t);
-  if (name) return name;
-  const key = lineTypeKey(c.type);
-  return key ? lineTypeLabel(key, t) : t.orderHistory.empty;
-}
-
-/** «Căni: 10 → 12 buc · Preț: 340 → 380 lei» from `metadata.changes`. */
-export function summarizeOrderChanges(changes: readonly OrderEditChange[], t: T): string {
-  const h = t.orderHistory;
-  const qty = (n: number | null) => (n == null ? null : h.pcs(n));
-  const parts = changes.map((c) => {
-    switch (c.kind) {
-      case "line_added":
-        return h.change.lineAdded(lineName(c, t), qty(c.qty));
-      case "line_removed":
-        return h.change.lineRemoved(lineName(c, t), qty(c.qty));
-      case "line_qty":
-        return h.change.lineQty(lineName(c, t), String(c.from), h.pcs(c.to));
-      case "line_product":
-        return h.change.lineProduct(c.fromName ?? h.empty, lineName(c, t));
-      case "line_files": {
-        // Entries saved before 2026-12-16 told a re-tagged file (same name) as removed + added: drop such pairs.
-        const removed = [...(c.removed ?? [])];
-        const added = (c.added ?? []).filter((n) => {
-          const i = removed.indexOf(n);
-          if (i < 0) return true;
-          removed.splice(i, 1);
-          return false;
-        });
-        const side = (s: FileSide | null) => (s ? t.sublimation.editor.sides[s] : null);
-        const d = {
-          added,
-          removed,
-          copies: (c.copies ?? []).map((x) => ({ name: x.name, from: String(x.from), to: h.pcs(x.to) })),
-          sides: (c.sides ?? []).map((x) => ({ name: x.name, side: t.sublimation.editor.sides[x.to] })),
-          moved: (c.moved ?? []).map((x) => ({ name: x.name, from: lineName(x.from, t), side: side(x.side) })),
-        };
-        if (d.added.length || d.removed.length || d.copies.length || d.sides.length || d.moved.length) {
-          return h.change.lineFilesDetail(lineName(c, t), d);
-        }
-        // Only a same-name pair of an old entry: the files stayed, nothing to tell.
-        return c.added?.length ? null : h.change.lineFiles(lineName(c, t));
-      }
-      case "line_sides":
-        return h.change.lineSides(lineName(c, t), c.to);
-      case "line_canvas_edge":
-        return h.change.lineCanvasEdge(lineName(c, t), c.to === "white");
-      case "line_pack":
-        return h.change.linePack(c.pack);
-      case "line_options":
-        return h.change.lineOptions(lineName(c, t));
-      case "price":
-        return h.change.price(c.from == null ? h.empty : String(c.from), money(c.to, t));
-      case "client":
-        return h.change.client(c.from ?? h.empty, c.to ?? h.empty);
-      case "phone":
-        return h.change.phone(c.from ?? h.empty, c.to ?? h.empty);
-      case "notes":
-        return h.change.notes;
-    }
-  });
-  return parts.filter((p): p is string => p != null).join(" · ");
-}
-
 function describeField(entry: HistoryEntry, t: T): DescribedHistoryEntry {
   const h = t.orderHistory;
   const to = entry.newValue;
@@ -210,11 +140,11 @@ function describeField(entry: HistoryEntry, t: T): DescribedHistoryEntry {
       if (num(from) == null) return base("price", h.priceSet(money(to, t)));
       return base("price", h.priceChanged(money(from, t), money(to, t)));
     case "notes":
-      return base("edit", h.notesChanged);
+      return base("edit", h.notesChanged, notesTexts(notesDelta(from, to), t).map(capitalize));
     case "phone":
-      return base("edit", h.phoneChanged(from || h.empty, to || h.empty));
+      return base("edit", h.phoneChanged(from || h.notSet, to || h.notSet));
     case "clientName":
-      return base("client", h.clientNameChanged(from || h.empty, to || h.empty));
+      return base("client", h.clientNameChanged(from || h.notSet, to || h.notSet));
     case "clientId":
       return base("client", to ? h.clientLinked : h.clientCleared);
     case "issueReason":
@@ -226,9 +156,8 @@ function describeField(entry: HistoryEntry, t: T): DescribedHistoryEntry {
     case "shippedAt":
       return base("shipping", to ? h.shippedOn : h.shippedOff);
     case "order_structure": {
-      const changes = parseOrderEditChanges(entry.metadata);
-      const summary = summarizeOrderChanges(changes, t);
-      return base("edit", h.edited, summary ? [summary] : []);
+      const changes = describeOrderChanges(parseOrderEditChanges(entry.metadata), t);
+      return { ...base("edit", h.edited), ...(changes.length > 0 ? { changes } : {}) };
     }
     default:
       return base("edit", h.edited);
@@ -314,15 +243,18 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
     case "payment_attempts_exhausted":
       return plain("payment_problem", h.paymentAttemptsExhausted);
     case "dealer_edited": {
-      const changes = parseOrderEditChanges(entry.metadata);
-      if (changes.length > 0) return plain("edit", h.dealerEdited, [summarizeOrderChanges(changes, t)]);
-      // Older entries: the price (old → new) and a notes flag only.
-      const parts: string[] = [];
-      if (num(entry.oldValue) !== num(entry.newValue)) {
-        parts.push(h.change.price(money(entry.oldValue, t), money(entry.newValue, t)));
+      let stored = parseOrderEditChanges(entry.metadata);
+      if (stored.length === 0) {
+        // Older entries: the price (old → new) and a notes flag only.
+        const from = num(entry.oldValue);
+        const to = num(entry.newValue);
+        const old: OrderEditChange[] = [];
+        if (from !== to) old.push({ kind: "price", from, to });
+        if (entry.metadata?.notesChanged === true) old.push({ kind: "notes" });
+        stored = old;
       }
-      if (entry.metadata?.notesChanged === true) parts.push(h.change.notes);
-      return plain("edit", h.dealerEdited, parts.length > 0 ? [parts.join(" · ")] : []);
+      const changes = describeOrderChanges(stored, t);
+      return { ...plain("edit", h.dealerEdited), ...(changes.length > 0 ? { changes } : {}) };
     }
     case "cancelled_by_dealer": {
       const reason = str(entry.metadata?.reason);

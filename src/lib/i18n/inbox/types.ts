@@ -1,11 +1,15 @@
-/** Order discussions: «@» mentions + «Ответить» in the comment panel, «Входящие» page. */
+import type { AudienceReason } from "@/lib/comments/audience";
+
+/** Order discussions: «@» mentions + «Ответить» in the comment panel, «Входящие» page, notices. */
 export type InboxDictionary = {
   nav: string;
   title: string;
-  intro: string;
+  /** «Для меня»: the first tab. */
+  tabMe: string;
   tabMentions: string;
   tabDealers: string;
   tabUnread: string;
+  emptyMe: string;
   emptyMentions: string;
   emptyDealers: string;
   emptyUnread: string;
@@ -13,19 +17,38 @@ export type InboxDictionary = {
   openOrder: string;
   pickRow: string;
   back: string;
-  newChip: string;
   dealerChip: string;
-  internalChip: string;
-  clientChip: string;
   /** «ждёт 2 ч» */
   waiting: (duration: string) => string;
   durUnits: { d: string; h: string; m: string };
   /** «3 комментария · 1 от клиента» chips in «Все непрочитанные». */
   unreadComments: (n: number) => string;
   unreadClient: (n: number) => string;
-  /** «3 упоминания» on a grouped «Меня упомянули» row. */
+  /** «3 отметки» on a grouped «Меня отметили» row. */
   mentionsCount: (n: number) => string;
-  navTitle: (mentions: number, dealers: number) => string;
+  /** Tooltip of the nav counter: orders with something unread for me. */
+  navTitle: (orders: number) => string;
+  markAllRead: string;
+  /** Why a message is for the reader (row chips, notice). */
+  reasons: Record<AudienceReason, string>;
+  /** «Клиент ждёт · 25 мин» */
+  clientWaits: (duration: string) => string;
+  /** Short role after a name: «Виктор · цех». */
+  roleShort: (role: string) => string;
+  // ── notice in the corner ──
+  noticeReply: string;
+  /** «и ещё 2 сообщения» */
+  noticeMore: (n: number) => string;
+  noticeClose: string;
+  noticeLabel: string;
+  // ── «Получат» above the composer ──
+  recipients: string;
+  recipientsNone: string;
+  /** Button «+ отметить». */
+  recipientsAdd: string;
+  recipientsAllAdmins: (n: number) => string;
+  recipientsWorkshop: (n: number) => string;
+  recipientsMore: (n: number) => string;
   // ── comment panel ──
   reply: string;
   /** «Ответ · Анна: …» strip above the composer. */
@@ -41,22 +64,32 @@ export type InboxDictionary = {
   mentionsYou: string;
   /** Red «@» chip on order rows / board cards. */
   mentionChipTitle: string;
-  // ── «О заказе» card ──
+  // ── «О заказе» column ──
   orderSummary: string;
   /** «3 позиции» */
   positions: (n: number) => string;
   urgent: string;
   /** «ещё 3» under a long list of lines. */
   moreLines: (n: number) => string;
-  showLess: string;
-  collapseSummary: string;
-  expandSummary: string;
+  /** Phone: «Весь заказ · 3 позиции» opens the whole order above the messages. */
+  wholeOrder: (positions: string) => string;
+  messagesCount: (n: number) => string;
+  factTotal: string;
+  factPhone: string;
+  factCreated: string;
+  factSent: string;
+  note: string;
+  paidChip: string;
+  unpaidChip: string;
+  orderLoadError: string;
+  /** Divider above the messages the reader has not seen yet. */
+  newDivider: string;
+  /** «Ветка:» before the thread shown. */
+  threadLabel: string;
   // ── line threads (stage 2) ──
   threadAll: string;
   /** «Строка 2» */
   lineWord: (n: number) => string;
-  /** «Стр. 2» in the chips. */
-  lineWordShort: (n: number) => string;
   /** «Ветка · 3» chip on a line card. */
   threadCount: (n: number) => string;
   /** «решено» inside a chip. */
@@ -76,10 +109,10 @@ export type InboxDictionary = {
   /** Title of the line label above a message (click filters to the thread). */
   showThread: string;
   // ── client chat vs internal comments ──
-  /** Strip on the client chat panel: everything here goes to the client. */
+  /** Next to the client chat title: the client sees it. */
   clientChatStrip: string;
   clientChatComposer: string;
-  /** Strip under the internal comments header. */
+  /** Next to the internal comments title. */
   internalStrip: string;
   /** Tooltip / aria of the internal comments button on order rows. */
   internalCommentsTitle: string;
@@ -121,6 +154,12 @@ export type InboxDictionary = {
   photoFixFailed: string;
   /** Sent twice at the same moment (409). */
   photoAlreadySent: string;
+  /** Over the limit of one message: `n` of `max` characters. */
+  textTooLong: (n: number, max: number) => string;
+  /** The answered comment / the line was deleted while the message was written. */
+  sendTargetGone: string;
+  /** The comment being changed was deleted: the changed text moved to the composer. */
+  editTargetGone: string;
   photoOpen: string;
   viewerClose: string;
   viewerPrev: string;

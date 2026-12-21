@@ -1,6 +1,6 @@
 "use client";
 
-import { ruleSizeForFile } from "@/lib/files/lineArtwork";
+import { replacementMinDpi, ruleSizeForFile } from "@/lib/files/lineArtwork";
 import { printSideFromPaperType } from "@/lib/printSides";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useCabinetOrderDetail, useCabinetUnread, FetchError, CABINET_UNREAD_KEY } from "@/lib/swr";
@@ -706,6 +706,7 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
           exact={replaceArtworkSize !== null}
           card={artworkRule?.card}
           realSizePdf={artworkRule?.realSizePdf}
+          minDpi={replacementMinDpi(replaceLine.productType)}
           t={t}
           onDone={() => mutateOrder()}
           onClose={() => setReplaceTarget(null)}

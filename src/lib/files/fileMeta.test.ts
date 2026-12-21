@@ -85,26 +85,15 @@ describe("pdfMeta", () => {
 
 describe("formatFileMeta", () => {
   const base = { sizeBytes: 4.3 * 1024 * 1024, pageCount: null, metaStatus: "ok" };
-  it("shows print size, dpi, pixels and weight", () => {
+  it("shows print size, dpi and weight, no pixels", () => {
     expect(
       formatFileMeta({ ...base, pixelWidth: 2480, pixelHeight: 3508, dpi: 300, widthMm: 210, heightMm: 297 }, RU, "ru"),
-    ).toBe("21×29,7 см · 300 dpi · 2480×3508 px · 4,3 МБ");
+    ).toBe("21×29,7 см · 300 dpi · 4,3 МБ");
   });
   it("shows the 300 dpi size when the file has no dpi", () => {
     expect(
       formatFileMeta({ ...base, pixelWidth: 2480, pixelHeight: 3508, dpi: null, widthMm: null, heightMm: null }, RU, "ru"),
-    ).toBe("dpi не указан · 21×29,7 см при 300 dpi · 2480×3508 px · 4,3 МБ");
-  });
-  it("order forms: centimetres and dpi only, no pixels", () => {
-    const a4 = { ...base, pixelWidth: 2480, pixelHeight: 3508, widthMm: 210, heightMm: 297 };
-    expect(formatFileMeta({ ...a4, dpi: 300 }, RU, "ru", { pixels: false })).toBe("21×29,7 см · 300 dpi · 4,3 МБ");
-    expect(formatFileMeta({ ...a4, dpi: null, widthMm: null, heightMm: null }, RU, "ru", { pixels: false })).toBe(
-      "dpi не указан · 21×29,7 см при 300 dpi · 4,3 МБ",
-    );
-    const card = { widthMm: 94, heightMm: 54, trimWidthMm: 90, trimHeightMm: 50 };
-    expect(formatFileMeta({ ...a4, pixelWidth: 1110, pixelHeight: 638, dpi: 300, card }, RU, "ru", { pixels: false })).toBe(
-      "9,4×5,4 см при 300 dpi · ~300 dpi на 94×54 мм · 4,3 МБ",
-    );
+    ).toBe("dpi не указан · 21×29,7 см при 300 dpi · 4,3 МБ");
   });
   it("says when the file has expired from storage", () => {
     expect(

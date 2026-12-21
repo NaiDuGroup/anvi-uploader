@@ -7,7 +7,8 @@ import { resolveMentionUserIds } from "@/lib/comments/mentions";
 import {
   deletedReplyAuthorNames,
   listMentionableStaff,
-  markOrderMentionsSeen,
+  markCommentsRead,
+  markMentionsSeen,
   syncCommentMentions,
 } from "@/lib/comments/mentionsDb";
 import { attachmentsInputSchema, messageHasContent } from "@/lib/discussions/photos";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/comments/threadsDb";
 import { loadFirstSeen, loadThreadReadRows, moveThreadWatermark, toThreadReads } from "@/lib/comments/readReceiptsDb";
 import { newestCreatedAt, WHOLE_ORDER_THREAD_KEY } from "@/lib/comments/readReceipts";
+import { orderInWorkshop, type AudienceOrder } from "@/lib/comments/audience";
 
 /** Last message of each thread + every message with mentions (sorted oldest first in, any order out). */
 function receiptCandidates<T extends { id: string; createdAt: Date; orderLineId: string | null; mentions: unknown[] }>(
@@ -55,15 +57,22 @@ const commentSchema = z.object({
 
 /**
  * GET — the order's staff discussion. `?threads=1` answers
- * `{ comments, lines, events, reads }` (line threads, «Решено» log, read
- * receipts per thread) instead of the bare list of messages.
+ * `{ comments, lines, events, reads, audience, readBefore }` (line threads,
+ * «Решено» log, read receipts per thread, what «Получат» needs, the reader's
+ * watermarks before this load for the «Новое» divider) instead of the bare list
+ * of messages.
  *
- * `?view=<lineId|all>[&through=<iso>]` (sent only while someone is looking
- * at the panel, see `readerIsAttending`): the reader has SEEN that thread up
- * to its newest message — not later than `through` (the newest one on their
- * screen) nor than what this answer returns. `all` = «Весь заказ», which
- * shows every message. A line that is gone counts as «Весь заказ» (the panel
- * falls back to it too). Nothing is written when the watermark would not move.
+ * `?view=<lineId|all>` (sent only while someone is looking at the panel, see
+ * `readerIsAttending`): the reader has SEEN that thread up to its newest
+ * message in this answer. A line reads its own messages and mentions only;
+ * `all` = «Весь заказ», which shows every message, reads the whole order. A
+ * line that is gone counts as «Весь заказ» (the panel falls back to it too).
+ * Nothing is written when the watermark would not move. `&through=<iso>` (tabs
+ * opened before an update): the receipt goes no further than that.
+ *
+ * `?seen=0`: the panel is open but nobody looks at it (hidden tab, idle user) —
+ * nothing is marked read, as in the client chat. No `view`: the whole order is
+ * read, without a receipt.
  */
 export async function GET(
   request: NextRequest,
@@ -78,15 +87,19 @@ export async function GET(
   const { id: orderId } = await params;
   const withThreads = request.nextUrl.searchParams.get("threads") === "1";
   const view = request.nextUrl.searchParams.get("view");
+  const looking = request.nextUrl.searchParams.get("seen") !== "0";
   const throughParam = request.nextUrl.searchParams.get("through");
   const throughCap = throughParam && Number.isFinite(Date.parse(throughParam)) ? new Date(throughParam) : null;
 
-  const order = await prisma.order.findUnique({ where: { id: orderId }, select: { id: true, deletedAt: true } });
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, deletedAt: true, createdBy: true, sentToWorkshopBy: true, isWorkshop: true, status: true },
+  });
   if (!order || order.deletedAt) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  const [comments, lines, readRows, events] = await Promise.all([
+  const [comments, lines, readRows, events, chatWriters, myRead] = await Promise.all([
     prisma.comment.findMany({
       where: { orderId },
       include: COMMENT_DTO_INCLUDE,
@@ -95,14 +108,28 @@ export async function GET(
     withThreads || (view && view !== "all") ? loadThreadLines(orderId) : Promise.resolve(null),
     withThreads || view ? loadThreadReadRows(orderId) : Promise.resolve([]),
     withThreads ? loadThreadEvents(orderId) : Promise.resolve([]),
+    withThreads
+      ? prisma.clientMessage.findMany({ where: { orderId }, distinct: ["userId"], select: { userId: true } })
+      : Promise.resolve([]),
+    prisma.commentRead.findUnique({ where: { orderId_userId: { orderId, userId: user.id } }, select: { readAt: true } }),
   ]);
   const deletedNames = await deletedReplyAuthorNames(comments);
 
-  // Receipt watermark: the newest message of the viewed thread in this answer (capped by `through`).
+  // What the reader looks at: one line thread, or every message of the order.
+  const viewedLine = view && view !== "all" && lines?.some((l) => l.id === view) ? view : null;
+  const shown = viewedLine ? comments.filter((c) => c.orderLineId === viewedLine) : comments;
+
+  // Read up to the newest message of this answer, never up to the clock: a message whose
+  // transaction commits later may be stamped before «now», and nobody has seen it.
+  const newestShown = newestCreatedAt(shown);
+  const readTo = looking && !viewedLine && newestShown && !(myRead && myRead.readAt >= newestShown) ? newestShown : null;
+  const seenMentionIds = looking
+    ? shown.flatMap((c) => c.mentions.filter((m) => m.userId === user.id && !m.seenAt).map((m) => m.id))
+    : [];
+
+  // Watermark of the viewed thread: its receipts, and for a line also what is unread there.
   let move: { threadKey: string; seenThrough: Date; at: Date } | null = null;
-  if (view) {
-    const viewedLine = view !== "all" && lines?.some((l) => l.id === view) ? view : null;
-    const shown = viewedLine ? comments.filter((c) => c.orderLineId === viewedLine) : comments;
+  if (view && looking) {
     const newest = newestCreatedAt(shown, throughCap);
     const threadKey = viewedLine ?? WHOLE_ORDER_THREAD_KEY;
     const mine = readRows.filter(
@@ -116,14 +143,9 @@ export async function GET(
   // of them) and every message with @mentions — their first-seen times come from the move log.
   const receiptMessages = withThreads ? receiptCandidates(comments) : [];
 
-  // Opening the thread = reading it (unread badges), mentions of me included; the receipt only if it moves.
   const [, , , firstSeen] = await Promise.all([
-    prisma.commentRead.upsert({
-      where: { orderId_userId: { orderId, userId: user.id } },
-      update: { readAt: new Date() },
-      create: { orderId, userId: user.id },
-    }),
-    markOrderMentionsSeen(orderId, user.id),
+    readTo ? markCommentsRead(orderId, user.id, readTo) : null,
+    seenMentionIds.length > 0 ? markMentionsSeen(seenMentionIds, new Date()) : null,
     move ? moveThreadWatermark(prisma, { orderId, userId: user.id, ...move }) : null,
     loadFirstSeen(orderId, receiptMessages),
   ]);
@@ -136,7 +158,29 @@ export async function GET(
         { threadKey: move.threadKey, userId: user.id, seenThrough: move.seenThrough, readAt: move.at },
       ]
     : readRows;
-  return NextResponse.json({ comments: dtos, lines: lines ?? [], events, reads: toThreadReads(rows), firstSeen });
+  const audience: AudienceOrder = {
+    createdBy: order.createdBy,
+    sentToWorkshopBy: order.sentToWorkshopBy,
+    inWorkshop: orderInWorkshop(order),
+    writerIds: [...new Set([...comments, ...chatWriters].map((w) => w.userId))],
+    mentionedIds: [...new Set(comments.flatMap((c) => c.mentions.map((m) => m.userId)))],
+  };
+  return NextResponse.json({
+    comments: dtos,
+    lines: lines ?? [],
+    events,
+    reads: toThreadReads(rows),
+    firstSeen,
+    audience,
+    readBefore: {
+      order: myRead?.readAt ?? null,
+      lines: Object.fromEntries(
+        readRows
+          .filter((r) => r.userId === user.id && r.threadKey !== WHOLE_ORDER_THREAD_KEY)
+          .map((r) => [r.threadKey, r.seenThrough]),
+      ),
+    },
+  });
 }
 
 export async function POST(
@@ -217,11 +261,6 @@ export async function POST(
       }
       await syncCommentMentions(tx, created.id, mentionIds);
       await attachPendingPhotos(tx, photos.rows, { commentId: created.id });
-      await tx.commentRead.upsert({
-        where: { orderId_userId: { orderId, userId: user.id } },
-        update: { readAt: new Date() },
-        create: { orderId, userId: user.id },
-      });
       return tx.comment.findUniqueOrThrow({ where: { id: created.id }, include: COMMENT_DTO_INCLUDE });
     });
 

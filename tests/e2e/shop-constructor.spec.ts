@@ -107,6 +107,27 @@ async function toCart(page: Page) {
   await expect(step(page)).toHaveText("Корзина");
 }
 
+// A slow phone: the last letters reach the design after «Назад» has opened «Дизайн» (it showed the name of before).
+test("thermos: «back» right after typing keeps the new name on a slow phone", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto(`${studio}&new=1`);
+  await page.locator("[data-studio-start-name]").fill("Анна");
+  await page.locator('[data-studio-template="band-name"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  await expect(name(page)).toHaveValue("Анна");
+  const cpu = await page.context().newCDPSession(page);
+  await cpu.send("Emulation.setCPUThrottlingRate", { rate: 12 });
+  await name(page).fill("Мария");
+  await page.goBack();
+  await expect(step(page)).toHaveText("Дизайн");
+  await cpu.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await expect(page.locator("[data-studio-start-name]")).toHaveValue("Мария");
+  // Typed here, it is the design's: «Далее» goes on with it.
+  await page.locator("[data-studio-start-name]").fill("Ион");
+  await next(page).tap();
+  await expect(name(page)).toHaveValue("Ион");
+});
+
 test("thermos: four steps, «back» one at a time, the line added is opened again and not added twice", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto(`/shop/p/${SLUG}`);

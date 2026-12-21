@@ -32,7 +32,6 @@ export function AdminMobileNav({
   menuItems,
   newOrder,
   showBar,
-  ordersUnread,
   menuAlert = 0,
   ordersLayoutIssues = 0,
   menuOpen,
@@ -53,9 +52,7 @@ export function AdminMobileNav({
   newOrder: { href: string; label: string; active: boolean } | null;
   /** False on full-screen tools and pages with their own fixed bottom save bar. */
   showBar: boolean;
-  /** Unread comments badge on the orders tab. */
-  ordersUnread: number;
-  /** Red dot on «Меню»: something in «Входящие» (which lives in the menu sheet). */
+  /** Red counter on «Меню»: «Входящие → Для меня» (which lives in the menu sheet). */
   menuAlert?: number;
   /** Orders waiting for a new file («Ждёт файл»): soft amber badge on the orders tab. */
   ordersLayoutIssues?: number;
@@ -106,11 +103,6 @@ export function AdminMobileNav({
                 className="absolute -left-2 -top-1.5 inline-flex min-w-[15px] items-center justify-center rounded-full bg-amber-100 px-1 text-[9px] font-bold leading-[15px] text-amber-900 ring-1 ring-amber-300"
               >
                 {ordersLayoutIssues}
-              </span>
-            ) : null}
-            {item.href === "/admin/orders" && ordersUnread > 0 ? (
-              <span className="absolute -right-2 -top-1.5 inline-flex min-w-[15px] items-center justify-center rounded-full bg-blue-600 px-1 text-[9px] font-bold leading-[15px] text-white">
-                {ordersUnread}
               </span>
             ) : null}
             {item.href !== "/admin/orders" && item.badge ? (
@@ -257,11 +249,6 @@ export function AdminMobileNav({
                           className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-amber-100 px-1.5 text-[10px] font-bold leading-[18px] text-amber-900 ring-1 ring-amber-300"
                         >
                           {ordersLayoutIssues}
-                        </span>
-                      ) : null}
-                      {item.href === "/admin/orders" && ordersUnread > 0 ? (
-                        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-blue-600 px-1.5 text-[10px] font-bold leading-[18px] text-white">
-                          {ordersUnread}
                         </span>
                       ) : null}
                     </Link>
