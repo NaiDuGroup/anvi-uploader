@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
-import { judgeBookletImage, judgeBookletPdfPage, measureBookletPdf } from "./bookletSource";
+import { bookletPdfFileVerdict, judgeBookletImage, judgeBookletPdfPage, measureBookletPdf } from "./bookletSource";
 
 const PT = 72 / 25.4;
 const box = (wMm: number, hMm: number, xMm = 0, yMm = 0) => ({ x: xMm * PT, y: yMm * PT, width: wMm * PT, height: hMm * PT });
@@ -94,5 +94,31 @@ describe("measureBookletPdf", () => {
     expect(await measureBookletPdf(new TextEncoder().encode("not a pdf"))).toEqual([
       { ok: false, pageIndex: 0, refusal: { reason: "unreadable" } },
     ]);
+  });
+});
+
+describe("bookletPdfFileVerdict", () => {
+  it("refuses the whole PDF when one page is refused, so no later page shifts", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([148 * PT, 210 * PT]);
+    doc.addPage([210 * PT, 148 * PT]);
+    doc.addPage([148 * PT, 210 * PT]);
+    const verdict = bookletPdfFileVerdict(await measureBookletPdf(await doc.save()));
+    expect(verdict.ok).toBe(false);
+    if (verdict.ok) return;
+    expect(verdict.pageCount).toBe(3);
+    expect(verdict.refused.map((v) => [v.pageIndex, v.refusal.reason])).toEqual([[1, "landscape"]]);
+  });
+
+  it("takes every page of a PDF whose pages all fit, in order", async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([148 * PT, 210 * PT]);
+    doc.addPage([152 * PT, 214 * PT]);
+    const verdict = bookletPdfFileVerdict(await measureBookletPdf(await doc.save()));
+    expect(verdict.ok && verdict.pages.map((p) => p.pageIndex)).toEqual([0, 1]);
+  });
+
+  it("refuses an unreadable file", async () => {
+    expect(bookletPdfFileVerdict(await measureBookletPdf(new TextEncoder().encode("x"))).ok).toBe(false);
   });
 });

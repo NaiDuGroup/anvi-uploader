@@ -145,6 +145,8 @@ type AdminMugCatalogStrings = Pick<
   | "mugCatalogColStock"
   | "mugCatalogPhotoDrop"
   | "mugCatalogSkuTaken"
+  | "mugCatalogPrintSizeTurned"
+  | "mugCatalogPrintSizeSwap"
   | "mugCatalogColBody"
   | "mugCatalogColHandle"
   | "mugCatalogColInner"
@@ -327,6 +329,7 @@ export default function MugCatalogPageClient() {
     };
     if (!res.ok) {
       if (errJson.error === "sku_taken") throw new Error("sku_taken");
+      if (errJson.error === "print_size_turned") throw new Error(t.admin.mugCatalogPrintSizeTurned);
       if (errJson.error === "database_schema_outdated" && errJson.hint) {
         throw new Error(errJson.hint);
       }
@@ -1143,6 +1146,8 @@ function MugCatalogEditModal({
 
   const widthCmNum = parsePositiveCm(widthCmStr, MUG_DEFAULT_PRINT.widthCm);
   const heightCmNum = parsePositiveCm(heightCmStr, MUG_DEFAULT_PRINT.heightCm);
+  /** Typed the other way round (9.6 × 21): the server refuses it, so the form says it first. */
+  const printSizeTurned: boolean = heightCmNum > widthCmNum;
   const previewPxW = cmToPx(widthCmNum, dpi);
   const previewPxH = cmToPx(heightCmNum, dpi);
 
@@ -1157,6 +1162,7 @@ function MugCatalogEditModal({
 
   async function submit() {
     if (!sku.trim() || !nameRo.trim() || !nameRu.trim() || !nameEn.trim()) return;
+    if (printSizeTurned) return;
     const parsedTiers = draftsToTiers(tierRows);
     if (!parsedTiers.ok) {
       setTierError(tierErrorText[parsedTiers.error]);
@@ -1679,6 +1685,24 @@ function MugCatalogEditModal({
                       }))}
                     />
                   </div>
+                  {printSizeTurned && (
+                    <div className="sm:col-span-12" role="alert" data-testid="mug-print-size-turned">
+                      <p className="text-[11px] font-medium text-red-700">{t.mugCatalogPrintSizeTurned}</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-1 h-7 px-2 text-xs"
+                        disabled={busy}
+                        onClick={() => {
+                          setWidthCmStr(heightCmStr);
+                          setHeightCmStr(widthCmStr);
+                        }}
+                      >
+                        {t.mugCatalogPrintSizeSwap}
+                      </Button>
+                    </div>
+                  )}
                   <div className="sm:col-span-12">
                     <p className="text-[11px] tabular-nums text-gray-500">
                       {t.printDimensions.pixelPreview(previewPxW, previewPxH)}
@@ -1786,7 +1810,8 @@ function MugCatalogEditModal({
           <Button
             type="button"
             onClick={() => void submit()}
-            disabled={busy || !sku.trim() || !nameRo.trim() || !nameRu.trim() || !nameEn.trim()}
+            disabled={busy || printSizeTurned || !sku.trim() || !nameRo.trim() || !nameRu.trim() || !nameEn.trim()}
+            title={printSizeTurned ? t.mugCatalogPrintSizeTurned : undefined}
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             {t.mugCatalogSave}

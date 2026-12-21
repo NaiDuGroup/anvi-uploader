@@ -11,7 +11,10 @@
  *      is left out completely — never printed in part.
  *   3. Put the sheets together into a multi-page PDF (several files when one
  *      would not fit the history limit and the product splits).
- *   4. Hand the files to the operator, then mark the LINES «Печатается» at
+ *   4. Prints that will not come out as their file looks (mugs: a file
+ *      turned a quarter, a file letterboxed) are shown to the operator, who
+ *      downloads anyway or stops — before anything is handed over or marked.
+ *   5. Hand the files to the operator, then mark the LINES «Печатается» at
  *      once, then save the files to the 6-month history. History is last: a
  *      slow upload or a closed tab must not leave printed lines waiting.
  *
@@ -74,6 +77,26 @@ export interface SheetBatchFile {
   history: "saved" | "too_big" | "failed";
 }
 
+/**
+ * A print that will not come out as its file looks, named for the operator
+ * before the download: `turned` — the file stands across its print area and
+ * is turned a quarter (its top may end up on the other side); `letterbox` —
+ * its proportions differ, it is fitted whole and white fields stay.
+ */
+export interface SheetTileWarning {
+  orderNumber: number;
+  orderLineId: string;
+  fileId: string;
+  fileName: string;
+  kind: "turned" | "letterbox";
+  /** The print area it goes into (cm, unrotated; mugs: width around the mug). */
+  printSize?: { widthCm: number; heightCm: number };
+  /** `turned`: which way. */
+  direction?: "cw" | "ccw";
+  /** `letterbox`: width / height of the file as it is laid (after its turn). */
+  aspectRatio?: number;
+}
+
 export interface MugBatchRunResult {
   /** Number of sheets (= PDF pages) the operator received on disk. */
   sheetsGenerated: number;
@@ -83,6 +106,10 @@ export interface MugBatchRunResult {
   totalTiles: number;
   /** Tiles whose aspect ratio drifted from the print size and were letterboxed. */
   aspectWarnings: number;
+  /** What the operator was shown before the download (one per line, file and kind). */
+  warnings: SheetTileWarning[];
+  /** The operator stopped at the warnings: nothing was handed over or marked. */
+  cancelled: boolean;
   /** Mugs: prints that went without a label tab (no room on their sheet). */
   unlabeledTiles: number;
   /** Orders whose batched lines were marked PRINTING. */
@@ -107,11 +134,14 @@ export interface SheetBatchTile {
 
 /** A PDF being put together, sheet by sheet. */
 export interface SheetBook<T extends SheetBatchTile> {
-  /** Adds one sheet; «full» = it does not fit this file any more, start another (never for an empty book). */
+  /**
+   * Adds one sheet; «full» = it does not fit this file any more, start another (never for an empty book).
+   * `warnings`: prints of the sheet the operator must see before the download (mugs).
+   */
   add: (
     files: readonly File[],
     sheet: readonly T[],
-  ) => Promise<{ aspectWarnings: number; /** Mugs: prints of the sheet without a label tab. */ unlabeled?: number } | "full">;
+  ) => Promise<{ aspectWarnings: number; warnings?: readonly SheetTileWarning[]; /** Mugs: prints of the sheet without a label tab. */ unlabeled?: number } | "full">;
   build: () => Promise<Uint8Array>;
 }
 
@@ -133,6 +163,12 @@ export interface RunSheetSectionBatchArgs<T extends SheetBatchTile> {
   /** Progress callback — pure UI concern, called synchronously in-between
    *  async steps so modal animations stay responsive. */
   readonly onProgress: (p: MugBatchProgress) => void;
+  /**
+   * Asked when the sheets carry warnings, before anything is handed over or
+   * marked: true = download anyway, false = stop. Asked again only for
+   * warnings not seen yet. Without it the run goes on as before.
+   */
+  readonly confirmWarnings?: (warnings: readonly SheetTileWarning[]) => Promise<boolean>;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -155,6 +191,19 @@ export function changedLineKeys(tiles: readonly SheetBatchTile[], now: readonly 
   const out = new Set<string>();
   for (const [key, signature] of sheetLineSignatures(tiles)) if (current.get(key) !== signature) out.add(key);
   return out;
+}
+
+const warningKey = (w: SheetTileWarning): string => `${w.orderLineId}|${w.fileId}|${w.kind}`;
+
+/** One warning per line, file and kind (copies of a file and repeated sheets say it once), in board order. */
+export function uniqueSheetWarnings(warnings: readonly SheetTileWarning[]): SheetTileWarning[] {
+  const seen = new Set<string>();
+  return warnings.filter((w) => {
+    const key = warningKey(w);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** «a.pdf» → «a_part-2-of-3.pdf». */
@@ -181,6 +230,8 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
     sheetsFailed: 0,
     totalTiles: args.tiles.length,
     aspectWarnings: 0,
+    warnings: [],
+    cancelled: false,
     unlabeledTiles: 0,
     statusesUpdated: 0,
     statusesFailed: 0,
@@ -253,10 +304,13 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
   // ─ Put the sheets together. A failure takes its lines out and starts over,
   //   so no line is ever in the PDF with only some of its prints.
   let parts: BuiltPart<T>[] = [];
+  /** Warnings the operator already agreed to (a rebuild after dropped lines does not ask again). */
+  const confirmed = new Set<string>();
   while (tiles.length > 0) {
     const sheets: T[][] = product.split(tiles);
     parts = [];
     result.aspectWarnings = 0;
+    const warnings: SheetTileWarning[] = [];
     result.unlabeledTiles = 0;
     let failed: T[] | null = null;
     for (const [s, sheet] of sheets.entries()) {
@@ -272,6 +326,7 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
         if (added === "full") throw new Error("The sheet does not fit an empty file");
         parts[parts.length - 1]!.sheets.push(sheet);
         result.aspectWarnings += added.aspectWarnings;
+        warnings.push(...(added.warnings ?? []));
         result.unlabeledTiles += added.unlabeled ?? 0;
       } catch (error) {
         console.error(`runSheetSectionBatch: compose failed for sheet ${s + 1}:`, error);
@@ -284,12 +339,23 @@ export async function runSheetSectionBatch<T extends SheetBatchTile>(
       leaveOut(atFault, "compose");
       continue;
     }
+    result.warnings = uniqueSheetWarnings(warnings);
+    // The operator sees what will not print as its file looks, before anything happens.
+    if (args.confirmWarnings && result.warnings.some((w) => !confirmed.has(warningKey(w)))) {
+      if (!(await args.confirmWarnings(result.warnings))) {
+        result.cancelled = true;
+        result.aspectWarnings = 0;
+        return done();
+      }
+      for (const w of result.warnings) confirmed.add(warningKey(w));
+    }
     // Another worker may have started some of these lines meanwhile.
     onProgress({ stage: "checking", current: 0, total: 1 });
     if (!(await dropChanged())) break;
   }
   if (tiles.length === 0) {
     result.aspectWarnings = 0;
+    result.warnings = [];
     result.unlabeledTiles = 0;
     return done();
   }

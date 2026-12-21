@@ -66,7 +66,8 @@ describe("splitRollLayoutPages (≤ 500 cm per PDF page)", () => {
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBe(2);
     for (const page of doc.getPages()) expect(page.getHeight()).toBeLessThanOrEqual(cmToPt(500) + 1e-3);
-    expect(inflated(bytes)).toMatch(/[\d.e-]+ 1 -1 [\d.e-]+ 0 0 cm/);
+    // A quarter turn is one matrix with a = d = 0 (see artworkPlacement.slotMatrix).
+    expect(inflated(bytes)).toMatch(/(?:^|\s)0 [\d.e]+ -[\d.e]+ 0 [-\d.e]+ [-\d.e]+ cm/);
   });
 });
 

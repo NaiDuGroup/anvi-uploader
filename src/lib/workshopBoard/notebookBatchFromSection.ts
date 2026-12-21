@@ -22,6 +22,7 @@ import type {
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { isNotebookBackFile } from "@/lib/notebook/notebookSides";
 import { isLineHeldForLayout } from "@/lib/layoutIssue";
+import type { NotebookPrintSizeCm } from "@/lib/notebook/notebookBatchPlan";
 import { boardLineKey } from "./lineStatusClient";
 
 // ─── Public constants ───────────────────────────────────────────────────────
@@ -60,6 +61,11 @@ export interface NotebookBatchTileFromSection {
   /** Color + orderNumber parsed from `file.fileName`; `orderNumber` is
    *  always overridden to `line.orderNumber` (which is authoritative). */
   parsed: ParsedNotebookFileName;
+  /**
+   * Print size of the cover from the line's product snapshot: the composer
+   * draws the file at this size. Absent when the snapshot has none.
+   */
+  printSize?: NotebookPrintSizeCm;
 }
 
 // ─── Flatten section → ordered tile list ────────────────────────────────────
@@ -104,6 +110,7 @@ function buildTile(
     ...parsed,
     orderNumber: line.orderNumber,
   };
+  const facts = line.facts.kind === "notebook" ? line.facts.data : null;
   return {
     orderId: line.orderId,
     orderNumber: line.orderNumber,
@@ -111,7 +118,21 @@ function buildTile(
     file,
     side,
     parsed: parsedWithOrder,
+    ...(facts?.printWidthCm && facts.printHeightCm
+      ? { printSize: { widthCm: facts.printWidthCm, heightCm: facts.printHeightCm } }
+      : {}),
   };
+}
+
+// ─── File kind (the composer opens PNG / JPEG only) ─────────────────────────
+
+/** What a downloaded cover file is, by its first bytes. */
+export function notebookFileKind(head: Uint8Array): "png" | "jpeg" | "pdf" | "other" {
+  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return "png";
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpeg";
+  // A PDF may start after a few bytes of junk.
+  const text = new TextDecoder("latin1").decode(head.subarray(0, 1024));
+  return text.includes("%PDF-") ? "pdf" : "other";
 }
 
 // ─── Status filter (idempotency boundary) ───────────────────────────────────
@@ -226,4 +247,56 @@ export function splitNotebookTilesBySide(
     ...splitNotebookTilesIntoBatches(tiles.filter((t) => t.side !== "back"), max),
     ...splitNotebookTilesIntoBatches(tiles.filter((t) => t.side === "back"), max),
   ];
+}
+
+// ─── The run as it will be composed ─────────────────────────────────────────
+
+/** What one board run prints, once the lines that cannot go on a PNG are known. */
+export interface NotebookRunPlan<T> {
+  /** PNGs to compose (2 … `max` covers each): front covers first, then back covers. */
+  batches: T[][];
+  /** The only back cover of the run (one two-sided notebook): printed from its own file, no PNG. */
+  loneBacks: T[];
+  /**
+   * Tiles of lines that cannot be printed now: their front cover would be the
+   * only one of the run, and a PNG needs at least 2 covers. They keep waiting.
+   */
+  alone: T[];
+}
+
+/**
+ * The run without the lines in `leftOutLineKeys` (a PDF or unreadable cover,
+ * a failed download — every cover of such a line stays out): the remaining
+ * covers are split again by side ({@link splitNotebookTilesBySide}), so a
+ * valid line is printed whenever two covers of its side remain, whatever
+ * batch it was in before. The board modal plans with the PDF names it can
+ * see, the runner with the bytes it downloaded — the same rule. Pure.
+ */
+export function planNotebookRun<T extends Pick<NotebookBatchTileFromSection, "orderId" | "orderLineId" | "side">>(
+  tiles: readonly T[],
+  leftOutLineKeys: ReadonlySet<string>,
+  max: number,
+): NotebookRunPlan<T> {
+  const key = (t: T): string => boardLineKey(t.orderId, t.orderLineId);
+  const usable = tiles.filter((t) => !leftOutLineKeys.has(key(t)));
+  const fronts = usable.filter((t) => t.side !== "back");
+  // A single front cover cannot make a PNG: its line (with its back, if any) waits for the next run.
+  const aloneKeys = new Set(fronts.length === 1 ? [key(fronts[0]!)] : []);
+  const alone = usable.filter((t) => aloneKeys.has(key(t)));
+  const backs = usable.filter((t) => t.side === "back" && !aloneKeys.has(key(t)));
+  return {
+    batches: [
+      ...(fronts.length >= 2 ? splitNotebookTilesIntoBatches(fronts, max) : []),
+      ...(backs.length >= 2 ? splitNotebookTilesIntoBatches(backs, max) : []),
+    ],
+    loneBacks: backs.length === 1 ? backs : [],
+    alone,
+  };
+}
+
+/** Lines whose cover file is named `.pdf`: what the modal can tell before anything is downloaded. */
+export function notebookLinesNamedPdf(
+  tiles: readonly Pick<NotebookBatchTileFromSection, "orderId" | "orderLineId" | "file">[],
+): Set<string> {
+  return new Set(tiles.filter((t) => /\.pdf$/i.test(t.file.fileName.trim())).map((t) => boardLineKey(t.orderId, t.orderLineId)));
 }

@@ -4,7 +4,9 @@ import { PDFDocument, PDFName, PDFRawStream, PDFRef } from "pdf-lib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SheetPaperSnapshot } from "@/lib/businessCard/types";
 import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcard";
-import { clearPostcardCutShapeCache, type PostcardCutShape } from "./postcardCutShape";
+import type { PostcardCutLayout } from "@/lib/postcard/postcard";
+import { shapedTrim, shapedTrimPrint } from "@/lib/sheetProduct/shapedTrim";
+import { clearPostcardCutShapeCache, postcardCardThumb, postcardCutShape, type PostcardCutShape } from "./postcardCutShape";
 
 const stored = new Map<string, Buffer>();
 vi.mock("@/lib/largeFormat/readOrderFileBuffer", () => ({
@@ -76,6 +78,25 @@ function bbox(loops: Array<Array<{ x: number; y: number }>>) {
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** Non-white bbox of card `i` on the PRINT raster (paper sheet, 300 dpi), footprint-local mm. */
+async function inkBoxMm(raster: Buffer, cut: PostcardCutLayout, i: number) {
+  const p = cut.planePlacements[i]!;
+  const left = Math.round((cut.offset.xMm + p.xMm) * PX_PER_MM);
+  const top = Math.round((cut.offset.yMm + p.yMm) * PX_PER_MM);
+  const width = Math.round(p.widthMm * PX_PER_MM);
+  const height = Math.round(p.heightMm * PX_PER_MM);
+  const { data, info } = await sharp(raster).extract({ left, top, width, height }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let y = 0; y < info.height; y++) {
+    for (let x = 0; x < info.width; x++) {
+      const j = (y * info.width + x) * 3;
+      if (data[j]! > 235 && data[j + 1]! > 235 && data[j + 2]! > 235) continue;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+    }
+  }
+  return { x0: x0 / PX_PER_MM, y0: y0 / PX_PER_MM, x1: x1 / PX_PER_MM, y1: y1 / PX_PER_MM };
 }
 
 function traced(s: PostcardCutShape): Extract<PostcardCutShape, { kind: "traced" }> {
@@ -191,20 +212,118 @@ describe("Purcell postcard cut by shape", () => {
     expect(s.loops[0]!.some((p) => Math.hypot(p.x - 2, p.y - 2) < 3)).toBe(false);
   });
 
-  it("file made at the trim size (9 × 5 cm oval, no bleed) → traced at the trim, 0.3 mm inset", async () => {
+  it("shape drawn at the trim size (a 9 × 5 cm oval) → cut at exactly 9 × 5 cm, its colour carried past the cut, no white rim, on either grid, turned or not", async () => {
+    const rotations = new Set<boolean>();
+    for (const [tw, th] of [[9, 5], [5, 9]] as const) {
+      const data = roundCardData(12, tw, th);
+      const geometry = sheetLineGeometry({ data, workshopCut: "purcell" });
+      const cut = geometry.cut!;
+      rotations.add(cut.layout.placements[0]!.rotated);
+      for (const [w, h] of [[1063, 591], [591, 1063]] as const) {
+        const oval = await svgPng(w, h, `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}" fill="#2a6fdb"/>`);
+        const printLine = line(data, oval);
+        const s = traced(await sheetLinePostcardCutShape(printLine, geometry));
+        expect(s.trimSizedFile).toBe(true);
+        expect(s.insetMm).toBe(0);
+        const b = bbox(s.loops);
+        expect(Math.abs(Math.max(b.x1 - b.x0, b.y1 - b.y0) - 90)).toBeLessThan(0.2);
+        expect(Math.abs(Math.min(b.x1 - b.x0, b.y1 - b.y0) - 50)).toBeLessThan(0.2);
+        // Front and back, every point of the cut: ink 1 mm outside it as well as 1 mm inside.
+        const fp = cut.planePlacements[0]!;
+        const c = { x: fp.widthMm / 2, y: fp.heightMm / 2 };
+        const rasters = await renderSheetLineRasters(printLine, geometry);
+        expect(rasters).toHaveLength(2);
+        const { data: px, info } = await sharp(rasters[0]!).raw().toBuffer({ resolveWithObject: true });
+        for (const p of s.loops[0]!) {
+          const len = Math.hypot(p.x - c.x, p.y - c.y);
+          for (const d of [-1, 0, 1]) {
+            const x = Math.round((cut.offset.xMm + fp.xMm + c.x + ((p.x - c.x) * (len + d)) / len) * PX_PER_MM);
+            const y = Math.round((cut.offset.yMm + fp.yMm + c.y + ((p.y - c.y) * (len + d)) / len) * PX_PER_MM);
+            const k = (y * info.width + x) * info.channels;
+            expect([Math.abs(px[k]! - 42), Math.abs(px[k + 1]! - 111), Math.abs(px[k + 2]! - 219)].every((v) => v < 12), `${tw}×${th} ${w}×${h} ${d} mm`).toBe(true);
+          }
+        }
+        // The picture itself keeps its size: ink = the oval + one 2 mm bleed.
+        const ink = await inkBoxMm(rasters[0]!, cut, 0);
+        expect(Math.abs(Math.max(ink.x1 - ink.x0, ink.y1 - ink.y0) - 94)).toBeLessThan(0.3);
+      }
+    }
+    expect([...rotations].sort()).toEqual([false, true]);
+  }, 120_000);
+
+  it("a large shape (28 × 20 cm) prints at 300 dpi and is cut at its exact size", async () => {
+    const big = await svgPng(3307, 2362, `<ellipse cx="1653.5" cy="1181" rx="1653.5" ry="1181" fill="#2a6fdb"/>`);
+    const trim = { widthCm: 28, heightCm: 20 };
+    const shape = (await shapedTrim(big, trim, 0.2))!;
+    expect([shape.widthPx, shape.heightPx]).toEqual([3354, 2409]);
+    const b = bbox(shape.loops);
+    expect(Math.abs(b.x1 - b.x0 - 280)).toBeLessThan(0.3);
+    expect(Math.abs(b.y1 - b.y0 - 200)).toBeLessThan(0.3);
+    const meta = await sharp(await shapedTrimPrint(shape, 0.2)).metadata();
+    expect([meta.width, meta.height]).toEqual([3354, 2409]);
+  }, 60_000);
+
+  it("a mark in a trim-size shape prints at its real size and place; a guillotine line keeps the shrunk rectangle", async () => {
+    const data = roundCardData(12, 9, 5);
+    // A 40 mm bar in a 90 mm oval.
+    const oval = await svgPng(1063, 591, `<ellipse cx="531.5" cy="295.5" rx="531.5" ry="295.5" fill="#2a6fdb"/><rect x="${531.5 - 236.2}" y="260" width="472.4" height="70" fill="#ff0000"/>`);
+    const purcell = line(data, oval);
+    const barMm = async (raster: Buffer) => {
+      const { data: px, info } = await sharp(raster).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      let best = 0;
+      const red = (x: number, y: number) => px[(y * info.width + x) * 3]! > 200 && px[(y * info.width + x) * 3 + 1]! < 60;
+      for (let y = 0; y < info.height; y += 5) for (let x = 0, run = 0; x < info.width; x++) best = Math.max(best, (run = red(x, y) ? run + 1 : 0));
+      for (let x = 0; x < info.width; x += 5) for (let y = 0, run = 0; y < info.height; y++) best = Math.max(best, (run = red(x, y) ? run + 1 : 0));
+      return best / PX_PER_MM;
+    };
+    const [cutPrint] = await renderSheetLineRasters(purcell, sheetLineGeometry(purcell));
+    expect(Math.abs((await barMm(cutPrint!)) - 40)).toBeLessThan(0.2);
+    const guillotine = { ...purcell, workshopCut: "guillotine" };
+    const geometry = sheetLineGeometry(guillotine);
+    expect(geometry.cut).toBeNull();
+    const [plain] = await renderSheetLineRasters(guillotine, geometry);
+    expect(await barMm(plain!)).toBeLessThan(38);
+  }, 120_000);
+
+  it("file made at the trim size, opaque but for a stray pixel → trim rectangle (not a shrunk one)", async () => {
     const data = roundCardData(12, 9, 5);
     const geometry = sheetLineGeometry({ data, workshopCut: "purcell" });
+    const almost = await svgPng(1063, 591, `<rect x="0" y="1" width="1063" height="590" fill="#2a6fdb"/><rect x="1" y="0" width="1062" height="1" fill="#2a6fdb"/>`);
+    expect(await sheetLinePostcardCutShape(line(data, almost), geometry)).toEqual({ kind: "rect", reason: "opaque" });
+  }, 30_000);
+
+  it("board thumbnail of a trim-size file: the picture at its real size, under the cut", async () => {
+    const data = roundCardData(12, 9, 5);
+    // An oval 3 mm inside the file's edge.
+    const printLine = line(data, await svgPng(1063, 591, `<ellipse cx="531.5" cy="295.5" rx="496" ry="260" fill="#2a6fdb"/>`));
+    const geometry = sheetLineGeometry(printLine);
     const fp = geometry.cut!.planePlacements[0]!;
-    // 90 × 50 mm @ 300 dpi, an ellipse touching the edges.
-    const trimPng = await svgPng(1063, 591, `<ellipse cx="531.5" cy="295.5" rx="531.5" ry="295.5" fill="#2a6fdb"/>`);
-    const s = traced(await sheetLinePostcardCutShape(line(data, trimPng), geometry));
-    expect(s.trimSizedFile).toBe(true);
-    expect(s.insetMm).toBeCloseTo(0.3, 6);
-    const b = bbox(s.loops);
-    expect([b.x1 - b.x0, b.y1 - b.y0].sort((x, y) => y - x).map((v) => Math.round(v * 2) / 2)).toEqual([89.5, 49.5]);
-    expect((b.x0 + b.x1) / 2).toBeCloseTo(fp.widthMm / 2, 0);
-    expect((b.y0 + b.y1) / 2).toBeCloseTo(fp.heightMm / 2, 0);
-  });
+    const slot = geometry.layout.placements[0]!;
+    const preview = {
+      buffer: stored.get("u/front")!,
+      fileName: "front.png",
+      footprintMm: { widthMm: fp.widthMm, heightMm: fp.heightMm },
+      placement: { widthCm: slot.widthCm, heightCm: slot.heightCm, rotated: slot.rotated },
+      trim: { widthCm: 9, heightCm: 5 },
+      bleedCm: 0.2,
+      artworkFit: "fill" as const,
+      generatesMissingBleed: true,
+    };
+    const thumb = await postcardCardThumb(preview, 470);
+    const { data: px, info } = await sharp(Buffer.from(thumb!.split(",")[1]!, "base64")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let y = 0; y < info.height; y++) {
+      for (let x = 0; x < info.width; x++) {
+        if (px[(y * info.width + x) * 4 + 3]! < 128) continue;
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1);
+      }
+    }
+    const mmPerPx = fp.widthMm / info.width;
+    const b = bbox(traced(await postcardCutShape(preview)).loops);
+    for (const d of [b.x0 - x0 * mmPerPx, b.y0 - y0 * mmPerPx, x1 * mmPerPx - b.x1, y1 * mmPerPx - b.y1]) {
+      expect(Math.abs(d)).toBeLessThan(0.3);
+    }
+  }, 30_000);
 
   it("rounded corners of 1 mm (≈ the trim) → trim rectangle", async () => {
     const data = roundCardData();

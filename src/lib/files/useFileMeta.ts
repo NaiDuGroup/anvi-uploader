@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { FileMetaJson } from "./fileMetaFormat";
 
 /** Staff endpoint; the customer cabinet passes `/api/cabinet/files/meta`. */
@@ -20,6 +20,8 @@ type Store = {
 };
 const stores = new Map<string, Store>();
 const listeners = new Set<() => void>();
+/** Bumped on every cache change: the snapshot {@link useFileMetaMap} rebuilds its map from. */
+let cacheVersion = 0;
 const CHUNK = 200;
 
 function storeFor(endpoint: string): Store {
@@ -32,6 +34,7 @@ function storeFor(endpoint: string): Store {
 }
 
 function notify(): void {
+  cacheVersion++;
   for (const l of listeners) l();
 }
 
@@ -88,4 +91,32 @@ export function useFileMeta(
     if (fileId) request(endpoint, fileId);
   }, [fileId, endpoint]);
   return meta;
+}
+
+/**
+ * File facts for several files at once (one batched request). A file is
+ * missing from the map while it loads; `null` = the server has nothing.
+ * Pass a memoised `fileIds` array.
+ */
+export function useFileMetaMap(
+  fileIds: readonly string[],
+  endpoint: string = STAFF_FILE_META_ENDPOINT,
+): ReadonlyMap<string, FileMetaJson | null> {
+  const version = useSyncExternalStore(
+    subscribe,
+    () => cacheVersion,
+    () => -1,
+  );
+  useEffect(() => {
+    for (const id of fileIds) request(endpoint, id);
+  }, [fileIds, endpoint]);
+  return useMemo(() => {
+    const map = new Map<string, FileMetaJson | null>();
+    if (version < 0) return map;
+    const cache = storeFor(endpoint).cache;
+    for (const id of fileIds) {
+      if (cache.has(id)) map.set(id, cache.get(id) ?? null);
+    }
+    return map;
+  }, [fileIds, endpoint, version]);
 }

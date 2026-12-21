@@ -30,6 +30,13 @@ import {
 import { CanvasEdgePanel, canvasEdgeAskCount, useCanvasEdgeLines } from "./workshopBoard/CanvasEdgeLines";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { DownloadMovedNotice, useDownloadMarksPrinting } from "./workshopBoard/useDownloadMarksPrinting";
+import {
+  ArtworkStretchPanel,
+  ArtworkStretchReminder,
+  StretchBadge,
+  stretchColor,
+  useLayoutArtworkStretch,
+} from "./workshopBoard/ArtworkStretch";
 
 const MIN_LABEL_SIZE_CM = 8;
 const SHEET_RENDER_WIDTH_PX = 230;
@@ -53,6 +60,8 @@ function SheetSvg({
   caption,
   whiteEdgeLabel,
   onTileClick,
+  stretchByTileId,
+  stretchTileText,
 }: {
   sheet: LfSheetLayoutSheet;
   spec: LfSheetSpec;
@@ -61,6 +70,9 @@ function SheetSvg({
   caption: string;
   whiteEdgeLabel: string;
   onTileClick: (tileId: string) => void;
+  /** Pieces whose file the PDF will stretch noticeably: stretch in %. */
+  stretchByTileId: ReadonlyMap<string, number>;
+  stretchTileText: (label: string, pct: number) => string;
 }) {
   const W = spec.sheetWidthCm;
   const H = spec.sheetHeightCm;
@@ -94,10 +106,13 @@ function SheetSvg({
           const canRotate = tile != null && !isSquareTile(tile);
           const showLabel = Math.min(p.widthCm, p.heightCm) >= MIN_LABEL_SIZE_CM;
           const pinned = orientationPins.has(p.tileId);
+          const stretchPct = stretchByTileId.get(p.tileId) ?? 0;
+          const flagColor = stretchColor(stretchByTileId.get(p.tileId));
           return (
             <g
               key={p.tileId}
               data-testid={`lf-sheet-tile-${p.tileId}`}
+              data-stretch-pct={flagColor ? Math.round(stretchPct) : undefined}
               onClick={canRotate ? () => onTileClick(p.tileId) : undefined}
               style={canRotate ? { cursor: "pointer", outline: "none" } : undefined}
               role={canRotate ? "button" : undefined}
@@ -113,7 +128,16 @@ function SheetSvg({
                   : undefined
               }
             >
-              <rect x={p.xCm} y={p.yCm} width={p.widthCm} height={p.heightCm} fill={fill} stroke={stroke} strokeWidth={0.35} />
+              {flagColor && <title>{stretchTileText(tile?.label ?? p.label, Math.round(stretchPct))}</title>}
+              <rect
+                x={p.xCm}
+                y={p.yCm}
+                width={p.widthCm}
+                height={p.heightCm}
+                fill={fill}
+                stroke={flagColor ?? stroke}
+                strokeWidth={flagColor ? 0.8 : 0.35}
+              />
               {showLabel && (
                 <>
                   <text
@@ -142,8 +166,21 @@ function SheetSvg({
                     {p.rotated ? " ↻" : ""}
                     {pinned ? " ✦" : ""}
                     {tile?.canvasEdge === "white" ? ` · ${whiteEdgeLabel}` : ""}
+                    {flagColor && (
+                      <tspan fill={flagColor} fontWeight="700">{` ⚠ +${Math.round(stretchPct)}%`}</tspan>
+                    )}
                   </text>
                 </>
+              )}
+              {flagColor && (
+                <StretchBadge
+                  xCm={p.xCm}
+                  yCm={p.yCm}
+                  widthCm={p.widthCm}
+                  heightCm={p.heightCm}
+                  baseFontCm={baseFontCm}
+                  color={flagColor}
+                />
               )}
             </g>
           );
@@ -271,6 +308,9 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
   );
 
   const tileFileEntries = useMemo(() => buildTileFileEntries(filteredLines, tiles), [filteredLines, tiles]);
+  // Preflight: will the PDF stretch any file? (same turn rule as the PDF)
+  const allPlacements = useMemo(() => result?.sheets.flatMap((s) => s.placements) ?? [], [result]);
+  const stretch = useLayoutArtworkStretch({ placements: allPlacements, tiles, tileFileEntries });
   const borderCmByTileId = useMemo(() => {
     const map = new Map<string, number>();
     for (const tile of tiles) if (tile.borderCm > 0) map.set(tile.id, tile.borderCm);
@@ -473,6 +513,8 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
                       caption={wb.layoutSheetCaption(sheet.index + 1)}
                       whiteEdgeLabel={t.canvasEdge.whiteBadge}
                       onTileClick={handleTileClick}
+                      stretchByTileId={stretch.byTileId}
+                      stretchTileText={wb.layoutStretchTile}
                     />
                   ))}
                 </div>
@@ -491,8 +533,10 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
                 onToggle={toggleLine}
                 onSelectAll={selectAllLines}
                 onDeselectAll={deselectAllLines}
+                stretchByLineId={stretch.byLineId}
               />
             )}
+            <ArtworkStretchPanel stretch={stretch} lines={lfLines} fileNamesById={fileNamesById} />
             <CanvasEdgePanel
               lines={lfLines}
               busyLineId={canvasEdges.busyLineId}
@@ -553,6 +597,7 @@ export function SheetLayoutPlannerModal({ group, onClose, onStockChanged }: Shee
               {pdfError}
             </p>
           )}
+          <ArtworkStretchReminder stretch={stretch} />
           {whiteEdgeAskCount > 0 && (
             <p className="text-[12px] font-medium text-amber-700" data-testid="lf-layout-white-edge-reminder">
               {t.canvasEdge.layoutReminder(whiteEdgeAskCount)}

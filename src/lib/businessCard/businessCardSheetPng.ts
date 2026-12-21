@@ -8,14 +8,20 @@
 
 import sharp from "sharp";
 import { cmToPx } from "@/lib/printDimensions";
-import {
-  detectRasterKind,
-  shouldRotateContentForPlacement,
-} from "@/lib/largeFormat/rollLayoutPdfCore";
+import { detectRasterKind } from "@/lib/largeFormat/rollLayoutPdfCore";
 import { addMissingBleed, artworkLacksBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
+import { shouldTurnSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
+import { shapedTrim, shapedTrimPrint } from "@/lib/sheetProduct/shapedTrim";
+import { printsAtRealSize } from "@/lib/sheetProduct/wholeSheet";
 import type { ButtSheetGeometry } from "@/lib/sheetProduct/buttCut";
 import { isPdfArtwork, pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { BusinessCardSheetLayout } from "./businessCardSheetLayout";
+
+export {
+  shouldTurnArtworkForFit,
+  shouldTurnSheetArtwork,
+  type BusinessCardArtworkFit,
+} from "@/lib/sheetProduct/sheetArtworkPlacement";
 
 export const BUSINESS_CARD_SHEET_DPI = 300;
 
@@ -49,7 +55,15 @@ export interface BusinessCardSheetPngInput {
    * When set, artwork made at this finished size gets its bleed generated
    * before imposition (flyers); artwork that already has it is used as-is.
    */
-  generateMissingBleed?: { trim: TrimSizeCm; bleedCm: number };
+  generateMissingBleed?: {
+    trim: TrimSizeCm;
+    bleedCm: number;
+    /**
+     * Cut on the Purcell by its shape: a transparent shape drawn at the trim
+     * size prints 1:1 with its edge colour carried out (`shapedTrim`).
+     */
+    byShape?: boolean;
+  };
   /**
    * How the artwork is scaled onto each card: `fill` stretches it (default,
    * studio lines), `cover` crops the overflow, `contain` fits it inside on white.
@@ -61,9 +75,14 @@ export interface BusinessCardSheetPngInput {
    * show beside the cut.
    */
   outline?: boolean;
+  /**
+   * The line's bleed per side (cm). 0: printed without bleed (a whole-sheet
+   * postcard) — a PDF is rendered by its trim box, its own bleed left out, and
+   * laid at its real size in the middle of the piece ({@link printsAtRealSize}).
+   * Absent / > 0: a PDF is rendered with its bleed box (`pdfArtworkToPng`).
+   */
+  bleedCm?: number;
 }
-
-export type BusinessCardArtworkFit = "fill" | "cover" | "contain";
 
 export interface BusinessCardSheetPng {
   label: string;
@@ -111,32 +130,43 @@ function outlineSvg(sheetWidthPx: number, sheetHeightPx: number, rect: PxRect): 
 }
 
 /**
- * Crop / fit: the artwork is placed relative to the card, so on a turned slot
- * it turns with the card unless it is clearly made for the slot's own
- * orientation (a square or landscape face of a landscape card turns too —
- * stretching it would not, which put square art sideways).
+ * The side's artwork as a raster (PDF rendered at 300 DPI: with its bleed box,
+ * or — `withBleed` false, a line without bleed — its trim box); throws for anything else.
  */
-export function shouldTurnArtworkForFit(
-  pixelWidth: number,
-  pixelHeight: number,
-  placement: { rotated: boolean; widthCm: number; heightCm: number },
-): boolean {
-  if (!placement.rotated || !(pixelWidth > 0) || !(pixelHeight > 0)) return placement.rotated;
-  const img = pixelWidth / pixelHeight;
-  const slot = placement.widthCm / placement.heightCm;
-  // A tie (square art) turns with the card.
-  return Math.abs(Math.log(img * slot)) <= Math.abs(Math.log(img / slot)) + 1e-9;
-}
-
-/** The side's artwork as a raster (PDF rendered at 300 DPI); throws for anything else. */
-async function sideSourceRaster(side: BusinessCardSheetSide): Promise<Buffer> {
+async function sideSourceRaster(side: BusinessCardSheetSide, withBleed = true): Promise<Buffer> {
   const source = isPdfArtwork(side.buffer)
-    ? await pdfArtworkToPng(side.buffer, BUSINESS_CARD_SHEET_DPI)
+    ? await pdfArtworkToPng(side.buffer, BUSINESS_CARD_SHEET_DPI, { bleed: withBleed })
     : side.buffer;
   if (source === side.buffer && !detectRasterKind(side.buffer, side.fileName)) {
     throw new Error(BUSINESS_CARD_ARTWORK_NOT_RASTER);
   }
   return source;
+}
+
+/** The print of a transparent shape drawn at the trim size; null for any other file (or a line not cut by shape). */
+async function shapeWithBleed(
+  source: Buffer,
+  bleed: NonNullable<BusinessCardSheetPngInput["generateMissingBleed"]>,
+): Promise<Buffer | null> {
+  if (!bleed.byShape) return null;
+  const upright = await sharp(source, SHARP_OPTS).rotate().toBuffer();
+  const shape = await shapedTrim(upright, bleed.trim, bleed.bleedCm);
+  return shape ? shapedTrimPrint(shape, bleed.bleedCm) : null;
+}
+
+/** The picture pixel for pixel in the middle of a white `width × height` piece, its overhang cut off. */
+async function centredOnWhite(picture: Buffer, width: number, height: number): Promise<Buffer> {
+  const meta = await sharp(picture, SHARP_OPTS).metadata();
+  const w = Math.min(meta.width!, width);
+  const h = Math.min(meta.height!, height);
+  const input = await sharp(picture, SHARP_OPTS)
+    .extract({ left: Math.floor((meta.width! - w) / 2), top: Math.floor((meta.height! - h) / 2), width: w, height: h })
+    .toBuffer();
+  return sharp({ create: { width, height, channels: 3, background: WHITE } })
+    .composite([{ input, left: Math.floor((width - w) / 2), top: Math.floor((height - h) / 2) }])
+    .removeAlpha()
+    .png()
+    .toBuffer();
 }
 
 async function buildSideSheet(
@@ -145,17 +175,13 @@ async function buildSideSheet(
   generateMissingBleed: BusinessCardSheetPngInput["generateMissingBleed"],
   artworkFit: BusinessCardArtworkFit = "fill",
   outline = true,
+  withBleed = true,
 ): Promise<Buffer> {
-  const source = await sideSourceRaster(side);
+  const source = await sideSourceRaster(side, withBleed);
 
   const artwork = generateMissingBleed
-    ? (
-        await addMissingBleed(
-          source,
-          generateMissingBleed.trim,
-          generateMissingBleed.bleedCm,
-        )
-      ).buffer
+    ? ((await shapeWithBleed(source, generateMissingBleed)) ??
+      (await addMissingBleed(source, generateMissingBleed.trim, generateMissingBleed.bleedCm)).buffer)
     : source;
 
   // Bake EXIF orientation so the pixel axes match the visible artwork.
@@ -165,10 +191,14 @@ async function buildSideSheet(
     .toBuffer();
   const meta = await sharp(normalized, SHARP_OPTS).metadata();
   const firstPlacement = layout.placements[0]!;
-  const turnArtwork =
-    artworkFit === "fill"
-      ? shouldRotateContentForPlacement(meta.width ?? 0, meta.height ?? 0, firstPlacement)
-      : shouldTurnArtworkForFit(meta.width ?? 0, meta.height ?? 0, firstPlacement);
+  const turnArtwork = shouldTurnSheetArtwork(meta.width ?? 0, meta.height ?? 0, firstPlacement, artworkFit);
+
+  // A whole-sheet PDF is a drawing with real sizes: 10 cm in the file is 10 cm on paper.
+  const pxCm = (px: number | undefined): number => ((px ?? 0) / BUSINESS_CARD_SHEET_DPI) * 2.54;
+  const realSize =
+    !withBleed &&
+    isPdfArtwork(side.buffer) &&
+    printsAtRealSize({ widthCm: pxCm(meta.width), heightCm: pxCm(meta.height) }, firstPlacement);
 
   // Rounding can make slots differ by a pixel; resize once per distinct size.
   const cardBySize = new Map<string, Promise<Buffer>>();
@@ -179,11 +209,16 @@ async function buildSideSheet(
       let pipeline = sharp(normalized, SHARP_OPTS);
       // Counter-clockwise, matching the PDF layouts' 90° draw rotation.
       if (turnArtwork) pipeline = pipeline.rotate(270);
-      raster = pipeline
-        .resize(width, height, { fit: artworkFit, position: "centre", background: WHITE })
-        .flatten({ background: WHITE })
-        .png()
-        .toBuffer();
+      raster = realSize
+        ? pipeline
+            .png()
+            .toBuffer()
+            .then((full) => centredOnWhite(full, width, height))
+        : pipeline
+            .resize(width, height, { fit: artworkFit, position: "centre", background: WHITE })
+            .flatten({ background: WHITE })
+            .png()
+            .toBuffer();
       cardBySize.set(key, raster);
     }
     return raster;
@@ -246,7 +281,14 @@ export async function buildBusinessCardSheetPngs(
   return Promise.all(
     input.sides.map(async (side) => ({
       label: side.label,
-      png: await buildSideSheet(input.layout, side, input.generateMissingBleed, input.artworkFit, input.outline !== false),
+      png: await buildSideSheet(
+        input.layout,
+        side,
+        input.generateMissingBleed,
+        input.artworkFit,
+        input.outline !== false,
+        input.bleedCm == null || input.bleedCm > 0,
+      ),
     })),
   );
 }
@@ -300,10 +342,7 @@ async function buildButtSide(
   const srcW = meta.width ?? 0;
   const srcH = meta.height ?? 0;
   const firstPlacement = layout.placements[0]!;
-  const turnArtwork =
-    artworkFit === "fill"
-      ? shouldRotateContentForPlacement(srcW, srcH, firstPlacement)
-      : shouldTurnArtworkForFit(srcW, srcH, firstPlacement);
+  const turnArtwork = shouldTurnSheetArtwork(srcW, srcH, firstPlacement, artworkFit);
   // Made at the trim size → used whole; otherwise it covers trim + bleed and the bleed is cropped.
   const cropBleedPx = artworkLacksBleed(srcW, srcH, trim, bleedCm) ? 0 : mmToPx(bleedCm * 10);
 

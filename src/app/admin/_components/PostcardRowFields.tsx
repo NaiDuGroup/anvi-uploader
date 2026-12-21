@@ -20,6 +20,7 @@ import {
   postcardSheetPreview,
 } from "@/lib/postcard/postcard";
 import type { PostcardDraft } from "@/lib/postcard/postcardDraft";
+import { useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
 
 export interface PostcardRowPricing {
@@ -154,6 +155,10 @@ export function PostcardFinishingFields({
   useEffect(() => () => {
     if (artUrl) URL.revokeObjectURL(artUrl);
   }, [artUrl]);
+  // Upright pixels (EXIF applied): the preview turns the picture as the sheet will.
+  const artMeta = useLocalFileMeta(artUrl ? artworkFile : null);
+  const artPx =
+    artMeta?.pixelWidth && artMeta.pixelHeight ? { widthPx: artMeta.pixelWidth, heightPx: artMeta.pixelHeight } : null;
 
   const set = (patch: Partial<PostcardDraft>) => onChange({ ...draft, ...patch });
   const spec = POSTCARD_SHEET_FORMAT_SPECS[effectiveFormat];
@@ -235,6 +240,7 @@ export function PostcardFinishingFields({
               roundedCorners: draft.roundedCorners,
               layout,
               settings,
+              artwork: artPx,
             })}
             imageUrl={artUrl}
             fillColor="#ffe4e6"

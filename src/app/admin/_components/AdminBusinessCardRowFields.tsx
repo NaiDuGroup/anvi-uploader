@@ -21,6 +21,8 @@ import {
   type SheetProductType,
 } from "@/lib/sheetProduct/sheetProductConfig";
 import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
+import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
+import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
 import { BusinessCardSheetPreview } from "./BusinessCardSheetPreview";
 import { cn } from "@/lib/utils";
 
@@ -99,6 +101,13 @@ export interface AdminBusinessCardRowFieldsProps {
   after?: ReactNode;
   /** Whole sheet: no finished size to pick. */
   hideSize?: boolean;
+  /**
+   * Whole-sheet postcards: the exact size the reverse must have too (`lineArtwork.ts`),
+   * checked under its file like the front's.
+   */
+  backExactSize?: PrintSizeCm | null;
+  /** Where stored-file facts come from (the dealer wizard: the cabinet endpoint). */
+  metaEndpoint?: string;
   /** The product renders its own run picks, summary and preview (`after`). */
   hideSummary?: boolean;
 }
@@ -128,6 +137,8 @@ export function AdminBusinessCardRowFields({
   after = null,
   hideSize = false,
   hideSummary = false,
+  backExactSize = null,
+  metaEndpoint,
 }: AdminBusinessCardRowFieldsProps): ReactElement {
   const tt = t.admin;
   const tt2 = t.cabinet.newOrder;
@@ -332,6 +343,17 @@ export function AdminBusinessCardRowFields({
             generatesMissingBleed={config.generatesMissingBleed}
             t={t}
           />
+          {backExactSize && (assign.bcBackFile || assign.bcBackExistingFile) ? (
+            <ArtworkSizeCheckLine
+              className="mt-1"
+              file={assign.bcBackFile}
+              fileId={assign.bcBackExistingFile?.id ?? null}
+              declared={backExactSize}
+              exact
+              realSizePdf
+              metaEndpoint={metaEndpoint}
+            />
+          ) : null}
         </div>
       )}
 

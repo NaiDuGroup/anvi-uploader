@@ -3,7 +3,7 @@
 import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
 import { exactSheetDict, type PuzzlesDictionary } from "@/lib/i18n/puzzles";
 import { sizeNumbersText, type ExactFlatSheetKind, type SizeCm } from "@/lib/sublimation/flatSheet";
-import { checkExactArtwork } from "./puzzleArtwork";
+import { checkExactArtwork, type ExactArtworkOptions } from "./puzzleArtwork";
 
 type Px = Pick<FileMetaJson, "pixelWidth" | "pixelHeight"> | null | undefined;
 
@@ -28,9 +28,18 @@ export function puzzleSizesText(
   return exactSheetDict(kind, locale).sizes(blank ? blankText(blank, locale, kind) : null, puzzleCmText(file, locale));
 }
 
-/** What is wrong with a picture for this print file, in words; empty = fine or not known. */
-export function puzzleArtworkTexts(meta: Px, printSize: SizeCm, p: PuzzlesDictionary, locale: string): string[] {
-  const check = checkExactArtwork({ width: meta?.pixelWidth ?? 0, height: meta?.pixelHeight ?? 0 }, printSize);
+/**
+ * What is wrong with a picture for this print file, in words; empty = fine or
+ * not known. `opts`: as the sheets place it (a heart is never turned).
+ */
+export function puzzleArtworkTexts(
+  meta: Px,
+  printSize: SizeCm,
+  p: PuzzlesDictionary,
+  locale: string,
+  opts: ExactArtworkOptions = {},
+): string[] {
+  const check = checkExactArtwork({ width: meta?.pixelWidth ?? 0, height: meta?.pixelHeight ?? 0 }, printSize, opts);
   if (!check) return [];
   const out: string[] = [];
   if (check.turned) out.push(p.artwork.turned);

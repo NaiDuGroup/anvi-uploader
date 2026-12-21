@@ -96,6 +96,40 @@ export const pillowsEn: PillowsDictionary = {
     statusesFailed: (n) =>
       `The status of ${n} ${n === 1 ? "order" : "orders"} did not change: mark “Start printing” by hand, or they will print again`,
     downloadAgain: "If a file did not download, press:",
+    warningsTitle: "Check the layouts before printing",
+    warningsIntro: "The PDF is not downloaded yet and no status has changed. These layouts will not come out the way the file looks:",
+    warningTurned: (size, direction) =>
+      `the file stands across the print area${size ? ` ${size}` : ""} — it will be turned 90° ${
+        direction === "ccw" ? "counter-clockwise" : "clockwise"
+      }. If the top of the picture was on the ${direction === "ccw" ? "left" : "right"}, it will print upside down — check the sheet`,
+    warningLetterbox: (size, pct, fields) =>
+      `the proportions differ from the print area${size ? ` ${size}` : ""} by ${pct} % — the layout is shrunk whole, white fields stay ${
+        fields === "ends" ? "at the ends by the seam" : "at the top and bottom"
+      }`,
+    downloadAnyway: "Download anyway",
+    cancelled: "Cancelled: the PDF was not downloaded and no status changed. Fix the files and assemble again",
+    mugProblem: (p) => {
+      switch (p.code) {
+        case "no_price":
+          return "the order has no price — set the price first";
+        case "held":
+          return "waiting for a new file from the client";
+        case "unsupported_file":
+          return `file “${p.fileName}” is not a picture (PNG or JPG needed)`;
+        case "no_file":
+          return "no file";
+        case "no_front":
+          return "no file for the front";
+        case "no_back":
+          return "no file for the back";
+        case "file_count":
+          return `${p.files} files, ${p.quantity} mugs — unclear how many of each to print`;
+        case "no_size":
+          return "the line has no print size — pick the mug in the order again";
+        case "two_sided":
+          return "two-sided print: a mug wrap has no second side — assemble the sheet by hand";
+      }
+    },
     reloadFailed: "Could not check the statuses on the board. Nothing was printed, try again",
   },
 };

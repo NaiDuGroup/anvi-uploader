@@ -3,10 +3,16 @@
 /**
  * "Assemble & send to workshop" button on the mug section of
  * `/admin/workshop-board`: A4 mug sheets through the shared
- * `runSheetSectionBatch` (fetch → compose → one PDF → line statuses → history).
+ * `runSheetSectionBatch` (fetch → compose → warnings to confirm → one PDF →
+ * line statuses → history). A file turned a quarter (its top may be on either
+ * side) and a letterboxed file are named to the operator before the download.
  */
 
-import { composeMugSheetPng } from "@/lib/mug/composeMugSheetPng";
+import {
+  composeMugSheetPng,
+  type MugSheetTileTurn,
+  type MugSheetTileWarning,
+} from "@/lib/mug/composeMugSheetPng";
 import { buildMugSheetsPdf, buildMugSheetsPdfFileName, type SheetPdfPage } from "@/lib/mug/buildMugSheetsPdf";
 import {
   loadMugLabelPhoto,
@@ -24,9 +30,34 @@ import {
   type MugBatchProgress,
   type MugBatchRunResult,
   type SheetBatchProduct,
+  type SheetTileWarning,
 } from "./runSheetSectionBatch";
 
 export type { MugBatchProgress, MugBatchRunResult, MugBatchStage } from "./runSheetSectionBatch";
+
+/**
+ * What the operator must see about one composed sheet, named by its tiles:
+ * every turned file (its top may be on either side) and every letterboxed one.
+ */
+export function mugSheetWarnings(
+  sheet: readonly MugBatchTileFromSection[],
+  composed: { turned: readonly MugSheetTileTurn[]; warnings: readonly MugSheetTileWarning[] },
+): SheetTileWarning[] {
+  const named = (index: number) => {
+    const tile = sheet[index]!;
+    return {
+      orderNumber: tile.orderNumber,
+      orderLineId: tile.orderLineId,
+      fileId: tile.file.id,
+      fileName: tile.file.fileName,
+      ...(tile.printSize ? { printSize: tile.printSize } : {}),
+    };
+  };
+  return [
+    ...composed.turned.map((t) => ({ ...named(t.index), kind: "turned" as const, direction: t.direction })),
+    ...composed.warnings.map((w) => ({ ...named(w.index), kind: "letterbox" as const, aspectRatio: w.aspectRatio })),
+  ];
+}
 
 /**
  * Mug blank photos for the tabs, one download per photo for the whole run
@@ -48,7 +79,7 @@ const mugSheets = (photos: PhotoCache): SheetBatchProduct<MugBatchTileFromSectio
      */
     const composed = new Map<
       string,
-      { png: Uint8Array; aspectWarnings: number; tabs: (MugLabelTab | null)[]; dpi: number; widthPx: number; heightPx: number }
+      { png: Uint8Array; turned: MugSheetTileTurn[]; warnings: MugSheetTileWarning[]; tabs: (MugLabelTab | null)[]; dpi: number; widthPx: number; heightPx: number }
     >();
     const photoOf = (url: string | null): Promise<ImageBitmap | null> => {
       if (!url) return Promise.resolve(null);
@@ -69,12 +100,12 @@ const mugSheets = (photos: PhotoCache): SheetBatchProduct<MugBatchTileFromSectio
         if (!page) {
           // Each file at its own print size: a sheet may hold mugs of two sizes.
           const designSizes = sheet.map((t) => t.printSize);
-          const { blob, warnings, tabs, dpi, widthPx, heightPx } = await composeMugSheetPng(files, {
+          const { blob, warnings, turned, tabs, dpi, widthPx, heightPx } = await composeMugSheetPng(files, {
             designSizes,
             labels,
             labelContent: "frame-only",
           });
-          page = { png: new Uint8Array(await blob.arrayBuffer()), aspectWarnings: warnings.length, tabs, dpi, widthPx, heightPx };
+          page = { png: new Uint8Array(await blob.arrayBuffer()), turned, warnings, tabs, dpi, widthPx, heightPx };
           composed.set(key, page);
         }
         const overlays: MugSheetOverlay[] = [];
@@ -83,7 +114,11 @@ const mugSheets = (photos: PhotoCache): SheetBatchProduct<MugBatchTileFromSectio
           if (tab && label) overlays.push(await renderMugLabelTabPng(tab, label, page.dpi));
         }
         pages.push({ png: page.png, sheetWidthPx: page.widthPx, sheetHeightPx: page.heightPx, overlays });
-        return { aspectWarnings: page.aspectWarnings, unlabeled: mugUnlabeledCount(page.tabs, labels) };
+        return {
+          aspectWarnings: page.warnings.length,
+          warnings: mugSheetWarnings(sheet, page),
+          unlabeled: mugUnlabeledCount(page.tabs, labels),
+        };
       },
       build: () => buildMugSheetsPdf(pages),
     };
@@ -94,6 +129,8 @@ const mugSheets = (photos: PhotoCache): SheetBatchProduct<MugBatchTileFromSectio
 export async function runMugSectionBatch(args: {
   readonly tiles: readonly MugBatchTileFromSection[];
   readonly onProgress: (p: MugBatchProgress) => void;
+  /** Turned or letterboxed files: shown before the download, the operator goes on or stops. */
+  readonly confirmWarnings?: (warnings: readonly SheetTileWarning[]) => Promise<boolean>;
 }): Promise<MugBatchRunResult> {
   const photos: PhotoCache = new Map();
   try {

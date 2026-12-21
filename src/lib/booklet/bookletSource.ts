@@ -10,7 +10,9 @@
  * 1 mm wins first) and the operator can correct it per page. PDF pages are
  * measured: a TrimBox smaller than the page is the trim, with whatever bleed
  * the BleedBox/page gives; otherwise the page is the trim plus an even bleed.
- * Landscape pages are refused, not turned.
+ * Landscape pages are refused, not turned. A PDF goes in whole or not at
+ * all ({@link bookletPdfFileVerdict}): without one refused page every later
+ * page would shift and fronts and backs would swap.
  */
 
 import { PDFDocument, type PDFPage } from "pdf-lib";
@@ -243,6 +245,20 @@ export function judgeBookletPdfPage(input: {
 function boxOf(page: PDFPage, getter: "getMediaBox" | "getCropBox" | "getTrimBox" | "getBleedBox"): BoxPt {
   const b = page[getter]();
   return { x: b.x, y: b.y, width: b.width, height: b.height };
+}
+
+export type BookletPdfFileVerdict =
+  | { ok: true; pages: BookletPdfPageGeometry[] }
+  | { ok: false; refused: Array<Extract<PdfPageVerdict, { ok: false }>>; pageCount: number };
+
+/**
+ * A PDF is taken whole or refused whole: keeping its other pages would
+ * shift every page after a refused one (fronts and backs would swap).
+ */
+export function bookletPdfFileVerdict(verdicts: readonly PdfPageVerdict[]): BookletPdfFileVerdict {
+  const refused = verdicts.filter((v): v is Extract<PdfPageVerdict, { ok: false }> => !v.ok);
+  if (refused.length > 0 || verdicts.length === 0) return { ok: false, refused, pageCount: verdicts.length };
+  return { ok: true, pages: verdicts.flatMap((v) => (v.ok ? [v.page] : [])) };
 }
 
 /** Every page of a PDF judged (`PDFDocument.load` errors → one «unreadable»). */

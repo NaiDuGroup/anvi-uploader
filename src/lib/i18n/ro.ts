@@ -825,6 +825,9 @@ export const ro: TranslationDictionary = {
     mugCatalogStockHint: "Cantitate aproximativă în depozit (informativ).",
     mugCatalogPhotoDrop: "Trageți imaginea aici sau faceți clic",
     mugCatalogSkuTaken: "Acest cod SKU există deja.",
+    mugCatalogPrintSizeTurned:
+      "Lățimea de imprimare merge în jurul cănii și e mai mare decât înălțimea: de exemplu 21 × 9,6, nu 9,6 × 21. Altfel pe coala A4 încape o cană în loc de două, iar rezerva de la cusătură ajunge pe partea greșită.",
+    mugCatalogPrintSizeSwap: "Inversează",
     mugCatalogColBody: "Corp",
     mugCatalogColHandle: "Mâner",
     mugCatalogColInner: "Interior",
@@ -2685,6 +2688,16 @@ export const ro: TranslationDictionary = {
     layoutSheetsSaved: (n: number) => `Economie: ${n} ${n === 1 ? "coală" : "coli"}`,
     layoutRotateHint: "Apăsați pe un dreptunghi pentru a roti sau anula",
     layoutResetPins: "Resetează rotirile",
+    layoutStretchTitle: (n: number) =>
+      `Proporțiile nu corespund comenzii: ${n} ${n === 1 ? "machetă" : "machete"}`,
+    layoutStretchRow: (file: string, order: string, pct: number) =>
+      `fișier ${file}, în comandă ${order} — va fi întins cu ${pct}%`,
+    layoutStretchHint:
+      "PDF-ul întinde un astfel de fișier la dimensiunea din comandă. Verificați dimensiunea în comandă sau cereți clientului alt fișier.",
+    layoutStretchTile: (label: string, pct: number) => `${label}: fișierul va fi întins cu ${pct}%`,
+    layoutStretchChecking: "Se verifică proporțiile fișierelor…",
+    layoutStretchAllOk: "Proporțiile fișierelor corespund comenzii",
+    layoutStretchUnchecked: (n: number) => `Proporții neverificate: ${roFilesCount(n)}`,
     layoutRollPickerTitle: "Rola pentru tipar",
     layoutRollCost: (m: number, mdl: number) => `${m.toFixed(2)} m · ~${mdl} MDL cost material`,
     layoutRollBest: "Mai avantajos",
@@ -2721,7 +2734,7 @@ export const ro: TranslationDictionary = {
       `Atenție: stocul „${name}” a devenit negativ — verificați depozitul.`,
     nbBatchTitle: "Asamblează machetă din mai multe caiete",
     nbBatchSubtitle:
-      "Aruncă 2–8 PNG-uri de copertă — le vom aranja într-o grilă câte 4 pe rând, cu spații de 0,5 cm pe orizontală și 1 cm pe verticală între caiete.",
+      "Aruncă 2–8 PNG-uri de copertă — le vom aranja într-o grilă câte 4 pe rând, cu spații de 0,5 cm pe orizontală și 1 cm pe verticală între caiete. O copertă salvată culcat este rotită. Mărimea fiecăreia — după dpi-ul din fișier (fără dpi sau cu 72/96 — o socotim la 300 dpi). Macheta comună — 300 DPI.",
     nbBatchDropHint: "Aruncă fișierele aici sau click pentru a alege",
     nbBatchDropHintActive: "Eliberează pentru a adăuga",
     nbBatchFileCount: (current, max) => `${current} din ${max} fișiere`,
@@ -2739,6 +2752,12 @@ export const ro: TranslationDictionary = {
     nbBatchOrderExplain:
       "Ordinea de la stânga la dreapta și de sus în jos = cum așezi caietele pe masa UV (până la 4 pe rând, apoi rândul următor). Ordinea și culorile sunt înscrise în numele fișierului.",
     nbBatchError: "Nu s-a putut asambla macheta",
+    nbTileSize: (w, h, dpi) => `${roCm(Math.round(w * 10) / 10)} × ${roCm(Math.round(h * 10) / 10)} cm · ${Math.round(dpi)} dpi`,
+    nbTileTurned: "era culcată — rotită cu 90°",
+    nbTileFitted: (mm) => `proporții diferite de comandă — încadrată întreagă, margini de ${roCm(mm)} mm`,
+    nbTileLowDpi: (dpi) => `rezoluție mică: ${dpi} dpi — poate ieși neclar`,
+    nbTileOtherSize: (w, h, rw, rh) =>
+      `${roCm(w)} × ${roCm(h)} cm — altă mărime decât celelalte coperte (${roCm(rw)} × ${roCm(rh)} cm), verificați mărimea fișierului`,
     penBatchTitle: "Asamblează machetă din mai multe pixuri",
     penBatchSubtitle:
       "Aruncă 2–12 PNG-uri cu pixuri (5×0.6 cm @ 300 DPI) — le vom aranja într-o grilă de 3 coloane pe geometria jig-ului UV, cu spații de 13.4 cm și 2.91 cm.",
@@ -2766,8 +2785,10 @@ export const ro: TranslationDictionary = {
         ? `${count} machetă nu respectă standardul`
         : `${count} machete nu respectă standardul`,
     penBatchStandardHint:
-      "Fișierele trebuie să corespundă geometriei alese (dimensiune și DPI). Altfel plăcile vor fi redimensionate în grilă și geometria de tipar se poate abate.",
+      "Fișierele trebuie să corespundă geometriei alese (dimensiune și DPI). Un fișier culcat este rotit; unul cu alte proporții este încadrat întreg, centrat în celulă (fără întindere, marginile rămân goale); unul de altă mărime este scalat la celulă. Verificați machetele marcate.",
     penBatchError: "Nu s-a putut asambla macheta",
+    penTileTurned: "era culcat — rotit cu 90°",
+    penTileFitted: (mm) => `proporții diferite de celulă — încadrat întreg, margini de ${roCm(mm)} mm`,
     penGeometryTitle: "Geometrie",
     penGeometryPresetStandard: "Standard 5×0.6",
     penGeometryPresetLong: "Lung 7.5×0.5",
@@ -2820,6 +2841,14 @@ export const ro: TranslationDictionary = {
       count === 1
         ? "Nu s-a salvat în istoric (eroare la încărcare): 1 PNG. Păstrați fișierul descărcat la dvs."
         : `Nu s-au salvat în istoric (eroare la încărcare): ${count} PNG. Păstrați fișierele descărcate la dvs.`,
+    sendNotebookSectionLeftOut: (order, file, reason) =>
+      reason === "pdf"
+        ? `#${order} · ${file}: PDF-ul nu intră în macheta PNG — linia rămâne în coadă. Salvați coperta ca PNG sau JPG`
+        : reason === "alone"
+          ? `#${order} · ${file}: singura copertă de tipărit, iar o machetă are nevoie de cel puțin 2 — linia rămâne în coadă. Asamblați-o împreună cu următoarele notes-uri`
+          : reason === "compose"
+            ? `#${order} · ${file}: macheta cu această copertă nu s-a asamblat — linia rămâne în coadă. Încercați să asamblați din nou`
+            : `#${order} · ${file}: fișierul nu se deschide ca PNG sau JPG — linia rămâne în coadă`,
     sendMugSectionCta: (fresh) =>
       fresh === 0
         ? "Asamblează machetele"
@@ -2918,6 +2947,11 @@ export const ro: TranslationDictionary = {
         `Placa este prea lată (${widthPx} px > ${maxWidthPx} px = ${maxWidthCm} cm). Șterge-o sau redu-o.`,
       dpiWarn: (widthPx, heightPx, dpi) =>
         `Macheta ${widthPx}×${heightPx} px @ ${dpi} DPI — recomandat 300 DPI, altfel dimensiunile fizice pe masa UV vor fi diferite.`,
+      tileDpi: (dpi) => (dpi === null ? "dpi nespecificat" : `${Math.round(dpi)} dpi`),
+      tileDpiMismatch: (dpi, sheetDpi, pw, ph, ow, oh) =>
+        `fișierul are ${dpi} dpi, macheta comună ${sheetDpi} dpi — iese ${roCm(pw)} × ${roCm(ph)} cm în loc de ${roCm(ow)} × ${roCm(oh)} cm`,
+      dpiMismatchWarn: (count, sheetDpi) =>
+        `DPI diferit: ${roFilesCount(count)} se ${count === 1 ? "tipărește" : "tipăresc"} în altă mărime decât cea pentru care ${count === 1 ? "a fost făcut" : "au fost făcute"}. Macheta comună are ${sheetDpi} dpi (ca primul fișier), programul nu scalează fișierele: salvați-le la ${sheetDpi} dpi sau puneți primul un fișier cu dpi-ul dorit.`,
       mixedSizesWarn: (uniqueCount) =>
         uniqueCount === 1
           ? ""
@@ -2962,6 +2996,20 @@ export const ro: TranslationDictionary = {
       sizeTooBig: "Această mărime nu încape pe o coală A4",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Macheta ${widthPx}×${heightPx} px — proporțiile diferă de ${roCm(printWidthCm)}×${roCm(printHeightCm)} cm. O încadrez întreagă, cu spațiu alb pe margini.`,
+      tileTurn: "Rotire",
+      turnAuto: (turns) =>
+        turns === "ccw"
+          ? "Auto: în sens invers acelor"
+          : turns === "cw"
+            ? "Auto: în sensul acelor"
+            : "Auto: fără rotire",
+      turnCw: "Rotește în sensul acelor",
+      turnCcw: "Rotește în sens invers acelor",
+      turnNone: "Fără rotire",
+      turnedNote: (direction, auto) =>
+        auto
+          ? `Fișierul stă de-a curmezișul — îl rotesc cu 90° ${direction === "ccw" ? "în sens invers acelor de ceasornic" : "în sensul acelor de ceasornic"}. Verificați unde e partea de sus: dacă imaginea iese cu capul în jos, alegeți „${direction === "ccw" ? "Rotește în sensul acelor" : "Rotește în sens invers acelor"}”.`
+          : `Îl rotesc cu 90° ${direction === "ccw" ? "în sens invers acelor de ceasornic" : "în sensul acelor de ceasornic"}.`,
       busy: "Se asamblează…",
       cta: "Descarcă coala",
       clear: "Golește",
@@ -2998,6 +3046,11 @@ export const ro: TranslationDictionary = {
       refusedUnreadable: (name) => `${name}: fișierul nu poate fi citit`,
       refusedEncrypted: (name) => `${name}: PDF protejat — salvează-l fără parolă`,
       refusedType: (name) => `${name}: se acceptă doar PDF, PNG sau JPG`,
+      refusedPdfWhole: (name, bad, pages) => {
+        const one = bad.length === 1;
+        return `${name}: fișierul nu a fost adăugat — ${one ? "pagina" : "paginile"} ${bad.join(", ")} din ${pages} nu ${one ? "se potrivește" : "se potrivesc"}. Fără ${one ? "ea" : "ele"} toate paginile următoare s-ar deplasa, iar fețele și versourile s-ar inversa. Corectați ${one ? "pagina" : "paginile"} și încărcați PDF-ul din nou.`;
+      },
+      pageFitted: (pct, mm) => `proporțiile diferă de A5 cu ${roCm(pct)} % — pagina e încadrată întreagă, margini de ${roCm(mm)} mm`,
       tooMany: (max) => `Cel mult ${max} pagini într-o broșură — restul nu a fost adăugat`,
       orderExplain: "Ordinea de sus în jos = ordinea paginilor în broșură. Fișierele noi se adaugă la sfârșit; mută-le cu săgețile.",
       summaryPages: (pages, covers, inner, leaves) =>
@@ -3068,6 +3121,8 @@ export const ro: TranslationDictionary = {
       reading: "Citim dimensiunea fișierului…",
       larger: (file, declared) => `Macheta ${file} e mai mare decât ${declared} comandat — indicați mărimea reală`,
       aspect: (declared) => `Proporțiile machetei nu corespund cu ${declared} — la imprimare va fi tăiată sau întinsă`,
+      realSize: (margins, sheet) =>
+        `PDF-ul e mai mic decât coala: se tipărește la mărime reală, pe margini rămân câmpuri albe de ${margins} cm. Ca imaginea să ajungă până la margine, e nevoie de un fișier ${sheet}`,
       lowres: (dpi) => `La această mărime doar ${dpi} dpi — imprimarea va fi neclară`,
       nodpi: "Fișierul nu are dpi — mărimea fizică nu poate fi verificată, doar proporțiile",
       blocked: "Macheta e mai mare decât mărimea comandată. Corectați mărimea sau încărcați fișierul potrivit.",

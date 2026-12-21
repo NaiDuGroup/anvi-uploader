@@ -8,7 +8,7 @@ import { PDFDocument, degrees, rgb } from "pdf-lib";
 import sharp from "sharp";
 import { pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { GroupTilePackPlacement } from "./groupTilePack";
-import { buildRollLayoutPdfBuffer, buildSheetLayoutPdfBuffer, prepareRollLayoutRaster, prepareWhiteEdgeRaster } from "./rollLayoutPdf";
+import { buildRollLayoutPdfBuffer, buildSheetLayoutPdfBuffer, prepareCanvasFaceRaster } from "./rollLayoutPdf";
 
 type Rgb = [number, number, number];
 const RED: Rgb = [220, 30, 30];
@@ -134,7 +134,7 @@ describe("white canvas edge on the roll PDF", () => {
 
   it("transparent artwork lies on white", async () => {
     const clear = await sharp({ create: { width: 600, height: 400, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
-    const { kind, buffer } = await prepareWhiteEdgeRaster(clear, "logo.png", 12, 8);
+    const { kind, buffer } = await prepareCanvasFaceRaster(clear, "logo.png", 12, 8);
     expect(kind).toBe("png");
     const px = await sharp(buffer).raw().toBuffer({ resolveWithObject: true });
     expect(px.info.channels).toBe(3);
@@ -163,9 +163,9 @@ describe("white canvas edge on the roll PDF", () => {
 
   it("never enlarges a small file and leaves a plain one byte for byte", async () => {
     const small = await quadrants(60, 40);
-    expect((await prepareWhiteEdgeRaster(small, "s.png", 120, 80)).buffer).toBe(small);
+    expect((await prepareCanvasFaceRaster(small, "s.png", 120, 80)).buffer).toBe(small);
     // 12 × 8 cm at 300 dpi = 1417 px: a bigger source is capped, proportions kept.
-    const big = await prepareWhiteEdgeRaster(await quadrants(3000, 2000), "b.png", 12, 8);
+    const big = await prepareCanvasFaceRaster(await quadrants(3000, 2000), "b.png", 12, 8);
     const meta = await sharp(big.buffer).metadata();
     expect([meta.width, meta.height]).toEqual([1417, 945]);
   });
@@ -224,23 +224,25 @@ describe("PDF artwork on canvas", () => {
     checkWhitePiece(at, p, corners);
   });
 
-  it("mirror: the page is stretched over the whole piece (unchanged behaviour)", async () => {
-    const file = { fileName: "a.pdf", buffer: await pdfArtwork() };
-    const p = placement("m", 1, 1);
-    const { at } = await roll([p], [], file);
-    near(at(p.xCm + 0.3, p.yCm + 0.3), RED, "margin top-left");
-    near(at(p.xCm + p.widthCm - 0.3, p.yCm + p.heightCm - 0.3), YELLOW, "margin bottom-right");
-  });
-});
-
-describe("mirror raster", () => {
-  it("is the same with and without white pieces around", async () => {
-    const src = await quadrants(60, 40);
-    const out = await prepareRollLayoutRaster(src, "a.png", 20, 16, false, WRAP);
-    const { data, info } = await sharp(out.buffer).raw().toBuffer({ resolveWithObject: true });
-    const want = await sharp(src).extend({ top: 20, bottom: 20, left: 20, right: 20, extendWith: "mirror" }).raw().toBuffer();
-    expect([info.width, info.height]).toEqual([100, 80]);
-    expect(data.equals(want)).toBe(true);
+  it("mirror: the page sits on the face and is mirrored into the wrap, /Rotate honoured", async () => {
+    for (const rotate of [0, 90]) {
+      const file = { fileName: "a.pdf", buffer: await pdfArtwork(rotate) };
+      const p = placement("m", 1, 1);
+      const { at } = await roll([p], [], file);
+      const x0 = p.xCm + WRAP;
+      const y0 = p.yCm + WRAP;
+      const x1 = p.xCm + p.widthCm - WRAP;
+      const y1 = p.yCm + p.heightCm - WRAP;
+      // The face holds the page exactly (not stretched over the wrap)…
+      const corners = rotate === 0 ? [RED, GREEN, BLUE, YELLOW] : [BLUE, RED, YELLOW, GREEN];
+      near(at(x0 + 0.2, y0 + 0.2), corners[0]!, `face top-left /Rotate ${rotate}`);
+      near(at(x1 - 0.2, y0 + 0.2), corners[1]!, `face top-right /Rotate ${rotate}`);
+      near(at(x0 + 0.2, y1 - 0.2), corners[2]!, `face bottom-left /Rotate ${rotate}`);
+      near(at(x1 - 0.2, y1 - 0.2), corners[3]!, `face bottom-right /Rotate ${rotate}`);
+      // …and the wrap mirrors it: just outside each corner, the same colour.
+      near(at(x0 - 0.2, y0 - 0.2), corners[0]!, `wrap top-left /Rotate ${rotate}`);
+      near(at(x1 + 0.2, y1 + 0.2), corners[3]!, `wrap bottom-right /Rotate ${rotate}`);
+    }
   });
 });
 

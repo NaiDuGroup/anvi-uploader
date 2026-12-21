@@ -15,6 +15,13 @@
  * last slot coordinates so the trim stays identical. Mugs of different print
  * sizes share a sheet when that saves one (`packMugTilesIntoSheets`).
  *
+ * Two kinds of line go on the mug sheets: the mug line (catalog mug, its print
+ * area in the mug snapshot, pieces by file copies) and a sublimation line on a
+ * stock mug (`sublimation_print` on the «mugs» category: the print area frozen
+ * on the line, pieces = its quantity, files to pieces as on the flat sheets,
+ * `flatSheetLineTiles`). A stock mug line that cannot be laid out cleanly is
+ * named with its reason (`mugSectionProblems`), never guessed.
+ *
  * No DOM, no network — easily unit-tested. The browser-side orchestrator
  * (`runMugSectionBatch.ts`) wires fetch/compose/PATCH on top.
  */
@@ -24,9 +31,11 @@ import type {
   WorkshopBoardLine,
   WorkshopBoardSection,
 } from "./types";
-import { boardLineStatus } from "@/lib/orderStatusFromLines";
-import { isLineHeldForLayout } from "@/lib/layoutIssue";
 import { boardLineKey } from "./lineStatusClient";
+import { MUG_BATCH_ELIGIBLE_STATUS, mugLineStatusSnapshot } from "./batchLineStatus";
+import { isLineHeldForLayout } from "@/lib/layoutIssue";
+import { MUGS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
+import { flatSheetLineTiles, type FlatSheetLineProblem } from "@/lib/sublimation/flatSheetBatch";
 import {
   mugMixedSheetCapacities,
   mugPrintSizeKey,
@@ -38,18 +47,7 @@ import { planMugSheets } from "@/lib/mug/mugSheetPlan";
 import { mugLabelText, type MugLabelText } from "@/lib/mug/mugSheetLabel";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 
-// ─── Public constants ───────────────────────────────────────────────────────
-
-/**
- * Only LINES in this status (the line's own status in order-status words,
- * `boardLineStatus`: WAITING → SENT_TO_WORKSHOP) are eligible for the
- * auto-batcher. A line already printing or done is excluded from both compose
- * (not to waste sublimation paper) and the follow-up line status update, which
- * is what keeps a second click from reprinting the same mugs. The order's
- * status does not matter: a mug waiting in an order whose banner prints is
- * still batched.
- */
-export const MUG_BATCH_ELIGIBLE_STATUS = "SENT_TO_WORKSHOP";
+export { MUG_BATCH_ELIGIBLE_STATUS, mugLineStatusSnapshot } from "./batchLineStatus";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -75,10 +73,52 @@ export interface MugBatchTileFromSection {
 
 // ─── Flatten section → ordered tile list ────────────────────────────────────
 
+/** Why a stock mug line (sublimation on a «mugs» stock item) is not on the mug sheets. */
+export type StockMugLineProblem =
+  | FlatSheetLineProblem
+  /** An old line without the mug's print area: its card had none when it was ordered. */
+  | { code: "no_size" }
+  /** Two sides do not exist on a mug wrap: which file goes where cannot be told. */
+  | { code: "two_sided" };
+
+/** A sublimation line on a stock mug (the «Кружки» subcategory holds it with the mug lines). */
+export function isStockMugLine(line: Pick<WorkshopBoardLine, "facts">): boolean {
+  return line.facts.kind === "sublimation" && line.facts.data.categoryCode === MUGS_CATEGORY_CODE;
+}
+
+/**
+ * Prints of a stock mug line — one per mug, at the print area frozen on the
+ * line, files to pieces as on the flat sheets — or why it cannot be laid out.
+ */
+export function stockMugLineTiles(
+  line: WorkshopBoardLine,
+): { tiles: MugBatchTileFromSection[] } | { problem: StockMugLineProblem } {
+  if (line.facts.kind !== "sublimation") return { tiles: [] };
+  const facts = line.facts.data;
+  const size = facts.mugPrintSize;
+  const res = flatSheetLineTiles(line);
+  if ("problem" in res && (res.problem.code === "held" || res.problem.code === "no_price")) return res;
+  if (!size) return { problem: { code: "no_size" } };
+  if (facts.twoSided) return { problem: { code: "two_sided" } };
+  if ("problem" in res) return res;
+  const printSize = normalizeMugPrintSize(size);
+  return {
+    tiles: res.tiles.map((t, i) => ({
+      orderId: t.orderId,
+      orderNumber: t.orderNumber,
+      orderLineId: t.orderLineId,
+      file: t.file,
+      printSize,
+      label: buildLabel(line, { mugName: facts.itemName, imageUrl: facts.imageUrl }, i + 1, res.tiles.length),
+    })),
+  };
+}
+
 /**
  * Walk the section in UI order (groups → lines → files) and expand each file
  * by `copies`, so a line with `{copies: 3}` yields three tiles and therefore
- * two sheets (2 + 1).
+ * two sheets (2 + 1). A stock mug line gives one tile per mug
+ * (`stockMugLineTiles`); one that cannot be laid out gives none.
  */
 export function flattenMugSectionTiles(
   section: WorkshopBoardSection,
@@ -86,6 +126,11 @@ export function flattenMugSectionTiles(
   const tiles: MugBatchTileFromSection[] = [];
   for (const group of section.groups) {
     for (const line of group.lines) {
+      if (isStockMugLine(line)) {
+        const res = stockMugLineTiles(line);
+        if ("tiles" in res) tiles.push(...res.tiles);
+        continue;
+      }
       // Only mug lines go on mug sheets (a section may hold other items).
       if (line.facts.kind !== "mug") continue;
       // Guard against bad data (negative or non-integer copies).
@@ -104,6 +149,52 @@ export function flattenMugSectionTiles(
   return tiles;
 }
 
+/**
+ * Stock mug lines waiting to print (or held for a layout) that will not go on
+ * the sheets, with the reason — said in the dialog, never silently dropped.
+ */
+export function mugSectionProblems(
+  section: WorkshopBoardSection,
+): { orderNumber: number; orderLineId: string; itemName: string; itemNames?: { ro: string; ru: string; en: string }; problem: StockMugLineProblem }[] {
+  const statuses = mugLineStatusSnapshot(section);
+  const out: ReturnType<typeof mugSectionProblems> = [];
+  for (const line of section.groups.flatMap((g) => g.lines)) {
+    if (!isStockMugLine(line) || line.facts.kind !== "sublimation") continue;
+    const held = isLineHeldForLayout(line);
+    if (!held && statuses.get(boardLineKey(line.orderId, line.orderLineId)) !== MUG_BATCH_ELIGIBLE_STATUS) continue;
+    const res = stockMugLineTiles(line);
+    if (!("problem" in res)) continue;
+    out.push({
+      orderNumber: line.orderNumber,
+      orderLineId: line.orderLineId,
+      itemName: line.facts.data.itemName,
+      ...(line.facts.data.itemNames ? { itemNames: line.facts.data.itemNames } : {}),
+      problem: res.problem,
+    });
+  }
+  return out;
+}
+
+/** The label tab of one print: whom it is for and which mug. */
+function buildLabel(
+  line: WorkshopBoardLine,
+  mug: { mugName: string; imageUrl?: string | null },
+  copyIndex: number,
+  copyTotal: number,
+): NonNullable<MugBatchTileFromSection["label"]> {
+  const text = mugLabelText({
+    orderNumber: line.orderNumber,
+    lineIndex: line.lineIndex,
+    clientName: line.clientName,
+    isDealerOrder: line.isDealerOrder === true,
+    dealerName: line.dealerName ?? null,
+    mugName: mug.mugName,
+    copyIndex,
+    copyTotal,
+  });
+  return { ...text, photoUrl: publicAssetUrlFromStorageKey(mug.imageUrl ?? null) };
+}
+
 function buildTile(
   line: WorkshopBoardLine,
   file: WorkshopBoardFile,
@@ -111,17 +202,8 @@ function buildTile(
   copyTotal: number,
 ): MugBatchTileFromSection {
   const facts = line.facts.kind === "mug" ? line.facts.data : null;
-  const label = mugLabelText({
-    orderNumber: line.orderNumber,
-    lineIndex: line.lineIndex,
-    clientName: line.clientName,
-    isDealerOrder: line.isDealerOrder === true,
-    dealerName: line.dealerName ?? null,
-    // «—» = the snapshot has no name: the SKU says more than nothing.
-    mugName: facts && facts.displayName !== "—" ? facts.displayName : (facts?.sku ?? ""),
-    copyIndex,
-    copyTotal,
-  });
+  // «—» = the snapshot has no name: the SKU says more than nothing.
+  const mugName = facts && facts.displayName !== "—" ? facts.displayName : (facts?.sku ?? "");
   return {
     orderId: line.orderId,
     orderNumber: line.orderNumber,
@@ -131,7 +213,7 @@ function buildTile(
       widthCm: facts?.printWidthCm,
       heightCm: facts?.printHeightCm,
     }),
-    label: { ...label, photoUrl: publicAssetUrlFromStorageKey(facts?.imageUrl ?? null) },
+    label: buildLabel(line, { mugName, imageUrl: facts?.imageUrl }, copyIndex, copyTotal),
   };
 }
 
@@ -151,28 +233,6 @@ export function filterMugTilesReadyForBatch(
   return tiles.filter(
     (t) => statusByLineKey.get(boardLineKey(t.orderId, t.orderLineId)) === MUG_BATCH_ELIGIBLE_STATUS,
   );
-}
-
-/**
- * The snapshot filterMugTilesReadyForBatch reads: board line key (`orderId::orderLineId`)
- * → the LINE's status in order-status words (`boardLineStatus`). A mug or
- * notebook still waiting in an order whose banner already prints is
- * SENT_TO_WORKSHOP here, so it is batched; a line already printing is not.
- */
-export function mugLineStatusSnapshot(
-  section: WorkshopBoardSection,
-): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const g of section.groups) {
-    for (const l of g.lines) {
-      // «Нужен макет» lines get their own word, so they are never eligible.
-      out.set(
-        boardLineKey(l.orderId, l.orderLineId),
-        isLineHeldForLayout(l) ? "NEEDS_LAYOUT" : boardLineStatus(l.status, l.lineStatus),
-      );
-    }
-  }
-  return out;
 }
 
 /** Tiles of the section's waiting mugs: what «Собрать» would print now. */

@@ -128,7 +128,8 @@ describe("splitRollLayoutParts — long layouts as balanced part files", () => {
       expect(page.getHeight()).toBeCloseTo(cmToPt(266), 3);
       // Landscape slot (100 or 39 across × 37 along) with portrait artwork → turned 90°.
       const content = inflated(bytes);
-      expect(content.match(/[\d.e-]+ 1 -1 [\d.e-]+ 0 0 cm/g)?.length ?? 0).toBe(part.placements.length);
+      // A quarter turn is one matrix with a = d = 0 (see artworkPlacement.slotMatrix).
+      expect(content.match(/(?:^|\s)0 [\d.e]+ -[\d.e]+ 0 [-\d.e]+ [-\d.e]+ cm/g)?.length ?? 0).toBe(part.placements.length);
     }
   });
 

@@ -21,7 +21,7 @@ export const xmasBallsRo: PuzzlesDictionary = {
   sizes: (blank, file) => (blank ? `insert ${blank}, fișier ${file}` : `fișier ${file}`),
   artwork: {
     ratioOff: (file) => `Imaginea nu este pătrată (fișier ${file}): pe margini rămân câmpuri albe`,
-    cropped: (file, pct) => `Imaginea nu este chiar pătrată (fișier ${file}): umple tot fișierul, pe margini se taie ${pct} %`,
+    cropped: (file, pct) => `Imaginea nu este pătrată (fișier ${file}): umple tot cercul, pe margini se taie ${pct} %`,
     lowRes: (dpi, size) => `Prea puțini pixeli: ${dpi} dpi la ${size} — va ieși neclar (minim 150, ideal 300)`,
     turned: "Imaginea e culcată — rotită",
   },

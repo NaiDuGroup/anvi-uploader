@@ -6,13 +6,16 @@
  * computes its snapshot and passes the texts, the numbers and the runner;
  * the board is refreshed by the parent through `onClose(didWork)`.
  * A single leftover print is a valid sheet, so the start threshold is 1.
+ * A runner that hands over warnings (mugs: turned or letterboxed files) waits
+ * here before the download: the operator downloads anyway or cancels.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { Send, X, Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
-import type { MugBatchProgress, MugBatchRunResult } from "@/lib/workshopBoard/runSheetSectionBatch";
+import type { MugBatchProgress, MugBatchRunResult, SheetTileWarning } from "@/lib/workshopBoard/runSheetSectionBatch";
+import { sheetTileWarningText } from "@/lib/workshopBoard/sheetTileWarningText";
 import { downloadBlob } from "@/lib/notebook/composeNotebookBatchPng";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
@@ -35,7 +38,11 @@ export interface SheetSectionBatchModalProps {
   hasSkipped: boolean;
   /** Extra block above the buttons (lines that are left out). */
   notice?: ReactNode;
-  run: (onProgress: (p: MugBatchProgress) => void) => Promise<MugBatchRunResult>;
+  /** `confirm`: shows the warnings before the download; resolves true = download anyway. */
+  run: (
+    onProgress: (p: MugBatchProgress) => void,
+    confirm: (warnings: readonly SheetTileWarning[]) => Promise<boolean>,
+  ) => Promise<MugBatchRunResult>;
   /**
    * Called when the modal should close. `didWork === true` iff at least one
    * sheet was generated / status flipped — the parent uses this to decide
@@ -47,6 +54,8 @@ export interface SheetSectionBatchModalProps {
 type Phase =
   | { kind: "ready" }
   | { kind: "running"; progress: MugBatchProgress }
+  /** Sheets are ready, nothing downloaded or marked: the operator reads the warnings. */
+  | { kind: "confirm"; warnings: readonly SheetTileWarning[] }
   | { kind: "done"; result: MugBatchRunResult }
   /** Stopped before anything was printed or marked. */
   | { kind: "stopped" };
@@ -61,20 +70,47 @@ export function SheetSectionBatchModal({
   onClose,
 }: SheetSectionBatchModalProps) {
   useBodyScrollLock();
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
 
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
   const didWorkRef = useRef(false);
+  /** Answers the runner's question about the warnings (null when none is asked). */
+  const answerRef = useRef<((downloadAnyway: boolean) => void) | null>(null);
 
   const canStart = freshCount >= 1 && phase.kind === "ready";
   const isRunning = phase.kind === "running";
+  const isConfirming = phase.kind === "confirm";
   const isDone = phase.kind === "done" || phase.kind === "stopped";
   const runText = t.pillows.run;
 
+  const answer = useCallback((downloadAnyway: boolean) => {
+    const reply = answerRef.current;
+    answerRef.current = null;
+    if (!reply) return;
+    if (downloadAnyway) setPhase({ kind: "running", progress: { stage: "checking", current: 0, total: 1 } });
+    reply(downloadAnyway);
+  }, []);
+
+  const confirmWarnings = useCallback(
+    (warnings: readonly SheetTileWarning[]) =>
+      new Promise<boolean>((resolve) => {
+        answerRef.current = resolve;
+        setPhase({ kind: "confirm", warnings });
+      }),
+    [],
+  );
+
+  // Closed while asking (unmount): the run stops, nothing is printed.
+  useEffect(() => () => answerRef.current?.(false), []);
+
   const close = useCallback(() => {
     if (isRunning) return; // never close mid-run
+    if (isConfirming) {
+      answer(false); // = «Отмена»: the run ends with nothing printed
+      return;
+    }
     onClose(didWorkRef.current);
-  }, [isRunning, onClose]);
+  }, [isRunning, isConfirming, answer, onClose]);
 
   // Esc + overlay click (disabled while running).
   useEffect(() => {
@@ -107,7 +143,7 @@ export function SheetSectionBatchModal({
       },
     });
     try {
-      const result = await run((progress) => setPhase({ kind: "running", progress }));
+      const result = await run((progress) => setPhase({ kind: "running", progress }), confirmWarnings);
       if (result.sheetsGenerated > 0 || result.statusesUpdated > 0 || result.leftOut.some((l) => l.reason === "changed")) {
         didWorkRef.current = true;
       }
@@ -117,7 +153,7 @@ export function SheetSectionBatchModal({
       console.error("sheet batch threw:", error);
       setPhase({ kind: "stopped" });
     }
-  }, [canStart, run, freshCount]);
+  }, [canStart, run, freshCount, confirmWarnings]);
 
   const progressPct = useMemo(() => {
     if (phase.kind !== "running") return 0;
@@ -229,11 +265,44 @@ export function SheetSectionBatchModal({
             {runText.reloadFailed}
           </p>
         )}
+        {phase.kind === "confirm" && (
+          <div
+            data-testid="sheet-batch-warnings"
+            className="mb-5 max-h-[50vh] overflow-y-auto rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm"
+          >
+            <p className="flex items-start gap-2 font-semibold text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+              {runText.warningsTitle}
+            </p>
+            <p className="mt-1 text-xs text-amber-900/90">{runText.warningsIntro}</p>
+            <ul className="mt-2 space-y-1.5 text-xs text-amber-900">
+              {phase.warnings.map((w) => (
+                <li key={`${w.orderLineId}|${w.fileId}|${w.kind}`} className="[overflow-wrap:anywhere]">
+                  <span className="font-semibold">
+                    №{w.orderNumber} · {w.fileName}
+                  </span>
+                  : {sheetTileWarningText(w, runText, locale)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {phase.kind === "done" && <BatchResult result={phase.result} aspectWarnings={own.aspectWarnings} unlabeled={own.unlabeled} />}
 
         {/* ── Actions */}
         <div className="flex gap-2">
-          {!isDone && (
+          {isConfirming && (
+            <>
+              <Button variant="outline" className="flex-1" onClick={() => answer(false)}>
+                {t.workshopBoard.sendMugSectionCancel}
+              </Button>
+              <Button className="flex-1" onClick={() => answer(true)} data-testid="sheet-batch-download-anyway">
+                <Send className="w-4 h-4" />
+                {runText.downloadAnyway}
+              </Button>
+            </>
+          )}
+          {!isDone && !isConfirming && (
             <Button
               variant="outline"
               className="flex-1"
@@ -243,7 +312,7 @@ export function SheetSectionBatchModal({
               {t.workshopBoard.sendMugSectionCancel}
             </Button>
           )}
-          {!isDone && (
+          {!isDone && !isConfirming && (
             <Button
               className="flex-1"
               onClick={handleStart}
@@ -298,6 +367,17 @@ function BatchResult({
   const s = t.pillows.run;
   const nothing: boolean = result.sheetsGenerated === 0;
   const saved: number = result.files.filter((f) => f.history === "saved").length;
+  if (result.cancelled) {
+    return (
+      <p
+        data-testid="sheet-batch-result"
+        className="mb-5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+      >
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+        {s.cancelled}
+      </p>
+    );
+  }
   const warnings: string[] = [
     ...(result.sheetsFailed > 0 ? [s.pdfFailed] : []),
     ...(result.statusesFailed > 0 ? [s.statusesFailed(result.statusesFailed)] : []),

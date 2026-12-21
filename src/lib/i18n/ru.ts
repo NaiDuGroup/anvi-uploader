@@ -862,6 +862,9 @@ export const ru: TranslationDictionary = {
     mugCatalogStockHint: "Приблизительное количество на складе (справочно).",
     mugCatalogPhotoDrop: "Перетащите фото сюда или нажмите",
     mugCatalogSkuTaken: "Такой SKU уже есть.",
+    mugCatalogPrintSizeTurned:
+      "Ширина печати — вдоль окружности кружки, она длиннее высоты: например 21 × 9,6, а не 9,6 × 21. Иначе на лист A4 встанет одна кружка вместо двух, а припуск у шва окажется не с той стороны.",
+    mugCatalogPrintSizeSwap: "Поменять местами",
     mugCatalogColBody: "Корпус",
     mugCatalogColHandle: "Ручка",
     mugCatalogColInner: "Внутренность",
@@ -2784,6 +2787,16 @@ export const ru: TranslationDictionary = {
     layoutSheetsSaved: (n: number) => `Экономия: ${n} ${ruSheets(n)}`,
     layoutRotateHint: "Нажмите на плитку, чтобы повернуть или вернуть",
     layoutResetPins: "Сбросить повороты",
+    layoutStretchTitle: (n: number) =>
+      `Пропорции не совпадают с заказом: ${n} ${n % 10 === 1 && n % 100 !== 11 ? "макет" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "макета" : "макетов"}`,
+    layoutStretchRow: (file: string, order: string, pct: number) =>
+      `файл ${file}, в заказе ${order} — растянется на ${pct}%`,
+    layoutStretchHint:
+      "PDF растянет такой файл под размер из заказа. Проверьте размер в заказе или попросите у клиента другой файл.",
+    layoutStretchTile: (label: string, pct: number) => `${label}: файл растянется на ${pct}%`,
+    layoutStretchChecking: "Проверяю пропорции файлов…",
+    layoutStretchAllOk: "Пропорции файлов совпадают с заказом",
+    layoutStretchUnchecked: (n: number) => `Пропорции не проверены: ${ruFilesCount(n)}`,
     layoutRollPickerTitle: "Рулон для печати",
     layoutRollCost: (m: number, mdl: number) => `${m.toFixed(2)} м · ~${mdl} MDL стоимость материала`,
     layoutRollBest: "Выгоднее",
@@ -2820,7 +2833,7 @@ export const ru: TranslationDictionary = {
       `Внимание: остаток «${name}» ушёл в минус — проверьте склад.`,
     nbBatchTitle: "Собрать общий макет из блокнотов",
     nbBatchSubtitle:
-      "Кинь сюда 2–8 PNG обложек — программа разложит их в сетку по 4 в ряд с зазорами 0,5 см по горизонтали и 1 см по вертикали между блокнотами.",
+      "Кинь сюда 2–8 PNG обложек — программа разложит их в сетку по 4 в ряд с зазорами 0,5 см по горизонтали и 1 см по вертикали между блокнотами. Обложку, сохранённую боком, программа повернёт. Размер каждой — по dpi в файле (если dpi нет или там 72/96 — считаем 300 dpi). Общий макет — 300 DPI.",
     nbBatchDropHint: "Перетащи файлы сюда или нажми, чтобы выбрать",
     nbBatchDropHintActive: "Отпусти, чтобы добавить",
     nbBatchFileCount: (current, max) => `${current} из ${max} файлов`,
@@ -2838,6 +2851,12 @@ export const ru: TranslationDictionary = {
     nbBatchOrderExplain:
       "Порядок слева направо и сверху вниз = как расставить блокноты на столе УФ-машины (до 4 в ряд, потом следующий ряд). Порядок и цвета зашиты в имя файла.",
     nbBatchError: "Не удалось собрать макет",
+    nbTileSize: (w, h, dpi) => `${ruCm(Math.round(w * 10) / 10)} × ${ruCm(Math.round(h * 10) / 10)} см · ${Math.round(dpi)} dpi`,
+    nbTileTurned: "лежала боком — повёрнута на 90°",
+    nbTileFitted: (mm) => `пропорции не как в заказе — вписана целиком, поля по ${ruCm(mm)} мм`,
+    nbTileLowDpi: (dpi) => `низкое разрешение: ${dpi} dpi — может выйти нечётко`,
+    nbTileOtherSize: (w, h, rw, rh) =>
+      `${ruCm(w)} × ${ruCm(h)} см — не как у остальных обложек (${ruCm(rw)} × ${ruCm(rh)} см), проверьте размер файла`,
     penBatchTitle: "Собрать общий макет из ручек",
     penBatchSubtitle:
       "Кинь сюда 2–12 PNG-файлов ручек (5×0.6 см @ 300 DPI) — программа разложит их в сетку 3 колонки под физический jig УФ-машины с отступами 13.4 см и 2.91 см.",
@@ -2869,8 +2888,10 @@ export const ru: TranslationDictionary = {
       return `${count} макетов не соответствуют стандарту`;
     },
     penBatchStandardHint:
-      "Файлы должны совпадать с выбранной геометрией (размер и DPI). Иначе тайлы будут масштабированы под сетку и геометрия печати может уехать.",
+      "Файлы должны совпадать с выбранной геометрией (размер и DPI). Файл, лежащий боком, программа повернёт; файл других пропорций впишет целиком по центру ячейки (без растяжения, края останутся пустыми); файл другого размера масштабирует под ячейку. Проверьте отмеченные макеты.",
     penBatchError: "Не удалось собрать макет",
+    penTileTurned: "лежал боком — повёрнут на 90°",
+    penTileFitted: (mm) => `пропорции не как у ячейки — вписан целиком, поля по ${ruCm(mm)} мм`,
     penGeometryTitle: "Геометрия",
     penGeometryPresetStandard: "Стандарт 5×0.6",
     penGeometryPresetLong: "Длинная 7.5×0.5",
@@ -2961,6 +2982,14 @@ export const ru: TranslationDictionary = {
       count === 1
         ? "В историю не сохранён (ошибка загрузки): 1 PNG. Сохраните скачанный файл у себя"
         : `В историю не сохранены (ошибка загрузки): ${count} PNG. Сохраните скачанные файлы у себя`,
+    sendNotebookSectionLeftOut: (order, file, reason) =>
+      reason === "pdf"
+        ? `#${order} · ${file}: PDF не раскладывается в PNG — строка осталась в очереди. Сохраните обложку как PNG или JPG`
+        : reason === "alone"
+          ? `#${order} · ${file}: единственная обложка для печати, а в общий макет нужно минимум 2 — строка осталась в очереди. Соберите её вместе со следующими блокнотами`
+          : reason === "compose"
+            ? `#${order} · ${file}: макет с этой обложкой не собрался — строка осталась в очереди. Попробуйте собрать ещё раз`
+            : `#${order} · ${file}: файл не открывается как PNG или JPG — строка осталась в очереди`,
     sendMugSectionCta: (fresh) => {
       if (fresh === 0) return "Собрать макеты";
       const mod10 = fresh % 10;
@@ -3125,6 +3154,11 @@ export const ru: TranslationDictionary = {
         `Тайл слишком широкий (${widthPx} px > ${maxWidthPx} px = ${maxWidthCm} см). Удали его или уменьши.`,
       dpiWarn: (widthPx, heightPx, dpi) =>
         `Макет ${widthPx}×${heightPx} px @ ${dpi} DPI — рекомендуется 300 DPI, иначе физические размеры на столе УФ-машины будут отличаться.`,
+      tileDpi: (dpi) => (dpi === null ? "dpi не указан" : `${Math.round(dpi)} dpi`),
+      tileDpiMismatch: (dpi, sheetDpi, pw, ph, ow, oh) =>
+        `в файле ${dpi} dpi, общий макет ${sheetDpi} dpi — выйдет ${ruCm(pw)} × ${ruCm(ph)} см вместо ${ruCm(ow)} × ${ruCm(oh)} см`,
+      dpiMismatchWarn: (count, sheetDpi) =>
+        `Разный dpi: ${ruFilesCount(count)} напечата${count % 10 === 1 && count % 100 !== 11 ? "ется" : "ются"} не в том размере, для которого ${count % 10 === 1 && count % 100 !== 11 ? "сделан" : "сделаны"}. Общий макет — ${sheetDpi} dpi (как у первого файла), программа файлы не масштабирует: пересохраните их в ${sheetDpi} dpi или поставьте первым файл нужного dpi.`,
       mixedSizesWarn: (uniqueCount) => {
         const mod10 = uniqueCount % 10;
         const mod100 = uniqueCount % 100;
@@ -3174,6 +3208,16 @@ export const ru: TranslationDictionary = {
       sizeTooBig: "Такой размер не помещается на лист A4",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Макет ${widthPx}×${heightPx} px — пропорции отличаются от ${ruCm(printWidthCm)}×${ruCm(printHeightCm)} см. Вставлю целиком, по краям останется белое поле.`,
+      tileTurn: "Поворот",
+      turnAuto: (turns) =>
+        turns === "ccw" ? "Авто: против часовой" : turns === "cw" ? "Авто: по часовой" : "Авто: не поворачивать",
+      turnCw: "Повернуть по часовой",
+      turnCcw: "Повернуть против часовой",
+      turnNone: "Не поворачивать",
+      turnedNote: (direction, auto) =>
+        auto
+          ? `Файл стоит поперёк — поверну на 90° ${direction === "ccw" ? "против часовой" : "по часовой"}. Проверь, где верх: если картинка вверх ногами, выбери «${direction === "ccw" ? "Повернуть по часовой" : "Повернуть против часовой"}».`
+          : `Поверну на 90° ${direction === "ccw" ? "против часовой" : "по часовой"}.`,
       busy: "Собираю…",
       cta: "Скачать лист",
       clear: "Очистить",
@@ -3210,6 +3254,11 @@ export const ru: TranslationDictionary = {
       refusedUnreadable: (name) => `${name}: файл не читается`,
       refusedEncrypted: (name) => `${name}: PDF защищён — сохраните его без пароля`,
       refusedType: (name) => `${name}: подходят только PDF, PNG или JPG`,
+      refusedPdfWhole: (name, bad, pages) => {
+        const one = bad.length === 1;
+        return `${name}: файл не добавлен — стр. ${bad.join(", ")} из ${pages} не ${one ? "подходит" : "подходят"}. Без ${one ? "неё" : "них"} все следующие страницы сдвинулись бы, и лица с оборотами поменялись бы местами. Исправьте ${one ? "страницу" : "страницы"} и загрузите PDF снова.`;
+      },
+      pageFitted: (pct, mm) => `пропорции отличаются от A5 на ${ruCm(pct)} % — страница вписана целиком, поля по ${ruCm(mm)} мм`,
       tooMany: (max) => `В книжке не больше ${max} страниц — лишние не добавлены`,
       orderExplain: "Порядок сверху вниз = порядок страниц в книжке. Новые файлы встают в конец, переставляйте стрелками.",
       summaryPages: (pages, covers, inner, leaves) =>
@@ -3280,6 +3329,8 @@ export const ru: TranslationDictionary = {
       reading: "Читаем размер файла…",
       larger: (file, declared) => `Макет ${file} больше заказанного ${declared} — укажите реальный размер`,
       aspect: (declared) => `Пропорции макета не совпадают с ${declared} — при печати он будет обрезан или растянут`,
+      realSize: (margins, sheet) =>
+        `PDF меньше листа: напечатается в натуральную величину, по краям останутся белые поля ${margins} см. Чтобы картинка дошла до края, нужен файл ${sheet}`,
       lowres: (dpi) => `При этом размере только ${dpi} dpi — печать будет нечёткой`,
       nodpi: "В файле нет dpi — физический размер не проверить, сверены только пропорции",
       blocked: "Макет больше заказанного размера. Исправьте размер в заказе или загрузите файл нужного размера.",

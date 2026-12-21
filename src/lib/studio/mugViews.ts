@@ -1,4 +1,4 @@
-import type { StudioDoc, StudioImageLayer, StudioKind } from "./document";
+import type { StudioDoc, StudioImageLayer, StudioKind, StudioLayer } from "./document";
 import type { StudioSurfaceSpec } from "./surfaces";
 import { isMagicMugText } from "./magicMug";
 
@@ -88,6 +88,22 @@ export function mugOpeningU(doc: StudioDoc, spec: Pick<StudioSurfaceSpec, "width
   const a: number = Math.max(photo.x, 0);
   const b: number = Math.min(photo.x + photo.w, W);
   return Math.max(0, Math.min(1, (a + b) / 2 / W));
+}
+
+/**
+ * What fills each photo spot of the design, as one string ("" without photos): it changes when a photo is
+ * added to a spot or replaced, not when it is framed, zoomed or retouched (the file stays the same).
+ */
+export function mugPhotoFills(layers: readonly StudioLayer[]): string {
+  return layers
+    .flatMap((l) => (l.kind === "image" && l.src && !l.hidden ? [`${l.id}=${l.src.localId ?? l.src.key ?? `${l.src.naturalW}x${l.src.naturalH}`}`] : []))
+    .join("\n");
+}
+
+/** True when a spot holds a photo in `after` that it did not hold in `before` (added or replaced); taking one away is false. */
+export function mugPhotoAdded(before: string, after: string): boolean {
+  const was = new Set<string>(before ? before.split("\n") : []);
+  return (after ? after.split("\n") : []).some((x) => !was.has(x));
 }
 
 /** Angle (rad) of wrap position `u` on the 3D label cylinder. */

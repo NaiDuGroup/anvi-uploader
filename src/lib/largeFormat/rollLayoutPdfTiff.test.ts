@@ -243,11 +243,12 @@ describe("buildRollLayoutPdfBuffer with TIFF (browser path)", () => {
     // 30×20 px artwork; packer turned a 30×20 cm order into a 20×30 cm slot.
     const tif = await rgbBase().tiff().toBuffer();
     const turned = await buildWith(tif, "2.tif", [placement({ widthCm: 20, heightCm: 30, rotated: true })]);
-    expect(pageContent(turned)).toMatch(/ 1 -1 \S+ 0 0 cm/);
+    // A quarter turn is one matrix with a = d = 0 (see artworkPlacement.slotMatrix).
+    expect(pageContent(turned)).toMatch(/(?:^|\s)0 [\d.e]+ -[\d.e]+ 0 [-\d.e]+ [-\d.e]+ cm/);
     // Pixels already stored turned (20×30 px) → drawn as is.
     const stored = await rgbBase().rotate(90).tiff().toBuffer();
     const plain = await buildWith(stored, "2.tif", [placement({ widthCm: 20, heightCm: 30, rotated: true })]);
-    expect(pageContent(plain)).not.toMatch(/ 1 -1 \S+ 0 0 cm/);
+    expect(pageContent(plain)).not.toMatch(/(?:^|\s)0 [\d.e]+ -[\d.e]+ 0 [-\d.e]+ [-\d.e]+ cm/);
   });
 
   it("insets TIFF artwork inside a white border like PNG", async () => {

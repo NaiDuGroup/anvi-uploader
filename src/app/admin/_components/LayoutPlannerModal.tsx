@@ -44,6 +44,14 @@ import { useLayoutFillers } from "./workshopBoard/useLayoutFillers";
 import { fillerErrorText } from "./library/fillers/fillersClient";
 import { DownloadMovedNotice, useDownloadMarksPrinting } from "./workshopBoard/useDownloadMarksPrinting";
 import { rollLayoutLineIds } from "@/lib/workshopBoard/downloadMarksPrinting";
+import {
+  ArtworkStretchPanel,
+  ArtworkStretchReminder,
+  LineStretchSize,
+  StretchBadge,
+  stretchColor,
+  useLayoutArtworkStretch,
+} from "./workshopBoard/ArtworkStretch";
 
 // ─── Colour palette for tiles (cycled by order number) ────────────────────────
 
@@ -140,6 +148,10 @@ interface LayoutSvgPreviewProps {
   whiteEdgeLabel: string;
   /** Drawn over the client tiles («Для остатков»). */
   overlay?: (geometry: { leftMarginCm: number; baseFontCm: number }) => React.ReactNode;
+  /** Tiles whose file the PDF will stretch noticeably: stretch in %. */
+  stretchByTileId?: ReadonlyMap<string, number>;
+  /** Tooltip on such a tile. */
+  stretchTileText?: (label: string, pct: number) => string;
 }
 
 function LayoutSvgPreview({
@@ -151,6 +163,8 @@ function LayoutSvgPreview({
   rotateHint,
   whiteEdgeLabel,
   overlay,
+  stretchByTileId,
+  stretchTileText,
 }: LayoutSvgPreviewProps) {
   const { placements, printableWidthCm, totalAlongCm, gapCm } = result;
   const tileMap = useMemo(
@@ -245,10 +259,13 @@ function LayoutSvgPreview({
           const pinned = orientationPins.has(p.tileId);
           const canRotate =
             Boolean(onTileClick) && tile != null && !isSquareTile(tile);
+          const stretchPct = stretchByTileId?.get(p.tileId) ?? 0;
+          const flagColor = stretchColor(stretchByTileId?.get(p.tileId));
 
           return (
             <g
               key={p.tileId}
+              data-stretch-pct={flagColor ? Math.round(stretchPct) : undefined}
               onClick={canRotate ? () => onTileClick?.(p.tileId) : undefined}
               className={canRotate ? "outline-none focus:outline-none" : undefined}
               style={canRotate ? { cursor: "pointer", outline: "none" } : undefined}
@@ -265,14 +282,17 @@ function LayoutSvgPreview({
                   : undefined
               }
             >
+              {flagColor && stretchTileText && (
+                <title>{stretchTileText(tile?.label ?? p.label, Math.round(stretchPct))}</title>
+              )}
               <rect
                 x={px}
                 y={p.yCm}
                 width={p.widthCm}
                 height={p.heightCm}
                 fill={isWhiteEdge ? "#ffffff" : fill}
-                stroke={stroke}
-                strokeWidth={0.35}
+                stroke={flagColor ?? stroke}
+                strokeWidth={flagColor ? 0.8 : 0.35}
                 rx={0.4}
               />
               {showPrintArea && (
@@ -317,6 +337,9 @@ function LayoutSvgPreview({
                     {`${p.widthCm}×${p.heightCm}`}
                     {p.rotated ? " ↻" : ""}
                     {pinned ? " ✦" : ""}
+                    {flagColor && (
+                      <tspan fill={flagColor} fontWeight="700">{` ⚠ +${Math.round(stretchPct)}%`}</tspan>
+                    )}
                   </text>
                   {isWhiteEdge && showPrintArea && (
                     <text
@@ -334,6 +357,16 @@ function LayoutSvgPreview({
                     </text>
                   )}
                 </>
+              )}
+              {flagColor && (
+                <StretchBadge
+                  xCm={px}
+                  yCm={p.yCm}
+                  widthCm={p.widthCm}
+                  heightCm={p.heightCm}
+                  baseFontCm={baseFontCm}
+                  color={flagColor}
+                />
               )}
             </g>
           );
@@ -417,6 +450,8 @@ interface LineSelectionPanelProps {
   onToggle: (orderLineId: string) => void;
   onSelectAll: () => void;
   onDeselectAll: () => void;
+  /** Lines whose file the roll PDF will stretch: largest stretch in %. */
+  stretchByLineId?: ReadonlyMap<string, number>;
 }
 
 export function LineSelectionPanel({
@@ -426,6 +461,7 @@ export function LineSelectionPanel({
   onToggle,
   onSelectAll,
   onDeselectAll,
+  stretchByLineId,
 }: LineSelectionPanelProps) {
   const { t } = useLanguageStore();
   const wb = t.workshopBoard;
@@ -494,9 +530,9 @@ export function LineSelectionPanel({
               <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-gray-800">
                 {ref}
               </span>
-              <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-gray-500">
+              <LineStretchSize refLabel={ref} pct={stretchByLineId?.get(line.orderLineId)}>
                 {widthCm}×{heightCm}
-              </span>
+              </LineStretchSize>
               <span
                 className="max-w-[6.5rem] shrink-0 truncate text-[10px] text-gray-400"
                 title={statusLabel(boardLineStatus(line.status, line.lineStatus))}
@@ -751,6 +787,13 @@ export function LayoutPlannerModal({
     () => buildTileFileEntries(filteredLines, tiles),
     [filteredLines, tiles],
   );
+
+  // ── Preflight: will the PDF stretch any file? (same turn rule as the PDF) ──
+  const stretch = useLayoutArtworkStretch({
+    placements: result.placements,
+    tiles,
+    tileFileEntries,
+  });
 
   const borderCmByTileId = useMemo(() => {
     const map = new Map<string, number>();
@@ -1113,6 +1156,8 @@ export function LayoutPlannerModal({
                 onTileClick={handleTileOrientClick}
                 rotateHint={wb.layoutRotateHint}
                 whiteEdgeLabel={t.canvasEdge.whiteBadge}
+                stretchByTileId={stretch.byTileId}
+                stretchTileText={wb.layoutStretchTile}
                 overlay={(geometry) => (
                   <FillerTiles fillers={fillers} {...geometry} onSelect={setFillerTileId} />
                 )}
@@ -1130,8 +1175,10 @@ export function LayoutPlannerModal({
                 onToggle={toggleLine}
                 onSelectAll={selectAllLines}
                 onDeselectAll={deselectAllLines}
+                stretchByLineId={stretch.byLineId}
               />
             )}
+            <ArtworkStretchPanel stretch={stretch} lines={lfLines} fileNamesById={fileNamesById} />
             <CanvasEdgePanel
               lines={lfLines}
               busyLineId={canvasEdges.busyLineId}
@@ -1267,6 +1314,7 @@ export function LayoutPlannerModal({
               {pdfError}
             </p>
           )}
+          <ArtworkStretchReminder stretch={stretch} />
           {whiteEdgeAskCount > 0 && (
             <p className="text-[12px] font-medium text-amber-700" data-testid="lf-layout-white-edge-reminder">
               {t.canvasEdge.layoutReminder(whiteEdgeAskCount)}

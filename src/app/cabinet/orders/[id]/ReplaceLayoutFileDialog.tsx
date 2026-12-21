@@ -59,6 +59,7 @@ export function ReplaceLayoutFileDialog({
   declared,
   exact = false,
   card,
+  realSizePdf,
   t,
   onDone,
   onClose,
@@ -79,6 +80,8 @@ export function ReplaceLayoutFileDialog({
   exact?: boolean;
   /** Cards / flyers: `declared` is the trim, the file must carry this bleed. */
   card?: LineArtworkRule["card"];
+  /** Whole-sheet postcards: a PDF prints at its real size; one a little smaller than the sheet fits. */
+  realSizePdf?: LineArtworkRule["realSizePdf"];
   t: TranslationDictionary;
   /** After a successful save (or when the line turned out not flagged any more): refresh the order. */
   onDone: () => void | Promise<unknown>;
@@ -95,7 +98,7 @@ export function ReplaceLayoutFileDialog({
   const busy = phase !== "idle";
 
   const meta = useLocalFileMeta(file);
-  const wrongSize = Boolean(file && declared && exact && artworkProblem(meta, declared, { card }));
+  const wrongSize = Boolean(file && declared && exact && artworkProblem(meta, declared, { card, realSizePdf }));
   const tooLarge = Boolean(file && declared && !exact && checkArtworkSize(meta, declared)?.issues.includes("larger"));
 
   useEffect(() => {
@@ -116,7 +119,7 @@ export function ReplaceLayoutFileDialog({
     // The meta may still be reading when the button is pressed: check on the real facts.
     if (declared) {
       const facts = await readLocalFileMetaCached(file);
-      const problem = exact ? artworkProblem(facts, declared, { card }) : null;
+      const problem = exact ? artworkProblem(facts, declared, { card, realSizePdf }) : null;
       if (problem) {
         setError(artworkProblemText(problem, t.fileMeta, locale));
         return;
@@ -249,7 +252,7 @@ export function ReplaceLayoutFileDialog({
             <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
               {file.name}
             </p>
-            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} />
+            <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSizePdf={realSizePdf} />
             <button
               type="button"
               onClick={() => inputRef.current?.click()}

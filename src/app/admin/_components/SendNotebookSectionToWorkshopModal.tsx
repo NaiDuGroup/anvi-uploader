@@ -5,8 +5,10 @@
  * section of `/admin/workshop-board`.
  *
  * Lifecycle:
- *   open   → take snapshot of the section, split tiles into ≤ 8-slot
- *            batches, show stats + Start/Cancel buttons
+ *   open   → take snapshot of the section, plan the ≤ 8-slot PNGs the
+ *            runner will compose (`planNotebookRun`: lines whose cover is
+ *            a named PDF left out, the rest split again), show stats +
+ *            Start/Cancel buttons
  *   start  → run `runNotebookSectionBatch`, forward progress to a live bar
  *   done   → render success summary, Close button triggers a parent-side
  *            board refresh via `onClose(didWork)`.
@@ -25,7 +27,8 @@ import {
   flattenNotebookSectionTiles,
   filterTilesReadyForBatch,
   notebookLineStatusSnapshot,
-  splitNotebookTilesBySide,
+  notebookLinesNamedPdf,
+  planNotebookRun,
   type NotebookBatchTileFromSection,
 } from "@/lib/workshopBoard/notebookBatchFromSection";
 import {
@@ -66,11 +69,10 @@ function buildSnapshot(section: WorkshopBoardSection): Snapshot {
   const fresh = filterTilesReadyForBatch(allTiles, statusByLineKey);
   const freshIds = new Set(fresh.map((t) => t.orderLineId));
   const stale = allTiles.filter((t) => !freshIds.has(t.orderLineId));
-  // Back covers of two-sided notebooks go on PNGs of their own.
-  const batches = splitNotebookTilesBySide(
-    fresh,
-    NOTEBOOK_BATCH_MAX_FILES,
-  );
+  // The PNGs the runner will compose: back covers of two-sided notebooks on
+  // PNGs of their own, lines with a PDF cover left out (the runner tells by
+  // the bytes it downloads — the same rule, `planNotebookRun`).
+  const { batches } = planNotebookRun(fresh, notebookLinesNamedPdf(fresh), NOTEBOOK_BATCH_MAX_FILES);
   const freshOrderCount = new Set(fresh.map((t) => t.orderId)).size;
   return { freshTiles: fresh, staleTiles: stale, batches, freshOrderCount };
 }
@@ -119,7 +121,7 @@ export default function SendNotebookSectionToWorkshopModal({
     });
     try {
       const result = await runNotebookSectionBatch({
-        tilesInBatches: snapshot.batches,
+        tiles: snapshot.freshTiles,
         onProgress: (progress) => {
           setPhase({ kind: "running", progress });
         },
@@ -143,10 +145,12 @@ export default function SendNotebookSectionToWorkshopModal({
           statusesUpdated: 0,
           statusesFailed: 0,
           uploadFailures: 0,
+          leftOut: [],
+          tileNotices: [],
         },
       });
     }
-  }, [canStart, snapshot.batches, snapshot.freshTiles.length]);
+  }, [canStart, snapshot.batches.length, snapshot.freshTiles]);
 
   const progressPct = useMemo(() => {
     if (phase.kind !== "running") return 0;

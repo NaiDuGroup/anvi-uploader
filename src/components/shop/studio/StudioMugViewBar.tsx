@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { studioViewsT } from "@/lib/studio/i18n.views";
 import { MUG_VIEWS, hasMugViews, isMagicMug, mugOpeningU, mugViewOfU, mugViewU, type MugView } from "@/lib/studio/mugViews";
 import type { ThermosView } from "@/lib/thermos/thermosGeometry";
+import { mugTurnCenters } from "@/lib/studio/productMockup";
 import { use3dAvailable } from "@/lib/studio/webgl";
 import { studioPillowT } from "@/lib/studio/i18n.pillow";
 import { PILLOW_BACK_ID } from "@/lib/studio/pillow";
@@ -47,9 +48,19 @@ export function useIsMagicMug(api: Pick<StudioEditorApi, "kind" | "product" | "v
 
 export function useMugViewControls(
   api: Pick<StudioEditorApi, "kind" | "product" | "variant" | "item" | "spec" | "doc" | "lang">,
-  opts: { size?: "sm" | "md" } = {},
+  opts: {
+    size?: "sm" | "md";
+    /**
+     * Mug: radius of the wrap (mm). Given, the buttons turn to the points of «Оформление» (`mugTurnCenters`:
+     * «Спереди» the best view of the design as it is now) and the mug opens on that front (`openingU`);
+     * omitted, to the middles of the three zones of the editor strip.
+     */
+    wrapRadiusMm?: number;
+  } = {},
 ): {
   viewRequest: { u: number; n: number; openBack?: boolean } | null;
+  /** Mug with `wrapRadiusMm`: the wrap point (0…1) the 3D opens turned to. */
+  openingU?: number;
   /** Cushion: the side on screen, also after it was turned by hand. */
   back?: boolean;
   onFacing?: (side: "front" | "back") => void;
@@ -61,8 +72,14 @@ export function useMugViewControls(
   const magicMug: boolean = useIsMagicMug(api);
   // On the flat picture shown in place of the 3D there is nothing to turn.
   const canTurn: boolean = use3dAvailable();
-  const [req, setReq] = useState<{ view: MugView; n: number } | null>(null);
-  const [opening] = useState<MugView>(() => mugViewOfU(api.spec, mugOpeningU(api.doc, api.spec)));
+  const W: number = api.spec.widthMm;
+  const radiusMm: number = api.kind === "mug" ? (opts.wrapRadiusMm ?? 0) : 0;
+  const layers = api.doc.surfaces[0]?.layers;
+  const centers: [number, number, number] | null = useMemo(() => (radiusMm > 0 && W > 0 ? mugTurnCenters(layers ?? [], W, radiusMm) : null), [radiusMm, layers, W]);
+  /** The view asked for and, with `centers`, its wrap point as it was then. */
+  const [req, setReq] = useState<{ view: MugView; n: number; u?: number } | null>(null);
+  const [openingU] = useState<number | undefined>(() => (centers ? centers[1] / W : undefined));
+  const [opening] = useState<MugView>(() => (centers ? "front" : mugViewOfU(api.spec, mugOpeningU(api.doc, api.spec))));
   const [magic, setMagic] = useState<"cold" | "hot">("hot");
   /** Cushion: turned by hand to this side; holds for that request and edited side only. */
   const [turned, setTurned] = useState<{ side: "front" | "back"; of: string } | null>(null);
@@ -70,7 +87,7 @@ export function useMugViewControls(
   const onFacing = useCallback((side: "front" | "back") => setTurned({ side, of: turnedOf }), [turnedOf]);
   const [reading, setReading] = useState(false);
   const active: MugView = req?.view ?? opening;
-  const viewRequest = useMemo(() => (req ? { u: mugViewU(api.spec, req.view), n: req.n } : null), [req, api.spec]);
+  const viewRequest = useMemo(() => (req ? { u: req.u ?? mugViewU(api.spec, req.view), n: req.n } : null), [req, api.spec]);
   const h: string = opts.size === "sm" ? "min-h-9 px-2 text-xs" : "min-h-11 px-3 text-sm";
   const seg = (on: boolean) => `${h} rounded-[8px] font-bold ${on ? "bg-(--ink) text-white" : "text-(--ink)"}`;
   if (api.kind === "thermos") {
@@ -150,7 +167,9 @@ export function useMugViewControls(
               aria-pressed={active === v}
               onClick={(e) => {
                 e.stopPropagation();
-                setReq((r) => ({ view: v, n: (r?.n ?? 0) + 1 }));
+                // «Спереди» from the design as it is now; kept as asked (no turn while it changes).
+                const u: number | undefined = centers ? centers[MUG_VIEWS.indexOf(v)]! / W : undefined;
+                setReq((r) => ({ view: v, n: (r?.n ?? 0) + 1, u }));
               }}
               className={seg(active === v)}
             >
@@ -181,5 +200,5 @@ export function useMugViewControls(
       ) : null}
     </div>
   );
-  return { viewRequest, magic: magicMug ? magic : null, thermosView: "front", bar };
+  return { viewRequest, openingU, magic: magicMug ? magic : null, thermosView: "front", bar };
 }

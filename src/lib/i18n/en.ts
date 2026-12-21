@@ -816,6 +816,9 @@ export const en: TranslationDictionary = {
     mugCatalogStockHint: "Approximate quantity on hand (informational).",
     mugCatalogPhotoDrop: "Drop an image here or click to browse",
     mugCatalogSkuTaken: "This SKU code is already in use.",
+    mugCatalogPrintSizeTurned:
+      "The print width runs around the mug and is longer than the height: e.g. 21 × 9.6, not 9.6 × 21. Otherwise one mug fits an A4 sheet instead of two and the seam allowance lands on the wrong sides.",
+    mugCatalogPrintSizeSwap: "Swap",
     mugCatalogColBody: "Body",
     mugCatalogColHandle: "Handle",
     mugCatalogColInner: "Inside",
@@ -2666,6 +2669,16 @@ export const en: TranslationDictionary = {
     layoutSheetsSaved: (n: number) => `Saved: ${n} sheet${n === 1 ? "" : "s"}`,
     layoutRotateHint: "Click a tile to rotate or undo",
     layoutResetPins: "Reset rotations",
+    layoutStretchTitle: (n: number) =>
+      `Proportions differ from the order: ${n} ${n === 1 ? "design" : "designs"}`,
+    layoutStretchRow: (file: string, order: string, pct: number) =>
+      `file ${file}, ordered ${order} — will be stretched by ${pct}%`,
+    layoutStretchHint:
+      "The PDF stretches such a file to the ordered size. Check the size in the order or ask the client for another file.",
+    layoutStretchTile: (label: string, pct: number) => `${label}: the file will be stretched by ${pct}%`,
+    layoutStretchChecking: "Checking file proportions…",
+    layoutStretchAllOk: "File proportions match the order",
+    layoutStretchUnchecked: (n: number) => `Proportions not checked: ${enFilesCount(n)}`,
     layoutRollPickerTitle: "Print roll",
     layoutRollCost: (m: number, mdl: number) => `${m.toFixed(2)} m · ~${mdl} MDL material cost`,
     layoutRollBest: "Cheapest",
@@ -2702,7 +2715,7 @@ export const en: TranslationDictionary = {
       `Warning: “${name}” balance went negative — check the stock.`,
     nbBatchTitle: "Combine multiple notebooks into one layout",
     nbBatchSubtitle:
-      "Drop 2–8 cover PNGs — they'll be arranged into a grid of up to 4 per row with a 0.5 cm horizontal gap and 1 cm vertical gap between notebooks.",
+      "Drop 2–8 cover PNGs — they'll be arranged into a grid of up to 4 per row with a 0.5 cm horizontal gap and 1 cm vertical gap between notebooks. A cover saved lying sideways is turned. Each one is sized by the dpi in its file (no dpi, or 72/96 — taken as 300 dpi). The layout is 300 DPI.",
     nbBatchDropHint: "Drop files here or click to pick",
     nbBatchDropHintActive: "Release to add",
     nbBatchFileCount: (current, max) => `${current} of ${max} files`,
@@ -2720,6 +2733,11 @@ export const en: TranslationDictionary = {
     nbBatchOrderExplain:
       "Left-to-right, top-to-bottom order = how you place notebooks on the UV bed (up to 4 per row, then the next row). The order and colours are baked into the output file name.",
     nbBatchError: "Could not assemble layout",
+    nbTileSize: (w, h, dpi) => `${Math.round(w * 10) / 10} × ${Math.round(h * 10) / 10} cm · ${Math.round(dpi)} dpi`,
+    nbTileTurned: "was lying sideways — turned 90°",
+    nbTileFitted: (mm) => `proportions differ from the order — fitted whole, ${mm} mm margins`,
+    nbTileLowDpi: (dpi) => `low resolution: ${dpi} dpi — may print soft`,
+    nbTileOtherSize: (w, h, rw, rh) => `${w} × ${h} cm — not the size of the other covers (${rw} × ${rh} cm), check the file size`,
     penBatchTitle: "Combine multiple pens into one layout",
     penBatchSubtitle:
       "Drop 2–12 pen PNGs (5×0.6 cm @ 300 DPI) — they will be arranged in a 3-column grid matching the UV jig with 13.4 cm and 2.91 cm gaps.",
@@ -2747,8 +2765,10 @@ export const en: TranslationDictionary = {
         ? `${count} artwork does not match the standard`
         : `${count} artworks do not match the standard`,
     penBatchStandardHint:
-      "Each pen file must match the selected geometry (size + DPI). Otherwise tiles are rescaled into the grid slot and print geometry may drift.",
+      "Each pen file must match the selected geometry (size + DPI). A file lying the other way is turned; one of other proportions is fitted whole, centred in the slot (never stretched, the edges stay blank); one of another size is scaled to the slot. Check the marked files.",
     penBatchError: "Could not assemble layout",
+    penTileTurned: "was lying the other way — turned 90°",
+    penTileFitted: (mm) => `proportions differ from the slot — fitted whole, ${mm} mm margins`,
     penGeometryTitle: "Geometry",
     penGeometryPresetStandard: "Standard 5×0.6",
     penGeometryPresetLong: "Long 7.5×0.5",
@@ -2801,6 +2821,14 @@ export const en: TranslationDictionary = {
       count === 1
         ? "Not saved to history (upload error): 1 PNG. Keep the downloaded file yourself"
         : `Not saved to history (upload error): ${count} PNGs. Keep the downloaded files yourself`,
+    sendNotebookSectionLeftOut: (order, file, reason) =>
+      reason === "pdf"
+        ? `#${order} · ${file}: a PDF cannot go into the PNG layout — the line stays in the queue. Save the cover as PNG or JPG`
+        : reason === "alone"
+          ? `#${order} · ${file}: the only cover to print, and a layout needs at least 2 — the line stays in the queue. Assemble it with the next notebooks`
+          : reason === "compose"
+            ? `#${order} · ${file}: the layout with this cover could not be built — the line stays in the queue. Try assembling again`
+            : `#${order} · ${file}: the file does not open as PNG or JPG — the line stays in the queue`,
     sendMugSectionCta: (fresh) =>
       fresh === 0
         ? "Assemble sheets"
@@ -2896,6 +2924,11 @@ export const en: TranslationDictionary = {
         `Tile is too wide (${widthPx} px > ${maxWidthPx} px = ${maxWidthCm} cm). Remove it or scale down.`,
       dpiWarn: (widthPx, heightPx, dpi) =>
         `Layout ${widthPx}×${heightPx} px @ ${dpi} DPI — 300 DPI is recommended; otherwise the physical sizes on the UV bed will differ.`,
+      tileDpi: (dpi) => (dpi === null ? "no dpi" : `${Math.round(dpi)} dpi`),
+      tileDpiMismatch: (dpi, sheetDpi, pw, ph, ow, oh) =>
+        `file says ${dpi} dpi, the sheet is ${sheetDpi} dpi — prints ${pw} × ${ph} cm instead of ${ow} × ${oh} cm`,
+      dpiMismatchWarn: (count, sheetDpi) =>
+        `Different dpi: ${enFilesCount(count)} ${count === 1 ? "prints at another size than it was" : "print at another size than they were"} made for. The sheet is ${sheetDpi} dpi (as the first file) and files are not scaled: re-save them at ${sheetDpi} dpi or put a file of the wanted dpi first.`,
       mixedSizesWarn: (uniqueCount) =>
         uniqueCount === 1
           ? ""
@@ -2940,6 +2973,16 @@ export const en: TranslationDictionary = {
       sizeTooBig: "This size does not fit an A4 sheet",
       aspectWarn: (widthPx, heightPx, printWidthCm, printHeightCm) =>
         `Design ${widthPx}×${heightPx} px — aspect ratio differs from ${printWidthCm}×${printHeightCm} cm. It will be fitted whole, leaving white margins.`,
+      tileTurn: "Turn",
+      turnAuto: (turns) =>
+        turns === "ccw" ? "Auto: counter-clockwise" : turns === "cw" ? "Auto: clockwise" : "Auto: no turn",
+      turnCw: "Turn clockwise",
+      turnCcw: "Turn counter-clockwise",
+      turnNone: "Do not turn",
+      turnedNote: (direction, auto) =>
+        auto
+          ? `The file stands across the print area — it will be turned 90° ${direction === "ccw" ? "counter-clockwise" : "clockwise"}. Check where the top is: if the picture is upside down, pick “${direction === "ccw" ? "Turn clockwise" : "Turn counter-clockwise"}”.`
+          : `It will be turned 90° ${direction === "ccw" ? "counter-clockwise" : "clockwise"}.`,
       busy: "Assembling…",
       cta: "Download sheet",
       clear: "Clear",
@@ -2976,6 +3019,11 @@ export const en: TranslationDictionary = {
       refusedUnreadable: (name) => `${name}: the file cannot be read`,
       refusedEncrypted: (name) => `${name}: the PDF is protected — save it without a password`,
       refusedType: (name) => `${name}: only PDF, PNG or JPG`,
+      refusedPdfWhole: (name, bad, pages) => {
+        const one = bad.length === 1;
+        return `${name}: file not added — ${one ? "page" : "pages"} ${bad.join(", ")} of ${pages} ${one ? "does" : "do"} not fit. Without ${one ? "it" : "them"} every later page would shift and fronts and backs would swap. Fix the ${one ? "page" : "pages"} and upload the PDF again.`;
+      },
+      pageFitted: (pct, mm) => `proportions differ from A5 by ${pct}% — page fitted whole, ${mm} mm margins`,
       tooMany: (max) => `At most ${max} pages in a booklet — the rest was not added`,
       orderExplain: "Top to bottom = page order in the booklet. New files go to the end; move them with the arrows.",
       summaryPages: (pages, covers, inner, leaves) =>
@@ -3046,6 +3094,8 @@ export const en: TranslationDictionary = {
       reading: "Reading the file size…",
       larger: (file, declared) => `Artwork ${file} is larger than the ordered ${declared} — enter the real size`,
       aspect: (declared) => `Artwork proportions differ from ${declared} — it will be cropped or stretched`,
+      realSize: (margins, sheet) =>
+        `The PDF is smaller than the sheet: it prints at its real size with white margins of ${margins} cm. For a print to the edge, use a ${sheet} file`,
       lowres: (dpi) => `Only ${dpi} dpi at this size — the print will be blurry`,
       nodpi: "The file has no dpi — only proportions can be checked",
       blocked: "The artwork is larger than the ordered size. Fix the size or upload a file of that size.",

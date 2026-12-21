@@ -8,6 +8,7 @@ import {
   BUSINESS_CARD_SHEET_DPI,
   buildBusinessCardSheetPngs,
   businessCardBlockRectPx,
+  shouldTurnSheetArtwork,
 } from "./businessCardSheetPng";
 
 const layout = computeBusinessCardSheetLayout({
@@ -195,6 +196,100 @@ describe("buildBusinessCardSheetPngs with PDF artwork", () => {
       pixel(img, cmToPx(cell.xCm + cell.widthCm / 2, BUSINESS_CARD_SHEET_DPI), midY),
     ).toEqual([255, 0, 0]);
   });
+
+  it("a flyer PDF whose crop box hides its own bleed (crop = trim) prints that bleed, not a generated one", async () => {
+    const flyerLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 16, sheetHeightCm: 8, cardWidthCm: 15.4, cardHeightCm: 7.4 });
+    // Media 15.4 × 7.4 cm: a green 2 mm bleed around a red 15 × 7 trim; trim box = crop box.
+    const ptPerCm = 72 / 2.54;
+    const b = 0.2 * ptPerCm;
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([15.4 * ptPerCm, 7.4 * ptPerCm]);
+    page.drawRectangle({ x: 0, y: 0, width: page.getWidth(), height: page.getHeight(), color: rgb(0, 1, 0) });
+    page.drawRectangle({ x: b, y: b, width: 15 * ptPerCm, height: 7 * ptPerCm, color: rgb(1, 0, 0) });
+    page.setTrimBox(b, b, 15 * ptPerCm, 7 * ptPerCm);
+    page.setCropBox(b, b, 15 * ptPerCm, 7 * ptPerCm);
+    const [front] = await buildBusinessCardSheetPngs({
+      layout: flyerLayout,
+      sides: [{ label: "front", fileName: "flyer.pdf", buffer: Buffer.from(await doc.save()) }],
+      generateMissingBleed: { trim: { widthCm: 15, heightCm: 7 }, bleedCm: 0.2 },
+    });
+    const img = await raw(front!.png);
+    const cell = flyerLayout.placements[0]!;
+    const midY = cmToPx(cell.yCm + cell.heightCm / 2, BUSINESS_CARD_SHEET_DPI);
+    const at = (offsetCm: number) => pixel(img, cmToPx(cell.xCm + offsetCm, BUSINESS_CARD_SHEET_DPI), midY);
+    // The file's own bleed in the band, its trim unshrunk from 2 mm on.
+    expect(at(0.1)).toEqual([0, 255, 0]);
+    expect(at(0.25)).toEqual([255, 0, 0]);
+  });
+
+  it("whole-sheet postcard: an A4 PDF, either way round, prints at its real size in the middle of A4+ (10 cm stays 10 cm); a drawn bleed is cut off", async () => {
+    const sheetLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 22.5, cardHeightCm: 32 });
+    const pt = 72 / 2.54;
+    for (const [w, h] of [[21, 29.7], [29.7, 21], [22.5, 32], [22.9, 32.4]] as const) {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([w * pt, h * pt]);
+      page.drawRectangle({ x: 0, y: 0, width: w * pt, height: h * pt, color: rgb(1, 0, 0) });
+      page.drawCircle({ x: (w * pt) / 2, y: (h * pt) / 2, size: 5 * pt, color: rgb(0, 0, 1) });
+      const [front] = await buildBusinessCardSheetPngs({
+        layout: sheetLayout,
+        sides: [{ label: "front", fileName: "a4.pdf", buffer: Buffer.from(await doc.save()) }],
+        outline: false,
+        bleedCm: 0,
+      });
+      const img = await raw(front!.png);
+      const cx = Math.round(img.width / 2);
+      const cy = Math.round(img.height / 2);
+      for (const [x, y] of [[2, 2], [img.width - 3, 2], [2, img.height - 3], [img.width - 3, img.height - 3]]) {
+        expect(pixel(img, x!, y!), `${w}×${h} corner`).toEqual(Math.min(w, h) < 22 ? [255, 255, 255] : [255, 0, 0]);
+      }
+      let across = 0;
+      let down = 0;
+      for (let x = 0; x < img.width; x++) if (pixel(img, x, cy)[0]! < 128) across++;
+      for (let y = 0; y < img.height; y++) if (pixel(img, cx, y)[0]! < 128) down++;
+      const cm = (n: number) => (n / 300) * 2.54;
+      expect(Math.abs(cm(across) - 10)).toBeLessThan(0.02);
+      expect(Math.abs(cm(down) - 10)).toBeLessThan(0.02);
+      if (Math.min(w, h) < 22) {
+        // White margins (22.5 − 21) / 2 and (32 − 29.7) / 2 cm, the same on both sides.
+        const red = (x: number, y: number) => pixel(img, x, y)[1]! < 128;
+        let l = 0;
+        let r = 0;
+        let t = 0;
+        while (!red(l, cy)) l++;
+        while (!red(img.width - 1 - r, cy)) r++;
+        while (!red(cx, t)) t++;
+        expect(cm(l)).toBeCloseTo(0.75, 1);
+        expect(cm(r)).toBeCloseTo(0.75, 1);
+        expect(cm(t)).toBeCloseTo(1.15, 1);
+      }
+    }
+  }, 30_000);
+
+  it("a line printed without bleed (whole-sheet postcard, bleedCm 0): a PDF's own bleed stays out, its trim fills the sheet", async () => {
+    // A4+ sheet 22.5 × 32: one piece = the sheet. The file: trim = the sheet, a green 3 mm bleed around it.
+    const sheetLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 22.5, cardHeightCm: 32 });
+    const ptPerCm = 72 / 2.54;
+    const b = 0.3 * ptPerCm;
+    for (const cropToTrim of [false, true]) {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([22.5 * ptPerCm + 2 * b, 32 * ptPerCm + 2 * b]);
+      page.drawRectangle({ x: 0, y: 0, width: page.getWidth(), height: page.getHeight(), color: rgb(0, 1, 0) });
+      page.drawRectangle({ x: b, y: b, width: 22.5 * ptPerCm, height: 32 * ptPerCm, color: rgb(1, 0, 0) });
+      page.setTrimBox(b, b, 22.5 * ptPerCm, 32 * ptPerCm);
+      if (cropToTrim) page.setCropBox(b, b, 22.5 * ptPerCm, 32 * ptPerCm);
+      const [front] = await buildBusinessCardSheetPngs({
+        layout: sheetLayout,
+        sides: [{ label: "front", fileName: "sheet.pdf", buffer: Buffer.from(await doc.save()) }],
+        outline: false,
+        bleedCm: 0,
+      });
+      const img = await raw(front!.png);
+      // No green band squeezed in at the sheet's edge.
+      for (const [x, y] of [[2, img.height / 2], [img.width - 3, img.height / 2], [img.width / 2, 2], [img.width / 2, img.height - 3]]) {
+        expect(pixel(img, Math.round(x!), Math.round(y!)), `crop to trim ${cropToTrim}`).toEqual([255, 0, 0]);
+      }
+    }
+  });
 });
 
 describe("buildBusinessCardSheetPngs — artwork fit (storefront cards)", { timeout: 60_000 }, () => {
@@ -253,5 +348,91 @@ describe("buildBusinessCardSheetPngs — artwork fit (storefront cards)", { time
   it("fill (studio lines, default) stays as before: stretched over the slot, not turned", async () => {
     expect(await slotPixel("fill", 0.5, 0.1)).toEqual([255, 0, 0]);
     expect(await slotPixel("fill", 0.5, 0.9)).toEqual([0, 0, 255]);
+  });
+});
+
+describe("buildBusinessCardSheetPngs — a vertical design for a horizontal card", { timeout: 60_000 }, () => {
+  // 9 × 5 card (9.4 × 5.4 with bleed) on SRA3: the grid stands upright.
+  const uprightLayout = computeBusinessCardSheetLayout({
+    sheetWidthCm: 32,
+    sheetHeightCm: 45,
+    cardWidthCm: 9.4,
+    cardHeightCm: 5.4,
+  });
+
+  /** The client's file stands (5.4 × 9.4 cm at 300 DPI): top half red, bottom half blue. */
+  async function verticalArtwork(): Promise<Buffer> {
+    const width = cmToPx(5.4, BUSINESS_CARD_SHEET_DPI);
+    const height = cmToPx(9.4, BUSINESS_CARD_SHEET_DPI);
+    const bottom = await sharp({ create: { width, height: height - Math.round(height / 2), channels: 3, background: { r: 0, g: 0, b: 255 } } })
+      .png()
+      .toBuffer();
+    return sharp({ create: { width, height, channels: 3, background: { r: 255, g: 0, b: 0 } } })
+      .composite([{ input: bottom, left: 0, top: Math.round(height / 2) }])
+      .png()
+      .toBuffer();
+  }
+
+  const sheets = new Map<string, Promise<RawImage>>();
+  async function slotPixel(fit: "fill" | "cover" | "contain", fx: number, fy: number) {
+    if (!sheets.has(fit)) {
+      sheets.set(
+        fit,
+        verticalArtwork()
+          .then((buffer) =>
+            buildBusinessCardSheetPngs({ layout: uprightLayout, sides: [{ label: "front", fileName: "v.png", buffer }], artworkFit: fit }),
+          )
+          .then(([front]) => raw(front!.png)),
+      );
+    }
+    const img = await sheets.get(fit)!;
+    const p = uprightLayout.placements[0]!;
+    return pixel(
+      img,
+      cmToPx(p.xCm + p.widthCm * fx, BUSINESS_CARD_SHEET_DPI),
+      cmToPx(p.yCm + p.heightCm * fy, BUSINESS_CARD_SHEET_DPI),
+    );
+  }
+
+  it("the grid stands upright on SRA3", () => {
+    expect(uprightLayout.rotated).toBe(false);
+  });
+
+  // Turned counter-clockwise: the design's top (red) on the card's left, its bottom (blue) on the right —
+  // not squashed (red above blue) and not cut down to its middle.
+  for (const fit of ["fill", "cover", "contain"] as const) {
+    it(`${fit}: the design is turned with the card, not squashed or cut`, async () => {
+      expect(await slotPixel(fit, 0.1, 0.5)).toEqual([255, 0, 0]);
+      expect(await slotPixel(fit, 0.9, 0.5)).toEqual([0, 0, 255]);
+      // Both halves reach the card's long edges.
+      expect(await slotPixel(fit, 0.25, 0.05)).toEqual([255, 0, 0]);
+      expect(await slotPixel(fit, 0.75, 0.95)).toEqual([0, 0, 255]);
+    });
+  }
+});
+
+describe("shouldTurnSheetArtwork", () => {
+  const upright = { widthCm: 9.4, heightCm: 5.4, rotated: false };
+  const turned = { widthCm: 5.4, heightCm: 9.4, rotated: true };
+
+  it("turns a file lying the other way in an upright slot, whatever the fit", () => {
+    for (const fit of ["fill", "cover", "contain"] as const) {
+      expect(shouldTurnSheetArtwork(638, 1110, upright, fit)).toBe(true);
+      expect(shouldTurnSheetArtwork(1110, 638, upright, fit)).toBe(false);
+    }
+  });
+
+  it("leaves a square file upright in an upright slot", () => {
+    for (const fit of ["fill", "cover", "contain"] as const) {
+      expect(shouldTurnSheetArtwork(1200, 1200, upright, fit)).toBe(false);
+    }
+  });
+
+  it("keeps the turned-slot rules: fill by proportions, cover / contain with the card", () => {
+    expect(shouldTurnSheetArtwork(1110, 638, turned, "fill")).toBe(true);
+    expect(shouldTurnSheetArtwork(638, 1110, turned, "fill")).toBe(false);
+    expect(shouldTurnSheetArtwork(1200, 1200, turned, "fill")).toBe(false);
+    expect(shouldTurnSheetArtwork(1200, 1200, turned, "cover")).toBe(true);
+    expect(shouldTurnSheetArtwork(638, 1110, turned, "cover")).toBe(false);
   });
 });

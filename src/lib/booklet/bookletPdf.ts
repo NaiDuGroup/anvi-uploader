@@ -13,6 +13,11 @@
  * A page without bleed is placed at the trim size and its bleed is filled by
  * drawing the page again mirrored into the four edge strips and corners
  * (clipped), so the colour runs past the cut without shrinking the page.
+ *
+ * Proportions are kept ({@link bookletPageFit}): a page within 1 % of the
+ * A5 proportions is scaled over the trim as before; one further off (a PDF
+ * page may be up to 3 % off on each side) is fitted whole and centred with
+ * one scale, the rest of the trim stays white, and the tool warns.
  */
 
 import {
@@ -36,6 +41,7 @@ import {
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
+import { ownBytes } from "@/lib/files/ownBytes";
 import { embedPngPassThrough, isPngPassThrough, parsePng } from "@/lib/pdf/pngPassThrough";
 import { asciiSlug, landscapeTurnMatrix } from "@/lib/pdf/sheetPageTurn";
 import {
@@ -80,7 +86,58 @@ export type BookletPdfSource =
       orientation?: number;
       /** The picture is the trim plus this bleed per side (mm). */
       bleedMm: number;
+      /** Visible pixel size (EXIF applied): a picture of other proportions is fitted whole. Absent = stretched. */
+      widthPx?: number;
+      heightPx?: number;
     };
+
+/** Proportions within 1 % (log) are scaled over the trim, as always; further off, the page is fitted whole. */
+const FILL_ASPECT_LOG = 0.01;
+
+export interface BookletPageFit {
+  /** Where the page's content goes in its box (mm from the box's top-left): the trim, for a picture trim + bleed. */
+  xMm: number;
+  yMm: number;
+  widthMm: number;
+  heightMm: number;
+  /** Other proportions: fitted whole and centred instead of stretched. */
+  fitted: boolean;
+  /** How far the proportions are from the box's (%, one decimal). */
+  offPct: number;
+  /** Blank field on each of two sides of the box (mm, one decimal; 0 when stretched). */
+  marginMm: number;
+}
+
+/**
+ * How a page goes into its slot: a PDF page's trim onto the A5 trim, a
+ * picture onto the trim plus its bleed. Within 1 % stretched over the box
+ * (unnoticeable, and the page keeps reaching the cut), further off fitted
+ * whole with one scale and centred. Pure.
+ */
+export function bookletPageFit(
+  source: BookletPdfSource,
+  geometry: Pick<BookletGeometry, "trimWidthMm" | "trimHeightMm">,
+): BookletPageFit {
+  const e = source.kind === "pdf" ? 0 : source.bleedMm;
+  const boxW = geometry.trimWidthMm + 2 * e;
+  const boxH = geometry.trimHeightMm + 2 * e;
+  const fill: BookletPageFit = { xMm: 0, yMm: 0, widthMm: boxW, heightMm: boxH, fitted: false, offPct: 0, marginMm: 0 };
+  const aspect =
+    source.kind === "pdf"
+      ? source.trim.width / source.trim.height
+      : source.widthPx && source.heightPx
+        ? source.widthPx / source.heightPx
+        : null;
+  if (!aspect || !(aspect > 0)) return fill;
+  const off = Math.log(aspect / (boxW / boxH));
+  const offPct = Math.round((Math.exp(Math.abs(off)) - 1) * 1000) / 10;
+  if (Math.abs(off) <= FILL_ASPECT_LOG) return { ...fill, offPct };
+  const widthMm = off > 0 ? boxW : boxH * aspect;
+  const heightMm = off > 0 ? boxW / aspect : boxH;
+  const xMm = (boxW - widthMm) / 2;
+  const yMm = (boxH - heightMm) / 2;
+  return { xMm, yMm, widthMm, heightMm, fitted: true, offPct, marginMm: Math.round(Math.max(xMm, yMm) * 10) / 10 };
+}
 
 interface Embedded {
   name: PDFRef;
@@ -186,7 +243,7 @@ async function embedSource(
   bytes: Uint8Array,
 ): Promise<PDFRef> {
   if (source.kind === "jpg") {
-    return (await doc.embedJpg(bytes)).ref;
+    return (await doc.embedJpg(ownBytes(bytes))).ref;
   }
   if (source.kind === "png") {
     const parsed = parsePng(bytes);
@@ -197,21 +254,20 @@ async function embedSource(
 }
 
 function localMatrices(source: BookletPdfSource, geometry: BookletGeometry): Mat[] {
-  const W = geometry.trimWidthMm;
-  const Ht = geometry.trimHeightMm;
+  const fit = bookletPageFit(source, geometry);
   if (source.kind === "pdf") {
     const t = source.trim;
-    const sA = W / t.width;
-    const sB = Ht / t.height;
+    const sA = fit.widthMm / t.width;
+    const sB = fit.heightMm / t.height;
     // Applied right to left: raw → visual → local.
     return [
-      [sA, 0, 0, -sB, -sA * t.x, sB * (t.y + t.height)],
+      [sA, 0, 0, -sB, fit.xMm - sA * t.x, fit.yMm + sB * (t.y + t.height)],
       rawToVisualMatrix(source.rotation, source.mediaBox),
     ];
   }
   const e = source.bleedMm;
   return [
-    [W + 2 * e, 0, 0, Ht + 2 * e, -e, -e],
+    [fit.widthMm, 0, 0, fit.heightMm, fit.xMm - e, fit.yMm - e],
     orientationMatrix(source.orientation),
     // Image unit square (y up) → normalised stored picture (y down).
     [1, 0, 0, -1, 0, 1],

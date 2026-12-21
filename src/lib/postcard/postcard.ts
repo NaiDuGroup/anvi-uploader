@@ -43,6 +43,7 @@ import {
 import type { BusinessCardSides } from "@/lib/businessCard/businessCardConstants";
 import { computeStickerSheetLayout, type StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
+import { placedSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
 
 export const POSTCARD_PRODUCT_TYPE = "postcard" as const;
 
@@ -756,7 +757,10 @@ export function samePostcardPricing(a: PostcardOptions | undefined | null, b: Po
 /**
  * The small sheet preview (to scale). Figured cut: the cut plane (A4 / A3)
  * with its camera marks and the cards as the PRINT pdf lays them out;
- * otherwise the paper sheet with the stored grid.
+ * otherwise the paper sheet with the stored grid. With `artwork` (the front
+ * file's upright pixels) the picture is turned in its slot exactly as the
+ * sheet raster turns it ({@link placedSheetArtwork}), so the form shows what
+ * prints instead of the picture squashed into the slot.
  */
 export function postcardSheetPreview(input: {
   format: PostcardSheetFormat;
@@ -769,15 +773,36 @@ export function postcardSheetPreview(input: {
   layout: Pick<
     BusinessCardSheetLayout,
     "columns" | "rows" | "slotWidthCm" | "slotHeightCm" | "gapCm" | "marginXCm" | "marginYCm"
-  >;
+  > & { rotated?: boolean };
   settings?: PostcardSettings;
+  /** The front file's pixels, EXIF orientation applied. */
+  artwork?: { widthPx: number; heightPx: number } | null;
+  /** As the line's sheet raster fits it (order-form lines: `fill`). */
+  artworkFit?: BusinessCardArtworkFit;
 }): StickerSheetPreviewData {
   const shape = input.roundedCorners && !input.wholeSheet ? "rounded" : "rect";
+  // The sheet raster's turn of the artwork in the first slot. `turnCounterClockwise`
+  // is always set (true / false): the preview then follows this turn only, never
+  // the sticker rule that turns a picture by its own proportions.
+  const turned = (placement: { widthCm: number; heightCm: number; rotated: boolean }): Partial<StickerSheetPreviewData> =>
+    input.artwork &&
+    placedSheetArtwork(input.artwork.widthPx, input.artwork.heightPx, {
+      placement,
+      trim: { widthCm: input.trimWidthCm, heightCm: input.trimHeightCm },
+      bleedCm: input.wholeSheet ? 0 : POSTCARD_BLEED_CM,
+      artworkFit: input.artworkFit ?? "fill",
+      // A whole sheet is printed as drawn (no bleed).
+      generatesMissingBleed: !input.wholeSheet,
+    }).turn
+      ? { rotated: true, turnCounterClockwise: true }
+      : { turnCounterClockwise: false };
   if (input.figuredCut && !input.wholeSheet) {
     const s = input.settings ?? POSTCARD_DEFAULTS;
     const cut = computePostcardCutLayout({ format: input.format, trimWidthCm: input.trimWidthCm, trimHeightCm: input.trimHeightCm, settings: s });
     const first = cut.planePlacements[0];
+    const slot = cut.layout.placements[0];
     return {
+      ...(slot ? turned(slot) : { turnCounterClockwise: false }),
       shape,
       format: input.format,
       halves: false,
@@ -811,6 +836,7 @@ export function postcardSheetPreview(input: {
     gapCm: input.layout.gapCm,
     marginXCm: input.layout.marginXCm,
     marginYCm: input.layout.marginYCm,
+    ...turned({ widthCm: input.layout.slotWidthCm, heightCm: input.layout.slotHeightCm, rotated: input.layout.rotated === true }),
   };
 }
 
