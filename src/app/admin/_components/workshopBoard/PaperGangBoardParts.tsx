@@ -74,16 +74,20 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return json;
 }
 
-/** Lines the modal offers: real lines, not waiting for a new file. */
+const isPackLine = (l: WorkshopBoardLine): boolean => l.facts.kind === "sheet_product" && l.facts.data.postcard?.pack != null;
+
+/** Lines the modal offers: real lines, not waiting for a new file; a «Пакет файлов» has its own file. */
 export function paperGangChoices(lines: readonly WorkshopBoardLine[]): WorkshopBoardLine[] {
-  return lines.filter((l) => !isLegacyBoardLine(l.orderLineId) && canDownloadSheetLayout(l) && l.facts.kind === "sheet_product");
+  return lines.filter(
+    (l) => !isLegacyBoardLine(l.orderLineId) && canDownloadSheetLayout(l) && l.facts.kind === "sheet_product" && !isPackLine(l),
+  );
 }
 
-/** The workshop's cut of a postcard line as the board facts say (null: whole sheet / not a postcard). */
+/** The workshop's cut of a postcard line as the board facts say (null: nothing to choose — whole sheet, «Пакет файлов», not a postcard). */
 export function postcardLineCut(line: WorkshopBoardLine): PostcardWorkshopCut | null {
   if (line.facts.kind !== "sheet_product") return null;
   const pc = line.facts.data.postcard;
-  if (!pc || pc.wholeSheet) return null;
+  if (!pc || pc.wholeSheet || pc.pack) return null;
   return pc.cut ?? (pc.purcell ? "purcell" : "guillotine");
 }
 
@@ -228,6 +232,7 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
   const g = t.workshopBoard.paperGang;
   const { setLineStatus } = useLineStatus();
   const choices = useMemo(() => paperGangChoices(group.lines), [group.lines]);
+  const packLines = group.lines.filter(isPackLine).length;
   const defaults = useMemo(() => defaultPickedLineIds(choices), [choices]);
   // Ticks on top of the defaults, so a board refresh keeps them.
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
@@ -446,6 +451,9 @@ function PaperGangModal({ group, onClose }: { group: WorkshopBoardGroup; onClose
             </table>
           </div>
           {cutCtl.error ? <p className="border-t border-gray-100 px-3 py-1.5 text-[11px] text-red-600">{cutCtl.error}</p> : null}
+          {packLines > 0 ? (
+            <p className="border-t border-gray-100 px-3 py-1.5 text-[11px] text-gray-600">{t.postcardPackBoard.notInGang(packLines)}</p>
+          ) : null}
           <p className="border-t border-gray-100 px-3 py-1.5 text-[10px] text-gray-400">{g.pickHint}</p>
         </div>
 

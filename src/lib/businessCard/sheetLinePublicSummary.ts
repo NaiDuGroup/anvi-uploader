@@ -3,6 +3,8 @@ import type { BusinessCardSides } from "./businessCardConstants";
 import { sheetPaperDisplayName } from "@/lib/sheetProduct/sheetProductConfig";
 import { stickerSheetSummaryRu } from "@/lib/stickerSheet/stickerSheet";
 import { postcardFinishingRu, postcardSummaryRu } from "@/lib/postcard/postcard";
+import type { PostcardPackData } from "@/lib/postcard/postcardPack";
+import { postcardPackCounts } from "@/lib/postcard/postcardPackFiles";
 
 /**
  * Business card / flyer line without prices or paper costs: paper, finished
@@ -30,7 +32,14 @@ export type SheetLinePublicSummary = {
   /** Postcards: «Приглашение · A5 · A4+» and the finishing («ламинация мат · биговка 1»). */
   postcardRu?: string;
   postcardFinishingRu?: string;
+  /** Postcard «Пакет файлов»: how many designs and sets (`quantity` = all pieces, `sheetsUsed` for the staff). */
+  pack?: { designs: number; sets: number };
 };
+
+function packCountsOf(pack: PostcardPackData): { designs: number; sets: number } {
+  const { designs, sets } = postcardPackCounts(pack);
+  return { designs, sets };
+}
 
 export function toSheetLinePublicSummary(
   raw: unknown,
@@ -53,6 +62,7 @@ export function toSheetLinePublicSummary(
     ...(data.postcard
       ? { postcardRu: postcardSummaryRu(data), postcardFinishingRu: postcardFinishingRu(data.postcard) }
       : {}),
+    ...(data.postcard?.pack ? { pack: packCountsOf(data.postcard.pack) } : {}),
     ...(opts.production
       ? {
           sheetsUsed: data.sheetsUsed,

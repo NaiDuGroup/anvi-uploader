@@ -38,7 +38,8 @@ export function isSheetWorkshopLayout(v: unknown): v is SheetWorkshopLayout {
 /**
  * Whether the line can be laid out «стык в стык»: business cards, flyers and
  * postcards cut on the guillotine with a bleed. Not sticker sheets, whole
- * sheets, postcards on the Purcell (it cuts every card) or shop packs without bleed.
+ * sheets, postcards on the Purcell (it cuts every card), a postcard «Пакет
+ * файлов», or shop packs without bleed.
  */
 export function sheetWorkshopLayoutApplies(
   productType: string,
@@ -48,6 +49,8 @@ export function sheetWorkshopLayoutApplies(
   if (!data) return false;
   if (productType !== "business_card" && productType !== "flyer" && productType !== "postcard") return false;
   if (data.stickerSheet) return false;
+  // «Пакет файлов»: every card has an edge of its own colour, always «С припусками».
+  if (data.postcard?.pack) return false;
   if (productType === "postcard" || data.postcard) {
     if (postcardWorkshopCut(data, workshopCut) !== "guillotine") return false;
   }

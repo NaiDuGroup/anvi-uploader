@@ -109,6 +109,25 @@ export function dealerEditLargeFormatLineData(raw: unknown): Json | null {
 const POSTCARD_OPTION_KEYS = ["purpose", "format", "wholeSheet", "lamination", "creaseLines", "roundedCorners", "figuredCut"] as const;
 const STICKER_OPTION_KEYS = ["shape", "widthMm", "heightMm", "cut", "format", "quantityMode"] as const;
 
+/**
+ * «Пакет файлов» made by the staff: the dealer's wizard shows it read-only and
+ * the server saves it as stored (`dealerEditStructureLines`). The files' storage
+ * keys stay out, the files themselves come with the line.
+ */
+function dealerEditPostcardPack(raw: unknown): Json {
+  const pack = obj(raw);
+  if (!pack || !Array.isArray(pack.cards)) return {};
+  return {
+    pack: {
+      separateSets: pack.separateSets !== false,
+      cards: (pack.cards as unknown[]).map((c) => {
+        const card = obj(c);
+        return { front: "", back: card?.back == null ? null : "", ...pick(card, ["copies", "group"]) };
+      }),
+    },
+  };
+}
+
 export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
   const d = obj(raw);
   if (!d) return null;
@@ -130,7 +149,7 @@ export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
       "presetId",
     ]),
     // Without these the wizard saves the line with no postcard / sticker block and the server refuses it.
-    ...(postcard ? { postcard: pick(postcard, POSTCARD_OPTION_KEYS) } : {}),
+    ...(postcard ? { postcard: { ...pick(postcard, POSTCARD_OPTION_KEYS), ...dealerEditPostcardPack(postcard.pack) } } : {}),
     ...(sticker ? { stickerSheet: pick(sticker, STICKER_OPTION_KEYS) } : {}),
     paperSnapshot: paper ? pick(paper, ["id"]) : {},
     layout: {},

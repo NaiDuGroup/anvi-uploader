@@ -22,6 +22,8 @@ import { shopFunnelRo } from "./shopFunnel/ro";
 import { shopPromoRo } from "./shopPromo/ro";
 import { libraryRo } from "./library/ro";
 import { lfFillersRo } from "./lfFillers/ro";
+import { postcardPackRo } from "./postcardPack/ro";
+import { postcardPackBoardRo } from "./postcardPackBoard/ro";
 import { announcementsRo } from "./announcements/ro";
 import { ProductPickerGroup } from "../productPickerGroup";
 
@@ -471,9 +473,9 @@ export const ro: TranslationDictionary = {
       cutModeHint: (k) => `Bordura este o fâșie albă a stickerului în jurul desenului: cuțitul trece la ${k} mm de desen, literele rămân pe un sticker`,
       cutModeAutoParts: (parts, outline) => (outline ? `Auto: ${parts} părți separate → un singur contur` : `Auto: ${parts} părți → după formă`),
       pooledPick: "Pachet de fișiere",
-      pooledPickTitle: "Multe machete pe o poziție: fișiere, foldere, .zip sau .7z. Cantitatea se citește din nume («5 buc fiecare», «3 buc», «x2»)",
+      pooledPickTitle: "Multe machete pe o poziție: fișiere, foldere, .zip, .7z sau .rar. Cantitatea se citește din nume («5 buc fiecare», «3 buc», «x2»)",
       pooledPickButton: "Pachet de fișiere (autocolante pe coală)",
-      pooledPickHint: "PNG, JPG, PDF, WebP, TIFF, .zip sau .7z — o poziție, fiecare fișier cu cantitatea sa",
+      pooledPickHint: "PNG, JPG, PDF, WebP, TIFF, .zip, .7z sau .rar — o poziție, fiecare fișier cu cantitatea sa",
       pooledColFile: "Fișier",
       pooledColCopies: "Buc",
       pooledCheckCopies: "verificați cantitatea",
@@ -484,7 +486,7 @@ export const ro: TranslationDictionary = {
       pooledBusy: "Dezarhivez…",
       pooledSkipped: (n) => `Omise (nu sunt imagini): ${n}`,
       pooledError: "Arhiva nu a putut fi citită",
-      pooledSevenZipError: "Nu s-a putut dezarhiva .7z — dezarhivați și alegeți fișierele",
+      pooledSevenZipError: "Arhiva nu a putut fi dezarhivată: este deteriorată sau are parolă. Cereți o arhivă nouă fără parolă sau dezarhivați-o și alegeți fișierele",
       pagePrev: "Pagina anterioară",
       pageNext: "Pagina următoare",
       pageOf: (page, pages) => `pag. ${page} din ${pages}`,
@@ -683,15 +685,15 @@ export const ro: TranslationDictionary = {
         pickButton: "Pachet de fișiere (format mare)",
         pickBusy: "Se dezarhivează…",
         pickTitle: "Multe fișiere pe o singură poziție de print format mare: fiecare fișier — 1 buc.",
-        pickHint: "PNG, JPG, PDF, .zip sau .7z — o poziție, fiecare fișier 1 buc.",
+        pickHint: "PNG, JPG, PDF, .zip, .7z sau .rar — o poziție, fiecare fișier 1 buc.",
         lfOnly: "«Pachet de fișiere» — doar pentru print format mare și autocolante pe coală",
         quantityTitle: "Pachet de fișiere: cantitatea = numărul de fișiere",
         eachFileNote: "Fiecare fișier — 1 buc., o singură dimensiune pe toată poziția.",
         missing: (count) => `Lipsesc din stocare: ${count} — încărcați pachetul din nou.`,
         progress: (done, total) => `Încărcate ${done} / ${total}`,
         rowLabel: (count) => `Pachet: ${count} ${count === 1 ? "fișier" : count % 100 >= 1 && count % 100 <= 19 ? "fișiere" : "de fișiere"}`,
-        errorSevenZip: "Nu s-a putut dezarhiva .7z — dezarhivați și alegeți fișierele",
-        errorBadZip: "Arhiva .zip nu a putut fi dezarhivată",
+        errorSevenZip: "Arhiva nu a putut fi dezarhivată: este deteriorată sau are parolă. Cereți o arhivă nouă fără parolă sau dezarhivați-o și alegeți fișierele",
+        errorBadZip: "Arhiva .zip nu a putut fi dezarhivată: este deteriorată sau are parolă",
         errorEmpty: "Nu există fișiere PNG, JPG sau PDF în selecție",
         errorTooMany: (max) => `Prea multe fișiere: cel mult ${max} pe o poziție`,
       },
@@ -3150,6 +3152,8 @@ export const ro: TranslationDictionary = {
   },
   uv: uvRo,
   layoutIssue: layoutIssueRo,
+  postcardPack: postcardPackRo,
+  postcardPackBoard: postcardPackBoardRo,
   canvasEdge: {
     label: "Marginea pânzei",
     mirror: "Oglindă",

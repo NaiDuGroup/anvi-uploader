@@ -63,6 +63,8 @@ export interface BusinessCardSheetPngInput {
      * size prints 1:1 with its edge colour carried out (`shapedTrim`).
      */
     byShape?: boolean;
+    /** False: the generated band is the edge carried outwards only (`addMissingBleed`), quick enough for many files. */
+    contentAware?: boolean;
   };
   /**
    * How the artwork is scaled onto each card: `fill` stretches it (default,
@@ -133,7 +135,7 @@ function outlineSvg(sheetWidthPx: number, sheetHeightPx: number, rect: PxRect): 
  * The side's artwork as a raster (PDF rendered at 300 DPI: with its bleed box,
  * or — `withBleed` false, a line without bleed — its trim box); throws for anything else.
  */
-async function sideSourceRaster(side: BusinessCardSheetSide, withBleed = true): Promise<Buffer> {
+async function sideSourceRaster(side: Pick<BusinessCardSheetSide, "fileName" | "buffer">, withBleed = true): Promise<Buffer> {
   const source = isPdfArtwork(side.buffer)
     ? await pdfArtworkToPng(side.buffer, BUSINESS_CARD_SHEET_DPI, { bleed: withBleed })
     : side.buffer;
@@ -169,19 +171,24 @@ async function centredOnWhite(picture: Buffer, width: number, height: number): P
     .toBuffer();
 }
 
-async function buildSideSheet(
+/** One artwork ready for the grid: the card at any slot size, turned and with its bleed. */
+export interface SheetCardRaster {
+  (width: number, height: number): Promise<Buffer>;
+}
+
+/** Prepare one artwork for the slots of `layout` (bleed, EXIF, quarter turn — decided once per file). */
+async function sheetCardRaster(
   layout: BusinessCardSheetLayout,
-  side: BusinessCardSheetSide,
+  side: Pick<BusinessCardSheetSide, "fileName" | "buffer">,
   generateMissingBleed: BusinessCardSheetPngInput["generateMissingBleed"],
   artworkFit: BusinessCardArtworkFit = "fill",
-  outline = true,
   withBleed = true,
-): Promise<Buffer> {
+): Promise<SheetCardRaster> {
   const source = await sideSourceRaster(side, withBleed);
 
   const artwork = generateMissingBleed
     ? ((await shapeWithBleed(source, generateMissingBleed)) ??
-      (await addMissingBleed(source, generateMissingBleed.trim, generateMissingBleed.bleedCm)).buffer)
+      (await addMissingBleed(source, generateMissingBleed.trim, generateMissingBleed.bleedCm, { contentAware: generateMissingBleed.contentAware })).buffer)
     : source;
 
   // Bake EXIF orientation so the pixel axes match the visible artwork.
@@ -202,7 +209,7 @@ async function buildSideSheet(
 
   // Rounding can make slots differ by a pixel; resize once per distinct size.
   const cardBySize = new Map<string, Promise<Buffer>>();
-  const cardRaster = (width: number, height: number): Promise<Buffer> => {
+  return (width, height) => {
     const key = `${width}x${height}`;
     let raster = cardBySize.get(key);
     if (!raster) {
@@ -223,20 +230,45 @@ async function buildSideSheet(
     }
     return raster;
   };
+}
 
+async function buildSideSheet(
+  layout: BusinessCardSheetLayout,
+  side: BusinessCardSheetSide,
+  generateMissingBleed: BusinessCardSheetPngInput["generateMissingBleed"],
+  artworkFit: BusinessCardArtworkFit = "fill",
+  outline = true,
+  withBleed = true,
+): Promise<Buffer> {
+  const card = await sheetCardRaster(layout, side, generateMissingBleed, artworkFit, withBleed);
+  return composeSheet({ layout, cells: layout.placements.map(() => card), rotateDeg: side.rotateDeg, outline });
+}
+
+/**
+ * The full sheet at 300 DPI from prepared cards: `cells[i]` is the card in the
+ * i-th slot of the grid (reading order, before the back's half turn), null = a
+ * blank slot.
+ */
+async function composeSheet(input: {
+  layout: BusinessCardSheetLayout;
+  cells: ReadonlyArray<SheetCardRaster | null>;
+  rotateDeg?: 0 | 180;
+  outline: boolean;
+}): Promise<Buffer> {
+  const { layout, cells, rotateDeg, outline } = input;
   const sheetWidthPx = cmToPx(layout.sheetWidthCm, BUSINESS_CARD_SHEET_DPI);
   const sheetHeightPx = cmToPx(layout.sheetHeightCm, BUSINESS_CARD_SHEET_DPI);
 
-  const cards = await Promise.all(
-    layout.placements.map(async (p) => {
-      const rect = cmRectToPx(p.xCm, p.yCm, p.widthCm, p.heightCm);
-      return {
-        input: await cardRaster(rect.width, rect.height),
-        left: rect.left,
-        top: rect.top,
-      };
-    }),
-  );
+  const cards = (
+    await Promise.all(
+      layout.placements.map(async (p, i) => {
+        const card = cells[i];
+        if (!card) return null;
+        const rect = cmRectToPx(p.xCm, p.yCm, p.widthCm, p.heightCm);
+        return { input: await card(rect.width, rect.height), left: rect.left, top: rect.top };
+      }),
+    )
+  ).filter((c) => c != null);
 
   const sheet = await sharp({
     create: { width: sheetWidthPx, height: sheetHeightPx, channels: 3, background: WHITE },
@@ -257,7 +289,7 @@ async function buildSideSheet(
     .toBuffer();
 
   // Composite runs after rotate inside one pipeline, so turn in a second pass.
-  const finished = side.rotateDeg === 180 ? sharp(sheet).rotate(180) : sharp(sheet);
+  const finished = rotateDeg === 180 ? sharp(sheet).rotate(180) : sharp(sheet);
   // The sheet is opaque white underneath, so the alpha that composite adds is
   // all 255: drop it so the PNG is plain RGB and its pixel stream can go into
   // the Ricoh PDF as-is (`businessCardSheetPdf`).
@@ -291,6 +323,24 @@ export async function buildBusinessCardSheetPngs(
       ),
     })),
   );
+}
+
+/**
+ * Sheets of MANY artworks (postcard «Пакет файлов»): the same cards and the
+ * same sheet as {@link buildBusinessCardSheetPngs} (one design in every slot
+ * gives the identical raster), any artwork in any slot. Prepare each file once
+ * with `card`, then build as many sheets with it as needed.
+ */
+export function mixedSheetBuilder(input: Pick<BusinessCardSheetPngInput, "layout" | "generateMissingBleed" | "artworkFit" | "bleedCm">): {
+  card: (file: { fileName: string; buffer: Buffer }) => Promise<SheetCardRaster>;
+  sheet: (cells: ReadonlyArray<SheetCardRaster | null>, rotateDeg: 0 | 180) => Promise<Buffer>;
+} {
+  if (input.layout.cardsPerSheet === 0) throw new Error("business_card_layout_card_does_not_fit");
+  return {
+    card: (file) =>
+      sheetCardRaster(input.layout, file, input.generateMissingBleed, input.artworkFit, input.bleedCm == null || input.bleedCm > 0),
+    sheet: (cells, rotateDeg) => composeSheet({ layout: input.layout, cells, rotateDeg, outline: true }),
+  };
 }
 
 export interface ButtSheetSide extends BusinessCardSheetSide {

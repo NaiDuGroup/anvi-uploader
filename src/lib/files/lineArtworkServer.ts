@@ -33,18 +33,27 @@ export function artworkSourceOfResolved(r: ResolvedAdminOrderLine): LineArtworkS
   };
 }
 
+/** File headers read at once: a postcard «Пакет файлов» may hold hundreds of files. */
+const HEADER_READS_AT_ONCE = 8;
+
 async function assertFilesFit(rule: LineArtworkRule, files: readonly CheckedFile[], opts: ArtworkCheckOptions): Promise<void> {
-  for (const f of files) {
-    const size = ruleSizeForFile(rule, f.paperType);
-    if (!size) continue;
-    let meta;
-    try {
-      meta = await readFileMeta(f.fileUrl, f.fileName);
-    } catch {
-      continue; // a storage hiccup never blocks
-    }
-    const problem = artworkProblem(meta, size, rule, opts);
-    if (problem) throw new ArtworkSizeError({ ...problem, fileName: f.fileName });
+  for (let i = 0; i < files.length; i += HEADER_READS_AT_ONCE) {
+    const problems = await Promise.all(
+      files.slice(i, i + HEADER_READS_AT_ONCE).map(async (f): Promise<ArtworkProblem | null> => {
+        const size = ruleSizeForFile(rule, f.paperType);
+        if (!size) return null;
+        let meta;
+        try {
+          meta = await readFileMeta(f.fileUrl, f.fileName);
+        } catch {
+          return null; // a storage hiccup never blocks
+        }
+        const problem = artworkProblem(meta, size, rule, opts);
+        return problem ? { ...problem, fileName: f.fileName } : null;
+      }),
+    );
+    const first = problems.find((p): p is ArtworkProblem => p != null);
+    if (first) throw new ArtworkSizeError(first);
   }
 }
 

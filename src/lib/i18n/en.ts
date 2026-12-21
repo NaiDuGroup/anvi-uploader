@@ -22,6 +22,8 @@ import { shopFunnelEn } from "./shopFunnel/en";
 import { shopPromoEn } from "./shopPromo/en";
 import { libraryEn } from "./library/en";
 import { lfFillersEn } from "./lfFillers/en";
+import { postcardPackEn } from "./postcardPack/en";
+import { postcardPackBoardEn } from "./postcardPackBoard/en";
 import { announcementsEn } from "./announcements/en";
 import { ProductPickerGroup } from "../productPickerGroup";
 
@@ -463,9 +465,9 @@ export const en: TranslationDictionary = {
       cutModeHint: (k) => `The border is a white strip of the sticker around the picture: the knife runs ${k} mm from it, letters stay on one sticker`,
       cutModeAutoParts: (parts, outline) => (outline ? `Auto: ${parts} separate parts → one outline` : `Auto: ${parts} part(s) → by shape`),
       pooledPick: "Batch of files",
-      pooledPickTitle: "Many designs on one line: files, folders, .zip or .7z. Quantities are read from the names («5 buc fiecare», «3 pcs», «x2»)",
+      pooledPickTitle: "Many designs on one line: files, folders, .zip, .7z or .rar. Quantities are read from the names («5 buc fiecare», «3 pcs», «x2»)",
       pooledPickButton: "File batch (sticker sheets)",
-      pooledPickHint: "PNG, JPG, PDF, WebP, TIFF, .zip or .7z — one line, each file with its own quantity",
+      pooledPickHint: "PNG, JPG, PDF, WebP, TIFF, .zip, .7z or .rar — one line, each file with its own quantity",
       pooledColFile: "File",
       pooledColCopies: "Pcs",
       pooledCheckCopies: "check the quantity",
@@ -476,7 +478,7 @@ export const en: TranslationDictionary = {
       pooledBusy: "Unpacking…",
       pooledSkipped: (n) => `Skipped non-images: ${n}`,
       pooledError: "Could not read the archive",
-      pooledSevenZipError: "Could not unpack the .7z — unpack it and pick the files",
+      pooledSevenZipError: "Could not unpack the archive: it is broken or password-protected. Ask for a new one without a password, or unpack it and pick the files",
       pagePrev: "Previous page",
       pageNext: "Next page",
       pageOf: (page, pages) => `p. ${page} of ${pages}`,
@@ -674,15 +676,15 @@ export const en: TranslationDictionary = {
         pickButton: "File batch (wide format)",
         pickBusy: "Unpacking…",
         pickTitle: "Many files on one wide-format line: each file is printed once",
-        pickHint: "PNG, JPG, PDF, .zip or .7z — one line, each file 1 pc.",
+        pickHint: "PNG, JPG, PDF, .zip, .7z or .rar — one line, each file 1 pc.",
         lfOnly: "«File batch» is for wide-format printing and sticker sheets only",
         quantityTitle: "File batch: quantity = number of files",
         eachFileNote: "Each file — 1 pc., one size for the whole line.",
         missing: (count) => `Missing from storage: ${count} — upload the batch again.`,
         progress: (done, total) => `Uploaded ${done} / ${total}`,
         rowLabel: (count) => `Batch: ${count} ${count === 1 ? "file" : "files"}`,
-        errorSevenZip: "Could not unpack the .7z — unpack it and pick the files",
-        errorBadZip: "Could not unpack the .zip archive",
+        errorSevenZip: "Could not unpack the archive: it is broken or password-protected. Ask for a new one without a password, or unpack it and pick the files",
+        errorBadZip: "Could not unpack the .zip archive: it is broken or password-protected",
         errorEmpty: "No PNG, JPG or PDF files in the selection",
         errorTooMany: (max) => `Too many files: at most ${max} on one line`,
       },
@@ -3123,6 +3125,8 @@ export const en: TranslationDictionary = {
   },
   uv: uvEn,
   layoutIssue: layoutIssueEn,
+  postcardPack: postcardPackEn,
+  postcardPackBoard: postcardPackBoardEn,
   canvasEdge: {
     label: "Canvas edge",
     mirror: "Mirror",

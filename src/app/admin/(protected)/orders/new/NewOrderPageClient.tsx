@@ -393,6 +393,25 @@ import { StickerSheetRowFields, type StickerPooledRowFiles } from "@/app/admin/_
 import { STICKER_POOLED_MAX_FILES } from "@/lib/stickerSheet/stickerSheetFiles";
 import { pooledCopiesFromPaths, pooledPathTail, pooledSizeFromPaths, withPooledCopies } from "./stickerPooledRow";
 import { LineNameHints } from "@/app/admin/_components/LineNameHints";
+import { PostcardPackEditor, type PostcardPackQuote } from "@/app/admin/_components/postcardPack/PostcardPackEditor";
+import {
+  cardPackData,
+  cardPackFromStored,
+  cardPackPieces,
+  cardPackSides,
+  cardPackUploads,
+  type CardPackDraft,
+} from "@/lib/postcard/postcardPackDraft";
+import { planPostcardPack, POSTCARD_PACK_MAX_CARDS, postcardPackGroups, postcardPackSheetCount } from "@/lib/postcard/postcardPack";
+import {
+  CARD_PACK_INPUT_ACCEPT,
+  cardPackLineInput,
+  cardPackRowSettings,
+  fetchArchive,
+  readCardPack,
+  rowArchiveName,
+  type CardPackRead,
+} from "./cardPackRow";
 import {
   normalizeHintText,
   parseHintPrefill,
@@ -415,6 +434,7 @@ import {
   POSTCARD_PURPOSE_DEFAULT_PRESET,
   POSTCARD_SHEET_FORMAT_SPECS,
   buildPostcardLineData,
+  quotePostcardPack,
   resolvePostcardLayout,
   type PostcardLamination,
   type PostcardLineInfo,
@@ -679,6 +699,11 @@ export interface AdminWizardSlot {
   bulkCopiesGuessed?: boolean[];
   /** Path each new file came from (archive / folder path, parallel to `bulkFiles`). */
   bulkPaths?: string[];
+  /**
+   * «Открытки и карточки» · «Пакет файлов»: what the row is called. Its files
+   * are not here but in the row's `cardPack` (they are corrected there).
+   */
+  cardPackName?: string;
 }
 
 /** Files of a «Пакет файлов» row (0 for a normal row). */
@@ -882,18 +907,19 @@ function linkNotAllowedFor(productType: ProductType): boolean {
 }
 
 function slotHasArtwork(s: AdminWizardSlot): boolean {
-  return Boolean(s.file || s.existingFile || s.linkUrl || s.reuse);
+  return Boolean(s.file || s.existingFile || s.linkUrl || s.reuse || s.cardPackName);
 }
 
 /** Name shown for a row's artwork, or null when it has none. */
 function slotArtworkName(s: AdminWizardSlot): string | null {
   if (isBulkSlot(s)) return lfBulkCopy().rowLabel(slotBulkCount(s));
+  if (s.cardPackName) return s.cardPackName;
   return s.file?.name ?? s.existingFile?.fileName ?? s.reuse?.fileName ?? s.linkUrl ?? null;
 }
 
 /** File name a «Другое изделие» name is prefilled from (a «Пакет файлов» row has only a counter, not a name). */
 function slotItemFileName(s: AdminWizardSlot | undefined): string | null {
-  return !s || isBulkSlot(s) ? null : slotArtworkName(s);
+  return !s || isBulkSlot(s) || s.cardPackName ? null : slotArtworkName(s);
 }
 
 type CatalogPick = { type: "catalog"; productId: string } | { type: "other" } | null;
@@ -978,6 +1004,15 @@ interface SlotAssign {
   sticker?: StickerDraft | null;
   /** Postcards: purpose, sheet, whole sheets, finishing (null until the row becomes postcards). */
   postcard?: PostcardDraft | null;
+  /**
+   * Postcards «Пакет файлов»: many designs on this one line. The run
+   * (`copiesStr`) and the sides follow it (`withPostcardDraft`). Kept when the
+   * row is switched to another type — that type is then refused, never sent
+   * without the files.
+   */
+  cardPack?: CardPackDraft | null;
+  /** Dealer edit: the line is a pack put together by the studio; the server keeps it as stored. */
+  cardPackLocked?: boolean;
   /** Flyers: lamination per printed sheet at the postcard rates (absent = none). */
   flyerLamination?: PostcardLamination;
   /** DTF on apparel: garment, sizes and print zones (null until the row becomes DTF). */
@@ -1032,6 +1067,8 @@ interface BcStoredPricing {
   sticker?: { shape: string; cut: boolean; format: string; cutMode?: string; kaymaMm?: number; pooled?: boolean } | null;
   /** Postcards: what drove the sold price (`postcardPricingKey`). */
   postcardKey?: string | null;
+  /** Postcards «Пакет файлов»: sheets the sold price was for (its plan, not the pieces, decides them). */
+  packSheets?: number;
   /** Flyers: the lamination the price was sold with. */
   flyerLamination?: PostcardLamination;
 }
@@ -1123,8 +1160,19 @@ function withPostcardDraft(
     a3OnlyPaperIds?.has(a0.bcSheetPaperId)
       ? { ...a0, bcSheetPaperId: bcDefaultPaperId ?? null }
       : a0;
-  if (a.productType === "postcard") return a.postcard ? a : { ...a, postcard: defaultPostcardDraft() };
+  if (a.productType === "postcard") return withCardPackRun(a.postcard ? a : { ...a, postcard: defaultPostcardDraft() });
   return a.postcard == null ? a : { ...a, postcard: null };
+}
+
+/** A «Пакет файлов» row: the run is Σ copies, the sides follow the backs, never a whole sheet. */
+function withCardPackRun(a: SlotAssign): SlotAssign {
+  if (!a.cardPack) return a;
+  const copiesStr = String(cardPackPieces(a.cardPack));
+  const bcSides = cardPackSides(a.cardPack);
+  const postcard = a.postcard?.wholeSheet ? { ...a.postcard, wholeSheet: false } : a.postcard;
+  return a.copiesStr === copiesStr && a.bcSides === bcSides && a.postcard === postcard
+    ? a
+    : { ...a, copiesStr, bcSides, postcard };
 }
 
 /** Flyers: the `flyerLamination` of an order line (null = none). */
@@ -1133,7 +1181,10 @@ function flyerLaminationInput(a: Pick<SlotAssign, "flyerLamination">): "gloss" |
 }
 
 /** The `postcard` block of an order line. */
-function postcardLineInput(d: PostcardDraft): NonNullable<AdminOrderLineInput["postcard"]> {
+function postcardLineInput(
+  d: PostcardDraft,
+  pack?: NonNullable<AdminOrderLineInput["postcard"]>["pack"],
+): NonNullable<AdminOrderLineInput["postcard"]> {
   return {
     purpose: d.purpose,
     format: d.format,
@@ -1143,6 +1194,7 @@ function postcardLineInput(d: PostcardDraft): NonNullable<AdminOrderLineInput["p
     roundedCorners: d.roundedCorners,
     // Never chosen in the order (owner, 2026-12-16): the workshop picks guillotine / Purcell on the board.
     figuredCut: false,
+    ...(pack ? { pack } : {}),
   };
 }
 
@@ -1155,6 +1207,8 @@ function withStickerDraft(
   stickerPaperId: string | null,
   bcDefaultPaperId: string | null,
 ): SlotAssign {
+  // As above: paper and size of a «Пакет файлов» of cards stay for the way back.
+  if (a.cardPack && a.productType !== "postcard") return a;
   if (a.productType === "sticker_sheet") {
     const sticker = a.sticker ?? defaultStickerDraft();
     const paperOk = a.bcSheetPaperId != null && a.bcSheetPaperId === stickerPaperId;
@@ -1652,6 +1706,8 @@ function formatLfAdminOrderSaveError(
   if (isDtfErrorCode(msg)) return dtfErrors[msg];
   if (isUvErrorCode(msg)) return uvErrors[msg];
   if (isSublimationErrorCode(msg)) return sublimationErrors[msg];
+  const packErrors: Record<string, string> = useLanguageStore.getState().t.postcardPack.errors;
+  if (packErrors[msg]) return packErrors[msg];
   if (msg === "lf_pack_does_not_fit") return copy.lfPackDoesNotFit;
   if (msg === "lf_contour_cut_does_not_fit") {
     const max = lfContourCutMaxPieceMm();
@@ -2004,6 +2060,8 @@ function lfComputedLineTotalMdl(
  */
 function withSheetProductPreset(a: SlotAssign): SlotAssign {
   if (!isSheetProductType(a.productType)) return a;
+  // A «Пакет файлов» switched to another type is refused there: its size waits for the way back.
+  if (a.cardPack && a.productType !== "postcard") return a;
   if (isSheetProductPresetFor(a.productType, a.bcPresetId)) return a;
   return { ...a, bcPresetId: sheetProductConfig(a.productType).defaultPresetId };
 }
@@ -2173,6 +2231,12 @@ function bcSlotGeometry(
     return { paper, trim, layout, quantity: pieces, sheetsUsed };
   }
   // Postcards: the run exactly as typed (pieces, or sheets for a whole sheet).
+  if (a.productType === "postcard" && a.cardPack) {
+    // «Пакет файлов»: the plan of its sets decides the sheets.
+    const pack = cardPackData(a.cardPack);
+    const sheetsUsed = postcardPackSheetCount(planPostcardPack({ ...pack, perSheet: layout.cardsPerSheet }));
+    return { paper, trim, layout, quantity: cardPackPieces(a.cardPack), sheetsUsed };
+  }
   if (a.productType === "postcard") {
     return { paper, trim, layout, quantity: typedQuantity, sheetsUsed: sheetsForQuantity(typedQuantity, layout.cardsPerSheet) };
   }
@@ -2197,6 +2261,8 @@ function bcArtworkKeys(
   slot: AdminWizardSlot,
   a: SlotAssign,
 ): { front: BcArtworkKey | null; back: BcArtworkKey | null } {
+  // «Пакет файлов» checks its own files (`PostcardPackEditor`).
+  if (a.cardPack || a.cardPackLocked) return { front: null, back: null };
   return {
     front: slot.file ?? slot.existingFile?.id ?? (slot.reuse ? resolveR2Key(slot.reuse.fileUrl) : null),
     back:
@@ -2248,6 +2314,66 @@ function bcArtworkBlocks(
   if (verdict?.kind === "checking") return true;
   if (verdict?.kind !== "checked" || verdict.check.ok) return false;
   return !(generatesMissingBleed && verdict.check.issue === "no_bleed");
+}
+
+/** What the postcard builder prices a row from (the run and the sides aside). */
+function postcardBuildInput(
+  a: SlotAssign,
+  options: PostcardDraft,
+  { paper, trim }: { paper: AdminSheetPaperJson; trim: { trimWidthCm: number; trimHeightCm: number } },
+): Omit<Parameters<typeof buildPostcardLineData>[0], "sides" | "quantity" | "pack"> {
+  return {
+    paperSnapshot: {
+      id: paper.id,
+      name: paper.name,
+      sheetWidthCm: paper.sheetWidthCm,
+      sheetHeightCm: paper.sheetHeightCm,
+      costPerSheet: paper.costPerSheet,
+      retailPricePerSheet: paper.retailPricePerSheet,
+      dealerPricePerSheet: paper.dealerPricePerSheet,
+      retailPriceTwoSidesPerSheet: paper.retailPriceTwoSidesPerSheet,
+      dealerPriceTwoSidesPerSheet: paper.dealerPriceTwoSidesPerSheet,
+    },
+    avgPaperCostPerSheet: paper.avgPurchaseCostPerSheet,
+    presetId: a.bcPresetId as Parameters<typeof buildPostcardLineData>[0]["presetId"],
+    trimWidthCm: trim.trimWidthCm,
+    trimHeightCm: trim.trimHeightCm,
+    options,
+    customerType: a.lfCustomerType,
+    settings: wizardPostcardSettings,
+  };
+}
+
+/** The line price of a pack row as its price field shows it; null without a price. */
+function cardPackShownTotalMdl(a: SlotAssign, paperById: Map<string, AdminSheetPaperJson>, bcMinimumLineTotalMdl: number): number | null {
+  const manual = parsedLinePriceMdl(a.linePriceStr);
+  if (manual != null) return manual;
+  const priced = bcSlotPricing(a, paperById, bcMinimumLineTotalMdl);
+  return priced && priced.pricePerSheetMdl > 0 ? priced.totalSellPriceMdl : null;
+}
+
+/** A «Пакет файлов» both ways: sets on their own sheets, and pooled. */
+function cardPackQuotes(
+  a: SlotAssign,
+  paperById: Map<string, AdminSheetPaperJson>,
+): { separate: PostcardPackQuote; mixed: PostcardPackQuote } | null {
+  const geo = a.cardPack && a.postcard ? bcSlotGeometry(a, paperById) : null;
+  if (!geo) return null;
+  const quote = (separateSets: boolean): PostcardPackQuote | null => {
+    const q = quotePostcardPack({
+      ...postcardBuildInput(a, a.postcard!, geo),
+      pack: { ...cardPackData(a.cardPack!), separateSets },
+    });
+    if (!q.ok) return null;
+    return {
+      sheets: q.sheets,
+      sheetsUsed: q.sheetsUsed,
+      totalMdl: q.data.postcard!.printRatePerPassMdl > 0 ? q.totalMdl : null,
+    };
+  };
+  const separate = quote(true);
+  const mixed = quote(false);
+  return separate && mixed ? { separate, mixed } : null;
 }
 
 /**
@@ -2302,7 +2428,8 @@ function bcSlotPricing(
     (a.productType !== "postcard" ||
       (st.postcardKey != null &&
         a.postcard != null &&
-        st.postcardKey === postcardPricingKey({ ...a.postcard, format: postcardSlotLayout(a, geo.trim, paper).format }))) &&
+        st.postcardKey === postcardPricingKey({ ...a.postcard, format: postcardSlotLayout(a, geo.trim, paper).format }) &&
+        (a.cardPackLocked || st.packSheets === (a.cardPack ? sheetsUsed : undefined)))) &&
     (a.productType !== "flyer" || (st.flyerLamination ?? "none") === (a.flyerLamination ?? "none"))
   ) {
     return {
@@ -2355,26 +2482,10 @@ function bcSlotPricing(
 
   if (a.productType === "postcard" && a.postcard) {
     const built = buildPostcardLineData({
-      paperSnapshot: {
-        id: paper.id,
-        name: paper.name,
-        sheetWidthCm: paper.sheetWidthCm,
-        sheetHeightCm: paper.sheetHeightCm,
-        costPerSheet: paper.costPerSheet,
-        retailPricePerSheet: paper.retailPricePerSheet,
-        dealerPricePerSheet: paper.dealerPricePerSheet,
-        retailPriceTwoSidesPerSheet: paper.retailPriceTwoSidesPerSheet,
-        dealerPriceTwoSidesPerSheet: paper.dealerPriceTwoSidesPerSheet,
-      },
-      avgPaperCostPerSheet: paper.avgPurchaseCostPerSheet,
-      presetId: a.bcPresetId as Parameters<typeof buildPostcardLineData>[0]["presetId"],
-      trimWidthCm: geo.trim.trimWidthCm,
-      trimHeightCm: geo.trim.trimHeightCm,
+      ...postcardBuildInput(a, a.postcard, geo),
       sides: a.bcSides,
       quantity,
-      options: a.postcard,
-      customerType: a.lfCustomerType,
-      settings: wizardPostcardSettings,
+      pack: a.cardPack ? cardPackData(a.cardPack) : null,
     });
     if (!built.ok) return null;
     return {
@@ -2719,9 +2830,26 @@ async function buildAdminOrderUpdateLines(
     }
 
     const files: AdminOrderUpdateLineInput["files"] = [];
+    /** «Пакет файлов» of cards: the designs of the line, by stored file URL. */
+    let cardPack: NonNullable<AdminOrderLineInput["postcard"]>["pack"];
     for (const slot of group) {
       const a = assignBySlot[slot.id];
       if (!a) throw new Error("Missing row config");
+
+      if (a.cardPack) {
+        if (a.productType !== "postcard") throw new Error(useLanguageStore.getState().t.postcardPack.wrongType);
+        const uploads = cardPackUploads(a.cardPack).length > 0;
+        if (uploads) onFileStatus?.(slot.id, "uploading");
+        const line = await cardPackLineInput(
+          a.cardPack,
+          uploadArtwork,
+          onBulkProgress ? (done, total) => onBulkProgress(slot.id, done, total) : undefined,
+        );
+        if (uploads) onFileStatus?.(slot.id, "done");
+        cardPack = line.pack;
+        files.push(...line.files);
+        continue;
+      }
 
       // «Другое изделие»: the row's file, if any (none is fine).
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
@@ -3090,7 +3218,7 @@ async function buildAdminOrderUpdateLines(
           : undefined,
       postcard:
         baseAssign.productType === "postcard" && baseAssign.postcard
-          ? postcardLineInput(baseAssign.postcard)
+          ? postcardLineInput(baseAssign.postcard, cardPack)
           : undefined,
       flyerLamination: baseAssign.productType === "flyer" ? flyerLaminationInput(baseAssign) : undefined,
       // Staff «ручная цена» (null clears it); stripped for dealers. A set line is priced by its set.
@@ -3505,6 +3633,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   }, []);
   /** «Пакет файлов» picker: unpacking a zip, or why the pick was refused. */
   const [bulkPickState, setBulkPickState] = useState<{ busy: boolean; error: string }>({ busy: false, error: "" });
+  /** «Открыть как пакет карточек» of a row with an archive: unpacking it, or why it failed. */
+  const [archiveOpening, setArchiveOpening] = useState<Record<string, { busy: boolean; error: string }>>({});
   /** Sticker «Пакет файлов» table data per slot object (stable while the slot is unchanged). */
   const pooledRowCache = useRef(new WeakMap<AdminWizardSlot, StickerPooledRowFiles>());
   // Sticker rows with a «Пакет файлов» are pooled: pieces = Σ copies, counted in pieces;
@@ -3868,10 +3998,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             return zoneFiles;
           };
           storedLineTypesRef.current.set(line.id, line.productType);
+          // «Пакет файлов» of cards: one row with every design (a dealer's save leaves the studio's pack as stored).
+          const storedPack =
+            line.productType === "postcard" ? (parseBusinessCardLineData(line.businessCardLineData)?.postcard?.pack ?? null) : null;
+          const cardPack = storedPack && !dealerMode ? cardPackFromStored(storedPack, line.files, repeatFiles) : null;
           for (const [rowIdx, f] of rowFiles.entries()) {
             const sid = newSlotId();
             slotRepeatSourceLine.set(sid, line.id);
-            if (repeatFiles) {
+            if (cardPack) {
+              const { rowName } = useLanguageStore.getState().t.postcardPack;
+              nextSlots.push({
+                id: sid,
+                ...(cardPack.cards.length > 0 ? { cardPackName: rowName } : { missingFileName: rowName }),
+                sourceOrderLineId: repeatFiles ? null : line.id,
+              });
+            } else if (repeatFiles) {
               // A new order: reuse what is still stored, flag the rest. A
               // multi-file line becomes one row per file, as the server stores
               // new orders (`expandToOneFilePerLine`).
@@ -4057,6 +4198,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   : null;
               base.bcBackReuse =
                 businessCardBack != null && repeatFiles ? (repeatFiles[businessCardBack.id] ?? null) : null;
+              if (cardPack) {
+                base.bcBackExistingFile = null;
+                base.bcBackReuse = null;
+                base.cardPack = cardPack.cards.length > 0 ? cardPack : null;
+              } else if (storedPack) base.cardPackLocked = true;
               if (bcd) {
                 // Staff «ручная цена» saved on the line comes back into the price field.
                 const storedManual = storedManualSheetLineTotalMdl(bcd);
@@ -4106,6 +4252,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                       }
                     : null,
                   postcardKey: postcardPricingKey(bcd.postcard),
+                  packSheets: bcd.postcard?.pack ? bcd.sheetsUsed : undefined,
                   flyerLamination: bcd.flyerLamination?.finish ?? bcd.shopPrint?.lamination ?? "none",
                 };
               }
@@ -4169,7 +4316,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               nextAssign[sid] = withSublimationDraft(base, sublimationCatalogRef.current);
               continue;
             }
-            nextAssign[sid] = base;
+            // A repeat may have lost designs: the run is what is left.
+            nextAssign[sid] = withCardPackRun(base);
           }
         }
 
@@ -5267,7 +5415,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   /** The number in the row's file name while it is still open: null when none, or «Оставить 1» was chosen. */
   function openNamedQuantity(slotId: string, a: SlotAssign | undefined): number | null {
     const s = slots.find((x) => x.id === slotId);
-    if (!s || !a || isBulkSlot(s)) return null;
+    if (!s || !a || isBulkSlot(s) || a.cardPack) return null;
     const named = namedQuantity(slotFileNames(s, a));
     return named != null && named > 1 && answeredQuantities.get(slotId) !== quantityAnswerKey(s, named) ? named : null;
   }
@@ -6365,6 +6513,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     const np = t.admin.newOrderPage;
     if (untypedSlotIds.has(s.id)) return t.pricePending.chooseType;
     const custom = assignBySlot[s.id];
+    if (custom?.cardPack) {
+      if (custom.productType !== "postcard") return t.postcardPack.wrongType;
+      if (custom.cardPack.cards.length > POSTCARD_PACK_MAX_CARDS) return t.postcardPack.tooManyDesigns(POSTCARD_PACK_MAX_CARDS);
+      if (!bcAssignTrimSize(custom)) return t.postcardPack.blockSize;
+    }
     if (custom?.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
       // «Другое изделие»: a name and the pieces; the file is optional.
       if (parseAdminCopiesInput(custom.copiesStr) === null) return np.blockCopies;
@@ -6471,12 +6624,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         return dealerMode ? np.blockLfSheetNoPriceDealer : np.blockLfSheetNoPrice;
       }
     }
-    if (isSheetProductType(a.productType)) {
+    // A pack the studio put together: the dealer's save keeps it as stored.
+    if (isSheetProductType(a.productType) && !a.cardPackLocked) {
       if (!a.bcSheetPaperId) return np.blockBcPaper;
       // A double-sided run needs the reverse artwork; the front comes from
       // the row's own file like every other product. In edit mode the
       // reverse may already be on the order instead of freshly picked.
-      if (a.bcSides === "two" && !a.bcBackFile && !a.bcBackExistingFile && !a.bcBackReuse) {
+      if (a.bcSides === "two" && !a.cardPack && !a.bcBackFile && !a.bcBackExistingFile && !a.bcBackReuse) {
         return np.blockBcBack;
       }
       // Artwork made without bleed loses its edges in the cut.
@@ -6949,6 +7103,37 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (uploaded) onSlot?.(slot.id, "done");
         continue;
       }
+      if (a.cardPack) {
+        // «Пакет файлов» of cards: one line, every design with its copies and back.
+        if (a.productType !== "postcard" || !a.postcard) throw new Error(t.postcardPack.wrongType);
+        const trim = bcAssignTrimSize(a);
+        const priced = bcSlotPricing(a, bcPaperById, bcMinimumLineTotalMdlEffective);
+        if (!a.bcSheetPaperId || !trim || !priced) throw new Error("Invalid business card line");
+        onSlot?.(slot.id, "uploading");
+        const { pack, files } = await cardPackLineInput(
+          a.cardPack,
+          uploadArtwork,
+          onBulkProgress ? (done, total) => onBulkProgress(slot.id, done, total) : undefined,
+        );
+        lines.push({
+          productType: "postcard",
+          sheetPaperId: a.bcSheetPaperId,
+          quantity: priced.quantity,
+          cardSides: a.bcSides,
+          cardPresetId: a.bcPresetId,
+          cardTrimWidthCm: trim.trimWidthCm,
+          cardTrimHeightCm: trim.trimHeightCm,
+          postcard: postcardLineInput(a.postcard, pack),
+          customerType: a.lfCustomerType,
+          files: files.map((f) => {
+            if ("fileId" in f) throw new Error("Missing file");
+            return f;
+          }),
+          ...manualPriceLineFields("postcard", a.linePriceStr),
+        });
+        onSlot?.(slot.id, "done");
+        continue;
+      }
       if (!localFile && !linkUrl && !reuse) throw new Error("Missing file");
       if (isBulkSlot(slot) && a.productType !== "large_format_print" && a.productType !== "sticker_sheet") {
         throw new Error(lfBulkCopy().lfOnly);
@@ -7281,7 +7466,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         // Only rows with a NEW local file get uploaded on save; rows backed by
         // an already-stored file are reused. Track just those for the checklist.
         const uploadSlotIds = slots
-          .filter((s) => s.file || (slotHasZoneFiles(assignBySlot[s.id]) && zoneFilesNeedUpload(assignBySlot[s.id]?.zoneFiles)))
+          .filter((s) => s.file || (assignBySlot[s.id]?.cardPack && cardPackUploads(assignBySlot[s.id]!.cardPack!).length > 0) || (slotHasZoneFiles(assignBySlot[s.id]) && zoneFilesNeedUpload(assignBySlot[s.id]?.zoneFiles)))
           .map((s) => s.id);
         if (uploadSlotIds.length > 0) {
           setUploadPhase("uploading");
@@ -7605,6 +7790,100 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     );
   }
 
+  /** «Пакет файлов» of cards read from the names → the row's settings (its other fields stay). */
+  function cardPackAssign(base: SlotAssign, read: CardPackRead): SlotAssign {
+    const settings = cardPackRowSettings(read);
+    const paperId = sheetPaperForHint(bcPaperItems, read.names.gsm ?? undefined, read.hintText);
+    return withCardPackRun({
+      ...base,
+      productType: "postcard",
+      paperPrint: null,
+      linePriceStr: "",
+      bcStored: null,
+      designId: null,
+      sticker: null,
+      postcard: { ...defaultPostcardDraft(), purpose: settings.purpose, creaseLines: settings.creaseLines },
+      bcPresetId: settings.presetId,
+      bcTrimWidthStr: settings.trimWidthStr,
+      bcTrimHeightStr: settings.trimHeightStr,
+      bcSheetPaperId: paperId ?? bcDefaultSheetPaperId,
+      bcBackFile: null,
+      bcBackExistingFile: null,
+      bcBackReuse: null,
+      cardPack: read.draft,
+    });
+  }
+
+  /** «Пакет файлов (карточки и листы)»: the pick becomes one row, on top or in the first empty one. */
+  async function onCardPackPick(picked: File[]): Promise<void> {
+    if (picked.length === 0) return;
+    if (slots.length >= MAX_WIZARD_SLOTS) {
+      setBulkPickState({ busy: false, error: t.admin.newOrderPage.fileUploadHint(MAX_WIZARD_SLOTS) });
+      return;
+    }
+    setBulkPickState({ busy: true, error: "" });
+    const read = await readCardPack(picked);
+    if (!read.ok) {
+      setBulkPickState({ busy: false, error: lfBulkErrorText(read.code, t.admin.newOrderPage.lfBulk) });
+      return;
+    }
+    setBulkPickState({ busy: false, error: read.skipped > 0 ? t.postcardPack.skipped(read.skipped) : "" });
+    const emptyRow = slots.find((s) => isEmptyArtworkRow(s) && !s.missingFileName && s.sourceOrderLineId == null);
+    const sid: string = emptyRow?.id ?? newSlotId();
+    const base: SlotAssign = defaultAssign(
+      mugProductItems,
+      notebookProductItems,
+      penProductItems,
+      lfMaterialItems[0]?.id ?? null,
+      customer.customerType,
+      bcDefaultSheetPaperId,
+    );
+    const row: AdminWizardSlot = { id: sid, cardPackName: read.title || t.postcardPack.rowName, sourceOrderLineId: null };
+    setAssignBySlot((prev) => ({ ...prev, [sid]: cardPackAssign(base, read) }));
+    markSlotTyped(sid);
+    setSlots((prev) =>
+      prev.some((s) => s.id === sid)
+        ? prev.map((s) => (s.id === sid ? row : s))
+        : prev.length >= MAX_WIZARD_SLOTS
+          ? prev
+          : [row, ...prev],
+    );
+  }
+
+  /** «Открыть как пакет карточек»: the archive of an ordinary row (picked, stored or reused) becomes its pack. */
+  async function openRowArchive(slotId: string): Promise<void> {
+    const s = slots.find((x) => x.id === slotId);
+    const name = s ? rowArchiveName(s) : null;
+    if (!s || !name || archiveOpening[slotId]?.busy) return;
+    const state = (busy: boolean, error: string) => setArchiveOpening((prev) => ({ ...prev, [slotId]: { busy, error } }));
+    state(true, "");
+    let file: File;
+    try {
+      file =
+        s.file ??
+        (await fetchArchive(s.existingFile ? storedFileDownloadUrl(s.existingFile.id, dealerMode) : resolveR2Key(s.reuse!.fileUrl), name));
+    } catch {
+      state(false, t.postcardPack.downloadFailed);
+      return;
+    }
+    const read = await readCardPack([file]);
+    if (!read.ok) {
+      state(false, lfBulkErrorText(read.code, t.admin.newOrderPage.lfBulk));
+      return;
+    }
+    state(false, "");
+    markSlotTouched(slotId);
+    markSlotTyped(slotId);
+    setAssignBySlot((prev) => (prev[slotId] ? { ...prev, [slotId]: cardPackAssign(prev[slotId]!, read) } : prev));
+    setSlots((prev) =>
+      prev.map((x) =>
+        x.id === slotId
+          ? { id: x.id, sourceOrderLineId: x.sourceOrderLineId, cardPackName: read.title || t.postcardPack.rowName }
+          : x,
+      ),
+    );
+  }
+
   function onFilesPick(list: FileList | File[]): void {
     const arr = Array.from(list).slice(0, MAX_WIZARD_SLOTS);
     setSlots((prev) => {
@@ -7819,6 +8098,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         const n = Number.parseInt(a.copiesStr, 10);
         if (Number.isInteger(n) && n > 0) cop = t.admin.postcard.runSheets(n, a.postcard.format);
       }
+      if (a?.cardPack) cop = t.postcardPack.pieces(cardPackPieces(a.cardPack));
       let product = "—";
       if (a?.productType === "paper_print") product = t.mug.productPaperPrint;
       else if (a?.productType === "mug") product = `${t.sublimation.productType} · ${t.mug.productMug}`;
@@ -7849,7 +8129,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       else if (a?.productType === "flyer") product = t.admin.productTypeFlyer;
       else if (a?.productType === "sticker_sheet") product = t.admin.productTypeStickerSheet;
       else if (a?.productType === "postcard")
-        product = `${t.admin.productTypePostcard}${a.postcard ? ` · ${t.admin.postcard.purposes[a.postcard.purpose]}` : ""}`;
+        product = [
+          t.admin.productTypePostcard,
+          a.postcard ? t.admin.postcard.purposes[a.postcard.purpose] : null,
+          a.cardPack ? t.postcardPack.designs(a.cardPack.cards.length) : null,
+          a.cardPack && postcardPackGroups(a.cardPack.cards).length > 1
+            ? t.postcardPack.sets(postcardPackGroups(a.cardPack.cards).length)
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ");
       else if (a?.productType === "dtf_apparel") product = t.dtf.productType;
       else if (a?.productType === "uv_print")
         product =
@@ -8187,6 +8476,30 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   <span>{bulkPickState.busy ? t.admin.stickerSheet.pooledBusy : t.admin.stickerSheet.pooledPickButton}</span>
                 </label>
                 <p className="text-center text-[11px] text-gray-500">{t.admin.stickerSheet.pooledPickHint}</p>
+                <label
+                  className={cn(
+                    "flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 text-sm font-medium text-gray-700 hover:bg-gray-50",
+                    (bulkPickState.busy || slots.length >= MAX_WIZARD_SLOTS) && "pointer-events-none opacity-60",
+                  )}
+                  title={t.postcardPack.pickTitle}
+                  data-testid="card-pack-pick"
+                >
+                  <input
+                    type="file"
+                    multiple
+                    accept={CARD_PACK_INPUT_ACCEPT}
+                    className="hidden"
+                    disabled={bulkPickState.busy || slots.length >= MAX_WIZARD_SLOTS}
+                    onChange={(ev) => {
+                      const list = ev.target.files ? Array.from(ev.target.files) : [];
+                      ev.target.value = "";
+                      void onCardPackPick(list);
+                    }}
+                  />
+                  {bulkPickState.busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+                  <span>{bulkPickState.busy ? t.postcardPack.pickBusy : t.postcardPack.pickButton}</span>
+                </label>
+                <p className="text-center text-[11px] text-gray-500">{t.postcardPack.pickHint}</p>
                 {bulkPickState.error ? (
                   <p className="text-center text-xs font-medium text-red-600" role="alert">
                     {bulkPickState.error}
@@ -8553,7 +8866,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         const setBoxRow = setGs ? (giftSetBoxRowsBySlot.get(s.id) ?? null) : null;
 
                         const typeHints =
-                          a.productType === "paper_print" ? suggestLineTypes(typeHintInputForSlot(s, customer.notes, hasThermosTile)) : [];
+                          a.productType === "paper_print" && !a.cardPack ? suggestLineTypes(typeHintInputForSlot(s, customer.notes, hasThermosTile)) : [];
                         const rowHint = paperRowHint({
                           productType: a.productType,
                           dealerMode,
@@ -8568,6 +8881,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         });
                         const quantityHint = quantityHints.get(s.id) ?? null;
                         const paperHint = rowHint === "type" ? null : rowPaperHint(s, a);
+                        /** An archive waits in this row: it is printed only after it is opened as a pack. */
+                        const archiveName = !dealerMode && !a.giftSet && !a.cardPack ? rowArchiveName(s) : null;
+                        const packPaper = a.bcSheetPaperId ? (bcPaperById.get(a.bcSheetPaperId) ?? null) : null;
+                        const cardPack = a.productType === "postcard" ? (a.cardPack ?? null) : null;
                         const hasNameHints = rowHint === "type" || quantityHint !== null || paperHint !== null;
                         return (
                           <Fragment key={s.id}>
@@ -8578,7 +8895,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 ? "wizard-layout-focus"
                                 : undefined
                             }
-                            className={cn(!hasNameHints && "border-b border-gray-100", setGs && "bg-fuchsia-50/30")}
+                            className={cn(!hasNameHints && !cardPack && "border-b border-gray-100", setGs && "bg-fuchsia-50/30")}
                             data-gift-set-group={setGs?.groupId}
                           >
                             <td className={cn("min-w-0 py-2 pl-3 pr-2 align-top", setGs && "border-l-4 border-l-fuchsia-300")}>
@@ -8611,6 +8928,40 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     notLargeFormat={a.productType !== "large_format_print" && a.productType !== "sticker_sheet"}
                                     pooledSticker={a.productType === "sticker_sheet"}
                                   />
+                                ) : null}
+                                {archiveName ? (
+                                  <div
+                                    className="ml-7 space-y-1.5 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-950"
+                                    data-testid="row-archive-offer"
+                                  >
+                                    <p>{t.postcardPack.archiveNote}</p>
+                                    <Button
+                                      type="button"
+                                      className="h-auto min-h-8 whitespace-normal px-3 py-1 text-xs"
+                                      disabled={archiveOpening[s.id]?.busy === true}
+                                      onClick={() => void openRowArchive(s.id)}
+                                    >
+                                      {archiveOpening[s.id]?.busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : null}
+                                      {archiveOpening[s.id]?.busy ? t.postcardPack.pickBusy : t.postcardPack.openAsPack}
+                                    </Button>
+                                    {archiveOpening[s.id]?.error ? (
+                                      <p className="font-medium text-red-600" role="alert">
+                                        {archiveOpening[s.id]!.error}
+                                      </p>
+                                    ) : null}
+                                  </div>
+                                ) : null}
+                                {a.cardPack && a.productType !== "postcard" ? (
+                                  <div className="ml-7 text-[11px] leading-snug" role="alert">
+                                    <p className="font-medium text-red-600">{t.postcardPack.wrongType}</p>
+                                    <button
+                                      type="button"
+                                      className="mt-0.5 font-semibold text-amber-800 underline underline-offset-2 hover:text-amber-950"
+                                      onClick={() => guardSetRowChange(s.id, null, () => updateSlot(s.id, { productType: "postcard" }))}
+                                    >
+                                      {t.postcardPack.backToCards}
+                                    </button>
+                                  </div>
                                 ) : null}
                                 {(s.file || s.existingFile) && (
                                   <ArtworkSizeCheckLine
@@ -9743,7 +10094,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                 />
                               )}
-                              {isSheetProductType(a.productType) && a.productType !== "sticker_sheet" && (
+                              {a.cardPackLocked ? (
+                                <p className="rounded-md bg-gray-50 px-2 py-1.5 text-xs text-gray-700" data-testid="card-pack-locked">
+                                  {t.postcardPack.dealerLocked}
+                                </p>
+                              ) : null}
+                              {isSheetProductType(a.productType) && a.productType !== "sticker_sheet" && !a.cardPackLocked && (
                                 <AdminBusinessCardRowFields
                                   productType={a.productType}
                                   assign={a}
@@ -9801,6 +10157,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   dealerView={dealerMode}
                                   manualTotalMdl={parsedLinePriceMdl(a.linePriceStr)}
                                   hideSize={a.productType === "postcard" && a.postcard?.wholeSheet === true}
+                                  hideSides={cardPack != null}
                                   backExactSize={exactSizeFor(a, null)}
                                   metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
                                   hideSummary={a.productType === "postcard"}
@@ -9810,12 +10167,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         draft={a.postcard}
                                         onChange={(postcard) => {
                                           // A purpose starts with its usual size (only when it changes).
+                                          // A pack's size comes from its files.
                                           const preset =
-                                            postcard.purpose !== a.postcard!.purpose
+                                            !cardPack && postcard.purpose !== a.postcard!.purpose
                                               ? POSTCARD_PURPOSE_DEFAULT_PRESET[postcard.purpose]
                                               : null;
                                           updateSlot(s.id, preset ? { postcard, bcPresetId: preset } : { postcard });
                                         }}
+                                        hideWholeSheet={cardPack != null}
                                         t={t}
                                       />
                                     ) : null
@@ -9833,6 +10192,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         paper={a.bcSheetPaperId ? (bcPaperById.get(a.bcSheetPaperId) ?? null) : null}
                                         settings={wizardPostcardSettings}
                                         artworkFile={s.file ?? null}
+                                        hidePreview={cardPack != null}
                                         onChange={(postcard) => updateSlot(s.id, { postcard })}
                                         t={t}
                                         hideStock={dealerMode}
@@ -10092,10 +10452,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   a.productType === "dtf_apparel" ||
                                   a.productType === "uv_print" ||
                                   a.productType === "sublimation_print" ||
+                                  Boolean(a.cardPack || a.cardPackLocked) ||
                                   isBulkSlot(s)
                                 }
                                 title={
-                                  isPooledStickerSlot(s, a)
+                                  a.cardPack
+                                    ? `${t.postcardPack.designs(a.cardPack.cards.length)} · ${t.postcardPack.pieces(cardPackPieces(a.cardPack))}`
+                                    : isPooledStickerSlot(s, a)
                                     ? t.admin.stickerSheet.pooledTotal(slotBulkCount(s), slotBulkPieces(s))
                                     : isBulkSlot(s)
                                     ? t.admin.newOrderPage.lfBulk.quantityTitle
@@ -10109,6 +10472,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   (a.productType === "dtf_apparel" ||
                                     a.productType === "uv_print" ||
                                     a.productType === "sublimation_print" ||
+                                    Boolean(a.cardPack || a.cardPackLocked) ||
                                     isBulkSlot(s)) &&
                                     "bg-gray-50 text-gray-500",
                                 )}
@@ -10181,13 +10545,40 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   highlighted={quantityNudge > 0 && openQuantityRows[0]?.id === s.id}
                                   onSetQuantity={(n) => setRowQuantity(s.id, n)}
                                   typeHints={rowHint === "type" ? typeHints : []}
-                                  onSwitchType={(target) => applyTypeHint(s.id, target)}
+                                  onSwitchType={(target) =>
+                                    // An archive becomes cards only as a pack: one design cannot be printed from it.
+                                    target === "postcard" && archiveName ? void openRowArchive(s.id) : applyTypeHint(s.id, target)
+                                  }
                                   onDismissType={() => setDismissedTypeHints((prev) => new Set(prev).add(s.id))}
                                   paper={paperHint}
                                   onSetPaper={(paperType) =>
                                     a.paperPrint && updateSlot(s.id, { paperPrint: { ...a.paperPrint, paperType } })
                                   }
                                   onKeepPaper={() => setDismissedPaperHints((prev) => new Set(prev).add(s.id))}
+                                />
+                              </td>
+                            </tr>
+                          ) : null}
+                          {cardPack ? (
+                            <tr className="border-b border-gray-100">
+                              <td colSpan={6} className="pb-3">
+                                <PostcardPackEditor
+                                  draft={cardPack}
+                                  onChange={(next) => updateSlot(s.id, { cardPack: next })}
+                                  trim={bcAssignTrimSize(a)}
+                                  format={postcardEffectiveFormat(a, packPaper)}
+                                  layout={bcSlotLayout(a, bcPaperById)?.layout ?? null}
+                                  quotes={cardPackQuotes(a, bcPaperById)}
+                                  shownTotalMdl={cardPackShownTotalMdl(a, bcPaperById, bcMinimumLineTotalMdlEffective)}
+                                  manualPrice={parsedLinePriceMdl(a.linePriceStr) != null}
+                                  paperGsmMissing={
+                                    cardPack.names?.gsm != null &&
+                                    a.bcSheetPaperId === bcDefaultSheetPaperId &&
+                                    sheetPaperForHint(bcPaperItems, cardPack.names.gsm, "") == null
+                                      ? cardPack.names.gsm
+                                      : null
+                                  }
+                                  t={t}
                                 />
                               </td>
                             </tr>

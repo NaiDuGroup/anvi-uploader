@@ -52,7 +52,7 @@ interface LineProblem {
  * Every line keeps whole sheets of its own and prints all of them (pages
  * physically repeated, each line's raster embedded once). Purcell lines come
  * with their marks (their CUT stays per line). Lines that cannot be printed
- * (no file, «Нужен макет», not a postcard, another paper) are listed as
+ * (no file, «Нужен макет», not a postcard, a «Пакет файлов», another paper) are listed as
  * problems and left out. Workshop and super admin only.
  */
 export async function POST(request: NextRequest) {
@@ -106,6 +106,10 @@ export async function POST(request: NextRequest) {
     const data = parseBusinessCardLineData(row.businessCardLineData);
     if (!data?.postcard) {
       problems.push({ orderLineId: id, code: "line_data_missing", message: "Нет данных открытки — откройте заказ и сохраните позицию заново" });
+      continue;
+    }
+    if (data.postcard.pack) {
+      problems.push({ orderLineId: id, code: "postcard_pack", message: "Пакет карточек печатается своим файлом — скачайте макет в его карточке" });
       continue;
     }
     const line: SheetPrintLine = {

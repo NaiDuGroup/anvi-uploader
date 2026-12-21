@@ -1,5 +1,6 @@
 import { assertLineArtwork, artworkResponse } from "@/lib/files/lineArtworkServer";
 import { ArtworkSizeError } from "@/lib/files/lineArtwork";
+import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { NextRequest, NextResponse } from "next/server";
 import { runAfter } from "@/lib/runAfter";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
@@ -304,6 +305,27 @@ export async function PATCH(
           oldValue: "false",
           newValue: "true",
         });
+      }
+    }
+
+    if (validated.addFiles?.length || validated.removeFileIds?.length || validated.updateFiles?.length) {
+      // A postcard «Пакет файлов» names its files: they change only with the pack (order form, file replace).
+      const lines = await prisma.orderLine.findMany({
+        where: { orderId: id },
+        orderBy: { sortOrder: "asc" },
+        select: { businessCardLineData: true, files: { select: { id: true } } },
+      });
+      const touched = new Set([...(validated.removeFileIds ?? []), ...(validated.updateFiles ?? []).map((f) => f.id)]);
+      const hitsPack = lines.some(
+        (l, i) =>
+          parseBusinessCardLineData(l.businessCardLineData)?.postcard?.pack != null &&
+          ((i === 0 && Boolean(validated.addFiles?.length)) || l.files.some((f) => touched.has(f.id))),
+      );
+      if (hitsPack) {
+        return NextResponse.json(
+          { error: "postcard_pack_files_locked", message: "Файлы пакета карточек меняются в форме заказа или кнопкой «Заменить файл»" },
+          { status: 409 },
+        );
       }
     }
 

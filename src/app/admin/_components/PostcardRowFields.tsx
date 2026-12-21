@@ -86,10 +86,13 @@ export function PostcardPurposeFields({
   draft,
   onChange,
   t,
+  hideWholeSheet = false,
 }: {
   draft: PostcardDraft;
   onChange: (next: PostcardDraft) => void;
   t: TranslationDictionary;
+  /** «Пакет файлов»: A4 / A3 stacks are a size there, not a whole sheet. */
+  hideWholeSheet?: boolean;
 }): ReactElement {
   const p = t.admin.postcard;
   return (
@@ -102,6 +105,7 @@ export function PostcardPurposeFields({
           onChange={(purpose) => onChange({ ...draft, purpose })}
         />
       </div>
+      {hideWholeSheet ? null : (
       <div>
         <Check
           checked={draft.wholeSheet}
@@ -110,6 +114,7 @@ export function PostcardPurposeFields({
         />
         {draft.wholeSheet ? <p className="mt-0.5 text-[10px] text-gray-500">{p.wholeSheetHint}</p> : null}
       </div>
+      )}
     </div>
   );
 }
@@ -131,6 +136,7 @@ export function PostcardFinishingFields({
   hideStock = false,
   dealerView = false,
   manualTotalMdl = null,
+  hidePreview = false,
 }: {
   draft: PostcardDraft;
   /** Sheet the item is actually printed on (A3+ when it does not fit A4+). */
@@ -145,6 +151,8 @@ export function PostcardFinishingFields({
   hideStock?: boolean;
   dealerView?: boolean;
   manualTotalMdl?: number | null;
+  /** «Пакет файлов» shows its own sheets. */
+  hidePreview?: boolean;
 }): ReactElement {
   const p = t.admin.postcard;
   const cur = t.admin.currency;
@@ -227,7 +235,7 @@ export function PostcardFinishingFields({
       ) : null}
 
       <div className="flex gap-2 rounded-lg border border-gray-100 bg-gray-50/80 p-2 text-[11px] leading-relaxed text-gray-800">
-        {layout && layout.cardsPerSheet > 0 ? (
+        {layout && layout.cardsPerSheet > 0 && !hidePreview ? (
           <StickerSheetPreview
             data={postcardSheetPreview({
               format: effectiveFormat,

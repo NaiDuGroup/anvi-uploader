@@ -41,6 +41,13 @@ import {
   POSTCARD_PURPOSES,
   POSTCARD_SHEET_FORMATS,
 } from "@/lib/postcard/postcard";
+import { POSTCARD_PACK_MAX_CARDS, type PostcardPackData } from "@/lib/postcard/postcardPack";
+import {
+  POSTCARD_PACK_MAX_COPIES,
+  POSTCARD_PACK_MAX_GROUP_LENGTH,
+  postcardPackIssue,
+  type PostcardPackFileRef,
+} from "@/lib/postcard/postcardPackFiles";
 import {
   GUEST_MAX_COPIES,
   GUEST_PRODUCT_MAX_QUANTITY,
@@ -430,6 +437,22 @@ export const stickerLineInputSchema = z.object({
 });
 export type StickerLineInput = z.infer<typeof stickerLineInputSchema>;
 
+/** «Открытки и карточки» · «Пакет файлов» (staff only): the designs, their backs, copies and sets, in print order. */
+export const postcardPackSchema = z.object({
+  separateSets: z.boolean(),
+  cards: z
+    .array(
+      z.object({
+        front: z.string().min(1).max(FILE_URL_MAX_LENGTH),
+        back: z.string().min(1).max(FILE_URL_MAX_LENGTH).nullable(),
+        copies: z.number().int().min(1, "postcard_pack_card_copies").max(POSTCARD_PACK_MAX_COPIES, "postcard_pack_card_copies"),
+        group: z.string().max(POSTCARD_PACK_MAX_GROUP_LENGTH),
+      }),
+    )
+    .min(1, "postcard_pack_cards")
+    .max(POSTCARD_PACK_MAX_CARDS, "postcard_pack_cards"),
+});
+
 /** «Открытки и карточки»: purpose, sheet, whole-sheet mode and finishing (size / paper / sides as flyers). */
 export const postcardLineInputSchema = z.object({
   purpose: z.enum(POSTCARD_PURPOSES).default("postcard"),
@@ -439,6 +462,8 @@ export const postcardLineInputSchema = z.object({
   creaseLines: z.number().int().min(0).max(POSTCARD_MAX_CREASE_LINES).default(0),
   roundedCorners: z.boolean().default(false),
   figuredCut: z.boolean().default(false),
+  /** «Пакет файлов»: many designs on one line; absent = one design. */
+  pack: postcardPackSchema.optional(),
 });
 export type PostcardLineInput = z.infer<typeof postcardLineInputSchema>;
 
@@ -447,7 +472,7 @@ function refineSheetProductLineAtPath(
   data: {
     productType: OrderLineProductType;
     sticker?: unknown;
-    postcard?: { wholeSheet?: boolean } | null;
+    postcard?: { wholeSheet?: boolean; pack?: PostcardPackData } | null;
     sheetPaperId?: string;
     quantity?: number;
     cardSides?: "one" | "two";
@@ -519,6 +544,17 @@ function refineSheetProductLineAtPath(
       ctx.addIssue({ code: "custom", message: "postcard_details_required", path: [...pathPrefix, "postcard"] });
       return;
     }
+    if (data.postcard.pack) {
+      // Files named by id (an edit) have no URL here: the resolver checks them on the merged files.
+      const files = (data.files ?? []) as readonly Partial<PostcardPackFileRef>[];
+      const issue = postcardPackIssue(data.postcard.pack, {
+        quantity: data.quantity,
+        cardSides: data.cardSides,
+        wholeSheet: data.postcard.wholeSheet,
+        files: files.every((f) => typeof f.fileUrl === "string") ? (files as readonly PostcardPackFileRef[]) : null,
+      });
+      if (issue) ctx.addIssue({ code: "custom", message: issue, path: [...pathPrefix, "postcard", "pack"] });
+    }
     // «Лист целиком»: the piece is the sheet itself, no finished size to check.
     if (data.postcard.wholeSheet) return;
   }
@@ -559,6 +595,8 @@ function refineSheetProductLineAtPath(
       });
     }
   }
+  // «Пакет файлов»: as many files as its cards name (checked above).
+  if (data.productType === "postcard" && data.postcard?.pack) return;
   // A double-sided run needs both artworks; a single-sided one exactly one.
   const expectedFiles = data.cardSides === "two" ? 2 : 1;
   if (data.files != null && data.files.length !== expectedFiles) {
@@ -567,6 +605,17 @@ function refineSheetProductLineAtPath(
       message: data.cardSides === "two" ? "bc_two_files_required" : "bc_one_file_required",
       path: [...pathPrefix, "files"],
     });
+  }
+}
+
+/** «Пакет файлов» of cards is made by the staff only (owner, 2026-12-21). */
+function refuseDealerPostcardPack(
+  data: { postcard?: { pack?: unknown } | null },
+  ctx: z.RefinementCtx,
+  pathPrefix: (string | number)[],
+) {
+  if (data.postcard?.pack != null) {
+    ctx.addIssue({ code: "custom", message: "postcard_pack_staff_only", path: [...pathPrefix, "postcard", "pack"] });
   }
 }
 
@@ -1141,6 +1190,7 @@ export const dealerWizardOrderSchema = z
       refineLineFilesAtPath(withTier, ctx, ["lines", i]);
       refineLargeFormatLineAtPath(withTier, ctx, ["lines", i]);
       refineSheetProductLineAtPath(withTier, ctx, ["lines", i]);
+      refuseDealerPostcardPack(line, ctx, ["lines", i]);
       refineDtfLineAtPath(withTier, ctx, ["lines", i], true);
       refineUvLineAtPath(withTier, ctx, ["lines", i], true);
       refineSublimationLineAtPath(withTier, ctx, ["lines", i], true);
@@ -1293,6 +1343,7 @@ export const dealerOrderUpdateSchema = z
       refineLineFilesAtPath(withTier, ctx, ["lines", i]);
       refineLfDuplicateFilesAtPath(withTier, ctx, ["lines", i]);
       refineSheetProductLineAtPath(withTier, ctx, ["lines", i]);
+      refuseDealerPostcardPack(line, ctx, ["lines", i]);
       refineDtfLineAtPath(withTier, ctx, ["lines", i], true);
       refineUvLineAtPath(withTier, ctx, ["lines", i], true);
       refineSublimationLineAtPath(withTier, ctx, ["lines", i], true);

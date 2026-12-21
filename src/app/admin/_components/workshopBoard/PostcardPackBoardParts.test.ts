@@ -1,0 +1,90 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ServerLocaleProvider } from "@/stores/useLanguageStore";
+import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
+import { quotePostcardPack } from "@/lib/postcard/postcard";
+import type { PostcardPackCard } from "@/lib/postcard/postcardPack";
+import { groupLines, lineHistorySummary, type RawOrder, type RawOrderLine } from "@/lib/workshopBoard/groupLines";
+import type { WorkshopBoardLine } from "@/lib/workshopBoard/types";
+import { BoardLineFacts } from "./BoardLineFacts";
+import { paperGangChoices, postcardLineCut } from "./PaperGangBoardParts";
+import { numberedPackSheets, packSetSheets } from "./PostcardPackBoardParts";
+
+const cards: PostcardPackCard[] = ["001", "002"].flatMap((g) =>
+  Array.from({ length: 8 }, (_, i) => ({ front: `u/${g}-${i + 1}`, back: i === 7 ? null : `u/${g}-back`, copies: 4, group: g })),
+);
+const quoted = (separateSets: boolean) => {
+  const q = quotePostcardPack({
+    paperSnapshot: { id: "p", name: "A4+ 300gr", gsm: 300, sheetWidthCm: 22.5, sheetHeightCm: 32, costPerSheet: 1, retailPricePerSheet: 12, dealerPricePerSheet: 8 },
+    avgPaperCostPerSheet: null, presetId: "custom", trimWidthCm: 5.5, trimHeightCm: 8, customerType: "retail", pack: { separateSets, cards },
+    options: { purpose: "card", format: "A4+", wholeSheet: false, lamination: "none", creaseLines: 0, roundedCorners: false, figuredCut: false },
+  });
+  if (!q.ok) throw new Error(q.code);
+  return q.data;
+};
+const file = (id: string, url: string, name: string, copies: number, back: boolean) => ({
+  id, fileName: name, fileUrl: url, copies, color: "color", paperType: back ? BUSINESS_CARD_BACK_PAPER_TYPE : BUSINESS_CARD_FRONT_PAPER_TYPE, pageCount: null, orderLineId: "l1",
+});
+const files = [
+  ...cards.map((c, i) => file(`f${i}`, c.front, `${c.group} - ${(i % 8) + 1}.jpg`, 4, false)),
+  ...["001", "002"].map((g) => file(`b${g}`, `u/${g}-back`, `${g} - 0 BACK la toate.jpg`, 28, true)),
+];
+const rawLine = (over: Partial<RawOrderLine> = {}, separateSets = true) =>
+  ({ id: "l1", sortOrder: 0, productType: "postcard", businessCardLineData: quoted(separateSets), files, ...over }) as unknown as RawOrderLine;
+
+function boardLine(line = rawLine()): WorkshopBoardLine {
+  const order = {
+    id: "o1", orderNumber: 11956, phone: "+373", clientName: null, status: "SENT_TO_WORKSHOP", isPrio: false, unreadCommentCount: 0, commentCount: 0,
+    createdAt: "2026-12-21T10:00:00Z", notes: null, files, productType: "postcard", createdByName: null, sentToWorkshopByName: null, orderLines: [line],
+  } as unknown as RawOrder;
+  return groupLines([order]).flatMap((s) => s.groups.flatMap((g) => g.lines))[0]!;
+}
+
+describe("board card of a pack", () => {
+  it("says what the pack is and lists the designs by set with their own backs", () => {
+    const html = renderToStaticMarkup(
+      createElement(ServerLocaleProvider, { locale: "ru" }, createElement(BoardLineFacts, { line: boardLine() })),
+    ).replace(/<!-- -->/g, "");
+    expect(html).toContain("Пакет: 16 макетов · 2 набора · 64 шт · 8 листов");
+    expect(html).toContain("Каждый набор на своих листах");
+    expect(html).toContain("Листы 1–4 из 8");
+    expect(html).toContain("8 макетов · 32 шт · листы 5–8");
+    expect(html).toContain("001 - 0 BACK la toate.jpg");
+    expect(html).toContain("Показать все: 16 макетов");
+    expect(html).toContain("переворот по длинному краю");
+    expect(html).not.toContain("в имени");
+    expect(html).not.toContain("файла нет");
+  });
+
+  it("no Purcell choice and not offered to «Общий макет»; an ordinary postcard is", () => {
+    const pack = boardLine();
+    expect(postcardLineCut(pack)).toBeNull();
+    expect(paperGangChoices([pack])).toEqual([]);
+    const { pack: _pack, ...postcard } = quoted(true).postcard!;
+    void _pack;
+    const plain = boardLine(rawLine({ businessCardLineData: { ...quoted(true), postcard }, files: files.slice(0, 1) } as never));
+    expect(postcardLineCut(plain)).toBe("guillotine");
+    expect(paperGangChoices([plain])).toHaveLength(1);
+  });
+
+  it("printed sheet numbers per set; none when the sets share sheets", () => {
+    const facts = (separateSets: boolean) => {
+      const f = boardLine(rawLine({}, separateSets)).facts;
+      return f.kind === "sheet_product" ? f.data.postcard!.pack! : null;
+    };
+    const own = numberedPackSheets(facts(true)!, 10);
+    expect(own.map((s) => [s.from, s.to, s.group])).toEqual([[1, 4, "001"], [5, 8, "002"]]);
+    expect(packSetSheets(own, "002")).toBe("5–8");
+    const mixed = numberedPackSheets(facts(false)!, 10);
+    expect(mixed.at(-1)!.to).toBe(7);
+    expect(packSetSheets(mixed, "001")).toBeNull();
+  });
+
+  it("history: a replaced file is no change of options, other sets or copies are", () => {
+    const key = (l: RawOrderLine) => lineHistorySummary(l)!.optionsKey;
+    const swapped = files.map((f) => (f.id === "f0" ? { ...f, id: "f0-new" } : f));
+    expect(key(rawLine({ files: swapped } as never))).toBe(key(rawLine()));
+    expect(key(rawLine({}, false))).not.toBe(key(rawLine()));
+  });
+});

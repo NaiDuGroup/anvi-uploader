@@ -37,6 +37,8 @@ import type { AttachmentDTO } from "@/lib/discussions/photos";
 import { usePhotoDrafts } from "@/components/discussions/usePhotoDrafts";
 import { useStickToBottom } from "@/components/discussions/useStickToBottom";
 import { ChatReadReceipt } from "@/components/discussions/ReadReceipt";
+import { CollapsedRows } from "@/components/orders/CollapsedRows";
+import { POSTCARD_PACK_LISTED_FILES } from "@/lib/postcard/postcardPackFiles";
 import { lastMessageId } from "@/lib/comments/readReceipts";
 import { chatSeenQuery, onReaderInput, readerIsAttending } from "@/lib/discussions/attention";
 import {
@@ -947,29 +949,35 @@ function PositionFrame({
               {t.layoutIssue.cabinetOldFile}
             </p>
           ) : null}
-          {files.map((f) =>
-            perFileReplace ? (
-              <div key={f.id} className="flex min-w-0 items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <CabinetOrderFileRow file={f} t={t} onPreview={onPreview} size="md" />
+          <CollapsedRows
+            // A postcard «Пакет файлов» may hold hundreds of files.
+            limit={line.sheetSummary?.pack ? POSTCARD_PACK_LISTED_FILES : null}
+            showAll={t.cabinet.ordersFilesShowAll(files.length)}
+            collapse={t.postcardPackBoard.collapse}
+            rows={files.map((f) =>
+              perFileReplace ? (
+                <div key={f.id} className="flex min-w-0 items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <CabinetOrderFileRow file={f} t={t} onPreview={onPreview} size="md" />
+                  </div>
+                  <Button
+                    variant={issue ? "default" : "outline"}
+                    size="sm"
+                    type="button"
+                    data-testid={`cabinet-replace-file-${line.id}-${f.id}`}
+                    onClick={() => onReplace(f.id)}
+                    aria-label={`${t.layoutIssue.replaceFileButton}: ${f.fileName}`}
+                    className="shrink-0"
+                  >
+                    <Upload className="h-3.5 w-3.5" aria-hidden />
+                    {t.layoutIssue.replaceFileButton}
+                  </Button>
                 </div>
-                <Button
-                  variant={issue ? "default" : "outline"}
-                  size="sm"
-                  type="button"
-                  data-testid={`cabinet-replace-file-${line.id}-${f.id}`}
-                  onClick={() => onReplace(f.id)}
-                  aria-label={`${t.layoutIssue.replaceFileButton}: ${f.fileName}`}
-                  className="shrink-0"
-                >
-                  <Upload className="h-3.5 w-3.5" aria-hidden />
-                  {t.layoutIssue.replaceFileButton}
-                </Button>
-              </div>
-            ) : (
-              <CabinetOrderFileRow key={f.id} file={f} t={t} onPreview={onPreview} size="md" />
-            ),
-          )}
+              ) : (
+                <CabinetOrderFileRow key={f.id} file={f} t={t} onPreview={onPreview} size="md" />
+              ),
+            )}
+          />
         </div>
       ) : (
         <CabinetNoFilesNote t={t} />

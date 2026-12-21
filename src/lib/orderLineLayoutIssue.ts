@@ -14,6 +14,8 @@ import {
 import { isHttpLink, isOrderUploadKey } from "@/lib/validations";
 import { layoutLinkAllowed } from "@/lib/layoutIssue";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
+import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
+import { repointPostcardPack } from "@/lib/postcard/postcardPackFiles";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { assertLineArtwork } from "@/lib/files/lineArtworkServer";
 import type { ArtworkCheckOptions, LineArtworkSource } from "@/lib/files/lineArtwork";
@@ -812,7 +814,9 @@ async function replaceFlaggedLineFileInTx(
  *   than an in-place update: previews / size lines are cached per file id, and
  *   a second replace of the same file that raced this one finds its id gone
  *   (404) instead of silently overwriting;
- * - every other file of the line is not touched.
+ * - every other file of the line is not touched;
+ * - a postcard «Пакет файлов» points at its files by URL: every card that used
+ *   the old file gets the new one in the same transaction.
  */
 async function swapOneLineFileInTx(
   tx: Tx,
@@ -838,7 +842,7 @@ async function swapOneLineFileInTx(
   const { lineId, orderId } = params;
   const line = await tx.orderLine.findUniqueOrThrow({
     where: { id: lineId },
-    select: { productType: true, files: { select: { id: true, orderId: true, fileName: true, fileUrl: true, copies: true, color: true, paperType: true, pageCount: true } } },
+    select: { productType: true, businessCardLineData: true, files: { select: { id: true, orderId: true, fileName: true, fileUrl: true, copies: true, color: true, paperType: true, pageCount: true } } },
   });
   let target: (typeof line.files)[number] | null;
   if (params.fileId) {
@@ -849,6 +853,28 @@ async function swapOneLineFileInTx(
   } else {
     target = line.files[0] ?? null;
     if (!target && !params.addWhenEmpty) throw new LayoutIssueError("file_not_in_line", "0");
+  }
+
+  const cardData = target ? parseBusinessCardLineData(line.businessCardLineData) : null;
+  const pack = cardData?.postcard?.pack;
+  if (target && cardData?.postcard && pack) {
+    const { fileUrl } = params.file;
+    // Two rows with one URL on a side: the pack could not tell their copies apart.
+    if (line.files.some((f) => f.id !== target.id && f.fileUrl === fileUrl && f.paperType === target.paperType)) {
+      throw new LayoutIssueError("invalid_file", "postcard_pack_file_already_used");
+    }
+    const repointed = repointPostcardPack(pack, { from: target.fileUrl, to: fileUrl, paperType: target.paperType });
+    if (repointed) {
+      await tx.orderLine.update({
+        where: { id: lineId },
+        data: {
+          businessCardLineData: {
+            ...cardData,
+            postcard: { ...cardData.postcard, pack: repointed },
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
   }
 
   const archivedFiles: { id: string; fileName: string }[] = [];

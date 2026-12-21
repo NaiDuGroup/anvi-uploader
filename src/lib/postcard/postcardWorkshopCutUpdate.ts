@@ -4,14 +4,14 @@ import { lockOrders } from "@/lib/orderLineStatusUpdate";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { postcardWorkshopCut, type PostcardWorkshopCut } from "./postcard";
 
-export type WorkshopCutErrorCode = "order_not_found" | "line_not_in_order" | "line_not_cut_postcard";
+export type WorkshopCutErrorCode = "order_not_found" | "line_not_in_order" | "line_not_cut_postcard" | "postcard_pack_guillotine_only";
 
 export class WorkshopCutError extends Error {
   readonly httpStatus: number;
   constructor(readonly code: WorkshopCutErrorCode) {
     super(code);
     this.name = "WorkshopCutError";
-    this.httpStatus = code === "line_not_cut_postcard" ? 409 : 404;
+    this.httpStatus = code === "line_not_cut_postcard" || code === "postcard_pack_guillotine_only" ? 409 : 404;
   }
 }
 
@@ -21,7 +21,8 @@ export class WorkshopCutError extends Error {
  * and the stock are not touched. Allowed in any line status (the workshop
  * decides at the cutter). The order row is locked first, like the other line
  * writes, then the line. Idempotent: the same cut again writes nothing and
- * logs nothing. Whole-sheet lines are not cut (409).
+ * logs nothing. Whole-sheet lines are not cut (409); a «Пакет файлов» goes to
+ * the guillotine only (409).
  */
 export async function setPostcardWorkshopCut(
   db: Pick<PrismaClient, "$transaction">,
@@ -41,6 +42,7 @@ export async function setPostcardWorkshopCut(
     const data = line.productType === "postcard" ? parseBusinessCardLineData(line.businessCardLineData) : null;
     const before = postcardWorkshopCut(data, line.workshopCut);
     if (before === null) throw new WorkshopCutError("line_not_cut_postcard");
+    if (data?.postcard?.pack && cut === "purcell") throw new WorkshopCutError("postcard_pack_guillotine_only");
     // Same effective cut: store it explicitly only if nothing was stored, no history line.
     if (before === cut) {
       if (line.workshopCut !== cut) await tx.orderLine.update({ where: { id: lineId }, data: { workshopCut: cut } });

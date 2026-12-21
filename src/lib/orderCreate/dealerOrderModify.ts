@@ -13,6 +13,7 @@ import {
 } from "@/lib/adminOrderUpdateHelpers";
 import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
+import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
@@ -206,6 +207,11 @@ export interface DealerEditResult {
  *   resized one artwork of a merged cut line, so it split off) keeps that
  *   line's cut (the input only: shape, radius, inset, outline). A line built
  *   from other files never gets a cut — the dealer cannot add one.
+ * A «Пакет файлов» of cards (made by the staff) is not the dealer's to change
+ * and his wizard shows only one front and back of it: the line is saved as
+ * stored, with every file, whatever the payload says of it. Files of a pack
+ * named on another line stay on the pack (a line of nothing else is the pack
+ * itself). Only leaving the pack and all its files out removes it.
  */
 export function dealerEditStructureLines(
   preOrder: Pick<OrderWithLinesAndFiles, "orderLines">,
@@ -222,13 +228,36 @@ export function dealerEditStructureLines(
     if (!cutInput) continue;
     for (const f of l.files) cutByFileId.set(f.id, cutInput);
   }
-  const withTier: UpdateAdminOrderInput["lines"] = lines.map((l) => {
+  const packLines = new Map(
+    preOrder.orderLines
+      .filter((l) => parseBusinessCardLineData(l.businessCardLineData)?.postcard?.pack != null)
+      .map((l) => [l.id, l] as const),
+  );
+  const packLineOfFile = new Map([...packLines.values()].flatMap((l) => l.files.map((f) => [f.id, l.id] as const)));
+  const packsSent = new Set(lines.flatMap((l) => (l.orderLineId && packLines.has(l.orderLineId) ? [l.orderLineId] : [])));
+  // Everything left out is taken from the stored line (`buildAdminOrderUpdateLineInputs`).
+  const storedPack = (id: string): UpdateAdminOrderInput["lines"][number] => ({
+    orderLineId: id,
+    productType: "postcard",
+    customerType: "dealer",
+    files: packLines.get(id)!.files.map((f) => ({ fileId: f.id, copies: f.copies, ...(f.paperType ? { paperType: f.paperType } : {}) })),
+  });
+  const withTier: UpdateAdminOrderInput["lines"] = lines.flatMap((l) => {
+    if (l.orderLineId && packLines.has(l.orderLineId)) return [storedPack(l.orderLineId)];
     const line = { ...l, customerType: "dealer" as const };
-    if (l.productType !== "large_format_print" || l.orderLineId != null) return line;
+    const packOf = (f: (typeof l.files)[number]): string | undefined => ("fileId" in f ? packLineOfFile.get(f.fileId) : undefined);
+    const packIds = [...new Set(l.files.flatMap((f) => packOf(f) ?? []))];
+    if (packIds.length > 0) {
+      const back = packIds.filter((id) => !packsSent.has(id));
+      for (const id of back) packsSent.add(id);
+      const own = l.files.filter((f) => packOf(f) == null);
+      return [...back.map(storedPack), ...(own.length > 0 ? [{ ...line, files: own }] : [])];
+    }
+    if (l.productType !== "large_format_print" || l.orderLineId != null) return [line];
     const fromCut = l.files
       .map((f) => ("fileId" in f ? cutByFileId.get(f.fileId) : undefined))
       .find((x): x is LfContourCutInput => x != null);
-    return fromCut ? { ...line, contourCut: fromCut } : line;
+    return [fromCut ? { ...line, contourCut: fromCut } : line];
   });
   return expandToOneFilePerLine(
     withTier,

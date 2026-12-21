@@ -69,6 +69,14 @@ export async function addMissingBleed(
   buffer: Buffer,
   trim: TrimSizeCm,
   bleedCm: number,
+  opts: {
+    /**
+     * False: the band is only the edge carried outwards (smeared), never the
+     * content-aware fill, which takes 15–60 s a file — for a postcard «Пакет
+     * файлов» with many designs. The picture itself is laid the same way.
+     */
+    contentAware?: boolean;
+  } = {},
 ): Promise<MissingBleedResult> {
   if (!(bleedCm > 0) || !(trim.widthCm > 0) || !(trim.heightCm > 0)) {
     return { buffer, generated: false };
@@ -100,7 +108,7 @@ export async function addMissingBleed(
     .toBuffer();
 
   const extended =
-    (await contentAwareExtend(content, contentW, contentH, padding)) ??
+    (await contentAwareExtend(content, contentW, contentH, padding, opts.contentAware !== false)) ??
     (await sharp(content, SHARP_OPTS)
       .extend({ ...padding, extendWith: "copy" })
       .png()
@@ -122,13 +130,14 @@ interface Padding {
  * {@link WORK_BAND_PX} wide; the artwork is then laid back pixel for pixel,
  * except the outermost seam (see {@link EDGE_RING_WORK_PX}). Null when the
  * artwork is too small to sample or the fill gave up, so the caller can fall
- * back.
+ * back. `fill` false: the smeared edge only.
  */
 async function contentAwareExtend(
   content: Buffer,
   widthPx: number,
   heightPx: number,
   padding: Padding,
+  fill = true,
 ): Promise<Buffer | null> {
   const scale = Math.min(
     1,
@@ -176,7 +185,7 @@ async function contentAwareExtend(
     bottom: workPad.top + workH - ring,
   };
 
-  const weights = fillWeights(image.data, canvasW, canvasH, knownRect);
+  const weights = fill ? fillWeights(image.data, canvasW, canvasH, knownRect) : new Uint8Array(canvasW * canvasH);
   // All-flat edges (plain backgrounds) need no fill: the stretch is the answer.
   if (weights.some((w) => w > 0)) {
     const fillOptions = {

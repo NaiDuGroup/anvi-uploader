@@ -6,6 +6,7 @@ import { StockItemPlate } from "@/components/orders/OrderLineSummaries";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
 import { PostcardPurcellSheetPreview } from "./PostcardCutShapeParts";
+import { PostcardPackBoardPreview } from "./PostcardPackBoardParts";
 import { isGiftSetSku } from "@/lib/giftSet/giftSet";
 import { quantityOnlyInName } from "@/lib/orderTypeHint/nameQuantity";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
@@ -23,12 +24,16 @@ import { StickerSheetBoardPreview } from "./StickerSheetBoardParts";
  */
 export function BoardLineFacts({ line }: { line: WorkshopBoardLine }) {
   const { t } = useLanguageStore();
-  const named = quantityOnlyInName({
-    productType: line.productType,
-    quantity: line.facts.data.quantity,
-    fileNames: line.files.map((f) => f.fileName),
-    inGiftSet: Boolean(line.giftSet),
-  });
+  // A pack states the copies of every design itself.
+  const pack = line.facts.kind === "sheet_product" && line.facts.data.postcard?.pack != null;
+  const named = pack
+    ? null
+    : quantityOnlyInName({
+        productType: line.productType,
+        quantity: line.facts.data.quantity,
+        fileNames: line.files.map((f) => f.fileName),
+        inGiftSet: Boolean(line.giftSet),
+      });
   if (named == null) return <LineFactsSummary line={line} />;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -123,7 +128,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
               {t.admin.bcOrderLineSheetsLabel(sheetsUsed)} {postcard.preview.format}
             </span>
             <div className="flex basis-full items-start gap-2">
-              {postcard.purcell ? (
+              {postcard.pack ? null : postcard.purcell ? (
                 // Purcell: the front artwork in every card with the real cut line (shape or trim).
                 <PostcardPurcellSheetPreview line={line} />
               ) : (
@@ -135,6 +140,7 @@ function LineFactsSummary({ line }: { line: WorkshopBoardLine }) {
                 ))}
               </ol>
             </div>
+            {postcard.pack ? <PostcardPackBoardPreview line={line} facts={line.facts.data} postcard={postcard} pack={postcard.pack} /> : null}
           </div>
         );
       }

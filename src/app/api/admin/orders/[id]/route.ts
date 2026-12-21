@@ -269,6 +269,13 @@ export async function PATCH(
       ...validated,
       lines: expandToOneFilePerLine(validated.lines, (l) => l.orderLineId != null && shopLineIds.has(l.orderLineId)),
     };
+    // «Пакет файлов» of cards is a studio line: the buyer's page on anvi.md knows one front and one back.
+    if (isShop && structure.lines.some((l) => l.productType === "postcard" && l.postcard?.pack)) {
+      return NextResponse.json(
+        { error: "postcard_pack_staff_only", message: "Пакет карточек нельзя добавить в заказ с сайта — создайте отдельный заказ" },
+        { status: 400 },
+      );
+    }
     const resolved = await resolveLinesForAdminOrderUpdate(oldOrder, structure);
     await assertArtworkOfEdit(oldOrder, structure.lines, resolved);
     const scalarPatch = scalarPatchFromValidated(

@@ -124,6 +124,12 @@ export interface PaperLineFacts {
   quantity: number;
 }
 
+/** Postcard «Пакет файлов»: the designs in print order, their files by id (null = the file is gone / no back). */
+export interface PostcardPackFacts {
+  separateSets: boolean;
+  cards: Array<{ frontId: string | null; backId: string | null; hasBack: boolean; copies: number; group: string }>;
+}
+
 /** Business cards and flyers: one artwork imposed on a cut sheet. */
 export interface SheetProductLineFacts {
   paperName: string;
@@ -168,6 +174,8 @@ export interface SheetProductLineFacts {
      * sheets; `orderSheets` = the sheets the order was priced with (guillotine grid).
      */
     purcell?: { perSheet: number; sheets: number; perSheetChanged: boolean; orderSheets?: number };
+    /** «Пакет файлов»: many designs on the line (guillotine only; the sheets are planned from it). */
+    pack?: PostcardPackFacts;
   };
   /**
    * «Раскладка: С припусками | Стык в стык» — the workshop's choice for a

@@ -3,6 +3,7 @@ import { Prisma as PrismaNs } from "@prisma/client";
 import type { AdminOrderLineInput, CreateAdminOrderInput, PostcardLineInput, ProductType, StickerLineInput } from "@/lib/validations";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 import { buildPostcardLineData, parsePostcardSettings, type PostcardPresetId } from "@/lib/postcard/postcard";
+import { postcardPackIssue } from "@/lib/postcard/postcardPackFiles";
 import {
   buildStickerSheetLineData,
   parseStickerSheetSettings,
@@ -172,7 +173,7 @@ function fileCopies(file: object): number | undefined {
  *
  * Sheet products (business cards, flyers) are exempt: a double-sided run
  * carries front and back in the same line and splitting them would bill (and
- * impose) two separate runs. DTF, UV and sublimation lines are exempt too:
+ * impose) two separate runs; so are the designs of a postcard «Пакет файлов». DTF, UV and sublimation lines are exempt too:
  * their files are the print zones / transfers of one run; so is a two-sided
  * notebook (front and back cover files, `notebook:<side>`). A large-format
  * «Пакет файлов» line (`lfFileBatch`) is exempt as well: its files are the
@@ -442,6 +443,16 @@ export async function resolveAdminOrderLineProducts(
     };
   } else if (sheetProductType === "postcard") {
     if (!line.postcard) throw new AdminOrderResolveError("postcard_details_required");
+    // «Пакет файлов»: checked on the merged files, so an edit that names stored files by id is covered too.
+    const packIssue = line.postcard.pack
+      ? postcardPackIssue(line.postcard.pack, {
+          quantity: line.quantity,
+          cardSides: line.cardSides,
+          wholeSheet: line.postcard.wholeSheet,
+          files: line.files,
+        })
+      : null;
+    if (packIssue) throw new AdminOrderResolveError(packIssue);
     const res = await resolvePostcardLine({
       sheetPaperId: line.sheetPaperId!,
       quantity: line.quantity!,
@@ -894,6 +905,7 @@ export async function resolvePostcardLine(input: {
     sides: input.sides,
     quantity: input.quantity,
     options: input.postcard,
+    pack: input.postcard.pack ?? null,
     customerType: input.customerType,
     settings,
   });

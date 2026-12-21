@@ -9,6 +9,7 @@ import { ru } from "@/lib/i18n/ru";
 import {
   expandLfBulkSelection,
   isLfBulkArtworkName,
+  LF_BULK_INPUT_ACCEPT,
   LF_BULK_MAX_FILES,
   lfBulkErrorText,
   naturalCompare,
@@ -21,7 +22,7 @@ type Factory = Parameters<typeof sevenZipExtractWith>[0];
 const factory = SevenZip as unknown as Factory;
 
 /** A real .7z built with 7-Zip (WASM) from `path → text` entries. */
-async function sevenZipFile(name: string, entries: Record<string, string>): Promise<File> {
+async function sevenZipFile(name: string, entries: Record<string, string>, extraArgs: string[] = []): Promise<File> {
   const sz = (await SevenZip({ print: () => {}, printErr: () => {} })) as unknown as {
     FS: { mkdir(p: string): void; writeFile(p: string, d: Uint8Array): void; readFile(p: string): Uint8Array; chdir(p: string): void };
     callMain(args: string[]): void;
@@ -39,10 +40,44 @@ async function sevenZipFile(name: string, entries: Record<string, string>): Prom
     sz.FS.writeFile(`/src/${p}`, strToU8(text));
   }
   sz.FS.chdir("/src");
-  sz.callMain(["a", "-t7z", "/out.7z", ".", "-bd"]);
+  sz.callMain(["a", "-t7z", "/out.7z", ".", "-bd", ...extraArgs]);
   return new File([new Uint8Array(sz.FS.readFile("/out.7z"))], name, { type: "application/x-7z-compressed" });
 }
-const sevenZipBytes = (b: Uint8Array) => sevenZipExtractWith(factory, b);
+const sevenZipBytes = (b: Uint8Array, ext: "7z" | "rar") => sevenZipExtractWith(factory, b, ext);
+
+/** CRC-32 of a RAR5 header (`fflate` does not export its own). */
+function crc32(bytes: readonly number[]): number {
+  let c = ~0;
+  for (const b of bytes) {
+    c ^= b;
+    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  }
+  return ~c >>> 0;
+}
+const vint = (n: number): number[] => {
+  const out: number[] = [];
+  for (; n > 0x7f; n >>>= 7) out.push((n & 0x7f) | 0x80);
+  return [...out, n];
+};
+const le32 = (n: number): number[] => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+const rarHeader = (body: number[]): number[] => {
+  const sized = [...vint(body.length), ...body];
+  return [...le32(crc32(sized)), ...sized];
+};
+
+/** A real RAR5 archive of stored files (nothing here can write a .rar, 7-Zip only reads them). */
+function rarFile(name: string, entries: Record<string, string>): File {
+  const out = [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00, ...rarHeader([1, 0, 0])];
+  for (const [p, text] of Object.entries(entries)) {
+    const data = [...strToU8(text)];
+    const n = [...strToU8(p)];
+    // File header with a data area: size, attributes, CRC of the data, method «store», Unix.
+    const body = [2, 2, ...vint(data.length), 4, ...vint(data.length), ...vint(0o100644), ...le32(crc32(data)), 0, 1, ...vint(n.length), ...n];
+    out.push(...rarHeader(body), ...data);
+  }
+  out.push(...rarHeader([5, 0, 0]));
+  return new File([new Uint8Array(out)], name);
+}
 
 const f = (name: string, type = "image/png"): File => new File(["x"], name, { type });
 
@@ -155,12 +190,41 @@ describe("expandLfBulkSelection", () => {
     expect(res.skipped).toBe(1);
   });
 
-  it("reports a .7z it cannot unpack", async () => {
-    const res = await expandLfBulkSelection([new File(["not a 7z"], "pack.7z")], { sevenZipBytes });
-    expect(res).toEqual({ ok: false, code: "sevenZip" });
-    expect(lfBulkErrorText("sevenZip", ru.admin.newOrderPage.lfBulk)).toBe(
-      "Не удалось распаковать .7z — распакуйте архив и выберите файлы",
-    );
+  it("unpacks a .rar with its folders and bytes", async () => {
+    const archive = rarFile("5,5x8cm, 4 seturi.rar", { "set 2/10.jpg": "ten", "set 2/2.png": "two", "set 1/1.jpg": "one", "note.txt": "n" });
+    const res = await expandLfBulkSelection([archive, f("loose.png")], { sevenZipBytes });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.paths).toEqual(["set 1/1.jpg", "set 2/2.png", "set 2/10.jpg", "loose.png"]);
+    expect(await Promise.all(res.files.slice(0, 3).map((x) => x.text()))).toEqual(["one", "two", "ten"]);
+    expect(res.archives).toEqual(["5,5x8cm, 4 seturi.rar", "5,5x8cm, 4 seturi.rar", "5,5x8cm, 4 seturi.rar", null]);
+    expect(res.skipped).toBe(1);
+    for (const accept of [LF_BULK_INPUT_ACCEPT, STICKER_BULK_INPUT_ACCEPT]) expect(accept).toContain(".rar");
+  });
+
+  it("reports a .7z / .rar it cannot unpack", async () => {
+    for (const name of ["pack.7z", "pack.rar"]) {
+      const res = await expandLfBulkSelection([new File(["not an archive"], name)], { sevenZipBytes });
+      expect(res).toEqual({ ok: false, code: "sevenZip" });
+    }
+    expect(lfBulkErrorText("sevenZip", ru.admin.newOrderPage.lfBulk)).toContain("повреждён или закрыт паролем");
+  });
+
+  it("refuses an archive cut off in the middle instead of taking the files it could read", async () => {
+    const whole = new Uint8Array(await rarFile("a.rar", { "1.jpg": "one", "2.jpg": "x".repeat(4000) }).arrayBuffer());
+    const cut = new File([whole.slice(0, whole.length - 2000)], "a.rar");
+    expect(await expandLfBulkSelection([cut], { sevenZipBytes })).toEqual({ ok: false, code: "sevenZip" });
+  });
+
+  it("refuses password-protected archives (contents, names and zip)", async () => {
+    const files = { "1.jpg": "one", "2.jpg": "two" };
+    for (const args of [["-psecret"], ["-psecret", "-mhe=on"]]) {
+      const locked = await sevenZipFile("a.7z", files, args);
+      expect(await expandLfBulkSelection([locked], { sevenZipBytes })).toEqual({ ok: false, code: "sevenZip" });
+    }
+    const zip = zipSync({ "1.jpg": strToU8("one") }, { level: 0 });
+    zip[6]! |= 1;
+    expect(await expandLfBulkSelection([new File([new Uint8Array(zip)], "a.zip")])).toEqual({ ok: false, code: "badZip" });
   });
 
   it("sticker picks also take WebP / TIFF; large format does not", async () => {

@@ -101,6 +101,8 @@ export interface AdminBusinessCardRowFieldsProps {
   after?: ReactNode;
   /** Whole sheet: no finished size to pick. */
   hideSize?: boolean;
+  /** «Пакет файлов»: sides and backs are set design by design in its own table. */
+  hideSides?: boolean;
   /**
    * Whole-sheet postcards: the exact size the reverse must have too (`lineArtwork.ts`),
    * checked under its file like the front's.
@@ -136,6 +138,7 @@ export function AdminBusinessCardRowFields({
   before = null,
   after = null,
   hideSize = false,
+  hideSides = false,
   hideSummary = false,
   backExactSize = null,
   metaEndpoint,
@@ -263,6 +266,7 @@ export function AdminBusinessCardRowFields({
       </div>
       )}
 
+      {hideSides ? null : (
       <div>
         <label className="mb-1 block text-[11px] font-medium text-gray-600">
           {t.cabinet.newOrder.bcSidesLabel}
@@ -300,8 +304,9 @@ export function AdminBusinessCardRowFields({
           ))}
         </div>
       </div>
+      )}
 
-      {assign.bcSides === "two" && (
+      {assign.bcSides === "two" && !hideSides && (
         <div>
           <label className="mb-1 block text-[11px] font-medium text-gray-600">
             {backLabel}

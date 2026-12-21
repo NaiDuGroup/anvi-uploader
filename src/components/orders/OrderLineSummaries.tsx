@@ -555,6 +555,15 @@ export const SheetLineSummaryView = memo(function SheetLineSummaryView({
           {data.postcardRu}
         </span>
       )}
+      {data.pack ? (
+        // «Пакет файлов»: the files below are its designs and backs, not one front and one back.
+        <span
+          className="min-w-0 max-w-full rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-amber-900"
+          data-testid="postcard-pack-summary"
+        >
+          {t.postcardPackBoard.summary(data.pack.designs, data.pack.sets, data.quantity, data.sheetsUsed ?? null)}
+        </span>
+      ) : null}
       {data.postcardFinishingRu ? (
         <span className="min-w-0 max-w-full rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium leading-tight text-sky-800">
           {data.postcardFinishingRu}

@@ -22,6 +22,8 @@ import { shopFunnelRu } from "./shopFunnel/ru";
 import { shopPromoRu } from "./shopPromo/ru";
 import { libraryRu } from "./library/ru";
 import { lfFillersRu } from "./lfFillers/ru";
+import { postcardPackRu } from "./postcardPack/ru";
+import { postcardPackBoardRu } from "./postcardPackBoard/ru";
 import { announcementsRu } from "./announcements/ru";
 import { ProductPickerGroup } from "../productPickerGroup";
 
@@ -496,9 +498,9 @@ export const ru: TranslationDictionary = {
       cutModeAutoParts: (parts, outline) =>
         `Авто: ${parts === 1 ? "в рисунке одна часть" : `в рисунке ${parts} ${parts % 10 === 1 && parts % 100 !== 11 ? "отдельная часть" : parts % 10 >= 2 && parts % 10 <= 4 && (parts % 100 < 12 || parts % 100 > 14) ? "отдельные части" : "отдельных частей"}`} → ${outline ? "одним контуром" : "по форме"}`,
       pooledPick: "Пакет файлов",
-      pooledPickTitle: "Много макетов на одной позиции: файлы, папки, .zip или .7z. Количество читается из названий («5 buc fiecare», «3 шт», «x2»)",
+      pooledPickTitle: "Много макетов на одной позиции: файлы, папки, .zip, .7z или .rar. Количество читается из названий («5 buc fiecare», «3 шт», «x2»)",
       pooledPickButton: "Пакет файлов (наклейки на листе)",
-      pooledPickHint: "PNG, JPG, PDF, WebP, TIFF, .zip или .7z — одна позиция, у каждого файла своё количество",
+      pooledPickHint: "PNG, JPG, PDF, WebP, TIFF, .zip, .7z или .rar — одна позиция, у каждого файла своё количество",
       pooledColFile: "Файл",
       pooledColCopies: "Шт",
       pooledCheckCopies: "проверьте количество",
@@ -509,7 +511,7 @@ export const ru: TranslationDictionary = {
       pooledBusy: "Распаковываю…",
       pooledSkipped: (n) => `Пропущено не картинок: ${n}`,
       pooledError: "Не удалось прочитать архив",
-      pooledSevenZipError: "Не удалось распаковать .7z — распакуйте архив и выберите файлы",
+      pooledSevenZipError: "Не удалось распаковать архив: он повреждён или закрыт паролем. Попросите новый архив без пароля или распакуйте его сами и выберите файлы",
       pagePrev: "Предыдущая страница",
       pageNext: "Следующая страница",
       pageOf: (page, pages) => `стр. ${page} из ${pages}`,
@@ -712,7 +714,7 @@ export const ru: TranslationDictionary = {
         pickButton: "Пакет файлов (широкоформат)",
         pickBusy: "Распаковка…",
         pickTitle: "Много файлов на одной позиции широкоформатной печати: каждый файл — 1 шт.",
-        pickHint: "PNG, JPG, PDF, .zip или .7z — одна позиция, каждый файл 1 шт.",
+        pickHint: "PNG, JPG, PDF, .zip, .7z или .rar — одна позиция, каждый файл 1 шт.",
         lfOnly: "«Пакет файлов» — только для широкоформатной печати и наклеек на листе",
         quantityTitle: "Пакет файлов: количество = число файлов",
         eachFileNote: "Каждый файл — 1 шт., один размер на всю позицию.",
@@ -725,8 +727,8 @@ export const ru: TranslationDictionary = {
             n10 === 1 && n100 !== 11 ? "файл" : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? "файла" : "файлов";
           return `Пакет: ${count} ${word}`;
         },
-        errorSevenZip: "Не удалось распаковать .7z — распакуйте архив и выберите файлы",
-        errorBadZip: "Не удалось распаковать архив .zip",
+        errorSevenZip: "Не удалось распаковать архив: он повреждён или закрыт паролем. Попросите новый архив без пароля или распакуйте его сами и выберите файлы",
+        errorBadZip: "Не удалось распаковать архив .zip: он повреждён или закрыт паролем",
         errorEmpty: "В выбранном нет файлов PNG, JPG или PDF",
         errorTooMany: (max) => `Слишком много файлов: не больше ${max} в одной позиции`,
       },
@@ -3358,6 +3360,8 @@ export const ru: TranslationDictionary = {
   },
   uv: uvRu,
   layoutIssue: layoutIssueRu,
+  postcardPack: postcardPackRu,
+  postcardPackBoard: postcardPackBoardRu,
   canvasEdge: {
     label: "Край холста",
     mirror: "Зеркало",

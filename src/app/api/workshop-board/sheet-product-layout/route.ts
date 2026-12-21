@@ -29,6 +29,7 @@ import {
   sheetLineWorkshopLayout,
   type SheetPrintLine,
 } from "@/lib/sheetProduct/lineSheetPrint";
+import { renderPackPart, sheetLinePack } from "@/lib/sheetProduct/packSheetPrint";
 
 export const runtime = "nodejs";
 /** 300 DPI rasterisation of up to two full sheets. */
@@ -43,6 +44,11 @@ const bodySchema = z.object({
    * cut shape: one card's thumbnail + its cut line (JSON, no file).
    */
   kind: z.enum(["layout", "print", "cut", "preview"]).optional(),
+  /**
+   * Postcard «Пакет файлов»: a big one comes in several files; the distinct
+   * sheet the wanted part starts from (`nextSheet` of the part before).
+   */
+  fromSheet: z.number().int().min(0).max(100_000).optional(),
 });
 
 /**
@@ -61,6 +67,10 @@ const bodySchema = z.object({
  * same grid and sheet, cards at the trim size butted together, a 2 mm band of
  * each side's edge colour around the block, crop marks on the front page;
  * «-butt» in the file name (`src/lib/sheetProduct/buttCut.ts`).
+ *
+ * Postcard «Пакет файлов» (many designs, `packSheetPrint.ts`): all its sheets
+ * as real pages, with a slug on the fronts; a big pack in several files
+ * (`fromSheet` / `part.nextSheet`).
  *
  * Figured-cut postcards (Purcell, since 2026-12-16): PRINT = every sheet of
  * the line as a page of the cut plane (A4 / A3, portrait — printed at 100 %
@@ -181,6 +191,29 @@ export async function POST(request: NextRequest) {
         cutShape: shape.kind,
         cutShapeReason: shape.kind === "rect" ? shape.reason : null,
         thinPartsWidened: shape.kind === "traced" ? shape.thinPartsWidened : false,
+      });
+    }
+
+    // «Пакет файлов»: every sheet of the plan as pages, each back behind its own front; big packs in parts.
+    const pack = sheetLinePack(printLine);
+    if (pack) {
+      const part = await renderPackPart({ line: printLine, pack, geometry, fromSheet: parsed.data.fromSheet ?? 0 });
+      const gsm = sheetLineGsm(data);
+      const partial = part.fromSheet > 0 || part.toSheet < part.distinctSheets;
+      const last = part.firstPrintedSheet + part.printedSheets - 1;
+      const baseName = `${config.layoutFilePrefix}-${orderNumber}-${printLine.lineNumber}${gsm != null ? `-${gsm}gsm` : ""}-${data.quantity}pcs-${geometry.sheets}sheets${partial ? `-part-${part.firstPrintedSheet}-${last}` : ""}`;
+      const pdf = await buildSheetPdf(part.rasters, part.pages, { title: `#${orderNumber} ${baseName}`, landscape: true });
+      // A view, not a copy: a part may be hundreds of megabytes.
+      const stored = await storeLayoutFile(Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength), `${baseName}.pdf`, "application/pdf");
+      return NextResponse.json({
+        ...stored,
+        sheets: geometry.sheets,
+        part: {
+          fromPrintedSheet: part.firstPrintedSheet,
+          toPrintedSheet: last,
+          /** Distinct sheet the next file starts from; null = this was the last one. */
+          nextSheet: part.toSheet < part.distinctSheets ? part.toSheet : null,
+        },
       });
     }
 

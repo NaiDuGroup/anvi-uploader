@@ -77,6 +77,7 @@ import { DtfFilmLayoutButton, UvDtfFilmLayoutButton, UvDtfFilmLayoutModal } from
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
 import { PaperGangLayoutButton, PostcardCutControl, PostcardPurcellButtons } from "./workshopBoard/PaperGangBoardParts";
+import { PostcardPackDownloadButton } from "./workshopBoard/PostcardPackBoardParts";
 import { SheetLayoutControl } from "./workshopBoard/SheetLayoutBoardParts";
 import { pillowBatchFromSection, sectionHasPillows } from "@/lib/pillow/pillowBatch";
 import { puzzleBatchFromSection, sectionHasPuzzles } from "@/lib/puzzle/puzzleBatch";
@@ -423,8 +424,21 @@ function BoardLineCard({
       {/* Guillotine sheets: «Раскладка: С припусками | Стык в стык» + «Край однотонный» hint. */}
       {line.facts.kind === "sheet_product" && line.facts.data.layoutMode && <SheetLayoutControl line={line} />}
 
+      {/* Postcard «Пакет файлов»: all its sheets, in one or several files. */}
+      {line.facts.kind === "sheet_product" && line.facts.data.postcard?.pack && (
+        <div className="mb-2">
+          <PostcardPackDownloadButton
+            line={line}
+            held={!canDownloadSheetLayout(line)}
+            onPrinted={async () => {
+              if (lineStatusEditable(line) && shownLineStatus(line) === "WAITING") await setLineStatus(line, "PRINTING");
+            }}
+          />
+        </div>
+      )}
+
       {/* Business cards and flyers: build the imposed sheet the workshop prints from. */}
-      {line.facts.kind === "sheet_product" && !line.facts.data.sticker && !line.facts.data.postcard?.purcell && (
+      {line.facts.kind === "sheet_product" && !line.facts.data.sticker && !line.facts.data.postcard?.purcell && !line.facts.data.postcard?.pack && (
         <div className="mb-2">
           <BusinessCardLayoutButton line={line} onStatusChange={onStatusChange} />
         </div>

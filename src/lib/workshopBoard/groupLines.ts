@@ -61,7 +61,10 @@ import type {
   DtfLineFacts,
   UvLineFacts,
   SublimationLineFacts,
+  PostcardPackFacts,
 } from "./types";
+import { BUSINESS_CARD_BACK_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
+import type { PostcardPackData } from "@/lib/postcard/postcardPack";
 import { SECTION_ORDER, SUBCATEGORY_ORDER } from "./types";
 import { giftSetBadgeLabel, giftSetPackNote, isLegacyReadySetLine, parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { paperLineLabelRu } from "./paperLineLabel";
@@ -177,6 +180,24 @@ function giftSetBoardBadge(
 
 function isValidProductType(value: string): value is ProductType {
   return (PRODUCT_TYPES as readonly string[]).includes(value);
+}
+
+/** Files of a postcard pack by id: the board opens and previews them (the pack itself names their URLs). */
+function postcardPackFacts(pack: PostcardPackData, files: readonly WorkshopBoardFile[]): PostcardPackFacts {
+  const side = (back: boolean) =>
+    new Map(files.filter((f) => (f.paperType === BUSINESS_CARD_BACK_PAPER_TYPE) === back).map((f) => [f.fileUrl, f.id]));
+  const fronts = side(false);
+  const backs = side(true);
+  return {
+    separateSets: pack.separateSets,
+    cards: pack.cards.map((c) => ({
+      frontId: fronts.get(c.front) ?? null,
+      backId: c.back == null ? null : (backs.get(c.back) ?? null),
+      hasBack: c.back != null,
+      copies: c.copies,
+      group: c.group,
+    })),
+  };
 }
 
 function extractLineFacts(line: RawOrderLine): LineFacts | null {
@@ -295,6 +316,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
                 format: data.postcard.format,
                 ...(data.postcard.wholeSheet ? { wholeSheet: true } : {}),
                 ...(postcardCut ? { cut: postcardCut } : {}),
+                ...(data.postcard.pack ? { pack: postcardPackFacts(data.postcard.pack, line.files) } : {}),
                 ...(postcardPurcell
                   ? {
                       purcell: {
@@ -1107,7 +1129,11 @@ export function lineHistorySummary(
     void _purcell;
     void _steps;
     void _preview;
-    rest.postcard = pc;
+    // A pack: how it is printed, not its file ids (a replaced file shows up as a file change).
+    const pack = pc.pack as PostcardPackFacts | undefined;
+    rest.postcard = pack
+      ? { ...pc, pack: { separateSets: pack.separateSets, cards: pack.cards.map((c) => [c.copies, c.group, c.hasBack]) } }
+      : pc;
   }
   // DTF / UV facts carry file ids (replaced files show up as a file change instead).
   const optionsKey = JSON.stringify(rest, (k, v) => (k === "fileId" || k === "fileIds" ? undefined : v));

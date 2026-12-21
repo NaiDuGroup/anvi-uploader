@@ -128,6 +128,10 @@ export function sheetLineArtwork(line: Pick<SheetPrintLine, "data" | "files">): 
   front: SheetPrintLine["files"][number];
   back: SheetPrintLine["files"][number] | null;
 } {
+  // Never the first design of a «Пакет файлов» as if it were the whole line (`packSheetPrint.ts` prints it).
+  if (line.data.postcard?.pack) {
+    throw new SheetPrintError("postcard_pack_not_supported", "Пакет карточек печатается своим файлом «Скачать макет» — здесь его нет");
+  }
   const { front, back } = businessCardFaces(line.files);
   if (!front) throw new SheetPrintError("business_card_no_artwork", "У позиции нет файла макета — загрузите файл");
   if (line.data.sides === "two" && !back) {

@@ -44,6 +44,14 @@ import type { BusinessCardSides } from "@/lib/businessCard/businessCardConstants
 import { computeStickerSheetLayout, type StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 import { placedSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
+import {
+  POSTCARD_PACK_MAX_CARDS,
+  planPostcardPack,
+  postcardPackPieces,
+  postcardPackSheetCount,
+  type PostcardPackData,
+  type PostcardPackSheet,
+} from "./postcardPack";
 
 export const POSTCARD_PRODUCT_TYPE = "postcard" as const;
 
@@ -267,7 +275,8 @@ export function isPostcardWorkshopCut(v: unknown): v is PostcardWorkshopCut {
  * The workshop's cut of a stored postcard line: the board choice
  * (`OrderLine.workshopCut`) when set, else Purcell for a line ordered with
  * «Резка на Purcell» before 2026-12-16, else the guillotine. Null for lines
- * that are not cut at all (whole sheet) or not postcards.
+ * that are not cut at all (whole sheet) or not postcards. A «Пакет файлов»
+ * is guillotine only, whatever the line was cut on before it became one.
  */
 export function postcardWorkshopCut(
   data: Pick<BusinessCardLineData, "postcard"> | null | undefined,
@@ -275,6 +284,7 @@ export function postcardWorkshopCut(
 ): PostcardWorkshopCut | null {
   const pc = data?.postcard;
   if (!pc || pc.wholeSheet) return null;
+  if (pc.pack) return "guillotine";
   if (isPostcardWorkshopCut(stored)) return stored;
   return pc.figuredCut ? "purcell" : "guillotine";
 }
@@ -562,13 +572,17 @@ export interface PostcardLineInfo extends PostcardOptions {
   twoSidesRateFallback?: boolean;
   tierMinPasses: number | null;
   breakdown: PostcardPricingBreakdown;
+  /** «Пакет файлов»: many designs on the line, printed by {@link postcardPackSheetsOfLine}. Absent = one design. */
+  pack?: PostcardPackData;
 }
 
 export type PostcardBuildError =
   | "bc_size_invalid"
   | "bc_card_does_not_fit_sheet"
   | "bc_quantity_invalid"
-  | "bc_quantity_max";
+  | "bc_quantity_max"
+  | "postcard_pack_whole_sheet"
+  | "postcard_pack_cards";
 
 export interface PostcardBuildInput {
   paperSnapshot: SheetPaperSnapshot;
@@ -583,6 +597,12 @@ export interface PostcardBuildInput {
   options: PostcardOptions;
   customerType: BusinessCardCustomerType;
   settings?: PostcardSettings;
+  /**
+   * «Пакет файлов»: the sheet plan of the pack decides the sheets, and its
+   * cards decide the quantity (Σ copies) and the sides (`sides` / `quantity`
+   * above are then ignored). Null / absent = one design, as ever.
+   */
+  pack?: PostcardPackData | null;
 }
 
 /**
@@ -594,13 +614,19 @@ export function buildPostcardLineData(
   input: PostcardBuildInput,
 ): { ok: true; data: BusinessCardLineData } | { ok: false; code: PostcardBuildError } {
   const settings = input.settings ?? POSTCARD_DEFAULTS;
-  const options = normalizePostcardOptions(input.options);
+  // The request's `postcard` block may carry its pack: it is stored from `input.pack` only.
+  const options = normalizePostcardOptions(withoutPack(input.options));
+  const pack = input.pack ?? null;
+  if (pack && options.wholeSheet) return { ok: false, code: "postcard_pack_whole_sheet" };
+  if (pack && (pack.cards.length < 1 || pack.cards.length > POSTCARD_PACK_MAX_CARDS)) return { ok: false, code: "postcard_pack_cards" };
+  const quantity = pack ? postcardPackPieces(pack.cards) : input.quantity;
+  const sides: BusinessCardSides = pack ? postcardPackSides(pack) : input.sides;
   const inRange = (v: number) => Number.isFinite(v) && v >= POSTCARD_MIN_SIDE_CM && v <= POSTCARD_MAX_SIDE_CM;
   if (!options.wholeSheet && (!inRange(input.trimWidthCm) || !inRange(input.trimHeightCm))) {
     return { ok: false, code: "bc_size_invalid" };
   }
-  if (!Number.isInteger(input.quantity) || input.quantity < 1) return { ok: false, code: "bc_quantity_invalid" };
-  if (input.quantity > POSTCARD_MAX_QUANTITY) return { ok: false, code: "bc_quantity_max" };
+  if (!Number.isInteger(quantity) || quantity < 1) return { ok: false, code: "bc_quantity_invalid" };
+  if (quantity > POSTCARD_MAX_QUANTITY) return { ok: false, code: "bc_quantity_max" };
 
   const a3NativePaper = isA3NativePaper(input.paperSnapshot);
   const { format, layout } = resolvePostcardLayout({
@@ -615,13 +641,15 @@ export function buildPostcardLineData(
   if (layout.cardsPerSheet === 0) return { ok: false, code: "bc_card_does_not_fit_sheet" };
 
   const spec = POSTCARD_SHEET_FORMAT_SPECS[format];
-  const sheetsUsed = sheetsForQuantity(input.quantity, layout.cardsPerSheet);
+  const sheetsUsed = pack
+    ? postcardPackSheetCount(planPostcardPack({ ...pack, perSheet: layout.cardsPerSheet }))
+    : sheetsForQuantity(quantity, layout.cardsPerSheet);
   const pricing = computePostcardPricing({
     paper: input.paperSnapshot,
     sheets: sheetsUsed,
     format,
-    sides: input.sides,
-    quantity: input.quantity,
+    sides,
+    quantity,
     options: { ...options, format },
     customerType: input.customerType,
     settings,
@@ -643,8 +671,8 @@ export function buildPostcardLineData(
     cardTrimWidthCm: trimW,
     cardTrimHeightCm: trimH,
     bleedCm,
-    sides: input.sides,
-    quantity: input.quantity,
+    sides,
+    quantity,
     cardsPerSheet: layout.cardsPerSheet,
     sheetsUsed,
     customerType: input.customerType,
@@ -662,7 +690,7 @@ export function buildPostcardLineData(
     },
     // Average per printed sheet of `format`, all finishing included (informational).
     pricePerSheetMdl: sheetsUsed > 0 ? r2(pricing.totalSellPriceMdl / sheetsUsed) : 0,
-    pricePerCardMdl: r2(pricing.totalSellPriceMdl / input.quantity),
+    pricePerCardMdl: r2(pricing.totalSellPriceMdl / quantity),
     totalSellPriceMdl: pricing.totalSellPriceMdl,
     paperCostMdl,
     avgPaperCostPerSheetSnapshot: costPerSheet,
@@ -682,9 +710,57 @@ export function buildPostcardLineData(
         : {}),
       tierMinPasses: pricing.tierMinPasses,
       breakdown: pricing.breakdown,
+      ...(pack ? { pack: freezePack(pack) } : {}),
     },
   };
   return { ok: true, data };
+}
+
+/** Two-sided as soon as one card has a back (a card without one prints a blank back). */
+export function postcardPackSides(pack: Pick<PostcardPackData, "cards">): BusinessCardSides {
+  return pack.cards.some((c) => c.back != null) ? "two" : "one";
+}
+
+function withoutPack(options: PostcardOptions & { pack?: unknown }): PostcardOptions {
+  const { pack: _pack, ...rest } = options;
+  void _pack;
+  return rest;
+}
+
+/** Only the known fields go into the stored line. */
+function freezePack(pack: PostcardPackData): PostcardPackData {
+  return {
+    separateSets: pack.separateSets,
+    cards: pack.cards.map((c) => ({ front: c.front, back: c.back, copies: c.copies, group: c.group })),
+  };
+}
+
+/**
+ * Plan + price of a «Пакет файлов» in one call, from the very builder the
+ * server saves with: the wizard shows exactly what is stored. For the «смешать
+ * все наборы» comparison call it twice with the other `separateSets`.
+ */
+export function quotePostcardPack(
+  input: Omit<PostcardBuildInput, "sides" | "quantity" | "pack"> & { pack: PostcardPackData },
+):
+  | { ok: true; data: BusinessCardLineData; sheets: PostcardPackSheet[]; sheetsUsed: number; pieces: number; totalMdl: number }
+  | { ok: false; code: PostcardBuildError } {
+  const built = buildPostcardLineData({ ...input, sides: postcardPackSides(input.pack), quantity: postcardPackPieces(input.pack.cards) });
+  if (!built.ok) return built;
+  return {
+    ok: true,
+    data: built.data,
+    sheets: postcardPackSheetsOfLine(built.data),
+    sheetsUsed: built.data.sheetsUsed,
+    pieces: built.data.quantity,
+    totalMdl: built.data.totalSellPriceMdl,
+  };
+}
+
+/** The distinct sheets a stored pack line prints, in print order; empty for a line without a pack. */
+export function postcardPackSheetsOfLine(data: Pick<BusinessCardLineData, "postcard" | "cardsPerSheet">): PostcardPackSheet[] {
+  const pack = data.postcard?.pack;
+  return pack ? planPostcardPack({ ...pack, perSheet: data.cardsPerSheet }) : [];
 }
 
 function cmLabel(v: number): string {
@@ -734,15 +810,25 @@ export function postcardStepsRu(
   if (pc.lamination !== "none") steps.push(`Ламинация ${pc.lamination === "gloss" ? "глянец" : "мат"} (2 стор.): ${sheets}`);
   if (pc.wholeSheet) steps.push("Не резать — клиент режет сам");
   else if (purcell) steps.push(`Резка Purcell: ${sheets}, ${purcellPrint?.perSheet ?? data.cardsPerSheet} на листе`);
-  else steps.push(`Гильотина: ${data.cardsPerSheet} на листе → ${data.quantity} шт`);
+  else {
+    // «Пакет файлов» with sets on their own sheets: the decks must not be mixed after the cut.
+    const bySets = pc.pack?.separateSets === true && new Set(pc.pack.cards.map((c) => c.group)).size > 1;
+    steps.push(`Гильотина: ${data.cardsPerSheet} на листе → ${data.quantity} шт${bySets ? ", наборы не смешивать" : ""}`);
+  }
   if (pc.creaseLines > 0) steps.push(`Биговка: ${pc.creaseLines} ${pc.creaseLines === 1 ? "линия" : "линии"} × ${data.quantity}`);
   if (pc.roundedCorners) steps.push(`Скругление углов: ${data.quantity} шт`);
   return steps;
 }
 
+/** What {@link samePostcardPricing} compares: the options, and for a pack the passes its sheet plan takes. */
+type PostcardPriceDrivers = PostcardOptions & Partial<Pick<PostcardLineInfo, "pack" | "passes">>;
+
 /** Price-driving options of two stored lines are the same (purpose is only a label). */
-export function samePostcardPricing(a: PostcardOptions | undefined | null, b: PostcardOptions | undefined | null): boolean {
+export function samePostcardPricing(a: PostcardPriceDrivers | undefined | null, b: PostcardPriceDrivers | undefined | null): boolean {
   if (!a || !b) return !a && !b;
+  // A pack is priced by the sheets of its plan: other sets or copies may take
+  // more sheets for the same number of cards. File names and sets alone do not count.
+  if ((a.pack || b.pack) && a.passes !== b.passes) return false;
   return (
     a.format === b.format &&
     a.wholeSheet === b.wholeSheet &&

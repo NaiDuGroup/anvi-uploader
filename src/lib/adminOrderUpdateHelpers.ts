@@ -268,6 +268,7 @@ export function buildAdminOrderUpdateLineInputs(
               creaseLines: prevBc.postcard.creaseLines,
               roundedCorners: prevBc.postcard.roundedCorners,
               figuredCut: false,
+              ...(prevBc.postcard.pack ? { pack: prevBc.postcard.pack } : {}),
             }
           : undefined),
       // Flyer lamination: the payload's choice when sent (`null` clears), else the stored one
