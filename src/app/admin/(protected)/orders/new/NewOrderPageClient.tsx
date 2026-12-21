@@ -378,6 +378,7 @@ import {
   stickerLineKaymaMm,
   stickerRoundSheets,
   stickerSheetsForQuantity,
+  type StickerCutMode,
   type StickerSheetSettings,
 } from "@/lib/stickerSheet/stickerSheet";
 import {
@@ -1229,8 +1230,8 @@ function withStickerDraft(
   };
 }
 
-/** The cut a sticker row makes («по форме» / «одним контуром») and its kayma, with today's settings. */
-function stickerDraftCutOf(d: StickerDraft): { mode: "shape" | "outline"; kaymaMm: number } {
+/** The cut a sticker row makes («по форме» / «одним контуром» / «каждую отдельно») and its kayma, with today's settings. */
+function stickerDraftCutOf(d: StickerDraft): { mode: StickerCutMode; kaymaMm: number } {
   const r = stickerCutModeOf({
     shape: d.shape,
     cut: d.cut,
@@ -7749,7 +7750,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   }
 
   /** «Резка» · «Авто» found in the artwork: stored on the draft only when it changes (not a user edit). */
-  function applyStickerAutoCut(slotId: string, resolved: "shape" | "outline", parts: number): void {
+  function applyStickerAutoCut(slotId: string, resolved: StickerCutMode, parts: number): void {
     setAssignBySlot((prev) => {
       const a = prev[slotId];
       if (!a?.sticker || (a.sticker.cutModeResolved === resolved && a.sticker.cutModeParts === parts)) return prev;

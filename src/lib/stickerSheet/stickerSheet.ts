@@ -39,14 +39,19 @@ export const STICKER_SHAPES = ["circle", "rect", "rounded", "contour"] as const;
 export type StickerShape = (typeof STICKER_SHAPES)[number];
 
 /**
- * «Резка» of a «по контуру» sticker: by the shape (inset 0.3 mm, each part on
- * its own), or ONE outline around the whole design with a white border
- * (кайма) outside the artwork — letters stay on one sticker. «auto» picks
- * outline when the artwork has ≥ {@link STICKER_AUTO_OUTLINE_MIN_PARTS} parts.
+ * «Резка» of a «по контуру» sticker:
+ *  - «shape»: by the shape (inset 0.3 mm, parts closer than 1 mm together);
+ *  - «outline»: ONE outline around the whole design with a white border
+ *    (кайма) outside the artwork — letters stay on one sticker;
+ *  - «each»: the artwork is a ready sheet of many stickers — each gets its own
+ *    cut (inset 0.3 mm), however close it is to the next one (prod #12029.2).
+ * «auto» picks «each» for a ready sheet (`readySheet.ts`), else outline when the
+ * artwork has ≥ {@link STICKER_AUTO_OUTLINE_MIN_PARTS} parts, else by the shape.
  */
-export const STICKER_CUT_MODES = ["auto", "shape", "outline"] as const;
+export const STICKER_RESOLVED_CUT_MODES = ["shape", "outline", "each"] as const;
+export type StickerCutMode = (typeof STICKER_RESOLVED_CUT_MODES)[number];
+export const STICKER_CUT_MODES = ["auto", ...STICKER_RESOLVED_CUT_MODES] as const;
 export type StickerCutModeChoice = (typeof STICKER_CUT_MODES)[number];
-export type StickerCutMode = "shape" | "outline";
 export const STICKER_AUTO_OUTLINE_MIN_PARTS = 3;
 /**
  * «Одним контуром»: the design is closed (dilated, then eroded) with this
@@ -61,7 +66,7 @@ export function stickerOutlineCloseRadiusMm(widthMm: number, heightMm: number): 
   return Math.max(1, Math.min(STICKER_OUTLINE_CLOSE_MAX_MM, Math.min(widthMm, heightMm) / 3));
 }
 
-/** The mode an «auto» choice resolves to for an artwork of `parts` separate parts. */
+/** The mode an «auto» choice resolves to for an artwork of `parts` separate parts that is not a ready sheet. */
 export function stickerAutoCutMode(parts: number | null | undefined): StickerCutMode {
   return typeof parts === "number" && parts >= STICKER_AUTO_OUTLINE_MIN_PARTS ? "outline" : "shape";
 }
@@ -585,7 +590,7 @@ export interface StickerSheetLineInfo {
   layoutPage?: "A3" | "A4";
   /** «по контуру» with cut: what was chosen in the wizard (absent on older lines = by shape). */
   cutModeChoice?: StickerCutModeChoice;
-  /** The cut actually made: «outline» = one contour with `kaymaMm` white border outside the art. */
+  /** The cut actually made: «outline» = one contour with `kaymaMm` white border outside the art, «each» = every sticker of a ready sheet. */
   cutMode?: StickerCutMode;
   kaymaMm?: number;
   /** «Пакет файлов»: several designs on the line, each file with its own copies (pieces pooled on the sheets). */
@@ -620,7 +625,9 @@ export function stickerSheetSummaryRu(info: StickerSheetLineInfo): string {
       ? "с резкой"
       : kayma > 0
         ? `резка: одним контуром, кайма ${mm(kayma)} мм${auto}`
-        : `резка: по форме${auto}`;
+        : info.cutMode === "each"
+          ? `резка: каждую наклейку отдельно${auto}`
+          : `резка: по форме${auto}`;
   return [normalizeStickerSheetFormat(info.format) === "A4+" ? "A4+ (2 на A3+)" : info.format, `${STICKER_SHAPE_LABEL_RU[info.shape]} ${size}`, cut].join(" · ");
 }
 
@@ -853,6 +860,8 @@ export interface StickerSheetPreviewData {
   pagePlacements?: StickerSheetLayout["pagePlacements"];
   /** «Одним контуром»: white border outside the artwork (mm). */
   kaymaMm?: number;
+  /** «По контуру» with cut: how it is cut (absent on older lines = by shape). */
+  cutMode?: StickerCutMode;
   /** «Пакет файлов»: several designs pooled over the pages. */
   pooled?: boolean;
   /** Printed A3 pages (A4+: two sheets a page). */
@@ -932,6 +941,7 @@ export function stickerPreviewFromLineData(data: BusinessCardLineData): StickerS
     stickerHeightMm: st.heightMm,
     pagePlacements: layout.pagePlacements,
     ...(layout.kaymaMm > 0 ? { kaymaMm: layout.kaymaMm } : {}),
+    ...(st.shape === "contour" && st.cut && st.cutMode ? { cutMode: st.cutMode } : {}),
     ...(st.pooled ? { pooled: true } : {}),
     pages: stickerPagesForSheets(printed.sheets, format),
   };

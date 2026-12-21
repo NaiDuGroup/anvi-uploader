@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { stickerArtPartsFromRgba, stickerPartsRasterSize, stickerResolvedCutFromParts } from "./artParts";
+import { stickerArtPartsFromRgba, stickerPartsRasterSize, stickerResolvedCut } from "./artParts";
+
+/** Files that are not ready sheets (those: `readySheet.test.ts`). */
+const resolved = (parts: readonly number[]) => stickerResolvedCut(parts.map((p) => ({ parts: p, readySheet: false })));
 
 /** Transparent raster with opaque black rectangles (px). */
 function raster(w: number, h: number, rects: Array<[number, number, number, number]>): Uint8ClampedArray {
@@ -15,7 +18,7 @@ describe("«Резка» · «Авто»: parts of the artwork", () => {
   it("one shape → 1 part → by shape", () => {
     const n = stickerArtPartsFromRgba(raster(200, 100, [[20, 20, 180, 80]]), 200, 100, 100, 50);
     expect(n).toBe(1);
-    expect(stickerResolvedCutFromParts([n]).mode).toBe("shape");
+    expect(resolved([n]).mode).toBe("shape");
   });
 
   it("three letters apart → 3 parts → one outline", () => {
@@ -26,7 +29,7 @@ describe("«Резка» · «Авто»: parts of the artwork", () => {
     ]);
     const n = stickerArtPartsFromRgba(rgba, 200, 100, 100, 50);
     expect(n).toBe(3);
-    expect(stickerResolvedCutFromParts([1, n])).toEqual({ mode: "outline", parts: 3 });
+    expect(resolved([1, n])).toEqual({ mode: "outline", parts: 3 });
   });
 
   it("parts closer than 1 mm count as one", () => {
@@ -46,8 +49,8 @@ describe("«Резка» · «Авто»: parts of the artwork", () => {
   });
 
   it("two parts stay by shape; the long side is scaled to 400 px", () => {
-    expect(stickerResolvedCutFromParts([2, 2]).mode).toBe("shape");
-    expect(stickerResolvedCutFromParts([])).toEqual({ mode: "shape", parts: 1 });
+    expect(resolved([2, 2]).mode).toBe("shape");
+    expect(resolved([])).toEqual({ mode: "shape", parts: 1 });
     expect(stickerPartsRasterSize(4000, 2000)).toEqual({ w: 400, h: 200 });
     expect(stickerPartsRasterSize(300, 120)).toEqual({ w: 300, h: 120 });
   });

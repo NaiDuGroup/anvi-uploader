@@ -26,8 +26,10 @@ import {
 import { stickerPooledPages } from "@/lib/stickerSheet/stickerSheetFiles";
 import {
   STICKER_PARTS_MAX_FILES,
-  stickerArtPartsOfFile,
-  stickerResolvedCutFromParts,
+  stickerArtAnalysisOfFile,
+  stickerArtNeedsOutline,
+  stickerResolvedCut,
+  type StickerArtAnalysis,
 } from "@/lib/stickerSheet/artParts";
 import { stickerDraftSizeIssue, stickerDraftSizeMm, type StickerDraft } from "@/lib/stickerSheet/stickerSheetDraft";
 import { StickerSheetPreview } from "@/components/orders/StickerSheetPreview";
@@ -174,15 +176,17 @@ function Toggle<T extends string | boolean>({
   onChange,
 }: {
   value: T;
-  options: readonly (readonly [T, string])[];
+  /** Value, label and an optional tooltip. */
+  options: readonly (readonly [T, string, string?])[];
   onChange: (v: T) => void;
 }): ReactElement {
   return (
     <div className="flex flex-wrap gap-1">
-      {options.map(([v, label]) => (
+      {options.map(([v, label, title]) => (
         <button
           key={String(v)}
           type="button"
+          title={title}
           aria-pressed={value === v}
           onClick={() => onChange(v)}
           className={cn(
@@ -265,7 +269,7 @@ export function StickerSheetRowFields({
     img.src = artUrl;
   }, [artUrl]);
 
-  // «Резка» · «Авто»: count the parts of the fresh artwork(s) at the ordered size.
+  // «Резка» · «Авто»: what the fresh artwork(s) hold at the ordered size (a ready sheet, separate parts).
   const sizeMm = stickerDraftSizeMm(draft);
   const autoCut = draft.shape === "contour" && draft.cut && draft.cutMode === "auto";
   const analysisFiles = useMemo(
@@ -287,16 +291,16 @@ export function StickerSheetRowFields({
     if (!autoCut || sizeW <= 0 || sizeH <= 0 || analysisFiles.length === 0) return;
     let cancelled = false;
     void (async () => {
-      const parts: number[] = [];
+      const arts: StickerArtAnalysis[] = [];
       for (const f of analysisFiles) {
         if (cancelled) return;
-        const p = await stickerArtPartsOfFile(f, sizeW, sizeH);
-        if (p != null) parts.push(p);
+        const a = await stickerArtAnalysisOfFile(f, sizeW, sizeH);
+        if (a) arts.push(a);
         // One file is enough to decide «одним контуром».
-        if (p != null && p >= 3) break;
+        if (a && stickerArtNeedsOutline(a)) break;
       }
-      if (cancelled || parts.length === 0) return;
-      const r = stickerResolvedCutFromParts(parts);
+      if (cancelled || arts.length === 0) return;
+      const r = stickerResolvedCut(arts);
       onAutoCutRef.current?.(r.mode, r.parts);
     })();
     return () => {
@@ -355,11 +359,13 @@ export function StickerSheetRowFields({
     onChange({ sticker: { ...draft, quantityMode: mode }, copiesStr: nextCopies });
   };
 
-  const cutModes: readonly (readonly [StickerCutModeChoice, string])[] = [
+  const cutModes: readonly (readonly [StickerCutModeChoice, string, string?])[] = [
     ["auto", s.cutModeAuto],
     ["shape", s.cutModeShape],
     ["outline", s.cutModeOutline],
+    ["each", s.cutModeEach, s.cutModeEachHint],
   ];
+  const cutsEach = draft.cutMode === "each" || (draft.cutMode === "auto" && draft.cutModeResolved === "each");
   const pooledPieces = pooled ? pooled.copies.reduce((sum, c) => sum + Math.max(1, c), 0) : 0;
   const applyNamesSize = () => {
     const sz = pooled?.sizeFromNames;
@@ -480,10 +486,10 @@ export function StickerSheetRowFields({
           <Toggle value={draft.cutMode} options={cutModes} onChange={(cutMode) => set({ cutMode })} />
           {draft.cutMode === "auto" && draft.cutModeParts != null ? (
             <p className="mt-1 text-[11px] font-medium text-gray-700">
-              {s.cutModeAutoParts(draft.cutModeParts, draft.cutModeResolved === "outline")}
+              {s.cutModeAutoParts(draft.cutModeParts, draft.cutModeResolved ?? "shape")}
             </p>
           ) : null}
-          <p className="mt-1 text-[10px] leading-snug text-gray-500">{s.cutModeHint(settings.kaymaMm)}</p>
+          <p className="mt-1 text-[10px] leading-snug text-gray-500">{cutsEach ? s.cutModeEachHint : s.cutModeHint(settings.kaymaMm)}</p>
         </div>
       ) : null}
       {pooled ? (
@@ -529,6 +535,7 @@ export function StickerSheetRowFields({
                 sheetHeightCm: layout.sheetHeightCm,
                 pagePlacements: layout.pagePlacements,
                 ...(layout.kaymaMm ? { kaymaMm: layout.kaymaMm } : {}),
+                ...(cutsEach && draft.shape === "contour" && draft.cut ? { cutMode: "each" as const } : {}),
                 ...(pooled ? { pooled: true } : {}),
                 marginMm: settings.marginMm,
                 columns: layout.columns,

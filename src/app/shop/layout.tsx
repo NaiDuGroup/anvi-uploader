@@ -5,6 +5,7 @@ import { CookieBannerSpacer, ShopThirdPartyAnalytics } from "@/components/shop/S
 import { THIRD_PARTY_ON } from "@/lib/storefront/thirdPartyAnalytics";
 import { ShopBottomNav } from "@/components/shop/ShopBottomNav";
 import { CartFullToast } from "@/components/shop/CartFullToast";
+import { ChunkRescue } from "@/components/ChunkRescue";
 import { ApiErrorToasts } from "@/components/ApiErrorToasts";
 import { ShopFooter } from "@/components/shop/ShopFooter";
 import { ShopHeader } from "@/components/shop/ShopHeader";
@@ -49,6 +50,7 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
   const nav = await loadShopNav(lang);
   return (
     <div lang={lang} className={`shop-root ${manrope.variable} flex min-h-screen flex-col pb-20 md:pb-0`}>
+      <ChunkRescue />
       <a
         href="#shop-main"
         className="sr-only z-50 rounded-lg bg-(--ink) px-4 py-2 text-white focus:not-sr-only focus:fixed focus:top-2 focus:left-2"

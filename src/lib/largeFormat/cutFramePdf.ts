@@ -48,6 +48,7 @@ import {
   MARK_CIRCLE_DIAMETER_MM,
   MARK_SQUARE_MM,
   markCentresMm,
+  type LineMm,
 } from "@/lib/cutContour/marks";
 import { BEZIER_K, type PathOp } from "./contourGeometry";
 import type { CutFrame, CutFramePlacement, CutFramePlan } from "./lfCutFrames";
@@ -144,6 +145,8 @@ export interface CutFramePrintPdfInput extends CutFramePdfInput {
   pages?: ReadonlyArray<{ frameIndex: number; label: string }>;
   /** Short grey trim ticks at both page edges at these heights (mm from the top): A4+ halves. */
   trimTicksYMm?: readonly number[];
+  /** Thin grey lines of a page, page mm (guillotine ticks at the corners of ready sticker sheets). */
+  greyLinesMm?: (frameIndex: number) => readonly LineMm[];
 }
 
 /** Trim tick length at the page edge (mm). */
@@ -272,17 +275,19 @@ export async function buildCutFramePrintPdf(input: CutFramePrintPdfInput): Promi
 
     // Registration marks: yellow square under a black circle, no stroke.
     if (input.marks !== false) ops.push(...registrationMarkOperators(plan.frameWidthMm, H));
-    // A4+ halves: short grey ticks at the page edges where the sheet is cut apart.
-    if (input.trimTicksYMm && input.trimTicksYMm.length > 0) {
-      const tick: PDFOperator[] = [];
-      for (const y of input.trimTicksYMm) {
-        tick.push(
-          ...pathOperators([{ op: "M", x: 0, y }, { op: "L", x: TRIM_TICK_MM, y }], H),
-          stroke(),
-          ...pathOperators([{ op: "M", x: plan.frameWidthMm - TRIM_TICK_MM, y }, { op: "L", x: plan.frameWidthMm, y }], H),
-          stroke(),
-        );
-      }
+    // A4+ halves: short grey ticks at the page edges where the sheet is cut apart. Ready sheets: at their corners.
+    const grey: LineMm[] = [
+      ...(input.trimTicksYMm ?? []).flatMap((y) => [
+        { x0: 0, y0: y, x1: TRIM_TICK_MM, y1: y },
+        { x0: plan.frameWidthMm - TRIM_TICK_MM, y0: y, x1: plan.frameWidthMm, y1: y },
+      ]),
+      ...(input.greyLinesMm?.(frameIndex) ?? []),
+    ];
+    if (grey.length > 0) {
+      const tick = grey.flatMap((l) => [
+        ...pathOperators([{ op: "M", x: l.x0, y: l.y0 }, { op: "L", x: l.x1, y: l.y1 }], H),
+        stroke(),
+      ]);
       ops.push(pushGraphicsState(), setStrokingRgbColor(0.6, 0.6, 0.6), setLineWidth(0.5), ...tick, popGraphicsState());
     }
     page.pushOperators(...ops);

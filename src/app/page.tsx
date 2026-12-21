@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getCustomerSessionUser } from "@/lib/auth";
 import { toOrderContactInfo } from "@/lib/studioInfo/orderContact";
 import { resolveStudioInfo } from "@/lib/studioInfo/studioInfo";
+import { ChunkRescue } from "@/components/ChunkRescue";
 import HomePageClient from "./HomePageClient";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export default async function Page() {
   const companyLogoSrc = resolveCompanyLogoImgSrc(profile.logoPath);
   return (
     <>
+      <ChunkRescue />
       <HomePageClient
         showPublicCabinetLoginCta={showPublicCabinetLoginCta}
         companyLogoSrc={companyLogoSrc}

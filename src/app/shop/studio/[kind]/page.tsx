@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CatalogError } from "@/components/shop/CatalogError";
-import { StudioShop, type StudioCrossSellProduct } from "@/components/shop/studio/StudioShop";
+import type { StudioCrossSellProduct } from "@/components/shop/studio/StudioShop";
+import { StudioShopLazy } from "@/components/shop/studio/StudioShopLazy";
 import type { StudioAlsoProduct } from "@/components/shop/studio/StudioAdded";
 import { EDITOR_FONT_VARIABLE_CLASSES } from "@/lib/editor/editorNextFonts";
 import { tryLoadShopCatalog } from "@/lib/storefront/catalog";
@@ -97,7 +98,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
     // Not a catalog item: the one business-card product (packs priced by `businessCards.ts`).
     return (
       <main data-studio-fonts className={EDITOR_FONT_VARIABLE_CLASSES.join(" ")}>
-        <StudioShop
+        <StudioShopLazy
           kind="card"
           product={shopBusinessCardProduct(lang)}
           variantId={null}
@@ -114,7 +115,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
     // Not a catalog item either: the print-shop flyer product (formats / papers / packs priced by `printShop/pricing.ts`).
     return (
       <main data-studio-fonts className={EDITOR_FONT_VARIABLE_CLASSES.join(" ")}>
-        <StudioShop
+        <StudioShopLazy
           kind="flyer"
           product={flyerShopProduct(lang)}
           variantId={null}
@@ -151,7 +152,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
     const pricing = await loadApparelPricing(picked);
     return (
       <main data-studio-fonts className={EDITOR_FONT_VARIABLE_CLASSES.join(" ")}>
-        <StudioShop
+        <StudioShopLazy
           kind="apparel"
           product={picked}
           variantId={null}
@@ -180,7 +181,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
   }
   return (
     <main data-studio-fonts className={EDITOR_FONT_VARIABLE_CLASSES.join(" ")}>
-      <StudioShop
+      <StudioShopLazy
         kind={kind}
         product={product}
         variantId={one(sp.variant, 64)}

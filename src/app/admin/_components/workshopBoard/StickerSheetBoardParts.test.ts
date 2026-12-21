@@ -35,6 +35,8 @@ describe("sticker board preview cache key", () => {
       { cut: false },
       { marginMm: 7 },
       { gapCm: 0.4 },
+      { cutMode: "shape" as const },
+      { cutMode: "each" as const },
     ]) {
       expect(stickerPreviewCacheKey("l", "f", { ...base, ...patch }), JSON.stringify(patch)).not.toBe(k);
     }

@@ -299,6 +299,36 @@ test("the visitor's words stay his and go when he wipes them; a text left as the
   await expect(page.locator("[data-studio-not-printed]")).toContainText("Ваш текст здесь");
 });
 
+/** The editor's code as asked for the usual way is never answered; `again`: asked for the other way it is. Production builds only (`watchChunks`). */
+async function hangEditor(page: Page, again: () => boolean) {
+  await page.route(/_next\/static\/chunks\/.*\.js/, async (route) => {
+    if (route.request().url().includes("again=") && again()) await route.continue();
+  });
+}
+
+test("the editor's code hangs: the step opens by itself", async ({ page }) => {
+  await page.goto("/mug", { waitUntil: "load" });
+  await page.locator(`[data-walkin-model="sku-${SKU.toLowerCase()}"]`).tap();
+  await hangEditor(page, () => true);
+  await next(page).tap();
+  await expect(page.locator("[data-studio-start-name]")).toBeVisible({ timeout: 18_000 });
+  await expect(page.locator("[data-lazy-late]")).toHaveCount(0);
+});
+
+test("the editor's code does not come at all: a message, and its button opens the step with the model chosen", async ({ page }) => {
+  test.setTimeout(90_000);
+  let online = false;
+  await page.goto("/mug", { waitUntil: "load" });
+  await page.locator(`[data-walkin-model="sku-${SKU.toLowerCase()}"]`).tap();
+  await hangEditor(page, () => online);
+  await next(page).tap();
+  await expect(page.locator("[data-lazy-late]")).toContainText("Редактор загружается дольше обычного", { timeout: 30_000 });
+  online = true;
+  await page.getByRole("button", { name: "Обновить" }).tap();
+  await expect(page.locator("[data-studio-start-name]")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("Кружка e2e").first()).toBeVisible();
+});
+
 test.describe("a 320 px phone", () => {
   test.use({ viewport: { width: 320, height: 640 } });
   for (const [lang, wide] of [["ru", false], ["ro", false], ["en", false], ["ru", true]] as const) {

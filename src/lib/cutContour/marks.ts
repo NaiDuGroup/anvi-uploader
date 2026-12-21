@@ -25,6 +25,14 @@ export interface RectMm {
   y1: number;
 }
 
+/** A line on a page (mm, top-left origin). */
+export interface LineMm {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 /** Mark centres (mm, top-left origin) of a `widthMm × heightMm` page. */
 export function markCentresMm(widthMm: number, heightMm: number): Array<{ x: number; y: number }> {
   const d = MARK_CENTRE_FROM_EDGE_MM;
