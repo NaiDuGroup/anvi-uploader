@@ -72,12 +72,23 @@ describe("the exception price", () => {
     expect(run(4).totalMdl).toBe(40);
   });
 
-  it("lamination, creasing and corners on top, as the formula adds them (lamination per A4+ sheet)", () => {
-    // 50 A5 = 25 A4+ sheets: matte 25 a sheet = 625; gloss 15 = 375.
+  it("lamination by the price list's pouch per piece (as the shop sold them); creasing and corners as the formula", () => {
+    // 50 A5: matte 20 a piece = 1000 → 500 + 1000; gloss 10 a piece → 1000.
     const matte = run(50, { finishing: { lamination: "matte" } });
-    expect(matte.laminationMdl).toBe(625);
-    expect(matte.totalMdl).toBe(1125);
-    expect(run(50, { finishing: { lamination: "gloss" } }).totalMdl).toBe(875);
+    expect(matte.laminationMdl).toBe(1000);
+    expect(matte.totalMdl).toBe(1500);
+    expect(run(50, { finishing: { lamination: "gloss" } }).totalMdl).toBe(1000);
+    // The smallest pouch the piece fits, either way round: A6 5 / 10, 12 × 17 → A5, A4, A3.
+    expect(run(50, { trimWidthCm: 10.5, trimHeightCm: 14.8, finishing: { lamination: "gloss" } }).laminationMdl).toBe(250);
+    expect(run(50, { trimWidthCm: 14.8, trimHeightCm: 10.5, finishing: { lamination: "matte" } }).laminationMdl).toBe(500);
+    expect(run(10, { trimWidthCm: 12, trimHeightCm: 17, finishing: { lamination: "gloss" } }).laminationMdl).toBe(100);
+    expect(run(10, { trimWidthCm: 21, trimHeightCm: 29.7, finishing: { lamination: "matte" } }).laminationMdl).toBe(250);
+    expect(run(10, { trimWidthCm: 42, trimHeightCm: 29.7, finishing: { lamination: "matte" } }).laminationMdl).toBe(350);
+    // Larger than the A3 pouch and laminated: no exception, the formula.
+    const big = run(10, { trimWidthCm: 30, trimHeightCm: 42, finishing: { lamination: "matte" } });
+    expect(big.exception).toBeNull();
+    expect(big.totalMdl).toBe(run(10, { trimWidthCm: 30, trimHeightCm: 42, finishing: { lamination: "matte" }, priceItem: null }).totalMdl);
+    expect(run(10, { trimWidthCm: 30, trimHeightCm: 42 }).totalMdl).toBe(100);
     // Crease 1 lei a line a piece (at least 20), corners 0.5 a piece; nothing rounded.
     expect(run(30, { finishing: { creaseLines: 1 } }).totalMdl).toBe(330);
     expect(run(5, { finishing: { creaseLines: 1 } }).totalMdl).toBe(70);
@@ -114,14 +125,15 @@ describe("dealers", () => {
     expect(run(50, { customerType: "dealer", settings }).totalMdl).toBe(350);
     expect(run(50, { customerType: "dealer", sides: "two", settings }).totalMdl).toBe(900);
     expect(run(1, { customerType: "dealer", settings }).totalMdl).toBe(20);
-    // Dealer lamination rates on top: 25 sheets × 16.
-    expect(run(50, { customerType: "dealer", settings, finishing: { lamination: "matte" } }).totalMdl).toBe(750);
+    // No dealer pouch rate: the same 20 a piece for A5 matte.
+    expect(run(50, { customerType: "dealer", settings, finishing: { lamination: "matte" } }).totalMdl).toBe(1350);
   });
 
   it("a dealer price for one side only: two sides stay on the formula", () => {
     const settings = withRows([{ item: "menu", retailOneMdl: 10, retailTwoMdl: 25, dealerOneMdl: 6, dealerTwoMdl: null }]);
-    expect(sheetPriceException({ priceItem: "menu", customerType: "dealer", sides: "one", paper: HEAVY, settings })).toEqual({ item: "menu", perPieceMdl: 6 });
-    expect(sheetPriceException({ priceItem: "menu", customerType: "dealer", sides: "two", paper: HEAVY, settings })).toBeNull();
+    const at = { trimWidthCm: 14.8, trimHeightCm: 21, paper: HEAVY, settings, customerType: "dealer" as const, priceItem: "menu" };
+    expect(sheetPriceException({ ...at, sides: "one" })).toEqual({ item: "menu", perPieceMdl: 6 });
+    expect(sheetPriceException({ ...at, sides: "two" })).toBeNull();
   });
 });
 

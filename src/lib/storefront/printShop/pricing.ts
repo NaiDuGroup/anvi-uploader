@@ -181,7 +181,7 @@ export interface PsPrice {
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
-/** Pouch lamination price per piece (fixed-price products: calendars) for a finish, or null when not offered. */
+/** Pouch lamination price per piece (fixed-price products: calendars; invitations / menus get theirs from the engine) for a finish, or null when not offered. */
 export function psLaminationPerPiece(p: PsProduct, f: PsFormat, finish: PsLamination): number | null {
   if (!p.lamination?.finishes.includes(finish) || !f.laminationSize) return null;
   return p.lamination.override?.[finish] ?? PS_LAMINATION_MDL[f.laminationSize][finish];

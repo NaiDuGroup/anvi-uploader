@@ -2212,7 +2212,7 @@ function bcStoredFor(
       st.postcardKey != null &&
       st.postcardKey === postcardPricingKey(a.postcard) &&
       (a.cardPackLocked || st.packSheets === packSheets) &&
-      postcardSamePriceItem(a, st);
+      postcardSamePriceItem(a, st, trim);
     return same ? st : null;
   }
   if (a.productType === "flyer") return (st.flyerLamination ?? "none") === (a.flyerLamination ?? "none") ? st : null;
@@ -2223,7 +2223,11 @@ function bcStoredFor(
  * The purpose is only a label while neither the stored line nor the row is
  * priced by «Исключения из формулы» (the server's `keepStoredSheetLinePricing`).
  */
-function postcardSamePriceItem(a: SlotAssign, st: BcStoredPricing): boolean {
+function postcardSamePriceItem(
+  a: SlotAssign,
+  st: BcStoredPricing,
+  trim: { trimWidthCm: number; trimHeightCm: number },
+): boolean {
   const purpose = a.postcard?.purpose;
   if (st.postcardPurpose == null || purpose == null || purpose === st.postcardPurpose) return true;
   const now = sheetPriceException({
@@ -2235,6 +2239,8 @@ function postcardSamePriceItem(a: SlotAssign, st: BcStoredPricing): boolean {
       ? { retailPricePerSheet: 0, dealerPricePerSheet: 0, sheetWidthCm: 32, sheetHeightCm: 45 }
       : { retailPricePerSheet: 0, dealerPricePerSheet: 0 },
     settings: wizardPostcardSettings,
+    ...trim,
+    finishing: { lamination: a.postcard?.lamination ?? "none" },
   });
   return !st.exception && !now;
 }

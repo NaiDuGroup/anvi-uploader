@@ -1,4 +1,5 @@
 import type { Localized } from "../i18n";
+import { POUCH_LAMINATION_MDL } from "@/lib/sheetProduct/pouchLamination";
 
 /**
  * «Tipografie» — the storefront print shop (Ricoh Pro C5200s, sheets A4+
@@ -52,19 +53,19 @@ export type PsLamination = "gloss" | "matte";
 export const PS_LAMINATIONS: readonly PsLamination[] = ["gloss", "matte"];
 
 /**
- * Lamination (pouch, per finished piece) of the fixed-price products
- * (calendars) — price list page 8 «Laminare (luci/mat)»:
- * A6 5/10 · A5 10/20 · A4 15/25 (A3 25/35 not offered: no SRA3). Flyers,
- * postcards, invitations and menus laminate per printed A4+ sheet by their
- * engine (owner 2026-12-15; invitations and menus since 2026-12-21, as the
- * staff wizard). `laminationSize` still says which formats may be laminated.
+ * Lamination (pouch, per finished piece) — price list page 8 «Laminare
+ * (luci/mat)»: A6 5/10 · A5 10/20 · A4 15/25 (`sheetProduct/pouchLamination.ts`,
+ * which also has A3 25/35, not offered here: no SRA3). Calendars, and
+ * invitations and menus (sold by «Исключения из формулы», owner 2026-12-21:
+ * kept as the shop always sold them, the same in the staff wizard). Flyers and
+ * postcards laminate per printed A4+ sheet by their engine (owner 2026-12-15).
  * ⚠ ASSUMPTION (open question 14): the two numbers are gloss / matte, as the
  * heading «LUCI/MAT» reads (not 80 / 150 µm).
  */
 export const PS_LAMINATION_MDL: Readonly<Record<"A6" | "A5" | "A4", Record<PsLamination, number>>> = {
-  A6: { gloss: 5, matte: 10 },
-  A5: { gloss: 10, matte: 20 },
-  A4: { gloss: 15, matte: 25 },
+  A6: POUCH_LAMINATION_MDL.A6,
+  A5: POUCH_LAMINATION_MDL.A5,
+  A4: POUCH_LAMINATION_MDL.A4,
 };
 export type PsLaminationSize = keyof typeof PS_LAMINATION_MDL;
 
