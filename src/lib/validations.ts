@@ -28,6 +28,7 @@ import {
 import { FLYER_MAX_QUANTITY } from "@/lib/flyer/flyerConstants";
 import {
   STICKER_CUT_MODES,
+  STICKER_RESOLVED_CUT_MODES,
   STICKER_MAX_SIDE_MM,
   STICKER_MIN_SIDE_MM,
   STICKER_QUANTITY_MODES,
@@ -431,7 +432,7 @@ export const stickerLineInputSchema = z.object({
   /** «Резка» of a «по контуру» sticker; absent = «auto». */
   cutMode: z.enum(STICKER_CUT_MODES).optional(),
   /** What «auto» resolved to from the artwork(s) in the wizard. */
-  cutModeResolved: z.enum(["shape", "outline"]).optional(),
+  cutModeResolved: z.enum(STICKER_RESOLVED_CUT_MODES).optional(),
   /** «Пакет файлов»: several designs, each file with its own copies; quantity = Σ copies. */
   pooled: z.boolean().optional(),
 });

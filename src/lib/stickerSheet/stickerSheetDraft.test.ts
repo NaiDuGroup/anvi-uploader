@@ -91,6 +91,21 @@ describe("«Резка» and «Пакет файлов» ↔ line data", () => {
     expect([shape.cutMode, shape.cutModeResolved, shape.pooled]).toEqual(["shape", "shape", undefined]);
   });
 
+  it("«каждую отдельно»: chosen by hand or found by «Авто», saved and reopened as it was", () => {
+    const trim = { trimWidthCm: 14.8, trimHeightCm: 21 };
+    const size = { widthMm: 148, heightMm: 210 };
+    const byHand = stickerDraftFromLineData(build({ ...size, cutModeChoice: "each" }))!;
+    expect([byHand.cutMode, byHand.cutModeResolved]).toEqual(["each", "each"]);
+    const input = stickerDraftLineInput(byHand, trim);
+    expect(input).toMatchObject({ cutMode: "each" });
+    expect(stickerLineInputSchema.safeParse(input).data).toMatchObject({ cutMode: "each" });
+    const auto = stickerDraftFromLineData(build({ ...size, cutModeChoice: "auto", cutModeResolved: "each" }))!;
+    expect(stickerLineInputSchema.safeParse(stickerDraftLineInput(auto, trim)).data).toMatchObject({ cutMode: "auto", cutModeResolved: "each" });
+    // An order saved with one outline, switched by hand in the edit wizard.
+    const outline = stickerDraftFromLineData(build({ ...size, cutModeChoice: "auto", cutModeResolved: "outline" }))!;
+    expect(stickerDraftLineInput({ ...outline, cutMode: "each" }, trim)).toMatchObject({ cutMode: "each" });
+  });
+
   it("a line saved before «Резка» keeps cutting by shape", () => {
     const data = build({});
     const st = { ...data.stickerSheet! };

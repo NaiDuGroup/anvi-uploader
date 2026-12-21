@@ -54,7 +54,7 @@ export function stickerDraftFromLineData(data: BusinessCardLineData): StickerDra
     format: normalizeStickerSheetFormat(st.format) ?? "A3+",
     quantityMode: st.pooled ? "pieces" : st.quantityMode,
     // Lines saved before «Резка» have no choice: they keep the cut by shape.
-    cutMode: st.cutModeChoice ?? (st.cutMode === "outline" ? "outline" : "shape"),
+    cutMode: st.cutModeChoice ?? st.cutMode ?? "shape",
     cutModeResolved: st.cutMode ?? null,
     ...(st.pooled ? { pooled: true } : {}),
   };

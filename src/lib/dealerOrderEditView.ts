@@ -107,7 +107,7 @@ export function dealerEditLargeFormatLineData(raw: unknown): Json | null {
 
 /** What `postcardDraftFromLineData` / `stickerDraftFromLineData` read: the options as chosen, no rates, passes or breakdown. */
 const POSTCARD_OPTION_KEYS = ["purpose", "format", "wholeSheet", "lamination", "creaseLines", "roundedCorners", "figuredCut"] as const;
-const STICKER_OPTION_KEYS = ["shape", "widthMm", "heightMm", "cut", "format", "quantityMode"] as const;
+const STICKER_OPTION_KEYS = ["shape", "widthMm", "heightMm", "cut", "format", "quantityMode", "cutModeChoice", "cutMode", "kaymaMm"] as const;
 
 /**
  * «Пакет файлов» made by the staff: the dealer's wizard shows it read-only and

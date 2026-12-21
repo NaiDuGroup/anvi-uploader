@@ -1,12 +1,16 @@
 /**
- * «Резка» · «Авто» of a «по контуру» sticker: how many separate parts the
- * artwork has (parts closer than 1 mm count as one — the trace merges them).
- * Three or more → «одним контуром с белой каймой» (letters stay on one
- * sticker), else «по форме». Runs in the browser on a small copy of the
- * artwork (≤ {@link STICKER_PARTS_MAX_PX} px long side).
+ * «Резка» · «Авто» of a «по контуру» sticker: is it a ready sheet of many
+ * stickers (`readySheet.ts`) → «каждую наклейку отдельно»; else how many
+ * separate parts the artwork has (parts closer than 1 mm count as one — the
+ * trace merges them). Three or more → «одним контуром с белой каймой»
+ * (letters stay on one sticker), else «по форме». Runs in the browser on a
+ * small copy of the artwork (≤ {@link STICKER_PARTS_MAX_PX} px long side; a
+ * ready sheet is recognised on a finer one).
  */
 import { traceRgbaRaster } from "@/lib/cutContour/trace";
-import { stickerAutoCutMode, type StickerCutMode } from "./stickerSheet";
+import { isCutArtworkSwapped } from "@/lib/sheetProduct/sheetArtworkPlacement";
+import { READY_SHEET_MAX_PX, READY_SHEET_MIN_PAGE_MM, readySheetStickers } from "./readySheet";
+import { STICKER_AUTO_OUTLINE_MIN_PARTS, stickerAutoCutMode, type StickerCutMode } from "./stickerSheet";
 
 /** Long side of the raster the parts are counted on. */
 export const STICKER_PARTS_MAX_PX = 400;
@@ -28,10 +32,30 @@ export function stickerArtPartsFromRgba(
   return r.ok ? Math.max(1, r.contours.edge.length) : 1;
 }
 
-/** Cut a line resolves to from the parts of its file(s): any file with ≥ 3 parts → one outline. */
-export function stickerResolvedCutFromParts(parts: readonly number[]): { mode: StickerCutMode; parts: number } {
-  const most = parts.reduce((m, p) => Math.max(m, p), 1);
-  return { mode: stickerAutoCutMode(most), parts: most };
+/** What «Авто» found in one file. */
+export interface StickerArtAnalysis {
+  /** Separate parts (≥ 1); of a ready sheet — its stickers. */
+  parts: number;
+  /** The file is a ready sheet of separate stickers. */
+  readySheet: boolean;
+}
+
+/** One sticker of several parts (a word, a logo with dots): decides «одним контуром» for the whole line. */
+export function stickerArtNeedsOutline(a: StickerArtAnalysis): boolean {
+  return !a.readySheet && a.parts >= STICKER_AUTO_OUTLINE_MIN_PARTS;
+}
+
+/**
+ * Cut a line resolves to from what its file(s) hold: any design of ≥ 3 parts
+ * → one outline (a word must not fall apart into letters); else any ready
+ * sheet → each sticker on its own; else by the shape.
+ */
+export function stickerResolvedCut(arts: readonly StickerArtAnalysis[]): { mode: StickerCutMode; parts: number } {
+  const most = (list: readonly StickerArtAnalysis[]) => list.reduce((m, a) => Math.max(m, a.parts), 1);
+  const single = most(arts.filter((a) => !a.readySheet));
+  const sheets = arts.filter((a) => a.readySheet);
+  if (sheets.length > 0 && !arts.some(stickerArtNeedsOutline)) return { mode: "each", parts: most(sheets) };
+  return { mode: stickerAutoCutMode(single), parts: single };
 }
 
 /** Scaled size so the long side is at most `maxPx` (never upscaled). */
@@ -41,24 +65,39 @@ export function stickerPartsRasterSize(w: number, h: number, maxPx = STICKER_PAR
 }
 
 /**
- * Browser only: parts of an image File at the ordered size; null for a file
+ * What a freshly picked file holds, analysed in the browser; null for a file
  * that is not a raster image the browser can decode (PDF, TIFF…).
  */
-export async function stickerArtPartsOfFile(file: File, widthMm: number, heightMm: number): Promise<number | null> {
+export async function stickerArtAnalysisOfFile(file: File, widthMm: number, heightMm: number): Promise<StickerArtAnalysis | null> {
   if (!/^image\/(png|jpeg|webp|gif)$/i.test(file.type)) return null;
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null;
   let bmp: ImageBitmap | null = null;
   try {
     bmp = await createImageBitmap(file);
-    const { w, h } = stickerPartsRasterSize(bmp.width, bmp.height);
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.drawImage(bmp, 0, 0, w, h);
-    const data = ctx.getImageData(0, 0, w, h).data;
-    return stickerArtPartsFromRgba(data, w, h, widthMm, heightMm, file.type !== "image/jpeg");
+    const image = bmp;
+    const raster = (maxPx: number): { data: Uint8ClampedArray; w: number; h: number } | null => {
+      const { w, h } = stickerPartsRasterSize(image.width, image.height, maxPx);
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(image, 0, 0, w, h);
+      return { data: ctx.getImageData(0, 0, w, h).data, w, h };
+    };
+    if (Math.max(widthMm, heightMm) >= READY_SHEET_MIN_PAGE_MM) {
+      const fine = raster(READY_SHEET_MAX_PX);
+      // A sheet stored the other way round than the ordered size is measured as it is stored.
+      const [wMm, hMm] = isCutArtworkSwapped(image.width, image.height, widthMm, heightMm) ? [heightMm, widthMm] : [widthMm, heightMm];
+      const stickers = fine && readySheetStickers(new Uint8Array(fine.data.buffer), fine.w, fine.h, wMm, hMm);
+      if (stickers) return { parts: stickers, readySheet: true };
+    }
+    const small = raster(STICKER_PARTS_MAX_PX);
+    if (!small) return null;
+    return {
+      parts: stickerArtPartsFromRgba(small.data, small.w, small.h, widthMm, heightMm, file.type !== "image/jpeg"),
+      readySheet: false,
+    };
   } catch {
     return null;
   } finally {

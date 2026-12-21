@@ -66,4 +66,13 @@ describe("StickerSheetPreview artwork placement", () => {
     expect(img).toContain('width="104"');
     expect(img).toContain('transform="translate(10 20)"');
   });
+
+  it("a ready sheet («каждую отдельно») has no cut line around its edge until the traced cuts are known", () => {
+    const svg = (over: Partial<StickerSheetPreviewData>, cutPathD?: string) =>
+      renderToStaticMarkup(createElement(StickerSheetPreview, { data: slot({ shape: "contour", cut: true, ...over }), cutPathD }));
+    const RED = "#e11d48";
+    expect(svg({})).toContain(RED);
+    expect(svg({ cutMode: "each" })).not.toContain(RED);
+    expect(svg({ cutMode: "each" }, "M1 1L9 1L9 9Z")).toContain(RED);
+  });
 });
