@@ -25,6 +25,7 @@ import {
   psWholeSheetOffer,
   type PsArtworkCheck,
   type PsFit,
+  type PsPriceContext,
   type PsQuoteLine,
   type PsZone,
 } from "@/lib/storefront/printShop/pricing";
@@ -129,13 +130,22 @@ function revokeBlob(url: string | null | undefined): void {
  * size / quality check, a preview with the cut line and safe zone, a
  * template and the live price (server quote). With `editId` it edits that cart line.
  */
-export function PrintShopView({ productId, editId = null }: { productId: PsProductId; editId?: string | null }) {
+export function PrintShopView({
+  productId,
+  editId = null,
+  priceCtx,
+}: {
+  productId: PsProductId;
+  editId?: string | null;
+  /** The database's price settings for the first paint (the live quote is the server's); absent = the code defaults. */
+  priceCtx?: PsPriceContext;
+}) {
   const product = psProduct(productId)!;
   const lines = useCart();
   const hydrated = useHydrated();
   const editLine: CartLine | null =
     editId && hydrated ? (lines.find((l) => l.id === editId && l.slug === product.slug) ?? null) : null;
-  return <PrintShopEditor key={editLine?.id ?? "new"} product={product} editLine={editLine} />;
+  return <PrintShopEditor key={editLine?.id ?? "new"} product={product} editLine={editLine} priceCtx={priceCtx} />;
 }
 
 function initialFaces(editLine: CartLine | null): Record<PsZone, FaceState | null> {
@@ -153,7 +163,7 @@ function choiceClass(active: boolean): string {
   }`;
 }
 
-function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: CartLine | null }) {
+function PrintShopEditor({ product, editLine, priceCtx }: { product: PsProduct; editLine: CartLine | null; priceCtx?: PsPriceContext }) {
   const { lang, href, paymentLive, payOnDelivery, t: shopTr } = useShopLang();
   const t: PsT = useMemo(() => psT(lang), [lang]);
   const router = useRouter();
@@ -207,15 +217,15 @@ function PrintShopEditor({ product, editLine }: { product: PsProduct; editLine: 
     [product, format.id, paper, sides, pack, lam, cut, lineFit],
   );
   const quote = useLiveQuote(quoteLine as ShopQuoteLine, lang);
-  const local = psLinePrice(quoteLine);
+  const local = psLinePrice(quoteLine, priceCtx);
   // The run rounded up to whole sheets for the same price (the engine prices whole sheets).
-  const offer = psWholeSheetOffer(quoteLine);
+  const offer = psWholeSheetOffer(quoteLine, priceCtx);
   /** The line's total with a lamination finish minus without (flyers and postcards: per printed sheet; other products: pouch per piece). */
   const lamExtra = (l: PsLamination): number | null => {
     const { lamination: _drop, ...plain } = quoteLine;
     void _drop;
-    const a = psLinePrice({ ...plain, lamination: l })?.total;
-    const b = psLinePrice(plain)?.total;
+    const a = psLinePrice({ ...plain, lamination: l }, priceCtx)?.total;
+    const b = psLinePrice(plain, priceCtx)?.total;
     return a != null && b != null ? a - b : null;
   };
   const total: number | null = quote.status === "done" ? (quote.line.ok ? quote.line.total : null) : (local?.total ?? null);

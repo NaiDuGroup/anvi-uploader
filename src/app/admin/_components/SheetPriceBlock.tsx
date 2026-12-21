@@ -11,7 +11,8 @@ const r2 = (n: number): number => Math.round(n * 100) / 100;
  * Price of a cut sheet product in the order form (business cards, postcards,
  * flyers). Everybody sees the total and the price per piece; the staff also
  * get one plain line of what it is made of («20 листов A3+ · печать 350 ·
- * резка 8,4»), the paper balance and, as `preview`, the sheet.
+ * резка 8,4», or «Цена по исключению: 10 лей / шт.» and a note for a line of
+ * «Исключения из формулы»), the paper balance and, as `preview`, the sheet.
  */
 export function SheetPriceBlock({
   totalMdl,
@@ -52,11 +53,12 @@ export function SheetPriceBlock({
   const s = t.admin.sheetPrice;
   const cur = t.admin.currency;
   const total = manualTotalMdl ?? (priced ? totalMdl : null);
+  const exception = pricing?.exception ?? null;
   const parts =
     pricing && priced && manualTotalMdl == null
       ? [
           s.sheets(pricing.sheets, pricing.format),
-          s.print(s.num(r2(pricing.printMdl))),
+          exception ? s.exception(s.num(exception.perPieceMdl)) : s.print(s.num(r2(pricing.printMdl))),
           pricing.cutMdl > 0 ? s.cut(s.num(r2(pricing.cutMdl))) : null,
           pricing.laminationMdl > 0 ? s.lamination(s.num(r2(pricing.laminationMdl))) : null,
           pricing.creaseMdl > 0 ? s.crease(s.num(r2(pricing.creaseMdl))) : null,
@@ -96,6 +98,11 @@ export function SheetPriceBlock({
             <p className="tabular-nums text-gray-600" data-testid="sheet-price-parts">
               {parts.join(" · ")}
             </p>
+            {exception && manualTotalMdl == null ? (
+              <p className="text-[10px] font-medium text-violet-800" data-testid="sheet-price-exception">
+                {s.exceptionNote}
+              </p>
+            ) : null}
             {note}
             {stock ? (
               <p className={cn("text-[10px]", stock.have < stock.need ? "font-medium text-red-700" : "text-gray-500")}>

@@ -163,14 +163,20 @@ export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
  * it on save (`keepStoredSheetLinePricing`). Null for a «ручная цена» line
  * (`studioPrice` carries that one) and for a line stored without figures.
  */
-export function dealerEditSheetSoldPrice(raw: unknown): { totalMdl: number; perSheetMdl: number } | null {
+export function dealerEditSheetSoldPrice(
+  raw: unknown,
+): { totalMdl: number; perSheetMdl: number; exception?: { item: string; perPieceMdl: number } } | null {
   const d = obj(raw);
   if (!d || storedManualSheetLineTotalMdl(d as { manualTotalSellPriceMdl?: number }) != null) return null;
   const money = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const totalMdl = money(d.totalSellPriceMdl);
   const perSheetMdl = money(d.pricePerSheetMdl);
   if (totalMdl == null || perSheetMdl == null) return null;
-  return { totalMdl, perSheetMdl };
+  // Sold by «Исключения из формулы» (the dealer's own price per piece): another purpose re-prices it.
+  const ex = obj(obj(d.sheetPricing)?.exception);
+  const exPer = money(ex?.perPieceMdl);
+  const exception = ex && typeof ex.item === "string" && exPer != null ? { item: ex.item, perPieceMdl: exPer } : null;
+  return { totalMdl, perSheetMdl, ...(exception ? { exception } : {}) };
 }
 
 /**

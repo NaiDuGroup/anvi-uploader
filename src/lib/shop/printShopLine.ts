@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 import { sheetPaperGsm } from "@/lib/businessCard/defaultSheetPaper";
 import { psFormat, psProduct, type PsFormat, type PsProduct } from "@/lib/storefront/printShop/config";
-import { psLinePrice, type PsPrice, type PsPriceContext, type PsQuoteLine } from "@/lib/storefront/printShop/pricing";
+import { PS_DEFAULT_PRICE_CONTEXT, psLinePrice, type PsPrice, type PsPriceContext, type PsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import { getOrCreateAccountingSettings } from "@/lib/accounting/accountingSettings";
 import { parsePostcardSettings } from "@/lib/postcard/postcard";
 import { psFinishingRu } from "@/lib/storefront/printShop/text";
@@ -70,6 +70,25 @@ export async function loadPsPriceContext(papers?: readonly ShopPaperPriceRow[]):
   };
 }
 
+/**
+ * What the shop pages show before a live quote (listing «от N лей / шт.», the
+ * product JSON-LD, the product page's first paint): the price settings of the
+ * database — «Исключения из формулы» included, so invitations and menus follow
+ * the setting — with the papers' mirror rates. Never throws: the code
+ * defaults when the database is not at hand.
+ */
+export async function loadPsDisplayContext(): Promise<PsPriceContext> {
+  try {
+    const acct = await getOrCreateAccountingSettings();
+    return {
+      ...PS_DEFAULT_PRICE_CONTEXT,
+      postcard: parsePostcardSettings((acct.productionCosts as Record<string, unknown> | null)?.postcard),
+    };
+  } catch {
+    return PS_DEFAULT_PRICE_CONTEXT;
+  }
+}
+
 function lineParts(line: PsQuoteLine, ctx?: PsPriceContext): { p: PsProduct; f: PsFormat; price: PsPrice } {
   const price = psLinePrice(line, ctx);
   const p = psProduct(line.product);
@@ -108,6 +127,8 @@ export async function resolveShopPrintSheetLine(line: PsQuoteLine) {
     shopPack: { totalSellPriceMdl: price.total },
     // Lamination per sheet by the same engine (recorded on the line as the wizard's).
     lamination: p.pricing.kind === "perSheet" ? (line.lamination ?? null) : null,
+    // Invitations / menus: «Исключения из формулы», recorded on the line's `sheetPricing.exception`.
+    priceItem: p.pricing.kind === "perSheet" ? (p.pricing.exception ?? null) : null,
   });
   const shopPrint: ShopPrintLineInfo = {
     product: p.id,

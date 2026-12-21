@@ -17,6 +17,15 @@
  *  6. a 9 × 5 / 8.5 × 5.5 card without lamination never costs more than 850 lei
  *     per 1000, for clients and dealers alike (not on A3+-only textured paper).
  * A whole sheet (the client cuts) has no cutting, minimum or rounding to 5.
+ * Exceptions (owner 2026-12-21): an item named in «Исключения из формулы»
+ * (`settings.priceExceptions`, e.g. invitations and menus 10 / 25 lei a piece)
+ * costs quantity × its price per piece instead of print and cutting; the
+ * sheet is still chosen and laid out by the formula; lamination is the price
+ * list's pouch per piece (`pouchLamination.ts`, the smallest of A6…A3 the
+ * piece fits; larger than A3 laminated → the formula), creasing and corners as
+ * the formula adds them;
+ * the line minimum applies, no rounding to 5 and no 850 per 1000. Not for
+ * whole sheets and A3+-only (textured) papers.
  * All numbers are settings: `POSTCARD_DEFAULTS` (`productionCosts.postcard`).
  *
  * Pure and client-safe: the server and the forms call this very function.
@@ -27,6 +36,13 @@ import { isA3NativePaper } from "@/lib/businessCard/a3NativePaper";
 import type { BusinessCardSides } from "@/lib/businessCard/businessCardConstants";
 import type { BusinessCardCustomerType, SheetPaperSnapshot } from "@/lib/businessCard/types";
 import type { PostcardLamination, PostcardSettings } from "@/lib/postcard/postcard";
+import { POUCH_LAMINATION_MDL, pouchSizeFor } from "./pouchLamination";
+
+/** The price exception a line was priced by: its item and the price per piece. */
+export interface SheetPriceException {
+  item: string;
+  perPieceMdl: number;
+}
 
 export const SHEET_FORMATS = ["A4+", "A3+"] as const;
 export type SheetFormat = (typeof SHEET_FORMATS)[number];
@@ -76,6 +92,11 @@ export interface SheetPriceInput {
   wholeSheet?: SheetFormat | null;
   /** «Пакет файлов»: sheets its plan takes when one sheet holds `perSheet` pieces. */
   sheetsFor?: ((perSheet: number) => number) | null;
+  /**
+   * What the item is (a postcard purpose: `invitation`, `menu`…): an item with a
+   * row in `settings.priceExceptions` is priced by it ({@link sheetPriceException}).
+   */
+  priceItem?: string | null;
 }
 
 /** The run on one of the two sheets. */
@@ -110,6 +131,8 @@ export interface SheetPrice {
   capped: boolean;
   /** A3+-only paper, both sides, no two-side price on its card: one side × 2. */
   twoSidesRateFallback: boolean;
+  /** Priced by «Исключения из формулы» instead of print and cutting. */
+  exception: SheetPriceException | null;
 }
 
 /** Frozen on the order line: the sheet the price was made on and what it consists of. */
@@ -122,6 +145,8 @@ export interface SheetLinePricing extends SheetPriceSheet {
   bindingMdl?: number;
   /** The line was sold at the shop's list price, not at this one. */
   listPrice?: true;
+  /** Priced by a price exception (per piece), not by the sheet formula. */
+  exception?: SheetPriceException;
 }
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
@@ -183,12 +208,36 @@ function isCappedCard(input: SheetPriceInput): boolean {
   return CAPPED_TRIMS_CM.some(([a, b]) => Math.abs(short - a) < 0.001 && Math.abs(long - b) < 0.001);
 }
 
-/** The price of a run, or null when the quantity or the size is not one we can lay out. */
-export function priceSheetRun(input: SheetPriceInput): SheetPrice | null {
-  return priceRun(input, isCappedCard(input));
+/**
+ * The exception the line is priced by, or null: no item or no row for it,
+ * a whole sheet, an A3+-only paper, a laminated piece larger than the A3
+ * pouch, or a dealer when the row has no dealer price for these sides
+ * (dealers then keep the formula).
+ */
+export function sheetPriceException(
+  input: Pick<
+    SheetPriceInput,
+    "priceItem" | "customerType" | "sides" | "wholeSheet" | "paper" | "settings" | "trimWidthCm" | "trimHeightCm" | "finishing"
+  >,
+): SheetPriceException | null {
+  if (!input.priceItem || input.wholeSheet || isA3NativePaper(input.paper)) return null;
+  const laminated = (input.finishing?.lamination ?? "none") !== "none";
+  if (laminated && !pouchSizeFor(input.trimWidthCm, input.trimHeightCm)) return null;
+  const row = (input.settings.priceExceptions ?? []).find((r) => r.item === input.priceItem);
+  if (!row) return null;
+  const two = input.sides === "two";
+  const per =
+    input.customerType === "dealer" ? (two ? row.dealerTwoMdl : row.dealerOneMdl) : two ? row.retailTwoMdl : row.retailOneMdl;
+  return typeof per === "number" && per > 0 ? { item: row.item, perPieceMdl: per } : null;
 }
 
-function priceRun(input: SheetPriceInput, capped: boolean): SheetPrice | null {
+/** The price of a run, or null when the quantity or the size is not one we can lay out. */
+export function priceSheetRun(input: SheetPriceInput): SheetPrice | null {
+  const exception = sheetPriceException(input);
+  return priceRun(input, !exception && isCappedCard(input), exception);
+}
+
+function priceRun(input: SheetPriceInput, capped: boolean, exception: SheetPriceException | null = null): SheetPrice | null {
   const { settings: s, quantity, wholeSheet } = input;
   if (!Number.isInteger(quantity) || quantity < 1) return null;
   const dealer = input.customerType === "dealer";
@@ -227,8 +276,9 @@ function priceRun(input: SheetPriceInput, capped: boolean): SheetPrice | null {
   const cheapest = (list: SheetPriceSheet[]) => list.reduce((a, b) => (sheetCost(b) < sheetCost(a) - 1e-9 ? b : a));
   // Without a paper price: the sheet that takes less paper.
   const sheet = pricer ? cheapest(options) : options.reduce((a, b) => (b.a4Sheets < a.a4Sheets ? b : a));
-  const empty = { sheet, options, laminationMdl: 0, creaseMdl: 0, cornersMdl: 0, capped: false, twoSidesRateFallback: false };
-  if (!pricer) return { ...empty, priced: false, totalMdl: 0 };
+  const empty = { sheet, options, laminationMdl: 0, creaseMdl: 0, cornersMdl: 0, capped: false, twoSidesRateFallback: false, exception: null };
+  // A price exception does not need the paper's rate.
+  if (!pricer && !exception) return { ...empty, priced: false, totalMdl: 0 };
 
   const creaseLines = Math.max(0, input.finishing?.creaseLines ?? 0);
   const laminationMdl = r2(sheet.a4Sheets * laminationRate);
@@ -241,8 +291,26 @@ function priceRun(input: SheetPriceInput, capped: boolean): SheetPrice | null {
       ? r2(quantity * (dealer ? s.roundedCornersDealerMdl : s.roundedCornersRetailMdl))
       : 0;
   const finishing = laminationMdl + creaseMdl + cornersMdl;
-  const sum = sheet.printMdl + sheet.cutMdl + finishing;
   const minimum = dealer ? s.minimumLineDealerMdl : s.minimumLineRetailMdl;
+  if (exception) {
+    // The pieces at the exception's price; lamination by the pouch per piece (as the shop always
+    // sold invitations and menus, dealers alike), creasing and corners as the formula; the line
+    // minimum, nothing rounded. The line's «print» is the pieces at that price; no guillotine.
+    const pouch = lamination === "none" ? null : pouchSizeFor(input.trimWidthCm, input.trimHeightCm);
+    const pouchMdl = pouch && lamination !== "none" ? r2(quantity * POUCH_LAMINATION_MDL[pouch][lamination]) : 0;
+    return {
+      ...empty,
+      sheet: { ...sheet, printMdl: r2(quantity * exception.perPieceMdl), cutMdl: 0 },
+      priced: true,
+      totalMdl: r2(Math.max(quantity * exception.perPieceMdl + pouchMdl + creaseMdl + cornersMdl, minimum)),
+      laminationMdl: pouchMdl,
+      creaseMdl,
+      cornersMdl,
+      exception,
+    };
+  }
+  if (!pricer) return { ...empty, priced: false, totalMdl: 0 };
+  const sum = sheet.printMdl + sheet.cutMdl + finishing;
   let totalMdl = wholeSheet ? Math.round(sum) : roundUp(Math.max(sum, minimum), s.roundingStepMdl);
 
   let capApplied = false;
@@ -281,6 +349,7 @@ export function sheetLinePricingOf(p: SheetPrice): SheetLinePricing {
     creaseMdl: p.creaseMdl,
     cornersMdl: p.cornersMdl,
     ...(p.capped ? { capped: true as const } : {}),
+    ...(p.exception ? { exception: { ...p.exception } } : {}),
   };
 }
 

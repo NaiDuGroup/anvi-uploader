@@ -6,6 +6,7 @@ import { psProduct } from "@/lib/storefront/printShop/config";
 import { psListingProduct } from "@/lib/storefront/printShop/listing";
 import { psT } from "@/lib/storefront/printShop/text";
 import { printShopPageJsonLd } from "@/lib/storefront/printShop/seo";
+import type { PsPriceContext } from "@/lib/storefront/printShop/pricing";
 import { studioEditorPath } from "@/lib/storefront/design";
 import { isStudioFlyerEnabled } from "@/lib/studio/flag";
 import { flyerProduct } from "@/lib/studio/flyer";
@@ -29,12 +30,15 @@ export function PrintShopPage({
   editId,
   page,
   flyerStudio = false,
+  priceCtx,
 }: {
   lang: ShopLang;
   base: "" | "/shop";
   editId: string | null;
   page: { kind: "product"; productId: PsProductId } | { kind: "uv" };
   flyerStudio?: boolean;
+  /** The database's price settings (`loadPsDisplayContext`); absent = the code defaults. */
+  priceCtx?: PsPriceContext;
 }) {
   const t = shopT(lang);
   const href = (p: string) => shopHref(base, p);
@@ -43,7 +47,7 @@ export function PrintShopPage({
   return (
     <main className="mx-auto flex max-w-[1320px] flex-col gap-5 px-4 pt-4 pb-16 sm:px-6 sm:pt-6 md:gap-7">
       {product || page.kind === "uv" ? (
-        <JsonLd data={printShopPageJsonLd(page.kind === "uv" ? { kind: "uv" } : { kind: "product", product: product! }, lang)} />
+        <JsonLd data={printShopPageJsonLd(page.kind === "uv" ? { kind: "uv" } : { kind: "product", product: product! }, lang, undefined, priceCtx)} />
       ) : null}
       <nav aria-label={t("breadcrumbs")} className="flex flex-wrap gap-2 text-sm text-(--muted2)">
         <Link href={href("/shop")}>{t("home")}</Link>
@@ -57,7 +61,7 @@ export function PrintShopPage({
       ) : flyerStudio && page.productId === "flyers" ? (
         <FlyerChoice lang={lang} href={href} editId={editId} />
       ) : (
-        <PrintShopView productId={page.productId} editId={editId} />
+        <PrintShopView productId={page.productId} editId={editId} priceCtx={priceCtx} />
       )}
       {page.kind === "product" && page.productId === "flyers" ? <PrintSeoText page="flyers" lang={lang} /> : null}
     </main>

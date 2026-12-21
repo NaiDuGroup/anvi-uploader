@@ -14,7 +14,7 @@ const paper = {
 } as AdminSheetPaperJson;
 
 /** The dealer's 8 × 13, 200 pcs, two sides on 105 g: 20 sheets A3+, 360. */
-function form(o: { dealerView: boolean; draft?: Partial<PostcardDraft>; t?: typeof ru; manual?: number }): string {
+function form(o: { dealerView: boolean; draft?: Partial<PostcardDraft>; t?: typeof ru; manual?: number; retail?: boolean }): string {
   const draft = { ...defaultPostcardDraft(), ...o.draft };
   const built = buildPostcardLineData({
     paperSnapshot: { ...paper, gsm: 105 },
@@ -25,7 +25,7 @@ function form(o: { dealerView: boolean; draft?: Partial<PostcardDraft>; t?: type
     sides: "two",
     quantity: 200,
     options: draft,
-    customerType: "dealer",
+    customerType: o.retail ? "retail" : "dealer",
   });
   if (!built.ok) throw new Error(built.code);
   const { format } = built.data.postcard!;
@@ -70,6 +70,23 @@ describe("price of a postcard row", () => {
     expect(out).toContain("Итого позиция: 300 ");
     expect(out).toContain(ru.admin.sheetManualPriceNote(360));
     expect(out).not.toContain("резка 8,4");
+  });
+});
+
+describe("an invitation (owner 2026-12-21: «Исключения из формулы»)", () => {
+  it("staff: the price per piece and a plain note instead of print and cutting", () => {
+    // 200 invitations 8 × 13, two sides, retail: 200 × 25.
+    const out = form({ dealerView: false, retail: true, draft: { purpose: "invitation" } });
+    expect(out).toMatch(/Итого позиция: 5[\s\u00a0\u202f]000 /);
+    expect(out).toContain("Цена по исключению: 25 лей / шт.");
+    expect(out).toContain("Цена по исключению из формулы");
+    expect(out).not.toMatch(/печать|резка/);
+  });
+
+  it("dealers: the total and a piece, no note (dealers without a dealer price keep the formula)", () => {
+    const out = form({ dealerView: true, draft: { purpose: "invitation" } });
+    expect(out).toContain("Итого позиция: 360 ");
+    expect(out).not.toContain("исключени");
   });
 });
 

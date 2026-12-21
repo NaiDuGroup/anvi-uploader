@@ -20,7 +20,9 @@
  *    printable A4 / A3 cut plane ({@link POSTCARD_CUT_PLANE_MM}), cards
  *    3 mm (bleed) from its edges and clear of the marks;
  *  - line minimum 30 lei retail / 20 dealer when the studio cuts, rounded up to
- *    5 lei; «лист целиком» (the client cuts) — no cutting, no minimum, whole lei.
+ *    5 lei; «лист целиком» (the client cuts) — no cutting, no minimum, whole lei;
+ *  - «Исключения из формулы» (owner 2026-12-21): purposes sold at a price per
+ *    piece instead ({@link PriceException}; invitations and menus 10 / 25).
  *
  * A3+-only papers ({@link isA3NativePaper}: stocked as whole 32 × 45 sheets,
  * e.g. textured «Tintoretto Gesso 300g», added 2026-11-17): always A3+, priced
@@ -101,6 +103,7 @@ export const POSTCARD_FOLDED_PRESET_ID = "pc_folded_a5" as const;
 export const POSTCARD_PURPOSES = [
   "postcard",
   "invitation",
+  "menu",
   "diploma",
   "certificate",
   "voucher",
@@ -114,6 +117,8 @@ export type PostcardPurpose = (typeof POSTCARD_PURPOSES)[number];
 export const POSTCARD_PURPOSE_DEFAULT_PRESET: Record<PostcardPurpose, PostcardPresetId | null> = {
   postcard: "pc_a6",
   invitation: "pc_a5",
+  // No 10.5 × 21 preset: a menu starts on A5 14.8 × 21.
+  menu: "pc_a5",
   diploma: "pc_a4",
   certificate: "pc_a4",
   voucher: "pc_dl",
@@ -125,6 +130,7 @@ export const POSTCARD_PURPOSE_DEFAULT_PRESET: Record<PostcardPurpose, PostcardPr
 export const POSTCARD_PURPOSE_LABEL_RU: Record<PostcardPurpose, string> = {
   postcard: "Открытка",
   invitation: "Приглашение",
+  menu: "Меню",
   diploma: "Диплом",
   certificate: "Сертификат",
   voucher: "Ваучер",
@@ -187,6 +193,68 @@ export interface PostcardSettings {
    * {@link postcardSpiralLeaves} turns the line's leaves into those).
    */
   spiralBinding: readonly { maxLeaves: number; priceMdl: number }[];
+  /**
+   * «Исключения из формулы»: kinds of items sold at a price per piece instead
+   * of the sheet formula (owner 2026-12-21: invitations and menus 10 / 25).
+   * Applied by `priceSheetRun` on every entry point ({@link PriceException}).
+   */
+  priceExceptions: readonly PriceException[];
+}
+
+/**
+ * A price per piece that replaces the formula's print and cutting for one kind
+ * of item (a postcard purpose; the shop's invitations / menus map to
+ * `invitation` / `menu`). Lamination, creasing and corners come on top as the
+ * formula adds them, the line minimum still applies; no cuts, no rounding to 5,
+ * no 850 per 1000. Whole sheets and A3+-only (textured) papers keep the formula.
+ */
+export interface PriceException {
+  item: PostcardPurpose;
+  /** Retail, lei per piece: one side / both sides. */
+  retailOneMdl: number;
+  retailTwoMdl: number;
+  /** Dealers, lei per piece; null = dealers keep the formula. */
+  dealerOneMdl: number | null;
+  dealerTwoMdl: number | null;
+}
+
+/** The highest price per piece a row may hold (lei): a typo guard. */
+export const PRICE_EXCEPTION_MAX_MDL = 100000;
+
+/** The code fallback when the setting is missing (owner 2026-12-21). */
+export const PRICE_EXCEPTION_DEFAULTS: readonly PriceException[] = [
+  { item: "invitation", retailOneMdl: 10, retailTwoMdl: 25, dealerOneMdl: null, dealerTwoMdl: null },
+  { item: "menu", retailOneMdl: 10, retailTwoMdl: 25, dealerOneMdl: null, dealerTwoMdl: null },
+];
+
+function exceptionPrice(v: unknown, optional: boolean): number | null | undefined {
+  if (optional && v == null) return null;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 && v <= PRICE_EXCEPTION_MAX_MDL ? Math.round(v * 100) / 100 : undefined;
+}
+
+/**
+ * The exceptions of `productionCosts.postcard.priceExceptions`: not a list →
+ * the defaults; a list → its valid rows (a known purpose, retail prices above
+ * 0, dealer prices above 0 or empty), the first row of a purpose only. An
+ * empty list is kept: every item on the formula.
+ */
+export function parsePriceExceptions(raw: unknown): readonly PriceException[] {
+  if (!Array.isArray(raw)) return PRICE_EXCEPTION_DEFAULTS;
+  const out: PriceException[] = [];
+  for (const r of raw) {
+    if (r == null || typeof r !== "object" || Array.isArray(r)) continue;
+    const o = r as Record<string, unknown>;
+    const item = o.item;
+    if (typeof item !== "string" || !(POSTCARD_PURPOSES as readonly string[]).includes(item)) continue;
+    if (out.some((x) => x.item === item)) continue;
+    const retailOneMdl = exceptionPrice(o.retailOneMdl, false);
+    const retailTwoMdl = exceptionPrice(o.retailTwoMdl, false);
+    const dealerOneMdl = exceptionPrice(o.dealerOneMdl, true);
+    const dealerTwoMdl = exceptionPrice(o.dealerTwoMdl, true);
+    if (retailOneMdl == null || retailTwoMdl == null || dealerOneMdl === undefined || dealerTwoMdl === undefined) continue;
+    out.push({ item: item as PostcardPurpose, retailOneMdl, retailTwoMdl, dealerOneMdl, dealerTwoMdl });
+  }
+  return out;
 }
 
 export const POSTCARD_DEFAULTS: PostcardSettings = {
@@ -230,6 +298,7 @@ export const POSTCARD_DEFAULTS: PostcardSettings = {
     { maxLeaves: 250, priceMdl: 70 },
     { maxLeaves: 300, priceMdl: 80 },
   ],
+  priceExceptions: PRICE_EXCEPTION_DEFAULTS,
 };
 
 function num(v: unknown, fallback: number, min = 0, max = Number.POSITIVE_INFINITY): number {
@@ -284,6 +353,7 @@ export function parsePostcardSettings(raw: unknown): PostcardSettings {
     figuredCutGapMm: num(o.figuredCutGapMm, d.figuredCutGapMm, 0, 50),
     // A broken list → the default one. A book above its last row is refused (`postcard_pack_spiral_too_thick`).
     spiralBinding: spiral.length > 0 && spiral.every((t) => Number.isFinite(t.maxLeaves) && Number.isFinite(t.priceMdl)) ? spiral : d.spiralBinding,
+    priceExceptions: parsePriceExceptions(o.priceExceptions),
   };
 }
 
@@ -570,6 +640,7 @@ export function pricePostcardRun(
     settings: input.settings ?? POSTCARD_DEFAULTS,
     finishing: options,
     wholeSheet: options.wholeSheet ? options.format : null,
+    priceItem: options.purpose,
     sheetsFor: pack ? (perSheet) => postcardPackSheetCount(planPostcardPack({ ...pack, perSheet })) : null,
   });
   if (!price) return null;
@@ -798,8 +869,10 @@ export function postcardSpiralKey(pack: PostcardPackBooks | null | undefined, gs
 }
 
 /**
- * Price-driving options of two stored lines are the same. The purpose is only a
- * label, and the sheet of a cut line is our choice, not the client's: an old
+ * Price-driving options of two stored lines are the same. The purpose is a
+ * label here (an item of «Исключения из формулы» is checked by
+ * `keepStoredSheetLinePricing` on the priced lines), and the sheet of a cut
+ * line is our choice, not the client's: an old
  * line on A4+ that would go on A3+ today keeps its price. A pack is compared
  * by its plan (`keepStoredSheetLinePricing.ts`). `figuredCut` is not an option
  * any more: an old Purcell line keeps its price too.

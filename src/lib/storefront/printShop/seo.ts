@@ -3,6 +3,7 @@ import { shopT, type ShopLang } from "../i18n";
 import { breadcrumbJsonLd, previewText, productJsonLd, shopFromPrice, shopPageMetadata, type JsonLd } from "../shopSeo";
 import { PS_CATEGORY_NAME, PS_CATEGORY_SLUG, type PsProduct } from "./config";
 import { psListingProduct, uvStickersListingProduct } from "./listing";
+import type { PsPriceContext } from "./pricing";
 import { PRINT_SEO, printSeoMeta } from "../printSeo";
 import { psT } from "./text";
 import { SHOP_UV_STICKERS_SLUG } from "./uvStickers";
@@ -36,8 +37,9 @@ export function printShopPageJsonLd(
   page: { kind: "product"; product: PsProduct } | { kind: "uv" },
   lang: ShopLang,
   env: Readonly<Record<string, string | undefined>> = process.env,
+  ctx?: PsPriceContext,
 ): JsonLd[] {
-  const card = page.kind === "uv" ? uvStickersListingProduct(lang) : psListingProduct(page.product, lang);
+  const card = page.kind === "uv" ? uvStickersListingProduct(lang) : psListingProduct(page.product, lang, ctx);
   const path = `/p/${card.slug}`;
   const t = shopT(lang);
   return [

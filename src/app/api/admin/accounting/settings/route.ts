@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { getSessionUser } from "@/lib/auth";
 import { isSuperAdmin } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
@@ -11,6 +12,7 @@ import {
   accountingProductionSettingsPatchSchema,
 } from "@/lib/validations";
 import { parseProductionCostsJson } from "@/lib/accounting/types";
+import { parsePriceExceptions } from "@/lib/postcard/postcard";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 
 export async function GET() {
@@ -30,9 +32,19 @@ export async function GET() {
   const company = await getOrCreateCompanyProfile();
   return NextResponse.json({
     productionCosts,
+    priceExceptions: priceExceptionsOf(row.productionCosts),
     currency: company.currency,
     updatedAt: row.updatedAt.toISOString(),
   });
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return v != null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
+/** «Исключения из формулы» as the price engine reads them (`productionCosts.postcard.priceExceptions`). */
+function priceExceptionsOf(raw: unknown) {
+  return parsePriceExceptions(asRecord(asRecord(raw).postcard).priceExceptions);
 }
 
 export async function PATCH(request: NextRequest) {
@@ -49,16 +61,23 @@ export async function PATCH(request: NextRequest) {
 
   try {
     const raw = (await request.json()) as unknown;
-    const body = accountingProductionSettingsPatchSchema.parse(raw);
+    const { priceExceptions, ...body } = accountingProductionSettingsPatchSchema.parse(raw);
+    // The settings this form does not edit (`postcard`, `stickerSheet`…) stay as stored.
+    const stored = asRecord((await prisma.accountingSettings.findUnique({ where: { id: "default" } }))?.productionCosts);
+    const next: Record<string, unknown> = { ...stored, ...body };
+    if (priceExceptions !== undefined) {
+      next.postcard = { ...asRecord(stored.postcard), priceExceptions };
+    }
     const updated = await prisma.accountingSettings.upsert({
       where: { id: "default" },
-      create: { id: "default", productionCosts: body as object },
-      update: { productionCosts: body as object },
+      create: { id: "default", productionCosts: next as Prisma.InputJsonObject },
+      update: { productionCosts: next as Prisma.InputJsonObject },
     });
     invalidateAccountingSettings();
     const company = await getOrCreateCompanyProfile();
     return NextResponse.json({
       productionCosts: parseProductionCostsJson(updated.productionCosts),
+      priceExceptions: priceExceptionsOf(updated.productionCosts),
       currency: company.currency,
       updatedAt: updated.updatedAt.toISOString(),
     });

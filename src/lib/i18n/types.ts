@@ -427,7 +427,7 @@ export interface TranslationDictionary {
     productTypePostcardHint: string;
     postcard: {
       purposeLabel: string;
-      purposes: Record<"postcard" | "invitation" | "diploma" | "certificate" | "voucher" | "card" | "bookmark" | "other", string>;
+      purposes: Record<"postcard" | "invitation" | "menu" | "diploma" | "certificate" | "voucher" | "card" | "bookmark" | "other", string>;
       wholeSheet: string;
       wholeSheetHint: string;
       laminationLabel: string;
@@ -457,6 +457,10 @@ export interface TranslationDictionary {
       binding: (mdl: string) => string;
       /** «1000 cards for 850» applied. */
       capped: string;
+      /** «Исключения из формулы»: the price per piece the line is sold at. */
+      exception: (mdl: string) => string;
+      /** Staff note under the price of an exception line. */
+      exceptionNote: string;
       perPiece: (mdl: number) => string;
       stock: (have: string, need: number, unit: string) => string;
     };
@@ -2597,6 +2601,23 @@ export interface TranslationDictionary {
     productionSectionLf: string;
     productionSectionPrintMethods: string;
     productionPrintMethodsHint: string;
+    /** «Исключения из формулы»: price per piece for named kinds of items (postcard purposes). */
+    priceExceptions: {
+      title: string;
+      hint: string;
+      item: string;
+      retailOne: string;
+      retailTwo: string;
+      dealerOne: string;
+      dealerTwo: string;
+      dealerEmpty: string;
+      add: string;
+      remove: string;
+      removeTitle: (item: string) => string;
+      removeText: string;
+      empty: string;
+      invalid: string;
+    };
     nextInvoiceNumber: (n: string) => string;
   };
   /** Superadmin accounting / profit analytics. */

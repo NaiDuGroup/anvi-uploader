@@ -335,3 +335,12 @@ describe("toDealerEditLine: sheet lines (cards, postcards, stickers)", () => {
     expect(line.sheetSoldPrice).toBeNull();
   });
 });
+
+describe("dealer sold price of a line priced by «Исключения из формулы»", () => {
+  it("says the item and the dealer's own price per piece, nothing else of the breakdown", async () => {
+    const { dealerEditSheetSoldPrice } = await import("@/lib/dealerOrderEditView");
+    const data = { totalSellPriceMdl: 350, pricePerSheetMdl: 14, sheetPricing: { printMdl: 350, cutMdl: 0, exception: { item: "invitation", perPieceMdl: 7 } } };
+    expect(dealerEditSheetSoldPrice(data)).toEqual({ totalMdl: 350, perSheetMdl: 14, exception: { item: "invitation", perPieceMdl: 7 } });
+    expect(dealerEditSheetSoldPrice({ totalSellPriceMdl: 85, pricePerSheetMdl: 8.5 })).toEqual({ totalMdl: 85, perSheetMdl: 8.5 });
+  });
+});

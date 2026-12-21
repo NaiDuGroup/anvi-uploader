@@ -627,6 +627,11 @@ export async function resolveSheetProductLine(input: {
    * (`productionCosts.postcard`), owner 2026-12-15. Null / absent = none.
    */
   lamination?: "gloss" | "matte" | null;
+  /**
+   * Storefront invitations / menus: the item of «Исключения из формулы»
+   * (`productionCosts.postcard.priceExceptions`) the line is priced by.
+   */
+  priceItem?: string | null;
 }): Promise<{
   sheetPaperId: string;
   businessCardLineData: BusinessCardLineData;
@@ -709,6 +714,7 @@ export async function resolveSheetProductLine(input: {
     paper: paperSnapshot,
     settings,
     finishing: { lamination: input.lamination ?? null },
+    priceItem: input.priceItem ?? null,
   });
   if (!price) throw new AdminOrderResolveError("bc_card_does_not_fit_sheet");
   const money = sheetLineMoney({

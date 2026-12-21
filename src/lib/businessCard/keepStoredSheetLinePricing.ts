@@ -5,7 +5,8 @@
  * The admin edit re-resolves every line, so without this an unrelated save
  * (a phone, a note, another line) would silently re-price an old line at
  * today's rate and rule. Only a change to what drives the price (paper,
- * quantity, sides, tier, size, finishing, product) re-prices the line.
+ * quantity, sides, tier, size, finishing, product, the item of a price
+ * exception) re-prices the line.
  * A postcard also keeps the sheet it was laid out on: the order may be printed
  * already, and the price picks the sheet of new lines only.
  */
@@ -60,6 +61,19 @@ function samePackPlan(next: BusinessCardLineData, prev: BusinessCardLineData): b
   return sheets(next) === sheets(prev) && postcardSpiralKey(next.postcard.pack, next.paperSnapshot.gsm) === postcardSpiralKey(prev.postcard.pack, prev.paperSnapshot.gsm);
 }
 
+/**
+ * Postcards: the purpose is only a label while neither line is priced by a
+ * price exception; otherwise another purpose is another price. An unchanged
+ * line keeps its sold price even after its exception was changed or removed
+ * in the settings. (A storefront invitation / menu is a flyer line: its item
+ * never changes.)
+ */
+function samePriceItem(next: BusinessCardLineData, prev: BusinessCardLineData): boolean {
+  if (!next.postcard || !prev.postcard) return true;
+  if (!next.sheetPricing?.exception && !prev.sheetPricing?.exception) return true;
+  return next.postcard.purpose === prev.postcard.purpose;
+}
+
 /** Flyers: the lamination finish (a storefront line's `shopPrint.lamination` counts). */
 function laminationOf(d: BusinessCardLineData): string | null {
   return d.flyerLamination?.finish ?? d.shopPrint?.lamination ?? null;
@@ -82,6 +96,7 @@ export function sheetLineRunUnchanged(
     sameSticker(next.stickerSheet, prev.stickerSheet) &&
     samePostcardPricing(next.postcard, prev.postcard) &&
     samePackPlan(next, prev) &&
+    samePriceItem(next, prev) &&
     laminationOf(next) === laminationOf(prev)
   );
 }

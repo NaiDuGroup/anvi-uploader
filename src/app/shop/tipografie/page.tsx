@@ -13,6 +13,7 @@ import { shopHref } from "@/lib/storefront/shopHost";
 import { breadcrumbJsonLd, shopPageMetadata } from "@/lib/storefront/shopSeo";
 import { PS_CATEGORY_NAME, PS_CATEGORY_SLUG, PS_ON_REQUEST } from "@/lib/storefront/printShop/config";
 import { printShopListing, withPrintShopStock } from "@/lib/storefront/printShop/listing";
+import { loadPsDisplayContext } from "@/lib/shop/printShopLine";
 import { psT } from "@/lib/storefront/printShop/text";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +41,7 @@ export default async function ShopPrintShopCategoryPage() {
   const href = (p: string) => shopHref(base, p);
   // Stock items of the category (MEDUS desk calendar in the calendar group); without the database: the print shop only.
   const catalog = await tryLoadShopCatalog(lang);
-  const products = withPrintShopStock(printShopListing(lang), catalog?.products ?? []);
+  const products = withPrintShopStock(printShopListing(lang, { ctx: await loadPsDisplayContext() }), catalog?.products ?? []);
   const contacts = await loadShopContacts();
   const phone: string = contacts.mainPhone;
   const name: string = PS_CATEGORY_NAME[lang];
