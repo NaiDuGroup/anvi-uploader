@@ -784,7 +784,8 @@ export const en: TranslationDictionary = {
     },
     layoutValidation: {
       sizeMismatch: (needed, dpi, actual) => `The layout must be ${needed}, ${dpi} dpi. This one is ${actual} at ${dpi} dpi`,
-      sizeLowDpi: (needed, dpi, fileDpi) => `The layout must be ${needed}, ${dpi} dpi. This one has only ${fileDpi} dpi at that size`,
+      sizeLowDpi: (needed, dpi, minDpi, fileDpi) => `The layout must be ${needed}, ${dpi} dpi (at least ${minDpi}). This one has only ${fileDpi} dpi at that size`,
+      lowDpiNote: (needed, fileDpi) => `Only ${fileDpi} dpi at ${needed} — small text may come out soft`,
       sizeUnreadable: (needed, dpi) => `The file size cannot be read. A PNG or JPG of ${needed}, ${dpi} dpi is needed`,
       requiredSizeHint: (needed, dpi) => `Required size: ${needed}, ${dpi} dpi`,
       readDimensionsFailed: "Couldn't read the image dimensions. Please try a different file.",

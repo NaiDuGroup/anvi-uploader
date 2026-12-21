@@ -830,7 +830,8 @@ export const ru: TranslationDictionary = {
     },
     layoutValidation: {
       sizeMismatch: (needed, dpi, actual) => `Нужен макет ${needed}, ${dpi} dpi. Этот при ${dpi} dpi — ${actual}`,
-      sizeLowDpi: (needed, dpi, fileDpi) => `Нужен макет ${needed}, ${dpi} dpi. У этого при таком размере только ${fileDpi} dpi`,
+      sizeLowDpi: (needed, dpi, minDpi, fileDpi) => `Нужен макет ${needed}, ${dpi} dpi (не меньше ${minDpi}). У этого при таком размере только ${fileDpi} dpi`,
+      lowDpiNote: (needed, fileDpi) => `Только ${fileDpi} dpi при размере ${needed} — мелкий текст может быть нечётким`,
       sizeUnreadable: (needed, dpi) => `Размер файла не читается. Нужен PNG или JPG ${needed}, ${dpi} dpi`,
       requiredSizeHint: (needed, dpi) => `Требуется размер: ${needed}, ${dpi} dpi`,
       readDimensionsFailed: "Не удалось прочитать размеры изображения. Попробуйте другой файл.",

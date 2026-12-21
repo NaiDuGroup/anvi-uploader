@@ -50,7 +50,7 @@ import {
   validateLayoutSize,
   type SizeValidationResult,
 } from "@/lib/imageDimensions";
-import { layoutSizeProblemText } from "@/lib/files/layoutSizeText";
+import { layoutLowDpiNote, layoutSizeProblemText } from "@/lib/files/layoutSizeText";
 import type {
   MugLayoutData,
   NotebookLayoutData,
@@ -1920,6 +1920,11 @@ function UploadRowView({
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
+      {sizeCheck && layoutLowDpiNote(sizeCheck, t, locale) ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+          {layoutLowDpiNote(sizeCheck, t, locale)}
+        </p>
+      ) : null}
       {sizeCheck && !sizeCheck.ok ? (
         <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
           {layoutSizeProblemText(sizeCheck, t, locale)}

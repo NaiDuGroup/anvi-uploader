@@ -19,7 +19,7 @@ import {
   type NotebookTemplate,
 } from "@/lib/notebook/templates";
 import { NOTEBOOK_DEFAULT_PRINT } from "@/lib/printDimensions";
-import { layoutSizeProblemText, layoutTargetText } from "@/lib/files/layoutSizeText";
+import { layoutLowDpiNote, layoutSizeProblemText, layoutTargetText } from "@/lib/files/layoutSizeText";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
   getImageDimensions,
@@ -358,6 +358,11 @@ export const NotebookOrderForm = forwardRef<
                 {sizeReadError && (
                   <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
                     {sizeReadError}
+                  </p>
+                )}
+                {sizeValidation && layoutLowDpiNote(sizeValidation, t, locale) && (
+                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    {layoutLowDpiNote(sizeValidation, t, locale)}
                   </p>
                 )}
                 {sizeValidation && !sizeValidation.ok && (

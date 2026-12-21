@@ -793,7 +793,8 @@ export const ro: TranslationDictionary = {
     },
     layoutValidation: {
       sizeMismatch: (needed, dpi, actual) => `E nevoie de o machetă ${needed}, ${dpi} dpi. Aceasta la ${dpi} dpi are ${actual}`,
-      sizeLowDpi: (needed, dpi, fileDpi) => `E nevoie de o machetă ${needed}, ${dpi} dpi. Aceasta are doar ${fileDpi} dpi la această mărime`,
+      sizeLowDpi: (needed, dpi, minDpi, fileDpi) => `E nevoie de o machetă ${needed}, ${dpi} dpi (minimum ${minDpi}). Aceasta are doar ${fileDpi} dpi la această mărime`,
+      lowDpiNote: (needed, fileDpi) => `Doar ${fileDpi} dpi la mărimea ${needed} — textul mic poate ieși neclar`,
       sizeUnreadable: (needed, dpi) => `Mărimea fișierului nu poate fi citită. E nevoie de un PNG sau JPG ${needed}, ${dpi} dpi`,
       requiredSizeHint: (needed, dpi) => `Mărime cerută: ${needed}, ${dpi} dpi`,
       readDimensionsFailed: "Nu am putut citi dimensiunile imaginii. Încearcă alt fișier.",
