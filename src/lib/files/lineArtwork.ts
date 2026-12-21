@@ -27,6 +27,8 @@ import type { FileMetaJson, FileMetaText } from "./fileMetaFormat";
  *   turned 90° is fine; a smaller picture of the right shape passes (the
  *   resolution warning stays);
  * - PDF: the page (trim box) within {@link PAGE_TOLERANCE} / {@link PAGE_MIN_CM};
+ *   a whole-sheet postcard's by its proportions only (owner 2026-12-21: an A4
+ *   page fills an A4+ sheet, as an A4 picture does);
  * - cards: {@link checkBusinessCardArtwork}, pictures read at 300 dpi;
  * - a size we cannot read (CDR, EPS, AI without PDF, a link): refused for
  *   customers (`strict`), let through for staff and dealers.
@@ -55,6 +57,8 @@ export interface LineArtworkRule {
   otherZoneTags: string[];
   /** Cards, flyers, postcards: `size` is the trim, the file must carry the bleed. */
   card?: { bleedCm: number; allowNoBleed: boolean };
+  /** A PDF is judged by its proportions, as a picture is, not by its page size (whole-sheet postcards). */
+  byProportions?: true;
   /** What the size belongs to (item / snapshot / card size): an edit that keeps it keeps the old files. */
   key: string;
 }
@@ -148,10 +152,11 @@ function sublimationRule(data: unknown): LineArtworkRule | null {
 
 /**
  * «Лист целиком» postcards: the client's own layout of the whole sheet, stretched
- * over it — the sheet's size, as every other exact size (no bleed: the client cuts).
+ * over it. Pictures and PDFs alike are judged by their proportions: an A4 page
+ * is enlarged about 7 % to fill A4+ (no bleed: the client cuts).
  */
 export function wholeSheetArtworkRule(sheet: PrintSizeCm): LineArtworkRule {
-  return { size: sheet, otherZoneTags: [], key: `postcard:sheet:${sizeKey(sheet)}` };
+  return { size: sheet, otherZoneTags: [], byProportions: true, key: `postcard:sheet:${sizeKey(sheet)}` };
 }
 
 function sheetRule(productType: string, data: unknown): LineArtworkRule | null {
@@ -236,7 +241,7 @@ export interface ArtworkCheckOptions {
 export function artworkProblem(
   meta: FileMetaJson | null | undefined,
   size: PrintSizeCm,
-  rule: Pick<LineArtworkRule, "card">,
+  rule: Pick<LineArtworkRule, "card" | "byProportions">,
   opts: ArtworkCheckOptions = {},
 ): ArtworkProblem | null {
   if (!meta || meta.metaStatus === "missing") return null;
@@ -262,6 +267,9 @@ export function artworkProblem(
     };
   }
   if (px) return sameProportions(px.w, px.h, size) ? null : { needed: size, actual: null, reason: "proportions" };
+  if (rule.byProportions) {
+    return sameProportions(page!.widthCm, page!.heightCm, size) ? null : { needed: size, actual: null, reason: "proportions" };
+  }
   return turnedEither(page!, size, pageNear) ? null : { needed: size, actual: round2(page!), reason: "size" };
 }
 

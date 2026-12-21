@@ -169,7 +169,7 @@ describe("lineArtworkRule", () => {
     expect(lineArtworkRule({ productType: "postcard", businessCardLineData: { cardWidthCm: 32, cardHeightCm: 45, bleedCm: 0, postcard: { wholeSheet: true, sheetWidthCm: 32, sheetHeightCm: 45 } } })?.size).toEqual({ widthCm: 32, heightCm: 45 });
   });
 
-  it("whole-sheet files: an A4 / A4+ picture either way round passes; a phone photo or a square one is refused; a PDF by its page", () => {
+  it("whole-sheet files: an A4 / A4+ picture either way round passes; a phone photo or a square one is refused; a PDF likewise", () => {
     const rule = wholeSheetArtworkRule({ widthCm: 22.5, heightCm: 32 });
     // A4 at 300 dpi, A4+ at 150 dpi, turned, a 72 dpi export.
     for (const m of [px(2480, 3508, 300), px(1329, 1890, 150), px(3508, 2480), px(638, 907, 72)]) expect(artworkProblem(m, rule.size, rule)).toBeNull();
@@ -179,8 +179,13 @@ describe("lineArtworkRule", () => {
     }
     expect(artworkProblem(page(22.5, 32), rule.size, rule)).toBeNull();
     expect(artworkProblem(page(32, 22.5), rule.size, rule)).toBeNull();
-    // An A4 page would be stretched by 7 %: the client's own cut lines would move.
-    expect(artworkProblem(page(21, 29.7), rule.size, rule)).toMatchObject({ reason: "size", actual: { widthCm: 21, heightCm: 29.7 } });
+    // A PDF is judged as a picture is (owner 2026-12-21): A4 either way round fills A4+; other proportions are refused.
+    for (const m of [page(21, 29.7), page(29.7, 21)]) expect(artworkProblem(m, rule.size, rule)).toBeNull();
+    for (const m of [page(20, 20), page(21, 27.9)]) {
+      expect(artworkProblem(m, rule.size, rule)).toEqual({ needed: rule.size, actual: null, reason: "proportions" });
+    }
+    // Every other exact size still goes by the page.
+    expect(artworkProblem(page(21, 29.7), rule.size, plain)?.reason).toBe("size");
     // A size we cannot read: customers refused, staff and dealers let through.
     expect(artworkProblem(meta({ metaStatus: "unsupported" }), rule.size, rule)).toBeNull();
     expect(artworkProblem(meta({ metaStatus: "unsupported" }), rule.size, rule, { strict: true })?.reason).toBe("unreadable");

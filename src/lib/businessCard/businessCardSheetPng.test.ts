@@ -222,6 +222,36 @@ describe("buildBusinessCardSheetPngs with PDF artwork", () => {
     expect(at(0.25)).toEqual([255, 0, 0]);
   });
 
+  it("whole-sheet postcard: an A4 PDF, either way round, fills the A4+ sheet with no white edge and no visible stretch", async () => {
+    const sheetLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 22.5, cardHeightCm: 32 });
+    const pt = 72 / 2.54;
+    for (const [w, h] of [[21, 29.7], [29.7, 21]] as const) {
+      const doc = await PDFDocument.create();
+      const page = doc.addPage([w * pt, h * pt]);
+      page.drawRectangle({ x: 0, y: 0, width: w * pt, height: h * pt, color: rgb(1, 0, 0) });
+      page.drawCircle({ x: (w * pt) / 2, y: (h * pt) / 2, size: 5 * pt, color: rgb(0, 0, 1) });
+      const [front] = await buildBusinessCardSheetPngs({
+        layout: sheetLayout,
+        sides: [{ label: "front", fileName: "a4.pdf", buffer: Buffer.from(await doc.save()) }],
+        outline: false,
+        bleedCm: 0,
+      });
+      const img = await raw(front!.png);
+      const cx = Math.round(img.width / 2);
+      const cy = Math.round(img.height / 2);
+      for (const [x, y] of [[2, 2], [img.width - 3, 2], [2, img.height - 3], [img.width - 3, img.height - 3]]) {
+        expect(pixel(img, x!, y!), `${w}×${h} corner`).toEqual([255, 0, 0]);
+      }
+      let across = 0;
+      let down = 0;
+      for (let x = 0; x < img.width; x++) if (pixel(img, x, cy)[2]! > 128) across++;
+      for (let y = 0; y < img.height; y++) if (pixel(img, cx, y)[2]! > 128) down++;
+      expect(Math.abs(across / down - 1)).toBeLessThan(0.01);
+      // 10 cm in the file prints about 7 % larger.
+      expect((across / img.width) * 22.5).toBeCloseTo(10.71, 1);
+    }
+  });
+
   it("a line printed without bleed (whole-sheet postcard, bleedCm 0): a PDF's own bleed stays out, its trim fills the sheet", async () => {
     // A4+ sheet 22.5 × 32: one piece = the sheet. The file: trim = the sheet, a green 3 mm bleed around it.
     const sheetLayout = computeBusinessCardSheetLayout({ sheetWidthCm: 22.5, sheetHeightCm: 32, cardWidthCm: 22.5, cardHeightCm: 32 });

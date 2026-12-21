@@ -24,6 +24,7 @@ export function ArtworkSizeCheckLine({
   itemSize,
   exact = false,
   card,
+  byProportions,
   strict = false,
 }: {
   file?: File | null;
@@ -41,6 +42,8 @@ export function ArtworkSizeCheckLine({
   exact?: boolean;
   /** Cards / flyers: `declared` is the trim, the file must carry this bleed. */
   card?: LineArtworkRule["card"];
+  /** Whole-sheet postcards: a PDF is judged by its proportions, not its page size. */
+  byProportions?: LineArtworkRule["byProportions"];
   /** Customers: a file whose size cannot be read is refused too. */
   strict?: boolean;
 }) {
@@ -54,7 +57,7 @@ export function ArtworkSizeCheckLine({
     return file ? <p className={`text-[11px] text-gray-400 ${className ?? ""}`}>{text.check.reading}</p> : null;
   }
   if (!meta || meta.metaStatus === "missing") return null;
-  const refused = exact && declared ? artworkProblem(meta, declared, { card }, { strict }) : null;
+  const refused = exact && declared ? artworkProblem(meta, declared, { card, byProportions }, { strict }) : null;
   // Staff and dealers: a file whose size cannot be read goes through, said so.
   const notChecked: boolean = exact && !!declared && !refused && meta.metaStatus !== "ok";
 

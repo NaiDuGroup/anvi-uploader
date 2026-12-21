@@ -1238,7 +1238,9 @@ function slotRowFilePaperType(a: SlotAssign, existingPaperType: string | null): 
   return zoneId ? tag.paperType(zoneId) : existingPaperType;
 }
 
-const exactSizeKey = (size: PrintSizeCm): string => `${size.widthCm}x${size.heightCm}`;
+/** A picked file and the exact size it is judged by (`byProportions`: a PDF by its proportions, whole-sheet postcards). */
+type ExactPickedFile = { file: File; size: PrintSizeCm; byProportions?: LineArtworkRule["byProportions"] };
+const exactFitKey = (p: Omit<ExactPickedFile, "file">): string => `${p.size.widthCm}x${p.size.heightCm}${p.byProportions ? ":p" : ""}`;
 
 /** Print size of one DTF / UV zone (cm), for the artwork check of its file. */
 function zoneDeclaredSize(a: SlotAssign, zoneId: string, dtfCatalog: DtfCatalogJson): PrintSizeCm | null {
@@ -6515,7 +6517,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     }
     for (const exact of exactPickedFiles(s, a)) {
       const fit = exactFit.get(exact.file);
-      const key = exactSizeKey(exact.size);
+      const key = exactFitKey(exact);
       if (fit?.key !== key) return np.blockLayoutChecking;
       if (fit.problem) return artworkProblemText(fit.problem, t.fileMeta, locale);
     }
@@ -6574,18 +6576,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   }
 
   /** Picked (not stored) files of the row's exact-size print and the size each must have; none for other rows. */
-  function exactPickedFiles(s: AdminWizardSlot, a: SlotAssign): { file: File; size: PrintSizeCm }[] {
+  function exactPickedFiles(s: AdminWizardSlot, a: SlotAssign): ExactPickedFile[] {
     const rule = exactDraftRule(a);
     if (!rule) return [];
-    const picked: { file: File; size: PrintSizeCm }[] = [];
+    const { byProportions } = rule;
+    const picked: ExactPickedFile[] = [];
     const rowSize = s.file ? ruleSizeForFile(rule, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) : null;
-    if (s.file && rowSize) picked.push({ file: s.file, size: rowSize });
+    if (s.file && rowSize) picked.push({ file: s.file, size: rowSize, byProportions });
     else {
       const zoneFile = a.productType === "uv_print" ? (a.zoneFiles?.[a.uv!.zones[0]!.id]?.file ?? null) : null;
-      if (zoneFile) picked.push({ file: zoneFile, size: rule.size });
+      if (zoneFile) picked.push({ file: zoneFile, size: rule.size, byProportions });
     }
     // A whole-sheet postcard's reverse is the same sheet.
-    if (a.productType === "postcard" && a.bcSides === "two" && a.bcBackFile) picked.push({ file: a.bcBackFile, size: rule.size });
+    if (a.productType === "postcard" && a.bcSides === "two" && a.bcBackFile) picked.push({ file: a.bcBackFile, size: rule.size, byProportions });
     return picked;
   }
 
@@ -6600,13 +6603,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     for (const s of slots) {
       const a = assignBySlot[s.id];
       for (const main of a ? exactPickedFiles(s, a) : []) {
-        const key = exactSizeKey(main.size);
+        const key = exactFitKey(main);
         if (exactFit.get(main.file)?.key === key) continue;
         void readLocalFileMetaCached(main.file)
           // Not readable here: the server has its say.
           .catch(() => null)
           .then((meta) => {
-            if (alive) setExactFit((prev) => new Map(prev).set(main.file, { key, problem: artworkProblem(meta, main.size, {}) }));
+            if (alive) setExactFit((prev) => new Map(prev).set(main.file, { key, problem: artworkProblem(meta, main.size, { byProportions: main.byProportions }) }));
           });
       }
     }
@@ -8624,6 +8627,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     fileId={s.existingFile?.id ?? null}
                                     metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
                                     exact={exactSizeFor(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) !== null}
+                                    byProportions={exactDraftRule(a)?.byProportions}
                                     declared={
                                       exactSizeFor(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null)) ??
                                       (a.giftSet
